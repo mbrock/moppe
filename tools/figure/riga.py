@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from riga_layout import ORIGINS  # noqa
 import riga_art as art  # noqa
 import riga_maple as maple  # noqa
+import riga_yard as yard  # noqa
 
 
 OUT = Path(__file__).resolve().parents[2] / "models/riga.blend"
@@ -51,16 +52,15 @@ RIVER = {
 
 ORCHARD = {
     "04": "house", "05": "streetfront", "06": "streetfront",
-    "07": "sheds", "08": "fences", "09": "container",
+    "07": "sheds", "08": "fences",
     "10": "workbench", "11": "bench", "12": "picnic",
     "13": "picnic", "14": "picnic", "15": "playhouse",
-    "16": "platforms", "17": "platforms", "18": "platforms",
-    "19": "sand", "20": "tunnel", "21": "rear_beds",
+    "21": "rear_beds",
     "22": "rear_beds", "23": "beds", "24": "second_bed", "25": "beds",
 }
 
 WOOD = set("oak cedar pallet plank old rail straw bark birch pine wood "
-           "graywood sandwood brown".split())
+           "graywood sandwood brown ply plumwood seat".split())
 METAL = set("aluminium copper tin zinc iron roof rust wire salt".split())
 CLOTH = set("canvas strip linen velvet patch bluegrey wine rope teal".split())
 LAMPS = set("warm lime cold lamp magenta".split())
@@ -114,7 +114,7 @@ def paint(key):
     elif name in ("greenhouse", "mesh"):
         finish("canvas", .53, sheen=.12)
         bsdf.inputs["Transmission Weight"].default_value = .61
-    elif name in ("enamel", "cream"):
+    elif name in ("enamel", "cream", "painted", "rim", "tub"):
         finish("metal", .47, .24, coat=.21)
     elif name in METAL:
         if name == "rust":
@@ -277,6 +277,14 @@ def align_part(name, group, obj, centre):
         else:
             # Fences are rebuilt from posts, the road supplies its own lights.
             return None, None
+    if name == "k_playhouse" and primary in ("honey", "yellow", "cherry"):
+        # Loose toys in the study occupied the playable sandpit.
+        return None, None
+    if (name == "k_playhouse" and primary in ("wine", "brown")
+            and z < 1.335):
+        # Clear the edge of the concrete footing below the playhouse.
+        axes.translation += obj.parent.matrix_world.to_3x3() @ Vector(
+            (.46, 0, 0))
     if group in ("23", "24") and obj.name.startswith("Vegetables"):
         # Gameplay grows these two beds from bare soil.
         return None, None
@@ -362,9 +370,6 @@ def source_geometry(obj, graph, axes, prefix, evaluate, name):
         # nodes, labels, attributes and references.
         verts = [tuple(axes @ v.co) for v in data.vertices]
         colours = [prefix + m.name for m in data.materials]
-        if name == "k_container":
-            colours = [{"k_ivory": "k_cream", "k_white": "k_enamel"}.get(c, c)
-                       for c in colours]
         faces, keys, smooth = [], [], []
         flip = axes.to_3x3().determinant() < 0
         cylinder = (len(verts) in (12, 16, 20, 24, 32, 36)
@@ -420,8 +425,6 @@ def visible(name, group, obj, centre, size, level):
         return width >= (.065 if far else .021) and long > .48
     if name == "k_gate":
         return long > .5
-    if name == "k_sand":
-        return obj.data.materials[0].name == "sand" or (not far and long > .13)
     if name == "f_yard" and far:
         return False
     if name == "k_house" and len(obj.data.vertices) == 42:
@@ -689,6 +692,10 @@ def publish(batches):
                     if not batch.faces:
                         raise ValueError(f"Missing assembly {name}{suffix}")
                     batch.publish(collection, name + suffix, origin, offset)
+                    if name in ("k_barrow", "k_wheel"):
+                        # The portable pieces export in their own +Z frame.
+                        root = bpy.data.objects[name + suffix]
+                        root.rotation_euler.z = yard.STORE - pi/2
 
     check()
     for area in bpy.context.screen.areas:
@@ -744,8 +751,11 @@ def main():
     orchard_posts(batches)
     for key, value in maple.BARK.items():
         COLOURS["k_" + key] = linear(value)
+    for key, value in yard.PALETTE.items():
+        COLOURS["k_" + key] = linear(value)
     for level in range(3):
         maple.build(batches["k_branches", level], level, ORIGINS["k_branches"])
+        yard.build(batches, level)
     proxies(batches)
     publish(batches)
 

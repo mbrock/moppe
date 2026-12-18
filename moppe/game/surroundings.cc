@@ -1256,6 +1256,10 @@ namespace moppe::game {
       return_unpoured_water (logic);
     }
     play.in_hot_room = false;
+    play.yard.sliding = false;
+    yard::park (play.yard);
+    if (logic.m_sand.active)
+      sand::end (logic.m_sand);
     camp.steam_time = play_time (-100.);
     camp.steam_contact.reset ();
     camp.resting = false;
@@ -1394,6 +1398,7 @@ namespace moppe::game {
     steam_pan (session, around);
     tend_camp (session, around, input, dt);
     riga::step (session, around, dt);
+    yard::step (session, around, input, dt);
     tend_canteen (session);
   }
 

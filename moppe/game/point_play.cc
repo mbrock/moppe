@@ -279,7 +279,7 @@ namespace moppe::game {
   std::optional<MoppeGame::PointTarget>
   MoppeGame::point_target (bool tracking) const {
     using namespace pointing_detail;
-    if (!m_point.view)
+    if (!m_point.view || logic ().m_riga.yard.sliding)
       return {};
     const auto& state = logic ();
     const bool foot = state.m_doing == Doing::on_foot ();
@@ -1077,6 +1077,8 @@ namespace moppe::game {
       }
     } else
       perform (session (), surface (), &around, *action);
+    if (logic ().m_sand.active)
+      focus_sand (true);
   }
 
   std::optional<Hud::PromptHit> MoppeGame::pointed_prompt () const {
@@ -1089,6 +1091,8 @@ namespace moppe::game {
   }
 
   void MoppeGame::point_click () {
+    if (logic ().m_riga.yard.sliding)
+      return;
     auto& p = m_point;
     if (m_interaction.trees ()) {
       finish_interaction (true);
@@ -1559,7 +1563,9 @@ namespace moppe::game {
               smoothing_alpha (1.6f / u::s, dt).numerical_value_in (one);
       *s.orbit =
         unit_direction (normalized (yawed (direction_value (*s.orbit), -pan)));
-      if (manual && foot)
+      // A loaded wheelbarrow steers around its wheel. Keep the last
+      // heading when the player releases A/D or pans the camera.
+      if (manual && foot && !logic ().m_riga.yard.pushing)
         s.walker ().turn_by (-yaw_between (heading, *s.orbit));
     }
     p.pan = {};
@@ -1620,6 +1626,8 @@ namespace moppe::game {
       if (const auto current = affordances (s, surface (), &around)
                                  .matching (*p.target->fixture)) {
         perform (s, surface (), &around, *current);
+        if (s.logic ().m_sand.active)
+          focus_sand (true);
         p.path.clear ();
         return;
       }

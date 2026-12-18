@@ -2,6 +2,7 @@
 
 #include <moppe/game/chase_camera.hh>
 #include <moppe/game/riga_sites.hh>
+#include <moppe/game/yard.hh>
 #include <moppe/mov/trunk_field.hh>
 
 #include <vector>
@@ -19,6 +20,13 @@ namespace moppe::game {
   struct RigaWalkways {
     std::vector<PierTread> treads;
     std::vector<mov::SolidBox> boxes;
+    std::optional<YardPlay> published;
+
+    void sync (mov::TrunkField& field,
+               std::uint64_t key,
+               const RigaSites&,
+               const YardPlay&,
+               plan_extent_t);
 
     void build (const RigaSites& sites, const PlaceGround& land);
     // Raised decks are boxes, never part of the ground height field.

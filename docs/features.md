@@ -398,6 +398,17 @@ build, test, and change the code; read this when working on a feature.
     Heavy rain waters them too. Nap in the hammock or sit on the
     garden bench and hold `W` to pass time. Press `E` at a ripe plant
     to pick and eat a tomato. Water the vines for the next crop.
+  - Click the sandbox at the playhouse. Drag the spoon through the sand
+    and pause to lift it. Move the pointer over the bucket and release
+    when the rim turns mint green. Drag the bucket to carry it. Hold the
+    right mouse button to tip either tool and scroll to adjust its height.
+    Click **Leave** or press `Esc` to step away.
+  - Press `E` at the slide's upper landing, a seat, a door or the
+    wheelbarrow handles. Walk into the container or greenhouse.
+    Roll the wheelbarrow with `W` and `S`, steer with `A` and `D` and
+    press `E` to park. `tools/record yard.mp4 kalna-yard --audio`
+    films the yard. `tools/record sand.mp4 kalna-sand --audio` shows
+    two scoops followed by tipping the bucket out.
   - `tools/record sauna.mp4 fukusima-play --audio` films a 32-second
     visit. The camera moves from the hatch to the hot room at 3.5 s,
     the mixer at 11.5 s, the fire pit at 16.5 s and the hammock at 22 s.

@@ -26,6 +26,42 @@ A visit runs in the current world. Both sites stay in place as you move
 between them, and the stove, music, hearth and crops keep their session
 state. Each has a guest hammock. Your portable camp remains separate.
 
+## Play in the garden
+
+In the command above, use `MOPPE_WALK=kalna-yard` to start at the blue
+freight container. Use `MOPPE_WALK=kalna-sand` for the sandbox close-up.
+You can also reach both from the garden gate.
+
+- Click the sand in front of the red playhouse. Grab the orange spoon
+  by its bowl or handle and drag it through the sand. Keep the left
+  button down. The spoon lifts when full or after a short pause.
+  Move the pointer over the blue bucket and release when a mint green
+  ring appears. Release over the sand instead to build a mound.
+  Drag the bucket to carry it. Hold the right mouse button to tip
+  either tool and scroll to raise or lower it. Choose **Leave**,
+  press **Esc** or walk away. The shape of the sand and the bucket
+  contents stay as you left them.
+- Click a container door or use **E** by the latch. Both doors swing
+  outward. Walk to the wheelbarrow handles and press **E** to lift.
+  The first time, let go of the controls to back it out of the doorway.
+  Roll with **W** and **S**, steer with **A** and **D**, and press **E**
+  to park. Walk back to the handles to pick it up again.
+- Open the greenhouse at its narrow end and walk between the two beds.
+  The view opens from above when you enter. Close the door from either
+  side. The little door beside the container works too.
+- Climb the short steps by the playhouse and approach the top of the
+  slide. Press **E** to ride down. Sit on either side of the picnic
+  table, either red chair or one of the garden benches. Use **E** to
+  stand again.
+
+The garden keeps doors, sand and parked tools locally for this session.
+These objects are independent for each guest.
+
+```sh
+tools/record yard.mp4 kalna-yard --audio -- --seed 123 --world-size 80
+tools/record sand.mp4 kalna-sand --audio -- --seed 123 --world-size 80
+```
+
 ## Placing the buildings
 
 The layout studies supplied local measurements. In the game +X is east

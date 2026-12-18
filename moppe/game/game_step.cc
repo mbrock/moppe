@@ -2,6 +2,7 @@
 #include <moppe/game/equipment_step.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/traffic.hh>
+#include <moppe/game/yard_view.hh>
 #include <moppe/profile.hh>
 
 #include <algorithm>
@@ -376,8 +377,15 @@ namespace moppe::game {
       (m_point.road || m_point.stopping || m_point.pull.held ||
        !m_point.path.empty () || m_point.search.pending ());
     const auto nearby = traffic (steering);
-    if (m_point.enabled)
+    if (m_point.enabled && logic ().m_riga.yard.sliding) {
+      // The arrival at the bottom owns a fresh camera anchor. An
+      // earlier click pointed at the landing, a storey above us.
+      m_point.cancel_route ();
+      m_point.target.reset ();
+      session ().adventure.reset ();
+    } else if (m_point.enabled && !logic ().m_sand.active) {
       follow_point (input, dt, around, nearby.all ());
+    }
     step_sauna (input, dt);
     const bool was_holding_hose = logic ().m_fire_hose;
     if (was_holding_hose && logic ().m_doing == Doing::on_foot ())
@@ -394,6 +402,14 @@ namespace moppe::game {
                             generated_world ().water_view (),
                             nearby.visitors (),
                             &around);
+    if (const auto& plot = m_places.riga.kalna) {
+      yard::follow (session (), floor, *plot);
+      m_places.riga_walk.sync (m_trunk_field,
+                               WorldPlaces::garden_obstacles,
+                               m_places.riga,
+                               logic ().m_riga.yard,
+                               places_period ());
+    }
     observe_letter (looking);
     handle_session_result (advance);
     update_destination ();
@@ -577,8 +593,16 @@ namespace moppe::game {
 
   void MoppeGame::finish_camera (seconds_t dt) {
     if (session ().orbit && !session ().interior () &&
-        logic ().m_cam_mode == CAM_CHASE)
-      session ().camera ().keep_clear (m_trunk_field);
+        logic ().m_cam_mode == CAM_CHASE) {
+      const auto& k = m_places.riga.kalna;
+      if (!(k && logic ().m_doing == Doing::on_foot () &&
+            yard::keep_overhead (*k,
+                                 logic ().m_riga.yard,
+                                 session ().walker ().position (),
+                                 session ().camera ().forward (),
+                                 places_period ())))
+        session ().camera ().keep_clear (m_trunk_field);
+    }
     // The hammock draws the eye from the original shot each tick.
     if (m_point.from_dial && logic ().m_camp.resting)
       use_dial_eye ();

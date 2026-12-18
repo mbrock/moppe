@@ -22,7 +22,12 @@ namespace {
                                 {} };
 
     void start (position_t feet) {
-      kit.build (sites, { .period = period });
+      kit.build (sites,
+                 { .ground =
+                     [] (plan_position_t) {
+                       return terrain::surface_elevation_point (104.f * u::m);
+                     },
+                   .period = period });
       field.set_trunks ({}, period);
       field.append_boxes (kit.boxes);
       field.focus (feet);
@@ -161,4 +166,98 @@ MOPPE_TEST (riga_clicks_go_through_the_lobby_to_the_bench_and_back) {
   MOPPE_CHECK (z_of (t.feet (t.west)) < -3.2f * u::m);
   MOPPE_CHECK (t.follow (yard).leaving);
   MOPPE_CHECK (z_of (t.feet (t.west)) > 1.f * u::m);
+}
+
+MOPPE_TEST (riga_hinged_doors_block_only_the_closed_threshold) {
+  constexpr auto mm = RigaWalkTest::mm;
+  for (auto door : { yard::store, yard::tunnel, yard::toilet }) {
+    RigaWalkTest t;
+    t.sites.fukusima.reset ();
+    auto& k = t.sites.kalna.emplace ();
+    k.plot.at = k.fences.at = position (Vec3 (100, 104, 100));
+    (door == yard::store    ? k.container
+     : door == yard::toilet ? k.toilet
+                            : k.tunnel) = t.west;
+    const auto sill = yard::threshold (k, door);
+    const auto start = sill.world (displacement ({}, {}, 1640 * mm));
+    t.start (start);
+    YardPlay garden;
+    t.kit.sync (t.field, 47, t.sites, garden, t.period);
+    t.walk (-sill.forward, 196);
+    MOPPE_CHECK (z_of (t.feet (sill)) > 175 * mm);
+    t.hiker.spawn (start);
+    auto& leaf = garden.doors[door];
+    leaf.open = true;
+    leaf.travel = 1.f * proportion[one];
+    t.kit.sync (t.field, 47, t.sites, garden, t.period);
+    t.walk (-sill.forward, 225);
+    const auto inside = t.feet (sill);
+    MOPPE_CHECK (z_of (inside) < -282 * mm);
+    if (door == yard::tunnel)
+      MOPPE_CHECK (z_of (inside) < -1120 * mm);
+    if (door == yard::store)
+      MOPPE_CHECK (abs (y_of (inside)) < 22 * mm);
+    MOPPE_CHECK (t.hiker.grounded ());
+    t.walk (sill.forward, 255);
+    MOPPE_CHECK (z_of (t.feet (sill)) > 380 * mm);
+    leaf = {};
+    t.kit.sync (t.field, 47, t.sites, garden, t.period);
+    t.walk (-sill.forward, 340);
+    MOPPE_CHECK (z_of (t.feet (sill)) > 175 * mm);
+  }
+}
+
+MOPPE_TEST (riga_clicking_the_slide_routes_up_the_six_treads) {
+  RigaWalkTest t;
+  t.sites.fukusima.reset ();
+  auto& k = t.sites.kalna.emplace ();
+  k.plot.at = k.fences.at = position (Vec3 (100, 104, 100));
+  k.platforms = k.playhouse = t.west;
+  const auto f = yard::platform (k);
+  const auto to = f.world (displacement (Vec3 (-1.145f, 1.249f, -1.30f)));
+  const auto start = f.world (displacement (Vec3 (-1.37f, 0, 3.14f)));
+  const auto route = riga_passage (t.sites, t.period, start, to);
+  MOPPE_CHECK (route.approach.has_value ());
+  t.start (*route.approach);
+  t.follow (to);
+  MOPPE_CHECK (t.hiker.grounded ());
+  MOPPE_CHECK_NEAR (meters_value (y_of (t.feet (f))), 1.249f, .022f);
+}
+
+MOPPE_TEST (riga_clicking_a_red_chair_crosses_the_cap_and_bridge) {
+  for (unsigned i : { 3u, 4u }) {
+    RigaWalkTest t;
+    t.sites.fukusima.reset ();
+    auto& k = t.sites.kalna.emplace ();
+    k.plot.at = k.fences.at = position (Vec3 (100, 104, 100));
+    k.platforms = k.playhouse = t.west;
+    const auto f = yard::platform (k);
+    const auto seat = yard::seat (k, i);
+    const auto to = seat.world (displacement (Vec3 (0, 0, .42f)));
+    t.start (f.world (displacement (Vec3 (-1.37f, 0, 2.16f))));
+    t.follow (to);
+    MOPPE_CHECK (t.hiker.grounded ());
+    MOPPE_CHECK (abs (y_of (t.hiker.position ()) - y_of (to)) < .082f * u::m);
+  }
+}
+
+MOPPE_TEST (riga_low_speed_treads_with_full_scale_map_coordinates) {
+  RigaWalkTest t;
+  t.sites.fukusima.reset ();
+  auto& k = t.sites.kalna.emplace ();
+  k.platforms =
+    k.playhouse = { position (Vec3 (31901.82f, 104.f, 26346.1f)),
+                    unit_direction (Vec3 (-.0020845f, 0, .99999785f)) };
+  const auto f = yard::platform (k);
+  t.ground = mov::WalkingGround (
+    [&] (plan_position_t p) {
+      const auto q = f.local (at_height (p, {}), t.period);
+      return 104.f * u::m - .081f * z_of (q);
+    },
+    {});
+  t.start (f.world (displacement (Vec3 (-1.37f, -.1846f, 2.28f))));
+  t.walk (-f.forward, 298);
+  MOPPE_CHECK (t.hiker.grounded ());
+  MOPPE_CHECK (z_of (t.feet (f)) < -.81f * u::m);
+  MOPPE_CHECK_NEAR (meters_value (y_of (t.feet (f))), 1.249f, .022f);
 }

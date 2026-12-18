@@ -9,6 +9,7 @@
 namespace moppe::game {
   struct FrameView;
   struct RigaWalkways;
+  struct YardPlay;
   class SceneLights;
 
   // Rigid parts stay in their own local coordinate systems. A part can
@@ -22,12 +23,29 @@ namespace moppe::game {
                   const PlaceGround& ground);
     void draw (render::Renderer& renderer,
                const FrameView& view,
-               bool shadows) const;
+               bool shadows,
+               const RigaSites&,
+               const YardPlay&) const;
     void illuminate (SceneLights& lights, const FrameView& view) const;
     void glow (render::Renderer& renderer, const FrameView& view) const;
 
   private:
-    enum class Layer { ordinary, sauna_roof, tree_roof, canopy, follow_ground };
+    enum class Layer {
+      ordinary,
+      sauna_roof,
+      tree_roof,
+      canopy,
+      follow_ground,
+      store_roof,
+      tunnel_roof,
+      toilet_roof,
+      left_door,
+      right_door,
+      tunnel_door,
+      toilet_door,
+      barrow,
+      wheel
+    };
     struct Part {
       RigaFrame frame;
       std::array<render::MeshPtr, 3> shape;

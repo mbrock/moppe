@@ -43,32 +43,37 @@ namespace moppe::game::riga_model {
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Twill,
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Wood,
-    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Wood,    render::SurfaceDetail::Metal,
-    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain,   render::SurfaceDetail::Wood,
-    render::SurfaceDetail::Wood,    render::SurfaceDetail::Wood,
-    render::SurfaceDetail::Wood,    render::SurfaceDetail::Wood,
-    render::SurfaceDetail::Wood,    render::SurfaceDetail::Wood,
-    render::SurfaceDetail::Wood,    render::SurfaceDetail::Wood,
-    render::SurfaceDetail::Wood,    render::SurfaceDetail::Metal,
-    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Metal,
     render::SurfaceDetail::Metal,   render::SurfaceDetail::Metal,
+    render::SurfaceDetail::Metal,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Metal,
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Wood,
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Wood,
+    render::SurfaceDetail::Wood,    render::SurfaceDetail::Wood,
+    render::SurfaceDetail::Wood,    render::SurfaceDetail::Wood,
+    render::SurfaceDetail::Wood,    render::SurfaceDetail::Wood,
+    render::SurfaceDetail::Wood,    render::SurfaceDetail::Wood,
+    render::SurfaceDetail::Wood,    render::SurfaceDetail::Wood,
+    render::SurfaceDetail::Wood,    render::SurfaceDetail::Metal,
+    render::SurfaceDetail::Metal,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Canvas,  render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Wood,    render::SurfaceDetail::Metal,
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Metal,
     render::SurfaceDetail::Wood,    render::SurfaceDetail::Metal,
     render::SurfaceDetail::Wood,    render::SurfaceDetail::Plain,
     render::SurfaceDetail::Metal,   render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Metal,   render::SurfaceDetail::Plain,
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Canvas,  render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain,   render::SurfaceDetail::Wood,
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Wood,    render::SurfaceDetail::Canvas,
+    render::SurfaceDetail::Wood,    render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Wood,    render::SurfaceDetail::Plain,
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Canvas,
-    render::SurfaceDetail::Canvas,  render::SurfaceDetail::Canvas,
+    render::SurfaceDetail::Canvas,  render::SurfaceDetail::Plain,
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
   };
   inline constexpr model_mesh::SurfaceSlots surfaces { surface_tags };
@@ -320,166 +325,266 @@ namespace moppe::game::riga_model {
   inline constexpr model_mesh::Mesh f_yard_mid { "riga",  377209u,  384u,
                                                  282699u, 192u,     false,
                                                  nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_beds {
-    "riga", 377593u, 648u, 282891u, 400u, false, nullptr, &surfaces
-  };
-  inline constexpr model_mesh::Mesh k_beds_far { "riga",  378241u,  648u,
-                                                 283291u, 400u,     false,
-                                                 nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_beds_mid { "riga",  378889u,  648u,
-                                                 283691u, 400u,     false,
-                                                 nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_bench { "riga",  379537u,  360u,
-                                              284091u, 180u,     false,
-                                              nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_bench_far { "riga",  379897u,  360u,
-                                                  284271u, 180u,     false,
-                                                  nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_bench_mid { "riga",  380257u,  360u,
-                                                  284451u, 180u,     false,
-                                                  nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_branches { "riga",  380617u,  14438u,
-                                                 284631u, 7260u,    false,
-                                                 nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_branches_far { "riga",  395055u,  656u,
-                                                     291891u, 304u,     false,
-                                                     nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_branches_mid { "riga",  395711u,  2792u,
-                                                     292195u, 1316u,    false,
-                                                     nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_container { "riga",  398503u,  5376u,
-                                                  293511u, 3336u,    false,
-                                                  nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_container_far { "riga",  403879u,  1144u,
-                                                      296847u, 572u,     false,
-                                                      nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_container_mid { "riga",  405023u,  3456u,
-                                                      297419u, 2148u,    false,
-                                                      nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_fences { "riga",  408479u,  37308u,
-                                               299567u, 18848u,   false,
+  inline constexpr model_mesh::Mesh k_barrow { "riga",  377593u,  2442u,
+                                               282891u, 1980u,    false,
                                                nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_fences_far { "riga",  445787u,  2904u,
-                                                   318415u, 1452u,    false,
+  inline constexpr model_mesh::Mesh k_barrow_far { "riga",  380035u,  618u,
+                                                   284871u, 520u,     false,
                                                    nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_fences_mid { "riga",  448691u,  5232u,
-                                                   319867u, 2616u,    false,
+  inline constexpr model_mesh::Mesh k_barrow_mid { "riga",  380653u,  914u,
+                                                   285391u, 768u,     false,
+                                                   nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_beds {
+    "riga", 381567u, 648u, 286159u, 400u, false, nullptr, &surfaces
+  };
+  inline constexpr model_mesh::Mesh k_beds_far { "riga",  382215u,  648u,
+                                                 286559u, 400u,     false,
+                                                 nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_beds_mid { "riga",  382863u,  648u,
+                                                 286959u, 400u,     false,
+                                                 nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_bench { "riga",  383511u,  360u,
+                                              287359u, 180u,     false,
+                                              nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_bench_far { "riga",  383871u,  360u,
+                                                  287539u, 180u,     false,
+                                                  nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_bench_mid { "riga",  384231u,  360u,
+                                                  287719u, 180u,     false,
+                                                  nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_branches { "riga",  384591u,  14438u,
+                                                 287899u, 7260u,    false,
+                                                 nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_branches_far { "riga",  399029u,  656u,
+                                                     295159u, 304u,     false,
+                                                     nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_branches_mid { "riga",  399685u,  2792u,
+                                                     295463u, 1316u,    false,
+                                                     nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_container { "riga",  402477u,  7470u,
+                                                  296779u, 4436u,    false,
+                                                  nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_container_far { "riga",  409947u,  864u,
+                                                      301215u, 432u,     false,
+                                                      nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_container_mid { "riga",  410811u,  2816u,
+                                                      301647u, 1448u,    false,
+                                                      nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_container_roof { "riga",  413627u,  744u,
+                                                       303095u, 372u,     false,
+                                                       nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_container_roof_far {
+    "riga", 414371u, 24u, 303467u, 12u, false, nullptr, &surfaces
+  };
+  inline constexpr model_mesh::Mesh k_container_roof_mid {
+    "riga", 414395u, 600u, 303479u, 300u, false, nullptr, &surfaces
+  };
+  inline constexpr model_mesh::Mesh k_fences { "riga",  414995u,  37308u,
+                                               303779u, 18848u,   false,
+                                               nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_fences_far { "riga",  452303u,  2904u,
+                                                   322627u, 1452u,    false,
+                                                   nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_fences_mid { "riga",  455207u,  5232u,
+                                                   324079u, 2616u,    false,
                                                    nullptr, &surfaces };
   inline constexpr model_mesh::Mesh k_gate {
-    "riga", 453923u, 423u, 322483u, 400u, false, nullptr, &surfaces
+    "riga", 460439u, 423u, 326695u, 400u, false, nullptr, &surfaces
   };
-  inline constexpr model_mesh::Mesh k_gate_far { "riga",  454346u,  423u,
-                                                 322883u, 400u,     false,
+  inline constexpr model_mesh::Mesh k_gate_far { "riga",  460862u,  423u,
+                                                 327095u, 400u,     false,
                                                  nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_gate_mid { "riga",  454769u,  423u,
-                                                 323283u, 400u,     false,
+  inline constexpr model_mesh::Mesh k_gate_mid { "riga",  461285u,  423u,
+                                                 327495u, 400u,     false,
                                                  nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_hammock { "riga",  455192u,  864u,
-                                                323683u, 528u,     false,
+  inline constexpr model_mesh::Mesh k_hammock { "riga",  461708u,  864u,
+                                                327895u, 528u,     false,
                                                 nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_hammock_far { "riga",  456056u,  144u,
-                                                    324211u, 80u,      false,
+  inline constexpr model_mesh::Mesh k_hammock_far { "riga",  462572u,  144u,
+                                                    328423u, 80u,      false,
                                                     nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_hammock_mid { "riga",  456200u,  576u,
-                                                    324291u, 336u,     false,
+  inline constexpr model_mesh::Mesh k_hammock_mid { "riga",  462716u,  576u,
+                                                    328503u, 336u,     false,
                                                     nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_house { "riga",  456776u,  14989u,
-                                              324627u, 5867u,    false,
+  inline constexpr model_mesh::Mesh k_house { "riga",  463292u,  14989u,
+                                              328839u, 5867u,    false,
                                               nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_house_far { "riga",  471765u,  2441u,
-                                                  330494u, 1267u,    false,
+  inline constexpr model_mesh::Mesh k_house_far { "riga",  478281u,  2441u,
+                                                  334706u, 1267u,    false,
                                                   nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_house_mid { "riga",  474206u,  4377u,
-                                                  331761u, 2299u,    false,
+  inline constexpr model_mesh::Mesh k_house_mid { "riga",  480722u,  4377u,
+                                                  335973u, 2299u,    false,
                                                   nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_picnic { "riga",  478583u,  960u,
-                                               334060u, 480u,     false,
+  inline constexpr model_mesh::Mesh k_left_door { "riga",  485099u,  1164u,
+                                                  338272u, 696u,     false,
+                                                  nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_left_door_far { "riga",  486263u,  140u,
+                                                      338968u, 88u,      false,
+                                                      nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_left_door_mid { "riga",  486403u,  564u,
+                                                      339056u, 360u,     false,
+                                                      nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_picnic { "riga",  486967u,  960u,
+                                               339416u, 480u,     false,
                                                nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_picnic_far { "riga",  479543u,  960u,
-                                                   334540u, 480u,     false,
+  inline constexpr model_mesh::Mesh k_picnic_far { "riga",  487927u,  960u,
+                                                   339896u, 480u,     false,
                                                    nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_picnic_mid { "riga",  480503u,  960u,
-                                                   335020u, 480u,     false,
+  inline constexpr model_mesh::Mesh k_picnic_mid { "riga",  488887u,  960u,
+                                                   340376u, 480u,     false,
                                                    nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_platforms { "riga",  481463u,  4776u,
-                                                  335500u, 2676u,    false,
+  inline constexpr model_mesh::Mesh k_platforms { "riga",  489847u,  3892u,
+                                                  340856u, 2308u,    false,
                                                   nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_platforms_far { "riga",  486239u,  360u,
-                                                      338176u, 180u,     false,
+  inline constexpr model_mesh::Mesh k_platforms_far { "riga",  493739u,  1638u,
+                                                      343164u, 864u,     false,
                                                       nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_platforms_mid { "riga",  486599u,  2904u,
-                                                      338356u, 1524u,    false,
+  inline constexpr model_mesh::Mesh k_platforms_mid { "riga",  495377u,  2190u,
+                                                      344028u, 1140u,    false,
                                                       nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_playhouse { "riga",  489503u,  9156u,
-                                                  339880u, 4146u,    false,
+  inline constexpr model_mesh::Mesh k_playhouse { "riga",  497567u,  7154u,
+                                                  345168u, 3430u,    false,
                                                   nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_playhouse_far { "riga",  498659u,  5350u,
-                                                      344026u, 2450u,    false,
+  inline constexpr model_mesh::Mesh k_playhouse_far { "riga",  504721u,  4390u,
+                                                      348598u, 2130u,    false,
                                                       nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_playhouse_mid { "riga",  504009u,  8528u,
-                                                      346476u, 3914u,    false,
+  inline constexpr model_mesh::Mesh k_playhouse_mid { "riga",  509111u,  6526u,
+                                                      350728u, 3198u,    false,
                                                       nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_rear_beds { "riga",  512537u,  5858u,
-                                                  350390u, 3684u,    false,
+  inline constexpr model_mesh::Mesh k_rear_beds { "riga",  515637u,  5858u,
+                                                  353926u, 3684u,    false,
                                                   nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_rear_beds_far { "riga",  518395u,  240u,
-                                                      354074u, 120u,     false,
+  inline constexpr model_mesh::Mesh k_rear_beds_far { "riga",  521495u,  240u,
+                                                      357610u, 120u,     false,
                                                       nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_rear_beds_mid { "riga",  518635u,  1064u,
-                                                      354194u, 564u,     false,
+  inline constexpr model_mesh::Mesh k_rear_beds_mid { "riga",  521735u,  1064u,
+                                                      357730u, 564u,     false,
                                                       nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_right_door { "riga",  522799u,  1068u,
+                                                   358294u, 648u,     false,
+                                                   nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_right_door_far { "riga",  523867u,  140u,
+                                                       358942u, 88u,      false,
+                                                       nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_right_door_mid { "riga",  524007u,  564u,
+                                                       359030u, 360u,     false,
+                                                       nullptr, &surfaces };
   inline constexpr model_mesh::Mesh k_sand {
-    "riga", 519699u, 3496u, 354758u, 1204u, false, nullptr, &surfaces
+    "riga", 524571u, 800u, 359390u, 576u, false, nullptr, &surfaces
   };
-  inline constexpr model_mesh::Mesh k_sand_far { "riga",  523195u, 240u,
-                                                 355962u, 80u,     false };
-  inline constexpr model_mesh::Mesh k_sand_mid { "riga",  523435u,  376u,
-                                                 356042u, 164u,     false,
+  inline constexpr model_mesh::Mesh k_sand_far { "riga",  525371u,  192u,
+                                                 359966u, 96u,      false,
                                                  nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_second_bed { "riga",  523811u,  312u,
-                                                   356206u, 156u,     false,
+  inline constexpr model_mesh::Mesh k_sand_mid { "riga",  525563u,  384u,
+                                                 360062u, 192u,     false,
+                                                 nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_second_bed { "riga",  525947u,  312u,
+                                                   360254u, 156u,     false,
                                                    nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_second_bed_far { "riga",  524123u,  312u,
-                                                       356362u, 156u,     false,
+  inline constexpr model_mesh::Mesh k_second_bed_far { "riga",  526259u,  312u,
+                                                       360410u, 156u,     false,
                                                        nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_second_bed_mid { "riga",  524435u,  312u,
-                                                       356518u, 156u,     false,
+  inline constexpr model_mesh::Mesh k_second_bed_mid { "riga",  526571u,  312u,
+                                                       360566u, 156u,     false,
                                                        nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_sheds { "riga",  524747u,  384u,
-                                              356674u, 280u,     false,
+  inline constexpr model_mesh::Mesh k_sheds { "riga",  526883u,  384u,
+                                              360722u, 280u,     false,
                                               nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_sheds_far { "riga",  525131u,  384u,
-                                                  356954u, 280u,     false,
+  inline constexpr model_mesh::Mesh k_sheds_far { "riga",  527267u,  384u,
+                                                  361002u, 280u,     false,
                                                   nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_sheds_mid { "riga",  525515u,  384u,
-                                                  357234u, 280u,     false,
+  inline constexpr model_mesh::Mesh k_sheds_mid { "riga",  527651u,  384u,
+                                                  361282u, 280u,     false,
                                                   nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_streetfront { "riga",  525899u,  12204u,
-                                                    357514u, 6628u,    false,
+  inline constexpr model_mesh::Mesh k_slide { "riga",  528035u,  1164u,
+                                              361562u, 932u,     false,
+                                              nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_slide_far { "riga",  529199u,  408u,
+                                                  362494u, 244u,     false,
+                                                  nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_slide_mid { "riga",  529607u,  717u,
+                                                  362738u, 524u,     false,
+                                                  nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_streetfront { "riga",  530324u,  12204u,
+                                                    363262u, 6628u,    false,
                                                     nullptr, &surfaces };
   inline constexpr model_mesh::Mesh k_streetfront_far {
-    "riga", 538103u, 4476u, 364142u, 2452u, false, nullptr, &surfaces
+    "riga", 542528u, 4476u, 369890u, 2452u, false, nullptr, &surfaces
   };
   inline constexpr model_mesh::Mesh k_streetfront_mid {
-    "riga", 542579u, 12204u, 366594u, 6628u, false, nullptr, &surfaces
+    "riga", 547004u, 12204u, 372342u, 6628u, false, nullptr, &surfaces
   };
-  inline constexpr model_mesh::Mesh k_tunnel { "riga",  554783u,  9612u,
-                                               373222u, 5344u,    false,
+  inline constexpr model_mesh::Mesh k_toilet { "riga",  559208u,  904u,
+                                               378970u, 548u,     false,
                                                nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_tunnel_far { "riga",  564395u,  486u,
-                                                   378566u, 256u,     false,
+  inline constexpr model_mesh::Mesh k_toilet_door { "riga",  560112u,  396u,
+                                                    379518u, 312u,     false,
+                                                    nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_toilet_door_far {
+    "riga", 560508u, 96u, 379830u, 48u, false, nullptr, &surfaces
+  };
+  inline constexpr model_mesh::Mesh k_toilet_door_mid {
+    "riga", 560604u, 324u, 379878u, 240u, false, nullptr, &surfaces
+  };
+  inline constexpr model_mesh::Mesh k_toilet_far { "riga",  560928u,  284u,
+                                                   380118u, 184u,     false,
                                                    nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_tunnel_mid { "riga",  564881u,  2160u,
-                                                   378822u, 1392u,    false,
+  inline constexpr model_mesh::Mesh k_toilet_mid { "riga",  561212u,  848u,
+                                                   380302u, 492u,     false,
                                                    nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_workbench { "riga",  567041u,  4512u,
-                                                  380214u, 3336u,    false,
+  inline constexpr model_mesh::Mesh k_toilet_roof { "riga",  562060u,  72u,
+                                                    380794u, 36u,      false,
+                                                    nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_toilet_roof_far {
+    "riga", 562132u, 72u, 380830u, 36u, false, nullptr, &surfaces
+  };
+  inline constexpr model_mesh::Mesh k_toilet_roof_mid {
+    "riga", 562204u, 72u, 380866u, 36u, false, nullptr, &surfaces
+  };
+  inline constexpr model_mesh::Mesh k_tunnel { "riga",  562276u,  3302u,
+                                               380902u, 1982u,    false,
+                                               nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_tunnel_door { "riga",  565578u,  424u,
+                                                    382884u, 402u,     false,
+                                                    nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_tunnel_door_far {
+    "riga", 566002u, 114u, 383286u, 102u, false, nullptr, &surfaces
+  };
+  inline constexpr model_mesh::Mesh k_tunnel_door_mid {
+    "riga", 566116u, 304u, 383388u, 282u, false, nullptr, &surfaces
+  };
+  inline constexpr model_mesh::Mesh k_tunnel_far { "riga",  566420u,  666u,
+                                                   383670u, 462u,     false,
+                                                   nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_tunnel_mid { "riga",  567086u,  1958u,
+                                                   384132u, 1306u,    false,
+                                                   nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_tunnel_roof { "riga",  569044u,  3948u,
+                                                    385438u, 3710u,    false,
+                                                    nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_tunnel_roof_far {
+    "riga", 572992u, 460u, 389148u, 402u, false, nullptr, &surfaces
+  };
+  inline constexpr model_mesh::Mesh k_tunnel_roof_mid {
+    "riga", 573452u, 1908u, 389550u, 1754u, false, nullptr, &surfaces
+  };
+  inline constexpr model_mesh::Mesh k_wheel { "riga",  575360u,  2200u,
+                                              391304u, 1776u,    false,
+                                              nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_wheel_far { "riga",  577560u,  104u,
+                                                  393080u, 120u,     false,
                                                   nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_workbench_far { "riga",  571553u,  1632u,
-                                                      383550u, 936u,     false,
+  inline constexpr model_mesh::Mesh k_wheel_mid { "riga",  577664u,  160u,
+                                                  393200u, 188u,     false,
+                                                  nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_workbench { "riga",  577824u,  4512u,
+                                                  393388u, 3336u,    false,
+                                                  nullptr, &surfaces };
+  inline constexpr model_mesh::Mesh k_workbench_far { "riga",  582336u,  1632u,
+                                                      396724u, 936u,     false,
                                                       nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_workbench_mid { "riga",  573185u,  2112u,
-                                                      384486u, 1336u,    false,
+  inline constexpr model_mesh::Mesh k_workbench_mid { "riga",  583968u,  2112u,
+                                                      397660u, 1336u,    false,
                                                       nullptr, &surfaces };
 
   // Points in model space.
@@ -512,23 +617,34 @@ namespace moppe::game::riga_model {
   inline const Vec3 f_treehouse_roof_origin (46.79f, -0.492f, 9.54f);
   inline const Vec3 f_wall_origin (-1.5f, 0.0f, -2.1f);
   inline const Vec3 f_yard_origin (-1.49f, 0.0f, -2.03f);
+  inline const Vec3 k_barrow_origin (-4.7928f, 0.338f, -5.1262f);
   inline const Vec3 k_beds_origin (-2.067f, -0.231f, 9.227f);
   inline const Vec3 k_bench_origin (-7.87f, 0.547f, -13.43f);
   inline const Vec3 k_branches_origin (3.75f, 0.3f, -6.68f);
-  inline const Vec3 k_container_origin (-6.34f, 0.176f, -5.21f);
+  inline const Vec3 k_container_origin (-6.06f, 0.176f, -5.21f);
+  inline const Vec3 k_container_roof_origin (-6.06f, 0.176f, -5.21f);
   inline const Vec3 k_fences_origin (0.0f, 0.0f, 0.0f);
   inline const Vec3 k_gate_origin (0.184f, -0.66f, 32.881f);
   inline const Vec3 k_hammock_origin (4.04f, -0.2f, 4.65f);
   inline const Vec3 k_house_origin (-12.72f, 0.0f, -9.49f);
+  inline const Vec3 k_left_door_origin (-3.1424f, 0.176f, -3.8797f);
   inline const Vec3 k_picnic_origin (-1.123f, 0.172f, -9.655f);
   inline const Vec3 k_platforms_origin (-3.246f, 0.631f, -18.022f);
   inline const Vec3 k_playhouse_origin (-3.246f, 0.633f, -18.022f);
   inline const Vec3 k_rear_beds_origin (6.925f, 0.921f, -27.434f);
-  inline const Vec3 k_sand_origin (-2.666f, 0.501f, -14.742f);
+  inline const Vec3 k_right_door_origin (-2.9927f, 0.176f, -6.1447f);
+  inline const Vec3 k_sand_origin (-2.13f, 0.501f, -15.16f);
   inline const Vec3 k_second_bed_origin (-3.677f, -0.16f, 11.708f);
   inline const Vec3 k_sheds_origin (0.0f, 0.0f, 0.0f);
+  inline const Vec3 k_slide_origin (-3.246f, 0.631f, -18.022f);
   inline const Vec3 k_streetfront_origin (0.0f, -0.7f, 51.61f);
+  inline const Vec3 k_toilet_door_origin (-6.3356f, 0.09f, -2.4111f);
+  inline const Vec3 k_toilet_origin (-6.94f, 0.09f, -2.91f);
+  inline const Vec3 k_toilet_roof_origin (-6.94f, 0.09f, -2.91f);
+  inline const Vec3 k_tunnel_door_origin (5.5314f, 1.089f, -29.47f);
   inline const Vec3 k_tunnel_origin (7.094f, 1.089f, -29.046f);
+  inline const Vec3 k_tunnel_roof_origin (7.094f, 1.089f, -29.046f);
+  inline const Vec3 k_wheel_origin (-5.3066f, 0.533f, -5.1602f);
   inline const Vec3 k_workbench_origin (-8.2f, 0.429f, -10.33f);
 }
 

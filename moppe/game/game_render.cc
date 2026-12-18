@@ -389,7 +389,10 @@ namespace moppe {
         draw_actor_glows (r, frame);
         draw_effect_layers (r, frame);
       }
-      if (!m_point.sauna_camera) {
+      if (logic ().m_sand.active) {
+        m_scan.clear_tags ();
+        draw_sand_hud (r);
+      } else if (!m_point.sauna_camera) {
         MOPPE_PROFILE_ZONE ("frame.hud");
         m_scan.clear_tags ();
         if (scan_visible () && frame.visibility.game_hud &&

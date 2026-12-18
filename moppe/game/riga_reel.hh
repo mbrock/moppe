@@ -1,12 +1,13 @@
 #pragma once
 
-// Two scripted walks. Cut between fixtures, but let the normal offers,
+// Scripted walks. Cut between fixtures, but let the normal offers,
 // buttons, clock and character animations do the work at each stop.
 #include <moppe/game/affordances.hh>
 #include <moppe/game/capture_scripts.hh>
 #include <moppe/game/riga_play.hh>
 #include <moppe/game/riga_sites.hh>
 #include <moppe/game/world_places.hh>
+#include <moppe/game/yard_view.hh>
 #include <moppe/render/renderer.hh>
 
 #include <algorithm>
@@ -17,7 +18,8 @@
 
 namespace moppe::game::riga::reel {
   inline bool selected (std::string_view script) {
-    return script == "fukusima-play" || script == "kalna-play";
+    return script == "fukusima-play" || script == "kalna-play" ||
+           script == "kalna-yard" || script == "kalna-sand";
   }
 
   inline void stand (const ScriptStage& s,
@@ -45,6 +47,22 @@ namespace moppe::game::riga::reel {
     } else {
       if (!sites.kalna)
         throw std::runtime_error ("This world has no Kalna");
+      if (script == "kalna-sand") {
+        const auto f = sand::frame (*sites.kalna);
+        stand (s, f, displacement (Vec3 (0, 0, 1.33f)), -f.forward);
+        const auto a =
+          affordances (s.session, s.ground.surface (), &s.around).prompt ();
+        if (!a || a->verb != Affordance::Verb::visit_riga ||
+            a->activity != RigaAction::sand || a->button)
+          throw std::runtime_error ("No sand within reach");
+        perform (s.session, s.ground.surface (), &s.around, *a);
+        return;
+      }
+      if (script == "kalna-yard") {
+        const auto f = yard::room (*sites.kalna, yard::store);
+        stand (s, f, displacement (Vec3 (4.56f, 0, 0)), -f.across ());
+        return;
+      }
       const auto f = tomato_bed (*sites.kalna, 0);
       stand (s, f, displacement (Vec3 (0, 0, 1.08f)), -f.forward);
     }
@@ -59,6 +77,18 @@ namespace moppe::game::riga::reel {
       return before < mark && now >= mark;
     };
     const auto& state = s.session.logic ();
+    if (script == "kalna-sand") {
+      auto& tray = s.session.logic ().m_sand;
+      const auto width = s.renderer ? s.renderer->width_pts () : 1280;
+      const auto height = s.renderer ? s.renderer->height_pts () : 720;
+      sand::demo (tray, now, width * 1.f * u::pt, height * 1.f * u::pt);
+      if (!tray.active ||
+          (tap (8.3f * u::s) &&
+           tray.bucket.load < .00155f * u::m * u::m * u::m) ||
+          (tap (12.f * u::s) && tray.bucket.load > cubic_meters_t {}))
+        throw std::runtime_error ("Sand missed the bucket or the tray");
+      return input;
+    }
     const auto press = [&] (seconds_t mark,
                             std::optional<RigaAction> action = std::nullopt,
                             Button button = Button::use) {
@@ -69,9 +99,22 @@ namespace moppe::game::riga::reel {
       const auto verb =
         action ? Affordance::Verb::visit_riga : Affordance::Verb::get_up;
       if (!offer || offer->refused || offer->verb != verb ||
-          (action && offer->activity != *action))
+          (action && offer->activity != *action)) {
+        if (script == "kalna-yard") {
+          const auto& k = *s.places.riga.kalna;
+          const auto frame = action == RigaAction::slide ? yard::platform (k)
+                             : action == RigaAction::sit ? k.picnic
+                             : mark > 12.f * u::s ? yard::room (k, yard::tunnel)
+                                                  : yard::room (k, yard::store);
+          const auto p =
+            frame.local (s.session.walker ().position (), s.ground.period ());
+          std::cerr << "moppe: feet in fixture frame "
+                    << meters_value (x_of (p)) << ' ' << meters_value (y_of (p))
+                    << ' ' << meters_value (z_of (p)) << '\n';
+        }
         throw std::runtime_error (std::string (script) + " missed offer at " +
                                   std::to_string (seconds_value (mark)) + "s");
+      }
       std::cerr << "moppe: " << script << ' ' << seconds_value (mark) << "s "
                 << (action ? label (state.m_riga, *offer, state.m_total_time)
                            : "Get up")
@@ -129,6 +172,99 @@ namespace moppe::game::riga::reel {
                        control_signal[one];
         press (start + duration - 2.5f * u::s);
       };
+
+    if (script == "kalna-yard") {
+      const auto& k = *s.places.riga.kalna;
+      const auto store = yard::room (k, yard::store);
+      const auto feet = s.session.walker ().position ();
+      const auto period = s.ground.period ();
+      if (now < 11.6f * u::s) {
+        const auto here = store.local (feet, period);
+        if (now < 5.85f * u::s) {
+          shot (store,
+                {},
+                4.1f * u::s,
+                displacement (Vec3 (8.60f, 2.67f, -2.04f)),
+                displacement (Vec3 (7.5f, 2.22f, -1.08f)),
+                displacement (Vec3 (3.4f, 1.14f, 0)),
+                42.f * u::deg);
+        } else {
+          const auto focus =
+            store.world (displacement (x_of (here), .84f * u::m, z_of (here)));
+          shot ({ focus, store.forward },
+                5.85f * u::s,
+                5.75f * u::s,
+                displacement (Vec3 (2.43f, 1.48f, -2.95f)),
+                displacement (Vec3 (3.67f, .73f, 1.29f)),
+                displacement (Vec3 (-.51f, -.07f, -.42f)),
+                48.f * u::deg);
+        }
+        press (.74f * u::s, RigaAction::open);
+        if (now > 1.85f * u::s && now < 4.1f * u::s &&
+            x_of (here) > 2.53f * u::m)
+          input.drive = .69f * control_signal[one];
+        press (4.32f * u::s, RigaAction::lift);
+        if (now > 4.88f * u::s && now < 8.1f * u::s &&
+            x_of (here) < 7.28f * u::m)
+          input.drive = -1.f * control_signal[one];
+        if (now > 8.1f * u::s && now < 9.2f * u::s)
+          input.look_yaw =
+            -yaw_between (s.session.walker ().heading (), -store.forward);
+        if (now > 9.f * u::s && now < 10.77f * u::s)
+          input.drive = 1.f * control_signal[one];
+        press (10.94f * u::s, RigaAction::park);
+      } else if (now < 17.4f * u::s) {
+        const auto f = yard::room (k, yard::tunnel);
+        if (tap (11.6f * u::s))
+          stand (s, f, displacement (Vec3 (-3.04f, 0, 0)), f.across ());
+        shot (f,
+              11.6f * u::s,
+              5.8f * u::s,
+              displacement (Vec3 (-5.06f, 2.38f, 2.79f)),
+              displacement (Vec3 (-4.31f, 3.97f, .47f)),
+              displacement (Vec3 (-.93f, 1.07f, 0)),
+              49.f * u::deg);
+        press (12.36f * u::s, RigaAction::open);
+        const auto x = x_of (f.local (feet, period));
+        if (now > 13.45f * u::s && x < .20f * u::m)
+          input.drive = .62f * control_signal[one];
+        if (tap (17.18f * u::s) && x < -.61f * u::m)
+          throw std::runtime_error ("Failed to enter greenhouse");
+      } else if (now < 24.9f * u::s) {
+        const auto f = yard::platform (k);
+        if (tap (17.4f * u::s))
+          stand (s, f, displacement (Vec3 (-1.37f, 0, 2.28f)), -f.forward);
+        if (now < 20.35f * u::s) {
+          shot (f,
+                17.4f * u::s,
+                2.95f * u::s,
+                displacement (Vec3 (-.97f, 2.91f, 5.08f)),
+                displacement (Vec3 (-1.44f, 4.15f, 3.62f)),
+                displacement (Vec3 (-1.36f, 1.49f, .22f)),
+                49.f * u::deg);
+        } else {
+          const auto view = yard::slide_view (now - 21.63f * u::s);
+          shot (f, {}, 1.f * u::s, view.eye, view.eye, view.target, view.field);
+        }
+        if (now > 17.73f * u::s && now < 21.3f * u::s &&
+            z_of (f.local (feet, period)) > -.99f * u::m)
+          input.drive = .61f * control_signal[one];
+        press (21.63f * u::s, RigaAction::slide);
+      } else {
+        const auto seat = yard::seat (k, 2);
+        if (tap (24.9f * u::s))
+          stand (s, seat, displacement (Vec3 (0, 0, .72f)), -seat.forward);
+        shot (seat,
+              24.9f * u::s,
+              4.1f * u::s,
+              displacement (Vec3 (2.65f, 1.9f, .73f)),
+              displacement (Vec3 (1.63f, 1.42f, 1.84f)),
+              displacement (Vec3 (0, .84f, .18f)),
+              48.f * u::deg);
+        press (25.58f * u::s, RigaAction::sit);
+      }
+      return input;
+    }
 
     if (script == "fukusima-play") {
       const auto& f = *s.places.riga.fukusima;

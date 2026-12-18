@@ -502,6 +502,11 @@ namespace moppe {
         m_trunk_field.append_trunks (m_places.railway.piers ());
         m_trunk_field.append_boxes (m_places.railway.platforms ());
         m_trunk_field.append_boxes (m_places.riga_walk.boxes);
+        m_places.riga_walk.sync (m_trunk_field,
+                                 WorldPlaces::garden_obstacles,
+                                 m_places.riga,
+                                 logic ().m_riga.yard,
+                                 places_period ());
         m_places.sauna_obstacles (m_trunk_field);
         m_places.sauna_doors (m_trunk_field, true, true);
         return;

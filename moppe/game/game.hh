@@ -464,6 +464,11 @@ namespace moppe {
       void visit_riga (WheelAction::Kind place);
       void visit_sauna (bool film = false);
       void step_sauna (InputFrame& input, seconds_t dt);
+      void focus_sand (bool enter);
+      void sand_pointer (points_t x, points_t y);
+      bool sand_exit (points_t x, points_t y) const;
+      void draw_sand_hud (render::Renderer&);
+      void yard_camera (FrameViewInput&, aspect_ratio_t) const;
       void frame_sauna (FrameViewInput& input) const;
       size_t sauna_insert (FrameViewInput& input) const;
       bool sauna_key (platform::Key, bool pad);

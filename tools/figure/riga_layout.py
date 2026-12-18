@@ -4,6 +4,8 @@ These are artist-space coordinates, +Z to the river or to the garden gate.
 Previews may move whole collections, so origins are separate named points.
 """
 
+from math import cos, sin
+
 ORIGINS = {
     "f_sauna": (-1.49, 0, -2.03),
     "f_roof": (-1.49, 0, -2.03),
@@ -34,7 +36,8 @@ ORIGINS = {
     "f_hammock": (-3, -.23, 6.57),
     "f_swing": (9.72, -.27, 6.26),
     "f_picnic": (-3, .013, -12),
-    "k_container": (-6.34, .176, -5.21),
+    "k_container": (-6.06, .176, -5.21),
+    "k_toilet": (-6.94, .09, -2.91),
     "k_workbench": (-8.20, .429, -10.33),
     "k_playhouse": (-3.246, .633, -18.022),
     "k_platforms": (-3.246, .631, -18.022),
@@ -48,8 +51,34 @@ ORIGINS = {
     "k_hammock": (4.04, -.2, 4.65),
     "k_streetfront": (0, -.7, 51.61),
     "k_rear_beds": (6.925, .921, -27.434),
-    "k_sand": (-2.666, .501, -14.742),
+    "k_sand": (-2.13, .501, -15.16),
     "k_branches": (3.75, .3, -6.68),
     "k_bench": (-7.87, .547, -13.43),
     "k_sheds": (0, 0, 0),
 }
+
+
+STORE = -.066
+TUNNEL = .049
+PLAY = -.067
+
+
+def offset(name, angle, dx, dy, dz):
+    x, y, z = ORIGINS[name]
+    return (x + dx*cos(angle) + dz*sin(angle), y + dy,
+            z + dz*cos(angle) - dx*sin(angle))
+
+
+# Hinges stay on the frames. The barrow parks wheel first in the shed.
+ORIGINS.update({
+    "k_left_door": offset("k_container", STORE, 2.999, 0, 1.135),
+    "k_right_door": offset("k_container", STORE, 2.999, 0, -1.135),
+    "k_barrow": offset("k_container", STORE, 1.27, .162, 0),
+    "k_wheel": offset("k_container", STORE, .755, .357, 0),
+    "k_tunnel_door": offset("k_tunnel", TUNNEL, -1.54, 0, -.50),
+    "k_toilet_door": offset("k_toilet", STORE, .636, 0, .458),
+    "k_slide": ORIGINS["k_platforms"],
+    "k_container_roof": ORIGINS["k_container"],
+    "k_tunnel_roof": ORIGINS["k_tunnel"],
+    "k_toilet_roof": ORIGINS["k_toilet"],
+})

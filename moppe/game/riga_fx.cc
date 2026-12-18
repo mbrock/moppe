@@ -210,6 +210,86 @@ namespace moppe::game::riga {
     }
   }
 
+  namespace {
+    Handwork rider (const GameLogicState& logic,
+                    const KalnaSite& plot,
+                    const WalkerPose& walker,
+                    const WorldGround& ground,
+                    seconds_t time) {
+      const auto& play = logic.m_riga.yard;
+      const auto running = play.pushing;
+      const auto path =
+        running ? yard::barrow (plot, play) : yard::slide (plot, play.ride);
+      const auto f = path.forward, side = path.across ();
+      const auto ahead = direction_value (f);
+      const auto right = direction_value (side);
+      auto footing = walker_footing (ground, walker);
+      footing.origin = walker.position;
+      const auto body = pose_avatar (
+        local_walker (walker, walker.position), time, false, footing);
+      const auto where = [&] (meters_t x, meters_t y, meters_t z) {
+        return position_t {} +
+               quantity_cast<isq::position_vector> (
+                 along (side, x) + along (up, y) + along (f, z));
+      };
+      HoldPose h;
+      h.body = body.body;
+      h.facing = h.sole = f;
+      h.gaze = ahead - Vec3 (0, running ? .09f : .155f, 0);
+      if (running) {
+        // Grips and frame pivot together about the loaded wheel.
+        const auto target = terrain::nearest_image (
+          yard::handles (path, play).at, walker.position, ground.period ());
+        const auto grip = position_t {} + quantity_cast<isq::position_vector> (
+                                            target - walker.position);
+        h.pelvis = body.pelvis;
+        position_t grips[2];
+        for (int i = 0; i < 2; ++i) {
+          const auto sign = i ? 1.f : -1.f;
+          grips[i] = grip + quantity_cast<isq::position_vector> (
+                              along (side, sign * .260f * u::m));
+          h.ankle[i] = body.ankle[i];
+          h.knee_pole[i] = ahead + right * (.16f * sign);
+          h.elbow_pole[i] = -ahead + right * (.48f * sign);
+        }
+        hold_handlebars (h, grips, .275f * u::rad);
+      } else {
+        const auto t = seconds_value (play.ride);
+        const auto sitting =
+          smoothstep (0, .51f, t) * (1.f - smoothstep (1.85f, 2.64f, t));
+        const auto raised =
+          smoothstep (.42f, .98f, t) * (1.f - smoothstep (1.44f, 1.86f, t));
+        const auto deck = yard::platform (plot);
+        const auto pos = deck.local (path.at, ground.period ());
+        const auto reach = (.085f + sitting * .565f) * u::m;
+        const auto ahead_y = yard::slide_height (x_of (pos) + reach);
+        const auto boot =
+          (.089f + .068f * sitting) * u::m + (ahead_y - y_of (pos)) * sitting;
+        const auto hip = (.927f - .802f * sitting) * u::m;
+        h.pelvis = where ({}, hip, {});
+        h.lean = (.08f - .27f * raised +
+                  .48f * smoothstep (1.72f, 1.89f, t) * sitting) *
+                 u::rad;
+        for (int i = 0; i < 2; ++i) {
+          const auto sign = i ? 1.f : -1.f;
+          h.wrist[i] = where ((.28f + .31f * raised) * sign * u::m,
+                              hip + (-.034f + .82f * raised) * u::m,
+                              (.18f - .33f * raised) * u::m);
+          h.ankle[i] = where (.108f * sign * u::m, boot, reach);
+          h.foot_pitch[i] = (.72f - .38f * raised) * sitting * u::rad;
+          h.knee_pole[i] = ahead * (1.f - sitting) + Vec3 (0, sitting, 0);
+          h.elbow_pole[i] = right * sign - ahead * .51f;
+          h.relax[i] = .83f * blend_weight[one];
+        }
+      }
+      auto pose = pose_holding (h);
+      pose.eyes_closed = body.eyes_closed;
+      return {
+        pose, running ? RigaAction::lift : RigaAction::slide, play.ride, {}, f
+      };
+    }
+  }
+
   // Bring the trunk forward first, plant both feet and let the arm
   // solver limit the reach. The tomato follows the actual grip back
   // to the mouth. Walking away returns control to the free gait.
@@ -221,6 +301,8 @@ namespace moppe::game::riga {
     if (!actors.walker || actors.preview_time || logic.m_camp.resting)
       return {};
     const auto& walker = *actors.walker;
+    if (sites.kalna && (logic.m_riga.yard.sliding || logic.m_riga.yard.pushing))
+      return rider (logic, *sites.kalna, walker, ground, time);
     if (!walker.grounded || walker.swimming || walker.holding_phone ||
         walker.rod || walker.rope_end || walker.hose ||
         walker.stride_speed > .56f * u::m / u::s ||

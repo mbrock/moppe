@@ -73,6 +73,49 @@ namespace moppe::game {
       };
     };
 
+    if (const auto& k = m_places.riga.kalna) {
+      auto& cue = scene.yard;
+      const auto& play = logic ().m_riga.yard;
+      const auto& tray = logic ().m_sand;
+      for (auto door : { yard::store, yard::tunnel, yard::toilet }) {
+        const auto& movable = play.doors[door];
+        if (movable.travel <= proportion_t {} || movable.travel >= full)
+          continue;
+        cue.source = source (yard::threshold (*k, door).at, 12.f * u::m);
+        const auto t = movable.travel.numerical_value_in (one);
+        const auto age = movable.open ? t : 1.f - t;
+        const auto strike = std::exp (-37.f * age);
+        const auto stop = std::exp (-34.f * (1.f - age));
+        cue.hinge = (door == yard::store ? .94f : .45f) * full *
+                    smoothstep (.06f, .29f, t) *
+                    (1.f - smoothstep (.76f, .99f, t));
+        cue.impact = (door == yard::store ? .98f : .49f) * full *
+                     std::max (.84f * strike, stop);
+      }
+      if (play.pushing) {
+        const auto speed = session ().walker ().state ().stride_speed;
+        const auto wheel = yard::wheel (yard::barrow (*k, play));
+        cue.source = source (wheel.at, 10.f * u::m);
+        cue.gravel =
+          smoothstep (.07f, 1.65f, speed.numerical_value_in (u::m / u::s)) *
+          full;
+      } else if (play.sliding) {
+        cue.source = source (feet, 12.f * u::m);
+        const auto t = seconds_value (play.ride);
+        cue.slide = full * smoothstep (.38f, 1.31f, t) *
+                    (1.f - smoothstep (1.62f, 1.94f, t));
+        cue.impact = full * (.37f * std::exp (-24.f * std::abs (t - .5f)) +
+                             .67f * std::exp (-22.f * std::abs (t - 1.82f)));
+      } else if (tray.active || !tray.falling.empty ()) {
+        cue.source = source (k->sand.at, 8.f * u::m);
+        if (!tray.falling.empty ())
+          cue.grains = full;
+        else if (tray.held == SandTool::spoon && !tray.lifted &&
+                 length (tray.target - tray.spoon.at) > .005f * u::m)
+          cue.grains = .61f * full;
+      }
+    }
+
     if (const auto& site = m_places.sauna) {
       const auto& room = logic ().m_sauna;
       const auto& heat = room.heat;

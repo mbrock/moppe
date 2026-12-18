@@ -1,6 +1,7 @@
 #include <moppe/game/riga_walk.hh>
 
 #include <moppe/game/places.hh>
+#include <moppe/game/yard.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -135,21 +136,8 @@ namespace moppe::game {
         solid (f, 1250, -1710, 874, 1550, 1010, 2329);
       }
 
-      void span (position_t a, position_t b, bool steps) {
-        const auto run = length (plan (b) - plan (a));
-        if (run < 100 * mm)
-          return;
-        const auto heading = direction_of (at_height (plan (b), y_of (a)) - a);
-        const auto rise = y_of (b) - y_of (a);
-        const auto flights = std::max (
-          1, int (std::ceil (scalar_value (abs (rise) / (180 * mm)))));
-        const auto count = std::max (flights,
-                                     int (std::ceil (scalar_value (
-                                       run / (steps ? 690 * mm : 1050 * mm)))));
-        const auto length = run / count;
-        const auto width = steps ? 2430 * mm : 1970 * mm;
-        const auto planks =
-          std::max (1, int (std::round (scalar_value (length / (166 * mm)))));
+      void
+      ramp (position_t a, position_t b, direction_t heading, meters_t width) {
         // A single sloping deck passes through every tread centre.
         // Otherwise a sphere cast on a downhill edge can return its
         // vertical normal and miss the next tread underneath it.
@@ -171,6 +159,24 @@ namespace moppe::game {
                   meters_value ((b - a).magnitude () / 2 + 20 * mm))),
           .walkable_floor = true,
         });
+      }
+
+      void span (position_t a, position_t b, bool steps) {
+        const auto run = length (plan (b) - plan (a));
+        if (run < 100 * mm)
+          return;
+        const auto heading = direction_of (at_height (plan (b), y_of (a)) - a);
+        const auto rise = y_of (b) - y_of (a);
+        const auto flights = std::max (
+          1, int (std::ceil (scalar_value (abs (rise) / (180 * mm)))));
+        const auto count = std::max (flights,
+                                     int (std::ceil (scalar_value (
+                                       run / (steps ? 690 * mm : 1050 * mm)))));
+        const auto length = run / count;
+        const auto width = steps ? 2430 * mm : 1970 * mm;
+        const auto planks =
+          std::max (1, int (std::round (scalar_value (length / (166 * mm)))));
+        ramp (a, b, heading, width);
         for (int i = 0; i < count; ++i) {
           const auto mid =
             plan (a) + (plan (b) - plan (a)) * ((i + .5f) / count);
@@ -300,7 +306,24 @@ namespace moppe::game {
         const auto cottage = turned (s.house, -.048f * u::rad);
         solid (cottage, 0, 0, 7020, 11740, 5100, -1260);
         solid (cottage, -4120, 380, 2340, 5500, 4140, -1260);
-        solid (turned (s.container, -.066f * u::rad), 0, 0, 2991, 2438, 2591);
+        // The shipping container has a raised deck, two opening leaves,
+        // a rack of tools along the dark wall and a shelf at the back.
+        const auto store = yard::room (s, yard::store);
+        slab (store, 0, 0, 162, 6058, 2438, 165);
+        for (int sign : { -1, 1 })
+          solid (store, 0, sign * 1189, 6058, 60, 2591);
+        solid (store, -2999, 0, 60, 2438, 2591);
+        solid (store, -2660, 0, 420, 2300, 1900);
+        solid (store, -670, -945, 2240, 390, 1660);
+        solid (store, -966, -1537, 2120, 636, 848);
+        const auto toilet = yard::room (s, yard::toilet);
+        slab (toilet, 0, 0, 98, 1250, 1200);
+        for (int sign : { -1, 1 }) {
+          solid (toilet, 0, sign * 571, 1250, 58, 2270);
+          solid (toilet, 594, sign * 529, 62, 142, 2070);
+        }
+        solid (toilet, -594, 0, 62, 1200, 2270);
+        solid (toilet, -263, 0, 456, 476, 540);
         solid (s.workbench, 0, 0, 740, 2910, 815);
         solid (s.bench, 0, 0, 490, 1700, 784);
         solid (turned (s.beds, -.481f * u::rad), 0, 0, 1242, 843, 577);
@@ -315,18 +338,45 @@ namespace moppe::game {
         const auto play = turned (s.playhouse, -.067f * u::rad);
         slab (play, 0, 0, 1242, 1980, 1810);
         solid (play, -321, 0, 1260, 1680, 1530, 1242);
-        solid (play, -246, 0, 1360, 1520, 474);
+        solid (play, 214, 0, 1360, 1520, 474);
         solid (play, 910, 0, 60, 1700, 600, 1240);
         for (int i = 0; i < 5; ++i)
           slab (play, 604, 1465 - 125 * i, 220 + 213 * i, 640, 142, 52);
-        const auto blocks = turned (s.platforms, -.067f * u::rad);
-        slab (blocks, -2013, -1055, 1052, 2524, 1883, 1052);
-        slab (blocks, -1128, -2621, 425, 3535, 1135, 425);
-        slab (blocks, -3879, -1382, 1323, 1685, 2343, 1323);
-        const auto tunnel = turned (s.tunnel, .049f * u::rad);
-        for (int sign : { -1, 1 })
+        const auto blocks = yard::platform (s);
+        slab (blocks, -3771, -126, 849, 3280, 1180, 849);
+        slab (blocks, -3897, -2002, 1899, 3350, 1200, 1899);
+        slab (blocks, -1094, -1157, 1249, 1260, 3310, 1249);
+        slab (blocks, -2203, -3639, 1219, 5850, 1420, 1219);
+        slab (blocks, -2502, -3619, 1529, 2950, 780, 310);
+        slab (blocks, -3160, -2900, 1710, 710, 666, 118);
+        slab (blocks, -2010, -3080, 1374, 810, 339, 155);
+        // Each short tread is 200 mm deep with a 180 mm rise. An
+        // uninterrupted contact surface keeps the capsule clear of the
+        // vertical edges, including at a slow walk on sloping terrain.
+        ramp (blocks.world (displacement (-1370 * mm, 59 * mm, 1750 * mm)),
+              blocks.world (displacement (-1370 * mm, 1249 * mm, 428 * mm)),
+              -blocks.forward,
+              680 * mm);
+        // Keep the side of the chute solid. Its rider follows the exact
+        // profile, independent of the walker's ordinary stair limit.
+        for (int i = 0; i < 12; ++i) {
+          const int x = -359 + 203 * i;
+          const auto height = yard::slide_height (x * mm);
+          slab (blocks,
+                x,
+                -1300,
+                int (std::lround (scalar_value (height / mm))),
+                208,
+                632,
+                95);
+        }
+        const auto tunnel = yard::room (s, yard::tunnel);
+        for (int sign : { -1, 1 }) {
           solid (tunnel, 0, sign * 993, 3012, 77, 1320);
-        solid (tunnel, -1506, 0, 82, 1986, 1820);
+          solid (tunnel, -1506, sign * 744, 82, 493, 1820);
+          solid (tunnel, 0, sign * 747, 2940, 484, 492);
+        }
+        solid (tunnel, 1506, 0, 82, 1986, 1820);
         const auto back = turned (s.rear_beds, -.114f * u::rad);
         solid (back, 0, 0, 2023, 521, 488);
         solid (back, 0, 2682, 1697, 587, 310);
@@ -371,6 +421,7 @@ namespace moppe::game {
   }
 
   void RigaWalkways::build (const RigaSites& sites, const PlaceGround& land) {
+    published.reset ();
     boxes.clear ();
     treads.clear ();
     riga_walk::Builder builder { *this, land };
@@ -423,20 +474,67 @@ namespace moppe::game {
                             position_t to) {
     using riga_walk::mm;
     const auto& s = sites.fukusima;
-    if (!s)
-      return {};
     const auto near = [&] (position_t p) {
       return terrain::nearest_image (p, from, period);
     };
-    const auto tree = treehouse_frame (*s);
     // Each level shares all the preceding thresholds. The porch, the
     // bottom tread and the dry end of the pier are reached from land.
-    enum Door { outside, stairs, bath, pier };
+    enum Door { outside, stairs, bath, pier, play, store, tunnel, loo };
     struct Room {
       Door door = outside;
       std::vector<position_t> gates;
     };
     const auto room = [&] (position_t p) -> Room {
+      if (const auto& k = sites.kalna) {
+        const auto f = yard::platform (*k);
+        const auto q = f.local (p, period);
+        if (x_of (q) >= -5700 * mm && x_of (q) < 730 * mm &&
+            z_of (q) > -4400 * mm && z_of (q) < 1730 * mm &&
+            y_of (q) > 160 * mm) {
+          Room path { play,
+                      { f.world (displacement (-1370 * mm, {}, 2160 * mm)) } };
+          if (y_of (q) > 1020 * mm)
+            path.gates.push_back (
+              f.world (displacement (-1370 * mm, 1249 * mm, -290 * mm)));
+          const auto upper = y_of (q) > 1440 * mm && x_of (q) < -2150 * mm;
+          if (z_of (q) < -2840 * mm || upper) {
+            const auto across = [&] (int x, int h, int z) {
+              path.gates.push_back (
+                f.world (displacement (x * mm, h * mm, z * mm)));
+            };
+            across (-1190, 1249, -2490);
+            across (-1180, 1219, -3020);
+            if (upper) {
+              across (-2050, 1374, -3060);
+              across (-2180, 1529, -3550);
+              across (-3190, 1529, -3520);
+              across (-3190, 1710, -2830);
+              across (-3300, 1899, -2140);
+            }
+          }
+          return path;
+        }
+        for (auto door : { yard::store, yard::tunnel, yard::toilet }) {
+          const auto sill = yard::threshold (*k, door);
+          const auto d = sill.local (p, period);
+          const auto deep = door == yard::store    ? 6040
+                            : door == yard::tunnel ? 3070
+                                                   : 1260;
+          const auto wide = door == yard::store    ? 1160
+                            : door == yard::tunnel ? 960
+                                                   : 554;
+          if (abs (x_of (d)) < wide * mm && z_of (d) < meters_t {} &&
+              z_of (d) > -deep * mm)
+            return { door == yard::store    ? store
+                     : door == yard::tunnel ? tunnel
+                                            : loo,
+                     { sill.world (displacement ({}, {}, 1370 * mm)),
+                       sill.world (displacement ({}, {}, -442 * mm)) } };
+        }
+      }
+      if (!s)
+        return {};
+      const auto tree = treehouse_frame (*s);
       const auto loft = tree.local (p, period);
       const auto x = x_of (loft), y = y_of (loft), z = z_of (loft);
       if (abs (x) <= 2320 * mm && abs (z) <= 2980 * mm && y > 1900 * mm)
@@ -511,9 +609,53 @@ namespace moppe::game {
     return leg;
   }
 
+  void RigaWalkways::sync (mov::TrunkField& field,
+                           std::uint64_t key,
+                           const RigaSites& sites,
+                           const YardPlay& play,
+                           plan_extent_t period) {
+    if (!sites.kalna)
+      return;
+    if (published) {
+      // Refresh only the resident cells with a new door angle or a
+      // newly parked barrow. Its own obstacle is absent while wheeling.
+      const auto& was = *published;
+      bool same = was.pushing == play.pushing;
+      if (!play.pushing) {
+        const auto old = yard::barrow (*sites.kalna, was);
+        const auto now = yard::barrow (*sites.kalna, play);
+        same &= old.at == now.at && old.forward == now.forward;
+      }
+      for (unsigned i = 0; i < play.doors.size (); ++i) {
+        const auto pose = [] (const YardDoor& d) {
+          return std::lround (12.f * d.travel.numerical_value_in (one));
+        };
+        same &= pose (was.doors[i]) == pose (play.doors[i]);
+      }
+      if (same)
+        return;
+    }
+    yard::obstacles (field, key, *sites.kalna, play, period);
+    published = play;
+  }
+
   void add_riga_rooms (const RigaSites& sites,
                        std::vector<ChaseCamera::Room>& rooms) {
     using namespace riga_walk;
+    if (const auto& k = sites.kalna) {
+      const auto add = [&] (yard::Door door, int x, int z, int y) {
+        const auto f = yard::room (*k, door);
+        rooms.push_back ({ .centre = f.at,
+                           .x = f.across (),
+                           .half_x = x * mm,
+                           .half_z = z * mm,
+                           .ceiling = y * mm,
+                           .cutaway = true });
+      };
+      add (yard::store, 3050, 1220, 2470);
+      add (yard::tunnel, 1580, 995, 1970);
+      add (yard::toilet, 650, 605, 2180);
+    }
     if (const auto& site = sites.fukusima) {
       const auto& f = site->sauna;
       rooms.push_back ({

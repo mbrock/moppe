@@ -73,6 +73,17 @@ namespace moppe::test {
         k.second_bed.at = position (Vec3 (123, 10.37f, 122));
         k.hammock.at = position (Vec3 (100, 10, 124));
         k.bench.at = position (Vec3 (99, 10, 154));
+        k.plot = { position (Vec3 (133, 10, 108)), east };
+        const auto place = [&] (Vec3 p) {
+          return RigaFrame { k.plot.world (displacement (p)), east };
+        };
+        k.container = place ({ -6.060f, 0, -5.21f });
+        k.toilet = place ({ -6.94f, 0, -2.91f });
+        k.tunnel = place ({ 7.094f, 0, -29.046f });
+        k.playhouse = k.platforms = place ({ -3.246f, 0, -18.022f });
+        k.sand = place ({ -2.13f, 0, -15.16f });
+        k.picnic = place ({ -1.123f, 0, -9.655f });
+        k.rear_beds = place ({ 6.925f, 0, -27.434f });
       }
 
       void stand (const RigaFrame& frame, Vec3 offset = {}) {
@@ -267,7 +278,12 @@ namespace moppe::test {
                         meters_t radius,
                         const Affordance& a) {
                      MOPPE_CHECK (radius > meters_t {});
-                     MOPPE_CHECK ((target - feet).magnitude () < 3.f * u::m);
+                     // The last pickable point on the slide is beyond
+                     // the foot of the stairs, on the low runout.
+                     const auto range = a.activity == RigaAction::slide
+                                          ? 3.4f * u::m
+                                          : 3.f * u::m;
+                     MOPPE_CHECK ((target - feet).magnitude () < range);
                      offered.emplace_back (feet, a);
                    });
     const auto includes = [&] (RigaAction activity, unsigned slot = 0) {
@@ -284,11 +300,210 @@ namespace moppe::test {
     MOPPE_CHECK (includes (RigaAction::tap));
     MOPPE_CHECK (includes (RigaAction::water));
     MOPPE_CHECK (includes (RigaAction::harvest, 1));
-    MOPPE_CHECK (includes (RigaAction::sit));
+    for (unsigned i = 0; i < yard::seat_count; ++i)
+      MOPPE_CHECK (includes (RigaAction::sit, i));
+    for (auto door : { yard::store, yard::tunnel, yard::toilet })
+      MOPPE_CHECK (includes (RigaAction::open, door));
+    MOPPE_CHECK (includes (RigaAction::sand));
+    MOPPE_CHECK (includes (RigaAction::slide));
+    MOPPE_CHECK (!includes (RigaAction::lift));
     for (const auto& [stance, expected] : offered) {
       v.stand ({ .at = stance });
       const auto here = affordances (v.session, v.surface, &v.around);
       MOPPE_CHECK (here.matching (expected).has_value ());
+    }
+  }
+
+  MOPPE_TEST (riga_a_click_begins_sand_play_without_a_key) {
+    RigaVisit v;
+    const auto tray = sand::frame (*v.sites.kalna);
+    v.stand (tray, Vec3 (0, 0, 1.32f));
+    const auto a = affordances (v.session, v.surface, &v.around).prompt ();
+    MOPPE_CHECK (a && a->activity == RigaAction::sand && !a->button);
+    v.press ();
+    MOPPE_CHECK (!v.logic.m_sand.active);
+    perform (v.session, v.surface, &v.around, *a);
+    MOPPE_CHECK (v.logic.m_sand.active);
+    v.tick (20);
+    const auto depth = v.logic.m_sand.depth;
+    leave_visit (v.session);
+    MOPPE_CHECK (!v.logic.m_sand.active && v.logic.m_sand.depth == depth);
+  }
+
+  MOPPE_TEST (riga_six_seats_get_up_beside_the_right_furniture) {
+    for (unsigned i = 0; i < yard::seat_count; ++i) {
+      RigaVisit v;
+      const auto site = yard::seat (*v.sites.kalna, i);
+      v.stand (site, Vec3 (0, 0, .56f));
+      const auto start = v.session.walker ().position ();
+      const auto sit = v.offered ();
+      MOPPE_CHECK (sit && sit->activity == RigaAction::sit && sit->object == i);
+      v.press ();
+      v.tick (60);
+      MOPPE_CHECK (v.camp.resting);
+      MOPPE_CHECK (v.camp.place_rest.seat == site.at);
+      MOPPE_CHECK (v.camp.place_rest.forward == site.forward);
+      v.press ();
+      MOPPE_CHECK (!v.camp.resting);
+      v.tick (60);
+      MOPPE_CHECK (v.session.walker ().position () == start);
+    }
+  }
+
+  MOPPE_TEST (riga_store_rechecks_doors_and_barrows_on_arrival) {
+    RigaVisit v;
+    const auto& k = *v.sites.kalna;
+    auto& play = v.play.yard;
+    const auto sill = yard::threshold (k, yard::store);
+    const auto wheel = yard::barrow (k, play);
+    v.stand (wheel, Vec3 (0, 0, -1.05f));
+    MOPPE_CHECK (!v.offered () || v.offered ()->activity != RigaAction::lift);
+    v.stand (sill, Vec3 (0, 0, 1.55f));
+    const auto open = v.offered ();
+    MOPPE_CHECK (open && open->activity == RigaAction::open);
+    v.press ();
+    v.tick (9);
+    MOPPE_CHECK (play.doors[0].travel > proportion_t {} &&
+                 play.doors[0].travel < 1.f * proportion[one]);
+    v.tick (30);
+    MOPPE_CHECK (play.doors[0].open);
+    perform (v.session, v.surface, &v.around, *open);
+    MOPPE_CHECK (play.doors[0].open);
+    // Standing on the sill, the lifted hand prefers the handles over
+    // trying to close a pair of steel doors on ourselves.
+    v.stand (sill, Vec3 (0, 0, .14f));
+    MOPPE_CHECK (v.offered () && v.offered ()->activity == RigaAction::lift);
+    v.stand (wheel, Vec3 (0, 0, -1.05f));
+    MOPPE_CHECK (v.offered () && v.offered ()->activity == RigaAction::lift);
+    v.press ();
+    MOPPE_CHECK (play.pushing && play.pulling_out);
+    v.press ();
+    MOPPE_CHECK (!play.pushing && play.parked);
+    v.press ();
+    MOPPE_CHECK (play.pushing);
+    leave_visit (v.session);
+    MOPPE_CHECK (!play.pushing && play.parked && !play.sliding);
+    v.stand (sill, Vec3 (0, 0, 1.55f));
+    v.press ();
+    v.tick (40);
+    MOPPE_CHECK (!play.doors[0].open &&
+                 play.doors[0].travel == proportion_t {});
+    MOPPE_CHECK (!v.offered () || v.offered ()->activity != RigaAction::lift);
+    riga::targets (v.session,
+                   v.around,
+                   v.session.walker ().position (),
+                   9.f * u::m,
+                   [] (position_t, position_t, meters_t, const Affordance& a) {
+                     MOPPE_CHECK (a.activity != RigaAction::lift);
+                   });
+  }
+
+  MOPPE_TEST (riga_doors_wait_for_the_whole_swing_to_clear) {
+    RigaVisit v;
+    const auto& k = *v.sites.kalna;
+    auto& play = v.play.yard;
+    const auto period = v.places.period;
+    for (auto door : { yard::store, yard::tunnel, yard::toilet }) {
+      const auto sill = yard::threshold (k, door);
+      const auto place = [&] (Vec3 p) { return sill.world (displacement (p)); };
+      const auto clear = place (Vec3 (0, 0, 1.5f));
+      const auto arc = place (Vec3 (.36f, 0, .57f));
+      play.doors[door].open = true;
+      play.parked.reset ();
+      MOPPE_CHECK (yard::clear (k, play, door, clear, period));
+      MOPPE_CHECK (!yard::clear (k, play, door, arc, period));
+      play.parked = RigaFrame { arc, sill.across () };
+      MOPPE_CHECK (!yard::clear (k, play, door, clear, period));
+      play.doors[door].open = false;
+      MOPPE_CHECK (!yard::clear (k, play, door, clear, period));
+    }
+  }
+
+  MOPPE_TEST (riga_high_camera_clears_the_chute_and_open_jambs) {
+    RigaVisit v;
+    const auto& k = *v.sites.kalna;
+    auto& play = v.play.yard;
+    const auto period = v.places.period;
+    const auto down = unit_direction (Vec3 (0, -1, 0));
+    const auto keep = [&] (position_t p, direction_t look) {
+      return yard::keep_overhead (k, play, p, look, period);
+    };
+    for (const auto t : { seconds_t {}, yard::ride_time }) {
+      const auto point = yard::slide (k, t).at;
+      MOPPE_CHECK (keep (point, down));
+      MOPPE_CHECK (!keep (point, k.plot.forward));
+    }
+    MOPPE_CHECK (!keep (k.gate.at, down));
+    for (auto door : { yard::store, yard::tunnel, yard::toilet }) {
+      const auto sill = yard::threshold (k, door);
+      const auto exit = sill.world (displacement (Vec3 (0, 0, 2.71f)));
+      MOPPE_CHECK (!keep (exit, -sill.forward));
+      play.doors[door] = { true, 1.f * proportion[one] };
+      MOPPE_CHECK (keep (exit, -sill.forward));
+      MOPPE_CHECK (!keep (exit, sill.forward));
+    }
+  }
+
+  MOPPE_TEST (riga_slide_follows_the_profile_and_returns_control) {
+    RigaVisit v;
+    const auto& k = *v.sites.kalna;
+    auto& play = v.play.yard;
+    const auto deck = yard::platform (k);
+    v.stand (deck, Vec3 (-1.28f, 0, -1.31f));
+    MOPPE_CHECK (!v.offered () || v.offered ()->activity != RigaAction::slide);
+    v.stand (deck, Vec3 (-1.28f, 1.25f, -1.31f));
+    MOPPE_CHECK (v.offered () && v.offered ()->activity == RigaAction::slide);
+    v.press ();
+    MOPPE_CHECK (play.sliding);
+    const auto feet = [&] {
+      return deck.local (v.session.walker ().position (), v.places.period);
+    };
+    auto last = feet ();
+    for (int i = 0; i < 80; ++i) {
+      v.tick (1);
+      const auto now = feet ();
+      MOPPE_CHECK (x_of (now) >= x_of (last) - .001f * u::m);
+      MOPPE_CHECK (y_of (now) <= y_of (last) + .001f * u::m);
+      MOPPE_CHECK_NEAR (meters_value (z_of (now)), -1.30f, .001f);
+      last = now;
+    }
+    MOPPE_CHECK (!play.sliding);
+    MOPPE_CHECK (x_of (last) > 2.5f * u::m && abs (y_of (last)) < .01f * u::m);
+    v.stand (deck, Vec3 (-1.28f, 1.25f, -1.31f));
+    v.press ();
+    MOPPE_CHECK (play.sliding);
+    leave_visit (v.session);
+    MOPPE_CHECK (!play.sliding);
+  }
+
+  MOPPE_TEST (riga_yard_sounds_follow_motion_and_audio_blocks) {
+    for (auto component : { &YardSound::hinge,
+                            &YardSound::impact,
+                            &YardSound::gravel,
+                            &YardSound::slide,
+                            &YardSound::grains }) {
+      Atmosphere whole, blocks, silent;
+      Soundscape scene;
+      scene.yard.*component = 1.f * proportion[one];
+      silent.listen (scene);
+      scene.yard.source = { .92f * proportion[one],
+                            .76f * control_signal[one] };
+      whole.listen (scene);
+      blocks.listen (scene);
+      std::array<platform::Audio::Stereo, 4800> a, b, background;
+      whole.mix (a);
+      blocks.mix (std::span (b).first (339));
+      blocks.mix (std::span (b).subspan (339));
+      silent.mix (background);
+      MOPPE_CHECK (a == b);
+      magnitude_t left {}, right {};
+      for (std::size_t i = 0; i < a.size (); ++i) {
+        const auto l = a[i][0] - background[i][0];
+        const auto r = a[i][1] - background[i][1];
+        left += l * l * one;
+        right += r * r * one;
+      }
+      MOPPE_CHECK (right > left && left > .0001f * one);
     }
   }
 
@@ -432,6 +647,119 @@ namespace moppe::test {
     reconcile (7);
     beside ();
     MOPPE_CHECK (v.camp.resting && v.play.in_hot_room);
+  }
+
+  MOPPE_TEST (riga_wheelbarrow_rolls_and_sets_down_on_a_slope) {
+    RoadFixture hill ([] (float x, float) { return (10.f + .14f * x) * u::m; },
+                      256.f * u::m,
+                      129,
+                      meters_t {},
+                      50.f * u::m);
+    RigaVisit v;
+    const auto& k = *v.sites.kalna;
+    auto& play = v.play.yard;
+    const auto ground = hill.ground ();
+    hill.trunks.set_trunks ({}, v.places.period);
+    const auto on_ground = [&] (position_t p) {
+      return ground.on_ground (plan (p));
+    };
+    for (int sign : { 1, -1 }) {
+      const auto heading = unit_direction (Vec3 (sign, 0, 0));
+      play.parked =
+        RigaFrame { on_ground (position (Vec3 (44, 0, 51))), heading };
+      yard::take (v.session, k, v.places.period);
+      const auto start = v.session.walker ().position ();
+      v.session.walker ().spawn (on_ground (start), heading);
+      yard::follow (v.session, ground, k);
+      const auto axle = yard::wheel (*play.parked).at;
+      MOPPE_CHECK_NEAR (
+        meters_value (y_of (axle) - y_of (on_ground (axle))), .195f, .002f);
+      const auto lifted = y_of (yard::handles (*play.parked, play).at);
+      yard::park (play);
+      MOPPE_CHECK (lifted - y_of (yard::handles (*play.parked, play).at) >
+                   .25f * u::m);
+      const auto angle = yard::pitch (play);
+      MOPPE_CHECK (sign * angle < -.10f * u::rad);
+      const auto c = libm::cos (angle), s = libm::sin (angle);
+      const auto stand =
+        yard::wheel (*play.parked)
+          .world (displacement ({},
+                                (.711f * s - .195f * c) * u::m,
+                                (-.711f * c - .195f * s) * u::m));
+      MOPPE_CHECK (abs (y_of (stand) - y_of (on_ground (stand))) <
+                   .006f * u::m);
+    }
+  }
+
+  MOPPE_TEST (riga_yard_reel_rolls_walks_slides_and_sits) {
+    RoadFixture flat ([] (float, float) { return 10.f * u::m; },
+                      256.f * u::m,
+                      129,
+                      meters_t {},
+                      40.f * u::m);
+    RigaVisit v;
+    WorldPlaces places;
+    places.riga = v.sites;
+    MushroomPatch mushrooms;
+    CaptureCameras cameras;
+    const auto ground = flat.ground ();
+    v.around.trunks = &flat.trunks;
+    ScriptStage s { v.session, ground, v.around, places,
+                    mushrooms, {},     cameras,  nullptr };
+    const auto& k = *v.sites.kalna;
+    auto& yard_state = v.play.yard;
+    auto& kit = places.riga_walk;
+    const auto period = v.places.period;
+    kit.build (v.sites,
+               { .ground = ground.elevation_field (), .period = period });
+    flat.trunks.set_trunks ({}, period);
+    flat.trunks.append_boxes (kit.boxes);
+    kit.sync (flat.trunks, 73, v.sites, yard_state, period);
+    riga::reel::stage (s, "kalna-yard");
+    constexpr auto dt = (1.f / 30.f) * u::s;
+    bool slid = false, lifted = false, inside = false;
+    FrameActors actors;
+    for (seconds_t t {}; t < 29.f * u::s; t += dt) {
+      flat.trunks.focus (v.session.walker ().position ());
+      const auto input = riga::reel::play (s, "kalna-yard", t, t + dt);
+      advance_game_session (v.params,
+                            v.surface,
+                            v.session,
+                            input,
+                            dt,
+                            &flat.trunks,
+                            {},
+                            flat.generated.water_view (),
+                            {},
+                            &s.around);
+      yard::follow (v.session, ground, k);
+      kit.sync (flat.trunks, 73, v.sites, yard_state, period);
+      v.logic.m_total_time += dt;
+      const auto feet = v.session.walker ().position ();
+      const auto f = yard::room (k, yard::tunnel).local (feet, period);
+      if (abs (x_of (f)) < .83f * u::m && abs (z_of (f)) < .52f * u::m)
+        inside = true;
+      if (!yard_state.pushing && !yard_state.sliding)
+        continue;
+      actors.walker = on_foot_pose (v.session, t);
+      const auto work = riga::handling (v.logic, v.sites, ground, actors, t);
+      MOPPE_CHECK (work.has_value ());
+      lifted |= work->action == RigaAction::lift;
+      slid |= work->action == RigaAction::slide;
+      const auto& body = work->body;
+      MOPPE_CHECK (std::isfinite (meters_value (y_of (body.head))));
+      for (int i = 0; i < 2; ++i) {
+        const auto leg = body.knee[i] - body.hip[i];
+        MOPPE_CHECK (abs (leg.magnitude () - avatar_size::thigh) <
+                     .006f * u::m);
+      }
+    }
+    MOPPE_CHECK (lifted && slid && inside && v.camp.resting);
+    MOPPE_CHECK (!yard_state.pushing && yard_state.parked);
+    MOPPE_CHECK (
+      x_of (yard::room (k, yard::store).local (yard_state.parked->at, period)) >
+      5.2f * u::m);
+    MOPPE_CHECK (abs (yard_state.wheel) > .05f * u::rad);
   }
 
   MOPPE_TEST (riga_scripted_visits_use_the_normal_buttons_and_camera) {

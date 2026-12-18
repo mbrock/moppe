@@ -17,6 +17,7 @@
 #include <moppe/game/physiology.hh>
 #include <moppe/game/rescue.hh>
 #include <moppe/game/riga_play.hh>
+#include <moppe/game/sand_play.hh>
 #include <moppe/game/sauna_room.hh>
 #include <moppe/game/sling.hh>
 #include <moppe/game/snow.hh>
@@ -165,6 +166,7 @@ namespace moppe::game {
     Camp m_camp;
     SaunaRoom m_sauna;
     RigaPlay m_riga;
+    SandPlay m_sand;
     Canteen m_canteen;
     // The trees the walker stands between that would take the hammock,
     // and where the walker stood when that was worked out.

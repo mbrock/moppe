@@ -397,6 +397,18 @@ namespace moppe::game {
       put (k->gate, MOPPE_KIT (k_gate), yard);
       put (k->fences, MOPPE_KIT (k_fences), large, Layer::follow_ground);
       put (k->container, MOPPE_KIT (k_container), large);
+      put (
+        k->container, MOPPE_KIT (k_container_roof), large, Layer::store_roof);
+      put (k->container, MOPPE_KIT (k_left_door), large, Layer::left_door);
+      put (k->container, MOPPE_KIT (k_right_door), large, Layer::right_door);
+      put (k->container, MOPPE_KIT (k_barrow), small, Layer::barrow);
+      put (k->container, MOPPE_KIT (k_wheel), small, Layer::wheel);
+      put (k->toilet, MOPPE_KIT (k_toilet), yard);
+      put (k->toilet, MOPPE_KIT (k_toilet_roof), yard, Layer::toilet_roof);
+      put (k->toilet, MOPPE_KIT (k_toilet_door), yard, Layer::toilet_door);
+      put (k->platforms, MOPPE_KIT (k_slide), yard);
+      put (k->tunnel, MOPPE_KIT (k_tunnel_roof), yard, Layer::tunnel_roof);
+      put (k->tunnel, MOPPE_KIT (k_tunnel_door), yard, Layer::tunnel_door);
       put (k->workbench, MOPPE_KIT (k_workbench), small);
       put (k->playhouse, MOPPE_KIT (k_playhouse), yard);
       put (k->platforms, MOPPE_KIT (k_platforms), yard);
@@ -441,12 +453,53 @@ namespace moppe::game {
 
   void RigaLandscape::draw (render::Renderer& renderer,
                             const FrameView& view,
-                            bool shadows) const {
+                            bool shadows,
+                            const RigaSites& sites,
+                            const YardPlay& play) const {
     const auto eye = view.camera.position;
     std::uint64_t id = 0x260000000ULL;
     for (const auto& part : m_parts) {
       ++id;
-      const auto at = terrain::nearest_image (part.frame.at, eye, m_period);
+      auto f = part.frame;
+      radians_t pitch {};
+      if (const auto& plot = sites.kalna) {
+        if (part.layer >= Layer::left_door && part.layer <= Layer::toilet_door)
+          f = yard::leaf (
+            *plot, play, unsigned (part.layer) - unsigned (Layer::left_door));
+        else if (part.layer == Layer::barrow || part.layer == Layer::wheel) {
+          f = yard::barrow (*plot, play);
+          if (part.layer == Layer::wheel) {
+            f = yard::wheel (f);
+            pitch = play.wheel;
+          } else {
+            // Ground the wheel, then pivot the tray about its axle.
+            pitch = yard::pitch (play);
+            const auto c = libm::cos (pitch), s = libm::sin (pitch);
+            f.at = f.world (displacement (
+              {},
+              yard::radius * (1.f - c) + 515 * riga_view::mm * s,
+              515 * riga_view::mm * (1.f - c) - yard::radius * s));
+          }
+        }
+        if (!shadows && view.scene == FrameSceneMode::Gameplay &&
+            part.layer >= Layer::store_roof &&
+            part.layer <= Layer::toilet_roof) {
+          const auto door =
+            yard::Door (unsigned (part.layer) - unsigned (Layer::store_roof));
+          const auto p = yard::room (*plot, door)
+                           .local (view.hud.subject_position, m_period);
+          const auto width = door == yard::store    ? 3.04f
+                             : door == yard::tunnel ? 1.57f
+                                                    : .65f;
+          const auto depth = door == yard::store    ? 1.24f
+                             : door == yard::tunnel ? 1.f
+                                                    : .62f;
+          if (abs (x_of (p)) < width * u::m && abs (z_of (p)) < depth * u::m &&
+              abs (y_of (p)) < 2.f * u::m)
+            continue;
+        }
+      }
+      const auto at = terrain::nearest_image (f.at, eye, m_period);
       const auto d = at - eye;
       const auto d2 = dot (d, d);
       if (d2 > part.reach * part.reach)
@@ -472,10 +525,13 @@ namespace moppe::game {
       int level = d2 < close * close ? 0 : d2 < middle * middle ? 1 : 2;
       while (level && !part.shape[level])
         --level;
-      if (part.shape[level])
-        renderer.draw_mesh_at (*part.shape[level],
-                               { riga_view::axes (part.frame), at },
-                               shadows ? 0 : id);
+      if (part.shape[level]) {
+        auto axes = riga_view::axes (f);
+        if (pitch != radians_t {})
+          axes = axes * Mat4::rotation (pitch, Vec3 (1, 0, 0));
+        renderer.draw_mesh_at (
+          *part.shape[level], { axes, at }, shadows ? 0 : id);
+      }
     }
   }
 }

@@ -580,6 +580,13 @@ namespace moppe::game {
     Affordances list;
     using Verb = Affordance::Verb;
     const GameLogicState& logic = session.logic ();
+    if (logic.m_sand.active || logic.m_riga.yard.sliding)
+      return list;
+    if (logic.m_riga.yard.pushing) {
+      if (around)
+        riga::offer (list, session, *around);
+      return list;
+    }
     // Lying in the hammock, either key gets up, once settled in.
     if (logic.m_doing == Doing::on_foot () && logic.m_camp.resting) {
       const bool settled =

@@ -75,6 +75,64 @@ namespace moppe::game {
     }
   }
 
+  // Close sounds from the loose fittings in the garden. The same
+  // independent sample clock drives squeaks, pebbles and sand grains.
+  void Atmosphere::Garden::mix (std::span<Stereo> frames,
+                                YardSound& now,
+                                const YardSound& target) {
+    constexpr auto floor = .0001f * proportion[one];
+    const auto level = [] (const YardSound& a) {
+      return std::max ({ a.hinge, a.impact, a.slide, a.gravel, a.grains });
+    };
+    if ((target.source.gain <= floor || level (target) <= floor) &&
+        (now.source.gain <= floor || level (now) <= floor))
+      return;
+    const auto follow = [] (auto& current, auto goal) {
+      current += (goal - current) / (rate * (goal > current ? .007f : .046f));
+      return current.numerical_value_in (one);
+    };
+    for (auto& frame : frames) {
+      const auto gain = follow (now.source.gain, target.source.gain);
+      const auto pan = .82f * follow (now.source.pan, target.source.pan);
+      const auto hinge = follow (now.hinge, target.hinge);
+      const auto strike = follow (now.impact, target.impact);
+      const auto gravel = follow (now.gravel, target.gravel);
+      const auto slide = follow (now.slide, target.slide);
+      const auto grains = follow (now.grains, target.grains);
+      const auto grain = atmosphere_noise (seed);
+      rumble += .025f * (grain - rumble);
+      flutter += .0013f * (grain - flutter);
+      // A tiny catch on the axle on each turn. The two leaves of the
+      // store have a higher, irregular metal-on-metal rasp.
+      cycle += PI2 / rate * (1.58f * gravel) * u::rad;
+      if (cycle >= PI2 * u::rad)
+        cycle -= PI2 * u::rad;
+      const auto dry = libm::cos (cycle);
+      const auto drag = std::max (0.f, (dry - .82f) * 5.55f);
+      pitch += .014f * (flutter - pitch);
+      squeak += PI2 / rate * (526.f + 305.f * hinge + 332.f * pitch) * u::rad;
+      if (squeak >= PI2 * u::rad)
+        squeak -= PI2 * u::rad;
+      const auto rasp = .028f * (hinge + .51f * drag * gravel) *
+                        (libm::sin (squeak) + .28f * libm::sin (squeak * 2.f));
+      const auto knock =
+        strike * (.22f * shell.pass (grain, 126.f * u::Hz, .13f) +
+                  .089f * steel.pass (grain, 770.f * u::Hz, .19f));
+      const auto road =
+        gravel *
+        (.20f * rumble + .043f * board.pass (grain, 234.f * u::Hz, .52f));
+      const auto scrub = (.087f * slide + .061f * grains + .021f * gravel) *
+                         grit.pass (grain, 1560.f * u::Hz, 1.21f);
+      const auto shot = grain > .969f ? grain - previous : 0.f;
+      const auto pail = grains * .107f * rim.pass (shot, 2430.f * u::Hz, .40f);
+      previous = grain;
+      const auto mono = gain * (knock + rasp + road + scrub + pail);
+      for (int i = 0; i < 2; ++i)
+        frame[i] = std::clamp (
+          frame[i] + mono * std::sqrt (1.f + (i ? pan : -pan)), -1.f, 1.f);
+    }
+  }
+
   Atmosphere::Sample Atmosphere::Decks::sample () {
     // An eight-bar dub loop. Short offbeat chords over a picked bass,
     // a falling-pitch kick, and an open hat at the end of each phrase.
@@ -545,6 +603,7 @@ namespace moppe::game {
       }
     }
     m_decks.mix (frames, s.decks, target);
+    m_garden.mix (frames, s.yard, target.yard);
     m_sauna.mix (frames, s.sauna, target.sauna);
   }
 

@@ -50,6 +50,7 @@ namespace moppe::game {
     RigaFrame plot, gate, container, workbench, playhouse, platforms;
     RigaFrame picnic, tunnel, beds, fences, house, hammock, streetfront;
     RigaFrame second_bed, rear_beds, sand, branches, bench, sheds;
+    RigaFrame toilet;
     position_t arrival {};
     direction_t facing = unit_direction (Vec3 (0, 0, 1));
     std::vector<position_t> path;

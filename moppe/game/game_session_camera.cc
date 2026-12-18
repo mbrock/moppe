@@ -330,6 +330,11 @@ namespace moppe::game {
         rig.elevation = indoor_elevation;
         if (adventure)
           adventure->pan = {};
+      } else if (walking && m_logic.m_riga.yard.pushing &&
+                 !(adventure && adventure->framing)) {
+        // Once the handles are up, follow the load directly. The usual
+        // walking shot can leave the tub below the bottom of the view.
+        m_adventure.reset ();
       } else if (adventure && dt > seconds_t {}) {
         const auto raised = std::clamp (
           radians_t (rig.elevation.numerical_value_in (u::rad) * u::rad -
@@ -384,6 +389,15 @@ namespace moppe::game {
                         .57f * u::m * close.numerical_value_in (one),
                         meters_t {}));
       }
+    }
+    if (m_logic.m_riga.yard.pushing && m_logic.m_cam_mode == CAM_CHASE) {
+      // Offset the boom over one shoulder so the tub remains visible
+      // beyond the backpack. Keep orbit, wall limits and zoom intact.
+      const auto leaning = (m_interior ? .36f : .63f) * u::rad;
+      rig.ahead = yard::turned ({ rig.pivot, rig.ahead }, leaning).forward;
+      rig.pivot += quantity_cast<isq::position_vector> (
+        along (m_walker.heading (), .58f * u::m) -
+        displacement ({}, .31f * u::m, {}));
     }
     if (m_logic.m_cam_mode == CAM_HELMET) {
       // Ride inside the head, keeping gaze pitch steadier than chassis bounce

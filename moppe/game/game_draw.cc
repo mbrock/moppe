@@ -13,6 +13,7 @@
 #include <moppe/game/player_render.hh>
 #include <moppe/game/pogo_render.hh>
 #include <moppe/game/riga_fx.hh>
+#include <moppe/game/sand_play.hh>
 #include <moppe/game/sauna_performance.hh>
 #include <moppe/game/sauna_seat.hh>
 #include <moppe/game/scene_lights.hh>
@@ -181,7 +182,8 @@ namespace moppe {
       m_places.convivial_landscape.cast_shadows (r, frame.camera.position);
       m_places.landscape.cast_shadows (r, frame.camera.position);
       m_places.base_landscape.cast_shadows (r, frame.camera.position);
-      m_places.riga_landscape.draw (r, frame, true);
+      m_places.riga_landscape.draw (
+        r, frame, true, m_places.riga, logic ().m_riga.yard);
       m_places.draw_sauna (
         r, frame, m_company.sauna_cast.scene (logic ().m_sauna), true);
       m_signs.cast_shadow (r);
@@ -219,7 +221,7 @@ namespace moppe {
           cast_rider_shadow (r, time, actors.fleet, step->machine, &*step);
         } else if (const auto driven = driven_machine (actors.active_mode)) {
           cast_rider_shadow (r, time, actors.fleet, *driven);
-        } else if (actors.walker) {
+        } else if (actors.walker && !logic ().m_sand.active) {
           const figure::ScopedGarments clothing (0,
                                                  time,
                                                  actors.walker->position,
@@ -493,6 +495,11 @@ namespace moppe {
                          m_places.riga,
                          places_period (),
                          m_company.snapshots ());
+      if (const auto& plot = m_places.riga.kalna;
+          plot && (logic ().m_sand.active ||
+                   plot->sand.local (frame.camera.position, places_period ())
+                       .magnitude () < 42.f * u::m))
+        sand::draw (m_world_dl, logic ().m_sand, *plot, places_period ());
       m_places.draw_sauna (
         r, frame, m_company.sauna_cast.scene (logic ().m_sauna), false);
       const auto& garage = m_places.base.vehicle_garage;
@@ -696,9 +703,11 @@ namespace moppe {
       }
       if (const auto& s = m_places.riga.kalna) {
         tend (s->house, 0, 0, 7240, 11900, 15000);
-        tend (s->container, 0, 0, 3230, 2580, 12600);
+        tend (yard::room (*s, yard::store), 0, 674, 6210, 4900, 12600);
         tend (s->picnic, 0, 0, 2890, 2220, 14800);
-        tend (s->playhouse, 0, 0, 2200, 2320, 14800);
+        // The sandbox, steps and playhouse share one bare play area.
+        // Leave 30 cm around the rim for stems swaying in the wind.
+        tend (sand::frame (*s), -280, -1570, 3430, 5790, 14800);
         tend (s->tunnel, 0, 0, 3210, 2130, 10400);
         tend (s->beds, -730, 1240, 2430, 3650, 17700);
       }

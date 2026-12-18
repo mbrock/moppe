@@ -2,6 +2,7 @@
 
 #include <moppe/game/camp_state.hh>
 #include <moppe/game/sauna.hh>
+#include <moppe/game/yard.hh>
 
 #include <array>
 #include <cstdint>
@@ -40,6 +41,12 @@ namespace moppe::game {
     water,
     growing,
     harvest,
+    slide,
+    open,
+    close,
+    lift,
+    park,
+    sand,
   };
 
   struct TomatoBed {
@@ -51,6 +58,7 @@ namespace moppe::game {
 
   // Session state only. The fixtures live with their individual models.
   struct RigaPlay {
+    YardPlay yard;
     Sauna stove;
     bool in_hot_room = false;
     bool pouring = false;

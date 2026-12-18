@@ -36,6 +36,11 @@ namespace moppe::game {
     proportion_t speed {}, throttle {}, scrub {};
   };
 
+  struct YardSound {
+    Sound source;
+    proportion_t hinge {}, impact {}, gravel {}, slide {}, grains {};
+  };
+
   // Only these controls cross from the world to the audio device.
   struct Soundscape {
     proportion_t wind {}, canopy {}, wind_shadow {}, river_shadow {}, birds {};
@@ -45,6 +50,7 @@ namespace moppe::game {
     Sound fire, stones;
     seconds_t steam_age = 10.f * u::s;
     Sound decks;
+    YardSound yard;
     seconds_t set_age = -1.f * u::s;
     Sound wearer;
     BodyPose body;
@@ -138,6 +144,13 @@ namespace moppe::game {
       Sample mid {}, low {};
       Sample pass (Sample x, frequency_t centre, Sample damping);
     };
+    struct Garden {
+      std::uint32_t seed = 0xc13d62be;
+      Band steel, board, shell, grit, rim;
+      radians_t cycle {}, squeak {};
+      Sample rumble {}, flutter {}, pitch {}, previous {};
+      void mix (std::span<Stereo>, YardSound& now, const YardSound& target);
+    } m_garden;
     struct Soles {
       Band heel, grit;
       std::uint32_t seed = 0x3f219023;

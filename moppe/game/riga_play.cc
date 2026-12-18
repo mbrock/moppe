@@ -22,6 +22,23 @@ namespace moppe::game::riga {
       return around.places ? around.places->period : plan_extent_t {};
     }
 
+    bool can_reach_barrow (const KalnaSite& k,
+                           const YardPlay& garden,
+                           position_t feet,
+                           plan_extent_t period) {
+      const auto& door = garden.doors[yard::store];
+      if (door.open && door.travel > .85f * full)
+        return true;
+      if (!garden.parked)
+        return false;
+      const auto shell = yard::room (k, yard::store);
+      const auto inside = [&] (position_t p) {
+        const auto at = shell.local (p, period);
+        return abs (x_of (at)) < 3.04f * u::m && abs (z_of (at)) < 1.21f * u::m;
+      };
+      return inside (garden.parked->at) == inside (feet);
+    }
+
     bool hot_room (displacement_t p) {
       return x_of (p) > 5.916f * u::m && x_of (p) < 9.106f * u::m &&
              z_of (p) < -2.686f * u::m && z_of (p) > -6.632f * u::m &&
@@ -192,10 +209,16 @@ namespace moppe::game::riga {
           }
         }
         get_up (session);
-      } else if ((sites.kalna && same (sites.kalna->bench.at)) ||
-                 (sites.fukusima &&
-                  same (treehouse_frame (*sites.fukusima).world (mattress))))
+      } else if (sites.fukusima &&
+                 same (treehouse_frame (*sites.fukusima).world (mattress))) {
         get_up (session);
+      } else if (sites.kalna) {
+        for (unsigned i = 0; i < yard::seat_count; ++i)
+          if (same (yard::seat (*sites.kalna, i).at)) {
+            get_up (session);
+            return;
+          }
+      }
       return;
     }
   }
@@ -205,6 +228,10 @@ namespace moppe::game::riga {
                         const Surroundings& around,
                         position_t feet) {
     const auto& logic = session.logic ();
+    if (logic.m_riga.yard.pushing && logic.m_doing == Doing::on_foot ()) {
+      list.offer (visit (A::park));
+      return true;
+    }
     if (!around.riga || logic.m_on_moon || logic.m_doing != Doing::on_foot () ||
         session.walker ().swimming () || around.cast_aim ||
         around.hammock_aim || around.hearth_aim || around.scoop_aim ||
@@ -217,7 +244,7 @@ namespace moppe::game::riga {
         sauna_offer (
           list, logic, around, sites.fukusima->sauna.local (feet, period)))
       return true;
-    if (logic.m_camp.resting)
+    if (logic.m_camp.resting || logic.m_sand.active || play.yard.sliding)
       return false;
     // At the edge of two plots give the nearer plant priority. Distances
     // are to the surface or controls, never to the site's abstract centre.
@@ -273,11 +300,56 @@ namespace moppe::game::riga {
       if (logic.m_canteen.state == Canteen::State::empty)
         consider (visit (A::tap), gap (f.bar.world (counter)), 2.2f * u::m);
     }
-    if (sites.kalna) {
+    if (sites.kalna &&
+        (gap (sites.kalna->plot.at) < 70.f * u::m ||
+         (play.yard.parked && gap (play.yard.parked->at) < 4.f * u::m))) {
       const auto& k = *sites.kalna;
       bed (k.hammock, true);
-      if (!occupied (around, k.bench.at))
-        consider (visit (A::sit), gap (k.bench.world (cushion)), 1.48f * u::m);
+      const auto& garden = play.yard;
+      for (unsigned i = 0; i < yard::seat_count; ++i) {
+        const auto place = yard::seat (k, i);
+        const auto p = place.local (feet, period);
+        if (abs (y_of (p)) > .48f * u::m || occupied (around, place.at))
+          continue;
+        consider (visit (A::sit, Button::use, i),
+                  gap (place.world (cushion)),
+                  1.48f * u::m);
+      }
+      const auto step = yard::platform (k).local (feet, period);
+      if (y_of (step) > .975f * u::m && y_of (step) < 1.59f * u::m &&
+          x_of (step) < -.345f * u::m && x_of (step) > -1.87f * u::m &&
+          abs (z_of (step) + 1.3f * u::m) < .96f * u::m)
+        consider (visit (A::slide), .05f * u::m, 1.f * u::m);
+
+      const auto sandpit = sand::frame (k);
+      const auto box = sandpit.local (feet, period);
+      if (abs (x_of (box)) < 1.61f * u::m && abs (z_of (box)) < 1.55f * u::m &&
+          abs (y_of (box)) < .61f * u::m) {
+        auto scoop = visit (A::sand);
+        scoop.button.reset ();
+        consider (scoop, gap (sandpit.at), 2.2f * u::m);
+      }
+
+      for (auto door : { yard::store, yard::tunnel, yard::toilet }) {
+        const auto sill = yard::threshold (k, door);
+        const auto p = sill.local (feet, period);
+        const auto& leaf = garden.doors[door];
+        if (abs (x_of (p)) > (door == yard::store ? 1.37f : .91f) * u::m ||
+            abs (y_of (p)) > .66f * u::m || z_of (p) < -.96f * u::m ||
+            z_of (p) > 1.77f * u::m ||
+            !yard::clear (k, garden, door, feet, period))
+          continue;
+        consider (visit (leaf.open ? A::close : A::open, Button::use, door),
+                  p.magnitude (),
+                  2.01f * u::m);
+      }
+      if (can_reach_barrow (k, garden, feet, period)) {
+        const auto wheel = yard::barrow (k, garden);
+        const auto p = wheel.local (feet, period);
+        if (z_of (p) < -.45f * u::m && z_of (p) > -2.13f * u::m &&
+            abs (x_of (p)) < .77f * u::m && abs (y_of (p)) < .44f * u::m)
+          consider (visit (A::lift), meters_t {}, 1.f * u::m);
+      }
       for (unsigned i = 0; i < play.beds.size (); ++i) {
         const auto& plot = play.beds[i];
         if (gap (i ? k.second_bed.at : k.beds.at) > 2.2f * u::m)
@@ -306,20 +378,34 @@ namespace moppe::game::riga {
                 position_t eye,
                 meters_t range,
                 Pick pick) {
-    if (!around.riga || session.logic ().m_camp.resting)
+    if (!around.riga || session.logic ().m_camp.resting ||
+        session.logic ().m_sand.active || session.logic ().m_riga.yard.sliding)
       return;
     const auto& sites = *around.riga;
     const auto period = period_of (around);
     const auto near = [&] (position_t p) {
       return terrain::nearest_image (p, eye, period);
     };
-    const auto add = [&] (position_t target, position_t at, meters_t radius) {
+    const auto& garden = session.logic ().m_riga.yard;
+    if (sites.kalna && garden.pushing) {
+      auto f = yard::barrow (*sites.kalna, garden);
+      pick (near (f.world (cushion)),
+            session.walker ().position (),
+            .61f * u::m,
+            visit (A::park));
+      return;
+    }
+    const auto add = [&] (position_t target,
+                          position_t at,
+                          meters_t radius,
+                          std::optional<A> expected = {}) {
       target = near (target);
       if ((target - eye).magnitude () > range + radius)
         return;
       const auto stance = near (at);
       Affordances here;
-      if (offer_at (here, session, around, stance))
+      if (offer_at (here, session, around, stance) &&
+          (!expected || here.front ().activity == *expected))
         pick (target, stance, radius, here.front ());
     };
     const auto fabric = [&] (const RigaFrame& posts, bool kalna) {
@@ -371,12 +457,75 @@ namespace moppe::game::riga {
            f.fire.world (displacement (Vec3 (0, 0, 1.32f))),
            .69f * u::m);
     }
-    if (sites.kalna) {
+    if (sites.kalna &&
+        ((near (sites.kalna->plot.at) - eye).magnitude () <
+           range + 70.f * u::m ||
+         (garden.parked && (near (garden.parked->at) - eye).magnitude () <
+                             range + 2.f * u::m))) {
       const auto& k = *sites.kalna;
       fabric (k.hammock, true);
-      add (k.bench.world (cushion),
-           k.bench.world (displacement (Vec3 (1, 0, 0))),
-           .61f * u::m);
+      for (unsigned i = 0; i < yard::seat_count; ++i) {
+        const auto chair = yard::seat (k, i);
+        const auto offset = (i == 3 || i == 4 ? .42f : .82f) * u::m;
+        add (chair.world (cushion),
+             chair.world (displacement ({}, {}, offset)),
+             .49f * u::m,
+             A::sit);
+      }
+      const auto& desk = yard::platform (k);
+      const auto lip =
+        desk.world (displacement (Vec3 (-1.145f, 1.249f, -1.30f)));
+      if ((near (lip) - eye).magnitude () < range + 4.f * u::m)
+        for (int i = 0; i <= 6; ++i) {
+          const auto x = (-.59f + .41f * i) * u::m;
+          add (
+            desk.world (displacement (x, yard::slide_height (x), -1.3f * u::m)),
+            lip,
+            .385f * u::m,
+            A::slide);
+        }
+      const auto tray = sand::frame (k);
+      if ((near (tray.at) - eye).magnitude () < range + 2.f * u::m) {
+        const auto stand = tray.world (displacement (Vec3 (0, 0, 1.33f)));
+        for (int x : { -1, 0, 1 })
+          for (int z : { -1, 0, 1 })
+            add (tray.world (displacement (Vec3 (x * .68f, .20f, z * .56f))),
+                 stand,
+                 .48f * u::m,
+                 A::sand);
+      }
+      for (auto door : { yard::store, yard::tunnel, yard::toilet }) {
+        const auto sill = yard::threshold (k, door);
+        if ((near (sill.at) - eye).magnitude () > range + 3.f * u::m)
+          continue;
+        const auto p = sill.local (session.walker ().position (), period);
+        const auto open = garden.doors[door].open;
+        const auto stance = sill.world (displacement (
+          {}, {}, (z_of (p) < meters_t {} ? -.52f : 1.49f) * u::m));
+        if (door == yard::store) {
+          for (int n : { 0, 1 }) {
+            const auto leaf = yard::leaf (k, garden, n);
+            add (leaf.world (displacement (Vec3 (0, 1.13f, n ? .59f : -.59f))),
+                 stance,
+                 .72f * u::m,
+                 open ? A::close : A::open);
+          }
+        } else {
+          const auto leaf =
+            yard::leaf (k, garden, door == yard::tunnel ? 2 : 3);
+          add (leaf.world (displacement (
+                 Vec3 (0, .98f, door == yard::tunnel ? .5f : -.46f))),
+               stance,
+               .57f * u::m,
+               open ? A::close : A::open);
+        }
+      }
+      if (can_reach_barrow (k, garden, session.walker ().position (), period)) {
+        const auto wheel = yard::barrow (k, garden);
+        const auto driver = wheel.world (displacement ({}, {}, -yard::stance));
+        add (wheel.world (cushion), driver, .57f * u::m, A::lift);
+        add (yard::handles (wheel, garden).at, driver, .39f * u::m, A::lift);
+      }
       for (std::size_t i = 0; i < session.logic ().m_riga.beds.size (); ++i) {
         const auto& foot = i ? k.second_bed : k.beds;
         if ((near (foot.at) - eye).magnitude () > range + 1.f * u::m)
@@ -424,11 +573,29 @@ namespace moppe::game::riga {
                       .return_spot = feet });
       break;
     }
-    case A::sit:
+    case A::sit: {
+      const auto chair = yard::seat (*sites.kalna, a.object);
       sit_bench (session,
-                 { .seat = near (sites.kalna->bench.at),
-                   .forward = sites.kalna->bench.across (),
+                 { .seat = near (chair.at),
+                   .forward = chair.forward,
                    .return_spot = feet });
+      break;
+    }
+    case A::slide:
+      yard::start_slide (session, *sites.kalna, period);
+      break;
+    case A::open:
+    case A::close:
+      play.yard.doors[a.object].open = a.activity == A::open;
+      break;
+    case A::lift:
+      yard::take (session, *sites.kalna, period);
+      break;
+    case A::park:
+      yard::park (play.yard);
+      break;
+    case A::sand:
+      sand::begin (logic.m_sand);
       break;
     case A::bathe:
       sit_bench (session,
@@ -544,7 +711,25 @@ namespace moppe::game::riga {
     case A::loft:
       return "Sleep in the treehouse";
     case A::sit:
-      return "Sit in the garden";
+      return a.object == 0   ? "Sit in the garden"
+             : a.object <= 2 ? "Sit at the picnic table"
+             : a.object <= 4 ? "Sit in the red chair"
+                             : "Sit by the greenhouse";
+    case A::slide:
+      return "Ride the slide";
+    case A::open:
+    case A::close: {
+      const auto thing = a.object == yard::store    ? "the container doors"
+                         : a.object == yard::tunnel ? "the greenhouse"
+                                                    : "the outhouse";
+      return std::string (a.activity == A::open ? "Open " : "Close ") + thing;
+    }
+    case A::lift:
+      return "Take the wheelbarrow";
+    case A::park:
+      return "Park the wheelbarrow  ·  W/S roll, A/D steer";
+    case A::sand:
+      return "Click to scoop sand";
     case A::light:
       return "Light the sauna";
     case A::feed:

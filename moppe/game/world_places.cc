@@ -562,7 +562,7 @@ namespace moppe::game {
     base_landscape.draw (r, camera, 0x18000);
     convivial_landscape.draw (
       r, camera, 0x240000000ULL, frame.environment.time);
-    riga_landscape.draw (r, frame, false);
+    riga_landscape.draw (r, frame, false, riga, logic.m_riga.yard);
     landscape.draw_beacons (dl, camera, logic.m_beacon_burn);
     const Camp& camp = logic.m_camp;
     constexpr meters_t near = 200.0f * u::m;

@@ -673,6 +673,7 @@ namespace moppe::game {
           at (displacement (k_fences_origin));
         site.gate = at (displacement (k_gate_origin));
         site.container = at (displacement (k_container_origin));
+        site.toilet = at (displacement (k_toilet_origin));
         site.workbench = at (displacement (k_workbench_origin));
         site.picnic = at (displacement (k_picnic_origin));
         site.playhouse = at (displacement (k_playhouse_origin));
@@ -759,7 +760,8 @@ namespace moppe::game {
         tree (p, 5.299f * m, 7.32f * m, 10.76f * m, 3.484f * m);
         tree (p, 9.75f * m, 20.765f * m, 13.2f * m, 4.772f * m);
         tree (p, -8.24f * m, -14.70f * m, 13.22f * m, 2.741f * m);
-        tree (p, -5.892f * m, -17.538f * m, 5.96f * m, 1.813f * m);
+        // Keep the trunk clear of the lower concrete landing.
+        tree (p, -5.892f * m, -17.148f * m, 5.96f * m, 1.813f * m);
         tree (p, 11.296f * m, -19.364f * m, 7.52f * m, 3.01f * m);
         tree (p, 18.324f * m, -21.316f * m, 5.24f * m, 2.447f * m);
         tree (p, -7.28f * m, -33.713f * m, 9.32f * m, 3.413f * m);
@@ -1003,6 +1005,7 @@ namespace moppe::game {
       for (auto* part : { &k->gate,
                           &k->container,
                           &k->workbench,
+                          &k->toilet,
                           &k->picnic,
                           &k->playhouse,
                           &k->tunnel,

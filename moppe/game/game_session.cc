@@ -293,7 +293,8 @@ namespace moppe::game {
         // with them at once rather than catching up.
         session.walker ().turn_by (look_yaw);
         session.walker ().set_run (input.run && !logic.m_haul.active);
-        if (logic.m_cam_mode != CAM_HELMET)
+        if (logic.m_cam_mode != CAM_HELMET &&
+            !(session.orbit && logic.m_riga.yard.pushing))
           session.camera ().turn (look_yaw, 0.0f * u::rad);
         logic.m_look_yaw = 0.0f * u::rad;
       } else if (logic.m_doing == Doing::pogoing ()) {
@@ -858,7 +859,7 @@ namespace moppe::game {
         logic.m_doing == Doing::pogoing ()) {
       const mov::MoverScene scene (trunks, session.physics ().id ());
       if (logic.m_doing == Doing::on_foot ()) {
-        if (!logic.m_sauna.climbing ())
+        if (!logic.m_sauna.climbing () && !logic.m_riga.yard.sliding)
           session.walker ().update (dt,
                                     surface,
                                     world,

@@ -84,7 +84,8 @@ namespace moppe {
     }
 
     void MoppeGame::sync_pointer_capture () const {
-      platform::set_pointer_captured (!pointer_free () && !overlay_open ());
+      platform::set_pointer_captured (!pointer_free () && !overlay_open () &&
+                                      (!m_ready || !logic ().m_sand.active));
     }
 
     void MoppeGame::open_customizer (bool startup, CustomizerScreen::Tab tab) {
@@ -127,13 +128,14 @@ namespace moppe {
     }
 
     bool MoppeGame::draws_cursor () const {
-      return m_ready && (pointer_free () || overlay_open ());
+      return m_ready &&
+             (pointer_free () || overlay_open () || logic ().m_sand.active);
     }
 
     MoppeGame::TouchMode MoppeGame::touch_mode () const {
       if (!draws_cursor ())
         return TouchMode::direct;
-      if (dialog_open ())
+      if (dialog_open () || logic ().m_sand.active)
         return TouchMode::dialog;
       if (m_heads_up.map.open () || m_heads_up.map.expanded ())
         return TouchMode::chart;
@@ -160,6 +162,10 @@ namespace moppe {
     void
     MoppeGame::move_pointer (points_t x, points_t y, points_t dx, points_t dy) {
       m_point.mouse_time = m_point.age;
+      if (m_ready && logic ().m_sand.active) {
+        sand_pointer (x, y);
+        return;
+      }
       if (m_point.orbiting && m_point.panning && dx == points_t {} &&
           dy == points_t {}) {
         // Absolute pointers can drag without relative motion events.
@@ -243,6 +249,11 @@ namespace moppe {
                                     points_t y,
                                     platform::wheel_travel_t delta) {
       m_point.mouse_time = m_point.age;
+      if (m_ready && logic ().m_sand.active) {
+        sand_pointer (x, y);
+        sand::scroll (logic ().m_sand, delta);
+        return;
+      }
       if (m_ready && m_heads_up.multiplayer_open) {
         if (!m_heads_up.multiplayer_editing &&
             delta != platform::wheel_travel_t {})
@@ -309,6 +320,16 @@ namespace moppe {
                                     points_t x,
                                     points_t y) {
       m_point.mouse_time = m_point.age;
+      if (m_ready && logic ().m_sand.active) {
+        const auto primary = button == platform::PointerButton::Primary;
+        if (primary && down && sand_exit (x, y)) {
+          focus_sand (false);
+        } else if (primary || button == platform::PointerButton::Secondary) {
+          sand_pointer (x, y);
+          sand::button (logic ().m_sand, primary, down);
+        }
+        return;
+      }
       if (down && m_ready && button == platform::PointerButton::Primary &&
           (pointing () || m_heads_up.wheel.open ())) {
         m_point.tap_x = x;
@@ -436,6 +457,19 @@ namespace moppe {
       if (m_ready && !logic ().m_game_over && !m_opening.active () &&
           m_renderer && map_button (button, down, x, y))
         return;
+      if (down && m_ready && !pointing () &&
+          button == platform::PointerButton::Primary && !overlay_open () &&
+          !m_opening.active () && !logic ().m_game_over) {
+        // A captured mouse aims with the whole view. Beside the sand
+        // tray the primary button releases it straight into tool mode.
+        const auto around = surroundings ();
+        const auto a = affordances (session (), surface (), &around).prompt ();
+        if (a && a->verb == Affordance::Verb::visit_riga &&
+            a->activity == RigaAction::sand) {
+          take_offer (*a);
+          return;
+        }
+      }
       if (down && m_ready && pointing ()) {
         m_point.hovering = !platform::touch_controls ();
         m_point.x = x;
@@ -1038,6 +1072,16 @@ namespace moppe {
         return;
       }
 
+      if (logic ().m_sand.active && k != Key::Screenshot && k != Key::Record) {
+        if (!down)
+          return;
+        const auto walk = k == Key::W || k == Key::A || k == Key::S ||
+                          k == Key::D || k == Key::Up || k == Key::Down;
+        if (walk || k == Key::Escape)
+          focus_sand (false);
+        if (!walk)
+          return;
+      }
       if (down && m_letters.filming () && !m_letters.reel () &&
           k != Key::Screenshot && k != Key::Record) {
         m_letters.dismiss ();
@@ -1617,6 +1661,8 @@ namespace moppe {
       if (scene == FrameSceneMode::Gameplay && !logic ().m_on_moon &&
           (selected == PlayScene::point || selected == PlayScene::field))
         frame_sauna (input);
+      if (scene == FrameSceneMode::Gameplay && !logic ().m_on_moon)
+        yard_camera (input, aspect * aspect_ratio[one]);
       m_studio.apply_view (input);
       return input;
     }
