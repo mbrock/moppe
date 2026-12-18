@@ -93,16 +93,16 @@
          (v (+ code (clamp closure-lift 0.0 0.45))))
     (if entering (* -1.0 v) v)))
 
-;;; A 4.2 m crown normally transfers to the stand between 8.6 and
-;;; 4.4 scene pixels across. Keep the end inside the streamed tiles
+;;; A 4.2 m crown normally transfers to the stand between 10.2 and
+;;; 6.15 scene pixels across. Keep the end inside the streamed tiles
 ;;; at high resolutions and keep a useful individual band on small
 ;;; displays. The stand uses exactly these distances too.
 (define-shader-function stand-start (focal-scale)
-  (clamp (* (/ 4.2 8.6) focal-scale) 338.0 660.0))
+  (clamp (* (/ 4.2 10.2) focal-scale) 338.0 660.0))
 
 (define-shader-function far-forest-handoff (dist focal-scale)
   (let* ((start (stand-start focal-scale))
-         (end (clamp (* (/ 4.2 4.4) focal-scale) 550.0 1020.0)))
+         (end (clamp (* (/ 4.2 6.15) focal-scale) 550.0 1020.0)))
     (smoothstep start end dist)))
 
 ;;; Subalpine autumn treeline (Lapland ruska): high mountain birches below
@@ -272,10 +272,10 @@
          (px (* 0.5 height (/ focal distance) stagger adjust))
          (band (/ distance (stand-start focal)))
          (w32 (* (smoothstep 82.0 104.0 distance)
-                 (max (- 1.0 (smoothstep 82.0 104.0 px))
+                 (max (- 1.0 (smoothstep 108.0 135.0 px))
                       (smoothstep 0.48 0.65 band))))
          (w21 (* (smoothstep 104.0 148.0 distance)
-                 (max (- 1.0 (smoothstep 26.0 38.0 px))
+                 (max (- 1.0 (smoothstep 39.0 56.0 px))
                       (smoothstep 0.72 1.0 band)))))
     (vec2 w32 w21)))
 

@@ -294,7 +294,7 @@
   (/ (* 0.018 focal) (max distance 0.5)))
 
 (define-shader-function blade-resolved (pixels)
-  (smoothstep 0.16 0.95 pixels))
+  (smoothstep 0.225 1.16 pixels))
 
 ;;; A long lens can still resolve blades at the edge of their physical
 ;;; budget. Let the volume take that share as the last fans retire.
@@ -500,7 +500,18 @@
                             1.0)))
              ;; A tile reaches above its root and sideways in wind.
              (radius (+ (* 0.75 tile) 1.25))
-             (inside (and (< horizontal (+ reach (* 0.75 tile)))
+             (offset (- (vec3 (swizzle centre :x) height (swizzle centre :y))
+                        eye))
+             (distance (sqrt (dot offset offset)))
+             (pixels (blade-pixels (swizzle habitat :w) distance))
+             (fade (blade-budget horizontal reach))
+             (fronds (fern-detail (swizzle habitat :w) distance))
+             ;; Beyond the last fern or the widest flowering shoot,
+             ;; neither draw can receive an instance. This also covers
+             ;; looking down from high above the tile window.
+             (inside (and (> fade 0.0)
+                          (or (> fronds 0.0)
+                              (> (blade-resolved (* 1.53 pixels)) 0.0))
                           (plant-in-view clip radius (swizzle interaction :xy)))))
         ;; Cull frustum/range before sampling 11 material textures per tile.
         (when inside
@@ -539,13 +550,7 @@
                           (* (sample-level scars linear-repeat uv 0.0)
                              (vec4 (- 1.0 (swizzle verge :y)) 1.0 1.0 1.0))
                           (sample-level bedrock linear-repeat uv 0.0)))
-                 (offset (- (vec3 (swizzle centre :x) height (swizzle centre :y))
-                            eye))
-                 (distance (sqrt (dot offset offset)))
-                 (pixels (blade-pixels (swizzle habitat :w) distance))
-                 (fade (blade-budget horizontal reach))
                  (fern-base (grass-medium-fern medium))
-                 (fronds (fern-detail (swizzle habitat :w) distance))
                  (patch-fern (only-where (and (> fronds 0.0)
                                                (> fern-base 0.01))
                                          0.0 (fern-patch centre)))
@@ -677,7 +682,7 @@
                                             (> pixels 0.90))
                                        (and (> mound 0.64) (> pixels 1.62))))
                              ;; Keep every row of seed heads and ferns.
-                             (compact (and (not tips) (< pixels 0.74)
+                             (compact (and (not tips) (< pixels 0.99)
                                            (<= mound 0.64)))
                              (size-class (grass-class shoots))
                              (bucket (if tips (uint 15)
@@ -976,7 +981,7 @@
              ;; before dropping them from the index list. A small margin
              ;; accounts for the tile centre vs the individual root.
              (collapse (if (or fern (> mound 0.64)) 0.0
-                           (- 1.0 (smoothstep 0.81 1.06 pixels))))
+                           (- 1.0 (smoothstep 1.075 1.35 pixels))))
              (odd (float (mod (/ corner (uint 2)) (uint 2))))
              (t0 (if seed-stalk
                      (if (< section 2.0) (* section 0.38)

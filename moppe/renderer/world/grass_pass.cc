@@ -9,10 +9,43 @@
 #include <array>
 #include <cmath>
 #include <span>
-#include <vector>
 
 namespace moppe::nhal::world {
   namespace {
+    using Quad = std::array<std::uint16_t, 6>;
+    constexpr std::uint32_t shoots = 64, indices_per_shoot = 24;
+
+    // Both templates address the same ten vertices. The second follows
+    // the base, bend and tip after the other rows have collapsed.
+    constexpr auto blade_indices = [] {
+      std::array<Quad, shoots * (4 + 2)> quads {};
+      auto out = quads.begin ();
+      for (std::uint32_t step : { 2u, 4u })
+        for (std::uint32_t shoot = 0; shoot < shoots; ++shoot)
+          for (std::uint32_t row = 0; row < 8; row += step) {
+            const auto a = std::uint16_t (shoot * 10 + row);
+            const auto b = std::uint16_t (a + 1);
+            const auto c = std::uint16_t (a + step);
+            const auto d = std::uint16_t (c + 1);
+            *out++ = { a, b, d, a, d, c };
+          }
+      return quads;
+    }();
+
+    constexpr auto patch_indices = [] {
+      std::array<Quad, 4 * 4> quads {};
+      auto out = quads.begin ();
+      for (std::uint16_t z = 0; z < 4; ++z)
+        for (std::uint16_t x = 0; x < 4; ++x) {
+          const auto a = std::uint16_t (z * 5 + x);
+          const auto b = std::uint16_t (a + 1);
+          const auto c = std::uint16_t (a + 5);
+          const auto d = std::uint16_t (c + 1);
+          *out++ = { a, c, b, b, c, d };
+        }
+      return quads;
+    }();
+
     // All indirect commands followed by one allocation counter per
     // slice. A saturated slice cannot overrun a draw or the next species.
     static_assert (render::woodland_start == 16);
@@ -115,18 +148,18 @@ namespace moppe::nhal::world {
       return std::uint32_t (
         std::ceil ((2.0f * radius / cell).numerical_value_in (one)));
     };
-    constexpr std::uint32_t shoots = 64, indices_per_shoot = 24;
     const pixels_t focal = m_frame.scene_lod ().focal ();
     constexpr meters_t minimum = 1.0f * u::m;
     const meters_t reach = (std::isfinite (meters_value (m_params.reach))
                               ? std::max (m_params.reach, minimum)
                               : minimum) *
                            1.7f;
-    // The last heather tips retire at 0.018 * 1.53 * focal / 0.16.
-    // The smaller window is strictly outside that limit. Keep the
-    // original budget fade in habitat.x.
+    // Match fern-detail and shoot-detail. The last fern fans reach
+    // 0.048 / 0.35 metres per focal pixel, a little farther than
+    // flowering shoots (0.018 * 1.53 / 0.225). Include the edge tile.
+    // The physical budget fade in habitat.x still uses the full reach.
     const meters_t radius =
-      std::min (reach, 0.18f * u::m * pixels_value (focal) + tile_m);
+      std::min (reach, 0.14f * u::m * pixels_value (focal) + tile_m);
     const auto side =
       std::min (grass_window_side, 2u + cell_count (radius, tile_m));
     if (!m_tiles) {
@@ -147,26 +180,9 @@ namespace moppe::nhal::world {
         { .size = grass_total_buckets * sizeof (DrawIndexedIndirectArgs) + 16,
           .usage = buffer_storage_write | buffer_indirect,
           .label = "grass draw" });
-      std::vector<std::uint16_t> indices;
-      // Both templates address the same ten vertices. The second
-      // follows the base, bend and tip without evaluating the extra
-      // two cross sections of an unresolved blade.
-      for (std::uint32_t step : { 2u, 4u })
-        for (std::uint32_t shoot = 0; shoot < shoots; ++shoot)
-          for (std::uint32_t row = 0; row < 8; row += step) {
-            const auto c = std::uint16_t (shoot * 10 + row);
-            const auto next = std::uint16_t (c + step);
-            indices.insert (indices.end (),
-                            { c,
-                              std::uint16_t (c + 1),
-                              std::uint16_t (next + 1),
-                              c,
-                              std::uint16_t (next + 1),
-                              next });
-          }
       m_indices = device.create_buffer (
-        { .size = indices.size () * 2, .label = "grass blades" },
-        std::as_bytes (std::span (indices)));
+        { .size = sizeof blade_indices, .label = "grass blades" },
+        std::as_bytes (std::span (blade_indices)));
 
       constexpr std::uint32_t sward_cells =
         sward_window_side * sward_window_side;
@@ -183,18 +199,9 @@ namespace moppe::nhal::world {
         device.create_buffer ({ .size = sizeof (DrawIndexedIndirectArgs),
                                 .usage = buffer_storage_write | buffer_indirect,
                                 .label = "sward draw" });
-      std::vector<std::uint16_t> grid;
-      for (std::uint16_t z = 0; z < 4; ++z)
-        for (std::uint16_t x = 0; x < 4; ++x) {
-          const std::uint16_t a = std::uint16_t (z * 5 + x);
-          const std::uint16_t b = std::uint16_t (a + 1);
-          const std::uint16_t c = std::uint16_t (a + 5);
-          const std::uint16_t d = std::uint16_t (c + 1);
-          grid.insert (grid.end (), { a, c, b, b, c, d });
-        }
       m_sward_indices = device.create_buffer (
-        { .size = grid.size () * 2, .label = "sward patch" },
-        std::as_bytes (std::span (grid)));
+        { .size = sizeof patch_indices, .label = "sward patch" },
+        std::as_bytes (std::span (patch_indices)));
 
       const render::FlowerMeshLibrary flower_lib =
         render::build_flower_meshes ();
@@ -299,7 +306,9 @@ namespace moppe::nhal::world {
     reset[(grass_opaque + 1) * 5] = shoots * indices_per_shoot;
     device.copy_to_buffer (
       m_arguments, 0, device.upload (std::span<const std::uint32_t> (reset)));
-    const DrawIndexedIndirectArgs sward_reset { 96, 0, 0, 0, 0 };
+    const DrawIndexedIndirectArgs sward_reset {
+      patch_indices.size () * 6, 0, 0, 0, 0
+    };
     device.copy_to_buffer (
       m_sward_arguments,
       0,

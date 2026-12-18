@@ -48,8 +48,8 @@ each remaining tree draws once at its nearer match.
   mesh builder chooses one or two triangles from that bough's tips
   to approximate its projected area along all three axes. This keeps
   the view from overhead as well as both side views. Tier 0 dissolves
-  into the stand. A typical 4.2 m crown transfers between 8.6 and
-  4.4 scene pixels across. [The shader](../moppe/renderer/shaders/world/forest.lisp)
+  into the stand. A typical 4.2 m crown transfers between 10.2 and
+  6.15 scene pixels across. [The shader](../moppe/renderer/shaders/world/forest.lisp)
   clamps the start to 338–660 m and the end to 550–1020 m to keep
   the transition inside the streaming radius across display sizes.
 
