@@ -440,6 +440,52 @@ namespace moppe::game {
 
     // The dot is geographical. If the destination is beyond the glass,
     // a tapered red notch on the rim points towards it instead.
+    MapPixel inside_rim (ChartBox safe, MapPixel player, MapPixel pin) {
+      const auto dx = pin.x - player.x, dy = pin.y - player.y;
+      auto t = 1.f;
+      const auto meet = [&] (points_t distance, points_t axis) {
+        if (abs (axis) > .01f * u::pt)
+          t = std::min (t, scalar_value (distance / axis));
+      };
+      meet ((dx < points_t {} ? safe.left : safe.right) - player.x, dx);
+      meet ((dy < points_t {} ? safe.top : safe.bottom) - player.y, dy);
+      auto x = std::clamp (player.x + t * dx, safe.left, safe.right);
+      auto y = std::clamp (player.y + t * dy, safe.top, safe.bottom);
+      return { x, y };
+    }
+
+    // A turn pill may adjoin the compass or another button. Try the
+    // closest free spot beside any of them, without moving into the next.
+    std::optional<MapPixel> clear_rim (ChartBox safe,
+                                       MapPixel at,
+                                       std::span<const ChartBox> occupied,
+                                       points_t radius) {
+      std::optional<MapPixel> best;
+      auto nearest = safe.width () + safe.height ();
+      auto try_at = [&] (points_t x, points_t y) {
+        if (!safe.contains (x, y))
+          return;
+        const auto gap = hypot (x - at.x, y - at.y);
+        if (gap >= nearest)
+          return;
+        for (const auto& box : occupied)
+          if (box.inset (-radius).contains (x, y))
+            return;
+        nearest = gap;
+        best = MapPixel { x, y };
+      };
+      try_at (at.x, at.y);
+      if (!best)
+        for (const auto& box : occupied) {
+          const auto out = box.inset (-radius - 1.f * u::pt);
+          try_at (at.x, out.top);
+          try_at (at.x, out.bottom);
+          try_at (out.left, at.y);
+          try_at (out.right, at.y);
+        }
+      return best;
+    }
+
     ChartBox bearing (render::CurveList& curves,
                       ChartBox glass,
                       MapPixel player,
@@ -459,15 +505,8 @@ namespace moppe::game {
       const auto range = hypot (dx, dy);
       if (range < 13.f * pt)
         return {};
-      auto t = 1.f;
-      const auto meet = [&] (points_t distance, points_t axis) {
-        if (abs (axis) > .01f * u::pt)
-          t = std::min (t, scalar_value (distance / axis));
-      };
-      meet ((dx < points_t {} ? safe.left : safe.right) - player.x, dx);
-      meet ((dy < points_t {} ? safe.top : safe.bottom) - player.y, dy);
-      auto x = std::clamp (player.x + t * dx, safe.left, safe.right);
-      auto y = std::clamp (player.y + t * dy, safe.top, safe.bottom);
+      auto pixel = inside_rim (safe, player, pin);
+      auto x = pixel.x, y = pixel.y;
       // Dodge the compass and the turn pill. Only this direction cue
       // can move, never the pin itself.
       if (x < glass.left + 38.f * pt && y < glass.top + 38.f * pt)
@@ -762,7 +801,11 @@ namespace moppe::game {
       u::pt;
     const auto can_ride = riding && route && route->rideable ();
     if (!m_caption) {
-      auto title = walk                   ? route->walk_label ()
+      const auto response = !board && can_ride &&
+                            draft->vehicle == Machine::fire_truck &&
+                            draft->name == MapSheet::Mark::wildfire_name;
+      auto title = response               ? std::string ("Drive to the fire")
+                   : walk                 ? route->walk_label ()
                    : can_ride             ? route->ride_label ()
                    : board                ? "Mark " + board->name + " on map"
                    : draft->name.empty () ? pin_title
@@ -782,6 +825,9 @@ namespace moppe::game {
                                     : route->length_label () + " on foot";
         if (!route->rideable ())
           return route->surface () + "  /  No connecting road";
+        if (response)
+          return distance (route->distance) + " by road  /  " +
+                 distance (route->walk) + " to the fire";
         return route->length_label () + "  /  " + route->last_stretch ();
       }();
       m_caption.emplace (std::move (title), std::move (detail));
@@ -907,7 +953,7 @@ namespace moppe::game {
     const auto pin =
       pinned ? std::optional { m_view.project (*pinned) } : std::nullopt;
     // Rider, bearing or pin, turn, north, and three controls. Up to
-    // five names, plus the sauna symbol when its name will not fit.
+    // five names or badges, including those without room for a label.
     constexpr int max_names = 5;
     std::array<ChartBox, 7 + max_names + 1> occupied;
     std::size_t placed = 0;
@@ -993,12 +1039,39 @@ namespace moppe::game {
     // Nearby companions always survive the fleet filter.
     targets.visible.clear ();
     int n = 0;
+    const auto fire_unit =
+      f.expanded && f.touch ? std::max (pt, 1.12f * u::pt) : pt;
+    auto safe = g.inset (18.f * fire_unit);
+    safe.bottom -= 20.f * pt;
+    bool rim_fire = false;
     for (const auto& m : marks) {
       using Kind = MapSheet::Mark::Kind;
       auto p = m_view.project (
         plan_position (terrain::x_of (terrain::plan (m.position)),
                        terrain::z_of (terrain::plan (m.position))));
-      if (!g.inset (6.f * pt).contains (p.x, p.y))
+      const bool fire = m.kind == Kind::Wildfire;
+      const bool rim =
+        fire && m.keep_bearing && !m_board && !safe.contains (p.x, p.y);
+      const auto original = p;
+      if (rim) {
+        if (rim_fire || safe.width () <= points_t {} ||
+            safe.height () <= points_t {})
+          continue;
+        // A position on the edge is only a way to select the distant tree.
+        // Leave the real coordinates in the target, including across a seam.
+        const auto origin = safe.contains (player.x, player.y)
+                              ? player
+                              : MapPixel { safe.x (), safe.y () };
+        p = inside_rim (safe, origin, p);
+        const auto avoid =
+          clear_rim (safe,
+                     p,
+                     std::span (occupied).first (placed),
+                     f.touch && f.expanded ? 21.f * u::pt : 11.f * pt);
+        if (!avoid)
+          continue;
+        p = *avoid;
+      } else if (!g.inset (6.f * pt).contains (p.x, p.y))
         continue;
       if (m.kind == Kind::Companion) {
         pen.disk (p.x, p.y, 5.f * pt, tar);
@@ -1013,7 +1086,7 @@ namespace moppe::game {
       const auto anchor = p;
       // The short walk fits under a thumb at the usual map scale. Lift
       // the badge clear of the walker, keeping the lead on the building.
-      if (hut && f.expanded && !m_board &&
+      if (hut && f.expanded && !m_board && !rim &&
           (!pin || hypot (p.x - pin->x, p.y - pin->y) > 14.f * pt)) {
         const auto dx = p.x - player.x, dy = p.y - player.y;
         const auto gap = std::max (abs (dx), abs (dy));
@@ -1027,7 +1100,7 @@ namespace moppe::game {
       const auto size = 10.9f * unit;
       const auto width = type.width (m.name, size);
       const auto pad = (hut ? 11.5f : 5.2f) * unit;
-      const auto left = hut && p.x < player.x;
+      const auto left = rim ? p.x > g.x () : hut && p.x < player.x;
       const auto ax = left ? p.x - width - pad : p.x + pad;
       if (p.y < g.top + 10.f * unit || p.y > g.bottom - 33.f * pt)
         continue;
@@ -1052,6 +1125,7 @@ namespace moppe::game {
           continue;
       }
       occupy (label);
+      ++n;
       const auto hit =
         touch ? label.inset (label.height () * .5f - 21.f * u::pt) : label;
       targets.add (m, { hit.left, hit.top, hit.right, hit.bottom });
@@ -1061,7 +1135,21 @@ namespace moppe::game {
           pen.line (anchor.x, anchor.y, p.x, p.y, 1.5f * unit, m.colour);
           pen.disk (anchor.x, anchor.y, 2.f * unit, m.colour);
         }
-        MapSheet::site_symbol (pen.dl, m.kind, p.x, p.y, unit, m.colour);
+        if (rim) {
+          rim_fire = true;
+          const auto dx = original.x - p.x, dy = original.y - p.y;
+          const auto span = hypot (dx, dy);
+          if (span > .1f * unit)
+            pen.arrow (p.x + 10.f * unit * scalar_value (dx / span),
+                       p.y + 10.f * unit * scalar_value (dy / span),
+                       4.f * unit,
+                       std::atan2 (points_value (dx), -points_value (dy)) *
+                         u::rad,
+                       m.colour,
+                       paper);
+        }
+        MapSheet::site_symbol (
+          pen.dl, m.kind, p.x, p.y, fire ? 1.21f * unit : unit, m.colour);
       } else {
         pen.disk (p.x, p.y, 3.3f * pt, paper);
         pen.disk (p.x, p.y, 2.1f * pt, tar);
@@ -1075,7 +1163,6 @@ namespace moppe::game {
           ax, p.y + d * .8f * pt, m.name, size, paper, width, TextAlign::Left);
       }
       type.label (ax, p.y, m.name, size, tar, width, TextAlign::Left);
-      ++n;
     }
     if (g.inset (9.f * pt).contains (player.x, player.y)) {
       const auto angle =

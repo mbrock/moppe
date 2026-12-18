@@ -326,6 +326,7 @@ namespace moppe::game {
       case Mark::Kind::Waypoint:
         return 1;
       case Mark::Kind::Companion:
+      case Mark::Kind::Wildfire:
       case Mark::Kind::Sauna:
       case Mark::Kind::Music:
       case Mark::Kind::Garden:
@@ -415,6 +416,8 @@ namespace moppe::game {
         return make (12.7f * em, DisplayColor (.54f, .064f, .046f), true);
       if (mark.kind == Station)
         return make (12.3f * em, map_ink, true);
+      if (mark.kind == Wildfire)
+        return make (12.2f * em, DisplayColor (.61f, .09f, .02f), true);
       if (mark.kind == Sauna)
         return make (11.4f * em, DisplayColor (.38f, .075f, .028f), true);
       if (mark.kind == Music || mark.kind == Garden)
@@ -571,6 +574,7 @@ namespace moppe::game {
              x + 1.9f * unit,
              y + 1.9f * unit);
         break;
+      case Mark::Kind::Wildfire:
       case Mark::Kind::Sauna:
       case Mark::Kind::Music:
       case Mark::Kind::Garden:
@@ -1720,6 +1724,23 @@ namespace moppe::game {
     set_ink (dl, colour, solid);
     disc (dl, x, y, 7.3f * unit);
     set_ink (dl, sheet_white, solid);
+    if (kind == Mark::Kind::Wildfire) {
+      // A white flame with an amber centre against the red incident disk.
+      disc (dl, x, y + 1.2f * unit, 3.9f * unit);
+      const auto tongue = [&] (float a, float b, float tip, float height) {
+        dl.begin (render::Prim::Triangles);
+        vertex (dl, x + a * unit, y + 1.6f * unit);
+        vertex (dl, x + tip * unit, y - height * unit);
+        vertex (dl, x + b * unit, y + 1.6f * unit);
+        dl.end ();
+      };
+      tongue (-3.5f, 2.8f, -.7f, 5.7f);
+      tongue (-.8f, 3.8f, 3.8f, 3.1f);
+      set_ink (dl, DisplayColor (1.f, .61f, .06f), solid);
+      disc (dl, x, y + 2.5f * unit, 1.97f * unit);
+      tongue (-1.8f, 1.7f, .4f, 1.25f);
+      return;
+    }
     if (kind == Mark::Kind::Music) {
       for (int i = 0; i < 2; ++i) {
         const auto a = x + (5.f * i - 2.f) * unit;

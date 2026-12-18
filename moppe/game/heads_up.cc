@@ -1731,6 +1731,16 @@ namespace moppe::game {
           .name = name && !name->empty () ? name->c_str () : "waypoint",
           .keep_bearing = true });
     }
+    // A response gets the first label slot, even on a chart that can
+    // show only one name. Other travellers see incidents on the sheet.
+    const bool responding = mode == Doing::driving (Machine::fire_truck) ||
+                            w.session.holding_fire_hose ();
+    for (const WildfireCluster& c : fires)
+      marks.push_back ({ .kind = Mark::Kind::Wildfire,
+                         .position = on_map (c.center),
+                         .colour = DisplayColor (.88f, .14f, .032f),
+                         .name = Mark::wildfire_name,
+                         .keep_bearing = responding });
     const std::uint64_t my_id = w.company.link ? w.company.link->player () : 0;
     for (const RemotePeer& peer : w.company.peers) {
       if (!peer.snapshot ||
@@ -1778,11 +1788,6 @@ namespace moppe::game {
                          .colour = DisplayColor (.54f, .16f, .069f),
                          .name = "Sauna",
                          .max_span = 3600.f * u::m });
-    for (const WildfireCluster& c : fires)
-      marks.push_back ({ .kind = Mark::Kind::Camp,
-                         .position = on_map (c.center),
-                         .colour = DisplayColor (0.98f, 0.28f, 0.06f),
-                         .name = "forest fire" });
     // Stop symbols come last, underneath the vehicles and place names.
     const auto now = bus_time (logic);
     w.bus.each_bus (now, [&] (std::size_t, const BusPose& bus) {
@@ -2067,12 +2072,13 @@ namespace moppe::game {
       pin.kind = mark.kind == Kind::Companion  ? Pin::Kind::Companion
                  : mark.kind == Kind::Waypoint ? Pin::Kind::Camp
                  : mark.kind == Kind::Bike     ? Pin::Kind::Bike
-                 : mark.kind == Kind::Camp     ? Pin::Kind::Camp
-                 : mark.kind == Kind::Sauna    ? Pin::Kind::Sauna
-                 : mark.kind == Kind::Music    ? Pin::Kind::Music
-                 : mark.kind == Kind::Garden   ? Pin::Kind::Garden
-                 : mark.kind == Kind::Place    ? Pin::Kind::Place
-                 : mark.kind == Kind::Bus      ? Pin::Kind::Bus
+                 : mark.kind == Kind::Camp || mark.kind == Kind::Wildfire
+                   ? Pin::Kind::Camp
+                 : mark.kind == Kind::Sauna  ? Pin::Kind::Sauna
+                 : mark.kind == Kind::Music  ? Pin::Kind::Music
+                 : mark.kind == Kind::Garden ? Pin::Kind::Garden
+                 : mark.kind == Kind::Place  ? Pin::Kind::Place
+                 : mark.kind == Kind::Bus    ? Pin::Kind::Bus
                  : mark.kind == Kind::BusStop || mark.kind == Kind::Station
                    ? Pin::Kind::BusStop
                    : Pin::Kind::Machine;

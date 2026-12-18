@@ -868,6 +868,52 @@ MOPPE_TEST (the_corner_chart_distinguishes_a_bearing_from_a_landing) {
   MOPPE_CHECK (nav.hit (x, y) == Navigator::Hit::ground);
 }
 
+MOPPE_TEST (a_fire_beyond_the_chart_rim_selects_the_real_stand) {
+  LetteringSheet page;
+  using Mark = game::MapSheet::Mark;
+  const auto lap = plan_extent (10000.f * u::m, 10000.f * u::m);
+  for (const bool phone : { false, true }) {
+    const game::Navigator::Frame frame { .width = 844.f * u::pt,
+                                         .height = 390.f * u::pt,
+                                         .here = plan_position (9980, 620),
+                                         .dt = .1f * u::s,
+                                         .driving = true,
+                                         .expanded = true,
+                                         .touch = phone };
+    game::Navigator nav;
+    for (int i = 0; i < 10; ++i)
+      MOPPE_CHECK (nav.frame (frame, lap));
+    const auto player = nav.view ().project (frame.here);
+    for (const auto& here : { Vec3 (2900, 0, 600),
+                              Vec3 (9900, 0, 3900),
+                              Vec3 (7300, 0, 500),
+                              Vec3 (80, 0, 7000),
+                              Vec3 (3100, 0, 7200) }) {
+      const Mark marks[] = { { .kind = Mark::Kind::Wildfire,
+                               .position = terrain::torus_position (here),
+                               .name = "Forest fire",
+                               .keep_bearing = true } };
+      game::MapSheet::Search search;
+      search.append ("fire");
+      const auto match = search.find (marks);
+      MOPPE_CHECK (match && match->mark.named () && match->mark.badge ());
+      render::DrawList dl;
+      render::TextList text;
+      nav.overlay (dl, text, *page.regular, page.sheet, frame, marks);
+      MOPPE_CHECK (nav.targets.visible.size () == 1);
+      MOPPE_CHECK (!nav.targets.find (player.x, player.y));
+      const auto& box = nav.targets.visible.front ().box;
+      const auto x = .5f * (box[0] + box[2]), y = .5f * (box[1] + box[3]);
+      MOPPE_CHECK (nav.hit (x, y) == game::Navigator::Hit::ground);
+      const auto tap = nav.pick (page.sheet, x, y);
+      MOPPE_CHECK (tap && tap->name == "Forest fire");
+      const auto expected =
+        terrain::nearest_image (plan (position (here)), frame.here, lap);
+      MOPPE_CHECK (length (tap->at - expected) < .01f * u::m);
+    }
+  }
+}
+
 MOPPE_TEST (the_sauna_stays_tappable_beside_the_walker_on_a_phone) {
   LetteringSheet page;
   using Mark = game::MapSheet::Mark;

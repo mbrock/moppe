@@ -37,6 +37,7 @@ namespace moppe::game {
     // Something to find on the sheet. The first is the walker, whom the
     // near view keeps in the middle.
     struct Mark {
+      static constexpr auto wildfire_name = "Forest fire";
       enum class Kind {
         Walker,
         Companion,
@@ -44,6 +45,7 @@ namespace moppe::game {
         Bike,
         Jeep,
         Camp,
+        Wildfire,
         Sauna,
         Music,
         Garden,
@@ -80,8 +82,8 @@ namespace moppe::game {
       // A place on the map rather than a thing, named in the sheet's
       // own lettering.
       bool badge () const {
-        return kind == Kind::Sauna || kind == Kind::Music ||
-               kind == Kind::Garden;
+        return kind == Kind::Wildfire || kind == Kind::Sauna ||
+               kind == Kind::Music || kind == Kind::Garden;
       }
       bool named () const {
         return badge () || (kind == Kind::Place && place_kind (place).named);
