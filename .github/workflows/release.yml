@@ -1,5 +1,4 @@
-# Builds the game for Linux, Windows, and macOS. Pushing a tag v* publishes
-# them as a GitHub release; running it by hand only keeps them as the run's
+# Publish changed, green master builds nightly. Manual runs only keep
 # artifacts. Each executable carries its assets and the default world's land
 # (MOPPE_EMBED_ASSETS), so the executable alone is the game; the archives
 # add the licences. The same commit also packages the WebGPU game.
@@ -13,26 +12,19 @@
 #            moppe-windows-x86_64.exe    the same moppe.exe, alone
 #   macOS    moppe-macos-arm64.zip       the app bundle, signed and notarized;
 #                                        macOS 26 on Apple silicon (Metal 4)
-name: Release
+name: Nightly
 
 on:
-  push:
-    tags: ["v*"]
-    # A tag's run may read master's caches but no other tag's, so a change
-    # to what the builds are made of builds them on master too, to save the
-    # Nix stores below for the next tag. Tags ignore the paths.
-    branches: [master]
-    paths:
-      - flake.lock
-      - "**/*.nix"
-      - lands.json
-      - .github/workflows/release.yml
+  schedule:
+    - cron: '17 2 * * *'
   workflow_dispatch:
     inputs:
       macos_only:
         description: Qualify only the signed and notarized Mac app
         type: boolean
         default: false
+
+concurrency: nightly-${{ github.event_name }}
 
 permissions:
   contents: read
@@ -46,27 +38,50 @@ permissions:
 # back at once, and only the game is built. A new key starts from an empty
 # store, so the cache holds one build's store and nothing older.
 jobs:
-  checks:
-    if: github.ref_type == 'tag'
-    uses: ./.github/workflows/ci.yml
+  plan:
+    runs-on: ubuntu-24.04
     permissions:
+      actions: read
       contents: read
+    outputs:
+      tag: ${{ steps.build.outputs.tag }}
+      previous: ${{ steps.build.outputs.previous }}
+    steps:
+      - id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ $GITHUB_EVENT_NAME == schedule ]]; then
+            repo="repos/$GITHUB_REPOSITORY"
+            head=$(gh api "$repo/commits/master" --jq .sha)
+            previous=$(gh api "$repo/releases/latest" --jq .tag_name)
+            latest=$(gh api "$repo/commits/$previous" --jq .sha)
+            echo "previous=$previous" >> "$GITHUB_OUTPUT"
+            if [[ $GITHUB_SHA != "$head" || $GITHUB_SHA == "$latest" ]]; then
+              echo 'Stale run or already published.'
+              exit 0
+            fi
+            ci=$(gh api "$repo/actions/workflows/ci.yml/runs?branch=master&event=push&head_sha=$GITHUB_SHA&per_page=1" \
+              --jq '.workflow_runs[0].conclusion // "pending"')
+            if [[ $ci != success ]]; then
+              echo "Skipping $GITHUB_SHA: CI is $ci."
+              exit 0
+            fi
+          fi
+          echo "tag=$(TZ=Europe/Riga date -I)-${GITHUB_SHA:0:8}" >> "$GITHUB_OUTPUT"
 
   web:
-    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && !inputs.macos_only)
+    needs: plan
+    if: needs.plan.outputs.tag && !inputs.macos_only
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/compile-web
       - name: Package the WebGPU game
         run: |
-          version=()
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            version=(--version "$GITHUB_REF_NAME")
-          fi
           mkdir dist
           tools/package-web build-web build-web/play --commit "$GITHUB_SHA" \
-            "${version[@]}" --zip dist/moppe-web.zip
+            --version "${{ needs.plan.outputs.tag }}" --zip dist/moppe-web.zip
       - uses: actions/upload-artifact@v4
         with:
           name: web
@@ -74,7 +89,8 @@ jobs:
           if-no-files-found: error
 
   linux:
-    if: ${{ !inputs.macos_only }}
+    needs: plan
+    if: needs.plan.outputs.tag && !inputs.macos_only
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -84,7 +100,6 @@ jobs:
           primary-key: nix-${{ github.job }}-${{ hashFiles('flake.lock', '**/*.nix', 'lands.json') }}
           # The flake inputs, unpacked.
           paths: ~/.cache/nix
-          save: ${{ github.ref_type != 'tag' }}
           purge: true
           purge-prefixes: nix-${{ github.job }}-
           purge-created: 0
@@ -101,7 +116,8 @@ jobs:
           path: dist/*
 
   windows:
-    if: ${{ !inputs.macos_only }}
+    needs: plan
+    if: needs.plan.outputs.tag && !inputs.macos_only
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -111,7 +127,6 @@ jobs:
           primary-key: nix-${{ github.job }}-${{ hashFiles('flake.lock', '**/*.nix', 'lands.json') }}
           # The flake inputs, unpacked.
           paths: ~/.cache/nix
-          save: ${{ github.ref_type != 'tag' }}
           purge: true
           purge-prefixes: nix-${{ github.job }}-
           purge-created: 0
@@ -128,6 +143,10 @@ jobs:
           path: dist/*
 
   macos:
+    needs: plan
+    if: needs.plan.outputs.tag
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
     runs-on: macos-26
     timeout-minutes: 120
     steps:
@@ -191,16 +210,14 @@ jobs:
         run: python3 scripts/sparkle-release.py fetch "$RUNNER_TEMP/sparkle"
       - name: Build
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          [[ "$GITHUB_REF_TYPE" == tag ]] || version=0.0.0
+          day=${TAG%-*}
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_TESTING=OFF -DMOPPE_LANDS_DIR="$RUNNER_TEMP/lands" \
             -DMOPPE_EMBED_ASSETS=ON -DMOPPE_AUTO_UPDATES=ON \
             -DMOPPE_SPARKLE_ROOT="$RUNNER_TEMP/sparkle" \
-            -DMOPPE_VERSION="$version" -DMOPPE_BUILD_NUMBER="$GITHUB_RUN_NUMBER"
+            -DMOPPE_VERSION="${day//-/.}" -DMOPPE_BUILD_NUMBER="$GITHUB_RUN_NUMBER"
           cmake --build build --target moppe
       - name: Keep the build
-        if: github.ref_type != 'tag'
         uses: actions/cache/save@v4
         with:
           path: build
@@ -216,7 +233,7 @@ jobs:
           test -n "$SPARKLE_PRIVATE_KEY"
           mkdir -p dist
           cp build/moppe-macos-arm64.zip build/SHA256SUMS dist/
-          python3 scripts/sparkle-release.py appcast dist/moppe-macos-arm64.zip "$RUNNER_TEMP/sparkle" "$GITHUB_REF_NAME"
+          python3 scripts/sparkle-release.py appcast dist/moppe-macos-arm64.zip "$RUNNER_TEMP/sparkle" "$TAG"
       - name: Remove signing credentials
         if: always()
         run: |
@@ -237,8 +254,10 @@ jobs:
   # The stable Mac updater points to releases/latest/download/appcast.xml.
   # Only advance it as a complete set, including the signed feed and app.
   release:
-    if: github.ref_type == 'tag' && github.event_name == 'push'
-    needs: [checks, linux, windows, macos, web]
+    if: github.event_name == 'schedule'
+    needs: [plan, linux, windows, macos, web]
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -254,22 +273,28 @@ jobs:
       - name: Check downloads and write checksums
         run: |
           land="$(tools/fetch-land --name-only 4096 play 123 80)"
-          python3 scripts/check-release.py dist "$GITHUB_REF_NAME" \
+          python3 scripts/check-release.py dist "$TAG" \
             "$GITHUB_SHA" --desktop-land "$land" --require-routes
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ needs.plan.outputs.previous }}
         run: |
-          # A shallow Actions checkout can turn the annotated tag into
-          # a direct ref to the commit. Read the original object's notes.
-          source="repos/$GITHUB_REPOSITORY/git"
-          ref="$(gh api "$source/ref/tags/$GITHUB_REF_NAME" --jq .object.sha)"
-          notes=(--generate-notes)
-          if [[ "$ref" != "$GITHUB_SHA" ]]; then
-            gh api "$source/tags/$ref" > tag.json
-            test "$(jq -r .object.sha tag.json)" = "$GITHUB_SHA"
-            jq -r .message tag.json > notes.md
-            notes=(--notes-file notes.md)
-          fi
-          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
-            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" "${notes[@]}"
+          # Retrying a failed job reuses its original plan. Never roll back.
+          current=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          test "$current" = "$PREVIOUS"
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" \
+            --title "$TAG" --latest --generate-notes --notes-start-tag "$PREVIOUS"
+      - name: Keep the seven newest nightlies
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -sr 'add | map(select(.draft == false and .prerelease == false
+              and (.tag_name | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]{8}$"))
+              and (.tag_name[-8:] == .target_commitish[:8])))
+              | sort_by(.published_at) | reverse | .[7:][].tag_name' > old-tags
+          while read -r tag; do
+            [[ $tag != "$TAG" ]] && gh release delete "$tag" --cleanup-tag --yes
+          done < old-tags

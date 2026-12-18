@@ -83,10 +83,11 @@
   (`moppe/platform/sdl/windows.nix`). In an orb it runs under Wine
   (`wineWow64Packages.stable`, Xvfb, `WINEDLLOVERRIDES="mscoree,mshtml="`)
   on lavapipe.
-- Releases (`.github/workflows/release.yml`): pushing a `v*` tag builds
+- Nightlies (`.github/workflows/release.yml`): changed `master` commits
+  with green CI get a dated GitHub release with the WebGPU zip,
   the Linux tarball (`moppe-steamdeck`), the Windows zip and its lone
   `moppe.exe`, and the macOS app (Developer ID signed, notarized, and carrying
-  Sparkle updates; docs/mac-releases.md) and publishes them as a GitHub release;
+  Sparkle updates; docs/mac-releases.md);
   running the workflow
   by hand keeps them as artifacts. Each executable carries the assets and
   the default land (`-DMOPPE_EMBED_ASSETS=ON` with `MOPPE_LANDS_DIR`;

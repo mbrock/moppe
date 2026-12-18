@@ -1,12 +1,15 @@
 # Mac releases and updates
 
-Pushing a `v*` tag runs the same tests and world fingerprints as a branch
-push. It builds all three desktop platforms and the [WebGPU game](web.md)
-at that commit. The release waits for all four downloads and the tests.
-An incomplete run leaves the previous stable release and Mac update feed
-available. A manual run only qualifies the builds.
+At 02:17 UTC, **Nightly** checks whether `master` has changed since the
+[latest download](https://github.com/mbrock/moppe/releases/latest).
+Only a successful **Tests and world determinism** push run for that exact
+commit qualifies. Missing, pending or failed checks skip the night.
+The three desktop builds and the [WebGPU game](web.md) share one tag:
+the Riga build date and first eight commit digits, e.g. `2026-12-18-33fb1d12`.
 
-Use an annotated version tag to give players release notes. The workflow
+GitHub generates notes. Only a complete set replaces the downloads and
+Mac feed. We keep seven published nightlies and their tags, leaving land
+and historical version releases alone. Before publishing, the workflow
 checks that the signed feed and stapled ZIP agree, the Windows binary
 matches its archived copy, Linux has its launcher and executable, and the
 browser package contains the right commit and tag. It also checks for the
@@ -69,13 +72,14 @@ are in `deploy/macos/sparkle.json`. Back up the private key securely with
 Sparkle distribution. Never commit the exported file. The private update key
 is stored in the Keychain and the repository's Actions secret.
 
-`MOPPE_VERSION` comes from the tag and `MOPPE_BUILD_NUMBER` from the increasing
+`MOPPE_VERSION` is the dotted date (`2026.12.18`). Sparkle compares
+`MOPPE_BUILD_NUMBER`, which continues to come from the increasing
 workflow run number. After the stapled ZIP passes testing, `generate_appcast`
 signs the archive and update feed. The app requires a signed feed and archive
 verification before extraction. Both are GitHub release assets; the stable
 feed is `https://github.com/mbrock/moppe/releases/latest/download/appcast.xml`,
 while each enclosure names its immutable release tag. Existing versions without
-Sparkle need one manual upgrade. Future stable releases appear automatically.
+Sparkle need one manual upgrade. Existing Sparkle installs follow nightlies.
 
 The workflow's **macos_only** input qualifies the Mac pipeline without building
 Linux and Windows; manual runs retain artifacts and do not publish a release.

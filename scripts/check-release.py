@@ -62,9 +62,13 @@ def check_mac(folder, tag, land):
             check_land(exe, land, "Mac")
     item = ET.parse(folder / "appcast.xml").find("./channel/item")
     require(item is not None, "Missing Sparkle update")
+    version = (tag[1:] if tag.startswith("v") else tag[:10].replace("-", "."))
     require(item.findtext(SPARKLE + "shortVersionString")
-            == info["CFBundleShortVersionString"] == tag.removeprefix("v"),
+            == info["CFBundleShortVersionString"] == version,
             "Mac version differs from feed or tag")
+    require(info["SUFeedURL"] ==
+            "https://github.com/mbrock/moppe/releases/latest/download/appcast.xml",
+            "Mac app does not follow the latest feed")
     require(item.findtext(SPARKLE + "version") == info["CFBundleVersion"],
             "Mac build number differs from feed")
     enclosure = item.find("enclosure")

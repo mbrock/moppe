@@ -132,7 +132,7 @@ def main():
     parser.add_argument("output", nargs="?", type=Path,
                         help="new or empty static site")
     parser.add_argument("--commit", required=True, help="full Git commit ID")
-    parser.add_argument("--version", help="release tag, for example v1.2.3")
+    parser.add_argument("--version", help="nightly tag, e.g. 2026-12-18-33fb1d12")
     parser.add_argument("--zip", type=Path, help="also save the site as a zip")
     check = parser.add_mutually_exclusive_group()
     check.add_argument("--verify", type=Path,
@@ -142,7 +142,8 @@ def main():
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", args.commit):
         parser.error("--commit needs a full Git commit ID")
-    tag = r"v[0-9][0-9a-zA-Z.+_-]*"
+    nightly = r"[0-9]{4}-[0-9]{2}-[0-9]{2}-" + args.commit[:8]
+    tag = nightly + r"|v[0-9][0-9a-zA-Z.+_-]*"
     if args.version is not None and not re.fullmatch(tag, args.version):
         parser.error("--version needs a release tag")
     if args.verify or args.verify_site:

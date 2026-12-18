@@ -50,7 +50,9 @@ class WebRelease(unittest.TestCase):
         return result.stdout.strip()
 
     def test_release(self):
-        flags = ["--version", "v4.3.2"]
+        flags = ["--version", "2026-12-18-e8e8e8e8"]
+        self.package(self.build, self.root / "wrong", "--version",
+                     "2026-12-18-e8e8e8e9", ok=False)
         site, archive = self.root / "play", self.root / "moppe-web.zip"
         release = self.package(self.build, site, "--zip", archive, *flags)
         self.package("--verify", archive, *flags)
@@ -58,7 +60,7 @@ class WebRelease(unittest.TestCase):
         self.package("--verify", archive, "--version", "v4.3.1", ok=False)
         version = json.loads((site / "version.json").read_text())
         self.assertEqual(version["commit"], COMMIT)
-        self.assertEqual(version["version"], "v4.3.2")
+        self.assertEqual(version["version"], "2026-12-18-e8e8e8e8")
         self.assertEqual(len(version["files"]), 6)
         with zipfile.ZipFile(archive) as zipped:
             for name, info in version["files"].items():

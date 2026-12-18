@@ -5,7 +5,7 @@ northern countryside to explore and a dirt bike with jump jets.
 
 **[Website](https://mbrock.github.io/moppe/)** ·
 **[Play in your browser](https://mbrock.github.io/moppe/play/)** (WebGPU) ·
-**[Download for macOS, Linux, Steam Deck or Windows](https://github.com/mbrock/moppe/releases/latest)**
+**[Latest nightly for macOS, Linux, Steam Deck, Windows or WebGPU](https://github.com/mbrock/moppe/releases/latest)**
 
 ![Sunrise through the birches at the water’s edge](screenshots/sunrise.jpg)
 

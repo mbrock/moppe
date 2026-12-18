@@ -14,7 +14,7 @@ with [this URL](https://mbrock.github.io/moppe/play/?args=--graphics-quality+cin
 It uses the screen and terrain for reflected light and local shadows.
 Leave the switch off for the ordinary, lighter preset.
 
-Each tagged [release](https://github.com/mbrock/moppe/releases) also
+The [latest nightly](https://github.com/mbrock/moppe/releases/latest) also
 ships a standalone copy as `moppe-web.zip`. To play that version locally,
 unpack the whole archive and serve it on the loopback interface.
 
@@ -281,14 +281,15 @@ so the controls stand beside the body, as the failure note does.
 `play/` on [the website](site.md) when `master` moves. During a string
 of pushes, the current build finishes publishing while the newest
 revision waits its turn. The site can keep moving during a long session.
-`.github/workflows/release.yml` packages the tagged commit. Both use
+`.github/workflows/release.yml` packages the [nightly](mac-releases.md). Both use
 `.github/actions/compile-web`, with Nix for luv-shaderc and the native
 land baker, a pinned emsdk, and `make web`. A cached land passed as
 `WEB_LAND` lets the build skip the baker.
 
 The same packager stages either site. For example, from a clean checkout
 after `make web`, run these commands to create and check an untagged zip.
-Supply the same `--version v…` on both commands for a tag.
+For a nightly, supply the same `--version YYYY-MM-DD-<first eight commit digits>`
+on both commands.
 
 ```sh
 commit=$(git rev-parse HEAD)
