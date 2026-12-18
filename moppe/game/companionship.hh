@@ -6,7 +6,6 @@
 #define MOPPE_GAME_COMPANIONSHIP_HH
 
 #include <moppe/game/blob_shadow.hh>
-#include <moppe/game/boat_render.hh>
 #include <moppe/game/companion_link.hh>
 #include <moppe/game/fire_hose.hh>
 #include <moppe/game/heli_bucket.hh>
@@ -209,9 +208,6 @@ namespace moppe::game {
     void draw_glows (render::Renderer& r,
                      const FrameView& frame,
                      bool vehicle_effects) const;
-
-    // Watercraft poses for wake rendering.
-    std::vector<BoatWakes::PeerCraft> peer_crafts () const;
 
     // The renderer has one lamp. With multiple fires burning it is the
     // one nearer the eye.

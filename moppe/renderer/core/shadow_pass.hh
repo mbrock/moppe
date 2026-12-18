@@ -9,9 +9,10 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <vector>
+
+#include <nxt/function-ref.hpp>
 
 namespace moppe::nhal::core {
   class ShadowPass {
@@ -49,8 +50,8 @@ namespace moppe::nhal::core {
       const ShadowInset& inset,
       proportion_t shadow_strength,
       bool refresh,
-      const std::function<void (
-        const render::ShadowCascade&, std::size_t, const Transient&, bool)>&
+      nxt::function_ref<void (
+        const render::ShadowCascade&, std::size_t, const Transient&, bool)>
         draw_cascade);
 
   private:

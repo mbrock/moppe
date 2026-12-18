@@ -4,12 +4,12 @@
 #include <moppe/gfx/math.hh>
 
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <span>
 #include <vector>
 
 #include <box3d/id.h>
+#include <nxt/function-ref.hpp>
 
 namespace moppe {
   namespace mov {
@@ -165,7 +165,7 @@ namespace moppe {
       // mutate the field during the visit.
       void visit (const position_t& centre,
                   meters_t reach,
-                  const std::function<void (const Trunk&)>& emit) const;
+                  nxt::function_ref<void (const Trunk&)> emit) const;
 
       // The solid boxes rooted in the cells within `reach` of `centre`, each
       // moved to its periodic copy nearest the centre.

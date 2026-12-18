@@ -1010,14 +1010,13 @@ namespace moppe {
           float_rings (*peer.snapshot);
       if (fishing && !m_world_dl.empty ())
         r.draw_list (m_world_dl);
-      const std::vector<BoatWakes::PeerCraft> crafts = m_company.peer_crafts ();
       m_wakes.draw (
         r,
         frame.actors.fleet.boat,
         frame.actors.fleet.jet_ski,
         m_places.lift.boat (
           m_places.rail, rail_frame_time (), frame.camera.position),
-        crafts,
+        m_company.snapshots (),
         level,
         [&] (const position_t& at) {
           return terrain::surface_elevation_value (

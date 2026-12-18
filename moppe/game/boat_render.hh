@@ -9,14 +9,16 @@
 
 #include <cstdint>
 #include <deque>
-#include <functional>
 #include <map>
 #include <optional>
 #include <span>
 #include <utility>
 
+#include <nxt/function-ref.hpp>
+
 namespace moppe::game {
   struct AvatarCustomization;
+  struct CompanionSnapshot;
 
   // The boat (models/boat.blend) as baked meshes drawn through the
   // renderer: the hull, the long-tail swung and tipped about its pivot,
@@ -76,7 +78,7 @@ namespace moppe::game {
     void draw (render::DrawList& dl,
                seconds_t time,
                proportion_t light,
-               const std::function<meters_t (const position_t&)>& level,
+               nxt::function_ref<meters_t (const position_t&)> level,
                Scratch* scratch = nullptr) const;
 
   private:
@@ -88,12 +90,6 @@ namespace moppe::game {
   // the `ground`, and drawn over the water.
   class BoatWakes {
   public:
-    struct PeerCraft {
-      std::uint64_t player = 0;
-      BoatPose boat;
-      JetSkiPose jet_ski;
-    };
-
     void clear () {
       m_boat.clear ();
       m_jet_ski.clear ();
@@ -107,9 +103,9 @@ namespace moppe::game {
                const BoatPose& boat,
                const JetSkiPose& jet_ski,
                const std::optional<BoatPose>& ferry,
-               std::span<const PeerCraft> peers,
-               const std::function<meters_t (const position_t&)>& level,
-               const std::function<meters_t (const position_t&)>& ground,
+               std::span<const CompanionSnapshot> peers,
+               nxt::function_ref<meters_t (const position_t&)> level,
+               nxt::function_ref<meters_t (const position_t&)> ground,
                seconds_t time,
                proportion_t daylight);
 

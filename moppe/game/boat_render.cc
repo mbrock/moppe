@@ -1,6 +1,7 @@
 #include <moppe/game/avatar.hh>
 #include <moppe/game/boat_model.hh>
 #include <moppe/game/boat_render.hh>
+#include <moppe/game/companion.hh>
 #include <moppe/game/figure.hh>
 #include <moppe/game/fishing.hh>
 #include <moppe/game/model_mesh.hh>
@@ -89,10 +90,8 @@ namespace moppe::game {
         if (!rod)
           hold.relax[1] = .73f * blend_weight[one];
         for (int i = 0; i < 2; ++i) {
-          const scale_factor_t side =
-            (i == 0 ? -1.0f : 1.0f) * scale_factor[one];
-          const float s = side.numerical_value_in (one);
-          hold.elbow_pole[i] = direction_value (left) * s -
+          const direction_t outboard = i == 0 ? -left : left;
+          hold.elbow_pole[i] = direction_value (outboard) -
                                direction_value (up) * 0.6f -
                                direction_value (facing) * 0.2f;
           hold.ankle[i] = shift (
@@ -100,7 +99,7 @@ namespace moppe::game {
             along (up, 0.085f * u::m));
           hold.knee_pole[i] = direction_value (up) +
                               direction_value (facing) * 0.6f +
-                              direction_value (left) * (s * 0.3f);
+                              direction_value (outboard) * 0.3f;
         }
         (void)boat;
         if (!rod)
@@ -152,29 +151,29 @@ namespace moppe::game {
         hold.sole = facing;
         hold.instep = up;
         for (int i = 0; i < 2; ++i) {
-          const scale_factor_t side =
-            (i == 0 ? -1.0f : 1.0f) * scale_factor[one];
-          const float s = side.numerical_value_in (one);
+          const direction_t outboard = i == 0 ? -left : left;
           const position_t knee =
             shift (hold.pelvis,
                    along (facing, 0.40f * u::m) +
-                     along (left, s * 0.13f * u::m) + along (up, 0.07f * u::m));
+                     along (outboard, 0.13f * u::m) + along (up, 0.07f * u::m));
           const position_t shoulder = held_shoulder (hold, i);
           const direction_t reach = direction_of (knee - shoulder);
           hold.wrist[i] = shift (knee, along (reach, -0.09f * u::m));
           hold.relax[i] = .73f * blend_weight[one];
           hold.elbow_pole[i] =
-            direction_value (left) * s - direction_value (up) * 0.5f;
+            direction_value (outboard) - direction_value (up) * 0.5f;
+          const meters_t foot_offset = (i == 0 ? -.12f : .12f) * u::m;
           hold.ankle[i] =
             shift (position (frame.transform_point (
-                     boat_model::seat_fore + Vec3 (s * 0.12f, 0.0f, 0.45f) -
+                     boat_model::seat_fore +
+                     Vec3 (meters_value (foot_offset), 0.0f, 0.45f) -
                      Vec3 (0.0f,
                            boat_model::seat_fore[1] - boat_model::foot_left[1],
                            0.0f))),
                    along (up, 0.085f * u::m));
           hold.knee_pole[i] = direction_value (up) +
                               direction_value (facing) * 0.6f +
-                              direction_value (left) * (s * 0.3f);
+                              direction_value (outboard) * 0.3f;
         }
         return pose_holding (hold);
       }
@@ -311,7 +310,7 @@ namespace moppe::game {
   void BoatWake::draw (render::DrawList& dl,
                        seconds_t time,
                        proportion_t light,
-                       const std::function<meters_t (const position_t&)>& level,
+                       nxt::function_ref<meters_t (const position_t&)> level,
                        Scratch* scratch) const {
     (void)light;
     if (m_marks.size () < 2)
@@ -511,16 +510,15 @@ namespace moppe::game {
     dl.state (render::DrawState ());
   }
 
-  void
-  BoatWakes::draw (render::Renderer& r,
-                   const BoatPose& boat,
-                   const JetSkiPose& jet_ski,
-                   const std::optional<BoatPose>& ferry,
-                   std::span<const PeerCraft> peers,
-                   const std::function<meters_t (const position_t&)>& level,
-                   const std::function<meters_t (const position_t&)>& ground,
-                   seconds_t time,
-                   proportion_t daylight) {
+  void BoatWakes::draw (render::Renderer& r,
+                        const BoatPose& boat,
+                        const JetSkiPose& jet_ski,
+                        const std::optional<BoatPose>& ferry,
+                        std::span<const CompanionSnapshot> peers,
+                        nxt::function_ref<meters_t (const position_t&)> level,
+                        nxt::function_ref<meters_t (const position_t&)> ground,
+                        seconds_t time,
+                        proportion_t daylight) {
     // The jet ski leaves a wake as a boat of its place and heading.
     const auto as_boat = [] (const JetSkiPose& ski) {
       return BoatPose { .position = ski.position,
@@ -529,7 +527,8 @@ namespace moppe::game {
     };
     const auto trail = [&] (BoatWake& wake, const BoatPose& pose) {
       const position_t& at = pose.position;
-      wake.follow (pose, level (at), level (at) - ground (at), time);
+      const meters_t surface = level (at);
+      wake.follow (pose, surface, surface - ground (at), time);
       wake.draw (m_dl, time, daylight, level, &m_scratch);
     };
     m_dl.clear ();
@@ -544,13 +543,14 @@ namespace moppe::game {
     } else
       m_ferry.clear ();
     std::erase_if (m_peers, [&] (const auto& entry) {
-      return std::ranges::none_of (
-        peers, [&] (const PeerCraft& p) { return p.player == entry.first; });
+      return std::ranges::none_of (peers, [&] (const CompanionSnapshot& p) {
+        return p.player == entry.first;
+      });
     });
-    for (const PeerCraft& peer : peers) {
+    for (const CompanionSnapshot& peer : peers) {
       auto& wakes = m_peers[peer.player];
-      trail (wakes.first, peer.boat);
-      trail (wakes.second, as_boat (peer.jet_ski));
+      trail (wakes.first, peer.fleet.boat);
+      trail (wakes.second, as_boat (peer.fleet.jet_ski));
     }
     r.draw_list (m_dl, 0x0002);
   }

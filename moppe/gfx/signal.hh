@@ -361,7 +361,7 @@ namespace moppe {
                                         std::size_t lanes) {
       constexpr std::size_t max_tile = 64;
       alignas (16) float sum[max_tile] {};
-      const std::size_t vec_lanes = lanes & ~std::size_t { 3 };
+      [[maybe_unused]] const std::size_t vec_lanes = lanes & ~std::size_t { 3 };
       for (int k = -rz; k <= rz; ++k) {
         const int row = (k % height + height) % height;
         const float* __restrict__ src_row =

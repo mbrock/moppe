@@ -826,7 +826,10 @@ function(moppe_configure_code_target target)
   if(ARGC GREATER 1)
     set(scope ${ARGV1})
   endif()
-  target_include_directories(${target} ${scope} ${CMAKE_CURRENT_SOURCE_DIR})
+  # Public simulation and drawing signatures can borrow synchronous
+  # callbacks through NXT's header-only function_ref.
+  target_include_directories(${target} ${scope}
+    ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)
   if(MOPPE_CLANG_RESOURCE_DIR)
     # signal.hh also uses SSE2 in the engine's callers.
     target_include_directories(${target} SYSTEM BEFORE ${scope}
@@ -863,8 +866,6 @@ if(MOPPE_PROFILE_ALLOCATIONS)
   # Only diagnostic builds replace the global allocation operators.
   target_sources(moppe-nxt PRIVATE nxt/src/nxtrt/alloc_trace.cpp)
   set_property(SOURCE moppe/platform/sdl/host.cc APPEND PROPERTY
-    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/nxt/src")
-  set_property(SOURCE moppe/platform/sdl/host.cc APPEND PROPERTY
     COMPILE_DEFINITIONS MOPPE_PROFILE_ALLOCATIONS)
 endif()
 set_source_files_properties(moppe/game/interaction.cc moppe/game/letters.cc
@@ -873,9 +874,7 @@ set_source_files_properties(moppe/game/interaction.cc moppe/game/letters.cc
   moppe/game/walker.cc moppe/game/play_director.cc moppe/game/cruise_camera.cc
   moppe/game/adventure_camera.cc moppe/game/world_loading.cc
   moppe/game/notebook.cc moppe/game/world_survey.cc moppe/game/game_world.cc
-  PROPERTIES
-  INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/nxt/src"
-  SKIP_UNITY_BUILD_INCLUSION ON)
+  PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 
 # The renderer and the small atelier drive the same frame game. No world
 # shaders, assets or engine objects are needed to exercise its rules.

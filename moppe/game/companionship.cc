@@ -1229,16 +1229,6 @@ namespace moppe::game {
     }
   }
 
-  std::vector<BoatWakes::PeerCraft> Companionship::peer_crafts () const {
-    std::vector<BoatWakes::PeerCraft> crafts;
-    crafts.reserve (active.size ());
-    for (const CompanionSnapshot& theirs : active)
-      crafts.push_back ({ .player = theirs.player,
-                          .boat = theirs.fleet.boat,
-                          .jet_ski = theirs.fleet.jet_ski });
-    return crafts;
-  }
-
   void Companionship::light_fire (FrameView& frame) const {
     FrameLighting& lighting = frame.lighting;
     const position_t camera = frame.camera.position;

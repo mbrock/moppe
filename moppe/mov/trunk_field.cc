@@ -598,10 +598,9 @@ namespace moppe {
         }
     }
 
-    void
-    TrunkField::visit (const position_t& centre,
-                       meters_t reach,
-                       const std::function<void (const Trunk&)>& emit) const {
+    void TrunkField::visit (const position_t& centre,
+                            meters_t reach,
+                            nxt::function_ref<void (const Trunk&)> emit) const {
       m_impl->visit (centre, reach, emit);
     }
 
