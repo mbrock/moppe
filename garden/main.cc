@@ -773,16 +773,8 @@ namespace moppe::garden {
 
     void compare_light () {
       m_other.reset ();
-      if (m_layouts.previous ().empty ())
-        return;
-      try {
-        m_other = Plan::read (m_site, m_layouts.previous ()).shadows (m_site);
-      } catch (const std::exception& e) {
-        // The map falls back to the survey if the other file disappeared.
-        // Keep its legend and the A/B shortcut in sync with that reference.
-        m_layouts.clear_previous ();
-        std::cerr << "Dārzs: cannot compare this layout. " << e.what () << '\n';
-      }
+      if (auto other = m_layouts.comparison (m_site))
+        m_other = other->shadows (m_site);
     }
 
     void save () {

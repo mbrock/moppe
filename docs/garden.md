@@ -65,7 +65,7 @@ Move the project folder as a unit.
   The original beds stay fixed. Backspace removes a selected proposal.
   `Q` undoes a change, `Y` redoes it. Changes save automatically to
   the open layout. A plan records the survey origin and keeps the
-  original positions when reopened. Layouts with mulch use the
+  original positions when reopened. Layouts with mulch use
   version 3. A custom water butt tap height uses version 4. Older plans
   still load. The original tap sits at 21% of the barrel height.
 - Gardener is the default. Press `7` to compare with the hiker, or run
@@ -87,8 +87,9 @@ previous layout. A negative value means less direct sun in the open
 layout. The bottom line compares the selected date. Each layout uses
 its own raised soil level at the same map point.
 Undo and redo belong to each layout for this visit. A normal launch
-reopens the last named design using `last-layout.txt`. A screenshot,
-movie or audit defaults to the original. To choose a file for a run,
+reopens both sides of the comparison using `last-layout.txt`. Removing
+the other named file switches the light reference to the surveyed plot.
+A screenshot, movie or audit defaults to the original. To choose a file,
 pass `--plan "$PROJECT/Layouts/Herbs.garden"`.
 
 ## Print the current design

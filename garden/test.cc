@@ -1259,6 +1259,65 @@ namespace moppe::garden {
       MOPPE_CHECK (after_removal.active () == home);
     }
 
+    MOPPE_TEST (garden_restart_keeps_both_layouts_in_comparison_order) {
+      auto s = fixture ();
+      ScratchLayouts test;
+      const auto home = test.directory / "design.garden";
+      Plan lawn { { Plant::make (Kind::clover, plan_position (1, 2)) } };
+      Plan box { { Plant::make (Kind::bed, plan_position (-1, 6)) } };
+      Layouts first (home, true);
+      first.start (s);
+      first.create (s, lawn, "Āboliņš");
+      first.create (s, box, "Dobe");
+      Layouts second (home, true);
+      MOPPE_CHECK (second.start (s).items.at (0).kind == Kind::bed);
+      MOPPE_CHECK (second.comparison (s).value ().items.at (0).kind ==
+                   Kind::clover);
+      MOPPE_CHECK (second.other_title () == "Āboliņš");
+      MOPPE_CHECK (second.swap (s).items.at (0).kind == Kind::clover);
+      Layouts third (home, true);
+      MOPPE_CHECK (third.start (s).items.at (0).kind == Kind::clover);
+      MOPPE_CHECK (third.comparison (s).value ().items.at (0).kind ==
+                   Kind::bed);
+      third.open (s, third.list (s).at (0));
+      Layouts last (home, true);
+      MOPPE_CHECK (last.start (s).items.empty ());
+      MOPPE_CHECK (last.active () == home && !fs::exists (home));
+      MOPPE_CHECK (last.swap (s).items.at (0).kind == Kind::clover);
+      MOPPE_CHECK (last.comparison (s).value ().items.empty ());
+    }
+
+    MOPPE_TEST (garden_comparison_keeps_legacy_and_lost_files_distinct) {
+      auto s = fixture ();
+      ScratchLayouts test;
+      const auto home = test.directory / "design.garden";
+      auto config = test.directory / "last-layout.txt";
+      Layouts files (home, true);
+      files.create (s, {}, "A");
+      auto other = files.active ();
+      files.create (s, {}, "B");
+      std::ofstream (config) << "B\n";
+      Layouts legacy (home, true);
+      legacy.start (s);
+      MOPPE_CHECK (legacy.active () == files.active ());
+      MOPPE_CHECK (legacy.previous () == home);
+      MOPPE_CHECK (legacy.comparison (s).has_value ());
+      auto check = [&] (const char* ref) {
+        std::ofstream (config) << "B\n" << ref << '\n';
+        Layouts restarted (home, true);
+        restarted.start (s);
+        MOPPE_CHECK (restarted.active () == files.active ());
+        MOPPE_CHECK (!restarted.comparison (s));
+        MOPPE_CHECK (restarted.previous ().empty ());
+      };
+      fs::remove (other);
+      check ("A");
+      std::ofstream (other) << "Invalid";
+      check ("A");
+      check ("B");
+      check ("../elsewhere");
+    }
+
     MOPPE_TEST (garden_example_designs_are_independent_and_non_destructive) {
       auto s = fixture ();
       ScratchLayouts test;

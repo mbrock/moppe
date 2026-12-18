@@ -18,6 +18,7 @@ namespace moppe::garden {
   public:
     explicit Layouts (fs::path initial, bool remember = false);
     Plan start (const Survey&);
+    std::optional<Plan> comparison (const Survey&);
     std::vector<LayoutFile> list (const Survey&) const;
     void save (const Survey&, const Plan&);
     void create (const Survey&, const Plan&, std::string title);
@@ -33,9 +34,6 @@ namespace moppe::garden {
     }
     const fs::path& previous () const {
       return m_previous;
-    }
-    void clear_previous () {
-      m_previous.clear ();
     }
     bool unsaved () const {
       return m_unsaved;

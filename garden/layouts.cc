@@ -48,29 +48,54 @@ namespace moppe::garden {
 
   Plan Layouts::read (const Survey& site, const fs::path& file) const {
     // The original design need not exist until the first planting.
-    if (file != m_home && !fs::is_regular_file (file))
+    if (file != m_home && !fs::is_regular_file (fs::symlink_status (file)))
       throw std::runtime_error ("This layout is no longer available.");
     return Plan::read (site, file);
   }
 
   Plan Layouts::start (const Survey& site) {
-    if (m_remember) {
-      std::ifstream last (m_root / "last-layout.txt");
-      std::string name;
-      if (std::getline (last, name) && valid_title (name)) {
+    if (!m_remember)
+      return read (site, m_active);
+    std::ifstream last (m_root / "last-layout.txt");
+    std::string name, other;
+    if (!std::getline (last, name) || (!name.empty () && !valid_title (name)))
+      return read (site, m_home);
+
+    Plan plan;
+    if (name.empty ())
+      plan = read (site, m_home);
+    else {
+      try {
         auto file = named (name);
-        try {
-          auto plan = read (site, file);
-          m_previous = m_home;
-          m_active = std::move (file);
-          return plan;
-        } catch (const std::exception& e) {
-          std::cerr << "Dārzs: cannot resume " << name << ". " << e.what ()
-                    << '\n';
-        }
+        plan = read (site, file);
+        m_active = std::move (file);
+      } catch (const std::exception& e) {
+        std::cerr << "Dārzs: cannot resume " << name << ". " << e.what ()
+                  << '\n';
+        return read (site, m_home);
       }
     }
-    return read (site, m_active);
+    // An empty line means My garden on either side. Older preferences
+    // have only the active line and compared named layouts with My garden.
+    if (!std::getline (last, other) || other.empty ()) {
+      if (m_active != m_home)
+        m_previous = m_home;
+    } else if (valid_title (other) && other != name)
+      m_previous = named (other);
+    return plan;
+  }
+
+  std::optional<Plan> Layouts::comparison (const Survey& site) {
+    if (m_previous.empty ())
+      return {};
+    try {
+      return read (site, m_previous);
+    } catch (const std::exception& e) {
+      // Do not label an empty survey as a missing or invalid design.
+      std::cerr << "Dārzs: cannot compare this layout. " << e.what () << '\n';
+      m_previous.clear ();
+      return {};
+    }
   }
 
   void Layouts::remember () const {
@@ -81,6 +106,9 @@ namespace moppe::garden {
       out.exceptions (std::ios::failbit | std::ios::badbit);
       if (m_active != m_home)
         out << title ();
+      out << '\n';
+      if (!m_previous.empty () && m_previous != m_home)
+        out << other_title ();
       out << '\n';
       out.close ();
       fs::rename (m_root / "last-layout.txt.tmp", m_root / "last-layout.txt");
