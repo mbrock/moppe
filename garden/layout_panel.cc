@@ -237,6 +237,14 @@ namespace moppe::garden::panel {
     p.label (x + 27, y + 48, "Garden layouts", 28, cream, true);
     p.label (
       x + 28, y + 78, "Keep the camera and date when you switch.", 16, sage);
+    p.button (x + 337,
+              y + 25,
+              154,
+              menu.printing ? "Preparing..." : "Export PDFs",
+              menu.printing ? A::none : A::layout_print,
+              false,
+              0,
+              39);
     if (!layouts.unsaved ())
       p.button (
         x + 502, y + 25, 137, "New empty", A::layout_blank, false, 0, 39);
@@ -258,6 +266,15 @@ namespace moppe::garden::panel {
     p.box (x + 26, y + 433, 861, 1, sea);
     if (!menu.error.empty ())
       p.label (x + 27, y + 475, fit (p, menu.error, 546, 15), 15, danger);
+    else if (!menu.notice.empty () || menu.printing)
+      p.label (x + 27,
+               y + 475,
+               menu.printing
+                 ? "Drawing the plan, sunlight and planting schedule..."
+                 : fit (p, menu.notice, 574, 15),
+               15,
+               mint,
+               true);
     else if (!layouts.previous ().empty ())
       p.button (x + 27,
                 y + 450,

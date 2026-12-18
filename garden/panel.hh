@@ -18,6 +18,7 @@ namespace moppe::garden {
     layout_open,
     layout_blank,
     layout_copy,
+    layout_print,
     layout_page,
     plan,
     orbit,

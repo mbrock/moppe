@@ -157,6 +157,9 @@ namespace moppe::garden {
     for (auto file : { "plot", "local", "blocks", "region" })
       s.ground.push_back (Grid::read (dir / (std::string (file) + ".height")));
     s.marks = marks_from (dir / "features.txt");
+    if (fs::exists (dir / "path.txt"))
+      rows (dir / "path.txt",
+            [&] (std::istream& row) { s.path.push_back (point_from (row)); });
     s.landmarks = marks_from (dir / "landmarks.txt");
     rows (dir / "walls.txt", [&] (std::istream& row) {
       Segment wall { point_from (row), point_from (row) };

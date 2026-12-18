@@ -59,7 +59,8 @@ with tempfile.TemporaryDirectory(dir=project) as tmp:
             LSApplicationCategoryType="public.app-category.graphics-design",
             NSHighResolutionCapable=True
         ), stream)
-    subprocess.run(["xattr", "-cr", staging], check=True)
+    # The unrelated Python xattr CLI on PATH has no recursive flag.
+    subprocess.run(["/usr/bin/xattr", "-cr", staging], check=True)
     subprocess.run(["codesign", "--force", "--sign", "-", staging], check=True)
     subprocess.run(["codesign", "--verify", "--strict", staging], check=True)
     old = Path(tmp) / "Previous.app"

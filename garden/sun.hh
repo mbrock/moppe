@@ -68,6 +68,9 @@ namespace moppe::garden {
     // Soil is distinct from bare earth in a raised bed. A sensor placed
     // under the rim or inside its box would report spurious shade.
     void bed (Bed);
+    std::span<const Bed> beds () const {
+      return m_beds;
+    }
     const Bed* bed_at (plan_position_t, meters_t tolerance = {}) const;
     // Select the solid surface below a cursor even when pointing down.
     // Leaves are intentionally transparent for ground actions.

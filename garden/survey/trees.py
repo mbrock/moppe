@@ -120,6 +120,9 @@ def meta(site):
         print(len(poly), file=f)
         for x, z in poly:
             print(x, z, file=f)
+    with (site.out / 'path.txt').open('w') as f:
+        for point in site.config.get('path', []):
+            print(*point, file=f)
     with (site.out / 'features.txt').open('w') as f:
         for item in site.config['features']:
             print(*item, file=f)

@@ -1,6 +1,8 @@
 #include "layouts.hh"
 #include "person.hh"
 #include "planting.hh"
+#include "print.hh"
+#include "print_site.hh"
 #include "view.hh"
 #include "yard.hh"
 
@@ -612,6 +614,77 @@ namespace moppe::garden {
         fs::remove_all (directory, ec);
       }
     };
+
+    MOPPE_TEST (garden_paper_frame_respects_grid_north_and_scale) {
+      auto s = fixture ();
+      const sheets::Plot frame (s);
+      auto p = frame.at (plan_position (0, 0));
+      auto north = frame.at (plan_position (0, -10));
+      auto east = frame.at (plan_position (10, 0));
+      MOPPE_CHECK_NEAR (north.x, p.x, .001f);
+      MOPPE_CHECK_NEAR (p.y - north.y, 50.f, .001f);
+      MOPPE_CHECK_NEAR (east.x - p.x, 50.f, .001f);
+      MOPPE_CHECK_NEAR (east.y, p.y, .001f);
+      s.parcel.push_back (plan_position (100, 100));
+      bool rejected = false;
+      try {
+        sheets::Plot oversized (s);
+      } catch (const std::exception&) {
+        rejected = true;
+      }
+      MOPPE_CHECK (rejected);
+    }
+
+    MOPPE_TEST (garden_print_from_saved_layout_preserves_previous_sheets) {
+      const auto* path = environment ("MOPPE_GARDEN_TEST_SITE");
+      auto s = path ? Survey::load (path) : fixture ();
+      Shade world;
+      if (path)
+        world.surroundings (s);
+      yard (s, world, nullptr);
+      world.index ();
+      const auto walls = s.walls.size ();
+      ScratchLayouts test;
+      Layouts files (test.directory / "design.garden");
+      Plan layout;
+      for (int i = 0; i < 13; ++i) {
+        auto item = Plant::make (
+          Kind::clover, plan_position (1.f + (i % 3) * 3, (i / 3) * 3));
+        item.label = "Māliņi " + std::to_string (i);
+        layout.items.push_back (item);
+      }
+      files.create (s, layout, "Jūnijs");
+      const auto saved = Plan::read (s, files.active ());
+      const auto dir = files.print_folder ();
+      fs::create_directories (dir);
+      auto old = dir / "Jūnijs - 2026-06-21 - A3.pdf";
+      std::ofstream (old) << "previous";
+      auto pair = print_design (s,
+                                world,
+                                saved,
+                                date_from ("2026-06-21"),
+                                {},
+                                files.title (),
+                                dir,
+                                fs::path (MOPPE_TEST_SOURCE_DIR) / "fonts");
+      MOPPE_CHECK (pair.a3 != old && fs::file_size (old) == 8);
+      MOPPE_CHECK (pair.a4.filename () == "Jūnijs - 2026-06-21 (2) - A4.pdf");
+      MOPPE_CHECK (s.walls.size () == walls);
+      for (auto file : { pair.a3, pair.a4 }) {
+        std::ifstream in (file, std::ios::binary);
+        std::string bytes { std::istreambuf_iterator<char> (in), {} };
+        MOPPE_CHECK (bytes.starts_with ("%PDF-1."));
+        MOPPE_CHECK (bytes.ends_with ("%%EOF\n"));
+        MOPPE_CHECK (bytes.find ("/Count 5 /Kids") != std::string::npos);
+        MOPPE_CHECK (bytes.find ("/ToUnicode") != std::string::npos);
+        MOPPE_CHECK (bytes.find ("/PrintScaling /None") != std::string::npos);
+        auto matrix = file == pair.a3 ? "q 2.83464" : "q 1.88976";
+        MOPPE_CHECK (bytes.find (matrix) != std::string::npos);
+        auto offset =
+          std::stoull (bytes.substr (bytes.rfind ("startxref\n") + 10));
+        MOPPE_CHECK (bytes.substr (offset, 4) == "xref");
+      }
+    }
 
     MOPPE_TEST (garden_layouts_resume_copy_swap_and_keep_histories) {
       auto s = fixture ();

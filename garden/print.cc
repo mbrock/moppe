@@ -1,0 +1,909 @@
+#include "print.hh"
+#include "access.hh"
+#include "print_site.hh"
+#include "yard.hh"
+
+#include <moppe/game/irrigation.hh>
+#include <moppe/game/waterworks.hh>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <numbers>
+
+namespace moppe::garden {
+  namespace {
+    using namespace sheets;
+    using namespace pdf;
+    using u::m;
+    constexpr Ink ink = 0x173d38, dark = 0x274947, quiet = 0x476761;
+    constexpr Ink fog = 0xd4e1da, faint = 0xedf2ee, white = 0xffffff;
+    constexpr Ink copper = 0xa04028, green = 0x387555, blue = 0x176889;
+    constexpr auto left = Align::left, centre = Align::centre,
+                   right = Align::right;
+    constexpr Ink exposure[] { 0x515e87, 0x8cacc7, 0xc3dad9, 0xf6e6a8,
+                               0xf4c562, 0xec9947, 0xd66a35 };
+    constexpr const char* months[] { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+
+    template <class... Args>
+    std::string fmt (const char* format, Args... args) {
+      char buffer[160];
+      std::snprintf (buffer, sizeof buffer, format, args...);
+      return buffer;
+    }
+
+    auto hours (hours_t t) {
+      return t.numerical_value_in (si::hour);
+    }
+    std::string time_label (hours_t t) {
+      auto minutes = int (std::lround (60 * hours (t)));
+      return fmt ("%d:%02d", minutes / 60, minutes % 60);
+    }
+
+    std::string title_of (const Plant& a) {
+      if (!a.label.empty ())
+        return a.label;
+      return std::string (a.crop != Crop::soil ? name (a.crop) : name (a.kind));
+    }
+
+    std::string dimensions (const Plant& a) {
+      return fmt (
+        "%.2f × %.2f m", meters_value (a.width), meters_value (a.depth));
+    }
+
+    Ink heat (hours_t t) {
+      return exposure[std::clamp (int (hours (t) / 2), 0, 6)];
+    }
+
+    struct Pins {
+      Book& book;
+      std::vector<Point> labels;
+
+      void mark (Point q, const std::string& value, Ink colour, bool strong) {
+        auto fits = [&] (Point a) {
+          if (a.x < Plot::left + 4 || a.x > Plot::left + Plot::width - 4 ||
+              a.y < Plot::top + 4 || a.y > Plot::top + Plot::height - 4)
+            return false;
+          return std::ranges::none_of (labels, [&] (Point b) {
+            return std::hypot (b.x - a.x, b.y - a.y) < 7.7f;
+          });
+        };
+        Point a = q;
+        bool found = false;
+        for (int j = 0; j < 5 && !found; ++j) {
+          for (int k = 0; k < 12; ++k) {
+            float angle = (k - 1) * std::numbers::pi_v<float> / 6;
+            float radius = 6.7f + j * 3.8f;
+            a = { q.x + std::cos (angle) * radius,
+                  q.y + std::sin (angle) * radius };
+            if (fits (a)) {
+              found = true;
+              break;
+            }
+          }
+        }
+        if (!found)
+          a = q;
+        labels.push_back (a);
+        book.line (q, a, white, .76f);
+        book.line (q, a, colour, .32f);
+        book.circle (q, .65f, colour, white, .16f);
+        book.circle (a, 3.15f, strong ? colour : white, white, .85f);
+        book.circle (a, 3.15f, none, colour, .29f);
+        book.text (a.x,
+                   a.y + 1.05f,
+                   value,
+                   3.1f,
+                   strong ? white : colour,
+                   true,
+                   centre,
+                   5);
+      }
+    };
+
+    struct Drawing {
+      const Survey& s;
+      const Shade& world;
+      const Plan& layout;
+      const std::string& title;
+      Date date;
+      Visibility visibility;
+      Book& book;
+      Plot plot;
+      Shade proposals;
+      std::vector<Mark> fixed;
+      plan_position_t sensor;
+      int page = 0;
+
+      Drawing (const Survey& site,
+               const Shade& w,
+               const Plan& plan,
+               const std::string& name,
+               Date day,
+               Visibility v,
+               Book& b,
+               std::optional<plan_position_t> pin)
+          : s (site), world (w), layout (plan), title (name), date (day),
+            visibility (v), book (b), plot (site),
+            proposals (plan.shadows (site)), fixed (s.marks) {
+        // Printing always includes the actual neighbourhood and every saved
+        // proposal, even while the interactive view is hiding a layer.
+        visibility.buildings = visibility.proposed = true;
+        visibility.open_store = visibility.lift_roofs = false;
+        // A numbered bed or crop label already points at each box.
+        std::erase_if (fixed, [&] (const Mark& mark) {
+          return world.bed_at (mark.at) != nullptr;
+        });
+        std::ranges::stable_sort (
+          fixed, {}, [] (const Mark& p) { return z_of (p.at); });
+        if (pin && s.contains (*pin))
+          sensor = *pin;
+        else if (!world.beds ().empty ())
+          sensor = moppe::plan (world.beds ().front ().soil);
+        else
+          sensor = plot.centre;
+      }
+
+      void heading (std::string_view kind) {
+        book.page ();
+        book.box (11, 9.2f, 4, 13.7f, copper);
+        book.text (19,
+                   13.3f,
+                   "DĀRZS     /     " + s.name + "     /     Rīga",
+                   3.85f,
+                   quiet,
+                   true);
+        book.text (19, 23.2f, title, 8.6f, ink, true, left, 170);
+        book.text (286,
+                   13.4f,
+                   fmt ("%02d", ++page) + "     /     " + std::string (kind),
+                   4.8f,
+                   ink,
+                   true,
+                   right);
+        book.text (
+          286, 22.1f, "Study date   " + iso (date), 3.85f, quiet, false, right);
+        book.line ({ 11, 400 }, { 286, 400 }, fog, .43f);
+        book.text (11,
+                   406,
+                   "Survey sources    VZD   /   GEO Rīga   /   LĢIA   /   "
+                   "GeoMop   /   DJI   /   Polycam   /   site notes",
+                   3.5f,
+                   dark);
+        book.text (11,
+                   411.2f,
+                   "Planning aid only. Check positions and buried services "
+                   "on site before digging.",
+                   3.45f,
+                   quiet);
+        book.text (
+          286, 406, "LKS-92 TM    /    LAS-2000.5", 3.45f, dark, true, right);
+        book.text (286,
+                   411.2f,
+                   "Print at 100%   ·   No page fitting",
+                   3.45f,
+                   quiet,
+                   false,
+                   right);
+      }
+
+      void section (float y, std::string_view text) {
+        book.line ({ 214, y }, { 286, y }, ink, .42f);
+        book.text (214, y + 7.1f, text, 4.45f, ink, true);
+      }
+
+      void scale_bar (bool field = false) {
+        book.text (214, 35, "GRID NORTH", 3.4f, quiet, true);
+        book.text (214, 43.8f, "A3   1:200      A4   1:300", 4.05f, ink, true);
+        std::array<Point, 4> arrow {
+          { { 280, 30 }, { 284, 45 }, { 280, 42.4f }, { 276, 45 } }
+        };
+        book.path (arrow, ink, .35f, ink, true);
+        book.path (std::array { Point { 280, 32.4f },
+                                Point { 282.9f, 43.6f },
+                                Point { 280, 41.6f } },
+                   none,
+                   0,
+                   white,
+                   true);
+        for (int i = 0; i < 10; ++i)
+          book.box (214 + 5 * i, 49.5f, 5, 2.6f, i % 2 ? white : ink, ink, .2f);
+        for (int i : { 0, 2, 5, 10 })
+          book.text (
+            214 + 5 * i, 57, std::to_string (i), 3.1f, ink, true, centre);
+        book.text (268, 52.3f, "metres", 3.1f, quiet);
+        book.text (214,
+                   64,
+                   field ? "Grid   5 m       Colour cells   0.5 m"
+                         : "Fine grid   1 m       Bold grid   5 m",
+                   3.55f,
+                   dark);
+      }
+
+      void frame () {
+        book.box (plot.left, plot.top, plot.width, plot.height, 0xf5f7f4);
+        book.clip (plot.left, plot.top, plot.width, plot.height);
+        auto points = boundary ();
+        book.path (points, none, 0, white, true);
+      }
+
+      std::vector<Point> boundary () const {
+        std::vector<Point> points;
+        for (auto v : s.parcel)
+          points.push_back (plot.at (v));
+        return points;
+      }
+
+      double area () const {
+        auto last = s.parcel.back ();
+        double a = 0;
+        for (auto v : s.parcel) {
+          a += meters_value (x_of (last)) * meters_value (z_of (v)) -
+               meters_value (z_of (last)) * meters_value (x_of (v));
+          last = v;
+        }
+        return .5 * std::abs (a);
+      }
+
+      void grid (bool light) {
+        const auto middle = plot.at (plan_position (0, 0));
+        auto line = [&] (int i, Point a, Point b) {
+          bool major = (i % 5 == 0);
+          if (!light || major)
+            book.line (a,
+                       b,
+                       major ? light ? 0xf6f7ed : 0xb6ccc1 : 0xe0e9e3,
+                       major ? .18f : .103f);
+        };
+        const auto x0 = int (std::floor ((plot.left - middle.x) / plot.scale));
+        const auto y0 = int (std::floor ((plot.top - middle.y) / plot.scale));
+        for (int i = x0; i <= x0 + int (plot.width / plot.scale) + 1; ++i) {
+          float x = middle.x + i * plot.scale;
+          line (i, { x, plot.top }, { x, plot.top + plot.height });
+        }
+        for (int i = y0; i <= y0 + int (plot.height / plot.scale) + 1; ++i) {
+          float y = middle.y + i * plot.scale;
+          line (i, { plot.left, y }, { plot.left + plot.width, y });
+        }
+      }
+
+      void fabric (bool study) {
+        if (!study)
+          for (std::size_t i = 1; i < s.path.size (); ++i)
+            book.line (
+              plot.at (s.path[i - 1]), plot.at (s.path[i]), 0xeee8da, 4.3f);
+        book.draw_mask (plot.left, plot.top, plot.width, plot.height);
+        auto boundary_line = boundary ();
+        book.path (boundary_line, ink, .54f, none, true);
+        for (auto q : boundary_line)
+          book.circle (q, 1.2f, white, ink, .4f);
+        for (const auto& t : s.trees) {
+          if (!t.local)
+            continue;
+          auto q = plot.at (plan (t.foot));
+          float rx = meters_value (t.east_radius) * plot.scale;
+          float ry = meters_value (t.north_radius) * plot.scale;
+          std::vector<Point> crown;
+          for (int i = 0; i < 72; ++i) {
+            float a = i * std::numbers::pi_v<float> / 36;
+            float r = 1 + .044f * std::cos (a * 9) + .03f * std::sin (a * 5);
+            crown.push_back (
+              { q.x + rx * r * std::cos (a), q.y + ry * r * std::sin (a) });
+          }
+          book.path (crown,
+                     study ? quiet : 0x79a58a,
+                     .25f,
+                     none,
+                     true,
+                     study ? 1.2f : 0);
+          book.circle (
+            q,
+            std::max (.9f, meters_value (t.trunk_radius) * plot.scale),
+            dark,
+            white,
+            .28f);
+        }
+        const auto& water = s.yard.water;
+        if (!study && water.installed ()) {
+          auto pipe =
+            game::supply_lines (s.yard, [&] (auto q) { return s.level (q); });
+          for (const auto& run : pipe) {
+            std::vector<Point> points;
+            for (auto v : run)
+              points.push_back (plot.at (plan (v)));
+            book.path (points, blue, .42f, none, false, 1.1f);
+          }
+          for (auto& tap : water.taps) {
+            auto q = plot.at (plan (tap.spout));
+            book.circle (q, 1.6f, white, blue, .48f);
+            book.circle (q, .82f, blue);
+          }
+          auto main = plot.at (plan (water.well.at));
+          book.box (
+            main.x - 1.55f, main.y - 1.55f, 3.1f, 3.1f, blue, white, .4f);
+        }
+      }
+
+      void symbols (bool light) {
+        for (const auto& a : layout.items) {
+          auto q = plot.at (a.at);
+          if (a.tree (s)) {
+            std::vector<Point> outline;
+            for (int i = 0; i < 48; ++i) {
+              float angle = i * std::numbers::pi_v<float> / 24;
+              outline.push_back (plot.at (
+                a.at + plan_displacement (a.width * (.5f * std::cos (angle)),
+                                          a.depth * (.5f * std::sin (angle)))));
+            }
+            book.path (outline, copper, .5f, none, true, .8f);
+            book.circle (q, 1.15f, copper);
+          } else {
+            auto fill = a.kind == Kind::meadow   ? 0xf2dda3u
+                        : a.kind == Kind::clover ? 0xc2dcabu
+                        : a.kind == Kind::path   ? 0xe8c69eu
+                                                 : 0xf7ceb9u;
+            auto corners = std::array { plot.at (a.point (-.5f, -.5f)),
+                                        plot.at (a.point (.5f, -.5f)),
+                                        plot.at (a.point (.5f, .5f)),
+                                        plot.at (a.point (-.5f, .5f)) };
+            book.path (corners, copper, .48f, light ? none : fill, true);
+            if (!light && a.cover ()) {
+              for (int i = -3; i <= 3; ++i)
+                for (int j = -2; j <= 2; ++j)
+                  book.circle (plot.at (a.point (i * .13f, j * .16f)),
+                               .28f,
+                               a.kind == Kind::clover ? green : copper);
+            }
+          }
+        }
+        Pins pins { book, {} };
+        if (s.yard.water.installed ()) {
+          for (const auto& tap : s.yard.water.taps)
+            pins.labels.push_back (plot.at (plan (tap.spout)));
+          pins.labels.push_back (plot.at (plan (s.yard.water.well.at)));
+        }
+        int i = 0;
+        for (const auto& a : layout.items)
+          pins.mark (plot.at (a.at), std::to_string (++i), copper, true);
+        if (!light) {
+          int id = 0;
+          for (const auto& b : world.beds ()) {
+            ++id;
+            auto at = plan (b.soil);
+            if (bare (at))
+              pins.mark (plot.at (at), "B" + std::to_string (id), green, false);
+          }
+          id = 0;
+          for (auto& a : fixed) {
+            if (id == 13)
+              break;
+            pins.mark (
+              plot.at (a.at), std::string (1, char ('A' + id++)), dark, false);
+          }
+        } else {
+          auto q = plot.at (sensor);
+          book.circle (q, 2.5f, none, white, 1.7f);
+          book.circle (q, 2.5f, none, ink, .65f);
+          book.circle (q, .75f, ink);
+        }
+        book.unclip ();
+        book.box (
+          plot.left, plot.top, plot.width, plot.height, none, fog, .26f);
+      }
+
+      bool bare (plan_position_t at) const {
+        return std::ranges::none_of (layout.items, [&] (const Plant& a) {
+          return a.existing && a.contains (at);
+        });
+      }
+
+      void site_page () {
+        heading ("Site plan");
+        frame ();
+        grid (false);
+        fabric (false);
+        symbols (false);
+        scale_bar ();
+        section (72, "Existing site");
+        book.text (214,
+                   87.6f,
+                   fmt ("%.1f m²    /    %zu boundary points",
+                        area (),
+                        s.parcel.size ()),
+                   3.75f,
+                   quiet);
+        int i = 0;
+        for (auto& a : fixed) {
+          if (i == 13)
+            break;
+          float y = 97 + i * 7.7f;
+          book.circle ({ 217, y }, 2.64f, white, dark, .25f);
+          book.text (217,
+                     y + 1,
+                     std::string (1, char ('A' + i++)),
+                     3.1f,
+                     dark,
+                     true,
+                     centre);
+          book.text (223, y + 1.15f, a.name, 3.8f, dark, false, left, 61);
+        }
+        book.text (
+          214, 201, "B numbers mark unplanted beds.", 3.55f, green, true);
+        section (207, "Reading the plan");
+        book.line ({ 214, 224 }, { 224, 224 }, blue, .5f, 1.2f);
+        book.text (227, 225.3f, "Inferred pipe run", 3.65f, dark);
+        book.box (214.6f, 231.7f, 3, 3, blue);
+        book.circle ({ 222, 233.2f }, 1.5f, white, blue, .55f);
+        book.text (227, 234.5f, "Main and taps", 3.65f, dark);
+        book.circle ({ 219, 243 }, 3.2f, none, green, .35f);
+        book.circle ({ 219, 243 }, .85f, ink);
+        book.text (227, 244.3f, "Approximate tree crown", 3.65f, dark);
+        book.box (216, 251.2f, 6, 3, 0xf7ceb9, copper, .4f);
+        book.text (227, 254, "Planned change", 3.65f, dark);
+        section (264, fmt ("Changes    /    %zu", layout.items.size ()));
+        if (layout.items.empty ()) {
+          book.text (214, 283, "Measured site only", 4.1f, dark, true);
+          book.text (214, 291, "Space for new ideas", 3.7f, quiet);
+        }
+        int shown = 0;
+        for (const auto& a : layout.items) {
+          if (shown == 7)
+            break;
+          float y = 282 + shown * 14.5f;
+          book.circle ({ 217, y }, 3.04f, copper);
+          book.text (
+            217, y + 1, std::to_string (++shown), 3.1f, white, true, centre);
+          book.text (223, y + 1.1f, title_of (a), 3.93f, ink, true, left, 62);
+          book.text (223, y + 6.9f, dimensions (a), 3.44f, quiet);
+        }
+        if (layout.items.empty ())
+          for (int j = 0; j < 8; ++j)
+            book.line (
+              { 214, 302.f + j * 11 }, { 286, 302.f + j * 11 }, fog, .2f);
+        book.text (
+          214, 394, "Full list in the planting schedule", 3.35f, quiet, true);
+      }
+
+      void sun_page () {
+        heading ("Direct sunlight");
+        const auto day =
+          sample_day (s, world, date, visibility, .5f * m, &proposals);
+        const auto study =
+          study_light (s, world, proposals, sensor, date, visibility);
+        frame ();
+        const auto pitch = meters_value (day.step) * plot.scale;
+        int six = 0;
+        for (auto& c : day.cells) {
+          auto q = plot.at (plan (c.point));
+          book.box (q.x - pitch * .5f,
+                    q.y - pitch * .5f,
+                    pitch + .023f,
+                    pitch + .023f,
+                    heat (c.sun));
+          if (c.sun >= 6.f * si::hour)
+            ++six;
+        }
+        grid (true);
+        fabric (true);
+        symbols (true);
+        scale_bar (true);
+        section (72, "Hours on the soil");
+        for (int i = 0; i < 7; ++i) {
+          book.box (214 + i * 10, 86, 10.02f, 7.4f, exposure[i]);
+          book.text (214 + i * 10,
+                     99.6f,
+                     i == 6 ? "12+" : std::to_string (i * 2),
+                     3.25f,
+                     dark,
+                     true);
+        }
+        const float fraction =
+          day.cells.empty () ? 0.f : 100.f * six / day.cells.size ();
+        book.text (214, 116, fmt ("%.1f%%", fraction), 9, ink, true);
+        book.text (
+          214, 124, "of sampled points get 6 h or more.", 3.65f, quiet);
+        book.text (214,
+                   133.6f,
+                   fmt ("%zu points   ·   0.5 m grid", day.cells.size ()),
+                   3.65f,
+                   quiet);
+        book.text (214,
+                   141.4f,
+                   visibility.foliage ? "Summer foliage"
+                                      : "Bare deciduous trees",
+                   3.65f,
+                   quiet);
+        section (153, "At the marked point");
+        book.circle ({ 281, 159 }, 2.6f, white, ink, .6f);
+        book.circle ({ 281, 159 }, .7f, ink);
+        book.text (
+          214, 177, time_label (study.today.direct ()) + " h", 9.5f, ink, true);
+        book.text (214, 185, "Direct sun on " + iso (date), 3.65f, quiet);
+        book.text (214, 197, "Without buildings", 3.6f, quiet);
+        book.text (
+          286, 197, time_label (study.without_city), 4, ink, true, right);
+        if (study.bed) {
+          book.text (214, 206, "Bed range", 3.6f, quiet);
+          book.text (286,
+                     206,
+                     time_label (study.bed->least) + " to " +
+                       time_label (study.bed->most),
+                     3.8f,
+                     ink,
+                     true,
+                     right);
+        }
+        section (217, "Around the year");
+        book.text (
+          214, 232, "Hours on each 21st   ·   local time", 3.48f, quiet);
+        for (unsigned i = 0; i < study.months.size (); ++i) {
+          float y = 240 + 8.15f * i;
+          auto daily = study.months[i].direct ();
+          book.text (214, y + 3.3f, months[i], 3.65f, dark, true);
+          book.box (225.6f, y, 44, 4.15f, faint);
+          if (hours (daily) > 0)
+            book.box (225.6f, y, hours (daily) * 2.2f, 4.15f, heat (daily));
+          book.text (
+            286, y + 3.3f, time_label (daily), 3.65f, dark, true, right);
+        }
+        section (343, "How to read this sheet");
+        int i = 0;
+        for (std::string line : { "Clear sky, 15-minute samples.",
+                                  "The sensor sits 15 cm above",
+                                  "ground or the soil in a raised bed.",
+                                  "The model includes buildings and",
+                                  "approximate crowns. Clouds and",
+                                  "reflected light are excluded." }) {
+          book.text (214, 359 + 6.85f * i++, line, 3.53f, quiet);
+        }
+        if (s.yard.water.installed ())
+          water_page (day);
+      }
+
+      void water_page (const SunMap& samples) {
+        heading ("Water and walking");
+        const auto& w = s.yard.water;
+        const auto reach = game::Irrigation::hose_length;
+        const auto from = [&] (int t, plan_position_t at) {
+          return length (plan (w.taps[t].spout) - at);
+        };
+        auto pitch = meters_value (samples.step) * plot.scale;
+        constexpr Ink zones[] { 0xf0e3ca, 0xb9dcec, 0xb5deca, 0x78b6b0 };
+        std::array<int, 4> count {};
+        frame ();
+        for (const auto& cell : samples.cells) {
+          auto at = plan (cell.point);
+          int zone =
+            int (from (0, at) <= reach) + 2 * int (from (1, at) <= reach);
+          ++count[zone];
+          auto q = plot.at (at);
+          book.box (q.x - pitch * .5f,
+                    q.y - pitch * .5f,
+                    pitch + .023f,
+                    pitch + .023f,
+                    zones[zone]);
+        }
+        grid (true);
+        fabric (false);
+        for (int i = 0; i < 2; ++i) {
+          const auto q = plot.at (plan (w.taps[i].spout));
+          book.circle (
+            q, meters_value (reach) * plot.scale, none, i ? green : blue, .33f);
+          book.circle (q, 2.8f, i ? green : blue, white, .45f);
+          book.text (q.x, q.y + 1, i ? "R" : "F", 3, white, true, centre);
+        }
+        auto kitchen = Start { From::kitchen }.point (s);
+        auto gate = Start { From::gate }.point (s);
+        Access walk;
+        walk.layout (s, layout);
+        auto route =
+          [&] (plan_position_t start, plan_position_t end, Ink colour) {
+            walk.measure (start);
+            const Plant* item = nullptr;
+            std::optional<Plant> measured;
+            if (auto i = layout.find (end))
+              item = &layout.items[*i];
+            else if (auto bed = world.bed_at (end)) {
+              measured = Plant::measured (s, *bed);
+              item = &*measured;
+            }
+            auto trip = walk.to (end, item);
+            if (trip) {
+              std::vector<Point> line;
+              for (auto v : trip->line)
+                line.push_back (plot.at (v));
+              book.path (line, white, 1.65f);
+              book.path (line, colour, .86f);
+              book.circle (plot.at (start), 1.65f, colour, white, .4f);
+            }
+            return trip;
+          };
+        const auto to_pin = route (kitchen, sensor, copper);
+        const auto to_rear =
+          route (kitchen, Start { From::bench }.point (s), ink);
+        auto point = plot.at (kitchen);
+        book.circle (point, 3, dark, white, .45f);
+        book.text (point.x, point.y + 1, "K", 3, white, true, centre);
+        symbols (true);
+        scale_bar (true);
+        section (72, fmt ("One %.0f m hose", meters_value (reach)));
+        const char* labels[] = {
+          "Beyond both taps", "Front tap only", "Rear tap only", "Either tap"
+        };
+        for (int j = 0; j < 4; ++j) {
+          auto y = 90 + j * 10.f;
+          book.box (214, y - 4.8f, 6, 6, zones[j]);
+          book.text (223, y, labels[j], 3.65f, dark);
+          book.text (286,
+                     y,
+                     fmt ("%.1f m²",
+                          count[j] * scalar_value (samples.step * samples.step /
+                                                   (m * m))),
+                     3.6f,
+                     quiet,
+                     true,
+                     right);
+        }
+        book.text (214, 132, "Straight-line limits only. Leave", 3.6f, quiet);
+        book.text (214, 138.6f, "slack for bends and obstacles.", 3.6f, quiet);
+        section (150, "Distance to the pin");
+        for (int i = 0; i < 2; ++i) {
+          auto y = 169 + 12.f * i;
+          book.text (214,
+                     y,
+                     i ? "R    Rear workbench" : "F    Front beds",
+                     3.8f,
+                     i ? green : blue,
+                     true);
+          book.text (286,
+                     y,
+                     fmt ("%.1f m", meters_value (from (i, sensor))),
+                     4.1f,
+                     dark,
+                     true,
+                     right);
+        }
+        book.text (214, 194, "K    Kitchen wash post", 3.8f, dark, true);
+        book.text (214, 202, "The hose clips to F or R.", 3.55f, quiet);
+        section (214, "Walk from the kitchen");
+        auto distance = [&] (float y,
+                             std::string_view label,
+                             Ink colour,
+                             const std::optional<Trip>& trip) {
+          book.line ({ 214, y - 1.3f }, { 220, y - 1.3f }, colour, 1.1f);
+          book.text (223, y, label, 3.7f, dark, true);
+          book.text (286,
+                     y,
+                     trip ? fmt ("%.1f m", meters_value (trip->distance))
+                          : "n/a",
+                     3.8f,
+                     dark,
+                     true,
+                     right);
+        };
+        distance (232, "Marked point", copper, to_pin);
+        distance (243, "Rear tap", dark, to_rear);
+        if (to_pin) {
+          book.text (214, 257, "Three return trips", 3.7f, quiet);
+          book.text (286,
+                     257,
+                     fmt ("%.1f m", meters_value (to_pin->distance) * 6),
+                     3.8f,
+                     dark,
+                     true,
+                     right);
+        }
+        book.text (214, 270, "Walking routes follow the slope", 3.55f, quiet);
+        book.text (214, 276.8f, "and avoid solid obstacles.", 3.55f, quiet);
+        section (289, "Ground levels");
+        auto level = [&] (float y, const char* label, plan_position_t at) {
+          book.text (214, y, label, 3.7f, quiet);
+          book.text (286,
+                     y,
+                     fmt ("%.2f m", meters_value (s.level (at) + s.datum)),
+                     3.8f,
+                     dark,
+                     true,
+                     right);
+        };
+        level (308, "Street gate", gate);
+        level (319, "At the pin", sensor);
+        level (330, "Rear of plot", s.rear);
+        section (344, "On site");
+        book.line ({ 214, 361 }, { 226, 361 }, blue, .6f, 1.25f);
+        book.text (230, 362, "Inferred pipe run", 3.65f, dark);
+        book.box (215, 370, 3.2f, 3.2f, blue);
+        book.text (224, 373, "Street supply cover", 3.65f, dark);
+        book.text (214, 385, "Check the actual supply line", 3.6f, quiet);
+        book.text (214, 392, "before placing posts or digging.", 3.6f, quiet);
+      }
+
+      void schedule () {
+        struct Row {
+          Plant p;
+          std::string id;
+          bool fixed;
+        };
+        std::vector<Row> rows;
+        for (std::size_t i = 0; i < layout.items.size (); ++i)
+          rows.push_back ({ layout.items[i], std::to_string (i + 1), false });
+        int i = 0;
+        for (auto& b : world.beds ()) {
+          ++i;
+          auto point = plan (b.soil);
+          if (bare (point))
+            rows.push_back (
+              { Plant::measured (s, b), "B" + std::to_string (i), true });
+        }
+        Access routes;
+        routes.layout (s, layout);
+        routes.measure (Start { From::gate }.point (s));
+        const SunDay day (s, date);
+        const auto& w = s.yard.water;
+        constexpr int per_page = 11;
+        for (int first = 0; first < std::max (1, int (rows.size ()));
+             first += per_page) {
+          heading ("Planting schedule");
+          book.box (11, 29, 275, 20, ink);
+          book.text (17, 41.5f, "Locations and access", 5.25f, white, true);
+          book.text (280,
+                     41,
+                     "Grid coordinates in metres   /   Heights above sea level",
+                     3.75f,
+                     white,
+                     false,
+                     right);
+          const char* headers[] { "Item",  "Size",      "Easting", "Northing",
+                                  "Level", "From gate", "To tap",  "Sun" };
+          const float x[] { 24, 117, 153, 183, 209, 239, 263, 284 };
+          for (int c = 0; c < 8; ++c)
+            book.text (
+              x[c], 60, headers[c], 3.72f, quiet, true, c ? right : left);
+          const int count = std::min (per_page, int (rows.size ()) - first);
+          for (int j = 0; j < count; ++j) {
+            const auto& row = rows[first + j];
+            const auto& a = row.p;
+            const float y = 65 + j * 20.25f;
+            if (!(j % 2))
+              book.box (11, y, 275, 20.25f, 0xf3f6f2);
+            book.circle ({ 17, y + 9.9f }, 3.55f, row.fixed ? quiet : copper);
+            book.text (17, y + 11, row.id, 3.25f, white, true, centre, 5.8f);
+            book.text (24, y + 8.5f, title_of (a), 4.16f, dark, true, left, 55);
+            auto note =
+              std::string (a.existing ? "Existing bed" : name (a.kind));
+            if (a.kind == Kind::bed && !a.label.empty () &&
+                a.crop != Crop::soil)
+              note += "   /   " + std::string (name (a.crop));
+            else if (a.kind == Kind::bed && a.crop == Crop::soil)
+              note += "   /   Bare soil";
+            book.text (24, y + 15.1f, note, 3.32f, quiet, false, left, 55);
+            auto cell = [&] (int n, std::string value) {
+              book.text (x[n],
+                         y + 11.4f,
+                         value,
+                         3.85f,
+                         dark,
+                         n == 7,
+                         right,
+                         x[n] - x[n - 1] - 3);
+            };
+            book.text (
+              x[1], y + 8.5f, dimensions (a), 3.78f, dark, false, right, 35);
+            book.text (x[1],
+                       y + 15.1f,
+                       fmt ("H %.2f m   ·   %.0f°",
+                            meters_value (a.height),
+                            a.angle.numerical_value_in (u::deg)),
+                       3.25f,
+                       quiet,
+                       false,
+                       right,
+                       35);
+            cell (
+              2,
+              fmt ("%.2f",
+                   s.east.numerical_value_in (m) + meters_value (x_of (a.at))));
+            cell (3,
+                  fmt ("%.2f",
+                       s.north.numerical_value_in (m) -
+                         meters_value (z_of (a.at))));
+            cell (4, fmt ("%.2f", meters_value (s.level (a.at) + s.datum)));
+            const auto trip = routes.to (a.at, &a);
+            cell (5,
+                  trip ? fmt ("%.1f", meters_value (trip->distance)) : "n/a");
+            const auto distance = [&] (int k) {
+              return length (plan (w.taps[k].spout) - a.at);
+            };
+            cell (6,
+                  w.installed ()
+                    ? fmt ("%.1f",
+                           meters_value (std::min (distance (0), distance (1))))
+                    : "n/a");
+            // Self-shade would count the interior of trunks and boxes.
+            auto point = a.kind == Kind::bed || a.walkable ()
+                           ? sensor_at (s, world, a.at, visibility, &proposals)
+                           : s.on_ground (a.at, a.height + sensor_height);
+            if (row.fixed || a.kind == Kind::bed || a.walkable ())
+              cell (7,
+                    time_label (day.at (world, point, visibility, &proposals)));
+            else {
+              auto others = layout.shadows (s, first + j);
+              cell (7, time_label (day.at (world, point, visibility, &others)));
+            }
+          }
+          const float y = 65 + 20.25f * count + 11;
+          book.line ({ 11, y }, { 286, y }, fog, .38f);
+          book.text (11, y + 9, "Using the measurements", 4.7f, ink, true);
+          auto instruction = [&] (float dx,
+                                  float dy,
+                                  const char* tag,
+                                  const char* note) {
+            book.text (dx, y + dy, tag, 3.88f, dark, true);
+            book.text (dx, y + dy + 6.6f, note, 3.4f, quiet, false, left, 132);
+          };
+          instruction (11,
+                       20,
+                       "Position and size",
+                       "Centre and ground level. Angle clockwise from grid "
+                       "east. H is height.");
+          instruction (153,
+                       20,
+                       "Walking from the street",
+                       "One-way route to a reachable edge. A missing route is "
+                       "marked n/a.");
+          instruction (11,
+                       38,
+                       "Water access",
+                       "Straight line to the nearer hose tap. Allow for bends "
+                       "and obstacles.");
+          instruction (
+            153,
+            38,
+            "Hours and minutes of direct sun",
+            "15 cm above soil. For taller objects, 15 cm above the top.");
+          book.text (11, y + 58, "Field notes", 4.45f, dark, true);
+          for (float line = y + 70; line < 395; line += 10.5f)
+            book.line ({ 11, line }, { 286, line }, fog, .22f);
+        }
+      }
+
+      void compose () {
+        plot.project (book, s);
+        site_page ();
+        sun_page ();
+        schedule ();
+      }
+    };
+  }
+
+  PrintFiles print_design (const Survey& site,
+                           const Shade& world,
+                           const Plan& plan,
+                           Date date,
+                           Visibility visible,
+                           const std::string& title,
+                           const fs::path& directory,
+                           const fs::path& fonts,
+                           std::optional<plan_position_t> pin) {
+    if (title.empty () || title.find_first_of ("/\\\n\r") != std::string::npos)
+      throw std::invalid_argument ("Invalid layout name for printing");
+    pdf::Book book (fonts);
+    Drawing drawing (site, world, plan, title, date, visible, book, pin);
+    drawing.compose ();
+    fs::create_directories (directory);
+    const auto stem = title + " - " + iso (date);
+    PrintFiles files;
+    for (int n = 1;; ++n) {
+      auto prefix = n == 1 ? stem : stem + " (" + std::to_string (n) + ")";
+      files = { directory / (prefix + " - A3.pdf"),
+                directory / (prefix + " - A4.pdf") };
+      if (!fs::exists (files.a3) && !fs::exists (files.a4))
+        break;
+    }
+    book.save (files.a3, false);
+    book.save (files.a4, true);
+    return files;
+  }
+}

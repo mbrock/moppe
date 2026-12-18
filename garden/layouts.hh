@@ -24,6 +24,9 @@ namespace moppe::garden {
     Plan open (const Survey&, const LayoutFile&);
     Plan swap (const Survey&);
     std::string suggest (std::string base) const;
+    fs::path print_folder () const {
+      return m_root / "Plans" / "Layouts";
+    }
 
     const fs::path& active () const {
       return m_active;
@@ -60,7 +63,8 @@ namespace moppe::garden {
     enum class Page { closed, list, copy, blank };
     Page page = Page::closed;
     std::vector<LayoutFile> choices;
-    std::string input, suggestion, error;
+    std::string input, suggestion, error, notice;
+    bool printing = false;
     int first = 0;
     static constexpr int page_size = 6;
     bool visible () const {

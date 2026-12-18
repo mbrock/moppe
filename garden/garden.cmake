@@ -4,6 +4,9 @@ add_library(garden-core STATIC EXCLUDE_FROM_ALL
   garden/sun.cc
   garden/plan.cc
   garden/layouts.cc
+  garden/pdf.cc
+  garden/print.cc
+  garden/print_site.cc
   garden/access.cc
   garden/planting.cc
   garden/person.cc

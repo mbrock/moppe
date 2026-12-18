@@ -61,6 +61,7 @@ namespace moppe::garden {
     plan_position_t gate {}, rear {}, scan_focus {};
     std::string scan_date;
     std::vector<plan_position_t> parcel;
+    std::vector<plan_position_t> path;
     std::vector<Grid> ground;
     std::vector<Segment> walls;
     std::vector<Tree> trees;

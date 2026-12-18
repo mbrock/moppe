@@ -1,6 +1,7 @@
 #include "layouts.hh"
 #include "panel.hh"
 #include "person.hh"
+#include "print.hh"
 #include "scene.hh"
 #include "yard.hh"
 
@@ -23,7 +24,7 @@ namespace moppe::garden {
     using Mouse = platform::PointerButton;
 
     struct Options {
-      fs::path directory, plan, capture, video, audio;
+      fs::path directory, plan, capture, video, audio, paper;
       Mode mode = Mode::garden;
       Layer layer = Layer::terrain;
       Date date = date_from ("2026-06-21");
@@ -48,7 +49,7 @@ namespace moppe::garden {
              "[--size 1280x800]\n  [--screenshot FILE|--video FILE] "
              "[--frames N] [--fps N] [--audio FILE.wav]\n"
              "  [--avatar gardener|hiker] [--end-time HOURS] [--turn DEG]\n"
-             "  [--audit]\n";
+             "  [--audit | --pdf OUTPUT_DIRECTORY]\n";
     }
 
     Options parse (int argc, char** argv, platform::Config& window) {
@@ -143,6 +144,8 @@ namespace moppe::garden {
           result.foliage = arg == "--leaf";
         else if (arg == "--audit")
           result.audit = true;
+        else if (arg == "--pdf")
+          result.paper = text ();
         else
           throw std::invalid_argument ("Unknown option " + arg);
       }
@@ -172,6 +175,11 @@ namespace moppe::garden {
       return result;
     }
 
+    fs::path printing_fonts () {
+      return fs::path (platform::asset_path ("fonts/Geomini-Regular.ttf"))
+        .parent_path ();
+    }
+
     void audit (Survey& site, const Options& o) {
       Shade shade;
       shade.surroundings (site);
@@ -183,6 +191,19 @@ namespace moppe::garden {
       v.date (o.date);
       if (o.foliage)
         v.visibility.foliage = *o.foliage;
+      if (!o.paper.empty ()) {
+        auto out = print_design (site,
+                                 shade,
+                                 plan,
+                                 o.date,
+                                 v.visibility,
+                                 Layouts (o.plan).title (),
+                                 o.paper,
+                                 printing_fonts (),
+                                 o.inspect);
+        std::cout << out.a3 << '\n' << out.a4 << '\n';
+        return;
+      }
       const SunDay day (site, v.day);
       auto sky = sky_at (site, v.day, o.hour);
       auto angle = [] (degrees_t d) { return d.numerical_value_in (u::deg); };
@@ -379,6 +400,21 @@ namespace moppe::garden {
       if (automated ())
         dt = (1.f / m_options.fps) * u::s;
       m_view.elapsed += dt;
+      if (m_print.valid () && m_print.wait_for (std::chrono::seconds (0)) ==
+                                std::future_status::ready) {
+        try {
+          auto files = m_print.get ();
+          std::cout << "Dārzs: saved " << files.a3 << " and " << files.a4
+                    << '\n';
+          m_menu.notice = "Saved A3 and A4 in Plans / Layouts";
+          say (m_menu.notice);
+        } catch (const std::exception& e) {
+          std::cerr << "Dārzs: " << e.what () << '\n';
+          m_menu.error = "Unable to write the PDFs. Check the project drive.";
+          say (m_menu.error);
+        }
+      }
+      m_menu.printing = m_print.valid ();
       if (m_menu.visible ())
         return;
       const auto t = seconds_value (dt);
@@ -767,6 +803,7 @@ namespace moppe::garden {
     std::optional<SunMap> m_map;
     std::stop_source m_cancel;
     std::future<SunMap> m_job;
+    std::future<PrintFiles> m_print;
   };
 }
 
@@ -808,6 +845,7 @@ namespace moppe::garden {
         m_trigger.reset ();
         menu = {};
         menu.page = Page::list;
+        menu.printing = m_print.valid ();
         menu.choices = m_layouts.list (m_site);
         for (int i = 0; i < int (menu.choices.size ()); ++i)
           if (menu.choices[i].file == m_layouts.active ()) {
@@ -816,6 +854,26 @@ namespace moppe::garden {
           }
         if (m_layouts.unsaved ())
           menu.error = "Changes are in memory. Save a copy before switching.";
+        return;
+      case A::layout_print:
+        if (!m_print.valid ()) {
+          menu.notice.clear ();
+          menu.printing = true;
+          m_print = std::async (
+            std::launch::async,
+            [&s = m_site,
+             &world = m_world,
+             layout = m_plan,
+             date = m_view.day,
+             visible = m_view.visibility,
+             title = m_layouts.title (),
+             out = m_layouts.print_folder (),
+             fonts = printing_fonts (),
+             pin = m_inspect.pinned ? m_inspect.at : std::nullopt] {
+              return print_design (
+                s, world, layout, date, visible, title, out, fonts, pin);
+            });
+        }
         return;
       case A::layout_page: {
         int next = menu.first + menu.page_size * arg;
@@ -945,6 +1003,7 @@ namespace moppe::garden {
     case A::layouts:
     case A::layout_open:
     case A::layout_copy:
+    case A::layout_print:
     case A::layout_blank:
     case A::layout_create:
     case A::layout_swap:
@@ -1893,7 +1952,7 @@ int main (int argc, char** argv) {
     platform::Config window;
     auto options = parse (argc, argv, window);
     auto site = Survey::load (options.directory);
-    if (options.audit) {
+    if (options.audit || !options.paper.empty ()) {
       audit (site, options);
       return 0;
     }

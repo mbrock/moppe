@@ -69,6 +69,36 @@ reopens the last named design using `last-layout.txt`. A screenshot,
 movie or audit defaults to the original. To choose a file for a run,
 pass `--plan "$PROJECT/Layouts/Herbs.garden"`.
 
+## Print the current design
+
+Select **Layouts** and **Export PDFs** to make A3 (1:200) and A4
+(1:300) copies in `Plans/Layouts/`. The two files share a name and a
+study date. Repeating an export adds a sequence number. Existing files
+stay in place. Print at actual size. The 10 m scale bar should measure
+50 mm on A3 and 33.33 mm on A4.
+
+The site plan projects the yard meshes, the surveyed path and the
+pipe runs onto a metre grid. The next sheets show direct sun, walking
+routes and hose reach. The schedule lists dimensions, coordinates,
+soil light at beds, exposure above taller objects and walking distances
+from the gate. The B numbers identify unplanted existing beds.
+Longer lists continue onto additional pages.
+
+Pin a point with **Inspect sun** before printing to choose the reference
+for sunlight and water access. Otherwise the first original bed is used.
+The print preserves the selected date and leaf setting. It includes
+buildings and the complete active layout even when temporarily hidden.
+The hose circles show straight-line limits. Walking distances include
+detours and changes in elevation. The water supply line is approximate.
+
+The same export also runs without a window.
+
+```sh
+./build/moppe-garden --site "$PROJECT/site" \
+  --plan "$PROJECT/Layouts/Herbs.garden" --date 2026-06-21 \
+  --pdf "$PROJECT/Plans/Layouts"
+```
+
 ## Controls
 
 | Key | View or action |
