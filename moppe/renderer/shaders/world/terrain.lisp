@@ -459,9 +459,14 @@
                                 (swizzle best :yz))))))
                  (vec4 (min rank (swizzle best :x)) deck
                        (if (< rank (swizzle best :x)) (float s) (swizzle best :w))))
-              '(if (< rank (swizzle best :x))
-                   (vec4 rank 0.0 0.0 (float s))
-                   best))))))
+              ;; The walking bench must fade into the bank where a
+              ;; carriageway takes over. Keep its competing rank in Y.
+              '(vec4 (min rank (swizzle best :x))
+                     (if (> is-path 0.5) (swizzle best :y)
+                         (min rank (swizzle best :y)))
+                     0.0
+                     (if (< rank (swizzle best :x)) (float s)
+                         (swizzle best :w))))))))
 
 (define-shader-struct road-point
   (found :float)                   ; 1 on a road or footpath's reach, else 0;
@@ -825,7 +830,7 @@
                 (to-end (min along (- run along)))
                 (covered (if (> run 0.0)
                              (smoothstep 0.0 cell-metres to-end) 1.0))
-                (bed-cut (* (- 1.0 (road-point-track road)) covered
+                (bed-cut (* covered
                               (min 1.0 (* 0.12 cell-metres))
                               (- 1.0 (smoothstep (- (swizzle seg-shape :x) 0.3)
                                                  (+ (swizzle seg-shape :x)
@@ -4010,22 +4015,19 @@
          (bevel (clamp (- station top-end) 0.0 1.0))
          (shoulder-t (clamp (/ (- station top-end 1.0) 4.0) 0.0 1.0))
          (batter-t (if on-deck 0.0 (clamp (- station top-end 5.0) 0.0 3.0)))
-         (batter-out (+ (* 0.35 (min batter-t 1.0))
-                        (* (- (swizzle road-shape :w) 0.35)
-                           (clamp (- batter-t 1.0) 0.0 1.0))
-                        (* 0.30 (max (- batter-t 2.0) 0.0))))
+         (blend (swizzle road-shape :w))
+         (batter-out (* blend (/ batter-t 3.0)))
          (paved-across (+ (* (min (/ station top-end) 1.0) (- inst-half 0.055))
                           (* bevel 0.11) (* shoulder-t (- inst-shoulder 0.055))
                           batter-out))
-         ;; A country road needs the outer three rows as much as an
-         ;; asphalt lane. Keep the extra columns in the tread on tracks.
+         ;; A narrow track needs the same closure into the hillside as
+         ;; an asphalt lane. A bridge alone ends square at its parapet.
          (gravel-across (+ (* inst-span
                               (min 1.0 (/ station (- half-columns 3.0))))
                            batter-out))
          (across (* (- (* 2.0 (step 0.0 side)) 1.0)
                     (if (= road-kind 3.0) paved-across
-                        (if (or (= road-kind 0.0) (= road-kind 1.0) (= road-kind 5.0)) gravel-across
-                            (* (abs side) inst-span)))))
+                        (if on-deck (* (abs side) inst-span) gravel-across))))
          (start (swizzle ends :xy))
          (finish (swizzle ends :zw))
          (dir (- finish start))
@@ -4058,28 +4060,32 @@
                               (swizzle seg-shape :x) (swizzle seg-shape :y)
                               (road-point-paved road) (road-point-track road)))
          (tread-edge (+ (swizzle seg-shape :x) (swizzle seg-shape :y)))
-         (edge-tuck (* -0.045
-                       (smoothstep (- tread-edge 0.25) (+ tread-edge 0.35)
-                                   (abs road-across))))
          (section (+ (road-tread-height (road-point-centre road)
                                         road-across seg-shape) relief))
          (junction (road-apron xz found road section nil))
          (bench (road-point-bench road))
          (tread (if (> bench 0.5) (road-point-bench-height road)
                     (+ section (swizzle junction :x))))
-         ;; Carry the fill through the guardrail feet onto the heightfield.
-         ;; The outer bevel buries its last row even on a coarse cut bank.
-         (formed (and (or (= road-kind 3.0) (= road-kind 0.0) (> bench 0.5))
-                      (< (road-point-track road) 0.5)))
+         ;; Use the winning section even where a path crosses a track.
+         ;; Beyond the winning shoulder, blend into its actual triangle
+         ;; instead of carrying the track's height across the whole path.
+         ;; Match RoadSurface::section at a free end and at the instant
+         ;; the trail wins the road search on leaving a carriageway.
          (out (- (abs road-across) tread-edge))
+         (support
+           (if (> bench 0.5)
+               (let* ((run (road-run road-index (swizzle found :w)))
+                      (along (road-point-along road))
+                      (to-end (if (> run 0.0) (min along (- run along)) 1.0e6))
+                      (gap (- (swizzle found :y) (swizzle found :x))))
+                 (smoothstep 0.0 blend (min gap to-end)))
+               1.0))
+         (hold (* support (- 1.0 (smoothstep 0.0 blend out))))
          (seated
-           (if (and formed (> out 0.35))
-               (let* ((bank (ribbon-bank-height xz ,refined))
-                      (blend (swizzle road-shape :w))
-                      (land-t (smoothstep 0.35 (+ blend 0.30) out)))
-                 (mix tread (- bank 0.06) land-t))
-               (+ tread (if formed 0.0
-                            (* edge-tuck (- 1.0 (swizzle junction :w)))))))
+           (if (and (not on-deck) (< hold 0.9999))
+               (let* ((bank (ribbon-bank-height xz ,refined)))
+                 (mix (- bank 0.06) tread hold))
+               tread))
          ;; Exactly on the shared mitre, the deck wins the road query.
          ;; Its zero 'built' would otherwise discard almost the entire
          ;; last row of the approach. Keep that row, level with the deck.

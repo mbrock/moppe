@@ -1,6 +1,9 @@
 #include <moppe/game/chase_camera.hh>
 #include <moppe/map/surface.hh>
+#include <moppe/mov/box3d_vec.hh>
+#include <moppe/mov/ground_contact.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/terrain/roads.hh>
 
 #include <tests/test.hh>
 
@@ -126,6 +129,44 @@ MOPPE_TEST (chase_camera_looks_up_from_low_without_entering_the_ground) {
   MOPPE_CHECK (eye[1] < pivot[1] - 0.3f);
   MOPPE_CHECK (length (eye - pivot) < 3.0f);
   MOPPE_CHECK (direction_value (camera.forward ())[1] > 0.4f);
+}
+
+MOPPE_TEST (a_low_orbit_clears_the_track_and_can_still_pass_under_a_bridge) {
+  const auto surface = level_ground ();
+  terrain::RoadNetwork network;
+  auto& road = network.roads.emplace_back ();
+  road.tier = terrain::WayTier::ForestTrack;
+  road.points = { plan_position (100.f, 50.f),
+                  plan_position (100.f, 75.f),
+                  plan_position (100.f, 125.f),
+                  plan_position (100.f, 150.f) };
+  road.heights.assign (4, terrain::surface_elevation_point (15.f * u::m));
+  const auto period = plan_extent (200.f * u::m, 200.f * u::m);
+  for (const bool bridge : { false, true }) {
+    if (bridge)
+      road.bridges.push_back ({ .first = 1, .last = 2 });
+    const terrain::RoadSurface roads (network, period);
+    mov::attach_roads (surface, &roads);
+    const auto at = plan_position (100.f, 100.f);
+    if (bridge)
+      MOPPE_CHECK (mov::terrain_floor (surface, at, 11.f * u::m) < 11.f * u::m);
+    game::ChaseCamera camera (10 * u::deg, 4.f * u::m);
+    camera.frame (10 * u::deg, 4.f * u::m, .9f * u::m);
+    camera.aim (0.f * u::rad, -.92f * u::rad);
+    const auto dt = seconds (1.f / 60.f);
+    for (int i = 0; i < 120; ++i) {
+      camera.update (at_height (at, 16.35f * u::m),
+                     unit_direction (Vec3 (0, 0, 1)),
+                     velocity (Vec3 ()),
+                     dt);
+      camera.limit (surface, dt);
+    }
+    const auto eye = camera.position ();
+    const auto bed = mov::mesh_contact (surface, plan (eye));
+    mov::attach_roads (surface, nullptr);
+    MOPPE_CHECK (y_of (eye) >= bed.height + .45f * u::m);
+    MOPPE_CHECK (y_of (eye) < 16.1f * u::m);
+  }
 }
 
 MOPPE_TEST (chase_camera_guards_nan_turn_aim_update_and_limit) {

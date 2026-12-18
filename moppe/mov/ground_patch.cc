@@ -161,9 +161,11 @@ namespace moppe::mov {
       // On a large world that can lift it metres above the source field.
       // Seat the same road section on the triangle under the wheels.
       const meters_t edge_of_tread = road.half_width + road.shoulder;
-      if (road.found &&
-          (road.kind == terrain::Road::Kind::Road || road.benched) &&
-          abs (road.across) > edge_of_tread) {
+      const bool on_bank =
+        road.found &&
+        (road.kind == terrain::Road::Kind::Road || road.benched) &&
+        (road.benched || abs (road.across) > edge_of_tread);
+      if (on_bank) {
         const auto bank =
           read_triangle (surface, at, fine, the_roads, {}, cache).height;
         // Leave the road index continuously at its finite search radius.
@@ -172,7 +174,10 @@ namespace moppe::mov {
         h += (bank - meters_t (field.delta_from_zero ())) *
              (1.f - t.numerical_value_in (one));
       }
-      h = the_roads->section (road, h);
+      const auto ribbon = the_roads->section (road, h);
+      // The bank can stand proud of a narrow tread on a coarse hillside.
+      // The depth buffer and mesh_contact both keep the upper surface.
+      h = on_bank ? std::max (ribbon, h) : ribbon;
     }
     if (pads)
       h = pads->ground (at, h);
@@ -220,14 +225,14 @@ namespace moppe::mov {
         return under_deck (field);
       const auto weight = hold (
         tread, tread + std::max (terrain::RoadSurface::blend, 1.45f * cell));
-      // Both country gravel and paved roads extend their ribbon over
-      // the excavated bank. Narrow forest tracks stop at the shoulder.
-      const meters_t cut = road.tier == terrain::WayTier::ForestTrack
-                             ? meters_t {}
-                             : std::min (1.f * u::m, .12f * cell) *
-                                 hold (half - .3f * u::m, half + .7f * cell);
+      // Every formed tread has a batter. Ease the cut out at a free
+      // end, where no ribbon covers the soil beyond the last mitre.
+      const auto covered = band (meters_t {}, cell, road.to_end);
+      const meters_t cut = covered.numerical_value_in (one) *
+                           std::min (1.f * u::m, .12f * cell) *
+                           hold (half - .3f * u::m, half + .7f * cell);
       if (road.benched)
-        return field + (road.bench_height - cut - field) * weight;
+        return under_deck (field + (road.bench_height - cut - field) * weight);
       const meters_t sink =
         weight *
         (cut + .05f * u::m * hold (half - 1.f * u::m, half - .4f * u::m));
@@ -304,6 +309,33 @@ namespace moppe::mov {
     };
   }
 
+  static meters_t road_top (const terrain::RoadSurface* roads,
+                            plan_position_t at,
+                            meters_t bank,
+                            std::optional<meters_t> subject = {}) {
+    if (!roads)
+      return bank;
+    const auto road = roads->nearest (at);
+    if (!road.found ||
+        (road.kind != terrain::Road::Kind::Road && !road.benched))
+      return bank;
+    const auto ribbon =
+      roads->section (road, terrain::surface_elevation_point (bank));
+    const meters_t top (ribbon.delta_from_zero ());
+    if (subject && road.bridge && top > *subject)
+      return bank;
+    return std::max (bank, top);
+  }
+
+  meters_t terrain_floor (const map::SurfaceGeometry& surface,
+                          plan_position_t at,
+                          meters_t subject) {
+    const auto* roads = attached_roads (surface);
+    const auto mesh =
+      mesh_triangle (surface, at, fine_snapshot (surface).get (), roads);
+    return road_top (roads, at, mesh.height, subject);
+  }
+
   GroundContact mesh_contact (const map::SurfaceGeometry& surface,
                               plan_position_t at,
                               const GroundOffset& offset) {
@@ -316,18 +348,7 @@ namespace moppe::mov {
     const meters_t height = mesh.height;
     // Separate surfaces span the triangles below them. Never interpolate
     // a house floor, bridge deck or the edge of a lake into the hillside.
-    meters_t top = height;
-    if (roads) {
-      const auto road = roads->nearest (at);
-      if (road.found &&
-          (road.bridge ||
-           ((road.kind == terrain::Road::Kind::Road || road.benched) &&
-            abs (road.across) <= road.half_width + road.shoulder))) {
-        const auto ribbon =
-          roads->section (road, terrain::surface_elevation_point (height));
-        top = std::max (top, meters_t (ribbon.delta_from_zero ()));
-      }
-    }
+    meters_t top = road_top (roads, at, height);
     if (&surface == floors_surface && the_floors)
       if (const auto floor = the_floors (at))
         top = std::max (top, meters_t (floor->delta_from_zero ()));

@@ -563,12 +563,26 @@ MOPPE_TEST (the_wheels_cross_the_drawn_bank_on_both_cut_and_fill) {
       const terrain::RoadSurface roads (network, plan_extent (period, period));
       mov::attach_roads (surface, &roads);
       // Probe the actual terrain vertex before laying the ribbon. At
-      // this spacing the shader cuts 60 cm under the wider roadbeds,
+      // this spacing the shader cuts 60 cm under all formed roadbeds,
       // in addition to the 5 cm clearance common to all three treads.
       const auto centre = plan_position (160.f * u::m, 160.f * u::m);
       const auto bed = mov::mesh_triangle (surface, centre, nullptr, &roads);
-      const auto expected = (tier == ForestTrack ? 19.95f : 19.35f) * u::m;
+      const auto expected = 19.35f * u::m;
       MOPPE_CHECK (abs (bed.height - expected) < .001f * u::m);
+      // Outside the shoulder the drawn fill is still above the mesh.
+      // Test right inside the batter, not only beyond its toe.
+      const auto cross = roads.nearest (centre);
+      for (const float side : { -1.f, 1.f })
+        for (const float off : { .1f, .5f, 1.f, 1.49f }) {
+          const auto at =
+            centre + plan_displacement (
+                       0.f * u::m,
+                       side * (cross.half_width + cross.shoulder + off * u::m));
+          const auto tyre = mov::ground_height (
+            surface, meters_value (x_of (at)), meters_value (z_of (at)));
+          MOPPE_CHECK_NEAR (
+            tyre, meters_value (mov::mesh_contact (surface, at).height), .002f);
+        }
       for (const float side : { -1.f, 1.f }) {
         for (const float x : { 161.f, 164.f }) {
           const auto z = 160.f + side * 7.5f;
@@ -590,6 +604,49 @@ MOPPE_TEST (the_wheels_cross_the_drawn_bank_on_both_cut_and_fill) {
                         .001f);
       mov::attach_roads (surface, nullptr);
     }
+  }
+}
+
+MOPPE_TEST (a_benched_path_emerges_continuously_from_the_track_bank) {
+  // A 1.7 m path crossing a forest track on five-metre triangles.
+  // In the 80 km playtest a single 25 cm advance changed the winning
+  // road and dropped the wheels by a metre through the visible ground.
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    16, 16, spatial_extent_in_metres (Vec3 (320, 0, 320))));
+  const auto height = [] (float y) {
+    return terrain::surface_elevation_point (y * u::m);
+  };
+  std::ranges::fill (spatial::get<terrain::surface_elevation> (surface),
+                     height (20.f));
+  map::rebuild_geometry (surface);
+  terrain::RoadNetwork network;
+  auto& track = network.roads.emplace_back ();
+  track.tier = terrain::WayTier::ForestTrack;
+  track.points = { plan_position (100.f, 160.f), plan_position (220.f, 160.f) };
+  track.heights = { height (20.f), height (20.f) };
+  auto& trail = network.roads.emplace_back ();
+  trail.kind = terrain::Road::Kind::Footpath;
+  trail.tier = terrain::WayTier::Trail;
+  trail.points = { plan_position (160.f, 160.f), plan_position (160.f, 210.f) };
+  trail.outslope.resize (2);
+  for (const auto y : { 19.f, 21.f }) {
+    trail.heights.assign (2, height (y));
+    const terrain::RoadSurface roads (network,
+                                      plan_extent (320.f * u::m, 320.f * u::m));
+    mov::attach_roads (surface, &roads);
+    auto last = mov::ground_height (surface, 160.f, 166.f);
+    for (int i = 1; i <= 460; ++i) {
+      const auto z = 166.f + .1f * i;
+      const auto at = plan_position (160.f, z);
+      const auto tyre = mov::ground_height (surface, 160.f, z);
+      const auto bank = mov::mesh_triangle (surface, at, nullptr, &roads);
+      MOPPE_CHECK (tyre * u::m >= bank.height - .001f * u::m);
+      MOPPE_CHECK_NEAR (
+        tyre, meters_value (mov::mesh_contact (surface, at).height), .001f);
+      MOPPE_CHECK (std::abs (tyre - last) < .16f);
+      last = tyre;
+    }
+    mov::attach_roads (surface, nullptr);
   }
 }
 

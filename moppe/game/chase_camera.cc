@@ -1,5 +1,6 @@
 #include <moppe/game/chase_camera.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/mov/ground_contact.hh>
 #include <moppe/mov/trunk_field.hh>
 
 #include <algorithm>
@@ -38,14 +39,6 @@ namespace moppe {
         value += quantity_cast<isq::displacement> (velocity * dt);
       }
 
-      meters_t ground (const map::SurfaceGeometry& surface,
-                       const position_t& at) {
-        return terrain::surface_elevation_value (
-                 spatial::sample<terrain::surface_elevation> (
-                   surface, at_height (plan (at), 0.0f * u::m))) *
-               u::m;
-      }
-
       // How high a camera at `camera` must stand to be `at_camera`
       // above the ground and to see `toward` over it, the clearance
       // tapering to `at_subject` there. Twelve taps catch narrow ridges
@@ -55,7 +48,10 @@ namespace moppe {
                             const position_t& toward,
                             meters_t camera_clearance,
                             meters_t subject_clearance) {
-        meters_t needed = camera_clearance + ground (surface, camera);
+        const auto floor = [&] (const position_t& at) {
+          return mov::terrain_floor (surface, plan (at), y_of (toward));
+        };
+        meters_t needed = camera_clearance + floor (camera);
         const displacement_t span =
           quantity_cast<isq::displacement> (toward - camera);
         for (int i = 1; i <= 10; ++i) {
@@ -66,7 +62,7 @@ namespace moppe {
           const meters_t clearance =
             subject_clearance + (camera_clearance - subject_clearance) *
                                   keep.numerical_value_in (one);
-          const meters_t g = clearance + ground (surface, tap);
+          const meters_t g = clearance + floor (tap);
           needed = std::max (needed,
                              (g - y_of (toward) * t.numerical_value_in (one)) /
                                keep.numerical_value_in (one));
@@ -78,8 +74,10 @@ namespace moppe {
     // Keeps the look point out of the slope as look-ahead carries it
     // across rolling terrain.
     void ChaseCamera::floor_target (const map::SurfaceGeometry& surface) {
+      const auto pivot = y_of (m_pivot);
       const meters_t floor =
-        0.35f * u::m + ground (surface, world (m_target)) - y_of (m_pivot);
+        0.35f * u::m +
+        mov::terrain_floor (surface, plan (world (m_target)), pivot) - pivot;
       if (y_of (m_target) < floor) {
         m_target = displacement (x_of (m_target), floor, z_of (m_target));
         if (y_of (m_target_velocity) < 0.0f * (u::m / u::s))
@@ -321,8 +319,10 @@ namespace moppe {
       // March out from the pivot to where the ground first comes within
       // a margin of the boom: a hand's breadth at the subject (or what it
       // has itself), half a metre at the camera.
-      const meters_t pivot_clearance =
-        y_of (m_pivot) - ground (surface, m_pivot);
+      const auto floor_at = [&] (const position_t& at) {
+        return mov::terrain_floor (surface, plan (at), y_of (m_pivot));
+      };
+      const meters_t pivot_clearance = y_of (m_pivot) - floor_at (m_pivot);
       const meters_t pivot_margin = std::min (0.25f * u::m, pivot_clearance);
       meters_t clear = span;
       meters_t before = pivot_clearance - pivot_margin;
@@ -333,7 +333,7 @@ namespace moppe {
         const position_t tap = world (boom * t.numerical_value_in (one));
         const meters_t margin = pivot_margin + (0.5f * u::m - pivot_margin) *
                                                  t.numerical_value_in (one);
-        const meters_t above = y_of (tap) - ground (surface, tap) - margin;
+        const meters_t above = y_of (tap) - floor_at (tap) - margin;
         if (above < 0.0f * u::m) {
           const proportion_t last =
             (static_cast<float> (i - 1) / taps) * proportion[one];

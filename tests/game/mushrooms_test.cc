@@ -4,6 +4,7 @@
 #include <moppe/game/scan.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/mov/box3d_vec.hh>
+#include <moppe/mov/ground_contact.hh>
 #include <moppe/terrain/fine_terrain_cache.hh>
 
 #include <tests/game/road_fixture.hh>
@@ -427,9 +428,14 @@ MOPPE_TEST (streaming_mushrooms_and_boulders_preserve_picks_across_eviction) {
                  (*restored == *first || *restored == *again));
   }
 
-  // Streaming BoulderLandscape primes tiles + physics colliders and updates
-  // cleanly across movement.
-  test::RecordingRenderer renderer;
+  // Capture the streamed instances. No river steps in this dry survey.
+  struct Rocks : test::RecordingRenderer {
+    void set_boulder_tile (
+      int, int, std::span<const render::BoulderInstance> rocks) override {
+      boulder_instances.insert (
+        boulder_instances.end (), rocks.begin (), rocks.end ());
+    }
+  } renderer;
   mov::TrunkField trunks;
   trunks.set_trunks ({}, plan_extent (period, period));
   const BoulderStreamContext boulder_ctx {
@@ -446,6 +452,16 @@ MOPPE_TEST (streaming_mushrooms_and_boulders_preserve_picks_across_eviction) {
   MOPPE_CHECK (boulders.boulder_count () > 0u);
   boulders.update_streaming (renderer, far_away, far_away, trunks, true);
   MOPPE_CHECK (boulders.boulder_count () > 0u);
+  MOPPE_CHECK (!renderer.boulder_instances.empty ());
+  for (const auto& rock : renderer.boulder_instances) {
+    const auto bank = mov::mesh_triangle (generated.surface (),
+                                          plan (rock.centre),
+                                          nullptr,
+                                          &generated.road_surface ());
+    const auto bottom =
+      y_of (rock.centre) - meters_t (boulder_squash * rock.radius);
+    MOPPE_CHECK (bottom <= bank.height - .29f * rock.radius + .001f * u::m);
+  }
 }
 
 MOPPE_TEST (mushrooms_within_large_radius_does_not_duplicate_across_wrap) {

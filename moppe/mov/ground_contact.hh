@@ -53,6 +53,12 @@ namespace moppe::mov {
   GroundContact mesh_contact (const map::SurfaceGeometry& surface,
                               plan_position_t at,
                               const GroundOffset& offset = {});
+
+  // Height for a line of sight from the subject. A bridge above the
+  // subject is a ceiling. Interior walls and floors have their own rig.
+  meters_t terrain_floor (const map::SurfaceGeometry& surface,
+                          plan_position_t at,
+                          meters_t subject);
 }
 
 #endif

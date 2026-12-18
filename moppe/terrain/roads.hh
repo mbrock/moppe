@@ -304,6 +304,10 @@ namespace moppe::terrain {
     grade_t grade {};
     bool benched = false;
     SurfaceElevation bench_height {};
+    // Clearance to a free end (circuits have none). A bench can also
+    // run into the verge of a higher-priority carriageway.
+    meters_t to_end = 1.0e6f * u::m;
+    meters_t bench_clearance = 1.0e6f * u::m;
     // Winning segment in RoadSurface. Keep the identity as well as the
     // tangent so a driver can choose one road through a crossing.
     std::uint32_t segment = 0;

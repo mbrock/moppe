@@ -6,6 +6,7 @@
 #include <moppe/game/river_stones.hh>
 
 #include <moppe/gfx/signal.hh>
+#include <moppe/mov/ground_contact.hh>
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
 #include <moppe/terrain/fine_terrain_cache.hh>
@@ -834,6 +835,7 @@ namespace moppe::game {
         stream_boulder_normal (surface, fine, at + along (uphill, reach_up)));
     };
 
+    const auto& roads = generated.road_surface ();
     const auto footprint_at = [&] (const StoneGround& ground,
                                    const plan_position_t& at,
                                    meters_t radius,
@@ -860,22 +862,27 @@ namespace moppe::game {
           water.sample<terrain::surface_elevation> (stone_probe (rim));
         deepest = std::max (deepest, rim_wl - rim_elev);
       }
-      return { .settled =
-                 terrain::SurfaceElevation (0.5f * (lowest + 0.2f * sum)),
+      // Site selection samples the bilinear field. The drawn triangle
+      // includes road cuts and can be metres lower. Retain the downhill
+      // burial but never let the middle float over that triangle. Use
+      // this tile job's pinned snapshot for both mesh and collision.
+      const auto bank = mov::mesh_triangle (surface, at, fine, &roads);
+      const auto bed = terrain::surface_elevation_point (bank.height);
+      const terrain::SurfaceElevation settled (0.5f * (lowest + 0.2f * sum));
+      return { .settled = std::min (settled, bed),
                .clear = stone_breaks_water (radius, deepest) };
     };
 
-    const terrain::RoadSurface& roads = generated.road_surface ();
-    const terrain::RoadFormation& road_form = roads.formation ();
     const auto accept_site = [&] (const BoulderSite& site) {
       if (!site.solid) {
         if (m_ctx.places && cleared (*m_ctx.places, site.centre))
           return;
-        const terrain::RoadSample road = roads.nearest (plan (site.centre));
-        if (road.found && road.kind == terrain::Road::Kind::Road &&
-            !road.bridge &&
-            abs (road.across) <
-              road_form.half_width + road_form.shoulder + site.radius)
+        const auto at = plan (site.centre);
+        const auto road = roads.nearest (at);
+        // A 1.7 m bench can pass between the trail-influence samples
+        // of a 20 m map. Keep both stone and collider out of the tread.
+        if (road.found && !road.bridge &&
+            abs (road.across) < road.half_width + road.shoulder + site.radius)
           return;
       }
       out_instances.push_back ({

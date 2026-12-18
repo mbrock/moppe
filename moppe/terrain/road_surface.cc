@@ -1075,6 +1075,7 @@ namespace moppe::terrain {
     // priority beyond the end of the segment onto its approaches.
     // Keep in step with road-nearest in terrain.lisp.
     meters_t best_rank = std::numeric_limits<float>::infinity () * u::m;
+    meters_t nearest_road = best_rank;
     for (std::uint32_t k = 0; k < count; ++k) {
       const std::uint32_t s = m_index[offset + k];
       const auto& [ax, az, bx, bz] = m_rows[rows_per_segment * s];
@@ -1130,6 +1131,8 @@ namespace moppe::terrain {
       // Yield through the widest shoulder and its batter, not the whole
       // search bucket: the footpath must reach the road's verge.
       const meters_t rank = distance + (road ? 0.0f : 7.0f) * u::m - priority;
+      if (road)
+        nearest_road = std::min (nearest_road, rank);
       if (!(rank < best_rank))
         continue;
       best_rank = rank;
@@ -1182,13 +1185,21 @@ namespace moppe::terrain {
           tilt * std::clamp (best.across, -best.half_width, best.half_width);
       }
     }
-    if (best.found && best.kind == Road::Kind::Road) {
-      const auto link = m_index[2 * m_buckets_x * m_buckets_z +
-                                words_per_segment * best.segment + 2];
-      if (best.bridge)
-        best.paved = link == deck_paved;
-      else if (link)
-        apply_apron (best, here, link);
+    if (best.found) {
+      const auto data =
+        2 * m_buckets_x * m_buckets_z + words_per_segment * best.segment;
+      if (m_index[data]) {
+        const auto run = .01f * float (m_index[data]) * u::m;
+        best.to_end = std::min (best.along, run - best.along);
+      }
+      if (best.kind == Road::Kind::Road) {
+        const auto link = m_index[data + 2];
+        if (best.bridge)
+          best.paved = link == deck_paved;
+        else if (link)
+          apply_apron (best, here, link);
+      } else if (best.benched)
+        best.bench_clearance = std::min (best.to_end, nearest_road - best_rank);
     }
     return best;
   }
@@ -1232,7 +1243,13 @@ namespace moppe::terrain {
     if (sample.kind != Road::Kind::Road && !sample.benched)
       return field;
     const SurfaceElevation road = tread_height (sample);
-    const float weight = 1.0f - road_smoothstep (tread, tread + blend, d);
+    // A diagonal footpath can leave a track's verge well past the end
+    // of the survey. Ease the bench out of that very triangle instead of
+    // stepping straight from its bank to the full cross-section.
+    const float weight =
+      (1.f - road_smoothstep (tread, tread + blend, d)) *
+      (sample.benched ? road_smoothstep ({}, blend, sample.bench_clearance)
+                      : 1.f);
     return field + (road - field) * weight;
   }
 
