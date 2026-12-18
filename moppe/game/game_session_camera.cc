@@ -358,7 +358,14 @@ namespace moppe::game {
             return inside_room (room, m_room_period, body) ||
                    inside_room (room, m_room_period, shot.pivot);
           });
-        if (indoors) {
+        // A held shot assumes room for the whole boom. When a jamb
+        // forces the lens against its pivot, follow the walker until
+        // it clears. Otherwise a side view can stay pinned inside a
+        // doorway long after the walker has left the frame.
+        const auto previous = m_camera.state ();
+        const bool pinned = walking && !previous.is_uninitialized &&
+                            previous.boom < 2.f * rig.nearest;
+        if (indoors || pinned) {
           m_adventure.reset ();
         } else {
           rig.pivot = shot.pivot;

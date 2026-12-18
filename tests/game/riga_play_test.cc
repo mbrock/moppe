@@ -12,6 +12,7 @@
 #include <moppe/game/riga_walk.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/game/way_back.hh>
+#include <moppe/game/yard_view.hh>
 #include <moppe/map/surface.hh>
 
 #include <tests/game/road_fixture.hh>
@@ -19,6 +20,7 @@
 
 #include <algorithm>
 #include <array>
+#include <utility>
 #include <vector>
 
 namespace moppe::test {
@@ -439,7 +441,7 @@ namespace moppe::test {
 
   MOPPE_TEST (riga_high_camera_clears_the_chute_and_open_jambs) {
     RigaVisit v;
-    const auto& k = *v.sites.kalna;
+    const auto& k = v.plumb ();
     auto& play = v.play.yard;
     const auto period = v.places.period;
     const auto down = unit_direction (Vec3 (0, -1, 0));
@@ -452,6 +454,13 @@ namespace moppe::test {
       MOPPE_CHECK (!keep (point, k.plot.forward));
     }
     MOPPE_CHECK (!keep (k.gate.at, down));
+    const auto toward = unit_direction (
+      normalized (-direction_value (k.gate.forward) + Vec3 (0, -.7f, 0)));
+    const auto near = k.gate.world (displacement (Vec3 (-.84f, 0, 1.58f)));
+    const auto far = k.gate.world (displacement (Vec3 (-.84f, 0, 5.1f)));
+    MOPPE_CHECK (keep (near, toward));
+    MOPPE_CHECK (!keep (near, -k.gate.forward));
+    MOPPE_CHECK (!keep (far, toward));
     for (auto door : { yard::store, yard::tunnel, yard::toilet }) {
       const auto sill = yard::threshold (k, door);
       const auto exit = sill.world (displacement (Vec3 (0, 0, 2.71f)));
@@ -460,6 +469,47 @@ namespace moppe::test {
       MOPPE_CHECK (keep (exit, -sill.forward));
       MOPPE_CHECK (!keep (exit, sill.forward));
     }
+  }
+
+  MOPPE_TEST (riga_side_view_follows_the_walker_out_of_the_container) {
+    RigaVisit v;
+    auto& session = v.session;
+    const auto& k = *v.sites.kalna;
+    const auto box = yard::room (k, yard::store);
+    const auto period = v.places.period;
+    std::vector<ChaseCamera::Room> rooms;
+    add_riga_rooms (v.sites, rooms);
+    session.set_rooms (std::move (rooms), period);
+    v.play.yard.doors[yard::store] = { true, 1.f * proportion[one] };
+    mov::TrunkField field;
+    field.set_trunks ({}, period);
+    yard::obstacles (field, 42, k, v.play.yard, period);
+    field.focus (box.at);
+
+    // Look across the open doors, walk past a leaf and stop. If the
+    // camera keeps framing the doorway, the walker leaves the screen.
+    auto& walker = session.walker ();
+    walker.spawn (box.world (displacement (2.55f * u::m, {}, {})),
+                  box.across ());
+    session.orbit = box.forward;
+    session.adventure.emplace ();
+    session.settle_camera (v.surface);
+    MOPPE_CHECK (session.interior ().has_value ());
+    constexpr auto dt = (1.f / 60) * u::s;
+    auto& camera = session.camera ();
+    for (int i = 0; i < 180; ++i) {
+      walker.set_walk ((i < 74 ? 1.f : 0.f) * control_signal[one]);
+      walker.update (dt, v.surface, v.params, &field);
+      session.follow_camera (v.surface, dt);
+      if (!session.interior ())
+        camera.keep_clear (field);
+      const auto to_actor = session.camera_rig ().pivot - camera.position ();
+      MOPPE_CHECK (dot (direction_value (direction_of (to_actor)),
+                        direction_value (camera.forward ())) > .9f);
+    }
+    MOPPE_CHECK (x_of (box.local (walker.position (), period)) > 5.3f * u::m);
+    MOPPE_CHECK (!session.interior ());
+    MOPPE_CHECK (camera.state ().boom > 4.f * u::m);
   }
 
   MOPPE_TEST (riga_slide_follows_the_profile_and_returns_control) {

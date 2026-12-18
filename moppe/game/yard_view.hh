@@ -3,6 +3,7 @@
 #include <moppe/game/yard.hh>
 
 #include <algorithm>
+#include <cmath>
 
 namespace moppe::game::yard {
   // The lens sweep is wider than a doorway or a stair tread. Over
@@ -19,6 +20,17 @@ namespace moppe::game::yard {
         z_of (p) < 2.45f * u::m && y_of (p) > -.64f * u::m &&
         y_of (p) < 2.58f * u::m)
       return true;
+    // A diagonal approach to the stopcock takes the walker past the
+    // wire gatepost. Keep a high crossing view above the mesh instead
+    // of snapping into the walker's hat as the wide probe grazes it.
+    const auto ahead = direction_value (look);
+    if (ahead[1] < -.32f &&
+        std::abs (dot (ahead, direction_value (plot.gate.forward))) > .55f) {
+      const auto gate = plot.gate.local (feet, period);
+      if (abs (x_of (gate)) < 3.2f * u::m && abs (z_of (gate)) < 4.1f * u::m &&
+          abs (y_of (gate)) < 1.1f * u::m)
+        return true;
+    }
     for (auto door : { store, tunnel, toilet }) {
       const auto& leaf = play.doors[door];
       if (!leaf.open || leaf.travel < .64f * proportion[one])
