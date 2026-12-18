@@ -2,6 +2,8 @@
 
 Both places belong to the normal map. From the travel wheel (the key
 labelled § or backtick), press **J** for the sauna or **G** for the garden.
+The keyboard strip below the wheel names each available place on all three
+vehicle pages. On a controller, change groups to **Travel** to see the pins.
 On the map, look for the pair of notes and the seedling. From the small
 corner map, press **M** to expand, **Enter** to open the atlas and
 **Enter** again to search. Type **Kalna** or **Fukushima**, then press

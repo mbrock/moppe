@@ -368,6 +368,17 @@ MOPPE_TEST (travel_wheel_only_offers_regions_that_were_built) {
         k += wheel.selected ().kind == A::kalna;
       }
       MOPPE_CHECK (f == int (river) && k == int (garden));
+      for (int i = 0; i < 3; ++i) {
+        MOPPE_CHECK (wheel.destinations ().fukusima == river);
+        MOPPE_CHECK (wheel.destinations ().kalna == garden);
+        wheel.change_page (1);
+      }
+      wheel.close ();
+      MOPPE_CHECK (!wheel.destinations ().fukusima);
+      MOPPE_CHECK (!wheel.destinations ().kalna);
+      wheel.equipment (A::skates);
+      MOPPE_CHECK (!wheel.destinations ().fukusima);
+      MOPPE_CHECK (!wheel.destinations ().kalna);
     }
 }
 

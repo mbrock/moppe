@@ -929,9 +929,9 @@ namespace moppe {
         wheel.change_page (1);
       } else if (!gear && k == Key::H && m_places.sauna) {
         finish_wheel (WheelAction::sauna);
-      } else if (!gear && k == Key::J && m_places.riga.fukusima) {
+      } else if (k == Key::J && wheel.destinations ().fukusima) {
         finish_wheel (WheelAction::fukusima);
-      } else if (!gear && k == Key::G && m_places.riga.kalna) {
+      } else if (k == Key::G && wheel.destinations ().kalna) {
         finish_wheel (WheelAction::kalna);
       } else if (!gear && k == Key::T) {
         finish_wheel (WheelAction::station);

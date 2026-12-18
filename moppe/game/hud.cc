@@ -1475,7 +1475,7 @@ namespace moppe {
       SlugGlyph roster_row;
       std::array<SlugGlyph, max_companions> roster;
       SlugGlyph clock_face, sun, moon;
-      SlugGlyph tab, diamond, gear_hints, fleet_hints;
+      SlugGlyph tab, diamond, gear_hints, fleet_hints, travel_hints;
       // The chart's, in units of its radius: the bezel round it, the
       // hairline rim over the picture's edge, and the bezel's ticks.
       SlugGlyph bezel;
@@ -1552,6 +1552,7 @@ namespace moppe {
       }
       m_shape->gear_hints = add ({ rounded_rect (1.f, .111f, .0555f, false) });
       m_shape->fleet_hints = add ({ rounded_rect (1.f, .079f, .0395f, false) });
+      m_shape->travel_hints = add ({ rounded_rect (1.f, .052f, .026f, false) });
       m_shape->tab = add ({ rounded_rect (.685f, .17f, .085f, false) });
       m_shape->page = add ({ rounded_rect (41.9f, 24.25f, 1.12f, false) });
       m_shape->tall_page = add ({ rounded_rect (21.5f, 41.9f, 1.12f, false) });
@@ -4369,54 +4370,70 @@ namespace moppe {
       // At small view sizes keep the icon ring clear of the controls.
       const bool pad = wheel.controller ();
       const bool main = wheel.page () == ActionWheel::menu;
-      const auto hint = [&] (std::string key, std::string verb) {
-        return std::pair { key, verb };
+      using Hint = std::pair<std::string, std::string>;
+      std::array<Hint, 6> hints;
+      size_t count = 0;
+      const auto hint = [&] (const char* key, const char* verb) {
+        hints[count++] = { key, verb };
       };
-      const std::array hints { hint (pad    ? "LS"
-                                     : menu ? "WASD"
-                                     : gear ? "A/D"
-                                            : "W/S",
-                                     "Choose"),
-                               main ? hint (pad ? "X" : "J", "Multiplayer")
-                                    : hint (pad ? "LB/RB" : "A/D", "Group"),
-                               hint (pad ? "A" : "Space",
-                                     menu || interact ? "Select"
-                                     : gear           ? "Equip"
-                                     : transit        ? "Visit"
-                                                      : "Ride"),
-                               hint (pad ? "B" : "Esc", "Back") };
-      TextStyle words = prompt_words (opaque);
-      words.size = std::clamp (points_value (r) * .091f, 11.f, 15.f);
-      const auto space = 1.65f * words.size * u::pt;
-      points_t span = -space;
-      for (int i = 0; i < 4; ++i)
-        if (tabs || main || i != 1)
-          span += keyed_width (hints[i].first, hints[i].second, words) + space;
-      const auto bar = span + 2.45f * words.size * u::pt;
-      const auto scale = std::min (1.f, scalar_value (.943f * width / bar));
-      words.size *= scale;
-      // Switching from a mouse to the stick can reveal the hints
-      // beneath a menu that opened hard against the edge of the room.
-      const auto margin = .517f * bar * scale;
-      const auto middle = std::clamp (cx, margin, width - margin);
+      hint (pad ? "LS" : menu ? "WASD" : gear ? "A/D" : "W/S", "Choose");
+      if (main)
+        hint (pad ? "X" : "J", "Multiplayer");
+      else if (tabs)
+        hint (pad ? "LB/RB" : "A/D", "Group");
+      hint (pad ? "A" : "Space",
+            menu || interact ? "Select"
+            : gear           ? "Equip"
+            : transit        ? "Visit"
+                             : "Ride");
+      if (!pad) {
+        const auto places = wheel.destinations ();
+        if (places.fukusima)
+          hint ("J", WheelAction (WheelAction::fukusima).name ());
+        if (places.kalna)
+          hint ("G", WheelAction (WheelAction::kalna).name ());
+      }
+      hint (pad ? "B" : "Esc", "Back");
+      const auto shown = std::span { hints }.first (count);
+      const auto em = std::clamp (.091f * r, 11.f * u::pt, 15.f * u::pt);
       const auto baseline =
         cy + (layout.ratio.numerical_value_in (one) + .249f) * r;
-      place_shape (text,
-                   tabs || main ? m_shape->fleet_hints : m_shape->gear_hints,
-                   middle,
-                   baseline - .5f * m_font->cap_height (words.size) * u::pt,
-                   bar * scale,
-                   {},
-                   dark,
-                   .82f * opaque);
-      auto x = middle - .5f * span * scale;
-      for (int i = 0; i < 4; ++i) {
-        if (!tabs && !main && i == 1)
-          continue;
-        const auto& [key, verb] = hints[i];
-        draw_keyed (text, x, baseline, key, verb, words, opaque);
-        x += keyed_width (key, verb, words) + space * scale;
-      }
+      auto strip = [&] (std::span<const Hint> row, points_t y) {
+        TextStyle words = prompt_words (opaque);
+        words.size = points_value (em);
+        const auto space = 1.65f * em;
+        points_t span = -space;
+        for (const auto& [key, verb] : row)
+          span += keyed_width (key, verb, words) + space;
+        const auto bar = span + 2.45f * em;
+        const auto scale = std::min (1.f, scalar_value (.943f * width / bar));
+        words.size *= scale;
+        // A stick can reveal the hints beneath a menu that opened hard
+        // against the edge of the room.
+        const auto margin = .517f * bar * scale;
+        const auto middle = std::clamp (cx, margin, width - margin);
+        place_shape (text,
+                     row.size () > 4    ? m_shape->travel_hints
+                     : row.size () == 4 ? m_shape->fleet_hints
+                                        : m_shape->gear_hints,
+                     middle,
+                     y - .5f * m_font->cap_height (words.size) * u::pt,
+                     bar * scale,
+                     {},
+                     dark,
+                     .82f * opaque);
+        auto x = middle - .5f * span * scale;
+        for (const auto& [key, verb] : row) {
+          draw_keyed (text, x, y, key, verb, words, opaque);
+          x += keyed_width (key, verb, words) + space * scale;
+        }
+      };
+      // In portrait, give the named destinations their own line.
+      if (count > 4 && width < 54.f * em && baseline + 5.2f * em < height) {
+        strip (shown.first (3), baseline);
+        strip (shown.subspan (3), baseline + 3.65f * em);
+      } else
+        strip (shown, baseline);
     }
 
     int Hud::MultiplayerView::Selection::row (

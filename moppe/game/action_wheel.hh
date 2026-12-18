@@ -181,6 +181,10 @@ namespace moppe::game {
       bool kalna = false;
     };
     void vehicles (Machine initial, Destinations available);
+    // The destination keys stay live across all three vehicle pages.
+    Destinations destinations () const {
+      return m_open && fleet () ? m_available : Destinations {};
+    }
     void close () {
       m_open = false;
       if (m_page == interact) {
