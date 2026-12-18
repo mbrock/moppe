@@ -785,7 +785,11 @@ namespace moppe::game {
         m_recipe (std::move (recipe)), m_surface (std::move (surface)),
         m_build (BuildFields {
           std::move (hydrology), std::move (water), std::move (readings) }),
-        m_trails (std::move (trails)), m_roads (std::move (roads)),
+        m_trails (std::move (trails)),
+        m_roads (terrain::consolidate_trails (
+          std::move (roads),
+          plan_extent (m_surface.domain ().period_x (),
+                       m_surface.domain ().period_z ()))),
         m_route_graph (std::move (route_graph)),
         m_road_surface (m_roads,
                         plan_extent (m_surface.domain ().period_x (),

@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <span>
 #include <tuple>
 #include <utility>
@@ -753,6 +754,115 @@ namespace moppe::terrain {
       // How far along the road from its nearest culvert's line.
       meters_t culvert = far;
     };
+  }
+
+  RoadNetwork consolidate_trails (RoadNetwork network, plan_extent_t period) {
+    MOPPE_PROFILE_ZONE ("consolidate_trails");
+    // The survey lays the busier trunks first. Index only stations a
+    // later leg could start or end at. Close parallel trails are fine
+    // unless BOTH their junctions are on the same earlier tread.
+    const auto key = [period] (plan_position_t p) {
+      p = wrap (p, period);
+      return std::pair { x_of (p), z_of (p) };
+    };
+    struct Station {
+      std::size_t road, point;
+    };
+    std::map<std::pair<meters_t, meters_t>, std::vector<Station>> junctions;
+    for (const auto& road : network.roads)
+      if (road.points.size () > 1) {
+        junctions.try_emplace (key (road.points.front ()));
+        junctions.try_emplace (key (road.points.back ()));
+      }
+
+    // Compare both polylines at the union of their knots in normalized
+    // arc length. Looking only at the shorter list misses switchbacks.
+    struct Leg {
+      std::vector<plan_position_t> line;
+      std::vector<meters_t> along;
+      Leg (const Road& r, std::size_t a, std::size_t b) {
+        line.push_back (r.points[a]);
+        along.push_back ({});
+        while (a != b) {
+          a = a < b ? a + 1 : a - 1;
+          const auto step = hypot (r.points[a] - line.back ());
+          if (step > meters_t {}) {
+            along.push_back (along.back () + step);
+            line.push_back (r.points[a]);
+          }
+        }
+      }
+
+      bool follows (const Leg& other, plan_extent_t period) const {
+        if (along.back () > 1.25f * other.along.back ())
+          return false;
+        // Allow the 9 m approach used to square a trail at a junction,
+        // but scale the tolerance down for short legs.
+        const auto limit = std::min (9.f * u::m, along.back () * .15f);
+        std::size_t j = 1;
+        for (std::size_t i = 1; i < line.size (); ++i) {
+          const auto d =
+            other.along.back () * static_cast<float> (along[i] / along.back ());
+          while (j + 1 < other.line.size () && other.along[j] < d)
+            ++j;
+          const auto t = static_cast<float> (
+            (d - other.along[j - 1]) / (other.along[j] - other.along[j - 1]));
+          const auto p =
+            other.line[j - 1] + (other.line[j] - other.line[j - 1]) * t;
+          if (hypot (torus_offset (p, line[i], period)) > limit)
+            return false;
+        }
+        return true;
+      }
+    };
+
+    const auto bench = [] (const Road& r) {
+      return r.kind == Road::Kind::Footpath && !r.loop && r.bridges.empty () &&
+             r.culverts.empty () && r.points.size () > 1 &&
+             r.points.size () == r.outslope.size ();
+    };
+    std::vector<Road> kept;
+    kept.reserve (network.roads.size ());
+    const auto shared = [&] (const Road& r) {
+      const auto& p = r.points;
+      for (const auto [i, a] : junctions.at (key (p.front ()))) {
+        if (kept[i].tier != r.tier)
+          continue;
+        for (const auto [j, b] : junctions.at (key (p.back ()))) {
+          if (i != j || a == b)
+            continue;
+          // Do not strand a side trail attached to a distinct interior
+          // station, even if the two lines are very close.
+          const auto spur = [&] (plan_position_t at) {
+            const auto it = junctions.find (key (at));
+            return it != junctions.end () &&
+                   std::ranges::none_of (
+                     it->second, [i] (Station s) { return s.road == i; });
+          };
+          if (std::any_of (p.begin () + 1, p.end () - 1, spur))
+            continue;
+          const Leg earlier (kept[i], a, b), later (r, 0, p.size () - 1);
+          if (earlier.line.size () > 1 && later.line.size () > 1 &&
+              later.follows (earlier, period) &&
+              earlier.follows (later, period))
+            return true;
+        }
+      }
+      return false;
+    };
+    for (auto& road : network.roads) {
+      if (bench (road)) {
+        if (shared (road))
+          continue;
+        for (std::size_t j = 0; j < road.points.size (); ++j)
+          if (auto it = junctions.find (key (road.points[j]));
+              it != junctions.end ())
+            it->second.push_back ({ kept.size (), j });
+      }
+      kept.push_back (std::move (road));
+    }
+    network.roads = std::move (kept);
+    return network;
   }
 
   RoadFormationResult form_roads (const TerrainDomain& domain,

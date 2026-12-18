@@ -153,6 +153,11 @@ namespace moppe::terrain {
     friend bool operator== (const RoadNetwork&, const RoadNetwork&) = default;
   };
 
+  // Two hikes can commission the same stretch from opposite ends. Keep
+  // one physical bench for it, including in previously saved surveys.
+  [[nodiscard]] RoadNetwork consolidate_trails (RoadNetwork network,
+                                                plan_extent_t period);
+
   // What grows on and soaks the ground, per terrain cell, each 0 to 1; an
   // empty span counts as none. Roads are dearer to clear through forest,
   // keep out of mires (the sphagnum's cover), and shun wet ground;

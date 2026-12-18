@@ -43,3 +43,11 @@ fall to 5%. On that 20% hillside a 1.7 m tread drops 8.5 cm instead of
 triangle, so the renderer and wheel contact use the same surveyed
 section. The compacted line gives way to loose stone and humus at the
 edges. Late garden paths still follow the ground.
+
+The route graph records journeys. Two journeys can survey the same
+stretch in opposite directions and round its corners differently.
+Before building the playable road surface, keep a single bench where
+both ends land on stations of an earlier trail of the same tier. Check
+both lines at every station along their shared run. A separate detour,
+a bridge or a spur that needs its own junction keeps its own tread.
+Loading an existing survey makes the same choice as a fresh world.

@@ -1289,6 +1289,56 @@ MOPPE_TEST (road_surface_queries_guard_nan_and_huge_extents) {
       .empty ());
 }
 
+MOPPE_TEST (shared_hikes_leave_one_bench_and_keep_real_forks) {
+  const auto path = [] (std::vector<plan_position_t> line) {
+    Road road { .kind = Road::Kind::Footpath,
+                .points = std::move (line),
+                .tier = WayTier::Trail };
+    road.heights.assign (road.points.size (), elevation (120.f));
+    road.outslope.resize (road.points.size ());
+    return road;
+  };
+  const auto main = path ({ plan_position (440.f, 100.f),
+                            plan_position (460.f, 100.f),
+                            plan_position (490.f, 100.f),
+                            plan_position (520.f, 100.f),
+                            plan_position (540.f, 100.f) });
+  // The return hike visits the same junctions in the next image. Its
+  // rounded approach and independently fitted height differ in between.
+  auto same = path ({ plan_position (20.f, 100.f),
+                      plan_position (0.f, 105.f),
+                      plan_position (-40.f, 100.f) });
+  same.heights[1] = elevation (118.f);
+  RoadNetwork network;
+  network.roads = { main, same, main };
+  const auto one = consolidate_trails (network, square (500.f));
+  MOPPE_CHECK (one.roads == std::vector<Road> { main });
+  MOPPE_CHECK (consolidate_trails (one, square (500.f)) == one);
+
+  const auto distinct = [&] (Road alternate) {
+    RoadNetwork pair;
+    pair.roads = { main, std::move (alternate) };
+    MOPPE_CHECK (consolidate_trails (pair, square (500.f)) == pair);
+  };
+  auto fork = same;
+  fork.points.back () = plan_position (-40.f, 102.f);
+  distinct (fork);
+  auto detour = same;
+  detour.points[1] = plan_position (0.f, 126.f);
+  distinct (detour);
+  auto bridge = same;
+  bridge.bridges.push_back ({ .first = 0, .last = 1 });
+  distinct (bridge);
+  auto faint = same;
+  faint.tier = WayTier::FaintPath;
+  distinct (faint);
+  auto informal = same;
+  informal.outslope.clear ();
+  distinct (informal);
+  network.roads.back () = path ({ same.points[1], plan_position (0.f, 150.f) });
+  MOPPE_CHECK (consolidate_trails (network, square (500.f)) == network);
+}
+
 MOPPE_TEST (overlapping_tracks_keep_pavement_and_bridge_decks) {
   Road track { .kind = Road::Kind::Road, .tier = WayTier::ForestTrack };
   track.points = { plan_position (180.0f, 102.0f),
