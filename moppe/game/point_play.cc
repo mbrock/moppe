@@ -700,6 +700,22 @@ namespace moppe::game {
     return hit;
   }
 
+  std::optional<direction_t>
+  MoppeGame::point_hand_aim (points_t x, points_t y) const {
+    if (!m_point.view || !m_renderer)
+      return {};
+    const pointing_detail::Lens lens (*m_point.view, *m_renderer);
+    const position_t shoulder = pointing_detail::offset (
+      session ().walker ().position (),
+      displacement (meters_t {}, 1.40f * u::m, meters_t {}));
+    if (const auto hit = point_target ()) {
+      const displacement_t delta = hit->at - shoulder;
+      if (delta.magnitude () > .15f * u::m)
+        return direction_of (delta);
+    }
+    return lens.ray (x, y);
+  }
+
   void MoppeGame::point_focus (FrameViewInput& input) const {
     if (const auto& from = m_point.from_dial) {
       const auto& camp = logic ().m_camp;

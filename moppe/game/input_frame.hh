@@ -3,6 +3,8 @@
 
 #include <moppe/gfx/math.hh>
 
+#include <array>
+
 namespace moppe::game {
   // The simulation-facing input for one tick.  It is deliberately a value
   // with no platform event or device types, so live and recorded play use the
@@ -33,6 +35,8 @@ namespace moppe::game {
     radians_t look_pitch {};
     bool run = false;
     bool following_path = false;
+    // Left (0) and right (1) hand pointing held by the mouse buttons.
+    std::array<bool, 2> point_hand {};
   };
 
   inline float input_value (control_signal_t value) {

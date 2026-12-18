@@ -295,6 +295,9 @@ namespace moppe::game {
     std::optional<CanteenPose> canteen;
     // Holding and viewing the smartphone to chat with a friend.
     bool holding_phone = false;
+    // Voluntary hand pointing (left = 0, right = 1): 0 at rest, 1 extended.
+    std::array<proportion_t, 2> point_hand {};
+    std::array<std::optional<direction_t>, 2> point_dir {};
     BodyPose body {};
   };
 

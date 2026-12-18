@@ -387,9 +387,11 @@ namespace moppe::game::figure {
     constexpr int thumb_start = nail_start + 10 * 15;
     struct Curl {
       displacement_t lift {};
+      displacement_t straight {};
       control_signal_t follow {};
       blend_weight_t round_grip {};
       int section = -1;
+      std::uint8_t finger = 0; // 0 index, 1 middle, 2 ring, 3 pinky, 4 thumb
     };
 
     auto finger_arcs (const LoadedHiker& mesh) {
@@ -420,7 +422,11 @@ namespace moppe::game::figure {
         constexpr std::array grasp { .47f, .37f, .45f,  .30f, .37f,
                                      .22f, .15f, .025f, 0.f,  0.f };
         const auto round_grip = grasp[digit] * blend_weight[one];
-        displacement_t shift {}, prev {}, closed_prev {};
+        displacement_t shift {}, prev {}, closed_prev {}, knuckle {};
+        meters_t arc_len {};
+        const auto& hand_rest = hiker_model::rest_frames[hand + (digit % 2)];
+        const direction_t along_dir = unit_direction (vec (hand_rest.y));
+        const direction_t across_dir = unit_direction (vec (hand_rest.x));
         for (int j = 0; j < rings; ++j) {
           const int first = start + 8 * j;
           displacement_t open {}, closed {};
@@ -435,6 +441,20 @@ namespace moppe::game::figure {
           }
           if (j > 0)
             shift += bow (open - prev, closed - closed_prev);
+          if (j == 1)
+            knuckle = open;
+          displacement_t straight_shift {};
+          if (digit < 2 && j >= 2) {
+            arc_len += (open - prev).magnitude ();
+            const displacement_t delta = open - knuckle;
+            const meters_t lateral =
+              dot (displacement_value (delta), direction_value (across_dir)) *
+              u::m;
+            const displacement_t extended =
+              knuckle + along (along_dir, arc_len) +
+              along (across_dir, lateral);
+            straight_shift = extended - open;
+          }
           prev = open;
           closed_prev = closed;
           // Carry thickness with the knuckle. Reconstruct the diagonal
@@ -445,9 +465,12 @@ namespace moppe::game::figure {
           for (int p = 1; p < 8; p += 2)
             radial[p] = (radial[p - 1] + radial[(p + 1) % 8]) * .70710678f;
           for (int p = 0; p < 8; ++p)
-            arcs[first + p] = {
-              shift + radial[p], follow, round_grip, digit < 8 ? -1 : j
-            };
+            arcs[first + p] = { shift + radial[p],
+                                straight_shift,
+                                follow,
+                                round_grip,
+                                digit < 8 ? -1 : j,
+                                static_cast<std::uint8_t> (digit / 2) };
         }
         // Nails follow the same three distal rings as in digit.nail.
         constexpr std::array row { .22f, .54f, 1.f, 1.45f, 1.65f };
@@ -459,13 +482,18 @@ namespace moppe::game::figure {
             const auto& a = arcs[edge + p].lift;
             return a + (arcs[edge + p + 8].lift - a) * (row[j] - k);
           };
+          const displacement_t nail_straight =
+            arcs[edge].straight +
+            (arcs[edge + 8].straight - arcs[edge].straight) * (row[j] - k);
           const auto centre = lift (0);
           for (int p = -1; p <= 1; ++p)
             arcs[nail_start + digit * 15 + j * 3 + 1 + p] = {
               centre + (lift (p) - centre) * width[j],
+              nail_straight,
               follow,
               round_grip,
-              digit < 8 ? -1 : 4 + static_cast<int> (row[j] + .5f)
+              digit < 8 ? -1 : 4 + static_cast<int> (row[j] + .5f),
+              static_cast<std::uint8_t> (digit / 2)
             };
         }
       }
@@ -1352,6 +1380,14 @@ namespace moppe::game::figure {
                   p = bend.apply (p);
                   n = bend.turn (n);
                 }
+              }
+              if (k.point[side] > blend_weight_t {}) {
+                // Index extended straight; middle, ring and pinky curled into
+                // the palm; thumb tucked neatly over the middle finger.
+                constexpr std::array target { 0.f, 1.f, 1.f, 1.f, .82f };
+                const auto w = k.point[side].numerical_value_in (one);
+                t += (target[arc.finger] - t) * w;
+                p += displacement_value (arc.straight) * w;
               }
               t += arc.follow.numerical_value_in (one) * t * (1.f - t);
               p += displacement_value (arc.lift) * (4.f * t * (1.f - t));

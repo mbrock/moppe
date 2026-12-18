@@ -333,6 +333,40 @@ namespace moppe::game {
       }
     }
 
+    void advance_point_hands (GameLogicState& logic,
+                              const InputFrame& input,
+                              seconds_t dt) {
+      constexpr seconds_t min_hold = 0.35f * u::s;
+      constexpr seconds_t raise_tau = 0.08f * u::s;
+      constexpr seconds_t lower_tau = 0.13f * u::s;
+      const bool allowed = logic.m_doing == Doing::on_foot () &&
+                           !logic.m_camp.resting && !logic.m_sauna.busy ();
+      for (int i = 0; i < 2; ++i) {
+        const bool down = allowed && input.point_hand[i];
+        if (down && !logic.m_point_pressed[i])
+          logic.m_point_hold[i] = min_hold;
+        logic.m_point_pressed[i] = down;
+        if (!allowed)
+          logic.m_point_hold[i] = seconds_t {};
+        else if (logic.m_point_hold[i] > seconds_t {})
+          logic.m_point_hold[i] =
+            std::max (seconds_t {}, logic.m_point_hold[i] - dt);
+        const bool active = down || logic.m_point_hold[i] > seconds_t {};
+        const proportion_t target = (active ? 1.0f : 0.0f) * proportion[one];
+        const seconds_t tau = active ? raise_tau : lower_tau;
+        const blend_weight_t alpha =
+          dt > seconds_t {}
+            ? (1.0f - std::exp (-scalar_value (dt / tau))) * blend_weight[one]
+            : blend_weight_t {};
+        logic.m_point_hand[i] +=
+          (target - logic.m_point_hand[i]) * alpha.numerical_value_in (one);
+        if (!active && logic.m_point_hand[i] < 0.002f * proportion[one]) {
+          logic.m_point_hand[i] = proportion_t {};
+          logic.m_point_dir[i].reset ();
+        }
+      }
+    }
+
     // Where the mountainbike first stands: on the far side of the motocross,
     // both facing 45 degrees round from +z, from where its rider gets off,
     // a little behind it (game.cc parks it there again on the ground).
@@ -737,6 +771,7 @@ namespace moppe::game {
                     static_cast<int> (Machine::nasa_shuttle));
     if (logic.m_on_moon) {
       apply_input_frame (session, surface, input);
+      advance_point_hands (logic, input, dt);
       shuttle.set_trunks (trunks);
       shuttle.set_parked (logic.m_doing !=
                           Doing::driving (Machine::nasa_shuttle));
@@ -826,6 +861,7 @@ namespace moppe::game {
     session_detail::update_boat_landing (world, surface, session, water);
 
     apply_input_frame (session, surface, input);
+    advance_point_hands (logic, input, dt);
     session_detail::tend_haul (session, dt);
     session_detail::tend_sling (session, dt);
 

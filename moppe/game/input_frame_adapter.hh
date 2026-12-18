@@ -39,6 +39,11 @@ namespace moppe::game {
       return m_run;
     }
 
+    void point_hand (int side, bool down) {
+      if (side == 0 || side == 1)
+        m_point_hand[side] = down;
+    }
+
     void key (platform::Key key, bool down, bool pad = false) {
       using platform::Key;
       const control_signal_t value = (down ? 1.0f : 0.0f) * control_signal[one];
@@ -195,6 +200,7 @@ namespace moppe::game {
       frame.look_yaw = m_look_yaw;
       frame.look_pitch = m_look_pitch;
       frame.run = m_run;
+      frame.point_hand = m_point_hand;
       m_look_yaw = radians_t {};
       m_look_pitch = radians_t {};
       m_use = false;
@@ -225,6 +231,7 @@ namespace moppe::game {
       m_look_rate_y = {};
       m_run = false;
       m_lean_back = false;
+      m_point_hand = {};
       m_combo = 0;
     }
 
@@ -261,6 +268,7 @@ namespace moppe::game {
     control_signal_t m_look_rate_y {};
     bool m_run = false;
     bool m_lean_back = false;
+    std::array<bool, 2> m_point_hand {};
     int m_combo = 0;
   };
 }

@@ -655,3 +655,28 @@ MOPPE_TEST (remote_pad_replays_view_selection_and_both_sticks) {
   };
   MOPPE_CHECK (game.edges == expected);
 }
+
+MOPPE_TEST (input_frame_adapter_tracks_left_and_right_hand_pointing) {
+  game::InputFrameAdapter input;
+  auto frame = input.take_frame ();
+  MOPPE_CHECK (!frame.point_hand[0] && !frame.point_hand[1]);
+
+  input.point_hand (0, true);
+  frame = input.take_frame ();
+  MOPPE_CHECK (frame.point_hand[0] && !frame.point_hand[1]);
+
+  // Both hands can point at the same time and stay held across ticks.
+  input.point_hand (1, true);
+  frame = input.take_frame ();
+  MOPPE_CHECK (frame.point_hand[0] && frame.point_hand[1]);
+  frame = input.take_frame ();
+  MOPPE_CHECK (frame.point_hand[0] && frame.point_hand[1]);
+
+  input.point_hand (0, false);
+  frame = input.take_frame ();
+  MOPPE_CHECK (!frame.point_hand[0] && frame.point_hand[1]);
+
+  input.clear ();
+  frame = input.take_frame ();
+  MOPPE_CHECK (!frame.point_hand[0] && !frame.point_hand[1]);
+}

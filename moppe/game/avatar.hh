@@ -75,6 +75,8 @@ namespace moppe::game {
     displacement_t pompom_sway {};
     // Zero for a closed grip, one for an open swimming stroke.
     blend_weight_t relax[2] {};
+    // Voluntary index-finger point (left = 0, right = 1).
+    blend_weight_t point[2] {};
 
     position_t pelvis {};
     position_t waist {};

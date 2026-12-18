@@ -1349,3 +1349,51 @@ MOPPE_TEST (the_jeep_holds_the_wheel_precisely_on_a_distant_road) {
   for (size_t i = 0; i < near.size (); ++i)
     MOPPE_CHECK ((near[i] - far[i]).magnitude () < .0001f * u::m);
 }
+
+MOPPE_TEST (pointing_extends_the_chosen_arm_and_index_finger) {
+  using namespace game;
+  std::vector<Vec3> points, normals;
+  const auto max_z_for_digit = [&] (int digit) {
+    const auto base = hiker_model::fingers.first_vertex + digit * 64;
+    meters_t best = -1e9f * u::m;
+    for (int i = 0; i < 64; ++i)
+      best = std::max (best, static_cast<float> (points[base + i][2]) * u::m);
+    return best;
+  };
+
+  for (int side = 0; side < 2; ++side) {
+    WalkerPose w;
+    w.point_hand[side] = 1.f * proportion[one];
+    const auto k = pose_avatar (w, 0.f * u::s);
+    const int other = 1 - side;
+    MOPPE_CHECK_NEAR (k.point[side].numerical_value_in (one), 1.f, 1e-5f);
+    MOPPE_CHECK_NEAR (k.point[other].numerical_value_in (one), 0.f, 1e-5f);
+    // Pointing arm stretches forward; the idle arm hangs beside the thigh.
+    const auto reach = k.wrist[side] - k.shoulder[side];
+    const auto idle = k.wrist[other] - k.shoulder[other];
+    MOPPE_CHECK (z_of (reach) > .45f * u::m);
+    MOPPE_CHECK (y_of (idle) < -.35f * u::m);
+    MOPPE_CHECK (k.hand[side].has_value ());
+    MOPPE_CHECK (direction_value (k.hand[side]->fingers)[2] > .95f);
+
+    figure::skin (k, points, normals);
+    // Index finger (digits 0/1) reaches well ahead of curled middle (2/3)
+    // and pinky (6/7) on the pointing hand.
+    const meters_t index_tip = max_z_for_digit (side);
+    const meters_t middle_tip = max_z_for_digit (2 + side);
+    const meters_t pinky_tip = max_z_for_digit (6 + side);
+    MOPPE_CHECK (index_tip - middle_tip > .040f * u::m);
+    MOPPE_CHECK (index_tip - pinky_tip > .045f * u::m);
+  }
+
+  // Both hands can point together and follow gaze pitch upward.
+  WalkerPose both;
+  both.point_hand = { 1.f * proportion[one], 1.f * proportion[one] };
+  both.look_pitch = .6f * inclination[u::rad];
+  const auto up_pose = pose_avatar (both, 0.f * u::s);
+  for (int side = 0; side < 2; ++side) {
+    const auto reach = up_pose.wrist[side] - up_pose.shoulder[side];
+    MOPPE_CHECK (y_of (reach) > .20f * u::m);
+    MOPPE_CHECK (z_of (reach) > .35f * u::m);
+  }
+}

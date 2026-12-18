@@ -591,6 +591,102 @@ namespace moppe::game {
         k.head = moved (
           moved (k.neck, look_up, 0.15f * u::m), look_fwd, 0.015f * u::m);
       }
+
+      // Voluntary hand pointing (left = 0, right = 1): raise and extend the
+      // free arm along the gaze or cursor direction with the index finger out.
+      for (int i = 0; i < 2; ++i) {
+        if (walker.point_hand[i] <= proportion_t {})
+          continue;
+        const bool canteen_busy =
+          walker.canteen &&
+          walker.canteen->mode != CanteenPose::Mode::carrying &&
+          (i == 1 || walker.canteen->mode == CanteenPose::Mode::filtering);
+        const bool rod_busy =
+          walker.rod &&
+          (i == 1 || walker.rod->out > .03f * proportion[one]);
+        const bool hand_busy =
+          walker.hose || k.ski_pole[i].has_value () || canteen_busy ||
+          rod_busy || walker.tending > proportion_t {} || (i == 0 && basket) ||
+          (i == 1 && (walker.rope_end || walker.holding_phone ||
+                      walker.bite > proportion_t {} ||
+                      walker.pick_age < WalkerPose::pick_time));
+        if (hand_busy)
+          continue;
+        const blend_weight_t weight =
+          std::clamp (walker.point_hand[i].numerical_value_in (one), 0.f, 1.f) *
+          blend_weight[one];
+        const int side = i == 0 ? -1 : 1;
+        const direction_t aim_raw = [&] {
+          if (walker.point_dir[i])
+            return *walker.point_dir[i];
+          const direction_t flat_gaze =
+            yawed_dir (k.forward, walker.look_aside);
+          const radians_t pitch = std::clamp<radians_t> (
+            radians_t (walker.look_pitch), -1.15f * u::rad, 1.25f * u::rad);
+          return tilted (flat_gaze, k.up, pitch);
+        }();
+        const auto raw = direction_value (aim_raw);
+        const auto fwd = dot (raw, direction_value (chest_forward)) * one;
+        const auto out = dot (raw, direction_value (chest_right)) * side * one;
+        const auto up_c = dot (raw, direction_value (chest_up)) * one;
+        const auto horiz =
+          std::hypot (scalar_value (fwd), scalar_value (out)) * one;
+        // Keep the arm clear of the chest while allowing wide outward points.
+        const radians_t yaw =
+          (horiz > 1e-4f * one
+             ? std::clamp (
+                 std::atan2 (scalar_value (out), scalar_value (fwd)),
+                 -.66f,
+                 1.75f)
+             : 0.f) *
+          u::rad;
+        const radians_t pitch =
+          std::clamp (
+            std::atan2 (scalar_value (up_c), scalar_value (horiz)),
+            -1.15f,
+            1.30f) *
+          u::rad;
+        const auto cp = libm::cos (pitch) * one;
+        const direction_t aim = unit_direction (normalized (
+          direction_value (chest_forward) *
+            (scalar_value (cp) * libm::cos (yaw)) +
+          direction_value (chest_right) *
+            (side * scalar_value (cp) * libm::sin (yaw)) +
+          direction_value (chest_up) * libm::sin (pitch)));
+        k.shoulder[i] = moved (
+          k.shoulder[i],
+          along (chest_forward, scaled (.016f * u::m, weight)) +
+            along (chest_up, scaled (.008f * u::m, weight)));
+        const direction_t ref_up =
+          std::abs (dot (direction_value (aim), direction_value (k.up))) < .94f
+            ? k.up
+            : -chest_forward;
+        const direction_t aim_up = project_onto_plane (ref_up, aim);
+        const direction_t aim_right = cross_dir (aim_up, aim);
+        const direction_t aim_out = i ? aim_right : -aim_right;
+        // Pronate naturally so the back of the hand faces mostly up and out,
+        // tucking the curled fingers beneath the extended index finger.
+        const direction_t knuckles = tilted (aim_out, aim_up, .88f * u::rad);
+        const meters_t reach = .95f * (size::upper_arm + size::forearm);
+        const position_t target_wrist = moved (
+          k.shoulder[i],
+          along (aim, reach) - along (aim_out, .04f * u::m) +
+            along (aim_up, .035f * u::m));
+        const auto pole = direction_value (aim_out) * .45f -
+                          direction_value (aim_up) * .85f -
+                          direction_value (aim) * .15f;
+        const auto relaxed =
+          position_value (k.elbow[i]) - position_value (k.shoulder[i]);
+        k.wrist[i] = mix (k.wrist[i], target_wrist, weight);
+        k.elbow[i] =
+          bend (k.shoulder[i],
+                k.wrist[i],
+                size::upper_arm,
+                size::forearm,
+                relaxed + (pole - relaxed) * weight.numerical_value_in (one));
+        k.hand[i] = close_hand (k, i, { aim, knuckles }, weight);
+        k.point[i] = weight;
+      }
     }
 
     // Weight rides over one edge, then transfers to the returning foot.

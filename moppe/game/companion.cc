@@ -770,6 +770,13 @@ namespace moppe::game {
           a.walker->canteen->progress, b.walker->canteen->progress, within);
       if (a.walker->rod && b.walker->rod)
         mix_rod (*walker.rod, *a.walker->rod, *b.walker->rod, within);
+      for (int i = 0; i < 2; ++i) {
+        walker.point_hand[i] =
+          mix (a.walker->point_hand[i], b.walker->point_hand[i], within);
+        if (a.walker->point_dir[i] && b.walker->point_dir[i])
+          walker.point_dir[i] =
+            mix_direction (*a.walker->point_dir[i], *b.walker->point_dir[i], t);
+      }
     }
     if (a.pan_on && b.pan_on && a.pan_place == b.pan_place &&
         a.pan_cooked <= b.pan_cooked)

@@ -2502,3 +2502,27 @@ MOPPE_TEST (companions_see_the_same_ski_carve_and_tuck) {
   MOPPE_CHECK_NEAR (
     mid.walker->runners.brake.numerical_value_in (one), .2f, .01f);
 }
+
+MOPPE_TEST (companions_see_left_and_right_hand_pointing) {
+  auto a = companion_test_walker (1.f, 0.);
+  a.walker->point_hand = { .8f * proportion[one], .4f * proportion[one] };
+  a.walker->point_dir[0] = unit_direction (normalized (Vec3 (-.5f, .2f, .8f)));
+  auto b = decode (encode (a));
+  MOPPE_CHECK (b && b->walker);
+  if (!b || !b->walker)
+    return;
+  MOPPE_CHECK_NEAR (
+    b->walker->point_hand[0].numerical_value_in (one), .8f, .005f);
+  MOPPE_CHECK_NEAR (
+    b->walker->point_hand[1].numerical_value_in (one), .4f, .005f);
+  MOPPE_CHECK (b->walker->point_dir[0].has_value ());
+  MOPPE_CHECK (!b->walker->point_dir[1].has_value ());
+  MOPPE_CHECK (dot (direction_value (*b->walker->point_dir[0]),
+                    direction_value (*a.walker->point_dir[0])) > .999f);
+  b->walker->point_hand = { 0.f * proportion[one], 1.f * proportion[one] };
+  const auto mid = blend (a, *b, .5f * blend_weight[one]);
+  MOPPE_CHECK_NEAR (
+    mid.walker->point_hand[0].numerical_value_in (one), .4f, .005f);
+  MOPPE_CHECK_NEAR (
+    mid.walker->point_hand[1].numerical_value_in (one), .7f, .005f);
+}

@@ -18,7 +18,7 @@ namespace moppe::game {
 
       // "MOPC", then the version of everything after it.
       constexpr std::uint32_t wire_magic = 0x43504f4dU;
-      constexpr std::uint8_t wire_version = 38;
+      constexpr std::uint8_t wire_version = 39;
 
       constexpr std::uint32_t has_glider = 1u << 0;
       constexpr std::uint32_t has_walker = 1u << 1;
@@ -644,6 +644,31 @@ namespace moppe::game {
           w.grounded = (flags & walker_grounded) != 0;
           w.swimming = (flags & walker_swimming) != 0;
           w.holding_phone = (flags & walker_holding_phone) != 0;
+        }
+        std::uint8_t point_mask = 0;
+        if constexpr (io.is_writer) {
+          for (int i = 0; i < 2; ++i) {
+            if (w.point_hand[i] > unit_lo) {
+              point_mask |= static_cast<std::uint8_t> (1u << i);
+              if (w.point_dir[i])
+                point_mask |= static_cast<std::uint8_t> (4u << i);
+            }
+          }
+        }
+        io.field (point_mask);
+        if constexpr (io.is_reader)
+          io.check ((point_mask & ~0x0Fu) == 0);
+        for (int i = 0; i < 2; ++i) {
+          if (point_mask & (1u << i)) {
+            io.unit_u8 (w.point_hand[i]);
+            io.optional_if (
+              (point_mask & (4u << i)) != 0,
+              w.point_dir[i],
+              [&] (auto& sub, auto& dir) { sub.dir_i16 (dir, w.heading); });
+          } else if constexpr (io.is_reader) {
+            w.point_hand[i] = unit_lo;
+            w.point_dir[i].reset ();
+          }
         }
         io.optional_if ((flags & walker_has_rope) != 0, w.rope_end);
         io.optional_if ((flags & walker_has_rod) != 0, w.rod, visit_rod);

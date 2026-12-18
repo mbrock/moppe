@@ -181,8 +181,18 @@ namespace moppe {
       m_point.hovering = m_ready && !touch;
       if (dx != points_t {} || dy != points_t {})
         m_heads_up.using_gamepad = m_point.pad;
-      if (m_point.orbiting)
+      if (m_point.orbiting) {
         m_point.orbit_travel += hypot (dx, dy);
+        if (m_point.orbit_button == platform::PointerButton::Secondary &&
+            m_point.orbit_travel >= 5.f * u::pt) {
+          m_live_input.point_hand (0, false);
+          if (m_ready)
+            logic ().m_point_hold[0] = seconds_t {};
+        }
+      }
+      if (m_ready && pointing () && m_point.pull.held &&
+          logic ().m_doing == Doing::on_foot () && !logic ().m_camp.resting)
+        logic ().m_point_dir[1] = point_hand_aim (x, y);
       if (m_ready && m_heads_up.multiplayer_open) {
         if (dx != points_t {} || dy != points_t {})
           multiplayer_point (x, y, false);
@@ -320,6 +330,16 @@ namespace moppe {
                                     bool down,
                                     points_t x,
                                     points_t y) {
+      // In the right-handed world frame, AvatarSkeleton arm 1 (+cross(up, fwd))
+      // is the hiker's left arm and arm 0 is the right arm.
+      constexpr int left_hand = 1;
+      constexpr int right_hand = 0;
+      if (!down) {
+        if (button == platform::PointerButton::Primary)
+          m_live_input.point_hand (left_hand, false);
+        else if (button == platform::PointerButton::Secondary)
+          m_live_input.point_hand (right_hand, false);
+      }
       m_point.mouse_time = m_point.age;
       if (m_ready && logic ().m_sand.active) {
         const auto primary = button == platform::PointerButton::Primary;
@@ -537,7 +557,13 @@ namespace moppe {
         m_point.x = x;
         m_point.y = y;
         if (button == platform::PointerButton::Primary) {
+          const auto aim = point_hand_aim (x, y);
           point_click ();
+          if (!overlay_open () && logic ().m_doing == Doing::on_foot () &&
+              !logic ().m_camp.resting) {
+            logic ().m_point_dir[left_hand] = aim;
+            m_live_input.point_hand (left_hand, true);
+          }
         } else if (button == platform::PointerButton::Secondary ||
                    button == platform::PointerButton::Middle) {
           m_point.orbit_button = button;
@@ -549,8 +575,28 @@ namespace moppe {
                             (button == platform::PointerButton::Middle ||
                              m_live_input.shift_held ());
           m_point.orbiting = true;
+          if (button == platform::PointerButton::Secondary &&
+              !m_point.panning && !m_interaction.trees () &&
+              logic ().m_doing == Doing::on_foot () &&
+              !logic ().m_camp.resting) {
+            logic ().m_point_dir[right_hand] = point_hand_aim (x, y);
+            m_live_input.point_hand (right_hand, true);
+          }
         }
         return;
+      }
+      if (down && m_ready && !logic ().m_game_over && !m_opening.active () &&
+          !m_heads_up.map.open () && !overlay_open ()) {
+        if (button == platform::PointerButton::Primary) {
+          logic ().m_point_dir[left_hand].reset ();
+          m_live_input.point_hand (left_hand, true);
+          return;
+        }
+        if (button == platform::PointerButton::Secondary) {
+          logic ().m_point_dir[right_hand].reset ();
+          m_live_input.point_hand (right_hand, true);
+          return;
+        }
       }
       if (!down || button != platform::PointerButton::Secondary || !m_ready ||
           logic ().m_game_over || m_opening.active () || !m_renderer ||
@@ -1495,6 +1541,7 @@ namespace moppe {
         m_pointer_free = !pointer_free ();
         m_point.orbiting = m_point.hovering = m_point.released = false;
         m_point.cancel_route ();
+        logic ().m_point_dir = {};
         if (m_point.enabled) {
           session ().orbit.reset ();
           if (m_pointer_free) {

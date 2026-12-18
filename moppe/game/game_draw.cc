@@ -374,7 +374,11 @@ namespace moppe {
                                 actors.fleet,
                                 riders,
                                 0);
-        if (actors.walker && !helmet) {
+        const bool moon_pointing =
+          actors.walker &&
+          (actors.walker->point_hand[0] > proportion_t {} ||
+           actors.walker->point_hand[1] > proportion_t {});
+        if (actors.walker && (!helmet || moon_pointing)) {
           render_walker (
             m_world_dl,
             *actors.walker,
@@ -472,13 +476,18 @@ namespace moppe {
           WalkerPose { .position = saddle.at, .heading = saddle.forward };
         rider = sand::rider (logic ().m_sand, *k);
       }
+      const bool pointing_hand =
+        actors.walker &&
+        (actors.walker->point_hand[0] > proportion_t {} ||
+         actors.walker->point_hand[1] > proportion_t {});
       const PlayerRenderState local_player {
         .owner_slot = 0,
         .outfit = m_company.outfit,
         .avatar_style = &local_avatar,
         .vehicle_style = &m_customization.vehicle,
         .headless = !seated && (helmet || over_pan),
-        .hide_walker = !seated && ((helmet && !over_pan) || in_the_way),
+        .hide_walker =
+          !seated && ((helmet && !over_pan && !pointing_hand) || in_the_way),
         .indoors = !actors.preview_time && logic ().m_sauna.under_roof,
         .fleet = &actors.fleet,
         .riders = riders,
