@@ -143,6 +143,14 @@ namespace moppe::garden {
     }
   }
 
+  plan_position_t Bed::probe (int column, int row) const {
+    const auto a = radians_in (radians_t (angle));
+    const auto c = std::cos (a), t = std::sin (a);
+    auto x = width * ((column - 1) * .35f);
+    auto z = depth * ((row - 1) * .35f);
+    return plan (soil) + plan_displacement (x * c - z * t, x * t + z * c);
+  }
+
   bool Bed::contains (plan_position_t p) const {
     const auto a = radians_in (radians_t (angle));
     const auto c = std::cos (a), s = std::sin (a);
@@ -455,14 +463,9 @@ namespace moppe::garden {
       bed = world.bed_at (at);
     if (bed) {
       LightStudy::BedRange range { day.daylight (), {} };
-      const auto a = radians_in (radians_t (bed->angle));
-      const auto c = std::cos (a), t = std::sin (a);
-      for (int i = -1; i <= 1; ++i)
-        for (int j = -1; j <= 1; ++j) {
-          const auto x = bed->width * (i * .35f);
-          const auto z = bed->depth * (j * .35f);
-          auto point =
-            plan (bed->soil) + plan_displacement (x * c - z * t, x * t + z * c);
+      for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) {
+          auto point = bed->probe (i, j);
           auto sensor = sensor_at (s, world, point, visible, &proposals);
           const auto sun = day.at (world, sensor, visible, &proposals);
           range.least = std::min (range.least, sun);
@@ -479,10 +482,11 @@ namespace moppe::garden {
                      Visibility v,
                      meters_t step,
                      const Shade* proposals,
-                     std::stop_token cancel) {
+                     std::stop_token cancel,
+                     const Shade* previous) {
     if (step < .1f * u::m || step > 10.f * u::m)
       throw std::invalid_argument ("Invalid sun study resolution");
-    SunMap result { date, v, step, {} };
+    SunMap result { date, v, step, {}, previous && v.proposed, {}, {} };
     auto x = x_of (s.parcel.front ()), z = z_of (s.parcel.front ());
     auto x1 = x, z1 = z;
     for (const auto& p : s.parcel) {
@@ -500,15 +504,50 @@ namespace moppe::garden {
         if (s.contains (here))
           result.cells.push_back ({ sensor_at (s, shade, here, v, proposals) });
       }
+    // Sample the tops separately. A parcel cell crossing a rim must
+    // never hang off the box. These readings match the nine-point study
+    // and stay out of the parcel area totals and the regular CSV grid.
+    for (const auto& bed : shade.beds ())
+      result.beds.push_back ({ bed, true });
+    if (proposals && v.proposed)
+      for (const auto& bed : proposals->beds ())
+        result.beds.push_back ({ bed, false });
+    for (auto& b : result.beds)
+      for (int i = 0; i < 9; ++i)
+        b.readings[i].point =
+          sensor_at (s, shade, b.bed.probe (i % 3, i / 3), v, proposals);
     const SunDay day (s, date);
     std::atomic<std::size_t> next {};
     auto run = [&] {
       while (!cancel.stop_requested ()) {
         auto i = next.fetch_add (1, std::memory_order_relaxed);
-        if (i >= result.cells.size ())
+        auto count = result.cells.size ();
+        if (i >= count + 9 * result.beds.size ())
           break;
-        auto& cell = result.cells[i];
-        cell.sun = day.at (shade, cell.point, v, proposals);
+        auto& cell = i < count
+                       ? result.cells[i]
+                       : result.beds[(i - count) / 9].readings[(i - count) % 9];
+        if (!result.comparing) {
+          cell.sun = day.at (shade, cell.point, v, proposals);
+          continue;
+        }
+        const auto other = sensor_at (s, shade, plan (cell.point), v, previous);
+        cell.previous_soil = y_of (other) - sensor_height;
+        // Most pairs have the same height. Share the district ray there.
+        // A moved bed changes the soil level and needs a fresh ray.
+        if (other == cell.point) {
+          int current = 0, prior = 0;
+          for (auto d : day.rays)
+            if (shade.lit (cell.point, d, v)) {
+              current += !proposals || proposals->lit (cell.point, d, v);
+              prior += previous->lit (other, d, v);
+            }
+          cell.sun = current * step_time;
+          cell.change = (current - prior) * step_time;
+        } else {
+          cell.sun = day.at (shade, cell.point, v, proposals);
+          cell.change = cell.sun - day.at (shade, other, v, previous);
+        }
       }
     };
     {
@@ -519,22 +558,54 @@ namespace moppe::garden {
         workers.emplace_back (run);
       run ();
     }
-    if (cancel.stop_requested ())
+    if (cancel.stop_requested ()) {
       result.cells.clear ();
+      result.beds.clear ();
+    }
+    for (const auto& cell : result.cells) {
+      if (cell.sun >= 6.f * si::hour)
+        result.area.six_hours += step * step;
+      if (cell.change <= -1.f * si::hour)
+        result.area.lost += step * step;
+      if (cell.change >= 1.f * si::hour)
+        result.area.gained += step * step;
+    }
     return result;
   }
 
-  void SunMap::save (const Survey& s, const fs::path& directory) const {
+  fs::path SunMap::save (const Survey& s,
+                         const fs::path& directory,
+                         std::string_view current,
+                         std::string_view reference) const {
     fs::create_directories (directory);
-    const auto path =
-      directory / (std::string ("light-") + iso (date) +
-                   (visibility.foliage ? "-leaf" : "-bare") +
-                   (visibility.proposed ? "-plan" : "-base") +
-                   (visibility.buildings ? "" : "-no-buildings") + ".csv");
+    const auto stem = std::string ("light-") + iso (date) +
+                      (visibility.foliage ? "-leaf" : "-bare") +
+                      (visibility.proposed ? "-plan" : "-base") +
+                      (visibility.buildings ? "" : "-no-buildings") +
+                      (comparing ? "-change" : "");
+    auto path = directory / (stem + ".csv");
+    // Keep an interactive A/B export when the user switches and exports B/A.
+    if (!current.empty () || comparing)
+      for (int i = 2; fs::exists (path); ++i)
+        path = directory / (stem + "-" + std::to_string (i) + ".csv");
     std::ofstream out (path);
     out.exceptions (std::ios::badbit | std::ios::failbit);
     out << "easting_3059,northing_3059,soil_m_LAS_2000_5,sensor_m,"
-           "direct_sun_h,cell_m,date,leaves,plan\n";
+           "direct_sun_h,cell_m,date,leaves,plan";
+    if (!current.empty ())
+      out << ",layout";
+    if (comparing)
+      out << ",reference,reference_soil_m,reference_direct_sun_h,change_h";
+    out << '\n';
+    const auto label = [&] (std::string_view value) {
+      out << ",\"";
+      for (char c : value) {
+        if (c == '"')
+          out << '"';
+        out << c;
+      }
+      out << '"';
+    };
     for (const auto& c : cells) {
       out << std::fixed << std::setprecision (3)
           << s.east.numerical_value_in (u::m) + meters_value (x_of (c.point))
@@ -544,8 +615,18 @@ namespace moppe::garden {
           << ',' << meters_value (sensor_height) << ','
           << c.sun.numerical_value_in (si::hour) << ',' << meters_value (step)
           << ',' << iso (date) << ',' << visibility.foliage << ','
-          << visibility.proposed << '\n';
+          << visibility.proposed;
+      if (!current.empty ())
+        label (current);
+      if (comparing) {
+        label (reference);
+        out << ',' << meters_value (s.datum + c.previous_soil) << ','
+            << (c.sun - c.change).numerical_value_in (si::hour) << ','
+            << c.change.numerical_value_in (si::hour);
+      }
+      out << '\n';
     }
     out.close ();
+    return path;
   }
 }

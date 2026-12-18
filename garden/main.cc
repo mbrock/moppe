@@ -492,7 +492,7 @@ namespace moppe::garden {
                                        *m_inspect.at,
                                        m_view.day,
                                        m_view.visibility,
-                                       m_other ? &*m_other : nullptr);
+                                       light_reference ());
       m_scene.crops (r, m_site, m_plan, m_view);
       study (r);
       if (m_view.layer == Layer::routes)
@@ -531,7 +531,8 @@ namespace moppe::garden {
                       m_proposals,
                       m_x,
                       m_y,
-                      m_view.layer == Layer::sun && !m_map);
+                      m_map ? &*m_map : nullptr,
+                      light_reference ());
       if (!m_snapshot.empty ()) {
         r.request_screenshot (m_snapshot.string ());
         m_snapshot.clear ();
@@ -694,8 +695,15 @@ namespace moppe::garden {
     void invalidate () {
       m_inspect.light.reset ();
       m_map.reset ();
+      m_scene.clear_heat ();
       m_cancel.request_stop ();
       m_due = m_view.elapsed + .10f * u::s;
+    }
+
+    const Shade* light_reference () const {
+      if (m_other)
+        return &*m_other;
+      return m_view.difference ? &m_unplanted : nullptr;
     }
 
     void study (render::Renderer& r) {
@@ -710,21 +718,35 @@ namespace moppe::garden {
       if (!m_map && !m_job.valid () &&
           (m_view.layer == Layer::sun || m_export) && m_view.elapsed >= m_due) {
         m_cancel = {};
-        m_job = std::async (
-          std::launch::async,
-          [this,
-           token = m_cancel.get_token (),
-           v = m_view.visibility,
-           d = m_view.day,
-           plan = m_proposals] {
-            return sample_day (m_site, m_world, d, v, .5f * u::m, &plan, token);
-          });
+        std::optional<Shade> reference;
+        if (m_view.difference)
+          reference = *light_reference ();
+        m_job = std::async (std::launch::async,
+                            [this,
+                             token = m_cancel.get_token (),
+                             v = m_view.visibility,
+                             d = m_view.day,
+                             plan = m_proposals,
+                             before = std::move (reference)] {
+                              return sample_day (m_site,
+                                                 m_world,
+                                                 d,
+                                                 v,
+                                                 .5f * u::m,
+                                                 &plan,
+                                                 token,
+                                                 before ? &*before : nullptr);
+                            });
       }
       if (m_map && m_export) {
         m_export = false;
         try {
-          m_map->save (m_site, m_site.directory.parent_path () / "exports");
-          say ("Saved sun hours to exports");
+          auto file = m_map->save (
+            m_site,
+            m_site.directory.parent_path () / "exports",
+            m_view.visibility.proposed ? m_layouts.title () : "Survey",
+            m_other ? m_layouts.other_title () : "Survey");
+          say ("Saved " + file.filename ().string ());
         } catch (const std::exception& e) {
           say ("Export failed");
           std::cerr << e.what () << '\n';
@@ -739,6 +761,9 @@ namespace moppe::garden {
       try {
         m_other = Plan::read (m_site, m_layouts.previous ()).shadows (m_site);
       } catch (const std::exception& e) {
+        // The map falls back to the survey if the other file disappeared.
+        // Keep its legend and the A/B shortcut in sync with that reference.
+        m_layouts.clear_previous ();
         std::cerr << "Dārzs: cannot compare this layout. " << e.what () << '\n';
       }
     }
@@ -782,7 +807,7 @@ namespace moppe::garden {
     Inspect m_inspect;
     Scene m_scene;
     Panel m_panel;
-    Shade m_world, m_proposals;
+    Shade m_world, m_proposals, m_unplanted;
     std::optional<Shade> m_other;
     Access m_access;
     bool m_layout_dirty = true, m_origin_dirty = true;
@@ -974,6 +999,10 @@ namespace moppe::garden {
         m_pitch = m_view.pitch;
       }
       m_view.go (m_site, mode);
+      if (m_view.layer != Layer::sun && m_view.difference) {
+        m_view.difference = false;
+        invalidate ();
+      }
       if ((studying || m_view.layer == Layer::routes) && destination) {
         m_inspect.studying = studying;
         m_inspect.at = destination;
@@ -997,6 +1026,10 @@ namespace moppe::garden {
            m_view.mode != Mode::plan))
         go (Mode::plan);
       m_view.layer = layer;
+      if (layer != Layer::sun && m_view.difference) {
+        m_view.difference = false;
+        invalidate ();
+      }
       m_reset = true;
     };
     switch (action) {
@@ -1101,6 +1134,13 @@ namespace moppe::garden {
     case A::heat:
       colour (m_view.layer == Layer::sun ? Layer::terrain : Layer::sun);
       return;
+    case A::difference:
+      if (!m_view.visibility.proposed)
+        act (A::plan_visible);
+      colour (Layer::sun);
+      m_view.difference = !m_view.difference;
+      invalidate ();
+      return;
     case A::export_csv:
       m_export = true;
       if (!m_map)
@@ -1172,6 +1212,8 @@ namespace moppe::garden {
       return;
     case A::plan_visible: {
       m_view.visibility.proposed = !m_view.visibility.proposed;
+      if (!m_view.visibility.proposed)
+        m_view.difference = false;
       auto point = m_inspect.at;
       bool studying = m_inspect.studying;
       bool keep =
@@ -1522,7 +1564,7 @@ namespace moppe::garden {
       act (A::grid);
       break;
     case Key::H:
-      act (A::heat);
+      act (m_held.contains (Key::Shift) ? A::difference : A::heat);
       break;
     case Key::E:
       act (A::export_csv);

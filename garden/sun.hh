@@ -56,6 +56,7 @@ namespace moppe::garden {
     meters_t width, depth;
     degrees_t angle;
     bool contains (plan_position_t) const;
+    plan_position_t probe (int column, int row) const;
   };
 
   // Immutable once indexed. Each worker traces the exact same triangles.
@@ -161,13 +162,29 @@ namespace moppe::garden {
   struct Cell {
     position_t point;
     hours_t sun {};
+    hours_t change {};
+    meters_t previous_soil {};
+  };
+  struct SunArea {
+    square_meters_t six_hours {}, lost {}, gained {};
   };
   struct SunMap {
+    struct Soil {
+      Bed bed;
+      bool measured;
+      std::array<Cell, 9> readings {};
+    };
     Date date {};
     Visibility visibility;
     meters_t step {};
     std::vector<Cell> cells;
-    void save (const Survey&, const fs::path& directory) const;
+    bool comparing = false;
+    SunArea area;
+    std::vector<Soil> beds;
+    fs::path save (const Survey&,
+                   const fs::path& directory,
+                   std::string_view current = {},
+                   std::string_view reference = {}) const;
   };
   SunMap sample_day (const Survey&,
                      const Shade&,
@@ -175,5 +192,6 @@ namespace moppe::garden {
                      Visibility,
                      meters_t,
                      const Shade* proposals = nullptr,
-                     std::stop_token cancel = {});
+                     std::stop_token cancel = {},
+                     const Shade* previous = nullptr);
 }

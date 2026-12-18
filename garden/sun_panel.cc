@@ -1,4 +1,5 @@
 #include "paper.hh"
+#include "scene.hh"
 
 namespace moppe::garden::panel {
   namespace {
@@ -57,6 +58,94 @@ namespace moppe::garden::panel {
         p.box (x + step * i, y, (end - i) * step, height, colour (day.sky[i]));
       }
     }
+  }
+
+  void sun_key (Paper& p,
+                float x,
+                float y,
+                const SunMap* map,
+                bool change,
+                std::string reference,
+                bool compact) {
+    constexpr float width = 222;
+    p.panel (x, y, width, compact ? 81 : change ? 204 : 164);
+    p.label (x + 14,
+             y + 25,
+             !map     ? "Updating..."
+             : change ? "Change (h)"
+                      : "Sun hours",
+             15,
+             cream,
+             true);
+    p.button (x + 120,
+              y + 8,
+              90,
+              change ? "Hours" : "Change",
+              A::difference,
+              change,
+              0,
+              25);
+    for (int i = 0; i < 96; ++i) {
+      auto u = i / 95.f;
+      p.box (x + 15 + i * 2,
+             y + 40,
+             2.2f,
+             13,
+             change ? change_colour ((8.f * u - 4.f) * si::hour)
+                    : sun_colour (12.f * u * si::hour));
+    }
+    for (int i = 0; i <= 4; ++i)
+      p.label (x + 18 + i * 46,
+               y + 72,
+               change ? (i == 2 ? "0" : format ("%+d", 2 * i - 4))
+                      : format ("%d", i * 3),
+               13,
+               cream,
+               false,
+               TextAlign::Center);
+    if (compact)
+      return;
+    if (change) {
+      // Keep short names visible without clipping arbitrary UTF-8 titles.
+      auto line = "From " + reference;
+      float size = 14;
+      while (size > 11 &&
+             p.bold.measure (line, TextStyle { .size = size }) > 194)
+        --size;
+      if (p.bold.measure (line, TextStyle { .size = size }) > 194)
+        line = "From prior layout";
+      p.label (x + 14, y + 96, line, size, sage, true);
+    } else {
+      p.label (x + 14, y + 96, "0.5 m grid   /   15 min", 14, sage);
+    }
+    auto row = [&] (float dy,
+                    const char* text,
+                    square_meters_t area,
+                    DisplayColor colour) {
+      p.label (x + 14, y + dy, text, 14, cream);
+      p.label (x + 207,
+               y + dy,
+               format ("%.2f sq m", scalar_value (area / (u::m * u::m))),
+               14,
+               colour,
+               true,
+               TextAlign::Right);
+    };
+    if (map) {
+      if (change) {
+        row (116, "Lost 1 h+", map->area.lost, water_blue);
+        row (136, "Gained 1 h+", map->area.gained, sun);
+      }
+      row (change ? 156 : 116, "6 h or more", map->area.six_hours, mint);
+    }
+    p.button (x + 13,
+              y + (change ? 166 : 126),
+              196,
+              "Export CSV",
+              A::export_csv,
+              false,
+              0,
+              28);
   }
 
   void sun_panel (Paper& p,

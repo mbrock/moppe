@@ -349,6 +349,21 @@ namespace moppe::garden {
     return mix_display (ramp[i], ramp[i + 1], (u - i) * blend_weight[one]);
   }
 
+  DisplayColor change_colour (hours_t delta) {
+    // Indigo for less light, pale stone at zero, amber for more.
+    // First marks at a quarter hour so smaller losses are still visible.
+    constexpr DisplayColor ramp[] = {
+      { .075f, .136f, .38f }, { .13f, .38f, .69f }, { .30f, .64f, .81f },
+      { .55f, .76f, .84f },   { .79f, .80f, .72f }, { .93f, .80f, .46f },
+      { 1.f, .69f, .19f },    { .97f, .43f, .10f }, { .77f, .18f, .061f }
+    };
+    const auto h = delta.numerical_value_in (si::hour);
+    auto x = std::clamp (
+      4.f + std::copysign (std::sqrt (std::abs (h) * 4.f), h), 0.f, 8.f);
+    int i = std::min (7, int (x));
+    return mix_display (ramp[i], ramp[i + 1], (x - i) * blend_weight[one]);
+  }
+
   DisplayColor route_colour (meters_t distance) {
     constexpr DisplayColor ramp[] = {
       { .11f, .38f, .41f }, { .20f, .57f, .54f }, { .57f, .71f, .49f },
@@ -444,17 +459,38 @@ namespace moppe::garden {
     dl.lit (false);
     dl.fogged (false);
     dl.begin (Prim::Quads);
-    const auto h = map.step * .501f;
+    // Adjacent tiles meet at exactly the same terrain height. The bed
+    // overlays are clipped to each rotated box, above its soil.
+    const auto h = map.step * .5f;
+    const auto colour = [&] (const Cell& cell) {
+      return map.comparing ? change_colour (cell.change)
+                           : sun_colour (cell.sun);
+    };
     for (const auto& cell : map.cells) {
-      dl.color (sun_colour (cell.sun));
+      dl.color (colour (cell));
       for (auto delta : { plan_displacement (-h, -h),
                           plan_displacement (-h, h),
                           plan_displacement (h, h),
                           plan_displacement (h, -h) })
-        dl.vertex (at_height (plan (cell.point) + delta,
-                              std::max (s.level (plan (cell.point) + delta),
-                                        y_of (cell.point) - sensor_height) +
-                                .049f * u::m));
+        dl.vertex (s.on_ground (plan (cell.point) + delta, .049f * u::m));
+    }
+    for (const auto& b : map.beds) {
+      auto surface = Plant::measured (s, b.bed);
+      surface.existing = b.measured;
+      surface.width = surface.soil_width ();
+      surface.depth = surface.soil_depth ();
+      const auto corner = [&] (int i, int j) {
+        dl.vertex (at_height (surface.point (i / 3.f - .5f, j / 3.f - .5f),
+                              y_of (b.bed.soil) + .008f * u::m));
+      };
+      for (int j = 0; j < 3; ++j)
+        for (int i = 0; i < 3; ++i) {
+          dl.color (colour (b.readings[i + 3 * j]));
+          corner (i, j);
+          corner (i, j + 1);
+          corner (i + 1, j + 1);
+          corner (i + 1, j);
+        }
     }
     dl.end ();
     m_hours = r.create_mesh (dl);
@@ -668,7 +704,8 @@ namespace moppe::garden {
       }
       if (view.visibility.proposed) {
         draw (m_objects);
-        draw (m_crops);
+        if (!hours)
+          draw (m_crops);
         if (!hours && !routes) {
           draw (m_sown, palette.turf);
           if (flowering)

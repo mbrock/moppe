@@ -130,6 +130,7 @@ The same export also runs without a window.
 | `1`, `2`, `4` | North-up plan, free orbit, city district |
 | `5` | Inspect the registered 2023 Polycam scan |
 | `H`, `E` | Show daily sun hours, export the light grid to CSV |
+| Shift + H | Compare daily sun with the previous layout or the surveyed garden |
 | `Z`, `U` | Compare walking routes or open the water panel |
 | `Space` | Play or pause the daylight clock |
 | Left, right | Step 15 minutes, or an hour with Shift |
@@ -210,10 +211,23 @@ Only the design is saved. The next visit begins with the supply off.
 
 The daily total counts unobstructed rays at the middle of each 15-minute
 interval. The grid spacing is 0.5 m. Both the cursor and the export use a
-point 15 cm above the terrain or raised soil. Inspecting a proposal samples
-above the object and excludes its own geometry. The coloured overlay shares
-the walking camera and the plan. To check a change, toggle the proposed
-layout and compare the same point on the same date.
+point 15 cm above the terrain or raised soil. Selecting a taller object in
+the editor gives a separate reading above its top, excluding its own
+geometry. The coloured overlay shares the walking camera and the plan.
+
+Click **Change** on the sun legend or use Shift+H. Blue means the current
+layout loses sun, amber means it gains sun and pale ground stays the same.
+The scale saturates at four hours either way. The area figures count cells
+losing or gaining at least one hour, plus all cells receiving at least six
+hours in the active design. The grid covers the whole parcel, including
+hard surfaces. Each cell represents 0.25 square metres.
+
+The reference is the previous layout, or the surveyed site when no other
+layout has been opened. Use Shift+J to reverse the comparison. The date,
+leaf cover and neighbouring buildings stay the same. A raised bed in
+one layout changes the sensor height at that map point. The CSV keeps
+both readings, both soil levels and the signed change. Interactive exports
+get numbered filenames when the file already exists.
 
 Right-click and choose **Inspect sun**, or click **Year** on a pinned
 reading, to study the soil through the year. Each row samples the 21st

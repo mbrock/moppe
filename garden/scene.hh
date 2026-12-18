@@ -5,12 +5,16 @@
 namespace moppe::garden {
   class Gardener;
   DisplayColor sun_colour (hours_t);
+  DisplayColor change_colour (hours_t);
   DisplayColor route_colour (meters_t);
 
   class Scene {
   public:
     void load (render::Renderer&, Survey&, Shade&);
     void heat (render::Renderer&, const Survey&, const SunMap&);
+    void clear_heat () {
+      m_hours.reset ();
+    }
     void access (render::Renderer&, const Survey&, const Access&);
     void update (render::Renderer&, const Survey&, const Plan&);
     void crops (render::Renderer&, const Survey&, const Plan&, const View&);

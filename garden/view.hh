@@ -27,6 +27,7 @@ namespace moppe::garden {
     bool labels = true, hide_trees = false, boundary = true;
     bool gardener = true;
     bool mature_crops = false;
+    bool difference = false;
     bool water = false;
     Start departure;
     int visits = 1;

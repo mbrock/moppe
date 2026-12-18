@@ -742,6 +742,66 @@ namespace moppe::garden {
       MOPPE_CHECK (rejected);
     }
 
+    MOPPE_TEST (garden_change_map_matches_each_layout_and_the_year_panel) {
+      auto s = fixture ();
+      const auto date = date_from ("2026-06-21");
+      const auto corner = plan_position (1.25f, -.75f);
+      auto bed = Plant::make (Kind::bed, corner);
+      auto tree = Plant::make (Kind::fruit, plan_position (.25f, 1.25f));
+      Shade world;
+      world.index ();
+      auto a = Plan { { bed } }.shadows (s);
+      auto b = Plan { { tree } }.shadows (s);
+      auto from_a = sample_day (s, world, date, {}, .5f * m, &b, {}, &a);
+      auto from_b = sample_day (s, world, date, {}, .5f * m, &a, {}, &b);
+      auto first = sample_day (s, world, date, {}, .5f * m, &a);
+      auto second = sample_day (s, world, date, {}, .5f * m, &b);
+      MOPPE_CHECK (from_a.comparing && !first.comparing);
+      MOPPE_CHECK (from_a.cells.size () == 3200);
+      MOPPE_CHECK (from_a.area.lost > square_meters_t {});
+      MOPPE_CHECK (from_a.area.lost == from_b.area.gained);
+      MOPPE_CHECK (from_a.area.gained == from_b.area.lost);
+      MOPPE_CHECK (from_a.area.six_hours == second.area.six_hours);
+      MOPPE_CHECK (from_a.beds.empty () && from_b.beds.size () == 1);
+      auto& samples = from_b.beds.front ().readings;
+      auto range = study_light (s, world, a, corner, date, {}, &b);
+      MOPPE_CHECK (range.bed.has_value ());
+      MOPPE_CHECK (samples[4].change == range.change->today);
+      for (const auto& sample : samples)
+        MOPPE_CHECK (sample.sun >= range.bed->least &&
+                     sample.sun <= range.bed->most);
+      bool checked = false;
+      for (std::size_t i = 0; i < first.cells.size (); ++i) {
+        const auto& c = from_a.cells[i];
+        MOPPE_CHECK (c.sun == second.cells[i].sun);
+        MOPPE_CHECK (c.change == c.sun - first.cells[i].sun);
+        MOPPE_CHECK (c.change == -from_b.cells[i].change);
+        if (plan (c.point) == corner) {
+          const auto light = study_light (s, world, b, corner, date, {}, &a);
+          MOPPE_CHECK (light.change && light.change->today == c.change);
+          MOPPE_CHECK_NEAR (
+            meters_value (c.previous_soil - bed.height), 0.f, .001f);
+          checked = true;
+        }
+      }
+      MOPPE_CHECK (checked);
+      std::stop_source stop;
+      stop.request_stop ();
+      auto partial =
+        sample_day (s, world, date, {}, .5f * m, &a, stop.get_token (), &b);
+      MOPPE_CHECK (partial.cells.empty () && partial.beds.empty ());
+      ScratchLayouts files;
+      auto path = from_a.save (s, files.directory, "Crown, 4 m", "A \"bed\"");
+      auto reverse = from_b.save (s, files.directory, "Bed", "Crown");
+      MOPPE_CHECK (path != reverse);
+      std::ifstream in (path);
+      std::string header, row;
+      std::getline (in, header);
+      std::getline (in, row);
+      MOPPE_CHECK (header.ends_with ("reference_direct_sun_h,change_h"));
+      MOPPE_CHECK (row.contains ("\"Crown, 4 m\",\"A \"\"bed\"\"\""));
+    }
+
     MOPPE_TEST (garden_surveyed_soil_sits_on_the_actual_top_faces) {
       auto path = environment ("MOPPE_GARDEN_TEST_SITE");
       auto s = path ? Survey::load (path) : fixture ();

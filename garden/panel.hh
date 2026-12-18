@@ -31,6 +31,7 @@ namespace moppe::garden {
     terrain,
     choose_drone,
     heat,
+    difference,
     export_csv,
     grid,
     trees,
@@ -107,7 +108,8 @@ namespace moppe::garden {
                const Shade& proposals,
                float mx,
                float my,
-               bool studying);
+               const SunMap*,
+               const Shade* previous);
 
   private:
     std::unique_ptr<render::Font> m_font, m_bold;

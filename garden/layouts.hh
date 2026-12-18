@@ -34,6 +34,9 @@ namespace moppe::garden {
     const fs::path& previous () const {
       return m_previous;
     }
+    void clear_previous () {
+      m_previous.clear ();
+    }
     bool unsaved () const {
       return m_unsaved;
     }

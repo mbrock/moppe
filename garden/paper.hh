@@ -173,6 +173,13 @@ namespace moppe::garden::panel {
                      const LayoutMenu&,
                      float width,
                      float height);
+  void sun_key (Paper&,
+                float,
+                float,
+                const SunMap*,
+                bool,
+                std::string reference,
+                bool compact);
   void sun_panel (Paper&,
                   const Frame&,
                   const View&,

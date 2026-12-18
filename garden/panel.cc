@@ -248,7 +248,8 @@ namespace moppe::garden {
                     const Shade& proposals,
                     float mx,
                     float my,
-                    bool studying) {
+                    const SunMap* map,
+                    const Shade* previous) {
     using namespace render;
     const auto scale =
       std::min ({ 1.15f, frame.width / 1140.f, frame.height / 704.f });
@@ -290,6 +291,10 @@ namespace moppe::garden {
     const bool plumbed = s.yard.water.installed () && !scan && !high;
     const bool water = view.water && plumbed;
     const bool heat = view.layer == Layer::sun;
+    const auto reference = previous && !layouts.previous ().empty ()
+                             ? layouts.other_title ()
+                           : previous ? std::string ("Survey")
+                                      : std::string {};
     const bool routes = view.layer == Layer::routes;
     const bool photo =
       view.layer == Layer::aerial || view.layer == Layer::drone;
@@ -383,24 +388,8 @@ namespace moppe::garden {
       p.button (x + 185, 25, 70, "Plan", A::plan, false, 0, 34);
       p.button (x + 259, 25, 104, "Sun hours", A::heat, heat, 0, 34);
       p.button (x + 367, 25, 37, "?", A::help, view.help, 0, 34);
-      if (heat && !water) {
-        p.panel (18, 90, 215, 82);
-        tag (33, 113, studying ? "UPDATING  /  HOURS" : "DIRECT SUN  /  HOURS");
-        for (int i = 0; i < 93; ++i)
-          p.box (33 + i * 2,
-                 125,
-                 2.2f,
-                 13,
-                 sun_colour ((i / 92.f) * 12.f * si::hour));
-        for (int i = 0; i <= 4; ++i)
-          p.label (34 + i * 45,
-                   158,
-                   format ("%d", i * 3),
-                   13,
-                   cream,
-                   false,
-                   TextAlign::Center);
-      }
+      if (heat && !water)
+        sun_key (p, 18, 90, map, view.difference, reference, false);
     } else {
       p.panel (18, 18, plumbed ? 294 : 222, 64);
       p.label (34, 66, s.name, 21, cream, true);
@@ -484,47 +473,31 @@ namespace moppe::garden {
               A::plan_visible,
               view.visibility.proposed);
 
-        p.panel (18, 311, 222, 264);
-        tag (34, 335, "ADD TO PLAN");
-        for (int i = 0; i < int (std::size (kinds)); ++i)
-          p.button (29 + 102 * (i % 2),
-                    346 + 34 * (i / 2),
-                    98,
-                    name (kinds[i]),
-                    A::plant,
-                    inspect.planting == kinds[i],
-                    i);
-        p.button (131, 482, 98, "Clear tool", A::deselect);
-        p.box (30, 523, 197, 1, sea);
-        p.button (29, 534, 98, "Undo", A::back);
-        p.button (131, 534, 98, "Redo", A::forward);
-        if (heat && !inspect.light) {
-          auto x = w - 233;
-          const bool compact = inspect.selected && top_of_editor (h) < 246;
-          p.panel (x, 94, 215, compact ? 78 : 142);
-          tag (x + 15, 119, "DIRECT SUN    /    HOURS");
-          for (int i = 0; i < 93; ++i)
-            p.box (x + 15 + i * 2,
-                   131,
-                   2.2f,
-                   13,
-                   sun_colour ((i / 92.f) * 12.f * si::hour));
-          for (int i = 0; i <= 4; ++i)
-            p.label (x + 16 + i * 45,
-                     164,
-                     format ("%d", i * 3),
-                     13,
-                     cream,
-                     false,
-                     TextAlign::Center);
-          if (!compact) {
-            p.label (x + 15,
-                     183,
-                     studying ? "Updating..." : "0.5 m grid   /   15 min",
-                     13,
-                     sage);
-            p.button (x + 13, 194, 189, "Export CSV", A::export_csv);
-          }
+        if (heat && inspect.light) {
+          sun_key (p, 18, 311, map, view.difference, reference, false);
+        } else {
+          p.panel (18, 311, 222, 264);
+          tag (34, 335, "ADD TO PLAN");
+          for (int i = 0; i < int (std::size (kinds)); ++i)
+            p.button (29 + 102 * (i % 2),
+                      346 + 34 * (i / 2),
+                      98,
+                      name (kinds[i]),
+                      A::plant,
+                      inspect.planting == kinds[i],
+                      i);
+          p.button (131, 482, 98, "Clear tool", A::deselect);
+          p.box (30, 523, 197, 1, sea);
+          p.button (29, 534, 98, "Undo", A::back);
+          p.button (131, 534, 98, "Redo", A::forward);
+          if (heat)
+            sun_key (p,
+                     w - 240,
+                     94,
+                     map,
+                     view.difference,
+                     reference,
+                     inspect.selected && top_of_editor (h) < 306);
         }
         if (photo && !inspect.light) {
           float x = w - 233;
@@ -672,16 +645,15 @@ namespace moppe::garden {
     }
 
     if (inspect.light && !scan)
-      sun_panel (
-        p, frame, view, *inspect.light, layouts.other_title (), w, top);
+      sun_panel (p, frame, view, *inspect.light, reference, w, top);
     else if (inspect.at && !scan && !inspect.menu &&
              (!walking || inspect.pinned || inspect.measuring ||
               (heat && !inspect.moving_to))) {
       auto at = *inspect.at;
       const auto* selected =
         inspect.selected ? &plan.items[*inspect.selected] : nullptr;
-      const bool above =
-        selected && selected->kind != Kind::bed && !selected->walkable ();
+      const bool above = !view.difference && selected &&
+                         selected->kind != Kind::bed && !selected->walkable ();
       const auto sensor =
         above ? s.on_ground (at, sensor_height + selected->height)
               : sensor_at (s, world, at, view.visibility, &proposals);
@@ -748,6 +720,16 @@ namespace moppe::garden {
                          scalar_value (depth / (.001f * u::m))),
                  14,
                  water_blue,
+                 true);
+      } else if (view.difference && previous && !inspect.start) {
+        const auto there = sensor_at (s, world, at, view.visibility, previous);
+        const auto before = day.at (world, there, view.visibility, previous);
+        const auto delta = exposure - before;
+        p.label (x + 15,
+                 y + 129,
+                 format ("Change here    %+.2f h", hours (delta)),
+                 14,
+                 delta < hours_t {} ? water_blue : sun,
                  true);
       } else if (selected && selected->kind == Kind::bed &&
                  !selected->existing) {
@@ -1080,7 +1062,7 @@ namespace moppe::garden {
       row ("Tab   F5   I", "Hide panel, save picture, help");
       p.label (x + 23,
                y + 506,
-               "Shift L    Layouts       Shift J    Compare the last two",
+               "Shift L   Layouts     Shift J   Swap     Shift H   Sun change",
                14,
                mint);
     }
