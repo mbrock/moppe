@@ -174,11 +174,11 @@ namespace moppe::garden::panel {
       p.button (472, 29, 58, "A / B", A::layout_swap, false, 0, 38);
   }
 
-  void layout_tag (Paper& p, const Layouts& layouts, float nav) {
+  void layout_tag (Paper& p, const Layouts& layouts, float nav, float width) {
     p.label (34,
-             40,
+             37,
              layouts.unsaved () ? "UNSAVED"
-                                : fit (p, layouts.title (), 118, 13),
+                                : fit (p, layouts.title (), width - 32, 13),
              13,
              layouts.unsaved () ? danger : mint,
              true);

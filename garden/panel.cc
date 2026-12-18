@@ -394,14 +394,15 @@ namespace moppe::garden {
       if (heat && !water)
         sun_key (p, 18, 90, map, view.difference, reference, false);
     } else {
-      p.panel (18, 18, plumbed ? 294 : 222, 64);
+      const float header = plumbed ? 294 : 222;
+      p.panel (18, 18, header, 64);
       p.label (34, 66, s.name, 21, cream, true);
       if (plumbed)
-        p.button (168, 34, 62, "Water", A::water, water, 0, 33);
+        p.button (168, 43, 62, "Water", A::water, water, 0, 33);
       p.button (
-        plumbed ? 234 : 161, 34, 70, "Layouts", A::layouts, false, 0, 33);
+        plumbed ? 234 : 161, 43, 70, "Layouts", A::layouts, false, 0, 33);
       float nav = .5f * w - 247;
-      layout_tag (p, layouts, nav);
+      layout_tag (p, layouts, nav, header);
       p.panel (nav, 18, 494, 52);
       for (int i = 0; i < 6; ++i) {
         constexpr std::string_view modes[] { "Garden",    "Plan",     "Orbit",
