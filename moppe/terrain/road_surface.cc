@@ -1076,6 +1076,12 @@ namespace moppe::terrain {
     // Keep in step with road-nearest in terrain.lisp.
     meters_t best_rank = std::numeric_limits<float>::infinity () * u::m;
     meters_t nearest_road = best_rank;
+    // A metre-wide tread can cross another at a very different grade.
+    // Keep ownership and direction, but fit one continuous walking
+    // surface to the nearby arms. See bench-level in terrain.lisp.
+    constexpr auto junction = 3.75f * u::m;
+    meters_t bench_sum {};
+    scale_factor_t bench_weights {};
     for (std::uint32_t k = 0; k < count; ++k) {
       const std::uint32_t s = m_index[offset + k];
       const auto& [ax, az, bx, bz] = m_rows[rows_per_segment * s];
@@ -1133,56 +1139,69 @@ namespace moppe::terrain {
       const meters_t rank = distance + (road ? 0.0f : 7.0f) * u::m - priority;
       if (road)
         nearest_road = std::min (nearest_road, rank);
-      if (!(rank < best_rank))
+      const bool wins = rank < best_rank;
+      if (!wins && (road || distance >= junction))
         continue;
-      best_rank = rank;
+      RoadSample sample;
       const float length = std::sqrt (length2.numerical_value_in (u::m * u::m));
       const float way_x = length > 0.0f ? dx / length : 1.0f;
       const float way_z = length > 0.0f ? dz / length : 0.0f;
-      best.found = true;
-      best.segment = s;
-      best.kind = road ? Road::Kind::Road : Road::Kind::Footpath;
-      best.bridge = kind == 2.0f;
-      best.paved = kind == 3.0f;
-      best.half_width = seg_hw > 0.0f ? seg_hw * u::m : m_formation.half_width;
-      best.shoulder =
-        seg_sh > 0.0f || best.bridge ? seg_sh * u::m : m_formation.shoulder;
-      best.tier = kind == 5.0f                      ? WayTier::FaintPath
-                  : kind == 1.0f                    ? WayTier::Trail
-                  : kind == 4.0f                    ? WayTier::ForestTrack
-                  : kind == 2.0f                    ? deck_tier (s)
-                  : (kind == 3.0f && seg_hw > 3.5f) ? WayTier::Highway
-                                                    : WayTier::CountryRoad;
-      best.direction = plan_unit_direction (Vec2 (way_x, way_z));
+      sample.found = true;
+      sample.segment = s;
+      sample.kind = road ? Road::Kind::Road : Road::Kind::Footpath;
+      sample.bridge = kind == 2.0f;
+      sample.paved = kind == 3.0f;
+      sample.half_width =
+        seg_hw > 0.0f ? seg_hw * u::m : m_formation.half_width;
+      sample.shoulder =
+        seg_sh > 0.0f || sample.bridge ? seg_sh * u::m : m_formation.shoulder;
+      sample.tier = kind == 5.0f                      ? WayTier::FaintPath
+                    : kind == 1.0f                    ? WayTier::Trail
+                    : kind == 4.0f                    ? WayTier::ForestTrack
+                    : kind == 2.0f                    ? deck_tier (s)
+                    : (kind == 3.0f && seg_hw > 3.5f) ? WayTier::Highway
+                                                      : WayTier::CountryRoad;
+      sample.direction = plan_unit_direction (Vec2 (way_x, way_z));
       // Past the segment's end the distance is from the end: a road
       // ends rounded where it ends, and no further on.
-      best.across = std::copysign (meters_value (distance),
-                                   lateral.numerical_value_in (u::m * u::m)) *
-                    u::m;
+      sample.across = std::copysign (meters_value (distance),
+                                     lateral.numerical_value_in (u::m * u::m)) *
+                      u::m;
       const auto on = (px * way_x + pz * way_z) * u::m;
       const auto side = (way_x * pz - way_z * px) * u::m;
       const auto run = length * u::m;
       const RoadBend bend { bend_a * grade[one], bend_b * grade[one] };
       const auto share =
         road && bend.rounded (run)
-          ? bend.station (best, on, side, run).numerical_value_in (one)
+          ? bend.station (sample, on, side, run).numerical_value_in (one)
           : mitred (on, side, run, bend_a, bend_b);
-      best.along = (along_a + share * length) * u::m;
-      best.centre = surface_elevation_point ((ha + (hb - ha) * share) * u::m);
-      best.grade = (length > 0.0f ? (hb - ha) / length : 0.0f) * grade[one];
+      sample.along = (along_a + share * length) * u::m;
+      sample.centre = surface_elevation_point ((ha + (hb - ha) * share) * u::m);
+      sample.grade = (length > 0.0f ? (hb - ha) / length : 0.0f) * grade[one];
       const auto slopes =
         road
           ? 0u
           : m_index[2 * m_buckets_x * m_buckets_z + words_per_segment * s + 2];
-      best.benched = slopes != 0;
+      sample.benched = slopes != 0;
       if (slopes) {
         const auto tilt =
           (std::lerp (float (slopes & 65535), float (slopes >> 16), share) -
            32768.f) /
           32767.f;
-        best.bench_height =
-          best.centre +
-          tilt * std::clamp (best.across, -best.half_width, best.half_width);
+        sample.bench_height =
+          sample.centre + tilt * std::clamp (sample.across,
+                                             -sample.half_width,
+                                             sample.half_width);
+      }
+      if (sample.benched && distance < junction) {
+        const auto fall = 1.f - road_smoothstep ({}, junction, distance);
+        const auto w = fall * fall;
+        bench_sum += meters_t (sample.bench_height.delta_from_zero ()) * w;
+        bench_weights += w * scale_factor[one];
+      }
+      if (wins) {
+        best = sample;
+        best_rank = rank;
       }
     }
     if (best.found) {
@@ -1198,8 +1217,13 @@ namespace moppe::terrain {
           best.paved = link == deck_paved;
         else if (link)
           apply_apron (best, here, link);
-      } else if (best.benched)
+      } else if (best.benched) {
         best.bench_clearance = std::min (best.to_end, nearest_road - best_rank);
+        if (abs (best.across) < junction &&
+            bench_weights > .0001f * scale_factor[one])
+          best.bench_height = surface_elevation_point (
+            bench_sum / bench_weights.numerical_value_in (one));
+      }
     }
     return best;
   }
@@ -1246,8 +1270,9 @@ namespace moppe::terrain {
     // A diagonal footpath can leave a track's verge well past the end
     // of the survey. Ease the bench out of that very triangle instead of
     // stepping straight from its bank to the full cross-section.
+    const auto toe = tread + (sample.benched ? 1.6f : 1.f) * blend;
     const float weight =
-      (1.f - road_smoothstep (tread, tread + blend, d)) *
+      (1.f - road_smoothstep (tread, toe, d)) *
       (sample.benched ? road_smoothstep ({}, blend, sample.bench_clearance)
                       : 1.f);
     return field + (road - field) * weight;

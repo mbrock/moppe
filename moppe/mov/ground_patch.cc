@@ -223,8 +223,9 @@ namespace moppe::mov {
       };
       if (road.bridge)
         return under_deck (field);
-      const auto weight = hold (
-        tread, tread + std::max (terrain::RoadSurface::blend, 1.45f * cell));
+      const auto toe =
+        terrain::RoadSurface::blend * (road.benched ? 1.6f : 1.f);
+      const auto weight = hold (tread, tread + std::max (toe, 1.45f * cell));
       // Every formed tread has a batter. Ease the cut out at a free
       // end, where no ribbon covers the soil beyond the last mitre.
       const auto covered = band (meters_t {}, cell, road.to_end);

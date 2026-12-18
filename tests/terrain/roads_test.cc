@@ -1339,6 +1339,39 @@ MOPPE_TEST (shared_hikes_leave_one_bench_and_keep_real_forks) {
   MOPPE_CHECK (consolidate_trails (network, square (500.f)) == network);
 }
 
+MOPPE_TEST (two_benches_cross_without_a_step_along_their_bisector) {
+  const auto bench = [] (plan_position_t a, plan_position_t b, float h) {
+    Road road { .kind = Road::Kind::Footpath,
+                .points = { a, b },
+                .heights = { elevation (h), elevation (h) },
+                .tier = WayTier::Trail };
+    road.outslope.resize (2);
+    return road;
+  };
+  // Two independently graded arms meet on the map seam. Neither may
+  // hand the rider a two-metre cliff at a change of nearest segment.
+  RoadNetwork network;
+  network.roads = {
+    bench (plan_position (470.f, 80.f), plan_position (530.f, 80.f), 21.f),
+    bench (plan_position (0.f, 30.f), plan_position (0.f, 130.f), 19.f)
+  };
+  for (int order = 0; order < 2; ++order) {
+    const RoadSurface surface (network, square (500.f));
+    MOPPE_CHECK_NEAR (ground_at (surface, 0.f, 80.f, 10.f), 20.f, .001f);
+    MOPPE_CHECK_NEAR (ground_at (surface, 5.f, 80.f, 10.f), 21.f, .001f);
+    MOPPE_CHECK_NEAR (ground_at (surface, 0.f, 75.f, 10.f), 19.f, .001f);
+    for (const float side : { 1.f, -1.f }) {
+      auto last = ground_at (surface, 0.f, 81.f, 10.f);
+      for (int i = 1; i <= 80; ++i) {
+        const auto now = ground_at (surface, side * .05f * i, 81.f, 10.f);
+        MOPPE_CHECK (std::abs (now - last) < .08f);
+        last = now;
+      }
+    }
+    std::ranges::reverse (network.roads);
+  }
+}
+
 MOPPE_TEST (overlapping_tracks_keep_pavement_and_bridge_decks) {
   Road track { .kind = Road::Kind::Road, .tier = WayTier::ForestTrack };
   track.points = { plan_position (180.0f, 102.0f),

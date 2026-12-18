@@ -1008,7 +1008,8 @@ namespace moppe::nhal::world {
         (shape[2] > 0 ? shape[2] : m_road_setup.half_width) * u::m;
       const meters_t shoulder =
         (shape[3] > 0 ? shape[3] : m_road_setup.shoulder) * u::m;
-      const meters_t batter = std::max (0.35f, m_road_setup.blend) * u::m;
+      const meters_t batter =
+        (kind == 1 || kind == 5 ? 1.6f : 1.f) * m_road_setup.blend * u::m;
       const meters_t pad =
         2.f * (width + shoulder + batter + 0.30f * u::m) + 0.5f * u::m;
       if (view.admits (dx,

@@ -51,3 +51,13 @@ both ends land on stations of an earlier trail of the same tier. Check
 both lines at every station along their shared run. A separate detour,
 a bridge or a spur that needs its own junction keeps its own tread.
 Loading an existing survey makes the same choice as a fresh world.
+
+At a real crossing the nearest line still owns the directions and the
+paint. Fit the walking height to all benched segments within 3.75 m.
+Each contributes its local outsloped height with the square of a smooth
+falloff to zero. This removes the height jump along the bisector of two
+independently graded paths. Six intervals spread each outer edge across
+2.4 m of bank, meeting the same near triangles the rider stands on.
+Where a carriageway takes over, taper the path into the road bank over
+the last 1.5 m of clearance. Near a crossing both the ground contact and
+the rendered sections use these weights.

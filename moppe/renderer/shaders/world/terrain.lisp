@@ -375,7 +375,7 @@
 (define-shader-abstraction road-nearest (segments index xz want)
   `(road-search ,segments ,index ,xz ,want nil))
 
-(define-shader-abstraction road-search (segments index xz want cutting)
+(define-shader-abstraction road-search (segments index xz want mode)
   `(let* ((road-period (* (swizzle size :xy)
                           (vec2 (swizzle scale :x) (swizzle scale :z))))
           (road-p (- ,xz (* road-period (floor (/ ,xz road-period)))))
@@ -395,7 +395,9 @@
                           (min (buffer-element ,index (+ road-slot (uint 1)))
                                (uint 64))
                           (uint 0))))
-     (counted-fold (k road-count best (vec4 1.0e6 1.0e6 0.0 -1.0))
+     (counted-fold (k road-count best ,(if (eq mode :bench)
+                                          '(vec2 0.0 0.0)
+                                          '(vec4 1.0e6 1.0e6 0.0 -1.0)))
        (let* ((s (buffer-element ,index (+ road-offset k)))
               (ends (buffer-element ,segments (* s (uint 3))))
               (more (buffer-element ,segments (+ (* s (uint 3)) (uint 1))))
@@ -433,7 +435,27 @@
                         (if (= kind 2.0) 24.0 12.0) 0.0))))
               (rank (if (> dist 11.5) 1.0e6
                         (- (+ dist (* 7.0 is-path)) priority))))
-         ,(if cutting
+         ,(cond
+            ((eq mode :bench)
+             ;; Accumulate the profiles of all arms of a walking junction,
+             ;; regardless of which one won the paint or direction query.
+             `(if (and (> is-path 0.5) (< dist 3.75))
+                  (let* ((shape (buffer-element ,segments (+ (* s (uint 3)) (uint 2))))
+                         (slopes (buffer-element ,index (+ (road-data s) (uint 2))))
+                         (len (sqrt (max len2 1.0e-6)))
+                         (side (/ (- (* (swizzle dir :x) (swizzle pa :y))
+                                     (* (swizzle dir :y) (swizzle pa :x))) len))
+                         (t0 (road-mitred (/ lon len) side len (swizzle shape :xy)))
+                         (tilt (apron-pair slopes))
+                         (fall (- 1.0 (smoothstep 0.0 3.75 dist)))
+                         (w (if (> slopes (uint 0)) (* fall fall) 0.0))
+                         (h (+ (mix (swizzle more :x) (swizzle more :y) t0)
+                               (* (mix (swizzle tilt :x) (swizzle tilt :y) t0)
+                                  (min dist (swizzle shape :z))
+                                  (- (* 2.0 (step 0.0 side)) 1.0)))))
+                    (+ best (* w (vec2 h 1.0))))
+                  best))
+            (mode
               `(let* ((deck
                         (only-where (and (= kind 2.0) (<= dist 11.5))
                             (swizzle best :yz)
@@ -458,7 +480,8 @@
                                                   (swizzle more :y) at-t))
                                 (swizzle best :yz))))))
                  (vec4 (min rank (swizzle best :x)) deck
-                       (if (< rank (swizzle best :x)) (float s) (swizzle best :w))))
+                       (if (< rank (swizzle best :x)) (float s) (swizzle best :w)))))
+            (t
               ;; The walking bench must fade into the bank where a
               ;; carriageway takes over. Keep its competing rank in Y.
               '(vec4 (min rank (swizzle best :x))
@@ -466,7 +489,7 @@
                          (min rank (swizzle best :y)))
                      0.0
                      (if (< rank (swizzle best :x)) (float s)
-                         (swizzle best :w))))))))
+                         (swizzle best :w)))))))))
 
 (define-shader-struct road-point
   (found :float)                   ; 1 on a road or footpath's reach, else 0;
@@ -588,6 +611,17 @@
       :slope (+ (* rp-unit (lit-grade ,index rp-s rp-have rp-share
                                     rp-length rp-grade))
                 (* rp-left (if (> rp-banks (uint 0)) rp-tilt rp-camber))))))
+
+;;; A footpath is narrower than one terrain triangle on large maps. Two
+;;; separately sloped benches may differ by metres at the boundary between
+;;; them. Both ribbons must choose exactly the same height at the same XZ.
+;;; This second pass is only for vertices on a nearby surveyed bench.
+(define-shader-abstraction bench-level (xz road)
+  `(let* ((sum (road-search road-segments road-index ,xz
+                            (< (abs (road-point-across ,road)) 3.75) :bench)))
+     (if (> (swizzle sum :y) 0.0001)
+         (/ (swizzle sum :x) (swizzle sum :y))
+         (road-point-bench-height ,road))))
 
 ;;; The crowned tread's height at a road point.
 (define-shader-function road-tread-height (centre across shape)
@@ -813,7 +847,8 @@
                 ;; macro worlds (e.g. 80 km, 4.88 m near-field spacing) ramp smoothly
                 ;; up to the road shoulder instead of forming knife-edge walls.
                 (vertex-road-shape (vec4 (swizzle seg-shape :xyz)
-                                         (max (swizzle seg-shape :w)
+                                         (max (* (swizzle seg-shape :w)
+                                                 (mix 1.0 1.6 (road-point-bench road)))
                                               (* 1.45 stride (swizzle scale :x)))))
                 (road-weight (road-hold (road-point-found road)
                                         (- (road-point-footpath road) (road-point-bench road))
@@ -863,7 +898,7 @@
                                  road-weight))
                 (own-height (if (> (road-point-bench road) 0.5)
                                 (mix field-height
-                                     (/ (- (road-point-bench-height road)
+                                     (/ (- (bench-level ground-xz road)
                                            (* near-bed bed-cut)) (swizzle scale :y))
                                      road-weight)
                                 bed-height))
@@ -2990,8 +3025,11 @@
                        `(let* ((face (cross3 (derivative-x local-position)
                                              (derivative-y local-position))))
                           (if (< (swizzle run-info :w) 0.0)
-                              (normalize (if (< (swizzle face :y) 0.0)
-                                             (* -1.0 face) face))
+                              (normalize
+                                (mix (dry-ground-normal ,dry)
+                                     (normalize (if (< (swizzle face :y) 0.0)
+                                                    (* -1.0 face) face))
+                                     0.62))
                               (dry-ground-normal ,dry)))
                        `(dry-ground-normal ,dry)))
           (field-albedo (max (dry-ground-path-ground ,dry) (vec3 0.0 0.0 0.0)))
@@ -4010,20 +4048,25 @@
          (segment-info (buffer-element road-segments (+ base (uint 1))))
          (on-deck (= (swizzle segment-info :w) 2.0))
          (road-kind (swizzle inst :w))
+         (path (or (= road-kind 1.0) (= road-kind 5.0)))
          ;; Reserve one interval for the asphalt face, four for the
          ;; shoulder, and three to seat the batter through the field mesh.
          (bevel (clamp (- station top-end) 0.0 1.0))
          (shoulder-t (clamp (/ (- station top-end 1.0) 4.0) 0.0 1.0))
-         (batter-t (if on-deck 0.0 (clamp (- station top-end 5.0) 0.0 3.0)))
+         ;; A benched trail has no kerb. Give the bank six columns and
+         ;; spread its toe over 2.4 m, enough for a coarse hillside.
+         (steps (if path 6.0 3.0))
+         (tread-end (- half-columns steps))
+         (batter-t (if on-deck 0.0 (clamp (/ (- station tread-end) steps) 0.0 1.0)))
          (blend (swizzle road-shape :w))
-         (batter-out (* blend (/ batter-t 3.0)))
+         (batter-out (* blend (if path 1.6 1.0) batter-t))
          (paved-across (+ (* (min (/ station top-end) 1.0) (- inst-half 0.055))
                           (* bevel 0.11) (* shoulder-t (- inst-shoulder 0.055))
                           batter-out))
          ;; A narrow track needs the same closure into the hillside as
          ;; an asphalt lane. A bridge alone ends square at its parapet.
          (gravel-across (+ (* inst-span
-                              (min 1.0 (/ station (- half-columns 3.0))))
+                              (min 1.0 (/ station tread-end)))
                            batter-out))
          (across (* (- (* 2.0 (step 0.0 side)) 1.0)
                     (if (= road-kind 3.0) paved-across
@@ -4064,7 +4107,7 @@
                                         road-across seg-shape) relief))
          (junction (road-apron xz found road section nil))
          (bench (road-point-bench road))
-         (tread (if (> bench 0.5) (road-point-bench-height road)
+         (tread (if (> bench 0.5) (bench-level xz road)
                     (+ section (swizzle junction :x))))
          ;; Use the winning section even where a path crosses a track.
          ;; Beyond the winning shoulder, blend into its actual triangle
@@ -4080,7 +4123,8 @@
                       (gap (- (swizzle found :y) (swizzle found :x))))
                  (smoothstep 0.0 blend (min gap to-end)))
                1.0))
-         (hold (* support (- 1.0 (smoothstep 0.0 blend out))))
+         (toe (* blend (mix 1.0 1.6 bench)))
+         (hold (* support (- 1.0 (smoothstep 0.0 toe out))))
          (seated
            (if (and (not on-deck) (< hold 0.9999))
                (let* ((bank (ribbon-bank-height xz ,refined)))
