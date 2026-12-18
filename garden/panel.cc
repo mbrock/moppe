@@ -15,6 +15,123 @@ namespace moppe::garden {
       return height - 106 - 160 - 261;
     }
 
+    void route_panel (Paper& p, const View& view, const Inspect& i) {
+      p.panel (18, 94, 237, 476);
+      p.label (33, 122, "Walking routes", 20, cream, true);
+      p.button (214, 103, 30, "×", A::routes, false, 0, 27);
+      p.label (33, 151, "START FROM", 12, sage, true);
+      p.button (153,
+                131,
+                90,
+                view.visibility.proposed ? "Hide plan" : "Show plan",
+                A::plan_visible,
+                false,
+                0,
+                25);
+      const auto from = view.departure.from;
+      constexpr From stations[] {
+        From::gate, From::kitchen, From::container, From::beds, From::bench
+      };
+      for (int j = 0; j < int (std::size (stations)); ++j) {
+        auto station = stations[j];
+        p.button (30 + (j % 2) * 109,
+                  161 + 35 * (j / 2),
+                  104,
+                  name (station),
+                  A::departure,
+                  from == station,
+                  int (station));
+      }
+      p.button (139,
+                231,
+                104,
+                from == From::pin ? "Pinned start" : "My position",
+                A::departure,
+                from == From::pin,
+                int (From::pin));
+      p.label (33, 283, "Right-click to start elsewhere", 14, sage);
+      p.box (32, 297, 209, 1, sea);
+      p.label (33, 321, "ONE WAY   /   METRES", 12, sage, true);
+      for (int k = 0; k < 100; ++k)
+        p.box (34 + 2.05f * k, 330, 2.2f, 11, route_colour ((.6f * k) * u::m));
+      for (int k = 0; k <= 6; ++k)
+        p.label (37 + 32.7f * k,
+                 359,
+                 format ("%d", k * 10),
+                 13,
+                 cream,
+                 false,
+                 TextAlign::Center);
+      if (i.trip) {
+        const auto& t = *i.trip;
+        p.label (
+          33, 394, format ("%.1f m", meters_value (t.distance)), 24, sun, true);
+        p.label (240,
+                 393,
+                 t.edge ? "to edge" : "to point",
+                 14,
+                 cream,
+                 false,
+                 TextAlign::Right);
+        p.label (
+          33, 418, format ("%.2f m uphill", meters_value (t.climb)), 15, sage);
+        if (view.departure.hose ()) {
+          auto longer = t.distance > game::Irrigation::hose_length;
+          p.label (33,
+                   443,
+                   longer ? "Walk exceeds hose length"
+                          : "Walk within hose length",
+                   14,
+                   longer ? danger : water_blue,
+                   true);
+        } else
+          p.label (33,
+                   443,
+                   i.pinned ? "Esc to release the point"
+                            : "Click in Plan to pin this point",
+                   14,
+                   mint);
+      } else {
+        p.label (33,
+                 395,
+                 !i.source ? "Start blocked"
+                 : i.at    ? "No route here"
+                           : "Choose a destination",
+                 18,
+                 sun,
+                 true);
+        p.label (33, 421, "Point at soil or a bed.", 15);
+        p.label (33, 443, "Click in Plan to compare trips.", 14, mint);
+      }
+      p.box (32, 457, 209, 1, sea);
+      p.button (30, 468, 32, "−", A::visits, false, -1);
+      p.label (
+        136,
+        488,
+        format ("%d round trip%s", view.visits, view.visits == 1 ? "" : "s"),
+        15,
+        cream,
+        true,
+        TextAlign::Center);
+      p.button (210, 468, 32, "+", A::visits, false, 1);
+      if (i.trip)
+        p.label (136,
+                 525,
+                 format ("%.1f m total",
+                         meters_value (i.trip->distance) * 2 * view.visits),
+                 19,
+                 mint,
+                 true,
+                 TextAlign::Center);
+      p.label (136,
+               551,
+               "Estimate   /   25 cm grid",
+               13,
+               sage,
+               false,
+               TextAlign::Center);
+    }
+
     std::string clock_text (hours_t hour) {
       int m =
         int (std::lround (hour.numerical_value_in (si::hour) * 60)) % 1440;
@@ -77,6 +194,7 @@ namespace moppe::garden {
     const bool plumbed = s.yard.water.installed () && !scan && !high;
     const bool water = view.water && plumbed;
     const bool heat = view.layer == Layer::sun;
+    const bool routes = view.layer == Layer::routes;
     const bool photo =
       view.layer == Layer::aerial || view.layer == Layer::drone;
     const auto alt = altitude (sky.sun), bearing = azimuth (s, sky.sun);
@@ -111,7 +229,9 @@ namespace moppe::garden {
     };
     if (water && !walking)
       water_map (p, s, frame, person, w, h);
-    if (view.labels && !scan && !walking && !heat && !water) {
+    if (routes && inspect.source && !walking)
+      mark (*inspect.source, name (view.departure.from), sun, .24f, -1);
+    if (view.labels && !scan && !walking && !heat && !water && !routes) {
       if (high) {
         for (auto& m : s.landmarks)
           mark (m.at, m.name, mint, 1, 1);
@@ -131,7 +251,7 @@ namespace moppe::garden {
         }
       }
     }
-    if (view.visibility.proposed && !scan && !walking && !water)
+    if (view.visibility.proposed && !scan && !walking && !water && !routes)
       for (auto& a : plan.items)
         mark (a.at,
               a.label.empty ()
@@ -148,7 +268,8 @@ namespace moppe::garden {
       p.label (84, 64, format ("Rīga    /    sun %.0f°", deg (alt)), 13, sage);
       const auto x = w - 429;
       if (plumbed) {
-        p.panel (x - 80, 18, 491, 48);
+        p.panel (x - 160, 18, 571, 48);
+        p.button (x - 153, 25, 76, "Routes", A::routes, routes, 0, 34);
         p.button (x - 73, 25, 76, "Water", A::water, water, 0, 34);
       } else
         p.panel (x, 18, 411, 48);
@@ -217,9 +338,11 @@ namespace moppe::garden {
         p.label (34, 145, s.scan_date, 20, cream, true);
         p.label (34, 171, "Before the playhouse", 15);
         p.label (34, 194, "Old toilet position", 15);
-      } else if (!water) {
+      } else if (!water && !routes) {
         p.panel (18, 94, 222, 207);
         tag (34, 117, "VIEW");
+        if (!high)
+          p.button (142, 98, 86, "Routes", A::routes, false, 0, 26);
         auto pair = [&] (int i,
                          const char* left,
                          A l,
@@ -316,6 +439,8 @@ namespace moppe::garden {
 
     if (water)
       water_panel (p, person, walking);
+    if (routes)
+      route_panel (p, view, inspect);
     const float top = h - (walking ? 76 : 106);
     using namespace std::chrono;
     auto date = year_month_day (view.day);
@@ -469,8 +594,14 @@ namespace moppe::garden {
       const auto day = SunDay (s, view.day);
       const auto exposure = day.at (world, sensor, view.visibility, &proposal);
       p.panel (x, y, 242, 148);
-      tag (
-        x + 15, y + 23, selected ? "PLANTING   /   TOP" : "SOIL   /   +15 CM");
+      auto bed = view.visibility.proposed ? proposals.bed_at (at) : nullptr;
+      if (!bed)
+        bed = world.bed_at (at);
+      tag (x + 15,
+           y + 23,
+           selected ? "PLANTING   /   TOP"
+           : bed    ? "BED SOIL   /   +15 CM"
+                    : "SOIL   /   +15 CM");
       p.label (x + 15,
                y + 52,
                format ("%.2f h  direct sun", hours (exposure)),
@@ -492,9 +623,6 @@ namespace moppe::garden {
         format ("Ground    %.2f m LAS", meters_value (s.level (at) + s.datum)),
         14,
         sage);
-      auto bed = view.visibility.proposed ? proposals.bed_at (at) : nullptr;
-      if (!bed)
-        bed = world.bed_at (at);
       if (water && bed) {
         auto volume = person.watering ().on (*bed);
         auto depth = volume / (bed->width * bed->depth);
@@ -699,7 +827,10 @@ namespace moppe::garden {
         p.button (x + 12, y + 67, 118, "Measure", A::start_ruler);
       else
         p.button (x + 12, y + 67, 118, "Walk here", A::walk_to);
-      p.button (x + 135, y + 67, 118, "Inspect sun", A::inspect);
+      if (routes && s.contains (at))
+        p.button (x + 135, y + 67, 118, "Start here", A::from_here);
+      else
+        p.button (x + 135, y + 67, 118, "Inspect sun", A::inspect);
       p.box (x + 15, y + 110, 236, 1, sea);
       if (sow) {
         const auto current = item ? item->crop : Crop::soil;
@@ -795,7 +926,7 @@ namespace moppe::garden {
       row ("J    /    6    /    7", "Plan or garden, follow, change avatar");
       row ("1   2   3   4   5", "Plan, orbit, eye level, district, scan");
       row ("Drag  /  scroll", "Pan plan, turn camera, zoom at pointer");
-      row ("Right click", "Plant here, measure, or inspect light");
+      row ("Right click   /   Z", "Garden actions, walking routes");
       row ("U   /   F   /   X", "Water panel, use fitting, put hose down");
       row ("Hold click or V", "Spray water, drag right button to look");
       row ("W A S D    Shift", "Move, hold Shift for extra speed");

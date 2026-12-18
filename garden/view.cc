@@ -67,8 +67,22 @@ namespace moppe::garden {
       heading = -6.f * u::deg;
       pitch = -27.f * u::deg;
       break;
-    case Mode::plan:
+    case Mode::plan: {
+      // Frame the entire cadastral outline between the controls. Keep the
+      // street gate clear of the taller date and time strip at the bottom.
+      if (site.parcel.empty ())
+        break;
+      auto x =
+        std::ranges::minmax (site.parcel, {}, [] (auto p) { return x_of (p); });
+      auto z =
+        std::ranges::minmax (site.parcel, {}, [] (auto p) { return z_of (p); });
+      auto span = std::max (z_of (z.max - z.min), x_of (x.max - x.min));
+      target = plan_position ((x_of (x.max) + x_of (x.min)) / 2,
+                              (z_of (z.max) + z_of (z.min)) / 2 + span * .039f);
+      distance = span / (.655f * 2.f *
+                         std::tan (radians_in (radians_t (10.f * u::deg))));
       break;
+    }
     case Mode::orbit:
       distance = 85.f * u::m;
       heading = -24.f * u::deg;
@@ -81,6 +95,8 @@ namespace moppe::garden {
       pitch = -5.f * u::deg;
       break;
     case Mode::district:
+      if (layer == Layer::routes)
+        layer = Layer::terrain;
       target = plan_position (28.f, -16.f);
       distance = 355.f * u::m;
       heading = -11.f * u::deg;

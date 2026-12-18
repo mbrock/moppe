@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <random>
 
 namespace moppe::garden {
   namespace {
@@ -336,6 +337,140 @@ namespace moppe::garden {
       }
     }
 
+    void
+    hedge_foliage (DrawList& dl, const Survey& s, const Plant& p, float leaf) {
+      // Join slightly irregular sections down the length of the row.
+      // A rounded rectangle leaves room for taller shoots along the top.
+      const auto width = meters_value (p.width);
+      const auto height = meters_value (p.height);
+      const auto depth = meters_value (p.depth);
+      const int n = std::clamp (int (std::ceil (width / .137f)), 4, 380);
+      constexpr int sides = 38;
+      std::minstd_rand rng (1522);
+      auto noise = [&] () {
+        return 2.f * (float (rng ()) / float (rng.max ())) - 1.f;
+      };
+      auto curve = [] (float a) {
+        return std::copysign (std::sqrt (std::abs (a)), a);
+      };
+      using Section = std::array<Vec3, sides>;
+      Section prev;
+      dl.push ();
+      dl.translate (s.on_ground (p.at));
+      dl.rotate (-radians_t (p.angle), up);
+      dl.begin (Prim::Triangles);
+      auto facet = [&] (Vec3 a, Vec3 b, Vec3 c, DisplayColor col) {
+        dl.normal (normalized (cross (b - a, c - a)));
+        dl.color (col);
+        dl.vertex (a);
+        dl.vertex (b);
+        dl.vertex (c);
+      };
+      for (int i = 0; i <= n; ++i) {
+        const auto u = float (i) / n - .5f;
+        const auto level =
+          meters_value (s.level (p.point (u, 0)) - s.level (p.at));
+        auto centre = Vec3 (u * width, level + .55f * height, 0.f);
+        const auto scale =
+          .8f + .2f * std::min (1.f, std::min (i, n - i) * .5f);
+        Section next;
+        for (int k = 0; k < sides; ++k) {
+          float a = k * (tau / sides);
+          float r = scale * (.422f + .036f * noise () +
+                             .017f * std::cos (i * .67f - k * .81f));
+          next[k] = centre + Vec3 (0,
+                                   height * r * curve (std::sin (a)),
+                                   depth * r * curve (std::cos (a)));
+        }
+        for (int k = 0; k < sides; ++k) {
+          int l = (k + 1) % sides;
+          float a = k * (tau / sides);
+          float phase = tau * noise ();
+          auto tone = DisplayColor (.25f, .386f, .132f);
+          auto colour =
+            tint (tone, .78f + .26f * std::sin (a) + .19f * std::cos (phase));
+          if (i == 0) {
+            facet (centre, next[k], next[l], colour);
+            continue;
+          }
+          if (i == n)
+            facet (centre, next[l], next[k], colour);
+          facet (prev[k], next[k], next[l], colour);
+          facet (prev[k], next[l], prev[l], tint (colour, .92f));
+          auto origin = prev[k] + (next[l] - prev[k]) * (.5f + .28f * noise ());
+          // Two folded leaves break up the surface, more loosely on top.
+          for (float side : { -1.f, 1.f }) {
+            auto d = Vec3 (side * (.684f + .16f * noise ()),
+                           .4f * std::sin (a) + .38f * std::cos (phase),
+                           .58f * std::cos (a));
+            blade (dl,
+                   origin,
+                   origin + d * leaf,
+                   .313f * leaf,
+                   .31f * leaf,
+                   tint (colour, 1.29f + .22f * side * std::sin (phase)));
+          }
+        }
+        prev = next;
+      }
+      dl.end ();
+      dl.pop ();
+    }
+
+    void hedge (DrawList& dl, const Survey& s, const Plant& p) {
+      // Separate stools follow the slope. A dark inner canopy under the
+      // shoots also keeps a long trimmed hedge opaque from across the yard.
+      const auto count =
+        std::clamp (int (std::ceil (meters_value (p.width) / .48f)), 1, 96);
+      auto width = meters_value (p.width) / count;
+      auto depth = meters_value (p.depth);
+      auto height = meters_value (p.height);
+      auto leaf =
+        std::min ({ width * .22f, depth * .13f, height * .11f, .118f });
+      constexpr DisplayColor twig (.29f, .22f, .13f);
+      dl.state ().cull = false;
+      hedge_foliage (dl, s, p, leaf);
+      for (int j = 0; j < count; ++j) {
+        dl.push ();
+        dl.translate (s.on_ground (p.point ((j + .5f) / count - .5f, 0.f)));
+        dl.rotate (-radians_t (p.angle), up);
+        const auto phase = j * 2.4f + .5f;
+        const auto h = height * (.96f + .04f * std::sin (phase));
+        auto green = tint (DisplayColor (.32f, .461f, .143f),
+                           .98f + .08f * std::cos (phase));
+        dl.begin (Prim::Triangles);
+        auto fork = up * (.23f * h);
+        stick (dl, {}, fork, .32f * leaf, twig);
+        for (int k = 0; k < 30; ++k) {
+          float a = phase + 2.4f * k;
+          float level = (.5f + k) / 30.f;
+          auto outward = Vec3 (
+            .47f * width * std::cos (a), 0.f, .43f * depth * std::sin (a));
+          auto start = up * (h * (.09f + .78f * level)) + outward * .57f;
+          auto end =
+            start + outward * (level > .88f ? .18f : .45f) + up * (.08f * h);
+          if (k % 5 == 0)
+            stick (dl, fork, start, leaf * .112f, twig);
+          stick (dl, start, end, leaf * .037f, twig);
+          for (int n = 0; n < 7; ++n) {
+            auto base = start + (end - start) * ((n + 1.f) / 7);
+            float orientation = a + 1.4f * std::sin (n * 2.4f + k);
+            auto top = base + leaf * (radial (orientation) * .9f +
+                                      up * (.43f + .37f * std::sin (a + n)));
+            blade (dl,
+                   base,
+                   top,
+                   leaf * .316f,
+                   leaf * .18f,
+                   tint (green, .79f + .34f * level + .14f * std::cos (a + n)));
+          }
+        }
+        dl.end ();
+        dl.pop ();
+      }
+      dl.state ().cull = true;
+    }
+
     void water_butt (DrawList& dl, const Survey& s, const Plant& p) {
       dl.push ();
       dl.translate (s.on_ground (p.at));
@@ -397,19 +532,7 @@ namespace moppe::garden {
       // The separate flowering pass follows the season in Scene.
       return;
     } else if (p.kind == Kind::hedge) {
-      const auto n = std::clamp (int (meters_value (p.width) / .36f), 1, 80);
-      for (int j = 0; j < n; ++j) {
-        auto q = p.point ((j + .5f) / n - .5f, std::sin (j) * .022f);
-        const auto centre = position_value (site.on_ground (q, .5f * p.height));
-        const auto axes = Vec3 (meters_value (p.width) / n * 1.84f,
-                                meters_value (p.height) * 1.055f,
-                                meters_value (p.depth));
-        fruit (dl,
-               centre,
-               axes,
-               tint (DisplayColor (.31f, .48f, .206f),
-                     .91f + .089f * std::sin (j * 2.4f)));
-      }
+      hedge (dl, site, p);
     } else if (p.kind == Kind::barrel) {
       water_butt (dl, site, p);
     } else {

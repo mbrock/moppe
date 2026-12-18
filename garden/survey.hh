@@ -24,6 +24,7 @@ namespace moppe::garden {
 
   struct Segment {
     plan_position_t a, b;
+    bool touches (plan_position_t, meters_t radius) const;
   };
 
   struct Tree {

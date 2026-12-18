@@ -3,6 +3,7 @@ add_library(garden-core STATIC EXCLUDE_FROM_ALL
   garden/survey.cc
   garden/sun.cc
   garden/plan.cc
+  garden/access.cc
   garden/planting.cc
   garden/person.cc
   garden/watering.cc

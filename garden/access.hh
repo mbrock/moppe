@@ -1,0 +1,52 @@
+#pragma once
+
+#include "plan.hh"
+
+namespace moppe::garden {
+  enum class From { gate, kitchen, container, beds, bench, pin };
+  std::string_view name (From);
+  struct Start {
+    From from = From::gate;
+    plan_position_t pin {};
+    plan_position_t point (const Survey&) const;
+    bool hose () const {
+      return from == From::beds || from == From::bench;
+    }
+  };
+
+  struct Trip {
+    std::vector<plan_position_t> line;
+    meters_t distance {}, climb {};
+    bool edge = false;
+  };
+
+  // A local walking study over the fixed site. All distances are to
+  // accessible standing points. Changing a start reuses the clearances.
+  class Access {
+  public:
+    static constexpr meters_t pitch = .25f * u::m;
+    struct Step {
+      position_t point;
+      bool inside = false, blocked = false;
+      meters_t distance {};
+      int previous = -1;
+    };
+
+    void layout (const Survey&, const Plan&);
+    bool measure (plan_position_t);
+    std::optional<Trip> to (plan_position_t, const Plant* item = nullptr) const;
+    const auto& cells () const {
+      return m_steps;
+    }
+    std::optional<plan_position_t> start () const;
+
+  private:
+    void
+    visit (plan_position_t, plan_position_t, meters_t, const auto& apply) const;
+    int nearest (plan_position_t, meters_t radius, const Plant*) const;
+    int m_nx = 0, m_nz = 0;
+    plan_position_t m_first {};
+    std::vector<Step> m_steps;
+    int m_root = -1;
+  };
+}

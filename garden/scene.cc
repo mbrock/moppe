@@ -213,37 +213,6 @@ namespace moppe::garden {
       far_canopy = r.create_mesh (leaves);
     }
 
-    MeshPtr hammock (Renderer& r) {
-      // The rope anchor posts are in the yard model.
-      DrawList cloth;
-      cloth.state ().cull = false;
-      cloth.begin (Prim::Quads);
-      const Vec3 a (2.84f, 1.49f, 1.954f), b (5.327f, 1.421f, 7.343f);
-      const auto right = normalized (cross (Vec3 (0, 1, 0), b - a));
-      auto point = [&] (float u, float v) {
-        const float span = std::sin (u * tau / 2);
-        return a + u * (b - a) +
-               right * (.59f * v * std::sqrt (std::max (0.f, span))) +
-               Vec3 (0, (-1.11f + .24f * v * v) * span, 0);
-      };
-      for (int i = 0; i < 32; ++i)
-        for (int j = -5; j < 5; ++j) {
-          auto v = point (i / 32.f, j / 5.f);
-          auto w = point ((i + 1) / 32.f, j / 5.f);
-          auto z = point ((i + 1) / 32.f, (j + 1) / 5.f);
-          auto q = point (i / 32.f, (j + 1) / 5.f);
-          cloth.color (j == -5 || j == 4 ? DisplayColor (.86f, .45f, .11f)
-                                         : DisplayColor (.98f, .79f, .21f));
-          cloth.normal (normalized (cross (w + z - v - q, z + q - v - w)));
-          cloth.vertex (v);
-          cloth.vertex (w);
-          cloth.vertex (z);
-          cloth.vertex (q);
-        }
-      cloth.end ();
-      return r.create_mesh (cloth);
-    }
-
     ShadowCascade cascade (position_t focus, meters_t radius, direction_t dir) {
       const auto ray = direction_value (dir);
       const auto reach = meters_value (radius);
@@ -296,6 +265,17 @@ namespace moppe::garden {
     };
     float u = std::clamp (time.numerical_value_in (si::hour) / 2.f, 0.f, 6.f);
     int i = std::min (5, int (u));
+    return mix_display (ramp[i], ramp[i + 1], (u - i) * blend_weight[one]);
+  }
+
+  DisplayColor route_colour (meters_t distance) {
+    constexpr DisplayColor ramp[] = {
+      { .11f, .38f, .41f }, { .20f, .57f, .54f }, { .57f, .71f, .49f },
+      { .83f, .77f, .43f }, { .88f, .58f, .33f }, { .79f, .39f, .29f },
+      { .57f, .26f, .32f }
+    };
+    auto u = std::clamp (scalar_value (distance / (10.f * u::m)), 0.f, 6.f);
+    auto i = std::min (5, int (u));
     return mix_display (ramp[i], ramp[i + 1], (u - i) * blend_weight[one]);
   }
 
@@ -354,7 +334,6 @@ namespace moppe::garden {
       auto& parts = part.roof ? m_roofs : m_parts;
       parts.push_back (r.create_indexed_mesh (part.mesh));
     }
-    m_hammock = hammock (r);
     DrawList herbs, flowers;
     game::lawn::verge (
       herbs,
@@ -388,6 +367,28 @@ namespace moppe::garden {
     }
     dl.end ();
     m_hours = r.create_mesh (dl);
+  }
+
+  void Scene::access (Renderer& r, const Survey& s, const Access& paths) {
+    DrawList dl;
+    dl.state ().cull = false;
+    dl.lit (false);
+    dl.fogged (false);
+    dl.begin (Prim::Quads);
+    auto h = Access::pitch * .5f;
+    for (const auto& cell : paths.cells ()) {
+      if (!cell.inside || cell.blocked)
+        continue;
+      dl.color (cell.previous < 0 ? DisplayColor (.28f, .29f, .33f)
+                                  : route_colour (cell.distance));
+      for (auto delta : { plan_displacement (-h, -h),
+                          plan_displacement (-h, h),
+                          plan_displacement (h, h),
+                          plan_displacement (h, -h) })
+        dl.vertex (s.on_ground (plan (cell.point) + delta, .049f * u::m));
+    }
+    dl.end ();
+    m_routes = dl.empty () ? nullptr : r.create_mesh (dl);
   }
 
   void Scene::update (Renderer& r, const Survey& s, const Plan& plan) {
@@ -446,6 +447,7 @@ namespace moppe::garden {
                       (view.distance > 170.f * u::m &&
                        view.mode != Mode::plan && view.mode != Mode::walk);
     const bool hours = view.layer == Layer::sun;
+    const bool routes = view.layer == Layer::routes;
     const bool today = !scan && !photo;
     const bool person = today && view.mode != Mode::district;
     game::AvatarCustomization style;
@@ -495,11 +497,10 @@ namespace moppe::garden {
         m_water, gardener.water (), s.yard.water, frame.eye, {}, casting);
       if (!m_water.empty ())
         r.draw_list (m_water);
-      draw (m_hammock);
       const bool stems =
         casting || !view.hide_trees || !view.visibility.foliage;
-      const bool crowns =
-        view.visibility.foliage && (casting || (!view.hide_trees && !hours));
+      const bool crowns = view.visibility.foliage &&
+                          (casting || (!view.hide_trees && !hours && !routes));
       auto foliage = [&] (const Canopy& tree) {
         if (casting || view.mode != Mode::garden ||
             !between (tree.tree,
@@ -519,7 +520,7 @@ namespace moppe::garden {
       }
       if (view.visibility.proposed) {
         draw (m_objects);
-        if (!hours) {
+        if (!hours && !routes) {
           draw (m_sown);
           if (flowering)
             draw (m_sown_flowers);
@@ -568,6 +569,8 @@ namespace moppe::garden {
       if (today) {
         if (hours)
           draw (m_hours);
+        else if (routes)
+          draw (m_routes);
         else if (view.on_foot () ||
                  (view.mode == Mode::orbit && view.distance < 94.f * u::m)) {
           draw (m_grass);
@@ -652,14 +655,15 @@ namespace moppe::garden {
                    (p.tree (s) || p.cover () ? meters_t {} : p.height) +
                      .09f * u::m);
       }
-    if (view.on_foot () && view.hud) {
-      const auto radius = .019f * u::m;
+    if ((view.on_foot () && view.hud) || routes) {
+      const auto radius =
+        routes ? std::max (.023f * u::m, width * 1.3f) : .019f * u::m;
       auto ring = [&] (plan_position_t centre, meters_t size) {
         auto point = [&] (int j) {
           float a = j * tau / 44;
           return s.on_ground (centre + plan_displacement (size * std::cos (a),
                                                           size * std::sin (a)),
-                              .065f * u::m);
+                              (routes ? .16f : .065f) * u::m);
         };
         auto prev = point (0);
         for (int i = 1; i <= 44; ++i) {
@@ -668,8 +672,22 @@ namespace moppe::garden {
           prev = q;
         }
       };
+      if (routes && inspect.source) {
+        ink.color (DisplayColor (.08f, .23f, .25f));
+        if (inspect.trip) {
+          const auto& path = inspect.trip->line;
+          for (std::size_t i = 1; i < path.size (); ++i)
+            line (ink, s, path[i - 1], path[i], radius * 1.8f, .082f * u::m);
+          ink.color (DisplayColor (1.f, .98f, .83f));
+          for (std::size_t i = 1; i < path.size (); ++i)
+            line (ink, s, path[i - 1], path[i], radius, .172f * u::m);
+          ring (path.back (), .43f * u::m);
+        }
+        ink.color (gold);
+        ring (*inspect.source, .52f * u::m);
+      }
       ink.color (gold);
-      if (auto goal = gardener.goal ()) {
+      if (auto goal = gardener.goal (); goal && view.on_foot () && view.hud) {
         auto a = plan (gardener.feet ());
         for (auto it = gardener.route ().rbegin ();
              it != gardener.route ().rend ();

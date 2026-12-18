@@ -1,12 +1,12 @@
 #pragma once
 
-#include "plan.hh"
+#include "access.hh"
 
 #include <moppe/render/renderer.hh>
 
 namespace moppe::garden {
   enum class Mode { plan, orbit, walk, district, scan, garden };
-  enum class Layer { terrain, aerial, drone, sun };
+  enum class Layer { terrain, aerial, drone, sun, routes };
 
   struct Frame {
     position_t eye, focus;
@@ -27,6 +27,8 @@ namespace moppe::garden {
     bool labels = true, hide_trees = false, boundary = true;
     bool gardener = true;
     bool water = false;
+    Start departure;
+    int visits = 1;
     bool cutaway = false, grid = false;
     bool playing = false, hud = true, help = false;
     Visibility visibility;
@@ -46,6 +48,8 @@ namespace moppe::garden {
 
   struct Inspect {
     std::optional<plan_position_t> at, start;
+    std::optional<Trip> trip;
+    std::optional<plan_position_t> source;
     std::optional<Kind> planting;
     std::optional<int> selected;
     bool measuring = false, editing = false, pinned = false;

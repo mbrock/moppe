@@ -57,6 +57,7 @@ Move the project folder as a unit.
 | `1`, `2`, `4` | North-up plan, free orbit, city district |
 | `5` | Inspect the registered 2023 Polycam scan |
 | `H`, `E` | Show daily sun hours, export the light grid to CSV |
+| `Z`, `U` | Compare walking routes or open the water panel |
 | `Space` | Play or pause the daylight clock |
 | Left, right | Step 15 minutes, or an hour with Shift |
 | Up, down | Step a day, or 30 days with Shift |
@@ -81,6 +82,28 @@ establishment, weather or the actual species on the plot. The
 describes the gradual development of urban meadows in Rīga. The
 [University of Minnesota bee lawn guide](https://extension.umn.edu/landscape-design/planting-and-maintaining-bee-lawn)
 gives examples of low flowering cover in a lawn.
+
+## Compare daily walks
+
+Press `Z` or choose **Routes**. In Plan, click a destination. Compare
+the gate, kitchen, container and both hose points as starting places.
+Choose **My position** to start where the gardener stands, or right-click
+the ground and choose **Start here**. A bed uses the nearest reachable
+working edge. Escape releases the destination. Press `J` to see the same
+route with the gardener.
+
+Try a hedge across a frequent walk. Pin a destination beyond it, then use
+**Hide plan** and **Show plan** to compare the distance before and after.
+Set the number of return trips with the minus and plus buttons. This is
+one way to apply [permaculture zoning](https://www.permaculture.org.uk/design-methods/zoning)
+by looking at how often you visit a place.
+
+The colours show one-way walking distance on a 25 cm grid. The search
+accounts for the surveyed terrain, trunks, walls, fences and solid
+proposals. Grey areas have no route from that start. Paths, clover and
+meadow remain walkable. Uphill counts positive changes in ground height
+on the outward trip. Distances are estimates. The gardener can smooth
+corners, and the hose can take a different line.
 
 ## Water the garden
 

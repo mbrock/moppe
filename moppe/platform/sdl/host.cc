@@ -155,6 +155,8 @@ namespace {
       return Key::U;
     case SDLK_X:
       return Key::X;
+    case SDLK_Z:
+      return Key::Z;
     case SDLK_Y:
       return Key::Y;
     case SDLK_Q:

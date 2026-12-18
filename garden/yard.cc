@@ -4,9 +4,52 @@
 #include <moppe/game/waterworks.hh>
 
 #include <cmath>
+#include <numbers>
 
 namespace moppe::garden {
   namespace {
+    void hammock (render::DrawList& cloth, Survey& s) {
+      using namespace render;
+      // The rope anchor posts are in the yard model.
+      cloth.state ().cull = false;
+      cloth.begin (Prim::Quads);
+      const Vec3 a (2.84f, 1.49f, 1.954f), b (5.327f, 1.421f, 7.343f);
+      const auto right = normalized (cross (Vec3 (0, 1, 0), b - a));
+      auto point = [&] (float u, float v) {
+        const float span =
+          std::max (0.f, std::sin (u * std::numbers::pi_v<float>));
+        return a + u * (b - a) +
+               right * (.59f * v * std::sqrt (std::max (0.f, span))) +
+               Vec3 (0, (-1.11f + .24f * v * v) * span, 0);
+      };
+      for (int i = 0; i < 32; ++i)
+        for (int j = -5; j < 5; ++j) {
+          auto v = point (i / 32.f, j / 5.f);
+          auto w = point ((i + 1) / 32.f, j / 5.f);
+          auto z = point ((i + 1) / 32.f, (j + 1) / 5.f);
+          auto q = point (i / 32.f, (j + 1) / 5.f);
+          cloth.color (j == -5 || j == 4 ? DisplayColor (.86f, .45f, .11f)
+                                         : DisplayColor (.98f, .79f, .21f));
+          cloth.normal (normalized (cross (w + z - v - q, z + q - v - w)));
+          cloth.vertex (v);
+          cloth.vertex (w);
+          cloth.vertex (z);
+          cloth.vertex (q);
+        }
+      cloth.end ();
+      cloth.state ().cull = true;
+      // The rope anchors are well above the soil. Check the whole
+      // suspended fabric when walking or placing a new bed.
+      for (float side : { -1.f, 1.f }) {
+        auto prev = plan_position (plan (point (0, side)));
+        for (int j = 1; j <= 12; ++j) {
+          auto next = plan_position (plan (point (j / 12.f, side)));
+          s.walls.push_back ({ prev, next });
+          prev = next;
+        }
+      }
+    }
+
     struct Part {
       game::model_mesh::Mesh model;
       Vec3 origin;
@@ -152,8 +195,9 @@ namespace moppe::garden {
       result.push_back ({ std::move (mesh), part.roof, part.leaf });
     }
 
-    // Bind both the ray tracer and renderer to one copy of the hardware.
+    // The light study, cursor and renderer share the same mesh.
     render::DrawList dl;
+    hammock (dl, site);
     game::draw_waterworks (
       dl, site.yard, [&] (auto p) { return site.level (p); }, materials);
     auto fixtures = render::index_mesh (dl);

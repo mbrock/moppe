@@ -40,7 +40,8 @@ namespace moppe::garden {
     std::string arguments () {
       return "moppe-garden --site DIR [--plan FILE] [--date YYYY-MM-DD] "
              "[--time HOURS]\n  [--mode garden|plan|orbit|walk|district|scan] "
-             "[--layer terrain|aerial|drone|sun]\n  [--centre EAST SOUTH] "
+             "[--layer terrain|aerial|drone|sun|routes]\n  [--centre EAST "
+             "SOUTH] "
              "[--range M] [--heading DEG] [--pitch DEG] [--probe EAST SOUTH]\n"
              "  [--no-hud] [--no-labels] [--hide-trees] [--bare|--leaf] "
              "[--size 1280x800]\n  [--screenshot FILE|--video FILE] "
@@ -109,7 +110,8 @@ namespace moppe::garden {
             { "terrain", Layer::terrain },
             { "aerial", Layer::aerial },
             { "drone", Layer::drone },
-            { "sun", Layer::sun }
+            { "sun", Layer::sun },
+            { "routes", Layer::routes }
           };
           result.layer = layers.at (text ());
         } else if (arg == "--date")
@@ -427,6 +429,7 @@ namespace moppe::garden {
     void render (render::Renderer& r) override {
       m_inspect.show_pointer = automated () && m_x >= 0.f && m_y >= 0.f;
       if (m_changed) {
+        m_layout_dirty = true;
         m_proposals = m_plan.shadows (m_site);
         if (!m_moving)
           m_person.proposals (m_view.visibility.proposed ? m_plan : Plan {});
@@ -434,6 +437,8 @@ namespace moppe::garden {
         m_changed = false;
       }
       study (r);
+      if (m_view.layer == Layer::routes)
+        routes (r);
       auto frame = camera ();
       auto sky = sky_at (m_site, m_view.day, m_view.hour);
       auto sound = listen (sky);
@@ -558,6 +563,38 @@ namespace moppe::garden {
       m_view.hour = shifted * si::hour;
     }
 
+    void routes (render::Renderer& r) {
+      if (m_layout_dirty && !m_moving) {
+        if (m_view.visibility.proposed)
+          m_access.layout (m_site, m_plan);
+        else
+          m_access.layout (m_site, {});
+        m_layout_dirty = false;
+        m_origin_dirty = true;
+      }
+      if (m_origin_dirty) {
+        m_access.measure (m_view.departure.point (m_site));
+        m_scene.access (r, m_site, m_access);
+        m_origin_dirty = false;
+      }
+      m_inspect.source = m_access.start ();
+      m_inspect.trip.reset ();
+      if (!m_inspect.at || !m_site.contains (*m_inspect.at) || m_moving)
+        return;
+      auto at = *m_inspect.at;
+      std::optional<Plant> measured;
+      const Plant* item = nullptr;
+      if (m_view.visibility.proposed)
+        if (auto i = m_plan.find (at))
+          item = &m_plan.items[*i];
+      if (!item)
+        if (auto bed = m_world.bed_at (at)) {
+          measured = Plant::measured (m_site, *bed);
+          item = &*measured;
+        }
+      m_inspect.trip = m_access.to (at, item);
+    }
+
     void invalidate () {
       m_map.reset ();
       m_cancel.request_stop ();
@@ -635,6 +672,8 @@ namespace moppe::garden {
     Scene m_scene;
     Panel m_panel;
     Shade m_world, m_proposals;
+    Access m_access;
+    bool m_layout_dirty = true, m_origin_dirty = true;
     int m_frames = 0, m_w = 0, m_h = 0;
     float m_x = -1, m_y = -1, m_x0 = 0, m_y0 = 0;
     degrees_t m_initial {};
@@ -685,6 +724,9 @@ namespace moppe::garden {
     using A = Action;
     finish_name (true);
     auto go = [&] (Mode mode) {
+      auto destination = m_view.layer == Layer::routes && m_inspect.pinned
+                           ? m_inspect.at
+                           : std::nullopt;
       cancel ();
       if (m_view.on_foot ())
         m_yaw = m_view.heading;
@@ -693,6 +735,10 @@ namespace moppe::garden {
         m_pitch = m_view.pitch;
       }
       m_view.go (m_site, mode);
+      if (m_view.layer == Layer::routes && destination) {
+        m_inspect.at = destination;
+        m_inspect.pinned = true;
+      }
       if (m_view.on_foot ()) {
         m_view.target = plan (m_person.feet ());
         if (m_yaw)
@@ -716,8 +762,35 @@ namespace moppe::garden {
     switch (action) {
     case A::none:
       return;
+    case A::routes:
+      if (m_view.mode == Mode::district || m_view.mode == Mode::scan)
+        go (Mode::plan);
+      m_view.water = false;
+      m_view.help = false;
+      m_view.hud = true;
+      colour (m_view.layer == Layer::routes ? Layer::terrain : Layer::routes);
+      return;
+    case A::departure:
+      if (From (arg) == From::pin && m_view.departure.from != From::pin)
+        m_view.departure.pin = plan (m_person.feet ());
+      m_view.departure.from = From (arg);
+      m_origin_dirty = true;
+      return;
+    case A::visits:
+      m_view.visits = std::clamp (m_view.visits + arg, 1, 50);
+      return;
+    case A::from_here:
+      if (m_inspect.at && m_site.contains (*m_inspect.at)) {
+        m_view.departure = { From::pin, *m_inspect.at };
+        m_origin_dirty = true;
+        cancel ();
+      } else
+        say ("Pick a starting point inside the plot");
+      return;
     case A::water:
       if (m_site.yard.water.installed ()) {
+        if (m_view.layer == Layer::routes)
+          colour (Layer::terrain);
         if (m_view.mode == Mode::scan || m_view.mode == Mode::district)
           go (Mode::plan);
         m_view.hud = true;
@@ -820,12 +893,19 @@ namespace moppe::garden {
       m_view.visibility.foliage = !m_view.visibility.foliage;
       invalidate ();
       return;
-    case A::plan_visible:
+    case A::plan_visible: {
       m_view.visibility.proposed = !m_view.visibility.proposed;
+      auto point = m_inspect.at;
+      bool keep = m_view.layer == Layer::routes && m_inspect.pinned;
       cancel ();
+      if (keep && point) {
+        m_inspect.pinned = true;
+        m_inspect.at = point;
+      }
       m_changed = true;
       invalidate ();
       return;
+    }
     case A::plant: {
       auto kind = kinds[arg];
       if (!m_view.on_foot () && m_view.mode != Mode::plan &&
@@ -837,6 +917,7 @@ namespace moppe::garden {
         m_inspect.planting = kind;
       if (!m_view.visibility.proposed) {
         m_view.visibility.proposed = true;
+        m_changed = true;
         invalidate ();
       }
       return;
@@ -1024,6 +1105,9 @@ namespace moppe::garden {
     m_held.insert (k);
     using A = Action;
     switch (k) {
+    case Key::Z:
+      act (A::routes);
+      break;
     case Key::U:
       act (A::water);
       break;
@@ -1307,6 +1391,7 @@ namespace moppe::garden {
     item.crop = crop;
     if (!m_view.visibility.proposed) {
       m_view.visibility.proposed = true;
+      m_layout_dirty = true;
       m_person.proposals (m_plan);
       invalidate ();
     }

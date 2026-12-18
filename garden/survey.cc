@@ -77,13 +77,13 @@ namespace moppe::garden {
       return result;
     }
 
-    bool touches (plan_position_t p, Segment s, meters_t radius) {
-      const auto a = plan_value (s.a), b = plan_value (s.b);
-      const auto d = b - a, rel = plan_value (p) - a;
-      const auto t =
-        std::clamp (dot (d, rel) / std::max (dot (d, d), 1e-8f), 0.f, 1.f);
-      return length (rel - d * t) * u::m < radius;
-    }
+  }
+
+  bool Segment::touches (plan_position_t p, meters_t radius) const {
+    const auto d = plan_value (b - a), rel = plan_value (p - a);
+    const auto t =
+      std::clamp (dot (d, rel) / std::max (dot (d, d), 1e-8f), 0.f, 1.f);
+    return length (rel - d * t) * u::m < radius;
   }
 
   Grid Grid::read (const fs::path& path) {
@@ -238,12 +238,12 @@ namespace moppe::garden {
       if (length (at - plan (tree.foot)) < tree.trunk_radius + radius)
         return false;
     for (auto wall : walls)
-      if (touches (at, wall, radius))
+      if (wall.touches (at, radius))
         return false;
     if (length (at - gate) > 1.65f * u::m) {
       auto prev = parcel.back ();
       for (auto p : parcel) {
-        if (touches (at, { prev, p }, radius))
+        if (Segment { prev, p }.touches (at, radius))
           return false;
         prev = p;
       }

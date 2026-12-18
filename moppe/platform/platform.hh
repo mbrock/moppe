@@ -73,7 +73,8 @@ namespace moppe {
       Cheat,
       I,
       U,
-      X
+      X,
+      Z
     };
 
     struct Config {

@@ -40,6 +40,105 @@ namespace moppe::garden {
       return result;
     }
 
+    MOPPE_TEST (garden_routes_around_hedges_and_to_bed_edges) {
+      auto s = fixture ();
+      auto a = plan_position (0, 5), b = plan_position (0, -5);
+      auto strip = Plant::make (Kind::clover, plan_position (0, 0));
+      strip.width = 12.f * m;
+      strip.depth = 1.f * m;
+      Access paths;
+      paths.layout (s, { { strip } });
+      MOPPE_CHECK (paths.measure (a));
+      auto direct = paths.to (b);
+      MOPPE_CHECK (direct && direct->distance == 10.f * m);
+      MOPPE_CHECK (direct->line.size () == 2 && direct->climb == meters_t {});
+      strip.kind = Kind::hedge;
+      paths.layout (s, { { strip } });
+      MOPPE_CHECK (!paths.start () && !paths.to (b));
+      MOPPE_CHECK (paths.measure (a));
+      auto around = paths.to (b), edge = paths.to (strip.at, &strip);
+      MOPPE_CHECK (around && around->distance > 16.f * m);
+      MOPPE_CHECK (edge && edge->edge && edge->distance < 4.5f * m);
+      MOPPE_CHECK (!strip.contains (edge->line.back ()));
+      // Only a bed's far side is open. The walk must end beyond it.
+      auto bed = Plant::make (Kind::bed, plan_position (0, 0));
+      bed.width = 3.f * m;
+      bed.depth = 1.f * m;
+      s.walls = { { plan_position (-2.5f, 1.1f), plan_position (2.5f, 1.1f) },
+                  { plan_position (-2.f, -1.6f), plan_position (-2.f, 1.1f) },
+                  { plan_position (2.f, -1.6f), plan_position (2.f, 1.1f) } };
+      paths.layout (s, { { bed } });
+      MOPPE_CHECK (paths.measure (a));
+      auto rear = paths.to (bed.at, &bed);
+      MOPPE_CHECK (rear && z_of (rear->line.back ()) < -.8f * m);
+      MOPPE_CHECK (rear->distance > 8.f * m);
+    }
+
+    MOPPE_TEST (garden_routes_respect_enclosures_and_gain) {
+      auto s = fixture ();
+      auto a = plan_position (0, 5), b = plan_position (0, -5);
+      s.walls.push_back ({ plan_position (-10, 0), plan_position (10, 0) });
+      Access paths;
+      paths.layout (s, {});
+      MOPPE_CHECK (paths.measure (a) && !paths.to (b));
+      MOPPE_CHECK (paths.measure (b) && !paths.to (a));
+      MOPPE_CHECK (!paths.measure (plan_position (12, 0)) && !paths.start ());
+      s.walls.clear ();
+      auto& grid = s.ground.front ();
+      for (int j = 0; j < grid.height; ++j)
+        for (int i = 0; i < grid.width; ++i)
+          grid.samples[j * grid.width + i] = .15f * j;
+      paths.layout (s, {});
+      MOPPE_CHECK (paths.measure (b));
+      auto up = paths.to (a);
+      MOPPE_CHECK (up && abs (up->climb - 1.5f * m) < .001f * m);
+      MOPPE_CHECK (up->distance > 10.f * m && up->distance < 10.15f * m);
+      MOPPE_CHECK (paths.measure (a));
+      auto down = paths.to (b);
+      MOPPE_CHECK (down && down->climb == meters_t {});
+    }
+
+    MOPPE_TEST (garden_routes_between_real_access_points) {
+      auto path = environment ("MOPPE_GARDEN_TEST_SITE");
+      if (!path)
+        return;
+      auto s = Survey::load (path);
+      Shade world;
+      world.surroundings (s);
+      yard (s, world, nullptr);
+      Access paths;
+      paths.layout (s, {});
+      for (auto from : { From::gate,
+                         From::container,
+                         From::kitchen,
+                         From::beds,
+                         From::bench }) {
+        MOPPE_CHECK (paths.measure (Start { from }.point (s)));
+        auto trip = paths.to (s.gate);
+        MOPPE_CHECK (trip && trip->distance < 95.f * m);
+        std::cerr << name (from) << " to gate " << meters_value (trip->distance)
+                  << " m\n";
+      }
+    }
+
+    MOPPE_TEST (garden_hammock_blocks_the_walk_and_the_sky) {
+      auto s = fixture ();
+      Shade world;
+      yard (s, world, nullptr);
+      world.index ();
+      const auto centre = plan_position (4.084f, 4.65f);
+      auto bed = Plant::make (Kind::bed, centre);
+      MOPPE_CHECK (!bed.on_clear_ground (s));
+      const auto sky = unit_direction (Vec3 (0, 1, 0));
+      auto hit = world.first (s.on_ground (centre), sky, {});
+      MOPPE_CHECK (hit.kind == Block::structure && hit.distance < .4f * m);
+      Access paths;
+      paths.layout (s, {});
+      MOPPE_CHECK (paths.measure (plan_position (1.1f, 4.65f)));
+      auto trip = paths.to (plan_position (7.2f, 4.65f));
+      MOPPE_CHECK (trip && trip->distance > 8.f * m);
+    }
+
     MOPPE_TEST (garden_water_from_street_through_the_store) {
       namespace hose = game::irrigation;
       using Act = hose::Action;
@@ -185,6 +284,17 @@ namespace moppe::garden {
       MOPPE_CHECK (!g.place (Plant::make (Kind::fruit, plan_position (9, 0))));
     }
 
+    MOPPE_TEST (garden_plan_fits_the_parcel_above_the_time_bar) {
+      auto s = fixture ();
+      View view;
+      view.go (s, Mode::plan);
+      for (auto v : s.parcel) {
+        auto point = view.frame (s, 1140, 704).screen (s.on_ground (v));
+        MOPPE_CHECK (point && point->z () > 82 && point->z () < 585);
+        MOPPE_CHECK (point->x () > 255 && point->x () < 880);
+      }
+    }
+
     MOPPE_TEST (garden_eye_and_plan_agree_on_ground) {
       auto s = fixture ();
       for (auto mode : { Mode::garden, Mode::walk, Mode::plan, Mode::orbit }) {
@@ -300,6 +410,21 @@ namespace moppe::garden {
       MOPPE_CHECK (plan.sow (bed) == 1);
       bed.crop = Crop::soil;
       MOPPE_CHECK (!plan.sow (bed) && plan.items.size () == 1);
+    }
+
+    MOPPE_TEST (garden_hedge_turns_with_its_footprint) {
+      const auto s = fixture ();
+      auto p = Plant::make (Kind::hedge, plan_position (0, 0));
+      p.angle = 90.f * u::deg;
+      render::DrawList dl;
+      draw_planting (dl, s, p, nullptr);
+      float reach = 0;
+      for (const auto& v : dl.vertices ()) {
+        MOPPE_CHECK (std::isfinite (v.px + v.py + v.pz + v.nx + v.ny + v.nz));
+        MOPPE_CHECK (std::abs (v.px) <= .63f && v.py < 1.92f);
+        reach = std::max (reach, std::abs (v.pz));
+      }
+      MOPPE_CHECK (reach > 1.95f && reach < 2.24f);
     }
 
     MOPPE_TEST (garden_crop_mesh_is_finite_and_uses_the_bed_height) {

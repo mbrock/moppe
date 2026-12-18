@@ -55,6 +55,10 @@ namespace moppe::garden {
     sow,
     sow_menu,
     water,
+    routes,
+    departure,
+    visits,
+    from_here,
     use_fixture
   };
 
