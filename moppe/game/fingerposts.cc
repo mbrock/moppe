@@ -17,6 +17,7 @@
 #include <numeric>
 #include <queue>
 #include <ranges>
+#include <string_view>
 #include <utility>
 
 namespace moppe::game {
@@ -586,8 +587,8 @@ namespace moppe::game {
     // How long a board must be to carry its name and distance, to a
     // twentieth of a metre, so that boards share their borders' shapes.
     meters_t board_length (const render::Font& font,
-                           const std::string& name,
-                           const std::string& distance) {
+                           std::string_view name,
+                           std::string_view distance) {
       const render::TextStyle style = letter_style ({});
       const meters_t wanted = 2.0f * (k_board_tip + k_margin) +
                               font.measure (name, style) * u::m + k_gap +
@@ -606,8 +607,8 @@ namespace moppe::game {
     // room.
     void letter_board (render::TextList& text,
                        const render::Font& font,
-                       const std::string& name,
-                       const std::string& distance,
+                       std::string_view name,
+                       std::string_view distance,
                        const DisplayColor& ink,
                        meters_t length) {
       render::TextStyle style = letter_style (ink);
@@ -737,19 +738,19 @@ namespace moppe::game {
     }
   }
 
-  FingerpostSigns make_fingerposts (render::Renderer& renderer,
-                                    const render::Font& font,
-                                    std::span<const Fingerpost> posts,
-                                    std::span<const std::string> names,
-                                    const terrain::ElevationField& ground) {
+  static FingerpostSigns
+  bake_fingerposts (render::Renderer& renderer,
+                    const render::Font& font,
+                    const auto& posts,
+                    std::span<const std::string> names,
+                    const terrain::ElevationField& ground) {
     FingerpostSigns signs;
     // The boards, one to each place an arm leads to, topmost first.
     struct Placed {
-      const Fingerpost* post;
       const Fingerpost::Arm* arm;
-      const Fingerpost::Board* board;
       int row;
-      std::string name, distance;
+      std::string_view name;
+      std::string distance;
       meters_t length = 0.0f * u::m;
       position_t middle {};
       direction_t along_dir = unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
@@ -757,6 +758,8 @@ namespace moppe::game {
       std::array<displacement_t, 2> paint {};
     };
     std::vector<Placed> placed;
+    signs.timber.reserve (posts.size ());
+    placed.reserve (posts.size () * k_most_boards);
     const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
     for (const Fingerpost& post : posts) {
       int row = 0;
@@ -765,9 +768,9 @@ namespace moppe::game {
       post.boards ([&] (const auto& arm, const auto& board) {
         if (row >= k_most_boards || board.place >= names.size ())
           return;
-        Placed p { &post, &arm, &board, row++ };
-        p.name = names[p.board->place];
-        p.distance = fingerpost_distance (p.board->distance);
+        Placed p {
+          &arm, row++, names[board.place], fingerpost_distance (board.distance)
+        };
         p.length = board_length (font, p.name, p.distance);
         p.along_dir = unit_direction (lift (plan_value (arm.direction)));
         // To the left of the way the arm points: the face whose reader
@@ -901,10 +904,11 @@ namespace moppe::game {
 
     // The posts, weathered square timber with a little roof over them.
     dl.begin (render::Prim::Triangles);
-    for (const Fingerpost& post : posts) {
-      // Sunk a little into the ground.
+    for (std::size_t i = 0; i < posts.size (); ++i) {
+      const auto& post = posts[i];
+      // Sink the post from the same reading used by the board picker.
       const position_t foot =
-        terrain::at_elevation (post.at, ground (post.at) - 0.3f * u::m);
+        shift (signs.timber[i].foot, along (up, -0.3f * u::m));
       // Square to the first arm, as it would have been set.
       const direction_t e =
         post.arms.empty ()
@@ -958,6 +962,14 @@ namespace moppe::game {
     return signs;
   }
 
+  FingerpostSigns make_fingerposts (render::Renderer& renderer,
+                                    const render::Font& font,
+                                    std::span<const Fingerpost> posts,
+                                    std::span<const std::string> names,
+                                    const terrain::ElevationField& ground) {
+    return bake_fingerposts (renderer, font, posts, names, ground);
+  }
+
   std::string fingerpost_distance (meters_t distance) {
     const meters_t non_negative = std::max (0.0f * u::m, distance);
     const long tens =
@@ -975,6 +987,7 @@ namespace moppe::game {
     m_posts = plan_fingerposts (network, period, routes, &m_graph);
     std::cerr << "moppe: fingerposts: " << m_posts.size () << '\n';
     m_timber.clear ();
+    m_height_revision.reset ();
     m_squares.clear ();
     const auto cell = [] (meters_t at) {
       return static_cast<int> (
@@ -1038,19 +1051,26 @@ namespace moppe::game {
     return {};
   }
 
-  void RoadSigns::draw (render::Renderer& r,
-                        const FrameCamera& camera,
-                        const render::Font* hud_font,
-                        std::span<const std::string> names,
-                        const terrain::ElevationField& ground) {
-    if (m_posts.empty () || (!hud_font && m_timber.empty ()))
+  void RoadSigns::settle (render::Renderer& r,
+                          const render::Font* hud_font,
+                          std::span<const std::string> names,
+                          const terrain::ElevationField& ground,
+                          std::optional<std::uint64_t> height_revision) {
+    if (m_posts.empty () || !hud_font)
+      return;
+    const auto made = m_timber.size ();
+    const bool changed =
+      !height_revision || height_revision != m_height_revision;
+    if (!changed && made == m_posts.size ())
       return;
     if (!m_font)
       m_font = render::Font::load (r, "fonts/Geomini-SemiBold.ttf");
 
-    const bool first = m_timber.empty ();
     m_timber.resize (m_posts.size ());
     for (Square& square : m_squares) {
+      // Indices are in planner order. A path can join an existing plan
+      // at zero elevation, even while the ground stays exactly still.
+      const bool fresh = square.indices.back () >= made;
       // Only the ground in the fine streaming window can change.
       // Keep click geometry current even behind the camera.
       const auto moved = [&] (std::size_t i) {
@@ -1058,12 +1078,12 @@ namespace moppe::game {
           terrain::surface_elevation_point (y_of (m_timber[i].foot));
         return abs (ground (m_posts[i].at) - level) > 0.05f * u::m;
       };
-      if (hud_font && (first || std::ranges::any_of (square.indices, moved))) {
-        std::vector<Fingerpost> posts;
-        posts.reserve (square.indices.size ());
-        for (auto i : square.indices)
-          posts.push_back (m_posts[i]);
-        auto signs = make_fingerposts (
+      if (fresh || (changed && std::ranges::any_of (square.indices, moved))) {
+        const auto posts =
+          square.indices |
+          std::views::transform (
+            [this] (std::size_t i) -> const Fingerpost& { return m_posts[i]; });
+        auto signs = bake_fingerposts (
           r, m_font->ok () ? *m_font : *hud_font, posts, names, ground);
         square.reach = k_post_top + 1.f * u::m;
         for (std::size_t j = 0; j < posts.size (); ++j) {
@@ -1079,7 +1099,14 @@ namespace moppe::game {
                              ? nullptr
                              : r.create_world_text (signs.lettering);
       }
+    }
+    m_height_revision = height_revision;
+  }
 
+  void RoadSigns::draw (render::Renderer& r, const FrameCamera& camera) const {
+    for (const auto& square : m_squares) {
+      if (!square.mesh && !square.lettering)
+        continue;
       // Test both the finite view depth and the sides of the frustum
       // before submitting either half. Ink alone has no mesh bounds.
       const auto visible = [&] (std::size_t i) {

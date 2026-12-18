@@ -9,8 +9,10 @@
 #include <moppe/terrain/route_graph.hh>
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -183,13 +185,17 @@ namespace moppe::game {
       return m_timber;
     }
 
-    // Makes the posts if they are not yet made and `hud_font` is up,
-    // naming the places `names`, then draws them.
-    void draw (render::Renderer& r,
-               const FrameCamera& camera,
-               const render::Font* hud_font,
-               std::span<const std::string> names,
-               const terrain::ElevationField& ground);
+    // Settle timber, letters and click targets together before either
+    // the sun or the camera sees the posts. When supplied, the revision
+    // covers every change to ground since plan(). Without one, read the
+    // field each time.
+    void settle (render::Renderer& r,
+                 const render::Font* hud_font,
+                 std::span<const std::string> names,
+                 const terrain::ElevationField& ground,
+                 std::optional<std::uint64_t> height_revision = {});
+
+    void draw (render::Renderer& r, const FrameCamera& camera) const;
 
     // The timber and boards in the sun's shadow.
     void cast_shadow (render::Renderer& r) const;
@@ -207,6 +213,7 @@ namespace moppe::game {
       meters_t reach {};
     };
     std::vector<Square> m_squares;
+    std::optional<std::uint64_t> m_height_revision;
     // The signs letter in the face's heavier cut, which carries further.
     std::unique_ptr<render::Font> m_font;
   };

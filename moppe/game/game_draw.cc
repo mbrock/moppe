@@ -245,6 +245,16 @@ namespace moppe {
     void MoppeGame::draw_world_layers (render::Renderer& r,
                                        const FrameView& frame) {
       const FrameVisibility& visibility = frame.visibility;
+      if (!logic ().m_on_moon)
+        m_signs.settle (
+          r,
+          m_heads_up.hud.font (),
+          m_sign_names,
+          [this] (const plan_position_t& at) {
+            return generated_world ().road_surface ().ground (
+              at, world_ground ().elevation (at));
+          },
+          m_fine_terrain ? m_fine_terrain->revision () : 0);
       if (m_graphics.terrain_shadows) {
         const auto shadow =
           m_terrain.local_shadow (frame.camera.position,
@@ -357,14 +367,7 @@ namespace moppe {
 
       // Soft blob shadows under the movers.
       draw_home_base_marker (m_world_dl);
-      m_signs.draw (r,
-                    frame.camera,
-                    m_heads_up.hud.font (),
-                    m_sign_names,
-                    [this] (const plan_position_t& at) {
-                      return generated_world ().road_surface ().ground (
-                        at, world_ground ().elevation (at));
-                    });
+      m_signs.draw (r, frame.camera);
 
       // In first person the driver sees their own hands and knees.
       // On foot the camera can swing through the whole body.

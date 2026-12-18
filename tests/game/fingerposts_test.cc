@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <set>
 #include <string>
 
@@ -190,13 +191,21 @@ MOPPE_TEST (signs_keep_their_picker_order_when_only_one_square_is_visible) {
   camera.frame_forward = unit_direction (Vec3 (1, 0, 0));
   camera.far_plane = 9000.f * u::m;
   auto local = 10.f * u::m;
+  unsigned reads = 0;
+  std::uint64_t revision = 0;
+  const auto field = [&] (const plan_position_t& at) {
+    ++reads;
+    if (at == plan_position (20, 40))
+      return terrain::surface_elevation_point (meters_t {});
+    return terrain::surface_elevation_point (
+      x_of (at) < camera.far_plane ? local : 20.f * u::m);
+  };
   const auto draw = [&] {
-    signs.draw (display, camera, &font, names, [&] (const plan_position_t& at) {
-      return terrain::surface_elevation_point (
-        x_of (at) < camera.far_plane ? local : 20.f * u::m);
-    });
+    signs.settle (display, &font, names, field, revision);
+    signs.draw (display, camera);
   };
   draw ();
+  MOPPE_CHECK (reads == 2);
   MOPPE_CHECK (display.meshes_drawn == 1 && display.text_draws == 1);
   MOPPE_CHECK (display.baked_vertex_counts.size () == 2);
   MOPPE_CHECK (signs.timber ().size () == 2);
@@ -207,9 +216,15 @@ MOPPE_TEST (signs_keep_their_picker_order_when_only_one_square_is_visible) {
 
   // Refining one square rebuilds only it, even out of view. The
   // shadow map has its own frustum and still receives both meshes.
-  local += 1.f * u::m;
   display.visible = false;
   draw ();
+  MOPPE_CHECK (reads == 2);
+  local += 1.f * u::m;
+  ++revision;
+  signs.settle (display, nullptr, names, field, revision);
+  MOPPE_CHECK (reads == 2);
+  draw ();
+  MOPPE_CHECK (reads == 5);
   MOPPE_CHECK (display.baked_vertex_counts.size () == 3);
   MOPPE_CHECK (display.meshes_drawn == 1 && display.text_draws == 1);
   signs.cast_shadow (display);
@@ -219,6 +234,20 @@ MOPPE_TEST (signs_keep_their_picker_order_when_only_one_square_is_visible) {
   draw ();
   MOPPE_CHECK (display.baked_vertex_counts.size () == 3);
   MOPPE_CHECK (display.meshes_drawn == 5 && display.text_draws == 3);
+  MOPPE_CHECK (reads == 5);
+
+  // A caller with no revision can still supply an arbitrary field.
+  local += 1.f * u::m;
+  signs.settle (display, &font, names, field);
+  MOPPE_CHECK (display.baked_vertex_counts.size () == 4);
+  draw ();
+  const auto stable = reads;
+  const std::array path { plan_position (20, 40), plan_position (21, 43) };
+  signs.add_path (path.front (), 0, "Bastu", path);
+  draw ();
+  MOPPE_CHECK (reads == stable + 1);
+  MOPPE_CHECK (signs.timber ().size () == 3);
+  MOPPE_CHECK (!signs.timber ().back ().arms.empty ());
 }
 
 MOPPE_TEST (both_painted_faces_clear_the_actual_board_at_79_km) {
