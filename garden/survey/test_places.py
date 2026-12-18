@@ -8,7 +8,7 @@ import numpy as np
 
 from cover import foot_traffic
 from places import places
-from places.geometry import Yard
+from places.geometry import Yard, patch_normals
 from source import Grid
 
 
@@ -43,8 +43,20 @@ class Ground(unittest.TestCase):
             f.obstacle((0, 0), 2, .5, 0, .66)
 
 
+    def test_smooth_seam_excludes_adjoining_board(self):
+        # The two faces of a fold share vertices along X. A flat
+        # board touching that seam keeps its own face normal.
+        tri = np.array([[[0., 0, 0], [1, 0, 0], [0, 1, 0]],
+                        [[1., 0, 0], [0, 0, 0], [0, 0, 1]],
+                        [[0., 0, 0], [0, 1, 0], [1, 0, 0]]])
+        n = patch_normals(tri, [slice(0, 2)])
+        np.testing.assert_allclose(n[0, 0], [0, .5**.5, .5**.5])
+        np.testing.assert_allclose(n[0, 0], n[1, 1])
+        np.testing.assert_allclose(n[2, 0], [0, 0, -1])
+
+
 class Bake(unittest.TestCase):
-    def test_terrace_writes_finite_separate_layers(self):
+    def test_places_write_finite_separate_layers(self):
         with tempfile.TemporaryDirectory() as name:
             out = Path(name)
             s = SimpleNamespace(out=out, config={})
@@ -54,9 +66,10 @@ class Bake(unittest.TestCase):
                 np.array([65, 81], '<u4').tofile(f)
                 np.array([-32, -40, 1], '<f4').tofile(f)
                 np.zeros((81, 65), '<f4').tofile(f)
-            s.config['places'] = ['terrace']
+            s.config['places'] = ['terrace', 'playhouse']
             places(s)
-            self.assertIn('place terrace', (out/'places.txt').read_text())
+            for place in s.config['places']:
+                self.assertIn(f'place {place}', (out/'places.txt').read_text())
             self.assertIn('solid ', (out/'places.txt').read_text())
             with (out/'places.rgb').open('rb') as f:
                 w, h = np.fromfile(f, '<u4', 2)

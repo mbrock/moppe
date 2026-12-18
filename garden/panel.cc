@@ -887,6 +887,9 @@ namespace moppe::garden {
       note (inspect.start ? "Click the end point" : "Click the first point");
     else if (scan)
       note ("Drag to orbit   /   Scroll to zoom   /   Esc to return");
+    else if (view.mode == Mode::orbit && !inspect.pinned && !photo &&
+             view.distance < 15.f * u::m)
+      note ("Shift + drag up or down to change viewing height");
     else if (walking && !inspect.pinned && !inspect.moving_to &&
              view.elapsed < 11.f * u::s)
       note ("Click to walk     /     Right-click to plant     /     Drag to "

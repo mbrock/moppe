@@ -253,8 +253,12 @@ namespace moppe::garden {
       }
     }
     const bool terrace = site.places.contains ("terrace");
+    const bool playhouse = site.places.contains ("playhouse");
     for (const auto& part : parts) {
       if (terrace && (part.model == k_tunnel || part.model == k_tunnel_roof))
+        continue;
+      if (playhouse && (part.model == k_playhouse || part.model == k_sand ||
+                        part.model == k_slide))
         continue;
       const auto pivot = part.origin;
       const auto cover = part.leaf >= 0                   ? Cover::store

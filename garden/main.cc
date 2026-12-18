@@ -37,7 +37,7 @@ namespace moppe::garden {
       int frames = 18, fps = 30;
       std::optional<plan_position_t> centre, inspect;
       std::optional<Transect> ruler;
-      std::optional<meters_t> range;
+      std::optional<meters_t> range, focus_height;
       std::optional<degrees_t> heading, turn, pitch;
     };
 
@@ -46,7 +46,8 @@ namespace moppe::garden {
              "[--time HOURS]\n  [--mode garden|plan|orbit|walk|district|scan] "
              "[--layer terrain|aerial|drone|sun|routes]\n  [--centre EAST "
              "SOUTH] "
-             "[--range M] [--heading DEG] [--pitch DEG] [--probe EAST SOUTH]\n"
+             "[--range M] [--focus-height M] [--heading DEG] [--pitch DEG]\n"
+             "  [--probe EAST SOUTH]\n"
              "  [--section EAST_A SOUTH_A EAST_B SOUTH_B]\n"
              "  [--no-hud] [--no-labels] [--hide-trees] [--bare|--leaf] "
              "[--size 1280x800]\n  [--screenshot FILE|--video FILE] "
@@ -133,6 +134,8 @@ namespace moppe::garden {
           result.pitch = number () * u::deg;
         else if (arg == "--range")
           result.range = number () * u::m;
+        else if (arg == "--focus-height")
+          result.focus_height = number () * u::m;
         else if (arg == "--centre" || arg == "--probe") {
           auto east = number ();
           (arg == "--centre" ? result.centre : result.inspect) =
@@ -166,7 +169,10 @@ namespace moppe::garden {
         if (!ec && fs::is_regular_file (base / "site" / "survey.txt", ec))
           result.directory = base / "site";
       }
-      if ((result.ruler && result.inspect) ||
+      if ((result.focus_height &&
+           (result.mode != Mode::orbit || *result.focus_height < 0.f * u::m ||
+            *result.focus_height > View::max_height)) ||
+          (result.ruler && result.inspect) ||
           (!result.audio.empty () &&
            (result.video.empty () || result.video == result.audio)) ||
           result.directory.empty () || result.frames < 1 || result.fps < 1 ||
@@ -270,6 +276,8 @@ namespace moppe::garden {
         m_view.target = *o.centre;
       if (o.range)
         m_view.distance = *o.range;
+      if (o.focus_height)
+        m_view.orbit_height = *o.focus_height;
       if (o.pitch)
         m_view.pitch = *o.pitch;
       if (o.heading)
@@ -2073,6 +2081,11 @@ namespace moppe::garden {
             m_changed = true;
           }
         }
+      } else if (m_view.mode == Mode::orbit && !m_secondary &&
+                 m_held.contains (Key::Shift)) {
+        const auto scale = std::clamp (
+          m_view.distance / frame.focal, .008f * u::m, .044f * u::m);
+        m_view.lift (-points_value (dy) * scale);
       } else if (m_view.mode == Mode::plan ||
                  (m_secondary && !m_view.on_foot ())) {
         auto scale = m_view.distance / frame.focal;

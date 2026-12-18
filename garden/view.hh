@@ -26,6 +26,8 @@ namespace moppe::garden {
     plan_position_t target {};
     degrees_t heading {}, pitch {};
     meters_t distance {};
+    meters_t orbit_height = .45f * u::m;
+    static constexpr meters_t max_height = 18.f * u::m;
     bool labels = true, hide_trees = false, boundary = true;
     bool gardener = true;
     bool mature_crops = false;
@@ -47,6 +49,7 @@ namespace moppe::garden {
     void go (const Survey&, Mode);
     void pan (const Survey&, meters_t right, meters_t ahead);
     void zoom (float delta);
+    void lift (meters_t change);
     void look (float dx, float dy);
     void date (Date value);
   };

@@ -39,6 +39,26 @@ def grid_indices(n, m):
             [0, m, m+1, 0, m+1, 1]).reshape(-1, 3)
 
 
+def patch_normals(tri, soft):
+    """Share normals across UV seams within a single curved surface.
+
+    Contributions are area weighted. Neighbouring timbers and separate
+    cushions may touch at a vertex without sharing a tangent plane.
+    """
+    cross = np.cross(tri[:, 1]-tri[:, 0], tri[:, 2]-tri[:, 0])
+    normals = np.repeat(unit(cross)[:, None, :], 3, axis=1)
+    for patch in soft:
+        p = tri[patch].reshape(-1, 3)
+        vertices, ids = np.unique(p.round(5), axis=0, return_inverse=True)
+        ids = ids.ravel()
+        total = np.zeros_like(vertices)
+        np.add.at(total, ids, np.repeat(cross[patch], 3, axis=0))
+        shared = unit(total)[ids].reshape(-1, 3, 3)
+        valid = np.linalg.norm(shared, axis=2) > .99
+        normals[patch][valid] = shared[valid]
+    return normals
+
+
 @lru_cache(maxsize=64)
 def grid_data(n, m):
     uv = np.mgrid[0:1:complex(n), 0:1:complex(m)].reshape(2, -1).T
@@ -77,8 +97,14 @@ class Yard:
             path = out/(name+'.mesh')
             items = self.layers.get(layer)
             if items:
-                tri, rgb, uv = (np.concatenate(a) for a in zip(*items))
-                pack.triangle_soup(path, tri, rgb, uv)
+                data, rgb, uv, smooth = zip(*items)
+                tri = np.concatenate(data)
+                bounds = np.cumsum([0]+[len(a) for a in data])
+                parts = [slice(bounds[i], bounds[i+1]) for i, flag in
+                         enumerate(smooth) if flag]
+                normals = patch_normals(tri, parts) if parts else None
+                pack.triangle_soup(path, tri, np.concatenate(rgb),
+                                   np.concatenate(uv), normals)
             else:
                 path.unlink(missing_ok=True)
         if 'body' not in self.layers:
@@ -123,20 +149,22 @@ class Frame:
         self.yard.solids.append((p[0], p[2], q[0], q[2], depth,
                                  p[1]+bottom, p[1]+top))
 
-    def faces(self, points, indices, color, finish='plain', uv=None):
+    def faces(self, points, indices, color, finish='plain', uv=None,
+              smooth=False):
         pts = self.point(np.asarray(points).reshape(-1, 3))
         ix = np.asarray(indices).reshape(-1, 3)
         if uv is None:
             uv = np.full((len(pts), 2), .5)
         colors = np.broadcast_to(np.asarray(color).reshape(-1, 3), pts.shape)
         tile = swatch(finish, np.asarray(uv).reshape(-1, 2))
-        self.yard.layers[self.layer].append((pts[ix], colors[ix], tile[ix]))
+        self.yard.layers[self.layer].append(
+            (pts[ix], colors[ix], tile[ix], smooth))
 
-    def surface(self, points, color, finish='plain', uv=None):
+    def surface(self, points, color, finish='plain', uv=None, smooth=False):
         shape = np.shape(points)
         indices, coords = grid_data(*shape[:2])
         self.faces(points, indices, color, finish,
-                   coords if uv is None else uv)
+                   coords if uv is None else uv, smooth)
 
     def quad(self, a, b, c, d, color, finish='plain', uv=None):
         self.faces([a, b, c, d], [0, 1, 2, 0, 2, 3], color, finish,
@@ -235,4 +263,4 @@ class Frame:
         c = np.cos(t)[:, None]
         pts = np.stack((c*np.cos(a), np.sin(t)[:, None]+0*a,
                         c*np.sin(a)), axis=-1)
-        self.surface(centre+pts*radii, color, finish)
+        self.surface(centre+pts*radii, color, finish, smooth=n >= 9)

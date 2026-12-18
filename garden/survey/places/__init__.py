@@ -5,10 +5,11 @@ import pack
 from cover import read_grid
 from .finishes import atlas
 from .geometry import Yard
-from . import terrace
+from . import terrace, playhouse
 
 STUDIES = {
     'terrace': terrace,
+    'playhouse': playhouse,
 }
 
 

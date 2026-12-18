@@ -89,6 +89,7 @@ namespace moppe::garden {
       break;
     }
     case Mode::orbit:
+      orbit_height = .45f * u::m;
       distance = 85.f * u::m;
       heading = -24.f * u::deg;
       pitch = -44.f * u::deg;
@@ -137,11 +138,12 @@ namespace moppe::garden {
                       : garden           ? 52.f
                                          : 49.f) *
                      u::deg;
-    auto focus = s.on_ground (target,
-                              (walk     ? 1.62f
-                               : garden ? 1.1f
-                                        : .45f) *
-                                u::m);
+    const auto height = mode == Mode::orbit ? orbit_height
+                                            : (walk     ? 1.62f
+                                               : garden ? 1.1f
+                                                        : .45f) *
+                                                u::m;
+    auto focus = s.on_ground (target, height);
     if (garden)
       focus = moved (focus, along (unit_direction (flat), distance * .185f));
     const auto eye =
@@ -175,11 +177,18 @@ namespace moppe::garden {
     }
   }
 
+  void View::lift (meters_t change) {
+    if (mode == Mode::orbit)
+      orbit_height =
+        std::clamp (orbit_height + change, meters_t {}, max_height);
+  }
+
   void View::zoom (float delta) {
     if (mode != Mode::walk) {
       distance = std::clamp (distance * std::exp (-.132f * delta),
                              (mode == Mode::plan     ? 4.5f
                               : mode == Mode::garden ? 2.5f
+                              : mode == Mode::orbit  ? .48f
                                                      : 1.4f) *
                                u::m,
                              (mode == Mode::district ? 4700.f

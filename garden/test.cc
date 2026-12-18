@@ -330,6 +330,24 @@ namespace moppe::garden {
       }
     }
 
+    MOPPE_TEST (garden_orbit_can_inspect_a_window_or_lower_shelf) {
+      auto s = fixture ();
+      View v;
+      v.go (s, Mode::orbit);
+      v.distance = 2.f * m;
+      const auto initial = v.frame (s, 900, 600);
+      v.lift (1.84f * m);
+      const auto raised = v.frame (s, 900, 600);
+      MOPPE_CHECK (plan (initial.eye) == plan (raised.eye));
+      MOPPE_CHECK_NEAR (meters_value (y_of (raised.focus)), 2.29f, .001f);
+      v.lift (-5.f * m);
+      MOPPE_CHECK (v.orbit_height == 0.f * m);
+      v.go (s, Mode::walk);
+      v.lift (2.f * m);
+      MOPPE_CHECK_NEAR (
+        meters_value (y_of (v.frame (s, 900, 600).eye)), 1.62f, .001f);
+    }
+
     MOPPE_TEST (garden_eye_and_plan_agree_on_ground) {
       auto s = fixture ();
       for (auto mode : { Mode::garden, Mode::walk, Mode::plan, Mode::orbit }) {

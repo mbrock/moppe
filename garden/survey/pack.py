@@ -40,7 +40,8 @@ def triangle_soup(path, tri, rgb=None, uv=None, normals=None):
     valid = area > .000001
     if normals is None:
         normals = n / np.maximum(area[:, None], 1e-10)
-    norm = np.repeat(normals[valid], 3, axis=0)
+    norm = (normals[valid] if normals.ndim == 3 else
+            np.repeat(normals[valid], 3, axis=0))
     if rgb is not None:
         rgb = rgb[valid] if rgb.ndim == 3 else np.repeat(rgb[valid], 3, axis=0)
     if uv is not None:

@@ -134,6 +134,7 @@ The same export also runs without a window.
 | Shift + L, Shift + J | Open layouts, swap current and previous |
 | `J` | Switch between the garden and plan |
 | `1`, `2`, `4` | North-up plan, free orbit, city district |
+| Shift + left drag up or down | Lift or lower the focus in free orbit |
 | `5` | Inspect the registered 2023 Polycam scan |
 | `H`, `E` | Show daily sun hours, export the light grid to CSV |
 | Shift + H | Compare daily sun with the previous layout or the surveyed garden |
@@ -387,6 +388,15 @@ changing the game or overwriting a saved planting scheme.
 - `terrace` adds the half-barrel grill, the potting table, the hollow log
   and the timber rack inside the green tunnel. Walk through its west
   entrance. The two editable beds retain their saved planting positions.
+- `playhouse` replaces the little red cabin, decking, slide and sand.
+  Look under the deck for the buttoned sofa and the yellow seat.
+  The digger, shovels and red horse are visual details.
+
+Press **2** for Orbit and use the right mouse button to pan over to
+the house. Scroll to move closer. Hold Shift while dragging up with
+the left button to look into the cabin, or drag down towards the sand.
+For repeatable views use `--mode orbit --focus-height 2.1` to aim
+2.1 metres above the ground at the target.
 
 The importer bakes a small material atlas and separate surfaces for
 fixed objects, removable roofs, translucent netting and summer herbs.
