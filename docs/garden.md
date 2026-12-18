@@ -140,6 +140,28 @@ The same export also runs without a window.
 | `B`, `M`, `C` | Add a raised bed, measure, cut away roofs |
 | `I`, Tab, F5 | Help, hide HUD, save a PNG under `review/` |
 
+## Check the slope under a path or bed
+
+Press `M`, then click A and B. You can also right-click the ground and
+choose **Measure from here**. The ruler follows the bare ground. **Across**
+is the horizontal distance. **3D** follows the bumps in the surface.
+Grade is rise divided by horizontal distance, expressed as a percentage.
+The graph fits the height range to the panel, so use the grade number
+to judge steepness. Separate rounding can affect the last displayed digit.
+
+Drag along the graph to move the white marker. Click **Walk here** to
+visit the marked point with the gardener. **Reverse** keeps the marker
+in place while swapping A and B. `J` takes the section between Plan and
+Garden. Switch **25 cm lines** off to see the trees again. Gold contours
+are half a metre apart, with a pale line halfway between them.
+
+Click **CSV** or press `E` with a pinned section to save the samples to
+`exports/`. Each row includes horizontal distance from A, elevation in
+LAS-2000.5 and LKS-92 TM coordinates in metres. The ruler samples where
+the line crosses the survey mesh, including each cell's diagonal. The
+extra decimal places keep adjacent points distinct for plotting.
+They do not indicate survey accuracy. Escape clears the measurement.
+
 ## Sow a lawn or flower strip
 
 Right-click open ground and choose **Sow clover** for a low patch or

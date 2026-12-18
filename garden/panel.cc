@@ -332,7 +332,8 @@ namespace moppe::garden {
       water_map (p, s, frame, person, w, h);
     if (routes && inspect.source && !walking)
       mark (*inspect.source, name (view.departure.from), sun, .24f, -1);
-    if (view.labels && !scan && !walking && !heat && !water && !routes) {
+    if (view.labels && !scan && !walking && !heat && !water && !routes &&
+        !inspect.ruling ()) {
       if (high) {
         for (auto& m : s.landmarks)
           mark (m.at, m.name, mint, 1, 1);
@@ -352,7 +353,8 @@ namespace moppe::garden {
         }
       }
     }
-    if (view.visibility.proposed && !scan && !walking && !water && !routes)
+    if (view.visibility.proposed && !scan && !walking && !water && !routes &&
+        !inspect.ruling ())
       for (auto& a : plan.items)
         mark (a.at,
               a.label.empty ()
@@ -468,7 +470,7 @@ namespace moppe::garden {
         pair (4,
               "Measure",
               A::measure,
-              inspect.measuring,
+              inspect.ruling (),
               "My plan",
               A::plan_visible,
               view.visibility.proposed);
@@ -644,11 +646,12 @@ namespace moppe::garden {
       p.hit (noon, top + 33, reach, 46, A::time);
     }
 
-    if (inspect.light && !scan)
+    if (inspect.ruling () && !scan)
+      section_panel (p, s, frame, inspect, w, top);
+    else if (inspect.light && !scan)
       sun_panel (p, frame, view, *inspect.light, reference, w, top);
     else if (inspect.at && !scan && !inspect.menu &&
-             (!walking || inspect.pinned || inspect.measuring ||
-              (heat && !inspect.moving_to))) {
+             (!walking || inspect.pinned || (heat && !inspect.moving_to))) {
       auto at = *inspect.at;
       const auto* selected =
         inspect.selected ? &plan.items[*inspect.selected] : nullptr;
@@ -687,7 +690,7 @@ namespace moppe::garden {
            above ? "PLANTING   /   TOP"
            : bed ? "BED SOIL   /   +15 CM"
                  : "SOIL   /   +15 CM");
-      if (inspect.pinned && !inspect.start && !routes && !water)
+      if (inspect.pinned && !routes && !water)
         p.button (x + 171, y + 6, 60, "Year", A::inspect, false, 0, 25);
       p.label (x + 15,
                y + 52,
@@ -721,7 +724,7 @@ namespace moppe::garden {
                  14,
                  water_blue,
                  true);
-      } else if (view.difference && previous && !inspect.start) {
+      } else if (view.difference && previous) {
         const auto there = sensor_at (s, world, at, view.visibility, previous);
         const auto before = day.at (world, there, view.visibility, previous);
         const auto delta = exposure - before;
@@ -749,20 +752,6 @@ namespace moppe::garden {
                  y + 129,
                  format ("Other proposals    %+.2f h", hours (exposure - base)),
                  13.5f,
-                 mint,
-                 true);
-      } else if (inspect.start) {
-        auto dz = s.level (at) - s.level (*inspect.start);
-        auto dist = length (at - *inspect.start);
-        float slope =
-          100.f * meters_value (dz) / std::max (.01f, meters_value (dist));
-        p.label (x + 15,
-                 y + 129,
-                 format ("%.2f m   %+.2f m   %+.1f%%",
-                         meters_value (dist),
-                         meters_value (dz),
-                         slope),
-                 14,
                  mint,
                  true);
       } else {
@@ -1057,7 +1046,7 @@ namespace moppe::garden {
       row ("Space   H   E", "Animate sun, sun map, export CSV");
       row ("P   T   L", "Photos, hide trees, change leaf cover");
       row ("Shift C", "Switch seasonal or full-grown crops");
-      row ("M   B   R", "Measure, add bed, turn item or camera");
+      row ("M   B   R", "Ground profile, add bed, turn item or camera");
       row ("Q   Y   Backspace", "Undo, redo, remove selection");
       row ("Tab   F5   I", "Hide panel, save picture, help");
       p.label (x + 23,

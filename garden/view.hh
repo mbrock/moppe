@@ -55,6 +55,16 @@ namespace moppe::garden {
     std::optional<Kind> planting;
     std::optional<int> selected;
     bool measuring = false, editing = false, pinned = false;
+    bool levels = true;
+    proportion_t station = .5f * proportion[one];
+    bool ruling () const {
+      return measuring || start.has_value ();
+    }
+    std::optional<plan_position_t> section_point () const {
+      if (!start || !at || !pinned)
+        return {};
+      return *start + (*at - *start) * station.numerical_value_in (one);
+    }
     bool studying = false;
     std::optional<LightStudy> light;
     bool show_pointer = false;

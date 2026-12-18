@@ -1,5 +1,6 @@
 #include "scene.hh"
 
+#include "levels.hh"
 #include "orchard.hh"
 #include "person.hh"
 #include "planting.hh"
@@ -496,6 +497,46 @@ namespace moppe::garden {
     m_hours = r.create_mesh (dl);
   }
 
+  void Scene::levels (Renderer& r, const Survey& s) {
+    if (m_levels_ready)
+      return;
+    const auto lines = contours (s);
+    // Flat strips with a small overlap keep the lines continuous around a
+    // corner. Bake a narrow walking stroke and a wider map stroke once.
+    for (unsigned index = 0; index < m_levels.size (); ++index) {
+      DrawList ink;
+      ink.state ().cull = false;
+      ink.lit (false);
+      ink.fogged (false);
+      ink.begin (Prim::Quads);
+      const auto width = (index == 0 ? .022f : .127f) * u::m;
+      for (const auto& c : lines) {
+        const auto dir = c.b - c.a;
+        const auto step = dir * scalar_value (width / length (dir));
+        const auto across = plan_displacement (-z_of (step), x_of (step));
+        const auto a = c.a - step * .42f, b = c.b + step * .42f;
+        const auto h = c.elevation - s.datum;
+        auto ribbon =
+          [&] (proportion_t scale, meters_t rise, DisplayColor colour) {
+            auto v = across * scale.numerical_value_in (one);
+            ink.color (colour);
+            for (auto point : { a + v, a - v, b - v, b + v })
+              ink.vertex (at_height (point, h + rise));
+          };
+        auto thickness = (c.major ? 1.f : .53f) * proportion[one];
+        ribbon (thickness, .051f * u::m, { .075f, .20f, .18f });
+        ribbon (thickness * .56f,
+                .058f * u::m,
+                c.major ? DisplayColor (.98f, .82f, .46f)
+                        : DisplayColor (.76f, .93f, .83f));
+      }
+      ink.end ();
+      if (!ink.empty ())
+        m_levels[index] = r.create_mesh (ink);
+    }
+    m_levels_ready = true;
+  }
+
   void Scene::access (Renderer& r, const Survey& s, const Access& paths) {
     DrawList dl;
     dl.state ().cull = false;
@@ -608,6 +649,7 @@ namespace moppe::garden {
                        view.mode != Mode::plan && view.mode != Mode::walk);
     const bool hours = view.layer == Layer::sun;
     const bool routes = view.layer == Layer::routes;
+    const bool levels = inspect.ruling () && inspect.levels && view.hud;
     const bool today = !scan && !photo;
     const bool person = today && view.mode != Mode::district;
     game::AvatarCustomization style;
@@ -663,7 +705,7 @@ namespace moppe::garden {
       const bool stems =
         casting || !view.hide_trees || !view.visibility.foliage;
       const bool show_crowns =
-        casting || (!view.hide_trees && !hours && !routes);
+        casting || (!view.hide_trees && !hours && !routes && !levels);
       const bool crowns = show_crowns && view.visibility.foliage;
       auto foliage = [&] (const Canopy& tree) {
         if (!casting && view.mode == Mode::garden &&
@@ -706,7 +748,7 @@ namespace moppe::garden {
         draw (m_objects);
         if (!hours)
           draw (m_crops);
-        if (!hours && !routes) {
+        if (!hours && !routes && !levels) {
           draw (m_sown, palette.turf);
           if (flowering)
             draw (m_sown_flowers);
@@ -761,8 +803,9 @@ namespace moppe::garden {
           draw (m_hours);
         else if (routes)
           draw (m_routes);
-        else if (view.on_foot () ||
-                 (view.mode == Mode::orbit && view.distance < 94.f * u::m)) {
+        else if (!levels &&
+                 (view.on_foot () ||
+                  (view.mode == Mode::orbit && view.distance < 94.f * u::m))) {
           draw (m_grass, palette.turf);
           draw (m_herbs, palette.turf);
           if (month == 10)
@@ -795,6 +838,8 @@ namespace moppe::garden {
         r.draw_model_glass ();
       }
     }
+    if (levels && !scan)
+      draw (m_levels[view.on_foot () || view.distance < 58.f * u::m ? 0 : 1]);
     if (scan || (!view.hud && view.mode != Mode::plan))
       return;
     auto& ink = m_ink;
@@ -923,8 +968,22 @@ namespace moppe::garden {
                                     : DisplayColor (1.f, .39f, .21f));
         rectangle (ink, s, preview, width, .21f * u::m);
       }
-      if (inspect.start)
-        line (ink, s, *inspect.start, p, width, .205f * u::m);
+      if (inspect.start) {
+        const auto start = *inspect.start;
+        const auto stroke = std::min (width, .13f * u::m);
+        ink.color (.06f, .19f, .17f);
+        line (ink, s, start, p, stroke * 1.65f, .14f * u::m);
+        ink.color (.99f, .96f, .80f);
+        line (ink, s, start, p, stroke, .205f * u::m);
+        ink.color (gold);
+        tube (
+          ink, s.on_ground (start), s.on_ground (start, .83f * u::m), stroke);
+        if (auto q = inspect.section_point ()) {
+          ink.color (.99f, .96f, .80f);
+          tube (ink, s.on_ground (*q), s.on_ground (*q, .65f * u::m), stroke);
+        }
+        ink.color (.45f, .86f, 1.f);
+      }
       if ((inspect.pinned || inspect.measuring || inspect.planting) &&
           !inspect.menu && !inspect.selected)
         tube (ink, s.on_ground (p), s.on_ground (p, .83f * u::m), width);

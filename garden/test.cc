@@ -1,4 +1,5 @@
 #include "layouts.hh"
+#include "levels.hh"
 #include "orchard.hh"
 #include "person.hh"
 #include "planting.hh"
@@ -721,6 +722,83 @@ namespace moppe::garden {
         fs::remove_all (directory, ec);
       }
     };
+
+    MOPPE_TEST (garden_section_finds_a_crest_between_both_ends) {
+      auto s = fixture ();
+      s.datum = 11.f * m;
+      s.ground = { { plan_position (0, 0), 1.f * m, 2, 2, { 0, 1, 1, 0 } } };
+      auto a = plan_position (0, 0), b = plan_position (1, 1);
+      const auto profile = section (s, a, b);
+      MOPPE_CHECK (profile.points.size () == 3);
+      MOPPE_CHECK (profile.points[1].at == plan_position (.5f, .5f));
+      MOPPE_CHECK (profile.rise == meters_t {});
+      MOPPE_CHECK (profile.low == 11.f * m);
+      MOPPE_CHECK (profile.high == 12.f * m);
+      MOPPE_CHECK_NEAR (meters_value (profile.run), std::sqrt (2.f), .00001f);
+      MOPPE_CHECK_NEAR (
+        meters_value (profile.surface), std::sqrt (6.f), .00001f);
+      auto zero = section (s, a, a);
+      MOPPE_CHECK (zero.points.size () == 1 && zero.slope == grade_t {});
+      auto uphill = section (s, a, plan_position (.5f, 0));
+      MOPPE_CHECK (uphill.slope == 1.f * grade[one]);
+      MOPPE_CHECK (uphill.rise == .5f * m);
+      ScratchLayouts root;
+      auto csv = profile.save (s, root.directory);
+      MOPPE_CHECK (csv != profile.save (s, root.directory));
+      std::ifstream in (csv);
+      std::string row;
+      for (int i = 0; i < 3; ++i)
+        std::getline (in, row);
+      MOPPE_CHECK (row == "0.70711,12.00000,0.50000,-0.50000");
+    }
+
+    MOPPE_TEST (garden_contours_match_the_ground_mesh_and_datum) {
+      auto s = fixture ();
+      MOPPE_CHECK (contours (s).empty ());
+      s.datum = 1.125f * m;
+      s.ground = { { plan_position (0, 0), 1.f * m, 2, 2, { 0, 1, 0, 1 } } };
+      auto lines = contours (s);
+      MOPPE_CHECK (lines.size () == 8);
+      for (const auto& c : lines) {
+        MOPPE_CHECK (x_of (c.a) == x_of (c.b));
+        MOPPE_CHECK (c.elevation == s.level (c.a) + s.datum);
+        MOPPE_CHECK (c.elevation == s.level (c.b) + s.datum);
+        MOPPE_CHECK (c.major ==
+                     (c.elevation == 1.5f * m || c.elevation == 2.f * m));
+      }
+    }
+
+    MOPPE_TEST (garden_measured_ground_section_and_contours) {
+      const auto* path = environment ("MOPPE_GARDEN_TEST_SITE");
+      if (!path)
+        return;
+      const auto s = Survey::load (path);
+      auto a = plan_position (0, -30), b = plan_position (0, 30);
+      auto p = section (s, a, b);
+      auto q = section (s, b, a);
+      MOPPE_CHECK (p.points.size () == 241 && q.points.size () == 241);
+      MOPPE_CHECK (p.run == 60.f * m && p.rise < -1.f * m);
+      MOPPE_CHECK (p.low == q.low && p.high == q.high && q.rise == -p.rise);
+      MOPPE_CHECK_NEAR (
+        meters_value (p.surface), meters_value (q.surface), .0002f);
+      for (std::size_t n = 0; n < p.points.size (); ++n) {
+        MOPPE_CHECK (p.points[n].offset >
+                     (n ? p.points[n - 1].offset : -1.f * m));
+        MOPPE_CHECK_NEAR (meters_value (p.points[n].elevation),
+                          meters_value (q.points[240 - n].elevation),
+                          .0001f);
+      }
+      const auto lines = contours (s);
+      MOPPE_CHECK (lines.size () > 1000);
+      for (const auto& l : lines) {
+        for (auto v : { l.a, l.b, l.a + (l.b - l.a) * .5f }) {
+          MOPPE_CHECK (s.contains (v));
+          MOPPE_CHECK_NEAR (meters_value (l.elevation),
+                            meters_value (s.level (v) + s.datum),
+                            .0002f);
+        }
+      }
+    }
 
     MOPPE_TEST (garden_paper_frame_respects_grid_north_and_scale) {
       auto s = fixture ();

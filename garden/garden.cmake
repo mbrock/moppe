@@ -1,6 +1,7 @@
 # Offline, fixed-site survey viewer. Private survey data stays outside Git.
 add_library(garden-core STATIC EXCLUDE_FROM_ALL
   garden/survey.cc
+  garden/levels.cc
   garden/sun.cc
   garden/plan.cc
   garden/layouts.cc
@@ -20,7 +21,7 @@ target_link_libraries(garden-core PUBLIC moppe-engine)
 set_target_properties(garden-core PROPERTIES UNITY_BUILD OFF)
 add_executable(moppe-garden EXCLUDE_FROM_ALL
   garden/main.cc garden/scene.cc garden/panel.cc garden/water_panel.cc
-  garden/sun_panel.cc garden/layout_panel.cc)
+  garden/sun_panel.cc garden/layout_panel.cc garden/level_panel.cc)
 set_target_properties(moppe-garden PROPERTIES UNITY_BUILD OFF)
 target_link_libraries(moppe-garden PRIVATE garden-core)
 moppe_add_sdl_host(moppe-garden)

@@ -1,4 +1,5 @@
 #include "layouts.hh"
+#include "levels.hh"
 #include "panel.hh"
 #include "person.hh"
 #include "print.hh"
@@ -494,6 +495,8 @@ namespace moppe::garden {
                                        m_view.visibility,
                                        light_reference ());
       m_scene.crops (r, m_site, m_plan, m_view);
+      if (m_inspect.ruling () && m_inspect.levels)
+        m_scene.levels (r, m_site);
       study (r);
       if (m_view.layer == Layer::routes)
         routes (r);
@@ -782,7 +785,7 @@ namespace moppe::garden {
 
     void hover ();
     void act (Action action, int arg = 0, float fraction = 0);
-    void cancel ();
+    void cancel (bool keep_ruler = false);
     void finish_name (bool accept);
     void layout_action (Action, int arg);
     void click ();
@@ -850,11 +853,12 @@ namespace moppe::garden {
     }
   }
 
-  void Garden::cancel () {
+  void Garden::cancel (bool keep_ruler) {
     finish_name (false);
     m_trigger.reset ();
     m_person.cancel ();
-    m_inspect = {};
+    if (!keep_ruler || !m_inspect.ruling ())
+      m_inspect = {};
     m_moving.reset ();
   }
 
@@ -969,7 +973,7 @@ namespace moppe::garden {
     auto pin = m_inspect.at;
     bool routes = m_view.layer == Layer::routes && m_inspect.pinned;
     menu = {};
-    cancel ();
+    cancel (true);
     if ((studying || routes) && pin) {
       m_inspect.studying = studying;
       m_inspect.at = pin;
@@ -991,7 +995,7 @@ namespace moppe::garden {
         (studying || m_view.layer == Layer::routes) && m_inspect.pinned
           ? m_inspect.at
           : std::nullopt;
-      cancel ();
+      cancel (mode != Mode::scan);
       if (m_view.on_foot ())
         m_yaw = m_view.heading;
       if (m_view.mode == Mode::garden) {
@@ -1218,7 +1222,7 @@ namespace moppe::garden {
       bool studying = m_inspect.studying;
       bool keep =
         (studying || m_view.layer == Layer::routes) && m_inspect.pinned;
-      cancel ();
+      cancel (true);
       if (keep && point) {
         m_inspect.studying = studying;
         m_inspect.pinned = true;
@@ -1283,16 +1287,19 @@ namespace moppe::garden {
       if (m_inspect.covering)
         tend (std::nullopt);
       return;
+    case A::walk_section:
     case A::walk_to:
     case A::place:
     case A::inspect:
     case A::edit:
     case A::start_ruler: {
-      if (!m_inspect.at)
+      const auto target =
+        action == A::walk_section ? m_inspect.section_point () : m_inspect.at;
+      if (!target)
         return;
-      const auto p = *m_inspect.at;
-      cancel ();
-      if (action == A::walk_to) {
+      const auto p = *target;
+      cancel (action == A::walk_section);
+      if (action == A::walk_to || action == A::walk_section) {
         if (!m_view.on_foot ())
           go (Mode::garden);
         if (!m_person.within_hose (p))
@@ -1321,6 +1328,29 @@ namespace moppe::garden {
       }
       return;
     }
+    case A::contours:
+      m_inspect.levels = !m_inspect.levels;
+      return;
+    case A::reverse_section:
+      if (m_inspect.start && m_inspect.at && m_inspect.pinned) {
+        std::swap (m_inspect.at, m_inspect.start);
+        m_inspect.station = 1.f * proportion[one] - m_inspect.station;
+      }
+      return;
+    case A::sample_section:
+      m_inspect.station = std::clamp (fraction, 0.f, 1.f) * proportion[one];
+      return;
+    case A::save_section:
+      if (m_inspect.start && m_inspect.at && m_inspect.pinned) {
+        try {
+          auto profile = section (m_site, *m_inspect.start, *m_inspect.at);
+          const auto dir = m_site.directory.parent_path () / "exports";
+          say ("Saved " + profile.save (m_site, dir).filename ().string ());
+        } catch (const std::exception& e) {
+          say (e.what ());
+        }
+      }
+      return;
     case A::measure: {
       const bool measuring = m_inspect.measuring;
       if (m_view.mode == Mode::scan)
@@ -1567,7 +1597,7 @@ namespace moppe::garden {
       act (m_held.contains (Key::Shift) ? A::difference : A::heat);
       break;
     case Key::E:
-      act (A::export_csv);
+      act (m_inspect.ruling () ? A::save_section : A::export_csv);
       break;
     case Key::C:
       act (m_held.contains (Key::Shift) ? A::mature_crops : A::cut);
@@ -1701,6 +1731,10 @@ namespace moppe::garden {
     }
     if (m_inspect.pinned || m_view.mode == Mode::scan)
       return;
+    // Keep the preview still while crossing onto its own controls.
+    if (m_inspect.measuring && m_inspect.start && m_view.hud &&
+        m_panel.button (m_x, m_y))
+      return;
     m_inspect.at.reset ();
     if (m_x < 0 || m_y < 0 || (m_view.hud && m_panel.button (m_x, m_y)))
       return;
@@ -1716,7 +1750,8 @@ namespace moppe::garden {
     const auto f = camera ();
     const auto ray = f.ray (m_x, m_y);
     auto ground = m_site.pick (f.eye, ray);
-    if (m_view.layer == Layer::aerial || m_view.layer == Layer::drone)
+    if (m_inspect.measuring || m_view.layer == Layer::aerial ||
+        m_view.layer == Layer::drone)
       return ground ? std::optional (plan (*ground)) : std::nullopt;
     auto hit = m_world.pick (f.eye, ray, camera_visibility ());
     if (m_view.visibility.proposed) {
@@ -1876,7 +1911,7 @@ namespace moppe::garden {
     if (m_inspect.measuring) {
       if (!m_inspect.start)
         m_inspect.start = here;
-      else {
+      else if (length (here - *m_inspect.start) >= .01f * u::m) {
         m_inspect.measuring = false;
         m_inspect.pinned = true;
       }
@@ -1920,7 +1955,7 @@ namespace moppe::garden {
       }
       if (!m_secondary && m_view.visibility.proposed &&
           m_view.mode != Mode::scan && !m_inspect.planting &&
-          !m_inspect.measuring && !m_inspect.menu && !m_inspect.studying) {
+          !m_inspect.ruling () && !m_inspect.menu && !m_inspect.studying) {
         auto frame = camera ();
         if (auto q = m_site.pick (frame.eye, frame.ray (m_x, m_y))) {
           auto at = pick ();
@@ -1971,7 +2006,7 @@ namespace moppe::garden {
     if (m_down && m_button) {
       auto type = m_button->action;
       if (type == Action::date || type == Action::time ||
-          type == Action::study_time)
+          type == Action::study_time || type == Action::sample_section)
         act (type, m_button->argument, m_button->fraction (m_x));
       return;
     }

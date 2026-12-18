@@ -16,6 +16,7 @@ namespace moppe::garden {
       m_hours.reset ();
     }
     void access (render::Renderer&, const Survey&, const Access&);
+    void levels (render::Renderer&, const Survey&);
     void update (render::Renderer&, const Survey&, const Plan&);
     void crops (render::Renderer&, const Survey&, const Plan&, const View&);
     void draw (render::Renderer&,
@@ -32,6 +33,8 @@ namespace moppe::garden {
     std::vector<render::TexturePtr> m_images;
     render::TexturePtr m_leaf_atlas;
     std::array<render::MeshPtr, 4> m_land;
+    std::array<render::MeshPtr, 2> m_levels;
+    bool m_levels_ready = false;
     std::array<render::MeshPtr, 3> m_city;
     std::vector<render::MeshPtr> m_parts, m_roofs;
     std::array<render::MeshPtr, 2> m_door;
