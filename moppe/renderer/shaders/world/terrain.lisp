@@ -1778,10 +1778,13 @@
          (patch (smoothstep 0.68 0.74 (swizzle pn :x)))
          (patch-slope (* 0.006 (step-slope pn 0.68 0.74)))
          ;; Potholes in the wheel paths and by the edge, where it is old.
-         (hn (crack-noise on (vec2 0.9 0.9) (vec2 1.3 7.7) footprint))
          (where (* (max wear (smoothstep (- half-width 1.0)
                                          (- half-width 0.3) d))
                    old (- 1.0 patch)))
+         ;; Both the hole and its slope carry WHERE. A new lane or
+         ;; a mended patch needs none of the three noise octaves.
+         (hn (only-where (> where 0.0) (vec3 0.0 0.0 0.0)
+               (crack-noise on (vec2 0.9 0.9) (vec2 1.3 7.7) footprint)))
          ;; A hole's edge is broken sharp, as wide as a pixel allows.
          (hole-edge (max (* 0.5 footprint (sqrt (dot (swizzle hn :yz)
                                                      (swizzle hn :yz))))
@@ -1796,27 +1799,36 @@
          (seal (smoothstep 0.68 0.74 (value-noise (vec2 (* along 0.02) 1.7))))
          ;; Sealing is poured by hand, wider and narrower as it goes.
          (half (mix 0.0025 (mix 0.008 0.016 (value-noise (* on 1.3))) seal))
-         (blocks (* old old (crack-line (crack-noise on (vec2 0.5 0.9)
-                                                 (vec2 8.2 0.4) footprint)
+         (blocks
+           (only-where (> old 0.0) 0.0
+             (* old old (crack-line (crack-noise on (vec2 0.5 0.9)
+                                                (vec2 8.2 0.4) footprint)
                                     half footprint)
-                    (resolved 0.9 footprint)))
-         (alligator (* old wear
-                       (crack-line (crack-noise on (vec2 1.6 2.4)
-                                                (vec2 2.9 6.1) footprint)
-                                   half footprint)
-                       (resolved 2.4 footprint)))
-         (joint (* (smoothstep 0.70 0.78 (value-noise (vec2 (* along 0.05)
-                                                            4.4)))
-                   (road-cover (- across (* 0.2 (- (value-noise
-                                                    (vec2 (* along 0.15) 2.2))
-                                                   0.5)))
-                               half (* 0.5 footprint))))
-         (edge-crack (* old
-                        (road-cover (- d (- half-width 0.45)
-                                       (* 0.16 (- (value-noise
-                                                   (vec2 (* along 0.3) 5.5))
-                                                  0.5)))
-                                    half (* 0.5 footprint))))
+                (resolved 0.9 footprint))))
+         (alligator
+           (only-where (and (> old 0.0) (> wear 0.0)) 0.0
+             (* old wear (crack-line (crack-noise on (vec2 1.6 2.4)
+                                                  (vec2 2.9 6.1) footprint)
+                                      half footprint)
+                (resolved 2.4 footprint))))
+         ;; A crack can wander by half the amplitude of its noise.
+         ;; Outside that band, plus the seal and the pixel's half
+         ;; footprint, road-cover is exactly zero for any hash.
+         (band (+ half (* 0.5 footprint)))
+         (joint
+           (only-where (<= d (+ 0.10 band)) 0.0
+             (* (smoothstep 0.70 0.78 (value-noise (vec2 (* along 0.05) 4.4)))
+                (road-cover (- across (* 0.2 (- (value-noise
+                                                 (vec2 (* along 0.15) 2.2))
+                                                0.5)))
+                            half (* 0.5 footprint)))))
+         (edge-gap (- d (- half-width 0.45)))
+         (edge-crack
+           (only-where (and (> old 0.0) (<= (abs edge-gap) (+ 0.08 band))) 0.0
+             (* old (road-cover (- edge-gap (* 0.16 (- (value-noise
+                                                         (vec2 (* along 0.3) 5.5))
+                                                        0.5)))
+                                half (* 0.5 footprint)))))
          (crack (* (- 1.0 hole) cover
                    (max (max blocks alligator) (max joint edge-crack))))
          (rough (mix (mix (mix (mix (mix 0.74 0.56 wear) 0.62 patch)
@@ -1874,10 +1886,12 @@
                       (smoothstep 0.75 0.90 (stone-tone pebble)))))
          ;; Leaves a hand or two across, fewer where the wheels sweep the lane,
          ;; given up where a pixel spans several.
-         (fallen (* (smoothstep 0.80 0.84 (value-noise (* on 19.0)))
-                    (+ 0.1 (* 0.9 (smoothstep 1.0 2.5 d)))
-                    (smoothstep 0.3 0.8 (value-noise (* on 0.5)))
-                    (- 1.0 (smoothstep 0.015 0.05 edge-width))))
+         (fallen
+           (only-where (< edge-width 0.05) 0.0
+             (* (smoothstep 0.80 0.84 (value-noise (* on 19.0)))
+                (+ 0.1 (* 0.9 (smoothstep 1.0 2.5 d)))
+                (smoothstep 0.3 0.8 (value-noise (* on 0.5)))
+                (- 1.0 (smoothstep 0.015 0.05 edge-width)))))
          ;; Its cracks: open ones dark, sealed ones a band of black
          ;; bitumen; a pothole's floor the gravel under it.
          (tar (* tar (- 1.0 (* 0.22 (swizzle look :y)))))
@@ -1914,16 +1928,19 @@
                                   0.060 across-px))
          ;; Flakes break away where the mineral aggregate shows through.
          ;; Retain broad weathering after individual chips stop resolving.
-         (scuff (mix 0.70 0.97 (value-noise (* on (vec2 0.42 2.8)))))
+         (stripe (max center-stripe (* 0.86 edge-stripe)))
+         (scuff (only-where (> stripe 0.0) 0.0
+                  (mix 0.70 0.97 (value-noise (* on (vec2 0.42 2.8))))))
          (pit (* (smoothstep 0.60 0.87 (+ grain (* 0.16 fleck)))
                  (- 1.0 (smoothstep 0.02 0.095 edge-width))))
          (paint-fade (* is-highway (- 1.0 (smoothstep 0.12 0.42 across-px))
                         (- 1.0 (swizzle look :w)) scuff (- 1.0 (* 0.61 pit))))
-         (paint-mask (* (max center-stripe (* 0.86 edge-stripe)) paint-fade))
+         (paint-mask (* stripe paint-fade))
          ;; Millimetre-scale chips in the binder. Filter to their mean
          ;; before they become subpixel, including at a grazing angle.
-         (chips (* (resolved 44.0 edge-width)
-                   (- (value-noise (* on 44.0)) 0.5)))
+         (binder (resolved 44.0 edge-width))
+         (chips (only-where (> binder 0.0) 0.0
+                  (* binder (- (value-noise (* on 44.0)) 0.5))))
          (tar (* tar (+ 1.0 (* 0.25 chips)))))
     (mix tar (vec3 0.86 0.84 0.79) paint-mask)))
 
@@ -4131,7 +4148,8 @@
                    (vec4 (- position (swizzle previous-camera-position :xyz))
                          1.0)))
     ;; The rut floor can lie just 1 mm above the formation. Only
-    ;; discard where the nearest surface is a deck or unbuilt path.
+    ;; clip where the nearest surface is a deck or unbuilt path.
+    ;; Keep lift itself for the deck test in the material.
     (set-output lift (if on-deck 1.0
                          (if abutting 0.01 (mix -1.0 (max relief 0.01) (max built bench)))))
     ;; Keep a segment's coordinates continuous through its closing mitre.
@@ -4170,7 +4188,7 @@
                (field-uv :vec2 :location 2)
                (here :vec4 :location 3)
                (then :vec4 :location 4)
-               (lift :float :location 5)
+               (lift :float :location 5 :clip-min 0.004)
                (paving :vec4 :location 6)
                (run-info :vec4 :location 7))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
@@ -4193,7 +4211,7 @@
                (field-uv :vec2 :location 2)
                (here :vec4 :location 3)
                (then :vec4 :location 4)
-               (lift :float :location 5)
+               (lift :float :location 5 :clip-min 0.004)
                (paving :vec4 :location 6)
                (run-info :vec4 :location 7))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
@@ -4212,7 +4230,7 @@
               (field-uv :vec2 :location 2)
               (here :vec4 :location 3)
               (then :vec4 :location 4)
-              (lift :float :location 5)
+              (lift :float :location 5 :clip-min 0.004)
               (paving :vec4 :location 6)
               (run-info :vec4 :location 7))
      :outputs ((color :vec4 :location 0)
@@ -4237,10 +4255,7 @@
                  (linear-clamp :sampler :binding 0)
                  (linear-repeat :sampler :binding 1)
                  (shadow-compare :sampler :binding 3)))
-  (let* ((above lift))
-    (when (< above 0.004)
-      (discard))
-    (shade-ground-cached t)))
+  (shade-ground-cached t))
 
 (define-shader-program road-ribbon
   :vertex road-ribbon-vertex
@@ -4256,7 +4271,7 @@
               (field-uv :vec2 :location 2)
               (here :vec4 :location 3)
               (then :vec4 :location 4)
-              (lift :float :location 5)
+              (lift :float :location 5 :clip-min 0.004)
               (paving :vec4 :location 6)
               (run-info :vec4 :location 7))
      :outputs ((color :vec4 :location 0)
@@ -4284,10 +4299,7 @@
                  (road-index :storage-buffer :binding 4 :element :uint)
                  (linear-repeat :sampler :binding 1)
                  (shadow-compare :sampler :binding 3)))
-  (let* ((above lift))
-    (when (< above 0.004)
-      (discard))
-    (shade-ground-live t)))
+  (shade-ground-live t))
 
 (define-shader-program road-ribbon-live
   :vertex road-ribbon-live-vertex
