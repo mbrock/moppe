@@ -142,6 +142,50 @@ MOPPE_TEST (rigid_bike_throttle_drives_it_forward_upright) {
                     direction_value (bike.forward ())) < -1.0f);
 }
 
+MOPPE_TEST (rigid_bike_can_brake_and_turn_without_pivoting_over_the_fork) {
+  const auto surface = rigid_test_surface (flat);
+  for (const int side : { -1, 1 }) {
+    auto bike = rigid_bike (surface, Vec3 (150, 0, 120));
+    // Alternate throttle and brake with the bars hard over. This
+    // used to put the front fork nearly vertical on level ground.
+    bool turned = false;
+    for (int i = 0; i < 10 * 120; ++i) {
+      const auto phase = i % 390;
+      bike.set_thrust (sig (phase < 225 ? 1.f : -1.f));
+      bike.set_yaw ((phase > 220 ? side * 90 : 0) * u::deg);
+      bike.update (tick);
+      const auto f = direction_value (bike.forward ());
+      turned |= std::abs (f[0]) > .45f;
+      MOPPE_CHECK (f[1] > -.5f);
+      MOPPE_CHECK (direction_value (bike.up ())[1] > .65f);
+    }
+    MOPPE_CHECK (turned);
+  }
+}
+
+MOPPE_TEST (rigid_bike_brakes_through_walking_pace_on_a_descent) {
+  for (const float grade : { -.28f, .45f }) {
+    const auto surface = rigid_test_surface (
+      [grade] (float, float z) { return 130.f + grade * (z - 150.f); });
+    auto bike = rigid_bike (surface, Vec3 (150, 0, 85));
+    bike.set_thrust (sig (1.f));
+    for (int i = 0; i < 456; ++i)
+      bike.update (tick);
+    MOPPE_CHECK (position_value (bike.position ())[2] > 90.f);
+    bike.set_thrust (sig (-1.f));
+    for (int i = 0; i < 5 * 120; ++i) {
+      bike.update (tick);
+      // Uphill with the nose up, the rider walks it back. Pointed
+      // downhill the brakes must still be able to bring it to rest.
+      const auto speed = dot (velocity_value (bike.velocity ()),
+                              direction_value (bike.forward ()));
+      MOPPE_CHECK (speed > -1.85f);
+      if (i > 570)
+        MOPPE_CHECK (speed < (grade > 0.f ? -1.f : .25f));
+    }
+  }
+}
+
 MOPPE_TEST (rigid_bike_turns_and_leans_into_the_turn) {
   const map::SurfaceGeometry surface = rigid_test_surface (flat);
   mov::Vehicle bike = rigid_bike (surface, Vec3 (150, 0, 50));

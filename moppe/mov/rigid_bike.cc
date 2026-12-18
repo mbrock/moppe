@@ -106,6 +106,8 @@ namespace moppe {
         constexpr speed_t drive_lead = 20.0f * u::m / u::s;
         constexpr speed_t free_rev_lead = 1.0f * u::m / u::s;
         constexpr speed_t reverse_threshold = 1.5f * u::m / u::s;
+        constexpr speed_t nearly_still = 0.08f * u::m / u::s;
+        constexpr seconds_t brake_lead = 0.09f * u::s;
         constexpr auto hop_pitch = -0.6f * u::rad / u::m;
 
         // How much of a trunk hit can lift or spin the chassis.
@@ -600,9 +602,24 @@ namespace moppe {
         // angle a rolling bicycle needs for it, and an assist on the chassis
         // makes up what the tires do not deliver, so a hard turn at speed
         // breaks the rear loose into a drift instead of refusing to turn.
-        const radians_per_second_t wanted_rate =
+        radians_per_second_t wanted_rate =
           controls.steer * rig.steering_rate /
           (1.0f + scalar_value (abs (vf) / rig.steering_fade_speed));
+        // The front tyre has to share its grip between braking and
+        // turning. Ease the bars while stopping, then let the fork turn
+        // all the way as the bike slows. A deliberate rear-wheel skid
+        // has its own turning pivot below.
+        if (grounded && vf > bike_rig::nearly_still &&
+            controls.throttle < control_signal_t {} &&
+            controls.skid <= control_signal_t {}) {
+          const radians_per_second_t limit =
+            0.45f * standard_gravity / vf * u::rad;
+          const auto effort =
+            std::min (-controls.throttle, 1.f * control_signal[one]);
+          wanted_rate +=
+            (std::clamp (wanted_rate, -limit, limit) - wanted_rate) *
+            effort.numerical_value_in (one);
+        }
         // The fork angle that turns at that rate, the tangent of it the
         // wheelbase over the turn's radius.
         const radians_t fork =
@@ -884,10 +901,10 @@ namespace moppe {
         // of the chassis' centre is its own weight with a couple added,
         // which only the ground under the tyres can answer: in the air it
         // turns nothing.
+        const radians_per_second_t rising =
+          -dot (from_b3 (b3Body_GetAngularVelocity (chassis)), left) * u::rad /
+          u::s;
         {
-          const radians_per_second_t rising =
-            -dot (from_b3 (b3Body_GetAngularVelocity (chassis)), left) *
-            u::rad / u::s;
           // Where the rider's body balances it, -1 forward to 1 back.
           const control_signal_t balance =
             front_contact
@@ -932,6 +949,7 @@ namespace moppe {
         // Engine and brakes through the wheel joints' spin motors.
         // The motors' speeds are radians a second, as Box3D spins them.
         const meters_t r = rig.wheel_radius;
+        radians_per_second_t front_speed {};
         radians_per_second_t rear_speed {};
         newton_metres_t rear_torque = rig.engine_brake_torque;
         newton_metres_t front_torque {};
@@ -945,10 +963,15 @@ namespace moppe {
                                   (rig.wheelie_limit - nose) / backing_off),
                                 none,
                                 all));
-        const proportion_t stoppie_cut = std::clamp (
-          quantity_cast<proportion> ((rig.stoppie_limit + nose) / backing_off),
-          none,
-          all);
+        // Unload the front brake as the fork dives. Waiting until the
+        // rear tyre has lifted gives the pitch too much momentum.
+        const radians_t diving =
+          std::min (radians_t {}, bike_rig::brake_lead * rising);
+        const proportion_t stoppie_cut =
+          std::clamp (quantity_cast<proportion> (
+                        (rig.stoppie_limit + nose + diving) / backing_off),
+                      none,
+                      all);
         if (throttle > idle) {
           // Power is limited against road speed, as on the classic bike.
           // Traction control keeps the drive inside what the tire can put
@@ -1002,14 +1025,35 @@ namespace moppe {
           }
         } else if (throttle < -idle) {
           const control_signal_t effort = -throttle;
-          if (vf > bike_rig::reverse_threshold) {
+          // On a descent the rider's feet alone may never bring the
+          // bike to rest. Keep both brakes in until the roll stops.
+          const newtons_t backing_force = newtons_t (
+            effort * rig.reverse_force_share * params.max_drive_force);
+          const newtons_t downhill =
+            total_mass * standard_gravity *
+            (dot (forward, ground_normal) * ground_normal[1] - forward[1]);
+          const auto threshold = downhill > .65f * backing_force
+                                   ? bike_rig::nearly_still
+                                   : bike_rig::reverse_threshold;
+          if (vf > threshold) {
             rear_torque = newton_metres_t (effort * rig.rear_brake_force * r);
             front_torque = newton_metres_t (stoppie_cut * effort *
                                             rig.front_brake_force * r);
           } else {
             rear_speed = -rig.reverse_speed / r * u::rad;
-            rear_torque = newton_metres_t (effort * rig.reverse_force_share *
-                                           params.max_drive_force * r);
+            rear_torque = backing_force * r;
+          }
+        }
+        // Backing down a hill, gravity can outrun the rider's feet.
+        // Use the brakes to hold walking speed instead of asking the
+        // reverse drive alone to catch the whole weight of the bike.
+        if (grounded && vf < -rig.reverse_speed && controls.skid <= idle &&
+            wheelie <= idle) {
+          front_speed = -rig.reverse_speed / rig.front_radius () * u::rad;
+          front_torque = rig.front_brake_force * rig.front_radius ();
+          if (throttle <= idle) {
+            rear_speed = -rig.reverse_speed / r * u::rad;
+            rear_torque = rig.rear_brake_force * r;
           }
         }
         if (on_rear && controls.skid > idle) {
@@ -1029,14 +1073,15 @@ namespace moppe {
         }
         if (controls.parked) {
           // The parking lock: both wheels held still against the chassis.
-          rear_speed = {};
+          front_speed = rear_speed = {};
           rear_torque = front_torque = rig.parking_torque;
         }
         b3WheelJoint_SetSpinMotorSpeed (
           rear_joint, rear_speed.numerical_value_in (u::rad / u::s));
         b3WheelJoint_SetMaxSpinTorque (rear_joint,
                                        newton_metres_value (rear_torque));
-        b3WheelJoint_SetSpinMotorSpeed (front_joint, 0.0f);
+        b3WheelJoint_SetSpinMotorSpeed (
+          front_joint, front_speed.numerical_value_in (u::rad / u::s));
         b3WheelJoint_SetMaxSpinTorque (front_joint,
                                        newton_metres_value (front_torque));
 
