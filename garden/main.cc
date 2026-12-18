@@ -953,7 +953,13 @@ namespace moppe::garden {
       next.depth += arg * .1f * u::m;
       break;
     case A::height:
-      next.height += arg * .1f * u::m;
+      if (next.cover ())
+        next.height =
+          std::clamp (next.height + arg * .02f * u::m,
+                      .06f * u::m,
+                      next.kind == Kind::clover ? .26f * u::m : .92f * u::m);
+      else
+        next.height += arg * .1f * u::m;
       break;
     case A::turn:
       next.angle += arg * 5.f * u::deg;
@@ -1347,7 +1353,10 @@ namespace moppe::garden {
       say ("No clear planting spot here");
     else {
       m_inspect = {};
-      say ("Walking over to place " + std::string (name (kind)));
+      say (kind == Kind::clover ? "Walking over to sow white clover"
+           : kind == Kind::meadow
+             ? "Walking over to sow wildflowers"
+             : "Walking over to place " + std::string (name (kind)));
     }
   }
 
@@ -1404,6 +1413,9 @@ namespace moppe::garden {
     m_inspect.pinned = true;
     m_inspect.selected =
       m_view.visibility.proposed ? m_plan.find (here) : std::nullopt;
+    if (m_view.on_foot () && m_inspect.selected &&
+        m_plan.items[*m_inspect.selected].walkable ())
+      m_inspect.selected.reset ();
     if (m_inspect.selected)
       m_inspect.at = m_plan.items[*m_inspect.selected].at;
     else if (m_view.on_foot ())
@@ -1438,7 +1450,9 @@ namespace moppe::garden {
         if (auto q = m_site.pick (frame.eye, frame.ray (m_x, m_y))) {
           auto at = pick ();
           auto hit = at ? m_plan.find (*at) : std::nullopt;
-          if (hit && !m_plan.items[*hit].existing) {
+          if (hit && !m_plan.items[*hit].existing &&
+              (!m_view.on_foot () || !m_plan.items[*hit].walkable () ||
+               hit == m_inspect.selected)) {
             m_anchor = plan (*q);
             m_inspect.selected = *hit;
             m_moving = m_plan.items[*hit];

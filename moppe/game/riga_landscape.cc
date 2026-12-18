@@ -2,6 +2,7 @@
 
 #include <moppe/game/camp_tube.hh>
 #include <moppe/game/frame_view.hh>
+#include <moppe/game/lawn.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/places.hh>
 #include <moppe/game/riga_model.hh>
@@ -423,6 +424,20 @@ namespace moppe::game {
         Part pipes { .frame = { k->plot.at }, .reach = small };
         pipes.shape[0] = renderer.create_mesh (dl);
         m_parts.push_back (std::move (pipes));
+      }
+      {
+        render::DrawList plants;
+        lawn::verge (
+          plants,
+          plants,
+          *k,
+          [&] (plan_position_t p) {
+            return meters_t (ground.ground (p).delta_from_zero ());
+          },
+          [] (plan_position_t) { return true; });
+        Part verge { .frame = { k->plot.at }, .reach = 74.f * u::m };
+        verge.shape[0] = renderer.create_mesh (plants);
+        m_parts.push_back (std::move (verge));
       }
       put (k->playhouse, MOPPE_KIT (k_playhouse), yard);
       put (k->platforms, MOPPE_KIT (k_platforms), yard);

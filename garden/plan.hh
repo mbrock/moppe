@@ -5,10 +5,21 @@
 #include <optional>
 
 namespace moppe::garden {
-  enum class Kind { bed, shrub, fruit, path, compost, barrel, hedge };
-  constexpr Kind kinds[] = { Kind::bed,  Kind::shrub,   Kind::fruit,
-                             Kind::path, Kind::compost, Kind::barrel,
-                             Kind::hedge };
+  // Keep the numeric order of the stored design format.
+  enum class Kind {
+    bed,
+    shrub,
+    fruit,
+    path,
+    compost,
+    barrel,
+    hedge,
+    clover,
+    meadow
+  };
+  constexpr Kind kinds[] = { Kind::bed,   Kind::shrub,   Kind::fruit,
+                             Kind::path,  Kind::compost, Kind::barrel,
+                             Kind::hedge, Kind::clover,  Kind::meadow };
   std::string_view name (Kind);
 
   enum class Crop { soil, greens, carrots, tomatoes, berries };
@@ -27,6 +38,14 @@ namespace moppe::garden {
     // A sowing on a surveyed bed borrows its geometry. A proposal
     // cannot move or reconstruct the existing boards.
     bool existing = false;
+
+    bool cover () const {
+      return kind == Kind::clover || kind == Kind::meadow;
+    }
+
+    bool walkable () const {
+      return kind == Kind::path || cover ();
+    }
 
     static Plant make (Kind, plan_position_t);
     static Plant measured (const Survey&, const Bed&);

@@ -4,6 +4,7 @@
 #include "yard.hh"
 
 #include <moppe/environment.hh>
+#include <moppe/game/lawn.hh>
 #include <tests/test.hh>
 
 #include <cmath>
@@ -320,6 +321,54 @@ namespace moppe::garden {
       }
     }
 
+    MOPPE_TEST (garden_plant_layers_and_ground_cover) {
+      auto s = fixture ();
+      const auto at = plan_position (0, 0);
+      auto clover = Plant::make (Kind::clover, at);
+      auto strip = Plant::make (Kind::meadow, plan_position (-4, 0));
+      strip.angle = 34.f * u::deg;
+      Plan design;
+      MOPPE_CHECK (design.accepts (s, clover));
+      design.items.push_back (clover);
+      MOPPE_CHECK (design.accepts (s, strip));
+      design.items.push_back (strip);
+      MOPPE_CHECK (design.accepts (s, Plant::make (Kind::fruit, at)));
+      MOPPE_CHECK (!design.accepts (s, Plant::make (Kind::bed, at)));
+      MOPPE_CHECK (!design.accepts (s, Plant::make (Kind::path, at)));
+      MOPPE_CHECK (!design.accepts (s, clover));
+      Gardener g (s);
+      g.load (plan_position (0, 5), {}, design);
+      MOPPE_CHECK (g.walk (at));
+      MOPPE_CHECK (!finish (g).blocked);
+      MOPPE_CHECK (length (plan (g.feet ()) - at) < .15f * m);
+      auto proposed = design.shadows (s);
+      MOPPE_CHECK (
+        proposed.first (s.on_ground (at), unit_direction (Vec3 (0, 1, 0)), {})
+          .kind == Block::clear);
+      for (const auto& p : design.items) {
+        using game::lawn::Mix;
+        render::DrawList leaves, heads;
+        game::lawn::sow (leaves,
+                         heads,
+                         { p.kind == Kind::clover ? Mix::clover : Mix::meadow,
+                           p.at,
+                           p.width,
+                           p.depth,
+                           p.height,
+                           p.angle },
+                         [&] (auto q) { return s.level (q); });
+        for (auto list : { &leaves, &heads }) {
+          MOPPE_CHECK (!list->empty ());
+          MOPPE_CHECK (list->vertices ().size () < 350000u);
+          for (auto& v : list->vertices ()) {
+            MOPPE_CHECK (
+              std::isfinite (v.px + v.py + v.pz + v.nx + v.ny + v.nz));
+            MOPPE_CHECK (v.py > -.04f && v.py < .84f);
+          }
+        }
+      }
+    }
+
     MOPPE_TEST (garden_history_positions_and_names) {
       auto s = fixture ();
       auto p = Plant::make (Kind::bed, plan_position (-1, 6));
@@ -342,6 +391,14 @@ namespace moppe::garden {
       design.save (s, path);
       auto restored = Plan::read (s, path);
       MOPPE_CHECK (restored.items.at (0).crop == Crop::tomatoes);
+      design.items.push_back (Plant::make (Kind::clover, plan_position (3, 1)));
+      design.items.push_back (
+        Plant::make (Kind::meadow, plan_position (-3, -4)));
+      design.save (s, path);
+      auto layers = Plan::read (s, path);
+      MOPPE_CHECK (layers.items[1].kind == Kind::clover &&
+                   layers.items[2].kind == Kind::meadow);
+      design.items.resize (1);
       std::ofstream (path) << "GARDEN_PLAN 1\n0 0\n"
                            << "0 -1 6 2.4 1.2 .32 90 \"Old bed\"\n";
       auto old = Plan::read (s, path);

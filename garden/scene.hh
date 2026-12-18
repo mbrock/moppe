@@ -36,6 +36,7 @@ namespace moppe::garden {
     };
     std::vector<Canopy> m_local, m_plants;
     render::MeshPtr m_objects, m_facade;
+    render::MeshPtr m_herbs, m_blossom, m_sown, m_sown_flowers;
     render::DrawList m_ink, m_actor, m_water;
   };
 }

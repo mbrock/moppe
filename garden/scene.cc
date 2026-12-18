@@ -7,6 +7,7 @@
 #include <moppe/game/camp_tube.hh>
 #include <moppe/game/customization.hh>
 #include <moppe/game/figure.hh>
+#include <moppe/game/lawn.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/walker_render.hh>
 #include <moppe/render/foliage_atlas.hh>
@@ -354,6 +355,17 @@ namespace moppe::garden {
       parts.push_back (r.create_indexed_mesh (part.mesh));
     }
     m_hammock = hammock (r);
+    DrawList herbs, flowers;
+    game::lawn::verge (
+      herbs,
+      flowers,
+      s.yard,
+      [&] (auto p) { return s.level (p); },
+      [&] (auto p) { return s.contains (p) && s.clear (p, .16f * u::m); });
+    if (!herbs.empty ())
+      m_herbs = r.create_mesh (herbs);
+    if (!flowers.empty ())
+      m_blossom = r.create_mesh (flowers);
   }
 
   void Scene::heat (Renderer& r, const Survey& s, const SunMap& map) {
@@ -379,11 +391,22 @@ namespace moppe::garden {
   }
 
   void Scene::update (Renderer& r, const Survey& s, const Plan& plan) {
-    DrawList fixed;
+    DrawList fixed, herbs, flowers;
     m_plants.clear ();
     unsigned id = 0;
     for (const auto& a : plan.items) {
-      if (auto t = a.tree (s)) {
+      if (a.cover ()) {
+        using game::lawn::Mix;
+        game::lawn::sow (herbs,
+                         flowers,
+                         { a.kind == Kind::clover ? Mix::clover : Mix::meadow,
+                           a.at,
+                           a.width,
+                           a.depth,
+                           a.height,
+                           a.angle },
+                         [&] (auto at) { return s.level (at); });
+      } else if (auto t = a.tree (s)) {
         DrawList leaves;
         leaves.set_texture (m_leaf_atlas.get ());
         leaves.state ().cull = false;
@@ -404,6 +427,8 @@ namespace moppe::garden {
       return dl.vertices ().empty () ? MeshPtr {} : r.create_mesh (dl);
     };
     m_objects = collect (fixed);
+    m_sown = collect (herbs);
+    m_sown_flowers = collect (flowers);
   }
 
   void Scene::draw (Renderer& r,
@@ -427,6 +452,9 @@ namespace moppe::garden {
     style.gardener = view.gardener;
     const game::figure::ScopedAvatar selected (&style);
     const auto actor = gardener.pose ();
+    const auto month =
+      unsigned (std::chrono::year_month_day (view.day).month ());
+    const bool flowering = month >= 5 && month <= 9 && view.visibility.foliage;
     game::AvatarSkeleton body;
     if (person) {
       auto local = game::local_walker (actor, actor.position);
@@ -491,6 +519,11 @@ namespace moppe::garden {
       }
       if (view.visibility.proposed) {
         draw (m_objects);
+        if (!hours) {
+          draw (m_sown);
+          if (flowering)
+            draw (m_sown_flowers);
+        }
         if (crowns)
           for (const auto& t : m_plants)
             foliage (t);
@@ -536,8 +569,12 @@ namespace moppe::garden {
         if (hours)
           draw (m_hours);
         else if (view.on_foot () ||
-                 (view.mode == Mode::orbit && view.distance < 94.f * u::m))
+                 (view.mode == Mode::orbit && view.distance < 94.f * u::m)) {
           draw (m_grass);
+          draw (m_herbs);
+          if (flowering)
+            draw (m_blossom);
+        }
         solids (false);
         const auto eye =
           moved (actor.position, displacement ({}, 1.34f * u::m, {}));
@@ -561,7 +598,7 @@ namespace moppe::garden {
         r.draw_model_glass ();
       }
     }
-    if (scan)
+    if (scan || (!view.hud && view.mode != Mode::plan))
       return;
     auto& ink = m_ink;
     ink.clear ();
@@ -574,7 +611,8 @@ namespace moppe::garden {
                          : std::clamp (view.distance / (map ? 3250.f : 1250.f),
                                        .012f * u::m,
                                        1.4f * u::m);
-    if (view.boundary && !view.on_foot ()) {
+    if (view.boundary && !view.on_foot () &&
+        (map || view.distance > 10.f * u::m)) {
       ink.color (gold);
       auto prev = s.parcel.back ();
       for (auto next : s.parcel) {
@@ -603,7 +641,7 @@ namespace moppe::garden {
     if (view.visibility.proposed)
       for (int i = 0; i < int (design.items.size ()); ++i) {
         const auto& p = design.items[i];
-        if (view.on_foot () && i != inspect.selected)
+        if (!map && i != inspect.selected)
           continue;
         ink.color (i == inspect.selected ? gold
                                          : DisplayColor (.49f, .94f, .76f));
@@ -611,7 +649,8 @@ namespace moppe::garden {
                    s,
                    p,
                    width * .8f,
-                   (p.tree (s) ? meters_t {} : p.height) + .09f * u::m);
+                   (p.tree (s) || p.cover () ? meters_t {} : p.height) +
+                     .09f * u::m);
       }
     if (view.on_foot () && view.hud) {
       const auto radius = .019f * u::m;

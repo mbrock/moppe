@@ -802,6 +802,7 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/irrigation.cc
   moppe/game/irrigation_draw.cc
   moppe/game/irrigation_play.cc
+  moppe/game/lawn.cc
 )
 
 set(MOPPE_APPLICATION_SOURCES

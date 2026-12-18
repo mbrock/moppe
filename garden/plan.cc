@@ -25,6 +25,10 @@ namespace moppe::garden {
       return "Water butt";
     case Kind::hedge:
       return "Hedge";
+    case Kind::clover:
+      return "Clover";
+    case Kind::meadow:
+      return "Wildflowers";
     }
     return {};
   }
@@ -72,6 +76,10 @@ namespace moppe::garden {
       return { k, p, .64f * m, .64f * m, 1.f * m };
     case Kind::hedge:
       return { k, p, 4.f * m, .9f * m, 1.8f * m };
+    case Kind::clover:
+      return { k, p, 2.4f * m, 1.8f * m, .16f * m };
+    case Kind::meadow:
+      return { k, p, 3.2f * m, 1.6f * m, .46f * m };
     }
     throw std::invalid_argument ("Unknown plan item");
   }
@@ -192,7 +200,7 @@ namespace moppe::garden {
   }
 
   void Plant::shadows (const Survey& s, Shade& shade) const {
-    if (kind == Kind::path || existing)
+    if (walkable () || existing)
       return;
     if (auto t = tree (s)) {
       shade.tree (*t, true);
@@ -220,9 +228,10 @@ namespace moppe::garden {
     for (int i = int (items.size ()) - 1; i >= 0; --i)
       if (items[i].kind == Kind::bed && items[i].contains (p))
         return i;
-    for (int i = int (items.size ()) - 1; i >= 0; --i)
-      if (items[i].footprint ().contains (p))
-        return i;
+    for (bool cover : { false, true })
+      for (int i = int (items.size ()) - 1; i >= 0; --i)
+        if (items[i].cover () == cover && items[i].footprint ().contains (p))
+          return i;
     return {};
   }
 
@@ -230,8 +239,12 @@ namespace moppe::garden {
     if (!item.on_clear_ground (s))
       return false;
     const auto p = item.footprint ();
+    // Let low cover occupy the same soil as a tree or shrub, while paths,
+    // built objects and other seed patches keep their own footprints.
+    auto living = [] (Kind k) { return k == Kind::fruit || k == Kind::shrub; };
     for (int i = 0; i < int (items.size ()); ++i)
-      if (i != except &&
+      if (i != except && !(p.cover () && living (items[i].kind)) &&
+          !(items[i].cover () && living (p.kind)) &&
           !(p.kind == Kind::path && items[i].kind == Kind::path) &&
           p.overlaps (items[i].footprint ()))
         return false;

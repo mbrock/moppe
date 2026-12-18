@@ -65,6 +65,23 @@ Move the project folder as a unit.
 | `B`, `M`, `C` | Add a raised bed, measure, cut away roofs |
 | `I`, Tab, F5 | Help, hide HUD, save a PNG under `review/` |
 
+## Sow a lawn or flower strip
+
+Right-click open ground and choose **Sow clover** for a low patch or
+**Wildflowers** for a taller strip. The gardener walks to the edge and
+sows it. In Plan, drag a patch to try another location. Change its length,
+width, height or angle in the inspector. On foot you can walk through it
+and right-click to edit. Cover can share ground with a proposed tree or
+shrub. Leave paths and beds clear. Use `J` to check the layout.
+
+The shapes illustrate established cover. Flowers appear in the leafy
+May to September preview. They are a design aid and do not simulate
+establishment, weather or the actual species on the plot. The
+[Latvian Fund for Nature](https://ldf.lv/project-tab/ulc-pilsetas-plavas/)
+describes the gradual development of urban meadows in Rīga. The
+[University of Minnesota bee lawn guide](https://extension.umn.edu/landscape-design/planting-and-maintaining-bee-lawn)
+gives examples of low flowering cover in a lawn.
+
 ## Water the garden
 
 Open **Water** or press `U`. The two dashed circles on the plan mark

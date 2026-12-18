@@ -168,7 +168,7 @@ namespace moppe::garden {
     std::vector<SolidBox> spray;
     m_solids.clear ();
     for (const auto& plant : design.items) {
-      if (plant.kind == Kind::path || plant.existing)
+      if (plant.walkable () || plant.existing)
         continue;
       auto footprint = plant.footprint ();
       const auto w = footprint.width, d = footprint.depth;

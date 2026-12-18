@@ -393,6 +393,9 @@ namespace moppe::garden {
              tint (DisplayColor (.74f, .6f, .431f),
                    .92f + .076f * std::sin (j * 6.7f)));
       }
+    } else if (p.cover ()) {
+      // The separate flowering pass follows the season in Scene.
+      return;
     } else if (p.kind == Kind::hedge) {
       const auto n = std::clamp (int (meters_value (p.width) / .36f), 1, 80);
       for (int j = 0; j < n; ++j) {
