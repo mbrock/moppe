@@ -154,6 +154,68 @@ MOPPE_TEST (resolution_pressure_preserves_the_hardware_input_floor) {
   MOPPE_CHECK (!dynamic.under_pressure ());
 }
 
+MOPPE_TEST (a_costly_scaler_yields_before_a_second_resolution_drop) {
+  DynamicResolution dynamic;
+  const auto floor = 0.6875f * proportion[one];
+  const auto busy = [&] (int frames) {
+    while (frames-- > 0)
+      dynamic.observe (seconds (.018f), sixtieth, floor, seconds (.0025f));
+  };
+  busy (DynamicResolution::window);
+  const auto first = dynamic.share ();
+  MOPPE_CHECK (first < 1.f * proportion[one]);
+  MOPPE_CHECK (first > floor);
+  MOPPE_CHECK (!dynamic.under_pressure ());
+  busy (DynamicResolution::in_flight + DynamicResolution::window - 1);
+  MOPPE_CHECK (!dynamic.under_pressure ());
+  busy (1);
+  MOPPE_CHECK (dynamic.under_pressure ());
+  MOPPE_CHECK (dynamic.share () == first);
+
+  // Frames submitted before the change cannot cause another step.
+  busy (DynamicResolution::in_flight);
+  MOPPE_CHECK (dynamic.share () == first);
+  // A genuinely expensive scene can still shed pixels on the shader path.
+  busy (DynamicResolution::window);
+  MOPPE_CHECK (dynamic.share () < first);
+  play (dynamic, { 3.0f, 4.0f }, 400);
+  MOPPE_CHECK (!dynamic.under_pressure ());
+}
+
+MOPPE_TEST (a_scaler_only_yields_for_sustained_measured_cost) {
+  const auto floor = 0.6875f * proportion[one];
+  const auto costly = seconds (.0025f);
+  const auto cheap = seconds (.001f);
+  const auto run = [&] (DynamicResolution& dynamic,
+                        seconds_t gpu,
+                        seconds_t scaler,
+                        int frames) {
+    for (int i = 0; i < frames; ++i)
+      dynamic.observe (gpu, sixtieth, floor, scaler);
+  };
+  constexpr int window = DynamicResolution::window;
+  constexpr int pending = DynamicResolution::in_flight;
+  const auto busy = seconds (.016f);
+  DynamicResolution dynamic;
+  run (dynamic, seconds (.014f), costly, window * 4);
+  MOPPE_CHECK (!dynamic.under_pressure ());
+  run (dynamic, busy, costly, window);
+  run (dynamic, busy, cheap, pending + window);
+  MOPPE_CHECK (!dynamic.under_pressure ());
+  run (dynamic, busy, costly, pending + window);
+  MOPPE_CHECK (!dynamic.under_pressure ());
+  dynamic.pause ();
+  run (dynamic, busy, costly, pending + window);
+  MOPPE_CHECK (dynamic.share () > floor);
+  MOPPE_CHECK (!dynamic.under_pressure ());
+
+  // A 30 Hz device can easily afford the same upscale on a busy frame.
+  DynamicResolution slower;
+  for (int i = 0; i < 2 * window + pending; ++i)
+    slower.observe (seconds (.032f), seconds (1.f / 30.f), floor, costly);
+  MOPPE_CHECK (!slower.under_pressure ());
+}
+
 MOPPE_TEST (dynamic_resolution_returns_when_the_load_lifts) {
   DynamicResolution dynamic;
   play (dynamic, { 7.0f, 13.0f }, 600);

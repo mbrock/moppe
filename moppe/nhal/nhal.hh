@@ -315,6 +315,9 @@ namespace moppe::nhal {
   struct PassTiming {
     std::string label;
     double milliseconds = 0;
+    // The automatic renderer can trade a device upscale for more scene
+    // pixels. Identify its cost independently of the backend's debug label.
+    bool temporal_scale = false;
   };
 
   // Inputs to a hardware temporal upscaler (MetalFX on Metal 4).

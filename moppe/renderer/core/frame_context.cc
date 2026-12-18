@@ -20,17 +20,14 @@
 
 namespace moppe::nhal::core {
   namespace {
-    enum class ResolveMode { automatic, shader, hardware };
-
-    ResolveMode resolve_mode () {
-      static const auto mode = [] {
-        const auto* v = moppe::environment ("MOPPE_TEMPORAL_RESOLVE");
-        const std::string_view value = v ? v : "";
-        if (value.empty () || value == "auto")
-          return ResolveMode::automatic;
-        return value == "shader" ? ResolveMode::shader : ResolveMode::hardware;
-      }();
-      return mode;
+    ResolveMode choose_resolve (const Device& device) {
+      if (!device.supports_temporal_scale ())
+        return ResolveMode::shader;
+      const auto* v = moppe::environment ("MOPPE_TEMPORAL_RESOLVE");
+      const std::string_view value = v ? v : "";
+      if (value.empty () || value == "auto")
+        return ResolveMode::automatic;
+      return value == "shader" ? ResolveMode::shader : ResolveMode::hardware;
     }
 
     LightingPath choose_lighting (Device& device,
@@ -68,6 +65,7 @@ namespace moppe::nhal::core {
                               render::IndirectLight indirect)
       : m_device (std::move (device)), m_queue (*m_device), m_shaders (shaders),
         m_scale (render::valid_density (scale * render::px_per_pt)),
+        m_resolve_mode (choose_resolve (*m_device)),
         m_first_vertex_counts (m_device->info ().indices_count_from_first) {
     m_path = choose_lighting (*m_device, indirect);
     if (m_path.indirect != render::IndirectLight::off) {
@@ -258,7 +256,7 @@ namespace moppe::nhal::core {
                   params,
                   view,
                   m_scale,
-                  use_temporal_scaler (),
+                  m_resolve_mode,
                   m_path.denoise);
     if (m_width != view.width || m_height != view.height) {
       make_drawable_targets ();
@@ -528,9 +526,10 @@ namespace moppe::nhal::core {
     // Both paths share the full-resolution HDR history. The portable
     // resolve can follow the last scaled frame directly. Returning to
     // the device resets its private history through last_frame_used_fx.
-    const bool relieve =
-      resolve_mode () == ResolveMode::automatic && m_dynamic.under_pressure ();
-    if (use_temporal_scaler () && !relieve) {
+    const bool hardware = m_resolve_mode == ResolveMode::hardware ||
+                          (m_resolve_mode == ResolveMode::automatic &&
+                           !m_dynamic.under_pressure ());
+    if (hardware) {
       // world.lisp applies +temporal.z in clip X (+jitter_x in pixels)
       // and +temporal.w in Metal clip Y (-jitter_y in +Y-down pixels),
       // and writes normalized current-to-previous UV motion.
@@ -857,11 +856,6 @@ namespace moppe::nhal::core {
     m_hzb.valid = true;
   }
 
-  bool FrameContext::use_temporal_scaler () const {
-    return m_device->supports_temporal_scale () &&
-           resolve_mode () != ResolveMode::shader;
-  }
-
   void FrameContext::make_drawable_targets () {
     for (Texture t : { m_history[0], m_history[1] })
       if (t)
@@ -871,7 +865,7 @@ namespace moppe::nhal::core {
     m_height = std::max (1u, view.height);
     const TextureUsage history_usage =
       usage_render_target | usage_sampled |
-      (use_temporal_scaler () ? usage_storage : 0);
+      (m_resolve_mode != ResolveMode::shader ? usage_storage : 0);
     for (Texture& t : m_history)
       t = m_device->create_texture ({ m_width,
                                       m_height,

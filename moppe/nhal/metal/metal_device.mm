@@ -583,6 +583,7 @@ namespace moppe::nhal {
         FrameTiming& timing = m_timing[slot];
         timing.serial = m_serial;
         timing.count = 0;
+        timing.scaler = max_timestamps;
         if (timing.heap)
           [timing.heap invalidateCounterRange:NSMakeRange (0, max_timestamps)];
         return true;
@@ -1029,6 +1030,7 @@ namespace moppe::nhal {
         std::uint64_t serial = 0;
         std::array<std::string, max_timed_passes> labels;
         NSUInteger count = 0;
+        NSUInteger scaler = max_timestamps;
         bool resolved = true;
       };
 
@@ -1081,6 +1083,7 @@ namespace moppe::nhal {
             auto& pass = m_pass_timings[i / 2];
             pass.label.swap (timing.labels[i / 2]);
             pass.milliseconds = ms;
+            pass.temporal_scale = i == timing.scaler;
           }
         }
       }
@@ -1373,6 +1376,10 @@ namespace moppe::nhal {
               s.motionVectorScaleX = desc.motion_scale_x;
               s.motionVectorScaleY = desc.motion_scale_y;
               s.depthReversed = desc.depth_reversed;
+              // The completed slot may belong to a different resolve
+              // method from the frame we are recording now.
+              if (!guides)
+                m_timing[m_slot].scaler = m_timing[m_slot].count;
               begin_pass_timing (label);
               [s encodeToCommandBuffer:m_commands];
               end_pass_timing ();

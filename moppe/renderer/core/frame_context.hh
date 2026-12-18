@@ -289,7 +289,6 @@ namespace moppe::nhal::core {
     void upload_frame ();
     void build_hzb ();
     bool use_hzb () const;
-    bool use_temporal_scaler () const;
     bool denoise (const TemporalScaleDesc& scale, Texture previous);
     void make_drawable_targets ();
     void make_scene_targets (std::uint32_t scene_width,
@@ -300,6 +299,7 @@ namespace moppe::nhal::core {
     FrameQueue m_queue;
     const WorldShaders& m_shaders;
     DisplayScale m_scale;
+    const ResolveMode m_resolve_mode;
     aspect_ratio_t m_aspect_limit {};
     bool m_first_vertex_counts;
 

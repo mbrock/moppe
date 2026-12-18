@@ -7,6 +7,8 @@
 namespace moppe::nhal::core {
   using render::DisplayScale;
 
+  enum class ResolveMode { automatic, shader, hardware };
+
   // The full scene allocation and the active rectangle inside it. Only the
   // latter follows GPU load, so a change of step never reallocates targets.
   struct SceneSize {
@@ -38,23 +40,31 @@ namespace moppe::nhal::core {
   inline void hold_frame_rate (render::DynamicResolution& dynamic,
                                Device& device,
                                frequency_t target,
-                               proportion_t minimum_share) {
+                               proportion_t minimum_share,
+                               ResolveMode resolve) {
     if (!isfinite (target) || target <= 0.f * u::Hz) {
       dynamic = {};
       return;
     }
-    quantity<si::milli<si::second>, double> elapsed {};
-    for (const PassTiming& pass : device.pass_timings ())
-      elapsed += pass.milliseconds * si::milli<si::second>;
+    static constexpr auto ms = si::milli<si::second>;
+    quantity<ms, double> elapsed {}, scaler {};
+    for (const PassTiming& pass : device.pass_timings ()) {
+      const auto duration = pass.milliseconds * ms;
+      elapsed += duration;
+      if (resolve == ResolveMode::automatic && pass.temporal_scale)
+        scaler += duration;
+    }
     const seconds_t refresh =
       seconds (float (device.next_frame_timing ().refresh_seconds));
     const seconds_t period = 1.f / target;
     // Round the accumulated milliseconds to float before converting to seconds.
-    const seconds_t gpu = seconds (
-      float (elapsed.numerical_value_in (si::milli<si::second>)) * .001f);
-    dynamic.observe (gpu,
+    const auto to_seconds = [] (quantity<ms, double> t) {
+      return seconds (float (t.numerical_value_in (ms)) * .001f);
+    };
+    dynamic.observe (to_seconds (elapsed),
                      isfinite (refresh) ? std::max (period, refresh) : period,
-                     minimum_share);
+                     minimum_share,
+                     to_seconds (scaler));
   }
 
   inline SceneSize scene_size (render::DynamicResolution& dynamic,
@@ -62,7 +72,7 @@ namespace moppe::nhal::core {
                                const render::FrameParams& params,
                                render::Viewport view,
                                DisplayScale display,
-                               bool temporal,
+                               ResolveMode resolve,
                                bool denoise = false) {
     const scale_factor_t scale = scene_scale (params, view, display);
     const auto capacity = [scale] (std::uint32_t output) {
@@ -83,7 +93,7 @@ namespace moppe::nhal::core {
                                  float (render::DynamicResolution::steps) *
                                  proportion[one];
     minimum_share = std::max (minimum_share, params.minimum_scene_share);
-    if (temporal) {
+    if (resolve != ResolveMode::shader) {
       // Stay within MetalFX's max scale so the resolve never oscillates
       // between hardware and shader as the dynamic share changes.
       const scale_factor_t limit =
@@ -104,7 +114,8 @@ namespace moppe::nhal::core {
         minimum_share = std::max (minimum_share, floor);
       }
     }
-    hold_frame_rate (dynamic, device, params.frame_rate_target, minimum_share);
+    hold_frame_rate (
+      dynamic, device, params.frame_rate_target, minimum_share, resolve);
     const auto active = [share = dynamic.share ()] (std::uint32_t cap,
                                                     std::uint32_t minimum) {
       if (cap < 2u)

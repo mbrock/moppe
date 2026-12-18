@@ -43,9 +43,8 @@ namespace moppe::render {
       return float (m_step) / float (steps) * proportion[one];
     }
 
-    // The pixel controller has hit its lower bound and still cannot
-    // meet the target. Expensive reconstruction can yield until we
-    // have had spare capacity at full resolution for a while.
+    // Let expensive reconstruction yield under sustained load. Keep the
+    // cheaper method until full resolution has had headroom for a while.
     bool under_pressure () const {
       return m_under_pressure;
     }
@@ -55,6 +54,7 @@ namespace moppe::render {
     void pause () {
       m_passing = std::max (m_passing, in_flight);
       m_sum = seconds (0.0f);
+      m_scaler_sum = seconds (0.0f);
       m_count = 0;
       m_pressure_windows = 0;
       m_steady_windows = 0;
@@ -64,10 +64,13 @@ namespace moppe::render {
     // One frame's GPU time, where frames are due every `period`.
     // `minimum_share` may raise the floor above `fewest / steps` (for
     // example to stay within a hardware temporal scaler's max scale factor).
+    // Include the device scaler in gpu_time. Also report its own time
+    // when it can be replaced by the portable resolve.
     void observe (seconds_t gpu_time,
                   seconds_t period,
                   proportion_t minimum_share = float (fewest) / float (steps) *
-                                               proportion[one]) {
+                                               proportion[one],
+                  seconds_t scaler_time = seconds (0.0f)) {
       const int floor_step =
         std::clamp (int (std::ceil (minimum_share.numerical_value_in (one) *
                                     float (steps))),
@@ -88,23 +91,30 @@ namespace moppe::render {
         return;
       }
       m_sum += gpu_time;
+      m_scaler_sum += scaler_time;
       if (++m_count < window)
         return;
       const seconds_t mean = m_sum / float (m_count);
+      const seconds_t scaler = m_scaler_sum / float (m_count);
       m_sum = seconds (0.0f);
+      m_scaler_sum = seconds (0.0f);
       m_count = 0;
 
       const seconds_t budget = seconds_t (period * headroom);
-      // A single busy window can be a streaming spike. Require two
-      // at the floor, then eight quiet ones at full size to recover.
-      // Keep the same minimum share throughout the handoff.
+      // At full size one resolution step costs about 6% of the pixels.
+      // If the device scaler alone takes twice that share of the budget,
+      // try the portable resolve before shedding still more detail.
+      // Otherwise wait for the floor. A single spike cannot switch paths.
+      const bool costly = scaler >= budget * 0.125f;
       const bool change = m_under_pressure
                             ? m_step == steps && mean < budget * 0.80f
-                            : m_step == floor_step && mean > budget;
+                            : (costly || m_step == floor_step) && mean > budget;
       m_pressure_windows = change ? m_pressure_windows + 1 : 0;
       if (m_pressure_windows >= (m_under_pressure ? 8 : 2)) {
         m_under_pressure = !m_under_pressure;
         pause ();
+        // Measure the change at the same size before moving another step.
+        return;
       }
 
       const scale_factor_t toward = seconds_value (seconds_t (budget * rest)) /
@@ -150,6 +160,7 @@ namespace moppe::render {
     // The share of the scene's pixels the steps follow.
     proportion_t m_pixels = 1.0f * proportion[one];
     seconds_t m_sum = seconds (0.0f);
+    seconds_t m_scaler_sum = seconds (0.0f);
     int m_count = 0, m_passing = 0;
     int m_pressure_windows = 0;
     int m_steady_windows = 0, m_tried_step = 0;

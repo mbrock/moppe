@@ -60,7 +60,7 @@
     "NHAL renderer": {
       "share": 66.3,
       "files": 46,
-      "typed": 538,
+      "typed": 540,
       "raw_float": 245,
       "raw_vector": 29,
       "escapes": 287
@@ -92,7 +92,7 @@
     "Renderer & render glue": {
       "share": 92.1,
       "files": 110,
-      "typed": 4413,
+      "typed": 4416,
       "raw_float": 254,
       "raw_vector": 125,
       "escapes": 2289
@@ -124,7 +124,7 @@
     "Tests": {
       "share": 66.8,
       "files": 148,
-      "typed": 2329,
+      "typed": 2333,
       "raw_float": 906,
       "raw_vector": 254,
       "escapes": 2376

@@ -52,10 +52,14 @@ The jittered scene writes RGBA16F colour, RG16F motion and reversed-Z
 depth. Its resolution follows the display scale and frame budget. Each
 frame resolves into drawable-size history before tonemapping and the HUD.
 On supported Metal devices the game normally uses MetalFX temporal
-upscaling. If two eight-frame averages exceed the GPU budget at the
-minimum input size, automatic mode switches to the portable temporal
-resolve at the same size, carrying the last HDR image across. Eight
-quiet averages at full scene size (below 80% of the GPU budget) let
+upscaling. Automatic mode can trade its cost for scene pixels. Two
+consecutive eight-frame averages must exceed the GPU budget. Each
+must either be at minimum size or spend at least one eighth of the
+budget on the device scaler. Metal marks that counter pair in the
+completed frame. At 60 Hz the threshold is 1.875 ms out of 15 ms.
+On the second such window, switch to the portable resolve at the
+current size and let in-flight frames drain before adjusting it again.
+Eight quiet averages at full scene size (below 80% of the GPU budget) let
 MetalFX resume with a fresh history. Setting `MOPPE_TEMPORAL_RESOLVE`
 to `metalfx`, `denoise` or `shader` pins the method on supported devices.
 Inside the quiet band, four consecutive eight-frame averages can earn
@@ -65,9 +69,31 @@ step over budget, the controller waits for a lighter workload or a
 camera reset before trying it again. Fixed-scale captures disable the
 frame controller.
 
-The portable shader path first gathers the 3×3 YCoCg bounds
-and nearest surface motion into two scene-size RGBA16F targets. Several
-output pixels can then reuse each pair of texels.
+The portable shader path gathers the 3×3 YCoCg bounds once per scene
+texel into two RGBA16F targets. It compares reversed depth at the centre
+and its four axial neighbours, then fetches just the nearest velocity.
+This keeps foreground motion on a silhouette without pulling that motion
+into the diagonally adjacent background.
+
+The resolve uses the actual distance from the jittered scene samples
+to the output pixel centre. On each axis, if the nearest sample is
+`t` texels away, the two weights are `(1-t)³` and `t³`. Divide the
+second by their sum to position one bilinear fetch. The product of
+the two axis sums determines how much the sample contributes over
+time. A close sample can carry more detail than one halfway between
+pixels. A cut or a point outside the previous frame starts with the
+ordinary linear sample.
+
+Five history taps apply the horizontal and vertical Catmull–Rom
+corrections to one shared centre sample. History alpha stores the
+effective sample count. It follows the positive centre tap only.
+Motion limits that count and reduces the influence of jitter phase.
+The resolve bounds history in YCoCg and gives less weight to isolated
+HDR highlights. When switching from MetalFX it uses the last image as
+one sample, ignoring device alpha. No additional history surface is
+needed. After building the Mac game, run
+`xcrun swift tools/metal-temporal-test.swift` for an offscreen check
+of both passes against known colours, depths, velocities and jitter.
 
 A still view must stay still, so everything that reads or writes the
 jittered scene keeps to its jitter. The sky's rays are the jittered
@@ -524,9 +550,9 @@ pixel count by the ratio, sharply down and gently up, and yields the scene's
 share of its ordinary width and height in thirty-seconds, from three
 eighths to the whole. The ordinary scale is bounded before that share is
 applied: a quarter-drawable floor after it would prevent the controller
-from meeting its budget on a large display. Only the targets at the scene's
-size are rebuilt when the share changes: nothing in them outlives a frame
-and the history is the drawable's, so the picture carries on. That M2 Pro
+from meeting its budget on a large display. Changing share adjusts the
+active rectangle in the existing scene allocations. History stays at
+drawable size across these changes. That M2 Pro
 then holds 60 fps on the ride with the scene near 2640x743, a GPU time of 13
 to 14.7 ms, and no frame slower for the resizing. A device that times no
 passes (WebGPU, unless asked) keeps the whole size, as do captures,
