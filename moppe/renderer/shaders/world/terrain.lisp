@@ -1844,6 +1844,16 @@
                  (* 1.0 hole))
               cover))))
 
+;;; IF accepts scalar and vector results. Carry the whole finish through
+;;; the conditional so each caller can use its colour, relief and grit.
+(define-shader-abstraction asphalt-where
+    (test along across half-width footprint)
+  `(counted-fold (once (if ,test (uint 1) (uint 0)) unused
+       (make-asphalt :slope (vec2 0.0 0.0)
+                     :look (vec4 0.0 0.0 0.0 0.0)
+                     :rough 0.9 :grit 0.0))
+     (asphalt ,along ,across ,half-width ,footprint)))
+
 ;;; A broken seam of grass runs between the wheels on the least travelled
 ;;; roads. At the sides the taller banks grow back in tongues. Keep this
 ;;; field in road space so the grass and its distant proxy agree on bends.
@@ -2140,12 +2150,8 @@
                     (vec3 0.56 0.54 0.50) (* 0.7 stones))))
     (mix (mix ground till (swizzle faces :x)) made (swizzle faces :y))))
 
-;;; How bare a built road's batters leave XZ, as EARTHWORK-FACES, from the
-;;; ground's HEIGHT there and the road ROAD-NEAREST found (or none), with
-;;; the metres along the road and out from its line.
-(define-shader-abstraction road-faces (segments index xz height found)
-  `(road-earthwork (road-point ,segments ,index ,xz ,found) ,xz ,height))
-
+;;; How bare the batters leave XZ at the given ground height, along
+;;; with the metres down the road and out from its centre line.
 (define-shader-abstraction road-earthwork (road xz height)
   `(let* ((rf-road ,road)
           (rf-across (abs (road-point-across rf-road)))
@@ -2165,13 +2171,9 @@
                                (- rf-across rf-formation) road-batter))
            (road-point-along rf-road) rf-across)))
 
-;;; A built road's tread (x: 1 on it, and under a bridge's deck, where
-;;; nothing grows up through the planks) and its verge (y), kept mown and
-;;; trodden for a couple of metres past the shoulder, frayed at its outer
-;;; edge, at XZ for the road ROAD-NEAREST found there (or none).
-(define-shader-abstraction road-verge (segments index xz found)
-  `(road-margins (road-point ,segments ,index ,xz ,found) ,xz))
-
+;;; X covers the tread and the ground under a bridge deck, where
+;;; nothing grows up through the planks. Y covers the mown verge for
+;;; a couple of metres past the shoulder, frayed at its outer edge.
 (define-shader-function road-margins (rv-road xz)
   (let* ((rv-d (abs (road-point-across rv-road)))
           (rv-built (* (road-point-found rv-road)
@@ -2334,6 +2336,15 @@
           (road-across (road-point-across road))
           (road-built (* (road-point-found road)
                          (- 1.0 (road-point-footpath road))))
+          ;; Finish the asphalt before opening the field layers. Its
+          ;; crack and pothole gradients need room of their own.
+          (asphalt-here
+            (asphalt-where (> (* (road-point-paved road) road-built) 0.0)
+                           (road-point-along road) road-across
+                           (swizzle seg-shape :x) ,footprint))
+          (paved-tread (* (road-point-paved road) road-built
+                          (road-hold road-built 0.0 road-across seg-shape)))
+          (look (asphalt-look asphalt-here))
           (road-tread (+ (swizzle seg-shape :x) (swizzle seg-shape :y)))
           ;; Formation clears vegetation at least 0.75 cells either
           ;; side. On coarse fields that is a corridor tens of metres
@@ -2402,9 +2413,7 @@
           ;; way to cropped turf.
           (mown
             (only-where (> road-built 0.0) 0.0
-              (swizzle (road-verge road-segments road-index ,world-xz
-                                   road-found)
-                       :y)))
+              (swizzle (road-margins road ,world-xz) :y)))
           (plants-here (* plants-here (- 1.0 mown)))
           (more-here (vec4 (* (swizzle more-here :xyz) (- 1.0 mown))
                            (swizzle more-here :w)))
@@ -2434,27 +2443,11 @@
                                    region))
           ;; An edge as sharp as a pixel's width on the ground allows.
           (road-edge (max (* 0.75 ,footprint) 0.04))
-          ;; A paved lane's own surface, over its tread.
-          (asphalt-here
-            ;; IF accepts scalar and vector results. This fold also carries
-            ;; the asphalt structure across its conditional.
-            (counted-fold (once (if (> (* (road-point-paved road) road-built)
-                                       0.0)
-                                    (uint 1) (uint 0)) unused
-              (make-asphalt :slope (vec2 0.0 0.0)
-                            :look (vec4 0.0 0.0 0.0 0.0)
-                            :rough 0.9 :grit 0.0))
-              (asphalt (road-point-along road) road-across
-                       (swizzle seg-shape :x) ,footprint)))
-          (paved-tread (* (road-point-paved road) road-built
-                          (road-hold road-built 0.0 road-across seg-shape)))
-          (look (asphalt-look asphalt-here))
           ;; Beside a built road, its batters.
           (worked-ground
             (only-where (> road-built 0.0) (ground-surface-albedo surface)
               (earthwork-albedo (ground-surface-albedo surface)
-                                (road-faces road-segments road-index
-                                            ,world-xz eval-y road-found)
+                                (road-earthwork road ,world-xz eval-y)
                                 micro meso)))
           (road-ground
             (only-where (> road-built 0.0) worked-ground
@@ -2748,6 +2741,63 @@
                        0.0 1.0)))
     (make-rock-detail :dn dn :tone tone :ao ao :ledge ledge)))
 
+;;; Shelves trap the powder that the adjacent buttresses shed.
+;;; At normal.y >= 0.95 the slope term is zero at every altitude.
+(define-shader-function ledge-snow (snow-raw rise-here normal rock-hit)
+  (only-where (< (swizzle normal :y) 0.95) snow-raw
+    (let* ((climate (smoothstep 0.65 0.80 rise-here))
+           (zone (* (max (smoothstep 0.02 0.15 snow-raw) climate)
+                    (smoothstep 0.95 0.72 (swizzle normal :y))))
+           (shift (* (- (rock-detail-ledge rock-hit) 0.48) 0.82 zone))
+           (cover (smoothstep 0.36 0.64 (+ snow-raw shift))))
+      (mix snow-raw cover zone))))
+
+;;; The cliff starts at normal.y = 0.80 and the loss of vegetation
+;;; at 0.68. On gentler slopes only a change in snow cover can affect
+;;; the surface colour. Use the same rule on both terrain rings.
+(define-shader-function ledge-albedo
+    (raw-albedo normal rock-hit snow-raw snow-share snow-added)
+  (only-where (or (< (swizzle normal :y) 0.80) (/= snow-share snow-raw))
+      raw-albedo
+    (let* ((cliff-pure (smoothstep 0.68 0.44 (swizzle normal :y)))
+           (green-excess (smoothstep 0.02 0.14
+                                     (- (swizzle raw-albedo :y)
+                                        (* (swizzle raw-albedo :x) 1.06))))
+           (luma-raw (+ (* 0.30 (swizzle raw-albedo :x))
+                        (* 0.59 (swizzle raw-albedo :y))
+                        (* 0.11 (swizzle raw-albedo :z))))
+           (clean-albedo (mix raw-albedo
+                              (* (vec3 0.92 0.91 0.94)
+                                 (clamp (* luma-raw 0.88) 0.24 0.54))
+                              (* cliff-pure green-excess)))
+           ;; Pure 3D triplanar rock colour anchored to the wall's local
+           ;; geological brightness/warmth so limestone stays warm cream and
+           ;; basement walls stay cool Nordic granite-gneiss without XZ streaks.
+           (warmth-raw (clamp (* (- (swizzle clean-albedo :x)
+                                    (swizzle clean-albedo :z)) 3.0)
+                              0.0 1.0))
+           (luma-band (clamp (/ luma-raw 0.42) 0.72 1.48))
+           (tri-rock-hue (mix (mix (vec3 0.26 0.27 0.30) (vec3 0.52 0.50 0.47)
+                                   (rock-detail-tone rock-hit))
+                              (mix (vec3 0.44 0.41 0.36) (vec3 0.64 0.60 0.53)
+                                   (rock-detail-tone rock-hit))
+                              (* 0.75 warmth-raw)))
+           (tri-rock-srgb (* tri-rock-hue (mix 0.82 1.10 (- luma-band 0.40))))
+           (steep-replace (* (smoothstep 0.80 0.48 (swizzle normal :y))
+                             (- 1.0 (* 0.85 snow-raw)) 0.98))
+           (rock-clean (mix clean-albedo tri-rock-srgb steep-replace))
+           ;; Blend ledge-caught alpine snow cleanly over bare cliff rock.
+           (snow-tint (mix (vec3 0.89 0.94 1.0) (vec3 0.995 0.998 1.0)
+                           (clamp (+ 0.48 (* 0.38
+                                             (- (rock-detail-ledge rock-hit)
+                                                0.5)))
+                                  0.0 1.0)))
+           (snow-stripped (max (- snow-raw snow-share) 0.0)))
+      (mix (mix rock-clean tri-rock-srgb
+                (clamp (* snow-stripped 1.7) 0.0 1.0))
+           snow-tint
+           (clamp (* snow-added 1.7) 0.0 1.0)))))
+
 ;;; Subtle crystalline quartz/mica sparkle on sunlit bare rock up close.
 (define-shader-function rock-glint (xz footprint normal sun to-eye direct
                                     overcast)
@@ -2824,7 +2874,7 @@
 
 ;;; A bridge has no ground tile of its own. Evaluate the road material in
 ;;; ribbon coordinates instead of borrowing the riverbed's colour and slope.
-(define-shader-abstraction ribbon-base (ground footprint micro metres)
+(define-shader-abstraction ribbon-base (ground footprint micro metres tar)
   `(let* ((face (cross3 (derivative-x local-position) (derivative-y local-position))))
      (counted-fold (once (if (> lift 0.5) (uint 1) (uint 0)) unused ,ground)
        (let* ((along (swizzle paving :x))
@@ -2834,20 +2884,19 @@
               (track (swizzle run-info :w))
               (meso (read-detail detail linear-repeat field-uv *detail-meso*
                                  ,metres ,footprint))
-              (tar (asphalt along side half-width ,footprint))
-              (look (asphalt-look tar))
+              (look (asphalt-look ,tar))
               (edge (max (* 0.75 ,footprint) 0.04))
               (base (ballast-color ,micro (swizzle meso :x) (- (abs side) half-width)
                                    paved edge))
               (lane (road-albedo base side along half-width (swizzle run-info :z)
                                  paved track look ,micro meso edge (swizzle run-info :x))))
          (make-dry-ground
-           :path-ground lane :base-rough (mix 0.94 (asphalt-rough tar) paved)
+           :path-ground lane :base-rough (mix 0.94 (asphalt-rough ,tar) paved)
            :dry-slope (vec2 0.0 0.0) :powder (vec2 0.0 0.0)
            :normal (normalize (if (< (swizzle face :y) 0.0) (* -1.0 face) face))
            :compaction (mix 0.63 0.98 paved)
            :puddle-pot (* paved (smoothstep 0.3 0.7 (swizzle look :w)))
-           :grain-strength (* 0.024 (asphalt-grit tar) paved)
+           :grain-strength (* 0.024 (asphalt-grit ,tar) paved)
            :substrate 0.0 :closure 0.0 :canopy-density 0.0 :canopy-warmth 0.0)))))
 
 ;;; Both terrain rings and the road use the same sky, horizon and
@@ -2910,7 +2959,27 @@
                                          metres)))))
           (micro (read-grain detail linear-repeat micro-uv micro-lod))
           (tiles-per-m (/ (* 1851.0 rd-scale) (max metres 1.0)))
-          (,dry ,(if ribbon-p `(ribbon-base ,dry ,footprint micro metres) dry))
+          ;; A bridge deck and its live paint use the same asphalt.
+          ;; Compute it once for pixels covered by either.
+          ,@(when ribbon-p
+               `((road-on (swizzle paving :x))
+                 (road-side (swizzle paving :y))
+                 (road-half (swizzle paving :z))
+                 (stripe (vec2 (swizzle run-info :y) road-side))
+                 (pixel (abs (derivative-x stripe)))
+                 (pixel (* 0.47 (+ pixel (abs (derivative-y stripe)))))
+                 (reach (- 1.0 (smoothstep (* 0.41 (swizzle roads :x))
+                                          (* 0.75 (swizzle roads :x))
+                                          distance)))
+                 (edge (- (abs road-side) road-half))
+                 (apron (swizzle run-info :z))
+                 (track (max 0.0 (swizzle run-info :w)))
+                 (built (* reach (abs (swizzle paving :w))))
+                 (tread (- 1.0 (smoothstep -0.10 -0.02 edge)))
+                 (share (* reach tread (max 0.0 (swizzle paving :w))))
+                 (tar (asphalt-where (or (> lift 0.5) (> share 0.01))
+                                     road-on road-side road-half ,footprint))
+                 (,dry (ribbon-base ,dry ,footprint micro metres tar))))
           ;; The terrain cache can miss the whole bench on a coarse map.
           ;; Light the cut and fill from the actual faces of the ribbon.
           (normal ,(if ribbon-p
@@ -2926,22 +2995,7 @@
           ;; Fade to the shared atlas before the near geometry runs out.
           (raw-albedo
             ,(if ribbon-p
-                 `(let* ((road-on (swizzle paving :x))
-                         (road-side (swizzle paving :y))
-                         (road-half (swizzle paving :z))
-                         (stripe (vec2 (swizzle run-info :y) road-side))
-                         (pixel (abs (derivative-x stripe)))
-                         (pixel (* 0.47 (+ pixel (abs (derivative-y stripe)))))
-                         (reach (- 1.0 (smoothstep (* 0.41 (swizzle roads :x))
-                                                  (* 0.75 (swizzle roads :x))
-                                                  distance)))
-                         (edge (- (abs road-side) road-half))
-                         (apron (swizzle run-info :z))
-                         (track (max 0.0 (swizzle run-info :w)))
-                         (built (* reach (abs (swizzle paving :w))))
-                         (tread (- 1.0 (smoothstep -0.10 -0.02 edge)))
-                         (share (* reach tread (max 0.0 (swizzle paving :w))))
-                         (loose (* reach (max 0.0 (- 0.0 (swizzle paving :w)))
+                 `(let* ((loose (* reach (max 0.0 (- 0.0 (swizzle paving :w)))
                                    (- 1.0 (smoothstep 0.082 0.17 ,footprint))
                                    (mix (- 1.0 (smoothstep -0.42 0.05 edge))
                                         tread track)))
@@ -2981,9 +3035,7 @@
                                     grit (* edge-w cover corner)))))
                          (precise
                            (only-where (> share 0.01) field-albedo
-                             (let* ((look (asphalt-look
-                                            (asphalt road-on road-side road-half
-                                                     ,footprint)))
+                             (let* ((look (asphalt-look tar))
                                     (meso (only-where (> (swizzle look :w) 0.0) micro
                                             (read-detail detail linear-repeat field-uv
                                                          *detail-meso* metres ,footprint))))
@@ -3057,18 +3109,7 @@
               (make-rock-detail :dn (vec3 0.0 0.0 0.0) :tone 0.5
                                 :ao 1.0 :ledge 0.5))
               (triplanar-rock-detail world normal ,footprint)))
-          ;; On high alpine ridges and peaks (above the climatic snowline or
-          ;; where snow already lies), horizontal strata shelves and concave
-          ;; couloirs trap crisp snow chutes while protruding vertical granite
-          ;; buttress ribs cut sharply through the snow blanket.
-          (climatic-snow (smoothstep 0.65 0.80 rise-here))
-          (alpine-snow-zone (* (max (smoothstep 0.02 0.15 snow-raw)
-                                    climatic-snow)
-                               (smoothstep 0.95 0.72 (swizzle normal :y))))
-          (ledge-shift (* (- (rock-detail-ledge rock-hit) 0.48) 0.82
-                          alpine-snow-zone))
-          (snow-on-ledge (smoothstep 0.36 0.64 (+ snow-raw ledge-shift)))
-          (snow-share (mix snow-raw snow-on-ledge alpine-snow-zone))
+          (snow-share (ledge-snow snow-raw rise-here normal rock-hit))
           (to-eye (/ (- eye world) (max distance 0.0001)))
           (cut-hit (only-where (> snow-share 0.01) (vec3 xz 0.0)
                      (powder-contact xz normal to-eye ,footprint)))
@@ -3077,47 +3118,9 @@
           ;; Finish the snow while its contact point and powder are live.
           (snow-data (snow-relief xz ,footprint snow-share powder packed
                                   cut-hit sun normal))
-          ;; Suppress stretched planar vegetation bleed on near-vertical walls
-          ;; and preserve the broad geological tint (limestone vs dark gneiss)
-          ;; while replacing vertical XZ smear with crisp 3D triplanar rock.
-          (cliff-pure (smoothstep 0.68 0.44 (swizzle normal :y)))
-          (green-excess (smoothstep 0.02 0.14
-                                    (- (swizzle raw-albedo :y)
-                                       (* (swizzle raw-albedo :x) 1.06))))
-          (luma-raw (+ (* 0.30 (swizzle raw-albedo :x))
-                       (* 0.59 (swizzle raw-albedo :y))
-                       (* 0.11 (swizzle raw-albedo :z))))
-          (clean-albedo (mix raw-albedo
-                             (* (vec3 0.92 0.91 0.94)
-                                (clamp (* luma-raw 0.88) 0.24 0.54))
-                             (* cliff-pure green-excess)))
-          ;; Pure 3D triplanar rock colour anchored to the wall's local
-          ;; geological brightness/warmth so limestone stays warm cream and
-          ;; basement walls stay cool Nordic granite-gneiss without XZ streaks.
-          (warmth-raw (clamp (* (- (swizzle clean-albedo :x)
-                                   (swizzle clean-albedo :z)) 3.0)
-                             0.0 1.0))
-          (luma-band (clamp (/ luma-raw 0.42) 0.72 1.48))
-          (tri-rock-hue (mix (mix (vec3 0.26 0.27 0.30) (vec3 0.52 0.50 0.47)
-                                  (rock-detail-tone rock-hit))
-                             (mix (vec3 0.44 0.41 0.36) (vec3 0.64 0.60 0.53)
-                                  (rock-detail-tone rock-hit))
-                             (* 0.75 warmth-raw)))
-          (tri-rock-srgb (* tri-rock-hue (mix 0.82 1.10 (- luma-band 0.40))))
-          (steep-replace (* (smoothstep 0.80 0.48 (swizzle normal :y))
-                            (- 1.0 (* 0.85 snow-raw)) 0.98))
-          (rock-clean (mix clean-albedo tri-rock-srgb steep-replace))
-          ;; Blend ledge-caught alpine snow cleanly over bare cliff rock.
-          (snow-tint (mix (vec3 0.89 0.94 1.0) (vec3 0.995 0.998 1.0)
-                          (clamp (+ 0.48 (* 0.38 (- (rock-detail-ledge rock-hit)
-                                                    0.5)))
-                                 0.0 1.0)))
           (snow-added (max (- snow-share snow-raw) 0.0))
-          (snow-stripped (max (- snow-raw snow-share) 0.0))
-          (albedo-ledge (mix (mix rock-clean tri-rock-srgb
-                                  (clamp (* snow-stripped 1.7) 0.0 1.0))
-                             snow-tint
-                             (clamp (* snow-added 1.7) 0.0 1.0)))
+          (albedo-ledge (ledge-albedo raw-albedo normal rock-hit
+                                      snow-raw snow-share snow-added))
           (albedo-base (* (srgb albedo-ledge)
                           (mix (vec3 1.0 1.0 1.0) (vec3 0.63 0.79 0.91) packed)
                           (- 1.0 (* wet (wet-surface-darkening (dry-ground-base-rough ,dry)
@@ -3321,8 +3324,11 @@
           (mirror-rise (- (* 2.0 (max (dot shaded to-eye) 0.0)
                              (swizzle shaded :y))
                           (swizzle to-eye :y)))
-          (response (snow-light snow-share packed press shaded sun to-eye
-                                lambert-base direct overcast))
+          (response
+            (only-where (> snow-share 0.0)
+                (vec4 1.0 1.0 1.0 (* 0.95 lambert-base direct))
+              (snow-light snow-share packed press shaded sun to-eye
+                          lambert-base direct overcast)))
           (surface-ao (* rock-ao micro-ao (swizzle snow-data :w)))
           (indirect (* (world-sky-indirect (swizzle ambient :xyz)
                                            (swizzle sun-diffuse :xyz) sun
@@ -3758,49 +3764,11 @@
              (make-rock-detail :dn (vec3 0.0 0.0 0.0) :tone 0.5
                                :ao 1.0 :ledge 0.5))
              (triplanar-rock-detail-far world normal footprint)))
-         (climatic-snow (smoothstep 0.65 0.80 rise-here))
-         (alpine-snow-zone (* (max (smoothstep 0.02 0.15 snow-raw)
-                                   climatic-snow)
-                              (smoothstep 0.95 0.72 (swizzle normal :y))))
-         (ledge-shift (* (- (rock-detail-ledge rock-hit) 0.48) 0.82
-                         alpine-snow-zone))
-         (snow-on-ledge (smoothstep 0.36 0.64 (+ snow-raw ledge-shift)))
-         (snow-share (mix snow-raw snow-on-ledge alpine-snow-zone))
+         (snow-share (ledge-snow snow-raw rise-here normal rock-hit))
          (raw-albedo (max (swizzle m0 :xyz) (vec3 0.0 0.0 0.0)))
-         (cliff-pure (smoothstep 0.68 0.44 (swizzle normal :y)))
-         (green-excess (smoothstep 0.02 0.14
-                                   (- (swizzle raw-albedo :y)
-                                      (* (swizzle raw-albedo :x) 1.06))))
-         (luma-raw (+ (* 0.30 (swizzle raw-albedo :x))
-                      (* 0.59 (swizzle raw-albedo :y))
-                      (* 0.11 (swizzle raw-albedo :z))))
-         (clean-albedo (mix raw-albedo
-                            (* (vec3 0.92 0.91 0.94)
-                               (clamp (* luma-raw 0.88) 0.24 0.54))
-                            (* cliff-pure green-excess)))
-         (warmth-raw (clamp (* (- (swizzle clean-albedo :x)
-                                  (swizzle clean-albedo :z)) 3.0)
-                            0.0 1.0))
-         (luma-band (clamp (/ luma-raw 0.42) 0.72 1.48))
-         (tri-rock-hue (mix (mix (vec3 0.26 0.27 0.30) (vec3 0.52 0.50 0.47)
-                                 (rock-detail-tone rock-hit))
-                            (mix (vec3 0.44 0.41 0.36) (vec3 0.64 0.60 0.53)
-                                 (rock-detail-tone rock-hit))
-                            (* 0.75 warmth-raw)))
-         (tri-rock-srgb (* tri-rock-hue (mix 0.82 1.10 (- luma-band 0.40))))
-         (steep-replace (* (smoothstep 0.80 0.48 (swizzle normal :y))
-                           (- 1.0 (* 0.85 snow-raw)) 0.98))
-         (rock-clean (mix clean-albedo tri-rock-srgb steep-replace))
-         (snow-tint (mix (vec3 0.89 0.94 1.0) (vec3 0.995 0.998 1.0)
-                         (clamp (+ 0.48 (* 0.38 (- (rock-detail-ledge rock-hit)
-                                                   0.5)))
-                                0.0 1.0)))
          (snow-added (max (- snow-share snow-raw) 0.0))
-         (snow-stripped (max (- snow-raw snow-share) 0.0))
-         (albedo-ledge (mix (mix rock-clean tri-rock-srgb
-                                 (clamp (* snow-stripped 1.7) 0.0 1.0))
-                            snow-tint
-                            (clamp (* snow-added 1.7) 0.0 1.0)))
+         (albedo-ledge (ledge-albedo raw-albedo normal rock-hit
+                                     snow-raw snow-share snow-added))
          (albedo-base (* (srgb albedo-ledge)
                          (- 1.0 (* rain wet-dark))
                          (- 1.0 (* 0.45 puddle))))
@@ -3868,8 +3836,11 @@
          (mirror-rise (- (* 2.0 (max (dot shaded to-eye) 0.0)
                             (swizzle shaded :y))
                          (swizzle to-eye :y)))
-         (response (snow-light snow-share 0.0 0.0 shaded sun to-eye
-                               lambert-base direct overcast))
+         (response
+           (only-where (> snow-share 0.0)
+               (vec4 1.0 1.0 1.0 (* 0.95 lambert-base direct))
+             (snow-light snow-share 0.0 0.0 shaded sun to-eye
+                         lambert-base direct overcast)))
          (indirect (* (world-sky-indirect (swizzle ambient :xyz)
                                           (swizzle sun-diffuse :xyz) sun
                                           (swizzle sky-sun :xyz) overcast shaded

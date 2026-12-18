@@ -476,22 +476,14 @@
                  (* (expt toward 16.0) (+ 0.16 (* 0.62 golden))))))
     (+ base (* mie-tint (* daylight mie (+ 0.45 (* 0.55 crest)))))))
 
-;;; The haze over a point at a distance, coloured for the view direction,
-;;; followed by analytically height-integrated drifting valley mist so high
-;;; alpine ridges soar crisp above luminous pooling valley fog seas.
-(define-shader-function hazed (color world camera fog-color sun relief)
-  (let* ((rel (- world camera))
-         (distance (sqrt (dot rel rel)))
-         (view (/ rel (max distance 0.0001)))
-         (sea (swizzle relief :x))
+;;; Exponential valley mist anchored to the basin floor. Integrate the
+;;; weather layers and naturally occurring vapour along the same ray.
+(define-shader-function valley-mist
+    (fogged world camera fog-color sun relief view distance vapor-range)
+  (let* ((sea (swizzle relief :x))
          (land-relief (max (swizzle relief :y) 1.0))
          (time (swizzle relief :z))
          (weather-mist (swizzle relief :w))
-         (fog (relief-haze (distance-fog distance (swizzle fog-color :w))
-                           (swizzle world :y) sea land-relief))
-         (fogged (mix color (warmed-fog (swizzle fog-color :xyz) view sun)
-                      (smoothstep 0.0 0.9 fog)))
-         ;; Analytical exponential valley mist anchored to basin floor.
          (y0 (+ sea (* 0.03 land-relief)))
          (scale-h (clamp (* land-relief 0.145) 38.0 95.0))
          (hc (max (/ (- (swizzle camera :y) y0) scale-h) 0.0))
@@ -504,7 +496,7 @@
          (h-int-low (mist-height-integral (* hc 1.55) (* hw 1.55)))
          (h-int-basin (mist-height-integral (* hc 2.35) (* hw 2.35)))
          (vapor-base (* 0.00028 daylight (+ 0.42 (* 0.95 dawn-boost))
-                        (smoothstep 260.0 1100.0 distance) h-int-low distance))
+                        vapor-range h-int-low distance))
          (weather-tau (* weather-mist 0.0040 distance h-int))
          (basin-tau (* weather-mist 0.0055 distance h-int-basin))
          (raw-tau (+ weather-tau basin-tau vapor-base))
@@ -523,6 +515,27 @@
          (mist-col (only-where (> total-mist 0.004) (swizzle fog-color :xyz)
                      (mist-inscatter (swizzle fog-color :xyz) view sun crest))))
     (mix fogged mist-col total-mist)))
+
+;;; The haze over a point at a distance, coloured for the view direction,
+;;; followed by analytically height-integrated drifting valley mist so high
+;;; alpine ridges soar crisp above luminous pooling valley fog seas.
+(define-shader-function hazed (color world camera fog-color sun relief)
+  (let* ((rel (- world camera))
+         (distance (sqrt (dot rel rel)))
+         (view (/ rel (max distance 0.0001)))
+         (sea (swizzle relief :x))
+         (land-relief (max (swizzle relief :y) 1.0))
+         (weather-mist (swizzle relief :w))
+         (fog (relief-haze (distance-fog distance (swizzle fog-color :w))
+                           (swizzle world :y) sea land-relief))
+         (fogged (mix color (warmed-fog (swizzle fog-color :xyz) view sun)
+                      (smoothstep 0.0 0.9 fog)))
+         ;; In clear air, a short ray has neither source of mist.
+         ;; Keep its distance fog and skip all three height integrals.
+         (vapor-range (smoothstep 260.0 1100.0 distance)))
+    (only-where (or (/= weather-mist 0.0) (> vapor-range 0.0)) fogged
+      (valley-mist fogged world camera fog-color sun relief view distance
+                   vapor-range))))
 
 ;;; Matching analytical valley mist layer for sky horizon rays so misty valleys
 ;;; dissolve seamlessly into the sky with identical Mie scatter and height falloff.
