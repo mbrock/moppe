@@ -377,6 +377,31 @@ optional `facades`, `lamps`, `wires`, `markings`, `memorials`, `brush` and
 `trees_outside` annotations stay in the local project. The geometry,
 textures and source photos stay out of version control.
 
+For a bank hidden under trees, add a local cross section to `sections`.
+Each entry has a `line` of [east, south] stations in local metres. At
+every station supply a row of absolute LAS heights in `levels`, sampled
+at the same increasing `offsets`. Positive offsets lie to the right as
+you follow the line. The two distances in `fade` blend the ends and the
+sides into the measured surface. Keep the whole strip inside the fine
+grid. Walking, the contour view and sunlight all use the revised ground.
+Heights between observations, especially the crest at the cemetery,
+are estimates. The older phone walk helps position the breaks in grade.
+
+The optional `edging` rows follow that surface. Each row gives two
+`ends`, brick `unit` length, `depth`, `rise` and sRGB `colours`. A `lip`
+distance samples the high side behind a step. The low edges cast shade.
+The `clumps` list adds visual ground cover from an elliptical patch
+[east, south, east radius, south radius, height, count, autumn flowers].
+
+For surrounding trees, `woodland.points` names a NumPy file relative to
+the survey directory. The first columns are local east, local north,
+absolute altitude and LAS class. Set `woodland.windows` to rectangles
+[west, north, east, south] in local east/south coordinates. In each
+rectangle, groups of vegetation returns fill gaps above and below the
+main crowns, excluding the parcel and building footprints. A group is
+an estimate of foliage extent. It may represent several trees. Use
+`brush` for additional stems inferred from the ground and drone views.
+
 `roof-check.csv` compares each nearby building's maximum model height with
 the 99.5th percentile of roof grid heights inside its footprint. Missing
 returns under trees and small rooftop projections can give different

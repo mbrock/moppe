@@ -55,6 +55,7 @@ namespace moppe::garden {
     render::MeshPtr m_crops;
     unsigned m_crop_month = 0;
     render::MeshPtr m_herbs, m_blossom, m_sown, m_sown_flowers;
+    render::MeshPtr m_bank_leaves, m_bank_flowers;
     render::MeshPtr m_litter;
     render::DrawList m_ink, m_actor, m_water;
   };

@@ -55,9 +55,97 @@ def envelopes(g):
                min(.49, max(.067, height*.0125)))
 
 
+def lower_storeys(points, ground, bounds, exclude, existing):
+    """Fill measured holes between crowns and below the dominant canopy.
+
+    Returns are x, north, elevation relative to datum, LAS class. Group by
+    height above *local* ground so a bank cannot become a hedge. A hit
+    in the upper storey may coexist with a shrub directly under it.
+    """
+    left, top, right, bottom = bounds
+    step = .5
+    shape = (int(np.ceil((bottom-top)/step)),
+             int(np.ceil((right-left)/step)))
+    x, north, y, kind = points[:, :4].T
+    z = -north
+    valid = (((kind == 4) | (kind == 5)) & (x >= left) & (x < right) &
+             (z >= top) & (z < bottom))
+    x, z = x[valid], z[valid]
+    h = y[valid]-ground(x, z)
+    u = np.floor((x-left)/step).astype(int)
+    v = np.floor((z-top)/step).astype(int)
+    # Keep mature crowns intact. Where the treetops merge, the old fit
+    # can collapse several stems into one exposed, very high crown.
+    bands = [(8., 34., 3.8, 2.3), (3.4, 8., 2.6, 1.65),
+             (.85, 3.4, 1.75, 1.1)]
+    for low, high, spacing, reach in bands:
+        active = (h >= low) & (h < high)
+        hits = np.zeros(shape, 'i4')
+        tops = np.zeros(shape, 'f4')
+        np.add.at(hits, (v[active], u[active]), 1)
+        np.maximum.at(tops, (v[active], u[active]), h[active])
+        # Suppress single echoes, wires and the slender returns down a
+        # stem. Density saturates so two overlapping strips do not make
+        # an extra shrub along the flight seam.
+        support = np.minimum(hits/6., 1.)
+        score = ndi.gaussian_filter(support * (.5+.5*tops/high),
+                                    reach*.53/step)
+        for row, col in peak_local_max(score, min_distance=round(spacing/step),
+                                       threshold_abs=.20, exclude_border=False):
+            cx, cz = left+(col+.5)*step, top+(row+.5)*step
+            if shapely.contains_xy(exclude, cx, cz):
+                continue
+            r = round(reach/step)
+            cut = np.s_[max(0, row-r):row+r+1, max(0, col-r):col+r+1]
+            iz, ix = np.nonzero(hits[cut] >= 2)
+            if len(ix)*step**2 < reach**2:
+                continue
+            height = float(np.percentile(tops[cut][iz, ix], 90))
+            spread = np.clip(np.array([ix.std(), iz.std()])*step*1.63,
+                             reach*.55, min(reach*1.34, height*.69))
+            rx, rz = spread
+            if any(((cx-a)/max(.7, sx))**2 + ((cz-b)/max(.7, sz))**2 < .87
+                   and height <= th*1.37 and height >= th*.33
+                   for a, b, th, sx, sz, *_ in existing):
+                continue
+            low_fork = low < 8
+            yield (cx, cz, height, rx, rz, max(.023, .011*height),
+                   'brush' if low_fork else 'canopy', 0)
+
+
+def woodland(site, footprints, inventory):
+    cfg = site.config.get('woodland')
+    if not cfg:
+        return
+    from cover import read_grid
+    g = read_grid(site.out / 'plot.height')
+    far = read_grid(site.out / 'local.height')
+
+    def surface(x, z):
+        x0, z0, x1, z1 = g.bounds()
+        inside = (x >= x0) & (x <= x1) & (z >= z0) & (z <= z1)
+        return np.where(inside, g(x, z), far(x, z))
+
+    raw = np.load(site.survey / cfg['points'], mmap_mode='r')
+    pts = np.array(raw[:, :4], dtype='f4', copy=True)
+    pts[:, 2] -= site.h
+    parcel = site.lot.buffer(.56)
+    buildings = footprints.buffer(.45)
+    # Restrict fits to surveyed strips outside the garden and buildings.
+    for rect in cfg['windows']:
+        query = shapely.box(*rect).buffer(1.)
+        blocked = shapely.union(parcel, shapely.intersection(buildings, query))
+        shapely.prepare(blocked)
+        for tree in lower_storeys(pts, surface, rect, blocked, inventory):
+            inventory.append(tree)
+
+
 def canopy(site, cloud):
     grid = Grid(cloud['canopy'], *cloud['fine'])
     h = Grid(cloud['ground'], *cloud['fine'])
+    if site.config.get('sections'):
+        from cover import read_grid
+        h = read_grid(site.out / 'plot.height')
     inventory = []
     for p in site.config['perennials']:
         if p['label'] == 'fallen':
@@ -88,6 +176,7 @@ def canopy(site, cloud):
         kind = next((name for x, z, name in context
                      if np.hypot(a[0]-x, a[1]-z) < .7), 'canopy')
         inventory.append((*a, kind, 0))
+    woodland(site, footprints, inventory)
     print(len(inventory), 'trees and nearby crown envelopes')
     # Coarsen only the wider neighbourhood. Crop before separation to
     # avoid spending time interpreting distant hedges in the overview.

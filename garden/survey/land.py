@@ -13,6 +13,7 @@ import shapely
 
 import frontage
 import pack
+import relief
 from source import Grid, Site, lidar
 
 
@@ -188,12 +189,15 @@ def tiled_land(site, cloud):
             blend = np.minimum.reduce([x-l, r-x, z-t, bottom-z])
             weight = np.clip(blend/2, 0, 1)
             h += (inner(x, z)-h)*weight
+            h = relief.terrain(site, x, z, h)
         if previous is not None:
             blend = np.minimum.reduce([x-a, c-x, z-b, d-z])
             w = np.clip(1.-blend/previous.spacing, 0., 1.)
             h += (previous(x, z)-h)*w
         previous = Grid(h, a, b, step)
         previous.serialize(site.out / (name+'.height'))
+        if name == 'plot':
+            relief.edge_rows(site, previous)
         height, width = h.shape
         idx = np.arange(x.size).reshape(h.shape)[:-1, :-1]
         if i+1 < len(specs):

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <numbers>
 
 namespace moppe::garden {
@@ -284,6 +285,11 @@ namespace moppe::garden {
         v.py += part.follow
                   ? meters_value (site.level (plan_position (v.px, v.pz)))
                   : pivot[1];
+        // The hoops share a straight ridge. Sink the skirt and feet
+        // into the actual slope without tilting or bending the roof.
+        if (part.model == k_tunnel && v.py - pivot[1] < .05f)
+          v.py +=
+            meters_value (site.level (plan_position (v.px, v.pz))) - pivot[1];
         if (part.model == k_beds || part.model == k_second_bed ||
             part.model == k_rear_beds) {
           // A separate pot shares the first bed's export pivot.
@@ -326,16 +332,23 @@ namespace moppe::garden {
     hammock (dl, site);
     game::draw_waterworks (
       dl, site.yard, [&] (auto p) { return site.level (p); }, materials);
-    auto fixtures = render::index_mesh (dl);
-    for (std::size_t i = 0; i + 2 < fixtures.indices.size (); i += 3) {
-      Triangle tri;
-      for (int j = 0; j < 3; ++j) {
-        const auto& v = fixtures.vertices[fixtures.indices[i + j]];
-        tri[j] = Vec3 (v.px, v.py, v.pz);
+    auto add = [&] (render::IndexedMesh mesh) {
+      for (std::size_t i = 0; i + 2 < mesh.indices.size (); i += 3) {
+        Triangle tri;
+        for (int j = 0; j < 3; ++j) {
+          const auto& v = mesh.vertices[mesh.indices[i + j]];
+          tri[j] = Vec3 (v.px, v.py, v.pz);
+        }
+        shade.triangle (tri, Block::structure);
       }
-      shade.triangle (tri, Block::structure);
-    }
-    result.push_back ({ std::move (fixtures) });
+      result.push_back ({ std::move (mesh) });
+    };
+    add (render::index_mesh (dl));
+    // The survey already carries the walking surface of the terraces.
+    // Their low edging casts shadows but is not a full-height wall.
+    const auto edging = site.directory / "edging.mesh";
+    if (std::filesystem::exists (edging))
+      add (read_mesh (edging));
     const auto& w = site.yard.water;
     auto solid = [&] (const game::RigaFrame& base, int w, int d) {
       auto corner = [&] (int x, int z) {

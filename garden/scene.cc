@@ -137,7 +137,8 @@ namespace moppe::garden {
       // the species. Mix the two deciduous forms outside the inventory.
       const auto round = t.kind == "canopy" && number % 5 < 3;
       const bool brush = t.kind == "brush";
-      auto species = t.kind == "oak" || t.kind == "maple" || round || brush
+      auto species = t.kind == "oak" || t.kind == "maple" || round ||
+                         (brush && number % 4 != 0)
                        ? ForestSpecies::Oak
                      : t.evergreen ()    ? ForestSpecies::Conifer
                      : t.kind == "fruit" ? ForestSpecies::Apple
@@ -151,8 +152,12 @@ namespace moppe::garden {
       const float cos_a = std::cos (number * 2.4f);
       const auto bark = t.kind == "birch" ? DisplayColor (.76f, .74f, .68f)
                                           : DisplayColor (.32f, .23f, .16f);
+      const auto thicket =
+        mix_display ({ .23f, .34f, .17f },
+                     { .39f, .46f, .22f },
+                     (.5f + .5f * sin_a) * blend_weight[one]);
       const auto green = t.kind == "oak"     ? DisplayColor (.28f, .39f, .14f)
-                         : brush             ? DisplayColor (.32f, .46f, .19f)
+                         : brush             ? thicket
                          : t.evergreen ()    ? DisplayColor (.23f, .33f, .31f)
                          : round             ? DisplayColor (.29f, .39f, .16f)
                          : t.kind == "plum"  ? DisplayColor (.25f, .40f, .19f)
@@ -457,6 +462,10 @@ namespace moppe::garden {
     m_land[0] = mesh ("plot", fs::exists (dir / "lawn.rgb") ? "lawn" : "plot");
     if (fs::exists (dir / "grass.mesh"))
       m_grass = mesh ("grass");
+    if (fs::exists (dir / "bank-leaves.mesh"))
+      m_bank_leaves = mesh ("bank-leaves");
+    if (fs::exists (dir / "bank-flowers.mesh"))
+      m_bank_flowers = mesh ("bank-flowers");
     m_land[1] = mesh ("local", "local");
     m_land[2] = mesh ("blocks", "blocks");
     m_land[3] = mesh ("region", "region");
@@ -762,6 +771,11 @@ namespace moppe::garden {
       const bool show_crowns =
         casting || (!view.hide_trees && !hours && !routes && !levels);
       const bool crowns = show_crowns && view.visibility.foliage;
+      if (crowns && (view.on_foot () || view.mode == Mode::orbit)) {
+        draw (m_bank_leaves, palette.leaves ());
+        if (month == 9 || month == 10)
+          draw (m_bank_flowers);
+      }
       auto foliage = [&] (const Canopy& tree) {
         if (!casting && view.mode == Mode::garden &&
             between (tree.tree,

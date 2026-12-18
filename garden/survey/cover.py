@@ -11,6 +11,7 @@ from scipy import ndimage as ndi
 import shapely
 
 import pack
+from relief import bank_plants, sections
 from source import Grid, Site
 
 
@@ -98,6 +99,27 @@ def soil(site, rng, grid):
     rgb += soil[:, :, None]*(np.array([98, 86, 64], 'f4')-rgb)
     texture = 6*broad + 7*medium + 11*patch + 13*fine - 11*fringe - 8*shade
     rgb += texture[:, :, None]
+    rough = np.zeros(shape, 'f4')
+    if site.config.get('sections'):
+        # A mower reaches the shelf and the worn route more easily than
+        # the bank. Use the actual fall line, including the terrace faces.
+        dz, dx = np.gradient(grid.data, grid.spacing)
+        grade = Grid(np.hypot(dx, dz), grid.x, grid.z, grid.spacing)(x, z)
+        rough = np.clip((grade-.095)*3.2+.22*medium+.13*patch, 0, 1)
+        banks = np.zeros_like(grid.data)
+        for *_, weight in sections(site, *grid.mesh()):
+            np.maximum(banks, weight, out=banks)
+        rough *= Grid(banks, grid.x, grid.z, grid.spacing)(x, z)
+        rough *= np.clip(grade*6., 0, 1)*(1-wear)
+        ochre = np.array([132, 112, 62], 'f4')
+        exposure = np.clip(rough*(grade+.35-.36*medium), 0, 1)
+        rgb += exposure[:, :, None]*(ochre-rgb)
+        rgb += (rough*(9*patch - 16))[:, :, None]
+    for row in site.config.get('edging', []):
+        gap = path_distance(row['ends'], x, z)-row['depth']*.5
+        worn = np.clip(1.-(gap-.06+patch*.026)/.18, 0, 1)
+        rgb += worn[:, :, None]*(earth+texture[:, :, None]*.58-rgb)
+        wear = np.maximum(wear, worn)
     # The green tunnel and bare patch under the slide are small, dry
     # islands in the grass, located in the near survey.
     sand = np.sqrt(((x+2.13)/1.62)**2 + ((z+15.16)/1.31)**2)
@@ -107,7 +129,7 @@ def soil(site, rng, grid):
     pack.texture(site.out / 'lawn.rgb', target)
     alpha = np.clip((1.06-wear*1.31-soil*.83-edge)*.89, 0, 1)
     length = np.clip(.069+.026*broad+.023*medium+.056*green+
-                     .216*fringe-.041*shade-.057*wear, .028, .39)
+                     .216*fringe-.041*shade-.057*wear+.31*rough, .028, .54)
     return (gx[ii[0]], gz[jj[0]], cols, rows, alpha, length, green, fringe)
 
 
@@ -157,6 +179,7 @@ def cover(site):
     rng = np.random.default_rng(42)
     surface = soil(site, rng, grid)
     meadow(site, rng, grid, surface)
+    bank_plants(site, grid)
 
 
 if __name__ == '__main__':
