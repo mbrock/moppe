@@ -65,7 +65,9 @@ namespace moppe::game {
 
     // For garden studies. Day zero is a Riga civil date (YYYY-MM-DD)
     // and the clock is local wall time, independent of the host's zone.
-    static std::optional<Almanac> riga (std::string_view date);
+    static std::optional<Almanac> riga (std::string_view date,
+                                        degrees_t latitude = 56.95f * u::deg,
+                                        degrees_t longitude = 24.11f * u::deg);
 
     // The clock, in hours, at which the morning sun stands at the old
     // `sun_height`; a height the equinox sun never reaches gives noon or
@@ -88,6 +90,7 @@ namespace moppe::game {
     void light (SkyReading& sky) const;
 
     radians_t m_latitude;
+    radians_t m_longitude {};
     std::optional<std::chrono::sys_days> m_riga_start;
   };
 }

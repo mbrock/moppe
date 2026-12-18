@@ -1,0 +1,138 @@
+#pragma once
+
+#include "survey.hh"
+
+#include <moppe/game/daylight.hh>
+
+#include <atomic>
+#include <chrono>
+#include <memory>
+#include <stop_token>
+
+namespace moppe::garden {
+  using Date = std::chrono::sys_days;
+  std::string iso (Date date);
+  Date date_from (std::string_view text);
+  game::SkyReading sky_at (const Survey& site, Date date, hours_t hour);
+  degrees_t altitude (direction_t ray);
+  degrees_t azimuth (const Survey&, direction_t ray);
+
+  // The same envelopes drive both the rendered trees and the solar study.
+  struct Crown {
+    position_t centre;
+    displacement_t radii;
+  };
+  std::array<Crown, 3> crowns (const Tree& tree);
+
+  enum class Block : std::uint8_t {
+    clear,
+    night,
+    building,
+    structure,
+    trunk,
+    leaves,
+    ground,
+    proposal
+  };
+  std::string_view name (Block);
+
+  struct Visibility {
+    bool foliage = true;
+    bool buildings = true;
+    bool proposed = true;
+  };
+
+  struct Hit {
+    Block kind = Block::clear;
+    meters_t distance {};
+  };
+
+  struct Bed {
+    position_t soil;
+    meters_t width, depth;
+    degrees_t angle;
+    bool contains (plan_position_t) const;
+  };
+
+  // Immutable once indexed. Each worker traces the exact same triangles.
+  class Shade {
+  public:
+    void triangle (const Triangle&, Block);
+    void crown (const Crown&, Block);
+    void tree (const Tree&, bool proposed = false);
+    void surroundings (const Survey&);
+    // Soil is distinct from bare earth in a raised bed. A sensor placed
+    // under the rim or inside its box would report spurious shade.
+    void bed (Bed);
+    const Bed* bed_at (plan_position_t, meters_t tolerance = {}) const;
+    // Select the solid surface below a cursor even when pointing down.
+    // Leaves are intentionally transparent for ground actions.
+    Hit pick (position_t, direction_t) const;
+    meters_t soil (plan_position_t, meters_t ground) const;
+    void index ();
+    Hit first (position_t, direction_t, Visibility) const;
+    bool lit (position_t, direction_t, Visibility) const;
+
+  private:
+    // Compact untyped storage for the ray kernel. Distances are local
+    // metres. Each leaf holds triangles or inverse ellipsoid radii.
+    struct Shape {
+      Vec3 a, b, c;
+      Block kind;
+      bool ellipsoid;
+      bool deciduous = false;
+    };
+    struct Bounds {
+      Vec3 lo, hi;
+    };
+    struct Node {
+      Bounds box;
+      int start, count, right;
+    };
+    std::vector<Shape> m_shapes;
+    std::vector<Bed> m_beds;
+    std::vector<Node> m_nodes;
+    int split (int start, int count);
+    Hit trace (position_t,
+               direction_t,
+               Visibility,
+               bool nearest,
+               bool cursor = false) const;
+  };
+
+  inline constexpr auto step_time = .25f * si::hour;
+  inline constexpr auto sensor_height = .15f * si::metre;
+  position_t sensor_at (const Survey&,
+                        const Shade&,
+                        plan_position_t,
+                        Visibility,
+                        const Shade* proposals = nullptr);
+  struct SunDay {
+    std::array<direction_t, 96> rays;
+    SunDay (const Survey&, Date);
+    hours_t daylight () const;
+    hours_t at (const Shade&,
+                position_t,
+                Visibility,
+                const Shade* proposals = nullptr) const;
+  };
+
+  struct Cell {
+    position_t point;
+    hours_t sun {};
+  };
+  struct SunMap {
+    Date date {};
+    Visibility visibility;
+    meters_t step {};
+    std::vector<Cell> cells;
+    void save (const Survey&, const fs::path& directory) const;
+  };
+  SunMap sample_day (const Survey&,
+                     const Shade&,
+                     Date,
+                     Visibility,
+                     meters_t,
+                     const Shade* proposals = nullptr,
+                     std::stop_token cancel = {});
+}

@@ -1,0 +1,418 @@
+#include "planting.hh"
+
+#include <moppe/game/camp_tube.hh>
+#include <moppe/render/surface_detail.hh>
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
+namespace moppe::garden {
+  namespace {
+    using namespace render;
+    using u::m;
+    constexpr float tau = 2.f * std::numbers::pi_v<float>;
+
+    // Mesh coordinates below are local to the root, in metres. A folded
+    // midrib gives each blade a lit and a shaded side, including from below.
+    Vec3 radial (float a) {
+      return Vec3 (std::cos (a), 0.f, std::sin (a));
+    }
+    const Vec3 up (0, 1, 0);
+
+    DisplayColor tint (DisplayColor c, float weight) {
+      return DisplayColor (c.red * weight, c.green * weight, c.blue * weight);
+    }
+
+    void blade (DrawList& dl,
+                Vec3 root,
+                Vec3 tip,
+                float breadth,
+                float arch,
+                DisplayColor green) {
+      const auto d = tip - root;
+      const auto across = normalized (cross (up, d)) * breadth;
+      const auto rib = root + d * .56f + up * arch;
+      for (float side : { -1.f, 1.f }) {
+        const auto edge = rib + across * side - up * (breadth * .36f);
+        const auto n = normalized (cross (d, edge - root) * side);
+        dl.normal (n);
+        dl.color (tint (green, .57f));
+        dl.vertex (root);
+        dl.color (tint (green, 1.15f));
+        dl.vertex (rib);
+        dl.color (green);
+        dl.vertex (edge);
+        dl.vertex (edge);
+        dl.color (tint (green, 1.15f));
+        dl.vertex (rib);
+        dl.color (tint (green, .94f));
+        dl.vertex (tip);
+      }
+    }
+
+    void stick (DrawList& dl, Vec3 a, Vec3 b, float radius, DisplayColor c) {
+      dl.color (c);
+      game::camp_parts::tube (dl, position (a), position (b), radius * m, 6);
+    }
+
+    void fruit (DrawList& dl, Vec3 at, Vec3 diameters, DisplayColor c) {
+      dl.push ();
+      dl.translate (at);
+      dl.scale (diameters);
+      dl.color (c);
+      dl.sphere (.5f, 9, 6);
+      dl.pop ();
+    }
+
+    void tomatoes (DrawList& dl, float phase) {
+      const auto lean = radial (phase);
+      constexpr auto stem = DisplayColor (.28f, .43f, .13f);
+      constexpr auto red = DisplayColor (.88f, .16f, .055f);
+      // Hazel stake, three ties, side shoots, serrated compound leaves.
+      dl.begin (Prim::Triangles);
+      stick (dl,
+             lean * .039f,
+             up * 1.16f + lean * .058f,
+             .013f,
+             DisplayColor (.68f, .51f, .31f));
+      Vec3 last {};
+      for (int j = 0; j < 11; ++j) {
+        const auto a = phase + 2.4f * j;
+        const auto left = radial (a);
+        const auto stem_tip = up * (.12f + j * .083f) + left * .011f;
+        stick (dl, last, stem_tip, .0071f - .0003f * j, stem);
+        last = stem_tip;
+        if (j % 4 == 2)
+          stick (dl,
+                 stem_tip - lean * .02f,
+                 stem_tip + lean * .07f,
+                 .009f,
+                 DisplayColor (.74f, .68f, .5f));
+        const auto arm = (left + up * .26f) * (.205f - .008f * j);
+        stick (dl, last, last + arm, .003f, stem);
+        for (int k = 0; k < 7; ++k) {
+          const auto offset = k == 6 ? 0.f : k % 2 ? .98f : -.98f;
+          const auto start = last + arm * (.3f + .115f * k);
+          const auto spread = radial (a + offset);
+          const auto end =
+            start + spread * (.098f - .004f * k) - up * (.045f - .005f * j);
+          blade (dl,
+                 start,
+                 end,
+                 .025f,
+                 .028f,
+                 DisplayColor (.28f + .04f * std::sin (a), .49f, .13f));
+        }
+      }
+      dl.end ();
+      for (int j = 0; j < 3; ++j) {
+        const auto bearing = phase + j * 2.4f;
+        const auto side = radial (bearing);
+        const auto start = up * (.32f + j * .195f);
+        const auto tip = start + side * .14f - up * .065f;
+        dl.begin (Prim::Triangles);
+        stick (dl, start, tip + up * .052f, .004f, stem);
+        dl.end ();
+        for (int i = 0; i < 3; ++i) {
+          const auto tomato =
+            tip + radial (bearing + i * 2.1f) * .046f - up * (.046f * i);
+          const float r = .083f - .009f * j;
+          dl.begin (Prim::Triangles);
+          stick (dl, tip + up * .052f, tomato, .0028f, stem);
+          for (int k = 0; k < 5; ++k) {
+            auto centre = tomato + up * (r * .48f);
+            blade (dl,
+                   centre,
+                   centre + radial (k * tau / 5.f) * .027f - up * .009f,
+                   .005f,
+                   .003f,
+                   stem);
+          }
+          dl.end ();
+          fruit (dl,
+                 tomato,
+                 Vec3 (r, .85f * r, r),
+                 j == 2   ? DisplayColor (.55f, .68f, .16f)
+                 : i == 2 ? DisplayColor (.98f, .43f, .06f)
+                          : red);
+        }
+      }
+    }
+
+    void rosette (DrawList& dl, Crop kind, float phase) {
+      dl.begin (Prim::Triangles);
+      if (kind == Crop::carrots) {
+        for (int i = 0; i < 7; ++i) {
+          const auto a = phase + 2.4f * i;
+          const auto stem =
+            radial (a) * (.04f + i * .008f) + up * (.275f - .014f * i);
+          const auto green = DisplayColor (.32f, .5f + .02f * i, .12f);
+          stick (dl, Vec3 {}, stem, .002f, green);
+          for (int j = 0; j < 8; ++j) {
+            const auto leaf = stem * (.42f + .076f * j);
+            blade (dl,
+                   leaf,
+                   leaf +
+                     radial (a + (j % 2 ? 1.f : -1.f)) * (.037f - .0025f * j) +
+                     up * .023f,
+                   .006f,
+                   .004f,
+                   green);
+          }
+        }
+        dl.end ();
+        fruit (dl,
+               Vec3 {},
+               Vec3 (.052f, .049f, .052f),
+               DisplayColor (.93f, .37f, .056f));
+        return;
+      }
+      if (kind == Crop::berries) {
+        for (int i = 0; i < 7; ++i) {
+          const auto a = phase + 2.4f * i;
+          const auto stem = radial (a) * .074f + up * (.135f - .012f * i);
+          stick (dl, Vec3 {}, stem, .003f, DisplayColor (.35f, .43f, .1f));
+          for (int j = -1; j <= 1; ++j)
+            blade (dl,
+                   stem,
+                   stem + radial (a + j) * .072f - up * .012f,
+                   .028f,
+                   .027f,
+                   DisplayColor (.21f, .47f, .18f));
+        }
+        dl.end ();
+        for (int i = 0; i < 4; ++i)
+          fruit (dl,
+                 radial (phase + i * 1.57f) * .095f + up * .044f,
+                 Vec3 (.034f, .048f, .034f),
+                 DisplayColor (.89f, .09f, .04f));
+        return;
+      }
+      for (int i = 0; i < 22; ++i) {
+        const auto a = phase + 2.4f * i;
+        const float k = float (i) / 22;
+        const auto d = radial (a) * (.16f - .13f * k);
+        const auto tip = d + up * (.047f + .13f * k + .013f * std::sin (a));
+        blade (dl,
+               Vec3 {},
+               tip,
+               .063f - .027f * k,
+               .076f - .035f * k,
+               DisplayColor (.3f + .33f * k, .55f + .18f * k, .175f));
+      }
+      dl.end ();
+    }
+
+    void plants (DrawList& dl, const Survey& s, const Plant& p) {
+      if (p.crop == Crop::soil)
+        return;
+      const auto step = (p.crop == Crop::tomatoes  ? .57f
+                         : p.crop == Crop::carrots ? .155f
+                                                   : .322f) *
+                        m;
+      // A very large planting remains one editable object. Limit the
+      // number of stems submitted in a single preview.
+      const auto rows = [&] (meters_t extent) {
+        return std::clamp (
+          int (scalar_value ((extent - .09f * m) / step) + .35f), 1, 14);
+      };
+      const int cols = rows (p.width), count = rows (p.depth);
+      const auto centre = s.level (p.at);
+      dl.state ().cull = false;
+      for (int z = 0; z < count; ++z)
+        for (int x = 0; x < cols; ++x) {
+          const auto at = p.point (((x + .5f) / cols - .5f) * .94f,
+                                   ((z + .5f) / count - .5f) * .94f);
+          const auto level = p.existing ? centre : s.level (at);
+          const float phase = (x + z * cols) * 2.4f + .31f;
+          dl.push ();
+          dl.translate (at_height (at, level + p.height - .004f * m));
+          const auto width = std::min (p.width / cols, p.depth / count);
+          const auto size = std::min (1.f, scalar_value (width / step));
+          dl.scale (size, .92f + .11f * std::cos (phase), size);
+          if (p.crop == Crop::tomatoes)
+            tomatoes (dl, phase);
+          else
+            rosette (dl, p.crop, phase);
+          dl.pop ();
+        }
+      dl.state ().cull = true;
+    }
+
+    void box (DrawList& dl,
+              const Survey& site,
+              Plant p,
+              DisplayColor color,
+              meters_t base = {}) {
+      auto pt = [&] (float u, float v, float h) {
+        return position_value (
+          site.on_ground (p.point (u, v), base + h * p.height));
+      };
+      dl.color (color);
+      const auto a = pt (-.5f, -.5f, 1), b = pt (-.5f, .5f, 1),
+                 c = pt (.5f, .5f, 1), d = pt (.5f, -.5f, 1);
+      const auto e = pt (-.5f, -.5f, 0), f = pt (-.5f, .5f, 0),
+                 g = pt (.5f, .5f, 0), h = pt (.5f, -.5f, 0);
+      auto face = [&] (Vec3 x, Vec3 y, Vec3 z, Vec3 w) {
+        dl.normal (normalized (cross (y - x, z - x)));
+        const auto width = length (y - x);
+        const auto depth = length (w - x);
+        dl.uv (0.f, 0.f);
+        dl.vertex (x);
+        dl.uv (width, 0.f);
+        dl.vertex (y);
+        dl.uv (width, depth);
+        dl.vertex (z);
+        dl.uv (0.f, depth);
+        dl.vertex (w);
+      };
+      dl.begin (Prim::Quads);
+      face (a, b, c, d);
+      face (e, f, b, a);
+      face (f, g, c, b);
+      face (g, h, d, c);
+      face (h, e, a, d);
+      dl.end ();
+    }
+
+    void raised_bed (DrawList& dl,
+                     const Survey& s,
+                     const Plant& p,
+                     const Texture* materials) {
+      auto part = p;
+      const auto rim = .042f * m;
+      const bool compost = p.kind == Kind::compost;
+      const auto boards =
+        std::clamp (int (std::ceil (meters_value (p.height) / .173f)), 1, 16);
+      const auto step = p.height / boards;
+      // Leave the bottom in the soil even on a slight slope.
+      part.width -= rim * 1.94f;
+      part.depth -= rim * 1.94f;
+      part.height = p.height * (compost ? .72f : 1.f);
+      box (dl, s, part, DisplayColor (.256f, .17f, .128f));
+      dl.material (0.f, .82f, 0.f);
+      dl.set_texture (materials);
+      dl.surface_detail (SurfaceDetail::Wood);
+      for (int j = 0; j < boards; ++j) {
+        const auto lift = j * step;
+        part.height = step * (compost ? .81f : .973f);
+        const auto c = tint (DisplayColor (.61f, .415f, .258f),
+                             .89f + .065f * std::sin (j * 2.45f));
+        for (auto sign : { -.5f, .5f }) {
+          part.width = p.width;
+          part.depth = rim;
+          part.at = p.point (0.f, sign * (1.f - scalar_value (rim / p.depth)));
+          box (dl, s, part, c, lift + .022f * m);
+          part.width = rim;
+          part.depth = p.depth - 2 * rim;
+          part.at = p.point (sign * (1.f - scalar_value (rim / p.width)), 0.f);
+          box (dl, s, part, c, lift + .022f * m);
+        }
+      }
+      dl.surface_detail (SurfaceDetail::Metal);
+      dl.material (.38f, .62f, 0.f);
+      part.height = p.height + .039f * m;
+      part.width = part.depth = .067f * m;
+      for (auto x : { -.5f, .5f })
+        for (auto z : { -.5f, .5f }) {
+          part.at = p.point (x * (1.f - scalar_value (rim / p.width)),
+                             z * (1.f - scalar_value (rim / p.depth)));
+          box (dl, s, part, DisplayColor (.24f, .25f, .245f));
+        }
+      dl.set_texture (nullptr);
+      dl.plain ();
+      // The centre label doubles as a marker for the planted side.
+      if (p.crop != Crop::soil) {
+        part.at = p.point (.33f, .41f);
+        part.height = .19f * m;
+        part.width = .021f * m;
+        part.depth = .012f * m;
+        box (dl, s, part, DisplayColor (.67f, .51f, .31f), p.height);
+        part.width = .15f * m;
+        part.height = .072f * m;
+        box (
+          dl, s, part, DisplayColor (.94f, .86f, .64f), p.height + .125f * m);
+      }
+    }
+
+    void water_butt (DrawList& dl, const Survey& s, const Plant& p) {
+      dl.push ();
+      dl.translate (s.on_ground (p.at));
+      const auto y = meters_value (p.height), r = .5f * meters_value (p.width);
+      dl.begin (Prim::Triangles);
+      const auto body = DisplayColor (.18f, .36f, .36f);
+      const auto rim = DisplayColor (.15f, .26f, .27f);
+      auto band = [&] (float lo, float hi, float radius) {
+        game::camp_parts::tube (dl,
+                                position (up * (y * lo)),
+                                position (up * (y * hi)),
+                                radius * m,
+                                26);
+      };
+      auto draw = [&] (float lo, float hi, float size, DisplayColor color) {
+        dl.color (color);
+        band (lo, hi, r * size);
+      };
+      draw (.0f, .98f, 1.f, body);
+      draw (.10f, .14f, 1.032f, rim);
+      draw (.79f, .83f, 1.032f, rim);
+      draw (.97f, 1.f, 1.046f, rim);
+      draw (1.f, 1.008f, .9f, body);
+      const auto tap = Vec3 (0, y * .21f, r);
+      const auto end = tap + Vec3 (0, 0, .084f);
+      stick (dl, tap, end, .016f, DisplayColor (.68f, .52f, .27f));
+      stick (dl,
+             end + up * .024f,
+             end - up * .041f,
+             .013f,
+             DisplayColor (.68f, .52f, .27f));
+      stick (dl,
+             end + Vec3 (-.035f, .025f, 0),
+             end + Vec3 (.035f, .025f, 0),
+             .009f,
+             DisplayColor (.79f, .21f, .091f));
+      dl.end ();
+      dl.pop ();
+    }
+  }
+
+  void draw_planting (render::DrawList& dl,
+                      const Survey& site,
+                      const Plant& p,
+                      const render::Texture* materials) {
+    if (p.kind == Kind::path) {
+      const auto n = std::clamp (int (meters_value (p.width) / .32f), 1, 70);
+      auto plank = p;
+      plank.width = p.width / n * .974f;
+      for (int j = 0; j < n; ++j) {
+        plank.at = p.point ((j + .5f) / n - .5f, 0.f);
+        box (dl,
+             site,
+             plank,
+             tint (DisplayColor (.74f, .6f, .431f),
+                   .92f + .076f * std::sin (j * 6.7f)));
+      }
+    } else if (p.kind == Kind::hedge) {
+      const auto n = std::clamp (int (meters_value (p.width) / .36f), 1, 80);
+      for (int j = 0; j < n; ++j) {
+        auto q = p.point ((j + .5f) / n - .5f, std::sin (j) * .022f);
+        const auto centre = position_value (site.on_ground (q, .5f * p.height));
+        const auto axes = Vec3 (meters_value (p.width) / n * 1.84f,
+                                meters_value (p.height) * 1.055f,
+                                meters_value (p.depth));
+        fruit (dl,
+               centre,
+               axes,
+               tint (DisplayColor (.31f, .48f, .206f),
+                     .91f + .089f * std::sin (j * 2.4f)));
+      }
+    } else if (p.kind == Kind::barrel) {
+      water_butt (dl, site, p);
+    } else {
+      if (!p.existing)
+        raised_bed (dl, site, p, materials);
+      plants (dl, site, p);
+    }
+  }
+}

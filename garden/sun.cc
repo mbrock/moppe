@@ -1,0 +1,439 @@
+#include "sun.hh"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <iomanip>
+#include <limits>
+#include <stdexcept>
+#include <thread>
+
+namespace moppe::garden {
+  std::string iso (Date date) {
+    auto civil = std::chrono::year_month_day (date);
+    char str[24];
+    std::snprintf (str,
+                   sizeof str,
+                   "%04d-%02u-%02u",
+                   int (civil.year ()),
+                   unsigned (civil.month ()),
+                   unsigned (civil.day ()));
+    return str;
+  }
+
+  Date date_from (std::string_view text) {
+    if (!game::Almanac::riga (text))
+      throw std::invalid_argument ("Expected a civil date YYYY-MM-DD");
+    auto n = [text] (int start, int count) {
+      return std::stoi (std::string (text.substr (start, count)));
+    };
+    return std::chrono::year (n (0, 4)) / n (5, 2) / n (8, 2);
+  }
+
+  game::SkyReading sky_at (const Survey& site, Date date, hours_t hour) {
+    const auto sky =
+      game::Almanac::riga (iso (date), site.latitude, site.longitude);
+    if (!sky)
+      throw std::invalid_argument ("Invalid calendar date");
+    auto result =
+      sky->at (game::clock_time (hour.numerical_value_in (si::hour)));
+    // The survey's -Z is grid north. Rotate the true-north sky into
+    // this frame, including the moon and the spin axis of the stars.
+    const auto delta = radians_in (radians_t (site.convergence));
+    const auto c = std::cos (delta), s = std::sin (delta);
+    auto grid = [c, s] (direction_t ray) {
+      const auto d = direction_value (ray);
+      return unit_direction (
+        Vec3 (d[0] * c + d[2] * s, d[1], d[2] * c - d[0] * s));
+    };
+    result.sun = grid (result.sun);
+    result.light =
+      direction_value (result.sun)[1] > 0 ? result.sun : grid (result.light);
+    result.moon = grid (result.moon);
+    result.pole = grid (result.pole);
+    return result;
+  }
+
+  degrees_t altitude (direction_t ray) {
+    return degrees_t (
+      std::asin (std::clamp (direction_value (ray)[1], -1.f, 1.f)) * u::rad);
+  }
+
+  degrees_t azimuth (const Survey& s, direction_t ray) {
+    auto d = direction_value (ray);
+    auto result = degrees_t (std::atan2 (d[0], -d[2]) * u::rad) + s.convergence;
+    return result < 0.f * u::deg ? result + 360.f * u::deg : result;
+  }
+
+  std::array<Crown, 3> crowns (const Tree& tree) {
+    const auto x = tree.east_radius, z = tree.north_radius;
+    const auto h = tree.height;
+    const auto centre =
+      moved (tree.foot, displacement (0.f * u::m, h * .69f, 0.f * u::m));
+    return {
+      Crown { centre, displacement (x * .81f, h * .31f, z * .86f) },
+      Crown { moved (centre, displacement (-x * .36f, -.08f * h, z * .23f)),
+              displacement (x * .64f, h * .23f, z * .77f) },
+      Crown { moved (centre, displacement (x * .35f, -.02f * h, -z * .22f)),
+              displacement (x * .65f, h * .25f, z * .78f) }
+    };
+  }
+
+  std::string_view name (Block block) {
+    switch (block) {
+    case Block::clear:
+      return "Direct sun";
+    case Block::night:
+      return "Sun below horizon";
+    case Block::building:
+      return "Building";
+    case Block::structure:
+      return "Yard structure";
+    case Block::trunk:
+      return "Tree trunk";
+    case Block::leaves:
+      return "Tree canopy";
+    case Block::ground:
+      return "Terrain";
+    case Block::proposal:
+      return "Your planting";
+    }
+    return {};
+  }
+
+  void Shade::triangle (const Triangle& points, Block kind) {
+    const auto a = points[0], b = points[1] - a, c = points[2] - a;
+    if (length2 (cross (b, c)) > 1e-14f)
+      m_shapes.push_back ({ a, b, c, kind, false });
+  }
+
+  void Shade::crown (const Crown& crown, Block kind) {
+    auto r = displacement_value (crown.radii);
+    m_shapes.push_back ({ position_value (crown.centre),
+                          r,
+                          Vec3 (1 / r[0], 1 / r[1], 1 / r[2]),
+                          kind,
+                          true });
+  }
+
+  void Shade::tree (const Tree& t, bool proposed) {
+    const auto r = t.trunk_radius, h = t.height * .36f;
+    crown ({ moved (t.foot, displacement (0.f * u::m, h, 0.f * u::m)),
+             displacement (r, h, r) },
+           proposed ? Block::proposal : Block::trunk);
+    for (const auto& c : crowns (t)) {
+      crown (c, proposed ? Block::proposal : Block::leaves);
+      m_shapes.back ().deciduous = true;
+    }
+  }
+
+  bool Bed::contains (plan_position_t p) const {
+    const auto a = radians_in (radians_t (angle));
+    const auto c = std::cos (a), s = std::sin (a);
+    const auto d = p - plan (soil);
+    return abs (x_of (d) * c + z_of (d) * s) <= width * .5f &&
+           abs (z_of (d) * c - x_of (d) * s) <= depth * .5f;
+  }
+
+  void Shade::bed (Bed b) {
+    m_beds.push_back (b);
+  }
+
+  const Bed* Shade::bed_at (plan_position_t p, meters_t tolerance) const {
+    for (const auto& bed : m_beds) {
+      auto rim = bed;
+      rim.width += 2 * tolerance;
+      rim.depth += 2 * tolerance;
+      if (rim.contains (p))
+        return &bed;
+    }
+    return nullptr;
+  }
+
+  meters_t Shade::soil (plan_position_t p, meters_t ground) const {
+    for (const auto& bed : m_beds)
+      if (bed.contains (p))
+        ground = std::max (ground, y_of (bed.soil));
+    return ground;
+  }
+
+  position_t sensor_at (const Survey& site,
+                        const Shade& world,
+                        plan_position_t at,
+                        Visibility v,
+                        const Shade* design) {
+    auto level = world.soil (at, site.level (at));
+    if (v.proposed && design)
+      level = design->soil (at, level);
+    return at_height (at, level + sensor_height);
+  }
+
+  void Shade::surroundings (const Survey& s) {
+    for (auto& tri : s.roofs ())
+      triangle (tri, Block::building);
+    for (auto& t : s.trees)
+      if (length (plan (t.foot) - s.gate) < 510.f * u::m)
+        tree (t);
+    // The planning surface is the triangular ground itself. Outside the
+    // parcel sample more coarsely, where the horizon is mostly rooflines.
+    auto patch = [&] (int left,
+                      int top,
+                      int right,
+                      int bottom,
+                      int step,
+                      int skip_x,
+                      int skip_z) {
+      auto point = [&] (int x, int z) {
+        return position_value (
+          s.on_ground (plan_position (x * .25f, z * .25f)));
+      };
+      for (int z = top; z < bottom; z += step)
+        for (int x = left; x < right; x += step) {
+          if (x >= -skip_x && x < skip_x && z >= -skip_z && z < skip_z)
+            continue;
+          auto a = point (x, z), b = point (x, z + step),
+               c = point (x + step, z), d = point (x + step, z + step);
+          triangle ({ a, b, c }, Block::ground);
+          triangle ({ b, c, d }, Block::ground);
+        }
+    };
+    patch (-128, -176, 128, 176, 1, 0, 0);
+    patch (-640, -640, 640, 640, 8, 128, 176);
+  }
+
+  void Shade::index () {
+    m_nodes.clear ();
+    if (!m_shapes.empty ()) {
+      m_nodes.reserve (m_shapes.size () / 2);
+      split (0, static_cast<int> (m_shapes.size ()));
+    }
+  }
+
+  int Shade::split (int start, int count) {
+    Bounds box { Vec3 (1e20f, 1e20f, 1e20f), Vec3 (-1e20f, -1e20f, -1e20f) };
+    for (int i = start; i < start + count; ++i) {
+      const auto& s = m_shapes[i];
+      for (int k = 0; k < 3; ++k) {
+        const auto a = s.a[k], b = s.b[k], c = s.c[k];
+        const auto lo = s.ellipsoid ? -b : std::min ({ 0.f, b, c });
+        const auto hi = s.ellipsoid ? b : std::max ({ 0.f, b, c });
+        box.lo[k] = std::min (float (box.lo[k]), a + lo);
+        box.hi[k] = std::max (float (box.hi[k]), a + hi);
+      }
+    }
+    const auto node = int (m_nodes.size ());
+    m_nodes.push_back ({ box, start, count, 0 });
+    if (count > 6) {
+      auto extent = box.hi - box.lo;
+      int k = extent[0] < extent[1] ? 1 : 0;
+      if (extent[k] < extent[2])
+        k = 2;
+      auto key = [k] (const Shape& s) {
+        return s.a[k] + (s.ellipsoid ? 0.f : (s.b[k] + s.c[k]) / 3.f);
+      };
+      auto it = m_shapes.begin () + start;
+      std::nth_element (
+        it, it + count / 2, it + count, [&] (const Shape& a, const Shape& b) {
+          return key (a) < key (b);
+        });
+      split (start, count / 2);
+      int r = split (start + count / 2, count - count / 2);
+      m_nodes[node].right = r;
+      m_nodes[node].count = 0;
+    }
+    return node;
+  }
+
+  Hit Shade::trace (position_t point,
+                    direction_t ray,
+                    Visibility v,
+                    bool nearest,
+                    bool cursor) const {
+    const auto p = position_value (point), d = direction_value (ray);
+    if (!cursor && d[1] <= 0)
+      return { Block::night };
+    if (m_nodes.empty ())
+      return {};
+    Vec3 inv;
+    for (int i = 0; i < 3; ++i)
+      inv[i] = 1.f / (std::abs (d[i]) < 1e-12f ? 1e-12f : d[i]);
+    float best = 1e6f;
+    Block kind = Block::clear;
+    // The median split halves the number of primitives at each level.
+    // 48 entries suffice for every representable (int-sized) survey.
+    std::array<int, 48> stack {};
+    int top = 1;
+    while (top > 0) {
+      const auto idx = stack[--top];
+      const auto& node = m_nodes[idx];
+      float lo = 0, hi = best;
+      for (int k = 0; k < 3; ++k) {
+        auto a = (node.box.lo[k] - p[k]) * inv[k];
+        auto b = (node.box.hi[k] - p[k]) * inv[k];
+        lo = std::max (lo, std::min (a, b));
+        hi = std::min (hi, std::max (a, b));
+      }
+      if (hi < lo)
+        continue;
+      if (!node.count) {
+        stack[top++] = node.right;
+        stack[top++] = idx + 1;
+        continue;
+      }
+      for (int j = node.start; j < node.start + node.count; ++j) {
+        const auto& s = m_shapes[j];
+        if ((cursor && s.kind == Block::ground) ||
+            (!v.foliage && (s.kind == Block::leaves || s.deciduous)) ||
+            (!v.buildings && s.kind == Block::building) ||
+            (!v.proposed && s.kind == Block::proposal))
+          continue;
+        const auto origin = p - s.a;
+        float hit;
+        if (s.ellipsoid) {
+          const auto r = scaled (origin, s.c), u = scaled (d, s.c);
+          const auto a = length2 (u), b = dot (u, r);
+          const auto disc = b * b - a * (length2 (r) - 1.f);
+          if (disc < 0)
+            continue;
+          const auto root = std::sqrt (disc);
+          hit = (-b - root) / a;
+          if (hit < 0)
+            hit = (-b + root) / a;
+        } else {
+          const auto h = cross (d, s.c);
+          const auto det = dot (s.b, h);
+          if (std::abs (det) < 1e-9f)
+            continue;
+          const auto u = dot (origin, h) / det;
+          if (u < 0 || u > 1)
+            continue;
+          const auto q = cross (origin, s.b);
+          const auto w = dot (d, q) / det;
+          if (w < 0 || w + u > 1)
+            continue;
+          hit = dot (s.c, q) / det;
+        }
+        if (hit > .002f && hit < best) {
+          if (!nearest)
+            return { s.kind, hit * si::metre };
+          kind = s.kind;
+          best = hit;
+        }
+      }
+    }
+    return kind == Block::clear ? Hit {} : Hit { kind, best * si::metre };
+  }
+
+  Hit Shade::first (position_t p, direction_t d, Visibility v) const {
+    return trace (p, d, v, true);
+  }
+
+  Hit Shade::pick (position_t p, direction_t d) const {
+    return trace (p, d, { .foliage = false }, true, true);
+  }
+
+  bool Shade::lit (position_t p, direction_t d, Visibility v) const {
+    return trace (p, d, v, false).kind == Block::clear;
+  }
+
+  SunDay::SunDay (const Survey& s, Date date) {
+    for (std::size_t i = 0; i < rays.size (); ++i)
+      rays[i] = sky_at (s, date, (i + .5f) * step_time).sun;
+  }
+
+  hours_t SunDay::daylight () const {
+    return step_time * static_cast<float> (std::count_if (
+                         rays.begin (), rays.end (), [] (direction_t d) {
+                           return direction_value (d)[1] > 0;
+                         }));
+  }
+
+  hours_t SunDay::at (const Shade& shade,
+                      position_t p,
+                      Visibility v,
+                      const Shade* proposals) const {
+    int bright = 0;
+    for (auto d : rays)
+      if (shade.lit (p, d, v) &&
+          (!v.proposed || !proposals || proposals->lit (p, d, v)))
+        ++bright;
+    return bright * step_time;
+  }
+
+  SunMap sample_day (const Survey& s,
+                     const Shade& shade,
+                     Date date,
+                     Visibility v,
+                     meters_t step,
+                     const Shade* proposals,
+                     std::stop_token cancel) {
+    if (step < .1f * u::m || step > 10.f * u::m)
+      throw std::invalid_argument ("Invalid sun study resolution");
+    SunMap result { date, v, step, {} };
+    auto x = x_of (s.parcel.front ()), z = z_of (s.parcel.front ());
+    auto x1 = x, z1 = z;
+    for (const auto& p : s.parcel) {
+      x = std::min (x, x_of (p));
+      z = std::min (z, z_of (p));
+      x1 = std::max (x1, x_of (p));
+      z1 = std::max (z1, z_of (p));
+    }
+    const auto start = [step] (meters_t a) {
+      return (std::floor ((a / step).numerical_value_in (one)) + .5f) * step;
+    };
+    for (auto j = start (z); j < z1; j += step)
+      for (auto i = start (x); i < x1; i += step) {
+        auto here = plan_position (i, j);
+        if (s.contains (here))
+          result.cells.push_back ({ sensor_at (s, shade, here, v, proposals) });
+      }
+    const SunDay day (s, date);
+    std::atomic<std::size_t> next {};
+    auto run = [&] {
+      while (!cancel.stop_requested ()) {
+        auto i = next.fetch_add (1, std::memory_order_relaxed);
+        if (i >= result.cells.size ())
+          break;
+        auto& cell = result.cells[i];
+        cell.sun = day.at (shade, cell.point, v, proposals);
+      }
+    };
+    {
+      std::vector<std::jthread> workers;
+      const int count =
+        std::clamp (std::thread::hardware_concurrency (), 1u, 5u);
+      for (int i = 1; i < count; ++i)
+        workers.emplace_back (run);
+      run ();
+    }
+    if (cancel.stop_requested ())
+      result.cells.clear ();
+    return result;
+  }
+
+  void SunMap::save (const Survey& s, const fs::path& directory) const {
+    fs::create_directories (directory);
+    const auto path =
+      directory / (std::string ("light-") + iso (date) +
+                   (visibility.foliage ? "-leaf" : "-bare") +
+                   (visibility.proposed ? "-plan" : "-base") + ".csv");
+    std::ofstream out (path);
+    out.exceptions (std::ios::badbit | std::ios::failbit);
+    out << "easting_3059,northing_3059,soil_m_LAS_2000_5,sensor_m,"
+           "direct_sun_h,cell_m,date,leaves,plan\n";
+    for (const auto& c : cells) {
+      out << std::fixed << std::setprecision (3)
+          << s.east.numerical_value_in (u::m) + meters_value (x_of (c.point))
+          << ','
+          << s.north.numerical_value_in (u::m) - meters_value (z_of (c.point))
+          << ',' << meters_value (s.datum + y_of (c.point) - sensor_height)
+          << ',' << meters_value (sensor_height) << ','
+          << c.sun.numerical_value_in (si::hour) << ',' << meters_value (step)
+          << ',' << iso (date) << ',' << visibility.foliage << ','
+          << visibility.proposed << '\n';
+    }
+    out.close ();
+  }
+}

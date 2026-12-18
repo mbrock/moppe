@@ -1921,6 +1921,7 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
   # The packaged game source sets omit the standalone workshops.
   if(TARGET moppe-nhal-device AND (APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
     include(atelier/flight/flight.cmake OPTIONAL)
+    include(garden/garden.cmake OPTIONAL)
   endif()
   if(APPLE AND MOPPE_AUTO_UPDATES)
     set(MOPPE_SPARKLE_ROOT "" CACHE PATH "Pinned Sparkle distribution")

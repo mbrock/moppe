@@ -1,0 +1,147 @@
+# Dārzs · a walkable garden plan
+
+Dārzs opens a measured plot in Rīga. The terrain, boundary, trees, street,
+neighbouring buildings and yard stay in one local coordinate frame. The
+application uses Moppe's desktop host, renderer, walker, route search,
+character rig, atmosphere and solar clock. It starts directly on the survey
+and never runs a world generator or changes a game world.
+
+The application and importer live in `garden/`. The surveyed geometry,
+photographs, scans, exact geographic reference and design files are separate
+local data. A checkout alone does not include that private study. For the
+adaptable Kalna location in normal play see [the Rīga guide](riga.md).
+
+## Start a session
+
+Build with the desktop dependencies in the repository guide. On Linux run
+these commands inside `nix develop`. A project directory holds `site/` and
+the editable plan beside it.
+
+```sh
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build --target moppe-garden
+./build/moppe-garden --site "$PROJECT/site"
+```
+
+On macOS, `garden/bundle-mac "$PROJECT"` installs a locally signed
+`Dārzs.app` beside `site/`. It requires `rsvg-convert` from librsvg to make
+the icon. The application locates the survey relative to its own bundle.
+Move the project folder as a unit.
+
+## Take a walk
+
+- Click open ground to walk there. Drag to turn around, scroll to zoom,
+  or steer with WASD. Hold Shift to run. Press `R` to look ahead.
+- Right-click a patch of ground to read its daily direct sun, inspect
+  the current obstruction, measure or place a bed, tree, berry bush,
+  hedge, water butt, path or compost bin. A hover outlines the footprint.
+  In the garden the character walks to a reachable edge before placing it.
+  Escape cancels a walk or pending action.
+- Right-click the soil of a raised bed. Choose lettuce, carrots, tomatoes
+  or strawberries. On an existing bed only the crop changes. Choose
+  **Bare soil** to clear it. In the overhead plan the same actions take
+  effect immediately.
+- Click a proposal to name it or adjust its size. Drag it to move it.
+  The original beds stay fixed. Backspace removes a selected proposal.
+  `Q` undoes a change, `Y` redoes it. Changes save automatically into
+  `design.garden`. Pass `--plan "$PROJECT/alternative.garden"` to work
+  on a separate layout. Plans record the survey origin and keep the
+  original positions when reopened.
+- Gardener is the default. Press `7` to compare with the hiker, or run
+  with `--avatar hiker`. This leaves the game character selection alone.
+
+| Key | View or action |
+| --- | --- |
+| `6`, `3` | Follow the gardener or look out at eye level |
+| `J` | Switch between the garden and plan |
+| `1`, `2`, `4` | North-up plan, free orbit, city district |
+| `5` | Inspect the registered 2023 Polycam scan |
+| `H`, `E` | Show daily sun hours, export the light grid to CSV |
+| `Space` | Play or pause the daylight clock |
+| Left, right | Step 15 minutes, or an hour with Shift |
+| Up, down | Step a day, or 30 days with Shift |
+| `T`, `L` | Hide trees for visibility, or change the simulated leaf cover |
+| `P`, `G`, `N` | Cycle photo layers, toggle the grid and names |
+| `B`, `M`, `C` | Add a raised bed, measure, cut away roofs |
+| `I`, Tab, F5 | Help, hide HUD, save a PNG under `review/` |
+
+## Reading the sun study
+
+The daily total counts unobstructed rays at the middle of each 15-minute
+interval. The grid spacing is 0.5 m. Both the cursor and the export use a
+point 15 cm above the terrain or raised soil. Inspecting a proposal samples
+above the object and excludes its own geometry. The coloured overlay shares
+the walking camera and the plan. To check a change, toggle the proposed
+layout and compare the same point on the same date.
+
+The sky uses the [NOAA solar approximation](https://gml.noaa.gov/grad/solcalc/solareqns.PDF),
+the site's latitude and longitude, grid convergence and
+[Latvian civil time](https://www.em.gov.lv/en/article/night-sunday-clocks-must-be-turned-back-one-hour).
+The site frame is LKS-92 TM (EPSG:3059). East is +X, south is +Z, heights
+are relative to a LAS-2000.5 datum. The solar study uses triangulated roofs
+and walls, ground, yard structures, trunks and approximate crown envelopes.
+May through October defaults to leaves on. The low winter sun is sensitive
+to roof height and the survey date.
+
+These are clear-sky estimates of direct light. Clouds, reflected light,
+foliage translucency and individual crop leaves are outside this model.
+The plant models show a mature layout. They do not predict growth, watering
+needs or yield. Windows, weathering and garden furnishings are visual
+reconstructions. In particular the fitted container length assumes a
+standard 20-foot unit. The historic scan predates the playhouse and the
+toilet's current position.
+
+## Reproduce a check or film
+
+```sh
+./build/moppe-garden --site "$PROJECT/site" --audit \
+  --date 2026-12-21 --time 12.35 --probe 5 23
+./build/moppe-garden --site "$PROJECT/site" --mode plan --layer sun \
+  --date 2026-06-21 --centre 7 9 --range 122 --screenshot /tmp/june.png
+./build/moppe-garden --site "$PROJECT/site" --mode orbit --range 90 \
+  --pitch -54 --heading -26 --turn 48 --time 8 --end-time 18 \
+  --frames 240 --fps 24 --video /tmp/garden.mp4 --audio /tmp/garden.wav
+```
+
+An audit compares the chosen layout with buildings excluded and with
+leaves off. It writes the grid to `exports/`. Video and stereo sound use
+the same frame clock. A scripted walk can use `MOPPE_CONTROL_FILE` as in the
+game. Use a disposable `--plan` when recording edits.
+
+## Recompile the private study
+
+The importer expects the Kalna study's local `survey.json`, GeoMop
+workspace, original survey folder, LoD2 archive, LAS tiles, georeferenced
+images, scanned mesh and site annotations. Paths in the configuration are
+relative to that JSON file unless absolute. The configuration supplies the
+origin, lot entrance, paths, trees, elevations, registered scan and optional
+detailed elevations for nearby buildings. The scratch directory caches city
+triangles and LiDAR grids. Use a fresh cache when changing the survey
+origin or source edition. Run the importer into a new directory and check
+the result before switching the application to it.
+
+```sh
+python3 -m venv "$PROJECT/work/venv"
+"$PROJECT/work/venv/bin/python" -m pip install -r garden/survey/requirements.txt
+"$PROJECT/work/venv/bin/python" garden/survey/import_scene.py \
+  "$PROJECT/survey.json" --output "$PROJECT/site-next"
+./build/moppe-garden --site "$PROJECT/site-next" --audit
+```
+
+## Geography and attribution
+
+The study aligns, crops, classifies, resamples and triangulates public
+survey data and local observations. Source data accessed 18 December 2026.
+
+- Rīgas valstspilsētas pašvaldība, GEO Rīga,
+  [municipal LiDAR and aerial imagery](https://georiga.eu/atvertie-dati/lidar-punktu-makonis/)
+  and [LoD2 buildings](https://georiga.eu/en/atvertie-dati/lod2/).
+- Latvijas Ģeotelpiskās informācijas aģentūra,
+  [digital terrain model and regional laser data](https://www.lgia.gov.lv/lv/digitalais-reljefa-modelis).
+- Valsts zemes dienests,
+  [open cadastral spatial data](https://data.gov.lv/dati/dataset/kadastra-informacijas-sistemas-atverti-telpiskie-dati).
+- © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
+  for roads, land use, paths and labels, ODbL 1.0.
+
+Keep the source credits with local exports. See also the
+[site study credits](riga.md#reference-credits).

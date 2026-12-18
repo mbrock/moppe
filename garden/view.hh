@@ -1,0 +1,60 @@
+#pragma once
+
+#include "plan.hh"
+
+#include <moppe/render/renderer.hh>
+
+namespace moppe::garden {
+  enum class Mode { plan, orbit, walk, district, scan, garden };
+  enum class Layer { terrain, aerial, drone, sun };
+
+  struct Frame {
+    position_t eye, focus;
+    Vec3 forward, right, up;
+    float width, height, focal;
+
+    direction_t ray (float x, float y) const;
+    std::optional<Vec2> screen (position_t point) const;
+    render::FrameParams params (const game::SkyReading&, seconds_t time) const;
+  };
+
+  struct View {
+    Mode mode = Mode::orbit;
+    Layer layer = Layer::terrain;
+    plan_position_t target {};
+    degrees_t heading {}, pitch {};
+    meters_t distance {};
+    bool labels = true, hide_trees = false, boundary = true;
+    bool gardener = true;
+    bool cutaway = false, grid = false;
+    bool playing = false, hud = true, help = false;
+    Visibility visibility;
+    Date day = date_from ("2026-06-21");
+    hours_t hour = 14.5f * si::hour;
+    seconds_t elapsed {};
+    bool on_foot () const {
+      return mode == Mode::garden || mode == Mode::walk;
+    }
+    Frame frame (const Survey&, int w, int h) const;
+    void go (const Survey&, Mode);
+    void pan (const Survey&, meters_t right, meters_t ahead);
+    void zoom (float delta);
+    void look (float dx, float dy);
+    void date (Date value);
+  };
+
+  struct Inspect {
+    std::optional<plan_position_t> at, start;
+    std::optional<Kind> planting;
+    std::optional<int> selected;
+    bool measuring = false, editing = false, pinned = false;
+    bool show_pointer = false;
+    std::optional<Vec2> menu;
+    std::optional<Plant> preview;
+    bool preview_fits = true;
+    std::optional<plan_position_t> moving_to;
+    seconds_t pulse_until {};
+    std::string message;
+    seconds_t until {};
+  };
+}

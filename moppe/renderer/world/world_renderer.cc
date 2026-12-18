@@ -331,8 +331,7 @@ namespace moppe::nhal::world {
 
   void
   WorldRenderer::render_local_shadow (const render::LocalShadowParams& params) {
-    if (!m_terrain.have () || m_frame.scene_open () ||
-        m_frame.scene_closed ()) {
+    if (m_frame.scene_open () || m_frame.scene_closed ()) {
       m_shadow.clear_casters ();
       return;
     }
@@ -344,6 +343,18 @@ namespace moppe::nhal::world {
 
     const render::ShadowCascade& near = params.cascades[Shadow::near];
     const auto crop = core::portrait_inset (near, m_frame.params ());
+    // A survey can supply both ground and buildings as ordinary meshes.
+    // The core pass draws the recorded casters without any terrain jobs.
+    if (!m_terrain.have ()) {
+      m_shadow.render_cascades (
+        params,
+        crop,
+        .86f * proportion[one],
+        refresh,
+        [] (const render::ShadowCascade&, std::size_t, const Transient&, bool) {
+        });
+      return;
+    }
     std::array<ForestCullJob, 2> tree_jobs {};
     for (std::size_t c = 0; c < cascades; ++c) {
       const render::ShadowCascade& cascade = params.cascades[c];

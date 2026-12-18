@@ -1,0 +1,662 @@
+#include "scene.hh"
+
+#include "person.hh"
+#include "planting.hh"
+#include "yard.hh"
+
+#include <moppe/game/camp_tube.hh>
+#include <moppe/game/customization.hh>
+#include <moppe/game/figure.hh>
+#include <moppe/game/walker_render.hh>
+#include <moppe/render/foliage_atlas.hh>
+#include <moppe/render/surface_detail.hh>
+#include <moppe/render/tree_archetypes.hh>
+
+#include <cmath>
+#include <numbers>
+#include <stdexcept>
+
+namespace moppe::garden {
+  using namespace render;
+
+  namespace {
+    constexpr float tau = std::numbers::pi_v<float> * 2;
+    constexpr auto gold = DisplayColor (.98f, .76f, .25f);
+
+    const TreeArchetypeLibrary& botanical_models () {
+      static const auto models = build_tree_archetypes (4, 3);
+      return models;
+    }
+
+    // The survey has no procedural forest. Let the individual yard trees
+    // use the same cutout sprays and coverage-preserving mips as the game.
+    TexturePtr leaf_atlas (Renderer& r) {
+      auto atlas = build_foliage_atlas ();
+      for (auto& level : atlas.albedo_mips) {
+        for (std::size_t i = 0; i < level.size (); i += 4) {
+          const auto light = std::min (255.f, 81.f + 1.12f * level[i]);
+          const auto warm = (level[i + 1] - 127.f) * .27f;
+          const auto wood = level[i + 2] / 255.f;
+          level[i] = std::clamp (light + warm + wood * 30.f, 0.f, 255.f);
+          level[i + 1] = light * (1.f - wood * .57f);
+          level[i + 2] = std::min (255.f, light - warm);
+        }
+      }
+      const auto size = int (atlas.size);
+      return r.create_texture ({ size,
+                                 size,
+                                 TextureFormat::RGBA8,
+                                 TextureFilter::Mipmap,
+                                 TextureWrap::Clamp,
+                                 4.f,
+                                 std::span (atlas.albedo_mips).subspan (1) },
+                               atlas.albedo_mips[0].data ());
+    }
+
+    bool between (const Tree& tree, position_t eye, position_t person) {
+      const auto a = position_value (eye), b = position_value (person);
+      const auto d = b - a;
+      for (const auto& c : crowns (tree)) {
+        const auto centre = position_value (c.centre);
+        const auto s = std::clamp (
+          dot (d, centre - a) / std::max (.01f, length2 (d)), 0.f, 1.f);
+        auto u = a + d * s - centre;
+        const auto r = displacement_value (c.radii);
+        for (int j = 0; j < 3; ++j)
+          u[j] /= std::max (.05f, r[j]);
+        if (length2 (u) < .92f)
+          return true;
+      }
+      return false;
+    }
+
+    void bark (DrawList& dl, const Texture* materials) {
+      dl.material (0.f, .84f, 0.f);
+      if (materials) {
+        dl.set_texture (materials);
+        dl.surface_detail (SurfaceDetail::Wood);
+      }
+    }
+
+    // Every tree has a measured or annotated foot. Scale the game's
+    // deciduous models to each stem and its two measured crown radii.
+    void garden_tree (const TreeArchetypeLibrary& lib,
+                      const Tree& t,
+                      unsigned number,
+                      DrawList& wood,
+                      DrawList& leaves) {
+      auto species = t.kind == "oak" || t.kind == "maple" ? ForestSpecies::Oak
+                     : t.kind == "fruit"                  ? ForestSpecies::Apple
+                     : t.kind == "plum" || t.kind == "berry"
+                       ? ForestSpecies::FellBirch
+                       : ForestSpecies::Broadleaf;
+      const auto variant = number % lib.variants;
+      const auto dist = length (plan (t.foot) - plan_position (0, 0));
+      const auto slice = lib.slice_for (species,
+                                        variant,
+                                        t.local              ? 2
+                                        : dist < 64.f * u::m ? 1
+                                                             : 0);
+      const auto base = position_value (t.foot);
+      const float sin_a = std::sin (number * 2.4f);
+      const float cos_a = std::cos (number * 2.4f);
+      const auto bark = t.kind == "birch" ? DisplayColor (.76f, .74f, .68f)
+                                          : DisplayColor (.32f, .23f, .16f);
+      const auto green = t.kind == "oak"     ? DisplayColor (.28f, .39f, .14f)
+                         : t.kind == "plum"  ? DisplayColor (.25f, .40f, .19f)
+                         : t.kind == "maple" ? DisplayColor (.32f, .465f, .16f)
+                         : t.kind == "berry" ? DisplayColor (.25f, .48f, .23f)
+                         : t.kind == "fruit" ? DisplayColor (.325f, .54f, .19f)
+                                             : DisplayColor (.31f, .44f, .19f);
+      auto record =
+        [&] (DrawList& dl, unsigned first, unsigned end, bool leaf) {
+          const auto color = leaf ? green : bark;
+          for (auto k = first; k < end; ++k) {
+            const auto& v = lib.vertices[lib.indices[slice.first_index + k]];
+            const auto& pos = v.pos_scale;
+            const auto& n = v.norm_ao;
+            const auto rx = pos[3] < .5f ? t.trunk_radius : t.east_radius;
+            const auto rz = pos[3] < .5f ? t.trunk_radius : t.north_radius;
+            const auto p =
+              Vec3 ((pos[0] * cos_a + pos[2] * sin_a) * meters_value (rx),
+                    pos[1] * meters_value (t.height),
+                    (pos[2] * cos_a - pos[0] * sin_a) * meters_value (rz));
+            const auto seed = pos[3] > 1 ? pos[3] - 1 : v.uv_meta[0];
+            const float c = (leaf ? .54f + .46f * n[3] : .24f + .76f * n[3]) *
+                            (leaf ? .95f + .41f * seed : 1.f);
+            if (leaf) {
+              dl.wind (std::clamp (pos[1] * .33f, 0.f, .55f) * proportion[one]);
+              dl.flutter (std::clamp (.66f * v.uv_meta[2], .02f, .9f) *
+                          proportion[one]);
+              if (t.local)
+                dl.uv (v.uv_meta[0], v.uv_meta[1]);
+            } else {
+              dl.uv (v.uv_meta[0] * .81f, p[1] * .52f);
+            }
+            dl.color (color.red * c, color.green * c, color.blue * c);
+            dl.normal (Vec3 (
+              n[0] * cos_a + n[2] * sin_a, n[1], n[2] * cos_a - n[0] * sin_a));
+            dl.vertex (base + p);
+          }
+        };
+      record (wood, 0, slice.wood_index_count, false);
+      record (leaves, slice.wood_index_count, slice.index_count, true);
+    }
+
+    void tube (DrawList& list, position_t a, position_t b, meters_t radius) {
+      if (length2 (position_value (a) - position_value (b)) > 1e-8f)
+        game::camp_parts::tube (list, a, b, radius, 6);
+    }
+
+    void far_tree (const Tree& t, DrawList& wood, DrawList& leaves) {
+      const auto base = t.foot;
+      wood.color (.34f, .25f, .18f);
+      tube (wood,
+            base,
+            at_height (plan (base), y_of (base) + t.height * .6f),
+            t.trunk_radius);
+      const auto rad = Vec3 (meters_value (t.east_radius),
+                             meters_value (t.height) * .32f,
+                             meters_value (t.north_radius));
+      const auto centre = position_value (base) + Vec3 (0, rad[1] * 2.12f, 0);
+      const float light = .81f + .16f * std::sin (centre[0] + centre[2]);
+      leaves.color (.38f * light, .54f * light, .23f * light);
+      leaves.push ();
+      leaves.translate (centre);
+      leaves.scale (rad);
+      leaves.sphere (1.f, 6, 4);
+      leaves.pop ();
+    }
+
+    void trees (Renderer& r,
+                const Survey& s,
+                const Texture* atlas,
+                auto& close,
+                MeshPtr& trunks,
+                MeshPtr& canopy,
+                MeshPtr& far_trunks,
+                MeshPtr& far_canopy) {
+      const auto& lib = botanical_models ();
+      DrawList wood, leaves;
+      bark (wood, surface_detail (r));
+      leaves.state ().cull = false;
+      wood.begin (Prim::Triangles);
+      leaves.begin (Prim::Triangles);
+      unsigned i = 0;
+      for (const auto& t : s.trees) {
+        if (t.local) {
+          DrawList part;
+          part.set_texture (atlas);
+          part.state ().cull = false;
+          part.begin (Prim::Triangles);
+          garden_tree (lib, t, i++, wood, part);
+          part.end ();
+          close.push_back ({ t, r.create_mesh (part) });
+        } else if (length (plan (t.foot) - plan_position (0, 0)) < 86.f * u::m)
+          garden_tree (lib, t, i++, wood, leaves);
+      }
+      wood.end ();
+      leaves.end ();
+      trunks = r.create_mesh (wood);
+      canopy = r.create_mesh (leaves);
+      wood.clear ();
+      leaves.clear ();
+      wood.begin (Prim::Triangles);
+      for (const auto& t : s.trees)
+        if (!t.local &&
+            length (plan (t.foot) - plan_position (0, 0)) >= 86.f * u::m)
+          far_tree (t, wood, leaves);
+      wood.end ();
+      far_trunks = r.create_mesh (wood);
+      far_canopy = r.create_mesh (leaves);
+    }
+
+    MeshPtr hammock (Renderer& r) {
+      // The rope anchor posts are in the yard model.
+      DrawList cloth;
+      cloth.state ().cull = false;
+      cloth.begin (Prim::Quads);
+      const Vec3 a (2.84f, 1.49f, 1.954f), b (5.327f, 1.421f, 7.343f);
+      const auto right = normalized (cross (Vec3 (0, 1, 0), b - a));
+      auto point = [&] (float u, float v) {
+        const float span = std::sin (u * tau / 2);
+        return a + u * (b - a) +
+               right * (.59f * v * std::sqrt (std::max (0.f, span))) +
+               Vec3 (0, (-1.11f + .24f * v * v) * span, 0);
+      };
+      for (int i = 0; i < 32; ++i)
+        for (int j = -5; j < 5; ++j) {
+          auto v = point (i / 32.f, j / 5.f);
+          auto w = point ((i + 1) / 32.f, j / 5.f);
+          auto z = point ((i + 1) / 32.f, (j + 1) / 5.f);
+          auto q = point (i / 32.f, (j + 1) / 5.f);
+          cloth.color (j == -5 || j == 4 ? DisplayColor (.86f, .45f, .11f)
+                                         : DisplayColor (.98f, .79f, .21f));
+          cloth.normal (normalized (cross (w + z - v - q, z + q - v - w)));
+          cloth.vertex (v);
+          cloth.vertex (w);
+          cloth.vertex (z);
+          cloth.vertex (q);
+        }
+      cloth.end ();
+      return r.create_mesh (cloth);
+    }
+
+    ShadowCascade cascade (position_t focus, meters_t radius, direction_t dir) {
+      const auto ray = direction_value (dir);
+      const auto reach = meters_value (radius);
+      auto light = Mat4::look_at (ray * (4.f * reach), Vec3 (), Vec3 (0, 1, 0));
+      auto local =
+        Mat4::ortho (-reach, reach, -reach, reach, reach * .25f, reach * 8.f) *
+        light;
+      return { local * Mat4::translation (-position_value (focus)),
+               local,
+               focus,
+               radius };
+    }
+
+    void line (DrawList& ink,
+               const Survey& s,
+               plan_position_t a,
+               plan_position_t b,
+               meters_t radius,
+               meters_t rise) {
+      auto d = b - a;
+      int count = std::max (1, int (meters_value (length (d)) * 2));
+      auto p = s.on_ground (a, rise);
+      for (int i = 1; i <= count; ++i) {
+        auto q = s.on_ground (a + d * (float (i) / count), rise);
+        tube (ink, p, q, radius);
+        p = q;
+      }
+    }
+
+    void rectangle (DrawList& dl,
+                    const Survey& site,
+                    const Plant& p,
+                    meters_t radius,
+                    meters_t lift) {
+      auto a = p.point (-.5f, -.5f), b = p.point (.5f, -.5f);
+      auto c = p.point (.5f, .5f), d = p.point (-.5f, .5f);
+      line (dl, site, a, b, radius, lift);
+      line (dl, site, b, c, radius, lift);
+      line (dl, site, c, d, radius, lift);
+      line (dl, site, d, a, radius, lift);
+    }
+
+  }
+
+  DisplayColor sun_colour (hours_t time) {
+    constexpr DisplayColor ramp[] = {
+      { .165f, .205f, .36f }, { .20f, .39f, .58f }, { .19f, .62f, .62f },
+      { .60f, .75f, .43f },   { .96f, .82f, .31f }, { 1.f, .55f, .21f },
+      { .86f, .27f, .18f }
+    };
+    float u = std::clamp (time.numerical_value_in (si::hour) / 2.f, 0.f, 6.f);
+    int i = std::min (5, int (u));
+    return mix_display (ramp[i], ramp[i + 1], (u - i) * blend_weight[one]);
+  }
+
+  void Scene::load (Renderer& r, Survey& s, Shade& shade) {
+    const auto& dir = s.directory;
+    auto mesh =
+      [&] (std::string name, std::string texture = "", bool reference = false) {
+        auto data = read_mesh (dir / (name + ".mesh"));
+        if (!texture.empty ()) {
+          auto photo = read_photo (dir / (texture + ".rgb"));
+          m_images.push_back (r.create_texture ({ photo.width,
+                                                  photo.height,
+                                                  TextureFormat::RGB8,
+                                                  TextureFilter::Mipmap,
+                                                  TextureWrap::Clamp,
+                                                  4.f },
+                                                photo.rgb.data ()));
+          data.runs.front ().texture = m_images.back ().get ();
+        }
+        if (reference)
+          for (auto& v : data.vertices) {
+            v.lit = 0;
+            v.fogged = 0;
+          }
+        return r.create_indexed_mesh (data);
+      };
+    m_land[0] = mesh ("plot", fs::exists (dir / "lawn.rgb") ? "lawn" : "plot");
+    if (fs::exists (dir / "grass.mesh"))
+      m_grass = mesh ("grass");
+    m_land[1] = mesh ("local", "local");
+    m_land[2] = mesh ("blocks", "blocks");
+    m_land[3] = mesh ("region", "region");
+    m_city[0] = mesh ("street");
+    m_city[1] = mesh ("district");
+    m_city[2] = mesh ("skyline");
+    if (fs::exists (dir / "facade.mesh"))
+      m_facade = mesh ("facade", "facade");
+    m_aerial = mesh ("plot", "aerial", true);
+    m_drone = mesh ("plot", "drone", true);
+    if (!s.scan_date.empty ())
+      m_scan = mesh ("scan", "scan", true);
+    m_leaf_atlas = leaf_atlas (r);
+    trees (r,
+           s,
+           m_leaf_atlas.get (),
+           m_local,
+           m_trunks,
+           m_canopy,
+           m_far_trunks,
+           m_far_canopy);
+    for (auto& part : yard (s, shade, surface_detail (r))) {
+      auto& parts = part.roof ? m_roofs : m_parts;
+      parts.push_back (r.create_indexed_mesh (part.mesh));
+    }
+    m_hammock = hammock (r);
+  }
+
+  void Scene::heat (Renderer& r, const Survey& s, const SunMap& map) {
+    DrawList dl;
+    dl.state ().cull = false;
+    dl.lit (false);
+    dl.fogged (false);
+    dl.begin (Prim::Quads);
+    const auto h = map.step * .501f;
+    for (const auto& cell : map.cells) {
+      dl.color (sun_colour (cell.sun));
+      for (auto delta : { plan_displacement (-h, -h),
+                          plan_displacement (-h, h),
+                          plan_displacement (h, h),
+                          plan_displacement (h, -h) })
+        dl.vertex (at_height (plan (cell.point) + delta,
+                              std::max (s.level (plan (cell.point) + delta),
+                                        y_of (cell.point) - sensor_height) +
+                                .049f * u::m));
+    }
+    dl.end ();
+    m_hours = r.create_mesh (dl);
+  }
+
+  void Scene::update (Renderer& r, const Survey& s, const Plan& plan) {
+    DrawList fixed;
+    m_plants.clear ();
+    unsigned id = 0;
+    for (const auto& a : plan.items) {
+      if (auto t = a.tree (s)) {
+        DrawList leaves;
+        leaves.set_texture (m_leaf_atlas.get ());
+        leaves.state ().cull = false;
+        leaves.begin (Prim::Triangles);
+        bark (fixed, surface_detail (r));
+        fixed.begin (Prim::Triangles);
+        garden_tree (botanical_models (), *t, id++, fixed, leaves);
+        fixed.end ();
+        fixed.set_texture (nullptr);
+        fixed.plain ();
+        leaves.end ();
+        m_plants.push_back ({ *t, r.create_mesh (leaves) });
+      } else {
+        draw_planting (fixed, s, a, surface_detail (r));
+      }
+    }
+    auto collect = [&] (const DrawList& dl) {
+      return dl.vertices ().empty () ? MeshPtr {} : r.create_mesh (dl);
+    };
+    m_objects = collect (fixed);
+  }
+
+  void Scene::draw (Renderer& r,
+                    const Survey& s,
+                    const Frame& frame,
+                    const View& view,
+                    const game::SkyReading& sky,
+                    const Plan& design,
+                    const Inspect& inspect,
+                    const Gardener& gardener) {
+    const bool scan = view.mode == Mode::scan;
+    const bool photo =
+      view.layer == Layer::aerial || view.layer == Layer::drone;
+    const bool wide = view.mode == Mode::district ||
+                      (view.distance > 170.f * u::m &&
+                       view.mode != Mode::plan && view.mode != Mode::walk);
+    const bool hours = view.layer == Layer::sun;
+    const bool today = !scan && !photo;
+    const bool person = today && view.mode != Mode::district;
+    game::AvatarCustomization style;
+    style.gardener = view.gardener;
+    const game::figure::ScopedAvatar selected (&style);
+    const auto actor = gardener.pose ();
+    game::AvatarSkeleton body;
+    if (person) {
+      auto local = game::local_walker (actor, actor.position);
+      body = game::pose_on_ground (local,
+                                   view.elapsed,
+                                   false,
+                                   &gardener.ground (),
+                                   actor.position,
+                                   &gardener.obstacles ());
+    }
+    auto draw = [&] (const MeshPtr& mesh) {
+      if (mesh)
+        r.draw_mesh (*mesh, Mat4::identity ());
+    };
+    auto solids = [&] (bool casting) {
+      draw (m_facade);
+      draw (m_city[0]);
+      draw (m_city[1]);
+      if (wide && !casting)
+        draw (m_city[2]);
+      for (const auto& mesh : m_parts)
+        draw (mesh);
+      if (casting || !view.cutaway)
+        for (const auto& mesh : m_roofs)
+          draw (mesh);
+      draw (m_hammock);
+      const bool stems =
+        casting || !view.hide_trees || !view.visibility.foliage;
+      const bool crowns =
+        view.visibility.foliage && (casting || (!view.hide_trees && !hours));
+      auto foliage = [&] (const Canopy& tree) {
+        if (casting || view.mode != Mode::garden ||
+            !between (tree.tree,
+                      frame.eye,
+                      s.on_ground (plan (actor.position), 1.48f * u::m)))
+          draw (tree.leaves);
+      };
+      if (stems) {
+        draw (m_trunks);
+        draw (m_far_trunks);
+      }
+      if (crowns) {
+        for (const auto& t : m_local)
+          foliage (t);
+        draw (m_canopy);
+        draw (m_far_canopy);
+      }
+      if (view.visibility.proposed) {
+        draw (m_objects);
+        if (crowns)
+          for (const auto& t : m_plants)
+            foliage (t);
+      }
+    };
+    if (today && direction_value (sky.sun)[1] > 0) {
+      r.begin_shadow_casters ();
+      draw (m_land[0]);
+      draw (m_land[1]);
+      solids (true);
+      if (person)
+        game::figure::cast_shadow (r, body, actor.position, view.elapsed);
+      r.end_shadow_casters ();
+      auto radius =
+        view.on_foot () ? 22.f * u::m
+        : view.mode == Mode::plan
+          ? 98.f * u::m
+          : std::clamp (view.distance * .96f, 60.f * u::m, 710.f * u::m);
+      r.render_local_shadow (
+        { { cascade (frame.focus, radius, sky.sun),
+            cascade (frame.focus,
+                     view.on_foot () ? 118.f * u::m : radius * 2,
+                     sky.sun) } });
+    }
+    r.draw_sky ({ view.elapsed,
+                  sky.sun_height,
+                  .08f * proportion[one],
+                  sky.light,
+                  sky.horizon });
+    if (scan) {
+      draw (m_scan);
+    } else {
+      draw (view.layer == Layer::aerial  ? m_aerial
+            : view.layer == Layer::drone ? m_drone
+                                         : m_land[0]);
+      draw (m_land[1]);
+      if (wide || view.on_foot () || view.mode == Mode::orbit ||
+          view.distance > 395.f * u::m) {
+        draw (m_land[2]);
+        draw (m_land[3]);
+      }
+      if (today) {
+        if (hours)
+          draw (m_hours);
+        else if (view.on_foot () ||
+                 (view.mode == Mode::orbit && view.distance < 94.f * u::m))
+          draw (m_grass);
+        solids (false);
+        if (person && view.mode != Mode::walk) {
+          m_actor.clear ();
+          const game::figure::ScopedStream stream (r, 0, view.elapsed);
+          game::render_walker (m_actor,
+                               actor,
+                               view.elapsed,
+                               {},
+                               game::Outfit::blue_jacket,
+                               {},
+                               nullptr,
+                               {},
+                               &body);
+          if (!m_actor.empty ())
+            r.draw_list (m_actor);
+        }
+        r.light_opaque_scene ({ .use_terrain = false });
+        r.draw_model_glass ();
+      }
+    }
+    if (scan)
+      return;
+    auto& ink = m_ink;
+    ink.clear ();
+    ink.lit (false);
+    ink.fogged (false);
+    ink.begin (Prim::Triangles);
+    const bool map = view.mode == Mode::plan || view.mode == Mode::district;
+    const auto width = view.mode == Mode::walk
+                         ? .012f * u::m
+                         : std::clamp (view.distance / (map ? 3250.f : 1250.f),
+                                       .012f * u::m,
+                                       1.4f * u::m);
+    if (view.boundary && !view.on_foot ()) {
+      ink.color (gold);
+      auto prev = s.parcel.back ();
+      for (auto next : s.parcel) {
+        line (ink, s, prev, next, width, .145f * u::m);
+        prev = next;
+      }
+    }
+    if (view.grid) {
+      ink.color (.68f, .78f, .62f);
+      const int step = view.distance < 90.f * u::m ? 1 : 5;
+      for (int i = -10; i <= 30; i += step)
+        line (ink,
+              s,
+              plan_position (i, -40),
+              plan_position (i, 40),
+              .31f * width,
+              .09f * u::m);
+      for (int i = -40; i <= 40; i += step)
+        line (ink,
+              s,
+              plan_position (-10, i),
+              plan_position (30, i),
+              .31f * width,
+              .09f * u::m);
+    }
+    if (view.visibility.proposed)
+      for (int i = 0; i < int (design.items.size ()); ++i) {
+        const auto& p = design.items[i];
+        if (view.on_foot () && i != inspect.selected)
+          continue;
+        ink.color (i == inspect.selected ? gold
+                                         : DisplayColor (.49f, .94f, .76f));
+        rectangle (ink,
+                   s,
+                   p,
+                   width * .8f,
+                   (p.tree (s) ? meters_t {} : p.height) + .09f * u::m);
+      }
+    if (view.on_foot () && view.hud) {
+      const auto radius = .019f * u::m;
+      auto ring = [&] (plan_position_t centre, meters_t size) {
+        auto point = [&] (int j) {
+          float a = j * tau / 44;
+          return s.on_ground (centre + plan_displacement (size * std::cos (a),
+                                                          size * std::sin (a)),
+                              .065f * u::m);
+        };
+        auto prev = point (0);
+        for (int i = 1; i <= 44; ++i) {
+          auto q = point (i);
+          tube (ink, prev, q, radius);
+          prev = q;
+        }
+      };
+      ink.color (gold);
+      if (auto goal = gardener.goal ()) {
+        auto a = plan (gardener.feet ());
+        for (auto it = gardener.route ().rbegin ();
+             it != gardener.route ().rend ();
+             ++it) {
+          const auto d = plan (*it) - a;
+          const auto n = int (meters_value (length (d)) / .37f);
+          for (int i = 0; i < n; ++i)
+            line (ink,
+                  s,
+                  a + d * ((i + .36f) / n),
+                  a + d * ((i + .75f) / n),
+                  radius,
+                  .052f * u::m);
+          a = plan (*it);
+        }
+        ring (plan (*goal), .23f * u::m);
+      }
+      if (inspect.menu && inspect.at)
+        ring (*inspect.at, .23f * u::m);
+      if (inspect.preview || gardener.pending ()) {
+        const auto& p =
+          gardener.pending () ? *gardener.pending () : *inspect.preview;
+        ink.color (inspect.preview_fits ? DisplayColor (.57f, 1.f, .75f)
+                                        : DisplayColor (1.f, .36f, .16f));
+        if (p.tree (s))
+          ring (p.at, .5f * p.width);
+        else
+          rectangle (ink, s, p, radius, .075f * u::m);
+        tube (
+          ink, s.on_ground (p.at), s.on_ground (p.at, p.height), radius * .75f);
+      }
+    }
+    if (inspect.at) {
+      const auto p = *inspect.at;
+      ink.color (gold);
+      if (inspect.planting) {
+        const auto preview = Plant::make (*inspect.planting, p);
+        ink.color (preview.fits (s) ? DisplayColor (.48f, 1.f, .75f)
+                                    : DisplayColor (1.f, .39f, .21f));
+        rectangle (ink, s, preview, width, .21f * u::m);
+      }
+      if (inspect.start)
+        line (ink, s, *inspect.start, p, width, .205f * u::m);
+      if ((inspect.pinned || inspect.measuring || inspect.planting) &&
+          !inspect.menu && !inspect.selected)
+        tube (ink, s.on_ground (p), s.on_ground (p, .83f * u::m), width);
+    }
+    ink.end ();
+    if (!ink.vertices ().empty ())
+      r.draw_list (ink);
+  }
+}

@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#104040"/><stop offset="1" stop-color="#142d27"/>
+    </linearGradient>
+    <linearGradient id="leaf" x2=".8" y2="1">
+      <stop stop-color="#a8db85"/><stop offset="1" stop-color="#5ab390"/>
+    </linearGradient>
+    <linearGradient id="sun" x2=".4" y2="1">
+      <stop stop-color="#ffe294"/><stop offset="1" stop-color="#ffab49"/>
+    </linearGradient>
+    <filter id="shadow" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <feGaussianBlur stdDeviation="17"/>
+    </filter>
+  </defs>
+  <rect x="100" y="119" width="824" height="824" rx="187" fill="#102320"
+        opacity=".4" filter="url(#shadow)"/>
+  <rect x="100" y="100" width="824" height="824" rx="187" fill="url(#sky)"/>
+  <rect x="104" y="104" width="816" height="816" rx="183" fill="none"
+        stroke="#83ceab" stroke-opacity=".35" stroke-width="6"/>
+  <path d="M197 605 Q228 295 514 275 T826 605" fill="none" stroke="#abd2b4"
+        stroke-dasharray="4 28" stroke-linecap="round" stroke-width="9"/>
+  <circle cx="616" cy="295" r="95" fill="url(#sun)" />
+  <path d="M194 659 Q390 572 528 623 Q713 684 831 619 L831 684
+           Q668 738 500 672 Q347 635 194 700Z" fill="#31695a"/>
+  <path d="M213 741 Q374 677 514 728 Q666 780 811 707 L811 744
+           Q650 828 504 767 Q349 716 213 774Z" fill="#57a786"/>
+  <path d="M488 636 C493 485 562 417 748 430 C711 571 631 617 520 611
+           C560 551 621 508 688 467 C589 509 533 547 488 636Z" fill="url(#leaf)"/>
+  <path d="M494 608 C514 459 434 391 274 387 C278 514 351 563 460 576
+           C411 496 340 441 310 421 C384 454 441 502 494 608Z" fill="#d5e49a"/>
+  <path d="M486 642 Q491 556 397 480 Q490 537 503 596 Q549 517 665 474
+           Q539 541 518 650Z" fill="#f3e8b6"/>
+</svg>

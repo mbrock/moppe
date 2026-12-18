@@ -1,0 +1,11 @@
+affine>=2.4
+geopandas>=1.0
+laspy>=2.5
+numpy>=2.0
+pillow>=10
+pyogrio>=0.9
+pyproj>=3.6
+rasterio>=1.4
+scikit-image>=0.24
+scipy>=1.13
+shapely>=2.1

@@ -423,7 +423,7 @@
                       (if solid (vec4 1.0 1.0 1.0 1.0) legacy)))
          (base (* tint pattern))
          (foliage (max (swizzle shading :z) 0.0))
-         (stippled (* (step 0.001 foliage) (step 0.999 (- 1.0 (swizzle base :w)))))
+         (stippled (step 0.001 foliage))
          (threshold (dither (floor (* world 24.0))))
          (slopes (if mapped (* 2.0 (- (swizzle field :xy)
                                      (vec2 0.5019608 0.5019608)))
@@ -620,7 +620,10 @@
                                     (swizzle near-side :y)) -0.24))))
           (discard))))
     (when (> stippled 0.5)
-      (when (<= (swizzle base :w) threshold)
+      ;; The botanical atlas preserves leaf area across mip levels at
+      ;; alpha 0.42. Stipple only the independent per-vertex fade.
+      (when (or (< (swizzle texel :w) 0.42)
+                (< (swizzle tint :w) threshold))
         (discard)))
     (set-output color
                 (vec4 fogged (* (swizzle finish-extra :z)

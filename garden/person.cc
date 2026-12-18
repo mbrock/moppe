@@ -1,0 +1,342 @@
+#include "person.hh"
+
+#include <algorithm>
+#include <cmath>
+
+namespace moppe::garden {
+  namespace {
+    using namespace game;
+    using namespace mov;
+    using u::m;
+    const auto foot = displacement (0.f * m, .68f * m, 0.f * m);
+    const auto head = displacement (0.f * m, 1.41f * m, 0.f * m);
+    constexpr meters_t clearance = Character::radius + .074f * m;
+
+    direction_t facing (degrees_t heading) {
+      auto a = radians_in (radians_t (heading));
+      return unit_direction (Vec3 (std::sin (a), 0, -std::cos (a)));
+    }
+
+    GroundContact sample (const Survey& site, plan_position_t p) {
+      constexpr auto d = .04f * m;
+      const auto dx = plan_displacement (d, 0.f * m);
+      const auto dz = plan_displacement (0.f * m, d);
+      const auto n = displacement (site.level (p - dx) - site.level (p + dx),
+                                   2 * d,
+                                   site.level (p - dz) - site.level (p + dz));
+      return { site.level (p), direction_of (n) };
+    }
+
+    // Solid boxes and trunks are shared by the route sweeps and the
+    // kinematic mover. Span the ground variation under a wall segment.
+    SolidBox box (position_t centre,
+                  direction_t along,
+                  meters_t w,
+                  meters_t h,
+                  meters_t depth) {
+      const auto x = direction_value (along);
+      return {
+        .center = centre,
+        .x_axis = along,
+        .z_axis = unit_direction (Vec3 (-x[2], 0, x[0])),
+        .half_extents = spatial_extent_in_metres (
+          .5f * Vec3 (meters_value (w), meters_value (h), meters_value (depth)))
+      };
+    }
+  }
+
+  Gardener::Gardener (const Survey& s)
+      : m_site (s), m_ground ([&s] (auto p) { return s.level (p); },
+                              [&s] (auto p) { return sample (s, p); }) {}
+
+  void
+  Gardener::load (plan_position_t at, degrees_t heading, const Plan& design) {
+    cancel ();
+    std::vector<Trunk> stems;
+    for (const auto& t : m_site.trees)
+      if (length (plan (t.foot) - m_site.gate) < 160.f * m)
+        stems.push_back ({ t.foot,
+                           unit_direction (Vec3 (0, 1, 0)),
+                           t.height,
+                           t.trunk_radius });
+    m_obstacles.set_trunks (std::move (stems), {});
+    std::vector<SolidBox> walls;
+    auto fence = [&] (plan_position_t a, plan_position_t b) {
+      const auto centre = a + (b - a) * .5f;
+      if (length (centre - m_site.gate) > 160.f * m ||
+          length (b - a) < .01f * m)
+        return;
+      const auto along = direction_of (at_height (b, {}) - at_height (a, {}));
+      walls.push_back (box (m_site.on_ground (centre, 1.f * m),
+                            along,
+                            length (b - a),
+                            3.2f * m,
+                            .056f * m));
+    };
+    for (const auto& wall : m_site.walls)
+      fence (wall.a, wall.b);
+    // Leave the actual gate open. Its surveyed pivot can sit behind the
+    // cadastral boundary, so project it onto the nearest side.
+    auto prev = m_site.parcel.back ();
+    for (auto p : m_site.parcel) {
+      const auto d = p - prev;
+      const auto k = m_site.gate - prev;
+      const auto len = length (d);
+      if (len > .01f * m) {
+        const auto t = std::clamp (
+          scalar_value ((x_of (d) * x_of (k) + z_of (d) * z_of (k)) /
+                        (len * len)),
+          0.f,
+          1.f);
+        const auto near = prev + d * t;
+        if (length (near - m_site.gate) < 1.65f * m) {
+          const auto extent = along (direction_of (d), 1.52f * m);
+          if (length (near - prev) > 1.52f * m)
+            fence (prev, near - extent);
+          if (length (p - near) > 1.52f * m)
+            fence (near + extent, p);
+        } else
+          fence (prev, p);
+      }
+      prev = p;
+    }
+    m_obstacles.append_boxes (walls);
+    proposals (design);
+    m_obstacles.focus (m_site.on_ground (at));
+    if (!free_at (at)) {
+      // An existing plan can occupy the previous spawn point.
+      bool found = false;
+      for (int ring = 1; ring < 100 && !found; ++ring)
+        for (int i = 0; i < 32; ++i) {
+          const auto candidate =
+            at + plan (along (facing (i * 11.25f * u::deg), ring * .22f * m));
+          if (m_site.contains (candidate) && free_at (candidate)) {
+            at = candidate;
+            found = true;
+            break;
+          }
+        }
+      if (!found)
+        throw std::runtime_error ("No clear starting point in the garden");
+    }
+    m_body.spawn (m_site.on_ground (at), facing (heading));
+    m_obstacles.focus (feet ());
+  }
+
+  void Gardener::proposals (const Plan& design) {
+    std::vector<SolidBox> boxes;
+    m_solids.clear ();
+    for (const auto& plant : design.items) {
+      if (plant.kind == Kind::path || plant.existing)
+        continue;
+      auto footprint = plant.footprint ();
+      const auto w = footprint.width, d = footprint.depth;
+      footprint.width = w + 2 * clearance;
+      footprint.depth = d + 2 * clearance;
+      m_solids.push_back (std::move (footprint));
+      boxes.push_back (box (m_site.on_ground (plant.at, .9f * m),
+                            facing (plant.angle + 90.f * u::deg),
+                            w,
+                            2.4f * m,
+                            d));
+    }
+    m_obstacles.set_tile_boxes (1, boxes);
+  }
+
+  bool Gardener::free_at (plan_position_t p) const {
+    if (length (p - m_site.gate) > 110.f * m ||
+        !m_site.ground.back ().sample (p))
+      return false;
+    // A mover sweep intentionally ignores initial overlaps. A picked
+    // destination can be inside a solid, so reject it geometrically.
+    return m_site.clear (p, clearance + .03f * m) &&
+           std::ranges::none_of (
+             m_solids, [p] (const auto& b) { return b.contains (p); });
+  }
+
+  bool Gardener::clear (position_t a, position_t b, meters_t radius) const {
+    const auto run = length (plan (a) - plan (b));
+    if (abs (y_of (a) - y_of (b)) > .38f * m + run * .75f)
+      return false;
+    const auto delta = b - a;
+    // Follow undulating ground on long shortcuts, including the road.
+    if (run > 3.f * m) {
+      auto mid = m_site.on_ground (plan (a) + plan (delta) / 2);
+      return clear (a, mid, radius) && clear (mid, b, radius);
+    }
+    return m_obstacles.cast_mover (a, foot, head, radius, delta) >=
+           1.f * proportion[one];
+  }
+
+  void Gardener::cancel () {
+    m_search.cancel ();
+    m_route.clear ();
+    m_goal.reset ();
+    m_plant.reset ();
+    m_sowing = false;
+    m_attempts = 0;
+    m_still = {};
+    m_gesture = WalkerPose::pick_time;
+  }
+
+  bool Gardener::follow (position_t target) {
+    m_goal = target;
+    m_still = {};
+    m_route.clear ();
+    const auto start = m_site.on_ground (plan (feet ()));
+    if (clear (start, target, clearance)) {
+      m_route.push_back (target);
+      return true;
+    }
+    m_search.begin (start, target, clearance, .11f * m, .35f * m);
+    return true;
+  }
+
+  bool Gardener::walk (plan_position_t at) {
+    cancel ();
+    if (!free_at (at))
+      return false;
+    return follow (m_site.on_ground (at));
+  }
+
+  bool Gardener::place (Plant item, bool sowing) {
+    cancel ();
+    if (sowing ? item.kind != Kind::bed || !item.fits (m_site)
+               : !item.on_clear_ground (m_site) || !free_at (item.at))
+      return false;
+    // Bring a hand to an accessible side of the footprint. A new tree
+    // occupies its trunk, not the mature crown projected on the ground.
+    std::optional<plan_position_t> stand;
+    auto best = 1000.f * m;
+    for (int j = 0; j < 16; ++j) {
+      const auto d = facing (item.angle + j * 22.5f * u::deg);
+      const auto a = radians_in (radians_t (j * 22.5f * u::deg));
+      auto radius = .72f * m;
+      if (item.kind != Kind::fruit && item.kind != Kind::shrub)
+        radius =
+          .58f * m +
+          .5f *
+            std::min (item.width / std::max (.001f, std::abs (std::sin (a))),
+                      item.depth / std::max (.001f, std::abs (std::cos (a))));
+      const auto p = item.at + plan (along (d, radius));
+      const auto dist = length (p - plan (feet ()));
+      const auto reach = sowing ? p - plan (along (d, .22f * m)) : item.at;
+      if (dist < best && m_site.contains (p) && free_at (p) &&
+          clear (m_site.on_ground (p), m_site.on_ground (reach), .12f * m)) {
+        stand = p;
+        best = dist;
+      }
+    }
+    if (!stand)
+      return false;
+    m_sowing = sowing;
+    m_plant = std::move (item);
+    return follow (m_site.on_ground (*stand));
+  }
+
+  Arrival Gardener::advance (seconds_t dt, Steering input) {
+    Arrival result;
+    dt = std::min (dt, .16f * u::s);
+    while (dt > 0.f * u::s) {
+      auto slice = std::min (dt, (1.f / 90.f) * u::s);
+      step (slice, input, result);
+      dt -= slice;
+    }
+    return result;
+  }
+
+  void Gardener::step (seconds_t dt, Steering input, Arrival& result) {
+    m_obstacles.focus (feet ());
+    const auto here = plan (feet ());
+    auto turn = [&] (direction_t dir) {
+      const auto angle = -yaw_between (m_body.heading (), dir);
+      constexpr auto rate = 5.2f * u::rad / u::s;
+      const auto limit = rate * dt;
+      m_body.turn_by (std::clamp (angle, -limit, limit));
+      return angle;
+    };
+    float pace = 0;
+    auto stop = [&] {
+      result.blocked = true;
+      cancel ();
+    };
+    if (input.forward || input.right) {
+      cancel ();
+      const auto heading = facing (input.heading);
+      const auto side = facing (input.heading + 90.f * u::deg);
+      const auto intent = direction_value (heading) * float (input.forward) +
+                          direction_value (side) * float (input.right);
+      const auto angle = turn (unit_direction (normalized (intent)));
+      pace = std::max (0.f, std::cos (radians_in (angle)));
+    } else if (m_search.pending ()) {
+      // Share the incremental search budget with rendering.
+      for (int i = 0; i < 5; ++i) {
+        auto path = m_search.advance (
+          [&] (auto p) { return m_site.on_ground (p); },
+          [&] (auto a, auto b, auto r) { return clear (a, b, r); });
+        if (path) {
+          m_route = std::move (*path);
+          if (m_route.empty ())
+            stop ();
+          break;
+        }
+      }
+    } else if (!m_route.empty ()) {
+      auto target = plan (m_route.back ());
+      auto delta = target - here;
+      auto gap = length (delta);
+      if (gap < (m_route.size () > 1 ? .13f : .087f) * m) {
+        m_route.pop_back ();
+        m_still = {};
+        if (m_route.empty () && m_goal) {
+          if (length (plan (*m_goal) - here) > .27f * m)
+            follow (*m_goal);
+          else
+            m_goal.reset ();
+        }
+      } else {
+        const auto angle =
+          turn (direction_of (at_height (target, {}) - at_height (here, {})));
+        const bool run = input.run && gap > 1.4f * m;
+        const auto speed = run ? Walker::run_speed : Walker::walk_speed;
+        input.run = run;
+        pace =
+          std::clamp (scalar_value (gap / (.175f * u::s * speed)), .12f, 1.f) *
+          std::max (0.f, std::cos (radians_in (angle) * 1.4f));
+        if (m_still > 1.1f * u::s) {
+          if (m_goal && m_attempts++ < 2)
+            follow (*m_goal);
+          else
+            stop ();
+        }
+      }
+    } else if (m_plant) {
+      auto goal = at_height (m_plant->at, y_of (feet ()));
+      auto angle = turn (direction_of (goal - feet ()));
+      if (abs (angle) < .07f * u::rad && m_gesture >= WalkerPose::pick_time)
+        m_gesture = {};
+      if (m_gesture >= .39f * u::s && m_gesture < WalkerPose::pick_time) {
+        result.placed = std::exchange (m_plant, std::nullopt);
+        result.sowing = std::exchange (m_sowing, false);
+      }
+    }
+    m_gesture = std::min (WalkerPose::pick_time, m_gesture + dt);
+    m_body.set_walk (pace * control_signal[one]);
+    m_body.set_run (input.run);
+    m_body.advance (dt, m_ground, {}, &m_obstacles);
+    if (!m_route.empty ()) {
+      const auto p = plan (m_route.back ());
+      if (length (p - here) - length (p - plan (feet ())) <
+          .04f * m / u::s * dt)
+        m_still += dt;
+      else
+        m_still = {};
+    }
+  }
+
+  WalkerPose Gardener::pose () const {
+    auto snapshot = walker_pose (m_body);
+    snapshot.pick_age = m_gesture;
+    return snapshot;
+  }
+}

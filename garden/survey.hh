@@ -1,0 +1,79 @@
+#pragma once
+
+#include <moppe/gfx/math.hh>
+#include <moppe/render/draw.hh>
+
+#include <filesystem>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace moppe::garden {
+  namespace fs = std::filesystem;
+
+  inline position_t moved (position_t p, displacement_t d) {
+    return at_height (plan (p) + plan (d), y_of (p) + y_of (d));
+  }
+
+  struct Mark {
+    plan_position_t at;
+    std::string name;
+  };
+
+  struct Segment {
+    plan_position_t a, b;
+  };
+
+  struct Tree {
+    position_t foot;
+    meters_t height, east_radius, north_radius, trunk_radius;
+    std::string kind;
+    bool local = false;
+  };
+
+  // Heights are relative to the same vertical datum as the roofs. Each
+  // grid includes its last row and column, even at a resolution change.
+  struct Grid {
+    plan_position_t first;
+    meters_t spacing {};
+    int width = 0, height = 0;
+    std::vector<float> samples;
+
+    static Grid read (const fs::path&);
+    std::optional<meters_t> sample (plan_position_t) const;
+    plan_position_t point (int x, int z) const;
+  };
+
+  using Triangle = std::array<Vec3, 3>;
+  struct Survey {
+    fs::path directory;
+    std::string name;
+    using coordinate_t = mp_units::quantity<si::metre, double>;
+    coordinate_t east {}, north {};
+    meters_t datum {};
+    degrees_t latitude {}, longitude {}, convergence {};
+    plan_position_t gate {}, rear {}, scan_focus {};
+    std::string scan_date;
+    std::vector<plan_position_t> parcel;
+    std::vector<Grid> ground;
+    std::vector<Segment> walls;
+    std::vector<Tree> trees;
+    std::vector<Mark> marks, landmarks;
+
+    static Survey load (const fs::path&);
+    bool contains (plan_position_t) const;
+    meters_t level (plan_position_t) const;
+    position_t on_ground (plan_position_t, meters_t rise = {}) const;
+    std::optional<position_t> pick (position_t eye, direction_t ray) const;
+    bool clear (plan_position_t, meters_t radius) const;
+    std::vector<Triangle> roofs () const;
+  };
+
+  struct Photo {
+    int width, height;
+    std::vector<std::uint8_t> rgb;
+  };
+  Photo read_photo (const fs::path&);
+  render::IndexedMesh read_mesh (const fs::path&);
+}

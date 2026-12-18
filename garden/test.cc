@@ -1,0 +1,266 @@
+#include "person.hh"
+#include "planting.hh"
+#include "view.hh"
+
+#include <tests/test.hh>
+
+#include <cmath>
+#include <fstream>
+
+namespace moppe::garden {
+  namespace {
+    using u::m;
+    Survey fixture () {
+      Survey s;
+      s.latitude = 56.95f * u::deg;
+      s.longitude = 24.1f * u::deg;
+      s.gate = plan_position (0, 20);
+      s.parcel = { plan_position (-10, -20),
+                   plan_position (10, -20),
+                   plan_position (10, 20),
+                   plan_position (-10, 20) };
+      s.ground.push_back ({ plan_position (-128, -128),
+                            1.f * m,
+                            257,
+                            257,
+                            std::vector<float> (257 * 257) });
+      return s;
+    }
+
+    Arrival finish (Gardener& g) {
+      auto budget = 30 * 24;
+      Arrival result;
+      while (g.busy () && budget-- && !result.placed && !result.blocked)
+        result = g.advance ((1.f / 24) * u::s, {});
+      MOPPE_CHECK (!g.busy ());
+      return result;
+    }
+
+    MOPPE_TEST (garden_routes_around_measured_wall) {
+      auto s = fixture ();
+      s.walls.push_back ({ plan_position (-2, 0), plan_position (2, 0) });
+      Gardener g (s);
+      g.load (plan_position (0, 4), {}, {});
+      MOPPE_CHECK (!g.walk (plan_position (0, 0)));
+      MOPPE_CHECK (g.walk (plan_position (0, -4)));
+      bool passed = false;
+      for (int i = 0; i < 500 && g.busy (); ++i) {
+        auto result = g.advance ((1.f / 30) * u::s, {});
+        MOPPE_CHECK (!result.blocked);
+        if (abs (z_of (g.feet ())) < .18f * m) {
+          MOPPE_CHECK (abs (x_of (g.feet ())) >= 2.26f * m);
+          passed = true;
+        }
+      }
+      MOPPE_CHECK (passed && !g.busy ());
+      MOPPE_CHECK (length (plan (g.feet ()) - plan_position (0, -4)) < .2f * m);
+    }
+
+    MOPPE_TEST (garden_stops_at_side_before_sowing_once) {
+      auto s = fixture ();
+      Gardener g (s);
+      g.load (plan_position (3, 5), {}, {});
+      auto bed = Plant::make (Kind::bed, plan_position (1, 0));
+      MOPPE_CHECK (g.place (bed));
+      auto result = finish (g);
+      MOPPE_CHECK (result.placed && result.placed->at == bed.at);
+      MOPPE_CHECK (!bed.contains (plan (g.feet ())));
+      MOPPE_CHECK (length (bed.at - plan (g.feet ())) < 2.1f * m);
+      MOPPE_CHECK (g.pose ().pick_age < game::WalkerPose::pick_time);
+      for (int i = 0; i < 60; ++i)
+        MOPPE_CHECK (!g.advance ((1.f / 60) * u::s, {}).placed);
+      g.proposals (Plan { { bed } });
+      MOPPE_CHECK (!g.walk (bed.at));
+      MOPPE_CHECK (!g.place (bed));
+      g.proposals ({});
+      MOPPE_CHECK (g.walk (bed.at));
+      MOPPE_CHECK (!finish (g).blocked);
+    }
+
+    MOPPE_TEST (garden_cancel_or_block_does_not_plant) {
+      auto s = fixture ();
+      s.walls = { { plan_position (-10, 0), plan_position (10, 0) } };
+      Gardener g (s);
+      g.load (plan_position (0, 4), {}, {});
+      MOPPE_CHECK (g.place (Plant::make (Kind::fruit, plan_position (1, 11))));
+      g.cancel ();
+      MOPPE_CHECK (!g.busy ());
+      MOPPE_CHECK (!g.advance (.1f * u::s, {}).placed);
+      MOPPE_CHECK (g.place (Plant::make (Kind::fruit, plan_position (1, -3))));
+      auto result = finish (g);
+      MOPPE_CHECK (result.blocked && !result.placed);
+      MOPPE_CHECK (z_of (g.feet ()) > 0.f * m);
+      MOPPE_CHECK (!g.place (Plant::make (Kind::fruit, plan_position (9, 0))));
+    }
+
+    MOPPE_TEST (garden_eye_and_plan_agree_on_ground) {
+      auto s = fixture ();
+      for (auto mode : { Mode::garden, Mode::walk, Mode::plan, Mode::orbit }) {
+        View view;
+        view.go (s, mode);
+        auto frame = view.frame (s, 1200, 800);
+        auto p = s.on_ground (plan_position (1, 5));
+        auto screen = frame.screen (p);
+        MOPPE_CHECK (screen.has_value ());
+        auto q = s.pick (frame.eye, frame.ray (screen->x (), screen->z ()));
+        MOPPE_CHECK (q.has_value ());
+        MOPPE_CHECK (length (plan (*q) - plan (p)) < .005f * m);
+      }
+    }
+
+    MOPPE_TEST (garden_sun_uses_local_clock_and_obstructions) {
+      auto s = fixture ();
+      const auto date = date_from ("2026-06-21");
+      auto sun = sky_at (s, date, (13.f + 25.f / 60) * si::hour).sun;
+      MOPPE_CHECK_NEAR (altitude (sun).numerical_value_in (u::deg), 56.5, .2);
+      MOPPE_CHECK_NEAR (azimuth (s, sun).numerical_value_in (u::deg), 180, 1);
+      const auto at = s.on_ground (plan_position (0, 0), sensor_height);
+      Shade world;
+      world.triangle ({ Vec3 (-20, 0, 2), Vec3 (20, 0, 2), Vec3 (0, 20, 2) },
+                      Block::building);
+      world.index ();
+      MOPPE_CHECK (world.first (at, sun, {}).kind == Block::building);
+      MOPPE_CHECK (world.lit (at, sun, { .buildings = false }));
+      const auto day = SunDay (s, date);
+      MOPPE_CHECK (day.at (world, at, {}) < day.daylight ());
+      MOPPE_CHECK (day.at (world, at, { .buildings = false }) ==
+                   day.daylight ());
+      MOPPE_CHECK (!world.lit (at, sky_at (s, date, 1.f * si::hour).sun, {}));
+      MOPPE_CHECK (day.daylight () >
+                   SunDay (s, date_from ("2026-12-21")).daylight ());
+    }
+
+    MOPPE_TEST (garden_measures_light_above_raised_soil) {
+      auto s = fixture ();
+      auto at = plan_position (0, 0);
+      auto bed = Plant::make (Kind::bed, at);
+      bed.angle = 12.f * u::deg;
+      auto proposed = Plan { { bed } }.shadows (s);
+      Shade world;
+      auto p = sensor_at (s, world, at, {}, &proposed);
+      MOPPE_CHECK (y_of (p) == bed.height + sensor_height);
+      const auto day = SunDay (s, date_from ("2026-06-21"));
+      MOPPE_CHECK (day.at (world, p, {}, &proposed) == day.daylight ());
+      auto ground = sensor_at (s, world, at, { .proposed = false }, &proposed);
+      MOPPE_CHECK (y_of (ground) == sensor_height);
+      MOPPE_CHECK (day.at (world, ground, {}, &proposed) < day.daylight ());
+      auto tree = Plan { { Plant::make (Kind::fruit, at) } }.shadows (s);
+      auto query = s.on_ground (plan_position (.62f, 0), sensor_height);
+      auto vertical = unit_direction (Vec3 (0, 1, 0));
+      MOPPE_CHECK (!tree.lit (query, vertical, {}));
+      MOPPE_CHECK (tree.lit (query, vertical, { .foliage = false }));
+    }
+
+    MOPPE_TEST (garden_checks_whole_rotated_footprint) {
+      auto s = fixture ();
+      auto p = Plant::make (Kind::bed, plan_position (0, 0));
+      p.angle = 45.f * u::deg;
+      Plan plan;
+      MOPPE_CHECK (plan.accepts (s, p));
+      s.walls.push_back ({ p.point (.44f, .84f), p.point (.44f, -.7f) });
+      MOPPE_CHECK (!plan.accepts (s, p));
+      s.walls.clear ();
+      auto tree = Plant::make (Kind::fruit, p.point (-.45f, .47f));
+      s.trees.push_back (*tree.tree (s));
+      MOPPE_CHECK (!plan.accepts (s, p));
+      s.trees.clear ();
+      plan.items.push_back (p);
+      MOPPE_CHECK (!plan.accepts (s, tree));
+      tree.at = p.point (0.f, 1.1f);
+      MOPPE_CHECK (plan.accepts (s, tree));
+      MOPPE_CHECK (plan.accepts (s, p, 0));
+      auto neighbour = p;
+      neighbour.angle = 90.f * u::deg;
+      neighbour.at = p.point (.64f, -.5f);
+      MOPPE_CHECK (!plan.accepts (s, neighbour));
+    }
+
+    MOPPE_TEST (garden_sow_the_same_bed_without_adding_a_second_box) {
+      auto s = fixture ();
+      auto p = Plant::make (Kind::bed, plan_position (0, 0));
+      Plan plan { { p } };
+      p.crop = Crop::tomatoes;
+      auto scene = plan.shadows (s);
+      auto below = unit_direction (Vec3 (0, -1, 0));
+      auto eye = s.on_ground (p.at, 2 * m);
+      MOPPE_CHECK (scene.first (eye, below, {}).kind == Block::night);
+      const auto hit = scene.pick (eye, below);
+      MOPPE_CHECK (hit.kind == Block::proposal);
+      MOPPE_CHECK_NEAR (meters_value (hit.distance), 1.68f, .0001f);
+      Gardener g (s);
+      g.load (plan_position (1, 4), {}, plan);
+      MOPPE_CHECK (g.place (p, true));
+      const auto result = finish (g);
+      MOPPE_CHECK (result.sowing && result.placed);
+      MOPPE_CHECK (plan.sow (*result.placed) == 0);
+      MOPPE_CHECK (plan.items.size () == 1);
+      MOPPE_CHECK (plan.items[0].crop == Crop::tomatoes);
+      const Bed fixed { s.on_ground (plan_position (-4, 3), .5f * m),
+                        1.2f * m,
+                        .8f * m,
+                        23.f * u::deg };
+      auto bed = Plant::measured (s, fixed);
+      MOPPE_CHECK (!plan.accepts (s, bed));
+      bed.crop = Crop::greens;
+      MOPPE_CHECK (plan.sow (bed) == 1);
+      MOPPE_CHECK (plan.items[1].existing);
+      bed.crop = Crop::berries;
+      MOPPE_CHECK (plan.sow (bed) == 1);
+      bed.crop = Crop::soil;
+      MOPPE_CHECK (!plan.sow (bed) && plan.items.size () == 1);
+    }
+
+    MOPPE_TEST (garden_crop_mesh_is_finite_and_uses_the_bed_height) {
+      const auto s = fixture ();
+      const auto at = plan_position (1, 4);
+      auto p = Plant::measured (
+        s, { s.on_ground (at, .6f * m), 1.2f * m, .8f * m, 0.f * u::deg });
+      for (auto crop : crops) {
+        p.crop = crop;
+        render::DrawList dl;
+        draw_planting (dl, s, p, nullptr);
+        MOPPE_CHECK (dl.vertices ().empty () == (crop == Crop::soil));
+        for (const auto& v : dl.vertices ()) {
+          MOPPE_CHECK (std::isfinite (v.px + v.py + v.pz + v.nx + v.ny + v.nz));
+          MOPPE_CHECK (v.py > .55f && v.py < 1.90f);
+          MOPPE_CHECK (std::abs (v.px - 1.f) < .84f);
+          MOPPE_CHECK (std::abs (v.pz - 4.f) < .71f);
+        }
+      }
+    }
+
+    MOPPE_TEST (garden_history_positions_and_names) {
+      auto s = fixture ();
+      auto p = Plant::make (Kind::bed, plan_position (-1, 6));
+      p.label = "Māliņi \"A\"";
+      p.angle = 90.f * u::deg;
+      p.crop = Crop::tomatoes;
+      MOPPE_CHECK (p.contains (p.point (.48f, -.47f)));
+      MOPPE_CHECK (!p.contains (p.point (0.f, .61f)));
+      MOPPE_CHECK (p.fits (s));
+      History history;
+      Plan design;
+      history.remember (design);
+      design.items.push_back (p);
+      MOPPE_CHECK (history.undo (design) && design.items.empty ());
+      MOPPE_CHECK (history.redo (design) && design.items.size () == 1);
+      auto stamp =
+        std::chrono::steady_clock::now ().time_since_epoch ().count ();
+      const auto path =
+        fs::temp_directory_path () / ("test-garden-" + std::to_string (stamp));
+      design.save (s, path);
+      auto restored = Plan::read (s, path);
+      MOPPE_CHECK (restored.items.at (0).crop == Crop::tomatoes);
+      std::ofstream (path) << "GARDEN_PLAN 1\n0 0\n"
+                           << "0 -1 6 2.4 1.2 .32 90 \"Old bed\"\n";
+      auto old = Plan::read (s, path);
+      MOPPE_CHECK (old.items.at (0).crop == Crop::soil);
+      MOPPE_CHECK (old.items[0].label == "Old bed");
+      fs::remove (path);
+      MOPPE_CHECK (restored.items.size () == 1);
+      MOPPE_CHECK (restored.items[0].label == p.label);
+      MOPPE_CHECK (restored.items[0].at == p.at);
+      MOPPE_CHECK (restored.items[0].angle == p.angle);
+    }
+  }
+}
