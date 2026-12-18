@@ -764,8 +764,11 @@ namespace moppe::nhal::core {
       const auto now = steady_clock::now ().time_since_epoch ();
       const auto us = duration_cast<microseconds> (now);
       std::fprintf (stderr,
-                    "moppe: NHAL submitted %lld us\n",
-                    static_cast<long long> (us.count ()));
+                    "moppe: NHAL submitted %lld us %ux%u %s\n",
+                    static_cast<long long> (us.count ()),
+                    m_scene_width,
+                    m_scene_height,
+                    m_last_frame_used_fx ? "hardware" : "shader");
     }
     for (const PassTiming& pass : m_device->pass_timings ())
       m_timing_sums[pass.label] += pass.milliseconds;

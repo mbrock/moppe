@@ -110,6 +110,14 @@ drawables. It cannot tell when the panel actually scanned them out.
 Use a plain run for cadence. Instruments adds overhead and `--capture`
 omits cadence because the capture itself stalls submission.
 
+For runs without a capture, `scene_frames` counts all 600 submissions by
+scene size and `resolve_frames` counts them by reconstruction method.
+A fixed run fails if the input size changes during measurement.
+`mean_scene_pixels` is the frame-weighted mean of width × height. Use
+it for adaptive comparisons. A controller can change step several times
+between the five readings in `scene_sizes`. The timing arithmetic can
+be checked on any platform with `python3 tools/metal_scene_test.py`.
+
 #### December 17, 2026 forest ride
 
 Apple M5 on AC power, RelWithDebInfo, Metal 4. The control was the game

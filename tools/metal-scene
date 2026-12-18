@@ -2,7 +2,7 @@
 """Measure a Moppe route on the Mac and optionally capture a GPU trace."""
 
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 import json
 import math
 import os
@@ -128,16 +128,27 @@ def gpu_activity(trace, pid, scratch):
     return report
 
 
-def submission_cadence(stamps):
-    # Include the last submission of block one as the starting boundary.
+def submission_report(samples, adaptive):
+    # The last submission of block one is just the starting boundary.
     # These are steady-clock microseconds, even on the video clock.
-    intervals = [(b - a) / 1000 for a, b in zip(stamps, stamps[1:])]
+    intervals = [(b[0] - a[0]) / 1000 for a, b in zip(samples, samples[1:])]
     if len(intervals) != 600 or min(intervals) <= 0:
         raise ValueError("incomplete frame times. Rebuild the game and retry")
-    return dict(frames=len(intervals), fps=1000 / statistics.mean(intervals),
-                median_ms=statistics.median(intervals),
-                p95_ms=sorted(intervals)[math.ceil(0.95 * len(intervals)) - 1],
-                over_20ms_frames=sum(t > 20 for t in intervals))
+    sizes = Counter(size for _, size, _ in samples[1:])
+    methods = Counter(method for _, _, method in samples[1:])
+    if not adaptive and len(sizes) != 1:
+        raise ValueError("scene size changed during a fixed run")
+    pixels = 0
+    for extent, count in sizes.items():
+        if not re.fullmatch(r"[1-9]\d*x[1-9]\d*", extent):
+            raise ValueError(f"invalid scene size in timed frames: {extent}")
+        pixels += math.prod(map(int, extent.split("x"))) * count
+    cadence = dict(frames=len(intervals), fps=1000 / statistics.mean(intervals),
+                   median_ms=statistics.median(intervals),
+                   p95_ms=sorted(intervals)[math.ceil(.95 * len(intervals)) - 1],
+                   over_20ms_frames=sum(t > 20 for t in intervals))
+    return dict(submission=cadence, scene_frames=sizes, resolve_frames=methods,
+                mean_scene_pixels=pixels / len(intervals))
 
 
 def measure(scene, out, capture, breakdown, system_trace, scratch, *,
@@ -189,7 +200,7 @@ def measure(scene, out, capture, breakdown, system_trace, scratch, *,
             sums = defaultdict(float)
             drawable = None
             sizes = []
-            stamps = []
+            samples = []
             while blocks < 7:
                 position = reader.tell()
                 line = reader.readline()
@@ -214,11 +225,14 @@ def measure(scene, out, capture, breakdown, system_trace, scratch, *,
                 if not ready:
                     continue
                 if line.startswith("moppe: NHAL submitted ") and blocks < 6:
-                    stamp = int(line.split()[3])
+                    fields = line.split()
+                    if len(fields) != 7:
+                        raise ValueError("missing scene extent. Rebuild the game")
+                    sample = int(fields[3]), fields[5], fields[6]
                     if blocks == 0:
-                        stamps = [stamp]
+                        samples = [sample]
                     else:
-                        stamps.append(stamp)
+                        samples.append(sample)
                 if not line.startswith("moppe: NHAL GPU ms:"):
                     continue
                 blocks += 1
@@ -266,7 +280,7 @@ def measure(scene, out, capture, breakdown, system_trace, scratch, *,
                           mean_ms={k: v / 5 for k, v in sums.items()})
             # GPU capture stalls the game to export the frame.
             if not capture:
-                report["submission"] = submission_cadence(stamps)
+                report.update(submission_report(samples, adaptive))
             if system_trace:
                 report["instruments_gpu_active"] = gpu_activity(
                     out / "gpu.trace", game_process.pid, scratch)
