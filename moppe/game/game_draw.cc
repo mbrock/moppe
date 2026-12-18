@@ -89,7 +89,8 @@ namespace moppe {
         frame.camera, point_view (), !frame.actors.helmet_camera, {}
       };
       if (pointing () && m_point.hovering && !m_point.orbiting &&
-          !m_point.pull.dragging && !m_heads_up.using_gamepad &&
+          !m_point.pull.dragging &&
+          (m_point.pad || !m_heads_up.using_gamepad) &&
           !m_heads_up.on_chart (m_point.x, m_point.y))
         view.pointer.emplace (m_point.x, m_point.y);
       // Keep the pulse in depth-tested world light. Resolve its captions

@@ -27,7 +27,7 @@ namespace moppe::platform {
     bool dpad_left = false, dpad_right = false;
     bool dpad_up = false, dpad_down = false;
     bool left_click = false, right_click = false;
-    bool menu = false;
+    bool menu = false, view = false;
   };
 
   // A stick axis past its dead zone, rescaled so the edge of the dead zone
@@ -48,7 +48,8 @@ namespace moppe::platform {
   // deploys the glider or restarts, B mounts, X cycles the camera, Y
   // boosts or flares, the left shoulder hangs the hammock and the right
   // lights the fire. Stick clicks choose equipment and vehicles. The D-pad
-  // also presses the arrow keys for menus.
+  // also presses the arrow keys for menus. View toggles the adventure
+  // cursor on SDL hosts, with the game interpreting buttons by context.
   class GamepadMapper {
   public:
     explicit GamepadMapper (Game& game) : m_game (game) {}
@@ -66,7 +67,8 @@ namespace moppe::platform {
     static constexpr Key gamepad_keys[] = {
       Key::E,     Key::Restart, Key::Mount, Key::Tab,   Key::Left,
       Key::Right, Key::Up,      Key::Down,  Key::Space, Key::R,
-      Key::T,     Key::Shift,   Key::B,     Key::Cheat, Key::Escape
+      Key::T,     Key::Shift,   Key::B,     Key::Cheat, Key::Escape,
+      Key::L
     };
     bool m_buttons[std::size (gamepad_keys)] {};
   };
@@ -108,6 +110,8 @@ namespace moppe::platform {
   //   down KEY / up KEY   press or release
   //   stick STEER DRIVE BOOST   analog controls, held until changed;
   //                       "stick off" gives them back to the gamepad
+  //   pad LX LY RX RY [buttons]  hold a raw pad reading, e.g. view or a
+  //                              "pad off" releases buttons and sticks
   //   point X Y / click X Y      hover or click in interface points
   //   press X Y / release X Y    begin or end a held primary click
   //                             append right or middle to change the
@@ -149,6 +153,7 @@ namespace moppe::platform {
                    host_time_t& at);
 
     Game& m_game;
+    GamepadMapper m_pad { m_game };
     std::string m_path;
     std::filesystem::file_time_type m_stamp {};
     long long m_sequence = -1;

@@ -135,6 +135,7 @@ namespace moppe {
                .sauna = m_places.sauna ? &*m_places.sauna : nullptr,
                .scan = scan_visible () ? &m_scan.current () : nullptr,
                .point_scan = point_view () ? &m_scan : nullptr,
+               .pad_pointer = pad_aiming (),
                .wildfire = &m_wildfire,
                .fire_truck = &logic ().m_equip.fire_truck,
                .harvester = &logic ().m_equip.harvester,

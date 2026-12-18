@@ -111,6 +111,10 @@ namespace moppe::game {
       m_simulation_clock.reset ();
       return;
     }
+    if (m_point.pad && (!can_point () || logic ().m_game_over))
+      leave_pad ();
+    if (m_point.pad)
+      aim_pad (interval);
     keep_company (interval);
 
     // A video advances exactly one 60 Hz frame of world time per rendered

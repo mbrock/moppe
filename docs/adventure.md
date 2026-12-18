@@ -353,7 +353,27 @@ scene jitter, exposure, depth of field or internal render resolution.
 The SDL host gives the game a hotspot in display points and hides the
 system pointer inside the active viewport. The compass needle comes
 last, after the screen insets. It disappears for mouse look, touch and
-controller play. An inactive recording uses only staged pointer events.
+direct controller play. With the SDL **View** button, the left stick
+owns a separate hotspot in the same display points. The right stick keeps
+the orbit, and an open wheel takes the left stick until it closes. Holding
+A forwards a press and a release, so a sweep and a double tap use the same
+route planner as a mouse.
+
+To stage a controller gesture in a control file, give `pad` the two left
+stick axes, the two right stick axes (positive Y up), then any held buttons
+from `view a b x y lb rb`. Each line replaces the whole reading. For example,
+after loading, switch to the cursor, aim up and right, click and release:
+
+```
+seq 1
+pad 0 0 0 0 view
+wait 0.1
+pad 0.6 0.56 0 0
+wait 0.45
+pad 0 0 0 0 a
+wait 0.1
+pad off
+```
 
 The ring takes four ground readings across the hit point. On water its
 plane stays level. [Project the circle](../moppe/game/ground_marks.cc)

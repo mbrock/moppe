@@ -60,6 +60,7 @@ namespace moppe::game {
     const SaunaSite* sauna = nullptr;
     const Scan* scan = nullptr;
     const Scanner* point_scan = nullptr;
+    bool pad_pointer = false;
     const WildfireSystem* wildfire = nullptr;
     const FireTruckEquip* fire_truck = nullptr;
     const HarvesterEquip* harvester = nullptr;

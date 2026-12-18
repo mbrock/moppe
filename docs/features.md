@@ -127,6 +127,11 @@ build, test, and change the code; read this when working on a feature.
   on load.
   Overcast light (`MOPPE_WEATHER=overcast`) makes the falloff from a
   doorway into the building especially easy to see.
+- On Steam Deck and other SDL gamepads, press **View** (Back) on foot
+  or in a land vehicle to toggle the
+  [adventure cursor](steam-deck.md#playing-and-graphics).
+  Aim with the left stick, look with the right, and zoom with the bumpers.
+  A selects, B backs out. On foot X scans and Y opens the pack.
 - Game controller: left stick drives and steers; right stick looks around
   (on foot it turns the hiker, riding, driving, or gliding it swings the
   view about the way ahead, which it comes back round to once let be and

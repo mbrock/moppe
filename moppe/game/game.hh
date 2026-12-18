@@ -541,6 +541,9 @@ namespace moppe {
         size_t sauna_camera = 0;
         bool orbiting = false, hovering = false, released = false;
         bool panning = false;
+        bool pad = false, pad_press = false;
+        control_signal_t aim_x {}, aim_y {};
+        seconds_t pad_hint {};
         plan_displacement_t pan {};
         platform::PointerButton orbit_button {};
         points_t orbit_travel {};
@@ -625,6 +628,10 @@ namespace moppe {
       void point_focus (FrameViewInput& input) const;
       bool point_view () const;
       bool pointer_free () const;
+      bool pad_aiming () const;
+      void aim_pad (seconds_t dt);
+      void move_pointer (points_t x, points_t y, points_t dx, points_t dy);
+      void leave_pad ();
       bool pointing () const;
       std::optional<PointTarget> point_target () const;
       std::optional<Hud::PromptHit> pointed_prompt () const;

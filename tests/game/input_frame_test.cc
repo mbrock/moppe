@@ -561,11 +561,14 @@ MOPPE_TEST (gamepad_stick_clicks_and_dpad_send_one_edge_and_release_cleanly) {
   reading.left_click = true;
   reading.right_click = true;
   reading.menu = true;
+  reading.view = true;
   reading.dpad_right = true;
   const auto state = pad.map (reading);
   pad.map (reading);
   MOPPE_CHECK (state.dpad && state.steer == 1.f * control_signal[one]);
-  const std::vector<Key> keys { Key::Right, Key::B, Key::Cheat, Key::Escape };
+  const std::vector<Key> keys {
+    Key::Right, Key::B, Key::Cheat, Key::Escape, Key::L
+  };
   MOPPE_CHECK (game.pressed == keys);
   pad.release ();
   MOPPE_CHECK (game.released == keys);
@@ -577,4 +580,37 @@ MOPPE_TEST (gamepad_stick_clicks_and_dpad_send_one_edge_and_release_cleanly) {
                   Key::Space,
                   Key::Cheat })
     MOPPE_CHECK (touch_key (touch_character (k)) == k);
+}
+
+MOPPE_TEST (remote_pad_replays_view_selection_and_both_sticks) {
+  using namespace platform;
+  struct Host : Game {
+    void setup (render::Renderer&, int, int) override {}
+    void tick (seconds_t) override {}
+    void render (render::Renderer&) override {}
+    void gamepad_key (Key k, bool down) override {
+      edges.emplace_back (k, down);
+    }
+    std::vector<std::pair<Key, bool>> edges;
+  } game;
+  const auto file =
+    std::filesystem::temp_directory_path () / "moppe-pad-test.txt";
+  std::ofstream (file) << "seq 1\npad 0 0 0 0 view\nwait .1\n"
+                          "pad 1 -1 -1 0 a\nwait .1\npad off\n";
+  RemoteControl remote (game, file.string ());
+  remote.poll (host_time (0));
+  std::filesystem::remove (file);
+  MOPPE_CHECK (game.edges.size () == 1);
+  remote.poll (host_time (.11));
+  const auto* c = remote.controls ();
+  MOPPE_CHECK (c && c->steer == 1.f * control_signal[one]);
+  MOPPE_CHECK (c->drive == -1.f * control_signal[one]);
+  MOPPE_CHECK (c->look_x == -1.f * control_signal[one]);
+  remote.poll (host_time (.21));
+  MOPPE_CHECK (!remote.controls ());
+  const decltype (game.edges) expected {
+    { Key::L, true },    { Key::E, true },  { Key::Restart, true },
+    { Key::L, false },   { Key::E, false }, { Key::Restart, false }
+  };
+  MOPPE_CHECK (game.edges == expected);
 }

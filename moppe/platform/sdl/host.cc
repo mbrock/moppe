@@ -237,6 +237,7 @@ namespace {
       r.left_click = held (SDL_GAMEPAD_BUTTON_LEFT_STICK);
       r.right_click = held (SDL_GAMEPAD_BUTTON_RIGHT_STICK);
       r.menu = held (SDL_GAMEPAD_BUTTON_START);
+      r.view = held (SDL_GAMEPAD_BUTTON_BACK);
       r.left_shoulder = held (SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
       r.right_shoulder = held (SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
       r.dpad_left = held (SDL_GAMEPAD_BUTTON_DPAD_LEFT);

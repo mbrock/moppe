@@ -396,6 +396,8 @@ namespace moppe {
         if (letter)
           draw_letter (r, top);
         auto tip = m_cursor;
+        if (pad_aiming ())
+          tip = platform::CursorPosition { m_point.x, m_point.y };
         if (!tip && m_point.hovering &&
             (m_point.reel || (m_point.cruise && !m_point.cue)))
           tip = platform::CursorPosition { m_point.x, m_point.y };

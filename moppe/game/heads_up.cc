@@ -2605,6 +2605,7 @@ namespace moppe::game {
     } else if (visibility.game_hud) {
       HudState hud_state = hud_state_for (frame.hud);
       hud_state.caption_top = w.caption_top;
+      hud_state.pad_pointer = w.pad_pointer;
       add_basket_readings (hud_state, w);
       add_camp_readings (hud_state, w);
       add_fishing_readings (hud_state, w);

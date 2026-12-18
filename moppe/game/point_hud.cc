@@ -278,7 +278,7 @@ namespace moppe::game {
                        hypot (p.x - p.tap_x, p.y - p.tap_y) < 3.f * u::pt &&
                        p.age - p.mouse_time > .315f * u::s;
     const bool cursor = pointing () && p.hovering && !p.orbiting &&
-                        !ui.using_gamepad &&
+                        (p.pad || !ui.using_gamepad) &&
                         (p.pull.dragging || !ui.on_chart (p.x, p.y));
     const auto trees = m_interaction.trees ();
     const auto& line = logic ().m_fishing.line;
@@ -317,6 +317,26 @@ namespace moppe::game {
     constexpr DisplayColor cream (1.f, .957f, .754f);
     constexpr DisplayColor amber (1.f, .785f, .303f);
     constexpr DisplayColor shadow (.073f, .051f, .022f);
+    if (p.pad && cursor && !trees && p.age < p.pad_hint && !scan_visible ()) {
+      if (const auto* font = ui.hud.font ()) {
+        render::TextStyle style;
+        const auto label = riding
+                             ? "A  Ride here     B  Back     LB / RB  Zoom"
+                             : "A  Select     B  Back     X  Scan     Y  Pack";
+        style.size = 16.f;
+        const auto width = font->measure (label, style);
+        if (width + 36.f < points_value (2.f * lens.cx)) {
+          const auto y = margin + 28.f * u::pt;
+          curves.add_line (points_value (lens.cx) - width * .5f,
+                           points_value (y),
+                           points_value (lens.cx) + width * .5f,
+                           points_value (y),
+                           15.f, shadow, .8f);
+          ui.hud.draw_shaded (ui.text, lens.cx, y + 5.f * u::pt,
+                              label, style, render::TextAlign::Center);
+        }
+      }
+    }
     if (trees && !trees->partners.empty ()) {
       const auto selected =
         cursor ? pointed_partner (lens, p.x, p.y, *trees) : -1;

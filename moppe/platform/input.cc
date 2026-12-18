@@ -95,6 +95,7 @@ namespace moppe::platform {
     edge (12, r.left_click);
     edge (13, r.right_click);
     edge (14, r.menu);
+    edge (15, r.view);
     return controls;
   }
 
@@ -287,6 +288,12 @@ namespace moppe::platform {
         action ();
       });
     };
+    const auto read_axis =
+      [] (std::istream& in) -> std::optional<control_signal_t> {
+      if (float raw = 0; in >> raw && std::isfinite (raw))
+        return signal (std::clamp (raw, -1.0f, 1.0f));
+      return std::nullopt;
+    };
     std::string name;
     // Read off the line as written, then a duration.
     double seconds = 0;
@@ -307,6 +314,47 @@ namespace moppe::platform {
                             [this, key] { m_game.key (key, false); });
       else if (verb == "up")
         later (at, [this, key] { m_game.key (key, false); });
+    } else if (verb == "pad") {
+      if (!(words >> name))
+        return;
+      if (name == "off") {
+        later (at, [this] {
+          m_pad.release ();
+          m_stick = false;
+        });
+        return;
+      }
+      GamepadReading pad;
+      std::istringstream first (name);
+      for (auto* axis :
+           { &pad.left_x, &pad.left_y, &pad.right_x, &pad.right_y }) {
+        const auto value = read_axis (axis == &pad.left_x ? first : words);
+        if (!value)
+          return;
+        *axis = *value;
+      }
+      while (words >> name) {
+        if (name == "view")
+          pad.view = true;
+        else if (name == "a")
+          pad.a = true;
+        else if (name == "b")
+          pad.b = true;
+        else if (name == "x")
+          pad.x = true;
+        else if (name == "y")
+          pad.y = true;
+        else if (name == "lb")
+          pad.left_shoulder = true;
+        else if (name == "rb")
+          pad.right_shoulder = true;
+        else
+          return;
+      }
+      later (at, [this, pad] {
+        m_stick = true;
+        m_controls = m_pad.map (pad);
+      });
     } else if (verb == "stick") {
       ControlState c;
       std::string first;
@@ -314,12 +362,6 @@ namespace moppe::platform {
         return;
       const bool off = first == "off";
       if (!off) {
-        auto read_axis =
-          [] (std::istream& in) -> std::optional<control_signal_t> {
-          if (float raw = 0; in >> raw && std::isfinite (raw))
-            return signal (std::clamp (raw, -1.0f, 1.0f));
-          return std::nullopt;
-        };
         std::istringstream parse (first);
         const auto steer = read_axis (parse);
         if (!steer)

@@ -148,6 +148,7 @@ namespace moppe {
       bool can_mount_pogo = false;
       bool winter_gear = false;
       bool using_gamepad = false;
+      bool pad_pointer = false;
       // Additional button offers from active affordances (vehicle equipment,
       // water bucket, fire hose, etc.) exposed to touch hosts via
       // platform::offer_actions.

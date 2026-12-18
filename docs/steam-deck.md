@@ -85,8 +85,29 @@ an RPATH/RUNPATH, an incorrect interpreter, or GLIBC requirements above
 
 ## Playing and graphics
 
-Steam Input presents the Deck's controls as a standard gamepad. Left
-stick moves/steers, right stick looks around, right trigger boosts, `A`
+Press **View** (the two rectangles left of the screen) on foot or in a
+land vehicle to bring up the adventure cursor. Press it again to return
+to direct movement. You can leave a route running and take over with
+the left stick when you want.
+
+| Adventure control | What it does |
+| --- | --- |
+| Left stick | Move the compass needle. Nudge to aim precisely. |
+| Right stick | Orbit and tilt the camera without interrupting a route. |
+| A | Select an object or travel to the tip of the needle. |
+| Double-tap A | Run or ride faster. |
+| Hold A and aim | Guide the hiker or vehicle until release. |
+| B | Back out of a choice, or cancel travel and resume direct control. |
+| X / Y on foot | Scan nearby objects / open the pack. |
+| L1 / R1 | Zoom out / in. |
+
+On an action wheel, use the left stick or D-pad to highlight a choice,
+A to confirm and B to go back. Try X, then aim at the bike's name and
+press A to choose what to do with it.
+
+Steam Input presents the Deck's controls as a standard gamepad. In direct
+play, the left stick moves or steers, the right stick looks around, and
+the right trigger boosts. `A`
 deploys the glider or restarts, `B` mounts/dismounts, `X` cycles the camera,
 and `Y` boosts, flares, or skips the opening. The D-pad navigates Terrain
 Lab. Steam's trackpad mouse mapping also works. Keyboard controls are in

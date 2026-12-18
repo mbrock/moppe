@@ -3412,7 +3412,9 @@ namespace moppe {
       offer (key, action);
       // Offers remain keyboard actions on touch hosts. Match the hint
       // itself to the last input, especially B (mount) versus LS (gear).
-      if (st.using_gamepad && st.prompt_key) {
+      if (st.pad_pointer && st.prompt_key) {
+        key = "Aim + A";
+      } else if (st.using_gamepad && st.prompt_key) {
         switch (*st.prompt_key) {
         case Button::use:
           key = "A";
@@ -3936,8 +3938,8 @@ namespace moppe {
                 { "RS click", "Vehicle wheel" },
                 { "LB", "Hang or pack the hammock" },
                 { "RB", "Light or put out a fire" },
-                { "LS", "Aim at a choice" },
-                { "D-pad", "Select an item" },
+                { "View", "Adventure cursor on or off" },
+                { "LS / D-pad", "Aim or select an item" },
                 { "LB/RB", "Change page" },
                 { "A / B", "Choose or go back" },
               } } } }

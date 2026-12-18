@@ -143,7 +143,7 @@ namespace moppe {
     void MoppeGame::cursor_position (
       std::optional<platform::CursorPosition> position) {
       // The OS can take the pointer back without a last motion event.
-      if (m_cursor && !position)
+      if (!m_point.pad && m_cursor && !position)
         m_point.hovering = false;
       if (position && !m_cursor)
         m_point.mouse_time = m_point.age;
@@ -152,6 +152,13 @@ namespace moppe {
 
     void
     MoppeGame::pointer_move (points_t x, points_t y, points_t dx, points_t dy) {
+      if (m_point.pad && (dx != points_t {} || dy != points_t {}))
+        leave_pad ();
+      move_pointer (x, y, dx, dy);
+    }
+
+    void MoppeGame::move_pointer (points_t x, points_t y,
+                                  points_t dx, points_t dy) {
       m_point.mouse_time = m_point.age;
       if (m_point.orbiting && m_point.panning && dx == points_t {} &&
           dy == points_t {}) {
@@ -166,7 +173,7 @@ namespace moppe {
       const bool touch = platform::touch_controls ();
       m_point.hovering = m_ready && !touch;
       if (dx != points_t {} || dy != points_t {})
-        m_heads_up.using_gamepad = false;
+        m_heads_up.using_gamepad = m_point.pad;
       if (m_point.orbiting)
         m_point.orbit_travel += hypot (dx, dy);
       if (m_ready && m_heads_up.multiplayer_open) {
@@ -826,7 +833,111 @@ namespace moppe {
       }
     }
 
+    bool MoppeGame::pad_aiming () const {
+      return m_point.pad && !dialog_open () &&
+             (pointing () || m_heads_up.map.open ());
+    }
+
+    void MoppeGame::leave_pad () {
+      auto& p = m_point;
+      if (p.pad_press)
+        pointer_button (platform::PointerButton::Primary, false, p.x, p.y);
+      p.pad = p.pad_press = p.hovering = false;
+      p.aim_x = p.aim_y = {};
+      m_live_input.controls ({});
+    }
+
+    void MoppeGame::aim_pad (seconds_t dt) {
+      auto& p = m_point;
+      if (!pad_aiming () || !m_renderer)
+        return;
+      const auto w = display_points (m_renderer->width_pts ());
+      const auto h = display_points (m_renderer->height_pts ());
+      if (w < 1.f * u::pt || h < 1.f * u::pt)
+        return;
+      // Cross a screen in roughly a second. Small deflections need
+      // sub-pixel precision for the scanner's diamonds and small objects.
+      const auto distance = h * 1.35f * seconds_value (dt);
+      const auto move = [distance] (control_signal_t axis) {
+        const auto v = axis.numerical_value_in (one);
+        return distance * (v * std::abs (v));
+      };
+      const auto x =
+        std::clamp (p.x + move (p.aim_x), points_t {}, w - 1.f * u::pt);
+      const auto y =
+        std::clamp (p.y - move (p.aim_y), points_t {}, h - 1.f * u::pt);
+      if (x != p.x || y != p.y || !p.hovering) {
+        // Absolute motion keeps the gamepad prompts and maps to the
+        // same world ray as a mouse. Map drags also need the delta.
+        move_pointer (x, y, x - p.x, y - p.y);
+      }
+    }
+
     void MoppeGame::gamepad_key (platform::Key k, bool down) {
+      using platform::Key;
+      auto& p = m_point;
+      if (k == Key::L) {
+        if (!down || !m_ready || logic ().m_game_over || !m_renderer ||
+            !can_point () || !play_plan ().in_field () || overlay_open ())
+          return;
+        if (p.pad) {
+          leave_pad ();
+          m_release_stick = true;
+          return;
+        }
+        if (!point_view ())
+          handle_key (Key::L, true, true);
+        if (!pointing ())
+          return;
+        p.orbiting = false;
+        m_live_input.clear ();
+        m_heads_up.using_gamepad = p.pad = p.hovering = true;
+        p.x = .5f * display_points (m_renderer->width_pts ());
+        p.y = .5f * display_points (m_renderer->height_pts ());
+        p.mouse_time = p.age;
+        p.pad_hint = p.age + 6.f * u::s;
+        return;
+      }
+      // A press belongs to its original target even if a wheel has
+      // opened or the player has mounted in the meantime.
+      if (k == Key::E && !down && p.pad_press) {
+        p.pad_press = false;
+        pointer_button (platform::PointerButton::Primary, false, p.x, p.y);
+        return;
+      }
+      if (down && pad_aiming ()) {
+        m_heads_up.using_gamepad = true;
+        if (k == Key::E) {
+          p.pad_press = true;
+          pointer_button (platform::PointerButton::Primary, true, p.x, p.y);
+          if (m_heads_up.wheel.open ())
+            m_heads_up.wheel.controller (true);
+          return;
+        }
+        if (k == Key::Mount) {
+          if (m_heads_up.map.open () || m_heads_up.map.expanded ())
+            handle_key (Key::Escape, true, true);
+          else if (m_interaction.trees ())
+            finish_interaction (false);
+          else {
+            p.cancel_route ();
+            p.target.reset ();
+            leave_pad ();
+            m_release_stick = true;
+          }
+          return;
+        }
+        if (k == Key::R || k == Key::T) {
+          pointer_scroll (p.x, p.y, (k == Key::T ? 1.f : -1.f) *
+                                      wheel_travel[one]);
+          return;
+        }
+        if (k == Key::Tab || k == Key::Space) {
+          if (!m_heads_up.map.open ())
+            handle_key (k == Key::Tab ? Key::Q : Key::I, true, true);
+          return;
+        }
+      }
       handle_key (k, down, true);
     }
 
@@ -849,6 +960,7 @@ namespace moppe {
           m_release_stick = state.dpad;
         return;
       }
+      m_point.aim_x = m_point.aim_y = {};
       if (m_heads_up.wheel.open ()) {
         m_release_stick =
           hypot (state.drive, state.steer) > .24f * control_signal[one];
@@ -862,6 +974,13 @@ namespace moppe {
           return;
         m_release_stick = false;
       }
+      if (pad_aiming ()) {
+        m_point.aim_x = state.steer;
+        m_point.aim_y = state.drive;
+        m_live_input.controls (
+          { .look_x = state.look_x, .look_y = state.look_y });
+        return;
+      }
       m_live_input.controls (state);
     }
 
@@ -871,8 +990,11 @@ namespace moppe {
 
     void MoppeGame::handle_key (platform::Key k, bool down, bool pad) {
       using platform::Key;
-      if (down)
+      if (down && k != Key::Screenshot && k != Key::Record) {
+        if (!pad && m_point.pad)
+          leave_pad ();
         m_heads_up.using_gamepad = pad;
+      }
 
       if (!m_ready) {
         if (k == Key::Space && down)
