@@ -32,7 +32,15 @@ namespace moppe::nhal::world {
                    5 * sizeof (std::uint32_t));
     static_assert (stand_brick_rings <= 5);
 
-    void pack_tree (std::array<float, 4>* dst,
+    using detail::ForestBlock;
+    constexpr TreeRecord buried_tree { {
+      { 0.0f, -100000.0f, 0.0f, 0.0f },
+      { 0.0f, 1.0f, 0.0f, 0.0f },
+      {},
+      {},
+    } };
+
+    void pack_tree (TreeRecord& dst,
                     const render::ForestInstance& tree,
                     proportion_t stand,
                     std::uint32_t id) {
@@ -558,7 +566,6 @@ namespace moppe::nhal::world {
     m_capacity = {};
     m_scratch_capacity = 0;
     m_slot_of_instance.clear ();
-    m_slot_of_tree_id.clear ();
     m_pending_removals.clear ();
     m_pending_uploads.clear ();
     m_tile_allocations.clear ();
@@ -875,7 +882,8 @@ namespace moppe::nhal::world {
       std::max (1.0, area.numerical_value_in (u::m * u::m) / 1e6) * 400.0));
     m_pool_blocks = std::clamp (estimated, 256u, max_pool_blocks);
     m_records =
-      device.create_buffer ({ .size = std::uint64_t (m_pool_blocks) * 64u * 64u,
+      device.create_buffer ({ .size = std::uint64_t (m_pool_blocks) *
+                                      ForestBlock::size * sizeof (TreeRecord),
                               .label = "forest records pool" });
     m_free_blocks.resize (m_pool_blocks);
     for (std::uint32_t i = 0; i < m_pool_blocks; ++i)
@@ -901,7 +909,8 @@ namespace moppe::nhal::world {
       return;
     }
     const std::uint32_t count = std::uint32_t (instances.size ());
-    const std::uint32_t blocks_needed = (count + 63u) / 64u;
+    const std::uint32_t blocks_needed =
+      (count + ForestBlock::size - 1) / ForestBlock::size;
     if (m_free_blocks.size () < blocks_needed) {
       if (!m_pool_full_logged) {
         m_pool_full_logged = true;
@@ -916,22 +925,21 @@ namespace moppe::nhal::world {
     upload.fade_in = fade_in;
     upload.tx = wx;
     upload.tz = wz;
-    upload.count = count;
     upload.blocks.resize (blocks_needed);
     for (std::uint32_t b = 0; b < blocks_needed; ++b) {
-      upload.blocks[b] = m_free_blocks.back ();
+      upload.blocks[b].number = m_free_blocks.back ();
       m_free_blocks.pop_back ();
     }
-    upload.tree_ids.resize (count);
-    upload.rows.resize (std::size_t (count) * 4u);
+    upload.records.resize (count);
     for (std::uint32_t i = 0; i < count; ++i) {
       const auto& tree = instances[i];
       upload.bounds.include (tree);
       const std::uint32_t id = tree.id ? tree.id : tree.seed;
-      upload.tree_ids[i] = id;
-      std::array<float, 4>* dst = upload.rows.data () + std::size_t (i) * 4u;
-      pack_tree (
-        dst, tree, sample_stand_closure (tree.root, tree.canopy_cover), id);
+      upload.blocks[i / ForestBlock::size].plant (i % ForestBlock::size, id);
+      pack_tree (upload.records[i],
+                 tree,
+                 sample_stand_closure (tree.root, tree.canopy_cover),
+                 id);
     }
     m_pending_uploads.push_back (std::move (upload));
   }
@@ -948,8 +956,8 @@ namespace moppe::nhal::world {
     for (auto it = m_pending_uploads.begin (); it != m_pending_uploads.end ();
          ++it) {
       if (it->key == key) {
-        for (const std::uint32_t block : it->blocks)
-          m_free_blocks.push_back (block);
+        for (const auto& block : it->blocks)
+          m_free_blocks.push_back (block.number);
         m_pending_uploads.erase (it);
         break;
       }
@@ -959,19 +967,18 @@ namespace moppe::nhal::world {
       m_grid.evict_tile (wx, wz);
       return;
     }
-    for (const std::uint32_t id : alloc->second.tree_ids)
-      m_slot_of_tree_id.erase (id);
     if (!m_pending_removals.empty ()) {
-      const auto& evicted_blocks = alloc->second.blocks;
+      const auto& evicted_blocks = alloc->second;
       std::erase_if (m_pending_removals, [&] (std::uint32_t slot) {
-        const std::uint32_t blk = slot / 64u;
-        return std::ranges::find (evicted_blocks, blk) != evicted_blocks.end ();
+        const std::uint32_t blk = slot / ForestBlock::size;
+        return std::ranges::find (evicted_blocks, blk, &ForestBlock::number) !=
+               evicted_blocks.end ();
       });
     }
     // Keep retired blocks untouched until every in-flight frame finishes.
     const std::uint64_t ready = m_frame_serial + 4u;
-    for (const std::uint32_t block : alloc->second.blocks)
-      m_retired_blocks.push_back ({ ready, block });
+    for (const auto& block : alloc->second)
+      m_retired_blocks.push_back ({ ready, block.number });
     m_tile_allocations.erase (alloc);
     m_grid.evict_tile (wx, wz);
     m_count = m_grid.resident_tree_count ();
@@ -992,50 +999,49 @@ namespace moppe::nhal::world {
       std::size_t bytes_sent = 0;
       while (!m_pending_uploads.empty ()) {
         const std::size_t tile_bytes =
-          m_pending_uploads.front ().rows.size () * 16u;
+          m_pending_uploads.front ().records.size () * sizeof (TreeRecord);
         if (bytes_sent > 0 && bytes_sent + tile_bytes > max_bytes_per_frame)
           break;
         PendingTileUpload upload = std::move (m_pending_uploads.front ());
         m_pending_uploads.pop_front ();
         bytes_sent += tile_bytes;
 
+        const std::span<const TreeRecord> records = upload.records;
+        const auto count = std::uint32_t (records.size ());
         m_upload_ranges.clear ();
         m_upload_ranges.reserve (upload.blocks.size ());
         std::uint32_t offset = 0;
         std::size_t b = 0;
         while (b < upload.blocks.size ()) {
-          const std::uint32_t run_start_block = upload.blocks[b];
+          const std::uint32_t run_start_block = upload.blocks[b].number;
           const std::uint32_t run_first_tree = offset;
           std::uint32_t run_trees = 0;
           while (b < upload.blocks.size ()) {
-            const std::uint32_t blk = upload.blocks[b];
-            const std::uint32_t n = std::min (64u, upload.count - offset);
-            m_upload_ranges.push_back ({ blk * 64u, n });
-            for (std::uint32_t k = 0; k < n; ++k)
-              m_slot_of_tree_id[upload.tree_ids[offset + k]] = blk * 64u + k;
+            const std::uint32_t blk = upload.blocks[b].number;
+            const std::uint32_t n =
+              std::min (ForestBlock::size, count - offset);
+            m_upload_ranges.push_back ({ blk * ForestBlock::size, n });
             offset += n;
             run_trees += n;
             ++b;
             // Coalesce consecutive full blocks into one copy_to_buffer call.
-            if (n < 64u || b >= upload.blocks.size () ||
-                upload.blocks[b] != blk + 1u)
+            if (n < ForestBlock::size || b >= upload.blocks.size () ||
+                upload.blocks[b].number != blk + 1u)
               break;
           }
-          const std::span<const std::array<float, 4>> slice (
-            upload.rows.data () + std::size_t (run_first_tree) * 4u,
-            std::size_t (run_trees) * 4u);
+          const auto slice = records.subspan (run_first_tree, run_trees);
           device.copy_to_buffer (m_records,
-                                 std::uint64_t (run_start_block) * 64u * 64u,
+                                 std::uint64_t (run_start_block) *
+                                   ForestBlock::size * sizeof (TreeRecord),
                                  device.upload (slice));
         }
         m_grid.set_tile (upload.tx,
                          upload.tz,
                          m_upload_ranges,
-                         upload.count,
+                         count,
                          upload.bounds,
                          upload.fade_in ? m_frame_serial : 0);
-        m_tile_allocations[upload.key] = { std::move (upload.blocks),
-                                           std::move (upload.tree_ids) };
+        m_tile_allocations[upload.key] = std::move (upload.blocks);
         uploaded = true;
       }
       m_count = m_grid.resident_tree_count ();
@@ -1070,22 +1076,23 @@ namespace moppe::nhal::world {
     m_slot_of_instance.resize (instances.size ());
     // Four rows a tree. The stand closure that decides where a crown starts
     // is read from the splatted canopy over 24 metres.
-    std::vector<std::array<float, 4>> rows (instances.size () * 4);
+    std::vector<TreeRecord> records (instances.size ());
     parallel_for (
       order.size (), 16384, [&] (std::size_t begin, std::size_t end) {
         for (std::size_t slot = begin; slot < end; ++slot) {
           const std::uint32_t original = order[slot];
           m_slot_of_instance[original] = std::uint32_t (slot);
           const auto& tree = instances[original];
-          pack_tree (rows.data () + slot * 4,
+          pack_tree (records[slot],
                      tree,
                      closure.empty () ? tree.canopy_cover : closure[original],
                      original);
         }
       });
-    m_records = device.create_buffer (
-      { .size = rows.size () * 16, .label = "forest records" },
-      std::as_bytes (std::span (rows)));
+    m_records =
+      device.create_buffer ({ .size = records.size () * sizeof (TreeRecord),
+                              .label = "forest records" },
+                            std::as_bytes (std::span (records)));
     ensure_draw_resources ();
     return stand_updated;
   }
@@ -1093,25 +1100,14 @@ namespace moppe::nhal::world {
   bool ForestPass::remove_forest_tree (std::uint32_t tree_id) {
     if (m_streaming) {
       bool removed = false;
-      const auto found = m_slot_of_tree_id.find (tree_id);
-      if (found != m_slot_of_tree_id.end ()) {
-        m_pending_removals.push_back (found->second);
-        m_slot_of_tree_id.erase (found);
-        removed = true;
-      }
-      for (PendingTileUpload& upload : m_pending_uploads) {
-        for (std::uint32_t i = 0; i < upload.tree_ids.size (); ++i) {
-          if (upload.tree_ids[i] == tree_id) {
-            std::array<float, 4>* dst =
-              upload.rows.data () + std::size_t (i) * 4u;
-            dst[0] = { 0.0f, -100000.0f, 0.0f, 0.0f };
-            dst[1] = { 0.0f, 1.0f, 0.0f, 0.0f };
-            dst[2] = { 0.0f, 0.0f, 0.0f, 0.0f };
-            dst[3] = { 0.0f, 0.0f, 0.0f, 0.0f };
-            removed = true;
-          }
-        }
-      }
+      for (auto& [key, tile] : m_tile_allocations)
+        removed |= ForestBlock::fell (tile, tree_id, [&] (auto at) {
+          m_pending_removals.push_back (at.slot);
+        });
+      for (auto& upload : m_pending_uploads)
+        removed |= ForestBlock::fell (upload.blocks, tree_id, [&] (auto at) {
+          upload.records[at.row] = buried_tree;
+        });
       return removed;
     }
     if (tree_id >= m_slot_of_instance.size ())
@@ -1488,14 +1484,11 @@ namespace moppe::nhal::world {
       return job;
     Device& device = m_frame.device ();
     if (!m_pending_removals.empty () && m_records) {
-      const std::array<float, 16> buried {
-        0.0f, -100000.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
-        0.0f, 0.0f,       0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-      };
       for (const std::uint32_t slot : m_pending_removals)
-        device.copy_to_buffer (m_records,
-                               static_cast<std::uint64_t> (slot) * 64u,
-                               device.upload (std::span<const float> (buried)));
+        device.copy_to_buffer (
+          m_records,
+          static_cast<std::uint64_t> (slot) * sizeof (TreeRecord),
+          device.upload (std::span<const TreeRecord> (&buried_tree, 1)));
       m_pending_removals.clear ();
     }
     shaders::forest_cull::Forest forest {};

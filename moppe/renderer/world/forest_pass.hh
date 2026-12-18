@@ -7,6 +7,7 @@
 #include <moppe/renderer/core/shadow_inset.hh>
 #include <moppe/renderer/core/shadow_pass.hh>
 #include <moppe/renderer/world/forest_grid.hh>
+#include <moppe/renderer/world/forest_slots.hh>
 #include <moppe/renderer/world/terrain_pass.hh>
 
 #include <tree_steps.hh>
@@ -20,6 +21,10 @@
 #include <vector>
 
 namespace moppe::nhal::world {
+  // A tree has four float4 rows. One workgroup reads a block of trees.
+  using TreeRecord = std::array<std::array<float, 4>, 4>;
+  static_assert (sizeof (TreeRecord) == 64);
+
   constexpr std::uint32_t forest_species = tree_steps::species;
   constexpr std::uint32_t forest_variants = tree_steps::variants;
   constexpr std::uint32_t forest_tiers = tree_steps::tiers;
@@ -143,21 +148,16 @@ namespace moppe::nhal::world {
                   plan_extent_t period,
                   bool& stand_updated);
 
-    struct TileAllocation {
-      std::vector<std::uint32_t> blocks;
-      std::vector<std::uint32_t> tree_ids;
-    };
+    using TileAllocation = std::vector<detail::ForestBlock>;
 
     struct PendingTileUpload {
       std::uint64_t key = 0;
       bool fade_in = false;
       int tx = 0;
       int tz = 0;
-      std::uint32_t count = 0;
       detail::ForestGrid::Bounds bounds;
-      std::vector<std::uint32_t> blocks;
-      std::vector<std::uint32_t> tree_ids;
-      std::vector<std::array<float, 4>> rows;
+      TileAllocation blocks;
+      std::vector<TreeRecord> records;
     };
 
     struct RetiredBlock {
@@ -204,7 +204,6 @@ namespace moppe::nhal::world {
     std::vector<std::pair<square_meters_t, std::uint32_t>> m_canopy_macro_order;
     std::array<float, 2> m_stand_inverse_period {};
     std::vector<std::uint32_t> m_slot_of_instance;
-    std::unordered_map<std::uint32_t, std::uint32_t> m_slot_of_tree_id;
     std::vector<std::uint32_t> m_pending_removals;
     bool m_streaming = false;
     bool m_pool_full_logged = false;

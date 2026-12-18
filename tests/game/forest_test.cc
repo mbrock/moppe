@@ -4,6 +4,7 @@
 #include <moppe/map/surface.hh>
 #include <moppe/renderer/core/frustum.hh>
 #include <moppe/renderer/world/forest_grid.hh>
+#include <moppe/renderer/world/forest_slots.hh>
 
 #include <tests/recording_renderer.hh>
 #include <tests/surface_fixture.hh>
@@ -394,6 +395,35 @@ MOPPE_TEST (forest_tiles_include_visible_trees_across_periodic_seams) {
         Mat4::ortho (-span, span, -span, span, -5000, 5000) * sun, eye, true);
     }
   }
+}
+
+MOPPE_TEST (tree_felling_follows_the_block_from_queue_to_pool) {
+  using Block = moppe::nhal::detail::ForestBlock;
+  std::vector<Block> pending (2);
+  pending[0].number = 72;
+  pending[1].number = 4;
+  for (std::uint32_t i = 0; i < Block::size; ++i)
+    pending[0].plant (i, 900u + i);
+  pending[1].plant (0, 0);
+  pending[1].plant (1, ~0u);
+  int hits = 0;
+  const auto bury = [&] (Block::Address at) {
+    ++hits;
+    MOPPE_CHECK (at.row == 65 && at.slot == 4 * 64 + 1);
+  };
+  MOPPE_CHECK (Block::fell (pending, ~0u, bury));
+  auto resident = std::move (pending);
+  MOPPE_CHECK (!Block::fell (resident, ~0u, bury));
+  MOPPE_CHECK (!Block::fell (resident, 8, bury));
+  MOPPE_CHECK (Block::fell (resident, 0, [&] (Block::Address at) {
+    ++hits;
+    MOPPE_CHECK (at.row == 64 && at.slot == 4 * 64);
+  }));
+  MOPPE_CHECK (Block::fell (resident, 963, [&] (Block::Address at) {
+    ++hits;
+    MOPPE_CHECK (at.row == 63 && at.slot == 72 * 64 + 63);
+  }));
+  MOPPE_CHECK (hits == 3);
 }
 
 MOPPE_TEST (streaming_forest_grid_culls_and_evicts_sparse_tiles) {
