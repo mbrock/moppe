@@ -128,6 +128,140 @@ it for adaptive comparisons. A controller can change step several times
 between readings in `scene_sizes`. The timing arithmetic can
 be checked on any platform with `python3 tools/metal_scene_test.py`.
 
+#### December 18, 2026 · portable temporal reconstruction on the M5
+
+The 80 km ride uses the same land, HUD, lighting and vegetation settings
+as the clipping experiment below. At a locked scale of 0.45 the Mac
+draws **1152×694 into 2560×1542**. The frame controller is off. Select
+`shader` explicitly to measure the portable path. Fixed `auto` still uses
+MetalFX where available.
+
+```sh
+run=$(mktemp -d /tmp/moppe-temporal.XXXXXX)
+cmake --build build --target moppe
+xcrun swift tools/metal-temporal-test.swift
+for method in shader metalfx; do
+  tools/record-slot tools/metal-scene ride "$run/$method" \
+    --window-size 1280x832 --render-scale .45 --resolve "$method" \
+    --frames 3600
+done
+MOPPE_HITCH_MS=21 tools/record-slot tools/metal-scene ride "$run/game" \
+  --realtime --window-size 1280x832 --render-scale .45 --resolve shader \
+  --frames 3600
+tools/record-slot tools/metal-scene ride "$run/automatic" \
+  --window-size 1280x832 --adaptive --frames 3600
+```
+
+**Displayed frames.** Each fixed run below covers 3,600 consecutive
+Metal presentation intervals on battery. The reconstruction column
+sums the two portable passes or measures the hardware pass. The GPU
+column sums all timed passes. The video clock follows a repeatable
+route. The game clock advances with elapsed time and can cover slightly
+different ground.
+
+| Build | Method | Clock | FPS | Gaps >20 ms | p99 | Reconstruction | GPU |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `e5703666` | Portable | Video | 58.74 | 77 | 33.33 ms | 0.69 ms | 16.00 ms |
+| `e5703666` | MetalFX | Video | 51.86 | 565 | 33.33 ms | 2.74 ms | 18.71 ms |
+| `db20b21f` | Portable | Video | 57.99 | 125 | 33.33 ms | 0.67 ms | 16.31 ms |
+| `db20b21f` | MetalFX | Video | 49.98 | 722 | 33.33 ms | 2.85 ms | 19.40 ms |
+| `db20b21f` | Portable | Game | 57.72 | 142 | 33.33 ms | 0.69 ms | 16.48 ms |
+
+**The fixed size still misses 60 FPS.** In the lightest 600 frames of
+the final game-clock run, the main scene averaged 9.09 ms and every
+interval was under 20 ms. In the last 600 frames the scene averaged
+10.76 ms and there were 41 long intervals. The host logged 145 turns
+over 21 ms during measurement. In 143 of them, acquiring a drawable
+alone exceeded 21 ms. GPU clocks and load vary between runs, so use
+paired measurements for small changes.
+
+The roughly two milliseconds saved against MetalFX mostly come from
+the choice of method. A separate instrumented run interleaved old and
+new portable shaders in pairs over 600 frames. The 591 samples gave
+0.201 → 0.138 ms for the neighbourhood and 0.529 → 0.549 ms for the
+resolve. Choosing the surface before fetching its velocity paid for
+more accurate reconstruction. The paired run measures cost only. Each
+method needs its own uninterrupted history to judge its output.
+
+**Image quality.** A local replay saved the game's linear HDR colour,
+reversed depth, velocity and frame constants. Both portable versions
+ran on those identical inputs, with separate histories. The reference
+was the original game rendering at full drawable resolution with
+portable TAA. MetalFX ran separately at 0.45. The comparison uses frames
+before lens effects and tone mapping. These scores depend on scene detail
+and jitter. They help choose between filters on the same view.
+
+For each pixel with linear luminance Y, compare `255 sqrt(Y / (Y + 0.09))`.
+Here Y uses the Rec. 709 coefficients and a zero lower bound. Exclude
+the outer five pixels. The edge column takes the mean absolute error
+where the reference forward gradient exceeds eight levels. The contrast
+column compares total absolute horizontal and vertical differences with
+the reference. Higher contrast can also mean aliasing. Each cell lists
+the old portable shader, the new one and MetalFX, in that order.
+
+| Camera | Mean error ↓ | Edge error ↓ | Contrast vs reference |
+| --- | ---: | ---: | ---: |
+| Still road | 5.60 / 5.15 / 5.29 | 10.73 / 9.58 / 9.70 | 55 / 72 / 100% |
+| Pan | 6.25 / 5.80 / 5.72 | 12.83 / 11.75 / 11.51 | 61 / 72 / 75% |
+| Fast turn | 6.90 / 6.66 / 6.92 | 12.36 / 11.82 / 12.43 | 59 / 65 / 73% |
+| Passing trunks | 6.45 / 6.12 / 6.46 | 13.82 / 12.90 / 13.67 | 59 / 71 / 83% |
+| Still, full size | 4.95 / 4.57 / 4.63 | 10.18 / 9.14 / 9.13 | 55 / 71 / 98% |
+| Riding, full size | 6.18 / 6.06 / 6.23 | 10.19 / 9.85 / 10.16 | 55 / 63 / 66% |
+
+The first four views used a 648×389 scene and 1440×864 output. They
+cover 28 still or 20 moving frames after warmup. On the still road
+the mean absolute change between frames fell from 0.400 to 0.273
+levels, against 0.282 for MetalFX.
+
+The last two rows each use 28 frames at 1152×694 into 2560×1542. On
+the still road, frame-to-frame change fell from 0.370 to 0.272 levels,
+close to MetalFX at 0.268. MetalFX still resolves finer foliage and did
+best on the pan. Independent rides differed in camera position by up to
+four centimetres around 5.5 seconds, enough to move the near road by
+several pixels. The riding comparison therefore plays back one recorded
+set of camera positions, directions and fields of view on all three
+paths.
+
+The offscreen Metal test measures two output pixels straddling a
+stationary step at 2× magnification. Across the eight phases of the
+eighth jitter cycle, the old shader retained 43–44% of the step
+contrast and the new one retained 67–69%. The test requires at
+least 60%, limits each pixel's variation to 4% of the step and checks
+that replacing the step with a flat surface erases it in one frame.
+
+**GPU replay.** Xcode's overlapping replay of `7bce5046` at the medium
+GPU state sampled three of ten cores. The neighbourhood and resolve
+accounted for 0.84% and 3.42% of shader samples. Neither spilled. The
+sward canopy took 7.51% and depth of field took 7.49%. The latter
+compiled to 912 instructions. In a second replay after the lens change
+in `db20b21f` it compiled to 824 instructions. Both versions use the same
+disc radii, four or eight taps and their order. In its own paired test
+the pass fell from 1.038 to 0.952 ms. Across six frames from each of
+five views and three blur radii, four of 209,295,360 pixels changed by
+more than 0.001 in any linear HDR channel. The largest change was 0.00641.
+
+In that second replay the neighbourhood and resolve together accounted
+for 4.40% of shader samples and still had no spills. The canopy took
+7.64%, the road ribbon 7.11% and terrain 6.12%. The latter two spilled
+96 and 48 bytes respectively. Those scene shaders are worth profiling
+next, particularly in the heavier sections of the ride.
+
+**Adaptive play.** At the same window size, in one pair of 1,800-frame
+runs the new build (`7bce5046`) displayed 59.70 FPS with 9 gaps over
+20 ms and averaged 722,805 scene pixels. The old build (`26010693`)
+displayed 58.73 FPS with 34 gaps and 657,661 pixels. Both spent nearly
+all those frames on portable TAA. Shorter 600-frame comparisons went
+both ways. Clocks, load and when the old controller first reached its
+floor varied. These runs cannot assign the whole difference to the
+[earlier handoff](nhal.md). It can preserve more input pixels when
+device scaling is expensive.
+
+On the final build (`db20b21f`), a 3,600-frame adaptive game-clock run
+displayed **59.98 FPS**, with one interval over 20 ms. All measured
+frames used the portable resolve. The mean input was 645,449 pixels,
+19% below the fixed target of 799,488. That smaller input is part of
+what allows ordinary adaptive play to stay close to 60 FPS.
+
 #### December 18, 2026 · clipping, water visibility and displayed frames
 
 On battery, the M5 rendered the 80 km forest ride at **1152×694** into a
