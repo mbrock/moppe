@@ -2,6 +2,7 @@
 
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/riga_sites.hh>
+#include <moppe/game/sand_digger.hh>
 #include <moppe/game/sand_play_detail.hh>
 
 #include <algorithm>
@@ -189,7 +190,8 @@ namespace moppe::game::sand {
         const auto [k, w] = cells[n];
         auto& d = p.depth[k];
         const auto layer = amount * scalar_value (w / sum) / (cell * cell);
-        const auto take = dig ? std::min (d - base, layer) : layer;
+        const auto free = std::max (d - floor (p, k), meters_t {});
+        const auto take = dig ? std::min (free, layer) : layer;
         d += dig ? -take : take;
         moved += take * cell * cell;
       }
@@ -209,7 +211,11 @@ namespace moppe::game::sand {
         const auto slope = left - right;
         const auto excess = abs (slope) - .675f * cell;
         if (excess > meters_t {}) {
-          const auto move = excess * (slope > meters_t {} ? .42f : -.42f);
+          const auto k = slope > meters_t {} ? a : b;
+          const auto available =
+            std::max (meters_t {}, p.depth[k] - floor (p, k));
+          const auto move = std::min (available, excess * .42f) *
+                            (slope > meters_t {} ? 1.f : -1.f);
           left -= move;
           right += move;
         }
@@ -222,7 +228,8 @@ namespace moppe::game::sand {
           if (j + 1 < rows)
             slip (k, k + columns);
         }
-      rest_tools (p.spoon, p.bucket, p);
+      if (!p.natural)
+        rest_tools (p.spoon, p.bucket, p);
     }
 
     void spill (SandPlay& p, SandUtensil& tool, bool spoon, seconds_t dt) {
@@ -420,6 +427,7 @@ namespace moppe::game::sand {
       detail::rest_tools (p.spoon, p.bucket, p);
     }
     p.active = true;
+    p.digger.riding = false;
     p.demo_time = {};
     p.has_cursor = false;
   }
@@ -427,6 +435,9 @@ namespace moppe::game::sand {
   void end (SandPlay& p) {
     p.active = p.primary = p.secondary = p.has_cursor = false;
     p.releasing = p.held != SandTool::none;
+    p.digger.riding = false;
+    p.digger.levers = {};
+    p.digger.dragged = false;
   }
 
   void pointer (
@@ -435,6 +446,8 @@ namespace moppe::game::sand {
     if (!p.active || width < 1.f * u::pt || height < 1.f * u::pt)
       return;
     p.aspect = quantity_cast<aspect_ratio> (width / height);
+    if (p.digger.riding)
+      return detail::steer (p, x, y, width, height);
     const auto d = distance (p.aspect);
     const auto f = focal (height);
     const auto dx = scalar_value ((x - width / 2) / f);
@@ -451,6 +464,8 @@ namespace moppe::game::sand {
   }
 
   void button (SandPlay& p, bool primary, bool down) {
+    if (p.digger.riding)
+      return detail::trigger (p, primary, down);
     if (!p.active || p.releasing)
       return;
     if (down && p.held == SandTool::none) {
@@ -475,6 +490,8 @@ namespace moppe::game::sand {
   }
 
   void scroll (SandPlay& p, WheelTravel ticks) {
+    if (p.digger.riding)
+      return detail::wheel (p, ticks);
     if (!p.active || p.held == SandTool::none || p.releasing)
       return;
     p.lift = std::clamp (p.lift + ticks.numerical_value_in (one) * .045f * u::m,
@@ -484,8 +501,10 @@ namespace moppe::game::sand {
   }
 
   void step (SandPlay& p, seconds_t dt) {
-    if (dt <= seconds_t {} || (p.held == SandTool::none && p.falling.empty () &&
-                               p.settling <= seconds_t {}))
+    const bool moving = p.digger.riding || p.digger.stroke != DigStroke::idle;
+    if (dt <= seconds_t {} ||
+        (!moving && p.held == SandTool::none && p.falling.empty () &&
+         p.settling <= seconds_t {}))
       return;
     // Bound a single cut to less than the column width even on a slow frame.
     const auto duration = std::min (dt, .25f * u::s);
@@ -493,6 +512,8 @@ namespace moppe::game::sand {
       1, static_cast<int> (std::ceil (seconds_value (duration) * 120.f)));
     for (int i = 0; i < count; ++i) {
       const auto h = duration / count;
+      if (moving)
+        detail::digger_step (p, h);
       if (p.held != SandTool::none)
         detail::manipulate (p, h);
       detail::fall (p, h);
@@ -501,6 +522,8 @@ namespace moppe::game::sand {
   }
 
   std::string_view hint (const SandPlay& p) {
+    if (p.digger.riding)
+      return detail::digger_hint (p);
     if (p.held == SandTool::bucket)
       return "Drag to carry   ·   Hold right to tip   ·   Scroll to lift";
     if (p.held == SandTool::spoon) {

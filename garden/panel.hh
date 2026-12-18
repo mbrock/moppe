@@ -5,6 +5,7 @@
 #include <moppe/render/text.hh>
 
 namespace moppe::garden {
+  class Digger;
   class Gardener;
   class Layouts;
   struct LayoutMenu;
@@ -89,6 +90,8 @@ namespace moppe::garden {
     departure,
     visits,
     from_here,
+    digger,
+    digger_lever,
     use_fixture
   };
 
@@ -114,6 +117,7 @@ namespace moppe::garden {
                const Layouts&,
                const LayoutMenu&,
                const Gardener&,
+               const Digger&,
                const Shade& world,
                const Shade& proposals,
                float mx,

@@ -200,6 +200,15 @@ namespace moppe {
           m_caster_dl.clear ();
         }
       }
+      if (const auto& plot = m_places.riga.kalna;
+          plot && plot->sand.local (frame.camera.position, places_period ())
+                      .magnitude () < 22.f * u::m) {
+        m_caster_dl.clear (frame.camera.position);
+        sand::draw (
+          m_caster_dl, logic ().m_sand, *plot, places_period (), true);
+        r.draw_list (m_caster_dl);
+        m_caster_dl.clear ();
+      }
       m_signs.cast_shadow (r);
       const FrameActors& actors = frame.actors;
       cast_fleet (r,
@@ -235,6 +244,11 @@ namespace moppe {
           cast_rider_shadow (r, time, actors.fleet, step->machine, &*step);
         } else if (const auto driven = driven_machine (actors.active_mode)) {
           cast_rider_shadow (r, time, actors.fleet, *driven);
+        } else if (logic ().m_sand.digger.riding && m_places.riga.kalna) {
+          const auto& tray = logic ().m_sand;
+          const auto& k = *m_places.riga.kalna;
+          figure::cast_shadow (
+            r, sand::rider (tray, k), sand::seat (tray, k).at, time);
         } else if (actors.walker && !logic ().m_sand.active) {
           const figure::ScopedGarments clothing (0,
                                                  time,
@@ -449,13 +463,22 @@ namespace moppe {
                                          world_ground (),
                                          actors,
                                          frame.environment.time);
+      std::optional<WalkerPose> seated;
+      std::optional<AvatarSkeleton> rider;
+      if (const auto& k = m_places.riga.kalna;
+          k && logic ().m_sand.digger.riding) {
+        const auto saddle = sand::seat (logic ().m_sand, *k);
+        seated =
+          WalkerPose { .position = saddle.at, .heading = saddle.forward };
+        rider = sand::rider (logic ().m_sand, *k);
+      }
       const PlayerRenderState local_player {
         .owner_slot = 0,
         .outfit = m_company.outfit,
         .avatar_style = &local_avatar,
         .vehicle_style = &m_customization.vehicle,
-        .headless = helmet || over_pan,
-        .hide_walker = (helmet && !over_pan) || in_the_way,
+        .headless = !seated && (helmet || over_pan),
+        .hide_walker = !seated && ((helmet && !over_pan) || in_the_way),
         .indoors = !actors.preview_time && logic ().m_sauna.under_roof,
         .fleet = &actors.fleet,
         .riders = riders,
@@ -480,8 +503,9 @@ namespace moppe {
         .pan_eggs = camp.pan.on ? camp.pan.eggs : 0,
         .pan_motion =
           pan_motion (seconds_between (now, camp.pan.since), camp.pan.turn_at),
-        .walker =
-          actors.walker && !m_boarding.figure ? &*actors.walker : nullptr,
+        .walker = seated                                ? &*seated
+                  : actors.walker && !m_boarding.figure ? &*actors.walker
+                                                        : nullptr,
         .performance = pour ? &*pour : nullptr,
         .basket = m_basket_contents,
         .pick_base =
@@ -491,7 +515,9 @@ namespace moppe {
         .glider = actors.glider ? &*actors.glider : nullptr,
         .pogo = actors.pogo ? &*actors.pogo : nullptr,
         .parachute = actors.parachute ? &*actors.parachute : nullptr,
-        .posed = hands ? &hands->body : nullptr,
+        .posed = rider   ? &*rider
+                 : hands ? &hands->body
+                         : nullptr,
       };
       draw_player (r,
                    m_world_dl,

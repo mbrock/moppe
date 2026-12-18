@@ -2,7 +2,9 @@
 
 #include <moppe/gfx/math.hh>
 
+#include <array>
 #include <cstdint>
+#include <functional>
 #include <string_view>
 #include <vector>
 
@@ -11,11 +13,51 @@ namespace moppe::render {
 }
 
 namespace moppe::game {
+  struct AvatarSkeleton;
   struct FrameCameraReading;
   struct KalnaSite;
   struct RigaFrame;
+  struct Soundscape;
+  struct Sound;
 
   enum class SandTool : std::uint8_t { none, spoon, bucket };
+  enum class SandLever : std::uint8_t {
+    left,
+    right,
+    raise,
+    lower,
+    scoop,
+    dump
+  };
+  enum class DigStroke : std::uint8_t {
+    idle,
+    approach,
+    lower,
+    curl,
+    lift,
+    swing,
+    tip,
+    recover
+  };
+
+  // The foot cross stays put. The seat swivels about its centre while
+  // two handles drive the long arm and the short bucket rocker.
+  struct SandDigger {
+    bool riding = false;
+    radians_t yaw = .482f * u::rad;
+    radians_t bearing = yaw;
+    radians_t boom = -.14f * u::rad;
+    radians_t curl {};
+    radians_t lift = boom;
+    radians_t cut = yaw;
+    radians_t start = yaw;
+    std::array<bool, 6> levers {};
+    DigStroke stroke = DigStroke::idle;
+    bool dump = false, dragged = false;
+    seconds_t elapsed {}, held {}, idle {};
+    cubic_meters_t load {};
+    cubic_meters_t tipped {};
+  };
 
   // Positions, elevations and velocities here are local to the timber box.
   // The spoon turns about its bowl, the pail about the centre of its base.
@@ -37,6 +79,10 @@ namespace moppe::game {
 
   struct SandPlay {
     bool active = false;
+    SandDigger digger;
+    // The survey has a shallow patch worn into grass instead of a box.
+    bool natural = false;
+    std::vector<meters_t> turf;
     SandUtensil spoon { plan_position (-.39f, -.06f), .18f * u::m };
     SandUtensil bucket { plan_position (.43f, -.16f), .125f * u::m };
     // Empty until the first visit. The ground and everything in the pail
@@ -63,6 +109,20 @@ namespace moppe::game {
   namespace sand {
     RigaFrame frame (const KalnaSite&);
     FrameCameraReading camera (const KalnaSite&, aspect_ratio_t aspect);
+    void survey (SandPlay&,
+                 const KalnaSite&,
+                 const std::function<meters_t (plan_position_t)>& ground);
+    meters_t height (const SandPlay&, const KalnaSite&, plan_position_t);
+    FrameCameraReading
+    digger_camera (const SandPlay&, const KalnaSite&, aspect_ratio_t aspect);
+    RigaFrame seat (const SandPlay&, const KalnaSite&);
+    // Pose in the world's axes relative to seat().at.
+    AvatarSkeleton rider (const SandPlay&, const KalnaSite&);
+    void mount (SandPlay&);
+    void drive (SandPlay&, SandLever, bool down);
+    void aim (SandPlay&, position_t point, const KalnaSite&);
+    void listen (Soundscape&, const SandPlay&, Sound source);
+    inline constexpr cubic_meters_t shovel = .00162f * u::m * u::m * u::m;
     void begin (SandPlay&);
     void end (SandPlay&);
     void pointer (
@@ -75,7 +135,8 @@ namespace moppe::game {
     void draw (render::DrawList&,
                const SandPlay&,
                const KalnaSite&,
-               plan_extent_t period);
+               plan_extent_t period,
+               bool casting = false);
 
     // Drive the same pointer and button events as a person in the close view.
     void demo (SandPlay&, seconds_t elapsed, points_t width, points_t height);

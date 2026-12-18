@@ -797,6 +797,8 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/riga_fx.cc
   moppe/game/sand_play.cc
   moppe/game/sand_play_draw.cc
+  moppe/game/sand_digger.cc
+  moppe/game/sand_digger_draw.cc
   moppe/game/atmosphere.cc
   moppe/game/waterworks.cc
   moppe/game/irrigation.cc
@@ -1457,6 +1459,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/physiology_test.cc
     tests/game/body_test.cc
     tests/game/sprites_test.cc
+    tests/game/sand_digger_test.cc
   )
   if(MOPPE_PROFILE_ALLOCATIONS)
     target_sources(moppe-tests PRIVATE tests/game/frame_storage_test.cc)

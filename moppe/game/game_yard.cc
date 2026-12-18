@@ -1,14 +1,137 @@
 #include <moppe/game/game.hh>
 #include <moppe/game/riga_play.hh>
+#include <moppe/game/sand_controls.hh>
 #include <moppe/game/sand_play.hh>
 #include <moppe/game/yard_view.hh>
 
 #include <algorithm>
 #include <string>
+#include <utility>
 
 namespace moppe::game {
+  namespace {
+    // Keep the controls legible before a reader knows the key names.
+    // The scoop icon inverts into a pouring bucket once the teeth fill.
+    void lever_icon (render::CurveList& curves,
+                     SandLever lever,
+                     points_t x,
+                     points_t y,
+                     bool loaded) {
+      constexpr DisplayColor cream (.98f, .941f, .793f);
+      constexpr DisplayColor mint (.495f, .97f, .752f);
+      constexpr DisplayColor gold (1.f, .741f, .279f);
+      const auto line = [&] (int ax,
+                             int ay,
+                             int bx,
+                             int by,
+                             DisplayColor c,
+                             points_t r = 1.65f * u::pt) {
+        curves.add_line (points_value (x + ax * u::pt),
+                         points_value (y + ay * u::pt),
+                         points_value (x + bx * u::pt),
+                         points_value (y + by * u::pt),
+                         points_value (r),
+                         c,
+                         1.f);
+      };
+      using enum SandLever;
+      if (lever == scoop || lever == dump) {
+        const auto tip = lever == dump || loaded;
+        const auto sign = tip ? -1 : 1;
+        line (-10, -1 * sign, -7, 7 * sign, mint);
+        line (-7, 7 * sign, 7, 7 * sign, mint);
+        line (7, 7 * sign, 10, -1 * sign, mint);
+        for (auto [dx, dy] : { std::pair { -4, -4 }, { 1, -8 }, { 4, -2 } })
+          line (dx, sign * dy, dx, sign * dy, gold, 2.3f * u::pt);
+        return;
+      }
+      const int dx = (lever == right) - (lever == left);
+      const int dy = (lever == lower) - (lever == raise);
+      line (-9 * dx, -9 * dy, 9 * dx, 9 * dy, cream);
+      for (int s : { -7, 7 })
+        line (9 * dx, 9 * dy, dx - s * dy, dy + s * dx, cream);
+    }
+  }
+
+  sand::Controls::Controls (const render::Renderer* renderer) {
+    const auto safe = platform::safe_insets ();
+    const auto right =
+      display_points (renderer ? renderer->width_pts () : 0) - safe.right;
+    width = right - safe.left;
+    middle = safe.left + width / 2;
+    top = safe.top + 31.f * u::pt;
+    bottom = display_points (renderer ? renderer->height_pts () : 0) -
+             safe.bottom - 34.f * u::pt;
+    change_at = safe.left + 82.f * u::pt;
+    exit_at = right - 67.f * u::pt;
+    pitch = std::min (117.f * u::pt, (width - 16.f * u::pt) / 6);
+  }
+
+  points_t sand::Controls::centre (SandLever lever) const {
+    return middle + pitch * (static_cast<int> (lever) - 2.5f);
+  }
+
+  bool sand::Controls::change (points_t x, points_t y) const {
+    return abs (x - change_at) < 70.f * u::pt && abs (y - top) < 22.f * u::pt;
+  }
+
+  bool sand::Controls::exit (points_t x, points_t y) const {
+    return abs (x - exit_at) < 56.f * u::pt && abs (y - top) < 22.f * u::pt;
+  }
+
+  std::optional<SandLever> sand::Controls::lever (points_t x,
+                                                  points_t y) const {
+    if (abs (y - bottom) < 29.f * u::pt)
+      for (int i = 0; i < 6; ++i) {
+        const auto key = static_cast<SandLever> (i);
+        if (abs (x - centre (key)) < pitch / 2)
+          return key;
+      }
+    return {};
+  }
+
+  std::optional<SandLever> sand::lever_key (platform::Key key) {
+    using enum platform::Key;
+    switch (key) {
+    case Left:
+    case A:
+      return SandLever::left;
+    case Right:
+    case D:
+      return SandLever::right;
+    case Up:
+    case W:
+      return SandLever::raise;
+    case Down:
+    case S:
+      return SandLever::lower;
+    case Space:
+    case Enter:
+      return SandLever::scoop;
+    case R:
+      return SandLever::dump;
+    default:
+      return {};
+    }
+  }
+
+  void sand::change_tool (SandPlay& p) {
+    const bool mounted = p.digger.riding;
+    end (p);
+    if (mounted)
+      begin (p);
+    else
+      mount (p);
+  }
+
   void MoppeGame::sand_pointer (points_t x, points_t y) {
     if (!m_renderer)
+      return;
+    const sand::Controls controls (m_renderer);
+    if (controls.change (x, y) || controls.exit (x, y) ||
+        (logic ().m_sand.digger.riding &&
+         (controls.lever (m_point.tap_x, m_point.tap_y) ||
+          controls.lever (x, y))))
       return;
     sand::pointer (logic ().m_sand,
                    x,
@@ -23,23 +146,19 @@ namespace moppe::game {
     m_point.target.reset ();
     m_point.last_click = -1.f * u::s;
     m_point.view.reset ();
+    m_point.tap_x = m_point.tap_y = {};
     m_live_input.clear ();
-    if (enter)
-      sand_pointer (m_point.x, m_point.y);
-    else
+    if (!enter)
       sand::end (logic ().m_sand);
+    else if (!logic ().m_sand.digger.riding)
+      sand_pointer (m_point.x, m_point.y);
     sync_pointer_capture ();
     if (m_renderer)
       m_renderer->reset_temporal_state ();
   }
 
   bool MoppeGame::sand_exit (points_t x, points_t y) const {
-    if (!m_renderer)
-      return false;
-    const auto safe = platform::safe_insets ();
-    const auto edge = display_points (m_renderer->width_pts ()) - safe.right;
-    return abs (x - (edge - 67.f * u::pt)) < 56.f * u::pt &&
-           abs (y - (safe.top + 31.f * u::pt)) < 22.f * u::pt;
+    return m_renderer && sand::Controls (m_renderer).exit (x, y);
   }
 
   void MoppeGame::draw_sand_hud (render::Renderer& r) {
@@ -53,50 +172,108 @@ namespace moppe::game {
       r.draw_hud (ui.dl);
       return;
     }
-    const auto w = display_points (r.width_pts ());
-    const auto h = display_points (r.height_pts ());
-    const auto safe = platform::safe_insets ();
-    const auto right = w - safe.right;
-    const auto exit_x = right - 67.f * u::pt;
-    const auto exit_y = safe.top + 31.f * u::pt;
-    const auto over = m_cursor && sand_exit (m_cursor->x, m_cursor->y);
-    const auto width = right - safe.left;
+    const auto& play = logic ().m_sand;
+    const auto riding = play.digger.riding;
+    const sand::Controls controls (&r);
+    const auto width = controls.width;
+    const auto exit = m_cursor && controls.exit (m_cursor->x, m_cursor->y);
+    const auto change = m_cursor && controls.change (m_cursor->x, m_cursor->y);
+    const auto over = riding && m_cursor
+                        ? controls.lever (m_cursor->x, m_cursor->y)
+                        : std::nullopt;
     curves.clear ();
-    const auto label =
-      [&] (points_t x, points_t y, std::string line, bool highlighted) {
-        render::TextStyle style;
-        style.size = 17.f;
-        const auto ideal = font->measure (line, style) * u::pt;
-        if (ideal > width - 58.f * u::pt)
-          style.size *=
-            std::max (.51f, scalar_value ((width - 58.f * u::pt) / ideal));
-        const auto half = .5f * font->measure (line, style) * u::pt;
-        curves.add_line (points_value (x - half),
-                         points_value (y),
-                         points_value (x + half),
-                         points_value (y),
-                         18.f,
-                         DisplayColor (.032f, .085f, .088f),
-                         .89f,
-                         {},
-                         0,
-                         0,
-                         0,
-                         DisplayColor (.96f, .83f, .50f),
-                         highlighted ? 1.f : .53f,
-                         highlighted ? 2.f : .9f);
-        ui.hud.draw_shaded (ui.text,
-                            x,
-                            y + .33f * style.size * u::pt,
-                            line,
-                            style,
-                            render::TextAlign::Center);
-      };
-    label (exit_x, exit_y, "Leave  ×", over);
-    label (safe.left + width / 2.f,
-           h - safe.bottom - 34.f * u::pt,
-           std::string (sand::hint (logic ().m_sand)),
-           false);
+    const auto label = [&] (points_t x,
+                            points_t y,
+                            std::string line,
+                            bool highlighted,
+                            points_t slot = {},
+                            bool selected = false) {
+      render::TextStyle style;
+      const auto pad = slot > points_t {};
+      style.size = pad ? 15.5f : 17.f;
+      const auto ideal = font->measure (line, style) * u::pt;
+      const auto max = pad ? slot - 19.f * u::pt
+                       : riding && y == controls.top && x == controls.middle
+                         ? width - 347.f * u::pt
+                         : width - 58.f * u::pt;
+      if (ideal > max)
+        style.size *= std::max (.51f, scalar_value (max / ideal));
+      const auto radius =
+        pad ? std::min (27.f * u::pt, slot * .445f) : 18.f * u::pt;
+      const auto half =
+        pad ? std::max (.125f * u::pt, slot / 2.f - radius - 3.f * u::pt)
+            : .5f * font->measure (line, style) * u::pt;
+      curves.add_line (points_value (x - half),
+                       points_value (y),
+                       points_value (x + half),
+                       points_value (y),
+                       points_value (radius),
+                       selected      ? DisplayColor (.016f, .32f, .223f)
+                       : highlighted ? DisplayColor (.085f, .213f, .20f)
+                                     : DisplayColor (.032f, .085f, .088f),
+                       selected ? .99f : .89f,
+                       {},
+                       0,
+                       0,
+                       0,
+                       DisplayColor (.96f, .83f, .50f),
+                       highlighted ? 1.f : .53f,
+                       highlighted ? 2.f : .9f);
+      ui.hud.draw_shaded (ui.text,
+                          x,
+                          y + (pad ? 15.5f : .33f * style.size) * u::pt,
+                          line,
+                          style,
+                          render::TextAlign::Center);
+    };
+    label (
+      controls.exit_at, controls.top, riding ? "Leave  F" : "Leave  ×", exit);
+    label (controls.change_at,
+           controls.top,
+           riding ? "Hand tools" : "Ride digger  F",
+           change);
+    auto hint = std::string (sand::hint (play));
+    if (!riding) {
+      label (controls.middle, controls.bottom, hint, false);
+    } else {
+      const auto& d = play.digger;
+      const bool loaded = d.load > cubic_meters_t {};
+      if (loaded && width > 750.f * u::pt) {
+        const auto dl = static_cast<int> (
+          scalar_value (d.load / (.0001f * u::m * u::m * u::m)) + .5f);
+        hint = std::to_string (dl / 10) + "." + std::to_string (dl % 10) +
+               " L    " + hint;
+      }
+      if (width > 650.f * u::pt)
+        label (controls.middle, controls.top, hint, false);
+      else if (controls.bottom > 335.f * u::pt)
+        label (controls.middle, controls.top + 45.f * u::pt, hint, false);
+      const bool narrow = controls.pitch < 105.f * u::pt;
+      const std::array names =
+        narrow
+          ? std::array { "Left", "Right", "Up", "Down", loaded ? "Tip" : "Dig",
+                         "Drop" }
+          : std::array { "Left  A",
+                         "Right  D",
+                         "Lift  W",
+                         "Lower  S",
+                         loaded ? "Tip  Space" : "Dig  Space",
+                         "Drop  R" };
+      for (std::size_t i = 0; i < names.size (); ++i) {
+        const auto key = static_cast<SandLever> (i);
+        label (controls.centre (key),
+               controls.bottom,
+               names[i],
+               key == over || d.levers[i],
+               controls.pitch,
+               d.levers[i]);
+        lever_icon (curves,
+                    key,
+                    controls.centre (key),
+                    controls.bottom - 9.f * u::pt,
+                    loaded);
+      }
+    }
     r.draw_hud_curves (curves);
     r.draw_hud_text (ui.text);
     // The native renderer flushes queued glyphs with the next HUD pass.
@@ -106,7 +283,7 @@ namespace moppe::game {
       append_cursor (curves,
                      m_cursor->x,
                      m_cursor->y,
-                     over                      ? CursorCue::choose
+                     exit || change || over    ? CursorCue::choose
                      : logic ().m_sand.primary ? CursorCue::drag
                                                : CursorCue::point,
                      {});
@@ -122,10 +299,17 @@ namespace moppe::game {
     auto& camera = input.selected_camera;
     const auto& ride = logic ().m_riga.yard;
     if (logic ().m_sand.active) {
-      camera = sand::camera (*plot, aspect);
       input.override_depth_of_field = FrameDepthOfField {};
       input.hide_player = true;
       input.reveal_player = false;
+      // A film insert carries its own lens. Live mouse play always uses
+      // the same projection as the ray cast through the seat camera.
+      if (logic ().m_sand.digger.riding && input.capture_field_of_view &&
+          m_capture_camera.lens (aspect))
+        return;
+      camera = logic ().m_sand.digger.riding
+                 ? sand::digger_camera (logic ().m_sand, *plot, aspect)
+                 : sand::camera (*plot, aspect);
     } else if (ride.sliding && !input.capture_field_of_view) {
       // The chase camera would back up into the playhouse at the lip.
       // Keep the rider and the whole runout in view from beside the slide.

@@ -8,6 +8,7 @@
 #include <moppe/game/rest_visits.hh>
 #include <moppe/game/riga_sites.hh>
 #include <moppe/game/riga_walk.hh>
+#include <moppe/game/sand_digger.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -402,6 +403,8 @@ namespace moppe::game::riga {
     }
     if (chosen)
       list.offer (*chosen);
+    if (chosen && chosen->activity == A::sand)
+      list.offer (visit (A::sand, Button::mount, 1));
     return chosen.has_value ();
   }
 
@@ -531,11 +534,27 @@ namespace moppe::game::riga {
       const auto tray = sand::frame (k);
       if ((near (tray.at) - eye).magnitude () < range + 2.f * u::m) {
         const auto stand = tray.world (displacement (Vec3 (0, 0, 1.33f)));
+        // The saddle, handles and bucket are smaller, higher targets than
+        // the sand bed. Use the actual moving linkage even when parked.
+        Affordances here;
+        const auto stance = near (stand);
+        if (offer_at (here, session, around, stance)) {
+          const auto ride = here.for_button (Button::mount);
+          if (ride && ride->activity == A::sand) {
+            const auto links =
+              sand::detail::targets (session.logic ().m_sand, k);
+            for (std::size_t i = 0; i < links.size (); ++i)
+              pick (near (links[i]),
+                    stance,
+                    (i == 3 ? .165f : .235f) * u::m,
+                    *ride);
+          }
+        }
         for (int x : { -1, 0, 1 })
           for (int z : { -1, 0, 1 })
-            add (tray.world (displacement (Vec3 (x * .68f, .20f, z * .56f))),
+            add (tray.world (displacement (Vec3 (x * .68f, .12f, z * .56f))),
                  stand,
-                 .48f * u::m,
+                 .40f * u::m,
                  A::sand);
       }
       for (auto door : { yard::store, yard::tunnel, yard::toilet }) {
@@ -642,7 +661,10 @@ namespace moppe::game::riga {
       irrigation_play::perform (play, *sites.kalna, a, feet, period);
       break;
     case A::sand:
-      sand::begin (logic.m_sand);
+      if (a.object)
+        sand::mount (logic.m_sand);
+      else
+        sand::begin (logic.m_sand);
       break;
     case A::bathe:
       sit_bench (session,
@@ -779,7 +801,7 @@ namespace moppe::game::riga {
     case A::irrigate:
       return irrigation_play::label (play, a);
     case A::sand:
-      return "Click to scoop sand";
+      return a.object ? "Ride the digger" : "Click to scoop sand";
     case A::light:
       return "Light the sauna";
     case A::feed:

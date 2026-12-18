@@ -1,4 +1,5 @@
 #include "panel.hh"
+#include "digger.hh"
 #include "layouts.hh"
 #include "paper.hh"
 #include "person.hh"
@@ -244,6 +245,7 @@ namespace moppe::garden {
                     const Layouts& layouts,
                     const LayoutMenu& menu,
                     const Gardener& person,
+                    const Digger& digger,
                     const Shade& world,
                     const Shade& proposals,
                     float mx,
@@ -281,6 +283,10 @@ namespace moppe::garden {
     };
     if (menu.visible ()) {
       layout_panel (p, s, layouts, menu, w, h);
+      return finish ();
+    }
+    if (digger.mounted ()) {
+      digger.controls (p, w, h);
       return finish ();
     }
     auto deg = [] (degrees_t d) { return d.numerical_value_in (u::deg); };
@@ -860,7 +866,11 @@ namespace moppe::garden {
       p.box (left, top - 47, size, 34, pine, 12, .94f);
       p.label (w / 2, top - 24, value, 15, cream, false, TextAlign::Center);
     };
-    if (inspect.until > view.elapsed)
+    if (digger.approaching () ||
+        (digger.available (view, inspect, person) && digger.nearby (person) &&
+         !person.nearby () && inspect.until <= view.elapsed))
+      digger.controls (p, w, h);
+    else if (inspect.until > view.elapsed)
       note (inspect.message);
     else if (!inspect.fixture.empty () && !person.water ().spraying)
       note (inspect.fixture);
@@ -1031,8 +1041,9 @@ namespace moppe::garden {
     }
 
     if (view.help) {
-      float x = w * .5f - 242, y = h * .5f - 260;
-      p.panel (x, y, 484, 525);
+      const auto extra = s.places.contains ("digger") ? 27.f : 0.f;
+      float x = w * .5f - 242, y = h * .5f - 260 - extra * .5f;
+      p.panel (x, y, 484, 525 + extra);
       p.label (x + 23, y + 41, "Working in the garden", 24, cream, true);
       p.button (x + 385, y + 16, 80, "Close", A::close);
       int i = 0;
@@ -1047,6 +1058,9 @@ namespace moppe::garden {
       row ("Right click   /   Z", "Garden actions, walking routes");
       row ("U   /   F   /   X", "Water panel, use fitting, put hose down");
       row ("Hold click or V", "Spray water, drag right button to look");
+      if (extra)
+        row ("F near the digger",
+             "Get on or off. Drag sand to scoop and pour.");
       row ("W A S D    Shift", "Move, hold Shift for extra speed");
       row ("Click   /   Esc", "Walk or select, then clear");
       row ("Left   /   Right", "15 minutes, Shift for an hour");
@@ -1058,7 +1072,7 @@ namespace moppe::garden {
       row ("Q   Y   Backspace", "Undo, redo, remove selection");
       row ("Tab   F5   I", "Hide panel, save picture, help");
       p.label (x + 23,
-               y + 506,
+               y + 506 + extra,
                "Shift L   Layouts     Shift J   Swap     Shift H   Sun change",
                14,
                mint);

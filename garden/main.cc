@@ -1,3 +1,4 @@
+#include "digger.hh"
 #include "layouts.hh"
 #include "levels.hh"
 #include "panel.hh"
@@ -305,6 +306,7 @@ namespace moppe::garden {
       std::cerr << "Dārzs: loading " << m_site.name << " from survey\n";
       m_panel.load (r);
       m_scene.load (r, m_site, m_world);
+      m_digger.load (m_site);
       m_world.surroundings (m_site);
       m_world.index ();
       m_proposals = m_plan.shadows (m_site);
@@ -344,7 +346,8 @@ namespace moppe::garden {
       return automated () ? nullptr : &m_air;
     }
 
-    game::Soundscape listen (const game::SkyReading& sky) const {
+    game::Soundscape listen (const game::SkyReading& sky,
+                             const Frame& view) const {
       game::Soundscape audio;
       if (!m_view.on_foot ())
         return audio;
@@ -372,14 +375,13 @@ namespace moppe::garden {
         audio.canopy *= .24f;
         audio.birds *= .19f;
       }
-      if (m_site.yard.water.installed ()) {
+      if (m_site.yard.water.installed () || m_digger.sand ().natural) {
         const auto ear =
           moved (pose.position, displacement ({}, 1.6f * u::m, {}));
-        const auto right = m_view.frame (m_site, m_w, m_h).right;
         auto source = [&] (position_t point, meters_t reach) {
           const auto ray = point - ear;
           auto distance = ray.magnitude ();
-          const auto pan = dot (displacement_value (ray), right) /
+          const auto pan = dot (displacement_value (ray), view.right) /
                            std::max (3.f, meters_value (distance));
           return game::Sound {
             (1.f - smoothstep (.03f, 1.f, scalar_value (distance / reach))) *
@@ -387,8 +389,10 @@ namespace moppe::garden {
             pan * control_signal[one]
           };
         };
-        game::irrigation::listen (
-          audio, m_person.water (), m_site.yard.water, source);
+        if (m_site.yard.water.installed ())
+          game::irrigation::listen (
+            audio, m_person.water (), m_site.yard.water, source);
+        m_digger.listen (audio, source (m_site.yard.sand.at, 8.f * u::m));
         const auto door = m_person.yard ().doors[game::yard::store];
         const auto t = door.travel.numerical_value_in (one);
         if (t > 0 && t < 1) {
@@ -448,13 +452,16 @@ namespace moppe::garden {
         int r = int (m_held.contains (Key::D)) - int (m_held.contains (Key::A));
         if (m_view.on_foot ()) {
           if (r || f) {
+            m_digger.cancel_approach ();
             m_inspect.menu.reset ();
             m_inspect.preview.reset ();
           }
           auto step = m_person.advance (
             dt, { m_view.heading, r, f, m_held.contains (Key::Shift) });
-          if (step.blocked)
+          if (step.blocked) {
+            m_digger.cancel_approach ();
             say ("No clear path. Try a nearby spot.");
+          }
           if (step.placed) {
             m_layouts.history ().remember (m_plan);
             if (step.sowing) {
@@ -471,7 +478,7 @@ namespace moppe::garden {
           m_inspect.moving_to = m_person.goal ()
                                   ? std::optional (plan (*m_person.goal ()))
                                   : std::nullopt;
-          if (!m_down)
+          if (!m_down && !m_digger.mounted ())
             hover ();
         } else if (r || f) {
           const auto pace = m_view.distance * .22f;
@@ -480,6 +487,15 @@ namespace moppe::garden {
           m_view.pan (m_site, step * r, step * f);
           hover ();
         }
+      }
+      const bool walking = m_digger.approaching ();
+      m_digger.advance (dt, m_person);
+      if (walking && m_digger.mounted ()) {
+        m_held.clear ();
+        m_down = false;
+        m_button.reset ();
+        m_inspect.fixture.clear ();
+        m_inspect.at.reset ();
       }
       water (dt);
       if (m_options.turn || m_options.end) {
@@ -522,9 +538,10 @@ namespace moppe::garden {
       study (r);
       if (m_view.layer == Layer::routes)
         routes (r);
+      m_digger.prepare (r);
       auto frame = camera ();
       auto sky = sky_at (m_site, m_view.day, m_view.hour);
-      auto sound = listen (sky);
+      auto sound = listen (sky, frame);
       if (!automated ())
         m_air.listen (sound);
       auto fp = frame.params (sky, m_view.elapsed);
@@ -540,7 +557,8 @@ namespace moppe::garden {
       }
       if (!r.begin_frame (fp))
         return;
-      m_scene.draw (r, m_site, frame, m_view, sky, m_plan, m_inspect, m_person);
+      m_scene.draw (
+        r, m_site, frame, m_view, sky, m_plan, m_inspect, m_person, m_digger);
       if (m_view.hud)
         m_panel.draw (r,
                       m_site,
@@ -552,6 +570,7 @@ namespace moppe::garden {
                       m_layouts,
                       m_menu,
                       m_person,
+                      m_digger,
                       m_world,
                       m_proposals,
                       m_x,
@@ -580,6 +599,13 @@ namespace moppe::garden {
                   << m_plan.items.size () << " proposals, "
                   << (m_person.busy () ? "en route" : "resting") << "\n";
         const auto& water = m_person.water ();
+        const auto& arm = m_digger.sand ().digger;
+        if (m_digger.mounted () || arm.tipped > cubic_meters_t {})
+          std::cerr << "Dārzs: digger "
+                    << (m_digger.mounted () ? "mounted" : "parked")
+                    << ", scoop " << scalar_value (arm.load / Watering::litre)
+                    << " L, poured "
+                    << scalar_value (arm.tipped / Watering::litre) << " L\n";
         if (water.supply_open || water.carrying () || water.serial)
           std::cerr
             << "Dārzs: " << game::irrigation::hint (water) << ", landed "
@@ -672,7 +698,7 @@ namespace moppe::garden {
           frame.eye = moved (origin, along (ray, reach));
         }
       }
-      return frame;
+      return m_digger.camera (frame);
     }
 
     void say (std::string message) {
@@ -806,6 +832,7 @@ namespace moppe::garden {
     void menu ();
     void water (seconds_t dt);
     std::optional<Chore> fixture () const;
+    bool digger_hit () const;
     std::optional<plan_position_t> pick () const;
     std::optional<Plant> bed_here () const;
     void tend (std::optional<Crop> crop);
@@ -817,6 +844,7 @@ namespace moppe::garden {
     LayoutMenu m_menu;
     Plan m_plan;
     Gardener m_person;
+    Digger m_digger;
     std::optional<degrees_t> m_yaw;
     std::optional<meters_t> m_distance;
     std::optional<degrees_t> m_pitch;
@@ -869,6 +897,7 @@ namespace moppe::garden {
 
   void Garden::cancel (bool keep_ruler) {
     finish_name (false);
+    m_digger.cancel_approach ();
     m_trigger.reset ();
     m_person.cancel ();
     if (!keep_ruler || !m_inspect.ruling ())
@@ -1006,6 +1035,9 @@ namespace moppe::garden {
   void Garden::act (Action action, int arg, float fraction) {
     using A = Action;
     finish_name (true);
+    if (m_digger.approaching () && action != A::digger &&
+        action != A::save_picture)
+      cancel ();
     auto go = [&] (Mode mode) {
       bool studying = m_inspect.studying && mode != Mode::scan;
       const auto barrel = m_inspect.collector (m_view, m_plan) &&
@@ -1112,6 +1144,18 @@ namespace moppe::garden {
         m_view.water = !m_view.water;
         m_view.help = false;
         m_inspect = {};
+      }
+      return;
+    case A::digger:
+      if (m_digger.approaching ()) {
+        cancel ();
+      } else if (m_digger.available (m_view, m_inspect, m_person)) {
+        cancel ();
+        m_held.clear ();
+        m_down = false;
+        m_button.reset ();
+        if (!m_digger.approach (m_person))
+          say ("Leave room to climb onto the digger");
       }
       return;
     case A::use_fixture:
@@ -1523,6 +1567,10 @@ namespace moppe::garden {
   }
 
   void Garden::key (Key k, bool down) {
+    if (m_digger.mounted () && k != Key::Tab && k != Key::F5) {
+      m_digger.key (k, down);
+      return;
+    }
     if (!down) {
       m_held.erase (k);
       return;
@@ -1565,8 +1613,13 @@ namespace moppe::garden {
       break;
     case Key::Mount:
       if (m_view.on_foot ()) {
-        if (auto t = m_person.nearby ())
+        if (m_digger.approaching ())
+          cancel ();
+        else if (auto t = m_person.nearby ())
           act (A::use_fixture, t->id ());
+        else if (m_digger.available (m_view, m_inspect, m_person) &&
+                 m_digger.nearby (m_person))
+          act (A::digger);
         else if (!m_view.water)
           act (A::water);
       }
@@ -1604,7 +1657,9 @@ namespace moppe::garden {
       say (m_view.gardener ? "Gardener" : "Hiker");
       break;
     case Key::Escape:
-      if (m_view.help)
+      if (m_digger.approaching ())
+        cancel ();
+      else if (m_view.help)
         m_view.help = false;
       else if (m_view.mode == Mode::scan)
         act (A::orbit);
@@ -1773,6 +1828,12 @@ namespace moppe::garden {
     return answer;
   }
 
+  bool Garden::digger_hit () const {
+    return m_digger.available (m_view, m_inspect, m_person) &&
+           m_digger.hit (
+             camera (), m_x, m_y, m_world, m_proposals, camera_visibility ());
+  }
+
   void Garden::hover () {
     m_inspect.fixture.clear ();
     if (m_inspect.menu) {
@@ -1798,6 +1859,8 @@ namespace moppe::garden {
         m_inspect.fixture = std::string (t->label ());
         return;
       }
+    if (digger_hit ())
+      m_inspect.fixture = "Click to ride the digger";
     m_inspect.at = pick ();
   }
 
@@ -1957,6 +2020,8 @@ namespace moppe::garden {
         act (Action::use_fixture, target->id ());
         return;
       }
+      if (digger_hit ())
+        return act (Action::digger);
     }
     m_inspect.pinned = false;
     hover ();
@@ -1990,6 +2055,20 @@ namespace moppe::garden {
   void Garden::pointer_button (Mouse b, bool down, points_t x, points_t y) {
     m_x = points_value (x);
     m_y = points_value (y);
+    if (m_digger.mounted ()) {
+      if (down) {
+        m_inspect.pulse_until = m_view.elapsed + .42f * u::s;
+        if (auto hit = m_view.hud ? m_panel.button (m_x, m_y) : std::nullopt) {
+          if (b == Mouse::Primary && hit->action == Action::digger)
+            m_digger.leave ();
+          if (b == Mouse::Primary && hit->action == Action::digger_lever)
+            m_digger.lever (game::SandLever (hit->argument));
+          return;
+        }
+        m_digger.pointer (camera (), m_x, m_y);
+      }
+      return m_digger.button (b, down);
+    }
     if (down) {
       finish_name (true);
       m_inspect.pulse_until = m_view.elapsed + .42f * u::s;
@@ -2058,6 +2137,11 @@ namespace moppe::garden {
     }
     m_x = points_value (x);
     m_y = points_value (y);
+    if (m_digger.mounted ()) {
+      if (!m_view.hud || !m_panel.button (m_x, m_y))
+        m_digger.pointer (camera (), m_x, m_y);
+      return;
+    }
     if (m_down && m_button) {
       auto type = m_button->action;
       if (type == Action::date || type == Action::time ||
@@ -2106,6 +2190,8 @@ namespace moppe::garden {
     m_y = points_value (y);
     if (m_menu.visible ())
       return;
+    if (m_digger.mounted ())
+      return m_digger.scroll (d);
     float delta = std::clamp (d.numerical_value_in (one), -6.f, 6.f);
     auto old = camera ();
     m_view.zoom (delta);

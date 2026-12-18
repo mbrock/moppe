@@ -4,6 +4,7 @@
 #include <moppe/environment.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/model_mesh.hh>
+#include <moppe/game/sand_controls.hh>
 #include <moppe/game/traffic.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/profile.hh>
@@ -322,11 +323,33 @@ namespace moppe {
       m_point.mouse_time = m_point.age;
       if (m_ready && logic ().m_sand.active) {
         const auto primary = button == platform::PointerButton::Primary;
+        auto& play = logic ().m_sand;
+        const sand::Controls controls (m_renderer);
         if (primary && down && sand_exit (x, y)) {
           focus_sand (false);
+        } else if (primary && down && controls.change (x, y)) {
+          sand::change_tool (play);
+          focus_sand (true);
         } else if (primary || button == platform::PointerButton::Secondary) {
+          if (primary && play.digger.riding) {
+            // A press on a lever stays captured until release, even if
+            // the finger slides off it. Dragging sand ignores the strip.
+            if (down) {
+              m_point.tap_x = x;
+              m_point.tap_y = y;
+            }
+            const auto lever = controls.lever (m_point.tap_x, m_point.tap_y);
+            if (!down)
+              m_point.tap_x = m_point.tap_y = {};
+            if (lever) {
+              sand::drive (play, *lever, down);
+              return;
+            }
+            if (!down && !play.primary)
+              return;
+          }
           sand_pointer (x, y);
-          sand::button (logic ().m_sand, primary, down);
+          sand::button (play, primary, down);
         }
         return;
       }
@@ -1112,6 +1135,21 @@ namespace moppe {
       }
 
       if (logic ().m_sand.active && k != Key::Screenshot && k != Key::Record) {
+        auto& play = logic ().m_sand;
+        if ((k == Key::Mount && !play.digger.riding) || k == Key::Tab) {
+          if (down) {
+            sand::change_tool (play);
+            focus_sand (true);
+          }
+          return;
+        }
+        if (play.digger.riding) {
+          if (const auto lever = sand::lever_key (k))
+            sand::drive (play, *lever, down);
+          else if (down && (k == Key::Escape || k == Key::Mount || k == Key::E))
+            focus_sand (false);
+          return;
+        }
         if (!down)
           return;
         const auto walk = k == Key::W || k == Key::A || k == Key::S ||

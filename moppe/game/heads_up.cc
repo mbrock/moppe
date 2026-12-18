@@ -125,6 +125,9 @@ namespace moppe::game {
       case Verb::steam_stones:
         return same ("Steam the stones");
       case Verb::visit_riga:
+        if (a.activity == RigaAction::sand && !a.object)
+          return { "Click sand to scoop   ·   F to ride the digger",
+                   "Click the sand or the digger" };
         return same (riga::label (logic.m_riga, a, logic.m_total_time));
       case Verb::lie_down:
         return { "Lie down", "The hammock" };
@@ -668,6 +671,9 @@ namespace moppe::game {
       case Verb::visit_riga:
         if (w.session.logic ().m_camp.resting)
           add_offer (Button::use, "Stand up");
+        else if (a.activity == RigaAction::sand && a.button &&
+                 state.prompt_key != a.button)
+          add_offer (*a.button, worded (a, w).first, a);
         else if (a.activity == RigaAction::irrigate && a.button &&
                  state.prompt_key != a.button)
           add_offer (

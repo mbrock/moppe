@@ -419,6 +419,17 @@ build, test, and change the code; read this when working on a feature.
     when the rim turns mint green. Drag the bucket to carry it. Hold the
     right mouse button to tip either tool and scroll to adjust its height.
     Click **Leave** or press `Esc` to step away.
+  - Click the yellow digger or press `F` beside the sandbox to ride it.
+    Point the gold ring at sand. Press and drag to a new spot, then
+    release to tip the scoop over the mint ring. A quick click lifts
+    a load and another click drops it. The on-screen buttons work too.
+    Use the arrow keys or `WASD` to swing and lift the arm, `Space` to
+    dig or tip, and `R` to drop. The wheel adjusts lift. Click **Hand
+    tools** or press `Tab` to switch to the spoon and pail on the same
+    patch. The holes and piles stay put when you leave with `F` or
+    `Esc`. Record a ride with `tools/record digger.mp4 kalna-digger --audio`.
+    To start on foot beside it, use `MOPPE_WALK=kalna-digger` and
+    `MOPPE_WALK_START_ONLY=1`.
   - Press `E` at the slide's upper landing, a seat, a door or the
     wheelbarrow handles. Walk into the container or greenhouse.
     Roll the wheelbarrow with `W` and `S`, steer with `A` and `D` and

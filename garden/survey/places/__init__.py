@@ -27,5 +27,9 @@ def places(site):
     for name in names:
         yard.rng = np.random.default_rng(list(STUDIES).index(name)+327)
         STUDIES[name].build(yard)
+    # Old playhouse bakes already contain a static digger. The marker
+    # enables the moving substitute only on rebaked sites.
+    if 'playhouse' in names:
+        names = [*names, 'digger']
     yard.write(site.out, names)
     pack.texture(site.out/'places.rgb', atlas())

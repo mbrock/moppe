@@ -389,6 +389,7 @@ namespace moppe::game {
       follow_point (input, dt, around, nearby.all ());
     }
     step_sauna (input, dt);
+    const bool playing_sand = logic ().m_sand.active;
     const bool was_holding_hose = logic ().m_fire_hose;
     if (was_holding_hose && logic ().m_doing == Doing::on_foot ())
       session ().walker ().tether (
@@ -404,6 +405,8 @@ namespace moppe::game {
                             generated_world ().water_view (),
                             nearby.visitors (),
                             &around);
+    if (!playing_sand && logic ().m_sand.active)
+      focus_sand (true);
     if (const auto& plot = m_places.riga.kalna) {
       yard::follow (session (), floor, *plot);
       m_places.riga_walk.sync (m_trunk_field,

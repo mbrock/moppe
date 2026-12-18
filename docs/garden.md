@@ -390,7 +390,15 @@ changing the game or overwriting a saved planting scheme.
   entrance. The two editable beds retain their saved planting positions.
 - `playhouse` replaces the little red cabin, decking, slide and sand.
   Look under the deck for the buttoned sofa and the yellow seat.
-  The digger, shovels and red horse are visual details.
+  In a newly compiled survey, walk over in **Garden** or **Eye level**
+  and click the yellow digger or press **F** beside the saddle. Drag from
+  one patch of sand to another and release to pour. For shorter moves,
+  click once to scoop, then click where you want the pile.
+  The large arrow buttons turn and lift the arm. You can also use
+  **A / D** to turn, **W / S** or the wheel to lift and lower,
+  **Space** to scoop and **R** to pour. Press **F** or **Esc** to get off.
+  The sand keeps its shape until you close the study. Digging leaves
+  saved garden layouts unchanged.
 - `slabs` fits four stacks of cast concrete around the western ladder.
   Their edges and the tank come from the registered phone scan. A newer
   view shows the two separate red seats and a planting box. The desk

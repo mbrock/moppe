@@ -3,6 +3,7 @@
 #include <moppe/game/irrigation_audio.hh>
 #include <moppe/game/riga_play.hh>
 #include <moppe/game/riga_sites.hh>
+#include <moppe/game/sand_play.hh>
 #include <moppe/game/sauna_ladder.hh>
 #include <moppe/gfx/signal.hh>
 
@@ -109,12 +110,7 @@ namespace moppe::game {
         cue.impact = full * (.37f * std::exp (-24.f * std::abs (t - .5f)) +
                              .67f * std::exp (-22.f * std::abs (t - 1.82f)));
       } else if (tray.active || !tray.falling.empty ()) {
-        cue.source = source (k->sand.at, 8.f * u::m);
-        if (!tray.falling.empty ())
-          cue.grains = full;
-        else if (tray.held == SandTool::spoon && !tray.lifted &&
-                 length (tray.target - tray.spoon.at) > .005f * u::m)
-          cue.grains = .61f * full;
+        sand::listen (scene, tray, source (k->sand.at, 8.f * u::m));
       }
     }
 

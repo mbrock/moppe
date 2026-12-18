@@ -1,5 +1,6 @@
 #include "scene.hh"
 
+#include "digger.hh"
 #include "levels.hh"
 #include "orchard.hh"
 #include "person.hh"
@@ -714,7 +715,8 @@ namespace moppe::garden {
                     const game::SkyReading& sky,
                     const Plan& design,
                     const Inspect& inspect,
-                    const Gardener& gardener) {
+                    const Gardener& gardener,
+                    const Digger& digger) {
     const bool scan = view.mode == Mode::scan;
     const bool photo =
       view.layer == Layer::aerial || view.layer == Layer::drone;
@@ -729,13 +731,15 @@ namespace moppe::garden {
     game::AvatarCustomization style;
     style.gardener = view.gardener;
     const game::figure::ScopedAvatar selected (&style);
-    const auto actor = gardener.pose ();
+    auto actor = gardener.pose ();
     const auto month =
       unsigned (std::chrono::year_month_day (view.day).month ());
     const Palette palette (view.day);
     const bool flowering = month >= 5 && month <= 9 && view.visibility.foliage;
     game::AvatarSkeleton body;
-    if (person) {
+    if (digger.mounted ())
+      digger.pose (gardener, view.elapsed, actor, body);
+    else if (person) {
       auto local = game::local_walker (actor, actor.position);
       body = game::pose_on_ground (local,
                                    view.elapsed,
@@ -774,6 +778,7 @@ namespace moppe::garden {
       m_water.clear (frame.eye);
       game::irrigation::draw (
         m_water, gardener.water (), s.yard.water, frame.eye, {}, casting);
+      digger.draw (r, m_water, casting);
       if (!m_water.empty ())
         r.draw_list (m_water);
       const bool stems =
@@ -897,9 +902,13 @@ namespace moppe::garden {
             draw (m_blossom);
         }
         solids (false);
+        // The seat becomes the pose origin before the walker climbs on.
+        // Check the moving head so Eye level starts outside the hat.
         const auto eye =
-          moved (actor.position, displacement ({}, 1.34f * u::m, {}));
-        if (person && view.mode != Mode::walk &&
+          moved (actor.position,
+                 digger.mounted () ? body.head - position_t {}
+                                   : displacement ({}, 1.34f * u::m, {}));
+        if (person && (view.mode != Mode::walk || digger.mounted ()) &&
             (eye - frame.eye).magnitude () > .61f * u::m) {
           m_actor.clear ();
           const game::figure::ScopedStream stream (r, 0, view.elapsed);

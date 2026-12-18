@@ -345,6 +345,7 @@ namespace moppe::test {
     for (auto door : { yard::store, yard::tunnel, yard::toilet })
       MOPPE_CHECK (includes (RigaAction::open, door));
     MOPPE_CHECK (includes (RigaAction::sand));
+    MOPPE_CHECK (includes (RigaAction::sand, 1));
     MOPPE_CHECK (includes (RigaAction::slide));
     MOPPE_CHECK (!includes (RigaAction::lift));
     for (const auto& [stance, expected] : offered) {
@@ -368,6 +369,19 @@ namespace moppe::test {
     const auto depth = v.logic.m_sand.depth;
     leave_visit (v.session);
     MOPPE_CHECK (!v.logic.m_sand.active && v.logic.m_sand.depth == depth);
+  }
+
+  MOPPE_TEST (riga_mount_the_digger_beside_the_sand_and_leave) {
+    RigaVisit v;
+    const auto tray = sand::frame (*v.sites.kalna);
+    v.stand (tray, Vec3 (0, 0, 1.32f));
+    const auto ride = v.offered (Button::mount);
+    MOPPE_CHECK (ride && ride->activity == RigaAction::sand && ride->object);
+    v.press (Button::mount);
+    MOPPE_CHECK (v.logic.m_sand.active && v.logic.m_sand.digger.riding);
+    v.tick (20);
+    leave_visit (v.session);
+    MOPPE_CHECK (!v.logic.m_sand.active && !v.logic.m_sand.digger.riding);
   }
 
   MOPPE_TEST (riga_six_seats_get_up_beside_the_right_furniture) {

@@ -3,6 +3,7 @@
 #include "view.hh"
 
 namespace moppe::garden {
+  class Digger;
   class Gardener;
   DisplayColor sun_colour (hours_t);
   DisplayColor change_colour (hours_t);
@@ -26,7 +27,8 @@ namespace moppe::garden {
                const game::SkyReading&,
                const Plan&,
                const Inspect&,
-               const Gardener&);
+               const Gardener&,
+               const Digger&);
 
   private:
     // Destruction order keeps textures alive through the meshes using them.

@@ -3,6 +3,7 @@
 #include <moppe/game/camp_tube.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/riga_sites.hh>
+#include <moppe/game/sand_digger.hh>
 #include <moppe/game/sand_play_detail.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/terrain/torus.hh>
@@ -79,11 +80,15 @@ namespace moppe::game::sand {
           const auto n = unit_direction (
             normalized (displacement_value (displacement (nx, 2 * cell, nz))));
           const auto dug = std::clamp (
-            scalar_value ((initial[k] - y) / (.053f * m)), 0.f, 1.f);
+            scalar_value ((initial[k] - y) / (.040f * m)), 0.f, 1.f);
+          const auto piled = std::clamp (
+            scalar_value ((y - initial[k]) / (.052f * m)), 0.f, 1.f);
           const auto shade =
             (.914f + .144f * speck (k + 313u).numerical_value_in (one));
           const auto color = scale_display (
-            mix_display (sand_gold, wet, dug * blend_weight[one]),
+            mix_display (mix_display (sand_gold, wet, dug * blend_weight[one]),
+                         DisplayColor (.92f, .673f, .326f),
+                         piled * blend_weight[one]),
             contact (p, centre, y) * shade);
           verts.push_back (writer.pack (
             displacement (x, y, z), n, { color.red, color.green, color.blue }));
@@ -297,8 +302,9 @@ namespace moppe::game::sand {
       for (const auto& g : play.falling) {
         const auto centre = displacement (x_of (g.at), g.height, z_of (g.at));
         const auto volume = scalar_value (g.volume / (.0045f * litre));
-        dl.color (sand_gold);
-        fleck (dl, centre, (4.f + 5.5f * volume) * mm, i);
+        const auto digger = play.digger.riding || play.natural;
+        dl.color (digger && i % 3 == 0 ? wet : sand_gold);
+        fleck (dl, centre, ((digger ? 6.f : 4.f) + 5.5f * volume) * mm, i);
         const auto side = (i & 1 ? -1.f : 1.f);
         dl.color (i & 2 ? cream : wet);
         fleck (dl,
@@ -349,11 +355,12 @@ namespace moppe::game::sand {
   void draw (render::DrawList& dl,
              const SandPlay& p,
              const KalnaSite& k,
-             plan_extent_t period) {
+             plan_extent_t period,
+             bool casting) {
     auto tray = frame (k);
     tray.at = terrain::nearest_image (tray.at, dl.origin (), period);
     const auto distance = (tray.at - dl.origin ()).magnitude ();
-    if (distance > 72.f * u::m)
+    if (!p.natural && distance > 72.f * u::m)
       return;
     const auto saved = dl.state ();
     dl.push ();
@@ -362,20 +369,30 @@ namespace moppe::game::sand {
     dl.lit (true);
     dl.set_texture (nullptr);
     dl.state (render::DrawState {});
-    detail::bed (dl, p, distance < 9.f * u::m);
-    if (distance < 7.f * u::m)
-      detail::gravel (dl, p);
-    const auto hover = p.active ? detail::hover (p) : SandTool::none;
-    auto spoon = p.spoon, bucket = p.bucket;
-    if (p.depth.empty ())
-      detail::rest_tools (spoon, bucket, p);
-    detail::pail (dl,
-                  bucket,
-                  hover == SandTool::bucket ||
-                    (p.held == SandTool::spoon && detail::over_pail (p)));
-    detail::spoon (dl, spoon, hover == SandTool::spoon);
-    detail::grains (dl, p);
-    detail::cursor (dl, p);
+    if (p.natural) {
+      detail::ground_patch (dl, p, distance < 12.f * u::m);
+    } else {
+      detail::bed (dl, p, distance < 9.f * u::m);
+      if (!casting && distance < 7.f * u::m)
+        detail::gravel (dl, p);
+      const auto hover =
+        p.active && !p.digger.riding ? detail::hover (p) : SandTool::none;
+      auto spoon = p.spoon, bucket = p.bucket;
+      if (p.depth.empty ())
+        detail::rest_tools (spoon, bucket, p);
+      detail::pail (dl,
+                    bucket,
+                    hover == SandTool::bucket ||
+                      (p.held == SandTool::spoon && detail::over_pail (p)));
+      detail::spoon (dl, spoon, hover == SandTool::spoon);
+    }
+    if (!p.active || p.digger.riding)
+      detail::draw_digger (dl, p, casting);
+    if (!casting) {
+      detail::grains (dl, p);
+      if (!p.digger.riding)
+        detail::cursor (dl, p);
+    }
     dl.plain ();
     dl.state (saved);
     dl.pop ();

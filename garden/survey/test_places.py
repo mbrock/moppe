@@ -88,6 +88,8 @@ class Bake(unittest.TestCase):
             places(s)
             for place in s.config['places']:
                 self.assertIn(f'place {place}', (out/'places.txt').read_text())
+            self.assertIn('place digger', (out/'places.txt').read_text())
+            self.assertNotIn('digger', s.config['places'])
             self.assertIn('solid ', (out/'places.txt').read_text())
             with (out/'places.rgb').open('rb') as f:
                 w, h = np.fromfile(f, '<u4', 2)

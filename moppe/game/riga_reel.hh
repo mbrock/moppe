@@ -21,7 +21,8 @@ namespace moppe::game::riga::reel {
   inline bool selected (std::string_view script) {
     return script == "fukusima-play" || script == "kalna-play" ||
            script == "kalna-yard" || script == "kalna-sand" ||
-           script == "kalna-water" || script == "kalna-hose";
+           script == "kalna-digger" || script == "kalna-water" ||
+           script == "kalna-hose";
   }
 
   inline void stand (const ScriptStage& s,
@@ -65,9 +66,11 @@ namespace moppe::game::riga::reel {
         }
         return;
       }
-      if (script == "kalna-sand") {
+      if (script == "kalna-sand" || script == "kalna-digger") {
         const auto f = sand::frame (*sites.kalna);
         stand (s, f, displacement (Vec3 (0, 0, 1.33f)), -f.forward);
+        if (script == "kalna-digger")
+          return;
         const auto a =
           affordances (s.session, s.ground.surface (), &s.around).prompt ();
         if (!a || a->verb != Affordance::Verb::visit_riga ||
@@ -202,6 +205,73 @@ namespace moppe::game::riga::reel {
     }
     if (script == "kalna-hose")
       return input;
+    if (script == "kalna-digger") {
+      const auto& k = *s.places.riga.kalna;
+      const auto tray = sand::frame (k);
+      auto& p = s.session.logic ().m_sand;
+      using enum SandLever;
+      const auto lever = [&] (SandLever key, seconds_t start, seconds_t stop) {
+        sand::drive (p, key, now >= start && now < stop);
+      };
+      // Start on foot, mount using the normal context offer and lift
+      // the first load with the keyboard. For the other two scoops use
+      // the same press, aim and release gestures as the mouse.
+      press (1.55f * u::s, RigaAction::sand, Button::mount);
+      lever (scoop, 2.12f * u::s, 2.46f * u::s);
+      lever (right, 3.63f * u::s, 4.12f * u::s);
+      lever (dump, 4.47f * u::s, 4.84f * u::s);
+      const auto drag = [&] (seconds_t start, displacement_t from) {
+        const auto elapsed = now - start;
+        if (elapsed < -.36f * u::s || elapsed > 1.84f * u::s)
+          return;
+        const auto to = displacement (Vec3 (.08f, .14f, -.44f));
+        const auto t =
+          std::clamp ((seconds_value (elapsed) - .59f) / .95f, 0.f, 1.f);
+        sand::aim (
+          p, tray.world (from + (to - from) * (t * t * (3.f - 2.f * t))), k);
+        if (tap (start))
+          sand::button (p, true, true);
+        if (tap (start + 1.68f * u::s))
+          sand::button (p, true, false);
+      };
+      drag (6.59f * u::s, displacement (Vec3 (.02f, .14f, .29f)));
+      drag (10.51f * u::s, displacement (Vec3 (.08f, .14f, .16f)));
+      if (tap (14.38f * u::s)) {
+        if (!p.digger.riding || p.digger.tipped < .001f * u::m * u::m * u::m ||
+            !p.falling.empty ())
+          throw std::runtime_error (
+            "Digger failed to lift and empty its bucket");
+        sand::end (p);
+      }
+
+      // Keep the entire stroke in view on the first scoop. At the
+      // second tip get close to the teeth. End high over the new pile.
+      if (now < 1.55f * u::s)
+        shot (tray,
+              {},
+              1.55f * u::s,
+              displacement (Vec3 (2.73f, 2.22f, 1.61f)),
+              displacement (Vec3 (2.27f, 1.67f, .94f)),
+              displacement (Vec3 (-.14f, .61f, .31f)),
+              46.f * u::deg);
+      else if (now >= 7.95f * u::s && now < 10.1f * u::s)
+        shot (tray,
+              7.95f * u::s,
+              2.15f * u::s,
+              displacement (Vec3 (1.26f, .87f, .55f)),
+              displacement (Vec3 (.81f, 1.02f, .76f)),
+              displacement (Vec3 (-.114f, .423f, -.36f)),
+              38.f * u::deg);
+      else if (now >= 12.64f * u::s)
+        shot (tray,
+              12.64f * u::s,
+              3.36f * u::s,
+              displacement (Vec3 (.17f, 1.62f, .38f)),
+              displacement (Vec3 (1.16f, 3.62f, 1.96f)),
+              displacement (Vec3 (-.091f, .12f, .018f)),
+              46.f * u::deg);
+      return input;
+    }
     if (script == "kalna-yard") {
       const auto& k = *s.places.riga.kalna;
       const auto store = yard::room (k, yard::store);
