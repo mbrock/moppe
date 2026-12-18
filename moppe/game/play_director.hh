@@ -4,6 +4,7 @@
 #include <memory>
 
 namespace moppe::game {
+  struct Doing;
   struct InputFrame;
 
   // What can claim the next step. None of these facts owns borrowed
@@ -52,7 +53,7 @@ namespace moppe::game {
     bool hang_on_foot = false;
     bool postcard = false;
     bool guiding = false;
-    static bool manual_control (const InputFrame& input, bool foot);
+    static bool manual_control (const InputFrame& input, Doing mode);
     bool operator== (const SteeringState&) const = default;
   };
 

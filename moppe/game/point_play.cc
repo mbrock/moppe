@@ -1533,7 +1533,7 @@ namespace moppe::game {
       cruise_reel (dt);
     const auto& wheel = m_heads_up.wheel;
     const bool foot = logic ().m_doing == Doing::on_foot ();
-    const bool manual = SteeringState::manual_control (input, foot);
+    const bool manual = SteeringState::manual_control (input, logic ().m_doing);
     // A rider taking over must also release the sign's brake this tick.
     if (wheel.sheet ())
       keep_sheet (Interaction::Controls { .riding = !foot, .manual = manual });

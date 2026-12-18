@@ -1,3 +1,4 @@
+#include <moppe/game/doing.hh>
 #include <moppe/game/input_frame_adapter.hh>
 #include <moppe/game/play_director.hh>
 #include <tests/test.hh>
@@ -71,7 +72,8 @@ namespace moppe::game::test {
       const auto input = controls.take_frame (.01f * u::s);
       MOPPE_CHECK (input.look_yaw != radians_t {});
       return director.guidance (
-        { .manual = SteeringState::manual_control (input, foot),
+        { .manual = SteeringState::manual_control (
+            input, foot ? Doing::on_foot () : Doing::driving (Machine::bike)),
           .hang_on_foot = foot && input.hang_hammock,
           .guiding = true });
     };
@@ -89,6 +91,24 @@ namespace moppe::game::test {
     controls.key (Key::B, true);
     MOPPE_CHECK (guidance (true) == Guidance::cancel);
     MOPPE_CHECK (guidance (true) == Guidance::keep);
+  }
+
+  MOPPE_TEST (the_pump_and_beacons_leave_the_truck_parked) {
+    using platform::Key;
+    InputFrameAdapter controls;
+    const auto truck = Doing::driving (Machine::fire_truck);
+    const auto bike = Doing::driving (Machine::bike);
+    for (const auto key : { Key::E, Key::R }) {
+      controls.key (key, true);
+      const auto down = controls.take_frame (.01f * u::s);
+      MOPPE_CHECK (!SteeringState::manual_control (down, truck));
+      MOPPE_CHECK (SteeringState::manual_control (down, bike));
+      controls.key (key, false);
+    }
+    InputFrame input;
+    input.use = true;
+    input.drive = 1.f * control_signal[one];
+    MOPPE_CHECK (SteeringState::manual_control (input, truck));
   }
 
   MOPPE_TEST (point_guidance_matches_every_route_cancellation_case) {

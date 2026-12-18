@@ -1,3 +1,4 @@
+#include <moppe/game/doing.hh>
 #include <moppe/game/input_frame.hh>
 #include <moppe/game/play_director.hh>
 #include <moppe/runtime/decision.hh>
@@ -129,13 +130,16 @@ namespace moppe::game {
     return r.plan;
   }
 
-  bool SteeringState::manual_control (const InputFrame& input, bool foot) {
-    // Shift pans on foot but brakes in the saddle. Looking never steers.
+  bool SteeringState::manual_control (const InputFrame& input, Doing mode) {
+    // Operating the pump and beacons must not release the parking brake
+    // or interrupt the drive. The same buttons can steer other machines.
+    const bool pump = mode == Doing::driving (Machine::fire_truck);
+    const bool riding = mode != Doing::on_foot ();
     return input.turn != control_signal_t {} ||
            input.drive != control_signal_t {} || input.toggle_mount ||
-           input.toggle_pogo || input.use ||
-           (!foot && (input.run || input.lean_back ||
-                      input.boost > .1f * proportion[one]));
+           input.toggle_pogo || (input.use && !pump) ||
+           (riding && (input.run || (input.lean_back && !pump) ||
+                       input.boost > .1f * proportion[one]));
   }
 
   Guidance PlayDirector::guidance (const SteeringState& state) const {
