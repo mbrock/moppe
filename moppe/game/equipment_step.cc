@@ -212,7 +212,7 @@ namespace moppe::game {
           const auto& truck = session.fire_truck ();
           target_yaw = -yaw_between (truck.forward (), *session.orbit);
           const auto tip = fire_truck_nozzle_pose (truck_pose, truck_equip);
-          float best = .94f;
+          magnitude_t best = .94f * one;
           for (const auto& tree : systems.wildfire.trees ()) {
             if (tree.intensity <= .02f * proportion[one] ||
                 session.subject_speed_kmh () > 8.f * u::km / u::h)
@@ -226,7 +226,8 @@ namespace moppe::game {
             const auto flat = at_height (plan (root), y_of (truck.position ()));
             const auto alignment =
               dot (direction_value (*session.orbit),
-                   direction_value (direction_of (flat - truck.position ())));
+                   direction_value (direction_of (flat - truck.position ()))) *
+              one;
             if (alignment <= best)
               continue;
             best = alignment;

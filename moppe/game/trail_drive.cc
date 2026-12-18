@@ -670,8 +670,9 @@ namespace moppe::game {
     input.run = input.run || fast || running;
     // Round a bend at a shorter stride. Turn on the spot only when
     // the cursor is well off to one side or behind us.
-    const float turn = std::abs (radians_value (angle));
-    input.drive = (1.f - smoothstep (.25f, 1.15f, turn)) * control_signal[one];
+    const radians_t turn = abs (angle);
+    input.drive = (1.f - smoothstep (.25f, 1.15f, radians_value (turn))) *
+                  control_signal[one];
   }
 
   std::optional<speed_t> traffic_limit (std::span<const MachineBody> others,

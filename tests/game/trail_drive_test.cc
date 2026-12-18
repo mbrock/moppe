@@ -318,26 +318,26 @@ MOPPE_TEST (a_held_road_click_only_changes_its_mind_on_a_real_drag) {
 MOPPE_TEST (holding_and_sweeping_the_pointer_can_run_then_walk) {
   game::RidePull pull;
   const auto stride =
-    [&] (float metres, bool shift = false, bool fast = false) {
+    [&] (meters_t range, bool shift = false, bool fast = false) {
       game::InputFrame input { .run = shift };
-      pull.walk (input, metres * u::m, {}, fast);
+      pull.walk (input, range, {}, fast);
       MOPPE_CHECK (input.drive == 1.f * control_signal[one]);
       return input.run;
     };
   pull.press ({}, {});
   pull.update ({}, {}, false, .22f * u::s);
-  MOPPE_CHECK (!stride (12));
-  MOPPE_CHECK (stride (2, true));
+  MOPPE_CHECK (!stride (12.f * u::m));
+  MOPPE_CHECK (stride (2.f * u::m, true));
   pull.update ({}, {}, false, .15f * u::s);
-  MOPPE_CHECK (stride (8));
-  MOPPE_CHECK (stride (4));
-  MOPPE_CHECK (!stride (2));
-  MOPPE_CHECK (!stride (4));
-  MOPPE_CHECK (stride (8));
+  MOPPE_CHECK (stride (8.f * u::m));
+  MOPPE_CHECK (stride (4.f * u::m));
+  MOPPE_CHECK (!stride (2.f * u::m));
+  MOPPE_CHECK (!stride (4.f * u::m));
+  MOPPE_CHECK (stride (8.f * u::m));
   pull.release ();
-  MOPPE_CHECK (!stride (8));
-  MOPPE_CHECK (stride (8, true));
-  MOPPE_CHECK (stride (8, false, true));
+  MOPPE_CHECK (!stride (8.f * u::m));
+  MOPPE_CHECK (stride (8.f * u::m, true));
+  MOPPE_CHECK (stride (8.f * u::m, false, true));
 }
 
 MOPPE_TEST (a_drag_behind_the_hiker_keeps_turning_the_same_way) {
@@ -1276,13 +1276,13 @@ MOPPE_TEST (a_tender_leaving_the_garage_clears_the_slab_but_not_its_walls) {
   yard.trunks.append_boxes (boxes);
   const auto start = position (Vec3 (32, 10.06f, 32.5f));
   yard.trunks.focus (start);
-  const auto clear = [&] (float x, float z) {
+  const auto clear = [&] (plan_position_t stop) {
     return pointing_detail::clear (ground,
                                    start,
-                                   ground.on_ground (place (x, z)),
+                                   ground.on_ground (stop),
                                    1.55f * u::m,
                                    riding_grade (Machine::fire_truck));
   };
-  MOPPE_CHECK (clear (32, 44));
-  MOPPE_CHECK (!clear (42, 30));
+  MOPPE_CHECK (clear (place (32, 44)));
+  MOPPE_CHECK (!clear (place (42, 30)));
 }

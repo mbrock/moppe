@@ -622,31 +622,32 @@ MOPPE_TEST (a_bench_clock_only_accepts_holds_while_shown) {
   test::RecordingRenderer renderer;
   Hud hud;
   hud.load (renderer);
-  for (const auto w : { 360.f, 854.f }) {
+  for (const points_t w : { 360.f * u::pt, 854.f * u::pt }) {
     HudState state;
     state.frame_time = .1f * u::s;
     state.on_foot = state.resting = state.bench_clock = true;
     const auto draw = [&] {
       render::DrawList dl;
       render::TextList text;
-      hud.draw (dl, text, state, w * u::pt, 480.f * u::pt);
+      hud.draw (dl, text, state, w, 480.f * u::pt);
     };
     for (int i = 0; i < 10; ++i)
       draw ();
-    const auto hit = [&] (float x) {
-      auto h = hud.prompt_hit ((w / 2 + x) * u::pt, 384.f * u::pt);
+    const auto hit = [&] (points_t x) {
+      auto h = hud.prompt_hit (w / 2 + x, 384.f * u::pt);
       return h && h->bench_clock;
     };
-    MOPPE_CHECK (hit (-56.f) && hit (60.f) && !hit (126.f));
+    MOPPE_CHECK (hit (-56.f * u::pt) && hit (60.f * u::pt) &&
+                 !hit (126.f * u::pt));
     state.fast_clock = true;
     draw ();
-    MOPPE_CHECK (hit (0.f));
+    MOPPE_CHECK (hit (points_t {}));
     state.phone_open = true;
     draw ();
-    MOPPE_CHECK (!hit (0.f));
+    MOPPE_CHECK (!hit (points_t {}));
     state.phone_open = state.resting = state.bench_clock = false;
     draw ();
-    MOPPE_CHECK (!hit (-56.f));
+    MOPPE_CHECK (!hit (-56.f * u::pt));
   }
 }
 

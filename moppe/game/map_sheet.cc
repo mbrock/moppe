@@ -1727,18 +1727,19 @@ namespace moppe::game {
     if (kind == Mark::Kind::Wildfire) {
       // A white flame with an amber centre against the red incident disk.
       disc (dl, x, y + 1.2f * unit, 3.9f * unit);
-      const auto tongue = [&] (float a, float b, float tip, float height) {
-        dl.begin (render::Prim::Triangles);
-        vertex (dl, x + a * unit, y + 1.6f * unit);
-        vertex (dl, x + tip * unit, y - height * unit);
-        vertex (dl, x + b * unit, y + 1.6f * unit);
-        dl.end ();
-      };
-      tongue (-3.5f, 2.8f, -.7f, 5.7f);
-      tongue (-.8f, 3.8f, 3.8f, 3.1f);
+      const auto tongue =
+        [&] (points_t a, points_t b, points_t tip, points_t height) {
+          dl.begin (render::Prim::Triangles);
+          vertex (dl, x + a, y + 1.6f * unit);
+          vertex (dl, x + tip, y - height);
+          vertex (dl, x + b, y + 1.6f * unit);
+          dl.end ();
+        };
+      tongue (-3.5f * unit, 2.8f * unit, -.7f * unit, 5.7f * unit);
+      tongue (-.8f * unit, 3.8f * unit, 3.8f * unit, 3.1f * unit);
       set_ink (dl, DisplayColor (1.f, .61f, .06f), solid);
       disc (dl, x, y + 2.5f * unit, 1.97f * unit);
-      tongue (-1.8f, 1.7f, .4f, 1.25f);
+      tongue (-1.8f * unit, 1.7f * unit, .4f * unit, 1.25f * unit);
       return;
     }
     if (kind == Mark::Kind::Music) {

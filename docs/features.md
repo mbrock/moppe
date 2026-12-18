@@ -398,9 +398,14 @@ build, test, and change the code; read this when working on a feature.
     speed up the fire and watch the bench temperature rise. Press `T`
     to throw water on the stones once seated. Cold stones give little
     steam. Refill the bucket with the same button when empty.
+    In point mode, click the stones or the bucket to pour. Hold the
+    clock to pass time, then release it to return to normal speed.
+    Your basket waits by the door while you are in the hot room.
   - Press `E` at the DJ bus mixer to start or stop the music. Press
     `T` at the fire pit to light it or put it out. Use `E` to cook
-    once the fire is hot and you have food. Fill an empty canteen at
+    once the fire is hot and you have food. You can also click the pit
+    to light it and click again once hot to fry your catch, eggs or
+    mushrooms. Click the pan to turn the food and eat. Fill a canteen at
     the bar with `E` and drink with `R`.
   - Both sites have a hammock ready for use. Press `E` to lie down,
     rock with `A` and `D`, or hold `S` to slow the clock. Your own
@@ -1792,12 +1797,19 @@ build, test, and change the code; read this when working on a feature.
   four trees catch at first. The fire can spread to one more tree every
   12 seconds, up to 12 trees in all, including those already put out.
   Once the last flame goes out, at least one full day passes before
-  another fire can start. Skipping time never stacks up fires. Driving the fire
-  truck, hold `E` (or controller `A`) to fire the roof water cannon and aim
-  with the mouse: ballistic water packets arc with gravity, air drag, and wind
-  drift, breaking into foaming spray, glistening droplets, and billowing white
-  steam on impact to cool and extinguish burning trees. `MOPPE_DEMO=fire_truck`
-  stages a live firefighting scene ahead of the truck.
+  another fire can start. Skipping time never stacks up fires.
+  - Where possible the first outbreak is within range of a road the
+    truck can reach from its bay. In the fire truck, press `M`, click
+    the flame on the chart or atlas and choose **Drive to fire**. The
+    preview gives the drive and the remaining distance from the road.
+    The driver pulls out of the bay and stops on the road. Look toward
+    the fire with a right drag. Hold `E` (or controller `A`) to spray.
+    At low speed the monitor corrects its aim for a burning tree close
+    to your line of sight. The pump and lights leave the brake on.
+  - Ballistic water packets arc with gravity, air drag, and wind
+    drift, breaking into foaming spray, glistening droplets and white
+    steam on impact to extinguish burning trees. `MOPPE_DEMO=fire_truck`
+    stages a live firefighting scene ahead of the truck.
 - Garbage truck and timber truck (`moppe/game/work_trucks_render.cc`,
   `tools/figure/garbage_truck.py` and `tools/figure/timber_truck.py`, both
   on the lofted forward-control lorry of `tools/figure/lorry.py`, riding
