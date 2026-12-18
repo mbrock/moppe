@@ -152,6 +152,90 @@
                (min (min ,(tap -1.0 -1.0) ,(tap 1.0 -1.0))
                     (min ,(tap -1.0 1.0) ,(tap 1.0 1.0)))))))
 
+;;; One workgroup per contiguous run of the same mesh. Test each patch
+;;; against the opaque depth of THIS view. A shore on the far side of the
+;;; ridge often accounts for thousands of otherwise invisible patches.
+;;; The input boxes include dry vertices, the waves and the shore sink.
+(define-shader-function projected-reach (edge centre)
+  (abs (- (swizzle edge :xy) (* centre (swizzle edge :w)))))
+
+(define-shader-abstraction water-visible (box reach)
+  `(let* ((lo (swizzle ,box :z))
+          (hi (swizzle ,box :w))
+          (centre (vec3 (swizzle ,box :x) (* 0.5 (+ lo hi))
+                        (swizzle ,box :y)))
+          (p (* hzb-view (vec4 centre 1.0)))
+          (a (* hzb-view (vec4 (swizzle ,reach :x) 0.0 0.0 0.0)))
+          (b (* hzb-view (vec4 0.0 (* 0.5 (- hi lo)) 0.0 0.0)))
+          (c (* hzb-view (vec4 0.0 0.0 (swizzle ,reach :y) 0.0)))
+          (extent (+ (abs a) (abs b) (abs c)))
+          (near-w (- (swizzle p :w) (swizzle extent :w))))
+     ;; At NDC n, a clip-space offset (d,dw) moves the projected
+     ;; point by (d - n*dw)/(w + dw). Sum the absolute numerators
+     ;; over all three half-axes and divide by the nearest possible w.
+     (only-where (> near-w 0.5) (uint 1)
+       (let* ((n (/ (swizzle p :xy) (swizzle p :w)))
+              (span (+ (projected-reach a n) (projected-reach b n)
+                       (projected-reach c n)))
+              (uv (+ (vec2 0.5 0.5) (* n (vec2 0.5 -0.5))))
+              (pad (+ (* span (/ 0.5 near-w)) (vec2 0.001 0.001)))
+              (lower (clamp (- uv pad) (vec2 0.0 0.0) (vec2 1.0 1.0)))
+              (upper (clamp (+ uv pad) (vec2 0.0 0.0) (vec2 1.0 1.0)))
+              (closest (/ (+ (swizzle p :z) (swizzle extent :z)) near-w))
+              ;; A wide strip along the horizon can be only a few
+              ;; pixels high. Probe two levels finer than tree crowns.
+              (farthest (hzb-farthest (swizzle lower :x) (swizzle upper :x)
+                                       (swizzle lower :y) (swizzle upper :y)
+                                       hzb 3.0)))
+         (if (< closest (* 0.992 farthest)) (uint 0) (uint 1))))))
+
+(define-shader water-cull-compute
+    (:stage :compute
+     :workgroup-size (64 1 1)
+     :inputs ((invocation :uvec3 :built-in :global-invocation-id)
+              (local :uint :built-in :local-invocation-index))
+     :shared ((seen :uint 64))
+     :resources ((hzb-info :uniform-block :binding 0 :members #.*hzb-cull*)
+                 (hzb :storage-buffer :binding 1 :element :float)
+                 (batches :storage-buffer :binding 2 :element :vec4)
+                 (bounds :storage-buffer :binding 3 :element :vec4)
+                 (patches :storage-buffer :binding 4 :element :vec4)
+                 (visible :storage-buffer :binding 5 :element :vec4
+                          :access :read-write)
+                 (arguments :storage-buffer :binding 6 :element :uint
+                            :access :read-write)))
+  (let* ((group (/ (swizzle invocation :x) (uint 64)))
+         (at (* group (uint 2)))
+         (batch (buffer-element batches at))
+         (reach (swizzle (buffer-element batches (+ at (uint 1))) :xy))
+         (start (uint (swizzle batch :x)))
+         (count (uint (swizzle batch :y)))
+         (i (+ start local))
+         (keep (if (< local count)
+                   (let* ((box (buffer-element bounds i)))
+                     (water-visible box reach))
+                   (uint 0))))
+    ;; Stable compaction matters at overlapping translucent edges.
+    ;; Keep firstInstance zero so every backend can consume the draw.
+    (set-shared-element seen local keep)
+    (workgroup-barrier)
+    (when (or (> keep (uint 0)) (= local (- count (uint 1))))
+      (let* ((slot (counted-fold (j local n (uint 0))
+                     (+ n (shared-element seen j)))))
+        (when (> keep (uint 0))
+          (set-buffer-element visible (+ start slot)
+                              (buffer-element patches i)))
+        (when (= local (- count (uint 1)))
+          (let* ((arg (* group (uint 5))))
+            (set-buffer-element arguments arg (uint (swizzle batch :z)))
+            (set-buffer-element arguments (+ arg (uint 1)) (+ slot keep))
+            (set-buffer-element arguments (+ arg (uint 2)) (uint 0))
+            (set-buffer-element arguments (+ arg (uint 3)) (uint 0))
+            (set-buffer-element arguments (+ arg (uint 4)) (uint 0))))))))
+
+(define-shader-program water-cull
+  :compute water-cull-compute)
+
 (define-shader water-vertex
     (:stage :vertex
      :inputs ((vertex-index :uint :built-in :vertex-index)
@@ -174,7 +258,8 @@
                  (water-levels :texture-2d :binding 11)))
   (let* ((row-length (uint (swizzle placement :w)))
          (stride (swizzle placement :z))
-         (patch (buffer-element patches instance-index))
+         (patch (buffer-element patches (+ (uint (swizzle placement :x))
+                                           instance-index)))
          (grid (+ (swizzle patch :xy)
                   (* (vec2 (float (mod vertex-index row-length))
                            (float (/ vertex-index row-length)))

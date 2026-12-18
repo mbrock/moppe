@@ -182,10 +182,23 @@ Granite joints use the same coordinates for broad staining in the cache
 and narrow bevels on screen. None of this changes the collision surface.
 Both meshes use the same filtered patches when the camera pulls back.
 
-Water is designed afresh rather than ported from the old renderer.
-`draw_ocean` first copies the opaque scene's colour and depth out
-(`scene-copy`, closing and resuming the scene pass around it), then draws
-wet 32-cell patches at the terrain's LOD, instanced in traversal order.
+`draw_ocean` copies the opaque scene's colour and depth out (`scene-copy`).
+During that same break in the scene pass, `prepare_opaque_depth` builds
+the reversed-Z depth pyramid once. Water can query it immediately. Forest
+and boulder visibility use it on the next frame as before.
+
+On upload, `sheet_ranges` bounds each 32-cell patch including shared
+corners, dry ground and the coarse shore clamp across adjacent patches.
+The draw adds room for wave displacement and dry-corner sinking. The
+`water-cull` workgroup projects up to 64 of these boxes in the current
+jittered view. It keeps near-plane crossings and rejects a patch only if
+even its closest possible point is behind **every** covered depth cell.
+The group compacts instances in traversal order for blending, emitting
+one indexed indirect draw per run of the same mesh. Missing bounds,
+`MOPPE_NO_HZB=1`, or exceeding the working set of 32,768 instances or
+4,096 runs selects direct drawing for the whole view. Both paths use
+identical meshes at the terrain's LOD.
+
 The `water` program lifts each vertex to
 the water sheet (RG32F on the terrain grid: the surface and the swell's
 amplitude) and dry vertices sunk below the ground so the depth test drops

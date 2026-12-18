@@ -4,10 +4,13 @@
 #include <moppe/render/viewport.hh>
 #include <moppe/renderer/core/frustum.hh>
 #include <moppe/renderer/core/mesh_bounds.hh>
+#include <moppe/renderer/world/water_bounds.hh>
 
 #include <tests/test.hh>
 
+#include <array>
 #include <limits>
+#include <vector>
 
 namespace {
   using moppe::render::fit_viewport;
@@ -83,6 +86,43 @@ MOPPE_TEST (a_plan_frustum_admits_a_patch_at_any_screen_visible_height) {
           MOPPE_CHECK (frustum.admits (pt[0] * m, pt[2] * m, {}, {}));
         }
     }
+}
+
+MOPPE_TEST (water_bounds_include_shared_edges_and_the_coarse_shore_clamp) {
+  using namespace moppe;
+  using namespace nhal::world;
+  constexpr int side = render::terrain_patch_cells;
+  constexpr int width = 4 * side, height = 3 * side;
+  std::vector<SheetTexel> sheet (width * height, { 10.f, 0.f });
+  sheet[0] = { 34.f, 0.f };
+  sheet[width * side + side + 1] = { 19.f, 1.f };
+  // A corner on the east edge of the first patch can be lowered
+  // to a wet sample eight cells beyond it by coarse-shore-level.
+  sheet[width * 7 + side + 8] = { -15.f, 0.f };
+  const auto ranges = sheet_ranges (sheet, width, height);
+  MOPPE_CHECK (ranges.size () == 12);
+  for (int i = 0; i < 12; ++i) {
+    const bool seam = i == 0 || i == 3 || i == 8 || i == 11;
+    const bool shared = i == 1 || i == 5;
+    const auto top = (seam ? 34.f : shared ? 19.f : 10.f) * u::m;
+    const auto bottom = (i % 4 == 3 ? 10.f : -15.f) * u::m;
+    MOPPE_CHECK (ranges[i].high == terrain::surface_elevation_point (top));
+    MOPPE_CHECK (ranges[i].low == terrain::surface_elevation_point (bottom));
+  }
+}
+
+MOPPE_TEST (unknown_water_extents_preserve_direct_drawing) {
+  using namespace moppe;
+  using namespace nhal::world;
+  constexpr int side = render::terrain_patch_cells;
+  std::array<SheetTexel, side * side> sheet {};
+  MOPPE_CHECK (sheet_ranges (sheet, side, side).size () == 1);
+  MOPPE_CHECK (sheet_ranges (sheet, side / 2, side * 2).empty ());
+  MOPPE_CHECK (sheet_ranges (sheet, side, side * 2).empty ());
+  sheet.back ()[1] = 1.01f;
+  MOPPE_CHECK (sheet_ranges (sheet, side, side).empty ());
+  sheet.back () = { std::numeric_limits<float>::quiet_NaN (), 0 };
+  MOPPE_CHECK (sheet_ranges (sheet, side, side).empty ());
 }
 
 MOPPE_TEST (the_point_grid_follows_display_moves_and_not_a_scene_scale) {

@@ -275,6 +275,7 @@ namespace moppe::nhal::core {
     m_scene_height = scene_height;
     m_params = params;
     m_phase = Phase::ready;
+    m_hzb.current = false;
     const Mat4 view_proj = params.proj * params.view;
     const Mat4 view_proj_rel = params.proj * params.relative_view ();
     // A restarted history restarts the jitter sequence too, so a frame's
@@ -470,7 +471,7 @@ namespace moppe::nhal::core {
       m_phase = Phase::paused;
     }
 
-    build_hzb ();
+    prepare_opaque_depth ();
     m_phase = Phase::closed;
   }
 
@@ -793,6 +794,14 @@ namespace moppe::nhal::core {
       return v && std::string_view (v) == "1";
     }();
     return !disabled;
+  }
+
+  bool FrameContext::prepare_opaque_depth () {
+    if (!m_hzb.current) {
+      build_hzb ();
+      m_hzb.current = m_hzb.valid;
+    }
+    return m_hzb.current;
   }
 
   void FrameContext::build_hzb () {

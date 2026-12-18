@@ -21,6 +21,9 @@ namespace moppe::nhal::world {
     const WorldShaders& s = m_frame.shaders ();
     const RenderPipelineDesc scene = core::scene_target ();
 
+    m_cull = device.create_compute_pipeline (
+      { &shaders::water_cull::program, s.water_cull, "water cull" });
+
     RenderPipelineDesc water = scene;
     water.program = &shaders::water::program;
     water.vertex = s.water[0];
@@ -93,6 +96,7 @@ namespace moppe::nhal::world {
     if (m_levels)
       device.destroy (m_levels);
     m_levels = {};
+    m_ranges.clear ();
     m_wet_patches = setup.wet_patches;
     if (levels.empty () || levels.format () != render::PixelFormat::rg32f)
       return;
@@ -102,9 +106,16 @@ namespace moppe::nhal::world {
                                         usage_sampled,
                                         1,
                                         "water levels" });
-    spatial::LargeVector<std::byte> bytes (levels.byte_size ());
+    spatial::LargeVector<SheetTexel> sheet (levels.width () * levels.height ());
+    auto bytes = std::as_writable_bytes (std::span (sheet));
     levels.write_into (bytes.data ());
     device.write_texture (m_levels, bytes);
+    m_sheet_width = levels.width ();
+    m_sheet_height = levels.height ();
+    m_ranges = sheet_ranges (sheet, m_sheet_width, m_sheet_height);
+    m_patches.reserve (patch_capacity);
+    m_bounds.reserve (patch_capacity);
+    m_batches.reserve (batch_capacity);
   }
 
   void WaterPass::set_water_flow (const render::TexturePixels& flow) {
@@ -173,8 +184,6 @@ namespace moppe::nhal::world {
   }
 
   void WaterPass::copy_beneath_water () {
-    if (!m_beneath || !m_beneath_depth)
-      return;
     m_frame.pause_scene ();
     Device& device = m_frame.device ();
     RenderPassDesc pass;
@@ -192,27 +201,23 @@ namespace moppe::nhal::world {
     device.set_texture (1, m_frame.scene_depth ());
     device.draw (3);
     device.end_render_pass ();
-    // The water draws use the scene encoder resumed after the copy.
-    if (!m_frame.split_scene_pass ("scene: ocean"))
-      m_frame.open_scene ();
   }
 
   void WaterPass::collect_water_patches (const TerrainPass& terrain) {
     constexpr int patch = render::terrain_patch_cells;
     const int across = terrain.params ().width / patch;
     const int down = terrain.params ().height / patch;
-    const bool masked = across > 0 && down > 0 &&
-                        m_wet_patches.size () == std::size_t (across) * down;
+    const bool masked =
+      across > 0 && down > 0 &&
+      std::size_t (terrain.params ().width) == m_sheet_width &&
+      std::size_t (terrain.params ().height) == m_sheet_height &&
+      m_wet_patches.size () == std::size_t (across) * down;
     const core::PlanFrustum view (m_frame.scene_view_proj_rel ());
     const auto& eye = m_frame.params ().camera_pos;
     const auto& scale = terrain.params ().scale;
-    constexpr meters_t surge = [] {
-      meters_t reach {};
-      for (const auto& train : terrain::sea_wave_trains)
-        reach +=
-          train.amplitude * terrain::sea_wave_lean.numerical_value_in (one);
-      return reach;
-    }();
+    const bool bounded =
+      masked && scale[1] > 0 && m_ranges.size () == m_wet_patches.size ();
+    m_bounds.clear ();
     m_patches.clear ();
     m_batches.clear ();
     for (const render::ChunkDraw& c : terrain.chunks ()) {
@@ -233,13 +238,32 @@ namespace moppe::nhal::world {
               ((x + ox + half) * scale[0] + c.offset_x) * u::m - x_of (eye);
             const meters_t dz =
               ((z + oz + half) * scale[2] + c.offset_z) * u::m - z_of (eye);
-            if (!view.admits (dx,
-                              dz,
-                              half * scale[0] * u::m + surge,
-                              half * scale[2] * u::m + surge))
+            const meters_t rx = half * scale[0] * u::m + wave_reach;
+            const meters_t rz = half * scale[2] * u::m + wave_reach;
+            if (!view.admits (dx, dz, rx, rz))
               return;
+            if (bounded && m_bounds.size () < patch_capacity) {
+              const auto& range =
+                m_ranges[std::size_t (pz % down) * across + px % across];
+              const auto level = [&] (terrain::SurfaceElevation y) {
+                return terrain::surface_elevation_value (y) * scale[1] * u::m -
+                       y_of (eye);
+              };
+              const meters_t lo = level (range.low) - wave_height;
+              const meters_t hi = level (range.high) + wave_height;
+              // L1 bounds the distance of every vertex before water-vertex
+              // sinks dry corners. Leave room for world-space rounding.
+              const meters_t farthest =
+                abs (dx) + rx + abs (dz) + rz + std::max (abs (lo), abs (hi));
+              const meters_t sink = 0.05f * u::m + 0.003f * farthest;
+              m_bounds.push_back ({ meters_value (dx),
+                                    meters_value (dz),
+                                    meters_value (lo - sink - 0.1f * u::m),
+                                    meters_value (hi + 0.1f * u::m) });
+            }
             if (m_batches.empty () || m_batches.back ().lod != lod ||
-                m_batches.back ().grid != grid)
+                m_batches.back ().grid != grid ||
+                m_patches.size () - m_batches.back ().first == group_size)
               m_batches.push_back ({ lod, grid, m_patches.size () });
             m_patches.push_back (
               { float (x + ox), float (z + oz), c.offset_x, c.offset_z });
@@ -263,16 +287,67 @@ namespace moppe::nhal::world {
     }
   }
 
+  bool WaterPass::cull_water (const TerrainPass& terrain) {
+    // Overflow still takes the ordinary direct draws, with no truncation.
+    if (m_bounds.size () != m_patches.size () ||
+        m_batches.size () > batch_capacity || !m_frame.prepare_opaque_depth ())
+      return false;
+    Device& device = m_frame.device ();
+    if (!m_visible) {
+      m_visible =
+        device.create_buffer ({ .size = patch_capacity * sizeof (Lanes),
+                                .usage = buffer_storage_write,
+                                .label = "visible water" });
+      m_arguments = device.create_buffer (
+        { .size = batch_capacity * sizeof (DrawIndexedIndirectArgs),
+          .usage = buffer_storage_write | buffer_indirect,
+          .label = "water draws" });
+    }
+    const auto& scale = terrain.params ().scale;
+    const auto batches =
+      device.allocate (m_batches.size () * 2 * sizeof (Lanes));
+    auto* out = static_cast<Lanes*> (batches.data);
+    for (std::size_t i = 0; i < m_batches.size (); ++i) {
+      const auto [lod, grid, first] = m_batches[i];
+      const auto end =
+        i + 1 < m_batches.size () ? m_batches[i + 1].first : m_patches.size ();
+      const auto half = 0.5f * (patch_verts (grid) - 1) * lod_step[lod];
+      const auto pad = meters_value (wave_reach + 0.1f * u::m);
+      *out++ = { float (first),
+                 float (end - first),
+                 float (terrain.patch_index_count (grid)),
+                 0 };
+      *out++ = { half * scale[0] + pad, half * scale[2] + pad, 0, 0 };
+    }
+    device.begin_compute_pass ("water culling");
+    device.set_pipeline (m_cull);
+    device.set_uniforms (
+      0, m_frame.hzb_block<shaders::water_cull::HzbInfo> (true));
+    device.set_buffer (1, m_frame.hzb_pyramid ());
+    device.set_buffer (2, batches);
+    device.set_buffer (3, device.upload (std::span<const Lanes> (m_bounds)));
+    device.set_buffer (4, device.upload (std::span<const Lanes> (m_patches)));
+    device.set_buffer (5, m_visible);
+    device.set_buffer (6, m_arguments);
+    device.dispatch (m_batches.size (), 1);
+    device.end_compute_pass ();
+    return true;
+  }
+
   void WaterPass::draw_ocean (const render::OceanParams& params,
                               const TerrainPass& terrain,
                               const TerrainStandInfo& stand) {
-    if (!terrain.have () || !m_levels || m_frame.scene_closed ())
+    if (!terrain.have () || !m_levels || !m_beneath || !m_beneath_depth ||
+        m_frame.scene_closed ())
       return;
     // A view of dry land needs neither the copy nor the pass's break.
     collect_water_patches (terrain);
     if (m_patches.empty ())
       return;
     copy_beneath_water ();
+    const bool indirect = cull_water (terrain);
+    if (!m_frame.split_scene_pass ("scene: ocean"))
+      m_frame.open_scene ();
     Device& device = m_frame.device ();
     device.set_pipeline (m_draw);
     device.set_buffer (0, m_frame.frame_block ());
@@ -288,14 +363,26 @@ namespace moppe::nhal::world {
     device.set_texture (13, m_beneath);
     device.set_texture (14, m_beneath_depth);
     device.set_texture (15, m_shore_surf ? m_shore_surf : m_still);
-    const auto patches = std::span<const std::array<float, 4>> (m_patches);
+    const auto patches = std::span<const Lanes> (m_patches);
+    if (indirect)
+      device.set_buffer (4, m_visible);
     for (std::size_t i = 0; i < m_batches.size (); ++i) {
       const auto [lod, grid, first] = m_batches[i];
       const auto end =
         i + 1 < m_batches.size () ? m_batches[i + 1].first : patches.size ();
       shaders::water::Chunk chunk {};
-      chunk.placement = { 0, 0, lod_step[lod], float (patch_verts (grid)) };
+      chunk.placement = { indirect ? float (first) : 0.0f,
+                          0,
+                          lod_step[lod],
+                          float (patch_verts (grid)) };
       device.set_uniforms (2, chunk);
+      if (indirect) {
+        device.draw_indexed_indirect (terrain.patch_indices (grid),
+                                      IndexType::uint32,
+                                      m_arguments,
+                                      i * sizeof (DrawIndexedIndirectArgs));
+        continue;
+      }
       device.set_buffer (4,
                          device.upload (patches.subspan (first, end - first)));
       device.draw_indexed (terrain.patch_indices (grid),

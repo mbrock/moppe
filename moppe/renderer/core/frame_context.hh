@@ -117,7 +117,10 @@ namespace moppe::nhal::core {
     bool split_scene_pass (const char* label);
     // Closes an open scene pass without marking the scene closed.
     void pause_scene ();
-    // Flushes deferred scene draws, closes the scene pass, and builds HZB.
+    // After opaque draws, the same pyramid serves this frame's water
+    // and the next frame's vegetation. Call only with the scene paused.
+    bool prepare_opaque_depth ();
+    // Flushes deferred draws and closes the scene, building HZB if needed.
     void close_scene (const std::function<void ()>& on_before_close);
     // Resolves the jittered scene into the temporal history and updates
     // auto-exposure and the fraction of the sun visible to the lens.
@@ -269,8 +272,7 @@ namespace moppe::nhal::core {
 
   private:
     // Portable reversed-Z HZB occlusion pyramid (512x256 down to 2x1,
-    // 174,762 floats) built at the end of the scene pass and queried in
-    // the next frame's visibility culling passes.
+    // 174,762 floats), built once after opaque depth is complete.
     struct HzbState {
       Pipeline build, reduce;
       Buffer pyramid;
@@ -278,6 +280,7 @@ namespace moppe::nhal::core {
       position_t eye {};
       std::array<float, 4> cull {};
       bool valid = false;
+      bool current = false;
     };
 
     void make_pipelines ();

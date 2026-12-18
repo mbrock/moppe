@@ -1,8 +1,8 @@
 ;;; -- hierarchical Z-buffer (HZB) occlusion pyramid --------------------------
 ;;;
 ;;; A flat 512x256 reversed-Z min-depth pyramid (mips 0..8 down to 2x1,
-;;; 174,762 floats = 699 KB) built from the completed scene depth buffer and
-;;; queried in the next frame's visibility culling passes (forest, boulders).
+;;; 174,762 floats = 699 KB) built from the opaque scene depth buffer.
+;;; Water queries it immediately, forest and boulders on the next frame.
 ;;; Because reversed-Z stores 1 at the near plane and 0 at the far plane,
 ;;; conservative min-reduction keeps the farthest occluder in each footprint;
 ;;; anything whose padded near-depth is strictly farther than that value (and
@@ -14,8 +14,8 @@
   '((params :vec4)))                ; dst_w, dst_h, src_offset, dst_offset
 
 (defparameter *hzb-cull*
-  '((hzb-view :mat4)                ; previous jittered view-proj
-    (hzb-eye :vec4)                 ; prev eye xyz, w = 1 when valid
+  '((hzb-view :mat4)                ; jittered view-proj of this pyramid
+    (hzb-eye :vec4)                 ; corresponding eye xyz, w = 1 when valid
     (hzb-cull :vec4)))              ; squared xy bounds, z and w norms
 
 (define-shader-function hzb-mip-offset (m)
@@ -107,15 +107,15 @@
 (define-shader-program hzb-reduce
   :compute hzb-reduce-compute)
 
-(define-shader-abstraction hzb-farthest (u0 u1 v0 v1 hzb)
+(define-shader-abstraction hzb-farthest (u0 u1 v0 v1 hzb finer)
   `(let* ((hzb-span (max (* (- ,u1 ,u0) 512.0)
                         (* (- ,v1 ,v0) 256.0)))
-         ;; Use a finer level so gaps beside the object cannot
-         ;; veto the test. The longer side spans under four
-         ;; cells, or at most five including both edges.
+         ;; A finer level reduces false visibility from gaps outside
+         ;; the footprint. With one extra level for trees the longer
+         ;; side spans under four cells, at most five with both edges.
          (hzb-m (uint (clamp (- (floor (* 1.442695
                                           (log (max hzb-span 1.0))))
-                                1.0)
+                                ,finer)
                              0.0 8.0)))
          (hzb-mw (shift-right (uint 512) hzb-m))
          (hzb-mh (shift-right (uint 256) hzb-m))
@@ -178,5 +178,5 @@
                           (> hzb-v0 0.02) (< hzb-v1 0.98)))
           ;; Branch before any unsigned conversion or pyramid read.
           (hzb-far (only-where hzb-valid 0.0
-                     (hzb-farthest hzb-u0 hzb-u1 hzb-v0 hzb-v1 ,hzb))))
+                     (hzb-farthest hzb-u0 hzb-u1 hzb-v0 hzb-v1 ,hzb 1.0))))
      (and hzb-valid (< hzb-z-near (* hzb-far 0.992)))))

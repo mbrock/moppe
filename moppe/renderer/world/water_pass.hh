@@ -6,6 +6,7 @@
 
 #include <moppe/renderer/core/scene_pass.hh>
 #include <moppe/renderer/world/terrain_pass.hh>
+#include <moppe/renderer/world/water_bounds.hh>
 
 #include <array>
 #include <cstddef>
@@ -49,18 +50,28 @@ namespace moppe::nhal::world {
       std::size_t first;
     };
 
+    // Matching the cull dispatch and its indirect draws. Direct draws
+    // can still handle an exceptional view larger than this working set.
+    static constexpr std::size_t patch_capacity = 32768;
+    static constexpr std::size_t batch_capacity = 4096;
+    static constexpr std::size_t group_size = 64;
+    using Lanes = std::array<float, 4>;
     void copy_beneath_water ();
+    bool cull_water (const TerrainPass& terrain);
     void collect_water_patches (const TerrainPass& terrain);
 
     core::FrameContext& m_frame;
     core::ShadowPass& m_shadow;
 
-    Pipeline m_draw, m_waterfall, m_scene_copy, m_underwater;
+    Pipeline m_cull, m_draw, m_waterfall, m_scene_copy, m_underwater;
     Texture m_levels, m_flow, m_still, m_shore_surf;
     std::array<float, 2> m_shore_size {};
     std::vector<render::OceanSetup::Mask> m_wet_patches;
     std::vector<Batch> m_batches;
-    std::vector<std::array<float, 4>> m_patches;
+    std::size_t m_sheet_width = 0, m_sheet_height = 0;
+    std::vector<SheetRange> m_ranges;
+    std::vector<Lanes> m_patches, m_bounds;
+    Buffer m_visible, m_arguments;
     Texture m_beneath, m_beneath_depth, m_submerged;
   };
 }
