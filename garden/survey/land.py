@@ -11,6 +11,7 @@ import rasterio
 from scipy import ndimage as ndi
 import shapely
 
+import frontage
 import pack
 from source import Grid, Site, lidar
 
@@ -66,7 +67,9 @@ def aerial(site, bounds, w, h):
     """Use the original radiometry only in the dated reference mode."""
     a, b, c, d = site.bbox(bounds)
     result = np.zeros((h, w, 3), 'u1')
-    for path in sorted((site.survey / 'data').glob('4311*.tif')):
+    tiles = list((site.survey / 'data').glob('4311*.tif'))
+    tiles.extend((site.scratch / 'municipal').glob('4311*.tif'))
+    for path in sorted(tiles):
         with rasterio.open(path) as r:
             x, y = max(a, r.bounds.left), max(b, r.bounds.bottom)
             X, Y = min(c, r.bounds.right), min(d, r.bounds.top)
@@ -74,6 +77,8 @@ def aerial(site, bounds, w, h):
                 continue
             l, u = round(w*(x-a)/(c-a)), round(h*(d-Y)/(d-b))
             rgt, bot = round(w*(X-a)/(c-a)), round(h*(d-y)/(d-b))
+            if bot <= u or rgt <= l:
+                continue
             rect = from_bounds(x, y, X, Y, r.transform)
             rgb = r.read([1, 2, 3], window=rect, out_shape=(3, bot-u, rgt-l),
                          resampling=rasterio.enums.Resampling.bilinear)
@@ -121,7 +126,7 @@ def render_cover(site, bounds, density, layers, near=False):
     short = np.abs(xs) < 70
     across = zs[:, None]+incline*xs
     if density > 1:
-        inside = (across > front-2.41) & (across < back+2.55) & short
+        inside = (across > front-3.) & (across < back+3.45) & short
         mask[inside] = 7
         mask[inside & (across >= front) & (across <= back)] = 10
     plot = shapely.contains_xy(site.lot, xs, zs[:, None])
@@ -132,8 +137,11 @@ def render_cover(site, bounds, density, layers, near=False):
         [147, 143, 125], [89, 81, 69], [107, 107, 101], [100, 99, 94],
     ], dtype='f4')
     color = palette[mask]
-    if near:
+    if density >= 4 or near:
         photo = aerial(site, bounds, w, h)
+        frontage.context(color, photo, mask, plot, density)
+        frontage.road(color, mask, xs, zs, density, site.config)
+    if near:
         drone = historical(site, bounds, w, h)
         # Keep the municipal background on the historical photograph
         # only outside both drone footprints.
@@ -141,14 +149,6 @@ def render_cover(site, bounds, density, layers, near=False):
         drone[empty] = photo[empty]
         for name, image in [('aerial', photo), ('drone', drone)]:
             pack.texture(site.out / (name+'.rgb'), image)
-        # Sample variation in ground cover. Avoid baking dark tree
-        # shadows into the material used for a different time of day.
-        a = photo.astype('f4').mean(axis=2)
-        shade = np.clip((a-ndi.gaussian_filter(a, 2.8*density/10))*.44,
-                        -24, 24)
-        shade += np.clip((a-102)*.16, -8, 8)
-        shade[(mask >= 10) | (mask == 7)] *= .6
-        color += shade[:, :, None]
         # The worn route and grass are estimated from the photo study.
         centre = shapely.LineString(site.config['path'])
         route = features.rasterize([(centre.buffer(.46), 1)],
@@ -156,14 +156,6 @@ def render_cover(site, bounds, density, layers, near=False):
                                    dtype='u1')
         weight = ndi.gaussian_filter(route.astype('f4'), .34*density)
         color += weight[:, :, None]*np.array([41, -9, 21])
-        # Fill the joints in the two runs of concrete sidewalk slabs.
-        if density >= 10:
-            along = (xs[None, :] - zs[:, None]*incline)
-            joints = ((np.remainder(along, .72) < .028)
-                      | (np.remainder(across-front, .64) < .028))
-            color[(mask == 7) & joints] *= .83
-            kerb = np.minimum(abs(across-front), abs(across-back))
-            color[kerb < .1] = [192, 188, 177]
     return np.clip(color, 0, 255).astype('u1')
 
 

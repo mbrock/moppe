@@ -86,25 +86,30 @@ namespace moppe::garden {
                       const Tree& t,
                       unsigned number,
                       DrawList& wood,
-                      DrawList& leaves) {
-      auto species = t.kind == "oak" || t.kind == "maple" ? ForestSpecies::Oak
-                     : t.kind == "fruit"                  ? ForestSpecies::Apple
+                      DrawList& leaves,
+                      unsigned tier = 2) {
+      // The district scan measures crown spread, without identifying
+      // the species. Mix the two deciduous forms outside the inventory.
+      const auto round = t.kind == "canopy" && number % 5 < 3;
+      const bool brush = t.kind == "brush";
+      auto species = t.kind == "oak" || t.kind == "maple" || round || brush
+                       ? ForestSpecies::Oak
+                     : t.evergreen ()    ? ForestSpecies::Conifer
+                     : t.kind == "fruit" ? ForestSpecies::Apple
                      : t.kind == "plum" || t.kind == "berry"
                        ? ForestSpecies::FellBirch
                        : ForestSpecies::Broadleaf;
       const auto variant = number % lib.variants;
-      const auto dist = length (plan (t.foot) - plan_position (0, 0));
-      const auto slice = lib.slice_for (species,
-                                        variant,
-                                        t.local              ? 2
-                                        : dist < 64.f * u::m ? 1
-                                                             : 0);
+      const auto slice = lib.slice_for (species, variant, tier);
       const auto base = position_value (t.foot);
       const float sin_a = std::sin (number * 2.4f);
       const float cos_a = std::cos (number * 2.4f);
       const auto bark = t.kind == "birch" ? DisplayColor (.76f, .74f, .68f)
                                           : DisplayColor (.32f, .23f, .16f);
       const auto green = t.kind == "oak"     ? DisplayColor (.28f, .39f, .14f)
+                         : brush             ? DisplayColor (.32f, .46f, .19f)
+                         : t.evergreen ()    ? DisplayColor (.23f, .33f, .31f)
+                         : round             ? DisplayColor (.29f, .39f, .16f)
                          : t.kind == "plum"  ? DisplayColor (.25f, .40f, .19f)
                          : t.kind == "maple" ? DisplayColor (.32f, .465f, .16f)
                          : t.kind == "berry" ? DisplayColor (.25f, .48f, .23f)
@@ -119,9 +124,11 @@ namespace moppe::garden {
             const auto& n = v.norm_ao;
             const auto rx = pos[3] < .5f ? t.trunk_radius : t.east_radius;
             const auto rz = pos[3] < .5f ? t.trunk_radius : t.north_radius;
+            // Low regrowth forks near the ground. Keep the measured top.
+            const auto y = brush ? pos[1] * (.16f + .84f * pos[1]) : pos[1];
             const auto p =
               Vec3 ((pos[0] * cos_a + pos[2] * sin_a) * meters_value (rx),
-                    pos[1] * meters_value (t.height),
+                    y * meters_value (t.height),
                     (pos[2] * cos_a - pos[0] * sin_a) * meters_value (rz));
             const auto seed = pos[3] > 1 ? pos[3] - 1 : v.uv_meta[0];
             const float c = (leaf ? .54f + .46f * n[3] : .24f + .76f * n[3]) *
@@ -130,7 +137,7 @@ namespace moppe::garden {
               dl.wind (std::clamp (pos[1] * .33f, 0.f, .55f) * proportion[one]);
               dl.flutter (std::clamp (.66f * v.uv_meta[2], .02f, .9f) *
                           proportion[one]);
-              if (t.local)
+              if (tier == 2)
                 dl.uv (v.uv_meta[0], v.uv_meta[1]);
             } else {
               dl.uv (v.uv_meta[0] * .81f, p[1] * .52f);
@@ -161,8 +168,8 @@ namespace moppe::garden {
                              meters_value (t.height) * .32f,
                              meters_value (t.north_radius));
       const auto centre = position_value (base) + Vec3 (0, rad[1] * 2.12f, 0);
-      const float light = .81f + .16f * std::sin (centre[0] + centre[2]);
-      leaves.color (.38f * light, .54f * light, .23f * light);
+      const float light = .78f + .17f * std::sin (centre[0] + centre[2]);
+      leaves.color (.32f * light, .445f * light, .22f * light);
       leaves.push ();
       leaves.translate (centre);
       leaves.scale (rad);
@@ -181,12 +188,18 @@ namespace moppe::garden {
       const auto& lib = botanical_models ();
       DrawList wood, leaves;
       bark (wood, surface_detail (r));
+      leaves.set_texture (atlas);
       leaves.state ().cull = false;
       wood.begin (Prim::Triangles);
       leaves.begin (Prim::Triangles);
       unsigned i = 0;
+      constexpr auto street_radius = 137.f * u::m;
+      constexpr auto blocks_radius = 236.f * u::m;
+      auto distance = [] (const Tree& t) {
+        return length (plan (t.foot) - plan_position (0, 0));
+      };
       for (const auto& t : s.trees) {
-        if (t.local) {
+        if (t.local || t.evergreen ()) {
           DrawList part;
           part.set_texture (atlas);
           part.state ().cull = false;
@@ -194,8 +207,17 @@ namespace moppe::garden {
           garden_tree (lib, t, i++, wood, part);
           part.end ();
           close.push_back ({ t, r.create_mesh (part) });
-        } else if (length (plan (t.foot) - plan_position (0, 0)) < 86.f * u::m)
+        } else if (distance (t) < street_radius)
           garden_tree (lib, t, i++, wood, leaves);
+      }
+      leaves.end ();
+      leaves.set_texture (nullptr);
+      leaves.begin (Prim::Triangles);
+      for (const auto& t : s.trees) {
+        const auto dist = distance (t);
+        if (!t.local && !t.evergreen () && dist >= street_radius &&
+            dist < blocks_radius)
+          garden_tree (lib, t, i++, wood, leaves, 1);
       }
       wood.end ();
       leaves.end ();
@@ -205,8 +227,7 @@ namespace moppe::garden {
       leaves.clear ();
       wood.begin (Prim::Triangles);
       for (const auto& t : s.trees)
-        if (!t.local &&
-            length (plan (t.foot) - plan_position (0, 0)) >= 86.f * u::m)
+        if (!t.local && !t.evergreen () && distance (t) >= blocks_radius)
           far_tree (t, wood, leaves);
       wood.end ();
       far_trunks = r.create_mesh (wood);
@@ -308,7 +329,8 @@ namespace moppe::garden {
     m_land[1] = mesh ("local", "local");
     m_land[2] = mesh ("blocks", "blocks");
     m_land[3] = mesh ("region", "region");
-    m_city[0] = mesh ("street");
+    m_city[0] =
+      mesh ("street", fs::exists (dir / "street.rgb") ? "street" : "");
     m_city[1] = mesh ("district");
     m_city[2] = mesh ("skyline");
     if (fs::exists (dir / "facade.mesh"))
@@ -499,8 +521,9 @@ namespace moppe::garden {
         r.draw_list (m_water);
       const bool stems =
         casting || !view.hide_trees || !view.visibility.foliage;
-      const bool crowns = view.visibility.foliage &&
-                          (casting || (!view.hide_trees && !hours && !routes));
+      const bool show_crowns =
+        casting || (!view.hide_trees && !hours && !routes);
+      const bool crowns = show_crowns && view.visibility.foliage;
       auto foliage = [&] (const Canopy& tree) {
         if (casting || view.mode != Mode::garden ||
             !between (tree.tree,
@@ -512,9 +535,11 @@ namespace moppe::garden {
         draw (m_trunks);
         draw (m_far_trunks);
       }
-      if (crowns) {
+      if (show_crowns)
         for (const auto& t : m_local)
-          foliage (t);
+          if (t.tree.evergreen () || crowns)
+            foliage (t);
+      if (crowns) {
         draw (m_canopy);
         draw (m_far_canopy);
       }
@@ -538,8 +563,11 @@ namespace moppe::garden {
       if (person)
         game::figure::cast_shadow (r, body, actor.position, view.elapsed);
       r.end_shadow_casters ();
+      // Keep the side fences in the first cascade across the usable
+      // width of the garden. Blending at a wall gives blocky shadows
+      // when the sun skims the line of posts.
       auto radius =
-        view.on_foot () ? 22.f * u::m
+        view.on_foot () ? 41.f * u::m
         : view.mode == Mode::plan
           ? 98.f * u::m
           : std::clamp (view.distance * .96f, 60.f * u::m, 710.f * u::m);

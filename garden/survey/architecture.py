@@ -1,7 +1,7 @@
-"""Dress surveyed wall and roof triangles using annotated street elevations.
+"""Dress city surfaces using annotated street elevations.
 
-Windows and plaster details are a visual reconstruction only. The solar
-and navigation meshes are written from unmodified geometry in structures.
+Window trim is visual. The measured rooftop projections are shared by
+the renderer and the light study.
 """
 import math
 import sys
@@ -9,9 +9,9 @@ import sys
 import numpy as np
 from PIL import Image
 
+import frontage
 import pack
 from source import Site
-from structures import groups
 
 
 def textures(site):
@@ -51,7 +51,7 @@ class Facade:
     def __init__(self):
         self.tri, self.rgb, self.uv = [], [], []
 
-    def dress(self, number, t, cfg):
+    def frame(self, cfg):
         first, last = np.reshape(cfg['face'], (2, 2))
         width = np.linalg.norm(last-first)
         side = (last-first)/width
@@ -64,12 +64,19 @@ class Facade:
         self.right = np.array([side[0], 0., side[1]])
         self.front = np.array([outward[0], 0., outward[1]])
         self.up = np.array([0., 1., 0.])
-        self.rng = np.random.default_rng(number)
         self.width = width
         self.top = cfg['top']
         self.base = cfg['sill']
+
+    def dress(self, number, t, cfg, photos):
+        self.frame(cfg)
+        self.rng = np.random.default_rng(number)
         workshop = cfg['type'] == 'workshop'
         brick = cfg['type'] == 'brick'
+        if photos and not workshop:
+            if cfg.get('windows'):
+                self.street(cfg)
+            return
 
         # Continuous planar projection along the nearest ridge. V is
         # measured along the fall of the roof or down the wall.
@@ -117,6 +124,24 @@ class Facade:
                 self.rgb.extend((color, color))
                 self.uv.extend([[[.0078, .0078]]*3]*2)
 
+    def rod(self, a, b, r, color, end=None, n=8):
+        """Tapered round metalwork between surveyed points."""
+        z = b-a
+        z /= np.linalg.norm(z)
+        x = np.cross(z, [0., 0., 1.] if abs(z[2]) < .8 else [1., 0., 0.])
+        x /= np.linalg.norm(x)
+        y = np.cross(z, x)
+        angles = np.arange(n)[:, None]*(2*math.pi/n)
+        directions = x*np.cos(angles)+y*np.sin(angles)
+        lower = a+r*directions
+        upper = b+(end if end is not None else r)*directions
+        for i in range(n):
+            j = (i+1) % n
+            self.tri.extend([[lower[i], lower[j], upper[j]],
+                             [upper[j], upper[i], lower[i]]])
+            self.rgb.extend((color, color))
+            self.uv.extend([[[.0078, .0078]]*3]*2)
+
     def workshop(self, cfg):
         # A rough repair in the old plaster. The worktop model already
         # includes the chalk sun and circles. Keep the patch behind them.
@@ -160,6 +185,51 @@ class Facade:
                       .008, self.rng.uniform(.09, .56), .004, colour,
                       self.rng.uniform(-.29, .29))
 
+    def street(self, cfg):
+        """Relief over the reprojected wall. The windows are annotated
+        by row since a stair landing can split two storeys."""
+        stone = (202, 189, 168)
+        shadow = (110, 97, 88)
+        frame = (220, 218, 206)
+        metal = (114, 118, 119)
+        self.slab(self.width*.5, self.top-.13, .116, self.width+.17,
+                  .185, .3, stone)
+        self.slab(self.width*.5, self.top-.04, .24, self.width+.27,
+                  .124, .135, metal)
+        for x in cfg.get('pipes', []):
+            self.slab(x, (self.base+self.top)*.5, .127, .094,
+                      self.top-self.base-.16, .102, metal)
+            for h in np.arange(self.base+.49, self.top, 2.4):
+                self.slab(x, h, .13, .124, .052, .148, shadow)
+        for y, h, w, columns in cfg['windows']:
+            for x in columns:
+                # Slight reveal and a continuous sill. The grey-green cast
+                # from the glass differs from the cream or timber joinery.
+                wood = self.rng.random() < cfg.get('timber', .21)
+                trim = (129, 109, 93) if wood else frame
+                self.slab(x, y, .022, w+.166, h+.164, .052, shadow)
+                self.slab(x, y, .053, w+.044, h+.04, .077, trim)
+                colour = np.array([67, 82, 91])*self.rng.uniform(.78, 1.35)
+                self.slab(x, y, .084, w-.116, h-.116, .025, colour)
+                if w > .83 and h > 1:
+                    self.slab(x-.079, y, .112, .049, h-.076, .075, trim)
+                    if wood or self.rng.random() > .5:
+                        self.slab(x, y+.21*h, .111, w-.042, .046, .067, trim)
+                    if self.rng.random() < .47:
+                        self.slab(x+.20*w, y-.169*h, .1, w*.45, h*.46,
+                                  .007, np.minimum(192, colour*1.52))
+                self.slab(x, y-h*.5-.041, .125, w+.19, .064, .268, stone)
+        for x, y, w, h in cfg.get('entries', []):
+            self.slab(x, y, .062, w+.198, h+.2, .161, shadow)
+            self.slab(x, y, .138, w, h, .039, (90, 77, 65))
+            for dx in (-.232, .232):
+                self.slab(x+dx*w, y+.195*h, .17, w*.395, h*.405,
+                          .017, (55, 62, 65))
+                self.slab(x+dx*w, y-.203*h, .17, w*.402, h*.266,
+                          .021, (113, 96, 80))
+            self.slab(x, y-h*.5, .26, w+.41, .15, .55, stone)
+            self.slab(x, y+h*.5+.15, .26, w+.47, .12, .68, metal)
+
     def tenement(self, cfg):
         floors = cfg['floors']
         pitch = (self.top-self.base-.34)/floors
@@ -201,20 +271,40 @@ class Facade:
                     self.slab(x, z, .147, .36, .36, .04, pale, .78)
 
 
+def skyline_details(site):
+    """Stacks and light standards in the XYZ frame of the roof planes."""
+    detail = Facade()
+    frontage.standards(detail, site)
+    for cfg in site.config.get('facades', {}).values():
+        if not cfg.get('stacks'):
+            continue
+        detail.frame(cfg)
+        for x, z, y, w, d, h in cfg['stacks']:
+            detail.origin = np.array([x, y, z])
+            detail.slab(0., -.5*h, 0., w, h, d, (146, 127, 114))
+            detail.slab(0., -.14, 0., w+.031, .105, d+.031, (171, 146, 129))
+            detail.slab(0., -.04, 0., w+.12, .08, d+.12, (112, 111, 107))
+    return detail
+
+
 def architecture(site):
+    from structures import groups, street_surface
+
     custom = site.config.get('facades', {})
-    if not custom:
-        for ext in ('mesh', 'rgb'):
-            (site.out / ('facade.'+ext)).unlink(missing_ok=True)
-        return
-    mesh = Facade()
+    mesh = skyline_details(site)
+    frontage.wires(mesh, site)
+    frontage.memorials(mesh, site)
     seen = set()
-    for i, t in groups(site.city_roofs()):
+    for i, t in groups(site.city_roofs()) if custom else ():
         if str(i) in custom:
-            mesh.dress(i, t, custom[str(i)])
+            mesh.dress(i, t, custom[str(i)], street_surface(site, t))
             seen.add(str(i))
     if seen != set(custom):
         raise ValueError(f'No city surface for {set(custom)-seen}')
+    if not mesh.tri:
+        for ext in ('mesh', 'rgb'):
+            (site.out / ('facade.'+ext)).unlink(missing_ok=True)
+        return
     textures(site)
     pack.triangle_soup(site.out / 'facade.mesh', mesh.tri,
                        np.asarray(mesh.rgb), np.asarray(mesh.uv))

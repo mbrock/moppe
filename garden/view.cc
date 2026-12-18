@@ -43,7 +43,12 @@ namespace moppe::garden {
     fp.moonlight = sky.moonlight;
     fp.sun_diffuse = sky.light_diffuse;
     fp.sun_specular = sky.light_specular;
-    fp.ambient = sky.ambient;
+    // Warm indirect light reflected by the street and neighbouring masonry.
+    // Keep twilight and night, and the direct-light study, independent.
+    const auto bounce =
+      std::clamp ((direction_value (sky.sun)[1] + .025f) / .42f, 0.f, 1.f);
+    fp.ambient = mix_display (
+      sky.ambient, { .53f, .55f, .59f }, bounce * blend_weight[one]);
     fp.cloud_cover = .08f * proportion[one];
     fp.lens_flare = false;
     fp.bloom = false;

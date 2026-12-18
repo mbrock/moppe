@@ -146,15 +146,19 @@ the site's latitude and longitude, grid convergence and
 [Latvian civil time](https://www.em.gov.lv/en/article/night-sunday-clocks-must-be-turned-back-one-hour).
 The site frame is LKS-92 TM (EPSG:3059). East is +X, south is +Z, heights
 are relative to a LAS-2000.5 datum. The solar study uses triangulated roofs
-and walls, ground, yard structures, trunks and approximate crown envelopes.
-May through October defaults to leaves on. The low winter sun is sensitive
-to roof height and the survey date.
+and walls, surveyed chimney stacks, light standards, ground, yard structures,
+trunks and approximate crown envelopes. The study considers 2,758 city
+buildings out to 1.75 km. The map keeps far geometry out of the street
+view when it is below the local skyline. May through October defaults to
+leaves on. The conifer beyond the eastern fence keeps its crown in winter.
+The low winter sun is sensitive to roof height and the survey date.
 
 These are clear-sky estimates of direct light. Clouds, reflected light,
 foliage translucency and individual crop leaves are outside this model.
 The plant models show a mature layout. They do not predict growth, watering
-needs or yield. Windows, weathering and garden furnishings are visual
-reconstructions. In particular the fitted container length assumes a
+needs or yield. Windows, weathering, cables, the low stone surrounds beyond
+the northern fence and garden furnishings are visual reconstructions.
+Shrub patches are estimates. In particular the fitted container length assumes a
 standard 20-foot unit. The historic scan predates the playhouse and the
 toilet's current position.
 
@@ -187,9 +191,25 @@ triangles and LiDAR grids. Use a fresh cache when changing the survey
 origin or source edition. Run the importer into a new directory and check
 the result before switching the application to it.
 
+With `building_photos`, the importer reads GEO Rīga textured COLLADA ZIPs.
+These paths are relative to the scratch directory. The importer clips
+the scans to nearby buildings and reprojects the closest facing survey
+surfaces onto the clean roof and wall planes. Their coordinates stay fixed.
+It rejects most photographed foliage and lifts heavily shaded walls before
+applying the live sunlight. The street layer has four input tiles. The
+optional `facades`, `lamps`, `wires`, `markings`, `memorials`, `brush` and
+`trees_outside` annotations stay in the local project. The geometry,
+textures and source photos stay out of version control.
+
+`roof-check.csv` compares each nearby building's maximum model height with
+the 99.5th percentile of roof grid heights inside its footprint. Missing
+returns under trees and small rooftop projections can give different
+extremes even where the roof surfaces agree. It is an import check.
+
 ```sh
 python3 -m venv "$PROJECT/work/venv"
 "$PROJECT/work/venv/bin/python" -m pip install -r garden/survey/requirements.txt
+"$PROJECT/work/venv/bin/python" -m unittest discover -s garden/survey
 "$PROJECT/work/venv/bin/python" garden/survey/import_scene.py \
   "$PROJECT/survey.json" --output "$PROJECT/site-next"
 ./build/moppe-garden --site "$PROJECT/site-next" --audit

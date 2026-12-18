@@ -353,6 +353,20 @@ namespace moppe::garden {
       MOPPE_CHECK (tree.lit (query, vertical, { .foliage = false }));
     }
 
+    MOPPE_TEST (garden_winter_keeps_spruce_shade_but_allows_picking) {
+      auto s = fixture ();
+      const auto at = s.on_ground (plan_position (0, 0));
+      Shade world;
+      world.tree (
+        { at, 8.f * u::m, 2.f * u::m, 2.f * u::m, .1f * u::m, "spruce" });
+      world.index ();
+      auto q = s.on_ground (plan_position (.85f, 0), sensor_height);
+      auto ray = unit_direction (Vec3 (0, 1, 0));
+      Visibility winter { .foliage = false };
+      MOPPE_CHECK (world.first (q, ray, winter).kind == Block::leaves);
+      MOPPE_CHECK (world.pick (q, ray, winter).kind == Block::clear);
+    }
+
     MOPPE_TEST (garden_checks_whole_rotated_footprint) {
       auto s = fixture ();
       auto p = Plant::make (Kind::bed, plan_position (0, 0));

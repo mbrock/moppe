@@ -70,10 +70,24 @@ namespace moppe::garden {
   std::array<Crown, 3> crowns (const Tree& tree) {
     const auto x = tree.east_radius, z = tree.north_radius;
     const auto h = tree.height;
+    if (tree.evergreen ()) {
+      // Three overlapping whorls taper towards the spire. The lowest
+      // branches spread out much closer to the ground than on a maple.
+      auto tier = [&] (float level, float spread, float deep) {
+        return Crown { moved (tree.foot,
+                              displacement (0.f * u::m, h * level, 0.f * u::m)),
+                       displacement (x * spread, h * deep, z * spread) };
+      };
+      return { tier (.33f, 1.f, .22f),
+               tier (.56f, .78f, .21f),
+               tier (.79f, .42f, .21f) };
+    }
+    const bool brush = tree.kind == "brush";
+    const auto level = brush ? .55f : .69f;
     const auto centre =
-      moved (tree.foot, displacement (0.f * u::m, h * .69f, 0.f * u::m));
+      moved (tree.foot, displacement (0.f * u::m, h * level, 0.f * u::m));
     return {
-      Crown { centre, displacement (x * .81f, h * .31f, z * .86f) },
+      Crown { centre, displacement (x * .81f, h * (1.f - level), z * .86f) },
       Crown { moved (centre, displacement (-x * .36f, -.08f * h, z * .23f)),
               displacement (x * .64f, h * .23f, z * .77f) },
       Crown { moved (centre, displacement (x * .35f, -.02f * h, -z * .22f)),
@@ -125,7 +139,7 @@ namespace moppe::garden {
            proposed ? Block::proposal : Block::trunk);
     for (const auto& c : crowns (t)) {
       crown (c, proposed ? Block::proposal : Block::leaves);
-      m_shapes.back ().deciduous = true;
+      m_shapes.back ().deciduous = !t.evergreen ();
     }
   }
 
@@ -174,8 +188,7 @@ namespace moppe::garden {
     for (auto& tri : s.roofs ())
       triangle (tri, Block::building);
     for (auto& t : s.trees)
-      if (length (plan (t.foot) - s.gate) < 510.f * u::m)
-        tree (t);
+      tree (t);
     // The planning surface is the triangular ground itself. Outside the
     // parcel sample more coarsely, where the horizon is mostly rooflines.
     auto patch = [&] (int left,
@@ -289,7 +302,8 @@ namespace moppe::garden {
              (s.cover == Cover::store || s.cover == Cover::store_roof)) ||
             (v.lift_roofs &&
              (s.cover == Cover::roof || s.cover == Cover::store_roof)) ||
-            (!v.foliage && (s.kind == Block::leaves || s.deciduous)) ||
+            (cursor && s.kind == Block::leaves) ||
+            (!v.foliage && s.deciduous) ||
             (!v.buildings && s.kind == Block::building) ||
             (!v.proposed && s.kind == Block::proposal))
           continue;

@@ -1,15 +1,13 @@
 """Buildings from city roof triangles. Never infer heights from story counts."""
 import csv
-from collections import defaultdict
-import warnings
 
 import numpy as np
 from PIL import Image
-from pyogrio.raw import read
 from scipy.spatial import cKDTree
 import shapely
 
 from source import Grid
+from architecture import skyline_details
 import pack
 
 
@@ -18,6 +16,14 @@ def groups(data):
     first = np.r_[0, np.flatnonzero(ids[1:] != ids[:-1])+1, len(ids)]
     for i, j in zip(first[:-1], first[1:]):
         yield int(ids[i]), a[i:j]
+
+
+def street_surface(site, t):
+    """Keep the geometry and the facade detail passes on the same extent."""
+    if not site.config.get('building_photos'):
+        return False
+    lo, hi = t.min(axis=(0, 1)), t.max(axis=(0, 1))
+    return np.linalg.norm(np.maximum(0, np.maximum(lo, -hi))[[0, 2]]) < 124
 
 
 def survey_paint(site):
@@ -100,10 +106,15 @@ def walls(t, tree, colors, identity):
 
 
 def buildings(site, cloud):
+    # source.lidar rounds returns to the nearest grid node. Keep the
+    # origin and spacing of those nodes, including for narrow annexes.
     roof = Grid(cloud['roof'], *cloud['fine'])
+    step = roof.spacing
     nearby, blocks, horizon = [], [], []
-    report, footprints, labels = [], [], []
-    surface = survey_paint(site)
+    report, footprints = [], []
+    photos = bool(site.config.get('building_photos'))
+    detailed = {}
+    surface = None if photos else survey_paint(site)
     tree = cKDTree(surface['xyz']) if surface is not None else None
     colors = surface['colors'] if surface is not None else None
     # Cache precise opaque walls for the light study before subdividing
@@ -117,8 +128,9 @@ def buildings(site, cloud):
         radius = np.linalg.norm(q)
         if radius > 1750 or hi[0] > 1330:
             continue
-        if radius < 440:
-            opaque.append(t)
+        # A low winter sun reaches over the local street. Include every
+        # surveyed roof in the horizon used by the direct-light study.
+        opaque.append(t)
         if radius < 550:
             # Closed wall edges at knee height form a collision boundary
             # even for concatenated blocks with covered courtyards.
@@ -139,18 +151,29 @@ def buildings(site, cloud):
             polys = polys[shapely.area(polys) > .00001]
             if len(polys):
                 footprint = shapely.union_all(polys, grid_size=.004)
-                x, z = np.meshgrid(np.arange(lo[0], hi[0], .5),
-                                   np.arange(lo[2], hi[2], .5))
+                u = np.arange(np.ceil((lo[0]-roof.x)/step),
+                              np.ceil((hi[0]-roof.x)/step))
+                v = np.arange(np.ceil((lo[2]-roof.z)/step),
+                              np.ceil((hi[2]-roof.z)/step))
+                x, z = np.meshgrid(roof.x+step*u, roof.z+step*v)
                 a = roof(x, z, order=0)
-                hit = a[(a > -20) & shapely.contains_xy(footprint, x, z)]
+                hit = a[(a > -20) & shapely.contains_xy(
+                    footprint.buffer(-1.5*step), x, z)]
+                if len(hit) < 3:
+                    hit = a[(a > -20) & shapely.contains_xy(
+                        footprint.buffer(-.8*step), x, z)]
+                if not len(hit):
+                    hit = a[(a > -20) & shapely.contains_xy(footprint, x, z)]
                 if len(hit):
                     top = float(np.percentile(hit, 99.5))
                     report.append([identity, *np.mean([hi, lo], axis=0)[[0, 2]],
                                    lo[1]+site.h, hi[1]+site.h,
                                    top+site.h, len(hit)])
                 footprints.append(footprint)
-                labels.append(identity)
         used.append(identity)
+        if street_surface(site, t):
+            detailed[identity] = t
+            continue
         if str(identity) in site.config.get('facades', {}):
             continue  # architecture.py dresses the same city triangles
         if radius < 90:
@@ -175,9 +198,20 @@ def buildings(site, cloud):
         np.savetxt(f, report, delimiter=',', fmt=['%d']+['%.3f']*5+['%d'])
     for name, items in [('street', nearby), ('district', blocks),
                         ('skyline', horizon)]:
+        if name == 'street':
+            if photos:
+                from photometry import street
+                street(site, detailed)
+                continue
+            (site.out / 'street.rgb').unlink(missing_ok=True)
         a, c = zip(*items)
         pack.triangle_soup(site.out / f'{name}.mesh', np.vstack(a),
                            np.vstack(c))
+    details = skyline_details(site)
+    if details.tri:
+        opaque.append(np.asarray(details.tri))
+    for x, z, *_ in site.config.get('lamps', []):
+        walls2d.extend([[x-.11, z, x+.11, z], [x, z-.11, x, z+.11]])
     np.vstack(opaque).astype('<f4').tofile(site.out / 'roofs.bin')
     np.savetxt(site.out / 'walls.txt',
                np.unique(np.round(walls2d, 3), axis=0), fmt='%.3f')

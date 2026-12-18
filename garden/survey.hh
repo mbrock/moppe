@@ -32,6 +32,9 @@ namespace moppe::garden {
     meters_t height, east_radius, north_radius, trunk_radius;
     std::string kind;
     bool local = false;
+    bool evergreen () const {
+      return kind == "spruce";
+    }
   };
 
   // Heights are relative to the same vertical datum as the roofs. Each

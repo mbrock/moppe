@@ -68,6 +68,9 @@ def canopy(site, cloud):
                           p['label'], 1))
     print(len(inventory), 'annotated garden trees')
     positions = np.array([a[:2] for a in inventory])
+    for x, z, height, rx, rz in site.config.get('brush', []):
+        inventory.append((x, z, height, rx, rz, .025, 'brush',
+                          int(shapely.contains_xy(site.lot, x, z))))
     # Override the old cloud within the garden even on bare ground. This
     # intentionally excludes the felled crown and the cleared thicket.
     near = site.lot.buffer(.65)
@@ -76,10 +79,15 @@ def canopy(site, cloud):
     footprints = shapely.from_geojson(
         (site.scratch / 'footprints.json').read_text())
     keep &= ~shapely.contains_xy(footprints, tree[:, 0], tree[:, 1])
+    # Identify only the neighbouring trees confirmed by the field images.
+    # If a later scan lacks a corresponding crown, do not invent one.
+    context = site.config.get('trees_outside', [])
     for a in tree[keep]:
         if np.linalg.norm(positions-a[:2], axis=1).min() < 3.2:
             continue
-        inventory.append((*a, 'canopy', 0))
+        kind = next((name for x, z, name in context
+                     if np.hypot(a[0]-x, a[1]-z) < .7), 'canopy')
+        inventory.append((*a, kind, 0))
     print(len(inventory), 'trees and nearby crown envelopes')
     # Coarsen only the wider neighbourhood. Crop before separation to
     # avoid spending time interpreting distant hedges in the overview.
