@@ -58,6 +58,9 @@ namespace moppe::game {
     inline constexpr meters_t porch_front = 3.98f * u::m;
     inline constexpr meters_t porch_right = 4.74f * u::m;
     inline constexpr meters_t porch_break = -.40f * u::m;
+    // Fire bed above the graded yard, on the west end of the worktop.
+    inline const auto grill =
+      displacement (-5.9f * u::m, .34f * u::m, 0 * u::m);
     struct Window {
       meters_t left, right, low, high;
     };

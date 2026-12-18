@@ -61,6 +61,7 @@
 #             MOPPE_STORY_TAKE=alternate for other choices
 #   supper    picking three, frying them on a fire, and eating
 #                                                      (MOPPE_WALK=supper)
+#   grill     lighting the sauna grill and frying supper at dusk
 #   eggs      three eggs from a barn's nest boxes, out through its doors,
 #             and fried on a fire in the yard          (MOPPE_WALK=eggs)
 #   barn      the farmstead's barn, walked into past its hens
@@ -400,6 +401,9 @@ case $scene in
           : "${seconds:=35}"
         fi ;;
     esac ;;
+  grill) stage MOPPE_WALK=grill MOPPE_HUD=play MOPPE_OPENING=none MOPPE_CLOCK=17.52 \
+          MOPPE_POINT=reel MOPPE_WALK_START_ONLY=1 MOPPE_WALK_CAMERA=chase
+    : "${seconds:=12}" ;;
   supper) stage MOPPE_WALK=supper; : "${seconds:=50}" ;;
   eggs) stage MOPPE_WALK=eggs; : "${seconds:=45}" ;;
   barn) stage MOPPE_WALK=barn; : "${seconds:=20}" ;;

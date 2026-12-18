@@ -84,7 +84,7 @@ namespace moppe::game {
                    .refused = !lit && theirs,
                    .object = static_cast<std::uint32_t> (*beacon) };
         }
-        if (beside_fire (session))
+        if (beside_fire (session) && !around.hearth_aim)
           return { .verb = Verb::douse_fire,
                    .button = Button::fire,
                    .prompted = false };

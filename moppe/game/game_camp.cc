@@ -14,6 +14,11 @@ namespace moppe {
         .trunks = &m_trunk_field,
         .mushrooms = &m_mushrooms,
         .places = &m_places.layout,
+        .grill = m_places.sauna ? std::optional (terrain::nearest_image (
+                                    m_places.sauna->world (sauna_layout::grill),
+                                    session ().walker ().position (),
+                                    places_period ()))
+                                : std::nullopt,
         .convivial = &m_places.convivial,
         .base = &m_places.base,
         .bus = &m_places.bus,

@@ -108,8 +108,11 @@ namespace moppe::game {
       using V = Affordance::Verb;
       if (a.verb == V::lie_down)
         return std::holds_alternative<HungBed> (item);
+      const auto* fire = std::get_if<Campfire> (&item);
+      if (fire && fire->kind == Campfire::cold_grill)
+        return a.verb == V::light_fire && !a.refused && around.on_grill (at);
       if (a.verb != V::cook || a.moment != Affordance::Moment::ordinary ||
-          !std::holds_alternative<Campfire> (item))
+          !fire)
         return false;
       const auto lit = fire_at_hand (session, around);
       return lit && gap (*lit, at) < .15f * u::m;
@@ -569,16 +572,26 @@ namespace moppe::game {
       const bool food = state.m_basket.used < state.m_basket.picked.size () ||
                         state.m_basket.eggs > 0 ||
                         state.m_fishing.creel.kept () > 0;
+      const auto around = surroundings ();
+      if (around.grill && !grill_lit (camp, around)) {
+        const Campfire grill { food, {}, Campfire::cold_grill };
+        offer ({ *around.grill, grill },
+               .72f * u::m,
+               anchor_of (*around.grill, grill));
+      }
       const auto hearth = [&] (position_t at,
                                proportion_t burn,
                                std::optional<std::size_t> beacon = {}) {
         if (burn <= .5f * proportion[one])
           return;
-        const Campfire fire { food, beacon };
+        const bool grill = around.on_grill (at);
+        const Campfire fire { food,
+                              beacon,
+                              grill ? Campfire::hot_grill : Campfire::open };
         offer ({ at, fire }, .64f * u::m, anchor_of (at, fire));
       };
       hearth (camp.hearth, fire_burn (camp, state.m_total_time));
-      for (const auto& peer : surroundings ().companions)
+      for (const auto& peer : around.companions)
         if (peer.hearth_laid)
           hearth (peer.hearth, peer.fire_burn);
       const auto& sites = m_places.layout.sanctuaries;
@@ -766,6 +779,10 @@ namespace moppe::game {
       return camp.pan.on && !camp.resting && meal->placed == camp.pan.since &&
              pointing_detail::gap (camp.pan.place, target.at) < .15f * u::m;
     if (const auto* fire = std::get_if<Campfire> (&item)) {
+      if (fire->kind == Campfire::cold_grill) {
+        const auto around = surroundings ();
+        return around.on_grill (target.at) && !grill_lit (camp, around);
+      }
       const auto lit = [&] (position_t at, proportion_t burn) {
         return burn > .5f * proportion[one] &&
                pointing_detail::gap (at, target.at) < .15f * u::m;
@@ -849,6 +866,10 @@ namespace moppe::game {
     for (const auto& a : affordances (s, surface (), &around)) {
       if (!pointing_detail::camp_offer (*target.item, target.at, a, s, around))
         continue;
+      if (a.verb == Affordance::Verb::light_fire) {
+        perform (s, surface (), &around, a);
+        return true;
+      }
       if (!a.refused) {
         const auto& v = *p.view;
         p.from_dial =
@@ -1227,7 +1248,9 @@ namespace moppe::game {
                         : p.mode.machine == Machine::bike ? .94f * u::m
                                                           : 1.55f * u::m;
     const auto& action = p.target->item;
-    const auto reach = !action ? .24f * u::m
+    const auto* fire = action ? std::get_if<Campfire> (&*action) : nullptr;
+    const auto reach = !action                                ? .24f * u::m
+                       : fire && fire->kind != Campfire::open ? 1.6f * u::m
                        : std::holds_alternative<Machine> (*action)
                          ? 1.5f * u::m
                          : .65f * u::m;

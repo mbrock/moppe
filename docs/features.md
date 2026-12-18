@@ -408,6 +408,12 @@ build, test, and change the code; read this when working on a feature.
   The food keeps cooking, so you can return later. In multiplayer
   companions see the actual turn, including a manual one, and follow
   the cook's grip on the moving pan.
+- Outside the sauna, look for the blue coffee pot on the worktop west of
+  the porch. Click the grate and choose **Light grill**. Once the fire
+  catches, click again to cook. A companion can use the same heat. `T`
+  beside the grill lights it or puts out your fire. The grill uses your
+  usual fire slot, so lighting it moves your fire from any previous camp.
+  `tools/record OUT.mp4 grill` uses the radial menu for both actions at dusk.
 - Fishing (`moppe/game/fishing.*`): on foot facing open water at least
   a third of a metre deep within eleven metres, `E` (controller `A`)
   casts a float (`Line`, in `GameLogicState::m_fishing`). It rides the

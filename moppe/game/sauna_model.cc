@@ -3,6 +3,7 @@
 #include <moppe/game/bastu_loft_model.hh>
 #include <moppe/game/bastu_model.hh>
 #include <moppe/game/bastu_wood_model.hh>
+#include <moppe/game/camp.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/sauna_site.hh>
 #include <moppe/game/structure_shading.hh>
@@ -2500,9 +2501,9 @@ namespace moppe::game {
 
         // A folded linen towel falling over the slats. Both its weave bands
         // and the small ripples continue round the turn of the cloth.
-        void linen () {
+        void linen (displacement_t at) {
           d.push ();
-          d.translate (displacement (-1700 * mm, at::seat_height, -1022 * mm));
+          d.translate (at);
           d.material (0, .93f, 0, .50f);
           constexpr DisplayColor cream { .93f, .86f, .73f };
           constexpr DisplayColor madder { .67f, .23f, .16f };
@@ -2753,6 +2754,113 @@ namespace moppe::game {
           model_mesh::record (d, mesh, false, nullptr, materials);
         }
 
+        void outdoor_kitchen () {
+          d.push ();
+          d.translate (at::grill);
+          // A folded iron firebox, with an open shelf for dry birch below.
+          const auto edge = 580 * mm;
+          const auto top = grate_height;
+          for (int side : { -1, 1 }) {
+            const auto z = side * 510 * mm;
+            for (int x : { -530, 530, 1310 })
+              board ((x - 38) * mm,
+                     -740 * mm,
+                     z - 38 * mm,
+                     (x + 38) * mm,
+                     x > 0 ? top - 60 * mm : -54 * mm,
+                     z + 38 * mm,
+                     red);
+            board (-570 * mm,
+                   -438 * mm,
+                   z - 40 * mm,
+                   1350 * mm,
+                   -355 * mm,
+                   z + 40 * mm,
+                   frame);
+            const auto a = side * 560 * mm;
+            box (a - 20 * mm, -65 * mm, -edge, a + 20 * mm, top, edge, iron);
+            box (
+              -edge, -65 * mm, a - 20 * mm, edge, 154 * mm, a + 20 * mm, iron);
+            box (
+              -edge, top - 33 * mm, a - 20 * mm, edge, top, a + 20 * mm, zinc);
+          }
+          box (-edge, -65 * mm, -edge, edge, 0 * mm, edge, ash);
+          for (int i = 0; i < 7; ++i) {
+            const auto z = (-570 + i * 164) * mm;
+            board (edge, top - 60 * mm, z, 1400 * mm, top, z + 159 * mm, pine);
+          }
+          if (!far) {
+            for (int i = -10; i <= 10; ++i) {
+              const auto x = i * 51 * mm;
+              box (
+                x - 7 * mm, top - 15 * mm, -edge, x + 7 * mm, top, edge, zinc);
+            }
+            for (int i = 0; i < 12; ++i) {
+              const auto x = (-490 + i * 150) * mm;
+              board (x, -355 * mm, -edge, x + 136 * mm, -325 * mm, edge, bark);
+            }
+            for (int j = 0; j < 4; ++j)
+              for (int i = 0; i < 5 - j; ++i) {
+                const auto x = (640 + 130 * i + 63 * j) * mm;
+                const auto y = (-260 + 111 * j) * mm;
+                const auto end =
+                  (495 + 46 * libm::sin ((i + 3 * j) * u::rad)) * mm;
+                mp::emit_cyl_z (d,
+                                x,
+                                y,
+                                -120 * mm,
+                                end,
+                                61 * mm,
+                                64 * mm,
+                                9,
+                                (i + j) % 3 ? silver : bark,
+                                aspen);
+              }
+            linen (displacement (1000 * mm, top, 564 * mm));
+            // A blue enamel coffee pot with a rolled lip and a bail.
+            d.push ();
+            d.translate (displacement (1130 * mm, top, -176 * mm));
+            constexpr DisplayColor blue { .12f, .31f, .43f };
+            d.material (.32f, .28f, .43f);
+            ring (0 * mm, 114 * mm, 171 * mm, 99 * mm, blue);
+            ring (171 * mm, 99 * mm, 206 * mm, 72 * mm, blue);
+            ring (206 * mm, 78 * mm, 214 * mm, 78 * mm, chalk);
+            ring (214 * mm, 78 * mm, 228 * mm, 0 * mm, blue);
+            mp::emit_cyl_y (d,
+                            0 * mm,
+                            0 * mm,
+                            224 * mm,
+                            252 * mm,
+                            17 * mm,
+                            22 * mm,
+                            12,
+                            iron);
+            rod (displacement (-81 * mm, 76 * mm, 0 * mm),
+                 displacement (-188 * mm, 196 * mm, 0 * mm),
+                 41 * mm,
+                 20 * mm,
+                 blue);
+            for (int s : { -1, 1 })
+              rod (displacement (0 * mm, 145 * mm, s * 100 * mm),
+                   displacement (0 * mm, 322 * mm, s * 61 * mm),
+                   5 * mm,
+                   5 * mm,
+                   iron);
+            mp::emit_cyl_z (d,
+                            0 * mm,
+                            322 * mm,
+                            -63 * mm,
+                            63 * mm,
+                            13 * mm,
+                            13 * mm,
+                            10,
+                            heart,
+                            brass);
+            d.pop ();
+          }
+          d.pop ();
+        }
+
         void porch_furniture () {
           using namespace bastu_model;
           if (far) {
@@ -2883,6 +2991,7 @@ namespace moppe::game {
           lobby ();
           stores ();
           porch_furniture ();
+          outdoor_kitchen ();
           if (far)
             return;
           stove ();
@@ -2890,7 +2999,7 @@ namespace moppe::game {
           fixture (true, false);
           fixture (true, true);
           benches ();
-          linen ();
+          linen (displacement (-1700 * mm, at::seat_height, -1022 * mm));
           birch ();
           bucket ();
         }

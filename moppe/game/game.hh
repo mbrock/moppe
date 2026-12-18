@@ -538,6 +538,7 @@ namespace moppe {
       struct PointPlay {
         bool enabled = false, reel = false, cruise = false;
         bool sauna_reel = false;
+        bool grill_reel = false;
         std::optional<position_t> sauna_stop;
         size_t sauna_camera = 0;
         bool orbiting = false, hovering = false, released = false;

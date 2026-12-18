@@ -698,7 +698,7 @@ namespace moppe::game {
     square_meters_t nearest = 2.4f * 2.4f * u::m2;
     const auto consider = [&] (const position_t& hearth, proportion_t burn) {
       if (around.hearth_aim &&
-          plan_distance (*around.hearth_aim, hearth) >= .15f * u::m)
+          (*around.hearth_aim - hearth).magnitude () >= .15f * u::m)
         return;
       const square_meters_t dist2 = plan_distance2 (feet, hearth);
       if (burn > 0.5f * proportion[one] && dist2 < nearest) {
@@ -1037,10 +1037,11 @@ namespace moppe::game {
     const play_time_t now = logic.m_total_time;
     switch (supper_at_hand (session, around)) {
     case Supper::fry: {
-      // A pan set on the fire's stones.
-      Pan pan = pan_set_on (*fire_at_hand (session, around),
-                            session.walker ().position (),
-                            session.camera ().position ());
+      const auto hearth = *fire_at_hand (session, around);
+      Pan pan = pan_set_on (
+        hearth, session.walker ().position (), session.camera ().position ());
+      if (around.on_grill (hearth))
+        pan.place = at_height (plan (pan.place), y_of (hearth) + grate_height);
       pan.since = now;
       pan.watch_until = now + 12.0 * si::second;
       pan.next_steam = now + 1.0 * si::second;
@@ -1242,8 +1243,30 @@ namespace moppe::game {
               << (b.burning () ? " others" : "") << std::endl;
   }
 
+  bool grill_lit (const Camp& camp, const Surroundings& around) {
+    if (camp.fire && around.on_grill (camp.hearth))
+      return true;
+    for (const auto& peer : around.companions)
+      if (peer.hearth_laid && peer.fire_burn > proportion_t {} &&
+          around.on_grill (peer.hearth))
+        return true;
+    return false;
+  }
+
   std::optional<position_t> fire_place (const GameSession& session,
                                         const Surroundings& around) {
+    // A directed light must never fall back to the ground on approach.
+    if (around.hearth_aim && !around.on_grill (*around.hearth_aim))
+      return std::nullopt;
+    if (around.grill &&
+        (*around.grill - session.walker ().position ()).magnitude () <
+          2.4f * u::m) {
+      if (grill_lit (session.logic ().m_camp, around))
+        return std::nullopt;
+      return around.grill;
+    }
+    if (around.hearth_aim)
+      return std::nullopt;
     // An old fire ring takes the fire, or else level ground ahead.
     if (const std::optional<position_t> ring =
           hearth_at_hand (places_of (around), session.walker ().position ()))

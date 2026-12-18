@@ -162,8 +162,12 @@ namespace moppe::game {
                        : "Supper is ready. Eat it before it burns.";
       } else if (const auto* fire = std::get_if<Campfire> (&subject)) {
         sheet.section = "SUPPER";
-        sheet.copy = "Lay a pan on the warm stones. Toss the food when it "
-                     "browns, then take it off the heat before it burns.";
+        sheet.copy =
+          fire->kind != Campfire::open
+            ? "Light the grill and let the fire catch. Set the pan on "
+              "the grate, then turn the food as it browns."
+            : "Lay a pan on the warm stones. Toss the food when it "
+              "browns, then take it off the heat before it burns.";
         sheet.detail = fire->provisions
                          ? "E   Cook, turn or eat"
                          : "Bring a fish, eggs or edible mushrooms";
@@ -209,6 +213,8 @@ namespace moppe::game {
       } else if (std::holds_alternative<CookingPan> (subject)) {
         return WheelAction::skillet;
       } else if (const auto* fire = std::get_if<Campfire> (&subject)) {
+        if (fire->kind == Campfire::cold_grill)
+          return WheelAction::flame;
         if (fire->provisions)
           return WheelAction::skillet;
       } else if (std::holds_alternative<HungBed> (subject)) {
@@ -218,6 +224,8 @@ namespace moppe::game {
     }
 
     std::string primary_word (WheelAction action, const Subject& subject) {
+      if (action.kind == WheelAction::flame)
+        return "Light grill";
       if (const auto* meal = std::get_if<CookingPan> (&subject)) {
         if (const auto* verb = camp_verb (meal->action))
           return verb;
@@ -262,7 +270,9 @@ namespace moppe::game {
     if (std::holds_alternative<Scoop> (subject))
       return "Water's edge";
     if (const auto* fire = std::get_if<Campfire> (&subject))
-      return fire->beacon ? "Beacon" : "Campfire";
+      return fire->kind != Campfire::open ? "Grill"
+             : fire->beacon               ? "Beacon"
+                                          : "Campfire";
     if (std::holds_alternative<CookingPan> (subject))
       return "Frying pan";
     if (const auto* tree = std::get_if<HammockTree> (&subject)) {

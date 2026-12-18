@@ -187,6 +187,7 @@ namespace moppe::game {
   // two, burnt black, for anyone who forgets it.
   doneness_t pan_cooked (const Pan& pan, play_time_t now);
   inline constexpr meters_t pan_reach = 2.6f * u::m;
+  inline constexpr meters_t grate_height = .37f * u::m;
 
   // A short shot of the meal, with a single chance to turn it by hand.
   proportion_t pan_focus (const Pan& pan, play_time_t now);

@@ -36,6 +36,7 @@ namespace moppe::game {
   struct Campfire {
     bool provisions;
     std::optional<std::size_t> beacon {};
+    enum Kind { open, cold_grill, hot_grill } kind = open;
   };
   struct CookingPan {
     play_time_t placed;

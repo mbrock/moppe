@@ -538,11 +538,13 @@ MOPPE_TEST (a_companions_fire_cooks_one_meal_even_if_the_camera_leaves) {
   state.m_basket.picked = { 7, 15 };
   CompanionSnapshot peer;
   peer.hearth_laid = true;
-  peer.hearth = position (Vec3 (123, 0, 191.3f));
+  peer.hearth = position (Vec3 (123, .54f, 191.3f));
   peer.fire_burn = 1.f * proportion[one];
   const Surroundings around { .world = &world,
                               .surface = &surface,
+                              .grill = peer.hearth,
                               .companions = { &peer, 1 } };
+  MOPPE_CHECK (!fire_place (session, around));
   const auto use = [&] {
     InputFrame press { .use = true };
     press_buttons (session, surface, &around, press);
@@ -552,6 +554,7 @@ MOPPE_TEST (a_companions_fire_cooks_one_meal_even_if_the_camera_leaves) {
   MOPPE_CHECK (supper_at_hand (session, around) == Supper::fry);
   use ();
   MOPPE_CHECK (camp.pan.on && !camp.fire && camp.pan.has_fish);
+  MOPPE_CHECK_NEAR (meters_value (y_of (camp.pan.place)), .91f, .001f);
   MOPPE_CHECK (camp.pan.eggs == 1 && camp.pan.count == 1);
   MOPPE_CHECK (state.m_fishing.creel.kept () == 0 && state.m_basket.eggs == 0);
   MOPPE_CHECK (state.m_basket.used == 1);
@@ -631,21 +634,27 @@ MOPPE_TEST (a_pan_left_behind_still_owns_supper_across_restore) {
   state.m_total_time = play_time (10.);
   state.m_health = 10.f * health[one];
   state.m_basket.eggs = Pan::room + 1;
-  camp.fire = true;
-  camp.fire_time = play_time (0.);
-  camp.hearth = position (Vec3 (123, 0, 191));
+  const auto grill = position (Vec3 (123, .54f, 191));
   CompanionSnapshot peer;
   peer.hearth_laid = true;
   peer.hearth = position (Vec3 (123, 0, 201));
   peer.fire_burn = 1.f * proportion[one];
   const Surroundings around { .world = &world,
                               .surface = &surface,
+                              .grill = grill,
                               .companions = { &peer, 1 } };
+  auto directed = around;
+  directed.hearth_aim = grill;
+  InputFrame press { .light_fire = true };
+  press_buttons (session, surface, &directed, press);
+  MOPPE_CHECK (camp.fire && camp.hearth == grill);
+  state.m_total_time = play_time (14.);
   cook (session, around);
   MOPPE_CHECK (camp.pan.on && state.m_basket.eggs == 1);
   const auto place = camp.pan.place;
   session.walker ().spawn (position (Vec3 (123, 0, 200)), ahead);
-  state.m_total_time = play_time (20.);
+  MOPPE_CHECK (!fire_place (session, directed));
+  state.m_total_time = play_time (24.);
   const auto away = session.state ();
   const auto return_for_supper = [&] {
     // Enough food and heat for another meal, but only one pan.

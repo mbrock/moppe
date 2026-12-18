@@ -92,6 +92,12 @@ namespace moppe::game {
                          .half_extents = spatial_extent_in_metres (
                            Vec3 (.305f, .52f, .396f)) });
     }
+    boxes.push_back (
+      { .center =
+          sauna->world (at::grill + displacement (400 * mm, -90 * mm, 0 * mm)),
+        .x_axis = along_x (*sauna),
+        .z_axis = sauna->forward,
+        .half_extents = spatial_extent_in_metres (Vec3 (1.f, .46f, .58f)) });
     sauna->append_landing (boxes);
     for (auto& b : boxes)
       b.center = at_height (terrain::wrap (plan (b.center), layout.period),

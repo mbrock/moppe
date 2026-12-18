@@ -38,6 +38,35 @@ namespace moppe::game {
         s.settle_camera (surface ());
       };
     const auto* walk = environment ("MOPPE_WALK");
+    if (walk && std::string_view (walk) == "grill") {
+      if (!m_places.sauna)
+        throw std::runtime_error ("No sauna for the grill reel");
+      auto& basket = logic ().m_basket;
+      for (auto i : m_mushrooms.within (script_origin (), 300.f * u::m)) {
+        const auto kind = m_mushrooms.site (i).kind;
+        if (kind != MushroomKind::chanterelle)
+          continue;
+        basket.picked.push_back (i);
+        if (++basket.count[int (kind)] == 3)
+          break;
+      }
+      if (!basket.total ())
+        basket.eggs = 2;
+      const auto& hut = *m_places.sauna;
+      m_point.grill_reel = true;
+      m_point.cap = hut.world (sauna_layout::grill +
+                               displacement (0 * u::m, grate_height, 0 * u::m));
+      const auto start =
+        hut.world (sauna_layout::grill +
+                   displacement (-.64f * u::m, 0 * u::m, 1.22f * u::m));
+      m_trunk_field.focus (start);
+      s.set_mode (Doing::on_foot ());
+      s.walker ().spawn (ground.on_ground (plan (start)), -hut.forward);
+      s.orbit = -hut.forward;
+      s.orbit_zoom = m_point.zoom = .64f * scale_factor[one];
+      s.settle_camera (surface ());
+      return;
+    }
     if (walk && std::string_view (walk) == "sauna") {
       if (!m_places.sauna || logic ().m_sauna.visit < seconds_t {} ||
           logic ().m_sauna.film)
@@ -520,14 +549,20 @@ namespace moppe::game {
     }
     const auto& bike = session ().bike ();
     const auto& wheel = m_heads_up.wheel;
-    constexpr seconds_t cues[] = { 1.f * u::s,    2.8f * u::s,  3.8f * u::s,
+    constexpr seconds_t grill[] = {
+      .85f * u::s, 2.f * u::s, 4.4f * u::s, 5.6f * u::s
+    };
+    constexpr seconds_t ride[] = { 1.f * u::s,    2.8f * u::s,  3.8f * u::s,
                                    7.2f * u::s,   7.38f * u::s, 8.8f * u::s,
                                    9.9f * u::s,   13.f * u::s,  15.5f * u::s,
                                    15.68f * u::s, 18.f * u::s,  18.18f * u::s };
+    const std::span<const seconds_t> cues =
+      p.grill_reel ? std::span<const seconds_t> (grill)
+                   : std::span<const seconds_t> (ride);
     if (p.cue >= int (std::size (cues)))
       return;
     auto x = lens.cx, y = lens.cy;
-    if (p.cue == 2 || p.cue == 6) {
+    if (p.grill_reel ? p.cue % 2 == 1 : p.cue == 2 || p.cue == 6) {
       const auto layout = wheel.layout (2 * lens.cx, 2 * lens.cy);
       std::tie (x, y) = layout.project (wheel.angle (0), .59f * layout.radius);
     } else if (p.cue == 4 || p.cue == 9 || p.cue == 11) {
@@ -535,7 +570,8 @@ namespace moppe::game {
       x = p.x;
       y = p.y;
     } else {
-      auto at = p.cue == 0   ? offset (p.start, (p.cap - p.start) * .42f)
+      auto at = p.grill_reel ? p.cap
+                : p.cue == 0 ? offset (p.start, (p.cap - p.start) * .42f)
                 : p.cue == 1 ? p.cap
                 : p.cue <= 4
                   ? offset (p.cap, (bike.position () - p.cap) * .55f)

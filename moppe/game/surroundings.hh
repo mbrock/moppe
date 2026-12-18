@@ -41,6 +41,7 @@ namespace moppe::game {
     // Following the basket (MushroomPatch::follow) before the step.
     const MushroomPatch* mushrooms = nullptr;
     const PlacesPlan* places = nullptr;
+    std::optional<position_t> grill;
     const ConvivialPlacesPlan* convivial = nullptr;
     const TrailheadBasePlan* base = nullptr;
     // The bus round the loop, to board and ride (bus.hh).
@@ -66,6 +67,10 @@ namespace moppe::game {
     // At the water's edge or between two nearby fires, keep the exact
     // source chosen by the player. Empty for an ordinary button press.
     std::optional<position_t> scoop_aim, hearth_aim;
+
+    bool on_grill (position_t hearth) const {
+      return grill && (hearth - *grill).magnitude () < .15f * u::m;
+    }
   };
 
   // Lying in the hammock the hours run forty times as fast: one goes by
@@ -159,7 +164,8 @@ namespace moppe::game {
   // The mushroom within the walker's reach.
   std::optional<std::uint32_t> mushroom_at_hand (const GameSession& session,
                                                  const Surroundings& around);
-  // Where a fire would be laid: an old fire ring at hand, or level
+  bool grill_lit (const Camp& camp, const Surroundings& around);
+  // Where a fire would be laid: the grill, an old fire ring, or level
   // ground a step ahead; and whether the walker stands by their own.
   std::optional<position_t> fire_place (const GameSession& session,
                                         const Surroundings& around);

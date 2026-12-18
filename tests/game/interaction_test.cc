@@ -415,6 +415,11 @@ MOPPE_TEST (the_campsite_dial_depends_on_the_object_and_whats_in_the_pack) {
   MOPPE_CHECK (play.answer (play.current (), 0));
   MOPPE_CHECK (play.outcome ()->kind == Decision::walk);
 
+  play.show (Campfire { false, {}, Campfire::cold_grill });
+  MOPPE_CHECK (play.current ()->options.front ().label == "Light grill");
+  MOPPE_CHECK (play.answer (play.current (), 0));
+  MOPPE_CHECK (play.outcome ()->kind == Decision::use);
+
   play.show (Campfire { true });
   const auto cook = play.current ();
   MOPPE_CHECK (cook->form == ActionSheet::Form::dial);
