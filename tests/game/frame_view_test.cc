@@ -4,6 +4,7 @@
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/scene_lights.hh>
 #include <moppe/game/walker.hh>
+#include <moppe/game/water_column.hh>
 #include <moppe/map/surface.hh>
 
 #include <tests/game/road_fixture.hh>
@@ -662,6 +663,50 @@ MOPPE_TEST (frame_view_interpolates_sloping_water_and_its_banks) {
   // In the same cell, 31.75 m of ground stands above the 27 m sheet.
   MOPPE_CHECK (!bank.camera_water_level.has_value ());
   MOPPE_CHECK (!bank.visibility.underwater);
+}
+
+MOPPE_TEST (a_hull_reads_wave_motion_and_horizontal_river_drift_together) {
+  FrameFixture fixture;
+  terrain::WaterSheets water (fixture.surface.domain ());
+  const auto sea = 14.f * u::m;
+  const auto river = 16.f * u::m;
+  const auto time = game::play_time (604800.125);
+  const position_t where = position (Vec3 (0, 100, 0));
+  const game::WaterColumn missing (fixture.surface, {}, where);
+  MOPPE_CHECK (missing.still (sea) == sea);
+  frame_view_check_vector (
+    velocity_value (missing.current (sea, missing.waves (time))), Vec3 ());
+
+  auto& levels = spatial::get<terrain::surface_elevation> (water);
+  std::ranges::fill (levels, terrain::surface_elevation_point (river));
+  std::ranges::fill (spatial::get<terrain::wave_amplitude> (water),
+                     1.f * terrain::wave_amplitude[one]);
+  std::ranges::fill (spatial::get<terrain::water_velocity> (water),
+                     Vec3 (2, 8, -1) * terrain::water_velocity[u::m / u::s]);
+  const terrain::RuntimeWater compact (
+    water, spatial::get<terrain::surface_elevation> (fixture.surface));
+  const auto waves = terrain::sea_waves_at (
+    plan (where), time - game::play_began, 1.f * proportion[one]);
+  for (const terrain::WaterView source :
+       { terrain::WaterView (&water), terrain::WaterView (compact) }) {
+    const game::WaterColumn column (fixture.surface, source, where);
+    MOPPE_CHECK (column.still (sea) == river);
+    const auto motion = column.waves (time);
+    MOPPE_CHECK (motion.height == waves.height);
+    frame_view_check_vector (velocity_value (column.current (sea, motion)),
+                             velocity_value (waves.velocity) + Vec3 (2, 0, -1));
+    // At the mouth only the orbital motion remains.
+    frame_view_check_vector (velocity_value (column.current (river, motion)),
+                             velocity_value (waves.velocity));
+  }
+
+  // A stale current on the bank cannot move the hull.
+  std::ranges::fill (levels, terrain::surface_elevation_point (9.f * u::m));
+  const game::WaterColumn bank (fixture.surface, &water, where);
+  const auto low = 4.f * u::m;
+  MOPPE_CHECK (bank.still (low) == low);
+  frame_view_check_vector (
+    velocity_value (bank.current (low, bank.waves (time))), Vec3 ());
 }
 
 MOPPE_TEST (frame_view_follows_the_rendered_sea_wave_phase) {

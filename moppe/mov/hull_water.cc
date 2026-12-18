@@ -52,7 +52,7 @@ namespace moppe::mov {
 
   square_meters_t press_hull (b3BodyId body,
                               std::span<const HullPanel> panels,
-                              const BoatWater& water,
+                              BoatWater water,
                               const HullWaterTraits& traits) {
     constexpr auto rho = water_density;
     constexpr auto g = standard_gravity;
@@ -68,8 +68,8 @@ namespace moppe::mov {
     for (const HullPanel& p : panels) {
       const b3Pos centre = b3TransformWorldPoint (pose, to_b3 (p.centre));
       const position_t c = position (from_b3 (centre));
-      const meters_t level = water.level (c);
-      const meters_t centre_depth = level - height_of (c);
+      const HullSample sample = water (c);
+      const meters_t centre_depth = sample.level - height_of (c);
       // How far the panel reaches up and down about its middle, and so
       // how much of it is under and how deep that part is on average.
       const meters_t reach =
@@ -96,7 +96,7 @@ namespace moppe::mov {
       wetted += area;
       const direction_t n = turned (q, p.normal);
       const velocity_t moving =
-        point_velocity (body, p.centre) - water.current (c);
+        point_velocity (body, p.centre) - sample.current;
       const speed_t vn = quantity_cast<isq::speed> (dot (moving, n));
       const speed_t through = length (velocity_value (moving)) * u::m / u::s;
       // Over the gunwale the water floods in, and pushes on the panel

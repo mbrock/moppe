@@ -390,7 +390,7 @@ namespace moppe::mov {
       patch.recentre (world, trunks, centre);
     }
 
-    void prepare (seconds_t dt, const BoatWater& water) {
+    void prepare (seconds_t dt, BoatWater water) {
       using namespace jet_ski_rig;
       if (!b3Body_IsAwake (body))
         return;
@@ -401,9 +401,10 @@ namespace moppe::mov {
       const direction_t local_forward = unit_direction (Vec3 (0, 0, 1));
       const velocity_t v = linear_velocity (body);
       const position_t at = where (displacement (Vec3 ()));
-      current = water.current (at);
+      const HullSample here = water (at);
+      current = here.current;
       if (kept.overturned > seconds_t {})
-        righting_level = water.level (at);
+        righting_level = here.level;
       velocity_t way = v - current;
       velocity_value (way)[1] = 0.0f;
       const speed_t speed = length (velocity_value (way)) * u::m / u::s;
@@ -421,7 +422,7 @@ namespace moppe::mov {
         kept.parked ? let_go : clamp_control (kept.turn);
       const position_t grate_at = where (intake);
       const meters_t intake_depth =
-        water.level (grate_at) - height_of (grate_at);
+        water (grate_at).level - height_of (grate_at);
       kept.intake_depth = intake_depth;
       const proportion_t bite =
         smoothstep (-0.03f * u::m, 0.06f * u::m, intake_depth);
@@ -612,7 +613,7 @@ namespace moppe::mov {
     b3Body_SetMassData (m.body, jet_ski_rig::mass_data (!parked));
   }
 
-  void JetSki::update (seconds_t dt, const BoatWater& water) {
+  void JetSki::update (seconds_t dt, BoatWater water) {
     // At speed the water is stiff under the hull: it is pressed anew
     // every substep.
     in_substeps (dt, [&] (seconds_t h) {
@@ -622,7 +623,7 @@ namespace moppe::mov {
     });
   }
 
-  void JetSki::prepare (seconds_t h, const BoatWater& water) {
+  void JetSki::prepare (seconds_t h, BoatWater water) {
     m_impl->prepare (h, water);
   }
 

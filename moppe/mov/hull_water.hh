@@ -3,21 +3,22 @@
 
 #include <moppe/gfx/math.hh>
 
-#include <functional>
 #include <span>
 #include <vector>
 
 #include <box3d/box3d.h>
+#include <nxt/function-ref.hpp>
 
 namespace moppe::mov {
-  // The water a boat floats on, as the game reads it under a point (its
-  // height is not read): the surface's height there, below the ground
-  // where it is dry, and how the water moves there: a river's current and
-  // the waves' to and fro and up and down.
-  struct BoatWater {
-    std::function<meters_t (position_t at)> level;
-    std::function<velocity_t (position_t at)> current;
+  // One observation under a panel. Buoyancy and drag need the same
+  // wave, including the vertical component of the water's motion.
+  struct HullSample {
+    meters_t level;
+    velocity_t current;
   };
+
+  // Only borrowed during a solve. The point's height is immaterial.
+  using BoatWater = nxt::function_ref<HullSample (position_t)>;
 
   // A small piece of a hull's skin, in the hull's frame: its middle, its
   // outward normal and area, and half its two edges, by which its depth
@@ -74,7 +75,7 @@ namespace moppe::mov {
   // area.
   square_meters_t press_hull (b3BodyId body,
                               std::span<const HullPanel> panels,
-                              const BoatWater& water,
+                              BoatWater water,
                               const HullWaterTraits& traits);
 }
 

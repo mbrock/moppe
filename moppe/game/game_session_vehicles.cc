@@ -3,6 +3,7 @@
 // parked-vehicle torus wrapping.
 
 #include <moppe/game/game_session_internal.hh>
+#include <moppe/game/water_column.hh>
 #include <moppe/profile.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -109,43 +110,12 @@ namespace moppe::game {
       }
     }
 
-    // One instant shared by every hull and substep of this solve.
-    // Only the two small callbacks cross into the movement code.
-    struct HullWater {
-      const WorldParams& world;
-      const map::SurfaceGeometry& surface;
-      terrain::WaterView water;
-      play_time_t when;
-
-      mov::BoatWater samples () const& {
-        return { [this] (position_t at) {
-                  return water_surface_at (world, surface, water, at, when);
-                },
-                 [this] (position_t at) { return current_at (at); } };
-      }
-      mov::BoatWater samples () const&& = delete;
-
-      velocity_t current_at (position_t at) const {
-        if (!water)
-          return velocity (Vec3 ());
-        const position_t where = at_height (plan (at), 0.f * u::m);
-        const terrain::SeaWaves waves =
-          water_waves_at (surface, water, where, when);
-        const meters_t sheet =
-          terrain::surface_elevation_value (
-            water.sample<terrain::surface_elevation> (where)) *
-          u::m;
-        if (sheet <= session_detail::ground_at (surface, where) ||
-            sheet <= world.water_level + 0.05f * u::m)
-          return waves.velocity;
-        const velocity_t current = velocity (
-          water.sample<terrain::water_velocity> (where).numerical_value_in (
-            u::m / u::s));
-        return waves.velocity + velocity (Vec3 (velocity_value (current)[0],
-                                                0.0f,
-                                                velocity_value (current)[2]));
-      }
-    };
+    // The bow spray moves aft and outboard as the hull rises.
+    proportion_t planing_fraction (speed_t speed, speed_t onset, speed_t full) {
+      const magnitude_t rise = (speed - onset) / (full - onset);
+      return quantity_cast<proportion> (
+        std::clamp (rise, 0.f * one, 1.f * one));
+    }
 
     // The boat floats on whatever water lies under it and is carried by
     // its current; driven, its long-tail smokes, throws its rooster tail
@@ -252,8 +222,7 @@ namespace moppe::game {
                             (u::m / u::s);
       if (boat.afloat () && speed > 2.5f * (u::m / u::s)) {
         const proportion_t planing =
-          std::clamp ((speed_value (speed) - 4.0f) / 5.0f, 0.0f, 1.0f) *
-          proportion[one];
+          planing_fraction (speed, 4.f * (u::m / u::s), 9.f * (u::m / u::s));
         Dust::Style sheet;
         sheet.size = 0.10f * u::m;
         sheet.lifetime = 0.7f * u::s;
@@ -363,8 +332,7 @@ namespace moppe::game {
         (u::m / u::s);
       if (ski.afloat () && speed > 3.0f * (u::m / u::s)) {
         const proportion_t planing =
-          std::clamp ((speed_value (speed) - 5.0f) / 7.0f, 0.0f, 1.0f) *
-          proportion[one];
+          planing_fraction (speed, 5.f * (u::m / u::s), 12.f * (u::m / u::s));
         Dust::Style sheet;
         sheet.size = 0.10f * u::m;
         sheet.lifetime = 0.6f * u::s;
@@ -574,8 +542,16 @@ namespace moppe::game {
                       const GroundCover& ground,
                       terrain::WaterView water) {
       const auto& logic = session.logic ();
-      const HullWater instant { world, surface, water, logic.m_total_time };
-      const auto floating = instant.samples ();
+      // Every panel gets level and current from one wave inversion.
+      const play_time_t when = logic.m_total_time;
+      const meters_t sea = world.water_level;
+      const auto floating = [&] (position_t at) {
+        const WaterColumn column (surface, water, at);
+        const auto waves = column.waves (when);
+        const meters_t level = column.still (sea) + waves.height;
+        const velocity_t current = column.current (sea, waves);
+        return mov::HullSample { level, current };
+      };
 
       // Every force sees the same instant. Solve all suspension, tow and
       // contact constraints together before reading back any machine.

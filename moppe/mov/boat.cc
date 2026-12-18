@@ -416,7 +416,7 @@ namespace moppe::mov {
       patch.recentre (world, trunks, centre);
     }
 
-    void prepare (seconds_t dt, const BoatWater& water) {
+    void prepare (seconds_t dt, BoatWater water) {
       using namespace boat_rig;
       if (!b3Body_IsAwake (body))
         return;
@@ -426,9 +426,10 @@ namespace moppe::mov {
       const direction_t local_up = unit_direction (Vec3 (0, 1, 0));
       const velocity_t v = linear_velocity (body);
       const position_t at = where (displacement (Vec3 ()));
-      current = water.current (at);
+      const HullSample here = water (at);
+      current = here.current;
       if (kept.overturned > seconds_t {})
-        righting_level = water.level (at);
+        righting_level = here.level;
       velocity_t way = v - current;
       velocity_value (way)[1] = 0.0f;
       const speed_t speed = length (velocity_value (way)) * u::m / u::s;
@@ -506,7 +507,7 @@ namespace moppe::mov {
         stern_wave *
         smoothstep (1.5f * u::m / u::s, 6.0f * u::m / u::s, speed));
       const meters_t propeller_depth =
-        water.level (prop) + rise - height_of (prop);
+        water (prop).level + rise - height_of (prop);
       kept.propeller_depth = propeller_depth;
       const proportion_t bite =
         smoothstep (-0.04f * u::m, 0.12f * u::m, propeller_depth);
@@ -708,7 +709,7 @@ namespace moppe::mov {
     b3Body_SetMassData (m.body, boat_rig::mass_data (!kept.parked, aboard));
   }
 
-  void Boat::update (seconds_t dt, const BoatWater& water) {
+  void Boat::update (seconds_t dt, BoatWater water) {
     in_substeps (dt, [&] (seconds_t h) {
       prepare (h, water);
       m_impl->world.step (h);
@@ -716,7 +717,7 @@ namespace moppe::mov {
     });
   }
 
-  void Boat::prepare (seconds_t h, const BoatWater& water) {
+  void Boat::prepare (seconds_t h, BoatWater water) {
     m_impl->prepare (h, water);
   }
 

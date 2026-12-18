@@ -26,14 +26,15 @@ namespace {
     return surface;
   }
 
-  mov::BoatWater jet_ski_still_water (Vec3 current = Vec3 ()) {
-    return { [] (position_t) { return 0.0f * u::m; },
-             [current] (position_t) { return velocity (current); } };
+  auto jet_ski_still_water (Vec3 current = Vec3 ()) {
+    return [current] (position_t) {
+      return mov::HullSample { 0.0f * u::m, velocity (current) };
+    };
   }
 
   void jet_ski_test_run (mov::JetSki& ski,
                          float seconds,
-                         const mov::BoatWater& water = jet_ski_still_water ()) {
+                         mov::BoatWater water = jet_ski_still_water ()) {
     for (int i = 0; i < static_cast<int> (seconds * 60.0f); ++i)
       ski.update (moppe::seconds (1.0f / 60.0f), water);
   }
@@ -221,17 +222,13 @@ MOPPE_TEST (a_jet_ski_rides_over_a_swell_without_burying_its_bow) {
   float time = 0.0f;
   const float k = 2.0f * 3.14159265f / 24.0f;
   const float omega = std::sqrt (9.81f * k);
-  const mov::BoatWater swell {
-    [&] (position_t at) {
-      const float z = position_value (at)[2];
-      return 0.5f * std::sin (k * z + omega * time) * u::m;
-    },
-    [&] (position_t at) {
-      const float phase = k * position_value (at)[2] + omega * time;
-      return velocity (Vec3 (0.0f,
-                             0.5f * omega * std::cos (phase),
-                             -0.5f * omega * std::sin (phase)));
-    }
+  const auto swell = [&] (position_t at) {
+    const float phase = k * position_value (at)[2] + omega * time;
+    return mov::HullSample { 0.5f * std::sin (phase) * u::m,
+                             velocity (
+                               Vec3 (0.0f,
+                                     0.5f * omega * std::cos (phase),
+                                     -0.5f * omega * std::sin (phase))) };
   };
   mov::JetSki ski (sea);
   ski.place (
@@ -245,7 +242,7 @@ MOPPE_TEST (a_jet_ski_rides_over_a_swell_without_burying_its_bow) {
     least_up = std::min<float> (least_up, direction_value (ski.up ())[1]);
     const position_t at = ski.position ();
     lowest = std::min<float> (
-      lowest, position_value (at)[1] - meters_value (swell.level (at)));
+      lowest, position_value (at)[1] - meters_value (swell (at).level));
   }
   MOPPE_CHECK (least_up > 0.6f);
   MOPPE_CHECK (lowest > -0.6f);

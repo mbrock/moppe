@@ -113,8 +113,8 @@ namespace moppe::mov {
     // their 80 kg with them.
     void set_passenger (bool aboard);
 
-    void update (seconds_t dt, const BoatWater& water);
-    void prepare (seconds_t h, const BoatWater& water);
+    void update (seconds_t dt, BoatWater water);
+    void prepare (seconds_t h, BoatWater water);
     void finish (seconds_t h);
 
     position_t position () const;

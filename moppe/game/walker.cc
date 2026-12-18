@@ -1,4 +1,5 @@
 #include <moppe/game/walker.hh>
+#include <moppe/game/water_column.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/runtime/decision.hh>
 
@@ -172,36 +173,14 @@ namespace moppe {
                              const map::SurfaceGeometry& surface,
                              terrain::WaterView water,
                              const position_t& at) {
-      if (!water)
-        return world.water_level;
-      const position_t where = at_height (plan (at), 0.0f * u::m);
-      const meters_t level =
-        terrain::surface_elevation_value (
-          water.sample<terrain::surface_elevation> (where)) *
-        u::m;
-      const meters_t ground =
-        terrain::surface_elevation_value (
-          spatial::sample<terrain::surface_elevation> (surface, where)) *
-        u::m;
-      return level > ground ? std::max (level, world.water_level)
-                            : world.water_level;
+      return WaterColumn (surface, water, at).still (world.water_level);
     }
 
     terrain::SeaWaves water_waves_at (const map::SurfaceGeometry& surface,
                                       terrain::WaterView water,
                                       const position_t& at,
                                       play_time_t time) {
-      if (!water)
-        return {};
-      const position_t where = at_height (plan (at), 0.0f * u::m);
-      const terrain::ElevationChange standing =
-        water.sample<terrain::surface_elevation> (where) -
-        spatial::sample<terrain::surface_elevation> (surface, where);
-      return terrain::sea_waves_at (
-        plan (at),
-        time - play_began,
-        terrain::sea_wave_scale (water.sample<terrain::wave_amplitude> (where),
-                                 standing.numerical_value_in (u::m) * u::m));
+      return WaterColumn (surface, water, at).waves (time);
     }
 
     meters_t water_surface_at (const WorldParams& world,
@@ -209,8 +188,8 @@ namespace moppe {
                                terrain::WaterView water,
                                const position_t& at,
                                play_time_t time) {
-      return still_water_at (world, surface, water, at) +
-             water_waves_at (surface, water, at, time).height;
+      const WaterColumn column (surface, water, at);
+      return column.still (world.water_level) + column.waves (time).height;
     }
 
     speed_t wading_speed (meters_t depth) {

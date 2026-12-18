@@ -103,8 +103,8 @@ namespace moppe::mov {
     // from it.
     void set_parked (bool parked);
 
-    void update (seconds_t dt, const BoatWater& water);
-    void prepare (seconds_t h, const BoatWater& water);
+    void update (seconds_t dt, BoatWater water);
+    void prepare (seconds_t h, BoatWater water);
     void finish (seconds_t h);
 
     position_t position () const;

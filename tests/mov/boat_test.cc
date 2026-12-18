@@ -26,14 +26,15 @@ namespace {
     return surface;
   }
 
-  mov::BoatWater still_water (Vec3 current = Vec3 ()) {
-    return { [] (position_t) { return 0.0f * u::m; },
-             [current] (position_t) { return velocity (current); } };
+  auto still_water (Vec3 current = Vec3 ()) {
+    return [current] (position_t) {
+      return mov::HullSample { 0.0f * u::m, velocity (current) };
+    };
   }
 
   void boat_test_run (mov::Boat& boat,
                       float seconds,
-                      const mov::BoatWater& water = still_water ()) {
+                      mov::BoatWater water = still_water ()) {
     for (int i = 0; i < static_cast<int> (seconds * 60.0f); ++i)
       boat.update (moppe::seconds (1.0f / 60.0f), water);
   }
@@ -176,7 +177,7 @@ MOPPE_TEST (a_river_carries_a_boat_left_on_it) {
   boat.place (position (Vec3 (100, 0, 100)),
               unit_direction (Vec3 (0, 0, 1)),
               0.0f * u::m);
-  const mov::BoatWater flowing = still_water (Vec3 (1.2f, 0, 0));
+  const auto flowing = still_water (Vec3 (1.2f, 0, 0));
   boat_test_run (boat, 20.0f, flowing);
   MOPPE_CHECK_NEAR (velocity_value (boat.velocity ())[0], 1.2f, 0.2f);
   MOPPE_CHECK (!boat.asleep ());
@@ -202,7 +203,7 @@ MOPPE_TEST (driven_at_a_shelving_shore_the_boat_runs_aground) {
 MOPPE_TEST (driven_against_a_current_the_boat_makes_less_way_over_the_ground) {
   const map::SurfaceGeometry river =
     boat_test_ground ([] (float, float) { return -3.0f; });
-  const auto speed_in = [&] (const mov::BoatWater& water) -> float {
+  const auto speed_in = [&] (mov::BoatWater water) -> float {
     mov::Boat boat (river);
     boat.place (position (Vec3 (100, 0, 40)),
                 unit_direction (Vec3 (0, 0, 1)),
