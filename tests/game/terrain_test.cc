@@ -1,6 +1,7 @@
 #include <moppe/environment.hh>
 #include <moppe/game/terrain.hh>
 #include <moppe/renderer/core/shadow_inset.hh>
+#include <moppe/renderer/world/terrain_grid.hh>
 #include <moppe/renderer/world/terrain_shadow.hh>
 
 #include <tests/recording_renderer.hh>
@@ -394,6 +395,25 @@ MOPPE_TEST (terrain_keeps_wet_sheets_in_the_culled_chunk_draws) {
   MOPPE_CHECK (has_patch (96, 64));
 }
 
+MOPPE_TEST (terrain_strips_cover_the_original_sample_lattice) {
+  using namespace nhal::world;
+  constexpr int patch = render::terrain_patch_cells;
+  for (int lod = 0; lod < lod_count; ++lod) {
+    for (int cells : { patch, chunk_cells }) {
+      for (int limit : { patch, chunk_cells }) {
+        const auto grid = terrain_grid (cells, lod, limit);
+        MOPPE_CHECK (grid.quads <= limit);
+        MOPPE_CHECK (grid.quads >= water_grid (lod_count - 1).quads);
+        MOPPE_CHECK ((1 << grid.strip ()) == grid.quads);
+        MOPPE_CHECK (cells % grid.cells == 0);
+        const int tiles = cells / grid.cells;
+        MOPPE_CHECK (tiles * (grid.row () - 1) * lod_step[lod] == cells);
+      }
+    }
+    MOPPE_CHECK (water_grid (lod).quads * lod_step[lod] == patch);
+  }
+}
+
 MOPPE_TEST (a_low_sun_keeps_a_ridge_across_the_periodic_seam) {
   // 80 km at 4096 samples. The light ray from the observer hits the
   // corner of the next 2500 m chunk, about 195 m away and 17 m higher.
@@ -415,13 +435,23 @@ MOPPE_TEST (a_low_sun_keeps_a_ridge_across_the_periodic_seam) {
           displacement_value (ridge - near.focus));
         MOPPE_CHECK (std::abs (light[0]) < 1 && std::abs (light[1]) < 1);
         MOPPE_CHECK (light[2] > 0 && light[2] < 1);
-        int here = 0, beyond = 0;
-        nhal::world::visit_shadow_tiles (
-          near, true, patch, patch, [&] (int x, int z) {
-            here += x == edge - 1 && z == edge - 1;
-            beyond += x == edge && z == edge;
-          });
-        MOPPE_CHECK (here == 1 && beyond == 1);
+        // A 32-cell patch and its four-by-four subdivision must
+        // both retain the two sides of the seam. The smaller tiles
+        // should submit less of the same quarter-cell lattice.
+        const auto covered = [&] (int parts) {
+          const meters_t side = patch / parts;
+          const int seam = edge * parts;
+          int here = 0, beyond = 0, count = 0;
+          nhal::world::visit_shadow_tiles (
+            near, true, side, side, [&] (int x, int z) {
+              here += x == seam - 1 && z == seam - 1;
+              beyond += x == seam && z == seam;
+              ++count;
+            });
+          MOPPE_CHECK (here == 1 && beyond == 1);
+          return count;
+        };
+        MOPPE_CHECK (covered (4) < 16 * covered (1));
       };
       verify ();
       const auto crop = nhal::core::shadow_inset (near, camera);

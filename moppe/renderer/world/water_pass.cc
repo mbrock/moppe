@@ -311,7 +311,7 @@ namespace moppe::nhal::world {
       const auto [lod, grid, first] = m_batches[i];
       const auto end =
         i + 1 < m_batches.size () ? m_batches[i + 1].first : m_patches.size ();
-      const auto half = 0.5f * (patch_verts (grid) - 1) * lod_step[lod];
+      const auto half = 0.5f * water_grid (grid).quads * lod_step[lod];
       const auto pad = meters_value (wave_reach + 0.1f * u::m);
       *out++ = { float (first),
                  float (end - first),
@@ -374,7 +374,7 @@ namespace moppe::nhal::world {
       chunk.placement = { indirect ? float (first) : 0.0f,
                           0,
                           lod_step[lod],
-                          float (patch_verts (grid)) };
+                          float (water_grid (grid).row ()) };
       device.set_uniforms (2, chunk);
       if (indirect) {
         device.draw_indexed_indirect (terrain.patch_indices (grid),

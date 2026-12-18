@@ -7,6 +7,7 @@
 #include <moppe/renderer/core/indirect_pass.hh>
 #include <moppe/renderer/core/shadow_pass.hh>
 #include <moppe/renderer/world/material_cache.hh>
+#include <moppe/renderer/world/terrain_grid.hh>
 
 #include <array>
 #include <cstdint>
@@ -14,21 +15,6 @@
 #include <vector>
 
 namespace moppe::nhal::world {
-  // The terrain's chunk levels, as the game's culling chooses them: a step
-  // of source samples per rendered cell and vertices per chunk row.
-  constexpr int chunk_cells = render::terrain_chunk_cells;
-  constexpr int lod_count = int (render::TerrainLod::Count);
-  constexpr float lod_step[lod_count] = { 0.25f, 1.0f, 2.0f, 4.0f, 8.0f };
-  constexpr int lod_verts[lod_count] = { chunk_cells * 4 + 1,
-                                         chunk_cells + 1,
-                                         chunk_cells / 2 + 1,
-                                         chunk_cells / 4 + 1,
-                                         chunk_cells / 8 + 1 };
-
-  inline int patch_verts (int lod) {
-    return (lod_verts[lod] - 1) * render::terrain_patch_cells / chunk_cells + 1;
-  }
-
   // Terrain and distant canopy sort the same periodic copy front to back.
   struct ChunkBounds {
     meters_t x0, x1, z0, z1;
@@ -172,17 +158,16 @@ namespace moppe::nhal::world {
     const std::vector<render::ChunkDraw>& chunks () const {
       return m_chunks;
     }
-    Buffer chunk_indices (int lod) const {
-      return m_chunk_indices[lod];
-    }
-    std::uint32_t chunk_index_count (int lod) const {
-      return m_chunk_index_count[lod];
-    }
+    struct OrderedChunk {
+      square_meters_t distance_squared;
+      std::uint32_t index;
+    };
+    void draw_canopy_grid (std::span<const OrderedChunk> order) const;
     Buffer patch_indices (int lod) const {
-      return m_patch_indices[lod];
+      return m_strips[water_grid (lod).strip ()].indices;
     }
     std::uint32_t patch_index_count (int lod) const {
-      return m_patch_index_count[lod];
+      return m_strips[water_grid (lod).strip ()].count;
     }
 
   private:
@@ -195,7 +180,7 @@ namespace moppe::nhal::world {
     void bind_ground_cached (const TerrainStandInfo& stand,
                              const TerrainWaterInfo& water);
     shaders::terrain::Cache terrain_cache_block () const;
-    void draw_chunks ();
+    void draw_chunks (const auto& chunks) const;
     void draw_road_ribbons (const TerrainStandInfo& stand,
                             const TerrainWaterInfo& water);
 
@@ -237,11 +222,12 @@ namespace moppe::nhal::world {
     std::uint32_t m_snow_side = 0;
     std::array<float, 4> m_snow_window {};
     Texture m_landscape, m_ground, m_plants, m_more_plants, m_scars, m_bedrock;
-    Buffer m_chunk_indices[lod_count], m_patch_indices[lod_count];
-    std::uint32_t m_chunk_index_count[lod_count] {};
-    std::uint32_t m_patch_index_count[lod_count] {};
+    struct Strip {
+      Buffer indices;
+      std::uint32_t count = 0;
+    };
+    std::array<Strip, std::bit_width (unsigned (chunk_cells))> m_strips {};
     std::vector<render::ChunkDraw> m_chunks;
-    std::vector<std::array<float, 4>> m_chunk_origins;
     render::Renderer::RoadSetup m_road_setup {};
     Buffer m_road_rows, m_road_index, m_no_roads;
     // The segments' rows and bucket index on the CPU too, to gather only

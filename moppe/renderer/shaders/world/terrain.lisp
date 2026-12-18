@@ -23,9 +23,8 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *chunk*
-    '((placement :vec4)            ; origin x, origin z, step, vertices/row
-      (morph :vec4)                ; start, end, parent step, 0
-      (offset :vec4))))            ; periodic image offset x, 0, z, 0
+    '((placement :vec4)            ; first instance (water), 0, step, row size
+      (morph :vec4))))             ; start, end, parent step, 0
 
 (define-shader-function wrap (cell size)
   (- cell (* size (floor (/ cell size)))))
@@ -877,9 +876,7 @@
 (define-shader-abstraction terrain-vertex-body (level)
   `(let* ((row-length (uint (swizzle placement :w)))
           (stride (swizzle placement :z))
-          (origin ,(if (eq level :live)
-                       `(vec4 (swizzle placement :xy) (swizzle offset :xz))
-                       `(buffer-element chunk-origins instance-index)))
+          (origin (buffer-element chunk-origins instance-index))
           (grid (+ (swizzle origin :xy)
                    (* (vec2 (float (mod vertex-index row-length))
                             (float (/ vertex-index row-length)))
@@ -1007,7 +1004,8 @@
 
 (define-shader terrain-live-vertex
     (:stage :vertex
-     :inputs ((vertex-index :uint :built-in :vertex-index))
+     :inputs ((vertex-index :uint :built-in :vertex-index)
+              (instance-index :uint :built-in :instance-index))
      :outputs ((clip-position :vec4 :built-in :position)
                (world :vec3 :location 0)
                (local-position :vec3 :location 1)
@@ -1017,6 +1015,7 @@
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (chunk :uniform-block :binding 2 :members #.*chunk*)
+                 (chunk-origins :storage-buffer :binding 6 :element :vec4)
                  (road-segments :storage-buffer :binding 3 :element :vec4)
                  (road-index :storage-buffer :binding 4 :element :uint)
                  (heights :texture-2d :binding 0)
@@ -4272,11 +4271,13 @@
 
 (define-shader terrain-shadow-vertex
     (:stage :vertex
-     :inputs ((vertex-index :uint :built-in :vertex-index))
+     :inputs ((vertex-index :uint :built-in :vertex-index)
+              (instance-index :uint :built-in :instance-index))
      :outputs ((clip-position :vec4 :built-in :position))
      :resources ((caster :uniform-block :binding 0 :members #.*caster*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (chunk :uniform-block :binding 2 :members #.*chunk*)
+                 (chunk-origins :storage-buffer :binding 6 :element :vec4)
                  (road-segments :storage-buffer :binding 3 :element :vec4)
                  (road-index :storage-buffer :binding 4 :element :uint)
                  (frame :uniform-block :binding 5 :members #.*frame*)
@@ -4284,12 +4285,13 @@
                  (fine-heights :texture-2d :binding 2)))
   (let* ((row-length (uint (swizzle placement :w)))
          (stride (swizzle placement :z))
-         (grid (+ (swizzle placement :xy)
+         (origin (buffer-element chunk-origins instance-index))
+         (grid (+ (swizzle origin :xy)
                   (* (vec2 (float (mod vertex-index row-length))
                            (float (/ vertex-index row-length)))
                      stride)))
          (ground-xz (+ (* grid (vec2 (swizzle scale :x) (swizzle scale :z)))
-                       (swizzle offset :xz)))
+                       (swizzle origin :zw)))
          (extent (swizzle size :xy))
          (field-height (if (<= stride 1.0)
                            (ground-height-between heights fine-heights grid extent)

@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <ranges>
 #include <string_view>
 
 namespace moppe::nhal::world {
@@ -25,6 +26,38 @@ namespace moppe::nhal::world {
     constexpr std::uint32_t cache_atlas_height = 2560;
     constexpr std::uint32_t terrain_gi_size = 1024;
     constexpr int ribbon_rows = 33, ribbon_columns = 53;
+
+    // A row carries the sample origin and the translation of this
+    // periodic copy. Only a full batch or the end of a run submits a
+    // draw. The frame arena owns the uploaded prefix until GPU completion.
+    class TerrainBatch {
+    public:
+      using Origin = std::array<float, 4>;
+
+      TerrainBatch (Device& device, Buffer indices, std::uint32_t count)
+          : m_device (device), m_indices (indices), m_count (count) {}
+
+      void append (Origin origin) {
+        m_origins[m_size++] = origin;
+        if (m_size == m_origins.size ())
+          flush ();
+      }
+
+      void flush () {
+        if (!m_size)
+          return;
+        const std::span<const Origin> rows (m_origins.data (), m_size);
+        m_device.set_buffer (6, m_device.upload (rows));
+        m_device.draw_indexed (m_indices, IndexType::uint32, m_count, m_size);
+        m_size = 0;
+      }
+
+    private:
+      Device& m_device;
+      Buffer m_indices;
+      std::uint32_t m_count, m_size = 0;
+      std::array<Origin, 128> m_origins;
+    };
 
     plan_extent_t terrain_period (const render::TerrainParams& t) {
       return plan_extent (t.width * t.scale[0] * u::m,
@@ -191,9 +224,8 @@ namespace moppe::nhal::world {
       });
     device.write_texture (m_normals, std::as_bytes (std::span (packed)));
 
-    // Strip index templates per level, whole chunks and patches, with the
-    // all-ones restart between rows.
-    if (!m_chunk_indices[0]) {
+    // One index buffer per strip width, shared across every LOD.
+    if (!m_strips.back ().indices) {
       // Build the largest grid first and reuse its scratch storage.
       // Keep consecutive rows close in the index stream for both
       // terrain and roads. A full-width strip can evict the previous
@@ -219,11 +251,12 @@ namespace moppe::nhal::world {
                                 std::as_bytes (std::span (indices)));
         return std::pair (buffer, std::uint32_t (indices.size ()));
       };
-      for (int lod = 0; lod < lod_count; ++lod) {
-        std::tie (m_chunk_indices[lod], m_chunk_index_count[lod]) =
-          strips (lod_verts[lod], lod_verts[lod], "terrain chunk strips");
-        std::tie (m_patch_indices[lod], m_patch_index_count[lod]) =
-          strips (patch_verts (lod), patch_verts (lod), "terrain patch strips");
+      constexpr int smallest = water_grid (lod_count - 1).quads;
+      for (int side = chunk_cells; side >= smallest; side /= 2) {
+        const TerrainGrid grid { side, side };
+        auto& strip = m_strips[grid.strip ()];
+        std::tie (strip.indices, strip.count) =
+          strips (grid.row (), grid.row (), "terrain strips");
       }
       std::tie (m_ribbon_indices, m_ribbon_index_count) =
         strips (ribbon_rows, ribbon_columns, "road ribbon strips");
@@ -769,58 +802,21 @@ namespace moppe::nhal::world {
       while (split < m_chunks.size () &&
              m_chunks[split].lod == render::TerrainLod::Subdivided)
         ++split;
-      auto emit_range = [&] (std::size_t begin, std::size_t end) {
-        while (begin < end) {
-          const render::ChunkDraw& c = m_chunks[begin];
-          const int lod = std::clamp (int (c.lod), 0, lod_count - 1);
-          const bool patch = c.cells == render::terrain_patch_cells;
-          shaders::terrain::Chunk chunk {};
-          chunk.placement = { 0.0f,
-                              0.0f,
-                              lod_step[lod],
-                              float (patch ? patch_verts (lod)
-                                           : lod_verts[lod]) };
-          chunk.morph = { c.morph_start,
-                          c.morph_end,
-                          lod_step[std::min (lod + 1, lod_count - 1)],
-                          0 };
-          // Consecutive chunks on the same grid share an indexed draw.
-          // Keep the front-to-back order and each chunk's period offset.
-          m_chunk_origins.clear ();
-          do {
-            const auto& next = m_chunks[begin++];
-            m_chunk_origins.push_back ({ float (next.x0),
-                                         float (next.z0),
-                                         next.offset_x,
-                                         next.offset_z });
-          } while (begin < end && m_chunks[begin].lod == c.lod &&
-                   m_chunks[begin].cells == c.cells &&
-                   m_chunks[begin].morph_start == c.morph_start &&
-                   m_chunks[begin].morph_end == c.morph_end);
-          const std::span<const std::array<float, 4>> origins (m_chunk_origins);
-          device.set_buffer (6, device.upload (origins));
-          device.set_uniforms (2, chunk);
-          device.draw_indexed (
-            patch ? m_patch_indices[lod] : m_chunk_indices[lod],
-            IndexType::uint32,
-            patch ? m_patch_index_count[lod] : m_chunk_index_count[lod],
-            std::uint32_t (m_chunk_origins.size ()));
-        }
-      };
+      const std::span<const render::ChunkDraw> sorted (m_chunks);
       if (split > 0) {
         device.set_pipeline (m_draw);
         bind_ground_cached (stand, water);
-        emit_range (0, split);
+        draw_chunks (sorted.first (split));
       }
       if (split < m_chunks.size ()) {
         device.set_pipeline (m_draw_far);
         bind_ground_cached (stand, water);
-        emit_range (split, m_chunks.size ());
+        draw_chunks (sorted.subspan (split));
       }
     } else {
       device.set_pipeline (m_draw);
       bind_ground (stand, water);
-      draw_chunks ();
+      draw_chunks (m_chunks);
     }
     draw_road_ribbons (stand, water);
   }
@@ -857,31 +853,30 @@ namespace moppe::nhal::world {
                                              : render::TerrainLod::Native)
                               : (large_world ? render::TerrainLod::Native
                                              : render::TerrainLod::Stride2));
-    // A 128-cell chunk can span 2.5 km and contain half a million
-    // triangles. For the near maps split the same index lattice at
-    // patch boundaries. Keep the whole depth of the light volume so a
-    // ridge several patches away still casts at a low sun angle.
-    const bool patch = lod == int (render::TerrainLod::Subdivided);
-    const int cells = patch ? render::terrain_patch_cells : chunk_cells;
+    // On the 80 km map the 625 m patch dwarfs the 27 m inset. Use
+    // the 33 by 33 index template with the same quarter-cell spacing.
+    // This splits the patch into 16 tiles with identical triangles.
+    // Still keep the full depth of both near projections at low sun.
+    const bool fine = lod == int (render::TerrainLod::Subdivided);
+    const auto grid = terrain_grid (
+      chunk_cells, lod, fine ? render::terrain_patch_cells : chunk_cells);
+    const int cells = grid.cells;
     const int parts = chunk_cells / cells;
     const meters_t width = chunk_width / parts, depth = chunk_depth / parts;
+    shaders::terrain_shadow::Chunk chunk {};
+    chunk.placement = { 0, 0, lod_step[lod], float (grid.row ()) };
+    device.set_uniforms (2, chunk);
+    const Strip& strip = m_strips[grid.strip ()];
+    TerrainBatch batch (device, strip.indices, strip.count);
     visit_shadow_tiles (cascade, near, width, depth, [&] (int x, int z) {
       const int ix = terrain::wrap_index (x, chunks_x * parts);
       const int iz = terrain::wrap_index (z, chunks_z * parts);
-      shaders::terrain_shadow::Chunk chunk {};
-      chunk.offset = {
-        meters_value ((x - ix) * width), 0, meters_value ((z - iz) * depth), 0
-      };
-      chunk.placement = { float (ix * cells),
-                          float (iz * cells),
-                          lod_step[lod],
-                          float (patch ? patch_verts (lod) : lod_verts[lod]) };
-      device.set_uniforms (2, chunk);
-      device.draw_indexed (patch ? m_patch_indices[lod] : m_chunk_indices[lod],
-                           IndexType::uint32,
-                           patch ? m_patch_index_count[lod]
-                                 : m_chunk_index_count[lod]);
+      batch.append ({ float (ix * cells),
+                      float (iz * cells),
+                      meters_value ((x - ix) * width),
+                      meters_value ((z - iz) * depth) });
     });
+    batch.flush ();
   }
 
   void TerrainPass::bind_ground_cached (const TerrainStandInfo& stand,
@@ -1074,26 +1069,64 @@ namespace moppe::nhal::world {
                          std::uint32_t (m_ribbon_instances.size ()));
   }
 
-  void TerrainPass::draw_chunks () {
+  void TerrainPass::draw_canopy_grid (
+    std::span<const OrderedChunk> order) const {
+    static_assert (sizeof (shaders::far_canopy_macro::Chunk) ==
+                   sizeof (shaders::terrain::Chunk));
+    draw_chunks (order | std::views::transform (
+                           [this] (const OrderedChunk& item) -> const auto& {
+                             return m_chunks[item.index];
+                           }));
+  }
+
+  void TerrainPass::draw_chunks (const auto& chunks) const {
     Device& device = m_frame.device ();
-    for (const render::ChunkDraw& c : m_chunks) {
+    const core::PlanFrustum view (m_frame.scene_view_proj_rel ());
+    const position_t& eye = m_frame.params ().camera_pos;
+    std::size_t begin = 0;
+    while (begin < chunks.size ()) {
+      const auto& c = chunks[begin];
       const int lod = std::clamp (int (c.lod), 0, lod_count - 1);
-      const bool patch = c.cells == render::terrain_patch_cells;
+      // Change the index template, never the spacing. Cull tiles of
+      // at most 32 by 32 quads against the projected side planes. No
+      // height bound is needed for snow, road cuts or the canopy.
+      const auto grid =
+        terrain_grid (c.cells, lod, render::terrain_patch_cells);
+      const int cells = grid.cells;
       shaders::terrain::Chunk chunk {};
-      chunk.placement = { float (c.x0),
-                          float (c.z0),
-                          lod_step[lod],
-                          float (patch ? patch_verts (lod) : lod_verts[lod]) };
+      chunk.placement = { 0, 0, lod_step[lod], float (grid.row ()) };
       chunk.morph = { c.morph_start,
                       c.morph_end,
                       lod_step[std::min (lod + 1, lod_count - 1)],
                       0 };
-      chunk.offset = { c.offset_x, 0, c.offset_z, 0 };
       device.set_uniforms (2, chunk);
-      device.draw_indexed (patch ? m_patch_indices[lod] : m_chunk_indices[lod],
-                           IndexType::uint32,
-                           patch ? m_patch_index_count[lod]
-                                 : m_chunk_index_count[lod]);
+      const Strip& strip = m_strips[grid.strip ()];
+      TerrainBatch batch (device, strip.indices, strip.count);
+      const meters_t rx = .5f * cells * m_params.scale[0] * u::m;
+      const meters_t rz = .5f * cells * m_params.scale[2] * u::m;
+      // Allow for rounding a wrapped position before subtracting the eye.
+      constexpr meters_t rim = .1f * u::m;
+      do {
+        const auto& part = chunks[begin++];
+        for (int z = part.z0; z < part.z0 + part.cells; z += cells) {
+          for (int x = part.x0; x < part.x0 + part.cells; x += cells) {
+            if (cells < part.cells) {
+              const meters_t dx =
+                (x * m_params.scale[0] + part.offset_x) * u::m - x_of (eye);
+              const meters_t dz =
+                (z * m_params.scale[2] + part.offset_z) * u::m - z_of (eye);
+              if (!view.admits (dx + rx, dz + rz, rx + rim, rz + rim))
+                continue;
+            }
+            batch.append (
+              { float (x), float (z), part.offset_x, part.offset_z });
+          }
+        }
+      } while (begin < chunks.size () && chunks[begin].lod == c.lod &&
+               chunks[begin].cells == c.cells &&
+               chunks[begin].morph_start == c.morph_start &&
+               chunks[begin].morph_end == c.morph_end);
+      batch.flush ();
     }
   }
 

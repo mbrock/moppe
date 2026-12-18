@@ -1912,16 +1912,14 @@ namespace moppe::nhal::world {
         std::max (abs (bounds.z0 - z_of (eye)), abs (bounds.z1 - z_of (eye)));
       if (max_dx * max_dx + max_dz * max_dz + max_dy * max_dy >=
           stand_macro_min2)
-        m_canopy_macro_order.emplace_back (bounds.distance_squared (eye), i);
+        m_canopy_macro_order.push_back ({ bounds.distance_squared (eye), i });
     }
     if (m_canopy_macro_order.empty ())
       return;
     // Draw chunks strictly front-to-back so hardware early-Z
     // rejects occluded distant hillsides behind nearer forested ridges.
-    auto by_near = [] (const auto& a, const auto& b) {
-      return a.first < b.first;
-    };
-    std::ranges::sort (m_canopy_macro_order, by_near);
+    std::ranges::sort (
+      m_canopy_macro_order, {}, &TerrainPass::OrderedChunk::distance_squared);
 
     static_assert (sizeof (shaders::terrain::Terrain) ==
                    sizeof (shaders::far_canopy_macro::Terrain));
@@ -1940,30 +1938,9 @@ namespace moppe::nhal::world {
     device.set_texture (4, terrain.fine_heights ());
     device.set_texture (9, m_closure);
     m_frame.bind_world_gi (10, 11, 12);
-    for (const auto& [dist2, idx] : m_canopy_macro_order) {
-      (void)dist2;
-      const render::ChunkDraw& c = chunks[idx];
-      // Ground and canopy must morph on the same triangles: a coarser
-      // shell can pass below the ground and reveal entire strips at once.
-      const int lod = std::clamp (int (c.lod), 0, lod_count - 1);
-      const bool patch = c.cells == render::terrain_patch_cells;
-      shaders::far_canopy_macro::Chunk chunk {};
-      chunk.placement = { float (c.x0),
-                          float (c.z0),
-                          lod_step[lod],
-                          float (patch ? patch_verts (lod) : lod_verts[lod]) };
-      chunk.morph = { c.morph_start,
-                      c.morph_end,
-                      lod_step[std::min (lod + 1, lod_count - 1)],
-                      0 };
-      chunk.offset = { c.offset_x, 0, c.offset_z, 0 };
-      device.set_uniforms (2, chunk);
-      device.draw_indexed (patch ? terrain.patch_indices (lod)
-                                 : terrain.chunk_indices (lod),
-                           IndexType::uint32,
-                           patch ? terrain.patch_index_count (lod)
-                                 : terrain.chunk_index_count (lod));
-    }
+    // The canopy and the ground share the same triangles. A coarser
+    // shell can dip below the ground and reveal entire strips at once.
+    terrain.draw_canopy_grid (m_canopy_macro_order);
   }
 
   void ForestPass::draw_shadow_cascade (std::size_t index,

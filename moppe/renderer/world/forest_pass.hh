@@ -201,7 +201,7 @@ namespace moppe::nhal::world {
     std::array<std::uint8_t, stand_grid_side * stand_grid_side>
       m_stand_max_grid {};
     bool m_has_far_canopy = false;
-    std::vector<std::pair<square_meters_t, std::uint32_t>> m_canopy_macro_order;
+    std::vector<TerrainPass::OrderedChunk> m_canopy_macro_order;
     std::array<float, 2> m_stand_inverse_period {};
     std::vector<std::uint32_t> m_slot_of_instance;
     std::vector<std::uint32_t> m_pending_removals;
