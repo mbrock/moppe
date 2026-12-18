@@ -170,6 +170,8 @@ namespace moppe {
       seconds_t water_note_age = 100.0f * u::s;
       // Lying in the hammock: the hour of the day, 0..24.
       bool resting = false;
+      bool bench_clock = false;
+      bool fast_clock = false;
       hours_t clock = 0.0f * u::h;
       // Something worth finding that is out of the way -- the other
       // player, the nearest named place, or a parked machine -- over it
@@ -327,6 +329,7 @@ namespace moppe {
         HudBox box;
         std::optional<Affordance> action;
         bool sauna_use = false;
+        bool bench_clock = false;
         bool contains (points_t x, points_t y) const {
           return x >= box[0] && y >= box[1] && x <= box[2] && y <= box[3];
         }

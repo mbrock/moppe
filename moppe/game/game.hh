@@ -554,6 +554,7 @@ namespace moppe {
         bool orbiting = false, hovering = false, released = false;
         bool panning = false;
         bool nozzle_down = false;
+        bool clock_down = false;
         seconds_t nozzle_time {};
         bool pad = false, pad_press = false;
         control_signal_t aim_x {}, aim_y {};

@@ -146,8 +146,10 @@ namespace moppe {
     void MoppeGame::cursor_position (
       std::optional<platform::CursorPosition> position) {
       // The OS can take the pointer back without a last motion event.
-      if (!m_point.pad && m_cursor && !position)
+      if (!m_point.pad && m_cursor && !position) {
         m_point.hovering = false;
+        m_point.clock_down = false;
+      }
       if (position && !m_cursor)
         m_point.mouse_time = m_point.age;
       m_cursor = position;
@@ -341,6 +343,11 @@ namespace moppe {
           m_live_input.point_hand (right_hand, false);
       }
       m_point.mouse_time = m_point.age;
+      if (!down && button == platform::PointerButton::Primary &&
+          m_point.clock_down) {
+        m_point.clock_down = false;
+        return;
+      }
       if (m_ready && logic ().m_sand.active) {
         const auto primary = button == platform::PointerButton::Primary;
         auto& play = logic ().m_sand;
@@ -557,6 +564,10 @@ namespace moppe {
         m_point.x = x;
         m_point.y = y;
         if (button == platform::PointerButton::Primary) {
+          if (auto hit = pointed_prompt (); hit && hit->bench_clock) {
+            m_point.clock_down = true;
+            return;
+          }
           const auto aim = point_hand_aim (x, y);
           point_click ();
           if (!overlay_open () && !logic ().m_sand.active &&

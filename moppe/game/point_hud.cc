@@ -872,6 +872,14 @@ namespace moppe::game {
       caption (p.x, p.y, 2.f * lens.cx, label, amber);
     } else if (hit && hit->in_hand) {
       using V = Affordance::Verb;
+      if (hit->in_hand->verb == V::visit_riga && logic ().m_riga.in_hot_room &&
+          !hit->in_hand->refused)
+        caption (p.x,
+                 p.y,
+                 2.f * lens.cx,
+                 hit->in_hand->activity == RigaAction::refill ? "Refill bucket"
+                                                              : "Throw water",
+                 amber);
       // The sleeper and the pan are already framed in close-up. The
       // prompt underline gives feedback without drawing across either.
       if (marked && !bite && hit->in_hand->verb != V::cook &&

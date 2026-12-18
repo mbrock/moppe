@@ -137,6 +137,38 @@ namespace moppe::test {
     };
   }
 
+  MOPPE_TEST (riga_bench_keeps_the_stones_and_bather_in_the_same_view) {
+    RigaVisit v;
+    const auto& hut = v.sites.fukusima->sauna;
+    v.stand (hut, Vec3 (8.18f, .18f, -3.63f));
+    v.press ();
+    v.tick (84);
+    MOPPE_CHECK (v.camp.hot_stones == hut.world (riga::stones));
+    const auto face =
+      hut.world (riga::footrest + displacement (Vec3 (0, 1, 0)));
+    v.session.set_rooms (
+      { { .centre = hut.world (displacement (Vec3 (7.5f, .17f, -4.67f))),
+          .x = hut.across (),
+          .half_x = 1.6f * u::m,
+          .half_z = 2.f * u::m,
+          .ceiling = 3.f * u::m,
+          .cutaway = true } },
+      v.places.period);
+    for (auto way :
+         { hut.forward, -hut.forward, hut.across (), -hut.across () }) {
+      v.session.orbit = way;
+      v.session.settle_camera (v.surface);
+      const auto& camera = v.session.camera ();
+      MOPPE_CHECK (v.session.interior ().has_value ());
+      MOPPE_CHECK (direction_value (camera.forward ())[1] < -.70f);
+      for (auto subject : { v.camp.hot_stones, face }) {
+        const auto sight = direction_of (subject - camera.position ());
+        MOPPE_CHECK (dot (direction_value (camera.forward ()),
+                          direction_value (sight)) > .88f);
+      }
+    }
+  }
+
   MOPPE_TEST (riga_river_bathhouse_has_its_own_stove_bench_and_bucket) {
     RigaVisit v;
     const auto& hut = v.sites.fukusima->sauna;
@@ -272,6 +304,7 @@ namespace moppe::test {
     perform (v.session, v.surface, &v.around, *fry);
     MOPPE_CHECK (v.camp.pan.on && v.camp.pan.eggs == 1 &&
                  v.play.pit.burning ());
+    MOPPE_CHECK (y_of (v.camp.pan.place) >= y_of (pit.at) + .85f * u::m);
     MOPPE_CHECK (!point ());
   }
 

@@ -909,6 +909,10 @@ namespace moppe::game {
   void HeadsUp::add_camp_readings (HudState& state, const HudWorld& w) {
     const Camp& camp = w.session.logic ().m_camp;
     state.resting = camp.resting;
+    state.bench_clock = camp.resting && w.session.orbit &&
+                        camp.place_rest.kind == PlaceRest::Kind::bench &&
+                        w.around.day_pace > day_pace_t {};
+    state.fast_clock = w.session.logic ().m_day_haste > 2.f * scale_factor[one];
     const auto now = w.session.logic ().m_total_time;
     if (!camp.resting && w.session.logic ().m_doing == Doing::on_foot ()) {
       state.cooking = pan_focus (camp.pan, now);

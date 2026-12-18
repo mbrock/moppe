@@ -328,6 +328,34 @@ namespace moppe::game {
         m_adventure.reset ();
         rig.distance = indoor_boom * zoom;
         rig.elevation = indoor_elevation;
+        if (m_logic.m_riga.in_hot_room) {
+          // The lounge wall otherwise hides the bench and the ladle.
+          // Keep the orbit free and carry its pivot from the standing
+          // guest to halfway between the seat and the stones.
+          const auto& camp = m_logic.m_camp;
+          const auto& rest = camp.place_rest;
+          rig.elevation = 59.f * u::deg;
+          rig.distance = 3.75f * u::m * zoom;
+          if (rest.fireside && rest.kind == PlaceRest::Kind::bench) {
+            const auto load = place_rest_load (camp, m_logic.m_total_time);
+            const auto t = load.numerical_value_in (one);
+            const auto face =
+              rest.seat + quantity_cast<isq::position_vector> (displacement (
+                            meters_t {}, 1.f * u::m, meters_t {}));
+            const auto across = camp.hot_stones - face;
+            // Keep old checkpoints without a recorded stove in the room.
+            if (across.magnitude () < 3.f * u::m) {
+              const auto pivot =
+                face + quantity_cast<isq::position_vector> (across * .44f);
+              rig.pivot +=
+                quantity_cast<isq::position_vector> ((pivot - rig.pivot) * t);
+              rig.distance +=
+                (2.65f * u::m * std::clamp (zoom, .88f, 1.65f) - rig.distance) *
+                t;
+              rig.elevation -= 8.f * u::deg * t;
+            }
+          }
+        }
         if (adventure)
           adventure->pan = {};
       } else if (walking && m_logic.m_riga.yard.pushing &&

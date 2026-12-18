@@ -27,6 +27,19 @@
 namespace moppe {
   namespace game {
     namespace {
+      // Leave outdoor things in the lounge. Work on a copy so walking
+      // back through the door restores the player's chosen outfit.
+      AvatarCustomization in_bath (AvatarCustomization look, bool inside) {
+        if (inside) {
+          if (look.hairstyle == HairStyle::Cap ||
+              look.hairstyle == HairStyle::Yule)
+            look.hairstyle = HairStyle::Cropped;
+          look.cloak = Cloak::None;
+          look.neckerchief = Neckerchief::None;
+        }
+        return look;
+      }
+
       // Stop an interrupted pour at the actual turn of the wrist. The
       // return to standing fades that pose out. A fresh sit starts clean.
       seconds_t bench_pour_age (const Camp& camp, play_time_t now) {
@@ -235,9 +248,11 @@ namespace moppe {
                       0,
                       true);
       {
-        const auto style = actors.preview_time.has_value ()
-                             ? m_customization.avatar
-                             : m_company.dressed (m_customization.avatar);
+        const auto style =
+          actors.preview_time.has_value ()
+            ? m_customization.avatar
+            : in_bath (m_company.dressed (m_customization.avatar),
+                       logic ().m_riga.in_hot_room);
         const figure::ScopedAvatar guard (&style);
         const auto time = actors.preview_time.value_or (frame.environment.time);
         if (const auto& step = m_boarding.figure) {
@@ -250,13 +265,14 @@ namespace moppe {
           figure::cast_shadow (
             r, sand::rider (tray, k), sand::seat (tray, k).at, time);
         } else if (actors.walker && !logic ().m_sand.active) {
-          const figure::ScopedGarments clothing (0,
-                                                 time,
-                                                 actors.walker->position,
-                                                 actors.walker->swimming,
-                                                 !actors.preview_time &&
-                                                   logic ().m_sauna.under_roof,
-                                                 false);
+          const figure::ScopedGarments clothing (
+            0,
+            time,
+            actors.walker->position,
+            actors.walker->swimming,
+            !actors.preview_time &&
+              (logic ().m_sauna.under_roof || logic ().m_riga.in_hot_room),
+            false);
           const auto& basket = logic ().m_basket;
           const auto pour = sauna_performance (
             m_places.sauna, logic ().m_sauna, actors.walker, places_period ());
@@ -269,7 +285,8 @@ namespace moppe {
               time,
               world_ground (),
               *actors.walker,
-              basket.used < basket.picked.size (),
+              basket.used < basket.picked.size () &&
+                !logic ().m_riga.in_hot_room,
               player_rest (logic ().m_camp, logic ().m_total_time),
               pour ? &*pour : nullptr);
         }
@@ -346,9 +363,11 @@ namespace moppe {
       // The world draw list, in the GL build's draw order.
       m_world_dl.clear (frame.camera.position);
       const FrameActors& actors = frame.actors;
-      const auto local_avatar = actors.preview_time.has_value ()
-                                  ? m_customization.avatar
-                                  : m_company.dressed (m_customization.avatar);
+      const auto local_avatar =
+        actors.preview_time.has_value ()
+          ? m_customization.avatar
+          : in_bath (m_company.dressed (m_customization.avatar),
+                     logic ().m_riga.in_hot_room);
 
       if (logic ().m_on_moon) {
         const bool helmet = actors.helmet_camera;
@@ -443,6 +462,19 @@ namespace moppe {
       for (std::size_t i = basket.used; i < basket.picked.size (); ++i)
         if (m_mushrooms.has_site (basket.picked[i]))
           m_basket_contents.push_back (m_mushrooms.site (basket.picked[i]));
+      if (!actors.preview_time && !m_basket_contents.empty () &&
+          logic ().m_riga.in_hot_room && m_places.riga.fukusima) {
+        const auto& cabin = m_places.riga.fukusima->sauna;
+        const auto by_door =
+          cabin.world (displacement (Vec3 (7.41f, .18f, -1.86f)));
+        render_basket_set_down (m_world_dl,
+                                terrain::nearest_image (by_door,
+                                                        frame.camera.position,
+                                                        places_period ()),
+                                cabin.forward,
+                                m_basket_contents);
+        m_basket_contents.clear ();
+      }
       const Camp& camp = logic ().m_camp;
       const play_time_t now = logic ().m_total_time;
       m_pan_contents.clear ();
@@ -488,7 +520,8 @@ namespace moppe {
         .headless = !seated && (helmet || over_pan),
         .hide_walker =
           !seated && ((helmet && !over_pan && !pointing_hand) || in_the_way),
-        .indoors = !actors.preview_time && logic ().m_sauna.under_roof,
+        .indoors = !actors.preview_time &&
+                   (logic ().m_sauna.under_roof || logic ().m_riga.in_hot_room),
         .fleet = &actors.fleet,
         .riders = riders,
         .equip = &logic ().m_equip,

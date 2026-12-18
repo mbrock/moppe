@@ -1057,7 +1057,17 @@ namespace moppe::game {
       const auto hearth = *fire_at_hand (session, around);
       Pan pan = pan_set_on (
         hearth, session.walker ().position (), session.camera ().position ());
-      if (around.on_grill (hearth))
+      // Fukušima has a fixed stack of split logs rising .285 m above
+      // the hearth. Hold the pan above it, including on the far image.
+      const auto at_pit = [&] {
+        if (!around.riga || !around.riga->fukusima)
+          return false;
+        const auto pit = around.riga->fukusima->fire.world (riga::hearth);
+        const auto near =
+          terrain::nearest_image (pit, hearth, places_of (around).period);
+        return (near - hearth).magnitude () < .15f * u::m;
+      };
+      if (around.on_grill (hearth) || at_pit ())
         pan.place = at_height (plan (pan.place), y_of (hearth) + grate_height);
       pan.since = now;
       pan.watch_until = now + 12.0 * si::second;

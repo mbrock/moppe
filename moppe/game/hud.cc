@@ -2391,7 +2391,8 @@ namespace moppe {
       char reading[8];
       std::snprintf (
         reading, sizeof reading, "%02d:%02d", minutes / 60, minutes % 60);
-      const auto cx = .5f * width;
+      const bool wait = st.bench_clock && !st.phone_open;
+      const auto cx = .5f * width - (wait ? 56.f : 0.f) * u::pt;
       const auto cy = height - 96.f * u::pt;
       if (m_shape) {
         const auto day = std::clamp (
@@ -2434,6 +2435,23 @@ namespace moppe {
                    reading,
                    hour,
                    TextAlign::Center);
+      if (wait && alpha > .25f * opaque) {
+        hour.size = 15.f;
+        hour.tracking = .025f;
+        tint (hour, st.fast_clock ? DisplayColor (1.f, .77f, .35f) : ink);
+        draw_shaded (text,
+                     cx + 55.f * u::pt,
+                     cy + 5.f * u::pt,
+                     st.fast_clock ? "Time passing" : "Hold to wait",
+                     hour,
+                     TextAlign::Left);
+        m_secondary_hits.push_back ({ .box = { cx - 48.f * u::pt,
+                                               cy - 19.f * u::pt,
+                                               cx + 174.f * u::pt,
+                                               cy + 19.f * u::pt },
+                                      .action = {},
+                                      .bench_clock = true });
+      }
     }
 
     void Hud::draw_waymarks (render::TextList& text,
@@ -3503,14 +3521,18 @@ namespace moppe {
 
       const bool wanted = !action.empty ();
       if (wanted) {
-        // A timed gesture needs the whole window to react. Other
-        // changes wait for the previous line to fade.
+        // A timed gesture needs its whole window. Live temperatures
+        // can also change faster than a prompt fades while waiting.
         const bool timely =
           st.prompt_act &&
           (st.prompt_act->moment == Affordance::Moment::strike ||
            st.prompt_act->moment == Affordance::Moment::turn ||
            (st.prompt_act->verb == Affordance::Verb::visit_riga &&
-            st.prompt_act->activity == RigaAction::irrigate));
+            (st.prompt_act->activity == RigaAction::irrigate ||
+             st.prompt_act->activity == RigaAction::pour ||
+             st.prompt_act->activity == RigaAction::feed ||
+             st.prompt_act->activity == RigaAction::bathe ||
+             st.prompt_act->activity == RigaAction::split)));
         if (timely || m_prompt_alpha < 0.05f * opacity[one] ||
             action == m_prompt_action) {
           m_prompt_key = key;

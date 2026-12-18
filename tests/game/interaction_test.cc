@@ -617,6 +617,39 @@ MOPPE_TEST (portrait_mushroom_names_stay_inside_the_frame) {
   }
 }
 
+MOPPE_TEST (a_bench_clock_only_accepts_holds_while_shown) {
+  using namespace game;
+  test::RecordingRenderer renderer;
+  Hud hud;
+  hud.load (renderer);
+  for (const auto w : { 360.f, 854.f }) {
+    HudState state;
+    state.frame_time = .1f * u::s;
+    state.on_foot = state.resting = state.bench_clock = true;
+    const auto draw = [&] {
+      render::DrawList dl;
+      render::TextList text;
+      hud.draw (dl, text, state, w * u::pt, 480.f * u::pt);
+    };
+    for (int i = 0; i < 10; ++i)
+      draw ();
+    const auto hit = [&] (float x) {
+      auto h = hud.prompt_hit ((w / 2 + x) * u::pt, 384.f * u::pt);
+      return h && h->bench_clock;
+    };
+    MOPPE_CHECK (hit (-56.f) && hit (60.f) && !hit (126.f));
+    state.fast_clock = true;
+    draw ();
+    MOPPE_CHECK (hit (0.f));
+    state.phone_open = true;
+    draw ();
+    MOPPE_CHECK (!hit (0.f));
+    state.phone_open = state.resting = state.bench_clock = false;
+    draw ();
+    MOPPE_CHECK (!hit (-56.f));
+  }
+}
+
 MOPPE_TEST (portrait_mushroom_prompt_clears_the_basket_and_chart) {
   using namespace game;
   test::RecordingRenderer renderer;

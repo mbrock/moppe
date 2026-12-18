@@ -685,6 +685,7 @@ namespace moppe::game::riga {
         sand::begin (logic.m_sand);
       break;
     case A::bathe:
+      camp.hot_stones = near (sites.fukusima->sauna.world (stones));
       sit_bench (session,
                  { .seat = near (bench_at (sites.fukusima->sauna, a.object)),
                    .forward = sites.fukusima->sauna.forward,
@@ -708,7 +709,6 @@ namespace moppe::game::riga {
       // the bucket. Standing up before release saves the ladle.
       camp.steam_contact.reset ();
       camp.steam_time = now;
-      camp.hot_stones = near (sites.fukusima->sauna.world (stones));
       play.pouring = true;
       break;
     case A::refill:
@@ -829,8 +829,10 @@ namespace moppe::game::riga {
     case A::bathe:
       return "Sit on the sauna bench" + temperature ();
     case A::pour:
-      return "Throw water on the stones" + temperature () +
-             "  (W to pass time, E to stand)";
+      return (play.stove.stones <= sauna_celsius (100.f)
+                ? "Pour on cold stones"
+                : "Throw water on stones") +
+             temperature () + "  (W to wait, E to stand)";
     case A::refill:
       return "Refill the sauna bucket";
     case A::start_record:

@@ -388,6 +388,17 @@ namespace moppe::game {
     } else if (m_point.enabled && !logic ().m_sand.active) {
       follow_point (input, dt, around, nearby.all ());
     }
+    // Route a clock hold through the bench's ordinary wait input. Sliding
+    // off the clock releases it, as do an overlay and getting to one's feet.
+    if (m_point.clock_down) {
+      const auto hit = pointed_prompt ();
+      if (pointing () && !overlay_open () && hit && hit->bench_clock &&
+          logic ().m_camp.resting &&
+          logic ().m_camp.place_rest.kind == PlaceRest::Kind::bench)
+        input.drive = 1.f * control_signal[one];
+      else
+        m_point.clock_down = false;
+    }
     step_sauna (input, dt);
     const bool playing_sand = logic ().m_sand.active;
     const bool was_holding_hose = logic ().m_fire_hose;

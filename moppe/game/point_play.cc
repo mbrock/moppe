@@ -557,6 +557,10 @@ namespace moppe::game {
                    cabin.world (riga::stones), eye, ground.period ()),
                  .55f * u::m,
                  Affordance::Verb::visit_riga);
+        instant (terrain::nearest_image (
+                   cabin.world (riga::bucket), eye, ground.period ()),
+                 .32f * u::m,
+                 Affordance::Verb::visit_riga);
       }
       if (camp.has_bed () && camp.place_rest.kind == PlaceRest::Kind::none)
         instant (offset (hammock_middle (camp.active_bed ()),

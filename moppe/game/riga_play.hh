@@ -86,6 +86,7 @@ namespace moppe::game {
     inline const auto firebox = displacement (Vec3 (6.821f, .78f, -2.29f));
     // The accessible edge of the stones, clear of the vertical flue.
     inline const auto stones = displacement (Vec3 (7.10f, 1.55f, -3.59f));
+    inline const auto bucket = displacement (Vec3 (8.41f, .41f, -4.24f));
     inline const auto seat = displacement (Vec3 (7.853f, .927f, -5.281f));
     // The bench pose is based on the footrest, the sleeping pose on top
     // of the mattress. Body axes are measured in the turned room frame.
