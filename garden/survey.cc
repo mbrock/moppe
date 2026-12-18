@@ -224,6 +224,19 @@ namespace moppe::garden {
     return s;
   }
 
+  ParcelBounds Survey::bounds () const {
+    if (parcel.empty ())
+      throw std::invalid_argument ("Missing parcel outline");
+    auto lo = parcel.front (), hi = lo;
+    for (auto v : parcel) {
+      lo = plan_position (std::min (x_of (lo), x_of (v)),
+                          std::min (z_of (lo), z_of (v)));
+      hi = plan_position (std::max (x_of (hi), x_of (v)),
+                          std::max (z_of (hi), z_of (v)));
+    }
+    return { lo, hi };
+  }
+
   bool Survey::contains (plan_position_t at) const {
     bool inside = false;
     auto b = plan_value (parcel.back ());

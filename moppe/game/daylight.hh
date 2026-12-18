@@ -58,10 +58,24 @@ namespace moppe::game {
   // south-east, by that height above or below the horizon.
   direction_t authored_sun_direction (proportion_t sun_height);
 
+  std::optional<std::chrono::sys_days> civil_date (std::string_view);
+
+  // Local wall clock. A fixed UTC offset is useful for surveys without
+  // a daylight-saving rule. Riga follows the Latvian calendar.
+  struct CivilClock {
+    std::optional<hours_t> fixed_offset;
+    hours_t offset (std::chrono::sys_days, hours_t hour) const;
+  };
+
   class Almanac {
   public:
     // The latitude that makes the authored sun an equinox morning sun.
     Almanac ();
+
+    static Almanac local (std::chrono::sys_days start,
+                          degrees_t latitude,
+                          degrees_t longitude,
+                          CivilClock clock);
 
     // For garden studies. Day zero is a Riga civil date (YYYY-MM-DD)
     // and the clock is local wall time, independent of the host's zone.
@@ -91,7 +105,8 @@ namespace moppe::game {
 
     radians_t m_latitude;
     radians_t m_longitude {};
-    std::optional<std::chrono::sys_days> m_riga_start;
+    std::optional<std::chrono::sys_days> m_start;
+    CivilClock m_clock;
   };
 }
 

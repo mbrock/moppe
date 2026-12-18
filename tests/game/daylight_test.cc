@@ -172,3 +172,17 @@ MOPPE_TEST (the_light_changes_hands_without_a_jump) {
   MOPPE_CHECK (std::isfinite (direction_value (nan_held.sun)[1]));
   MOPPE_CHECK_NEAR (length (direction_value (nan_held.light)), 1.0f, 1e-4f);
 }
+
+MOPPE_TEST (local_solar_clock_accepts_fixed_fractional_offsets) {
+  const auto day = *civil_date ("2026-06-21");
+  const auto east = Almanac::local (
+    day, 42.f * u::deg, 82.5f * u::deg, { 5.5f * si::hour });
+  const auto zero = Almanac::local (
+    day, 42.f * u::deg, 0.f * u::deg, { hours_t {} });
+  for (int h : { 6, 12, 18, 24 * 180 + 12 }) {
+    const auto a = east.at (clock_time (h));
+    const auto b = zero.at (clock_time (h));
+    MOPPE_CHECK_NEAR (
+      dot (direction_value (a.sun), direction_value (b.sun)), 1.f, 1.e-6f);
+  }
+}

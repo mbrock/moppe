@@ -955,20 +955,18 @@ namespace moppe::garden {
     if (view.grid) {
       ink.color (.68f, .78f, .62f);
       const int step = view.distance < 90.f * u::m ? 1 : 5;
-      for (int i = -10; i <= 30; i += step)
-        line (ink,
-              s,
-              plan_position (i, -40),
-              plan_position (i, 40),
-              .31f * width,
-              .09f * u::m);
-      for (int i = -40; i <= 40; i += step)
-        line (ink,
-              s,
-              plan_position (-10, i),
-              plan_position (30, i),
-              .31f * width,
-              .09f * u::m);
+      const auto [lo, hi] = s.bounds ();
+      const auto floor = [step] (meters_t v) {
+        return step * int (std::floor (meters_value (v) / step));
+      };
+      const auto x0 = floor (x_of (lo)), x1 = -floor (-x_of (hi));
+      const auto z0 = floor (z_of (lo)), z1 = -floor (-z_of (hi));
+      for (int x = x0; x <= x1; x += step)
+        line (ink, s, plan_position (x, z0), plan_position (x, z1),
+              .31f * width, .09f * u::m);
+      for (int z = z0; z <= z1; z += step)
+        line (ink, s, plan_position (x0, z), plan_position (x1, z),
+              .31f * width, .09f * u::m);
     }
     if (view.visibility.proposed)
       for (int i = 0; i < int (design.items.size ()); ++i) {

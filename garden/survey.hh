@@ -1,5 +1,6 @@
 #pragma once
 
+#include <moppe/game/daylight.hh>
 #include <moppe/game/riga_sites.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/render/draw.hh>
@@ -60,6 +61,13 @@ namespace moppe::garden {
   };
 
   using Triangle = std::array<Vec3, 3>;
+  struct ParcelBounds {
+    plan_position_t lo, hi;
+    meters_t width () const { return x_of (hi - lo); }
+    meters_t depth () const { return z_of (hi - lo); }
+    plan_position_t centre () const { return lo + (hi - lo) / 2; }
+  };
+
   struct Survey {
     fs::path directory;
     std::string name;
@@ -67,6 +75,7 @@ namespace moppe::garden {
     coordinate_t east {}, north {};
     meters_t datum {};
     degrees_t latitude {}, longitude {}, convergence {};
+    game::CivilClock clock;
     plan_position_t gate {}, rear {}, scan_focus {};
     std::string scan_date;
     std::vector<plan_position_t> parcel;
@@ -81,6 +90,7 @@ namespace moppe::garden {
     game::KalnaSite yard;
 
     static Survey load (const fs::path&);
+    ParcelBounds bounds () const;
     bool contains (plan_position_t) const;
     meters_t level (plan_position_t) const;
     position_t on_ground (plan_position_t, meters_t rise = {}) const;

@@ -77,13 +77,9 @@ namespace moppe::garden {
       // street gate clear of the taller date and time strip at the bottom.
       if (site.parcel.empty ())
         break;
-      auto x =
-        std::ranges::minmax (site.parcel, {}, [] (auto p) { return x_of (p); });
-      auto z =
-        std::ranges::minmax (site.parcel, {}, [] (auto p) { return z_of (p); });
-      auto span = std::max (z_of (z.max - z.min), x_of (x.max - x.min));
-      target = plan_position ((x_of (x.max) + x_of (x.min)) / 2,
-                              (z_of (z.max) + z_of (z.min)) / 2 + span * .039f);
+      const auto outline = site.bounds ();
+      const auto span = std::max (outline.width (), outline.depth ());
+      target = outline.centre () + plan_displacement ({}, span * .039f);
       distance = span / (.655f * 2.f *
                          std::tan (radians_in (radians_t (10.f * u::deg))));
       break;

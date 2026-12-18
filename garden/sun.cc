@@ -24,21 +24,16 @@ namespace moppe::garden {
   }
 
   Date date_from (std::string_view text) {
-    if (!game::Almanac::riga (text))
-      throw std::invalid_argument ("Expected a civil date YYYY-MM-DD");
-    auto n = [text] (int start, int count) {
-      return std::stoi (std::string (text.substr (start, count)));
-    };
-    return std::chrono::year (n (0, 4)) / n (5, 2) / n (8, 2);
+    if (auto date = game::civil_date (text))
+      return *date;
+    throw std::invalid_argument ("Expected a civil date YYYY-MM-DD");
   }
 
   game::SkyReading sky_at (const Survey& site, Date date, hours_t hour) {
-    const auto sky =
-      game::Almanac::riga (iso (date), site.latitude, site.longitude);
-    if (!sky)
-      throw std::invalid_argument ("Invalid calendar date");
+    const auto sky = game::Almanac::local (
+      date, site.latitude, site.longitude, site.clock);
     auto result =
-      sky->at (game::clock_time (hour.numerical_value_in (si::hour)));
+      sky.at (game::clock_time (hour.numerical_value_in (si::hour)));
     // The survey's -Z is grid north. Rotate the true-north sky into
     // this frame, including the moon and the spin axis of the stars.
     const auto delta = radians_in (radians_t (site.convergence));
@@ -487,14 +482,9 @@ namespace moppe::garden {
     if (step < .1f * u::m || step > 10.f * u::m)
       throw std::invalid_argument ("Invalid sun study resolution");
     SunMap result { date, v, step, {}, previous && v.proposed, {}, {} };
-    auto x = x_of (s.parcel.front ()), z = z_of (s.parcel.front ());
-    auto x1 = x, z1 = z;
-    for (const auto& p : s.parcel) {
-      x = std::min (x, x_of (p));
-      z = std::min (z, z_of (p));
-      x1 = std::max (x1, x_of (p));
-      z1 = std::max (z1, z_of (p));
-    }
+    auto [lo, hi] = s.bounds ();
+    const auto x = x_of (lo), z = z_of (lo);
+    const auto x1 = x_of (hi), z1 = z_of (hi);
     const auto start = [step] (meters_t a) {
       return (std::floor ((a / step).numerical_value_in (one)) + .5f) * step;
     };

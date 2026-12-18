@@ -8,17 +8,12 @@ namespace moppe::garden::sheets {
   Plot::Plot (const Survey& s) {
     if (s.parcel.size () < 3)
       throw std::runtime_error ("Missing parcel outline");
-    auto ew =
-      std::ranges::minmax (s.parcel, {}, [] (auto q) { return x_of (q); });
-    auto ns =
-      std::ranges::minmax (s.parcel, {}, [] (auto q) { return z_of (q); });
-    auto span = x_of (ew.max) - x_of (ew.min);
-    auto rise = z_of (ns.max) - z_of (ns.min);
+    const auto outline = s.bounds ();
+    const auto span = outline.width (), rise = outline.depth ();
     if (meters_value (span) * scale > width - 2 ||
         meters_value (rise) * scale > height - 2)
       throw std::runtime_error ("This parcel is larger than the print frame.");
-    centre = plan_position (meters_value (x_of (ew.min) + span * .5f),
-                            meters_value (z_of (ns.min) + rise * .5f));
+    centre = outline.centre ();
   }
 
   pdf::Point Plot::at (plan_position_t p) const {

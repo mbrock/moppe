@@ -82,13 +82,7 @@ namespace moppe::garden {
     m_nx = m_nz = 0;
     if (site.parcel.empty ())
       return;
-    auto lo = site.parcel.front (), hi = lo;
-    for (auto v : site.parcel) {
-      lo = plan_position (std::min (x_of (lo), x_of (v)),
-                          std::min (z_of (lo), z_of (v)));
-      hi = plan_position (std::max (x_of (hi), x_of (v)),
-                          std::max (z_of (hi), z_of (v)));
-    }
+    auto [lo, hi] = site.bounds ();
     m_first = lo + plan_displacement (pitch / 2, pitch / 2);
     m_nx = cells_between (x_of (hi), x_of (lo), pitch) + 1;
     m_nz = cells_between (z_of (hi), z_of (lo), pitch) + 1;

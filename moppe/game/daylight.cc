@@ -50,9 +50,10 @@ namespace moppe::game {
     // NOAA's fractional-year approximation. The equation of time and
     // the difference between civil and solar meridians both matter to
     // which beds get afternoon sun. See docs/features.md for sources.
-    SolarAngles riga_angles (std::chrono::sys_days date,
-                             hours_t hour,
-                             radians_t longitude) {
+    SolarAngles solar_angles (std::chrono::sys_days date,
+                              hours_t hour,
+                              radians_t longitude,
+                              CivilClock clock) {
       using namespace std::chrono;
       const auto y = year_month_day (date).year ();
       const auto day = date - sys_days (y / January / 1);
@@ -71,7 +72,7 @@ namespace moppe::game {
         (.006918f - .399912f * c1 + .070257f * s1 - .006758f * c2 +
          .000907f * s2 - .002697f * c3 + .001480f * s3) *
         u::rad;
-      const auto solar = hour - riga_offset (date, hour) + hours_t (equation);
+      const auto solar = hour - clock.offset (date, hour) + hours_t (equation);
       const auto rotation =
         ((solar - noon) / whole_day).numerical_value_in (one) * day_tau;
       return { rotation + longitude, declination };
@@ -103,9 +104,11 @@ namespace moppe::game {
                                libm::tan (elevation_for (authored_height))) *
                     u::rad) {}
 
-  std::optional<Almanac> Almanac::riga (std::string_view date,
-                                        degrees_t latitude,
-                                        degrees_t longitude) {
+  hours_t CivilClock::offset (std::chrono::sys_days day, hours_t hour) const {
+    return fixed_offset ? *fixed_offset : riga_offset (day, hour);
+  }
+
+  std::optional<std::chrono::sys_days> civil_date (std::string_view date) {
     if (date.size () != 10 || date[4] != '-' || date[7] != '-')
       return std::nullopt;
     const auto number = [] (std::string_view part) {
@@ -120,10 +123,26 @@ namespace moppe::game {
     const auto start = std::chrono::year (static_cast<int> (y)) / m / d;
     if (!y || !start.ok ())
       return std::nullopt;
+    return std::chrono::sys_days (start);
+  }
+
+  std::optional<Almanac> Almanac::riga (std::string_view date,
+                                        degrees_t latitude,
+                                        degrees_t longitude) {
+    if (auto start = civil_date (date))
+      return local (*start, latitude, longitude, {});
+    return std::nullopt;
+  }
+
+  Almanac Almanac::local (std::chrono::sys_days start,
+                          degrees_t latitude,
+                          degrees_t longitude,
+                          CivilClock clock) {
     Almanac result;
     result.m_latitude = radians_t (latitude);
     result.m_longitude = radians_t (longitude);
-    result.m_riga_start = std::chrono::sys_days (start);
+    result.m_start = start;
+    result.m_clock = clock;
     return result;
   }
 
@@ -245,9 +264,11 @@ namespace moppe::game {
                 si::hour;
     sky.day = days;
     const auto [hour_angle, declination] =
-      m_riga_start
-        ? riga_angles (
-            *m_riga_start + std::chrono::days (days), sky.clock, m_longitude)
+      m_start
+        ? solar_angles (*m_start + std::chrono::days (days),
+                        sky.clock,
+                        m_longitude,
+                        m_clock)
         : SolarAngles {
             ((sky.clock - noon) / whole_day).numerical_value_in (one) * day_tau,
             {}
