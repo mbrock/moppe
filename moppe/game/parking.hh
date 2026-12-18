@@ -124,7 +124,7 @@ namespace moppe::game {
 
   private:
     bool moor_on_river (const ParkingLot& lot);
-    bool moor_boat (const ParkingLot& lot, bool sea_only, bool outward);
+    bool moor_boat (const ParkingLot& lot, bool prefer_sea, bool outward);
 
     // The trailhead's frame: the bike's heading on the level, and its
     // left.

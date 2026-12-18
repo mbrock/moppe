@@ -5,7 +5,9 @@
 #include <moppe/game/cinematic_flight.hh>
 #include <moppe/game/parking.hh>
 #include <moppe/game/trailhead_start.hh>
+#include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/helicopter.hh>
+#include <moppe/parallel.hh>
 #include <moppe/terrain/river.hh>
 
 #include <algorithm>
@@ -392,9 +394,7 @@ namespace moppe::game {
       report_parked (lot, "boat", moored, "at the landing's jetty");
       return;
     }
-    if (!lakes_first && moor_boat (lot, true, outward))
-      return;
-    if (!moor_boat (lot, false, outward))
+    if (!moor_boat (lot, !lakes_first, outward))
       std::cerr << "moppe: boat: no open water near the spawn\n";
   }
 
@@ -763,27 +763,30 @@ namespace moppe::game {
     };
   }
 
-  bool Parking::moor_boat (const ParkingLot& lot, bool sea_only, bool outward) {
+  bool
+  Parking::moor_boat (const ParkingLot& lot, bool prefer_sea, bool outward) {
     const auto sheets = lot.ground.generated.water_view ();
     const terrain::SurfaceElevation sea =
       terrain::surface_elevation_point (lot.ground.world.water_level);
     const auto level_at = [&] (const position_t& at) {
       return lot.ground.still_water (plan (at));
     };
+    // A single, stable view for the whole shoreline search. Taking the
+    // cache lock separately at every five-metre sample serialises the rings.
+    const auto& surface = lot.ground.surface ();
+    const auto* cache = mov::attached_refinement (surface);
+    const auto fine = cache ? cache->snapshot () : nullptr;
     const auto depth_at = [&] (const position_t& at) {
-      return lot.ground.water_depth (plan (at));
+      const auto level = level_at (at);
+      if (fine)
+        if (const auto h = fine->sample_height (plan (at)))
+          return level - *h;
+      return level - spatial::sample<terrain::surface_elevation> (surface, at);
     };
-    // Still water: the sea, or (unless `sea_only`) a lake's sheet
-    // that does not run.
     const auto still = [&] (const position_t& at) {
-      const position_t where = at_height (plan (at), 0.0f * u::m);
-      if (level_at (at) <= sea + 0.05f * u::m)
-        return true;
-      if (sea_only)
-        return false;
       const Vec3 current =
-        sheets.sample<terrain::water_velocity> (where).numerical_value_in (
-          u::m / u::s);
+        sheets.sample<terrain::water_velocity> (at).numerical_value_in (u::m /
+                                                                        u::s);
       return length (plan (current)) * u::m / u::s < 0.1f * u::m / u::s;
     };
     // Open water ahead: deep enough to drive in over a good stretch.
@@ -806,7 +809,13 @@ namespace moppe::game {
       return wet >= 7;
     };
     const meters_t step = 5.0f * u::m;
-    for (int ring = 0; ring < 800; ++ring) {
+    struct Berth {
+      position_t shore, at;
+      direction_t out;
+      bool coast;
+    };
+    const auto search = [&] (int ring) -> std::optional<Berth> {
+      std::optional<Berth> lake;
       const meters_t radius = step * ring;
       const int count =
         std::max (1,
@@ -828,34 +837,60 @@ namespace moppe::game {
             unit_direction (Vec3 (std::cos (b), 0.0f, std::sin (b)));
           const position_t at = moved (shore, along (out, 5.0f * u::m));
           if (depth_at (at) < 0.45f * u::m ||
-              depth_at (moved (shore, along (out, 2.0f * u::m))) >
-                0.4f * u::m ||
-              !still (at) || !open (at, out))
+              depth_at (moved (shore, along (out, 2.0f * u::m))) > 0.4f * u::m)
             continue;
-          // Facing out, it lies further off, so that its long tail
-          // reaches water deep enough to drive it from the start.
-          const position_t further = moved (shore, along (out, 9.0f * u::m));
-          const position_t moor =
-            outward && depth_at (further) > 0.7f * u::m ? further : at;
-          mov::Boat& boat = lot.session.boat ();
-          boat.set_trunks (&lot.trunks);
-          boat.place (moor,
-                      outward ? out : -out,
-                      terrain::surface_elevation_value (level_at (moor)) *
-                        u::m);
-          m_mooring = shore;
-          m_mooring_out = out;
-          std::cerr << "moppe: boat moored "
-                    << meters_value (from_spawn (lot.spawn, at))
-                    << " m from the spawn, on "
-                    << (level_at (at) <= sea + 0.05f * u::m ? "the sea"
-                                                            : "a lake")
-                    << std::endl;
-          return true;
+          const bool coast = level_at (at) <= sea + .05f * u::m;
+          if ((!coast && (lake || !still (at))) || !open (at, out))
+            continue;
+          const Berth berth { shore, at, out, coast };
+          if (coast || !prefer_sea)
+            return berth;
+          lake = berth;
         }
       }
+      return lake;
+    };
+    // Visit far rings in batches. Reduce in the original ring and angle
+    // order, so the chosen berth is independent of the worker count. If
+    // no sea berth is available, the nearest lake is already known.
+    std::optional<Berth> best;
+    constexpr int rings = 800;
+    constexpr int batch = 80;
+    for (int first = 0; first < rings; first += batch) {
+      std::array<std::optional<Berth>, batch> found;
+      const int count = std::min (batch, rings - first);
+      parallel_chunks (count, 4, [&] (std::size_t begin, std::size_t end) {
+        for (auto k = begin; k < end; ++k)
+          found[k] = search (first + int (k));
+      });
+      for (const auto& berth : found) {
+        if (!berth)
+          continue;
+        if (!best || (prefer_sea && berth->coast))
+          best = berth;
+        if (!prefer_sea || best->coast)
+          break;
+      }
+      if (best && (!prefer_sea || best->coast))
+        break;
     }
-    return false;
+    if (!best)
+      return false;
+    const auto& [shore, at, out, coast] = *best;
+    const auto further = moved (shore, along (out, 9.f * u::m));
+    const auto moor = outward && depth_at (further) > .7f * u::m ? further : at;
+    auto& boat = lot.session.boat ();
+    boat.set_trunks (&lot.trunks);
+    boat.place (moor,
+                outward ? out : -out,
+                terrain::surface_elevation_value (level_at (moor)) * u::m);
+    m_mooring = shore;
+    m_mooring_out = out;
+    std::cerr << "moppe: boat moored "
+              << meters_value (from_spawn (lot.spawn, at))
+              << " m from the spawn, on " << (coast ? "the sea" : "a lake")
+              << std::endl;
+    return true;
   }
 
   void stage_rescue (const ParkingLot& lot) {

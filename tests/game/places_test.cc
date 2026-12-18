@@ -4,6 +4,7 @@
 #include <moppe/game/convivial_places.hh>
 #include <moppe/game/farm_model.hh>
 #include <moppe/game/game_session.hh>
+#include <moppe/game/parking.hh>
 #include <moppe/game/places.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/game/surroundings.hh>
@@ -11,6 +12,7 @@
 #include <moppe/map/surface.hh>
 #include <moppe/mov/box3d_vec.hh>
 
+#include <tests/game/road_fixture.hh>
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
@@ -1254,4 +1256,26 @@ MOPPE_TEST (clearing_rows_match_circles_across_seams) {
       const auto at = position (Vec3 (x, 0, float (z)));
       MOPPE_CHECK (cleared (indexed, at) == cleared (plan, at));
     }
+}
+
+MOPPE_TEST (
+  the_first_open_berth_wins_even_when_the_coast_is_searched_in_batches) {
+  const test::RoadFixture shore (
+    [] (float x, float) { return (50.25f + .2f * (100.f - x)) * u::m; },
+    256.f * u::m,
+    128,
+    50.f * u::m,
+    60.f * u::m);
+  GameSession session (shore.params, shore.generated.surface ());
+  const PlacesPlan empty;
+  const auto spawn = position (Vec3 (80.f, 54.25f, 100.f));
+  Parking parking;
+  const ParkingLot lot { session, shore.ground (), empty, shore.trunks, spawn };
+  for (const bool outward : { false, true }) {
+    parking.park_boat (lot, outward);
+    const auto at = plan (session.boat ().position ());
+    const auto expected =
+      plan_position ((outward ? 109.f : 105.f) * u::m, 100.f * u::m);
+    MOPPE_CHECK (length (at - expected) < .01f * u::m);
+  }
 }
