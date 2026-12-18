@@ -365,12 +365,14 @@ namespace moppe::platform {
         if (config.fullscreen)
           flags |= SDL_WINDOW_FULLSCREEN;
 #ifdef __APPLE__
-        // Inactive windows can still cover the whole desktop. A hidden
-        // Metal view keeps its drawable and does not steal screen space.
-        if (!config.activate && moppe::environment ("MOPPE_VIDEO") &&
-            moppe::environment ("MOPPE_VIDEO_BACKGROUND")) {
-          flags |= SDL_WINDOW_HIDDEN;
-          m_background_video = true;
+        // A visible window is constrained to the usable desktop. Keep the
+        // requested aspect and resolution for tall or oversized captures.
+        // The extra pacing below is only for background movie exports.
+        if (!config.activate) {
+          m_background_video = moppe::environment ("MOPPE_VIDEO") &&
+                               moppe::environment ("MOPPE_VIDEO_BACKGROUND");
+          if (config.capture_frames || m_background_video)
+            flags |= SDL_WINDOW_HIDDEN;
         }
 #endif
         m_window = SDL_CreateWindow (

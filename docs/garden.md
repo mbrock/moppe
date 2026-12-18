@@ -347,6 +347,14 @@ leaves off. It writes the grid to `exports/`. Video and stereo sound use
 the same frame clock. A scripted walk can use `MOPPE_CONTROL_FILE` as in the
 game. Use a disposable `--plan` when recording edits.
 
+For a portrait rendering of the entire plot, use `--mode plan --no-hud`
+and the same `--centre` and `--range` for every view. Compare the model
+with `--hide-trees` or `--layer drone`. On macOS, automated captures
+use a hidden Metal view so the desktop height cannot crop them. Sizes
+are in window points. On a 2× display, `--size 1080x1920` produces
+2160 × 3840 pixels. Plan uses a narrow perspective lens. Use the scaled
+PDF sheets for measurements.
+
 ## Recompile the private study
 
 The importer expects the Kalna study's local `survey.json`, GeoMop
