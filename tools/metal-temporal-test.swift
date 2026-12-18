@@ -197,4 +197,50 @@ if !(1.875 < left.x && left.x < 2 && 2 < right.x && right.x < 2.125) {
 }
 expect("symmetric motion weight", left.w, right.w)
 if left.w >= 5 { fail("motion retained a stationary sample count") }
+
+// The eight phases in core/resources.hh never move a vertical step
+// across a scene texel centre. At 2x, bilinear filtering on its own
+// retains half the contrast in the two output pixels astride the edge.
+func check_edge() {
+  // Offsets are in sixteenths of a scene pixel. Convert to NDC below.
+  let phases: [(Float, Float)] = [
+    (1, -3), (-5, 5), (-3, -5), (5, 1),
+    (-7, -1), (3, 7), (7, -7), (-1, 3),
+  ]
+  let still = [SIMD2<Float16>](repeating: .zero, count: side * side)
+  velocity.replace(region: region, mipmapLevel: 0, withBytes: still,
+                   bytesPerRow: side * MemoryLayout<SIMD2<Float16>>.stride)
+  fill(scene) { x, _ in Pixel(repeating: x < 2 ? 0 : 0.125) }
+  draw(gather, 4, [scene, velocity, depth], [low, high])
+  var prior = history, next = output
+  var lowEdge = SIMD2<Float>(repeating: 1)
+  var highEdge = SIMD2<Float>(repeating: 0)
+  for frame in 0..<(8 * phases.count) {
+    let (x, y) = phases[frame % phases.count]
+    set("temporal", [4, 4, x / 32, y / 32])
+    set("temporal_blend", [frame == 0 ? 1 : 0, 0, 8, 8])
+    draw(resolve, side, [scene, low, high, prior], [next])
+    swap(&prior, &next)
+    if frame >= 7 * phases.count {
+      let edge = SIMD2(read(prior, 3, 4).x, read(prior, 4, 4).x) / 0.125
+      guard edge.x >= 0, edge.y <= 1, edge.y - edge.x > 0.60 else {
+        fail("lost contrast or overshot the step at frame \(frame)")
+      }
+      lowEdge = pointwiseMin(lowEdge, edge)
+      highEdge = pointwiseMax(highEdge, edge)
+    }
+  }
+  if (highEdge - lowEdge).max() > 0.04 {
+    fail("static edge flickers across the jitter cycle")
+  }
+
+  // Even a mature history must disappear on the first frame where the
+  // neighbourhood no longer contains any trace of the edge.
+  fill(scene) { _, _ in Pixel(repeating: 0.5) }
+  draw(gather, 4, [scene, velocity, depth], [low, high])
+  draw(resolve, side, [scene, low, high, prior], [next])
+  expect("uncovered dark side", read(next, 3, 4).x, 0.5)
+  expect("uncovered bright side", read(next, 4, 4).x, 0.5)
+}
+check_edge()
 print("Temporal gather and resolve passed on \(device.name)")

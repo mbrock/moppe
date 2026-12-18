@@ -94,6 +94,9 @@ one sample, ignoring device alpha. No additional history surface is
 needed. After building the Mac game, run
 `xcrun swift tools/metal-temporal-test.swift` for an offscreen check
 of both passes against known colours, depths, velocities and jitter.
+The check also follows a stationary edge for eight jitter cycles, measures
+its contrast and flicker in the last cycle, then verifies that a flat
+surface replacing the edge clears it in a single frame.
 
 A still view must stay still, so everything that reads or writes the
 jittered scene keeps to its jitter. The sky's rays are the jittered
