@@ -3944,7 +3944,15 @@ namespace moppe::game {
             // Smooth wind-rippled Swedish blue-and-yellow vimpel ribbon.
             constexpr DisplayColor sweden_blue { 0.05f, 0.34f, 0.66f };
             constexpr DisplayColor sweden_gold { 0.96f, 0.80f, 0.12f };
-            render::DrawList vdl;
+            constexpr int segs = 8;
+            static constexpr int vimpel_key = 0;
+            auto& vdl = renderer.cached_resource<render::DrawList> (
+              &vimpel_key, [] (auto&) {
+                render::DrawList ribbon;
+                ribbon.reserve_quads (2 * segs);
+                return ribbon;
+              });
+            vdl.clear ();
             render::DrawState vs;
             vs.cull = false;
             vdl.state (vs);
@@ -3955,7 +3963,6 @@ namespace moppe::game {
                           0.0f * proportion[one],
                           0.0f * proportion[one]);
             vdl.begin (render::Prim::Quads);
-            constexpr int segs = 8;
             constexpr meters_t vimpel_len = 2.45f * u::m;
             const auto phase =
               seconds_value (time) * 4.2f + static_cast<float> (i) * 1.37f;

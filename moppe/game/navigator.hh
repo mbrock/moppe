@@ -8,6 +8,7 @@
 
 #include <array>
 #include <optional>
+#include <string>
 
 namespace moppe::game {
   struct HudWorld;
@@ -145,6 +146,10 @@ namespace moppe::game {
     std::weak_ptr<const ActionSheet> m_page;
     int m_index = -1;
     Directions::Way m_board;
+    struct Caption {
+      std::string title, detail;
+    };
+    std::optional<Caption> m_caption;
     bool m_expanded = false, m_atlas = false, m_visible = false;
     void clear_controls ();
   };

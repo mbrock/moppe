@@ -6,7 +6,14 @@
 #include <cmath>
 
 namespace moppe::game {
-  Dust::Dust () = default;
+  namespace {
+    constexpr int particle_limit = 500;
+  }
+
+  Dust::Dust () {
+    // At worst every live particle came from a separate emission.
+    m_emissions.reserve (particle_limit);
+  }
 
   void Dust::draw_powder (render::DrawList& dl, const FrameEnv& env) const {
     // A cloudlet is a lit dome in the camera plane. Its optical depth
@@ -161,7 +168,8 @@ namespace moppe::game {
     std::size_t live_particles = 0;
     for (const Emission& emission : m_emissions)
       live_particles += emission.particle_count;
-    const int available = std::max (0, 500 - static_cast<int> (live_particles));
+    const int available =
+      std::max (0, particle_limit - static_cast<int> (live_particles));
     const int accepted = std::clamp (count, 0, available);
     if (accepted == 0)
       return;

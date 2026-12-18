@@ -81,6 +81,7 @@ namespace moppe::game {
     m_visible = m_atlas = false;
     m_bounds = m_glass = {};
     m_board.reset ();
+    m_caption.reset ();
     m_page.reset ();
   }
 
@@ -202,6 +203,10 @@ namespace moppe::game {
     m_visible = true;
     m_expanded = f.expanded;
     m_atlas = false;
+    // A sign's text belongs to a posted route and a question (the
+    // same road reads differently on foot). A pin can be a live walk.
+    if (!board || board != m_board || m_page.lock () != f.page)
+      m_caption.reset ();
     m_page = f.page;
     m_index = f.choice;
     const auto had_board = bool (m_board);
@@ -755,28 +760,32 @@ namespace moppe::game {
                   1.22f) *
       u::pt;
     const auto can_ride = riding && route && route->rideable ();
-    const auto title = walk       ? route->walk_label ()
-                       : can_ride ? route->ride_label ()
-                       : board    ? "Mark " + board->name + " on map"
-                       : draft->name.empty () ? pin_title
-                                              : draft->name;
-    const auto detail = [&] () -> std::string {
-      if (walk) {
-        const auto entry = route->join_trail (here, m_view.period);
-        return distance (entry ? entry->remaining : route->distance) +
-               " on foot";
-      }
-      if (!board && !riding)
-        return "Get on a bike or in a car to ride";
-      if (!board && !route)
-        return draft->plan.explanation ();
-      if (!riding)
-        return route->rideable () ? "On foot  /  Get on a bike to ride"
-                                  : route->length_label () + " on foot";
-      if (!route->rideable ())
-        return route->surface () + "  /  No connecting road";
-      return route->length_label () + "  /  " + route->last_stretch ();
-    }();
+    if (!m_caption) {
+      auto title = walk                   ? route->walk_label ()
+                   : can_ride             ? route->ride_label ()
+                   : board                ? "Mark " + board->name + " on map"
+                   : draft->name.empty () ? pin_title
+                                          : draft->name;
+      auto detail = [&] () -> std::string {
+        if (walk) {
+          const auto entry = route->join_trail (here, m_view.period);
+          return distance (entry ? entry->remaining : route->distance) +
+                 " on foot";
+        }
+        if (!board && !riding)
+          return "Get on a bike or in a car to ride";
+        if (!board && !route)
+          return draft->plan.explanation ();
+        if (!riding)
+          return route->rideable () ? "On foot  /  Get on a bike to ride"
+                                    : route->length_label () + " on foot";
+        if (!route->rideable ())
+          return route->surface () + "  /  No connecting road";
+        return route->length_label () + "  /  " + route->last_stretch ();
+      }();
+      m_caption.emplace (std::move (title), std::move (detail));
+    }
+    const auto& [title, detail] = *m_caption;
     const auto action = board || can_ride || walk;
     const auto edge = space.right - (board ? 0.f : 34.f) * pt;
     const auto width = edge - space.left;
@@ -896,17 +905,22 @@ namespace moppe::game {
                                               : sheet.waypoint ();
     const auto pin =
       pinned ? std::optional { m_view.project (*pinned) } : std::nullopt;
-    std::vector<ChartBox> labels;
-    labels.push_back (around (player.x, player.y, 13.f * pt));
+    // Rider, bearing or pin, turn, north, and three controls. Up to
+    // five names, plus the sauna symbol when its name will not fit.
+    constexpr int max_names = 5;
+    std::array<ChartBox, 7 + max_names + 1> occupied;
+    std::size_t placed = 0;
+    const auto occupy = [&] (ChartBox box) { occupied.at (placed++) = box; };
+    occupy (around (player.x, player.y, 13.f * pt));
     if (m_bearing.width () > points_t {})
-      labels.push_back (m_bearing);
+      occupy (m_bearing);
     else if (pin)
-      labels.push_back (around (pin->x, pin->y, 12.f * pt));
+      occupy (around (pin->x, pin->y, 12.f * pt));
     const auto turn =
       !m_board && (!draft || !m_expanded) ? turn_badge (g, f) : std::nullopt;
     if (turn) {
       const auto& box = turn->box;
-      labels.push_back (box.inset (-3.f * pt));
+      occupy (box.inset (-3.f * pt));
       const auto u = box.height () / 26.f;
       const auto text =
         turn->distance < 7.f * moppe::u::m
@@ -932,7 +946,7 @@ namespace moppe::game {
       x + 3.4f * pt * xn, y + 3.4f * pt * yn, 5.9f * pt, theta, red, tar);
     type.label (
       x - 5.7f * pt * xn, y - 5.7f * pt * yn, "N", 8.6f * pt, paper, 12.f * pt);
-    labels.push_back (around (x, y, 16.f * pt));
+    occupy (around (x, y, 16.f * pt));
 
     if (!m_board) {
       const auto r = f.touch && f.expanded ? 21.f * u::pt : 13.f * pt;
@@ -953,9 +967,9 @@ namespace moppe::game {
           m_follow = around (corner.x (), m_collapse.bottom + inset, r);
           pen.pill (m_follow, 5.f * pt, tar, .94f);
           pen.arrow (m_follow.x (), m_follow.y (), 6.7f * pt, {}, gold, tar);
-          labels.push_back (m_follow);
+          occupy (m_follow);
         }
-        labels.push_back (m_collapse);
+        occupy (m_collapse);
       } else {
         pen.pill (corner, 5.f * pt, tar, .92f);
         pen.line (corner.x () - 6.f * pt,
@@ -971,7 +985,7 @@ namespace moppe::game {
                   1.6f * pt,
                   paper);
       }
-      labels.push_back (corner);
+      occupy (corner);
     }
 
     // Give named places a short, outline-backed line of their own.
@@ -990,7 +1004,7 @@ namespace moppe::game {
         pen.disk (p.x, p.y, 3.8f * pt, m.colour);
       }
       if ((!m.named () && m.kind != Kind::RoutePlace) || !m.name || !*m.name ||
-          n >= (small ? 1 : 5) ||
+          n >= (small ? 1 : max_names) ||
           (m.max_span > meters_t {} && m.max_span < m_view.span_x))
         continue;
       const auto hut = m.kind == Kind::Sauna;
@@ -1020,7 +1034,7 @@ namespace moppe::game {
       const auto fits = [&] (ChartBox box) {
         return box.left >= g.left && box.right < g.right &&
                std::ranges::none_of (
-                 labels,
+                 std::span (occupied).first (placed),
                  [&] (const auto& b) {
                    return b.left < box.right && b.right > box.left &&
                           b.top < box.bottom && b.bottom > box.top;
@@ -1036,7 +1050,7 @@ namespace moppe::game {
         if (!hut || !fits (label))
           continue;
       }
-      labels.push_back (label);
+      occupy (label);
       const auto hit =
         touch ? label.inset (label.height () * .5f - 21.f * u::pt) : label;
       targets.add (m, { hit.left, hit.top, hit.right, hit.bottom });

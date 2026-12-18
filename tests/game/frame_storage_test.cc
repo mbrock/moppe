@@ -1,6 +1,8 @@
 #include <moppe/game/directions.hh>
+#include <moppe/game/dust.hh>
 #include <moppe/game/hud.hh>
 #include <moppe/game/map_vectors.hh>
+#include <moppe/game/navigator.hh>
 #include <moppe/game/sprites.hh>
 
 #include <tests/recording_renderer.hh>
@@ -15,6 +17,7 @@ namespace moppe::game {
     test::TextRenderer renderer;
     Hud hud;
     hud.load (renderer);
+    MOPPE_CHECK (hud.font ());
 
     // One board, a road, a stream and a walking circuit all straddle
     // the seam. Pan across it while the words and focus stay put.
@@ -44,7 +47,7 @@ namespace moppe::game {
     view.right_x = view.down_z = view.scale = (300.f * u::pt) / view.span_x;
 
     auto road = std::make_shared<PostedRoute> ();
-    road->name = "Aspkrog";
+    road->name = "Aspkrog via the high forest road";
     road->line.points = way.points;
     for (int i = 0; i < 2; ++i)
       road->sections.emplace_back (
@@ -59,6 +62,13 @@ namespace moppe::game {
     render::DrawList dl;
     render::TextList text;
     render::CurveList curves;
+    Navigator navigator;
+    MapSheet sheet;
+    Navigator::Frame frame {
+      .width = 960.f * u::pt,
+      .height = 540.f * u::pt,
+      .page = page,
+    };
     const auto paint = [&] (meters_t x) {
       dl.clear ();
       text.clear ();
@@ -69,12 +79,29 @@ namespace moppe::game {
       pen.route (curves, view, *road);
       hud.draw_sheet (dl, text, curves, 960.f * u::pt, 540.f * u::pt, wheel);
       MOPPE_CHECK (!text.empty ());
+      frame.here = view.center;
+      MOPPE_CHECK (navigator.frame (frame, view.period));
+      navigator.overlay (dl, text, *hud.font (), sheet, frame, {});
+      MOPPE_CHECK (navigator.offers (page, 0));
     };
     paint (meters_t {});
     const auto warm = nxtrt::alloc_trace::snapshot ();
     for (int i = -60; i <= 60; ++i)
       paint (float (i) * u::m);
     MOPPE_CHECK (nxtrt::alloc_trace::snapshot ().calls == warm.calls);
+  }
+
+  MOPPE_TEST (a_trail_of_individual_particles_fits_the_emission_budget) {
+    Dust dust;
+    const auto before = nxtrt::alloc_trace::snapshot ();
+    for (int i = 0; i < 2; ++i) {
+      dust.update (2.f * u::s);
+      for (int j = 0; j < 501; ++j)
+        dust.emit ({}, {}, 1, DisplayColor (1.f, .8f, .4f));
+    }
+    MOPPE_CHECK (nxtrt::alloc_trace::snapshot ().calls == before.calls);
+    const auto saved = dust.state ();
+    MOPPE_CHECK (saved.emissions.size () == 500 && saved.next_id == 1001);
   }
 
   MOPPE_TEST (a_full_plume_can_trade_places_with_a_beacon_without_allocating) {
