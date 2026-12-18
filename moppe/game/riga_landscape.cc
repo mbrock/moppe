@@ -361,8 +361,10 @@ namespace moppe::game {
       put (s->sauna, MOPPE_KIT (f_roof), large, Layer::sauna_roof);
       put (s->sauna, MOPPE_KIT (f_yard), yard);
       put (s->furnace, MOPPE_KIT (f_furnace), yard);
-      if (s->waterfront)
+      if (s->waterfront) {
         put (s->pier, MOPPE_KIT (f_pier), large);
+        put (s->pier, MOPPE_KIT (f_canopy), large, Layer::canopy);
+      }
       put (s->bus, MOPPE_KIT (f_bus), large);
       put (s->bus, MOPPE_KIT (f_bus_art), yard);
       put (s->wall, MOPPE_KIT (f_wall), large);
@@ -449,6 +451,15 @@ namespace moppe::game {
       const auto d2 = dot (d, d);
       if (d2 > part.reach * part.reach)
         continue;
+      // The raft is in the open air. Lift the canvas for an overhead
+      // player view, keeping its shade and the water's normal exposure.
+      if (part.layer == Layer::canopy && !shadows &&
+          view.scene == FrameSceneMode::Gameplay && y_of (d) < -2.57f * u::m) {
+        const auto p = part.frame.local (view.hud.subject_position, m_period);
+        if (abs (x_of (p)) < 2.45f * u::m && abs (z_of (p)) < 2.5f * u::m &&
+            abs (y_of (p)) < 2.3f * u::m)
+          continue;
+      }
       if (!shadows && view.visibility.cutaway &&
           (part.layer == Layer::sauna_roof || part.layer == Layer::tree_roof)) {
         const auto p = part.frame.local (view.hud.subject_position, m_period);

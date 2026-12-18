@@ -2,8 +2,11 @@
 
 Both places belong to the normal map. From the travel wheel (the key
 labelled § or backtick), press **J** for the sauna or **G** for the garden.
-On the map, look for the pair of notes and the seedling. The fingerpost
-near the sauna points past the DJ bus and the fire pit to the treehouse.
+On the map, look for the pair of notes and the seedling. From the small
+corner map, press **M** to expand, **Enter** to open the atlas and
+**Enter** again to search. Type **Kalna** or **Fukushima**, then press
+**Tab** for a waypoint or **Enter** for a preview. The fingerpost near
+the sauna points past the DJ bus and fire pit to the treehouse.
 See [Features](features.md) for controls and the optional Riga sun.
 
 ## Arrive on foot
@@ -78,13 +81,14 @@ tools/record build/tour.mp4 opening --clock 16.3 --seconds 37 -- \
 
 `models/riga.blend` holds the independent assemblies with three detail
 levels each. Preserve each part's origin and check its matching walk
-surfaces and interaction points when changing the shape. Re-export from
-the checkout with Blender. The rigid exporter writes the mesh header
-and the three packed Arrow tables under `data/models/riga`.
+surfaces and interaction points when changing the shape. Use the project's
+Blender build to supply pyarrow and moppe_export. The exporter writes
+the mesh header and three packed Arrow tables under `data/models/riga`.
 
 ```sh
-blender -b models/riga.blend -P tools/figure/riga.py -- --check
-blender -b models/riga.blend -P tools/figure/export_model.py -- riga_model
+nix run .#blender -- -b models/riga.blend -P tools/figure/riga.py -- --check
+nix run .#blender -- -b models/riga.blend -P tools/figure/export_model.py -- riga_model
+clang-format -i moppe/game/riga_model.hh
 ```
 
 ## Reference credits

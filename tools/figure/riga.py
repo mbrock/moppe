@@ -3,7 +3,7 @@
 Check the editable model and rebake it with the stock rigid exporter.
 
     blender -b models/riga.blend -P tools/figure/riga.py -- --check
-    blender -b models/riga.blend -P tools/figure/export_model.py -- riga_model
+    nix run .#blender -- -b models/riga.blend -P tools/figure/export_model.py -- riga_model
 
 Optional one-way import from the artist's two layout studies, numbered
 collections in metres. This replaces the game model and discards hand edits.
@@ -247,6 +247,10 @@ def align_part(name, group, obj, centre):
     if group == "03" and y > -15.75:
         # Keep the floating deck only. The game fits its gangway to the bank.
         return None, None
+    if name == "f_pier" and z > 1.18:
+        # The canvas, crossbars and hanging fittings lift out of the
+        # overhead view together. Leave the corner posts and side curtains.
+        name = "f_canopy"
     if name == "f_wall" and x >= 23.45:
         name = "f_return"
     if name == "f_hammock":
@@ -409,7 +413,7 @@ def visible(name, group, obj, centre, size, level):
     if obj.type == "CURVE":
         if obj.name.startswith("Ring"):
             return False
-        if name == "f_pier" and far:
+        if name in ("f_pier", "f_canopy") and far:
             return False
         # Keep main trunks, handrails and two suspension ropes.
         width = obj.data.bevel_depth
@@ -445,7 +449,7 @@ def visible(name, group, obj, centre, size, level):
     if name in ("k_bench", "k_beds", "k_second_bed", "k_picnic", "k_workbench",
                 "k_playhouse", "f_picnic", "f_swing"):
         return (long >= .31 and middle >= .068) if far else long >= .09
-    if name in ("f_bar", "f_hammock", "f_pier", "f_treehouse",
+    if name in ("f_bar", "f_hammock", "f_pier", "f_canopy", "f_treehouse",
                 "f_treehouse_roof", "f_awning", "f_furnace"):
         if long > 2 and middle > .06:
             return True

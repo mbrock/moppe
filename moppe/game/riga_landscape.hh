@@ -27,7 +27,7 @@ namespace moppe::game {
     void glow (render::Renderer& renderer, const FrameView& view) const;
 
   private:
-    enum class Layer { ordinary, sauna_roof, tree_roof, follow_ground };
+    enum class Layer { ordinary, sauna_roof, tree_roof, canopy, follow_ground };
     struct Part {
       RigaFrame frame;
       std::array<render::MeshPtr, 3> shape;
