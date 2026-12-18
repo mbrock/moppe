@@ -276,18 +276,26 @@ namespace moppe::game {
         // Two swatches per byte. The fourth holds four style choices
         // in two bits each, leaving room even on a full fleet chunk.
         auto& a = custom.avatar;
-        const auto swatches = [&] (auto& low, auto& high, auto l, auto h) {
-          std::uint8_t pair = 0;
-          if constexpr (io.is_writer)
-            pair = (low % l.size ()) | ((high % h.size ()) << 4);
-          io.field (pair);
-          if constexpr (io.is_reader) {
-            low = pair & 15;
-            high = pair >> 4;
-            if (low >= l.size () || high >= h.size ())
-              io.spoil ();
-          }
-        };
+        const auto swatches =
+          [&] (auto& low, auto& high, auto l, auto h, bool character = false) {
+            std::uint8_t pair = 0;
+            if constexpr (io.is_writer) {
+              pair = (low % l.size ()) | ((high % h.size ()) << 4);
+              if (character && a.gardener)
+                pair |= 0x80;
+            }
+            io.field (pair);
+            if constexpr (io.is_reader) {
+              if (character) {
+                a.gardener = (pair & 0x80) != 0;
+                pair &= 0x7f;
+              }
+              low = pair & 15;
+              high = pair >> 4;
+              if (low >= l.size () || high >= h.size ())
+                io.spoil ();
+            }
+          };
         namespace colours = customization_palettes;
         // The small skin and hair palettes leave two bits for the scarf.
         static_assert (static_cast<unsigned> (Neckerchief::Count) <= 4);
@@ -307,7 +315,10 @@ namespace moppe::game {
             io.spoil ();
         }
         swatches (a.cap, a.jacket, colours::caps (), colours::jackets ());
-        swatches (a.trousers, a.pack, colours::trousers (), colours::packs ());
+        // Eight backpack colours use only three bits. Keep old hiker
+        // packets byte-identical and send the rig in the unused bit.
+        swatches (
+          a.trousers, a.pack, colours::trousers (), colours::packs (), true);
         static_assert (static_cast<unsigned> (Physique::Count) <= 4 &&
                        static_cast<unsigned> (HairStyle::Count) <= 8 &&
                        static_cast<unsigned> (Cloak::Count) <= 4 &&

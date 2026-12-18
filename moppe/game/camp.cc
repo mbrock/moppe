@@ -1,6 +1,7 @@
 #include <moppe/game/camp.hh>
 
 #include <moppe/game/camp_tube.hh>
+#include <moppe/game/figure.hh>
 #include <moppe/game/fishing.hh>
 #include <moppe/game/hens.hh>
 #include <moppe/game/sprites.hh>
@@ -980,6 +981,8 @@ namespace moppe::game {
                      meters_t clearance,
                      proportion_t tuck = {},
                      radians_t tip = {}) {
+      if (!figure::ScopedAvatar::has_backpack ())
+        return;
       // Lead with the elbow before taking the load and let it
       // settle last. A sideways pole can align with the strap on
       // release and throw the elbow inside out as it passes.
@@ -1086,7 +1089,8 @@ namespace moppe::game {
     const auto seated = unit_of (entry - way * .46f);
     if (load >= whole) {
       auto body = pose_resting (site, swing, gaze, time, walker.body);
-      body.loose_pack = AvatarSkeleton::Pack { base, seated, world_up };
+      if (figure::ScopedAvatar::has_backpack ())
+        body.loose_pack = AvatarSkeleton::Pack { base, seated, world_up };
       return body;
     }
     const auto standing = pose_avatar (walker, time, false, footing);
@@ -1109,7 +1113,10 @@ namespace moppe::game {
       dot (direction_value (way), direction_value (seated_right)) > 0.f ? 1 : 0;
     // Drop the near shoulder as the roll touches the ground. On the way
     // out the hand reaches the strap before the bag starts to rise.
-    const auto stoop = as_share (stage (.185f, .348f) * stage (.498f, .377f));
+    const bool backpack = figure::ScopedAvatar::has_backpack ();
+    const auto stoop =
+      backpack ? as_share (stage (.185f, .348f) * stage (.498f, .377f))
+               : proportion_t {};
     const auto reach = stoop.numerical_value_in (one);
     const auto level =
       turn (turn (standing.forward, seated, stage (0.f, .32f)), -way, swivel);
@@ -1122,7 +1129,7 @@ namespace moppe::game {
       mix (mix (standing.pelvis, seat, sit), lying.pelvis, stage (.42f, .87f)) +
       shift (along (world_up, (.028f * arc (swivel) - .044f * reach) * u::m) +
              along (way, .072f * reach * u::m));
-    h.wearing_pack = load < .131f * proportion[one];
+    h.wearing_pack = backpack && load < .131f * proportion[one];
     const auto roll = .5f * pi * recline.numerical_value_in (one);
     h.facing =
       unit_of (level * libm::cos (roll) + lying.facing * libm::sin (roll));
@@ -1227,7 +1234,8 @@ namespace moppe::game {
     body.eyes_aside = mix (standing.eyes_aside, meters_t {}, released);
     body.eyes_closed =
       stage (.88f, .995f).numerical_value_in (one) * blend_weight[one];
-    body.loose_pack = pack;
+    if (backpack)
+      body.loose_pack = pack;
     return body;
   }
 
@@ -1564,7 +1572,8 @@ namespace moppe::game {
     auto body =
       pose_holding (camp_parts::place_hold (rest, yaw, pitch, time, vitals));
     body.eyes_aside = camp_parts::seated_glance (vitals);
-    body.loose_pack = camp_parts::stowed (rest);
+    if (figure::ScopedAvatar::has_backpack ())
+      body.loose_pack = camp_parts::stowed (rest);
     return body;
   }
 
@@ -1589,6 +1598,7 @@ namespace moppe::game {
     auto final = place_hold (rest, yaw, pitch, time, walker.body, free);
     const auto glance =
       seated_glance (walker.body) * free.numerical_value_in (one);
+    const bool backpack = figure::ScopedAvatar::has_backpack ();
     const auto pack = stowed (rest, basket);
     std::optional<CanteenFrame> bottle;
     if (pour)
@@ -1596,7 +1606,8 @@ namespace moppe::game {
     if (load >= whole) {
       auto body = pose_holding (final);
       body.eyes_aside = glance;
-      body.loose_pack = pack;
+      if (backpack)
+        body.loose_pack = pack;
       if (bottle)
         body.canteen = bottle;
       else if (walker.canteen)
@@ -1656,7 +1667,7 @@ namespace moppe::game {
                      recline);
     h.sole = level;
     h.instep = world_up;
-    h.wearing_pack = load < .155f * proportion[one];
+    h.wearing_pack = backpack && load < .155f * proportion[one];
 
     // With a full basket the left hand is occupied. Peel the pack
     // off the other shoulder so both can land on the seat together.
@@ -1773,7 +1784,7 @@ namespace moppe::game {
       // Keep the palm over the loop until clear. Using a free
       // hand here would roll the wrist over as the forearm swings
       // crosswise in front of the hip.
-      if (i == pack_arm && load >= .605f * proportion[one]) {
+      if (backpack && i == pack_arm && load >= .605f * proportion[one]) {
         const auto fingers = body.hand[i]
                                ? body.hand[i]->fingers
                                : direction_of (body.wrist[i] - body.elbow[i]);
@@ -1799,7 +1810,8 @@ namespace moppe::game {
         body.canteen = hip;
       }
     }
-    body.loose_pack = loose;
+    if (backpack)
+      body.loose_pack = loose;
     return body;
   }
 

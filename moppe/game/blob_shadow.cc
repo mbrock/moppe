@@ -1,5 +1,6 @@
 #include <moppe/game/avatar.hh>
 #include <moppe/game/blob_shadow.hh>
+#include <moppe/game/figure.hh>
 #include <moppe/game/snow.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/mov/box3d_vec.hh>
@@ -58,7 +59,7 @@ namespace moppe {
             .48f * proportion[one],
             true,
             snow);
-      if (pose.loose_pack) {
+      if (pose.loose_pack && figure::ScopedAvatar::has_backpack ()) {
         const auto base = pose.loose_pack->centre -
                           quantity_cast<isq::position_vector> (
                             along (pose.loose_pack->up, .283f * u::m));

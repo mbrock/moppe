@@ -428,6 +428,19 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
   using platform::Key;
   // Wrap to the portrait controls and step back to the full-length
   // ones. The turn to show the pack belongs to the preview alone.
+  const auto outfit = clothes.avatar;
+  MOPPE_CHECK (tap (Key::Right).avatar_changed && clothes.avatar.gardener);
+  FrameView try_on {};
+  try_on.actors.walker = walker_pose (session.walker ());
+  try_on.actors.walker->adjusting_pack = 1.f * proportion[one];
+  screen.stage_preview (try_on, clothes.avatar);
+  MOPPE_CHECK (try_on.actors.walker->adjusting_pack == 0.f * proportion[one]);
+  tap (Key::R);
+  screen.tick (.8f * u::s);
+  MOPPE_CHECK (screen.focus (lens ()).focus_distance <
+               .5f * screen.focus (full).focus_distance);
+  MOPPE_CHECK (tap (Key::G).avatar_changed && clothes.avatar == outfit);
+  screen.tick (.8f * u::s);
   for (int i = 0; i < 5; ++i) {
     tap (Key::Up);
     if (i == 2) {
@@ -455,7 +468,7 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
   FrameView frame {};
   frame.actors.walker = walker_pose (session.walker ());
   const auto original = session.walker ().heading ();
-  screen.stage_preview (frame);
+  screen.stage_preview (frame, clothes.avatar);
   MOPPE_CHECK (frame.actors.preview_time == screen.preview_time ());
   MOPPE_CHECK (dot (direction_value (original),
                     direction_value (frame.actors.walker->heading)) < -.75f);

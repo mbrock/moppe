@@ -141,6 +141,10 @@ namespace moppe::game::figure {
     ScopedAvatar (const ScopedAvatar&) = delete;
     ScopedAvatar& operator= (const ScopedAvatar&) = delete;
 
+    // Query the wearer for this local or companion draw. The gardener's
+    // belt bag stays on through a transfer, without a pack to put down.
+    static bool has_backpack () noexcept;
+
   private:
     const AvatarCustomization* m_previous;
   };

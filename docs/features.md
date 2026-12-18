@@ -148,11 +148,17 @@ build, test, and change the code; read this when working on a feature.
   step with the D-pad. The bumpers change groups, `A` confirms and `B`
   backs out. The D-pad also navigates Terrain Lab. Xbox, PlayStation,
   and compatible MFi controllers use this layout.
-- Press `Y` in play to open **Avatar & Ride**. Use up and down to pick
-  a row, left and right to change it, `R` for a random look, `Tab` to
-  switch to the vehicle and Enter to finish. Changing just the hiker
-  leaves the player and vehicle where they were. Drag the picture to
-  orbit. Skin, hair, cap, facial hair and
+- Press `Y` in play to open **Avatar & Ride**. Select **Character** with
+  the arrow buttons or press `G` to switch between Hiker and Gardener.
+  Gardener wears a wide felt hat, round blue shades, a belted black dress
+  and a waist bag. Her **View** row and `R` cycle between a full-length
+  view, portrait and back. Drag the picture to orbit. Press Enter to
+  finish or Tab to change vehicles. A character change keeps your position
+  and the hiker's clothing choices. For captures set
+  `MOPPE_AVATAR=gardener` or `MOPPE_AVATAR=hiker`.
+  The separate [Dārzs garden planner](garden.md) opens with Gardener.
+- For the hiker, use up and down to pick a row, left and right to
+  change it and `R` for a random look. Skin, hair, cap, facial hair and
   eyewear bring the camera close. The backpack turns the hiker round.
   Choose Long hair or a Pine, Rust or Saffron cloak to see the wind
   catch the outfit. Rain and swimming wet the fabric. It dries as

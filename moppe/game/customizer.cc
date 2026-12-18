@@ -22,6 +22,9 @@ namespace moppe::game {
     };
 
     constexpr int avatar_rows = 13;
+    // Keep the existing outfit and swatch rows stable. The character
+    // selector has its own row above the hiker wardrobe.
+    constexpr int character_row = -1;
 
     struct PanelLayout {
       Rect panel;
@@ -41,7 +44,8 @@ namespace moppe::game {
 
     PanelLayout compute_layout (points_t width,
                                 points_t height,
-                                CustomizerScreen::Tab tab) noexcept {
+                                CustomizerScreen::Tab tab,
+                                bool gardener = false) noexcept {
       PanelLayout l;
       l.header = height >= 455.0f * u::pt;
       const bool compact = height < 694.0f * u::pt;
@@ -51,8 +55,10 @@ namespace moppe::game {
       const points_t ideal_h =
         (tab == CustomizerScreen::Tab::Avatar ? 736.0f : 444.0f) * u::pt;
       const points_t max_h = std::max (280.0f * u::pt, height - 2.4f * margin);
-      const points_t panel_h = std::min (ideal_h, max_h);
-      const points_t panel_y = std::max (margin, 0.5f * (height - panel_h));
+      const auto full_h = std::min (ideal_h, max_h);
+      const bool tailored = gardener && tab == CustomizerScreen::Tab::Avatar;
+      const auto panel_h = tailored ? std::min (full_h, 268.f * u::pt) : full_h;
+      const points_t panel_y = std::max (margin, 0.5f * (height - full_h));
 
       l.panel = { margin, panel_y, panel_w, panel_h };
       const points_t pad = (compact ? 12.0f : 18.0f) * u::pt;
@@ -79,9 +85,13 @@ namespace moppe::game {
       l.rows_top = tab_y + tab_h + (compact ? 7.0f : 16.0f) * u::pt;
       const points_t rows_avail = std::max (
         120.0f * u::pt, btn_y - l.rows_top - (compact ? 6.0f : 12.0f) * u::pt);
-      const int count =
-        (tab == CustomizerScreen::Tab::Avatar) ? avatar_rows : 4;
+      const int count = tailored ? 2
+                        : (tab == CustomizerScreen::Tab::Avatar)
+                          ? avatar_rows + 1
+                          : 4;
       l.row_step = rows_avail / static_cast<float> (count);
+      if (tab == CustomizerScreen::Tab::Avatar)
+        l.rows_top += l.row_step;
       if (compact && tab == CustomizerScreen::Tab::Avatar) {
         l.label_width = 88.0f * u::pt;
         l.control_top =
@@ -355,8 +365,12 @@ namespace moppe::game {
     }
   }
 
-  int CustomizerScreen::row_count () const noexcept {
-    return m_tab == Tab::Avatar ? avatar_rows : 4;
+  void CustomizerScreen::choose_character (PlayerCustomization& custom,
+                                           Action& action) {
+    custom.avatar.gardener = !custom.avatar.gardener;
+    m_row = character_row;
+    m_look = Look::Outfit;
+    action.avatar_changed = true;
   }
 
   void CustomizerScreen::restore_staged (GameSession& session) {
@@ -441,7 +455,8 @@ namespace moppe::game {
     m_open = true;
     m_startup = startup;
     m_tab = initial_tab;
-    m_row = 0;
+    m_row = initial_tab == Tab::Avatar ? character_row : 0;
+    m_look = Look::Outfit;
     m_tab_blend = (initial_tab == Tab::Vehicle ? 1.0f : 0.0f) * proportion[one];
     m_orbit_yaw = 0.0f * u::rad;
     m_detail = {};
@@ -570,9 +585,11 @@ namespace moppe::game {
       (m_tab == Tab::Vehicle ? 1.0f : 0.0f) * proportion[one];
     const proportion_t k =
       std::min (1.0f, 7.5f * seconds_value (dt)) * proportion[one];
-    const bool portrait = m_tab == Tab::Avatar && (m_row == 1 || m_row == 2 ||
-                                                   m_row == 3 || m_row >= 10);
-    const bool cloak = m_tab == Tab::Avatar && m_row == 7;
+    const bool portrait =
+      m_tab == Tab::Avatar && (m_row == 1 || m_row == 2 || m_row == 3 ||
+                               m_row >= 10 || m_look == Look::Portrait);
+    const bool cloak =
+      m_tab == Tab::Avatar && (m_row == 7 || m_look == Look::Back);
     const bool pack = m_tab == Tab::Avatar && m_row == 6;
     const bool collar = m_tab == Tab::Avatar && m_row == 8;
     const auto detail = (portrait ? 1.f
@@ -589,12 +606,14 @@ namespace moppe::game {
       m_tab_blend + (target - m_tab_blend) * k.numerical_value_in (one);
   }
 
-  void CustomizerScreen::stage_preview (FrameView& frame) const noexcept {
+  void CustomizerScreen::stage_preview (
+    FrameView& frame, const AvatarCustomization& style) const noexcept {
     frame.actors.preview_time = m_preview_time;
     if (!frame.actors.walker)
       return;
     frame.actors.walker->adjusting_pack =
-      pack_adjustment (m_preview_time + 2.6f * u::s);
+      style.gardener ? 0.f * proportion[one]
+                     : pack_adjustment (m_preview_time + 2.6f * u::s);
     const auto t = m_back_view.numerical_value_in (one);
     // Show one sleeve and the side of the pack in the full-length
     // view. Face the lens for the portrait.
@@ -646,6 +665,15 @@ namespace moppe::game {
                                    Action& act) {
     if (m_tab == Tab::Avatar) {
       AvatarCustomization& a = customization.avatar;
+      if (m_row == character_row) {
+        choose_character (customization, act);
+        return;
+      }
+      if (a.gardener) {
+        m_look = static_cast<Look> (
+          wrap_step (static_cast<std::size_t> (m_look), delta, 3));
+        return;
+      }
       const auto step_style = [&]<class E> (E& choice) {
         choice =
           static_cast<E> (wrap_step (static_cast<std::size_t> (choice),
@@ -757,14 +785,14 @@ namespace moppe::game {
 
     if (key == Key::Tab) {
       m_tab = (m_tab == Tab::Avatar) ? Tab::Vehicle : Tab::Avatar;
-      m_row = 0;
+      m_row = m_tab == Tab::Avatar ? character_row : 0;
       act.tab_changed = true;
       return act;
     }
     if (key == Key::One) {
       if (m_tab != Tab::Avatar) {
         m_tab = Tab::Avatar;
-        m_row = 0;
+        m_row = character_row;
         act.tab_changed = true;
       }
       return act;
@@ -777,13 +805,17 @@ namespace moppe::game {
       }
       return act;
     }
-    if (key == Key::W || key == Key::Up) {
-      const int n = row_count ();
-      m_row = (m_row + n - 1) % n;
+    if (m_tab == Tab::Avatar && key == Key::G) {
+      choose_character (customization, act);
       return act;
     }
-    if (key == Key::S || key == Key::Down) {
-      m_row = (m_row + 1) % row_count ();
+    const bool up = key == Key::W || key == Key::Up;
+    if (up || key == Key::S || key == Key::Down) {
+      const int first = m_tab == Tab::Avatar ? character_row : 0;
+      const int count = m_tab == Tab::Vehicle           ? 4
+                        : customization.avatar.gardener ? 2
+                                                        : avatar_rows + 1;
+      m_row = first + (m_row - first + (up ? count - 1 : 1)) % count;
       return act;
     }
     if (key == Key::A || key == Key::Left) {
@@ -795,6 +827,11 @@ namespace moppe::game {
       return act;
     }
     if (key == Key::R) {
+      if (m_tab == Tab::Avatar && customization.avatar.gardener) {
+        m_row = 0;
+        step_row (1, customization, act);
+        return act;
+      }
       m_rng = m_rng * 1664525u + 1013904223u;
       if (m_tab == Tab::Avatar) {
         customization.avatar.randomize (m_rng);
@@ -835,7 +872,8 @@ namespace moppe::game {
       return act;
     }
 
-    const PanelLayout l = compute_layout (hud_width, hud_height, m_tab);
+    const PanelLayout l = compute_layout (
+      hud_width, hud_height, m_tab, customization.avatar.gardener);
     if (!l.panel.contains (x, y)) {
       m_dragging = true;
       return act;
@@ -844,7 +882,7 @@ namespace moppe::game {
     if (l.tab_avatar.contains (x, y)) {
       if (m_tab != Tab::Avatar) {
         m_tab = Tab::Avatar;
-        m_row = 0;
+        m_row = character_row;
         act.tab_changed = true;
       }
       return act;
@@ -858,15 +896,7 @@ namespace moppe::game {
       return act;
     }
     if (l.btn_randomize.contains (x, y)) {
-      m_rng = m_rng * 1664525u + 1013904223u;
-      if (m_tab == Tab::Avatar) {
-        customization.avatar.randomize (m_rng);
-        act.avatar_changed = true;
-      } else {
-        customization.vehicle.randomize (m_rng);
-        act.vehicle_changed = true;
-      }
-      return act;
+      return handle_key (platform::Key::R, true, customization);
     }
     if (l.btn_start.contains (x, y)) {
       act.finished = true;
@@ -874,7 +904,9 @@ namespace moppe::game {
     }
 
     if (m_tab == Tab::Avatar) {
-      for (int row : { 0, 7, 8, 9, 10, 11, 12 }) {
+      for (int row : { character_row, 0, 7, 8, 9, 10, 11, 12 }) {
+        if (row > 0 && customization.avatar.gardener)
+          return act;
         const bool left = stepper_left_rect (l, row).contains (x, y);
         if (left || stepper_right_rect (l, row).contains (x, y)) {
           m_row = row;
@@ -1063,7 +1095,8 @@ namespace moppe::game {
         height <= 0.0f * u::pt)
       return;
 
-    const PanelLayout l = compute_layout (width, height, m_tab);
+    const bool tailored = m_tab == Tab::Avatar && customization.avatar.gardener;
+    const PanelLayout l = compute_layout (width, height, m_tab, tailored);
     const DisplayColor panel_bg (0.045f, 0.060f, 0.078f);
     const DisplayColor border_col (0.94f, 0.96f, 0.99f);
     const DisplayColor pill_bg (0.13f, 0.16f, 0.20f);
@@ -1271,54 +1304,68 @@ namespace moppe::game {
 
     if (m_tab == Tab::Avatar) {
       const AvatarCustomization& a = customization.avatar;
-      draw_stepper (0,
-                    "OUTFIT PRESET",
-                    customization_palettes::outfit_label (
-                      static_cast<Outfit> (a.preset % outfit_count)),
-                    "8 styles");
-      draw_swatches (1, "SKIN", customization_palettes::skins (), a.skin);
-      draw_swatches (2, "HAIR", customization_palettes::hairs (), a.hair);
-      draw_swatches (3, "CAP", customization_palettes::caps (), a.cap);
-      draw_swatches (4, "SHIRT", customization_palettes::jackets (), a.jacket);
-      draw_swatches (
-        5, "SHORTS", customization_palettes::trousers (), a.trousers);
-      draw_swatches (6, "BACKPACK", customization_palettes::packs (), a.pack);
-      const auto choice =
-        [&]<class E, std::size_t N> (int row,
-                                     const char* label,
-                                     E value,
-                                     const std::array<const char*, N>& names) {
+      draw_stepper (
+        character_row, "CHARACTER", tailored ? "Gardener" : "Hiker", "G");
+      if (tailored) {
+        draw_stepper (0,
+                      "VIEW",
+                      m_look == Look::Portrait ? "Portrait"
+                      : m_look == Look::Back   ? "Back"
+                                               : "Full length",
+                      "");
+      } else {
+        draw_stepper (0,
+                      "OUTFIT PRESET",
+                      customization_palettes::outfit_label (
+                        static_cast<Outfit> (a.preset % outfit_count)),
+                      "8 styles");
+        draw_swatches (1, "SKIN", customization_palettes::skins (), a.skin);
+        draw_swatches (2, "HAIR", customization_palettes::hairs (), a.hair);
+        draw_swatches (3, "CAP", customization_palettes::caps (), a.cap);
+        draw_swatches (
+          4, "SHIRT", customization_palettes::jackets (), a.jacket);
+        draw_swatches (
+          5, "SHORTS", customization_palettes::trousers (), a.trousers);
+        draw_swatches (6, "BACKPACK", customization_palettes::packs (), a.pack);
+        const auto choice = [&]<class E, std::size_t N> (
+                              int row,
+                              const char* label,
+                              E value,
+                              const std::array<const char*, N>& names) {
           static_assert (N == static_cast<std::size_t> (E::Count));
           draw_stepper (
             row, label, names[static_cast<std::size_t> (value) % N], "");
         };
-      choice (
-        7, "CLOAK", a.cloak, std::array { "None", "Pine", "Rust", "Saffron" });
-      choice (8,
-              "NECKERCHIEF",
-              a.neckerchief,
-              std::array { "Ember", "Spruce", "Honey", "None" });
-      choice (9,
-              "BUILD",
-              a.physique,
-              std::array { "Trail", "Lean", "Broad", "Stocky" });
-      choice (10,
-              "HAIR & HATS",
-              a.hairstyle,
-              std::array { "Trail cap",
-                           "Swept back",
-                           "Cropped",
-                           "Top knot",
-                           "Long",
-                           "Yule hat" });
-      choice (11,
-              "FACIAL HAIR",
-              a.facial_hair,
-              std::array { "Full beard", "Moustache", "Shaven", "Goatee" });
-      choice (12,
-              "EYEWEAR",
-              a.eyewear,
-              std::array { "None", "Glasses", "Sunglasses" });
+        choice (7,
+                "CLOAK",
+                a.cloak,
+                std::array { "None", "Pine", "Rust", "Saffron" });
+        choice (8,
+                "NECKERCHIEF",
+                a.neckerchief,
+                std::array { "Ember", "Spruce", "Honey", "None" });
+        choice (9,
+                "BUILD",
+                a.physique,
+                std::array { "Trail", "Lean", "Broad", "Stocky" });
+        choice (10,
+                "HAIR & HATS",
+                a.hairstyle,
+                std::array { "Trail cap",
+                             "Swept back",
+                             "Cropped",
+                             "Top knot",
+                             "Long",
+                             "Yule hat" });
+        choice (11,
+                "FACIAL HAIR",
+                a.facial_hair,
+                std::array { "Full beard", "Moustache", "Shaven", "Goatee" });
+        choice (12,
+                "EYEWEAR",
+                a.eyewear,
+                std::array { "None", "Glasses", "Sunglasses" });
+      }
     } else {
       const VehicleCustomization& v = customization.vehicle;
       const VehiclePaint& vp = v.active ();
@@ -1405,7 +1452,7 @@ namespace moppe::game {
       text,
       l.btn_randomize.x + 0.5f * l.btn_randomize.w,
       l.btn_randomize.y + 0.5f * l.btn_randomize.h + 4.5f * u::pt,
-      "Randomize",
+      tailored ? "Next view" : "Randomize",
       ui_style (
         12.0f * u::pt, ivory, 0.96f * opacity[one], 0.02f * scale_factor[one]),
       render::TextAlign::Center);
@@ -1433,7 +1480,9 @@ namespace moppe::game {
         text,
         hint_x,
         hint_y,
-        width - hint_x > 465.0f * u::pt
+        tailored
+          ? "Drag to rotate   ·   R next view   ·   G hiker   ·   Enter done"
+        : width - hint_x > 465.0f * u::pt
           ? "Drag to rotate   ·   Tab switch   ·   R randomize   ·  "
             " Enter start   ·   Y reopen anytime"
           : "Drag to rotate   ·   Tab switch   ·   R randomize",

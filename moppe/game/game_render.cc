@@ -86,10 +86,12 @@ namespace moppe {
       } else {
         const auto ground = world_ground ();
         const auto& basket = logic ().m_basket;
-        m_boarding.update (frame.actors,
-                           logic ().m_total_time,
-                           &ground,
-                           basket.used < basket.picked.size ());
+        m_boarding.update (
+          frame.actors,
+          logic ().m_total_time,
+          &ground,
+          basket.used < basket.picked.size (),
+          !m_company.dressed (m_customization.avatar).gardener);
         // Aiming, authored shots and first person keep their own lens.
         const bool chase = selected.scene == PlayScene::field &&
                            frame.actors.camera_mode == CAM_CHASE &&
@@ -157,7 +159,7 @@ namespace moppe {
         frame.lighting.lights = m_scene_lights.view ();
       }
       if (selected.scene == PlayScene::customizer)
-        m_customizer.stage_preview (frame);
+        m_customizer.stage_preview (frame, m_customization.avatar);
       // A cut is a new view: the temporal history of the last one would
       // only smear into it.
       FrameWorkers::Batch batch (m_stream_workers);

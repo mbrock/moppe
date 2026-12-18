@@ -3,6 +3,7 @@
 #include <moppe/game/avatar.hh>
 #include <moppe/game/bastu_loft_model.hh>
 #include <moppe/game/camp.hh>
+#include <moppe/game/figure.hh>
 #include <moppe/game/sauna_model.hh>
 #include <moppe/game/sauna_performance.hh>
 #include <moppe/game/sauna_site.hh>
@@ -93,6 +94,7 @@ namespace moppe::game {
       const auto side =
         rest.transfer == PlaceRest::Transfer::left_chair ? -1 : 1;
       const auto hook = sauna_hook (walker.position, action);
+      const bool backpack = figure::ScopedAvatar::has_backpack ();
       HoldPose h;
       h.body = walker.body;
       h.sole = f;
@@ -170,7 +172,7 @@ namespace moppe::game {
         auto wrist =
           move (loose, hand, fold) +
           offset (0 * mm, 111 * mm, 86 * mm) * (4.f * fold * (1.f - fold));
-        if (!hook && sign == side)
+        if (backpack && !hook && sign == side)
           wrist = move (wrist,
                         bag + offset (0 * mm, 231 * mm, 20 * mm),
                         bed ? arc (0, 160, 472) : arc (0, 288, 756));
@@ -209,7 +211,8 @@ namespace moppe::game {
       body.eyes_closed =
         eye_blink (time) * (1.f - sleep) + sleep * blend_weight[one];
       body.wearing_pack = false;
-      body.loose_pack = hook ? *hook : AvatarSkeleton::Pack { bag, f, up };
+      if (backpack)
+        body.loose_pack = hook ? *hook : AvatarSkeleton::Pack { bag, f, up };
       return body;
     }
   }

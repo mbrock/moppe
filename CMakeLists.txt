@@ -359,6 +359,7 @@ set(MOPPE_HIKER_SOURCES
   moppe/game/garments.cc
   moppe/game/customization.cc
   moppe/game/figure.cc
+  moppe/game/gardener.cc
   moppe/game/figure_detail.cc
   moppe/game/frame_view_walker.cc
   moppe/game/fishing.cc
@@ -1365,6 +1366,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/walker_test.cc
     tests/game/cloth_test.cc
     tests/game/figure_test.cc
+    tests/game/gardener_test.cc
     tests/game/action_pose_test.cc
     tests/game/garments_test.cc
     tests/game/frame_view_test.cc

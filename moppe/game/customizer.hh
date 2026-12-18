@@ -73,7 +73,8 @@ namespace moppe::game {
     void tick (seconds_t dt) noexcept;
     // Only the preview turns its back to show the pack. The simulated
     // walker and peers keep their normal heading.
-    void stage_preview (FrameView& frame) const noexcept;
+    void stage_preview (FrameView& frame,
+                        const AvatarCustomization& avatar) const noexcept;
     FrameDepthOfField focus (const FrameCameraReading& camera) const noexcept;
 
     // The world clock pauses in the workshop. Keep the model breathing.
@@ -124,12 +125,14 @@ namespace moppe::game {
                                  const WorldGround& ground,
                                  Machine machine);
     void step_row (int delta, PlayerCustomization& customization, Action& act);
-    int row_count () const noexcept;
+    void choose_character (PlayerCustomization&, Action&);
 
     bool m_open = false;
     bool m_startup = false;
     Tab m_tab = Tab::Avatar;
     int m_row = 0;
+    enum class Look { Outfit, Portrait, Back };
+    Look m_look = Look::Outfit;
 
     // Smooth camera framing blend (0 = Avatar focus, 1 = Vehicle focus).
     proportion_t m_tab_blend = 0.0f * proportion[one];

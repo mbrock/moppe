@@ -245,14 +245,15 @@ namespace moppe::game {
             454,
             1280,
             395);
-      pick (room.pack.hanging () ? SaunaOffer::bag : SaunaOffer::rack,
-            SaunaPack::hook (std::max (0, room.pack.peg)),
-            4240,
-            1390,
-            790,
-            186,
-            414,
-            876);
+      if (!m_customization.avatar.gardener)
+        pick (room.pack.hanging () ? SaunaOffer::bag : SaunaOffer::rack,
+              SaunaPack::hook (std::max (0, room.pack.peg)),
+              4240,
+              1390,
+              790,
+              186,
+              414,
+              876);
       pick (SaunaOffer::sill, at::threshold, 3380, 265, 1930, 558, 320, 355);
     } else {
       for (unsigned i = 0; i < sauna_chairs ().size (); ++i) {
@@ -322,6 +323,9 @@ namespace moppe::game {
     auto& room = logic ().m_sauna;
     if (!m_places.sauna || room.busy () || choice == none ||
         logic ().m_doing != Doing::on_foot () || logic ().m_on_moon)
+      return false;
+    if (m_customization.avatar.gardener &&
+        (choice == hang_pack || choice == fetch_pack))
       return false;
     if ((choice == climb_up || choice == climb_down) &&
         m_company.sauna_cast.ladder_busy ()) {
@@ -532,7 +536,8 @@ namespace moppe::game {
           tend_sauna (step);
         ++mark;
       }
-      if (intent == enter && !room.pack.assigned ()) {
+      if (intent == enter && !m_customization.avatar.gardener &&
+          !room.pack.assigned ()) {
         const auto peg = m_company.sauna_cast.free_peg ();
         if (peg >= 0) {
           if (!head (SaunaPack::stance (peg)) ||
@@ -631,6 +636,13 @@ namespace moppe::game {
     const auto& hut = *m_places.sauna;
     auto& room = logic ().m_sauna;
     auto& walker = session ().walker ();
+    // A wardrobe change in the lobby also frees the old hook for peers.
+    if (m_customization.avatar.gardener) {
+      room.pack = {};
+      if (room.intent == SaunaIntent::hang_pack ||
+          room.intent == SaunaIntent::fetch_pack)
+        room.intent = SaunaIntent::none;
+    }
     const bool foot = logic ().m_doing == Doing::on_foot ();
     if (!foot)
       room.ladder = SaunaRoom::Traverse::off;

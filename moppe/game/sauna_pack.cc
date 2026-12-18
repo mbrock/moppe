@@ -1,5 +1,6 @@
 #include <moppe/game/sauna_pack.hh>
 
+#include <moppe/game/figure.hh>
 #include <moppe/game/sauna_model.hh>
 #include <moppe/game/sauna_performance.hh>
 #include <moppe/gfx/signal.hh>
@@ -70,7 +71,8 @@ namespace moppe::game {
 
   std::optional<AvatarSkeleton::Pack>
   sauna_hook (position_t feet, const SaunaPerformance* action) {
-    if (!action || !action->pack.hanging ())
+    if (!action || !action->pack.hanging () ||
+        !figure::ScopedAvatar::has_backpack ())
       return {};
     return cloakroom::hanging_at (feet, *action);
   }
@@ -79,7 +81,11 @@ namespace moppe::game {
                                   seconds_t time,
                                   const SaunaPerformance& a) {
     using namespace cloakroom;
-    const auto base = pose_on_ground (walker, time, false, nullptr);
+    auto base = pose_on_ground (walker, time, false, nullptr);
+    if (!figure::ScopedAvatar::has_backpack ()) {
+      base.wearing_pack = false;
+      return base;
+    }
     const auto t = scalar_value (a.pack.age / SaunaPack::duration);
     const auto ease = [t] (int from, int to) {
       return smoothstep (from * .001f, to * .001f, t);

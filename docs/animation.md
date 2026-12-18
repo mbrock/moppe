@@ -48,6 +48,28 @@ vehicle interaction. For the other studies use `MOPPE_WALK_CAMERA=quarter`
 or `face`. The two bicycle variants have contact probes. They still need a
 filmed pass on each side.
 
+## Gardener
+
+The [gardener](../moppe/game/gardener.cc) shares the hiker's joint frames.
+Her mesh uses dual quaternion skinning with separate keys for either hand
+and the mouth. The dress spans the two thighs as a single panel. Watch the
+front hem as a knee rises and the cuffs when she reaches for the bars.
+The belt bag stays on when she lies down or gets into the Caddy.
+
+```sh
+mkdir -p build/motion
+MOPPE_AVATAR=gardener MOPPE_WALK_CAMERA=quarter MOPPE_HUD=none \
+  tools/record build/motion/stride.mp4 gait-road --sheet --audio
+MOPPE_AVATAR=gardener MOPPE_RIDE_CAMERA=orbit MOPPE_RIDE_CAMERA_ANGLE=56 \
+  MOPPE_RIDE_CAMERA_DISTANCE=3.25 MOPPE_HUD=none \
+  tools/record build/motion/bars.mp4 mountain_bike --seconds 7 --sheet
+```
+
+Use the `bench` and `passenger` scenes for seated poses. Repeat with
+`MOPPE_AVATAR=hiker` to check the shoulder straps and stowed pack.
+`./build/moppe-tests gardener` checks the rig, equipment, camera cutaway,
+motion across the saddle and agreement between the mesh and close shadow.
+
 ## Posture, contact and effort
 
 The stance leg is the rear boot. The pelvis follows small differences in

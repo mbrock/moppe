@@ -76,6 +76,9 @@ namespace moppe::game {
     FacialHair facial_hair = FacialHair::Beard;
     Eyewear eyewear = Eyewear::None;
     Cloak cloak = Cloak::None;
+    // The gardener has a tailored outfit. Remember the hiker's entire
+    // wardrobe underneath, so switching back does not discard edits.
+    bool gardener = false;
 
     static AvatarCustomization from_outfit (Outfit outfit) noexcept;
 

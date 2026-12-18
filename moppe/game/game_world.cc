@@ -1282,6 +1282,13 @@ namespace moppe {
           m_customization.avatar.hairstyle = HairStyle::Yule;
         logic ().m_customization.avatar = m_customization.avatar;
       }
+      if (const char* who = moppe::environment ("MOPPE_AVATAR")) {
+        if (std::string_view (who) == "gardener")
+          m_customization.avatar.gardener = true;
+        else if (std::string_view (who) == "hiker")
+          m_customization.avatar.gardener = false;
+        logic ().m_customization.avatar = m_customization.avatar;
+      }
 
       const char* cutscene_env = moppe::environment ("MOPPE_CUTSCENE");
       const bool forced_cutscene =

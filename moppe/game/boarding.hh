@@ -69,7 +69,8 @@ namespace moppe::game {
     void update (FrameActors& actors,
                  play_time_t now,
                  const WorldGround* ground = nullptr,
-                 bool basket = false);
+                 bool basket = false,
+                 bool wearing_pack = true);
     // Ease round from the previous on-foot view. Return true when
     // this frame needs to be composed with an adjusted camera.
     bool follow (FrameCameraReading& camera, bool chase);

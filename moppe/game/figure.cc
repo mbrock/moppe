@@ -1,6 +1,9 @@
 #include <moppe/game/customization.hh>
 #include <moppe/game/figure.hh>
 #include <moppe/game/figure_detail.hh>
+#include <moppe/game/figure_rig.hh>
+#include <moppe/game/gardener.hh>
+#include <moppe/game/gardener_model.hh>
 #include <moppe/game/garments.hh>
 #include <moppe/game/hiker_model.hh>
 #include <moppe/game/model_bundle.hh>
@@ -19,6 +22,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -29,41 +33,32 @@ namespace moppe::game::figure {
     constexpr auto shape_end =
       hiker_model::goatee.first_vertex + hiker_model::goatee.vertex_count;
 
-    struct ShapeDelta {
-      std::array<float, 3> position;
-      std::array<float, 3> normal;
-    };
+    using rig::ChestWall;
+    using rig::loose_edge;
+    using rig::motion;
+    using rig::Motion;
+    using rig::vec;
 
-    struct LoadedHiker {
-      std::vector<ShapeDelta> shapes;
-      std::vector<std::uint16_t> corners;
+    struct LoadedHiker : rig::Body {
       std::vector<std::uint16_t> eye_slots;
       std::vector<std::uint16_t> eye_corners;
-      std::vector<std::uint8_t> paint_ids;
       std::vector<std::uint8_t> skate_paints;
-      std::vector<std::uint8_t> occlusion;
       std::vector<std::uint8_t> contacts;
-      std::vector<render::Surface> finishes;
-      std::vector<std::uint8_t> coat_roughness;
-      std::vector<DisplayColor> tints;
-      std::vector<Detail> detail;
-      std::vector<Vertex> vertices;
-      std::vector<Triangle> triangles;
-      std::vector<DisplayColor> colours;
     };
 
     template <typename BundleType>
-    BundleType read_hiker_bundle (std::string_view domain) {
-      const std::string relative =
-        "data/models/hiker/" + std::string (domain) + ".arrows";
+    BundleType read_figure_bundle (std::string_view model,
+                                   std::string_view domain) {
+      const std::string relative = "data/models/" + std::string (model) + "/" +
+                                   std::string (domain) + ".arrows";
       const std::string path = platform::asset_path (relative);
       std::ifstream input (path, std::ios::binary);
       if (!input)
-        throw std::runtime_error ("could not open hiker bundle: " + path);
+        throw std::runtime_error ("could not open figure bundle: " + path);
       std::optional<BundleType> loaded =
         spatial::read_bundle<BundleType> (input);
       if (!loaded)
-        throw std::runtime_error ("invalid hiker bundle: " + path);
+        throw std::runtime_error ("invalid figure bundle: " + path);
       return std::move (*loaded);
     }
 
@@ -119,28 +114,209 @@ namespace moppe::game::figure {
       return white;
     }
 
+  }
+
+  void rig::read (Body& out,
+                  const model_mesh::Mesh& body,
+                  std::span<const char* const> names,
+                  std::span<const render::SurfaceDetail> types,
+                  std::size_t first_key,
+                  std::size_t end_key) {
+    const bool hiker = body.model == hiker_model::body.model;
+    const auto verts =
+      read_figure_bundle<model_mesh::VertexBundle> (body.model, "vertices");
+    const auto tris =
+      read_figure_bundle<model_mesh::TriangleBundle> (body.model, "triangles");
+    const auto paints =
+      read_figure_bundle<model_mesh::PaintBundle> (body.model, "paints");
+    const auto skins =
+      read_figure_bundle<model_mesh::SkinBundle> (body.model, "skin");
+    if (skins.size () != verts.size ())
+      throw std::runtime_error ("figure skin domain disagrees with vertices");
+    if (paints.size () != names.size () || types.size () != names.size ())
+      throw std::runtime_error (
+        "figure paint count disagrees with palette names");
+
+    if (verts.size () != body.vertex_count ||
+        tris.size () != body.triangle_count)
+      throw std::runtime_error ("figure bundle disagrees with model");
+    const auto& ao = spatial::get<model_mesh::ambient_occlusion> (verts);
+    out.paint_ids.resize (verts.size ());
+    out.occlusion.reserve (verts.size ());
+    const auto& positions = spatial::get<model_mesh::vertex_position> (verts);
+    const auto& normals = spatial::get<model_mesh::vertex_normal> (verts);
+    const auto& b0 = spatial::get<model_mesh::bone_index_0> (skins);
+    const auto& b1 = spatial::get<model_mesh::bone_index_1> (skins);
+    const auto& b2 = spatial::get<model_mesh::bone_index_2> (skins);
+    const auto& b3 = spatial::get<model_mesh::bone_index_3> (skins);
+    const auto& w0 = spatial::get<model_mesh::bone_weight_0> (skins);
+    const auto& w1 = spatial::get<model_mesh::bone_weight_1> (skins);
+    const auto& w2 = spatial::get<model_mesh::bone_weight_2> (skins);
+    const auto& w3 = spatial::get<model_mesh::bone_weight_3> (skins);
+    out.vertices.resize (verts.size ());
+    for (std::size_t i = 0; i < verts.size (); ++i) {
+      const auto& p = positions[i].numerical_value_ref_in (u::m);
+      const auto& n = normals[i].numerical_value_ref_in (one);
+      out.occlusion.push_back (
+        render::PackedRgba8::quantize (1 - ao[i].numerical_value_in (one)));
+      Vertex& v = out.vertices[i];
+      v.position = { p[0], p[1], p[2] };
+      v.normal = { n[0], n[1], n[2] };
+      v.bone[0] = b0[i].numerical_value_in (one);
+      v.bone[1] = b1[i].numerical_value_in (one);
+      v.bone[2] = b2[i].numerical_value_in (one);
+      v.bone[3] = b3[i].numerical_value_in (one);
+      for (const std::uint8_t b : v.bone)
+        if (b >= bone_count)
+          throw std::out_of_range ("figure vertex bone index out of range");
+      v.weight[0] = w0[i].numerical_value_in (one);
+      v.weight[1] = w1[i].numerical_value_in (one);
+      v.weight[2] = w2[i].numerical_value_in (one);
+      v.weight[3] = w3[i].numerical_value_in (one);
+    }
+
+    // Store offsets from the original mesh. Adding them to a fitted
+    // face keeps its chosen jaw width as the mouth opens.
+    const auto shapes =
+      read_figure_bundle<model_mesh::VertexBundle> (body.model, "shapes");
+    if (end_key > verts.size () || first_key > end_key ||
+        shapes.size () != end_key - first_key)
+      throw std::runtime_error ("figure shape key size disagrees with model");
+    const auto& points = spatial::get<model_mesh::vertex_position> (shapes);
+    const auto& dirs = spatial::get<model_mesh::vertex_normal> (shapes);
+    out.shapes.resize (shapes.size ());
+    for (std::size_t i = 0; i < shapes.size (); ++i) {
+      const auto& p = points[i].numerical_value_ref_in (u::m);
+      const auto& n = dirs[i].numerical_value_ref_in (one);
+      const auto& rest = out.vertices[first_key + i];
+      for (int d = 0; d < 3; ++d) {
+        out.shapes[i].position[d] = p[d] - rest.position[d];
+        out.shapes[i].normal[d] = n[d] - rest.normal[d];
+      }
+    }
+
+    const auto& ca = spatial::get<model_mesh::corner_a> (tris);
+    const auto& cb = spatial::get<model_mesh::corner_b> (tris);
+    const auto& cc = spatial::get<model_mesh::corner_c> (tris);
+    const auto& pi = spatial::get<model_mesh::paint_index> (tris);
+    out.triangles.resize (tris.size ());
+    out.corners.reserve (tris.size () * 3);
+    for (std::size_t i = 0; i < tris.size (); ++i) {
+      Triangle& t = out.triangles[i];
+      t.vertex[0] = ca[i].numerical_value_in (one);
+      t.vertex[1] = cb[i].numerical_value_in (one);
+      t.vertex[2] = cc[i].numerical_value_in (one);
+      t.colour = pi[i].numerical_value_in (one);
+      for (const std::uint16_t vi : t.vertex)
+        if (vi >= out.vertices.size ())
+          throw std::out_of_range ("figure triangle vertex out of range");
+      if (t.colour >= paints.size ())
+        throw std::out_of_range ("figure triangle paint out of range");
+      for (const std::uint16_t vi : t.vertex) {
+        out.paint_ids[vi] = t.colour;
+        out.corners.push_back (vi);
+      }
+    }
+
+    const auto optics =
+      read_figure_bundle<model_mesh::OpticalBundle> (body.model, "optics");
+    if (optics.size () != verts.size ())
+      throw std::runtime_error ("figure optics disagree with vertices");
+    const auto& thickness = spatial::get<model_mesh::skin_thickness> (optics);
+    const auto& gap = spatial::get<model_mesh::fibre_clearance> (optics);
+    out.tints.reserve (verts.size ());
+    out.detail.reserve (verts.size ());
+    for (std::size_t i = 0; i < verts.size (); ++i) {
+      const auto name = names[out.paint_ids[i]];
+      out.tints.push_back (hiker ? tint (out.vertices[i], name)
+                                 : DisplayColor (1.f, 1.f, 1.f));
+      const auto kind = types[out.paint_ids[i]];
+      auto patch = detail_at (out.vertices[i], kind);
+      if (kind == render::SurfaceDetail::Skin) {
+        // A stylised attenuation length. Store transmittance in
+        // the dielectric's unused metallic byte. Interpolation
+        // preserves fine, thin regions next to opaque ones.
+        const meters_t path = thickness[i];
+        patch.transmission = render::PackedRgba8::quantize (
+          std::exp (-scalar_value (path / (.0053f * u::m))));
+        const auto& p = out.vertices[i].position;
+        const auto centre = 1.f - smoothstep (.012f, .040f, std::abs (p[0]));
+        const auto face =
+          smoothstep (.054f, .103f, p[2]) * smoothstep (1.607f, 1.647f, p[1]);
+        patch.oil =
+          render::PackedRgba8::quantize (face * (.07f + .12f * centre));
+      } else if (kind == render::SurfaceDetail::Hair) {
+        const bool brow = hiker && i >= hiker_model::expression.first_vertex &&
+                          i < hiker_model::jaw.first_vertex;
+        const bool whisker = hiker && i >= hiker_model::beard.first_vertex &&
+                             i < hiker_model::cap.first_vertex;
+        // One to five millimetres of wisps over the cheeks.
+        // Tint against the current complexion, never a fixed hue.
+        const auto depth = gap[i].numerical_value_in (u::m);
+        const auto here = 1.f - smoothstep (.00025f, .0056f, depth);
+        patch.root = (here * (whisker ? .46f
+                              : brow  ? .29f
+                                      : .14f)) *
+                     blend_weight[one];
+      }
+      out.detail.push_back (patch);
+    }
+
+    // A non-negative wear sample marks an authored metric chart,
+    // e.g. V runs from the root of a lock to its tip. The wear
+    // effect itself belongs to the boat's plywood, not the hiker.
+    if (body.has_film) {
+      const auto film =
+        read_figure_bundle<model_mesh::FilmBundle> (body.model, "film");
+      if (film.size () != verts.size ())
+        throw std::runtime_error ("figure chart size disagrees with model");
+      const auto& chart = spatial::get<model_mesh::film_coordinates> (film);
+      const auto& wear = spatial::get<model_mesh::surface_wear> (film);
+      for (std::size_t i = 0; i < verts.size (); ++i) {
+        if (wear[i].numerical_value_in (one) < 0.f)
+          continue;
+        const auto& uv = chart[i].numerical_value_ref_in (u::m);
+        const auto kind = types[out.paint_ids[i]];
+        const auto period = render::surface_period (kind);
+        out.detail[i].u = uv[0] * u::m / period;
+        out.detail[i].v = uv[1] * u::m / period;
+      }
+    }
+
+    const auto& rgb_col = spatial::get<model_mesh::paint_colour> (paints);
+    out.colours.resize (paints.size ());
+    for (std::size_t i = 0; i < paints.size (); ++i) {
+      const auto& rgb = rgb_col[i].numerical_value_ref_in (one);
+      out.colours[i] = DisplayColor (rgb[0], rgb[1], rgb[2]);
+      out.coat_roughness.push_back (
+        render::PackedRgba8::quantize (
+          spatial::get<model_mesh::paint_coat_roughness> (paints)[i]
+            .numerical_value_in (one)) &
+        254);
+      out.finishes.push_back (render::Surface::of (
+        spatial::get<model_mesh::paint_metallic> (paints)[i]
+          .numerical_value_in (one),
+        spatial::get<model_mesh::paint_roughness> (paints)[i]
+          .numerical_value_in (one),
+        spatial::get<model_mesh::paint_coat> (paints)[i].numerical_value_in (
+          one),
+        spatial::get<model_mesh::paint_sheen> (paints)[i].numerical_value_in (
+          one)));
+    }
+  }
+
+  namespace {
     const LoadedHiker& loaded_hiker () {
       static const LoadedHiker mesh = [] {
-        const auto verts =
-          read_hiker_bundle<model_mesh::VertexBundle> ("vertices");
-        const auto tris =
-          read_hiker_bundle<model_mesh::TriangleBundle> ("triangles");
-        const auto paints =
-          read_hiker_bundle<model_mesh::PaintBundle> ("paints");
-        const auto skins = read_hiker_bundle<model_mesh::SkinBundle> ("skin");
-        if (skins.size () != verts.size ())
-          throw std::runtime_error (
-            "hiker skin domain disagrees with vertices");
-        if (paints.size () != hiker_model::palette_names.size ())
-          throw std::runtime_error (
-            "hiker paint count disagrees with palette names");
-
-        if (verts.size () != hiker_model::body.vertex_count ||
-            tris.size () != hiker_model::body.triangle_count)
-          throw std::runtime_error ("hiker bundle disagrees with model");
         LoadedHiker out;
-        const auto mask =
-          read_hiker_bundle<model_mesh::ContactBundle> ("contact");
+        rig::read (out,
+                   hiker_model::body,
+                   hiker_model::palette_names,
+                   hiker_model::surfaces,
+                   shape_begin,
+                   shape_end);
+        const auto mask = read_figure_bundle<model_mesh::ContactBundle> (
+          hiker_model::body.model, "contact");
         std::size_t count = 0;
         for (const auto& layer : hiker_model::contacts)
           count += layer.receiver->vertex_count;
@@ -151,85 +327,6 @@ namespace moppe::game::figure {
         for (std::size_t i = 0; i < count; ++i)
           out.contacts.push_back (render::PackedRgba8::quantize (
             1.f - shade[i].numerical_value_in (one)));
-        const auto& ao = spatial::get<model_mesh::ambient_occlusion> (verts);
-        out.paint_ids.resize (verts.size ());
-        out.occlusion.reserve (verts.size ());
-        const auto& positions =
-          spatial::get<model_mesh::vertex_position> (verts);
-        const auto& normals = spatial::get<model_mesh::vertex_normal> (verts);
-        const auto& b0 = spatial::get<model_mesh::bone_index_0> (skins);
-        const auto& b1 = spatial::get<model_mesh::bone_index_1> (skins);
-        const auto& b2 = spatial::get<model_mesh::bone_index_2> (skins);
-        const auto& b3 = spatial::get<model_mesh::bone_index_3> (skins);
-        const auto& w0 = spatial::get<model_mesh::bone_weight_0> (skins);
-        const auto& w1 = spatial::get<model_mesh::bone_weight_1> (skins);
-        const auto& w2 = spatial::get<model_mesh::bone_weight_2> (skins);
-        const auto& w3 = spatial::get<model_mesh::bone_weight_3> (skins);
-        out.vertices.resize (verts.size ());
-        for (std::size_t i = 0; i < verts.size (); ++i) {
-          const auto& p = positions[i].numerical_value_ref_in (u::m);
-          const auto& n = normals[i].numerical_value_ref_in (one);
-          out.occlusion.push_back (
-            render::PackedRgba8::quantize (1 - ao[i].numerical_value_in (one)));
-          Vertex& v = out.vertices[i];
-          v.position = { p[0], p[1], p[2] };
-          v.normal = { n[0], n[1], n[2] };
-          v.bone[0] = b0[i].numerical_value_in (one);
-          v.bone[1] = b1[i].numerical_value_in (one);
-          v.bone[2] = b2[i].numerical_value_in (one);
-          v.bone[3] = b3[i].numerical_value_in (one);
-          for (const std::uint8_t b : v.bone)
-            if (b >= bone_count)
-              throw std::out_of_range ("hiker vertex bone index out of range");
-          v.weight[0] = w0[i].numerical_value_in (one);
-          v.weight[1] = w1[i].numerical_value_in (one);
-          v.weight[2] = w2[i].numerical_value_in (one);
-          v.weight[3] = w3[i].numerical_value_in (one);
-        }
-
-        // Store offsets from the original mesh. Adding them to a fitted
-        // face keeps its chosen jaw width as the mouth opens.
-        const auto shapes =
-          read_hiker_bundle<model_mesh::VertexBundle> ("shapes");
-        if (shapes.size () != shape_end - shape_begin)
-          throw std::runtime_error (
-            "hiker shape key size disagrees with model");
-        const auto& points = spatial::get<model_mesh::vertex_position> (shapes);
-        const auto& dirs = spatial::get<model_mesh::vertex_normal> (shapes);
-        out.shapes.resize (shapes.size ());
-        for (std::size_t i = 0; i < shapes.size (); ++i) {
-          const auto& p = points[i].numerical_value_ref_in (u::m);
-          const auto& n = dirs[i].numerical_value_ref_in (one);
-          const auto& rest = out.vertices[shape_begin + i];
-          for (int d = 0; d < 3; ++d) {
-            out.shapes[i].position[d] = p[d] - rest.position[d];
-            out.shapes[i].normal[d] = n[d] - rest.normal[d];
-          }
-        }
-
-        const auto& ca = spatial::get<model_mesh::corner_a> (tris);
-        const auto& cb = spatial::get<model_mesh::corner_b> (tris);
-        const auto& cc = spatial::get<model_mesh::corner_c> (tris);
-        const auto& pi = spatial::get<model_mesh::paint_index> (tris);
-        out.triangles.resize (tris.size ());
-        out.corners.reserve (tris.size () * 3);
-        for (std::size_t i = 0; i < tris.size (); ++i) {
-          Triangle& t = out.triangles[i];
-          t.vertex[0] = ca[i].numerical_value_in (one);
-          t.vertex[1] = cb[i].numerical_value_in (one);
-          t.vertex[2] = cc[i].numerical_value_in (one);
-          t.colour = pi[i].numerical_value_in (one);
-          for (const std::uint16_t vi : t.vertex)
-            if (vi >= out.vertices.size ())
-              throw std::out_of_range ("hiker triangle vertex out of range");
-          if (t.colour >= paints.size ())
-            throw std::out_of_range ("hiker triangle paint out of range");
-          for (const std::uint16_t vi : t.vertex) {
-            out.paint_ids[vi] = t.colour;
-            out.corners.push_back (vi);
-          }
-        }
-
         // A second immutable index buffer for first person. Nothing
         // between the boots and fingers in the exported mesh (including
         // the entire face) has to cross the bus to show a pair of hands.
@@ -272,98 +369,9 @@ namespace moppe::game::figure {
           }
         }
 
-        const auto optics =
-          read_hiker_bundle<model_mesh::OpticalBundle> ("optics");
-        if (optics.size () != verts.size ())
-          throw std::runtime_error ("hiker optics disagree with vertices");
-        const auto& thickness =
-          spatial::get<model_mesh::skin_thickness> (optics);
-        const auto& gap = spatial::get<model_mesh::fibre_clearance> (optics);
-        out.tints.reserve (verts.size ());
-        out.detail.reserve (verts.size ());
-        for (std::size_t i = 0; i < verts.size (); ++i) {
-          const auto name = hiker_model::palette_names[out.paint_ids[i]];
-          out.tints.push_back (tint (out.vertices[i], name));
-          const auto kind = hiker_model::surfaces[out.paint_ids[i]];
-          auto patch = detail_at (out.vertices[i], kind);
-          if (kind == render::SurfaceDetail::Skin) {
-            // A stylised attenuation length. Store transmittance in
-            // the dielectric's unused metallic byte. Interpolation
-            // preserves fine, thin regions next to opaque ones.
-            const meters_t path = thickness[i];
-            patch.transmission = render::PackedRgba8::quantize (
-              std::exp (-scalar_value (path / (.0053f * u::m))));
-            const auto& p = out.vertices[i].position;
-            const auto centre =
-              1.f - smoothstep (.012f, .040f, std::abs (p[0]));
-            const auto face = smoothstep (.054f, .103f, p[2]) *
-                              smoothstep (1.607f, 1.647f, p[1]);
-            patch.oil =
-              render::PackedRgba8::quantize (face * (.07f + .12f * centre));
-          } else if (kind == render::SurfaceDetail::Hair) {
-            const bool brow = i >= model::expression.first_vertex &&
-                              i < model::jaw.first_vertex;
-            const bool whisker =
-              i >= model::beard.first_vertex && i < model::cap.first_vertex;
-            // One to five millimetres of wisps over the cheeks.
-            // Tint against the current complexion, never a fixed hue.
-            const auto depth = gap[i].numerical_value_in (u::m);
-            const auto here = 1.f - smoothstep (.00025f, .0056f, depth);
-            patch.root = (here * (whisker ? .46f
-                                  : brow  ? .29f
-                                          : .14f)) *
-                         blend_weight[one];
-          }
-          out.detail.push_back (patch);
-        }
-
-        // A non-negative wear sample marks an authored metric chart,
-        // e.g. V runs from the root of a lock to its tip. The wear
-        // effect itself belongs to the boat's plywood, not the hiker.
-        if (hiker_model::body.has_film) {
-          const auto film = read_hiker_bundle<model_mesh::FilmBundle> ("film");
-          if (film.size () != verts.size ())
-            throw std::runtime_error ("hiker chart size disagrees with model");
-          const auto& chart = spatial::get<model_mesh::film_coordinates> (film);
-          const auto& wear = spatial::get<model_mesh::surface_wear> (film);
-          for (std::size_t i = 0; i < verts.size (); ++i) {
-            if (wear[i].numerical_value_in (one) < 0.f)
-              continue;
-            const auto& uv = chart[i].numerical_value_ref_in (u::m);
-            const auto kind = hiker_model::surfaces[out.paint_ids[i]];
-            const auto period = render::surface_period (kind);
-            out.detail[i].u = uv[0] * u::m / period;
-            out.detail[i].v = uv[1] * u::m / period;
-          }
-        }
-
-        const auto& rgb_col = spatial::get<model_mesh::paint_colour> (paints);
-        out.colours.resize (paints.size ());
-        for (std::size_t i = 0; i < paints.size (); ++i) {
-          const auto& rgb = rgb_col[i].numerical_value_ref_in (one);
-          out.colours[i] = DisplayColor (rgb[0], rgb[1], rgb[2]);
-          out.coat_roughness.push_back (
-            render::PackedRgba8::quantize (
-              spatial::get<model_mesh::paint_coat_roughness> (paints)[i]
-                .numerical_value_in (one)) &
-            254);
-          out.finishes.push_back (render::Surface::of (
-            spatial::get<model_mesh::paint_metallic> (paints)[i]
-              .numerical_value_in (one),
-            spatial::get<model_mesh::paint_roughness> (paints)[i]
-              .numerical_value_in (one),
-            spatial::get<model_mesh::paint_coat> (paints)[i]
-              .numerical_value_in (one),
-            spatial::get<model_mesh::paint_sheen> (paints)[i]
-              .numerical_value_in (one)));
-        }
         return out;
       }();
       return mesh;
-    }
-
-    Vec3 vec (const std::array<float, 3>& a) {
-      return Vec3 (a[0], a[1], a[2]);
     }
 
     std::array<float, 3> arr (const Vec3& v) {
@@ -484,31 +492,6 @@ namespace moppe::game::figure {
       };
     }
 
-    // The rigid motion carrying a rest frame onto a posed one.
-    struct Motion {
-      Vec3 x, y, z, offset;
-
-      Vec3 turn (const Vec3& v) const {
-        return x * v[0] + y * v[1] + z * v[2];
-      }
-
-      Vec3 apply (const Vec3& p) const {
-        return turn (p) + offset;
-      }
-    };
-
-    Motion motion (const Frame& from, const Frame& to) {
-      // to_axes * from_axesᵀ, applied as columns.
-      const Vec3 fx = vec (from.x), fy = vec (from.y), fz = vec (from.z);
-      const Vec3 tx = vec (to.x), ty = vec (to.y), tz = vec (to.z);
-      Motion m;
-      m.x = tx * fx[0] + ty * fy[0] + tz * fz[0];
-      m.y = tx * fx[1] + ty * fy[1] + tz * fz[1];
-      m.z = tx * fx[2] + ty * fy[2] + tz * fz[2];
-      const Vec3 o = vec (from.origin);
-      m.offset = vec (to.origin) - (m.x * o[0] + m.y * o[1] + m.z * o[2]);
-      return m;
-    }
   }
 
   std::array<Frame, bone_count> pose (const AvatarSkeleton& k) {
@@ -685,7 +668,7 @@ namespace moppe::game::figure {
       // chest, particularly when the driver looks down at the wheel.
       // Keep the entire arms, including the sleeves, and the lap.
       pack = pack && !headless;
-      return std::array {
+      auto visible = std::array {
         headless ? nullptr : &model::clothes,
         pack ? &model::harness : nullptr,
         scarf ? &model::kerchief : nullptr,
@@ -718,6 +701,12 @@ namespace moppe::game::figure {
         skates || all ? &model::skates : nullptr,
         skis || all ? &model::skis : nullptr
       };
+      // The ski and skate bindings fit the same ankles on both rigs.
+      if (look.gardener)
+        for (auto& piece : visible)
+          if (piece != &model::skates && piece != &model::skis)
+            piece = nullptr;
+      return visible;
     }
 
     // The brass keeper travels with the webbing. The sewn ends on
@@ -1156,81 +1145,6 @@ namespace moppe::game::figure {
       }
     };
 
-    // Free edges follow the cloth simulation. Limit inward movement at
-    // the arm and hips and carry the surface normal with the bend.
-    void loose_edge (Vec3& point,
-                     Vec3& normal,
-                     displacement_t anchor,
-                     direction_t axis,
-                     displacement_t drift,
-                     proportion_t along_edge,
-                     meters_t span,
-                     const Motion* hips = nullptr) {
-      const auto d = point - displacement_value (anchor);
-      const auto& down = direction_value (axis);
-      const auto& pull = displacement_value (drift);
-      const auto radial = d - down * dot (d, down);
-      if (length2 (radial) < 1e-8f)
-        return;
-      // Following the elliptical waist instead of a circular tube
-      // keeps lateral pulls from dragging the front through the hip.
-      const auto out = normalized (
-        hips ? radial + hips->z * (.75f * dot (hips->z, radial)) : radial);
-      const auto delta =
-        pull - out * std::min (0.f, dot (pull, out) + (hips ? .001f : .005f));
-      const auto t = along_edge.numerical_value_in (one);
-      point += delta * (t * t * (3.f - 2.f * t));
-      normal -= down * (dot (normal, delta) * 6.f * t * (1.f - t) /
-                        meters_value (span));
-    }
-
-    // The shirt, its front placket and the straps share one displacement
-    // field in bind space. Carry the normals through the inverse transpose
-    // of that field before skinning. The pack and waist stay put.
-    struct ChestWall {
-      meters_t abdomen, ribs, beat;
-
-      explicit ChestWall (const BodyPose& b) {
-        const auto air = (b.breath - .42f * b.depth).numerical_value_in (one);
-        const auto flow = (b.inhale - b.exhale).numerical_value_in (one);
-        abdomen = .023f * u::m * (air + .027f * flow);
-        ribs = .016f * u::m * air;
-        beat = .00055f * u::m * b.pulse.numerical_value_in (one) *
-               (.48f + b.arousal.numerical_value_in (one));
-      }
-
-      void expand (position_t& at, direction_t& normal) const {
-        auto& p = position_value (at);
-        auto n = direction_value (normal);
-        // A pair of overlapping bands, with zero displacement and
-        // slope at the belt and collar. Let the diaphragm lead.
-        const auto belly = (p[1] - 1.142f) / .163f;
-        const auto cage = (p[1] - 1.307f) / .194f;
-        const auto lo = std::max (0.f, 1.f - belly * belly);
-        const auto hi = std::max (0.f, 1.f - cage * cage);
-        if (lo == 0.f && hi == 0.f)
-          return;
-        const auto side = (p[0] + .072f) / .107f;
-        const auto apex = std::max (0.f, 1.f - side * side);
-        const auto wall = meters_value (ribs + beat * apex * apex);
-        const auto bow = meters_value (abdomen) * lo * lo + wall * hi * hi;
-        const auto spread = 3.4f * meters_value (ribs) * hi * hi;
-        const auto t = std::clamp ((p[2] + .035f) / .14f, 0.f, 1.f);
-        const auto front = t * t * (3.f - 2.f * t);
-        const auto d_lo = -4.f * belly * lo / .163f;
-        const auto d_hi = -4.f * cage * hi / .194f;
-        n[2] /= 1.f + bow * (6.f * t * (1.f - t) / .14f);
-        n[0] -= n[2] * front * hi * hi * meters_value (beat) *
-                (-4.f * side * apex / .107f);
-        n[0] /= 1.f + spread;
-        n[1] -= n[0] * p[0] * (3.4f * meters_value (ribs) * d_hi) +
-                n[2] * front * (meters_value (abdomen) * d_lo + wall * d_hi);
-        p[0] *= 1.f + spread;
-        p[2] += front * bow;
-        normal = unit_direction (normalized (n));
-      }
-    };
-
     // Both lips, the cheek, and the short hairs rooted around the
     // mouth travel together. The key for opening the jaw stays in
     // charge of the distance between the lips.
@@ -1338,16 +1252,7 @@ namespace moppe::game::figure {
       const bool moving_cuffs = k.sleeve_sway[0].magnitude () > still ||
                                 k.sleeve_sway[1].magnitude () > still;
       const auto posed = dressed_pose (k, mesh, verts, lungs);
-      const Vec3 origin = position_value (k.pelvis);
-      std::array<Motion, bone_count> moves;
-      for (int b = 0; b < bone_count; ++b) {
-        // Stay relative to the pelvis through blending. The recording
-        // matrix takes it straight into camera space without rounding
-        // eyelids and lips to the nearest few millimetres.
-        Frame local = posed[b];
-        local.origin = arr (vec (local.origin) - origin);
-        moves[b] = motion (rest ()[b], local);
-      }
+      const auto moves = rig::motions (posed, rest (), k.pelvis);
       const ShirtHem hem (posed, k.hem_sway);
       Motion pack = pivot (moves[chest],
                            Vec3 (0, 1.48f, -.16f),
@@ -1362,7 +1267,8 @@ namespace moppe::game::figure {
         pack.z = direction_value (loose.forward);
         pack.y = direction_value (loose.up);
         pack.x = cross (pack.y, pack.z);
-        pack.offset = position_value (loose.centre) - origin -
+        pack.offset = position_value (loose.centre) -
+                      position_value (k.pelvis) -
                       pack.turn (Vec3 (0, 1.237f, -.224f));
       }
       const Motion tabs = pivot (
@@ -1690,6 +1596,10 @@ namespace moppe::game::figure {
     ++avatar_depth;
   }
 
+  bool ScopedAvatar::has_backpack () noexcept {
+    return !active_avatar || !active_avatar->gardener;
+  }
+
   ScopedAvatar::~ScopedAvatar () noexcept {
     --avatar_depth;
     active_avatar = m_previous;
@@ -1722,6 +1632,46 @@ namespace moppe::game::figure {
     return fallback;
   }
 
+  namespace {
+    // The skirt and ponytail use the wearer's regular cloth motion.
+    // The fixed outfit has its own waist bag, including during transfers.
+    AvatarSkeleton dressed_body (const AvatarSkeleton& pose, bool gardener) {
+      auto body = pose;
+      if (gardener) {
+        body.wearing_pack = false;
+        body.loose_pack.reset ();
+        body.strap_hold = {};
+        body.strap_pull = {};
+      }
+      return body;
+    }
+
+    bool silhouette (render::DeformedCaster& caster,
+                     const auto& visible,
+                     const rig::Body& mesh,
+                     std::span<const std::array<float, 3>> xyz,
+                     const render::MeshTransform& transform) {
+      std::array<render::DrawList::Run,
+                 std::tuple_size_v<std::remove_cvref_t<decltype (visible)>>>
+        runs {};
+      std::size_t count = 0, end = 0;
+      for (const auto* part : visible) {
+        if (!part || part == &hiker_model::lenses)
+          continue;
+        end =
+          std::max<std::size_t> (end, part->first_vertex + part->vertex_count);
+        const auto first = part->first_triangle * 3;
+        if (!count || runs[count - 1].first + runs[count - 1].count != first)
+          runs[count++].first = first;
+        runs[count - 1].count += part->triangle_count * 3;
+      }
+      return caster.silhouette ({ xyz.first (end),
+                                  mesh.corners,
+                                  std::span (runs).first (count),
+                                  transform });
+    }
+  }
+
   void cast_shadow (render::Renderer& r,
                     const AvatarSkeleton& k,
                     position_t origin,
@@ -1739,67 +1689,70 @@ namespace moppe::game::figure {
       origin + position (basis.transform_point (position_value (k.pelvis)))
                  .delta_from_zero ();
     auto* fine = r.deformed_caster (centre);
+    const AvatarCustomization standard {};
+    const auto& style = active_avatar ? *active_avatar : standard;
     if (fine) {
-      const auto& mesh = loaded_hiker ();
-      const AvatarCustomization standard {};
-      const auto& style = active_avatar ? *active_avatar : standard;
-      const auto visible = pieces (style,
-                                   false,
-                                   k.wearing_pack,
-                                   k.skates,
-                                   k.skis,
-                                   k.full_face_helmet,
-                                   false,
-                                   k.loose_pack.has_value ());
       static thread_local std::vector<std::array<float, 3>> xyz;
       const auto slot = ScopedGarments::owner ();
       time = body_clock (slot, time);
-      auto dressed = k;
-      const auto* cloak = fit_garments (dressed, style, origin, body_id (slot));
-      const auto panel = cloak ? cloak->surface () : Cloth::Surface {};
-      xyz.resize (std::max (mesh.vertices.size (), panel.offsets.size ()));
-      bool trace_cloak = false;
-      if (!panel.corners.empty ()) {
-        // Borrow the rig's scratch space. The caster retains only the
-        // immutable indices, so the body may overwrite xyz immediately.
-        for (std::size_t i = 0; i < panel.offsets.size (); ++i) {
-          const auto& p = displacement_value (panel.offsets[i]);
-          xyz[i] = { p[0], p[1], p[2] };
+      auto dressed = dressed_body (k, style.gardener);
+      const auto* cloak = fit_garments (
+        dressed, style.gardener ? standard : style, origin, body_id (slot));
+      const render::MeshTransform transform { model (k.pelvis), origin };
+      bool proxy = false;
+      if (style.gardener) {
+        const auto visible = gardener::pieces (dressed, false);
+        const auto posed = gardener::deform (dressed, visible);
+        xyz.resize (posed.size ());
+        for (const auto* part : visible)
+          if (part)
+            for (std::size_t i = part->first_vertex;
+                 i < part->first_vertex + part->vertex_count;
+                 ++i)
+              xyz[i] = arr (displacement_value (posed[i].point));
+        proxy = silhouette (*fine, visible, gardener::mesh (), xyz, transform);
+      }
+      if (!style.gardener || k.skates || k.skis) {
+        const auto& mesh = loaded_hiker ();
+        const auto visible = pieces (style,
+                                     false,
+                                     k.wearing_pack,
+                                     k.skates,
+                                     k.skis,
+                                     k.full_face_helmet,
+                                     false,
+                                     k.loose_pack.has_value ());
+        const auto panel = cloak ? cloak->surface () : Cloth::Surface {};
+        xyz.resize (std::max (mesh.vertices.size (), panel.offsets.size ()));
+        bool trace_cloak = false;
+        if (!panel.corners.empty ()) {
+          // Borrow the rig's scratch space. The caster retains only the
+          // immutable indices, so the body may overwrite xyz immediately.
+          for (std::size_t i = 0; i < panel.offsets.size (); ++i) {
+            const auto& p = displacement_value (panel.offsets[i]);
+            xyz[i] = { p[0], p[1], p[2] };
+          }
+          render::DrawList::Run run {};
+          run.count = static_cast<std::uint32_t> (panel.corners.size ());
+          trace_cloak =
+            fine->silhouette ({ std::span (xyz).first (panel.offsets.size ()),
+                                panel.corners,
+                                std::span (&run, 1),
+                                { model (panel.root), origin } });
         }
-        render::DrawList::Run run {};
-        run.count = static_cast<std::uint32_t> (panel.corners.size ());
-        trace_cloak =
-          fine->silhouette ({ std::span (xyz).first (panel.offsets.size ()),
-                              panel.corners,
-                              std::span (&run, 1),
-                              { model (panel.root), origin } });
+        deform (dressed,
+                style,
+                visible,
+                std::max (eye_blink (time, k.body.fatigue), k.eyes_closed),
+                time,
+                cloak,
+                [&] (std::size_t i, const Vec3& p, const Vec3&) {
+                  xyz[i] = { p[0], p[1], p[2] };
+                });
+        proxy = silhouette (*fine, visible, mesh, xyz, transform) ||
+                trace_cloak || proxy;
       }
-      deform (dressed,
-              style,
-              visible,
-              std::max (eye_blink (time, k.body.fatigue), k.eyes_closed),
-              time,
-              cloak,
-              [&] (std::size_t i, const Vec3& p, const Vec3&) {
-                xyz[i] = { p[0], p[1], p[2] };
-              });
-      std::array<render::DrawList::Run, visible.size ()> runs {};
-      std::size_t count = 0, end = 0;
-      for (const auto* part : visible) {
-        if (!part || part == &hiker_model::lenses)
-          continue;
-        end =
-          std::max<std::size_t> (end, part->first_vertex + part->vertex_count);
-        const auto first = part->first_triangle * 3;
-        if (!count || runs[count - 1].first + runs[count - 1].count != first)
-          runs[count++].first = first;
-        runs[count - 1].count += part->triangle_count * 3;
-      }
-      if (!fine->silhouette ({ std::span (xyz).first (end),
-                               mesh.corners,
-                               std::span (runs).first (count),
-                               { model (k.pelvis), origin } }) &&
-          !trace_cloak)
+      if (!proxy)
         return;
     }
 
@@ -1835,7 +1788,23 @@ namespace moppe::game::figure {
           k.head + quantity_cast<isq::position_vector> (
                      along (k.head_up, .084f * u::m)),
           .132f * u::m);
-    if (k.loose_pack) {
+    if (style.gardener) {
+      if (!k.full_face_helmet) {
+        const auto high = k.head + quantity_cast<isq::position_vector> (
+                                     along (k.head_up, .091f * u::m));
+        const auto axis =
+          cross (direction_value (k.head_up), direction_value (k.head_forward));
+        const auto brim =
+          basis * Mat4::basis (axis * .196f,
+                               direction_value (k.head_up) * .022f,
+                               direction_value (k.head_forward) * .214f,
+                               position_value (high));
+        if (fine)
+          fine->ray_proxy (*sphere, { brim, origin });
+        else
+          r.draw_mesh_at (*sphere, { brim, origin });
+      }
+    } else if (k.loose_pack) {
       const auto& p = *k.loose_pack;
       const auto half =
         quantity_cast<isq::position_vector> (along (p.up, .172f * u::m));
@@ -1874,12 +1843,15 @@ namespace moppe::game::figure {
     // vertices to the renderer or expands them into the draw list before
     // the next wearer reuses the space. Nothing here travels with a pose.
     struct FigureBuffers {
-      static constexpr auto count = hiker_model::body.vertex_count;
+      static constexpr auto count = std::max (
+        hiker_model::body.vertex_count, gardener_model::body.vertex_count);
       std::array<render::Vertex, count> vertices;
       std::array<std::uint8_t, count> shade;
       std::optional<AvatarCustomization> previous;
-      Palette custom, soaked;
-      std::array<render::Surface, hiker_model::palette_names.size ()> damp;
+      Palette custom;
+      // The paint index in either Arrow bundle is one byte.
+      std::array<DisplayColor, 256> soaked;
+      std::array<render::Surface, 256> damp;
 
       Swatches swatches (const LoadedHiker& mesh,
                          Outfit outfit,
@@ -1901,6 +1873,16 @@ namespace moppe::game::figure {
         const auto& paints =
           style ? custom
                 : wardrobe[static_cast<std::size_t> (outfit) % outfit_count];
+        return weather (
+          mesh, paints, names, hiker_model::surfaces, saturation, false);
+      }
+
+      Swatches weather (const rig::Body& mesh,
+                        std::span<const DisplayColor> paints,
+                        std::span<const char* const> names,
+                        std::span<const render::SurfaceDetail> types,
+                        blend_weight_t saturation,
+                        bool gardener) & {
         if (saturation <= blend_weight_t {})
           return { paints, mesh.finishes };
 
@@ -1912,10 +1894,17 @@ namespace moppe::game::figure {
           soaked[c] = paints[c];
           damp[c] = mesh.finishes[c];
           const std::string_view key = names[c];
-          const bool hair = key.starts_with ("hair") || key == "stubble" ||
-                            key == "beard_highlight";
-          const bool hide = key == "leather" || key == "strap";
-          if (!hair && !hide && !key.starts_with ("jacket") &&
+          using D = render::SurfaceDetail;
+          const bool hair = gardener
+                              ? types[c] == D::Hair
+                              : (key.starts_with ("hair") || key == "stubble" ||
+                                 key == "beard_highlight");
+          const bool hide = gardener ? types[c] == D::Leather
+                                     : (key == "leather" || key == "strap");
+          const bool cloth =
+            gardener && (types[c] == D::Linen || types[c] == D::Twill ||
+                         types[c] == D::Canvas);
+          if (!hair && !hide && !cloth && !key.starts_with ("jacket") &&
               !key.starts_with ("denim") && !key.starts_with ("kerchief") &&
               !key.starts_with ("cap") && !key.starts_with ("pack") &&
               !key.starts_with ("bedroll") && key != "wool" &&
@@ -1933,7 +1922,8 @@ namespace moppe::game::figure {
                                  dry.coat / 255.f + (hair ? .14f : .075f) * wet,
                                  (dry.a & 127) / 127.f * (1.f - .68f * wet));
         }
-        return { soaked, damp };
+        return { std::span (soaked).first (paints.size ()),
+                 std::span (damp).first (paints.size ()) };
       }
     };
   }
@@ -1964,15 +1954,13 @@ namespace moppe::game::figure {
     }
     const AvatarCustomization standard {};
     const auto& style = active_avatar ? *active_avatar : standard;
-    AvatarSkeleton k = pose;
+    AvatarSkeleton k = dressed_body (pose, style.gardener);
+    const auto* detail = stream ? stream->m_detail : nullptr;
     const auto* cloak = apply_garments (
-      dl, k, style, id, active_headless, stream ? stream->m_detail : nullptr);
-    const auto& mesh = loaded_hiker ();
-    // Keep the 2.4 MB working set off the call stack and only allocate
+      dl, k, style.gardener ? standard : style, id, active_headless, detail);
+    // Keep the working set off the call stack and only allocate
     // it on threads that actually pose a figure.
     static thread_local const auto buffers = std::make_unique<FigureBuffers> ();
-    const auto [paints, finishes] =
-      buffers->swatches (mesh, outfit, active_avatar, k.wetness);
     dl.set_texture (nullptr);
     dl.state (render::DrawState ());
     dl.lit (true);
@@ -1980,23 +1968,170 @@ namespace moppe::game::figure {
     dl.worn (-1);
     dl.plain ();
 
-    // Pack shared vertices once. The exporter splits material boundaries
-    // so every face using a vertex agrees on its paint.
     auto& packed = buffers->vertices;
-    const auto& ids = k.skates || k.skis ? mesh.skate_paints : mesh.paint_ids;
-    const auto* detail = stream ? stream->m_detail : nullptr;
-    const bool compact = stream && active_headless;
-    const auto slot = [&] (std::size_t i) -> std::size_t {
-      return compact ? mesh.eye_slots[i] : i;
+    // Keep both rigs on the same streaming and immediate rendering paths.
+    const auto record = [&] (const rig::Body& mesh,
+                             const auto& visible,
+                             const Swatches& swatches,
+                             std::size_t skin,
+                             std::span<const render::SurfaceDetail> surfaces,
+                             std::span<const std::uint8_t> ids,
+                             std::span<const std::uint8_t> shade,
+                             std::span<const std::uint16_t> corners,
+                             std::span<const std::uint16_t> eye_slots,
+                             std::uint64_t identity,
+                             std::uint32_t variant,
+                             auto&& visit) {
+      const auto& [paints, finishes] = swatches;
+      const auto slot = [&] (std::size_t i) -> std::size_t {
+        return eye_slots.empty () ? i : eye_slots[i];
+      };
+      // Warmth returns gradually across the cheekbones. Keep the
+      // colour change relative to the chosen complexion, in all light.
+      const auto flush =
+        std::clamp (1.65f * k.body.depth.numerical_value_in (one) +
+                      .27f * k.body.arousal.numerical_value_in (one) - .42f,
+                    0.f,
+                    1.f);
+      const SurfaceWater water (k);
+      const auto complexion = paints[skin];
+      dl.push ();
+      dl.translate (k.pelvis);
+      const auto writer = dl.vertex_writer ();
+      visit ([&] (std::size_t i, const Vec3& p, const Vec3& n) {
+        const auto id = ids[i];
+        const auto& patch = mesh.detail[i];
+        const auto wash = mesh.tints[i];
+        auto colour = paints[id];
+        if (patch.root > blend_weight_t {})
+          colour = mix_display (colour, complexion, patch.root);
+        const auto blush = flush * patch.flush.numerical_value_in (one);
+        const render::PackedRgba8 dye (
+          colour.red * wash.red * (1.f + .055f * blush),
+          colour.green * wash.green * (1.f - .16f * blush),
+          colour.blue * wash.blue * (1.f - .11f * blush));
+        const auto normal = unit_direction (n);
+        auto& v = packed[slot (i)];
+        v = writer.pack (displacement (p), normal, dye);
+        v.surface = finishes[id];
+        v.wind = shade[i];
+        if (patch.root > blend_weight_t {})
+          v.wind = static_cast<std::uint8_t> (
+            v.wind * (1.f - patch.root.numerical_value_in (one)));
+        v.fogged = (v.fogged & 1) | mesh.coat_roughness[id];
+        if (detail) {
+          using D = render::SurfaceDetail;
+          const auto kind = surfaces[id];
+          v.flutter =
+            static_cast<std::uint8_t> (kind == D::Plain ? D::Solid : kind);
+          if (kind != D::Plain) {
+            if (kind == D::Skin) {
+              v.surface.metallic = patch.transmission;
+              auto& rough = v.surface.roughness;
+              rough -= std::min (rough, patch.oil);
+            }
+            const auto film = water.on (kind, normal);
+            v.lit = static_cast<std::uint8_t> (
+              2.5f + 253.f * film.numerical_value_in (one));
+          }
+        }
+        v.u = patch.u.numerical_value_in (one);
+        v.v = patch.v.numerical_value_in (one);
+      });
+
+      dl.pop ();
+      if (stream) {
+        // The visible groups make only a handful of contiguous ranges.
+        // The slot of a visible vertex stays fixed throughout the shot.
+        // Never compare two different layouts for motion vectors.
+        constexpr auto size =
+          std::tuple_size_v<std::remove_cvref_t<decltype (visible)>>;
+        static_assert (size <= 30);
+        std::array<render::DrawList::Run, size> runs {};
+        std::size_t count = 0;
+        std::uint32_t mask = variant;
+        std::size_t end = 0;
+        for (std::size_t i = 0; i < visible.size (); ++i) {
+          if (const auto* part = visible[i]) {
+            mask |= 1u << i;
+            end =
+              std::max (end, slot (part->first_vertex) + part->vertex_count);
+            const auto first = part->first_triangle * 3;
+            if (!count ||
+                runs[count - 1].first + runs[count - 1].count != first) {
+              runs[count].texture = detail;
+              runs[count++].first = first;
+            }
+            runs[count - 1].count += part->triangle_count * 3;
+          }
+        }
+        if (stream->m_renderer.draw_deformed ({ std::span (packed).first (end),
+                                                corners,
+                                                std::span (runs).first (count),
+                                                dl.origin (),
+                                                mask },
+                                              identity))
+          return;
+      }
+      if (detail)
+        dl.set_texture (detail);
+      for (const auto* part : visible)
+        if (part)
+          dl.append_triangles (
+            packed,
+            std::span (corners).subspan (part->first_triangle * 3,
+                                         part->triangle_count * 3));
+      if (detail)
+        dl.set_texture (nullptr);
     };
+
+    if (style.gardener) {
+      namespace model = gardener_model;
+      const auto& mesh = gardener::mesh ();
+      const auto visible = gardener::pieces (k, active_headless);
+      const auto posed = gardener::deform (k, visible);
+      const auto swatches = buffers->weather (mesh,
+                                              mesh.colours,
+                                              model::palette_names,
+                                              model::surfaces,
+                                              k.wetness,
+                                              true);
+      constexpr auto& palette = model::palette_names;
+      constexpr auto skin =
+        std::ranges::find (palette, std::string_view ("skin")) -
+        palette.begin ();
+      static_assert (skin < palette.size ());
+      record (mesh,
+              visible,
+              swatches,
+              skin,
+              model::surfaces,
+              mesh.paint_ids,
+              mesh.occlusion,
+              mesh.corners,
+              {},
+              id,
+              1u << 30,
+              [&] (auto&& emit) {
+                for (const auto* part : visible)
+                  if (part)
+                    for (auto i = part->first_vertex;
+                         i < part->first_vertex + part->vertex_count;
+                         ++i)
+                      emit (i,
+                            displacement_value (posed[i].point),
+                            direction_value (posed[i].normal));
+              });
+      if (!k.skates && !k.skis)
+        return;
+    }
+
+    const auto& mesh = loaded_hiker ();
+    const auto swatches =
+      buffers->swatches (mesh, outfit, active_avatar, k.wetness);
+    const auto& ids = k.skates || k.skis ? mesh.skate_paints : mesh.paint_ids;
+    const bool compact = stream && active_headless;
     const auto& corners = compact ? mesh.eye_corners : mesh.corners;
-    // Warmth returns gradually across the cheekbones. Keep the
-    // colour change relative to the chosen complexion, in all light.
-    const auto flush =
-      std::clamp (1.65f * k.body.depth.numerical_value_in (one) +
-                    .27f * k.body.arousal.numerical_value_in (one) - .42f,
-                  0.f,
-                  1.f);
     const auto visible = pieces (style,
                                  active_headless,
                                  k.wearing_pack,
@@ -2007,102 +2142,34 @@ namespace moppe::game::figure {
                                  k.loose_pack.has_value ());
     auto& shade = buffers->shade;
     contact_shade (shade, mesh, visible, k.strap_pull);
-    const SurfaceWater water (k);
     constexpr auto& palette = hiker_model::palette_names;
     constexpr auto skin =
       std::ranges::find (palette, std::string_view ("skin")) - palette.begin ();
     static_assert (skin < palette.size ());
-    const auto complexion = paints[skin];
-    dl.push ();
-    dl.translate (k.pelvis);
-    const auto writer = dl.vertex_writer ();
-    deform (k,
-            style,
+    // Skates and skis have their own index buffer when borrowed by the
+    // gardener.
+    const auto identity = style.gardener ? id ^ (1ull << 60) : id;
+    record (mesh,
             visible,
-            std::max (eye_blink (time, k.body.fatigue), k.eyes_closed),
-            time,
-            cloak,
-            [&] (std::size_t i, const Vec3& p, const Vec3& n) {
-              const auto id = ids[i];
-              const auto& patch = mesh.detail[i];
-              const auto wash = mesh.tints[i];
-              auto colour = paints[id];
-              if (patch.root > blend_weight_t {})
-                colour = mix_display (colour, complexion, patch.root);
-              const auto blush = flush * patch.flush.numerical_value_in (one);
-              const render::PackedRgba8 dye (
-                colour.red * wash.red * (1.f + .055f * blush),
-                colour.green * wash.green * (1.f - .16f * blush),
-                colour.blue * wash.blue * (1.f - .11f * blush));
-              const auto normal = unit_direction (n);
-              auto& v = packed[slot (i)];
-              v = writer.pack (displacement (p), normal, dye);
-              v.surface = finishes[id];
-              v.wind = shade[i];
-              if (patch.root > blend_weight_t {})
-                v.wind = static_cast<std::uint8_t> (
-                  v.wind * (1.f - patch.root.numerical_value_in (one)));
-              v.fogged = (v.fogged & 1) | mesh.coat_roughness[id];
-              if (detail) {
-                using D = render::SurfaceDetail;
-                const auto kind = hiker_model::surfaces[id];
-                v.flutter = static_cast<std::uint8_t> (
-                  kind == D::Plain ? D::Solid : kind);
-                if (kind != D::Plain) {
-                  if (kind == D::Skin) {
-                    v.surface.metallic = patch.transmission;
-                    auto& rough = v.surface.roughness;
-                    rough -= std::min (rough, patch.oil);
-                  }
-                  const auto film = water.on (kind, normal);
-                  v.lit = static_cast<std::uint8_t> (
-                    2.5f + 253.f * film.numerical_value_in (one));
-                }
-              }
-              v.u = patch.u.numerical_value_in (one);
-              v.v = patch.v.numerical_value_in (one);
+            swatches,
+            skin,
+            hiker_model::surfaces,
+            ids,
+            shade,
+            corners,
+            compact ? std::span<const std::uint16_t> (mesh.eye_slots)
+                    : std::span<const std::uint16_t> {},
+            identity,
+            compact ? (1u << 31) : 0,
+            [&] (auto&& emit) {
+              deform (
+                k,
+                style,
+                visible,
+                std::max (eye_blink (time, k.body.fatigue), k.eyes_closed),
+                time,
+                cloak,
+                emit);
             });
-
-    dl.pop ();
-    if (stream) {
-      // The visible groups make only a handful of contiguous ranges.
-      // The slot of a visible vertex stays fixed throughout the shot.
-      // Never compare two different layouts for motion vectors.
-      static_assert (visible.size () < 32);
-      std::array<render::DrawList::Run, visible.size ()> runs {};
-      std::size_t count = 0;
-      std::uint32_t mask = compact ? (1u << 31) : 0;
-      std::size_t end = 0;
-      for (std::size_t i = 0; i < visible.size (); ++i) {
-        if (const auto* part = visible[i]) {
-          mask |= 1u << i;
-          end = std::max (end, slot (part->first_vertex) + part->vertex_count);
-          const auto first = part->first_triangle * 3;
-          if (!count ||
-              runs[count - 1].first + runs[count - 1].count != first) {
-            runs[count].texture = detail;
-            runs[count++].first = first;
-          }
-          runs[count - 1].count += part->triangle_count * 3;
-        }
-      }
-      if (stream->m_renderer.draw_deformed ({ std::span (packed).first (end),
-                                              corners,
-                                              std::span (runs).first (count),
-                                              dl.origin (),
-                                              mask },
-                                            id))
-        return;
-    }
-    if (detail)
-      dl.set_texture (detail);
-    for (const auto* part : visible)
-      if (part)
-        dl.append_triangles (
-          packed,
-          std::span (corners).subspan (part->first_triangle * 3,
-                                       part->triangle_count * 3));
-    if (detail)
-      dl.set_texture (nullptr);
   }
 }

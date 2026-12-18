@@ -963,7 +963,8 @@ namespace moppe::game {
   void BoardingMotion::update (FrameActors& actors,
                                play_time_t now,
                                const WorldGround* ground,
-                               bool basket) {
+                               bool basket,
+                               bool wearing_pack) {
     using namespace boarding;
     actors.fleet.caddy.door = {};
     if (actors.preview_time || actors.helmet_camera || actors.over_pan) {
@@ -1147,7 +1148,12 @@ namespace moppe::game {
       walker.look_aside = mix (walker.look_aside, to.look_aside, ease);
       walker.look_pitch = mix (walker.look_pitch, to.look_pitch, ease);
     }
+    // A waist pouch stays attached. Keep the spare hand braced on the
+    // doorpost instead of reaching for the loop on a shoulder pack.
+    if (!wearing_pack)
+      walker.adjusting_pack = {};
     auto walking = pose_avatar (walker, time, basket, footing);
+    walking.wearing_pack = wearing_pack;
     std::optional<Mat4> shell;
     if (gear > seconds_t {}) {
       const auto raised =

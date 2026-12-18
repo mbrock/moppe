@@ -74,13 +74,13 @@ namespace moppe::game {
       { "Birch Sage", { 0.48f, 0.54f, 0.42f } },
     } };
 
-    // The companion packet assigns three bits each to skin and hair,
-    // four to every fabric colour (see visit_customization).
+    // Skin, hair and pack have three bits each. The gardener flag
+    // shares the pack's nibble in visit_customization.
     static_assert (skin_swatches.size () <= 8 && hair_swatches.size () <= 8);
     static_assert (cap_swatches.size () <= 16 &&
                    jacket_swatches.size () <= 16 &&
                    trouser_swatches.size () <= 16 &&
-                   pack_swatches.size () <= 16);
+                   pack_swatches.size () <= 8);
 
     constexpr std::array<DisplayColor, 8> bedroll_accents { {
       { 0.72f, 0.34f, 0.15f },
@@ -185,6 +185,7 @@ namespace moppe::game {
   }
 
   void AvatarCustomization::apply_preset (Outfit outfit) noexcept {
+    gardener = false;
     const std::size_t idx =
       static_cast<std::size_t> (outfit) % outfit_presets.size ();
     preset = idx;
@@ -197,6 +198,7 @@ namespace moppe::game {
   }
 
   void AvatarCustomization::randomize (std::uint32_t seed) noexcept {
+    gardener = false;
     std::uint32_t s = seed ? seed : 0x9e3779b9u;
     skin = next_hash (s) % skin_swatches.size ();
     hair = next_hash (s) % hair_swatches.size ();
