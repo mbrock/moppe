@@ -1452,6 +1452,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
   target_compile_definitions(moppe-tests PRIVATE
     MOPPE_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   target_sources(moppe-tests PRIVATE tests/terrain/local_evolution_test.cc
+    tests/render/light_grid_test.cc
     tests/render/motion_history_test.cc
     tests/render/ray_geometry_test.cc moppe/renderer/core/ray_geometry.cc)
   set_source_files_properties(tests/render/ray_geometry_test.cc

@@ -5,6 +5,7 @@
 #include <moppe/environment.hh>
 #include <moppe/nhal/shader_units.hh>
 #include <moppe/renderer/core/frame_context.hh>
+#include <moppe/renderer/core/light_grid.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -233,79 +234,6 @@ namespace moppe::nhal::core {
                              m_world_lighting.canopy_closure
                                ? m_world_lighting.canopy_closure
                                : m_clear);
-  }
-
-  // Forward lighting on a camera-centred XZ grid. Each cell holds a span
-  // of indices, not a fixed quota: a convoy can share one patch of road.
-  // Put the projectors first so the mist pass can skip all the small lamps.
-  static Transient light_grid (Device& device,
-                               const render::FrameParams& params,
-                               std::array<float, 4>& grid) {
-    using Lane = std::array<float, 4>;
-    constexpr int side = 32;
-    constexpr auto cell = 16.f * u::m;
-    if (params.lights.empty ()) {
-      grid = {};
-      const Lane empty {};
-      return device.upload<Lane> (std::span (&empty, 1));
-    }
-    std::vector<Lane> data (side * side);
-    const auto tile = [&] (meters_t offset) {
-      return int (std::floor ((offset / cell).numerical_value_in (one))) +
-             side / 2;
-    };
-    int beams = 0;
-    for (bool beam : { true, false })
-      for (const auto& light : params.lights) {
-        if ((light.shape != render::LocalLight::Shape::spill) != beam)
-          continue;
-        beams += beam;
-        // The beam and the glowing face use the same local offset even
-        // at the far end of the map. Pack the source relative to the eye.
-        const displacement_t offset =
-          quantity_cast<isq::displacement> (light.source - params.camera_pos) +
-          light.residual;
-        data.push_back (
-          lanes (displacement_value (offset), meters_value (light.reach)));
-        data.push_back (
-          lanes (direction_value (light.axis), float (light.shape)));
-        auto colour = linear (light.color);
-        for (int i = 0; i < 3; ++i)
-          colour[i] *= light.intensity.numerical_value_in (one);
-        data.push_back (colour);
-      }
-    const auto end = data.size ();
-    // Count then fill, with the same conservative sphere bounds both times.
-    auto visit = [&] (auto add) {
-      for (std::size_t i = side * side; i < end; i += 3) {
-        const auto& p = data[i];
-        const meters_t dx = p[0] * u::m;
-        const meters_t dz = p[2] * u::m;
-        const meters_t radius = p[3] * u::m;
-        for (int z = std::max (0, tile (dz - radius));
-             z <= std::min (side - 1, tile (dz + radius));
-             ++z)
-          for (int x = std::max (0, tile (dx - radius));
-               x <= std::min (side - 1, tile (dx + radius));
-               ++x)
-            add (data[z * side + x], i);
-      }
-    };
-    visit ([] (Lane& header, auto) { ++header[1]; });
-    auto size = end;
-    for (int i = 0; i < side * side; ++i) {
-      data[i][0] = float (size);
-      size += std::size_t (data[i][1]);
-    }
-    data.resize (size);
-    visit ([&] (Lane& header, auto i) {
-      data[std::size_t (header[0] + header[2]++)][0] = float (i);
-    });
-    grid = { float (side),
-             1.f / meters_value (cell),
-             float (beams),
-             params.rain.numerical_value_in (one) };
-    return device.upload<Lane> (data);
   }
 
   void FrameContext::offer_platform_drawable (void* drawable) {

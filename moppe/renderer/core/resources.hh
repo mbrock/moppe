@@ -8,6 +8,7 @@
 #include <moppe/render/slug.hh>
 #include <moppe/render/text.hh>
 #include <moppe/render/types.hh>
+#include <moppe/renderer/core/packing.hh>
 #include <moppe/renderer/core/ray_geometry.hh>
 #include <moppe/renderer/core/shadow_inset.hh>
 #include <moppe/renderer/nhal_renderer.hh>
@@ -52,29 +53,6 @@ namespace moppe::nhal::core {
     caster.depth_bias = 2.0f;
     caster.slope_scaled_depth_bias = 2.0f;
     return caster;
-  }
-
-  inline std::array<float, 16> matrix (const Mat4& m) {
-    std::array<float, 16> out;
-    for (int i = 0; i < 16; ++i)
-      out[i] = m.element (i);
-    return out;
-  }
-
-  inline std::array<float, 4> lanes (const Vec3& v, float w = 0) {
-    return { v[0], v[1], v[2], w };
-  }
-
-  inline std::array<float, 4> linear (DisplayColor c, float w = 0) {
-    auto lin = [] (float x) { return std::pow (std::max (x, 0.0f), 2.2f); };
-    return { lin (c.red), lin (c.green), lin (c.blue), w };
-  }
-
-  // Length of row `r`'s XYZ part in a column-major 4x4 projection matrix.
-  inline float row_length (const Mat4& m, int r) {
-    return std::sqrt (m.element (r) * m.element (r) +
-                      m.element (4 + r) * m.element (4 + r) +
-                      m.element (8 + r) * m.element (8 + r));
   }
 
   // The part of a transient upload from `bytes` on.
