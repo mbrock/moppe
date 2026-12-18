@@ -1,4 +1,5 @@
 #include "person.hh"
+#include "yard.hh"
 
 #include <moppe/game/places.hh>
 #include <moppe/game/riga_walk.hh>
@@ -87,10 +88,13 @@ namespace moppe::garden {
       // physical yard solids with the game, including the raised beds.
       m_spray_obstacles.set_trunks (stems, {});
       game::RigaWalkways fittings;
-      fittings.build (
-        { .kalna = m_site.yard }, { .ground = [&] (plan_position_t p) {
-          return terrain::surface_elevation_point (m_site.level (p));
-        } });
+      fittings.build ({ .kalna = m_site.yard },
+                      { .ground =
+                          [&] (plan_position_t p) {
+                            return terrain::surface_elevation_point (
+                              m_site.level (p));
+                          } },
+                      bed_solids (m_site));
       m_spray_obstacles.append_boxes (fittings.boxes);
     }
     m_obstacles.set_trunks (std::move (stems), {});

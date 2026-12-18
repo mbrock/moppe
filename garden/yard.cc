@@ -3,6 +3,7 @@
 #include <moppe/game/riga_model.hh>
 #include <moppe/game/waterworks.hh>
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 
@@ -90,6 +91,71 @@ namespace moppe::garden {
     };
 #undef PART
 
+    struct Planter {
+      Bed bed;
+      meters_t bottom, height, shift;
+    };
+
+    // The exported yard groups the two trellised boxes and the nearby
+    // chair into one mesh. Sample the plot under each box independently.
+    // Preserve the measured XY placement and the height of the boards.
+    std::array<Planter, 4> planters (const Survey& site) {
+      auto frame = [&] (Vec3 pivot,
+                        float yaw,
+                        float w,
+                        float d,
+                        float bottom,
+                        float soil,
+                        float rim,
+                        float south = 0.f) {
+        const auto at = plan_position (pivot[0] + south * std::sin (yaw),
+                                       pivot[2] + south * std::cos (yaw));
+        auto base = site.level (at);
+        auto lift = (soil - bottom) * u::m;
+        return Planter { { at_height (at, base + lift),
+                           w * u::m,
+                           d * u::m,
+                           degrees_t (-yaw * u::rad) },
+                         base,
+                         rim * u::m,
+                         base - (pivot[1] + bottom) * u::m };
+      };
+      return {
+        frame (k_beds_origin, -.481f, 1.242f, .843f, .00488f, .489746f, .577f),
+        frame (
+          k_second_bed_origin, .967f, 1.205f, .809f, .00781f, .460449f, .539f),
+        frame (
+          k_rear_beds_origin, -.114f, 2.023f, .521f, .00049f, .273438f, .325f),
+        frame (k_rear_beds_origin,
+               -.114f,
+               1.697f,
+               .587f,
+               -.01660f,
+               .217773f,
+               .279f,
+               2.682f)
+      };
+    }
+
+    void seat (render::Vertex& v,
+               std::span<const Planter> frames,
+               const Survey& site) {
+      const auto at = plan_position (v.px, v.pz);
+      for (const auto& frame : frames) {
+        auto footprint = frame.bed;
+        footprint.width += .28f * u::m;
+        footprint.depth += .28f * u::m;
+        if (!footprint.contains (at))
+          continue;
+        v.py += meters_value (frame.shift);
+        // Keep the rim level, extending the lower edge into the ground
+        // where the slope falls away from the centre of the frame.
+        if (v.py < meters_value (frame.bottom) + .035f)
+          v.py = std::min (v.py, meters_value (site.level (at)) - .014f);
+        return;
+      }
+    }
+
     // Fixed sections only. The store doors and barrow have the same
     // dynamic obstacles as the playable site.
     void wall (Survey& s, const Triangle& points, float height) {
@@ -107,6 +173,31 @@ namespace moppe::garden {
         s.walls.push_back (
           { plan_position (plan (cuts[0])), plan_position (plan (cuts[1])) });
     }
+  }
+
+  std::optional<Bed> surveyed_bed (const Survey& site, plan_position_t at) {
+    for (const auto& frame : planters (site))
+      if (plan (frame.bed.soil) == at)
+        return frame.bed;
+    return {};
+  }
+
+  std::array<mov::SolidBox, 4> bed_solids (const Survey& site) {
+    std::array<mov::SolidBox, 4> boxes;
+    int i = 0;
+    for (const auto& frame : planters (site)) {
+      const auto& b = frame.bed;
+      const auto a = radians_in (radians_t (b.angle));
+      const auto x = Vec3 (std::cos (a), 0.f, std::sin (a));
+      boxes[i++] = { .center = site.on_ground (plan (b.soil), frame.height / 2),
+                     .x_axis = unit_direction (x),
+                     .z_axis = unit_direction (Vec3 (-x[2], 0, x[0])),
+                     .half_extents = spatial_extent_in_metres (
+                       .5f * Vec3 (meters_value (b.width),
+                                   meters_value (frame.height),
+                                   meters_value (b.depth))) };
+    }
+    return boxes;
   }
 
   game::KalnaSite fittings (const Survey& site) {
@@ -137,24 +228,29 @@ namespace moppe::garden {
   yard (Survey& site, Shade& shade, const render::Texture* materials) {
     std::vector<YardPart> result;
     site.yard = fittings (site);
-    // Model axes are Blender east/north/up. The hand-built boxes and
-    // their planting surfaces use the same local pivots after export.
-    auto bed = [&] (Vec3 pivot,
-                    float yaw,
-                    float w,
-                    float d,
-                    float bottom,
-                    float rim,
-                    float south = 0.f) {
-      auto centre = position (pivot + Vec3 (south * std::sin (yaw),
-                                            bottom + .84f * rim,
-                                            south * std::cos (yaw)));
-      shade.bed ({ centre, w * u::m, d * u::m, degrees_t (-yaw * u::rad) });
-    };
-    bed (k_beds_origin, -.481f, 1.242f, .843f, .005f, .577f);
-    bed (k_second_bed_origin, .967f, 1.205f, .809f, -.013f, .539f);
-    bed (k_rear_beds_origin, -.114f, 2.023f, .521f, 0.f, .325f);
-    bed (k_rear_beds_origin, -.114f, 1.697f, .587f, -.017f, .279f, 2.682f);
+    auto frames = planters (site);
+    for (const auto& frame : frames) {
+      shade.bed (frame.bed);
+      // Some rims are lower than the normal obstacle probe at 34 cm.
+      // The rectangular footprint must still keep the walker and new
+      // furniture off the planting surface.
+      auto& b = frame.bed;
+      auto a = radians_in (radians_t (b.angle));
+      auto corner = [&] (float x, float z) {
+        return plan (b.soil) +
+               plan_displacement (
+                 x * b.width * std::cos (a) - z * b.depth * std::sin (a),
+                 x * b.width * std::sin (a) + z * b.depth * std::cos (a));
+      };
+      auto last = corner (-.5f, -.5f);
+      for (auto v : { corner (.5f, -.5f),
+                      corner (.5f, .5f),
+                      corner (-.5f, .5f),
+                      corner (-.5f, -.5f) }) {
+        site.walls.push_back ({ last, v });
+        last = v;
+      }
+    }
     for (const auto& part : parts) {
       const auto pivot = part.origin;
       const auto cover = part.leaf >= 0                   ? Cover::store
@@ -162,12 +258,42 @@ namespace moppe::garden {
                          : part.roof                      ? Cover::roof
                                                           : Cover::fixed;
       auto mesh = game::model_mesh::prepare (part.model, nullptr, materials);
+      // The play asset includes green rosettes in the two trellised
+      // planters. In a saved layout those crops are editable. Remove the
+      // green triangles from both the render and the measured occluders.
+      if (part.model == k_rear_beds) {
+        std::size_t next = 0;
+        for (auto& run : mesh.runs) {
+          const auto start = next;
+          for (auto i = run.first; i + 2 < run.first + run.count; i += 3) {
+            const auto c = mesh.vertices[mesh.indices[i]].color;
+            if (c.g > c.r && c.g > c.b)
+              continue;
+            for (int j = 0; j < 3; ++j)
+              mesh.indices[next++] = mesh.indices[i + j];
+          }
+          run.first = start;
+          run.count = next - start;
+        }
+        std::erase_if (mesh.runs, [] (const auto& r) { return !r.count; });
+        mesh.indices.resize (next);
+      }
       for (auto& v : mesh.vertices) {
         v.px += pivot[0];
         v.pz += pivot[2];
         v.py += part.follow
                   ? meters_value (site.level (plan_position (v.px, v.pz)))
                   : pivot[1];
+        if (part.model == k_beds || part.model == k_second_bed ||
+            part.model == k_rear_beds) {
+          // A separate pot shares the first bed's export pivot.
+          const auto tub = plan_position (-.912f, 7.641f);
+          if (part.model == k_beds &&
+              length (plan_position (v.px, v.pz) - tub) < .57f * u::m)
+            v.py += meters_value (site.level (tub)) - pivot[1];
+          else
+            seat (v, frames, site);
+        }
       }
       const auto& indices = mesh.indices;
       auto point = [&] (std::size_t i) {

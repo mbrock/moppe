@@ -301,7 +301,7 @@ namespace moppe::game {
         }
       }
 
-      void garden (const KalnaSite& s) {
+      void garden (const KalnaSite& s, std::span<const mov::SolidBox> beds) {
         fallen_maple (s.plot);
         const auto cottage = turned (s.house, -.048f * u::rad);
         solid (cottage, 0, 0, 7020, 11740, 5100, -1260);
@@ -332,8 +332,12 @@ namespace moppe::game {
           solid (s.water.taps[2].base, 0, 0, 116, 116, 1510);
         }
         solid (s.bench, 0, 0, 490, 1700, 784);
-        solid (turned (s.beds, -.481f * u::rad), 0, 0, 1242, 843, 577);
-        solid (turned (s.second_bed, .967f * u::rad), 0, 0, 1205, 810, 539);
+        if (beds.empty ()) {
+          solid (turned (s.beds, -.481f * u::rad), 0, 0, 1242, 843, 577);
+          solid (turned (s.second_bed, .967f * u::rad), 0, 0, 1205, 810, 539);
+        } else {
+          walk.boxes.insert (walk.boxes.end (), beds.begin (), beds.end ());
+        }
         solid (s.hammock, -1200, -2696, 139, 139, 2120);
         solid (s.hammock, 1287, 2693, 139, 139, 2120);
         const auto picnic = turned (s.picnic, .159f * u::rad);
@@ -383,9 +387,11 @@ namespace moppe::game {
           solid (tunnel, 0, sign * 747, 2940, 484, 492);
         }
         solid (tunnel, 1506, 0, 82, 1986, 1820);
-        const auto back = turned (s.rear_beds, -.114f * u::rad);
-        solid (back, 0, 0, 2023, 521, 488);
-        solid (back, 0, 2682, 1697, 587, 310);
+        if (beds.empty ()) {
+          const auto back = turned (s.rear_beds, -.114f * u::rad);
+          solid (back, 0, 0, 2023, 521, 488);
+          solid (back, 0, 2682, 1697, 587, 310);
+        }
         const auto& f = s.fences;
         fence (f, -9229, -34571, 19279, -36540);
         fence (f, 19279, -36540, 21816, -4616);
@@ -426,7 +432,9 @@ namespace moppe::game {
     return riga_walk::turned (site.treehouse, 3.09559265f * u::rad);
   }
 
-  void RigaWalkways::build (const RigaSites& sites, const PlaceGround& land) {
+  void RigaWalkways::build (const RigaSites& sites,
+                            const PlaceGround& land,
+                            std::span<const mov::SolidBox> beds) {
     published.reset ();
     boxes.clear ();
     treads.clear ();
@@ -434,7 +442,7 @@ namespace moppe::game {
     if (sites.fukusima)
       builder.riverbank (*sites.fukusima);
     if (sites.kalna)
-      builder.garden (*sites.kalna);
+      builder.garden (*sites.kalna, beds);
   }
 
   std::optional<meters_t> RigaWalkways::hit (const RigaSites& sites,

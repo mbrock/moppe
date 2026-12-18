@@ -773,8 +773,17 @@ namespace moppe::garden {
             book.text (24, y + 8.5f, title_of (a), 4.16f, dark, true, left, 55);
             auto note =
               std::string (a.existing ? "Existing bed" : name (a.kind));
-            if (a.kind == Kind::bed && !a.label.empty () &&
-                a.crop != Crop::soil)
+            if (a.mulch.present ()) {
+              note = a.label.empty () || a.crop == Crop::soil
+                       ? ""
+                       : std::string (name (a.crop)) + " / ";
+              note +=
+                std::string (name (a.mulch.material)) +
+                fmt (" %.0f cm / %.1f L",
+                     meters_value (a.mulch.thickness) * 100,
+                     scalar_value (a.mulch_volume () / (.001f * m * m * m)));
+            } else if (a.kind == Kind::bed && !a.label.empty () &&
+                       a.crop != Crop::soil)
               note += "   /   " + std::string (name (a.crop));
             else if (a.kind == Kind::bed && a.crop == Crop::soil)
               note += "   /   Bare soil";
@@ -863,8 +872,30 @@ namespace moppe::garden {
             38,
             "Hours and minutes of direct sun",
             "15 cm above soil. For taller objects, 15 cm above the top.");
-          book.text (11, y + 58, "Field notes", 4.45f, dark, true);
-          for (float line = y + 70; line < 395; line += 10.5f)
+          const auto litre = .001f * m * m * m;
+          auto straw = scalar_value (layout.required (Covering::straw) / litre);
+          auto leaves =
+            scalar_value (layout.required (Covering::leaves) / litre);
+          float notes = y + 58;
+          if (straw + leaves > 0) {
+            book.text (
+              11,
+              notes,
+              fmt (
+                "Mulch for all beds    /    Straw %.1f L    /    Leaves %.1f L",
+                straw,
+                leaves),
+              4.15f,
+              ink,
+              true,
+              left,
+              137);
+            book.text (
+              153, notes, "Inside the boards, before settling.", 3.65f, quiet);
+            notes += 11;
+          }
+          book.text (11, notes, "Field notes", 4.45f, dark, true);
+          for (float line = notes + 12; line < 395; line += 10.5f)
             book.line ({ 11, line }, { 286, line }, fog, .22f);
         }
       }

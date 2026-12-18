@@ -4,6 +4,7 @@
 #include "planting.hh"
 #include "print.hh"
 #include "print_site.hh"
+#include "soil.hh"
 #include "view.hh"
 #include "yard.hh"
 
@@ -700,6 +701,158 @@ namespace moppe::garden {
       MOPPE_CHECK (rejected);
     }
 
+    MOPPE_TEST (garden_surveyed_soil_sits_on_the_actual_top_faces) {
+      auto path = environment ("MOPPE_GARDEN_TEST_SITE");
+      auto s = path ? Survey::load (path) : fixture ();
+      if (!path) {
+        // The two boxes by the tunnel share an exported pivot, but on
+        // the slope their ground levels differ by almost 30 cm.
+        auto& grid = s.ground.front ();
+        for (int j = 0; j < grid.height; ++j)
+          for (int i = 0; i < grid.width; ++i)
+            grid.samples[j * grid.width + i] = (.1f * (128 - j));
+      }
+      Shade world;
+      yard (s, world, nullptr);
+      world.index ();
+      MOPPE_CHECK (world.beds ().size () == 4);
+      auto boxes = bed_solids (s);
+      int i = 0;
+      auto below = unit_direction (Vec3 (0, -1, 0));
+      for (const auto& b : world.beds ()) {
+        auto p = Plant::measured (s, b);
+        const auto& box = boxes[i++];
+        const auto half = extent_value (box.half_extents)[1] * m;
+        const auto floor = s.level (p.at);
+        MOPPE_CHECK (plan (box.center) == p.at);
+        MOPPE_CHECK_NEAR (
+          meters_value (y_of (box.center) - half - floor), 0.f, .001f);
+        MOPPE_CHECK_NEAR (meters_value (y_of (b.soil) - floor),
+                          meters_value (1.68f * half),
+                          .001f);
+        MOPPE_CHECK (!s.clear (p.point (0.f, .49f), .04f * m));
+        for (auto v : { -.23f, .09f, .26f }) {
+          auto soil = at_height (p.point (v, .2f), y_of (b.soil));
+          auto hit =
+            world.pick (moved (soil, displacement ({}, .18f * m, {})), below);
+          MOPPE_CHECK (hit.kind == Block::structure);
+          MOPPE_CHECK_NEAR (meters_value (hit.distance), .18f, .001f);
+        }
+      }
+    }
+
+    MOPPE_TEST (garden_reload_keeps_a_crop_at_the_corrected_elevation) {
+      auto s = fixture ();
+      s.parcel = { plan_position (-10, -40),
+                   plan_position (20, -40),
+                   plan_position (20, 40),
+                   plan_position (-10, 40) };
+      Shade world;
+      yard (s, world, nullptr);
+      auto bed = Plant::measured (s, world.beds ().back ());
+      bed.crop = Crop::greens;
+      bed.mulch = { Covering::leaves, .02f * m };
+      bed.label = "Behind the tunnel";
+      Plan earlier { { bed } };
+      earlier.items.front ().height += .3f * m;
+      ScratchLayouts files;
+      auto path = files.directory / "earlier.garden";
+      earlier.save (s, path);
+      auto now = Plan::read (s, path).items.at (0);
+      MOPPE_CHECK (now.at == bed.at && now.height == bed.height);
+      MOPPE_CHECK (now.label == bed.label && now.crop == bed.crop &&
+                   now.mulch == bed.mulch);
+    }
+
+    MOPPE_TEST (garden_soil_cover_survives_sowing_saving_and_undo) {
+      auto s = fixture ();
+      Bed surveyed { s.on_ground (plan_position (-2, 9), .55f * m),
+                     1.242f * m,
+                     .843f * m,
+                     27.56f * u::deg };
+      auto p = Plant::measured (s, surveyed);
+      p.mulch = { Covering::straw, .05f * m };
+      Plan layout;
+      MOPPE_CHECK (layout.sow (p) == 0);
+      const auto litre = Watering::litre;
+      MOPPE_CHECK_NEAR (
+        scalar_value (layout.required (Covering::straw) / litre),
+        45.72645f,
+        .001f);
+      p.crop = Crop::tomatoes;
+      MOPPE_CHECK (layout.sow (p) == 0);
+      auto extra = Plant::make (Kind::bed, plan_position (4, 7));
+      extra.mulch = { Covering::leaves, .08f * m };
+      extra.label = "Leaves and \"mulch\"";
+      layout.items.push_back (extra);
+      MOPPE_CHECK_NEAR (
+        scalar_value (layout.required (Covering::leaves) / litre),
+        2.316f * 1.116f * 80.f,
+        .001f);
+      ScratchLayouts files;
+      auto path = files.directory / "winter.garden";
+      layout.save (s, path);
+      auto again = Plan::read (s, path);
+      MOPPE_CHECK (again.items.size () == 2);
+      MOPPE_CHECK (again.items[0].existing && again.items[0].mulch == p.mulch);
+      MOPPE_CHECK (again.items[0].crop == Crop::tomatoes);
+      MOPPE_CHECK (again.items[1].mulch == extra.mulch &&
+                   again.items[1].label == extra.label);
+      History history;
+      history.remember (again);
+      p.crop = Crop::soil;
+      MOPPE_CHECK (again.sow (p) == 0 && again.items.size () == 2);
+      p.mulch = {};
+      MOPPE_CHECK (!again.sow (p) && again.items.size () == 1);
+      MOPPE_CHECK (history.undo (again));
+      MOPPE_CHECK (again.items[0].mulch.material == Covering::straw);
+      MOPPE_CHECK (again.items[0].crop == Crop::tomatoes);
+      p.mulch = { Covering::leaves, -.02f * m };
+      MOPPE_CHECK (!p.fits (s));
+      for (auto line : { "0 0 0 1 1 .3 0 0 0 3 .02",
+                         "0 0 0 1 1 .3 0 0 0 0 .05",
+                         "0 0 0 1 1 .3 0 0 0 2 .3",
+                         "2 0 0 1 1 .3 0 0 0 2 .05" }) {
+        std::ofstream (path) << "GARDEN_PLAN 3\n0 0\n" << line << " \"\"\n";
+        bool failed = false;
+        try {
+          Plan::read (s, path);
+        } catch (const std::exception&) {
+          failed = true;
+        }
+        MOPPE_CHECK (failed);
+      }
+    }
+
+    MOPPE_TEST (garden_soil_follows_each_box_and_water_darkens_it) {
+      auto s = fixture ();
+      auto p = Plant::make (Kind::bed, plan_position (0, 0));
+      p.angle = 90.f * u::deg;
+      for (auto material : coverings) {
+        p.mulch =
+          material == Covering::none ? Mulch {} : Mulch { material, .05f * m };
+        for (auto existing : { false, true }) {
+          p.existing = existing;
+          render::DrawList dl;
+          draw_soil (dl, s, p);
+          MOPPE_CHECK (!dl.empty ());
+          for (const auto& v : dl.vertices ()) {
+            MOPPE_CHECK (std::abs (v.px) <=
+                         meters_value (p.soil_depth ()) / 2.f + .001f);
+            MOPPE_CHECK (std::abs (v.pz) <=
+                         meters_value (p.soil_width ()) / 2.f + .001f);
+            MOPPE_CHECK (v.py >= .32f && v.py < .40f);
+            MOPPE_CHECK (std::isfinite (v.nx + v.ny + v.nz));
+          }
+        }
+      }
+      Bed b { s.on_ground (p.at, p.height), p.width, p.depth, p.angle };
+      MOPPE_CHECK (wet_soil (b, {}) == DisplayColor (1.f, 1.f, 1.f));
+      const auto a = wet_soil (b, Watering::litre);
+      MOPPE_CHECK (a.red < 1.f && a.red > .66f);
+      MOPPE_CHECK (wet_soil (b, 5 * Watering::litre).red < a.red);
+    }
+
     MOPPE_TEST (garden_print_from_saved_layout_preserves_previous_sheets) {
       const auto* path = environment ("MOPPE_GARDEN_TEST_SITE");
       auto s = path ? Survey::load (path) : fixture ();
@@ -713,8 +866,11 @@ namespace moppe::garden {
       Layouts files (test.directory / "design.garden");
       Plan layout;
       for (int i = 0; i < 13; ++i) {
-        auto item = Plant::make (
-          Kind::clover, plan_position (1.f + (i % 3) * 3, (i / 3) * 3));
+        auto item =
+          Plant::make (i == 0 ? Kind::bed : Kind::clover,
+                       plan_position (1.f + (i % 3) * 3, (i / 3) * 3));
+        if (i == 0)
+          item.mulch = { Covering::leaves, .05f * m };
         item.label = "Māliņi " + std::to_string (i);
         layout.items.push_back (item);
       }

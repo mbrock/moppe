@@ -765,7 +765,8 @@ namespace moppe::garden {
     void water (seconds_t dt);
     std::optional<Chore> fixture () const;
     std::optional<plan_position_t> pick () const;
-    void sow (Crop crop);
+    std::optional<Plant> bed_here () const;
+    void tend (std::optional<Crop> crop);
     void plant_here (Kind, plan_position_t);
 
     Survey m_site;
@@ -1212,7 +1213,33 @@ namespace moppe::garden {
       return;
     }
     case A::sow:
-      sow (crops[arg]);
+      tend (crops[arg]);
+      return;
+    case A::mulch_menu:
+      if (!arg) {
+        m_inspect.covering.reset ();
+      } else if (auto item = bed_here ()) {
+        m_inspect.covering = item->mulch.present ()
+                               ? item->mulch
+                               : Mulch { Covering::straw, .05f * u::m };
+      }
+      return;
+    case A::mulch_type:
+      if (auto& cover = m_inspect.covering) {
+        cover->material = coverings[arg];
+        if (!cover->present ())
+          cover->thickness = {};
+        else if (!cover->valid ())
+          cover->thickness = .05f * u::m;
+      }
+      return;
+    case A::mulch_depth:
+      if (auto& cover = m_inspect.covering; cover && cover->present ())
+        cover->thickness = arg * .01f * u::m;
+      return;
+    case A::mulch_apply:
+      if (m_inspect.covering)
+        tend (std::nullopt);
       return;
     case A::walk_to:
     case A::place:
@@ -1670,26 +1697,33 @@ namespace moppe::garden {
     return ground ? std::optional (plan (*ground)) : std::nullopt;
   }
 
-  void Garden::sow (Crop crop) {
+  std::optional<Plant> Garden::bed_here () const {
+    if (!m_inspect.at)
+      return {};
+    const auto at = *m_inspect.at;
+    if (auto i = m_plan.find (at); i && m_plan.items[*i].kind == Kind::bed)
+      return m_plan.items[*i];
+    if (auto b = m_world.bed_at (at))
+      return Plant::measured (m_site, *b);
+    return {};
+  }
+
+  void Garden::tend (std::optional<Crop> crop) {
     if (m_view.on_foot () && m_person.water ().carrying ()) {
-      say ("Set down the hose with X to plant");
+      say ("Set down the hose with X to tend the bed");
       return;
     }
-    if (!m_inspect.at)
+    auto bed = bed_here ();
+    if (!bed)
       return;
-    const auto at = *m_inspect.at;
-    const auto index = m_plan.find (at);
-    Plant item;
-    if (index && m_plan.items[*index].kind == Kind::bed)
-      item = m_plan.items[*index];
-    else if (auto b = m_world.bed_at (at))
-      item = Plant::measured (m_site, *b);
-    else
-      return;
+    Plant item = *bed;
+    if (crop)
+      item.crop = *crop;
+    else if (m_inspect.covering)
+      item.mulch = *m_inspect.covering;
     cancel ();
-    if (crop == item.crop)
+    if (bed->crop == item.crop && bed->mulch == item.mulch)
       return;
-    item.crop = crop;
     if (!m_view.visibility.proposed) {
       m_view.visibility.proposed = true;
       m_layout_dirty = true;
@@ -1699,10 +1733,13 @@ namespace moppe::garden {
     if (m_view.on_foot ()) {
       if (!m_person.place (item, true))
         say ("No clear side to reach this bed");
+      else if (!crop)
+        say (item.mulch.present () ? "Walking over to spread mulch"
+                                   : "Removing mulch");
       else
-        say (crop == Crop::soil
-               ? "Clearing the bed"
-               : "Walking over to plant " + std::string (name (crop)));
+        say (*crop == Crop::soil
+               ? "Clearing the crop"
+               : "Walking over to plant " + std::string (name (*crop)));
       return;
     }
     m_layouts.history ().remember (m_plan);

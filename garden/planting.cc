@@ -341,14 +341,14 @@ namespace moppe::garden {
                      const Plant& p,
                      const Texture* materials) {
       auto part = p;
-      const auto rim = .042f * m;
+      const auto rim = Plant::rim;
       const bool compost = p.kind == Kind::compost;
       const auto boards =
         std::clamp (int (std::ceil (meters_value (p.height) / .173f)), 1, 16);
       const auto step = p.height / boards;
       // Leave the bottom in the soil even on a slight slope.
-      part.width -= rim * 1.94f;
-      part.depth -= rim * 1.94f;
+      part.width = p.soil_width ();
+      part.depth = p.soil_depth ();
       part.height = p.height * (compost ? .72f : 1.f);
       box (dl, s, part, DisplayColor (.256f, .17f, .128f));
       dl.material (0.f, .82f, 0.f);

@@ -3,6 +3,7 @@
 #include "orchard.hh"
 #include "person.hh"
 #include "planting.hh"
+#include "soil.hh"
 #include "yard.hh"
 
 #include <moppe/game/camp_tube.hh>
@@ -415,6 +416,11 @@ namespace moppe::garden {
       auto& parts = part.roof ? m_roofs : m_parts;
       parts.push_back (r.create_indexed_mesh (part.mesh));
     }
+    for (const auto& bed : shade.beds ()) {
+      DrawList surface;
+      draw_soil (surface, s, Plant::measured (s, bed));
+      m_beds.push_back ({ bed, r.create_mesh (surface) });
+    }
     DrawList herbs, flowers;
     game::lawn::verge (
       herbs,
@@ -480,6 +486,9 @@ namespace moppe::garden {
     m_crop_month = 0;
     DrawList fixed, herbs, flowers;
     m_plants.clear ();
+    m_planned_beds.clear ();
+    for (auto& bed : m_beds)
+      bed.replaced = false;
     unsigned id = 0;
     for (const auto& a : plan.items) {
       if (a.cover ()) {
@@ -508,6 +517,16 @@ namespace moppe::garden {
         add_canopy (r, m_plants, *t, leaves);
       } else {
         draw_planting (fixed, s, a, surface_detail (r));
+        if (a.kind == Kind::bed && (!a.existing || a.mulch.present ())) {
+          if (a.existing)
+            for (auto& old : m_beds)
+              if (moppe::plan (old.bed.soil) == a.at)
+                old.replaced = true;
+          DrawList surface;
+          draw_soil (surface, s, a);
+          Bed bed { s.on_ground (a.at, a.height), a.width, a.depth, a.angle };
+          m_planned_beds.push_back ({ bed, r.create_mesh (surface) });
+        }
       }
     }
     auto collect = [&] (const DrawList& dl) {
@@ -531,7 +550,8 @@ namespace moppe::garden {
       return;
     DrawList plants;
     for (const auto& item : plan.items)
-      draw_crops (plants, site, item, crop_stage (item.crop, month));
+      if (item.kind == Kind::bed && item.crop != Crop::soil)
+        draw_crops (plants, site, item, crop_stage (item.crop, month));
     m_crops = plants.empty () ? nullptr : r.create_mesh (plants);
     m_crop_month = month;
   }
@@ -633,6 +653,18 @@ namespace moppe::garden {
       if (crowns) {
         draw (m_canopy, palette.leaves ());
         draw (m_far_canopy, palette.leaves ());
+      }
+      if (!casting && !hours && !routes) {
+        auto dress = [&] (const Soil& box) {
+          draw (box.mesh,
+                wet_soil (box.bed, gardener.watering ().on (box.bed)));
+        };
+        for (const auto& box : m_beds)
+          if (!box.replaced || !view.visibility.proposed)
+            dress (box);
+        if (view.visibility.proposed)
+          for (const auto& box : m_planned_beds)
+            dress (box);
       }
       if (view.visibility.proposed) {
         draw (m_objects);

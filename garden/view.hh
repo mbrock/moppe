@@ -58,6 +58,7 @@ namespace moppe::garden {
     std::optional<LightStudy> light;
     bool show_pointer = false;
     std::optional<Vec2> menu;
+    std::optional<Mulch> covering;
     std::optional<Plant> preview;
     bool preview_fits = true;
     std::optional<plan_position_t> moving_to;

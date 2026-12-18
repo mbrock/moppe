@@ -16,6 +16,78 @@ namespace moppe::garden {
       return height - 106 - 160 - 261;
     }
 
+    std::string covering_text (const Plant& a) {
+      return std::string (name (a.mulch.material)) +
+             format ("   %.0f cm   /   %.1f L",
+                     meters_value (a.mulch.thickness) * 100,
+                     scalar_value (a.mulch_volume () / Watering::litre));
+    }
+
+    void mulch_controls (Paper& p,
+                         float x,
+                         float y,
+                         const Plan& plan,
+                         Plant bed,
+                         const Mulch& change) {
+      p.label (x + 16, y + 134, "SOIL COVER", 12, sage, true);
+      const auto prior = bed.mulch.material == change.material
+                           ? bed.mulch_volume ()
+                           : cubic_meters_t {};
+      bed.mulch = change;
+      for (int i = 0; i < 3; ++i) {
+        int arg = (i + 1) % 3;
+        p.button (x + 12 + i * 82,
+                  y + 145,
+                  77,
+                  name (coverings[arg]),
+                  A::mulch_type,
+                  change.material == coverings[arg],
+                  arg,
+                  35);
+      }
+      if (change.present ()) {
+        int col = 0;
+        for (int cm : { 2, 5, 8 }) {
+          p.button (x + 12 + col++ * 82,
+                    y + 187,
+                    77,
+                    format ("%d cm", cm),
+                    A::mulch_depth,
+                    std::round (meters_value (change.thickness) * 100) == cm,
+                    cm,
+                    35);
+        }
+        p.label (x + 16, y + 249, covering_text (bed), 18, sun, true);
+        auto total =
+          plan.required (change.material) - prior + bed.mulch_volume ();
+        p.label (x + 16,
+                 y + 273,
+                 format ("%.2f sq m inside boards",
+                         scalar_value (bed.soil_area () / (u::m * u::m))),
+                 14,
+                 sage);
+        p.label (x + 16,
+                 y + 297,
+                 format ("%.1f L", scalar_value (total / Watering::litre)) +
+                   " in the whole layout",
+                 15,
+                 mint,
+                 true);
+      } else {
+        p.label (x + 16, y + 230, "Take off the mulch.", 17, sun, true);
+        p.label (x + 16, y + 257, "Keep the bed and its crop.", 15, sage);
+      }
+      p.button (x + 12, y + 319, 80, "Back", A::mulch_menu, false, 0, 40);
+      p.button (x + 98,
+                y + 319,
+                155,
+                change.present () ? "Spread mulch" : "Remove mulch",
+                A::mulch_apply,
+                true,
+                0,
+                40);
+    }
+
     void route_panel (Paper& p, const View& view, const Inspect& i) {
       p.panel (18, 94, 237, 476);
       p.label (33, 122, "Walking routes", 20, cream, true);
@@ -754,8 +826,11 @@ namespace moppe::garden {
                    17,
                    cream,
                    true);
-          p.label (u + 14, v + 153, "Changing the crop keeps", 14, sage);
-          p.label (u + 14, v + 174, "the original bed in place.", 14, sage);
+          if (item.mulch.present ())
+            p.label (u + 14, v + 153, covering_text (item), 15, mint, true);
+          else
+            p.label (u + 14, v + 153, "No mulch planned", 14, sage);
+          p.label (u + 14, v + 174, "The original bed stays put.", 14, sage);
         } else {
           dimension (0,
                      round ? "Spread" : "Width",
@@ -780,13 +855,13 @@ namespace moppe::garden {
         p.button (u + 13,
                   v + 207,
                   103,
-                  bed ? "Plant crop" : "Duplicate",
+                  bed ? "Tend bed" : "Duplicate",
                   bed ? A::sow_menu : A::copy,
                   bed);
         p.button (u + 121,
                   v + 207,
                   108,
-                  item.existing ? "Clear crop" : "Remove",
+                  item.existing ? "Clear bed" : "Remove",
                   A::remove);
       }
     }
@@ -875,8 +950,17 @@ namespace moppe::garden {
       else
         p.button (x + 135, y + 67, 118, "Inspect sun", A::inspect);
       p.box (x + 15, y + 110, 236, 1, sea);
-      if (sow) {
+      if (sow && inspect.covering) {
+        mulch_controls (
+          p,
+          x,
+          y,
+          plan,
+          item && item->kind == Kind::bed ? *item : Plant::measured (s, *bed),
+          *inspect.covering);
+      } else if (sow) {
         const auto current = item ? item->crop : Crop::soil;
+        const bool covered = item && item->mulch.present ();
         tag (x + 17, y + 133, "PLANT THIS BED");
         for (int i = 1; i < int (std::size (crops)); ++i) {
           const auto left = x + 12 + 123 * ((i - 1) % 2);
@@ -887,25 +971,25 @@ namespace moppe::garden {
         p.button (x + 12,
                   y + 239,
                   118,
-                  "Bare soil",
+                  covered ? "No crop" : "Bare soil",
                   A::sow,
                   current == Crop::soil,
                   0,
                   41);
         if (selected)
           p.button (x + 135, y + 239, 118, "Edit bed", A::edit, false, 0, 41);
+        p.button (x + 12,
+                  y + 287,
+                  241,
+                  covered ? covering_text (*item) : "Add mulch",
+                  A::mulch_menu,
+                  covered,
+                  1,
+                  38);
         p.label (x + 17,
-                 y + 311,
-                 walking             ? "Walk over and plant"
-                 : view.mature_crops ? "Preview a mature crop"
-                                     : "Preview this month",
-                 15,
-                 mint,
-                 true);
-        p.label (x + 17,
-                 y + 336,
-                 bed ? "Keeps the original bed"
-                     : "Use Undo to try another crop",
+                 y + 352,
+                 walking ? "Walk over to tend this bed"
+                         : "Crop and cover are separate",
                  14,
                  sage);
       } else if (s.contains (at)) {

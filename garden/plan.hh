@@ -28,6 +28,22 @@ namespace moppe::garden {
   };
   std::string_view name (Crop);
 
+  enum class Covering { none, straw, leaves };
+  constexpr Covering coverings[] = { Covering::none,
+                                     Covering::straw,
+                                     Covering::leaves };
+  std::string_view name (Covering);
+
+  struct Mulch {
+    Covering material = Covering::none;
+    meters_t thickness {};
+    bool operator== (const Mulch&) const = default;
+    bool present () const {
+      return material != Covering::none;
+    }
+    bool valid () const;
+  };
+
   struct Plant {
     Kind kind = Kind::bed;
     plan_position_t at {};
@@ -38,6 +54,22 @@ namespace moppe::garden {
     // A sowing on a surveyed bed borrows its geometry. A proposal
     // cannot move or reconstruct the existing boards.
     bool existing = false;
+    Mulch mulch;
+
+    // Inside the timber, before settling, ignoring plant stems.
+    static constexpr auto rim = .042f * u::m;
+    meters_t soil_width () const {
+      return width - (existing ? .065f * u::m : 2 * rim);
+    }
+    meters_t soil_depth () const {
+      return depth - (existing ? .066f * u::m : 2 * rim);
+    }
+    auto soil_area () const {
+      return soil_width () * soil_depth ();
+    }
+    cubic_meters_t mulch_volume () const {
+      return soil_area () * mulch.thickness;
+    }
 
     bool cover () const {
       return kind == Kind::clover || kind == Kind::meadow;
@@ -65,6 +97,7 @@ namespace moppe::garden {
     std::optional<int> find (plan_position_t p) const;
     bool accepts (const Survey&, const Plant&, int except = -1) const;
     std::optional<int> sow (const Plant&);
+    cubic_meters_t required (Covering) const;
     Shade shadows (const Survey& site, int except = -1) const;
     void save (const Survey&, const fs::path& file) const;
     static Plan read (const Survey&, const fs::path& file);

@@ -1,4 +1,5 @@
 #include "plan.hh"
+#include "yard.hh"
 
 #include <algorithm>
 #include <array>
@@ -47,6 +48,25 @@ namespace moppe::garden {
       return "Strawberries";
     }
     return {};
+  }
+
+  std::string_view name (Covering c) {
+    switch (c) {
+    case Covering::straw:
+      return "Straw";
+    case Covering::leaves:
+      return "Leaves";
+    case Covering::none:
+      return "No mulch";
+    }
+    throw std::invalid_argument ("Unknown mulch");
+  }
+
+  bool Mulch::valid () const {
+    return present ()
+             ? (material == Covering::straw || material == Covering::leaves) &&
+                 thickness >= .01f * u::m && thickness <= .12f * u::m
+             : thickness == meters_t {};
   }
 
   Plant Plant::measured (const Survey& s, const Bed& b) {
@@ -98,7 +118,9 @@ namespace moppe::garden {
 
   bool Plant::fits (const Survey& site) const {
     using u::m;
-    if ((kind != Kind::bed && (existing || crop != Crop::soil)) ||
+    if (!mulch.valid () ||
+        (kind != Kind::bed &&
+         (existing || crop != Crop::soil || mulch.present ())) ||
         !std::isfinite (angle.numerical_value_in (u::deg)) ||
         !std::isfinite (meters_value (width + depth + height)) ||
         width < .2f * m || depth < .2f * m || height < .01f * m ||
@@ -252,23 +274,33 @@ namespace moppe::garden {
   }
 
   std::optional<int> Plan::sow (const Plant& p) {
-    if (p.kind != Kind::bed)
+    if (p.kind != Kind::bed || !p.mulch.valid ())
       return {};
+    const bool clear = p.crop == Crop::soil && !p.mulch.present ();
     for (int i = 0; i < int (items.size ()); ++i) {
       auto& b = items[i];
       if (b.kind != Kind::bed || b.at != p.at || b.existing != p.existing)
         continue;
-      if (p.existing && p.crop == Crop::soil) {
+      if (p.existing && clear) {
         items.erase (items.begin () + i);
         return {};
       }
       b.crop = p.crop;
+      b.mulch = p.mulch;
       return i;
     }
-    if (!p.existing || p.crop == Crop::soil)
+    if (!p.existing || clear)
       return {};
     items.push_back (p);
     return int (items.size ()) - 1;
+  }
+
+  cubic_meters_t Plan::required (Covering material) const {
+    cubic_meters_t total {};
+    for (const auto& a : items)
+      if (a.kind == Kind::bed && a.mulch.material == material)
+        total += a.mulch_volume ();
+    return total;
   }
 
   Shade Plan::shadows (const Survey& s, int except) const {
@@ -287,7 +319,10 @@ namespace moppe::garden {
     tmp += ".tmp";
     std::ofstream out (tmp);
     out.exceptions (std::ios::badbit | std::ios::failbit);
-    out << "GARDEN_PLAN 2\n"
+    // Remain readable by older versions until a layout uses mulch.
+    const bool covering = std::ranges::any_of (
+      items, [] (const Plant& p) { return p.mulch.present (); });
+    out << (covering ? "GARDEN_PLAN 3\n" : "GARDEN_PLAN 2\n")
         << std::setprecision (17) << s.east.numerical_value_in (u::m) << ' '
         << s.north.numerical_value_in (u::m) << '\n'
         << std::setprecision (9);
@@ -298,8 +333,11 @@ namespace moppe::garden {
           << ' ' << meters_value (z_of (p.at)) << ' ' << meters_value (p.width)
           << ' ' << meters_value (p.depth) << ' ' << meters_value (p.height)
           << ' ' << p.angle.numerical_value_in (u::deg) << ' '
-          << static_cast<int> (p.crop) << ' ' << p.existing << ' '
-          << std::quoted (p.label) << '\n';
+          << static_cast<int> (p.crop) << ' ' << p.existing << ' ';
+      if (covering)
+        out << static_cast<int> (p.mulch.material) << ' '
+            << meters_value (p.mulch.thickness) << ' ';
+      out << std::quoted (p.label) << '\n';
     }
     out.close ();
     fs::rename (tmp, file);
@@ -313,26 +351,43 @@ namespace moppe::garden {
     std::string header;
     std::getline (in, header);
     double e, n;
-    const bool v2 = header == "GARDEN_PLAN 2";
-    if ((!v2 && header != "GARDEN_PLAN 1") || !(in >> e >> n) ||
+    const bool covered = header == "GARDEN_PLAN 3";
+    const bool planted = header == "GARDEN_PLAN 2" || covered;
+    if ((!planted && header != "GARDEN_PLAN 1") || !(in >> e >> n) ||
         e != s.east.numerical_value_in (u::m) ||
         n != s.north.numerical_value_in (u::m))
       throw std::runtime_error ("Wrong plan or survey origin");
     while (in >> std::ws && !in.eof ()) {
-      int id, crop = 0;
+      int id, crop = 0, material = 0;
+      float thickness = 0.f;
       bool existing = false;
       float x, z, w, d, h, a;
       std::string label;
       if (!(in >> id >> x >> z >> w >> d >> h >> a) ||
-          (v2 && !(in >> crop >> existing)) || !(in >> std::quoted (label)) ||
-          crop < 0 || crop >= int (std::size (crops)) || id < 0 ||
+          (planted && !(in >> crop >> existing)) ||
+          (covered && !(in >> material >> thickness)) ||
+          !(in >> std::quoted (label)) || material < 0 ||
+          material >= int (std::size (coverings)) || crop < 0 ||
+          crop >= int (std::size (crops)) || id < 0 ||
           id >= int (std::size (kinds)))
         throw std::runtime_error ("Malformed plan");
-      Plant p { kinds[id], plan_position (x, z), w * u::m, d * u::m,
-                h * u::m,  a * u::deg,           label,    crops[crop],
-                existing };
+      Plant p { kinds[id], plan_position (x, z),
+                w * u::m,  d * u::m,
+                h * u::m,  a * u::deg,
+                label,     crops[crop],
+                existing,  { coverings[material], thickness * u::m } };
       if (!p.fits (s))
         throw std::runtime_error ("Plan falls outside survey parcel");
+      // Older plans contain heights relative to a shared export pivot.
+      // Use today's survey for the frame, retaining all planting choices.
+      if (p.existing)
+        if (auto actual = surveyed_bed (s, p.at)) {
+          auto corrected = Plant::measured (s, *actual);
+          corrected.crop = p.crop;
+          corrected.mulch = p.mulch;
+          corrected.label = p.label;
+          p = std::move (corrected);
+        }
       result.items.push_back (p);
     }
     if (in.bad ())

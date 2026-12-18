@@ -5,6 +5,7 @@
 #include <moppe/game/yard.hh>
 #include <moppe/mov/trunk_field.hh>
 
+#include <span>
 #include <vector>
 
 namespace moppe::game {
@@ -28,7 +29,10 @@ namespace moppe::game {
                const YardPlay&,
                plan_extent_t);
 
-    void build (const RigaSites& sites, const PlaceGround& land);
+    // A survey can supply the four independently levelled bed frames.
+    void build (const RigaSites& sites,
+                const PlaceGround& land,
+                std::span<const mov::SolidBox> beds = {});
     // Raised decks are boxes, never part of the ground height field.
     // Pick their top faces before the terrain beneath the pointer.
     std::optional<meters_t> hit (const RigaSites& sites,

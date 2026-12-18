@@ -37,10 +37,19 @@ Move the project folder as a unit.
   hedge, water butt, path or compost bin. A hover outlines the footprint.
   In the garden the character walks to a reachable edge before placing it.
   Escape cancels a walk or pending action.
-- Right-click the soil of a raised bed. Choose lettuce, carrots, tomatoes
-  or strawberries. On an existing bed only the crop changes. Choose
-  **Bare soil** to clear it. In the overhead plan the same actions take
-  effect immediately.
+- Right-click a raised bed to plant lettuce, carrots, tomatoes or
+  strawberries. **Bare soil** or **No crop** clears the crop. **Tend bed**
+  reopens the choices. In plan view the change takes effect immediately.
+- **Add mulch** offers straw and leaves at three depths. It shows the
+  material for this bed and the total for that material across the
+  layout. Click **Spread mulch** to walk over and apply it. Click its
+  entry again to adjust the depth or choose **No mulch**. This keeps
+  the crop. **Clear bed** clears both while keeping the surveyed boards.
+  Quantities use the soil surface inside the modelled boards, before
+  settling or allowing for gaps at stems. The [CSU Extension mulch
+  guide](https://extension.colostate.edu/resource/mulches-for-the-vegetable-garden/)
+  covers the effect of mulch materials on evaporation and temperature.
+  The depth buttons compare quantities and appearance only.
 - Move the date slider to see illustrative seedlings, flowering, fruit
   and empty beds at rest. The annual crop stays in your layout through
   winter. Click **Crops by month** above the slider or press `Shift+C`
@@ -50,7 +59,8 @@ Move the project folder as a unit.
   The original beds stay fixed. Backspace removes a selected proposal.
   `Q` undoes a change, `Y` redoes it. Changes save automatically to
   the open layout. A plan records the survey origin and keeps the
-  original positions when reopened.
+  original positions when reopened. Layouts with mulch use the
+  version 3 file format. Versions 1 and 2 still load with no mulch.
 - Gardener is the default. Press `7` to compare with the hiker, or run
   with `--avatar hiker`. This leaves the game character selection alone.
 
@@ -183,8 +193,9 @@ also click a fitting or press `F` for the nearest action.
 
 The water panel totals drops reaching the ground and the subset landing
 on bed soil. Point at a bed in plan view to see its litres and the
-equivalent depth spread evenly over the soil. One litre per square metre
-is one millimetre. These are simulated amounts for the current visit.
+equivalent depth spread over the bed footprint. One litre per square metre
+is one millimetre. Water darkens the bed surface in proportion to this
+reading. These are simulated amounts for the current visit.
 They follow the play clock, even when the sun animation is paused.
 They do not estimate moisture retention, rainfall or the real flow rate.
 Only the design is saved. The next visit begins with the supply off.

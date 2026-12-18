@@ -38,6 +38,12 @@ namespace moppe::garden {
       render::MeshPtr leaves, blossom, fruit;
     };
     std::vector<Canopy> m_local, m_plants;
+    struct Soil {
+      Bed bed;
+      render::MeshPtr mesh;
+      bool replaced = false;
+    };
+    std::vector<Soil> m_beds, m_planned_beds;
     render::MeshPtr m_objects, m_facade, m_routes;
     render::MeshPtr m_crops;
     unsigned m_crop_month = 0;
