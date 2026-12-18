@@ -4,7 +4,7 @@
 // The day: where the sun and moon stand at an hour of the clock, how far
 // the stars have turned, and the light they give.
 //
-// The world lies at about 60 degrees north on the autumn equinox, with
+// By default the world lies near 60° north on the autumn equinox, with
 // north along -Z and east along +X. That is not a free choice: it is the
 // one latitude at which the sun the game was always lit by -- south-east,
 // a little over twenty degrees up -- is an equinox morning sun, so the
@@ -13,6 +13,10 @@
 #include <moppe/color.hh>
 #include <moppe/game/game_clock.hh>
 #include <moppe/gfx/math.hh>
+
+#include <chrono>
+#include <optional>
+#include <string_view>
 
 namespace moppe::game {
   // The sky at one moment.
@@ -59,6 +63,10 @@ namespace moppe::game {
     // The latitude that makes the authored sun an equinox morning sun.
     Almanac ();
 
+    // For garden studies. Day zero is a Riga civil date (YYYY-MM-DD)
+    // and the clock is local wall time, independent of the host's zone.
+    static std::optional<Almanac> riga (std::string_view date);
+
     // The clock, in hours, at which the morning sun stands at the old
     // `sun_height`; a height the equinox sun never reaches gives noon or
     // midnight.
@@ -80,6 +88,7 @@ namespace moppe::game {
     void light (SkyReading& sky) const;
 
     radians_t m_latitude;
+    std::optional<std::chrono::sys_days> m_riga_start;
   };
 }
 

@@ -7,6 +7,64 @@
 using namespace moppe;
 using namespace moppe::game;
 
+MOPPE_TEST (riga_dates_follow_the_gregorian_calendar) {
+  for (auto date : { "",
+                     "0000-01-01",
+                     "2024-06-00",
+                     "2024-13-01",
+                     "2024-02-30",
+                     "2026-02-29",
+                     "2024-2-29",
+                     "20O6-09-10",
+                     "2024/03/01",
+                     "2026-04-04Z",
+                     "2026-04-1x" })
+    MOPPE_CHECK (!Almanac::riga (date));
+  const auto leap = Almanac::riga ("2024-02-29");
+  const auto march = Almanac::riga ("2024-03-01");
+  MOPPE_CHECK (leap && march);
+  const auto next = leap->at (clock_time (36));
+  MOPPE_CHECK (next.day == 1);
+  MOPPE_CHECK_NEAR (dot (direction_value (next.sun),
+                         direction_value (march->at (clock_time (12)).sun)),
+                    1.f,
+                    1.e-6f);
+}
+
+MOPPE_TEST (riga_sun_casts_a_northward_shadow_at_local_solar_noon) {
+  const auto june = Almanac::riga ("2026-06-21");
+  const auto december = Almanac::riga ("2026-12-21");
+  MOPPE_CHECK (june && december);
+  const auto summer = june->at (clock_time (13.42));
+  const auto winter = december->at (clock_time (12.36));
+  for (const auto& sky : { summer, winter }) {
+    const auto sun = direction_value (sky.sun);
+    MOPPE_CHECK_NEAR (sun[0], 0.f, .005f);
+    MOPPE_CHECK (sun[2] > .54f);
+    MOPPE_CHECK_NEAR (dot (sun, direction_value (sky.light)), 1.f, 1.e-5f);
+  }
+  // 56.5 and 9.6 degrees above the horizon.
+  MOPPE_CHECK_NEAR (direction_value (summer.sun)[1], .834f, .003f);
+  MOPPE_CHECK_NEAR (direction_value (winter.sun)[1], .167f, .003f);
+  MOPPE_CHECK (direction_value (june->at (clock_time (9)).sun)[0] > .6f);
+  MOPPE_CHECK (direction_value (june->at (clock_time (18)).sun)[0] < -.6f);
+  MOPPE_CHECK (direction_value (june->at (clock_time (21)).sun)[1] > .04f);
+  MOPPE_CHECK (direction_value (december->at (clock_time (17)).sun)[1] < 0.f);
+}
+
+MOPPE_TEST (riga_solar_noon_moves_with_the_latvian_clock) {
+  // At 13:00 local time the sun is west of south during standard time
+  // and east of south in summer. The March/October switch is on Sunday.
+  const auto east = [] (const char* start, double hour) {
+    return direction_value (
+      Almanac::riga (start)->at (clock_time (hour)).sun)[0];
+  };
+  MOPPE_CHECK (east ("2026-03-28", 13) < -.08f);
+  MOPPE_CHECK (east ("2026-03-28", 37) > .10f);
+  MOPPE_CHECK (east ("2026-10-24", 13) > .015f);
+  MOPPE_CHECK (east ("2026-10-24", 37) < -.17f);
+}
+
 MOPPE_TEST (the_day_passes_through_the_authored_sun) {
   // The sun the game was always lit by is this latitude's equinox sun at
   // a quarter past nine.

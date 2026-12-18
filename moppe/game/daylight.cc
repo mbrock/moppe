@@ -3,6 +3,7 @@
 #include <moppe/gfx/signal.hh>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 
 namespace moppe::game {
@@ -25,6 +26,54 @@ namespace moppe::game {
 
     radians_t elevation_for (proportion_t sun_height) {
       return (sun_height.numerical_value_in (one) - 0.5f) * art_pi;
+    }
+
+    // Latvia moves the clock forward at 03:00 on the last Sunday in
+    // March, back at 04:00 on the last Sunday in October. Each hour on
+    // the game's 24-hour dial is visited once, even on a changeover day.
+    hours_t riga_offset (std::chrono::sys_days date, hours_t hour) {
+      using namespace std::chrono;
+      const auto y = year_month_day (date).year ();
+      const sys_days spring = y / March / Sunday[last];
+      const sys_days autumn = y / October / Sunday[last];
+      const bool summer =
+        (date > spring || (date == spring && hour >= 3.f * si::hour)) &&
+        (date < autumn || (date == autumn && hour < 4.f * si::hour));
+      return (summer ? 3.f : 2.f) * si::hour;
+    }
+
+    struct SolarAngles {
+      radians_t hour_angle;
+      radians_t declination;
+    };
+
+    // NOAA's fractional-year approximation. The equation of time and
+    // the difference between civil and solar meridians both matter to
+    // which beds get afternoon sun. See docs/features.md for sources.
+    SolarAngles riga_angles (std::chrono::sys_days date, hours_t hour) {
+      using namespace std::chrono;
+      const auto y = year_month_day (date).year ();
+      const auto day = date - sys_days (y / January / 1);
+      const auto from_noon = (hour - noon) / whole_day;
+      const auto phase = day_tau * ((static_cast<float> (day.count ()) +
+                                     from_noon.numerical_value_in (one)) /
+                                    (y.is_leap () ? 366.f : 365.f));
+      const auto c1 = libm::cos (phase), s1 = libm::sin (phase);
+      const auto c2 = libm::cos (2 * phase), s2 = libm::sin (2 * phase);
+      const auto c3 = libm::cos (3 * phase), s3 = libm::sin (3 * phase);
+      const auto equation = 229.18f *
+                            (.000075f + .001868f * c1 - .032077f * s1 -
+                             .014615f * c2 - .040849f * s2) *
+                            si::minute;
+      const auto declination =
+        (.006918f - .399912f * c1 + .070257f * s1 - .006758f * c2 +
+         .000907f * s2 - .002697f * c3 + .001480f * s3) *
+        u::rad;
+      constexpr auto longitude = 24.11f * u::deg;
+      const auto solar = hour - riga_offset (date, hour) + hours_t (equation);
+      const auto rotation =
+        ((solar - noon) / whole_day).numerical_value_in (one) * day_tau;
+      return { rotation + radians_t (longitude), declination };
     }
   }
 
@@ -52,6 +101,27 @@ namespace moppe::game {
       : m_latitude (std::atan (libm::cos (authored_azimuth) /
                                libm::tan (elevation_for (authored_height))) *
                     u::rad) {}
+
+  std::optional<Almanac> Almanac::riga (std::string_view date) {
+    if (date.size () != 10 || date[4] != '-' || date[7] != '-')
+      return std::nullopt;
+    const auto number = [] (std::string_view part) {
+      unsigned value = 0;
+      const auto* end = part.data () + part.size ();
+      const auto [pos, error] = std::from_chars (part.data (), end, value);
+      return error == std::errc {} && pos == end ? value : 0u;
+    };
+    const auto y = number (date.substr (0, 4));
+    const auto m = number (date.substr (5, 2));
+    const auto d = number (date.substr (8));
+    const auto start = std::chrono::year (static_cast<int> (y)) / m / d;
+    if (!y || !start.ok ())
+      return std::nullopt;
+    Almanac result;
+    result.m_latitude = radians_t (56.95f * u::deg);
+    result.m_riga_start = std::chrono::sys_days (start);
+    return result;
+  }
 
   // A body at an hour angle (zero on the meridian, negative in the
   // morning) and declination: south is +Z, east +X.
@@ -170,9 +240,14 @@ namespace moppe::game {
                   (hours - day_hours * days).numerical_value_in (si::hour)) *
                 si::hour;
     sky.day = days;
-    const radians_t hour_angle =
-      ((sky.clock - noon) / whole_day).numerical_value_in (one) * day_tau;
-    sky.sun = body (hour_angle, radians_t {});
+    const auto [hour_angle, declination] =
+      m_riga_start
+        ? riga_angles (*m_riga_start + std::chrono::days (days), sky.clock)
+        : SolarAngles {
+            ((sky.clock - noon) / whole_day).numerical_value_in (one) * day_tau,
+            {}
+          };
+    sky.sun = body (hour_angle, declination);
     const radians_t elongation =
       first_elongation +
       elongation_per_day *

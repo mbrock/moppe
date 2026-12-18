@@ -458,7 +458,21 @@ build, test, and change the code; read this when working on a feature.
   shades and shadows the world, the stars turn about the pole, and the
   Milky Way shows in the dark hours. `MOPPE_DAY=<minutes>` is how long a
   day takes (48; `0` holds the sun still) and `MOPPE_CLOCK=<hours>` the
-  hour it starts at (`MOPPE_CLOCK=21.5` for night). 
+  hour it starts at (`MOPPE_CLOCK=21.5` for night).
+- **Riga sunlight**. Set `MOPPE_RIGA_DATE=2026-06-21` to use Riga local
+  time for the whole map. The date advances at midnight. Without a clock
+  setting the first day starts at 12:00. For a fixed view of the garden,
+  launch with `MOPPE_WALK=kalna MOPPE_WALK_START_ONLY=1 MOPPE_OPENING=none
+  MOPPE_RIGA_DATE=2026-06-21 MOPPE_CLOCK=13.42 MOPPE_DAY=0 MOPPE_WEATHER=clear`.
+  The house, fence, container and orchard cast shadows in the game's
+  north-up frame. The garden opens to the south and the sauna looks west
+  across the water. Buildings and tree crowns are estimates, the terrain
+  follows the game world and the foliage keeps its usual season.
+  The sun uses [NOAA's approximate solar position equations](https://gml.noaa.gov/grad/solcalc/solareqns.PDF)
+  for 56.95° N, 24.11° E and
+  [Latvia's current summer time rule](https://www.em.gov.lv/en/article/night-sunday-clocks-must-be-turned-back-one-hour).
+  Every game day has 24 clock hours, even on a clock change weekend.
+  The default equinox lighting returns when the date is unset.
 - Scripted walks for captures:
   `MOPPE_WALK=walk|run|jump|tour|turn|gait|forage|camp|haul|bump`
   starts on foot (even with `MOPPE_DEMO=forest`) and drives a deterministic

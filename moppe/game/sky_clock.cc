@@ -32,6 +32,18 @@ namespace moppe::game {
 
   SkyClock::SkyClock (proportion_t sun_height)
       : m_sun_height (sun_height), m_day (plan_day ()) {
+    if (const char* date = moppe::environment ("MOPPE_RIGA_DATE")) {
+      if (auto local = Almanac::riga (date)) {
+        m_almanac = *local;
+        if (!m_day.first_hour)
+          m_day.first_hour = 12.f * si::hour;
+        m_day.turning = true;
+        std::cerr << "moppe: Riga sunlight from " << date << " local time\n";
+      } else {
+        std::cerr << "moppe: invalid MOPPE_RIGA_DATE, expected YYYY-MM-DD"
+                     " (using equinox)\n";
+      }
+    }
     m_sky = m_almanac.held (m_sun_height);
     if (const char* name = moppe::environment ("MOPPE_WEATHER");
         name && std::string_view (name) != "changing") {
