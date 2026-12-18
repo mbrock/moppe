@@ -25,7 +25,6 @@ namespace moppe::nhal::world {
     constexpr std::uint32_t cache_atlas_width = 1024;
     constexpr std::uint32_t cache_atlas_height = 2560;
     constexpr std::uint32_t terrain_gi_size = 1024;
-    constexpr int ribbon_rows = 33, ribbon_columns = 53;
 
     // A row carries the sample origin and the translation of this
     // periodic copy. Only a full batch or the end of a run submits a
@@ -258,8 +257,9 @@ namespace moppe::nhal::world {
         std::tie (strip.indices, strip.count) =
           strips (grid.row (), grid.row (), "terrain strips");
       }
-      std::tie (m_ribbon_indices, m_ribbon_index_count) =
-        strips (ribbon_rows, ribbon_columns, "road ribbon strips");
+      for (auto* grid : { &m_roads, &m_paths, &m_short_paths })
+        std::tie (grid->indices, grid->index_count) =
+          strips (grid->rows, grid->columns, "road ribbon strips");
     }
     m_have = true;
     m_gi_dirty = true;
@@ -985,7 +985,8 @@ namespace moppe::nhal::world {
     }
     const std::uint32_t stamp = m_ribbon_stamp;
     const core::PlanFrustum view (m_frame.scene_view_proj_rel ());
-    m_ribbon_instances.clear ();
+    for (auto* grid : { &m_roads, &m_paths, &m_short_paths })
+      grid->instances.clear ();
     const auto add = [&] (std::uint32_t s, meters_t range, unsigned kind) {
       const auto& [ax, az, bx, bz] = m_road_segments[stride * s];
       const meters_t mx = 0.5f * (ax + bx) * u::m;
@@ -1015,9 +1016,15 @@ namespace moppe::nhal::world {
       if (view.admits (dx,
                        dz,
                        0.5f * std::abs (bx - ax) * u::m + pad,
-                       0.5f * std::abs (bz - az) * u::m + pad))
-        m_ribbon_instances.push_back (
+                       0.5f * std::abs (bz - az) * u::m + pad)) {
+        // Use the surveyed length, never the moving eye. On short
+        // hikes a sample every 40 cm already follows the bank closely.
+        auto& grid = kind != 1 && kind != 5 ? m_roads
+                     : half <= 3.2f * u::m  ? m_short_paths
+                                            : m_paths;
+        grid.instances.push_back (
           { float (s), meters_value (ox), meters_value (oz), float (kind) });
+      }
     };
     for (const auto s : m_deck_segments) {
       const auto finish =
@@ -1048,26 +1055,29 @@ namespace moppe::nhal::world {
         }
       }
     }
-    if (m_ribbon_instances.empty ())
+    if (m_roads.instances.empty () && m_paths.instances.empty () &&
+        m_short_paths.instances.empty ())
       return;
     device.set_pipeline (m_ribbon);
     if (use_terrain_cache ())
       bind_ground_cached (stand, water);
     else
       bind_ground (stand, water);
-    shaders::road_ribbon::Ribbon ribbon {};
-    ribbon.grid = { float (ribbon_rows),
-                    float (ribbon_columns),
-                    m_road_setup.half_width + m_road_setup.shoulder,
-                    0 };
-    device.set_uniforms (2, ribbon);
-    device.set_buffer (6,
-                       device.upload (std::span<const std::array<float, 4>> (
-                         m_ribbon_instances)));
-    device.draw_indexed (m_ribbon_indices,
-                         IndexType::uint32,
-                         m_ribbon_index_count,
-                         std::uint32_t (m_ribbon_instances.size ()));
+    for (const auto* grid : { &m_roads, &m_paths, &m_short_paths }) {
+      if (grid->instances.empty ())
+        continue;
+      shaders::road_ribbon::Ribbon ribbon {};
+      ribbon.grid = { float (grid->rows),
+                      float (grid->columns),
+                      m_road_setup.half_width + m_road_setup.shoulder,
+                      0 };
+      device.set_uniforms (2, ribbon);
+      device.set_buffer (6, device.upload (std::span (grid->instances)));
+      device.draw_indexed (grid->indices,
+                           IndexType::uint32,
+                           grid->index_count,
+                           std::uint32_t (grid->instances.size ()));
+    }
   }
 
   void TerrainPass::draw_canopy_grid (

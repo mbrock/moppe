@@ -231,15 +231,22 @@ namespace moppe::nhal::world {
     render::Renderer::RoadSetup m_road_setup {};
     Buffer m_road_rows, m_road_index, m_no_roads;
     // The segments' rows and bucket index on the CPU too, to gather only
-    // those near the camera for one instanced road-ribbon draw.
+    // those near the camera for the instanced road-ribbon draws.
     std::vector<std::array<float, 4>> m_road_segments;
     std::vector<std::uint32_t> m_road_buckets;
     std::vector<std::uint32_t> m_deck_segments;
     std::vector<std::uint32_t> m_ribbon_seen;
     std::uint32_t m_ribbon_stamp = 0;
-    std::vector<std::array<float, 4>> m_ribbon_instances;
-    Buffer m_ribbon_indices;
-    std::uint32_t m_ribbon_index_count = 0;
+    struct RibbonGrid {
+      int rows, columns;
+      std::vector<std::array<float, 4>> instances {};
+      Buffer indices {};
+      std::uint32_t index_count = 0;
+    };
+    // A trail tread is much narrower than a carriageway. Keep the six
+    // bank intervals on each side, and identical end rows across all
+    // trails so a change of longitudinal resolution cannot split a join.
+    RibbonGrid m_roads { 33, 53 }, m_paths { 33, 29 }, m_short_paths { 17, 29 };
   };
 }
 
