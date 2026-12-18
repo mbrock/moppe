@@ -18,6 +18,7 @@
 #include <moppe/profile.hh>
 
 #include <array>
+#include <cstdio>
 #include <functional>
 #include <iostream>
 #include <mach/mach.h>
@@ -975,6 +976,21 @@ namespace moppe::nhal {
         if (m_drawable) {
           [m_queue signalDrawable:m_drawable];
           [m_drawable present];
+        }
+        // Drain presentation reports on the host. A callback printing
+        // into the middle of a pass summary would corrupt the trace.
+        // Query halfway back through the 32-entry observation ring.
+        static const bool trace_frames = [] {
+          const auto* v = environment ("MOPPE_NHAL_TIMINGS");
+          return v && std::string_view (v) == "frames";
+        }();
+        if (trace_frames && m_drawable && m_serial > 16) {
+          const auto at = m_presentation->observed (m_serial - 16);
+          std::fprintf (stderr,
+                        "moppe: Metal frame %llu presented %llu %lld us\n",
+                        m_serial,
+                        m_serial - 16,
+                        at ? static_cast<long long> (*at * 1.0e6) : 0LL);
         }
         m_drawable = nil;
         m_commands = nil;

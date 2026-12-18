@@ -36,7 +36,10 @@ scene and 1920×1080 drawable. The simulation advances 1/60 s per drawn
 frame. The walk begins at map coordinates (9539.3, 1985.7), heading 180°.
 
 `game.log` records GPU pass timings in 120-frame blocks after world ready.
-`timings.json` averages reports two through six (600 frames). Use the
+`timings.json` averages reports two through six by default (600 frames).
+Use `--frames 3600` for one minute at 60 Hz. The count must be a positive
+multiple of 120. An extra block at the start warms up the scene and one
+at the end drains delayed GPU timings and display callbacks. Use the
 ordinary run for total GPU pass time. The breakdown run starts separate
 encoders for terrain, tree tiers, undergrowth and water, which changes
 tile load/store and hidden-surface removal. The capture run records one
@@ -100,22 +103,26 @@ counts complete frames with more than 16⅔ ms of active GPU work and
 These numbers exclude CPU stalls, presentation and idle gaps. Do not
 infer a displayed frame rate from them.
 
-The tool sets `MOPPE_NHAL_TIMINGS=frames` to timestamp each submitted
-frame on the steady clock. The `submission` section reports throughput,
-median and p95 spacing, and intervals over 20 ms across the same 600
-frames. A fixed simulation step can hide a missed refresh. On a 60 Hz
-display those misses often show up here as 33 ms gaps. This measures
-the game handing frames to the GPU, including time spent waiting for
-drawables. It cannot tell when the panel actually scanned them out.
-Use a plain run for cadence. Instruments adds overhead and `--capture`
-omits cadence because the capture itself stalls submission.
+The tool sets `MOPPE_NHAL_TIMINGS=frames` to measure two clocks. Each
+reports throughput, median, p95, p99 and maximum frame spacing, and
+the number of gaps over 20 ms. Use a plain run for cadence. Instruments
+adds overhead and `--capture` omits cadence because it stalls submission.
 
-For runs without a capture, `scene_frames` counts all 600 submissions by
+- `submission` measures when the game hands frames to the GPU on the
+  host's steady clock. This includes time spent waiting for drawables.
+- `presentation` measures when Metal reports the drawable appeared on
+  screen (`presentedTime`). The host reads the clock's observation ring
+  16 submissions later and the tool matches by serial, including the
+  boundary just before the first timed frame. A missing or non-increasing
+  timestamp is reported instead of computing a rate from predictions.
+  At 60 Hz, a 33.33 ms interval means a frame held for two refreshes.
+
+For runs without a capture, `scene_frames` counts all timed submissions by
 scene size and `resolve_frames` counts them by reconstruction method.
 A fixed run fails if the input size changes during measurement.
 `mean_scene_pixels` is the frame-weighted mean of width × height. Use
 it for adaptive comparisons. A controller can change step several times
-between the five readings in `scene_sizes`. The timing arithmetic can
+between readings in `scene_sizes`. The timing arithmetic can
 be checked on any platform with `python3 tools/metal_scene_test.py`.
 
 #### December 18, 2026 · fixed scene sizes and adaptive play

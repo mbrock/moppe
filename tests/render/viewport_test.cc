@@ -212,3 +212,16 @@ MOPPE_TEST (viewport_and_nhal_arena_table_clock_guard_edge_cases) {
   const auto pred = clock.predict (2, 1.0);
   MOPPE_CHECK (!pred.predicted && pred.refresh_seconds == 0.0);
 }
+
+MOPPE_TEST (presentation_observations_distinguish_holes_from_predictions) {
+  moppe::nhal::PresentationClock clock;
+  MOPPE_CHECK (!clock.observed (1));
+  for (std::uint64_t i = 1; i <= 50; ++i)
+    if (i != 35)
+      clock.presented (i, double (i) / 60);
+  MOPPE_CHECK (!clock.observed (1));
+  MOPPE_CHECK (clock.observed (34) == 34.0 / 60);
+  MOPPE_CHECK (!clock.observed (35));
+  MOPPE_CHECK (clock.observed (50) == 50.0 / 60);
+  MOPPE_CHECK (!clock.observed (51));
+}

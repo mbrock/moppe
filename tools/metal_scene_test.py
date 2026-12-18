@@ -4,7 +4,9 @@ import unittest
 
 
 tool = Path(__file__).with_name("metal-scene")
-report = runpy.run_path(str(tool))["submission_report"]
+functions = runpy.run_path(str(tool))
+report = functions["submission_report"]
+presentations = functions["presentation_report"]
 
 
 class MetalSceneTest(unittest.TestCase):
@@ -23,6 +25,35 @@ class MetalSceneTest(unittest.TestCase):
         self.assertEqual(cadence["median_ms"], 16)
         self.assertEqual(cadence["p95_ms"], 32)
         self.assertEqual(cadence["over_20ms_frames"], 60)
+
+    def test_long_ride_includes_late_misses_and_requires_every_frame(self):
+        samples = [(i * 16667, "1152x694", "shader") for i in range(1781)]
+        for _ in range(20):
+            samples.append((samples[-1][0] + 33333, "1152x694", "shader"))
+        result = report(samples, adaptive=False, frames=1800)
+        self.assertEqual(result["scene_frames"], {"1152x694": 1800})
+        cadence = result["submission"]
+        self.assertEqual(cadence["frames"], 1800)
+        self.assertEqual(cadence["p95_ms"], 16.667)
+        self.assertEqual(cadence["p99_ms"], 33.333)
+        self.assertEqual(cadence["max_ms"], 33.333)
+        self.assertEqual(cadence["over_20ms_frames"], 20)
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            report(samples[:-1], adaptive=False, frames=1800)
+
+    def test_presentation_is_matched_by_serial_including_the_start(self):
+        seen = {18: 99999, 17: 66666, 16: 50000, 15: 33333, 14: 0}
+        cadence = presentations([15, 16, 17, 18], seen)
+        self.assertEqual(cadence["frames"], 3)
+        self.assertEqual(cadence["over_20ms_frames"], 1)
+        self.assertEqual(cadence["max_ms"], 33.333)
+        self.assertAlmostEqual(cadence["fps"], 3000000 / 66666)
+        self.assertEqual(presentations([14, 15, 16], seen),
+                         {"missing_timestamps": 1})
+        self.assertEqual(presentations([17, 18, 19], seen),
+                         {"missing_timestamps": 1})
+        with self.assertRaisesRegex(ValueError, "non-consecutive"):
+            presentations([15, 17, 18], seen)
 
     def test_counts_changes_inside_the_reporting_window(self):
         samples = [(t * 16000, "880x530", "shader") for t in range(601)]

@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 
 namespace moppe::nhal {
   // Seconds on std::chrono::steady_clock, the host's clock.
@@ -38,6 +39,20 @@ namespace moppe::nhal {
       m_seen[m_next] = { serial, seconds };
       m_next = (m_next + 1) % size;
       m_count = std::min (m_count + 1, size);
+    }
+
+    // A measurement, never a prediction. A skipped drawable, a late
+    // notification or an expired sample leaves a hole in the trace.
+    std::optional<double> observed (std::uint64_t serial) const {
+      const std::lock_guard lock (m_mutex);
+      for (std::size_t i = 0; i < m_count; ++i) {
+        const auto& sample = m_seen[(m_next + size - 1 - i) % size];
+        if (sample.serial == serial)
+          return sample.seconds;
+        if (sample.serial < serial)
+          break;
+      }
+      return {};
     }
 
     // The display's refresh period, when the platform states it.
