@@ -3,6 +3,14 @@
 #include "survey.hh"
 
 namespace moppe::garden {
+  struct Transect {
+    plan_position_t from, to;
+    proportion_t station = .5f * proportion[one];
+    plan_position_t marker () const {
+      return from + (to - from) * station.numerical_value_in (one);
+    }
+  };
+
   // Elevations here include the survey datum. The ruler follows bare ground,
   // independently of the crops, board tops and other objects under the cursor.
   struct Section {

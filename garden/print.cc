@@ -926,11 +926,140 @@ namespace moppe::garden {
         }
       }
 
-      void compose () {
+      void level_page (const Transect& line) {
+        const auto cut = garden::section (s, line.from, line.to);
+        const auto marker = line.marker ();
+        const auto f = line.station.numerical_value_in (one);
+        const auto height = [&] (auto at) {
+          return meters_value (s.level (at) + s.datum);
+        };
+        heading ("Ground profile");
+        frame ();
+        grid (false);
+        for (const auto& c : contours (s))
+          book.line (plot.at (c.a),
+                     plot.at (c.b),
+                     c.major ? 0x557c79 : 0xb7cabf,
+                     c.major ? .33f : .22f);
+        fabric (true);
+        symbols (true);
+
+        book.clip (plot.left, plot.top, plot.width, plot.height);
+        auto a = plot.at (line.from), b = plot.at (line.to);
+        book.line (a, b, white, 1.65f);
+        book.line (a, b, ink, .72f);
+        for (int j = 1; j < 4; ++j) {
+          auto v = plot.at (line.from + (line.to - line.from) * (j * .25f));
+          book.circle (v, 1.38f, white, ink, .47f);
+        }
+        Pins pins { book, { plot.at (marker) } };
+        pins.mark (a, "A", copper, true);
+        pins.mark (b, "B", blue, true);
+        book.circle (plot.at (marker), 2.2f, ink, white, .7f);
+        book.circle (plot.at (marker), 1.04f, 0xf2bc59);
+        book.unclip ();
+        scale_bar ();
+        auto metric = [&] (float y, std::string_view name, std::string text) {
+          book.text (214, y, name, 3.8f, quiet);
+          book.text (286, y, text, 4.14f, ink, true, right, 39);
+        };
+        section (72, "From A to B");
+        metric (89, "Horizontal", fmt ("%.2f m", meters_value (cut.run)));
+        metric (97, "Over ground", fmt ("%.2f m", meters_value (cut.surface)));
+        metric (105,
+                cut.rise < meters_t {} ? "Fall" : "Rise",
+                fmt ("%.2f m", std::abs (meters_value (cut.rise))));
+        metric (113,
+                "Mean grade",
+                fmt ("%+.1f%%", 100.f * cut.slope.numerical_value_in (one)));
+
+        section (124, "Ground height   /   m LAS");
+        auto low = meters_value (cut.low), high = meters_value (cut.high);
+        book.box (214, 139, 72, 41, faint);
+        auto y = [&] (float h) {
+          return 159.5f -
+                 (h - (high + low) * .5f) * 34 / std::max (.25f, high - low);
+        };
+        for (int j = 1; j < 4; ++j)
+          book.line (
+            { 214 + 18.f * j, 139 }, { 214 + 18.f * j, 180 }, fog, .25f);
+        std::vector<Point> graph;
+        for (auto v : cut.points)
+          graph.push_back ({ 214 + 72 * scalar_value (v.offset / cut.run),
+                             y (meters_value (v.elevation)) });
+        book.path (graph, green, .72f);
+        book.circle (graph.front (), 1.14f, copper, white, .28f);
+        book.circle (graph.back (), 1.14f, blue, white, .28f);
+        book.line (
+          { 214 + 72 * f, 139 }, { 214 + 72 * f, 180 }, ink, .27f, .65f);
+        book.circle (
+          { 214 + 72 * f, y (height (marker)) }, 1.6f, ink, white, .37f);
+        book.text (
+          214, 186, fmt ("A    %.2f", height (line.from)), 3.9f, copper, true);
+        book.text (286,
+                   186,
+                   fmt ("B    %.2f", height (line.to)),
+                   3.9f,
+                   blue,
+                   true,
+                   right);
+        book.text (
+          214, 194, "Vertical scale expanded to show relief.", 3.57f, quiet);
+        metric (205, "Low to high", fmt ("%.2f to %.2f m", low, high));
+        section (215, "Stations along the line");
+        book.text (214, 231, "From A", 3.7f, quiet, true);
+        book.text (286, 231, "Elevation", 3.7f, quiet, true, right);
+        for (int i = 0; i <= 4; ++i) {
+          float u = i * .25f, v = 240.f + 8.3f * i;
+          auto at = line.from + (line.to - line.from) * u;
+          book.text (
+            214, v, fmt ("%.2f m", meters_value (cut.run) * u), 3.94f, dark);
+          book.text (
+            286, v, fmt ("%.2f m", height (at)), 3.94f, dark, true, right);
+          book.line ({ 214, v + 2.55f }, { 286, v + 2.55f }, fog, .19f);
+        }
+        book.box (214, 280, 72, 18.3f, ink);
+        book.text (217, 286, "MARKER", 3.4f, white, true);
+        book.text (217,
+                   294,
+                   fmt ("%.2f m", meters_value (cut.run) * f),
+                   4.4f,
+                   white,
+                   true);
+        book.text (
+          283, 294, fmt ("%.2f m", height (marker)), 4.4f, white, true, right);
+        section (308, "Find the line   /   LKS-92 TM");
+        auto location = [&] (std::string prefix, plan_position_t q, float v) {
+          const auto east = (s.east + x_of (q)).numerical_value_in (m);
+          const auto north = (s.north - z_of (q)).numerical_value_in (m);
+          book.text (214, v, prefix, 3.7f, ink, true);
+          book.text (286,
+                     v,
+                     fmt ("E %.2f    N %.2f", east, north),
+                     3.74f,
+                     dark,
+                     false,
+                     right,
+                     61);
+        };
+        location ("A", line.from, 324);
+        location ("Mark", marker, 332);
+        location ("B", line.to, 340);
+        section (351, "Reading the plan");
+        book.text (214, 367, "Fine contours every 25 cm.", 3.68f, dark);
+        book.text (214, 374, "Dark lines every 50 cm.", 3.68f, dark);
+        book.text (214, 384, "The section follows bare ground.", 3.68f, quiet);
+        book.text (
+          214, 391, "Check small changes in level on site.", 3.68f, quiet);
+      }
+
+      void compose (std::optional<Transect> ruler) {
         plot.project (book, s);
         site_page ();
         sun_page ();
         schedule ();
+        if (ruler)
+          level_page (*ruler);
       }
     };
   }
@@ -943,12 +1072,18 @@ namespace moppe::garden {
                            const std::string& title,
                            const fs::path& directory,
                            const fs::path& fonts,
-                           std::optional<plan_position_t> pin) {
+                           std::optional<plan_position_t> pin,
+                           std::optional<Transect> ruler) {
     if (title.empty () || title.find_first_of ("/\\\n\r") != std::string::npos)
       throw std::invalid_argument ("Invalid layout name for printing");
     pdf::Book book (fonts);
+    if (ruler) {
+      if (length (ruler->to - ruler->from) < .01f * u::m)
+        throw std::invalid_argument ("Choose two distinct points");
+      pin = ruler->marker ();
+    }
     Drawing drawing (site, world, plan, title, date, visible, book, pin);
-    drawing.compose ();
+    drawing.compose (ruler);
     fs::create_directories (directory);
     const auto stem = title + " - " + iso (date);
     PrintFiles files;

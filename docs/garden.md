@@ -106,7 +106,11 @@ from the gate. The B numbers identify unplanted existing beds.
 Longer lists continue onto additional pages.
 
 Pin a point with **Inspect sun** before printing to choose the reference
-for sunlight and water access. Otherwise the first original bed is used.
+for sunlight and water access. With a pinned ground profile, the white
+marker is the reference if it lies in the parcel. The first original bed
+is the fallback. The pinned ruler adds a sheet with the section, the
+contour map and coordinates for A, B and the marker. Without a pinned
+ruler the profile sheet is omitted.
 The print preserves the selected date and leaf setting. It includes
 buildings and the complete active layout even when temporarily hidden.
 The hose circles show straight-line limits. Walking distances include
@@ -161,6 +165,9 @@ LAS-2000.5 and LKS-92 TM coordinates in metres. The ruler samples where
 the line crosses the survey mesh, including each cell's diagonal. The
 extra decimal places keep adjacent points distinct for plotting.
 They do not indicate survey accuracy. Escape clears the measurement.
+For a reproducible printed section add `--section 0 -30 0 30` to the PDF
+command. These are local east and south coordinates of A and B in metres.
+The marker starts halfway along the section.
 
 ## Sow a lawn or flower strip
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "levels.hh"
 #include "plan.hh"
 
 namespace moppe::garden {
@@ -17,5 +18,6 @@ namespace moppe::garden {
                            const std::string& title,
                            const fs::path& directory,
                            const fs::path& fonts,
-                           std::optional<plan_position_t> pin = {});
+                           std::optional<plan_position_t> pin = {},
+                           std::optional<Transect> ruler = {});
 }

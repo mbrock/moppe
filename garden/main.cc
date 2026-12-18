@@ -36,6 +36,7 @@ namespace moppe::garden {
       std::optional<bool> foliage;
       int frames = 18, fps = 30;
       std::optional<plan_position_t> centre, inspect;
+      std::optional<Transect> ruler;
       std::optional<meters_t> range;
       std::optional<degrees_t> heading, turn, pitch;
     };
@@ -46,6 +47,7 @@ namespace moppe::garden {
              "[--layer terrain|aerial|drone|sun|routes]\n  [--centre EAST "
              "SOUTH] "
              "[--range M] [--heading DEG] [--pitch DEG] [--probe EAST SOUTH]\n"
+             "  [--section EAST_A SOUTH_A EAST_B SOUTH_B]\n"
              "  [--no-hud] [--no-labels] [--hide-trees] [--bare|--leaf] "
              "[--size 1280x800]\n  [--screenshot FILE|--video FILE] "
              "[--frames N] [--fps N] [--audio FILE.wav]\n"
@@ -135,6 +137,11 @@ namespace moppe::garden {
           auto east = number ();
           (arg == "--centre" ? result.centre : result.inspect) =
             plan_position (east, number ());
+        } else if (arg == "--section") {
+          const auto east = number (), south = number ();
+          const auto x = number (), z = number ();
+          result.ruler =
+            Transect { plan_position (east, south), plan_position (x, z) };
         } else if (arg == "--hide-trees")
           result.hide = true;
         else if (arg == "--no-hud")
@@ -159,7 +166,8 @@ namespace moppe::garden {
         if (!ec && fs::is_regular_file (base / "site" / "survey.txt", ec))
           result.directory = base / "site";
       }
-      if ((!result.audio.empty () &&
+      if ((result.ruler && result.inspect) ||
+          (!result.audio.empty () &&
            (result.video.empty () || result.video == result.audio)) ||
           result.directory.empty () || result.frames < 1 || result.fps < 1 ||
           result.fps > 120 || (result.range && *result.range <= 0.f * u::m))
@@ -201,7 +209,8 @@ namespace moppe::garden {
                                  Layouts (o.plan).title (),
                                  o.paper,
                                  printing_fonts (),
-                                 o.inspect);
+                                 o.inspect,
+                                 o.ruler);
         std::cout << out.a3 << '\n' << out.a4 << '\n';
         return;
       }
@@ -270,6 +279,11 @@ namespace moppe::garden {
         m_view.visibility.foliage = *o.foliage;
       if (o.inspect) {
         m_inspect.at = o.inspect;
+        m_inspect.pinned = true;
+      }
+      if (o.ruler) {
+        m_inspect.start = o.ruler->from;
+        m_inspect.at = o.ruler->to;
         m_inspect.pinned = true;
       }
     }
@@ -885,6 +899,8 @@ namespace moppe::garden {
           }
         if (m_layouts.unsaved ())
           menu.error = "Changes are in memory. Save a copy before switching.";
+        else if (m_inspect.measurement ())
+          menu.notice = "PDFs include the pinned ground profile.";
         return;
       case A::layout_print:
         if (!m_print.valid ()) {
@@ -900,9 +916,10 @@ namespace moppe::garden {
              title = m_layouts.title (),
              out = m_layouts.print_folder (),
              fonts = printing_fonts (),
+             ruler = m_inspect.measurement (),
              pin = m_inspect.pinned ? m_inspect.at : std::nullopt] {
               return print_design (
-                s, world, layout, date, visible, title, out, fonts, pin);
+                s, world, layout, date, visible, title, out, fonts, pin, ruler);
             });
         }
         return;
@@ -2071,6 +2088,13 @@ int main (int argc, char** argv) {
     platform::Config window;
     auto options = parse (argc, argv, window);
     auto site = Survey::load (options.directory);
+    if (auto t = options.ruler) {
+      if (!site.ground.back ().sample (t->from) ||
+          !site.ground.back ().sample (t->to) ||
+          length (t->to - t->from) < .01f * moppe::u::m)
+        throw std::invalid_argument (
+          "Choose two distinct points inside the survey");
+    }
     if (options.audit || !options.paper.empty ()) {
       audit (site, options);
       return 0;

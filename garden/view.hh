@@ -1,6 +1,7 @@
 #pragma once
 
 #include "access.hh"
+#include "levels.hh"
 
 #include <moppe/render/renderer.hh>
 
@@ -60,10 +61,15 @@ namespace moppe::garden {
     bool ruling () const {
       return measuring || start.has_value ();
     }
-    std::optional<plan_position_t> section_point () const {
+    std::optional<Transect> measurement () const {
       if (!start || !at || !pinned)
         return {};
-      return *start + (*at - *start) * station.numerical_value_in (one);
+      return Transect { *start, *at, station };
+    }
+    std::optional<plan_position_t> section_point () const {
+      if (auto t = measurement ())
+        return t->marker ();
+      return {};
     }
     bool studying = false;
     std::optional<LightStudy> light;

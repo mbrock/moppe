@@ -1086,6 +1086,43 @@ namespace moppe::garden {
       }
     }
 
+    MOPPE_TEST (garden_pinning_the_ruler_adds_one_printed_profile) {
+      auto s = fixture ();
+      Shade world;
+      yard (s, world, nullptr);
+      world.index ();
+      ScratchLayouts dir;
+      Inspect i;
+      i.start = plan_position (0, -16);
+      i.at = plan_position (0, 16);
+      i.station = .25f * proportion[one];
+      MOPPE_CHECK (!i.measurement () && !i.section_point ());
+      i.pinned = true;
+      MOPPE_CHECK (i.section_point () == plan_position (0, -8));
+      const auto fonts = fs::path (MOPPE_TEST_SOURCE_DIR) / "fonts";
+      auto print = [&] (std::optional<Transect> line) {
+        auto result = print_design (s,
+                                    world,
+                                    {},
+                                    date_from ("2026-06-21"),
+                                    {},
+                                    "Profile",
+                                    dir.directory,
+                                    fonts,
+                                    {},
+                                    line);
+        for (auto file : { result.a3, result.a4 }) {
+          std::ifstream in (file, std::ios::binary);
+          std::string bytes { std::istreambuf_iterator<char> (in), {} };
+          MOPPE_CHECK (
+            bytes.find (line ? "/Count 5 /Kids" : "/Count 4 /Kids") !=
+            std::string::npos);
+        }
+      };
+      print ({});
+      print (i.measurement ());
+    }
+
     MOPPE_TEST (garden_layouts_resume_copy_swap_and_keep_histories) {
       auto s = fixture ();
       ScratchLayouts test;
