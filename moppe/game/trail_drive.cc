@@ -595,7 +595,7 @@ namespace moppe::game {
   }
 
   void RidePull::press (points_t px, points_t py) {
-    *this = { .held = true, .x = px, .y = py };
+    *this = { .held = true, .x = px, .y = py, .aim_x = px, .aim_y = py };
   }
 
   void RidePull::release () {
@@ -610,6 +610,12 @@ namespace moppe::game {
     if (!dragging &&
         ((!road && age >= .19f * u::s) || hypot (x - px, y - py) > 7.f * u::pt))
       dragging = true;
+    // Ease the ray rather than averaging two ground hits: at a skyline
+    // those hits can be kilometres apart. Release pins the raw cursor.
+    constexpr auto response = 12.f / u::s;
+    const auto blend = smoothing_alpha (response, dt).numerical_value_in (one);
+    aim_x += (px - aim_x) * blend;
+    aim_y += (py - aim_y) * blend;
   }
 
   std::optional<speed_t> traffic_limit (std::span<const MachineBody> others,

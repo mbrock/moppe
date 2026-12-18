@@ -301,6 +301,9 @@ MOPPE_TEST (a_held_road_click_only_changes_its_mind_on_a_real_drag) {
   MOPPE_CHECK (!pull.dragging);
   pull.update (p + 9.f * u::pt, p, true, .01f * u::s);
   MOPPE_CHECK (pull.dragging);
+  MOPPE_CHECK (pull.aim_x > p && pull.aim_x < p + 9.f * u::pt);
+  pull.update (p + 9.f * u::pt, p, true, .4f * u::s);
+  MOPPE_CHECK (pull.aim_x > p + 8.f * u::pt && pull.aim_y == p);
   pull.release ();
   MOPPE_CHECK (!pull.held && !pull.dragging);
   pull.press (p, p);
@@ -540,6 +543,37 @@ MOPPE_TEST (a_jeep_facing_away_lines_up_before_joining_the_road) {
   MOPPE_CHECK (stop && stop->pace == speed_t {} && parking.manoeuvring ());
   MOPPE_CHECK (!parking.advance (Machine::jeep, entry, {}, true));
   MOPPE_CHECK (!parking.manoeuvring ());
+}
+
+MOPPE_TEST (a_sidehill_prefers_the_contour_then_the_fall_line) {
+  using namespace moppe::tests::ride;
+  const auto route = [&] (plan_position_t end, bool trail) {
+    RoadNetwork roads;
+    if (trail) {
+      roads.roads = { lane ({ place (0, 3), place (40, 3) }) };
+      roads.roads.front ().kind = Road::Kind::Footpath;
+    }
+    const auto hill = [trail] (plan_position_t p) {
+      return at_height (p, trail ? meters_t {} : z_of (p) * .32f);
+    };
+    return LocalRoute::terrain_line (hill (place (0, 0)),
+                                     hill (end),
+                                     hill,
+                                     RoadSurface (roads, period),
+                                     [] (position_t, position_t b) {
+                                       return z_of (b) < 23.f * u::m ||
+                                              x_of (b) > 1.f * u::m;
+                                     },
+                                     {});
+  };
+  MOPPE_CHECK (route (place (40, 0), false).empty ());
+  MOPPE_CHECK (route (place (0, 40), false).empty ());
+  const auto across = route (place (24, 24), false);
+  MOPPE_CHECK (across.size () == 2);
+  const auto bend = plan (across.back ());
+  MOPPE_CHECK (abs (z_of (bend)) < .1f * u::m);
+  const auto trail = route (place (40, 0), true);
+  MOPPE_CHECK (trail.size () == 3 && z_of (trail.back ()) == 3.f * u::m);
 }
 
 MOPPE_TEST (detours_share_work_between_ticks_and_every_chord_is_clear) {

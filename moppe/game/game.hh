@@ -634,7 +634,7 @@ namespace moppe {
       void move_pointer (points_t x, points_t y, points_t dx, points_t dy);
       void leave_pad ();
       bool pointing () const;
-      std::optional<PointTarget> point_target () const;
+      std::optional<PointTarget> point_target (bool tracking = false) const;
       std::optional<Hud::PromptHit> pointed_prompt () const;
       void take_offer (const Affordance& offered);
       void point_click ();

@@ -271,7 +271,8 @@ namespace moppe::game {
     }
   }
 
-  std::optional<MoppeGame::PointTarget> MoppeGame::point_target () const {
+  std::optional<MoppeGame::PointTarget>
+  MoppeGame::point_target (bool tracking) const {
     using namespace pointing_detail;
     if (!m_point.view)
       return {};
@@ -295,7 +296,9 @@ namespace moppe::game {
     }
     const Lens lens (*m_point.view, *m_renderer);
     const auto eye = lens.camera.position;
-    const auto ray = lens.ray (m_point.x, m_point.y);
+    const auto ray = tracking
+                       ? lens.ray (m_point.pull.aim_x, m_point.pull.aim_y)
+                       : lens.ray (m_point.x, m_point.y);
     const auto ground = world_ground ();
     std::optional<PointTarget> hit;
     auto depth = interaction_range;
@@ -1271,19 +1274,44 @@ namespace moppe::game {
       p.onward ? ground.on_ground (
                    plan (start) + along (direction_of (delta), LocalRoute::leg))
                : end;
-    if (distance <= reach ||
-        ((foot || p.walls.clear (plan (start), plan (next), radius)) &&
-         pointing_detail::clear (ground, start, next, radius))) {
+    const auto clear = [&] (position_t a, position_t b) {
+      return (foot || p.walls.clear (plan (a), plan (b), radius)) &&
+             pointing_detail::clear (ground, a, b, radius);
+    };
+    p.progress = {};
+    if (!action && !p.road && !p.look_ahead && p.bends.empty () &&
+        (foot || p.mode.machine == Machine::bike)) {
+      // Rank against the height field. Only contenders need the full
+      // collision surface, including decks, floors and ice.
+      auto line = LocalRoute::terrain_line (
+        start,
+        next,
+        [&] (plan_position_t q) {
+          return terrain::at_elevation (q, ground.elevation (q));
+        },
+        ground.generated.road_surface (),
+        [&] (position_t a, position_t b) {
+          return clear (ground.on_ground (plan (a)),
+                        ground.on_ground (plan (b)));
+        },
+        p.path);
+      if (!line.empty ()) {
+        for (auto& bend : line)
+          bend = ground.on_ground (plan (bend));
+        p.path = std::move (line);
+        return;
+      }
+    }
+    if (distance <= reach || clear (start, next)) {
       p.path.assign (1, next);
     } else {
       // Keep following the last viable chord during a short replan.
       // A sharp sweep must not keep pulling toward a stale destination.
       if (!p.road && !p.path.empty () &&
-          pointing_detail::gap (p.path.front (), end) > 8.f * u::m)
+          pointing_detail::gap (p.path.front (), next) > 8.f * u::m)
         p.path.clear ();
       p.search.begin (start, end, radius, reach);
     }
-    p.progress = {};
   }
 
   void MoppeGame::advance_route () {
@@ -1517,7 +1545,11 @@ namespace moppe::game {
                          : radians_t {};
     constexpr auto turn_rate = 4.6f * u::rad / u::s;
     const radians_t limit = turn_rate * dt;
-    s.walker ().turn_by (std::clamp (angle, -limit, limit));
+    const auto turn =
+      p.pull.dragging
+        ? angle * smoothing_alpha (16.f / u::s, dt).numerical_value_in (one)
+        : angle;
+    s.walker ().turn_by (std::clamp (turn, -limit, limit));
     if (ready) {
       // Walk to the bank, then turn in place and aim at the actual pick.
       // An aimed cast shares the ordinary water, hand and tackle checks.
@@ -1616,7 +1648,8 @@ namespace moppe::game {
       // The player can change direction before the next tracking tick.
       // Give a pending detour some time, but let a clear road or a
       // deliberate sweep react to this very input frame.
-      const auto shift = hypot (p.x - p.pull.x, p.y - p.pull.y);
+      const auto shift =
+        hypot (p.pull.aim_x - p.pull.x, p.pull.aim_y - p.pull.y);
       if (p.search.pending ()
             ? p.pull.until_plan > -.075f * u::s && shift < 18.f * u::pt
             : p.pull.until_plan > seconds_t {} && shift < 4.f * u::pt)
@@ -1625,7 +1658,7 @@ namespace moppe::game {
     p.road.reset ();
     p.lead.reset ();
     p.stopping.reset ();
-    if (const auto hit = point_target ()) {
+    if (const auto hit = point_target (!final)) {
       // Tiny cursor shifts while stationary mustn't continually restart
       // an obstructed route which needs more than one planning interval.
       if (p.search.pending () && p.target &&
@@ -1636,9 +1669,9 @@ namespace moppe::game {
     }
     // A clear chord is inexpensive. Bound the more involved search
     // around trees, rocks, water and sharp changes of slope.
-    p.pull.x = p.x;
-    p.pull.y = p.y;
-    p.pull.until_plan = .045f * u::s;
+    p.pull.x = p.pull.aim_x;
+    p.pull.y = p.pull.aim_y;
+    p.pull.until_plan = 1.f * u::s / 30;
   }
 
   void MoppeGame::stop_ride () {
@@ -1858,6 +1891,9 @@ namespace moppe::game {
         // No path to the moving target. Ease to a stop and try again
         // as the player sweeps the cursor back onto open ground.
         input.following_path = true;
+        p.steering.turn *= decay (11.f / u::s, dt).numerical_value_in (one);
+        input.turn = p.steering.turn;
+        p.pull.pace = speed;
         if (speed > 1.5f * u::m / u::s)
           input.drive = -.6f * control_signal[one];
       }
@@ -1884,6 +1920,24 @@ namespace moppe::game {
                   .cruise = last ? pace : std::min (pace, 5.2f * u::m / u::s),
                   .stopping =
                     last && !p.onward && !p.road && !p.pull.dragging };
+    // A bend can appear or disappear on any replan. Ease the change in
+    // pace before the turn and traffic limits, which still act immediately.
+    if (p.pull.dragging) {
+      constexpr auto response = 9.f / u::s;
+      // A distant bend moving with the pointer needn't hold the bike
+      // at cornering speed. Leave enough distance to slow into it.
+      if (!last && p.mode.machine == Machine::bike) {
+        constexpr auto braking = 3.f * u::m / u::s / u::s;
+        aim.cruise = std::min (
+          pace,
+          sqrt (aim.cruise * aim.cruise + 2 * braking * (distance - bend)));
+      }
+      const auto previous = p.pull.pace.value_or (speed);
+      aim.cruise =
+        previous + (aim.cruise - previous) *
+                     smoothing_alpha (response, dt).numerical_value_in (one);
+      p.pull.pace = aim.cruise;
+    }
     // Never switch into reverse while a hand is pulling the tether.
     if (!p.pull.held) {
       const bool joining = last && p.road && !p.road->beside;

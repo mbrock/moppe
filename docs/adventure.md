@@ -153,8 +153,16 @@ once stopped to get out on a clear side.
   wide enough to turn through. A longer rail takes several short legs
   along the verge. The normal terrain and obstacle tests still apply.
   Once inside, projection onto the road takes over.
-* A short sweep checks the ground, water and resident collision shapes.
-  When it fails, `LocalRoute` can spend 16 expansions or six shortcut
+* On foot or on the motocross bike, `LocalRoute` compares the direct
+  line with broad bends on either side for legs of at least 10 m.
+  It favours trail and road treads, ridges and hollows. A line that
+  climbs and tilts sideways costs more than following a contour or
+  heading straight up or down. While dragging, the picking ray eases
+  towards the cursor and close calls favour the previous heading.
+  Releasing picks the exact cursor location.
+* Each chord must pass a sweep against ground, water and resident
+  collision shapes. If neither the preferred bend nor the direct line
+  passes, `LocalRoute` can spend 16 expansions or six shortcut
   checks per tick. New input can retire this work. A result is a short
   stack of chords with the next bend on top. Ground picks reach the
   camera's far plane. Beyond 56 m, the hiker or rider plans 40 m of

@@ -163,7 +163,9 @@ namespace moppe::game {
   struct RidePull {
     bool held = false, dragging = false;
     points_t x {}, y {};
+    points_t aim_x {}, aim_y {};
     seconds_t age {}, until_plan {};
+    std::optional<speed_t> pace;
     void press (points_t px, points_t py);
     void release ();
     void update (points_t px, points_t py, bool road, seconds_t dt);

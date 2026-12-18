@@ -24,6 +24,109 @@ namespace moppe::game {
     static constexpr auto local_range = 70 * stride;
     static constexpr auto leg = 50 * stride;
 
+    // Try a few broad bends before the obstacle search. Rotate the fan
+    // with the click so a gentle line needn't follow the A* grid axes.
+    static Path terrain_line (position_t start,
+                              position_t end,
+                              auto&& sample,
+                              const auto& roads,
+                              auto&& clear,
+                              const Path& previous) {
+      constexpr auto minimum_run = 10.f * u::m;
+      constexpr auto probe = 3.f * u::m;
+      constexpr auto bend_cost = .45f * u::m;
+      constexpr auto full_slant = .18f * grade[one];
+      constexpr auto full_fold = .12f * grade[one];
+      constexpr auto slant_cost = .58f * scale_factor[one];
+      constexpr auto fold_saving = .18f * scale_factor[one];
+      constexpr auto tread_cost = .74f * scale_factor[one];
+      const auto delta = plan (end) - plan (start);
+      const auto run = length (delta);
+      if (run < minimum_run)
+        return {};
+      const auto normal = [] (plan_displacement_t d) {
+        return direction_of (plan_displacement (-z_of (d), x_of (d)));
+      };
+      const auto cost = [&] (position_t a, position_t b) {
+        const auto d = plan (b) - plan (a);
+        const auto side = along (normal (d), probe);
+        const auto step = length (d) / 4;
+        meters_t sum {};
+        auto last = a;
+        for (int i = 0; i < 4; ++i) {
+          const auto p = plan (a) + d * ((i + .5f) / 4);
+          const auto next =
+            i == 3 ? b : sample (plan (a) + d * ((i + 1) / 4.f));
+          const auto rise = y_of (next) - y_of (last);
+          last = next;
+          const auto road = roads.nearest (p);
+          if (road.found && abs (road.across) <= road.half_width) {
+            sum += step * tread_cost.numerical_value_in (one);
+            continue;
+          }
+          const auto h = y_of (sample (p));
+          const auto left = y_of (sample (p - side)) - h;
+          const auto right = y_of (sample (p + side)) - h;
+          // Either component vanishes on a contour or the fall line.
+          // Both shoulders above or both below mark a hollow or crest.
+          const auto slant = quantity_cast<grade> (
+            std::min (abs (rise) / step, abs (left - right) / (2 * probe)));
+          const auto fold = quantity_cast<grade> (
+            (abs (left + right) - abs (left - right)) / (2 * probe));
+          const auto penalty =
+            slant_cost * std::min (1.f, scalar_value (slant / full_slant));
+          const auto relief =
+            fold_saving *
+            std::clamp (scalar_value (fold / full_fold), 0.f, 1.f);
+          sum += step * (1.f + (penalty - relief).numerical_value_in (one));
+        }
+        return sum;
+      };
+      // A moving pin can tip a near tie back and forth. Charge for a
+      // change of departure, never for moving the destination itself.
+      const auto departure = [&] (position_t first) {
+        constexpr auto continuity = 2.5f * u::m;
+        if (previous.empty ())
+          return meters_t {};
+        const auto old = plan (previous.back ()) - plan (start);
+        if (length (old) < 1.f * u::m)
+          return meters_t {};
+        const auto way = direction_of (plan (first) - plan (start));
+        return length (along (way, continuity) -
+                       along (direction_of (old), continuity));
+      };
+      auto best = cost (start, end) + departure (end);
+      Path path;
+      for (int lane : { -1, 1, -2, 2, -3, 3, -4, 4 }) {
+        const auto offset = along (normal (delta), run * (lane / 8.f));
+        const auto mid = sample (plan (start) + delta * .5f + offset);
+        const auto score =
+          cost (start, mid) + cost (mid, end) + bend_cost + departure (mid);
+        if (score < best && clear (start, mid) && clear (mid, end)) {
+          best = score;
+          path = { end, mid };
+        }
+      }
+      // A narrow trail can sit entirely between two spokes. Try joining
+      // its centre and leaving it again, without acquiring road cruise.
+      const auto join = [&] (plan_position_t p) -> std::optional<position_t> {
+        const auto road = roads.nearest (p);
+        if (!road.found || abs (road.across) > .2f * run)
+          return {};
+        const auto side = normal (along (road.direction, 1.f * u::m));
+        return sample (p - along (side, road.across));
+      };
+      const auto a = join (plan (start) + delta * .25f);
+      const auto b = join (plan (start) + delta * .75f);
+      if (a && b &&
+          cost (start, *a) + cost (*a, *b) + cost (*b, end) + 2 * bend_cost +
+              departure (*a) <
+            best &&
+          clear (start, *a) && clear (*a, *b) && clear (*b, end))
+        return { end, *b, *a };
+      return path;
+    }
+
     bool pending () const {
       return !m_open.empty () || !m_chain.empty ();
     }
