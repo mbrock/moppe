@@ -999,24 +999,34 @@
                        (quantity 1.0 :unit :one))))
     (interpret (* max-r far-s delta) :quantity :blur-radius :unit :pixel)))
 
-;;; Expand a four-tap group at a time. Every direction in the Vogel
-;;; disc is constant, so a pixel pays for one rotation. Fetch colour
-;;; alongside depth and keep the original weight cutoff and tap order.
+;;; A disc may extend beyond the drawable. The colour sampler clamps to
+;;; its edges. For depth, clamp once to the active scene rectangle. With
+;;; less than half a texel of jitter this selects the same edge texel as
+;;; clamping the UV first. The unsigned conversion floors after clamping.
+(define-shader-function lens-texel (uv jittered size)
+  (scene-texel (* (+ uv jittered) size) 0.0 0.0 size))
+
+;;; Expand a four-tap group at a time. Both radii of a Vogel sample are
+;;; known at shader construction. The outer group only runs for eight taps.
 (define-shader-abstraction dof-tap (i)
-  (let ((angle (* 2.3999632 i)))
-    `(let* ((rad-n (sqrt (/ ,(+ i 0.5) (float samples))))
+  (let ((angle (* 2.3999632 i))
+        (small (sqrt (/ (+ i 0.5) 4)))
+        (large (sqrt (/ (+ i 0.5) 8))))
+    `(let* ((rad-n ,(if (< i 4) `(if (= samples (uint 4)) ,small ,large)
+                        large))
             (rad-px (interpret (* (assume-quantity rad-n :unit :one) probe-r)
                                :quantity :blur-radius :unit :pixel))
             (ray (+ (* spin ,(cos angle)) (* across ,(sin angle))))
-            (tap-uv (clamp (+ uv (* ray (* (representation rad-px) inv-size)))
-                           (vec2 0.0 0.0) (vec2 1.0 1.0)))
-            (tap-tex (scene-texel (floor (* (+ tap-uv jittered) scene-size))
-                                  0.0 0.0 scene-size))
+            (tap-uv (+ uv (* ray (* (representation rad-px) inv-size))))
+            (tap-tex (lens-texel tap-uv jittered scene-size))
             (tap-z (swizzle (texel-load scene-depth tap-tex) :x))
             (tap-rgb (swizzle (sample-level image linear-clamp tap-uv 0.0) :rgb))
             (tap-d (if (> tap-z 1e-6) (view-depth tap-z near-p far-p) far-p))
             (t-near (dof-radius-near tap-d focus max-r near-s))
             (t-far (dof-radius-far tap-d focus max-r far-s))
+            ;; Smoothstep is monotone. Move the min and max outside it
+            ;; so both tests share one evaluation per tap.
+            (far-blur (smoothstep far-lo-px far-hi-px t-far))
             ;; Let a defocused foreground feather onto the background.
             ;; Keep sharp edges separate.
             (near-hit
@@ -1038,8 +1048,8 @@
                   ;; the forest around it, even when it is closer.
                   (max (smoothstep (- centre-d margin)
                                    (+ centre-d (* .25 margin)) tap-d)
-                       (smoothstep far-lo-px far-hi-px (min c-far t-far)))
-                  (smoothstep far-lo-px far-hi-px (max t-far c-near)))))
+                       (min centre-far-blur far-blur))
+                  (max far-blur centre-near-blur))))
             (base-w (max (* near-hit 0.85) far-hit))
             (lum (dot tap-rgb (vec3 0.2126 0.7152 0.0722)))
             (bokeh (+ 1.0 (* 0.42 (smoothstep 0.85 2.4 lum) rad-n)))
@@ -1065,8 +1075,7 @@
          (inv-size (swizzle (representation curve) :zw))
          (scene-size (swizzle temporal :xy))
          (jittered (* (swizzle temporal :zw) (vec2 0.5 -0.5)))
-         (centre-tex (scene-texel (floor (* (+ uv jittered) scene-size))
-                                  0.0 0.0 scene-size))
+         (centre-tex (lens-texel uv jittered scene-size))
          (centre-z (swizzle (texel-load scene-depth centre-tex) :x))
          (is-sky (<= centre-z 1e-6))
          (centre-d (if is-sky
@@ -1100,26 +1109,14 @@
                (let* ((step-uv (* (representation (min probe-r cap-px)) inv-size))
                       (dx (vec2 (swizzle step-uv :x) 0.0))
                       (dy (vec2 0.0 (swizzle step-uv :y)))
-                      (u0 (clamp (+ uv dx) (vec2 0.0 0.0) (vec2 1.0 1.0)))
-                      (u1 (clamp (- uv dx) (vec2 0.0 0.0) (vec2 1.0 1.0)))
-                      (u2 (clamp (+ uv dy) (vec2 0.0 0.0) (vec2 1.0 1.0)))
-                      (u3 (clamp (- uv dy) (vec2 0.0 0.0) (vec2 1.0 1.0)))
-                      (z0 (swizzle (texel-load scene-depth
-                                     (scene-texel (floor (* (+ u0 jittered)
-                                                            scene-size))
-                                                  0.0 0.0 scene-size)) :x))
-                      (z1 (swizzle (texel-load scene-depth
-                                     (scene-texel (floor (* (+ u1 jittered)
-                                                            scene-size))
-                                                  0.0 0.0 scene-size)) :x))
-                      (z2 (swizzle (texel-load scene-depth
-                                     (scene-texel (floor (* (+ u2 jittered)
-                                                            scene-size))
-                                                  0.0 0.0 scene-size)) :x))
-                      (z3 (swizzle (texel-load scene-depth
-                                     (scene-texel (floor (* (+ u3 jittered)
-                                                            scene-size))
-                                                  0.0 0.0 scene-size)) :x))
+                      (p0 (lens-texel (+ uv dx) jittered scene-size))
+                      (p1 (lens-texel (- uv dx) jittered scene-size))
+                      (p2 (lens-texel (+ uv dy) jittered scene-size))
+                      (p3 (lens-texel (- uv dy) jittered scene-size))
+                      (z0 (swizzle (texel-load scene-depth p0) :x))
+                      (z1 (swizzle (texel-load scene-depth p1) :x))
+                      (z2 (swizzle (texel-load scene-depth p2) :x))
+                      (z3 (swizzle (texel-load scene-depth p3) :x))
                       ;; Reversed-Z: larger z is closer to the camera.
                       (max-z (max (max z0 z1) (max z2 z3)))
                       (min-d (if (> max-z 1e-6)
@@ -1141,6 +1138,8 @@
                     (soft-hi-px (quantity 1.2 :quantity :blur-radius :unit :pixel))
                     (far-lo-px (quantity 0.20 :quantity :blur-radius :unit :pixel))
                     (far-hi-px (quantity 1.0 :quantity :blur-radius :unit :pixel))
+                    (centre-far-blur (smoothstep far-lo-px far-hi-px c-far))
+                    (centre-near-blur (smoothstep far-lo-px far-hi-px c-near))
                     (near-gap (quantity 0.12 :quantity :distance :unit :metre))
                     ;; A tiny disc is already reconstructed by the
                     ;; bilinear taps. Keep the same distribution in
