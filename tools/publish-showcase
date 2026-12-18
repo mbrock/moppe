@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Publish one complete render to the dedicated, generated-only showcase ref.
+# Keep no image history. A lease protects changes made outside this checkout.
+set -euo pipefail
+media=$(realpath "$1")
+cd "$2"
+[[ $(git branch --show-current) == showcase ]]
+read -r rev < "$media/REVISION"
+[[ $rev =~ ^[0-9a-f]{40}$ ]]
+read -r version < "$media/VERSION"
+[[ $version =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-${rev:0:8}$ ]]
+files=(sunrise.jpg jump.jpg scan.jpg ripa.jpg snowline.jpg wake.jpg
+       headlights.jpg route.webp lake.webp)
+for file in "${files[@]}"; do
+  magick identify -quiet "$media/gallery/$file" >/dev/null
+done
+# Only these files belong on the public branch, regardless of local edits.
+tree=$(for name in REVISION VERSION "${files[@]}"; do
+  case $name in
+    REVISION|VERSION) path=$media/$name ;;
+    *) path=$media/gallery/$name ;;
+  esac
+  blob=$(git hash-object -w "$path") || exit 1
+  printf '100644 blob %s\t%s\n' "$blob" "$name"
+done | git mktree)
+old=$(git rev-parse --verify -q HEAD || :)
+if [[ -n $old && $(git rev-parse HEAD^{tree}) == "$tree" ]]; then
+  exit 0
+fi
+next=$(git commit-tree "$tree" -m "Render Moppe $version [skip ci]")
+git push --force-with-lease="refs/heads/showcase:$old" origin \
+  "$next:refs/heads/showcase"
+git update-ref refs/heads/showcase "$next" "$old"

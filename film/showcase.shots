@@ -1,0 +1,3 @@
+# Small world, seed 123. Keep the sun and reflection in the left third.
+world seed 123 resolution 4096 profile play km 10
+shot shore eye 4453.12 147 2727.05 heading 57 pitch -5 fov 54 hold 20 sway 0 fade 0

@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Render the Steam library and the public gallery from the same game.
+# MOPPE_BUILD_DIR=/path/to/unpacked/moppe tools/showcase OUTPUT
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+mkdir -p "$1"/{steam,gallery}
+out=$(cd "$1" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$root"
+export SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy
+export MOPPE_HUD=none MOPPE_DAY=0 MOPPE_WEATHER=clear
+
+# Keep a short lead-in for the temporal resolve after a fast-forward.
+take() {
+  local name=$1 scene=$2 hour=$3 start=$4 size=$5 duration=${6:-0.4}
+  echo "Rendering $name" >&2
+  tools/record "$work/$name.mp4" "$scene" --window --clock "$hour" \
+    --start "$start" --seconds "$duration" --size "$size" --fps 30 -- \
+    --seed 123 --terrain-resolution 4096 --world-size "${km:-80}" \
+    --graphics-quality high --render-scale 1 \
+    --graphics-disable motion-blur,depth-of-field >"$work/log" 2>&1 || {
+      tail -30 "$work/log" >&2
+      exit 1
+    }
+  ffmpeg -v error -ss 0.2 -i "$work/$name.mp4" -frames:v 1 "$work/$name.png"
+}
+
+photo() {
+  magick "$work/$1.png" -strip -sampling-factor 4:4:4 -quality 93 \
+    "$out/gallery/$1.jpg"
+}
+
+km=10 MOPPE_OPENING="$root/film/showcase.shots" \
+  take sunrise opening 7.2 0 2560x1440
+magick "$work/sunrise.png" -crop 2560x1112+0+50 +repage -resize 1888 \
+  -strip -quality 93 "$out/gallery/sunrise.jpg"
+magick "$work/sunrise.png" -crop 2560x828+0+128 +repage -resize 1920x620! \
+  "$out/steam/_hero.png"
+
+# Frame the bike twice. The full height of the jets belongs on the box.
+take portrait ride 16.4 0.1 1000x1500
+MOPPE_RIDE_CAMERA=side take jump ride 16.2 0.54 1920x1080
+photo jump
+font=fonts/Geomini-SemiBold.ttf
+magick -background none -font "$font" -pointsize 200 -fill '#173237' \
+  label:Moppe -trim +repage "$work/title.png"
+magick "$work/portrait.png" -resize 600x900 \
+  \( "$work/title.png" -resize 490 \) -gravity north -geometry +0+48 \
+  -composite "$out/steam/p.png"
+magick "$work/jump.png" -gravity center -resize '920x430^' -extent 920x430 \
+  \( "$work/title.png" -channel RGB -fill '#fff7de' -colorize 100 +channel \
+     -resize 290 \) -gravity southwest -geometry +34+32 -composite \
+  "$out/steam/wide.png"
+magick "$work/portrait.png" -crop 530x530+235+526 +repage -resize 256 \
+  "$out/steam/icon.png"
+
+MOPPE_HUD=play take scan scan 15 0.45 1920x1080
+photo scan
+MOPPE_HUD=play take route cruise 16 1.4 1280x720 3
+take ripa snowmobile 9 4.3 1920x1080
+photo ripa
+MOPPE_OPENING="$root/film/snowline.shots" MOPPE_WEATHER=fair \
+  take snowline opening 16.9 0 1920x1080
+photo snowline
+MOPPE_WEATHER=fair MOPPE_RIDE_CAMERA=side take wake jet_ski 7.9 3.3 1920x1080
+photo wake
+MOPPE_WEATHER=mist MOPPE_CRUISE_MACHINE=caddy MOPPE_CRUISE_INTRO=6 \
+  take headlights cruise 18.12 8.3 1920x1080
+photo headlights
+
+# Six seconds per day. Keep the opening camera still as the light turns.
+km=10 MOPPE_OPENING="$root/film/showcase.shots" MOPPE_DAY=0.1 \
+  MOPPE_OPENING_TIME_LAPSE=1 take lake opening 7.2 0 1280x720 6
+for clip in lake route; do
+  ffmpeg -v error -y -i "$work/$clip.mp4" -vf 'fps=12,scale=720:-2' \
+    -c:v libwebp_anim -quality 76 -loop 0 -an "$out/gallery/$clip.webp"
+done

@@ -61,6 +61,7 @@ footer { margin-top: 90px; border-top: 1px solid var(--rule) }
   transform: scaleX(-1);
   background: linear-gradient(#0a140fc2, transparent 28%),
     linear-gradient(90deg, transparent 40%, #07160fa6 95%),
+    url(https://raw.githubusercontent.com/mbrock/moppe/showcase/sunrise.jpg) 45% 45% / cover,
     url(screenshots/sunrise.jpg) 45% 45% / cover;
 }
 .hero h1 { font-size: clamp(100px, 12vw, 210px); margin-left: -.045em; line-height: 1 }
@@ -289,6 +290,7 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2em 0 }
   .hero { min-height: 74svh; align-items: end; padding-bottom: 44px }
   .hero::before {
     background: linear-gradient(#07160f99, transparent 26%, #06140de8 98%),
+      url(https://raw.githubusercontent.com/mbrock/moppe/showcase/sunrise.jpg) 28% center / cover,
       url(screenshots/sunrise.jpg) 28% center / cover;
   }
   .hero h1 { font-size: 26vw }

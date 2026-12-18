@@ -7,6 +7,52 @@ the requests and results. The runner must be online, but its thread can
 be idle. Chapel also relays sealed tickets over SSH to Temple (M2 Pro)
 and yawl (M5). No new port is open. Each machine has its own queue.
 
+## Showcase
+
+Chapel is the normally available Linux workstation for unattended GPU
+work. Its RX 6600 XT renders the same portable Vulkan executable that
+goes to GoKart. No desktop session, Steam client or connected Deck is
+needed to make the images. From the repository root on Linux, with
+ImageMagick 7 and FFmpeg (x264 and animated WebP) on PATH:
+
+```sh
+nix build .#moppe-steamdeck
+mkdir -p build/showcase
+tar xzf result/moppe-steamdeck.tar.gz -C build/showcase
+MOPPE_BUILD_DIR="$PWD/build/showcase/moppe" tools/showcase build/showcase
+```
+
+`steam/` holds the portrait, wide tile, banner and desktop icon.
+`gallery/` holds the README and site images. `film/showcase.shots` frames
+the original 10 km lakeshore. `film/snowline.shots` looks across the
+80 km snowfield. Both use seed 123 and 4096 samples. Edit `take` calls
+in `tools/showcase` to change the scene, clock hour, start in seconds,
+frame size and duration. The still is 0.2 seconds into each take.
+The scan and route show the adventure HUD. The lake advances a full day
+in six seconds. The wiki's vertical reels have their own [cut](reels.md).
+
+Chapel's `moppe-deck-update.timer` checks master hourly. Its service
+runs `~/.local/bin/moppe-deck-art` after delivery or queuing. The job
+uses a copy of `tools/{record,showcase}`, the two shot files and Geomini
+SemiBold under `~/.local/state/moppe-deck/studio/`. Refresh those copies
+when editing the recipes. It replaces `media/` only after every take
+succeeds and installs Steam art only for a matching game revision. Steam
+may cache the old art until restart. The originals stay on GoKart in
+`~/Games/.moppe-art/original/`.
+
+The public URLs read a dedicated `showcase` branch. After rendering,
+`~/.local/bin/moppe-gallery-publish` runs `studio/tools/publish-showcase
+media public.git` from the same state directory, even if GoKart is asleep.
+The publisher needs the finished media directory (including VERSION and
+REVISION) and a separate bare Git repository on `showcase` with an `origin`
+remote. Start on an empty unborn branch for the first publish, or clone
+the existing branch with `git clone --bare --single-branch -b showcase
+git@github.com:mbrock/moppe.git public.git`. The branch holds one
+generated snapshot, never source or hand edits. A lease requires the
+remote tip to match the last published commit. If it differs, inspect
+the remote before resuming. This keeps image history out of clones and
+doesn't trigger another game build.
+
 ## From an orb
 
 Use Amp's `find_thread` with `author:me "Chapel GPU worker installation"`

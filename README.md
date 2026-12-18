@@ -7,7 +7,7 @@ northern countryside to explore and a dirt bike with jump jets.
 **[Play in your browser](https://mbrock.github.io/moppe/play/)** (WebGPU) ·
 **[Latest nightly for macOS, Linux, Steam Deck, Windows or WebGPU](https://github.com/mbrock/moppe/releases/latest)**
 
-![Sunrise through the birches at the water’s edge](screenshots/sunrise.jpg)
+![Sunrise through the birches at the water’s edge](https://raw.githubusercontent.com/mbrock/moppe/showcase/sunrise.jpg)
 
 Click the ground to walk or hold and drag to steer. Right drag to look
 around, Shift + right drag to pan on foot. `WASD` takes over at any time.
@@ -16,8 +16,8 @@ Press `F` to get on the bike, `Space` to boost and `E` in midair to open the
 hang glider. The bike comes with you. Press `Esc` for the menu and controls.
 
 <p>
-  <img width="49%" src="screenshots/jump.jpg" alt="Jump jets firing under the dirt bike">
-  <img width="49%" src="screenshots/ripa.jpg" alt="The Ripa 440 cutting tracks in the snow">
+  <img width="49%" src="https://raw.githubusercontent.com/mbrock/moppe/showcase/jump.jpg" alt="Jump jets firing under the dirt bike">
+  <img width="49%" src="https://raw.githubusercontent.com/mbrock/moppe/showcase/ripa.jpg" alt="The Ripa 440 cutting tracks in the snow">
 </p>
 
 For extra light around the campfire and on night rides, try
@@ -29,8 +29,8 @@ The key below `Esc` opens the vehicle wheel. On foot, press `Q` to scan
 for mushrooms or a pair of trees just far enough apart for a hammock.
 
 <p>
-  <img width="49%" src="screenshots/wheel.jpg" alt="The radial vehicle menu">
-  <img width="49%" src="screenshots/scan.jpg" alt="Scanning the woods for mushrooms">
+  <img width="49%" src="https://raw.githubusercontent.com/mbrock/moppe/showcase/scan.jpg" alt="Scanning the lakeshore for nearby objects">
+  <img width="49%" src="https://raw.githubusercontent.com/mbrock/moppe/showcase/route.webp" alt="Following a bend in the road in adventure mode">
 </p>
 
 Press `M` in the game or [open the full 80 × 80 km map](screenshots/map.jpg?raw=true).
@@ -59,13 +59,14 @@ the way around the world.
 </p>
 
 <p>
-  <img width="49%" src="screenshots/skate.jpg" alt="Two skaters crossing a frozen lake">
-  <img width="49%" src="screenshots/river.jpg" alt="A moonlit run downriver in the skiff">
-  <img width="49%" src="screenshots/flowers.jpg" alt="Wildflowers in the morning sun">
-  <img width="49%" src="screenshots/water.jpg" alt="Morning light on the water">
+  <img width="49%" src="https://raw.githubusercontent.com/mbrock/moppe/showcase/wake.jpg" alt="Leaving the jetty on a jet ski">
+  <img width="49%" src="https://raw.githubusercontent.com/mbrock/moppe/showcase/headlights.jpg" alt="Headlights in the evening mist">
 </p>
 
-![24 hours in a hammock by the campfire](screenshots/camp.webp)
+![The last sunlight on the snowline](https://raw.githubusercontent.com/mbrock/moppe/showcase/snowline.jpg)
+
+[A day on the lakeshore](https://raw.githubusercontent.com/mbrock/moppe/showcase/lake.webp) ·
+[How Chapel renders these shots](docs/gpu.md#showcase)
 
 [Look at What the Light Did Now](docs/light/) ·
 [Landscape references](docs/landscapes/)

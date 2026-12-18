@@ -168,4 +168,6 @@ write(Path('library.html'), 'Library · Moppe', f'''
     <input type="search" placeholder="Find a title or file…" aria-label="Find a title or file">
     <nav>{links}</nav><p hidden>No matching pages. Try a shorter search.</p>
     {sections}</main>''')
-write(Path('index.html'), 'Moppe', (source / 'home.html').read_text(), 'home')
+gallery = 'https://raw.githubusercontent.com/mbrock/moppe/showcase'
+home = (source / 'home.html').read_text().replace('@gallery', gallery)
+write(Path('index.html'), 'Moppe', home, 'home')
