@@ -2,6 +2,7 @@
 
 #include <moppe/game/bus.hh>
 #include <moppe/game/game_session.hh>
+#include <moppe/game/rest_visits.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/mov/helicopter.hh>
@@ -543,6 +544,7 @@ namespace moppe::game {
 
   void set_down (GameSession& session, const RoadsidePlace& place) {
     GameLogicState& logic = session.logic ();
+    leave_visit (session);
     if (logic.m_haul.active)
       let_go_rope (session);
     if (logic.m_sling.hooked)
@@ -603,10 +605,7 @@ namespace moppe::game {
         !std::isfinite (meters_value (z_of (target))))
       return;
     GameLogicState& logic = session.logic ();
-    if (logic.m_camp.resting) {
-      logic.m_camp.resting = false;
-      logic.m_camp.place_rest.kind = PlaceRest::Kind::none;
-    }
+    leave_visit (session);
     if (logic.m_haul.active)
       let_go_rope (session);
     if (logic.m_sling.hooked)

@@ -876,4 +876,46 @@ MOPPE_TEST (tile_local_forest_is_deterministic_collision_free_and_fells) {
     reloaded, [target_id] (const render::ForestInstance& t) {
       return t.id == target_id;
     }));
+
+  // Two retained shade trees share a clearing across the world seam.
+  // A disused farm still owns its seven IDs after the wild population.
+  game::PlacesPlan planted { .period = plan_extent (period, period) };
+  planted.farms.push_back ({
+    .buildings = { { .kind = game::Building::Kind::house } },
+    .kept = false,
+  });
+  planted.clearings.push_back ({ position (Vec3 (0, 80, 36)), 8.f * u::m });
+  planted.plantings = {
+    { plan_position (254.f, 36.f), 13.f * u::m, 3.1f * u::m },
+    { plan_position (2.f, 36.f),
+      17.f * u::m,
+      4.f * u::m,
+      render::ForestSpecies::Oak },
+  };
+  auto garden = ctx;
+  garden.places = &planted;
+  std::unordered_set<std::uint32_t> chopped;
+  for (int tile : { -1, 0 }) {
+    std::vector<mov::Trunk> stems;
+    game::plan_forest_tile (
+      garden, stand.autumn, 2, 2, tile, 0, chopped, reloaded, &stems);
+    const auto& kept = planted.plantings[tile + 1];
+    const auto it = std::ranges::find_if (
+      reloaded, [&] (const auto& t) { return plan (t.root) == kept.at; });
+    MOPPE_CHECK (it != reloaded.end ());
+    MOPPE_CHECK (it->id > 2 * 51 * 51 + 7);
+    MOPPE_CHECK (seen_ids.insert (it->id).second);
+    MOPPE_CHECK (it->height == kept.height && it->species == kept.species);
+    MOPPE_CHECK (it->crown_radius == kept.crown_radius);
+    MOPPE_CHECK (stems.size () == reloaded.size ());
+    MOPPE_CHECK (stems[it - reloaded.begin ()].tree_index == it->id);
+    chopped.insert (it->id);
+    game::plan_forest_tile (
+      garden, stand.autumn, 2, 2, tile + 2, 0, chopped, reloaded, &stems);
+    MOPPE_CHECK (std::ranges::none_of (
+      reloaded, [&] (const auto& t) { return chopped.contains (t.id); }));
+    MOPPE_CHECK (std::ranges::none_of (stems, [&] (const auto& trunk) {
+      return chopped.contains (trunk.tree_index);
+    }));
+  }
 }

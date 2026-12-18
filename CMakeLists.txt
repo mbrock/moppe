@@ -788,6 +788,11 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/sauna_view.cc
   moppe/game/sauna_peers.cc
   moppe/game/sauna_stove.cc
+  moppe/game/riga_sites.cc
+  moppe/game/riga_walk.cc
+  moppe/game/riga_landscape.cc
+  moppe/game/riga_play.cc
+  moppe/game/riga_fx.cc
 )
 
 set(MOPPE_APPLICATION_SOURCES
@@ -1433,6 +1438,9 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/sauna_peers_test.cc
     tests/game/sauna_room_test.cc
     tests/game/sauna_stove_test.cc
+    tests/game/riga_play_test.cc
+    tests/game/riga_sites_test.cc
+    tests/game/riga_walk_test.cc
     tests/game/physiology_test.cc
     tests/game/body_test.cc
     tests/game/sprites_test.cc

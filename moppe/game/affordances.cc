@@ -10,6 +10,7 @@
 #include <moppe/game/game_session.hh>
 #include <moppe/game/harvester_render.hh>
 #include <moppe/game/input_frame.hh>
+#include <moppe/game/riga_play.hh>
 #include <moppe/game/sling.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/game/world_ground.hh>
@@ -132,6 +133,11 @@ namespace moppe::game {
         // object. A red cap beside a hammock used to lock its owner out.
         const Supper supper =
           on_foot ? supper_at_hand (session, around) : Supper::none;
+        if (on_foot && riga::offer (list, session, around)) {
+          if (supper != Supper::none)
+            list.prefer (cooking_offer (supper));
+          return;
+        }
         const auto cap = supper == Supper::none
                            ? mushroom_at_hand (session, around)
                            : std::nullopt;
@@ -578,7 +584,8 @@ namespace moppe::game {
     if (logic.m_doing == Doing::on_foot () && logic.m_camp.resting) {
       const bool settled =
         logic.m_total_time - logic.m_camp.rest_time > 0.8 * si::second;
-      if (around && can_steam_stones (session))
+      if (around && !riga::offer (list, session, *around) &&
+          can_steam_stones (session))
         list.offer ({ .verb = Verb::steam_stones, .button = Button::fire });
       list.offer (
         { .verb = Verb::get_up, .button = Button::use, .refused = !settled });
@@ -650,6 +657,10 @@ namespace moppe::game {
       return;
     case Verb::steam_stones:
       steam_stones (session);
+      return;
+    case Verb::visit_riga:
+      if (around)
+        riga::perform (session, *around, a);
       return;
     case Verb::lie_down:
       lie_down (session);
@@ -964,7 +975,8 @@ namespace moppe::game {
       perform (session, terrain, around, *a);
       // Lying down or sitting to rest, the walker lets go of everything else.
       if (a->verb == Verb::lie_down || a->verb == Verb::sit_bench ||
-          a->verb == Verb::rest_shelter) {
+          a->verb == Verb::rest_shelter ||
+          (a->verb == Verb::visit_riga && session.logic ().m_camp.resting)) {
         input = {};
         return;
       }

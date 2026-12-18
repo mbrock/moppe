@@ -12,6 +12,7 @@
 #include <optional>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <type_traits>
 
 #ifdef __EMSCRIPTEN__
@@ -681,18 +682,12 @@ namespace moppe::terrain {
         (mp_units::value_cast<double> (at) / spacing).numerical_value_in (one);
       return (coarse * factor + 0.5 * (factor - 1)) * scale_factor[one];
     }
-  }
 
-  FineTerrainSnapshot::HeightRevision
-  FineTerrainSnapshot::height_revision (plan_position_t first,
-                                        plan_position_t last) const noexcept {
-    HeightRevision result;
-    if (!has_origin)
-      return result;
     // Include both bilinear taps, even when only the upper one crosses a
     // tile boundary. Wrap after computing the span so seams and full laps
     // work alike. Stop after one lap in each direction.
-    const auto range = [] (meters_t lo, meters_t hi, meters_t step, int n) {
+    auto tile_range (meters_t lo, meters_t hi, meters_t step, int n) {
+      constexpr auto tile_fine = FineTerrainSnapshot::tile_fine;
       const auto a = fine_coord (lo, step).numerical_value_in (one);
       const auto b = fine_coord (hi, step).numerical_value_in (one);
       if (!std::isfinite (a) || !std::isfinite (b) || b < a || n <= 0)
@@ -703,11 +698,68 @@ namespace moppe::terrain {
       const int count =
         static_cast<int> (std::min<double> (n, end - start + 1));
       return std::pair { origin, count };
+    }
+  }
+
+  std::shared_ptr<const FineTerrainCache::Snapshot>
+  FineTerrainCache::snapshot_around (plan_position_t centre,
+                                     meters_t radius) const {
+    if (!m_active)
+      return nullptr;
+    auto snap = std::make_shared<Snapshot> (m_coarse_domain);
+    std::shared_ptr<const SiteEarthworks> pads;
+    {
+      std::shared_lock lock (m_slots_mutex);
+      if (m_snapshot)
+        *snap = *m_snapshot;
+      pads = m_earthworks;
+    }
+    const auto span = [radius] (meters_t c, meters_t step, int n) {
+      const auto [first, count] = tile_range (c - radius, c + radius, step, n);
+      const int kept = std::min (window_tiles, count);
+      return std::pair { wrap_tile (first + (count - kept) / 2, n), kept };
     };
-    const auto [tx, nx] =
-      range (x_of (first), x_of (last), coarse_domain.spacing_x (), tiles_x);
-    const auto [tz, nz] =
-      range (z_of (first), z_of (last), coarse_domain.spacing_z (), tiles_z);
+    snap->tiles_x = m_tiles_x;
+    snap->tiles_z = m_tiles_z;
+    std::tie (snap->origin_tx, snap->window_x) =
+      span (x_of (centre), m_coarse_domain.spacing_x (), m_tiles_x);
+    std::tie (snap->origin_tz, snap->window_z) =
+      span (z_of (centre), m_coarse_domain.spacing_z (), m_tiles_z);
+    snap->has_origin = true;
+    const auto count =
+      static_cast<std::size_t> (snap->window_x * snap->window_z);
+    parallel_for (count, 1, [&] (std::size_t begin, std::size_t end) {
+      for (std::size_t i = begin; i < end; ++i) {
+        const int col = static_cast<int> (i) % snap->window_x;
+        const int row = static_cast<int> (i) / snap->window_x;
+        const int x = wrap_tile (snap->origin_tx + col, m_tiles_x);
+        const int z = wrap_tile (snap->origin_tz + row, m_tiles_z);
+        auto& slot =
+          snap->slots[static_cast<std::size_t> (slot_index_for (x, z))];
+        if (slot.tx == x && slot.tz == z && slot.heights)
+          continue;
+        auto h = refine_one (x, z);
+        if (pads)
+          pads->apply_to_tile (m_coarse_domain, x, z, tile_coarse, factor, h);
+        slot = { x,
+                 z,
+                 std::make_shared<const std::vector<SurfaceElevation>> (
+                   std::move (h)) };
+      }
+    });
+    return snap;
+  }
+
+  FineTerrainSnapshot::HeightRevision
+  FineTerrainSnapshot::height_revision (plan_position_t first,
+                                        plan_position_t last) const noexcept {
+    HeightRevision result;
+    if (!has_origin)
+      return result;
+    const auto [tx, nx] = tile_range (
+      x_of (first), x_of (last), coarse_domain.spacing_x (), tiles_x);
+    const auto [tz, nz] = tile_range (
+      z_of (first), z_of (last), coarse_domain.spacing_z (), tiles_z);
     static_assert (slot_count <= 64);
     for (int j = 0; j < nz; ++j)
       for (int i = 0; i < nx; ++i) {

@@ -5,6 +5,8 @@
 #include <moppe/game/caddy_model.hh>
 #include <moppe/game/capture_scripts.hh>
 #include <moppe/game/fishing.hh>
+#include <moppe/game/riga_reel.hh>
+#include <moppe/game/riga_walk.hh>
 #include <moppe/game/world_places.hh>
 #include <moppe/render/renderer.hh>
 #include <moppe/terrain/torus.hh>
@@ -245,6 +247,10 @@ namespace moppe::game {
     if (!walk || s.session.logic ().m_doing != Doing::on_foot ())
       return;
     const std::string_view script (walk);
+    if (riga::reel::selected (script)) {
+      riga::reel::stage (s, script);
+      return;
+    }
     // Where the walker stands, and what they face.
     std::optional<std::pair<position_t, position_t>> stand;
     const bool road = script == "gait:road" || script == "turn:road" ||
@@ -477,6 +483,16 @@ namespace moppe::game {
         stand = { shift (door, along (forward, -1.5f * u::m)),
                   shift (door, along (forward, 2.0f * u::m)) };
       }
+    } else if (script == "treehouse" && s.places.riga.fukusima) {
+      const auto door = treehouse_frame (*s.places.riga.fukusima);
+      stand = { door.world (displacement (Vec3 (7.94f, 0, .117f))),
+                door.world (displacement (Vec3 (1.39f, 2.329f, .117f))) };
+    } else if (script == "gangway" && s.places.riga.fukusima &&
+               s.places.riga.fukusima->waterfront) {
+      const auto& shore = *s.places.riga.fukusima;
+      stand = { shift (shore.steps.at,
+                       along (shore.steps.forward, -1.6f * u::m)),
+                shore.pier.at };
     } else if (script == "farm" && !s.places.layout.farms.empty () &&
                !s.places.layout.farms.front ().buildings.empty ()) {
       const Building& b = s.places.layout.farms.front ().buildings.front ();
@@ -663,6 +679,8 @@ namespace moppe::game {
                                 seconds_t interval) {
     const seconds_t t = m_state.time;
     m_state.time += interval;
+    if (riga::reel::selected (script))
+      return riga::reel::play (s, script, t, m_state.time);
     InputFrame input;
     static constexpr control_signal_t ahead = 1.0f * control_signal[one];
     static constexpr control_signal_t back = -1.0f * control_signal[one];

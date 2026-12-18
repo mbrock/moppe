@@ -123,6 +123,8 @@ namespace moppe::game {
         return same ("Get up");
       case Verb::steam_stones:
         return same ("Steam the stones");
+      case Verb::visit_riga:
+        return same (riga::label (logic.m_riga, a, logic.m_total_time));
       case Verb::lie_down:
         return { "Lie down", "The hammock" };
       case Verb::sit_bench:
@@ -658,6 +660,13 @@ namespace moppe::game {
       switch (a.verb) {
       case Verb::steam_stones:
         add_offer (Button::use, "Stand up");
+        break;
+      case Verb::visit_riga:
+        if (w.session.logic ().m_camp.resting)
+          add_offer (Button::use, "Stand up");
+        else if (a.prompted && a.button == Button::fire &&
+                 state.prompt_key != a.button)
+          add_offer (Button::fire, worded (a, w).first);
         break;
       case Verb::take_down_hammock:
         state.can_take_down = true;
@@ -1461,6 +1470,42 @@ namespace moppe::game {
           .kind = MapStructures::Footprint::Kind::Helipad,
         });
       using Kind = MapStructures::Footprint::Kind;
+      const auto footprint = [&] (const RigaFrame& frame,
+                                  int x,
+                                  int z,
+                                  int w,
+                                  int d,
+                                  Kind kind = Kind::Building) {
+        constexpr auto mm = .001f * u::m;
+        out.footprints.push_back ({
+          .center = plan (frame.world (displacement (x * mm, {}, z * mm))),
+          .forward = plan_dir (frame.forward),
+          .half_width = w * mm / 2,
+          .half_length = d * mm / 2,
+          .kind = kind,
+        });
+      };
+      if (const auto& site = sites.riga.fukusima) {
+        footprint (site->sauna, 4640, -3316, 16240, 6632);
+        footprint (site->container, 0, 1530, 6200, 5620);
+        footprint (site->bus, 2440, 0, 10500, 6012);
+        footprint (site->treehouse, 0, 0, 4800, 6250);
+        footprint (site->bar, 0, 1820, 6500, 3420);
+        if (site->waterfront) {
+          footprint (site->pier, 0, 0, 4500, 4460, Kind::Pier);
+          const auto jetty = plan (site->pier.at) - plan (site->steps.at);
+          add_jetty ({ .root = site->steps.at,
+                       .out = site->steps.forward,
+                       .length = length (jetty) - 2.f * u::m,
+                       .half_width = 1.f * u::m });
+        }
+      }
+      if (const auto& site = sites.riga.kalna) {
+        footprint (site->house, 0, 0, 7020, 11740);
+        footprint (site->container, 0, 0, 2991, 2438);
+        footprint (site->playhouse, 0, 0, 2050, 1980);
+        footprint (site->tunnel, 0, 0, 3012, 1986);
+      }
       for (const auto& lot : sites.city.footprints ())
         out.footprints.push_back ({
           .center = lot.center,
@@ -1522,6 +1567,18 @@ namespace moppe::game {
     marks.clear ();
     places.reserve (names.size () + routes.size ());
     stops.reserve (sites.bus.stops ().size ());
+    // Drop the pin in the clear entrance so that following the marker
+    // approaches the yard on foot without crossing walls or water.
+    if (const auto& site = sites.riga.fukusima)
+      places.push_back ({ .kind = Mark::Kind::Music,
+                          .position = on_map (site->arrival),
+                          .colour = DisplayColor (.51f, .08f, .24f),
+                          .name = "Fukušima" });
+    if (const auto& site = sites.riga.kalna)
+      places.push_back ({ .kind = Mark::Kind::Garden,
+                          .position = on_map (site->arrival),
+                          .colour = DisplayColor (.08f, .34f, .20f),
+                          .name = "Kalna garden" });
     // The road network's places, by name; last, so drawn under the
     // rest.
     const terrain::RoadNetwork& roads = world.roads ();
@@ -1996,6 +2053,8 @@ namespace moppe::game {
                  : mark.kind == Kind::Bike     ? Pin::Kind::Bike
                  : mark.kind == Kind::Camp     ? Pin::Kind::Camp
                  : mark.kind == Kind::Sauna    ? Pin::Kind::Sauna
+                 : mark.kind == Kind::Music    ? Pin::Kind::Music
+                 : mark.kind == Kind::Garden   ? Pin::Kind::Garden
                  : mark.kind == Kind::Place    ? Pin::Kind::Place
                  : mark.kind == Kind::Bus      ? Pin::Kind::Bus
                  : mark.kind == Kind::BusStop || mark.kind == Kind::Station

@@ -461,6 +461,7 @@ namespace moppe {
       BoulderLandscape m_boulders;
       // What stands at the ends of the roads, and what lives there.
       WorldPlaces m_places;
+      void visit_riga (WheelAction::Kind place);
       void visit_sauna (bool film = false);
       void step_sauna (InputFrame& input, seconds_t dt);
       void frame_sauna (FrameViewInput& input) const;
@@ -532,6 +533,9 @@ namespace moppe {
         // A short-lived offer on a prop, e.g. a tug on the float.
         std::optional<Affordance> in_hand;
         RideTap ride = RideTap::go;
+        // The prop can be clicked before it comes into reach. 'at'
+        // names a place to stand beside it, never inside its collider.
+        std::optional<Affordance> fixture;
       };
       std::optional<PointTarget>
       sauna_target (position_t eye, direction_t ray, meters_t depth) const;
@@ -566,6 +570,7 @@ namespace moppe {
         std::optional<PointTarget> target;
         LocalRoute::Path path;
         bool onward = false;
+        bool doorway = false;
         // The next bend of a posted walk is last, like the follower's
         // local path. Each leg runs through the live obstacle checks.
         LocalRoute::Path bends;
@@ -602,6 +607,7 @@ namespace moppe {
           if (search.pending ())
             search.cancel ();
           path.clear ();
+          doorway = false;
           bends.clear ();
           look_ahead = false;
           pull.release ();

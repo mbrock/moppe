@@ -93,7 +93,19 @@ namespace moppe::game {
       return m_lens ? m_lens->depth : std::nullopt;
     }
 
+    // A one-step insert for a walk reel. Eye and target share a pivot
+    // to retain millimetres on a large map.
+    struct Insert {
+      position_t pivot;
+      displacement_t eye, target;
+      Lens lens;
+    };
+    void insert (Insert shot) {
+      m_insert = shot;
+    }
+
   private:
+    std::optional<Insert> m_insert;
     // Someone in the hammock sees through eyes that lie back in it; any
     // other camera stands off and can be walked round with the look.
     // Both ease from and to where the walker stood.

@@ -327,6 +327,8 @@ namespace moppe::game {
         return 1;
       case Mark::Kind::Companion:
       case Mark::Kind::Sauna:
+      case Mark::Kind::Music:
+      case Mark::Kind::Garden:
       case Mark::Kind::Station:
         return 2;
       case Mark::Kind::Place:
@@ -415,6 +417,8 @@ namespace moppe::game {
         return make (12.3f * em, map_ink, true);
       if (mark.kind == Sauna)
         return make (11.4f * em, DisplayColor (.38f, .075f, .028f), true);
+      if (mark.kind == Music || mark.kind == Garden)
+        return make (11.4f * em, mark.colour, true);
       if (mark.kind == Companion || mark.keep_bearing)
         return make (11.4f * em, map_ink, true);
       if (mark.named ()) {
@@ -568,7 +572,9 @@ namespace moppe::game {
              y + 1.9f * unit);
         break;
       case Mark::Kind::Sauna:
-        MapSheet::sauna_symbol (dl, x, y, unit, mark.colour);
+      case Mark::Kind::Music:
+      case Mark::Kind::Garden:
+        MapSheet::site_symbol (dl, mark.kind, x, y, unit, mark.colour);
         break;
       case Mark::Kind::Camp:
         set_ink (dl, sheet_white, solid);
@@ -838,6 +844,8 @@ namespace moppe::game {
           c += 'a' - 'A';
         else if (c == U'Å' || c == U'Ä' || c == U'Ö')
           c += U'å' - U'Å';
+        else if (c == U'Š')
+          c = U'š';
       }
       return key;
     }
@@ -880,7 +888,9 @@ namespace moppe::game {
   MapSheet::Search::find (std::span<const Mark> marks) const {
     if (query.empty ())
       return std::nullopt;
-    const auto key = destination_key (query);
+    auto key = destination_key (query);
+    if (key.starts_with (U"fukush"))
+      key.replace (4, 2, U"š");
     // Exact names first, then prefixes, then matches within a name.
     std::array<std::vector<const Mark*>, 3> groups;
     int count = 0;
@@ -892,6 +902,7 @@ namespace moppe::game {
         std::ranges::search (name, key, [] (char32_t letter, char32_t typed) {
           return letter == typed ||
                  (typed == 'a' && (letter == U'å' || letter == U'ä')) ||
+                 (typed == 's' && letter == U'š') ||
                  (typed == 'o' && letter == U'ö');
         });
       if (!match.empty ()) {
@@ -1698,16 +1709,39 @@ namespace moppe::game {
     };
   }
 
-  void MapSheet::sauna_symbol (render::DrawList& dl,
-                               points_t x,
-                               points_t y,
-                               points_t unit,
-                               DisplayColor colour) {
+  void MapSheet::site_symbol (render::DrawList& dl,
+                              Mark::Kind kind,
+                              points_t x,
+                              points_t y,
+                              points_t unit,
+                              DisplayColor colour) {
     set_ink (dl, sheet_white, solid);
     disc (dl, x, y, 8.5f * unit);
     set_ink (dl, colour, solid);
     disc (dl, x, y, 7.3f * unit);
     set_ink (dl, sheet_white, solid);
+    if (kind == Mark::Kind::Music) {
+      for (int i = 0; i < 2; ++i) {
+        const auto a = x + (5.f * i - 2.f) * unit;
+        disc (dl, a - unit, y + 2.4f * unit, 1.65f * unit);
+        box (
+          dl, a - .7f * unit, y - 3.6f * unit, a + .6f * unit, y + 2.4f * unit);
+      }
+      box (
+        dl, x - 2.7f * unit, y - 3.6f * unit, x + 3.6f * unit, y - 1.8f * unit);
+      return;
+    }
+    if (kind == Mark::Kind::Garden) {
+      box (dl, x - .6f * unit, y - .5f * unit, x + .6f * unit, y + 4.f * unit);
+      for (int i : { -1, 1 }) {
+        const auto a = x + i * unit;
+        disc (dl, a, y - .2f * unit, 1.4f * unit);
+        disc (dl, a + 1.3f * i * unit, y - 1.6f * unit, 1.94f * unit);
+      }
+      box (
+        dl, x - 3.6f * unit, y + 3.f * unit, x + 3.6f * unit, y + 4.2f * unit);
+      return;
+    }
     // The white gable, door and chimney stay readable at chart scale.
     dl.begin (render::Prim::Triangles);
     vertex (dl, x - 5.2f * unit, y);

@@ -501,6 +501,7 @@ namespace moppe {
         m_trunk_field.append_trunks (m_places.city.colliders ());
         m_trunk_field.append_trunks (m_places.railway.piers ());
         m_trunk_field.append_boxes (m_places.railway.platforms ());
+        m_trunk_field.append_boxes (m_places.riga_walk.boxes);
         m_places.sauna_obstacles (m_trunk_field);
         m_places.sauna_doors (m_trunk_field, true, true);
         return;
@@ -648,6 +649,34 @@ namespace moppe {
         m_signs.add_path (
           trail.post, m_sign_names.size (), "Sauna", trail.points);
         m_sign_names.emplace_back ("Bastu");
+      }
+      const auto add_path = [&] (const std::vector<position_t>& route,
+                                 const char* name,
+                                 position_t post) {
+        std::vector<plan_position_t> path;
+        path.reserve (route.size ());
+        for (const auto& point : route)
+          path.push_back (plan (point));
+        m_generated_world->add_footpath (path);
+        if (name && path.size () > 1) {
+          m_signs.add_path (plan (post), m_sign_names.size (), name, path);
+          m_sign_names.emplace_back (name);
+        }
+      };
+      if (const auto& site = m_places.riga.fukusima) {
+        const auto& house = site->sauna;
+        add_path (site->approach,
+                  "Fukušima",
+                  house.world (displacement (Vec3 (-8.15f, 0, -13.6f))));
+        add_path (site->path,
+                  "Treehouse",
+                  house.world (displacement (Vec3 (10.37f, 0, 4.03f))));
+      }
+      if (const auto& site = m_places.riga.kalna) {
+        add_path (site->approach, nullptr, {});
+        add_path (site->path,
+                  "Kalna",
+                  site->gate.world (displacement (Vec3 (2.12f, 0, 1.15f))));
       }
       // Grade engineered structure and convivial center pads into the terrain
       // surface, fine tile cache, and CPU physics before terrain upload,
@@ -911,6 +940,10 @@ namespace moppe {
       if (const char* walk = environment ("MOPPE_WALK");
           walk && std::string_view (walk) == "sauna")
         visit_sauna (!environment ("MOPPE_WALK_START_ONLY"));
+      if (walk_name && std::string_view (walk_name) == "fukusima")
+        visit_riga (WheelAction::fukusima);
+      if (walk_name && std::string_view (walk_name) == "kalna")
+        visit_riga (WheelAction::kalna);
       if (demo_name && std::string_view (demo_name) == "train" &&
           m_places.rail.buses ()) {
         visit_station (m_places.rail);

@@ -1493,23 +1493,23 @@ namespace moppe::game {
 
     // Reserve orchard cells before the random proposals, including the
     // halo so neighbours across a tile or world seam see the same rows.
+    std::uint32_t last_id = 2u * micro_nx * micro_nz;
     if (apple_form && ctx.places) {
       const auto period = plan_extent (width, depth);
       const auto centre = plan_position ((x_lo + x_hi) / 2, (z_lo + z_hi) / 2);
       constexpr auto reach = 26.0f * u::m;
-      std::uint32_t id = 2u * micro_nx * micro_nz;
       for (const Farm& farm : ctx.places->farms) {
         for (const Building& house : farm.buildings) {
           if (house.kind != Building::Kind::house)
             continue;
           const auto offset =
             terrain::minimum_image (plan (house.at) - centre, period);
-          id += 7;
+          last_id += 7;
           if (!farm.kept || farm.ruined ||
               abs (x_of (offset)) > tile_w / 2 + reach + halo_x * micro_w ||
               abs (z_of (offset)) > tile_d / 2 + reach + halo_z * micro_d)
             continue;
-          auto tree_id = id - 7;
+          auto tree_id = last_id - 7;
           for (const auto spot : garden_sites (house, period)) {
             ++tree_id;
             const meters_t x = x_of (spot), z = z_of (spot);
@@ -1735,6 +1735,53 @@ namespace moppe::game {
     };
 
     const terrain::RoadSurface& roads = generated.road_surface ();
+
+    const auto append = [&] (render::ForestInstance tree, std::uint32_t id) {
+      tree.id = id;
+      if (tree.species == render::ForestSpecies::Broadleaf ||
+          tree.species == render::ForestSpecies::FellBirch ||
+          tree.species == oak_form || tree.species == apple_form)
+        tree.autumn = stream_autumn_at (autumn,
+                                        x_of (tree.root),
+                                        z_of (tree.root),
+                                        width,
+                                        depth,
+                                        y_of (tree.root),
+                                        tree.seed);
+      out_instances.push_back (tree);
+      if (out_trunks) {
+        mov::Trunk trunk = trunk_of (tree);
+        trunk.tree_index = id;
+        trunk.species = static_cast<std::uint8_t> (tree.species);
+        out_trunks->push_back (trunk);
+      }
+    };
+
+    // Kept garden trees occupy clearings, outside wild thinning.
+    // Allocate their identities after *all* orchard slots, before tile
+    // ownership and felling tests, so a reload cannot renumber neighbours.
+    if (ctx.places) {
+      for (const auto& kept : ctx.places->plantings) {
+        const auto id = ++last_id;
+        const auto x = x_of (kept.at), z = z_of (kept.at);
+        if (!owns_point (x, z) || felled_ids.contains (id))
+          continue;
+        const auto patch = mov::mesh_triangle (surface, kept.at, fine, &roads);
+        const PlayStencil stencil (domain, x, z);
+        auto tree = present ({
+          .position = at_height (kept.at, patch.height),
+          .normal =
+            direction_value (patch.normal) * terrain::terrain_normal[one],
+          .cover = .26f * map::forest_cover[one],
+          .moisture = stencil.sample<map::surface_moisture> (generated),
+          .seed = lattice_hash (id, 0, ctx.seed),
+          .form = kept.species,
+        });
+        tree.height = kept.height;
+        tree.crown_radius = kept.crown_radius;
+        append (tree, id);
+      }
+    }
 
     for (int gz = gz_begin; gz < gz_end; ++gz) {
       for (int gx = gx_begin; gx < gx_end; ++gx) {
@@ -2004,25 +2051,7 @@ namespace moppe::game {
               inst.crown_radius = room;
             }
           }
-          inst.id = c.tree_id;
-          if (inst.species == render::ForestSpecies::Broadleaf ||
-              inst.species == render::ForestSpecies::FellBirch ||
-              inst.species == oak_form || inst.species == apple_form)
-            inst.autumn = stream_autumn_at (
-              autumn,
-              c.x,
-              c.z,
-              width,
-              depth,
-              elevation.delta_from_zero ().numerical_value_in (u::m) * u::m,
-              c.identity);
-          out_instances.push_back (inst);
-          if (out_trunks) {
-            mov::Trunk trunk = trunk_of (inst);
-            trunk.tree_index = c.tree_id;
-            trunk.species = static_cast<std::uint8_t> (inst.species);
-            out_trunks->push_back (trunk);
-          }
+          append (inst, c.tree_id);
         }
       }
     }

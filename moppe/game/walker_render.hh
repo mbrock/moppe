@@ -26,7 +26,8 @@ namespace moppe::game {
                       Outfit outfit = Outfit::blue_jacket,
                       Footing footing = {},
                       BlobShadow* shadow = nullptr,
-                      std::optional<AvatarSkeleton::Pack> hanging = {});
+                      std::optional<AvatarSkeleton::Pack> hanging = {},
+                      const AvatarSkeleton* posed = nullptr);
 
   // Shared between the walking hands and the fireside bench.
   void render_canteen (render::DrawList& dl,

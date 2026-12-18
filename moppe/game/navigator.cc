@@ -1007,7 +1007,7 @@ namespace moppe::game {
           n >= (small ? 1 : max_names) ||
           (m.max_span > meters_t {} && m.max_span < m_view.span_x))
         continue;
-      const auto hut = m.kind == Kind::Sauna;
+      const auto hut = m.badge ();
       const auto touch = hut && f.touch && f.expanded;
       const auto anchor = p;
       // The short walk fits under a thumb at the usual map scale. Lift
@@ -1060,7 +1060,7 @@ namespace moppe::game {
           pen.line (anchor.x, anchor.y, p.x, p.y, 1.5f * unit, m.colour);
           pen.disk (anchor.x, anchor.y, 2.f * unit, m.colour);
         }
-        MapSheet::sauna_symbol (pen.dl, p.x, p.y, unit, m.colour);
+        MapSheet::site_symbol (pen.dl, m.kind, p.x, p.y, unit, m.colour);
       } else {
         pen.disk (p.x, p.y, 3.3f * pt, paper);
         pen.disk (p.x, p.y, 2.1f * pt, tar);

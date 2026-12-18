@@ -303,10 +303,11 @@ namespace moppe::game {
         : std::nullopt;
     if (cursor && !held) {
       if ((hit && hit->in_hand && hit->in_hand->refused) ||
+          (hit && hit->fixture && hit->fixture->refused) ||
           (hit && hit->ride != RideTap::go && p.age < p.exit_blocked_until))
         m_cursor_cue = CursorCue::blocked;
-      else if ((hit &&
-                (hit->item || hit->in_hand || hit->ride != RideTap::go)) ||
+      else if ((hit && (hit->item || hit->in_hand || hit->fixture ||
+                        hit->ride != RideTap::go)) ||
                (prompt && (prompt->action || prompt->sauna_use)))
         m_cursor_cue = CursorCue::choose;
     }
@@ -838,6 +839,10 @@ namespace moppe::game {
                         : p.stopping || p.braking ? "Stopping"
                                                   : "Stop here";
       caption (p.x, p.y, 2.f * lens.cx, name, amber);
+    } else if (hit && hit->fixture) {
+      const auto label =
+        riga::label (logic ().m_riga, *hit->fixture, logic ().m_total_time);
+      caption (p.x, p.y, 2.f * lens.cx, label, amber);
     } else if (hit && hit->in_hand) {
       using V = Affordance::Verb;
       // The sleeper and the pan are already framed in close-up. The

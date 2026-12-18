@@ -4,6 +4,7 @@
 
 #include <moppe/environment.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/riga_fx.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/profile.hh>
 
@@ -138,6 +139,9 @@ namespace moppe {
         m_places.light_beacons (frame, logic ().m_beacon_burn, m_scene_lights);
         m_places.light_farms (frame, m_scene_lights);
         m_places.light_sauna (frame, logic ().m_sauna, m_scene_lights);
+        riga::illuminate (
+          m_scene_lights, frame, logic (), m_places.riga, places_period ());
+        m_places.riga_landscape.illuminate (m_scene_lights, frame);
         frame.fires =
           m_wildfire.active_clusters (places_period (), m_fire_survey);
         m_wildfire.light_scene (

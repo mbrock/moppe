@@ -372,6 +372,41 @@ build, test, and change the code; read this when working on a feature.
   game camera. Only the recorded view cuts to the second camera, with
   the HUD hidden, for the exact interval between each pair of marks.
   Gaps return to gameplay. See [Sommarkväll](../film/README.md).
+- **Fukušima and Kalna on foot** (`moppe/game/riga_play.cc`). Open the
+  travel wheel with `§` or the backtick key, then press `J` for Fukušima
+  or `G` for Kalna garden. Both have map pins. Search for `Fukusima`,
+  `Fukushima` or `Kalna` to navigate there yourself. Hover over
+  a fixture in point mode to see what it does. Click it to walk over and
+  use it, or walk up yourself and follow the prompt.
+  - At Fukušima, enter from the river side. Press `E` at the iron hatch
+    in the lounge to light the sauna. Press again to add a log. This
+    stove has its own wood, heat and water supply, independent of Bastu.
+    Go through the inner doorway and press `E` to sit. Hold `W` to
+    speed up the fire and watch the bench temperature rise. Press `T`
+    to throw water on the stones once seated. Cold stones give little
+    steam. Refill the bucket with the same button when empty.
+  - Press `E` at the DJ bus mixer to start or stop the music. Press
+    `T` at the fire pit to light it or put it out. Use `E` to cook
+    once the fire is hot and you have food. Fill an empty canteen at
+    the bar with `E` and drink with `R`.
+  - Both sites have a hammock ready for use. Press `E` to lie down,
+    rock with `A` and `D`, or hold `S` to slow the clock. Your own
+    hammock stays where you hung it. At Fukušima you can also climb the
+    treehouse steps and press `E` beside the upstairs mattress. Press
+    `E`, `F` or `Space` to get up from a bed or bench.
+  - At Kalna, press `E` at either tomato bed to water the vines.
+    Heavy rain waters them too. Nap in the hammock or sit on the
+    garden bench and hold `W` to pass time. Press `E` at a ripe plant
+    to pick and eat a tomato. Water the vines for the next crop.
+  - `tools/record sauna.mp4 fukusima-play --audio` films a 32-second
+    visit. The camera moves from the hatch to the hot room at 3.5 s,
+    the mixer at 11.5 s, the fire pit at 16.5 s and the hammock at 22 s.
+    `tools/record garden.mp4 kalna-play --audio` films watering a bed,
+    a nap and the harvest in 20 seconds. Both scripts cut between
+    fixtures and use normal game controls at each stop. A missed action
+    stops the recording and reports its time. See [Fukušima and Kalna](riga.md)
+    to launch at either entrance, adapt the camera tour to your seed,
+    or edit the models.
 - Camp (`moppe/game/camp.hh`). On nearly level ground, find two trees
   with 2.6 to 6 m between their trunks and bare bark above head height.
   Birches are a good bet. Spruces tend to keep their low branches.

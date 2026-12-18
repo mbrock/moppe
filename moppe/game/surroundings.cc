@@ -12,6 +12,9 @@
 #include <moppe/game/convivial_places.hh>
 #include <moppe/game/fishing.hh>
 #include <moppe/game/game_session.hh>
+#include <moppe/game/rest_visits.hh>
+#include <moppe/game/riga_play.hh>
+#include <moppe/game/riga_sites.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_contact.hh>
 #include <moppe/terrain/torus.hh>
@@ -465,6 +468,12 @@ namespace moppe::game {
         }
         seek_hammock_site (session, around);
       }
+      if (camp.guest_bed && !camp.resting &&
+          hammock_load (camp, now) <= proportion_t {}) {
+        camp.guest_bed.reset ();
+        camp.swing = {};
+        camp.swing_rate = {};
+      }
       // The hammock is a pendulum, damped more when no one is in it.
       camp.swing_rate +=
         (-6.8f / (u::s * u::s) * camp.swing -
@@ -711,6 +720,12 @@ namespace moppe::game {
       if (peer.hearth_laid)
         consider (peer.hearth, peer.fire_burn);
     const PlacesPlan& places = places_of (around);
+    if (around.riga && around.riga->fukusima) {
+      const auto fire = around.riga->fukusima->fire.world (riga::hearth);
+      const auto near = terrain::nearest_image (fire, feet, places.period);
+      if (abs (y_of (near) - y_of (feet)) < 1.f * u::m)
+        consider (near, riga::pit_burn (logic.m_riga, logic.m_total_time));
+    }
     for (std::size_t i = 0;
          i < places.sanctuaries.size () && i < logic.m_beacon_burn.size ();
          ++i)
@@ -1148,13 +1163,14 @@ namespace moppe::game {
     session.logic ().m_camp.hung = false;
   }
 
-  void lie_down (GameSession& session) {
+  void lie_down (GameSession& session, std::optional<HammockSite> guest_bed) {
     GameLogicState& logic = session.logic ();
     Camp& camp = logic.m_camp;
     camp.rest_progress = hammock_load (camp, logic.m_total_time);
-    const auto side = hammock_across (camp.hammock);
+    camp.guest_bed = guest_bed;
+    const auto side = hammock_across (camp.active_bed ());
     const auto eye =
-      session.camera ().position () - hammock_middle (camp.hammock);
+      session.camera ().position () - hammock_middle (camp.active_bed ());
     camp.view_from_other_side =
       dot (displacement_value (eye), direction_value (side)) < 0.f;
     camp.place_rest.kind = PlaceRest::Kind::none;
@@ -1222,6 +1238,49 @@ namespace moppe::game {
     camp.rising_hurry = {};
     camp.resting = false;
     camp.rest_time = logic.m_total_time;
+  }
+
+  void leave_visit (GameSession& session) {
+    auto& logic = session.logic ();
+    auto& camp = logic.m_camp;
+    auto& play = logic.m_riga;
+    const auto now = logic.m_total_time;
+    if (play.pouring) {
+      // Leaving before release keeps the ladle. Once thrown, the water
+      // reaches the stove even as the player travels away.
+      if (seconds_between (now, camp.steam_time) >= pour_release &&
+          play.stove.apply (SaunaAction::pour))
+        play.poured = now;
+      play.pouring = false;
+    } else {
+      return_unpoured_water (logic);
+    }
+    play.in_hot_room = false;
+    camp.steam_time = play_time (-100.);
+    camp.steam_contact.reset ();
+    camp.resting = false;
+    camp.rest_time = play_time (-100.);
+    camp.rest_progress = {};
+    camp.rising_hurry = {};
+    camp.place_rest = {};
+    camp.guest_bed.reset ();
+    camp.swing = {};
+    camp.swing_rate = {};
+    camp.pan.watch_until = play_time (-100.);
+    logic.m_day_haste = 1.f * scale_factor[one];
+    logic.m_hammock_at_hand.reset ();
+    logic.m_hammock_sought_from.reset ();
+
+    // The ladder and point approach can take control of the next step
+    // even after a map jump. Preserve the stove and the actual door
+    // positions so the colliders keep following their opening motion.
+    auto& room = logic.m_sauna;
+    const auto heat = room.heat;
+    const auto door = room.door, entry = room.entry;
+    room = {};
+    room.heat = heat;
+    room.door = door;
+    room.entry = entry;
   }
 
   void tend_beacon (GameSession& session,
@@ -1334,6 +1393,7 @@ namespace moppe::game {
     go_fishing (session, around, input, dt);
     steam_pan (session, around);
     tend_camp (session, around, input, dt);
+    riga::step (session, around, dt);
     tend_canteen (session);
   }
 

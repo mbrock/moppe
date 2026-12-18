@@ -44,6 +44,8 @@ namespace moppe::game {
     SaunaSound sauna;
     Sound fire, stones;
     seconds_t steam_age = 10.f * u::s;
+    Sound decks;
+    seconds_t set_age = -1.f * u::s;
     Sound wearer;
     BodyPose body;
     BootSound boots;
@@ -122,6 +124,16 @@ namespace moppe::game {
     // Sample-domain filter state. A separate noise source keeps changes
     // in the player's breathing from retiming every bird in the forest.
     using Sample = Stereo::value_type;
+    // The sound system at the parked bus. Run the pattern on the audio
+    // sample clock so block boundaries can't shift a drum hit.
+    struct Decks {
+      std::uint32_t seed = 0x98ef1a79;
+      std::uint32_t clock = 0;
+      Sample previous {}, muffled {};
+      seconds_t seen = -1.f * u::s;
+      void mix (std::span<Stereo>, Sound& now, const Soundscape& target);
+      Sample sample ();
+    } m_decks;
     struct Band {
       Sample mid {}, low {};
       Sample pass (Sample x, frequency_t centre, Sample damping);

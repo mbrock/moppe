@@ -20,6 +20,8 @@ namespace moppe::game {
   struct HammockSite {
     position_t strap[2] { position (Vec3 ()), position (Vec3 ()) };
     meters_t girth[2] { 0.0f * u::m, 0.0f * u::m };
+    enum class Weave : std::uint8_t { striped, merlot, marigold };
+    Weave weave = Weave::striped;
   };
 
   // A frying pan set on a hearth's stones with a few mushrooms in it.
@@ -89,6 +91,15 @@ namespace moppe::game {
   struct Camp {
     bool hung = false;
     HammockSite hammock;
+    // An already strung bed is borrowed until the rise finishes. Leave
+    // the walker's own hammock where it was, even across a nap.
+    std::optional<HammockSite> guest_bed;
+    bool has_bed () const {
+      return guest_bed.has_value () || hung;
+    }
+    const HammockSite& active_bed () const {
+      return guest_bed ? *guest_bed : hammock;
+    }
     bool resting = false;
     // When the hiker last lay down or got up.
     play_time_t rest_time = play_time (-100.0);

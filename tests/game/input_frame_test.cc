@@ -341,6 +341,36 @@ MOPPE_TEST (tga_loader_decodes_valid_and_rejects_malformed_rle_overflow) {
   std::filesystem::remove_all (dir);
 }
 
+MOPPE_TEST (travel_wheel_only_offers_regions_that_were_built) {
+  using A = game::WheelAction;
+  for (bool river : { false, true })
+    for (bool garden : { false, true }) {
+      game::ActionWheel wheel;
+      wheel.vehicles (game::Machine::boat,
+                      { .ferry = true,
+                        .lake = true,
+                        .ski_run = true,
+                        .sauna = true,
+                        .fukusima = river,
+                        .kalna = garden });
+      MOPPE_CHECK (wheel.page () == game::ActionWheel::travel);
+      int f = 0, k = 0;
+      const auto layout = wheel.layout (416.f * u::pt, 720.f * u::pt);
+      for (int i = 0; i < wheel.count (); ++i) {
+        const auto a = wheel.angle (i);
+        MOPPE_CHECK (
+          wheel.point (layout,
+                       layout.x + .71f * layout.radius * libm::cos (a),
+                       layout.y - .71f * layout.radius * libm::sin (a),
+                       true));
+        MOPPE_CHECK (wheel.index () == i);
+        f += wheel.selected ().kind == A::fukusima;
+        k += wheel.selected ().kind == A::kalna;
+      }
+      MOPPE_CHECK (f == int (river) && k == int (garden));
+    }
+}
+
 MOPPE_TEST (action_wheel_has_one_wedge_per_machine_and_respects_the_ferry) {
   game::ActionWheel wheel;
   for (int i = 0; i < game::machine_count; ++i) {

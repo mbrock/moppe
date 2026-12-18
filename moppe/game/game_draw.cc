@@ -12,6 +12,7 @@
 #include <moppe/game/grass_floors.hh>
 #include <moppe/game/player_render.hh>
 #include <moppe/game/pogo_render.hh>
+#include <moppe/game/riga_fx.hh>
 #include <moppe/game/sauna_performance.hh>
 #include <moppe/game/sauna_seat.hh>
 #include <moppe/game/scene_lights.hh>
@@ -40,8 +41,8 @@ namespace moppe {
 
       PlayerRest player_rest (const Camp& camp, play_time_t now) {
         return {
-          .hung = camp.hung,
-          .hammock = camp.hammock,
+          .hung = camp.has_bed (),
+          .hammock = camp.active_bed (),
           .hammock_load = hammock_load (camp, now),
           .swing = camp.swing,
           .gaze_yaw = camp.gaze_yaw,
@@ -180,6 +181,7 @@ namespace moppe {
       m_places.convivial_landscape.cast_shadows (r, frame.camera.position);
       m_places.landscape.cast_shadows (r, frame.camera.position);
       m_places.base_landscape.cast_shadows (r, frame.camera.position);
+      m_places.riga_landscape.draw (r, frame, true);
       m_places.draw_sauna (
         r, frame, m_company.sauna_cast.scene (logic ().m_sauna), true);
       m_signs.cast_shadow (r);
@@ -228,14 +230,18 @@ namespace moppe {
           const auto& basket = logic ().m_basket;
           const auto pour = sauna_performance (
             m_places.sauna, logic ().m_sauna, actors.walker, places_period ());
-          cast_player_shadow (
-            r,
-            time,
-            world_ground (),
-            *actors.walker,
-            basket.used < basket.picked.size (),
-            player_rest (logic ().m_camp, logic ().m_total_time),
-            pour ? &*pour : nullptr);
+          if (const auto hands = riga::handling (
+                logic (), m_places.riga, world_ground (), actors, time))
+            figure::cast_shadow (r, hands->body, actors.walker->position, time);
+          else
+            cast_player_shadow (
+              r,
+              time,
+              world_ground (),
+              *actors.walker,
+              basket.used < basket.picked.size (),
+              player_rest (logic ().m_camp, logic ().m_total_time),
+              pour ? &*pour : nullptr);
         }
       }
       m_company.cast_shadows (r, m_caster_dl, cascade, frame, world_ground ());
@@ -422,6 +428,11 @@ namespace moppe {
                                       plan (camp.pan.place)) < .56f * u::m;
       const auto pour = sauna_performance (
         m_places.sauna, logic ().m_sauna, actors.walker, places_period ());
+      const auto hands = riga::handling (logic (),
+                                         m_places.riga,
+                                         world_ground (),
+                                         actors,
+                                         frame.environment.time);
       const PlayerRenderState local_player {
         .owner_slot = 0,
         .outfit = m_company.outfit,
@@ -464,6 +475,7 @@ namespace moppe {
         .glider = actors.glider ? &*actors.glider : nullptr,
         .pogo = actors.pogo ? &*actors.pogo : nullptr,
         .parachute = actors.parachute ? &*actors.parachute : nullptr,
+        .posed = hands ? &hands->body : nullptr,
       };
       draw_player (r,
                    m_world_dl,
@@ -472,8 +484,15 @@ namespace moppe {
                    surface (),
                    world_ground (),
                    local_player);
+      if (hands && !local_player.hide_walker && local_player.walker)
+        riga::props (m_world_dl, local_player.walker->position, *hands);
 
       m_places.draw (r, m_world_dl, frame, logic ());
+      riga::furnishings (m_world_dl,
+                         logic (),
+                         m_places.riga,
+                         places_period (),
+                         m_company.snapshots ());
       m_places.draw_sauna (
         r, frame, m_company.sauna_cast.scene (logic ().m_sauna), false);
       const auto& garage = m_places.base.vehicle_garage;
@@ -647,6 +666,41 @@ namespace moppe {
                       hut->forward,
                       .82f * u::m,
                       .5f * hut->landing);
+      }
+      // Short turf around the activity areas, bare soil under floors.
+      // Leave wild plants in the gaps and beyond the garden fence.
+      const auto tend =
+        [&] (const RigaFrame& site, int x, int z, int w, int d, int margin) {
+          constexpr auto mm = .001f * u::m;
+          floors.add (site.world (displacement (x * mm, {}, z * mm)),
+                      site.forward,
+                      w * mm / 2,
+                      d * mm / 2,
+                      margin * mm);
+        };
+      if (const auto& s = m_places.riga.fukusima) {
+        tend (s->sauna, 4640, -3316, 16600, 6990, 9800);
+        tend (s->container, 0, 1717, 6820, 5980, 3810);
+        tend (s->bus, 2440, 0, 10640, 6190, 4500);
+        tend (s->bar, 0, 1880, 6420, 3810, 5390);
+        tend (s->fire, 0, 0, 2010, 2100, 4120);
+        tend (s->treehouse, -900, 0, 7900, 5730, 5600);
+        if (s->waterfront) {
+          const auto run = length (plan (s->boardwalk.at) - plan (s->steps.at));
+          floors.add (s->steps.world (displacement ({}, {}, run * .5f)),
+                      s->steps.forward,
+                      1.28f * u::m,
+                      run * .5f,
+                      1.f * u::m);
+        }
+      }
+      if (const auto& s = m_places.riga.kalna) {
+        tend (s->house, 0, 0, 7240, 11900, 15000);
+        tend (s->container, 0, 0, 3230, 2580, 12600);
+        tend (s->picnic, 0, 0, 2890, 2220, 14800);
+        tend (s->playhouse, 0, 0, 2200, 2320, 14800);
+        tend (s->tunnel, 0, 0, 3210, 2130, 10400);
+        tend (s->beds, -730, 1240, 2430, 3650, 17700);
       }
       const auto stations = m_places.rail.stops ();
       for (std::size_t i = 0; i < stations.size (); ++i) {
@@ -909,6 +963,8 @@ namespace moppe {
                                             logic ().m_beacon_burn,
                                             frame.lighting.daylight,
                                             frame.environment.time);
+      riga::effects (r, frame, logic (), m_places.riga, places_period ());
+      m_places.riga_landscape.glow (r, frame);
       draw_player_glows (
         r,
         frame,

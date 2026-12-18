@@ -18,6 +18,9 @@
 #include <moppe/game/lift_bridge.hh>
 #include <moppe/game/places.hh>
 #include <moppe/game/railway.hh>
+#include <moppe/game/riga_landscape.hh>
+#include <moppe/game/riga_sites.hh>
+#include <moppe/game/riga_walk.hh>
 #include <moppe/game/sauna_model.hh>
 #include <moppe/game/sauna_site.hh>
 #include <moppe/game/trailhead_base.hh>
@@ -47,6 +50,7 @@ namespace moppe::game {
     PlacesPlan layout;
     std::optional<SaunaSite> sauna;
     SaunaTrail sauna_trail;
+    RigaSites riga;
     TrailheadBasePlan base;
     ConvivialPlacesPlan convivial;
     // The grading pads are shared by terrain, rendering and physics.
@@ -136,6 +140,8 @@ namespace moppe::game {
     std::vector<Nest> nests;
     PlacesLandscape landscape;
     ConvivialPlacesLandscape convivial_landscape;
+    RigaWalkways riga_walk;
+    RigaLandscape riga_landscape;
     BusView bus_view;
     Railway railway;
     SaunaModel sauna_model;

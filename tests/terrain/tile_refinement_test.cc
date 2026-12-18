@@ -507,6 +507,15 @@ MOPPE_TEST (refined_grading_stays_under_its_site_across_the_world_seam) {
   // beyond the synchronous prime and must see the final coarse input too.
   heights[224 * domain.width () + 224] = slab;
   cache.set_earthworks (pads);
+  // Fit the site before the player gets here. Sample both sides of the
+  // seam without changing residency or sending tiles for upload.
+  const auto cold = cache.snapshot ();
+  const auto site = cache.snapshot_around (center, 15.f * u::m);
+  MOPPE_CHECK (site && site->sample_height (center) == slab);
+  MOPPE_CHECK (cache.snapshot () == cold);
+  MOPPE_CHECK (!cache.sample_height (center));
+  FineTerrainCache::ReadyTile first;
+  MOPPE_CHECK (!cache.pop_ready_gpu_tile (first));
   cache.prime_around (center, 1);
   MOPPE_CHECK (cache.sample_height (center) == slab);
   MOPPE_CHECK (cache.sample_height (
@@ -514,9 +523,9 @@ MOPPE_TEST (refined_grading_stays_under_its_site_across_the_world_seam) {
   // Half a coarse cell southwest, outside even the batter.
   const auto outside = plan_position (-12.f * u::m, 1016.f * u::m);
   MOPPE_CHECK (cache.sample_height (outside) == field);
+  MOPPE_CHECK (site->sample_height (outside) == field);
 
   // Even when the whole world fits the window, upload the view first.
-  FineTerrainCache::ReadyTile first;
   MOPPE_CHECK (cache.pop_ready_gpu_tile (first));
   MOPPE_CHECK (first.tx == 0 && first.tz == 1);
   MOPPE_CHECK ((*first.heights)[256 + 1] == slab);
@@ -529,6 +538,9 @@ MOPPE_TEST (refined_grading_stays_under_its_site_across_the_world_seam) {
   const auto slot =
     first.slot_z * FineTerrainCache::window_tiles + first.slot_x;
   MOPPE_CHECK (primed->slots[slot].heights == first.heights);
+  const auto warm = cache.snapshot_around (center, 15.f * u::m);
+  MOPPE_CHECK (warm->slots[slot].heights == first.heights);
+  MOPPE_CHECK (*site->slots[slot].heights == *first.heights);
   cache.update_focus (center);
   cache.wait_idle ();
   MOPPE_CHECK (cache.snapshot ()->revision == primed->revision);

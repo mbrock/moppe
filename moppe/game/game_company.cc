@@ -4,6 +4,7 @@
 #include <moppe/game/figure.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/land.hh>
+#include <moppe/game/rest_visits.hh>
 #include <moppe/game/world_cache.hh>
 
 #include <cmath>
@@ -137,6 +138,15 @@ namespace moppe {
                         interval,
                         &m_wildfire,
                         m_places.sauna ? &*m_places.sauna : nullptr);
+      for (auto& peer : m_company.peers)
+        if (peer.snapshot && peer.snapshot->hung)
+          riga::recognise_bed (*peer.snapshot, m_places.riga, period);
+      if (m_company.link && !m_company.active.empty ())
+        riga::yield_seat (session (),
+                          m_places.riga,
+                          period,
+                          m_company.snapshots (),
+                          m_company.link->player ());
     }
 
     void MoppeGame::connect_multiplayer (const std::string& target) {
@@ -227,9 +237,6 @@ namespace moppe {
         where->position + quantity_cast<isq::position_vector> (offset);
       close_multiplayer_menu ();
       auto& state = logic ();
-      state.m_camp.rest_time = play_time (-100.);
-      state.m_camp.rest_progress = {};
-      state.m_camp.pan.watch_until = play_time (-100.);
       state.m_look_yaw = {};
       state.m_look_pitch = {};
       // Map travel releases the line, hose and rope, and finds open ground.

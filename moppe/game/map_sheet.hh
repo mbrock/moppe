@@ -45,6 +45,8 @@ namespace moppe::game {
         Jeep,
         Camp,
         Sauna,
+        Music,
+        Garden,
         // The road network's places (roads.hh): the trailhead, and the
         // rest drawn with their names.
         Place,
@@ -77,17 +79,21 @@ namespace moppe::game {
 
       // A place on the map rather than a thing, named in the sheet's
       // own lettering.
+      bool badge () const {
+        return kind == Kind::Sauna || kind == Kind::Music ||
+               kind == Kind::Garden;
+      }
       bool named () const {
-        return kind == Kind::Sauna ||
-               (kind == Kind::Place && place_kind (place).named);
+        return badge () || (kind == Kind::Place && place_kind (place).named);
       }
     };
 
-    static void sauna_symbol (render::DrawList& dl,
-                              points_t x,
-                              points_t y,
-                              points_t unit,
-                              DisplayColor colour);
+    static void site_symbol (render::DrawList& dl,
+                             Mark::Kind kind,
+                             points_t x,
+                             points_t y,
+                             points_t unit,
+                             DisplayColor colour);
 
     // The label can be much wider than its symbol. Remember the
     // rectangles that survived decluttering, in the coordinates that

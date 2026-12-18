@@ -1,5 +1,7 @@
 #include <moppe/game/camp.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/riga_play.hh>
+#include <moppe/game/riga_sites.hh>
 #include <moppe/game/sauna_ladder.hh>
 #include <moppe/gfx/signal.hh>
 
@@ -41,6 +43,7 @@ namespace moppe::game {
           const auto& ground = world_ground ();
           const auto at = plan (feet);
           const bool hard = logic ().m_sauna.under_roof ||
+                            logic ().m_riga.in_hot_room ||
                             ground.on_road (at, .08f * u::m, true);
           scene.boots.hardness =
             (hard ? .93f : .32f) * (full - ground.snow_cover (at));
@@ -220,6 +223,37 @@ namespace moppe::game {
     };
     if (camp.fire)
       hearth (camp.hearth, fire_burn (camp, logic ().m_total_time));
+    if (const auto& f = m_places.riga.fukusima;
+        f && length (terrain::torus_offset (
+               plan (ear), plan (f->bus.at), period)) < 76.f * u::m) {
+      const auto& play = logic ().m_riga;
+      const auto clock = logic ().m_total_time;
+      hearth (f->fire.world (riga::hearth), riga::pit_burn (play, clock));
+      if (play.playing) {
+        scene.decks = source (f->bus.world (riga::mixer), 54.f * u::m);
+        scene.set_age = seconds_between (clock, play.downbeat);
+      }
+      const auto stove = source (f->sauna.world (riga::firebox), 12.f * u::m);
+      if (stove.gain > scene.sauna.stove.gain) {
+        const auto& heat = play.stove;
+        const auto age = [clock] (play_time_t when) {
+          return when < play_time (0.) ? -1.f * u::s
+                                       : seconds_between (clock, when);
+        };
+        scene.sauna = {
+          .stove = stove,
+          .block = stove,
+          .fire = heat.flame,
+          .embers = heat.embers,
+          .heat = smoothstep (20.f, 85.f, sauna_degrees (heat.air)) * full,
+          .room = play.in_hot_room ? full : proportion_t {},
+          .steam = heat.hiss,
+          .water_age = age (play.poured),
+          .split_age = age (play.split),
+          .load_age = age (play.loaded),
+        };
+      }
+    }
     if (camp.steam_contact) {
       const auto age = steam_age (camp, logic ().m_total_time);
       if (age >= -pour_flight && age < 4.f * u::s) {

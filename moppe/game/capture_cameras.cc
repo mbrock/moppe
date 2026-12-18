@@ -13,6 +13,13 @@ namespace moppe::game {
   void CaptureCameras::override_camera (GameSession& session,
                                         const WorldGround& ground,
                                         seconds_t interval) {
+    if (m_insert) {
+      const auto& shot = *m_insert;
+      session.camera ().place_about (shot.pivot, shot.eye, shot.target);
+      m_lens = shot.lens;
+      m_insert.reset ();
+      return;
+    }
     // Each places play's camera when it applies, in this order, so that
     // a later one wins where two do: lying in the hammock gives way to
     // the walk's side view, then the ride, boarding and wildlife cameras.
@@ -134,11 +141,11 @@ namespace moppe::game {
     }
 
     const proportion_t load = hammock_load (camp, now);
-    if (!camp.hung || load <= 0.001f * proportion[one])
+    if (!camp.has_bed () || load <= 0.001f * proportion[one])
       return;
     ChaseCamera& camera = session.camera ();
-    const auto mid = hammock_middle (camp.hammock);
-    auto site = camp.hammock;
+    const auto mid = hammock_middle (camp.active_bed ());
+    auto site = camp.active_bed ();
     for (auto& end : site.strap)
       end -= mid.delta_from_zero ();
     const auto from = (camera.position () - mid) + camera.view_remainder ();

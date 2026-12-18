@@ -144,6 +144,12 @@ namespace moppe::terrain {
     // Acquire a lock-free immutable snapshot of the current tile window.
     std::shared_ptr<const Snapshot> snapshot () const;
 
+    // Fit distant structures once at play resolution. Reuse resident tiles
+    // and refine the missing ones privately without moving the live window.
+    // The requested square is clipped to one window around its centre.
+    std::shared_ptr<const Snapshot> snapshot_around (plan_position_t centre,
+                                                     meters_t radius) const;
+
     // Centroid-aligned bilinear elevation over the fine tile window when all
     // 4 bilinear corner texels sit in valid refined tiles; nullopt otherwise.
     std::optional<SurfaceElevation> sample_height (plan_position_t at) const;

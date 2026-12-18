@@ -1,6 +1,7 @@
 #include <moppe/environment.hh>
 #include <moppe/game/bastu_loft_model.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/rest_visits.hh>
 #include <moppe/game/sauna_dolly.hh>
 #include <moppe/game/sauna_fx.hh>
 #include <moppe/game/sauna_ladder.hh>
@@ -104,14 +105,8 @@ namespace moppe::game {
     m_point.pan = {};
     m_live_input.clear ();
     session ().clear_controls ();
-    auto& camp = logic ().m_camp;
-    camp.resting = false;
-    camp.place_rest = {};
-    camp.rest_progress = {};
-    camp.rest_time = play_time (-100.);
-    const Sauna previous = room.heat;
-    room = {};
-    room.heat = previous;
+    leave_visit (session ());
+    const Sauna& previous = room.heat;
     room.door = (previous.door_open ? 1.f : 0.f) * proportion[one];
     room.entry = (previous.entry_open ? 1.f : 0.f) * proportion[one];
     m_places.sauna_doors (

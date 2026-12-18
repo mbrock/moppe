@@ -1,0 +1,301 @@
+#include <moppe/game/places.hh>
+#include <moppe/game/riga_sites.hh>
+#include <moppe/terrain/drainage.hh>
+
+#include <tests/test.hh>
+
+#include <algorithm>
+#include <cmath>
+
+using namespace moppe;
+using namespace moppe::game;
+
+namespace {
+  // A north-south stream. The long wall would enter the water on a
+  // rigid, west-northwest-facing layout. A quiet lane climbs the far bank.
+  struct RigaValley {
+    PlaceGround land {
+      .ground =
+        [] (plan_position_t p) {
+          const auto x = x_of (p), z = z_of (p);
+          const auto bank = abs (x - 250.f * u::m) - 30.f * u::m;
+          const auto rise =
+            x > 400.f * u::m
+              ? std::clamp ((660.f * u::m - z) * .034f, -.5f * u::m, 4.f * u::m)
+              : meters_t {};
+          return terrain::surface_elevation_point (
+            10.f * u::m + std::clamp (bank * .18f, -2.f * u::m, 1.7f * u::m) +
+            rise);
+        },
+      .water =
+        [] (plan_position_t) {
+          return terrain::surface_elevation_point (10.f * u::m);
+        },
+      .current =
+        [] (plan_position_t) {
+          return Vec3 (0, 0, 1) * terrain::water_velocity[u::m / u::s];
+        },
+      .period = plan_extent (1024.f * u::m, 1024.f * u::m),
+    };
+    terrain::RiverNetwork rivers {};
+    terrain::RoadNetwork roads;
+    terrain::RoadSurface pavement;
+    PlacesPlan places { .period = land.period };
+    terrain::SiteEarthworks works { land.period };
+
+    RigaValley () {
+      auto& river = rivers.reaches.emplace_back ();
+      for (int i = 0; i < 40; ++i)
+        river.alignment.points.push_back ({
+          .place = plan_position (250.f, 80.f + 20.f * i),
+          .distance = 20.f * i * u::m,
+        });
+      const auto y = terrain::surface_elevation_point (11.7f * u::m);
+      roads.roads.push_back ({
+        .points = { plan_position (460.f, 692.f),
+                    plan_position (870.f, 638.f) },
+        .heights = { y, y },
+        .tier = terrain::WayTier::ForestTrack,
+      });
+      pavement = terrain::RoadSurface (roads, land.period);
+      land.roads = &pavement;
+    }
+
+    RigaSites build (std::uint32_t seed = 123) {
+      return plan_riga_sites (land,
+                              rivers,
+                              roads,
+                              places,
+                              works,
+                              position (Vec3 (360, 12, 460)),
+                              seed);
+    }
+
+    void check_path (const std::vector<position_t>& path) const {
+      MOPPE_CHECK (path.size () > 1);
+      for (std::size_t i = 0; i < path.size (); ++i) {
+        const auto p = plan (path[i]);
+        MOPPE_CHECK (cleared (places, path[i]));
+        MOPPE_CHECK (works.ground (p, land.ground (p)) > land.water (p));
+        const auto road = pavement.nearest (p);
+        MOPPE_CHECK (!road.found ||
+                     abs (road.across) > road.half_width + road.shoulder);
+        if (i)
+          MOPPE_CHECK (length (p - plan (path[i - 1])) < 1.01f * u::m);
+      }
+    }
+  };
+
+  float riga_bearing (const RigaFrame& frame) {
+    const auto& d = direction_value (frame.forward);
+    return std::fmod (360.f + std::atan2 (d[0], -d[2]) * 180.f / PI, 360.f);
+  }
+}
+
+MOPPE_TEST (riga_follows_the_river_and_keeps_the_garden_facing_south) {
+  RigaValley valley, replay;
+  const auto sites = valley.build ();
+  const auto again = replay.build ();
+  MOPPE_CHECK (sites.fukusima && sites.kalna);
+  MOPPE_CHECK (again.fukusima && again.kalna);
+  const auto& f = *sites.fukusima;
+  const auto& k = *sites.kalna;
+  MOPPE_CHECK (f.river && f.waterfront && k.roadside);
+  MOPPE_CHECK (f.path == again.fukusima->path);
+  MOPPE_CHECK (k.path == again.kalna->path);
+  MOPPE_CHECK (std::abs (riga_bearing (f.sauna) - 282.36f) < .02f);
+  MOPPE_CHECK (std::abs (riga_bearing (k.gate) - 180.12f) < .02f);
+  MOPPE_CHECK (k.gate.forward == k.plot.forward);
+  MOPPE_CHECK (y_of (k.tunnel.at) - y_of (k.gate.at) > 1.9f * u::m);
+  const auto second = k.beds.local (k.second_bed.at, valley.land.period);
+  MOPPE_CHECK (abs (x_of (second) + 1.61f * u::m) < .01f * u::m);
+  MOPPE_CHECK (abs (z_of (second) - 2.481f * u::m) < .01f * u::m);
+  MOPPE_CHECK (length (plan (f.treehouse.at) - plan (f.sauna.at)) >
+               43.f * u::m);
+  const auto joint =
+    f.corner.world (displacement (4.991f * u::m, {}, 8.24f * u::m));
+  MOPPE_CHECK (length (plan (joint) - plan (f.tail.at)) < .001f * u::m);
+  MOPPE_CHECK (y_of (f.steps.at) > y_of (f.boardwalk.at));
+  MOPPE_CHECK (y_of (f.boardwalk.at) >= y_of (f.pier.at));
+  const auto tip = plan (f.pier.at);
+  const auto& land = valley.land;
+  MOPPE_CHECK (land.water (tip) > land.ground (tip) + .4f * u::m);
+  MOPPE_CHECK (valley.works.ground (tip, land.ground (tip)) ==
+               land.ground (tip));
+  valley.places.index_footprints ();
+  for (const auto& p : { f.sauna.at,
+                         f.container.at,
+                         f.pier.at,
+                         f.bus.at,
+                         f.hammock.at,
+                         f.treehouse.at,
+                         k.gate.at,
+                         k.house.at,
+                         k.container.at,
+                         k.tunnel.at })
+    MOPPE_CHECK (cleared (valley.places, p));
+  valley.check_path (f.path);
+  valley.check_path (f.approach);
+  valley.check_path (k.path);
+  valley.check_path (k.approach);
+}
+
+MOPPE_TEST (riga_avoids_existing_clearings_and_preserves_a_wet_pier) {
+  RigaValley first;
+  const auto sites = first.build ();
+  MOPPE_CHECK (sites.fukusima && sites.kalna);
+  RigaValley second;
+  const auto old = sites.fukusima->sauna.at;
+  second.places.clearings.push_back ({ old, 60.f * u::m });
+  second.rivers.reaches.clear ();
+  const auto other = second.build ();
+  MOPPE_CHECK (other.fukusima && !other.fukusima->river &&
+               other.fukusima->waterfront);
+  const auto& f = *other.fukusima;
+  MOPPE_CHECK (length (plan (old) - plan (f.sauna.at)) > 60.f * u::m);
+  const auto pier = plan (f.pier.at);
+  MOPPE_CHECK (second.land.water (pier) > second.land.ground (pier));
+}
+
+MOPPE_TEST (riga_retains_garden_shade_without_blocking_the_walk) {
+  RigaValley valley;
+  const auto sites = valley.build ();
+  MOPPE_CHECK (sites.fukusima && sites.kalna);
+  const auto& f = *sites.fukusima;
+  const auto& k = *sites.kalna;
+  const auto period = valley.land.period;
+  valley.places.index_footprints ();
+  int river = 0, garden = 0, oaks = 0;
+  for (const auto& tree : valley.places.plantings) {
+    const auto at = at_height (tree.at, {});
+    MOPPE_CHECK (cleared (valley.places, at));
+    MOPPE_CHECK (tree.height > tree.crown_radius);
+    MOPPE_CHECK (valley.land.ground (tree.at) > valley.land.water (tree.at));
+    for (const auto* trail : { &f.approach, &f.path, &k.approach, &k.path })
+      for (const auto& foot : *trail)
+        MOPPE_CHECK (length (terrain::torus_offset (
+                       tree.at, plan (foot), period)) > 1.2f * u::m);
+    const auto local = k.plot.local (at, period);
+    if (abs (x_of (local)) < 25.f * u::m && abs (z_of (local)) < 35.f * u::m) {
+      ++garden;
+      if (tree.species == render::ForestSpecies::Oak) {
+        ++oaks;
+        MOPPE_CHECK (z_of (local) > 28.f * u::m);
+      } else {
+        MOPPE_CHECK (tree.species == render::ForestSpecies::Broadleaf);
+      }
+      MOPPE_CHECK (length (terrain::torus_offset (
+                     tree.at, plan (k.branches.at), period)) > 2.f * u::m);
+      MOPPE_CHECK (length (terrain::torus_offset (
+                     tree.at, plan (k.beds.at), period)) > 2.f * u::m);
+    } else {
+      ++river;
+    }
+  }
+  MOPPE_CHECK (garden == 11 && river == 7 && oaks == 1);
+}
+
+MOPPE_TEST (riga_dry_world_keeps_both_sites_and_skips_the_raft) {
+  RigaValley valley;
+  valley.land.water = [] (plan_position_t) {
+    return terrain::surface_elevation_point (0.f * u::m);
+  };
+  valley.roads.roads.clear ();
+  valley.land.roads = nullptr;
+  const auto sites = valley.build ();
+  MOPPE_CHECK (sites.fukusima && !sites.fukusima->waterfront &&
+               !sites.fukusima->river);
+  MOPPE_CHECK (sites.fukusima->steps.at == sites.fukusima->pier.at);
+  MOPPE_CHECK (std::abs (riga_bearing (sites.fukusima->sauna) - 282.36f) <
+               .02f);
+  MOPPE_CHECK (sites.kalna && !sites.kalna->roadside);
+  MOPPE_CHECK (std::abs (riga_bearing (sites.kalna->plot) - 180.12f) < .02f);
+}
+
+MOPPE_TEST (riga_never_builds_on_a_bridge_or_the_railway) {
+  RigaValley first;
+  const auto sites = first.build ();
+  MOPPE_CHECK (sites.fukusima && sites.kalna);
+  const auto dock = plan (sites.fukusima->pier.at);
+  const auto old_gate = plan (sites.kalna->gate.at);
+  RigaValley valley;
+  const auto deck = terrain::surface_elevation_point (14.f * u::m);
+  valley.roads.roads.push_back ({
+    .points = { dock - plan_displacement (70.f * u::m, {}),
+                dock + plan_displacement (70.f * u::m, {}) },
+    .heights = { deck, deck },
+    .bridges = { { .first = 0, .last = 1 } },
+    .tier = terrain::WayTier::Highway,
+  });
+  valley.pavement = terrain::RoadSurface (valley.roads, valley.land.period);
+  MOPPE_CHECK (valley.pavement.nearest (dock).bridge);
+  auto& plan = valley.places;
+  plan.track.resize (257 * 257);
+  for (int i = -4; i <= 4; ++i)
+    for (int j = -2; j <= 2; ++j) {
+      const auto p =
+        old_gate + plan_displacement (i * 4.f * u::m, j * 4.f * u::m);
+      plan.track[plan.track_cell (at_height (p, {}))] = true;
+    }
+  const auto next = valley.build ();
+  MOPPE_CHECK (next.fukusima && next.kalna && next.fukusima->river);
+  const auto pier = moppe::plan (next.fukusima->pier.at);
+  MOPPE_CHECK (abs (z_of (pier) - z_of (dock)) > 8.f * u::m);
+  MOPPE_CHECK (length (old_gate - moppe::plan (next.kalna->gate.at)) >
+               16.f * u::m);
+  valley.check_path (next.fukusima->path);
+  valley.check_path (next.kalna->path);
+}
+
+MOPPE_TEST (riga_finds_small_ponds_across_the_periodic_seam) {
+  for (const auto seed : { 7u, 42u, 115u, 293u }) {
+    RigaValley valley;
+    const auto width = (180.f + seed) * u::m;
+    const auto period = plan_extent (width, width);
+    valley.land.period = valley.places.period = period;
+    valley.works.set_period (period);
+    valley.rivers.reaches.clear ();
+    valley.roads.roads.clear ();
+    valley.land.roads = nullptr;
+    const auto pond = plan_position (width - 11.f * u::m, width / 2);
+    valley.land.ground = [=] (plan_position_t p) {
+      const auto shore =
+        length (terrain::torus_offset (pond, p, period)) - 31.f * u::m;
+      return terrain::surface_elevation_point (
+        10.f * u::m + std::clamp (shore * .18f, -2.f * u::m, 1.7f * u::m));
+    };
+    const auto sites = valley.build (seed);
+    MOPPE_CHECK (sites.fukusima && sites.kalna);
+    const auto& f = *sites.fukusima;
+    MOPPE_CHECK (f.waterfront && !f.river);
+    MOPPE_CHECK (std::abs (riga_bearing (f.sauna) - 282.36f) < .02f);
+    const auto p = plan (f.pier.at);
+    MOPPE_CHECK (valley.land.water (p) > valley.land.ground (p));
+    const auto gap = terrain::torus_offset (
+      plan (f.sauna.at), plan (sites.kalna->gate.at), period);
+    MOPPE_CHECK (length (gap) > 20.f * u::m);
+  }
+}
+
+MOPPE_TEST (riga_leaves_a_submerged_world_undisturbed) {
+  RigaValley valley;
+  valley.land.water = [] (plan_position_t) {
+    return terrain::surface_elevation_point (90.f * u::m);
+  };
+  const auto sites = valley.build ();
+  MOPPE_CHECK (!sites.fukusima && !sites.kalna);
+  MOPPE_CHECK (valley.works.empty () && valley.places.clearings.empty ());
+}
+
+MOPPE_TEST (riga_frame_round_trips_at_the_world_seam) {
+  const auto period = plan_extent (1000.f * u::m, 1000.f * u::m);
+  const RigaFrame frame { position (Vec3 (1, 50, 996)),
+                          unit_direction (Vec3 (-.8f, 0, -.6f)) };
+  const auto d = displacement (12.f * u::m, 2.f * u::m, 3.f * u::m);
+  const auto p = frame.world (d);
+  const auto wrapped = at_height (terrain::wrap (plan (p), period), y_of (p));
+  const auto local = frame.local (wrapped, period);
+  MOPPE_CHECK (abs (x_of (local) - x_of (d)) < .001f * u::m);
+  MOPPE_CHECK (abs (z_of (local) - z_of (d)) < .001f * u::m);
+  MOPPE_CHECK (y_of (local) == y_of (d));
+}

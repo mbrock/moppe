@@ -1,5 +1,6 @@
 #include <moppe/game/camp.hh>
 
+#include <moppe/game/camp_tube.hh>
 #include <moppe/game/fishing.hh>
 #include <moppe/game/hens.hh>
 #include <moppe/game/sprites.hh>
@@ -691,6 +692,17 @@ namespace moppe::game {
     constexpr std::array stripe { rust, rust, rust, rust,  red,  red,
                                   wine, red,  gold, cream, red,  pine,
                                   pine, pine, gold, cream, pine, hem };
+    auto cloth = stripe;
+    if (site.weave != HammockSite::Weave::striped) {
+      const auto purple = DisplayColor (.368f, .061f, .166f);
+      const auto citron = DisplayColor (.996f, .727f, .152f);
+      const bool dark = site.weave == HammockSite::Weave::merlot;
+      cloth.fill (dark ? purple : citron);
+      for (const int lane : { 2, 8, 11, 12, 16 })
+        cloth[lane] = dark ? DisplayColor (.556f, .114f, .235f) : gold;
+      cloth[9] = cloth[15] = dark ? rust : cream;
+      cloth[17] = dark ? hem : wine;
+    }
     static_assert (widths.size () == columns / 2 + 1 &&
                    stripe.size () == columns / 2);
     const int along = detail ? rows : 12;
@@ -734,10 +746,10 @@ namespace moppe::game {
       }
     for (int j = 0; j < across; ++j) {
       const int lane = j < across / 2 ? across / 2 - 1 - j : j - across / 2;
-      dl.color (detail      ? stripe[lane]
+      dl.color (detail      ? cloth[lane]
                 : lane == 4 ? pine
                 : lane == 3 ? cream
-                            : rust);
+                            : cloth[0]);
       for (int i = 0; i < along; ++i) {
         const auto put = [&] (int a, int b) {
           dl.normal (normals[a][b]);
@@ -2500,7 +2512,8 @@ namespace moppe::game {
                   const position_t& hearth,
                   const position_t& camera,
                   proportion_t burn,
-                  seconds_t time) {
+                  seconds_t time,
+                  scale_factor_t size) {
     using namespace camp_parts;
     if (burn <= 0.01f * proportion[one])
       return;
@@ -2517,7 +2530,9 @@ namespace moppe::game {
     // At 70 km even a spark's half-width can vanish if we add it to a
     // world position. Build the whole fire in hearth coordinates.
     dl.translate (hearth);
-    const auto eye = position_t {} + shift (camera - hearth);
+    dl.scale (size);
+    const auto eye =
+      position_t {} + shift ((camera - hearth) / size.numerical_value_in (one));
     render::DrawState glow;
     glow.blend = true;
     glow.additive = true;

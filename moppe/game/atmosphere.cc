@@ -1,4 +1,5 @@
 #include <moppe/game/atmosphere.hh>
+#include <moppe/game/riga_play.hh>
 #include <moppe/gfx/signal.hh>
 
 #include <algorithm>
@@ -29,6 +30,104 @@ namespace moppe::game {
 
   Atmosphere::Sample Atmosphere::Voice::noise () {
     return atmosphere_noise (seed);
+  }
+
+  namespace {
+    constexpr auto eighth_samples = static_cast<unsigned> (
+      platform::Audio::rate * riga::beat.numerical_value_in (u::s) / 2);
+    constexpr auto record_samples = 8 * 8 * eighth_samples;
+  }
+
+  void Atmosphere::Decks::mix (std::span<Stereo> frames,
+                               Sound& now,
+                               const Soundscape& target) {
+    constexpr auto floor = .0001f * proportion[one];
+    const auto age = target.set_age;
+    const bool audible = now.gain > floor;
+    if (!audible && target.decks.gain <= floor)
+      return;
+    if (age >= seconds_t {} &&
+        (seen < seconds_t {} || age < seen || !audible)) {
+      // Entering earshot halfway through a set, find the current bar.
+      const auto seconds = std::fmod (
+        seconds_value (age), static_cast<float> (record_samples) / rate);
+      clock = static_cast<unsigned> (seconds * rate) % record_samples;
+      previous = {};
+      seed = 0x98ef1a79;
+    }
+    seen = age;
+    const auto goal = target.decks.gain;
+    for (auto& frame : frames) {
+      now.gain += (goal - now.gain) / (rate * (goal > now.gain ? .055f : .07f));
+      now.pan += (target.decks.pan - now.pan) / (rate * .05f);
+      if (now.gain <= floor && goal <= floor) {
+        now = {};
+        return;
+      }
+      const auto dry = sample ();
+      muffled += .034f * (dry - muffled);
+      const auto mono = (target.underwater ? .38f * muffled : dry) *
+                        now.gain.numerical_value_in (one);
+      const auto pan = .83f * now.pan.numerical_value_in (one);
+      for (int i = 0; i < 2; ++i)
+        frame[i] = std::clamp (
+          frame[i] + mono * std::sqrt (1.f + (i ? pan : -pan)), -1.f, 1.f);
+    }
+  }
+
+  Atmosphere::Sample Atmosphere::Decks::sample () {
+    // An eight-bar dub loop. Short offbeat chords over a picked bass,
+    // a falling-pitch kick, and an open hat at the end of each phrase.
+    constexpr std::array<frequency_t, 8> fundamental {
+      55.f * u::Hz, 55.f * u::Hz, 73.416f * u::Hz, 65.406f * u::Hz,
+      55.f * u::Hz, 55.f * u::Hz, 49.f * u::Hz,    41.203f * u::Hz
+    };
+    constexpr std::array<Sample, 8> bass { 1, 0, 0, 1.5f, 1, 2, 0, 1.5f };
+    const auto eighth = clock / eighth_samples;
+    const auto index = eighth % 8;
+    const auto bar = eighth / 8;
+    const auto frame = clock % eighth_samples;
+    const auto t = static_cast<Sample> (frame) / rate;
+    clock = (clock + 1) % record_samples;
+    const auto root = fundamental[bar].numerical_value_in (u::Hz);
+    const auto attack = std::min (1.f, t * 610.f);
+    constexpr auto eighth_time = static_cast<Sample> (eighth_samples) / rate;
+    const auto env = attack * std::min (1.f, (eighth_time - t) * 90.f);
+    const auto noise = atmosphere_noise (seed);
+
+    const auto hat =
+      (noise - previous) * .032f * std::exp (-(index == 7 ? 17.f : 64.f) * t);
+    previous = noise;
+    Sample rhythm = hat;
+    if (index == 0 || index == 4 || (index == 3 && bar % 2))
+      rhythm +=
+        .20f * std::exp (-16.f * t) *
+        std::sin (PI2 * (51.f * t + 2.8f * (1.f - std::exp (-54.f * t))));
+    if (index == 2 || index == 6 || (bar == 7 && index == 7))
+      rhythm +=
+        std::exp (-21.f * t) *
+        (.105f * noise +
+         .067f *
+           std::sin (PI2 * (184.f * t + .34f * (1.f - std::exp (-246.f * t)))));
+    const auto phase = PI2 * root * t;
+    const auto note = phase * bass[index];
+    const auto pluck =
+      std::exp (-6.f * t) *
+      (.109f * std::sin (note) + .051f * std::sin (note * 2.f) +
+       .022f * std::sin (note * 3.f) + .011f * std::sin (note * 5.f));
+    // Clipped fifths and a quiet dotted-eighth repeat in the gaps.
+    const auto chop = [&] (Sample age) {
+      const auto x = PI2 * root * age;
+      const auto raw = std::sin (x * 4.f) + .85f * std::sin (x * 6.01f) +
+                       .62f * std::sin (x * 8.04f) +
+                       .37f * std::sin (x * 12.06f);
+      return (raw / (.26f + std::abs (raw))) * std::exp (-16.f * age);
+    };
+    const auto repeat = t - .5f * eighth_time;
+    const auto guitar = index % 2    ? .111f * chop (t)
+                        : repeat > 0 ? .045f * chop (repeat)
+                                     : 0.f;
+    return env * (rhythm + pluck + guitar);
   }
 
   void Atmosphere::Soles::follow (BootSound boots) {
@@ -445,6 +544,7 @@ namespace moppe::game {
         frame[i] = std::clamp (bed_level + level (s.wearer) * body, -1.f, 1.f);
       }
     }
+    m_decks.mix (frames, s.decks, target);
     m_sauna.mix (frames, s.sauna, target.sauna);
   }
 

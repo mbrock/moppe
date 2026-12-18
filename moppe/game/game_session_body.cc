@@ -65,18 +65,21 @@ namespace moppe::game::session_detail {
         d.effort = std::max (d.effort, .16f * full);
         d.load = std::max (d.load, .30f * full);
       }
-      if (room.area != SaunaArea::hot)
+      const auto guest = logic.m_riga.in_hot_room;
+      if (!guest && room.area != SaunaArea::hot)
         return;
 
       // The bather steps up to a warmer layer. Fresh vapour is first
       // at the stove. Only what rises reaches the upper bench.
       const auto& camp = logic.m_camp;
-      const auto seat = camp.place_rest.transfer == PlaceRest::Transfer::ledge
-                          ? place_rest_load (camp, logic.m_total_time)
-                          : proportion_t {};
+      const bool ledge =
+        guest ? camp.place_rest.fireside
+              : camp.place_rest.transfer == PlaceRest::Transfer::ledge;
+      const auto seat =
+        ledge ? place_rest_load (camp, logic.m_total_time) : proportion_t {};
       const auto high =
         band (.33f * full, .82f * full, seat).numerical_value_in (one);
-      const auto& heat = room.heat;
+      const auto& heat = guest ? logic.m_riga.stove : room.heat;
       const auto air = heat.air + (heat.bench - heat.air) * high;
       sky.vapour = std::min (full,
                              heat.humidity * (.48f + .52f * high) +
@@ -89,7 +92,8 @@ namespace moppe::game::session_detail {
         share ((sauna_celsius (14.f) - air).in (u::K), delta<u::K> (28.f));
       // Hot boards retain their benefit even after the last ladle
       // has cooled the stones. A splash on cold rock does nothing.
-      d.sauna = (room.seated && high > .9f && air >= sauna_celsius (55.f)) ||
+      const bool seated = guest ? camp.resting : room.seated;
+      d.sauna = (seated && high > .9f && air >= sauna_celsius (55.f)) ||
                 (sky.vapour > .12f * full && air >= sauna_celsius (22.f));
     }
 
@@ -232,7 +236,8 @@ namespace moppe::game::session_detail {
     const auto& camp = logic.m_camp;
     const bool walking = mode == Doing::on_foot ();
     const bool swimming = walking && s.walker ().swimming ();
-    const bool inside = walking && !logic.m_on_moon && logic.m_sauna.under_roof;
+    const bool inside = walking && !logic.m_on_moon &&
+                        (logic.m_sauna.under_roof || logic.m_riga.in_hot_room);
     const bool sheltered =
       inside || mode.on_transit () ||
       ((mode.way == Doing::Way::driving || mode.way == Doing::Way::passenger) &&

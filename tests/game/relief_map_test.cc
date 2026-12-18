@@ -457,6 +457,26 @@ MOPPE_TEST (map_contour_cache_extracts_analytic_beziers_on_hill) {
   MOPPE_CHECK (labels_cached.size () == labels.size ());
 }
 
+MOPPE_TEST (map_search_finds_the_two_gardens_with_plain_keys) {
+  using Mark = game::MapSheet::Mark;
+  const Mark marks[] = {
+    { .kind = Mark::Kind::Music, .name = "Fukušima" },
+    { .kind = Mark::Kind::Garden, .name = "Kalna garden" },
+  };
+  for (auto spelling : { "FUKUŠIMA", "fukusima", "Fukushima", "Fukush" }) {
+    game::MapSheet::Search search;
+    search.append (spelling);
+    const auto match = search.find (marks);
+    MOPPE_CHECK (match && match->count == 1);
+    MOPPE_CHECK (match->mark.kind == Mark::Kind::Music);
+    MOPPE_CHECK (match->mark.named () && match->mark.badge ());
+  }
+  game::MapSheet::Search search;
+  search.append ("Kalna");
+  const auto match = search.find (marks);
+  MOPPE_CHECK (match && match->mark.kind == Mark::Kind::Garden);
+}
+
 MOPPE_TEST (map_search_ranks_names_and_cycles_through_matches) {
   using Mark = game::MapSheet::Mark;
   const Mark marks[] = {

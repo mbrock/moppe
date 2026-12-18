@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <sstream>
 #include <utility>
 
 namespace moppe::game {
@@ -111,6 +112,7 @@ namespace moppe::game {
                 << f[2] << " pier " << meters_value (sauna->landing) << " m, "
                 << meters_value (sauna_trail.distance) << " m on foot\n";
     }
+    riga = plan_riga_sites (ground, layout, earthworks, spawn, world_seed);
     layout.index_footprints ();
     std::cerr << "moppe: railway: " << meters_value (rail.length ()) << " m, "
               << rail.buses () << " trains, " << rail.stops ().size ()
@@ -184,6 +186,7 @@ namespace moppe::game {
         .cutaway = true,
       });
     }
+    add_riga_rooms (riga, rooms);
     session.set_rooms (std::move (rooms), layout.period);
     session.logic ().m_their_beacons.assign (session.logic ().m_beacons.size (),
                                              Beacon {});
@@ -219,6 +222,30 @@ namespace moppe::game {
         return middle;
       });
     append_convivial_hearths (convivial, layout);
+    const auto riga_ground = fit_riga_sites (ground, riga);
+    // The camera tour needs the final fitted heights and enough
+    // precision for a close shot, even near the edge of an 80 km map.
+    const auto report = [&] (const char* name, const RigaFrame& site) {
+      const auto& facing = direction_value (site.forward);
+      std::ostringstream line;
+      line.precision (9);
+      line << "moppe: " << name << " at " << meters_value (x_of (site.at))
+           << ' ' << meters_value (y_of (site.at)) << ' '
+           << meters_value (z_of (site.at)) << " facing " << facing[0] << ' '
+           << facing[2] << '\n';
+      std::cerr << line.str ();
+    };
+    if (const auto& bank = riga.fukusima) {
+      report ("Fukušima", bank->sauna);
+      if (bank->waterfront)
+        report (bank->river ? "river pier" : "shore pier", bank->pier);
+      report ("treehouse", bank->treehouse);
+    }
+    if (const auto& plot = riga.kalna) {
+      report ("Kalna", plot->plot);
+      report ("garden gate", plot->gate);
+    }
+    riga_walk.build (riga, riga_ground);
     if (!renderer)
       return;
     const auto fitted = ground.structure_ground ();
@@ -231,6 +258,7 @@ namespace moppe::game {
       shading->start ();
     convivial_landscape.rebuild (
       *renderer, convivial, ground.generated.route_graph (), fitted);
+    riga_landscape.rebuild (*renderer, riga, riga_walk, riga_ground);
     bus_view.rebuild (*renderer, bus, layout.period);
     railway.rebuild (*renderer, ground, rail, lift);
     lift.rebuild (*renderer);
@@ -534,6 +562,7 @@ namespace moppe::game {
     base_landscape.draw (r, camera, 0x18000);
     convivial_landscape.draw (
       r, camera, 0x240000000ULL, frame.environment.time);
+    riga_landscape.draw (r, frame, false);
     landscape.draw_beacons (dl, camera, logic.m_beacon_burn);
     const Camp& camp = logic.m_camp;
     constexpr meters_t near = 200.0f * u::m;

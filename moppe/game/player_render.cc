@@ -358,7 +358,8 @@ namespace moppe::game {
                      player.outfit,
                      walker_footing (ground, *player.walker),
                      &blob,
-                     sauna_hook ({}, player.performance));
+                     sauna_hook ({}, player.performance),
+                     player.posed);
     }
 
     if (player.pick_base && player.walker && !player.basket.empty ())

@@ -678,13 +678,15 @@ namespace moppe::game {
                       Outfit outfit,
                       Footing footing,
                       BlobShadow* shadow,
-                      std::optional<AvatarSkeleton::Pack> hanging) {
+                      std::optional<AvatarSkeleton::Pack> hanging,
+                      const AvatarSkeleton* posed) {
     // A breath moves the chest by less than a float step on a large
     // map. Solve the whole chain near zero, including the hand props.
     // Apply the one world translation to the camera-relative matrix.
     const auto local = local_walker (walker, walker.position);
     footing.origin = walker.position;
-    auto k = pose_avatar (local, time, !basket.empty (), footing);
+    auto k =
+      posed ? *posed : pose_avatar (local, time, !basket.empty (), footing);
     if (hanging) {
       k.wearing_pack = false;
       k.loose_pack = hanging;

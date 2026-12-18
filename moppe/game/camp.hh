@@ -234,7 +234,8 @@ namespace moppe::game {
                   const position_t& hearth,
                   const position_t& camera,
                   proportion_t burn,
-                  seconds_t time);
+                  seconds_t time,
+                  scale_factor_t size = 1.f * scale_factor[one]);
 
   // A beacon: a fire on a sanctuary's platform (game/places.hh). Near,
   // a blaze of several camp fires' flames; from far off, a glow over it

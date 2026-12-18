@@ -88,6 +88,8 @@
 #             the stove, bench, water, ladder, quilt and porch chair
 #             MOPPE_SAUNA_RIDE=x,z,x,z stages a bike and a parking spot
 #             in metres relative to the cabin. See docs/features.md.
+#   fukusima-play  fire up the stove, steam, DJ set, fire pit and hammock
+#   kalna-play     water the garden, nap in the hammock and harvest tomatoes
 #   camp      hang the hammock, light a fire, lie down at dusk and watch
 #             the night go by                          (MOPPE_WALK=camp)
 #   camp-wake the same walk, then get back up in daylight
@@ -239,6 +241,16 @@ case $scene in
   passenger) stage MOPPE_WALK=passenger MOPPE_BOARD_CAMERA=side; : "${seconds:=5}" ;;
   mountain_bike) stage MOPPE_DEMO=mountain_bike; : "${seconds:=20}" ;;
   long_john) stage MOPPE_DEMO=long_john; : "${seconds:=20}" ;;
+  fukusima-play|kalna-play)
+    stage MOPPE_WALK="$scene" MOPPE_HUD=none MOPPE_OPENING=none \
+          MOPPE_WALK_CAMERA=chase MOPPE_WEATHER=clear
+    if [[ $scene == fukusima-play ]]; then
+      stage MOPPE_CLOCK=14.8
+      : "${seconds:=32}"
+    else
+      stage MOPPE_CLOCK=14.75
+      : "${seconds:=20}"
+    fi ;;
   sauna-play)
     stage MOPPE_WALK=sauna MOPPE_HUD=play MOPPE_OPENING=none MOPPE_CLOCK=17.44 \
           MOPPE_POINT=reel MOPPE_WALK_START_ONLY=1 MOPPE_WALK_CAMERA=chase

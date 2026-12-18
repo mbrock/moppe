@@ -1,0 +1,470 @@
+#include <moppe/game/riga_landscape.hh>
+
+#include <moppe/game/camp_tube.hh>
+#include <moppe/game/frame_view.hh>
+#include <moppe/game/mesh_primitives.hh>
+#include <moppe/game/places.hh>
+#include <moppe/game/riga_model.hh>
+#include <moppe/game/riga_play.hh>
+#include <moppe/game/riga_walk.hh>
+#include <moppe/game/scene_lights.hh>
+#include <moppe/game/sprites.hh>
+#include <moppe/gfx/signal.hh>
+#include <moppe/render/surface_detail.hh>
+
+#include <algorithm>
+#include <cmath>
+
+namespace moppe::game {
+  namespace riga_view {
+    namespace mp = mesh_primitives;
+    constexpr auto mm = .001f * u::m;
+
+    proportion_t dusk (const FrameView& view) {
+      return (1.f -
+              smoothstep (
+                .15f, .82f, view.lighting.daylight.numerical_value_in (one))) *
+             proportion[one];
+    }
+
+    Mat4 axes (const RigaFrame& f) {
+      return Mat4::basis (direction_value (f.across ()),
+                          Vec3 (0, 1, 0),
+                          direction_value (f.forward));
+    }
+
+    // The top face has long grain across the path. Set the origin of
+    // each board separately so the joins show even in the shade.
+    void timber (render::DrawList& dl,
+                 const render::Texture* atlas,
+                 int index,
+                 meters_t half,
+                 meters_t near,
+                 meters_t far) {
+      constexpr DisplayColor cuts[] { { .55f, .438f, .329f },
+                                      { .50f, .424f, .353f },
+                                      { .60f, .496f, .375f },
+                                      { .49f, .376f, .298f },
+                                      { .555f, .467f, .364f } };
+      const auto paint = cuts[(index * 17 + index / 4) % std::size (cuts)];
+      mp::emit_box (dl,
+                    -half,
+                    -68 * mm,
+                    near,
+                    half,
+                    -6 * mm,
+                    far,
+                    scale_display (paint, .86f * scale_factor[one]));
+      if (atlas) {
+        dl.set_texture (atlas);
+        dl.surface_detail (render::SurfaceDetail::Wood);
+      }
+      dl.color (paint);
+      dl.begin (render::Prim::Quads);
+      dl.normal (Vec3 (0, 1, 0));
+      const auto corner = [&] (meters_t x, meters_t z) {
+        dl.uv (meters_value (z) + .238f * (index % 8),
+               meters_value (x) + .623f * (index % 13));
+        dl.vertex (displacement (x, {}, z));
+      };
+      corner (-half, far);
+      corner (half, far);
+      corner (half, near);
+      corner (-half, near);
+      dl.end ();
+      dl.set_texture (nullptr);
+    }
+
+    // An open timber structure, with piles driven through the bank
+    // and through the water. Only its last step is fixed by the raft.
+    render::MeshPtr boardwalk (render::Renderer& r,
+                               const RigaWalkways& walk,
+                               const RigaFrame& root) {
+      render::DrawList dl;
+      const auto* atlas = render::surface_detail (r);
+      dl.lit (true);
+      dl.fogged (true);
+      dl.material (0, .74f, .035f);
+      int index = 0;
+      constexpr DisplayColor joist { .312f, .253f, .181f };
+      constexpr DisplayColor rail { .62f, .52f, .37f };
+      constexpr DisplayColor rope { .335f, .239f, .151f };
+      const auto& treads = walk.treads;
+      for (std::size_t i = 0; i < treads.size (); ++i) {
+        const auto& t = treads[i];
+        const auto half = t.width / 2, edge = t.depth / 2;
+        const auto width = t.depth / t.boards;
+        dl.push ();
+        dl.translate (t.top.at - root.at);
+        dl.mult (axes (t.top));
+        for (int n = 0; n < t.boards; ++n)
+          timber (dl,
+                  atlas,
+                  index++,
+                  half,
+                  n * width - edge + 3 * mm,
+                  (n + 1) * width - edge - 3 * mm);
+        const bool end =
+          i + 1 == treads.size () || treads[i + 1].handrail != t.handrail;
+        const auto next =
+          end ? meters_t {} : y_of (treads[i + 1].top.at) - y_of (t.top.at);
+        for (int side : { -1, 1 }) {
+          const auto pile = (half - 198 * mm) * side;
+          mp::emit_box (dl,
+                        pile - 65 * mm,
+                        -283 * mm,
+                        -edge - 12 * mm,
+                        pile + 65 * mm,
+                        -61 * mm,
+                        edge + 12 * mm,
+                        joist);
+          if (end || !(i % 3))
+            mp::emit_box (dl,
+                          pile - 75 * mm,
+                          -3560 * mm,
+                          -76 * mm,
+                          pile + 75 * mm,
+                          -192 * mm,
+                          76 * mm,
+                          joist);
+          if (!t.handrail)
+            continue;
+          const auto x = (half - 60 * mm) * side;
+          if (!i || end || i % 2 == 0) {
+            mp::emit_box (dl,
+                          x - 45 * mm,
+                          -290 * mm,
+                          -45 * mm,
+                          x + 45 * mm,
+                          973 * mm,
+                          45 * mm,
+                          joist);
+            mp::emit_box (dl,
+                          x - 50 * mm,
+                          890 * mm,
+                          -50 * mm,
+                          x + 50 * mm,
+                          928 * mm,
+                          50 * mm,
+                          rope);
+          }
+          // Stagger the joins over the posts. Following the slope
+          // keeps the rail continuous even on a steep stair.
+          const auto len =
+            std::hypot (meters_value (t.depth), meters_value (next)) * u::m;
+          dl.push ();
+          dl.translate (displacement (x, 947 * mm, {}));
+          dl.rotate (-std::atan2 (meters_value (next), meters_value (t.depth)) *
+                       u::rad,
+                     1,
+                     0,
+                     0);
+          mp::emit_box (dl,
+                        -34 * mm,
+                        -31 * mm,
+                        !i ? -edge : -10 * mm,
+                        34 * mm,
+                        31 * mm,
+                        end ? edge : len + 10 * mm,
+                        rail);
+          dl.pop ();
+        }
+        dl.pop ();
+      }
+      return r.create_mesh (dl);
+    }
+  }
+
+  // The bulbs follow supports on the actual assemblies. This keeps the
+  // string over the footpath continuous when the river bends or drops.
+  void RigaLandscape::festoons (render::Renderer& renderer,
+                                const FukusimaSite& s) {
+    using namespace riga_view;
+    constexpr DisplayColor honey (1.f, .61f, .26f);
+    constexpr DisplayColor white (1.f, .89f, .64f);
+    constexpr DisplayColor rose (1.f, .17f, .38f);
+    constexpr DisplayColor blue (.12f, .71f, 1.f);
+    const auto at = [] (const RigaFrame& f, int x, int y, int z) {
+      return f.world (displacement (x * mm, y * mm, z * mm));
+    };
+    const auto origin = s.sauna.at;
+    const auto local = [=] (position_t p) {
+      return position (displacement_value (p - origin));
+    };
+    render::DrawList dl;
+    dl.lit (true);
+    dl.fogged (true);
+    dl.material (.08f, .61f, .11f);
+    const auto string = [&] (position_t a,
+                             position_t b,
+                             int n,
+                             int sag,
+                             DisplayColor odd,
+                             DisplayColor even) {
+      auto last = local (a);
+      for (int i = 1; i <= n; ++i) {
+        const auto t = float (i) / n;
+        const auto drop = sag * mm * libm::sin (t * PI * u::rad);
+        const auto p = a + quantity_cast<isq::position_vector> (
+                             (b - a) * t - displacement ({}, drop, {}));
+        dl.color (.12f, .10f, .085f);
+        dl.begin (render::Prim::Triangles);
+        camp_parts::tube (dl, last, local (p), 12 * mm, 5);
+        last = local (p);
+        if (i == n) {
+          dl.end ();
+          continue;
+        }
+        const auto socket = at_height (plan (p), y_of (p) - 103 * mm);
+        const auto bulb = at_height (plan (p), y_of (p) - 142 * mm);
+        camp_parts::tube (dl, last, local (socket), 25 * mm, 6);
+        dl.end ();
+        const auto shade = i % 2 ? odd : even;
+        dl.color (shade);
+        dl.push ();
+        dl.translate (bulb - origin);
+        dl.scale (1.f, 1.24f, 1.f);
+        dl.sphere (51 * mm, 8, 5);
+        dl.pop ();
+        // One pool of light per span. The other bulbs have their own
+        // visible glass and glow without flooding the local light grid.
+        m_lamps.push_back (
+          { bulb, shade, i == n / 2 ? 6350 * mm : meters_t {} });
+      }
+    };
+    const auto cloth = at (s.hammock, 3610, 4260, -135);
+    const auto oak = at (s.swing, -685, 3790, -85);
+    const auto stage = at (s.bus, 330, 3140, 2700);
+    const auto back = at (s.bus, 4290, 3140, 2690);
+    const auto counter = at (s.bar, -2780, 3150, 2380);
+    const auto trail = at (s.bar, 3070, 3100, 2100);
+    const auto loft = at (s.treehouse, -2070, 4660, -2740);
+    string (cloth, oak, 11, 537, honey, white);
+    string (oak, stage, 8, 338, blue, rose);
+    string (back, counter, 12, 405, honey, white);
+    string (counter, trail, 9, 370, white, rose);
+    string (trail, loft, 15, 690, honey, white);
+    if (s.waterfront)
+      string (at (s.pier, -1990, 2490, -2040),
+              at (s.pier, 1990, 2490, -2040),
+              8,
+              173,
+              white,
+              honey);
+    // Practical lights in the bathhouse, the reading nook and bar.
+    m_lamps.push_back ({ at (s.sauna, 1300, 2290, -3370), honey, 4720 * mm });
+    m_lamps.push_back ({ at (s.sauna, 8090, 2170, -5780), honey, 3210 * mm });
+    m_lamps.push_back ({ at (s.treehouse, 1900, 4110, 1560), rose, 3990 * mm });
+    m_lamps.push_back ({ at (s.bar, 1100, 1950, 1440), honey, 4510 * mm });
+    Part part { .frame = { origin }, .reach = 155.f * u::m };
+    part.shape[0] = renderer.create_mesh (dl);
+    m_parts.push_back (std::move (part));
+  }
+
+  void RigaLandscape::illuminate (SceneLights& lights,
+                                  const FrameView& view) const {
+    const auto strength = riga_view::dusk (view);
+    if (strength < .01f * proportion[one])
+      return;
+    const auto eye = view.camera.position;
+    for (const auto& lamp : m_lamps) {
+      if (lamp.spill == meters_t {})
+        continue;
+      const auto at = terrain::nearest_image (lamp.at, eye, m_period);
+      if ((at - eye).magnitude () < 95.f * u::m)
+        lights.add (
+          { at,
+            unit_direction (Vec3 (0, -1, 0)),
+            lamp.spill,
+            lamp.glass,
+            render::LocalLight::Shape::fire,
+            .89f * strength.numerical_value_in (one) * scale_factor[one],
+            {},
+            false });
+    }
+  }
+
+  void RigaLandscape::glow (render::Renderer& renderer,
+                            const FrameView& view) const {
+    const auto strength = riga_view::dusk (view);
+    if (m_lamps.empty () || strength < .01f * proportion[one])
+      return;
+    const auto eye = view.camera.position;
+    const auto yard =
+      terrain::nearest_image (m_lamps.front ().at, eye, m_period);
+    if ((yard - eye).magnitude () > 154.f * u::m)
+      return;
+    SpriteBatch batch (renderer);
+    auto& dl = batch.list ();
+    for (const auto& lamp : m_lamps) {
+      const auto at = terrain::nearest_image (lamp.at, eye, m_period);
+      if ((at - eye).magnitude () < .1f * u::m)
+        continue;
+      const auto face = at + quantity_cast<isq::position_vector> (
+                               along (direction_of (eye - at), .069f * u::m));
+      mesh_primitives::emit_halo (
+        dl, eye, face, .126f * u::m, lamp.glass, strength);
+      mesh_primitives::emit_halo (
+        dl, eye, face, .36f * u::m, lamp.glass, strength * .18f);
+    }
+    batch.draw ();
+  }
+
+  void RigaLandscape::rebuild (render::Renderer& renderer,
+                               const RigaSites& sites,
+                               const RigaWalkways& walk,
+                               const PlaceGround& ground) {
+    m_period = ground.period;
+    m_parts.clear ();
+    m_lamps.clear ();
+    using namespace riga_model;
+    using Set = std::array<model_mesh::Mesh, 3>;
+    const auto put = [&] (const RigaFrame& f,
+                          Set kit,
+                          meters_t reach,
+                          Layer layer = Layer::ordinary) {
+      Part p { .frame = f, .reach = reach, .layer = layer };
+      for (std::size_t i = 0; i < kit.size (); ++i) {
+        const auto& mesh = kit[i];
+        if (!mesh.triangle_count)
+          continue;
+        if (layer != Layer::follow_ground) {
+          p.shape[i] = model_mesh::bake (renderer, mesh);
+          continue;
+        }
+        // Pickets and the fallen maple carry height above the soil.
+        auto panel = model_mesh::prepare (
+          mesh, nullptr, render::surface_detail (renderer));
+        for (auto& v : panel.vertices) {
+          const auto at = f.world (displacement (Vec3 (v.px, 0, v.pz)));
+          const auto base = ground.ground (plan (at));
+          v.py +=
+            meters_value (meters_t (base.delta_from_zero ()) - y_of (f.at));
+        }
+        p.shape[i] = renderer.create_indexed_mesh (panel);
+      }
+      m_parts.push_back (std::move (p));
+    };
+    // These are the three rigid meshes of an exported Blender collection.
+#define MOPPE_KIT(name)                                                        \
+  Set {                                                                        \
+    name, name##_mid, name##_far                                               \
+  }
+    constexpr auto large = 730.f * u::m;
+    constexpr auto yard = 345.f * u::m;
+    constexpr auto small = 154.f * u::m;
+    if (const auto& s = sites.fukusima) {
+      put (s->sauna, MOPPE_KIT (f_sauna), large);
+      put (s->sauna, MOPPE_KIT (f_brickwork), yard);
+      put (s->sauna, MOPPE_KIT (f_hot_room), small);
+      put (s->sauna, MOPPE_KIT (f_lounge), small);
+      put (s->sauna, MOPPE_KIT (f_roof), large, Layer::sauna_roof);
+      put (s->sauna, MOPPE_KIT (f_yard), yard);
+      put (s->furnace, MOPPE_KIT (f_furnace), yard);
+      if (s->waterfront)
+        put (s->pier, MOPPE_KIT (f_pier), large);
+      put (s->bus, MOPPE_KIT (f_bus), large);
+      put (s->bus, MOPPE_KIT (f_bus_art), yard);
+      put (s->wall, MOPPE_KIT (f_wall), large);
+      put (s->wall, MOPPE_KIT (f_murals), yard);
+      put (s->corner, MOPPE_KIT (f_return), large);
+      put (s->corner, MOPPE_KIT (f_return_art), yard);
+      put (s->tail, MOPPE_KIT (f_tail), large);
+      put (s->tail, MOPPE_KIT (f_tail_art), yard);
+      put (s->container, MOPPE_KIT (f_container), large);
+      put (s->container, MOPPE_KIT (f_awning), yard);
+      put (s->garden, MOPPE_KIT (f_garden), yard);
+      put (s->bar, MOPPE_KIT (f_bar), yard);
+      put (s->fire, MOPPE_KIT (f_fire), small);
+      put (s->treehouse, MOPPE_KIT (f_treehouse), large);
+      put (s->treehouse, MOPPE_KIT (f_treehouse_roof), large, Layer::tree_roof);
+      put (s->pallets, MOPPE_KIT (f_pallets), small);
+      put (s->camp, MOPPE_KIT (f_camp), yard);
+      put (s->hammock, MOPPE_KIT (f_hammock), small);
+      put (s->swing, MOPPE_KIT (f_swing), small);
+      put (s->picnic, MOPPE_KIT (f_picnic), yard);
+      festoons (renderer, *s);
+      if (!walk.treads.empty ()) {
+        Part part { .frame = { s->steps.at }, .reach = large };
+        part.shape[0] = riga_view::boardwalk (renderer, walk, part.frame);
+        m_parts.push_back (std::move (part));
+      }
+    }
+    if (const auto& k = sites.kalna) {
+      put (k->house, MOPPE_KIT (k_house), large);
+      put (k->gate, MOPPE_KIT (k_gate), yard);
+      put (k->fences, MOPPE_KIT (k_fences), large, Layer::follow_ground);
+      put (k->container, MOPPE_KIT (k_container), large);
+      put (k->workbench, MOPPE_KIT (k_workbench), small);
+      put (k->playhouse, MOPPE_KIT (k_playhouse), yard);
+      put (k->platforms, MOPPE_KIT (k_platforms), yard);
+      put (k->picnic, MOPPE_KIT (k_picnic), yard);
+      put (k->tunnel, MOPPE_KIT (k_tunnel), yard);
+      put (k->beds, MOPPE_KIT (k_beds), yard);
+      put (k->second_bed, MOPPE_KIT (k_second_bed), yard);
+      // Each bed sits level across a slope. Recess the buried sleeper
+      // so that it only shows below the downhill edge of the boards.
+      for (int i : { 0, 1 }) {
+        using namespace riga_view;
+        auto base = riga::tomato_bed (*k, i);
+        base.at = i ? k->second_bed.at : k->beds.at;
+        const auto x = (i ? 587 : 605) * mm;
+        const auto z = (i ? 392 : 408) * mm;
+        render::DrawList dl;
+        dl.lit (true);
+        dl.fogged (true);
+        dl.material (0, .89f, .021f);
+        mp::emit_box (dl,
+                      -x,
+                      -220 * mm,
+                      -z,
+                      x,
+                      32 * mm,
+                      z,
+                      DisplayColor (.213f, .158f, .106f));
+        Part bed { .frame = base, .reach = small };
+        bed.shape[0] = renderer.create_mesh (dl);
+        m_parts.push_back (std::move (bed));
+      }
+      put (k->hammock, MOPPE_KIT (k_hammock), small);
+      put (k->rear_beds, MOPPE_KIT (k_rear_beds), small);
+      put (k->sand, MOPPE_KIT (k_sand), small);
+      put (k->branches, MOPPE_KIT (k_branches), yard, Layer::follow_ground);
+      put (k->bench, MOPPE_KIT (k_bench), small);
+      if (k->across_road)
+        put (k->streetfront, MOPPE_KIT (k_streetfront), large);
+    }
+#undef MOPPE_KIT
+  }
+
+  void RigaLandscape::draw (render::Renderer& renderer,
+                            const FrameView& view,
+                            bool shadows) const {
+    const auto eye = view.camera.position;
+    std::uint64_t id = 0x260000000ULL;
+    for (const auto& part : m_parts) {
+      ++id;
+      const auto at = terrain::nearest_image (part.frame.at, eye, m_period);
+      const auto d = at - eye;
+      const auto d2 = dot (d, d);
+      if (d2 > part.reach * part.reach)
+        continue;
+      if (!shadows && view.visibility.cutaway &&
+          (part.layer == Layer::sauna_roof || part.layer == Layer::tree_roof)) {
+        const auto p = part.frame.local (view.hud.subject_position, m_period);
+        const auto reach =
+          part.layer == Layer::sauna_roof ? 17.f * u::m : 5.f * u::m;
+        if (dot (p, p) < reach * reach)
+          continue;
+      }
+      constexpr auto close = 71.f * u::m, middle = 171.f * u::m;
+      int level = d2 < close * close ? 0 : d2 < middle * middle ? 1 : 2;
+      while (level && !part.shape[level])
+        --level;
+      if (part.shape[level])
+        renderer.draw_mesh_at (*part.shape[level],
+                               { riga_view::axes (part.frame), at },
+                               shadows ? 0 : id);
+    }
+  }
+}

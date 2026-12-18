@@ -46,6 +46,8 @@ namespace moppe::game {
       pack,
       row,
       sauna,
+      fukusima,
+      kalna,
       door,
       flame,
       log,
@@ -175,6 +177,8 @@ namespace moppe::game {
       bool lake = false;
       bool ski_run = false;
       bool sauna = false;
+      bool fukusima = false;
+      bool kalna = false;
     };
     void vehicles (Machine initial, Destinations available);
     void close () {

@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Turn a native Moppe launch log into a 37-second opening or a still.
+
+    tools/riga-tour build/session.log -o build/tour.shots
+    MOPPE_OPENING="$PWD/build/tour.shots" MOPPE_HUD=none MOPPE_DAY=0 \
+      tools/record build/tour.mp4 opening --clock 15.4 --seconds 37 \
+      -- --seed 123 --world-size 80 --terrain-resolution 4096
+    tools/riga-tour build/session.log --still stage -o build/stage.shots
+
+Match the seed, size, resolution, generation profile and terrain backend
+of the logged world. A site without a waterfront skips the two dock shots.
+"""
+
+import argparse
+import math
+from pathlib import Path
+import re
+import sys
+
+
+# Camera start, finish and point of interest in each logged frame, metres.
+# +Z is towards the water or street. The farther along the bank, the less
+# safe it is to assume the wall stayed straight. Change to the deck frame.
+SHOTS = [
+    # Frame, name, hold, vertical field of view, start, end, focus.
+    ("pier", "river", 3.6, 48, (9, 10, 10), (6.2, 8.3, 7), (0, 1, -6.5)),
+    ("pier", "landing", 2.2, 53,
+     (-.61, 1.68, -1.65), (-.34, 1.62, -3.2), (0, 1.1, -12)),
+    ("bath", "yard", 2, 48, (7, 2.2, 6), (6, 1.9, 5), (5, 1.3, 0)),
+    ("bath", "steam", 2.4, 66,
+     (8.25, 1.92, -2.96), (8.18, 1.75, -3.46), (7.12, 1.35, -5.05)),
+    ("bath", "stage", 2.8, 44,
+     (9.1, 1.87, 5.19), (10.4, 1.62, 4.12), (15.66, 1.45, 3.38)),
+    ("bath", "fire", 2.4, 47,
+     (24.5, 3.35, 14.2), (26.1, 2.78, 13.15), (27, .33, 10.1)),
+    ("tree", "murals", 2, 51,
+     (-8.55, 1.68, -.94), (-6.89, 1.84, -1.05), (-6.6, 1.3, -5.68)),
+    ("tree", "stairs", 2.8, 53,
+     (-8.72, 1.85, .86), (-6.48, 2.37, -.11), (-1.42, 2.69, -.08)),
+    ("tree", "loft", 2, 63,
+     (-1.99, 3.92, -.08), (-1.57, 3.79, .04), (1.11, 3, -.28)),
+    ("gate", "gate", 2.6, 49, (.12, 1.76, 4.6), (0, 1.68, 2.2), (0, 1, -5)),
+    ("plot", "beds", 2.2, 46,
+     (.89, 2.16, 12.52), (.16, 1.92, 11.66), (-2.67, .5, 10.25)),
+    ("plot", "workshop", 2.6, 48,
+     (-2.4, 2.42, -4.35), (-2.91, 2.1, -6.11), (-7.68, 1.19, -8.97)),
+    ("plot", "maple", 3, 45,
+     (.96, 2.45, -3.4), (1.66, 2.11, -4.13), (7.5, .25, -8.97)),
+    ("plot", "playhouse", 2.2, 47,
+     (2.31, 2.54, -13.27), (1.13, 2.61, -13.73), (-3.82, 1.9, -18.15)),
+    ("plot", "garden", 2.2, 50, (7, 8, 1), (6, 9.5, -2), (-2, 1.2, -13.4)),
+]
+
+LABELS = {"Fukušima": "bath", "treehouse": "tree", "river pier": "pier",
+          "shore pier": "pier", "Kalna": "plot", "garden gate": "gate"}
+
+
+def read_log(path):
+    world = None
+    frames = {}
+    text = path.read_text(encoding="utf-8", errors="replace")
+    for line in text.splitlines():
+        match = re.search(r"moppe: world: seed=(\d+) (\S+) (\d+) ([\d.]+)km",
+                          line)
+        if match:
+            world = match.expand(
+                r"world seed \1 resolution \3 profile \2 km \4")
+            frames.clear()
+        pose = re.search(r"moppe: (.+?) at (\S+ \S+ \S+) facing (\S+ \S+)",
+                         line)
+        if pose and pose[1] in LABELS:
+            x, y, z, fx, fz = map(float, (pose[2] + " " + pose[3]).split())
+            norm = math.hypot(fx, fz)
+            if not norm or not all(map(math.isfinite, (x, y, z, norm))):
+                raise ValueError(f"Bad frame for {pose[1]}")
+            frames[LABELS[pose[1]]] = x, y, z, fx/norm, fz/norm
+    if not world:
+        raise ValueError("Missing world summary in launch log")
+    return world, frames
+
+
+def bearing(eye, target):
+    x, y, z = (b-a for a, b in zip(eye, target))
+    return (math.degrees(math.atan2(x, z)),
+            math.degrees(math.atan2(y, math.hypot(x, z))))
+
+
+def shot(row, frames, phase):
+    key, name, hold, fov, start, end, focus = row
+    x, y, z, fx, fz = frames[key]
+    # The lot is graded independently in each world. Estimate the rise
+    # from the gate to the plot centre, where both ground levels are logged.
+    slope = (frames["gate"][1]-y)/32.881 if key == "plot" else 0
+
+    def point(local):
+        a, b, c = local
+        return x + fz*a + fx*c, y + b + slope*c, z - fx*a + fz*c
+
+    eye, finish, subject = map(point, (start, end, focus))
+    h, p = bearing(eye, subject)
+    h2, p2 = bearing(finish, subject)
+    pan, tilt = (h2-h+180) % 360-180, p2-p
+    dx, dy, dz = delta = [b-a for a, b in zip(eye, finish)]
+    # Match OpeningPlayer::pose. Push follows the inclined camera axis,
+    # truck follows cross(forward, up), and rise adds the residual climb.
+    sx, sz = math.sin(math.radians(h)), math.cos(math.radians(h))
+    push = (sx*dx + sz*dz) / math.cos(math.radians(p))
+    truck = sx*dz - sz*dx
+    rise = dy - push*math.sin(math.radians(p))
+    movement = (f" push {push:.5f} truck {truck:.5f} rise {rise:.5f}"
+                f" pan {pan:.5f} tilt {tilt:.5f}")
+    if phase is not None:
+        eye = [a + phase*d for a, d in zip(eye, delta)]
+        h, p = h + phase*pan, p + phase*tilt
+        movement, hold = "", 60
+
+    position = " ".join(f"{n:.5f}" for n in eye)
+    return (f"shot {name} eye {position} heading {h:.5f} pitch {p:.5f}"
+            f" fov {fov} hold {hold} sway 0{movement}")
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    parser.add_argument("log", type=Path)
+    parser.add_argument("-o", "--output", type=Path, help="default stdout")
+    choose = parser.add_mutually_exclusive_group()
+    choose.add_argument("--site", choices=["fukusima", "kalna"])
+    choose.add_argument("--still", choices=[s[1] for s in SHOTS])
+    parser.add_argument("--phase", type=float, default=.5,
+                        help="fraction of selected shot for stills (0 to 1)")
+    parser.add_argument("--stills", type=Path,
+                        help="also export one locked .shots file per cut")
+    args = parser.parse_args()
+    if not 0 <= args.phase <= 1:
+        parser.error("--phase must be between 0 and 1")
+
+    try:
+        world, frames = read_log(args.log)
+        cuts = []
+        duration = 0
+        for row in SHOTS:
+            key, name, hold = row[:3]
+            site = "kalna" if key in ("plot", "gate") else "fukusima"
+            if (args.site and args.site != site) or (
+                    args.still and args.still != name):
+                continue
+            if key not in frames or (key == "plot" and "gate" not in frames):
+                continue
+            cuts.append(shot(row, frames, args.phase if args.still else None))
+            duration += 60 if args.still else hold
+            if args.stills:
+                args.stills.mkdir(parents=True, exist_ok=True)
+                pose = args.stills / f"{name}.shots"
+                pose.write_text(f"{world}\n{shot(row, frames, args.phase)}\n")
+        if not cuts:
+            parser.error("No matching site frames in log")
+        result = "\n".join([world, *cuts, ""])
+        if args.output:
+            if args.output.resolve() == args.log.resolve():
+                parser.error("Choose a different file for the shot list")
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(result)
+        else:
+            sys.stdout.write(result)
+        print(f"{len(cuts)} shots, --seconds {duration:g}", file=sys.stderr)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    main()

@@ -100,6 +100,10 @@ namespace moppe::game {
       return "Loft ladder";
     case sauna:
       return "Wood-fired sauna";
+    case fukusima:
+      return "Fukušima";
+    case kalna:
+      return "Kalna garden";
     case door:
       return "Door";
     case flame:
@@ -334,7 +338,8 @@ namespace moppe::game {
       return 2;
     if (m_page == travel)
       return 7 + int (m_available.ferry) + int (m_available.lake) +
-             int (m_available.ski_run) + int (m_available.sauna);
+             int (m_available.ski_run) + int (m_available.sauna) +
+             int (m_available.fukusima) + int (m_available.kalna);
     return 8;
   }
 
@@ -349,12 +354,20 @@ namespace moppe::game {
       return i == 0 ? WheelAction (WheelAction::back)
                     : wheel_detail::main_items[m_parent];
     // Pack optional destinations directly after the station.
-    if (m_page == travel && m_available.sauna && i == count () - 1)
-      return WheelAction::sauna;
-    if (m_page == travel && i >= 7 + int (m_available.ferry))
-      return m_available.lake && i == 7 + int (m_available.ferry)
-               ? WheelAction::lake
-               : WheelAction::ski_run;
+    if (m_page == travel && i >= 7) {
+      auto choice = i - 7;
+      if (m_available.ferry && choice-- == 0)
+        return WheelAction::ferry;
+      if (m_available.lake && choice-- == 0)
+        return WheelAction::lake;
+      if (m_available.ski_run && choice-- == 0)
+        return WheelAction::ski_run;
+      if (m_available.sauna && choice-- == 0)
+        return WheelAction::sauna;
+      if (m_available.fukusima && choice-- == 0)
+        return WheelAction::fukusima;
+      return WheelAction::kalna;
+    }
     if (m_page != gear)
       return wheel_detail::pages[m_page][i];
     if (i == 1)

@@ -520,6 +520,32 @@ namespace moppe {
                 << ", " << meters_value (z_of (target)) << '\n';
     }
 
+    void MoppeGame::visit_riga (WheelAction::Kind place) {
+      const auto arrive = [&] (const auto& site) {
+        if (!site)
+          return;
+        if (logic ().m_on_moon)
+          return_to_earth ();
+        m_point.target.reset ();
+        m_point.pan = {};
+        session ().set_mode (Doing::on_foot ());
+        const auto entrance =
+          terrain::wrap (plan (site->arrival), places_period ());
+        teleport_from_map (entrance);
+        // The planner left a clear approach here. A general-purpose
+        // search for dry land can put us on the other side of a fence.
+        const auto feet = world_ground ().on_ground (entrance);
+        session ().walker ().spawn (feet, site->facing);
+        if (point_view ())
+          session ().orbit = site->facing;
+        session ().settle_camera (surface ());
+      };
+      if (place == WheelAction::fukusima)
+        arrive (m_places.riga.fukusima);
+      if (place == WheelAction::kalna)
+        arrive (m_places.riga.kalna);
+    }
+
     void MoppeGame::travel_to_moon (bool landed_on_pad) {
       GameLogicState& state = logic ();
       mov::Helicopter& shuttle = session ().nasa_shuttle ();
@@ -708,6 +734,10 @@ namespace moppe {
       case WheelAction::sauna:
         visit_sauna ();
         break;
+      case WheelAction::fukusima:
+      case WheelAction::kalna:
+        visit_riga (action->kind);
+        break;
       case WheelAction::station:
         visit_station (m_places.rail);
         break;
@@ -826,6 +856,10 @@ namespace moppe {
         wheel.change_page (1);
       } else if (!gear && k == Key::H && m_places.sauna) {
         finish_wheel (WheelAction::sauna);
+      } else if (!gear && k == Key::J && m_places.riga.fukusima) {
+        finish_wheel (WheelAction::fukusima);
+      } else if (!gear && k == Key::G && m_places.riga.kalna) {
+        finish_wheel (WheelAction::kalna);
       } else if (!gear && k == Key::T) {
         finish_wheel (WheelAction::station);
       } else if (!gear && k == Key::B && !m_places.lift.ferry ().empty ()) {
@@ -1315,7 +1349,9 @@ namespace moppe {
             { .ferry = !m_places.lift.ferry ().empty (),
               .lake = m_heads_up.skating_lake.has_value (),
               .ski_run = m_heads_up.ski_run.has_value (),
-              .sauna = m_places.sauna.has_value () });
+              .sauna = m_places.sauna.has_value (),
+              .fukusima = m_places.riga.fukusima.has_value (),
+              .kalna = m_places.riga.kalna.has_value () });
         m_heads_up.wheel.controller (pad);
         m_live_input.clear ();
         sync_pointer_capture ();

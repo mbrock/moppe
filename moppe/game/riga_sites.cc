@@ -1,0 +1,1023 @@
+#include <moppe/game/riga_sites.hh>
+
+#include <moppe/game/places.hh>
+#include <moppe/game/riga_model.hh>
+#include <moppe/game/world_ground.hh>
+#include <moppe/mov/box3d_vec.hh>
+#include <moppe/mov/ground_contact.hh>
+#include <moppe/terrain/drainage.hh>
+#include <moppe/terrain/fine_terrain_cache.hh>
+#include <moppe/terrain/roads.hh>
+#include <moppe/terrain/site_earthworks.hh>
+#include <moppe/terrain/torus.hh>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <memory>
+
+namespace moppe::game {
+  direction_t RigaFrame::across () const {
+    const auto& f = direction_value (forward);
+    return unit_direction (Vec3 (f[2], 0, -f[0]));
+  }
+
+  position_t RigaFrame::world (displacement_t local) const {
+    return at_height (plan (at) + plan (along (across (), x_of (local))) +
+                        plan (along (forward, z_of (local))),
+                      y_of (at) + y_of (local));
+  }
+
+  displacement_t RigaFrame::local (position_t p, plan_extent_t period) const {
+    const auto d = terrain::torus_offset (plan (at), plan (p), period);
+    const auto& f = direction_value (forward);
+    return displacement (x_of (d) * f[2] - z_of (d) * f[0],
+                         y_of (p) - y_of (at),
+                         x_of (d) * f[0] + z_of (d) * f[2]);
+  }
+
+  namespace riga_survey {
+    using namespace riga_model;
+    using terrain::SiteEarthworks;
+    using terrain::SurfaceElevation;
+    constexpr auto m = u::m;
+    constexpr auto infinity = std::numeric_limits<float>::max () * m;
+
+    // The daylight model and map both measure north along -Z. Preserve
+    // the real compass bearings, including the survey grid convergence.
+    plan_direction_t river_view () {
+      return plan_unit_direction (Vec2 (-.9768085f, -.2141148f));
+    }
+
+    plan_direction_t garden_view () {
+      return plan_unit_direction (Vec2 (-.0020845f, .99999783f));
+    }
+
+    // Keep the house facing the afternoon sun, even on a bend.
+    auto western_banks () {
+      return std::array {
+        plan_unit_direction (Vec2 (-1.f, 0.f)),
+        plan_unit_direction (Vec2 (-.98480775f, .17364818f)),
+        plan_unit_direction (Vec2 (-.93969262f, -.34202014f)),
+        plan_unit_direction (Vec2 (-.8660254f, -.5f)),
+      };
+    }
+
+    plan_direction_t side (plan_direction_t f) {
+      const auto& v = plan_value (f);
+      return plan_unit_direction (Vec2 (v.z (), -v.x ()));
+    }
+
+    direction_t level (plan_direction_t f) {
+      return unit_direction (lift (plan_value (f), 0.f));
+    }
+
+    // Translate the kit as a whole; at a joint, change heading while
+    // keeping the same point on the preceding segment.
+    struct Basis {
+      plan_position_t origin;
+      plan_direction_t f;
+
+      plan_position_t point (meters_t x, meters_t z) const {
+        return origin + along (side (f), x) + along (f, z);
+      }
+
+      plan_position_t point (displacement_t pivot) const {
+        return point (x_of (pivot), z_of (pivot));
+      }
+
+      Basis bend (displacement_t pivot, grade_t tangent) const {
+        const auto turn = plan_unit_direction (
+          normalized (plan_value (f) - plan_value (side (f)) *
+                                         tangent.numerical_value_in (one)));
+        return { point (pivot) - along (turn, z_of (pivot)) -
+                   along (side (turn), x_of (pivot)),
+                 turn };
+      }
+
+      RigaFrame frame (displacement_t pivot, SurfaceElevation h) const {
+        return { terrain::at_elevation (point (pivot), h), level (f) };
+      }
+    };
+
+    // Coordinates in a kit's own survey frame, including a walkable
+    // margin around the occupied parts of this parcel.
+    struct Plot {
+      Basis basis;
+      meters_t x, z, hx, hz;
+
+      plan_position_t centre () const {
+        return basis.point (x, z);
+      }
+
+      template <class Check>
+      bool grid (meters_t pitch, const Check& check) const {
+        const auto count = [pitch] (meters_t half) {
+          return std::max (1,
+                           static_cast<int> (std::ceil (
+                             (2 * half / pitch).numerical_value_in (one))));
+        };
+        const int nx = count (hx), nz = count (hz);
+        const auto a = along (side (basis.f), 2 * hx / nx);
+        const auto b = along (basis.f, 2 * hz / nz);
+        const auto corner = basis.point (x - hx, z - hz);
+        for (int i = 0; i <= nx; ++i)
+          for (int j = 0; j <= nz; ++j)
+            if (!check (corner + a * i + b * j))
+              return false;
+        return true;
+      }
+
+      void pad (SiteEarthworks& works, SurfaceElevation h) const {
+        works.add ({ .center = centre (),
+                     .forward = basis.f,
+                     .half_x = hx,
+                     .half_z = hz,
+                     .corner_radius = 1.f * m,
+                     .elevation = h,
+                     .min_batter = 1.8f * m,
+                     .max_batter = 3.5f * m });
+      }
+
+      void clear (PlacesPlan& places) const {
+        // Overlapping discs for the existing periodic forest/rock mask.
+        grid (7.f * m, [&] (plan_position_t p) {
+          places.clearings.push_back ({ at_height (p, {}), 5.2f * m });
+          return true;
+        });
+      }
+    };
+
+    struct Survey {
+      const PlaceGround& land;
+      PlacesPlan& places;
+      SiteEarthworks& works;
+      plan_position_t home;
+
+      meters_t distance (plan_position_t p) const {
+        return length (terrain::torus_offset (home, p, land.period));
+      }
+
+      meters_t depth (plan_position_t p) const {
+        return meters_t (land.water (p) - land.ground (p));
+      }
+
+      bool room (const Plot& plot, bool dry = true) const {
+        const auto c = plot.centre ();
+        for (const auto& other : places.clearings) {
+          const auto d =
+            terrain::torus_offset (c, plan (other.centre), land.period);
+          const auto margin = other.radius + 2.f * m;
+          if (abs (dot (d, plot.basis.f)) < plot.hz + margin &&
+              abs (dot (d, side (plot.basis.f))) < plot.hx + margin)
+            return false;
+        }
+        const auto near =
+          works.overlapping (c, plot.hx + plot.hz, plot.hx + plot.hz);
+        return plot.grid (3.f * m, [&] (plan_position_t p) {
+          if (!places.track.empty () &&
+              places.track[places.track_cell (at_height (p, {}))])
+            return false;
+          if (land.roads && !land.roads->empty ()) {
+            const auto road = land.roads->nearest (p);
+            if (road.found &&
+                abs (road.across) < road.half_width + road.shoulder + 2.3f * m)
+              return false;
+          }
+          if (!near.empty () &&
+              near.sample (p, land.ground (p)).weight > proportion_t {})
+            return false;
+          return !dry || depth (p) < meters_t {};
+        });
+      }
+
+      position_t ground (plan_position_t p) const {
+        return terrain::at_elevation (p, works.ground (p, land.ground (p)));
+      }
+
+      template <class Check>
+      void inland (std::uint32_t seed, const Check& check) const {
+        const auto width = x_of (land.period);
+        const auto depth = z_of (land.period);
+        const auto pitch = std::max (22.f * m, std::max (width, depth) / 72);
+        for (auto x = (seed % 19) * 1.f * m; x < width; x += pitch)
+          for (auto z = (seed % 17) * 1.f * m; z < depth; z += pitch)
+            check (plan_position (x, z));
+      }
+
+      // Sample at walking scale and keep the path unwrapped for the
+      // renderer and for adding a tread to the road surface.
+      void trail (std::vector<position_t>& path,
+                  std::initializer_list<plan_position_t> line) const {
+        for (const auto p : line) {
+          if (!path.empty ()) {
+            const auto from = plan (path.back ());
+            const auto d = p - from;
+            const auto count = std::ceil (meters_value (length (d)));
+            for (int i = 1; i < count; ++i)
+              path.push_back (ground (from + d * (i / count)));
+          }
+          path.push_back (ground (p));
+        }
+      }
+    };
+
+    struct Bank {
+      Basis yard, tail;
+      SurfaceElevation house, lounge, fire, tree;
+      SurfaceElevation landing, raft;
+      meters_t shore, pier;
+      bool river;
+      bool waterfront;
+
+      // Preserve the clear strips behind the swing, seaward of the bus,
+      // around the barrel and along the far side of the serving counter.
+      auto plots () const {
+        return std::array {
+          Plot { yard, .5f * m, -2.5f * m, 22.5f * m, 12.f * m },
+          Plot { yard, -18.f * m, -13.f * m, 9.5f * m, 5.f * m },
+          Plot { yard, 25.5f * m, 5.f * m, 4.f * m, 7.5f * m },
+          Plot { tail, 40.f * m, 7.8f * m, 13.f * m, 6.8f * m },
+        };
+      }
+
+      Plot approach () const {
+        return {
+          yard, 6.f * m, (pier + 7.f * m) / 2, 3.2f * m, (pier - 1.f * m) / 2
+        };
+      }
+
+      // Score the *finished* walk. Two individually flat pads on a
+      // hillside can leave a steep lip where their batters meet. A wall
+      // spanning them can be buried at one end or hang in the air.
+      meters_t walk_cost (const Survey& s) const {
+        PlacesPlan trial;
+        SiteEarthworks pads (s.land.period);
+        const auto site = build ({ s.land, trial, pads, s.home });
+        meters_t cost {};
+        for (const auto* path : { &site.approach, &site.path }) {
+          for (std::size_t i = 1; i < path->size (); ++i) {
+            const auto a = (*path)[i - 1], b = (*path)[i];
+            const auto run = length (plan (b) - plan (a));
+            const auto rise = abs (y_of (b) - y_of (a));
+            if (rise > run * .5f)
+              return infinity;
+            cost = std::max (cost, rise * 2.f);
+            const auto offset =
+              along (side (direction_of (plan (b) - plan (a))), 1.2f * m);
+            for (const auto p : { plan (b) + offset, plan (b) - offset })
+              if (pads.ground (p, s.land.ground (p)) <= s.land.water (p))
+                return infinity;
+          }
+        }
+        meters_t wall {};
+        for (int i = 0; i <= 12; ++i) {
+          const auto p =
+            tail.point ((28.491f + i * 1.968f) * m, (6.14f - i * .358f) * m);
+          const auto y = pads.ground (p, s.land.ground (p));
+          // A little soil against the masonry is better than a void.
+          const auto error = meters_t (y - fire);
+          wall = std::max (wall, std::max (error, -2.f * error));
+        }
+        return cost + wall * 3.f;
+      }
+
+      FukusimaSite build (const Survey& s) const {
+        for (const auto& plot : plots ())
+          plot.clear (s.places);
+
+        // Independent, level footings, with a loose footpath between the
+        // working yard and the clearing at the far end of the wall.
+        const auto pad = [&s] (Plot p, SurfaceElevation h) {
+          p.pad (s.works, h);
+        };
+        pad ({ yard, -15.f * m, -4.f * m, 6.5f * m, 6.f * m }, lounge);
+        pad ({ yard, 17.f * m, 1.f * m, 5.7f * m, 3.9f * m }, house);
+        pad ({ yard, 2.f * m, -4.5f * m, 10.f * m, 9.3f * m }, house);
+        pad ({ yard, 26.f * m, 8.f * m, 3.1f * m, 2.5f * m }, fire);
+        pad ({ tail, 31.f * m, 7.5f * m, 4.1f * m, 2.7f * m }, fire);
+        pad ({ tail, 44.f * m, 10.f * m, 7.5f * m, 4.4f * m }, tree);
+
+        // Stop the stair cutting on dry land. Leave the submerged bank
+        // and the river's original water sheet intact under the raft.
+        const auto foot = shore - 2.2f * m;
+        if (waterfront) {
+          approach ().clear (s.places);
+          const auto run = foot - 5.f * m;
+          s.works.add ({
+            .center = yard.point (6.f * m, foot - run / 2),
+            .forward = yard.f,
+            .half_x = 1.4f * m,
+            .half_z = run / 2,
+            .corner_radius = .6f * m,
+            .elevation = house + (landing - house) / 2 - .15f * m,
+            .along_grade =
+              (meters_t (landing - house) / run).numerical_value_in (one) *
+              grade[one],
+            .min_batter = 1.f * m,
+            .max_batter = 1.8f * m,
+          });
+        }
+
+        FukusimaSite site;
+        const auto at = [&] (displacement_t p) {
+          return RigaFrame { s.ground (yard.point (p)), level (yard.f) };
+        };
+        site.sauna = site.yard =
+          yard.frame (displacement (f_sauna_origin), house);
+        site.garden = yard.frame (displacement (f_garden_origin), house);
+        site.furnace = yard.frame (displacement (f_furnace_origin), house);
+        site.picnic =
+          yard.frame (displacement (f_picnic_origin), house + .013f * m);
+        site.container = yard.frame (displacement (f_container_origin), lounge);
+        site.camp = at (displacement (f_camp_origin));
+        site.hammock = at (displacement (f_hammock_origin));
+        site.swing = at (displacement (f_swing_origin));
+        site.bus = yard.frame (displacement (f_bus_origin), house - .03f * m);
+        site.wall = yard.frame (displacement (f_wall_origin), house);
+        site.corner = yard.frame (displacement (f_return_origin), house);
+        site.tail = tail.frame (displacement (f_tail_origin), fire);
+        site.fire = yard.frame (displacement (f_fire_origin), fire);
+        site.bar = tail.frame (displacement (f_bar_origin), fire + .13f * m);
+        site.pallets = tail.frame (displacement (f_pallets_origin), tree);
+        site.treehouse = tail.frame (displacement (f_treehouse_origin), tree);
+        const auto step = [&] (meters_t z, SurfaceElevation y) {
+          return RigaFrame { terrain::at_elevation (yard.point (6.f * m, z), y),
+                             level (yard.f) };
+        };
+        site.steps = step (4.13f * m, house + .06f * m);
+        site.boardwalk = waterfront ? step (foot, landing) : site.steps;
+        site.pier = waterfront ? step (pier, raft) : site.steps;
+        site.river = river;
+        site.waterfront = waterfront;
+        s.trail (site.approach,
+                 {
+                   yard.point (-11.f * m, -15.f * m),
+                   yard.point (-8.4f * m, -10.5f * m),
+                   yard.point (-8.3f * m, -6.2f * m),
+                   yard.point (-7.9f * m, -.4f * m),
+                   yard.point (-4.f * m, .7f * m),
+                 });
+        site.arrival = site.approach.back ();
+        site.facing = level (
+          direction_of (yard.point (7.f * m, 1.f * m) - plan (site.arrival)));
+        s.trail (site.path,
+                 {
+                   yard.point (8.f * m, 2.8f * m),
+                   yard.point (11.4f * m, 4.9f * m),
+                   yard.point (14.f * m, 6.2f * m),
+                   yard.point (18.6f * m, 7.1f * m),
+                   yard.point (22.f * m, 9.1f * m),
+                   yard.point (25.5f * m, 10.7f * m),
+                   tail.point (29.5f * m, 11.2f * m),
+                   tail.point (33.f * m, 10.9f * m),
+                   tail.point (37.5f * m, 9.8f * m),
+                   tail.point (40.4f * m, 9.55f * m),
+                 });
+        return site;
+      }
+    };
+
+    struct BankSearch {
+      const Survey& s;
+      meters_t best = infinity;
+      std::optional<Bank> chosen;
+
+      // Try a little further inland where the bank bows into the path.
+      // Let the wall and distant clearing turn at the final joint.
+      void fit (plan_position_t edge,
+                plan_direction_t f,
+                meters_t reach,
+                meters_t setback,
+                std::optional<SurfaceElevation> water,
+                meters_t cost,
+                bool river) {
+        const Basis yard {
+          edge - along (f, setback) - along (side (f), 6.f * m), f
+        };
+        const auto h = [&] (meters_t x, meters_t z) {
+          return s.land.ground (yard.point (x, z));
+        };
+        auto house = h (3.f * m, -3.f * m);
+        if (water) {
+          house = std::max (*water + .72f * m, house);
+          const auto drop = meters_t (house - *water);
+          if (drop > 4.f * m)
+            return;
+          cost += abs (drop - 1.8f * m) * .55f + setback * .06f;
+        }
+        if (cost >= best)
+          return;
+        const auto lounge = h (-15.f * m, -4.f * m);
+        const auto fire = h (26.f * m, 8.f * m);
+        if (abs (lounge - house) > 1.3f * m || abs (fire - house) > 1.3f * m ||
+            (water && fire < *water + .25f * m))
+          return;
+
+        const auto landing =
+          water ? std::max (*water + .48f * m, house - .74f * m) : house;
+        const auto raft =
+          water ? std::max (*water + .40f * m, landing - .55f * m) : house;
+        const auto pier = setback + reach;
+        // A jutting bank must not break through the gangway or trap
+        // the swimmer behind a second spit of dry land.
+        for (auto z = setback - 1.f * m; water && z < pier; z += 1.f * m) {
+          const auto t =
+            ((z - setback + 2.2f * m) / reach).numerical_value_in (one);
+          const auto y = landing + (raft - landing) * std::min (1.f, t);
+          if (h (6.f * m, z) > y - .10f * m)
+            return;
+        }
+
+        // Bound excavation where buildings must stand level. A natural
+        // rise along the path itself need not be levelled away.
+        const auto fit_pad =
+          [&] (const Plot& plot, SurfaceElevation y, meters_t& score) {
+            meters_t worst {};
+            const auto ok = plot.grid (7.f * m, [&] (plan_position_t p) {
+              const auto delta = meters_t (abs (s.land.ground (p) - y));
+              worst = std::max (worst, delta);
+              return delta < 1.65f * m;
+            });
+            score += worst;
+            return ok && score < best;
+          };
+        if (!fit_pad (
+              { yard, 7.f * m, -4.f * m, 15.f * m, 9.f * m }, house, cost) ||
+            !fit_pad (
+              { yard, -15.f * m, -4.f * m, 6.f * m, 6.f * m }, lounge, cost))
+          return;
+        for (auto bend : { 0.f, -.27f, .27f, -.47f }) {
+          const Basis tail =
+            yard.bend (displacement (f_tail_origin), bend * grade[one]);
+          const auto tree =
+            s.land.ground (tail.point (displacement (f_pallets_origin)));
+          if (abs (tree - fire) > 1.8f * m ||
+              (water && tree < *water + .28f * m))
+            continue;
+          auto score = cost + std::abs (bend) * .7f * m +
+                       meters_t (abs (tree - fire)) * .7f +
+                       abs (meters_t (fire - house) + .43f * m) * .8f;
+          if (!fit_pad (
+                { tail, 31.f * m, 7.f * m, 4.f * m, 3.f * m }, fire, score) ||
+              !fit_pad (
+                { tail, 44.f * m, 10.f * m, 7.5f * m, 4.4f * m }, tree, score))
+            continue;
+
+          Bank bank {
+            yard,    tail, house,   lounge, fire,  tree,
+            landing, raft, setback, pier,   river, water.has_value ()
+          };
+          if (!std::ranges::all_of (
+                bank.plots (), [&] (const Plot& p) { return s.room (p); }) ||
+              (water && !s.room (bank.approach (), false)))
+            continue;
+          const auto walk = bank.walk_cost (s);
+          if (walk >= best - score)
+            continue;
+          score += walk;
+          best = score;
+          chosen = bank;
+        }
+      }
+
+      // Refine from a wet sample *inside* the channel towards its bank.
+      // The dry side may report sea level beside an elevated river.
+      void shore (plan_position_t wet,
+                  plan_position_t dry,
+                  plan_direction_t out,
+                  bool river) {
+        for (int i = 0; i < 8; ++i) {
+          const auto mid = wet + (dry - wet) / 2;
+          (s.depth (mid) > .04f * m ? wet : dry) = mid;
+        }
+        const auto edge = terrain::wrap (wet, s.land.period);
+        const auto across = along (side (out), 2.f * m);
+        for (const auto reach : { 5.2f * m, 8.f * m, 3.f * m }) {
+          const auto dock = edge + along (out, reach);
+          const auto water = s.land.water (dock);
+          const auto depth = meters_t (water - s.land.ground (dock));
+          if (depth < .44f * m)
+            continue;
+          const auto swim = dock + along (out, 2.7f * m);
+          if (s.depth (swim) < .33f * m)
+            continue;
+          const auto wet_enough = [&] (plan_position_t p) {
+            return s.depth (p) > .10f * m &&
+                   abs (s.land.water (p) - water) < .36f * m;
+          };
+          const auto shift = along (out, 1.95f * m);
+          if (!wet_enough (dock + across - shift) ||
+              !wet_enough (dock - across - shift) ||
+              !wet_enough (dock + across + shift) ||
+              !wet_enough (dock - across + shift))
+            continue;
+          auto cost =
+            s.distance (edge) * .00035f + abs (reach - 5.2f * m) * .08f;
+          cost -= std::min (depth, 1.6f * m);
+          if (s.depth (swim + along (out, 8.f * m)) > .5f * m)
+            cost -= .75f * m;
+          for (auto inland : { 14.f * m, 18.f * m, 23.f * m })
+            fit (edge, out, reach, inland, water, cost, river);
+        }
+      }
+
+      void riverbank (plan_position_t p, plan_direction_t f) {
+        // The channel may be many cells wide in an estuary.
+        auto wet = p;
+        for (auto step = 2.f * m; step <= 98.f * m; step += 3.f * m) {
+          const auto q = p - along (f, step);
+          if (s.depth (q) < .04f * m) {
+            shore (wet, q, f, true);
+            return;
+          }
+          wet = q;
+        }
+      }
+
+      void rivers (const terrain::RiverNetwork& network,
+                   std::uint32_t seed,
+                   bool aligned) {
+        const auto n = network.reaches.size ();
+        const auto radius = std::min (3200.f * m, x_of (s.land.period) * .36f);
+        // Large maps can have over a million alignment samples. Inspect
+        // local reaches first. Widen only if no habitable bank is nearby.
+        for (auto limit : { radius, infinity }) {
+          int tested = 0;
+          for (std::size_t j = 0; j < n; ++j) {
+            const auto& points =
+              network.reaches[(seed + j) % n].alignment.points;
+            if (points.size () < 2)
+              continue;
+            meters_t next {};
+            for (std::size_t i = 0; i < points.size (); ++i) {
+              const auto& p = points[i];
+              if (p.distance < next || p.waterfall > .1f * proportion[one] ||
+                  p.standing_water > .5f * proportion[one] ||
+                  p.slope > .18f * terrain::terrain_slope[one])
+                continue;
+              const auto distance = s.distance (p.place);
+              if (distance > limit || (limit != radius && distance <= radius))
+                continue;
+              next = p.distance + 17.f * m;
+              if (s.depth (p.place) < .24f * m)
+                continue;
+              const auto axis =
+                points[std::min (points.size () - 1, i + 2)].place -
+                points[i > 2 ? i - 2 : 0].place;
+              if (length (axis) < .1f * m)
+                continue;
+              auto f = side (direction_of (axis));
+              if (dot (plan_value (f), plan_value (river_view ())) < 0.f)
+                f = -f;
+              if (aligned &&
+                  dot (plan_value (f), plan_value (river_view ())) < .74f)
+                continue;
+              if (s.land.current) {
+                const auto flow =
+                  s.land.current (p.place).numerical_value_in (u::m / u::s);
+                if (length2 (plan (flow)) < .001f)
+                  continue;
+              }
+              if (aligned)
+                riverbank (p.place, river_view ());
+              else
+                for (auto out : western_banks ())
+                  if (std::abs (dot (plan_value (f), plan_value (out))) > .60f)
+                    riverbank (p.place, out);
+              if (++tested >= 480 && chosen)
+                return;
+            }
+          }
+          if (chosen)
+            return;
+        }
+      }
+
+      // For a riverless island or a world whose channels are too shallow,
+      // find actual shoreline crossings. Never put a raft on a dry meadow.
+      void lakes (bool aligned) {
+        const auto width = x_of (s.land.period);
+        const auto depth = z_of (s.land.period);
+        const auto step = std::max (9.f * m, std::max (width, depth) / 192);
+        for (meters_t x {}; x < width; x += step)
+          for (meters_t z {}; z < depth; z += step) {
+            const auto p = plan_position (x, z);
+            if (s.depth (p) <= .1f * m)
+              continue;
+            if (aligned) {
+              const auto q = p - along (river_view (), step * 1.6f);
+              if (s.depth (q) <= meters_t {})
+                shore (p, q, river_view (), false);
+              continue;
+            }
+            for (const auto f : western_banks ()) {
+              const auto q = p - along (f, step * 1.6f);
+              if (s.depth (q) <= meters_t {})
+                shore (p, q, f, false);
+            }
+          }
+      }
+    };
+
+    struct Garden {
+      Basis plot;
+      bool roadside, across_road;
+      meters_t road_z, verge;
+
+      // The cadastral frontage is oblique to the garden. Neither the
+      // lane nor the gate runs along a world cardinal axis.
+      Basis frontage () const {
+        return plot.bend (displacement (k_gate_origin), -.13287f * grade[one]);
+      }
+
+      auto plots () const {
+        return std::array {
+          Plot { plot, 7.5f * m, -5.f * m, 17.5f * m, 32.f * m },
+          Plot { frontage (), 8.5f * m, 29.f * m, 18.5f * m, 6.f * m },
+          Plot { frontage (), -15.5f * m, 33.f * m, 6.5f * m, 1.5f * m },
+          Plot { plot, -14.f * m, -9.f * m, 5.5f * m, 7.5f * m },
+        };
+      }
+
+      Plot opposite () const {
+        return { frontage (), -3.5f * m, 58.6f * m, 25.5f * m, 7.9f * m };
+      }
+
+      KalnaSite build (const Survey& s) const {
+        for (const auto& p : plots ())
+          p.clear (s.places);
+        if (across_road)
+          opposite ().clear (s.places);
+
+        // Only level the individual foundations. Leave the long rise
+        // through the vegetable garden in the local terrain.
+        for (const auto& p : {
+               Plot { plot, -13.6f * m, -9.5f * m, 5.3f * m, 7.f * m },
+               Plot { plot, -4.7f * m, -18.3f * m, 3.8f * m, 3.8f * m },
+               Plot { plot, -6.3f * m, -5.2f * m, 2.f * m, 2.6f * m },
+               Plot { plot, -8.2f * m, -10.8f * m, 1.2f * m, 3.f * m },
+               Plot { plot, -1.1f * m, -9.7f * m, 1.6f * m, 1.5f * m },
+               Plot { plot, 7.f * m, -27.6f * m, 2.f * m, 3.f * m },
+               Plot { plot, -2.5f * m, 10.f * m, 2.5f * m, 2.8f * m },
+               Plot { plot, .2f * m, 32.9f * m, 3.f * m, 1.4f * m },
+             })
+          p.pad (s.works, s.land.ground (p.centre ()));
+
+        const auto at = [&] (displacement_t pivot) {
+          return RigaFrame { s.ground (plot.point (pivot)), level (plot.f) };
+        };
+        KalnaSite site;
+        site.plot = site.fences = site.sheds =
+          at (displacement (k_fences_origin));
+        site.gate = at (displacement (k_gate_origin));
+        site.container = at (displacement (k_container_origin));
+        site.workbench = at (displacement (k_workbench_origin));
+        site.picnic = at (displacement (k_picnic_origin));
+        site.playhouse = at (displacement (k_playhouse_origin));
+        site.platforms = at (displacement (k_platforms_origin));
+        site.hammock = at (displacement (k_hammock_origin));
+        site.tunnel = at (displacement (k_tunnel_origin));
+        site.beds = at (displacement (k_beds_origin));
+        site.second_bed = at (displacement (k_second_bed_origin));
+        site.rear_beds = at (displacement (k_rear_beds_origin));
+        site.sand = at (displacement (k_sand_origin));
+        site.branches = at (displacement (k_branches_origin));
+        site.bench = at (displacement (k_bench_origin));
+        site.house = at (displacement (k_house_origin));
+        site.streetfront = at (displacement (k_streetfront_origin));
+        site.roadside = roadside;
+        site.across_road = across_road;
+        const auto gate = plan (site.gate.at);
+        s.trail (site.approach,
+                 {
+                   plot.point (.18f * m, road_z - verge),
+                   gate,
+                 });
+        site.arrival = site.approach.front ();
+        site.facing = level (-plot.f);
+        // Follow the mown track. Skirt the picnic table on the west
+        // before turning around the slide towards the raised beds.
+        s.trail (site.path,
+                 {
+                   gate,
+                   plot.point (.15f * m, 25.f * m),
+                   plot.point (-.05f * m, 13.f * m),
+                   plot.point (.08f * m, 8.f * m),
+                   plot.point (-1.4f * m, 3.f * m),
+                   plot.point (-1.5f * m, -2.f * m),
+                   plot.point (-2.8f * m, -6.7f * m),
+                   plot.point (-3.f * m, -10.8f * m),
+                   plot.point (.73f * m, -15.25f * m),
+                   plot.point (1.f * m, -20.2f * m),
+                   plot.point (2.5f * m, -24.7f * m),
+                   plot.point (4.8f * m, -28.8f * m),
+                   plot.point (5.4f * m, -33.8f * m),
+                 });
+        return site;
+      }
+    };
+
+    // Keep the measured crown radii. The afternoon shadows on the beds
+    // depend on both the tree height above its own roots and its spread.
+    void keep_trees (PlacesPlan& places,
+                     plan_extent_t period,
+                     const RigaSites& sites) {
+      using Species = render::ForestSpecies;
+      const auto tree = [&] (const RigaFrame& base,
+                             meters_t x,
+                             meters_t z,
+                             meters_t height,
+                             meters_t radius,
+                             Species species = Species::Broadleaf) {
+        const auto p = plan (base.world (displacement (x, {}, z)));
+        places.plantings.push_back (
+          { terrain::wrap (p, period), height, radius, species });
+      };
+      if (const auto& bank = sites.fukusima) {
+        // The last four turn with the wall, leaving the pallet square
+        // and the line of the stairs open. Shade trees sit just outside
+        // the permanent posts that still carry the ropes after felling.
+        tree (bank->hammock, -3.99f * m, .41f * m, 10.2f * m, 2.45f * m);
+        tree (bank->hammock, 3.99f * m, .41f * m, 11.4f * m, 2.56f * m);
+        tree (bank->swing, -1.9f * m, .26f * m, 12.6f * m, 2.74f * m);
+        tree (bank->treehouse, -2.93f * m, -3.82f * m, 13.2f * m, 2.9f * m);
+        tree (bank->treehouse, -3.19f * m, 4.576f * m, 11.4f * m, 2.5f * m);
+        tree (bank->treehouse, 4.31f * m, -2.526f * m, 17.4f * m, 3.6f * m);
+        tree (bank->treehouse, 1.41f * m, -4.406f * m, 12.2f * m, 2.6f * m);
+      }
+      if (const auto& garden = sites.kalna) {
+        const auto& p = garden->plot;
+        // Keep the roadside oak just inside the fence, clear of the
+        // road shoulder. The fallen maple is part of the ground kit.
+        tree (p, 9.332f * m, 30.4f * m, 17.45f * m, 4.314f * m, Species::Oak);
+        // Use the native broadleaf form for the hammock maples,
+        // volunteer trees, birches and the two small plum trees.
+        tree (p, 6.751f * m, -5.132f * m, 15.82f * m, 3.81f * m);
+        tree (p, 2.851f * m, 1.944f * m, 13.59f * m, 3.67f * m);
+        tree (p, 5.299f * m, 7.32f * m, 10.76f * m, 3.484f * m);
+        tree (p, 9.75f * m, 20.765f * m, 13.2f * m, 4.772f * m);
+        tree (p, -8.24f * m, -14.70f * m, 13.22f * m, 2.741f * m);
+        tree (p, -5.892f * m, -17.538f * m, 5.96f * m, 1.813f * m);
+        tree (p, 11.296f * m, -19.364f * m, 7.52f * m, 3.01f * m);
+        tree (p, 18.324f * m, -21.316f * m, 5.24f * m, 2.447f * m);
+        tree (p, -7.28f * m, -33.713f * m, 9.32f * m, 3.413f * m);
+        tree (p, .224f * m, -33.723f * m, 12.62f * m, 4.392f * m);
+      }
+    }
+
+    struct GardenSearch {
+      const Survey& s;
+      meters_t best = infinity;
+      std::optional<Garden> chosen;
+
+      void consider (Garden g, meters_t cost) {
+        const auto& b = g.plot;
+        const auto gate = b.point (displacement (k_gate_origin));
+        cost += s.distance (gate) * .00016f;
+        if (cost >= best || s.depth (gate) > -.35f * m)
+          return;
+        const auto front = s.land.ground (gate);
+        const auto rise =
+          meters_t (s.land.ground (b.point (5.4f * m, -33.8f * m)) - front);
+        if (rise < -2.f * m || rise > 6.f * m)
+          return;
+        // The real walk rises by about 2.3 m in 71 m. Prefer that
+        // modest slope and small crossfalls over expensive grading.
+        cost += abs (rise - 2.3f * m) * 1.8f;
+        if (cost >= best)
+          return;
+        meters_t roughness {};
+        for (auto z : { -32.f * m, -17.f * m, -5.f * m, 10.f * m, 29.f * m })
+          for (auto x : { -8.f * m, 0.f * m, 10.f * m, 20.f * m }) {
+            const auto p = b.point (x, z);
+            const auto t =
+              ((33.f * m - z) / (67.f * m)).numerical_value_in (one);
+            const auto y = s.land.ground (p);
+            const auto error = abs (meters_t (y - front) - rise * t);
+            if (error > 2.f * m || s.land.water (p) > y - .20f * m)
+              return;
+            roughness = std::max (roughness, error);
+            cost += error * .16f;
+          }
+        cost += roughness * 1.2f;
+        if (cost >= best ||
+            !std::ranges::all_of (g.plots (),
+                                  [&] (const Plot& p) { return s.room (p); }))
+          return;
+        if (g.roadside && s.room (g.opposite ())) {
+          auto y = s.land.ground (g.opposite ().centre ());
+          g.across_road = g.opposite ().grid (9.f * m, [&] (plan_position_t p) {
+            return abs (s.land.ground (p) - y) < 1.f * m;
+          });
+        }
+        if (!g.across_road)
+          cost += .6f * m;
+        if (cost < best) {
+          chosen = g;
+          best = cost;
+        }
+      }
+
+      void roads (const terrain::RoadNetwork& network, std::uint32_t seed) {
+        const auto f = garden_view ();
+        const auto n = network.roads.size ();
+        const auto lane =
+          normalized (plan_value (side (f)) - plan_value (f) * .13287f);
+        for (std::size_t j = 0; j < n; ++j) {
+          const auto& road = network.roads[(seed + j) % n];
+          if (road.kind != terrain::Road::Kind::Road ||
+              road.tier == terrain::WayTier::Highway)
+            continue;
+          meters_t next {};
+          for (std::size_t i = 1; i < road.points.size (); ++i) {
+            const auto d = road.points[i] - road.points[i - 1];
+            const auto run = length (d);
+            if (run <= next) {
+              next -= run;
+              continue;
+            }
+            const auto tangent = direction_of (d);
+            const auto alignment = std::abs (dot (plan_value (tangent), lane));
+            for (; next < run; next += 21.f * m) {
+              if (alignment < .91f)
+                continue;
+              const auto p = terrain::wrap (
+                road.points[i - 1] + along (tangent, next), s.land.period);
+              const auto sample = s.land.roads ? s.land.roads->nearest (p)
+                                               : terrain::RoadSample {};
+              if (sample.bridge)
+                continue;
+              const auto width = sample.half_width + sample.shoulder;
+              const auto z = std::max (42.074f * m, 38.f * m + width);
+              const auto cost =
+                (1.f - alignment) * 18.f * m +
+                (road.loop || sample.paved ? .8f * m : meters_t {});
+              consider (
+                { { p - along (f, z), f }, true, false, z, width + .9f * m },
+                cost);
+            }
+            next -= run;
+          }
+        }
+      }
+    };
+  }
+
+  RigaSites plan_riga_sites (const PlaceGround& ground,
+                             const terrain::RiverNetwork& rivers,
+                             const terrain::RoadNetwork& roads,
+                             PlacesPlan& places,
+                             terrain::SiteEarthworks& works,
+                             position_t spawn,
+                             std::uint32_t seed) {
+    using namespace riga_survey;
+    RigaSites sites;
+    if (std::min (x_of (ground.period), z_of (ground.period)) < 100.f * m)
+      return sites;
+    Survey s { ground, places, works, plan (spawn) };
+    BankSearch bank { s };
+    bank.rivers (rivers, seed, true);
+    if (!bank.chosen)
+      bank.rivers (rivers, seed, false);
+    if (!bank.chosen)
+      bank.lakes (true);
+    if (!bank.chosen)
+      bank.lakes (false);
+    if (!bank.chosen)
+      s.inland (seed, [&] (plan_position_t p) {
+        if (s.depth (p) < -.25f * m)
+          bank.fit (p,
+                    river_view (),
+                    {},
+                    {},
+                    std::nullopt,
+                    s.distance (p) * .001f,
+                    false);
+      });
+    if (bank.chosen)
+      sites.fukusima = bank.chosen->build (s);
+    GardenSearch garden { s };
+    garden.roads (roads, seed);
+    if (!garden.chosen)
+      s.inland (seed, [&] (plan_position_t p) {
+        garden.consider (
+          { { p, garden_view () }, false, false, 40.f * m, 4.f * m }, {});
+      });
+    if (garden.chosen)
+      sites.kalna = garden.chosen->build (s);
+    keep_trees (places, ground.period, sites);
+    return sites;
+  }
+
+  RigaSites plan_riga_sites (const WorldGround& ground,
+                             PlacesPlan& places,
+                             terrain::SiteEarthworks& works,
+                             position_t spawn,
+                             std::uint32_t seed) {
+    return plan_riga_sites (ground.place_ground (),
+                            ground.generated.rivers (),
+                            ground.generated.roads (),
+                            places,
+                            works,
+                            spawn,
+                            seed);
+  }
+
+  PlaceGround fit_riga_sites (const WorldGround& ground, RigaSites& sites) {
+    // At 80 km the near mesh vertices are nearly five metres apart. A
+    // small pad may fall entirely between vertices. Fit to the triangles
+    // that actually support a walker, even if the player starts far away.
+    constexpr auto m = u::m;
+    auto land = ground.place_ground ();
+    const auto* cache = mov::attached_refinement (ground.surface ());
+    struct Patch {
+      plan_position_t centre;
+      std::shared_ptr<const terrain::FineTerrainSnapshot> tiles;
+    };
+    std::vector<Patch> patches;
+    if (cache && cache->active ()) {
+      const auto& d = cache->coarse_domain ();
+      const auto step = std::max (d.spacing_x (), d.spacing_z ()) / 4;
+      const auto add = [&] (position_t p, meters_t radius) {
+        patches.push_back (
+          { plan (p), cache->snapshot_around (plan (p), radius + step) });
+      };
+      if (const auto& f = sites.fukusima)
+        add (f->yard.world (displacement (12.f * m, {}, {})), 56.f * m);
+      if (const auto& k = sites.kalna)
+        add (k->plot.world (displacement ({}, {}, 15.f * m)), 57.f * m);
+    }
+    land.ground = [ground, patches = std::move (patches)] (plan_position_t p) {
+      const auto distance = [&] (const Patch& patch) {
+        const auto d =
+          terrain::torus_offset (p, patch.centre, ground.period ());
+        return dot (d, d);
+      };
+      const auto at = std::ranges::min_element (patches, {}, distance);
+      const auto* fine = at == patches.end () ? nullptr : at->tiles.get ();
+      return terrain::surface_elevation_point (
+        mov::mesh_triangle (
+          ground.surface (), p, fine, &ground.generated.road_surface ())
+          .height);
+    };
+
+    const auto fit = [&] (position_t& p) {
+      p = terrain::at_elevation (plan (p), land.ground (plan (p)));
+    };
+    const auto path = [&] (auto& site) {
+      fit (site.arrival);
+      for (auto* trail : { &site.approach, &site.path })
+        for (auto& p : *trail)
+          fit (p);
+    };
+    if (auto& f = sites.fukusima) {
+      path (*f);
+      for (auto* part : { &f->fire,
+                          &f->bar,
+                          &f->camp,
+                          &f->picnic,
+                          &f->furnace,
+                          &f->hammock,
+                          &f->swing,
+                          &f->container,
+                          &f->bus,
+                          &f->corner,
+                          &f->tail })
+        fit (part->at);
+      // The first wall starts against the sauna. Match its exposed end
+      // to the corner without changing the level interior or the stairs.
+      f->wall.at = at_height (plan (f->wall.at), y_of (f->corner.at));
+      // The short inland pole ends 20 cm above the hammock datum. Seat
+      // it on shallow banks without lowering the ropes into the slope.
+      const auto pole =
+        f->hammock.world (displacement (.605f * m, {}, -5.14f * m));
+      const auto foot = meters_t (land.ground (plan (pole)).delta_from_zero ());
+      const auto h = y_of (f->hammock.at);
+      f->hammock.at = at_height (plan (f->hammock.at),
+                                 std::clamp (foot - .22f * m, h - .15f * m, h));
+    }
+    if (auto& k = sites.kalna) {
+      path (*k);
+      for (auto* part : { &k->gate,
+                          &k->container,
+                          &k->workbench,
+                          &k->picnic,
+                          &k->playhouse,
+                          &k->tunnel,
+                          &k->beds,
+                          &k->second_bed,
+                          &k->rear_beds,
+                          &k->sand,
+                          &k->bench,
+                          &k->hammock,
+                          &k->branches,
+                          &k->streetfront })
+        fit (part->at);
+      k->platforms.at =
+        at_height (plan (k->platforms.at), y_of (k->playhouse.at));
+    }
+    return land;
+  }
+}

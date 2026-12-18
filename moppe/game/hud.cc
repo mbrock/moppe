@@ -712,6 +712,46 @@ namespace moppe {
                  { -1, -5.7f },
                  { -5.5f, -5.7f } });
           break;
+        case WheelAction::fukusima: {
+          // A pair of eighth notes over the river.
+          add ({ { -5, -2 },
+                 { -5, 9 },
+                 { 9, 11 },
+                 { 9, 0 },
+                 { 7, 0 },
+                 { 7, 6 },
+                 { -3, 4.5f },
+                 { -3, -2 } });
+          for (int i : { 0, 1 }) {
+            const auto x = 12.f * i - 7, y = 2.f * i - 3;
+            Pen note ({ x - 4, y });
+            note.bend ({ x - 3, y + 3 }, { x + 4, y + 2 });
+            note.bend ({ x + 4, y - 3 }, { x, y - 3 });
+            note.bend ({ x - 4, y - 3 }, { x - 4, y });
+            outlines.push_back (note.close ());
+          }
+          Pen wave ({ -11, -9 });
+          wave.bend ({ -6, -6 }, { 0, -8 });
+          wave.bend ({ 6, -10 }, { 11, -7 });
+          wave.line ({ 11, -9 });
+          wave.bend ({ 6, -12 }, { 0, -10 });
+          wave.bend ({ -6, -8 }, { -11, -11 });
+          outlines.push_back (wave.close ());
+          break;
+        }
+        case WheelAction::kalna: {
+          // Two new leaves above a garden bed.
+          Pen sprout ({ -1, -6 });
+          sprout.bend ({ -1, -1 }, { -4, -1 });
+          sprout.bend ({ -10, -1 }, { -11, 6 });
+          sprout.bend ({ -3, 7 }, { 0, 0 });
+          sprout.bend ({ 1, 10 }, { 11, 11 });
+          sprout.bend ({ 10, 2 }, { 4, 1 });
+          sprout.bend ({ 1, 0 }, { 1, -6 });
+          outlines.push_back (sprout.close ());
+          add ({ { -10, -7 }, { 10, -7 }, { 10, -10 }, { -10, -10 } });
+          break;
+        }
         case WheelAction::sauna: {
           // A pitched roof, two cedar planks and rising steam.
           add ({ { -12, .5f },
@@ -3180,7 +3220,8 @@ namespace moppe {
         const bool trailhead =
           pin.kind == Kind::Place && pin.place == Place::Trailhead;
         const bool place = pin.kind == Kind::Place && !trailhead;
-        if (pin.kind == Kind::Sauna) {
+        if (pin.kind == Kind::Sauna || pin.kind == Kind::Music ||
+            pin.kind == Kind::Garden) {
           if (beyond || off < 14.f * u::pt)
             continue;
           const auto x = cx + s.x, y = cy + s.y;
@@ -3188,14 +3229,11 @@ namespace moppe {
             text, m_shape->shade, x, y, 9.3f * u::pt, {}, white, alpha);
           place_shape (
             text, m_shape->shade, x, y, 8.2f * u::pt, {}, pin.colour, alpha);
-          place_shape (text,
-                       m_shape->actions[WheelAction::sauna],
-                       x,
-                       y,
-                       .54f * u::pt,
-                       {},
-                       white,
-                       alpha);
+          const auto icon = pin.kind == Kind::Music    ? WheelAction::fukusima
+                            : pin.kind == Kind::Garden ? WheelAction::kalna
+                                                       : WheelAction::sauna;
+          place_shape (
+            text, m_shape->actions[icon], x, y, .54f * u::pt, {}, white, alpha);
           continue;
         }
         if (pin.kind == Kind::Bus || pin.kind == Kind::BusStop) {
@@ -4174,6 +4212,8 @@ namespace moppe {
                            selected.kind == WheelAction::ferry ||
                            selected.kind == WheelAction::lake ||
                            selected.kind == WheelAction::sauna ||
+                           selected.kind == WheelAction::fukusima ||
+                           selected.kind == WheelAction::kalna ||
                            selected.kind == WheelAction::ski_run;
       // Keep short verbs at reading size. When the caption does need
       // two lines, balance their measured widths before reducing the type.

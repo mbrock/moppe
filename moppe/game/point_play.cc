@@ -6,6 +6,8 @@
 #include <moppe/game/focus.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/pointing.hh>
+#include <moppe/game/riga_play.hh>
+#include <moppe/game/riga_walk.hh>
 #include <moppe/game/step_out.hh>
 #include <moppe/game/traffic.hh>
 #include <moppe/profile.hh>
@@ -384,6 +386,12 @@ namespace moppe::game {
       depth = std::min (hi, interaction_range);
       break;
     }
+    if (foot)
+      if (const auto deck = m_places.riga_walk.hit (
+            m_places.riga, ground.period (), eye, ray, depth)) {
+        depth = *deck;
+        hit = PointTarget { probe (depth), {} };
+      }
     if (m_point.pull.dragging) {
       // The gesture already belongs to locomotion. A passing tree,
       // sign, fishing spot or rider cannot claim the release.
@@ -535,8 +543,15 @@ namespace moppe::game {
         offer ({ at, {}, act }, radius);
       };
     if (camp.resting) {
-      if (camp.hung && camp.place_rest.kind == PlaceRest::Kind::none)
-        instant (offset (hammock_middle (camp.hammock),
+      if (state.m_riga.in_hot_room && m_places.riga.fukusima) {
+        const auto& cabin = m_places.riga.fukusima->sauna;
+        instant (terrain::nearest_image (
+                   cabin.world (riga::stones), eye, ground.period ()),
+                 .55f * u::m,
+                 Affordance::Verb::visit_riga);
+      }
+      if (camp.has_bed () && camp.place_rest.kind == PlaceRest::Kind::none)
+        instant (offset (hammock_middle (camp.active_bed ()),
                          displacement (Vec3 (0, -.62f, 0))),
                  1.1f * u::m,
                  Affordance::Verb::get_up);
@@ -558,6 +573,17 @@ namespace moppe::game {
       instant (line.bobber, .43f * u::m, Affordance::Verb::tend_line);
     if (hit && hit->in_hand)
       return hit;
+    riga::targets (session (),
+                   surroundings (),
+                   eye,
+                   depth,
+                   [&] (position_t centre,
+                        position_t stance,
+                        meters_t radius,
+                        const Affordance& action) {
+                     offer (
+                       { .at = stance, .fixture = action }, radius, centre);
+                   });
     if (camp.hung &&
         gap (eye, hammock_middle (camp.hammock)) < interaction_range) {
       // Pick the actual sagging cloth, including the gathers at a
@@ -636,7 +662,8 @@ namespace moppe::game {
         offer ({ m_places.nests[i].at,
                  NestBox { i, int (logic ().m_nests[i].eggs) } },
                .33f * u::m);
-    if ((!hit || !hit->item) && !camp.hung && !line_out (line)) {
+    if ((!hit || (!hit->item && !hit->fixture)) && !camp.hung &&
+        !line_out (line)) {
       // Only gather cells along the pick. Bearing trees are fairly thin,
       // so allow a little extra space, less than for the second strap.
       const auto midway = .5f * depth;
@@ -1107,7 +1134,7 @@ namespace moppe::game {
     }
     // An action replaces the destination, not the pace. Sample it before
     // the dial stops the route, never from a trip that already ended.
-    p.fast = moving && p.fast && hit && hit->item;
+    p.fast = moving && p.fast && hit && (hit->item || hit->fixture);
     // Even a sweep starting above the horizon is a new gesture. Don't
     // keep driving or complete the previous action while it finds land.
     p.cancel_route ();
@@ -1125,6 +1152,16 @@ namespace moppe::game {
       if (!hit->in_hand->refused)
         take_offer (*hit->in_hand);
       return;
+    }
+    if (hit->fixture) {
+      if (hit->fixture->refused)
+        return;
+      const auto around = surroundings ();
+      if (affordances (session (), surface (), &around)
+            .matching (*hit->fixture)) {
+        take_offer (*hit->fixture);
+        return;
+      }
     }
     if (hit->item) {
       if (auto* sign = std::get_if<Signpost> (&*hit->item)) {
@@ -1257,6 +1294,23 @@ namespace moppe::game {
     MOPPE_PROFILE_ZONE ("point.route");
     const auto ground = world_ground ();
     p.onward = false;
+    p.doorway = false;
+    std::optional<position_t> approach;
+    if (foot && !action) {
+      auto leg = riga_passage (m_places.riga,
+                               ground.period (),
+                               session ().walker ().position (),
+                               p.target->at);
+      if (!leg.path.empty ()) {
+        p.search.cancel ();
+        p.path = std::move (leg.path);
+        p.onward = p.doorway = leg.leaving;
+        p.progress = {};
+        p.braking = false;
+        return;
+      }
+      approach = leg.approach;
+    }
     if (foot && logic ().m_sauna.under_roof && !action) {
       // The ray has already resolved the accessible floor. Sending a
       // loft click through the terrain planner would drop it 2.46 m.
@@ -1287,7 +1341,8 @@ namespace moppe::game {
     }
     const auto bank =
       action ? pointing_detail::stand_at_bank (*action) : std::nullopt;
-    const auto end = bank ? *bank : ground.on_ground (plan (p.target->at));
+    const auto end =
+      bank ? *bank : ground.on_ground (plan (approach.value_or (p.target->at)));
     p.search.cancel ();
     p.braking = false;
     const auto delta = plan (end) - plan (start);
@@ -1297,6 +1352,8 @@ namespace moppe::game {
       p.onward ? ground.on_ground (
                    plan (start) + along (direction_of (delta), LocalRoute::leg))
                : end;
+    if (approach && !p.onward)
+      p.onward = p.doorway = true;
     const auto clear = [&] (position_t a, position_t b) {
       return (foot || p.walls.clear (plan (a), plan (b), radius)) &&
              pointing_detail::clear (ground, a, b, radius);
@@ -1515,7 +1572,7 @@ namespace moppe::game {
     constexpr auto handoff = 6.f * u::m;
     if (!p.search.pending () && p.path.size () == 1) {
       const auto remaining = gap (here, p.path.back ());
-      if (p.onward && remaining < handoff)
+      if (p.onward && remaining < (p.doorway ? .36f * u::m : handoff))
         point_route ();
       else if (foot && !p.onward && !p.bends.empty () &&
                remaining < .46f * u::m) {
@@ -1557,6 +1614,16 @@ namespace moppe::game {
       return;
     }
     const bool last = p.path.size () == 1 && !p.onward;
+    if (last && p.target->fixture && dist < .76f * u::m) {
+      // Re-read the same offer. For example, rain can start a crop
+      // growing during the walk, or another visitor can take the bed.
+      if (const auto current = affordances (s, surface (), &around)
+                                 .matching (*p.target->fixture)) {
+        perform (s, surface (), &around, *current);
+        p.path.clear ();
+        return;
+      }
+    }
     const auto& action = p.target->item;
     const auto bank = last && action ? stand_at_bank (*action) : std::nullopt;
     const bool ready = bank && dist <= .32f * u::m;

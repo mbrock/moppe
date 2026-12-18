@@ -32,6 +32,7 @@ namespace moppe::game {
   struct ConvivialPlacesPlan;
   class GameSession;
   struct GameLogicState;
+  struct RigaSites;
 
   struct Surroundings {
     const WorldParams* world = nullptr;
@@ -41,6 +42,7 @@ namespace moppe::game {
     // Following the basket (MushroomPatch::follow) before the step.
     const MushroomPatch* mushrooms = nullptr;
     const PlacesPlan* places = nullptr;
+    const RigaSites* riga = nullptr;
     std::optional<position_t> grill;
     const ConvivialPlacesPlan* convivial = nullptr;
     const TrailheadBasePlan* base = nullptr;
@@ -186,7 +188,8 @@ namespace moppe::game {
   void tend_line_by_hand (GameSession& session);
   void hang_hammock (GameSession& session, const Surroundings& around);
   void take_down_hammock (GameSession& session);
-  void lie_down (GameSession& session);
+  void lie_down (GameSession& session,
+                 std::optional<HammockSite> guest_bed = std::nullopt);
   void sit_bench (GameSession& session, const PlaceRest& spot);
   void rest_shelter (GameSession& session, const PlaceRest& spot);
   void read_kiosk (GameSession& session);

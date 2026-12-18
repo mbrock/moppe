@@ -23,6 +23,7 @@
 #include <moppe/map/surface.hh>
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/render/forest_kinds.hh>
 #include <moppe/render/renderer.hh>
 #include <moppe/terrain/domain.hh>
 #include <moppe/terrain/fine_terrain_cache.hh>
@@ -182,6 +183,15 @@ namespace moppe::game {
       bool open_ground = false;
     };
     std::vector<Clearing> clearings;
+    // Deliberately retained trees inside a clearing. The forest stream
+    // fits their roots to the same ground as the surrounding wild ones.
+    struct Planting {
+      plan_position_t at {};
+      meters_t height {};
+      meters_t crown_radius {};
+      render::ForestSpecies species = render::ForestSpecies::Broadleaf;
+    };
+    std::vector<Planting> plantings;
     // After the last placement, index the clearings and farm floors by
     // latitude. Indices preserve plan order and survive copying the plan.
     void index_footprints ();

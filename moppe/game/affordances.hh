@@ -22,6 +22,7 @@ namespace moppe::game {
   struct InputFrame;
   struct Surroundings;
   enum class Supper : std::uint8_t;
+  enum class RigaAction : std::uint8_t;
   struct WorldGround;
   std::optional<WheelAction::Kind> winter_gear (const GameSession& session,
                                                 const WorldGround& ground);
@@ -103,6 +104,7 @@ namespace moppe::game {
       // Only said: a machine stuck.
       stuck,
       steam_stones,
+      visit_riga,
     };
     Verb verb = Verb::stuck;
     // The button that does it; none for what is only said.
@@ -117,6 +119,7 @@ namespace moppe::game {
     Machine machine = Machine::bike;
     std::uint32_t object = 0;
     std::uint64_t peer = 0;
+    RigaAction activity {};
     // A presented action can outlive a bite, a pan toss or a stop.
     // Repeating the button binding would silently do something else.
     enum class Moment : std::uint8_t {
@@ -135,7 +138,7 @@ namespace moppe::game {
       return !refused && !seen.refused && verb == seen.verb &&
              moment == seen.moment && button == seen.button &&
              machine == seen.machine && object == seen.object &&
-             peer == seen.peer;
+             peer == seen.peer && activity == seen.activity;
     }
   };
 
@@ -169,7 +172,8 @@ namespace moppe::game {
     // (only one matching equipment binding). Ten for travel, seats,
     // pogo and a stuck machine. Each line and each reach test names
     // at most one target regardless of the size of the world.
-    static constexpr std::size_t capacity = 4 + 12 + 16 + 10;
+    // Two more for a sauna seat and its stove.
+    static constexpr std::size_t capacity = 4 + 12 + 16 + 10 + 2;
 
   private:
     std::array<Affordance, capacity> m_actions;

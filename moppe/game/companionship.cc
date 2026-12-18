@@ -315,8 +315,8 @@ namespace moppe::game {
       mine.walker->velocity = state.m_seat_velocity;
     }
     const Camp& camp = state.m_camp;
-    mine.hung = camp.hung;
-    mine.hammock = camp.hammock;
+    mine.hung = camp.has_bed ();
+    mine.hammock = camp.active_bed ();
     mine.hammock_load = hammock_load (camp, state.m_total_time);
     mine.swing = camp.swing;
     mine.gaze_yaw = camp.gaze_yaw;

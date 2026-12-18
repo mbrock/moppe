@@ -98,6 +98,7 @@ namespace moppe::game {
     const GliderPose* glider = nullptr;
     const PogoPose* pogo = nullptr;
     const ParachutePose* parachute = nullptr;
+    const AvatarSkeleton* posed = nullptr;
   };
 
   struct PlayerGlowState {
