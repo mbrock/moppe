@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <string>
+#include <string_view>
 
 using namespace moppe;
 using render::Font;
@@ -43,6 +44,10 @@ MOPPE_TEST (truetype_reads_the_bundled_face_metrics) {
   MOPPE_CHECK (face.descender () == -152);
   MOPPE_CHECK (face.glyph_count () == 323);
   MOPPE_CHECK (face.glyph_index (U'A') != 0);
+  for (char32_t c : std::u32string_view (U"Fukušima Ķīpsala Rīga")) {
+    MOPPE_CHECK (Font::latin_repertoire ().contains (c));
+    MOPPE_CHECK (face.glyph_index (c) != 0);
+  }
   MOPPE_CHECK (face.glyph_index (U'A') != face.glyph_index (U'B'));
   MOPPE_CHECK (face.glyph_index (U'\U0010FFFD') == 0);
   MOPPE_CHECK (face.advance_width (face.glyph_index (U'm')) > 0);

@@ -126,7 +126,8 @@ namespace moppe {
           chars.push_back (c);
         for (char32_t c = 0xA0; c <= 0xFF; ++c)
           chars.push_back (c);
-        for (char32_t c : U"  –—‘’“”"
+        for (char32_t c : U"ĀāČčĒēĢģĪīĶķĻļŅņŠšŪūŽž"
+                          U"  –—‘’“”"
                           U"•…′″‹›←↑"
                           U"→↓−·�")
           chars.push_back (c);
