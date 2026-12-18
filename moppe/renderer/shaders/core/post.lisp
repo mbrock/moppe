@@ -979,6 +979,53 @@
                        (quantity 1.0 :unit :one))))
     (interpret (* max-r far-s delta) :quantity :blur-radius :unit :pixel)))
 
+;;; Expand a four-tap group at a time. Every direction in the Vogel
+;;; disc is constant, so a pixel pays for one rotation. Fetch colour
+;;; alongside depth and keep the original weight cutoff and tap order.
+(define-shader-abstraction dof-tap (i)
+  (let ((angle (* 2.3999632 i)))
+    `(let* ((rad-n (sqrt (/ ,(+ i 0.5) (float samples))))
+            (rad-px (interpret (* (assume-quantity rad-n :unit :one) probe-r)
+                               :quantity :blur-radius :unit :pixel))
+            (ray (+ (* spin ,(cos angle)) (* across ,(sin angle))))
+            (tap-uv (clamp (+ uv (* ray (* (representation rad-px) inv-size)))
+                           (vec2 0.0 0.0) (vec2 1.0 1.0)))
+            (tap-tex (scene-texel (floor (* (+ tap-uv jittered) scene-size))
+                                  0.0 0.0 scene-size))
+            (tap-z (swizzle (texel-load scene-depth tap-tex) :x))
+            (tap-rgb (swizzle (sample-level image linear-clamp tap-uv 0.0) :rgb))
+            (tap-d (if (> tap-z 1e-6) (view-depth tap-z near-p far-p) far-p))
+            (t-near (dof-radius-near tap-d focus max-r near-s))
+            (t-far (dof-radius-far tap-d focus max-r far-s))
+            ;; Let a defocused foreground feather onto the background.
+            ;; Keep sharp edges separate.
+            (near-hit
+              (representation
+               (* (assume-quantity (step (representation rad-px)
+                                         (representation (+ t-near pad-px)))
+                                   :unit :one)
+                  (smoothstep pad-px soft-hi-px t-near)
+                  (assume-quantity (step (representation tap-d)
+                                         (representation (- centre-d near-gap)))
+                                   :unit :one))))
+            (far-hit
+              (representation
+               (* (assume-quantity (step (representation rad-px)
+                                         (representation (+ centre-r pad-px)))
+                                   :unit :one)
+                  (smoothstep pad-px soft-hi-px centre-r)
+                  ;; Beyond the focus plane a blurred trunk can contribute to
+                  ;; the forest around it, even when it is closer.
+                  (max (smoothstep (- centre-d margin)
+                                   (+ centre-d (* .25 margin)) tap-d)
+                       (smoothstep far-lo-px far-hi-px (min c-far t-far)))
+                  (smoothstep far-lo-px far-hi-px (max t-far c-near)))))
+            (base-w (max (* near-hit 0.85) far-hit))
+            (lum (dot tap-rgb (vec3 0.2126 0.7152 0.0722)))
+            (bokeh (+ 1.0 (* 0.42 (smoothstep 0.85 2.4 lum) rad-n)))
+            (w (* (if (> base-w 0.001) base-w 0.0) bokeh)))
+       (vec4 (* tap-rgb w) w))))
+
 (define-shader depth-of-field-fragment
     (:stage :fragment
      :inputs ((uv :vec2 :location 0)
@@ -1083,79 +1130,13 @@
                                     (quantity 1.85 :quantity :blur-radius
                                                    :unit :pixel))
                                  (uint 4) (uint 8)))
-                    (accum
-                      (counted-fold (i samples sum (vec4 here 1.0))
-                        (let* ((fi (float i))
-                               (rad-n (sqrt (/ (+ fi 0.5) (float samples))))
-                               (rad-px (interpret
-                                        (* (assume-quantity rad-n :unit :one)
-                                           probe-r)
-                                        :quantity :blur-radius :unit :pixel))
-                               (ang (+ rot (* fi 2.3999632)))
-                               (tap-uv (clamp (+ uv (* (vec2 (cos ang) (sin ang))
-                                                       (* (representation rad-px)
-                                                          inv-size)))
-                                              (vec2 0.0 0.0) (vec2 1.0 1.0)))
-                               (tap-tex (scene-texel
-                                          (floor (* (+ tap-uv jittered)
-                                                    scene-size))
-                                          0.0 0.0 scene-size))
-                               (tap-z (swizzle (texel-load scene-depth tap-tex)
-                                               :x))
-                               (tap-d (if (> tap-z 1e-6)
-                                          (view-depth tap-z near-p far-p)
-                                          far-p))
-                               (t-near (dof-radius-near tap-d focus max-r
-                                                        near-s))
-                               (t-far (dof-radius-far tap-d focus max-r far-s))
-                               ;; Let a defocused foreground feather onto
-                               ;; the background. Keep sharp edges separate.
-                               (near-hit
-                                 (representation
-                                  (* (assume-quantity
-                                      (step (representation rad-px)
-                                            (representation (+ t-near pad-px)))
-                                      :unit :one)
-                                     (smoothstep pad-px soft-hi-px t-near)
-                                     (assume-quantity
-                                      (step (representation tap-d)
-                                            (representation (- centre-d near-gap)))
-                                      :unit :one))))
-                               (far-hit
-                                 (representation
-                                  (* (assume-quantity
-                                      (step (representation rad-px)
-                                            (representation (+ centre-r pad-px)))
-                                      :unit :one)
-                                     (smoothstep pad-px soft-hi-px centre-r)
-                                     ;; Behind the focus plane a blurred
-                                     ;; trunk can contribute to the forest
-                                     ;; around it, even when it is closer.
-                                     (max (smoothstep (- centre-d margin)
-                                                      (+ centre-d (* .25 margin))
-                                                      tap-d)
-                                          (smoothstep far-lo-px far-hi-px
-                                                      (min c-far t-far)))
-                                     (smoothstep far-lo-px far-hi-px
-                                                 (max t-far c-near)))))
-                               (base-w (max (* near-hit 0.85) far-hit))
-                               (tap-add
-                                 (only-where (> base-w 0.001)
-                                   (vec4 0.0 0.0 0.0 0.0)
-                                   (let* ((tap-rgb
-                                            (swizzle
-                                             (sample-level image linear-clamp
-                                                           tap-uv 0.0)
-                                             :rgb))
-                                          ;; Preserve crisp golden bokeh highlights.
-                                          (lum (dot tap-rgb
-                                                    (vec3 0.2126 0.7152 0.0722)))
-                                          (bokeh (+ 1.0 (* 0.42
-                                                           (smoothstep 0.85 2.4 lum)
-                                                           rad-n)))
-                                          (w (* base-w bokeh)))
-                                     (vec4 (* tap-rgb w) w)))))
-                          (+ sum tap-add)))))
+                    (spin (vec2 (cos rot) (sin rot)))
+                    (across (vec2 (- 0.0 (swizzle spin :y)) (swizzle spin :x)))
+                    (inner (+ (vec4 here 1.0)
+                              (dof-tap 0) (dof-tap 1) (dof-tap 2) (dof-tap 3)))
+                    (accum (only-where (= samples (uint 8)) inner
+                             (+ inner (dof-tap 4) (dof-tap 5)
+                                (dof-tap 6) (dof-tap 7)))))
                (/ (swizzle accum :xyz) (swizzle accum :w))))))
     (set-output color (vec4 focused 1.0))))
 
