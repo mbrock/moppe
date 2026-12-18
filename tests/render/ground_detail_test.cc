@@ -128,6 +128,18 @@ MOPPE_TEST (material_cache_fills_atlas_and_halves_first_density_jump) {
   MOPPE_CHECK (cache.update (eye).strips.empty ());
 }
 
+MOPPE_TEST (a_larger_map_keeps_the_same_detail_on_the_road_ahead) {
+  nhal::world::MaterialCache cache;
+  constexpr std::array<float, 4> metres { 20.f, 40.f, 80.f, 240.f };
+  for (const auto side : { 5000.f, 10000.f, 80000.f, 160000.f }) {
+    cache.set_period (plan_extent (side * u::m, side * u::m));
+    for (std::size_t i = 0; i < metres.size (); ++i)
+      MOPPE_CHECK_NEAR (cache.lookup (i)[2] * metres[i], 510.f, 0.001f);
+    for (int i = 1; i < 6; ++i)
+      MOPPE_CHECK (cache.lookup (i - 1)[2] > cache.lookup (i)[2]);
+  }
+}
+
 MOPPE_TEST (material_cache_texel_phase_survives_scrolls_and_wraps) {
   nhal::world::MaterialCache cache;
   cache.set_period (plan_extent (80000.f * u::m, 80000.f * u::m));

@@ -1234,6 +1234,12 @@
   (mix (mix (vec3 0.49 0.43 0.27) (vec3 0.345 0.375 0.195) lush)
        (vec3 0.47 0.44 0.26) (* 0.5 grazed)))
 
+(define-shader-function burn-colour (patch fleck grain)
+  (let* ((ash (smoothstep 0.47 0.69 (+ (* 0.56 fleck) (* 0.27 grain)
+                                        (* 0.17 patch))))
+         (coal (mix (vec3 0.223 0.196 0.172) (vec3 0.345 0.29 0.238) patch)))
+    (mix coal (vec3 0.46 0.43 0.40) ash)))
+
 ;;; LAND is moisture, erosion, deposition, forest cover; FLOOR is the
 ;;; signed shore lane, snow support, trail, home base; STAND the canopy's
 ;;; closure and the fallen leaves; PLANTS and MORE the field layer's shares
@@ -1512,11 +1518,7 @@
          ;; A burn lies dark charcoal-brown for its first years, with pale
          ;; mineral ash and weathered char grain rather than pitch-black crush.
          (burn (band (+ (swizzle scars :z) (* 0.54 edge)) 0.55))
-         (ash (smoothstep 0.47 0.69 (+ (* 0.56 fleck) (* 0.27 grain)
-                                        (* 0.17 patch))))
-         (coal (mix (vec3 0.223 0.196 0.172) (vec3 0.345 0.29 0.238) patch))
-         (charred (mix leaves
-                       (mix coal (vec3 0.46 0.43 0.40) ash) burn))
+         (charred (mix leaves (burn-colour patch fleck grain) burn))
          ;; Bilberry holds the half-shade under the conifers too.
          (understory (mix charred bilberry
                       (* 0.8 (band (+ bilberry-share (* 0.5 edge)) 0.30)
@@ -3007,8 +3009,8 @@
                  (stripe (vec2 (swizzle run-info :y) road-side))
                  (pixel (abs (derivative-x stripe)))
                  (pixel (* 0.47 (+ pixel (abs (derivative-y stripe)))))
-                 (reach (- 1.0 (smoothstep (* 0.41 (swizzle roads :x))
-                                          (* 0.75 (swizzle roads :x))
+                 (reach (- 1.0 (smoothstep (* 0.58 (swizzle roads :x))
+                                          (* 0.91 (swizzle roads :x))
                                           distance)))
                  (edge (- (abs road-side) road-half))
                  (apron (swizzle run-info :z))
@@ -3038,7 +3040,7 @@
           (raw-albedo
             ,(if ribbon-p
                  `(let* ((loose (* reach (max 0.0 (- 0.0 (swizzle paving :w)))
-                                   (- 1.0 (smoothstep 0.082 0.17 ,footprint))
+                                   (- 1.0 (smoothstep 0.12 0.24 ,footprint))
                                    (mix (- 1.0 (smoothstep -0.42 0.05 edge))
                                         tread track)))
                          (paved (step 0.0 (swizzle paving :w)))
@@ -3060,6 +3062,12 @@
                                                         road-half)))
                                     (lane (gravel-grains micro fleck road-on
                                                          road-side track))
+                                    ;; On a bridge, both ruts and the grass
+                                    ;; between them use the camera pixel.
+                                    ;; Keep that edge on the approach too.
+                                    (grass (mix field-albedo
+                                                (vec3 0.37 0.375 0.142) 0.37))
+                                    (track-lane (mix lane grass (* 0.94 sod)))
                                     (grit (ballast-color micro fleck
                                             edge paved
                                             (max 0.01 (swizzle pixel :y))))
@@ -3072,8 +3080,8 @@
                                     (cover (shoulder-cover edge apron
                                                             (swizzle micro :x)
                                                             fleck)))
-                               (mix (mix field-albedo lane
-                                         (* loose (- 1.0 sod) corner))
+                               (mix (mix field-albedo track-lane
+                                         (* loose corner))
                                     grit (* edge-w cover corner)))))
                          (precise
                            (only-where (> share 0.01) field-albedo
@@ -3478,7 +3486,8 @@
   (slope :vec4)
   (normal :vec4)
   (grain :vec4)
-  (missing :float))
+  (missing :float)
+  (texel :float))
 
 ;;; The CPU keeps the camera phase in texels, wrapping in double
 ;;; precision. The interpolated local position preserves subpixel
@@ -3499,7 +3508,7 @@
                                           (swizzle ,period :y))) density)))
           ;; Reserve the spline for the coarse rings, where a texel
           ;; can span several pixels. Keep the two finer levels crisp.
-          (smooth (if (> density 6.0) 0.0
+          (smooth (if (> density 5.0) 0.0
                       (- 1.0 (smoothstep 0.50 1.0 mag))))
           (flat (sample-level cache-albedo linear-clamp uv 0.0))
           (tint (if (> smooth 0.0)
@@ -3508,6 +3517,8 @@
                     flat)))
      (make-cached-ground
        :albedo tint
+       :texel (if global (/ (min (swizzle ,period :x) (swizzle ,period :y)) side)
+                  (/ 1.0 (max density 0.000001)))
        :slope (sample-level cache-slope linear-clamp uv 0.0)
        :normal (sample-level cache-normal linear-clamp uv 0.0)
        :grain (sample-level cache-grain linear-clamp uv 0.0)
@@ -3536,6 +3547,8 @@
                         (cached-ground-normal coarse) blend)
            :grain (mix (cached-ground-grain fine)
                        (cached-ground-grain coarse) blend)
+           :texel (mix (cached-ground-texel fine)
+                       (cached-ground-texel coarse) blend)
            :missing (mix (cached-ground-missing fine)
                          (cached-ground-missing coarse) blend))))))
 
@@ -3568,10 +3581,47 @@
                                          *detail-meso* span footprint)))
                 (swizzle (snow-tone world (swizzle patch :x)
                                     (swizzle fleck :x)) :y))))
+          ;; Restore only the part of the 17 m tile that fits in a
+          ;; screen pixel but disappeared in the material bake. Using
+          ;; the same lattice at both footprints keeps it fixed to the
+          ;; ground as the cache scrolls or changes scale.
+          (band-w (* (cached-ground-missing cached)
+                     (- 1.0 (smoothstep 0.21 0.65 footprint))
+                     (- 1.0 (smoothstep 0.15 0.85 snow))
+                     (- 1.0 (smoothstep 0.67 0.97 (swizzle m2 :z)))))
+          (band-delta
+            (only-where (> band-w 0.01) (vec4 0.0 0.0 0.0 0.0)
+              (let* ((span (swizzle period :x))
+                     (res (max footprint (cached-ground-texel cached)))
+                     (here (read-detail detail linear-repeat field-uv
+                                        *detail-meso* span footprint))
+                     (baked (read-detail detail linear-repeat field-uv
+                                         *detail-meso* span res)))
+                (* band-w (- here baked)))))
+          (substrate (decode-signed-byte (swizzle m1 :w)))
+          ;; Blacken only the ground known to be burnt. Filtering the
+          ;; flecks before thresholding can erase the ash altogether.
+          (burn-w (* band-w (max 0.0 (- 0.0 substrate))
+                     (- 1.0 (smoothstep 0.0 0.5 (swizzle m2 :z)))))
+          (tint (* (swizzle m0 :xyz) (+ 1.0 (* 0.58 (swizzle band-delta :x)))))
+          (restored
+            (only-where (> burn-w 0.01) tint
+              (let* ((span (swizzle period :x))
+                     (grain (read-detail detail linear-repeat field-uv
+                                         *detail-micro* span footprint))
+                     (patch (read-detail detail linear-repeat field-uv
+                                         *detail-macro* span footprint))
+                     (fleck (read-detail detail linear-repeat field-uv
+                                         *detail-meso* span footprint)))
+                (mix tint (burn-colour (swizzle patch :x) (swizzle fleck :x)
+                                       (swizzle grain :x)) burn-w))))
+          (bank-slope (detail-slope (+ band-delta (vec4 0.5 0.5 0.5 0.5))
+                                    *detail-meso*))
           (dry (make-dry-ground
-                :path-ground (swizzle m0 :xyz)
+                :path-ground restored
                 :base-rough (swizzle m0 :w)
-                :dry-slope (decode-slope (swizzle m1 :xy))
+                :dry-slope (+ (decode-slope (swizzle m1 :xy))
+                              (* 0.69 (swizzle m3 :x) bank-slope))
                 :powder (vec2 snow (* snow flutes))
                 :normal (normalize
                          (vec3 (swizzle nxz :x)
@@ -3579,7 +3629,7 @@
                                (swizzle nxz :y)))
                 :compaction (swizzle m2 :z)
                 :puddle-pot (swizzle m2 :w)
-                :substrate (decode-signed-byte (swizzle m1 :w))
+                :substrate substrate
                 :grain-strength (* 0.40 (swizzle m3 :x))
                 :closure (swizzle m3 :y)
                 :canopy-density (swizzle m3 :z)
