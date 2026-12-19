@@ -21,6 +21,17 @@ namespace moppe::game::lawn {
               Ground,
               Clear);
 
+  // Short ground cover on a finite site, in world coordinates. Tile
+  // identities are independent so the caller can keep a camera-sized
+  // working set and replace only those affected by construction.
+  inline constexpr meters_t tile_size = 12.f * u::m;
+  void tufts (render::DrawList& leaves,
+              render::DrawList& flowers,
+              int tile_x,
+              int tile_z,
+              Ground,
+              Clear);
+
   // A sown area lives in survey metres. The heading turns clockwise
   // from east on the plan. No seed or mesh data needs to be saved.
   struct Sowing {

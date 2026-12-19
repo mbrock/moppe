@@ -44,18 +44,18 @@
     "Game logic": {
       "share": 98.1,
       "files": 224,
-      "typed": 8883,
+      "typed": 8886,
       "raw_float": 62,
       "raw_vector": 112,
       "escapes": 4173
     },
     "Garden planner": {
-      "share": 55.0,
-      "files": 72,
-      "typed": 616,
-      "raw_float": 444,
+      "share": 55.3,
+      "files": 74,
+      "typed": 620,
+      "raw_float": 442,
       "raw_vector": 59,
-      "escapes": 374
+      "escapes": 378
     },
     "HUD & map": {
       "share": 92.1,

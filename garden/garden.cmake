@@ -5,6 +5,7 @@ add_library(garden-core STATIC EXCLUDE_FROM_ALL
   garden/plot.cc
   garden/projects.cc
   garden/plot_mesh.cc
+  garden/turf.cc
   garden/structures.cc
   garden/levels.cc
   garden/rain.cc

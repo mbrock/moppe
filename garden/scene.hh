@@ -1,5 +1,6 @@
 #pragma once
 
+#include "turf.hh"
 #include "view.hh"
 
 #include <moppe/game/building_materials.hh>
@@ -21,7 +22,8 @@ namespace moppe::garden {
     void access (render::Renderer&, const Survey&, const Access&);
     void levels (render::Renderer&, const Survey&);
     void update (render::Renderer&, const Survey&, const Plan&);
-    void crops (render::Renderer&, const Survey&, const Plan&, const View&);
+    void
+    vegetation (render::Renderer&, const Survey&, const Plan&, const View&);
     void draw (render::Renderer&,
                const Survey&,
                const Frame&,
@@ -34,6 +36,7 @@ namespace moppe::garden {
 
   private:
     // Destruction order keeps textures alive through the meshes using them.
+    Turf m_turf;
     game::BuildingMaterials m_materials;
     std::vector<render::TexturePtr> m_images;
     render::TexturePtr m_leaf_atlas;

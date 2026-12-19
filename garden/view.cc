@@ -118,6 +118,8 @@ namespace moppe::garden {
     if (!site.local_plot ())
       return;
     if (on_foot ()) {
+      if (mode == Mode::garden)
+        pitch = -16.f * u::deg;
       target = site.spawn ();
       auto aim = site.parcel.bounds ().centre () - target;
       if (length (aim) < .1f * u::m)

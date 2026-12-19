@@ -273,7 +273,7 @@ namespace moppe::garden {
                                      m_view.day,
                                      m_view.visibility,
                                      light_reference ());
-    m_scene.crops (r, m_site, m_plan, m_view);
+    m_scene.vegetation (r, m_site, m_plan, m_view);
     if (m_inspect.ruling () && m_inspect.levels)
       m_scene.levels (r, m_site);
     study (r);

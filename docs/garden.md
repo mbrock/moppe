@@ -290,6 +290,11 @@ The marker starts halfway along the section.
 
 ## Sow a lawn or flower strip
 
+A new plot already has short grass. Up close, the game's lawn meshes add
+clover and scattered flowers. These are scenery and do not enter the sun
+study or the planting list. Paving a path or laying out a bed clears its
+footprint. Hiding the layout shows the original grass again.
+
 Right-click open ground and choose **Sow clover** for a low patch or
 **Wildflowers** for a taller strip. The gardener walks to the edge and
 sows it. In Plan, drag a patch to try another location. Change its length,

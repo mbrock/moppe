@@ -331,6 +331,81 @@ namespace moppe::game::lawn {
     }
   }
 
+  void tufts (render::DrawList& leaves,
+              render::DrawList& flowers,
+              int tile_x,
+              int tile_z,
+              Ground ground,
+              Clear clear) {
+    using namespace shoots;
+    const auto key = lattice_hash (tile_x, tile_z, 11971u);
+    const auto start = plan_position (tile_x * tile_size, tile_z * tile_size);
+    const auto place = [&] (Seed& random) {
+      auto x = random.unit () * tile_size;
+      auto z = random.unit () * tile_size;
+      return start + plan_displacement (x, z);
+    };
+    leaves.state ().cull = false;
+    leaves.begin (render::Prim::Triangles);
+    // The blades lean in threes, with the tips taking most of the sun.
+    // Seed each tuft before the clearance test. Moving a bench never
+    // shuffles the leaves around it.
+    for (unsigned i = 0; i < 1560; ++i) {
+      Seed seed { lattice_hash (key, i, 101u) };
+      const auto p = place (seed);
+      if (!clear (p))
+        continue;
+      const auto root = at_height (p, ground (p) - 7 * mm);
+      const auto height = (44.f + 69.f * seed.unit ()) * mm;
+      const auto angle = seed.bearing ();
+      const auto tone = seed.unit ();
+      const auto leaf = mix_display (
+        { .31f, .49f, .20f }, { .62f, .65f, .31f }, tone * blend_weight[one]);
+      for (int j = 0; j < 3; ++j) {
+        const auto yaw = angle + (j + .15f * seed.unit ()) * tau / 3;
+        const auto edge = radial (yaw, (7.f + 10.f * seed.unit ()) * mm, {});
+        const auto tilt = yaw + tau / 4;
+        const auto rise = height * (.7f + .44f * seed.unit ());
+        const auto top =
+          radial (tilt, (.25f + .62f * seed.unit ()) * rise, rise);
+        const auto base = root + as_move (radial (tilt, 19 * mm, {}));
+        leaves.normal (direction_of (radial (tilt, 3 * mm, 8 * mm)));
+        leaves.color (tint (leaf, .65f));
+        leaves.vertex (base - as_move (edge));
+        leaves.vertex (base + as_move (edge));
+        leaves.color (tint (leaf, 1.16f));
+        leaves.vertex (base + as_move (top));
+      }
+    }
+    leaves.end ();
+    prepare (leaves);
+    prepare (flowers);
+    using enum render::FlowerSpecies;
+    for (unsigned i = 0; i < 10; ++i) {
+      Seed patch { lattice_hash (key, i, 263u) };
+      const auto centre = place (patch);
+      auto kind = patch.unit () < .44f ? Buttercup : OxeyeDaisy;
+      for (unsigned j = 0; j < 9; ++j) {
+        Seed seed { lattice_hash (key, 9 * i + j, 431u) };
+        const auto angle = seed.bearing ();
+        auto p = centre + plan (radial (angle, 570 * mm * seed.unit (), {}));
+        // Keep every plant in the tile whose clearance mask owns it.
+        const auto d = p - start;
+        if (x_of (d) < meters_t {} || x_of (d) >= tile_size ||
+            z_of (d) < meters_t {} || z_of (d) >= tile_size || !clear (p))
+          continue;
+        const auto foot = at_height (p, ground (p));
+        const auto high = (83.f + 57.f * seed.unit ()) * mm;
+        if (i < 5 && j < 4)
+          bloom (flowers, foot, angle, kind, high * 1.42f, false, 1.f);
+        else if (j < 2)
+          herbs (leaves, seed, foot, high);
+        else
+          clover (leaves, flowers, seed, foot, high, j == 4, false);
+      }
+    }
+  }
+
   void sow (render::DrawList& leaves,
             render::DrawList& flowers,
             const Sowing& patch,

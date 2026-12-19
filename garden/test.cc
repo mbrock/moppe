@@ -3,16 +3,19 @@
 #include "orchard.hh"
 #include "person.hh"
 #include "planting.hh"
+#include "plot.hh"
 #include "print.hh"
 #include "print_site.hh"
 #include "projects.hh"
 #include "soil.hh"
 #include "structures.hh"
+#include "turf.hh"
 #include "view.hh"
 #include "yard.hh"
 
 #include <moppe/environment.hh>
 #include <moppe/game/lawn.hh>
+#include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
 #include <cmath>
@@ -990,6 +993,56 @@ corner 205 210
 gate 212 210
 start 212 206
 )";
+
+    MOPPE_TEST (local_plot_turf_caches_only_nearby_ground) {
+      auto s =
+        NewPlot { .width = "200", .depth = "200", .slope_x = "8" }.preview ();
+      const auto span = game::lawn::tile_size;
+      const auto mid = plan_position (1.5f * span, 1.5f * span);
+      auto mesh = plot_land (s, nullptr);
+      MOPPE_CHECK (mesh.vertices.size () == s.ground.back ().samples.size ());
+      MOPPE_CHECK (mesh.indices.size () == 6 * 180 * 180);
+      for (auto v : mesh.vertices)
+        MOPPE_CHECK (std::abs (v.py - .08f * v.px) < .001f);
+      test::RecordingRenderer r;
+      Turf lawn;
+      Plan plan;
+      lawn.prepare (r, s, &plan, mid);
+      auto& baked = r.baked_vertex_counts;
+      MOPPE_CHECK (lawn.patches ().size () == 9 && baked.size () == 18);
+      auto initial = lawn.patches ().at ({ 1, 1 }).leaves;
+      const auto n = baked[8]; // Leaves in the middle tile.
+      MOPPE_CHECK (n > 10000 && n < 30000);
+      baked.clear ();
+      lawn.prepare (r, s, &plan, mid + plan_displacement (1.f * m, {}));
+      MOPPE_CHECK (baked.empty ());
+      // An entire tile under paving is bare. Hide the plan and all
+      // the original tufts and flowers return with the same vertex count.
+      auto patio = Proposal::make (Kind::patio, mid);
+      patio.width = patio.depth = game::lawn::tile_size;
+      plan.items.push_back (patio);
+      lawn.changed ();
+      lawn.prepare (r, s, &plan, mid);
+      MOPPE_CHECK (!lawn.patches ().at ({ 1, 1 }).leaves);
+      MOPPE_CHECK (baked.size () < 18);
+      lawn.prepare (r, s, nullptr, mid);
+      auto restored = lawn.patches ().at ({ 1, 1 }).leaves;
+      MOPPE_CHECK (restored && restored != initial);
+      MOPPE_CHECK (std::ranges::count (baked, n) > 0);
+      baked.clear ();
+      lawn.prepare (r, s, nullptr, mid + plan_displacement (span, {}));
+      MOPPE_CHECK (lawn.patches ().size () == 9 && baked.size () == 6);
+      MOPPE_CHECK (lawn.patches ().at ({ 1, 1 }).leaves == restored);
+      plan.items.front ().width = plan.items.front ().depth = 1.f * m;
+      baked.clear ();
+      lawn.prepare (r, s, &plan, mid);
+      MOPPE_CHECK (baked.size () == 8);
+      baked.clear ();
+      plan.items.front ().label = "Sundial";
+      lawn.changed ();
+      lawn.prepare (r, s, &plan, mid);
+      MOPPE_CHECK (baked.empty ());
+    }
 
     MOPPE_TEST (local_plot_pick_from_beyond_the_ground) {
       auto s = NewPlot { .width = "200",

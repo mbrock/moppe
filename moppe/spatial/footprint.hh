@@ -12,6 +12,7 @@ namespace moppe::spatial {
   struct PlanFrame {
     plan_position_t at;
     plan_direction_t across;
+    bool operator== (const PlanFrame&) const = default;
 
     static PlanFrame rotated (plan_position_t centre, degrees_t bearing) {
       auto a = radians_in (radians_t (bearing));
@@ -42,6 +43,7 @@ namespace moppe::spatial {
   struct Footprint {
     PlanFrame frame;
     meters_t width, depth;
+    bool operator== (const Footprint&) const = default;
 
     Footprint expanded (meters_t margin) const {
       return { frame, width + 2 * margin, depth + 2 * margin };

@@ -490,7 +490,9 @@ namespace moppe::garden {
       if (!s.scan_date.empty ())
         m_scan = mesh ("scan", "scan", true);
     } else {
-      m_land[0] = r.create_indexed_mesh (plot_land (s));
+      m_images.push_back (lawn_tile (r));
+      m_land[0] =
+        r.create_indexed_mesh (plot_land (s, m_images.back ().get ()));
       if (!s.buildings.empty ()) {
         m_materials.load (r, true);
         m_city[0] = r.create_indexed_mesh (plot_buildings (s, m_materials));
@@ -653,6 +655,7 @@ namespace moppe::garden {
   }
 
   void Scene::update (Renderer& r, const Survey& s, const Plan& plan) {
+    m_turf.changed ();
     m_crop_month = 0;
     DrawList fixed, herbs, flowers;
     m_plants.clear ();
@@ -712,10 +715,15 @@ namespace moppe::garden {
     m_sown_flowers = collect (flowers);
   }
 
-  void Scene::crops (Renderer& r,
-                     const Survey& site,
-                     const Plan& plan,
-                     const View& view) {
+  void Scene::vegetation (Renderer& r,
+                          const Survey& site,
+                          const Plan& plan,
+                          const View& view) {
+    if (site.local_plot () && view.layer == Layer::terrain &&
+        (view.on_foot () ||
+         (view.mode == Mode::orbit && view.distance < 30.f * u::m)))
+      m_turf.prepare (
+        r, site, view.visibility.proposed ? &plan : nullptr, view.target);
     // July is the single mature preview for every supported bed crop.
     const unsigned month =
       view.mature_crops
@@ -918,6 +926,12 @@ namespace moppe::garden {
         else if (!levels &&
                  (view.on_foot () ||
                   (view.mode == Mode::orbit && view.distance < 94.f * u::m))) {
+          if (view.on_foot () || view.distance < 30.f * u::m)
+            for (const auto& [_, patch] : m_turf.patches ()) {
+              draw (patch.leaves, palette.turf);
+              if (flowering)
+                draw (patch.flowers);
+            }
           draw (m_grass, palette.turf);
           draw (m_herbs, palette.turf);
           if (month == 10)
