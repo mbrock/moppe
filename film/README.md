@@ -3,6 +3,32 @@
 See [Editing a gameplay reel](../docs/reels.md) for the landscape and
 portrait edits, original score and synchronised review player.
 
+## Website trailer
+
+The [camera rolls](website) capture the game with stereo sound. The
+[edit](website.py) cuts on beats of the day score, mixes in the game and
+checks every frame of `moppe-wide.mp4`. To recut, change `CUT` and rerun
+only the last command. Each row gives a roll, seconds into that roll,
+beats to keep and game gain in dB. Keep the total at 104 beats.
+
+Use a Linux Vulkan build with the flake's shader compiler, FFmpeg with
+drawtext and uv. The opening cameras use GPU-generated land on Chapel's
+RX 6600 XT. Check the contact sheets after terrain changes. The jeep
+take starts a second local player, so leave the multiplayer port free.
+
+```sh
+mkdir -p build/website
+for roll in road inland lake strand; do
+  tools/record "build/website/$roll.mp4" "website-$roll" --size 1920x1080
+done
+uv run film/website.py build/website
+```
+
+From an orb, submit one [GPU ticket](../docs/gpu.md) per roll instead.
+Use `--size 1920x1080` and `--seconds` 29, 49, 29 and 64 respectively.
+The recipe fixes each roll's duration. Save the returned MP4s under the
+names above and run the edit locally. See [publishing](../docs/site.md).
+
 ## Sommarkväll
 
 The ride to the sauna is one continuous 144-second performance. It

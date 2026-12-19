@@ -1,0 +1,6 @@
+world seed 123 resolution 4096 profile play km 80
+shot bastu eye 53452 216.3 60804 heading -129 pitch -5 fov 33 hold 5 push 7 truck 4 sway 0 fade 0
+shot pier eye 53442 214 60807 heading -158 pitch -1 fov 35 hold 4 truck 4 rise 1.5 sway 0 fade 0
+shot cascade eye 64253 480 69750 heading -140 pitch -10 fov 51 hold 4 rise 12 truck 10 sway 0 fade 0
+shot span eye 28351 112 42100 heading 46 pitch -30 fov 52 hold 4 rise -6 truck 12 sway 0 fade 0
+shot footbridge eye 23028 71 10066 heading 53 pitch -17 fov 42 hold 4 truck 8 push 5 sway 0 fade 0

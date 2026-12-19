@@ -14,8 +14,11 @@ build-web/reader/bin/python moppe/site/pages/build.py
 python3 -m http.server 8080 -d build-web/pages
 ```
 
-The silent trailer cuts from a lakeshore sunrise to the point-and-click
-reel and ends with the camp timelapse.
+The [trailer](../film/README.md) streams from the `website-media` GitHub
+release when someone presses Watch trailer. Keep the MP4 out of Git.
+Upload each new cut under a fresh name, then change the video URL and
+description in `moppe/site/pages/home.html`. Keep the release marked as
+a prerelease so it never replaces the desktop download or update feed.
 
 ## Add a live wiki experiment
 

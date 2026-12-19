@@ -1,0 +1,13 @@
+world seed 123 resolution 4096 profile play km 10
+shot strand eye 8598.5 52 5042 heading 57 pitch -4 fov 34 hold 4 truck 1.4 sway 0 fade 0
+shot sea eye 8209 52.6 4567 heading 62 pitch -3 fov 36 hold 4 push 1.6 sway 0 fade 0
+shot berries eye 9787 52.4 4221 heading 64 pitch -7 fov 33 hold 4 truck 1 sway 0 fade 0
+shot shingle eye 8557 52.2 4934 heading 63 pitch -5 fov 42 hold 4 push 1 sway 0 fade 0
+shot apples eye 7257 166 9719 heading 57 pitch 6 fov 39 hold 4 push 4 truck 1.4 sway 0 fade 0
+shot garden eye 7278 171 9738 heading -145 pitch -17 fov 43 hold 4 push 5 truck 5 sway 0 fade 0
+shot rows eye 6892 184.4 1047 heading 66 pitch 3 fov 37 hold 4 push 4 truck 2 sway 0 fade 0
+shot oak eye 1310 159 695 heading 58 pitch 23 fov 55 hold 4 push 6 rise 2 sway 0 fade 0
+shot pasture eye 1003 154 5574 heading 41 pitch 20 fov 49 hold 4 truck 6 sway 0 fade 0
+shot crown eye 1409 156 5909 heading -32 pitch 16 fov 52 hold 4 push 6 tilt 12 sway 0 fade 0
+shot trail eye 2372 222 8350 heading 17 pitch -65 fov 48 hold 4 truck 14 sway 0 fade 0
+shot bend eye 2844 222 8374 heading 180 pitch -66 fov 54 hold 4 push 15 sway 0 fade 0

@@ -139,7 +139,7 @@ for path in files:
         copy(path)
 for gallery in (out / 'docs/landscapes/index.html', out / 'docs/light/index.html'):
     gallery.write_text(gallery.read_text().replace('README.md', 'README.html'))
-for name in ('site.css', 'site.js', 'demo.js', 'trailer.mp4'):
+for name in ('site.css', 'site.js', 'demo.js'):
     shutil.copy(source / name, out)
 
 reel = (source / 'reel.html').read_text()

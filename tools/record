@@ -13,6 +13,7 @@
 # window is SDL's offscreen one where SDL_VIDEO_DRIVER allows it.
 #
 # Scenes set the stage; without one the game simply starts in play:
+#   website-*  source reels for the website film (see film/website)
 #   play      on foot at the trailhead, no opening (the default)
 #   downhill  ride the club run without jets (MOPPE_DOWNHILL=1, 2, ...)
 #   downhill-approach  follow the signed route from the road to the grid
@@ -240,6 +241,7 @@ case $scene in
     stage MOPPE_DEMO_ROAD=auto ;;
 esac
 case $scene in
+  website-*) exec bash "$root/film/website" "$output" "${scene#website-}" "$size" ;;
   play) stage MOPPE_OPENING=none; : "${seconds:=20}" ;;
   downhill) stage MOPPE_DEMO=downhill; : "${seconds:=18}" ;;
   downhill-approach) stage MOPPE_DEMO=downhill-approach; : "${seconds:=18}" ;;

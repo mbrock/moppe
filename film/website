@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Capture one continuous roll of rushes per GPU ticket, with game sound.
+set -euo pipefail
+out=$1 roll=$2 size=$3
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export MOPPE_HUD=none MOPPE_DAY=0 MOPPE_WEATHER=clear SDL_AUDIO_DRIVER=dummy
+export MOPPE_OROGENY=gpu
+take() {
+  local scene=$1 hour=$2 start=$3 duration=$4
+  shift 4
+  local clip="$work/$(wc -l < "$work/list").mp4"
+  tools/record "$clip" "$scene" --window --audio --size "$size" \
+    --clock "$hour" --start "$start" --seconds "$duration" "$@" -- \
+    --seed "${seed:-123}" --world-size "${km:-80}" --terrain-resolution 4096 \
+    --graphics-quality high --render-scale 1 \
+    --graphics-disable motion-blur,depth-of-field
+  echo "file '$clip'" >> "$work/list"
+}
+touch "$work/list"
+case $roll in
+  strand)
+    km=10 MOPPE_OPENING="$PWD/film/strand.shots" take opening 8 0 48
+    km=10 MOPPE_DEMO=farewell take play 15 0 4
+    MOPPE_DEMO=lift_bridge take play 16 13 6
+    seed=129 MOPPE_HUD=play take downhill 14.6 0 6
+    ;;
+  inland)
+    MOPPE_OPENING="$PWD/film/inland.shots" take opening 16.65 0 21
+    MOPPE_RIDE_CAMERA=ridge take downhill 16 1 6
+    MOPPE_RIDE_CAMERA=lip take downhill 16 4 4
+    take sauna 17.2 0 6
+    MOPPE_WEATHER=rain take bus 13.4 22 5
+    MOPPE_RIDE_ALONG=1 MOPPE_MULTIPLAYER=127.0.0.1 MOPPE_OPENING=none \
+      "${MOPPE_BUILD_DIR:-build}/moppe" --windowed --inactive \
+      --window-size 480x270 --graphics-quality low --world-size 80 \
+      --seed 123 --terrain-resolution 4096 >"$work/peer" 2>&1 &
+    peer=$!
+    trap 'kill "$peer" 2>/dev/null || true; rm -rf "$work"' EXIT
+    until grep -q 'world ready' "$work/peer"; do kill -0 "$peer"; sleep 1; done
+    MOPPE_MULTIPLAYER=127.0.0.1 MOPPE_RIDE_CAMERA=orbit \
+      MOPPE_RIDE_CAMERA_ANGLE=35 MOPPE_RIDE_CAMERA_DISTANCE=4.6 \
+      take jeep 16.6 3 7
+    grep 'multiplayer: companion #' "$work/peer"
+    ;;
+  road)
+    MOPPE_HUD=play take point 16.4 6 6
+    MOPPE_HUD=play take downhill 15.8 0 9
+    MOPPE_RIDE_CAMERA=side take ride 16.2 0.4 4
+    MOPPE_WEATHER=mist MOPPE_CRUISE_MACHINE=caddy MOPPE_CRUISE_INTRO=6 \
+      take cruise 18.12 7 6
+    MOPPE_RIDE_CAMERA=side MOPPE_WEATHER=fair take jet_ski 7.9 2 4
+    ;;
+  lake)
+    km=10
+    MOPPE_HUD=play take grill 17.32 0 9
+    take sauna 17.3 0 7
+    take sauna 17.5 15 8
+    MOPPE_WALK_CAMERA=eyes MOPPE_WEATHER=mist take play 22 2.6 5 \
+      --control 'wait .2' 'tap T' 'look 0 192' 'wait 9'
+    ;;
+  *) exit 2 ;;
+esac
+ffmpeg -v error -y -f concat -safe 0 -i "$work/list" -c copy "$out"
+ffmpeg -v error -y -i "$out" -vf 'fps=1,scale=320:-2,tile=6x12' \
+  -frames:v 1 "${out%.*}.png"
