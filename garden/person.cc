@@ -275,6 +275,7 @@ namespace moppe::garden {
     m_fast = false;
     m_search.cancel ();
     m_route.clear ();
+    m_sides.clear ();
     m_goal.reset ();
     m_plant.reset ();
     m_task.reset ();
@@ -290,6 +291,7 @@ namespace moppe::garden {
   bool Gardener::follow (position_t target) {
     m_goal = target;
     m_still = {};
+    m_best_gap.reset ();
     m_route.clear ();
     const auto start = walking_point (plan (feet ()));
     if (clear (start, target, clearance)) {
@@ -321,25 +323,22 @@ namespace moppe::garden {
     if (sowing ? item.kind != Kind::bed || !item.fits (m_site)
                : !item.on_clear_ground (m_site) || !free_at (item.at))
       return false;
-    auto stand = beside (item, sowing);
-    if (!stand)
+    if (!approach_side (item, sowing))
       return false;
     m_sowing = sowing;
     m_plant = std::move (item);
-    return follow (walking_point (*stand));
+    return true;
   }
 
   bool Gardener::approach (const Proposal& item) {
-    auto stand = beside (item, true);
-    return !m_upstairs && stand && walk (*stand);
+    cancel ();
+    return !m_upstairs && !m_stair && !m_water.gesture &&
+           approach_side (item, true);
   }
 
-  std::optional<plan_position_t> Gardener::beside (const Proposal& item,
-                                                   bool edge) const {
+  bool Gardener::approach_side (const Proposal& item, bool edge) {
     // Bring a hand to an accessible side of the footprint. A new tree
     // occupies its trunk, not the mature crown projected on the ground.
-    std::optional<plan_position_t> stand;
-    auto best = 1000.f * m;
     for (int j = 0; j < 16; ++j) {
       const auto d = spatial::bearing (item.angle + j * 22.5f * u::deg);
       const auto a = radians_in (radians_t (j * 22.5f * u::deg));
@@ -351,15 +350,26 @@ namespace moppe::garden {
             std::min (item.width / std::max (.001f, std::abs (std::sin (a))),
                       item.depth / std::max (.001f, std::abs (std::cos (a))));
       const auto p = item.at + plan (along (d, radius));
-      const auto dist = length (p - plan (feet ()));
       const auto reach = edge ? p - plan (along (d, .22f * m)) : item.at;
-      if (dist < best && m_site.parcel.contains (p) && free_at (p) &&
-          clear (m_site.on_ground (p), m_site.on_ground (reach), .12f * m)) {
-        stand = p;
-        best = dist;
-      }
+      if (within_hose (p) && m_site.parcel.contains (p) && free_at (p) &&
+          clear (m_site.on_ground (p), m_site.on_ground (reach), .12f * m))
+        m_sides.push_back (p);
     }
-    return stand;
+    return try_next_side ();
+  }
+
+  bool Gardener::try_next_side () {
+    // The nearest free spot can be cut off by a wall. Try the remaining
+    // spots one at a time with the same bounded search used for a click.
+    if (m_sides.empty ())
+      return false;
+    const auto here = plan (feet ());
+    const auto next = std::ranges::min_element (
+      m_sides, {}, [here] (auto p) { return length (p - here); });
+    const auto target = walking_point (*next);
+    m_sides.erase (next);
+    m_attempts = 0;
+    return follow (target);
   }
 
   Arrival Gardener::advance (seconds_t dt, Steering input) {
@@ -415,7 +425,7 @@ namespace moppe::garden {
           [&] (auto a, auto b, auto r) { return clear (a, b, r); });
         if (path) {
           m_route = std::move (*path);
-          if (m_route.empty ())
+          if (m_route.empty () && !try_next_side ())
             stop ();
           break;
         }
@@ -427,11 +437,14 @@ namespace moppe::garden {
       if (gap < (m_route.size () > 1 ? .13f : .087f) * m) {
         m_route.pop_back ();
         m_still = {};
+        m_best_gap.reset ();
         if (m_route.empty () && m_goal) {
           if (length (plan (*m_goal) - here) > .27f * m)
             follow (*m_goal);
-          else
+          else {
             m_goal.reset ();
+            m_sides.clear ();
+          }
         }
       } else {
         const auto angle =
@@ -442,10 +455,17 @@ namespace moppe::garden {
         pace =
           std::clamp (scalar_value (gap / (.175f * u::s * speed)), .12f, 1.f) *
           std::max (0.f, std::cos (radians_in (angle) * 1.4f));
+        // A body sliding back and forth on a steep bank can gain a little
+        // on every other tick while never advancing along its route.
+        if (!m_best_gap || gap + .04f * m < *m_best_gap) {
+          m_best_gap = gap;
+          m_still = {};
+        } else
+          m_still += dt;
         if (m_still > 1.1f * u::s) {
           if (m_goal && m_attempts++ < 2)
             follow (*m_goal);
-          else
+          else if (!try_next_side ())
             stop ();
         }
       }
@@ -487,14 +507,6 @@ namespace moppe::garden {
     m_body.set_run (input.run);
     game::irrigation::tether (m_body, m_water, m_supply);
     m_body.advance (dt, m_ground, {}, &m_obstacles);
-    if (!m_route.empty ()) {
-      const auto p = plan (m_route.back ());
-      if (length (p - here) - length (p - plan (feet ())) <
-          .04f * m / u::s * dt)
-        m_still += dt;
-      else
-        m_still = {};
-    }
   }
 
   WalkerPose Gardener::pose () const {

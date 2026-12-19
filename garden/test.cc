@@ -547,6 +547,29 @@ namespace moppe::garden {
       MOPPE_CHECK (length (plan (g.feet ()) - plan_position (0, -4)) < .2f * m);
     }
 
+    MOPPE_TEST (garden_tries_another_bed_edge_when_the_nearest_is_enclosed) {
+      auto s = walking_site ();
+      auto bed = Proposal::make (Kind::bed, plan_position (0, 0));
+      bed.width = 3.f * m;
+      bed.depth = 2.f * m;
+      bed.angle = {};
+      // The closest standing spot is free, but inside a fenced pocket.
+      auto a = plan_position (-.8f, 1);
+      auto b = plan_position (.8f, 1);
+      auto c = plan_position (.8f, 2.2f);
+      auto d = plan_position (-.8f, 2.2f);
+      s.walls = { { a, b }, { b, c }, { c, d }, { d, a } };
+      Gardener g (s);
+      g.load (plan_position (0, 5), {}, Plan { { bed } });
+      MOPPE_CHECK (g.approach (bed));
+      MOPPE_CHECK (g.goal () && abs (x_of (*g.goal ())) < .1f * m &&
+                   z_of (*g.goal ()) > 1.f * m);
+      MOPPE_CHECK (!finish (g).blocked);
+      MOPPE_CHECK (abs (x_of (g.feet ())) > 1.f * m);
+      MOPPE_CHECK (length (plan (g.feet ()) - bed.at) < 2.8f * m);
+      MOPPE_CHECK (!bed.contains (plan (g.feet ())));
+    }
+
     MOPPE_TEST (garden_stops_at_side_before_sowing_once) {
       auto s = fixture ();
       Gardener g (s);

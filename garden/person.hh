@@ -145,7 +145,8 @@ namespace moppe::garden {
     void climb (seconds_t dt);
     meters_t tread (plan_position_t) const;
     position_t walking_point (plan_position_t p) const;
-    std::optional<plan_position_t> beside (const Proposal&, bool edge) const;
+    bool approach_side (const Proposal&, bool edge);
+    bool try_next_side ();
     struct Passage {
       int door;
       bool through, opening;
@@ -177,11 +178,13 @@ namespace moppe::garden {
     game::YardPlay m_yard;
     game::LocalRoute m_search;
     game::LocalRoute::Path m_route;
+    std::vector<plan_position_t> m_sides;
     std::optional<position_t> m_goal;
     std::optional<Proposal> m_plant;
     bool m_sowing = false, m_fast = false;
     seconds_t m_gesture = game::WalkerPose::pick_time;
     seconds_t m_still {};
+    std::optional<meters_t> m_best_gap;
     int m_attempts = 0;
   };
 }
