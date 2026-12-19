@@ -1,0 +1,698 @@
+#include "garden.hh"
+
+#include <cmath>
+#include <iostream>
+
+namespace moppe::garden {
+  void Garden::finish_name (bool accept) {
+    if (!m_inspect.editing)
+      return;
+    platform::set_text_input (false);
+    m_inspect.editing = false;
+    auto& label = m_plan.items[*m_inspect.selected].label;
+    auto entered = label;
+    label = m_old_name;
+    if (accept && label != entered) {
+      m_layouts.history ().remember (m_plan);
+      label = entered;
+      save (false);
+    }
+  }
+
+  void Garden::cancel (bool keep_ruler) {
+    finish_name (false);
+    m_digger.cancel_approach ();
+    m_trigger.reset ();
+    m_person.cancel ();
+    if (!keep_ruler || !m_inspect.ruling ())
+      m_inspect = {};
+    if (m_anchor)
+      m_down = false;
+    m_anchor.reset ();
+  }
+
+  void Garden::layout_action (Action action, int arg) {
+    using A = Action;
+    using Page = LayoutMenu::Page;
+    auto& menu = m_menu;
+    menu.error.clear ();
+    try {
+      switch (action) {
+      case A::layouts:
+        m_view.hud = true;
+        m_view.help = false;
+        m_held.clear ();
+        m_trigger.reset ();
+        menu = {};
+        menu.page = Page::list;
+        menu.printing = m_print.valid ();
+        menu.choices = m_layouts.list (m_site);
+        for (int i = 0; i < int (menu.choices.size ()); ++i)
+          if (menu.choices[i].file == m_layouts.active ()) {
+            menu.first = (i / menu.page_size) * menu.page_size;
+            menu.choices[i].preview = m_plan;
+          }
+        if (m_layouts.unsaved ())
+          menu.error = "Changes are in memory. Save a copy before switching.";
+        else if (m_inspect.measurement ())
+          menu.notice = "PDFs include the pinned ground profile.";
+        return;
+      case A::layout_print:
+        if (!m_print.valid ()) {
+          menu.notice.clear ();
+          menu.printing = true;
+          m_print = std::async (
+            std::launch::async,
+            [&s = m_site,
+             &world = m_world,
+             layout = m_plan,
+             date = m_view.day,
+             visible = m_view.visibility,
+             title = m_layouts.title (),
+             out = m_layouts.print_folder (),
+             fonts = printing_fonts (),
+             ruler = m_inspect.measurement (),
+             pin = m_inspect.pinned ? m_inspect.at : std::nullopt] {
+              return print_design (
+                s, world, layout, date, visible, title, out, fonts, pin, ruler);
+            });
+        }
+        return;
+      case A::layout_page: {
+        int next = menu.first + menu.page_size * arg;
+        if (next >= 0 && next < int (menu.choices.size ()))
+          menu.first = next;
+        return;
+      }
+      case A::layout_close:
+        if (menu.typing ()) {
+          platform::set_text_input (false);
+          menu.page = Page::list;
+        } else
+          menu = {};
+        return;
+      case A::layout_copy:
+      case A::layout_blank:
+        menu.suggestion = m_layouts.suggest (action == A::layout_blank
+                                               ? "New layout"
+                                               : m_layouts.title () + " copy");
+        menu.input.clear ();
+        menu.page = action == A::layout_blank ? Page::blank : Page::copy;
+        platform::set_text_input (true);
+        return;
+      case A::layout_create: {
+        if (!menu.typing ())
+          return;
+        auto name = menu.input.empty () ? menu.suggestion : menu.input;
+        if (menu.page == Page::blank) {
+          m_layouts.create (m_site, {}, name);
+          m_plan = {};
+        } else
+          m_layouts.create (m_site, m_plan, name);
+        platform::set_text_input (false);
+        break;
+      }
+      case A::layout_open: {
+        if (arg < 0 || arg >= int (menu.choices.size ()))
+          return;
+        const auto& file = menu.choices[arg];
+        if (file.file == m_layouts.active ()) {
+          menu = {};
+          return;
+        }
+        m_plan = m_layouts.open (m_site, file);
+        break;
+      }
+      case A::layout_swap:
+        if (m_layouts.previous ().empty ())
+          return layout_action (A::layouts, 0);
+        m_plan = m_layouts.swap (m_site);
+        break;
+      default:
+        return;
+      }
+    } catch (const std::exception& e) {
+      std::cerr << "Dārzs: layout change failed. " << e.what () << '\n';
+      if (menu.visible ())
+        menu.error = e.what ();
+      else
+        say ("Could not open that layout. Check Layouts.");
+      return;
+    }
+
+    // Keep the eye and the point under study fixed for a direct comparison.
+    bool studying = m_inspect.studying;
+    auto pin = m_inspect.at;
+    bool routes = m_view.layer == Layer::routes && m_inspect.pinned;
+    menu = {};
+    cancel (true);
+    if ((studying || routes) && pin) {
+      m_inspect.studying = studying;
+      m_inspect.at = pin;
+      m_inspect.pinned = true;
+    }
+    m_view.visibility.proposed = true;
+    m_changed = m_reset = true;
+    compare_light ();
+    invalidate ();
+    say ("Opened " + m_layouts.title ());
+  }
+
+  void Garden::act (Action action, int arg, float fraction) {
+    using A = Action;
+    finish_name (true);
+    if (m_digger.approaching () && action != A::digger &&
+        action != A::save_picture)
+      cancel ();
+    auto go = [&] (Mode mode) {
+      bool studying = m_inspect.studying && mode != Mode::scan;
+      const auto barrel = m_inspect.collector (m_view, m_plan) &&
+                              mode != Mode::district && mode != Mode::scan
+                            ? m_inspect.selected
+                            : std::nullopt;
+      auto destination =
+        (studying || m_view.layer == Layer::routes) && m_inspect.pinned
+          ? m_inspect.at
+          : std::nullopt;
+      cancel (mode != Mode::scan);
+      if (m_view.on_foot ())
+        m_yaw = m_view.heading;
+      if (m_view.mode == Mode::garden) {
+        m_distance = m_view.distance;
+        m_pitch = m_view.pitch;
+      }
+      m_view.go (m_site, mode);
+      if (barrel) {
+        m_inspect.selected = barrel;
+        m_inspect.at = m_plan.items[*barrel].at;
+        m_inspect.pinned = true;
+      }
+      if (m_view.layer != Layer::sun && m_view.difference) {
+        m_view.difference = false;
+        invalidate ();
+      }
+      if ((studying || m_view.layer == Layer::routes) && destination) {
+        m_inspect.studying = studying;
+        m_inspect.at = destination;
+        m_inspect.pinned = true;
+      }
+      if (m_view.on_foot ()) {
+        m_view.target = plan (m_person.feet ());
+        if (m_yaw)
+          m_view.heading = *m_yaw;
+      }
+      if (mode == Mode::garden && m_distance) {
+        m_view.distance = *m_distance;
+        m_view.pitch = *m_pitch;
+      }
+      m_view.help = false;
+      m_reset = true;
+    };
+    auto colour = [&] (Layer layer) {
+      if (m_site.local_plot () &&
+          (layer == Layer::aerial || layer == Layer::drone))
+        return;
+      if (m_view.mode == Mode::scan ||
+          ((layer == Layer::drone || layer == Layer::aerial) &&
+           m_view.mode != Mode::plan))
+        go (Mode::plan);
+      m_view.layer = layer;
+      if (layer != Layer::sun && m_view.difference) {
+        m_view.difference = false;
+        invalidate ();
+      }
+      m_reset = true;
+    };
+    switch (action) {
+    case A::none:
+      return;
+    case A::layouts:
+    case A::layout_open:
+    case A::layout_copy:
+    case A::layout_print:
+    case A::layout_blank:
+    case A::layout_create:
+    case A::layout_swap:
+    case A::layout_page:
+    case A::layout_close:
+      return layout_action (action, arg);
+    case A::routes:
+      if (m_inspect.studying)
+        cancel ();
+      if (m_view.mode == Mode::district || m_view.mode == Mode::scan)
+        go (Mode::plan);
+      m_view.water = false;
+      m_view.help = false;
+      m_view.hud = true;
+      colour (m_view.layer == Layer::routes ? Layer::terrain : Layer::routes);
+      return;
+    case A::departure:
+      if (From (arg) == From::pin && m_view.departure.from != From::pin)
+        m_view.departure.pin = plan (m_person.feet ());
+      m_view.departure.from = From (arg);
+      m_origin_dirty = true;
+      return;
+    case A::visits:
+      m_view.visits = std::clamp (m_view.visits + arg, 1, 50);
+      return;
+    case A::from_here:
+      if (m_inspect.at && m_site.contains (*m_inspect.at)) {
+        m_view.departure = { From::pin, *m_inspect.at };
+        m_origin_dirty = true;
+        cancel ();
+      } else
+        say ("Pick a starting point inside the plot");
+      return;
+    case A::water:
+      if (m_site.yard.water.installed ()) {
+        if (m_view.layer == Layer::routes)
+          colour (Layer::terrain);
+        if (m_view.mode == Mode::scan || m_view.mode == Mode::district)
+          go (Mode::plan);
+        m_view.hud = true;
+        m_view.water = !m_view.water;
+        m_view.help = false;
+        m_inspect = {};
+      }
+      return;
+    case A::digger:
+      if (m_digger.approaching ()) {
+        cancel ();
+      } else if (m_digger.available (m_view, m_inspect, m_person)) {
+        cancel ();
+        m_held.clear ();
+        m_down = false;
+        m_button.reset ();
+        if (!m_digger.approach (m_person))
+          say ("Leave room to climb onto the digger");
+      }
+      return;
+    case A::use_fixture:
+      if (m_person.water ().gesture)
+        return;
+      if (!m_view.on_foot ())
+        go (Mode::garden);
+      cancel ();
+      if (!m_person.use (arg))
+        say (m_person.water ().armed ()
+               ? "Beyond reach. Set down the hose first."
+               : "No clear approach to this fitting");
+      return;
+    case A::garden:
+      go (Mode::garden);
+      return;
+    case A::plan:
+      go (Mode::plan);
+      return;
+    case A::orbit:
+      go (Mode::orbit);
+      return;
+    case A::walk:
+      go (Mode::walk);
+      return;
+    case A::district:
+      go (Mode::district);
+      return;
+    case A::scan:
+      if (!m_site.scan_date.empty ())
+        go (m_view.mode == Mode::scan ? Mode::orbit : Mode::scan);
+      return;
+    case A::help:
+      m_view.help = !m_view.help;
+      return;
+    case A::close:
+      m_view.help = false;
+      return;
+    case A::photos:
+      colour (m_view.layer == Layer::drone    ? Layer::aerial
+              : m_view.layer == Layer::aerial ? Layer::terrain
+                                              : Layer::drone);
+      return;
+    case A::choose_drone:
+      colour (Layer::drone);
+      return;
+    case A::terrain:
+      colour (Layer::terrain);
+      return;
+    case A::heat:
+      colour (m_view.layer == Layer::sun ? Layer::terrain : Layer::sun);
+      return;
+    case A::difference:
+      if (!m_view.visibility.proposed)
+        act (A::plan_visible);
+      colour (Layer::sun);
+      m_view.difference = !m_view.difference;
+      invalidate ();
+      return;
+    case A::export_csv:
+      m_export = true;
+      if (!m_map)
+        say ("Calculating direct sun...");
+      return;
+    case A::run_clock:
+      m_view.playing = !m_view.playing;
+      return;
+    case A::city:
+      if (m_inspect.studying) {
+        m_view.visibility.buildings = !m_view.visibility.buildings;
+        m_reset = true;
+        invalidate ();
+      }
+      return;
+    case A::study_month:
+    case A::study_time: {
+      const auto date = study_date (m_view.day, unsigned (arg));
+      if (date != m_view.day ||
+          m_view.visibility.foliage != summer_foliage (date)) {
+        m_view.date (date);
+        m_reset = true;
+        invalidate ();
+      }
+      m_view.playing = false;
+      if (action == A::study_time)
+        clock ((std::clamp (int (96 * fraction), 0, 95) + .5f) * step_time);
+      return;
+    }
+    case A::time:
+      m_view.playing = false;
+      clock (std::min (24.f - 1.f / 60, fraction * 24.f) * si::hour);
+      return;
+    case A::date: {
+      using namespace std::chrono;
+      auto year = year_month_day (m_view.day).year ();
+      auto first = sys_days (year / January / 1);
+      auto value =
+        first +
+        days (int (std::round (fraction * (year.is_leap () ? 365 : 364))));
+      if (value != m_view.day) {
+        m_view.date (value);
+        invalidate ();
+      }
+      return;
+    }
+    case A::cut:
+      m_view.cutaway = !m_view.cutaway;
+      return;
+    case A::labels:
+      m_view.labels = !m_view.labels;
+      return;
+    case A::parcel:
+      m_view.boundary = !m_view.boundary;
+      return;
+    case A::snap:
+      m_view.snap = !m_view.snap;
+      hover ();
+      return;
+    case A::grid:
+      m_view.grid = !m_view.grid;
+      return;
+    case A::trees:
+      m_view.hide_trees = !m_view.hide_trees;
+      return;
+    case A::foliage:
+      m_view.visibility.foliage = !m_view.visibility.foliage;
+      invalidate ();
+      return;
+    case A::mature_crops:
+      m_view.mature_crops = !m_view.mature_crops;
+      m_reset = true;
+      return;
+    case A::plan_visible: {
+      m_view.visibility.proposed = !m_view.visibility.proposed;
+      if (!m_view.visibility.proposed)
+        m_view.difference = false;
+      auto point = m_inspect.at;
+      bool studying = m_inspect.studying;
+      bool keep =
+        (studying || m_view.layer == Layer::routes) && m_inspect.pinned;
+      cancel (true);
+      if (keep && point) {
+        m_inspect.studying = studying;
+        m_inspect.pinned = true;
+        m_inspect.at = point;
+      }
+      m_changed = true;
+      invalidate ();
+      return;
+    }
+    case A::plant: {
+      auto kind = kinds[arg];
+      if (!m_view.on_foot () && m_view.mode != Mode::plan &&
+          m_view.mode != Mode::orbit)
+        go (Mode::plan);
+      bool stop = m_inspect.planting && m_inspect.planting->kind == kind;
+      cancel ();
+      if (!stop)
+        m_inspect.planting = Plant::make (kind, {});
+      if (!m_view.visibility.proposed) {
+        m_view.visibility.proposed = true;
+        m_changed = true;
+        invalidate ();
+      }
+      return;
+    }
+    case A::sow_menu: {
+      if (!m_inspect.at)
+        return;
+      const auto point = *m_inspect.at;
+      cancel ();
+      m_inspect.at = point;
+      m_inspect.pinned = true;
+      m_inspect.menu = Vec2 (m_x, m_y);
+      return;
+    }
+    case A::sow:
+      tend (crops[arg]);
+      return;
+    case A::mulch_menu:
+      if (!arg) {
+        m_inspect.covering.reset ();
+      } else if (auto item = bed_here ()) {
+        m_inspect.covering = item->mulch.present ()
+                               ? item->mulch
+                               : Mulch { Covering::straw, .05f * u::m };
+      }
+      return;
+    case A::mulch_type:
+      if (auto& cover = m_inspect.covering) {
+        cover->material = coverings[arg];
+        if (!cover->present ())
+          cover->thickness = {};
+        else if (!cover->valid ())
+          cover->thickness = .05f * u::m;
+      }
+      return;
+    case A::mulch_depth:
+      if (auto& cover = m_inspect.covering; cover && cover->present ())
+        cover->thickness = arg * .01f * u::m;
+      return;
+    case A::mulch_apply:
+      if (m_inspect.covering)
+        tend (std::nullopt);
+      return;
+    case A::walk_section:
+    case A::walk_to:
+    case A::place:
+    case A::inspect:
+    case A::edit:
+    case A::start_ruler: {
+      const auto target =
+        action == A::walk_section ? m_inspect.section_point () : m_inspect.at;
+      if (!target)
+        return;
+      const auto p = *target;
+      cancel (action == A::walk_section);
+      if (action == A::walk_to || action == A::walk_section) {
+        if (!m_view.on_foot ())
+          go (Mode::garden);
+        if (!m_person.within_hose (p))
+          say ("Beyond hose reach. Press X to set it down.");
+        else if (!m_person.walk (p))
+          say ("Choose clear ground to walk on");
+      } else if (action == A::place)
+        plant_here (Plant::make (kinds[arg], p).placed (p, m_view.snap));
+      else if (action == A::start_ruler) {
+        m_inspect.start = p;
+        m_inspect.measuring = true;
+      } else {
+        m_inspect.at = p;
+        m_inspect.pinned = true;
+        if (action == A::inspect) {
+          m_inspect.studying = true;
+          m_view.water = false;
+          if (m_view.layer != Layer::sun)
+            colour (Layer::terrain);
+        }
+        if (action == A::edit) {
+          m_inspect.selected = m_plan.find (p);
+          if (m_inspect.selected)
+            m_inspect.at = m_plan.items[*m_inspect.selected].at;
+        }
+      }
+      return;
+    }
+    case A::rain_depth:
+      m_view.rain.rain = (arg * .001f) * u::m;
+      return;
+    case A::rain_loss:
+      m_view.rain.efficiency = ((100 - arg) * .01f) * proportion[one];
+      return;
+    case A::rain_source:
+      m_view.rain.source = arg;
+      return;
+    case A::rain_roof:
+      m_view.rain.half = arg == 1;
+      return;
+    case A::rain_target:
+      m_view.rain.target = arg;
+      return;
+    case A::contours:
+      m_inspect.levels = !m_inspect.levels;
+      return;
+    case A::reverse_section:
+      if (m_inspect.start && m_inspect.at && m_inspect.pinned) {
+        std::swap (m_inspect.at, m_inspect.start);
+        m_inspect.station = 1.f * proportion[one] - m_inspect.station;
+      }
+      return;
+    case A::sample_section:
+      m_inspect.station = std::clamp (fraction, 0.f, 1.f) * proportion[one];
+      return;
+    case A::save_section:
+      if (m_inspect.start && m_inspect.at && m_inspect.pinned) {
+        try {
+          auto profile = section (m_site, *m_inspect.start, *m_inspect.at);
+          const auto dir = m_site.directory.parent_path () / "exports";
+          say ("Saved " + profile.save (m_site, dir).filename ().string ());
+        } catch (const std::exception& e) {
+          say (e.what ());
+        }
+      }
+      return;
+    case A::measure: {
+      const bool measuring = m_inspect.measuring;
+      if (m_view.mode == Mode::scan)
+        go (Mode::plan);
+      cancel ();
+      m_inspect.measuring = !measuring;
+      return;
+    }
+    case A::deselect:
+      cancel ();
+      return;
+    case A::back:
+    case A::forward:
+      cancel ();
+      if (action == A::back ? m_layouts.history ().undo (m_plan)
+                            : m_layouts.history ().redo (m_plan))
+        save ();
+      return;
+    case A::save_picture: {
+      auto folder = m_site.directory.parent_path () / "review";
+      fs::create_directories (folder);
+      auto stamp = std::chrono::system_clock::now ().time_since_epoch ();
+      m_snapshot = folder / ("Garden-" + iso (m_view.day) + "-" +
+                             std::to_string (stamp.count ()) + ".png");
+      return;
+    }
+    case A::centre:
+      if (m_view.on_foot ()) {
+        cancel ();
+        auto d = direction_value (m_person.pose ().heading);
+        m_view.heading = degrees_t (std::atan2 (d[0], -d[2]) * u::rad);
+        m_view.pitch = (m_view.mode == Mode::garden ? -27.f : -5.f) * u::deg;
+        m_view.distance = 7.4f * u::m;
+      } else
+        go (m_view.mode);
+      return;
+    case A::focus:
+      if (m_inspect.at) {
+        auto focus = *m_inspect.at;
+        if (m_inspect.collector (m_view, m_plan)) {
+          go (Mode::orbit);
+          m_view.target = focus;
+          m_view.distance = 9.5f * u::m;
+          m_view.pitch = -32.f * u::deg;
+        } else if (m_view.on_foot ())
+          act (Action::walk_to);
+        else {
+          go (Mode::orbit);
+          m_view.target = focus;
+          m_view.distance = 12.f * u::m;
+        }
+      }
+      return;
+    default:
+      break;
+    }
+    if (!m_inspect.selected)
+      return;
+    const auto index = *m_inspect.selected;
+    auto next = m_plan.items[index];
+    if (next.existing && action != A::rename && action != A::remove)
+      return;
+    switch (action) {
+    case A::width:
+      next.width += arg * .1f * u::m;
+      if (next.round ())
+        next.depth = next.width;
+      break;
+    case A::depth:
+      next.depth += arg * .1f * u::m;
+      break;
+    case A::outlet:
+      if (next.kind != Kind::barrel || next.height < .03f * u::m)
+        return;
+      next.outlet = std::clamp (next.tap_height () + arg * .05f * u::m,
+                                .02f * u::m,
+                                next.height * .90f);
+      break;
+    case A::height:
+      if (next.cover ())
+        next.height =
+          std::clamp (next.height + arg * .02f * u::m,
+                      .06f * u::m,
+                      next.kind == Kind::clover ? .26f * u::m : .92f * u::m);
+      else
+        next.height += arg * .1f * u::m;
+      if (next.kind == Kind::barrel &&
+          (next.height < .1f * u::m || next.outlet > next.height * .90f)) {
+        say ("The rim needs to stay above the tap");
+        return;
+      }
+      break;
+    case A::turn:
+      next.angle += arg * 5.f * u::deg;
+      break;
+    case A::remove:
+      m_layouts.history ().remember (m_plan);
+      m_plan.items.erase (m_plan.items.begin () + index);
+      cancel ();
+      save ();
+      return;
+    case A::copy:
+      cancel ();
+      if (m_view.on_foot ())
+        go (Mode::plan);
+      m_inspect.planting = next;
+      say ("Choose a spot for the copy");
+      return;
+    case A::rename:
+      m_inspect.editing = true;
+      m_old_name = next.label;
+      m_plan.items[index].label.clear ();
+      m_held.clear ();
+      platform::set_text_input (true);
+      return;
+    default:
+      return;
+    }
+    if (auto reason = m_plan.conflict (m_site, next, index); !reason.empty ()) {
+      say (std::string (reason));
+      return;
+    }
+    m_layouts.history ().remember (m_plan);
+    m_plan.items[index] = next;
+    save ();
+  }
+}

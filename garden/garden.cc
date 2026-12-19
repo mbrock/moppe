@@ -1,0 +1,559 @@
+#include "garden.hh"
+#include <moppe/game/irrigation_audio.hh>
+#include <moppe/gfx/signal.hh>
+
+#include <cmath>
+#include <iostream>
+
+namespace moppe::garden {
+  Garden::Garden (Survey site, Options options)
+      : m_site (std::move (site)), m_options (std::move (options)),
+        m_layouts (m_options.plan, m_options.resume),
+        m_plan (m_layouts.start (m_site)), m_person (m_site) {
+    const auto& o = m_options;
+    if (o.mode == Mode::scan && m_site.scan_date.empty ())
+      throw std::invalid_argument (
+        "There is no registered scan in this survey");
+    if (m_site.local_plot () &&
+        (o.layer == Layer::aerial || o.layer == Layer::drone))
+      throw std::invalid_argument ("No photographs for this plot");
+    m_view.go (m_site, o.mode);
+    m_view.date (o.date);
+    m_view.hour = o.hour;
+    m_view.layer = o.layer;
+    m_view.labels = o.labels;
+    m_view.gardener = o.gardener;
+    m_view.hide_trees = o.hide;
+    m_view.hud = o.hud;
+    if (o.centre)
+      m_view.target = *o.centre;
+    if (o.range)
+      m_view.distance = *o.range;
+    if (o.focus_height)
+      m_view.orbit_height = *o.focus_height;
+    if (o.pitch)
+      m_view.pitch = *o.pitch;
+    if (o.heading)
+      m_view.heading = *o.heading;
+    m_initial = m_view.heading;
+    if (o.foliage)
+      m_view.visibility.foliage = *o.foliage;
+    if (o.inspect) {
+      m_inspect.at = o.inspect;
+      m_inspect.pinned = true;
+    }
+    if (o.ruler) {
+      m_inspect.start = o.ruler->from;
+      m_inspect.at = o.ruler->to;
+      m_inspect.pinned = true;
+    }
+  }
+
+  Garden::~Garden () {
+    m_cancel.request_stop ();
+  }
+
+  void Garden::setup (render::Renderer& r, int width, int height) {
+    resize (width, height);
+    std::cerr << "Dārzs: loading " << m_site.name << " from survey\n";
+    m_panel.load (r);
+    m_scene.load (r, m_site, m_world);
+    m_digger.load (m_site);
+    m_world.surroundings (m_site);
+    m_world.index ();
+    m_proposals = m_plan.shadows (m_site);
+    compare_light ();
+    auto spawn = m_view.on_foot () ? m_view.target : m_site.spawn ();
+    m_person.load (spawn, m_view.heading, m_plan);
+    if (m_view.on_foot ())
+      m_view.target = plan (m_person.feet ());
+    m_scene.update (r, m_site, m_plan);
+    if (m_view.layer == Layer::sun) {
+      m_map = sample_day (m_site,
+                          m_world,
+                          m_view.day,
+                          m_view.visibility,
+                          .5f * u::m,
+                          &m_proposals);
+      m_scene.heat (r, m_site, *m_map);
+    }
+    if (!m_options.video.empty ())
+      m_video.begin (m_options.video.string (), m_options.fps);
+    if (!m_options.audio.empty ())
+      m_soundtrack.emplace (
+        m_options.audio.string (), m_options.fps, game::Soundtrack::Mix::full);
+    std::cerr << "Dārzs: ready, " << m_site.trees.size () << " crowns, "
+              << m_site.parcel.size () << " parcel corners, "
+              << m_plan.items.size () << " proposals\n";
+  }
+
+  void Garden::resize (int w, int h) {
+    m_w = w;
+    m_h = h;
+  }
+
+  platform::Audio* Garden::audio () {
+    return automated () ? nullptr : &m_air;
+  }
+
+  game::Soundscape Garden::listen (const game::SkyReading& sky,
+                                   const Frame& view) const {
+    game::Soundscape audio;
+    if (!m_view.on_foot ())
+      return audio;
+    auto pose = m_person.pose ();
+    audio.wearer.gain =
+      (m_view.mode == Mode::walk ? .89f : .65f) * proportion[one];
+    audio.boots.phase = pose.stride_phase;
+    const auto speed = pose.stride_speed.numerical_value_in (u::m / u::s);
+    if (pose.grounded && speed > .1f)
+      audio.boots.strength = std::min (1.f, .28f * speed) * proportion[one];
+    audio.boots.hardness =
+      (m_site.contains (plan (pose.position)) ? .15f : .72f) * proportion[one];
+    auto nearby = 0.f;
+    m_person.obstacles ().visit (
+      pose.position, 23.f * u::m, [&] (const mov::Trunk& tree) {
+        const auto d = length (plan (tree.root) - plan (pose.position));
+        nearby += std::max (0.f, 1.f - scalar_value (d / (23.f * u::m)));
+      });
+    audio.canopy = std::min (1.f, .13f * nearby) * proportion[one];
+    audio.wind = .52f * proportion[one];
+    audio.birds =
+      sky.daylight * (.29f + .58f * audio.canopy.numerical_value_in (one));
+    if (!m_view.visibility.foliage) {
+      audio.canopy *= .24f;
+      audio.birds *= .19f;
+    }
+    if (m_site.yard.water.installed () || m_digger.sand ().natural) {
+      const auto ear =
+        moved (pose.position, displacement ({}, 1.6f * u::m, {}));
+      auto source = [&] (position_t point, meters_t reach) {
+        const auto ray = point - ear;
+        auto distance = ray.magnitude ();
+        const auto pan = dot (displacement_value (ray), view.right) /
+                         std::max (3.f, meters_value (distance));
+        return game::Sound {
+          (1.f - smoothstep (.03f, 1.f, scalar_value (distance / reach))) *
+            proportion[one],
+          pan * control_signal[one]
+        };
+      };
+      if (m_site.yard.water.installed ())
+        game::irrigation::listen (
+          audio, m_person.water (), m_site.yard.water, source);
+      m_digger.listen (audio, source (m_site.yard.sand.at, 8.f * u::m));
+      const auto door = m_person.yard ().doors[game::yard::store];
+      const auto t = door.travel.numerical_value_in (one);
+      if (t > 0 && t < 1) {
+        audio.yard.source =
+          source (game::yard::threshold (m_site.yard, game::yard::store).at,
+                  12.f * u::m);
+        audio.yard.hinge = smoothstep (.06f, .29f, t) *
+                           (1.f - smoothstep (.76f, .99f, t)) * proportion[one];
+        audio.yard.impact =
+          std::exp (-34.f * std::min (t, 1.f - t)) * proportion[one];
+      }
+    }
+    if (pose.pick_age < game::WalkerPose::pick_time) {
+      audio.yard.source.gain = .83f * proportion[one];
+      auto t = seconds_value (pose.pick_age);
+      auto pulse = [] (float d) { return std::exp (-d * d); };
+      audio.yard.grains = pulse ((t - .39f) / .16f) * proportion[one];
+      audio.yard.impact = .58f * pulse ((t - .405f) / .045f) * proportion[one];
+    }
+    return audio;
+  }
+
+  std::optional<platform::host_time_t> Garden::script_seconds () const {
+    if (automated ())
+      return platform::host_time (double (m_frames) / m_options.fps);
+    return {};
+  }
+
+  void Garden::tick (seconds_t dt) {
+    if (automated ())
+      dt = (1.f / m_options.fps) * u::s;
+    m_view.elapsed += dt;
+    if (m_print.valid () && m_print.wait_for (std::chrono::seconds (0)) ==
+                              std::future_status::ready) {
+      try {
+        auto files = m_print.get ();
+        std::cout << "Dārzs: saved " << files.a3 << " and " << files.a4 << '\n';
+        m_menu.notice = "Saved A3 and A4 in Plans / Layouts";
+        say (m_menu.notice);
+      } catch (const std::exception& e) {
+        std::cerr << "Dārzs: " << e.what () << '\n';
+        m_menu.error = "Unable to write the PDFs. Check the project drive.";
+        say (m_menu.error);
+      }
+    }
+    m_menu.printing = m_print.valid ();
+    if (m_menu.visible ())
+      return;
+    const auto t = seconds_value (dt);
+    if (m_view.playing)
+      clock (m_view.hour + t * .6f * si::hour);
+    if (!m_inspect.editing) {
+      int f = int (m_held.contains (Key::W)) - int (m_held.contains (Key::S));
+      int r = int (m_held.contains (Key::D)) - int (m_held.contains (Key::A));
+      if (m_view.on_foot ()) {
+        if (r || f) {
+          m_digger.cancel_approach ();
+          m_inspect.menu.reset ();
+          m_inspect.preview.reset ();
+        }
+        auto step = m_person.advance (
+          dt, { m_view.heading, r, f, m_held.contains (Key::Shift) });
+        if (step.blocked) {
+          m_digger.cancel_approach ();
+          say ("No clear path. Try a nearby spot.");
+        }
+        if (step.placed) {
+          m_layouts.history ().remember (m_plan);
+          if (step.sowing) {
+            m_inspect.selected = m_plan.sow (*step.placed);
+          } else {
+            m_plan.items.push_back (*step.placed);
+            m_inspect.selected = int (m_plan.items.size ()) - 1;
+          }
+          m_inspect.at = step.placed->at;
+          m_inspect.pinned = true;
+          save ();
+        }
+        m_view.target = plan (m_person.feet ());
+        m_inspect.moving_to = m_person.goal ()
+                                ? std::optional (plan (*m_person.goal ()))
+                                : std::nullopt;
+        if (!m_down && !m_digger.mounted ())
+          hover ();
+      } else if (r || f) {
+        const auto pace = m_view.distance * .22f;
+        auto step = pace * (t * (m_held.contains (Key::Shift) ? 2.3f : 1.f) /
+                            (r && f ? 1.414214f : 1.f));
+        m_view.pan (m_site, step * r, step * f);
+        hover ();
+      }
+    }
+    const bool walking = m_digger.approaching ();
+    m_digger.advance (dt, m_person);
+    if (walking && m_digger.mounted ()) {
+      m_held.clear ();
+      m_down = false;
+      m_button.reset ();
+      m_inspect.fixture.clear ();
+      m_inspect.at.reset ();
+    }
+    water (dt);
+    if (m_options.turn || m_options.end) {
+      auto fraction = float (m_frames) / std::max (1, m_options.frames - 1);
+      if (m_options.end)
+        m_view.hour =
+          m_options.hour + fraction * (*m_options.end - m_options.hour);
+      if (m_options.turn)
+        m_view.heading = m_initial + *m_options.turn * fraction;
+    }
+  }
+
+  void Garden::render (render::Renderer& r) {
+    m_inspect.show_pointer = automated () && m_x >= 0.f && m_y >= 0.f;
+    if (!m_inspect.studying && !m_view.visibility.buildings) {
+      m_view.visibility.buildings = true;
+      m_reset = true;
+      invalidate ();
+    }
+    if (m_changed) {
+      m_inspect.light.reset ();
+      m_layout_dirty = true;
+      m_panel.plan_changed ();
+      m_proposals = m_plan.shadows (m_site);
+      m_person.proposals (m_view.visibility.proposed ? m_plan : Plan {});
+      m_scene.update (r, m_site, m_plan);
+      m_changed = false;
+    }
+    if (m_inspect.studying && m_inspect.at && !m_inspect.light)
+      m_inspect.light = study_light (m_site,
+                                     m_world,
+                                     m_proposals,
+                                     *m_inspect.at,
+                                     m_view.day,
+                                     m_view.visibility,
+                                     light_reference ());
+    m_scene.crops (r, m_site, m_plan, m_view);
+    if (m_inspect.ruling () && m_inspect.levels)
+      m_scene.levels (r, m_site);
+    study (r);
+    if (m_view.layer == Layer::routes)
+      routes (r);
+    m_digger.prepare (r);
+    auto frame = camera ();
+    auto sky = sky_at (m_site, m_view.day, m_view.hour);
+    auto sound = listen (sky, frame);
+    if (!automated ())
+      m_air.listen (sound);
+    auto fp = frame.params (sky, m_view.elapsed);
+    if (m_view.mode == Mode::plan || m_view.mode == Mode::scan)
+      fp.fog_scale = 0.f / u::m;
+    if (m_view.mode == Mode::district)
+      fp.fog_scale = .00018f / u::m;
+    if (m_view.mode == Mode::scan)
+      fp.clear_color = DisplayColor (.17f, .22f, .21f);
+    if (m_reset) {
+      r.reset_temporal_state ();
+      m_reset = false;
+    }
+    if (!r.begin_frame (fp))
+      return;
+    m_scene.draw (
+      r, m_site, frame, m_view, sky, m_plan, m_inspect, m_person, m_digger);
+    if (m_view.hud)
+      m_panel.draw (r,
+                    m_site,
+                    frame,
+                    m_view,
+                    sky,
+                    m_plan,
+                    m_inspect,
+                    m_layouts,
+                    m_menu,
+                    m_person,
+                    m_digger,
+                    m_world,
+                    m_proposals,
+                    m_x,
+                    m_y,
+                    m_map ? &*m_map : nullptr,
+                    light_reference ());
+    if (!m_snapshot.empty ()) {
+      r.request_screenshot (m_snapshot.string ());
+      m_snapshot.clear ();
+    }
+    if (m_frames + 1 == m_options.frames && !m_options.capture.empty ())
+      r.request_screenshot (m_options.capture.string ());
+    if (!m_options.video.empty ())
+      r.request_frame ([this, sound] (const render::FramePixels& p) {
+        const auto before = m_video.frames ();
+        m_video.add (p);
+        if (m_soundtrack && m_video.frames () > before)
+          m_soundtrack->add (sound);
+      });
+    r.end_frame ();
+    ++m_frames;
+    if (automated () && m_frames >= m_options.frames) {
+      std::cerr << "Dārzs: gardener at "
+                << meters_value (x_of (m_person.feet ())) << " "
+                << meters_value (z_of (m_person.feet ())) << ", "
+                << m_plan.items.size () << " proposals, "
+                << (m_person.busy () ? "en route" : "resting") << "\n";
+      const auto& water = m_person.water ();
+      const auto& arm = m_digger.sand ().digger;
+      if (m_digger.mounted () || arm.tipped > cubic_meters_t {})
+        std::cerr << "Dārzs: digger "
+                  << (m_digger.mounted () ? "mounted" : "parked") << ", scoop "
+                  << scalar_value (arm.load / Watering::litre) << " L, poured "
+                  << scalar_value (arm.tipped / Watering::litre) << " L\n";
+      if (water.supply_open || water.carrying () || water.serial)
+        std::cerr << "Dārzs: " << game::irrigation::hint (water) << ", landed "
+                  << scalar_value (m_person.watering ().landed /
+                                   Watering::litre)
+                  << " L, on beds "
+                  << scalar_value (m_person.watering ().in_beds /
+                                   Watering::litre)
+                  << " L\n";
+      if (!m_options.video.empty ())
+        m_video.finish ();
+      if (m_soundtrack)
+        m_soundtrack->finish ();
+      platform::request_quit ();
+    }
+  }
+
+  bool Garden::automated () const {
+    return !m_options.capture.empty () || !m_options.video.empty ();
+  }
+
+  Visibility Garden::camera_visibility () const {
+    auto visible = m_view.visibility;
+    visible.foliage = false;
+    visible.open_store = m_view.on_foot () && m_person.at_store ();
+    visible.lift_roofs = m_view.cutaway;
+    return visible;
+  }
+
+  Frame Garden::camera () const {
+    auto frame = m_view.frame (m_site, m_w, m_h);
+    const auto visible = camera_visibility ();
+    if (m_view.mode == Mode::garden && visible.open_store) {
+      // The hose rack sits against the side wall. Lift the view
+      // through the open roof as the gardener crosses the threshold.
+      // Keep the player's heading and a clear view through the doors.
+      const auto room = game::yard::room (m_site.yard, game::yard::store);
+      const auto p = room.local (m_person.feet (), {});
+      const auto x = meters_value (x_of (p));
+      const auto z = meters_value (z_of (p));
+      const auto along = -dot (frame.right, direction_value (room.forward));
+      const auto doorway =
+        smoothstep (.86f, .97f, along) * smoothstep (1.3f, 2.4f, x);
+      const auto lift = (1.f - smoothstep (3.15f, 4.68f, std::abs (x))) *
+                        (1.f - smoothstep (1.12f, 1.9f, std::abs (z))) *
+                        (1.f - doorway);
+      auto view = m_view;
+      const auto boom = std::max (4.f * u::m, .70f * view.distance);
+      view.distance += (boom - view.distance) * lift;
+      view.pitch += (std::min (view.pitch, -76.f * u::deg) - view.pitch) * lift;
+      frame = view.frame (m_site, m_w, m_h);
+      // Keep the coil and the gardener together above the controls.
+      const auto centre = m_site.on_ground (m_view.target, 1.1f * u::m);
+      const auto offset = (centre - frame.focus) * (.47f * lift);
+      frame.eye = moved (frame.eye, offset);
+      frame.focus = moved (frame.focus, offset);
+    }
+    if (m_view.on_foot ()) {
+      auto offset = displacement ({},
+                                  m_person.ground ().height (m_view.target) -
+                                    m_site.level (m_view.target),
+                                  {});
+      frame.eye = moved (frame.eye, offset);
+      frame.focus = moved (frame.focus, offset);
+    }
+    if (m_view.mode == Mode::garden) {
+      const auto origin =
+        at_height (m_view.target,
+                   m_person.ground ().height (m_view.target) + 1.18f * u::m);
+      auto ray = direction_of (frame.eye - origin);
+      Hit wall = m_world.first (origin, ray, visible);
+      if (wall.kind != Block::clear && wall.kind != Block::night &&
+          wall.distance < (frame.eye - origin).magnitude () + .13f * u::m) {
+        // Don't snap the camera to the upper door frame as we pass.
+        if (visible.open_store && wall.kind == Block::structure) {
+          const auto room = game::yard::room (m_site.yard, game::yard::store);
+          const auto p =
+            room.local (moved (origin, along (ray, wall.distance)), {});
+          if (abs (x_of (p) - 2.68f * u::m) < .45f * u::m &&
+              abs (z_of (p)) < 1.25f * u::m && y_of (p) > 2.12f * u::m)
+            return frame;
+        }
+        auto reach = std::max (.25f * u::m, wall.distance - .18f * u::m);
+        frame.eye = moved (origin, along (ray, reach));
+      }
+    }
+    return m_digger.camera (frame);
+  }
+
+  void Garden::say (std::string message) {
+    m_inspect.message = std::move (message);
+    m_inspect.until = m_view.elapsed + 3.f * u::s;
+  }
+
+  void Garden::clock (hours_t h) {
+    auto shifted = std::fmod (h.numerical_value_in (si::hour) + 24.f, 24.f);
+    m_view.hour = shifted * si::hour;
+  }
+
+  void Garden::routes (render::Renderer& r) {
+    if (m_layout_dirty && !m_anchor) {
+      if (m_view.visibility.proposed)
+        m_access.layout (m_site, m_plan);
+      else
+        m_access.layout (m_site, {});
+      m_layout_dirty = false;
+      m_origin_dirty = true;
+    }
+    if (m_origin_dirty) {
+      m_access.measure (m_view.departure.point (m_site));
+      m_scene.access (r, m_site, m_access);
+      m_origin_dirty = false;
+    }
+    m_inspect.source = m_access.start ();
+    m_inspect.trip.reset ();
+    if (!m_inspect.at || !m_site.contains (*m_inspect.at) || m_anchor)
+      return;
+    auto at = *m_inspect.at;
+    std::optional<Plant> measured;
+    const Plant* item = nullptr;
+    if (m_view.visibility.proposed)
+      if (auto i = m_plan.find (at))
+        item = &m_plan.items[*i];
+    if (!item)
+      if (auto bed = m_world.bed_at (at)) {
+        measured = Plant::measured (m_site, *bed);
+        item = &*measured;
+      }
+    m_inspect.trip = m_access.to (at, item);
+  }
+
+  void Garden::invalidate () {
+    m_inspect.light.reset ();
+    m_map.reset ();
+    m_scene.clear_heat ();
+    m_cancel.request_stop ();
+    m_due = m_view.elapsed + .10f * u::s;
+  }
+
+  void Garden::study (render::Renderer& r) {
+    if (m_job.valid () && m_job.wait_for (std::chrono::seconds (0)) ==
+                            std::future_status::ready) {
+      auto result = m_job.get ();
+      if (!m_cancel.stop_requested ()) {
+        m_map = std::move (result);
+        m_scene.heat (r, m_site, *m_map);
+      }
+    }
+    if (!m_map && !m_job.valid () && (m_view.layer == Layer::sun || m_export) &&
+        m_view.elapsed >= m_due) {
+      m_cancel = {};
+      std::optional<Shade> reference;
+      if (m_view.difference)
+        reference = *light_reference ();
+      m_job = std::async (std::launch::async,
+                          [this,
+                           token = m_cancel.get_token (),
+                           v = m_view.visibility,
+                           d = m_view.day,
+                           plan = m_proposals,
+                           before = std::move (reference)] {
+                            return sample_day (m_site,
+                                               m_world,
+                                               d,
+                                               v,
+                                               .5f * u::m,
+                                               &plan,
+                                               token,
+                                               before ? &*before : nullptr);
+                          });
+    }
+    if (m_map && m_export) {
+      m_export = false;
+      try {
+        auto file = m_map->save (m_site,
+                                 m_site.directory.parent_path () / "exports",
+                                 m_view.visibility.proposed ? m_layouts.title ()
+                                                            : "Survey",
+                                 m_other ? m_layouts.other_title () : "Survey");
+        say ("Saved " + file.filename ().string ());
+      } catch (const std::exception& e) {
+        say ("Export failed");
+        std::cerr << e.what () << '\n';
+      }
+    }
+  }
+
+  void Garden::compare_light () {
+    m_other.reset ();
+    if (auto other = m_layouts.comparison (m_site))
+      m_other = other->shadows (m_site);
+  }
+
+  void Garden::save (bool geometry) {
+    try {
+      m_layouts.save (m_site, m_plan);
+      say ("Plan saved");
+    } catch (const std::exception& e) {
+      say ("Save failed. Use Layouts to save a copy.");
+      std::cerr << e.what () << '\n';
+    }
+    if (geometry) {
+      m_changed = true;
+      invalidate ();
+    }
+  }
+}
