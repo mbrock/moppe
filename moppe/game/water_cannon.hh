@@ -1,16 +1,19 @@
 #ifndef MOPPE_GAME_WATER_CANNON_HH
 #define MOPPE_GAME_WATER_CANNON_HH
 
-#include <moppe/game/fire_truck_render.hh>
+#include <moppe/game/nozzle.hh>
 #include <moppe/game/water_spray.hh>
-#include <moppe/game/wildfire.hh>
-#include <moppe/game/world_ground.hh>
 #include <moppe/gfx/math.hh>
 
 #include <cstdint>
 #include <vector>
 
 namespace moppe::game {
+  class WildfireSystem;
+  struct CarPose;
+  struct FireTruckEquip;
+  struct WorldGround;
+
   // One ballistic packet in the high-pressure water jet.
   struct WaterPacket {
     position_t position {};
@@ -24,6 +27,11 @@ namespace moppe::game {
 
   // Emission parameters for a water nozzle (roof monitor or handheld hose).
   struct WaterSource {
+    static WaterSource
+    monitor (const CarPose&, const FireTruckEquip&, velocity_t carrier);
+    static WaterSource
+    handheld (const NozzlePose&, bool spraying, velocity_t carrier);
+
     bool spraying = false;
     NozzlePose nozzle {};
     velocity_t carrier_velocity {};
@@ -33,7 +41,7 @@ namespace moppe::game {
 
   // High-pressure fire-truck roof water cannon: smooth turret tracking,
   // ballistic water stream with air drag, ground/tree impact splashes, fire
-  // extinguishment, and layered jet/mist/droplet rendering.
+  // extinguishment and lingering steam.
   class WaterCannon {
   public:
     static constexpr speed_t muzzle_speed = 38.0f * (u::m / u::s);

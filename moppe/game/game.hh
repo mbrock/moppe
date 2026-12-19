@@ -24,7 +24,6 @@
 #include <moppe/game/demo_pilot.hh>
 #include <moppe/game/fingerposts.hh>
 #include <moppe/game/fire_hose.hh>
-#include <moppe/game/fire_truck_render.hh>
 #include <moppe/game/forest.hh>
 #include <moppe/game/frame_capture.hh>
 #include <moppe/game/garments.hh>

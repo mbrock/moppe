@@ -5,7 +5,7 @@
 #include <moppe/game/caddy_render.hh>
 #include <moppe/game/companionship.hh>
 #include <moppe/game/figure.hh>
-#include <moppe/game/fire_truck_render.hh>
+#include <moppe/game/fire_truck.hh>
 #include <moppe/game/fishing.hh>
 #include <moppe/game/fleet_render.hh>
 #include <moppe/game/frame_view.hh>
@@ -933,24 +933,24 @@ namespace moppe::game {
               : walker_hose_grip (*theirs.walker,
                                   sim_time,
                                   { &ground.surface (), &ground.trunks });
-          const position_t tail = fire_nozzle_tail (grip, hose_pose.aim);
-          peer.fire_hose.step (
-            fx_dt, reel_pos, tail, hose_pose.aim, hose_pose.spraying, ground);
-          water_source.spraying = hose_pose.spraying;
-          water_source.nozzle = fire_nozzle_tip (grip, hose_pose.aim);
-          water_source.carrier_velocity =
-            pogo_hose ? velocity (Vec3 ()) : theirs.walker->velocity;
-          water_source.muzzle_speed = WaterCannon::hose_muzzle_speed;
-          water_source.stream_scale = 0.72f * scale_factor[one];
+          const auto nozzle = hand_nozzle (grip, hose_pose.aim);
+          peer.fire_hose.step (fx_dt,
+                               reel_pos,
+                               nozzle.tail,
+                               hose_pose.aim,
+                               hose_pose.spraying,
+                               ground);
+          // A remote pogo pose carries no linear velocity.
+          const velocity_t carrier =
+            pogo_hose ? velocity_t {} : theirs.walker->velocity;
+          water_source =
+            WaterSource::handheld (nozzle.tip, hose_pose.spraying, carrier);
         } else {
           peer.fire_hose.clear ();
-          water_source.spraying = theirs.equip.fire_truck.spraying;
-          if (water_source.spraying)
-            water_source.nozzle = fire_truck_nozzle_pose (
-              theirs.fleet.fire_truck, theirs.equip.fire_truck);
-          water_source.carrier_velocity = theirs.fleet.fire_truck.velocity;
-          water_source.muzzle_speed = WaterCannon::muzzle_speed;
-          water_source.stream_scale = 1.0f * scale_factor[one];
+          water_source =
+            WaterSource::monitor (theirs.fleet.fire_truck,
+                                  theirs.equip.fire_truck,
+                                  theirs.fleet.fire_truck.velocity);
         }
         peer.water_cannon.step (
           fx_dt, sim_time, water_source, ground, *wildfire);

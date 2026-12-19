@@ -3,8 +3,8 @@
 #include <moppe/game/avatar.hh>
 #include <moppe/game/blob_shadow.hh>
 #include <moppe/game/figure.hh>
-#include <moppe/game/fire_hose.hh>
 #include <moppe/game/fishing.hh>
+#include <moppe/game/rescue_equipment_render.hh>
 #include <moppe/gfx/signal.hh>
 
 #include <algorithm>

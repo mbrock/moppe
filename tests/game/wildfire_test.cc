@@ -5,11 +5,12 @@
 #include <moppe/game/equipment_step.hh>
 #include <moppe/game/fingerposts.hh>
 #include <moppe/game/fire_hose.hh>
-#include <moppe/game/fire_truck_render.hh>
+#include <moppe/game/fire_truck.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/heli_bucket.hh>
 #include <moppe/game/pogo_render.hh>
+#include <moppe/game/rescue_equipment_render.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/game/walker_render.hh>
 #include <moppe/game/water_cannon.hh>
@@ -119,6 +120,37 @@ namespace {
   };
 }
 
+MOPPE_TEST (fire_nozzle_coupling_and_stream_share_the_drawn_barrel) {
+  const auto grip = position (Vec3 (10, 4, 9));
+  const auto carrier = velocity (Vec3 (2, 1, 0));
+  for (const auto& aim : { unit_direction (Vec3 (0, 0, 1)),
+                           unit_direction (Vec3 (0, 1, 0)),
+                           unit_direction (Vec3 (0, -1, 0)),
+                           direction_of (displacement (Vec3 (8, -3, 5))) }) {
+    const auto nozzle = hand_nozzle (grip, aim);
+    const auto source = WaterSource::handheld (nozzle.tip, true, carrier);
+    MOPPE_CHECK (source.spraying && source.carrier_velocity == carrier);
+    MOPPE_CHECK (source.muzzle_speed == WaterCannon::hose_muzzle_speed);
+    MOPPE_CHECK (direction_value (nozzle.up)[1] >= 0);
+    const displacement_t barrel = source.nozzle.origin - nozzle.tail;
+    MOPPE_CHECK ((barrel - along (aim, .5f * u::m)).magnitude () <
+                 .00001f * u::m);
+    render::DrawList mesh;
+    draw_fire_nozzle (mesh, grip, aim, true);
+    // The coupling surrounds the attachment and projects 4 cm behind it.
+    const auto inlet = nozzle.tail - as_move (along (aim, .04f * u::m));
+    bool at_tip = false, at_inlet = false;
+    for (const auto& v : mesh.vertices ()) {
+      const auto p = position (Vec3 (v.px, v.py, v.pz));
+      at_tip |= (p - source.nozzle.origin).magnitude () < .00001f * u::m;
+      at_inlet |= (p - inlet).magnitude () < .00001f * u::m;
+      MOPPE_CHECK (std::isfinite (v.nx) && std::isfinite (v.ny) &&
+                   std::isfinite (v.nz));
+    }
+    MOPPE_CHECK (at_tip && at_inlet);
+  }
+}
+
 MOPPE_TEST (fire_truck_nozzle_tracks_aim_and_clamps_pitch) {
   CarPose truck;
   truck.position = position (Vec3 (100.0f, 80.5f, 100.0f));
@@ -135,6 +167,11 @@ MOPPE_TEST (fire_truck_nozzle_tracks_aim_and_clamps_pitch) {
   const NozzlePose nozzle = fire_truck_nozzle_pose (truck, equip);
   MOPPE_CHECK (position_value (nozzle.origin)[1] > 82.8f);
   MOPPE_CHECK (direction_value (nozzle.direction)[1] > 0.5f);
+  equip.spraying = true;
+  const auto jet = WaterSource::monitor (truck, equip, {});
+  MOPPE_CHECK (jet.spraying && jet.nozzle.origin == nozzle.origin);
+  MOPPE_CHECK (jet.nozzle.direction == nozzle.direction);
+  MOPPE_CHECK (jet.muzzle_speed == WaterCannon::muzzle_speed);
 }
 
 MOPPE_TEST (
@@ -264,6 +301,11 @@ MOPPE_TEST (fire_hose_unspools_and_rests_on_terrain) {
                  .magnitude () < 1e-3f * u::m);
   for (const position_t& node : hose.nodes ())
     MOPPE_CHECK (position_value (node)[1] >= 80.0f + 0.03f);
+  const auto parked = hose.nodes ();
+  render::DrawList mesh;
+  draw_fire_hose (mesh, hose, true);
+  MOPPE_CHECK (!mesh.vertices ().empty ());
+  MOPPE_CHECK (parked == hose.nodes ());
 }
 
 MOPPE_TEST (fire_hose_works_on_foot_and_persists_onto_pogo_stick) {
@@ -355,7 +397,7 @@ MOPPE_TEST (handheld_fire_hose_puts_out_fire_while_bouncing_on_pogo) {
     const position_t grip = pogo_hose_grip (pogo, sim_t);
     WaterSource src;
     src.spraying = true;
-    src.nozzle = fire_nozzle_tip (grip, aim);
+    src.nozzle = hand_nozzle (grip, aim).tip;
     src.muzzle_speed = WaterCannon::hose_muzzle_speed;
     src.stream_scale = 0.72f * scale_factor[one];
     cannon.step ((1.0f / 30.0f) * u::s, sim_t, src, ground, fire);
@@ -455,6 +497,15 @@ MOPPE_TEST (helicopter_bucket_fetches_water_from_lake_and_adds_weight) {
   }
   MOPPE_CHECK (saw_scooping);
   MOPPE_CHECK (bucket.fill () > 0.95f * proportion[one]);
+  const auto pose = bucket.pose ();
+  MOPPE_CHECK (pose.fill == bucket.fill ());
+  MOPPE_CHECK (pose.centre == bucket.position_of_bucket ());
+  render::DrawList mesh;
+  draw_heli_bucket (mesh, pose);
+  MOPPE_CHECK (!mesh.vertices ().empty ());
+  for (const auto& v : mesh.vertices ())
+    MOPPE_CHECK (std::isfinite (v.px) && std::isfinite (v.py) &&
+                 std::isfinite (v.pz));
   MOPPE_CHECK (!bucket.splashes ().empty ());
 
   // Lift out of the lake: full bucket pulls far harder on the helicopter hook.

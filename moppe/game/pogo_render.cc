@@ -2,7 +2,7 @@
 
 #include <moppe/game/avatar.hh>
 #include <moppe/game/figure.hh>
-#include <moppe/game/fire_hose.hh>
+#include <moppe/game/rescue_equipment_render.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/mov/pogo.hh>
 

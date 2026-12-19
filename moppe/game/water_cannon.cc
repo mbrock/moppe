@@ -1,6 +1,10 @@
 #include <moppe/game/water_cannon.hh>
 
+#include <moppe/game/fire_truck.hh>
 #include <moppe/game/random.hh>
+#include <moppe/game/vehicle_equip.hh>
+#include <moppe/game/wildfire.hh>
+#include <moppe/game/world_ground.hh>
 #include <moppe/spatial/finite.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
@@ -17,6 +21,26 @@ namespace moppe::game {
 
       using spatial::moved;
     }
+  }
+
+  WaterSource WaterSource::monitor (const CarPose& truck,
+                                    const FireTruckEquip& equip,
+                                    velocity_t carrier) {
+    return { .spraying = equip.spraying,
+             .nozzle = equip.spraying ? fire_truck_nozzle_pose (truck, equip)
+                                      : NozzlePose {},
+             .carrier_velocity = carrier,
+             .muzzle_speed = WaterCannon::muzzle_speed };
+  }
+
+  WaterSource WaterSource::handheld (const NozzlePose& tip,
+                                     bool spraying,
+                                     velocity_t carrier) {
+    return { .spraying = spraying,
+             .nozzle = tip,
+             .carrier_velocity = carrier,
+             .muzzle_speed = WaterCannon::hose_muzzle_speed,
+             .stream_scale = .72f * scale_factor[one] };
   }
 
   void WaterCannon::aim (FireTruckEquip& equip,
@@ -136,13 +160,8 @@ namespace moppe::game {
                           const FireTruckEquip& equip,
                           const WorldGround& ground,
                           WildfireSystem& wildfire) {
-    WaterSource source;
-    source.spraying = equip.spraying;
-    if (equip.spraying)
-      source.nozzle = fire_truck_nozzle_pose (truck_pose, equip);
-    source.carrier_velocity = truck_velocity;
-    source.muzzle_speed = muzzle_speed;
-    source.stream_scale = 1.0f * scale_factor[one];
+    const auto source =
+      WaterSource::monitor (truck_pose, equip, truck_velocity);
     step (dt, time, source, ground, wildfire);
   }
 

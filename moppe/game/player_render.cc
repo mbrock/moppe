@@ -11,6 +11,7 @@
 #include <moppe/game/pogo_render.hh>
 #include <moppe/game/police_car_render.hh>
 #include <moppe/game/rally_car_render.hh>
+#include <moppe/game/rescue_equipment_render.hh>
 #include <moppe/game/sauna_performance.hh>
 #include <moppe/game/sauna_seat.hh>
 #include <moppe/game/special_vehicles_render.hh>
@@ -275,12 +276,15 @@ namespace moppe::game {
 
     if (player.sling)
       render_sling (dl, *player.sling);
-    if (player.heli_bucket && player.heli_bucket->active ())
-      player.heli_bucket->draw_solid (dl, &blob, &surface);
+    if (player.heli_bucket && player.heli_bucket->active ()) {
+      const auto bucket = player.heli_bucket->pose ();
+      blob.draw (dl, surface, bucket.centre, 1.35f * u::m);
+      draw_heli_bucket (dl, bucket);
+    }
     if (player.timber)
       render_harvester_timber (dl, *player.timber);
     if (player.fire_hose && player.fire_hose->active ())
-      player.fire_hose->draw (dl, player.fire_hose_spraying);
+      draw_fire_hose (dl, *player.fire_hose, player.fire_hose_spraying);
 
     const auto& rest = player.rest;
     if (rest.hung &&

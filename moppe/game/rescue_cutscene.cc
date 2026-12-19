@@ -1,6 +1,6 @@
 #include <moppe/game/rescue_cutscene.hh>
 
-#include <moppe/game/fire_truck_render.hh>
+#include <moppe/game/fire_truck.hh>
 #include <moppe/game/game_session_internal.hh>
 #include <moppe/game/harvester_render.hh>
 #include <moppe/gfx/signal.hh>

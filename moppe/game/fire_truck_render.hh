@@ -10,18 +10,6 @@
 #include <cstdint>
 
 namespace moppe::game {
-  // World-space nozzle tip and firing direction for the roof water monitor.
-  struct NozzlePose {
-    position_t origin {};
-    direction_t direction = unit_direction (Vec3 (0, 0, 1));
-  };
-
-  NozzlePose fire_truck_nozzle_pose (const CarPose& pose,
-                                     const FireTruckEquip& equip);
-
-  // World-space anchor of the rear booster hose reel on the pump panel.
-  position_t fire_truck_hose_reel_position (const CarPose& pose);
-
   void render_fire_truck (const FleetScene& scene,
                           const CarPose& pose,
                           const Riders& who,

@@ -1,6 +1,6 @@
 #include <moppe/game/equipment_step.hh>
 
-#include <moppe/game/fire_truck_render.hh>
+#include <moppe/game/fire_truck.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/harvester_render.hh>
 #include <moppe/game/ice_cream_truck_model.hh>
@@ -172,9 +172,9 @@ namespace moppe::game {
               wp, total_time, { &ground.surface (), &ground.trunks });
             carrier_vel = session.walker ().velocity ();
           }
-          const position_t tail = fire_nozzle_tail (grip, aim);
+          const auto nozzle = hand_nozzle (grip, aim);
           systems.fire_hose.step (
-            dt, reel_pos, tail, aim, state.m_fire_hose_spraying, ground);
+            dt, reel_pos, nozzle.tail, aim, state.m_fire_hose_spraying, ground);
 
           // Pressurized water-jet recoil while airborne on the pogo stick.
           if (on_pogo && state.m_fire_hose_spraying &&
@@ -183,11 +183,8 @@ namespace moppe::game {
               velocity (-direction_value (aim) * (2.6f * seconds_value (dt))));
           }
 
-          water_source.spraying = state.m_fire_hose_spraying;
-          water_source.nozzle = fire_nozzle_tip (grip, aim);
-          water_source.carrier_velocity = carrier_vel;
-          water_source.muzzle_speed = WaterCannon::hose_muzzle_speed;
-          water_source.stream_scale = 0.72f * scale_factor[one];
+          water_source = WaterSource::handheld (
+            nozzle.tip, state.m_fire_hose_spraying, carrier_vel);
         }
         truck_equip.spraying = false;
         return water_source;
@@ -276,13 +273,8 @@ namespace moppe::game {
       } else {
         truck_equip.spraying = false;
       }
-      water_source.spraying = truck_equip.spraying;
-      if (water_source.spraying)
-        water_source.nozzle = fire_truck_nozzle_pose (truck_pose, truck_equip);
-      water_source.carrier_velocity = session.fire_truck ().velocity ();
-      water_source.muzzle_speed = WaterCannon::muzzle_speed;
-      water_source.stream_scale = 1.0f * scale_factor[one];
-      return water_source;
+      return WaterSource::monitor (
+        truck_pose, truck_equip, session.fire_truck ().velocity ());
     }
 
     void step_harvester (GameSession& session,

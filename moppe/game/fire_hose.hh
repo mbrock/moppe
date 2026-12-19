@@ -1,15 +1,14 @@
 #ifndef MOPPE_GAME_FIRE_HOSE_HH
 #define MOPPE_GAME_FIRE_HOSE_HH
 
-#include <moppe/game/fire_truck_render.hh>
-#include <moppe/game/world_ground.hh>
-#include <moppe/gfx/math.hh>
-#include <moppe/render/draw.hh>
+#include <moppe/game/nozzle.hh>
 
 #include <array>
 #include <cstddef>
 
 namespace moppe::game {
+  struct WorldGround;
+
   // Flexible forestry fire hose unwound from the fire truck's rear booster
   // reel to a handheld pistol-grip branchpipe nozzle. Simulates a ground-
   // resting Verlet chain that spools out as the firefighter walks or bounces
@@ -45,9 +44,6 @@ namespace moppe::game {
                bool spraying,
                const WorldGround& ground);
 
-    // Draws the hi-vis yellow forestry hose and its brass Storz couplings.
-    void draw (render::DrawList& dl, bool spraying) const;
-
     const std::array<position_t, node_count>& nodes () const noexcept {
       return m_nodes;
     }
@@ -63,17 +59,14 @@ namespace moppe::game {
     std::array<position_t, node_count> m_prev {};
   };
 
-  // World-space nozzle tip and hose-tail attachment points for a nozzle held
-  // at `grip` pointing along `aim`.
-  NozzlePose fire_nozzle_tip (const position_t& grip, const direction_t& aim);
-  position_t fire_nozzle_tail (const position_t& grip, const direction_t& aim);
-
-  // Draws the handheld pistol-grip fire nozzle held at `grip`, pointing along
-  // `aim` (with its shut-off bail handle lifted open when `spraying`).
-  void draw_fire_nozzle (render::DrawList& dl,
-                         const position_t& grip,
-                         const direction_t& aim,
-                         bool spraying);
+  // One rigid assembly. The hose follows the tail and water leaves the
+  // tip, including when a peer points their nozzle straight up.
+  struct HandNozzle {
+    position_t axis, tail;
+    direction_t right, up;
+    NozzlePose tip;
+  };
+  HandNozzle hand_nozzle (const position_t& grip, const direction_t& aim);
 }
 
 #endif

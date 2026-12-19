@@ -1,20 +1,26 @@
 #ifndef MOPPE_GAME_HELI_BUCKET_HH
 #define MOPPE_GAME_HELI_BUCKET_HH
 
-#include <moppe/game/blob_shadow.hh>
 #include <moppe/game/water_spray.hh>
-#include <moppe/game/wildfire.hh>
-#include <moppe/game/world_ground.hh>
 #include <moppe/gfx/math.hh>
-#include <moppe/map/surface.hh>
-#include <moppe/render/draw.hh>
-#include <moppe/render/renderer.hh>
 
-#include <array>
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
 namespace moppe::game {
+  class WildfireSystem;
+  struct WorldGround;
+
+  struct BucketPose {
+    position_t hook, ring, centre;
+    direction_t up;
+    meters_t line;
+    proportion_t fill;
+    bool dumping;
+  };
+
   // One heavy falling parcel in the helicopter's aerial water drop curtain.
   struct BucketWaterDrop {
     position_t position {};
@@ -97,11 +103,10 @@ namespace moppe::game {
                          const WorldGround& ground,
                          WildfireSystem& wildfire);
 
-    // Draws the steel sling cable, 6-line spreader bridle, rescue-orange
-    // Bambi bucket, bottom dump sock, and shimmering water inside the rim.
-    void draw_solid (render::DrawList& dl,
-                     BlobShadow* blob,
-                     const map::SurfaceGeometry* surface) const;
+    BucketPose pose () const noexcept {
+      return { m_hook_pos, m_ring_pos, m_bucket_pos, m_bucket_up,
+               m_line_out, m_fill,     m_dumping };
+    }
 
     bool active () const noexcept {
       return m_active;

@@ -1,6 +1,7 @@
 #include <moppe/game/fire_truck_render.hh>
 
 #include <moppe/game/car_render.hh>
+#include <moppe/game/fire_truck.hh>
 #include <moppe/game/fire_truck_model.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/sprite_geometry.hh>
@@ -10,63 +11,11 @@
 #include <cmath>
 
 namespace moppe::game {
-  namespace {
-    namespace fire_truck_parts {
-      Mat4 truck_frame (const CarPose& pose) {
-        return model_mesh::body_frame (pose.position, pose.forward, pose.up) *
-               Mat4::scaling (Vec3 (1.0f, 1.0f, 1.0f) *
-                              pose.scale.numerical_value_in (one));
-      }
-
-      Mat4 cannon_turret_frame (const CarPose& pose,
-                                const FireTruckEquip& equip) {
-        namespace m = fire_truck_model;
-        return truck_frame (pose) * Mat4::translation (m::cannon_base) *
-               Mat4::rotation (-equip.cannon_yaw, Vec3 (0.0f, 1.0f, 0.0f));
-      }
-
-      Mat4 cannon_barrel_frame (const CarPose& pose,
-                                const FireTruckEquip& equip) {
-        namespace m = fire_truck_model;
-        const radians_t pitch =
-          equip.cannon_pitch.numerical_value_in (u::rad) * u::rad;
-        return cannon_turret_frame (pose, equip) *
-               Mat4::translation (m::barrel_pivot - m::cannon_base) *
-               Mat4::rotation (-pitch, Vec3 (1.0f, 0.0f, 0.0f));
-      }
-
-      using mesh_primitives::emit_halo;
-    }
-  }
-
-  NozzlePose fire_truck_nozzle_pose (const CarPose& pose,
-                                     const FireTruckEquip& equip) {
-    using namespace fire_truck_parts;
-    namespace m = fire_truck_model;
-    const Mat4 barrel = cannon_barrel_frame (pose, equip);
-    const displacement_t tip_local =
-      displacement (m::nozzle_tip - m::barrel_pivot);
-    const position_t origin =
-      position (barrel.transform_point (displacement_value (tip_local)));
-    const direction_t dir = unit_direction (
-      normalized (barrel.transform_vector (Vec3 (0.0f, 0.0f, 1.0f))));
-    return { .origin = origin, .direction = dir };
-  }
-
-  position_t fire_truck_hose_reel_position (const CarPose& pose) {
-    using namespace fire_truck_parts;
-    // Matches the red booster hose reel on the rear pump panel
-    // (tools/figure/fire_truck.py: reel_c = (0.46, 1.44, -3.23)).
-    const Mat4 frame = truck_frame (pose);
-    return position (frame.transform_point (Vec3 (0.46f, 1.44f, -3.23f)));
-  }
-
   void render_fire_truck (const FleetScene& scene,
                           const CarPose& pose,
                           const Riders& who,
                           const FireTruckEquip& equip,
                           std::uint64_t base) {
-    using namespace fire_truck_parts;
     namespace m = fire_truck_model;
     render::Renderer& r = scene.r;
     static const CarModel model {
@@ -123,8 +72,9 @@ namespace moppe::game {
     };
     render_car (r, scene.dl, pose, riders, base, model, meshes.car);
 
-    r.draw_mesh (*meshes.turret, cannon_turret_frame (pose, equip), base + 20);
-    r.draw_mesh (*meshes.barrel, cannon_barrel_frame (pose, equip), base + 21);
+    const auto cannon = cannon_frames (pose, equip);
+    r.draw_mesh (*meshes.turret, cannon.turret, base + 20);
+    r.draw_mesh (*meshes.barrel, cannon.barrel, base + 21);
   }
 
   void render_fire_truck_beacons (render::Renderer& renderer,
@@ -133,7 +83,6 @@ namespace moppe::game {
                                   const position_t& camera,
                                   seconds_t time,
                                   std::uint64_t motion_id) {
-    using namespace fire_truck_parts;
     namespace m = fire_truck_model;
     if (!equip.lights_on)
       return;
@@ -164,9 +113,9 @@ namespace moppe::game {
                               size.numerical_value_in (one) * u::m;
       const meters_t bloom_r = (0.75f + 0.80f * k.numerical_value_in (one)) *
                                size.numerical_value_in (one) * u::m;
-      emit_halo (
+      mesh_primitives::emit_halo (
         dl, camera, at, core_r, DisplayColor (0.72f, 0.92f, 1.0f), 0.82f * k);
-      emit_halo (
+      mesh_primitives::emit_halo (
         dl, camera, at, bloom_r, DisplayColor (0.10f, 0.42f, 1.0f), 0.32f * k);
     };
 
