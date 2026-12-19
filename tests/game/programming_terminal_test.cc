@@ -348,3 +348,19 @@ MOPPE_TEST (computer_snake_game_and_draw_all_tabs) {
     MOPPE_CHECK (!dl.empty ());
   }
 }
+
+MOPPE_TEST (computer_shell_edits_multibyte_names_at_the_input_limit) {
+  using namespace programming_terminal_test_parts;
+  ProgrammingTerminal term;
+  const auto ctx = sample_terminal_context ();
+  term.open_view (ProgrammingTerminal::Tab::shell, ctx);
+  term.text_input ("message Dā");
+  term.handle_key (platform::Key::Backspace, true, ctx);
+  MOPPE_CHECK (term.shell_input () == "message D");
+  auto fill = term.max_input_bytes - term.shell_input ().size () - 1;
+  term.text_input (std::string (fill, 'a').c_str ());
+  term.text_input ("ā");
+  MOPPE_CHECK (term.shell_input ().size () == term.max_input_bytes - 1);
+  term.text_input ("s");
+  MOPPE_CHECK (term.shell_input ().ends_with ("as"));
+}

@@ -3,41 +3,20 @@
 
 namespace moppe::garden::panel {
   namespace {
-    std::string fit (Paper& p, std::string text, float width, float size) {
-      auto fits = [&] (const std::string& value) {
-        return p.bold.measure (value, TextStyle { .size = size }) <= width;
-      };
-      if (fits (text))
-        return text;
-      while (!text.empty () && !fits (text + "...")) {
-        auto i = text.size () - 1;
-        while (i && (static_cast<unsigned char> (text[i]) & 192) == 128)
-          --i;
-        text.resize (i);
-      }
-      return text + "...";
-    }
-
     // Every thumbnail uses the same north-up extent and the actual parcel.
     void
     thumbnail (Paper& p, const Survey& s, const Plan& plan, float x, float y) {
       p.box (x, y, 77, 119, pine, 8);
       if (s.parcel.empty ())
         return;
-      const auto ew =
-        std::ranges::minmax (s.parcel, {}, [] (auto q) { return x_of (q); });
-      const auto ns =
-        std::ranges::minmax (s.parcel, {}, [] (auto q) { return z_of (q); });
-      const auto width = x_of (ew.max) - x_of (ew.min);
-      const auto depth = z_of (ns.max) - z_of (ns.min);
-      const float scale = std::min (61 / std::max (.1f, meters_value (width)),
-                                    102 / std::max (.1f, meters_value (depth)));
+      const auto bounds = s.bounds ();
+      const float scale =
+        std::min (61 / std::max (.1f, meters_value (bounds.width ())),
+                  102 / std::max (.1f, meters_value (bounds.depth ())));
       auto map = [&] (plan_position_t q) {
-        return Vec2 (
-          x + 38.5f +
-            scale * meters_value (x_of (q) - x_of (ew.min) - width * .5f),
-          y + 59.5f +
-            scale * meters_value (z_of (q) - z_of (ns.min) - depth * .5f));
+        const auto d = q - bounds.centre ();
+        return Vec2 (x + 38.5f + scale * meters_value (x_of (d)),
+                     y + 59.5f + scale * meters_value (z_of (d)));
       };
       auto last = map (s.parcel.back ());
       for (auto v : s.parcel) {

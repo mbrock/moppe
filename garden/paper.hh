@@ -158,6 +158,11 @@ namespace moppe::garden::panel {
     }
   };
 
+  inline std::string
+  fit (Paper& p, std::string_view text, float width, float size) {
+    return p.bold.ellipsize (text, TextStyle { .size = size }, width * u::pt);
+  }
+
   void water_map (Paper&,
                   const Survey&,
                   const Frame&,

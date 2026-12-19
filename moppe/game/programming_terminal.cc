@@ -1,5 +1,6 @@
 #include <moppe/game/phone.hh>
 #include <moppe/game/programming_terminal.hh>
+#include <moppe/utf8.hh>
 
 #include <moppe/gfx/signal.hh>
 #include <moppe/terrain/torus.hh>
@@ -1201,14 +1202,7 @@ namespace moppe::game {
   void ProgrammingTerminal::text_input (const char* utf8) {
     if (!m_open || m_tab != Tab::shell || !utf8)
       return;
-    for (const unsigned char* p = reinterpret_cast<const unsigned char*> (utf8);
-         *p != 0;
-         ++p) {
-      if (*p < 0x20 || *p == 0x7f)
-        continue;
-      if (m_shell_input.size () < max_input_bytes)
-        m_shell_input.push_back (static_cast<char> (*p));
-    }
+    utf8::append_line (m_shell_input, utf8, max_input_bytes);
   }
 
   TerminalAction ProgrammingTerminal::handle_key (platform::Key k,
@@ -1325,8 +1319,7 @@ namespace moppe::game {
 
     if (m_tab == Tab::shell) {
       if (k == Key::Backspace) {
-        if (!m_shell_input.empty ())
-          m_shell_input.pop_back ();
+        utf8::pop (m_shell_input);
       } else if (k == Key::Enter) {
         const std::string line = m_shell_input;
         m_shell_input.clear ();

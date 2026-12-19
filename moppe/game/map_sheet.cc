@@ -5,6 +5,7 @@
 
 #include <moppe/render/renderer.hh>
 #include <moppe/terrain/torus.hh>
+#include <moppe/utf8.hh>
 
 #include <algorithm>
 #include <array>
@@ -854,37 +855,15 @@ namespace moppe::game {
       return key;
     }
 
-    void erase_letter (std::string& s) {
-      if (s.empty ())
-        return;
-      auto i = s.size () - 1;
-      while (i && (s[i] & 0xc0) == 0x80)
-        --i;
-      s.resize (i);
-    }
   }
 
   void MapSheet::Search::append (std::string_view input) {
-    while (!input.empty () && query.size () < 96) {
-      const auto c = static_cast<unsigned char> (input.front ());
-      if (c < 32 || c == 127 || (query.empty () && c == ' ') ||
-          (c & 0xc0) == 0x80) {
-        input.remove_prefix (1);
-        continue;
-      }
-      std::size_t n = 1;
-      while (n < input.size () && (input[n] & 0xc0) == 0x80)
-        ++n;
-      if (query.size () + n > 96)
-        break;
-      query.append (input.substr (0, n));
-      input.remove_prefix (n);
-    }
+    utf8::append_line (query, input, 96, true);
     choice = 0;
   }
 
   void MapSheet::Search::backspace () {
-    erase_letter (query);
+    utf8::pop (query);
     choice = 0;
   }
 
@@ -1434,12 +1413,7 @@ namespace moppe::game {
                               std::string words,
                               const TextStyle& ink,
                               points_t room) {
-        if (line_width (face, words, ink) <= room)
-          return words;
-        const auto limit = room - line_width (face, "…", ink);
-        while (!words.empty () && line_width (face, words, ink) > limit)
-          erase_letter (words);
-        return words.empty () ? std::string {} : words + "…";
+        return face.ellipsize (words, ink, room);
       }
 
       void lookup (
@@ -1464,13 +1438,8 @@ namespace moppe::game {
         const auto prefix = line_width (strong, "Find", field) + 7.f * u::pt;
         write (strong, map_x, first, "Find", field);
         write (font, right, first, number, small_ink, TextAlign::Right);
-        auto input = search.query;
         const auto room = side - n - prefix - 9.f * u::pt;
-        while (!input.empty () && line_width (font, input, field) > room) {
-          input.erase (0, 1);
-          while (!input.empty () && (input.front () & 0xc0) == 0x80)
-            input.erase (0, 1);
-        }
+        const auto input = font.visible_tail (search.query, field, room);
         write (font, map_x + prefix, first, input, field);
         const auto caret =
           map_x + prefix + line_width (font, input, field) + 1.f * u::pt;

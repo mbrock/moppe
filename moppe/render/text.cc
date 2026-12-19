@@ -1,6 +1,7 @@
 #include <moppe/platform/platform.hh>
 #include <moppe/render/renderer.hh>
 #include <moppe/render/text.hh>
+#include <moppe/utf8.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -80,42 +81,11 @@ namespace moppe {
       }
     }
 
-    namespace {
-      char32_t next_utf8 (std::string_view utf8, std::size_t& i) {
-        const unsigned char lead = utf8[i];
-        const int length = lead < 0x80           ? 1
-                           : (lead >> 5) == 0x06 ? 2
-                           : (lead >> 4) == 0x0E ? 3
-                           : (lead >> 3) == 0x1E ? 4
-                                                 : 0;
-        char32_t codepoint = length == 1   ? lead
-                             : length == 2 ? (lead & 0x1F)
-                             : length == 3 ? (lead & 0x0F)
-                                           : (lead & 0x07);
-        bool valid = length > 0 && i + length <= utf8.size ();
-        for (int k = 1; valid && k < length; ++k) {
-          const unsigned char next = utf8[i + k];
-          valid = (next & 0xC0) == 0x80;
-          codepoint = (codepoint << 6) | (next & 0x3F);
-        }
-        if (valid) {
-          const char32_t minimum = length == 1   ? 0x0u
-                                   : length == 2 ? 0x80u
-                                   : length == 3 ? 0x800u
-                                                 : 0x10000u;
-          valid = codepoint >= minimum && codepoint <= 0x10FFFFu &&
-                  (codepoint < 0xD800u || codepoint > 0xDFFFu);
-        }
-        i += valid ? static_cast<std::size_t> (length) : 1u;
-        return valid ? codepoint : U'\uFFFD';
-      }
-    }
-
     std::u32string decode_utf8 (std::string_view utf8) {
       std::u32string out;
       out.reserve (utf8.size ());
       for (std::size_t i = 0; i < utf8.size ();)
-        out.push_back (next_utf8 (utf8, i));
+        out.push_back (utf8::next (utf8, i));
       return out;
     }
 
@@ -247,7 +217,7 @@ namespace moppe {
       float width = 0.0f;
       const Entry* previous = nullptr;
       for (std::size_t i = 0; i < utf8.size ();) {
-        const char32_t codepoint = next_utf8 (utf8, i);
+        const char32_t codepoint = utf8::next (utf8, i);
         const Entry& current = entry (codepoint);
         if (previous)
           width += kerning (*previous, current) * em;
@@ -258,6 +228,60 @@ namespace moppe {
       if (previous)
         width -= style.tracking * style.size;
       return width;
+    }
+
+    std::string Font::ellipsize (std::string_view text,
+                                 const TextStyle& style,
+                                 points_t limit) const {
+      const auto room = points_value (limit);
+      if (measure (text, style) <= room)
+        return std::string (text);
+      const auto dots = measure ("…", style);
+      if (dots > room)
+        return {};
+      const auto& end = entry (U'…');
+      const float em = style.size / m_face.units_per_em ();
+      // Width of the prefix including the tracking before the ellipsis.
+      const Entry* previous = nullptr;
+      float width = 0;
+      std::size_t fit = 0;
+      for (std::size_t i = 0; i < text.size ();) {
+        const auto c = utf8::next (text, i);
+        const auto& glyph = entry (c);
+        if (previous)
+          width += kerning (*previous, glyph) * em;
+        width += pen_advance (glyph, c, style);
+        if (width + kerning (glyph, end) * em + dots > room)
+          break;
+        fit = i;
+        previous = &glyph;
+      }
+      return std::string (text.substr (0, fit)) + "…";
+    }
+
+    std::string_view Font::visible_tail (std::string_view text,
+                                         const TextStyle& style,
+                                         points_t limit) const {
+      if (!std::isfinite (style.size) || style.size <= 0.0f)
+        return text;
+      const float em = style.size / m_face.units_per_em ();
+      float width = -style.tracking * style.size;
+      const Entry* next = nullptr;
+      auto start = text.size ();
+      while (start) {
+        auto i = utf8::boundary (text, start - 1);
+        auto at = i;
+        const auto c = utf8::next (text, at);
+        const auto& glyph = entry (c);
+        if (next)
+          width += kerning (glyph, *next) * em;
+        width += pen_advance (glyph, c, style);
+        if (width > points_value (limit))
+          break;
+        start = i;
+        next = &glyph;
+      }
+      return text.substr (start);
     }
 
     float Font::draw (TextList& list,
@@ -281,7 +305,7 @@ namespace moppe {
       const float em = style.size / m_face.units_per_em ();
       const Entry* previous = nullptr;
       for (std::size_t i = 0; i < utf8.size ();) {
-        const char32_t codepoint = next_utf8 (utf8, i);
+        const char32_t codepoint = utf8::next (utf8, i);
         const Entry& current = entry (codepoint);
         if (previous)
           x += kerning (*previous, current) * em;

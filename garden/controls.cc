@@ -1,4 +1,5 @@
 #include "garden.hh"
+#include <moppe/utf8.hh>
 
 #include <cmath>
 #include <iostream>
@@ -30,13 +31,7 @@ namespace moppe::garden {
         auto& label = m_menu.typing ()
                         ? m_menu.input
                         : m_plan.items[*m_inspect.selected].label;
-        if (!label.empty ()) {
-          auto start = label.size () - 1;
-          while (start &&
-                 (static_cast<unsigned char> (label[start]) & 192) == 128)
-            --start;
-          label.resize (start);
-        }
+        utf8::pop (label);
       }
       return;
     }
@@ -196,10 +191,7 @@ namespace moppe::garden {
       return;
     auto& text =
       m_menu.typing () ? m_menu.input : m_plan.items[*m_inspect.selected].label;
-    std::string input (utf8);
-    if (text.size () + input.size () <= 48 &&
-        input.find_first_of ("\r\n") == std::string::npos)
-      text += input;
+    utf8::append_line (text, utf8, 48);
   }
 
   void Garden::water (seconds_t dt) {

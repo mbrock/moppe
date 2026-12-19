@@ -151,6 +151,15 @@ namespace moppe {
 
       float measure (std::string_view utf8, const TextStyle& style) const;
 
+      // Fixed-width labels keep the beginning. An editable line keeps
+      // the insertion point visible. Both account for pair kerning.
+      std::string ellipsize (std::string_view text,
+                             const TextStyle& style,
+                             points_t limit) const;
+      std::string_view visible_tail (std::string_view text,
+                                     const TextStyle& style,
+                                     points_t limit) const;
+
       // Records one line with its baseline at (x, y) in HUD points.  The
       // anchor is the line's left edge, centre, or right edge per `align`.
       // Returns the pen position after the last glyph.

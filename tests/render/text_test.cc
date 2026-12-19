@@ -1,5 +1,6 @@
 #include <moppe/render/text.hh>
 #include <moppe/render/truetype.hh>
+#include <moppe/utf8.hh>
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
@@ -265,4 +266,46 @@ MOPPE_TEST (utf8_decoding_handles_multibyte_and_malformed_input) {
   list.stand (Vec3 (1, 2, 3), -4.0f);
   MOPPE_CHECK_NEAR (list.quads ()[0].origin[0], 5.0f, 0.0f);
   MOPPE_CHECK_NEAR (list.quads ()[0].origin[1], 7.0f, 0.0f);
+}
+
+MOPPE_TEST (text_input_edits_whole_codepoints_with_a_byte_budget) {
+  std::string input;
+  utf8::pop (input);
+  utf8::append_line (input, "  A\n\tš🍎X", 7, true);
+  MOPPE_CHECK (input == "Aš🍎");
+  utf8::pop (input);
+  MOPPE_CHECK (input == "Aš");
+  utf8::append_line (input, "🍎X", 6);
+  MOPPE_CHECK (input == "Aš");
+  utf8::truncate (input, 2);
+  MOPPE_CHECK (input == "A");
+  utf8::append_line (input, "\xf0\x80\x80\x80\x80ä\xc3\n", 12);
+  MOPPE_CHECK (input == "Aä");
+  utf8::append_line (input, "�", 12);
+  MOPPE_CHECK (input == "Aä�");
+  MOPPE_CHECK (utf8::first ("🍎X") == "🍎");
+}
+
+MOPPE_TEST (font_fits_variable_width_labels_and_input_on_utf8_boundaries) {
+  const auto& face = geomini_font ();
+  render::TextStyle style { .size = 19, .tracking = .04f };
+  const std::string label = "AVāņi • Dārzs 108";
+  auto width = [&] (std::string_view text) {
+    return face.measure (text, style) * u::pt;
+  };
+  MOPPE_CHECK (face.ellipsize (label, style, width (label)) == label);
+  MOPPE_CHECK (face.ellipsize (label, style, width ("AVā…") + .01f * u::pt) ==
+               "AVā…");
+  MOPPE_CHECK (
+    face.visible_tail (label, style, width ("ārzs 108") + .01f * u::pt) ==
+    "ārzs 108");
+  for (int i = 0; i <= 230; ++i) {
+    const auto room = static_cast<float> (i) * u::pt;
+    for (auto line : { face.ellipsize (label, style, room),
+                       std::string (face.visible_tail (label, style, room)) }) {
+      MOPPE_CHECK (render::decode_utf8 (line).find (U'�') ==
+                   std::u32string::npos);
+      MOPPE_CHECK (width (line) <= room + .001f * u::pt);
+    }
+  }
 }
