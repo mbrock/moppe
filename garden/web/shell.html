@@ -137,7 +137,7 @@
         };
         return {
           canvas: get('canvas'),
-          allowQueryOptions: false,
+          appName: 'Dārzs',
           locateFile: name => new URL(name, get('runtime').src).href,
           unsupported: reason => fail(reason + ' Open this link in a recent ' +
             'version of Chrome, Edge or Safari with WebGPU enabled.'),
@@ -166,16 +166,12 @@
             timer = setTimeout(() => { note.hidden = true; }, 1650);
           },
           gardenDownload: files => {
-            if (files.length === 1) {
-              const link = download(files[0].name, files[0].bytes);
-              link.click();
-              setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-              return;
-            }
             release();
-            get('heading').textContent = 'Print your garden';
-            get('detail').textContent =
-              'Choose a paper size. Print at 100% to keep the scale.';
+            const print = files.every(f => f.name.endsWith('.pdf'));
+            get('heading').textContent = print ? 'Print your garden' : 'Download';
+            get('detail').textContent = print
+              ? 'Choose a paper size. Print at 100% to keep the scale.'
+              : 'Select a file to save it to your device.';
             for (const f of files)
               actions.append(download(f.name, f.bytes));
             sheet.showModal();

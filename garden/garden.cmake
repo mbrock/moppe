@@ -65,6 +65,8 @@ if(EMSCRIPTEN)
     RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} garden/examples/groups/*.group)
   file(READ ${CMAKE_CURRENT_SOURCE_DIR}/garden/icon.svg GARDEN_ICON)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS garden/icon.svg)
+  # Enable MEMFS trackingDelegate callbacks for the browser library.
+  target_link_options(moppe-garden PRIVATE -sFS_DEBUG=1)
   moppe_add_sdl_host(moppe-garden
     SHELL ${CMAKE_CURRENT_SOURCE_DIR}/garden/web/shell.html
     INITIAL_MEMORY 128MB

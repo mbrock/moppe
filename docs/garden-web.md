@@ -20,8 +20,8 @@ plan controls.
 Under **Layouts**, download a layout and import it in another browser
 with the same property. Import makes a separate copy. A layout carries
 the property ID and proposals. It depends on the site's terrain,
-buildings and other fixed features. The two PDF sheets and the CSV
-export are also browser downloads.
+buildings and other fixed features. For layouts, PDF sheets and CSV
+exports, select the file name in the dialog to start the download.
 
 Individual links open one managed plot with its own examples. The
 library and each link have distinct IndexedDB stores on this origin.
@@ -96,10 +96,15 @@ the frame loop and the host keeps the game alive until it ends.
 and downloads. It has no garden model, picker or drawing implementation.
 The standard game URL options are disabled on these pages.
 
-[Storage](../garden/web/storage.js) compares the in-memory file tree
-with the last completed transaction. Survey binaries remain immutable.
-An edit, including the last layout pointer, commits in one transaction
-with a revision check. If another tab has saved, the older tab warns
-and can still download its layout. The [solar sampler](../garden/sun.cc)
+[Storage](../garden/web/storage.js) checks the in-memory tree after a
+write, rename or removal. Survey binaries remain immutable. An edit,
+including the last layout pointer, commits in one transaction with a
+revision check. If another tab has saved, the older tab warns and can
+still download its layout. When the page hides during a save, it tries
+to copy pending changes to localStorage for recovery on the next visit.
+Large files may exceed its quota. Wait for **Saved in this browser**
+before closing the tab to be sure the transaction finished.
+
+The [solar sampler](../garden/sun.cc)
 evaluates the same cells and time intervals in small batches between
 frames on web. A requested print waits for its study.
