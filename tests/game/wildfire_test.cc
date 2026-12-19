@@ -193,7 +193,7 @@ MOPPE_TEST (
                  fire);
     fire.step ((1.0f / 30.0f) * u::s, sim_t, ground, fix.trunks);
     for (const WaterSplash& s : cannon.splashes ())
-      if (s.steam)
+      if (s.kind == WaterSplash::Kind::steam)
         saw_steam = true;
   }
 

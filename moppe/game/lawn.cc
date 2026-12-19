@@ -1,4 +1,5 @@
 #include <moppe/game/lawn.hh>
+#include <moppe/game/random.hh>
 
 #include <moppe/gfx/signal.hh>
 #include <moppe/render/draw.hh>
@@ -21,8 +22,7 @@ namespace moppe::game::lawn {
     struct Seed {
       std::uint32_t state;
       proportion_t next () {
-        state = state * 1664525u + 1013904223u;
-        return float (state >> 8) * (1.f / 16777216.f) * proportion[one];
+        return next_share (state);
       }
       float unit () {
         return next ().numerical_value_in (one);

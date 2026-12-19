@@ -641,6 +641,7 @@ set(MOPPE_SIMULATION_SOURCES
   moppe/game/dust.cc
   moppe/game/snow.cc
   moppe/game/ice_trail.cc
+  moppe/game/water_spray.cc
   moppe/game/walker_world.cc
 )
 
@@ -1468,6 +1469,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/sprites_test.cc
     tests/game/sand_digger_test.cc
     tests/game/demo_test.cc
+    tests/game/water_spray_test.cc
   )
   if(MOPPE_PROFILE_ALLOCATIONS)
     target_sources(moppe-tests PRIVATE tests/game/frame_storage_test.cc)

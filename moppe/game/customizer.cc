@@ -2,6 +2,7 @@
 
 #include <moppe/game/game_session.hh>
 #include <moppe/game/hud.hh>
+#include <moppe/game/random.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/render/screen.hh>
 
@@ -824,7 +825,7 @@ namespace moppe::game {
         step_row (1, customization, act);
         return act;
       }
-      m_rng = m_rng * 1664525u + 1013904223u;
+      advance_lcg (m_rng);
       if (m_tab == Tab::Avatar) {
         customization.avatar.randomize (m_rng);
         act.avatar_changed = true;

@@ -1,5 +1,6 @@
 #include <moppe/game/phone.hh>
 #include <moppe/game/programming_terminal.hh>
+#include <moppe/game/random.hh>
 #include <moppe/utf8.hh>
 
 #include <moppe/gfx/signal.hh>
@@ -1592,9 +1593,9 @@ namespace moppe::game {
 
   void ProgrammingTerminal::spawn_snake_food () {
     for (int tries = 0; tries < 64; ++tries) {
-      m_snake_rng = m_snake_rng * 1664525u + 1013904223u;
+      advance_lcg (m_snake_rng);
       const int fx = static_cast<int> ((m_snake_rng >> 8) % k_snake_cols);
-      m_snake_rng = m_snake_rng * 1664525u + 1013904223u;
+      advance_lcg (m_snake_rng);
       const int fy = static_cast<int> ((m_snake_rng >> 8) % k_snake_rows);
       const GridCell cand { fx, fy };
       if (std::ranges::find (m_snake, cand) == m_snake.end ()) {

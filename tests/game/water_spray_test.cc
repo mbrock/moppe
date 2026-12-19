@@ -1,0 +1,110 @@
+#include <moppe/game/random.hh>
+#include <moppe/game/water_spray.hh>
+
+#include <tests/test.hh>
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+namespace moppe::game {
+  MOPPE_TEST (the_spray_clock_preserves_packet_order_and_fractional_time) {
+    for (bool bucket : { false, true }) {
+      const auto interval = (bucket ? .016f : .0075f) * u::s;
+      const std::size_t columns = bucket ? 6 : 1;
+      const std::size_t limit = bucket ? 360 : 280;
+      std::vector<std::size_t> live;
+      seconds_t clock = interval, reference = interval;
+      std::size_t next = 0;
+      // Mix long steps, frames shorter than one pulse and exact boundaries.
+      for (int step = 0; step < 300; ++step) {
+        const auto dt = std::array {
+          .1f * u::s, .003f * u::s, interval, (1.f / 120.f) * u::s
+        }[step % 4];
+        reference += dt;
+        std::size_t expected = 0;
+        while (reference >= interval) {
+          reference -= interval;
+          ++expected;
+        }
+        const auto count =
+          prepare_spray (live, limit, columns, clock, dt, interval);
+        MOPPE_CHECK (count == expected && clock == reference);
+        for (std::size_t i = 0; i < count * columns; ++i)
+          live.push_back (next++);
+        MOPPE_CHECK (live.size () == std::min (next, limit));
+        for (std::size_t i = 0; i < live.size (); ++i)
+          MOPPE_CHECK (live[i] == next - live.size () + i);
+      }
+    }
+  }
+
+  MOPPE_TEST (one_step_only_moves_the_surviving_water_curtain_once) {
+    struct Packet {
+      int moves = 0;
+      Packet () = default;
+      Packet (Packet&&) = default;
+      Packet& operator= (Packet&&) noexcept {
+        ++moves;
+        return *this;
+      }
+    };
+    std::vector<Packet> full (360);
+    seconds_t elapsed {};
+    auto pulses =
+      prepare_spray (full, 360, 6, elapsed, .1f * u::s, .016f * u::s);
+    MOPPE_CHECK (pulses == 6 && full.size () == 324);
+    for (const auto& packet : full)
+      MOPPE_CHECK (packet.moves == 1);
+  }
+
+  MOPPE_TEST (cannon_and_bucket_keep_their_steam_mist_and_droplet_motion) {
+    const auto wind = unit_direction (Vec3 (.6f, 0, -.8f));
+    const auto dt = .025f * u::s;
+    using Kind = WaterSplash::Kind;
+    for (auto source : { SpraySource::cannon, SpraySource::bucket }) {
+      const bool bucket = source == SpraySource::bucket;
+      std::vector<WaterSplash> water;
+      const auto initial = velocity (Vec3 (-.3f, 1.4f, 2.f));
+      for (auto material : { Kind::mist, Kind::droplet, Kind::steam }) {
+        water.push_back ({ .lifetime = dt, .kind = material });
+        water.push_back (
+          { .velocity = initial, .lifetime = .5f * u::s, .kind = material });
+      }
+      advance_splashes (water, source, dt, wind);
+      MOPPE_CHECK (water.size () == 3);
+      MOPPE_CHECK (water[0].kind == Kind::mist &&
+                   water[1].kind == Kind::droplet &&
+                   water[2].kind == Kind::steam);
+      for (const auto& p : water) {
+        const bool steam = p.kind == Kind::steam;
+        const bool drop = p.kind == Kind::droplet;
+        const auto t = seconds_value (dt);
+        const auto drift = steam ? (bucket ? 2.f : 1.8f) : 0.f;
+        const auto up = steam  ? (bucket ? 1.8f : 1.5f)
+                        : drop ? -9.81f
+                               : (bucket ? -1.4f : -1.1f);
+        const auto drag = steam  ? (bucket ? .68f : .72f)
+                          : drop ? .55f
+                                 : (bucket ? 1.20f : 1.35f);
+        const auto expected = (velocity_value (initial) +
+                               Vec3 (.6f * drift, up, -.8f * drift) * t) *
+                              (1.f - drag * t);
+        MOPPE_CHECK (p.velocity == velocity (expected));
+        MOPPE_CHECK (p.position == position (expected * t));
+        MOPPE_CHECK (p.age == dt);
+      }
+    }
+  }
+
+  MOPPE_TEST (local_effects_use_the_top_24_bits_of_the_same_sequence) {
+    std::uint32_t a = 0x51a54a11, b = a;
+    for (int i = 0; i < 2048; ++i) {
+      a = a * 1664525u + 1013904223u;
+      const auto share = next_share (b);
+      MOPPE_CHECK (a == b);
+      MOPPE_CHECK (share.numerical_value_in (one) ==
+                   static_cast<float> (a >> 8) / 16777216.f);
+    }
+  }
+}

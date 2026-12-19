@@ -7,6 +7,7 @@
 #include <moppe/game/fingerposts.hh>
 #include <moppe/game/kiosk_map.hh>
 #include <moppe/game/mesh_primitives.hh>
+#include <moppe/game/random.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/game/tiled_texture.hh>
 #include <moppe/game/waterfall_surface.hh>
@@ -350,7 +351,7 @@ namespace moppe::game {
           const meters_t span = 0.94f * u::m;
           const meters_t step = span / static_cast<float> (count);
           for (int i = 0; i < count; ++i) {
-            h = h * 1664525u + 1013904223u;
+            advance_lcg (h);
             const auto shade =
               (0.84f + 0.18f * static_cast<float> ((h >> 16) & 255u) / 255.0f) *
               scale_factor[one];
@@ -491,7 +492,7 @@ namespace moppe::game {
 
         std::uint32_t h = 0x8a11u;
         const auto stone_col = [&] (int course) {
-          h = h * 1664525u + 1013904223u;
+          advance_lcg (h);
           const auto v = static_cast<float> ((h >> 16) & 255u) / 255.0f;
           const auto moss = course == 0 ? 0.08f : 0.0f;
           return DisplayColor (0.76f + 0.16f * v - moss,
@@ -516,7 +517,7 @@ namespace moppe::game {
             const meters_t x0 =
               -0.5f * span + static_cast<float> (i) * step + 0.015f * u::m;
             const meters_t x1 = x0 + step - 0.03f * u::m;
-            h = h * 1664525u + 1013904223u;
+            advance_lcg (h);
             const meters_t jitter_z =
               (static_cast<float> ((h >> 8) & 15u) / 15.0f - 0.5f) * 0.03f *
               u::m;
@@ -624,7 +625,7 @@ namespace moppe::game {
         constexpr int pairs = 5;
         std::uint32_t h = 0x9a4de5u;
         for (int i = 0; i < pairs; ++i) {
-          h = h * 1664525u + 1013904223u;
+          advance_lcg (h);
           const meters_t sx = (-1.80f + static_cast<float> (i) * 0.90f) * u::m;
           const meters_t top_y =
             (1.24f + 0.12f * static_cast<float> ((h >> 16) & 15u) / 15.0f) *
@@ -704,7 +705,7 @@ namespace moppe::game {
           dl.end ();
         };
         for (int s = 0; s < 6; ++s) {
-          h = h * 1664525u + 1013904223u;
+          advance_lcg (h);
           const auto shade =
             (0.84f + 0.24f * static_cast<float> ((h >> 12) & 15u) / 15.0f) *
             scale_factor[one];
@@ -1283,7 +1284,7 @@ namespace moppe::game {
         // Lush leafy clumps and bright Swedish flower heads.
         std::uint32_t h = 0xf10be7u;
         for (int i = 0; i < 9; ++i) {
-          h = h * 1664525u + 1013904223u;
+          advance_lcg (h);
           const auto jitter_x =
             (static_cast<float> ((h >> 16) & 31u) / 31.0f - 0.5f) * 0.08f;
           const auto jitter_z =
@@ -1377,7 +1378,7 @@ namespace moppe::game {
         const meters_t step = (z_end - z_start) / static_cast<float> (planks);
         std::uint32_t h = 0xfa115u;
         for (int i = 0; i < planks; ++i) {
-          h = h * 1664525u + 1013904223u;
+          advance_lcg (h);
           const auto shade =
             (0.86f + 0.22f * static_cast<float> ((h >> 16) & 255u) / 255.0f) *
             scale_factor[one];

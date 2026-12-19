@@ -2,6 +2,7 @@
 #define MOPPE_GAME_HELI_BUCKET_HH
 
 #include <moppe/game/blob_shadow.hh>
+#include <moppe/game/water_spray.hh>
 #include <moppe/game/wildfire.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/gfx/math.hh>
@@ -26,18 +27,6 @@ namespace moppe::game {
     std::uint32_t seq = 0;
   };
 
-  // A splash droplet, foaming spray cloud, or rising steam puff from dipping
-  // the bucket in water or dropping water onto burning trees.
-  struct BucketWaterSplash {
-    position_t position {};
-    velocity_t velocity {};
-    seconds_t age = 0.0f * u::s;
-    seconds_t lifetime = 0.9f * u::s;
-    meters_t radius = 0.35f * u::m;
-    bool steam = false;
-    bool droplet = false;
-  };
-
   // Outcome of one helicopter water bucket simulation step, used by the
   // helicopter's flight computer and HUD.
   struct HeliBucketStep {
@@ -55,6 +44,7 @@ namespace moppe::game {
   // valve to cascade a wide extinguishing curtain over forest fires.
   class HeliBucket {
   public:
+    static constexpr std::size_t drop_columns = 6;
     static constexpr meters_t cable_length = 6.2f * u::m;
     static constexpr meters_t bridle_height = 1.45f * u::m;
     static constexpr meters_t bucket_height = 1.28f * u::m;
@@ -150,7 +140,7 @@ namespace moppe::game {
       return m_drops;
     }
 
-    const std::vector<BucketWaterSplash>& splashes () const noexcept {
+    const std::vector<WaterSplash>& splashes () const noexcept {
       return m_splashes;
     }
 
@@ -173,7 +163,7 @@ namespace moppe::game {
     velocity_t m_bucket_vel {};
     direction_t m_bucket_up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
     std::vector<BucketWaterDrop> m_drops;
-    std::vector<BucketWaterSplash> m_splashes;
+    std::vector<WaterSplash> m_splashes;
     seconds_t m_emit_accum = 0.0f * u::s;
     seconds_t m_scoop_fx_accum = 0.0f * u::s;
     seconds_t m_drip_accum = 0.0f * u::s;

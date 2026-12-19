@@ -1,5 +1,6 @@
 #include <moppe/game/heli_bucket.hh>
 
+#include <moppe/game/random.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/spatial/finite.hh>
 #include <moppe/terrain/torus.hh>
@@ -11,20 +12,12 @@ namespace moppe::game {
   namespace {
     namespace heli_bucket_parts {
       constexpr int physics_substeps = 4;
-      constexpr int drop_columns = 6;
       constexpr std::size_t max_drops = 360;
       constexpr std::size_t max_splashes = 420;
       constexpr seconds_t drop_emit_interval = 0.016f * u::s;
       constexpr meters_t min_scoop_depth = 0.25f * u::m;
       constexpr speed_t reel_out_speed = 6.5f * (u::m / u::s);
       constexpr speed_t reel_in_speed = 7.5f * (u::m / u::s);
-
-      proportion_t next_share (std::uint32_t& state) noexcept {
-        state = state * 1664525u + 1013904223u;
-        return (static_cast<float> ((state >> 8) & 0x00ffffffu) /
-                static_cast<float> (0x01000000u)) *
-               proportion[one];
-      }
 
       position_t shift (const position_t& p, const displacement_t& d) {
         return p + quantity_cast<isq::position_vector> (d);
@@ -305,8 +298,7 @@ namespace moppe::game {
           (0.45f + 0.40f * next_share (m_rng).numerical_value_in (one)) * u::s,
         .radius =
           (0.16f + 0.14f * next_share (m_rng).numerical_value_in (one)) * u::m,
-        .steam = false,
-        .droplet = true,
+        .kind = WaterSplash::Kind::droplet,
       });
     }
     // Whitewater foam collar puff on the lake surface around the floating rim.
@@ -327,8 +319,7 @@ namespace moppe::game {
           (0.55f + 0.35f * next_share (m_rng).numerical_value_in (one)) * u::s,
         .radius =
           (0.55f + 0.40f * next_share (m_rng).numerical_value_in (one)) * u::m,
-        .steam = false,
-        .droplet = false,
+        .kind = WaterSplash::Kind::mist,
       });
     }
   }
@@ -360,8 +351,7 @@ namespace moppe::game {
           (0.45f + 0.42f * next_share (m_rng).numerical_value_in (one)) * u::s,
         .radius =
           (0.14f + 0.12f * next_share (m_rng).numerical_value_in (one)) * u::m,
-        .steam = false,
-        .droplet = true,
+        .kind = WaterSplash::Kind::droplet,
       });
     }
     // Airy foaming spray burst on ground / canopy impact.
@@ -379,8 +369,7 @@ namespace moppe::game {
           (0.65f + 0.45f * next_share (m_rng).numerical_value_in (one)) * u::s,
         .radius =
           (0.70f + 0.50f * next_share (m_rng).numerical_value_in (one)) * u::m,
-        .steam = false,
-        .droplet = false,
+        .kind = WaterSplash::Kind::mist,
       });
     }
     // Wispy white steam clouds when aerial drop hits burning forest.
@@ -404,8 +393,7 @@ namespace moppe::game {
             u::s,
           .radius =
             (0.85f + 0.65f * steam_burst.numerical_value_in (one)) * u::m,
-          .steam = true,
-          .droplet = false,
+          .kind = WaterSplash::Kind::steam,
         });
       }
     }
@@ -680,8 +668,7 @@ namespace moppe::game {
               .age = 0.0f * u::s,
               .lifetime = 0.75f * u::s,
               .radius = 0.11f * u::m,
-              .steam = false,
-              .droplet = true,
+              .kind = WaterSplash::Kind::droplet,
             });
           }
         }
@@ -702,13 +689,15 @@ namespace moppe::game {
           shift (m_bucket_pos, along (m_bucket_up, -bucket_height * 0.58f));
         direction_t side_a, side_b;
         build_basis (m_bucket_up, side_a, side_b);
-        m_emit_accum += step_dt;
-        while (m_emit_accum >= drop_emit_interval) {
-          m_emit_accum -= drop_emit_interval;
+        const auto pulses = prepare_spray (m_drops,
+                                           max_drops,
+                                           drop_columns,
+                                           m_emit_accum,
+                                           step_dt,
+                                           drop_emit_interval);
+        for (std::size_t pulse = 0; pulse < pulses; ++pulse) {
           const std::uint32_t seq_now = m_seq++;
-          for (int c = 0; c < drop_columns; ++c) {
-            if (m_drops.size () >= max_drops)
-              m_drops.erase (m_drops.begin ());
+          for (std::size_t c = 0; c < drop_columns; ++c) {
             const radians_t ang =
               ((static_cast<float> (c) / static_cast<float> (drop_columns)) *
                  PI2 +
@@ -805,8 +794,8 @@ namespace moppe::game {
           .age = 0.0f * u::s,
           .lifetime = (is_drop ? 0.65f : 0.50f) * u::s,
           .radius = (is_drop ? 0.13f : 0.62f) * u::m,
-          .steam = false,
-          .droplet = is_drop,
+          .kind =
+            is_drop ? WaterSplash::Kind::droplet : WaterSplash::Kind::mist,
         });
       }
 
@@ -844,40 +833,7 @@ namespace moppe::game {
     m_drops.resize (drop_write);
 
     // Integrate splashes, mist clouds, and rising steam bursts.
-    std::size_t splash_write = 0;
-    for (std::size_t read = 0; read < m_splashes.size (); ++read) {
-      BucketWaterSplash& sp = m_splashes[read];
-      sp.age += step_dt;
-      if (sp.age >= sp.lifetime)
-        continue;
-      velocity_t v = sp.velocity;
-      if (sp.droplet) {
-        v = (v + velocity (
-                   Vec3 (0.0f, -9.81f * dt_s.numerical_value_in (one), 0.0f))) *
-            (1.0f - std::min (0.95f, 0.55f * dt_s.numerical_value_in (one)));
-      } else if (sp.steam) {
-        v =
-          (v +
-           velocity (
-             Vec3 (static_cast<float> (direction_value (wind_dir)[0]) * 2.0f,
-                   1.8f,
-                   static_cast<float> (direction_value (wind_dir)[2]) * 2.0f) *
-             dt_s.numerical_value_in (one))) *
-          (1.0f - std::min (0.95f, 0.68f * dt_s.numerical_value_in (one)));
-      } else {
-        v = (v + velocity (
-                   Vec3 (0.0f, -1.4f * dt_s.numerical_value_in (one), 0.0f))) *
-            (1.0f - std::min (0.95f, 1.20f * dt_s.numerical_value_in (one)));
-      }
-      sp.position = shift (
-        sp.position,
-        displacement (velocity_value (v) * dt_s.numerical_value_in (one)));
-      sp.velocity = v;
-      if (splash_write != read)
-        m_splashes[splash_write] = sp;
-      ++splash_write;
-    }
-    m_splashes.resize (splash_write);
+    advance_splashes (m_splashes, SpraySource::bucket, step_dt, wind_dir);
 
     return out;
   }
@@ -924,9 +880,9 @@ namespace moppe::game {
                   DisplayColor (0.22f, 0.24f, 0.27f));
 
     // Bucket geometry swells subtly when brimming with water.
-    const float swell = 0.88f + 0.16f * m_fill.numerical_value_in (one);
-    const meters_t r_top = top_radius * swell;
-    const meters_t r_mid = top_radius * (0.94f * swell);
+    const meters_t r_top =
+      top_radius * (.88f + .16f * m_fill.numerical_value_in (one));
+    const meters_t r_mid = .94f * r_top;
     const meters_t r_bot =
       bottom_radius * (0.94f + 0.08f * m_fill.numerical_value_in (one));
     const position_t bucket_bot =
@@ -1014,10 +970,10 @@ namespace moppe::game {
     // Dark interior floor / shadow when empty, or shimmering deep aqua water
     // surface rising toward the rim as the bucket fills!
     if (m_fill > 0.03f * proportion[one]) {
-      const float fill_f = m_fill.numerical_value_in (one);
-      const meters_t water_h = bucket_height * (0.20f + 0.72f * fill_f);
+      const auto line = .20f * proportion[one] + .72f * m_fill;
+      const meters_t water_h = bucket_height * line.numerical_value_in (one);
       const meters_t water_r =
-        r_bot + (r_top - r_bot) * (0.20f + 0.72f * fill_f) * 0.94f;
+        r_bot + (r_top - r_bot) * line.numerical_value_in (one) * .94f;
       draw_disc (dl,
                  shift (bucket_bot, along (m_bucket_up, water_h)),
                  m_bucket_up,
@@ -1142,12 +1098,12 @@ namespace moppe::game {
     }
 
     // Layer 3: Lake scoop splashes, impact foaming spray, and rising steam.
-    for (const BucketWaterSplash& s : m_splashes) {
+    for (const WaterSplash& s : m_splashes) {
       if (!(s.lifetime > 0.0f * u::s))
         continue;
       const float p =
         std::clamp ((s.age / s.lifetime).numerical_value_in (one), 0.0f, 1.0f);
-      if (s.droplet) {
+      if (s.kind == WaterSplash::Kind::droplet) {
         const meters_t r = s.radius * (1.0f - 0.38f * p);
         const DisplayColor drop (0.88f * lv, 0.96f * lv, 1.00f * lv);
         emit_puff (dl,
@@ -1156,7 +1112,7 @@ namespace moppe::game {
                    r,
                    drop,
                    (0.90f * (1.0f - p)) * proportion[one]);
-      } else if (s.steam) {
+      } else if (s.kind == WaterSplash::Kind::steam) {
         const meters_t r = s.radius * (0.55f + 0.85f * std::sqrt (p));
         const DisplayColor steam (0.95f * lv, 0.96f * lv, 0.98f * lv);
         emit_puff (dl,

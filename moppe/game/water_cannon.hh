@@ -2,6 +2,7 @@
 #define MOPPE_GAME_WATER_CANNON_HH
 
 #include <moppe/game/fire_truck_render.hh>
+#include <moppe/game/water_spray.hh>
 #include <moppe/game/wildfire.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/gfx/math.hh>
@@ -29,17 +30,6 @@ namespace moppe::game {
     velocity_t carrier_velocity {};
     speed_t muzzle_speed = 38.0f * (u::m / u::s);
     scale_factor_t stream_scale = 1.0f * scale_factor[one];
-  };
-
-  // A splashing water droplet or billowing mist puff spawned on impact.
-  struct WaterSplash {
-    position_t position {};
-    velocity_t velocity {};
-    seconds_t age = 0.0f * u::s;
-    seconds_t lifetime = 0.7f * u::s;
-    meters_t radius = 0.25f * u::m;
-    bool steam = false;
-    bool droplet = false;
   };
 
   // High-pressure fire-truck roof water cannon: smooth turret tracking,
