@@ -92,6 +92,8 @@ namespace moppe::garden {
         m_y = y;
         if (m_garden)
           m_garden->pointer_move (x, y, dx, dy);
+        else
+          m_library->pointer (Library::Pointer::move, m_width, m_height, x, y);
       }
 
       void
@@ -100,9 +102,14 @@ namespace moppe::garden {
         m_y = y;
         if (m_garden)
           m_garden->pointer_button (b, down, x, y);
-        else if (down && b == Mouse::Primary)
-          if (auto hit = m_panel.button (m_x, m_y))
-            m_library->act (hit->action, hit->argument);
+        else if (b == Mouse::Primary) {
+          if (down)
+            if (auto hit = m_panel.button (m_x, m_y))
+              return m_library->act (hit->action, hit->argument);
+          using P = Library::Pointer;
+          m_library->pointer (
+            down ? P::press : P::release, m_width, m_height, x, y);
+        }
       }
 
       void pointer_scroll (points_t x,

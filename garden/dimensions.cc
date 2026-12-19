@@ -1,8 +1,7 @@
 #include "dimensions.hh"
 
+#include "edit.hh"
 #include "number.hh"
-
-#include <moppe/utf8.hh>
 
 #include <algorithm>
 #include <format>
@@ -169,18 +168,11 @@ namespace moppe::garden {
   }
 
   void ItemEdit::type (std::string_view input) {
-    if (replace)
-      text.clear ();
-    replace = false;
-    utf8::append_line (text, input, field == Field::label ? 48 : 12);
+    type_into (text, replace, input, field == Field::label ? 48 : 12);
   }
 
   void ItemEdit::backspace () {
-    if (replace)
-      text.clear ();
-    else
-      utf8::pop (text);
-    replace = false;
+    erase_from (text, replace);
   }
 
   std::string_view ItemEdit::apply (Proposal& p) const {

@@ -2,6 +2,7 @@
 
 #include "catalog.hh"
 #include "sun.hh"
+#include "undo.hh"
 
 #include <moppe/spatial/footprint.hh>
 
@@ -127,13 +128,5 @@ namespace moppe::garden {
     static Plan read (const Survey&, const fs::path& file);
   };
 
-  class History {
-  public:
-    void remember (const Plan&);
-    bool undo (Plan&);
-    bool redo (Plan&);
-
-  private:
-    std::vector<Plan> m_back, m_forward;
-  };
+  using History = UndoStack<Plan>;
 }

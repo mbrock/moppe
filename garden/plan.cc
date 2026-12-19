@@ -1,4 +1,5 @@
 #include "plan.hh"
+#include "edit.hh"
 #include "structures.hh"
 
 #include <moppe/spatial/finite.hh>
@@ -109,13 +110,7 @@ namespace moppe::garden {
 
   Proposal Proposal::placed (plan_position_t point, bool snap) const {
     auto item = *this;
-    auto nearest = [] (meters_t v) {
-      constexpr auto step = .25f * u::m;
-      return std::round (scalar_value (v / step)) * step;
-    };
-    item.at = snap
-                ? plan_position (nearest (x_of (point)), nearest (z_of (point)))
-                : point;
+    item.at = snap ? snapped (point) : point;
     return item;
   }
 
@@ -305,28 +300,4 @@ namespace moppe::garden {
     return scene;
   }
 
-  void History::remember (const Plan& p) {
-    if (m_back.size () == 100)
-      m_back.erase (m_back.begin ());
-    m_back.push_back (p);
-    m_forward.clear ();
-  }
-
-  bool History::undo (Plan& p) {
-    if (m_back.empty ())
-      return false;
-    m_forward.push_back (std::move (p));
-    p = std::move (m_back.back ());
-    m_back.pop_back ();
-    return true;
-  }
-
-  bool History::redo (Plan& p) {
-    if (m_forward.empty ())
-      return false;
-    m_back.push_back (std::move (p));
-    p = std::move (m_forward.back ());
-    m_forward.pop_back ();
-    return true;
-  }
 }

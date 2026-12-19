@@ -51,6 +51,29 @@ Typing replaces a highlighted value. Decimal points and commas both work.
   browse, N starts a new garden and F5 rereads the folder. To import an
   existing project, put its whole directory in the library.
 
+### Draw a boundary
+
+Use **Draw boundary** for a plot that isn't rectangular. The form's width
+and depth set the drawing grid in metres. Changing either later stretches
+the outline along that axis. Check the actual area in the preview.
+
+1. Start with **Rectangle**, **L shape** or **Cut corner**. Drag numbered
+   corners or click a side to add one. **Split next side** adds a point
+   halfway to the next corner. **Remove corner** joins its neighbours.
+2. Select a corner and enter its distances east and south from the grid's
+   top left. The arrow buttons step through the corners in order. Tab moves
+   between measurements and Enter applies a value. Typed distances ignore
+   the 25 cm snap.
+3. Drag the gold dot or choose **Entrance** and click a side. For an exact
+   position, enter the distance along that side to the middle of the gate.
+   The white dot marks where you'll start walking. Leave room inside the
+   entrance and keep the opening on one side.
+4. **Undo** and **Redo** apply to entire drags. Escape cancels a drag or
+   measurement. **Use boundary** returns to the form. **Cancel** leaves
+   the previous boundary in place. Nothing is written until **Create garden**.
+
+### Bundle the planner
+
 On macOS `garden/bundle-mac --library build` makes a locally signed
 `build/Dārzs.app` for the standalone planner. An app moved next to a
 `site/` opens that property directly.

@@ -2,6 +2,22 @@
 #include "paper.hh"
 
 namespace moppe::garden::panel {
+  int plot_grid (Paper& p, Vec2 lo, Vec2 hi, float scale) {
+    // Keep a useful grid density even on a very small courtyard.
+    int pitch = 1;
+    for (auto n : { 1, 2, 5, 10, 20 }) {
+      pitch = n;
+      if (scale * n >= 16)
+        break;
+    }
+    const auto step = pitch * scale;
+    for (float x = lo.x (); x <= hi.x (); x += step)
+      p.line ({ x, lo.z () }, { x, hi.z () }, 1, sage, .24f);
+    for (float y = lo.z (); y <= hi.z (); y += step)
+      p.line ({ lo.x (), y }, { hi.x (), y }, 1, sage, .24f);
+    return pitch;
+  }
+
   // The library and the small comparison cards share an extent and key.
   void sketch (Paper& p,
                const Survey& s,
@@ -24,17 +40,7 @@ namespace moppe::garden::panel {
     };
     if (annotated) {
       auto lo = map (bounds.lo), hi = map (bounds.hi);
-      // Keep a useful grid density even on a very small courtyard.
-      float step = scale;
-      for (auto n : { 1, 2, 5, 10, 20 }) {
-        step = scale * n;
-        if (step >= 16)
-          break;
-      }
-      for (float x = lo.x (); x <= hi.x (); x += step)
-        p.line ({ x, lo.z () }, { x, hi.z () }, 1, sage, .24f);
-      for (float y = lo.z (); y <= hi.z (); y += step)
-        p.line ({ lo.x (), y }, { hi.x (), y }, 1, sage, .24f);
+      plot_grid (p, lo, hi, scale);
       p.label (centre.x (),
                lo.z () - 18,
                format ("%.4g m", w),

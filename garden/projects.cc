@@ -50,48 +50,44 @@ namespace moppe::garden {
     return result;
   }
 
+  PlotOutline NewPlot::outline () const {
+    auto w = field (width, "Width in metres", 4, 200) * u::m;
+    auto d = field (depth, "Depth in metres", 4, 200) * u::m;
+    if (shape)
+      return shape->resized (w, d);
+    return PlotOutline::rectangle (w, d, (size_t (gate) + 2) % 4);
+  }
+
+  Perimeter NewPlot::perimeter () const {
+    if (!fenced)
+      return { {}, {} };
+    return { .opening = field (opening, "Gate width", .9f, 10.f) * u::m };
+  }
+
   std::string NewPlot::describe (std::string_view id) const {
     if (!valid_title (name))
       throw std::invalid_argument (
         "Choose a short name without paths or dots at the ends.");
-    using u::m;
-    const auto w = field (width, "Width in metres", 4, 200) * m;
-    const auto d = field (depth, "Depth in metres", 4, 200) * m;
-    auto x = w / 2, z = d / 2;
-    switch (gate) {
-    case Side::south:
-      z = d;
-      break;
-    case Side::north:
-      z = {};
-      break;
-    case Side::east:
-      x = w;
-      break;
-    case Side::west:
-      x = {};
-      break;
-    }
-    auto inside = [] (meters_t at, meters_t span) {
-      auto step = std::min (3.f * m, span * .25f);
-      return std::clamp (at, step, span - step);
+    auto [parcel, start] = outline ().property (perimeter ());
+    auto coordinates = [] (plan_position_t p) {
+      return std::format (
+        "{} {}", meters_value (x_of (p)), meters_value (z_of (p)));
     };
     const auto offset =
       clock == "riga" || clock == "Riga"
         ? "riga"
         : std::format ("{}", field (clock, "UTC offset", -12, 14));
+    std::string corners;
+    for (auto v : parcel.corners ())
+      corners += "corner " + coordinates (v) + "\n";
     std::string fence;
-    if (fenced) {
-      auto gap = field (opening, "Gate width", .9f, 10.f) * m;
-      if (gap > (x == w / 2 ? w : d))
-        throw std::invalid_argument (
-          "Choose an opening that fits the gate side.");
-      fence = std::format ("fence 0.9\nopening {}\n", meters_value (gap));
-    }
+    if (fenced)
+      fence = std::format ("fence {}\nopening {}\n",
+                           meters_value (parcel.fence ().height),
+                           meters_value (parcel.fence ().opening));
     return std::format (
       "MOPPE_PLOT 1\nid {}\nname {}\nlocation {} {} {}\nnorth {}\n"
-      "slope {} {}\ncorner 0 0\ncorner {} 0\ncorner {} {}\ncorner 0 {}\n"
-      "gate {} {}\nstart {} {}\n{}",
+      "slope {} {}\n{}gate {}\nstart {}\n{}",
       id,
       name,
       field (latitude, "Latitude", -90, 90),
@@ -100,14 +96,9 @@ namespace moppe::garden {
       field (north, "North angle", -180, 180),
       field (slope_x, "East grade", -25, 25),
       field (slope_z, "South grade", -25, 25),
-      meters_value (w),
-      meters_value (w),
-      meters_value (d),
-      meters_value (d),
-      meters_value (x),
-      meters_value (z),
-      meters_value (inside (x, w)),
-      meters_value (inside (z, d)),
+      corners,
+      coordinates (parcel.gate ()),
+      coordinates (start),
       fence);
   }
 

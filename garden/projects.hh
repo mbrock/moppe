@@ -1,5 +1,6 @@
 #pragma once
 
+#include "outline.hh"
 #include "survey.hh"
 
 namespace moppe::garden {
@@ -27,6 +28,10 @@ namespace moppe::garden {
     bool fenced = true;
     std::string opening = "3";
 
+    std::optional<PlotOutline> shape;
+
+    PlotOutline outline () const;
+    Perimeter perimeter () const;
     Survey preview () const;
     Survey create (const fs::path& root) const;
 

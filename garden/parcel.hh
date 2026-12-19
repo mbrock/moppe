@@ -58,6 +58,7 @@ namespace moppe::garden {
     }
     ParcelBounds bounds () const;
     square_meters_t area () const;
+    void validate () const;
     bool contains (plan_position_t) const;
     bool empty () const {
       return m_corners.empty ();

@@ -22,6 +22,8 @@ namespace moppe::garden {
     project_open,
     project_select,
     project_field,
+    project_shape,
+    outline_command,
     project_gate,
     project_fence,
     project_page,

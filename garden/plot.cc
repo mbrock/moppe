@@ -45,49 +45,6 @@ namespace moppe::garden {
       }
     };
 
-    // An outline must be simple. In particular a bow tie does not
-    // describe a consistent inside for area, paths and placement.
-    void validate (const Survey& s) {
-      auto& p = s.parcel.corners ();
-      auto n = p.size ();
-      if (n < 3 || n > 256)
-        throw std::runtime_error ("Use 3 to 256 corners in plot.txt");
-      auto box = s.parcel.bounds ();
-      if (box.width () > 200 * m || box.depth () > 200 * m)
-        throw std::runtime_error ("Plot exceeds 200 m in width or depth");
-      auto cross = [] (auto a, auto b) {
-        return x_of (a) * z_of (b) - z_of (a) * x_of (b);
-      };
-      for (size_t i = 0; i < n; ++i) {
-        auto a = p[i], b = p[(i + 1) % n];
-        if (length (b - a) < .05f * m)
-          throw std::runtime_error ("Repeated or very close plot corners");
-        for (size_t j = 0; j < n; ++j) {
-          auto c = p[j], d = p[(j + 1) % n];
-          if (j != i && j != (i + 1) % n &&
-              Segment { a, b }.touches (c, .001f * m))
-            throw std::runtime_error ("Overlapping plot edges");
-          if (j <= i + 1 || (j + 1) % n == i)
-            continue;
-          auto opposite = [&] (auto x, auto y, auto u, auto v) {
-            auto f = cross (y - x, u - x), g = cross (y - x, v - x);
-            return (f > square_meters_t {} && g < square_meters_t {}) ||
-                   (f < square_meters_t {} && g > square_meters_t {});
-          };
-          if (opposite (a, b, c, d) && opposite (c, d, a, b))
-            throw std::runtime_error ("Crossed plot edges");
-        }
-      }
-      if (s.parcel.area () < 4 * u::m2)
-        throw std::runtime_error ("Plot must cover at least 4 square metres");
-      if (!s.parcel.contains (s.rear))
-        throw std::runtime_error ("Put the starting point inside the plot");
-      for (auto edge : s.parcel.edges ())
-        if (edge.touches (s.parcel.gate (), .5f * m))
-          return;
-      throw std::runtime_error ("Put the gate on the plot boundary");
-    }
-
     Grid slope (ParcelBounds bounds, grade_t east, grade_t south) {
       // A regular grid preserves the same interpolation, contour and
       // picking paths as an imported survey. Extend it for the camera.
@@ -210,7 +167,9 @@ namespace moppe::garden {
       if (!seen.contains (key))
         throw std::runtime_error (std::string ("Missing plot field ") + key);
     s.parcel = Parcel (std::move (corners), gate, fence);
-    validate (s);
+    s.parcel.validate ();
+    if (!s.parcel.contains (s.rear))
+      throw std::runtime_error ("Put the starting point inside the plot");
     s.ground.push_back (slope (s.parcel.bounds (), east, south));
     auto ground = [&] (plan_position_t p) {
       if (!s.ground.front ().sample (p))

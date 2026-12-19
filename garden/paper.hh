@@ -172,6 +172,7 @@ namespace moppe::garden::panel {
                   float width,
                   float height);
   void water_panel (Paper&, const Gardener&, bool walking);
+  int plot_grid (Paper&, Vec2 lo, Vec2 hi, float scale);
   void sketch (Paper&,
                const Survey&,
                const Plan&,

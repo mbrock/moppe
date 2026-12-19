@@ -1,8 +1,32 @@
+#include "welcome.hh"
 #include "library.hh"
-#include "paper.hh"
 
 namespace moppe::garden {
   using namespace panel;
+
+  void panel::entry (Paper& p,
+                     float x,
+                     float y,
+                     float width,
+                     std::string_view label,
+                     std::string_view value,
+                     bool active,
+                     bool replace,
+                     Action action,
+                     int argument) {
+    p.hit (x, y - 16, width, 64, action, argument);
+    auto over = p.buttons.back ().contains (p.mx, p.my);
+    p.label (x + 1, y, label, 15, active ? sun : sage, true);
+    p.box (x, y + 9, width, 40, active ? sun : over ? sea : tint, 7);
+    if (active && !replace)
+      p.box (x + 2, y + 11, width - 4, 36, pine, 6);
+    const auto color = active && replace ? pine : cream;
+    const TextStyle style { .size = 19 };
+    const auto line = p.bold.visible_tail (value, style, (width - 32) * u::pt);
+    p.label (x + 13, y + 35, line, style.size, color, true);
+    if (active && !replace)
+      p.box (x + 15 + p.bold.measure (line, style), y + 18, 2, 22, sun);
+  }
 
   namespace {
     void field (
@@ -14,20 +38,22 @@ namespace moppe::garden {
         p.label (x + 1, y + 35, "No fence", 17, sage);
         return;
       }
-      const auto active = menu.field == index;
-      p.hit (x, y - 16, width, 64, A::project_field, index);
-      auto over = p.buttons.back ().contains (p.mx, p.my);
-      p.label (x + 1, y, label, 15, active ? sun : sage, true);
-      p.box (x, y + 9, width, 40, active ? sun : over ? sea : tint, 7);
-      if (active && !menu.replace)
-        p.box (x + 2, y + 11, width - 4, 36, pine, 6);
-      const auto color = active && menu.replace ? pine : cream;
-      const TextStyle style { .size = 19 };
-      const auto line =
-        p.bold.visible_tail (value, style, (width - 32) * u::pt);
-      p.label (x + 13, y + 35, line, style.size, color, true);
-      if (active && !menu.replace)
-        p.box (x + 15 + p.bold.measure (line, style), y + 18, 2, 22, sun);
+      if (menu.draft.shape) {
+        if (member == &NewPlot::width)
+          label = "Grid width   /   m";
+        if (member == &NewPlot::depth)
+          label = "Grid depth   /   m";
+      }
+      entry (p,
+             x,
+             y,
+             width,
+             label,
+             value,
+             menu.field == index,
+             menu.replace,
+             A::project_field,
+             index);
     }
 
     void form (Paper& p, const Library& menu, float x, float y) {
@@ -50,16 +76,28 @@ namespace moppe::garden {
         14,
         sage);
       p.label (x + 1, y + 371, "Entrance", 15, sage, true);
-      constexpr std::string_view sides[] { "South", "West", "North", "East" };
-      for (int i = 0; i < 4; ++i)
-        p.button (x + i * 78,
+      if (menu.draft.shape) {
+        auto n = int (menu.draft.shape->corners.size ());
+        p.button (x,
                   y + 381,
-                  72,
-                  sides[i],
-                  A::project_gate,
-                  int (menu.draft.gate) == i,
-                  i,
+                  306,
+                  format ("Edit outline    /    %d corners", n),
+                  A::project_shape,
+                  false,
+                  0,
                   37);
+      } else {
+        constexpr std::string_view sides[] { "South", "West", "North", "East" };
+        for (int i = 0; i < 4; ++i)
+          p.button (x + i * 78,
+                    y + 381,
+                    72,
+                    sides[i],
+                    A::project_gate,
+                    int (menu.draft.gate) == i,
+                    i,
+                    37);
+      }
       p.label (x + 326, y + 371, "Boundary", 15, sage, true);
       p.button (x + 326,
                 y + 381,
@@ -208,15 +246,23 @@ namespace moppe::garden {
                        int height,
                        points_t mx,
                        points_t my) {
-    const auto scale = std::min ({ 1.25f, width / 1110.f, height / 690.f });
-    const auto w = width / scale, h = height / scale;
-    const auto x = (w - 1040) / 2, y = (h - 646) / 2;
+    const WelcomePage page (width, height);
+    auto [scale, w, h, x, y] = page;
     auto p = paper (scale, mx, my);
     p.box (0, 0, w, h, pine);
+    if (menu.editor) {
+      draw_outline (p, page, *menu.editor);
+      r.draw_hud_text (m_text);
+      r.draw_hud (m_ink);
+      return;
+    }
     const auto creating = menu.creating ();
     p.label (x, y + 30, "DĀRZS", 17, mint, true, TextAlign::Left, .16f);
     p.label (
       x, y + 81, creating ? "New garden" : "Your gardens", 41, cream, true);
+    if (creating && !menu.draft.shape)
+      p.button (
+        x + 679, y + 41, 177, "Draw boundary", A::project_shape, false, 0, 42);
     p.button (x + 869,
               y + 41,
               171,

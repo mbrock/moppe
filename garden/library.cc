@@ -1,7 +1,7 @@
 #include "library.hh"
+#include "edit.hh"
 #include "layouts.hh"
-
-#include <moppe/utf8.hh>
+#include "welcome.hh"
 
 #include <algorithm>
 
@@ -14,6 +14,7 @@ namespace moppe::garden {
 
   void Library::browse (const fs::path& current) {
     platform::set_text_input (false);
+    editor.reset ();
     field = -1;
     selected = -1;
     m_opening = m_shift = false;
@@ -70,7 +71,22 @@ namespace moppe::garden {
 
   void Library::act (Action action, int arg) {
     using A = Action;
+    if (editor) {
+      if (action == A::outline_command)
+        command (OutlineCommand (arg));
+      return;
+    }
     switch (action) {
+    case A::project_shape:
+      if (creating ()) {
+        try {
+          editor.emplace (draft.outline (), draft.perimeter ());
+          platform::set_text_input (false);
+        } catch (const std::exception& e) {
+          error = e.what ();
+        }
+      }
+      break;
     case A::project_new: {
       draft = {};
       layout = {};
@@ -132,6 +148,8 @@ namespace moppe::garden {
       m_shift = down;
     if (!down)
       return;
+    if (editor)
+      return draw_key (k);
     if (k == Key::Enter)
       return act (Action::project_open);
     if (!creating ()) {
@@ -157,11 +175,7 @@ namespace moppe::garden {
     }
     if (k == Key::Backspace) {
       auto& value = draft.*fields[field].value;
-      if (replace)
-        value.clear ();
-      else
-        utf8::pop (value);
-      replace = false;
+      erase_from (value, replace);
       update ();
     }
   }
@@ -169,12 +183,87 @@ namespace moppe::garden {
   void Library::text (std::string_view input) {
     if (!creating ())
       return;
+    if (editor) {
+      if (auto& f = editor->input)
+        type_into (f->text, f->replace, input, 12);
+      return;
+    }
     auto& value = draft.*fields[field].value;
-    if (replace)
-      value.clear ();
-    utf8::append_line (value, input, field == 0 ? 48 : 16);
-    replace = false;
+    type_into (value, replace, input, field == 0 ? 48 : 16);
     update ();
+  }
+
+  void Library::command (OutlineCommand cmd) {
+    using C = OutlineCommand;
+    if (cmd == C::cancel || cmd == C::done) {
+      if (cmd == C::done) {
+        if (editor->dragging () || !editor->accept_input () || !editor->preview)
+          return;
+        draft.shape = std::move (editor->drawing);
+      }
+      editor.reset ();
+      focus (field);
+      update ();
+    } else {
+      editor->act (cmd);
+      platform::set_text_input (editor->input.has_value ());
+    }
+  }
+
+  void Library::draw_key (platform::Key k) {
+    using Key = platform::Key;
+    using C = OutlineCommand;
+    if (k == Key::Escape) {
+      if (editor->cancel_edit ())
+        platform::set_text_input (false);
+      else
+        command (C::cancel);
+      return;
+    }
+    if (auto& f = editor->input) {
+      if (k == Key::Backspace)
+        erase_from (f->text, f->replace);
+      if (k == Key::Enter && editor->accept_input ())
+        platform::set_text_input (false);
+      if (k == Key::Tab)
+        command (f->field == C::east    ? C::south
+                 : f->field == C::south ? C::east
+                                        : C::offset);
+      return;
+    }
+    switch (k) {
+    case Key::Enter:
+      return command (C::done);
+    case Key::Z:
+      return command (m_shift ? C::redo : C::undo);
+    case Key::Y:
+      return command (C::redo);
+    case Key::Backspace:
+      return command (C::remove);
+    case Key::Left:
+      return command (C::previous);
+    case Key::Right:
+      return command (C::next);
+    case Key::Tab:
+      return command (editor->gate_selected () ? C::offset : C::east);
+    default:
+      break;
+    }
+  }
+
+  void Library::pointer (Pointer kind, int w, int h, points_t x, points_t y) {
+    if (!editor || (kind != Pointer::press && !editor->dragging ()))
+      return;
+    panel::DrawingBoard board ({ w, h }, editor->drawing);
+    auto at = board.plot (x, y);
+    if (kind == Pointer::press) {
+      editor->press (at, board.radius ());
+      platform::set_text_input (editor->input.has_value ());
+    } else {
+      editor->move (at);
+      if (kind == Pointer::release)
+        editor->release ();
+    }
   }
 
   std::optional<Survey> Library::open () {

@@ -91,6 +91,48 @@ namespace moppe::garden {
     return abs (twice) / 2;
   }
 
+  // An outline must be simple. In particular a bow tie does not
+  // describe a consistent inside for area, paths and placement.
+  void Parcel::validate () const {
+    using u::m;
+    auto& p = corners ();
+    auto n = p.size ();
+    if (n < 3 || n > 256)
+      throw std::runtime_error ("Use 3 to 256 corners in the outline");
+    auto box = bounds ();
+    if (box.width () > 200 * m || box.depth () > 200 * m)
+      throw std::runtime_error ("Plot exceeds 200 m in width or depth");
+    auto cross = [] (auto a, auto b) {
+      return x_of (a) * z_of (b) - z_of (a) * x_of (b);
+    };
+    for (size_t i = 0; i < n; ++i) {
+      auto a = p[i], b = p[(i + 1) % n];
+      if (length (b - a) < .05f * m)
+        throw std::runtime_error ("Repeated or very close plot corners");
+      for (size_t j = 0; j < n; ++j) {
+        auto c = p[j], d = p[(j + 1) % n];
+        if (j != i && j != (i + 1) % n &&
+            Segment { a, b }.touches (c, .001f * m))
+          throw std::runtime_error ("Overlapping plot edges");
+        if (j <= i + 1 || (j + 1) % n == i)
+          continue;
+        auto opposite = [&] (auto x, auto y, auto u, auto v) {
+          auto f = cross (y - x, u - x), g = cross (y - x, v - x);
+          return (f > square_meters_t {} && g < square_meters_t {}) ||
+                 (f < square_meters_t {} && g > square_meters_t {});
+        };
+        if (opposite (a, b, c, d) && opposite (c, d, a, b))
+          throw std::runtime_error ("Crossed plot edges");
+      }
+    }
+    if (area () < 4 * u::m2)
+      throw std::runtime_error ("Plot must cover at least 4 square metres");
+    for (auto edge : edges ())
+      if (edge.touches (gate (), .5f * m))
+        return;
+    throw std::runtime_error ("Put the gate on the plot boundary");
+  }
+
   bool Parcel::contains (plan_position_t at) const {
     if (empty () || x_of (at) < x_of (m_bounds.lo) ||
         x_of (at) > x_of (m_bounds.hi) || z_of (at) < z_of (m_bounds.lo) ||

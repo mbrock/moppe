@@ -1,5 +1,6 @@
 #pragma once
 
+#include "outline_editor.hh"
 #include "panel.hh"
 #include "projects.hh"
 
@@ -35,6 +36,8 @@ namespace moppe::garden {
     void act (Action, int arg = 0);
     void key (platform::Key key, bool down);
     void text (std::string_view input);
+    enum class Pointer { press, move, release };
+    void pointer (Pointer, int width, int height, points_t x, points_t y);
     std::optional<Survey> open ();
 
     fs::path root;
@@ -43,6 +46,7 @@ namespace moppe::garden {
     Plan layout;
     std::string error;
     NewPlot draft;
+    std::optional<OutlineEditor> editor;
     int selected = -1;
     int field = -1;
     bool replace = false;
@@ -57,6 +61,8 @@ namespace moppe::garden {
     void select (int row);
     void focus (int index);
     void update ();
+    void draw_key (platform::Key);
+    void command (OutlineCommand);
     bool m_shift = false;
     bool m_opening = false;
   };
