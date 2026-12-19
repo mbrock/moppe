@@ -10,6 +10,49 @@
 namespace moppe::garden {
   using u::m;
 
+  Proposal dragged (const Proposal& item,
+                    Grip grip,
+                    plan_position_t press,
+                    plan_position_t now,
+                    bool snap) {
+    const auto delta = now - press;
+    const auto move = [&] (plan_position_t p) {
+      return item.placed (p + delta, snap).at;
+    };
+    if (grip == Grip::move)
+      return item.placed (item.at + delta, snap);
+    if (grip == Grip::start || grip == Grip::end) {
+      const auto a = item.point (-.5f, 0), b = item.point (.5f, 0);
+      return grip == Grip::start ? item.stretched (move (a), b, false)
+                                 : item.stretched (a, move (b), false);
+    }
+    if (grip == Grip::spread) {
+      auto tree = item;
+      tree.width = tree.depth =
+        2 * length (move (item.point (.5f, 0)) - item.at);
+      return tree;
+    }
+    if (grip == Grip::rotate) {
+      auto turned = item;
+      const auto bearing = [&] (plan_position_t p) {
+        const auto d = p - item.at;
+        return degrees_t (
+          std::atan2 (meters_value (z_of (d)), meters_value (x_of (d))) *
+          u::rad);
+      };
+      if (length (now - item.at) > .01f * m) {
+        auto angle = item.angle + bearing (now) - bearing (press);
+        auto step = snap ? 15.f : 1.f;
+        auto ticks = std::round (angle.numerical_value_in (u::deg) / step);
+        turned.angle = std::remainder (ticks * step, 360.f) * u::deg;
+      }
+      return turned;
+    }
+    const auto corners = item.outline ().corners ();
+    const auto i = int (grip) - int (Grip::corner0);
+    return item.stretched (corners[(i + 2) % 4], move (corners[i]), false);
+  }
+
   std::span<const Field> dimensions (const Proposal& p, bool position) {
     using enum Field;
     static constexpr Field box[] = { width, depth, height, turn };

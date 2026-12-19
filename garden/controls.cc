@@ -563,6 +563,17 @@ namespace moppe::garden {
       m_x0 = m_x;
       m_y0 = m_y;
       m_button = m_view.hud ? m_panel.button (m_x, m_y) : std::nullopt;
+      m_inspect.grip = Grip::move;
+      if (m_button && m_button->action == Action::grip && !m_secondary &&
+          m_inspect.selected && m_view.mode == Mode::plan) {
+        const auto f = camera ();
+        if (auto q = m_site.pick (f.eye, f.ray (m_x, m_y))) {
+          m_inspect.grip = Grip (m_button->argument);
+          m_anchor = plan (*q);
+          m_button.reset ();
+        }
+        return;
+      }
       if (m_button) {
         act (m_button->action,
              m_button->argument,
@@ -603,18 +614,14 @@ namespace moppe::garden {
         else
           say ("Choose a spot on the ground");
       } else if (m_dragged && m_anchor && m_inspect.selected) {
-        auto& p = m_plan.items[*m_inspect.selected];
-        if (m_inspect.preview && m_inspect.conflict.empty () &&
-            m_inspect.preview->at != p.at) {
-          m_layouts.history ().remember (m_plan);
-          p = *m_inspect.preview;
-          save ();
-        } else if (!m_inspect.conflict.empty ())
+        if (m_inspect.preview && m_inspect.conflict.empty ())
+          change_item (*m_inspect.preview);
+        else if (!m_inspect.conflict.empty ())
           say (std::string (m_inspect.conflict));
-        m_inspect.at = p.at;
+        m_inspect.at = m_plan.items[*m_inspect.selected].at;
         m_inspect.preview.reset ();
         m_inspect.conflict = {};
-      } else if (!m_button && !m_dragged) {
+      } else if (!m_button && !m_dragged && m_inspect.grip == Grip::move) {
         m_anchor.reset ();
         if (b == Mouse::Secondary)
           menu ();
@@ -624,6 +631,7 @@ namespace moppe::garden {
           click ();
       }
       m_anchor.reset ();
+      m_inspect.grip = Grip::move;
       m_button.reset ();
       m_down = false;
     }
@@ -658,7 +666,8 @@ namespace moppe::garden {
       const auto frame = camera ();
       if (m_anchor && (m_inspect.selected || m_inspect.placing)) {
         auto q = m_site.pick (frame.eye, frame.ray (m_x, m_y));
-        if (!q || (m_view.hud && m_panel.button (m_x, m_y))) {
+        const auto over = m_view.hud ? m_panel.button (m_x, m_y) : std::nullopt;
+        if (!q || (over && over->action != Action::grip)) {
           m_inspect.preview.reset ();
           m_inspect.conflict = "Release on the ground to place";
         } else if (m_inspect.placing) {
@@ -669,8 +678,9 @@ namespace moppe::garden {
         } else {
           const auto i = *m_inspect.selected;
           const auto& item = m_plan.items[i];
-          preview (item.placed (item.at + (plan (*q) - *m_anchor), m_view.snap),
-                   i);
+          preview (
+            dragged (item, m_inspect.grip, *m_anchor, plan (*q), m_view.snap),
+            i);
         }
       } else if (m_view.mode == Mode::orbit && !m_secondary &&
                  m_held.contains (Key::Shift)) {

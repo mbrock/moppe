@@ -15,6 +15,26 @@ namespace moppe::garden {
     south
   };
 
+  // Corner order matches spatial::Footprint::corners. The pointer can
+  // land anywhere inside a handle. Use the drag delta from that press
+  // so that a slightly off-centre press never moves the opposite end.
+  enum class Grip {
+    move,
+    corner0,
+    corner1,
+    corner2,
+    corner3,
+    start,
+    end,
+    spread,
+    rotate
+  };
+  Proposal dragged (const Proposal&,
+                    Grip,
+                    plan_position_t press,
+                    plan_position_t now,
+                    bool snap);
+
   // Field order is also the tab order. An existing bed cannot be resized.
   std::span<const Field> dimensions (const Proposal&, bool position);
   std::string_view caption (const Proposal&, Field);

@@ -77,6 +77,7 @@ namespace moppe::garden {
     deselect,
     position,
     edit_field,
+    grip,
     increase,
     decrease,
     copy,

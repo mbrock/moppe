@@ -82,6 +82,42 @@ namespace moppe::garden {
       MOPPE_CHECK (shifted.at == to && shifted.width == tree.width);
     }
 
+    MOPPE_TEST (garden_handles_keep_the_opposite_anchor_and_item_details) {
+      auto house = Proposal::make (Kind::house, plan_position (5, 4));
+      house.angle = 32.f * u::deg;
+      house.label = "North";
+      auto press = plan_position (10, 4);
+      auto move = plan_position (12, 6);
+      auto a = house.outline ().corners ();
+      for (int i = 0; i < 4; ++i) {
+        auto resized =
+          dragged (house, Grip (int (Grip::corner0) + i), press, move, false);
+        auto b = resized.outline ().corners ();
+        MOPPE_CHECK (length ((b[i] - a[i]) - (move - press)) < .0001f * m);
+        MOPPE_CHECK (length (b[(i + 2) % 4] - a[(i + 2) % 4]) < .0001f * m);
+        MOPPE_CHECK (resized.angle == house.angle &&
+                     resized.rise == house.rise);
+        MOPPE_CHECK (resized.label == house.label);
+      }
+      auto end = plan_position (5, 9);
+      auto turned = dragged (house, Grip::rotate, press, end, false);
+      MOPPE_CHECK (turned.angle == 122.f * u::deg && turned.at == house.at);
+      auto snapped = dragged (house, Grip::rotate, press, end, true);
+      MOPPE_CHECK (snapped.angle == 120.f * u::deg);
+      auto run = Proposal::make (Kind::fence, plan_position (3.17f, 4.65f));
+      auto longer = dragged (run, Grip::start, press, end, true);
+      auto intended = run.placed (run.point (-.5f, 0) + (end - press), true).at;
+      MOPPE_CHECK (length (longer.point (-.5f, 0) - intended) < .001f * m);
+      MOPPE_CHECK (length (longer.point (.5f, 0) - run.point (.5f, 0)) <
+                   .001f * m);
+      MOPPE_CHECK (longer.depth == run.depth);
+      auto apple = Proposal::make (Kind::fruit, house.at);
+      auto grown =
+        dragged (apple, Grip::spread, press, plan_position (12, 4), false);
+      MOPPE_CHECK (grown.at == house.at && grown.width == 8 * m &&
+                   grown.depth == 8 * m);
+    }
+
     MOPPE_TEST (garden_routes_around_hedges_and_to_bed_edges) {
       auto s = fixture ();
       auto a = plan_position (0, 5), b = plan_position (0, -5);

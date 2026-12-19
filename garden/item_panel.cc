@@ -3,6 +3,98 @@
 #include "person.hh"
 
 namespace moppe::garden::panel {
+  void item_outline (Paper& p,
+                     const Survey& s,
+                     const Frame& frame,
+                     const Proposal& item,
+                     bool valid,
+                     bool selected) {
+    const auto colour = !valid ? danger : selected ? sun : mint;
+    const int count = item.round () ? 32 : 4;
+    std::array<Vec2, 32> corners;
+    for (int i = 0; i < count; ++i) {
+      const float angle = 2 * std::numbers::pi_v<float> * i / count;
+      auto at =
+        item.round ()
+          ? item.point (.5f * std::cos (angle), .5f * std::sin (angle))
+          : item.point (i == 0 || i == 3 ? -.5f : .5f, i < 2 ? -.5f : .5f);
+      if (!s.ground.back ().sample (at))
+        return;
+      auto q = frame.screen (s.on_ground (at, .12f * u::m));
+      if (!q)
+        return;
+      corners[i] = *q / p.scale;
+    }
+    p.dl.color (colour, selected ? .09f : .44f);
+    p.dl.begin (Prim::TriangleFan);
+    for (int i = 0; i < count; ++i)
+      p.dl.vertex (corners[i].x (), corners[i].z ());
+    p.dl.end ();
+    for (int i = 0; i < count; ++i) {
+      auto a = corners[i], b = corners[(i + 1) % count];
+      p.line (a, b, 4, pine);
+      p.line (a, b, 2.2f, colour);
+    }
+    const auto centre = (corners[0] + corners[count / 2]) * .5f;
+    if (item.roofed ()) {
+      // The short tick marks the front so a half turn is visible even
+      // on a symmetrical roof.
+      auto front = .5f * (corners[2] + corners[3]);
+      auto back = .5f * (corners[0] + corners[1]);
+      p.line (front, front + (back - front) * .18f, 4.f, pine);
+      p.line (front, front + (back - front) * .18f, 2.f, colour);
+    }
+    if (!selected)
+      return;
+    auto handle = [&] (Vec2 q, Grip grip) {
+      const auto v = q - centre;
+      if (length2 (v) < .001f)
+        return;
+      if (length (v) < 14.f) {
+        const auto tip = centre + 14.f * normalized (v);
+        p.line (q, tip, 2, colour);
+        q = tip;
+      }
+      const bool turn = grip == Grip::rotate;
+      const auto r = turn ? 11 : 8;
+      p.hit (q.x () - r, q.z () - r, r * 2, r * 2, A::grip, int (grip));
+      const bool over = p.buttons.back ().contains (p.mx, p.my);
+      p.dot (q.x (), q.z (), turn ? 10 : 6, pine);
+      p.dot (q.x (), q.z (), turn ? 8.6f : 4.3f, over ? cream : colour);
+      if (turn) {
+        auto arc = [&] (int i) {
+          const auto a = i * .42f + .43f;
+          return q + 4.5f * Vec2 (std::cos (a), std::sin (a));
+        };
+        for (int i = 0; i < 12; ++i)
+          p.line (arc (i), arc (i + 1), 1.4f, pine);
+        p.line (arc (12), arc (12) + Vec2 (-3.7f, .4f), 1.5f, pine);
+        p.line (arc (12), arc (12) + Vec2 (-.6f, -3.2f), 1.5f, pine);
+      }
+    };
+    if (item.round ()) {
+      handle (corners[0], Grip::spread);
+      return;
+    }
+    if (tool (item.kind).form == Form::run) {
+      handle ((corners[0] + corners[3]) / 2, Grip::start);
+      handle ((corners[1] + corners[2]) / 2, Grip::end);
+    } else {
+      const auto narrow = std::min (length (corners[1] - corners[0]),
+                                    length (corners[3] - corners[0])) < 16;
+      for (int i = 0; i < 4; ++i)
+        if (!narrow || !(i % 2))
+          handle (corners[i], Grip (int (Grip::corner0) + i));
+    }
+    auto top = (corners[0] + corners[1]) / 2;
+    if (length2 (top - centre) > .001f) {
+      auto knob = top + normalized (top - centre) * 25.f;
+      p.line (top, knob, 3.2f, pine);
+      p.line (top, knob, 1.6f, colour);
+      handle (knob, Grip::rotate);
+    }
+  }
+
   std::string covering_text (const Proposal& a) {
     return std::string (name (a.mulch.material)) +
            format ("   %.0f cm   /   %.1f L",

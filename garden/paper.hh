@@ -180,6 +180,12 @@ namespace moppe::garden::panel {
                float height,
                bool annotated = false);
   void layout_switch (Paper&, const Layouts&);
+  void item_outline (Paper&,
+                     const Survey&,
+                     const Frame&,
+                     const Proposal&,
+                     bool valid,
+                     bool selected);
   std::string covering_text (const Proposal&);
   void item_title (
     Paper&, const Proposal&, const Inspect&, float x, float y, float width);

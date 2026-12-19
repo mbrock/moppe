@@ -64,6 +64,7 @@ namespace moppe::garden {
     std::optional<int> selected;
     std::optional<ItemEdit> editing;
     bool position = false;
+    Grip grip = Grip::move;
     bool measuring = false, pinned = false;
     bool levels = true;
     proportion_t station = .5f * proportion[one];

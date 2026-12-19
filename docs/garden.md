@@ -167,7 +167,10 @@ The sections on these features below refer to the private study.
   origin. Angles run clockwise from the plot's positive X axis.
   **Name** labels a proposal. **Copy** or **Duplicate**
   picks up its design, including a bed's crop and mulch. Click where the
-  copy should go. Drag an existing proposal to move it. Escape or an
+  copy should go. Drag an existing proposal to move it. In Plan, pull
+  a corner to resize a rectangle, an end to reshape a path or fence,
+  or the edge of a crown to change its spread. The round arrow turns
+  an object, in 15° steps when snapping is on. Escape or an
   invalid drop leaves the original in place.
   The original beds stay fixed. Backspace removes a selected proposal.
   `Q` undoes a change, `Y` redoes it. Changes save automatically to

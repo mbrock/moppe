@@ -122,44 +122,6 @@ namespace moppe::garden {
                 40);
     }
 
-    void footprint (Paper& p,
-                    const Survey& s,
-                    const Frame& frame,
-                    const Proposal& item,
-                    bool valid) {
-      const auto colour = valid ? mint : danger;
-      const int count = item.round () ? 32 : 4;
-      std::array<Vec2, 32> corners;
-      for (int i = 0; i < count; ++i) {
-        const float angle = 2 * std::numbers::pi_v<float> * i / count;
-        auto at =
-          item.round ()
-            ? item.point (.5f * std::cos (angle), .5f * std::sin (angle))
-            : item.point (i == 0 || i == 3 ? -.5f : .5f, i < 2 ? -.5f : .5f);
-        if (!s.ground.back ().sample (at))
-          return;
-        auto q = frame.screen (s.on_ground (at, .12f * u::m));
-        if (!q)
-          return;
-        corners[i] = *q / p.scale;
-      }
-      p.dl.color (colour, .44f);
-      p.dl.begin (Prim::TriangleFan);
-      for (int i = 0; i < count; ++i)
-        p.dl.vertex (corners[i].x (), corners[i].z ());
-      p.dl.end ();
-      for (int i = 0; i < count; ++i) {
-        auto a = corners[i], b = corners[(i + 1) % count];
-        p.line (a, b, 4, pine);
-        p.line (a, b, 2.2f, colour);
-      }
-      if (count == 4)
-        for (int i = 0; i < 4; ++i) {
-          p.dot (corners[i].x (), corners[i].z (), 3.6f, pine);
-          p.dot (corners[i].x (), corners[i].z (), 2.4f, colour);
-        }
-    }
-
     void route_panel (Paper& p, const View& view, const Inspect& i, bool taps) {
       p.panel (18, 94, 237, 476);
       p.label (33, 122, "Walking routes", 20, cream, true);
@@ -411,8 +373,16 @@ namespace moppe::garden {
       p.box (start, y - 11.5f, wid, 23, pine, 6, .86f);
       p.label (start + 9, y + 4.3f, title, 13.4f, cream);
     };
-    if (view.mode == Mode::plan && inspect.preview)
-      footprint (p, s, frame, *inspect.preview, inspect.conflict.empty ());
+    if (view.mode == Mode::plan && view.visibility.proposed && !inspect.menu) {
+      if (inspect.preview)
+        item_outline (
+          p, s, frame, *inspect.preview, inspect.conflict.empty (), false);
+      else if (inspect.selected && !inspect.studying) {
+        const auto& item = plan.items[*inspect.selected];
+        if (!item.existing)
+          item_outline (p, s, frame, item, true, true);
+      }
+    }
     if (water && !walking)
       water_map (p, s, frame, person, w, h);
     if (routes && inspect.source && !walking)
@@ -443,14 +413,18 @@ namespace moppe::garden {
     }
     if (!inspect.preview && view.labels && view.visibility.proposed && !scan &&
         !walking && !water && !routes && !inspect.ruling () && !collector)
-      for (auto& a : plan.items)
+      for (auto& a : plan.items) {
+        if (view.mode == Mode::plan && inspect.selected &&
+            &plan.items[*inspect.selected] == &a)
+          continue;
         mark (a.at,
               a.label.empty ()
                 ? a.crop == Crop::soil ? name (a.kind) : name (a.crop)
                 : std::string_view (a.label),
               mint,
-              meters_value (a.height) + .13f,
+              meters_value (a.height + a.rise) + .13f,
               1);
+      }
 
     if (walking) {
       p.panel (18, 18, 215, 60);
@@ -887,9 +861,11 @@ namespace moppe::garden {
                           meters_value (item.depth),
                           deg (item.angle));
       if (inspect.selected) {
-        auto delta = length (item.at - plan.items[*inspect.selected].at);
-        hint +=
-          format ("     Move %.2f m     Esc cancels", meters_value (delta));
+        if (inspect.grip == Grip::move) {
+          auto delta = length (item.at - plan.items[*inspect.selected].at);
+          hint += format ("     Move %.2f m", meters_value (delta));
+        }
+        hint += "     Esc cancels";
       } else if (!item.round ())
         hint += view.mode == Mode::plan
                   ? "     Drag to size     R 90°     Shift R 5°"
