@@ -251,8 +251,8 @@ namespace moppe {
       {
         const auto style =
           actors.preview_time.has_value ()
-            ? m_customization.avatar
-            : in_bath (m_company.dressed (m_customization.avatar),
+            ? logic ().m_customization.avatar
+            : in_bath (m_company.dressed (logic ().m_customization.avatar),
                        logic ().m_riga.in_hot_room);
         const figure::ScopedAvatar guard (&style);
         const auto time = actors.preview_time.value_or (frame.environment.time);
@@ -363,11 +363,12 @@ namespace moppe {
                                        const FrameView& frame) {
       // The world draw list, in the GL build's draw order.
       m_world_dl.clear (frame.camera.position);
+      const auto& firefighting = session ().firefighting ();
       const FrameActors& actors = frame.actors;
       const auto local_avatar =
         actors.preview_time.has_value ()
-          ? m_customization.avatar
-          : in_bath (m_company.dressed (m_customization.avatar),
+          ? logic ().m_customization.avatar
+          : in_bath (m_company.dressed (logic ().m_customization.avatar),
                      logic ().m_riga.in_hot_room);
 
       if (logic ().m_on_moon) {
@@ -384,16 +385,17 @@ namespace moppe {
           who.from_the_seat = helmet;
           who.driver = m_company.outfit;
         }
-        draw_nasa_shuttle_only ({ .r = r,
-                                  .dl = m_world_dl,
-                                  .time = frame.environment.time,
-                                  .blob = &m_blob,
-                                  .surface = &m_lunar_realm.surface (),
-                                  .equip = &logic ().m_equip,
-                                  .vehicle_style = &m_customization.vehicle },
-                                actors.fleet,
-                                riders,
-                                0);
+        draw_nasa_shuttle_only (
+          { .r = r,
+            .dl = m_world_dl,
+            .time = frame.environment.time,
+            .blob = &m_blob,
+            .surface = &m_lunar_realm.surface (),
+            .equip = &logic ().m_equip,
+            .vehicle_style = &logic ().m_customization.vehicle },
+          actors.fleet,
+          riders,
+          0);
         const bool moon_pointing =
           actors.walker && (actors.walker->point_hand[0] > proportion_t {} ||
                             actors.walker->point_hand[1] > proportion_t {});
@@ -515,7 +517,7 @@ namespace moppe {
         .owner_slot = 0,
         .outfit = m_company.outfit,
         .avatar_style = &local_avatar,
-        .vehicle_style = &m_customization.vehicle,
+        .vehicle_style = &logic ().m_customization.vehicle,
         .headless = !seated && (helmet || over_pan),
         .hide_walker =
           !seated && ((helmet && !over_pan && !pointing_hand) || in_the_way),
@@ -527,8 +529,8 @@ namespace moppe {
         .timber = &logic ().m_equip.harvester,
         .helm_rod = actors.helm_rod,
         .sling = actors.sling,
-        .heli_bucket = &m_heli_bucket,
-        .fire_hose = &m_fire_hose,
+        .heli_bucket = &firefighting.heli_bucket,
+        .fire_hose = &firefighting.fire_hose,
         .fire_hose_spraying = logic ().m_fire_hose_spraying,
         .rest = player_rest (camp, now),
         .hot_stones = camp.hot_stones,
@@ -604,7 +606,7 @@ namespace moppe {
         m_world_dl,
         frame.camera.position,
         frame.garage_door_open,
-        m_wildfire.wind_direction (frame.environment.time),
+        WildfireSystem::wind_direction (frame.environment.time),
         frame.environment.time,
         radar_visual_state ());
       // Who rides the buses: this player, and the others, whose buses
@@ -675,10 +677,10 @@ namespace moppe {
                       m_blob,
                       surface (),
                       world_ground ());
-      m_wildfire.draw_char_and_embers (m_world_dl,
-                                       frame.camera.position,
-                                       frame.environment.time,
-                                       places_period ());
+      firefighting.wildfire.draw_char_and_embers (m_world_dl,
+                                                  frame.camera.position,
+                                                  frame.environment.time,
+                                                  places_period ());
 
       r.draw_list (m_world_dl, 0x0001);
     }
@@ -1075,6 +1077,7 @@ namespace moppe {
                                             frame.environment.time);
       riga::effects (r, frame, logic (), m_places.riga, places_period ());
       m_places.riga_landscape.glow (r, frame);
+      const auto& firefighting = session ().firefighting ();
       draw_player_glows (
         r,
         frame,
@@ -1086,8 +1089,8 @@ namespace moppe {
             !(helmet && actors.active_mode == Doing::driving (Machine::bike)),
           .fleet = &actors.fleet,
           .equip = &logic ().m_equip,
-          .water_cannon = &m_water_cannon,
-          .heli_bucket = &m_heli_bucket,
+          .water_cannon = &firefighting.water_cannon,
+          .heli_bucket = &firefighting.heli_bucket,
           .hearth_laid = hearth_laid (logic ().m_camp),
           .hearth = logic ().m_camp.hearth,
           .fire_burn = fire_burn (logic ().m_camp, logic ().m_total_time),
@@ -1102,7 +1105,7 @@ namespace moppe {
                      WildfireSystem::wind_direction (frame.environment.time),
                      frame.lighting.daylight,
                      steam_age (camp, logic ().m_total_time));
-      m_wildfire.draw_flames_and_smoke (r, frame, places_period ());
+      firefighting.wildfire.draw_flames_and_smoke (r, frame, places_period ());
       m_company.draw_glows (r, frame, visibility.vehicle_effects);
       if (visibility.star_effects)
         draw_stars (r, session ().stars (), frame.environment);

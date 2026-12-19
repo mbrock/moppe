@@ -177,7 +177,7 @@ namespace moppe::game {
                                          : scene.canopy * .85f;
     };
     scene.wind = 1.f * proportion[one];
-    const auto wind = m_wildfire.wind_direction (frame.environment.time);
+    const auto wind = WildfireSystem::wind_direction (frame.environment.time);
     scene.wind_shadow = shadow (along (-wind, 22.f * u::m));
 
     // Listen along spokes, taking the loudest stretch of moving water.

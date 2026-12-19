@@ -1673,7 +1673,8 @@ namespace moppe::game {
           const auto period = places_period ();
           const auto pin =
             terrain::nearest_image (p.road->route->place, plan (here), period);
-          for (const auto& tree : m_wildfire.trees ()) {
+          for (const auto& tree :
+               session ().firefighting ().wildfire.trees ()) {
             const auto root =
               terrain::nearest_image (plan (tree.root), pin, period);
             if (tree.intensity > .02f * proportion[one] &&

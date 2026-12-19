@@ -1645,11 +1645,6 @@ MOPPE_TEST (vehicle_equipment_and_felled_trees_round_trip_through_game_state) {
                    .species = 2 } },
     plan_extent (160.0f * u::m, 160.0f * u::m));
 
-  game::WildfireSystem wildfire;
-  game::WaterCannon cannon;
-  game::FireHose hose;
-  game::HeliBucket bucket;
-  game::EquipmentSystems systems { wildfire, cannon, hose, bucket };
   const game::WorldGround wg { world, generated, trunks };
 
   // Hold use to saw through the tree in front of the harvester.
@@ -1657,14 +1652,8 @@ MOPPE_TEST (vehicle_equipment_and_felled_trees_round_trip_through_game_state) {
   const seconds_t dt = seconds (1.0f / 60.0f);
   for (int i = 0; i < 60; ++i) {
     session.logic ().m_total_time += dt;
-    const auto res =
-      game::step_vehicle_equipment (session,
-                                    game::InputFrame { .use_held = true },
-                                    false,
-                                    dt,
-                                    wg,
-                                    trunks,
-                                    systems);
+    const auto res = game::step_vehicle_equipment (
+      session, game::InputFrame { .use_held = true }, false, dt, wg, trunks);
     felled.insert (
       felled.end (), res.felled_trees.begin (), res.felled_trees.end ());
     if (!felled.empty ())
@@ -1677,7 +1666,7 @@ MOPPE_TEST (vehicle_equipment_and_felled_trees_round_trip_through_game_state) {
 
   // Fresh E press loads the felled tree onto the rear timber bunk.
   game::step_vehicle_equipment (
-    session, game::InputFrame { .use = true }, false, dt, wg, trunks, systems);
+    session, game::InputFrame { .use = true }, false, dt, wg, trunks);
   MOPPE_CHECK (!session.logic ().m_equip.harvester.held_tree.has_value ());
   MOPPE_CHECK (session.logic ().m_equip.harvester.bunk_logs.size () == 1);
 

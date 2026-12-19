@@ -9,8 +9,10 @@
 #include <moppe/game/doing.hh>
 #include <moppe/game/dust.hh>
 #include <moppe/game/fabric.hh>
+#include <moppe/game/fire_hose.hh>
 #include <moppe/game/fishing_state.hh>
 #include <moppe/game/fleet.hh>
+#include <moppe/game/heli_bucket.hh>
 #include <moppe/game/hens.hh>
 #include <moppe/game/ice_trail.hh>
 #include <moppe/game/machine_controls.hh>
@@ -24,7 +26,9 @@
 #include <moppe/game/stars.hh>
 #include <moppe/game/vehicle_equip.hh>
 #include <moppe/game/walker.hh>
+#include <moppe/game/water_cannon.hh>
 #include <moppe/game/weather.hh>
+#include <moppe/game/wildfire.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/mov/boat.hh>
 #include <moppe/mov/car.hh>
@@ -232,6 +236,14 @@ namespace moppe::game {
     direction_t m_earth_return_fwd = unit_direction (Vec3 (0, 0, 1));
   };
 
+  // These systems own only values, including the water still in flight.
+  struct Firefighting {
+    WildfireSystem wildfire;
+    WaterCannon water_cannon;
+    FireHose fire_hose;
+    HeliBucket heli_bucket;
+  };
+
   // First replayable slice of a GameSession. Immutable world/resource
   // references remain attached to its live systems when this value is
   // restored.
@@ -247,6 +259,7 @@ namespace moppe::game {
     Dust::State dust;
     Animals::State animals;
     Hens::State hens;
+    Firefighting firefighting;
   };
 }
 

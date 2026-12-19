@@ -68,19 +68,19 @@ namespace moppe::game {
 
     void stage_fire_truck (const DemoStage& stage) {
       auto& session = stage.session;
+      auto& wildfire = session.firefighting ().wildfire;
       const auto truck = poses (session.fleet ()).fire_truck;
       const auto ahead = moved (truck.position, truck.forward, 26.f * u::m);
       const auto verge =
         moved (ahead, spatial::left_of (truck.forward), 8.f * u::m);
-      stage.wildfire.clear ();
-      stage.wildfire.ignite_near (
-        stage.ground, stage.trunks, verge, 10.f * u::m, 6);
+      wildfire.clear ();
+      wildfire.ignite_near (stage.ground, stage.trunks, verge, 10.f * u::m, 6);
       auto& ft = session.logic ().m_equip.fire_truck;
       ft.lights_on = true;
       ft.spraying = true;
       if (const auto hit = WaterCannon::sight (truck,
                                                ft,
-                                               stage.wildfire,
+                                               wildfire,
                                                stage.ground.period (),
                                                truck.forward,
                                                .55f * one)) {
@@ -93,6 +93,7 @@ namespace moppe::game {
 
     void stage_fire_hose (const DemoStage& stage, bool on_pogo) {
       GameSession& session = stage.session;
+      auto& wildfire = session.firefighting ().wildfire;
       GameLogicState& logic = session.logic ();
       const mov::Car& truck = session.fire_truck ();
       const position_t reel = session.fire_hose_reel ();
@@ -103,13 +104,13 @@ namespace moppe::game {
       const auto stand = stage.ground.on_ground (plan (stand_raw), .08f * u::m);
       const auto fire_spot =
         moved (stand, along (back, 16.f * u::m) + along (left, 4.f * u::m));
-      stage.wildfire.clear ();
-      stage.wildfire.ignite_near (
+      wildfire.clear ();
+      wildfire.ignite_near (
         stage.ground, stage.trunks, fire_spot, 9.0f * u::m, 6);
       direction_t face = back;
-      if (!stage.wildfire.trees ().empty ()) {
+      if (!wildfire.trees ().empty ()) {
         const auto root = terrain::nearest_image (
-          stage.wildfire.trees ().front ().root, stand, stage.ground.period ());
+          wildfire.trees ().front ().root, stand, stage.ground.period ());
         face = spatial::level_dir (displacement_t (root - stand));
       }
       session.set_mode (Doing::on_foot ());
@@ -209,6 +210,8 @@ namespace moppe::game {
 
     void stage_heli_water (const DemoStage& stage, bool scooping) {
       GameSession& session = stage.session;
+      auto& wildfire = session.firefighting ().wildfire;
+      auto& bucket = session.firefighting ().heli_bucket;
       GameLogicState& logic = session.logic ();
       mov::Helicopter& heli = session.helicopter ();
       const WorldGround& wg = stage.ground;
@@ -246,17 +249,16 @@ namespace moppe::game {
         // dropping a torrential curtain of water directly onto the flames.
         position_t fire_center =
           moved (heli.position (), heli.forward (), 34.f * u::m);
-        if (!stage.wildfire.trees ().empty ()) {
-          fire_center = stage.wildfire.trees ().front ().root;
+        if (!wildfire.trees ().empty ()) {
+          fire_center = wildfire.trees ().front ().root;
         } else {
-          stage.wildfire.ignite_near (
-            wg, stage.trunks, fire_center, 40.0f * u::m, 8);
-          if (!stage.wildfire.trees ().empty ())
-            fire_center = stage.wildfire.trees ().front ().root;
+          wildfire.ignite_near (wg, stage.trunks, fire_center, 40.0f * u::m, 8);
+          if (!wildfire.trees ().empty ())
+            fire_center = wildfire.trees ().front ().root;
         }
-        const meters_t canopy = stage.wildfire.trees ().empty ()
+        const meters_t canopy = wildfire.trees ().empty ()
                                   ? 18.f * u::m
-                                  : stage.wildfire.trees ().front ().height;
+                                  : wildfire.trees ().front ().height;
         const auto height = std::max (32.f * u::m, canopy + 13.f * u::m);
         hover_at =
           moved (fire_center,
@@ -275,12 +277,12 @@ namespace moppe::game {
       const position_t hook = heli.point (sling_hook ());
       const proportion_t init_fill =
         (scooping ? 0.35f : 1.0f) * proportion[one];
-      stage.heli_bucket.place (hook, heli.velocity (), init_fill, !scooping);
+      bucket.place (hook, heli.velocity (), init_fill, !scooping);
       logic.m_heli_bucket = true;
       logic.m_heli_bucket_fill = init_fill;
       logic.m_heli_bucket_dumping = !scooping;
       logic.m_heli_bucket_scooping = scooping;
-      logic.m_heli_bucket_pos = stage.heli_bucket.position_of_bucket ();
+      logic.m_heli_bucket_pos = bucket.position_of_bucket ();
       session.set_mode (Doing::driving (Machine::helicopter));
       logic.m_cam_mode = CAM_CHASE;
       session.settle_camera (wg.surface ());

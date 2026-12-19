@@ -17,13 +17,20 @@ replaces the world and session together, releasing terrain borrows first.
 `game::GameLogicState` (the clock, weather and camera effects, player mode and
 inputs, health/scoring values, gameplay timers, effects RNG, the basket, the
 camp, the line and creel, the beacons, and the nest boxes' eggs) along with
-every machine, the walker, chase camera, stars, dust, and the animals and
-hens.
+every machine, the walker, chase camera, stars, dust, animals, hens and
+firefighting systems. The customizer, sauna and renderer read the same
+player customization from the session. Only that customization carries
+over when the player starts a new world.
 `game::GameState` is its copyable checkpoint value: it combines that logic
 with snapshots of those mutable subsystems. Restoring it changes only mutable
 state; immutable terrain and trunk-field references, bike physical parameters,
 and renderer resources remain attached to live objects on the same completed
 world.
+
+The wildfire, fire hose, water cannon and helicopter bucket own only
+values, so the checkpoint copies them together, including water in flight
+and the hose's previous positions. The fire survey used for drawing stays
+with the application.
 
 `game::FrameView` is deliberately outside `GameState`: it is derived anew for
 each presentation frame from a completed world, a session reading, the active

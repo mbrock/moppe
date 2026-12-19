@@ -165,6 +165,12 @@ namespace moppe::game {
     const Hens& hens () const noexcept {
       return m_hens;
     }
+    Firefighting& firefighting () noexcept {
+      return m_firefighting;
+    }
+    const Firefighting& firefighting () const noexcept {
+      return m_firefighting;
+    }
 
     position_t subject_position () const;
     direction_t subject_heading () const;
@@ -271,6 +277,7 @@ namespace moppe::game {
     Dust m_dust;
     Animals m_animals;
     Hens m_hens;
+    Firefighting m_firefighting;
   };
 
   // What the hands do with the machines, when game/affordances.hh says

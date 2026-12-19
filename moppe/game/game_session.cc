@@ -699,7 +699,8 @@ namespace moppe::game {
                   .stars = m_stars.state (),
                   .dust = m_dust.state (),
                   .animals = m_animals.state (),
-                  .hens = m_hens.state () };
+                  .hens = m_hens.state (),
+                  .firefighting = m_firefighting };
     for_each_machine_across (
       [] (Machine, const auto& body, auto& kept) { kept = body.state (); },
       m_fleet,
@@ -727,6 +728,7 @@ namespace moppe::game {
     m_dust.restore (state.dust);
     m_animals.restore (state.animals);
     m_hens.restore (state.hens);
+    m_firefighting = state.firefighting;
   }
 
   GameSessionAdvanceResult

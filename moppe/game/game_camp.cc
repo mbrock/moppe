@@ -79,9 +79,10 @@ namespace moppe {
       ctx.basket_mushrooms = st.m_basket.total ();
       ctx.basket_eggs = st.m_basket.eggs;
       ctx.fish_total = st.m_fishing.creel.kept ();
-      ctx.wildfire_count = static_cast<int> (m_wildfire.active_count ());
+      const auto& wildfire = session ().firefighting ().wildfire;
+      ctx.wildfire_count = static_cast<int> (wildfire.active_count ());
       ctx.wildfire_clusters = static_cast<int> (
-        m_wildfire.active_cluster_count (m_places.layout.period));
+        wildfire.active_cluster_count (m_places.layout.period));
       ctx.camping = st.m_camp.hung || hearth_laid (st.m_camp);
       ctx.multiplayer_online = m_company.link != nullptr;
       ctx.self_jacket = figure::jacket_colour (m_company.outfit);
@@ -161,7 +162,7 @@ namespace moppe {
                .harvester = &logic ().m_equip.harvester,
                .rally_car = &logic ().m_equip.rally_car,
                .customizer = &m_customizer,
-               .customization = &m_customization,
+               .customization = &logic ().m_customization,
                .air_mail_time =
                  m_air_mail ? std::optional (m_air_mail->time) : std::nullopt,
                .rescue_cutscene = &m_rescue_cutscene,
@@ -208,8 +209,9 @@ namespace moppe {
       ctx.garage_door_open = st.m_garage_door_open > 0.5f * proportion[one];
       ctx.fire_alarm = m_manual_fire_alarm || m_rescue_cutscene.active ();
       WildfireSystem::Survey survey;
-      const auto fires = m_wildfire.active_clusters (period, survey);
-      ctx.active_wildfires = static_cast<int> (m_wildfire.active_count ());
+      const auto& wildfire = session ().firefighting ().wildfire;
+      const auto fires = wildfire.active_clusters (period, survey);
+      ctx.active_wildfires = static_cast<int> (wildfire.active_count ());
       ctx.active_fire_clusters = static_cast<int> (fires.size ());
       ctx.animal_count =
         static_cast<int> (session ().animals ().animals ().size ());

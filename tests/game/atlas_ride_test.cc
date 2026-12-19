@@ -84,6 +84,10 @@ namespace moppe::test {
     app->setup (renderer, 640, 360);
     app->render_loading (renderer);
     MOPPE_CHECK (!app->loading ());
+    auto checkpoint = app->session ().state ();
+    checkpoint.logic.m_customization.avatar.jacket = 7;
+    app->session ().restore (checkpoint);
+    MOPPE_CHECK (app->hud_world ().customization->avatar.jacket == 7);
     auto seed = recipe.seed ();
     for (bool survey : { false, true }) {
       renderer.survey = survey;
@@ -111,6 +115,7 @@ namespace moppe::test {
         app->render_loading (renderer);
       }
       MOPPE_CHECK (app->generated_world ().recipe ().seed () == seed);
+      MOPPE_CHECK (app->logic ().m_customization.avatar.jacket == 7);
       const auto before = app->logic ().m_total_time;
       app->tick_simulation (1.f * u::s / 120.f);
       MOPPE_CHECK (app->logic ().m_total_time > before);

@@ -23,13 +23,11 @@
 #include <moppe/game/customizer.hh>
 #include <moppe/game/demo_pilot.hh>
 #include <moppe/game/fingerposts.hh>
-#include <moppe/game/fire_hose.hh>
 #include <moppe/game/forest.hh>
 #include <moppe/game/frame_capture.hh>
 #include <moppe/game/garments.hh>
 #include <moppe/game/harvester_render.hh>
 #include <moppe/game/heads_up.hh>
-#include <moppe/game/heli_bucket.hh>
 #include <moppe/game/input_frame_adapter.hh>
 #include <moppe/game/interaction.hh>
 #include <moppe/game/local_route.hh>
@@ -49,7 +47,6 @@
 #include <moppe/game/surroundings.hh>
 #include <moppe/game/terrain.hh>
 #include <moppe/game/trail_drive.hh>
-#include <moppe/game/water_cannon.hh>
 #include <moppe/game/waterfall_surface.hh>
 #include <moppe/game/way_back.hh>
 #include <moppe/game/wildfire.hh>
@@ -310,7 +307,6 @@ namespace moppe {
       void step_return (seconds_t dt);
       void observe_letter (bool looking);
       void handle_session_result (const GameSessionAdvanceResult& advance);
-      EquipmentSystems equipment_systems ();
       void step_equipment (const InputFrame& input,
                            seconds_t dt,
                            bool was_holding_hose);
@@ -496,11 +492,7 @@ namespace moppe {
       BlobShadow m_blob;
       mov::TrunkField m_trunk_field;
       LunarRealm m_lunar_realm;
-      WildfireSystem m_wildfire;
       WildfireSystem::Survey m_fire_survey;
-      WaterCannon m_water_cannon;
-      FireHose m_fire_hose;
-      HeliBucket m_heli_bucket;
       seconds_t m_fire_notice_age = 100.0f * u::s;
       // The automated captures' walk scripts and cameras, and the demo
       // autopilot.
@@ -514,7 +506,6 @@ namespace moppe {
         CustomizerScreen::Tab tab = CustomizerScreen::Tab::Avatar);
       void apply_customizer_action (const CustomizerScreen::Action& action);
 
-      PlayerCustomization m_customization;
       CustomizerScreen m_customizer;
       Phone m_phone;
       ProgrammingTerminal m_terminal;

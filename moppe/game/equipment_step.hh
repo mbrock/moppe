@@ -6,11 +6,7 @@
 // tree felling, rally car turbo, and helicopter water bucket) against a
 // GameSession without touching the GPU renderer.
 
-#include <moppe/game/fire_hose.hh>
 #include <moppe/game/game_session.hh>
-#include <moppe/game/heli_bucket.hh>
-#include <moppe/game/water_cannon.hh>
-#include <moppe/game/wildfire.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/mov/trunk_field.hh>
 
@@ -19,12 +15,6 @@
 #include <vector>
 
 namespace moppe::game {
-  struct EquipmentSystems {
-    WildfireSystem& wildfire;
-    WaterCannon& water_cannon;
-    FireHose& fire_hose;
-    HeliBucket& heli_bucket;
-  };
 
   struct EquipmentStepResult {
     // Forest tree indices felled this step (for renderer removal).
@@ -54,7 +44,6 @@ namespace moppe::game {
                                               seconds_t dt,
                                               const WorldGround& ground,
                                               mov::TrunkField& trunk_field,
-                                              EquipmentSystems& systems,
                                               std::string_view demo_mode = {});
 }
 

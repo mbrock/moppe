@@ -107,16 +107,17 @@ namespace moppe {
         return;
       const WorldSummary world = this_world_summary ();
       const plan_extent_t period = world_ground ().period ();
+      auto& wildfire = session ().firefighting ().wildfire;
       std::vector<std::uint32_t> felled;
       const std::vector<CompanionSnapshot> met = m_company.hear (
-        m_mushrooms, world, &m_trunk_field, &felled, &m_wildfire, &period);
+        m_mushrooms, world, &m_trunk_field, &felled, &wildfire, &period);
       if (m_places.sauna) {
         auto& room = logic ().m_sauna;
         for (auto action :
              m_company.share_sauna (room.heat, m_places.sauna->at, period))
           room.cue (action);
       }
-      if (m_wildfire.take_extinguished_notice ())
+      if (wildfire.take_extinguished_notice ())
         m_fire_notice_age = 0.0f * u::s;
       for (const std::uint32_t tid : felled) {
         m_forest.mark_felled (tid);
@@ -136,7 +137,7 @@ namespace moppe {
                         world_ground (),
                         m_sky.day ().turning,
                         interval,
-                        &m_wildfire,
+                        &wildfire,
                         m_places.sauna ? &*m_places.sauna : nullptr);
       for (auto& peer : m_company.peers)
         if (peer.snapshot && peer.snapshot->hung)

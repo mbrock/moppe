@@ -805,11 +805,6 @@ MOPPE_TEST (trailhead_garage_and_world_landmarks_spread_the_fleet) {
   // Verify the realistic NASA Space Shuttle launches briskly under RS-25 main
   // engine burn, retracts its landing gear, and opens its payload bay doors.
   session.set_mode (Doing::driving (Machine::nasa_shuttle));
-  WildfireSystem wf;
-  WaterCannon wc;
-  FireHose fh;
-  HeliBucket hb;
-  EquipmentSystems eq_sys { wf, wc, fh, hb };
   InputFrame launch {};
   launch.boost = 1.0f * proportion[one];
   launch.use_held = true;
@@ -824,7 +819,7 @@ MOPPE_TEST (trailhead_garage_and_world_landmarks_spread_the_fleet) {
                           (1.0f / 60.0f) * u::s,
                           &fx.trunks);
     step_vehicle_equipment (
-      session, launch, false, (1.0f / 60.0f) * u::s, ground, fx.trunks, eq_sys);
+      session, launch, false, (1.0f / 60.0f) * u::s, ground, fx.trunks);
     launch.hang_hammock = false;
   }
   MOPPE_CHECK (position_value (orbiter.position ())[1] >
@@ -883,11 +878,6 @@ MOPPE_TEST (new_machines_park_and_operate_equipment_cleanly) {
                1.0f);
 
   // Exercise falling tree physics and harvester grabbing a fallen tree.
-  WildfireSystem wildfire;
-  WaterCannon cannon;
-  FireHose hose;
-  HeliBucket bucket;
-  EquipmentSystems sys { wildfire, cannon, hose, bucket };
 
   HarvesterEquip& hv = session.logic ().m_equip.harvester;
   const position_t tree_root =
@@ -903,22 +893,19 @@ MOPPE_TEST (new_machines_park_and_operate_equipment_cleanly) {
   InputFrame grab {};
   grab.use = true;
   grab.use_held = true;
-  step_vehicle_equipment (
-    session, grab, false, 0.016f * u::s, wg, fx.trunks, sys);
+  step_vehicle_equipment (session, grab, false, 0.016f * u::s, wg, fx.trunks);
   MOPPE_CHECK (hv.held_tree.has_value ());
 
   InputFrame fire {};
   fire.use_held = true;
   // Exercise Garbage Truck compactor & Timber Truck crane!
   session.set_mode (Doing::driving (Machine::garbage_truck));
-  step_vehicle_equipment (
-    session, fire, false, 0.25f * u::s, wg, fx.trunks, sys);
+  step_vehicle_equipment (session, fire, false, 0.25f * u::s, wg, fx.trunks);
   MOPPE_CHECK (session.logic ().m_equip.garbage_truck.compactor_phase >
                0.05f * proportion[one]);
 
   session.set_mode (Doing::driving (Machine::timber_truck));
-  step_vehicle_equipment (
-    session, fire, false, 0.25f * u::s, wg, fx.trunks, sys);
+  step_vehicle_equipment (session, fire, false, 0.25f * u::s, wg, fx.trunks);
   MOPPE_CHECK (session.logic ().m_equip.timber_truck.crane_active);
 
   // The tree just grabbed is already marked picked up on the ground.
@@ -930,7 +917,7 @@ MOPPE_TEST (new_machines_park_and_operate_equipment_cleanly) {
   hv.bunk_logs.push_back (CarriedTree {});
   hv.ground_logs.push_back ({ .centre = session.harvester ().position () });
   const auto lift = [&] (seconds_t dt) {
-    step_vehicle_equipment (session, fire, false, dt, wg, fx.trunks, sys);
+    step_vehicle_equipment (session, fire, false, dt, wg, fx.trunks);
   };
   lift (0.01f * u::s);
   MOPPE_CHECK (truck.log_count == 1 && !hv.held_tree);
@@ -951,8 +938,7 @@ MOPPE_TEST (new_machines_park_and_operate_equipment_cleanly) {
   // Exercise Propeller Plane spinning prop & skywriting smoke!
   session.set_mode (Doing::driving (Machine::plane));
   for (int i = 0; i < 15; ++i)
-    step_vehicle_equipment (
-      session, fire, false, 0.05f * u::s, wg, fx.trunks, sys);
+    step_vehicle_equipment (session, fire, false, 0.05f * u::s, wg, fx.trunks);
   MOPPE_CHECK (session.logic ().m_equip.plane.prop_angle > 1.0f * u::rad);
   MOPPE_CHECK (!session.logic ().m_equip.plane.smoke.empty ());
 
@@ -962,14 +948,12 @@ MOPPE_TEST (new_machines_park_and_operate_equipment_cleanly) {
                                     unit_direction (Vec3 (0.0f, 0.0f, 1.0f)));
 
   session.set_mode (Doing::driving (Machine::monster_truck));
-  step_vehicle_equipment (
-    session, fire, false, 0.05f * u::s, wg, fx.trunks, sys);
+  step_vehicle_equipment (session, fire, false, 0.05f * u::s, wg, fx.trunks);
   MOPPE_CHECK (session.logic ().m_equip.monster_truck.nitro);
 
   session.set_mode (Doing::driving (Machine::ice_cream_truck));
   for (int i = 0; i < 6; ++i)
-    step_vehicle_equipment (
-      session, fire, false, 0.05f * u::s, wg, fx.trunks, sys);
+    step_vehicle_equipment (session, fire, false, 0.05f * u::s, wg, fx.trunks);
   MOPPE_CHECK (!session.logic ().m_equip.ice_cream_truck.sparks.empty ());
 }
 
@@ -981,17 +965,11 @@ MOPPE_TEST (rescue_cutscene_plays_all_five_acts_and_extinguishes_fire) {
   const TrailheadBasePlan base = plan_trailhead_base (
     wg.place_ground (), spawn, unit_direction (Vec3 (0.0f, 0.0f, 1.0f)));
 
-  WildfireSystem wildfire;
-  WaterCannon cannon;
-  FireHose hose;
-  HeliBucket bucket;
-  EquipmentSystems sys { wildfire, cannon, hose, bucket };
-
   RescueCutscene cutscene;
-  cutscene.start (session, base, wg, fx.trunks, wildfire, cannon);
+  cutscene.start (session, base, wg, fx.trunks);
   MOPPE_CHECK (cutscene.active ());
   MOPPE_CHECK (cutscene.act () == RescueCutscene::Act::FireSpreads);
-  MOPPE_CHECK (wildfire.active_count () >= 1u);
+  MOPPE_CHECK (session.firefighting ().wildfire.active_count () >= 1u);
 
   bool saw_rollout = false;
   bool saw_tree_fall = false;
@@ -1003,7 +981,7 @@ MOPPE_TEST (rescue_cutscene_plays_all_five_acts_and_extinguishes_fire) {
 
   for (int i = 0; i < 2400 && !finished; ++i) {
     session.logic ().m_total_time += 0.016f * u::s;
-    finished = cutscene.step (0.016f * u::s, session, wg, fx.trunks, sys);
+    finished = cutscene.step (0.016f * u::s, session, wg, fx.trunks);
     saw_rollout |= cutscene.act () == RescueCutscene::Act::GarageRollout;
     saw_tree_fall |= cutscene.act () == RescueCutscene::Act::DriveAndTreeFall &&
                      !session.logic ().m_equip.harvester.fallen_trees.empty ();
@@ -1209,11 +1187,6 @@ MOPPE_TEST (monster_truck_nitro_only_pushes_when_grounded_and_below_cap) {
   const map::SurfaceGeometry& surface = fx.generated.surface ();
   GameSession session (fx.params, surface);
   WorldGround ground { fx.params, fx.generated, fx.trunks };
-  WildfireSystem wildfire;
-  WaterCannon cannon;
-  FireHose hose;
-  HeliBucket bucket;
-  EquipmentSystems systems { wildfire, cannon, hose, bucket };
   const direction_t north = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
   const position_t high = position (Vec3 (320.0f, 160.0f, 320.0f));
 
@@ -1233,7 +1206,7 @@ MOPPE_TEST (monster_truck_nitro_only_pushes_when_grounded_and_below_cap) {
   InputFrame nitro {};
   nitro.use_held = true;
   step_vehicle_equipment (
-    session, nitro, false, 0.016f * u::s, ground, fx.trunks, systems, {});
+    session, nitro, false, 0.016f * u::s, ground, fx.trunks);
   MOPPE_CHECK (session.logic ().m_equip.monster_truck.nitro);
   // Airborne nitro must not add forward impulse.
   MOPPE_CHECK_NEAR (speed_value (z_of (session.monster_truck ().velocity ())),

@@ -70,8 +70,8 @@ namespace moppe::game {
                                         seconds_t dt,
                                         seconds_t total_time,
                                         const WorldGround& ground,
-                                        EquipmentSystems& systems,
                                         std::string_view demo_mode) {
+      auto& systems = session.firefighting ();
       GameLogicState& state = session.logic ();
       FireTruckEquip& truck_equip = state.m_equip.fire_truck;
 
@@ -925,8 +925,8 @@ namespace moppe::game {
     void step_heli_bucket (GameSession& session,
                            seconds_t dt,
                            seconds_t total_time,
-                           const WorldGround& ground,
-                           EquipmentSystems& systems) {
+                           const WorldGround& ground) {
+      auto& systems = session.firefighting ();
       GameLogicState& state = session.logic ();
       mov::Helicopter& heli = session.helicopter ();
       const position_t hook = heli.point (sling_hook ());
@@ -1036,8 +1036,8 @@ namespace moppe::game {
                                               seconds_t dt,
                                               const WorldGround& ground,
                                               mov::TrunkField& trunk_field,
-                                              EquipmentSystems& systems,
                                               std::string_view demo_mode) {
+    auto& systems = session.firefighting ();
     EquipmentStepResult result;
     const seconds_t total_time = seconds (
       static_cast<float> (seconds_into_play (session.logic ().m_total_time)));
@@ -1045,14 +1045,8 @@ namespace moppe::game {
       step_nasa_shuttle (session, input, dt, total_time);
       return result;
     }
-    const WaterSource water_source = step_firefighting_gear (session,
-                                                             input,
-                                                             was_holding_hose,
-                                                             dt,
-                                                             total_time,
-                                                             ground,
-                                                             systems,
-                                                             demo_mode);
+    const WaterSource water_source = step_firefighting_gear (
+      session, input, was_holding_hose, dt, total_time, ground, demo_mode);
     systems.wildfire.advance_day (
       session.logic ().m_day_hours, ground, trunk_field);
     systems.wildfire.step (dt, total_time, ground, trunk_field);
@@ -1074,7 +1068,7 @@ namespace moppe::game {
     step_monster_truck (session, input, dt);
     step_ice_cream_truck (session, input, dt, total_time);
     step_nasa_shuttle (session, input, dt, total_time);
-    step_heli_bucket (session, dt, total_time, ground, systems);
+    step_heli_bucket (session, dt, total_time, ground);
     result.wildfire_extinguished = systems.wildfire.take_extinguished_notice ();
     result.new_wildfires = systems.wildfire.take_new_outbreaks_notice ();
     return result;

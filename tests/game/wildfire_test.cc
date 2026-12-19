@@ -291,12 +291,8 @@ MOPPE_TEST (the_fire_demo_stages_the_fire_after_the_truck_and_reaches_it) {
   scene.trunks.set_trunks ({}, ground.period ());
   GameSession session (scene.params, scene.generated.surface ());
   session.fire_truck ().place (spawn, unit_direction (Vec3 (0, 0, 1)));
-  WildfireSystem fire;
-  WaterCannon water;
-  FireHose hose;
-  HeliBucket bucket;
-  EquipmentSystems systems { fire, water, hose, bucket };
-  DemoStage stage { session, ground, scene.trunks, fire, bucket, spawn };
+  auto& fire = session.firefighting ().wildfire;
+  DemoStage stage { session, ground, scene.trunks, spawn };
   const auto demo = DemoOptions::parse ("fire_truck", nullptr, false);
   stage_demo (stage, demo);
   MOPPE_CHECK (demo.automatic_road && fire.active_count () > 0);
@@ -310,7 +306,7 @@ MOPPE_TEST (the_fire_demo_stages_the_fire_after_the_truck_and_reaches_it) {
   for (int i = 0; i < 6 * 60 && fire.active_count (); ++i) {
     session.logic ().m_total_time += dt;
     step_vehicle_equipment (
-      session, {}, false, dt, ground, scene.trunks, systems, demo.name);
+      session, {}, false, dt, ground, scene.trunks, demo.name);
   }
   MOPPE_CHECK (fire.extinguished_total () > 0 && !fire.active_count ());
   for (const auto* name : { "fire_hose", "pogo_hose" }) {
@@ -332,11 +328,7 @@ MOPPE_TEST (fire_truck_camera_can_spray_across_the_verge) {
   session.fire_truck ().place (position (Vec3 (100, 80.5f, 100)),
                                unit_direction (Vec3 (1, 0, 0)));
   session.set_mode (Doing::driving (Machine::fire_truck));
-  WildfireSystem fire;
-  WaterCannon water;
-  FireHose hose;
-  HeliBucket bucket;
-  EquipmentSystems systems { fire, water, hose, bucket };
+  auto& fire = session.firefighting ().wildfire;
   MOPPE_CHECK (
     fire.ignite_near (
       ground, fix.trunks, position (Vec3 (100, 80, 124)), 4.f * u::m, 1) == 1);
@@ -346,7 +338,7 @@ MOPPE_TEST (fire_truck_camera_can_spray_across_the_verge) {
     for (int i = 0; i < frames; ++i) {
       session.logic ().m_total_time += dt;
       step_vehicle_equipment (
-        session, { .use_held = held }, false, dt, ground, fix.trunks, systems);
+        session, { .use_held = held }, false, dt, ground, fix.trunks);
     }
   };
   // No auto-aim at a fire behind the player. A drag across the parked
@@ -356,12 +348,19 @@ MOPPE_TEST (fire_truck_camera_can_spray_across_the_verge) {
   const auto& nozzle = session.logic ().m_equip.fire_truck;
   MOPPE_CHECK (fire.active_count () == 1);
   MOPPE_CHECK_NEAR (radians_value (nozzle.cannon_yaw), -1.571f, .01f);
+  const auto checkpoint = session.state ();
+  const auto& packets = session.firefighting ().water_cannon.packets ();
+  const auto airborne = packets.size ();
+  MOPPE_CHECK (airborne > 0);
   session.orbit = unit_direction (Vec3 (0, 0, 1));
   spray (300, true);
   MOPPE_CHECK (fire.active_count () == 0);
   MOPPE_CHECK_NEAR (radians_value (nozzle.cannon_yaw), 1.571f, .01f);
   spray (1, false);
   MOPPE_CHECK (!nozzle.spraying);
+  session.firefighting ().water_cannon.clear ();
+  session.restore (checkpoint);
+  MOPPE_CHECK (fire.active_count () == 1 && packets.size () == airborne);
 }
 
 MOPPE_TEST (fire_hose_unspools_and_rests_on_terrain) {

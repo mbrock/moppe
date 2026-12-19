@@ -6,8 +6,6 @@
 
 #include <moppe/game/demo.hh>
 #include <moppe/game/game_session.hh>
-#include <moppe/game/heli_bucket.hh>
-#include <moppe/game/wildfire.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/mov/trunk_field.hh>
 
@@ -18,8 +16,6 @@ namespace moppe::game {
     GameSession& session;
     WorldGround ground;
     const mov::TrunkField& trunks;
-    WildfireSystem& wildfire;
-    HeliBucket& heli_bucket;
     position_t spawn_position;
     bool boat_demo = false;
     bool jet_ski_demo = false;

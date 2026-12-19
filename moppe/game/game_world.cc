@@ -233,6 +233,8 @@ namespace moppe {
       {
         MOPPE_PROFILE_ZONE ("startup.session");
         m_session = std::make_unique<GameSession> (world (), surface ());
+        if (retired_session)
+          logic ().m_customization = retired_session->logic ().m_customization;
         retired_session.reset ();
         retired_world.reset ();
       }
@@ -990,17 +992,13 @@ namespace moppe {
         m_parking.park_land_and_air (parking_lot ());
       }
       m_wakes.clear ();
-      m_water_cannon.clear ();
-      m_fire_hose.clear ();
-      m_heli_bucket.clear ();
       logic ().m_hose_spray_armed = true;
       logic ().m_equip = FleetEquip {};
       logic ().m_felled_trees.clear ();
-      logic ().m_customization = m_customization;
-      m_company.prefer (m_customization.avatar.nearest_outfit ());
+      m_company.prefer (logic ().m_customization.avatar.nearest_outfit ());
       {
         MOPPE_PROFILE_ZONE ("startup.fires");
-        m_wildfire.seed_outbreaks (
+        session ().firefighting ().wildfire.seed_outbreaks (
           world_ground (),
           m_trunk_field,
           m_spawn_position,
@@ -1014,8 +1012,6 @@ namespace moppe {
           .session = session (),
           .ground = world_ground (),
           .trunks = m_trunk_field,
-          .wildfire = m_wildfire,
-          .heli_bucket = m_heli_bucket,
           .spawn_position = m_spawn_position,
           .boat_demo = boat_demo,
           .jet_ski_demo = jet_ski_demo,
@@ -1346,56 +1342,53 @@ namespace moppe {
         std::string_view (customizer_env) != "off" &&
         std::string_view (customizer_env) != "none";
 
+      auto& customization = logic ().m_customization;
       if (moppe::environment ("MOPPE_CUSTOMIZER_DEMO")) {
         // A second hiker and a red metallic pickup for captures, including
         // companion sessions where we want to tell the two players apart.
-        m_customization.avatar.physique = Physique::Broad;
-        m_customization.avatar.hairstyle = HairStyle::Swept;
-        m_customization.avatar.facial_hair = FacialHair::Moustache;
-        m_customization.avatar.neckerchief = Neckerchief::Honey;
-        m_customization.avatar.eyewear = Eyewear::Shades;
-        m_customization.avatar.skin = 2;
-        m_customization.avatar.hair = 2;
-        m_customization.avatar.cap = 2;
-        m_customization.avatar.jacket = 7;
-        m_customization.avatar.trousers = 1;
-        m_customization.avatar.pack = 3;
-        m_customization.vehicle.starting_vehicle = Machine::pickup;
-        VehiclePaint& vp = m_customization.vehicle.active ();
+        customization.avatar.physique = Physique::Broad;
+        customization.avatar.hairstyle = HairStyle::Swept;
+        customization.avatar.facial_hair = FacialHair::Moustache;
+        customization.avatar.neckerchief = Neckerchief::Honey;
+        customization.avatar.eyewear = Eyewear::Shades;
+        customization.avatar.skin = 2;
+        customization.avatar.hair = 2;
+        customization.avatar.cap = 2;
+        customization.avatar.jacket = 7;
+        customization.avatar.trousers = 1;
+        customization.avatar.pack = 3;
+        customization.vehicle.starting_vehicle = Machine::pickup;
+        VehiclePaint& vp = customization.vehicle.active ();
         vp.paint = 2; // Racing Red
         vp.finish = PaintFinish::Metallic;
         vp.rims = RimStyle::RallyGold;
         vp.touch ();
-        logic ().m_customization = m_customization;
-        m_company.prefer (m_customization.avatar.nearest_outfit ());
+        m_company.prefer (customization.avatar.nearest_outfit ());
       }
 
       // Pinned wardrobe for a take, independent of the outfit palette.
       if (const char* cloak = moppe::environment ("MOPPE_CLOAK")) {
         const std::string_view dye = cloak;
         if (dye == "pine")
-          m_customization.avatar.cloak = Cloak::Pine;
+          customization.avatar.cloak = Cloak::Pine;
         else if (dye == "rust")
-          m_customization.avatar.cloak = Cloak::Rust;
+          customization.avatar.cloak = Cloak::Rust;
         else if (dye == "saffron")
-          m_customization.avatar.cloak = Cloak::Saffron;
+          customization.avatar.cloak = Cloak::Saffron;
         else if (dye == "off")
-          m_customization.avatar.cloak = Cloak::None;
-        logic ().m_customization.avatar = m_customization.avatar;
+          customization.avatar.cloak = Cloak::None;
       }
       if (const char* hair = moppe::environment ("MOPPE_HAIR")) {
         if (std::string_view (hair) == "long")
-          m_customization.avatar.hairstyle = HairStyle::Long;
+          customization.avatar.hairstyle = HairStyle::Long;
         else if (std::string_view (hair) == "yule")
-          m_customization.avatar.hairstyle = HairStyle::Yule;
-        logic ().m_customization.avatar = m_customization.avatar;
+          customization.avatar.hairstyle = HairStyle::Yule;
       }
       if (const char* who = moppe::environment ("MOPPE_AVATAR")) {
         if (std::string_view (who) == "gardener")
-          m_customization.avatar.gardener = true;
+          customization.avatar.gardener = true;
         else if (std::string_view (who) == "hiker")
-          m_customization.avatar.gardener = false;
-        logic ().m_customization.avatar = m_customization.avatar;
+          customization.avatar.gardener = false;
       }
 
       const char* cutscene_env = moppe::environment ("MOPPE_CUTSCENE");

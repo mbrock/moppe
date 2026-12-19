@@ -92,7 +92,7 @@ namespace moppe {
           logic ().m_total_time,
           &ground,
           basket.used < basket.picked.size (),
-          !m_company.dressed (m_customization.avatar).gardener);
+          !m_company.dressed (logic ().m_customization.avatar).gardener);
         // Aiming, authored shots and first person keep their own lens.
         const bool chase = selected.scene == PlayScene::field &&
                            frame.actors.camera_mode == CAM_CHASE &&
@@ -145,10 +145,10 @@ namespace moppe {
         riga::illuminate (
           m_scene_lights, frame, logic (), m_places.riga, places_period ());
         m_places.riga_landscape.illuminate (m_scene_lights, frame);
+        const auto& wildfire = session ().firefighting ().wildfire;
         frame.fires =
-          m_wildfire.active_clusters (places_period (), m_fire_survey);
-        m_wildfire.light_scene (
-          frame, frame.environment.time, places_period ());
+          wildfire.active_clusters (places_period (), m_fire_survey);
+        wildfire.light_scene (frame, frame.environment.time, places_period ());
         if (selected.scene != PlayScene::customizer)
           m_scene_lights.add_traffic (frame,
                                       session (),
@@ -160,7 +160,7 @@ namespace moppe {
         frame.lighting.lights = m_scene_lights.view ();
       }
       if (selected.scene == PlayScene::customizer)
-        m_customizer.stage_preview (frame, m_customization.avatar);
+        m_customizer.stage_preview (frame, logic ().m_customization.avatar);
       // A cut is a new view: the temporal history of the last one would
       // only smear into it.
       FrameWorkers::Batch batch (m_stream_workers);

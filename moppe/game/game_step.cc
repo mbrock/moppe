@@ -245,9 +245,8 @@ namespace moppe::game {
     tick_chimney (dt, total_time);
     if (plan.scene == PlayScene::rescue) {
       m_trunk_field.focus (session ().fire_truck ().position ());
-      auto equip_systems = equipment_systems ();
-      const bool ended = m_rescue_cutscene.step (
-        dt, session (), world_ground (), m_trunk_field, equip_systems);
+      const bool ended =
+        m_rescue_cutscene.step (dt, session (), world_ground (), m_trunk_field);
       logic ().m_garage_door_open = m_rescue_cutscene.door_open ();
       if (ended)
         m_teleport_cut = true;
@@ -294,7 +293,7 @@ namespace moppe::game {
         wisp.downward_acceleration =
           -0.55f * isq::acceleration[u::m / pow<2> (u::s)];
         wisp.spread = 0.35f * one;
-        const direction_t wind = m_wildfire.wind_direction (total_time);
+        const direction_t wind = WildfireSystem::wind_direction (total_time);
         session ().dust ().emit (
           m_places.base.house.chimney_top,
           velocity (direction_value (wind) * 0.9f + Vec3 (0.0f, 1.0f, 0.0f)),
@@ -506,17 +505,9 @@ namespace moppe::game {
     }
   }
 
-  EquipmentSystems MoppeGame::equipment_systems () {
-    return { .wildfire = m_wildfire,
-             .water_cannon = m_water_cannon,
-             .fire_hose = m_fire_hose,
-             .heli_bucket = m_heli_bucket };
-  }
-
   void MoppeGame::step_equipment (const InputFrame& input,
                                   seconds_t dt,
                                   bool was_holding_hose) {
-    auto systems = equipment_systems ();
     const bool moon = logic ().m_on_moon;
     auto& field = moon ? m_lunar_realm.trunks () : m_trunk_field;
     const auto equip_result = step_vehicle_equipment (session (),
@@ -525,7 +516,6 @@ namespace moppe::game {
                                                       dt,
                                                       world_ground (),
                                                       field,
-                                                      systems,
                                                       m_demo.options ().name);
     if (moon)
       return;
@@ -540,10 +530,11 @@ namespace moppe::game {
       std::cerr << "moppe: wildfire: forest fire extinguished!\n";
     }
     if (equip_result.new_wildfires > 0) {
+      const auto& wildfire = session ().firefighting ().wildfire;
       const int active_fires =
-        static_cast<int> (m_wildfire.active_cluster_count (places_period ()));
+        static_cast<int> (wildfire.active_cluster_count (places_period ()));
       const std::string alert =
-        "Day " + std::to_string (m_wildfire.days_elapsed () + 1) + ": " +
+        "Day " + std::to_string (wildfire.days_elapsed () + 1) + ": " +
         std::to_string (equip_result.new_wildfires) +
         (equip_result.new_wildfires == 1 ? " new forest fire broke out ("
                                          : " new forest fires broke out (") +
@@ -557,9 +548,9 @@ namespace moppe::game {
     // Live gameplay: while driving a truck/car toward a burning wildfire, a
     // nearby tree beside the path can crack and fall ahead of you (ready for
     // the forest machine to come pick up!).
+    const auto& wildfire = session ().firefighting ().wildfire;
     m_drive_fall_cooldown = std::max (0.0f * u::s, m_drive_fall_cooldown - dt);
-    if (m_drive_fall_cooldown <= 0.0f * u::s &&
-        m_wildfire.active_count () > 0 &&
+    if (m_drive_fall_cooldown <= 0.0f * u::s && wildfire.active_count () > 0 &&
         logic ().m_equip.harvester.fallen_trees.empty ()) {
       const std::optional<Machine> driven = driven_machine (logic ().m_doing);
       if (driven &&
@@ -571,7 +562,7 @@ namespace moppe::game {
         const direction_t fwd = session ().subject_heading ();
         if (spd > 5.0f * (u::m / u::s)) {
           bool fire_ahead = false;
-          for (const BurningTree& bt : m_wildfire.trees ()) {
+          for (const BurningTree& bt : wildfire.trees ()) {
             if (bt.intensity <= 0.1f * proportion[one])
               continue;
             const displacement_t to =

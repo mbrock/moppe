@@ -2,8 +2,12 @@
 
 #include <moppe/game/directions.hh>
 #include <moppe/game/fire_hose.hh>
+#include <moppe/game/frame_view.hh>
 #include <moppe/game/sprites.hh>
+#include <moppe/game/world_ground.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/render/draw.hh>
+#include <moppe/render/renderer.hh>
 #include <moppe/render/texture_pixels.hh>
 #include <moppe/spatial/finite.hh>
 #include <moppe/spatial/geometry.hh>

@@ -76,9 +76,8 @@ namespace moppe::game {
   void RescueCutscene::start (GameSession& session,
                               const TrailheadBasePlan& base,
                               const WorldGround& ground,
-                              mov::TrunkField& trunks,
-                              WildfireSystem& wildfire,
-                              WaterCannon& water_cannon) {
+                              mov::TrunkField& trunks) {
+    auto& wildfire = session.firefighting ().wildfire;
     using namespace rescue_cutscene_parts;
     m_active = true;
     m_cut = true;
@@ -195,7 +194,7 @@ namespace moppe::game {
     hv.boom_pitch = 0.06f * u::rad;
     hv.stick_pitch = 0.04f * u::rad;
 
-    water_cannon.clear ();
+    session.firefighting ().water_cannon.clear ();
     wildfire.clear ();
     wildfire.ignite_near (ground, trunks, m_fire_origin, 14.0f * u::m, 1);
     std::cerr << "moppe: cutscene: fire rescue started\n";
@@ -203,8 +202,8 @@ namespace moppe::game {
 
   void RescueCutscene::finish (GameSession& session,
                                const WorldGround& ground,
-                               mov::TrunkField& trunks,
-                               WildfireSystem& wildfire) {
+                               mov::TrunkField& trunks) {
+    auto& wildfire = session.firefighting ().wildfire;
     using namespace rescue_cutscene_parts;
     if (!m_active)
       return;
@@ -289,8 +288,8 @@ namespace moppe::game {
   bool RescueCutscene::step (seconds_t dt,
                              GameSession& session,
                              const WorldGround& ground,
-                             mov::TrunkField& trunks,
-                             EquipmentSystems& systems) {
+                             mov::TrunkField& trunks) {
+    auto& systems = session.firefighting ();
     using namespace rescue_cutscene_parts;
     if (!m_active)
       return false;
@@ -492,7 +491,7 @@ namespace moppe::game {
         m_caption = "The fire truck rolls up to the blaze!";
       }
     } else {
-      finish (session, ground, trunks, systems.wildfire);
+      finish (session, ground, trunks);
       return true;
     }
 

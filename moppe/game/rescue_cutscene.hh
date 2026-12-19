@@ -43,16 +43,13 @@ namespace moppe::game {
     void start (GameSession& session,
                 const TrailheadBasePlan& base,
                 const WorldGround& ground,
-                mov::TrunkField& trunks,
-                WildfireSystem& wildfire,
-                WaterCannon& water_cannon);
+                mov::TrunkField& trunks);
 
     // Ends the cutscene cleanly (whether finished naturally or skipped) and
     // leaves the player ready to play in the fire truck.
     void finish (GameSession& session,
                  const WorldGround& ground,
-                 mov::TrunkField& trunks,
-                 WildfireSystem& wildfire);
+                 mov::TrunkField& trunks);
 
     void stop () noexcept {
       m_active = false;
@@ -89,8 +86,7 @@ namespace moppe::game {
     bool step (seconds_t dt,
                GameSession& session,
                const WorldGround& ground,
-               mov::TrunkField& trunks,
-               EquipmentSystems& systems);
+               mov::TrunkField& trunks);
 
     // Current cinematic camera reading while active.
     std::optional<FrameCameraReading> camera (const GameSession& session,

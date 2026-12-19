@@ -102,26 +102,29 @@ namespace moppe {
       m_opening.stop ();
       m_live_input.clear ();
       const direction_t sun = sun_direction_for (m_sky.sky ().sun_height);
-      m_customizer.begin (
-        session (), world_ground (), sun, m_customization, startup, tab);
-      logic ().m_customization = m_customization;
-      m_company.prefer (m_customization.avatar.nearest_outfit ());
+      m_customizer.begin (session (),
+                          world_ground (),
+                          sun,
+                          logic ().m_customization,
+                          startup,
+                          tab);
+      m_company.prefer (logic ().m_customization.avatar.nearest_outfit ());
       sync_pointer_capture ();
       m_teleport_cut = true;
     }
 
     void MoppeGame::apply_customizer_action (
       const CustomizerScreen::Action& action) {
-      logic ().m_customization = m_customization;
       if (action.avatar_changed)
-        m_company.prefer (m_customization.avatar.nearest_outfit ());
+        m_company.prefer (logic ().m_customization.avatar.nearest_outfit ());
       if (action.vehicle_changed)
-        m_customizer.stage_vehicle (session (),
-                                    world_ground (),
-                                    m_customization.vehicle.starting_vehicle);
+        m_customizer.stage_vehicle (
+          session (),
+          world_ground (),
+          logic ().m_customization.vehicle.starting_vehicle);
       if (action.finished) {
-        m_customizer.finish (session (), world_ground (), m_customization);
-        logic ().m_customization = m_customization;
+        m_customizer.finish (
+          session (), world_ground (), logic ().m_customization);
         sync_pointer_capture ();
         m_live_input.clear ();
         m_teleport_cut = true;
@@ -474,7 +477,7 @@ namespace moppe {
                                               y - safe_insets.top,
                                               width,
                                               height,
-                                              m_customization);
+                                              logic ().m_customization);
         apply_customizer_action (action);
         return;
       }
@@ -656,12 +659,13 @@ namespace moppe {
       travel_to (target);
       if (logic ().m_heli_bucket) {
         const mov::Helicopter& heli = session ().helicopter ();
-        m_heli_bucket.place (heli.point (sling_hook ()),
-                             heli.velocity (),
-                             logic ().m_heli_bucket_fill,
-                             false);
+        auto& bucket = session ().firefighting ().heli_bucket;
+        bucket.place (heli.point (sling_hook ()),
+                      heli.velocity (),
+                      logic ().m_heli_bucket_fill,
+                      false);
         logic ().m_heli_bucket_dumping = false;
-        logic ().m_heli_bucket_pos = m_heli_bucket.position_of_bucket ();
+        logic ().m_heli_bucket_pos = bucket.position_of_bucket ();
       }
       close_map_search ();
       m_heads_up.map.show (MapSheet::View::Closed);
@@ -1255,7 +1259,9 @@ namespace moppe {
           search->choice += k == Key::Up ? -1 : 1;
         else if (k == Key::Enter || k == Key::Tab) {
           WildfireSystem::Survey survey;
-          const auto fires = m_wildfire.active_clusters (map.period (), survey);
+          const auto fires =
+            session ().firefighting ().wildfire.active_clusters (map.period (),
+                                                                 survey);
           const auto marks = m_heads_up.map_marks (hud_world (), fires);
           if (const auto match = search->find (marks)) {
             const auto target =
@@ -1399,8 +1405,7 @@ namespace moppe {
 
       if (scene == PlayScene::rescue) {
         if ((k == Key::Space || k == Key::Escape || k == Key::Enter) && down) {
-          m_rescue_cutscene.finish (
-            session (), world_ground (), m_trunk_field, m_wildfire);
+          m_rescue_cutscene.finish (session (), world_ground (), m_trunk_field);
           logic ().m_garage_door_open = 1.0f * proportion[one];
           m_teleport_cut = true;
           m_live_input.clear ();
@@ -1410,7 +1415,7 @@ namespace moppe {
 
       if (scene == PlayScene::customizer) {
         const CustomizerScreen::Action action =
-          m_customizer.handle_key (k, down, m_customization);
+          m_customizer.handle_key (k, down, logic ().m_customization);
         apply_customizer_action (action);
         return;
       }
@@ -1738,7 +1743,8 @@ namespace moppe {
                                     : generated_world ().water_view (),
         .base_alarm_active =
           !logic ().m_on_moon &&
-          (m_rescue_cutscene.active () || m_wildfire.active_count () > 0 ||
+          (m_rescue_cutscene.active () ||
+           session ().firefighting ().wildfire.active_count () > 0 ||
            m_manual_fire_alarm),
       };
       if (const auto depth = m_capture_camera.portrait_distance ();
@@ -1774,7 +1780,7 @@ namespace moppe {
           static_cast<float> (m_renderer->height_pts ()) * u::pt - insets.top -
           insets.bottom;
         input.selected_camera = m_customizer.camera (
-          session (), world_ground (), m_customization, width, height);
+          session (), world_ground (), logic ().m_customization, width, height);
         input.override_depth_of_field =
           m_customizer.focus (input.selected_camera);
         input.scene = FrameSceneMode::Gameplay;
@@ -1849,12 +1855,8 @@ namespace moppe {
       close_map_search ();
       m_heads_up.map.show (MapSheet::View::Closed);
       m_live_input.clear ();
-      m_rescue_cutscene.start (session (),
-                               m_places.base,
-                               world_ground (),
-                               m_trunk_field,
-                               m_wildfire,
-                               m_water_cannon);
+      m_rescue_cutscene.start (
+        session (), m_places.base, world_ground (), m_trunk_field);
       logic ().m_garage_door_open = m_rescue_cutscene.door_open ();
       sync_pointer_capture ();
       m_teleport_cut = true;
@@ -1961,13 +1963,9 @@ namespace moppe {
       m_waterfall_surface.clear ();
       m_bridges.clear ();
       m_wakes.clear ();
-      m_wildfire.clear ();
       m_lunar_realm.clear_gpu ();
       if (logic ().m_on_moon)
         return_to_earth ();
-      m_water_cannon.clear ();
-      m_fire_hose.clear ();
-      m_heli_bucket.clear ();
       m_fire_notice_age = 100.0f * u::s;
       m_drive_fall_cooldown = 12.0f * u::s;
       m_chimney_smoke_clock = 0.0f * u::s;

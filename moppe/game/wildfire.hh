@@ -1,14 +1,9 @@
 #ifndef MOPPE_GAME_WILDFIRE_HH
 #define MOPPE_GAME_WILDFIRE_HH
 
-#include <moppe/game/frame_view.hh>
 #include <moppe/game/game_clock.hh>
 #include <moppe/game/wildfire_sync.hh>
-#include <moppe/game/world_ground.hh>
 #include <moppe/gfx/math.hh>
-#include <moppe/mov/trunk_field.hh>
-#include <moppe/render/draw.hh>
-#include <moppe/render/renderer.hh>
 
 #include <array>
 #include <cstddef>
@@ -17,8 +12,19 @@
 #include <span>
 #include <vector>
 
+namespace moppe::mov {
+  class TrunkField;
+}
+
+namespace moppe::render {
+  class DrawList;
+  class Renderer;
+}
+
 namespace moppe::game {
+  struct FrameView;
   struct PostGraph;
+  struct WorldGround;
 
   struct FireAccess {
     const PostGraph& graph;
