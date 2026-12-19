@@ -10,6 +10,7 @@ add_library(garden-core STATIC EXCLUDE_FROM_ALL
   garden/outline_editor.cc
   garden/plot_mesh.cc
   garden/scene.cc
+  garden/study_layer.cc
   garden/tree_mesh.cc
   garden/turf.cc
   garden/structures.cc

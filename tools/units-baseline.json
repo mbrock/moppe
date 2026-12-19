@@ -51,11 +51,11 @@
     },
     "Garden planner": {
       "share": 60.0,
-      "files": 99,
-      "typed": 748,
+      "files": 101,
+      "typed": 750,
       "raw_float": 439,
       "raw_vector": 60,
-      "escapes": 426
+      "escapes": 430
     },
     "HUD & map": {
       "share": 92.1,
@@ -99,7 +99,7 @@
     },
     "Renderer & render glue": {
       "share": 92.5,
-      "files": 125,
+      "files": 126,
       "typed": 4597,
       "raw_float": 254,
       "raw_vector": 119,

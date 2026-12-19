@@ -134,11 +134,22 @@ steps. A cut (`reset_temporal_state`, and the first frame of play after
 the loading screen) restarts the eight-position jitter sequence with the
 history, so a pinned capture does not hang on how many frames came first.
 
-So far it draws the terrain (vertex-pulled chunk strips morphing onto their
-parent levels, surfaced as below), a provisional sky, the game's draw lists and meshes through one "uber" program
-with a pipeline per draw state, and the HUD: its draw lists, then its Slug
-text and vector shapes, whose band walk is Luv's own (`luv/slug-shader`,
-called as `luv.slug::slug-horizontal-band-step` and friends).
+Terrain uses vertex-pulled chunk strips morphing onto their parent
+levels. The game's draw lists and meshes normally share the material
+shader with a pipeline per draw state. For a map of discrete values,
+`DrawState::raster` uses that same geometry and motion history with an
+unlit, nearest-sampled texture. Alpha below 0.5 leaves the depth, colour
+and motion underneath intact. Triangle-only consumers skip those runs
+when baking occlusion, recording shadows or making ray proxies.
+
+A ground overlay in Dārzs stores one texel per reading. Even a 200 m
+square with 640,000 quarter-metre cells needs only four vertices on a
+plane. On measured land, `render::grid_mesh` shares vertices between
+cells and uses the same triangle diagonal as the height probe.
+
+The HUD draws its lists, then its Slug text and vector shapes. Their
+band walk is Luv's own (`luv/slug-shader`, called as
+`luv.slug::slug-horizontal-band-step` and friends).
 
 The ground's surface (`ground-surface` in world.lisp) is decided a fragment
 at a time from the world's own fields: turf whose hue follows soil water,

@@ -195,43 +195,6 @@ namespace moppe::garden {
     }
   }
 
-  DisplayColor sun_colour (hours_t time) {
-    constexpr DisplayColor ramp[] = {
-      { .165f, .205f, .36f }, { .20f, .39f, .58f }, { .19f, .62f, .62f },
-      { .60f, .75f, .43f },   { .96f, .82f, .31f }, { 1.f, .55f, .21f },
-      { .86f, .27f, .18f }
-    };
-    float u = std::clamp (time.numerical_value_in (si::hour) / 2.f, 0.f, 6.f);
-    int i = std::min (5, int (u));
-    return mix_display (ramp[i], ramp[i + 1], (u - i) * blend_weight[one]);
-  }
-
-  DisplayColor change_colour (hours_t delta) {
-    // Indigo for less light, pale stone at zero, amber for more.
-    // First marks at a quarter hour so smaller losses are still visible.
-    constexpr DisplayColor ramp[] = {
-      { .075f, .136f, .38f }, { .13f, .38f, .69f }, { .30f, .64f, .81f },
-      { .55f, .76f, .84f },   { .79f, .80f, .72f }, { .93f, .80f, .46f },
-      { 1.f, .69f, .19f },    { .97f, .43f, .10f }, { .77f, .18f, .061f }
-    };
-    const auto h = delta.numerical_value_in (si::hour);
-    auto x = std::clamp (
-      4.f + std::copysign (std::sqrt (std::abs (h) * 4.f), h), 0.f, 8.f);
-    int i = std::min (7, int (x));
-    return mix_display (ramp[i], ramp[i + 1], (x - i) * blend_weight[one]);
-  }
-
-  DisplayColor route_colour (meters_t distance) {
-    constexpr DisplayColor ramp[] = {
-      { .11f, .38f, .41f }, { .20f, .57f, .54f }, { .57f, .71f, .49f },
-      { .83f, .77f, .43f }, { .88f, .58f, .33f }, { .79f, .39f, .29f },
-      { .57f, .26f, .32f }
-    };
-    auto u = std::clamp (scalar_value (distance / (10.f * u::m)), 0.f, 6.f);
-    auto i = std::min (5, int (u));
-    return mix_display (ramp[i], ramp[i + 1], (u - i) * blend_weight[one]);
-  }
-
   void Scene::load (Renderer& r, Survey& s, Shade& shade) {
     const auto& dir = s.directory;
     auto image = [&] (const std::string& name) {
@@ -332,46 +295,7 @@ namespace moppe::garden {
   }
 
   void Scene::heat (Renderer& r, const Survey& s, const SunMap& map) {
-    DrawList dl;
-    dl.state ().cull = false;
-    dl.lit (false);
-    dl.fogged (false);
-    dl.begin (Prim::Quads);
-    // Adjacent tiles meet at exactly the same terrain height. The bed
-    // overlays are clipped to each rotated box, above its soil.
-    const auto h = map.step * .5f;
-    const auto colour = [&] (const Cell& cell) {
-      return map.comparing ? change_colour (cell.change)
-                           : sun_colour (cell.sun);
-    };
-    for (const auto& cell : map.cells) {
-      dl.color (colour (cell));
-      for (auto delta : { plan_displacement (-h, -h),
-                          plan_displacement (-h, h),
-                          plan_displacement (h, h),
-                          plan_displacement (h, -h) })
-        dl.vertex (s.on_ground (plan (cell.point) + delta, .049f * u::m));
-    }
-    for (const auto& b : map.beds) {
-      auto surface = Proposal::measured (s, b.bed);
-      surface.existing = b.measured;
-      surface.width = surface.soil_width ();
-      surface.depth = surface.soil_depth ();
-      const auto corner = [&] (int i, int j) {
-        dl.vertex (at_height (surface.point (i / 3.f - .5f, j / 3.f - .5f),
-                              y_of (b.bed.soil) + .008f * u::m));
-      };
-      for (int j = 0; j < 3; ++j)
-        for (int i = 0; i < 3; ++i) {
-          dl.color (colour (b.readings[i + 3 * j]));
-          corner (i, j);
-          corner (i, j + 1);
-          corner (i + 1, j + 1);
-          corner (i + 1, j);
-        }
-    }
-    dl.end ();
-    m_hours = r.create_mesh (dl);
+    m_hours = StudyLayer::heat (r, s, map);
   }
 
   void Scene::levels (Renderer& r, const Survey& s) {
@@ -415,25 +339,7 @@ namespace moppe::garden {
   }
 
   void Scene::access (Renderer& r, const Survey& s, const Access& paths) {
-    DrawList dl;
-    dl.state ().cull = false;
-    dl.lit (false);
-    dl.fogged (false);
-    dl.begin (Prim::Quads);
-    auto h = Access::pitch * .5f;
-    for (const auto& cell : paths.cells ()) {
-      if (!cell.inside || cell.blocked)
-        continue;
-      dl.color (cell.previous < 0 ? DisplayColor (.28f, .29f, .33f)
-                                  : route_colour (cell.distance));
-      for (auto delta : { plan_displacement (-h, -h),
-                          plan_displacement (-h, h),
-                          plan_displacement (h, h),
-                          plan_displacement (h, -h) })
-        dl.vertex (s.on_ground (plan (cell.point) + delta, .049f * u::m));
-    }
-    dl.end ();
-    m_routes = dl.empty () ? nullptr : r.create_mesh (dl);
+    m_routes = StudyLayer::access (r, s, paths);
   }
 
   void Scene::build (Item& out, Renderer& r, const Survey& s) {
@@ -729,10 +635,11 @@ namespace moppe::garden {
         draw (m_land[3]);
       }
       if (today) {
-        if (hours)
-          draw (m_hours);
-        else if (routes)
-          draw (m_routes);
+        if (hours) {
+          draw (m_hours.ground);
+          draw (m_hours.soil);
+        } else if (routes)
+          draw (m_routes.ground);
         else if (!levels &&
                  (view.on_foot () ||
                   (view.mode == Mode::orbit && view.distance < 94.f * u::m))) {

@@ -2,6 +2,7 @@
 
 #include <moppe/game/tiled_texture.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/render/grid_mesh.hh>
 
 namespace moppe::garden {
   namespace {
@@ -51,11 +52,10 @@ namespace moppe::garden {
                                  const render::Texture* tile) {
     const auto& g = site.ground.front ();
     auto n = direction_value (g.plane_normal ());
-    IndexedMesh mesh;
-    mesh.vertices.reserve (g.samples.size ());
-    mesh.indices.reserve (6 * (g.width - 1) * (g.height - 1));
-    for (int j = 0; j < g.height; ++j)
-      for (int i = 0; i < g.width; ++i) {
+    DrawState state;
+    state.cull = false;
+    return grid_mesh (
+      g.width, g.height, state, tile, [&] (Vertex& v, int i, int j) {
         // Continue the plane to the horizon with the outer strip of
         // triangles. Measurements, shadows and walking use the finite
         // samples and never depend on this visual margin.
@@ -68,11 +68,9 @@ namespace moppe::garden {
         const auto q = plan_value (p);
         const auto margin =
           g.spacing * std::min ({ i, j, g.width - i - 1, g.height - j - 1 });
-        const auto k = std::uint32_t (mesh.vertices.size ());
-        auto& v = mesh.vertices.emplace_back ();
         v.px = q.x ();
         v.py =
-          g.samples[k] -
+          g.samples[i + g.width * j] -
           meters_value ((x_of (extra) * n[0] + z_of (extra) * n[2]) / n[1]);
         v.pz = q.z ();
         v.nx = n[0];
@@ -82,16 +80,6 @@ namespace moppe::garden {
         v.v = q.z () / 13.f;
         v.color = turf (p, site.parcel.contains (p), margin);
         v.lit = v.fogged = 1;
-        if (i && j) {
-          const auto a = k - g.width;
-          mesh.indices.insert (mesh.indices.end (),
-                               { a - 1, k - 1, a, a, k - 1, k });
-        }
-      }
-    DrawState state;
-    state.cull = false;
-    mesh.runs.push_back (
-      { state, tile, 0, std::uint32_t (mesh.indices.size ()) });
-    return mesh;
+      });
   }
 }
