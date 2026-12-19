@@ -817,6 +817,7 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/irrigation_draw.cc
   moppe/game/irrigation_play.cc
   moppe/game/lawn.cc
+  moppe/game/tiled_texture.cc
 )
 
 set(MOPPE_APPLICATION_SOURCES
@@ -1478,6 +1479,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/demo_test.cc
     tests/game/water_spray_test.cc
     tests/file_output_test.cc
+    tests/game/tiled_texture_test.cc
   )
   if(MOPPE_PROFILE_ALLOCATIONS)
     target_sources(moppe-tests PRIVATE tests/game/frame_storage_test.cc)
