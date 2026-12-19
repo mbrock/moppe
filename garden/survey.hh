@@ -83,15 +83,24 @@ namespace moppe::garden {
       return !plot_id.empty ();
     }
     plan_position_t spawn () const {
-      return local_plot () ? rear : plan_position (1.1f, 13.2f);
+      return start;
     }
 
     using coordinate_t = mp_units::quantity<si::metre, double>;
+    struct GridPoint {
+      coordinate_t east, north;
+    };
+    // Report coordinates are grid east and north in metres. The +Z
+    // drawing axis points south. Convergence rotates the solar frame.
+    GridPoint coordinates (plan_position_t p) const {
+      return { east + x_of (p), north - z_of (p) };
+    }
     coordinate_t east {}, north {};
     meters_t datum {};
     degrees_t latitude {}, longitude {}, convergence {};
     game::CivilClock clock;
-    plan_position_t rear {}, scan_focus {};
+    plan_position_t start {}, scan_focus {};
+    std::optional<plan_position_t> rear;
     std::string scan_date;
     Parcel parcel;
     std::vector<plan_position_t> path;
@@ -110,6 +119,9 @@ namespace moppe::garden {
     void add_solid (Fitting);
     void add_building (Building);
     meters_t level (plan_position_t) const;
+    meters_t elevation (plan_position_t at) const {
+      return level (at) + datum;
+    }
     position_t on_ground (plan_position_t, meters_t rise = {}) const;
     std::optional<position_t> pick (position_t eye, direction_t ray) const;
     bool clear (plan_position_t, meters_t radius) const;

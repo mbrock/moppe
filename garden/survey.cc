@@ -171,6 +171,9 @@ namespace moppe::garden {
     s.convergence = rotation * u::deg;
     const auto gate = point_from (f);
     s.rear = point_from (f);
+    // MOPPE_GARDEN 1 records a rear survey mark. Its original Kalna
+    // walking start is independent of that measurement.
+    s.start = plan_position (1.1f, 13.2f);
     int count;
     if (!(f >> count) || count < 3 || count > 10000)
       throw std::runtime_error ("Invalid cadastral outline");

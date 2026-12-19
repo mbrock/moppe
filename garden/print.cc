@@ -758,7 +758,7 @@ namespace moppe::garden {
           book.text (214, y, label, 3.7f, quiet);
           book.text (286,
                      y,
-                     fmt ("%.2f m", meters_value (s.level (at) + s.datum)),
+                     fmt ("%.2f m", meters_value (s.elevation (at))),
                      3.8f,
                      dark,
                      true,
@@ -766,7 +766,10 @@ namespace moppe::garden {
         };
         level (308, measured ? "Street gate" : "Gate", gate);
         level (319, "At the pin", sensor);
-        level (330, "Rear of plot", s.rear);
+        if (s.rear)
+          level (330, "Rear of plot", *s.rear);
+        else
+          level (330, "At tap A", plan (w.taps ().front ().spout));
         section (344, "On site");
         if (!measured) {
           book.text (214, 362, "G    Garden gate", 3.65f, dark);
@@ -866,15 +869,10 @@ namespace moppe::garden {
                        false,
                        right,
                        35);
-            cell (
-              2,
-              fmt ("%.2f",
-                   s.east.numerical_value_in (m) + meters_value (x_of (a.at))));
-            cell (3,
-                  fmt ("%.2f",
-                       s.north.numerical_value_in (m) -
-                         meters_value (z_of (a.at))));
-            cell (4, fmt ("%.2f", meters_value (s.level (a.at) + s.datum)));
+            auto [east, north] = s.coordinates (a.at);
+            cell (2, fmt ("%.2f", east.numerical_value_in (m)));
+            cell (3, fmt ("%.2f", north.numerical_value_in (m)));
+            cell (4, fmt ("%.2f", meters_value (s.elevation (a.at))));
             cell (5, row.gate ? fmt ("%.1f", meters_value (*row.gate)) : "n/a");
             if (const auto d = nearest_tap (water, a.at)) {
               bool within = row.tap && *row.tap <= water.service.reach ();
@@ -995,7 +993,7 @@ namespace moppe::garden {
         const auto marker = line.marker ();
         const auto f = line.station.numerical_value_in (one);
         const auto height = [&] (auto at) {
-          return meters_value (s.level (at) + s.datum);
+          return meters_value (s.elevation (at));
         };
         heading ("Ground profile");
         frame ();
@@ -1098,12 +1096,13 @@ namespace moppe::garden {
                  s.local_plot () ? "Find the line   /   local m"
                                  : "Find the line   /   LKS-92 TM");
         auto location = [&] (std::string prefix, plan_position_t q, float v) {
-          const auto east = (s.east + x_of (q)).numerical_value_in (m);
-          const auto north = (s.north - z_of (q)).numerical_value_in (m);
+          auto [east, north] = s.coordinates (q);
           book.text (214, v, prefix, 3.7f, ink, true);
           book.text (286,
                      v,
-                     fmt ("E %.2f    N %.2f", east, north),
+                     fmt ("E %.2f    N %.2f",
+                          east.numerical_value_in (m),
+                          north.numerical_value_in (m)),
                      3.74f,
                      dark,
                      false,

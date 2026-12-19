@@ -695,7 +695,7 @@ namespace moppe::garden {
         x + 15,
         y + 103,
         format (s.local_plot () ? "Ground    %.2f m" : "Ground    %.2f m LAS",
-                meters_value (s.level (at) + s.datum)),
+                meters_value (s.elevation (at))),
         14,
         sage);
       if (water && bed) {
@@ -742,14 +742,14 @@ namespace moppe::garden {
                  mint,
                  true);
       } else {
-        p.label (
-          x + 15,
-          y + 129,
-          format ("E %.1f    N %.1f",
-                  s.east.numerical_value_in (u::m) + meters_value (x_of (at)),
-                  s.north.numerical_value_in (u::m) - meters_value (z_of (at))),
-          13.5f,
-          sage);
+        auto [east, north] = s.coordinates (at);
+        p.label (x + 15,
+                 y + 129,
+                 format ("E %.1f    N %.1f",
+                         east.numerical_value_in (u::m),
+                         north.numerical_value_in (u::m)),
+                 13.5f,
+                 sage);
       }
       if (selected)
         item_panel (p, *selected, inspect, w - 260, top_of_editor (h));

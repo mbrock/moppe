@@ -433,8 +433,11 @@ Garden. Switch **25 cm lines** off to see the trees again. Gold contours
 are half a metre apart, with a pale line halfway between them.
 
 Click **CSV** or press `E` with a pinned section to save the samples to
-`exports/`. Each row includes horizontal distance from A, elevation in
-LAS-2000.5 and LKS-92 TM coordinates in metres. The ruler samples where
+`exports/`. Each row includes horizontal distance from A, elevation and
+grid coordinates in metres. For a local plot, CSV, PDF and the inspection
+panel use east = X and north = −Z from the drawing origin. Changing the
+bearing changes the sun direction and keeps those grid coordinates fixed.
+The measured survey uses LAS-2000.5 and LKS-92 TM. The ruler samples where
 the line crosses the survey mesh, including each cell's diagonal. The
 extra decimal places keep adjacent points distinct for plotting.
 They do not indicate survey accuracy. Escape clears the measurement.

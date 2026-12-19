@@ -75,7 +75,7 @@ namespace moppe::garden {
   Section section (const Survey& s, plan_position_t a, plan_position_t b) {
     Section result;
     result.run = length (b - a);
-    result.low = result.high = s.level (a) + s.datum;
+    result.low = result.high = s.elevation (a);
     result.points.push_back ({ a, {}, result.low });
     if (result.run < .0001f * u::m)
       return result;
@@ -91,7 +91,7 @@ namespace moppe::garden {
     }
     std::ranges::sort (stops);
     auto sample = [&] (plan_position_t at, meters_t d) {
-      const auto h = s.level (at) + s.datum;
+      const auto h = s.elevation (at);
       const auto& prev = result.points.back ();
       result.surface += std::hypot (meters_value (d - prev.offset),
                                     meters_value (h - prev.elevation)) *
@@ -127,10 +127,12 @@ namespace moppe::garden {
             ? "distance_m,elevation_m,east_m,north_m\n"
             : "distance_m,elevation_m_LAS_2000_5,easting_3059,northing_3059\n")
       << std::fixed << std::setprecision (5);
-    for (const auto& [p, d, h] : points)
+    for (const auto& [p, d, h] : points) {
+      auto [east, north] = s.coordinates (p);
       out << meters_value (d) << ',' << meters_value (h) << ','
-          << (s.east + x_of (p)).numerical_value_in (si::metre) << ','
-          << (s.north - z_of (p)).numerical_value_in (si::metre) << '\n';
+          << east.numerical_value_in (u::m) << ','
+          << north.numerical_value_in (u::m) << '\n';
+    }
     output.publish ();
     return name;
   }

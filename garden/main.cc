@@ -238,9 +238,8 @@ namespace moppe::garden {
         no_city.buildings = false;
         auto bare = v.visibility;
         bare.foliage = false;
-        std::cout << m.name << " "
-                  << meters_value (site.level (m.at) + site.datum) << " m "
-                  << name (block.kind) << " at "
+        std::cout << m.name << " " << meters_value (site.elevation (m.at))
+                  << " m " << name (block.kind) << " at "
                   << meters_value (block.distance) << " m, " << hours (actual)
                   << " h (no buildings "
                   << hours (day.at (shade, p, no_city, &proposal)) << ", bare "

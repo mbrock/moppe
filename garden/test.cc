@@ -1012,6 +1012,7 @@ namespace moppe::garden {
         auto s = draft.preview ();
         MOPPE_CHECK (s.parcel.bounds ().width () == 4.5f * m);
         MOPPE_CHECK (s.parcel.bounds ().depth () == 200 * m);
+        MOPPE_CHECK (!s.rear);
         MOPPE_CHECK (s.clear (s.spawn (), .4f * m));
         MOPPE_CHECK (s.parcel.contains (s.spawn ()));
         MOPPE_CHECK (length (s.parcel.gate () - s.spawn ()) >= 1.f * m);
@@ -1600,6 +1601,22 @@ start 212 206
       MOPPE_CHECK (gravity_limit (s, p, c, bed).limit == cubic_meters_t {});
       bed.height = c.waterline;
       MOPPE_CHECK (gravity_limit (s, p, c, bed).limit == cubic_meters_t {});
+    }
+
+    MOPPE_TEST (garden_grid_reports_northing_and_preserves_survey_precision) {
+      auto s = fixture ();
+      s.convergence = 35.f * u::deg;
+      auto at = plan_position (1.125f, 3.25f);
+      auto local = s.coordinates (at);
+      MOPPE_CHECK (local.east == 1.125 * m);
+      MOPPE_CHECK (local.north == -3.25 * m);
+      s.east = 500000.001 * m;
+      s.north = 315000.002 * m;
+      auto measured = s.coordinates (at);
+      MOPPE_CHECK_NEAR (
+        measured.east.numerical_value_in (m), 500001.126, 1.e-7);
+      MOPPE_CHECK_NEAR (
+        measured.north.numerical_value_in (m), 314996.752, 1.e-7);
     }
 
     MOPPE_TEST (garden_section_finds_a_crest_between_both_ends) {

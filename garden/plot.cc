@@ -128,7 +128,7 @@ namespace moppe::garden {
       else if (key == "fence")
         fence.height = row.number (.3f, 2.5f) * m;
       else if (key == "start")
-        s.rear = row.point ();
+        s.start = row.point ();
       else if (key == "mark")
         s.marks.push_back ({ row.point (), row.text () });
       else if (key == "landmark")
@@ -171,7 +171,7 @@ namespace moppe::garden {
         throw std::runtime_error (std::string ("Missing plot field ") + key);
     s.parcel = Parcel (std::move (corners), gate, fence);
     s.parcel.validate ();
-    if (!s.parcel.contains (s.rear))
+    if (!s.parcel.contains (s.start))
       throw std::runtime_error ("Put the starting point inside the plot");
     s.ground.push_back (slope (s.parcel.bounds (), east, south));
     auto ground = [&] (plan_position_t p) {
@@ -187,7 +187,7 @@ namespace moppe::garden {
       t.foot = ground (plan (t.foot));
     for (auto& b : houses)
       s.add_building (seat_building (s, std::move (b)));
-    if (!s.clear (s.rear, .4f * m))
+    if (!s.clear (s.start, .4f * m))
       throw std::runtime_error ("Choose a clear starting point");
     return s;
   }

@@ -63,7 +63,7 @@ namespace moppe::garden::panel {
           l,
           y + 86,
           format (s.local_plot () ? "Ground    %.2f m" : "Ground    %.2f m LAS",
-                  meters_value (s.level (*pin) + s.datum)),
+                  meters_value (s.elevation (*pin))),
           15,
           sun,
           true);
@@ -163,7 +163,7 @@ namespace moppe::garden::panel {
              TextAlign::Right);
     if (now) {
       auto f = i.station.numerical_value_in (one);
-      const auto h0 = s.level (*now) + s.datum;
+      const auto h0 = s.elevation (*now);
       const auto row = height (h0);
       float u = l + (r - l) * f;
       p.box (u - .7f, t, 1.4f, bottom - t, cream, 0, .7f);

@@ -591,12 +591,12 @@ namespace moppe::garden {
       out << '"';
     };
     for (const auto& c : cells) {
+      auto [east, north] = s.coordinates (plan (c.point));
       out << std::fixed << std::setprecision (3)
-          << s.east.numerical_value_in (u::m) + meters_value (x_of (c.point))
-          << ','
-          << s.north.numerical_value_in (u::m) - meters_value (z_of (c.point))
-          << ',' << meters_value (s.datum + y_of (c.point) - sensor_height)
-          << ',' << meters_value (sensor_height) << ','
+          << east.numerical_value_in (u::m) << ','
+          << north.numerical_value_in (u::m) << ','
+          << meters_value (s.datum + y_of (c.point) - sensor_height) << ','
+          << meters_value (sensor_height) << ','
           << c.sun.numerical_value_in (si::hour) << ',' << meters_value (step)
           << ',' << iso (date) << ',' << visibility.foliage << ','
           << visibility.proposed;
