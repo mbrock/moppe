@@ -669,6 +669,8 @@ namespace moppe::game {
     // map. Solve the whole chain near zero, including the hand props.
     // Apply the one world translation to the camera-relative matrix.
     const auto local = local_walker (walker, walker.position);
+    if (walker.carry.load != Load::none || walker.carry.carried_by)
+      basket = {};
     footing.origin = walker.position;
     auto k =
       posed ? *posed : pose_avatar (local, time, !basket.empty (), footing);

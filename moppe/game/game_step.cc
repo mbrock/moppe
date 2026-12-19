@@ -175,6 +175,15 @@ namespace moppe::game {
       m_point.tap_age += dt;
     tick_wheel (dt);
     const auto plan = play_plan ();
+    if (!plan.pointing () || logic ().m_doing != Doing::on_foot ()) {
+      if (m_point.gripping)
+        session ().carry = {};
+      m_point.gripping = m_point.pending_grab = false;
+    }
+    if (logic ().m_doing != Doing::on_foot ()) {
+      m_live_input.point_hand (0, false);
+      m_live_input.point_hand (1, false);
+    }
     if (plan.pilot == Pilot::paused)
       return;
 
@@ -416,6 +425,7 @@ namespace moppe::game {
                             generated_world ().water_view (),
                             nearby.visitors (),
                             &around);
+    m_company.carry_along (session (), input, dt, m_trunk_field);
     const bool riding = logic ().m_doing == Doing::driving (Machine::bike);
     m_heads_up.downhill.step (
       floor.generated.trails ().downhills,

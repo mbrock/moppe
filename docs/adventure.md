@@ -24,6 +24,21 @@ the hiker and riding. A manual adjustment has priority over a scenic
 move. At the edge of the frame the camera can follow again. The same
 boom still handles walls, looking around and entering buildings.
 
+## Carry something on foot
+
+Stand close to the red pail, log or stone at the start, or the blue
+coffee pot at the sauna grill. Hold **left and right mouse buttons**
+together over it, in either order. Drag to walk, or use the movement
+keys. Release either button to let go. On a touchscreen, hold still
+until you lift the object, then drag. With the gamepad cursor, hold A.
+
+You can also scoop up a nearby companion. Move or jump to wriggle free.
+Both players see the lift. Each player simulates their own loose objects:
+companions see what you hold, but drops stay in your world. Mushrooms
+still go in the basket and boats keep their boarding controls.
+
+Record the three starting pickups with `tools/record grab.mp4 grab --seconds 9`.
+
 ## An object can offer a conversation
 
 Double-click to run. While you're running, click a bike and choose

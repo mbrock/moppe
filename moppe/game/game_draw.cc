@@ -510,6 +510,9 @@ namespace moppe {
           WalkerPose { .position = saddle.at, .heading = saddle.forward };
         rider = sand::rider (logic ().m_sand, *k);
       }
+      for (const auto& item : session ().gear)
+        if ((item.centre () - frame.camera.position).magnitude () < 80.f * u::m)
+          item.draw (m_world_dl);
       const bool pointing_hand =
         actors.walker && (actors.walker->point_hand[0] > proportion_t {} ||
                           actors.walker->point_hand[1] > proportion_t {});

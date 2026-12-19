@@ -381,8 +381,13 @@ namespace moppe::game {
                              .spraying = logic.m_fire_hose_spraying };
     pose.canteen = canteen_pose (logic.m_canteen, logic.m_total_time);
     pose.holding_phone = logic.m_holding_phone;
-    pose.point_hand = logic.m_point_hand;
-    pose.point_dir = logic.m_point_dir;
+    if (logic.m_doing == Doing::on_foot ()) {
+      pose.carry = session.carry;
+      if (!pose.carry.carried_by && pose.carry.load == Load::none) {
+        pose.point_hand = logic.m_point_hand;
+        pose.point_dir = logic.m_point_dir;
+      }
+    }
     const Camp& camp = logic.m_camp;
     if (camp.pan.on && !camp.resting) {
       tend_pan (pose,

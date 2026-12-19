@@ -683,6 +683,13 @@ namespace moppe::game {
     const bool was_on_foot = m_logic.m_doing == Doing::on_foot ();
     const bool on_foot = mode == Doing::on_foot ();
     m_logic.m_doing = mode;
+    if (!on_foot) {
+      carry = {};
+      m_logic.m_point_hand = {};
+      m_logic.m_point_hold = {};
+      m_logic.m_point_pressed = {};
+      m_logic.m_point_dir = {};
+    }
     if (!on_foot)
       m_walker.stow_runners ();
     if (mode != Doing::on_foot () && mode != Doing::pogoing ()) {

@@ -6,6 +6,7 @@
 #include <moppe/game/game.hh>
 #include <moppe/game/memory_report.hh>
 #include <moppe/game/river_stones.hh>
+#include <moppe/game/sauna_model.hh>
 #include <moppe/game/seed_memory.hh>
 #include <moppe/game/structure_shading.hh>
 #include <moppe/game/surface_presentation.hh>
@@ -495,6 +496,27 @@ namespace moppe {
         m_parking.park_land_and_air (parking_lot ());
       }
       m_wakes.clear ();
+      const auto& hiker = session ().walker ();
+      const auto side = unit_direction (
+        cross (Vec3 (0, 1, 0), direction_value (hiker.heading ())));
+      for (const auto kind : { Load::pail, Load::log, Load::stone }) {
+        const auto place = plan (hiker.position ()) +
+                           plan (along (hiker.heading (), 1.12f * u::m) +
+                                 along (side, (int (kind) - 2) * .78f * u::m));
+        session ().gear.emplace_back (
+          kind,
+          session ().physics ().id (),
+          surface (),
+          world_ground ().on_ground (place, .23f * u::m));
+      }
+      if (const auto& hut = m_places.sauna) {
+        const auto pot = hut->world (sauna_layout::grill +
+                                     displacement (1.13f * u::m,
+                                                   grate_height + .125f * u::m,
+                                                   -.176f * u::m));
+        session ().gear.emplace_back (
+          Load::pot, session ().physics ().id (), surface (), pot);
+      }
       logic ().m_hose_spray_armed = true;
       logic ().m_equip = FleetEquip {};
       logic ().m_felled_trees.clear ();

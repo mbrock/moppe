@@ -552,6 +552,9 @@ namespace moppe {
       bool pointing () const;
       std::optional<PointTarget> point_target (bool tracking = false) const;
       std::optional<direction_t> point_hand_aim (points_t x, points_t y) const;
+      Carry grab_target () const;
+      void grab (Carry target);
+      void follow_grip (InputFrame&, seconds_t);
       std::optional<Hud::PromptHit> pointed_prompt () const;
       void take_offer (const Affordance& offered);
       void point_click ();

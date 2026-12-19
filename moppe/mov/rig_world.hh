@@ -8,6 +8,9 @@
 #include <vector>
 
 namespace moppe::mov {
+  // The walker sweeps against wheels and hulls, never its own armful.
+  inline constexpr auto loose_bit = std::uint64_t { 1 } << 63;
+
   class PhysicsWorld {
   public:
     PhysicsWorld () {
@@ -82,7 +85,7 @@ namespace moppe::mov {
       // selects this rig's terrain. A negative group excludes self hits,
       // including the articulated trailer against its towing tractor.
       shape.filter.categoryBits |= owner_bit ();
-      shape.filter.maskBits |= 4 | 8;
+      shape.filter.maskBits |= 4 | 8 | loose_bit;
       shape.filter.groupIndex = -1 - m_slot;
       shape.enableHitEvents = true;
     }

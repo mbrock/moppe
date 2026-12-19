@@ -503,6 +503,7 @@ namespace moppe::game {
     session_detail::solve_fleet (ground.world,
                                  ground.surface (),
                                  session,
+                                 &trunks,
                                  dt,
                                  {},
                                  ground.generated.water_view ());

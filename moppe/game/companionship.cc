@@ -527,6 +527,65 @@ namespace moppe::game {
   Companionship::Companionship (Companionship&&) noexcept = default;
   Companionship& Companionship::operator= (Companionship&&) noexcept = default;
 
+  void Companionship::carry_along (GameSession& session,
+                                   const InputFrame& input,
+                                   seconds_t dt,
+                                   const mov::TrunkField& trunks) {
+    auto& c = session.carry;
+    if (c.load != Load::none)
+      return;
+    auto& walker = session.walker ();
+    const auto& state = session.logic ();
+    const auto requesting = [&] (const CompanionSnapshot& peer) {
+      return link && peer.walker && peer.mode == Doing::on_foot () &&
+             peer.walker->carry.peer == link->player ();
+    };
+    if (refused_lift && !std::ranges::any_of (active, [&] (const auto& peer) {
+          return peer.player == refused_lift && requesting (peer);
+        }))
+      refused_lift = 0;
+    const auto host = std::ranges::find_if (active, [&] (const auto& peer) {
+      return requesting (peer) && peer.player != refused_lift &&
+             (!c.carried_by || peer.player == c.carried_by);
+    });
+    if (host == active.end ()) {
+      c.carried_by = 0;
+      return;
+    }
+    // Each player owns their own motion. Check the invitation against
+    // our feet, never accept a destination supplied by a remote player.
+    const auto& arms = *host->walker;
+    const auto feet = walker.position ();
+    const auto lift = along (arms.heading, .46f * u::m) +
+                      displacement (meters_t {}, .33f * u::m, meters_t {});
+    const displacement_t step = arms.position - feet + lift;
+    const auto low = displacement (meters_t {}, .38f * u::m, meters_t {});
+    const auto high = displacement (meters_t {}, 1.32f * u::m, meters_t {});
+    if (std::abs (direction_value (arms.heading)[1]) > .5f ||
+        state.m_doing != Doing::on_foot () || state.m_camp.resting ||
+        state.m_sand.active || state.m_sauna.busy () || state.m_fire_hose ||
+        walker.on_runners () || walker.swimming () || session.hauling () ||
+        input.boost > .1f * proportion[one] || input.toggle_mount ||
+        input.use || abs (input.drive) > .2f * control_signal[one] ||
+        abs (input.turn) > .2f * control_signal[one] || input.point_hand[0] ||
+        input.point_hand[1] ||
+        (arms.position - feet).magnitude () > 2.f * u::m ||
+        trunks.cast_mover (feet, low, high, .24f * u::m, step) <
+          1.f * proportion[one]) {
+      refused_lift = host->player;
+      c.carried_by = 0;
+      return;
+    }
+    if (!c.carried_by)
+      notice ("Move or jump to wriggle free");
+    c.carried_by = host->player;
+    const auto across =
+      unit_direction (cross (Vec3 (0, 1, 0), direction_value (arms.heading)));
+    walker.spawn (feet + as_move (step * smoothing_alpha (17.f / u::s, dt)
+                                           .numerical_value_in (one)),
+                  across);
+  }
+
   void Companionship::ride_along (GameSession& session, InputFrame& input) {
     GameLogicState& state = session.logic ();
     const std::uint64_t my_id = link ? link->player () : 0;
@@ -977,6 +1036,18 @@ namespace moppe::game {
 
       active.push_back (theirs);
       active_outfits.push_back (peer.outfit);
+      // Keep the received feet for distance checks. Draw an acknowledged
+      // passenger in today's arms rather than a round trip behind them.
+      if (session.carry.peer == peer.player && theirs.walker &&
+          theirs.walker->carry.carried_by == link->player ()) {
+        const auto& carrier = session.walker ();
+        theirs.walker->position =
+          carrier.position () +
+          as_move (session.carry.centre -
+                   displacement (meters_t {}, .83f * u::m, meters_t {}));
+        theirs.walker->heading = unit_direction (
+          cross (Vec3 (0, 1, 0), direction_value (carrier.facing ())));
+      }
     }
 
     meet_strangers (session, interval);
@@ -1112,6 +1183,14 @@ namespace moppe::game {
       const bool draw_walker =
         theirs.walker.has_value () &&
         (theirs.lying_down () || !theirs.mode.on_transit ());
+      if (draw_walker && theirs.walker->carry.load != Load::none &&
+          !theirs.walker->carry.peer) {
+        dl.push ();
+        dl.translate (theirs.walker->position +
+                      as_move (theirs.walker->carry.centre));
+        draw_load (dl, theirs.walker->carry.load);
+        dl.pop ();
+      }
 
       const auto* bath = sauna_cast.performing (peer.player);
       PlayerRenderState state {

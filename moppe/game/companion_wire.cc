@@ -18,7 +18,7 @@ namespace moppe::game {
 
       // "MOPC", then the version of everything after it.
       constexpr std::uint32_t wire_magic = 0x43504f4dU;
-      constexpr std::uint8_t wire_version = 39;
+      constexpr std::uint8_t wire_version = 40;
 
       constexpr std::uint32_t has_glider = 1u << 0;
       constexpr std::uint32_t has_walker = 1u << 1;
@@ -647,6 +647,10 @@ namespace moppe::game {
         }
         std::uint8_t point_mask = 0;
         if constexpr (io.is_writer) {
+          if (w.carry.load != Load::none)
+            point_mask |= 16;
+          else if (w.carry.carried_by)
+            point_mask |= 32;
           for (int i = 0; i < 2; ++i) {
             if (w.point_hand[i] > unit_lo) {
               point_mask |= static_cast<std::uint8_t> (1u << i);
@@ -657,7 +661,21 @@ namespace moppe::game {
         }
         io.field (point_mask);
         if constexpr (io.is_reader)
-          io.check ((point_mask & ~0x0Fu) == 0);
+          io.check (point_mask < 48);
+        if (point_mask & 16) {
+          io.enum_byte (w.carry.load, int (Load::companion) + 1);
+          if (w.carry.load == Load::companion)
+            io.field (w.carry.peer);
+          auto x = x_of (w.carry.centre), y = y_of (w.carry.centre),
+               z = z_of (w.carry.centre);
+          for (auto* lane : { &x, &y, &z })
+            io.fixed_i16_div (*lane, 1000.f * scale_factor[one]);
+          if constexpr (io.is_reader) {
+            w.carry.centre = displacement (x, y, z);
+            io.check (w.carry.centre.magnitude () <= 4.f * u::m);
+          }
+        } else if (point_mask & 32)
+          io.field (w.carry.carried_by);
         for (int i = 0; i < 2; ++i) {
           if (point_mask & (1u << i)) {
             io.unit_u8 (w.point_hand[i]);

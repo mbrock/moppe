@@ -5,6 +5,15 @@
 #include <moppe/shared/walker.hh>
 
 namespace moppe::game {
+  enum class Load : std::uint8_t { none, pail, log, stone, pot, companion };
+
+  struct Carry {
+    Load load = Load::none;
+    std::uint64_t peer = 0;
+    displacement_t centre {};
+    std::uint64_t carried_by = 0;
+  };
+
   // Handheld forestry fire hose nozzle carried on foot or on the pogo stick.
   struct HosePose {
     direction_t aim = unit_direction (Vec3 (0, 0, 1));
@@ -66,6 +75,7 @@ namespace moppe::game {
     // Voluntary hand pointing (left = 0, right = 1): 0 at rest, 1 extended.
     std::array<proportion_t, 2> point_hand {};
     std::array<std::optional<direction_t>, 2> point_dir {};
+    Carry carry;
     BodyPose body {};
   };
 

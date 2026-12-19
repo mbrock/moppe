@@ -477,7 +477,7 @@ namespace moppe::game {
           body = b3CreateBody (m_physics.id (), &def);
           auto shape = b3DefaultShapeDef ();
           shape.filter.categoryBits = 8;
-          shape.filter.maskBits = 4 | 8;
+          shape.filter.maskBits = 4 | 8 | mov::loose_bit;
           const b3Sphere sphere { {}, radius };
           b3CreateSphereShape (body, &shape, &sphere);
         }
@@ -538,6 +538,7 @@ namespace moppe::game {
     void solve_fleet (const WorldParams& world,
                       const map::SurfaceGeometry& surface,
                       GameSession& session,
+                      const mov::TrunkField* trunks,
                       seconds_t dt,
                       const GroundCover& ground,
                       terrain::WaterView water) {
@@ -577,6 +578,8 @@ namespace moppe::game {
                 body.prepare (h, level);
             }
           });
+        for (auto& item : session.gear)
+          item.prepare (trunks, session.walker (), session.carry);
         session.physics ().step (h);
         impact_effects (session, ground);
         for_each_machine (session.fleet (), [&] (Machine m, auto& body) {
@@ -650,7 +653,7 @@ namespace moppe::game {
       session.boat ().set_parked (driven != Machine::boat);
       session.jet_ski ().set_trunks (trunks);
       session.jet_ski ().set_parked (driven != Machine::jet_ski);
-      solve_fleet (world, surface, session, dt, ground, water);
+      solve_fleet (world, surface, session, trunks, dt, ground, water);
       for_each_body<mov::Helicopter> (
         session.fleet (), [&] (Machine m, auto& craft) {
           if (driven == m)

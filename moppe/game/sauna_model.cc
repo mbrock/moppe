@@ -4,6 +4,7 @@
 #include <moppe/game/bastu_model.hh>
 #include <moppe/game/bastu_wood_model.hh>
 #include <moppe/game/camp.hh>
+#include <moppe/game/loose_gear.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/sauna_site.hh>
 #include <moppe/game/structure_shading.hh>
@@ -141,7 +142,7 @@ namespace moppe::game {
       }
 
       struct Joinery {
-        render::DrawList d;
+        render::DrawList& d;
         const render::Texture* grain;
         const render::Texture* spruce;
         const render::Texture* end_grain;
@@ -149,11 +150,13 @@ namespace moppe::game {
         int cuts = 0;
         bool far = false;
 
-        Joinery (const render::Texture* wood,
+        Joinery (render::DrawList& list,
+                 const render::Texture* wood,
                  const render::Texture* facing,
                  const render::Texture* end,
                  const render::Texture* roof)
-            : grain (wood), spruce (facing), end_grain (end), steel (roof) {}
+            : d (list), grain (wood), spruce (facing), end_grain (end),
+              steel (roof) {}
 
         void box (meters_t x0,
                   meters_t y0,
@@ -2817,47 +2820,43 @@ namespace moppe::game {
                                 aspen);
               }
             linen (displacement (1000 * mm, top, 564 * mm));
-            // A blue enamel coffee pot with a rolled lip and a bail.
-            d.push ();
-            d.translate (displacement (1130 * mm, top, -176 * mm));
-            constexpr DisplayColor blue { .12f, .31f, .43f };
-            d.material (.32f, .28f, .43f);
-            ring (0 * mm, 114 * mm, 171 * mm, 99 * mm, blue);
-            ring (171 * mm, 99 * mm, 206 * mm, 72 * mm, blue);
-            ring (206 * mm, 78 * mm, 214 * mm, 78 * mm, chalk);
-            ring (214 * mm, 78 * mm, 228 * mm, 0 * mm, blue);
-            mp::emit_cyl_y (d,
-                            0 * mm,
-                            0 * mm,
-                            224 * mm,
-                            252 * mm,
-                            17 * mm,
-                            22 * mm,
-                            12,
-                            iron);
-            rod (displacement (-81 * mm, 76 * mm, 0 * mm),
-                 displacement (-188 * mm, 196 * mm, 0 * mm),
-                 41 * mm,
-                 20 * mm,
-                 blue);
-            for (int s : { -1, 1 })
-              rod (displacement (0 * mm, 145 * mm, s * 100 * mm),
-                   displacement (0 * mm, 322 * mm, s * 61 * mm),
-                   5 * mm,
-                   5 * mm,
-                   iron);
-            mp::emit_cyl_z (d,
-                            0 * mm,
-                            322 * mm,
-                            -63 * mm,
-                            63 * mm,
-                            13 * mm,
-                            13 * mm,
-                            10,
-                            heart,
-                            brass);
-            d.pop ();
           }
+          d.pop ();
+        }
+
+        void coffee_pot () {
+          // A blue enamel coffee pot with a rolled lip and a bail.
+          d.push ();
+          d.translate (displacement (0 * mm, -120 * mm, 0 * mm));
+          constexpr DisplayColor blue { .12f, .31f, .43f };
+          d.material (.32f, .28f, .43f);
+          ring (0 * mm, 114 * mm, 171 * mm, 99 * mm, blue);
+          ring (171 * mm, 99 * mm, 206 * mm, 72 * mm, blue);
+          ring (206 * mm, 78 * mm, 214 * mm, 78 * mm, chalk);
+          ring (214 * mm, 78 * mm, 228 * mm, 0 * mm, blue);
+          mp::emit_cyl_y (
+            d, 0 * mm, 0 * mm, 224 * mm, 252 * mm, 17 * mm, 22 * mm, 12, iron);
+          rod (displacement (-81 * mm, 76 * mm, 0 * mm),
+               displacement (-188 * mm, 196 * mm, 0 * mm),
+               41 * mm,
+               20 * mm,
+               blue);
+          for (int s : { -1, 1 })
+            rod (displacement (0 * mm, 145 * mm, s * 100 * mm),
+                 displacement (0 * mm, 322 * mm, s * 61 * mm),
+                 5 * mm,
+                 5 * mm,
+                 iron);
+          mp::emit_cyl_z (d,
+                          0 * mm,
+                          322 * mm,
+                          -63 * mm,
+                          63 * mm,
+                          13 * mm,
+                          13 * mm,
+                          10,
+                          heart,
+                          brass);
           d.pop ();
         }
 
@@ -3036,6 +3035,10 @@ namespace moppe::game {
     }
   }
 
+  void draw_coffee_pot (render::DrawList& dl) {
+    bath::Joinery (dl, nullptr, nullptr, nullptr, nullptr).coffee_pot ();
+  }
+
   void SaunaModel::rebuild (render::Renderer& renderer,
                             StructureShading* batch) {
     m_room.reset ();
@@ -3043,8 +3046,9 @@ namespace moppe::game {
     m_spruce = load_tiled_tga (renderer, "textures/sauna-spruce.tga");
     m_end = load_tiled_tga (renderer, "textures/sauna-end.tga");
     m_metal = load_tiled_tga (renderer, "textures/folded-sheet.tga");
+    render::DrawList list;
     bath::Joinery shop (
-      m_pine.get (), m_spruce.get (), m_end.get (), m_metal.get ());
+      list, m_pine.get (), m_spruce.get (), m_end.get (), m_metal.get ());
     auto retain = [&] {
       shop.d.batch_static_materials ();
       auto mesh = renderer.create_mesh (shop.d);

@@ -38,6 +38,14 @@ namespace moppe::game {
         s.settle_camera (surface ());
       };
     const auto* walk = environment ("MOPPE_WALK");
+    if (m_point.grab_reel) {
+      s.orbit = s.walker ().heading ();
+      s.orbit_zoom = m_point.zoom = .62f * scale_factor[one];
+      s.settle_camera (surface ());
+      m_point.start = s.walker ().position ();
+      m_point.shoulder = along (*s.orbit, 1.f * u::m);
+      return;
+    }
     if (walk && std::string_view (walk) == "grill") {
       if (!m_places.sauna)
         throw std::runtime_error ("No sauna for the grill reel");
@@ -376,6 +384,49 @@ namespace moppe::game {
     // A control track can take over at any mark, including the first.
     if (p.cue == p.cue_limit) {
       p.reel = false;
+      return;
+    }
+    if (p.grab_reel) {
+      using B = platform::PointerButton;
+      const auto i = p.cue / 2;
+      if (i >= 3)
+        return;
+      const auto age = p.age - i * 3.f * u::s;
+      const auto& item = session ().gear[i];
+      const auto side = unit_direction (
+        cross (Vec3 (0, 1, 0), displacement_value (p.shoulder)));
+      const auto goal = offset (p.start,
+                                p.shoulder * .65f + along (side,
+                                                           (i == 0   ? -.95f
+                                                            : i == 1 ? .7f
+                                                                     : 1.7f) *
+                                                             u::m));
+      const auto pt = lens.project (p.cue % 2 ? goal : item.centre ());
+      if (!pt)
+        return;
+      const auto t =
+        p.cue % 2
+          ? band (.92f * u::s, 1.52f * u::s, age).numerical_value_in (one)
+          : 1.f;
+      move_pointer (p.tap_x + (pt->first - p.tap_x) * t,
+                    p.tap_y + (pt->second - p.tap_y) * t,
+                    {},
+                    {});
+      if (p.cue % 2 == 0 && age >= .55f * u::s) {
+        pointer_button (i == 1 ? B::Secondary : B::Primary, true, p.x, p.y);
+        pointer_button (i == 1 ? B::Primary : B::Secondary, true, p.x, p.y);
+        if (session ().carry.load != item.kind)
+          throw std::runtime_error ("Missed grab " + std::to_string (i));
+        ++p.cue;
+      } else if (p.cue % 2 && age >= 2.25f * u::s) {
+        if (session ().carry.load != item.kind ||
+            y_of (item.centre ()) <
+              y_of (session ().walker ().position ()) + .75f * u::m)
+          throw std::runtime_error ("Lost grip " + std::to_string (i));
+        pointer_button (i == 1 ? B::Primary : B::Secondary, false, p.x, p.y);
+        pointer_button (i == 1 ? B::Secondary : B::Primary, false, p.x, p.y);
+        ++p.cue;
+      }
       return;
     }
     // The bathhouse take uses the live pointer. Locate each fixture through

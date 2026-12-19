@@ -31,7 +31,9 @@ namespace moppe {
       const bool staged = !m_demo.options ().name.empty () ||
                           moppe::environment ("MOPPE_WALK") ||
                           moppe::environment ("MOPPE_WALK_CAMERA");
-      m_point.reel = mode && std::string_view (mode) == "reel";
+      m_point.grab_reel = mode && std::string_view (mode) == "grab";
+      m_point.reel =
+        m_point.grab_reel || (mode && std::string_view (mode) == "reel");
       m_point.cruise = mode && std::string_view (mode) == "cruise";
       const auto scripted_pointer = m_point.reel || m_point.cruise;
       m_point.enabled = options.point_controls || scripted_pointer ||
@@ -346,6 +348,26 @@ namespace moppe {
           m_live_input.point_hand (right_hand, false);
       }
       m_point.mouse_time = m_point.age;
+      if (!down && button != platform::PointerButton::Middle) {
+        if (m_point.gripping) {
+          m_point.gripping = false;
+          if (m_ready)
+            session ().carry = {};
+          return;
+        }
+        if (m_point.pending_grab &&
+            button == platform::PointerButton::Primary) {
+          m_point.pending_grab = false;
+          if (m_ready && pointing () && !overlay_open ()) {
+            m_point.x = x;
+            m_point.y = y;
+            point_click ();
+            if (m_point.pull.held)
+              release_ride (x, y);
+          }
+          return;
+        }
+      }
       if (!down && button == platform::PointerButton::Primary &&
           m_point.clock_down) {
         m_point.clock_down = false;
@@ -566,6 +588,25 @@ namespace moppe {
         m_point.hovering = !platform::touch_controls ();
         m_point.x = x;
         m_point.y = y;
+        const bool primary = button == platform::PointerButton::Primary;
+        const bool secondary = button == platform::PointerButton::Secondary;
+        if ((primary || secondary) && !(m_point.orbiting && m_point.panning) &&
+            !m_live_input.shift_held () && !m_interaction.trees () &&
+            !pointed_prompt ()) {
+          const auto target = grab_target ();
+          if (target.load != Load::none) {
+            if ((primary && m_point.orbiting &&
+                 m_point.orbit_travel < 5.f * u::pt) ||
+                (secondary && m_point.pending_grab)) {
+              grab (target);
+              return;
+            }
+            if (primary && !m_point.orbiting) {
+              m_point.pending_grab = true;
+              return;
+            }
+          }
+        }
         if (button == platform::PointerButton::Primary) {
           if (auto hit = pointed_prompt (); hit && hit->bench_clock) {
             m_point.clock_down = true;
@@ -600,7 +641,8 @@ namespace moppe {
         }
         return;
       }
-      if (down && m_ready && !logic ().m_game_over && !m_opening.active () &&
+      if (down && m_ready && logic ().m_doing == Doing::on_foot () &&
+          !logic ().m_game_over && !m_opening.active () &&
           !m_heads_up.map.open () && !overlay_open ()) {
         if (button == platform::PointerButton::Primary) {
           logic ().m_point_dir[left_hand].reset ();

@@ -316,8 +316,12 @@ namespace moppe::game {
       hypot (p.x - p.last_x, p.y - p.last_y) < 5.f * u::pt;
     const auto prompt =
       cursor && !trees && !held ? pointed_prompt () : std::nullopt;
+    const auto grab = cursor && !examining && !trees && !prompt && !held
+                        ? grab_target ()
+                        : Carry {};
     const auto hit =
-      examining ? p.target
+      examining                               ? p.target
+      : grab.load != Load::none || p.gripping ? std::nullopt
       : cursor && !quiet && !trees && !prompt && (!parked_cursor || held)
         ? point_target ()
         : std::nullopt;
@@ -850,7 +854,16 @@ namespace moppe::game {
                              .alpha = 1.f * opacity[one],
                              .pin = !cursor || gap > .49f * box.em });
     };
-    if (hit && hit->ride != RideTap::go) {
+    if (p.gripping || grab.load != Load::none) {
+      m_cursor_cue = CursorCue::drag;
+      caption (p.x,
+               p.y,
+               2.f * lens.cx,
+               p.gripping ? "Release to put down"
+               : p.pad    ? "Hold A to grab"
+                          : "Left + right to grab",
+               amber);
+    } else if (hit && hit->ride != RideTap::go) {
       // The stop affordance belongs under the pointer. The camera may
       // put the ground hit a long way behind the driver.
       const auto name = p.age < p.exit_blocked_until ? "No room to get out"

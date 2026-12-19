@@ -1231,6 +1231,29 @@ namespace moppe::game {
     const direction_t up = unit_direction (Vec3 (0, 1, 0));
     const direction_t forward =
       level_dir (walker.heading, unit_direction (Vec3 (0, 0, 1)));
+    if (walker.carry.carried_by) {
+      // Sit across the forearms, knees bent and arms out for balance.
+      HoldPose h;
+      h.facing = h.sole = forward;
+      h.gaze = direction_value (forward);
+      h.body = walker.body;
+      h.pelvis = moved (walker.position, up, .83f * u::m);
+      h.lean = -.33f * u::rad;
+      for (int i : { 0, 1 }) {
+        const auto side =
+          i ? cross_dir (up, forward) : -cross_dir (up, forward);
+        h.ankle[i] =
+          moved (h.pelvis,
+                 along (forward, .39f * u::m) + along (side, .14f * u::m) -
+                   along (up, (.39f + .08f * i) * u::m));
+        h.wrist[i] = moved (h.pelvis,
+                            along (side, .53f * u::m) + along (up, .6f * u::m) +
+                              along (forward, .12f * u::m));
+        h.elbow_pole[i] = direction_value (side) - direction_value (up);
+        h.knee_pole[i] = direction_value (forward) + direction_value (up);
+      }
+      return pose_holding (h);
+    }
     const direction_t right = cross_dir (up, forward);
 
     if (walker.swimming)
@@ -2325,6 +2348,17 @@ namespace moppe::game {
              stoop);
     }
     hold_equipment (k, walker, chest_right, time, carrying_basket);
+    if (walker.carry.load != Load::none) {
+      const auto span = walker.carry.peer ? .26f * u::m : .14f * u::m;
+      for (int i : { 0, 1 }) {
+        const auto out = i ? right : -right;
+        grasp (k,
+               i,
+               moved (walker.position, walker.carry.centre + along (out, span)),
+               { forward, out },
+               direction_value (out) - direction_value (up));
+      }
+    }
     return k;
   }
 

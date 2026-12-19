@@ -65,6 +65,7 @@ namespace moppe::game::session_detail {
   void solve_fleet (const WorldParams& world,
                     const map::SurfaceGeometry& surface,
                     GameSession& session,
+                    const mov::TrunkField* trunks,
                     seconds_t dt,
                     const GroundCover& ground,
                     terrain::WaterView water);

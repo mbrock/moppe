@@ -341,6 +341,7 @@ case $scene in
   swim) stage MOPPE_WALK=swim MOPPE_WALK_CAMERA=side; : "${seconds:=23}" ;;
   turn) stage MOPPE_WALK=turn MOPPE_WALK_CAMERA=chase; : "${seconds:=20}" ;;
   forage) stage MOPPE_WALK=forage; : "${seconds:=25}" ;;
+  grab) stage MOPPE_POINT=grab MOPPE_OPENING=none MOPPE_CUSTOMIZER=off MOPPE_CLOCK=16.5; : "${seconds:=9}" ;;
   point) stage MOPPE_POINT=reel MOPPE_OPENING=none MOPPE_CUSTOMIZER=off MOPPE_CLOCK=16.5; : "${seconds:=22}" ;;
   scan)
     stage MOPPE_POINT=1 MOPPE_OPENING=none MOPPE_CUSTOMIZER=off MOPPE_CLOCK=16

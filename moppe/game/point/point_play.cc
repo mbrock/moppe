@@ -709,6 +709,147 @@ namespace moppe::game {
     return hit;
   }
 
+  Carry MoppeGame::grab_target () const {
+    const auto& p = m_point;
+    const auto& s = session ();
+    if (!p.view || !m_renderer || !pointing () || overlay_open () ||
+        logic ().m_doing != Doing::on_foot () || s.carry.carried_by ||
+        s.carry.load != Load::none || logic ().m_camp.resting ||
+        logic ().m_sauna.busy () || logic ().m_sand.active ||
+        logic ().m_fire_hose || s.hauling () || s.walker ().on_runners () ||
+        s.walker ().swimming () || logic ().m_riga.water.armed ())
+      return {};
+    const pointing_detail::Lens lens (*p.view, *m_renderer);
+    const auto feet = s.walker ().position ();
+    const auto ray = lens.ray (p.x, p.y);
+    auto best = 100.f * u::m;
+    Carry result;
+    const auto consider =
+      [&] (Load kind, position_t at, meters_t radius, std::uint64_t peer = 0) {
+        constexpr auto reach = 1.85f * u::m;
+        if ((at - feet).magnitude () > reach)
+          return;
+        const auto d = at - lens.camera.position;
+        const auto depth =
+          dot (displacement_value (d), direction_value (ray)) * u::m;
+        const auto slop =
+          (p.pad || platform::touch_controls () ? 14.f : 5.f) * u::pt;
+        if (depth <= meters_t {} || depth >= best ||
+            (d - along (ray, depth)).magnitude () >
+              radius + depth * scalar_value (slop / lens.focal))
+          return;
+        const auto chest = displacement (meters_t {}, 1.1f * u::m, meters_t {});
+        if (world_ground ().trunks.cast_mover (
+              feet, chest, chest, .06f * u::m, at - feet - chest) <
+            1.f * proportion[one])
+          return;
+        best = depth;
+        result = { kind, peer, at - feet };
+      };
+    for (const auto& item : s.gear)
+      consider (item.kind, item.centre (), .20f * u::m);
+    for (const auto& peer : m_company.snapshots ()) {
+      if (!peer.walker || peer.mode != Doing::on_foot () ||
+          peer.lying_down () || peer.place_rest_load > proportion_t {} ||
+          peer.walker->swimming || peer.walker->carry.load != Load::none ||
+          peer.walker->carry.carried_by)
+        continue;
+      for (const auto height : { .55f * u::m, 1.f * u::m, 1.43f * u::m })
+        consider (Load::companion,
+                  at_height (plan (peer.walker->position),
+                             y_of (peer.walker->position) + height),
+                  .27f * u::m,
+                  peer.player);
+    }
+    return result;
+  }
+
+  void MoppeGame::grab (Carry target) {
+    auto& p = m_point;
+    p.pending_grab = p.orbiting = p.acknowledged = false;
+    p.gripping = true;
+    p.grip_age = {};
+    p.cancel_route ();
+    p.target.reset ();
+    p.last_click = -1.f * u::s;
+    for (int i : { 0, 1 })
+      m_live_input.point_hand (i, false);
+    logic ().m_point_hold = {};
+    logic ().m_point_hand = {};
+    logic ().m_point_dir = {};
+    session ().carry = target;
+  }
+
+  void MoppeGame::follow_grip (InputFrame& input, seconds_t dt) {
+    auto& p = m_point;
+    auto& s = session ();
+    auto& c = s.carry;
+    if (p.pending_grab && (platform::touch_controls () ||
+                           (p.pad_press && p.tap_age > .27f * u::s))) {
+      const auto target = grab_target ();
+      if (target.load != Load::none)
+        grab (target);
+    }
+    if (!p.gripping)
+      return;
+    const auto drop = [&] {
+      p.gripping = false;
+      c = {};
+    };
+    if (c.load == Load::none || !p.view || !pointing () || overlay_open () ||
+        logic ().m_doing != Doing::on_foot () || s.walker ().swimming () ||
+        logic ().m_camp.resting || input.cycle_camera || input.use ||
+        input.toggle_mount) {
+      drop ();
+      return;
+    }
+    p.grip_age += dt;
+    if (c.peer) {
+      const auto peers = m_company.snapshots ();
+      const auto it =
+        std::ranges::find (peers, c.peer, &CompanionSnapshot::player);
+      if (!m_company.link || it == peers.end () || !it->walker ||
+          (it->walker->position - s.walker ().position ()).magnitude () >
+            2.5f * u::m) {
+        drop ();
+        return;
+      }
+      const auto owner = it->walker->carry.carried_by;
+      if (owner == m_company.link->player ())
+        p.acknowledged = true;
+      else if (owner || p.acknowledged || p.grip_age > 1.f * u::s) {
+        drop ();
+        return;
+      }
+      c.centre = along (s.walker ().facing (), .46f * u::m) +
+                 displacement (meters_t {}, 1.16f * u::m, meters_t {});
+      input.run = false;
+      input.boost = {};
+    }
+    input.point_hand = {};
+    if (SteeringState::manual_control (input, logic ().m_doing))
+      return;
+    // Drag on the plane through the feet. A still pointer above the
+    // picked object must not send the hiker walking after the camera.
+    const pointing_detail::Lens lens (*p.view, *m_renderer);
+    const auto ray = lens.ray (p.x, p.y);
+    const auto feet = s.walker ().position ();
+    const auto eye = lens.camera.position;
+    const auto depth =
+      (y_of (eye) - y_of (feet)) / std::max (.05f, -direction_value (ray)[1]);
+    const auto aim =
+      at_height (plan (eye) + plan (along (ray, depth)), y_of (feet));
+    const auto distance = (aim - feet).magnitude ();
+    if (distance < .1f * u::m)
+      return;
+    const auto angle =
+      -yaw_between (s.walker ().heading (), direction_of (aim - feet));
+    s.walker ().turn_by (p.pull.face (angle, dt));
+    if (hypot (p.x - p.tap_x, p.y - p.tap_y) > 8.f * u::pt &&
+        distance > .8f * u::m)
+      p.pull.walk (input, distance - .5f * u::m, angle, false);
+  }
+
   std::optional<direction_t> MoppeGame::point_hand_aim (points_t x,
                                                         points_t y) const {
     if (!m_point.view || !m_renderer)
@@ -1695,6 +1836,11 @@ namespace moppe::game {
         s.walker ().turn_by (-yaw_between (heading, *s.orbit));
     }
     p.pan = {};
+    if (p.pending_grab || p.gripping) {
+      follow_grip (input, dt);
+      if (p.gripping)
+        return;
+    }
     p.pull.update (p.x, p.y, p.road.has_value (), dt);
     if (p.pull.dragging) {
       p.braking = false;

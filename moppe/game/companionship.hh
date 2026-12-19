@@ -89,6 +89,7 @@ namespace moppe::game {
       strangers.clear ();
       hours = clock_time (-1.0);
       rode_along = false;
+      refused_lift = 0;
       elsewhere = false;
       elsewhere_note.clear ();
       last_logged_elsewhere.clear ();
@@ -182,6 +183,13 @@ namespace moppe::game {
     // Keeping the passenger's seat in whichever peer's machine we sit in,
     // and leaving it by the mount key or when they go.
     void ride_along (GameSession& session, InputFrame& input);
+
+    // Refuse a held request until its sender lets go.
+    std::uint64_t refused_lift = 0;
+    void carry_along (GameSession&,
+                      const InputFrame&,
+                      seconds_t dt,
+                      const mov::TrunkField&);
 
     // Keeps this game's buses with the leading peer's timetable.
     void keep_time (GameSession& session);

@@ -5,6 +5,7 @@
 #include <moppe/game/fleet.hh>
 #include <moppe/game/game_state.hh>
 #include <moppe/game/input_frame.hh>
+#include <moppe/game/loose_gear.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/mov/rig_world.hh>
 #include <moppe/shared/world.hh>
@@ -263,6 +264,12 @@ namespace moppe::game {
     plan_extent_t m_room_period = plan_extent (0.0f * u::m, 0.0f * u::m);
     GameLogicState m_logic;
     mov::PhysicsWorld m_physics;
+
+  public:
+    std::vector<LooseGear> gear;
+    Carry carry;
+
+  private:
     std::vector<b3BodyId> m_traffic;
     Fleet m_fleet;
     mov::Glider m_glider;

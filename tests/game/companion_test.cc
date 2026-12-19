@@ -2503,6 +2503,40 @@ MOPPE_TEST (companions_see_the_same_ski_carve_and_tuck) {
     mid.walker->runners.brake.numerical_value_in (one), .2f, .01f);
 }
 
+MOPPE_TEST (wriggling_free_vetoes_the_same_held_grab) {
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    17, 17, spatial_extent_in_metres (Vec3 (1000, 0, 1000))));
+  map::rebuild_geometry (surface);
+  GameSession s (WorldParams {}, surface);
+  s.start_on_foot ();
+  MemoryHub hub;
+  Companionship company;
+  company.link = CompanionLink::attach (
+    hub.join ("local"), [&hub] () { return hub.now (); }, 11);
+  auto host = Companionship::snapshot_of (s, {}, false);
+  host.player = 15;
+  host.walker->carry = { Load::companion, 11 };
+  company.active.push_back (decode (encode (host)).value ());
+  mov::TrunkField trunks;
+  const auto tick = [&] (InputFrame input = {}) {
+    company.carry_along (s, input, .016f * u::s, trunks);
+    return decode (encode (Companionship::snapshot_of (s, {}, false)))
+      .value ()
+      .walker->carry.carried_by;
+  };
+  MOPPE_CHECK (tick () == 15);
+  MOPPE_CHECK (tick ({ .boost = 1.f * proportion[one] }) == 0);
+  MOPPE_CHECK (tick () == 0);
+  company.active.clear ();
+  tick ();
+  company.active.push_back (host);
+  MOPPE_CHECK (tick () == 15);
+  s.logic ().m_point_hand[1] = 1.f * proportion[one];
+  s.set_mode (Doing::riding_along (Machine::boat));
+  MOPPE_CHECK (!s.carry.carried_by &&
+               s.logic ().m_point_hand[1] == proportion_t {});
+}
+
 MOPPE_TEST (companions_see_left_and_right_hand_pointing) {
   auto a = companion_test_walker (1.f, 0.);
   a.walker->point_hand = { .8f * proportion[one], .4f * proportion[one] };

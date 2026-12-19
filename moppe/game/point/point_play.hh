@@ -28,6 +28,11 @@ namespace moppe::game {
     bool enabled = false, reel = false, cruise = false;
     bool sauna_reel = false;
     bool grill_reel = false;
+    bool grab_reel = false;
+    bool pending_grab = false;
+    bool gripping = false;
+    bool acknowledged = false;
+    seconds_t grip_age {};
     std::optional<position_t> sauna_stop;
     std::size_t sauna_camera = 0;
     bool orbiting = false, hovering = false, released = false;
