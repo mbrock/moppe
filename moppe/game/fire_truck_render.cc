@@ -165,7 +165,8 @@ namespace moppe::game {
                                   const CarPose& pose,
                                   const FireTruckEquip& equip,
                                   const position_t& camera,
-                                  seconds_t time) {
+                                  seconds_t time,
+                                  std::uint64_t motion_id) {
     using namespace fire_truck_parts;
     namespace m = fire_truck_model;
     if (!equip.lights_on)
@@ -186,19 +187,8 @@ namespace moppe::game {
     const proportion_t right_k =
       strobe ((seconds_value (time) * 1.45f + 0.5f) * proportion[one]);
 
-    const render::Texture* disc = soft_disc_texture (renderer);
-    static render::DrawList dl;
-    dl.clear ();
-    render::DrawState glow;
-    glow.blend = true;
-    glow.additive = true;
-    glow.depth_write = false;
-    glow.cull = false;
-    dl.state (glow);
-    dl.lit (false);
-    dl.fogged (true);
-    dl.set_texture (disc);
-    dl.begin (render::Prim::Quads);
+    SpriteBatch batch (renderer, SpriteBatch::Kind::glow);
+    auto& dl = batch.list ();
 
     const Mat4 frame = truck_frame (pose);
     const auto draw_strobe = [&] (const position_t& at,
@@ -227,9 +217,6 @@ namespace moppe::game {
                  left_k,
                  0.58f * scale_factor[one]);
 
-    dl.end ();
-    dl.set_texture (nullptr);
-    dl.state (render::DrawState ());
-    renderer.draw_list (dl, 0x3100);
+    batch.draw (motion_id);
   }
 }

@@ -402,7 +402,8 @@ namespace moppe::game {
   void WaterCannon::draw (render::Renderer& renderer,
                           const position_t& camera,
                           proportion_t daylight,
-                          seconds_t time) const {
+                          seconds_t time,
+                          std::uint64_t motion_id) const {
     using namespace water_cannon_parts;
     if (m_packets.empty () && m_splashes.empty ())
       return;
@@ -412,18 +413,8 @@ namespace moppe::game {
     const scale_factor_t lv =
       lit_level.numerical_value_in (one) * scale_factor[one];
 
-    const render::Texture* disc = soft_disc_texture (renderer);
-    static render::DrawList dl;
-    dl.clear ();
-    render::DrawState blend;
-    blend.blend = true;
-    blend.depth_write = false;
-    blend.cull = false;
-    dl.state (blend);
-    dl.lit (false);
-    dl.fogged (true);
-    dl.set_texture (disc);
-    dl.begin (render::Prim::Quads);
+    SpriteBatch batch (renderer, SpriteBatch::Kind::smoke);
+    auto& dl = batch.list ();
 
     // Layer 1: Coherent aqua-cyan pressurized core + frothy whitewater sheath.
     for (std::size_t i = 1; i < m_packets.size (); ++i) {
@@ -620,10 +611,6 @@ namespace moppe::game {
       }
     }
 
-    dl.end ();
-    dl.set_texture (nullptr);
-    dl.state (render::DrawState ());
-    if (!dl.empty ())
-      renderer.draw_list (dl, 0x3400);
+    batch.draw (motion_id);
   }
 }

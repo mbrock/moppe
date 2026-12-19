@@ -658,20 +658,9 @@ namespace moppe {
         constexpr auto wobble_rate = 37.0f * u::rad / u::s;
         constexpr auto pulse_rate = 61.0f * u::rad / u::s;
 
-        const render::Texture* disc = soft_disc_texture (r);
-        static render::DrawList dl;
-        dl.clear (vehicle.position);
+        SpriteBatch batch (r, SpriteBatch::Kind::glow, vehicle.position);
+        auto& dl = batch.list ();
         dl.translate (vehicle.position);
-        render::DrawState glow;
-        glow.blend = true;
-        glow.additive = true;
-        glow.depth_write = false;
-        glow.cull = false;
-        dl.state (glow);
-        dl.lit (false);
-        dl.fogged (true);
-        dl.set_texture (disc);
-        dl.begin (render::Prim::Quads);
 
         const proportion_t k = vehicle.boost_level;
         const direction_t x_axis = unit_direction (Vec3 (1, 0, 0));
@@ -785,10 +774,7 @@ namespace moppe {
                 k));
           }
         }
-        dl.end ();
-        dl.set_texture (nullptr);
-        dl.state (render::DrawState ());
-        r.draw_list (dl, motion_id);
+        batch.draw (motion_id);
       }
     }
 

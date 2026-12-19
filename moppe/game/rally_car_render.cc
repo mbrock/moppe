@@ -110,25 +110,15 @@ namespace moppe::game {
                                 const CarPose& pose,
                                 const RallyCarEquip& equip,
                                 const position_t& camera,
-                                seconds_t time) {
+                                seconds_t time,
+                                std::uint64_t motion_id) {
     using namespace rally_car_parts;
     namespace m = rally_car_model;
     if (!equip.lights_on && !equip.turbo)
       return;
 
-    const render::Texture* disc = soft_disc_texture (renderer);
-    static render::DrawList dl;
-    dl.clear ();
-    render::DrawState glow;
-    glow.blend = true;
-    glow.additive = true;
-    glow.depth_write = false;
-    glow.cull = false;
-    dl.state (glow);
-    dl.lit (false);
-    dl.fogged (true);
-    dl.set_texture (disc);
-    dl.begin (render::Prim::Quads);
+    SpriteBatch batch (renderer, SpriteBatch::Kind::glow);
+    auto& dl = batch.list ();
 
     const Mat4 frame = car_frame (pose);
     if (equip.lights_on) {
@@ -185,9 +175,6 @@ namespace moppe::game {
       }
     }
 
-    dl.end ();
-    dl.set_texture (nullptr);
-    dl.state (render::DrawState ());
-    renderer.draw_list (dl, 0x3120);
+    batch.draw (motion_id);
   }
 }

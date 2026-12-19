@@ -1062,7 +1062,8 @@ namespace moppe::game {
   void HeliBucket::draw_water (render::Renderer& renderer,
                                const position_t& camera,
                                proportion_t daylight,
-                               seconds_t time) const {
+                               seconds_t time,
+                               std::uint64_t motion_id) const {
     using namespace heli_bucket_parts;
     if (m_drops.empty () && m_splashes.empty ())
       return;
@@ -1070,18 +1071,8 @@ namespace moppe::game {
     const proportion_t lit_level = 0.55f * proportion[one] + 0.45f * daylight;
     const float lv = lit_level.numerical_value_in (one);
 
-    const render::Texture* disc = soft_disc_texture (renderer);
-    static render::DrawList dl;
-    dl.clear ();
-    render::DrawState blend;
-    blend.blend = true;
-    blend.depth_write = false;
-    blend.cull = false;
-    dl.state (blend);
-    dl.lit (false);
-    dl.fogged (true);
-    dl.set_texture (disc);
-    dl.begin (render::Prim::Quads);
+    SpriteBatch batch (renderer, SpriteBatch::Kind::smoke);
+    auto& dl = batch.list ();
 
     // Layer 1: Coherent cascading whitewater columns leaving the dump valve.
     for (std::size_t i = drop_columns; i < m_drops.size (); ++i) {
@@ -1186,10 +1177,6 @@ namespace moppe::game {
       }
     }
 
-    dl.end ();
-    dl.set_texture (nullptr);
-    dl.state (render::DrawState ());
-    if (!dl.empty ())
-      renderer.draw_list (dl, 0x3410);
+    batch.draw (motion_id);
   }
 }

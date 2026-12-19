@@ -118,7 +118,8 @@ namespace moppe::game {
     void draw_water (render::Renderer& renderer,
                      const position_t& camera,
                      proportion_t daylight,
-                     seconds_t time) const;
+                     seconds_t time,
+                     std::uint64_t motion_id = 0) const;
 
     bool active () const noexcept {
       return m_active;

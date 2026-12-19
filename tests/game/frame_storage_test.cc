@@ -1,3 +1,4 @@
+#include <moppe/game/camp.hh>
 #include <moppe/game/directions.hh>
 #include <moppe/game/dust.hh>
 #include <moppe/game/effects_render.hh>
@@ -128,6 +129,23 @@ namespace moppe::game {
     const auto warm = nxtrt::alloc_trace::snapshot ();
     for (int i = 0; i < 10; ++i)
       draw ();
+    MOPPE_CHECK (nxtrt::alloc_trace::snapshot ().calls == warm.calls);
+  }
+
+  MOPPE_TEST (a_pile_of_fires_and_the_beacon_smoke_reuse_one_recorder) {
+    test::RecordingRenderer renderer;
+    const auto paint = [&] {
+      draw_beacon (renderer,
+                   position (Vec3 (70000, 13, 42000)),
+                   position (Vec3 (69920, 10, 42000)),
+                   1.f * proportion[one],
+                   .45f * proportion[one],
+                   3.14f * u::s);
+    };
+    paint ();
+    const auto warm = nxtrt::alloc_trace::snapshot ();
+    for (int i = 0; i < 10; ++i)
+      paint ();
     MOPPE_CHECK (nxtrt::alloc_trace::snapshot ().calls == warm.calls);
   }
 

@@ -139,11 +139,22 @@ namespace moppe::game {
                static_cast<std::uint64_t> (owner_slot - 1) * 0x100ULL;
       }
 
-      std::uint64_t flame_motion_base (std::uint32_t owner_slot) {
-        if (owner_slot == 0)
-          return 0x1000ULL;
-        return 0x3000ULL +
-               static_cast<std::uint64_t> (owner_slot - 1) * 0x100ULL;
+      // Stream history is per player as well as per effect. The
+      // previous frame of a remote beacon must never become the
+      // previous vertices of a local jet or another driver's lights.
+      enum class Effect : std::uint8_t {
+        jets,
+        fire_truck,
+        harvester,
+        rally,
+        police,
+        cannon,
+        bucket
+      };
+
+      constexpr std::uint64_t stream (std::uint32_t slot, Effect effect) {
+        return 0x10000000000ULL | (std::uint64_t (slot) << 8) |
+               std::uint8_t (effect);
       }
     }
   }
@@ -402,26 +413,31 @@ namespace moppe::game {
   void draw_player_glows (render::Renderer& r,
                           const FrameView& frame,
                           const PlayerGlowState& player) {
+    using player_drawing::Effect;
+    const auto motion = [&] (Effect effect) {
+      return player_drawing::stream (player.owner_slot, effect);
+    };
     if (player.fleet) {
       if (player.show_bike_flames) {
-        render_vehicle_flames (
-          r,
-          player.fleet->bike,
-          frame.camera.position,
-          frame.environment.time,
-          player_drawing::flame_motion_base (player.owner_slot));
+        render_vehicle_flames (r,
+                               player.fleet->bike,
+                               frame.camera.position,
+                               frame.environment.time,
+                               motion (Effect::jets));
       }
       if (player.equip) {
         render_fire_truck_beacons (r,
                                    player.fleet->fire_truck,
                                    player.equip->fire_truck,
                                    frame.camera.position,
-                                   frame.environment.time);
+                                   frame.environment.time,
+                                   motion (Effect::fire_truck));
         render_harvester_beacons (r,
                                   player.fleet->harvester,
                                   player.equip->harvester,
                                   frame.camera.position,
-                                  frame.environment.time);
+                                  frame.environment.time,
+                                  motion (Effect::harvester));
         // The switch remembers its setting while parked. Like the
         // headlight beams, the rally pods need a driver in this car.
         if (player.driven == Machine::rally_car)
@@ -429,12 +445,14 @@ namespace moppe::game {
                                    player.fleet->rally_car,
                                    player.equip->rally_car,
                                    frame.camera.position,
-                                   frame.environment.time);
+                                   frame.environment.time,
+                                   motion (Effect::rally));
         render_police_car_lights (r,
                                   player.fleet->police_car,
                                   player.equip->police_car,
                                   frame.camera.position,
-                                  frame.environment.time);
+                                  frame.environment.time,
+                                  motion (Effect::police));
         render_garbage_truck_beacons (r,
                                       player.fleet->garbage_truck,
                                       player.equip->garbage_truck,
@@ -471,13 +489,15 @@ namespace moppe::game {
       player.water_cannon->draw (r,
                                  frame.camera.position,
                                  frame.lighting.daylight,
-                                 frame.environment.time);
+                                 frame.environment.time,
+                                 motion (Effect::cannon));
     }
     if (player.heli_bucket) {
       player.heli_bucket->draw_water (r,
                                       frame.camera.position,
                                       frame.lighting.daylight,
-                                      frame.environment.time);
+                                      frame.environment.time,
+                                      motion (Effect::bucket));
     }
     if (player.hearth_laid && player.fire_burn > .01f * proportion[one]) {
       draw_vapour (r,

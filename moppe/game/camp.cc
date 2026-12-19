@@ -2520,25 +2520,14 @@ namespace moppe::game {
     const auto up_by = [] (meters_t height) {
       return shift (along (world_up, height));
     };
-    const render::Texture* disc = soft_disc_texture (renderer);
-    static render::DrawList dl;
-    dl.clear (hearth);
+    SpriteBatch batch (renderer, SpriteBatch::Kind::glow, hearth);
+    auto& dl = batch.list ();
     // At 70 km even a spark's half-width can vanish if we add it to a
     // world position. Build the whole fire in hearth coordinates.
     dl.translate (hearth);
     dl.scale (size);
     const auto eye =
       position_t {} + shift ((camera - hearth) / size.numerical_value_in (one));
-    render::DrawState glow;
-    glow.blend = true;
-    glow.additive = true;
-    glow.depth_write = false;
-    glow.cull = false;
-    dl.state (glow);
-    dl.lit (false);
-    dl.fogged (true);
-    dl.set_texture (disc);
-    dl.begin (render::Prim::Quads);
 
     // The distant halo is two camera-facing discs. When the lens is
     // inside the halo these planes would slice through the pan and the
@@ -2563,9 +2552,7 @@ namespace moppe::game {
                   DisplayColor (1.0f, 0.40f, 0.12f),
                   0.024f * air);
 
-    dl.end ();
-    dl.set_texture (flame_texture (renderer));
-    dl.begin (render::Prim::Quads);
+    batch.next (SpriteBatch::Kind::flame);
     const auto to_eye = position_value (eye);
     const auto side =
       std::hypot (to_eye[0], to_eye[2]) > .002f
@@ -2632,9 +2619,7 @@ namespace moppe::game {
         bottom = top;
       }
     }
-    dl.end ();
-    dl.set_texture (disc);
-    dl.begin (render::Prim::Quads);
+    batch.next (SpriteBatch::Kind::glow);
     // Specks breaking away from the embers, swept off in the same
     // prevailing breeze as the smoke. Stagger lifetimes and launch speeds.
     for (int i = 0; near && i < 23; ++i) {
@@ -2689,10 +2674,9 @@ namespace moppe::game {
                     0.085f * u::m,
                     DisplayColor (1.0f, 0.94f, 0.78f),
                     (0.54f - 0.18f * i) * burn);
-    dl.end ();
-    dl.set_texture (nullptr);
-    dl.state (render::DrawState ());
-    renderer.draw_list (dl, 0x3000);
+    // A beacon can light several fires and each player can have one.
+    // These changing quads have no shared previous vertex stream.
+    batch.draw ();
   }
 
   void draw_beacon (render::Renderer& renderer,
@@ -2721,22 +2705,13 @@ namespace moppe::game {
                    time + 1.7f * u::s * i);
       }
     }
-    const render::Texture* disc = soft_disc_texture (renderer);
-    static render::DrawList dl;
-    dl.clear ();
-    dl.lit (false);
+    SpriteBatch batch (renderer, SpriteBatch::Kind::smoke);
+    auto& dl = batch.list ();
     // Far off it would be lost in the haze; it is what is looked for.
     dl.fogged (false);
-    dl.set_texture (disc);
 
     // The smoke: puffs rising up a column that widens and leans off with
     // the wind, each climbing it and fading as it goes.
-    render::DrawState smoke;
-    smoke.blend = true;
-    smoke.depth_write = false;
-    smoke.cull = false;
-    dl.state (smoke);
-    dl.begin (render::Prim::Quads);
     const direction_t wind =
       unit_direction (normalized (Vec3 (0.35f, 0.0f, 0.12f)));
     const proportion_t shade = 0.08f * proportion[one] + 0.5f * daylight;
@@ -2773,19 +2748,12 @@ namespace moppe::game {
                                   (shade * 0.94f).numerical_value_in (one)),
                     alpha);
     }
-    dl.end ();
 
     // The glow: warm light over the flames, grown with distance so that
     // it stays some pixels across from the next summit, and brightest in
     // the dark.
     if (far > 40.0f * u::m) {
-      render::DrawState glow;
-      glow.blend = true;
-      glow.additive = true;
-      glow.depth_write = false;
-      glow.cull = false;
-      dl.state (glow);
-      dl.begin (render::Prim::Quads);
+      batch.next (SpriteBatch::Kind::glow);
       const proportion_t flicker = (0.85f + 0.15f * std::sin (clock * 7.3f) *
                                               std::sin (clock * 3.1f + 0.7f)) *
                                    proportion[one];
@@ -2808,10 +2776,7 @@ namespace moppe::game {
                     size * 4.0f,
                     DisplayColor (1.0f, 0.38f, 0.10f),
                     as_share (burn * flicker * dark * grow * 0.18f));
-      dl.end ();
     }
-    dl.set_texture (nullptr);
-    dl.state (render::DrawState ());
-    renderer.draw_list (dl, 0x3100);
+    batch.draw ();
   }
 }

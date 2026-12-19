@@ -82,7 +82,8 @@ namespace moppe::game {
                                  const CarPose& pose,
                                  const PoliceCarEquip& equip,
                                  const position_t& camera,
-                                 seconds_t time) {
+                                 seconds_t time,
+                                 std::uint64_t motion_id) {
     using namespace police_car_parts;
     using namespace mesh_primitives;
     namespace m = police_car_model;
@@ -114,6 +115,6 @@ namespace moppe::game {
       emit_halo (dl, camera, at (dome.lamp), 1.5f * u::m, blue, 0.32f * lit);
     }
 
-    batch.draw (0x3130);
+    batch.draw (motion_id);
   }
 }

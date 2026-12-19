@@ -19,7 +19,8 @@ namespace moppe::game {
                                  const CarPose& pose,
                                  const PoliceCarEquip& equip,
                                  const position_t& camera,
-                                 seconds_t time);
+                                 seconds_t time,
+                                 std::uint64_t motion_id = 0);
 }
 
 #endif

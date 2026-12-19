@@ -21,7 +21,7 @@ namespace moppe {
     // Submission consumes the loan. Unwinding drops unfinished geometry.
     class SpriteBatch {
     public:
-      enum class Kind { glow, smoke, pane, flake };
+      enum class Kind { glow, smoke, pane, flake, flame };
       explicit SpriteBatch (render::Renderer& renderer,
                             Kind kind = Kind::glow,
                             position_t origin = {});
@@ -30,6 +30,9 @@ namespace moppe {
       SpriteBatch& operator= (const SpriteBatch&) = delete;
 
       render::DrawList& list () &;
+      // Start another run without losing the batch's transform,
+      // accumulated vertices or fog override.
+      void next (Kind);
       void draw (std::uint64_t motion = 0);
 
     private:

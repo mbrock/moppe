@@ -489,7 +489,8 @@ namespace moppe::game {
                                  const CarPose& pose,
                                  const HarvesterEquip& equip,
                                  const position_t& camera,
-                                 seconds_t time) {
+                                 seconds_t time,
+                                 std::uint64_t motion_id) {
     using namespace harvester_parts;
     namespace m = harvester_model;
     if (!equip.lights_on)
@@ -502,19 +503,8 @@ namespace moppe::game {
       return (0.22f + 0.78f * scalar_value (sweep * sweep)) * proportion[one];
     };
 
-    const render::Texture* disc = soft_disc_texture (renderer);
-    static render::DrawList dl;
-    dl.clear ();
-    render::DrawState glow;
-    glow.blend = true;
-    glow.additive = true;
-    glow.depth_write = false;
-    glow.cull = false;
-    dl.state (glow);
-    dl.lit (false);
-    dl.fogged (true);
-    dl.set_texture (disc);
-    dl.begin (render::Prim::Quads);
+    SpriteBatch batch (renderer, SpriteBatch::Kind::glow);
+    auto& dl = batch.list ();
 
     const Mat4 frame = machine_frame (pose);
     const auto draw_amber = [&] (displacement_t local_pt, proportion_t k) {
@@ -551,9 +541,6 @@ namespace moppe::game {
                  0.16f * proportion[one]);
     }
 
-    dl.end ();
-    dl.set_texture (nullptr);
-    dl.state (render::DrawState ());
-    renderer.draw_list (dl, 0x3110);
+    batch.draw (motion_id);
   }
 }

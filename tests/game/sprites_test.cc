@@ -1,5 +1,7 @@
+#include <moppe/game/camp.hh>
 #include <moppe/game/dust.hh>
 #include <moppe/game/effects_render.hh>
+#include <moppe/game/player_render.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/game/stars.hh>
 #include <moppe/render/draw.hh>
@@ -7,6 +9,7 @@
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
@@ -122,6 +125,78 @@ namespace moppe::game {
       MOPPE_CHECK (v.px == original[i].px && v.py == original[i].py &&
                    v.pz == original[i].pz && v.color.a == original[i].color.a);
     }
+  }
+
+  MOPPE_TEST (beacon_fires_and_players_never_share_light_history) {
+    struct Lights : test::RecordingRenderer {
+      std::vector<std::uint64_t> ids;
+      int textures = 0, fires = 0, beacons = 0;
+
+      render::TexturePtr create_texture (const render::TextureDesc&,
+                                         const void*) override {
+        ++textures;
+        return std::make_shared<render::Texture> ();
+      }
+      void draw_list (const render::DrawList& dl, std::uint64_t id) override {
+        if (id) {
+          MOPPE_CHECK (std::ranges::find (ids, id) == ids.end ());
+          ids.push_back (id);
+        }
+        const auto& runs = dl.runs ();
+        if (runs.size () == 3 && runs[0].state.additive &&
+            runs[0].texture != runs[1].texture) {
+          MOPPE_CHECK (id == 0 && runs[0].texture == runs[2].texture);
+          MOPPE_CHECK (runs[1].state.additive && runs[2].state.additive);
+          ++fires;
+        }
+        if (runs.size () == 2 && !runs[0].state.additive &&
+            runs[1].state.additive) {
+          MOPPE_CHECK (id == 0 && runs[0].texture == runs[1].texture);
+          MOPPE_CHECK (!(dl.vertices ().front ().fogged & 1));
+          MOPPE_CHECK (!(dl.vertices ().back ().fogged & 1));
+          ++beacons;
+        }
+      }
+    } renderer;
+    const auto full = 1.f * proportion[one];
+    FrameView frame {};
+    frame.camera.position = position (Vec3 (0, 3, 10));
+    frame.environment.time = 1.5f * u::s;
+    frame.lighting.daylight = full;
+    FleetEquip equip;
+    equip.fire_truck.lights_on = true;
+    equip.police_car.beacons = true;
+    equip.harvester.lights_on = true;
+    equip.rally_car.lights_on = true;
+    const auto paint = [&] {
+      for (std::uint32_t slot : { 0u, 1u, 2u }) {
+        draw_player_glows (renderer,
+                           frame,
+                           { .owner_slot = slot,
+                             .driven = Machine::rally_car,
+                             .fleet = &frame.actors.fleet,
+                             .equip = &equip,
+                             .hearth_laid = true,
+                             .hearth = position (Vec3 (4.f * slot, 0, 0)),
+                             .fire_burn = full });
+      }
+      draw_beacon (renderer,
+                   position (Vec3 (0, 0, 100)),
+                   frame.camera.position,
+                   full,
+                   full,
+                   frame.environment.time);
+    };
+    paint ();
+    MOPPE_CHECK (renderer.ids.size () == 12);
+    MOPPE_CHECK (renderer.fires >= 3 && renderer.beacons == 1);
+    auto previous = renderer.ids;
+    const int textures = renderer.textures;
+    renderer.ids.clear ();
+    frame.environment.time += .02f * u::s;
+    paint ();
+    MOPPE_CHECK (renderer.ids == previous && renderer.textures == textures);
+    MOPPE_CHECK (renderer.beacons == 2);
   }
 
   MOPPE_TEST (sprite_loans_are_exclusive_to_their_renderer_and_end_at_draw) {

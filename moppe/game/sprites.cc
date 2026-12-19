@@ -124,6 +124,37 @@ namespace moppe {
       }
     };
 
+    namespace {
+      void begin_sprites (render::DrawList& dl,
+                          render::Renderer& renderer,
+                          SpriteBatch::Kind kind) {
+        using Kind = SpriteBatch::Kind;
+        const auto texture = [&] () -> const render::Texture* {
+          switch (kind) {
+          case Kind::pane:
+            return nullptr;
+          case Kind::flake:
+            return flake_texture (renderer);
+          case Kind::flame:
+            return flame_texture (renderer);
+          case Kind::glow:
+          case Kind::smoke:
+            return soft_disc_texture (renderer);
+          }
+          throw std::invalid_argument ("unknown sprite kind");
+        };
+        render::DrawState state;
+        state.blend = true;
+        state.additive =
+          kind == Kind::glow || kind == Kind::pane || kind == Kind::flame;
+        state.depth_write = state.cull = false;
+        dl.state (state);
+        dl.lit (false);
+        dl.set_texture (texture ());
+        dl.begin (render::Prim::Quads);
+      }
+    }
+
     SpriteBatch::SpriteBatch (render::Renderer& renderer,
                               Kind kind,
                               position_t origin)
@@ -133,22 +164,16 @@ namespace moppe {
         &key, [] (auto&) { return Recorder {}; });
       if (pen.busy)
         throw std::logic_error ("overlapping sprite batches");
-      const auto* texture = kind == Kind::pane ? nullptr
-                            : kind == Kind::flake
-                              ? flake_texture (renderer)
-                              : soft_disc_texture (renderer);
-      auto& dl = pen.list;
-      dl.clear (origin);
-      render::DrawState state;
-      state.blend = true;
-      state.additive = kind == Kind::glow || kind == Kind::pane;
-      state.depth_write = state.cull = false;
-      dl.state (state);
-      dl.lit (false);
-      dl.set_texture (texture);
-      dl.begin (render::Prim::Quads);
+      pen.list.clear (origin);
+      begin_sprites (pen.list, renderer, kind);
       m_recorder = &pen;
       pen.busy = true;
+    }
+
+    void SpriteBatch::next (Kind kind) {
+      auto& dl = list ();
+      dl.end ();
+      begin_sprites (dl, m_renderer, kind);
     }
 
     SpriteBatch::~SpriteBatch () {
