@@ -2,6 +2,7 @@
 #include <moppe/game/map_grid.hh>
 #include <moppe/game/map_sheet.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/render/label_layout.hh>
 #include <moppe/render/panels.hh>
 #include <moppe/render/renderer.hh>
 #include <moppe/spatial/geometry.hh>
@@ -318,46 +319,6 @@ namespace moppe::game {
         return 6;
       }
     }
-
-    // Keep an unbroken rim of paper around every word. Occupancy uses
-    // display points including the halo, independent of the scene scale.
-    struct Lettering {
-      Box bounds;
-      std::vector<Box> occupied;
-
-      bool contains (const Box& box) const {
-        return bounds.contains (box);
-      }
-
-      bool clear (const Box& box) const {
-        return contains (box) &&
-               std::ranges::none_of (
-                 occupied, [&] (const Box& b) { return box.overlaps (b); });
-      }
-
-      // Try the same eight short offsets in a fixed order on every
-      // sheet. A name without a clear seat stays available on hover.
-      // Never send a word across a valley on a long leader line.
-      std::optional<Box> beside (
-        points_t x, points_t y, points_t radius, points_t w, points_t h) const {
-        for (const auto& [dx, dy] :
-             std::array<std::pair<int, int>, 8> { { { 1, 0 },
-                                                    { -1, 0 },
-                                                    { 1, -1 },
-                                                    { -1, -1 },
-                                                    { 1, 1 },
-                                                    { -1, 1 },
-                                                    { 0, -1 },
-                                                    { 0, 1 } } }) {
-          const auto l = x - .5f * w + dx * (radius + .5f * w);
-          const auto t = y - .5f * h + dy * (radius + .5f * h);
-          const Box candidate { l, t, l + w, t + h };
-          if (clear (candidate))
-            return candidate;
-        }
-        return {};
-      }
-    };
 
     // Strength follows the feature. Fleet and service notes use the
     // regular face, settlements and named landmarks the road-sign face.
@@ -1763,10 +1724,10 @@ namespace moppe::game {
     const auto em =
       std::clamp (.92f * u::pt + .0002f * side, .94f * u::pt, 1.18f * u::pt);
     constexpr auto inset = 4.f * u::pt;
-    Lettering sheet { .bounds = { map_x + inset,
-                                  map_y + inset,
-                                  map_x + side - inset,
-                                  map_y + side - inset } };
+    render::LabelLayout sheet { .bounds = { map_x + inset,
+                                            map_y + inset,
+                                            map_x + side - inset,
+                                            map_y + side - inset } };
     struct Feature {
       points_t x, y, radius;
       scale_factor_t scale;

@@ -250,34 +250,6 @@ namespace moppe::garden {
     auto tag = [&] (float x, float y, std::string_view item) {
       p.label (x, y, item, 11.6f, sage, true, TextAlign::Left, .085f);
     };
-    std::vector<ScreenRect> labels;
-    auto mark = [&] (plan_position_t at,
-                     std::string_view title,
-                     DisplayColor color,
-                     float height,
-                     float dx) {
-      auto q = frame.screen (s.on_ground (at, height * u::m));
-      if (!q)
-        return;
-      auto x = q->x () / scale, y = q->z () / scale;
-      if (x < 251 || x > w - 206 || y < 102 || y > h - 129)
-        return;
-      float wid = m_font->measure (title, TextStyle { .size = 13.4f }) + 19;
-      float start = dx >= 0 ? x + 7 : x - 7 - wid;
-      if (start < 244 || start + wid > w - 24)
-        return;
-      const ScreenRect box {
-        start * u::pt, (y - 11.5f) * u::pt, wid * u::pt, 23.f * u::pt
-      };
-      for (const auto& other : labels)
-        if (box.overlaps (other, 2.f * u::pt))
-          return;
-      labels.push_back (box);
-      p.dot (x, y, 4.8f, pine);
-      p.dot (x, y, 3.2f, color);
-      p.box (start, y - 11.5f, wid, 23, pine, 6, .86f);
-      p.label (start + 9, y + 4.3f, title, 13.4f, cream);
-    };
     if (view.mode == Mode::plan && view.visibility.proposed && !inspect.menu) {
       if (inspect.selection)
         selection_overlay (p, s, frame, plan, inspect);
@@ -298,74 +270,10 @@ namespace moppe::garden {
     }
     if (water && !walking)
       water_map (p, s, frame, person, w, h);
-    if (view.layer == Layer::hose && inspect.reach && !walking) {
-      for (unsigned tap = 0; tap < supply.taps ().size (); ++tap)
-        if (tap != supply.service.sink)
-          mark (moppe::plan (supply.taps ()[tap].spout),
-                name (tap_station (tap), supply.service),
-                sun,
-                1.1f,
-                1);
-      for (auto& bed : inspect.reach->beds) {
-        auto at = frame.screen (bed.soil);
-        if (!at)
-          continue;
-        auto x = at->x () / scale, y = at->z () / scale;
-        if (x < 260 || x > w - 24 || y < 90 || y > h - 120)
-          continue;
-        bool ok = bed.route && *bed.route <= supply.service.reach ();
-        p.dot (x, y, 7.2f, pine);
-        p.dot (x, y, 5.7f, !bed.route ? sage : ok ? mint : danger);
-        p.box (x - 3.2f, y - .8f, 6.4f, 1.6f, pine);
-        if (ok)
-          p.box (x - .8f, y - 3.2f, 1.6f, 6.4f, pine);
-      }
-    } else if (routes && inspect.source && !walking)
-      mark (*inspect.source,
-            name (view.departure.from, supply.service),
-            sun,
-            .24f,
-            -1);
     const auto* collector = inspect.collector (view, plan);
-    if (!inspect.preview && !inspect.arrangement && !inspect.selection &&
-        view.labels && !scan && !walking && !heat && !water && !routes &&
-        !inspect.ruling () && !collector) {
-      if (high) {
-        for (auto& m : s.landmarks)
-          mark (m.at, m.name, mint, 1, 1);
-        mark (s.parcel.gate (), s.name, sun, 1, 1);
-        if (!s.local_plot ()) {
-          mark (plan_position (31, -76), "Ivana kapi", mint, 2, 1);
-          mark (plan_position (-24, 45), "Kalna iela", cream, .4f, -1);
-        }
-      } else {
-        for (std::size_t i = 0; i < s.marks.size (); ++i) {
-          if (!s.local_plot () && (i == 4 || i == 5 || i == 10))
-            continue;
-          auto& m = s.marks[i];
-          mark (m.at,
-                m.name,
-                sun,
-                photo ? .2f : 1.2f,
-                x_of (m.at) < 1.f * u::m ? -1 : 1);
-        }
-      }
-    }
-    if (!inspect.preview && !inspect.arrangement && !inspect.selection &&
-        view.labels && view.visibility.proposed && !scan && !walking &&
-        !water && !routes && !inspect.ruling () && !collector)
-      for (auto& a : plan.items) {
-        if (view.mode == Mode::plan && inspect.selected &&
-            &plan.items[*inspect.selected] == &a)
-          continue;
-        mark (a.at,
-              a.label.empty ()
-                ? a.crop == Crop::soil ? name (a.kind) : name (a.crop)
-                : std::string_view (a.label),
-              mint,
-              meters_value (a.height + a.rise) + .13f,
-              1);
-      }
+    if (!walking && !water && !scan && !collector && !inspect.ruling () &&
+        !inspect.preview && !inspect.arrangement && !inspect.selection)
+      draw_names (p, m_labels, s, frame, view, plan, inspect, supply, w, h);
 
     if (walking) {
       const auto extra = plumbed || view.editing_site ? 0.f : 81.f;

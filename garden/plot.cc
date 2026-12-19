@@ -95,7 +95,7 @@ namespace moppe::garden {
       if (!(row.input >> key) || key.starts_with ('#'))
         continue;
       if (key != "corner" && key != "tree" && key != "mark" &&
-          key != "building" && !seen.insert (key).second)
+          key != "landmark" && key != "building" && !seen.insert (key).second)
         row.fail ("duplicate " + key);
       if (key == "id") {
         s.plot_id = row.text ();
@@ -131,6 +131,8 @@ namespace moppe::garden {
         s.rear = row.point ();
       else if (key == "mark")
         s.marks.push_back ({ row.point (), row.text () });
+      else if (key == "landmark")
+        s.landmarks.push_back ({ row.point (), row.text () });
       else if (key == "tree") {
         Tree t;
         t.foot = at_height (row.point (), {});
@@ -159,7 +161,7 @@ namespace moppe::garden {
       if (row.input >> extra)
         row.fail ("unexpected value " + extra);
       if (corners.size () > 256 || s.trees.size () > 256 ||
-          houses.size () > 128 || s.marks.size () > 256)
+          houses.size () > 128 || s.marks.size () + s.landmarks.size () > 256)
         row.fail ("too many plot features");
     }
     if (file.bad ())
@@ -178,6 +180,8 @@ namespace moppe::garden {
       return s.on_ground (p);
     };
     for (const auto& mark : s.marks)
+      ground (mark.at);
+    for (const auto& mark : s.landmarks)
       ground (mark.at);
     for (auto& t : s.trees)
       t.foot = ground (plan (t.foot));

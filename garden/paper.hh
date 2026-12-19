@@ -141,6 +141,16 @@ namespace moppe::garden::panel {
     return p.bold.ellipsize (text, TextStyle { .size = size }, width * u::pt);
   }
 
+  void draw_names (Paper& p,
+                   LabelLayout& map,
+                   const Survey& s,
+                   const Frame& frame,
+                   const View& view,
+                   const Plan& plan,
+                   const Inspect& inspect,
+                   const game::Waterworks& supply,
+                   float w,
+                   float h);
   void water_map (Paper&,
                   const Survey&,
                   const Frame&,

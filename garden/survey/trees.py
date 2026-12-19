@@ -212,6 +212,10 @@ def meta(site):
     with (site.out / 'path.txt').open('w') as f:
         for point in site.config.get('path', []):
             print(*point, file=f)
+    if 'district_labels' in site.config:
+        with (site.out / 'district.txt').open('w') as f:
+            for item in site.config['district_labels']:
+                print(*item, file=f)
     with (site.out / 'features.txt').open('w') as f:
         for item in site.config['features']:
             print(*item, file=f)

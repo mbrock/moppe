@@ -2,6 +2,7 @@
 
 #include "view.hh"
 
+#include <moppe/render/label_layout.hh>
 #include <moppe/render/screen.hh>
 #include <moppe/render/text.hh>
 
@@ -183,6 +184,7 @@ namespace moppe::garden {
     render::DrawList m_ink;
     render::TextList m_text;
     std::vector<Button> m_buttons;
+    render::LabelLayout m_labels;
     // reset() clears site data between projects. Neither the clock nor
     // changing the camera changes the day's 96 solar directions.
     std::optional<SunDay> m_day;

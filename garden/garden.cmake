@@ -47,7 +47,7 @@ add_executable(moppe-garden EXCLUDE_FROM_ALL
   garden/main.cc garden/studio.cc garden/library.cc garden/welcome.cc
   garden/outline_panel.cc garden/sketch.cc
   garden/garden.cc garden/commands.cc garden/controls.cc
-  garden/panel.cc garden/item_panel.cc garden/water_panel.cc
+  garden/panel.cc garden/feature_labels.cc garden/item_panel.cc garden/water_panel.cc
   garden/route_panel.cc
   garden/arrange_controls.cc garden/arrange_panel.cc
   garden/select_controls.cc garden/selection_panel.cc

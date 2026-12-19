@@ -185,6 +185,15 @@ namespace moppe::garden {
       rows (dir / "path.txt",
             [&] (std::istream& row) { s.path.push_back (point_from (row)); });
     s.landmarks = marks_from (dir / "landmarks.txt");
+    // Early survey packs left these two neighbourhood labels to the
+    // viewer. New packs provide them with the rest of the geography.
+    if (fs::exists (dir / "district.txt")) {
+      for (auto& label : marks_from (dir / "district.txt"))
+        s.landmarks.push_back (std::move (label));
+    } else {
+      s.landmarks.push_back ({ plan_position (31, -76), "Ivana kapi" });
+      s.landmarks.push_back ({ plan_position (-24, 45), "Kalna iela" });
+    }
     auto wall_from = [&] (std::istream& row) {
       Segment wall { point_from (row), point_from (row) };
       s.walls.push_back (wall);

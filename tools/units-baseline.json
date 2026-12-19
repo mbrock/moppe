@@ -51,16 +51,16 @@
     },
     "Garden planner": {
       "share": 61.0,
-      "files": 113,
+      "files": 114,
       "typed": 797,
       "raw_float": 449,
       "raw_vector": 60,
-      "escapes": 462
+      "escapes": 463
     },
     "HUD & map": {
       "share": 92.8,
       "files": 22,
-      "typed": 1978,
+      "typed": 1973,
       "raw_float": 147,
       "raw_vector": 6,
       "escapes": 661
@@ -99,8 +99,8 @@
     },
     "Renderer & render glue": {
       "share": 92.5,
-      "files": 129,
-      "typed": 4641,
+      "files": 130,
+      "typed": 4647,
       "raw_float": 256,
       "raw_vector": 119,
       "escapes": 2307
@@ -132,7 +132,7 @@
     "Tests": {
       "share": 68.1,
       "files": 174,
-      "typed": 2529,
+      "typed": 2530,
       "raw_float": 924,
       "raw_vector": 261,
       "escapes": 2513

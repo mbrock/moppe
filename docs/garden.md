@@ -219,7 +219,10 @@ can find again. Plans and CSV files report northing as minus Z.
   butt uses the nearest eave by default. Click the roof name to change it.
 - `tree X Z HEIGHT EAST_RADIUS NORTH_RADIUS TRUNK_RADIUS SPECIES` places
   a fixed tree. Use `spruce` for evergreen cover. `mark X Z NAME` adds a
-  label and a sun audit point. Names can contain spaces.
+  label and a sun audit point. Use `landmark X Z NAME` for nearby places
+  such as a road, a pond or the next field. These appear in the wider
+  district view (`4`). Names can contain spaces. The plan makes room for
+  named objects and crops first, then labels one of each unnamed tool.
 
 The local plot uses the same walker, proposal tools, named layouts,
 route study, sunlight, terrain sections and printing as the measured

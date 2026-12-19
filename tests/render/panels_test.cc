@@ -1,3 +1,4 @@
+#include <moppe/render/label_layout.hh>
 #include <moppe/render/panels.hh>
 
 #include <tests/test.hh>
@@ -12,6 +13,29 @@
 namespace moppe::render::ui {
   namespace {
     using u::pt;
+
+    MOPPE_TEST (labels_keep_symbols_and_words_inside_the_sheet) {
+      LabelLayout map;
+      map.reset ({ {}, {}, 200 * pt, 100 * pt });
+      auto label = [&] (points_t x, bool left = false) {
+        return map.beside (x, 50 * pt, 8 * pt, 45 * pt, 20 * pt, left);
+      };
+      auto right = label (100 * pt);
+      MOPPE_CHECK (right && right->left == 108 * pt);
+      auto left = label (100 * pt, true);
+      MOPPE_CHECK (left && left->right == 92 * pt);
+      MOPPE_CHECK (label (195 * pt)->right == 187 * pt);
+      map.occupied.push_back (*right);
+      MOPPE_CHECK (label (100 * pt)->left == left->left);
+      map.occupied.push_back (*left);
+      MOPPE_CHECK (!label (100 * pt));
+      auto above = map.beside (100 * pt, 50 * pt, 12 * pt, 45 * pt, 20 * pt);
+      MOPPE_CHECK (above && above->bottom == 38 * pt);
+      MOPPE_CHECK (!map.clear (*right));
+      map.reset ({ {}, {}, 40 * pt, 100 * pt });
+      MOPPE_CHECK (!label (20 * pt));
+      MOPPE_CHECK (map.occupied.empty ());
+    }
 
     // Sum absolute areas to catch repeated coverage of translucent edges.
     constexpr auto square_pt = pt * pt;

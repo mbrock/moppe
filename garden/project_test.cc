@@ -124,7 +124,8 @@ namespace moppe::garden {
            "location 55.900 24.7 riga\nnorth 11.00\nslope 1.75 -2.250\n"
            "corner 220 -60\ncorner 240 -60\ncorner 240 -35\ncorner 220 -35\n"
            "gate 232 -35\nopening 3.2\nfence 1.44\nstart 230 -41\n"
-           "tree 225 -51 7 3 3 0.1 apple\nmark 220 -42 West fence\n";
+           "tree 225 -51 7 3 3 0.1 apple\nmark 220 -42 West fence\n"
+           "landmark 205 -31 Orchard\nlandmark 236 -65 South lane\n";
       auto loaded = LocalProject::read (site);
       auto form = loaded.form ();
       MOPPE_CHECK (form.width == "20" && form.depth == "25");
@@ -148,7 +149,10 @@ namespace moppe::garden {
       auto reloaded = LocalProject::read (site);
       MOPPE_CHECK (reloaded.plot.contains ("# Keep this note."));
       MOPPE_CHECK (reloaded.plot.contains ("start 230 -41"));
+      MOPPE_CHECK (reloaded.site.marks.size () == 1);
       MOPPE_CHECK (reloaded.site.marks[0].name == "West fence");
+      MOPPE_CHECK (reloaded.site.landmarks.size () == 2);
+      MOPPE_CHECK (reloaded.site.landmarks[0].name == "Orchard");
       MOPPE_CHECK (reloaded.site.clock.fixed_offset == 10.f * si::hour);
       auto expand = reloaded.form ();
       expand.width = "35.5";
