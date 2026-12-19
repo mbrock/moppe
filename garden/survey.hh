@@ -56,6 +56,8 @@ namespace moppe::garden {
     static Grid read (const fs::path&);
     std::optional<meters_t> sample (plan_position_t) const;
     plan_position_t point (int x, int z) const;
+    direction_t plane_normal () const;
+    plan_position_t limit (plan_position_t, meters_t inset = {}) const;
   };
 
   using Triangle = std::array<Vec3, 3>;

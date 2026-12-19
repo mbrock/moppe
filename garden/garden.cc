@@ -412,6 +412,12 @@ namespace moppe::garden {
                    m_person.ground ().height (m_view.target) + 1.18f * u::m);
       auto ray = direction_of (frame.eye - origin);
       Hit wall = m_world.first (origin, ray, visible);
+      if (visible.proposed) {
+        const auto built = m_proposals.first (origin, ray, visible);
+        if (built.kind != Block::clear &&
+            (wall.kind == Block::clear || built.distance < wall.distance))
+          wall = built;
+      }
       if (wall.kind != Block::clear && wall.kind != Block::night &&
           wall.distance < (frame.eye - origin).magnitude () + .13f * u::m) {
         // Don't snap the camera to the upper door frame as we pass.

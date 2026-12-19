@@ -15,12 +15,8 @@ namespace moppe::garden {
     auto vertex = [&] (int x, int z) {
       return at_height (g.point (x, z), g.samples[z * g.width + x] * m);
     };
-    const auto a = vertex (0, 0);
-    const auto normal =
-      normalized (cross (displacement_value (vertex (0, 1) - a),
-                         displacement_value (vertex (1, 0) - a)));
     DrawList dl;
-    dl.normal (normal);
+    dl.normal (direction_value (g.plane_normal ()));
     dl.begin (Prim::Triangles);
     auto point = [&] (int i, int j) {
       const auto v = vertex (i, j);

@@ -991,6 +991,38 @@ gate 212 210
 start 212 206
 )";
 
+    MOPPE_TEST (local_plot_pick_from_beyond_the_ground) {
+      auto s = NewPlot { .width = "200",
+                         .depth = "200",
+                         .slope_x = "25",
+                         .slope_z = "25" }
+                 .preview ();
+      const auto target = s.on_ground (plan_position (100, 100));
+      // A low camera beneath the height of the uphill target.
+      auto eye = at_height (plan_position (-200, 100), -20.f * m);
+      const auto ray = direction_of (target - eye);
+      const auto hit = s.pick (eye, ray);
+      MOPPE_CHECK (hit.has_value ());
+      MOPPE_CHECK (length (plan (*hit) - plan (target)) < .002f * m);
+      MOPPE_CHECK (!s.pick (eye, -ray));
+      MOPPE_CHECK (!s.pick (eye, unit_direction (Vec3 (0, -1, 0))));
+      MOPPE_CHECK (!s.pick (target, s.ground.front ().plane_normal ()));
+    }
+
+    MOPPE_TEST (local_plot_walk_out_of_the_gate_stops_before_the_last_sample) {
+      auto s = NewPlot { .slope_x = "20" }.preview ();
+      Gardener g (s);
+      g.load (s.spawn (), 180.f * u::deg, {});
+      for (int i = 0; i < 30 * 30; ++i)
+        g.advance ((1.f / 30) * u::s,
+                   { .heading = 180.f * u::deg, .forward = 1, .run = true });
+      const auto& grid = s.ground.back ();
+      const auto end = grid.point (grid.width - 1, grid.height - 1);
+      const auto gap = z_of (end) - z_of (plan (g.feet ()));
+      MOPPE_CHECK (gap > 1.f * m && gap < 2.f * m);
+      MOPPE_CHECK (!g.walk (end));
+    }
+
     MOPPE_TEST (local_plot_is_shared_by_walking_placement_and_light) {
       ScratchLayouts root;
       std::ofstream (root.directory / "plot.txt")

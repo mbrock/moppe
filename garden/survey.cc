@@ -99,7 +99,9 @@ namespace moppe::garden {
     g.first = plan_position (x, z);
     g.spacing = f.take<float> () * u::m;
     if (g.width < 2 || g.height < 2 || g.width > 65536 || g.height > 65536 ||
-        !(g.spacing > 0.f * u::m))
+        !(g.spacing > 0.f * u::m) || !std::isfinite (x + z) ||
+        !std::isfinite (meters_value (g.spacing) *
+                        std::max (g.width, g.height)))
       throw std::runtime_error ("Invalid ground dimensions");
     auto n = static_cast<std::size_t> (g.width) * g.height;
     f.require (20 + 4 * n);
@@ -113,6 +115,25 @@ namespace moppe::garden {
 
   plan_position_t Grid::point (int x, int z) const {
     return first + plan_displacement (spacing * x, spacing * z);
+  }
+
+  // For a planar plot, taking differences over the full span avoids
+  // magnifying the rounding of individual height samples on a steep site.
+  direction_t Grid::plane_normal () const {
+    const auto east = (samples.front () - samples[width - 1]) / (width - 1);
+    const auto south =
+      (samples.front () - samples[width * (height - 1)]) / (height - 1);
+    return direction_of (displacement (east * u::m, spacing, south * u::m));
+  }
+
+  plan_position_t Grid::limit (plan_position_t p, meters_t inset) const {
+    const auto last = point (width - 1, height - 1);
+    auto clip = [inset] (meters_t v, meters_t a, meters_t b) {
+      auto edge = std::min (inset, (b - a) / 2);
+      return std::clamp (v, a + edge, b - edge);
+    };
+    return plan_position (clip (x_of (p), x_of (first), x_of (last)),
+                          clip (z_of (p), z_of (first), z_of (last)));
   }
 
   std::optional<meters_t> Grid::sample (plan_position_t at) const {
@@ -240,6 +261,23 @@ namespace moppe::garden {
 
   std::optional<position_t> Survey::pick (position_t eye,
                                           direction_t ray) const {
+    // A zoomed-out orbit can put the eye beyond the sampled patch.
+    // Intersect a plot's plane before checking its finite extent.
+    if (local_plot ()) {
+      const auto& g = ground.front ();
+      const auto n = g.plane_normal ();
+      const auto rate = dot (n, ray).numerical_value_in (one);
+      if (rate >= -1e-6f)
+        return {};
+      const auto start = at_height (g.first, g.samples.front () * u::m);
+      const auto t = quantity_cast<isq::length> (dot (n, start - eye)) / rate;
+      if (t < meters_t {} || t > 9000.f * u::m)
+        return {};
+      const auto p = plan (moved (eye, along (ray, t)));
+      if (auto h = g.sample (p))
+        return at_height (p, *h);
+      return {};
+    }
     // Decrease the step near the ground, then bisect the first crossing.
     meters_t lo {}, hi {};
     if (direction_value (ray)[1] > .2f)

@@ -22,7 +22,8 @@ namespace moppe::garden {
     }
 
     meters_t floor (const Survey& site, plan_position_t p) {
-      auto ground = site.level (p);
+      // Ground probes and a route search can straddle the last sample.
+      auto ground = site.level (site.ground.back ().limit (p));
       if (!site.yard.water.installed ())
         return ground;
       auto room = yard::room (site.yard, yard::store);
@@ -120,16 +121,32 @@ namespace moppe::garden {
           length (b - a) < .01f * m)
         return;
       const auto along = direction_of (at_height (b, {}) - at_height (a, {}));
+      const auto change = m_site.local_plot ()
+                            ? abs (m_site.level (b) - m_site.level (a))
+                            : meters_t {};
       walls.push_back (box (m_site.on_ground (centre, 1.f * m),
                             along,
                             length (b - a),
-                            3.2f * m,
+                            3.2f * m + change,
                             .056f * m));
     };
     for (const auto& wall : m_site.walls)
       fence (wall.a, wall.b);
     for (auto edge : m_site.parcel.boundary ())
       fence (edge.a, edge.b);
+    if (m_site.local_plot ()) {
+      // The gate leads out onto the surrounding land. Stop the capsule a
+      // metre before the model ends so the mover always has ground.
+      const auto& grid = m_site.ground.back ();
+      const auto a = grid.limit (grid.first, 1.f * m);
+      const auto b =
+        grid.limit (grid.point (grid.width - 1, grid.height - 1), 1.f * m);
+      for (auto v : { plan_position (x_of (a), z_of (b)),
+                      plan_position (x_of (b), z_of (a)) }) {
+        fence (a, v);
+        fence (v, b);
+      }
+    }
     m_obstacles.append_boxes (walls);
     if (m_site.yard.water.installed ()) {
       m_yard.doors[game::yard::tunnel] = { .open = true,
@@ -189,7 +206,7 @@ namespace moppe::garden {
   bool Gardener::free_at (plan_position_t p) const {
     if ((!m_site.local_plot () &&
          length (p - m_site.parcel.gate ()) > 110.f * m) ||
-        !m_site.ground.back ().sample (p))
+        m_site.ground.back ().limit (p, 1.f * m + clearance) != p)
       return false;
     // A mover sweep intentionally ignores initial overlaps. A picked
     // destination can be inside a solid, so reject it geometrically.
@@ -199,6 +216,8 @@ namespace moppe::garden {
   }
 
   bool Gardener::clear (position_t a, position_t b, meters_t radius) const {
+    if (m_site.ground.back ().limit (plan (b), 1.f * m) != plan (b))
+      return false;
     const auto run = length (plan (a) - plan (b));
     if (abs (y_of (a) - y_of (b)) > .38f * m + run * .75f)
       return false;
@@ -322,7 +341,7 @@ namespace moppe::garden {
       // Share the incremental search budget with rendering.
       for (int i = 0; i < 5; ++i) {
         auto path = m_search.advance (
-          [&] (auto p) { return m_site.on_ground (p); },
+          [&] (auto p) { return at_height (p, m_ground.height (p)); },
           [&] (auto a, auto b, auto r) { return clear (a, b, r); });
         if (path) {
           m_route = std::move (*path);
