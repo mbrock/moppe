@@ -1,3 +1,4 @@
+#include <moppe/game/dust.hh>
 #include <moppe/game/effects_render.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/game/stars.hh>
@@ -9,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
+#include <vector>
 
 namespace moppe::game {
   MOPPE_TEST (pickup_meshes_belong_to_their_renderer_across_replays) {
@@ -41,6 +43,85 @@ namespace moppe::game {
     MOPPE_CHECK (first.baked_vertex_counts.size () == 2);
     MOPPE_CHECK (first.meshes_drawn == 22);
     MOPPE_CHECK (stars.stars ()[2].respawn == seconds_t {});
+  }
+
+  MOPPE_TEST (dust_draws_the_same_plume_across_a_seam_and_a_rewind) {
+    struct Display : test::RecordingRenderer {
+      std::vector<render::DrawList::Run> runs;
+      std::vector<render::Vertex> vertices;
+      int textures = 0;
+      render::TexturePtr create_texture (const render::TextureDesc&,
+                                         const void*) override {
+        ++textures;
+        return std::make_shared<render::Texture> ();
+      }
+      void draw_list (const render::DrawList& dl, std::uint64_t) override {
+        MOPPE_CHECK (dl.runs ().size () == 1);
+        runs.push_back (dl.runs ().front ());
+        vertices.insert (
+          vertices.end (), dl.vertices ().begin (), dl.vertices ().end ());
+      }
+    } display;
+    Dust dust;
+    render::DrawList scratch;
+    FrameEnv frame {};
+    frame.camera_pos = position (Vec3 (99, 2, 0));
+    frame.cam_forward = unit_direction (Vec3 (0, 0, 1));
+    frame.cam_right = unit_direction (Vec3 (1, 0, 0));
+    frame.cam_up = frame.sun_dir = unit_direction (Vec3 (0, 1, 0));
+    const auto period = plan_extent (100.f * u::m, 100.f * u::m);
+    const auto draw = [&] {
+      draw_dust (display, scratch, dust, frame, period);
+    };
+    const auto emit = [&] (meters_t z, Dust::Style style) {
+      style.spread = magnitude_t {};
+      dust.emit (at_height (plan_position (1.f * u::m, z), 2.f * u::m),
+                 {},
+                 2,
+                 DisplayColor (1.f, .75f, .5f),
+                 style);
+    };
+    emit (-10.f * u::m, {});
+    emit (.07f * u::m, {});
+    dust.update (.13f * u::s);
+    draw ();
+    MOPPE_CHECK (display.runs.empty ());
+    emit (10.f * u::m, {});
+    emit (10.f * u::m, {});
+    emit (10.f * u::m, { .additive = true });
+    emit (10.f * u::m, { .flake = true });
+    emit (10.f * u::m, { .powder = true });
+    dust.update (.15f * u::s);
+    const auto saved = dust.state ();
+    draw ();
+    const auto& runs = display.runs;
+    MOPPE_CHECK (runs.size () == 4 && display.textures == 2);
+    for (const auto& run : runs) {
+      MOPPE_CHECK (run.state.blend && run.state.depth_test);
+      MOPPE_CHECK (!run.state.depth_write && !run.state.cull);
+    }
+    MOPPE_CHECK (!runs[0].texture && !runs[0].state.additive);
+    MOPPE_CHECK (runs[1].texture && !runs[1].state.additive);
+    MOPPE_CHECK (runs[2].texture && !runs[2].state.additive);
+    MOPPE_CHECK (runs[1].texture != runs[2].texture);
+    MOPPE_CHECK (runs[3].state.additive && runs[3].texture == runs[1].texture);
+    MOPPE_CHECK (display.vertices.size () == 2 * 21 + 8 * 6);
+    auto original = std::move (display.vertices);
+    display.runs.clear ();
+    dust.update (2.f * u::s);
+    draw ();
+    MOPPE_CHECK (display.runs.empty ());
+    dust.restore (saved);
+    draw ();
+    MOPPE_CHECK (display.vertices.size () == original.size ());
+    MOPPE_CHECK (display.textures == 2);
+    for (std::size_t i = 0; i < original.size (); ++i) {
+      const auto& v = display.vertices[i];
+      MOPPE_CHECK (v.px > -1.f && v.px < 5.f);
+      MOPPE_CHECK_NEAR (v.pz, 10.f, .001f);
+      MOPPE_CHECK (v.px == original[i].px && v.py == original[i].py &&
+                   v.pz == original[i].pz && v.color.a == original[i].color.a);
+    }
   }
 
   MOPPE_TEST (sprite_loans_are_exclusive_to_their_renderer_and_end_at_draw) {

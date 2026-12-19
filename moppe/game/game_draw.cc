@@ -1055,10 +1055,17 @@ namespace moppe {
           ice (peer.ice_trail,
                peer.snapshot && peer.snapshot->walker ? &*peer.snapshot->walker
                                                       : nullptr);
-        draw_powder (m_world_dl, session ().dust (), frame.environment);
         if (!m_world_dl.empty ())
           r.draw_list (m_world_dl);
       }
+
+      if (visibility.vehicle_effects &&
+          !session ().dust ().emissions ().empty ())
+        draw_dust (r,
+                   m_world_dl,
+                   session ().dust (),
+                   frame.environment,
+                   places_period ());
 
       // Additive glow after the solid list, water, and occlusion, so it
       // blends un-darkened over everything already drawn: exhaust and

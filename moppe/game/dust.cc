@@ -1,11 +1,27 @@
 #include <moppe/game/dust.hh>
 
+#include <moppe/spatial/finite.hh>
+
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 namespace moppe::game {
   namespace {
     constexpr int particle_limit = 500;
+    constexpr int per_emission = 64;
+
+    bool
+    valid_particle (position_t pos, velocity_t vel, const Dust::Style& style) {
+      return spatial::finite (pos) && spatial::finite (vel) &&
+             style.lifetime > 0.0f * u::s &&
+             std::isfinite (seconds_value (style.lifetime)) &&
+             style.size > 0.0f * u::m &&
+             std::isfinite (meters_value (style.size)) &&
+             std::isfinite (style.spread.numerical_value_in (one)) &&
+             std::isfinite (style.downward_acceleration.numerical_value_in (
+               u::m / pow<2> (u::s)));
+    }
   }
 
   Dust::Dust () {
@@ -18,7 +34,23 @@ namespace moppe::game {
   }
 
   void Dust::restore (const State& state) {
+    // A replay carries just the events. Reconstruct the budget once,
+    // before replacing a live trail with the checkpoint.
+    if (!std::isfinite (seconds_value (state.logical_time)) ||
+        state.logical_time < seconds_t {} || !state.next_id)
+      throw std::invalid_argument ("invalid dust clock");
+    int particles = 0;
+    for (const auto& e : state.emissions) {
+      if (!e.particle_count || e.particle_count > per_emission ||
+          !valid_particle (e.position, e.velocity, e.style) ||
+          !(e.birth_time >= seconds_t {} && e.birth_time <= state.logical_time))
+        throw std::invalid_argument ("invalid dust emission");
+      particles += e.particle_count;
+      if (particles > particle_limit)
+        throw std::invalid_argument ("dust budget exceeded");
+    }
     m_emissions = state.emissions;
+    m_particles = particles;
     m_next_id = state.next_id;
     m_logical_time = state.logical_time;
   }
@@ -33,28 +65,10 @@ namespace moppe::game {
                    int count,
                    DisplayColor color,
                    const Style& style) {
-    if (!std::isfinite (position_value (pos)[0]) ||
-        !std::isfinite (position_value (pos)[1]) ||
-        !std::isfinite (position_value (pos)[2]) ||
-        !std::isfinite (velocity_value (vel)[0]) ||
-        !std::isfinite (velocity_value (vel)[1]) ||
-        !std::isfinite (velocity_value (vel)[2]) ||
-        !(style.lifetime > 0.0f * u::s) ||
-        !std::isfinite (seconds_value (style.lifetime)) ||
-        !(style.size > 0.0f * u::m) ||
-        !std::isfinite (meters_value (style.size)) ||
-        !std::isfinite (style.spread.numerical_value_in (one)) ||
-        !std::isfinite (style.downward_acceleration.numerical_value_in (
-          u::m / pow<2> (u::s))))
+    const int accepted = std::clamp (count, 0, particle_limit - m_particles);
+    if (!accepted || !valid_particle (pos, vel, style))
       return;
-    std::size_t live_particles = 0;
-    for (const Emission& emission : m_emissions)
-      live_particles += emission.particle_count;
-    const int available =
-      std::max (0, particle_limit - static_cast<int> (live_particles));
-    const int accepted = std::clamp (count, 0, available);
-    if (accepted == 0)
-      return;
+    m_particles += accepted;
     for (int remaining = accepted; remaining > 0;) {
       Emission emission;
       emission.id = m_next_id++;
@@ -64,7 +78,7 @@ namespace moppe::game {
       emission.color = color;
       emission.style = style;
       emission.particle_count =
-        static_cast<uint32_t> (std::min (remaining, 64));
+        static_cast<uint32_t> (std::min (remaining, per_emission));
       m_emissions.push_back (emission);
       remaining -= emission.particle_count;
     }
@@ -75,9 +89,10 @@ namespace moppe::game {
       return;
     m_logical_time += dt;
     std::erase_if (m_emissions, [this] (const Emission& emission) {
-      return !(emission.style.lifetime > 0.0f * u::s) ||
-             !(m_logical_time - emission.birth_time <=
-               emission.style.lifetime * 0.9f);
+      if (m_logical_time - emission.birth_time <= emission.style.lifetime * .9f)
+        return false;
+      m_particles -= emission.particle_count;
+      return true;
     });
   }
 }

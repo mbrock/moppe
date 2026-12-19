@@ -1,5 +1,6 @@
 #include <moppe/game/directions.hh>
 #include <moppe/game/dust.hh>
+#include <moppe/game/effects_render.hh>
 #include <moppe/game/hud.hh>
 #include <moppe/game/map_vectors.hh>
 #include <moppe/game/navigator.hh>
@@ -102,6 +103,32 @@ namespace moppe::game {
     MOPPE_CHECK (nxtrt::alloc_trace::snapshot ().calls == before.calls);
     const auto saved = dust.state ();
     MOPPE_CHECK (saved.emissions.size () == 500 && saved.next_id == 1001);
+  }
+
+  MOPPE_TEST (a_full_dust_trail_reuses_the_renderers_sprite_storage) {
+    test::RecordingRenderer renderer;
+    Dust dust;
+    render::DrawList scratch;
+    FrameEnv frame {};
+    frame.cam_forward = unit_direction (Vec3 (0, 0, 1));
+    frame.cam_up = frame.sun_dir = unit_direction (Vec3 (0, 1, 0));
+    frame.cam_right = unit_direction (Vec3 (1, 0, 0));
+    const auto draw = [&] {
+      dust.update (2.f * u::s);
+      for (int j = 0; j < 500; ++j)
+        dust.emit (position (Vec3 (0, 0, 10)),
+                   {},
+                   1,
+                   {},
+                   { .additive = j == 0, .flake = j == 1, .powder = j == 2 });
+      dust.update (.16f * u::s);
+      draw_dust (renderer, scratch, dust, frame, {});
+    };
+    draw ();
+    const auto warm = nxtrt::alloc_trace::snapshot ();
+    for (int i = 0; i < 10; ++i)
+      draw ();
+    MOPPE_CHECK (nxtrt::alloc_trace::snapshot ().calls == warm.calls);
   }
 
   MOPPE_TEST (a_full_plume_can_trade_places_with_a_beacon_without_allocating) {

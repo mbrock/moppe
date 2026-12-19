@@ -278,6 +278,10 @@ build, test, and change the code; read this when working on a feature.
   [Editing a gameplay reel](reels.md) shows how to film the sign,
   take over the steering and pull over in one shot, with separate
   recordings for landscape and portrait.
+- Wheel spray, leaves, landing dust and hot jet embers follow their own
+  arcs. `tools/record OUT.mp4 ride --seconds 6` shows the trail and the
+  jet. `snowmobile` shows the lit powder kicked up by the track. Use the
+  default graphics preset for both. The low preset skips vehicle effects.
 - Play begins behind the hiker, on foot beside the bike and facing the
   open bays of the trailhead garage. In direct control, look around
   with the mouse or hold

@@ -140,10 +140,9 @@ Subsystem state structs should remain plain values. When another mutable
 system joins the checkpoint, it should expose `state()` and `restore()` while
 keeping configuration and resource ownership outside the returned value.
 
-Dust is deliberately represented by emission events rather than mutable
-particles or an RNG stream. Particle variation is a counter hash of emission
-id, particle index, and property index; position, rotation, size, and lifetime
-are evaluated from event age. Metal expands those values into billboard quads
-with a mesh shader and retains an instanced vertex fallback. Rewinding dust
-therefore restores logical time and the small event log, not hundreds of
+Dust stores bounded emission events. A counter hash of event ID, particle
+index and property determines the variation within a plume. The scene
+derives position, rotation, size and lifetime from event age. Rewinding
+restores the event log and logical time and reconstructs the remaining
+particle budget. The checkpoint needs no random stream or array of
 individually integrated particles.

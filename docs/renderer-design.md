@@ -43,7 +43,7 @@ amended the first draft. The deltas, now integrated below, were:
   RG16Snorm normal texture likewise reads at vertex rate.
 - **All texture uploads go through a staging buffer + Metal 4 compute-encoder
   copy** — the destination textures and static geometry stay private on TBDR
-  devices. Uniforms, transient DrawLists, chunk records, and emissions share a
+  devices. Uniforms, transient DrawLists and chunk records share a
   growable arena in each of three shared-event-paced frame slots.
 - Scene-pass MSAA color/depth are **memoryless** on Apple-family GPUs
   (private on the simulator), storeAction resolve / depth dontCare. The
@@ -502,11 +502,12 @@ terrain expression graph or own an interactive generation preview.
   than one rigid pyramid.
 - HUD uses a separate 2D pipeline (no lighting/fog, y-down ortho, scissor
   none, blend on).
-- Dust, spray, smoke, and sparkles are bounded emission events. Metal derives
-  deterministic particles from an integer counter hash and expands each live
-  emission into billboard quads with a mesh shader (instanced vertex fallback),
-  in separate soft-alpha and additive passes. Particle poses are analytic in
-  logical time, so replay does not require a mutable particle array or RNG.
+- Dust, spray, smoke and sparkles come from a bounded log of at most
+  500 particles in events of up to 64. `game/dust_render.cc` expands them
+  analytically at the replay clock, using the nearest image on the torus.
+  Every NHAL device gets the same soft discs, tapered flakes and additive
+  glows through the renderer's reusable sprite recorder. Snow and ice
+  powder use lit triangles. Both paths fade at the chase camera.
 
 ## Shadow map
 
@@ -620,7 +621,7 @@ Temporal projection jitter is a Halton (2,3) sequence. The raster projection
 contains the subpixel offset, while motion is calculated from unjittered
 current and previous clip positions and expressed directly in input pixels;
 the same offsets are passed to MetalFX. Static terrain, sky rotation, wind,
-generated undergrowth, and ballistic dust all produce prior-frame positions.
+and generated undergrowth produce prior-frame positions.
 Moving retained meshes carry stable renderer motion IDs and previous model
 matrices. The immediate actor list retains its prior world-space vertex stream
 when topology matches; topology changes reject history for that content.
@@ -628,7 +629,7 @@ when topology matches; topology changes reject history for that content.
 The reactive mask is deliberately material-specific rather than a global
 "moving" bit. Opaque terrain has zero reactivity, foliage is mild, generated
 undergrowth is moderate, and translucent/appearance-driven ocean, waterfalls,
-dust, flames, and first-frame dynamic geometry reject progressively more
+flames, and first-frame dynamic geometry reject progressively more
 history. This lets accurate camera/object vectors do the normal reprojection
 work while preventing alpha-blended or procedurally changing pixels from
 leaving trails. A private 1x1 R16F texture supplies neutral exposure to

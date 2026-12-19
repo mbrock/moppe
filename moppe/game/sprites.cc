@@ -8,40 +8,59 @@
 
 namespace moppe {
   namespace game {
+    namespace {
+      render::TexturePtr sprite_mask (render::Renderer& r, bool flake) {
+        const int N = 64;
+        std::vector<unsigned char> img (N * N * 4);
+        for (int y = 0; y < N; ++y)
+          for (int x = 0; x < N; ++x) {
+            // The texel's centre on the disc, in radii from its middle, and
+            // how far it is in from the rim.
+            const scale_factor_t dx =
+              ((x + 0.5f) / N * 2.0f - 1.0f) * scale_factor[one];
+            const scale_factor_t dy =
+              ((y + 0.5f) / N * 2.0f - 1.0f) * scale_factor[one];
+            const proportion_t inside =
+              std::max (0.0f,
+                        1.0f - std::hypot (dx.numerical_value_in (one),
+                                           dy.numerical_value_in (one))) *
+              proportion[one];
+            // A chip or a leaf keeps a sharp edge as it tumbles. Taper
+            // its tip and soften the contour across one texel.
+            const auto a = dx.numerical_value_in (one);
+            const auto b = dy.numerical_value_in (one);
+            const auto half_width = .52f - .22f * b;
+            const auto across = a / half_width;
+            const proportion_t cover =
+              flake ? smoothstep (
+                        -.055f, .055f, 1.f - across * across - 1.09f * b * b) *
+                        proportion[one]
+                    : smoothstep (0.f, 1.f, inside.numerical_value_in (one)) *
+                        proportion[one];
+
+            unsigned char* px = &img[(y * N + x) * 4];
+            px[0] = px[1] = px[2] = 255;
+            px[3] = (unsigned char)(255.0f * cover.numerical_value_in (one));
+          }
+
+        render::TextureDesc desc;
+        desc.width = N;
+        desc.height = N;
+        desc.format = render::TextureFormat::RGBA8;
+        desc.filter = render::TextureFilter::Linear;
+        desc.wrap = render::TextureWrap::Clamp;
+        return r.create_texture (desc, &img[0]);
+      }
+
+      const render::Texture* flake_texture (render::Renderer& r) {
+        static constexpr int key = 0;
+        return r.cached_texture (
+          &key, [] (auto& renderer) { return sprite_mask (renderer, true); });
+      }
+    }
+
     render::TexturePtr make_soft_disc_texture (render::Renderer& r) {
-      const int N = 64;
-      std::vector<unsigned char> img (N * N * 4);
-      for (int y = 0; y < N; ++y)
-        for (int x = 0; x < N; ++x) {
-          // The texel's centre on the disc, in radii from its middle, and
-          // how far it is in from the rim.
-          const scale_factor_t dx =
-            ((x + 0.5f) / N * 2.0f - 1.0f) * scale_factor[one];
-          const scale_factor_t dy =
-            ((y + 0.5f) / N * 2.0f - 1.0f) * scale_factor[one];
-          const proportion_t inside =
-            std::max (0.0f,
-                      1.0f - std::hypot (dx.numerical_value_in (one),
-                                         dy.numerical_value_in (one))) *
-            proportion[one];
-          // The disc's cover there, under a smooth shoulder.
-          const proportion_t cover =
-            (inside.numerical_value_in (one) * inside.numerical_value_in (one) *
-             (3.0f - 2.0f * inside.numerical_value_in (one))) *
-            proportion[one];
-
-          unsigned char* px = &img[(y * N + x) * 4];
-          px[0] = px[1] = px[2] = 255;
-          px[3] = (unsigned char)(255.0f * cover.numerical_value_in (one));
-        }
-
-      render::TextureDesc desc;
-      desc.width = N;
-      desc.height = N;
-      desc.format = render::TextureFormat::RGBA8;
-      desc.filter = render::TextureFilter::Linear;
-      desc.wrap = render::TextureWrap::Clamp;
-      return r.create_texture (desc, &img[0]);
+      return sprite_mask (r, false);
     }
 
     const render::Texture* soft_disc_texture (render::Renderer& r) {
@@ -114,13 +133,15 @@ namespace moppe {
         &key, [] (auto&) { return Recorder {}; });
       if (pen.busy)
         throw std::logic_error ("overlapping sprite batches");
-      const auto* texture =
-        kind == Kind::pane ? nullptr : soft_disc_texture (renderer);
+      const auto* texture = kind == Kind::pane ? nullptr
+                            : kind == Kind::flake
+                              ? flake_texture (renderer)
+                              : soft_disc_texture (renderer);
       auto& dl = pen.list;
       dl.clear (origin);
       render::DrawState state;
       state.blend = true;
-      state.additive = kind != Kind::smoke;
+      state.additive = kind == Kind::glow || kind == Kind::pane;
       state.depth_write = state.cull = false;
       dl.state (state);
       dl.lit (false);

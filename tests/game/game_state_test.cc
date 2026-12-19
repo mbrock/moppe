@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <span>
+#include <stdexcept>
 #include <type_traits>
 #include <vector>
 
@@ -516,6 +517,37 @@ MOPPE_TEST (star_state_restores_attraction_and_respawn_state) {
   MOPPE_CHECK_NEAR (seconds_value (restored.stars[0].respawn),
                     seconds_value (initial.stars[0].respawn),
                     1e-6f);
+}
+
+MOPPE_TEST (dust_budget_survives_partial_expiry_and_rejected_checkpoints) {
+  using namespace moppe;
+  game::Dust dust;
+  dust.emit ({}, {}, 475, {});
+  dust.emit ({}, {}, 20, {}, { .lifetime = .1f * u::s });
+  dust.update (.15f * u::s);
+  const auto saved = dust.state ();
+  dust.emit ({}, {}, 28, {});
+  MOPPE_CHECK (dust.emissions ().back ().particle_count == 25);
+  dust.restore (saved);
+  auto invalid = saved;
+  auto& last = invalid.emissions.back ();
+  for (auto count : { 0u, 65u, 64u }) {
+    last.particle_count = count;
+    bool refused = false;
+    try {
+      dust.restore (invalid);
+    } catch (const std::invalid_argument&) {
+      refused = true;
+    }
+    MOPPE_CHECK (refused);
+    MOPPE_CHECK (dust.emissions ().size () == saved.emissions.size ());
+  }
+  dust.emit ({}, {}, 1000, {});
+  MOPPE_CHECK (dust.emissions ().back ().particle_count == 25);
+  dust.update (1.f * u::s);
+  dust.emit ({}, {}, 501, {});
+  MOPPE_CHECK (dust.emissions ().size () == 8);
+  MOPPE_CHECK (dust.emissions ().back ().particle_count == 52);
 }
 
 MOPPE_TEST (dust_state_is_a_bounded_deterministic_emission_log) {

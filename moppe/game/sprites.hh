@@ -21,7 +21,7 @@ namespace moppe {
     // Submission consumes the loan. Unwinding drops unfinished geometry.
     class SpriteBatch {
     public:
-      enum class Kind { glow, smoke, pane };
+      enum class Kind { glow, smoke, pane, flake };
       explicit SpriteBatch (render::Renderer& renderer,
                             Kind kind = Kind::glow,
                             position_t origin = {});

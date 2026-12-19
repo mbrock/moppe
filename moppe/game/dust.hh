@@ -67,6 +67,7 @@ namespace moppe {
 
     private:
       std::vector<Emission> m_emissions;
+      int m_particles = 0;
       uint64_t m_next_id = 1;
       seconds_t m_logical_time = 0.0f * u::s;
     };
