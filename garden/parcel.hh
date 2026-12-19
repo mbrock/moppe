@@ -13,6 +13,7 @@ namespace moppe::garden {
 
   struct ParcelBounds {
     plan_position_t lo, hi;
+    void include (plan_position_t);
     meters_t width () const {
       return x_of (hi - lo);
     }

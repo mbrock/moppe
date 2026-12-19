@@ -7,9 +7,12 @@ namespace moppe::garden::panel {
                      const Survey& s,
                      const Frame& frame,
                      const Proposal& item,
-                     bool valid,
-                     bool selected) {
-    const auto colour = !valid ? danger : selected ? sun : mint;
+                     Outline style) {
+    const bool selected =
+      style == Outline::selected || style == Outline::member;
+    const auto colour = style == Outline::blocked ? danger
+                        : selected                ? sun
+                                                  : mint;
     const int count = item.round () ? 32 : 4;
     std::array<Vec2, 32> corners;
     for (int i = 0; i < count; ++i) {
@@ -44,7 +47,7 @@ namespace moppe::garden::panel {
       p.line (front, front + (back - front) * .18f, 4.f, pine);
       p.line (front, front + (back - front) * .18f, 2.f, colour);
     }
-    if (!selected)
+    if (style != Outline::selected)
       return;
     auto handle = [&] (Vec2 q, Grip grip) {
       const auto v = q - centre;

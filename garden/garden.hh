@@ -76,6 +76,12 @@ namespace moppe::garden {
     void arrange_at (std::optional<plan_position_t> at = {});
     void pin_arrangement ();
     void arrange_action (Action, int arg);
+    void select_action (Action, int arg = 0);
+    void finish_selection (bool drop);
+    void select_down ();
+    void select_move ();
+    void select_up ();
+    std::optional<plan_position_t> pointer_ground () const;
     void click ();
     void menu ();
     void water (seconds_t dt);

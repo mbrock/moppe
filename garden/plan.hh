@@ -4,7 +4,14 @@
 #include "sun.hh"
 #include "undo.hh"
 
+#include <span>
+
 namespace moppe::garden {
+  struct Placement {
+    Proposal item;
+    bool blocked = false;
+  };
+
   struct Plan {
     std::vector<Proposal> items;
     // Zero inherits the property's hose, even if the layout predates it.
@@ -20,6 +27,13 @@ namespace moppe::garden {
     bool accepts (const Survey& s, const Proposal& p, int except = -1) const {
       return conflict (s, p, except).empty ();
     }
+    // Validate a whole gesture against the site, the untouched items
+    // and itself. Replacements are sorted, unique plan indices.
+    std::string_view
+    check (const Survey&,
+           std::span<Placement>,
+           std::span<const int> replace = {},
+           std::string_view crossing = "Leave more space between items") const;
     std::optional<int> sow (const Proposal&);
     cubic_meters_t required (Covering) const;
     Shade shadows (const Survey& site) const;

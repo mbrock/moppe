@@ -256,6 +256,18 @@ The sections on these features below refer to the private study.
   Long sections split at 50 m or less. **Back** or Backspace takes back
   a point. Escape cancels the draft. Rows and runs preview conflicts
   in red, undo as one change and remain individually editable.
+- A new row or run stays selected. For any mix of items choose
+  **Select** in Plan, then click them or drag a box around their
+  centres. Shift-click or Shift-drag adds to the selection, even from
+  outside Select mode. Drag a selected item to move them together.
+  **Copy** picks up the whole set, including crops and mulch.
+  **Snap 25 cm** snaps the centre and preserves the spacing.
+  **Make row** or **Make column** lines up the centres and spaces
+  them evenly between the extremes on that axis. If any part would
+  collide, the whole edit is refused. Escape cancels a move. **Done**
+  or another Escape returns to individual editing. Each move, copy,
+  turn, alignment or removal takes one undo. The same tools work on
+  shared features in **Edit site**. Surveyed beds stay put.
 - Select a proposal and click any underlined measurement to type the
   exact value, with a decimal point or comma. **Tab** advances through
   the fields, **Enter** applies a value and **Escape** discards it.

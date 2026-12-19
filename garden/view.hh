@@ -5,8 +5,10 @@
 #include "dimensions.hh"
 #include "levels.hh"
 #include "rain.hh"
+#include "selection.hh"
 
 #include <moppe/render/renderer.hh>
+#include <moppe/render/screen.hh>
 
 namespace moppe::garden {
   enum class Mode { plan, orbit, walk, district, scan, garden };
@@ -73,6 +75,8 @@ namespace moppe::garden {
     std::optional<plan_position_t> source;
     std::optional<Proposal> placing;
     std::optional<Arrangement> arrangement;
+    std::optional<Selection> selection;
+    std::optional<render::ScreenBounds> marquee;
     std::optional<int> selected;
     std::optional<ItemEdit> editing;
     bool position = false;

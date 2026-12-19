@@ -18,6 +18,13 @@ namespace moppe::garden {
     return length (p - closest (p)) < radius;
   }
 
+  void ParcelBounds::include (plan_position_t p) {
+    lo = plan_position (std::min (x_of (lo), x_of (p)),
+                        std::min (z_of (lo), z_of (p)));
+    hi = plan_position (std::max (x_of (hi), x_of (p)),
+                        std::max (z_of (hi), z_of (p)));
+  }
+
   Parcel::Parcel (std::vector<plan_position_t> corners,
                   plan_position_t gate,
                   Perimeter fence)
@@ -29,12 +36,10 @@ namespace moppe::garden {
     // along the outline so it can span a corner or the closing edge.
     meters_t perimeter {}, centre {};
     auto best = 1.65f * u::m;
-    auto lo = m_corners.front (), hi = lo, prev = m_corners.back ();
+    auto prev = m_corners.back ();
+    m_bounds = { prev, prev };
     for (auto v : m_corners) {
-      lo = plan_position (std::min (x_of (lo), x_of (v)),
-                          std::min (z_of (lo), z_of (v)));
-      hi = plan_position (std::max (x_of (hi), x_of (v)),
-                          std::max (z_of (hi), z_of (v)));
+      m_bounds.include (v);
       const auto near = m_edges.emplace_back (prev, v).closest (gate);
       if (auto d = length (near - gate); d < best) {
         best = d;
@@ -43,7 +48,6 @@ namespace moppe::garden {
       perimeter += length (v - prev);
       prev = v;
     }
-    m_bounds = { lo, hi };
     if (fence.height == meters_t {})
       return;
     if (fence.opening >= perimeter)

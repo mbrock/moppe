@@ -275,15 +275,21 @@ namespace moppe::garden {
       p.label (start + 9, y + 4.3f, title, 13.4f, cream);
     };
     if (view.mode == Mode::plan && view.visibility.proposed && !inspect.menu) {
-      if (inspect.arrangement)
+      if (inspect.selection)
+        selection_overlay (p, s, frame, plan, inspect);
+      else if (inspect.arrangement)
         arrange_overlay (p, s, frame, *inspect.arrangement);
       else if (inspect.preview)
-        item_outline (
-          p, s, frame, *inspect.preview, inspect.conflict.empty (), false);
+        item_outline (p,
+                      s,
+                      frame,
+                      *inspect.preview,
+                      inspect.conflict.empty () ? Outline::preview
+                                                : Outline::blocked);
       else if (inspect.selected && !inspect.studying) {
         const auto& item = plan.items[*inspect.selected];
         if (!item.existing)
-          item_outline (p, s, frame, item, true, true);
+          item_outline (p, s, frame, item, Outline::selected);
       }
     }
     if (water && !walking)
@@ -317,9 +323,9 @@ namespace moppe::garden {
             .24f,
             -1);
     const auto* collector = inspect.collector (view, plan);
-    if (!inspect.preview && !inspect.arrangement && view.labels && !scan &&
-        !walking && !heat && !water && !routes && !inspect.ruling () &&
-        !collector) {
+    if (!inspect.preview && !inspect.arrangement && !inspect.selection &&
+        view.labels && !scan && !walking && !heat && !water && !routes &&
+        !inspect.ruling () && !collector) {
       if (high) {
         for (auto& m : s.landmarks)
           mark (m.at, m.name, mint, 1, 1);
@@ -341,9 +347,9 @@ namespace moppe::garden {
         }
       }
     }
-    if (!inspect.preview && !inspect.arrangement && view.labels &&
-        view.visibility.proposed && !scan && !walking && !water && !routes &&
-        !inspect.ruling () && !collector)
+    if (!inspect.preview && !inspect.arrangement && !inspect.selection &&
+        view.labels && view.visibility.proposed && !scan && !walking &&
+        !water && !routes && !inspect.ruling () && !collector)
       for (auto& a : plan.items) {
         if (view.mode == Mode::plan && inspect.selected &&
             &plan.items[*inspect.selected] == &a)
@@ -509,6 +515,15 @@ namespace moppe::garden {
           p.panel (18, 311, 222, 264);
           if (inspect.placing)
             p.button (29, 316, 98, "Clear tool", A::deselect, false, 0, 25);
+          else if (view.mode == Mode::plan)
+            p.button (29,
+                      316,
+                      98,
+                      "Select",
+                      A::select,
+                      bool (inspect.selection),
+                      0,
+                      25);
           else
             tag (34, 335, view.editing_site ? "ON SITE" : "ADD TO PLAN");
           p.button (134, 316, 95, "Snap 25 cm", A::snap, view.snap, 0, 25);
@@ -516,7 +531,8 @@ namespace moppe::garden {
           p.box (30, 523, 197, 1, sea);
           p.button (29, 534, 98, "Undo", A::back);
           p.button (131, 534, 98, "Redo", A::forward);
-          if (heat && !(inspect.placing && view.mode == Mode::plan))
+          if (heat && !inspect.selection &&
+              !(inspect.placing && view.mode == Mode::plan))
             sun_key (p,
                      w - 240,
                      94,
@@ -525,7 +541,9 @@ namespace moppe::garden {
                      reference,
                      inspect.selected && top_of_editor (h) < 306);
         }
-        if (inspect.placing && view.mode == Mode::plan)
+        if (inspect.selection)
+          selection_panel (p, plan, *inspect.selection, w - 260);
+        else if (inspect.placing && view.mode == Mode::plan)
           arrange_panel (p, inspect, w - 260);
         else if (photo && !inspect.light) {
           float x = w - 233;
@@ -839,7 +857,12 @@ namespace moppe::garden {
       note (hint);
     } else if (inspect.until > view.elapsed)
       note (inspect.message);
-    else if (!inspect.fixture.empty () && !person.water ().spraying)
+    else if (inspect.selection) {
+      if (inspect.selection->motion ())
+        note ("Choose a spot     R 90°     Shift R 5°     Esc cancels");
+      else if (!inspect.selection->indices ().empty ())
+        note ("Drag to move     Click to add or remove     Esc to finish");
+    } else if (!inspect.fixture.empty () && !person.water ().spraying)
       note (inspect.fixture);
     else if (auto t = person.chore ())
       note ("Walking to " + std::string (name (t->station, supply.service)));
@@ -1023,7 +1046,7 @@ namespace moppe::garden {
         row ("F near the digger",
              "Get on or off. Drag sand to scoop and pour.");
       row ("W A S D    Shift", "Move, hold Shift for extra speed");
-      row ("Click   /   Esc", "Walk or select, then clear");
+      row ("Shift + drag", "Select a group in Plan. Esc clears it.");
       row ("Left   /   Right", "15 minutes, Shift for an hour");
       row ("Up   /   Down", "One day, Shift for 30 days");
       row ("Space   H   E", "Animate sun, sun map, export CSV");

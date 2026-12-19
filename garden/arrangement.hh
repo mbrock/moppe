@@ -41,10 +41,6 @@ namespace moppe::garden {
     void back ();
     bool apply (const Survey&, Plan&, const Proposal&, History&);
 
-    struct Piece {
-      Proposal item;
-      bool blocked;
-    };
     const auto& pieces () const {
       return m_pieces;
     }
@@ -61,7 +57,7 @@ namespace moppe::garden {
   private:
     std::vector<plan_position_t> m_points;
     std::optional<plan_position_t> m_cursor;
-    std::vector<Piece> m_pieces;
+    std::vector<Placement> m_pieces;
     std::string_view m_problem;
     meters_t m_span {}, m_step {};
 

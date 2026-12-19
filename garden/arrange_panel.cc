@@ -6,7 +6,11 @@ namespace moppe::garden::panel {
                         const Frame& frame,
                         const Arrangement& a) {
     for (const auto& piece : a.pieces ())
-      item_outline (p, s, frame, piece.item, !piece.blocked, false);
+      item_outline (p,
+                    s,
+                    frame,
+                    piece.item,
+                    piece.blocked ? Outline::blocked : Outline::preview);
 
     auto dot = [&] (plan_position_t q, DisplayColor colour) {
       if (!s.ground.back ().sample (q))

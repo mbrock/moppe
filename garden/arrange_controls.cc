@@ -62,11 +62,16 @@ namespace moppe::garden {
         say ("Pick a start and end on the plan");
         return;
       }
+      const auto first = int (m_plan.items.size ());
       if (a.apply (m_site, m_plan, item, m_layouts.history ())) {
         m_inspect = {};
-        m_inspect.selected = int (m_plan.items.size ()) - 1;
-        m_inspect.at = m_plan.items.back ().at;
-        m_inspect.pinned = true;
+        if (int (m_plan.items.size ()) > first + 1)
+          m_inspect.selection.emplace ().all (m_plan, first);
+        else {
+          m_inspect.selected = first;
+          m_inspect.at = m_plan.items.back ().at;
+          m_inspect.pinned = true;
+        }
         save ();
         return;
       }

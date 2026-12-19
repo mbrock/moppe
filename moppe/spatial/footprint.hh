@@ -15,6 +15,20 @@ namespace moppe::spatial {
     bool operator== (const PlanFrame&) const = default;
 
     static PlanFrame rotated (plan_position_t centre, degrees_t bearing) {
+      // Exact axes let two pieces share a grid edge at any quarter
+      // turn. A tiny residual cosine otherwise causes a false overlap.
+      using u::deg;
+      if (abs (bearing) > 180.f * deg)
+        bearing =
+          std::remainder (bearing.numerical_value_in (deg), 360.f) * deg;
+      if (bearing == degrees_t {})
+        return { centre, plan_unit_direction ({ 1, 0 }) };
+      if (bearing == 90.f * deg)
+        return { centre, plan_unit_direction ({ 0, 1 }) };
+      if (bearing == -90.f * deg)
+        return { centre, plan_unit_direction ({ 0, -1 }) };
+      if (abs (bearing) == 180.f * deg)
+        return { centre, plan_unit_direction ({ -1, 0 }) };
       auto a = radians_in (radians_t (bearing));
       return { centre, plan_unit_direction ({ std::cos (a), std::sin (a) }) };
     }

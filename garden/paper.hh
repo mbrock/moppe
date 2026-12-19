@@ -151,12 +151,12 @@ namespace moppe::garden::panel {
   void hose_length_controls (Paper&, float x, float y, meters_t);
   void route_panel (Paper&, const View&, const Inspect&, const Gardener&);
   void layout_switch (Paper&, const Layouts&, float x);
-  void item_outline (Paper&,
-                     const Survey&,
-                     const Frame&,
-                     const Proposal&,
-                     bool valid,
-                     bool selected);
+  enum class Outline { selected, member, preview, blocked };
+  void
+  item_outline (Paper&, const Survey&, const Frame&, const Proposal&, Outline);
+  void selection_overlay (
+    Paper&, const Survey&, const Frame&, const Plan&, const Inspect&);
+  void selection_panel (Paper&, const Plan&, const Selection&, float x);
   std::string covering_text (const Proposal&);
   void item_title (
     Paper&, const Proposal&, const Inspect&, float x, float y, float width);

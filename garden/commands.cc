@@ -61,6 +61,8 @@ namespace moppe::garden {
     m_digger.cancel_approach ();
     m_trigger.reset ();
     m_person.cancel ();
+    if (m_inspect.selection)
+      m_down = false;
     if (!keep_ruler || !m_inspect.ruling ())
       m_inspect = {};
     if (m_anchor)
@@ -313,7 +315,8 @@ namespace moppe::garden {
     case A::layout_close:
       return layout_action (action, arg);
     case A::routes:
-      if (m_inspect.studying || m_inspect.placing || m_inspect.ruling ())
+      if (m_inspect.studying || m_inspect.placing || m_inspect.ruling () ||
+          m_inspect.selection)
         cancel ();
       if (m_view.mode == Mode::district || m_view.mode == Mode::scan)
         go (Mode::plan);
@@ -558,6 +561,15 @@ namespace moppe::garden {
       if (m_inspect.placing)
         cancel ();
       return;
+    case A::select:
+    case A::select_all:
+    case A::select_none:
+    case A::select_one:
+    case A::move_selection:
+    case A::turn_selection:
+    case A::align_selection:
+    case A::stop_moving:
+      return select_action (action, arg);
     case A::arrange:
     case A::arrange_count:
     case A::arrange_spacing:
@@ -760,6 +772,8 @@ namespace moppe::garden {
     default:
       break;
     }
+    if (m_inspect.selection && (action == A::copy || action == A::remove))
+      return select_action (action);
     if (!m_inspect.selected)
       return;
     const auto index = *m_inspect.selected;

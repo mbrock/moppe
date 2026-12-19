@@ -285,18 +285,63 @@ namespace moppe::garden {
            (hose == meters_t {} || game::WaterService::valid_length (hose));
   }
 
+  namespace {
+    constexpr std::string_view too_many_posts =
+      "One garden can have up to four hose posts";
+
+    std::string_view collision (const Survey& site,
+                                const Plan& plan,
+                                const Proposal& item,
+                                std::span<const int> replace) {
+      if (auto reason = item.obstruction (site); !reason.empty ())
+        return reason;
+      for (int i = 0; i < int (plan.items.size ()); ++i) {
+        if (!replace.empty () && replace.front () == i) {
+          replace = replace.subspan (1);
+          continue;
+        }
+        if (item.overlaps (plan.items[i]))
+          return "Overlaps another plan item";
+      }
+      return {};
+    }
+  }
+
   std::string_view
   Plan::conflict (const Survey& s, const Proposal& item, int except) const {
     if (item.kind == Kind::post &&
         (except < 0 || items.at (except).kind != Kind::post) &&
         posts (s) >= game::Waterworks::max_taps)
-      return "One garden can have up to four hose posts";
-    if (auto reason = item.obstruction (s); !reason.empty ())
-      return reason;
-    for (int i = 0; i < int (items.size ()); ++i)
-      if (i != except && item.overlaps (items[i]))
-        return "Overlaps another plan item";
-    return {};
+      return too_many_posts;
+    return collision (s, *this, item, { &except, except < 0 ? 0u : 1u });
+  }
+
+  std::string_view Plan::check (const Survey& site,
+                                std::span<Placement> pieces,
+                                std::span<const int> replace,
+                                std::string_view crossing) const {
+    auto outlets = posts (site);
+    for (int i : replace)
+      outlets -= items.at (i).kind == Kind::post;
+    for (auto& piece : pieces)
+      outlets += piece.item.kind == Kind::post;
+    const bool crowded = outlets > game::Waterworks::max_taps;
+    std::string_view problem = crowded ? too_many_posts : std::string_view {};
+    for (size_t i = 0; i < pieces.size (); ++i) {
+      auto& [item, blocked] = pieces[i];
+      auto why = collision (site, *this, item, replace);
+      blocked = !why.empty () || (crowded && item.kind == Kind::post);
+      if (problem.empty ())
+        problem = why;
+      for (size_t j = 0; j < i; ++j) {
+        if (!item.overlaps (pieces[j].item))
+          continue;
+        blocked = pieces[j].blocked = true;
+        if (problem.empty ())
+          problem = crossing;
+      }
+    }
+    return problem;
   }
 
   std::optional<int> Plan::sow (const Proposal& p) {

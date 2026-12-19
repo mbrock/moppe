@@ -108,6 +108,8 @@ namespace moppe::garden {
         cancel ();
       else if (m_view.help)
         m_view.help = false;
+      else if (m_inspect.selection && m_inspect.selection->motion ())
+        select_action (A::stop_moving);
       else if (m_view.mode == Mode::scan)
         act (A::orbit);
       else if (!m_view.hud)
@@ -169,7 +171,10 @@ namespace moppe::garden {
       act (A::help);
       break;
     case Key::R:
-      if (m_inspect.placing) {
+      if (m_inspect.selection)
+        select_action (A::turn_selection,
+                       m_held.contains (Key::Shift) ? 5 : 90);
+      else if (m_inspect.placing) {
         auto& item = *m_inspect.placing;
         if (!item.round ())
           item.angle += (m_held.contains (Key::Shift) ? 5.f : 90.f) * u::deg;
@@ -312,6 +317,11 @@ namespace moppe::garden {
       }
       return;
     }
+    if (m_inspect.selection) {
+      if (!m_down)
+        select_move ();
+      return;
+    }
     if (m_anchor || m_inspect.pinned || m_view.mode == Mode::scan)
       return;
     // Keep the preview still while crossing onto its own controls.
@@ -344,6 +354,13 @@ namespace moppe::garden {
       m_inspect.at = item.at;
       preview (std::move (item));
     }
+  }
+
+  std::optional<plan_position_t> Garden::pointer_ground () const {
+    const auto f = camera ();
+    if (auto q = m_site.pick (f.eye, f.ray (m_x, m_y)))
+      return plan (*q);
+    return {};
   }
 
   std::optional<plan_position_t> Garden::pick () const {
@@ -562,12 +579,18 @@ namespace moppe::garden {
       m_y0 = m_y;
       m_button = m_view.hud ? m_panel.button (m_x, m_y) : std::nullopt;
       m_inspect.grip = Grip::move;
+      const bool add = !m_secondary && m_view.mode == Mode::plan &&
+                       m_held.contains (Key::Shift) && !m_inspect.ruling () &&
+                       !m_inspect.placing && !m_inspect.menu &&
+                       !m_inspect.studying && !m_view.water &&
+                       !m_view.routes ();
+      if (add && m_button && m_button->action == Action::grip)
+        m_button.reset ();
       if (m_button && m_button->action == Action::grip && !m_secondary &&
           m_inspect.selected && m_view.mode == Mode::plan) {
-        const auto f = camera ();
-        if (auto q = m_site.pick (f.eye, f.ray (m_x, m_y))) {
+        if (auto q = pointer_ground ()) {
           m_inspect.grip = Grip (m_button->argument);
-          m_anchor = plan (*q);
+          m_anchor = *q;
           m_button.reset ();
         }
         return;
@@ -578,6 +601,10 @@ namespace moppe::garden {
              m_button->area.horizontal_fraction (m_x));
         return;
       }
+      if (add && !m_inspect.selection)
+        select_action (Action::select);
+      if (!m_secondary && m_inspect.selection)
+        return select_down ();
       if (m_view.on_foot () && !m_secondary && m_person.water ().armed () &&
           !m_inspect.measuring && !m_inspect.menu && !m_inspect.placing) {
         m_trigger = m_view.elapsed;
@@ -590,14 +617,13 @@ namespace moppe::garden {
       if (!m_secondary && m_view.visibility.proposed && !m_view.routes () &&
           !m_view.water && m_view.mode != Mode::scan && !m_inspect.placing &&
           !m_inspect.ruling () && !m_inspect.menu && !m_inspect.studying) {
-        auto frame = camera ();
-        if (auto q = m_site.pick (frame.eye, frame.ray (m_x, m_y))) {
+        if (auto q = pointer_ground ()) {
           auto at = pick ();
           auto hit = at ? m_plan.find (*at) : std::nullopt;
           if (hit && !m_plan.items[*hit].existing &&
               (!m_view.on_foot () || !m_plan.items[*hit].walkable () ||
                hit == m_inspect.selected)) {
-            m_anchor = plan (*q);
+            m_anchor = *q;
             m_inspect.selected = *hit;
             m_inspect.at = m_plan.items[*hit].at;
             m_inspect.pinned = true;
@@ -606,7 +632,9 @@ namespace moppe::garden {
       }
     } else if (m_down) {
       m_trigger.reset ();
-      if (m_dragged && m_anchor && m_inspect.placing) {
+      if (!m_button && !m_secondary && m_inspect.selection)
+        select_up ();
+      else if (m_dragged && m_anchor && m_inspect.placing) {
         if (m_inspect.arrangement)
           pin_arrangement ();
         else if (m_inspect.preview)
@@ -663,6 +691,8 @@ namespace moppe::garden {
       m_dragged = true;
       if (m_trigger)
         return;
+      if (m_inspect.selection && !m_secondary)
+        return select_move ();
       const auto frame = camera ();
       if (m_anchor && (m_inspect.selected || m_inspect.placing)) {
         auto q = m_site.pick (frame.eye, frame.ray (m_x, m_y));
