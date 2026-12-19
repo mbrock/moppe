@@ -37,37 +37,67 @@ namespace moppe::platform {
                                                             int result) {
       std::unique_ptr<Request> request (data);
       if (result < 0) {
-        request->done.set_exception (std::make_exception_ptr (
-          std::runtime_error ("Unable to open this file. Check its size.")));
+        request->done.set_exception (
+          std::make_exception_ptr (std::runtime_error (
+            result == -2 ? "Could not open the file picker. Try again."
+                         : "Unable to open this file. Check its size.")));
         return;
       }
       request->copy->name = fs::path (request->name).filename ();
       request->done.set_value (result ? std::move (request->copy) : nullptr);
     }
 
+    EM_JS_DEPS (picker, "$FS,$UTF8ToString,$stringToUTF8");
     // clang-format off
     EM_JS (void, choose_local_file,
-           (Request* request, const char* extensions, int limit,
+           (Request* request, const char* extensions, double limit,
             const char* path, char* name, int capacity), {
-      const input = document.createElement('input');
-      input.type = 'file';
-      input.accept = UTF8ToString(extensions).split(';')
-        .map(ext => '.' + ext).join(',');
-      input.oncancel = () => _moppe_file_chosen(request, 0);
-      input.onchange = async () => {
-        const file = input.files[0];
-        if (!file) return input.oncancel();
-        try {
-          if (file.size > limit) throw Error();
-          const contents = new Uint8Array(await file.arrayBuffer());
-          FS.writeFile(UTF8ToString(path), contents, {canOwn: true});
-          stringToUTF8(file.name, name, capacity);
-        } catch {
-          return _moppe_file_chosen(request, -1);
-        }
-        _moppe_file_chosen(request, 1);
+      // Completion frees request, path and name. Ignore late events and
+      // a read that finishes after the page was hidden or the timer fired.
+      let input, timer, reading = false;
+      const finish = result => {
+        if (!request) return;
+        clearTimeout(timer);
+        removeEventListener('pagehide', cancel);
+        removeEventListener('pointerdown', resumed, true);
+        removeEventListener('keydown', resumed, true);
+        if (input) input.onchange = input.oncancel = null;
+        const owner = request;
+        request = 0;
+        _moppe_file_chosen(owner, result);
       };
-      input.click();
+      const cancel = () => finish(0);
+      const resumed = () => { if (!reading) cancel(); };
+      try {
+        input = document.createElement('input');
+        input.type = 'file';
+        input.accept = UTF8ToString(extensions).split(';')
+          .map(ext => '.' + ext).join(',');
+        input.oncancel = cancel;
+        input.onchange = async () => {
+          const file = input.files[0];
+          if (!file) return cancel();
+          reading = true;
+          try {
+            if (file.size > limit) throw Error();
+            const contents = new Uint8Array(await file.arrayBuffer());
+            if (!request) return;
+            FS.writeFile(UTF8ToString(path), contents, {canOwn: true});
+            stringToUTF8(file.name, name, capacity);
+          } catch {
+            return finish(-1);
+          }
+          finish(1);
+        };
+        // Some browsers silently ignore click or omit the cancel event.
+        addEventListener('pointerdown', resumed, true);
+        addEventListener('keydown', resumed, true);
+        addEventListener('pagehide', cancel);
+        timer = setTimeout(cancel, 5 * 60 * 1000);
+        if (input.showPicker) input.showPicker();
+        else if (navigator.userActivation?.isActive === false) cancel();
+        else input.click();
+      } catch { finish(-2); }
     });
     // clang-format on
 #else
