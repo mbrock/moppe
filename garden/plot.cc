@@ -1,4 +1,5 @@
 #include "plot.hh"
+#include "structures.hh"
 
 #include <algorithm>
 #include <cmath>
@@ -213,28 +214,18 @@ namespace moppe::garden {
     };
     for (const auto& mark : s.marks)
       ground (mark.at);
-    for (auto& t : s.trees) {
+    for (auto& t : s.trees)
       t.foot = ground (plan (t.foot));
-      for (int sign : { -1, 1 })
-        ground (plan (t.foot) + plan_displacement (sign * 20.f * m, {}));
-    }
     for (auto& b : s.buildings) {
-      b.frame.at = ground (plan (b.frame.at));
+      b = seat_building (s, std::move (b));
       s.marks.push_back ({ plan (b.frame.at), b.name });
-      auto base = y_of (b.frame.at);
-      b.bottom = base;
-      for (int i : { -1, 1 })
-        for (int j : { -1, 1 }) {
-          auto v =
-            b.frame.world (displacement (i * b.width / 2, {}, j * b.depth / 2));
-          b.bottom = std::min (b.bottom, y_of (ground (plan (v))));
-        }
-      b.bottom -= .1f * m;
       auto end = [&] (int sign) {
         return plan (b.frame.world (displacement (sign * b.width / 2, {}, {})));
       };
-      s.add_solid (
-        { { end (-1), end (1) }, b.depth, b.bottom, base + b.eaves });
+      s.add_solid ({ { end (-1), end (1) },
+                     b.depth,
+                     b.bottom,
+                     y_of (b.frame.at) + b.eaves });
     }
     if (!s.clear (s.rear, .4f * m))
       throw std::runtime_error ("Choose a clear starting point");

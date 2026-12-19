@@ -1,5 +1,5 @@
 #include "print_site.hh"
-#include "plot.hh"
+#include "structures.hh"
 #include "yard.hh"
 
 #include <algorithm>

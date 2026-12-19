@@ -359,12 +359,19 @@ namespace moppe::garden {
             auto fill = a.kind == Kind::meadow   ? 0xf2dda3u
                         : a.kind == Kind::clover ? 0xc2dcabu
                         : a.kind == Kind::path   ? 0xe8c69eu
+                        : a.kind == Kind::patio  ? 0xddd8cau
+                        : a.roofed ()            ? 0xbecdd0u
                                                  : 0xf7ceb9u;
             auto corners = std::array { plot.at (a.point (-.5f, -.5f)),
                                         plot.at (a.point (.5f, -.5f)),
                                         plot.at (a.point (.5f, .5f)),
                                         plot.at (a.point (-.5f, .5f)) };
             book.path (corners, copper, .48f, light ? none : fill, true);
+            if (a.roofed () && a.rise > meters_t {}) {
+              auto ridge = std::array { plot.at (a.point (-.5f, 0.f)),
+                                        plot.at (a.point (.5f, 0.f)) };
+              book.path (ridge, copper, .33f);
+            }
             if (!light && a.cover ()) {
               for (int i = -3; i <= 3; ++i)
                 for (int j = -2; j <= 2; ++j)
@@ -796,10 +803,14 @@ namespace moppe::garden {
             auto note =
               std::string (a.existing ? "Existing bed" : name (a.kind));
             if (a.kind == Kind::barrel) {
-              const auto c = catchment (s, a, {});
+              const auto c = catchment (s, a, {}, layout);
               note = fmt ("%.0f L   /   Tap at %.0f cm",
                           scalar_value (c.capacity / (m * m * m)) * 1000.f,
                           meters_value (a.tap_height ()) * 100.f);
+            } else if (a.roofed ()) {
+              note = fmt ("Eaves %.2f m  /  Rise %.2f m",
+                          meters_value (a.height),
+                          meters_value (a.rise));
             } else if (a.mulch.present ()) {
               note = a.label.empty () || a.crop == Crop::soil
                        ? ""
@@ -830,7 +841,7 @@ namespace moppe::garden {
             book.text (x[1],
                        y + 15.1f,
                        fmt ("H %.2f m   ·   %.0f°",
-                            meters_value (a.height),
+                            meters_value (a.height + a.rise),
                             a.angle.numerical_value_in (u::deg)),
                        3.25f,
                        quiet,

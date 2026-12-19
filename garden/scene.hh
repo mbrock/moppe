@@ -2,6 +2,8 @@
 
 #include "view.hh"
 
+#include <moppe/game/building_materials.hh>
+
 namespace moppe::garden {
   class Digger;
   class Gardener;
@@ -32,6 +34,7 @@ namespace moppe::garden {
 
   private:
     // Destruction order keeps textures alive through the meshes using them.
+    game::BuildingMaterials m_materials;
     std::vector<render::TexturePtr> m_images;
     render::TexturePtr m_leaf_atlas;
     std::array<render::MeshPtr, 4> m_land;

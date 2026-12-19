@@ -17,7 +17,7 @@ namespace moppe::garden::panel {
     const auto x = width - w - 18, y = top - h - 10;
     const auto l = x + 14, r = x + w - 14;
     const auto& rain = view.rain;
-    auto c = catchment (s, barrel, rain);
+    auto c = catchment (s, barrel, rain, layout);
     const auto beds = watering_area (s, world, layout, rain.target);
     auto litres = [] (cubic_meters_t v) {
       return scalar_value (v / Watering::litre);
@@ -51,7 +51,7 @@ namespace moppe::garden::panel {
     dimension (57, "Diameter", barrel.width, A::width);
     dimension (88, "Height", barrel.height, A::height);
     dimension (119, "Tap height", barrel.tap_height (), A::outlet);
-    if (s.buildings.size () > 1) {
+    if (const auto roofs = roof_count (s, layout); roofs > 1) {
       auto next = rain.source + 1;
       std::string title = rain.source < 0 ? "Nearest / " : "";
       title += c.roof;
@@ -64,7 +64,7 @@ namespace moppe::garden::panel {
                 title + "  >",
                 A::rain_source,
                 false,
-                next == int (s.buildings.size ()) ? -1 : next,
+                next >= roofs ? -1 : next,
                 24);
     } else
       p.label (l,

@@ -1,12 +1,9 @@
 #include "plan.hh"
-#include "yard.hh"
+#include "structures.hh"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <fstream>
-#include <iomanip>
-#include <limits>
 #include <stdexcept>
 
 namespace moppe::garden {
@@ -57,7 +54,12 @@ namespace moppe::garden {
 
   Proposal Proposal::make (Kind k, plan_position_t p) {
     const auto& spec = tool (k);
-    return { k, p, spec.width, spec.depth, spec.height };
+    return { .kind = k,
+             .at = p,
+             .width = spec.width,
+             .depth = spec.depth,
+             .height = spec.height,
+             .rise = spec.rise };
   }
 
   plan_position_t Proposal::point (float u, float v) const {
@@ -71,6 +73,9 @@ namespace moppe::garden {
   bool Proposal::fits (const Survey& site) const {
     using u::m;
     if (!mulch.valid () ||
+        (roofed () ? (width < 1.f * m || depth < 1.f * m || height < 1.f * m ||
+                      !(rise >= meters_t {} && rise <= 12.f * m))
+                   : rise != meters_t {}) ||
         (outlet != meters_t {} &&
          (kind != Kind::barrel ||
           !(outlet >= .02f * m && outlet <= height * .90f))) ||
@@ -93,7 +98,7 @@ namespace moppe::garden {
     // Crown overlap is useful for guilds. Only reserve ground space for
     // the stem and the immediate root zone.
     auto p = outline ();
-    if (kind == Kind::fruit)
+    if (woody () && kind != Kind::shrub)
       p.width = p.depth = std::max (.25f * u::m, height * .042f);
     if (kind == Kind::shrub)
       p.width = p.depth = std::min (width, .75f * u::m);
@@ -168,13 +173,30 @@ namespace moppe::garden {
                   width * .5f,
                   depth * .5f,
                   height * .021f,
-                  kind == Kind::shrub ? "berry" : "fruit",
+                  std::string (tool (kind).species),
                   true };
+  }
+
+  Building Proposal::building (const Survey& s) const {
+    return seat_building (
+      s,
+      { .frame = game::SiteFrame::at_height (outline ().frame, {}),
+        .width = width,
+        .depth = depth,
+        .eaves = height,
+        .rise = rise,
+        .name = label.empty () ? std::string (name (kind)) : label,
+        .shed = kind == Kind::shed });
   }
 
   void Proposal::shadows (const Survey& s, Shade& shade) const {
     if (walkable () || existing)
       return;
+    if (structure ()) {
+      for (const auto& t : structure_triangles (s, *this))
+        shade.triangle (t, Block::proposal);
+      return;
+    }
     if (auto t = tree (s)) {
       shade.tree (*t, true);
       return;
@@ -202,10 +224,17 @@ namespace moppe::garden {
     for (int i = int (items.size ()) - 1; i >= 0; --i)
       if (items[i].kind == Kind::bed && items[i].contains (p))
         return i;
-    for (bool cover : { false, true })
-      for (int i = int (items.size ()) - 1; i >= 0; --i)
-        if (items[i].cover () == cover && items[i].footprint ().contains (p))
-          return i;
+    for (int i = int (items.size ()) - 1; i >= 0; --i)
+      if (!items[i].walkable () && items[i].footprint ().contains (p))
+        return i;
+    // A tree can be picked by its canopy without masking a small item
+    // under it. A low patch of ground cover is the last choice.
+    for (int i = int (items.size ()) - 1; i >= 0; --i)
+      if (items[i].woody () && items[i].contains (p))
+        return i;
+    for (int i = int (items.size ()) - 1; i >= 0; --i)
+      if (items[i].walkable () && items[i].contains (p))
+        return i;
     return {};
   }
 
@@ -219,7 +248,10 @@ namespace moppe::garden {
     for (int i = 0; i < int (items.size ()); ++i)
       if (i != except && !(item.cover () && items[i].woody ()) &&
           !(items[i].cover () && item.woody ()) &&
-          !(item.kind == Kind::path && items[i].kind == Kind::path) &&
+          !(tool (item.kind).use == Use::path &&
+            tool (items[i].kind).use == Use::path) &&
+          !((item.kind == Kind::bench && items[i].kind == Kind::patio) ||
+            (items[i].kind == Kind::bench && item.kind == Kind::patio)) &&
           p.overlaps (items[i].footprint ()))
         return "Overlaps another plan item";
     return {};
@@ -262,116 +294,6 @@ namespace moppe::garden {
         items[i].shadows (s, scene);
     scene.index ();
     return scene;
-  }
-
-  void Plan::save (const Survey& s, const fs::path& file) const {
-    if (!file.parent_path ().empty ())
-      fs::create_directories (file.parent_path ());
-    auto tmp = file;
-    tmp += ".tmp";
-    std::ofstream out (tmp);
-    out.exceptions (std::ios::badbit | std::ios::failbit);
-    // Keep layouts in the oldest format that preserves their proposals.
-    const bool adjustable =
-      s.local_plot () || std::ranges::any_of (items, [] (const Proposal& p) {
-        return p.outlet != meters_t {};
-      });
-    const bool covering =
-      adjustable || std::ranges::any_of (items, [] (const Proposal& p) {
-        return p.mulch.present ();
-      });
-    out << "GARDEN_PLAN "
-        << (s.local_plot () ? 5
-            : adjustable    ? 4
-            : covering      ? 3
-                            : 2)
-        << '\n'
-        << std::setprecision (17) << s.east.numerical_value_in (u::m) << ' '
-        << s.north.numerical_value_in (u::m) << '\n'
-        << std::setprecision (9);
-    if (s.local_plot ())
-      out << std::quoted (s.plot_id) << '\n';
-    for (const auto& p : items) {
-      if (!p.fits (s) || p.label.find_first_of ("\r\n") != std::string::npos)
-        throw std::runtime_error ("Invalid plan item");
-      out << static_cast<int> (p.kind) << ' ' << meters_value (x_of (p.at))
-          << ' ' << meters_value (z_of (p.at)) << ' ' << meters_value (p.width)
-          << ' ' << meters_value (p.depth) << ' ' << meters_value (p.height)
-          << ' ' << p.angle.numerical_value_in (u::deg) << ' '
-          << static_cast<int> (p.crop) << ' ' << p.existing << ' ';
-      if (covering)
-        out << static_cast<int> (p.mulch.material) << ' '
-            << meters_value (p.mulch.thickness) << ' ';
-      if (adjustable)
-        out << meters_value (p.outlet) << ' ';
-      out << std::quoted (p.label) << '\n';
-    }
-    out.close ();
-    fs::rename (tmp, file);
-  }
-
-  Plan Plan::read (const Survey& s, const fs::path& file) {
-    Plan result;
-    if (!fs::exists (file))
-      return result;
-    std::ifstream in (file);
-    std::string header;
-    std::getline (in, header);
-    double e, n;
-    const bool identified = header == "GARDEN_PLAN 5";
-    const bool adjustable = header == "GARDEN_PLAN 4" || identified;
-    const bool covered = header == "GARDEN_PLAN 3" || adjustable;
-    const bool planted = header == "GARDEN_PLAN 2" || covered;
-    if ((!planted && header != "GARDEN_PLAN 1") || !(in >> e >> n) ||
-        e != s.east.numerical_value_in (u::m) ||
-        n != s.north.numerical_value_in (u::m))
-      throw std::runtime_error ("Wrong plan or survey origin");
-    std::string id;
-    if (identified != s.local_plot () ||
-        (identified && (!(in >> std::quoted (id)) || id != s.plot_id)))
-      throw std::runtime_error ("This layout belongs to another property");
-    while (in >> std::ws && !in.eof ()) {
-      int id, crop = 0, material = 0;
-      float thickness = 0.f, outlet = 0.f;
-      bool existing = false;
-      float x, z, w, d, h, a;
-      std::string label;
-      if (!(in >> id >> x >> z >> w >> d >> h >> a) ||
-          (planted && !(in >> crop >> existing)) ||
-          (covered && !(in >> material >> thickness)) ||
-          (adjustable && !(in >> outlet)) || !(in >> std::quoted (label)) ||
-          material < 0 || material >= int (std::size (coverings)) || crop < 0 ||
-          crop >= int (std::size (crops)) || id < 0 ||
-          id >= int (std::size (catalog)))
-        throw std::runtime_error ("Malformed plan");
-      Proposal p { catalog[id].kind,
-                   plan_position (x, z),
-                   w * u::m,
-                   d * u::m,
-                   h * u::m,
-                   a * u::deg,
-                   label,
-                   crops[crop],
-                   existing,
-                   { coverings[material], thickness * u::m },
-                   outlet * u::m };
-      if (!p.fits (s) || (p.existing && s.local_plot ()))
-        throw std::runtime_error ("Plan falls outside survey parcel");
-      // Older plans contain heights relative to a shared export pivot.
-      // Use today's survey for the frame, retaining all planting choices.
-      if (p.existing)
-        if (auto actual = surveyed_bed (s, p.at)) {
-          auto corrected = Proposal::measured (s, *actual);
-          corrected.crop = p.crop;
-          corrected.mulch = p.mulch;
-          corrected.label = p.label;
-          p = std::move (corrected);
-        }
-      result.items.push_back (p);
-    }
-    if (in.bad ())
-      throw std::runtime_error ("Cannot read plan");
-    return result;
   }
 
   void History::remember (const Plan& p) {

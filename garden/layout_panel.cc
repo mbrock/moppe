@@ -90,6 +90,7 @@ namespace moppe::garden::panel {
       auto colour = a.kind == Kind::bed      ? sun
                     : a.kind == Kind::meadow ? danger
                     : a.kind == Kind::barrel ? water_blue
+                    : a.roofed ()            ? cream
                                              : mint;
       auto q = map (a.at);
       if (a.woody ()) {
@@ -101,7 +102,11 @@ namespace moppe::garden::panel {
         };
         float depth = scale * meters_value (across ? a.depth : a.width);
         p.line (end (-.5f), end (.5f), std::max (depth, 3.f), colour);
-        p.dot (q.x (), q.z (), 2, colour);
+        if (a.roofed () && a.rise > meters_t {})
+          p.line (
+            map (a.point (-.5f, 0)), map (a.point (.5f, 0)), 1.2f, pine, .48f);
+        else
+          p.dot (q.x (), q.z (), 2, colour);
       }
     }
   }

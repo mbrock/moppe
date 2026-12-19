@@ -2,6 +2,7 @@
 
 #include <moppe/gfx/math.hh>
 
+#include <array>
 #include <iterator>
 #include <stdexcept>
 #include <string_view>
@@ -18,11 +19,18 @@ namespace moppe::garden {
     barrel = 5,
     hedge = 6,
     clover = 7,
-    meadow = 8
+    meadow = 8,
+    house = 9,
+    shed = 10,
+    fence = 11,
+    patio = 12,
+    bench = 13,
+    broadleaf = 14,
+    spruce = 15
   };
 
   enum class Form { rectangle, run, round };
-  enum class Use { solid, tree, path, cover };
+  enum class Use { solid, tree, path, cover, building };
 
   struct Tool {
     Kind kind;
@@ -30,84 +38,70 @@ namespace moppe::garden {
     Form form;
     Use use;
     meters_t width, depth, height;
+    meters_t rise {};
+    std::string_view species;
   };
 
-  constexpr Tool catalog[] { { Kind::bed,
-                               "Raised bed",
-                               "Build a bed",
-                               Form::rectangle,
-                               Use::solid,
-                               2.4f * u::m,
-                               1.2f * u::m,
-                               .32f * u::m },
-                             { Kind::shrub,
-                               "Berry bush",
-                               "Plant berries",
-                               Form::round,
-                               Use::tree,
-                               1.4f * u::m,
-                               1.4f * u::m,
-                               1.4f * u::m },
-                             { Kind::fruit,
-                               "Fruit tree",
-                               "Plant a tree",
-                               Form::round,
-                               Use::tree,
-                               4.f * u::m,
-                               4.f * u::m,
-                               4.5f * u::m },
-                             { Kind::path,
-                               "Path",
-                               "Lay a path",
-                               Form::run,
-                               Use::path,
-                               3.f * u::m,
-                               .78f * u::m,
-                               .03f * u::m },
-                             { Kind::compost,
-                               "Compost",
-                               "Compost bin",
-                               Form::rectangle,
-                               Use::solid,
-                               1.2f * u::m,
-                               1.2f * u::m,
-                               .95f * u::m },
-                             { Kind::barrel,
-                               "Water butt",
-                               "Water butt",
-                               Form::round,
-                               Use::solid,
-                               .64f * u::m,
-                               .64f * u::m,
-                               1.f * u::m },
-                             { Kind::hedge,
-                               "Hedge",
-                               "Plant a hedge",
-                               Form::run,
-                               Use::solid,
-                               4.f * u::m,
-                               .9f * u::m,
-                               1.8f * u::m },
-                             { Kind::clover,
-                               "Clover",
-                               "Sow clover",
-                               Form::rectangle,
-                               Use::cover,
-                               2.4f * u::m,
-                               1.8f * u::m,
-                               .16f * u::m },
-                             { Kind::meadow,
-                               "Wildflowers",
-                               "Wildflowers",
-                               Form::rectangle,
-                               Use::cover,
-                               3.2f * u::m,
-                               1.6f * u::m,
-                               .46f * u::m } };
+  inline constexpr auto catalog = [] {
+    using u::m;
+    using enum Form;
+    using enum Use;
+    // Keep the measurements in metres visible next to each other.
+    // clang-format off
+    return std::to_array<Tool> ({
+      { Kind::bed, "Raised bed", "Build a bed", rectangle, solid,
+        2.4f*m, 1.2f*m, .32f*m },
+      { Kind::shrub, "Berry bush", "Plant berries", round, tree,
+        1.4f*m, 1.4f*m, 1.4f*m, {}, "berry" },
+      { Kind::fruit, "Fruit tree", "Plant a tree", round, tree,
+        4.f*m, 4.f*m, 4.5f*m, {}, "fruit" },
+      { Kind::path, "Path", "Lay a path", run, path,
+        3.f*m, .78f*m, .03f*m },
+      { Kind::compost, "Compost", "Compost bin", rectangle, solid,
+        1.2f*m, 1.2f*m, .95f*m },
+      { Kind::barrel, "Water butt", "Water butt", round, solid,
+        .64f*m, .64f*m, 1.f*m },
+      { Kind::hedge, "Hedge", "Plant a hedge", run, solid,
+        4.f*m, .9f*m, 1.8f*m },
+      { Kind::clover, "Clover", "Sow clover", rectangle, cover,
+        2.4f*m, 1.8f*m, .16f*m },
+      { Kind::meadow, "Wildflowers", "Wildflowers", rectangle, cover,
+        3.2f*m, 1.6f*m, .46f*m },
+      { Kind::house, "House", "Add a house", rectangle, building,
+        9.f*m, 6.f*m, 3.1f*m, 2.f*m },
+      { Kind::shed, "Shed", "Add a shed", rectangle, building,
+        3.f*m, 2.4f*m, 2.3f*m, .6f*m },
+      { Kind::fence, "Fence", "Build a fence", run, solid,
+        4.f*m, .2f*m, 1.2f*m },
+      { Kind::patio, "Patio", "Pave a patio", rectangle, path,
+        4.f*m, 3.f*m, .04f*m },
+      { Kind::bench, "Bench", "Set a bench", rectangle, solid,
+        1.6f*m, .58f*m, .88f*m },
+      { Kind::broadleaf, "Shade tree", "Shade tree", round, tree,
+        6.f*m, 6.f*m, 9.f*m, {}, "maple" },
+      { Kind::spruce, "Spruce", "Plant spruce", round, tree,
+        3.4f*m, 3.4f*m, 8.f*m, {}, "spruce" }
+    });
+    // clang-format on
+  }();
+
+  enum class Collection { grow, build };
+  constexpr auto tools (Collection group) {
+    using enum Kind;
+    return group == Collection::grow
+             ? std::array { bed,    shrub,  fruit,     hedge,
+                            clover, meadow, broadleaf, spruce }
+             : std::array { path, compost, barrel, house,
+                            shed, fence,   patio,  bench };
+  }
 
   static_assert ([] {
-    for (int i = 0; i < int (std::size (catalog)); ++i)
-      if (int (catalog[i].kind) != i)
+    std::array<int, catalog.size ()> slots {};
+    for (auto group : { Collection::grow, Collection::build })
+      for (auto kind : tools (group))
+        ++slots[int (kind)];
+    for (int i = 0; i < int (catalog.size ()); ++i)
+      if (int (catalog[i].kind) != i || slots[i] != 1)
         return false;
     return true;
   }());

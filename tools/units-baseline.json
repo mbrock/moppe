@@ -50,12 +50,12 @@
       "escapes": 4173
     },
     "Garden planner": {
-      "share": 49.1,
-      "files": 63,
-      "typed": 524,
+      "share": 49.6,
+      "files": 66,
+      "typed": 533,
       "raw_float": 484,
-      "raw_vector": 60,
-      "escapes": 352
+      "raw_vector": 58,
+      "escapes": 359
     },
     "HUD & map": {
       "share": 92.2,
@@ -100,10 +100,10 @@
     "Renderer & render glue": {
       "share": 92.2,
       "files": 112,
-      "typed": 4456,
+      "typed": 4461,
       "raw_float": 254,
       "raw_vector": 125,
-      "escapes": 2289
+      "escapes": 2290
     },
     "Rivers, water & sediment": {
       "share": 98.8,
@@ -135,7 +135,7 @@
       "typed": 2489,
       "raw_float": 924,
       "raw_vector": 261,
-      "escapes": 2489
+      "escapes": 2492
     },
     "Vehicles & on-foot body": {
       "share": 91.5,

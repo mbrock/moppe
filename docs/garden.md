@@ -151,8 +151,12 @@ The sections on these features below refer to the private study.
   winter. Click **Crops by month** above the slider or press `Shift+C`
   in any view for the full-grown bed preview. Repeat to follow the
   calendar. This switch changes the bed illustration only.
-- In **Plan**, choose a tool and click for its usual size or drag to draw.
-  Draw between opposite corners for a bed or patch. For a path or hedge,
+- In **Plan**, choose **Grow** for raised beds, fruit, shrubs, hedges,
+  clover, wildflowers, shade trees and spruce. **Build** has houses,
+  sheds, fences, benches, patios, paths, compost bins and water butts.
+  A bench can stand on a patio. A tree can grow in a patch of flowers.
+  Click for the usual size or drag to draw. Draw between opposite
+  corners for a bed, building or patch. For a path, fence or hedge,
   drag along the centreline. Right-drag pans while a tool is active.
   **Snap 25 cm** rounds the points you place. Press `R` to turn a pending
   rectangle 90°, or `Shift+R` for 5°. A red outline explains a conflict.
@@ -166,6 +170,10 @@ The sections on these features below refer to the private study.
   original positions when reopened. Layouts with mulch use
   version 3. A custom water butt tap height uses version 4. Older plans
   still load. Local plots use version 5, which includes the property ID.
+  The new tools use version 6, adding the roof rise. A building's
+  eaves are measured from a level base at the highest corner of its
+  footprint. Set **Roof rise** to zero for a flat roof. Proposed roofs
+  are eligible for rain trials alongside the fixed ones.
   The original tap sits at 21% of the barrel height.
 - Gardener is the default. Press `7` to compare with the hiker, or run
   with `--avatar hiker`. This leaves the game character selection alone.

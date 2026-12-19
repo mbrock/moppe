@@ -590,7 +590,24 @@ namespace moppe::garden {
                       const Survey& site,
                       const Proposal& p,
                       const render::Texture* materials) {
-    if (p.kind == Kind::path) {
+    if (p.kind == Kind::patio) {
+      const auto nx = std::clamp (
+        int (std::round (scalar_value (p.width / (.6f * m)))), 1, 60);
+      const auto nz = std::clamp (
+        int (std::round (scalar_value (p.depth / (.6f * m)))), 1, 60);
+      auto stone = p;
+      stone.width = p.width / nx - .009f * m;
+      stone.depth = p.depth / nz - .009f * m;
+      for (int j = 0; j < nz; ++j)
+        for (int i = 0; i < nx; ++i) {
+          stone.at = p.point ((i + .5f) / nx - .5f, (j + .5f) / nz - .5f);
+          box (
+            dl,
+            site,
+            stone,
+            tint ({ .72f, .68f, .59f }, .89f + .024f * ((i * 3 + j * 5) % 7)));
+        }
+    } else if (p.kind == Kind::path) {
       const auto n = std::clamp (int (meters_value (p.width) / .32f), 1, 70);
       auto plank = p;
       plank.width = p.width / n * .974f;
@@ -609,9 +626,7 @@ namespace moppe::garden {
       hedge (dl, site, p);
     } else if (p.kind == Kind::barrel) {
       water_butt (dl, site, p);
-    } else {
-      if (!p.existing)
-        raised_bed (dl, site, p, materials);
-    }
+    } else if ((p.kind == Kind::bed || p.kind == Kind::compost) && !p.existing)
+      raised_bed (dl, site, p, materials);
   }
 }

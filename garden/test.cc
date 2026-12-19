@@ -7,6 +7,7 @@
 #include "print_site.hh"
 #include "projects.hh"
 #include "soil.hh"
+#include "structures.hh"
 #include "view.hh"
 #include "yard.hh"
 
@@ -985,6 +986,116 @@ start 212 206
         MOPPE_CHECK_NEAR (pixel->x (), 640.f, .05f);
         MOPPE_CHECK_NEAR (pixel->z (), 400.f, .05f);
       }
+    }
+
+    MOPPE_TEST (local_plot_structures_shape_the_land_light_and_water) {
+      ScratchLayouts root;
+      std::ofstream (root.directory / "plot.txt") << small_plot;
+      const auto s = Survey::load (root.directory);
+      auto house = Proposal::make (Kind::house, plan_position (226, 195));
+      house.label = "Māja";
+      house.angle = 34.f * u::deg;
+      house.rise = 2.45f * m;
+      const auto b = house.building (s);
+      for (auto corner : house.outline ().corners ()) {
+        MOPPE_CHECK (b.bottom < s.level (corner));
+        MOPPE_CHECK (y_of (b.frame.at) >= s.level (corner) - .001f * m);
+      }
+      Plan layout { { house } };
+      auto shed = Proposal::make (Kind::shed, plan_position (250, 190));
+      shed.rise = {};
+      MOPPE_CHECK (layout.accepts (s, shed));
+      layout.items.push_back (shed);
+      auto barrel = Proposal::make (Kind::barrel, plan_position (250, 192));
+      MOPPE_CHECK (layout.accepts (s, barrel));
+      MOPPE_CHECK (!layout.accepts (s, Proposal::make (Kind::bed, house.at)));
+      const auto near = catchment (s, barrel, {}, layout);
+      MOPPE_CHECK (near.roof == "Shed");
+      MOPPE_CHECK_NEAR (meters_value (near.run), .8f, .001f);
+      const auto one_side =
+        catchment (s, barrel, { .half = true, .source = 0 }, layout);
+      MOPPE_CHECK (one_side.roof == house.label);
+      MOPPE_CHECK (one_side.area == 27 * u::m2);
+      MOPPE_CHECK (one_side.run > near.run);
+      MOPPE_CHECK (roof_count (s, layout) == 2);
+      const auto path = root.directory / "design.garden";
+      layout.save (s, path);
+      auto loaded = Plan::read (s, path);
+      MOPPE_CHECK (loaded.items.at (0).label == house.label);
+      MOPPE_CHECK (loaded.items.at (0).rise == house.rise);
+      MOPPE_CHECK (loaded.items.at (1).kind == Kind::shed);
+      MOPPE_CHECK (loaded.items.at (1).rise == meters_t {});
+      const auto shade = loaded.shadows (s);
+      const auto up = unit_direction (Vec3 (0, 1, 0));
+      // Start above the ceiling, halfway down one pitched face.
+      const auto under = at_height (house.point (.1f, .25f),
+                                    y_of (b.frame.at) + b.eaves + .02f * m);
+      auto hit = shade.first (under, up, {});
+      MOPPE_CHECK (hit.kind == Block::proposal);
+      MOPPE_CHECK_NEAR (meters_value (hit.distance + y_of (under)),
+                        meters_value (y_of (b.frame.at) + b.eaves + b.rise / 2),
+                        .002f);
+      MOPPE_CHECK (shade.lit (under, up, { .proposed = false }));
+      Access paths;
+      paths.layout (s, loaded);
+      MOPPE_CHECK (paths.measure (s.gate));
+      MOPPE_CHECK (!paths.to (house.at));
+      MOPPE_CHECK (paths.to (house.at, &house).has_value ());
+      house.rise = -1.f * m;
+      MOPPE_CHECK (!house.fits (s));
+      barrel.rise = 1.f * m;
+      MOPPE_CHECK (!barrel.fits (s));
+    }
+
+    MOPPE_TEST (local_plot_catalog_and_project_files_agree) {
+      ScratchLayouts root;
+      std::ofstream (root.directory / "plot.txt") << small_plot;
+      auto site = Survey::load (root.directory);
+      const auto path = root.directory / "sample.garden";
+      const auto at = plan_position (220, 196);
+      for (const auto& entry : catalog) {
+        auto p = Proposal::make (entry.kind, at);
+        MOPPE_CHECK (p.on_clear_ground (site));
+        Plan { { p } }.save (site, path);
+        auto loaded = Plan::read (site, path);
+        const auto& item = loaded.items.at (0);
+        MOPPE_CHECK (item.at == p.at && item.kind == p.kind);
+        MOPPE_CHECK (item.rise == p.rise && item.height == p.height);
+        MOPPE_CHECK (item.width == p.width && item.depth == p.depth);
+        if (p.structure ()) {
+          MOPPE_CHECK (!structure_triangles (site, p).empty ());
+          auto shade = loaded.shadows (site);
+          // Cross the middle seat plank, avoiding the gaps either side.
+          auto sample = p.point (.17f, p.kind == Kind::bench ? .1f : 0.f);
+          MOPPE_CHECK (!shade.lit (site.on_ground (sample, .12f * m),
+                                   unit_direction (Vec3 (0, 1, 0)),
+                                   {}));
+        }
+      }
+      const auto seat = Proposal::make (Kind::bench, at);
+      const auto patio = Proposal::make (Kind::patio, at);
+      Plan p { { seat } };
+      MOPPE_CHECK (p.accepts (site, patio));
+      p.items.push_back (patio);
+      MOPPE_CHECK (p.find (at) == 0);
+      MOPPE_CHECK (!p.accepts (site, seat));
+      auto spruce = Proposal::make (Kind::spruce, at);
+      MOPPE_CHECK (spruce.tree (site)->evergreen ());
+      Plan trees { { spruce } };
+      MOPPE_CHECK (trees.find (spruce.point (.35f, 0)) == 0);
+      // A detached survey uses no local ID, even in a version 6 file.
+      site.plot_id.clear ();
+      p.save (site, path);
+      MOPPE_CHECK (Plan::read (site, path).items.at (1).kind == Kind::patio);
+      std::ofstream (path) << "GARDEN_PLAN 4\n0 0\n"
+                           << "9 220 196 6 4 3 0 0 0 0 0 0 \"\"\n";
+      bool rejected = false;
+      try {
+        Plan::read (site, path);
+      } catch (const std::runtime_error&) {
+        rejected = true;
+      }
+      MOPPE_CHECK (rejected);
     }
 
     MOPPE_TEST (local_plot_separates_layouts_with_identical_origins) {

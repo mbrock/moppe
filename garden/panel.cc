@@ -14,6 +14,45 @@
 namespace moppe::garden {
   using namespace panel;
   namespace {
+    void tool_grid (Paper& p,
+                    const View& view,
+                    const Inspect& inspect,
+                    float x,
+                    float y,
+                    bool menu) {
+      const auto width = menu ? 118 : 98;
+      const auto height = menu ? 35 : 29;
+      const auto step = menu ? 123 : 102;
+      const auto row = menu ? 40 : 34;
+      auto group =
+        [&] (Collection collection, int column, std::string_view title) {
+          p.button (x + step * column,
+                    y,
+                    width,
+                    title,
+                    A::collection,
+                    view.collection == collection,
+                    int (collection),
+                    height);
+        };
+      group (Collection::grow, 0, "Grow");
+      group (Collection::build, 1, "Build");
+      const auto& active = menu ? inspect.preview : inspect.placing;
+      int i = 0;
+      for (auto k : tools (view.collection)) {
+        const auto& t = tool (k);
+        p.button (x + step * (i % 2),
+                  y + row * (1 + i / 2),
+                  width,
+                  menu ? t.verb : t.name,
+                  menu ? A::place : A::choose_tool,
+                  active && active->kind == k,
+                  int (k),
+                  height);
+        ++i;
+      }
+    }
+
     float top_of_editor (float height) {
       return height - 106 - 160 - 261;
     }
@@ -548,18 +587,12 @@ namespace moppe::garden {
           sun_key (p, 18, 311, map, view.difference, reference, false);
         } else {
           p.panel (18, 311, 222, 264);
-          tag (34, 335, "ADD TO PLAN");
+          if (inspect.placing)
+            p.button (29, 316, 98, "Clear tool", A::deselect, false, 0, 25);
+          else
+            tag (34, 335, "ADD TO PLAN");
           p.button (134, 316, 95, "Snap 25 cm", A::snap, view.snap, 0, 25);
-          for (int i = 0; i < int (std::size (catalog)); ++i)
-            p.button (29 + 102 * (i % 2),
-                      346 + 34 * (i / 2),
-                      98,
-                      catalog[i].name,
-                      A::choose_tool,
-                      inspect.placing &&
-                        inspect.placing->kind == catalog[i].kind,
-                      i);
-          p.button (131, 482, 98, "Clear tool", A::deselect);
+          tool_grid (p, view, inspect, 29, 346, false);
           p.box (30, 523, 197, 1, sea);
           p.button (29, 534, 98, "Undo", A::back);
           p.button (131, 534, 98, "Redo", A::forward);
@@ -870,11 +903,12 @@ namespace moppe::garden {
                                     std::string_view key,
                                     std::string value,
                                     A action) {
-          float yy = v + 68 + 33 * j;
+          const bool compact = item.roofed ();
+          float yy = v + 67 + (compact ? 27 : 33) * j;
           p.label (u + 14, yy + 19, key, 14, sage);
           p.label (u + 143, yy + 19, value, 15, cream, true, TextAlign::Right);
-          p.button (u + 155, yy, 34, "−", action, false, -1, 28);
-          p.button (u + 194, yy, 34, "+", action, false, 1, 28);
+          p.button (u + 155, yy, 34, "−", action, false, -1, compact ? 24 : 28);
+          p.button (u + 194, yy, 34, "+", action, false, 1, compact ? 24 : 28);
         };
         bool round = item.round ();
         if (item.kind == Kind::bed && !item.existing)
@@ -904,12 +938,19 @@ namespace moppe::garden {
                        format ("%.2f m", meters_value (item.depth)),
                        A::depth);
           dimension (round ? 1 : 2,
-                     "Height",
+                     item.roofed () ? "Eaves" : "Height",
                      format ("%.2f m", meters_value (item.height)),
                      A::height);
+          if (item.roofed ())
+            dimension (3,
+                       "Roof rise",
+                       format ("%.2f m", meters_value (item.rise)),
+                       A::rise);
           if (!round)
-            dimension (
-              3, "Rotate", format ("%.0f°", deg (item.angle)), A::turn);
+            dimension (item.roofed () ? 4 : 3,
+                       "Rotate",
+                       format ("%.0f°", deg (item.angle)),
+                       A::turn);
           else
             p.label (u + 15, v + 166, "Drag to move", 14, sage);
         }
@@ -1077,20 +1118,10 @@ namespace moppe::garden {
                  14,
                  sage);
       } else if (s.contains (at)) {
-        tag (x + 17, y + 133, "PLANT OR BUILD");
-        for (int i = 0; i < int (std::size (catalog)); ++i) {
-          auto left = x + 12 + 123 * (i % 2), up = y + 144 + 40 * (i / 2);
-          p.button (left,
-                    up,
-                    118,
-                    catalog[i].verb,
-                    A::place,
-                    inspect.preview && inspect.preview->kind == catalog[i].kind,
-                    i,
-                    35);
-        }
+        tag (x + 17, y + 135, "ADD TO PLAN");
         p.button (
-          x + 135, y + 304, 118, "Measure", A::start_ruler, false, 0, 35);
+          x + 135, y + 116, 118, "Measure", A::start_ruler, false, 0, 25);
+        tool_grid (p, view, inspect, x + 12, y + 146, true);
         if (selected)
           p.button (
             x + 12, y + 356, 241, "Edit this item", A::edit, true, 0, 42);

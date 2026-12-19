@@ -79,6 +79,7 @@ namespace moppe::garden {
     game::SiteFrame frame;
     meters_t width {}, depth {}, eaves {}, rise {}, bottom {};
     std::string name;
+    bool shed = false;
   };
 
   struct Survey {

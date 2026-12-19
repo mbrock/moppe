@@ -4,10 +4,12 @@ add_library(garden-core STATIC EXCLUDE_FROM_ALL
   garden/plot.cc
   garden/projects.cc
   garden/plot_mesh.cc
+  garden/structures.cc
   garden/levels.cc
   garden/rain.cc
   garden/sun.cc
   garden/plan.cc
+  garden/plan_io.cc
   garden/layouts.cc
   garden/pdf.cc
   garden/print.cc

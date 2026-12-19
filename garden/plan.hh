@@ -42,7 +42,7 @@ namespace moppe::garden {
     bool existing = false;
     Mulch mulch;
     // A zero override follows the original model as its height changes.
-    meters_t outlet {};
+    meters_t outlet {}, rise {};
     meters_t tap_height () const {
       return outlet == meters_t {} ? height * .21f : outlet;
     }
@@ -69,6 +69,15 @@ namespace moppe::garden {
     bool walkable () const {
       return tool (kind).use == Use::path || cover ();
     }
+
+    bool roofed () const {
+      return tool (kind).use == Use::building;
+    }
+
+    bool structure () const {
+      return roofed () || kind == Kind::fence || kind == Kind::bench;
+    }
+    Building building (const Survey&) const;
 
     bool woody () const {
       return tool (kind).use == Use::tree;

@@ -1,5 +1,6 @@
 #include "survey.hh"
 #include "plot.hh"
+#include "structures.hh"
 
 #include <algorithm>
 #include <bit>
@@ -334,19 +335,8 @@ namespace moppe::garden {
   }
 
   std::vector<Triangle> Survey::roofs () const {
-    if (local_plot ()) {
-      std::vector<Triangle> triangles;
-      const auto mesh = plot_buildings (*this);
-      for (size_t i = 0; i < mesh.indices.size (); i += 3) {
-        Triangle t;
-        for (int j = 0; j < 3; ++j) {
-          const auto& v = mesh.vertices[mesh.indices[i + j]];
-          t[j] = Vec3 (v.px, v.py, v.pz);
-        }
-        triangles.push_back (t);
-      }
-      return triangles;
-    }
+    if (local_plot ())
+      return building_triangles (buildings);
     auto path = directory / "roofs.bin";
     Input f (path);
     using Packed = std::array<float, 9>;

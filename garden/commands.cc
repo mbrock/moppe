@@ -158,6 +158,7 @@ namespace moppe::garden {
       m_inspect.pinned = true;
     }
     m_view.visibility.proposed = true;
+    m_view.rain = {};
     m_changed = m_reset = true;
     compare_light ();
     invalidate ();
@@ -442,8 +443,15 @@ namespace moppe::garden {
       invalidate ();
       return;
     }
+    case A::collection:
+      m_view.collection = Collection (arg);
+      if (m_inspect.placing)
+        cancel ();
+      return;
     case A::choose_tool: {
       auto kind = catalog[arg].kind;
+      if (kind == Kind::bed)
+        m_view.collection = Collection::grow;
       if (!m_view.on_foot () && m_view.mode != Mode::plan &&
           m_view.mode != Mode::orbit)
         go (Mode::plan);
@@ -669,10 +677,17 @@ namespace moppe::garden {
         return;
       }
       break;
+    case A::rise:
+      if (!next.roofed ())
+        return;
+      next.rise += arg * .1f * u::m;
+      break;
     case A::turn:
       next.angle += arg * 5.f * u::deg;
       break;
     case A::remove:
+      if (next.roofed ())
+        m_view.rain.source = -1;
       m_layouts.history ().remember (m_plan);
       m_plan.items.erase (m_plan.items.begin () + index);
       cancel ();

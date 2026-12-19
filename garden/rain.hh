@@ -14,7 +14,7 @@ namespace moppe::garden {
   // One alternative at a time. The trial starts with an empty cylinder.
   // Never count the same roof again for a second proposal in the layout.
   struct Catchment {
-    std::string_view roof;
+    std::string roof;
     static constexpr auto brim = .95f * proportion[one];
     position_t eave, rim;
     std::array<position_t, 4> corners;
@@ -23,7 +23,11 @@ namespace moppe::garden {
     cubic_meters_t capacity {}, incoming {}, overflow {}, retained {},
       drawable {};
   };
-  Catchment catchment (const Survey&, const Proposal&, const RainTrial&);
+  int roof_count (const Survey&, const Plan&);
+  Catchment catchment (const Survey&,
+                       const Proposal&,
+                       const RainTrial&,
+                       const Plan& = {});
 
   struct BedArea {
     int count = 0;

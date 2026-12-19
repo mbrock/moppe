@@ -7,6 +7,7 @@
 #include "planting.hh"
 #include "plot.hh"
 #include "soil.hh"
+#include "structures.hh"
 #include "yard.hh"
 
 #include <moppe/game/camp_tube.hh>
@@ -333,10 +334,11 @@ namespace moppe::garden {
 
     void rain_marks (DrawList& ink,
                      const Survey& s,
+                     const Plan& layout,
                      const Proposal& p,
                      const View& view,
                      meters_t width) {
-      const auto c = catchment (s, p, view.rain);
+      const auto c = catchment (s, p, view.rain, layout);
       if (c.roof.empty ())
         return;
       const auto stroke = std::clamp (width, .013f * u::m, .095f * u::m);
@@ -489,8 +491,10 @@ namespace moppe::garden {
         m_scan = mesh ("scan", "scan", true);
     } else {
       m_land[0] = r.create_indexed_mesh (plot_land (s));
-      if (!s.buildings.empty ())
-        m_city[0] = r.create_indexed_mesh (plot_buildings (s));
+      if (!s.buildings.empty ()) {
+        m_materials.load (r, true);
+        m_city[0] = r.create_indexed_mesh (plot_buildings (s, m_materials));
+      }
     }
     m_leaf_atlas = leaf_atlas (r);
     trees (r,
@@ -666,6 +670,10 @@ namespace moppe::garden {
                            a.height,
                            a.angle },
                          [&] (auto at) { return s.level (at); });
+      } else if (a.structure ()) {
+        if (a.kind != Kind::fence && !m_materials.boards)
+          m_materials.load (r, true);
+        draw_structure (fixed, s, a, m_materials);
       } else if (auto t = a.tree (s)) {
         DrawList leaves;
         leaves.set_texture (m_leaf_atlas.get ());
@@ -696,6 +704,7 @@ namespace moppe::garden {
     auto collect = [&] (const DrawList& dl) {
       return dl.vertices ().empty () ? MeshPtr {} : r.create_mesh (dl);
     };
+    fixed.batch_static_materials ();
     m_objects = collect (fixed);
     m_sown = collect (herbs);
     m_sown_flowers = collect (flowers);
@@ -853,9 +862,10 @@ namespace moppe::garden {
           if (flowering)
             draw (m_sown_flowers);
         }
-        if (crowns)
+        if (show_crowns)
           for (const auto& t : m_plants)
-            foliage (t);
+            if (t.tree.evergreen () || crowns)
+              foliage (t);
       }
     };
     if (today && direction_value (sky.sun)[1] > 0) {
@@ -994,7 +1004,7 @@ namespace moppe::garden {
       for (int i = 0; i < int (design.items.size ()); ++i) {
         const auto& p = design.items[i];
         if (inspect.collector (view, design) == &p) {
-          rain_marks (ink, s, p, view, width);
+          rain_marks (ink, s, design, p, view, width);
           continue;
         }
         if (!map && i != inspect.selected)
