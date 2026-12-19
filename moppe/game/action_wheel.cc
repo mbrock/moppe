@@ -83,6 +83,8 @@ namespace moppe::game {
       return "";
     case approach:
       return "Walk";
+    case haul:
+      return "Drag on rope";
     case skates:
       return "Ice skates";
     case skis:
