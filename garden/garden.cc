@@ -105,7 +105,9 @@ namespace moppe::garden {
         bare.source.revision != m_site.source.revision ||
         Plan::read (m_site, file) != *m_original)
       throw std::runtime_error ("Site changed on disk. Discard and reopen.");
-    auto survey = with_existing (bare, m_plan, previous.m_layouts);
+    // Load planting records against the frames they were drawn on.
+    auto layouts = previous.m_layouts.list (previous.m_site);
+    auto survey = with_existing (bare, m_plan, layouts);
     auto result = std::make_unique<Garden> (
       std::move (survey), previous.m_options, m_panel);
     result->m_view = previous.m_view;

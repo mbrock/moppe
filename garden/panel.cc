@@ -38,7 +38,10 @@ namespace moppe::garden {
         s.managed () &&
         (view.editing_site || view.collection == Collection::build);
       const auto step = menu ? 123 : 102;
-      const auto row = menu ? (compact ? 33 : 40) : (compact ? 28 : 34);
+      const auto row = menu ? (compact ? 33 : 40)
+                       : view.editing_site && s.accepts_posts () ? 25
+                       : compact                                 ? 28
+                                                                 : 34;
       const auto height = row - (compact ? 3 : 5);
       auto group =
         [&] (Collection collection, int column, std::string_view title) {
@@ -61,7 +64,9 @@ namespace moppe::garden {
           const auto& t = tool (k);
           p.button (x + step * (i % 2),
                     y + row * (first + i / 2),
-                    k == Kind::post && !groups ? width + step : width,
+                    k == Kind::post && !groups && !view.editing_site
+                      ? width + step
+                      : width,
                     menu ? t.verb : t.name,
                     menu ? A::place : A::choose_tool,
                     active && active->kind == k,
@@ -70,9 +75,9 @@ namespace moppe::garden {
           ++i;
         }
         if (groups)
-          p.button (x + step,
+          p.button (i % 2 ? x + step : x,
                     y + row * (first + i / 2),
-                    width,
+                    i % 2 ? width : width + step,
                     "Groups",
                     A::groups,
                     false,
@@ -765,7 +770,8 @@ namespace moppe::garden {
                  sage);
       }
       if (selected)
-        item_panel (p, *selected, inspect, w - 260, top_of_editor (h));
+        item_panel (
+          p, *selected, inspect, w - 260, top_of_editor (h), view.editing_site);
     }
 
     auto note = [&] (std::string value) {
@@ -863,7 +869,8 @@ namespace moppe::garden {
       auto selected = view.visibility.proposed ? plan.find (at) : std::nullopt;
       const auto* bed = world.bed_at (at);
       const auto* item = selected ? &plan.items[*selected] : nullptr;
-      const auto sow = bed || (item && item->kind == Kind::bed);
+      const auto sow =
+        !view.editing_site && (bed || (item && item->kind == Kind::bed));
       const float height = sow ? 374.f : 414.f;
       const auto x = std::clamp (
         raw.x () + 14 + width < w - 12 ? raw.x () + 14 : raw.x () - width - 14,
@@ -941,7 +948,7 @@ namespace moppe::garden {
                  14,
                  sage);
       } else if (s.parcel.contains (at)) {
-        tag (x + 17, y + 135, "ADD TO PLAN");
+        tag (x + 17, y + 135, view.editing_site ? "ON SITE" : "ADD TO PLAN");
         p.button (
           x + 135, y + 116, 118, "Measure", A::start_ruler, false, 0, 25);
         tool_grid (p, s, view, inspect, x + 12, y + 146, true);

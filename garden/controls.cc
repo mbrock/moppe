@@ -407,6 +407,10 @@ namespace moppe::garden {
   }
 
   void Garden::tend (std::optional<Crop> crop) {
+    if (m_view.editing_site) {
+      say ("Save the bed, then plant it in a layout.");
+      return;
+    }
     if (m_view.on_foot () && m_person.water ().carrying ()) {
       say ("Set down the hose with X to tend the bed");
       return;

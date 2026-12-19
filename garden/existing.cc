@@ -1,4 +1,5 @@
 #include "existing.hh"
+#include "yard.hh"
 
 #include <algorithm>
 #include <stdexcept>
@@ -18,8 +19,8 @@ namespace moppe::garden {
       throw std::invalid_argument ("Check the hose length and number of taps.");
     for (int i = 0; i < int (features.items.size ()); ++i) {
       const auto& p = features.items[i];
-      if (!site_feature (p.kind))
-        throw std::invalid_argument ("Choose an existing tree or structure.");
+      if (!p.site_feature ())
+        throw std::invalid_argument ("Keep crops and mulch in the layouts.");
       if (auto why = features.conflict (site, p, i); !why.empty ()) {
         auto label = p.label.empty () ? std::string (name (p.kind)) : p.label;
         throw std::invalid_argument ("Existing " + label + ". " +
@@ -47,10 +48,24 @@ namespace moppe::garden {
   const Proposal*
   new_conflict (const Survey& bare, const Survey& changed, const Plan& layout) {
     const bool too_many = !layout.valid_service (changed);
-    for (const auto& p : layout.items)
-      if ((too_many && p.kind == Kind::post) || !p.fits (changed) ||
+    for (const auto& p : layout.items) {
+      if (!p.fits (changed))
+        return &p;
+      if (p.existing) {
+        // A saved sowing and its undo history refer to this precise box.
+        // Relabelling it or refining the ground beneath it is harmless.
+        auto box = surveyed_bed (changed, p.at);
+        if (!box || box->width != p.width || box->depth != p.depth ||
+            box->angle != p.angle ||
+            abs (y_of (box->soil) - changed.level (p.at) - p.height) >
+              .001f * u::m)
+          return &p;
+        continue;
+      }
+      if ((too_many && p.kind == Kind::post) ||
           (!p.on_clear_ground (changed) && p.on_clear_ground (bare)))
         return &p;
+    }
     return nullptr;
   }
 
@@ -61,6 +76,9 @@ namespace moppe::garden {
       if (!layout.preview)
         throw std::runtime_error ("Cannot check layout " + layout.title);
       if (auto* p = new_conflict (bare, next, *layout.preview)) {
+        if (p->existing)
+          throw std::runtime_error ("Clear the bed in " + layout.title +
+                                    " before changing its frame.");
         auto label =
           p->label.empty () ? std::string (name (p->kind)) : p->label;
         throw std::runtime_error ("Move " + label + " in " + layout.title +
@@ -71,10 +89,10 @@ namespace moppe::garden {
 
   Survey with_existing (const Survey& bare,
                         const Plan& features,
-                        const Layouts& layouts) {
+                        std::span<const LayoutFile> layouts) {
     auto next = bare;
     install_existing (next, features);
-    check_layouts (bare, next, layouts.list (bare));
+    check_layouts (bare, next, layouts);
     return next;
   }
 }

@@ -149,12 +149,11 @@ namespace moppe::garden {
       entries.push_back (std::move (sample));
     }
     std::erase_if (entries, [&] (const LayoutFile& entry) {
-      return entry.preview &&
-             std::ranges::any_of (
-               entry.preview->items, [&] (const Proposal& p) {
-                 return (editing_site && !site_feature (p.kind)) ||
-                        (!s.accepts_posts () && p.fixture ());
-               });
+      return entry.preview && std::ranges::any_of (
+                                entry.preview->items, [&] (const Proposal& p) {
+                                  return (editing_site && !p.site_feature ()) ||
+                                         (!s.accepts_posts () && p.fixture ());
+                                });
     });
     return entries;
   }

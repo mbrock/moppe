@@ -186,6 +186,9 @@ namespace moppe::garden {
   void Shade::surroundings (const Survey& s) {
     for (auto& tri : s.fixed_surfaces ())
       triangle (tri, Block::building);
+    for (const auto& feature : s.hardscape)
+      if (feature.kind == Kind::bed)
+        feature.shadows (s, *this, -1);
     for (auto& t : s.trees)
       tree (t);
     // A local plot has a single planar slope. Its two triangles are

@@ -4,7 +4,9 @@
 #include "plot.hh"
 #include "projects.hh"
 #include "rain.hh"
+#include "schedule.hh"
 #include "test_project.hh"
+#include "yard.hh"
 
 #include <tests/test.hh>
 
@@ -26,7 +28,7 @@ namespace moppe::garden {
       auto bench = Proposal::make (Kind::bench, patio.at);
       auto rail = Proposal::make (Kind::fence, plan_position (17, 12));
       const Plan features { { house, spruce, patio, bench, rail } };
-      auto before = with_existing (site, features, layouts);
+      auto before = with_existing (site, features, layouts.list (site));
       MOPPE_CHECK (!fs::exists (existing_file (site)));
       MOPPE_CHECK (!fs::exists (design));
       MOPPE_CHECK (site.buildings.empty () && site.trees.empty ());
@@ -74,6 +76,92 @@ namespace moppe::garden {
       MOPPE_CHECK (z_of (plan (g.feet ())) > 12.f * m);
     }
 
+    MOPPE_TEST (existing_bed_keeps_its_soil_and_one_crop_per_layout) {
+      ScratchLayouts root;
+      auto bare = PlotForm { .slope_x = "2" }.create (root.directory);
+      auto box = Proposal::make (Kind::bed, plan_position (9, 15));
+      box.angle = 40.f * u::deg;
+      box.label = "Back step";
+      Plan features { { box } };
+      features.save (bare, existing_file (bare));
+      auto site = Survey::load (bare.directory);
+      Shade world;
+      prepare_site (site, world);
+      MOPPE_CHECK (world.beds ().size () == 1);
+      MOPPE_CHECK (!site.clear (box.at, .35f * m));
+      MOPPE_CHECK (!Plan {}.accepts (site, box));
+      auto fixed = world.bed_at (box.at);
+      MOPPE_CHECK (fixed && fixed->angle == box.angle);
+      auto planting = Proposal::measured (site, *fixed);
+      MOPPE_CHECK (planting.soil_area () == box.soil_area ());
+      MOPPE_CHECK (sensor_at (site, world, box.at, {}) ==
+                   box.top_sensor (site));
+      auto above = site.on_ground (box.at, 2 * m);
+      auto down = unit_direction (Vec3 (0, -1, 0));
+      MOPPE_CHECK (world.pick (above, down, { .proposed = false }).kind ==
+                   Block::structure);
+      auto design = site.directory.parent_path () / "design.garden";
+      Layouts layouts (design);
+      Plan crop;
+      planting.crop = Crop::carrots;
+      planting.mulch = { Covering::straw, .04f * m };
+      MOPPE_CHECK (crop.sow (planting) == 0);
+      layouts.create (site, crop, "Spring");
+      auto spring = layouts.active ();
+      auto record = Plan::read (site, spring);
+      MOPPE_CHECK (record == crop);
+      MOPPE_CHECK (record.shadows (site).beds ().empty ());
+      MOPPE_CHECK (record.required (Covering::straw) ==
+                   box.soil_area () * planting.mulch.thickness);
+      int obstacles = 0;
+      visit_obstacles (site, record, [&] (const Proposal&) { ++obstacles; });
+      MOPPE_CHECK (obstacles == 1);
+      auto schedule = Schedule (site, world, record, {}, box.at);
+      MOPPE_CHECK (schedule.rows.size () == 1 && !schedule.rows[0].fixed);
+      planting.crop = Crop::greens;
+      crop.sow (planting);
+      layouts.create (site, crop, "Autumn");
+      auto current = LocalProject::read (site.directory);
+      auto other = current.duplicate (root.directory, "Twin");
+      auto copy = other.directory.parent_path () / "Layouts";
+      MOPPE_CHECK (Plan::read (other, copy / "Spring.garden") == record);
+      MOPPE_CHECK (Plan::read (other, copy / "Autumn.garden") == crop);
+      MOPPE_CHECK (Plan::read (site, design).items.empty ());
+      auto cannot_load = [&] (const Survey& s, const fs::path& file) {
+        try {
+          Plan::read (s, file);
+          return false;
+        } catch (const std::runtime_error&) {
+          return true;
+        }
+      };
+      MOPPE_CHECK (cannot_load (bare, spring));
+      auto twice = root.directory / "duplicate.garden";
+      Plan { { planting, planting } }.save (site, twice);
+      MOPPE_CHECK (cannot_load (site, twice));
+      MOPPE_CHECK (new_conflict (bare, bare, record));
+      auto changed = features;
+      changed.items.front ().width += .5f * m;
+      auto altered = bare;
+      install_existing (altered, changed);
+      MOPPE_CHECK (new_conflict (bare, altered, record));
+      changed = features;
+      changed.items.front ().label = "Next to the patio";
+      with_existing (bare, changed, current.designs);
+      bool rejected = false;
+      try {
+        with_existing (bare, {}, current.designs);
+      } catch (const std::runtime_error& error) {
+        rejected = std::string_view (error.what ()).contains ("Autumn");
+      }
+      MOPPE_CHECK (rejected);
+      planting.mulch = {};
+      planting.crop = Crop::soil;
+      crop.sow (planting);
+      MOPPE_CHECK (crop.items.empty ());
+      MOPPE_CHECK (!new_conflict (bare, bare, crop));
+    }
+
     MOPPE_TEST (local_plot_existing_edit_protects_the_start_and_all_layouts) {
       ScratchLayouts root;
       auto bare = PlotForm {}.create (root.directory);
@@ -83,17 +171,20 @@ namespace moppe::garden {
       auto blocked = Proposal::make (Kind::bench, bare.spawn ());
       auto accepts = [&] (Plan p) {
         try {
-          with_existing (bare, p, layouts);
+          with_existing (bare, p, layouts.list (bare));
           return true;
         } catch (const std::exception&) {
           return false;
         }
       };
-      MOPPE_CHECK (!accepts ({ { bed } }));
+      MOPPE_CHECK (accepts ({ { bed } }));
+      auto planted = bed;
+      planted.crop = Crop::greens;
+      MOPPE_CHECK (!accepts ({ { planted } }));
       MOPPE_CHECK (!accepts ({ { blocked } }));
       MOPPE_CHECK (!accepts ({ { shed, shed } }));
       MOPPE_CHECK (accepts ({ { shed } }));
-      auto with_shed = with_existing (bare, { { shed } }, layouts);
+      auto with_shed = with_existing (bare, { { shed } }, layouts.list (bare));
       layouts.history ().remember ({});
       layouts.history ().remember ({ { bed } });
       layouts.discard_if ([&] (const Plan& p) {

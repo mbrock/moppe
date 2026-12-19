@@ -140,7 +140,7 @@ never changed.
 ### Model what is there today
 
 On a local plot, choose **Edit site** in Plan. Put down the existing
-house, shed, paths, paving, fences, benches, taps and trees using the same
+house, shed, paths, paving, fences, benches, taps, beds and trees with the same
 drag handles and measurement fields as the layout editor. Use **Name**
 to identify a feature. **Discard** returns to the layout you left.
 The site editor holds changes in memory until you choose **Save site**.
@@ -149,6 +149,12 @@ The saved features share one file, `site/existing.garden`, beside
 `plot.txt`. They stay in place when you hide proposals, try an empty
 layout, study daylight, plan routes or print a design. The roof list
 includes the existing buildings. Edit the site again to move them.
+
+For a bed you already have, set the frame size in **Edit site** and
+choose **Save site**. Right-click it in any layout to plant it or add
+mulch. Each layout can grow a different crop in that same box. To move
+or resize the frame, clear the crop and mulch in the layouts that use
+it first. You can rename the frame without disturbing any planting.
 
 Saving checks the walking start and the layouts in the project. If a
 new wall would run through a planned bed, the editor names the layout

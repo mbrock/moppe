@@ -201,6 +201,9 @@ namespace moppe::garden {
   }
 
   std::optional<Bed> surveyed_bed (const Survey& site, plan_position_t at) {
+    for (const auto& item : site.hardscape)
+      if (item.kind == Kind::bed && item.at == at)
+        return item.bed (site);
     if (!site.source.kalna)
       return {};
     for (const auto& frame : planters (site))

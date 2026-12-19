@@ -52,7 +52,12 @@ namespace moppe::garden {
     p.width = b.width;
     p.depth = b.depth;
     p.height = y_of (b.soil) - s.level (p.at);
+    p.boards = b.boards;
     return p;
+  }
+
+  Bed Proposal::bed (const Survey& s) const {
+    return { s.on_ground (at, height), width, depth, angle, boards };
   }
 
   Proposal Proposal::make (Kind k, plan_position_t p) {
@@ -222,18 +227,17 @@ namespace moppe::garden {
       return;
     }
     if (kind == Kind::bed)
-      shade.bed ({ s.on_ground (at, height), width, depth, angle });
+      shade.bed (bed (s));
     std::array<Vec3, 8> v;
     for (int j = 0; j < 8; ++j) {
       auto p = point ((j & 1) - .5f, ((j >> 1) & 1) - .5f);
       const auto top = kind == Kind::bed ? s.level (at) : s.level (p);
       v[j] = position_value (at_height (p, j < 4 ? s.level (p) : top + height));
     }
+    const auto block = item < 0 ? Block::structure : Block::proposal;
     auto face = [&] (int a, int b, int c, int d) {
-      shade.triangle (
-        { v[a], v[b], v[c] }, Block::proposal, Cover::fixed, item);
-      shade.triangle (
-        { v[a], v[c], v[d] }, Block::proposal, Cover::fixed, item);
+      shade.triangle ({ v[a], v[b], v[c] }, block, Cover::fixed, item);
+      shade.triangle ({ v[a], v[c], v[d] }, block, Cover::fixed, item);
     };
     face (4, 5, 7, 6);
     face (0, 1, 5, 4);

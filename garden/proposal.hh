@@ -36,6 +36,13 @@ namespace moppe::garden {
     bool valid () const;
   };
 
+  // Board thickness follows the physical box. Clearing a crop or
+  // installing a planned bed on site must not change its usable area.
+  struct BedBoards {
+    meters_t end, side;
+    bool operator== (const BedBoards&) const = default;
+  };
+
   struct Proposal {
     bool operator== (const Proposal&) const = default;
     Kind kind = Kind::bed;
@@ -56,11 +63,12 @@ namespace moppe::garden {
 
     // Inside the timber, before settling, ignoring plant stems.
     static constexpr auto rim = .042f * u::m;
+    BedBoards boards { rim, rim };
     meters_t soil_width () const {
-      return width - (existing ? .065f * u::m : 2 * rim);
+      return width - 2 * boards.end;
     }
     meters_t soil_depth () const {
-      return depth - (existing ? .066f * u::m : 2 * rim);
+      return depth - 2 * boards.side;
     }
     auto soil_area () const {
       return soil_width () * soil_depth ();
@@ -94,6 +102,11 @@ namespace moppe::garden {
 
     static Proposal make (Kind, plan_position_t);
     static Proposal measured (const Survey&, const Bed&);
+    Bed bed (const Survey&) const;
+    bool site_feature () const {
+      return garden::site_feature (kind) && !existing && crop == Crop::soil &&
+             !mulch.present ();
+    }
     plan_position_t point (float u, float v) const;
     bool contains (plan_position_t) const;
     bool valid_model () const;

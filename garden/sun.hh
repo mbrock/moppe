@@ -54,6 +54,8 @@ namespace moppe::garden {
     position_t soil;
     meters_t width, depth;
     degrees_t angle;
+    // The first survey recorded narrower end grain and side boards.
+    BedBoards boards { .0325f * u::m, .033f * u::m };
     spatial::Footprint footprint () const;
     bool contains (plan_position_t) const;
     plan_position_t probe (int column, int row) const;

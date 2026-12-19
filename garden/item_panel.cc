@@ -176,11 +176,15 @@ namespace moppe::garden::panel {
     }
   }
 
-  void item_panel (
-    Paper& p, const Proposal& item, const Inspect& inspect, float x, float y) {
+  void item_panel (Paper& p,
+                   const Proposal& item,
+                   const Inspect& inspect,
+                   float x,
+                   float y,
+                   bool editing_site) {
     const float l = x + 14;
     p.panel (x, y, 242, 250);
-    const bool bed = item.kind == Kind::bed;
+    const bool bed = item.kind == Kind::bed && !editing_site;
     if (item.existing)
       p.label (l, y + 24, "EXISTING BED", 12, sage, true);
     else {

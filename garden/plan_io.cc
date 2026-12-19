@@ -118,11 +118,11 @@ namespace moppe::garden {
     }
 
     Proposal on_site (const Survey& s, Proposal p) {
-      if (!p.fits (s) || (p.existing && !s.source.kalna))
+      if (!p.fits (s))
         throw std::runtime_error ("Plan falls outside survey parcel");
       // Older plans contain heights relative to a shared export pivot.
       // Use today's survey for the frame, retaining all planting choices.
-      if (p.existing)
+      if (p.existing) {
         if (auto actual = surveyed_bed (s, p.at)) {
           auto corrected = Proposal::measured (s, *actual);
           corrected.crop = p.crop;
@@ -130,6 +130,10 @@ namespace moppe::garden {
           corrected.label = p.label;
           return corrected;
         }
+        // Detached studies may predate the current set of yard parts.
+        if (s.managed () || !s.source.kalna)
+          throw std::runtime_error ("Missing existing bed for this crop");
+      }
       return p;
     }
 
@@ -213,6 +217,10 @@ namespace moppe::garden {
     // Parse each item independently. A missing label or measurement must
     // never consume the first field of the next row.
     read_items (in, v, [&] (Proposal p) {
+      if (p.existing && std::ranges::any_of (result.items, [&] (const auto& a) {
+            return a.existing && a.at == p.at;
+          }))
+        throw std::runtime_error ("Repeated planting in an existing bed");
       result.items.push_back (on_site (s, std::move (p)));
     });
     if (!result.valid_service (s))

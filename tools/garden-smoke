@@ -196,6 +196,26 @@ def exercise(binary, root, render, video):
     shot('surveyed', terrain, (), '--layer', 'sun')
     shot('surveyed-house', terrain, ['click 319 64', 'click 343 64'])
     shot('reach', root / 'cottage', (), '--layer', 'hose')
+    # A shared frame stays on site. Sow from the context menu, then try
+    # to move the box out from under that crop in another editor session.
+    fixed = root / 'Allotment'
+    (fixed / 'site').mkdir(parents=True)
+    shutil.copyfile(root / 'cottage/site/plot.txt', fixed / 'site/plot.txt')
+    shot('carrots', fixed, ['click 311 60', 'click 181 541', 'point 711 456',
+                            'click 711 456', 'click 350 59',
+                            'click 710 456 right', 'click 927 434'])
+    frame = fixed / 'site/existing.garden'
+    carrot = fixed / 'design.garden'
+    original = frame.read_text()
+    crop = carrot.read_text()
+    check(original.splitlines()[-1].split()[7:9] == ['0', '0'] and
+          crop.splitlines()[-1].split()[7:9] == ['2', '1'],
+          'Expected one fixed frame with carrots in the layout')
+    shot('protect', fixed, ['click 349 64', 'press 711 456', 'point 723 469',
+                            'point 830 465', 'release 830 465', 'click 350 59'])
+    check(original == frame.read_text() and carrot.read_text() == crop,
+          'Moving a planted frame changed its site or layout')
+    run('--site', fixed / 'site', '--check-project')
     project = root / 'draft'
     site = project / 'site'
     site.mkdir(parents=True)

@@ -15,6 +15,7 @@ namespace moppe::garden {
   void check_layouts (const Survey& before,
                       const Survey& after,
                       std::span<const LayoutFile> layouts);
-  Survey
-  with_existing (const Survey& bare, const Plan& features, const Layouts&);
+  Survey with_existing (const Survey& bare,
+                        const Plan& features,
+                        std::span<const LayoutFile> layouts);
 }

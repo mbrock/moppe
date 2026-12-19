@@ -411,8 +411,7 @@ namespace moppe::garden {
       if (a.kind == Kind::bed && (!a.existing || a.mulch.present ())) {
         DrawList surface;
         draw_soil (surface, s, a);
-        Bed bed { s.on_ground (a.at, a.height), a.width, a.depth, a.angle };
-        out.soil.emplace (bed, r.create_mesh (surface));
+        out.soil.emplace (a.bed (s), r.create_mesh (surface));
       }
     }
     fixed.batch_static_materials ();

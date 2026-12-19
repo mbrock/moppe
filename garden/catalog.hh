@@ -94,7 +94,7 @@ namespace moppe::garden {
   inline constexpr std::array property_tools {
     Kind::house, Kind::shed,  Kind::path,      Kind::patio,
     Kind::fence, Kind::bench, Kind::broadleaf, Kind::spruce,
-    Kind::fruit, Kind::shrub, Kind::post
+    Kind::fruit, Kind::shrub, Kind::post,      Kind::bed
   };
   constexpr bool site_feature (Kind k) {
     for (auto item : property_tools)
