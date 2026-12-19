@@ -1,6 +1,7 @@
 #include <moppe/correct_math.hh>
 #include <moppe/game/apple_placement.hh>
 #include <moppe/game/forest.hh>
+#include <moppe/game/forest_recruitment.hh>
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/oak_placement.hh>
 #include <moppe/game/places.hh>
@@ -31,7 +32,13 @@ namespace moppe::game {
     constexpr meters_t pine_height = 14.0f * u::m;
     constexpr meters_t birch_height = 13.4f * u::m;
     constexpr meters_t oak_height = 12.0f * u::m;
-    constexpr scale_factor_t fell_shrink = 0.30f * scale_factor[one];
+
+    scale_factor_t tree_vigour (map::ForestCover cover,
+                                map::SurfaceMoisture moisture) {
+      return (0.82f + 0.30f * cover.numerical_value_in (one) +
+              0.26f * moisture.numerical_value_in (one)) *
+             scale_factor[one];
+    }
 
     constexpr scale_factor_t stand_radius = 0.19f * scale_factor[one];
 
@@ -69,10 +76,7 @@ namespace moppe::game {
       return render::tree_species_profile (site.form).reference_height *
              site.size.numerical_value_in (one);
     // Cover and moisture both favour a taller stand.
-    const scale_factor_t vigour =
-      (0.82f + 0.30f * site.cover.numerical_value_in (one) +
-       0.26f * site.moisture.numerical_value_in (one)) *
-      scale_factor[one];
+    const auto vigour = tree_vigour (site.cover, site.moisture);
     const meters_t species =
       site.form == ForestForm::Pine  ? pine_height
       : site.form == ForestForm::Oak ? oak_height
@@ -596,11 +600,6 @@ namespace moppe::game {
   }
 
   namespace {
-    constexpr scale_factor_t stream_proposal_scale_min =
-      0.55f * scale_factor[one];
-    constexpr scale_factor_t stream_proposal_scale_max =
-      0.95f * scale_factor[one];
-    constexpr scale_factor_t stream_exclusion_ratio = 0.40f * scale_factor[one];
     constexpr meters_t stream_tile_target = 128.0f * u::m;
     constexpr meters_t visual_load_radius = 1280.0f * u::m;
     constexpr meters_t visual_evict_radius = 1472.0f * u::m;
@@ -608,38 +607,6 @@ namespace moppe::game {
     constexpr meters_t physics_evict_radius = 512.0f * u::m;
     constexpr meters_t spawn_physics_prime_radius = 900.0f * u::m;
     constexpr meters_t teleport_prime_radius = 768.0f * u::m;
-
-    proportion_t stream_draw (std::uint32_t identity, std::uint32_t lane) {
-      return hash_lane (identity, lane) * proportion[one];
-    }
-
-    std::uint32_t stream_grove_laps (meters_t extent, meters_t patch) {
-      return std::max<std::uint32_t> (
-        1,
-        static_cast<std::uint32_t> (
-          std::round ((extent / patch).numerical_value_in (one))));
-    }
-
-    proportion_t stream_birch_grove (meters_t x,
-                                     meters_t z,
-                                     meters_t width,
-                                     meters_t depth,
-                                     std::uint32_t laps_x,
-                                     std::uint32_t laps_z,
-                                     std::uint32_t seed) {
-      const proportion_t along_x = x / width;
-      const proportion_t along_z = z / depth;
-      const noise_signal_t field =
-        0.65f * periodic_noise (along_x, along_z, laps_x, seed ^ 0x5b1e) +
-        0.35f * periodic_noise (along_x, along_z, laps_z, seed ^ 0x8c3d);
-      return band (0.54f * noise_signal[one], 0.68f * noise_signal[one], field);
-    }
-
-    proportion_t stream_wetness (map::SurfaceMoisture moisture) {
-      return band (0.30f * map::surface_moisture[one],
-                   0.70f * map::surface_moisture[one],
-                   moisture);
-    }
 
     struct PlayStencil {
       std::array<terrain::TerrainIndex, 4> sites;
@@ -730,98 +697,20 @@ namespace moppe::game {
       return n * terrain::terrain_normal[one];
     }
 
-    proportion_t
-    stream_soil_suitability (map::BedrockExposure bedrock,
-                             map::AlvarAbundance alvar,
-                             const terrain::TerrainNormal& normal) {
-      const proportion_t rock_clear =
-        1.0f * proportion[one] - band (0.08f * map::bedrock_exposure[one],
-                                       0.24f * map::bedrock_exposure[one],
-                                       bedrock);
-      const proportion_t alvar_clear =
-        1.0f * proportion[one] -
-        0.90f * band (0.26f * map::alvar_abundance[one],
-                      0.62f * map::alvar_abundance[one],
-                      alvar);
-      const proportion_t flat =
-        std::clamp (
-          static_cast<float> (normal.numerical_value_in (one)[1]), 0.0f, 1.0f) *
-        proportion[one];
-      const proportion_t slope_clear =
-        band (0.80f * proportion[one], 0.90f * proportion[one], flat);
-      return rock_clear.numerical_value_in (one) *
-             alvar_clear.numerical_value_in (one) *
-             slope_clear.numerical_value_in (one) * proportion[one];
-    }
-
     bool stream_roots_dry (const map::SurfaceGeometry& surface,
                            const terrain::WaterView& water,
                            meters_t x,
                            meters_t z) {
-      constexpr meters_t root_plate = 1.6f * u::m;
-      constexpr terrain::ElevationChange wet_depth =
-        0.02f * terrain::surface_elevation[u::m];
-      constexpr std::array<std::array<float, 2>, 7> probes { {
-        { 0.0f, 0.0f },
-        { 1.0f, 0.0f },
-        { 0.5f, 0.866f },
-        { -0.5f, 0.866f },
-        { -1.0f, 0.0f },
-        { -0.5f, -0.866f },
-        { 0.5f, -0.866f },
-      } };
       const terrain::TerrainDomain& domain = surface.domain ();
-      for (const auto& [dx, dz] : probes) {
-        const meters_t px = x + root_plate * dx;
-        const meters_t pz = z + root_plate * dz;
+      return woodland::roots_dry (x, z, [&] (meters_t px, meters_t pz) {
         const terrain::SurfaceElevation ground =
           PlayStencil (domain, px, pz).sample_elevation (surface);
         const position_t where = position (Vec3 (
           px.numerical_value_in (u::m), 0.0f, pz.numerical_value_in (u::m)));
         const terrain::SurfaceElevation level =
           water.sample<terrain::surface_elevation> (where);
-        if (level - ground > wet_depth)
-          return false;
-      }
-      return true;
-    }
-
-    ForestAge stream_age_from_identity (std::uint32_t identity,
-                                        map::StandRecovery recovery) {
-      const proportion_t age_draw =
-        stream_draw (identity, 6) *
-        std::lerp (0.2f,
-                   1.0f,
-                   band (0.03f * map::stand_recovery[one],
-                         0.6f * map::stand_recovery[one],
-                         recovery)
-                     .numerical_value_in (one));
-      if (age_draw < 0.18f * proportion[one])
-        return ForestAge::Sapling;
-      if (age_draw < 0.46f * proportion[one])
-        return ForestAge::Young;
-      if (age_draw < 0.94f * proportion[one])
-        return ForestAge::Mature;
-      return ForestAge::Ancient;
-    }
-
-    TreeSizeFactor stream_size_for_age (ForestAge age, std::uint32_t identity) {
-      const proportion_t along = stream_draw (identity, 4);
-      const auto between = [along] (float least, float range) {
-        return least * tree_size_factor[one] +
-               range * along.numerical_value_in (one) * tree_size_factor[one];
-      };
-      switch (age) {
-      case ForestAge::Sapling:
-        return between (0.18f, 0.27f);
-      case ForestAge::Young:
-        return between (0.48f, 0.32f);
-      case ForestAge::Mature:
-        return between (0.78f, 0.42f);
-      case ForestAge::Ancient:
-        return between (1.25f, 0.45f);
-      }
-      return 1.0f * tree_size_factor[one];
+        return level - ground;
+      });
     }
 
     proportion_t stream_autumn_at (const AutumnBand& autumn,
@@ -921,8 +810,7 @@ namespace moppe::game {
       1024.0f));
     const meters_t step_x = width / static_cast<float> (size);
     const meters_t step_z = depth / static_cast<float> (size);
-    const std::uint32_t grove_laps_x = stream_grove_laps (width, 200.0f * u::m);
-    const std::uint32_t grove_laps_z = stream_grove_laps (depth, 80.0f * u::m);
+    const woodland::Groves groves { width, depth, seed };
     const std::size_t texels = std::size_t (size) * size;
     RasterCache cache;
     const auto fields = generated.play_field_key ();
@@ -1013,7 +901,7 @@ namespace moppe::game {
                          ground.delta_from_zero ().numerical_value_in (u::m),
                          z.numerical_value_in (u::m)))))
             continue;
-          const proportion_t substrate = stream_soil_suitability (
+          const proportion_t substrate = woodland::soil_suitability (
             stencil.sample<map::bedrock_exposure> (generated),
             stencil.sample<map::alvar_abundance> (generated),
             sample_coarse_normal (surface, x, z));
@@ -1027,43 +915,24 @@ namespace moppe::game {
             stencil.sample<map::mountain_birch_abundance> (generated);
           const map::BurnRecency burn =
             stencil.sample<map::burn_recency> (generated);
-          const proportion_t trail =
-            stencil.sample<map::trail_influence> (generated);
-          const proportion_t home =
-            stencil.sample<map::home_base_influence> (generated);
-          const proportion_t unrouted =
-            std::clamp ((1.0f - trail.numerical_value_in (one)) *
-                          (1.0f - home.numerical_value_in (one)),
-                        0.0f,
-                        1.0f) *
-            proportion[one];
-          proportion_t pop = band (0.08f * map::forest_cover[one],
-                                   0.62f * map::forest_cover[one],
-                                   cover)
-                               .numerical_value_in (one) *
-                             substrate.numerical_value_in (one) *
-                             proportion[one];
-          const proportion_t open_pop =
-            (0.34f * pine.numerical_value_in (one) +
-             0.32f * fell.numerical_value_in (one)) *
-            unrouted.numerical_value_in (one) *
-            substrate.numerical_value_in (one) * proportion[one];
-          const proportion_t grove = stream_birch_grove (
-            x, z, width, depth, grove_laps_x, grove_laps_z, seed);
-          proportion_t pioneer_pop = 0.0f * proportion[one];
+          const auto unrouted = woodland::off_routes (
+            stencil.sample<map::trail_influence> (generated),
+            stencil.sample<map::home_base_influence> (generated));
+          auto pop = woodland::canopy_population (cover, substrate);
+          const auto open_pop =
+            woodland::open_population (pine, fell, unrouted, substrate);
+          const proportion_t grove = groves (x, z);
           const map::SurfaceMoisture moisture =
             stencil.sample<map::surface_moisture> (generated);
-          if (grove > 0.0f * proportion[one]) {
-            const proportion_t habitat =
-              band (0.25f * map::tree_habitat[one],
-                    0.60f * map::tree_habitat[one],
-                    stencil.sample<map::tree_habitat> (generated));
-            pioneer_pop = 0.22f * grove.numerical_value_in (one) *
-                          stream_wetness (moisture).numerical_value_in (one) *
-                          habitat.numerical_value_in (one) *
-                          unrouted.numerical_value_in (one) *
-                          substrate.numerical_value_in (one) * proportion[one];
-          }
+          const auto pioneer_pop =
+            grove > 0.0f * proportion[one]
+              ? woodland::pioneer_population (
+                  grove,
+                  moisture,
+                  stencil.sample<map::tree_habitat> (generated),
+                  unrouted,
+                  substrate)
+              : 0.0f * proportion[one];
           const bool pioneer = pioneer_pop > pop && pioneer_pop >= open_pop;
           pop = std::max ({ pop, open_pop, pioneer_pop });
           const bool burnt = burn > 1e-6f * map::burn_recency[one];
@@ -1109,21 +978,13 @@ namespace moppe::game {
           const proportion_t w_fell = share (fell, {});
           // Shift spruce share toward birch inside birch groves / pioneer
           // stands.
-          const proportion_t edge =
-            1.0f * proportion[one] - band (0.15f * map::forest_cover[one],
-                                           0.55f * map::forest_cover[one],
-                                           cover);
           const proportion_t birch_shift =
-            (pioneer
-               ? 1.0f
-               : std::clamp (
-                   0.03f + grove.numerical_value_in (one) *
-                             (0.30f +
-                              0.70f * std::max (
-                                        edge, 0.8f * stream_wetness (moisture))
-                                        .numerical_value_in (one)),
-                   0.0f,
-                   1.0f)) *
+            (pioneer ? 1.0f
+                     : std::clamp (
+                         woodland::birch_probability (cover, grove, moisture)
+                           .numerical_value_in (one),
+                         0.0f,
+                         1.0f)) *
             proportion[one];
           w_birch += w_spruce * birch_shift.numerical_value_in (one);
           w_spruce *= (1.0f - birch_shift.numerical_value_in (one));
@@ -1142,15 +1003,8 @@ namespace moppe::game {
           w_birch *= live_share.numerical_value_in (one);
           const proportion_t wf = w_fell * live_share.numerical_value_in (one);
 
-          const float rec_shrink =
-            std::lerp (0.45f,
-                       1.0f,
-                       band (0.0f * map::stand_recovery[one],
-                             0.3f * map::stand_recovery[one],
-                             recovery)
-                         .numerical_value_in (one));
-          const float vigour = 0.82f + 0.30f * cover.numerical_value_in (one) +
-                               0.26f * moisture.numerical_value_in (one);
+          const auto rec_shrink = woodland::recovery_scale (recovery);
+          const auto vigour = tree_vigour (cover, moisture);
           // From above it is the area of each crown that contributes colour.
           // Use the same height and radius ratios as the streamed instances,
           // including the spreading fell birches and the stunted bog pines.
@@ -1161,9 +1015,9 @@ namespace moppe::game {
             std::lerp (1.0f, 0.28f, bog.numerical_value_in (one)) *
             (1.0f - 0.4f * w_fell.numerical_value_in (one));
           constexpr meters_t fell_size =
-            birch_height * fell_shrink.numerical_value_in (one);
+            birch_height * woodland::fell_shrink.numerical_value_in (one);
           const scale_factor_t growth =
-            1.5f * vigour * rec_shrink * scale_factor[one];
+            1.5f * vigour * rec_shrink.numerical_value_in (one);
           const meters_t h_spruce =
             spruce_size * growth.numerical_value_in (one) * 0.86f;
           const meters_t h_pine =
@@ -1202,8 +1056,9 @@ namespace moppe::game {
                                    opt_weight
                                : 0.0f * u::m;
 
-          const float crown_depth = 1.15f * total_pop.numerical_value_in (one) *
-                                    std::lerp (0.55f, 1.0f, rec_shrink);
+          const float crown_depth =
+            1.15f * total_pop.numerical_value_in (one) *
+            std::lerp (0.55f, 1.0f, rec_shrink.numerical_value_in (one));
           const float opt_depth = crown_depth * opt_weight;
           const meters_t elev_m =
             ground.delta_from_zero ().numerical_value_in (u::m) * u::m;
@@ -1439,7 +1294,7 @@ namespace moppe::game {
     const meters_t micro_w = width / static_cast<float> (micro_nx);
     const meters_t micro_d = depth / static_cast<float> (micro_nz);
     const meters_t exclusion =
-      spacing * stream_exclusion_ratio.numerical_value_in (one);
+      spacing * woodland::exclusion_ratio.numerical_value_in (one);
     const square_meters_t exclusion_sq = exclusion * exclusion;
     const int halo_x =
       std::max (1,
@@ -1463,27 +1318,11 @@ namespace moppe::game {
     const int span_x = (gx_end + halo_x) - gx0;
     const int span_z = (gz_end + halo_z) - gz0;
 
-    const std::uint32_t grove_laps_x = stream_grove_laps (width, 200.0f * u::m);
-    const std::uint32_t grove_laps_z = stream_grove_laps (depth, 80.0f * u::m);
+    const woodland::Groves groves { width, depth, ctx.seed };
 
     struct TileCandidate {
-      meters_t x {};
-      meters_t z {};
-      map::ForestCover cover {};
-      map::SurfaceMoisture moisture {};
-      proportion_t grove {};
-      bool pioneer = false;
-      bool snag = false;
-      bool garden = false;
-      map::SpruceAbundance spruce {};
-      map::PineAbundance pine {};
-      map::BirchAbundance birch {};
-      map::MountainBirchAbundance fell {};
-      map::SphagnumAbundance bog {};
-      map::StandRecovery recovery {};
-      proportion_t priority {};
-      std::uint32_t identity = 0;
-      std::uint32_t tree_id = 0;
+      woodland::Candidate tree {};
+      std::uint32_t id = 0;
     };
     struct CellSlot {
       std::array<TileCandidate, 2> items {};
@@ -1545,13 +1384,13 @@ namespace moppe::game {
               for (int i = ix; i < span_x; i += micro_nx) {
                 auto& slot = grid[j * span_x + i];
                 slot.count = 1;
-                slot.items[0] = { .x = x,
-                                  .z = z,
-                                  .cover = cover,
-                                  .garden = true,
-                                  .identity =
-                                    lattice_hash (tree_id, 0, ctx.seed),
-                                  .tree_id = tree_id };
+                slot.items[0] = { .tree = { .x = x,
+                                            .z = z,
+                                            .cover = cover,
+                                            .origin = woodland::Origin::orchard,
+                                            .identity = lattice_hash (
+                                              tree_id, 0, ctx.seed) },
+                                  .id = tree_id };
               }
           }
         }
@@ -1571,152 +1410,34 @@ namespace moppe::game {
         for (std::uint32_t k = 0; k < 2; ++k) {
           const std::uint32_t identity =
             lattice_hash (wgx, wgz, ctx.seed ^ (k * 0x9e3779b9u));
-          const proportion_t plant_draw = stream_draw (identity, 2);
+          const proportion_t plant_draw = woodland::draw (identity, 2);
           if (plant_draw.numerical_value_in (one) >
-              stream_proposal_scale_max.numerical_value_in (one))
+              woodland::proposal_scale_max.numerical_value_in (one))
             continue;
           const meters_t x =
             (static_cast<float> (wgx) + hash_lane (identity, 0)) * micro_w;
           const meters_t z =
             (static_cast<float> (wgz) + hash_lane (identity, 1)) * micro_d;
           const PlayStencil stencil (domain, x, z);
-          const proportion_t substrate = stream_soil_suitability (
+          const proportion_t substrate = woodland::soil_suitability (
             stencil.sample<map::bedrock_exposure> (generated),
             stencil.sample<map::alvar_abundance> (generated),
             sample_coarse_normal (surface, x, z));
-          if (substrate <= 0.01f * proportion[one])
-            continue;
-          const map::ForestCover cover =
-            stencil.sample<map::forest_cover> (generated);
-          proportion_t population = band (0.08f * map::forest_cover[one],
-                                          0.62f * map::forest_cover[one],
-                                          cover)
-                                      .numerical_value_in (one) *
-                                    substrate.numerical_value_in (one) *
-                                    proportion[one];
-          const map::PineAbundance pine =
-            stencil.sample<map::pine_abundance> (generated);
-          const map::MountainBirchAbundance fell =
-            stencil.sample<map::mountain_birch_abundance> (generated);
-          const map::BurnRecency burn =
-            stencil.sample<map::burn_recency> (generated);
-          const bool burnt = burn > 1e-6f * map::burn_recency[one];
-          const age_t since_fire =
-            (burnt ? -12.0f * cr::log (burn.numerical_value_in (one))
-                   : std::numeric_limits<float>::infinity ()) *
-            age[astronomy::Julian_year];
-          const proportion_t snag_population =
-            (burnt ? 0.42f *
-                       cr::exp (
-                         (-since_fire / (30.0f * age[astronomy::Julian_year]))
-                           .numerical_value_in (one)) *
-                       substrate.numerical_value_in (one)
-                   : 0.0f) *
-            proportion[one];
-          bool routes_loaded = false;
-          proportion_t routes = 0.0f * proportion[one];
-          const auto unrouted = [&] {
-            if (!routes_loaded) {
-              routes =
-                (1.0f - stencil.sample<map::trail_influence> (generated)
-                          .numerical_value_in (one)) *
-                (1.0f - stencil.sample<map::home_base_influence> (generated)
-                          .numerical_value_in (one)) *
-                proportion[one];
-              routes_loaded = true;
-            }
-            return routes;
-          };
-          const proportion_t open_population =
-            (pine != 0.0f * map::pine_abundance[one] ||
-             fell != 0.0f * map::mountain_birch_abundance[one])
-              ? (0.34f * pine.numerical_value_in (one) +
-                 0.32f * fell.numerical_value_in (one)) *
-                  std::clamp (
-                    unrouted ().numerical_value_in (one), 0.0f, 1.0f) *
-                  substrate.numerical_value_in (one) * proportion[one]
-              : 0.0f * proportion[one];
-          const proportion_t upper_population = std::min (
-            std::max (
-              { population, open_population, 0.22f * proportion[one] }) +
-              snag_population,
-            1.0f * proportion[one]);
-          const scale_factor_t upper_scale =
-            std::lerp (stream_proposal_scale_min.numerical_value_in (one),
-                       stream_proposal_scale_max.numerical_value_in (one),
-                       upper_population.numerical_value_in (one)) *
-            scale_factor[one];
-          const probability_t upper_planted =
-            upper_population.numerical_value_in (one) *
-            upper_scale.numerical_value_in (one) * probability[one];
-          if (plant_draw.numerical_value_in (one) >
-              upper_planted.numerical_value_in (one))
-            continue;
-
-          const proportion_t grove = stream_birch_grove (
-            x, z, width, depth, grove_laps_x, grove_laps_z, ctx.seed);
-          map::SurfaceMoisture moisture = 0.0f * map::surface_moisture[one];
-          bool pioneer = false;
-          if (grove > 0.0f * proportion[one]) {
-            const proportion_t habitat =
-              band (0.25f * map::tree_habitat[one],
-                    0.60f * map::tree_habitat[one],
-                    stencil.sample<map::tree_habitat> (generated));
-            const proportion_t open_route = unrouted ();
-            moisture = stencil.sample<map::surface_moisture> (generated);
-            const proportion_t pioneer_population =
-              0.22f * grove.numerical_value_in (one) *
-              stream_wetness (moisture).numerical_value_in (one) *
-              habitat.numerical_value_in (one) *
-              std::clamp (open_route.numerical_value_in (one), 0.0f, 1.0f) *
-              substrate.numerical_value_in (one) * proportion[one];
-            pioneer = pioneer_population > population;
-            population = std::max (population, pioneer_population);
+          const auto candidate = woodland::recruit (
+            x,
+            z,
+            identity,
+            plant_draw,
+            substrate,
+            groves,
+            [&]<typename Field> (Field) {
+              return stencil.sample<Field {}> (generated);
+            },
+            [&] { return stream_roots_dry (surface, water, x, z); });
+          if (candidate) {
+            const std::uint32_t tree_id = (wgz * micro_nx + wgx) * 2u + k + 1u;
+            slot.items[slot.count++] = { *candidate, tree_id };
           }
-          if (open_population > population) {
-            population = open_population;
-            pioneer = false;
-          }
-          const proportion_t pre_snag = population;
-          population =
-            std::min (population + snag_population, 1.0f * proportion[one]);
-          const scale_factor_t proposal_scale =
-            std::lerp (stream_proposal_scale_min.numerical_value_in (one),
-                       stream_proposal_scale_max.numerical_value_in (one),
-                       population.numerical_value_in (one)) *
-            scale_factor[one];
-          const probability_t planted =
-            population.numerical_value_in (one) *
-            proposal_scale.numerical_value_in (one) * probability[one];
-          if ((cover < 0.06f * map::forest_cover[one] &&
-               population <= 0.0f * proportion[one]) ||
-              plant_draw.numerical_value_in (one) >
-                planted.numerical_value_in (one) ||
-              !stream_roots_dry (surface, water, x, z))
-            continue;
-          const bool snag =
-            stream_draw (identity, 11) *
-              (pre_snag + snag_population).numerical_value_in (one) <
-            snag_population;
-          const std::uint32_t tree_id = (wgz * micro_nx + wgx) * 2u + k + 1u;
-          slot.items[slot.count++] = {
-            .x = x,
-            .z = z,
-            .cover = cover,
-            .moisture = moisture,
-            .grove = grove,
-            .pioneer = pioneer,
-            .snag = snag,
-            .spruce = stencil.sample<map::spruce_abundance> (generated),
-            .pine = pine,
-            .birch = stencil.sample<map::birch_abundance> (generated),
-            .fell = fell,
-            .bog = stencil.sample<map::sphagnum_abundance> (generated),
-            .recovery = stencil.sample<map::stand_recovery> (generated),
-            .priority = stream_draw (identity, 3),
-            .identity = identity,
-            .tree_id = tree_id,
-          };
         }
       }
     }
@@ -1788,7 +1509,8 @@ namespace moppe::game {
         const CellSlot& cell =
           grid[static_cast<std::size_t> (gz - gz0) * span_x + (gx - gx0)];
         for (std::uint8_t ci = 0; ci < cell.count; ++ci) {
-          const TileCandidate& c = cell.items[ci];
+          const auto& [c, tree_id] = cell.items[ci];
+          const bool orchard = c.origin == woodland::Origin::orchard;
           if (!owns_point (c.x, c.z))
             continue;
           // 1-hop local Matérn-II hard-core thinning: a candidate survives iff
@@ -1801,13 +1523,10 @@ namespace moppe::game {
                 grid[static_cast<std::size_t> (gz + dz - gz0) * span_x +
                      (gx + dx - gx0)];
               for (std::uint8_t ni = 0; ni < ncell.count; ++ni) {
-                const TileCandidate& n = ncell.items[ni];
-                if (n.tree_id == c.tree_id)
+                const auto& [n, other_id] = ncell.items[ni];
+                if (other_id == tree_id)
                   continue;
-                const bool higher =
-                  n.priority < c.priority ||
-                  (n.priority == c.priority && n.identity < c.identity);
-                if (!higher)
+                if (!woodland::precedes (n, c))
                   continue;
                 const meters_t ddx =
                   terrain::minimum_image_delta (c.x - n.x, width);
@@ -1823,9 +1542,9 @@ namespace moppe::game {
           if (blocked)
             continue;
           // Retain the stable 55% canopy share (matching ForestLandscape).
-          if (!c.garden && (c.identity * 2654435761u >> 8) % 1000u >= 550u)
+          if (!orchard && (c.identity * 2654435761u >> 8) % 1000u >= 550u)
             continue;
-          if (!felled_ids.empty () && felled_ids.contains (c.tree_id))
+          if (!felled_ids.empty () && felled_ids.contains (tree_id))
             continue;
 
           const plan_position_t spot = plan_position (c.x, c.z);
@@ -1895,7 +1614,7 @@ namespace moppe::game {
             const bool body_here = wlevel - coarse_e > wet_eps;
             // Dry water texels store coarse ground. A hollow in a refined
             // orchard is not a pond. Keep the whole plot clear of real water.
-            wet_site = c.garden
+            wet_site = orchard
                          ? body_here
                          : (body_here && wlevel + shore_margin > fine_e) ||
                              wlevel - fine_e > fine_wet_eps;
@@ -1920,96 +1639,17 @@ namespace moppe::game {
           site.cover = c.cover;
           site.moisture = sampled_moisture;
           site.seed = c.identity;
-          if (c.garden) {
+          if (orchard) {
             if (margin < 2.5f * u::m)
               continue;
             site.form = *apple_form;
             site.age = ForestAge::Mature;
-            site.size = stream_size_for_age (site.age, c.identity);
-          } else if (c.snag) {
-            site.age = stream_draw (c.identity, 12) < 0.25f * proportion[one]
-                         ? ForestAge::Ancient
-                         : ForestAge::Mature;
-            site.size =
-              stream_size_for_age (site.age, c.identity) *
-              (0.45f +
-               0.45f * stream_draw (c.identity, 13).numerical_value_in (one));
-            site.form = ForestForm::Snag;
+            site.size = woodland::size_for_age (site.age, c.identity);
           } else {
-            site.age = stream_age_from_identity (c.identity, c.recovery);
-            // After a cut, the first trees to return on the bright
-            // strip along the track are mostly young. Let the old
-            // canopy from farther back still reach over it.
-            if (road.found && road.tier == terrain::WayTier::ForestTrack &&
-                !road.bridge && margin < 2.10f * u::m) {
-              const proportion_t draw = stream_draw (c.identity, 31);
-              if (draw < 0.57f * proportion[one])
-                site.age = ForestAge::Sapling;
-              else if (draw < 0.86f * proportion[one])
-                site.age = ForestAge::Young;
-            }
-            const std::array<proportion_t, 4> shares {
-              c.spruce, c.pine, c.birch, c.fell
-            };
-            const proportion_t total =
-              shares[0] + shares[1] + shares[2] + shares[3];
-            proportion_t left =
-              stream_draw (c.identity, 9) * total.numerical_value_in (one);
-            std::size_t kind = 0;
-            while (kind < 3 && left >= shares[kind])
-              left -= shares[kind++];
-            if (total <= 0.0f * proportion[one])
-              kind = c.recovery < 0.5f * map::stand_recovery[one] ? 2 : 0;
-            ForestForm form = kind == 1   ? ForestForm::Pine
-                              : kind == 0 ? ForestForm::Conifer
-                              : kind == 3 ? ForestForm::FellBirch
-                                          : ForestForm::Broadleaf;
-            if (form != ForestForm::FellBirch) {
-              bool make_birch = c.pioneer;
-              if (!make_birch && form == ForestForm::Conifer) {
-                const proportion_t edge =
-                  1.0f * proportion[one] - band (0.15f * map::forest_cover[one],
-                                                 0.55f * map::forest_cover[one],
-                                                 c.cover);
-                const probability_t odds =
-                  (0.03f +
-                   c.grove.numerical_value_in (one) *
-                     (0.30f +
-                      0.70f * std::max (
-                                edge, 0.8f * stream_wetness (sampled_moisture))
-                                .numerical_value_in (one))) *
-                  probability[one];
-                make_birch =
-                  stream_draw (c.identity, 7).numerical_value_in (one) <
-                  odds.numerical_value_in (one);
-              }
-              if (make_birch)
-                form = ForestForm::Broadleaf;
-            }
-            const proportion_t fell_share =
-              (total > 0.0f * proportion[one]
-                 ? (c.fell / total).numerical_value_in (one)
-                 : 0.0f) *
-              proportion[one];
-            scale_factor_t shrink = 1.0f * scale_factor[one];
-            if (form == ForestForm::FellBirch)
-              shrink = fell_shrink;
-            else if (form == ForestForm::Conifer)
-              shrink = (1.0f - 0.6f * fell_share.numerical_value_in (one)) *
-                       scale_factor[one];
-            else if (form == ForestForm::Pine)
-              shrink = std::lerp (1.0f, 0.28f, c.bog.numerical_value_in (one)) *
-                       (1.0f - 0.4f * fell_share.numerical_value_in (one)) *
-                       scale_factor[one];
-            shrink *= std::lerp (0.45f,
-                                 1.0f,
-                                 band (0.0f * map::stand_recovery[one],
-                                       0.3f * map::stand_recovery[one],
-                                       c.recovery)
-                                   .numerical_value_in (one));
-            site.size = stream_size_for_age (site.age, c.identity) *
-                        shrink.numerical_value_in (one);
-            site.form = form;
+            const bool recent_cut =
+              road.found && road.tier == terrain::WayTier::ForestTrack &&
+              !road.bridge && margin < 2.10f * u::m;
+            woodland::mature (site, c, recent_cut);
           }
 
           // Wild trees need fresh, sunny lowland sites.
@@ -2026,13 +1666,14 @@ namespace moppe::game {
             if (suitable) {
               const auto grazing =
                 stencil.sample<map::grazing_pressure> (generated);
-              if (apple_form &&
-                  wild_apple (c.cover, grazing, stream_draw (c.identity, 32)))
+              if (apple_form && wild_apple (c.cover,
+                                            grazing,
+                                            woodland::draw (c.identity, 32)))
                 site.form = *apple_form;
               else if (oak_form && place_oak (c.cover,
                                               grazing,
                                               margin,
-                                              stream_draw (c.identity, 33)))
+                                              woodland::draw (c.identity, 33)))
                 site.form = *oak_form;
             }
           }
@@ -2051,7 +1692,7 @@ namespace moppe::game {
               inst.crown_radius = room;
             }
           }
-          append (inst, c.tree_id);
+          append (inst, tree_id);
         }
       }
     }

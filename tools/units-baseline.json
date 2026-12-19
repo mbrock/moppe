@@ -26,12 +26,12 @@
       "escapes": 537
     },
     "Forest & flora": {
-      "share": 95.9,
-      "files": 12,
-      "typed": 1091,
-      "raw_float": 36,
+      "share": 96.1,
+      "files": 14,
+      "typed": 1046,
+      "raw_float": 31,
       "raw_vector": 11,
-      "escapes": 480
+      "escapes": 412
     },
     "Foundations (math & units)": {
       "share": 68.2,
@@ -132,7 +132,7 @@
     "Tests": {
       "share": 68.1,
       "files": 174,
-      "typed": 2530,
+      "typed": 2532,
       "raw_float": 924,
       "raw_vector": 261,
       "escapes": 2513

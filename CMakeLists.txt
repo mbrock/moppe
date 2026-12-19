@@ -607,6 +607,7 @@ set(MOPPE_WORLD_SOURCES
   moppe/game/world_cache.cc
   moppe/game/land.cc
   moppe/game/forest_plan.cc
+  moppe/game/forest_recruitment.cc
   moppe/game/relief_map.cc
   moppe/terrain/fine_terrain_cache.cc
   moppe/file_output.cc

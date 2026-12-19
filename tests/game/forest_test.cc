@@ -94,6 +94,48 @@ MOPPE_TEST (global_forest_sites_leave_materialized_clearings_empty) {
                  .sites.empty ());
 }
 
+MOPPE_TEST (open_stands_and_snags_can_survive_without_a_closed_canopy) {
+  using namespace moppe;
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    33, 33, spatial_extent_in_metres (Vec3 (160, 0, 160))));
+  std::ranges::fill (spatial::get<terrain::surface_elevation> (surface),
+                     terrain::surface_elevation_point (80.f * u::m));
+  map::rebuild_geometry (surface);
+  map::SurfaceReadings readings (surface.domain ());
+  const auto water = test::dry_water (surface);
+  const auto grow = [&] {
+    return game::plan_global_forest (surface, readings, water, 0x96c41d2bU);
+  };
+  MOPPE_CHECK (grow ().sites.empty ());
+
+  // The sparse treeline has its own population. A trail keeps it clear.
+  std::ranges::fill (spatial::get<map::mountain_birch_abundance> (readings),
+                     1.f * map::mountain_birch_abundance[one]);
+  const auto fell = grow ();
+  MOPPE_CHECK (fell.sites.size () > 100);
+  for (const auto& site : fell.sites)
+    MOPPE_CHECK (site.form == game::ForestForm::FellBirch);
+  std::ranges::fill (spatial::get<map::trail_influence> (readings),
+                     1.f * map::trail_influence[one]);
+  MOPPE_CHECK (grow ().sites.empty ());
+
+  // Fire leaves full-grown dead trees. A young stand cannot turn these
+  // into saplings, even before the canopy grows back.
+  std::ranges::fill (spatial::get<map::mountain_birch_abundance> (readings),
+                     0.f * map::mountain_birch_abundance[one]);
+  std::ranges::fill (spatial::get<map::trail_influence> (readings),
+                     0.f * map::trail_influence[one]);
+  std::ranges::fill (spatial::get<map::burn_recency> (readings),
+                     1.f * map::burn_recency[one]);
+  const auto burnt = grow ();
+  MOPPE_CHECK (burnt.sites.size () > 100);
+  for (const auto& site : burnt.sites) {
+    MOPPE_CHECK (site.form == game::ForestForm::Snag);
+    MOPPE_CHECK (site.age == game::ForestAge::Mature ||
+                 site.age == game::ForestAge::Ancient);
+  }
+}
+
 MOPPE_TEST (global_forest_population_has_a_periodic_hard_core) {
   using namespace moppe;
   constexpr meters_t period = 160.0f * u::m;
