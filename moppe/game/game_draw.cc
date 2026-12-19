@@ -395,9 +395,8 @@ namespace moppe {
                                 riders,
                                 0);
         const bool moon_pointing =
-          actors.walker &&
-          (actors.walker->point_hand[0] > proportion_t {} ||
-           actors.walker->point_hand[1] > proportion_t {});
+          actors.walker && (actors.walker->point_hand[0] > proportion_t {} ||
+                            actors.walker->point_hand[1] > proportion_t {});
         if (actors.walker && (!helmet || moon_pointing)) {
           render_walker (
             m_world_dl,
@@ -510,9 +509,8 @@ namespace moppe {
         rider = sand::rider (logic ().m_sand, *k);
       }
       const bool pointing_hand =
-        actors.walker &&
-        (actors.walker->point_hand[0] > proportion_t {} ||
-         actors.walker->point_hand[1] > proportion_t {});
+        actors.walker && (actors.walker->point_hand[0] > proportion_t {} ||
+                          actors.walker->point_hand[1] > proportion_t {});
       const PlayerRenderState local_player {
         .owner_slot = 0,
         .outfit = m_company.outfit,

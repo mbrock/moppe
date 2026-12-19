@@ -1,9 +1,9 @@
 #pragma once
 
-#include <moppe/game/site_frame.hh>
 #include <moppe/game/camp_state.hh>
 #include <moppe/game/irrigation.hh>
 #include <moppe/game/sauna.hh>
+#include <moppe/game/site_frame.hh>
 #include <moppe/game/yard.hh>
 
 #include <array>

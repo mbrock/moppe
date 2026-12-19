@@ -450,9 +450,9 @@ namespace moppe::game::figure {
             const meters_t lateral =
               dot (displacement_value (delta), direction_value (across_dir)) *
               u::m;
-            const displacement_t extended =
-              knuckle + along (along_dir, arc_len) +
-              along (across_dir, lateral);
+            const displacement_t extended = knuckle +
+                                            along (along_dir, arc_len) +
+                                            along (across_dir, lateral);
             straight_shift = extended - open;
           }
           prev = open;

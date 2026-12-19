@@ -709,8 +709,8 @@ namespace moppe::game {
     return hit;
   }
 
-  std::optional<direction_t>
-  MoppeGame::point_hand_aim (points_t x, points_t y) const {
+  std::optional<direction_t> MoppeGame::point_hand_aim (points_t x,
+                                                        points_t y) const {
     if (!m_point.view || !m_renderer)
       return {};
     const pointing_detail::Lens lens (*m_point.view, *m_renderer);

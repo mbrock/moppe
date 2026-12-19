@@ -1088,8 +1088,8 @@ namespace moppe::nhal::world {
     }
   }
 
-  void TerrainPass::draw_canopy_grid (
-    std::span<const OrderedChunk> order) const {
+  void
+  TerrainPass::draw_canopy_grid (std::span<const OrderedChunk> order) const {
     static_assert (sizeof (shaders::far_canopy_macro::Chunk) ==
                    sizeof (shaders::terrain::Chunk));
     draw_chunks (order | std::views::transform (

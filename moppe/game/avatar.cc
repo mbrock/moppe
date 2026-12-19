@@ -588,8 +588,7 @@ namespace moppe::game {
           walker.canteen->mode != CanteenPose::Mode::carrying &&
           (i == 1 || walker.canteen->mode == CanteenPose::Mode::filtering);
         const bool rod_busy =
-          walker.rod &&
-          (i == 1 || walker.rod->out > .03f * proportion[one]);
+          walker.rod && (i == 1 || walker.rod->out > .03f * proportion[one]);
         const bool hand_busy =
           walker.hose || k.ski_pole[i].has_value () || canteen_busy ||
           rod_busy || walker.tending > proportion_t {} || (i == 0 && basket) ||
@@ -620,29 +619,27 @@ namespace moppe::game {
         // Keep the arm clear of the chest while allowing wide outward points.
         const radians_t yaw =
           (horiz > 1e-4f * one
-             ? std::clamp (
-                 std::atan2 (scalar_value (out), scalar_value (fwd)),
-                 -.66f,
-                 1.75f)
+             ? std::clamp (std::atan2 (scalar_value (out), scalar_value (fwd)),
+                           -.66f,
+                           1.75f)
              : 0.f) *
           u::rad;
         const radians_t pitch =
-          std::clamp (
-            std::atan2 (scalar_value (up_c), scalar_value (horiz)),
-            -1.15f,
-            1.30f) *
+          std::clamp (std::atan2 (scalar_value (up_c), scalar_value (horiz)),
+                      -1.15f,
+                      1.30f) *
           u::rad;
         const auto cp = libm::cos (pitch) * one;
-        const direction_t aim = unit_direction (normalized (
-          direction_value (chest_forward) *
-            (scalar_value (cp) * libm::cos (yaw)) +
-          direction_value (chest_right) *
-            (side * scalar_value (cp) * libm::sin (yaw)) +
-          direction_value (chest_up) * libm::sin (pitch)));
-        k.shoulder[i] = moved (
-          k.shoulder[i],
-          along (chest_forward, scaled (.016f * u::m, weight)) +
-            along (chest_up, scaled (.008f * u::m, weight)));
+        const direction_t aim = unit_direction (
+          normalized (direction_value (chest_forward) *
+                        (scalar_value (cp) * libm::cos (yaw)) +
+                      direction_value (chest_right) *
+                        (side * scalar_value (cp) * libm::sin (yaw)) +
+                      direction_value (chest_up) * libm::sin (pitch)));
+        k.shoulder[i] =
+          moved (k.shoulder[i],
+                 along (chest_forward, scaled (.016f * u::m, weight)) +
+                   along (chest_up, scaled (.008f * u::m, weight)));
         const direction_t ref_up =
           std::abs (dot (direction_value (aim), direction_value (k.up))) < .94f
             ? k.up
@@ -654,10 +651,10 @@ namespace moppe::game {
         // tucking the curled fingers beneath the extended index finger.
         const direction_t knuckles = tilted (aim_out, aim_up, .88f * u::rad);
         const meters_t reach = .95f * (size::upper_arm + size::forearm);
-        const position_t target_wrist = moved (
-          k.shoulder[i],
-          along (aim, reach) - along (aim_out, .04f * u::m) +
-            along (aim_up, .035f * u::m));
+        const position_t target_wrist =
+          moved (k.shoulder[i],
+                 along (aim, reach) - along (aim_out, .04f * u::m) +
+                   along (aim_up, .035f * u::m));
         const auto pole = direction_value (aim_out) * .45f -
                           direction_value (aim_up) * .85f -
                           direction_value (aim) * .15f;

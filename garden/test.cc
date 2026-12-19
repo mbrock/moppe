@@ -531,9 +531,9 @@ namespace moppe::garden {
       for (auto width : { "5", "200" })
         for (auto depth : { "4", "180" }) {
           auto s = PlotForm { .width = width,
-                             .depth = depth,
-                             .slope_x = "25",
-                             .slope_z = "-20" }
+                              .depth = depth,
+                              .slope_x = "25",
+                              .slope_z = "-20" }
                      .preview ();
           for (auto mode : { Mode::plan, Mode::orbit }) {
             View v;
@@ -1141,9 +1141,9 @@ start 212 206
 
     MOPPE_TEST (local_plot_pick_from_beyond_the_ground) {
       auto s = PlotForm { .width = "200",
-                         .depth = "200",
-                         .slope_x = "25",
-                         .slope_z = "25" }
+                          .depth = "200",
+                          .slope_x = "25",
+                          .slope_z = "25" }
                  .preview ();
       const auto target = s.on_ground (plan_position (100, 100));
       // A low camera beneath the height of the uphill target.
