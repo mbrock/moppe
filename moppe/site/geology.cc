@@ -164,7 +164,7 @@ namespace {
 namespace moppe::site {
   void grow_land (int lattice, std::uint32_t seed, const GrowthStep& step) {
     using namespace moppe::terrain;
-    // The game's default extent and datum (moppe/terrain/land_bake.cc).
+    // The game's default extent and datum (moppe/tools/land_bake.cc).
     const WorldRecipe recipe = make_world_recipe (
       spatial_extent_in_metres (moppe::Vec3 (
         meters_value (land_period), 320.0f, meters_value (land_period))),
