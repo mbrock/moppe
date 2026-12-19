@@ -1,8 +1,36 @@
 #include <moppe/game/building_materials.hh>
 #include <moppe/game/farm_model.hh>
+#include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/tiled_texture.hh>
+#include <moppe/game/wayside_model.hh>
 
 namespace moppe::game {
+  void record_wayside (render::DrawList& dl,
+                       const model_mesh::Mesh& mesh,
+                       const render::Texture* wood,
+                       const render::Texture* stone) {
+    using namespace wayside_model;
+    using namespace mesh_primitives;
+    const model_mesh::ReliefPaint materials[] {
+      { paint_honey_x, wood, axis_x },
+      { paint_silver_x, wood, axis_x },
+      { paint_heart_x, wood, axis_x },
+      { paint_tar_x, wood, axis_x },
+      { paint_honey_y, wood, world_up },
+      { paint_silver_y, wood, world_up },
+      { paint_heart_y, wood, world_up },
+      { paint_honey_z, wood, axis_z },
+      { paint_silver_z, wood, axis_z },
+      { paint_heart_z, wood, axis_z },
+      { paint_tar_z, wood, axis_z },
+      { paint_granite, stone },
+      { paint_gneiss, stone },
+      { paint_rose, stone },
+      { paint_humus, stone },
+    };
+    model_mesh::record (dl, mesh, false, nullptr, materials);
+  }
+
   void BuildingMaterials::load (render::Renderer& renderer, bool metal) {
     boards = load_tiled_tga (renderer, "textures/sawn-boards.tga");
     slate = load_tiled_tga (renderer, "textures/roof-slate.tga");

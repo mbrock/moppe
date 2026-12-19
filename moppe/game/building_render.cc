@@ -3,6 +3,68 @@
 
 namespace moppe::game::mesh_primitives {
 
+  void emit_fence (render::DrawList& dl,
+                   meters_t x0,
+                   meters_t x1,
+                   meters_t z,
+                   const RailFence& fence,
+                   const std::function<meters_t (meters_t)>& ground) {
+    if (x1 <= x0)
+      return;
+    const auto width = x1 - x0;
+    const auto r = fence.depth / 2;
+    const auto n =
+      std::max (1, int (std::round (scalar_value (width / fence.spacing))));
+    const auto x_at = [&] (int i) {
+      return x0 + width * (static_cast<float> (i) / n);
+    };
+    meters_t previous {};
+    for (int i = 0; i <= n; ++i) {
+      const auto x = x_at (i);
+      const auto y = ground ? ground (x) : m0;
+      emit_box (dl,
+                x - r,
+                y - .4f * u::m,
+                z - r,
+                x + r,
+                y + fence.height,
+                z + r,
+                fence.colour);
+      if (i && ground) {
+        const auto run = x - x_at (i - 1), rise = y - previous;
+        const auto span = length (plan_displacement (run, rise));
+        const auto slope =
+          std::atan2 (meters_value (rise), meters_value (run)) * u::rad;
+        for (auto h : { .30f, .66f }) {
+          const auto lift = fence.height * (h / .88f);
+          dl.push ();
+          dl.translate (displacement (x_at (i - 1), previous + lift, z));
+          dl.rotate (slope, 0, 0, 1);
+          emit_box (dl,
+                    m0,
+                    m0,
+                    -.6f * r,
+                    span,
+                    fence.height * (.09f / .88f),
+                    .6f * r,
+                    fence.colour);
+          dl.pop ();
+        }
+      }
+      previous = y;
+    }
+    if (!ground)
+      for (auto h : { .30f, .66f })
+        emit_box (dl,
+                  x0,
+                  fence.height * (h / .88f),
+                  z - .6f * r,
+                  x1,
+                  fence.height * ((h + .09f) / .88f),
+                  z + .6f * r,
+                  fence.colour);
+  }
+
   // Six flat faces with optional cut arrises. Every bevel joins the
   // face boundary and its neighbours, including at the eight corners.
   void building_box (render::DrawList& dl,

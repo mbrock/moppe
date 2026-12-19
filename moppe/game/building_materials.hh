@@ -13,6 +13,12 @@ namespace moppe::game::model_mesh {
 }
 
 namespace moppe::game {
+  // Record the grain in model space before placing a wayside assembly.
+  void record_wayside (render::DrawList& dl,
+                       const model_mesh::Mesh& mesh,
+                       const render::Texture* wood,
+                       const render::Texture* stone);
+
   // Retained by the landscape for as long as its mesh runs borrow the tiles.
   struct BuildingMaterials {
     render::TexturePtr boards, slate, shingle, aggregate, folded_sheet;

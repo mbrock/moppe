@@ -5,8 +5,24 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 
 namespace moppe::game::mesh_primitives {
+  // Two rails between regularly spaced posts along local X. The
+  // optional profile supplies the ground at each post in that frame.
+  struct RailFence {
+    meters_t height = .88f * u::m;
+    meters_t depth = .10f * u::m;
+    meters_t spacing = 1.4f * u::m;
+    DisplayColor colour { .91f, .90f, .86f };
+  };
+  void emit_fence (render::DrawList&,
+                   meters_t x0,
+                   meters_t x1,
+                   meters_t z,
+                   const RailFence& = {},
+                   const std::function<meters_t (meters_t)>& ground = {});
+
   // The same planar projection as the farm assemblies. Positions here
   // are still in the structure's own metre frame, before placement.
   template <std::size_t N>

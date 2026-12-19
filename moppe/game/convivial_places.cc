@@ -2,6 +2,7 @@
 
 #include <moppe/color.hh>
 #include <moppe/correct_math.hh>
+#include <moppe/game/building_materials.hh>
 #include <moppe/game/cairn.hh>
 #include <moppe/game/fingerposts.hh>
 #include <moppe/game/kiosk_map.hh>
@@ -1670,27 +1671,8 @@ namespace moppe::game {
                                     const model_mesh::Mesh& mesh,
                                     const render::Texture* wood,
                                     const render::Texture* stone) {
-        using namespace wayside_model;
-        const auto x = unit_direction (Vec3 (1, 0, 0));
-        const model_mesh::ReliefPaint materials[] {
-          { paint_honey_x, wood, x },
-          { paint_silver_x, wood, x },
-          { paint_heart_x, wood, x },
-          { paint_tar_x, wood, x },
-          { paint_honey_y, wood, k_up },
-          { paint_silver_y, wood, k_up },
-          { paint_heart_y, wood, k_up },
-          { paint_honey_z, wood, k_north },
-          { paint_silver_z, wood, k_north },
-          { paint_heart_z, wood, k_north },
-          { paint_tar_z, wood, k_north },
-          { paint_granite, stone },
-          { paint_gneiss, stone },
-          { paint_rose, stone },
-          { paint_humus, stone },
-        };
         render::DrawList dl;
-        model_mesh::record (dl, mesh, false, nullptr, materials);
+        record_wayside (dl, mesh, wood, stone);
         dl.batch_static_materials ();
         return renderer.create_mesh (dl);
       }

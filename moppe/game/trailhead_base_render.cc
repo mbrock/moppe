@@ -3946,52 +3946,13 @@ namespace moppe::game {
       // Builds the little house's cozy yard fittings (low white garden rail
       // fence, stacked birch firewood rack, and front porch lamp housing).
       void record_house_yard (render::DrawList& dl) {
-        const DisplayColor fence_white (0.91f, 0.90f, 0.86f);
         const DisplayColor bark_birch (0.78f, 0.76f, 0.71f);
         const DisplayColor cut_wood (0.89f, 0.78f, 0.56f);
         const DisplayColor dark_steel (0.16f, 0.17f, 0.19f);
 
         dl.material (0.0f, 0.75f, 0.0f);
-        const auto fence_run = [&] (meters_t x0, meters_t x1, meters_t z) {
-          const int posts = std::max (2,
-                                      static_cast<int> (std::round (
-                                        meters_value (abs (x1 - x0)) / 1.4f)) +
-                                        1);
-          for (int i = 0; i < posts; ++i) {
-            const proportion_t t =
-              (posts > 1 ? static_cast<float> (i) / (posts - 1) : 0.0f) *
-              proportion[one];
-            const meters_t x = x0 + (x1 - x0) * t.numerical_value_in (one);
-            emit_box (dl,
-                      x - 0.05f * u::m,
-                      -0.4f * u::m,
-                      z - 0.05f * u::m,
-                      x + 0.05f * u::m,
-                      0.88f * u::m,
-                      z + 0.05f * u::m,
-                      fence_white);
-          }
-          const meters_t lo = std::min (x0, x1);
-          const meters_t hi = std::max (x0, x1);
-          emit_box (dl,
-                    lo,
-                    0.30f * u::m,
-                    z - 0.03f * u::m,
-                    hi,
-                    0.39f * u::m,
-                    z + 0.03f * u::m,
-                    fence_white);
-          emit_box (dl,
-                    lo,
-                    0.66f * u::m,
-                    z - 0.03f * u::m,
-                    hi,
-                    0.75f * u::m,
-                    z + 0.03f * u::m,
-                    fence_white);
-        };
-        fence_run (-4.8f * u::m, -2.2f * u::m, 4.6f * u::m);
-        fence_run (0.6f * u::m, 4.8f * u::m, 4.6f * u::m);
+        emit_fence (dl, -4.8f * u::m, -2.2f * u::m, 4.6f * u::m);
+        emit_fence (dl, 0.6f * u::m, 4.8f * u::m, 4.6f * u::m);
 
         // Stacked birch firewood pile beside the right side wall (+X).
         for (int row = 0; row < 4; ++row) {
