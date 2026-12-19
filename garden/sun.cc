@@ -501,7 +501,7 @@ namespace moppe::garden {
     if (step < .1f * u::m || step > 10.f * u::m)
       throw std::invalid_argument ("Invalid sun study resolution");
     SunMap result { date, v, step, {}, previous && v.proposed, {}, {} };
-    auto [lo, hi] = s.bounds ();
+    auto [lo, hi] = s.parcel.bounds ();
     const auto x = x_of (lo), z = z_of (lo);
     const auto x1 = x_of (hi), z1 = z_of (hi);
     const auto start = [step] (meters_t a) {
@@ -510,7 +510,7 @@ namespace moppe::garden {
     for (auto j = start (z); j < z1; j += step)
       for (auto i = start (x); i < x1; i += step) {
         auto here = plan_position (i, j);
-        if (s.contains (here))
+        if (s.parcel.contains (here))
           result.cells.push_back ({ sensor_at (s, shade, here, v, proposals) });
       }
     // Sample the tops separately. A parcel cell crossing a rim must

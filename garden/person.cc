@@ -78,7 +78,7 @@ namespace moppe::garden {
     std::vector<Trunk> stems;
     for (const auto& t : m_site.trees)
       if (m_site.local_plot () ||
-          length (plan (t.foot) - m_site.gate) < 160.f * m)
+          length (plan (t.foot) - m_site.parcel.gate ()) < 160.f * m)
         stems.push_back ({ t.foot,
                            unit_direction (Vec3 (0, 1, 0)),
                            t.height,
@@ -116,7 +116,7 @@ namespace moppe::garden {
     auto fence = [&] (plan_position_t a, plan_position_t b) {
       const auto centre = a + (b - a) * .5f;
       if ((!m_site.local_plot () &&
-           length (centre - m_site.gate) > 160.f * m) ||
+           length (centre - m_site.parcel.gate ()) > 160.f * m) ||
           length (b - a) < .01f * m)
         return;
       const auto along = direction_of (at_height (b, {}) - at_height (a, {}));
@@ -128,31 +128,8 @@ namespace moppe::garden {
     };
     for (const auto& wall : m_site.walls)
       fence (wall.a, wall.b);
-    // Leave the actual gate open. Its surveyed pivot can sit behind the
-    // cadastral boundary, so project it onto the nearest side.
-    auto prev = m_site.parcel.back ();
-    for (auto p : m_site.parcel) {
-      const auto d = p - prev;
-      const auto k = m_site.gate - prev;
-      const auto len = length (d);
-      if (len > .01f * m) {
-        const auto t = std::clamp (
-          scalar_value ((x_of (d) * x_of (k) + z_of (d) * z_of (k)) /
-                        (len * len)),
-          0.f,
-          1.f);
-        const auto near = prev + d * t;
-        if (length (near - m_site.gate) < 1.65f * m) {
-          const auto extent = along (direction_of (d), 1.52f * m);
-          if (length (near - prev) > 1.52f * m)
-            fence (prev, near - extent);
-          if (length (p - near) > 1.52f * m)
-            fence (near + extent, p);
-        } else
-          fence (prev, p);
-      }
-      prev = p;
-    }
+    for (auto edge : m_site.parcel.boundary ())
+      fence (edge.a, edge.b);
     m_obstacles.append_boxes (walls);
     if (m_site.yard.water.installed ()) {
       m_yard.doors[game::yard::tunnel] = { .open = true,
@@ -169,7 +146,7 @@ namespace moppe::garden {
         for (int i = 0; i < 32; ++i) {
           const auto candidate =
             at + plan (along (facing (i * 11.25f * u::deg), ring * .22f * m));
-          if (m_site.contains (candidate) && free_at (candidate)) {
+          if (m_site.parcel.contains (candidate) && free_at (candidate)) {
             at = candidate;
             found = true;
             break;
@@ -210,7 +187,8 @@ namespace moppe::garden {
   }
 
   bool Gardener::free_at (plan_position_t p) const {
-    if ((!m_site.local_plot () && length (p - m_site.gate) > 110.f * m) ||
+    if ((!m_site.local_plot () &&
+         length (p - m_site.parcel.gate ()) > 110.f * m) ||
         !m_site.ground.back ().sample (p))
       return false;
     // A mover sweep intentionally ignores initial overlaps. A picked
@@ -291,7 +269,7 @@ namespace moppe::garden {
       const auto p = item.at + plan (along (d, radius));
       const auto dist = length (p - plan (feet ()));
       const auto reach = sowing ? p - plan (along (d, .22f * m)) : item.at;
-      if (dist < best && m_site.contains (p) && free_at (p) &&
+      if (dist < best && m_site.parcel.contains (p) && free_at (p) &&
           clear (m_site.on_ground (p), m_site.on_ground (reach), .12f * m)) {
         stand = p;
         best = dist;

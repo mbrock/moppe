@@ -1,0 +1,106 @@
+#include "parcel.hh"
+
+#include <algorithm>
+#include <stdexcept>
+
+namespace moppe::garden {
+  plan_position_t Segment::closest (plan_position_t p) const {
+    const auto d = b - a, rel = p - a;
+    const auto len = length (d);
+    if (len < .0001f * u::m)
+      return a;
+    const auto t =
+      (x_of (d) * x_of (rel) + z_of (d) * z_of (rel)) / (len * len);
+    return a + d * std::clamp (scalar_value (t), 0.f, 1.f);
+  }
+
+  bool Segment::touches (plan_position_t p, meters_t radius) const {
+    return length (p - closest (p)) < radius;
+  }
+
+  Parcel::Parcel (std::vector<plan_position_t> corners, plan_position_t gate)
+      : m_corners (std::move (corners)), m_gate (gate) {
+    if (empty ())
+      return;
+
+    // Project the measured pivot onto the nearest side. Measure the gap
+    // along the outline so it can span a corner or the closing edge.
+    meters_t perimeter {}, centre {};
+    auto best = 1.65f * u::m;
+    auto lo = m_corners.front (), hi = lo, prev = m_corners.back ();
+    for (auto v : m_corners) {
+      lo = plan_position (std::min (x_of (lo), x_of (v)),
+                          std::min (z_of (lo), z_of (v)));
+      hi = plan_position (std::max (x_of (hi), x_of (v)),
+                          std::max (z_of (hi), z_of (v)));
+      const auto near = m_edges.emplace_back (prev, v).closest (gate);
+      if (auto d = length (near - gate); d < best) {
+        best = d;
+        centre = perimeter + length (near - prev);
+      }
+      perimeter += length (v - prev);
+      prev = v;
+    }
+    m_bounds = { lo, hi };
+    if (best >= 1.65f * u::m) {
+      m_boundary = m_edges;
+      return;
+    }
+    constexpr auto half = 1.52f * u::m;
+    meters_t start {};
+    for (auto [a, b] : m_edges) {
+      const auto len = length (b - a);
+      for (auto pivot : { centre - perimeter, centre }) {
+        const auto first = std::max (pivot + half - start, meters_t {});
+        const auto last = std::min (pivot + perimeter - half - start, len);
+        if (last - first < .001f * u::m)
+          continue;
+        auto at = [&] (meters_t distance) {
+          return a + (b - a) * scalar_value (distance / len);
+        };
+        m_boundary.emplace_back (at (first), at (last));
+      }
+      start += len;
+    }
+  }
+
+  ParcelBounds Parcel::bounds () const {
+    if (empty ())
+      throw std::invalid_argument ("Missing parcel outline");
+    return m_bounds;
+  }
+
+  square_meters_t Parcel::area () const {
+    if (m_corners.size () < 3)
+      return {};
+    // Subtract a local origin first to keep small outlying plots accurate.
+    const auto origin = m_corners.front ();
+    auto a = m_corners.back () - origin;
+    square_meters_t twice {};
+    for (auto v : m_corners) {
+      auto b = v - origin;
+      twice += x_of (a) * z_of (b) - z_of (a) * x_of (b);
+      a = b;
+    }
+    return abs (twice) / 2;
+  }
+
+  bool Parcel::contains (plan_position_t at) const {
+    if (empty () || x_of (at) < x_of (m_bounds.lo) ||
+        x_of (at) > x_of (m_bounds.hi) || z_of (at) < z_of (m_bounds.lo) ||
+        z_of (at) > z_of (m_bounds.hi))
+      return false;
+    bool inside = false;
+    auto b = plan_value (m_corners.back ());
+    auto p = plan_value (at);
+    for (auto q : m_corners) {
+      auto a = plan_value (q);
+      if ((a.z () > p.z ()) != (b.z () > p.z ()) &&
+          p.x () <
+            a.x () + (p.z () - a.z ()) * (b.x () - a.x ()) / (b.z () - a.z ()))
+        inside = !inside;
+      b = a;
+    }
+    return inside;
+  }
+}

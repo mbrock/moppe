@@ -48,11 +48,11 @@ namespace moppe::garden {
     // An outline must be simple. In particular a bow tie does not
     // describe a consistent inside for area, paths and placement.
     void validate (const Survey& s) {
-      auto& p = s.parcel;
+      auto& p = s.parcel.corners ();
       auto n = p.size ();
       if (n < 3 || n > 256)
         throw std::runtime_error ("Use 3 to 256 corners in plot.txt");
-      auto box = s.bounds ();
+      auto box = s.parcel.bounds ();
       if (box.width () > 200 * m || box.depth () > 200 * m)
         throw std::runtime_error ("Plot exceeds 200 m in width or depth");
       auto cross = [] (auto a, auto b) {
@@ -78,16 +78,13 @@ namespace moppe::garden {
             throw std::runtime_error ("Crossed plot edges");
         }
       }
-      if (s.area () < 4 * u::m2)
+      if (s.parcel.area () < 4 * u::m2)
         throw std::runtime_error ("Plot must cover at least 4 square metres");
-      if (!s.contains (s.rear))
+      if (!s.parcel.contains (s.rear))
         throw std::runtime_error ("Put the starting point inside the plot");
-      auto prev = p.back ();
-      for (auto v : p) {
-        if (Segment { prev, v }.touches (s.gate, .5f * m))
+      for (auto edge : s.parcel.edges ())
+        if (edge.touches (s.parcel.gate (), .5f * m))
           return;
-        prev = v;
-      }
       throw std::runtime_error ("Put the gate on the plot boundary");
     }
 
@@ -128,6 +125,8 @@ namespace moppe::garden {
     if (!std::getline (file, line) ||
         (line != "MOPPE_PLOT 1" && line != "MOPPE_PLOT 1\r"))
       throw std::runtime_error ("Expected MOPPE_PLOT 1 in plot.txt");
+    std::vector<plan_position_t> corners;
+    plan_position_t gate {};
     grade_t east {}, south {};
     std::set<std::string> seen;
     int index = 1;
@@ -162,9 +161,9 @@ namespace moppe::garden {
         east = row.number (-25, 25) * .01f * grade[one];
         south = row.number (-25, 25) * .01f * grade[one];
       } else if (key == "corner")
-        s.parcel.push_back (row.point ());
+        corners.push_back (row.point ());
       else if (key == "gate")
-        s.gate = row.point ();
+        gate = row.point ();
       else if (key == "start")
         s.rear = row.point ();
       else if (key == "mark")
@@ -196,7 +195,7 @@ namespace moppe::garden {
       std::string extra;
       if (row.input >> extra)
         row.fail ("unexpected value " + extra);
-      if (s.parcel.size () > 256 || s.trees.size () > 256 ||
+      if (corners.size () > 256 || s.trees.size () > 256 ||
           s.buildings.size () > 128 || s.marks.size () > 256)
         row.fail ("too many plot features");
     }
@@ -205,8 +204,9 @@ namespace moppe::garden {
     for (auto key : { "id", "name", "location", "gate", "start" })
       if (!seen.contains (key))
         throw std::runtime_error (std::string ("Missing plot field ") + key);
+    s.parcel = Parcel (std::move (corners), gate);
     validate (s);
-    s.ground.push_back (slope (s.bounds (), east, south));
+    s.ground.push_back (slope (s.parcel.bounds (), east, south));
     auto ground = [&] (plan_position_t p) {
       if (!s.ground.front ().sample (p))
         throw std::runtime_error ("Feature too far from the plot");

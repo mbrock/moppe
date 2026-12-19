@@ -12,7 +12,7 @@ namespace moppe::garden::panel {
                bool annotated) {
     if (s.parcel.empty ())
       return;
-    const auto bounds = s.bounds ();
+    const auto bounds = s.parcel.bounds ();
     const auto w = meters_value (bounds.width ());
     const auto h = meters_value (bounds.depth ());
     const float scale =
@@ -45,12 +45,11 @@ namespace moppe::garden::panel {
       p.label (
         hi.x () + 12, centre.z () + 5, format ("%.4g m", h), 15, cream, true);
     }
-    auto last = map (s.parcel.back ());
-    for (auto v : s.parcel) {
-      auto q = map (v);
-      p.line (last, q, annotated ? 2.8f : 1.4f, annotated ? mint : sage);
-      last = q;
-    }
+    for (auto edge : s.parcel.boundary ())
+      p.line (map (edge.a),
+              map (edge.b),
+              annotated ? 2.8f : 1.4f,
+              annotated ? mint : sage);
     for (const auto& house : s.buildings) {
       auto end = [&] (int sign) {
         return map (moppe::plan (
@@ -70,7 +69,7 @@ namespace moppe::garden::panel {
       }
     }
     for (auto& tree : s.trees)
-      if (tree.local && s.contains (moppe::plan (tree.foot))) {
+      if (tree.local && s.parcel.contains (moppe::plan (tree.foot))) {
         auto q = map (moppe::plan (tree.foot));
         float r =
           annotated
@@ -80,7 +79,7 @@ namespace moppe::garden::panel {
         if (annotated)
           p.dot (q.x (), q.z (), 2.4f, mint);
       }
-    auto gate = map (s.gate);
+    auto gate = map (s.parcel.gate ());
     p.dot (gate.x (), gate.z (), annotated ? 6.f : 2.5f, sun);
     if (annotated) {
       auto start = map (s.spawn ());

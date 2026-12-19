@@ -26,17 +26,41 @@ namespace moppe::garden {
       Survey s;
       s.latitude = 56.95f * u::deg;
       s.longitude = 24.1f * u::deg;
-      s.gate = plan_position (0, 20);
-      s.parcel = { plan_position (-10, -20),
-                   plan_position (10, -20),
-                   plan_position (10, 20),
-                   plan_position (-10, 20) };
+      s.parcel = Parcel ({ plan_position (-10, -20),
+                           plan_position (10, -20),
+                           plan_position (10, 20),
+                           plan_position (-10, 20) },
+                         plan_position (0, 20));
       s.ground.push_back ({ plan_position (-128, -128),
                             1.f * m,
                             257,
                             257,
                             std::vector<float> (257 * 257) });
       return s;
+    }
+
+    MOPPE_TEST (garden_gate_is_one_opening_even_across_a_split_edge) {
+      auto s = fixture ();
+      auto corners = s.parcel.corners ();
+      // The measured pivot is 80 cm behind a subdivision in the fence.
+      corners.emplace (corners.begin (), plan_position (-10, 0));
+      for (bool reverse : { false, true }) {
+        if (reverse)
+          std::ranges::reverse (corners);
+        s.parcel = Parcel (corners, plan_position (-10.8f, .4f));
+        meters_t span {};
+        for (auto edge : s.parcel.boundary ())
+          span += length (edge.b - edge.a);
+        MOPPE_CHECK_NEAR (meters_value (span), 120.f - 3.04f, .0001f);
+        MOPPE_CHECK (s.parcel.area () == 800 * u::m2);
+        MOPPE_CHECK (s.clear (plan_position (-10, -.7f), .4f * m));
+        MOPPE_CHECK (!s.clear (plan_position (-10, -1), .4f * m));
+        MOPPE_CHECK (!s.clear (plan_position (-10, 1.8f), .4f * m));
+        Access paths;
+        paths.layout (s, {});
+        MOPPE_CHECK (paths.measure (s.parcel.gate ()));
+        MOPPE_CHECK (paths.to (plan_position (5, 5)).has_value ());
+      }
     }
 
     Arrival finish (Gardener& g) {
@@ -192,7 +216,7 @@ namespace moppe::garden {
                          From::beds,
                          From::bench }) {
         MOPPE_CHECK (paths.measure (Start { from }.point (s)));
-        auto trip = paths.to (s.gate);
+        auto trip = paths.to (s.parcel.gate ());
         MOPPE_CHECK (trip && trip->distance < 95.f * m);
         std::cerr << name (from) << " to gate " << meters_value (trip->distance)
                   << " m\n";
@@ -275,11 +299,11 @@ namespace moppe::garden {
       const auto* path = environment ("MOPPE_GARDEN_TEST_SITE");
       auto s = path ? Survey::load (path) : fixture ();
       if (!path) {
-        s.gate = plan_position (0, 33);
-        s.parcel = { plan_position (-10, -34),
-                     plan_position (18, -34),
-                     plan_position (18, 33),
-                     plan_position (-10, 33) };
+        s.parcel = Parcel ({ plan_position (-10, -34),
+                             plan_position (18, -34),
+                             plan_position (18, 33),
+                             plan_position (-10, 33) },
+                           plan_position (0, 33));
       }
       Shade world, proposed;
       if (path)
@@ -421,7 +445,7 @@ namespace moppe::garden {
       auto s = fixture ();
       View view;
       view.go (s, Mode::plan);
-      for (auto v : s.parcel) {
+      for (auto v : s.parcel.corners ()) {
         auto point = view.frame (s, 1140, 704).screen (s.on_ground (v));
         MOPPE_CHECK (point && point->z () > 82 && point->z () < 585);
         MOPPE_CHECK (point->x () > 255 && point->x () < 880);
@@ -889,11 +913,11 @@ namespace moppe::garden {
                          NewPlot::Side::east }) {
         draft.gate = side;
         auto s = draft.preview ();
-        MOPPE_CHECK (s.bounds ().width () == 4.5f * m);
-        MOPPE_CHECK (s.bounds ().depth () == 200 * m);
+        MOPPE_CHECK (s.parcel.bounds ().width () == 4.5f * m);
+        MOPPE_CHECK (s.parcel.bounds ().depth () == 200 * m);
         MOPPE_CHECK (s.clear (s.spawn (), .4f * m));
-        MOPPE_CHECK (s.contains (s.spawn ()));
-        MOPPE_CHECK (length (s.gate - s.spawn ()) >= 1.f * m);
+        MOPPE_CHECK (s.parcel.contains (s.spawn ()));
+        MOPPE_CHECK (length (s.parcel.gate () - s.spawn ()) >= 1.f * m);
         MOPPE_CHECK (s.clock.fixed_offset == 12.f * si::hour);
         MOPPE_CHECK (s.convergence == -17.f * u::deg);
         MOPPE_CHECK_NEAR (
@@ -904,8 +928,9 @@ namespace moppe::garden {
       auto reopened = Survey::load (garden.directory);
       MOPPE_CHECK (reopened.name == draft.name);
       MOPPE_CHECK (reopened.plot_id == garden.plot_id);
-      MOPPE_CHECK (reopened.gate == plan_position (4.5f, 100));
-      MOPPE_CHECK (reopened.parcel == draft.preview ().parcel);
+      MOPPE_CHECK (reopened.parcel.gate () == plan_position (4.5f, 100));
+      MOPPE_CHECK (reopened.parcel.corners () ==
+                   draft.preview ().parcel.corners ());
       draft.name = "Another house";
       auto other = draft.create (library);
       MOPPE_CHECK (other.plot_id != garden.plot_id);
@@ -943,7 +968,8 @@ namespace moppe::garden {
       auto s = NewPlot {}.create (library);
       MOPPE_CHECK (rejects (NewPlot { .width = "57" }));
       auto after = Survey::load (s.directory);
-      MOPPE_CHECK (after.plot_id == s.plot_id && after.parcel == s.parcel);
+      MOPPE_CHECK (after.plot_id == s.plot_id &&
+                   after.parcel.corners () == s.parcel.corners ());
       fs::create_directory (library / "Unrelated");
       MOPPE_CHECK (rejects (NewPlot { .name = "Unrelated" }));
       MOPPE_CHECK (fs::is_empty (library / "Unrelated"));
@@ -974,7 +1000,7 @@ start 212 206
       auto s = Survey::load (root.directory);
       MOPPE_CHECK (s.name == "West field" && s.plot_id == "west-field");
       MOPPE_CHECK (s.clock.fixed_offset == -5.f * si::hour);
-      MOPPE_CHECK (s.bounds ().width () == 65.f * m);
+      MOPPE_CHECK (s.parcel.bounds ().width () == 65.f * m);
       MOPPE_CHECK (s.fittings.size () == 2 && s.walls.size () == 8);
       MOPPE_CHECK (s.trees.size () == 1 && s.marks.size () == 2);
       MOPPE_CHECK_NEAR (meters_value (s.level (s.spawn ())), 2.18f, .0001f);
@@ -999,7 +1025,7 @@ start 212 206
       MOPPE_CHECK (bed.on_clear_ground (s));
       Access paths;
       paths.layout (s, {});
-      MOPPE_CHECK (paths.measure (s.gate));
+      MOPPE_CHECK (paths.measure (s.parcel.gate ()));
       MOPPE_CHECK (paths.to (bed.at) && !paths.to (house));
       Gardener g (s);
       g.load (s.spawn (), {}, {});
@@ -1016,7 +1042,7 @@ start 212 206
       for (auto mode : { Mode::garden, Mode::walk, Mode::orbit, Mode::plan }) {
         View view;
         view.go (s, mode);
-        MOPPE_CHECK (s.contains (view.target));
+        MOPPE_CHECK (s.parcel.contains (view.target));
         auto frame = view.frame (s, 1280, 800);
         auto ahead = moved (
           frame.eye, along (frame.ray (640.f * u::pt, 400.f * u::pt), 3 * m));
@@ -1126,7 +1152,7 @@ start 212 206
       MOPPE_CHECK (shade.lit (under, up, { .proposed = false }));
       Access paths;
       paths.layout (s, loaded);
-      MOPPE_CHECK (paths.measure (s.gate));
+      MOPPE_CHECK (paths.measure (s.parcel.gate ()));
       MOPPE_CHECK (!paths.to (house.at));
       MOPPE_CHECK (paths.to (house.at, &house).has_value ());
       house.rise = -1.f * m;
@@ -1415,7 +1441,7 @@ start 212 206
       MOPPE_CHECK (lines.size () > 1000);
       for (const auto& l : lines) {
         for (auto v : { l.a, l.b, l.a + (l.b - l.a) * .5f }) {
-          MOPPE_CHECK (s.contains (v));
+          MOPPE_CHECK (s.parcel.contains (v));
           MOPPE_CHECK_NEAR (meters_value (l.elevation),
                             meters_value (s.level (v) + s.datum),
                             .0002f);
@@ -1433,14 +1459,17 @@ start 212 206
       MOPPE_CHECK_NEAR (p.y - north.y, 50.f, .001f);
       MOPPE_CHECK_NEAR (east.x - p.x, 50.f, .001f);
       MOPPE_CHECK_NEAR (east.y, p.y, .001f);
-      s.parcel.push_back (plan_position (100, 100));
+      auto corners = s.parcel.corners ();
+      corners.push_back (plan_position (100, 100));
+      s.parcel = Parcel (corners, s.parcel.gate ());
       const sheets::Plot wider (s);
       MOPPE_CHECK (wider.denominator == 750);
       MOPPE_CHECK_NEAR (wider.at (plan_position (75, 0)).x -
                           wider.at (plan_position (0, 0)).x,
                         100.f,
                         .001f);
-      s.parcel.push_back (plan_position (300, 300));
+      corners.push_back (plan_position (300, 300));
+      s.parcel = Parcel (corners, s.parcel.gate ());
       bool rejected = false;
       try {
         sheets::Plot oversized (s);
@@ -1552,10 +1581,11 @@ start 212 206
 
     MOPPE_TEST (garden_reload_keeps_a_crop_at_the_corrected_elevation) {
       auto s = fixture ();
-      s.parcel = { plan_position (-10, -40),
-                   plan_position (20, -40),
-                   plan_position (20, 40),
-                   plan_position (-10, 40) };
+      s.parcel = Parcel ({ plan_position (-10, -40),
+                           plan_position (20, -40),
+                           plan_position (20, 40),
+                           plan_position (-10, 40) },
+                         s.parcel.gate ());
       Shade world;
       yard (s, world, nullptr);
       auto bed = Proposal::measured (s, world.beds ().back ());

@@ -87,7 +87,7 @@ namespace moppe::garden {
       m_soundtrack.emplace (
         m_options.audio.string (), m_options.fps, game::Soundtrack::Mix::full);
     std::cerr << "Dārzs: ready, " << m_site.trees.size () << " crowns, "
-              << m_site.parcel.size () << " parcel corners, "
+              << m_site.parcel.corners ().size () << " parcel corners, "
               << m_plan.items.size () << " proposals\n";
   }
 
@@ -109,7 +109,8 @@ namespace moppe::garden {
     if (pose.grounded && speed > .1f)
       audio.boots.strength = std::min (1.f, .28f * speed) * proportion[one];
     audio.boots.hardness =
-      (m_site.contains (plan (pose.position)) ? .15f : .72f) * proportion[one];
+      (m_site.parcel.contains (plan (pose.position)) ? .15f : .72f) *
+      proportion[one];
     auto nearby = 0.f;
     m_person.obstacles ().visit (
       pose.position, 23.f * u::m, [&] (const mov::Trunk& tree) {
@@ -455,7 +456,7 @@ namespace moppe::garden {
     }
     m_inspect.source = m_access.start ();
     m_inspect.trip.reset ();
-    if (!m_inspect.at || !m_site.contains (*m_inspect.at) || m_anchor)
+    if (!m_inspect.at || !m_site.parcel.contains (*m_inspect.at) || m_anchor)
       return;
     auto at = *m_inspect.at;
     std::optional<Proposal> measured;

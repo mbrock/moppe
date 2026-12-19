@@ -7,9 +7,9 @@
 
 namespace moppe::garden::sheets {
   Plot::Plot (const Survey& s) {
-    if (s.parcel.size () < 3)
+    if (s.parcel.corners ().size () < 3)
       throw std::runtime_error ("Missing parcel outline");
-    const auto outline = s.bounds ();
+    const auto outline = s.parcel.bounds ();
     const auto span = outline.width (), rise = outline.depth ();
     // Keep familiar architectural scales and the exact 2:3 A4 reduction.
     for (int ratio : { 200, 250, 300, 400, 500, 750, 1000, 1250 }) {

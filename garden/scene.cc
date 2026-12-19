@@ -533,7 +533,9 @@ namespace moppe::garden {
         flowers,
         s.yard,
         [&] (auto p) { return s.level (p); },
-        [&] (auto p) { return s.contains (p) && s.clear (p, .16f * u::m); });
+        [&] (auto p) {
+          return s.parcel.contains (p) && s.clear (p, .16f * u::m);
+        });
       if (!herbs.empty ())
         m_herbs = r.create_mesh (herbs);
       if (!flowers.empty ())
@@ -970,16 +972,13 @@ namespace moppe::garden {
     if (view.boundary && !view.on_foot () &&
         (map || view.distance > 10.f * u::m)) {
       ink.color (gold);
-      auto prev = s.parcel.back ();
-      for (auto next : s.parcel) {
-        line (ink, s, prev, next, width, .145f * u::m);
-        prev = next;
-      }
+      for (auto edge : s.parcel.boundary ())
+        line (ink, s, edge.a, edge.b, width, .145f * u::m);
     }
     if (view.grid) {
       ink.color (.68f, .78f, .62f);
       const int step = view.distance < 90.f * u::m ? 1 : 5;
-      const auto [lo, hi] = s.bounds ();
+      const auto [lo, hi] = s.parcel.bounds ();
       const auto floor = [step] (meters_t v) {
         return step * int (std::floor (meters_value (v) / step));
       };

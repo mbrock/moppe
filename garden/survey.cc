@@ -81,13 +81,6 @@ namespace moppe::garden {
 
   }
 
-  bool Segment::touches (plan_position_t p, meters_t radius) const {
-    const auto d = plan_value (b - a), rel = plan_value (p - a);
-    const auto t =
-      std::clamp (dot (d, rel) / std::max (dot (d, d), 1e-8f), 0.f, 1.f);
-    return length (rel - d * t) * u::m < radius;
-  }
-
   spatial::Footprint Fitting::footprint () const {
     auto d = axis.b - axis.a;
     return { { axis.a + d / 2, direction_of (d) }, length (d), depth };
@@ -172,13 +165,15 @@ namespace moppe::garden {
     s.latitude = lat * u::deg;
     s.longitude = lon * u::deg;
     s.convergence = rotation * u::deg;
-    s.gate = point_from (f);
+    const auto gate = point_from (f);
     s.rear = point_from (f);
     int count;
     if (!(f >> count) || count < 3 || count > 10000)
       throw std::runtime_error ("Invalid cadastral outline");
+    std::vector<plan_position_t> corners;
     for (int i = 0; i < count; ++i)
-      s.parcel.push_back (point_from (f));
+      corners.push_back (point_from (f));
+    s.parcel = Parcel (std::move (corners), gate);
     for (auto file : { "plot", "local", "blocks", "region" })
       s.ground.push_back (Grid::read (dir / (std::string (file) + ".height")));
     s.marks = marks_from (dir / "features.txt");
@@ -232,49 +227,6 @@ namespace moppe::garden {
     return s;
   }
 
-  ParcelBounds Survey::bounds () const {
-    if (parcel.empty ())
-      throw std::invalid_argument ("Missing parcel outline");
-    auto lo = parcel.front (), hi = lo;
-    for (auto v : parcel) {
-      lo = plan_position (std::min (x_of (lo), x_of (v)),
-                          std::min (z_of (lo), z_of (v)));
-      hi = plan_position (std::max (x_of (hi), x_of (v)),
-                          std::max (z_of (hi), z_of (v)));
-    }
-    return { lo, hi };
-  }
-
-  square_meters_t Survey::area () const {
-    if (parcel.size () < 3)
-      return {};
-    // Subtract a local origin first to keep small outlying plots accurate.
-    const auto origin = parcel.front ();
-    auto a = parcel.back () - origin;
-    square_meters_t twice {};
-    for (auto v : parcel) {
-      auto b = v - origin;
-      twice += x_of (a) * z_of (b) - z_of (a) * x_of (b);
-      a = b;
-    }
-    return abs (twice) / 2;
-  }
-
-  bool Survey::contains (plan_position_t at) const {
-    bool inside = false;
-    auto b = plan_value (parcel.back ());
-    auto p = plan_value (at);
-    for (auto q : parcel) {
-      auto a = plan_value (q);
-      if ((a.z () > p.z ()) != (b.z () > p.z ()) &&
-          p.x () <
-            a.x () + (p.z () - a.z ()) * (b.x () - a.x ()) / (b.z () - a.z ()))
-        inside = !inside;
-      b = a;
-    }
-    return inside;
-  }
-
   meters_t Survey::level (plan_position_t p) const {
     for (const auto& g : ground)
       if (auto h = g.sample (p))
@@ -323,14 +275,9 @@ namespace moppe::garden {
     for (const auto& object : fittings)
       if (object.contains (at))
         return false;
-    if (length (at - gate) > 1.65f * u::m) {
-      auto prev = parcel.back ();
-      for (auto p : parcel) {
-        if (Segment { prev, p }.touches (at, radius))
-          return false;
-        prev = p;
-      }
-    }
+    for (auto edge : parcel.boundary ())
+      if (edge.touches (at, radius))
+        return false;
     return true;
   }
 

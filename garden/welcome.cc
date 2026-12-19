@@ -140,7 +140,7 @@ namespace moppe::garden {
       }
       const auto& s = *menu.preview;
       p.label (x + 23, y + 41, fit (p, s.name, 323, 23), 23, cream, true);
-      auto area = s.area ().numerical_value_in (u::m2);
+      auto area = s.parcel.area ().numerical_value_in (u::m2);
       // Geomini has no superscript two. Set it above the metre.
       p.label (x + 459,
                y + 41,
@@ -168,7 +168,7 @@ namespace moppe::garden {
       std::string detail;
       if (menu.creating ()) {
         auto [lo, hi] = std::ranges::minmax (
-          s.parcel, {}, [&] (auto q) { return s.level (q); });
+          s.parcel.corners (), {}, [&] (auto q) { return s.level (q); });
         auto rise = meters_value (s.level (hi) - s.level (lo));
         detail = rise < .005f ? "Level ground"
                               : format ("%.2f m elevation change", rise);

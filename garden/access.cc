@@ -39,7 +39,7 @@ namespace moppe::garden {
   plan_position_t Start::point (const Survey& s) const {
     namespace hose = game::irrigation;
     if (from == From::gate)
-      return s.gate;
+      return s.parcel.gate ();
     if (from == From::pin)
       return pin;
     if (from == From::container) {
@@ -82,7 +82,7 @@ namespace moppe::garden {
     m_nx = m_nz = 0;
     if (site.parcel.empty ())
       return;
-    auto [lo, hi] = site.bounds ();
+    auto [lo, hi] = site.parcel.bounds ();
     m_first = lo + plan_displacement (pitch / 2, pitch / 2);
     m_nx = cells_between (x_of (hi), x_of (lo), pitch) + 1;
     m_nz = cells_between (z_of (hi), z_of (lo), pitch) + 1;
@@ -90,7 +90,7 @@ namespace moppe::garden {
     for (int z = 0; z < m_nz; ++z)
       for (int x = 0; x < m_nx; ++x) {
         const auto p = m_first + plan_displacement (x * pitch, z * pitch);
-        if (site.contains (p) && site.ground.back ().sample (p))
+        if (site.parcel.contains (p) && site.ground.back ().sample (p))
           m_steps[z * m_nx + x] = { site.on_ground (p), true };
       }
 
@@ -104,16 +104,15 @@ namespace moppe::garden {
           m_steps[i].blocked = true;
       });
     }
-    auto wall = [&] (Segment seg, bool fence) {
+    auto wall = [&] (Segment seg) {
       auto radius = clearance + .03f * m;
       visit (seg.a, seg.b, radius, [&] (int i, auto p) {
-        if ((!fence || length (p - site.gate) > 1.65f * m) &&
-            seg.touches (p, radius))
+        if (seg.touches (p, radius))
           m_steps[i].blocked = true;
       });
     };
     for (auto seg : site.walls)
-      wall (seg, false);
+      wall (seg);
     for (const auto& object : site.fittings) {
       auto shape = object.footprint ();
       visit (
@@ -122,11 +121,8 @@ namespace moppe::garden {
             m_steps[i].blocked = true;
         });
     }
-    auto prev = site.parcel.back ();
-    for (auto p : site.parcel) {
-      wall ({ prev, p }, true);
-      prev = p;
-    }
+    for (auto edge : site.parcel.boundary ())
+      wall (edge);
     for (const auto& item : design.items) {
       if (item.walkable () || item.existing)
         continue;

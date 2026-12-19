@@ -26,7 +26,8 @@ namespace moppe::garden {
       const auto v = vertex (i, j);
       const float wave = .024f * std::sin (i * 3.47f + j * 1.72f) +
                          .027f * std::cos (i * .53f - j * .28f);
-      const float light = wave + (site.contains (plan (v)) ? .065f : 0.f);
+      const float light =
+        wave + (site.parcel.contains (plan (v)) ? .065f : 0.f);
       dl.color (.42f + light, .55f + light, .29f + light);
       dl.vertex (v);
     };

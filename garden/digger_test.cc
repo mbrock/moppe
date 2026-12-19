@@ -17,11 +17,11 @@ namespace moppe::garden {
     Survey sandpit () {
       Survey s;
       s.places = { "playhouse", "digger" };
-      s.parcel = { plan_position (-10, -10),
-                   plan_position (10, -10),
-                   plan_position (10, 10),
-                   plan_position (-10, 10) };
-      s.gate = plan_position (0, 10);
+      s.parcel = Parcel ({ plan_position (-10, -10),
+                           plan_position (10, -10),
+                           plan_position (10, 10),
+                           plan_position (-10, 10) },
+                         plan_position (0, 10));
       s.ground.push_back ({ plan_position (-16, -16),
                             1.f * m,
                             33,
@@ -109,7 +109,7 @@ namespace moppe::garden {
       Gardener g (s);
       View v;
       v.go (s, Mode::garden);
-      g.load (path ? v.target : s.gate, v.heading, {});
+      g.load (path ? v.target : s.parcel.gate (), v.heading, {});
       Digger toy;
       toy.load (s);
       if (!s.places.contains ("digger")) {

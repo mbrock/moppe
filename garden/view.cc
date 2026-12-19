@@ -79,7 +79,7 @@ namespace moppe::garden {
       // street gate clear of the taller date and time strip at the bottom.
       if (site.parcel.empty ())
         break;
-      const auto outline = site.bounds ();
+      const auto outline = site.parcel.bounds ();
       const auto span = std::max (outline.width (), outline.depth ());
       target = outline.centre () + plan_displacement ({}, span * .039f);
       distance = span / (.655f * 2.f *
@@ -94,7 +94,8 @@ namespace moppe::garden {
       target = plan_position (4.8f, 4.f);
       break;
     case Mode::walk:
-      target = site.gate + plan_displacement (.12f * u::m, -2.05f * u::m);
+      target =
+        site.parcel.gate () + plan_displacement (.12f * u::m, -2.05f * u::m);
       heading = 3.f * u::deg;
       pitch = -5.f * u::deg;
       break;
@@ -118,14 +119,14 @@ namespace moppe::garden {
       return;
     if (on_foot ()) {
       target = site.spawn ();
-      auto aim = site.bounds ().centre () - target;
+      auto aim = site.parcel.bounds ().centre () - target;
       if (length (aim) < .1f * u::m)
-        aim = target - site.gate;
+        aim = target - site.parcel.gate ();
       heading = degrees_t (
         std::atan2 (meters_value (x_of (aim)), -meters_value (z_of (aim))) *
         u::rad);
     } else if (mode == Mode::orbit || mode == Mode::district) {
-      auto outline = site.bounds ();
+      auto outline = site.parcel.bounds ();
       target = outline.centre ();
       distance = std::max (outline.width (), outline.depth ()) *
                  (mode == Mode::orbit ? 1.48f : 2.3f);

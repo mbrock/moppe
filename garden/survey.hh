@@ -1,5 +1,7 @@
 #pragma once
 
+#include "parcel.hh"
+
 #include <moppe/game/daylight.hh>
 #include <moppe/game/riga_sites.hh>
 #include <moppe/gfx/math.hh>
@@ -22,11 +24,6 @@ namespace moppe::garden {
   struct Mark {
     plan_position_t at;
     std::string name;
-  };
-
-  struct Segment {
-    plan_position_t a, b;
-    bool touches (plan_position_t, meters_t radius) const;
   };
 
   // The axis joins the centres of the two ends of the footprint.
@@ -62,19 +59,6 @@ namespace moppe::garden {
   };
 
   using Triangle = std::array<Vec3, 3>;
-  struct ParcelBounds {
-    plan_position_t lo, hi;
-    meters_t width () const {
-      return x_of (hi - lo);
-    }
-    meters_t depth () const {
-      return z_of (hi - lo);
-    }
-    plan_position_t centre () const {
-      return lo + (hi - lo) / 2;
-    }
-  };
-
   struct Building {
     game::SiteFrame frame;
     meters_t width {}, depth {}, eaves {}, rise {}, bottom {};
@@ -101,9 +85,9 @@ namespace moppe::garden {
     meters_t datum {};
     degrees_t latitude {}, longitude {}, convergence {};
     game::CivilClock clock;
-    plan_position_t gate {}, rear {}, scan_focus {};
+    plan_position_t rear {}, scan_focus {};
     std::string scan_date;
-    std::vector<plan_position_t> parcel;
+    Parcel parcel;
     std::vector<plan_position_t> path;
     std::vector<Grid> ground;
     std::vector<Segment> walls;
@@ -116,9 +100,6 @@ namespace moppe::garden {
 
     static Survey load (const fs::path&);
     void add_solid (Fitting);
-    ParcelBounds bounds () const;
-    square_meters_t area () const;
-    bool contains (plan_position_t) const;
     meters_t level (plan_position_t) const;
     position_t on_ground (plan_position_t, meters_t rise = {}) const;
     std::optional<position_t> pick (position_t eye, direction_t ray) const;

@@ -140,7 +140,7 @@ namespace moppe::garden {
         });
         std::ranges::stable_sort (
           fixed, {}, [] (const Mark& p) { return z_of (p.at); });
-        if (pin && s.contains (*pin))
+        if (pin && s.parcel.contains (*pin))
           sensor = *pin;
         else if (!world.beds ().empty ())
           sensor = moppe::plan (world.beds ().front ().soil);
@@ -258,7 +258,7 @@ namespace moppe::garden {
 
       std::vector<Point> boundary () const {
         std::vector<Point> points;
-        for (auto v : s.parcel)
+        for (auto v : s.parcel.corners ())
           points.push_back (plot.at (v));
         return points;
       }
@@ -433,8 +433,8 @@ namespace moppe::garden {
         book.text (214,
                    87.6f,
                    fmt ("%.1f sq m    /    %zu boundary points",
-                        s.area ().numerical_value_in (u::m2),
-                        s.parcel.size ()),
+                        s.parcel.area ().numerical_value_in (u::m2),
+                        s.parcel.corners ().size ()),
                    3.75f,
                    quiet);
         int i = 0;

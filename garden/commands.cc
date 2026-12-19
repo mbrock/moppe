@@ -302,7 +302,7 @@ namespace moppe::garden {
       m_view.visits = std::clamp (m_view.visits + arg, 1, 50);
       return;
     case A::from_here:
-      if (m_inspect.at && m_site.contains (*m_inspect.at)) {
+      if (m_inspect.at && m_site.parcel.contains (*m_inspect.at)) {
         m_view.departure = { From::pin, *m_inspect.at };
         m_origin_dirty = true;
         cancel ();

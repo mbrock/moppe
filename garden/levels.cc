@@ -23,7 +23,7 @@ namespace moppe::garden {
     trim (const Survey& s, plan_position_t a, plan_position_t b) {
       for (int i = 0; i < 12; ++i) {
         const auto mid = a + (b - a) * .5f;
-        (s.contains (mid) ? a : b) = mid;
+        (s.parcel.contains (mid) ? a : b) = mid;
       }
       return a;
     }
@@ -58,7 +58,7 @@ namespace moppe::garden {
         if (n != 2)
           continue;
         auto [p, q] = hits;
-        const bool pin = s.contains (p), qin = s.contains (q);
+        const bool pin = s.parcel.contains (p), qin = s.parcel.contains (q);
         if (!pin && !qin)
           continue;
         if (!pin)

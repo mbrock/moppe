@@ -89,7 +89,7 @@ namespace moppe::garden {
     const auto frame = outline ().frame;
     for (auto x : { -width / 2, meters_t {}, width / 2 })
       for (auto z : { -depth / 2, meters_t {}, depth / 2 })
-        if (!site.contains (frame.world (x, z)))
+        if (!site.parcel.contains (frame.world (x, z)))
           return false;
     return true;
   }
@@ -156,12 +156,9 @@ namespace moppe::garden {
     for (const auto& wall : s.walls)
       if (base.crosses (wall.a, wall.b))
         return "Crosses a wall or fixed object";
-    auto prev = s.parcel.back ();
-    for (auto corner : s.parcel) {
-      if (base.crosses (prev, corner))
+    for (auto edge : s.parcel.edges ())
+      if (base.crosses (edge.a, edge.b))
         return "Crosses the boundary";
-      prev = corner;
-    }
     return {};
   }
 

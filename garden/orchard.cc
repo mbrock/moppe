@@ -138,13 +138,13 @@ namespace moppe::garden {
           plan (t.foot) +
           plan_displacement (t.east_radius * (r * std::cos (a)),
                              t.north_radius * (r * std::sin (a)));
-        if (!site.contains (centre))
+        if (!site.parcel.contains (centre))
           continue;
         const auto count = 4 + rng () % 19;
         for (unsigned j = 0; j < count; ++j) {
           const auto d = radial (sample () * tau) * sample () * .72f;
           const auto at = centre + plan_displacement (d[0] * m, d[2] * m);
-          if (!site.contains (at))
+          if (!site.parcel.contains (at))
             continue;
           const auto p = position_value (site.on_ground (at, .012f * m));
           const auto size =

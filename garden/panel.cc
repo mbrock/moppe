@@ -393,7 +393,7 @@ namespace moppe::garden {
       if (high) {
         for (auto& m : s.landmarks)
           mark (m.at, m.name, mint, 1, 1);
-        mark (s.gate, s.name, sun, 1, 1);
+        mark (s.parcel.gate (), s.name, sun, 1, 1);
         if (!s.local_plot ()) {
           mark (plan_position (31, -76), "Ivana kapi", mint, 2, 1);
           mark (plan_position (-24, 45), "Kalna iela", cream, .4f, -1);
@@ -944,7 +944,7 @@ namespace moppe::garden {
         p.button (x + 12, y + 67, 118, "Measure", A::start_ruler);
       else
         p.button (x + 12, y + 67, 118, "Walk here", A::walk_to);
-      if (routes && s.contains (at))
+      if (routes && s.parcel.contains (at))
         p.button (x + 135, y + 67, 118, "Start here", A::from_here);
       else
         p.button (x + 135, y + 67, 118, "Inspect sun", A::inspect);
@@ -992,7 +992,7 @@ namespace moppe::garden {
                          : "Crop and cover are separate",
                  14,
                  sage);
-      } else if (s.contains (at)) {
+      } else if (s.parcel.contains (at)) {
         tag (x + 17, y + 135, "ADD TO PLAN");
         p.button (
           x + 135, y + 116, 118, "Measure", A::start_ruler, false, 0, 25);
