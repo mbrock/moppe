@@ -98,8 +98,16 @@ namespace moppe::garden {
   // One revision is immutable. It may stop at a single height field
   // or include registered scans, city meshes and measured objects.
   struct SurveySource {
+    struct Detail {
+      std::string file;
+      bool roof = false, cloth = false, textured = true;
+    };
     std::string revision;
     std::vector<std::string> grids;
+    // Close details are separate from the surrounding buildings. The
+    // on-screen cutaway, picking and printout all use these same layers.
+    std::vector<Detail> details;
+    std::string atlas;
     std::string horizontal, vertical, credit, note;
     std::string epsg;
     bool kalna = false;
@@ -107,6 +115,7 @@ namespace moppe::garden {
     bool photographs () const {
       return aerial || drone;
     }
+    bool can_lift_roofs () const;
     std::string grid_columns () const;
     std::string level_column (std::string quantity) const;
     std::string level_unit () const;

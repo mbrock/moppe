@@ -1,9 +1,7 @@
 """Optional close studies of the garden, built only for a local survey."""
 import numpy as np
 
-import pack
 from cover import read_grid
-from .finishes import atlas
 from .geometry import Yard
 from . import terrace, slabs, playhouse
 
@@ -32,4 +30,3 @@ def places(site):
     if 'playhouse' in names:
         names = [*names, 'digger']
     yard.write(site.out, names)
-    pack.texture(site.out/'places.rgb', atlas())

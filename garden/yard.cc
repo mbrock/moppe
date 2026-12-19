@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <filesystem>
 #include <numbers>
 
 namespace moppe::garden {
@@ -274,9 +273,29 @@ namespace moppe::garden {
         .name = "Container roof" });
   }
 
-  static YardParts assemble (const Survey& site,
-                             const render::Texture* materials,
-                             Observations* study) {
+  // Both authored yard pieces and surveyed fittings contribute the same
+  // triangles to picking, shade and the rendered scene.
+  static void add_part (YardParts& result,
+                        Observations* study,
+                        render::IndexedMesh mesh,
+                        bool roof,
+                        bool textured) {
+    if (study)
+      for (std::size_t i = 0; i + 2 < mesh.indices.size (); i += 3) {
+        Triangle tri;
+        for (int j = 0; j < 3; ++j) {
+          const auto& v = mesh.vertices[mesh.indices[i + j]];
+          tri[j] = Vec3 (v.px, v.py, v.pz);
+        }
+        study->shade.triangle (
+          tri, Block::structure, roof ? Cover::roof : Cover::fixed);
+      }
+    result.push_back ({ std::move (mesh), roof, -1, textured });
+  }
+
+  static YardParts kalna_parts (const Survey& site,
+                                const render::Texture* materials,
+                                Observations* study) {
     YardParts result;
     auto frames = planters (site);
     if (study)
@@ -384,50 +403,7 @@ namespace moppe::garden {
                            [&] (auto p) { return site.level (p); },
                            materials,
                            { .workbench = !slabs });
-    auto add =
-      [&] (render::IndexedMesh mesh, bool roof = false, bool textured = false) {
-        if (study)
-          for (std::size_t i = 0; i + 2 < mesh.indices.size (); i += 3) {
-            Triangle tri;
-            for (int j = 0; j < 3; ++j) {
-              const auto& v = mesh.vertices[mesh.indices[i + j]];
-              tri[j] = Vec3 (v.px, v.py, v.pz);
-            }
-            study->shade.triangle (
-              tri, Block::structure, roof ? Cover::roof : Cover::fixed);
-          }
-        result.push_back ({ std::move (mesh), roof, -1, textured });
-      };
-    add (render::index_mesh (dl));
-    // The survey already carries the walking surface of the terraces.
-    // Their low edging casts shadows but is not a full-height wall.
-    const auto edging = site.assets () / "edging.mesh";
-    if (std::filesystem::exists (edging))
-      add (read_mesh (edging));
-    if (!site.places.empty ()) {
-      add (read_mesh (site.assets () / "places.mesh"), false, true);
-      auto load = [&] (const char* name, bool roof, bool cloth) {
-        const auto path = site.assets () / name;
-        if (!fs::exists (path))
-          return;
-        auto mesh = read_mesh (path);
-        if (!cloth) {
-          add (std::move (mesh), roof, true);
-          return;
-        }
-        // The translucent cover follows the game's glazing convention.
-        // Count its opaque frame, but let direct sun through the weave.
-        auto& state = mesh.runs.front ().state;
-        state.glass = state.blend = true;
-        state.depth_write = false;
-        for (auto& v : mesh.vertices)
-          v.color.a = 187;
-        result.push_back ({ std::move (mesh), roof, -1, true });
-      };
-      load ("places-roof.mesh", true, false);
-      load ("places-cloth.mesh", false, true);
-      load ("places-roof-cloth.mesh", true, true);
-    }
+    add_part (result, study, render::index_mesh (dl), false, false);
     if (!study)
       return result;
     const auto& w = site.yard.water;
@@ -450,17 +426,38 @@ namespace moppe::garden {
     return result;
   }
 
+  static YardParts assemble (const Survey& site,
+                             const render::Texture* materials,
+                             Observations* study) {
+    YardParts result;
+    if (site.source.kalna)
+      result = kalna_parts (site, materials, study);
+    for (const auto& layer : site.source.details) {
+      auto mesh = read_mesh (site.assets () / layer.file);
+      if (!layer.cloth) {
+        add_part (result, study, std::move (mesh), layer.roof, layer.textured);
+        continue;
+      }
+      // The translucent cover follows the game's glazing convention.
+      // Count its opaque frame, but let direct sun through the weave.
+      auto& state = mesh.runs.front ().state;
+      state.glass = state.blend = true;
+      state.depth_write = false;
+      for (auto& v : mesh.vertices)
+        v.color.a = 187;
+      result.push_back ({ std::move (mesh), layer.roof, -1, true });
+    }
+    return result;
+  }
+
   YardParts yard_meshes (const Survey& site) {
-    if (!site.source.kalna)
-      return {};
     return assemble (site, nullptr, nullptr);
   }
 
   YardParts yard (Survey& site, Shade& shade, const render::Texture* detail) {
-    if (!site.source.kalna)
-      return {};
-    site.yard.water =
-      game::waterworks (site.yard, [&] (auto p) { return site.level (p); });
+    if (site.source.kalna)
+      site.yard.water =
+        game::waterworks (site.yard, [&] (auto p) { return site.level (p); });
     Observations study { shade, site };
     return assemble (site, detail, &study);
   }

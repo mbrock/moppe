@@ -181,10 +181,38 @@ of heights relative to the reference height on the finest grid. It runs
 before the measured sections. `build(study, grids)` runs after joining
 the grids. Write compiled assets to `study.out`. A private model can
 use [Yard](../garden/survey/places/geometry.py) with the fine grid.
-`write_street` writes visible triangles, a texture atlas, collision
-records and shade triangles. For complex facades supply a simpler
-`shade` layer. Keep the private callbacks and source artwork alongside
-the recipe. Neither Python nor the raster download is needed at play time.
+Keep the callbacks and source artwork alongside the recipe. The compiled
+project runs offline without Python or the original rasters.
+
+For example, build a small canopy at the origin of the survey. This
+assumes level ground under the two posts. Choose the grid by the name
+in your recipe. The frame uses local metres and angles in radians.
+
+```python
+from places.geometry import Yard
+
+def build(study, grids):
+    yard = Yard(grids['garden'])
+    frame = yard.frame(0, 0)
+    for x in (-1, 1):
+        frame.box((x, 1.1, 0), (.1, 2.2, .1), (156, 125, 86), 'pine')
+        frame.obstacle((x, 0), .1, .1, 2.2, 0)
+    roof = frame.at(layer='roof')
+    roof.box((0, 2.25, 0), (2.4, .1, 1.4), (70, 78, 83), 'iron')
+    yard.write(study.out)
+```
+
+`write` exports a textured body, the optional detail layers and collision
+records. The same opaque triangles supply the cursor, printout and sun
+study. For a complex street or facade, use `write_street` instead. It
+allows a simpler `shade` layer for the fixed body. Leave the removable
+canopy out of that layer to keep it from blocking the cursor twice.
+
+Use the `roof` layer for a removable cover. **C** lifts it for the camera
+and cursor while it continues to cast a shadow. `cloth` and `roof-cloth`
+are translucent. Put their opaque frame in the body or roof. The
+`summer` layer appears in close views during the growing season. All
+these layers use the same material atlas, including on a project copy.
 
 The compiled manifest is `survey.txt` with header `MOPPE_SURVEY 1`.
 It names each grid in order. A `.height` file holds little-endian uint32

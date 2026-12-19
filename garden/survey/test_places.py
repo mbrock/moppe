@@ -14,6 +14,28 @@ from source import Grid
 
 
 class Ground(unittest.TestCase):
+    def test_imported_awning_uses_one_atlas_and_one_shadow(self):
+        yard = Yard(Grid(np.zeros((5, 5)), -2, -2, 1))
+        post = yard.frame(0, 0)
+        post.box((0, 1, 0), (.1, 2, .1), GREY)
+        post.at(layer='roof').box((0, 2, 0), (1, .1, 2), GREY)
+        post.at(layer='shade').box((0, 1, 0), (.11, 2, .11), GREY)
+        with tempfile.TemporaryDirectory() as name:
+            out = Path(name)
+            with self.assertRaisesRegex(ValueError, 'shade'):
+                yard.write(out)
+            yard.write_street(out)
+            self.assertTrue((out/'street.rgb').is_file())
+            self.assertFalse((out/'places.rgb').exists())
+            self.assertTrue((out/'places-roof.mesh').is_file())
+            # Only the post proxy belongs in the fixed shadow mesh.
+            # C++ indexes the overhang so the camera can lift it.
+            shadow = np.fromfile(out/'roofs.bin', '<f4').reshape(-1, 3)
+            np.testing.assert_allclose(shadow.max(axis=0), [.055, 2, .055])
+            post.at(layer='typo').box((0, 1, 0), (1, 1, 1), GREY)
+            with self.assertRaisesRegex(ValueError, 'typo'):
+                yard.write_street(out)
+
     def test_triangle_supports_the_feet_of_a_fitting(self):
         yard = Yard(Grid(np.array([[0., 1.], [1., 0.]]), 0, 0, 1))
         self.assertAlmostEqual(yard.level(.5, .5), 1)

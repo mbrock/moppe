@@ -7,6 +7,7 @@
 #include "rain.hh"
 #include "test_project.hh"
 #include "view.hh"
+#include "yard.hh"
 
 #include <tests/test.hh>
 
@@ -149,6 +150,63 @@ namespace moppe::garden {
       MOPPE_CHECK (Survey::load (other.directory).level (bed.at) == 2.f * m);
     }
 
+    MOPPE_TEST (survey_awnings_lift_for_the_cursor_and_travel_with_a_copy) {
+      ScratchLayouts root;
+      auto s = PlotForm {}.create (root.directory);
+      auto path = terrain_pack (s, "porch");
+      auto panel = [&] (const char* file, meters_t y) {
+        std::ofstream out (path / file, std::ios::binary);
+        auto write = [&] (auto value) {
+          out.write (reinterpret_cast<const char*> (&value), sizeof value);
+        };
+        write (3u);
+        write (3u);
+        for (auto v : { plan_position (6, 6),
+                        plan_position (8, 6),
+                        plan_position (6, 8) }) {
+          render::Vertex vertex {};
+          vertex.px = meters_value (x_of (v));
+          vertex.py = meters_value (y);
+          vertex.pz = meters_value (z_of (v));
+          vertex.ny = 1;
+          out.write (reinterpret_cast<const char*> (&vertex),
+                     offsetof (render::Vertex, lit));
+        }
+        for (unsigned i = 0; i < 3; ++i)
+          write (i);
+      };
+      panel ("places-roof.mesh", 3.f * m);
+      panel ("places-cloth.mesh", 3.25f * m);
+      panel ("places-summer.mesh", 3.5f * m);
+      {
+        std::ofstream rgb (path / "street.rgb", std::ios::binary);
+        const char pixel[11] = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 3 };
+        rgb.write (pixel, sizeof pixel);
+      }
+      auto site = LocalProject::read (s.directory).use_survey ("porch");
+      MOPPE_CHECK (site.source.can_lift_roofs () && site.places.empty ());
+      MOPPE_CHECK (site.source.atlas == "street");
+      Shade world;
+      auto parts = prepare_site (site, world);
+      MOPPE_CHECK (parts.size () == 2 && parts[0].roof);
+      MOPPE_CHECK (parts[1].mesh.runs.front ().state.glass);
+      auto here = plan_position (6.5f, 6.5f);
+      const auto down = unit_direction (Vec3 (0, -1, 0));
+      auto high = at_height (here, 5.f * m);
+      MOPPE_CHECK (world.pick (high, down).distance == 2.f * m);
+      MOPPE_CHECK (world.pick (high, down, { .lift_roofs = true }).kind ==
+                   Block::clear);
+      MOPPE_CHECK (!world.lit (
+        at_height (here, 1.f * m), unit_direction (Vec3 (0, 1, 0)), {}));
+      auto replica = LocalProject::read (s.directory)
+                       .duplicate (root.directory, "Porch copy");
+      MOPPE_CHECK (fs::exists (replica.assets () / "places-summer.mesh"));
+      MOPPE_CHECK (fs::exists (replica.assets () / "street.rgb"));
+      MOPPE_CHECK (yard_meshes (replica).size () == parts.size ());
+      fs::rename (path / "street.rgb", path / "places.rgb");
+      MOPPE_CHECK (Survey::load (s.directory).source.atlas == "places");
+    }
+
     MOPPE_TEST (survey_project_rejects_bad_or_incompatible_revisions) {
       ScratchLayouts root;
       auto s = PlotForm {}.create (root.directory);
@@ -193,6 +251,9 @@ namespace moppe::garden {
       dir = terrain_pack (s, "mesh");
       std::ofstream (dir / "street.mesh") << "invalid";
       MOPPE_CHECK (rejects ("mesh"));
+      dir = terrain_pack (s, "untextured");
+      std::ofstream (dir / "places-roof.mesh");
+      MOPPE_CHECK (rejects ("untextured"));
       dir = terrain_pack (s, "mask");
       std::ofstream (dir / "turf.mask") << "bad size";
       MOPPE_CHECK (rejects ("mask"));

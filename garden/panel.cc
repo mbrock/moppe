@@ -446,9 +446,10 @@ namespace moppe::garden {
               "Boundary",
               A::parcel,
               view.boundary);
+        const bool roofs = s.source.can_lift_roofs ();
         if (s.managed () && view.mode == Mode::plan) {
-          const auto span = s.source.kalna ? 62 : 98;
-          if (s.source.kalna)
+          const auto span = roofs ? 62 : 98;
+          if (roofs)
             p.button (161, 230, 68, "Roofs", A::cut, view.cutaway);
           p.button (29, 230, span, "Grid", A::grid, view.grid);
           p.button (33 + span,
@@ -458,7 +459,7 @@ namespace moppe::garden {
                     A::trace,
                     view.show_reference && view.layer == Layer::terrain,
                     int (TraceAction::edit));
-        } else if (!s.source.kalna)
+        } else if (!roofs)
           p.button (29, 230, 200, "Grid", A::grid, view.grid);
         else
           pair (

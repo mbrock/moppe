@@ -11,7 +11,7 @@ from math import cos, sin, tau
 import numpy as np
 
 import pack
-from .finishes import swatch
+from .finishes import atlas, swatch
 
 X, Y, Z = np.eye(3)
 
@@ -117,28 +117,35 @@ class Yard:
             for floor in self.floors:
                 print('floor', *(f'{p:.5f}' for p in floor), file=f)
 
-    def write_street(self, out):
-        """One registered model for any terrain import. Build a cheap
-        'shade' layer for light and picking or fall back to the full mesh.
-        """
-        from .finishes import atlas
+    def _write(self, out, base, names):
+        extra = ('roof', 'cloth', 'roof-cloth', 'summer')
+        allowed = {'body', *extra}
+        if base == 'street':
+            allowed.add('shade')
+        unknown = self.layers.keys() - allowed
+        if unknown:
+            raise ValueError(f'Unsupported detail layers: {sorted(unknown)}')
         if not self.layers.get('body'):
             raise ValueError('No site details')
-        self.write_layer(out/'street.mesh', 'body')
-        pack.texture(out/'street.rgb', atlas())
-        self.write_objects(out)
+        self.write_layer(out/(base+'.mesh'), 'body')
+        for layer in extra:
+            self.write_layer(out/('places-'+layer+'.mesh'), layer)
+        pack.texture(out/(base+'.rgb'), atlas())
+        self.write_objects(out, names)
+
+    def write_street(self, out):
+        """Use an optional 'shade' proxy for the fixed body. Roofs,
+        translucent fabric and summer foliage share the street atlas.
+        """
+        self._write(out, 'street', ())
         shadow = self.layers.get('shade') or self.layers['body']
         with (out/'roofs.bin').open('wb') as f:
             for tri, *_ in shadow:
                 np.asarray(tri, dtype='<f4').tofile(f)
 
-    def write(self, out, names):
-        for layer in ('body', 'roof', 'cloth', 'roof-cloth', 'summer'):
-            name = 'places' if layer == 'body' else 'places-'+layer
-            self.write_layer(out/(name+'.mesh'), layer)
-        if 'body' not in self.layers:
-            raise ValueError('No site details')
-        self.write_objects(out, names)
+    def write(self, out, names=()):
+        """Use the body and roof triangles directly for light and picking."""
+        self._write(out, 'places', names)
 
 
 class Frame:

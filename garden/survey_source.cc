@@ -9,6 +9,10 @@
 #include <stdexcept>
 
 namespace moppe::garden {
+  bool SurveySource::can_lift_roofs () const {
+    return kalna || std::ranges::any_of (details, &Detail::roof);
+  }
+
   std::string SurveySource::grid_columns () const {
     if (epsg.empty ())
       return "east_m,north_m";
@@ -161,6 +165,33 @@ namespace moppe::garden {
         edge (0, z);
         edge (near.width - 1, z);
       }
+    }
+
+    void read_details (const fs::path& dir, SurveySource& source) {
+      // List each layer once, in drawing order. The close study may use
+      // its own atlas or share the one already uploaded for the street.
+      using Detail = SurveySource::Detail;
+      const Detail models[] = {
+        { .file = "edging.mesh", .textured = false },
+        { "places.mesh" },
+        { "places-roof.mesh", true },
+        { "places-cloth.mesh", false, true },
+        { "places-roof-cloth.mesh", true, true },
+      };
+      bool textured = fs::exists (dir / "places-summer.mesh");
+      for (const auto& layer : models)
+        if (fs::exists (dir / layer.file)) {
+          source.details.push_back (layer);
+          textured |= layer.textured;
+        }
+      if (!textured)
+        return;
+      if (fs::exists (dir / "places.rgb"))
+        source.atlas = "places";
+      else if (!source.kalna && fs::exists (dir / "street.rgb"))
+        source.atlas = "street";
+      else
+        throw std::runtime_error ("Missing survey detail texture");
     }
 
     void manifest (std::istream& f, Survey& s) {
@@ -354,6 +385,7 @@ namespace moppe::garden {
            !fs::exists (dir / "places.rgb")))
         throw std::runtime_error ("Incomplete measured fittings");
     }
+    read_details (dir, s.source);
     if (s.source.kalna || fs::exists (dir / "trees.txt"))
       rows (dir / "trees.txt", [&] (std::istream& row) {
         auto foot = s.on_ground (point_from (row));
@@ -414,7 +446,6 @@ namespace moppe::garden {
                          "bank-flowers.mesh",
                          "aerial.rgb",
                          "drone.rgb",
-                         "street.rgb",
                          "facade.mesh",
                          "district.txt",
                          "places.txt",
@@ -423,20 +454,16 @@ namespace moppe::garden {
                          "roof-check.csv",
                          "sources.txt" })
         file (name);
+      file ("street.rgb", s.source.atlas == "street");
       file ("facade.rgb", fs::exists (dir / "facade.mesh"));
       if (!s.scan_date.empty ())
         for (auto name : { "scan.txt", "scan.mesh", "scan.rgb" })
           file (name, true);
-      if (s.source.kalna) {
-        for (auto name : { "places.mesh", "places.rgb" })
-          file (name, !s.places.empty ());
-        for (auto name : { "edging.mesh",
-                           "places-roof.mesh",
-                           "places-cloth.mesh",
-                           "places-roof-cloth.mesh",
-                           "places-summer.mesh" })
-          file (name);
-      }
+      for (const auto& layer : s.source.details)
+        file (layer.file, true);
+      if (s.source.atlas == "places")
+        file ("places.rgb", true);
+      file ("places-summer.mesh");
     }
   }
 

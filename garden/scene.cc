@@ -219,9 +219,14 @@ namespace moppe::garden {
                     const Shade& shade,
                     std::span<YardPart> parts) {
     const auto dir = s.assets ();
+    std::map<std::string, const Texture*> loaded;
     auto image = [&] (const std::string& name) {
-      m_images.push_back (photograph (r, read_photo (dir / (name + ".rgb"))));
-      return m_images.back ().get ();
+      auto& texture = loaded[name];
+      if (!texture) {
+        m_images.push_back (photograph (r, read_photo (dir / (name + ".rgb"))));
+        texture = m_images.back ().get ();
+      }
+      return texture;
     };
     auto mesh =
       [&] (std::string name, std::string texture = "", bool reference = false) {
@@ -285,7 +290,8 @@ namespace moppe::garden {
     if (s.has_structures ())
       m_fixed = r.create_indexed_mesh (fixed_structures (s, m_materials));
     m_trees.load (r, s);
-    const auto* detail = s.places.empty () ? nullptr : image ("places");
+    const auto* detail =
+      s.source.atlas.empty () ? nullptr : image (s.source.atlas);
     if (detail && fs::exists (dir / "places-summer.mesh")) {
       auto herbs = read_mesh (dir / "places-summer.mesh");
       herbs.runs.front ().texture = detail;

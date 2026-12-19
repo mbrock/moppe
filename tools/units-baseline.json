@@ -132,10 +132,10 @@
     "Tests": {
       "share": 68.2,
       "files": 175,
-      "typed": 2538,
+      "typed": 2539,
       "raw_float": 925,
       "raw_vector": 261,
-      "escapes": 2522
+      "escapes": 2525
     },
     "Vehicles & on-foot body": {
       "share": 91.6,
