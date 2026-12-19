@@ -25,7 +25,7 @@
   (defparameter *forest-class*
     '((class :vec4))))             ; first candidate, folded sprays, 0, 0
 
-;;; The tree classes' shape, shared between world.lisp and C++ via CMake's
+;;; The tree classes' shape, shared between world.lisp and C++ via luv-shaderc's
 ;;; generated tree_steps.hh: each species has multiple botanical archetype
 ;;; variants across coverage-conserving LOD tiers.
 (eval-when (:compile-toplevel :load-toplevel :execute)
