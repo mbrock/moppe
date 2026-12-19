@@ -58,6 +58,26 @@ add_executable(moppe-garden EXCLUDE_FROM_ALL
 set_target_properties(moppe-garden PROPERTIES UNITY_BUILD OFF)
 target_link_libraries(moppe-garden PRIVATE garden-core)
 moppe_add_sdl_host(moppe-garden)
+if(APPLE)
+  # Resolve licences here so bundle-mac also works with a shared dependency
+  # cache or a FETCHCONTENT_SOURCE_DIR override.
+  set(notices "${CMAKE_CURRENT_BINARY_DIR}/garden-licences")
+  if(sdl3_SOURCE_DIR)
+    configure_file("${sdl3_SOURCE_DIR}/LICENSE.txt"
+      "${notices}/SDL3.txt" COPYONLY)
+  endif()
+  configure_file("${metal-cpp_SOURCE_DIR}/LICENSE.txt"
+    "${notices}/metal-cpp.txt" COPYONLY)
+  configure_file("${mp-units_SOURCE_DIR}/LICENSE.md"
+    "${notices}/mp-units.md" COPYONLY)
+  foreach(lib box3d core-math zstd)
+    configure_file(third_party/${lib}/LICENSE "${notices}/${lib}.txt" COPYONLY)
+  endforeach()
+  foreach(file LICENSE.txt NOTICE.txt FLATCC-LICENSE)
+    configure_file(third_party/nanoarrow/${file}
+      "${notices}/nanoarrow-${file}" COPYONLY)
+  endforeach()
+endif()
 if(TARGET moppe-tests)
   target_sources(moppe-tests PRIVATE garden/test.cc garden/digger_test.cc
     garden/outline_test.cc garden/existing_test.cc garden/scene_test.cc

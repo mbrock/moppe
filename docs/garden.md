@@ -174,7 +174,33 @@ On macOS `garden/bundle-mac --library build` makes a locally signed
 On macOS, `garden/bundle-mac "$PROJECT"` installs a locally signed
 `Dārzs.app` beside `site/`. It requires `rsvg-convert` from librsvg to make
 the icon. The application locates the survey relative to its own bundle.
-Move the project folder as a unit.
+Move the project folder as a unit. The library and single-project bundles
+use different identifiers so the two can open side by side.
+
+For a portable copy, use the bundled static SDL instead of a local
+installation. Turn off the development checkout as a fallback for missing
+assets. Run the copy from another directory to check the resources and
+the adjacent survey.
+
+```sh
+cmake -B build-bundle -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_DISABLE_FIND_PACKAGE_SDL3=ON \
+  -DMOPPE_SDL_SOURCE_ASSETS=OFF -DCMAKE_C_FLAGS="-ffile-prefix-map=$PWD=." \
+  -DCMAKE_CXX_FLAGS="-ffile-prefix-map=$PWD=." \
+  -DCMAKE_OBJCXX_FLAGS="-ffile-prefix-map=$PWD=."
+cmake --build build-bundle --target moppe-garden
+garden/bundle-mac --build build-bundle "$PROJECT"
+folder="$(cd "$PROJECT" && pwd)"
+codesign --verify --deep --strict "$folder/Dārzs.app"
+bin="$folder/Dārzs.app/Contents/MacOS/moppe-garden"
+"$bin" --site "$folder/site" --check-project
+(cd / && unset MOPPE_ASSETS && "$bin" --screenshot /tmp/garden.png --frames 12)
+```
+
+Use **Make a copy** first to separate your working project and its
+history from the copy you intend to give away. Check the resulting
+files, including any tracing image, exact coordinates, survey credits
+and saved designs. The local signature does not include notarization.
 
 ## Try a different property
 

@@ -16,7 +16,8 @@ parser.add_argument("--build", type=Path, default=root / "build")
 args = parser.parse_args()
 project = args.project.resolve()
 binary = args.build / "moppe-garden"
-if not binary.is_file():
+licences = args.build / "garden-licences"
+if not binary.is_file() or not licences.is_dir():
     parser.error("build moppe-garden first")
 site = any((project / "site" / name).is_file()
            for name in ("survey.txt", "plot.txt"))
@@ -29,11 +30,15 @@ elif not site:
 if not shutil.which("rsvg-convert"):
     parser.error("rsvg-convert from librsvg is required for the app icon")
 
-bundle_id = "sh.swa.moppe.garden"
+# Launching an adjacent project should not activate a running library.
+library_id = "sh.swa.moppe.garden"
+project_id = library_id + ".project"
+bundle_id = library_id if args.library else project_id
 app = project / "Dārzs.app"
 if app.exists():
     with (app / "Contents" / "Info.plist").open("rb") as f:
-        if plistlib.load(f).get("CFBundleIdentifier") != bundle_id:
+        identifier = plistlib.load(f).get("CFBundleIdentifier")
+        if identifier not in (library_id, project_id):
             parser.error("destination belongs to a different application")
 
 with tempfile.TemporaryDirectory(dir=project) as tmp:
@@ -46,6 +51,9 @@ with tempfile.TemporaryDirectory(dir=project) as tmp:
     resources.mkdir()
     icons.mkdir()
     shutil.copy2(binary, mac / "moppe-garden")
+    subprocess.run(["/usr/bin/strip", "-S", "-x", mac / "moppe-garden"],
+                   check=True)
+    shutil.copytree(licences, resources / "Licences")
     for folder in ("data", "textures", "fonts"):
         shutil.copytree(root / folder, resources / folder,
                         ignore=shutil.ignore_patterns(".*", "*~"))
@@ -80,6 +88,7 @@ with tempfile.TemporaryDirectory(dir=project) as tmp:
             CFBundleIconFile="Garden",
             CFBundleShortVersionString="1.0",
             CFBundleVersion="1",
+            LSMinimumSystemVersion="26.0",
             LSApplicationCategoryType="public.app-category.graphics-design",
             NSHighResolutionCapable=True
         ), stream)

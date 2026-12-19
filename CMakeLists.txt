@@ -1775,6 +1775,8 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
   # executable-specific services (embedded assets or the updater) need a
   # separate compile when those features are enabled.
   option(MOPPE_AUTO_UPDATES "Include Sparkle in the Mac app" OFF)
+  option(MOPPE_SDL_SOURCE_ASSETS
+    "Look in the source checkout for assets missing from an SDL build" ON)
   add_library(moppe-sdl OBJECT EXCLUDE_FROM_ALL ${MOPPE_SDL_DEVICE})
   set_target_properties(moppe-sdl PROPERTIES UNITY_BUILD OFF)
   moppe_configure_code_target(moppe-sdl)
@@ -1791,10 +1793,12 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
   if(TARGET moppe-nhal-device)
     target_link_libraries(moppe-sdl PUBLIC moppe-nhal-device)
   endif()
-  set_source_files_properties(moppe/platform/sdl/services.cc PROPERTIES
-    COMPILE_DEFINITIONS "MOPPE_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\""
-    SKIP_UNITY_BUILD_INCLUSION ON)
-  set_source_files_properties(moppe/platform/sdl/host.cc PROPERTIES
+  if(MOPPE_SDL_SOURCE_ASSETS)
+    set_property(SOURCE moppe/platform/sdl/services.cc APPEND PROPERTY
+      COMPILE_DEFINITIONS "MOPPE_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
+  endif()
+  set_source_files_properties(
+    moppe/platform/sdl/services.cc moppe/platform/sdl/host.cc PROPERTIES
     SKIP_UNITY_BUILD_INCLUSION ON)
   set(moppe_local_services)
   if(MOPPE_EMBED_ASSETS)
