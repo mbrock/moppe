@@ -1726,6 +1726,43 @@ namespace moppe::terrain {
       }
     };
   }
+  // The final drawdown to a lake or the sea can leave only centimetres
+  // over a sill. Cut below the settled sheet, never raising its stage.
+  bool clear_river_bed (std::span<SurfaceElevation> bed,
+                        const WaterSheets& water,
+                        const DrainageGraph& drainage,
+                        const RiverNetwork& rivers) {
+    const auto& level = spatial::get<surface_elevation> (water);
+    const int width = water.domain ().width ();
+    const int height = water.domain ().height ();
+    // A diagonal crossing blends two wet samples with two dry corners.
+    // Aim for 40 cm at the midpoint even on these narrow crossings.
+    constexpr meters_t clearance = 0.8f * u::m;
+    bool changed = false;
+    for (const auto& reach : rivers.reaches) {
+      for (const auto cell : reach.cells) {
+        const auto i = cell.value;
+        if (drainage.contributing_area_at (i) < navigable_throat_area ||
+            level[i] <= bed[i])
+          continue;
+        const int x = i % width, z = i / width;
+        // Include the wet shelf just inside the mouth, but not another
+        // pool across a drop or the exposed gravel along the bank.
+        for (int dz = -1; dz <= 1; ++dz)
+          for (int dx = -1; dx <= 1; ++dx) {
+            const auto j = std::size_t (wrap_index (z + dz, height)) * width +
+                           wrap_index (x + dx, width);
+            if (abs (level[j] - level[i]) > clearance || level[j] <= bed[j] ||
+                bed[j] <= level[j] - clearance)
+              continue;
+            bed[j] = level[j] - clearance;
+            changed = true;
+          }
+      }
+    }
+    return changed;
+  }
+
   WaterSheets
   detail::paint_watercourses (const TerrainDomain& terrain_domain,
                               std::span<const SurfaceElevation> elevations,

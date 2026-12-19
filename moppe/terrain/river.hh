@@ -31,6 +31,9 @@ namespace moppe::terrain {
   // The depth of the sheet a nickpoint's curtain falls as.
   meters_t river_depth (square_meters_t contributing_area) noexcept;
 
+  // Keep the lake throat and the finished river bed navigable together.
+  inline constexpr square_meters_t navigable_throat_area = 2.0e6f * u::m2;
+
   // A visible river begins at a physical five-metre bankfull width. Terrain
   // resolution may change how finely that water is painted, but must not
   // silently change which tributaries and confluences exist in the world.

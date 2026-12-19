@@ -337,6 +337,34 @@ MOPPE_TEST (a_stream_stepping_diagonally_runs_on_across_each_corner) {
   }
 }
 
+MOPPE_TEST (a_navigable_outlet_clears_its_sill_and_lake_shelf_only_once) {
+  const TerrainDomain grid (6, 6, 20.f * u::m, 20.f * u::m);
+  std::vector<float> heights (36, 11.f);
+  heights[14] = 9.95f; // Outlet.
+  heights[13] = 9.9f;  // Lake shelf.
+  heights[12] = 5.f;
+  heights[15] = 8.f; // Already deep.
+  heights[8] = 4.9f; // A separate pool below a drop.
+  auto ground = make_elevation_map (grid, heights);
+  auto& bed = spatial::get<surface_elevation> (ground);
+  WaterSheets water (grid);
+  auto& level = spatial::get<surface_elevation> (water);
+  std::ranges::fill (level, surface_elevation_point (10.f * u::m));
+  level[8] = surface_elevation_point (5.f * u::m);
+  auto drainage = analyze_drainage (ground);
+  RiverNetwork rivers {};
+  rivers.reaches.emplace_back ().cells.push_back (CellIndex { 14 });
+  MOPPE_CHECK (!clear_river_bed (bed, water, drainage, rivers));
+  spatial::get<contributing_area> (drainage.readings)[14] =
+    2.e6f * contributing_area[u::m2];
+  MOPPE_CHECK (clear_river_bed (bed, water, drainage, rivers));
+  for (std::size_t i = 0; i < bed.size (); ++i)
+    MOPPE_CHECK_NEAR (surface_elevation_value (bed[i]),
+                      (i == 13 || i == 14) ? 9.2f : heights[i],
+                      1e-5f);
+  MOPPE_CHECK (!clear_river_bed (bed, water, drainage, rivers));
+}
+
 MOPPE_TEST (cliff_rimmed_pond_does_not_perch_over_a_dry_drop) {
   // A permanent pond spilling east down a gentle narrow outlet channel while
   // its north rim stands only 0.4 m above the spill sill and borders a 12 m
