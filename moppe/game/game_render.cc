@@ -4,6 +4,7 @@
 
 #include <moppe/environment.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/indoor_view.hh>
 #include <moppe/game/riga_fx.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/profile.hh>
@@ -267,17 +268,8 @@ namespace moppe {
       if (const auto& room = session ().interior ();
           room && selected.scene == PlayScene::point && !m_point.sauna_camera) {
         frame.visibility.cutaway = true;
-        const auto centre = terrain::nearest_image (
-          room->centre, frame.camera.position, places_period ());
-        const auto& x = direction_value (room->x);
-        params.cutaway = {
-          .centre = at_height (plan (centre), y_of (centre) + room->floor),
-          .forward = unit_direction (Vec3 (-x[2], 0, x[0])),
-          .half_x = room->half_x,
-          .half_z = room->half_z,
-          .height = room->ceiling - room->floor,
-          .amount = 1.f * proportion[one],
-        };
+        params.cutaway =
+          indoor::cutaway (*room, frame.camera.position, places_period ());
       }
       params.subject_distance =
         m_capture_camera.portrait_distance ().value_or (0.f * u::m);

@@ -869,6 +869,10 @@ namespace moppe {
       case WheelAction::ladle:
       case WheelAction::resume:
       case WheelAction::controls:
+      case WheelAction::sprout:
+      case WheelAction::spade:
+      case WheelAction::tree:
+      case WheelAction::drop:
       case WheelAction::back:
         break;
       case WheelAction::quit:

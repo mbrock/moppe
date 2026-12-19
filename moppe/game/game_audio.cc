@@ -5,6 +5,7 @@
 #include <moppe/game/riga_sites.hh>
 #include <moppe/game/sand_play.hh>
 #include <moppe/game/sauna_ladder.hh>
+#include <moppe/game/yard_audio.hh>
 #include <moppe/gfx/signal.hh>
 
 namespace moppe::game {
@@ -81,19 +82,10 @@ namespace moppe::game {
       const auto& tray = logic ().m_sand;
       irrigation::listen (scene, logic ().m_riga.water, k->water, source);
       for (auto door : { yard::store, yard::tunnel, yard::toilet }) {
-        const auto& movable = play.doors[door];
-        if (movable.travel <= proportion_t {} || movable.travel >= full)
-          continue;
-        cue.source = source (yard::threshold (*k, door).at, 12.f * u::m);
-        const auto t = movable.travel.numerical_value_in (one);
-        const auto age = movable.open ? t : 1.f - t;
-        const auto strike = std::exp (-37.f * age);
-        const auto stop = std::exp (-34.f * (1.f - age));
-        cue.hinge = (door == yard::store ? .94f : .45f) * full *
-                    smoothstep (.06f, .29f, t) *
-                    (1.f - smoothstep (.76f, .99f, t));
-        cue.impact = (door == yard::store ? .98f : .49f) * full *
-                     std::max (.84f * strike, stop);
+        yard::listen (cue,
+                      play.doors[door],
+                      source (yard::threshold (*k, door).at, 12.f * u::m),
+                      door == yard::store);
       }
       if (play.pushing) {
         const auto speed = session ().walker ().state ().stride_speed;

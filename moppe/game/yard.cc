@@ -9,6 +9,27 @@
 #include <algorithm>
 #include <cmath>
 
+namespace moppe::game {
+  bool YardDoor::moving () const {
+    return open ? travel < 1.f * proportion[one] : travel > proportion_t {};
+  }
+
+  bool YardDoor::advance (seconds_t dt) {
+    if (!moving ())
+      return false;
+    constexpr auto full = 1.f * proportion[one];
+    const auto delta = scalar_value (dt / (.82f * u::s)) * full;
+    travel = open ? std::min (full, travel + delta)
+                  : std::max (proportion_t {}, travel - delta);
+    return true;
+  }
+
+  SiteFrame YardDoor::swing (SiteFrame hinge, radians_t turn) const {
+    return yard::turned (
+      hinge, smoothstep (0, 1, travel.numerical_value_in (one)) * turn);
+  }
+}
+
 namespace moppe::game::yard {
   namespace {
     constexpr auto mm = .001f * u::m;
@@ -41,8 +62,7 @@ namespace moppe::game::yard {
     swung (const KalnaSite& k, const YardPlay& play, const Hinge& hinge) {
       auto f = room (k, hinge.room);
       f.at = f.world (offset (hinge.x, 0, hinge.z));
-      const auto t = play.doors[hinge.room].travel.numerical_value_in (one);
-      return turned (f, smoothstep (0, 1, t) * hinge.turn);
+      return play.doors[hinge.room].swing (f, hinge.turn);
     }
   }
 
@@ -157,6 +177,24 @@ namespace moppe::game::yard {
              door == tunnel ? -f.across () : f.across () };
   }
 
+  bool in_swing (SiteFrame hinge,
+                 meters_t width,
+                 radians_t turn,
+                 position_t point,
+                 meters_t radius,
+                 plan_extent_t period) {
+    for (int i = 0; i <= 8; ++i) {
+      const auto leaf = turned (hinge, turn * i / 8.f);
+      const auto p = leaf.local (point, period);
+      const auto z = std::clamp (
+        z_of (p), std::min (meters_t {}, width), std::max (meters_t {}, width));
+      const auto dx = x_of (p), dz = z_of (p) - z;
+      if (dx * dx + dz * dz < radius * radius)
+        return true;
+    }
+    return false;
+  }
+
   bool clear (const KalnaSite& k,
               const YardPlay& play,
               Door door,
@@ -176,16 +214,8 @@ namespace moppe::game::yard {
         auto f = room (k, door);
         f.at = f.world (offset (hinge.x, 0, hinge.z));
         const auto width = hinge.width * mm;
-        for (int i = 0; i <= 8; ++i) {
-          const auto leaf = turned (f, hinge.turn * i / 8.f);
-          const auto p = leaf.local (point, period);
-          const auto z = std::clamp (z_of (p),
-                                     std::min (meters_t {}, width),
-                                     std::max (meters_t {}, width));
-          const auto dx = x_of (p), dz = z_of (p) - z;
-          if (dx * dx + dz * dz < radius * radius)
-            return true;
-        }
+        if (yard::in_swing (f, width, hinge.turn, point, radius, period))
+          return true;
       }
       return false;
     };
@@ -266,11 +296,8 @@ namespace moppe::game::yard {
     if (!around.riga || !around.riga->kalna)
       return;
     const auto& k = *around.riga->kalna;
-    for (auto& door : play.doors) {
-      const auto delta = scalar_value (dt / (.82f * u::s)) * full;
-      door.travel = door.open ? std::min (full, door.travel + delta)
-                              : std::max (proportion_t {}, door.travel - delta);
-    }
+    for (auto& door : play.doors)
+      door.advance (dt);
     sand::step (logic.m_sand, dt);
     if (logic.m_doing != Doing::on_foot () || logic.m_on_moon ||
         logic.m_camp.resting || logic.m_game_over) {

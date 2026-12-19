@@ -16,6 +16,9 @@ namespace moppe::game {
   struct YardDoor {
     bool open = false;
     proportion_t travel {};
+    bool moving () const;
+    bool advance (seconds_t);
+    SiteFrame swing (SiteFrame hinge, radians_t turn) const;
   };
 
   struct YardPlay {
@@ -42,6 +45,12 @@ namespace moppe::game {
     // The local axes of the moving models include each assembly's
     // original heading. The hinge turns by an extra angle at runtime.
     RigaFrame turned (RigaFrame, radians_t);
+    bool in_swing (SiteFrame hinge,
+                   meters_t width,
+                   radians_t turn,
+                   position_t point,
+                   meters_t radius,
+                   plan_extent_t period);
     RigaFrame room (const KalnaSite&, Door);
     RigaFrame platform (const KalnaSite&);
     RigaFrame seat (const KalnaSite&, unsigned);

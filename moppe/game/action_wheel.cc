@@ -128,6 +128,14 @@ namespace moppe::game {
       return "Quit";
     case new_world:
       return "New world";
+    case sprout:
+      return "Plant";
+    case spade:
+      return "Dig";
+    case tree:
+      return "Tree";
+    case drop:
+      return "Water";
     case back:
       return "Back";
     }

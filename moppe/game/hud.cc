@@ -479,7 +479,35 @@ namespace moppe {
               { { x - 1, -8 }, { x + 1, -8 }, { x + 1, 10 }, { x - 1, 10 } });
           break;
         }
-        case WheelAction::pack:
+        case WheelAction::pack: {
+          Pen bag ({ -9, -8 });
+          bag.line ({ -9, 2 });
+          bag.bend ({ -9, 9 }, { 0, 9 });
+          bag.bend ({ 9, 9 }, { 9, 2 });
+          bag.line ({ 9, -8 });
+          bag.bend ({ 9, -11 }, { 6, -11 });
+          bag.line ({ -6, -11 });
+          bag.bend ({ -9, -11 }, { -9, -8 });
+          outlines.push_back (bag.close ());
+          add ({ { -4, 9 },
+                 { -3, 12 },
+                 { 3, 12 },
+                 { 4, 9 },
+                 { 2, 9 },
+                 { 1.6f, 10.4f },
+                 { -1.6f, 10.4f },
+                 { -2, 9 } });
+          add ({ { -6, -8 },
+                 { -4.5f, -8 },
+                 { -4.5f, -2 },
+                 { 4.5f, -2 },
+                 { 4.5f, -8 },
+                 { 6, -8 },
+                 { 6, -.5f },
+                 { -6, -.5f } });
+          add ({ { -2, 4 }, { 0, 2 }, { 2, 4 }, { 0, 6 } });
+          break;
+        }
         case WheelAction::row:
           break;
         case WheelAction::inspect:
@@ -668,6 +696,44 @@ namespace moppe {
                  { 2.8f, 5.3f },
                  { 2.8f, 7.5f },
                  { 5.3f, 7.5f } });
+          break;
+        }
+        case WheelAction::sprout: {
+          Pen plant ({ -1, -11 });
+          plant.line ({ -1, -2 });
+          plant.bend ({ -11, -1 }, { -11, 6 });
+          plant.bend ({ -3, 6 }, { 0, 0 });
+          plant.bend ({ 2, 10 }, { 11, 11 });
+          plant.bend ({ 11, 2 }, { 1, 0 });
+          plant.line ({ 1, -11 });
+          outlines.push_back (plant.close ());
+          break;
+        }
+        case WheelAction::spade:
+          add ({ { -11, -3 }, { -3, -11 }, { 3, -5 }, { -5, 3 } });
+          add ({ { -1, 1 }, { 1, -1 }, { 8, 6 }, { 6, 8 } });
+          add ({ { 4, 10 }, { 6, 12 }, { 12, 6 }, { 10, 4 } });
+          break;
+        case WheelAction::tree:
+          add ({ { 0, 12 },
+                 { -7, 3 },
+                 { -4, 3 },
+                 { -10, -5 },
+                 { -1.6f, -5 },
+                 { -1.6f, -11 },
+                 { 1.6f, -11 },
+                 { 1.6f, -5 },
+                 { 10, -5 },
+                 { 4, 3 },
+                 { 7, 3 } });
+          break;
+        case WheelAction::drop: {
+          Pen drop ({ 0, 12 });
+          drop.bend ({ -8, 1 }, { -8, -3 });
+          drop.bend ({ -8, -11 }, { 0, -11 });
+          drop.bend ({ 8, -11 }, { 8, -3 });
+          drop.bend ({ 8, 1 }, { 0, 12 });
+          outlines.push_back (drop.close ());
           break;
         }
         case WheelAction::back: {
@@ -1493,6 +1559,10 @@ namespace moppe {
     void Hud::load (render::Renderer& renderer) {
       m_page.reset ();
       m_guide = FieldGuide::print (renderer);
+      load_graphics (renderer);
+    }
+
+    void Hud::load_graphics (render::Renderer& renderer) {
       try {
         m_font = render::Font::load (renderer, "fonts/Geomini-Regular.ttf");
       } catch (const std::exception& error) {

@@ -6,6 +6,7 @@
 #include <moppe/game/focus.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/irrigation_play.hh>
+#include <moppe/game/point_tap.hh>
 #include <moppe/game/pointing.hh>
 #include <moppe/game/riga_play.hh>
 #include <moppe/game/riga_walk.hh>
@@ -1202,13 +1203,11 @@ namespace moppe::game {
     }
     // A second tap changes the pace, even if the moving camera now
     // puts a different part of the world under the pointer.
-    constexpr auto double_time = .42f * u::s;
-    const auto slop = (platform::touch_controls () ? 30.f : 16.f) * u::pt;
+    const PointTap last { p.last_click, p.last_x, p.last_y };
     const auto foot = logic ().m_doing == Doing::on_foot ();
     const bool moving = p.en_route (logic ().m_doing);
     if (moving && p.target && !p.target->item &&
-        p.age - p.last_click <= double_time &&
-        hypot (p.x - p.last_x, p.y - p.last_y) <= slop) {
+        last.repeated ({ p.age, p.x, p.y }, platform::touch_controls ())) {
       p.fast = true;
       p.pull.press (p.x, p.y);
       p.last_click = p.age;

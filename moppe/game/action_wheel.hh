@@ -54,6 +54,10 @@ namespace moppe::game {
       draft,
       ladle,
       ladder,
+      sprout,
+      spade,
+      tree,
+      drop,
       back
     } kind;
     Machine machine = Machine::bike;

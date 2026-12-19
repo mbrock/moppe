@@ -2,6 +2,7 @@
 // and speed-based FOV widening for GameSession.
 
 #include <moppe/game/game_session_internal.hh>
+#include <moppe/game/indoor_view.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -9,18 +10,6 @@
 
 namespace moppe::game {
   namespace {
-    bool inside_room (const ChaseCamera::Room& room,
-                      plan_extent_t period,
-                      position_t at) {
-      const auto delta = at - terrain::nearest_image (room.centre, at, period);
-      if (y_of (delta) < room.floor - .5f * u::m || y_of (delta) > room.ceiling)
-        return false;
-      const auto d = displacement_value (delta);
-      const auto x = direction_value (room.x);
-      return std::abs (dot (d, x)) * u::m <= room.half_x &&
-             std::abs (d[2] * x[0] - d[0] * x[2]) * u::m <= room.half_z;
-    }
-
     // Where the driver sits, in the world: a bike's rider over its
     // reference point.
     position_t seat_of (const mov::Vehicle& bike) {
@@ -315,7 +304,7 @@ namespace moppe::game {
         // Select the storey with the feet, never a scouting pivot or eye.
         for (const auto& room : m_rooms)
           if (room.cutaway &&
-              inside_room (room, m_room_period, m_walker.position ())) {
+              indoor::contains (room, m_room_period, m_walker.position ())) {
             m_interior = room;
             break;
           }
@@ -323,11 +312,9 @@ namespace moppe::game {
       if (m_interior) {
         // Keep yaw, pitch and the player's zoom. Let the same spring come
         // closer and higher so the floor stays legible over the near wall.
-        constexpr meters_t indoor_boom = 4.8f * u::m;
-        constexpr degrees_t indoor_elevation = 45.f * u::deg;
         m_adventure.reset ();
-        rig.distance = indoor_boom * zoom;
-        rig.elevation = indoor_elevation;
+        rig.distance = indoor::boom * zoom;
+        rig.elevation = indoor::elevation;
         if (m_logic.m_riga.in_hot_room) {
           // The lounge wall otherwise hides the bench and the ladle.
           // Keep the orbit free and carry its pivot from the standing
@@ -383,8 +370,8 @@ namespace moppe::game {
         const bool indoors =
           walking &&
           std::ranges::any_of (m_rooms, [&] (const ChaseCamera::Room& room) {
-            return inside_room (room, m_room_period, body) ||
-                   inside_room (room, m_room_period, shot.pivot);
+            return indoor::contains (room, m_room_period, body) ||
+                   indoor::contains (room, m_room_period, shot.pivot);
           });
         // A held shot assumes room for the whole boom. When a jamb
         // forces the lens against its pivot, follow the walker until
