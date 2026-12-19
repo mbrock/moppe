@@ -165,7 +165,6 @@ namespace moppe::game {
     // The survey and the bus stops borrow the installed world's names.
     // Rebuild only the moving part of the legend at each reading.
     struct Legend {
-      std::vector<std::string> courses;
       std::vector<MapSheet::Mark> places, stops, marks;
       void survey (const GeneratedWorld& world,
                    const WorldLayout& sites,

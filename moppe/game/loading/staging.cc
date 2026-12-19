@@ -193,6 +193,45 @@ namespace moppe {
         }
         session ().settle_camera (surface ());
       }
+      if (demo_name == "downhill-approach") {
+        const auto& run = generated_world ().trails ().downhills.at (
+          m_demo.options ().downhill);
+        const auto& trail = run.approach;
+        const auto lane =
+          generated_world ().road_surface ().nearest (trail.front ());
+        const auto along_road = dot (plan_value (lane.direction),
+                                     plan_value (trail[1] - trail[0])) > 0.f;
+        const auto start =
+          snap_road (
+            m_signs.graph (),
+            generated_world ().roads (),
+            world_ground ().period (),
+            trail.front () +
+              along (lane.direction, (along_road ? -28.f : 28.f) * u::m),
+            12.f * u::m)
+            .value_or (trail.front ());
+        session ().set_mode (Doing::driving (Machine::bike));
+        auto& bike = session ().bike ();
+        bike.reset (position_value (
+          world_ground ().on_ground (start, WorldGround::bike_spawn_height)));
+        bike.set_heading (lift (plan_value (direction_of (trail[1] - start))));
+        session ().settle_bike ();
+        const auto period = world_ground ().period ();
+        const auto path = m_signs.path_to (trail.back (), period);
+        const auto trip = plan_drive (m_signs.graph (),
+                                      generated_world ().roads (),
+                                      period,
+                                      start,
+                                      trail.back (),
+                                      run.name,
+                                      false,
+                                      path.get ());
+        if (!trip.route || !trip.route->club_trail ||
+            !ride_to (trip.route, false))
+          throw std::runtime_error ("No approach to " + run.name);
+        std::cerr << "moppe: riding to " << run.name << ", "
+                  << meters_value (trip.route->distance) << " m\n";
+      }
       if (m_point.reel)
         stage_point_reel ();
       else if (m_point.cruise)

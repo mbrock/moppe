@@ -115,8 +115,8 @@ namespace moppe::game {
     if (phase == Phase::Ready) {
       std::snprintf (text,
                      sizeof text,
-                     "Downhill %zu   ·   %.0f m   ·   %zu %s",
-                     course + 1,
+                     "%s   ·   %.0f m   ·   %zu %s",
+                     run.name.c_str (),
                      meters_value (run.length),
                      run.jumps.size (),
                      run.jumps.size () == 1 ? "jump" : "jumps");
@@ -124,9 +124,9 @@ namespace moppe::game {
       const bool done = phase == Phase::Finished;
       std::snprintf (text,
                      sizeof text,
-                     "%s %zu   ·   %.2f s   ·   %zu/%zu clean%s",
-                     done ? "Finish" : "Downhill",
-                     course + 1,
+                     "%s%s   ·   %.2f s   ·   %zu/%zu clean%s",
+                     done ? "Finish  ·  " : "",
+                     run.name.c_str (),
                      seconds_value (elapsed),
                      clean,
                      run.jumps.size (),

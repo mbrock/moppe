@@ -231,6 +231,65 @@ namespace moppe::terrain {
                     offer.work / (36.f * u::m * u::m);
       return offer;
     }
+
+    // Both ends of every bid lie on the formed loop. Walk it outwards
+    // from the high fork, keeping the shorter ride from a public road.
+    // On a trail-only island start at the club's home instead.
+    std::vector<plan_position_t>
+    approach (const DownhillRun& run,
+              std::span<const plan_position_t> circuit,
+              plan_extent_t period,
+              auto entry) {
+      std::vector<plan_position_t> path;
+      const auto fork = std::size_t (
+        std::ranges::find (circuit, run.points.front ()) - circuit.begin ());
+      bool connected = false;
+      meters_t best {};
+      for (auto step : { std::size_t (1), circuit.size () - 1 }) {
+        std::vector line { run.points.front () };
+        meters_t distance {};
+        auto i = fork;
+        for (std::size_t n = 0; n < circuit.size (); ++n) {
+          const bool crossing = entry (circuit[i]);
+          if ((crossing || (!connected && i == 0)) &&
+              (path.empty () || (crossing && !connected) || distance < best)) {
+            best = distance;
+            connected = crossing;
+            path.assign (line.rbegin (), line.rend ());
+          }
+          if (crossing || (connected && distance >= best))
+            break;
+          i = (i + step) % circuit.size ();
+          const auto next = nearest_image (circuit[i], line.back (), period);
+          distance += hypot (next - line.back ());
+          line.push_back (next);
+        }
+      }
+      path.insert (path.end (),
+                   run.points.begin () + 1,
+                   run.points.begin () + run.start + 1);
+      return path;
+    }
+  }
+
+  std::vector<plan_position_t> circuit_to_start (const TrailNetwork& trails,
+                                                 plan_position_t here,
+                                                 plan_position_t start,
+                                                 plan_extent_t period) {
+    const auto& circuit = trails.alignment.points;
+    const auto distance = [&] (plan_position_t p) {
+      return hypot (torus_offset (p, here, period));
+    };
+    for (const auto& run : trails.downhills) {
+      if (hypot (torus_offset (run.points[run.start], start, period)) >
+          .1f * u::m)
+        continue;
+      const auto nearest = *std::ranges::min_element (circuit, {}, distance);
+      if (distance (nearest) <= 24.f * u::m)
+        return downhill::approach (
+          run, circuit, period, [nearest] (auto p) { return p == nearest; });
+    }
+    return {};
   }
 
   ClubWorks plan_downhills (std::span<const plan_position_t> circuit,
@@ -307,6 +366,13 @@ namespace moppe::terrain {
       };
       if (std::ranges::any_of (club.runs, overlaps))
         continue;
+      offer.run.approach = approach (offer.run, circuit, period, [&] (auto p) {
+        const auto lane = roads.nearest (p);
+        const auto link = roads.link (lane);
+        return link && !lane.bridge && lane.kind == Road::Kind::Road &&
+               abs (lane.across) <= lane.half_width &&
+               access.roads[link->road].abandoned <= age_t {};
+      });
       club.spent += offer.work;
       club.runs.push_back (std::move (offer.run));
     }

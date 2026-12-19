@@ -19,7 +19,8 @@ namespace moppe::game {
 
     bool pilot () const {
       return !name.empty () && name != "train" && name != "farewell" &&
-             name != "ferry" && name != "downhill-start";
+             name != "ferry" && name != "downhill-start" &&
+             name != "downhill-approach";
     }
 
     static DemoOptions

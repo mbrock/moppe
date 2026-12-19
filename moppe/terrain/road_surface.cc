@@ -556,6 +556,16 @@ namespace moppe::terrain {
     add_path (run.points, run.half_width, run.heights, run.outslope);
     if (m_segment_count > first)
       m_downhills.push_back ({ first, m_segment_count });
+    // The circuit already has earthworks, but its terrain mask can be
+    // narrower than one sample. Expose the packed approach at wheel scale
+    // without extending the downhill steering assist onto the climb.
+    constexpr auto approach_half_width = 1.4f * u::m;
+    if (run.approach.size () > run.start + 1)
+      add_path (
+        std::span (run.approach).first (run.approach.size () - run.start),
+        approach_half_width,
+        {},
+        {});
   }
 
   std::optional<plan_displacement_t>

@@ -333,7 +333,12 @@ crossings. The existing landing score supplies the clean jump count.
 
 After generation, the game uses the trail system in several places:
 
-- Map search lists each available Motocross downhill by number.
+- Each start has a Swedish name, an orange checkered map flag and a
+  matching overhead gate. Search accepts the name or `downhill N`.
+- The club follows the shorter arc of the formed circuit from a live
+  road crossing, or from home where no road meets the trail. Fingerposts
+  mark the approach and the fork. The motocross navigator routes via
+  this crossing rather than leaving the road nearest the finish.
 - A map jump to a start aligns a bike with the descent.
 - A flag marks the base clearing.
 - The lower-left minimap draws the smooth alignment, home base, player

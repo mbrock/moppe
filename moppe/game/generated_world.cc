@@ -3,6 +3,7 @@
 #include <moppe/parallel.hh>
 
 #include <moppe/game/disturbance.hh>
+#include <moppe/game/place_names.hh>
 #include <moppe/game/raster_cache.hh>
 #include <moppe/game/world_cache.hh>
 #include <moppe/profile.hh>
@@ -811,6 +812,7 @@ namespace moppe::game {
         };
       });
     m_trails.downhills = std::move (club.runs);
+    name_downhills (m_trails.downhills, m_recipe.seed ().value);
     constexpr auto cube = u::m * u::m * u::m;
     std::cerr << "moppe: club: " << m_trails.downhills.size () << " runs, "
               << club.spent.numerical_value_in (cube) << " of "
@@ -861,6 +863,7 @@ namespace moppe::game {
         include (road.points);
       }
       for (const auto& run : m_trails.downhills) {
+        include (run.approach);
         include (run.points);
         include (run.heights);
         include (run.outslope);

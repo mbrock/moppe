@@ -53,10 +53,12 @@ namespace moppe::game {
     // In travel order, with distances measured from the first point.
     std::vector<Junction> junctions;
     bool trail = false, abandoned = false, broken = false;
+    bool club_trail = false;
     std::size_t bridges = 0;
 
     bool rideable () const {
-      return !trail && !abandoned && !broken && !sections.empty ();
+      return (!trail || club_trail) && !abandoned && !broken &&
+             !sections.empty ();
     }
 
     // A continuous site path has been surveyed for the walker. A road
@@ -130,7 +132,8 @@ namespace moppe::game {
                         plan_position_t rider,
                         plan_position_t destination,
                         std::string name,
-                        bool detour = false);
+                        bool detour = false,
+                        const PostedRoute* approach = nullptr);
 
   std::shared_ptr<const Directions>
   read_post (const Fingerpost&,

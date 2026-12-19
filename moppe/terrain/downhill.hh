@@ -23,6 +23,12 @@ namespace moppe::terrain {
     cubic_meters_t spent {};
   };
 
+  // Already at camp or on the circuit? Take the shorter arc to the fork.
+  std::vector<plan_position_t> circuit_to_start (const TrailNetwork&,
+                                                 plan_position_t here,
+                                                 plan_position_t start,
+                                                 plan_extent_t period);
+
   ClubWorks
   plan_downhills (std::span<const plan_position_t> circuit,
                   const RoadNetwork& access,

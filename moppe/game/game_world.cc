@@ -187,6 +187,22 @@ namespace moppe {
         m_signs.plan (m_generated_world->roads (),
                       plan_extent (domain.period_x (), domain.period_z ()),
                       &m_generated_world->route_graph ());
+        for (const auto& run : generated_world ().trails ().downhills) {
+          const auto post = [&] (std::span<const plan_position_t> path) {
+            const auto d = direction_of (path[1] - path[0]);
+            const auto side = plan_unit_direction (
+              Vec2 (-plan_value (d).z (), plan_value (d).x ()));
+            const auto at = path.front () + along (d, 5.f * u::m) +
+                            along (side, run.half_width + .7f * u::m);
+            m_signs.add_path (at, m_sign_names.size (), run.name, path, true);
+          };
+          // Post the fork too. Keep the full approach last so a map
+          // click gets the itinerary starting on the public road.
+          if (run.approach.size () > run.start + 1)
+            post (std::span (run.points).first (run.start + 1));
+          post (run.approach);
+          m_sign_names.push_back (run.name);
+        }
       }
     }
 

@@ -1602,17 +1602,12 @@ namespace moppe::game {
     marks.clear ();
     const auto& runs = world.trails ().downhills;
     places.reserve (names.size () + routes.size () + runs.size ());
-    courses.clear ();
-    courses.reserve (runs.size ());
     for (const auto& run : runs) {
-      courses.push_back ("Motocross downhill " +
-                         std::to_string (courses.size () + 1));
-      places.push_back ({ .kind = Mark::Kind::Place,
+      places.push_back ({ .kind = Mark::Kind::Downhill,
                           .position = on_map (terrain::at_elevation (
                             run.points[run.start], run.heights[run.start])),
                           .colour = DisplayColor (.92f, .29f, .04f),
-                          .name = courses.back ().c_str (),
-                          .max_span = 16000.f * u::m });
+                          .name = run.name.c_str () });
     }
     stops.reserve (sites.bus.stops ().size ());
     // Drop the pin in the clear entrance so that following the marker

@@ -594,6 +594,35 @@ MOPPE_TEST (the_camp_fingerpost_and_map_offer_the_same_walk) {
   MOPPE_CHECK (!signs.path_to (destination, period));
 }
 
+MOPPE_TEST (downhill_pin_rides_to_the_post_then_follows_the_club_trail) {
+  using namespace game;
+  const auto roads = tee ();
+  const auto period = plan_extent (1000.f * u::m, 1000.f * u::m);
+  RoadSigns signs;
+  signs.plan (roads, period);
+  const std::array trail { plan_position (400, 500),
+                           plan_position (400, 600),
+                           plan_position (550, 600) };
+  signs.add_path (trail.front (), 0, "Granbranten", trail, true);
+  const auto path = signs.path_to (trail.back (), period);
+  MOPPE_CHECK (path && path->walkable () && path->rideable ());
+  TripPlanner trip;
+  trip.update (signs.graph (),
+               roads,
+               period,
+               plan_position (250, 500),
+               Doing::driving (Machine::bike),
+               trail.back (),
+               path->name,
+               true,
+               path);
+  const auto ride = trip.current ()->plan.route;
+  MOPPE_CHECK (ride && ride->rideable () &&
+               ride->line.points.back () == trail.back ());
+  MOPPE_CHECK_NEAR (meters_value (ride->distance), 400.f, .01f);
+  MOPPE_CHECK (ride->walk == meters_t {} && ride->junctions.size () == 1);
+}
+
 MOPPE_TEST (a_pin_keeps_its_name_but_the_ride_belongs_to_the_current_vehicle) {
   using namespace game;
   using Answer = TripPlanner::Answer;

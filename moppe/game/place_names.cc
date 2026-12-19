@@ -1,5 +1,6 @@
 #include <moppe/game/place_names.hh>
 #include <moppe/terrain/torus.hh>
+#include <moppe/terrain/trail.hh>
 
 #include <algorithm>
 #include <array>
@@ -265,6 +266,21 @@ namespace moppe::game {
       names.push_back (disambiguate_name (std::move (name), names));
     }
     return names;
+  }
+
+  void name_downhills (std::span<terrain::DownhillRun> runs,
+                       std::uint32_t seed) {
+    constexpr std::array<std::string_view, 4> slopes {
+      "branten", "slänten", "störten", "branterna"
+    };
+    std::vector<std::string> taken;
+    for (auto& run : runs) {
+      const auto roll = name_mix (name_mix (seed) + taken.size ());
+      auto name = std::string (name_pick (name_country, roll)) +
+                  std::string (name_pick (slopes, name_mix (roll)));
+      run.name = disambiguate_name (std::move (name), taken);
+      taken.push_back (run.name);
+    }
   }
 
   std::string name_bus_stop (std::uint32_t seed,

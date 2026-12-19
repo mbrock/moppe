@@ -1648,13 +1648,52 @@ namespace moppe::game {
         const auto side = unit_direction (lift (plan_value (across)));
         const bool check = kind == Gate::Start || kind == Gate::Finish;
         const bool low = kind == Gate::Landing;
-        const auto top = (check ? 2.6f : low ? .85f : 1.75f) * u::m;
+        const auto start = kind == Gate::Start;
+        const auto top = (start   ? 4.4f
+                          : check ? 2.6f
+                          : low   ? .85f
+                                  : 1.75f) *
+                         u::m;
         const auto colour = low || kind == Gate::Finish ? blue : orange;
+        // The orange gantry spans the tread. Keep both uprights level
+        // across the camber and leave the finish open to tell them apart.
+        const auto ground = road_ground (line[i]);
+        if (start) {
+          const auto head = displacement (
+            lift (plan_value (line[i] - origin), meters_value (ground + top)));
+          box (dl,
+               head - along (up, .42f * u::m),
+               dir,
+               side,
+               up,
+               .08f * u::m,
+               run.half_width,
+               .42f * u::m,
+               orange);
+          constexpr int columns = 16;
+          const auto square = 2.f * run.half_width / float (columns);
+          for (int col = 0; col < columns; ++col)
+            for (int row = 0; row < 2; ++row) {
+              const auto centre =
+                head + along (side, (col + .5f) * square - run.half_width) -
+                along (up, .12f * u::m + (row + .5f) * square);
+              box (dl,
+                   centre,
+                   dir,
+                   side,
+                   up,
+                   .09f * u::m,
+                   square * .5f,
+                   square * .5f,
+                   (row + col) % 2 ? cream : ink);
+            }
+        }
         for (const auto offset : { -run.half_width, run.half_width }) {
           const auto sign = offset / run.half_width;
           const auto at = line[i] + along (across, offset);
           const auto base = displacement (
-            lift (plan_value (at - origin), meters_value (road_ground (at))));
+            lift (plan_value (at - origin),
+                  meters_value (start ? ground : road_ground (at))));
           const auto stripe = [&] (meters_t a, meters_t b, DisplayColor c) {
             box (dl,
                  base + along (up, .5f * (a + b)),
@@ -1666,7 +1705,7 @@ namespace moppe::game {
                  .5f * (b - a),
                  c);
           };
-          stripe (-.55f * u::m, top - .62f * u::m, ink);
+          stripe (-.55f * u::m, top - .62f * u::m, start ? orange : ink);
           stripe (top - .62f * u::m, top - .45f * u::m, cream);
           stripe (top - .45f * u::m, top, colour);
           if (low)

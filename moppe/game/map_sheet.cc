@@ -301,6 +301,7 @@ namespace moppe::game {
       case Mark::Kind::Sauna:
       case Mark::Kind::Music:
       case Mark::Kind::Garden:
+      case Mark::Kind::Downhill:
       case Mark::Kind::Station:
         return 2;
       case Mark::Kind::Place:
@@ -342,6 +343,8 @@ namespace moppe::game {
         return make (12.2f * em, DisplayColor (.61f, .09f, .02f), true);
       if (mark.kind == Sauna)
         return make (11.4f * em, DisplayColor (.38f, .075f, .028f), true);
+      if (mark.kind == Downhill)
+        return make (12.f * em, DisplayColor (.59f, .14f, .02f), true);
       if (mark.kind == Music || mark.kind == Garden)
         return make (11.4f * em, mark.colour, true);
       if (mark.kind == Companion || mark.keep_bearing)
@@ -499,6 +502,7 @@ namespace moppe::game {
       case Mark::Kind::Sauna:
       case Mark::Kind::Music:
       case Mark::Kind::Garden:
+      case Mark::Kind::Downhill:
         MapSheet::site_symbol (dl, mark.kind, x, y, unit, mark.colour);
         break;
       case Mark::Kind::Camp:
@@ -788,10 +792,17 @@ namespace moppe::game {
     // Exact names first, then prefixes, then matches within a name.
     std::array<std::vector<const Mark*>, 3> groups;
     int count = 0;
+    int course = 0;
     for (const auto& mark : marks) {
       if (!mark.name || !*mark.name || mark.kind == Mark::Kind::Walker)
         continue;
-      const auto name = destination_key (mark.name);
+      auto name = destination_key (mark.name);
+      if (mark.kind == Mark::Kind::Downhill) {
+        ++course;
+        if (key.starts_with (U"downhill") || key.starts_with (U"motocross"))
+          name =
+            destination_key ("Motocross downhill " + std::to_string (course));
+      }
       const auto match =
         std::ranges::search (name, key, [] (char32_t letter, char32_t typed) {
           return letter == typed ||
@@ -1477,6 +1488,14 @@ namespace moppe::game {
           line (dl, a, y, a + .38f * width, y, 1.65f * u::pt);
           line (dl, b - .38f * width, y, b, y, 1.65f * u::pt);
         });
+        swatch ("Motocross", [&] (points_t a, points_t b) {
+          MapSheet::site_symbol (dl,
+                                 Mark::Kind::Downhill,
+                                 .5f * (a + b),
+                                 y,
+                                 .78f * u::pt,
+                                 DisplayColor (.92f, .29f, .04f));
+        });
         swatch ("River", [&] (points_t a, points_t b) {
           set_ink (dl, DisplayColor (.15f, .495f, .835f), solid);
           line (dl, a, y, b, y, 2.f * u::pt);
@@ -1613,6 +1632,17 @@ namespace moppe::game {
       set_ink (dl, DisplayColor (1.f, .61f, .06f), solid);
       disc (dl, x, y + 2.5f * unit, 1.97f * unit);
       tongue (-1.8f * unit, 1.7f * unit, .4f * unit, 1.25f * unit);
+      return;
+    }
+    if (kind == Mark::Kind::Downhill) {
+      box (dl, x - 4.f * unit, y - 4.f * unit, x - 3.f * unit, y + 5.f * unit);
+      for (int row = 0; row < 3; ++row)
+        for (int col = 0; col < 4; ++col)
+          if ((row + col) % 2 == 0) {
+            const auto a = x + (2 * col - 3) * unit;
+            const auto b = y + (2 * row - 4) * unit;
+            box (dl, a, b, a + 2.f * unit, b + 2.f * unit);
+          }
       return;
     }
     if (kind == Mark::Kind::Music) {
@@ -1761,6 +1791,7 @@ namespace moppe::game {
                           : (local ? .94f : .84f)) *
         scale_factor[one];
       const auto radius = (found                                       ? 9.2f
+                           : kind == K::Downhill                       ? 8.5f
                            : kind == K::Walker || kind == K::Companion ? 10.5f
                            : kind == K::Waypoint                       ? 8.f
                            : kind == K::BusStop                        ? 3.8f

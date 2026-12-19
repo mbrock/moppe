@@ -73,6 +73,8 @@ namespace moppe::game {
   }
 
   std::string PostedRoute::surface () const {
+    if (club_trail)
+      return "Motocross trail";
     if (abandoned)
       return "Old way";
     if (trail)
@@ -109,7 +111,7 @@ namespace moppe::game {
       if (section.gap)
         return out + " The marked ways break off before they meet.";
       if (tread (section) != first) {
-        if (section.trail)
+        if (section.trail && !club_trail)
           return out + " Continue on foot after " + distance_words (along) +
                  ".";
         return out + " After " + distance_words (along) + ", take the " +
@@ -389,11 +391,57 @@ namespace moppe::game {
                         plan_position_t rider,
                         plan_position_t destination,
                         std::string name,
-                        bool detour) {
+                        bool detour,
+                        const PostedRoute* approach) {
     const auto gap =
       length (terrain::torus_offset (rider, destination, period));
     if (gap < 10.f * u::m)
       return { DrivePlan::already_here, {} };
+    // Route to the actual turnoff, not the road nearest the gate. A bike
+    // already on the circuit can rejoin without returning to the post.
+    if (approach && approach->club_trail && approach->walkable ()) {
+      const auto& trail = approach->line.points;
+      const auto entry = approach->join_trail (rider, period);
+      auto ride = std::make_shared<PostedRoute> ();
+      auto& line = ride->line.points;
+      std::size_t first = 0;
+      if (entry && entry->miss < 8.f * u::m) {
+        first = entry->next;
+        line.push_back (entry->ahead);
+      } else if (length (terrain::torus_offset (
+                   rider, trail.front (), period)) > 24.f * u::m) {
+        auto road =
+          plan_drive (graph, roads, period, rider, trail.front (), name);
+        if (road.route && road.route->walk < 5.f * u::m)
+          *ride = *road.route;
+        else
+          return { DrivePlan::disconnected, {} };
+      }
+      ride->name = std::move (name);
+      ride->place = destination;
+      ride->walk = {};
+      ride->trail = ride->club_trail = true;
+      const auto turn = ride->sections.size ();
+      for (auto p : std::span (trail).subspan (first)) {
+        p = terrain::nearest_image (
+          p, line.empty () ? rider : line.back (), period);
+        if (!line.empty ()) {
+          const auto step = length (p - line.back ());
+          if (step < .035f * u::m)
+            continue;
+          ride->distance += step;
+          ride->sections.push_back ({ .tier = terrain::WayTier::Trail,
+                                      .trail = true,
+                                      .end = ride->distance });
+        }
+        line.push_back (p);
+      }
+      if (line.size () < 2)
+        return { DrivePlan::already_here, {} };
+      ride->bearing = direction_of (line[1] - line[0]);
+      note_turn (*ride, 0, turn, turn);
+      return { DrivePlan::found, std::move (ride) };
+    }
     constexpr auto access = 115.f * u::m;
     const auto from = closest (graph, roads, period, rider, access);
     // Let the same bounded local search that merges onto a road handle

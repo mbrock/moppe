@@ -77,9 +77,12 @@ namespace moppe::game {
       vehicle.reset ();
     // Offer a walk around the sign or beside the trail. Someone who
     // paused to pick berries can rejoin it from the map.
+    const auto approach = vehicle == Machine::bike ? path : nullptr;
+    if (mode != Doing::on_foot ())
+      path.reset ();
     if (path) {
       const auto entry = path->join_trail (here, period);
-      if (!entry || mode != Doing::on_foot () ||
+      if (!entry ||
           length (terrain::torus_offset (*pin, path->place, period)) >
             .1f * u::m ||
           (entry->miss > 6.f * u::m &&
@@ -97,7 +100,8 @@ namespace moppe::game {
     withdraw ();
     Destination trip { *pin, here, *name, vehicle, {}, std::move (path) };
     if (vehicle)
-      trip.plan = plan_drive (graph, roads, period, here, *pin, *name);
+      trip.plan = plan_drive (
+        graph, roads, period, here, *pin, *name, false, approach.get ());
     m_play = std::make_unique<Play> (std::move (trip));
   }
 

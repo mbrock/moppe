@@ -6,6 +6,7 @@
 #include <moppe/terrain/drainage.hh>
 
 #include <cstddef>
+#include <string>
 #include <vector>
 
 namespace moppe::terrain {
@@ -114,6 +115,9 @@ namespace moppe::terrain {
     std::vector<SurfaceElevation> heights;
     std::vector<grade_t> outslope;
     std::vector<Jump> jumps;
+    std::string name;
+    // From the public way along the club circuit to the starting grid.
+    std::vector<plan_position_t> approach;
     meters_t length {};
     cubic_meters_t cut {};
     cubic_meters_t fill {};

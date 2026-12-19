@@ -280,9 +280,12 @@ build, test, and change the code; read this when working on a feature.
   recordings for landscape and portrait.
 - **Motocross downhills.** The Motorcycle Association builds banked
   descents off its old circuit wherever the survey and local dues allow.
-  On the motocross bike, press `M`, then `Enter` twice, search for
-  `downhill 1` and press `Enter`. Right-click the orange start marker
-  to arrive facing downhill. Or launch at a gate and ride it yourself.
+  Look for orange checkered flags on the map. On the motocross bike,
+  click a flag or its name and choose **Ride to**. Follow the road to
+  the named fingerpost, then the dashed circuit to the turnoff. The
+  solid orange line is the timed descent. On foot, click the post to
+  walk the same trail. You can also search by name or `downhill 1`.
+  To launch at a gate instead:
 
   ```sh
   MOPPE_DEMO=downhill-start ./build/moppe.app/Contents/MacOS/moppe --seed 123
@@ -295,6 +298,7 @@ build, test, and change the code; read this when working on a feature.
   attempt. Each line keeps its best time for this world session.
 
   ```sh
+  tools/record /tmp/approach.mp4 downhill-approach --seconds 12
   tools/record /tmp/descent.mp4 downhill --seconds 18 --sound full
   MOPPE_RIDE_CAMERA=lip tools/record /tmp/air.mp4 downhill --start 4 --seconds 3
   MOPPE_DOWNHILL=2 tools/record /tmp/long.mp4 downhill --seconds 28

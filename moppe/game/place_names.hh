@@ -23,6 +23,9 @@ namespace moppe::game {
   [[nodiscard]] std::vector<std::string>
   name_places (const terrain::RoadNetwork& network, std::uint32_t seed);
 
+  void name_downhills (std::span<terrain::DownhillRun> runs,
+                       std::uint32_t seed);
+
   // A Swedish name for each place in `graph` (route_graph.hh), in the order
   // of graph.places. Places coinciding with a named RoadPlace inherit its
   // name so fingerposts, kiosks, and the survey map agree; every other

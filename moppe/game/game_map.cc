@@ -1,4 +1,5 @@
 #include <moppe/game/game.hh>
+#include <moppe/terrain/downhill.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -9,8 +10,13 @@ namespace moppe::game {
     auto& map = m_heads_up.map;
     const auto from = plan (session ().subject_position ());
     at = terrain::nearest_image (at, from, map.period ());
-    const auto path =
-      name.empty () ? nullptr : m_signs.path_to (at, map.period ());
+    auto path = name.empty () ? nullptr : m_signs.path_to (at, map.period ());
+    if (path && path->club_trail) {
+      const auto arc = terrain::circuit_to_start (
+        generated_world ().trails (), from, at, map.period ());
+      if (!arc.empty ())
+        path = site_path (path->name, arc, true);
+    }
     if (path && path->name == name)
       map.set_route (path);
     else
@@ -104,7 +110,11 @@ namespace moppe::game {
                           period,
                           from,
                           seen->at,
-                          seen->name)
+                          seen->name,
+                          false,
+                          seen->vehicle == Machine::bike
+                            ? m_heads_up.map.route ().get ()
+                            : nullptr)
                 .route;
     }
     const bool fast = m_point.fast && m_point.en_route (logic ().m_doing);

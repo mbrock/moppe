@@ -2,6 +2,7 @@
 #include <moppe/game/game_session.hh>
 #include <moppe/game/way_back.hh>
 #include <moppe/mov/box3d_vec.hh>
+#include <moppe/terrain/downhill.hh>
 
 #include <tests/game/road_fixture.hh>
 #include <tests/test.hh>
@@ -28,6 +29,16 @@ MOPPE_TEST (downhill_ridden_on_the_suspension_without_jets) {
   const auto& runs = hill.generated.trails ().downhills;
   MOPPE_CHECK (!runs.empty ());
   const auto& run = runs.front ();
+  MOPPE_CHECK (!run.name.empty () &&
+               run.approach.back () == run.points[run.start]);
+  const auto here = plan_position (310, 500);
+  const auto arc =
+    terrain::circuit_to_start (hill.generated.trails (),
+                               here,
+                               run.points[run.start],
+                               plan_extent (1024.f * u::m, 1024.f * u::m));
+  MOPPE_CHECK (!arc.empty () && arc.front () == here &&
+               arc.back () == run.points[run.start]);
   const auto& surface = hill.generated.surface ();
   const auto& roads = hill.generated.road_surface ();
   mov::attach_roads (surface, &roads);

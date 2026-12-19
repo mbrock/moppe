@@ -157,6 +157,11 @@ namespace moppe::game {
 
   struct FrameCamera;
 
+  std::shared_ptr<const PostedRoute>
+  site_path (std::string destination,
+             std::span<const plan_position_t> points,
+             bool club_trail);
+
   // A world's posts, planned with it and made the first time they are
   // drawn, when the renderer and the HUD's face are up.
   class RoadSigns {
@@ -169,7 +174,8 @@ namespace moppe::game {
     void add_path (plan_position_t at,
                    std::size_t board,
                    std::string destination,
-                   std::span<const plan_position_t> points);
+                   std::span<const plan_position_t> points,
+                   bool club_trail = false);
     std::shared_ptr<const PostedRoute> path_to (plan_position_t place,
                                                 plan_extent_t period) const;
 

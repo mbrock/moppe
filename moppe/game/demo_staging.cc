@@ -389,6 +389,8 @@ namespace moppe::game {
     else if (demo == "heli_scoop" || demo == "heli_water")
       stage_heli_water (stage, demo == "heli_scoop");
 
+    if (demo == "downhill-approach")
+      return; // The navigator stages the ride from the public road.
     if (demo == "downhill" || demo == "downhill-start") {
       const auto& runs = stage.ground.generated.trails ().downhills;
       if (options.downhill >= runs.size ()) {

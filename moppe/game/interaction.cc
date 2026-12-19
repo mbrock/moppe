@@ -700,6 +700,8 @@ namespace moppe::game {
           sheet.title = name_of (subject);
           if (!guide->riding)
             add (walk, chosen->walk_label (), WheelAction::sauna);
+          else if (chosen->rideable ())
+            add (ride, chosen->ride_label ());
           add (pin, "Show on map", WheelAction::inspect);
           break;
         case boards: {

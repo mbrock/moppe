@@ -51,6 +51,7 @@ namespace moppe::game {
         Sauna,
         Music,
         Garden,
+        Downhill,
         // The road network's places (roads.hh): the trailhead, and the
         // rest drawn with their names.
         Place,
@@ -85,7 +86,8 @@ namespace moppe::game {
       // own lettering.
       bool badge () const {
         return kind == Kind::Wildfire || kind == Kind::Sauna ||
-               kind == Kind::Music || kind == Kind::Garden;
+               kind == Kind::Music || kind == Kind::Garden ||
+               kind == Kind::Downhill;
       }
       bool named () const {
         return badge () || (kind == Kind::Place && place_kind (place).named);

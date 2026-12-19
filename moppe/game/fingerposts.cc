@@ -745,10 +745,10 @@ namespace moppe::game {
     FingerpostSigns signs;
     // The boards, one to each place an arm leads to, topmost first.
     struct Placed {
-      const Fingerpost::Arm* arm;
       int row;
       std::string_view name;
       std::string distance;
+      BoardPaint paintwork;
       meters_t length = 0.0f * u::m;
       position_t middle {};
       direction_t along_dir = unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
@@ -766,9 +766,15 @@ namespace moppe::game {
       post.boards ([&] (const auto& arm, const auto& board) {
         if (row >= k_most_boards || board.place >= names.size ())
           return;
-        Placed p {
-          &arm, row++, names[board.place], fingerpost_distance (board.distance)
-        };
+        Placed p { row++,
+                   names[board.place],
+                   fingerpost_distance (board.distance),
+                   board_paint (arm) };
+        if (const auto path = post.guide ? post.guide->path () : nullptr;
+            path && path->club_trail)
+          p.paintwork = { { 1.f, .29f, .035f },
+                          { .06f, .045f, .02f },
+                          { .6f, .13f, .01f } };
         p.length = board_length (font, p.name, p.distance);
         p.along_dir = unit_direction (lift (plan_value (arm.direction)));
         // To the left of the way the arm points: the face whose reader
@@ -795,7 +801,7 @@ namespace moppe::game {
     // The faces, in their boards' paint, and the edges round them.
     dl.begin (render::Prim::Triangles);
     for (Placed& p : placed) {
-      const BoardPaint paint = board_paint (*p.arm);
+      const BoardPaint paint = p.paintwork;
       const std::array<render::OutlinePoint, 5> edge = board_edge (p.length);
       // A point of the board, a metres out from the post and b up from
       // its middle line, on the side `side` of its middle plane.
@@ -840,7 +846,7 @@ namespace moppe::game {
     // its reader starts at, and then the borders, so that each glyph set
     // is one run.
     for (const Placed& p : placed) {
-      const DisplayColor ink = board_paint (*p.arm).letters;
+      const DisplayColor ink = p.paintwork.letters;
       for (const int side : { 1, -1 }) {
         const direction_t right = side > 0 ? p.along_dir : -p.along_dir;
         const displacement_t corner =
@@ -869,7 +875,7 @@ namespace moppe::game {
     const render::GlyphSetPtr border_set =
       renderer.create_glyph_set (shapes.data ());
     for (const Placed& p : placed) {
-      const DisplayColor ink = board_paint (*p.arm).letters;
+      const DisplayColor ink = p.paintwork.letters;
       const render::SlugGlyph& border = borders.at (border_key (p.length));
       for (const int side : { 1, -1 }) {
         // The outline's own frame on either face: out along the arm and
@@ -1002,18 +1008,17 @@ namespace moppe::game {
     }
   }
 
-  void RoadSigns::add_path (plan_position_t at,
-                            std::size_t board,
-                            std::string destination,
-                            std::span<const plan_position_t> points) {
-    if (points.size () < 2)
-      return;
+  std::shared_ptr<const PostedRoute>
+  site_path (std::string destination,
+             std::span<const plan_position_t> points,
+             bool club_trail) {
     using enum terrain::WayTier;
     auto path = std::make_shared<PostedRoute> ();
     path->name = std::move (destination);
     path->place = points.back ();
     path->bearing = direction_of (points[1] - points[0]);
     path->trail = true;
+    path->club_trail = club_trail;
     path->line.kind = terrain::Road::Kind::Footpath;
     path->line.tier = Trail;
     path->line.points.assign (points.begin (), points.end ());
@@ -1022,10 +1027,21 @@ namespace moppe::game {
       path->sections.push_back (
         { .tier = Trail, .trail = true, .end = path->distance });
     }
+    return path;
+  }
+
+  void RoadSigns::add_path (plan_position_t at,
+                            std::size_t board,
+                            std::string destination,
+                            std::span<const plan_position_t> points,
+                            bool club_trail) {
+    if (points.size () < 2)
+      return;
+    auto path = site_path (std::move (destination), points, club_trail);
     Fingerpost::Arm arm {
       .direction = path->bearing,
       .kind = path->line.kind,
-      .tier = Trail,
+      .tier = path->line.tier,
       .boards = { { board, path->distance, path->place, {} } },
     };
     auto guide = std::make_shared<Directions> ();
