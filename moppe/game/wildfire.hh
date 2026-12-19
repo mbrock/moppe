@@ -1,9 +1,9 @@
 #ifndef MOPPE_GAME_WILDFIRE_HH
 #define MOPPE_GAME_WILDFIRE_HH
 
-#include <moppe/game/game_clock.hh>
 #include <moppe/game/wildfire_sync.hh>
 #include <moppe/gfx/math.hh>
+#include <moppe/shared/game_clock.hh>
 
 #include <array>
 #include <cstddef>

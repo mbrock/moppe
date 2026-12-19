@@ -2,8 +2,8 @@
 #define MOPPE_GAME_PARACHUTE_RENDER_HH
 
 #include <moppe/game/frame_view.hh>
-#include <moppe/game/outfit.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/shared/outfit.hh>
 
 namespace moppe::game {
   // The hiker's personal parachute: a 12-gore coral-red and ivory-cream

@@ -2,8 +2,8 @@
 
 #include "view.hh"
 
-#include <moppe/game/sand_play.hh>
 #include <moppe/platform/platform.hh>
+#include <moppe/shared/sand_play.hh>
 
 #include <set>
 

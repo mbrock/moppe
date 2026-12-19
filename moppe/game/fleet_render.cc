@@ -8,7 +8,6 @@
 #include <moppe/game/jeep_render.hh>
 #include <moppe/game/jet_ski_render.hh>
 #include <moppe/game/long_john_render.hh>
-#include <moppe/game/model_mesh.hh>
 #include <moppe/game/mountain_bike_render.hh>
 #include <moppe/game/pickup_render.hh>
 #include <moppe/game/police_car_render.hh>
@@ -19,6 +18,7 @@
 #include <moppe/game/vehicle_equip.hh>
 #include <moppe/game/vehicle_render.hh>
 #include <moppe/mov/tractor.hh>
+#include <moppe/shared/model_mesh.hh>
 
 #include <algorithm>
 

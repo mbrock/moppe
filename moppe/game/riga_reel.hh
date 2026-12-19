@@ -6,10 +6,10 @@
 #include <moppe/game/capture_scripts.hh>
 #include <moppe/game/irrigation_reel.hh>
 #include <moppe/game/riga_play.hh>
-#include <moppe/game/riga_sites.hh>
 #include <moppe/game/world_places.hh>
 #include <moppe/game/yard_view.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/shared/riga_sites.hh>
 
 #include <algorithm>
 #include <cmath>

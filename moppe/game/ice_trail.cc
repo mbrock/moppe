@@ -1,7 +1,7 @@
 #include <moppe/game/ice_trail.hh>
 
-#include <moppe/game/avatar.hh>
 #include <moppe/game/dust.hh>
+#include <moppe/shared/avatar.hh>
 
 #include <algorithm>
 #include <cmath>

@@ -2,8 +2,8 @@
 #include <atelier/flight/shaders.hh>
 #include <atelier/flight/trail.hh>
 
-#include <moppe/game/customization.hh>
-#include <moppe/game/figure.hh>
+#include <moppe/shared/customization.hh>
+#include <moppe/shared/figure.hh>
 
 #include <hiker.hh>
 #include <hiker_sun.hh>

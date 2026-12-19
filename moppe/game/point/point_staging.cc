@@ -221,7 +221,7 @@ namespace moppe::game {
         return Machine::bike;
       constexpr std::string_view names[] = {
 #define MOPPE_MACHINE(name, ...) #name,
-#include <moppe/game/machines.inc>
+#include <moppe/shared/machines.inc>
 #undef MOPPE_MACHINE
       };
       for (int i = 0; i < machine_count; ++i) {

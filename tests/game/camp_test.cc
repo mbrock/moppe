@@ -1,11 +1,11 @@
 #include <moppe/game/affordances.hh>
 #include <moppe/game/camp.hh>
-#include <moppe/game/fishing.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/mushrooms.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/mov/box3d_vec.hh>
+#include <moppe/shared/fishing.hh>
 #include <moppe/terrain/fine_terrain_cache.hh>
 
 #include <tests/test.hh>

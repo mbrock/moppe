@@ -1,11 +1,11 @@
 #include <moppe/game/riga_sites.hh>
 
 #include <moppe/game/places.hh>
-#include <moppe/game/riga_model.hh>
-#include <moppe/game/waterworks.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_contact.hh>
+#include <moppe/shared/riga_model.hh>
+#include <moppe/shared/waterworks.hh>
 #include <moppe/terrain/drainage.hh>
 #include <moppe/terrain/fine_terrain_cache.hh>
 #include <moppe/terrain/roads.hh>

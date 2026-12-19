@@ -1,4 +1,4 @@
-#include <moppe/game/site_frame.hh>
+#include <moppe/shared/site_frame.hh>
 #include <moppe/spatial/footprint.hh>
 #include <moppe/spatial/geometry.hh>
 #include <tests/test.hh>

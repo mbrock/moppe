@@ -3,7 +3,7 @@
 #include "yard.hh"
 
 #include <moppe/environment.hh>
-#include <moppe/game/avatar.hh>
+#include <moppe/shared/avatar.hh>
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 

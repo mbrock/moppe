@@ -1,11 +1,11 @@
 #include <moppe/game/bus_render.hh>
 
 #include <moppe/game/bus_model.hh>
-#include <moppe/game/figure.hh>
 #include <moppe/game/mesh_primitives.hh>
-#include <moppe/game/model_mesh.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/shared/figure.hh>
+#include <moppe/shared/model_mesh.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 

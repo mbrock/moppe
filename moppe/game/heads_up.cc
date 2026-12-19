@@ -8,8 +8,6 @@
 #include <moppe/game/companionship.hh>
 #include <moppe/game/customizer.hh>
 #include <moppe/game/directions.hh>
-#include <moppe/game/figure.hh>
-#include <moppe/game/fishing.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/heads_up.hh>
@@ -27,6 +25,8 @@
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/profile.hh>
+#include <moppe/shared/figure.hh>
+#include <moppe/shared/fishing.hh>
 
 #include <numbers>
 

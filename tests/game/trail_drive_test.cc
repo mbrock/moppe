@@ -2,11 +2,11 @@
 #include <moppe/game/bus.hh>
 #include <moppe/game/directions.hh>
 #include <moppe/game/fingerposts.hh>
-#include <moppe/game/local_route.hh>
 #include <moppe/game/machine_controls.hh>
 #include <moppe/game/pointing.hh>
 #include <moppe/game/trail_drive.hh>
-#include <moppe/game/walker.hh>
+#include <moppe/shared/local_route.hh>
+#include <moppe/shared/walker.hh>
 
 #include <tests/game/road_fixture.hh>
 #include <tests/test.hh>

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <moppe/game/daylight.hh>
+#include <moppe/shared/daylight.hh>
 
 #include <chrono>
 #include <string>

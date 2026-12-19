@@ -2,7 +2,7 @@
 #define MOPPE_GAME_ACTION_WHEEL_HH
 
 #include <moppe/game/machine.hh>
-#include <moppe/render/dial.hh>
+#include <moppe/shared/action_wheel.hh>
 
 #include <array>
 #include <memory>
@@ -54,10 +54,6 @@ namespace moppe::game {
       draft,
       ladle,
       ladder,
-      sprout,
-      spade,
-      tree,
-      drop,
       back
     } kind;
     Machine machine = Machine::bike;
@@ -94,34 +90,16 @@ namespace moppe::game {
   };
   using Sheet = std::shared_ptr<const ActionSheet>;
 
-  class ActionWheel {
+  class ActionWheel : public shared::ActionWheel {
   public:
     enum Page { road, work, travel, gear, menu, guide, confirm, interact };
     void offer (Sheet sheet, bool pad = false);
-    using Point = std::pair<points_t, points_t>;
-    void beside (points_t x, points_t y, std::optional<Point> actor = {}) {
-      m_anchor = Point { x, y };
-      m_actor = actor;
-    }
     const Sheet& sheet () const {
       return m_sheet;
     }
     bool reading () const {
       return m_sheet && m_sheet->form != ActionSheet::Form::dial;
     }
-    struct Layout : render::Dial {
-      // A zero hub joins two half circles with a strip of the same
-      // height. The renderer and hit test both use ratio for the ends.
-      bool paired () const {
-        return divisions == 2 && boss == proportion_t {};
-      }
-      points_t tab_x (int i) const {
-        return x + (i - 1) * 0.73f * radius;
-      }
-      points_t tab_y () const {
-        return y - radius * 1.17f;
-      }
-    };
     Layout layout (points_t width, points_t height) const;
     static const char* title (Page page);
     // The vehicle tabs, in fleet wheel order.
@@ -150,7 +128,8 @@ namespace moppe::game {
     enum Chapter { basics, adventure, outdoors, gamepad, chapter_count };
     void main_menu (bool pad);
     bool menu_open () const {
-      return m_open && (m_page == menu || m_page == guide || m_page == confirm);
+      return open () &&
+             (m_page == menu || m_page == guide || m_page == confirm);
     }
     bool fleet () const {
       return m_page == road || m_page == work || m_page == travel;
@@ -187,18 +166,10 @@ namespace moppe::game {
     void vehicles (Machine initial, Destinations available);
     // The destination keys stay live across all three vehicle pages.
     Destinations destinations () const {
-      return m_open && fleet () ? m_available : Destinations {};
+      return open () && fleet () ? m_available : Destinations {};
     }
     void close () {
-      m_open = false;
-      if (m_page == interact) {
-        m_page = road;
-        m_index = 0;
-      }
-      m_sheet.reset ();
-    }
-    bool open () const {
-      return m_open;
+      *this = {};
     }
     bool controller () const {
       return m_pad;
@@ -209,18 +180,10 @@ namespace moppe::game {
     Page page () const {
       return m_page;
     }
-    int count () const;
-    int index () const {
-      return m_index;
-    }
     WheelAction action (int i) const;
     WheelAction selected () const {
       return action (m_index);
     }
-    // HUD angles turn counterclockwise, zero at three o'clock.
-    radians_t angle (int i) const;
-    void advance (int step);
-    enum class Arrow { up, right, down, left };
     void arrow (Arrow direction);
     void change_page (int step);
     void stick (control_signal_t right, control_signal_t up);
@@ -229,27 +192,18 @@ namespace moppe::game {
     bool point (const Layout& l, points_t x, points_t y, bool tap) {
       return point (hit (l, x, y), tap);
     }
-    void tick (seconds_t dt);
-    proportion_t emphasis () const {
-      return m_emphasis;
-    }
 
   private:
-    void focus (int i);
-    int aimed_index (radians_t direction, radians_t margin) const;
+    void set_page (Page page);
+    int page_size () const;
 
-    bool m_open = false;
     bool m_pad = false;
     Destinations m_available;
     WheelAction::Kind m_gear = WheelAction::skates;
     Sheet m_sheet;
-    std::optional<Point> m_anchor, m_actor;
     bool m_armed = false;
     Page m_page = road;
-    int m_index = 0;
     int m_parent = 0;
-    seconds_t m_age {};
-    proportion_t m_emphasis {};
   };
 }
 

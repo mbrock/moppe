@@ -4,8 +4,8 @@
 #include <moppe/game/car_render.hh>
 #include <moppe/game/ferry_model.hh>
 #include <moppe/game/mesh_primitives.hh>
-#include <moppe/game/model_mesh.hh>
 #include <moppe/game/world_ground.hh>
+#include <moppe/shared/model_mesh.hh>
 
 #include <algorithm>
 #include <cmath>

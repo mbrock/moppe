@@ -2,9 +2,9 @@
 #define MOPPE_GAME_GLIDER_RENDER_HH
 
 #include <moppe/game/frame_view.hh>
-#include <moppe/game/outfit.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/shared/outfit.hh>
 
 namespace moppe::game {
   // The hang glider (models/glider.blend) as baked meshes drawn through

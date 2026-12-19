@@ -6,8 +6,8 @@
 #include "scene.hh"
 #include "soil.hh"
 
-#include <moppe/game/hud.hh>
 #include <moppe/platform/input.hh>
+#include <moppe/shared/wheel_face.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -183,24 +183,124 @@ namespace moppe::garden {
 
   }
 
-  Panel::Panel () = default;
-  Panel::~Panel () = default;
+  namespace {
+    using render::OutlineContour;
+    using render::OutlinePoint;
+    using shared::Pen;
+    std::vector<OutlineContour> garden_outline (Icon kind) {
+      std::vector<OutlineContour> outlines;
+      const auto add = [&] (std::initializer_list<OutlinePoint> points) {
+        Pen pen (*points.begin ());
+        for (auto p = points.begin () + 1; p != points.end (); ++p)
+          pen.line (*p);
+        outlines.push_back (pen.close ());
+      };
+      switch (kind) {
+      case Icon::chair:
+        return shared::outline (shared::Icon::chair);
+      case Icon::pack:
+        return shared::outline (shared::Icon::pack);
+      case Icon::inspect:
+        return shared::outline (shared::Icon::inspect);
+      case Icon::approach:
+        return shared::outline (shared::Icon::approach);
+      case Icon::controls:
+        return shared::outline (shared::Icon::controls);
+      case Icon::back:
+        return shared::outline (shared::Icon::back);
+      case Icon::ladder:
+        return shared::outline (shared::Icon::ladder);
+      case Icon::door:
+        return shared::outline (shared::Icon::door);
+      case Icon::log:
+        return shared::outline (shared::Icon::log);
+      case Icon::house:
+        add ({ { -12, 1 },
+               { 0, 11 },
+               { 12, 1 },
+               { 9, 1 },
+               { 9, -10 },
+               { 2, -10 },
+               { 2, -2 },
+               { -2, -2 },
+               { -2, -10 },
+               { -9, -10 },
+               { -9, 1 } });
+        break;
+      case Icon::sprout: {
+        Pen plant ({ -1, -11 });
+        plant.line ({ -1, -2 });
+        plant.bend ({ -11, -1 }, { -11, 6 });
+        plant.bend ({ -3, 6 }, { 0, 0 });
+        plant.bend ({ 2, 10 }, { 11, 11 });
+        plant.bend ({ 11, 2 }, { 1, 0 });
+        plant.line ({ 1, -11 });
+        outlines.push_back (plant.close ());
+        break;
+      }
+      case Icon::spade:
+        add ({ { -11, -3 }, { -3, -11 }, { 3, -5 }, { -5, 3 } });
+        add ({ { -1, 1 }, { 1, -1 }, { 8, 6 }, { 6, 8 } });
+        add ({ { 4, 10 }, { 6, 12 }, { 12, 6 }, { 10, 4 } });
+        break;
+      case Icon::tree:
+        add ({ { 0, 12 },
+               { -7, 3 },
+               { -4, 3 },
+               { -10, -5 },
+               { -1.6f, -5 },
+               { -1.6f, -11 },
+               { 1.6f, -11 },
+               { 1.6f, -5 },
+               { 10, -5 },
+               { 4, 3 },
+               { 7, 3 } });
+        break;
+      case Icon::drop: {
+        Pen drop ({ 0, 12 });
+        drop.bend ({ -8, 1 }, { -8, -3 });
+        drop.bend ({ -8, -11 }, { 0, -11 });
+        drop.bend ({ 8, -11 }, { 8, -3 });
+        drop.bend ({ 8, 1 }, { 0, 12 });
+        outlines.push_back (drop.close ());
+        break;
+      }
+      }
+      return outlines;
+    }
+  }
 
-  void Panel::wheel (Renderer& r, const Frame& f, const game::ActionWheel& w) {
+  void Panel::wheel (Renderer& r,
+                     const Frame& f,
+                     const shared::ActionWheel& w,
+                     std::span<const WheelChoice> choices) {
     paper (1, {}, {});
-    m_hud->draw_action_wheel (m_ink, m_text, f.width, f.height, w);
-    r.draw_hud_dial (w.layout (f.width, f.height));
+    const auto layout = w.layout (f.width, f.height);
+    const shared::WheelFace face { w, layout, *m_font, m_shapes, m_text };
+    const auto radius = layout.radius;
+    for (int i = 0; i < w.count (); ++i) {
+      const auto& choice = choices[i];
+      face.wedge (i,
+                  m_icons[int (choice.icon)],
+                  choice.label,
+                  radius * (choice.icon == Icon::inspect ? .0112f : .0125f));
+    }
+    if (!layout.paired ())
+      face.centre (choices[w.index ()].label,
+                   std::min (21.f * u::pt, .166f * radius),
+                   .795f * radius);
+    r.draw_hud_dial (layout);
     // The renderer batches Slug text until the next overlay pass.
     r.draw_hud_text (m_text);
     r.draw_hud (m_ink);
   }
 
   void Panel::load (Renderer& r) {
-    m_hud = std::make_unique<game::Hud> ();
-    m_hud->load_graphics (r);
-    m_font = m_hud->font ();
-    if (!m_font)
-      throw std::runtime_error ("Unable to load the garden typeface");
+    m_font = Font::load (r, "fonts/Geomini-Regular.ttf");
+    render::SlugAtlasBuilder builder;
+    for (unsigned i = 0; i < m_icons.size (); ++i)
+      m_icons[i] = builder.add (garden_outline (static_cast<Icon> (i)));
+    m_shapes = r.create_glyph_set (builder.data ());
     m_bold = Font::load (r, "fonts/Geomini-SemiBold.ttf");
   }
 

@@ -8,10 +8,10 @@
 // not pressed, and every machine reads them its own way
 // (game/machine_controls.hh).
 
-#include <moppe/game/action_list.hh>
 #include <moppe/game/action_wheel.hh>
 #include <moppe/game/machine.hh>
 #include <moppe/map/surface.hh>
+#include <moppe/shared/action_list.hh>
 
 #include <array>
 #include <cstddef>

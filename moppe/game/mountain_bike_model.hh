@@ -4,7 +4,7 @@
 #ifndef MOPPE_GAME_MOUNTAIN_BIKE_MODEL_HH
 #define MOPPE_GAME_MOUNTAIN_BIKE_MODEL_HH
 
-#include <moppe/game/model_mesh.hh>
+#include <moppe/shared/model_mesh.hh>
 
 namespace moppe::game::mountain_bike_model {
   // Assemblies, each in its own frame.

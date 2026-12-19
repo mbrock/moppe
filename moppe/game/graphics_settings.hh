@@ -25,7 +25,7 @@ namespace moppe::game {
     proportion_t minimum_scene_share = 0.f * proportion[one];
     scale_factor_t vegetation_detail = 1.f * scale_factor[one];
     // Late afternoon: a lower, warmer sun with longer shadows (a half is
-    // the horizon; game/daylight.hh).
+    // the horizon; shared/daylight.hh).
     proportion_t sun_height = 0.62f * proportion[one];
 
     bool terrain_shadows = true;

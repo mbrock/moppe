@@ -1,8 +1,8 @@
 #include <moppe/game/field_guide.hh>
 
-#include <moppe/game/fishing.hh>
 #include <moppe/game/mushrooms.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/shared/fishing.hh>
 
 #include <algorithm>
 #include <cmath>

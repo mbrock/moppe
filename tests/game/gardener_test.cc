@@ -1,12 +1,12 @@
 #include <moppe/game/boarding.hh>
 #include <moppe/game/camp.hh>
-#include <moppe/game/customization.hh>
-#include <moppe/game/figure_rig.hh>
 #include <moppe/game/frame_view.hh>
-#include <moppe/game/gardener.hh>
-#include <moppe/game/gardener_model.hh>
 #include <moppe/game/sauna_performance.hh>
 #include <moppe/game/sauna_seat.hh>
+#include <moppe/shared/customization.hh>
+#include <moppe/shared/figure_rig.hh>
+#include <moppe/shared/gardener.hh>
+#include <moppe/shared/gardener_model.hh>
 
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>

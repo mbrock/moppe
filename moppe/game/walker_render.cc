@@ -1,11 +1,11 @@
 #include <moppe/game/walker_render.hh>
 
-#include <moppe/game/avatar.hh>
 #include <moppe/game/blob_shadow.hh>
-#include <moppe/game/figure.hh>
-#include <moppe/game/fishing.hh>
 #include <moppe/game/rescue_equipment_render.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/shared/avatar.hh>
+#include <moppe/shared/figure.hh>
+#include <moppe/shared/fishing.hh>
 
 #include <algorithm>
 #include <array>
@@ -654,15 +654,6 @@ namespace moppe::game {
                        bool filtered,
                        seconds_t time) {
     draw_canteen (dl, frame, filtered, time);
-  }
-
-  WalkerPose local_walker (WalkerPose walker, position_t origin) {
-    walker.position -= origin.delta_from_zero ();
-    if (walker.rope_end)
-      *walker.rope_end -= origin.delta_from_zero ();
-    if (walker.rod)
-      walker.rod->water -= origin.delta_from_zero ();
-    return walker;
   }
 
   void render_walker (render::DrawList& draw,

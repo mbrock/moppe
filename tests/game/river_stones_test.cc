@@ -1,8 +1,8 @@
 #include <moppe/game/boulders.hh>
 #include <moppe/game/river_stones.hh>
-#include <moppe/game/walker.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/mov/trunk_field.hh>
+#include <moppe/shared/walker.hh>
 
 #include <tests/recording_renderer.hh>
 #include <tests/surface_fixture.hh>

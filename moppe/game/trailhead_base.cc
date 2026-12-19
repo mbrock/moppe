@@ -4,7 +4,7 @@
 #include <moppe/game/trailhead_base.hh>
 
 #include <moppe/game/garage_slab.hh>
-#include <moppe/game/model_mesh.hh>
+#include <moppe/shared/model_mesh.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -1558,9 +1558,9 @@ namespace moppe::game {
     return out;
   }
 
-  std::vector<ChaseCamera::Room> base_rooms (const TrailheadBasePlan& base) {
+  std::vector<IndoorRoom> base_rooms (const TrailheadBasePlan& base) {
     using namespace trailhead_plan_parts;
-    std::vector<ChaseCamera::Room> rooms;
+    std::vector<IndoorRoom> rooms;
     if (base.garage.valid) {
       const direction_t f = level_dir (base.garage.forward);
       rooms.push_back ({

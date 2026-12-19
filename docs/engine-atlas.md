@@ -44,7 +44,7 @@ Only a change of facts needs a new election.
 one snapshot and elect one action. Each offer and veto expires when the
 winner is selected. Rules run on the deck. Apply the action afterwards,
 on the host, where it can safely drive another system. In the
-[walker](../moppe/game/walker.cc) the same pattern decides how a jump
+[walker](../moppe/shared/walker.cc) the same pattern decides how a jump
 interacts with ice, skis, a tether and water.
 
 A story, a menu and a GPU submission can span many turns. They use
@@ -178,7 +178,7 @@ feature masks.
 `FrameView` freezes the camera, lighting, weather, graphics choices, mover
 poses, HUD, overlays, and visibility selected for one frame. Its `at` is the
 play instant. The hulls, swimmer, lens and sea read the same wave clock.
-At one horizontal place a [water column](../moppe/game/water_column.hh)
+At one horizontal place a [water column](../moppe/shared/water_column.hh)
 samples the bed and sheet. The fleet lends the hulls a sampler for
 that instant. A panel gets the level and velocity in [one
 reading](../moppe/mov/hull_water.hh) for buoyancy and drag.

@@ -1,6 +1,6 @@
 #include <moppe/game/jeep_model.hh>
 #include <moppe/game/jeep_render.hh>
-#include <moppe/game/model_mesh.hh>
+#include <moppe/shared/model_mesh.hh>
 
 namespace moppe::game {
   void render_jeep (render::Renderer& r,

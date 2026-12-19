@@ -5,8 +5,8 @@
 #include "soil.hh"
 #include "yard.hh"
 
-#include <moppe/game/irrigation.hh>
-#include <moppe/game/waterworks.hh>
+#include <moppe/shared/irrigation.hh>
+#include <moppe/shared/waterworks.hh>
 
 #include <algorithm>
 #include <array>

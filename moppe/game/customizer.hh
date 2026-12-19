@@ -1,9 +1,7 @@
 #ifndef MOPPE_GAME_CUSTOMIZER_HH
 #define MOPPE_GAME_CUSTOMIZER_HH
 
-#include <moppe/game/customization.hh>
 #include <moppe/game/frame_view.hh>
-#include <moppe/game/walker.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/mov/car.hh>
 #include <moppe/mov/helicopter.hh>
@@ -12,6 +10,8 @@
 #include <moppe/platform/platform.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/text.hh>
+#include <moppe/shared/customization.hh>
+#include <moppe/shared/walker.hh>
 
 #include <cstdint>
 #include <optional>

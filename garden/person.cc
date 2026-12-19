@@ -1,8 +1,8 @@
 #include "person.hh"
 #include "yard.hh"
 
-#include <moppe/game/places.hh>
-#include <moppe/game/riga_walk.hh>
+#include <moppe/shared/place_ground.hh>
+#include <moppe/shared/riga_walk.hh>
 
 #include <algorithm>
 #include <cmath>

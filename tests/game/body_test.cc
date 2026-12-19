@@ -1,6 +1,6 @@
-#include <moppe/game/figure.hh>
 #include <moppe/game/game_session_internal.hh>
-#include <moppe/game/hiker_model.hh>
+#include <moppe/shared/figure.hh>
+#include <moppe/shared/hiker_model.hh>
 
 #include <tests/game/road_fixture.hh>
 #include <tests/test.hh>

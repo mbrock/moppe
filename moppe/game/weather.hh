@@ -12,8 +12,8 @@
 // light around them.
 
 #include <moppe/color.hh>
-#include <moppe/game/game_clock.hh>
 #include <moppe/gfx/math.hh>
+#include <moppe/shared/game_clock.hh>
 
 #include <cstdint>
 #include <optional>

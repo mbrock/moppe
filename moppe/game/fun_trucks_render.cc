@@ -6,9 +6,9 @@
 #include <moppe/game/car_render.hh>
 #include <moppe/game/ice_cream_truck_model.hh>
 #include <moppe/game/mesh_primitives.hh>
-#include <moppe/game/model_mesh.hh>
 #include <moppe/game/monster_truck_model.hh>
 #include <moppe/gfx/mat4.hh>
+#include <moppe/shared/model_mesh.hh>
 
 #include <algorithm>
 #include <array>

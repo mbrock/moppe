@@ -2,9 +2,9 @@
 
 #include <moppe/game/car_render.hh>
 #include <moppe/game/mesh_primitives.hh>
-#include <moppe/game/model_mesh.hh>
 #include <moppe/game/police_car_model.hh>
 #include <moppe/gfx/mat4.hh>
+#include <moppe/shared/model_mesh.hh>
 
 #include <algorithm>
 #include <cmath>

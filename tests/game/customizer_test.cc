@@ -2,18 +2,18 @@
 
 #include <moppe/game/affordances.hh>
 #include <moppe/game/bike_model.hh>
-#include <moppe/game/customization.hh>
 #include <moppe/game/customizer.hh>
-#include <moppe/game/figure.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/generated_world.hh>
-#include <moppe/game/hiker_model.hh>
 #include <moppe/game/input_frame_adapter.hh>
-#include <moppe/game/model_mesh.hh>
 #include <moppe/game/pickup_model.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/platform/input.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/shared/customization.hh>
+#include <moppe/shared/figure.hh>
+#include <moppe/shared/hiker_model.hh>
+#include <moppe/shared/model_mesh.hh>
 #include <moppe/terrain/water_view.hh>
 #include <moppe/terrain/world_recipe.hh>
 

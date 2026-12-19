@@ -1,16 +1,10 @@
-#include <moppe/game/avatar.hh>
 #include <moppe/game/bike_model.hh>
 #include <moppe/game/boarding.hh>
-#include <moppe/game/caddy_model.hh>
 #include <moppe/game/caddy_render.hh>
 #include <moppe/game/camp.hh>
-#include <moppe/game/customization.hh>
-#include <moppe/game/figure.hh>
-#include <moppe/game/figure_detail.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/helicopter_model.hh>
 #include <moppe/game/helicopter_render.hh>
-#include <moppe/game/hiker_model.hh>
 #include <moppe/game/jeep_model.hh>
 #include <moppe/game/jeep_render.hh>
 #include <moppe/game/mountain_bike_model.hh>
@@ -19,6 +13,12 @@
 #include <moppe/game/vehicle_render.hh>
 #include <moppe/game/walker_render.hh>
 #include <moppe/gfx/mat4.hh>
+#include <moppe/shared/avatar.hh>
+#include <moppe/shared/caddy_model.hh>
+#include <moppe/shared/customization.hh>
+#include <moppe/shared/figure.hh>
+#include <moppe/shared/figure_detail.hh>
+#include <moppe/shared/hiker_model.hh>
 
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>

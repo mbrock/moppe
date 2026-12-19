@@ -1,7 +1,7 @@
-#include <moppe/game/walker.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/mov/box3d_vec.hh>
+#include <moppe/shared/walker.hh>
 #include <moppe/terrain/readings.hh>
 
 #include <cmath>

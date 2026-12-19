@@ -1,6 +1,7 @@
 #pragma once
 
-#include <moppe/game/avatar.hh>
+#include <moppe/game/frame_view.hh>
+#include <moppe/shared/avatar.hh>
 
 #include <cstdint>
 #include <optional>

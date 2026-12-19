@@ -2,9 +2,9 @@
 #define MOPPE_GAME_LONG_JOHN_RENDER_HH
 
 #include <moppe/game/frame_view.hh>
-#include <moppe/game/outfit.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/shared/outfit.hh>
 
 #include <optional>
 

@@ -1,8 +1,8 @@
-#include <moppe/game/avatar.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/snow.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/shared/avatar.hh>
 #include <moppe/spatial/finite.hh>
 
 #include <algorithm>

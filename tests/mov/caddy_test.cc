@@ -1,4 +1,3 @@
-#include <moppe/game/caddy_model.hh>
 #include <moppe/game/harvester_model.hh>
 #include <moppe/game/harvester_render.hh>
 #include <moppe/game/pickup_model.hh>
@@ -6,6 +5,7 @@
 #include <moppe/game/rally_car_model.hh>
 #include <moppe/mov/car.hh>
 #include <moppe/mov/trunk_field.hh>
+#include <moppe/shared/caddy_model.hh>
 
 #include <tests/test.hh>
 

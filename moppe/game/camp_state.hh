@@ -4,9 +4,9 @@
 // The camp as it stands (game/camp.hh): plain values, part of the
 // session's copyable state.
 
-#include <moppe/game/fishing_state.hh>
-#include <moppe/game/game_clock.hh>
 #include <moppe/gfx/math.hh>
+#include <moppe/shared/fishing_state.hh>
+#include <moppe/shared/game_clock.hh>
 
 #include <algorithm>
 #include <cmath>

@@ -1,7 +1,7 @@
 #ifndef MOPPE_GAME_SIMULATION_CLOCK_HH
 #define MOPPE_GAME_SIMULATION_CLOCK_HH
 
-#include <moppe/game/game_clock.hh>
+#include <moppe/shared/game_clock.hh>
 
 #include <algorithm>
 #include <cmath>

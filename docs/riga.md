@@ -162,7 +162,7 @@ the mesh header and three packed Arrow tables under `data/models/riga`.
 ```sh
 nix run .#blender -- -b models/riga.blend -P tools/figure/riga.py -- --check
 nix run .#blender -- -b models/riga.blend -P tools/figure/export_model.py -- riga_model
-clang-format -i moppe/game/riga_model.hh
+clang-format -i moppe/shared/riga_model.hh
 ```
 
 ## Reference credits

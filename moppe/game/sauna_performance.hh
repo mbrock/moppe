@@ -1,10 +1,11 @@
 #ifndef MOPPE_GAME_SAUNA_PERFORMANCE_HH
 #define MOPPE_GAME_SAUNA_PERFORMANCE_HH
 
-#include <moppe/game/avatar.hh>
+#include <moppe/game/frame_view.hh>
 #include <moppe/game/sauna_pack.hh>
 #include <moppe/game/sauna_site.hh>
 #include <moppe/game/sauna_stove.hh>
+#include <moppe/shared/avatar.hh>
 
 #include <optional>
 

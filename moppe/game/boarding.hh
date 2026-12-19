@@ -1,8 +1,10 @@
 #ifndef MOPPE_GAME_BOARDING_HH
 #define MOPPE_GAME_BOARDING_HH
 
-#include <moppe/game/avatar.hh>
-#include <moppe/game/outfit.hh>
+#include <moppe/game/frame_view.hh>
+#include <moppe/shared/avatar.hh>
+#include <moppe/shared/boarding_pose.hh>
+#include <moppe/shared/outfit.hh>
 
 #include <cstdint>
 #include <optional>
@@ -30,14 +32,6 @@ namespace moppe::game {
 
   Mat4 helmet_on_saddle (const VehiclePose& bike);
   Mat4 helmet_on_head (const AvatarSkeleton& k);
-
-  // One reversible gesture between two solved poses. The side is the
-  // sign of the player's offset across the machine, in its own frame.
-  AvatarSkeleton pose_boarding (const AvatarSkeleton& walking,
-                                const AvatarSkeleton& riding,
-                                int side,
-                                proportion_t progress,
-                                bool cab);
 
   struct BoardingFigure {
     Machine machine;

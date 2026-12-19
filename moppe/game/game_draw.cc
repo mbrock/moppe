@@ -5,17 +5,13 @@
 #include <moppe/game/animal_render.hh>
 #include <moppe/game/boarding.hh>
 #include <moppe/game/effects_render.hh>
-#include <moppe/game/figure.hh>
-#include <moppe/game/fishing.hh>
 #include <moppe/game/fleet_render.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/garage_slab.hh>
 #include <moppe/game/grass_floors.hh>
-#include <moppe/game/irrigation.hh>
 #include <moppe/game/player_render.hh>
 #include <moppe/game/pogo_render.hh>
 #include <moppe/game/riga_fx.hh>
-#include <moppe/game/sand_play.hh>
 #include <moppe/game/sauna_performance.hh>
 #include <moppe/game/sauna_seat.hh>
 #include <moppe/game/scene_lights.hh>
@@ -24,6 +20,10 @@
 #include <moppe/game/walker_render.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/profile.hh>
+#include <moppe/shared/figure.hh>
+#include <moppe/shared/fishing.hh>
+#include <moppe/shared/irrigation.hh>
+#include <moppe/shared/sand_play.hh>
 
 namespace moppe {
   namespace game {

@@ -3,8 +3,8 @@
 // parked-vehicle torus wrapping.
 
 #include <moppe/game/game_session_internal.hh>
-#include <moppe/game/water_column.hh>
 #include <moppe/profile.hh>
+#include <moppe/shared/water_column.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>

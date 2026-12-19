@@ -3,7 +3,7 @@
 #
 #   tools/record OUTPUT.mp4 [SCENE] [OPTIONS] [-- MOPPE ARGS...]
 #
-# The game records itself (MOPPE_VIDEO, moppe/game/video.hh): it steps the
+# The game records itself (MOPPE_VIDEO, moppe/shared/video.hh): it steps the
 # world a sixtieth of a second per rendered frame and pipes the frames to
 # ffmpeg, so the video is even and repeatable however fast the machine is.
 # macOS captures use a hidden Metal window and share one recording slot.

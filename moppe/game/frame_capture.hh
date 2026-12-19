@@ -5,11 +5,11 @@
 #ifndef MOPPE_GAME_FRAME_CAPTURE_HH
 #define MOPPE_GAME_FRAME_CAPTURE_HH
 
-#include <moppe/game/atmosphere.hh>
 #include <moppe/game/frame_view.hh>
-#include <moppe/game/video.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/shared/atmosphere.hh>
+#include <moppe/shared/video.hh>
 
 #include <cstdio>
 #include <memory>

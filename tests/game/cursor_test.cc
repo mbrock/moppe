@@ -1,7 +1,7 @@
 #include <moppe/game/action_wheel.hh>
-#include <moppe/game/cursor.hh>
 #include <moppe/platform/input.hh>
 #include <moppe/platform/sdl/cursor.hh>
+#include <moppe/shared/cursor.hh>
 
 #include <tests/test.hh>
 

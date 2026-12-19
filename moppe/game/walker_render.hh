@@ -1,20 +1,16 @@
 #ifndef MOPPE_GAME_WALKER_RENDER_HH
 #define MOPPE_GAME_WALKER_RENDER_HH
 
-#include <moppe/game/avatar.hh>
 #include <moppe/game/mushrooms.hh>
-#include <moppe/game/outfit.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/shared/avatar.hh>
+#include <moppe/shared/outfit.hh>
 
 #include <optional>
 #include <span>
 
 namespace moppe::game {
   class BlobShadow;
-
-  // Localise the body and reach targets together before solving the
-  // skeleton, in both the visible and sun-shadow passes.
-  WalkerPose local_walker (WalkerPose walker, position_t origin);
 
   // The walking figure reads the frozen presentation pose rather than the
   // mutable walker simulation object. When there are mushrooms to

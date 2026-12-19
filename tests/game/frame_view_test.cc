@@ -3,9 +3,9 @@
 #include <moppe/game/companion.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/scene_lights.hh>
-#include <moppe/game/walker.hh>
-#include <moppe/game/water_column.hh>
 #include <moppe/map/surface.hh>
+#include <moppe/shared/walker.hh>
+#include <moppe/shared/water_column.hh>
 
 #include <tests/game/road_fixture.hh>
 #include <tests/recording_renderer.hh>

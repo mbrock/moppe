@@ -1,4 +1,4 @@
-#include <moppe/game/daylight.hh>
+#include <moppe/shared/daylight.hh>
 
 #include <tests/test.hh>
 

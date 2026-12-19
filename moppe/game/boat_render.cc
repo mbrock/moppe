@@ -1,12 +1,12 @@
-#include <moppe/game/avatar.hh>
 #include <moppe/game/boat_model.hh>
 #include <moppe/game/boat_render.hh>
 #include <moppe/game/companion.hh>
-#include <moppe/game/figure.hh>
-#include <moppe/game/fishing.hh>
-#include <moppe/game/model_mesh.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/shared/avatar.hh>
+#include <moppe/shared/figure.hh>
+#include <moppe/shared/fishing.hh>
+#include <moppe/shared/model_mesh.hh>
 #include <moppe/spatial/geometry.hh>
 
 #include <algorithm>

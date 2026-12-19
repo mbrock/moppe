@@ -2,9 +2,7 @@
 
 #include <moppe/game/caddy_render.hh>
 #include <moppe/game/camp.hh>
-#include <moppe/game/figure.hh>
 #include <moppe/game/fire_truck_render.hh>
-#include <moppe/game/garments.hh>
 #include <moppe/game/glider_render.hh>
 #include <moppe/game/harvester_render.hh>
 #include <moppe/game/parachute_render.hh>
@@ -21,6 +19,8 @@
 #include <moppe/game/water_spray_render.hh>
 #include <moppe/game/wildfire.hh>
 #include <moppe/mov/ground_contact.hh>
+#include <moppe/shared/figure.hh>
+#include <moppe/shared/garments.hh>
 
 namespace moppe::game {
   namespace {

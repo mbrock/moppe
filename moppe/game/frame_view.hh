@@ -2,13 +2,15 @@
 #define MOPPE_GAME_FRAME_VIEW_HH
 
 #include <moppe/color.hh>
-#include <moppe/game/daylight.hh>
-#include <moppe/game/fishing_state.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/graphics_settings.hh>
-#include <moppe/game/physiology.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/render/local_light.hh>
+#include <moppe/shared/camera_reading.hh>
+#include <moppe/shared/daylight.hh>
+#include <moppe/shared/fishing_state.hh>
+#include <moppe/shared/physiology.hh>
+#include <moppe/shared/walker_pose.hh>
 #include <moppe/terrain/water_view.hh>
 #include <moppe/terrain/watercourse.hh>
 
@@ -27,24 +29,6 @@ namespace moppe::game {
   // The chase camera's resting lens on foot (~35 mm natural perspective);
   // mounting a vehicle and accelerating widens it smoothly for speed.
   inline constexpr degrees_t CHASE_FIELD_OF_VIEW = 64.0f * u::deg;
-
-  // A camera has already been selected by the application before composing a
-  // frame.  Keeping its view matrix here preserves cinematics' banked camera
-  // while still letting FrameView apply riding-only shake afterward.
-  struct FrameCameraReading {
-    position_t position {};
-    direction_t forward = unit_direction (Vec3 (0, 0, 1));
-    Mat4 view {};
-    degrees_t field_of_view = 70.0f * u::deg;
-    displacement_t eye_residual {};
-  };
-
-  // At 70 km a float steps nearly 8 mm. Keep the low part of a dolly
-  // move in its local frame until the renderer subtracts the high part.
-  inline displacement_t
-  eye_residual (position_t origin, displacement_t local, position_t eye) {
-    return local - quantity_cast<isq::displacement> (eye - origin);
-  }
 
   // Renderer-facing snapshots of the parts of a vehicle that actually affect
   // its visible pose.  They intentionally omit controls and physical state.
@@ -212,20 +196,6 @@ namespace moppe::game {
     BodyPose body {};
   };
 
-  // Handheld forestry fire hose nozzle carried on foot or on the pogo stick.
-  struct HosePose {
-    direction_t aim = unit_direction (Vec3 (0, 0, 1));
-    bool spraying = false;
-  };
-
-  // Backcountry water canteen & pocket filter carried, pumped, or drunk from.
-  struct CanteenPose {
-    enum class Mode : std::uint8_t { carrying, filtering, drinking };
-    Mode mode = Mode::carrying;
-    bool filtered = false;
-    proportion_t progress = 0.0f * proportion[one];
-  };
-
   struct PogoPose {
     // Bottom of the rubber bounce tip.
     position_t position {};
@@ -248,56 +218,6 @@ namespace moppe::game {
     radians_t sway_pitch = 0.0f * u::rad;
     control_signal_t turn = 0.0f * control_signal[one];
     bool flare = false;
-    BodyPose body {};
-  };
-
-  // Everything the avatar's procedural animation reads: where the feet
-  // are and how the body is moving over the ground, not its controls.
-  struct WalkerPose {
-    position_t position {}; // the feet, eased over steps
-    // The way the body faces.
-    direction_t heading = unit_direction (Vec3 (0, 0, 1));
-    // How far round to the right the look is from the body, and how fast
-    // the body turns after it.
-    radians_t look_aside = 0.0f * u::rad;
-    radians_per_second_t turn_speed = 0.0f * u::rad / u::s;
-    velocity_t velocity {};
-    direction_t ground_normal = unit_direction (Vec3 (0, 1, 0));
-    // How far through the gait cycle; the left foot strikes at zero and
-    // the right at one half.
-    proportion_t stride_phase = 0.0f * proportion[one];
-    speed_t stride_speed = 0.0f * u::m / u::s;
-    bool grounded = true;
-    bool swimming = false;
-    seconds_t airborne = 0.0f * u::s;
-    // Up positive.
-    speed_t vertical_speed = 0.0f * u::m / u::s;
-    meters_t landing_dip = 0.0f * u::m;
-    radians_t cloth_pitch {}, cloth_sway {};
-    proportion_t adjusting_pack {};
-    proportion_t tension {};
-    // The last cap travels from its patch via the picking hand to the
-    // basket. The inventory itself transfers on the button press.
-    static constexpr seconds_t pick_time = .83f * u::s;
-    seconds_t pick_age = pick_time;
-    // From the walker's feet to the centre of the moving pan grip.
-    displacement_t pan_grip {};
-    proportion_t tending {}, bite {};
-    Walker::Runners runners {};
-    inclination_t look_pitch = 0.0f * inclination[u::rad];
-    // Hauling: where the rope in the right hand is tied.
-    std::optional<position_t> rope_end;
-    // Fishing: the rod in the right hand and its line.
-    std::optional<RodPose> rod;
-    // Firefighting: the handheld fire hose nozzle braced in both hands.
-    std::optional<HosePose> hose;
-    // Hydration: backcountry canteen and portable water filter.
-    std::optional<CanteenPose> canteen;
-    // Holding and viewing the smartphone to chat with a friend.
-    bool holding_phone = false;
-    // Voluntary hand pointing (left = 0, right = 1): 0 at rest, 1 extended.
-    std::array<proportion_t, 2> point_hand {};
-    std::array<std::optional<direction_t>, 2> point_dir {};
     BodyPose body {};
   };
 
@@ -404,7 +324,7 @@ namespace moppe::game {
     DisplayColor sun_specular {};
     DisplayColor ambient {};
     // How high the sun stands, as the art direction reads it: a half on
-    // the horizon (game/daylight.hh).
+    // the horizon (shared/daylight.hh).
     proportion_t sun_height = 0.62f * proportion[one];
     cloud_cover_t cloudiness = 0.0f * cloud_cover[mp_units::one];
     // How much of the sun the camera sees.
@@ -415,7 +335,7 @@ namespace moppe::game {
     proportion_t mist = 0.0f * proportion[one];
     scale_factor_t rain = 0.0f * scale_factor[one];
     // `sun_direction` is the key light, which at night is the moon; these
-    // are the sky itself (game/daylight.hh).
+    // are the sky itself (shared/daylight.hh).
     direction_t sky_sun = unit_direction (Vec3 (0, 1, 0));
     direction_t sky_moon = unit_direction (Vec3 (0, -1, 0));
     direction_t sky_pole = unit_direction (Vec3 (0, 1, 0));
@@ -544,9 +464,6 @@ namespace moppe::game {
   PogoPose pogo_pose (const mov::Pogo& pogo,
                       inclination_t look_pitch = 0.0f * inclination[u::rad]);
   ParachutePose parachute_pose (const mov::Parachute& parachute);
-  WalkerPose walker_pose (const Walker& walker,
-                          inclination_t look_pitch = 0.0f *
-                                                     inclination[u::rad]);
   // The same equipped hands and camp gestures locally and on the link.
   WalkerPose on_foot_pose (const GameSession& session, seconds_t time);
   FrameView compose_frame_view (const FrameViewInput& input);

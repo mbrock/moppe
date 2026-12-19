@@ -108,7 +108,7 @@ namespace moppe::game {
       constexpr Doing doing_bytes[] = {
 #define MOPPE_MACHINE(name, ...)                                               \
   Doing::driving (Machine::name), Doing::riding_along (Machine::name),
-#include <moppe/game/machines.inc>
+#include <moppe/shared/machines.inc>
 #undef MOPPE_MACHINE
         Doing::on_foot (),      Doing::gliding (),     Doing::on_the_bus (),
         Doing::pogoing (),      Doing::parachuting (), Doing::on_the_train (),

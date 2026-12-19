@@ -1,7 +1,7 @@
 #include <moppe/game/bridge_render.hh>
 #include <moppe/game/mesh_primitives.hh>
-#include <moppe/game/tiled_texture.hh>
-#include <moppe/game/walker.hh>
+#include <moppe/shared/tiled_texture.hh>
+#include <moppe/shared/walker.hh>
 
 #include <moppe/gfx/mat4.hh>
 #include <moppe/mov/ground_contact.hh>

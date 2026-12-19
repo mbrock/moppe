@@ -1,7 +1,7 @@
 #include "sketch.hh"
 #include "paper.hh"
 
-#include <moppe/game/map_grid.hh>
+#include <moppe/shared/map_grid.hh>
 
 namespace moppe::garden::panel {
   namespace {

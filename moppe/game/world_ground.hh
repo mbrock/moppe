@@ -9,8 +9,8 @@
 #include <moppe/game/camp.hh>
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/places.hh>
-#include <moppe/game/world.hh>
 #include <moppe/mov/trunk_field.hh>
+#include <moppe/shared/world.hh>
 
 #include <functional>
 

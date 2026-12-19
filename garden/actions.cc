@@ -2,7 +2,6 @@
 
 namespace moppe::garden {
   namespace {
-    using Icon = game::WheelAction;
     using A = Action;
 
     Icon icon_for (Kind kind) {
@@ -18,7 +17,7 @@ namespace moppe::garden {
         return Icon::spade;
       case Kind::house:
       case Kind::shed:
-        return Icon::kalna;
+        return Icon::house;
       case Kind::post:
       case Kind::fence:
         return Icon::log;
@@ -109,12 +108,10 @@ namespace moppe::garden {
   }
 
   void Garden::offer (Page page) {
-    auto sheet = std::make_shared<game::ActionSheet> ();
     m_choices.clear ();
     auto add =
       [&] (Icon icon, std::string_view text, Action action, int arg = 0) {
-        sheet->options.push_back ({ icon, std::string (text) });
-        m_choices.push_back ({ action, arg });
+        m_choices.push_back ({ action, arg, icon, std::string (text) });
       };
     auto branch = [&] (Icon icon, std::string_view text, Page sub) {
       add (icon, text, A::none, int (sub));
@@ -206,7 +203,7 @@ namespace moppe::garden {
         add (Icon::inspect, "Inspect sun", A::inspect);
         add (Icon::ladder, "Measure", A::start_ruler);
       }
-      if (sheet->options.size () < 2)
+      if (m_choices.size () < 2)
         add (Icon::back, "Back", A::close);
     } else {
       if (page == Page::plant) {
@@ -221,15 +218,15 @@ namespace moppe::garden {
       }
       add (Icon::back, "Back", A::close);
     }
-    if (sheet->options.size () < 2)
+    if (m_choices.size () < 2)
       return cancel ();
-    show (std::move (sheet));
+    show ();
   }
 
-  void Garden::show (game::Sheet sheet) {
-    m_wheel.offer (std::move (sheet));
+  void Garden::show () {
+    m_wheel.offer (int (m_choices.size ()));
     const auto anchor = *m_inspect.menu;
-    std::optional<game::ActionWheel::Point> actor;
+    std::optional<shared::ActionWheel::Point> actor;
     if (m_view.mode == Mode::garden)
       if (auto p = camera ().screen (backpack (m_person)))
         actor = { p->x () * u::pt, p->z () * u::pt };
@@ -237,24 +234,26 @@ namespace moppe::garden {
   }
 
   void Garden::back () {
-    if (!m_parent)
+    if (m_parent.empty ())
       return cancel ();
     // Keep the original question even after pointing at a different wedge.
-    m_choices = std::move (m_parent_choices);
-    show (std::move (m_parent));
+    m_choices = std::move (m_parent);
+    m_parent.clear ();
+    show ();
   }
 
   void Garden::choose () {
-    const auto [action, arg] = m_choices.at (m_wheel.index ());
+    const auto& choice = m_choices.at (m_wheel.index ());
+    const auto action = choice.action;
+    const auto arg = choice.arg;
     if (action == A::close)
       return back ();
     if (action == A::none) {
-      m_parent = m_wheel.sheet ();
-      m_parent_choices = std::move (m_choices);
+      m_parent = std::move (m_choices);
       return offer (Page (arg));
     }
     m_wheel.close ();
-    m_parent.reset ();
+    m_parent.clear ();
     if (action != A::mulch_menu)
       m_inspect.menu.reset ();
     act (action, arg);

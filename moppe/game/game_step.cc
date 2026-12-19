@@ -2,6 +2,7 @@
 #include <moppe/game/equipment_step.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/traffic.hh>
+#include <moppe/game/yard.hh>
 #include <moppe/game/yard_view.hh>
 #include <moppe/profile.hh>
 

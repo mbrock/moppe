@@ -3,7 +3,6 @@
 #include <moppe/game/bike_model.hh>
 #include <moppe/game/bus.hh>
 #include <moppe/game/bus_model.hh>
-#include <moppe/game/caddy_model.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/companion.hh>
 #include <moppe/game/frame_view.hh>
@@ -20,6 +19,7 @@
 #include <moppe/game/vehicle_render.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/shared/caddy_model.hh>
 
 #include <algorithm>
 

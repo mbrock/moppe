@@ -1,6 +1,6 @@
-#include <moppe/game/avatar.hh>
-#include <moppe/game/cloth.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/shared/avatar.hh>
+#include <moppe/shared/cloth.hh>
 
 #include <tests/test.hh>
 

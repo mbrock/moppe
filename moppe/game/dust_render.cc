@@ -3,9 +3,9 @@
 #include <moppe/game/dust.hh>
 #include <moppe/game/sprite_geometry.hh>
 #include <moppe/game/sprites.hh>
-#include <moppe/game/world.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/shared/world.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>

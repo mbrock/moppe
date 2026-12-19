@@ -2,8 +2,8 @@
 #define MOPPE_GAME_POGO_RENDER_HH
 
 #include <moppe/game/frame_view.hh>
-#include <moppe/game/outfit.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/shared/outfit.hh>
 
 namespace moppe::game {
   // The mechanical pogo stick (chrome telescoping rod, animated 3D helical

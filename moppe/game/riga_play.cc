@@ -1,15 +1,16 @@
 #include <moppe/game/riga_play.hh>
+#include <moppe/game/yard.hh>
 
 #include <moppe/game/affordances.hh>
 #include <moppe/game/camp.hh>
-#include <moppe/game/fishing.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/irrigation_play.hh>
 #include <moppe/game/rest_visits.hh>
-#include <moppe/game/riga_sites.hh>
-#include <moppe/game/riga_walk.hh>
-#include <moppe/game/sand_digger.hh>
 #include <moppe/game/surroundings.hh>
+#include <moppe/shared/fishing.hh>
+#include <moppe/shared/riga_sites.hh>
+#include <moppe/shared/riga_walk.hh>
+#include <moppe/shared/sand_digger.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>

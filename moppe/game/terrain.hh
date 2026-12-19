@@ -2,9 +2,9 @@
 #define MOPPE_GAME_TERRAIN_HH
 
 #include <moppe/game/graphics_settings.hh>
-#include <moppe/game/world.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/shared/world.hh>
 #include <moppe/terrain/watercourse.hh>
 
 #include <array>

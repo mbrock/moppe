@@ -2,7 +2,7 @@
 // into Moppe's typed spatial::Bundles and hands them straight to pyarrow
 // over the Arrow C Data Interface (PyCapsule protocol).
 
-#include <moppe/game/model_bundle.hh>
+#include <moppe/shared/model_bundle.hh>
 
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>

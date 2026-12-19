@@ -1,10 +1,10 @@
-#include <moppe/game/avatar.hh>
 #include <moppe/game/blob_shadow.hh>
-#include <moppe/game/figure.hh>
 #include <moppe/game/snow.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_contact.hh>
+#include <moppe/shared/avatar.hh>
+#include <moppe/shared/figure.hh>
 
 #include <algorithm>
 

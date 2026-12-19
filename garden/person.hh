@@ -2,11 +2,11 @@
 
 #include "plumbing.hh"
 
-#include <moppe/game/frame_view.hh>
-#include <moppe/game/irrigation.hh>
-#include <moppe/game/local_route.hh>
-#include <moppe/game/yard.hh>
 #include <moppe/mov/ground_contact.hh>
+#include <moppe/shared/irrigation.hh>
+#include <moppe/shared/local_route.hh>
+#include <moppe/shared/walker_pose.hh>
+#include <moppe/shared/yard.hh>
 
 #include <map>
 

@@ -2,10 +2,10 @@
 
 #include <moppe/game/fire_truck.hh>
 #include <moppe/game/frame_view.hh>
-#include <moppe/game/random.hh>
 #include <moppe/game/vehicle_equip.hh>
 #include <moppe/game/wildfire.hh>
 #include <moppe/game/world_ground.hh>
+#include <moppe/shared/random.hh>
 #include <moppe/spatial/finite.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>

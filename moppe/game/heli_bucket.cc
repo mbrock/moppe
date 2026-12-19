@@ -1,8 +1,8 @@
 #include <moppe/game/heli_bucket.hh>
 
-#include <moppe/game/random.hh>
 #include <moppe/game/wildfire.hh>
 #include <moppe/game/world_ground.hh>
+#include <moppe/shared/random.hh>
 #include <moppe/spatial/finite.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>

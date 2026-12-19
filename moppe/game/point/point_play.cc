@@ -2,17 +2,17 @@
 #include <moppe/game/affordances.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/directions.hh>
-#include <moppe/game/fishing.hh>
 #include <moppe/game/focus.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/irrigation_play.hh>
-#include <moppe/game/point_tap.hh>
 #include <moppe/game/pointing.hh>
 #include <moppe/game/riga_play.hh>
-#include <moppe/game/riga_walk.hh>
 #include <moppe/game/step_out.hh>
 #include <moppe/game/traffic.hh>
 #include <moppe/profile.hh>
+#include <moppe/shared/fishing.hh>
+#include <moppe/shared/point_tap.hh>
+#include <moppe/shared/riga_walk.hh>
 
 namespace moppe::game {
   namespace pointing_detail {

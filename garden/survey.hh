@@ -3,12 +3,12 @@
 #include "parcel.hh"
 #include "proposal.hh"
 
-#include <moppe/game/daylight.hh>
-#include <moppe/game/lawn.hh>
-#include <moppe/game/riga_sites.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/platform/picture.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/shared/daylight.hh>
+#include <moppe/shared/lawn.hh>
+#include <moppe/shared/riga_sites.hh>
 #include <moppe/spatial/geometry.hh>
 
 #include <cstdint>

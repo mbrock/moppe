@@ -8,12 +8,11 @@
 #include "print.hh"
 #include "scene.hh"
 
-#include <moppe/game/action_wheel.hh>
-#include <moppe/game/atmosphere.hh>
-#include <moppe/game/cursor.hh>
-#include <moppe/game/point_tap.hh>
 #include <moppe/platform/local_file.hh>
 #include <moppe/platform/threads.hh>
+#include <moppe/shared/atmosphere.hh>
+#include <moppe/shared/cursor.hh>
+#include <moppe/shared/point_tap.hh>
 
 #include <future>
 #include <memory>
@@ -113,7 +112,7 @@ namespace moppe::garden {
     void draw_cursor (render::Renderer&);
     enum class Page { ground, grow, build, plant, pack, doors };
     void offer (Page page);
-    void show (game::Sheet sheet);
+    void show ();
     void choose ();
     void point_wheel (bool tap);
     void water (seconds_t dt);
@@ -159,14 +158,12 @@ namespace moppe::garden {
     game::PointTap m_walk_tap;
     std::optional<platform::CursorPosition> m_cursor;
     render::CurveList m_curves;
-    game::ActionWheel m_wheel;
+    shared::ActionWheel m_wheel;
     struct Choice {
       Action action;
       int arg;
     };
-    std::vector<Choice> m_choices;
-    game::Sheet m_parent;
-    std::vector<Choice> m_parent_choices;
+    std::vector<WheelChoice> m_choices, m_parent;
     std::optional<Button> m_button;
     // A drag never mutates the committed design. Its origin stays fixed
     // through invalid positions and Escape can discard it at any time.

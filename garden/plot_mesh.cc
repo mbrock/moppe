@@ -1,9 +1,9 @@
 #include "plot.hh"
 
-#include <moppe/game/map_clipping.hh>
-#include <moppe/game/tiled_texture.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/render/grid_mesh.hh>
+#include <moppe/shared/map_clipping.hh>
+#include <moppe/shared/tiled_texture.hh>
 
 namespace moppe::garden {
   namespace {

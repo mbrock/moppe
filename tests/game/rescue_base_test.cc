@@ -566,7 +566,7 @@ MOPPE_TEST (programming_house_above_garage_is_walkable_with_three_radars) {
 
   // 1. base_rooms registers the 2nd-story Programming House loft above the
   // 5-bay garage.
-  const std::vector<ChaseCamera::Room> rooms = base_rooms (base);
+  const std::vector<IndoorRoom> rooms = base_rooms (base);
   bool has_loft_room = false;
   for (const auto& room : rooms) {
     if (abs (room.floor - programming_house_floor_y) < 0.05f * u::m &&

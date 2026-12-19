@@ -3,9 +3,9 @@
 
 #include <moppe/game/blob_shadow.hh>
 #include <moppe/game/frame_view.hh>
-#include <moppe/game/outfit.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/shared/outfit.hh>
 
 #include <array>
 #include <optional>

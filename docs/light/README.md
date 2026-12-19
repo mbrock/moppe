@@ -53,7 +53,7 @@ The [sky and reflections](../../moppe/renderer/shaders/core/sky.lisp) share
 the colour. The ground lighting, exposure and opposite sky stay as they were.
 The two shots use the same camera, weather, clock and opening cue.
 
-The [almanac](../../moppe/game/daylight.cc) runs an equinox day in 48 real
+The [almanac](../../moppe/shared/daylight.cc) runs an equinox day in 48 real
 minutes. The sun rises east at 06:00, peaks just under 30° above the southern
 horizon and sets west at 18:00. Direct light goes from warm orange to ivory.
 The sky grades from cobalt to pale blue with a faint rose band opposite the

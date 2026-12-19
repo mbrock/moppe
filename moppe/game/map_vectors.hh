@@ -2,13 +2,13 @@
 #define MOPPE_GAME_MAP_VECTORS_HH
 
 #include <moppe/color.hh>
-#include <moppe/game/map_projection.hh>
 #include <moppe/game/map_vectors_ink.hh>
 #include <moppe/game/relief_map.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/render/curves.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/shared/map_projection.hh>
 #include <moppe/terrain/fine_terrain_cache.hh>
 #include <moppe/terrain/river.hh>
 #include <moppe/terrain/roads.hh>

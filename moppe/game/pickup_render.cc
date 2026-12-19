@@ -1,6 +1,6 @@
-#include <moppe/game/model_mesh.hh>
 #include <moppe/game/pickup_model.hh>
 #include <moppe/game/pickup_render.hh>
+#include <moppe/shared/model_mesh.hh>
 
 namespace moppe::game {
   void render_pickup (render::Renderer& r,

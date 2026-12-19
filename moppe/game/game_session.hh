@@ -5,9 +5,9 @@
 #include <moppe/game/fleet.hh>
 #include <moppe/game/game_state.hh>
 #include <moppe/game/input_frame.hh>
-#include <moppe/game/world.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/mov/rig_world.hh>
+#include <moppe/shared/world.hh>
 #include <moppe/terrain/water_view.hh>
 
 #include <optional>
@@ -82,7 +82,7 @@ namespace moppe::game {
   const mov::body& name () const noexcept {                                    \
     return m_fleet.name;                                                       \
   }
-#include <moppe/game/machines.inc>
+#include <moppe/shared/machines.inc>
 #undef MOPPE_MACHINE
 
     // The bike being ridden, the motocross, the mountainbike, or the Long
@@ -243,12 +243,11 @@ namespace moppe::game {
     State state () const;
     void restore (const State& state);
 
-    const std::optional<ChaseCamera::Room>& interior () const {
+    const std::optional<IndoorRoom>& interior () const {
       return m_interior;
     }
 
-    void set_rooms (std::vector<ChaseCamera::Room> rooms,
-                    plan_extent_t period) {
+    void set_rooms (std::vector<IndoorRoom> rooms, plan_extent_t period) {
       m_interior.reset ();
       m_rooms = std::move (rooms);
       m_room_period = period;
@@ -259,8 +258,8 @@ namespace moppe::game {
     }
 
   private:
-    std::optional<ChaseCamera::Room> m_interior;
-    std::vector<ChaseCamera::Room> m_rooms;
+    std::optional<IndoorRoom> m_interior;
+    std::vector<IndoorRoom> m_rooms;
     plan_extent_t m_room_period = plan_extent (0.0f * u::m, 0.0f * u::m);
     GameLogicState m_logic;
     mov::PhysicsWorld m_physics;

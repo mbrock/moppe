@@ -4,10 +4,10 @@
 #include "plot.hh"
 #include "yard.hh"
 
-#include <moppe/game/irrigation_audio.hh>
-#include <moppe/game/yard_audio.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/render/surface_detail.hh>
+#include <moppe/shared/irrigation_audio.hh>
+#include <moppe/shared/yard_audio.hh>
 
 #include <chrono>
 #include <cmath>
@@ -400,7 +400,7 @@ namespace moppe::garden {
     m_scene.draw (
       r, m_site, frame, m_view, sky, m_plan, m_inspect, m_person, m_digger);
     if (m_wheel.open ())
-      m_panel.wheel (r, frame, m_wheel);
+      m_panel.wheel (r, frame, m_wheel, m_choices);
     else if (m_view.hud)
       m_panel.draw (r,
                     m_site,

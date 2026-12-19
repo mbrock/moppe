@@ -1,7 +1,7 @@
 #include <moppe/game/trail_drive.hh>
 
 #include <moppe/game/machine.hh>
-#include <moppe/game/walker.hh>
+#include <moppe/shared/walker.hh>
 
 #include <algorithm>
 #include <cmath>

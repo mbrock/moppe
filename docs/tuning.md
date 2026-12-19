@@ -32,7 +32,7 @@ a branch, a curve split across functions, or callers that must agree.
   (`wading_speed`). Leave identities, axis signs, formula coefficients
   and local numerical guards in the maths.
 - Group related settings in a private namespace in the owning `.cc`
-  (`stride`, `swim`, `pivot` in `game/walker.cc`). Name the effect and
+  (`stride`, `swim`, `pivot` in `shared/walker.cc`). Name the effect and
   explain the relationship: `swim::leave_depth` sits below `enter_depth`
   so a wave cannot switch the gait back and forth.
 - Use [typed quantities](typed-quantities.md), including `proportion_t`

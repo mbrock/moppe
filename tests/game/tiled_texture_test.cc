@@ -1,5 +1,5 @@
-#include <moppe/game/building_materials.hh>
-#include <moppe/game/tiled_texture.hh>
+#include <moppe/shared/building_materials.hh>
+#include <moppe/shared/tiled_texture.hh>
 
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>

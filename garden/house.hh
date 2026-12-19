@@ -2,10 +2,10 @@
 
 #include "survey.hh"
 
-#include <moppe/game/indoor_view.hh>
+#include <moppe/shared/indoor_view.hh>
 
 namespace moppe::garden {
-  inline game::ChaseCamera::Room room_for (const Platform& floor) {
+  inline game::IndoorRoom room_for (const Platform& floor) {
     const auto frame = game::SiteFrame::at_height (floor.area.frame, floor.top);
     return { .centre = frame.at,
              .x = frame.across (),

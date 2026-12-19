@@ -1,11 +1,11 @@
 #include <moppe/game/rally_car_render.hh>
 
 #include <moppe/game/car_render.hh>
-#include <moppe/game/model_mesh.hh>
 #include <moppe/game/rally_car_model.hh>
 #include <moppe/game/sprite_geometry.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/gfx/mat4.hh>
+#include <moppe/shared/model_mesh.hh>
 
 #include <cmath>
 

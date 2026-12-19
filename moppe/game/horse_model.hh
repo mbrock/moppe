@@ -4,7 +4,7 @@
 #ifndef MOPPE_GAME_HORSE_MODEL_HH
 #define MOPPE_GAME_HORSE_MODEL_HH
 
-#include <moppe/game/model_mesh.hh>
+#include <moppe/shared/model_mesh.hh>
 
 namespace moppe::game::horse_model {
   // Assemblies, each in its own frame.

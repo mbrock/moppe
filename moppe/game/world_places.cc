@@ -3,12 +3,12 @@
 // sanctuaries' beacons (world_places.hh).
 
 #include <moppe/game/camp.hh>
-#include <moppe/game/farm_model.hh>
 #include <moppe/game/rail_route.hh>
 #include <moppe/game/scene_lights.hh>
 #include <moppe/game/structure_shading.hh>
 #include <moppe/game/world_places.hh>
 #include <moppe/profile.hh>
+#include <moppe/shared/farm_model.hh>
 #include <moppe/terrain/readings.hh>
 
 #include <algorithm>
@@ -148,7 +148,7 @@ namespace moppe::game {
       first_eggs (nests.size (), session.logic ().m_day_hours, egg_seed ());
     // The farmhouses and the barns can be walked into; the camera
     // keeps inside.
-    std::vector<ChaseCamera::Room> rooms;
+    std::vector<IndoorRoom> rooms;
     for (const Farm& farm : layout.farms)
       for (const Building& b : farm.buildings) {
         if (farm.ruined || b.kind == Building::Kind::mill)
@@ -172,7 +172,7 @@ namespace moppe::game {
             .floor = floor,
             .ceiling = ceiling });
       }
-    const std::vector<ChaseCamera::Room> compound_rooms = base_rooms (base);
+    const std::vector<IndoorRoom> compound_rooms = base_rooms (base);
     rooms.insert (rooms.end (), compound_rooms.begin (), compound_rooms.end ());
     if (sauna) {
       using namespace sauna_layout;

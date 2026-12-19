@@ -1,12 +1,12 @@
 #include <moppe/game/camp.hh>
 #include <moppe/game/game.hh>
-#include <moppe/game/irrigation_audio.hh>
 #include <moppe/game/riga_play.hh>
-#include <moppe/game/riga_sites.hh>
-#include <moppe/game/sand_play.hh>
 #include <moppe/game/sauna_ladder.hh>
-#include <moppe/game/yard_audio.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/shared/irrigation_audio.hh>
+#include <moppe/shared/riga_sites.hh>
+#include <moppe/shared/sand_play.hh>
+#include <moppe/shared/yard_audio.hh>
 
 namespace moppe::game {
   Soundscape MoppeGame::soundscape (const FrameView& frame) const {

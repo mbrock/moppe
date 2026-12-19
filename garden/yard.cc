@@ -1,8 +1,8 @@
 #include "yard.hh"
 
-#include <moppe/game/riga_model.hh>
-#include <moppe/game/waterworks.hh>
-#include <moppe/game/yard.hh>
+#include <moppe/shared/riga_model.hh>
+#include <moppe/shared/waterworks.hh>
+#include <moppe/shared/yard.hh>
 
 #include <algorithm>
 #include <cmath>

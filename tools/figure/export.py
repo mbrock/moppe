@@ -1,4 +1,4 @@
-"""Exports models/hiker.blend to Arrow bundles and moppe/game/hiker_model.hh.
+"""Exports models/hiker.blend to Arrow bundles and moppe/shared/hiker_model.hh.
 
     nix run .#blender -- -b models/hiker.blend --python tools/figure/export.py
 
@@ -13,8 +13,8 @@ A wear of -1 means no map; a mapped surface is initially intact (0).
 The optics bundle carries local skin thickness and the distance from a
 hair to the skin. Contacts store optional pieces' separate visibility.
 Writes the 16 bone rest frames, material names, surfaces and assembly slices to
-the header moppe/game/hiker_model.hh. The game skins by mapping every rest
-frame onto the frame it builds from the posed skeleton; see game/figure.hh.
+the header moppe/shared/hiker_model.hh. The game skins by mapping every rest
+frame onto the frame it builds from the posed skeleton; see shared/figure.hh.
 """
 
 import math
@@ -33,7 +33,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from surface_detail import surface_detail  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-OUT_HH = os.path.join(ROOT, "moppe", "game", "hiker_model.hh")
+OUT_HH = os.path.join(ROOT, "moppe", "shared", "hiker_model.hh")
 OUT_DIR = os.path.join(ROOT, "data", "models", "hiker")
 
 # The order of figure::Bone. Blender's .L is the figure's left, which is
@@ -489,8 +489,8 @@ def main():
         "#ifndef MOPPE_GAME_HIKER_MODEL_HH",
         "#define MOPPE_GAME_HIKER_MODEL_HH",
         "",
-        "#include <moppe/game/figure.hh>",
-        "#include <moppe/game/model_mesh.hh>",
+        "#include <moppe/shared/figure.hh>",
+        "#include <moppe/shared/model_mesh.hh>",
         "#include <moppe/render/surface_detail.hh>",
         "",
         "#include <array>",

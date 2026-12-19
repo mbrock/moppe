@@ -4,7 +4,7 @@
 #ifndef MOPPE_GAME_CHICK_MODEL_HH
 #define MOPPE_GAME_CHICK_MODEL_HH
 
-#include <moppe/game/model_mesh.hh>
+#include <moppe/shared/model_mesh.hh>
 
 namespace moppe::game::chick_model {
   // Assemblies, each in its own frame.

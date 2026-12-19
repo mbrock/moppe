@@ -3,7 +3,7 @@
 #include "levels.hh"
 #include "plan.hh"
 
-#include <moppe/game/map_projection.hh>
+#include <moppe/shared/map_projection.hh>
 
 namespace moppe::garden::panel {
   struct Paper;

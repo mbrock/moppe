@@ -193,7 +193,7 @@ Here's all the machinery behind it.
    fold and about 8° of chin dip. The elbows aim lower. A quarter of the
    breathing motion remains. The small wandering look goes quiet while
    the turn still leads the gaze. Leaning back for a wheelie takes priority.
-4. **Honour the contacts.** The [skeleton](../moppe/game/avatar.cc) still
+4. **Honour the contacts.** The [skeleton](../moppe/shared/avatar.cc) still
    has to reach both grips. It can lean farther if necessary. Solve the
    arms from those shoulders to those wrists. The boots stay on the pegs
    and the suspension still gets to lift the pelvis.

@@ -1,11 +1,11 @@
 #include <moppe/game/pogo_render.hh>
 
-#include <moppe/game/avatar.hh>
-#include <moppe/game/figure.hh>
 #include <moppe/game/rescue_equipment_render.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/mov/pogo.hh>
 #include <moppe/render/tube.hh>
+#include <moppe/shared/avatar.hh>
+#include <moppe/shared/figure.hh>
 
 #include <cmath>
 

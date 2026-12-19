@@ -160,7 +160,7 @@ and exchange their starting poses at tick zero.
 ### Which rules belong together?
 
 The [trail](../atelier/flight/trail.cc) advances the game's
-[Walker](../moppe/game/walker.cc) at 120 Hz. Both programs submit the
+[Walker](../moppe/shared/walker.cc) at 120 Hz. Both programs submit the
 same contact, water, gear and control facts to its NXT rules. A jump has
 priority. Losing the ice vetoes skates but still permits a jump in boots.
 Swimming vetoes both and offers a stroke. Exactly one action drives the

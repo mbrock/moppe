@@ -1,8 +1,8 @@
 #include "access.hh"
 
-#include <moppe/game/irrigation.hh>
-#include <moppe/game/yard.hh>
 #include <moppe/mov/character.hh>
+#include <moppe/shared/irrigation.hh>
+#include <moppe/shared/yard.hh>
 #include <moppe/spatial/grid_steps.hh>
 
 #include <algorithm>

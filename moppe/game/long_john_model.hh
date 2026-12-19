@@ -4,7 +4,7 @@
 #ifndef MOPPE_GAME_LONG_JOHN_MODEL_HH
 #define MOPPE_GAME_LONG_JOHN_MODEL_HH
 
-#include <moppe/game/model_mesh.hh>
+#include <moppe/shared/model_mesh.hh>
 
 namespace moppe::game::long_john_model {
   // Assemblies, each in its own frame.

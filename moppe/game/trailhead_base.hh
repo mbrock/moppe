@@ -210,7 +210,7 @@ namespace moppe::game {
   base_floor_at (const TrailheadBasePlan& base, const plan_position_t& at);
 
   // Interior camera confinement rooms for the garages and little house.
-  [[nodiscard]] std::vector<ChaseCamera::Room>
+  [[nodiscard]] std::vector<IndoorRoom>
   base_rooms (const TrailheadBasePlan& base);
 
   // Kind of interactive workstation at hand inside the Programming House (or

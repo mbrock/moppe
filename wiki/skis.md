@@ -32,7 +32,7 @@ On a gentle enough grade even the small resistance of the snow wins.
 
 ## Air gets expensive at speed
 
-In [the ski calculation](../moppe/game/walker.cc#L517-L578), doubling
+In [the ski calculation](../moppe/shared/walker.cc#L517-L578), doubling
 speed quadruples the drag. A tuck roughly halves the multiplier on that
 drag. The skier has to get moving before the tuck starts, and at low
 speed there’s little drag to save anyway. Once the lines flatten, the

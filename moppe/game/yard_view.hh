@@ -1,6 +1,6 @@
 #pragma once
 
-#include <moppe/game/yard.hh>
+#include <moppe/shared/yard.hh>
 
 #include <algorithm>
 #include <cmath>

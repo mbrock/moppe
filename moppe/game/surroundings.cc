@@ -1,3 +1,4 @@
+#include <moppe/game/yard.hh>
 // What the walker does by hand, as part of the session's step: the clock,
 // picking mushrooms and eggs, the camp's hammock and fire, supper in the
 // pan, fishing from the bank or the boat, the beacons, and the animals and
@@ -10,13 +11,13 @@
 #include <moppe/game/camp.hh>
 #include <moppe/game/companion.hh>
 #include <moppe/game/convivial_places.hh>
-#include <moppe/game/fishing.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/rest_visits.hh>
 #include <moppe/game/riga_play.hh>
-#include <moppe/game/riga_sites.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_contact.hh>
+#include <moppe/shared/fishing.hh>
+#include <moppe/shared/riga_sites.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 

@@ -1,10 +1,10 @@
 #include <moppe/game/map_vectors.hh>
 
 #include <moppe/game/directions.hh>
-#include <moppe/game/map_clipping.hh>
-#include <moppe/game/map_grid.hh>
 #include <moppe/game/map_vectors_ink.hh>
 #include <moppe/profile.hh>
+#include <moppe/shared/map_clipping.hh>
+#include <moppe/shared/map_grid.hh>
 
 #include <algorithm>
 #include <array>

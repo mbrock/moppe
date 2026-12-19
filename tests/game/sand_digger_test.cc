@@ -1,8 +1,8 @@
-#include <moppe/game/avatar.hh>
 #include <moppe/game/frame_view.hh>
-#include <moppe/game/riga_sites.hh>
-#include <moppe/game/sand_digger.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/shared/avatar.hh>
+#include <moppe/shared/riga_sites.hh>
+#include <moppe/shared/sand_digger.hh>
 
 #include <tests/test.hh>
 

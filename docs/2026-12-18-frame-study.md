@@ -328,7 +328,7 @@ buoyancy and again for drag. The two callbacks also read the bed and
 water sheet repeatedly.
 
 The fleet now lends one short-lived sampler to both watercraft. A
-[water column](../moppe/game/water_column.hh) reads the bed and sheet at
+[water column](../moppe/shared/water_column.hh) reads the bed and sheet at
 one horizontal place. The panel takes height and velocity together.
 Flow in a river contributes horizontal drift. The waves alone supply
 vertical velocity. The camera still distinguishes a dry bank from

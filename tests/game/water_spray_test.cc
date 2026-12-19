@@ -1,9 +1,9 @@
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/heli_bucket.hh>
-#include <moppe/game/random.hh>
 #include <moppe/game/water_cannon.hh>
 #include <moppe/game/water_spray.hh>
 #include <moppe/game/water_spray_render.hh>
+#include <moppe/shared/random.hh>
 
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>

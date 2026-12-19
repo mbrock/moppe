@@ -6,7 +6,6 @@
 
 #include <moppe/game/bike_model.hh>
 #include <moppe/game/boat_model.hh>
-#include <moppe/game/caddy_model.hh>
 #include <moppe/game/chick_model.hh>
 #include <moppe/game/cow_model.hh>
 #include <moppe/game/fire_truck_model.hh>
@@ -37,6 +36,7 @@
 #include <moppe/game/timber_truck_model.hh>
 #include <moppe/game/tractor_model.hh>
 #include <moppe/game/trailer_model.hh>
+#include <moppe/shared/caddy_model.hh>
 
 namespace moppe::game::model_mesh {
   inline constexpr Mesh actor_models[] {

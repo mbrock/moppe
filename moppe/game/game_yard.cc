@@ -1,8 +1,8 @@
 #include <moppe/game/game.hh>
 #include <moppe/game/riga_play.hh>
 #include <moppe/game/sand_controls.hh>
-#include <moppe/game/sand_play.hh>
 #include <moppe/game/yard_view.hh>
+#include <moppe/shared/sand_play.hh>
 
 #include <algorithm>
 #include <string>

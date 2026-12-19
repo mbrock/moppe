@@ -1,5 +1,5 @@
-#include <moppe/game/avatar.hh>
-#include <moppe/game/walker.hh>
+#include <moppe/shared/avatar.hh>
+#include <moppe/shared/walker.hh>
 
 #include <tests/test.hh>
 

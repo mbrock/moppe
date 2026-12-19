@@ -2,9 +2,9 @@
 
 #include <moppe/game/game_session.hh>
 #include <moppe/game/hud.hh>
-#include <moppe/game/random.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/render/panels.hh>
+#include <moppe/shared/random.hh>
 #include <moppe/spatial/geometry.hh>
 
 #include <algorithm>

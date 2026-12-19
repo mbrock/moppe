@@ -15,8 +15,8 @@
 #include "yard.hh"
 
 #include <moppe/environment.hh>
-#include <moppe/game/lawn.hh>
-#include <moppe/game/point_tap.hh>
+#include <moppe/shared/lawn.hh>
+#include <moppe/shared/point_tap.hh>
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 

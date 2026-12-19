@@ -1,8 +1,8 @@
 #pragma once
 
 #include <moppe/game/build_steps.hh>
-#include <moppe/game/riga_sites.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/shared/riga_sites.hh>
 
 #include <array>
 #include <vector>

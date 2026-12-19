@@ -2,8 +2,8 @@
 
 #include <moppe/game/fire_truck_model.hh>
 #include <moppe/game/frame_view.hh>
-#include <moppe/game/model_mesh.hh>
 #include <moppe/game/vehicle_equip.hh>
+#include <moppe/shared/model_mesh.hh>
 
 namespace moppe::game {
   Mat4 truck_frame (const CarPose& pose) {

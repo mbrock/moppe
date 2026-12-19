@@ -62,8 +62,7 @@ namespace moppe::garden {
     m_trigger.reset ();
     m_walk_tap = {};
     m_wheel.close ();
-    m_parent.reset ();
-    m_parent_choices.clear ();
+    m_parent.clear ();
     m_person.cancel ();
     m_layout_picker = {};
     if (m_inspect.tracing)

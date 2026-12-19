@@ -2,8 +2,8 @@
 #include "library.hh"
 #include "paper.hh"
 
-#include <moppe/game/soundtrack.hh>
-#include <moppe/game/video.hh>
+#include <moppe/shared/soundtrack.hh>
+#include <moppe/shared/video.hh>
 
 #include <iostream>
 

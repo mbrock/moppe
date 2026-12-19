@@ -292,7 +292,7 @@ namespace moppe {
 
     struct SkyParams {
       seconds_t time;
-      // How high the sun stands: a half on the horizon (game/daylight.hh).
+      // How high the sun stands: a half on the horizon (shared/daylight.hh).
       proportion_t sun_height;
       proportion_t cloudiness;
       direction_t sun_dir;
@@ -803,7 +803,7 @@ namespace moppe {
       // Development capture: the backend hands the frame being drawn to
       // `sink` once it is complete -- before end_frame returns where the
       // device can wait for it, a frame later where it cannot. A video is
-      // this asked of every frame (game/video.hh).
+      // this asked of every frame (shared/video.hh).
       virtual void
       request_frame (std::function<void (const FramePixels&)> sink) {
         (void)sink;

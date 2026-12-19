@@ -32,8 +32,11 @@ and light geometry before the first frame or a headless export. A frame
 can be skipped, or never drawn, without changing the property.
 
 The [browser target](garden-web.md) runs the same Studio on WebGPU.
-On foot, [garden actions](../garden/actions.cc) bind property and
-layout commands to Moppe's `ActionSheet`, `ActionWheel` and HUD. Picking
+On foot, [garden actions](../garden/actions.cc) bind each command to its
+label and icon. The [wheel](../moppe/shared/action_wheel.hh) handles focus,
+placement and picking. Its [face](../moppe/shared/wheel_face.hh) draws
+with the host's font and glyphs. Only Moppe knows about `ActionSheet`,
+the vehicle pages and the field guide. Picking
 the actor or pressing I opens the pack. The two programs share the tap
 window, compass cursor, door motion, swing clearance, sound and indoor
 camera framing. [Surveyed interiors](../garden/house.cc) provide the
@@ -79,14 +82,21 @@ the deck footprint, while planting tests also check the footprint.
 
 ## Where the engine is shared
 
+`garden-core` and `moppe-engine` both use `moppe-yard` for buildings,
+irrigation and the digger. It uses `moppe-shared` for the wheel, daylight,
+site frames, water fittings and indoor rooms, and `moppe-hiker` supplies
+the walker and figure. Neither Dārzs nor the shared targets need sources
+or headers from `moppe/game/`. The existing simulation types keep their
+`moppe::game` namespace.
+
 | Problem | Common implementation | Planner-specific choice |
 | --- | --- | --- |
-| Position and picking | [PlanFrame and Footprint](../moppe/spatial/footprint.hh), [SiteFrame](../moppe/game/site_frame.hh), [map projection](../moppe/game/map_projection.hh) | A finite parcel, a gap at the gate and a north-up sketch. The game also supports periodic worlds. |
-| Shape and appearance | [Building primitives](../moppe/game/building_render.hh), wayside meshes, turf, tree species, [tubes and cords](../moppe/render/tube.hh) | Dimensions, proposed crops and seasonal growth. A roof supplies the visible faces and the shadow triangles. |
+| Position and picking | [PlanFrame and Footprint](../moppe/spatial/footprint.hh), [SiteFrame](../moppe/shared/site_frame.hh), [map projection](../moppe/shared/map_projection.hh) | A finite parcel, a gap at the gate and a north-up sketch. The game also supports periodic worlds. |
+| Shape and appearance | [Building primitives](../moppe/shared/building_render.hh), wayside meshes, turf, tree species, [tubes and cords](../moppe/render/tube.hh) | Dimensions, proposed crops and seasonal growth. A roof supplies the visible faces and the shadow triangles. |
 | Walking and routing | The character mover, avatar, [grid steps](../moppe/spatial/grid_steps.hh) and [search queue](../moppe/spatial/search.hh) | A 25 cm walking grid measures trips from gates, pins and taps. The physics simulation still decides actual contact. |
-| Water | [Waterworks](../moppe/game/waterworks.hh), hose, spray and interaction offers | Existing and proposed posts form the active supply. A walking route to a bed edge estimates usable reach. The estimate cannot predict every snag in a moving hose. |
-| Light and time | [Civil time and solar direction](../moppe/game/daylight.hh), NHAL depth-tested data rasters | Calendar, foliage, direct-light study and reporting. A cell texture drapes over the same ground used for picking. |
-| Controls and capture | [Panel primitives](../moppe/render/panels.hh), [label layout](../moppe/render/label_layout.hh), font fitting, wheel input and [video](../moppe/game/video.hh) | Plot tools, selection state and the library. One take can pass through several sessions. |
+| Water | [Waterworks](../moppe/shared/waterworks.hh), hose, spray and interaction offers | Existing and proposed posts form the active supply. A walking route to a bed edge estimates usable reach. The estimate cannot predict every snag in a moving hose. |
+| Light and time | [Civil time and solar direction](../moppe/shared/daylight.hh), NHAL depth-tested data rasters | Calendar, foliage, direct-light study and reporting. A cell texture drapes over the same ground used for picking. |
+| Controls and capture | [Panel primitives](../moppe/render/panels.hh), [label layout](../moppe/render/label_layout.hh), font fitting, wheel input and [video](../moppe/shared/video.hh) | Plot tools, selection state and the library. One take can pass through several sessions. |
 
 The same separation matters in the game. [Forest recruitment](../moppe/game/forest_recruitment.hh)
 owns site suitability, competition, species and size. The global bake
@@ -143,10 +153,6 @@ changing batching or increasing the visible turf radius.
    operation with its data and tests. The shared [schedule](../garden/schedule.hh)
    already keeps bed access and hose estimates aligned across the UI
    and both paper sizes.
-4. **Build dependencies.** `garden-core` still links `moppe-engine`.
-   A useful smaller target would run the model, audit and export tests
-   without linking any SDL or GPU implementation. Move a dependency
-   when a second consumer needs it, keeping the interactive host thin.
 
 ## Check a change
 

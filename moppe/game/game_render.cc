@@ -4,10 +4,10 @@
 
 #include <moppe/environment.hh>
 #include <moppe/game/game.hh>
-#include <moppe/game/indoor_view.hh>
 #include <moppe/game/riga_fx.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/profile.hh>
+#include <moppe/shared/indoor_view.hh>
 
 #include <cstdio>
 #include <iomanip>

@@ -1,9 +1,9 @@
 #include <moppe/game/sauna_pack.hh>
 
-#include <moppe/game/figure.hh>
 #include <moppe/game/sauna_model.hh>
 #include <moppe/game/sauna_performance.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/shared/figure.hh>
 
 #include <algorithm>
 #include <array>

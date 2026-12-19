@@ -15,8 +15,6 @@
 // and a landing stage on the lake by the mill a place to fish from.
 
 #include <moppe/frame_workers.hh>
-#include <moppe/game/building_materials.hh>
-#include <moppe/game/game_clock.hh>
 #include <moppe/game/structure_shading.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/gfx/math.hh>
@@ -25,6 +23,9 @@
 #include <moppe/render/draw.hh>
 #include <moppe/render/forest_kinds.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/shared/building_materials.hh>
+#include <moppe/shared/game_clock.hh>
+#include <moppe/shared/place_ground.hh>
 #include <moppe/terrain/domain.hh>
 #include <moppe/terrain/fine_terrain_cache.hh>
 #include <moppe/terrain/roads.hh>
@@ -42,28 +43,6 @@
 #include <vector>
 
 namespace moppe::game {
-  // What the planner reads of the world.
-  struct PlaceGround {
-    // The ground's elevation at a point, roads and all.
-    terrain::ElevationField ground;
-    // The still water's surface over a point, the sea's where none
-    // stands there.
-    terrain::ElevationField water;
-    // Whether the water at a point is the sea's.
-    terrain::PlanField<bool> sea;
-    // How fast the water over a point runs, and which way.
-    terrain::PlanField<terrain::WaterVelocity> current;
-    // How much of a point the trees cover; may be empty.
-    terrain::PlanField<map::ForestCover> forest;
-    const terrain::RoadSurface* roads = nullptr;
-    terrain::SurfaceElevation sea_level {};
-    // The world's period (moppe/terrain/torus.hh); zero for none.
-    plan_extent_t period = plan_extent (0.0f * u::m, 0.0f * u::m);
-    // Structure fitting reads a single immutable triangle mesh. Other
-    // samplers leave this empty and always resample their sites.
-    std::shared_ptr<const terrain::FineTerrainSnapshot> refinement {};
-  };
-
   // The actual positions probed when fitting a static structure. Compare
   // only the terrain covering these samples across revisions of one world.
   class SiteFootprint {

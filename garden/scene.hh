@@ -6,7 +6,7 @@
 #include "turf.hh"
 #include "view.hh"
 
-#include <moppe/game/building_materials.hh>
+#include <moppe/shared/building_materials.hh>
 
 namespace moppe::garden {
   struct YardPart;

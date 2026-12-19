@@ -7,10 +7,10 @@
 #include <moppe/game/special_vehicles_render.hh>
 
 #include <moppe/game/mesh_primitives.hh>
-#include <moppe/game/model_mesh.hh>
 #include <moppe/game/nasa_shuttle_model.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/shared/model_mesh.hh>
 
 #include <algorithm>
 #include <array>

@@ -21,11 +21,11 @@
 #include <moppe/game/railway.hh>
 #include <moppe/game/riga_landscape.hh>
 #include <moppe/game/riga_sites.hh>
-#include <moppe/game/riga_walk.hh>
 #include <moppe/game/sauna_model.hh>
 #include <moppe/game/sauna_site.hh>
 #include <moppe/game/trailhead_base.hh>
 #include <moppe/game/world_ground.hh>
+#include <moppe/shared/riga_walk.hh>
 
 #include <cstdint>
 #include <functional>

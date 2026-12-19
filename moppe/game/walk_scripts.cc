@@ -2,14 +2,14 @@
 // deterministic input it drives the walker with.
 
 #include <moppe/environment.hh>
-#include <moppe/game/caddy_model.hh>
 #include <moppe/game/capture_scripts.hh>
-#include <moppe/game/fishing.hh>
 #include <moppe/game/riga_reel.hh>
-#include <moppe/game/riga_walk.hh>
 #include <moppe/game/staging_lane.hh>
 #include <moppe/game/world_places.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/shared/caddy_model.hh>
+#include <moppe/shared/fishing.hh>
+#include <moppe/shared/riga_walk.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 

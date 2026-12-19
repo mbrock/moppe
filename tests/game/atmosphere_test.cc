@@ -1,5 +1,5 @@
-#include <moppe/game/atmosphere.hh>
-#include <moppe/game/soundtrack.hh>
+#include <moppe/shared/atmosphere.hh>
+#include <moppe/shared/soundtrack.hh>
 #include <tests/test.hh>
 
 #include <algorithm>

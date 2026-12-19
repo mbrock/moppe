@@ -1,18 +1,18 @@
 #include <moppe/game/riga_landscape.hh>
 
 #include <moppe/game/frame_view.hh>
-#include <moppe/game/lawn.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/places.hh>
-#include <moppe/game/riga_model.hh>
 #include <moppe/game/riga_play.hh>
-#include <moppe/game/riga_walk.hh>
 #include <moppe/game/scene_lights.hh>
 #include <moppe/game/sprites.hh>
-#include <moppe/game/waterworks.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/render/surface_detail.hh>
 #include <moppe/render/tube.hh>
+#include <moppe/shared/lawn.hh>
+#include <moppe/shared/riga_model.hh>
+#include <moppe/shared/riga_walk.hh>
+#include <moppe/shared/waterworks.hh>
 
 #include <algorithm>
 #include <cmath>

@@ -1,7 +1,7 @@
 #ifndef MOPPE_GAME_BASKET_HH
 #define MOPPE_GAME_BASKET_HH
 
-#include <moppe/game/game_clock.hh>
+#include <moppe/shared/game_clock.hh>
 
 #include <array>
 #include <cstddef>

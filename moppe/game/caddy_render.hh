@@ -1,11 +1,11 @@
 #ifndef MOPPE_GAME_CADDY_RENDER_HH
 #define MOPPE_GAME_CADDY_RENDER_HH
 
-#include <moppe/game/cloth.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/jeep_render.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/shared/cloth.hh>
 
 namespace moppe::game {
   // The door, sill and rear jamb nearest the boarding driver.

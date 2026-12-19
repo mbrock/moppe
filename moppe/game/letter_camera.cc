@@ -1,8 +1,8 @@
 #include <moppe/environment.hh>
 #include <moppe/game/camp.hh>
-#include <moppe/game/fishing.hh>
 #include <moppe/game/game.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/shared/fishing.hh>
 
 #include <algorithm>
 #include <cmath>

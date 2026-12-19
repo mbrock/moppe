@@ -1,8 +1,8 @@
 #include <moppe/environment.hh>
 #include <moppe/game/frame_capture.hh>
 #include <moppe/game/opening.hh>
-#include <moppe/game/soundtrack.hh>
 #include <moppe/platform/platform.hh>
+#include <moppe/shared/soundtrack.hh>
 
 #include <algorithm>
 #include <array>

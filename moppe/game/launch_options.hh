@@ -2,10 +2,10 @@
 #define MOPPE_GAME_LAUNCH_OPTIONS_HH
 
 #include <moppe/game/graphics_settings.hh>
-#include <moppe/game/world.hh>
 #include <moppe/game/world_cache.hh>
 #include <moppe/mov/vehicle.hh>
 #include <moppe/platform/platform.hh>
+#include <moppe/shared/world.hh>
 #include <moppe/terrain/world_recipe.hh>
 
 #include <optional>

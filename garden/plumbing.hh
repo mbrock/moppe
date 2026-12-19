@@ -2,7 +2,7 @@
 
 #include "plan.hh"
 
-#include <moppe/game/action_list.hh>
+#include <moppe/shared/action_list.hh>
 
 namespace moppe::garden {
   // One vocabulary for the map, the walking study, the hands and paper.

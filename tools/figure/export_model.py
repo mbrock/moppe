@@ -425,7 +425,8 @@ def write_arrows(path, exported):
 def main():
     stem = sys.argv[sys.argv.index("--") + 1]
     model = stem.removesuffix("_model")
-    out_hh = os.path.join(ROOT, "moppe", "game", f"{stem}.hh")
+    folder = "shared" if stem in {"riga_model", "wayside_model", "farm_model", "caddy_model"} else "game"
+    out_hh = os.path.join(ROOT, "moppe", folder, f"{stem}.hh")
     out_dir = os.path.join(ROOT, "data", "models", model)
     blend = os.path.basename(bpy.data.filepath)
     graph = bpy.context.evaluated_depsgraph_get()
@@ -549,7 +550,7 @@ def main():
         f"#ifndef {guard}",
         f"#define {guard}",
         "",
-        "#include <moppe/game/model_mesh.hh>",
+        "#include <moppe/shared/model_mesh.hh>",
         "",
         f"namespace moppe::game::{stem} {{",
     ]

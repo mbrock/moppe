@@ -1,16 +1,16 @@
 #include <moppe/environment.hh>
 #include <moppe/game/bike_model.hh>
 #include <moppe/game/boarding.hh>
-#include <moppe/game/caddy_model.hh>
 #include <moppe/game/caddy_render.hh>
 #include <moppe/game/capture_scripts.hh>
-#include <moppe/game/figure.hh>
 #include <moppe/game/long_john_render.hh>
 #include <moppe/game/mountain_bike_render.hh>
 #include <moppe/game/player_render.hh>
 #include <moppe/game/vehicle_render.hh>
 #include <moppe/game/world_places.hh>
 #include <moppe/mov/box3d_vec.hh>
+#include <moppe/shared/caddy_model.hh>
+#include <moppe/shared/figure.hh>
 
 #include <tests/game/road_fixture.hh>
 #include <tests/recording_renderer.hh>

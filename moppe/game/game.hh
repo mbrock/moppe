@@ -10,7 +10,6 @@
 
 #include <moppe/frame_workers.hh>
 #include <moppe/game/air_mail.hh>
-#include <moppe/game/atmosphere.hh>
 #include <moppe/game/blob_shadow.hh>
 #include <moppe/game/boarding.hh>
 #include <moppe/game/boat_render.hh>
@@ -18,13 +17,11 @@
 #include <moppe/game/bridge_render.hh>
 #include <moppe/game/capture_scripts.hh>
 #include <moppe/game/companionship.hh>
-#include <moppe/game/cursor.hh>
 #include <moppe/game/customizer.hh>
 #include <moppe/game/demo_pilot.hh>
 #include <moppe/game/fingerposts.hh>
 #include <moppe/game/forest.hh>
 #include <moppe/game/frame_capture.hh>
-#include <moppe/game/garments.hh>
 #include <moppe/game/harvester_render.hh>
 #include <moppe/game/heads_up.hh>
 #include <moppe/game/input_frame_adapter.hh>
@@ -50,6 +47,10 @@
 #include <moppe/game/wildfire.hh>
 #include <moppe/game/world_loading.hh>
 #include <moppe/game/world_places.hh>
+#include <moppe/shared/atmosphere.hh>
+#include <moppe/shared/cursor.hh>
+#include <moppe/shared/garments.hh>
+#include <moppe/shared/local_route.hh>
 #include <moppe/terrain/fine_terrain_cache.hh>
 
 #include <atomic>

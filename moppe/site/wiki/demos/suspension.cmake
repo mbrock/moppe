@@ -10,4 +10,4 @@ target_sources(wiki PRIVATE
   ../../terrain/road_surface.cc
   ../../terrain/site_earthworks.cc
   ../../terrain/fine_terrain_cache.cc
-  ../../game/walker.cc)
+  ../../shared/walker.cc)

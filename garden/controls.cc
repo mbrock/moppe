@@ -20,7 +20,7 @@ namespace moppe::garden {
         (k == Key::W || k == Key::A || k == Key::S || k == Key::D))
       cancel ();
     if (m_wheel.open ()) {
-      using Arrow = game::ActionWheel::Arrow;
+      using Arrow = shared::ActionWheel::Arrow;
       if (k == Key::Escape)
         back ();
       else if (k == Key::I)

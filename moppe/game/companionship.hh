@@ -11,12 +11,12 @@
 #include <moppe/game/heli_bucket.hh>
 #include <moppe/game/ice_trail.hh>
 #include <moppe/game/mushrooms.hh>
-#include <moppe/game/outfit.hh>
 #include <moppe/game/rescue.hh>
 #include <moppe/game/sauna_peers.hh>
 #include <moppe/game/snow.hh>
 #include <moppe/game/water_cannon.hh>
 #include <moppe/mov/trunk_field.hh>
+#include <moppe/shared/outfit.hh>
 
 #include <array>
 #include <cstdint>

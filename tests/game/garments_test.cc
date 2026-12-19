@@ -1,7 +1,7 @@
-#include <moppe/game/customization.hh>
-#include <moppe/game/figure.hh>
-#include <moppe/game/figure_detail.hh>
-#include <moppe/game/garments.hh>
+#include <moppe/shared/customization.hh>
+#include <moppe/shared/figure.hh>
+#include <moppe/shared/figure_detail.hh>
+#include <moppe/shared/garments.hh>
 
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>

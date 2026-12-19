@@ -2,18 +2,18 @@
 
 #include <moppe/color.hh>
 #include <moppe/correct_math.hh>
-#include <moppe/game/building_materials.hh>
 #include <moppe/game/cairn.hh>
 #include <moppe/game/fingerposts.hh>
 #include <moppe/game/kiosk_map.hh>
 #include <moppe/game/mesh_primitives.hh>
-#include <moppe/game/random.hh>
 #include <moppe/game/sprites.hh>
-#include <moppe/game/tiled_texture.hh>
 #include <moppe/game/waterfall_surface.hh>
-#include <moppe/game/wayside_model.hh>
 #include <moppe/game/wildfire.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/shared/building_materials.hh>
+#include <moppe/shared/random.hh>
+#include <moppe/shared/tiled_texture.hh>
+#include <moppe/shared/wayside_model.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 

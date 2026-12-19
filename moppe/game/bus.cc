@@ -3,10 +3,10 @@
 
 #include <moppe/game/bus_model.hh>
 #include <moppe/game/game_session.hh>
-#include <moppe/game/model_mesh.hh>
 #include <moppe/game/place_names.hh>
 #include <moppe/game/places.hh>
 #include <moppe/gfx/mat4.hh>
+#include <moppe/shared/model_mesh.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/spatial/search.hh>
 #include <moppe/terrain/torus.hh>

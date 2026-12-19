@@ -50,7 +50,7 @@ filmed pass on each side.
 
 ## Gardener
 
-The [gardener](../moppe/game/gardener.cc) shares the hiker's joint frames.
+The [gardener](../moppe/shared/gardener.cc) shares the hiker's joint frames.
 Her mesh uses dual quaternion skinning with separate keys for either hand
 and the mouth. The dress spans the two thighs as a single panel. Watch the
 front hem as a knee rises and the cuffs when she reaches for the bars.
@@ -86,7 +86,7 @@ effort into the walker before the parked bike clears it. The walker's
 own response takes over from there. A blocked exit leaves the rider on
 the bike. A fresh spawn clears the effort.
 
-The [body simulation](../moppe/game/physiology.cc) runs once per physics
+The [body simulation](../moppe/shared/physiology.cc) runs once per physics
 step. The same breath, pulse and brace continue across a change of seat.
 The [game inputs](../moppe/game/game_session_body.cc) include the load on
 the rider, an approaching vehicle, cold, wetness, shelter and heat. A short

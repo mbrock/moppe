@@ -1,8 +1,8 @@
 #include <moppe/game/effects_render.hh>
 
-#include <moppe/game/avatar.hh>
 #include <moppe/game/ice_trail.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/shared/avatar.hh>
 
 #include <algorithm>
 #include <cmath>

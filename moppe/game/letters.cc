@@ -1,10 +1,10 @@
 #include <moppe/game/letters.hh>
 
 #include <moppe/game/directions.hh>
-#include <moppe/game/fishing.hh>
 #include <moppe/game/game_state.hh>
 #include <moppe/game/input_frame.hh>
 #include <moppe/runtime/process.hh>
+#include <moppe/shared/fishing.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>

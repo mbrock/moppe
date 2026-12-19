@@ -1,10 +1,10 @@
 #include <moppe/game/sauna_performance.hh>
 
-#include <moppe/game/avatar.hh>
 #include <moppe/game/sauna_ladder.hh>
 #include <moppe/game/sauna_model.hh>
 #include <moppe/game/sauna_room.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/shared/avatar.hh>
 
 #include <algorithm>
 #include <cmath>

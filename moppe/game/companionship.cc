@@ -4,13 +4,10 @@
 #include <moppe/game/bus.hh>
 #include <moppe/game/caddy_render.hh>
 #include <moppe/game/companionship.hh>
-#include <moppe/game/figure.hh>
 #include <moppe/game/fire_truck.hh>
-#include <moppe/game/fishing.hh>
 #include <moppe/game/fleet_render.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/game_session.hh>
-#include <moppe/game/garments.hh>
 #include <moppe/game/glider_render.hh>
 #include <moppe/game/harvester_render.hh>
 #include <moppe/game/hud.hh>
@@ -26,6 +23,9 @@
 #include <moppe/mov/boat.hh>
 #include <moppe/mov/car.hh>
 #include <moppe/runtime/decision.hh>
+#include <moppe/shared/figure.hh>
+#include <moppe/shared/fishing.hh>
+#include <moppe/shared/garments.hh>
 
 #include <algorithm>
 #include <iostream>

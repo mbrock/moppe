@@ -1,11 +1,11 @@
 #ifndef MOPPE_GAME_VEHICLE_RENDER_HH
 #define MOPPE_GAME_VEHICLE_RENDER_HH
 
-#include <moppe/game/cloth.hh>
 #include <moppe/game/frame_view.hh>
-#include <moppe/game/outfit.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/shared/cloth.hh>
+#include <moppe/shared/outfit.hh>
 
 #include <array>
 

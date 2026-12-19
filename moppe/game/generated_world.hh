@@ -3,8 +3,8 @@
 
 #include <moppe/game/cover_grid.hh>
 #include <moppe/game/forest_plan.hh>
-#include <moppe/game/world.hh>
 #include <moppe/map/surface.hh>
+#include <moppe/shared/world.hh>
 #include <moppe/terrain/flood.hh>
 #include <moppe/terrain/local_evolution.hh>
 #include <moppe/terrain/roads.hh>

@@ -26,7 +26,7 @@ side. If it’s crawling, you can send it down the next aisle. If it’s
 racing along, the same shove barely changes its direction. An ice skate
 gets its sideways shove by digging an edge into the ice.
 
-[The skate code](../moppe/game/walker.cc#L466-L515) allows 10.4 m/s² of
+[The skate code](../moppe/shared/walker.cc#L466-L515) allows 10.4 m/s² of
 sideways acceleration. Divide that by speed to get the fastest change
 of direction in radians per second. Double the speed and you get half
 the turn rate while covering twice the distance. At steady speed that

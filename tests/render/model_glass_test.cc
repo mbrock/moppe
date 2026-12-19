@@ -1,24 +1,20 @@
+#include <moppe/game/actor_models.hh>
 #include <moppe/game/bike_model.hh>
 #include <moppe/game/boat_model.hh>
 #include <moppe/game/bus_model.hh>
-#include <moppe/game/caddy_model.hh>
 #include <moppe/game/chick_model.hh>
 #include <moppe/game/cow_model.hh>
-#include <moppe/game/farm_model.hh>
-#include <moppe/game/figure.hh>
 #include <moppe/game/fire_truck_model.hh>
 #include <moppe/game/garbage_truck_model.hh>
 #include <moppe/game/glider_model.hh>
 #include <moppe/game/harvester_model.hh>
 #include <moppe/game/helicopter_model.hh>
 #include <moppe/game/hen_model.hh>
-#include <moppe/game/hiker_model.hh>
 #include <moppe/game/horse_model.hh>
 #include <moppe/game/ice_cream_truck_model.hh>
 #include <moppe/game/jeep_model.hh>
 #include <moppe/game/jet_ski_model.hh>
 #include <moppe/game/long_john_model.hh>
-#include <moppe/game/model_mesh.hh>
 #include <moppe/game/monster_truck_model.hh>
 #include <moppe/game/moose_model.hh>
 #include <moppe/game/mountain_bike_model.hh>
@@ -36,6 +32,11 @@
 #include <moppe/game/tractor_model.hh>
 #include <moppe/game/trailer_model.hh>
 #include <moppe/render/mesh_occlusion.hh>
+#include <moppe/shared/caddy_model.hh>
+#include <moppe/shared/farm_model.hh>
+#include <moppe/shared/figure.hh>
+#include <moppe/shared/hiker_model.hh>
+#include <moppe/shared/model_mesh.hh>
 
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>
@@ -384,7 +385,7 @@ MOPPE_TEST (every_exported_model_loads_from_its_compressed_arrow_bundles) {
   // Request in a different order than the worker and compare the
   // consumed stock geometry with a fresh recording, then repaint it.
   game::model_mesh::clear_cache ();
-  game::model_mesh::preload_actors ();
+  game::model_mesh::preload_actors (game::model_mesh::actor_models);
   for (const game::model_mesh::Mesh* mesh : samples)
     check_packing (*mesh);
   game::model_mesh::PaintStyle style;

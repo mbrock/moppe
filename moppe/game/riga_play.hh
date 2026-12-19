@@ -1,10 +1,11 @@
 #pragma once
 
 #include <moppe/game/camp_state.hh>
-#include <moppe/game/irrigation.hh>
 #include <moppe/game/sauna.hh>
-#include <moppe/game/site_frame.hh>
-#include <moppe/game/yard.hh>
+#include <moppe/shared/atmosphere.hh>
+#include <moppe/shared/irrigation.hh>
+#include <moppe/shared/site_frame.hh>
+#include <moppe/shared/yard.hh>
 
 #include <array>
 #include <cstdint>
@@ -96,7 +97,6 @@ namespace moppe::game {
     inline const auto counter = displacement (Vec3 (.385f, 1.264f, 2.144f));
     inline const auto hearth = displacement (Vec3 (0, .525f, 0));
     inline const auto cushion = displacement (Vec3 (0, .45f, 0));
-    inline constexpr seconds_t beat = .5f * u::s;
 
     HammockSite hammock (const RigaFrame& posts, bool kalna);
     inline constexpr auto tomato_half_width = .585f * u::m;

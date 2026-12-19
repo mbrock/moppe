@@ -6,7 +6,6 @@
 #include <moppe/game/bus.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/companion.hh>
-#include <moppe/game/fishing.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/harvester_render.hh>
 #include <moppe/game/input_frame.hh>
@@ -14,6 +13,7 @@
 #include <moppe/game/sling.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/game/world_ground.hh>
+#include <moppe/shared/fishing.hh>
 
 #include <algorithm>
 #include <array>

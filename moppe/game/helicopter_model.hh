@@ -4,7 +4,7 @@
 #ifndef MOPPE_GAME_HELICOPTER_MODEL_HH
 #define MOPPE_GAME_HELICOPTER_MODEL_HH
 
-#include <moppe/game/model_mesh.hh>
+#include <moppe/shared/model_mesh.hh>
 
 namespace moppe::game::helicopter_model {
   inline constexpr unsigned body_slots[] { 2, 5 };

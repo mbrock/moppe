@@ -1,11 +1,10 @@
 #include "digger.hh"
 #include "person.hh"
 
-#include <moppe/game/atmosphere.hh>
-#include <moppe/game/boarding.hh>
-#include <moppe/game/sand_digger.hh>
-#include <moppe/game/walker_render.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/shared/atmosphere.hh>
+#include <moppe/shared/boarding_pose.hh>
+#include <moppe/shared/sand_digger.hh>
 
 #include <algorithm>
 #include <cmath>

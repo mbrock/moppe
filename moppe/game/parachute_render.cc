@@ -1,8 +1,8 @@
 #include <moppe/game/parachute_render.hh>
 
-#include <moppe/game/avatar.hh>
-#include <moppe/game/figure.hh>
 #include <moppe/gfx/mat4.hh>
+#include <moppe/shared/avatar.hh>
+#include <moppe/shared/figure.hh>
 
 #include <algorithm>
 #include <cmath>

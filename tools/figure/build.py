@@ -16,7 +16,7 @@ tools/figure/export.py evaluates the modifiers when it exports.
 
 Parts are authored in the game's frame (x right, y up, z forward, metres,
 feet on y = 0) and converted to Blender's (z up, facing -y) on the way in.
-The armature's joints sit where game/avatar.cc puts them at rest, with the
+The armature's joints sit where shared/avatar.cc puts them at rest, with the
 lengths of avatar_size, so the game's pose solver drives the rig directly.
 Each bone's local Z (its roll) points along the reference the game uses to
 orient that bone: forward for the trunk, head, and feet, the body's right
@@ -104,7 +104,7 @@ SEGMENTS = {name: (head, tail) for name, _, head, tail, _ in BONES}
 
 # Palette, display-referred like the game's DisplayColor. Materials store
 # the linear equivalent. Keep the colour slots used by the wardrobe in
-# game/figure.cc and game/customization.cc.
+# shared/figure.cc and shared/customization.cc.
 PALETTE = {
     "jacket": (0.50, 0.62, 0.78),
     "jacket_dark": (0.40, 0.51, 0.67),

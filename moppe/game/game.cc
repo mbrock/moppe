@@ -3,11 +3,11 @@
 
 #include <moppe/environment.hh>
 #include <moppe/game/game.hh>
-#include <moppe/game/model_mesh.hh>
 #include <moppe/game/sand_controls.hh>
 #include <moppe/game/traffic.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/profile.hh>
+#include <moppe/shared/model_mesh.hh>
 
 #include <chrono>
 #include <cstdlib>
@@ -873,10 +873,6 @@ namespace moppe {
       case WheelAction::ladle:
       case WheelAction::resume:
       case WheelAction::controls:
-      case WheelAction::sprout:
-      case WheelAction::spade:
-      case WheelAction::tree:
-      case WheelAction::drop:
       case WheelAction::back:
         break;
       case WheelAction::quit:

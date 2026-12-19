@@ -2,8 +2,8 @@
 // and speed-based FOV widening for GameSession.
 
 #include <moppe/game/game_session_internal.hh>
-#include <moppe/game/indoor_view.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/shared/indoor_view.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -369,7 +369,7 @@ namespace moppe::game {
         // a house, or let a scouting drag put the pivot behind a wall.
         const bool indoors =
           walking &&
-          std::ranges::any_of (m_rooms, [&] (const ChaseCamera::Room& room) {
+          std::ranges::any_of (m_rooms, [&] (const IndoorRoom& room) {
             return indoor::contains (room, m_room_period, body) ||
                    indoor::contains (room, m_room_period, shot.pivot);
           });
@@ -507,7 +507,7 @@ namespace moppe::game {
       return;
     const plan_position_t pivot = plan (rig.pivot);
     const plan_extent_t period = m_room_period;
-    for (ChaseCamera::Room room : m_rooms) {
+    for (IndoorRoom room : m_rooms) {
       if (room.cutaway && orbit)
         continue;
       const meters_t sx = terrain::whole_periods (

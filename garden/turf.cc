@@ -1,6 +1,6 @@
 #include "turf.hh"
 
-#include <moppe/game/lawn.hh>
+#include <moppe/shared/lawn.hh>
 
 #include <algorithm>
 #include <cmath>

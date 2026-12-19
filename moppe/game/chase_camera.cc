@@ -384,7 +384,7 @@ namespace moppe {
       m_view = boom * scalar_value (m_boom / span);
     }
 
-    void ChaseCamera::confine (const Room& room) {
+    void ChaseCamera::confine (const IndoorRoom& room) {
       const direction_t z = unit_direction (
         cross (direction_value (room.x), Vec3 (0.0f, 1.0f, 0.0f)));
       const auto room_axes = [&] (displacement_t d) {

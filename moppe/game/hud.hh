@@ -7,7 +7,6 @@
 #include <moppe/game/companion.hh>
 #include <moppe/game/doing.hh>
 #include <moppe/game/field_guide.hh>
-#include <moppe/game/game_clock.hh>
 #include <moppe/game/map_vectors.hh>
 #include <moppe/game/mushrooms.hh>
 #include <moppe/game/place_kind.hh>
@@ -17,6 +16,7 @@
 #include <moppe/render/draw.hh>
 #include <moppe/render/screen.hh>
 #include <moppe/render/text.hh>
+#include <moppe/shared/game_clock.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -358,8 +358,6 @@ namespace moppe {
       // is up.  A missing font leaves the overlay blank rather than
       // stopping the game.
       void load (render::Renderer& renderer);
-      // The action dial uses the same face and Slug atlas in every host.
-      void load_graphics (render::Renderer& renderer);
       void align_to (render::DisplayScale density) {
         if (m_font)
           m_font->align_to (density);

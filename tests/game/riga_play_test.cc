@@ -1,21 +1,22 @@
 #include <moppe/game/affordances.hh>
-#include <moppe/game/atmosphere.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/irrigation_play.hh>
 #include <moppe/game/mushrooms.hh>
 #include <moppe/game/rest_visits.hh>
 #include <moppe/game/riga_fx.hh>
-#include <moppe/game/riga_model.hh>
 #include <moppe/game/riga_play.hh>
 #include <moppe/game/riga_reel.hh>
-#include <moppe/game/riga_sites.hh>
-#include <moppe/game/riga_walk.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/game/way_back.hh>
+#include <moppe/game/yard.hh>
 #include <moppe/game/yard_view.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/mov/ground_contact.hh>
+#include <moppe/shared/atmosphere.hh>
+#include <moppe/shared/riga_model.hh>
+#include <moppe/shared/riga_sites.hh>
+#include <moppe/shared/riga_walk.hh>
 
 #include <tests/game/road_fixture.hh>
 #include <tests/test.hh>
@@ -590,7 +591,7 @@ namespace moppe::test {
     const auto& k = *v.sites.kalna;
     const auto box = yard::room (k, yard::store);
     const auto period = v.places.period;
-    std::vector<ChaseCamera::Room> rooms;
+    std::vector<IndoorRoom> rooms;
     add_riga_rooms (v.sites, rooms);
     session.set_rooms (std::move (rooms), period);
     v.play.yard.doors[yard::store] = { true, 1.f * proportion[one] };

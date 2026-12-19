@@ -2,8 +2,8 @@
 #define MOPPE_GAME_FIELD_GUIDE_HH
 
 #include <moppe/game/basket.hh>
-#include <moppe/game/fishing_state.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/shared/fishing_state.hh>
 
 namespace moppe::render {
   class Renderer;

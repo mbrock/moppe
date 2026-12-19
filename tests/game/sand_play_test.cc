@@ -1,7 +1,7 @@
 #include <moppe/game/frame_view.hh>
-#include <moppe/game/riga_sites.hh>
-#include <moppe/game/sand_play_detail.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/shared/riga_sites.hh>
+#include <moppe/shared/sand_play_detail.hh>
 
 #include <tests/test.hh>
 

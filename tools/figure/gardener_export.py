@@ -36,7 +36,7 @@ def write_header(path, ranges, palette, surfaces):
         "#ifndef MOPPE_GAME_GARDENER_MODEL_HH",
         "#define MOPPE_GAME_GARDENER_MODEL_HH",
         "",
-        "#include <moppe/game/hiker_model.hh>",
+        "#include <moppe/shared/hiker_model.hh>",
         "",
         "namespace moppe::game::gardener_model {",
         "  inline constexpr auto rest_frames = hiker_model::rest_frames;",
@@ -194,7 +194,7 @@ def export(root):
                         "Sheen Weight", "Emission Strength")]
     unlit = np.zeros(len(palette), dtype=np.uint8)
     write("paints", moppe_export.paints(colour, unlit, *bsdf))
-    write_header(root/"moppe/game/gardener_model.hh",
+    write_header(root/"moppe/shared/gardener_model.hh",
                  ranges, palette, surfaces)
 
 

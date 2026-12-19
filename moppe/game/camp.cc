@@ -1,14 +1,15 @@
 #include <moppe/game/camp.hh>
 
-#include <moppe/game/figure.hh>
-#include <moppe/game/fishing.hh>
 #include <moppe/game/hens.hh>
+#include <moppe/game/input_frame.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/game/walker_render.hh>
 #include <moppe/game/wildfire.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/mov/ground_contact.hh>
 #include <moppe/render/tube.hh>
+#include <moppe/shared/figure.hh>
+#include <moppe/shared/fishing.hh>
 #include <moppe/spatial/finite.hh>
 
 #include <algorithm>

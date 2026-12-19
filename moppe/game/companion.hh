@@ -11,11 +11,11 @@
 // travel.
 
 #include <moppe/game/camp_state.hh>
-#include <moppe/game/customization.hh>
 #include <moppe/game/frame_view.hh>
-#include <moppe/game/game_clock.hh>
 #include <moppe/game/vehicle_equip.hh>
 #include <moppe/game/wildfire_sync.hh>
+#include <moppe/shared/customization.hh>
+#include <moppe/shared/game_clock.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <array>

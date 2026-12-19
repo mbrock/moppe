@@ -13,13 +13,13 @@
 // hiker stands; it lights what is around it (the renderer's lamp).
 
 #include <moppe/color.hh>
-#include <moppe/game/avatar.hh>
 #include <moppe/game/camp_state.hh>
 #include <moppe/game/mushrooms.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/shared/avatar.hh>
 #include <moppe/terrain/domain.hh>
 
 #include <array>

@@ -5,9 +5,9 @@
 #include <moppe/game/doing.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/interaction.hh>
-#include <moppe/game/local_route.hh>
 #include <moppe/game/trail_drive.hh>
 #include <moppe/platform/platform.hh>
+#include <moppe/shared/local_route.hh>
 
 #include <cstddef>
 #include <optional>

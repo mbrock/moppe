@@ -6,9 +6,9 @@
 #ifndef MOPPE_GAME_SKY_CLOCK_HH
 #define MOPPE_GAME_SKY_CLOCK_HH
 
-#include <moppe/game/daylight.hh>
 #include <moppe/game/game_state.hh>
 #include <moppe/game/weather.hh>
+#include <moppe/shared/daylight.hh>
 
 #include <cstdint>
 #include <optional>

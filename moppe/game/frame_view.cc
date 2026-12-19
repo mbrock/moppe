@@ -1,10 +1,10 @@
 #include <moppe/game/frame_view.hh>
 
 #include <moppe/game/camp.hh>
-#include <moppe/game/fishing.hh>
 #include <moppe/game/lunar_realm.hh>
 #include <moppe/game/weather.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/shared/fishing.hh>
 
 #include <algorithm>
 #include <cmath>

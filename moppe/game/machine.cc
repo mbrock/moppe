@@ -990,7 +990,7 @@ namespace moppe::game {
     static const Kinds kinds;
     static constexpr const MachineKind* by_machine[] = {
 #define MOPPE_MACHINE(name, ...) &kinds.name,
-#include <moppe/game/machines.inc>
+#include <moppe/shared/machines.inc>
 #undef MOPPE_MACHINE
     };
     return *by_machine[static_cast<int> (machine)];

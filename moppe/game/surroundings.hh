@@ -11,16 +11,16 @@
 #include <moppe/game/animals.hh>
 #include <moppe/game/camp_state.hh>
 #include <moppe/game/companion.hh>
-#include <moppe/game/fishing_state.hh>
-#include <moppe/game/game_clock.hh>
 #include <moppe/game/hens.hh>
 #include <moppe/game/input_frame.hh>
 #include <moppe/game/mushrooms.hh>
 #include <moppe/game/places.hh>
 #include <moppe/game/trailhead_base.hh>
-#include <moppe/game/world.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/mov/trunk_field.hh>
+#include <moppe/shared/fishing_state.hh>
+#include <moppe/shared/game_clock.hh>
+#include <moppe/shared/world.hh>
 #include <moppe/terrain/water_view.hh>
 
 #include <cstdint>

@@ -1,7 +1,7 @@
-#include <moppe/game/avatar.hh>
 #include <moppe/game/sauna_ladder.hh>
 #include <moppe/game/sauna_performance.hh>
 #include <moppe/game/sauna_site.hh>
+#include <moppe/shared/avatar.hh>
 #include <tests/test.hh>
 
 using namespace moppe;

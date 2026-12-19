@@ -1,9 +1,9 @@
 #include <moppe/game/bastu_model.hh>
-#include <moppe/game/local_route.hh>
 #include <moppe/game/places.hh>
 #include <moppe/game/sauna_model.hh>
 #include <moppe/game/sauna_site.hh>
 #include <moppe/mov/trunk_field.hh>
+#include <moppe/shared/local_route.hh>
 
 #include <algorithm>
 #include <array>

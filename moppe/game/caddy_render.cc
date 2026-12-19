@@ -1,9 +1,9 @@
 #include <moppe/game/boarding.hh>
-#include <moppe/game/caddy_model.hh>
 #include <moppe/game/caddy_render.hh>
-#include <moppe/game/model_mesh.hh>
 #include <moppe/game/sling.hh>
 #include <moppe/gfx/mat4.hh>
+#include <moppe/shared/caddy_model.hh>
+#include <moppe/shared/model_mesh.hh>
 
 #include <algorithm>
 #include <cmath>

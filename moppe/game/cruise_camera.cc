@@ -1,8 +1,8 @@
 #include <moppe/game/cruise_camera.hh>
 #include <moppe/game/trail_drive.hh>
-#include <moppe/game/walker.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/runtime/decision.hh>
+#include <moppe/shared/walker.hh>
 
 #include <algorithm>
 #include <array>

@@ -9,18 +9,18 @@
 
 #include <moppe/game/blob_shadow.hh>
 #include <moppe/game/camp.hh>
-#include <moppe/game/customization.hh>
 #include <moppe/game/fire_hose.hh>
 #include <moppe/game/fleet_render.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/heli_bucket.hh>
 #include <moppe/game/mushrooms.hh>
-#include <moppe/game/outfit.hh>
 #include <moppe/game/vehicle_equip.hh>
 #include <moppe/game/water_cannon.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/shared/customization.hh>
+#include <moppe/shared/outfit.hh>
 
 #include <cstdint>
 #include <optional>

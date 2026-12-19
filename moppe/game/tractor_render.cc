@@ -1,10 +1,10 @@
-#include <moppe/game/avatar.hh>
-#include <moppe/game/figure.hh>
-#include <moppe/game/model_mesh.hh>
 #include <moppe/game/tractor_model.hh>
 #include <moppe/game/tractor_render.hh>
 #include <moppe/game/trailer_model.hh>
 #include <moppe/gfx/mat4.hh>
+#include <moppe/shared/avatar.hh>
+#include <moppe/shared/figure.hh>
+#include <moppe/shared/model_mesh.hh>
 
 #include <cmath>
 

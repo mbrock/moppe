@@ -1,11 +1,11 @@
-#include <moppe/game/avatar.hh>
 #include <moppe/game/boarding.hh>
-#include <moppe/game/figure.hh>
-#include <moppe/game/model_mesh.hh>
 #include <moppe/game/mountain_bike_model.hh>
 #include <moppe/game/mountain_bike_render.hh>
 #include <moppe/game/vehicle_render.hh>
 #include <moppe/gfx/mat4.hh>
+#include <moppe/shared/avatar.hh>
+#include <moppe/shared/figure.hh>
+#include <moppe/shared/model_mesh.hh>
 
 #include <algorithm>
 #include <cmath>

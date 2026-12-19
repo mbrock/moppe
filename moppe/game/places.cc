@@ -2,16 +2,16 @@
 
 #include <moppe/game/cairn.hh>
 #include <moppe/game/camp.hh>
-#include <moppe/game/farm_model.hh>
 #include <moppe/game/mesh_primitives.hh>
-#include <moppe/game/model_mesh.hh>
 #include <moppe/game/place_kind.hh>
 #include <moppe/game/structure_shading.hh>
-#include <moppe/game/tiled_texture.hh>
 #include <moppe/game/wildfire.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/platform/platform.hh>
+#include <moppe/shared/farm_model.hh>
+#include <moppe/shared/model_mesh.hh>
+#include <moppe/shared/tiled_texture.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 

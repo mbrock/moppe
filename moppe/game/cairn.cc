@@ -1,6 +1,6 @@
 #include <moppe/game/cairn.hh>
 
-#include <moppe/game/model_mesh.hh>
+#include <moppe/shared/model_mesh.hh>
 #include <moppe/terrain/domain.hh>
 
 #include <algorithm>

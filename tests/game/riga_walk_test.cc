@@ -1,6 +1,6 @@
 #include <moppe/game/places.hh>
-#include <moppe/game/riga_walk.hh>
 #include <moppe/mov/character.hh>
+#include <moppe/shared/riga_walk.hh>
 
 #include <tests/test.hh>
 

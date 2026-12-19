@@ -42,7 +42,7 @@ add_library(garden-core STATIC EXCLUDE_FROM_ALL
   garden/view.cc
   garden/yard.cc)
 moppe_configure_code_target(garden-core PUBLIC)
-target_link_libraries(garden-core PUBLIC moppe-engine)
+target_link_libraries(garden-core PUBLIC moppe-yard)
 set_target_properties(garden-core PROPERTIES UNITY_BUILD OFF)
 add_executable(moppe-garden EXCLUDE_FROM_ALL
   moppe/platform/sdl/picture.cc moppe/platform/sdl/local_file.cc

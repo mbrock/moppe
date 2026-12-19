@@ -1,12 +1,12 @@
-#include <moppe/game/avatar.hh>
 #include <moppe/game/blob_shadow.hh>
 #include <moppe/game/effects_render.hh>
 #include <moppe/game/frame_view.hh>
-#include <moppe/game/walker.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_contact.hh>
 #include <moppe/mov/trunk_field.hh>
+#include <moppe/shared/avatar.hh>
+#include <moppe/shared/walker.hh>
 #include <moppe/terrain/fine_terrain_cache.hh>
 
 #include <tests/test.hh>

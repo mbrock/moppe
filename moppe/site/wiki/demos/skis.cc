@@ -1,5 +1,5 @@
-#include <moppe/game/walker.hh>
 #include <moppe/mov/box3d_vec.hh>
+#include <moppe/shared/walker.hh>
 #include <moppe/site/wiki/simulation.hh>
 
 namespace moppe::site {

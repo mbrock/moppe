@@ -1,6 +1,6 @@
 #include <moppe/game/map_sheet.hh>
 
-#include <moppe/game/map_clipping.hh>
+#include <moppe/shared/map_clipping.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>

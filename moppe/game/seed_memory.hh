@@ -1,7 +1,7 @@
 #ifndef MOPPE_GAME_SEED_MEMORY_HH
 #define MOPPE_GAME_SEED_MEMORY_HH
 
-#include <moppe/game/world.hh>
+#include <moppe/shared/world.hh>
 #include <moppe/terrain/world_recipe.hh>
 
 namespace moppe::game {

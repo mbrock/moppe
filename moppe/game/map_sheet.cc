@@ -1,10 +1,10 @@
 #include <moppe/game/directions.hh>
-#include <moppe/game/map_grid.hh>
 #include <moppe/game/map_sheet.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/render/label_layout.hh>
 #include <moppe/render/panels.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/shared/map_grid.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 #include <moppe/utf8.hh>

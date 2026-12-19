@@ -11,10 +11,10 @@
 // the one timetable, evenly apart, so that one comes by every few
 // minutes. They drive on the right.
 
-#include <moppe/game/game_clock.hh>
 #include <moppe/game/rescue.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/gfx/math.hh>
+#include <moppe/shared/game_clock.hh>
 #include <moppe/terrain/roads.hh>
 #include <moppe/terrain/torus.hh>
 

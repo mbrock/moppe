@@ -1,13 +1,13 @@
 #include <moppe/game/animal_render.hh>
 #include <moppe/game/cow_model.hh>
 #include <moppe/game/horse_model.hh>
-#include <moppe/game/model_mesh.hh>
 #include <moppe/game/moose_model.hh>
 #include <moppe/game/pig_model.hh>
 #include <moppe/game/reindeer_model.hh>
 #include <moppe/game/roe_deer_model.hh>
 #include <moppe/game/sheep_model.hh>
 #include <moppe/gfx/mat4.hh>
+#include <moppe/shared/model_mesh.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <array>

@@ -1,5 +1,5 @@
 #include <moppe/game/field_guide.hh>
-#include <moppe/game/fishing.hh>
+#include <moppe/shared/fishing.hh>
 
 #include <cmath>
 

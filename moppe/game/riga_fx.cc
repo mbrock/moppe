@@ -3,10 +3,8 @@
 #include <moppe/game/camp.hh>
 #include <moppe/game/companion.hh>
 #include <moppe/game/frame_view.hh>
-#include <moppe/game/model_mesh.hh>
 #include <moppe/game/player_render.hh>
 #include <moppe/game/riga_play.hh>
-#include <moppe/game/riga_sites.hh>
 #include <moppe/game/sauna_performance.hh>
 #include <moppe/game/scene_lights.hh>
 #include <moppe/game/sprites.hh>
@@ -14,6 +12,8 @@
 #include <moppe/game/wildfire.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/render/tube.hh>
+#include <moppe/shared/model_mesh.hh>
+#include <moppe/shared/riga_sites.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>

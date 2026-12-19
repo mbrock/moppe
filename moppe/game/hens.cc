@@ -2,8 +2,8 @@
 
 #include <moppe/game/chick_model.hh>
 #include <moppe/game/hen_model.hh>
-#include <moppe/game/model_mesh.hh>
 #include <moppe/game/rooster_model.hh>
+#include <moppe/shared/model_mesh.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>

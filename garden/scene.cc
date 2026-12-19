@@ -10,14 +10,13 @@
 #include "structures.hh"
 #include "yard.hh"
 
-#include <moppe/game/customization.hh>
-#include <moppe/game/figure.hh>
-#include <moppe/game/lawn.hh>
-#include <moppe/game/model_mesh.hh>
-#include <moppe/game/walker_render.hh>
 #include <moppe/render/shared_texture.hh>
 #include <moppe/render/surface_detail.hh>
 #include <moppe/render/tube.hh>
+#include <moppe/shared/customization.hh>
+#include <moppe/shared/figure.hh>
+#include <moppe/shared/lawn.hh>
+#include <moppe/shared/model_mesh.hh>
 
 #include <cmath>
 #include <map>
@@ -798,15 +797,10 @@ namespace moppe::garden {
             (eye - frame.eye).magnitude () > .61f * u::m) {
           m_actor.clear ();
           const game::figure::ScopedStream stream (r, 0, view.elapsed);
-          game::render_walker (m_actor,
-                               actor,
-                               view.elapsed,
-                               {},
-                               game::Outfit::blue_jacket,
-                               {},
-                               nullptr,
-                               {},
-                               &body);
+          m_actor.push ();
+          m_actor.translate (actor.position);
+          game::figure::draw (m_actor, body, game::Outfit::blue_jacket);
+          m_actor.pop ();
           if (!m_actor.empty ())
             r.draw_list (m_actor);
         }

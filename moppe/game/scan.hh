@@ -6,7 +6,6 @@
 // answer for just the object that the scan exposed.
 
 #include <moppe/game/camp.hh>
-#include <moppe/game/game_clock.hh>
 #include <moppe/game/hud.hh>
 #include <moppe/game/interaction.hh>
 #include <moppe/game/mushrooms.hh>
@@ -14,6 +13,7 @@
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/text.hh>
+#include <moppe/shared/game_clock.hh>
 
 #include <optional>
 #include <span>

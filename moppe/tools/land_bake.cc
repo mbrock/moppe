@@ -6,9 +6,9 @@
 // tools/bake-land and tools/publish-land drive it.
 
 #include <moppe/game/land.hh>
-#include <moppe/game/world.hh>
 #include <moppe/game/world_cache.hh>
 #include <moppe/map/surface.hh>
+#include <moppe/shared/world.hh>
 #include <moppe/terrain/world_recipe.hh>
 
 #include <chrono>

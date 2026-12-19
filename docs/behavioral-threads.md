@@ -55,7 +55,7 @@ reduces to a priority list.
 
 | Use | Why, and the clearest next step |
 | --- | --- |
-| [Walker](../moppe/game/walker.cc) locomotion | `water` posts a stroke and forbids dry strides. `winter` forbids runners yet leaves the same jump in boots eligible. Three independent requirements, shared with Flight. **Next:** The facts carry continuous depth, so the cached election runs every step (measured below). Feed it the thresholds the rules read. |
+| [Walker](../moppe/shared/walker.cc) locomotion | `water` posts a stroke and forbids dry strides. `winter` forbids runners yet leaves the same jump in boots eligible. Three independent requirements, shared with Flight. **Next:** The facts carry continuous depth, so the cached election runs every step (measured below). Feed it the thresholds the rules read. |
 | [Passenger](../moppe/game/companionship.cc) `RideRules` | Five rules with different shapes: a rider vetoes boarding, a lost seat vetoes following and posts a notice, the mount key vetoes everything except leaving. Facts are booleans, so the cache holds. **Next:** None. `resolve_seats` stays a calculation, which is right. |
 | [Cruise camera](../moppe/game/cruise_camera.cc) | The one `Decision` with history. `compose` holds a shot, then vetoes side views while it rests. `admire` remembers which side it last won. The driver's input always wins. **Next:** None as an election. It does not decide who owns the camera. |
 

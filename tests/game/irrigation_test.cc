@@ -1,10 +1,10 @@
-#include <moppe/game/atmosphere.hh>
-#include <moppe/game/avatar.hh>
 #include <moppe/game/hud.hh>
-#include <moppe/game/irrigation_audio.hh>
-#include <moppe/game/irrigation_detail.hh>
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/shared/atmosphere.hh>
+#include <moppe/shared/avatar.hh>
+#include <moppe/shared/irrigation_audio.hh>
+#include <moppe/shared/irrigation_detail.hh>
 #include <moppe/spatial/geometry.hh>
 
 #include <tests/recording_renderer.hh>

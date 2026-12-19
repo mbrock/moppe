@@ -21,17 +21,17 @@ set(MOPPE_FORMATION_SOURCES
 set(MOPPE_HIKER_SOURCES
   moppe/mov/character.cc
   moppe/mov/trunk_field.cc
-  moppe/game/walker.cc
-  moppe/game/physiology.cc
-  moppe/game/avatar.cc
-  moppe/game/cloth.cc
-  moppe/game/garments.cc
-  moppe/game/customization.cc
-  moppe/game/figure.cc
-  moppe/game/gardener.cc
-  moppe/game/figure_detail.cc
-  moppe/game/frame_view_walker.cc
-  moppe/game/fishing.cc
+  moppe/shared/walker.cc
+  moppe/shared/physiology.cc
+  moppe/shared/avatar.cc
+  moppe/shared/cloth.cc
+  moppe/shared/garments.cc
+  moppe/shared/customization.cc
+  moppe/shared/figure.cc
+  moppe/shared/gardener.cc
+  moppe/shared/figure_detail.cc
+  moppe/shared/frame_view_walker.cc
+  moppe/shared/fishing.cc
 )
 
 set(MOPPE_RENDER_SOURCES
@@ -77,7 +77,6 @@ set(MOPPE_WORLD_SOURCES
   moppe/game/forest_recruitment.cc
   moppe/game/relief_map.cc
   moppe/terrain/fine_terrain_cache.cc
-  moppe/file_output.cc
 )
 
 set(MOPPE_SIMULATION_SOURCES
@@ -118,9 +117,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/graphics_settings.cc
   moppe/game/launch_options.cc
   moppe/game/frame_view.cc
-  moppe/game/daylight.cc
   moppe/game/weather.cc
-  moppe/gfx/tga.cc
   moppe/game/surface_presentation.cc
   moppe/game/water_presentation.cc
   moppe/game/shore_surf.cc
@@ -129,8 +126,6 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/cinematic_flight.cc
   moppe/game/opening.cc
   moppe/game/cairn.cc
-  moppe/game/building_materials.cc
-  moppe/game/building_render.cc
   moppe/game/convivial_places.cc
   moppe/game/kiosk_map.cc
   moppe/game/places.cc
@@ -139,7 +134,6 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/bus.cc
   moppe/game/bus_render.cc
   moppe/game/walker_render.cc
-  moppe/game/model_mesh.cc
   moppe/game/animal_render.cc
   moppe/game/hens.cc
   moppe/game/blob_shadow.cc
@@ -189,7 +183,6 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/vehicle_render.cc
   moppe/game/scene_lights.cc
   moppe/game/customizer.cc
-  moppe/game/cursor.cc
   moppe/game/ground_marks.cc
   moppe/game/hud.cc
   moppe/game/action_wheel.cc
@@ -219,7 +212,6 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/companion_wire.cc
   moppe/game/companion_link.cc
   moppe/game/companion_transport.cc
-  moppe/game/video.cc
   moppe/game/world_audit.cc
   moppe/game/station_render.cc
   moppe/game/railway.cc
@@ -244,7 +236,6 @@ if(APPLE)
 endif()
 
 set(MOPPE_ENGINE_SOURCES
-  atelier/tree.cc
   moppe/game/world_places.cc
   ${MOPPE_SIMULATION_SOURCES}
   ${MOPPE_SCENE_SOURCES}
@@ -269,24 +260,11 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/sauna_peers.cc
   moppe/game/sauna_stove.cc
   moppe/game/riga_sites.cc
-  moppe/game/site_frame.cc
-  moppe/game/riga_walk.cc
   moppe/game/riga_landscape.cc
   moppe/game/riga_play.cc
   moppe/game/yard.cc
   moppe/game/riga_fx.cc
-  moppe/game/sand_play.cc
-  moppe/game/sand_play_draw.cc
-  moppe/game/sand_digger.cc
-  moppe/game/sand_digger_draw.cc
-  moppe/game/atmosphere.cc
-  moppe/game/waterworks.cc
-  moppe/game/irrigation.cc
-  moppe/game/irrigation_draw.cc
   moppe/game/irrigation_play.cc
-  moppe/game/lawn.cc
-  moppe/game/tiled_texture.cc
-  moppe/game/map_projection.cc
 )
 
 set(MOPPE_APPLICATION_SOURCES
@@ -373,7 +351,7 @@ endif()
 set_source_files_properties(moppe/game/interaction.cc moppe/game/letters.cc
   moppe/game/game.cc moppe/game/game_step.cc moppe/game/point/point_play.cc
   moppe/game/trip_planner.cc moppe/game/companionship.cc
-  moppe/game/walker.cc moppe/game/play_director.cc moppe/game/cruise_camera.cc
+  moppe/shared/walker.cc moppe/game/play_director.cc moppe/game/cruise_camera.cc
   moppe/game/adventure_camera.cc moppe/game/world_loading.cc
   moppe/game/notebook.cc moppe/game/world_survey.cc moppe/game/game_world.cc
   moppe/game/loading/arrival.cc moppe/game/loading/staging.cc
@@ -412,8 +390,9 @@ endif()
 
 moppe_component(moppe-surface moppe/map/surface.cc ${MOPPE_TERRAIN_SOURCES})
 target_link_libraries(moppe-surface PUBLIC moppe-formation)
+moppe_component(moppe-files moppe/file_output.cc)
 moppe_component(moppe-world ${MOPPE_WORLD_SOURCES})
-target_link_libraries(moppe-world PUBLIC moppe-surface)
+target_link_libraries(moppe-world PUBLIC moppe-surface moppe-files)
 
 moppe_component(moppe-input moppe/platform/input.cc)
 moppe_component(moppe-draw
@@ -429,6 +408,40 @@ target_link_libraries(moppe-hiker PUBLIC moppe-draw PRIVATE moppe-nxt moppe-stor
 moppe_component(moppe-render ${MOPPE_RENDER_SOURCES})
 target_link_libraries(moppe-render PUBLIC moppe-draw moppe-surface)
 
+# Common controls and site readings, independent of either application.
+moppe_component(moppe-shared
+  moppe/shared/action_wheel.cc
+  moppe/shared/wheel_face.cc
+  moppe/shared/cursor.cc
+  moppe/shared/daylight.cc
+  moppe/shared/map_projection.cc
+  moppe/shared/model_mesh.cc
+  moppe/shared/site_frame.cc
+  moppe/shared/waterworks.cc
+  moppe/shared/yard.cc)
+target_link_libraries(moppe-shared PUBLIC moppe-render moppe-input moppe-hiker)
+
+# Both applications walk, furnish and water a yard. Only Moppe needs
+# world generation, the vehicle fleet, session and HUD.
+moppe_component(moppe-yard
+  atelier/tree.cc
+  moppe/gfx/tga.cc
+  moppe/shared/atmosphere.cc
+  moppe/shared/boarding_pose.cc
+  moppe/shared/building_materials.cc
+  moppe/shared/building_render.cc
+  moppe/shared/irrigation.cc
+  moppe/shared/irrigation_draw.cc
+  moppe/shared/lawn.cc
+  moppe/shared/riga_walk.cc
+  moppe/shared/sand_play.cc
+  moppe/shared/sand_play_draw.cc
+  moppe/shared/sand_digger.cc
+  moppe/shared/sand_digger_draw.cc
+  moppe/shared/tiled_texture.cc
+  moppe/shared/video.cc)
+target_link_libraries(moppe-yard PUBLIC moppe-shared moppe-files)
+
 add_library(moppe-headless OBJECT EXCLUDE_FROM_ALL moppe/platform/headless.cc)
 moppe_configure_code_target(moppe-headless)
 target_compile_definitions(moppe-headless PRIVATE
@@ -437,7 +450,7 @@ target_compile_definitions(moppe-headless PRIVATE
 add_library(moppe-engine STATIC ${MOPPE_ENGINE_SOURCES})
 moppe_configure_code_target(moppe-engine PUBLIC)
 target_link_libraries(moppe-engine PUBLIC
-  moppe-evolution moppe-world moppe-hiker moppe-render moppe-input
+  moppe-evolution moppe-world moppe-yard
   PRIVATE moppe-nxt)
 if(APPLE)
   target_link_libraries(moppe-engine PRIVATE "-framework Foundation")

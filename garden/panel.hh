@@ -6,10 +6,7 @@
 #include <moppe/render/screen.hh>
 #include <moppe/render/text.hh>
 
-namespace moppe::game {
-  class Hud;
-  class ActionWheel;
-}
+#include <moppe/shared/action_wheel.hh>
 
 namespace moppe::garden {
   namespace panel {
@@ -160,12 +157,36 @@ namespace moppe::garden {
     }
   };
 
+  enum class Icon {
+    chair,
+    pack,
+    inspect,
+    approach,
+    controls,
+    ladder,
+    door,
+    log,
+    house,
+    sprout,
+    spade,
+    tree,
+    drop,
+    back
+  };
+  struct WheelChoice {
+    Action action;
+    int arg;
+    Icon icon;
+    std::string label;
+  };
+
   class Panel {
   public:
-    Panel ();
-    ~Panel ();
     void load (render::Renderer&);
-    void wheel (render::Renderer&, const Frame&, const game::ActionWheel&);
+    void wheel (render::Renderer&,
+                const Frame&,
+                const shared::ActionWheel&,
+                std::span<const WheelChoice>);
     // Recorded pointer feedback follows the host across session changes.
     void record_pointer (points_t x, points_t y, seconds_t since_press) {
       m_cursor = Cursor { x, y, since_press };
@@ -207,8 +228,9 @@ namespace moppe::garden {
     std::optional<Cursor> m_cursor;
     panel::Paper paper (float scale, points_t mx, points_t my);
     void finish (render::Renderer&, panel::Paper&);
-    std::unique_ptr<game::Hud> m_hud;
-    const render::Font* m_font = nullptr;
+    render::GlyphSetPtr m_shapes;
+    std::array<render::SlugGlyph, int (Icon::back) + 1> m_icons;
+    std::unique_ptr<render::Font> m_font;
     std::unique_ptr<render::Font> m_bold;
     render::DrawList m_ink;
     render::TextList m_text;

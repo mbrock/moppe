@@ -1,6 +1,6 @@
 #include <atelier/flight/trail.hh>
 
-#include <moppe/game/figure.hh>
+#include <moppe/shared/figure.hh>
 
 #include <tests/test.hh>
 

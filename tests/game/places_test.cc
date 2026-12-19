@@ -2,7 +2,6 @@
 #include <moppe/game/bridge_render.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/convivial_places.hh>
-#include <moppe/game/farm_model.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/parking.hh>
 #include <moppe/game/places.hh>
@@ -11,6 +10,7 @@
 #include <moppe/game/trailhead_base.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/mov/box3d_vec.hh>
+#include <moppe/shared/farm_model.hh>
 
 #include <tests/game/road_fixture.hh>
 #include <tests/recording_renderer.hh>

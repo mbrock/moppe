@@ -1,7 +1,7 @@
 #pragma once
 
-#include <moppe/game/waterworks.hh>
 #include <moppe/gfx/math.hh>
+#include <moppe/shared/waterworks.hh>
 
 #include <array>
 #include <iterator>

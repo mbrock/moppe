@@ -567,7 +567,7 @@ namespace moppe::game {
                             const map::SurfaceGeometry& surface)
       : m_fleet {
 #define MOPPE_MACHINE(name, body, label, ...) .name = mov::body (__VA_ARGS__),
-#include <moppe/game/machines.inc>
+#include <moppe/shared/machines.inc>
 #undef MOPPE_MACHINE
         },
         m_glider (surface), m_parachute (surface),

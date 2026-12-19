@@ -1,6 +1,5 @@
 #include <moppe/game/directions.hh>
 #include <moppe/game/generated_world.hh>
-#include <moppe/game/map_grid.hh>
 #include <moppe/game/map_sheet.hh>
 #include <moppe/game/map_vectors.hh>
 #include <moppe/game/map_vectors_ink.hh>
@@ -8,6 +7,7 @@
 #include <moppe/game/relief_map.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/render/texture_mips.hh>
+#include <moppe/shared/map_grid.hh>
 #include <moppe/terrain/river.hh>
 #include <moppe/terrain/world_recipe.hh>
 

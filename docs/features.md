@@ -540,7 +540,7 @@ build, test, and change the code; read this when working on a feature.
   beside the grill lights it or puts out your fire. The grill uses your
   usual fire slot, so lighting it moves your fire from any previous camp.
   `tools/record OUT.mp4 grill` uses the radial menu for both actions at dusk.
-- Fishing (`moppe/game/fishing.*`): on foot facing open water at least
+- Fishing (`moppe/shared/fishing.*`): on foot facing open water at least
   a third of a metre deep within eleven metres, `E` (controller `A`)
   casts a float (`Line`, in `GameLogicState::m_fishing`). It rides the
   water, drifting with a river's current, until a fish nibbles and then
@@ -563,7 +563,7 @@ build, test, and change the code; read this when working on a feature.
   game_camp.cc).
   `MOPPE_WALK=boat-fish` (`tools/record OUT.mp4 boat-fish`) takes the
   boat out, drifts, lands two, and drives off.
-- The day turns (`moppe/game/daylight.hh`): the world lies at 60 degrees
+- The day turns (`moppe/shared/daylight.hh`): the world lies at 60 degrees
   north on the autumn equinox with north along -Z, which makes the sun
   the game was always lit by a quarter-past-nine morning sun, so play
   begins there and the opening is lit as authored. The sun rises due
@@ -896,7 +896,7 @@ build, test, and change the code; read this when working on a feature.
   feature can be shown without writing a script in C++. The environment
   passes through (`MOPPE_WEATHER=mist tools/record ...`). The game
   records itself (`MOPPE_VIDEO=<file>`, with `MOPPE_VIDEO_SECONDS`,
-  `_START`, `_FPS`, `_SPEED`, `_HEIGHT`; `moppe/game/video.hh`): the
+  `_START`, `_FPS`, `_SPEED`, `_HEIGHT`; `moppe/shared/video.hh`): the
   world advances a sixtieth of a second per rendered frame and the
   frames go down a pipe to ffmpeg, so the video is even however fast the
   machine is. Add `--audio` for the game's own mix at 48 kHz. The
@@ -1117,12 +1117,12 @@ build, test, and change the code; read this when working on a feature.
   neckerchief. The four builds reshape the rest mesh and clothing
   around the same 16 bones. The grip and
   expression shape keys curl the fingers and move the brows and smile.
-  `game/avatar.cc` solves the skeleton and `game/figure.cc` skins the
+  `shared/avatar.cc` solves the skeleton and `shared/figure.cc` skins the
   visible parts. On foot the first-person camera hides the local body.
   In a cab it keeps the arms and lap clear of the near plane.
   `make figure` exports the editable parts to
   `data/models/hiker/*.arrows` and the ranges and rest frames to
-  `moppe/game/hiker_model.hh`. It also renders a pose lineup to
+  `moppe/shared/hiker_model.hh`. It also renders a pose lineup to
   `FIGURE_PREVIEW` (default `/tmp/hiker.png`). `make figure-model`
   regenerates the .blend from `tools/figure/build.py`, discarding hand
   edits. Bone joints and lengths must match `avatar_size`.

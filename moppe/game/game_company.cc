@@ -1,11 +1,11 @@
 // The other players (companionship.hh) as this game meets them: each
 // frame's exchange, and making room beside senior peers when first met.
 
-#include <moppe/game/figure.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/land.hh>
 #include <moppe/game/rest_visits.hh>
 #include <moppe/game/world_cache.hh>
+#include <moppe/shared/figure.hh>
 
 #include <cmath>
 

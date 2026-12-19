@@ -2,12 +2,12 @@
 
 #include <moppe/game/directions.hh>
 #include <moppe/game/field_guide.hh>
-#include <moppe/game/fishing.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/mushrooms.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/runtime/process.hh>
+#include <moppe/shared/fishing.hh>
 
 #include <algorithm>
 #include <array>

@@ -1,8 +1,8 @@
 // What the walker does by hand, as the HUD and the scripts ask after it
 // (the doing is the session's step, surroundings.hh).
 
-#include <moppe/game/figure.hh>
 #include <moppe/game/game.hh>
+#include <moppe/shared/figure.hh>
 
 namespace moppe {
   namespace game {

@@ -2,12 +2,12 @@
 
 #include <moppe/game/car_render.hh>
 #include <moppe/game/harvester_model.hh>
-#include <moppe/game/model_mesh.hh>
 #include <moppe/game/sprite_geometry.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/render/forest_kinds.hh>
 #include <moppe/render/tube.hh>
+#include <moppe/shared/model_mesh.hh>
 
 #include <algorithm>
 #include <array>

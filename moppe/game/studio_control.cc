@@ -2,10 +2,10 @@
 #include <moppe/game/game.hh>
 #include <moppe/game/place_kind.hh>
 #include <moppe/game/studio_control.hh>
-#include <moppe/game/walker.hh>
 #include <moppe/game/world_audit.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/platform/platform.hh>
+#include <moppe/shared/walker.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>

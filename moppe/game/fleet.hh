@@ -16,7 +16,7 @@ namespace moppe::game {
   template <template <class> class Of>
   struct FleetOf {
 #define MOPPE_MACHINE(name, body, ...) Of<mov::body> name;
-#include <moppe/game/machines.inc>
+#include <moppe/shared/machines.inc>
 #undef MOPPE_MACHINE
   };
 
@@ -68,7 +68,7 @@ namespace moppe::game {
 #define MOPPE_MACHINE(name, ...)                                               \
   case Machine::name:                                                          \
     return fn (Machine::name, fleet.name);
-#include <moppe/game/machines.inc>
+#include <moppe/shared/machines.inc>
 #undef MOPPE_MACHINE
     }
     std::unreachable ();
@@ -79,7 +79,7 @@ namespace moppe::game {
   template <class F, class... Fleets>
   void for_each_machine_across (F&& fn, Fleets&... fleets) {
 #define MOPPE_MACHINE(name, ...) fn (Machine::name, fleets.name...);
-#include <moppe/game/machines.inc>
+#include <moppe/shared/machines.inc>
 #undef MOPPE_MACHINE
   }
 

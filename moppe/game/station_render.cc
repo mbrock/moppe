@@ -1,7 +1,7 @@
 #include <moppe/game/station_render.hh>
 
 #include <moppe/game/programming_terminal.hh>
-#include <moppe/game/tiled_texture.hh>
+#include <moppe/shared/tiled_texture.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>

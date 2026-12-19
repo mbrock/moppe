@@ -1,12 +1,12 @@
 #include <moppe/game/sauna_seat.hh>
 
-#include <moppe/game/avatar.hh>
 #include <moppe/game/bastu_loft_model.hh>
 #include <moppe/game/camp.hh>
-#include <moppe/game/figure.hh>
 #include <moppe/game/sauna_model.hh>
 #include <moppe/game/sauna_performance.hh>
 #include <moppe/game/sauna_site.hh>
+#include <moppe/shared/avatar.hh>
+#include <moppe/shared/figure.hh>
 
 namespace moppe::game {
   bool on_sauna_bench (const PlaceRest& rest,

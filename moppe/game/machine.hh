@@ -3,6 +3,7 @@
 
 #include <moppe/color.hh>
 #include <moppe/gfx/math.hh>
+#include <moppe/shared/machine_id.hh>
 
 #include <array>
 #include <cstdint>
@@ -10,18 +11,6 @@
 #include <span>
 
 namespace moppe::game {
-  enum class Machine : std::uint8_t {
-#define MOPPE_MACHINE(name, ...) name,
-#include <moppe/game/machines.inc>
-#undef MOPPE_MACHINE
-  };
-
-  inline constexpr const char* machine_labels[] = {
-#define MOPPE_MACHINE(name, body, label, ...) label,
-#include <moppe/game/machines.inc>
-#undef MOPPE_MACHINE
-  };
-  inline constexpr int machine_count = std::size (machine_labels);
   static_assert (machine_count < 32, "Companion masks use 1u << machine_count");
 
   // One of a machine's spheres, in its frame: x to the left, y up, z

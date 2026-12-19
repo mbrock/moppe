@@ -3,9 +3,9 @@
 
 #include <moppe/color.hh>
 #include <moppe/game/frame_view.hh>
-#include <moppe/game/outfit.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/shared/outfit.hh>
 
 #include <cstdint>
 #include <deque>
@@ -24,7 +24,7 @@ namespace moppe::game {
   // renderer: the hull, the long-tail swung and tipped about its pivot,
   // and the propeller turning on the end of its shaft. A helmsman, given
   // their outfit, sits on the after seat with a hand on the tiller,
-  // skinned into the frame's draw list. Given a `rod` (game/fishing.hh),
+  // skinned into the frame's draw list. Given a `rod` (shared/fishing.hh),
   // the helmsman fishes with it, and it is drawn even without them, as
   // seen through their eyes; `time` keeps its float bobbing. Someone
   // riding along, given their outfit, sits on the fore seat.

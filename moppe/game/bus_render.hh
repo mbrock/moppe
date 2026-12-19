@@ -7,10 +7,10 @@
 
 #include <moppe/game/bus.hh>
 #include <moppe/game/car_render.hh>
-#include <moppe/game/game_clock.hh>
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/render/renderer.hh>
 #include <moppe/render/text.hh>
+#include <moppe/shared/game_clock.hh>
 
 #include <array>
 #include <cstdint>

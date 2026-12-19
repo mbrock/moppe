@@ -7,9 +7,9 @@
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/sauna_site.hh>
 #include <moppe/game/structure_shading.hh>
-#include <moppe/game/tiled_texture.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/shared/tiled_texture.hh>
 
 #include <algorithm>
 #include <array>

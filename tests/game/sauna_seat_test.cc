@@ -1,8 +1,8 @@
-#include <moppe/game/avatar.hh>
 #include <moppe/game/player_render.hh>
 #include <moppe/game/sauna_model.hh>
 #include <moppe/game/sauna_seat.hh>
 #include <moppe/game/sauna_site.hh>
+#include <moppe/shared/avatar.hh>
 #include <tests/test.hh>
 
 using namespace moppe;

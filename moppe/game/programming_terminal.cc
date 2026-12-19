@@ -1,6 +1,6 @@
 #include <moppe/game/phone.hh>
 #include <moppe/game/programming_terminal.hh>
-#include <moppe/game/random.hh>
+#include <moppe/shared/random.hh>
 #include <moppe/utf8.hh>
 
 #include <moppe/gfx/signal.hh>

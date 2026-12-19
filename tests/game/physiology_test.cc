@@ -1,4 +1,4 @@
-#include <moppe/game/physiology.hh>
+#include <moppe/shared/physiology.hh>
 
 #include <tests/test.hh>
 

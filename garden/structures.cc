@@ -2,9 +2,9 @@
 
 #include "planting.hh"
 
-#include <moppe/game/building_render.hh>
-#include <moppe/game/mesh_primitives.hh>
-#include <moppe/game/wayside_model.hh>
+#include <moppe/shared/building_render.hh>
+#include <moppe/shared/mesh_primitives.hh>
+#include <moppe/shared/wayside_model.hh>
 
 #include <algorithm>
 #include <cmath>
