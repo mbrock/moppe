@@ -33,7 +33,8 @@ namespace moppe::garden::panel {
     DrawList& dl;
     TextList& text;
     std::vector<Button>& buttons;
-    float scale, mx, my;
+    float scale;
+    points_t mx, my;
 
     void box (float x,
               float y,
@@ -86,8 +87,9 @@ namespace moppe::garden::panel {
     }
 
     void hit (float x, float y, float w, float h, Action a, int arg = 0) {
+      const auto unit = display_points (scale);
       buttons.push_back (
-        { x * scale, y * scale, w * scale, h * scale, a, arg });
+        { { x * unit, y * unit, w * unit, h * unit }, a, arg });
     }
 
     void panel (float x, float y, float w, float h) {
@@ -178,6 +180,17 @@ namespace moppe::garden::panel {
                float height,
                bool annotated = false);
   void layout_switch (Paper&, const Layouts&);
+  std::string covering_text (const Proposal&);
+  void item_title (
+    Paper&, const Proposal&, const Inspect&, float x, float y, float width);
+  void item_fields (Paper&,
+                    const Proposal&,
+                    const Inspect&,
+                    float x,
+                    float y,
+                    float width,
+                    int step);
+  void item_panel (Paper&, const Proposal&, const Inspect&, float x, float y);
   void rain_panel (Paper&,
                    const Survey&,
                    const Frame&,
@@ -185,7 +198,7 @@ namespace moppe::garden::panel {
                    const Shade&,
                    const Plan&,
                    const Proposal&,
-                   bool editing,
+                   const Inspect&,
                    float width,
                    float top);
   void section_panel (Paper&,

@@ -1,6 +1,7 @@
 #include "garden.hh"
 #include <moppe/utf8.hh>
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 
@@ -21,17 +22,30 @@ namespace moppe::garden {
         act (Action::layout_page, k == Key::Left ? -1 : 1);
       return;
     }
-    if (m_inspect.editing || m_menu.typing ()) {
-      if (k == Key::Enter || k == Key::Escape) {
-        if (m_menu.typing ())
-          act (k == Key::Enter ? Action::layout_create : Action::layout_close);
-        else
-          finish_name (k == Key::Enter);
-      } else if (k == Key::Backspace) {
-        auto& label = m_menu.typing ()
-                        ? m_menu.input
-                        : m_plan.items[*m_inspect.selected].label;
-        utf8::pop (label);
+    if (m_menu.typing ()) {
+      if (k == Key::Enter || k == Key::Escape)
+        act (k == Key::Enter ? Action::layout_create : Action::layout_close);
+      else if (k == Key::Backspace)
+        utf8::pop (m_menu.input);
+      return;
+    }
+    if (m_inspect.editing) {
+      if (k == Key::Enter || k == Key::Escape)
+        finish_edit (k == Key::Enter);
+      else if (k == Key::Backspace)
+        m_inspect.editing->backspace ();
+      else if (k == Key::Shift)
+        m_held.insert (k);
+      else if (k == Key::Tab) {
+        const auto key = m_inspect.editing->field;
+        const auto& item = m_plan.items[*m_inspect.selected];
+        const auto order = dimensions (item, m_inspect.position);
+        const int n = int (order.size ());
+        const auto which = std::ranges::find (order, key) - order.begin ();
+        const bool back = m_held.contains (Key::Shift);
+        if (finish_edit (true) && n)
+          begin_edit (order[which == n ? (back ? n - 1 : 0)
+                                       : (which + (back ? n - 1 : 1)) % n]);
       }
       return;
     }
@@ -160,8 +174,15 @@ namespace moppe::garden {
         if (!item.round ())
           item.angle += (m_held.contains (Key::Shift) ? 5.f : 90.f) * u::deg;
         hover ();
+      } else if (m_inspect.selected) {
+        const auto& p = m_plan.items[*m_inspect.selected];
+        if (!p.round () && !p.existing) {
+          auto next = p;
+          nudge (next, Field::turn, m_held.contains (Key::Shift) ? 1 : 18);
+          change_item (std::move (next));
+        }
       } else
-        act (m_inspect.selected ? A::turn : A::centre, 1);
+        act (A::centre);
       break;
     case Key::Enter:
       act (A::focus);
@@ -187,11 +208,10 @@ namespace moppe::garden {
   }
 
   void Garden::text_input (const char* utf8) {
-    if (!m_inspect.editing && !m_menu.typing ())
-      return;
-    auto& text =
-      m_menu.typing () ? m_menu.input : m_plan.items[*m_inspect.selected].label;
-    utf8::append_line (text, utf8, 48);
+    if (m_menu.typing ())
+      utf8::append_line (m_menu.input, utf8, 48);
+    else if (m_inspect.editing)
+      m_inspect.editing->type (utf8);
   }
 
   void Garden::water (seconds_t dt) {
@@ -210,8 +230,8 @@ namespace moppe::garden {
       input.spray = down || m_held.contains (Key::Record);
       if (input.spray) {
         const auto f = camera ();
-        const auto x = m_x < 0 ? f.width * .5f : m_x;
-        const auto y = m_y < 0 ? f.height * .5f : m_y;
+        const auto x = m_x < points_t {} ? f.width * .5f : m_x;
+        const auto y = m_y < points_t {} ? f.height * .5f : m_y;
         auto ray = f.ray (x, y);
         input.pitch =
           std::asin (std::clamp (direction_value (ray)[1], -1.f, 1.f)) * u::rad;
@@ -253,9 +273,13 @@ namespace moppe::garden {
       const auto dist = (target.at - frame.eye).magnitude ();
       if (m_view.on_foot () && dist > 17.f * u::m)
         continue;
-      const auto radius = std::clamp (
-        frame.focal * scalar_value (target.radius / dist), 8.f, 39.f);
-      const auto score = std::hypot (m_x - q->x (), m_y - q->z ()) / radius;
+      const auto radius = std::clamp (points_value (frame.focal) *
+                                        scalar_value (target.radius / dist),
+                                      8.f,
+                                      39.f);
+      const auto score = std::hypot (points_value (m_x) - q->x (),
+                                     points_value (m_y) - q->z ()) /
+                         radius;
       if (score < best) {
         best = score;
         answer = task;
@@ -297,7 +321,8 @@ namespace moppe::garden {
     m_inspect.at.reset ();
     m_inspect.preview.reset ();
     m_inspect.conflict = {};
-    if (m_x < 0 || m_y < 0 || (m_view.hud && m_panel.button (m_x, m_y)))
+    if (m_x < points_t {} || m_y < points_t {} ||
+        (m_view.hud && m_panel.button (m_x, m_y)))
       return;
     if (!m_inspect.placing && !m_inspect.measuring)
       if (auto t = fixture ()) {
@@ -447,7 +472,7 @@ namespace moppe::garden {
       say ("Right-click a point on the ground");
       return;
     }
-    m_inspect.menu = Vec2 (m_x, m_y);
+    m_inspect.menu = Vec2 (points_value (m_x), points_value (m_y));
     m_inspect.pinned = true;
   }
 
@@ -510,8 +535,8 @@ namespace moppe::garden {
   }
 
   void Garden::pointer_button (Mouse b, bool down, points_t x, points_t y) {
-    m_x = points_value (x);
-    m_y = points_value (y);
+    m_x = x;
+    m_y = y;
     if (m_digger.mounted ()) {
       if (down) {
         m_inspect.pulse_until = m_view.elapsed + .42f * u::s;
@@ -529,7 +554,8 @@ namespace moppe::garden {
     if (down) {
       if (m_anchor)
         cancel ();
-      finish_name (true);
+      if (!finish_edit (true))
+        return;
       m_inspect.pulse_until = m_view.elapsed + .42f * u::s;
       m_down = true;
       m_secondary = b != Mouse::Primary;
@@ -538,7 +564,9 @@ namespace moppe::garden {
       m_y0 = m_y;
       m_button = m_view.hud ? m_panel.button (m_x, m_y) : std::nullopt;
       if (m_button) {
-        act (m_button->action, m_button->argument, m_button->fraction (m_x));
+        act (m_button->action,
+             m_button->argument,
+             m_button->area.horizontal_fraction (m_x));
         return;
       }
       if (m_view.on_foot () && !m_secondary && m_person.water ().armed () &&
@@ -603,11 +631,11 @@ namespace moppe::garden {
 
   void Garden::pointer_move (points_t x, points_t y, points_t dx, points_t dy) {
     if (m_down && dx == points_t {} && dy == points_t {}) {
-      dx = x - display_points (m_x);
-      dy = y - display_points (m_y);
+      dx = x - m_x;
+      dy = y - m_y;
     }
-    m_x = points_value (x);
-    m_y = points_value (y);
+    m_x = x;
+    m_y = y;
     if (m_digger.mounted ()) {
       if (!m_view.hud || !m_panel.button (m_x, m_y))
         m_digger.pointer (camera (), m_x, m_y);
@@ -617,10 +645,13 @@ namespace moppe::garden {
       auto type = m_button->action;
       if (type == Action::date || type == Action::time ||
           type == Action::study_time || type == Action::sample_section)
-        act (type, m_button->argument, m_button->fraction (m_x));
+        act (
+          type, m_button->argument, m_button->area.horizontal_fraction (m_x));
       return;
     }
-    if (m_down && (m_dragged || std::hypot (m_x - m_x0, m_y - m_y0) >= 3.f)) {
+    if (m_down &&
+        (m_dragged || std::hypot (points_value (m_x - m_x0),
+                                  points_value (m_y - m_y0)) >= 3.f)) {
       m_dragged = true;
       if (m_trigger)
         return;
@@ -643,14 +674,14 @@ namespace moppe::garden {
         }
       } else if (m_view.mode == Mode::orbit && !m_secondary &&
                  m_held.contains (Key::Shift)) {
-        const auto scale = std::clamp (
-          m_view.distance / frame.focal, .008f * u::m, .044f * u::m);
-        m_view.lift (-points_value (dy) * scale);
+        const auto scale = std::clamp (m_view.distance / frame.focal,
+                                       .008f * u::m / u::pt,
+                                       .044f * u::m / u::pt);
+        m_view.lift (-dy * scale);
       } else if (m_view.mode == Mode::plan ||
                  (m_secondary && !m_view.on_foot ())) {
         auto scale = m_view.distance / frame.focal;
-        m_view.pan (
-          m_site, -points_value (dx) * scale, points_value (dy) * scale);
+        m_view.pan (m_site, -dx * scale, dy * scale);
       } else {
         if (m_inspect.menu)
           cancel ();
@@ -662,8 +693,8 @@ namespace moppe::garden {
 
   void
   Garden::pointer_scroll (points_t x, points_t y, platform::wheel_travel_t d) {
-    m_x = points_value (x);
-    m_y = points_value (y);
+    m_x = x;
+    m_y = y;
     if (m_menu.visible ())
       return;
     if (m_digger.mounted ())

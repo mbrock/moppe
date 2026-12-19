@@ -160,7 +160,12 @@ The sections on these features below refer to the private study.
   drag along the centreline. Right-drag pans while a tool is active.
   **Snap 25 cm** rounds the points you place. Press `R` to turn a pending
   rectangle 90°, or `Shift+R` for 5°. A red outline explains a conflict.
-- Click a proposal to name it or adjust its size. **Copy** or **Duplicate**
+- Select a proposal and click any underlined measurement to type the
+  exact value, with a decimal point or comma. **Tab** advances through
+  the fields, **Enter** applies a value and **Escape** discards it.
+  **Position** sets the centre in metres east and south of the plot
+  origin. Angles run clockwise from the plot's positive X axis.
+  **Name** labels a proposal. **Copy** or **Duplicate**
   picks up its design, including a bed's crop and mulch. Click where the
   copy should go. Drag an existing proposal to move it. Escape or an
   invalid drop leaves the original in place.

@@ -224,8 +224,14 @@ namespace moppe::garden {
       wall.triangle ({ Vec3 (-9, 0, -2), Vec3 (10, 0, -2), Vec3 (0, 9, -2) },
                      Block::structure);
       wall.index ();
-      MOPPE_CHECK (d.toy.hit (frame, q->x (), q->z (), {}, {}, {}));
-      MOPPE_CHECK (!d.toy.hit (frame, q->x (), q->z (), wall, {}, {}));
+      MOPPE_CHECK (d.toy.hit (
+        frame, display_points (q->x ()), display_points (q->z ()), {}, {}, {}));
+      MOPPE_CHECK (!d.toy.hit (frame,
+                               display_points (q->x ()),
+                               display_points (q->z ()),
+                               wall,
+                               {},
+                               {}));
       d.ride ();
       d.toy.prepare (r);
       d.toy.draw (r, dl, false);
@@ -249,7 +255,8 @@ namespace moppe::garden {
           frame.screen (tray.world (displacement (.07f * m, .061f * m, z)));
         MOPPE_CHECK (q && q->x () > 0 && q->x () < w && q->z () > 0 &&
                      q->z () < h);
-        d.toy.pointer (frame, q->x (), q->z ());
+        d.toy.pointer (
+          frame, display_points (q->x ()), display_points (q->z ()));
         MOPPE_CHECK (abs (z_of (sand.cursor) - z) < .080f * m);
       };
       mouse (800, 1120, .20f * m);

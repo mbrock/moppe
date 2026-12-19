@@ -57,13 +57,6 @@ namespace moppe::garden {
       return height - 106 - 160 - 261;
     }
 
-    std::string covering_text (const Proposal& a) {
-      return std::string (name (a.mulch.material)) +
-             format ("   %.0f cm   /   %.1f L",
-                     meters_value (a.mulch.thickness) * 100,
-                     scalar_value (a.mulch_volume () / Watering::litre));
-    }
-
     void mulch_controls (Paper& p,
                          float x,
                          float y,
@@ -294,27 +287,19 @@ namespace moppe::garden {
 
   }
 
-  bool Button::contains (float px, float py) const {
-    return px >= x && px < x + w && py >= y && py < y + h;
-  }
-
-  float Button::fraction (float px) const {
-    return std::clamp ((px - x) / w, 0.f, 1.f);
-  }
-
   void Panel::load (Renderer& r) {
     m_font = Font::load (r, "fonts/Geomini-Regular.ttf");
     m_bold = Font::load (r, "fonts/Geomini-SemiBold.ttf");
   }
 
-  std::optional<Button> Panel::button (float x, float y) const {
+  std::optional<Button> Panel::button (points_t x, points_t y) const {
     for (auto it = m_buttons.rbegin (); it != m_buttons.rend (); ++it)
       if (it->contains (x, y))
         return *it;
     return {};
   }
 
-  Paper Panel::paper (float scale, float mx, float my) {
+  Paper Panel::paper (float scale, points_t mx, points_t my) {
     m_ink.clear ();
     m_text.clear ();
     m_buttons.clear ();
@@ -339,18 +324,20 @@ namespace moppe::garden {
                     const Digger& digger,
                     const Shade& world,
                     const Shade& proposals,
-                    float mx,
-                    float my,
+                    points_t mx,
+                    points_t my,
                     const SunMap* map,
                     const Shade* previous) {
     using namespace render;
-    const auto scale =
-      std::min ({ 1.15f, frame.width / 1140.f, frame.height / 704.f });
-    const auto w = frame.width / scale, h = frame.height / scale;
+    const auto scale = std::min ({ 1.15f,
+                                   points_value (frame.width) / 1140.f,
+                                   points_value (frame.height) / 704.f });
+    const auto w = points_value (frame.width) / scale,
+               h = points_value (frame.height) / scale;
     auto p = paper (scale, mx, my);
     auto finish = [&] {
       if (inspect.show_pointer) {
-        const auto x = mx / scale, y = my / scale;
+        const auto x = points_value (mx) / scale, y = points_value (my) / scale;
         const float t = std::clamp (
           seconds_value (inspect.pulse_until - view.elapsed) / .42f, 0.f, 1.f);
         if (t > 0) {
@@ -396,7 +383,7 @@ namespace moppe::garden {
     auto tag = [&] (float x, float y, std::string_view item) {
       p.label (x, y, item, 11.6f, sage, true, TextAlign::Left, .085f);
     };
-    std::vector<Button> labels;
+    std::vector<ScreenRect> labels;
     auto mark = [&] (plan_position_t at,
                      std::string_view title,
                      DisplayColor color,
@@ -410,13 +397,15 @@ namespace moppe::garden {
         return;
       float wid = m_font->measure (title, TextStyle { .size = 13.4f }) + 19;
       float start = dx >= 0 ? x + 7 : x - 7 - wid;
-      for (const auto& other : labels)
-        if (start < other.x + other.w + 2 && start + wid > other.x - 2 &&
-            std::abs (y - other.y) < 25.f)
-          return;
       if (start < 244 || start + wid > w - 24)
         return;
-      labels.push_back ({ start, y, wid, 23, A::none, 0 });
+      const ScreenRect box {
+        start * u::pt, (y - 11.5f) * u::pt, wid * u::pt, 23.f * u::pt
+      };
+      for (const auto& other : labels)
+        if (box.overlaps (other, 2.f * u::pt))
+          return;
+      labels.push_back (box);
       p.dot (x, y, 4.8f, pine);
       p.dot (x, y, 3.2f, color);
       p.box (start, y - 11.5f, wid, 23, pine, 6, .86f);
@@ -754,8 +743,7 @@ namespace moppe::garden {
     }
 
     if (collector)
-      rain_panel (
-        p, s, frame, view, world, plan, *collector, inspect.editing, w, top);
+      rain_panel (p, s, frame, view, world, plan, *collector, inspect, w, top);
     else if (inspect.ruling () && !scan)
       section_panel (p, s, frame, inspect, w, top);
     else if (inspect.light && !scan)
@@ -768,7 +756,7 @@ namespace moppe::garden {
       const bool above = !view.difference && selected &&
                          selected->kind != Kind::bed && !selected->walkable ();
       const auto sensor =
-        above ? s.on_ground (at, sensor_height + selected->height)
+        above ? selected->top_sensor (s)
               : sensor_at (s, world, at, view.visibility, &proposals);
       if (auto q = frame.screen (sensor)) {
         float cx = q->x () / scale, cy = q->z () / scale;
@@ -795,9 +783,10 @@ namespace moppe::garden {
         bed = world.bed_at (at);
       tag (x + 15,
            y + 23,
-           above ? "PLANTING   /   TOP"
-           : bed ? "BED SOIL   /   +15 CM"
-                 : "SOIL   /   +15 CM");
+           above && selected->roofed () ? "ROOF   /   TOP"
+           : above                      ? "ITEM   /   TOP"
+           : bed                        ? "BED SOIL   /   +15 CM"
+                                        : "SOIL   /   +15 CM");
       if (inspect.pinned && !routes && !water)
         p.button (x + 171, y + 6, 60, "Year", A::inspect, false, 0, 25);
       p.label (x + 15,
@@ -873,98 +862,8 @@ namespace moppe::garden {
           13.5f,
           sage);
       }
-      if (selected) {
-        auto& item = plan.items[*inspect.selected];
-        const float u = w - 260, v = top_of_editor (h);
-        p.panel (u, v, 242, 250);
-        tag (u + 14,
-             v + 22,
-             item.existing ? "EXISTING BED"
-             : item.cover ()
-               ? format ("SOWN    /    %.1f sq m",
-                         scalar_value (item.width * item.depth / (u::m * u::m)))
-               : "EDIT ITEM");
-        p.button (u + 199, v + 8, 30, "×", A::deselect, false, 0, 25);
-        auto title = item.label.empty () ? std::string (item.crop == Crop::soil
-                                                          ? name (item.kind)
-                                                          : name (item.crop))
-                                         : item.label;
-        if (inspect.editing)
-          title = item.label + "|";
-        float size = 17;
-        while (size > 10 &&
-               m_bold->measure (title, TextStyle { .size = size }) > 153)
-          --size;
-        p.label (u + 14, v + 54, title, size, cream, true);
-        p.button (u + 170, v + 35, 59, "Name", A::rename, false, 0, 25);
-        const auto dimension = [&] (int j,
-                                    std::string_view key,
-                                    std::string value,
-                                    A action) {
-          const bool compact = item.roofed ();
-          float yy = v + 67 + (compact ? 27 : 33) * j;
-          p.label (u + 14, yy + 19, key, 14, sage);
-          p.label (u + 143, yy + 19, value, 15, cream, true, TextAlign::Right);
-          p.button (u + 155, yy, 34, "−", action, false, -1, compact ? 24 : 28);
-          p.button (u + 194, yy, 34, "+", action, false, 1, compact ? 24 : 28);
-        };
-        bool round = item.round ();
-        if (item.kind == Kind::bed && !item.existing)
-          p.button (u + 119, v + 8, 74, "Copy", A::copy, false, 0, 25);
-        if (item.existing) {
-          p.label (u + 14, v + 89, "Surveyed position", 14, sage);
-          p.label (u + 14,
-                   v + 118,
-                   format ("%.2f m", meters_value (item.width)) + " × " +
-                     format ("%.2f m", meters_value (item.depth)),
-                   17,
-                   cream,
-                   true);
-          if (item.mulch.present ())
-            p.label (u + 14, v + 153, covering_text (item), 15, mint, true);
-          else
-            p.label (u + 14, v + 153, "No mulch planned", 14, sage);
-          p.label (u + 14, v + 174, "The original bed stays put.", 14, sage);
-        } else {
-          dimension (0,
-                     round ? "Spread" : "Width",
-                     format ("%.2f m", meters_value (item.width)),
-                     A::width);
-          if (!round)
-            dimension (1,
-                       "Depth",
-                       format ("%.2f m", meters_value (item.depth)),
-                       A::depth);
-          dimension (round ? 1 : 2,
-                     item.roofed () ? "Eaves" : "Height",
-                     format ("%.2f m", meters_value (item.height)),
-                     A::height);
-          if (item.roofed ())
-            dimension (3,
-                       "Roof rise",
-                       format ("%.2f m", meters_value (item.rise)),
-                       A::rise);
-          if (!round)
-            dimension (item.roofed () ? 4 : 3,
-                       "Rotate",
-                       format ("%.0f°", deg (item.angle)),
-                       A::turn);
-          else
-            p.label (u + 15, v + 166, "Drag to move", 14, sage);
-        }
-        bool bed = item.kind == Kind::bed;
-        p.button (u + 13,
-                  v + 207,
-                  103,
-                  bed ? "Tend bed" : "Duplicate",
-                  bed ? A::sow_menu : A::copy,
-                  bed);
-        p.button (u + 121,
-                  v + 207,
-                  108,
-                  item.existing ? "Clear bed" : "Remove",
-                  A::remove);
-      }
+      if (selected)
+        item_panel (p, *selected, inspect, w - 260, top_of_editor (h));
     }
 
     auto note = [&] (std::string value) {
@@ -977,6 +876,8 @@ namespace moppe::garden {
         (digger.available (view, inspect, person) && digger.nearby (person) &&
          !person.nearby () && inspect.until <= view.elapsed))
       digger.controls (p, w, h);
+    else if (inspect.editing && inspect.until <= view.elapsed)
+      note ("Type a value     Tab next     Enter save     Esc cancel");
     else if (!inspect.menu && !inspect.conflict.empty ())
       note (std::string (inspect.conflict));
     else if (!inspect.menu && inspect.preview) {

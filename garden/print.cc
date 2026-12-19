@@ -871,7 +871,7 @@ namespace moppe::garden {
             // Self-shade would count the interior of trunks and boxes.
             auto point = a.kind == Kind::bed || a.walkable ()
                            ? sensor_at (s, world, a.at, visibility, &proposals)
-                           : s.on_ground (a.at, a.height + sensor_height);
+                           : a.top_sensor (s);
             auto settings = visibility;
             if (!row.fixed && a.kind != Kind::bed && !a.walkable ())
               settings.except = first + j;

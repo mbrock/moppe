@@ -1,5 +1,6 @@
 #include "projects.hh"
 #include "names.hh"
+#include "number.hh"
 #include "plot.hh"
 
 #include <algorithm>
@@ -21,19 +22,14 @@ namespace moppe::garden {
       return value.str ();
     }
 
-    // Accept a decimal comma on keyboards where it is the default.
     float field (std::string text, std::string name, float lo, float hi) {
-      std::ranges::replace (text, ',', '.');
-      std::istringstream input (text);
-      float value;
-      std::string extra;
-      if (!(input >> value) || input >> extra || !std::isfinite (value) ||
-          value < lo || value > hi) {
+      auto value = decimal (std::move (text));
+      if (!value || *value < lo || *value > hi) {
         std::ostringstream message;
         message << name << " must be between " << lo << " and " << hi << '.';
         throw std::invalid_argument (message.str ());
       }
-      return value;
+      return *value;
     }
   }
 

@@ -2,6 +2,7 @@
 
 #include "view.hh"
 
+#include <moppe/render/screen.hh>
 #include <moppe/render/text.hh>
 
 namespace moppe::garden {
@@ -65,7 +66,6 @@ namespace moppe::garden {
     rain_roof,
     rain_source,
     rain_target,
-    outlet,
     time,
     date,
     run_clock,
@@ -75,12 +75,10 @@ namespace moppe::garden {
     forward,
     remove,
     deselect,
-    width,
-    depth,
-    height,
-    rise,
-    turn,
-    rename,
+    position,
+    edit_field,
+    increase,
+    decrease,
     copy,
     focus,
     centre,
@@ -111,11 +109,12 @@ namespace moppe::garden {
   };
 
   struct Button {
-    float x, y, w, h;
+    render::ScreenRect area;
     Action action;
     int argument;
-    bool contains (float px, float py) const;
-    float fraction (float px) const;
+    bool contains (points_t px, points_t py) const {
+      return area.contains_half_open (px, py);
+    }
   };
 
   class Panel {
@@ -125,13 +124,13 @@ namespace moppe::garden {
                   const Library&,
                   int width,
                   int height,
-                  float mx,
-                  float my);
+                  points_t mx,
+                  points_t my);
     void reset () {
       m_buttons.clear ();
       m_day.reset ();
     }
-    std::optional<Button> button (float x, float y) const;
+    std::optional<Button> button (points_t x, points_t y) const;
     void draw (render::Renderer&,
                const Survey&,
                const Frame&,
@@ -145,13 +144,13 @@ namespace moppe::garden {
                const Digger&,
                const Shade& world,
                const Shade& proposals,
-               float mx,
-               float my,
+               points_t mx,
+               points_t my,
                const SunMap*,
                const Shade* previous);
 
   private:
-    panel::Paper paper (float scale, float mx, float my);
+    panel::Paper paper (float scale, points_t mx, points_t my);
     std::unique_ptr<render::Font> m_font, m_bold;
     render::DrawList m_ink;
     render::TextList m_text;

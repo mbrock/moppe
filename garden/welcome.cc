@@ -185,8 +185,8 @@ namespace moppe::garden {
                        const Library& menu,
                        int width,
                        int height,
-                       float mx,
-                       float my) {
+                       points_t mx,
+                       points_t my) {
     const auto scale = std::min ({ 1.25f, width / 1110.f, height / 690.f });
     const auto w = width / scale, h = height / scale;
     const auto x = (w - 1040) / 2, y = (h - 646) / 2;

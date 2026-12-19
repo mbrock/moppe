@@ -4,9 +4,10 @@
 #include <cmath>
 
 namespace moppe::garden {
-  direction_t Frame::ray (float x, float y) const {
-    return unit_direction (normalized (
-      forward * focal + right * (x - .5f * width) + up * (.5f * height - y)));
+  direction_t Frame::ray (points_t x, points_t y) const {
+    return unit_direction (normalized (forward * points_value (focal) +
+                                       right * points_value (x - .5f * width) +
+                                       up * points_value (.5f * height - y)));
   }
 
   std::optional<Vec2> Frame::screen (position_t point) const {
@@ -14,8 +15,9 @@ namespace moppe::garden {
     const auto depth = dot (forward, offset);
     if (depth < .15f)
       return {};
-    return Vec2 (width * .5f + focal * dot (offset, right) / depth,
-                 height * .5f - focal * dot (offset, up) / depth);
+    return Vec2 (
+      points_value (width * .5f + focal * dot (offset, right) / depth),
+      points_value (height * .5f - focal * dot (offset, up) / depth));
   }
 
   render::FrameParams Frame::params (const game::SkyReading& sky,
@@ -24,8 +26,8 @@ namespace moppe::garden {
     auto origin = position_value (eye);
     fp.view = Mat4::look_at (origin, origin + forward * 32.f, up);
     fp.proj = Mat4::perspective_reversed (
-      2.f * std::atan (.5f * height / focal) * u::rad,
-      width / height,
+      2.f * std::atan (scalar_value (.5f * height / focal)) * u::rad,
+      scalar_value (width / height),
       render::camera_near_m,
       render::camera_far_m);
     fp.camera_pos = eye;
@@ -160,12 +162,15 @@ namespace moppe::garden {
       focus = moved (focus, along (unit_direction (flat), distance * .185f));
     const auto eye =
       walk ? focus : moved (focus, along (unit_direction (-dir), distance));
-    return {
-      eye,       focus,
-      dir,       right,
-      up,        float (w),
-      float (h), .5f * h / std::tan (radians_in (radians_t (fov)) * .5f)
-    };
+    return { eye,
+             focus,
+             dir,
+             right,
+             up,
+             display_points (w),
+             display_points (h),
+             .5f * display_points (h) /
+               std::tan (radians_in (radians_t (fov)) * .5f) };
   }
 
   void View::look (float dx, float dy) {

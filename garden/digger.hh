@@ -26,8 +26,8 @@ namespace moppe::garden {
     bool available (const View&, const Inspect&, const Gardener&) const;
     bool nearby (const Gardener&) const;
     bool hit (const Frame&,
-              float x,
-              float y,
+              points_t x,
+              points_t y,
               const Shade& world,
               const Shade& proposed,
               Visibility) const;
@@ -47,7 +47,7 @@ namespace moppe::garden {
     }
 
     void key (platform::Key, bool down);
-    void pointer (const Frame&, float x, float y);
+    void pointer (const Frame&, points_t x, points_t y);
     void lever (game::SandLever);
     void button (platform::PointerButton, bool down);
     void scroll (platform::wheel_travel_t);

@@ -249,7 +249,8 @@ namespace moppe::garden {
   }
 
   bool Garden::render (render::Renderer& r, int number) {
-    m_inspect.show_pointer = m_options.automated () && m_x >= 0.f && m_y >= 0.f;
+    m_inspect.show_pointer =
+      m_options.automated () && m_x >= points_t {} && m_y >= points_t {};
     if (!m_inspect.studying && !m_view.visibility.buildings) {
       m_view.visibility.buildings = true;
       m_reset = true;

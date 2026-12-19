@@ -189,6 +189,15 @@ namespace moppe::garden {
         .shed = kind == Kind::shed });
   }
 
+  position_t Proposal::top_sensor (const Survey& s) const {
+    // Match the level slab, including on a slope. The query also
+    // excludes this item's own roof, flashing, branches or seat.
+    if (roofed ())
+      return at_height (
+        at, y_of (building (s).frame.at) + height + rise + sensor_height);
+    return s.on_ground (at, height + sensor_height);
+  }
+
   void Proposal::shadows (const Survey& s, Shade& shade, int item) const {
     if (walkable () || existing)
       return;

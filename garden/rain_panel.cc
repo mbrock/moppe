@@ -10,7 +10,7 @@ namespace moppe::garden::panel {
                    const Shade& world,
                    const Plan& layout,
                    const Proposal& barrel,
-                   bool editing,
+                   const Inspect& inspect,
                    float width,
                    float top) {
     constexpr float w = 318.f, h = 491.f;
@@ -23,34 +23,20 @@ namespace moppe::garden::panel {
       return scalar_value (v / Watering::litre);
     };
     p.panel (x, y, w, h);
-    p.label (l, y + 21, "RAIN TRIAL    /    ONE EMPTY BARREL", 12, mint, true);
+    p.label (l, y + 21, "RAIN TRIAL", 12, mint, true);
+    p.button (r - 113,
+              y + 5,
+              80,
+              inspect.position ? "Size" : "Position",
+              A::position,
+              inspect.position,
+              !inspect.position,
+              23);
     p.button (r - 27, y + 6, 27, "×", A::deselect, false, 0, 24);
-    std::string title = editing                 ? barrel.label + "|"
-                        : barrel.label.empty () ? "Water butt"
-                                                : barrel.label;
-    float size = 19;
-    while (size > 9.5f &&
-           p.bold.measure (title, TextStyle { .size = size }) > 215)
-      size -= .5f;
-    p.label (l, y + 49, title, size, cream, true);
-    p.button (r - 61, y + 31, 61, "Name", A::rename, false, 0, 25);
-
-    auto dimension =
-      [&] (float v, const char* k, meters_t amount, Action action) {
-        p.label (l, y + v + 19, k, 14, sage);
-        p.label (r - 88,
-                 y + v + 19,
-                 format ("%.2f m", meters_value (amount)),
-                 16,
-                 cream,
-                 true,
-                 TextAlign::Right);
-        p.button (r - 77, y + v, 36, "−", action, false, -1, 27);
-        p.button (r - 36, y + v, 36, "+", action, false, 1, 27);
-      };
-    dimension (57, "Diameter", barrel.width, A::width);
-    dimension (88, "Height", barrel.height, A::height);
-    dimension (119, "Tap height", barrel.tap_height (), A::outlet);
+    item_title (p, barrel, inspect, l, y + 29, r - l);
+    item_fields (p, barrel, inspect, l, y + 57, r - l, 31);
+    if (inspect.position)
+      p.label (l, y + 136, "Centre from plot origin", 14, sage);
     if (const auto roofs = roof_count (s, layout); roofs > 1) {
       auto next = rain.source + 1;
       std::string title = rain.source < 0 ? "Nearest / " : "";

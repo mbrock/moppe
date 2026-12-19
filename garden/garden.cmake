@@ -10,6 +10,7 @@ add_library(garden-core STATIC EXCLUDE_FROM_ALL
   garden/sun.cc
   garden/plan.cc
   garden/plan_io.cc
+  garden/dimensions.cc
   garden/layouts.cc
   garden/pdf.cc
   garden/print.cc
@@ -29,7 +30,7 @@ set_target_properties(garden-core PROPERTIES UNITY_BUILD OFF)
 add_executable(moppe-garden EXCLUDE_FROM_ALL
   garden/main.cc garden/studio.cc garden/library.cc garden/welcome.cc
   garden/garden.cc garden/commands.cc garden/controls.cc
-  garden/scene.cc garden/panel.cc garden/water_panel.cc
+  garden/scene.cc garden/panel.cc garden/item_panel.cc garden/water_panel.cc
   garden/sun_panel.cc garden/layout_panel.cc garden/level_panel.cc
   garden/rain_panel.cc garden/digger_panel.cc)
 set_target_properties(moppe-garden PROPERTIES UNITY_BUILD OFF)

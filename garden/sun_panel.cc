@@ -265,16 +265,14 @@ namespace moppe::garden::panel {
     for (int i = 0; i < 12; ++i) {
       const auto& day = study.months[i];
       const float row = y + 160 + i * 18;
-      p.hit (left - 6, row, start - left + 6, 18, A::study_month, i + 1);
-      p.hit (
-        start + span, row, right - start - span + 6, 18, A::study_month, i + 1);
+      p.hit (left - 6, row, right - left + 12, 18, A::study_month, i + 1);
+      const bool hover = p.buttons.back ().contains (p.mx, p.my);
       p.hit (start, row, span, 18, A::study_time, i + 1);
-      const bool hover = p.mx / p.scale > left - 6 &&
-                         p.mx / p.scale < right + 6 && p.my / p.scale >= row &&
-                         p.my / p.scale < row + 18;
       const bool active = current == unsigned (i + 1);
       if (hover && p.buttons.back ().contains (p.mx, p.my)) {
-        int n = std::clamp (int (96 * (p.mx / p.scale - start) / span), 0, 95);
+        auto fraction = p.buttons.back ().area.horizontal_fraction (p.mx);
+        int n =
+          std::clamp (int (96 * fraction.numerical_value_in (one)), 0, 95);
         tip =
           hm ((n + .5f) * step_time) + "   " + std::string (name (day.sky[n]));
       }

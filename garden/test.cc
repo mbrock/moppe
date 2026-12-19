@@ -419,7 +419,9 @@ namespace moppe::garden {
         auto p = s.on_ground (plan_position (1, 5));
         auto screen = frame.screen (p);
         MOPPE_CHECK (screen.has_value ());
-        auto q = s.pick (frame.eye, frame.ray (screen->x (), screen->z ()));
+        auto q = s.pick (frame.eye,
+                         frame.ray (display_points (screen->x ()),
+                                    display_points (screen->z ())));
         MOPPE_CHECK (q.has_value ());
         MOPPE_CHECK (length (plan (*q) - plan (p)) < .005f * m);
       }
@@ -980,12 +982,60 @@ start 212 206
         view.go (s, mode);
         MOPPE_CHECK (s.contains (view.target));
         auto frame = view.frame (s, 1280, 800);
-        auto ahead = moved (frame.eye, along (frame.ray (640, 400), 3 * m));
+        auto ahead = moved (
+          frame.eye, along (frame.ray (640.f * u::pt, 400.f * u::pt), 3 * m));
         auto pixel = frame.screen (ahead);
         MOPPE_CHECK (pixel.has_value ());
         MOPPE_CHECK_NEAR (pixel->x (), 640.f, .05f);
         MOPPE_CHECK_NEAR (pixel->z (), 400.f, .05f);
       }
+    }
+
+    MOPPE_TEST (garden_measurements_use_drafts_and_typed_dimensions) {
+      auto house = Proposal::make (Kind::house, plan_position (10, 4));
+      MOPPE_CHECK (dimensions (house, false).size () == 5);
+      MOPPE_CHECK (dimensions (house, true).front () == Field::east);
+      auto set = [] (Proposal& p, Field field, std::string_view text) {
+        ItemEdit draft { field, value_of (p, field, false) };
+        draft.type (text);
+        return draft.apply (p).empty ();
+      };
+      MOPPE_CHECK (set (house, Field::width, "8,25"));
+      MOPPE_CHECK (set (house, Field::depth, "5.2"));
+      MOPPE_CHECK (set (house, Field::turn, "-12.75"));
+      MOPPE_CHECK (set (house, Field::rise, "0"));
+      MOPPE_CHECK (set (house, Field::east, "17.75"));
+      MOPPE_CHECK (set (house, Field::south, "-3.25"));
+      MOPPE_CHECK (house.at == plan_position (17.75f, -3.25f));
+      MOPPE_CHECK (house.width == 8.25f * m && house.depth == 5.2f * m);
+      MOPPE_CHECK (house.rise == meters_t {});
+      MOPPE_CHECK (house.angle == -12.75f * u::deg);
+      const auto original = house;
+      for (auto bad : { "", ".1m", "1.0,2", "nan", "1e90", "inf", "4 2" }) {
+        MOPPE_CHECK (!set (house, Field::width, bad));
+        MOPPE_CHECK (house == original);
+      }
+      MOPPE_CHECK (!set (house, Field::rise, "-0.5"));
+      MOPPE_CHECK (!set (house, Field::turn, "400"));
+      MOPPE_CHECK (house == original);
+      ItemEdit label { Field::label, "Old name" };
+      label.type ("Māja Ā");
+      label.backspace ();
+      label.type ("B");
+      MOPPE_CHECK (label.apply (house).empty () && house.label == "Māja B");
+      auto tree = Proposal::make (Kind::spruce, house.at);
+      MOPPE_CHECK (set (tree, Field::width, "6.25"));
+      MOPPE_CHECK (tree.width == tree.depth && tree.width == 6.25f * m);
+      nudge (tree, Field::width, 1);
+      MOPPE_CHECK (tree.width == tree.depth);
+      auto butt = Proposal::make (Kind::barrel, house.at);
+      MOPPE_CHECK (!set (butt, Field::outlet, "1.3"));
+      MOPPE_CHECK (set (butt, Field::outlet, ".8"));
+      MOPPE_CHECK (!set (butt, Field::height, ".7"));
+      MOPPE_CHECK (butt.tap_height () == .8f * m);
+      auto bed = Proposal::make (Kind::bed, house.at);
+      bed.existing = true;
+      MOPPE_CHECK (dimensions (bed, false).empty ());
     }
 
     MOPPE_TEST (local_plot_structures_shape_the_land_light_and_water) {

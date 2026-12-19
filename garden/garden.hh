@@ -58,9 +58,11 @@ namespace moppe::garden {
     void compare_light ();
     void save (bool geometry = true);
     void hover ();
-    void act (Action action, int arg = 0, float fraction = 0);
+    void act (Action action, int arg = 0, proportion_t fraction = {});
     void cancel (bool keep_ruler = false);
-    void finish_name (bool accept);
+    void begin_edit (Field);
+    bool finish_edit (bool accept);
+    bool change_item (Proposal, bool geometry = true);
     void layout_action (Action, int arg);
     void click ();
     void menu ();
@@ -94,7 +96,7 @@ namespace moppe::garden {
     bool m_layout_dirty = true, m_origin_dirty = true;
     int m_w = 0, m_h = 0;
     bool m_leaving = false;
-    float m_x = -1, m_y = -1, m_x0 = 0, m_y0 = 0;
+    points_t m_x = -1.f * u::pt, m_y = -1.f * u::pt, m_x0 {}, m_y0 {};
     degrees_t m_initial {};
     std::set<Key> m_held;
     bool m_changed = false, m_reset = true, m_export = false;
@@ -104,7 +106,6 @@ namespace moppe::garden {
     // A drag never mutates the committed design. Its origin stays fixed
     // through invalid positions and Escape can discard it at any time.
     std::optional<plan_position_t> m_anchor;
-    std::string m_old_name;
     fs::path m_snapshot;
     game::VideoRecorder m_video;
     std::optional<game::Soundtrack> m_soundtrack;

@@ -66,8 +66,8 @@ namespace moppe::garden {
   }
 
   bool Digger::hit (const Frame& f,
-                    float x,
-                    float y,
+                    points_t x,
+                    points_t y,
                     const Shade& world,
                     const Shade& proposed,
                     Visibility visible) const {
@@ -83,9 +83,10 @@ namespace moppe::garden {
         continue;
       const auto delta = point - f.eye;
       const auto reach = delta.magnitude ();
-      const auto radius =
-        std::clamp (f.focal * scalar_value (.18f * m / reach), 8.f, 62.f);
-      if (std::hypot (q->x () - x, q->z () - y) > radius)
+      const auto radius = std::clamp (
+        points_value (f.focal) * scalar_value (.18f * m / reach), 8.f, 62.f);
+      if (std::hypot (q->x () - points_value (x), q->z () - points_value (y)) >
+          radius)
         continue;
       const auto blocked = [&] (const Shade& shade) {
         const auto h = shade.pick (f.eye, direction_of (delta), visible);
@@ -189,13 +190,9 @@ namespace moppe::garden {
     }
   }
 
-  void Digger::pointer (const Frame& f, float x, float y) {
+  void Digger::pointer (const Frame& f, points_t x, points_t y) {
     if (m_stage == Stage::seated && !m_pressed)
-      pit::pointer (m_sand,
-                    display_points (x),
-                    display_points (y),
-                    display_points (f.width),
-                    display_points (f.height));
+      pit::pointer (m_sand, x, y, f.width, f.height);
   }
 
   void Digger::lever (Lever lever) {
@@ -225,7 +222,7 @@ namespace moppe::garden {
     if (!mounted ())
       return f;
     const auto target = pit::digger_camera (
-      m_sand, m_kit, (f.width / f.height) * aspect_ratio[one]);
+      m_sand, m_kit, scalar_value (f.width / f.height) * aspect_ratio[one]);
     const auto t = smoothstep (0.f, .96f, m_progress.numerical_value_in (one));
     const auto dir = direction_value (target.forward);
     const auto centre = moved (m_kit.sand.at, displacement ({}, .44f * m, {}));
@@ -253,7 +250,7 @@ namespace moppe::garden {
     f.eye = moved (
       f.focus, along (unit_direction (-f.forward), start + (end - start) * t));
     const auto lens = radians_in (radians_t (target.field_of_view));
-    f.focal = std::lerp (f.focal, .5f * f.height / std::tan (.5f * lens), t);
+    f.focal = f.focal + (.5f * f.height / std::tan (.5f * lens) - f.focal) * t;
     return f;
   }
 

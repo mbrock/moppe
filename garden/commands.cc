@@ -4,23 +4,60 @@
 #include <iostream>
 
 namespace moppe::garden {
-  void Garden::finish_name (bool accept) {
-    if (!m_inspect.editing)
-      return;
-    platform::set_text_input (false);
-    m_inspect.editing = false;
-    auto& label = m_plan.items[*m_inspect.selected].label;
-    auto entered = label;
-    label = m_old_name;
-    if (accept && label != entered) {
-      m_layouts.history ().remember (m_plan);
-      label = entered;
-      save (false);
+  void Garden::begin_edit (Field field) {
+    auto& p = m_plan.items[*m_inspect.selected];
+    m_inspect.editing = ItemEdit { field, value_of (p, field, false) };
+    m_held.clear ();
+    platform::set_text_input (true);
+  }
+
+  bool Garden::change_item (Proposal next, bool geometry) {
+    const auto index = *m_inspect.selected;
+    const auto& item = m_plan.items[index];
+    if (item == next)
+      return true;
+    if (geometry) {
+      if (next.kind == Kind::barrel &&
+          (next.height < .1f * u::m || next.outlet > next.height * .90f)) {
+        say ("The rim needs to stay above the tap");
+        return false;
+      }
+      if (auto reason = m_plan.conflict (m_site, next, index);
+          !reason.empty ()) {
+        say (std::string (reason));
+        return false;
+      }
     }
+    m_layouts.history ().remember (m_plan);
+    m_inspect.at = next.at;
+    m_plan.items[index] = std::move (next);
+    save (geometry);
+    return true;
+  }
+
+  bool Garden::finish_edit (bool accept) {
+    if (!m_inspect.editing)
+      return true;
+    if (accept) {
+      auto next = m_plan.items[*m_inspect.selected];
+      auto& draft = *m_inspect.editing;
+      const auto error = draft.apply (next);
+      if (!error.empty ())
+        say (std::string (error));
+      if (!error.empty () ||
+          !change_item (std::move (next), draft.field != Field::label)) {
+        // Keep focus but select the rejected value for easy correction.
+        draft.replace = true;
+        return false;
+      }
+    }
+    platform::set_text_input (false);
+    m_inspect.editing.reset ();
+    return true;
   }
 
   void Garden::cancel (bool keep_ruler) {
-    finish_name (false);
+    finish_edit (false);
     m_digger.cancel_approach ();
     m_trigger.reset ();
     m_person.cancel ();
@@ -165,9 +202,10 @@ namespace moppe::garden {
     say ("Opened " + m_layouts.title ());
   }
 
-  void Garden::act (Action action, int arg, float fraction) {
+  void Garden::act (Action action, int arg, proportion_t fraction) {
     using A = Action;
-    finish_name (true);
+    if (!finish_edit (true))
+      return;
     if (m_digger.approaching () && action != A::digger &&
         action != A::save_picture)
       cancel ();
@@ -378,20 +416,25 @@ namespace moppe::garden {
       }
       m_view.playing = false;
       if (action == A::study_time)
-        clock ((std::clamp (int (96 * fraction), 0, 95) + .5f) * step_time);
+        clock (
+          (std::clamp (int (96 * fraction.numerical_value_in (one)), 0, 95) +
+           .5f) *
+          step_time);
       return;
     }
     case A::time:
       m_view.playing = false;
-      clock (std::min (24.f - 1.f / 60, fraction * 24.f) * si::hour);
+      clock (
+        std::min (24.f - 1.f / 60, fraction.numerical_value_in (one) * 24.f) *
+        si::hour);
       return;
     case A::date: {
       using namespace std::chrono;
       auto year = year_month_day (m_view.day).year ();
       auto first = sys_days (year / January / 1);
       auto value =
-        first +
-        days (int (std::round (fraction * (year.is_leap () ? 365 : 364))));
+        first + days (int (std::round (fraction.numerical_value_in (one) *
+                                       (year.is_leap () ? 365 : 364))));
       if (value != m_view.day) {
         m_view.date (value);
         invalidate ();
@@ -473,7 +516,7 @@ namespace moppe::garden {
       cancel ();
       m_inspect.at = point;
       m_inspect.pinned = true;
-      m_inspect.menu = Vec2 (m_x, m_y);
+      m_inspect.menu = Vec2 (points_value (m_x), points_value (m_y));
       return;
     }
     case A::sow:
@@ -572,7 +615,7 @@ namespace moppe::garden {
       }
       return;
     case A::sample_section:
-      m_inspect.station = std::clamp (fraction, 0.f, 1.f) * proportion[one];
+      m_inspect.station = fraction;
       return;
     case A::save_section:
       if (m_inspect.start && m_inspect.at && m_inspect.pinned) {
@@ -645,46 +688,21 @@ namespace moppe::garden {
       return;
     const auto index = *m_inspect.selected;
     auto next = m_plan.items[index];
-    if (next.existing && action != A::rename && action != A::remove)
+    if (next.existing && action != A::edit_field && action != A::remove)
       return;
     switch (action) {
-    case A::width:
-      next.width += arg * .1f * u::m;
-      if (next.round ())
-        next.depth = next.width;
-      break;
-    case A::depth:
-      next.depth += arg * .1f * u::m;
-      break;
-    case A::outlet:
-      if (next.kind != Kind::barrel || next.height < .03f * u::m)
-        return;
-      next.outlet = std::clamp (next.tap_height () + arg * .05f * u::m,
-                                .02f * u::m,
-                                next.height * .90f);
-      break;
-    case A::height:
-      if (next.cover ())
-        next.height =
-          std::clamp (next.height + arg * .02f * u::m,
-                      .06f * u::m,
-                      next.kind == Kind::clover ? .26f * u::m : .92f * u::m);
-      else
-        next.height += arg * .1f * u::m;
-      if (next.kind == Kind::barrel &&
-          (next.height < .1f * u::m || next.outlet > next.height * .90f)) {
-        say ("The rim needs to stay above the tap");
-        return;
-      }
-      break;
-    case A::rise:
-      if (!next.roofed ())
-        return;
-      next.rise += arg * .1f * u::m;
-      break;
-    case A::turn:
-      next.angle += arg * 5.f * u::deg;
-      break;
+    case A::position:
+      m_inspect.position = arg != 0;
+      return;
+    case A::edit_field:
+      if (!next.existing || Field (arg) == Field::label)
+        begin_edit (Field (arg));
+      return;
+    case A::increase:
+    case A::decrease:
+      nudge (next, Field (arg), action == A::increase ? 1 : -1);
+      change_item (std::move (next));
+      return;
     case A::remove:
       if (next.roofed ())
         m_view.rain.source = -1;
@@ -700,22 +718,8 @@ namespace moppe::garden {
       m_inspect.placing = next;
       say ("Choose a spot for the copy");
       return;
-    case A::rename:
-      m_inspect.editing = true;
-      m_old_name = next.label;
-      m_plan.items[index].label.clear ();
-      m_held.clear ();
-      platform::set_text_input (true);
-      return;
     default:
       return;
     }
-    if (auto reason = m_plan.conflict (m_site, next, index); !reason.empty ()) {
-      say (std::string (reason));
-      return;
-    }
-    m_layouts.history ().remember (m_plan);
-    m_plan.items[index] = next;
-    save ();
   }
 }

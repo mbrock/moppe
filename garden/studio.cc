@@ -88,16 +88,16 @@ namespace moppe::garden {
 
       void
       pointer_move (points_t x, points_t y, points_t dx, points_t dy) override {
-        m_x = points_value (x);
-        m_y = points_value (y);
+        m_x = x;
+        m_y = y;
         if (m_garden)
           m_garden->pointer_move (x, y, dx, dy);
       }
 
       void
       pointer_button (Mouse b, bool down, points_t x, points_t y) override {
-        m_x = points_value (x);
-        m_y = points_value (y);
+        m_x = x;
+        m_y = y;
         if (m_garden)
           m_garden->pointer_button (b, down, x, y);
         else if (down && b == Mouse::Primary)
@@ -152,7 +152,7 @@ namespace moppe::garden {
       std::optional<Library> m_library;
       std::optional<Garden> m_garden;
       int m_width = 0, m_height = 0, m_frames = 0;
-      float m_x = -1, m_y = -1;
+      points_t m_x = -1.f * u::pt, m_y = -1.f * u::pt;
     };
   }
 

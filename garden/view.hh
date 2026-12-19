@@ -1,6 +1,7 @@
 #pragma once
 
 #include "access.hh"
+#include "dimensions.hh"
 #include "levels.hh"
 #include "rain.hh"
 
@@ -13,9 +14,9 @@ namespace moppe::garden {
   struct Frame {
     position_t eye, focus;
     Vec3 forward, right, up;
-    float width, height, focal;
+    points_t width, height, focal;
 
-    direction_t ray (float x, float y) const;
+    direction_t ray (points_t x, points_t y) const;
     std::optional<Vec2> screen (position_t point) const;
     render::FrameParams params (const game::SkyReading&, seconds_t time) const;
   };
@@ -61,7 +62,9 @@ namespace moppe::garden {
     std::optional<plan_position_t> source;
     std::optional<Proposal> placing;
     std::optional<int> selected;
-    bool measuring = false, editing = false, pinned = false;
+    std::optional<ItemEdit> editing;
+    bool position = false;
+    bool measuring = false, pinned = false;
     bool levels = true;
     proportion_t station = .5f * proportion[one];
     bool ruling () const {

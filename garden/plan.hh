@@ -31,6 +31,7 @@ namespace moppe::garden {
   };
 
   struct Proposal {
+    bool operator== (const Proposal&) const = default;
     Kind kind = Kind::bed;
     plan_position_t at {};
     meters_t width {}, depth {}, height {};
@@ -78,6 +79,7 @@ namespace moppe::garden {
       return roofed () || kind == Kind::fence || kind == Kind::bench;
     }
     Building building (const Survey&) const;
+    position_t top_sensor (const Survey&) const;
 
     bool woody () const {
       return tool (kind).use == Use::tree;

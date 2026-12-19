@@ -226,7 +226,7 @@ namespace moppe::garden::panel {
       if (auto q = frame.screen (at)) {
         auto mass = scalar_value (volume / Watering::litre);
         auto radius = std::clamp (
-          .14f * frame.focal /
+          .14f * points_value (frame.focal) /
             std::max (.25f, meters_value ((at - frame.eye).magnitude ())) /
             p.scale,
           1.4f,
