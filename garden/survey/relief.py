@@ -2,7 +2,7 @@
 
 X is east and Z is south. The centreline is a sequence of [x, z]
 stations. Each carries the same signed offsets to the right (increasing
-Z along an eastbound line) with absolute heights in the LAS datum.
+Z along an eastbound line) with absolute heights in the survey datum.
 """
 
 import numpy as np

@@ -23,8 +23,10 @@ costs that matter when extending it.
 | Gesture | [Arrangement](../garden/arrangement.hh) and [Selection](../garden/selection.hh) | A preview can fail or be cancelled. A successful group edit makes one history entry and leaves the pieces editable. |
 | Presentation | [Scene](../garden/scene.hh) and the [panels](../garden/panel.hh) | Meshes, visible labels and controls derive from the open property, layout and view. GPU objects belong to a renderer. |
 
-A plot file describes the land. The original measured importer still
-reads a survey and its meshes. Both routes produce a `Survey`.
+A plot file owns the project and chooses a slope or a measured revision.
+The [survey reader](../garden/survey_source.cc) registers a heightfield
+and its optional assets. The original survey format has an adapter for
+its meshes and game-specific fittings. All paths produce a `Survey`.
 [Site preparation](../garden/yard.hh) establishes the measured fittings
 and light geometry before the first frame or a headless export. A frame
 can be skipped, or never drawn, without changing the property.
@@ -43,6 +45,27 @@ keeps the existing items at their measured positions. The shared
 [file output helpers](../moppe/file_output.hh) stage individual files and
 new project directories before publishing them. They provide no
 multi-writer locking or merge protocol.
+
+## What survives a better survey
+
+The [importer](garden-surveys.md) resamples terrain into local metres.
+The grid origin, horizontal projection and height reference belong to
+the survey. A layout belongs to a plot ID. Upgrading the ground or
+adding a surveyed building leaves the editable site and design files
+alone. The plot editor and command line share the same validation before
+selecting a revision. A project copy takes only the active revision.
+
+Treat these distinctions independently. `managed()` identifies an
+editable property. `planar()` selects a generated grade. Imagery, scans
+and custom structures are optional on measured ground. The first
+study's named yard pieces and working machinery still have their own
+adapter. Other sites use data for collision, shade and roof collection.
+
+The [grid mesh](../moppe/render/grid_mesh.hh) draws a detailed centre
+and optional outer rings. A renderer, section and mouse ray use the
+same cell diagonals. A deck can raise the walker while soil sections
+continue to measure the ground beneath it. The walking level follows
+the deck footprint, while planting tests also check the footprint.
 
 ## Where the engine is shared
 
@@ -96,15 +119,13 @@ changing batching or increasing the visible turf radius.
 
 ## Remaining debt and useful next tests
 
-1. **Another survey.** The original binary import still knows Kalna
-   fittings, Latvian coordinates and its starting place. Local plots
-   support arbitrary outlines over one planar grade. A tracing image
-   provides horizontal registration, never terrain heights. For sloped
-   or terraced land, first add a second measured height source with an
-   explicit datum, then test picking, contours, walking and sunlight
-   against the same few known points.
-2. **Climate and clock.** The editor supports Rīga civil time and fixed
-   UTC offsets. Plant stages assume temperate seasons shifted by six
+1. **Field corrections.** Measured sections can change the terrain when
+   compiling a survey. Future interactive grading can keep cut and fill
+   in a layout, preserving the measured surface for comparison. Check
+   picking, contours, walking and sunlight on both sides of a retaining
+   wall before adopting an editing scheme.
+2. **Climate and clock.** The editor supports Rīga and Stockholm civil
+   time and fixed UTC offsets. Plant stages assume temperate seasons shifted by six
    months in the southern hemisphere. A new climate needs local growing
    dates. A region with changing offsets needs a timezone rule.
 3. **Editor and reports.** `panel.cc`, `commands.cc`, `scene.cc` and

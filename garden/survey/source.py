@@ -16,6 +16,8 @@ from scipy import ndimage as ndi
 import shapely
 from shapely import affinity
 
+from heightfield import Grid
+
 
 class Site:
     def __init__(self, path):
@@ -104,37 +106,6 @@ class Site:
         data = dict(tri=tri.astype('f4'), ids=ids)
         np.savez(cache, **data)
         return data
-
-
-class Grid:
-    """Samples are at x,z + integer multiples of spacing, including endpoints."""
-    def __init__(self, data, x, z, spacing):
-        self.data, self.x, self.z, self.spacing = data, x, z, spacing
-
-    def __call__(self, x, z, order=1):
-        col, row = np.broadcast_arrays((x-self.x)/self.spacing,
-                                        (z-self.z)/self.spacing)
-        v = ndi.map_coordinates(self.data, [row.ravel(), col.ravel()],
-                                order=order, mode='nearest')
-        return v.reshape(row.shape)
-
-    def mesh(self):
-        rows, cols = self.data.shape
-        return np.meshgrid(self.x+np.arange(cols)*self.spacing,
-                           self.z+np.arange(rows)*self.spacing)
-
-    def bounds(self):
-        return (self.x, self.z,
-                self.x+(self.data.shape[1]-1)*self.spacing,
-                self.z+(self.data.shape[0]-1)*self.spacing)
-
-    def serialize(self, name):
-        if not np.all(np.isfinite(self.data)):
-            raise ValueError(f'Missing samples in {name}')
-        with open(name, 'wb') as f:
-            np.asarray([self.data.shape[1], self.data.shape[0]], '<u4').tofile(f)
-            np.asarray([self.x, self.z, self.spacing], '<f4').tofile(f)
-            self.data.astype('<f4').tofile(f)
 
 
 def lidar(site):

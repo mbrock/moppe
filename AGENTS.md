@@ -26,7 +26,9 @@
 - [Dārzs](docs/garden.md), the desktop garden planner, builds separately
   with `cmake --build build --target moppe-garden`. Run
   `./build/moppe-garden` for the library. `tools/garden-smoke` checks both
-  site formats without private data. Add `--render` for the editor or
+  sketches, surveys and conversion without private data. The
+  [survey guide](docs/garden-surveys.md) covers importing a height raster
+  or upgrading a measured project. Add `--render` for the editor or
   `--video` for a recorded session with ffmpeg. See the
   [shared systems and measurements](docs/garden-architecture.md).
 - Renderer smoke test: `./build/moppe-testbed` (configure with

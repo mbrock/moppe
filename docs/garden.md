@@ -1,6 +1,6 @@
 # Dārzs · a walkable garden plan
 
-Dārzs opens a local plot or a measured survey. Terrain, boundaries, trees,
+Dārzs opens a garden with a drawn or surveyed surface. Terrain, boundaries, trees,
 neighbouring buildings and yard stay in one local coordinate frame. The
 application uses Moppe's desktop host, renderer, walker, route search,
 character rig, atmosphere and solar clock. It opens a property
@@ -38,10 +38,14 @@ and wildflowers. Use **Plan** to move a bed, and **Edit site** to move
 the cottage or an established tree across both layouts. The example is
 an ordinary project in [garden/examples/cottage](../garden/examples/cottage).
 
-**Your gardens → Make a copy** does the same for any local plot.
+**Your gardens → Make a copy** does the same for any garden.
 The copy has its own identity, site, layouts and layout history. It
 leaves the original files, exported documents and photographs alone.
-Measured surveys can be opened in place.
+Opening an original survey in place still works. Make a copy to bring
+it into the plot editor. That includes all layouts and the active
+survey with its compiled textures and scans. A saved tracing image also
+travels with a copy. For a new measured property, see
+[Import or update a survey](garden-surveys.md).
 
 ### Make a garden
 
@@ -69,7 +73,7 @@ Typing replaces a highlighted value. Decimal points and commas both work.
 
 ### Refine a property
 
-In **Your gardens**, select a local plot and choose **Edit plot**.
+In **Your gardens**, select a plot and choose **Edit plot**.
 You can correct the name on the plans, location, clock, orientation,
 grades, fence, entrance and outline as measurements come in. The folder
 name and property identifier stay fixed. Width and depth scale the
@@ -81,6 +85,11 @@ layout, including ones saved while the form was open. If a smaller
 boundary cuts through a bed, move it in the named layout first. A valid
 revision replaces only `site/plot.txt`. Escape cancels. Use **Make a
 copy** first to keep the original property as an alternative.
+
+On measured land, **Next** beside the survey name previews other
+revisions. Look at the contours and the note below the outline.
+**Save plot** picks that survey for every layout. It keeps planted
+positions in the same grid. Use **Cancel** for a look without saving.
 
 ### Draw a boundary
 
@@ -147,8 +156,8 @@ and item. You can move the wall or discard the site edit, move the bed
 and try again. A successful edit keeps compatible undo steps. Back up
 the entire project folder to keep the property and its layouts together.
 
-Features supplied directly in `plot.txt` and imported surveys remain
-fixed. The site editor is for features you draw on a local plot.
+Features supplied directly in `plot.txt` and imported surveys stay fixed.
+The site editor adds a shared, editable layer over either type of ground.
 
 ### Bundle the planner
 
@@ -214,23 +223,26 @@ can find again. Plans and CSV files report northing as minus Z.
   `slope 2 -1` rises 2 cm per metre east and falls 1 cm per metre south.
   Height is zero at the origin. Optional `north DEGREES` gives the true
   bearing of grid north, clockwise from true north.
+- Optional `arrival HEADING PITCH RANGE` frames a garden view at the
+  walking start. Angles are in degrees and range is in metres. Moving
+  the entrance resets this camera.
 - `building X Z WIDTH DEPTH EAVES RISE ANGLE NAME` places a closed building
   with its centre at X Z. Eaves are above centre ground. The ridge runs
   along the width, rotated clockwise from east. Use zero rise for a flat
   roof. The walls block routes and planting. The mesh casts shade. A water
   butt uses the nearest eave by default. Click the roof name to change it.
 - `tree X Z HEIGHT EAST_RADIUS NORTH_RADIUS TRUNK_RADIUS SPECIES` places
-  a fixed tree. Use `spruce` for evergreen cover. `mark X Z NAME` adds a
+  a fixed tree. Use `spruce` or `pine` for evergreen cover. `mark X Z NAME` adds a
   label and a sun audit point. Use `landmark X Z NAME` for nearby places
   such as a road, a pond or the next field. These appear in the wider
   district view (`4`). Names can contain spaces. The plan makes room for
   named objects and crops first, then labels one of each unnamed tool.
 
-The local plot uses the same walker, proposal tools, named layouts,
-route study, sunlight, terrain sections and printing as the measured
-garden. It has no city imagery, scanned mesh or digger. Add taps to
-model the water supply.
-The sections on these features below refer to the private study.
+All gardens share the walker, proposal tools, named layouts, route
+study, sunlight, terrain sections and printing. Add taps to model
+the water supply. A survey can supply imagery, a registered scan,
+custom geometry and roofs. The original study also includes the
+street main, outdoor kitchen and digger.
 
 ## Take a walk
 
@@ -436,10 +448,11 @@ are half a metre apart, with a pale line halfway between them.
 
 Click **CSV** or press `E` with a pinned section to save the samples to
 `exports/`. Each row includes horizontal distance from A, elevation and
-grid coordinates in metres. For a local plot, CSV, PDF and the inspection
+grid coordinates in metres. For a drawn plot, CSV, PDF and the inspection
 panel use east = X and north = −Z from the drawing origin. Changing the
 bearing changes the sun direction and keeps those grid coordinates fixed.
-The measured survey uses LAS-2000.5 and LKS-92 TM. The ruler samples where
+Surveys report their own projected grid and vertical datum, for example
+LKS-92 TM and LAS-2000.5 in the original study. The ruler samples where
 the line crosses the survey mesh, including each cell's diagonal. The
 extra decimal places keep adjacent points distinct for plotting.
 They do not indicate survey accuracy. Escape clears the measurement.
@@ -660,8 +673,9 @@ toilet's current position.
 
 After building `moppe-garden`, run `tools/garden-smoke` from the checkout.
 It uses a temporary directory, copies both example properties and builds
-a small synthetic survey. It checks sunlight grids, A3 and A4 printing
-and rejection of a layout from another property. Add `--render` to
+two synthetic survey formats. It checks conversion, revision changes,
+sunlight grids, A3 and A4 printing and rejection of a layout from
+another property. Add `--render` to
 exercise the real editor, including edits to the site, reusable groups,
 undo, redo and image alignment. The renderer needs a working GPU backend
 or software Vulkan. Use `--output /tmp/my-garden-check` to keep the files
@@ -698,7 +712,9 @@ are in window points. On a 2× display, `--size 1080x1920` produces
 2160 × 3840 pixels. Plan uses a narrow perspective lens. Use the scaled
 PDF sheets for measurements.
 
-## Recompile the private study
+## Recompile the original private study
+
+For any other property use the [terrain importer](garden-surveys.md).
 
 The importer expects the Kalna study's local `survey.json`, GeoMop
 workspace, original survey folder, LoD2 archive, LAS tiles, georeferenced

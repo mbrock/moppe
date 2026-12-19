@@ -71,6 +71,7 @@ class Yard:
         self.layers = defaultdict(list)
         self.walls = []
         self.solids = []
+        self.floors = []
         self.rng = np.random.default_rng(42)
 
     def level(self, x, z):
@@ -91,24 +92,21 @@ class Yard:
         h = self.level(x, z) if height is None else height
         return Frame(self, [x, h, z], yaw(angle), layer)
 
-    def write(self, out, names):
-        for layer in ('body', 'roof', 'cloth', 'roof-cloth', 'summer'):
-            name = 'places' if layer == 'body' else 'places-'+layer
-            path = out/(name+'.mesh')
-            items = self.layers.get(layer)
-            if items:
-                data, rgb, uv, smooth = zip(*items)
-                tri = np.concatenate(data)
-                bounds = np.cumsum([0]+[len(a) for a in data])
-                parts = [slice(bounds[i], bounds[i+1]) for i, flag in
-                         enumerate(smooth) if flag]
-                normals = patch_normals(tri, parts) if parts else None
-                pack.triangle_soup(path, tri, np.concatenate(rgb),
-                                   np.concatenate(uv), normals)
-            else:
-                path.unlink(missing_ok=True)
-        if 'body' not in self.layers:
-            raise ValueError('No site details')
+    def write_layer(self, path, layer):
+        items = self.layers.get(layer)
+        if not items:
+            path.unlink(missing_ok=True)
+            return
+        data, rgb, uv, smooth = zip(*items)
+        tri = np.concatenate(data)
+        bounds = np.cumsum([0]+[len(a) for a in data])
+        parts = [slice(bounds[i], bounds[i+1]) for i, flag in
+                 enumerate(smooth) if flag]
+        normals = patch_normals(tri, parts) if parts else None
+        pack.triangle_soup(path, tri, np.concatenate(rgb),
+                           np.concatenate(uv), normals)
+
+    def write_objects(self, out, names=()):
         with (out/'places.txt').open('w') as f:
             for name in names:
                 print('place', name, file=f)
@@ -116,6 +114,31 @@ class Yard:
                 print('wall', *(f'{p:.5f}' for p in wall), file=f)
             for block in self.solids:
                 print('solid', *(f'{p:.5f}' for p in block), file=f)
+            for floor in self.floors:
+                print('floor', *(f'{p:.5f}' for p in floor), file=f)
+
+    def write_street(self, out):
+        """One registered model for any terrain import. Build a cheap
+        'shade' layer for light and picking or fall back to the full mesh.
+        """
+        from .finishes import atlas
+        if not self.layers.get('body'):
+            raise ValueError('No site details')
+        self.write_layer(out/'street.mesh', 'body')
+        pack.texture(out/'street.rgb', atlas())
+        self.write_objects(out)
+        shadow = self.layers.get('shade') or self.layers['body']
+        with (out/'roofs.bin').open('wb') as f:
+            for tri, *_ in shadow:
+                np.asarray(tri, dtype='<f4').tofile(f)
+
+    def write(self, out, names):
+        for layer in ('body', 'roof', 'cloth', 'roof-cloth', 'summer'):
+            name = 'places' if layer == 'body' else 'places-'+layer
+            self.write_layer(out/(name+'.mesh'), layer)
+        if 'body' not in self.layers:
+            raise ValueError('No site details')
+        self.write_objects(out, names)
 
 
 class Frame:
@@ -148,6 +171,16 @@ class Frame:
         p, q = self.point([(a-width/2, 0, b), (a+width/2, 0, b)])
         self.yard.solids.append((p[0], p[2], q[0], q[2], depth,
                                  p[1]+bottom, p[1]+top))
+
+    def floor(self, centre, width, depth, top):
+        """A low, level step or deck. Keep the soil underneath intact."""
+        if width <= 0 or depth <= 0:
+            raise ValueError('Invalid floor')
+        a, b = centre
+        p, q = self.point([(a-width/2, top, b), (a+width/2, top, b)])
+        if abs(p[1]-q[1]) > 1e-5 or abs(self.axes[2, 1]) > 1e-5:
+            raise ValueError('A floor must be level')
+        self.yard.floors.append((p[0], p[2], q[0], q[2], depth, p[1]))
 
     def faces(self, points, indices, color, finish='plain', uv=None,
               smooth=False):

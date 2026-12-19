@@ -190,11 +190,10 @@ def tiled_land(site, cloud):
             weight = np.clip(blend/2, 0, 1)
             h += (inner(x, z)-h)*weight
             h = relief.terrain(site, x, z, h)
+        current = Grid(h, a, b, step)
         if previous is not None:
-            blend = np.minimum.reduce([x-a, c-x, z-b, d-z])
-            w = np.clip(1.-blend/previous.spacing, 0., 1.)
-            h += (previous(x, z)-h)*w
-        previous = Grid(h, a, b, step)
+            current.join(previous)
+        previous = current
         previous.serialize(site.out / (name+'.height'))
         if name == 'plot':
             relief.edge_rows(site, previous)
