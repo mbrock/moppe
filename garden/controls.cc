@@ -558,7 +558,6 @@ namespace moppe::garden {
     m_y = y;
     if (m_digger.mounted ()) {
       if (down) {
-        m_inspect.pulse_until = m_view.elapsed + .42f * u::s;
         if (auto hit = m_view.hud ? m_panel.button (m_x, m_y) : std::nullopt) {
           if (b == Mouse::Primary && hit->action == Action::digger)
             m_digger.leave ();
@@ -575,7 +574,6 @@ namespace moppe::garden {
         cancel ();
       if (!finish_edit (true))
         return;
-      m_inspect.pulse_until = m_view.elapsed + .42f * u::s;
       m_down = true;
       m_secondary = b != Mouse::Primary;
       m_dragged = false;

@@ -8,8 +8,7 @@
 #include "print.hh"
 #include "scene.hh"
 
-#include <moppe/game/soundtrack.hh>
-#include <moppe/game/video.hh>
+#include <moppe/game/atmosphere.hh>
 
 #include <future>
 #include <memory>
@@ -23,12 +22,14 @@ namespace moppe::garden {
   // One open property. All background studies end with this session.
   class Garden {
   public:
-    Garden (Survey site, Options options, Panel&, game::Atmosphere&);
+    Garden (Survey site, Options options, Panel&);
     ~Garden ();
     void setup (render::Renderer& r, int width, int height);
     void resize (int w, int h);
     void tick (seconds_t dt, int frame);
-    bool render (render::Renderer& r, int frame);
+    // A successful draw leaves a frame open for Studio to record and end.
+    bool draw (render::Renderer&, game::Soundscape&);
+    void report () const;
     enum class Change { none, library, edit_site, apply_site, discard_site };
     Change change () {
       return std::exchange (m_change, Change::none);
@@ -116,7 +117,6 @@ namespace moppe::garden {
     Inspect m_inspect;
     Scene m_scene;
     Panel& m_panel;
-    game::Atmosphere& m_air;
     Shade m_world, m_proposals, m_unplanted;
     std::optional<Shade> m_other;
     Access m_access;
@@ -137,8 +137,6 @@ namespace moppe::garden {
     std::optional<plan_position_t> m_anchor;
     fs::path m_snapshot;
     std::future<fs::path> m_picture_picker;
-    game::VideoRecorder m_video;
-    std::optional<game::Soundtrack> m_soundtrack;
     seconds_t m_due {};
     std::optional<SunMap> m_map;
     std::stop_source m_cancel;

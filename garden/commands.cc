@@ -290,9 +290,8 @@ namespace moppe::garden {
     case A::site_edit:
       if (!m_site.local_plot () || m_view.editing_site)
         return;
-      if (m_layouts.unsaved () || m_print.valid () ||
-          !m_options.video.empty () || !m_options.audio.empty ()) {
-        say ("Finish saving or recording before editing the site.");
+      if (m_layouts.unsaved () || m_print.valid ()) {
+        say ("Finish saving or printing before editing the site.");
         return;
       }
       cancel ();

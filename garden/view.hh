@@ -110,14 +110,12 @@ namespace moppe::garden {
       return p.kind == Kind::barrel ? &p : nullptr;
     }
     std::optional<LightStudy> light;
-    bool show_pointer = false;
     std::optional<Vec2> menu;
     std::optional<Mulch> covering;
     std::optional<Proposal> preview;
     std::string_view conflict;
     std::optional<plan_position_t> moving_to;
     std::string fixture;
-    seconds_t pulse_until {};
     std::string message;
     seconds_t until {};
   };

@@ -14,6 +14,18 @@
 namespace moppe::garden {
   using namespace panel;
   namespace {
+    void site_title (Paper& p,
+                     std::string_view name,
+                     float x,
+                     float y,
+                     float width,
+                     float size) {
+      auto measured = p.bold.measure (name, { .size = size });
+      if (measured > width)
+        size = std::max (15.f, size * (width - 1.f) / measured);
+      p.label (x, y, fit (p, name, width, size), size, cream, true);
+    }
+
     void tool_grid (Paper& p,
                     const Survey& s,
                     const View& view,
@@ -184,6 +196,22 @@ namespace moppe::garden {
     return { *m_font, *m_bold, m_ink, m_text, m_buttons, scale, mx, my };
   }
 
+  void Panel::finish (render::Renderer& r, panel::Paper& p) {
+    if (m_cursor && m_cursor->x >= points_t {} && m_cursor->y >= points_t {}) {
+      const auto x = points_value (m_cursor->x) / p.scale;
+      const auto y = points_value (m_cursor->y) / p.scale;
+      const float t = 1.f - seconds_value (m_cursor->since_press) / .42f;
+      if (t > 0) {
+        const float size = 16 + 32 * (1 - t);
+        p.box (x - size / 2, y - size / 2, size, size, sun, size / 2, t * .6f);
+      }
+      p.dot (x, y, 6, pine);
+      p.dot (x, y, 4, cream);
+    }
+    r.draw_hud_text (m_text);
+    r.draw_hud (m_ink);
+  }
+
   void Panel::draw (Renderer& r,
                     const Survey& s,
                     const Frame& frame,
@@ -207,33 +235,17 @@ namespace moppe::garden {
     const auto w = points_value (frame.width) / scale,
                h = points_value (frame.height) / scale;
     auto p = paper (scale, mx, my);
-    auto finish = [&] {
-      if (inspect.show_pointer) {
-        const auto x = points_value (mx) / scale, y = points_value (my) / scale;
-        const float t = std::clamp (
-          seconds_value (inspect.pulse_until - view.elapsed) / .42f, 0.f, 1.f);
-        if (t > 0) {
-          float size = 16 + 32 * (1 - t);
-          p.box (
-            x - size / 2, y - size / 2, size, size, sun, size / 2, t * .6f);
-        }
-        p.dot (x, y, 6, pine);
-        p.dot (x, y, 4, cream);
-      }
-      r.draw_hud_text (m_text);
-      r.draw_hud (m_ink);
-    };
     if (inspect.tracing) {
       trace_panel (p, s, view, frame, inspect, w, h);
-      return finish ();
+      return finish (r, p);
     }
     if (menu.visible ()) {
       layout_panel (p, s, layouts, menu, w, h);
-      return finish ();
+      return finish (r, p);
     }
     if (digger.mounted ()) {
       digger.controls (p, w, h);
-      return finish ();
+      return finish (r, p);
     }
     if (!m_day || view.day != m_date) {
       m_day.emplace (s, view.day);
@@ -293,7 +305,7 @@ namespace moppe::garden {
       else
         layout_switch (p, layouts, 243 + extra);
       p.compass (49, 48, view.heading + s.convergence, bearing);
-      p.label (84, 45, fit (p, s.name, 139 + extra, 20), 20, cream, true);
+      site_title (p, s.name, 84, 45, 139 + extra, 20);
       p.label (84,
                64,
                format (view.mature_crops ? "Full crops   /   sun %.0f°"
@@ -323,11 +335,12 @@ namespace moppe::garden {
         site_actions (p, 18, 18);
       else {
         p.panel (18, 18, header, 64);
-        auto size = s.local_plot () ? 18.f : 21.f;
-        if (s.local_plot () && p.bold.measure (s.name, { .size = size }) > 153)
-          size = 15.5f;
-        auto title = fit (p, s.name, s.local_plot () ? 153 : 121, size);
-        p.label (34, 66, title, size, cream, true);
+        site_title (p,
+                    s.name,
+                    34,
+                    66,
+                    s.local_plot () ? 153.f : 121.f,
+                    s.local_plot () ? 18.f : 21.f);
         if (plumbed && !s.local_plot ())
           p.button (168, 43, 62, "Water", A::water, water, 0, 33);
         p.button (s.local_plot () ? 194
@@ -995,6 +1008,6 @@ namespace moppe::garden {
                14,
                mint);
     }
-    finish ();
+    finish (r, p);
   }
 }

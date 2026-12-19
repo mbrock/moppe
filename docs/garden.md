@@ -656,7 +656,10 @@ and rejection of a layout from another property. Add `--render` to
 exercise the real editor, including edits to the site, reusable groups,
 undo, redo and image alignment. The renderer needs a working GPU backend
 or software Vulkan. Use `--output /tmp/my-garden-check` to keep the files
-and screenshots in a new directory. No personal site data is needed.
+and screenshots in a new directory. With ffmpeg on PATH or named by
+`MOPPE_FFMPEG`, `--video` includes the renderer checks and records a
+short take through the library, the plan and the site editor. No personal
+site data is needed.
 
 For a specific property, set `PROJECT` to its folder and try these commands.
 
@@ -673,7 +676,10 @@ For a specific property, set `PROJECT` to its folder and try these commands.
 An audit compares the chosen layout with buildings excluded and with
 leaves off. It writes the grid to `exports/`. Video and stereo sound use
 the same frame clock. A scripted walk can use `MOPPE_CONTROL_FILE` as in the
-game. Use a disposable `--plan` when recording edits.
+game. Use a disposable `--plan` when recording edits. To include project
+creation, start with `--projects DIR` instead of `--site`. One recording
+continues across the library, site edits and layout changes. Use a fresh
+directory for each take that creates a project.
 
 For a portrait rendering of the entire plot, use `--mode plan --no-hud`
 and the same `--centre` and `--range` for every view. Compare the model

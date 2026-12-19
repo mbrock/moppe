@@ -159,8 +159,8 @@ namespace moppe::garden {
           result.projects =
             (home ? fs::path (home) : fs::current_path ()) / "Gardens";
         }
-        if (result.audit || !result.paper.empty () || !result.video.empty () ||
-            !result.plan.empty () || result.ruler || result.inspect)
+        if (result.audit || !result.paper.empty () || !result.plan.empty () ||
+            result.ruler || result.inspect)
           throw std::invalid_argument ("Specify --site for this operation.");
         if (!explicit_mode)
           result.mode = Mode::plan;

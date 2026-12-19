@@ -17,7 +17,6 @@
 #include <string>
 
 namespace moppe::game {
-  class Soundtrack;
   class FrameCapture {
   public:
     explicit FrameCapture (std::string screenshot_path);
@@ -142,7 +141,6 @@ namespace moppe::game {
     std::string m_snapshot_directory;
     int m_snapshot_count = 0;
     VideoRecorder m_video;
-    std::unique_ptr<Soundtrack> m_audio;
     bool m_took_video_frame = false;
     std::optional<VideoPlan> m_video_plan = plan_video ();
 #ifndef __EMSCRIPTEN__

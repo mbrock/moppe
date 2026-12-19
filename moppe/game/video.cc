@@ -1,11 +1,15 @@
 #include <moppe/game/video.hh>
 
 #include <moppe/environment.hh>
+#include <moppe/game/soundtrack.hh>
 
 #include <algorithm>
 #include <cerrno>
+#include <filesystem>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
+#include <utility>
 
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -30,7 +34,11 @@ namespace moppe::game {
     }
   }
 
+  VideoRecorder::VideoRecorder () = default;
+
   VideoRecorder::~VideoRecorder () {
+    // Soundtrack closes its stream without throwing on destruction.
+    m_audio.reset ();
     finish ();
   }
 
@@ -45,6 +53,34 @@ namespace moppe::game {
 #else
     std::cerr << "moppe: video: this platform cannot record\n";
 #endif
+  }
+
+  void VideoRecorder::soundtrack (const std::string& path, SoundtrackMix mix) {
+    if (!m_recording)
+      return;
+    if (m_frames || m_audio)
+      throw std::logic_error ("video: the recording has already started");
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    if (fs::weakly_canonical (path) == fs::weakly_canonical (m_path) ||
+        fs::equivalent (path, m_path, ec))
+      throw std::runtime_error ("video and audio need separate files");
+    m_audio = std::make_unique<Soundtrack> (path, m_fps, mix);
+  }
+
+  void VideoRecorder::request (render::Renderer& r, const Soundscape& audio) {
+    if (!m_recording)
+      return;
+    if (!m_audio) {
+      r.request_frame ([this] (const render::FramePixels& p) { add (p); });
+      return;
+    }
+    r.request_frame ([this, audio] (const render::FramePixels& p) {
+      const auto before = frames ();
+      add (p);
+      if (m_audio && frames () > before)
+        m_audio->add (audio);
+    });
   }
 
   void VideoRecorder::add (const render::FramePixels& frame) {
@@ -137,5 +173,7 @@ namespace moppe::game {
     }
 #endif
     m_recording = false;
+    if (auto track = std::move (m_audio))
+      track->finish ();
   }
 }

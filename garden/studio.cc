@@ -2,6 +2,9 @@
 #include "library.hh"
 #include "paper.hh"
 
+#include <moppe/game/soundtrack.hh>
+#include <moppe/game/video.hh>
+
 #include <iostream>
 
 namespace moppe::garden {
@@ -13,13 +16,18 @@ namespace moppe::garden {
       Studio (Options options, std::optional<Survey> site)
           : m_options (std::move (options)) {
         if (site)
-          m_garden = std::make_unique<Garden> (
-            std::move (*site), m_options, m_panel, m_air);
+          m_garden =
+            std::make_unique<Garden> (std::move (*site), m_options, m_panel);
       }
 
       void setup (render::Renderer& r, int width, int height) override {
         resize (width, height);
         m_panel.load (r);
+        if (!m_options.video.empty ())
+          m_video.begin (m_options.video.string (), m_options.fps);
+        if (!m_options.audio.empty ())
+          m_video.soundtrack (m_options.audio.string (),
+                              game::SoundtrackMix::full);
         if (m_garden)
           m_garden->setup (r, width, height);
         else
@@ -44,6 +52,8 @@ namespace moppe::garden {
       }
 
       void tick (seconds_t dt) override {
+        if (m_options.automated ())
+          dt = (1.f / m_options.fps) * u::s;
         if (m_garden)
           m_garden->tick (dt, m_frames);
       }
@@ -53,26 +63,43 @@ namespace moppe::garden {
           switch_session (r);
         else if (m_library)
           open_project (r);
-        if (m_garden) {
-          if (m_garden->render (r, m_frames))
-            ++m_frames;
-          return;
+        if (m_options.automated ()) {
+          const auto elapsed = m_last_press ? float (m_frames - *m_last_press) /
+                                                m_options.fps * u::s
+                                            : 1.f * u::s;
+          m_panel.record_pointer (m_x, m_y, elapsed);
         }
-        render::FrameParams fp;
-        fp.view = Mat4 ();
-        fp.proj = Mat4 ();
-        fp.clear_color = panel::pine;
-        if (!r.begin_frame (fp))
-          return;
-        m_panel.welcome (r, *m_library, m_width, m_height, m_x, m_y);
+        game::Soundscape sound;
+        if (m_garden) {
+          if (!m_garden->draw (r, sound))
+            return;
+          if (!m_options.automated ())
+            m_air.listen (sound);
+        } else {
+          render::FrameParams fp;
+          fp.view = Mat4 ();
+          fp.proj = Mat4 ();
+          fp.clear_color = panel::pine;
+          if (!r.begin_frame (fp))
+            return;
+          m_panel.welcome (r, *m_library, m_width, m_height, m_x, m_y);
+        }
+
+        // A take can include the library, a site draft and several layouts.
+        // Count only completed frames, on one clock for the entire take.
         const bool done =
-          !m_options.capture.empty () && m_frames + 1 == m_options.frames;
-        if (done)
+          m_options.automated () && m_frames + 1 >= m_options.frames;
+        if (done && !m_options.capture.empty ())
           r.request_screenshot (m_options.capture.string ());
+        m_video.request (r, sound);
         r.end_frame ();
         ++m_frames;
-        if (done)
+        if (done) {
+          if (m_garden)
+            m_garden->report ();
+          m_video.finish ();
           platform::request_quit ();
+        }
       }
 
       void key (Key k, bool down) override {
@@ -103,6 +130,8 @@ namespace moppe::garden {
       pointer_button (Mouse b, bool down, points_t x, points_t y) override {
         m_x = x;
         m_y = y;
+        if (down)
+          m_last_press = m_frames;
         if (m_garden)
           m_garden->pointer_button (b, down, x, y);
         else if (b == Mouse::Primary) {
@@ -172,8 +201,8 @@ namespace moppe::garden {
             options.plan = site->directory.parent_path () / "design.garden";
             options.resume = true;
             m_panel.reset ();
-            m_garden = std::make_unique<Garden> (
-              std::move (*site), options, m_panel, m_air);
+            m_garden =
+              std::make_unique<Garden> (std::move (*site), options, m_panel);
             m_garden->setup (r, m_width, m_height);
             platform::set_text_input (false);
             menu.preview.reset ();
@@ -190,8 +219,10 @@ namespace moppe::garden {
 
       Options m_options;
       game::Atmosphere m_air;
+      game::VideoRecorder m_video;
       Panel m_panel;
       std::optional<Library> m_library;
+      std::optional<int> m_last_press;
       std::unique_ptr<Garden> m_garden, m_previous;
       int m_width = 0, m_height = 0, m_frames = 0;
       points_t m_x = -1.f * u::pt, m_y = -1.f * u::pt;

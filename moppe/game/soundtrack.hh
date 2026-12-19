@@ -12,12 +12,14 @@
 #include <vector>
 
 namespace moppe::game {
+  enum class SoundtrackMix { full, body };
+
   // A planned recording may take minutes to draw a second. Mix each
   // accepted image's share of the soundtrack on the encoder clock,
   // independent of the presence or speed of an audio device.
   class Soundtrack {
   public:
-    enum class Mix { full, body };
+    using Mix = SoundtrackMix;
 
     Soundtrack (const std::string& path, int fps, Mix mix)
         : m_file (path, std::ios::binary), m_fps (fps), m_mix (mix) {

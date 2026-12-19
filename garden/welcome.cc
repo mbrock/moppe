@@ -298,9 +298,7 @@ namespace moppe::garden {
     p.box (0, 0, w, h, pine);
     if (menu.editor) {
       draw_outline (p, page, menu);
-      r.draw_hud_text (m_text);
-      r.draw_hud (m_ink);
-      return;
+      return finish (r, p);
     }
     const auto in_form = menu.in_form ();
     p.label (x, y + 30, "DĀRZS", 17, mint, true, TextAlign::Left, .16f);
@@ -379,7 +377,6 @@ namespace moppe::garden {
                 true,
                 0,
                 49);
-    r.draw_hud_text (m_text);
-    r.draw_hud (m_ink);
+    finish (r, p);
   }
 }

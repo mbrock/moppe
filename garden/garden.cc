@@ -11,14 +11,10 @@
 #include <iostream>
 
 namespace moppe::garden {
-  Garden::Garden (Survey site,
-                  Options options,
-                  Panel& panel,
-                  game::Atmosphere& air)
+  Garden::Garden (Survey site, Options options, Panel& panel)
       : m_site (std::move (site)), m_options (std::move (options)),
         m_layouts (m_options.plan, m_options.resume),
-        m_plan (m_layouts.start (m_site)), m_person (m_site), m_panel (panel),
-        m_air (air) {
+        m_plan (m_layouts.start (m_site)), m_person (m_site), m_panel (panel) {
     const auto& o = m_options;
     if (o.mode == Mode::scan && m_site.scan_date.empty ())
       throw std::invalid_argument (
@@ -81,11 +77,8 @@ namespace moppe::garden {
     config.mode = Mode::plan;
     config.date = m_view.day;
     config.hour = m_view.hour;
-    config.capture = m_options.capture;
-    config.frames = m_options.frames;
-    config.fps = m_options.fps;
     auto session = std::make_unique<Garden> (
-      read_plot (m_site.directory), std::move (config), m_panel, m_air);
+      read_plot (m_site.directory), std::move (config), m_panel);
     session->m_view.editing_site = true;
     session->m_view.snap = m_view.snap;
     session->m_view.reference = m_view.reference;
@@ -106,7 +99,7 @@ namespace moppe::garden {
       throw std::runtime_error ("Site changed on disk. Discard and reopen.");
     auto survey = with_existing (m_site, m_plan, previous.m_layouts);
     auto result = std::make_unique<Garden> (
-      std::move (survey), previous.m_options, m_panel, m_air);
+      std::move (survey), previous.m_options, m_panel);
     result->m_view = previous.m_view;
     result->m_view.rain = {};
     result->m_layouts = previous.m_layouts;
@@ -153,11 +146,6 @@ namespace moppe::garden {
                           &m_proposals);
       m_scene.heat (r, m_site, *m_map);
     }
-    if (!m_options.video.empty ())
-      m_video.begin (m_options.video.string (), m_options.fps);
-    if (!m_options.audio.empty ())
-      m_soundtrack.emplace (
-        m_options.audio.string (), m_options.fps, game::Soundtrack::Mix::full);
     std::cerr << "Dārzs: ready, " << m_site.trees.size () << " crowns, "
               << m_site.parcel.corners ().size () << " parcel corners, "
               << m_plan.items.size () << " proposals\n";
@@ -239,8 +227,6 @@ namespace moppe::garden {
   }
 
   void Garden::tick (seconds_t dt, int number) {
-    if (m_options.automated ())
-      dt = (1.f / m_options.fps) * u::s;
     m_view.elapsed += dt;
     picture_ready ();
     if (m_print.valid () && m_print.wait_for (std::chrono::seconds (0)) ==
@@ -323,9 +309,7 @@ namespace moppe::garden {
     }
   }
 
-  bool Garden::render (render::Renderer& r, int number) {
-    m_inspect.show_pointer =
-      m_options.automated () && m_x >= points_t {} && m_y >= points_t {};
+  bool Garden::draw (render::Renderer& r, game::Soundscape& sound) {
     if (!m_inspect.studying && !m_view.visibility.buildings) {
       m_view.visibility.buildings = true;
       m_reset = true;
@@ -357,9 +341,6 @@ namespace moppe::garden {
     m_digger.prepare (r);
     auto frame = camera ();
     auto sky = sky_at (m_site, m_view.day, m_view.hour);
-    auto sound = listen (sky, frame);
-    if (!m_options.automated ())
-      m_air.listen (sound);
     auto fp = frame.params (sky, m_view.elapsed);
     if (m_view.mode == Mode::plan || m_view.mode == Mode::scan)
       fp.fog_scale = 0.f / u::m;
@@ -400,46 +381,30 @@ namespace moppe::garden {
       r.request_screenshot (m_snapshot.string ());
       m_snapshot.clear ();
     }
-    if (number + 1 == m_options.frames && !m_options.capture.empty ())
-      r.request_screenshot (m_options.capture.string ());
-    if (!m_options.video.empty ())
-      r.request_frame ([this, sound] (const render::FramePixels& p) {
-        const auto before = m_video.frames ();
-        m_video.add (p);
-        if (m_soundtrack && m_video.frames () > before)
-          m_soundtrack->add (sound);
-      });
-    r.end_frame ();
-    if (m_options.automated () && number + 1 >= m_options.frames) {
-      std::cerr << "Dārzs: gardener at "
-                << meters_value (x_of (m_person.feet ())) << " "
-                << meters_value (z_of (m_person.feet ())) << ", "
-                << m_plan.items.size () << " proposals, "
-                << (m_person.busy () ? "en route" : "resting") << "\n";
-      const auto& water = m_person.water ();
-      const auto& arm = m_digger.sand ().digger;
-      if (m_digger.mounted () || arm.tipped > cubic_meters_t {})
-        std::cerr << "Dārzs: digger "
-                  << (m_digger.mounted () ? "mounted" : "parked") << ", scoop "
-                  << scalar_value (arm.load / Watering::litre) << " L, poured "
-                  << scalar_value (arm.tipped / Watering::litre) << " L\n";
-      if (water.supply_open || water.carrying () || water.serial)
-        std::cerr << "Dārzs: "
-                  << game::irrigation::hint (water, m_person.supply ().service)
-                  << ", landed "
-                  << scalar_value (m_person.watering ().landed /
-                                   Watering::litre)
-                  << " L, on beds "
-                  << scalar_value (m_person.watering ().in_beds /
-                                   Watering::litre)
-                  << " L\n";
-      if (!m_options.video.empty ())
-        m_video.finish ();
-      if (m_soundtrack)
-        m_soundtrack->finish ();
-      platform::request_quit ();
-    }
+    sound = listen (sky, frame);
     return true;
+  }
+
+  void Garden::report () const {
+    std::cerr << "Dārzs: gardener at " << meters_value (x_of (m_person.feet ()))
+              << " " << meters_value (z_of (m_person.feet ())) << ", "
+              << m_plan.items.size () << " proposals, "
+              << (m_person.busy () ? "en route" : "resting") << "\n";
+    const auto& water = m_person.water ();
+    const auto& arm = m_digger.sand ().digger;
+    if (m_digger.mounted () || arm.tipped > cubic_meters_t {})
+      std::cerr << "Dārzs: digger "
+                << (m_digger.mounted () ? "mounted" : "parked") << ", scoop "
+                << scalar_value (arm.load / Watering::litre) << " L, poured "
+                << scalar_value (arm.tipped / Watering::litre) << " L\n";
+    if (water.supply_open || water.carrying () || water.serial)
+      std::cerr << "Dārzs: "
+                << game::irrigation::hint (water, m_person.supply ().service)
+                << ", landed "
+                << scalar_value (m_person.watering ().landed / Watering::litre)
+                << " L, on beds "
+                << scalar_value (m_person.watering ().in_beds / Watering::litre)
+                << " L\n";
   }
 
   Visibility Garden::camera_visibility () const {

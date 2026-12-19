@@ -57,10 +57,6 @@ namespace moppe::game {
     if (m_pcm && std::fclose (m_pcm.release ()) != 0)
       throw std::runtime_error ("video: closing stereo track failed");
 #endif
-    if (m_audio) {
-      m_audio->finish ();
-      m_audio.reset ();
-    }
   }
 
   bool FrameCapture::before_frame (render::Renderer& r,
@@ -165,17 +161,7 @@ namespace moppe::game {
                                    const Soundscape& audio) {
     const auto take = [&] {
       m_took_video_frame = true;
-      if (m_audio) {
-        r.request_frame ([this, audio] (const render::FramePixels& frame) {
-          const auto before = m_video.frames ();
-          m_video.add (frame);
-          if (m_audio && m_video.frames () > before)
-            m_audio->add (audio);
-        });
-        return;
-      }
-      r.request_frame (
-        [this] (const render::FramePixels& frame) { m_video.add (frame); });
+      m_video.request (r, audio);
     };
     const int index = m_video_render_frame++;
     if (!m_video_plan) {
@@ -223,13 +209,8 @@ namespace moppe::game {
         const std::string_view mix = mode && *mode ? mode : "full";
         if (mix != "body" && mix != "full")
           throw std::runtime_error ("video audio mode must be body or full");
-        namespace fs = std::filesystem;
-        if (fs::weakly_canonical (path) == fs::weakly_canonical (plan.path))
-          throw std::runtime_error ("video and audio need separate files");
-        m_audio = std::make_unique<Soundtrack> (
-          path,
-          plan.fps,
-          mix == "body" ? Soundtrack::Mix::body : Soundtrack::Mix::full);
+        m_video.soundtrack (
+          path, mix == "body" ? SoundtrackMix::body : SoundtrackMix::full);
       }
 #endif
     }

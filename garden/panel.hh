@@ -151,6 +151,10 @@ namespace moppe::garden {
   class Panel {
   public:
     void load (render::Renderer&);
+    // Recorded pointer feedback follows the host across session changes.
+    void record_pointer (points_t x, points_t y, seconds_t since_press) {
+      m_cursor = Cursor { x, y, since_press };
+    }
     void welcome (render::Renderer&,
                   const Library&,
                   int width,
@@ -181,7 +185,13 @@ namespace moppe::garden {
                const Shade* previous);
 
   private:
+    struct Cursor {
+      points_t x, y;
+      seconds_t since_press;
+    };
+    std::optional<Cursor> m_cursor;
     panel::Paper paper (float scale, points_t mx, points_t my);
+    void finish (render::Renderer&, panel::Paper&);
     std::unique_ptr<render::Font> m_font, m_bold;
     render::DrawList m_ink;
     render::TextList m_text;

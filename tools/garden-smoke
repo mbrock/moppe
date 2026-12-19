@@ -9,6 +9,7 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import wave
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,7 +75,7 @@ def bitmap(file):
     file.write_bytes(header + info + pixels)
 
 
-def exercise(binary, root, render):
+def exercise(binary, root, render, video):
     def run(*args, controls=None, success=True):
         env = os.environ.copy()
         env.pop('MOPPE_CONTROL_FILE', None)
@@ -185,6 +186,27 @@ def exercise(binary, root, render):
     shot('reload', project, (), '--layer', 'aerial')
     check(design.read_bytes() == before, 'Image changed the layout')
 
+    if video:
+        # A take survives a change of editor. It has one encoder, one
+        # soundtrack and one timebase, including frames in the library.
+        control = root / 'tour.input'
+        control.write_text('seq 1\nwait .15\nclick 700 100\nwait .25\n'
+                           'click 1122 741\nwait .3\nclick 319 64\nwait .35\n'
+                           'click 343 64\n')
+        movie, sound = root / 'tour.mp4', root / 'tour.wav'
+        out = run('--projects', root / 'Gardens', '--size', '1280x800',
+                  '--video', movie, '--audio', sound, '--frames', '48',
+                  '--fps', '30', controls=control)
+        check(out.count('Dārzs: ready,') == 3 and '48 frames' in out, out)
+        with movie.open('rb') as file:
+            check(file.read(8)[4:] == b'ftyp', 'Expected an MP4 file')
+        with wave.open(str(sound)) as wav:
+            check(wav.getnchannels() == 2 and
+                  wav.getnframes() * 30 == 48 * wav.getframerate(),
+                  'Soundtrack did not follow all frames')
+        print('Recorded 48 frames across the library, layout and site editor')
+
+
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
@@ -192,13 +214,16 @@ if __name__ == '__main__':
                         default=ROOT / 'build/moppe-garden')
     parser.add_argument('--render', action='store_true',
                         help='Also exercise the SDL editor in hidden windows')
+    parser.add_argument('--video', action='store_true',
+                        help='Include --render and a short take with ffmpeg')
     parser.add_argument('--output', type=Path,
                         help='Keep results in a new directory')
     options = parser.parse_args()
     binary = options.binary.resolve(strict=True)
+    render = options.render or options.video
     if options.output:
         options.output.mkdir(parents=True)
-        exercise(binary, options.output.resolve(), options.render)
+        exercise(binary, options.output.resolve(), render, options.video)
     else:
         with tempfile.TemporaryDirectory(prefix='garden-smoke-') as name:
-            exercise(binary, Path(name), options.render)
+            exercise(binary, Path(name), render, options.video)
