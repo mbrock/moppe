@@ -1977,7 +1977,8 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
     endif()
   endif()
   target_link_libraries(moppe PRIVATE moppe-game)
-  moppe_add_sdl_host(moppe)
+  moppe_add_sdl_host(moppe PRE_JS
+    ${CMAKE_CURRENT_SOURCE_DIR}/moppe/platform/web/game.js)
 
   # The packaged game source sets omit the standalone workshops.
   if(EMSCRIPTEN)

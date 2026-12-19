@@ -4,8 +4,9 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import vm from "node:vm"
 
-const source = new URL("../../moppe/platform/web/pre.js", import.meta.url)
-const pre = new vm.Script(readFileSync(source, "utf8"))
+const web = new URL("../../moppe/platform/web/", import.meta.url)
+const pre = new vm.Script(readFileSync(new URL("pre.js", web), "utf8"))
+const game = new vm.Script(readFileSync(new URL("game.js", web), "utf8"))
 const storage = new Map()
 const sheets = new Map()
 const previous = "/tmp/moppe-relief.previous"
@@ -48,17 +49,25 @@ function visit(mode = "normal") {
   const relief = {
     result: { transaction: () => ({ objectStore: () => maps }), close() {} },
   }
+  const opened = []
   const indexedDB = {
     open(name) {
+      opened.push(name)
       if (mode === "blocked") throw new Error("Storage disabled")
       return name === "moppe-relief" ? relief : open
     },
   }
   const Module = {}
-  pre.runInNewContext({
-    Module, FS, indexedDB, location: { search: "" },
+  const context = vm.createContext({
+    Module, FS, indexedDB, location: { search: "" }, ENV: {},
     URLSearchParams, Uint8Array,
   })
+  pre.runInContext(context)
+  assert.deepEqual(opened, [])
+  game.runInContext(context)
+  assert.deepEqual(opened, ["moppe-lighting", "moppe-relief"])
+  Module.configureGame()
+  assert.equal(context.ENV.MOPPE_ROUTE_GRAPH, "1")
   function finish() { read.onsuccess(); sheet.onsuccess() }
   if (mode !== "blocked") {
     open.onsuccess()

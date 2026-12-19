@@ -189,10 +189,12 @@ The cache folder and screenshots (`P`) stay in memory.
   the device to the program as `Module.preinitializedWebGPUDevice`.
   Acquiring a device is asynchronous, and the host wants one when it makes
   its window, so the program starts only once the device is there.
-- It turns the address into arguments and environment. On device loss or
-  an uncaptured WebGPU error, it shows the first failure over the canvas
-  (`Module.moppeFail`) and stops the frame loop and audio. Send the message
-  and adapter name with a bug report.
+- On device loss or an uncaptured WebGPU error, it shows the first failure
+  over the canvas (`Module.moppeFail`) and stops the frame loop and audio.
+  Send the message and adapter name with a bug report.
+
+Only Moppe loads `game.js`. It opens the lighting and relief caches and
+turns the address into arguments and environment settings.
 
 The host is the desktop's. A browser's loop is the page's, so
 `platform::run` arranges a turn of the host's loop at each animation frame
