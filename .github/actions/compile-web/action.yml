@@ -65,7 +65,7 @@ runs:
           land-1024-play-123-${{ hashFiles('moppe/terrain/**',
           'moppe/map/**', 'moppe/spatial/**', 'moppe/game/land.*', 'moppe/game/world.hh',
           'moppe/game/generated_world.*', 'moppe/game/world_cache.*', 'tools/bake-land',
-          'moppe/*.hh', 'third_party/core-math/**', 'CMakeLists.txt',
+          'moppe/*.hh', 'third_party/core-math/**', 'CMakeLists.txt', 'cmake/**',
           'flake.lock') }}
 
     - name: Bake the land

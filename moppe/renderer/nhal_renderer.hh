@@ -15,8 +15,8 @@ namespace moppe::nhal {
   // moppe/renderer/shaders/world.lisp: a drawn program's vertex and
   // fragment stages, a shadow caster's vertex stage and an empty fragment
   // stage, or a compute program's one stage. The members are the programs
-  // of world.lisp, in the order of the world_programs.def that CMake
-  // generates from it. The renderer reads the code in place, so it must
+  // of world.lisp, in the order of the generated world_programs.def.
+  // The renderer reads the code in place, so it must
   // outlive the renderer; the functions below return static ones.
   struct WorldShaders {
 #define MOPPE_WORLD_DRAWN(name) StageCode name[2];

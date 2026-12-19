@@ -4,7 +4,7 @@
 ;;; RGBA8 colour, four flag bytes (lit, fogged, wind, flutter), and four
 ;;; bytes of what the surface is made of (render::Surface: metallic,
 ;;; roughness, clear coat, and sheen above a flag that it is a material).
-;;; The rows below are the layout's one statement: CMake reads them into
+;;; The rows below are the layout's one statement: luv-shaderc emits
 ;;; the header whose static_asserts hold render::Vertex to them
 ;;; (renderer/core/resources.cc), so a field moved on one side stops the build.
 (eval-when (:compile-toplevel :load-toplevel :execute)

@@ -26,7 +26,11 @@
 extern "C" void game_updates_finish (void);
 #endif
 
+#ifdef MOPPE_DEFAULT_XBOX_WORLD
+int moppe_main (int argc, char** argv) {
+#else
 int main (int argc, char** argv) {
+#endif
   using namespace moppe;
   MOPPE_PROFILE_THREAD ("Main");
   MOPPE_PROFILE_ZONE ("main");
@@ -69,6 +73,13 @@ int main (int argc, char** argv) {
 #endif
   // A package carrying a host-baked world starts in that world by default;
   // the command line can still ask for another, which is then generated.
+#ifdef MOPPE_BUNDLED_WORLD_CACHE
+  if (!environment ("MOPPE_BAKED_WORLD")) {
+    const auto directory = platform::asset_path (MOPPE_BUNDLED_WORLD_CACHE);
+    if (game::read_world_cache_identity (directory))
+      set_environment ("MOPPE_BAKED_WORLD", directory.c_str ());
+  }
+#endif
   if (const std::optional bundled =
         game::read_world_cache_identity (game::bundled_world_cache ())) {
     options.world_size.reset ();
