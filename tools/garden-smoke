@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""Exercise the shipped garden planner on disposable projects, offline."""
+
+import argparse
+import csv
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import tempfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = ROOT / 'garden/examples'
+
+
+def check(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def legacy(site):
+    """Minimal survey in the binary format used by the private importer."""
+    site.mkdir(parents=True)
+    (site / 'survey.txt').write_text("""MOPPE_GARDEN 1
+Legacy garden
+500000 314000 8 56.95 24.1 -0.07
+0 30
+3 -24
+4
+-14 -34
+14 -34
+14 30
+-14 30
+""")
+    for name in ['walls.txt', 'roofs.bin']:
+        (site / name).write_bytes(b'')
+    (site / 'trees.txt').write_text('10 8 6 2 2 0.14 apple 1\n')
+    (site / 'features.txt').write_text('1 10 Orchard\n8 22 Gate\n')
+    (site / 'landmarks.txt').write_text('35 -110 Neighbour\n')
+
+    def mesh(name, x, z, y, width):
+        with (site / (name + '.mesh')).open('wb') as out:
+            out.write(struct.pack('<2I', 4, 6))
+            for u, v in [(0, 0), (0, 1), (1, 0), (1, 1)]:
+                out.write(struct.pack('<8f4B', x + width*u, y, z + width*v,
+                                      0, 1, 0, u, v, 255, 255, 255, 255))
+            out.write(struct.pack('<6I', 0, 1, 2, 1, 3, 2))
+
+    def photo(name, rgb):
+        data = struct.pack('<ii', 16, 16) + bytes(rgb) * 256
+        (site / (name + '.rgb')).write_bytes(data)
+
+    for i, name in enumerate(['plot', 'local', 'blocks', 'region']):
+        edge = 64 * 4 ** i
+        header = struct.pack('<iifff', 65, 65, -edge, -edge, edge / 32)
+        (site / (name + '.height')).write_bytes(header + bytes(4 * 65 * 65))
+        mesh(name, -edge, -edge, -.04*i, 2*edge)
+        photo(name, (126, 164, 79))
+    for name in ['street', 'district', 'skyline']:
+        mesh(name, -80, -70, .5, 10)
+    photo('drone', (37, 146, 66))
+    photo('aerial', (68, 96, 123))
+
+
+def bitmap(file):
+    # A two-colour sheet with a known aspect ratio, for SDL 3.2 and 3.4.
+    pixels = (bytes.fromhex('e7ffff') * 120 + bytes.fromhex('51931c') * 120)
+    pixels *= 300
+    header = struct.pack('<2sIHHI', b'BM', 54 + len(pixels), 0, 0, 54)
+    info = struct.pack('<IiiHH6I', 40, 240, 300, 1, 24, 0, len(pixels),
+                       0, 0, 0, 0)
+    file.write_bytes(header + info + pixels)
+
+
+def exercise(binary, root, render):
+    def run(*args, controls=None, success=True):
+        env = os.environ.copy()
+        env.pop('MOPPE_CONTROL_FILE', None)
+        if controls:
+            env['MOPPE_CONTROL_FILE'] = str(controls)
+        result = subprocess.run([binary, *args], env=env, cwd=root,
+                                text=True, capture_output=True, timeout=300)
+        check((result.returncode == 0) == success,
+              f'{result.args} returned {result.returncode}\n'
+              f'{result.stdout}\n{result.stderr}')
+        return result.stdout + result.stderr
+
+    def audit(project, count):
+        site = project / 'site'
+        out = run('--site', site, '--audit', '--date', '2026-06-21')
+        check(f'{count} samples saved' in out, out)
+        csv_path, = (project / 'exports').glob('*.csv')
+        with csv_path.open() as file:
+            rows = list(csv.DictReader(file))
+        check(len(rows) == count, f'Wrong sample count for {site}')
+        light = [float(row['direct_sun_h']) for row in rows]
+        check(0 <= min(light) < max(light) <= 24, 'Expected sun and shade')
+        book = project / 'print'
+        run('--site', site, '--pdf', book)
+        for size in ['A3', 'A4']:
+            pdf, = book.glob(f'*- {size}.pdf')
+            data = pdf.read_bytes()
+            check(data.startswith(b'%PDF-') and data.rstrip().endswith(b'%%EOF'),
+                  f'Incomplete print at {pdf}')
+        print(f'{project.name} · {count} light readings · A3 and A4')
+
+    old = root / 'legacy'
+    legacy(old / 'site')
+    audit(old, 7168)
+    for name, count in [('orchard', 5376), ('cottage', 4242)]:
+        shutil.copytree(EXAMPLES / name, root / name)
+        audit(root / name, count)
+    out = run('--site', root / 'orchard/site', '--audit', '--plan',
+              root / 'cottage/design.garden', success=False)
+    check('belongs to another property' in out, out)
+
+    if not render:
+        return
+
+    # Display points at the requested window size, including on Retina.
+    def shot(name, project, script=(), *args):
+        path = root / (name + '.png')
+        control = root / (name + '.input')
+        control.write_text('seq 1\nwait .16\n' +
+                           '\nwait .15\n'.join(script) + '\n')
+        out = run('--site', project / 'site', '--mode', 'plan',
+                  '--size', '1280x800', '--screenshot', path,
+                  '--frames', str(18 + len(script)*5), '--fps', '30',
+                  *args, controls=control)
+        check(path.is_file() and path.stat().st_size > 1000, out)
+        print(f'Captured {path.name}')
+
+    shot('survey', old, (), '--mode', 'garden')
+    shot('aerial', old, (), '--layer', 'aerial')
+    shot('reach', root / 'cottage', (), '--layer', 'hose')
+    project = root / 'draft'
+    site = project / 'site'
+    site.mkdir(parents=True)
+    shutil.copyfile(root / 'cottage/site/plot.txt', site / 'plot.txt')
+    design = project / 'design.garden'
+    groups = ['click 196 407', 'click 194 561']
+    shot('groups', project, groups)
+    kitchen = [*groups, 'click 580 364', 'point 549 454', 'click 549 454']
+    shot('beds', project, kitchen)
+    before = design.read_bytes()
+    check(len(before.splitlines()) == 8, 'Expected a path and four beds')
+    shot('house', project, ['click 319 64', 'click 200 560', 'click 251 363',
+                            'point 594 255', 'click 594 255', 'click 343 64'])
+    check((site / 'existing.garden').is_file(), 'Site did not save')
+    check(design.read_bytes() == before, 'Editing site modified layout')
+    shot('refused', project, [*groups, 'click 580 364', 'point 598 240',
+                              'click 598 240'])
+    check(design.read_bytes() == before, 'Placed a bed inside the house')
+    shot('save', project, ['click 86 372', 'click 1065 237',
+                           'click 1067 364', 'text Kitchen', 'tap Enter'])
+    saved = project / 'Groups/Kitchen.group'
+    check(saved.is_file() and len(saved.read_text().splitlines()) == 6,
+          'Expected five pieces in a portable group')
+    reuse = [*groups, 'click 251 364', 'point 740 450', 'tap R',
+             'click 740 450']
+    # Redo in a second session with the same starting design. The two
+    # captures distinguish a real undo from a failed placement.
+    shot('undo', project, [*reuse, 'tap Q'])
+    check(design.read_bytes() == before, 'Undo changed the original items')
+    shot('reuse', project, [*reuse, 'tap Q', 'tap Y'])
+    after = design.read_bytes()
+    check(after.startswith(before) and len(after.splitlines()) == 13,
+          'Expected the original beds and a rotated second group')
+    design.write_bytes(before)
+
+    source = root / 'sample.bmp'
+    bitmap(source)
+    shot('align', project, ['click 1180 125', 'click 455 146', 'click 825 605',
+                            'click 422 118', 'click 859 641', 'tap Enter'],
+         '--reference', source)
+    source.unlink()
+    image = (site / 'reference.map').read_bytes()
+    tag, x, z, w, angle, opacity, nx, nz = struct.unpack('<8s5fii', image[:36])
+    check(tag == b'MOPREF01' and (nx, nz) == (240, 300) and
+          len(image) == 36 + nx*nz*3 and 32 < w < 35 and abs(angle) < 3 and
+          14 < x < 16 and 17 < z < 19 and opacity == .75,
+          'Incorrect picture registration')
+    shot('reload', project, (), '--layer', 'aerial')
+    check(design.read_bytes() == before, 'Image changed the layout')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--binary', type=Path,
+                        default=ROOT / 'build/moppe-garden')
+    parser.add_argument('--render', action='store_true',
+                        help='Also exercise the SDL editor in hidden windows')
+    parser.add_argument('--output', type=Path,
+                        help='Keep results in a new directory')
+    options = parser.parse_args()
+    binary = options.binary.resolve(strict=True)
+    if options.output:
+        options.output.mkdir(parents=True)
+        exercise(binary, options.output.resolve(), options.render)
+    else:
+        with tempfile.TemporaryDirectory(prefix='garden-smoke-') as name:
+            exercise(binary, Path(name), options.render)

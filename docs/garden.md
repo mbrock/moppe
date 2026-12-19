@@ -649,6 +649,17 @@ toilet's current position.
 
 ## Reproduce a check or film
 
+After building `moppe-garden`, run `tools/garden-smoke` from the checkout.
+It uses a temporary directory, copies both example properties and builds
+a small synthetic survey. It checks sunlight grids, A3 and A4 printing
+and rejection of a layout from another property. Add `--render` to
+exercise the real editor, including edits to the site, reusable groups,
+undo, redo and image alignment. The renderer needs a working GPU backend
+or software Vulkan. Use `--output /tmp/my-garden-check` to keep the files
+and screenshots in a new directory. No personal site data is needed.
+
+For a specific property, set `PROJECT` to its folder and try these commands.
+
 ```sh
 ./build/moppe-garden --site "$PROJECT/site" --audit \
   --date 2026-12-21 --time 12.35 --probe 5 23
