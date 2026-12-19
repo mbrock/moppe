@@ -10,7 +10,8 @@ namespace moppe::garden {
 
     // Dapple over many metres. The repeated ground tile supplies detail
     // below a blade's width and the colours here break up its repeats.
-    PackedRgba8 turf (plan_position_t p, bool inside) {
+    PackedRgba8 turf (plan_position_t p, bool inside, meters_t margin) {
+      const auto weight = smoothstep (4.f, 52.f, meters_value (margin));
       auto patches = [p] (unsigned count) {
         auto lap = [] (meters_t d) {
           return scalar_value (d / (128 * m)) * proportion[one];
@@ -27,7 +28,8 @@ namespace moppe::garden {
         return { .53f + light + .16f * dry,
                  .77f + light,
                  .48f + light - .12f * dry };
-      return { .39f + light + .12f * dry, .58f + light, .43f + light };
+      const auto grain = (.43f * light + .04f * (dry - .5f)) * weight;
+      return { .44f + grain, .57f + grain, .42f + grain };
     }
   }
 
@@ -54,19 +56,31 @@ namespace moppe::garden {
     mesh.indices.reserve (6 * (g.width - 1) * (g.height - 1));
     for (int j = 0; j < g.height; ++j)
       for (int i = 0; i < g.width; ++i) {
-        const auto p = g.point (i, j);
+        // Continue the plane to the horizon with the outer strip of
+        // triangles. Measurements, shadows and walking use the finite
+        // samples and never depend on this visual margin.
+        auto extend = [] (int i, int size) {
+          return (i == 0 ? -1 : i == size - 1 ? 1 : 0) * 9000.f * m;
+        };
+        auto extra =
+          plan_displacement (extend (i, g.width), extend (j, g.height));
+        const auto p = g.point (i, j) + extra;
         const auto q = plan_value (p);
+        const auto margin =
+          g.spacing * std::min ({ i, j, g.width - i - 1, g.height - j - 1 });
         const auto k = std::uint32_t (mesh.vertices.size ());
         auto& v = mesh.vertices.emplace_back ();
         v.px = q.x ();
-        v.py = g.samples[k];
+        v.py =
+          g.samples[k] -
+          meters_value ((x_of (extra) * n[0] + z_of (extra) * n[2]) / n[1]);
         v.pz = q.z ();
         v.nx = n[0];
         v.ny = n[1];
         v.nz = n[2];
         v.u = q.x () / 13.f;
         v.v = q.z () / 13.f;
-        v.color = turf (p, site.parcel.contains (p));
+        v.color = turf (p, site.parcel.contains (p), margin);
         v.lit = v.fogged = 1;
         if (i && j) {
           const auto a = k - g.width;

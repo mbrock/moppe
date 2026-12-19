@@ -59,8 +59,25 @@ namespace moppe::garden {
     return fp;
   }
 
-  void View::go (const Survey& site, Mode next) {
+  scale_factor_t panel_scale (points_t width, points_t height) {
+    return std::min ({ 1.15f,
+                       points_value (width) / 1140.f,
+                       points_value (height) / 704.f }) *
+           scale_factor[one];
+  }
+
+  void View::follow (const Survey& site) {
+    distance = 7.4f * u::m;
+    pitch = (mode == Mode::walk   ? -5.f
+             : site.local_plot () ? -16.f
+                                  : -27.f) *
+            u::deg;
+  }
+
+  void View::go (const Survey& site, Mode next, int w, int h) {
     mode = next;
+    whole_plot =
+      mode == Mode::plan || (mode == Mode::orbit && site.local_plot ());
     if (layer == Layer::aerial || layer == Layer::drone)
       layer = Layer::terrain;
     heading = 0.f * u::deg;
@@ -70,22 +87,11 @@ namespace moppe::garden {
     switch (next) {
     case Mode::garden:
       target = site.spawn ();
-      distance = 7.4f * u::m;
+      follow (site);
       heading = -6.f * u::deg;
-      pitch = -27.f * u::deg;
       break;
-    case Mode::plan: {
-      // Frame the entire cadastral outline between the controls. Keep the
-      // street gate clear of the taller date and time strip at the bottom.
-      if (site.parcel.empty ())
-        break;
-      const auto outline = site.parcel.bounds ();
-      const auto span = std::max (outline.width (), outline.depth ());
-      target = outline.centre () + plan_displacement ({}, span * .039f);
-      distance = span / (.655f * 2.f *
-                         std::tan (radians_in (radians_t (10.f * u::deg))));
+    case Mode::plan:
       break;
-    }
     case Mode::orbit:
       orbit_height = .45f * u::m;
       distance = 85.f * u::m;
@@ -97,7 +103,7 @@ namespace moppe::garden {
       target =
         site.parcel.gate () + plan_displacement (.12f * u::m, -2.05f * u::m);
       heading = 3.f * u::deg;
-      pitch = -5.f * u::deg;
+      follow (site);
       break;
     case Mode::district:
       if (layer == Layer::routes)
@@ -115,11 +121,11 @@ namespace moppe::garden {
       layer = Layer::terrain;
       break;
     }
+    if (whole_plot)
+      return fit (site, w, h);
     if (!site.local_plot ())
       return;
     if (on_foot ()) {
-      if (mode == Mode::garden)
-        pitch = -16.f * u::deg;
       target = site.spawn ();
       auto aim = site.parcel.bounds ().centre () - target;
       if (length (aim) < .1f * u::m)
@@ -127,11 +133,54 @@ namespace moppe::garden {
       heading = degrees_t (
         std::atan2 (meters_value (x_of (aim)), -meters_value (z_of (aim))) *
         u::rad);
-    } else if (mode == Mode::orbit || mode == Mode::district) {
+    } else if (mode == Mode::district) {
       auto outline = site.parcel.bounds ();
       target = outline.centre ();
-      distance = std::max (outline.width (), outline.depth ()) *
-                 (mode == Mode::orbit ? 1.48f : 2.3f);
+      distance = std::max (outline.width (), outline.depth ()) * 2.3f;
+    }
+  }
+
+  void View::fit (const Survey& site, int w, int h) {
+    if (!whole_plot || site.parcel.empty () || w <= 0 || h <= 0)
+      return;
+    const auto box = site.parcel.bounds ();
+    target = box.centre ();
+    // Keep the near corners above the time strip. In an oblique view
+    // these are much nearer to the eye than the far side of the plot.
+    if (mode == Mode::plan)
+      target += plan_displacement ({}, box.depth () * .039f);
+    else {
+      auto a = radians_in (radians_t (heading));
+      auto shift = std::max (box.width (), box.depth ()) * .13f;
+      target += plan_displacement (-std::sin (a) * shift, std::cos (a) * shift);
+    }
+    const auto f = frame (site, w, h);
+    const auto scale = panel_scale (f.width, f.height).numerical_value_in (one);
+    const auto side = .5f * f.width - 279.f * u::pt * scale;
+    const auto top = .5f * f.height - 98.f * u::pt * scale;
+    const auto bottom = .5f * f.height - 141.f * u::pt * scale;
+    // Solve the perspective projection inequalities for the boom length
+    // with the same basis and focal length that draw and pick the land.
+    distance = 4.5f * u::m;
+    auto include = [&] (position_t p) {
+      auto offset = displacement_value (p - f.focus);
+      const auto x = dot (offset, f.right);
+      const auto y = dot (offset, f.up);
+      const auto z = dot (offset, f.forward);
+      auto ratio = std::max (std::abs (x) * scalar_value (f.focal / side),
+                             std::abs (y) *
+                               scalar_value (f.focal / (y < 0 ? bottom : top)));
+      distance = std::max (distance, (ratio - z) * u::m);
+    };
+    for (auto v : site.parcel.corners ())
+      include (site.on_ground (v));
+    for (const auto& b : site.buildings) {
+      if (!site.parcel.contains (plan (b.frame.at)))
+        continue;
+      for (int i : { -1, 1 })
+        for (int j : { -1, 0, 1 })
+          include (b.frame.world (displacement (
+            i * b.width / 2, j ? b.eaves : b.eaves + b.rise, j * b.depth / 2)));
     }
   }
 
@@ -179,6 +228,7 @@ namespace moppe::garden {
   void View::look (float dx, float dy) {
     if (mode == Mode::plan)
       return;
+    whole_plot = false;
     heading += dx * .23f * u::deg;
     const bool walk = mode == Mode::walk;
     pitch = std::clamp (pitch + dy * (walk ? -.19f : .19f) * u::deg,
@@ -193,11 +243,13 @@ namespace moppe::garden {
       plan_displacement (right * c + ahead * s, right * s - ahead * c);
     auto candidate = target + step;
     if (!on_foot () && site.ground.back ().sample (candidate)) {
+      whole_plot = false;
       target = candidate;
     }
   }
 
   void View::lift (meters_t change) {
+    whole_plot = false;
     if (mode == Mode::orbit)
       orbit_height =
         std::clamp (orbit_height + change, meters_t {}, max_height);
@@ -205,16 +257,18 @@ namespace moppe::garden {
 
   void View::zoom (scale_factor_t factor) {
     if (mode != Mode::walk) {
-      distance = std::clamp (distance * factor.numerical_value_in (one),
-                             (mode == Mode::plan     ? 4.5f
-                              : mode == Mode::garden ? 2.5f
-                              : mode == Mode::orbit  ? .48f
-                                                     : 1.4f) *
-                               u::m,
-                             (mode == Mode::district ? 4700.f
-                              : mode == Mode::garden ? 34.f
-                                                     : 1400.f) *
-                               u::m);
+      whole_plot = false;
+      distance =
+        std::clamp (distance * factor.numerical_value_in (one),
+                    (mode == Mode::plan     ? 4.5f
+                     : mode == Mode::garden ? 2.5f
+                     : mode == Mode::orbit  ? .48f
+                                            : 1.4f) *
+                      u::m,
+                    (mode == Mode::district || mode == Mode::plan ? 4700.f
+                     : mode == Mode::garden                       ? 34.f
+                                                                  : 1400.f) *
+                      u::m);
     }
   }
 }

@@ -11,6 +11,8 @@ namespace moppe::garden {
   enum class Mode { plan, orbit, walk, district, scan, garden };
   enum class Layer { terrain, aerial, drone, sun, routes };
 
+  scale_factor_t panel_scale (points_t width, points_t height);
+
   struct Frame {
     position_t eye, focus;
     Vec3 forward, right, up;
@@ -32,6 +34,7 @@ namespace moppe::garden {
     static constexpr meters_t max_height = 18.f * u::m;
     bool labels = true, hide_trees = false, boundary = true;
     bool gardener = true;
+    bool whole_plot = false;
     bool mature_crops = false;
     bool difference = false;
     bool water = false;
@@ -48,7 +51,9 @@ namespace moppe::garden {
       return mode == Mode::garden || mode == Mode::walk;
     }
     Frame frame (const Survey&, int w, int h) const;
-    void go (const Survey&, Mode);
+    void go (const Survey&, Mode, int w = 1140, int h = 704);
+    void fit (const Survey&, int w, int h);
+    void follow (const Survey&);
     void pan (const Survey&, meters_t right, meters_t ahead);
     void zoom (scale_factor_t factor);
     void lift (meters_t change);

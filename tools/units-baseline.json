@@ -50,12 +50,12 @@
       "escapes": 4173
     },
     "Garden planner": {
-      "share": 55.3,
+      "share": 55.8,
       "files": 74,
-      "typed": 620,
+      "typed": 632,
       "raw_float": 442,
       "raw_vector": 59,
-      "escapes": 378
+      "escapes": 386
     },
     "HUD & map": {
       "share": 92.1,
@@ -135,7 +135,7 @@
       "typed": 2490,
       "raw_float": 924,
       "raw_vector": 261,
-      "escapes": 2493
+      "escapes": 2494
     },
     "Vehicles & on-foot body": {
       "share": 91.5,

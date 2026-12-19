@@ -226,7 +226,7 @@ namespace moppe::garden {
         m_distance = m_view.distance;
         m_pitch = m_view.pitch;
       }
-      m_view.go (m_site, mode);
+      m_view.go (m_site, mode, m_w, m_h);
       if (barrel) {
         m_inspect.selected = barrel;
         m_inspect.at = m_plan.items[*barrel].at;
@@ -659,8 +659,7 @@ namespace moppe::garden {
         cancel ();
         auto d = direction_value (m_person.pose ().heading);
         m_view.heading = degrees_t (std::atan2 (d[0], -d[2]) * u::rad);
-        m_view.pitch = (m_view.mode == Mode::garden ? -27.f : -5.f) * u::deg;
-        m_view.distance = 7.4f * u::m;
+        m_view.follow (m_site);
       } else
         go (m_view.mode);
       return;
@@ -669,6 +668,7 @@ namespace moppe::garden {
         auto focus = *m_inspect.at;
         if (m_inspect.collector (m_view, m_plan)) {
           go (Mode::orbit);
+          m_view.whole_plot = false;
           m_view.target = focus;
           m_view.distance = 9.5f * u::m;
           m_view.pitch = -32.f * u::deg;
@@ -676,6 +676,7 @@ namespace moppe::garden {
           act (Action::walk_to);
         else {
           go (Mode::orbit);
+          m_view.whole_plot = false;
           m_view.target = focus;
           m_view.distance = 12.f * u::m;
         }

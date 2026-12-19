@@ -29,6 +29,8 @@ namespace moppe::garden {
     m_view.gardener = o.gardener;
     m_view.hide_trees = o.hide;
     m_view.hud = o.hud;
+    if (o.centre || o.range || o.heading || o.pitch || o.focus_height)
+      m_view.whole_plot = false;
     if (o.centre)
       m_view.target = *o.centre;
     if (o.range)
@@ -94,6 +96,7 @@ namespace moppe::garden {
   void Garden::resize (int w, int h) {
     m_w = w;
     m_h = h;
+    m_view.fit (m_site, w, h);
   }
 
   game::Soundscape Garden::listen (const game::SkyReading& sky,
@@ -288,6 +291,9 @@ namespace moppe::garden {
     auto fp = frame.params (sky, m_view.elapsed);
     if (m_view.mode == Mode::plan || m_view.mode == Mode::scan)
       fp.fog_scale = 0.f / u::m;
+    if (m_view.mode == Mode::orbit && m_site.local_plot ())
+      fp.fog_scale = std::min<attenuation_t> (
+        fp.fog_scale, .085f / meters_value (m_view.distance) / u::m);
     if (m_view.mode == Mode::district)
       fp.fog_scale = .00018f / u::m;
     if (m_view.mode == Mode::scan)

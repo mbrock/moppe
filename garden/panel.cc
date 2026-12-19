@@ -291,9 +291,8 @@ namespace moppe::garden {
                     const SunMap* map,
                     const Shade* previous) {
     using namespace render;
-    const auto scale = std::min ({ 1.15f,
-                                   points_value (frame.width) / 1140.f,
-                                   points_value (frame.height) / 704.f });
+    const auto scale =
+      panel_scale (frame.width, frame.height).numerical_value_in (one);
     const auto w = points_value (frame.width) / scale,
                h = points_value (frame.height) / scale;
     auto p = paper (scale, mx, my);

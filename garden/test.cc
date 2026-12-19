@@ -455,6 +455,44 @@ namespace moppe::garden {
       }
     }
 
+    MOPPE_TEST (local_plot_fits_between_controls_in_both_orientations) {
+      for (auto width : { "5", "200" })
+        for (auto depth : { "4", "180" }) {
+          auto s = NewPlot { .width = width,
+                             .depth = depth,
+                             .slope_x = "25",
+                             .slope_z = "-20" }
+                     .preview ();
+          for (auto mode : { Mode::plan, Mode::orbit }) {
+            View v;
+            v.go (s, mode);
+            for (auto [w, h] : { std::pair { 640, 360 },
+                                 { 1280, 800 },
+                                 { 680, 1100 },
+                                 { 2730, 1200 } }) {
+              v.fit (s, w, h);
+              auto f = v.frame (s, w, h);
+              const auto scale =
+                panel_scale (f.width, f.height).numerical_value_in (one);
+              for (auto p : s.parcel.corners ()) {
+                auto q = f.screen (s.on_ground (p));
+                MOPPE_CHECK (
+                  q && q->x () >= 275 * scale && q->x () <= w - 275 * scale &&
+                  q->z () >= 95 * scale && q->z () <= h - 138 * scale);
+                auto picked = s.pick (
+                  f.eye,
+                  f.ray (display_points (q->x ()), display_points (q->z ())));
+                MOPPE_CHECK (picked && length (plan (*picked) - p) < .003f * m);
+              }
+            }
+            v.zoom (.75f * scale_factor[one]);
+            const auto saved = v.distance;
+            v.fit (s, 680, 1100);
+            MOPPE_CHECK (v.distance == saved);
+          }
+        }
+    }
+
     MOPPE_TEST (garden_orbit_can_inspect_a_window_or_lower_shelf) {
       auto s = fixture ();
       View v;
