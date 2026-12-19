@@ -319,9 +319,9 @@ namespace moppe::garden {
     return true;
   }
 
-  std::vector<Triangle> Survey::roofs () const {
+  std::vector<Triangle> Survey::fixed_surfaces () const {
     if (local_plot ())
-      return building_triangles (buildings);
+      return fixed_triangles (*this);
     auto path = directory / "roofs.bin";
     Input f (path);
     using Packed = std::array<float, 9>;

@@ -190,7 +190,7 @@ namespace moppe::garden {
   }
 
   void Shade::surroundings (const Survey& s) {
-    for (auto& tri : s.roofs ())
+    for (auto& tri : s.fixed_surfaces ())
       triangle (tri, Block::building);
     for (auto& t : s.trees)
       tree (t);

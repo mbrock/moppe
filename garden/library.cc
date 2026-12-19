@@ -110,6 +110,14 @@ namespace moppe::garden {
         update ();
       }
       break;
+    case A::project_fence:
+      if (creating ()) {
+        draft.fenced = arg != 0;
+        if (!enabled (field))
+          focus (field - 1);
+        update ();
+      }
+      break;
     case A::project_open:
       m_opening = true;
       break;
@@ -141,7 +149,11 @@ namespace moppe::garden {
       return browse ();
     if (k == Key::Tab) {
       const auto count = int (fields.size ());
-      focus ((field + (m_shift ? count - 1 : 1)) % count);
+      const auto step = m_shift ? count - 1 : 1;
+      auto next = (field + step) % count;
+      if (!enabled (next))
+        next = (next + step) % count;
+      focus (next);
     }
     if (k == Key::Backspace) {
       auto& value = draft.*fields[field].value;

@@ -24,12 +24,19 @@ namespace moppe::garden {
     }
   };
 
+  struct Perimeter {
+    meters_t height = .9f * u::m;
+    meters_t opening = 3.04f * u::m;
+  };
+
   // Keep the legal outline intact for area, printing and siting. The
   // physical boundary follows the same edges with a gap at the gate.
   class Parcel {
   public:
     Parcel () = default;
-    Parcel (std::vector<plan_position_t> corners, plan_position_t gate);
+    Parcel (std::vector<plan_position_t> corners,
+            plan_position_t gate,
+            Perimeter fence = {});
 
     const auto& corners () const {
       return m_corners;
@@ -39,6 +46,12 @@ namespace moppe::garden {
     }
     const auto& boundary () const {
       return m_boundary;
+    }
+    const auto& outline () const {
+      return m_boundary.empty () ? m_edges : m_boundary;
+    }
+    const Perimeter& fence () const {
+      return m_fence;
     }
     plan_position_t gate () const {
       return m_gate;
@@ -53,6 +66,7 @@ namespace moppe::garden {
   private:
     std::vector<plan_position_t> m_corners;
     plan_position_t m_gate {};
+    Perimeter m_fence;
     std::vector<Segment> m_edges, m_boundary;
     ParcelBounds m_bounds {};
   };

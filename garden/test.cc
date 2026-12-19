@@ -1100,6 +1100,55 @@ start 212 206
       MOPPE_CHECK (!s.pick (target, s.ground.front ().plane_normal ()));
     }
 
+    MOPPE_TEST (local_plot_optional_rails_match_walking_shade_and_print) {
+      ScratchLayouts root;
+      for (bool fenced : { true, false }) {
+        NewPlot draft;
+        draft.name = fenced ? "Fenced" : "Open";
+        draft.fenced = fenced;
+        draft.opening = "2,5";
+        auto created = draft.create (root.directory);
+        auto s = Survey::load (created.directory);
+        MOPPE_CHECK (s.has_structures () == fenced);
+        MOPPE_CHECK (s.parcel.boundary ().empty () != fenced);
+        MOPPE_CHECK (s.clear (plan_position (12.8f, 32), .4f * m));
+        MOPPE_CHECK (s.clear (plan_position (13.f, 32), .4f * m) != fenced);
+        if (fenced) {
+          MOPPE_CHECK (s.parcel.fence ().opening == 2.5f * m);
+          MOPPE_CHECK (fixed_structures (s).indices.size () ==
+                       s.fixed_surfaces ().size () * 3);
+        }
+        Shade shade;
+        shade.surroundings (s);
+        shade.index ();
+        const auto across = unit_direction (normalized (Vec3 (0, .003f, 1)));
+        for (auto x : { 2.f, 12.f }) {
+          auto start = plan_position (x, 31.f);
+          auto ray = shade.first (s.on_ground (start, .34f * m), across, {});
+          const bool blocked = fenced && x < 10.f;
+          MOPPE_CHECK ((ray.kind == Block::building) == blocked);
+          Gardener g (s);
+          g.load (start, 180.f * u::deg, {});
+          for (int i = 0; i < 60; ++i)
+            g.advance ((1.f / 30) * u::s,
+                       { .heading = 180.f * u::deg, .forward = 1 });
+          MOPPE_CHECK ((z_of (plan (g.feet ())) < 32.f * m) == blocked);
+        }
+      }
+      NewPlot narrow;
+      narrow.width = "4";
+      narrow.opening = "5";
+      bool invalid = false;
+      try {
+        narrow.preview ();
+      } catch (const std::invalid_argument&) {
+        invalid = true;
+      }
+      MOPPE_CHECK (invalid);
+      narrow.gate = NewPlot::Side::west;
+      MOPPE_CHECK (narrow.preview ().parcel.fence ().opening == 5 * m);
+    }
+
     MOPPE_TEST (local_plot_walk_out_of_the_gate_stops_before_the_last_sample) {
       auto s = NewPlot { .slope_x = "20" }.preview ();
       Gardener g (s);

@@ -493,10 +493,10 @@ namespace moppe::garden {
       m_images.push_back (lawn_tile (r));
       m_land[0] =
         r.create_indexed_mesh (plot_land (s, m_images.back ().get ()));
-      if (!s.buildings.empty ()) {
+      if (!s.buildings.empty ())
         m_materials.load (r, true);
-        m_city[0] = r.create_indexed_mesh (plot_buildings (s, m_materials));
-      }
+      if (s.has_structures ())
+        m_city[0] = r.create_indexed_mesh (fixed_structures (s, m_materials));
     }
     m_leaf_atlas = leaf_atlas (r);
     trees (r,
@@ -986,7 +986,7 @@ namespace moppe::garden {
     if (view.boundary && !view.on_foot () &&
         (map || view.distance > 10.f * u::m)) {
       ink.color (gold);
-      for (auto edge : s.parcel.boundary ())
+      for (auto edge : s.parcel.outline ())
         line (ink, s, edge.a, edge.b, width, .145f * u::m);
     }
     if (view.grid) {

@@ -19,7 +19,7 @@ namespace moppe::garden {
   void draw_building (render::DrawList&,
                       const Building&,
                       const game::BuildingMaterials& = {});
-  std::vector<Triangle> building_triangles (std::span<const Building>);
-  render::IndexedMesh plot_buildings (const Survey&,
-                                      const game::BuildingMaterials& = {});
+  std::vector<Triangle> fixed_triangles (const Survey&);
+  render::IndexedMesh fixed_structures (const Survey&,
+                                        const game::BuildingMaterials& = {});
 }

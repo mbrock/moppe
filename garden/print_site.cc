@@ -131,15 +131,15 @@ namespace moppe::garden::sheets {
   void Plot::project (pdf::Book& pdf, const Survey& s) const {
     Projection mask (*this);
     if (s.local_plot ()) {
-      if (!s.buildings.empty ()) {
-        mask.mesh (plot_buildings (s));
+      if (s.has_structures ()) {
+        mask.mesh (fixed_structures (s));
         mask.edges ();
         pdf.mask (mask.nx, mask.ny, palette, mask.image);
       }
       return;
     }
     if (!s.directory.empty () && fs::exists (s.directory / "roofs.bin"))
-      for (const auto& t : s.roofs ())
+      for (const auto& t : s.fixed_surfaces ())
         mask.triangle (
           mask.pixel (t[0]), mask.pixel (t[1]), mask.pixel (t[2]), 1);
     // Rebuild the static parts, including the hand-built fittings. The

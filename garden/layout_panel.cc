@@ -45,7 +45,7 @@ namespace moppe::garden::panel {
       p.label (
         hi.x () + 12, centre.z () + 5, format ("%.4g m", h), 15, cream, true);
     }
-    for (auto edge : s.parcel.boundary ())
+    for (auto edge : s.parcel.outline ())
       p.line (map (edge.a),
               map (edge.b),
               annotated ? 2.8f : 1.4f,

@@ -127,6 +127,7 @@ namespace moppe::garden {
       throw std::runtime_error ("Expected MOPPE_PLOT 1 in plot.txt");
     std::vector<plan_position_t> corners;
     plan_position_t gate {};
+    Perimeter fence { .height = {} };
     grade_t east {}, south {};
     std::set<std::string> seen;
     int index = 1;
@@ -164,6 +165,10 @@ namespace moppe::garden {
         corners.push_back (row.point ());
       else if (key == "gate")
         gate = row.point ();
+      else if (key == "opening")
+        fence.opening = row.number (.9f, 10.f) * m;
+      else if (key == "fence")
+        fence.height = row.number (.3f, 2.5f) * m;
       else if (key == "start")
         s.rear = row.point ();
       else if (key == "mark")
@@ -204,7 +209,7 @@ namespace moppe::garden {
     for (auto key : { "id", "name", "location", "gate", "start" })
       if (!seen.contains (key))
         throw std::runtime_error (std::string ("Missing plot field ") + key);
-    s.parcel = Parcel (std::move (corners), gate);
+    s.parcel = Parcel (std::move (corners), gate, fence);
     validate (s);
     s.ground.push_back (slope (s.parcel.bounds (), east, south));
     auto ground = [&] (plan_position_t p) {

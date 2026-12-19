@@ -9,6 +9,11 @@ namespace moppe::garden {
       Paper& p, const Library& menu, int index, float x, float y, float width) {
       auto [label, member] = menu.fields[index];
       const auto& value = menu.draft.*member;
+      if (!menu.enabled (index)) {
+        p.label (x + 1, y, label, 15, sage, true);
+        p.label (x + 1, y + 35, "No fence", 17, sage);
+        return;
+      }
       const auto active = menu.field == index;
       p.hit (x, y - 16, width, 64, A::project_field, index);
       auto over = p.buttons.back ().contains (p.mx, p.my);
@@ -27,11 +32,10 @@ namespace moppe::garden {
 
     void form (Paper& p, const Library& menu, float x, float y) {
       field (p, menu, 0, x, y, 492);
-      for (int i = 0; i < 2; ++i)
-        field (p, menu, 1 + i, x + i * 253, y + 79, 239);
       for (int i = 0; i < 3; ++i) {
-        field (p, menu, 3 + i, x + i * 169, y + 158, 154);
-        field (p, menu, 6 + i, x + i * 169, y + 263, 154);
+        field (p, menu, 1 + i, x + i * 169, y + 79, 154);
+        field (p, menu, 4 + i, x + i * 169, y + 158, 154);
+        field (p, menu, 7 + i, x + i * 169, y + 263, 154);
       }
       p.label (
         x + 1,
@@ -45,17 +49,34 @@ namespace moppe::garden {
         "Grid bearing runs clockwise from true north. Positive slopes rise.",
         14,
         sage);
-      p.label (x + 1, y + 371, "Gate on the plot edge", 15, sage, true);
+      p.label (x + 1, y + 371, "Entrance", 15, sage, true);
       constexpr std::string_view sides[] { "South", "West", "North", "East" };
       for (int i = 0; i < 4; ++i)
-        p.button (x + i * 125,
+        p.button (x + i * 78,
                   y + 381,
-                  117,
+                  72,
                   sides[i],
                   A::project_gate,
                   int (menu.draft.gate) == i,
                   i,
                   37);
+      p.label (x + 326, y + 371, "Boundary", 15, sage, true);
+      p.button (x + 326,
+                y + 381,
+                80,
+                "Open",
+                A::project_fence,
+                !menu.draft.fenced,
+                0,
+                37);
+      p.button (x + 412,
+                y + 381,
+                80,
+                "Rails",
+                A::project_fence,
+                menu.draft.fenced,
+                1,
+                37);
     }
 
     void folders (Paper& p, const Library& menu, float x, float y) {

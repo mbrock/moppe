@@ -106,7 +106,10 @@ namespace moppe::garden {
     position_t on_ground (plan_position_t, meters_t rise = {}) const;
     std::optional<position_t> pick (position_t eye, direction_t ray) const;
     bool clear (plan_position_t, meters_t radius) const;
-    std::vector<Triangle> roofs () const;
+    std::vector<Triangle> fixed_surfaces () const;
+    bool has_structures () const {
+      return !buildings.empty () || !parcel.boundary ().empty ();
+    }
   };
 
   struct Photo {

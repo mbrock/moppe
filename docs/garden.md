@@ -30,7 +30,10 @@ Browsing and previewing a new property leave the library untouched.
 ### Make a garden
 
 On first launch, enter a name and a width and depth between 4 and 200 m.
-Choose which edge has the gate. The preview shows the outline, true north,
+Choose the entrance side and either **Open** land or **Rails**. For a rail
+fence, enter the clear gate width in metres. The fence follows the slope
+and appears in the sun, walking and print studies.
+The preview shows the outline, true north,
 the starting point and the area. Tab and Shift+Tab move between fields.
 Typing replaces a highlighted value. Decimal points and commas both work.
 
@@ -100,6 +103,10 @@ can find again. Plans and CSV files report northing as minus Z.
 - List the boundary corners in order, without repeating the first. Keep
   each dimension within 200 m. Put `gate X Z` on the edge and `start X Z`
   at a clear spot inside. Test the outline with `--audit` before editing.
+- Optional `fence HEIGHT` adds a continuous timber rail fence, 0.3 to 2.5 m
+  tall. Leave this out for open land. Use `opening WIDTH` for the clear
+  width of the gate, from 0.9 to 10 m. To fence just part of the site,
+  choose open land and draw individual runs in Plan.
 - Optional `slope EAST SOUTH` gives the rise in percent along each axis.
   `slope 2 -1` rises 2 cm per metre east and falls 1 cm per metre south.
   Height is zero at the origin. Optional `north DEGREES` gives the true

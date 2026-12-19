@@ -17,6 +17,7 @@ namespace moppe::garden {
       Field { "Garden name", &NewPlot::name },
       Field { "Width   /   m", &NewPlot::width },
       Field { "Depth   /   m", &NewPlot::depth },
+      Field { "Gate width   /   m", &NewPlot::opening },
       Field { "Latitude", &NewPlot::latitude },
       Field { "Longitude", &NewPlot::longitude },
       Field { "UTC offset", &NewPlot::clock },
@@ -25,6 +26,9 @@ namespace moppe::garden {
       Field { "South slope   /   %", &NewPlot::slope_z }
     };
     static constexpr int page_size = 7;
+    bool enabled (int index) const {
+      return draft.fenced || fields[index].value != &NewPlot::opening;
+    }
 
     explicit Library (fs::path directory);
     void browse (const fs::path& current = {});

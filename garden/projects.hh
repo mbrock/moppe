@@ -24,6 +24,8 @@ namespace moppe::garden {
     std::string latitude = "56.95", longitude = "24.1", clock = "riga";
     std::string north = "0", slope_x = "0", slope_z = "0";
     Side gate = Side::south;
+    bool fenced = true;
+    std::string opening = "3";
 
     Survey preview () const;
     Survey create (const fs::path& root) const;

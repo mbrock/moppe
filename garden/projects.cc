@@ -80,10 +80,18 @@ namespace moppe::garden {
       clock == "riga" || clock == "Riga"
         ? "riga"
         : std::format ("{}", field (clock, "UTC offset", -12, 14));
+    std::string fence;
+    if (fenced) {
+      auto gap = field (opening, "Gate width", .9f, 10.f) * m;
+      if (gap > (x == w / 2 ? w : d))
+        throw std::invalid_argument (
+          "Choose an opening that fits the gate side.");
+      fence = std::format ("fence 0.9\nopening {}\n", meters_value (gap));
+    }
     return std::format (
       "MOPPE_PLOT 1\nid {}\nname {}\nlocation {} {} {}\nnorth {}\n"
       "slope {} {}\ncorner 0 0\ncorner {} 0\ncorner {} {}\ncorner 0 {}\n"
-      "gate {} {}\nstart {} {}\n",
+      "gate {} {}\nstart {} {}\n{}",
       id,
       name,
       field (latitude, "Latitude", -90, 90),
@@ -99,7 +107,8 @@ namespace moppe::garden {
       meters_value (x),
       meters_value (z),
       meters_value (inside (x, w)),
-      meters_value (inside (z, d)));
+      meters_value (inside (z, d)),
+      fence);
   }
 
   Survey NewPlot::preview () const {

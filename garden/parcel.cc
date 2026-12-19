@@ -18,8 +18,10 @@ namespace moppe::garden {
     return length (p - closest (p)) < radius;
   }
 
-  Parcel::Parcel (std::vector<plan_position_t> corners, plan_position_t gate)
-      : m_corners (std::move (corners)), m_gate (gate) {
+  Parcel::Parcel (std::vector<plan_position_t> corners,
+                  plan_position_t gate,
+                  Perimeter fence)
+      : m_corners (std::move (corners)), m_gate (gate), m_fence (fence) {
     if (empty ())
       return;
 
@@ -42,11 +44,15 @@ namespace moppe::garden {
       prev = v;
     }
     m_bounds = { lo, hi };
+    if (fence.height == meters_t {})
+      return;
+    if (fence.opening >= perimeter)
+      throw std::invalid_argument ("Gate opening exceeds the perimeter");
     if (best >= 1.65f * u::m) {
       m_boundary = m_edges;
       return;
     }
-    constexpr auto half = 1.52f * u::m;
+    const auto half = fence.opening / 2;
     meters_t start {};
     for (auto [a, b] : m_edges) {
       const auto len = length (b - a);

@@ -23,6 +23,7 @@ namespace moppe::garden {
     project_select,
     project_field,
     project_gate,
+    project_fence,
     project_page,
     layouts,
     layout_close,

@@ -187,11 +187,22 @@ namespace moppe::garden {
     return triangles;
   }
 
-  std::vector<Triangle>
-  building_triangles (std::span<const Building> buildings) {
+  static void draw_site (render::DrawList& dl,
+                         const Survey& s,
+                         const game::BuildingMaterials& tiles) {
+    for (const auto& building : s.buildings)
+      draw_building (dl, building, tiles);
+    const auto fence = Proposal::make (Kind::fence, {});
+    for (auto edge : s.parcel.boundary ()) {
+      auto rail = fence.stretched (edge.a, edge.b, false);
+      rail.height = s.parcel.fence ().height;
+      draw_structure (dl, s, rail, tiles);
+    }
+  }
+
+  std::vector<Triangle> fixed_triangles (const Survey& s) {
     render::DrawList dl;
-    for (const auto& building : buildings)
-      draw_building (dl, building);
+    draw_site (dl, s, {});
     return triangles_of (dl);
   }
 
@@ -202,11 +213,10 @@ namespace moppe::garden {
     return triangles_of (dl);
   }
 
-  render::IndexedMesh plot_buildings (const Survey& site,
-                                      const game::BuildingMaterials& tiles) {
+  render::IndexedMesh fixed_structures (const Survey& site,
+                                        const game::BuildingMaterials& tiles) {
     render::DrawList dl;
-    for (const auto& building : site.buildings)
-      draw_building (dl, building, tiles);
+    draw_site (dl, site, tiles);
     dl.batch_static_materials ();
     return index_mesh (dl);
   }
