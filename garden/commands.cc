@@ -439,9 +439,9 @@ namespace moppe::garden {
     case A::study_month:
     case A::study_time: {
       const auto date = study_date (m_view.day, unsigned (arg));
-      if (date != m_view.day ||
-          m_view.visibility.foliage != summer_foliage (date)) {
-        m_view.date (date);
+      if (date != m_view.day || m_view.visibility.foliage !=
+                                  Season (date, m_site.latitude).in_leaf ()) {
+        m_view.date (m_site, date);
         m_reset = true;
         invalidate ();
       }
@@ -467,7 +467,7 @@ namespace moppe::garden {
         first + days (int (std::round (fraction.numerical_value_in (one) *
                                        (year.is_leap () ? 365 : 364))));
       if (value != m_view.day) {
-        m_view.date (value);
+        m_view.date (m_site, value);
         invalidate ();
       }
       return;

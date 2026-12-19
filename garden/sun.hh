@@ -1,18 +1,13 @@
 #pragma once
 
+#include "calendar.hh"
 #include "survey.hh"
 
-#include <moppe/game/daylight.hh>
-
 #include <atomic>
-#include <chrono>
 #include <memory>
 #include <stop_token>
 
 namespace moppe::garden {
-  using Date = std::chrono::sys_days;
-  std::string iso (Date date);
-  Date date_from (std::string_view text);
   game::SkyReading sky_at (const Survey& site, Date date, hours_t hour);
   degrees_t altitude (direction_t ray);
   degrees_t azimuth (const Survey&, direction_t ray);
@@ -130,9 +125,6 @@ namespace moppe::garden {
                 Visibility,
                 const Shade* proposals = nullptr) const;
   };
-
-  bool summer_foliage (Date);
-  Date study_date (Date, unsigned month);
 
   struct LightDay {
     std::array<Block, 96> sky;

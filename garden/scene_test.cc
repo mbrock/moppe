@@ -36,7 +36,7 @@ namespace moppe::garden {
       Scene scene;
       View view;
       view.go (s, Mode::plan);
-      view.date (date_from ("2026-06-21"));
+      view.date (s, date_from ("2026-06-21"));
       auto& vertices = renderer.baked_vertex_counts;
       auto update = [&] {
         vertices.clear ();
@@ -59,10 +59,10 @@ namespace moppe::garden {
       plan.items.back ().width += .2f * u::m;
       // The boards, soil and plants in that one bed.
       MOPPE_CHECK (update () == 3);
-      view.date (date_from ("2026-07-21"));
+      view.date (s, date_from ("2026-07-21"));
       // Tomatoes ripen. Carrots already had the same growth stage.
       MOPPE_CHECK (update () == 1);
-      view.date (date_from ("2026-08-21"));
+      view.date (s, date_from ("2026-08-21"));
       MOPPE_CHECK (update () == 0);
     }
 

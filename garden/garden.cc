@@ -25,7 +25,7 @@ namespace moppe::garden {
         (o.layer == Layer::aerial || o.layer == Layer::drone))
       throw std::invalid_argument ("No photographs for this plot");
     m_view.go (m_site, o.mode);
-    m_view.date (o.date);
+    m_view.date (m_site, o.date);
     m_view.hour = o.hour;
     m_view.layer = o.layer;
     m_view.labels = o.labels;

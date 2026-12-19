@@ -144,7 +144,9 @@ can find again. Plans and CSV files report northing as minus Z.
 - `location LATITUDE LONGITUDE CLOCK` uses degrees north and east. Use
   `riga` for the Latvian daylight-saving rule or a fixed UTC offset in
   hours, such as `-5` or `5.5`. A fixed offset stays fixed all year.
-  Crop and foliage calendars still follow northern seasons.
+  The display and printed study identify the selected clock. A negative
+  latitude shifts seasonal colours, blossoms, crops and deciduous cover
+  six months. The sun always follows the actual date and location.
 - List the boundary corners in order, without repeating the first. Keep
   each dimension within 200 m. Put `gate X Z` on the edge and `start X Z`
   at a clear spot inside. Test the outline with `--audit` before editing.
@@ -482,16 +484,22 @@ to move the reading. Closing the study restores the buildings. An export
 with buildings hidden has a separate `-no-buildings.csv` filename.
 
 The sky uses the [NOAA solar approximation](https://gml.noaa.gov/grad/solcalc/solareqns.PDF),
-the site's latitude and longitude, grid convergence and
-[Latvian civil time](https://www.em.gov.lv/en/article/night-sunday-clocks-must-be-turned-back-one-hour).
-The site frame is LKS-92 TM (EPSG:3059). East is +X, south is +Z, heights
-are relative to a LAS-2000.5 datum. The solar study uses triangulated roofs
-and walls, surveyed chimney stacks, light standards, ground, yard structures,
-trunks and approximate crown envelopes. The study considers 2,758 city
-buildings out to 1.75 km. The map keeps far geometry out of the street
-view when it is below the local skyline. May through October defaults to
-leaves on. The conifer beyond the eastern fence keeps its crown in winter.
-The low winter sun is sensitive to roof height and the survey date.
+the site's latitude and longitude, grid bearing and local clock. The
+default temperate model puts deciduous trees in leaf from May through
+October in the north and November through April in the south. Conifers
+keep their crowns. Press `L` or use **In leaf** to test a different
+assumption on the selected day. Monthly readings always use the seasonal
+default. The model assumes a temperate growing cycle even in the tropics.
+
+The measured Rīga site uses
+[Latvian civil time](https://www.em.gov.lv/en/article/night-sunday-clocks-must-be-turned-back-one-hour)
+and LKS-92 TM (EPSG:3059). East is +X, south is +Z, heights are relative
+to a LAS-2000.5 datum. The solar study uses triangulated roofs and walls,
+surveyed chimney stacks, light standards, ground, yard structures, trunks
+and approximate crown envelopes. The study considers 2,758 city buildings
+out to 1.75 km. The map keeps far geometry out of the street view when it
+is below the local skyline. The low winter sun is sensitive to roof
+height and the survey date.
 
 These are clear-sky estimates of direct light. Clouds, reflected light,
 foliage translucency and individual crop leaves are outside this model.

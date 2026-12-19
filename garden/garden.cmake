@@ -14,6 +14,7 @@ add_library(garden-core STATIC EXCLUDE_FROM_ALL
   garden/structures.cc
   garden/levels.cc
   garden/rain.cc
+  garden/calendar.cc
   garden/sun.cc
   garden/plan.cc
   garden/plan_io.cc
@@ -46,6 +47,7 @@ target_link_libraries(moppe-garden PRIVATE garden-core)
 moppe_add_sdl_host(moppe-garden)
 if(TARGET moppe-tests)
   target_sources(moppe-tests PRIVATE garden/test.cc garden/digger_test.cc
-    garden/outline_test.cc garden/existing_test.cc garden/scene_test.cc)
+    garden/outline_test.cc garden/existing_test.cc garden/scene_test.cc
+    garden/calendar_test.cc)
   target_link_libraries(moppe-tests PRIVATE garden-core)
 endif()

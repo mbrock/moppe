@@ -59,7 +59,7 @@ namespace moppe::garden {
     void zoom (scale_factor_t factor);
     void lift (meters_t change);
     void look (points_t dx, points_t dy);
-    void date (Date value);
+    void date (const Survey&, Date value);
   };
 
   struct Inspect {

@@ -26,8 +26,6 @@ namespace moppe::garden {
                    right = Align::right;
     constexpr Ink exposure[] { 0x515e87, 0x8cacc7, 0xc3dad9, 0xf6e6a8,
                                0xf4c562, 0xec9947, 0xd66a35 };
-    constexpr const char* months[] { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                                     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 
     template <class... Args>
     std::string fmt (const char* format, Args... args) {
@@ -537,7 +535,7 @@ namespace moppe::garden {
                    quiet);
         book.text (214,
                    141.4f,
-                   visibility.foliage ? "Summer foliage"
+                   visibility.foliage ? "Deciduous trees in leaf"
                                       : "Bare deciduous trees",
                    3.65f,
                    quiet);
@@ -562,12 +560,15 @@ namespace moppe::garden {
                      right);
         }
         section (217, "Around the year");
-        book.text (
-          214, 232, "Hours on each 21st   ·   local time", 3.48f, quiet);
+        book.text (214,
+                   232,
+                   "Hours on each 21st   ·   " + clock_label (s.clock),
+                   3.48f,
+                   quiet);
         for (unsigned i = 0; i < study.months.size (); ++i) {
           float y = 240 + 8.15f * i;
           auto daily = study.months[i].direct ();
-          book.text (214, y + 3.3f, months[i], 3.65f, dark, true);
+          book.text (214, y + 3.3f, month_labels[i], 3.65f, dark, true);
           book.box (225.6f, y, 44, 4.15f, faint);
           if (hours (daily) > 0)
             book.box (225.6f, y, hours (daily) * 2.2f, 4.15f, heat (daily));

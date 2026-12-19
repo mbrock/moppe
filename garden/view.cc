@@ -183,9 +183,9 @@ namespace moppe::garden {
     }
   }
 
-  void View::date (Date value) {
+  void View::date (const Survey& site, Date value) {
     day = value;
-    visibility.foliage = summer_foliage (value);
+    visibility.foliage = Season (value, site.latitude).in_leaf ();
   }
 
   Frame View::frame (const Survey& s, int w, int h) const {

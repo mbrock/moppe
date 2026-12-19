@@ -128,7 +128,7 @@ namespace moppe::garden {
     case Key::Down: {
       auto offset =
         (k == Key::Up ? 1 : -1) * (m_held.contains (Key::Shift) ? 30 : 1);
-      m_view.date (m_view.day + std::chrono::days (offset));
+      m_view.date (m_site, m_view.day + std::chrono::days (offset));
       invalidate ();
       break;
     }

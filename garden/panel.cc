@@ -626,10 +626,6 @@ namespace moppe::garden {
     auto begin = sys_days (date.year () / January / 1);
     const auto date_fraction =
       (view.day - begin).count () / (date.year ().is_leap () ? 365.f : 364.f);
-    constexpr const char* months[] = {
-      "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
-    };
     if (walking) {
       const float x = w / 2 - 361;
       p.panel (x, top, 722, 58);
@@ -645,7 +641,7 @@ namespace moppe::garden {
                top + 34,
                format ("%u %s",
                        unsigned (date.day ()),
-                       months[unsigned (date.month ()) - 1]),
+                       month_labels[unsigned (date.month ()) - 1]),
                17,
                cream,
                true);
@@ -688,7 +684,7 @@ namespace moppe::garden {
                top + 27,
                format ("%02u %s %04d",
                        unsigned (date.day ()),
-                       months[unsigned (date.month ()) - 1],
+                       month_labels[unsigned (date.month ()) - 1],
                        int (date.year ())),
                21,
                cream,
@@ -707,16 +703,12 @@ namespace moppe::garden {
           first + ((sys_days (date.year () / month / 1) - begin).count () /
                    (date.year ().is_leap () ? 365.f : 364.f)) *
                     span;
-        p.label (x, top + 71, months[month - 1], 12.5f, sage);
+        p.label (x, top + 71, month_labels[month - 1], 12.5f, sage);
       }
       p.dot (first + date_fraction * span, top + 48, 6.7f, mint);
       p.hit (first, top + 33, span, 45, A::date);
       p.label (noon, top + 27, clock_text (view.hour), 23, sun, true);
-      p.label (noon + 76,
-               top + 26,
-               s.clock.fixed_offset ? "Local time" : "Rīga time",
-               14,
-               sage);
+      p.label (noon + 76, top + 26, clock_label (s.clock), 14, sage);
       p.label (noon + reach,
                top + 26,
                view.visibility.foliage ? "In leaf" : "Bare branches",

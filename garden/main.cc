@@ -193,7 +193,7 @@ namespace moppe::garden {
       shade.index ();
       auto plan = Plan::read (site, o.plan);
       View v;
-      v.date (o.date);
+      v.date (site, o.date);
       if (o.foliage)
         v.visibility.foliage = *o.foliage;
       if (!o.paper.empty ()) {

@@ -6,10 +6,6 @@ namespace moppe::garden::panel {
     constexpr DisplayColor dusk (.047f, .103f, .125f);
     constexpr DisplayColor built (.70f, .625f, .76f);
     constexpr DisplayColor green (.29f, .67f, .49f);
-    constexpr const char* months[] = {
-      "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
-    };
 
     DisplayColor colour (Block b) {
       switch (b) {
@@ -189,7 +185,7 @@ namespace moppe::garden::panel {
              y + 25,
              format ("%d %s %d",
                      int (unsigned (date.day ())),
-                     months[current - 1],
+                     month_labels[current - 1],
                      int (date.year ())),
              14,
              sage,
@@ -278,7 +274,8 @@ namespace moppe::garden::panel {
       }
       if (active || hover)
         p.box (left - 7, row, right - left + 14, 18, hover ? sea : tint, 4);
-      p.label (left, row + 13, months[i], 14, active ? sun : cream, active);
+      p.label (
+        left, row + 13, month_labels[i], 14, active ? sun : cream, active);
       band (p, day, start, row + 3, span, 12);
       p.label (total,
                row + 13,

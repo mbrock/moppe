@@ -6,31 +6,12 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdio>
 #include <iomanip>
 #include <limits>
 #include <stdexcept>
 #include <thread>
 
 namespace moppe::garden {
-  std::string iso (Date date) {
-    auto civil = std::chrono::year_month_day (date);
-    char str[24];
-    std::snprintf (str,
-                   sizeof str,
-                   "%04d-%02u-%02u",
-                   int (civil.year ()),
-                   unsigned (civil.month ()),
-                   unsigned (civil.day ()));
-    return str;
-  }
-
-  Date date_from (std::string_view text) {
-    if (auto date = game::civil_date (text))
-      return *date;
-    throw std::invalid_argument ("Expected a civil date YYYY-MM-DD");
-  }
-
   game::SkyReading sky_at (const Survey& site, Date date, hours_t hour) {
     const auto sky =
       game::Almanac::local (date, site.latitude, site.longitude, site.clock);
@@ -404,16 +385,6 @@ namespace moppe::garden {
     return bright * step_time;
   }
 
-  bool summer_foliage (Date date) {
-    auto month = unsigned (std::chrono::year_month_day (date).month ());
-    return month >= 5 && month <= 10;
-  }
-
-  Date study_date (Date date, unsigned month) {
-    const auto year = std::chrono::year_month_day (date).year ();
-    return year / std::chrono::month (month) / 21;
-  }
-
   hours_t LightDay::direct () const {
     return step_time *
            float (std::count (sky.begin (), sky.end (), Block::clear));
@@ -458,7 +429,7 @@ namespace moppe::garden {
     for (unsigned i = 0; i < study.months.size (); ++i) {
       auto d = study_date (date, i + 1);
       auto v = visible;
-      v.foliage = summer_foliage (d);
+      v.foliage = Season (d, s.latitude).in_leaf ();
       const auto month = SunDay (s, d);
       study.months[i] = read (month, v);
       if (reference)

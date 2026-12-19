@@ -524,11 +524,9 @@ namespace moppe::garden {
          (view.mode == Mode::orbit && view.distance < 30.f * u::m)))
       m_turf.prepare (
         r, site, view.visibility.proposed ? &plan : nullptr, view.target);
-    // July is the single mature preview for every supported bed crop.
-    const unsigned month =
-      view.mature_crops
-        ? 7
-        : unsigned (std::chrono::year_month_day (view.day).month ());
+    // Per-crop stages use the same local season as the trees.
+    const auto month =
+      view.mature_crops ? 7u : Season (view.day, site.latitude).month ();
     if (month == m_crop_month)
       return;
     for (auto& item : m_items) {
@@ -570,9 +568,9 @@ namespace moppe::garden {
     style.gardener = view.gardener;
     const game::figure::ScopedAvatar selected (&style);
     auto actor = gardener.pose ();
-    const auto month =
-      unsigned (std::chrono::year_month_day (view.day).month ());
-    const Palette palette (view.day);
+    const Season season (view.day, s.latitude);
+    const auto month = season.month ();
+    const Palette palette (season.phase);
     const bool flowering = month >= 5 && month <= 9 && view.visibility.foliage;
     game::AvatarSkeleton body;
     if (digger.mounted ())
