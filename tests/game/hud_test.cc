@@ -1,5 +1,6 @@
 #include <moppe/game/hud.hh>
 #include <moppe/game/scan.hh>
+#include <moppe/render/screen.hh>
 #include <tests/test.hh>
 
 #include <algorithm>
@@ -8,6 +9,22 @@
 #include <vector>
 
 using namespace moppe;
+
+MOPPE_TEST (screen_rect_edges_and_slider_positions_are_in_display_points) {
+  using u::pt;
+  render::ScreenRect a { 10.f * pt, 14.f * pt, 64.f * pt, 28.f * pt };
+  auto b = a;
+  b.x += a.w;
+  MOPPE_CHECK (a.contains (b.x, b.y));
+  MOPPE_CHECK (!a.contains_half_open (b.x, b.y));
+  MOPPE_CHECK (b.contains_half_open (b.x, b.y));
+  MOPPE_CHECK (!a.overlaps (b) && a.overlaps (b, 1.f * pt));
+  MOPPE_CHECK (a.horizontal_fraction (a.x - 1.f * pt) == proportion_t {});
+  MOPPE_CHECK (a.horizontal_fraction (a.x + a.w / 2) == .5f * proportion[one]);
+  MOPPE_CHECK (a.horizontal_fraction (b.x + 5.f * pt) == 1.f * proportion[one]);
+  MOPPE_CHECK (render::ScreenRect {}.horizontal_fraction (a.x) ==
+               proportion_t {});
+}
 
 namespace {
   template <typename A, typename B>

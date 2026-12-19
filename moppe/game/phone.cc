@@ -3,6 +3,7 @@
 
 #include <moppe/game/machine.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/render/screen.hh>
 
 #include <algorithm>
 #include <cctype>
@@ -31,16 +32,7 @@ namespace moppe::game {
       constexpr DisplayColor text_dim (0.48f, 0.54f, 0.64f);
       constexpr DisplayColor online_mint (0.28f, 0.90f, 0.54f);
 
-      struct Rect {
-        points_t x = 0.0f * u::pt;
-        points_t y = 0.0f * u::pt;
-        points_t w = 0.0f * u::pt;
-        points_t h = 0.0f * u::pt;
-
-        bool contains (points_t px, points_t py) const noexcept {
-          return px >= x && px <= x + w && py >= y && py <= y + h;
-        }
-      };
+      using Rect = render::ScreenRect;
 
       struct PhoneLayout {
         Rect body;

@@ -3,6 +3,7 @@
 #include <moppe/game/game_session.hh>
 #include <moppe/game/hud.hh>
 #include <moppe/gfx/mat4.hh>
+#include <moppe/render/screen.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -10,16 +11,7 @@
 
 namespace moppe::game {
   namespace {
-    struct Rect {
-      points_t x = 0.0f * u::pt;
-      points_t y = 0.0f * u::pt;
-      points_t w = 0.0f * u::pt;
-      points_t h = 0.0f * u::pt;
-
-      bool contains (points_t px, points_t py) const noexcept {
-        return px >= x && px <= x + w && py >= y && py <= y + h;
-      }
-    };
+    using Rect = render::ScreenRect;
 
     constexpr int avatar_rows = 13;
     // Keep the existing outfit and swatch rows stable. The character

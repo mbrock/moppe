@@ -3,6 +3,7 @@
 #include <moppe/utf8.hh>
 
 #include <moppe/gfx/signal.hh>
+#include <moppe/render/screen.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -38,16 +39,7 @@ namespace moppe::game {
       constexpr DisplayColor text_muted (0.60f, 0.72f, 0.78f);
       constexpr DisplayColor text_dim (0.42f, 0.54f, 0.60f);
 
-      struct Rect {
-        points_t x = 0.0f * u::pt;
-        points_t y = 0.0f * u::pt;
-        points_t w = 0.0f * u::pt;
-        points_t h = 0.0f * u::pt;
-
-        bool contains (points_t px, points_t py) const noexcept {
-          return px >= x && px <= x + w && py >= y && py <= y + h;
-        }
-      };
+      using Rect = render::ScreenRect;
 
       constexpr std::array<std::size_t, 2> board_rows { 4, 2 };
 

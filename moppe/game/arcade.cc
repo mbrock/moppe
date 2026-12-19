@@ -99,10 +99,6 @@ namespace moppe::game {
       }
     };
 
-    bool inside_arcade (Area a, points_t x, points_t y) {
-      return x >= a.x && x < a.x + a.w && y >= a.y && y < a.y + a.h;
-    }
-
     // Screen diagonals in clockwise order, starting at upper right.
     constexpr int steps[] = { -5, 1, 5, -1 };
 
@@ -137,7 +133,7 @@ namespace moppe::game {
   }
 
   int Arcade::island_pick (Area a, points_t x, points_t y) const {
-    if (!inside_arcade (a, x, y))
+    if (!a.contains_half_open (x, y))
       return -1;
     const Island board (a);
     // Hit the frontmost visible diamond, including a raised block's sides.
@@ -498,33 +494,33 @@ namespace moppe::game {
   void Arcade::click (Area a, points_t x, points_t y) {
     const ArcadeLayout l (a, side ());
     for (int d : { -1, 1 })
-      if (inside_arcade (l.page (d), x, y)) {
+      if (l.page (d).contains_half_open (x, y)) {
         const int count = int (Game::count);
         m_game = Game ((int (m_game) + count + d * 3) % count);
         return;
       }
     for (int i = 0; i < 3; ++i)
-      if (inside_arcade (l.tab (i), x, y)) {
+      if (l.tab (i).contains_half_open (x, y)) {
         m_game = Game (int (m_game) / 3 * 3 + i);
         return;
       }
-    if (inside_arcade (l.reset (), x, y)) {
+    if (l.reset ().contains_half_open (x, y)) {
       restart ();
       return;
     }
     if (m_game == Game::grove)
       for (int d = 0; d < 4; ++d)
-        if (inside_arcade (l.corner (d), x, y)) {
+        if (l.corner (d).contains_half_open (x, y)) {
           m_tool = Tool (d);
           return;
         }
     if (walking ()) {
-      if (inside_arcade (l.undo (), x, y)) {
+      if (l.undo ().contains_half_open (x, y)) {
         key (platform::Key::Backspace);
         return;
       }
       for (int d = 0; d < 4; ++d)
-        if (inside_arcade (l.corner (d), x, y)) {
+        if (l.corner (d).contains_half_open (x, y)) {
           key (directions[d]);
           return;
         }
@@ -538,7 +534,7 @@ namespace moppe::game {
       return;
     }
     for (int i = 0; i < side () * side (); ++i)
-      if (inside_arcade (l.tile (i), x, y)) {
+      if (l.tile (i).contains_half_open (x, y)) {
         round ().cursor = i;
         play ();
         return;
@@ -753,7 +749,7 @@ namespace moppe::game {
                   render::TextAlign::Center);
     };
     auto button = [&] (Area a, std::string_view name, bool active) {
-      const bool lit = active || inside_arcade (a, mx, my);
+      const bool lit = active || a.contains_half_open (mx, my);
       box (a, lit ? mint : slate, 2.f * u::pt);
       label (a, name, lit ? ink : white, std::min (13.f * u::pt, a.w * .29f));
     };
@@ -792,7 +788,7 @@ namespace moppe::game {
           const auto cy = a.y + a.h * .5f;
           const auto dx = a.w * (d < 2 ? .18f : -.18f);
           const auto dy = a.h * (d == 1 || d == 2 ? .18f : -.18f);
-          const auto c = inside_arcade (a, mx, my) ? ink : white;
+          const auto c = a.contains_half_open (mx, my) ? ink : white;
           dl.color (c.red, c.green, c.blue, alpha.numerical_value_in (one));
           auto stroke = [&] (points_t x, points_t y) {
             dl.line (points_value (cx + dx),
@@ -810,7 +806,7 @@ namespace moppe::game {
       for (int i = 0; i < side () * side (); ++i) {
         const Area a = l.tile (i);
         const int v = visible_tile (i);
-        if (inside_arcade (a, mx, my) || round ().cursor == i)
+        if (a.contains_half_open (mx, my) || round ().cursor == i)
           box (a, white, 1.f * u::pt);
         const bool warm = m_game == Game::lights ||
                           (m_game == Game::pairs ? !m_matched[i] : v == 2);

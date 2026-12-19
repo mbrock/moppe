@@ -3,6 +3,7 @@
 
 #include <moppe/platform/platform.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/render/screen.hh>
 #include <moppe/render/text.hh>
 
 #include <array>
@@ -25,9 +26,7 @@ namespace moppe::game {
       flow,
       count
     };
-    struct Area {
-      points_t x, y, w, h;
-    };
+    using Area = render::ScreenRect;
 
     Arcade ();
     void key (platform::Key key);
