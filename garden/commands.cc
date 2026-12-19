@@ -314,7 +314,7 @@ namespace moppe::garden {
     case A::layout_close:
       return layout_action (action, arg);
     case A::routes:
-      if (m_inspect.studying)
+      if (m_inspect.studying || m_inspect.placing)
         cancel ();
       if (m_view.mode == Mode::district || m_view.mode == Mode::scan)
         go (Mode::plan);
@@ -518,6 +518,12 @@ namespace moppe::garden {
       if (m_inspect.placing)
         cancel ();
       return;
+    case A::arrange:
+    case A::arrange_count:
+    case A::arrange_spacing:
+    case A::arrange_back:
+    case A::arrange_apply:
+      return arrange_action (action, arg);
     case A::choose_tool: {
       auto kind = catalog[arg].kind;
       if (kind == Kind::bed)
@@ -527,8 +533,12 @@ namespace moppe::garden {
         go (Mode::plan);
       bool stop = m_inspect.placing && m_inspect.placing->kind == kind;
       cancel ();
-      if (!stop)
+      if (!stop) {
+        if (m_view.layer == Layer::routes)
+          colour (Layer::terrain);
+        m_view.water = false;
         m_inspect.placing = Proposal::make (kind, {});
+      }
       show_plan (true);
       return;
     }
@@ -664,6 +674,8 @@ namespace moppe::garden {
       return;
     case A::back:
     case A::forward:
+      if (action == A::back && m_inspect.arrangement)
+        return arrange_action (A::arrange_back, 0);
       cancel ();
       if (action == A::back ? m_layouts.history ().undo (m_plan)
                             : m_layouts.history ().redo (m_plan))

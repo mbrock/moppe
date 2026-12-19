@@ -243,6 +243,17 @@ The sections on these features below refer to the private study.
   drag along the centreline. Right-drag pans while a tool is active.
   **Snap 25 cm** rounds the points you place. Press `R` to turn a pending
   rectangle 90°, or `Shift+R` for 5°. A red outline explains a conflict.
+- Choose **Row** to repeat a tool or a copy. Drag or click the first
+  and last centres. Adjust the count (2–32). **Fit ends** spaces them
+  evenly. Use the spacing controls for a fixed distance between centres
+  in the chosen direction, in 25 cm steps or 5 cm with Shift.
+  **Place row** or Enter commits every item together.
+- For a path, fence or hedge, choose **Connected** and click each corner.
+  The ends join nearby sections of the same kind. Click near the first
+  point to close a loop. **Finish** or Enter keeps the fixed sections.
+  Long sections split at 50 m or less. **Back** or Backspace takes back
+  a point. Escape cancels the draft. Rows and runs preview conflicts
+  in red, undo as one change and remain individually editable.
 - Select a proposal and click any underlined measurement to type the
   exact value, with a decimal point or comma. **Tab** advances through
   the fields, **Enter** applies a value and **Escape** discards it.

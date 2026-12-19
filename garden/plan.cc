@@ -247,6 +247,18 @@ namespace moppe::garden {
   }
 
   bool Proposal::overlaps (const Proposal& other) const {
+    // A fence or hedge can turn a corner where two centre lines end.
+    // Reject a folded-back segment and all intersections away from ends.
+    if (kind == other.kind && (kind == Kind::fence || kind == Kind::hedge)) {
+      auto a = outline ().frame, b = other.outline ().frame;
+      for (int i : { -1, 1 })
+        for (int j : { -1, 1 })
+          if (length (a.world (i * width / 2, {}) -
+                      b.world (j * other.width / 2, {})) < .001f * u::m &&
+              i * j * dot (plan_value (a.across), plan_value (b.across)) <=
+                .70711f)
+            return false;
+    }
     // Low cover can share soil with trees. Paving can meet a path or
     // carry a bench. These rules also apply to the existing property.
     if ((cover () && other.woody ()) || (woody () && other.cover ()) ||

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "access.hh"
+#include "arrangement.hh"
 #include "dimensions.hh"
 #include "levels.hh"
 #include "rain.hh"
@@ -67,6 +68,7 @@ namespace moppe::garden {
     std::optional<Trip> trip;
     std::optional<plan_position_t> source;
     std::optional<Proposal> placing;
+    std::optional<Arrangement> arrangement;
     std::optional<int> selected;
     std::optional<ItemEdit> editing;
     bool position = false;

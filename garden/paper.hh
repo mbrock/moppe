@@ -189,6 +189,9 @@ namespace moppe::garden::panel {
                     float y,
                     float width,
                     int step);
+  void
+  arrange_overlay (Paper&, const Survey&, const Frame&, const Arrangement&);
+  void arrange_panel (Paper&, const Inspect&, float x);
   void item_panel (Paper&, const Proposal&, const Inspect&, float x, float y);
   void rain_panel (Paper&,
                    const Survey&,

@@ -386,7 +386,9 @@ namespace moppe::garden {
       p.label (start + 9, y + 4.3f, title, 13.4f, cream);
     };
     if (view.mode == Mode::plan && view.visibility.proposed && !inspect.menu) {
-      if (inspect.preview)
+      if (inspect.arrangement)
+        arrange_overlay (p, s, frame, *inspect.arrangement);
+      else if (inspect.preview)
         item_outline (
           p, s, frame, *inspect.preview, inspect.conflict.empty (), false);
       else if (inspect.selected && !inspect.studying) {
@@ -400,8 +402,9 @@ namespace moppe::garden {
     if (routes && inspect.source && !walking)
       mark (*inspect.source, name (view.departure.from), sun, .24f, -1);
     const auto* collector = inspect.collector (view, plan);
-    if (!inspect.preview && view.labels && !scan && !walking && !heat &&
-        !water && !routes && !inspect.ruling () && !collector) {
+    if (!inspect.preview && !inspect.arrangement && view.labels && !scan &&
+        !walking && !heat && !water && !routes && !inspect.ruling () &&
+        !collector) {
       if (high) {
         for (auto& m : s.landmarks)
           mark (m.at, m.name, mint, 1, 1);
@@ -423,8 +426,9 @@ namespace moppe::garden {
         }
       }
     }
-    if (!inspect.preview && view.labels && view.visibility.proposed && !scan &&
-        !walking && !water && !routes && !inspect.ruling () && !collector)
+    if (!inspect.preview && !inspect.arrangement && view.labels &&
+        view.visibility.proposed && !scan && !walking && !water && !routes &&
+        !inspect.ruling () && !collector)
       for (auto& a : plan.items) {
         if (view.mode == Mode::plan && inspect.selected &&
             &plan.items[*inspect.selected] == &a)
@@ -594,7 +598,7 @@ namespace moppe::garden {
           p.box (30, 523, 197, 1, sea);
           p.button (29, 534, 98, "Undo", A::back);
           p.button (131, 534, 98, "Redo", A::forward);
-          if (heat)
+          if (heat && !(inspect.placing && view.mode == Mode::plan))
             sun_key (p,
                      w - 240,
                      94,
@@ -603,7 +607,9 @@ namespace moppe::garden {
                      reference,
                      inspect.selected && top_of_editor (h) < 306);
         }
-        if (photo && !inspect.light) {
+        if (inspect.placing && view.mode == Mode::plan)
+          arrange_panel (p, inspect, w - 260);
+        else if (photo && !inspect.light) {
           float x = w - 233;
           p.panel (x, 94, 215, 90);
           tag (x + 14, 117, "PHOTO REFERENCE");
@@ -883,7 +889,20 @@ namespace moppe::garden {
       note ("Type a value     Tab next     Enter save     Esc cancel");
     else if (!inspect.menu && !inspect.conflict.empty ())
       note (std::string (inspect.conflict));
-    else if (!inspect.menu && inspect.preview) {
+    else if (inspect.arrangement) {
+      auto& a = *inspect.arrangement;
+      if (a.points ().empty ())
+        note ("Click a start or drag between two points");
+      else if (a.connected)
+        note (a.closed ()  ? "Loop closed     Enter to finish"
+              : a.ready () ? "Click another corner     Enter to finish"
+                           : "Click the next corner     Backspace to undo");
+      else if (a.ready ())
+        note ("Back to change direction     Enter to place");
+      else
+        note (a.spacing ? "Click to set direction"
+                        : "Click the end of the row");
+    } else if (!inspect.menu && inspect.preview) {
       auto& item = *inspect.preview;
       auto hint = format ("%.2f × %.2f m     %.0f°",
                           meters_value (item.width),

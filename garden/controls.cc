@@ -185,7 +185,7 @@ namespace moppe::garden {
         act (A::centre);
       break;
     case Key::Enter:
-      act (A::focus);
+      act (m_inspect.arrangement ? A::arrange_apply : A::focus);
       break;
     case Key::Screenshot:
       act (A::photos);
@@ -194,7 +194,7 @@ namespace moppe::garden {
       act (A::save_picture);
       break;
     case Key::Backspace:
-      act (A::remove);
+      act (m_inspect.arrangement ? A::arrange_back : A::remove);
       break;
     case Key::Q:
       act (A::back);
@@ -321,8 +321,11 @@ namespace moppe::garden {
     m_inspect.at.reset ();
     m_inspect.preview.reset ();
     m_inspect.conflict = {};
-    if (m_x < points_t {} || m_y < points_t {} ||
-        (m_view.hud && m_panel.button (m_x, m_y)))
+    const bool clear = m_x >= points_t {} && m_y >= points_t {} &&
+                       (!m_view.hud || !m_panel.button (m_x, m_y));
+    if (m_inspect.arrangement)
+      return arrange_at (clear ? pick () : std::nullopt);
+    if (!clear)
       return;
     if (!m_inspect.placing && !m_inspect.measuring)
       if (auto t = fixture ()) {
@@ -509,7 +512,9 @@ namespace moppe::garden {
     }
     m_inspect.start.reset ();
     if (m_inspect.placing) {
-      if (m_inspect.preview)
+      if (m_inspect.arrangement)
+        pin_arrangement ();
+      else if (m_inspect.preview)
         place_here (*m_inspect.preview);
       return;
     }
@@ -600,7 +605,9 @@ namespace moppe::garden {
     } else if (m_down) {
       m_trigger.reset ();
       if (m_dragged && m_anchor && m_inspect.placing) {
-        if (m_inspect.preview)
+        if (m_inspect.arrangement)
+          pin_arrangement ();
+        else if (m_inspect.preview)
           place_here (*m_inspect.preview);
         else
           say ("Choose a spot on the ground");
@@ -659,8 +666,17 @@ namespace moppe::garden {
         auto q = m_site.pick (frame.eye, frame.ray (m_x, m_y));
         const auto over = m_view.hud ? m_panel.button (m_x, m_y) : std::nullopt;
         if (!q || (over && over->action != Action::grip)) {
+          if (m_inspect.arrangement)
+            arrange_at ();
           m_inspect.preview.reset ();
           m_inspect.conflict = "Release on the ground to place";
+        } else if (auto& a = m_inspect.arrangement) {
+          if (a->points ().empty ()) {
+            arrange_at (m_anchor);
+            if (!a->pin ())
+              return;
+          }
+          arrange_at (plan (*q));
         } else if (m_inspect.placing) {
           auto item =
             m_inspect.placing->stretched (*m_anchor, plan (*q), m_view.snap);
