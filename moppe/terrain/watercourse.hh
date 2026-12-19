@@ -81,6 +81,11 @@ namespace moppe::terrain {
   using WaterSheets = spatial::
     Bundle<TerrainDomain, SurfaceElevation, WaveAmplitude, WaterVelocity>;
 
+  bool clear_river_bed (std::span<SurfaceElevation> bed,
+                        const WaterSheets& water,
+                        const DrainageGraph& drainage,
+                        const RiverNetwork& rivers);
+
   namespace detail {
     WaterSheets
     paint_watercourses (const TerrainDomain& domain,

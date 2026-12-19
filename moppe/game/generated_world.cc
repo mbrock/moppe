@@ -331,7 +331,7 @@ namespace moppe::game {
   }
 
   std::tuple<terrain::WaterSheets, map::SurfaceReadings>
-  analyze_surface (const map::SurfaceGeometry& geometry,
+  analyze_surface (map::SurfaceGeometry& geometry,
                    const terrain::WorldRecipe& recipe,
                    const Hydrology& hydrology,
                    const terrain::TrailUseMap& use,
@@ -340,6 +340,12 @@ namespace moppe::game {
     const auto& [standing_water, lakes, drainage, rivers] = hydrology;
     terrain::WaterSheets sheets = terrain::paint_watercourses (
       geometry, standing_water, lakes, drainage, rivers);
+    if (terrain::clear_river_bed (
+          spatial::get<terrain::surface_elevation> (geometry),
+          sheets,
+          drainage,
+          rivers))
+      map::rebuild_geometry (geometry);
     const terrain::Waterline waterline =
       terrain::extract_waterline (geometry, sheets, lakes.membership ());
 

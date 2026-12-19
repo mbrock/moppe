@@ -956,8 +956,6 @@ namespace moppe::terrain {
     // on a shoreline bar or outlet weir.
     {
       MOPPE_PROFILE_ZONE ("channels.lake_throats");
-      constexpr square_meters_t navigable_throat_area =
-        2000000.0f * u::m * u::m;
       const meters_t period_x = static_cast<float> (width) * spacing_x;
       const meters_t period_z = static_cast<float> (height) * spacing_z;
       const auto carve_throat_disk = [&] (meters_t cx,

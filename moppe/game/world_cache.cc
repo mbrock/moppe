@@ -102,7 +102,8 @@ namespace moppe::game {
     // Version 50 orders equally attractive trail destinations by site ID.
     // The chosen trunks change later paths and vegetation on large worlds.
     // Version 51 stores the signed outslope of each trail station.
-    constexpr std::uint32_t CACHE_VERSION = 51;
+    // Version 52 clears shallow sills under the finished river surface.
+    constexpr std::uint32_t CACHE_VERSION = 52;
     // A finished world is derived from its land, so a change to what land a
     // recipe makes (LAND_VERSION) retires the finished worlds made from the
     // old land as surely as a change to their own layout does.

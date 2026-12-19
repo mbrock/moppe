@@ -83,7 +83,7 @@ namespace moppe::game {
   // Painted water and the readings over the ground arrive together: the
   // waterline the readings measure against comes from the sheets.
   std::tuple<terrain::WaterSheets, map::SurfaceReadings>
-  analyze_surface (const map::SurfaceGeometry& geometry,
+  analyze_surface (map::SurfaceGeometry& geometry,
                    const terrain::WorldRecipe& recipe,
                    const Hydrology& hydrology,
                    const terrain::TrailUseMap& use,
