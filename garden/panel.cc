@@ -439,13 +439,14 @@ namespace moppe::garden {
       }
 
     if (walking) {
-      p.panel (18, 18, 215, 60);
+      const auto extra = plumbed || view.editing_site ? 0.f : 81.f;
+      p.panel (18, 18, 215 + extra, 60);
       if (view.editing_site)
         site_actions (p, 243, 18);
       else
-        layout_switch (p, layouts);
+        layout_switch (p, layouts, 243 + extra);
       p.compass (49, 48, view.heading + s.convergence, bearing);
-      p.label (84, 45, fit (p, s.name, 139, 20), 20, cream, true);
+      p.label (84, 45, fit (p, s.name, 139 + extra, 20), 20, cream, true);
       p.label (84,
                64,
                format (view.mature_crops ? "Full crops   /   sun %.0f°"
@@ -476,6 +477,8 @@ namespace moppe::garden {
       else {
         p.panel (18, 18, header, 64);
         auto size = s.local_plot () ? 18.f : 21.f;
+        if (s.local_plot () && p.bold.measure (s.name, { .size = size }) > 153)
+          size = 15.5f;
         auto title = fit (p, s.name, s.local_plot () ? 153 : 121, size);
         p.label (34, 66, title, size, cream, true);
         if (plumbed)

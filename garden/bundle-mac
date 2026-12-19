@@ -49,6 +49,14 @@ with tempfile.TemporaryDirectory(dir=project) as tmp:
     for folder in ("data", "textures", "fonts"):
         shutil.copytree(root / folder, resources / folder,
                         ignore=shutil.ignore_patterns(".*", "*~"))
+    # Only the fictional starter project belongs in the standalone app.
+    if args.library:
+        sample = Path("garden/examples/cottage")
+        for relative in ("site/plot.txt", "site/existing.garden",
+                         "design.garden", "Layouts/Open lawn.garden"):
+            target = resources / sample / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(root / sample / relative, target)
     for size in (16, 32, 128, 256, 512):
         for factor, suffix in ((1, ""), (2, "@2x")):
             name = icons / f"icon_{size}x{size}{suffix}.png"

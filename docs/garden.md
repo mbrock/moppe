@@ -27,6 +27,20 @@ The standalone planner opens `~/Gardens`. Use `--projects DIR` to choose
 another library, or `--site "$PROJECT/site"` to open one property directly.
 Browsing and previewing a new property leave the library untouched.
 
+### Try the cottage
+
+Choose **Try an example**. Use **Next** or Tab to compare the kitchen
+garden with an open lawn. **Create copy** saves both layouts in a new
+property. Switch to **Garden** for a walk from the gate past the beds
+and wildflowers. Use **Plan** to move a bed, and **Edit site** to move
+the cottage or an established tree across both layouts. The example is
+an ordinary project in [garden/examples/cottage](../garden/examples/cottage).
+
+**Your gardens → Make a copy** does the same for any local plot.
+The copy has its own identity, site, layouts and layout history. It
+leaves the original files, exported documents and photographs alone.
+Measured surveys can be opened in place.
+
 ### Make a garden
 
 On first launch, enter a name and a width and depth between 4 and 200 m.

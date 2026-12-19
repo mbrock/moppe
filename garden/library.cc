@@ -1,6 +1,7 @@
 #include "library.hh"
 #include "edit.hh"
 #include "layouts.hh"
+#include "names.hh"
 #include "welcome.hh"
 
 #include <algorithm>
@@ -15,6 +16,7 @@ namespace moppe::garden {
   void Library::browse (const fs::path& current) {
     platform::set_text_input (false);
     editor.reset ();
+    source.reset ();
     field = -1;
     selected = -1;
     m_opening = m_shift = false;
@@ -51,6 +53,28 @@ namespace moppe::garden {
     }
   }
 
+  void Library::suggest_name (std::string base) {
+    if (!valid_title (base))
+      base = "My garden";
+    draft.name = base;
+    for (int i = 2; std::ranges::any_of (
+           list,
+           [&] (const Project& item) { return item.folder () == draft.name; });
+         ++i) {
+      auto suffix = " " + std::to_string (i);
+      utf8::truncate (base, 48 - suffix.size ());
+      draft.name = base + suffix;
+    }
+  }
+
+  void Library::choose_design (int step) {
+    if (!source)
+      return;
+    const auto count = int (source->designs.size ());
+    design = (design + count + step) % count;
+    layout = *source->designs[design].preview;
+  }
+
   void Library::focus (int index) {
     if (index < 0 || index >= int (fields.size ()))
       return;
@@ -61,6 +85,11 @@ namespace moppe::garden {
 
   void Library::update () {
     error.clear ();
+    if (source) {
+      if (!valid_title (draft.name))
+        error = "Choose a short name without paths or dots at the ends.";
+      return;
+    }
     try {
       preview = draft.preview ();
     } catch (const std::exception& e) {
@@ -87,21 +116,35 @@ namespace moppe::garden {
         }
       }
       break;
-    case A::project_new: {
+    case A::project_new:
+      source.reset ();
       draft = {};
       layout = {};
-      const auto base = draft.name;
-      for (int i = 2;
-           std::ranges::any_of (list,
-                                [&] (const Project& item) {
-                                  return item.folder () == draft.name;
-                                });
-           ++i)
-        draft.name = base + " " + std::to_string (i);
+      suggest_name (draft.name);
       focus (0);
       update ();
       break;
-    }
+    case A::project_copy:
+    case A::project_sample:
+      try {
+        if (action == A::project_copy && (selected < 0 || creating ()))
+          return;
+        auto path =
+          action == A::project_sample ? sample_site () : list[selected].site;
+        source = LocalProject::read (path);
+        preview = source->site;
+        design = 0;
+        choose_design (0);
+        suggest_name (preview->name);
+        focus (0);
+        update ();
+      } catch (const std::exception& e) {
+        error = e.what ();
+      }
+      break;
+    case A::project_design:
+      choose_design (arg);
+      break;
     case A::projects:
       browse ();
       break;
@@ -165,6 +208,8 @@ namespace moppe::garden {
     }
     if (k == Key::Escape)
       return browse ();
+    if (source && (k == Key::Left || k == Key::Right || k == Key::Tab))
+      return choose_design (k == Key::Left || m_shift ? -1 : 1);
     if (k == Key::Tab) {
       const auto count = int (fields.size ());
       const auto step = m_shift ? count - 1 : 1;
@@ -270,6 +315,8 @@ namespace moppe::garden {
     if (!m_opening)
       return {};
     m_opening = false;
+    if (source)
+      return source->duplicate (root, draft.name, design);
     if (creating ())
       return draft.create (root);
     if (selected >= 0)

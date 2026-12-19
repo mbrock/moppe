@@ -48,6 +48,6 @@ moppe_add_sdl_host(moppe-garden)
 if(TARGET moppe-tests)
   target_sources(moppe-tests PRIVATE garden/test.cc garden/digger_test.cc
     garden/outline_test.cc garden/existing_test.cc garden/scene_test.cc
-    garden/calendar_test.cc)
+    garden/calendar_test.cc garden/project_test.cc)
   target_link_libraries(moppe-tests PRIVATE garden-core)
 endif()

@@ -46,6 +46,8 @@ namespace moppe::garden {
     Plan layout;
     std::string error;
     NewPlot draft;
+    std::optional<LocalProject> source;
+    int design = 0;
     std::optional<OutlineEditor> editor;
     int selected = -1;
     int field = -1;
@@ -59,6 +61,8 @@ namespace moppe::garden {
 
   private:
     void select (int row);
+    void suggest_name (std::string base);
+    void choose_design (int step);
     void focus (int index);
     void update ();
     void draw_key (platform::Key);

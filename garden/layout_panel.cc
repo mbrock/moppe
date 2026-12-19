@@ -212,17 +212,17 @@ namespace moppe::garden::panel {
     }
   }
 
-  void layout_switch (Paper& p, const Layouts& layouts) {
+  void layout_switch (Paper& p, const Layouts& layouts, float x) {
     const bool compare = !layouts.previous ().empty ();
-    p.panel (243, 18, 296, 60);
-    p.button (251, 29, 82, "Layouts", A::layouts, false, 0, 38);
+    p.panel (x, 18, 296, 60);
+    p.button (x + 8, 29, 82, "Layouts", A::layouts, false, 0, 38);
     if (layouts.unsaved ())
-      p.label (344, 53, "UNSAVED", 14, danger, true);
+      p.label (x + 101, 53, "UNSAVED", 14, danger, true);
     else
       title_lines (
-        p, 344, 53, layouts.title (), compare ? 119 : 182, 14.5f, 18);
+        p, x + 101, 53, layouts.title (), compare ? 119 : 182, 14.5f, 18);
     if (compare)
-      p.button (472, 29, 58, "A / B", A::layout_swap, false, 0, 38);
+      p.button (x + 229, 29, 58, "A / B", A::layout_swap, false, 0, 38);
   }
 
   void layout_tag (Paper& p, const Layouts& layouts, float right, float width) {

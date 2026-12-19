@@ -117,6 +117,45 @@ namespace moppe::garden {
                 37);
     }
 
+    void copy_form (Paper& p, const Library& menu, float x, float y) {
+      field (p, menu, 0, x, y, 492);
+      const auto& plans = menu.source->designs;
+      const auto& chosen = plans[menu.design];
+      p.label (x, y + 97, "Opening layout", 15, sage, true);
+      p.box (x, y + 112, 492, 115, tint, 11, .38f);
+      p.label (
+        x + 18, y + 151, fit (p, chosen.title, 423, 24), 24, cream, true);
+      p.label (x + 18,
+               y + 190,
+               format ("Layout %d of %zu", menu.design + 1, plans.size ()),
+               17,
+               mint,
+               true);
+      if (plans.size () > 1) {
+        p.button (
+          x + 253, y + 171, 114, "Previous", A::project_design, false, -1, 38);
+        p.button (
+          x + 377, y + 171, 98, "Next", A::project_design, false, 1, 38);
+      }
+      p.label (x, y + 280, "Your own copy", 22, cream, true);
+      p.label (x,
+               y + 313,
+               "The land, existing features and all layouts come with it.",
+               17,
+               sage);
+      p.label (x,
+               y + 341,
+               "You can change them without affecting the original.",
+               17,
+               sage);
+      p.label (x,
+               y + 394,
+               "In Plan, use Edit site to move existing features.",
+               16,
+               mint,
+               true);
+    }
+
     void folders (Paper& p, const Library& menu, float x, float y) {
       const auto count = int (menu.list.size ());
       p.label (x,
@@ -225,7 +264,7 @@ namespace moppe::garden {
       p.dot (x + 110, y + 427, 3, cream);
       p.label (x + 122, y + 432, "Start", 15, cream);
       std::string detail;
-      if (menu.creating ()) {
+      if (menu.creating () && !menu.source) {
         auto [lo, hi] = std::ranges::minmax (
           s.parcel.corners (), {}, [&] (auto q) { return s.level (q); });
         auto rise = meters_value (s.level (hi) - s.level (lo));
@@ -258,9 +297,30 @@ namespace moppe::garden {
     }
     const auto creating = menu.creating ();
     p.label (x, y + 30, "DĀRZS", 17, mint, true, TextAlign::Left, .16f);
-    p.label (
-      x, y + 81, creating ? "New garden" : "Your gardens", 41, cream, true);
-    if (creating && !menu.draft.shape)
+    p.label (x,
+             y + 81,
+             menu.source ? "Copy garden"
+             : creating  ? "New garden"
+                         : "Your gardens",
+             41,
+             cream,
+             true);
+    if (menu.source)
+      p.button (
+        x + 679, y + 41, 177, "Blank garden", A::project_new, false, 0, 42);
+    else
+      p.button (x + 493,
+                y + 41,
+                174,
+                "Try an example",
+                A::project_sample,
+                false,
+                0,
+                42);
+    if (!creating && menu.preview)
+      p.button (
+        x + 679, y + 41, 177, "Make a copy", A::project_copy, false, 0, 42);
+    if (creating && !menu.source && !menu.draft.shape)
       p.button (
         x + 679, y + 41, 177, "Draw boundary", A::project_shape, false, 0, 42);
     p.button (x + 869,
@@ -271,7 +331,9 @@ namespace moppe::garden {
               !creating,
               0,
               42);
-    if (creating)
+    if (menu.source)
+      copy_form (p, menu, x, y + 127);
+    else if (creating)
       form (p, menu, x, y + 127);
     else
       folders (p, menu, x, y + 127);
@@ -282,9 +344,11 @@ namespace moppe::garden {
     else
       p.label (x,
                y + 609,
-               creating ? "Tab moves between fields. Enter creates the garden."
-                        : "Use the arrow keys to browse. Enter opens a garden. "
-                          "F5 refreshes the list.",
+               menu.source ? "Tab previews layouts. Enter creates the copy."
+               : creating
+                 ? "Tab moves between fields. Enter creates the garden."
+                 : "Use the arrow keys to browse. Enter opens a garden. "
+                   "F5 refreshes the list.",
                16,
                cream);
     p.label (x, y + 633, fit (p, menu.root.string (), 806, 14), 14, sage);
@@ -292,7 +356,9 @@ namespace moppe::garden {
       p.button (x + 840,
                 y + 593,
                 200,
-                creating ? "Create garden" : "Open garden",
+                menu.source ? "Create copy"
+                : creating  ? "Create garden"
+                            : "Open garden",
                 A::project_open,
                 true,
                 0,

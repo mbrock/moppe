@@ -69,7 +69,7 @@ namespace moppe::garden {
   void View::follow (const Survey& site) {
     distance = 7.4f * u::m;
     pitch = (mode == Mode::walk   ? -5.f
-             : site.local_plot () ? -16.f
+             : site.local_plot () ? -12.f
                                   : -27.f) *
             u::deg;
   }
@@ -127,9 +127,11 @@ namespace moppe::garden {
       return;
     if (on_foot ()) {
       target = site.spawn ();
-      auto aim = site.parcel.bounds ().centre () - target;
+      // Enter along the approach from the gate. The bounding-box centre
+      // need not lie on the property (for instance on an L-shaped lot).
+      auto aim = target - site.parcel.gate ();
       if (length (aim) < .1f * u::m)
-        aim = target - site.parcel.gate ();
+        aim = site.parcel.bounds ().centre () - target;
       heading = degrees_t (
         std::atan2 (meters_value (x_of (aim)), -meters_value (z_of (aim))) *
         u::rad);

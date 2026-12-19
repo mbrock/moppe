@@ -1,7 +1,7 @@
 #pragma once
 
+#include "layouts.hh"
 #include "outline.hh"
-#include "survey.hh"
 
 namespace moppe::garden {
   struct Project {
@@ -15,6 +15,22 @@ namespace moppe::garden {
   // Each property has a site, a design and its own named layouts.
   // Browsing never loads the terrain or writes to the filesystem.
   std::vector<Project> projects (const fs::path& root);
+
+  // A snapshot of just the working files of a local property. A duplicate
+  // has an independent identity and can never write to the source files.
+  struct LocalProject {
+    Survey site;
+    std::string plot;
+    Plan features;
+    std::vector<LayoutFile> designs;
+
+    static LocalProject read (const fs::path& site);
+    Survey duplicate (const fs::path& root,
+                      const std::string& name,
+                      size_t selected = 0) const;
+  };
+
+  fs::path sample_site ();
 
   // The text fields retain incomplete input while the user is typing.
   // Both preview and create pass through the normal plot reader.

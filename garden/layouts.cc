@@ -11,7 +11,8 @@ namespace moppe::garden {
   Layouts::Layouts (fs::path initial, bool remember)
       : m_home (std::move (initial)), m_root (m_home.parent_path ()),
         m_active (m_home), m_remember (remember) {
-    if (m_root.filename () == "Layouts" || m_root.filename () == "Examples")
+    if (m_home.filename () != "design.garden" &&
+        (m_root.filename () == "Layouts" || m_root.filename () == "Examples"))
       m_root = m_root.parent_path ();
   }
 

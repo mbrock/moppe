@@ -180,7 +180,7 @@ namespace moppe::garden::panel {
                float width,
                float height,
                bool annotated = false);
-  void layout_switch (Paper&, const Layouts&);
+  void layout_switch (Paper&, const Layouts&, float x);
   void item_outline (Paper&,
                      const Survey&,
                      const Frame&,

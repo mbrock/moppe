@@ -1,9 +1,11 @@
 #include "projects.hh"
+#include "existing.hh"
 #include "names.hh"
 #include "number.hh"
 #include "plot.hh"
 
 #include <moppe/file_output.hh>
+#include <moppe/platform/platform.hh>
 
 #include <algorithm>
 #include <chrono>
@@ -15,6 +17,43 @@
 
 namespace moppe::garden {
   namespace {
+    void check_name (const std::string& name) {
+      if (!valid_title (name))
+        throw std::invalid_argument (
+          "Choose a short name without paths or dots at the ends.");
+    }
+
+    // Prepare everything out of sight of the library, then reserve a new
+    // folder. Renaming over that empty folder puts the whole project in
+    // place together. A pre-existing folder, even an empty one, is safe.
+    Survey create_project (const fs::path& folder,
+                           std::string data,
+                           const auto& populate) {
+      files::StagingDirectory temp (folder);
+      const auto site = temp.path () / "site";
+      std::istringstream input (data);
+      auto survey = read_plot (input, site);
+      {
+        files::AtomicOutput output (site / "plot.txt");
+        output.stream () << data;
+        output.publish ();
+      }
+      populate (survey);
+      if (!fs::create_directory (folder))
+        throw std::runtime_error (
+          "This folder already exists. Try another name.");
+      try {
+        fs::rename (temp.path (), folder);
+        temp.keep ();
+      } catch (...) {
+        std::error_code ec;
+        fs::remove (folder, ec);
+        throw;
+      }
+      survey.directory = folder / "site";
+      return survey;
+    }
+
     std::string new_id () {
       std::ostringstream value;
       value << "plot-" << std::hex
@@ -23,14 +62,22 @@ namespace moppe::garden {
       return value.str ();
     }
 
-    float field (std::string text, std::string name, float lo, float hi) {
+    template <class Q>
+    Q field (std::string text, std::string_view name, Q lo, Q hi) {
       auto value = decimal (std::move (text));
-      if (!value || *value < lo || *value > hi) {
-        std::ostringstream message;
-        message << name << " must be between " << lo << " and " << hi << '.';
-        throw std::invalid_argument (message.str ());
-      }
-      return *value;
+      if (!value || *value * Q::reference < lo || *value * Q::reference > hi)
+        throw std::invalid_argument (
+          std::format ("{} must be between {} and {}.",
+                       name,
+                       lo.numerical_value_in (Q::unit),
+                       hi.numerical_value_in (Q::unit)));
+      return *value * Q::reference;
+    }
+
+    degrees_t angle (const std::string& value,
+                     std::string_view name,
+                     degrees_t limit = 180.f * u::deg) {
+      return field (value, name, -limit, limit);
     }
   }
 
@@ -52,8 +99,10 @@ namespace moppe::garden {
   }
 
   PlotOutline NewPlot::outline () const {
-    auto w = field (width, "Width in metres", 4, 200) * u::m;
-    auto d = field (depth, "Depth in metres", 4, 200) * u::m;
+    const meters_t w =
+      field (width, "Width in metres", 4.f * u::m, 200.f * u::m);
+    const meters_t d =
+      field (depth, "Depth in metres", 4.f * u::m, 200.f * u::m);
     if (shape)
       return shape->resized (w, d);
     return PlotOutline::rectangle (w, d, (size_t (gate) + 2) % 4);
@@ -62,22 +111,28 @@ namespace moppe::garden {
   Perimeter NewPlot::perimeter () const {
     if (!fenced)
       return { {}, {} };
-    return { .opening = field (opening, "Gate width", .9f, 10.f) * u::m };
+    return { .opening =
+               field (opening, "Gate width", .9f * u::m, 10.f * u::m) };
   }
 
   std::string NewPlot::describe (std::string_view id) const {
-    if (!valid_title (name))
-      throw std::invalid_argument (
-        "Choose a short name without paths or dots at the ends.");
+    check_name (name);
     auto [parcel, start] = outline ().property (perimeter ());
     auto coordinates = [] (plan_position_t p) {
       return std::format (
         "{} {}", meters_value (x_of (p)), meters_value (z_of (p)));
     };
-    const auto offset =
-      clock == "riga" || clock == "Riga"
-        ? "riga"
-        : std::format ("{}", field (clock, "UTC offset", -12, 14));
+    std::string offset = "riga";
+    if (clock != "riga" && clock != "Riga") {
+      const hours_t local =
+        field (clock, "UTC offset", -12.f * si::hour, 14.f * si::hour);
+      offset = std::format ("{}", local.numerical_value_in (si::hour));
+    }
+    const auto slope = [] (const auto& text, std::string_view name) {
+      constexpr auto limit = 25.f * grade[mp_units::percent];
+      return field (text, name, -limit, limit)
+        .numerical_value_in (mp_units::percent);
+    };
     std::string corners;
     for (auto v : parcel.corners ())
       corners += "corner " + coordinates (v) + "\n";
@@ -91,12 +146,12 @@ namespace moppe::garden {
       "slope {} {}\n{}gate {}\nstart {}\n{}",
       id,
       name,
-      field (latitude, "Latitude", -90, 90),
-      field (longitude, "Longitude", -180, 180),
+      angle (latitude, "Latitude", 90.f * u::deg).numerical_value_in (u::deg),
+      angle (longitude, "Longitude").numerical_value_in (u::deg),
       offset,
-      field (north, "North angle", -180, 180),
-      field (slope_x, "East grade", -25, 25),
-      field (slope_z, "South grade", -25, 25),
+      angle (north, "North angle").numerical_value_in (u::deg),
+      slope (slope_x, "East grade"),
+      slope (slope_z, "South grade"),
       corners,
       coordinates (parcel.gate ()),
       coordinates (start),
@@ -109,33 +164,76 @@ namespace moppe::garden {
   }
 
   Survey NewPlot::create (const fs::path& root) const {
-    const auto data = describe (new_id ());
-    const auto folder = root / name;
-    const auto site = folder / "site";
-    std::istringstream description (data);
-    auto survey = read_plot (description, site);
+    return create_project (root / name, describe (new_id ()), [] (auto&) {});
+  }
 
-    // Claim a fresh folder before writing anything. This also handles a
-    // case-insensitive filesystem and two windows racing for the same name.
-    fs::create_directories (root);
-    if (!fs::create_directory (folder))
-      throw std::runtime_error (
-        "This folder already exists. Try another name.");
-    bool created = false;
-    try {
-      created = fs::create_directory (site);
-      if (!created)
-        throw std::runtime_error ("The site folder is already in use.");
-      files::AtomicOutput output (site / "plot.txt");
-      output.stream () << data;
-      output.publish ();
-    } catch (...) {
-      std::error_code ec;
-      if (created)
-        fs::remove (site, ec);
-      fs::remove (folder, ec);
-      throw;
+  fs::path sample_site () {
+    return fs::path (
+             platform::asset_path ("garden/examples/cottage/site/plot.txt"))
+      .parent_path ();
+  }
+
+  LocalProject LocalProject::read (const fs::path& directory) {
+    if (fs::exists (directory / "survey.txt"))
+      throw std::invalid_argument ("Only local plots can be copied.");
+    LocalProject result;
+    std::ifstream input (directory / "plot.txt");
+    std::ostringstream data;
+    data << input.rdbuf ();
+    if (!data || input.bad ())
+      throw std::runtime_error ("Cannot read plot.txt");
+    result.plot = std::move (data).str ();
+    std::istringstream rows (result.plot);
+    auto& site = result.site;
+    site = read_plot (rows, directory);
+    result.features = Plan::read (site, existing_file (site));
+    install_existing (site, result.features);
+    Layouts designs (directory.parent_path () / "design.garden");
+    result.designs = designs.list (site);
+    for (const auto& design : result.designs)
+      if (!design.preview)
+        throw std::runtime_error ("Cannot read layout " + design.title);
+    return result;
+  }
+
+  Survey LocalProject::duplicate (const fs::path& root,
+                                  const std::string& name,
+                                  size_t selected) const {
+    check_name (name);
+    if (selected >= designs.size ())
+      throw std::invalid_argument ("Choose an opening layout.");
+
+    // Keep source comments, measurements, landmarks and imported objects.
+    std::istringstream input (plot);
+    std::ostringstream data;
+    std::string line;
+    while (std::getline (input, line)) {
+      std::istringstream fields (line);
+      std::string key;
+      fields >> key;
+      if (key == "id")
+        line = "id " + new_id ();
+      if (key == "name")
+        line = "name " + name;
+      data << line << '\n';
     }
-    return survey;
+    return create_project (
+      root / name, std::move (data).str (), [&] (Survey& s) {
+        install_existing (s, features);
+        if (!features.items.empty ())
+          features.save (s, existing_file (s));
+        const auto destination = s.directory.parent_path ();
+        const auto home = destination / "design.garden";
+        Layouts copies (home, true);
+        for (size_t i = 0; i < designs.size (); ++i) {
+          const auto& design = designs[i];
+          const auto folder = design.example ? "Examples" : "Layouts";
+          const auto file =
+            i == 0 ? home : destination / folder / design.file.filename ();
+          design.preview->save (s, file);
+          if (i == selected && i != 0)
+            copies.open (s, { file, design.title, design.example, {} });
+        }
+      });
   }
 }
