@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 98.5,
       "files": 236,
-      "typed": 8589,
-      "raw_float": 52,
+      "typed": 8570,
+      "raw_float": 50,
       "raw_vector": 77,
-      "escapes": 3855
+      "escapes": 3780
     },
     "Garden planner": {
       "share": 63.9,
@@ -114,20 +114,20 @@
       "escapes": 304
     },
     "Roads & trails": {
-      "share": 94.9,
+      "share": 95.6,
       "files": 15,
-      "typed": 2209,
-      "raw_float": 103,
+      "typed": 2165,
+      "raw_float": 83,
       "raw_vector": 16,
-      "escapes": 474
+      "escapes": 452
     },
     "Terrain & world generation": {
       "share": 94.0,
-      "files": 73,
-      "typed": 2900,
+      "files": 75,
+      "typed": 2919,
       "raw_float": 141,
       "raw_vector": 45,
-      "escapes": 836
+      "escapes": 840
     },
     "Tests": {
       "share": 68.2,

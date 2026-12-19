@@ -6,6 +6,7 @@
 #include <moppe/profile.hh>
 #include <moppe/spatial/grid_steps.hh>
 #include <moppe/spatial/search.hh>
+#include <moppe/terrain/bilinear_ground.hh>
 #include <moppe/terrain/road_alignment.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -105,14 +106,6 @@ namespace moppe::terrain {
         return quantity_cast<isq::height> (level - base);
       }
 
-      SurfaceElevation
-      lerp_elev (SurfaceElevation a, SurfaceElevation b, blend_weight_t t) {
-        return surface_elevation_point (std::lerp (surface_elevation_value (a),
-                                                   surface_elevation_value (b),
-                                                   t.numerical_value_in (one)) *
-                                        u::m);
-      }
-
       age_t whole_years (age_t value) {
         return std::round (value.numerical_value_in (astronomy::Julian_year)) *
                k_years;
@@ -133,60 +126,26 @@ namespace moppe::terrain {
       }
 
       // Full-resolution source ground view (read-only).
-      struct SourceGround {
-        const TerrainDomain& domain;
-        std::span<const SurfaceElevation> heights;
+      struct SourceGround : BilinearGround {
         const FloodField& flood;
         const DrainageGraph& drainage;
         const RoadGround& cover;
-        int w = 0;
-        int h = 0;
-        meters_t sx {};
-        meters_t sz {};
         plan_extent_t period {};
 
-        std::size_t cell (int x, int z) const {
-          return static_cast<std::size_t> (wrap_index (z, h)) *
-                   static_cast<std::size_t> (w) +
-                 static_cast<std::size_t> (wrap_index (x, w));
-        }
-
-        SurfaceElevation elevation_at (plan_position_t p) const {
-          const auto gx = static_cast<float> (x_of (p) / sx);
-          const auto gz = static_cast<float> (z_of (p) / sz);
-          const auto fx = std::floor (gx);
-          const auto fz = std::floor (gz);
-          const int x0 = wrap_index (static_cast<int> (fx), w);
-          const int x1 = x0 + 1 < w ? x0 + 1 : 0;
-          const int z0 = wrap_index (static_cast<int> (fz), h);
-          const int z1 = z0 + 1 < h ? z0 + 1 : 0;
-          const blend_weight_t tx = (gx - fx) * blend_weight[one];
-          const blend_weight_t tz = (gz - fz) * blend_weight[one];
-          const std::size_t r0 = static_cast<std::size_t> (z0) * w;
-          const std::size_t r1 = static_cast<std::size_t> (z1) * w;
-          return lerp_elev (lerp_elev (heights[r0 + x0], heights[r0 + x1], tx),
-                            lerp_elev (heights[r1 + x0], heights[r1 + x1], tx),
-                            tz);
-        }
-
         meters_t water_depth_at (plan_position_t p) const {
-          const int x =
-            static_cast<int> (std::lround (static_cast<float> (x_of (p) / sx)));
-          const int z =
-            static_cast<int> (std::lround (static_cast<float> (z_of (p) / sz)));
-          return flood.water_depths ()[cell (x, z)];
+          return flood.water_depths ()[nearest_cell (p)];
         }
 
         slope_t slope_at (plan_position_t p) const {
-          const meters_t h_step = std::max (sx, sz);
+          const meters_t h_step = std::max (spacing_x, spacing_z);
           const SurfaceElevation hx0 =
-            elevation_at (p - plan_displacement (h_step, 0.0f * u::m));
+            at (p - plan_displacement (h_step, 0.0f * u::m));
           const SurfaceElevation hx1 =
-            elevation_at (p + plan_displacement (h_step, 0.0f * u::m));
+            at (p + plan_displacement (h_step, 0.0f * u::m));
           const SurfaceElevation hz0 =
-            elevation_at (p - plan_displacement (0.0f * u::m, h_step));
+            at (p - plan_displacement (0.0f * u::m, h_step));
           const SurfaceElevation hz1 =
-            elevation_at (p + plan_displacement (0.0f * u::m, h_step));
+            at (p + plan_displacement (0.0f * u::m, h_step));
           const grade_t gx =
             quantity_cast<grade> (above_m (hx1, hx0) / (2.0f * h_step));
           const grade_t gz =
@@ -307,13 +266,13 @@ namespace moppe::terrain {
         lat.width =
           std::clamp (static_cast<int> (std::round (static_cast<float> (
                         x_of (src.period) / target_spacing))),
-                      std::min (16, src.w),
-                      std::min (src.w, std::max (32, max_side)));
+                      std::min (16, src.width),
+                      std::min (src.width, std::max (32, max_side)));
         lat.height =
           std::clamp (static_cast<int> (std::round (static_cast<float> (
                         z_of (src.period) / target_spacing))),
-                      std::min (16, src.h),
-                      std::min (src.h, std::max (32, max_side)));
+                      std::min (16, src.height),
+                      std::min (src.height, std::max (32, max_side)));
         lat.sx = x_of (src.period) / static_cast<float> (lat.width);
         lat.sz = z_of (src.period) / static_cast<float> (lat.height);
         lat.period = src.period;
@@ -347,17 +306,17 @@ namespace moppe::terrain {
           [&] (std::size_t y0, std::size_t y1) {
             for (std::size_t uy = y0; uy < y1; ++uy) {
               const int y = static_cast<int> (uy);
-              const int cy0 = first (y, src.h, lat.height);
-              const int cy1 = first (y + 1, src.h, lat.height);
+              const int cy0 = first (y, src.height, lat.height);
+              const int cy1 = first (y + 1, src.height, lat.height);
               const std::size_t row = uy * static_cast<std::size_t> (lat.width);
               for (int x = 0; x < lat.width; ++x) {
                 const std::size_t n = row + static_cast<std::size_t> (x);
-                const int cx0 = first (x, src.w, lat.width);
-                const int cx1 = first (x + 1, src.w, lat.width);
+                const int cx0 = first (x, src.width, lat.width);
+                const int cx1 = first (x + 1, src.width, lat.width);
                 const auto center =
-                  src.cell ((x * src.w + lat.width / 2) / lat.width,
-                            (y * src.h + lat.height / 2) / lat.height);
-                lat.elevation[n] = src.elevation_at (lat.at (n));
+                  src.cell ((x * src.width + lat.width / 2) / lat.width,
+                            (y * src.height + lat.height / 2) / lat.height);
+                lat.elevation[n] = src.at (lat.at (n));
                 MacroLattice::Water wkind = MacroLattice::Dry;
                 square_meters_t max_catch = 0.0f * u::m * u::m;
                 for (int cy = cy0; cy < cy1; ++cy) {
@@ -659,7 +618,7 @@ namespace moppe::terrain {
           const std::size_t n = lat.node (
             lat.x_of_node (a) + static_cast<int> (std::lround (dx_i * tv)),
             lat.y_of_node (a) + static_cast<int> (std::lround (dy_i * tv)));
-          if (lat.elevation[n] > lerp_elev (ha, hb, t) + 0.6f * u::m)
+          if (lat.elevation[n] > lerp (ha, hb, t) + 0.6f * u::m)
             return false;
         }
         return true;
@@ -760,18 +719,18 @@ namespace moppe::terrain {
         // a ravine or ridge can be invisible at both lattice endpoints.
         const auto step = plan_displacement (dx * lat.sx, dy * lat.sz);
         const auto start = lat.at (a);
-        const auto samples =
-          std::clamp (static_cast<int> (std::ceil (std::max (
-                        static_cast<float> (abs (x_of (step)) / src.sx),
-                        static_cast<float> (abs (z_of (step)) / src.sz)))),
-                      2,
-                      12);
+        const auto samples = std::clamp (
+          static_cast<int> (std::ceil (
+            std::max (static_cast<float> (abs (x_of (step)) / src.spacing_x),
+                      static_cast<float> (abs (z_of (step)) / src.spacing_z)))),
+          2,
+          12);
         auto earthwork = 0.0f * scale_factor[one];
         for (int i = 1; i < samples; ++i) {
           const auto t = static_cast<float> (i) / samples;
-          const auto actual = src.elevation_at (start + step * t);
-          const auto chord = lerp_elev (
-            lat.elevation[a], lat.elevation[b], t * blend_weight[one]);
+          const auto actual = src.at (start + step * t);
+          const auto chord =
+            lerp (lat.elevation[a], lat.elevation[b], t * blend_weight[one]);
           const auto limit =
             actual > chord ? work.maximum_cut : work.maximum_fill;
           const auto depth =
@@ -1451,9 +1410,7 @@ namespace moppe::terrain {
                     scale_factor[one];
 
             // Convivial positive-control-point pull.
-            mult = (mult.numerical_value_in (one) *
-                    grid.convivial_mult[v].numerical_value_in (one)) *
-                   scale_factor[one];
+            mult = scaled_by (mult, grid.convivial_mult[v]);
 
             // Optional loop-separation avoidance.
             if (!grid.avoid.empty ())
@@ -1462,13 +1419,9 @@ namespace moppe::terrain {
             // Stigmergic tread reuse discount.
             const std::uint8_t wv = grid.wear[v];
             if (wv == 2 || wv == 1)
-              mult = (mult.numerical_value_in (one) *
-                      params.trail_reuse.numerical_value_in (one)) *
-                     scale_factor[one];
+              mult = portion (mult, params.trail_reuse);
             else if (wv >= 3)
-              mult = (mult.numerical_value_in (one) *
-                      params.road_reuse.numerical_value_in (one)) *
-                     scale_factor[one];
+              mult = portion (mult, params.road_reuse);
 
             // Hague & Gilks directional persistence: turning costs extra,
             // making switchbacks form long, clean traverses. Turning on convex
@@ -1495,8 +1448,7 @@ namespace moppe::terrain {
                        tm * tm * spur_bonus.numerical_value_in (one));
             }
 
-            const meters_t ng =
-              cur_g + run * mult.numerical_value_in (one) + turn_pen;
+            const meters_t ng = cur_g + scaled_by (run, mult) + turn_pen;
             const std::uint32_t nst = static_cast<std::uint32_t> (v * H + d);
             if (ng < best_g[nst]) {
               best_g[nst] = ng;
@@ -1606,7 +1558,7 @@ namespace moppe::terrain {
       void measure_way (RouteWay& way, const SourceGround& src) {
         way.heights.resize (way.points.size ());
         for (std::size_t i = 0; i < way.points.size (); ++i)
-          way.heights[i] = src.elevation_at (way.points[i]);
+          way.heights[i] = src.at (way.points[i]);
 
         meters_t total_len = 0.0f * u::m;
         meters_t weighted_rise = 0.0f * u::m;
@@ -1965,7 +1917,7 @@ namespace moppe::terrain {
         const scale_factor_t sscale = spacing_scale (wscale);
 
         meters_t spacing (meters_t nominal) const {
-          return nominal * sscale.numerical_value_in (one);
+          return scaled_by (nominal, sscale);
         }
 
         std::size_t
@@ -1996,7 +1948,7 @@ namespace moppe::terrain {
           p.kind = kind;
           p.scale = default_place_scale (kind);
           p.at = lat.at (node_idx);
-          p.height = src.elevation_at (p.at);
+          p.height = src.at (p.at);
           p.facing = facing;
           p.has_facing = has_facing;
           p.attraction = attraction;
@@ -2023,8 +1975,7 @@ namespace moppe::terrain {
           const std::uint32_t nid =
             static_cast<std::uint32_t> (graph.nodes.size ());
           const plan_position_t pos = lat.at (lnode);
-          graph.nodes.push_back (
-            { kind, pos, src.elevation_at (pos), place_id });
+          graph.nodes.push_back ({ kind, pos, src.at (pos), place_id });
           lattice_to_node[lnode] = nid;
           if (place_id != no_route_place)
             graph.places[place_id].node = nid;
@@ -2036,8 +1987,8 @@ namespace moppe::terrain {
           if (home_base != no_cell && home_base.value < domain.size ()) {
             const int hx = static_cast<int> (home_base.value % domain.width ());
             const int hz = static_cast<int> (home_base.value / domain.width ());
-            starter_node =
-              lat.nearest_node (plan_position (hx * src.sx, hz * src.sz));
+            starter_node = lat.nearest_node (
+              plan_position (hx * src.spacing_x, hz * src.spacing_z));
           }
           if (!lat.dry (starter_node) || !survey.mainland[starter_node]) {
             // Find nearest dry gentle node.
@@ -2557,7 +2508,7 @@ namespace moppe::terrain {
             const int fz =
               static_cast<int> (c.wf->foot_cell.value / domain.width ());
             const plan_position_t wf_pos =
-              plan_position (fx * src.sx, fz * src.sz);
+              plan_position (fx * src.spacing_x, fz * src.spacing_z);
             const std::size_t center = lat.nearest_node (wf_pos);
             // Pick nearest dry viewing bank within 3 macro cells.
             std::size_t bank = lat.size ();
@@ -3488,7 +3439,7 @@ namespace moppe::terrain {
           align_roads (graph);
           for (std::size_t i = 0; i < graph.circuit_ways; ++i) {
             auto& node = graph.nodes[graph.ways[i].from];
-            node.height = src.elevation_at (node.at);
+            node.height = src.at (node.at);
             if (node.place != no_route_place) {
               auto& place = graph.places[node.place];
               place.at = node.at;
@@ -3665,7 +3616,7 @@ namespace moppe::terrain {
                          plan_unit_direction (Vec2 (1.0f, 0.0f)),
                          /*emergent=*/true);
             graph.places[th_id].at = best_pt;
-            graph.places[th_id].height = src.elevation_at (best_pt);
+            graph.places[th_id].height = src.at (best_pt);
             const std::uint32_t nid =
               static_cast<std::uint32_t> (graph.nodes.size ());
             graph.places[th_id].node = nid;
@@ -3748,7 +3699,7 @@ namespace moppe::terrain {
             const auto idx = get_or_create_node (n, RouteNodeKind::Junction);
             if (const auto it = contacts.find (n); it != contacts.end ()) {
               graph.nodes[idx].at = it->second.at;
-              graph.nodes[idx].height = src.elevation_at (it->second.at);
+              graph.nodes[idx].height = src.at (it->second.at);
             }
             return idx;
           };
@@ -3799,12 +3750,12 @@ namespace moppe::terrain {
                 lead = -lead;
               const auto at = end + lead;
               const auto limit = tier_spec (WayTier::Trail).maximum_grade;
-              const auto h = src.elevation_at (at);
+              const auto h = src.at (at);
               if (dot (lead, next - at) < .5f * approach * approach ||
                   src.water_depth_at (at) > meters_t {} ||
-                  quantity_cast<grade> (rise_m (h, src.elevation_at (end)) /
-                                        approach) > limit ||
-                  quantity_cast<grade> (rise_m (h, src.elevation_at (next)) /
+                  quantity_cast<grade> (rise_m (h, src.at (end)) / approach) >
+                    limit ||
+                  quantity_cast<grade> (rise_m (h, src.at (next)) /
                                         hypot (next - at)) > limit)
                 continue;
               p.insert (back ? p.end () - 1 : p.begin () + 1, at);
@@ -3861,7 +3812,7 @@ namespace moppe::terrain {
                  : graph.nodes[ni].kind == RouteNodeKind::Pass    ? 0.85f
                                                                   : 1.0f) *
                 scale_factor[one];
-              const meters_t weighted_d = d * bias.numerical_value_in (one);
+              const meters_t weighted_d = scaled_by (d, bias);
               if (weighted_d < best_d) {
                 best_d = weighted_d;
                 best_src_n = ni;
@@ -3975,8 +3926,9 @@ namespace moppe::terrain {
         static constexpr int tile_n = 192;
         TrailGrid regional_grid (const RoutePlace& hub,
                                  std::span<const std::uint8_t> wear) const {
-          const meters_t step = std::max (options.regional_trail_spacing,
-                                          std::max (src.sx, src.sz));
+          const meters_t step =
+            std::max (options.regional_trail_spacing,
+                      std::max (src.spacing_x, src.spacing_z));
           const meters_t half_span = step * (tile_n * 0.5f);
           TrailGrid local;
           local.width = tile_n;
@@ -4003,15 +3955,15 @@ namespace moppe::terrain {
             for (int x = 0; x < tile_n; ++x) {
               const std::size_t idx = local.node (x, y);
               const plan_position_t p = local.pos (idx);
-              local.elevation[idx] = src.elevation_at (p);
+              local.elevation[idx] = src.at (p);
               const meters_t wd = src.water_depth_at (p);
               local.water[idx] = wd > 0.5f * u::m    ? MacroLattice::Deep
                                  : wd > 1e-3f * u::m ? MacroLattice::Shallow
                                                      : MacroLattice::Dry;
               const int sx_i = static_cast<int> (
-                std::lround (static_cast<float> (x_of (p) / src.sx)));
+                std::lround (static_cast<float> (x_of (p) / src.spacing_x)));
               const int sz_i = static_cast<int> (
-                std::lround (static_cast<float> (z_of (p) / src.sz)));
+                std::lround (static_cast<float> (z_of (p) / src.spacing_z)));
               const std::size_t sc = src.cell (sx_i, sz_i);
               const square_meters_t ca = src.drainage.contributing_area_at (sc);
               local.catchment[idx] = ca;
@@ -4209,7 +4161,7 @@ namespace moppe::terrain {
             rp.kind = s.kind;
             rp.scale = default_place_scale (s.kind);
             rp.at = local.pos (s.idx);
-            rp.height = src.elevation_at (rp.at);
+            rp.height = src.at (rp.at);
             rp.attraction =
               (s.kind == PlaceKind::Campsite ? 1.3f : 1.1f) * scale_factor[one];
             rp.emergent = true;
@@ -4432,7 +4384,7 @@ namespace moppe::terrain {
             bp.kind = PlaceKind::ViewBench;
             bp.scale = PlaceScale::Micro;
             bp.at = perch;
-            bp.height = src.elevation_at (perch);
+            bp.height = src.at (perch);
             bp.facing = bc.vista.best_dir;
             bp.has_facing = true;
             bp.attraction = 0.85f * scale_factor[one];
@@ -4467,7 +4419,7 @@ namespace moppe::terrain {
                 f.kind = PlaceKind::Fountain;
                 f.scale = PlaceScale::Micro;
                 f.at = fp;
-                f.height = src.elevation_at (fp);
+                f.height = src.at (fp);
                 f.attraction = 1.05f * scale_factor[one];
                 f.emergent = true;
                 f.node = graph.places[pi].node;
@@ -4512,7 +4464,7 @@ namespace moppe::terrain {
               g.kind = PlaceKind::Garden;
               g.scale = PlaceScale::Meso;
               g.at = best_g;
-              g.height = src.elevation_at (best_g);
+              g.height = src.at (best_g);
               g.attraction = 1.25f * scale_factor[one];
               g.emergent = true;
               const std::uint32_t gid =
@@ -4654,18 +4606,12 @@ namespace moppe::terrain {
       return std::chrono::duration<double> (b - a).count () * u::s;
     };
 
-    const SourceGround src {
-      .domain = domain,
-      .heights = elevations,
-      .flood = flood,
-      .drainage = drainage,
-      .cover = ground,
-      .w = static_cast<int> (domain.width ()),
-      .h = static_cast<int> (domain.height ()),
-      .sx = domain.spacing_x (),
-      .sz = domain.spacing_z (),
-      .period = plan_extent (domain.period_x (), domain.period_z ()),
-    };
+    const SourceGround src { { domain, elevations },
+                             flood,
+                             drainage,
+                             ground,
+                             plan_extent (domain.period_x (),
+                                          domain.period_z ()) };
 
     RouteGraph graph;
     graph.period = src.period;
@@ -4840,18 +4786,12 @@ namespace moppe::terrain {
                                 std::uint32_t seed) {
     MOPPE_PROFILE_ZONE ("enrich_convivial_route_graph");
     using namespace rg;
-    const SourceGround src {
-      .domain = domain,
-      .heights = elevations,
-      .flood = flood,
-      .drainage = drainage,
-      .cover = ground,
-      .w = static_cast<int> (domain.width ()),
-      .h = static_cast<int> (domain.height ()),
-      .sx = domain.spacing_x (),
-      .sz = domain.spacing_z (),
-      .period = plan_extent (domain.period_x (), domain.period_z ()),
-    };
+    const SourceGround src { { domain, elevations },
+                             flood,
+                             drainage,
+                             ground,
+                             plan_extent (domain.period_x (),
+                                          domain.period_z ()) };
 
     RouteGraph graph;
     graph.period = src.period;
@@ -4916,20 +4856,18 @@ namespace moppe::terrain {
         continue;
       const std::uint32_t from_n =
         static_cast<std::uint32_t> (graph.nodes.size ());
-      graph.nodes.push_back ({ RouteNodeKind::Junction,
-                               r.points.front (),
-                               r.heights.empty ()
-                                 ? src.elevation_at (r.points.front ())
-                                 : r.heights.front (),
-                               no_route_place });
+      graph.nodes.push_back (
+        { RouteNodeKind::Junction,
+          r.points.front (),
+          r.heights.empty () ? src.at (r.points.front ()) : r.heights.front (),
+          no_route_place });
       const std::uint32_t to_n =
         static_cast<std::uint32_t> (graph.nodes.size ());
-      graph.nodes.push_back ({ RouteNodeKind::Junction,
-                               r.points.back (),
-                               r.heights.empty ()
-                                 ? src.elevation_at (r.points.back ())
-                                 : r.heights.back (),
-                               no_route_place });
+      graph.nodes.push_back (
+        { RouteNodeKind::Junction,
+          r.points.back (),
+          r.heights.empty () ? src.at (r.points.back ()) : r.heights.back (),
+          no_route_place });
       RouteWay w;
       w.from = from_n;
       w.to = to_n;
@@ -5032,7 +4970,7 @@ namespace moppe::terrain {
         bp.kind = PlaceKind::ViewBench;
         bp.scale = PlaceScale::Micro;
         bp.at = perch;
-        bp.height = src.elevation_at (perch);
+        bp.height = src.at (perch);
         bp.facing = bc.vista.best_dir;
         bp.has_facing = true;
         bp.attraction = 0.85f * scale_factor[one];
@@ -5068,7 +5006,7 @@ namespace moppe::terrain {
           f.kind = PlaceKind::Fountain;
           f.scale = PlaceScale::Micro;
           f.at = fp;
-          f.height = src.elevation_at (fp);
+          f.height = src.at (fp);
           f.attraction = 1.05f * scale_factor[one];
           f.emergent = true;
           graph.places.push_back (f);
@@ -5110,7 +5048,7 @@ namespace moppe::terrain {
         g.kind = PlaceKind::Garden;
         g.scale = PlaceScale::Meso;
         g.at = best_g;
-        g.height = src.elevation_at (best_g);
+        g.height = src.at (best_g);
         g.attraction = 1.25f * scale_factor[one];
         g.emergent = true;
         graph.places.push_back (g);
@@ -5152,7 +5090,7 @@ namespace moppe::terrain {
           if (src.water_depth_at (cp.at) > 1e-3f * u::m ||
               src.slope_at (cp.at) > 0.11f * terrain_slope[one])
             continue;
-          cp.height = src.elevation_at (cp.at);
+          cp.height = src.at (cp.at);
           cp.facing = vr.best_dir;
           cp.has_facing = vr.has_vista;
           cp.attraction = 1.3f * scale_factor[one];
@@ -5175,7 +5113,8 @@ namespace moppe::terrain {
           break;
         const int fx = static_cast<int> (wf.foot_cell.value % domain.width ());
         const int fz = static_cast<int> (wf.foot_cell.value / domain.width ());
-        const plan_position_t wf_pos = plan_position (fx * src.sx, fz * src.sz);
+        const plan_position_t wf_pos =
+          plan_position (fx * src.spacing_x, fz * src.spacing_z);
         if (too_close (graph.places,
                        wf_pos,
                        src.period,
@@ -5188,7 +5127,7 @@ namespace moppe::terrain {
         wp.kind = PlaceKind::Waterfall;
         wp.scale = PlaceScale::Meso;
         wp.at = wf_pos;
-        wp.height = src.elevation_at (wf_pos);
+        wp.height = src.at (wf_pos);
         wp.attraction = 1.9f * scale_factor[one];
         graph.places.push_back (wp);
         ++wfs;

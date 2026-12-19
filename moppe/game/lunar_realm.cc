@@ -4,6 +4,7 @@
 #include <moppe/correct_math.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/gfx/mat4.hh>
+#include <moppe/gfx/signal.hh>
 
 #include <algorithm>
 #include <array>
@@ -45,21 +46,13 @@ namespace moppe::game {
         const int iz = static_cast<int> (std::floor (scalar_value (z)));
         const magnitude_t fx = mag (scalar_value (x) - static_cast<float> (ix));
         const magnitude_t fz = mag (scalar_value (z) - static_cast<float> (iz));
-        const magnitude_t ux = mag (scalar_value (fx) * scalar_value (fx) *
-                                    (3.0f - 2.0f * scalar_value (fx)));
-        const magnitude_t uz = mag (scalar_value (fz) * scalar_value (fz) *
-                                    (3.0f - 2.0f * scalar_value (fz)));
+        const auto ux = cubic_weight (fx);
+        const auto uz = cubic_weight (fz);
         const proportion_t a = hash2 (ix, iz, seed);
         const proportion_t b = hash2 (ix + 1, iz, seed);
         const proportion_t c = hash2 (ix, iz + 1, seed);
         const proportion_t d = hash2 (ix + 1, iz + 1, seed);
-        return prop (std::lerp (std::lerp (a.numerical_value_in (one),
-                                           b.numerical_value_in (one),
-                                           scalar_value (ux)),
-                                std::lerp (c.numerical_value_in (one),
-                                           d.numerical_value_in (one),
-                                           scalar_value (ux)),
-                                scalar_value (uz)));
+        return std::clamp (lerp (lerp (a, b, ux), lerp (c, d, ux), uz), p0, p1);
       }
 
       proportion_t
@@ -69,14 +62,13 @@ namespace moppe::game {
         scale_factor_t freq = 1.0f * scale_factor[one];
         magnitude_t norm = mag (0.0f);
         for (int i = 0; i < octaves; ++i) {
-          const proportion_t n = value_noise_2d (
-            mag (scalar_value (x) * freq.numerical_value_in (one)),
-            mag (scalar_value (z) * freq.numerical_value_in (one)),
-            seed + static_cast<std::uint32_t> (i) * 97u);
-          sum = mag (scalar_value (sum) +
-                     scalar_value (amp) * n.numerical_value_in (one));
-          norm = mag (scalar_value (norm) + scalar_value (amp));
-          amp = mag (scalar_value (amp) * 0.5f);
+          const proportion_t n =
+            value_noise_2d (scaled_by (x, freq),
+                            scaled_by (z, freq),
+                            seed + static_cast<std::uint32_t> (i) * 97u);
+          sum += portion (amp, n);
+          norm += amp;
+          amp *= 0.5f;
           freq = freq * 2.04f;
         }
         return scalar_value (norm) > 0.0f
@@ -104,28 +96,19 @@ namespace moppe::game {
         const magnitude_t fx = mag (pv[0] - static_cast<float> (ix));
         const magnitude_t fy = mag (pv[1] - static_cast<float> (iy));
         const magnitude_t fz = mag (pv[2] - static_cast<float> (iz));
-        const magnitude_t ux = mag (scalar_value (fx) * scalar_value (fx) *
-                                    (3.0f - 2.0f * scalar_value (fx)));
-        const magnitude_t uy = mag (scalar_value (fy) * scalar_value (fy) *
-                                    (3.0f - 2.0f * scalar_value (fy)));
-        const magnitude_t uz = mag (scalar_value (fz) * scalar_value (fz) *
-                                    (3.0f - 2.0f * scalar_value (fz)));
-        const auto sample = [&] (int dx, int dy, int dz) {
-          return hash3 (ix + dx, iy + dy, iz + dz, seed)
-            .numerical_value_in (one);
+        const auto ux = cubic_weight (fx);
+        const auto uy = cubic_weight (fy);
+        const auto uz = cubic_weight (fz);
+        const auto row = [&] (int dy, int dz) {
+          return lerp (hash3 (ix, iy + dy, iz + dz, seed),
+                       hash3 (ix + 1, iy + dy, iz + dz, seed),
+                       ux);
         };
-        const magnitude_t x00 = mag (
-          std::lerp (sample (0, 0, 0), sample (1, 0, 0), scalar_value (ux)));
-        const magnitude_t x10 = mag (
-          std::lerp (sample (0, 1, 0), sample (1, 1, 0), scalar_value (ux)));
-        const magnitude_t x01 = mag (
-          std::lerp (sample (0, 0, 1), sample (1, 0, 1), scalar_value (ux)));
-        const magnitude_t x11 = mag (
-          std::lerp (sample (0, 1, 1), sample (1, 1, 1), scalar_value (ux)));
-        return prop (std::lerp (
-          std::lerp (scalar_value (x00), scalar_value (x10), scalar_value (uy)),
-          std::lerp (scalar_value (x01), scalar_value (x11), scalar_value (uy)),
-          scalar_value (uz)));
+        return std::clamp (lerp (lerp (row (0, 0), row (1, 0), uy),
+                                 lerp (row (0, 1), row (1, 1), uy),
+                                 uz),
+                           p0,
+                           p1);
       }
 
       proportion_t
@@ -135,13 +118,11 @@ namespace moppe::game {
         scale_factor_t freq = 1.0f * scale_factor[one];
         magnitude_t norm = mag (0.0f);
         for (int i = 0; i < octaves; ++i) {
-          const proportion_t n =
-            value_noise_3d (p * freq.numerical_value_in (one),
-                            seed + static_cast<std::uint32_t> (i) * 131u);
-          sum = mag (scalar_value (sum) +
-                     scalar_value (amp) * n.numerical_value_in (one));
-          norm = mag (scalar_value (norm) + scalar_value (amp));
-          amp = mag (scalar_value (amp) * 0.5f);
+          const proportion_t n = value_noise_3d (
+            scaled_by (p, freq), seed + static_cast<std::uint32_t> (i) * 131u);
+          sum += portion (amp, n);
+          norm += amp;
+          amp *= 0.5f;
           freq = freq * 2.03f;
         }
         return scalar_value (norm) > 0.0f
@@ -345,10 +326,8 @@ namespace moppe::game {
               mag (scalar_value (fx) - static_cast<float> (ix));
             const magnitude_t ty =
               mag (scalar_value (fy) - static_cast<float> (iy));
-            const magnitude_t ux = mag (scalar_value (tx) * scalar_value (tx) *
-                                        (3.0f - 2.0f * scalar_value (tx)));
-            const magnitude_t uy = mag (scalar_value (ty) * scalar_value (ty) *
-                                        (3.0f - 2.0f * scalar_value (ty)));
+            const auto ux = cubic_weight (tx);
+            const auto uy = cubic_weight (ty);
             const auto wrap = [period] (int k) {
               return ((k % period) + period) % period;
             };
@@ -356,13 +335,8 @@ namespace moppe::game {
             const proportion_t b = hash2 (wrap (ix + 1), wrap (iy), seed);
             const proportion_t c = hash2 (wrap (ix), wrap (iy + 1), seed);
             const proportion_t d = hash2 (wrap (ix + 1), wrap (iy + 1), seed);
-            return prop (std::lerp (std::lerp (a.numerical_value_in (one),
-                                               b.numerical_value_in (one),
-                                               scalar_value (ux)),
-                                    std::lerp (c.numerical_value_in (one),
-                                               d.numerical_value_in (one),
-                                               scalar_value (ux)),
-                                    scalar_value (uy)));
+            return std::clamp (
+              lerp (lerp (a, b, ux), lerp (c, d, ux), uy), p0, p1);
           };
         struct MicroCrater {
           magnitude_t cx {};
