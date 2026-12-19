@@ -38,6 +38,11 @@ namespace moppe::garden {
     menu.error.clear ();
     try {
       switch (action) {
+      case A::projects:
+        if (!m_options.projects.empty () && !m_layouts.unsaved () &&
+            !m_print.valid () && !menu.typing ())
+          m_leaving = true;
+        return;
       case A::layouts:
         m_view.hud = true;
         m_view.help = false;
@@ -46,6 +51,7 @@ namespace moppe::garden {
         menu = {};
         menu.page = Page::list;
         menu.printing = m_print.valid ();
+        menu.projects = !m_options.projects.empty ();
         menu.choices = m_layouts.list (m_site);
         for (int i = 0; i < int (menu.choices.size ()); ++i)
           if (menu.choices[i].file == m_layouts.active ()) {
@@ -226,6 +232,7 @@ namespace moppe::garden {
     switch (action) {
     case A::none:
       return;
+    case A::projects:
     case A::layouts:
     case A::layout_open:
     case A::layout_copy:

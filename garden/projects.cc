@@ -5,9 +5,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <format>
 #include <fstream>
-#include <iomanip>
-#include <limits>
 #include <random>
 #include <sstream>
 #include <stdexcept>
@@ -81,24 +80,30 @@ namespace moppe::garden {
       auto step = std::min (3.f * m, span * .25f);
       return std::clamp (at, step, span - step);
     };
-    std::ostringstream out;
-    out << std::setprecision (std::numeric_limits<float>::max_digits10)
-        << "MOPPE_PLOT 1\nid " << id << "\nname " << name << "\nlocation "
-        << field (latitude, "Latitude", -90, 90) << ' '
-        << field (longitude, "Longitude", -180, 180) << ' ';
-    if (clock == "riga" || clock == "Riga")
-      out << "riga";
-    else
-      out << field (clock, "UTC offset", -12, 14);
-    out << "\nnorth " << field (north, "North angle", -180, 180) << "\nslope "
-        << field (slope_x, "East grade", -25, 25) << ' '
-        << field (slope_z, "South grade", -25, 25) << "\ncorner 0 0\ncorner "
-        << meters_value (w) << " 0\ncorner " << meters_value (w) << ' '
-        << meters_value (d) << "\ncorner 0 " << meters_value (d) << "\ngate "
-        << meters_value (x) << ' ' << meters_value (z) << "\nstart "
-        << meters_value (inside (x, w)) << ' ' << meters_value (inside (z, d))
-        << '\n';
-    return out.str ();
+    const auto offset =
+      clock == "riga" || clock == "Riga"
+        ? "riga"
+        : std::format ("{}", field (clock, "UTC offset", -12, 14));
+    return std::format (
+      "MOPPE_PLOT 1\nid {}\nname {}\nlocation {} {} {}\nnorth {}\n"
+      "slope {} {}\ncorner 0 0\ncorner {} 0\ncorner {} {}\ncorner 0 {}\n"
+      "gate {} {}\nstart {} {}\n",
+      id,
+      name,
+      field (latitude, "Latitude", -90, 90),
+      field (longitude, "Longitude", -180, 180),
+      offset,
+      field (north, "North angle", -180, 180),
+      field (slope_x, "East grade", -25, 25),
+      field (slope_z, "South grade", -25, 25),
+      meters_value (w),
+      meters_value (w),
+      meters_value (d),
+      meters_value (d),
+      meters_value (x),
+      meters_value (z),
+      meters_value (inside (x, w)),
+      meters_value (inside (z, d)));
   }
 
   Survey NewPlot::preview () const {

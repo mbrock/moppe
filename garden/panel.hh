@@ -5,6 +5,10 @@
 #include <moppe/render/text.hh>
 
 namespace moppe::garden {
+  namespace panel {
+    struct Paper;
+  }
+  struct Library;
   class Digger;
   class Gardener;
   class Layouts;
@@ -12,6 +16,13 @@ namespace moppe::garden {
 
   enum class Action {
     none,
+    projects,
+    project_new,
+    project_open,
+    project_select,
+    project_field,
+    project_gate,
+    project_page,
     layouts,
     layout_close,
     layout_create,
@@ -108,6 +119,17 @@ namespace moppe::garden {
   class Panel {
   public:
     void load (render::Renderer&);
+    void welcome (render::Renderer&,
+                  const Library&,
+                  int width,
+                  int height,
+                  float mx,
+                  float my);
+    void reset () {
+      m_buttons.clear ();
+      m_day.reset ();
+      plan_changed ();
+    }
     void plan_changed () {
       m_except.reset ();
       m_others.reset ();
@@ -132,11 +154,12 @@ namespace moppe::garden {
                const Shade* previous);
 
   private:
+    panel::Paper paper (float scale, float mx, float my);
     std::unique_ptr<render::Font> m_font, m_bold;
     render::DrawList m_ink;
     render::TextList m_text;
     std::vector<Button> m_buttons;
-    // A panel belongs to one site. Neither scrubbing the clock nor
+    // reset() clears site data between projects. Neither the clock nor
     // changing the camera changes the day's 96 solar directions.
     std::optional<SunDay> m_day;
     Date m_date {};

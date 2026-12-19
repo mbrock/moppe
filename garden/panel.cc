@@ -275,6 +275,18 @@ namespace moppe::garden {
     return {};
   }
 
+  Paper Panel::paper (float scale, float mx, float my) {
+    m_ink.clear ();
+    m_text.clear ();
+    m_buttons.clear ();
+    m_ink.state ().blend = true;
+    m_ink.state ().cull = false;
+    m_ink.state ().depth_test = false;
+    m_ink.state ().depth_write = false;
+    m_ink.scale (scale, scale, 1);
+    return { *m_font, *m_bold, m_ink, m_text, m_buttons, scale, mx, my };
+  }
+
   void Panel::draw (Renderer& r,
                     const Survey& s,
                     const Frame& frame,
@@ -296,15 +308,7 @@ namespace moppe::garden {
     const auto scale =
       std::min ({ 1.15f, frame.width / 1140.f, frame.height / 704.f });
     const auto w = frame.width / scale, h = frame.height / scale;
-    m_ink.clear ();
-    m_text.clear ();
-    m_buttons.clear ();
-    m_ink.state ().blend = true;
-    m_ink.state ().cull = false;
-    m_ink.state ().depth_test = false;
-    m_ink.state ().depth_write = false;
-    m_ink.scale (scale, scale, 1);
-    Paper p { *m_font, *m_bold, m_ink, m_text, m_buttons, scale, mx, my };
+    auto p = paper (scale, mx, my);
     auto finish = [&] {
       if (inspect.show_pointer) {
         const auto x = mx / scale, y = my / scale;
@@ -424,7 +428,7 @@ namespace moppe::garden {
       p.panel (18, 18, 215, 60);
       layout_switch (p, layouts);
       p.compass (49, 48, view.heading + s.convergence, bearing);
-      p.label (84, 45, s.name, 20, cream, true);
+      p.label (84, 45, fit (p, s.name, 139, 20), 20, cream, true);
       p.label (84,
                64,
                format (view.mature_crops ? "Full crops   /   sun %.0f°"
@@ -451,7 +455,7 @@ namespace moppe::garden {
     } else {
       const float header = plumbed ? 294 : 222;
       p.panel (18, 18, header, 64);
-      p.label (34, 66, s.name, 21, cream, true);
+      p.label (34, 66, fit (p, s.name, 121, 21), 21, cream, true);
       if (plumbed)
         p.button (168, 43, 62, "Water", A::water, water, 0, 33);
       p.button (

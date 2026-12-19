@@ -263,17 +263,6 @@ namespace moppe::garden {
         return points;
       }
 
-      double area () const {
-        auto last = s.parcel.back ();
-        double a = 0;
-        for (auto v : s.parcel) {
-          a += meters_value (x_of (last)) * meters_value (z_of (v)) -
-               meters_value (z_of (last)) * meters_value (x_of (v));
-          last = v;
-        }
-        return .5 * std::abs (a);
-      }
-
       void grid (bool light) {
         const auto middle = plot.at (plan_position (0, 0));
         auto line = [&] (int i, Point a, Point b) {
@@ -436,8 +425,8 @@ namespace moppe::garden {
         section (72, "Existing site");
         book.text (214,
                    87.6f,
-                   fmt ("%.1f m²    /    %zu boundary points",
-                        area (),
+                   fmt ("%.1f sq m    /    %zu boundary points",
+                        s.area ().numerical_value_in (u::m2),
                         s.parcel.size ()),
                    3.75f,
                    quiet);
@@ -668,7 +657,7 @@ namespace moppe::garden {
           book.text (223, y, labels[j], 3.65f, dark);
           book.text (286,
                      y,
-                     fmt ("%.1f m²",
+                     fmt ("%.1f sq m",
                           count[j] * scalar_value (samples.step * samples.step /
                                                    (m * m))),
                      3.6f,

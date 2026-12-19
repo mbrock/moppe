@@ -1,0 +1,236 @@
+#include "library.hh"
+#include "paper.hh"
+
+namespace moppe::garden {
+  using namespace panel;
+
+  namespace {
+    void field (
+      Paper& p, const Library& menu, int index, float x, float y, float width) {
+      auto [label, member] = menu.fields[index];
+      const auto& value = menu.draft.*member;
+      const auto active = menu.field == index;
+      p.hit (x, y - 16, width, 64, A::project_field, index);
+      auto over = p.buttons.back ().contains (p.mx, p.my);
+      p.label (x + 1, y, label, 15, active ? sun : sage, true);
+      p.box (x, y + 9, width, 40, active ? sun : over ? sea : tint, 7);
+      if (active && !menu.replace)
+        p.box (x + 2, y + 11, width - 4, 36, pine, 6);
+      const auto color = active && menu.replace ? pine : cream;
+      const TextStyle style { .size = 19 };
+      const auto line =
+        p.bold.visible_tail (value, style, (width - 32) * u::pt);
+      p.label (x + 13, y + 35, line, style.size, color, true);
+      if (active && !menu.replace)
+        p.box (x + 15 + p.bold.measure (line, style), y + 18, 2, 22, sun);
+    }
+
+    void form (Paper& p, const Library& menu, float x, float y) {
+      field (p, menu, 0, x, y, 492);
+      for (int i = 0; i < 2; ++i)
+        field (p, menu, 1 + i, x + i * 253, y + 79, 239);
+      for (int i = 0; i < 3; ++i) {
+        field (p, menu, 3 + i, x + i * 169, y + 158, 154);
+        field (p, menu, 6 + i, x + i * 169, y + 263, 154);
+      }
+      p.label (
+        x + 1,
+        y + 230,
+        "Use negative values for south and west. Riga follows daylight saving.",
+        14,
+        sage);
+      p.label (
+        x + 1,
+        y + 335,
+        "Grid bearing runs clockwise from true north. Positive slopes rise.",
+        14,
+        sage);
+      p.label (x + 1, y + 371, "Gate on the plot edge", 15, sage, true);
+      constexpr std::string_view sides[] { "South", "West", "North", "East" };
+      for (int i = 0; i < 4; ++i)
+        p.button (x + i * 125,
+                  y + 381,
+                  117,
+                  sides[i],
+                  A::project_gate,
+                  int (menu.draft.gate) == i,
+                  i,
+                  37);
+    }
+
+    void folders (Paper& p, const Library& menu, float x, float y) {
+      const auto count = int (menu.list.size ());
+      p.label (x,
+               y,
+               format ("%d saved %s", count, count == 1 ? "garden" : "gardens"),
+               16,
+               sage,
+               true);
+      if (!count) {
+        p.label (
+          x, y + 65, "Start with the size of your plot.", 23, cream, true);
+        p.label (x,
+                 y + 101,
+                 "You can make several layouts on the same land.",
+                 17,
+                 sage);
+        return;
+      }
+      for (int i = 0; i < menu.page_size && i + menu.first () < count; ++i) {
+        auto row = i + menu.first ();
+        const auto& item = menu.list[row];
+        auto top = y + 15 + i * 52.f;
+        const auto active = menu.selected == row;
+        p.hit (x, top, 492, 46, A::project_select, row);
+        const auto over = p.buttons.back ().contains (p.mx, p.my);
+        p.box (x, top, 492, 46, active ? sun : over ? sea : tint, 8);
+        p.label (x + 15,
+                 top + 29,
+                 fit (p, item.folder (), 344, 18),
+                 18,
+                 active ? pine : cream,
+                 true);
+        p.label (x + 473,
+                 top + 28,
+                 item.measured ? "Survey" : "Local plot",
+                 14,
+                 active ? pine : sage,
+                 true,
+                 TextAlign::Right);
+      }
+      if (count > menu.page_size) {
+        if (menu.first ())
+          p.button (x, y + 390, 105, "Previous", A::project_page, false, -1);
+        p.label (x + 246,
+                 y + 410,
+                 format ("%d / %d",
+                         menu.first () / menu.page_size + 1,
+                         (count - 1) / menu.page_size + 1),
+                 16,
+                 cream,
+                 true,
+                 TextAlign::Center);
+        if (menu.first () + menu.page_size < count)
+          p.button (x + 387, y + 390, 105, "Next", A::project_page, false, 1);
+      }
+    }
+
+    void property (Paper& p, const Library& menu, float x, float y) {
+      p.box (x, y, 494, 454, tint, 16);
+      if (!menu.preview) {
+        bool measured = menu.selected >= 0 && !menu.creating () &&
+                        menu.list[menu.selected].measured;
+        p.label (x + 247,
+                 y + 224,
+                 measured ? "Measured property" : "Plot preview",
+                 25,
+                 cream,
+                 true,
+                 TextAlign::Center);
+        p.label (x + 247,
+                 y + 258,
+                 measured           ? "Open to load the survey and photographs."
+                 : menu.creating () ? "Check the fields to see your plot."
+                                    : "Choose a garden or create a new one.",
+                 16,
+                 sage,
+                 false,
+                 TextAlign::Center);
+        return;
+      }
+      const auto& s = *menu.preview;
+      p.label (x + 23, y + 41, fit (p, s.name, 323, 23), 23, cream, true);
+      auto area = s.area ().numerical_value_in (u::m2);
+      // Geomini has no superscript two. Set it above the metre.
+      p.label (x + 459,
+               y + 41,
+               format ("%.5g m", area),
+               20,
+               mint,
+               true,
+               TextAlign::Right);
+      p.label (x + 460, y + 33, "2", 12, mint, true);
+      p.box (x + 22, y + 61, 450, 1, sea);
+      sketch (p, s, menu.layout, { x + 224, y + 242 }, 338, 268, true);
+      // A grid bearing of +10° puts true north ten degrees to the left.
+      auto angle = radians_in (radians_t (s.convergence));
+      Vec2 north (-std::sin (angle), -std::cos (angle));
+      Vec2 axis (x + 452, y + 106);
+      p.line (axis, axis + north * 16.f, 2.f, mint);
+      p.dot (axis.x (), axis.z (), 3, mint);
+      auto n = axis + north * 25.f;
+      p.label (n.x (), n.z () + 4, "N", 13, cream, true, TextAlign::Center);
+      p.box (x + 22, y + 401, 450, 1, sea);
+      p.dot (x + 31, y + 427, 5, sun);
+      p.label (x + 44, y + 432, "Gate", 15, cream);
+      p.dot (x + 110, y + 427, 3, cream);
+      p.label (x + 122, y + 432, "Start", 15, cream);
+      std::string detail;
+      if (menu.creating ()) {
+        auto [lo, hi] = std::ranges::minmax (
+          s.parcel, {}, [&] (auto q) { return s.level (q); });
+        auto rise = meters_value (s.level (hi) - s.level (lo));
+        detail = rise < .005f ? "Level ground"
+                              : format ("%.2f m elevation change", rise);
+      } else {
+        const auto count = menu.layout.items.size ();
+        detail =
+          count == 1 ? "1 proposal" : std::to_string (count) + " proposals";
+      }
+      p.label (x + 470, y + 432, detail, 14, sage, false, TextAlign::Right);
+    }
+  }
+
+  void Panel::welcome (Renderer& r,
+                       const Library& menu,
+                       int width,
+                       int height,
+                       float mx,
+                       float my) {
+    const auto scale = std::min ({ 1.25f, width / 1110.f, height / 690.f });
+    const auto w = width / scale, h = height / scale;
+    const auto x = (w - 1040) / 2, y = (h - 646) / 2;
+    auto p = paper (scale, mx, my);
+    p.box (0, 0, w, h, pine);
+    const auto creating = menu.creating ();
+    p.label (x, y + 30, "DĀRZS", 17, mint, true, TextAlign::Left, .16f);
+    p.label (
+      x, y + 81, creating ? "New garden" : "Your gardens", 41, cream, true);
+    p.button (x + 869,
+              y + 41,
+              171,
+              creating ? "Your gardens" : "+   New garden",
+              creating ? A::projects : A::project_new,
+              !creating,
+              0,
+              42);
+    if (creating)
+      form (p, menu, x, y + 127);
+    else
+      folders (p, menu, x, y + 127);
+    property (p, menu, x + 546, y + 107);
+    p.box (x, y + 579, 1040, 1, sea);
+    if (!menu.error.empty ())
+      p.label (x, y + 609, fit (p, menu.error, 786, 16), 16, danger, true);
+    else
+      p.label (x,
+               y + 609,
+               creating ? "Tab moves between fields. Enter creates the garden."
+                        : "Use the arrow keys to browse. Enter opens a garden. "
+                          "F5 refreshes the list.",
+               16,
+               cream);
+    p.label (x, y + 633, fit (p, menu.root.string (), 806, 14), 14, sage);
+    if (creating || menu.selected >= 0)
+      p.button (x + 840,
+                y + 593,
+                200,
+                creating ? "Create garden" : "Open garden",
+                A::project_open,
+                true,
+                0,
+                49);
+    r.draw_hud_text (m_text);
+    r.draw_hud (m_ink);
+  }
+}

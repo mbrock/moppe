@@ -2,55 +2,111 @@
 #include "paper.hh"
 
 namespace moppe::garden::panel {
-  namespace {
-    // Every thumbnail uses the same north-up extent and the actual parcel.
-    void
-    thumbnail (Paper& p, const Survey& s, const Plan& plan, float x, float y) {
-      p.box (x, y, 77, 119, pine, 8);
-      if (s.parcel.empty ())
-        return;
-      const auto bounds = s.bounds ();
-      const float scale =
-        std::min (61 / std::max (.1f, meters_value (bounds.width ())),
-                  102 / std::max (.1f, meters_value (bounds.depth ())));
-      auto map = [&] (plan_position_t q) {
-        const auto d = q - bounds.centre ();
-        return Vec2 (x + 38.5f + scale * meters_value (x_of (d)),
-                     y + 59.5f + scale * meters_value (z_of (d)));
-      };
-      auto last = map (s.parcel.back ());
-      for (auto v : s.parcel) {
-        auto q = map (v);
-        p.line (last, q, 1.4f, sage);
-        last = q;
+  // The library and the small comparison cards share an extent and key.
+  void sketch (Paper& p,
+               const Survey& s,
+               const Plan& plan,
+               Vec2 centre,
+               float width,
+               float height,
+               bool annotated) {
+    if (s.parcel.empty ())
+      return;
+    const auto bounds = s.bounds ();
+    const auto w = meters_value (bounds.width ());
+    const auto h = meters_value (bounds.depth ());
+    const float scale =
+      std::min (width / std::max (.1f, w), height / std::max (.1f, h));
+    auto map = [&] (plan_position_t q) {
+      const auto d = q - bounds.centre ();
+      return centre + Vec2 (scale * meters_value (x_of (d)),
+                            scale * meters_value (z_of (d)));
+    };
+    if (annotated) {
+      auto lo = map (bounds.lo), hi = map (bounds.hi);
+      // Keep a useful grid density even on a very small courtyard.
+      float step = scale;
+      for (auto n : { 1, 2, 5, 10, 20 }) {
+        step = scale * n;
+        if (step >= 16)
+          break;
       }
-      for (auto& tree : s.trees)
-        if (tree.local && s.contains (moppe::plan (tree.foot))) {
-          auto q = map (moppe::plan (tree.foot));
-          p.dot (q.x (), q.z (), 2.4f, sea);
+      for (float x = lo.x (); x <= hi.x (); x += step)
+        p.line ({ x, lo.z () }, { x, hi.z () }, 1, sage, .24f);
+      for (float y = lo.z (); y <= hi.z (); y += step)
+        p.line ({ lo.x (), y }, { hi.x (), y }, 1, sage, .24f);
+      p.label (centre.x (),
+               lo.z () - 18,
+               format ("%.4g m", w),
+               15,
+               cream,
+               true,
+               TextAlign::Center);
+      p.label (
+        hi.x () + 12, centre.z () + 5, format ("%.4g m", h), 15, cream, true);
+    }
+    auto last = map (s.parcel.back ());
+    for (auto v : s.parcel) {
+      auto q = map (v);
+      p.line (last, q, annotated ? 2.8f : 1.4f, annotated ? mint : sage);
+      last = q;
+    }
+    for (const auto& house : s.buildings) {
+      auto end = [&] (int sign) {
+        return map (moppe::plan (
+          house.frame.world (displacement (house.width * sign / 2, {}, {}))));
+      };
+      bool inside = true;
+      for (int i : { -1, 1 })
+        for (int j : { -1, 1 }) {
+          auto q = map (moppe::plan (house.frame.world (
+            displacement (i * house.width / 2, {}, j * house.depth / 2))));
+          inside &= std::abs (q.x () - centre.x ()) <= width * .51f &&
+                    std::abs (q.z () - centre.z ()) <= height * .51f;
         }
-      auto gate = map (s.gate);
-      p.dot (gate.x (), gate.z (), 2.5f, cream);
-      for (auto& a : plan.items) {
-        auto colour = a.kind == Kind::bed      ? sun
-                      : a.kind == Kind::meadow ? danger
-                      : a.kind == Kind::barrel ? water_blue
-                                               : mint;
-        auto q = map (a.at);
-        if (a.kind == Kind::fruit || a.kind == Kind::shrub) {
-          p.dot (q.x (), q.z (), 3, colour);
-        } else {
-          bool across = a.width >= a.depth;
-          auto end = [&] (float d) {
-            return map (a.point (across ? d : 0, across ? 0 : d));
-          };
-          float depth = scale * meters_value (across ? a.depth : a.width);
-          p.line (end (-.5f), end (.5f), std::max (depth, 3.f), colour);
-          p.dot (q.x (), q.z (), 2, colour);
-        }
+      if (inside) {
+        p.line (end (-1), end (1), meters_value (house.depth) * scale, sage);
+        p.line (end (-1), end (1), 1.2f, pine, .48f);
       }
     }
+    for (auto& tree : s.trees)
+      if (tree.local && s.contains (moppe::plan (tree.foot))) {
+        auto q = map (moppe::plan (tree.foot));
+        float r =
+          annotated
+            ? std::clamp (scale * meters_value (tree.east_radius), 3.f, 18.f)
+            : 2.4f;
+        p.dot (q.x (), q.z (), r, sea);
+        if (annotated)
+          p.dot (q.x (), q.z (), 2.4f, mint);
+      }
+    auto gate = map (s.gate);
+    p.dot (gate.x (), gate.z (), annotated ? 6.f : 2.5f, sun);
+    if (annotated) {
+      auto start = map (s.spawn ());
+      p.dot (start.x (), start.z (), 3, cream);
+    }
+    for (auto& a : plan.items) {
+      auto colour = a.kind == Kind::bed      ? sun
+                    : a.kind == Kind::meadow ? danger
+                    : a.kind == Kind::barrel ? water_blue
+                                             : mint;
+      auto q = map (a.at);
+      if (a.kind == Kind::fruit || a.kind == Kind::shrub) {
+        p.dot (q.x (), q.z (), 3, colour);
+      } else {
+        bool across = a.width >= a.depth;
+        auto end = [&] (float d) {
+          return map (a.point (across ? d : 0, across ? 0 : d));
+        };
+        float depth = scale * meters_value (across ? a.depth : a.width);
+        p.line (end (-.5f), end (.5f), std::max (depth, 3.f), colour);
+        p.dot (q.x (), q.z (), 2, colour);
+      }
+    }
+  }
 
+  namespace {
     void title_lines (Paper& p,
                       float x,
                       float y,
@@ -125,7 +181,8 @@ namespace moppe::garden::panel {
                sage,
                false,
                TextAlign::Right);
-      thumbnail (p, s, plan, x + 187, y + 14);
+      p.box (x + 187, y + 14, 77, 119, pine, 8);
+      sketch (p, s, plan, { x + 225.5f, y + 73.5f }, 61, 102);
       if (!active)
         p.box (x + 12, y + 98, 149, 34, sea, 8);
       p.button (x + 14,
@@ -213,7 +270,14 @@ namespace moppe::garden::panel {
     }
     const float x = width * .5f - 458, y = height * .5f - 254;
     p.panel (x, y, 916, 508);
-    p.label (x + 27, y + 48, "Garden layouts", 28, cream, true);
+    p.label (x + 27,
+             y + 48,
+             menu.projects ? "Layouts" : "Garden layouts",
+             28,
+             cream,
+             true);
+    if (menu.projects && !menu.printing && !layouts.unsaved ())
+      p.button (x + 193, y + 25, 134, "All gardens", A::projects, false, 0, 39);
     p.label (
       x + 28, y + 78, "Keep the camera and date when you switch.", 16, sage);
     p.button (x + 337,

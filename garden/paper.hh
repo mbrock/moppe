@@ -170,6 +170,13 @@ namespace moppe::garden::panel {
                   float width,
                   float height);
   void water_panel (Paper&, const Gardener&, bool walking);
+  void sketch (Paper&,
+               const Survey&,
+               const Plan&,
+               Vec2 centre,
+               float width,
+               float height,
+               bool annotated = false);
   void layout_switch (Paper&, const Layouts&);
   void rain_panel (Paper&,
                    const Survey&,

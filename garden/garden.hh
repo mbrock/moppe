@@ -18,26 +18,30 @@ namespace moppe::garden {
   using Key = platform::Key;
   using Mouse = platform::PointerButton;
 
-  class Garden : public platform::Game {
+  // One open property. All background studies end with this session.
+  class Garden {
   public:
-    Garden (Survey site, Options options);
-    ~Garden () override;
-    void setup (render::Renderer& r, int width, int height) override;
-    void resize (int w, int h) override;
-    platform::Audio* audio () override;
-    std::optional<platform::host_time_t> script_seconds () const override;
-    void tick (seconds_t dt) override;
-    void render (render::Renderer& r) override;
-    void key (Key k, bool down) override;
-    void text_input (const char* utf8) override;
-    void pointer_move (points_t, points_t, points_t, points_t) override;
-    void pointer_button (Mouse, bool, points_t, points_t) override;
-    void pointer_scroll (points_t, points_t, platform::wheel_travel_t) override;
+    Garden (Survey site, Options options, Panel&, game::Atmosphere&);
+    ~Garden ();
+    void setup (render::Renderer& r, int width, int height);
+    void resize (int w, int h);
+    void tick (seconds_t dt, int frame);
+    bool render (render::Renderer& r, int frame);
+    bool leaving () const {
+      return m_leaving;
+    }
+    const fs::path& directory () const {
+      return m_site.directory;
+    }
+    void key (Key k, bool down);
+    void text_input (const char* utf8);
+    void pointer_move (points_t, points_t, points_t, points_t);
+    void pointer_button (Mouse, bool, points_t, points_t);
+    void pointer_scroll (points_t, points_t, platform::wheel_travel_t);
 
   private:
     game::Soundscape listen (const game::SkyReading& sky,
                              const Frame& view) const;
-    bool automated () const;
     Visibility camera_visibility () const;
     Frame camera () const;
     void say (std::string message);
@@ -82,12 +86,14 @@ namespace moppe::garden {
     View m_view;
     Inspect m_inspect;
     Scene m_scene;
-    Panel m_panel;
+    Panel& m_panel;
+    game::Atmosphere& m_air;
     Shade m_world, m_proposals, m_unplanted;
     std::optional<Shade> m_other;
     Access m_access;
     bool m_layout_dirty = true, m_origin_dirty = true;
-    int m_frames = 0, m_w = 0, m_h = 0;
+    int m_w = 0, m_h = 0;
+    bool m_leaving = false;
     float m_x = -1, m_y = -1, m_x0 = 0, m_y0 = 0;
     degrees_t m_initial {};
     std::set<Key> m_held;
@@ -101,7 +107,6 @@ namespace moppe::garden {
     std::string m_old_name;
     fs::path m_snapshot;
     game::VideoRecorder m_video;
-    game::Atmosphere m_air;
     std::optional<game::Soundtrack> m_soundtrack;
     seconds_t m_due {};
     std::optional<SunMap> m_map;

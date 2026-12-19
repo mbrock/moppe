@@ -115,6 +115,7 @@ namespace moppe::garden {
     static Survey load (const fs::path&);
     void add_solid (Fitting);
     ParcelBounds bounds () const;
+    square_meters_t area () const;
     bool contains (plan_position_t) const;
     meters_t level (plan_position_t) const;
     position_t on_ground (plan_position_t, meters_t rise = {}) const;

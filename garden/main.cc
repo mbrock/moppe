@@ -1,5 +1,9 @@
-#include "garden.hh"
+#include "launch.hh"
+#include "layouts.hh"
+#include "print.hh"
 #include "yard.hh"
+
+#include <moppe/environment.hh>
 
 #include <cmath>
 #include <iostream>
@@ -14,7 +18,8 @@ namespace moppe::garden {
 
   namespace {
     std::string arguments () {
-      return "moppe-garden --site DIR [--plan FILE] [--date YYYY-MM-DD] "
+      return "moppe-garden [--projects DIR]\n"
+             "moppe-garden --site DIR [--plan FILE] [--date YYYY-MM-DD] "
              "[--time HOURS]\n  [--mode garden|plan|orbit|walk|district|scan] "
              "[--layer terrain|aerial|drone|sun|routes]\n  [--centre EAST "
              "SOUTH] "
@@ -30,6 +35,7 @@ namespace moppe::garden {
 
     Options parse (int argc, char** argv, platform::Config& window) {
       Options result;
+      bool explicit_mode = false;
       for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         auto text = [&] () -> std::string {
@@ -53,6 +59,8 @@ namespace moppe::garden {
         };
         if (arg == "--site")
           result.directory = text ();
+        else if (arg == "--projects")
+          result.projects = text ();
         else if (arg == "--plan")
           result.plan = text ();
         else if (arg == "--screenshot")
@@ -77,6 +85,7 @@ namespace moppe::garden {
             { "walk", Mode::walk },         { "plan", Mode::plan },
             { "district", Mode::district }, { "scan", Mode::scan }
           };
+          explicit_mode = true;
           result.mode = modes.at (text ());
         } else if (arg == "--avatar") {
           auto name = text ();
@@ -132,7 +141,7 @@ namespace moppe::garden {
         else
           throw std::invalid_argument ("Unknown option " + arg);
       }
-      if (result.directory.empty ()) {
+      if (result.directory.empty () && result.projects.empty ()) {
         std::error_code ec;
         auto base = fs::canonical (argv[0], ec).parent_path ();
         if (base.filename () == "MacOS" &&
@@ -142,21 +151,35 @@ namespace moppe::garden {
                     fs::is_regular_file (base / "site" / "plot.txt", ec)))
           result.directory = base / "site";
       }
+      if (result.directory.empty ()) {
+        if (result.projects.empty ()) {
+          const auto* home = environment ("HOME");
+          if (!home)
+            home = environment ("USERPROFILE");
+          result.projects =
+            (home ? fs::path (home) : fs::current_path ()) / "Gardens";
+        }
+        if (result.audit || !result.paper.empty () || !result.video.empty () ||
+            !result.plan.empty () || result.ruler || result.inspect)
+          throw std::invalid_argument ("Specify --site for this operation.");
+        if (!explicit_mode)
+          result.mode = Mode::plan;
+      } else if (!result.projects.empty ())
+        throw std::invalid_argument ("Choose either --projects or --site.");
       if ((result.focus_height &&
            (result.mode != Mode::orbit || *result.focus_height < 0.f * u::m ||
             *result.focus_height > View::max_height)) ||
           (result.ruler && result.inspect) ||
           (!result.audio.empty () &&
            (result.video.empty () || result.video == result.audio)) ||
-          result.directory.empty () || result.frames < 1 || result.fps < 1 ||
-          result.fps > 120 || (result.range && *result.range <= 0.f * u::m))
+          result.frames < 1 || result.fps < 1 || result.fps > 120 ||
+          (result.range && *result.range <= 0.f * u::m))
         throw std::invalid_argument (arguments ());
       result.resume = result.plan.empty () && !result.audit &&
                       result.capture.empty () && result.video.empty ();
-      if (result.plan.empty ())
+      if (result.plan.empty () && !result.directory.empty ())
         result.plan = result.directory.parent_path () / "design.garden";
-      window.capture_frames =
-        !result.capture.empty () || !result.video.empty ();
+      window.capture_frames = result.automated ();
       window.activate = !window.capture_frames;
       window.frame_limit = 60.f * u::Hz;
       window.title = "Dārzs   •   Garden planner";
@@ -234,6 +257,8 @@ int main (int argc, char** argv) {
     }
     platform::Config window;
     auto options = parse (argc, argv, window);
+    if (options.directory.empty ())
+      return run_planner (std::move (options), window, {});
     auto site = Survey::load (options.directory);
     if (auto t = options.ruler) {
       if (!site.ground.back ().sample (t->from) ||
@@ -246,8 +271,7 @@ int main (int argc, char** argv) {
       audit (site, options);
       return 0;
     }
-    Garden garden (std::move (site), options);
-    return platform::run (garden, window);
+    return run_planner (std::move (options), window, std::move (site));
   } catch (const std::exception& e) {
     std::cerr << "Dārzs: " << e.what () << '\n';
     return -1;

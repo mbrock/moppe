@@ -246,6 +246,21 @@ namespace moppe::garden {
     return { lo, hi };
   }
 
+  square_meters_t Survey::area () const {
+    if (parcel.size () < 3)
+      return {};
+    // Subtract a local origin first to keep small outlying plots accurate.
+    const auto origin = parcel.front ();
+    auto a = parcel.back () - origin;
+    square_meters_t twice {};
+    for (auto v : parcel) {
+      auto b = v - origin;
+      twice += x_of (a) * z_of (b) - z_of (a) * x_of (b);
+      a = b;
+    }
+    return abs (twice) / 2;
+  }
+
   bool Survey::contains (plan_position_t at) const {
     bool inside = false;
     auto b = plan_value (parcel.back ());

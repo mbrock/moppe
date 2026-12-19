@@ -65,7 +65,7 @@ namespace moppe::garden {
     Page page = Page::closed;
     std::vector<LayoutFile> choices;
     std::string input, suggestion, error, notice;
-    bool printing = false;
+    bool printing = false, projects = false;
     int first = 0;
     static constexpr int page_size = 6;
     bool visible () const {

@@ -6,7 +6,7 @@
 
 namespace moppe::garden {
   struct Options {
-    fs::path directory, plan, capture, video, audio, paper;
+    fs::path directory, projects, plan, capture, video, audio, paper;
     Mode mode = Mode::garden;
     Layer layer = Layer::terrain;
     Date date = date_from ("2026-06-21");
@@ -20,7 +20,12 @@ namespace moppe::garden {
     std::optional<Transect> ruler;
     std::optional<meters_t> range, focus_height;
     std::optional<degrees_t> heading, turn, pitch;
+
+    bool automated () const {
+      return !capture.empty () || !video.empty ();
+    }
   };
 
   fs::path printing_fonts ();
+  int run_planner (Options, const platform::Config&, std::optional<Survey>);
 }

@@ -57,12 +57,10 @@ namespace moppe::garden {
       auto cross = [] (auto a, auto b) {
         return x_of (a) * z_of (b) - z_of (a) * x_of (b);
       };
-      square_meters_t area {};
       for (size_t i = 0; i < n; ++i) {
         auto a = p[i], b = p[(i + 1) % n];
         if (length (b - a) < .05f * m)
           throw std::runtime_error ("Repeated or very close plot corners");
-        area += cross (a - box.lo, b - box.lo);
         for (size_t j = 0; j < n; ++j) {
           auto c = p[j], d = p[(j + 1) % n];
           if (j != i && j != (i + 1) % n &&
@@ -79,7 +77,7 @@ namespace moppe::garden {
             throw std::runtime_error ("Crossed plot edges");
         }
       }
-      if (abs (area) < 8 * u::m2)
+      if (s.area () < 4 * u::m2)
         throw std::runtime_error ("Plot must cover at least 4 square metres");
       if (!s.contains (s.rear))
         throw std::runtime_error ("Put the starting point inside the plot");

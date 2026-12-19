@@ -6,10 +6,14 @@
 #include <iostream>
 
 namespace moppe::garden {
-  Garden::Garden (Survey site, Options options)
+  Garden::Garden (Survey site,
+                  Options options,
+                  Panel& panel,
+                  game::Atmosphere& air)
       : m_site (std::move (site)), m_options (std::move (options)),
         m_layouts (m_options.plan, m_options.resume),
-        m_plan (m_layouts.start (m_site)), m_person (m_site) {
+        m_plan (m_layouts.start (m_site)), m_person (m_site), m_panel (panel),
+        m_air (air) {
     const auto& o = m_options;
     if (o.mode == Mode::scan && m_site.scan_date.empty ())
       throw std::invalid_argument (
@@ -55,8 +59,8 @@ namespace moppe::garden {
 
   void Garden::setup (render::Renderer& r, int width, int height) {
     resize (width, height);
-    std::cerr << "Dārzs: loading " << m_site.name << " from survey\n";
-    m_panel.load (r);
+    std::cerr << "Dārzs: loading " << m_site.name
+              << (m_site.local_plot () ? " from plot\n" : " from survey\n");
     m_scene.load (r, m_site, m_world);
     m_digger.load (m_site);
     m_world.surroundings (m_site);
@@ -90,10 +94,6 @@ namespace moppe::garden {
   void Garden::resize (int w, int h) {
     m_w = w;
     m_h = h;
-  }
-
-  platform::Audio* Garden::audio () {
-    return automated () ? nullptr : &m_air;
   }
 
   game::Soundscape Garden::listen (const game::SkyReading& sky,
@@ -164,14 +164,8 @@ namespace moppe::garden {
     return audio;
   }
 
-  std::optional<platform::host_time_t> Garden::script_seconds () const {
-    if (automated ())
-      return platform::host_time (double (m_frames) / m_options.fps);
-    return {};
-  }
-
-  void Garden::tick (seconds_t dt) {
-    if (automated ())
+  void Garden::tick (seconds_t dt, int number) {
+    if (m_options.automated ())
       dt = (1.f / m_options.fps) * u::s;
     m_view.elapsed += dt;
     if (m_print.valid () && m_print.wait_for (std::chrono::seconds (0)) ==
@@ -245,7 +239,7 @@ namespace moppe::garden {
     }
     water (dt);
     if (m_options.turn || m_options.end) {
-      auto fraction = float (m_frames) / std::max (1, m_options.frames - 1);
+      auto fraction = float (number) / std::max (1, m_options.frames - 1);
       if (m_options.end)
         m_view.hour =
           m_options.hour + fraction * (*m_options.end - m_options.hour);
@@ -254,8 +248,8 @@ namespace moppe::garden {
     }
   }
 
-  void Garden::render (render::Renderer& r) {
-    m_inspect.show_pointer = automated () && m_x >= 0.f && m_y >= 0.f;
+  bool Garden::render (render::Renderer& r, int number) {
+    m_inspect.show_pointer = m_options.automated () && m_x >= 0.f && m_y >= 0.f;
     if (!m_inspect.studying && !m_view.visibility.buildings) {
       m_view.visibility.buildings = true;
       m_reset = true;
@@ -288,7 +282,7 @@ namespace moppe::garden {
     auto frame = camera ();
     auto sky = sky_at (m_site, m_view.day, m_view.hour);
     auto sound = listen (sky, frame);
-    if (!automated ())
+    if (!m_options.automated ())
       m_air.listen (sound);
     auto fp = frame.params (sky, m_view.elapsed);
     if (m_view.mode == Mode::plan || m_view.mode == Mode::scan)
@@ -302,7 +296,7 @@ namespace moppe::garden {
       m_reset = false;
     }
     if (!r.begin_frame (fp))
-      return;
+      return false;
     m_scene.draw (
       r, m_site, frame, m_view, sky, m_plan, m_inspect, m_person, m_digger);
     if (m_view.hud)
@@ -327,7 +321,7 @@ namespace moppe::garden {
       r.request_screenshot (m_snapshot.string ());
       m_snapshot.clear ();
     }
-    if (m_frames + 1 == m_options.frames && !m_options.capture.empty ())
+    if (number + 1 == m_options.frames && !m_options.capture.empty ())
       r.request_screenshot (m_options.capture.string ());
     if (!m_options.video.empty ())
       r.request_frame ([this, sound] (const render::FramePixels& p) {
@@ -337,8 +331,7 @@ namespace moppe::garden {
           m_soundtrack->add (sound);
       });
     r.end_frame ();
-    ++m_frames;
-    if (automated () && m_frames >= m_options.frames) {
+    if (m_options.automated () && number + 1 >= m_options.frames) {
       std::cerr << "Dārzs: gardener at "
                 << meters_value (x_of (m_person.feet ())) << " "
                 << meters_value (z_of (m_person.feet ())) << ", "
@@ -365,10 +358,7 @@ namespace moppe::garden {
         m_soundtrack->finish ();
       platform::request_quit ();
     }
-  }
-
-  bool Garden::automated () const {
-    return !m_options.capture.empty () || !m_options.video.empty ();
+    return true;
   }
 
   Visibility Garden::camera_visibility () const {

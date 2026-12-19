@@ -3,8 +3,8 @@
 Dārzs opens a local plot or a measured survey. Terrain, boundaries, trees,
 neighbouring buildings and yard stay in one local coordinate frame. The
 application uses Moppe's desktop host, renderer, walker, route search,
-character rig, atmosphere and solar clock. It starts directly on the survey
-and never runs a world generator or changes a game world.
+character rig, atmosphere and solar clock. It opens a property
+without generating or changing a game world.
 
 The application and importer live in `garden/`. The surveyed geometry,
 photographs, scans, exact geographic reference and design files are separate
@@ -20,8 +20,37 @@ the editable plan beside it.
 ```sh
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build build --target moppe-garden
-./build/moppe-garden --site "$PROJECT/site"
+./build/moppe-garden
 ```
+
+The standalone planner opens `~/Gardens`. Use `--projects DIR` to choose
+another library, or `--site "$PROJECT/site"` to open one property directly.
+Browsing and previewing a new property leave the library untouched.
+
+### Make a garden
+
+On first launch, enter a name and a width and depth between 4 and 200 m.
+Choose which edge has the gate. The preview shows the outline, true north,
+the starting point and the area. Tab and Shift+Tab move between fields.
+Typing replaces a highlighted value. Decimal points and commas both work.
+
+- For sunlight, set latitude and longitude in degrees. South and west are
+  negative. Enter `riga` for Latvian time or a fixed UTC offset in hours,
+  including fractions. The defaults are for Rīga.
+- Grid bearing is the clockwise angle from true north to the top of the
+  plan. Slopes give the rise in metres per 100 m along the two grid axes.
+- **Create garden** or Enter makes a new project folder and opens Plan.
+  The property lives in `site/plot.txt` and your first saved edit creates
+  `design.garden`. Each garden has its own layouts, exports and identifier.
+  An existing folder is never overwritten.
+- Use **Layouts → All gardens** to switch projects. Select an entry to
+  preview its last layout, then press Enter or **Open garden**. Arrow keys
+  browse, N starts a new garden and F5 rereads the folder. To import an
+  existing project, put its whole directory in the library.
+
+On macOS `garden/bundle-mac --library build` makes a locally signed
+`build/Dārzs.app` for the standalone planner. An app moved next to a
+`site/` opens that property directly.
 
 On macOS, `garden/bundle-mac "$PROJECT"` installs a locally signed
 `Dārzs.app` beside `site/`. It requires `rsvg-convert` from librsvg to make
@@ -40,7 +69,8 @@ cp -R garden/examples/orchard "$PROJECT"
 ./build/moppe-garden --site "$PROJECT/site" --mode plan
 ```
 
-For another property create a directory containing `site/plot.txt`. A minimal
+For a custom boundary or fixed buildings, edit the project’s
+`site/plot.txt` before laying out proposals. A minimal
 20 by 30 metre garden looks like this.
 
 ```text

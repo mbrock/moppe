@@ -1,0 +1,59 @@
+#pragma once
+
+#include "panel.hh"
+#include "projects.hh"
+
+#include <moppe/platform/platform.hh>
+
+#include <array>
+
+namespace moppe::garden {
+  struct Library {
+    struct Field {
+      std::string_view title;
+      std::string NewPlot::* value;
+    };
+    static constexpr std::array fields {
+      Field { "Garden name", &NewPlot::name },
+      Field { "Width   /   m", &NewPlot::width },
+      Field { "Depth   /   m", &NewPlot::depth },
+      Field { "Latitude", &NewPlot::latitude },
+      Field { "Longitude", &NewPlot::longitude },
+      Field { "UTC offset", &NewPlot::clock },
+      Field { "Grid bearing   /   °", &NewPlot::north },
+      Field { "East slope   /   %", &NewPlot::slope_x },
+      Field { "South slope   /   %", &NewPlot::slope_z }
+    };
+    static constexpr int page_size = 7;
+
+    explicit Library (fs::path directory);
+    void browse (const fs::path& current = {});
+    void act (Action, int arg = 0);
+    void key (platform::Key key, bool down);
+    void text (std::string_view input);
+    std::optional<Survey> open ();
+
+    fs::path root;
+    std::vector<Project> list;
+    std::optional<Survey> preview;
+    Plan layout;
+    std::string error;
+    NewPlot draft;
+    int selected = -1;
+    int field = -1;
+    bool replace = false;
+    bool creating () const {
+      return field >= 0;
+    }
+    int first () const {
+      return selected / page_size * page_size;
+    }
+
+  private:
+    void select (int row);
+    void focus (int index);
+    void update ();
+    bool m_shift = false;
+    bool m_opening = false;
+  };
+}
