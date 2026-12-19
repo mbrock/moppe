@@ -14,6 +14,8 @@ namespace moppe::garden {
   std::string iso (Date date);
   Date date_from (std::string_view text);
   Date study_date (Date, unsigned month);
+  game::CivilClock civil_clock (const std::string&);
+  std::string clock_name (game::CivilClock);
   std::string clock_label (game::CivilClock);
 
   // The plants use a temperate calendar with midsummer in June. Only the

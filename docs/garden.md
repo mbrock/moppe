@@ -54,8 +54,8 @@ the starting point and the area. Tab and Shift+Tab move between fields.
 Typing replaces a highlighted value. Decimal points and commas both work.
 
 - For sunlight, set latitude and longitude in degrees. South and west are
-  negative. Enter `riga` for Latvian time or a fixed UTC offset in hours,
-  including fractions. The defaults are for Rīga.
+  negative. Enter `riga` for Latvian time, `stockholm` for Swedish time or
+  a fixed UTC offset in hours, including fractions. The defaults are for Rīga.
 - Grid bearing is the clockwise angle from true north to the top of the
   plan. Slopes give the rise in metres per 100 m along the two grid axes.
 - **Create garden** or Enter makes a new project folder and opens Plan.
@@ -198,7 +198,7 @@ can find again. Plans and CSV files report northing as minus Z.
   underscores or hyphens. The display `name` can change. Keep the same
   axes and origin when refining a plot. Layouts store local coordinates.
 - `location LATITUDE LONGITUDE CLOCK` uses degrees north and east. Use
-  `riga` for the Latvian daylight-saving rule or a fixed UTC offset in
+  `riga` or `stockholm` for local time, or a fixed UTC offset in
   hours, such as `-5` or `5.5`. A fixed offset stays fixed all year.
   The display and printed study identify the selected clock. A negative
   latitude shifts seasonal colours, blossoms, crops and deciduous cover
@@ -630,6 +630,10 @@ October in the north and November through April in the south. Conifers
 keep their crowns. Press `L` or use **In leaf** to test a different
 assumption on the selected day. Monthly readings always use the seasonal
 default. The model assumes a temperate growing cycle even in the tropics.
+
+The `stockholm` clock follows the modern [Swedish summer time rule](https://www.riksdagen.se/sv/dokument-och-lagar/dokument/svensk-forfattningssamling/forordning-2001127-om-sommartid_sfs-2001-127/).
+The dial visits each hour once on a clock-change day, using the earlier
+offset in the repeated hour. Use a fixed offset for other rules.
 
 The measured Rīga site uses
 [Latvian civil time](https://www.em.gov.lv/en/article/night-sunday-clocks-must-be-turned-back-one-hour)

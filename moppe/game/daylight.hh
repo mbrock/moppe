@@ -61,9 +61,11 @@ namespace moppe::game {
   std::optional<std::chrono::sys_days> civil_date (std::string_view);
 
   // Local wall clock. A fixed UTC offset is useful for surveys without
-  // a daylight-saving rule. Riga follows the Latvian calendar.
+  // a daylight-saving rule. Named zones follow modern local rules.
   struct CivilClock {
+    enum class Zone { riga, stockholm };
     std::optional<hours_t> fixed_offset;
+    Zone zone = Zone::riga;
     hours_t offset (std::chrono::sys_days, hours_t hour) const;
   };
 

@@ -68,7 +68,7 @@ namespace moppe::garden {
       p.label (
         x + 1,
         y + 230,
-        "Use negative values for south and west. Riga follows daylight saving.",
+        "South and west are negative. Use riga, stockholm or hours from UTC.",
         14,
         sage);
       p.label (

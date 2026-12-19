@@ -21,7 +21,7 @@ namespace moppe::garden {
       Field { "Gate width   /   m", &PlotForm::opening },
       Field { "Latitude", &PlotForm::latitude },
       Field { "Longitude", &PlotForm::longitude },
-      Field { "UTC offset", &PlotForm::clock },
+      Field { "Local time", &PlotForm::clock },
       Field { "Grid bearing   /   °", &PlotForm::north },
       Field { "East slope   /   %", &PlotForm::slope_x },
       Field { "South slope   /   %", &PlotForm::slope_z }

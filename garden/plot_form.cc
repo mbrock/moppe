@@ -1,3 +1,4 @@
+#include "calendar.hh"
 #include "existing.hh"
 #include "names.hh"
 #include "number.hh"
@@ -90,13 +91,6 @@ namespace moppe::garden {
         .numerical_value_in (mp_units::percent);
     }
 
-    std::string utc (const std::string& clock) {
-      if (clock == "riga" || clock == "Riga")
-        return "riga";
-      const hours_t local =
-        field (clock, "UTC offset", -12.f * si::hour, 14.f * si::hour);
-      return std::format ("{}", local.numerical_value_in (si::hour));
-    }
   }
 
   PlotForm LocalProject::form () const {
@@ -174,7 +168,7 @@ namespace moppe::garden {
         "location {} {} {}\n",
         angle (latitude, "Latitude", 90.f * u::deg).numerical_value_in (u::deg),
         angle (longitude, "Longitude").numerical_value_in (u::deg),
-        utc (clock));
+        clock_name (civil_clock (clock)));
     if (!source || north != before.north)
       change["north"] = std::format (
         "north {}\n", angle (north, "North angle").numerical_value_in (u::deg));

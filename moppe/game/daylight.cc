@@ -28,18 +28,19 @@ namespace moppe::game {
       return (sun_height.numerical_value_in (one) - 0.5f) * art_pi;
     }
 
-    // Latvia moves the clock forward at 03:00 on the last Sunday in
-    // March, back at 04:00 on the last Sunday in October. Each hour on
-    // the game's 24-hour dial is visited once, even on a changeover day.
-    hours_t riga_offset (std::chrono::sys_days date, hours_t hour) {
+    // Both EU transitions occur at 01:00 UTC. The dial visits each
+    // local hour once, keeping the first occurrence of a repeated hour.
+    hours_t
+    eu_offset (std::chrono::sys_days date, hours_t hour, hours_t standard) {
       using namespace std::chrono;
       const auto y = year_month_day (date).year ();
       const sys_days spring = y / March / Sunday[last];
       const sys_days autumn = y / October / Sunday[last];
+      const auto plus_one = standard + 1.f * si::hour;
       const bool summer =
-        (date > spring || (date == spring && hour >= 3.f * si::hour)) &&
-        (date < autumn || (date == autumn && hour < 4.f * si::hour));
-      return (summer ? 3.f : 2.f) * si::hour;
+        (date > spring || (date == spring && hour >= plus_one)) &&
+        (date < autumn || (date == autumn && hour < plus_one + 1.f * si::hour));
+      return summer ? plus_one : standard;
     }
 
     struct SolarAngles {
@@ -105,7 +106,10 @@ namespace moppe::game {
                     u::rad) {}
 
   hours_t CivilClock::offset (std::chrono::sys_days day, hours_t hour) const {
-    return fixed_offset ? *fixed_offset : riga_offset (day, hour);
+    if (fixed_offset)
+      return *fixed_offset;
+    return eu_offset (
+      day, hour, (zone == Zone::stockholm ? 1.f : 2.f) * si::hour);
   }
 
   std::optional<std::chrono::sys_days> civil_date (std::string_view date) {

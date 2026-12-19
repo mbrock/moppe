@@ -1,4 +1,5 @@
 #include "plot.hh"
+#include "calendar.hh"
 #include "structures.hh"
 
 #include <algorithm>
@@ -108,12 +109,11 @@ namespace moppe::garden {
       else if (key == "location") {
         s.latitude = row.number (-90, 90) * u::deg;
         s.longitude = row.number (-180, 180) * u::deg;
-        row.input >> std::ws;
-        if (row.input.peek () == 'r') {
-          if (row.text () != "riga")
-            row.fail ("use riga or hours east of UTC");
-        } else
-          s.clock.fixed_offset = row.number (-12, 14) * si::hour;
+        try {
+          s.clock = civil_clock (row.text ());
+        } catch (const std::invalid_argument& e) {
+          row.fail (e.what ());
+        }
       } else if (key == "north")
         s.convergence = row.number (-180, 180) * u::deg;
       else if (key == "slope") {

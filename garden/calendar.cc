@@ -1,7 +1,9 @@
 #include "calendar.hh"
+#include "number.hh"
 
 #include <cmath>
 #include <cstdio>
+#include <format>
 #include <stdexcept>
 
 namespace moppe::garden {
@@ -28,9 +30,32 @@ namespace moppe::garden {
     return year / std::chrono::month (month) / 21;
   }
 
+  game::CivilClock civil_clock (const std::string& value) {
+    if (value == "riga" || value == "Riga" || value == "Rīga")
+      return {};
+    if (value == "stockholm" || value == "Stockholm")
+      return { {}, game::CivilClock::Zone::stockholm };
+    if (auto h = decimal (value)) {
+      const auto offset = *h * si::hour;
+      if (offset >= -12.f * si::hour && offset <= 14.f * si::hour)
+        return { offset };
+    }
+    throw std::invalid_argument (
+      "Use riga, stockholm or a UTC offset (-12 to 14).");
+  }
+
+  std::string clock_name (game::CivilClock clock) {
+    if (clock.fixed_offset)
+      return std::format ("{}",
+                          clock.fixed_offset->numerical_value_in (si::hour));
+    return clock.zone == game::CivilClock::Zone::stockholm ? "stockholm"
+                                                           : "riga";
+  }
+
   std::string clock_label (game::CivilClock clock) {
     if (!clock.fixed_offset)
-      return "Rīga time";
+      return clock.zone == game::CivilClock::Zone::stockholm ? "Stockholm time"
+                                                             : "Rīga time";
     const auto offset =
       std::lround (clock.fixed_offset->numerical_value_in (si::hour) * 60);
     if (!offset)
