@@ -2374,15 +2374,31 @@ namespace moppe {
                      word,
                      TextAlign::Center);
       }
-      // News of the other player, small at the top of the frame.
+      // The race clock and news of the other player share the top
+      // line. On a descent the sky can be white behind the digits.
       const opacity_t told =
         said (st.notice_age, 0.4f * u::s, 4.0f * u::s, 1.2f * u::s);
-      if (told > unseen && st.notice) {
+      if (told > unseen && st.notice && m_font) {
         TextStyle news;
         news.size = 15.0f;
         tint (news, ink);
         news.alpha = opacity_value (0.9f * ease (told));
         news.tracking = 0.04f;
+        news.tabular_figures = true;
+        const auto bar = std::max (
+          218.f * u::pt, (m_font->measure (st.notice, news) + 32.f) * u::pt);
+        const auto scale = std::min (1.f, scalar_value (.94f * width / bar));
+        news.size *= scale;
+        if (m_shape)
+          place_shape (text,
+                       bar < 298.f * u::pt ? m_shape->gear_hints
+                                           : m_shape->fleet_hints,
+                       .5f * width,
+                       (54.f - .5f * m_font->cap_height (news.size)) * u::pt,
+                       bar * scale,
+                       {},
+                       DisplayColor (.038f, .086f, .078f),
+                       .76f * ease (told));
         draw_shaded (text,
                      0.5f * width,
                      54.0f * u::pt,

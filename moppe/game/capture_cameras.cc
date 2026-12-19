@@ -470,8 +470,8 @@ namespace moppe::game {
       const char* name = moppe::environment ("MOPPE_RIDE_CAMERA");
       return std::string_view (name ? name : "");
     }();
-    // A wide, fixed bearing from above the slope. Ground the camera
-    // on the chord, so it never pitches with a takeoff or suspension.
+    // Follow the bends at a fixed bearing from above the slope. Set
+    // height from the chord so jumps never pitch the camera.
     if (view == "ridge" &&
         session.logic ().m_doing == Doing::driving (Machine::bike)) {
       const auto bike = session.bike ().render_position ();
@@ -487,13 +487,13 @@ namespace moppe::game {
         const auto t = dot (offset, step) / dot (step, step);
         const auto h = run.heights.front () +
                        (run.heights.back () - run.heights.front ()) * t;
-        const auto at = terrain::at_elevation (start + step * t, h);
+        const auto at = terrain::at_elevation (plan (bike), h);
         const auto axis =
           unit_direction (lift (plan_value (direction_of (step))));
-        const auto eye = along (camera_right (axis), 45.f * u::m) -
-                         along (axis, 73.f * u::m) +
-                         displacement (meters_t {}, 69.f * u::m, meters_t {});
-        session.camera ().place_about (at, eye, along (axis, 21.f * u::m));
+        const auto eye = along (camera_right (axis), 30.f * u::m) -
+                         along (axis, 48.f * u::m) +
+                         displacement (meters_t {}, 42.f * u::m, meters_t {});
+        session.camera ().place_about (at, eye, along (axis, 11.f * u::m));
         m_lens = Lens { 48.f * u::deg };
         return;
       }
