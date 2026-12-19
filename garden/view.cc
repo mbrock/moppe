@@ -20,8 +20,32 @@ namespace moppe::garden {
       points_value (height * .5f - focal * dot (offset, up) / depth));
   }
 
+  attenuation_t View::haze (const Survey& site) const {
+    if (mode == Mode::plan || mode == Mode::scan)
+      return {};
+    if (mode == Mode::district)
+      return .00018f / u::m;
+    attenuation_t density = .00086f / u::m;
+    if (!site.ground.empty ()) {
+      // At distance * scale = 1.75 the renderer has blended fully into
+      // the sky. Use the nearest edge of the outer survey to keep a long
+      // view across open fields without exposing the end of the ground.
+      const auto& g = site.ground.back ();
+      const auto centre = site.parcel.bounds ().centre ();
+      const auto a = centre - g.first;
+      const auto b = g.point (g.width - 1, g.height - 1) - centre;
+      const auto reach = std::min ({ x_of (a), z_of (a), x_of (b), z_of (b) });
+      if (reach > meters_t {})
+        density = std::min<attenuation_t> (density, 1.75f / reach);
+    }
+    if (mode == Mode::orbit && !site.source.kalna && distance > meters_t {})
+      density = std::min<attenuation_t> (density, .085f / distance);
+    return density;
+  }
+
   render::FrameParams Frame::params (const game::SkyReading& sky,
-                                     seconds_t time) const {
+                                     seconds_t time,
+                                     attenuation_t haze) const {
     render::FrameParams fp {};
     auto origin = position_value (eye);
     fp.view = Mat4::look_at (origin, origin + forward * 32.f, up);
@@ -36,7 +60,7 @@ namespace moppe::garden {
     fp.cam_right = unit_direction (right);
     fp.elapsed = time;
     fp.clear_color = sky.horizon;
-    fp.fog_scale = .00086f / u::m;
+    fp.fog_scale = haze;
     fp.sun_dir = sky.light;
     fp.sky_sun_dir = sky.sun;
     fp.sky_moon_dir = sky.moon;

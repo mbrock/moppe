@@ -351,14 +351,7 @@ namespace moppe::garden {
     m_digger.prepare (r);
     auto frame = camera ();
     auto sky = sky_at (m_site, m_view.day, m_view.hour);
-    auto fp = frame.params (sky, m_view.elapsed);
-    if (m_view.mode == Mode::plan || m_view.mode == Mode::scan)
-      fp.fog_scale = 0.f / u::m;
-    if (m_view.mode == Mode::orbit && !m_site.source.kalna)
-      fp.fog_scale = std::min<attenuation_t> (
-        fp.fog_scale, .085f / meters_value (m_view.distance) / u::m);
-    if (m_view.mode == Mode::district)
-      fp.fog_scale = .00018f / u::m;
+    auto fp = frame.params (sky, m_view.elapsed, m_view.haze (m_site));
     if (m_view.mode == Mode::scan)
       fp.clear_color = DisplayColor (.17f, .22f, .21f);
     if (m_reset) {

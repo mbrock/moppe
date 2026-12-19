@@ -258,11 +258,24 @@ namespace moppe::garden {
       canopy = r.create_mesh (leaves);
     wood.clear ();
     leaves.clear ();
-    wood.begin (Prim::Triangles);
-    for (const auto& t : s.trees)
-      if (!single (t) && distance (t) >= blocks_radius)
-        far_tree (t, wood, foliage (t));
-    wood.end ();
+    if (s.source.kalna) {
+      // The city survey's distant crowns represent whole tree groups.
+      wood.begin (Prim::Triangles);
+      for (const auto& t : s.trees)
+        if (!single (t) && distance (t) >= blocks_radius)
+          far_tree (t, wood, leaves);
+      wood.end ();
+    } else {
+      // Keep each species' silhouette on open terrain, using the game's
+      // coarsest solid trees rather than the close-up sprays.
+      for (auto list : { &wood, &leaves, &evergreens })
+        list->begin (Prim::Triangles);
+      for (const auto& t : s.trees)
+        if (!single (t) && distance (t) >= blocks_radius)
+          garden_tree (lib, t, variant_at (t), wood, foliage (t), 0);
+      for (auto list : { &wood, &leaves, &evergreens })
+        list->end ();
+    }
     if (!wood.empty ())
       far_trunks = r.create_mesh (wood);
     if (!leaves.empty ())

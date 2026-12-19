@@ -52,6 +52,27 @@ namespace moppe::garden {
       return dir;
     }
 
+    MOPPE_TEST (a_long_sightline_needs_ground_past_every_edge) {
+      ScratchLayouts root;
+      auto s = PlotForm {}.create (root.directory);
+      View v { .mode = Mode::walk };
+      const auto small = v.haze (s);
+      const auto centre = s.parcel.bounds ().centre ();
+      s.ground.emplace_back (
+        Grid { .first = centre - plan_displacement (3200.f * m, 3800.f * m),
+               .spacing = 20.f * m,
+               .width = 361,
+               .height = 381 });
+      MOPPE_CHECK (v.haze (s) == 1.75f / (3200.f * m));
+      s.ground.back ().height = 221;
+      MOPPE_CHECK (v.haze (s) == small);
+      v.mode = Mode::plan;
+      MOPPE_CHECK (v.haze (s) == attenuation_t {});
+      v.mode = Mode::orbit;
+      v.distance = 500.f * m;
+      MOPPE_CHECK (v.haze (s) < small);
+    }
+
     MOPPE_TEST (wide_gardens_use_the_long_axis_of_the_sheet) {
       Survey s;
       auto frame = [&] (int w, int d) {

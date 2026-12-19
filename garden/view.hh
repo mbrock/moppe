@@ -24,7 +24,8 @@ namespace moppe::garden {
 
     direction_t ray (points_t x, points_t y) const;
     std::optional<Vec2> screen (position_t point) const;
-    render::FrameParams params (const game::SkyReading&, seconds_t time) const;
+    render::FrameParams
+    params (const game::SkyReading&, seconds_t time, attenuation_t haze) const;
   };
 
   struct View {
@@ -60,6 +61,7 @@ namespace moppe::garden {
     bool on_foot () const {
       return mode == Mode::garden || mode == Mode::walk;
     }
+    attenuation_t haze (const Survey&) const;
     Frame frame (const Survey&, int w, int h) const;
     void go (const Survey&, Mode, int w = 1140, int h = 704);
     void fit (const Survey&, int w, int h);
