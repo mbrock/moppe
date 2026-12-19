@@ -41,6 +41,7 @@ namespace moppe::garden {
         };
       const auto& active = menu ? inspect.preview : inspect.placing;
       auto show = [&] (const auto& items, int first) {
+        const bool groups = !menu && view.mode == Mode::plan && compact;
         int i = 0;
         for (auto k : items) {
           if (k == Kind::post && !s.local_plot ())
@@ -48,7 +49,7 @@ namespace moppe::garden {
           const auto& t = tool (k);
           p.button (x + step * (i % 2),
                     y + row * (first + i / 2),
-                    k == Kind::post ? width + step : width,
+                    k == Kind::post && !groups ? width + step : width,
                     menu ? t.verb : t.name,
                     menu ? A::place : A::choose_tool,
                     active && active->kind == k,
@@ -56,6 +57,15 @@ namespace moppe::garden {
                     height);
           ++i;
         }
+        if (groups)
+          p.button (x + step,
+                    y + row * (first + i / 2),
+                    width,
+                    "Groups",
+                    A::groups,
+                    false,
+                    0,
+                    height);
       };
       if (view.editing_site)
         return show (property_tools, 0);

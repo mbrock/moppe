@@ -73,11 +73,11 @@ namespace moppe::garden {
     return outline ().contains (p);
   }
 
-  bool Proposal::fits (const Survey& site) const {
+  bool Proposal::valid_model () const {
     using u::m;
     const auto& model = tool (kind);
-    if (fixture () && (!site.local_plot () || width != model.width ||
-                       depth != model.depth || height != model.height))
+    if (fixture () && (width != model.width || depth != model.depth ||
+                       height != model.height))
       return false;
     if (!spatial::finite (at) || !mulch.valid () ||
         (roofed () ? (width < 1.f * m || depth < 1.f * m || height < 1.f * m ||
@@ -92,6 +92,12 @@ namespace moppe::garden {
         !std::isfinite (meters_value (width + depth + height)) ||
         width < .2f * m || depth < .2f * m || height < .01f * m ||
         width > 50.f * m || depth > 50.f * m || height > 30.f * m)
+      return false;
+    return true;
+  }
+
+  bool Proposal::fits (const Survey& site) const {
+    if (!valid_model () || (fixture () && !site.local_plot ()))
       return false;
     const auto frame = outline ().frame;
     for (auto x : { -width / 2, meters_t {}, width / 2 })

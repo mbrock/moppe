@@ -49,7 +49,13 @@ with tempfile.TemporaryDirectory(dir=project) as tmp:
     for folder in ("data", "textures", "fonts"):
         shutil.copytree(root / folder, resources / folder,
                         ignore=shutil.ignore_patterns(".*", "*~"))
-    # Only the fictional starter project belongs in the standalone app.
+    # Ship only the fictional examples, never a user's saved groups.
+    groups = Path("garden/examples/groups")
+    for item in (root / groups).glob("*.group"):
+        target = resources / groups / item.name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(item, target)
+
     if args.library:
         sample = Path("garden/examples/cottage")
         for relative in ("site/plot.txt", "site/existing.garden",

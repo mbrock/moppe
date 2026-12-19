@@ -3,6 +3,74 @@
 #include <algorithm>
 
 namespace moppe::garden {
+  void Garden::group_action (Action action, int arg) {
+    using A = Action;
+    using Page = LayoutMenu::Page;
+    if (action == A::groups && !m_inspect.selection)
+      select_action (A::select, 0);
+    if (!m_inspect.selection)
+      return;
+    auto& selection = *m_inspect.selection;
+    const auto& root = m_options.projects;
+    Groups groups { (root.empty () ? m_site.directory.parent_path () : root) /
+                    "Groups" };
+    auto& menu = m_menu;
+    menu.error.clear ();
+    try {
+      switch (action) {
+      case A::save_group:
+      case A::groups:
+        if (selection.motion ())
+          return;
+        m_held.clear ();
+        menu = {};
+        if (action == A::groups) {
+          menu.page = Page::groups;
+          menu.choices = groups.available (m_site, m_view.editing_site);
+        } else if (!selection.indices ().empty ()) {
+          menu.suggestion = groups.suggest ();
+          menu.page = Page::save_group;
+          platform::set_text_input (true);
+        }
+        return;
+      case A::layout_close:
+        if (menu.typing ())
+          platform::set_text_input (false);
+        menu = {};
+        return;
+      case A::layout_create:
+        if (menu.page == Page::save_group) {
+          const auto name = menu.input.empty () ? menu.suggestion : menu.input;
+          groups.save (selection.relative (m_plan), name);
+          platform::set_text_input (false);
+          menu = {};
+          say ("Saved " + name + " in Groups.");
+        }
+        return;
+      case A::layout_open: {
+        if (arg < 0 || arg >= int (menu.choices.size ()))
+          return;
+        auto& entry = menu.choices[arg];
+        if (!entry.preview)
+          return;
+        selection.insert (
+          m_site, m_plan, std::move (*entry.preview), m_view.target);
+        m_inspect.until = {};
+        m_inspect.conflict = selection.motion ()->problem;
+        menu = {};
+        return;
+      }
+      default:
+        return;
+      }
+    } catch (const std::exception& e) {
+      if (menu.visible ())
+        menu.error = e.what ();
+      else
+        say ("Cannot open the group library.");
+    }
+  }
+
   void Garden::select_action (Action action, int arg) {
     using A = Action;
     if (action == A::select) {
@@ -56,7 +124,7 @@ namespace moppe::garden {
       }
       return;
     case A::turn_selection: {
-      if (ids.empty ())
+      if (ids.empty () && !group.motion ())
         return;
       const bool moving = group.motion ().has_value ();
       if (!moving)

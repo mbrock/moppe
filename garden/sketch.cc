@@ -49,7 +49,8 @@ namespace moppe::garden::panel {
       const auto corners = a.outline ().corners ();
       if (!std::ranges::all_of (corners, visible))
         return;
-      auto colour = a.kind == Kind::bench    ? pine
+      auto colour = a.kind == Kind::bench
+                      ? (style == Style::group ? sage : pine)
                     : a.woody ()             ? sea
                     : fixed                  ? sage
                     : a.kind == Kind::bed    ? sun
@@ -81,6 +82,13 @@ namespace moppe::garden::panel {
                   .48f);
       }
     };
+    if (style == Style::group) {
+      for (bool paving : { true, false })
+        for (const auto& a : plan.items)
+          if (a.walkable () == paving)
+            stroke (a, false);
+      return;
+    }
     for (const auto& a : s.hardscape)
       if (a.walkable ())
         stroke (a, true);

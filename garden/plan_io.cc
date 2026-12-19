@@ -58,7 +58,7 @@ namespace moppe::garden {
       return Edition (v);
     }
 
-    Proposal read_item (const Survey& s, std::istream& in, Edition v) {
+    Proposal read_item (std::istream& in, Edition v) {
       int kind, crop = 0, material = 0;
       Proposal p;
       meters_t x {}, z {};
@@ -85,6 +85,31 @@ namespace moppe::garden {
       p.kind = catalog[kind].kind;
       p.crop = crops[crop];
       p.mulch.material = coverings[material];
+      return p;
+    }
+
+    void write_item (std::ostream& out, const Proposal& p, Edition v) {
+      out << std::format ("{} {} {} {} {} {} {} {} {} ",
+                          int (p.kind),
+                          meters_value (x_of (p.at)),
+                          meters_value (z_of (p.at)),
+                          meters_value (p.width),
+                          meters_value (p.depth),
+                          meters_value (p.height),
+                          p.angle.numerical_value_in (u::deg),
+                          int (p.crop),
+                          int (p.existing));
+      if (v >= Edition::mulch)
+        out << std::format (
+          "{} {} ", int (p.mulch.material), meters_value (p.mulch.thickness));
+      if (v >= Edition::outlet)
+        out << std::format ("{} ", meters_value (p.outlet));
+      if (v >= Edition::structures)
+        out << std::format ("{} ", meters_value (p.rise));
+      out << std::quoted (p.label) << '\n';
+    }
+
+    Proposal on_site (const Survey& s, Proposal p) {
       if (!p.fits (s) || (p.existing && s.local_plot ()))
         throw std::runtime_error ("Plan falls outside survey parcel");
       // Older plans contain heights relative to a shared export pivot.
@@ -98,6 +123,34 @@ namespace moppe::garden {
           return corrected;
         }
       return p;
+    }
+
+    // Groups freeze the item columns at edition 7. Only horizontal
+    // offsets survive. A group's origin never identifies its old plot.
+    constexpr auto group_edition = Edition::plumbing;
+    constexpr std::string_view group_header = "GARDEN_GROUP 1";
+
+    void check_piece (const Proposal& item) {
+      if (item.existing || !item.valid_model () ||
+          item.label.find_first_of ("\r\n") != std::string::npos ||
+          abs (x_of (item.at)) > 400.f * u::m ||
+          abs (z_of (item.at)) > 400.f * u::m)
+        throw std::runtime_error ("Invalid saved group item");
+    }
+
+    void read_items (std::istream& in, Edition v, const auto& consume) {
+      std::istringstream row;
+      row.imbue (std::locale::classic ());
+      std::string line;
+      while (std::getline (in, line)) {
+        if (line.find_first_not_of (" \t\r") == line.npos)
+          continue;
+        row.clear ();
+        row.str (line);
+        consume (read_item (row, v));
+      }
+      if (in.bad ())
+        throw std::runtime_error ("Cannot read plan items");
     }
   }
 
@@ -119,24 +172,7 @@ namespace moppe::garden {
     for (const auto& p : items) {
       if (!p.fits (s) || p.label.find_first_of ("\r\n") != std::string::npos)
         throw std::runtime_error ("Invalid plan item");
-      out << std::format ("{} {} {} {} {} {} {} {} {} ",
-                          int (p.kind),
-                          meters_value (x_of (p.at)),
-                          meters_value (z_of (p.at)),
-                          meters_value (p.width),
-                          meters_value (p.depth),
-                          meters_value (p.height),
-                          p.angle.numerical_value_in (u::deg),
-                          int (p.crop),
-                          int (p.existing));
-      if (v >= Edition::mulch)
-        out << std::format (
-          "{} {} ", int (p.mulch.material), meters_value (p.mulch.thickness));
-      if (v >= Edition::outlet)
-        out << std::format ("{} ", meters_value (p.outlet));
-      if (v >= Edition::structures)
-        out << std::format ("{} ", meters_value (p.rise));
-      out << std::quoted (p.label) << '\n';
+      write_item (out, p, v);
     }
     output.publish ();
   }
@@ -167,19 +203,42 @@ namespace moppe::garden {
       throw std::runtime_error ("Missing local hose length");
     // Parse each item independently. A missing label or measurement must
     // never consume the first field of the next row.
-    std::istringstream row;
-    row.imbue (std::locale::classic ());
-    while (std::getline (in, line)) {
-      if (line.find_first_not_of (" \t\r") == line.npos)
-        continue;
-      row.clear ();
-      row.str (line);
-      result.items.push_back (read_item (s, row, v));
-    }
+    read_items (in, v, [&] (Proposal p) {
+      result.items.push_back (on_site (s, std::move (p)));
+    });
     if (!result.valid_service (s))
       throw std::runtime_error ("Invalid hose length or too many taps");
-    if (in.bad ())
-      throw std::runtime_error ("Cannot read plan");
     return result;
+  }
+
+  void Plan::save_group (const fs::path& file) const {
+    if (items.empty () || hose != meters_t {})
+      throw std::runtime_error ("Choose some items to save.");
+    files::AtomicOutput output (file);
+    auto& out = output.stream ();
+    out << group_header << '\n';
+    for (const auto& p : items) {
+      check_piece (p);
+      write_item (out, p, group_edition);
+    }
+    output.publish ();
+  }
+
+  Plan Plan::read_group (const fs::path& file) {
+    std::ifstream in (file);
+    std::string header;
+    std::getline (in, header);
+    if (header.ends_with ('\r'))
+      header.pop_back ();
+    if (header != group_header)
+      throw std::runtime_error ("Not a saved group.");
+    Plan group;
+    read_items (in, group_edition, [&] (Proposal p) {
+      check_piece (p);
+      group.items.push_back (std::move (p));
+    });
+    if (group.items.empty ())
+      throw std::runtime_error ("Empty saved group.");
+    return group;
   }
 }

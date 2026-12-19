@@ -296,6 +296,20 @@ The sections on these features below refer to the private study.
   or another Escape returns to individual editing. Each move, copy,
   turn, alignment or removal takes one undo. The same tools work on
   shared features in **Edit site**. Surveyed beds stay put.
+- Try **Build → Groups** in Plan for a cottage entrance, a reading
+  nook, sheltered patio, kitchen beds, small orchard or potting shed with a tap.
+  A site edit offers just the groups made of permanent features.
+- To reuse a group in a different garden, choose **Save group** and
+  give it a name. On another plot, choose **Select** then **Saved groups**
+  (or **Groups** with a selection). Click a card to pick up a copy.
+  Rotate, preview and place it just like a selection. The destination
+  checks every item and keeps its own water service. Groups made entirely
+  of site features can also be placed in **Edit site**.
+- A `.group` file carries relative positions, names, planting and dimensions.
+  The library uses `~/Gardens/Groups` by default. With `--projects DIR`
+  it uses `DIR/Groups`. Starting directly with `--site` uses the project's own
+  `Groups` folder next to `site`. Copy a file between these folders to
+  share a design without sending the survey, photograph or location.
 - Select a proposal and click any underlined measurement to type the
   exact value, with a decimal point or comma. **Tab** advances through
   the fields, **Enter** applies a value and **Escape** discards it.

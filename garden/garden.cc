@@ -76,6 +76,7 @@ namespace moppe::garden {
   std::unique_ptr<Garden> Garden::edit_site (render::Renderer& r) {
     Options config;
     config.directory = m_site.directory;
+    config.projects = m_options.projects;
     config.plan = existing_file (m_site);
     config.mode = Mode::plan;
     config.date = m_view.day;

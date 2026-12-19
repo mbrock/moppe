@@ -16,12 +16,17 @@ namespace moppe::garden {
     void all (const Plan&, int first = 0);
     void clear ();
     ParcelBounds bounds (const Plan&) const;
+    Plan relative (const Plan&) const;
+    void
+    insert (const Survey&, const Plan&, Plan group, plan_position_t target);
 
     struct Motion {
       bool copying;
       plan_position_t pivot, target;
       degrees_t turn {};
       std::vector<Placement> pieces;
+      // Only a group brought from another layout needs a separate source.
+      std::vector<Proposal> source;
       std::string_view problem;
     };
     const auto& motion () const {

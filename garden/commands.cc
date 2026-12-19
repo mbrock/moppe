@@ -74,7 +74,10 @@ namespace moppe::garden {
 
   void Garden::layout_action (Action action, int arg) {
     using A = Action;
-    if (m_view.editing_site) {
+    if (action == A::groups || action == A::save_group ||
+        (m_menu.groups () && action != A::layout_page))
+      return group_action (action, arg);
+    if (m_view.editing_site && !m_menu.groups ()) {
       say ("Save the site or discard changes to return to layouts.");
       return;
     }
@@ -307,6 +310,8 @@ namespace moppe::garden {
       return;
     case A::projects:
     case A::layouts:
+    case A::groups:
+    case A::save_group:
     case A::layout_open:
     case A::layout_copy:
     case A::layout_print:

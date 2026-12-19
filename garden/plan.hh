@@ -39,6 +39,11 @@ namespace moppe::garden {
     Shade shadows (const Survey& site) const;
     void save (const Survey&, const fs::path& file) const;
     static Plan read (const Survey&, const fs::path& file);
+
+    // Saved groups have a relative origin and no property or utilities.
+    ParcelBounds bounds () const;
+    void save_group (const fs::path&) const;
+    static Plan read_group (const fs::path&);
   };
 
   // The same occupied ground blocks a walking route and a moving body.

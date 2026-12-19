@@ -12,6 +12,16 @@ namespace moppe::garden {
     std::optional<Plan> preview;
   };
 
+  // Portable groups share one shelf across the project's library. A
+  // standalone site keeps its shelf beside the design instead.
+  struct Groups {
+    fs::path directory;
+    std::vector<LayoutFile> list () const;
+    std::vector<LayoutFile> available (const Survey&, bool editing_site) const;
+    std::string suggest () const;
+    void save (const Plan&, const std::string& title) const;
+  };
+
   // Each layout is an ordinary .garden file. A named layout is always local
   // to this project, never a path typed by the player.
   class Layouts {
@@ -65,7 +75,7 @@ namespace moppe::garden {
   };
 
   struct LayoutMenu {
-    enum class Page { closed, list, copy, blank };
+    enum class Page { closed, list, copy, blank, groups, save_group };
     Page page = Page::closed;
     std::vector<LayoutFile> choices;
     std::string input, suggestion, error, notice;
@@ -75,8 +85,12 @@ namespace moppe::garden {
     bool visible () const {
       return page != Page::closed;
     }
+    bool groups () const {
+      return page == Page::groups || page == Page::save_group;
+    }
     bool typing () const {
-      return page == Page::copy || page == Page::blank;
+      return page == Page::copy || page == Page::blank ||
+             page == Page::save_group;
     }
   };
 }

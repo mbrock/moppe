@@ -2,6 +2,7 @@
 #include "names.hh"
 
 #include <moppe/file_output.hh>
+#include <moppe/platform/platform.hh>
 
 #include <algorithm>
 #include <fstream>
@@ -23,9 +24,7 @@ namespace moppe::garden {
   }
 
   fs::path Layouts::named (const std::string& name) const {
-    if (!valid_title (name))
-      throw std::runtime_error (
-        "Choose a short name without paths or dots at the ends.");
+    check_name (name);
     return m_root / "Layouts" / (name + ".garden");
   }
 
@@ -112,6 +111,71 @@ namespace moppe::garden {
     }
   }
 
+  namespace {
+    std::vector<fs::path> named_files (const fs::path& path,
+                                       std::string_view suffix) {
+      std::vector<fs::path> files;
+      if (!fs::is_directory (path))
+        return files;
+      for (const auto& entry : fs::directory_iterator (path))
+        if (entry.path ().extension () == suffix && !entry.is_symlink () &&
+            entry.is_regular_file ())
+          files.push_back (entry.path ());
+      std::ranges::sort (files);
+      return files;
+    }
+  }
+
+  std::vector<LayoutFile> Groups::list () const {
+    std::vector<LayoutFile> result;
+    for (const auto& file : named_files (directory, ".group")) {
+      LayoutFile entry { file, file.stem ().string (), false, {} };
+      try {
+        entry.preview = Plan::read_group (file);
+      } catch (const std::exception& e) {
+        std::cerr << "Dārzs: " << file << ". " << e.what () << '\n';
+      }
+      result.push_back (std::move (entry));
+    }
+    return result;
+  }
+
+  std::vector<LayoutFile> Groups::available (const Survey& s,
+                                             bool editing_site) const {
+    auto entries = list ();
+    Groups stock { platform::asset_path ("garden/examples/groups") };
+    for (auto& sample : stock.list ()) {
+      sample.example = true;
+      entries.push_back (std::move (sample));
+    }
+    std::erase_if (entries, [&] (const LayoutFile& entry) {
+      return entry.preview &&
+             std::ranges::any_of (
+               entry.preview->items, [&] (const Proposal& p) {
+                 return (editing_site && !site_feature (p.kind)) ||
+                        (!s.local_plot () && p.fixture ());
+               });
+    });
+    return entries;
+  }
+
+  std::string Groups::suggest () const {
+    for (int i = 1;; ++i) {
+      auto name = "Group " + std::to_string (i);
+      if (!fs::exists (directory / (name + ".group")))
+        return name;
+    }
+  }
+
+  void Groups::save (const Plan& group, const std::string& title) const {
+    check_name (title);
+    fs::create_directories (directory);
+    auto file = directory / (title + ".group");
+    if (fs::exists (fs::symlink_status (file)))
+      throw std::runtime_error ("There is already a group with this name.");
+    group.save_group (file);
+  }
+
   std::vector<LayoutFile> Layouts::list (const Survey& site) const {
     std::vector<LayoutFile> result;
     auto add = [&] (const fs::path& file, bool example) {
@@ -125,18 +189,9 @@ namespace moppe::garden {
     };
     add (m_home, m_home.parent_path () == m_root / "Examples");
     auto collect = [&] (const fs::path& path, bool example) {
-      if (!fs::is_directory (path))
-        return;
-      std::vector<fs::path> files;
-      for (const auto& entry : fs::directory_iterator (path)) {
-        const auto& file = entry.path ();
-        if (file != m_home && file.extension () == ".garden" &&
-            !entry.is_symlink () && entry.is_regular_file ())
-          files.push_back (file);
-      }
-      std::ranges::sort (files);
-      for (const auto& file : files)
-        add (file, example);
+      for (const auto& file : named_files (path, ".garden"))
+        if (file != m_home)
+          add (file, example);
     };
     collect (m_root / "Layouts", false);
     collect (m_root / "Examples", true);

@@ -73,6 +73,7 @@ namespace moppe::garden {
     bool finish_edit (bool accept);
     bool change_item (Proposal, bool geometry = true);
     void layout_action (Action, int arg);
+    void group_action (Action, int arg);
     void arrange_at (std::optional<plan_position_t> at = {});
     void pin_arrangement ();
     void arrange_action (Action, int arg);

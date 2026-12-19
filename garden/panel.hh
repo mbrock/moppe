@@ -37,6 +37,8 @@ namespace moppe::garden {
     project_page,
     layouts,
     layout_close,
+    groups,
+    save_group,
     layout_create,
     layout_swap,
     layout_open,

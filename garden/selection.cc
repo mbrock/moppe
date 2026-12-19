@@ -32,15 +32,53 @@ namespace moppe::garden {
     m_indices.clear ();
   }
 
+  namespace {
+    ParcelBounds extent (std::size_t count, const auto& item) {
+      if (!count)
+        return {};
+      const auto centre = item (0).at;
+      ParcelBounds box { centre, centre };
+      for (std::size_t i = 0; i < count; ++i)
+        for (auto corner : item (i).outline ().corners ())
+          box.include (corner);
+      return box;
+    }
+  }
+
+  ParcelBounds Plan::bounds () const {
+    return extent (items.size (),
+                   [&] (auto i) -> const Proposal& { return items[i]; });
+  }
+
   ParcelBounds Selection::bounds (const Plan& plan) const {
-    if (m_indices.empty ())
-      return {};
-    auto p = plan.items.at (m_indices.front ()).at;
-    ParcelBounds box { p, p };
-    for (auto i : m_indices)
-      for (auto corner : plan.items.at (i).outline ().corners ())
-        box.include (corner);
-    return box;
+    return extent (m_indices.size (), [&] (auto i) -> const Proposal& {
+      return plan.items.at (m_indices[i]);
+    });
+  }
+
+  Plan Selection::relative (const Plan& plan) const {
+    Plan copy;
+    const auto pivot = bounds (plan).centre ();
+    for (auto index : m_indices) {
+      auto& item = copy.items.emplace_back (plan.items.at (index));
+      item.at = plan_position_t {} + (item.at - pivot);
+    }
+    return copy;
+  }
+
+  void Selection::insert (const Survey& site,
+                          const Plan& plan,
+                          Plan group,
+                          plan_position_t target) {
+    if (group.items.empty ())
+      return;
+    clear ();
+    auto& move = m_motion.emplace (Motion { true, {}, target });
+    move.source = std::move (group.items);
+    move.pieces.reserve (move.source.size ());
+    for (const auto& item : move.source)
+      move.pieces.push_back ({ item });
+    preview (site, plan);
   }
 
   namespace {
@@ -73,8 +111,9 @@ namespace moppe::garden {
       move.target = snap ? snapped (*target) : *target;
     move.turn = reduced (move.turn + turn);
     const auto frame = spatial::PlanFrame::rotated (move.target, move.turn);
-    for (size_t j = 0; j < m_indices.size (); ++j) {
-      const auto& from = plan.items.at (m_indices[j]);
+    for (size_t j = 0; j < move.pieces.size (); ++j) {
+      const auto& from =
+        move.source.empty () ? plan.items.at (m_indices[j]) : move.source[j];
       auto& to = move.pieces[j].item;
       if (move.turn == degrees_t {}) {
         to.at = from.at + (move.target - move.pivot);

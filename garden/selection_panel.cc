@@ -36,12 +36,15 @@ namespace moppe::garden::panel {
                         const Plan& plan,
                         const Selection& group,
                         float x) {
-    const auto n = group.indices ().size ();
     const auto& move = group.motion ();
+    const auto n = move ? move->pieces.size () : group.indices ().size ();
     const float extra = n > 1 ? 36 : 0;
-    p.panel (x, 94, 242, move ? 180 : n ? 252 + extra : 147);
+    p.panel (x, 94, 242, move ? 180 : n ? 288 + extra : 183);
     x += 12;
-    auto heading = move ? (move->copying ? "COPY" : "MOVE") : "SELECT";
+    auto heading = !move                    ? "SELECT"
+                   : !move->source.empty () ? "PLACE GROUP"
+                   : move->copying          ? "COPY"
+                                            : "MOVE";
     p.label (x + 3, 119, heading, 13, mint, true, TextAlign::Left, .08f);
     p.label (x + 215,
              120,
@@ -55,6 +58,7 @@ namespace moppe::garden::panel {
       p.label (x + 3, 172, "Shift adds another box.", 14, sage);
       p.button (x, 198, 106, "Select all", A::select_all);
       p.button (x + 112, 198, 106, "Done", A::deselect);
+      p.button (x, 234, 218, "Saved groups", A::groups);
       return;
     }
     auto row = [&] (float y, std::string_view title, std::string value) {
@@ -66,10 +70,17 @@ namespace moppe::garden::panel {
       p.button (x + 112, y, 106, "+90°", A::turn_selection, false, 90);
     };
     if (move) {
-      row (
-        150,
-        "Distance",
-        format ("%.2f m", meters_value (length (move->target - move->pivot))));
+      if (move->source.empty ())
+        row (150,
+             "Distance",
+             format ("%.2f m",
+                     meters_value (length (move->target - move->pivot))));
+      else
+        row (150,
+             "Centre",
+             format ("%.1f, %.1f m",
+                     meters_value (x_of (move->target)),
+                     meters_value (z_of (move->target))));
       row (
         173, "Turn", format ("%.0f°", move->turn.numerical_value_in (u::deg)));
       turns (190);
@@ -103,10 +114,12 @@ namespace moppe::garden::panel {
                 false,
                 int (Selection::Line::column));
     }
-    p.box (x + 1, 282 + extra, 216, 1, sea);
-    p.button (x, 299 + extra, 106, "Remove", A::remove);
+    p.button (x, 273 + extra, 106, "Save group", A::save_group);
+    p.button (x + 112, 273 + extra, 106, "Groups", A::groups);
+    p.box (x + 1, 318 + extra, 216, 1, sea);
+    p.button (x, 335 + extra, 106, "Remove", A::remove);
     p.button (x + 112,
-              299 + extra,
+              335 + extra,
               106,
               n == 1 ? "Edit item" : "Done",
               n == 1 ? A::select_one : A::deselect,

@@ -19,7 +19,7 @@ namespace moppe::garden::panel {
 
     Vec2 screen (plan_position_t p) const;
     int grid (Paper&) const;
-    enum class Style { thumbnail, annotated, guide };
+    enum class Style { thumbnail, annotated, guide, group };
     void features (Paper&, const Survey&, const Plan&, Style) const;
   };
 

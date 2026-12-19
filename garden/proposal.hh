@@ -96,6 +96,7 @@ namespace moppe::garden {
     static Proposal measured (const Survey&, const Bed&);
     plan_position_t point (float u, float v) const;
     bool contains (plan_position_t) const;
+    bool valid_model () const;
     bool fits (const Survey&) const;
     bool overlaps (const Proposal&) const;
     std::string_view obstruction (const Survey&) const;

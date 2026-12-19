@@ -4,12 +4,130 @@
 
 #include <tests/test.hh>
 
+#include <fstream>
 #include <limits>
 
 namespace moppe::garden {
   namespace {
     using u::deg;
     using u::m;
+
+    MOPPE_TEST (garden_groups_offer_portable_examples_that_fit_on_real_ground) {
+      ScratchLayouts files;
+      Groups groups { files.directory / "Groups" };
+      Survey site = PlotForm {}.preview ();
+      auto samples = groups.available (site, false);
+      MOPPE_CHECK (samples.size () >= 6);
+      for (auto& entry : samples) {
+        MOPPE_CHECK (entry.preview && entry.example);
+        Plan layout;
+        History edits;
+        Selection selection;
+        selection.insert (site, layout, *entry.preview, plan_position (12, 12));
+        MOPPE_CHECK (selection.motion ()->problem.empty ());
+        selection.preview (site, layout, {}, 90 * deg);
+        MOPPE_CHECK (selection.apply (site, layout, edits));
+        MOPPE_CHECK (layout.items.size () == entry.preview->items.size ());
+      }
+      auto fixed = groups.available (site, true);
+      MOPPE_CHECK (fixed.size () >= 2 && fixed.size () < samples.size ());
+      for (auto& entry : fixed)
+        for (const auto& item : entry.preview->items)
+          MOPPE_CHECK (site_feature (item.kind));
+      site.plot_id.clear ();
+      for (auto& entry : groups.available (site, false))
+        for (const auto& item : entry.preview->items)
+          MOPPE_CHECK (!item.fixture ());
+    }
+
+    MOPPE_TEST (garden_groups_transfer_only_the_selected_relative_geometry) {
+      ScratchLayouts files;
+      Groups groups { files.directory / "Groups" };
+      auto site = PlotForm {}.preview ();
+      Plan plan;
+      auto bed = Proposal::make (Kind::bed, plan_position (-405, 107));
+      bed.label = "Mārtiņš";
+      bed.crop = Crop::carrots;
+      bed.mulch = { Covering::leaves, .05f * m };
+      auto other = bed.placed (plan_position (-395, 107), false);
+      other.crop = Crop::tomatoes;
+      plan.items = { bed,
+                     Proposal::make (Kind::post, plan_position (-400, 111)),
+                     other };
+      plan.hose = 47 * m;
+      Selection selected;
+      selected.toggle (plan, 2);
+      selected.toggle (plan, 0);
+      auto copy = selected.relative (plan);
+      MOPPE_CHECK (copy.items.size () == 2 && copy.hose == meters_t {});
+      MOPPE_CHECK (copy.items[0].at == plan_position (-5, 0));
+      MOPPE_CHECK (copy.items[1].at == plan_position (5, 0));
+      MOPPE_CHECK (copy.bounds ().centre () == plan_position (0, 0));
+      MOPPE_CHECK (groups.list ().empty ());
+      auto title = groups.suggest ();
+      groups.save (copy, title);
+      MOPPE_CHECK (groups.suggest () != title);
+      auto entries = groups.list ();
+      MOPPE_CHECK (entries.size () == 1 && entries[0].preview == copy);
+      MOPPE_CHECK (entries[0].title == title);
+      MOPPE_CHECK (plan.items[0] == bed && plan.items[2] == other);
+
+      Plan destination;
+      destination.hose = 11 * m;
+      History history;
+      selected.insert (
+        site, destination, *entries[0].preview, plan_position (2, 6));
+      MOPPE_CHECK (!selected.motion ()->problem.empty ());
+      MOPPE_CHECK (!selected.apply (site, destination, history));
+      MOPPE_CHECK (destination.items.empty () && !history.can_undo ());
+      selected.preview (
+        site, destination, plan_position (10.02f, 9.91f), 90 * deg, true);
+      MOPPE_CHECK (selected.motion ()->problem.empty ());
+      MOPPE_CHECK (selected.apply (site, destination, history));
+      MOPPE_CHECK (!selected.motion () && selected.indices ().size () == 2);
+      MOPPE_CHECK (destination.items[0].at == plan_position (10, 5));
+      MOPPE_CHECK (destination.items[1].at == plan_position (10, 15));
+      MOPPE_CHECK (destination.items[0].angle == 90 * deg);
+      MOPPE_CHECK (destination.items[0].label == bed.label);
+      MOPPE_CHECK (destination.items[0].mulch == bed.mulch);
+      MOPPE_CHECK (destination.items[1].crop == Crop::tomatoes);
+      MOPPE_CHECK (destination.hose == 11 * m);
+      MOPPE_CHECK (history.undo (destination) && destination.items.empty ());
+      MOPPE_CHECK (history.redo (destination) &&
+                   destination.items.size () == 2);
+      MOPPE_CHECK (groups.list ()[0].preview == copy);
+    }
+
+    MOPPE_TEST (garden_groups_are_independent_from_property_files) {
+      ScratchLayouts files;
+      Groups shelf { files.directory / "Groups" };
+      Plan group { { Proposal::make (Kind::post, {}) } };
+      auto rejects = [&] (const auto& operation) {
+        try {
+          operation ();
+          return false;
+        } catch (const std::exception&) {
+          return true;
+        }
+      };
+      shelf.save (group, "Tap");
+      MOPPE_CHECK (rejects ([&] { shelf.save (group, "../Plot"); }));
+      MOPPE_CHECK (rejects ([&] { shelf.save ({}, "Empty"); }));
+      MOPPE_CHECK (rejects ([&] { shelf.save (group, "Tap"); }));
+      auto file = shelf.list ().front ().file;
+      auto site = PlotForm {}.preview ();
+      MOPPE_CHECK (rejects ([&] { Plan::read (site, file); }));
+      group.items[0] = Proposal::make (Kind::bed, {});
+      group.items[0].existing = true;
+      MOPPE_CHECK (rejects ([&] { shelf.save (group, "Fixed"); }));
+      group.items[0].existing = false;
+      group.items[0].width = -3 * m;
+      MOPPE_CHECK (rejects ([&] { shelf.save (group, "Broken"); }));
+      MOPPE_CHECK (shelf.list ().size () == 1);
+      std::ofstream (file) << "GARDEN_GROUP 1\n9 0 0 5 5\n";
+      MOPPE_CHECK (rejects ([&] { Plan::read_group (file); }));
+      MOPPE_CHECK (!shelf.list ().front ().preview);
+    }
 
     MOPPE_TEST (garden_selection_moves_en_bloc_and_keeps_unselected_order) {
       auto site = PlotForm {}.preview ();
