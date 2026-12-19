@@ -89,7 +89,18 @@ namespace moppe::garden {
     plan_position_t point (float u, float v) const;
     bool contains (plan_position_t) const;
     bool fits (const Survey&) const;
-    bool on_clear_ground (const Survey&) const;
+    std::string_view obstruction (const Survey&) const;
+    bool on_clear_ground (const Survey& site) const {
+      return obstruction (site).empty ();
+    }
+    bool round () const {
+      return kind == Kind::barrel || kind == Kind::fruit || kind == Kind::shrub;
+    }
+    Plant placed (plan_position_t point, bool snap) const;
+    // Drag a run along its centreline, or draw opposite corners of a
+    // rectangle in the orientation chosen with the rotation tool.
+    Plant
+    stretched (plan_position_t start, plan_position_t end, bool snap) const;
     Plant footprint () const;
     bool overlaps (const Plant&) const;
     std::optional<Tree> tree (const Survey&) const;
@@ -100,7 +111,12 @@ namespace moppe::garden {
     std::vector<Plant> items;
 
     std::optional<int> find (plan_position_t p) const;
-    bool accepts (const Survey&, const Plant&, int except = -1) const;
+    // A single placement rule for the pointer, live preview and commit.
+    std::string_view
+    conflict (const Survey&, const Plant&, int except = -1) const;
+    bool accepts (const Survey& s, const Plant& p, int except = -1) const {
+      return conflict (s, p, except).empty ();
+    }
     std::optional<int> sow (const Plant&);
     cubic_meters_t required (Covering) const;
     Shade shadows (const Survey& site, int except = -1) const;

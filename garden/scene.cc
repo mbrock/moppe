@@ -1008,7 +1008,7 @@ namespace moppe::garden {
                    (p.tree (s) || p.cover () ? meters_t {} : p.height) +
                      .09f * u::m);
       }
-    if ((view.on_foot () && view.hud) || routes) {
+    if ((view.on_foot () && view.hud) || routes || inspect.preview) {
       const auto radius =
         routes ? std::max (.023f * u::m, width * 1.3f) : .019f * u::m;
       auto ring = [&] (plan_position_t centre, meters_t size) {
@@ -1060,28 +1060,55 @@ namespace moppe::garden {
       }
       if (inspect.menu && inspect.at)
         ring (*inspect.at, .23f * u::m);
-      if (inspect.preview || gardener.pending ()) {
+      if (!map && (inspect.preview || gardener.pending ())) {
         const auto& p =
-          gardener.pending () ? *gardener.pending () : *inspect.preview;
-        ink.color (inspect.preview_fits ? DisplayColor (.57f, 1.f, .75f)
-                                        : DisplayColor (1.f, .36f, .16f));
-        if (p.tree (s))
-          ring (p.at, .5f * p.width);
-        else
-          rectangle (ink, s, p, radius, .075f * u::m);
-        tube (
-          ink, s.on_ground (p.at), s.on_ground (p.at, p.height), radius * .75f);
+          inspect.preview ? *inspect.preview : *gardener.pending ();
+        // Only draw the proposed envelope. Neither the saved mesh nor
+        // the shade and walk indices need rebuilding during a drag.
+        auto safe = [&] (float x, float z) {
+          return s.ground.back ().sample (p.point (x, z)).has_value ();
+        };
+        if (safe (-.5f, -.5f) && safe (-.5f, .5f) && safe (.5f, -.5f) &&
+            safe (.5f, .5f)) {
+          ink.color (inspect.conflict.empty ()
+                       ? DisplayColor (.54f, 1.f, .77f)
+                       : DisplayColor (1.f, .28f, .13f));
+          auto pen = std::max (radius, width * 1.35f);
+          const auto lift = .13f * u::m;
+          if (p.round ())
+            ring (p.at, .5f * p.width);
+          else {
+            rectangle (ink, s, p, pen, lift);
+            if (!map && p.height > lift) {
+              rectangle (ink, s, p, pen * .7f, p.height);
+              for (float x : { -.5f, .5f })
+                for (float z : { -.5f, .5f }) {
+                  auto at = p.point (x, z);
+                  tube (ink,
+                        s.on_ground (at, lift),
+                        s.on_ground (at, p.height),
+                        pen * .7f);
+                }
+            }
+          }
+          if (inspect.selected)
+            line (ink,
+                  s,
+                  design.items[*inspect.selected].at,
+                  p.at,
+                  pen * .55f,
+                  lift);
+          if (!map)
+            tube (ink,
+                  s.on_ground (p.at),
+                  s.on_ground (p.at, p.height),
+                  pen * .75f);
+        }
       }
     }
     if (inspect.at) {
       const auto p = *inspect.at;
       ink.color (gold);
-      if (inspect.planting) {
-        const auto preview = Plant::make (*inspect.planting, p);
-        ink.color (preview.fits (s) ? DisplayColor (.48f, 1.f, .75f)
-                                    : DisplayColor (1.f, .39f, .21f));
-        rectangle (ink, s, preview, width, .21f * u::m);
-      }
       if (inspect.start) {
         const auto start = *inspect.start;
         const auto stroke = std::min (width, .13f * u::m);

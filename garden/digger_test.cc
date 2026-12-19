@@ -79,7 +79,7 @@ namespace moppe::garden {
       MOPPE_CHECK (d.toy.nearby (d.g));
       MOPPE_CHECK (d.toy.available (d.v, {}, d.g));
       MOPPE_CHECK (!d.toy.available (d.v, { .measuring = true }, d.g));
-      MOPPE_CHECK (!d.toy.available (d.v, { .planting = Kind::bed }, d.g));
+      MOPPE_CHECK (!d.toy.available (d.v, { .planting = Plant {} }, d.g));
       d.v.water = true;
       MOPPE_CHECK (!d.toy.available (d.v, {}, d.g));
       d.v.water = false;

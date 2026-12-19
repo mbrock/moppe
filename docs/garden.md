@@ -121,13 +121,22 @@ The sections on these features below refer to the private study.
   winter. Click **Crops by month** above the slider or press `Shift+C`
   in any view for the full-grown bed preview. Repeat to follow the
   calendar. This switch changes the bed illustration only.
-- Click a proposal to name it or adjust its size. Drag it to move it.
+- In **Plan**, choose a tool and click for its usual size or drag to draw.
+  Draw between opposite corners for a bed or patch. For a path or hedge,
+  drag along the centreline. Right-drag pans while a tool is active.
+  **Snap 25 cm** rounds the points you place. Press `R` to turn a pending
+  rectangle 90°, or `Shift+R` for 5°. A red outline explains a conflict.
+- Click a proposal to name it or adjust its size. **Copy** or **Duplicate**
+  picks up its design, including a bed's crop and mulch. Click where the
+  copy should go. Drag an existing proposal to move it. Escape or an
+  invalid drop leaves the original in place.
   The original beds stay fixed. Backspace removes a selected proposal.
   `Q` undoes a change, `Y` redoes it. Changes save automatically to
   the open layout. A plan records the survey origin and keeps the
   original positions when reopened. Layouts with mulch use
   version 3. A custom water butt tap height uses version 4. Older plans
-  still load. The original tap sits at 21% of the barrel height.
+  still load. Local plots use version 5, which includes the property ID.
+  The original tap sits at 21% of the barrel height.
 - Gardener is the default. Press `7` to compare with the hiker, or run
   with `--avatar hiker`. This leaves the game character selection alone.
 

@@ -35,6 +35,7 @@ namespace moppe::garden {
     difference,
     export_csv,
     grid,
+    snap,
     trees,
     foliage,
     mature_crops,
@@ -107,6 +108,10 @@ namespace moppe::garden {
   class Panel {
   public:
     void load (render::Renderer&);
+    void plan_changed () {
+      m_except.reset ();
+      m_others.reset ();
+    }
     std::optional<Button> button (float x, float y) const;
     void draw (render::Renderer&,
                const Survey&,
@@ -131,5 +136,11 @@ namespace moppe::garden {
     render::DrawList m_ink;
     render::TextList m_text;
     std::vector<Button> m_buttons;
+    // A panel belongs to one site. Neither scrubbing the clock nor
+    // changing the camera changes the day's 96 solar directions.
+    std::optional<SunDay> m_day;
+    Date m_date {};
+    std::optional<int> m_except;
+    std::optional<Shade> m_others;
   };
 }

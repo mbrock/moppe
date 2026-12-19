@@ -36,7 +36,7 @@ namespace moppe::garden {
     RainTrial rain;
     Start departure;
     int visits = 1;
-    bool cutaway = false, grid = false;
+    bool cutaway = false, grid = false, snap = false;
     bool playing = false, hud = true, help = false;
     Visibility visibility;
     Date day = date_from ("2026-06-21");
@@ -58,7 +58,7 @@ namespace moppe::garden {
     std::optional<plan_position_t> at, start;
     std::optional<Trip> trip;
     std::optional<plan_position_t> source;
-    std::optional<Kind> planting;
+    std::optional<Plant> planting;
     std::optional<int> selected;
     bool measuring = false, editing = false, pinned = false;
     bool levels = true;
@@ -89,7 +89,7 @@ namespace moppe::garden {
     std::optional<Vec2> menu;
     std::optional<Mulch> covering;
     std::optional<Plant> preview;
-    bool preview_fits = true;
+    std::string_view conflict;
     std::optional<plan_position_t> moving_to;
     std::string fixture;
     seconds_t pulse_until {};

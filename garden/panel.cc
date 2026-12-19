@@ -90,6 +90,44 @@ namespace moppe::garden {
                 40);
     }
 
+    void footprint (Paper& p,
+                    const Survey& s,
+                    const Frame& frame,
+                    const Plant& item,
+                    bool valid) {
+      const auto colour = valid ? mint : danger;
+      const int count = item.round () ? 32 : 4;
+      std::array<Vec2, 32> corners;
+      for (int i = 0; i < count; ++i) {
+        const float angle = 2 * std::numbers::pi_v<float> * i / count;
+        auto at =
+          item.round ()
+            ? item.point (.5f * std::cos (angle), .5f * std::sin (angle))
+            : item.point (i == 0 || i == 3 ? -.5f : .5f, i < 2 ? -.5f : .5f);
+        if (!s.ground.back ().sample (at))
+          return;
+        auto q = frame.screen (s.on_ground (at, .12f * u::m));
+        if (!q)
+          return;
+        corners[i] = *q / p.scale;
+      }
+      p.dl.color (colour, .44f);
+      p.dl.begin (Prim::TriangleFan);
+      for (int i = 0; i < count; ++i)
+        p.dl.vertex (corners[i].x (), corners[i].z ());
+      p.dl.end ();
+      for (int i = 0; i < count; ++i) {
+        auto a = corners[i], b = corners[(i + 1) % count];
+        p.line (a, b, 4, pine);
+        p.line (a, b, 2.2f, colour);
+      }
+      if (count == 4)
+        for (int i = 0; i < 4; ++i) {
+          p.dot (corners[i].x (), corners[i].z (), 3.6f, pine);
+          p.dot (corners[i].x (), corners[i].z (), 2.4f, colour);
+        }
+    }
+
     void route_panel (Paper& p, const View& view, const Inspect& i, bool taps) {
       p.panel (18, 94, 237, 476);
       p.label (33, 122, "Walking routes", 20, cream, true);
@@ -291,6 +329,11 @@ namespace moppe::garden {
       digger.controls (p, w, h);
       return finish ();
     }
+    if (!m_day || view.day != m_date) {
+      m_day.emplace (s, view.day);
+      m_date = view.day;
+    }
+    const auto& day = *m_day;
     auto deg = [] (degrees_t d) { return d.numerical_value_in (u::deg); };
     auto hours = [] (hours_t t) { return t.numerical_value_in (si::hour); };
     const bool scan = view.mode == Mode::scan;
@@ -336,13 +379,15 @@ namespace moppe::garden {
       p.box (start, y - 11.5f, wid, 23, pine, 6, .86f);
       p.label (start + 9, y + 4.3f, title, 13.4f, cream);
     };
+    if (view.mode == Mode::plan && inspect.preview)
+      footprint (p, s, frame, *inspect.preview, inspect.conflict.empty ());
     if (water && !walking)
       water_map (p, s, frame, person, w, h);
     if (routes && inspect.source && !walking)
       mark (*inspect.source, name (view.departure.from), sun, .24f, -1);
     const auto* collector = inspect.collector (view, plan);
-    if (view.labels && !scan && !walking && !heat && !water && !routes &&
-        !inspect.ruling () && !collector) {
+    if (!inspect.preview && view.labels && !scan && !walking && !heat &&
+        !water && !routes && !inspect.ruling () && !collector) {
       if (high) {
         for (auto& m : s.landmarks)
           mark (m.at, m.name, mint, 1, 1);
@@ -364,8 +409,8 @@ namespace moppe::garden {
         }
       }
     }
-    if (view.visibility.proposed && !scan && !walking && !water && !routes &&
-        !inspect.ruling () && !collector)
+    if (!inspect.preview && view.labels && view.visibility.proposed && !scan &&
+        !walking && !water && !routes && !inspect.ruling () && !collector)
       for (auto& a : plan.items)
         mark (a.at,
               a.label.empty ()
@@ -500,13 +545,14 @@ namespace moppe::garden {
         } else {
           p.panel (18, 311, 222, 264);
           tag (34, 335, "ADD TO PLAN");
+          p.button (134, 316, 95, "Snap 25 cm", A::snap, view.snap, 0, 25);
           for (int i = 0; i < int (std::size (kinds)); ++i)
             p.button (29 + 102 * (i % 2),
                       346 + 34 * (i / 2),
                       98,
                       name (kinds[i]),
                       A::plant,
-                      inspect.planting == kinds[i],
+                      inspect.planting && inspect.planting->kind == kinds[i],
                       i);
           p.button (131, 482, 98, "Clear tool", A::deselect);
           p.box (30, 523, 197, 1, sea);
@@ -579,7 +625,7 @@ namespace moppe::garden {
       const auto start = x + 399;
       p.box (start, top + 27, 226, 4, sea);
       for (int i = 0; i < 96; ++i) {
-        auto a = altitude (sky_at (s, view.day, (i + .5f) * step_time).sun);
+        auto a = altitude (day.rays[i]);
         if (deg (a) > 0) {
           float height = 3 + deg (a) * .195f;
           p.box (start + 226 * i / 96,
@@ -647,8 +693,7 @@ namespace moppe::garden {
                TextAlign::Right);
       p.box (noon, top + 46, reach, 4, sea);
       for (int j = 0; j < 96; ++j) {
-        const auto a =
-          altitude (sky_at (s, view.day, (j + .5f) * step_time).sun);
+        const auto a = altitude (day.rays[j]);
         if (deg (a) > 0) {
           float height = 3 + deg (a) * .195f;
           p.box (noon + reach * j / 96,
@@ -697,16 +742,16 @@ namespace moppe::garden {
       }
       const auto x = w - 260;
       const auto y = top - 160;
-      std::optional<Shade> others;
-      if (above)
-        others = plan.shadows (s, *inspect.selected);
+      if (above && m_except != inspect.selected) {
+        m_others = plan.shadows (s, *inspect.selected);
+        m_except = inspect.selected;
+      }
       auto hit = world.first (sensor, sky.sun, view.visibility);
-      const auto& proposal = others ? *others : proposals;
+      const auto& proposal = above ? *m_others : proposals;
       auto proposed = proposal.first (sensor, sky.sun, view.visibility);
       if (proposed.kind == Block::proposal &&
           (hit.kind == Block::clear || proposed.distance < hit.distance))
         hit = proposed;
-      const auto day = SunDay (s, view.day);
       const auto exposure = day.at (world, sensor, view.visibility, &proposal);
       p.panel (x, y, 242, 148);
       auto bed = view.visibility.proposed ? proposals.bed_at (at) : nullptr;
@@ -826,8 +871,9 @@ namespace moppe::garden {
           p.button (u + 155, yy, 34, "−", action, false, -1, 28);
           p.button (u + 194, yy, 34, "+", action, false, 1, 28);
         };
-        bool round = item.kind == Kind::shrub || item.kind == Kind::fruit ||
-                     item.kind == Kind::barrel;
+        bool round = item.round ();
+        if (item.kind == Kind::bed && !item.existing)
+          p.button (u + 119, v + 8, 74, "Copy", A::copy, false, 0, 25);
         if (item.existing) {
           p.label (u + 14, v + 89, "Surveyed position", 14, sage);
           p.label (u + 14,
@@ -887,7 +933,24 @@ namespace moppe::garden {
         (digger.available (view, inspect, person) && digger.nearby (person) &&
          !person.nearby () && inspect.until <= view.elapsed))
       digger.controls (p, w, h);
-    else if (inspect.until > view.elapsed)
+    else if (!inspect.menu && !inspect.conflict.empty ())
+      note (std::string (inspect.conflict));
+    else if (!inspect.menu && inspect.preview) {
+      auto& item = *inspect.preview;
+      auto hint = format ("%.2f × %.2f m     %.0f°",
+                          meters_value (item.width),
+                          meters_value (item.depth),
+                          deg (item.angle));
+      if (inspect.selected) {
+        auto delta = length (item.at - plan.items[*inspect.selected].at);
+        hint +=
+          format ("     Move %.2f m     Esc cancels", meters_value (delta));
+      } else if (!item.round ())
+        hint += view.mode == Mode::plan
+                  ? "     Drag to size     R 90°     Shift R 5°"
+                  : "     R 90°     Shift R 5°";
+      note (hint);
+    } else if (inspect.until > view.elapsed)
       note (inspect.message);
     else if (!inspect.fixture.empty () && !person.water ().spraying)
       note (inspect.fixture);
@@ -909,7 +972,7 @@ namespace moppe::garden {
       note (game::irrigation::hint (person.water ()));
     else if (inspect.planting)
       note ("Click inside the boundary to place a " +
-            std::string (name (*inspect.planting)));
+            std::string (name (inspect.planting->kind)));
     else if (inspect.measuring)
       note (inspect.start ? "Click the end point" : "Click the first point");
     else if (scan)
@@ -941,8 +1004,7 @@ namespace moppe::garden {
       // Inspect sun pins this map point. Use the same soil sensor here,
       // including when a planted box sits across sloping ground.
       const auto sensor = sensor_at (s, world, at, view.visibility, &proposals);
-      auto total =
-        SunDay (s, view.day).at (world, sensor, view.visibility, &proposals);
+      auto total = day.at (world, sensor, view.visibility, &proposals);
       p.panel (x, y, width, height);
       tag (x + 17,
            y + 23,
@@ -1035,7 +1097,7 @@ namespace moppe::garden {
         else {
           p.label (x + 17,
                    y + 373,
-                   inspect.preview && !inspect.preview_fits
+                   inspect.preview && !inspect.conflict.empty ()
                      ? "Choose a clear footprint"
                    : inspect.preview && inspect.preview->kind == Kind::clover
                      ? "Low, walkable ground cover"
@@ -1044,7 +1106,7 @@ namespace moppe::garden {
                    : walking ? "Pick an action to walk over"
                              : "Place in the plan",
                    14,
-                   inspect.preview_fits ? mint : danger,
+                   inspect.conflict.empty () ? mint : danger,
                    true);
           p.label (x + 17, y + 393, "Esc cancels the action", 13, sage);
         }
@@ -1074,7 +1136,7 @@ namespace moppe::garden {
         row ("1   2   3", "Plan, orbit, eye level");
       else
         row ("1   2   3   4   5", "Plan, orbit, eye level, district, scan");
-      row ("Drag  /  scroll", "Pan plan, turn camera, zoom at pointer");
+      row ("Drag  /  scroll", "Draw or pan, right drag to pan, scroll to zoom");
       row ("Right click   /   Z", "Garden actions, walking routes");
       if (s.yard.water.installed ()) {
         row ("U   /   F   /   X", "Water panel, use fitting, put hose down");

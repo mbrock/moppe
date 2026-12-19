@@ -177,13 +177,50 @@ namespace moppe::garden {
     return !separated (*this, b) && !separated (b, *this);
   }
 
-  bool Plant::on_clear_ground (const Survey& s) const {
-    if (!fits (s) || existing)
-      return false;
+  Plant Plant::placed (plan_position_t point, bool snap) const {
+    auto item = *this;
+    auto nearest = [] (meters_t v) {
+      constexpr auto step = .25f * u::m;
+      return std::round (scalar_value (v / step)) * step;
+    };
+    item.at = snap
+                ? plan_position (nearest (x_of (point)), nearest (z_of (point)))
+                : point;
+    return item;
+  }
+
+  Plant Plant::stretched (plan_position_t start,
+                          plan_position_t end,
+                          bool snap) const {
+    auto item = placed (start, snap);
+    start = item.at;
+    end = placed (end, snap).at;
+    if (round ())
+      return placed (end, snap);
+    const auto [x, z] = Axes (item).local (end);
+    item.at = start + (end - start) / 2;
+    if (kind == Kind::path || kind == Kind::hedge) {
+      auto delta = end - start;
+      item.width = length (delta);
+      item.angle = degrees_t (
+        std::atan2 (meters_value (z_of (delta)), meters_value (x_of (delta))) *
+        u::rad);
+    } else {
+      item.width = abs (x);
+      item.depth = abs (z);
+    }
+    return item;
+  }
+
+  std::string_view Plant::obstruction (const Survey& s) const {
+    if (existing)
+      return "Existing beds stay in place";
+    if (!fits (s))
+      return "Check the size and keep inside the boundary";
     auto base = footprint ();
     for (const auto& object : s.fittings)
       if (object.contains (at))
-        return false;
+        return "Overlaps a fixed structure";
     const Axes axes (base);
     const auto rx = base.width * .5f, rz = base.depth * .5f;
     for (const auto& t : s.trees) {
@@ -193,7 +230,7 @@ namespace moppe::garden {
       const auto dx = std::max (meters_t {}, abs (x) - rx);
       const auto dz = std::max (meters_t {}, abs (z) - rz);
       if (dx * dx + dz * dz < t.trunk_radius * t.trunk_radius)
-        return false;
+        return "Too close to a tree trunk";
     }
     const auto crosses = [&] (const Segment& wall) {
       const auto [x, z] = axes.local (wall.a);
@@ -205,14 +242,14 @@ namespace moppe::garden {
     };
     for (const auto& wall : s.walls)
       if (crosses (wall))
-        return false;
+        return "Crosses a wall or fixed object";
     auto prev = s.parcel.back ();
     for (auto corner : s.parcel) {
       if (crosses ({ prev, corner }))
-        return false;
+        return "Crosses the boundary";
       prev = corner;
     }
-    return true;
+    return {};
   }
 
   std::optional<Tree> Plant::tree (const Survey& site) const {
@@ -264,9 +301,10 @@ namespace moppe::garden {
     return {};
   }
 
-  bool Plan::accepts (const Survey& s, const Plant& item, int except) const {
-    if (!item.on_clear_ground (s))
-      return false;
+  std::string_view
+  Plan::conflict (const Survey& s, const Plant& item, int except) const {
+    if (auto reason = item.obstruction (s); !reason.empty ())
+      return reason;
     const auto p = item.footprint ();
     // Let low cover occupy the same soil as a tree or shrub, while paths,
     // built objects and other seed patches keep their own footprints.
@@ -276,8 +314,8 @@ namespace moppe::garden {
           !(items[i].cover () && living (p.kind)) &&
           !(p.kind == Kind::path && items[i].kind == Kind::path) &&
           p.overlaps (items[i].footprint ()))
-        return false;
-    return true;
+        return "Overlaps another plan item";
+    return {};
   }
 
   std::optional<int> Plan::sow (const Plant& p) {

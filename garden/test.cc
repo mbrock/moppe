@@ -46,6 +46,40 @@ namespace moppe::garden {
       return result;
     }
 
+    MOPPE_TEST (garden_drag_sizes_runs_and_oriented_footprints) {
+      auto s = fixture ();
+      auto from = plan_position (-4.02f, -3.1f);
+      auto to = plan_position (-.93f, 1.07f);
+      auto path = Plant::make (Kind::path, from);
+      auto run = path.stretched (from, to, true);
+      MOPPE_CHECK (run.width == 5 * m && run.depth == path.depth);
+      MOPPE_CHECK (length (run.point (-.5f, 0) - plan_position (-4, -3)) <
+                   .001f * m);
+      MOPPE_CHECK (length (run.point (.5f, 0) - plan_position (-1, 1)) <
+                   .001f * m);
+      auto bed = Plant::make (Kind::bed, from);
+      bed.angle = 90 * u::deg;
+      bed.crop = Crop::tomatoes;
+      bed.label = "West";
+      auto patch = bed.stretched (from, to, true);
+      MOPPE_CHECK_NEAR (meters_value (patch.width), 4, .0001f);
+      MOPPE_CHECK_NEAR (meters_value (patch.depth), 3, .0001f);
+      MOPPE_CHECK (patch.at == plan_position (-2.5f, -1));
+      MOPPE_CHECK (patch.angle == bed.angle && patch.crop == bed.crop &&
+                   patch.label == bed.label);
+      Plan design { { patch } };
+      MOPPE_CHECK (!design.conflict (s, patch).empty ());
+      MOPPE_CHECK (design.conflict (s, patch, 0).empty ());
+      MOPPE_CHECK (!design.accepts (s, bed.stretched (to, to, true)));
+      auto moved = patch.placed (plan_position (5.88f, 8.19f), true);
+      MOPPE_CHECK (moved.at == plan_position (6, 8.25f));
+      MOPPE_CHECK (design.accepts (s, moved));
+      MOPPE_CHECK (design.items[0].at == patch.at);
+      auto tree = Plant::make (Kind::fruit, from);
+      auto shifted = tree.stretched (from, to, false);
+      MOPPE_CHECK (shifted.at == to && shifted.width == tree.width);
+    }
+
     MOPPE_TEST (garden_routes_around_hedges_and_to_bed_edges) {
       auto s = fixture ();
       auto a = plan_position (0, 5), b = plan_position (0, -5);
