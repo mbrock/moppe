@@ -5,6 +5,7 @@
 #include <moppe/game/directions.hh>
 #include <moppe/game/map_sheet.hh>
 #include <moppe/game/trip_planner.hh>
+#include <moppe/render/screen.hh>
 
 #include <array>
 #include <optional>
@@ -15,29 +16,7 @@ namespace moppe::game {
   struct RoadLead;
   struct RoadRide;
 
-  struct ChartBox {
-    points_t left {}, top {}, right {}, bottom {};
-
-    points_t width () const {
-      return right - left;
-    }
-    points_t height () const {
-      return bottom - top;
-    }
-    points_t x () const {
-      return .5f * (left + right);
-    }
-    points_t y () const {
-      return .5f * (top + bottom);
-    }
-    ChartBox inset (points_t d) const {
-      return { left + d, top + d, right - d, bottom - d };
-    }
-    bool contains (points_t x, points_t y) const {
-      return right > left && bottom > top && x >= left && x <= right &&
-             y >= top && y <= bottom;
-    }
-  };
+  using ChartBox = render::ScreenBounds;
 
   class Navigator {
   public:

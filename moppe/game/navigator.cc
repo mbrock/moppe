@@ -22,10 +22,6 @@ namespace moppe::game {
     constexpr auto pin_title = "Pinned spot";
     constexpr auto smallest_span = 115.f * u::m;
 
-    ChartBox around (points_t x, points_t y, points_t radius) {
-      return { x - radius, y - radius, x + radius, y + radius };
-    }
-
     points_t chart_unit (ChartBox glass) {
       return std::clamp (
                scalar_value (glass.width () / (265.f * u::pt)), .76f, 1.19f) *
@@ -551,7 +547,7 @@ namespace moppe::game {
                               paper,
                               1.f,
                               1.65f * unit);
-      return around (x, y, 10.f * pt);
+      return ChartBox::around (x, y, 10.f * pt);
     }
 
     // Display-point primitives. Use a single fan around the edge so
@@ -599,7 +595,7 @@ namespace moppe::game {
                  points_t r,
                  DisplayColor col,
                  float alpha = 1.f) const {
-        pill (around (x, y, r), r, col, alpha);
+        pill (ChartBox::around (x, y, r), r, col, alpha);
       }
       void frame (ChartBox bounds) const {
         auto shadow = bounds;
@@ -876,7 +872,8 @@ namespace moppe::game {
                   button.width () - 8.f * pt);
     }
     if (!board) {
-      m_dismiss = around (space.right - 16.f * pt, space.y (), 15.f * pt);
+      m_dismiss =
+        ChartBox::around (space.right - 16.f * pt, space.y (), 15.f * pt);
       pen.pill (m_dismiss, 4.f * pt, sea);
       for (const int s : { -1, 1 }) {
         const auto x = m_dismiss.x (), y = m_dismiss.y ();
@@ -906,7 +903,8 @@ namespace moppe::game {
     const auto& c = view.clip.v;
     const auto left = c[0] * u::pt, top = c[1] * u::pt;
     const auto right = c[2] * u::pt, bottom = c[3] * u::pt;
-    m_collapse = around (left + 19.f * u::pt, top + 19.f * u::pt, 14.f * u::pt);
+    m_collapse =
+      ChartBox::around (left + 19.f * u::pt, top + 19.f * u::pt, 14.f * u::pt);
     Pen pen { dl };
     pen.corners (m_collapse, true);
     if (draft) {
@@ -961,11 +959,11 @@ namespace moppe::game {
     std::array<ChartBox, 7 + max_names + 1> occupied;
     std::size_t placed = 0;
     const auto occupy = [&] (ChartBox box) { occupied.at (placed++) = box; };
-    occupy (around (player.x, player.y, 13.f * pt));
+    occupy (ChartBox::around (player.x, player.y, 13.f * pt));
     if (m_bearing.width () > points_t {})
       occupy (m_bearing);
     else if (pin)
-      occupy (around (pin->x, pin->y, 12.f * pt));
+      occupy (ChartBox::around (pin->x, pin->y, 12.f * pt));
     const auto turn =
       !m_board && (!draft || !m_expanded) ? turn_badge (g, f) : std::nullopt;
     if (turn) {
@@ -996,16 +994,16 @@ namespace moppe::game {
       x + 3.4f * pt * xn, y + 3.4f * pt * yn, 5.9f * pt, theta, red, tar);
     type.label (
       x - 5.7f * pt * xn, y - 5.7f * pt * yn, "N", 8.6f * pt, paper, 12.f * pt);
-    occupy (around (x, y, 16.f * pt));
+    occupy (ChartBox::around (x, y, 16.f * pt));
 
     if (!m_board) {
       const auto r = f.touch && f.expanded ? 21.f * u::pt : 13.f * pt;
       const auto inset = r + 4.f * pt;
-      const auto corner = around (g.right - inset, g.top + inset, r);
+      const auto corner = ChartBox::around (g.right - inset, g.top + inset, r);
       if (f.expanded) {
         m_maximize = corner;
         pen.corners (corner, false);
-        m_collapse = around (corner.x (), corner.bottom + inset, r);
+        m_collapse = ChartBox::around (corner.x (), corner.bottom + inset, r);
         pen.pill (m_collapse, 5.f * pt, tar, .94f);
         pen.line (m_collapse.x () - 6.f * pt,
                   m_collapse.y (),
@@ -1014,7 +1012,8 @@ namespace moppe::game {
                   2.f * pt,
                   paper);
         if (m_center) {
-          m_follow = around (corner.x (), m_collapse.bottom + inset, r);
+          m_follow =
+            ChartBox::around (corner.x (), m_collapse.bottom + inset, r);
           pen.pill (m_follow, 5.f * pt, tar, .94f);
           pen.arrow (m_follow.x (), m_follow.y (), 6.7f * pt, {}, gold, tar);
           occupy (m_follow);
@@ -1112,10 +1111,7 @@ namespace moppe::game {
         return box.left >= g.left && box.right < g.right &&
                std::ranges::none_of (
                  std::span (occupied).first (placed),
-                 [&] (const auto& b) {
-                   return b.left < box.right && b.right > box.left &&
-                          b.top < box.bottom && b.bottom > box.top;
-                 });
+                 [&] (const auto& b) { return b.overlaps (box); });
       };
       ChartBox label { left ? ax - 4.f * pt : p.x - radius,
                        p.y - 8.f * unit,
@@ -1123,7 +1119,7 @@ namespace moppe::game {
                        p.y + 8.f * unit };
       const auto named = fits (label);
       if (!named) {
-        label = around (p.x, p.y, radius);
+        label = ChartBox::around (p.x, p.y, radius);
         if (!hut || !fits (label))
           continue;
       }

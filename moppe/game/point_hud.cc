@@ -454,9 +454,9 @@ namespace moppe::game {
                           : std::nullopt;
     if ((prompt && (prompt->action || prompt->sauna_use)) || marked) {
       const auto& box = prompt ? prompt->box : marked->box;
-      const auto y = box[3] - 1.f * u::pt;
-      stroke (std::pair { box[0] + 7.f * u::pt, y },
-              std::pair { box[2] - 7.f * u::pt, y },
+      const auto y = box.bottom - 1.f * u::pt;
+      stroke (std::pair { box.left + 7.f * u::pt, y },
+              std::pair { box.right - 7.f * u::pt, y },
               amber,
               1.33f * u::pt,
               .91f * opacity[one]);

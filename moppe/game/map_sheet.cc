@@ -315,7 +315,7 @@ namespace moppe::game {
       lay (x, y, set);
     }
 
-    using Box = std::array<points_t, 4>; // left, top, right, bottom
+    using Box = render::ScreenBounds;
     using Mark = MapSheet::Mark;
 
     // Give permanent names precedence over the fleet. A passing bus
@@ -352,27 +352,18 @@ namespace moppe::game {
 
     // Keep an unbroken rim of paper around every word. Occupancy uses
     // display points including the halo, independent of the scene scale.
-    bool intersects (const Box& a, const Box& b) {
-      return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
-    }
-
-    Box centered_box (points_t x, points_t y, points_t half) {
-      return { x - half, y - half, x + half, y + half };
-    }
-
     struct Lettering {
       Box bounds;
       std::vector<Box> occupied;
 
       bool contains (const Box& box) const {
-        return box[0] >= bounds[0] && box[1] >= bounds[1] &&
-               box[2] <= bounds[2] && box[3] <= bounds[3];
+        return bounds.contains (box);
       }
 
       bool clear (const Box& box) const {
         return contains (box) &&
                std::ranges::none_of (
-                 occupied, [&] (const Box& b) { return intersects (box, b); });
+                 occupied, [&] (const Box& b) { return box.overlaps (b); });
       }
 
       // Try the same eight short offsets in a fixed order on every
@@ -1761,7 +1752,7 @@ namespace moppe::game {
                                                            points_t y) const {
     for (const auto& place : visible) {
       const auto& box = place.box;
-      if (x >= box[0] && y >= box[1] && x <= box[2] && y <= box[3])
+      if (box.contains (x, y))
         return &place;
     }
     return nullptr;
@@ -1904,8 +1895,8 @@ namespace moppe::game {
               scalar_value ((.5f * side - margin * u::pt) / along);
             x = cx + travel * dx;
             y = cy + travel * dy;
-            const auto seat = centered_box (x, y, 13.f * u::pt);
-            if (intersects (seat, fold))
+            const auto seat = Box::around (x, y, 13.f * u::pt);
+            if (seat.overlaps (fold))
               continue;
             sheet.occupied.push_back (seat);
             outside = Bearing { x,
@@ -1930,13 +1921,13 @@ namespace moppe::game {
       for (Feature& f : features) {
         if ((f.priority >= 5) != utility)
           continue;
-        const auto cell = centered_box (f.x, f.y, f.radius);
+        const auto cell = Box::around (f.x, f.y, f.radius);
         if (utility && !sheet.clear (cell))
           continue;
         // A station symbol meeting the frame can read as a graduation.
         // Only a player, pin or active search may straddle the margin.
         if (!utility && f.priority >= 2 &&
-            (!sheet.contains (cell) || intersects (fold, cell)))
+            (!sheet.contains (cell) || fold.overlaps (cell)))
           continue;
         f.visible = true;
         sheet.occupied.push_back (cell);
@@ -1983,10 +1974,10 @@ namespace moppe::game {
         if (!seat)
           continue;
         sheet.occupied.push_back (*seat);
-        const auto y = .5f * ((*seat)[1] + (*seat)[3]) + .32f * size;
+        const auto y = seat->y () + .32f * size;
         if (targets)
           targets->add (mark, *seat);
-        names.push_back ({ (*seat)[0] + room, y, word, type });
+        names.push_back ({ seat->left + room, y, word, type });
       }
     }
     for (const auto& f : std::views::reverse (features))

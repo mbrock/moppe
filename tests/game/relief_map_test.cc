@@ -592,8 +592,8 @@ MOPPE_TEST (visible_place_names_are_real_targets_even_across_a_seam) {
   MOPPE_CHECK (nav.targets.visible.size () == 2);
   name.clear ();
   const auto& box = nav.targets.visible.back ().box;
-  const auto x = box[2] - 4.f * u::pt;
-  const auto y = .5f * (box[1] + box[3]);
+  const auto x = box.right - 4.f * u::pt;
+  const auto y = box.y ();
   const auto click = nav.pick (page.sheet, x, y);
   MOPPE_CHECK (click && click->name == "Sundköpings centralstation");
   MOPPE_CHECK_NEAR (meters_value (x_of (click->at)), 80032.f, .01f);
@@ -904,7 +904,7 @@ MOPPE_TEST (a_fire_beyond_the_chart_rim_selects_the_real_stand) {
       MOPPE_CHECK (nav.targets.visible.size () == 1);
       MOPPE_CHECK (!nav.targets.find (player.x, player.y));
       const auto& box = nav.targets.visible.front ().box;
-      const auto x = .5f * (box[0] + box[2]), y = .5f * (box[1] + box[3]);
+      const auto x = box.x (), y = box.y ();
       MOPPE_CHECK (nav.hit (x, y) == game::Navigator::Hit::ground);
       const auto tap = nav.pick (page.sheet, x, y);
       MOPPE_CHECK (tap && tap->name == "Forest fire");
@@ -942,9 +942,8 @@ MOPPE_TEST (the_sauna_stays_tappable_beside_the_walker_on_a_phone) {
     MOPPE_CHECK (nav.targets.visible.size () == 1);
     MOPPE_CHECK (!nav.targets.find (player.x, player.y));
     const auto& box = nav.targets.visible.front ().box;
-    MOPPE_CHECK (box[3] - box[1] >= 41.f * u::pt);
-    const auto tap =
-      nav.pick (page.sheet, .5f * (box[0] + box[2]), box[1] + 4.f * u::pt);
+    MOPPE_CHECK (box.height () >= 41.f * u::pt);
+    const auto tap = nav.pick (page.sheet, box.x (), box.top + 4.f * u::pt);
     MOPPE_CHECK (tap && tap->name == "Sauna");
     // The displaced badge still selects the real building, even across
     // the seam, not an arbitrary patch of ground in front of it.

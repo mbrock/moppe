@@ -355,16 +355,12 @@ namespace moppe::game {
                        std::span<const ScanTag> nearer,
                        std::span<const HudBox> reserved) {
     auto& box = tag.bounds;
-    const auto overlaps = [] (const HudBox& a, const HudBox& b, points_t gap) {
-      return a[0] < b[2] + gap && b[0] < a[2] + gap && a[1] < b[3] + gap &&
-             b[1] < a[3] + gap;
-    };
     const auto mark = [] (const Hud::Callout& b) -> HudBox {
       const auto r = .46f * b.em;
       return { b.x - r, b.y - r, b.x + r, b.y + r };
     };
     const auto lead = [] (const Hud::Callout& b) -> HudBox {
-      const auto x = b.label[b.left ? 2 : 0];
+      const auto x = b.left ? b.label.right : b.label.left;
       return { std::min (b.x, x),
                std::min (b.y, b.line_y),
                std::max (b.x, x),
@@ -372,15 +368,15 @@ namespace moppe::game {
     };
     const auto dot = mark (box);
     for (const auto& hud : reserved)
-      if (overlaps (hud, dot, 2.f * u::pt))
+      if (hud.overlaps (dot, 2.f * u::pt))
         return false;
     bool can_name = tag.named;
     tag.named = false;
     for (const auto& other : nearer) {
       if (other.bounds.contains (box.x, box.y, other.named) ||
-          (other.named && overlaps (other.bounds.label, dot, 1.f * u::pt)))
+          (other.named && other.bounds.label.overlaps (dot, 1.f * u::pt)))
         return false;
-      if (other.named && overlaps (lead (other.bounds), dot, points_t {}))
+      if (other.named && lead (other.bounds).overlaps (dot))
         can_name = false;
     }
     if (!can_name)
@@ -388,21 +384,20 @@ namespace moppe::game {
 
     const auto fits = [&] (const Hud::Callout& b) {
       constexpr auto edge = 5.f * u::pt;
-      if (b.label[0] < edge || b.label[2] > width - edge || b.label[1] < edge ||
-          b.label[3] > height - edge)
+      if (b.label.left < edge || b.label.right > width - edge ||
+          b.label.top < edge || b.label.bottom > height - edge)
         return false;
       const auto line = lead (b);
       for (const auto& hud : reserved)
-        if (overlaps (b.label, hud, edge) || overlaps (line, hud, points_t {}))
+        if (b.label.overlaps (hud, edge) || line.overlaps (hud))
           return false;
       for (const auto& other : nearer) {
         const auto& a = other.bounds;
-        if (overlaps (b.label, mark (a), edge) ||
-            overlaps (line, mark (a), points_t {}))
+        if (b.label.overlaps (mark (a), edge) || line.overlaps (mark (a)))
           return false;
-        if (other.named && (overlaps (a.label, b.label, .58f * b.em) ||
-                            overlaps (a.label, line, 2.f * u::pt) ||
-                            overlaps (lead (a), b.label, 2.f * u::pt)))
+        if (other.named && (a.label.overlaps (b.label, .58f * b.em) ||
+                            a.label.overlaps (line, 2.f * u::pt) ||
+                            lead (a).overlaps (b.label, 2.f * u::pt)))
           return false;
       }
       return true;
@@ -418,13 +413,11 @@ namespace moppe::game {
                     box.y + 3.2f * box.em }) {
       const auto steep = y != box.line_y && y != opposite;
       auto candidate = box;
-      candidate.label[1] += y - box.line_y;
-      candidate.label[3] += y - box.line_y;
+      candidate.label = candidate.label.translated ({}, y - box.line_y);
       candidate.line_y = y;
       if (steep) {
         const auto shift = (box.left ? .84f : -.84f) * box.em;
-        candidate.label[0] += shift;
-        candidate.label[2] += shift;
+        candidate.label = candidate.label.translated (shift, {});
       }
       for (int side = 0; side < 2; ++side) {
         if (fits (candidate)) {
@@ -433,9 +426,9 @@ namespace moppe::game {
           return true;
         }
         candidate.left = !candidate.left;
-        const auto start = candidate.label[0];
-        candidate.label[0] = 2.f * box.x - candidate.label[2];
-        candidate.label[2] = 2.f * box.x - start;
+        const auto start = candidate.label.left;
+        candidate.label.left = 2.f * box.x - candidate.label.right;
+        candidate.label.right = 2.f * box.x - start;
       }
     }
     return true;

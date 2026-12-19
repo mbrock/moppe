@@ -2517,10 +2517,7 @@ namespace moppe::game {
                        : hud.prompt_hit ();
     if (!hit || hud.hidden ())
       return {};
-    for (int i : { 0, 2 }) {
-      hit->box[i] += inset.left;
-      hit->box[i + 1] += inset.top;
-    }
+    hit->box = hit->box.translated (inset.left, inset.top);
     return hit;
   }
 
@@ -2603,8 +2600,7 @@ namespace moppe::game {
       navigator.frame (guide, map.period ());
     hud.reserve_chart ({});
     if (navigating) {
-      const auto b = navigator.bounds ();
-      hud.reserve_chart (HudBox { b.left, b.top, b.right, b.bottom });
+      hud.reserve_chart (navigator.bounds ());
     } else if (!map.open ())
       navigator.hide ();
 

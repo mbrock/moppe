@@ -610,8 +610,8 @@ MOPPE_TEST (portrait_mushroom_names_stay_inside_the_frame) {
       const auto note = hud.callout (
         x, y, w * u::pt, 768.f * u::pt, "Funnel chanterelle", "", true);
       MOPPE_CHECK (note.x == x && note.y == y);
-      MOPPE_CHECK (note.label[0] > 4.f * u::pt);
-      MOPPE_CHECK (note.label[2] < (w - 4.f) * u::pt);
+      MOPPE_CHECK (note.label.left > 4.f * u::pt);
+      MOPPE_CHECK (note.label.right < (w - 4.f) * u::pt);
       MOPPE_CHECK (note.em >= 13.f * u::pt);
     }
   }
@@ -674,10 +674,10 @@ MOPPE_TEST (portrait_mushroom_prompt_clears_the_basket_and_chart) {
     const auto hit = hud.prompt_hit ();
     MOPPE_CHECK (hit.has_value ());
     const auto box = hit->box;
-    MOPPE_CHECK (box[0] >= hud.chart_bounds (width, height)[2]);
-    MOPPE_CHECK (box[2] <= width && box[3] <= height);
-    MOPPE_CHECK (box[2] < width - 90.f * u::pt ||
-                 box[1] > height - 36.f * u::pt);
+    MOPPE_CHECK (box.left >= hud.chart_bounds (width, height).right);
+    MOPPE_CHECK (box.right <= width && box.bottom <= height);
+    MOPPE_CHECK (box.right < width - 90.f * u::pt ||
+                 box.top > height - 36.f * u::pt);
     hud.reserve_chart (std::nullopt);
   }
 }

@@ -44,7 +44,7 @@
     "Game logic": {
       "share": 98.1,
       "files": 224,
-      "typed": 8891,
+      "typed": 8883,
       "raw_float": 62,
       "raw_vector": 112,
       "escapes": 4173
@@ -58,9 +58,9 @@
       "escapes": 371
     },
     "HUD & map": {
-      "share": 92.2,
+      "share": 92.1,
       "files": 20,
-      "typed": 2022,
+      "typed": 1971,
       "raw_float": 162,
       "raw_vector": 8,
       "escapes": 644
@@ -100,7 +100,7 @@
     "Renderer & render glue": {
       "share": 92.2,
       "files": 113,
-      "typed": 4472,
+      "typed": 4489,
       "raw_float": 254,
       "raw_vector": 125,
       "escapes": 2291
@@ -130,9 +130,9 @@
       "escapes": 838
     },
     "Tests": {
-      "share": 67.8,
+      "share": 67.7,
       "files": 158,
-      "typed": 2490,
+      "typed": 2489,
       "raw_float": 924,
       "raw_vector": 261,
       "escapes": 2492
@@ -140,7 +140,7 @@
     "Vehicles & on-foot body": {
       "share": 91.5,
       "files": 60,
-      "typed": 4255,
+      "typed": 4253,
       "raw_float": 88,
       "raw_vector": 309,
       "escapes": 1607

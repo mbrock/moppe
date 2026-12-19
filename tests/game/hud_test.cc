@@ -310,7 +310,7 @@ MOPPE_TEST (scan_titles_change_sides_before_touching_nearer_names) {
   MOPPE_CHECK (game::place_scan_tag (jeep, w, h, near, {}));
   const auto& b = jeep.bounds;
   MOPPE_CHECK (jeep.named && b.left && b.x == 192 * pt);
-  MOPPE_CHECK (b.label[2] == 179 * pt);
+  MOPPE_CHECK (b.label.right == 179 * pt);
   MOPPE_CHECK (b.contains (160 * pt, 61 * pt, true));
   MOPPE_CHECK (!b.contains (222 * pt, 61 * pt, true));
   MOPPE_CHECK (!game::place_scan_tag (caddy, w, h, near, {}));
@@ -321,8 +321,8 @@ MOPPE_TEST (scanner_protects_the_chart_and_pressable_prompts) {
   const auto w = 480 * pt, h = 270 * pt;
   const game::Hud hud;
   const auto chart = hud.chart_bounds (w, h);
-  MOPPE_CHECK (chart[0] >= points_t {} && chart[1] > 80 * pt);
-  MOPPE_CHECK (chart[2] < 150 * pt && chart[3] < h);
+  MOPPE_CHECK (chart.left >= points_t {} && chart.top > 80 * pt);
+  MOPPE_CHECK (chart.right < 150 * pt && chart.bottom < h);
   const std::array outside {
     chart, game::HudBox { 154 * pt, 195 * pt, 365 * pt, 263 * pt }
   };
@@ -358,8 +358,8 @@ MOPPE_TEST (the_stop_label_clears_a_letter_without_moving_the_stop) {
     const auto note =
       hud.callout (x, y, w, h, "Kärrbacken", "Bus", false, margin);
     MOPPE_CHECK (note.x == x && note.y == y);
-    MOPPE_CHECK (note.label[1] >= margin - .001f * u::pt);
-    MOPPE_CHECK (note.label[3] < h);
+    MOPPE_CHECK (note.label.top >= margin - .001f * u::pt);
+    MOPPE_CHECK (note.label.bottom < h);
     MOPPE_CHECK (note.contains (x, y, true));
     const auto plain = hud.callout (x, y, w, h, "Kärrbacken", "Bus", false);
     MOPPE_CHECK (note.line_y >= plain.line_y);

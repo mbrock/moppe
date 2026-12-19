@@ -1447,8 +1447,7 @@ namespace moppe {
               continue;
             const HudBox p = box (groups[a]), q = box (groups[b]);
             const points_t g = gap (groups[a], groups[b]);
-            if (p[0] < q[2] + g && q[0] < p[2] + g && p[1] < q[3] + g &&
-                q[1] < p[3] + g) {
+            if (p.overlaps (q, g)) {
               groups[a] |= groups[b];
               groups.erase (groups.begin () + static_cast<long> (b));
               joined = true;
@@ -1669,8 +1668,7 @@ namespace moppe {
 
     bool Hud::Callout::contains (points_t px, points_t py, bool named) const {
       return hypot (x - px, y - py) <= std::max (.59f * em, 10.f * u::pt) ||
-             (named && px >= label[0] && px <= label[2] && py >= label[1] &&
-              py <= label[3]);
+             (named && label.contains (px, py));
     }
 
     Hud::Callout Hud::callout (points_t x,
@@ -1736,17 +1734,17 @@ namespace moppe {
       const auto em = points_value (c.em);
       const auto x = points_value (c.x), y = points_value (c.y);
       if (named) {
-        const auto join = points_value (c.label[c.left ? 2 : 0]);
-        const auto end = points_value (c.label[c.left ? 0 : 2]);
+        const auto join = points_value (c.left ? c.label.right : c.label.left);
+        const auto end = points_value (c.left ? c.label.left : c.label.right);
         const auto line = points_value (c.line_y);
         const auto centre = line - .71f * em;
         // A pool of shade stays local to the type, leaving the view
         // open between the caption and the thing it points to.
-        curves.add_glow (points_value (c.label[0]) + .29f * em,
+        curves.add_glow (points_value (c.label.left) + .29f * em,
                          centre,
                          .5f * (join + end),
                          centre,
-                         points_value (c.label[2]) - .29f * em,
+                         points_value (c.label.right) - .29f * em,
                          centre,
                          .56f * em,
                          .56f * em,
@@ -1808,7 +1806,7 @@ namespace moppe {
         caption.size = em;
         caption.alpha = strength;
         tint (caption, bright);
-        const auto start = c.label[0] + .18f * c.em;
+        const auto start = c.label.left + .18f * c.em;
         draw_shaded (text, start, c.line_y - .35f * c.em, title, caption);
         if (!detail.empty ()) {
           caption.size *= .76f;
@@ -1883,7 +1881,7 @@ namespace moppe {
       auto x = .5f * (width - extent);
       if ((m_last_chart_view || m_navigator) && !m_diagnostics &&
           !m_host_offers) {
-        const auto left = chart_bounds (width, height)[2] + 8.f * u::pt;
+        const auto left = chart_bounds (width, height).right + 8.f * u::pt;
         auto right = width - 11.f * u::pt;
         // A walker keeps the basket or the catch where the rider's
         // speedometer was. Leave that corner clear as either fades.
@@ -2648,11 +2646,11 @@ namespace moppe {
         const auto avoid = [&] (const HudBox& box, bool below = false) {
           const auto low = std::min (top, a.y - a.size);
           const auto high = std::max (top + h, a.y + a.size);
-          if (std::min (left, a.x - a.size) < box[2] &&
-              std::max (left + w, a.x + a.size) > box[0] && low < box[3] &&
-              high > box[1]) {
-            const auto shift =
-              below ? box[3] + 6.f * u::pt - low : box[1] - 6.f * u::pt - high;
+          if (std::min (left, a.x - a.size) < box.right &&
+              std::max (left + w, a.x + a.size) > box.left &&
+              low < box.bottom && high > box.top) {
+            const auto shift = below ? box.bottom + 6.f * u::pt - low
+                                     : box.top - 6.f * u::pt - high;
             a.y += shift;
             top += shift;
           }
@@ -2661,7 +2659,7 @@ namespace moppe {
           avoid ({ points_t {}, points_t {}, width, st.caption_top }, true);
         if (st.timetable)
           avoid (*st.timetable,
-                 (*st.timetable)[1] < st.caption_top + h + 2.f * edge + a.size);
+                 st.timetable->top < st.caption_top + h + 2.f * edge + a.size);
         if (charted && !a.in_view)
           avoid (corner, aside);
         if (!st.on_foot || m_gauge_alpha > unseen) {
@@ -2755,11 +2753,10 @@ namespace moppe {
           text, m_shape->arrow, a.x, a.y, a.size, a.angle, a.colour, alpha);
 
         // The block's lines, set flush toward the pointer.
-        const points_t x = a.align == TextAlign::Left ? a.block[0]
-                           : a.align == TextAlign::Right
-                             ? a.block[2]
-                             : 0.5f * (a.block[0] + a.block[2]);
-        points_t y = a.block[1];
+        const points_t x = a.align == TextAlign::Left    ? a.block.left
+                           : a.align == TextAlign::Right ? a.block.right
+                                                         : a.block.x ();
+        points_t y = a.block.top;
         for (const Mark* m : a.names) {
           const bool is_peer = (m->who & Mark::CompanionMask) != 0;
           const auto label = caption (*m);
@@ -3581,7 +3578,7 @@ namespace moppe {
       auto left = 10.f * u::pt;
       auto right = width - left;
       if ((m_last_chart_view || m_navigator) && !m_diagnostics) {
-        left = chart_bounds (width, height)[2] + left;
+        left = chart_bounds (width, height).right + left;
         if (ease (m_gauge_alpha) > unseen || ease (m_basket_alpha) > unseen)
           right -= gauge_margin + 2.f * gauge_radius;
       }
@@ -3594,11 +3591,12 @@ namespace moppe {
         span = right - left;
       }
       const auto& box = m_prompt_hit->box;
-      const auto centre = (box[0] + box[2]) * .5f;
+      const auto centre = box.x ();
       auto x =
         std::clamp (centre - span * .5f, left, std::max (left, right - span));
-      const auto y = box[3] + 30.f * u::pt < height ? box[3] + 20.f * u::pt
-                                                    : box[1] - 11.f * u::pt;
+      const auto y = box.bottom + 30.f * u::pt < height
+                       ? box.bottom + 20.f * u::pt
+                       : box.top - 11.f * u::pt;
       for (const auto& bo : buttons) {
         if (!bo.action || !bo.label)
           continue;

@@ -15,6 +15,7 @@
 #include <moppe/gfx/math.hh>
 #include <moppe/platform/input.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/render/screen.hh>
 #include <moppe/render/text.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -57,7 +58,7 @@ namespace moppe {
     };
 
     // A box on the screen: left, top, right, bottom.
-    using HudBox = std::array<points_t, 4>;
+    using HudBox = render::ScreenBounds;
 
     struct HudState {
       // length(bike().velocity()) * 3.6f, in km/h; ignored while on_foot.
@@ -331,7 +332,7 @@ namespace moppe {
         bool sauna_use = false;
         bool bench_clock = false;
         bool contains (points_t x, points_t y) const {
-          return x >= box[0] && y >= box[1] && x <= box[2] && y <= box[3];
+          return box.contains (x, y);
         }
       };
       void reset_prompt_hit () {

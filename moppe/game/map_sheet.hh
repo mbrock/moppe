@@ -8,6 +8,7 @@
 #include <moppe/gfx/math.hh>
 #include <moppe/platform/wheel.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/render/screen.hh>
 #include <moppe/render/text.hh>
 #include <moppe/render/texture_mips.hh>
 #include <moppe/terrain/torus.hh>
@@ -102,7 +103,7 @@ namespace moppe::game {
     // rectangles that survived decluttering, in the coordinates that
     // were actually drawn. Own the names beyond this frame's marks.
     struct Targets {
-      using Box = std::array<points_t, 4>;
+      using Box = render::ScreenBounds;
       struct Place {
         Box box;
         terrain::torus_plan_position_t at;
