@@ -50,7 +50,6 @@
 namespace moppe::nhal {
   namespace {
     constexpr std::uint32_t frames_in_flight = 3;
-    constexpr std::uint64_t arena_capacity = 16u << 20;
     constexpr std::uint32_t max_bindings = 16;
     constexpr std::uint32_t play_timestamps = 64;
     constexpr std::uint32_t profile_timestamps = 256;
@@ -828,7 +827,7 @@ namespace moppe::nhal {
         vkCmdResetQueryPool (m_cb, frame.queries, 0, m_timestamp_limit);
         m_arena = { static_cast<std::byte*> (frame.arena.mapped),
                     arena_tag,
-                    arena_capacity,
+                    m_arena_capacity,
                     0 };
         if (m_probe_results.is_open ())
           std::memset (allocate (probe_bytes, 256).data, 0, probe_bytes);
@@ -1894,7 +1893,7 @@ namespace moppe::nhal {
           if (m_ray_queries.enabled ()) {
             try {
               frame.arena = make_buffer (
-                arena_capacity,
+                m_arena_capacity,
                 usage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
                   VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
                 Placement::upload);
@@ -1907,7 +1906,7 @@ namespace moppe::nhal {
 #endif
           if (!frame.arena.buffer)
             frame.arena =
-              make_buffer (arena_capacity, usage, Placement::upload);
+              make_buffer (m_arena_capacity, usage, Placement::upload);
           VkQueryPoolCreateInfo queries {
             VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO
           };
@@ -3033,6 +3032,10 @@ namespace moppe::nhal {
       std::uint64_t m_serial = 0;
       std::uint64_t m_submitted = 0;
       std::uint32_t m_slot = 0;
+      // A film cut can put the camera kilometres away from the player.
+      // Leave room for the lift bridge at 1080p without taxing normal play.
+      const std::uint64_t m_arena_capacity =
+        (moppe::environment ("MOPPE_VIDEO") ? 96u : 16u) << 20;
       Arena m_arena;
       VkCommandBuffer m_cb = VK_NULL_HANDLE;
       bool m_computing = false;
