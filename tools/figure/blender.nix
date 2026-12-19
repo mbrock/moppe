@@ -24,6 +24,7 @@ let
           (root + "/moppe/spatial/bundle.hh")
           (root + "/moppe/spatial/large_allocator.hh")
           (root + "/moppe/spatial/bundle_storage.hh")
+          (root + "/moppe/spatial/bundle_storage.cc")
           (root + "/moppe/game/model_bundle.hh")
           (root + "/third_party/nanoarrow")
         ];

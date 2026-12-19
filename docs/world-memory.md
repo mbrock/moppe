@@ -50,7 +50,7 @@ without waiting for macOS memory pressure:
   straight to `mmap`/`munmap` on POSIX (`VirtualAlloc`/`VirtualFree` on
   Windows), so multi-megabyte `spatial::Bundle` columns and scratch buffers
   never sit permanently cached inside `DefaultMallocZone` (`xzone_malloc`).
-* **Zero-copy streaming Arrow I/O** (`moppe/spatial/bundle_storage.hh`):
+* **Zero-copy streaming Arrow I/O** (`moppe/spatial/bundle_storage.hh` and `.cc`):
   `read_bundle_file` maps Arrow IPC streams read-only with `MADV_SEQUENTIAL`,
   decodes column-major directly into `Bundle::unallocated` via zero-copy
   `ArrowArrayView`, supports `column_mask` skipping of unneeded columns, and
