@@ -1,8 +1,7 @@
 // The game on Xbox Series consoles in Developer Mode: SDL3's UWP backend
 // (nixbox's fork) runs the CoreApplication, and the SDL host draws into its
 // CoreWindow through Direct3D 12 (moppe/platform/sdl/device_d3d12.cc).
-// This file is the console's prelude to main.cc's main, compiled for this
-// target as moppe_main:
+// This file is the console's prelude to main.cc's moppe_main:
 //
 //   - everything the game writes to std::cerr goes to LocalState/log.txt;
 //   - environment.txt in the package, then in LocalState, holds NAME=VALUE

@@ -38,6 +38,7 @@ xbox.mkXboxApp {
     inherit root;
     fileset = lib.fileset.unions [
       (root + "/CMakeLists.txt")
+      (root + "/cmake")
       (root + "/moppe")
       (root + "/nxt/src")
       (root + "/atelier/space.hh")

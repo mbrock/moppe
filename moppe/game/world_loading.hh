@@ -38,9 +38,7 @@ namespace moppe::game {
     opacity_t ink {};
   };
 
-  // The finished-world cache directory this package carries, or empty when
-  // it carries none (MOPPE_BUNDLED_WORLD_CACHE names it, relative to the
-  // package's assets).
+  // The finished-world cache selected at launch, or empty for none.
   std::string bundled_world_cache ();
 
   class WorldLoadingState;

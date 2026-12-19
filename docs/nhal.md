@@ -34,15 +34,22 @@ layered halves (`world/` → `core/` → `nhal/`):
 
 Its shaders are authored in Luv's Lisp across `shaders/core/*.lisp` and
 `shaders/world/*.lisp`, assembled by the manifest `shaders/world.lisp`,
-which CMake lowers into `build/nhal-world/` (`moppe_lower_world_shaders`)
+which `luv-shaderc` lowers into `build/nhal-world/` (`cmake/Shaders.cmake`)
 and embeds in each backend's form (`world_shaders_metal.cc`,
 `world_shaders_vulkan.cc`, `world_shaders_webgpu.cc`, by `#embed`;
-`world_shaders_d3d12.cc`, from DXC's headers). The Lisp is also the one list of
-the programs: CMake reads its `define-shader-program` forms across all
-shader modules and generates the stages to lower, the stage code each
-backend embeds, `WorldShaders` (`world_programs.def`), and the reflection
-headers (`world_reflection.hh`), so a new program is written in its Lisp
-module and its pipeline in its pass class, and nothing else names it. The
+`world_shaders_d3d12.cc`, from DXC's headers).
+
+`world.lisp` loads the entire renderer when compiled directly. During a
+build each `modules` row names the batch that owns its programs, the other
+batches that need its definitions, and the files to load. `cmake/manifest.lisp`
+runs inside `luv-shaderc` and records those files in a depfile. A change to
+`dial.lisp`, for example, rebuilds only the HUD batch. Add a new module to
+its batch in `world.lisp`; no CMake edit is needed.
+
+The compiler's program registry supplies `WorldShaders` (`world_programs.def`),
+the material pairs, and a stage manifest. `cmake/Embed.cmake` uses that
+manifest at build time to collect the reflection headers (`world_reflection.hh`)
+and the code each backend embeds. Orogeny uses the same path. The
 layouts the C++ side must match are Lisp tables too: the streamed vertex's
 words (`*streamed-vertex*`, held to `render::Vertex` by `static_assert`s in
 `core/resources.cc`) and the forest classes' detail steps (`*tree-steps*`,
@@ -1026,7 +1033,7 @@ ground beyond the edge of the screen.
 The standard renderer keeps its colour and motion targets. Cinematic
 materials add two guides at the same winning depth. One holds linear
 base colour and metallic fraction in RGBA8. The other holds a signed
-world normal and roughness in RGBA16F. CMake pairs the shader variants
+world normal and roughness in RGBA16F. The manifest pairs the shader variants
 from each material's own definition. Transparent passes leave the
 guides untouched.
 

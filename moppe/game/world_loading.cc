@@ -49,18 +49,9 @@ namespace moppe::game {
 
   }
 
-  // A package may carry a finished world baked on the build host. Which
-  // world it is lives in the cache's own header, so the build names only
-  // where it is; a different recipe is rejected by the header check.
   std::string bundled_world_cache () {
     if (const char* path = environment ("MOPPE_BAKED_WORLD"))
       return path;
-#ifdef MOPPE_BUNDLED_WORLD_CACHE
-    const std::string directory =
-      platform::asset_path (MOPPE_BUNDLED_WORLD_CACHE);
-    if (read_world_cache_identity (directory))
-      return directory;
-#endif
     return {};
   }
 
