@@ -326,6 +326,7 @@ MOPPE_TEST (the_jet_ski_is_ridden_out_from_the_shallows_and_got_off_again) {
   run ({}, 2.0f);
   MOPPE_CHECK (ski.afloat ());
   MOPPE_CHECK (session.mount_within_reach () != game::Machine::jet_ski);
+  MOPPE_CHECK (!game::take_rope (session, game::Machine::jet_ski));
   MOPPE_CHECK_NEAR (ski.mass ().numerical_value_in (u::kg), 205.0f, 1e-3f);
 
   // Waded out beside it, F gets on, and the rider's weight with them.
@@ -334,6 +335,12 @@ MOPPE_TEST (the_jet_ski_is_ridden_out_from_the_shallows_and_got_off_again) {
   run ({}, 0.2f);
   MOPPE_CHECK (session.mount_within_reach () == game::Machine::jet_ski);
   MOPPE_CHECK (!session.haul_within_reach ());
+  // The dial can request a rope even while the ski is floating freely.
+  MOPPE_CHECK (game::take_rope (session, game::Machine::jet_ski));
+  run ({}, 0.2f);
+  MOPPE_CHECK (session.hauling () == game::Machine::jet_ski);
+  run ({ .toggle_mount = true }, 0.1f);
+  MOPPE_CHECK (!session.hauling ());
   run ({ .toggle_mount = true }, 0.1f);
   MOPPE_CHECK (logic.m_doing == game::Doing::driving (game::Machine::jet_ski));
   MOPPE_CHECK_NEAR (ski.mass ().numerical_value_in (u::kg), 285.0f, 1e-3f);

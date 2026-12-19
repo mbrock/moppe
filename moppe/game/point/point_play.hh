@@ -25,6 +25,7 @@ namespace moppe::game {
     // The prop can be clicked before it comes into reach. 'at'
     // names a place to stand beside it, never inside its collider.
     std::optional<Affordance> fixture;
+    bool haul = false;
   };
 
   struct PointPlay {

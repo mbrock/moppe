@@ -1155,6 +1155,15 @@ namespace moppe::game {
     }
     const auto choice = m_interaction.outcome ().value_or (Decision {});
     switch (choice.kind) {
+    case Decision::haul:
+      if (p.target && p.target->item)
+        if (const auto* machine = std::get_if<Machine> (&*p.target->item)) {
+          if (!session ().hauling () && !take_rope (session (), *machine)) {
+            p.target->haul = true;
+            point_route ();
+          }
+        }
+      break;
     case Decision::sauna:
       if (p.target && p.target->item &&
           std::holds_alternative<SaunaOffer> (*p.target->item))
@@ -2173,6 +2182,10 @@ namespace moppe::game {
       }
       using V = Affordance::Verb;
       const auto* vehicle = std::get_if<Machine> (&*action);
+      if (vehicle && p.target->haul && take_rope (s, *vehicle)) {
+        p.path.clear ();
+        return;
+      }
       const auto* cap = std::get_if<Specimen> (&*action);
       const auto* box = std::get_if<NestBox> (&*action);
       const auto* meal = std::get_if<CookingPan> (&*action);
@@ -2190,7 +2203,8 @@ namespace moppe::game {
           p.path.clear ();
           return;
         }
-        if ((vehicle && a.verb == V::take && a.machine == *vehicle) ||
+        if ((vehicle && !p.target->haul && a.verb == V::take &&
+             a.machine == *vehicle) ||
             (cap && a.verb == V::pick && a.object == cap->site) ||
             (box && a.verb == V::take_egg && a.object == box->site) ||
             (a.verb == V::hang_hammock && trees) ||

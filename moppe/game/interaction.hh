@@ -100,6 +100,7 @@ namespace moppe::game {
     enum Kind {
       cancel,
       use,
+      haul,
       walk,
       scan,
       equipment,

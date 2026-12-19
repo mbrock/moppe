@@ -236,6 +236,22 @@ namespace moppe {
           return shared::outline (shared::Icon::inspect);
         case WheelAction::approach:
           return shared::outline (shared::Icon::approach);
+        case WheelAction::haul: {
+          Pen rope ({ -1, 1.5f });
+          rope.bend ({ -14, 14 }, { -14, 0 });
+          rope.bend ({ -14, -14 }, { -1, -1.5f });
+          rope.line ({ 6, -1.5f });
+          rope.line ({ 6, -6 });
+          rope.line ({ 14, 0 });
+          rope.line ({ 6, 6 });
+          rope.line ({ 6, 1.5f });
+          outlines.push_back (rope.close ());
+          Pen loop ({ -4, 0 });
+          loop.bend ({ -11, -7 }, { -11, 0 });
+          loop.bend ({ -11, 7 }, { -4, 0 });
+          outlines.push_back (loop.close ());
+          break;
+        }
         case WheelAction::controls:
           return shared::outline (shared::Icon::controls);
         case WheelAction::back:

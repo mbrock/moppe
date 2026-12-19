@@ -109,7 +109,7 @@ MOPPE_TEST (one_compass_for_projected_clicks_and_stick_directions) {
   const auto offer = play.current ();
   ActionWheel wheel;
   wheel.offer (offer);
-  MOPPE_CHECK (wheel.count () == 4);
+  MOPPE_CHECK (wheel.count () == 5);
   MOPPE_CHECK (wheel.selected ().machine == Machine::bike);
   for (int step = 0; step < 15; ++step) {
     for (bool portrait : { true, false }) {
@@ -118,7 +118,7 @@ MOPPE_TEST (one_compass_for_projected_clicks_and_stick_directions) {
       MOPPE_CHECK (!wheel.point (pose, pose.x, pose.y, true));
       for (int i = 0; i < wheel.count (); ++i) {
         const auto angle = wheel.angle (i);
-        for (auto off : { -.72f, 0.f, .72f }) {
+        for (auto off : { -.58f, 0.f, .58f }) {
           const auto [x, y] =
             pose.project (angle + off * u::rad, .65f * pose.radius);
           MOPPE_CHECK (wheel.point (pose, x, y, true));
@@ -140,6 +140,13 @@ MOPPE_TEST (one_compass_for_projected_clicks_and_stick_directions) {
   MOPPE_CHECK (play.current () != offer);
   MOPPE_CHECK (play.answer (play.current (), 2));
   MOPPE_CHECK (play.outcome ()->kind == Decision::walk);
+
+  play.show (Machine::jet_ski);
+  wheel.offer (play.current ());
+  wheel.advance (3);
+  MOPPE_CHECK (wheel.selected ().kind == WheelAction::haul);
+  MOPPE_CHECK (play.answer (play.current (), wheel.index ()));
+  MOPPE_CHECK (play.outcome ()->kind == Decision::haul);
 }
 
 MOPPE_TEST (a_fixture_leaves_the_player_and_pointer_in_view) {

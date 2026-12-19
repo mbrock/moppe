@@ -630,6 +630,7 @@ namespace moppe::game {
         back,
         inspect,
         use,
+        haul,
         fill,
         walk,
         open_camp,
@@ -698,6 +699,9 @@ namespace moppe::game {
             add (fill, "Fill canteen", WheelAction::canteen);
           add (inspect, "Inspect", WheelAction::inspect);
           add (walk, bank ? "Walk to bank" : "Walk", WheelAction::approach);
+          if (std::holds_alternative<Machine> (subject))
+            add (
+              haul, WheelAction (WheelAction::haul).name (), WheelAction::haul);
           break;
         case notes:
           sheet = field_notes (subject);
@@ -705,6 +709,8 @@ namespace moppe::game {
             add (use, primary_word (*primary, subject));
           if (water && water->fill)
             add (fill, "Fill canteen");
+          if (std::holds_alternative<Machine> (subject))
+            add (haul, WheelAction (WheelAction::haul).name ());
           add (walk, "Walk over");
           break;
         case footpath:
@@ -919,6 +925,9 @@ namespace moppe::game {
           break;
         case fill:
           decision = Decision { Decision::fill };
+          break;
+        case haul:
+          decision = Decision { Decision::haul };
           break;
         case use:
           if (tree) {

@@ -195,11 +195,23 @@ namespace moppe::game {
     session_detail::finish_parachute (session);
   }
 
-  // Takes up a rope tied to the nearer end of a stuck machine, as long
-  // as it reaches from there to the walker's feet.
-  void take_rope (GameSession& session, Machine machine) {
+  // An explicit choice targets this machine even if another is nearer.
+  // Only the mount key needs the automatic stuck diagnosis.
+  bool take_rope (GameSession& session, Machine machine) {
+    const auto& logic = session.logic ();
+    if (logic.m_doing != Doing::on_foot () || logic.m_haul.active ||
+        logic.m_fire_hose || logic.m_on_moon ||
+        (logic.m_jeep_in_pickup && machine == Machine::jeep) ||
+        (logic.m_sling.hooked && logic.m_sling.load == machine))
+      return false;
     const MachineBody body = session.machine_body (machine);
     const position_t feet = session.walker ().position ();
+    const auto& kind = machine_kind (machine);
+    if (length (position_value (feet) -
+                position_value (body.point (kind.reach_from))) *
+          u::m >=
+        kind.reach)
+      return false;
     const bool front =
       dot (position_value (feet) - position_value (body.position),
            direction_value (body.forward)) >= 0.0f;
@@ -213,6 +225,7 @@ namespace moppe::game {
     Vec3& level = out.numerical_value_ref_in (si::metre);
     level[1] = 0.0f;
     haul.rope = std::clamp (length (level), 1.0f, 1.8f) * u::m;
+    return true;
   }
 
   void let_go_rope (GameSession& session) {

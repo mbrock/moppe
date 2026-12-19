@@ -299,7 +299,7 @@ namespace moppe::game {
   void deploy_parachute (GameSession& session,
                          const map::SurfaceGeometry& terrain);
   void cut_parachute (GameSession& session);
-  void take_rope (GameSession& session, Machine machine);
+  bool take_rope (GameSession& session, Machine machine);
   void let_go_rope (GameSession& session);
   void take_fire_hose (GameSession& session);
   void drop_fire_hose (GameSession& session);

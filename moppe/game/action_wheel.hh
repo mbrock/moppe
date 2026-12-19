@@ -35,6 +35,7 @@ namespace moppe::game {
       egg,
       inspect,
       approach,
+      haul,
       hammock,
       cast_line,
       canteen,

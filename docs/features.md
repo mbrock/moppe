@@ -187,8 +187,10 @@ build, test, and change the code; read this when working on a feature.
   in the centre. Arrows or the D-pad select by direction. On a wheel with
   more than four actions, press again to move one step farther around
   the rim. Choose the top icon to walk over and act, the glasses for field
-  notes or the footprints to walk there
-  without acting. A poisonous mushroom only offers inspection and a
+  notes or the footprints to walk there without acting. On foot, click
+  any vehicle and choose **Drag on rope** (loop and arrow) to walk up
+  and pull it, even if it still floats. Press `F` to let go.
+  A poisonous mushroom only offers inspection and a
   walk. Right-click backs out. WASD takes over on the move.
   Click the hiker or press `I` on foot to open the pack. Check the
   basket, creel, canteen and gear, scan or choose an action at hand.
@@ -1426,7 +1428,10 @@ build, test, and change the code; read this when working on a feature.
   bars, and a 650 cc two-stroke twin (37 kW) turning a jet pump. It
   lies afloat beside the boat: at the landing, alongside the jetty's
   other side (`park_jet_ski` in game_machines.cc; the log line `moppe: jet ski
-  afloat` says where). On foot, `F` beside it gets on and `F` gets off
+  afloat` says where). Major rivers clear submerged sills under their
+  final water level, including the approach to a lake or the sea. Stay
+  in the channel: exposed bars and banks can still beach the ski.
+  On foot, `F` beside it gets on and `F` gets off
   over whichever side has the shallowest water; `W` opens the
   throttle, `S` drops the reverse bucket, and `A`/`D` swing the
   nozzle. It is the boat's kind of body (one Box3D hull over its own

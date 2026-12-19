@@ -893,6 +893,7 @@ namespace moppe {
       case WheelAction::egg:
       case WheelAction::inspect:
       case WheelAction::approach:
+      case WheelAction::haul:
       case WheelAction::pack:
       case WheelAction::hammock:
       case WheelAction::cast_line:
