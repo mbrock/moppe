@@ -124,8 +124,12 @@ compiles all 32 kernels with `:math-mode :precise`:
 graph ties deterministically and compacting lists in workgroup shared memory
 without wave/subgroup intrinsics. The original port matched the handwritten
 `fastflow.metal` solver bit for bit with FP contraction disabled. GPU v3
-changes lake deposition and hillslope creep. `tests/terrain/local_evolution_test.cc`
-pins the new 129² Fast and 1024² Multigrid hashes.
+changes lake deposition and hillslope creep. On both v2 and v3, Chapel’s
+RX 6600 XT and CI’s software Vulkan driver (lavapipe) each repeat exactly
+but produce different bits from one another. `NoContraction` alone does
+not guarantee identical arithmetic across devices. The local evolution
+test repeats both solves and pins the 129² Fast and 1024² Multigrid hashes
+as a pair for each observed result. Use CPU bakes for shared land.
 
 The GPU tests compare two seeded landscapes with the CPU at the same extent,
 resolution and geological age. They compare elevation quantiles and local

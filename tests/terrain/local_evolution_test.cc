@@ -233,8 +233,11 @@ MOPPE_TEST (gpu_evolution_is_bit_deterministic) {
   };
   // Bump the GPU cache suffix in world_loading.cc whenever an intentional
   // shader change updates these.
-  constexpr std::uint64_t expected_fast = 0x437e2a5a87a7508bULL;
-  constexpr std::uint64_t expected_multigrid = 0xf984a8668d5e7268ULL;
+  // These Vulkan devices also differed on v2. Pin whole pairs so a
+  // change in only one solver cannot switch to the other baseline.
+  using Hashes = std::array<std::uint64_t, 2>;
+  constexpr Hashes lavapipe { 0x63f77948de7a0513ULL, 0x32533cb7c9ae1099ULL };
+  constexpr Hashes radeon { 0x437e2a5a87a7508bULL, 0xf984a8668d5e7268ULL };
   const std::uint64_t a =
     run_hash (129, TerrainGenerationProfile::Fast, EvolutionBackend::Gpu);
   const std::uint64_t b =
@@ -248,8 +251,10 @@ MOPPE_TEST (gpu_evolution_is_bit_deterministic) {
               << mg << std::dec << "\n";
   }
   MOPPE_CHECK (a == b);
-  MOPPE_CHECK (a == expected_fast);
-  MOPPE_CHECK (mg == expected_multigrid);
+  MOPPE_CHECK (mg == run_hash (1024, TerrainGenerationProfile::Fast,
+                               EvolutionBackend::GpuMultigrid));
+  const Hashes actual { a, mg };
+  MOPPE_CHECK (actual == lavapipe || actual == radeon);
 }
 
 MOPPE_TEST (gpu_macro_glaciation_conserves_volume_and_is_deterministic) {
