@@ -1,5 +1,6 @@
 #pragma once
 
+#include <moppe/game/site_frame.hh>
 #include <moppe/game/camp_state.hh>
 #include <moppe/game/irrigation.hh>
 #include <moppe/game/sauna.hh>
@@ -17,7 +18,6 @@ namespace moppe::game {
   class Affordances;
   class GameSession;
   struct Surroundings;
-  struct RigaFrame;
   struct RigaSites;
   struct FukusimaSite;
   struct KalnaSite;

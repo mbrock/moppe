@@ -1,5 +1,6 @@
 #pragma once
 
+#include <moppe/game/site_frame.hh>
 #include <moppe/gfx/math.hh>
 
 #include <array>
@@ -16,7 +17,6 @@ namespace moppe::game {
   struct AvatarSkeleton;
   struct FrameCameraReading;
   struct KalnaSite;
-  struct RigaFrame;
   struct Soundscape;
   struct Sound;
 

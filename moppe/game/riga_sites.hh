@@ -1,7 +1,6 @@
 #pragma once
 
-#include <moppe/gfx/math.hh>
-#include <moppe/terrain/domain.hh>
+#include <moppe/game/site_frame.hh>
 
 #include <array>
 #include <cstdint>
@@ -18,17 +17,6 @@ namespace moppe::game {
   struct PlaceGround;
   struct PlacesPlan;
   struct WorldGround;
-
-  // The origin of an individual mesh, with the original heading baked
-  // into its vertices. +Z looks towards the water or out of the gate.
-  struct RigaFrame {
-    position_t at {};
-    direction_t forward = unit_direction (Vec3 (0, 0, 1));
-
-    direction_t across () const;
-    position_t world (displacement_t local) const;
-    displacement_t local (position_t p, plan_extent_t period) const;
-  };
 
   // Common survey fittings. Each +Z points out towards the operator. World
   // anchors let the two hosts use the same controls on different terrain.

@@ -790,6 +790,7 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/sauna_peers.cc
   moppe/game/sauna_stove.cc
   moppe/game/riga_sites.cc
+  moppe/game/site_frame.cc
   moppe/game/riga_walk.cc
   moppe/game/riga_landscape.cc
   moppe/game/riga_play.cc
