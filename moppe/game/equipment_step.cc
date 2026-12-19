@@ -34,9 +34,8 @@ namespace moppe::game {
 
     meters_t horizontal_dot (const displacement_t& delta,
                              const direction_t& way) {
-      const Vec3& d = displacement_value (delta);
-      const Vec3& w = direction_value (way);
-      return (d[0] * w[0] + d[2] * w[2]) * u::m;
+      const auto& w = direction_value (way);
+      return x_of (delta) * w[0] + z_of (delta) * w[2];
     }
 
     direction_t horizontal_direction (const direction_t& way) {
@@ -94,11 +93,14 @@ namespace moppe::game {
         drop_fire_hose (session);
 
       const CarPose truck_pose = poses (session.fleet ()).fire_truck;
-      const position_t reel_pos = fire_truck_hose_reel_position (truck_pose);
       WaterSource water_source;
 
       if (state.m_fire_hose) {
         const position_t subject = session.subject_position ();
+        const auto reel_pos =
+          terrain::nearest_image (fire_truck_hose_reel_position (truck_pose),
+                                  subject,
+                                  ground.period ());
         const displacement_t from_reel =
           quantity_cast<isq::displacement> (subject - reel_pos);
         const meters_t hose_dist = from_reel.magnitude ();
@@ -122,32 +124,21 @@ namespace moppe::game {
               u::rad,
             -0.45f * u::rad,
             0.92f * u::rad);
-          Vec3 aim_vec =
+          auto aim_vec =
             direction_value (flat_heading) * libm::cos (aim_pitch) +
             Vec3 (0.0f, libm::sin (aim_pitch), 0.0f);
-          if (hose_demo && !systems.wildfire.trees ().empty ()) {
-            const BurningTree* picked = &systems.wildfire.trees ().front ();
-            for (const BurningTree& bt : systems.wildfire.trees ()) {
-              const displacement_t d =
-                quantity_cast<isq::displacement> (bt.root - subject);
-              if (d.magnitude () >= 10.0f * u::m) {
-                picked = &bt;
-                break;
-              }
+          if (hose_demo) {
+            if (const auto target = systems.wildfire.sight (
+                  subject, flat_heading, ground.period (), .35f * one)) {
+              const displacement_t to_fire = *target - subject;
+              const meters_t distance =
+                libm::hypot (x_of (to_fire), z_of (to_fire));
+              const seconds_t flight = distance / (26.f * (u::m / u::s));
+              const meters_t drop = .5f * standard_gravity * flight * flight;
+              const auto aimed =
+                to_fire + displacement ({}, drop + 2.05f * u::m, {});
+              aim_vec = displacement_value (aimed);
             }
-            const position_t target = position (position_value (picked->root) +
-                                                Vec3 (0.0f, 3.2f, 0.0f));
-            const displacement_t to_fire =
-              quantity_cast<isq::displacement> (target - subject);
-            const meters_t horiz = std::max (
-              3.0f * u::m, libm::hypot (x_of (to_fire), z_of (to_fire)));
-            const seconds_t flight = horiz / (26.0f * (u::m / u::s));
-            const meters_t drop = 0.5f * standard_gravity * flight * flight;
-            const displacement_t raw_to =
-              to_fire +
-              displacement (0.0f * u::m, drop - 1.15f * u::m, 0.0f * u::m);
-            if (length2 (displacement_value (raw_to)) > 1e-4f)
-              aim_vec = normalized (displacement_value (raw_to));
           }
           const direction_t aim = unit_direction (
             length2 (aim_vec) > 1e-5f ? normalized (aim_vec)
@@ -205,68 +196,24 @@ namespace moppe::game {
         // A dragged point camera rotates the orbit instead of look_yaw.
         // On a slow approach, correct the arc for a burning trunk in the
         // player's sightline. Water still has to clear the bank and hit.
-        if (session.orbit && !truck_demo && truck_equip.spraying) {
-          const auto& truck = session.fire_truck ();
-          target_yaw = -yaw_between (truck.forward (), *session.orbit);
-          const auto tip = fire_truck_nozzle_pose (truck_pose, truck_equip);
-          magnitude_t best = .94f * one;
-          for (const auto& tree : systems.wildfire.trees ()) {
-            if (tree.intensity <= .02f * proportion[one] ||
-                session.subject_speed_kmh () > 8.f * u::km / u::h)
-              continue;
-            const auto root = terrain::nearest_image (
-              tree.root, truck.position (), ground.period ());
-            const auto line = root - truck.position ();
-            const auto range = libm::hypot (x_of (line), z_of (line));
-            if (range < 3.f * u::m || range > 50.f * u::m)
-              continue;
-            const auto flat = at_height (plan (root), y_of (truck.position ()));
-            const auto alignment =
-              dot (direction_value (*session.orbit),
-                   direction_value (direction_of (flat - truck.position ()))) *
-              one;
-            if (alignment <= best)
-              continue;
-            best = alignment;
-            const seconds_t flight = range / (32.f * (u::m / u::s));
-            const auto lift =
-              2.5f * u::m + .5f * standard_gravity * flight * flight;
-            const auto to =
-              quantity_cast<isq::displacement> (root - tip.origin) +
-              displacement (meters_t {}, lift, meters_t {});
-            const auto project = [&] (direction_t axis) {
-              return dot (displacement_value (to), direction_value (axis)) *
-                     u::m;
-            };
-            const auto forward = project (truck.forward ());
-            const auto side = project (truck.left ());
-            target_yaw = -libm::atan2 (side, forward);
-            target_pitch =
-              radians_value (libm::atan2 (project (truck.up ()),
-                                          libm::hypot (side, forward))) *
-              inclination[u::rad];
-          }
-        }
-        if (truck_demo) {
-          target_yaw = 0.0f * u::rad;
-          target_pitch = 0.16f * inclination[u::rad];
-          if (!systems.wildfire.trees ().empty ()) {
-            const mov::Car& truck = session.fire_truck ();
-            const displacement_t to = quantity_cast<isq::displacement> (
-              systems.wildfire.trees ().front ().root - truck.position ());
-            const direction_t fwd = truck.forward ();
-            const direction_t left = truck.left ();
-            const meters_t along_f = horizontal_dot (to, fwd);
-            const meters_t along_l = horizontal_dot (to, left);
-            const meters_t horiz =
-              std::max (4.0f * u::m, libm::hypot (along_f, along_l));
-            const meters_t dy = y_of (to) - 0.15f * u::m;
-            const seconds_t flight = horiz / (33.0f * (u::m / u::s));
-            const meters_t drop = 0.5f * standard_gravity * flight * flight;
-            target_yaw =
-              -libm::atan2 (along_l, std::max (1.0f * u::m, along_f));
-            target_pitch = radians_value (libm::atan2 (dy + drop, horiz)) *
-                           inclination[u::rad];
+        if (truck_demo || (session.orbit && truck_equip.spraying)) {
+          const auto look = truck_demo ? truck_pose.forward : *session.orbit;
+          target_yaw =
+            truck_demo ? radians_t {} : -yaw_between (truck_pose.forward, look);
+          if (truck_demo)
+            target_pitch = .16f * inclination[u::rad];
+          if (truck_demo ||
+              session.subject_speed_kmh () <= 8.f * u::km / u::h) {
+            if (const auto hit =
+                  WaterCannon::sight (truck_pose,
+                                      truck_equip,
+                                      systems.wildfire,
+                                      ground.period (),
+                                      look,
+                                      (truck_demo ? .55f : .94f) * one)) {
+              target_yaw = hit->yaw;
+              target_pitch = hit->pitch;
+            }
           }
         }
         WaterCannon::aim (truck_equip, target_yaw, target_pitch, dt);

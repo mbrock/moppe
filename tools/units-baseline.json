@@ -42,12 +42,12 @@
       "escapes": 98
     },
     "Game logic": {
-      "share": 98.3,
+      "share": 98.4,
       "files": 231,
-      "typed": 8625,
+      "typed": 8610,
       "raw_float": 52,
-      "raw_vector": 93,
-      "escapes": 3981
+      "raw_vector": 90,
+      "escapes": 3954
     },
     "Garden planner": {
       "share": 56.0,
@@ -108,10 +108,10 @@
     "Rivers, water & sediment": {
       "share": 99.0,
       "files": 24,
-      "typed": 1372,
+      "typed": 1383,
       "raw_float": 11,
       "raw_vector": 3,
-      "escapes": 299
+      "escapes": 304
     },
     "Roads & trails": {
       "share": 94.9,
@@ -132,7 +132,7 @@
     "Tests": {
       "share": 67.9,
       "files": 161,
-      "typed": 2507,
+      "typed": 2512,
       "raw_float": 924,
       "raw_vector": 261,
       "escapes": 2508
@@ -143,7 +143,7 @@
       "typed": 4228,
       "raw_float": 88,
       "raw_vector": 300,
-      "escapes": 1516
+      "escapes": 1515
     }
   }
 }

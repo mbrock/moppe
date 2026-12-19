@@ -2,6 +2,7 @@
 
 #include <moppe/environment.hh>
 #include <moppe/game/demo_pilot.hh>
+#include <moppe/spatial/geometry.hh>
 
 #include <cmath>
 #include <cstdlib>
@@ -11,10 +12,9 @@
 namespace moppe::game {
   namespace {
     direction_t safe_right_of (const direction_t& heading) {
-      const displacement_t raw =
-        displacement (cross (direction_value (heading), Vec3 (0, 1, 0)));
-      return dot (raw, raw) > 1e-6f * u::m2 ? direction_of (raw)
-                                            : unit_direction (Vec3 (1, 0, 0));
+      const direction_t level =
+        spatial::level_dir (heading, unit_direction (Vec3 (0, 0, -1)));
+      return -spatial::left_of (level);
     }
 
     // Steer to the side the nearest contact pushes. The snowmobile
@@ -45,6 +45,11 @@ namespace moppe::game {
   DemoOptions
   DemoOptions::parse (std::string_view name, const char* road, bool remote) {
     DemoOptions options { .name = std::string (name), .remote = remote };
+    // A pump run needs a clear reach in front of the cab or behind
+    // the reel. Explicit marks and "off" still take precedence.
+    if (!road &&
+        (name == "fire_truck" || name == "fire_hose" || name == "pogo_hose"))
+      options.automatic_road = true;
     if (road && *road) {
       if (std::string_view (road) == "auto") {
         options.automatic_road = true;

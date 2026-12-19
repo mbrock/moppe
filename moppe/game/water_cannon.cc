@@ -1,6 +1,7 @@
 #include <moppe/game/water_cannon.hh>
 
 #include <moppe/game/fire_truck.hh>
+#include <moppe/game/frame_view.hh>
 #include <moppe/game/random.hh>
 #include <moppe/game/vehicle_equip.hh>
 #include <moppe/game/wildfire.hh>
@@ -41,6 +42,37 @@ namespace moppe::game {
              .carrier_velocity = carrier,
              .muzzle_speed = WaterCannon::hose_muzzle_speed,
              .stream_scale = .72f * scale_factor[one] };
+  }
+
+  std::optional<WaterCannon::Aim>
+  WaterCannon::sight (const CarPose& truck,
+                      const FireTruckEquip& equip,
+                      const WildfireSystem& fire,
+                      plan_extent_t period,
+                      direction_t look,
+                      magnitude_t minimum_alignment) {
+    auto target = fire.sight (truck.position, look, period, minimum_alignment);
+    if (!target)
+      return std::nullopt;
+    const auto delta = *target - truck.position;
+    const auto distance = libm::hypot (x_of (delta), z_of (delta));
+    // Air drag slows a 38 m/s packet on its way to the tree.
+    const seconds_t flight = distance / (32.f * (u::m / u::s));
+    const auto lift = 2.5f * u::m + .5f * standard_gravity * flight * flight;
+    const auto tip = fire_truck_nozzle_pose (truck, equip);
+    const auto to =
+      displacement_t (*target - tip.origin) + displacement ({}, lift, {});
+    const auto project = [&] (direction_t axis) {
+      return dot (displacement_value (to), direction_value (axis)) * u::m;
+    };
+    const auto left = unit_direction (
+      cross (direction_value (truck.up), direction_value (truck.forward)));
+    const auto forward = project (truck.forward);
+    const auto side = project (left);
+    return Aim { -libm::atan2 (side, forward),
+                 radians_value (libm::atan2 (project (truck.up),
+                                             libm::hypot (side, forward))) *
+                   inclination[u::rad] };
   }
 
   void WaterCannon::aim (FireTruckEquip& equip,

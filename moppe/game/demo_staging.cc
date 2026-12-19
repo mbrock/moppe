@@ -2,59 +2,93 @@
 #include <moppe/game/demo_staging.hh>
 #include <moppe/game/sling.hh>
 #include <moppe/game/staging_lane.hh>
+#include <moppe/game/water_cannon.hh>
 #include <moppe/game/way_back.hh>
+#include <moppe/spatial/geometry.hh>
+#include <moppe/terrain/torus.hh>
 
 #include <algorithm>
 
 namespace moppe::game {
   namespace {
+    using spatial::moved;
+
+    // Pick the vehicle's position before placing anything attached to
+    // it. The hose pays out behind the reel, facing back along the road.
+    void stage_on_road (const DemoStage& stage,
+                        const DemoOptions& options,
+                        bool rear = false) {
+      auto& session = stage.session;
+      const auto& ground = stage.ground;
+      const auto& world = ground.generated;
+      if (options.automatic_road) {
+        const auto place = [&] (meters_t length) {
+          const auto lane =
+            staging_lane (world.roads (),
+                          world.road_surface (),
+                          ground.period (),
+                          plan (stage.spawn_position),
+                          { .length = length, .half_width = 1.4f * u::m });
+          if (!lane)
+            return false;
+          const auto heading =
+            unit_direction (lift (plan_value (lane->heading)));
+          set_down (
+            session,
+            { .machine = ground.on_ground (rear ? lane->end : lane->start),
+              .heading = heading });
+          return true;
+        };
+        if (options.name == "fire_truck" || rear) {
+          if (!place (52.f * u::m) && !place (36.f * u::m)) {
+            const auto open = ground.open_near (
+              plan (stage.spawn_position), 7.f * u::m, 1.f * u::m, 85.f * u::m);
+            if (ground.open (open, 7.f * u::m, 1.f * u::m))
+              set_down (session,
+                        { .machine = ground.on_ground (open),
+                          .heading = spatial::level_dir (
+                            session.fire_truck ().forward ()) });
+          }
+        } else {
+          for (auto distance : { 192.f * u::m, 84.f * u::m, 36.f * u::m })
+            if (place (distance))
+              break;
+        }
+      } else if (const auto mark = options.road_mark;
+                 mark && stage.road && stage.road->length () > meters_t {}) {
+        const auto at = fmod (*mark, stage.road->length ());
+        set_down (session,
+                  { .machine = stage.road->point (at),
+                    .heading = stage.road->direction (at) });
+      } else {
+        return;
+      }
+      session.settle_camera (ground.surface ());
+    }
+
     void stage_fire_truck (const DemoStage& stage) {
-      // Stage a dramatic live firefighting scene right ahead of the truck.
-      GameSession& session = stage.session;
-      GameLogicState& logic = session.logic ();
-      const mov::Car& truck = session.fire_truck ();
-      const position_t ahead =
-        truck.position () + quantity_cast<isq::position_vector> (
-                              along (truck.forward (), 28.0f * u::m));
+      auto& session = stage.session;
+      const auto truck = poses (session.fleet ()).fire_truck;
+      const auto ahead = moved (truck.position, truck.forward, 26.f * u::m);
+      const auto verge =
+        moved (ahead, spatial::left_of (truck.forward), 8.f * u::m);
       stage.wildfire.clear ();
       stage.wildfire.ignite_near (
-        stage.ground, stage.trunks, ahead, 24.0f * u::m, 6);
-      FireTruckEquip& ft = logic.m_equip.fire_truck;
+        stage.ground, stage.trunks, verge, 10.f * u::m, 6);
+      auto& ft = session.logic ().m_equip.fire_truck;
       ft.lights_on = true;
       ft.spraying = true;
-      ft.cannon_yaw = 0.0f * u::rad;
-      ft.cannon_pitch = 0.16f * inclination[u::rad];
-      if (!stage.wildfire.trees ().empty ()) {
-        const displacement_t to = quantity_cast<isq::displacement> (
-          stage.wildfire.trees ().front ().root - truck.position ());
-        const direction_t fwd = truck.forward ();
-        const direction_t left = truck.left ();
-        const meters_t along_f =
-          (static_cast<float> (displacement_value (to)[0]) *
-             static_cast<float> (direction_value (fwd)[0]) +
-           static_cast<float> (displacement_value (to)[2]) *
-             static_cast<float> (direction_value (fwd)[2])) *
-          u::m;
-        const meters_t along_l =
-          (static_cast<float> (displacement_value (to)[0]) *
-             static_cast<float> (direction_value (left)[0]) +
-           static_cast<float> (displacement_value (to)[2]) *
-             static_cast<float> (direction_value (left)[2])) *
-          u::m;
-        const meters_t horiz =
-          std::max (4.0f * u::m, libm::hypot (along_f, along_l));
-        const meters_t dy =
-          (static_cast<float> (displacement_value (to)[1]) + 2.8f - 2.95f) *
-          u::m;
-        const seconds_t flight = horiz / (33.0f * (u::m / u::s));
-        const meters_t drop =
-          0.5f * 9.81f * seconds_value (flight) * seconds_value (flight) * u::m;
-        ft.cannon_yaw = -libm::atan2 (along_l, std::max (1.0f * u::m, along_f));
-        ft.cannon_pitch =
-          radians_value (libm::atan2 (dy + drop, horiz)) * inclination[u::rad];
+      if (const auto hit = WaterCannon::sight (truck,
+                                               ft,
+                                               stage.wildfire,
+                                               stage.ground.period (),
+                                               truck.forward,
+                                               .55f * one)) {
+        ft.cannon_yaw = hit->yaw;
+        ft.cannon_pitch = hit->pitch;
       }
-      session.set_mode (Doing::driving (Machine::fire_truck));
-      logic.m_cam_mode = CAM_CHASE;
+      session.logic ().m_cam_mode = CAM_CHASE;
+      session.settle_camera (stage.ground.surface ());
     }
 
     void stage_fire_hose (const DemoStage& stage, bool on_pogo) {
@@ -64,26 +98,19 @@ namespace moppe::game {
       const position_t reel = session.fire_hose_reel ();
       const direction_t back = -truck.forward ();
       const direction_t left = truck.left ();
-      const position_t stand_raw =
-        reel + quantity_cast<isq::position_vector> (along (back, 7.5f * u::m) +
-                                                    along (left, 3.0f * u::m));
-      const plan_position_t stand_plan = plan (stand_raw);
-      const position_t stand = terrain::at_elevation (
-        stand_plan, stage.ground.elevation (stand_plan) + 0.08f * u::m);
-      const position_t fire_spot =
-        stand + quantity_cast<isq::position_vector> (
-                  along (back, 16.0f * u::m) + along (left, 4.0f * u::m));
+      const auto stand_raw =
+        moved (reel, along (back, 8.f * u::m) + along (left, 1.7f * u::m));
+      const auto stand = stage.ground.on_ground (plan (stand_raw), .08f * u::m);
+      const auto fire_spot =
+        moved (stand, along (back, 16.f * u::m) + along (left, 4.f * u::m));
       stage.wildfire.clear ();
       stage.wildfire.ignite_near (
-        stage.ground, stage.trunks, fire_spot, 28.0f * u::m, 6);
+        stage.ground, stage.trunks, fire_spot, 9.0f * u::m, 6);
       direction_t face = back;
       if (!stage.wildfire.trees ().empty ()) {
-        const displacement_t to = quantity_cast<isq::displacement> (
-          stage.wildfire.trees ().front ().root - stand);
-        const displacement_t level = displacement (
-          Vec3 (displacement_value (to)[0], 0.0f, displacement_value (to)[2]));
-        if (level.magnitude () > 0.01f * u::m)
-          face = direction_of (level);
+        const auto root = terrain::nearest_image (
+          stage.wildfire.trees ().front ().root, stand, stage.ground.period ());
+        face = spatial::level_dir (displacement_t (root - stand));
       }
       session.set_mode (Doing::on_foot ());
       session.walker ().spawn (stand, face);
@@ -218,8 +245,7 @@ namespace moppe::game {
         // Fly straight over the blazing forest stand near the trailhead,
         // dropping a torrential curtain of water directly onto the flames.
         position_t fire_center =
-          heli.position () + quantity_cast<isq::position_vector> (
-                               along (heli.forward (), 34.0f * u::m));
+          moved (heli.position (), heli.forward (), 34.f * u::m);
         if (!stage.wildfire.trees ().empty ()) {
           fire_center = stage.wildfire.trees ().front ().root;
         } else {
@@ -228,14 +254,13 @@ namespace moppe::game {
           if (!stage.wildfire.trees ().empty ())
             fire_center = stage.wildfire.trees ().front ().root;
         }
-        const plan_position_t fp = plan (fire_center);
-        const meters_t ground_y =
-          terrain::surface_elevation_value (wg.elevation (fp)) * u::m;
+        const meters_t canopy = stage.wildfire.trees ().empty ()
+                                  ? 18.f * u::m
+                                  : stage.wildfire.trees ().front ().height;
+        const auto height = std::max (32.f * u::m, canopy + 13.f * u::m);
         hover_at =
-          position (Vec3 (meters_value (x_of (fp)),
-                          meters_value (ground_y + 21.0f * u::m),
-                          meters_value (z_of (fp)))) -
-          quantity_cast<isq::position_vector> (along (heading, 5.0f * u::m));
+          moved (fire_center,
+                 displacement ({}, height, {}) - along (heading, 8.f * u::m));
       }
       heli.place (hover_at, heading);
       mov::Helicopter::State hs = heli.state ();
@@ -266,11 +291,17 @@ namespace moppe::game {
     const std::string_view demo = options.name;
     GameSession& session = stage.session;
     GameLogicState& logic = session.logic ();
-    if (demo == "fire_truck") {
-      stage_fire_truck (stage);
-    } else if (demo == "fire_hose" || demo == "pogo_hose") {
-      stage_fire_hose (stage, demo == "pogo_hose");
-    } else if (demo == "snowmobile") {
+    if (demo == "fire_truck" || demo == "fire_hose" || demo == "pogo_hose") {
+      session.set_mode (Doing::driving (Machine::fire_truck));
+      const bool rear = demo != "fire_truck";
+      stage_on_road (stage, options, rear);
+      if (rear)
+        stage_fire_hose (stage, demo == "pogo_hose");
+      else
+        stage_fire_truck (stage);
+      return;
+    }
+    if (demo == "snowmobile") {
       session.set_mode (Doing::driving (Machine::snowmobile));
       logic.m_cam_mode = CAM_CHASE;
     } else if (demo == "pickup" || demo == "pickup_jeep") {
@@ -361,32 +392,6 @@ namespace moppe::game {
     if (demo.empty () || !machine || *machine == Machine::snowmobile ||
         machine_kind (*machine).medium != Medium::land)
       return;
-    if (options.automatic_road) {
-      const auto& ground = stage.ground;
-      const auto& world = ground.generated;
-      for (auto distance : { 192.f * u::m, 84.f * u::m, 36.f * u::m }) {
-        const auto lane =
-          staging_lane (world.roads (),
-                        world.road_surface (),
-                        ground.period (),
-                        plan (stage.spawn_position),
-                        { .length = distance, .half_width = 1.4f * u::m });
-        if (!lane)
-          continue;
-        set_down (
-          session,
-          { .machine = ground.on_ground (lane->start),
-            .heading = unit_direction (lift (plan_value (lane->heading))) });
-        session.settle_camera (ground.surface ());
-        return;
-      }
-    } else if (const auto mark = options.road_mark;
-               mark && stage.road && stage.road->length () > meters_t {}) {
-      const meters_t at = fmod (*mark, stage.road->length ());
-      set_down (session,
-                { .machine = stage.road->point (at),
-                  .heading = stage.road->direction (at) });
-      session.settle_camera (stage.ground.surface ());
-    }
+    stage_on_road (stage, options);
   }
 }

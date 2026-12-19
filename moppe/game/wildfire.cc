@@ -601,6 +601,33 @@ namespace moppe::game {
     check_extinguished (extinguished_before);
   }
 
+  std::optional<position_t>
+  WildfireSystem::sight (position_t from,
+                         direction_t look,
+                         plan_extent_t period,
+                         magnitude_t minimum_alignment) const {
+    std::optional<position_t> target;
+    for (const auto& tree : m_trees) {
+      if (tree.intensity <= .02f * proportion[one])
+        continue;
+      const auto root = terrain::nearest_image (tree.root, from, period);
+      const auto delta = root - from;
+      const auto range = libm::hypot (x_of (delta), z_of (delta));
+      if (range < 3.f * u::m || range > 50.f * u::m)
+        continue;
+      const auto flat = at_height (plan (root), y_of (from));
+      const auto alignment =
+        dot (direction_value (look),
+             direction_value (direction_of (flat - from))) *
+        one;
+      if (alignment > minimum_alignment) {
+        minimum_alignment = alignment;
+        target = root;
+      }
+    }
+    return target;
+  }
+
   proportion_t WildfireSystem::douse (const position_t& impact,
                                       meters_t radius,
                                       proportion_t amount,
@@ -613,17 +640,17 @@ namespace moppe::game {
       return peak_steam;
     const auto extinguished_before = m_extinguished_total;
     const plan_position_t imp_plan = plan (impact);
-    const meters_t imp_y = position_value (impact)[1] * u::m;
+    const meters_t imp_y = y_of (impact);
     for (BurningTree& tree : m_trees) {
-      const plan_displacement_t d =
-        terrain::torus_offset (imp_plan, plan (tree.root), period);
+      // The spray radius covers an area on the ground. A falling sheet
+      // starts cooling a crown only once it reaches the tips of the flames.
+      const meters_t base_y = y_of (tree.root);
+      const meters_t top_y = base_y + tree.height + 2.0f * u::m;
+      if (imp_y < base_y - 2.0f * u::m || imp_y > top_y)
+        continue;
+      const auto d = terrain::torus_offset (imp_plan, plan (tree.root), period);
       const meters_t horiz = length (d);
       if (horiz > radius)
-        continue;
-      const meters_t base_y =
-        static_cast<float> (position_value (tree.root)[1]) * u::m;
-      const meters_t top_y = base_y + tree.height + 2.0f * u::m;
-      if (imp_y < base_y - 2.0f * u::m || imp_y > top_y + radius)
         continue;
       const proportion_t falloff =
         (1.0f - (horiz / radius).numerical_value_in (one) * 0.65f) *

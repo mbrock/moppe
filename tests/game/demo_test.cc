@@ -16,6 +16,12 @@ namespace moppe::game {
     MOPPE_CHECK (!b.options ().automatic_road);
     MOPPE_CHECK (b.options ().road_mark == 82.5f * u::m);
     MOPPE_CHECK (a.options ().name == "jeep");
+    for (auto run : { "fire_truck", "fire_hose", "pogo_hose" }) {
+      MOPPE_CHECK (DemoOptions::parse (run, nullptr, false).automatic_road);
+      MOPPE_CHECK (!DemoOptions::parse (run, "off", false).automatic_road);
+      MOPPE_CHECK (DemoOptions::parse (run, "12", false).road_mark ==
+                   12.f * u::m);
+    }
     for (auto scene : { "", "train", "farewell", "ferry" })
       MOPPE_CHECK (!DemoOptions::parse (scene, nullptr, false).pilot ());
     for (auto road : { "", " ", "12m", "nan", "inf", "runabout" }) {

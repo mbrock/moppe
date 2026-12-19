@@ -1819,7 +1819,16 @@ build, test, and change the code; read this when working on a feature.
   - Ballistic water packets arc with gravity, air drag, and wind
     drift, breaking into foaming spray, glistening droplets and white
     steam on impact to extinguish burning trees. `MOPPE_DEMO=fire_truck`
-    stages a live firefighting scene ahead of the truck.
+    brings the truck to a clear stretch of road and starts a fire on
+    the verge. Use `fire_hose` for the handheld nozzle and `pogo_hose`
+    to see it used in a jump. These three demos choose a road by
+    default. `MOPPE_DEMO_ROAD=off` retains the parked position, and
+    a numeric mark picks a point on the bus route.
+  - `MOPPE_DEMO=heli_water` starts a loaded helicopter above an outbreak.
+    Its water reaches the crowns before falling through to the ground.
+    `MOPPE_DEMO=heli_scoop` collects water at the lake instead. For
+    example, run `MOPPE_DEMO=heli_water tools/record /tmp/drop.mp4 play
+    --seconds 3 --sheet`.
 - Garbage truck and timber truck (`moppe/game/work_trucks_render.cc`,
   `tools/figure/garbage_truck.py` and `tools/figure/timber_truck.py`, both
   on the lofted forward-control lorry of `tools/figure/lorry.py`, riding

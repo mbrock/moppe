@@ -95,6 +95,13 @@ namespace moppe::game {
                              meters_t search_radius,
                              std::size_t count);
 
+    // The active trunk closest to a hose or monitor sightline within
+    // spraying distance, in the unwrapped frame of the person aiming.
+    std::optional<position_t> sight (position_t from,
+                                     direction_t look,
+                                     plan_extent_t period,
+                                     magnitude_t minimum_alignment) const;
+
     // Advances combustion, wetness evaporation, steam decay, and wind-driven
     // spread to neighbouring dry trees.
     void step (seconds_t dt,

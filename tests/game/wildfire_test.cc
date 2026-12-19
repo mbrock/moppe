@@ -1,6 +1,7 @@
 #include <tests/test.hh>
 
 #include <moppe/game/affordances.hh>
+#include <moppe/game/demo_staging.hh>
 #include <moppe/game/directions.hh>
 #include <moppe/game/equipment_step.hh>
 #include <moppe/game/fingerposts.hh>
@@ -238,6 +239,90 @@ MOPPE_TEST (
   MOPPE_CHECK (saw_steam);
   MOPPE_CHECK (fire.active_count () == 0);
   MOPPE_CHECK (fire.extinguished_total () >= 2);
+}
+
+MOPPE_TEST (water_meets_the_crown_and_follows_active_trees_across_the_seam) {
+  DryForestFixture fix;
+  const auto ground = fix.ground ();
+  const auto period = ground.period ();
+  const auto root = position (Vec3 (100, 80, 124));
+  const auto forward = unit_direction (Vec3 (0, 0, 1));
+  WildfireSystem fire;
+  MOPPE_CHECK (fire.ignite_near (ground, fix.trunks, root, 6.f * u::m, 2) == 2);
+  const position_t from = position (Vec3 (420, 80.5f, 100));
+  const auto target = fire.sight (from, forward, period, .9f * one);
+  MOPPE_CHECK (target == position (Vec3 (420, 80, 124)));
+  MOPPE_CHECK (!fire.sight (from, -forward, period, .9f * one));
+  const auto high = position (Vec3 (420, 99, 124));
+  const auto full = 1.f * proportion[one];
+  // Seven metres of horizontal reach should not make a drop put out
+  // a flame before the water falls into its crown.
+  MOPPE_CHECK (fire.douse (high, 7.5f * u::m, full, period) == proportion_t {});
+  MOPPE_CHECK (fire.active_count () == 2);
+  MOPPE_CHECK (
+    fire.douse (position (Vec3 (420, 95, 124)), 1.f * u::m, full, period) >
+    proportion_t {});
+  const auto next = fire.sight (from, forward, period, .9f * one);
+  MOPPE_CHECK (next && next != target && fire.active_count () == 1);
+
+  FireHose hose;
+  const auto reel = position (Vec3 (100, 81, 100));
+  hose.step (.01f * u::s, reel, *target, forward, true, ground);
+  MOPPE_CHECK (hose.active () && hose.paid_out () < 29.f * u::m);
+  MOPPE_CHECK (hose.nodes ().front () == position (Vec3 (420, 81, 100)));
+  MOPPE_CHECK (hose.nodes ().back () == *target);
+}
+
+MOPPE_TEST (the_fire_demo_stages_the_fire_after_the_truck_and_reaches_it) {
+  terrain::RoadNetwork net;
+  auto& road = net.roads.emplace_back ();
+  for (int x = 70; x <= 430; x += 10) {
+    road.points.push_back (plan_position (float (x), 256));
+    road.heights.push_back (terrain::surface_elevation_point (80.f * u::m));
+  }
+  test::RoadFixture scene ([] (float, float) { return 80.f * u::m; },
+                           512.f * u::m,
+                           64,
+                           50.f * u::m,
+                           100.f * u::m,
+                           std::move (net));
+  const auto ground = scene.ground ();
+  const auto spawn = position (Vec3 (256, 80, 160));
+  scene.trunks.set_trunks ({}, ground.period ());
+  GameSession session (scene.params, scene.generated.surface ());
+  session.fire_truck ().place (spawn, unit_direction (Vec3 (0, 0, 1)));
+  WildfireSystem fire;
+  WaterCannon water;
+  FireHose hose;
+  HeliBucket bucket;
+  EquipmentSystems systems { fire, water, hose, bucket };
+  DemoStage stage { session, ground, scene.trunks, fire, bucket, spawn };
+  const auto demo = DemoOptions::parse ("fire_truck", nullptr, false);
+  stage_demo (stage, demo);
+  MOPPE_CHECK (demo.automatic_road && fire.active_count () > 0);
+  const auto& truck = session.fire_truck ();
+  MOPPE_CHECK (ground.on_road (plan (truck.position ()), 1.f * u::m, true));
+  MOPPE_CHECK (
+    fire
+      .sight (truck.position (), truck.forward (), ground.period (), .55f * one)
+      .has_value ());
+  constexpr auto dt = 1.f * u::s / 60.f;
+  for (int i = 0; i < 6 * 60 && fire.active_count (); ++i) {
+    session.logic ().m_total_time += dt;
+    step_vehicle_equipment (
+      session, {}, false, dt, ground, scene.trunks, systems, demo.name);
+  }
+  MOPPE_CHECK (fire.extinguished_total () > 0 && !fire.active_count ());
+  for (const auto* name : { "fire_hose", "pogo_hose" }) {
+    stage_demo (stage, DemoOptions::parse (name, nullptr, false));
+    MOPPE_CHECK (session.holding_fire_hose ());
+    MOPPE_CHECK (fire
+                   .sight (session.subject_position (),
+                           session.subject_heading (),
+                           ground.period (),
+                           .35f * one)
+                   .has_value ());
+  }
 }
 
 MOPPE_TEST (fire_truck_camera_can_spray_across_the_verge) {

@@ -6,6 +6,7 @@
 #include <moppe/gfx/math.hh>
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace moppe::game {
@@ -55,6 +56,20 @@ namespace moppe::game {
       m_seq = 0;
       m_was_spraying = false;
     }
+
+    struct Aim {
+      radians_t yaw;
+      inclination_t pitch;
+    };
+
+    // Choose a burning trunk in the sightline. Compensate for gravity
+    // and the truck's attitude, measured from the actual nozzle.
+    static std::optional<Aim> sight (const CarPose&,
+                                     const FireTruckEquip&,
+                                     const WildfireSystem&,
+                                     plan_extent_t,
+                                     direction_t look,
+                                     magnitude_t minimum_alignment);
 
     // Slews the roof monitor smoothly toward the driver's desired yaw/pitch.
     static void aim (FireTruckEquip& equip,

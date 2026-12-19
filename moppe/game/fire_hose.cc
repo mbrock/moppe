@@ -3,6 +3,7 @@
 #include <moppe/game/world_ground.hh>
 #include <moppe/spatial/finite.hh>
 #include <moppe/spatial/geometry.hh>
+#include <moppe/terrain/torus.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -68,8 +69,10 @@ namespace moppe::game {
     if (!spatial::finite (reel_anchor) || !spatial::finite (nozzle_tail) ||
         !spatial::finite (aim))
       return;
+    const auto anchor =
+      terrain::nearest_image (reel_anchor, nozzle_tail, ground.period ());
     if (!m_active) {
-      reset_chain (reel_anchor, nozzle_tail, ground);
+      reset_chain (anchor, nozzle_tail, ground);
       return;
     }
     if (!(dt > 0.0f * u::s) || !std::isfinite (seconds_value (dt)))
@@ -81,15 +84,15 @@ namespace moppe::game {
     const displacement_t end_jump =
       quantity_cast<isq::displacement> (nozzle_tail - m_nodes.back ());
     const displacement_t anchor_jump =
-      quantity_cast<isq::displacement> (reel_anchor - m_nodes.front ());
+      quantity_cast<isq::displacement> (anchor - m_nodes.front ());
     if (!(end_jump.magnitude () <= 12.0f * u::m) ||
         !(anchor_jump.magnitude () <= 12.0f * u::m)) {
-      reset_chain (reel_anchor, nozzle_tail, ground);
+      reset_chain (anchor, nozzle_tail, ground);
       return;
     }
 
     const displacement_t straight =
-      quantity_cast<isq::displacement> (nozzle_tail - reel_anchor);
+      quantity_cast<isq::displacement> (nozzle_tail - anchor);
     const meters_t dist = straight.magnitude ();
     const meters_t target_len = std::clamp (
       dist * 1.07f + 0.9f * u::m, 2.2f * u::m, max_length + 3.0f * u::m);
@@ -149,15 +152,15 @@ namespace moppe::game {
       m_nodes[i] = next;
     }
 
-    m_nodes.front () = reel_anchor;
-    m_prev.front () = reel_anchor;
+    m_nodes.front () = anchor;
+    m_prev.front () = anchor;
     m_nodes.back () = nozzle_tail;
     m_prev.back () = nozzle_tail;
 
     // Distance constraints + terrain floor resting.
     constexpr int iterations = 10;
     for (int iter = 0; iter < iterations; ++iter) {
-      m_nodes.front () = reel_anchor;
+      m_nodes.front () = anchor;
       m_nodes.back () = nozzle_tail;
       for (std::size_t i = 0; i + 1 < node_count; ++i) {
         const displacement_t delta =
@@ -190,7 +193,7 @@ namespace moppe::game {
         }
       }
     }
-    m_nodes.front () = reel_anchor;
+    m_nodes.front () = anchor;
     m_nodes.back () = nozzle_tail;
   }
 
