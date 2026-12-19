@@ -89,6 +89,9 @@ namespace moppe {
     struct DrawState {
       bool blend;         // src-alpha / one-minus-src-alpha
       bool glass = false; // composite this model finish after opaque geometry
+      // Exact cell values on a map or ground surface. Nearest sampling,
+      // no lighting or haze, alpha below one half leaves a hole in depth.
+      bool raster = false;
       bool additive;      // src-alpha / one: glow that sums to white
       bool depth_test;
       bool depth_write;
@@ -98,13 +101,10 @@ namespace moppe {
           : blend (false), additive (false), depth_test (true),
             depth_write (true), cull (true) {}
 
-      bool operator== (const DrawState& o) const {
-        return glass == o.glass && blend == o.blend && additive == o.additive &&
-               depth_test == o.depth_test && depth_write == o.depth_write &&
-               cull == o.cull;
-      }
-      bool operator!= (const DrawState& o) const {
-        return !(*this == o);
+      bool operator== (const DrawState&) const = default;
+      // Triangle-only consumers cannot see a texture's cutouts.
+      bool opaque () const {
+        return depth_write && !glass && !blend && !additive && !raster;
       }
     };
 

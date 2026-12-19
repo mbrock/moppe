@@ -54,6 +54,16 @@
                 (* (- (* 0.47 bough) (* 0.38 flick)) shake))))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *mesh-varyings*
+    '((relative :vec3 :location 0)
+      (surface-normal :vec3 :location 1)
+      (uv :vec2 :location 2)
+      (tint :vec4 :location 3)
+      (shading :vec4 :location 4)
+      (here :vec4 :location 5)
+      (then :vec4 :location 6)
+      (made :vec4 :location 7)
+      (finish-extra :vec3 :location 8)))
   (defparameter *draw*
     '((model :mat4)
       (previous-model :mat4)
@@ -349,15 +359,7 @@
 
 (define-scene-fragment uber-fragment (:surface :overlay)
     (:stage :fragment
-     :inputs ((relative :vec3 :location 0)
-              (surface-normal :vec3 :location 1)
-              (uv :vec2 :location 2)
-              (tint :vec4 :location 3)
-              (shading :vec4 :location 4)
-              (here :vec4 :location 5)
-              (then :vec4 :location 6)
-              (made :vec4 :location 7)
-              (finish-extra :vec3 :location 8))
+     :inputs #.*mesh-varyings*
      :outputs ((color :vec4 :location 0)
                (motion :vec2 :location 1))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
@@ -645,6 +647,34 @@
 (define-shader-program uber-overlay
   :vertex uber-vertex
   :fragment uber-fragment-overlay)
+
+;;; A categorical chart has no intermediate values. The empty cells must
+;;; also leave the underlying surface's depth and motion intact. Keep this
+;;; out of the lit material shader, which has no need of a second sampler.
+(define-scene-fragment raster-fragment (:surface :overlay)
+    (:stage :fragment
+     :inputs #.*mesh-varyings*
+     :outputs ((color :vec4 :location 0)
+               (motion :vec2 :location 1))
+     :resources ((picture :texture-2d :binding 0)
+                 (nearest-clamp :sampler :binding 2)))
+  (let* ((pixel (sample-level picture nearest-clamp uv 0.0))
+         (albedo (* (swizzle pixel :xyz) (swizzle tint :xyz)))
+         (alpha (* (swizzle pixel :w) (swizzle tint :w))))
+    (when (< alpha 0.5) (discard))
+    (set-output color (vec4 albedo (swizzle finish-extra :z)))
+    (surface-motion (- (clip-uv then) (clip-uv here))
+                    albedo (vec3 0.0 1.0 0.0) 1.0)))
+
+(define-shader-program raster
+  :vertex uber-vertex
+  :fragment raster-fragment)
+(define-shader-program raster-guided
+  :vertex uber-vertex
+  :fragment raster-fragment-guided)
+(define-shader-program raster-overlay
+  :vertex uber-vertex
+  :fragment raster-fragment-overlay)
 
 ;;; -- the heads-up display --------------------------------------------------
 

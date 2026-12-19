@@ -220,7 +220,7 @@ namespace moppe::nhal::core {
       // Keep gaps for transparent runs and never bridge a partial triangle.
       const auto& runs = c.mesh->runs;
       const auto opaque = [] (const render::DrawList::Run& run) {
-        return run.count && !run.state.blend && !run.state.additive;
+        return run.count && run.state.opaque ();
       };
       for (std::size_t i = 0; i < runs.size ();) {
         const auto& run = runs[i++];

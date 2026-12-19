@@ -29,11 +29,6 @@ namespace moppe::nhal::core {
         (linear[a] + linear[b] + linear[c]) / 3.f);
     }
 
-    bool opaque (const render::DrawState& state) {
-      return !state.blend && !state.additive && !state.glass &&
-             state.depth_write;
-    }
-
     // A tyre or a car body can have tens of thousands of little bevelled
     // faces. Removing the smallest would leave holes everywhere. Collapse
     // nearby corners onto an actual outer vertex instead. Keep the original
@@ -59,7 +54,7 @@ namespace moppe::nhal::core {
       constexpr auto none = std::numeric_limits<std::uint32_t>::max ();
       std::vector<std::uint32_t> cells (source.vertices.size (), none);
       for (const auto& run : source.runs) {
-        if (!opaque (run.state))
+        if (!run.state.opaque ())
           continue;
         for (auto i = run.first; i < run.first + run.count; ++i) {
           const auto index = source.indices[i];
@@ -194,7 +189,7 @@ namespace moppe::nhal::core {
     const square_meters_t minimum = std::min (trim * trim, .125f * u::m * u::m);
     std::vector<Candidate> candidates;
     for (const auto& run : source.runs) {
-      if (!opaque (run.state))
+      if (!run.state.opaque ())
         continue;
       for (auto i = run.first; i + 2 < run.first + run.count; i += 3) {
         const position_t a = sample (i);

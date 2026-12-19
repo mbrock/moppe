@@ -804,15 +804,22 @@ namespace moppe::nhal::core {
   Pipeline ScenePass::uber (const render::DrawState& state, bool mask) {
     const int key = (state.blend ? 1 : 0) | (state.additive ? 2 : 0) |
                     (state.depth_test ? 4 : 0) | (state.depth_write ? 8 : 0) |
-                    (state.cull ? 16 : 0) | (mask ? 32 : 0);
+                    (state.cull ? 16 : 0) | (mask ? 32 : 0) |
+                    (state.raster ? 64 : 0);
     Pipeline& pipeline = m_uber[key];
     if (pipeline)
       return pipeline;
     const WorldShaders& s = m_frame.shaders ();
     RenderPipelineDesc desc;
-    desc.program = &shaders::uber::program;
-    desc.vertex = s.uber[0];
-    desc.fragment = s.uber[1];
+    if (state.raster) {
+      desc.program = &shaders::raster::program;
+      desc.vertex = s.raster[0];
+      desc.fragment = s.raster[1];
+    } else {
+      desc.program = &shaders::uber::program;
+      desc.vertex = s.uber[0];
+      desc.fragment = s.uber[1];
+    }
     desc.color_formats[0] = Format::rgba16_float;
     desc.color_formats[1] = Format::rg16_float;
     desc.color_count = 2;

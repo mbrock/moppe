@@ -55,6 +55,7 @@ MOPPE_TEST (ray_proxy_keeps_opaque_authored_gaps_and_linear_colour) {
   for (auto flag : { &render::DrawState::blend,
                      &render::DrawState::additive,
                      &render::DrawState::glass,
+                     &render::DrawState::raster,
                      &render::DrawState::depth_write }) {
     render::DrawState state;
     state.*flag = !(state.*flag);

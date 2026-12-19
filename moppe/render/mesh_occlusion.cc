@@ -37,10 +37,6 @@ namespace moppe::render {
     auto& runs = source.m_runs;
     if (!std::isfinite (meters_value (reach)) || reach <= 0.0f * u::m)
       return;
-    const auto opaque = [] (const DrawState& state) {
-      return state.depth_write && !state.glass && !state.blend &&
-             !state.additive;
-    };
     // A fixed slot per structure bounds disk use across seeds. Hash only
     // inputs to this bake, never pointers or padding. Version the seed
     // whenever the sampling scheme changes. A partial write is a miss.
@@ -52,7 +48,7 @@ namespace moppe::render {
       mix (std::bit_cast<std::uint32_t> (meters_value (reach)));
       mix (static_cast<std::uint32_t> (vertices.size ()));
       for (const auto& run : runs) {
-        if (!opaque (run.state))
+        if (!run.state.opaque ())
           continue;
         mix (run.first);
         mix (run.count);
@@ -90,7 +86,7 @@ namespace moppe::render {
     samples.reserve (vertices.size () / 2);
     m_receivers.reserve (vertices.size ());
     for (const auto& run : runs) {
-      if (!opaque (run.state))
+      if (!run.state.opaque ())
         continue;
       const std::size_t end = std::min (
         vertices.size (), std::size_t (run.first) + std::size_t (run.count));
