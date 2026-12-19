@@ -7,6 +7,7 @@
 #include <moppe/game/model_mesh.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/spatial/geometry.hh>
 
 #include <algorithm>
 #include <array>
@@ -45,9 +46,7 @@ namespace moppe::game {
                Mat4::rotation (boat.tilt, Vec3 (1, 0, 0));
       }
 
-      position_t shift (const position_t& at, const displacement_t& by) {
-        return at + quantity_cast<isq::position_vector> (by);
-      }
+      using spatial::moved;
 
       // The helmsman on the after seat, the right hand on the tiller's
       // grip, the left on the knee, feet on the sole; fishing, the hand
@@ -70,7 +69,7 @@ namespace moppe::game {
         hold.facing = facing;
         hold.up = up;
         hold.pelvis =
-          shift (position (frame.transform_point (boat_model::seat_helm)),
+          moved (position (frame.transform_point (boat_model::seat_helm)),
                  along (up, 0.09f * u::m));
         hold.lean = 0.12f * u::rad;
         hold.gaze =
@@ -82,11 +81,11 @@ namespace moppe::game {
         const position_t grip = position (
           tail.transform_point (boat_model::tiller_grip - boat_model::pivot));
         const position_t knee =
-          shift (hold.pelvis,
+          moved (hold.pelvis,
                  along (facing, 0.42f * u::m) + along (left, 0.16f * u::m) +
                    along (up, 0.08f * u::m));
         hold.grasp (0, grip, { facing, up });
-        hold.wrist[1] = shift (knee, along (facing, -.09f * u::m));
+        hold.wrist[1] = moved (knee, along (facing, -.09f * u::m));
         if (!rod)
           hold.relax[1] = .73f * blend_weight[one];
         for (int i = 0; i < 2; ++i) {
@@ -94,7 +93,7 @@ namespace moppe::game {
           hold.elbow_pole[i] = direction_value (outboard) -
                                direction_value (up) * 0.6f -
                                direction_value (facing) * 0.2f;
-          hold.ankle[i] = shift (
+          hold.ankle[i] = moved (
             position (frame.transform_point (displacement_value (foot[i]))),
             along (up, 0.085f * u::m));
           hold.knee_pole[i] = direction_value (up) +
@@ -116,7 +115,7 @@ namespace moppe::game {
         // tiller the casting elbow opens outboard on the backswing.
         const auto lift = band (.96f * u::rad, 1.92f * u::rad, rod->raise)
                             .numerical_value_in (one);
-        hold.wrist[1] = shift (held_shoulder (hold, 1),
+        hold.wrist[1] = moved (held_shoulder (hold, 1),
                                along (left, .28f * u::m) +
                                  along (facing, (.414f - .11f * lift) * u::m) +
                                  along (up, (.079f + .216f * lift) * u::m));
@@ -142,7 +141,7 @@ namespace moppe::game {
         hold.facing = facing;
         hold.up = up;
         hold.pelvis =
-          shift (position (frame.transform_point (boat_model::seat_fore)),
+          moved (position (frame.transform_point (boat_model::seat_fore)),
                  along (up, 0.09f * u::m));
         hold.lean = 0.18f * u::rad;
         hold.gaze =
@@ -153,18 +152,18 @@ namespace moppe::game {
         for (int i = 0; i < 2; ++i) {
           const direction_t outboard = i == 0 ? -left : left;
           const position_t knee =
-            shift (hold.pelvis,
+            moved (hold.pelvis,
                    along (facing, 0.40f * u::m) +
                      along (outboard, 0.13f * u::m) + along (up, 0.07f * u::m));
           const position_t shoulder = held_shoulder (hold, i);
           const direction_t reach = direction_of (knee - shoulder);
-          hold.wrist[i] = shift (knee, along (reach, -0.09f * u::m));
+          hold.wrist[i] = moved (knee, along (reach, -0.09f * u::m));
           hold.relax[i] = .73f * blend_weight[one];
           hold.elbow_pole[i] =
             direction_value (outboard) - direction_value (up) * 0.5f;
           const meters_t foot_offset = (i == 0 ? -.12f : .12f) * u::m;
           hold.ankle[i] =
-            shift (position (frame.transform_point (
+            moved (position (frame.transform_point (
                      boat_model::seat_fore +
                      Vec3 (meters_value (foot_offset), 0.0f, 0.45f) -
                      Vec3 (0.0f,
@@ -245,7 +244,7 @@ namespace moppe::game {
       direction_of (displacement (Vec3 (meters_value (x_of (level_ahead)),
                                         0.0f,
                                         meters_value (z_of (level_ahead)))));
-    position_t stern = shift (boat.position, along (ahead, -1.2f * u::m));
+    position_t stern = moved (boat.position, along (ahead, -1.2f * u::m));
     const meters_t stern_above =
       (position_value (stern)[1] - meters_value (water_level)) * u::m;
     const proportion_t immersed =
@@ -538,7 +537,7 @@ namespace moppe::game {
     // from the bow wave to the screw's churn.
     if (ferry) {
       BoatPose end = *ferry;
-      end.position = shift (end.position, along (end.forward, -3.6f * u::m));
+      end.position = moved (end.position, along (end.forward, -3.6f * u::m));
       trail (m_ferry, end);
     } else
       m_ferry.clear ();

@@ -57,7 +57,7 @@ namespace moppe::garden {
     void pan (const Survey&, meters_t right, meters_t ahead);
     void zoom (scale_factor_t factor);
     void lift (meters_t change);
-    void look (float dx, float dy);
+    void look (points_t dx, points_t dy);
     void date (Date value);
   };
 

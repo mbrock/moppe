@@ -8,6 +8,7 @@
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/helicopter.hh>
 #include <moppe/parallel.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/river.hh>
 
 #include <algorithm>
@@ -17,17 +18,8 @@
 
 namespace moppe::game {
   namespace {
-    // `at` moved by `by`.
-    position_t moved (const position_t& at, const displacement_t& by) {
-      return at + quantity_cast<isq::position_vector> (by);
-    }
-
-    // `way` on the level, or `otherwise` where it stands near upright.
-    direction_t on_the_level (Vec3 way, const Vec3& otherwise) {
-      way[1] = 0.0f;
-      return unit_direction (length2 (way) > 1e-6f ? normalized (way)
-                                                   : otherwise);
-    }
+    using spatial::level_dir;
+    using spatial::moved;
 
     // The level way along a plan displacement.
     direction_t heading_along (const plan_displacement_t& way) {
@@ -36,11 +28,7 @@ namespace moppe::game {
                : unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
     }
 
-    // The level way a quarter turn to the left of `way`.
-    direction_t left_of (const direction_t& way) {
-      const Vec3& v = direction_value (way);
-      return unit_direction (Vec3 (v[2], 0.0f, -v[0]));
-    }
+    using spatial::left_of;
 
     // `way` turned toward `other` by `share` of it.
     direction_t
@@ -553,8 +541,7 @@ namespace moppe::game {
     ski.set_trunks (&lot.trunks);
     const mov::Boat& boat = lot.session.boat ();
     const position_t berth = boat.position ();
-    const direction_t bow =
-      on_the_level (direction_value (boat.forward ()), Vec3 (0, 0, 1));
+    const direction_t bow = level_dir (boat.forward ());
     const direction_t beam = left_of (bow);
     std::vector<position_t> berths;
     if (lot.places.landing && m_mooring &&
@@ -685,7 +672,7 @@ namespace moppe::game {
                                        direction_t heading,
                                        const WaterPilot& craft) {
     const speed_t speed = craft.speed;
-    heading = on_the_level (direction_value (heading), Vec3 (0, 0, 1));
+    heading = level_dir (heading);
     const auto turned = [] (const direction_t& way, radians_t angle) {
       const Vec3& v = direction_value (way);
       const float a = radians_value (angle);
@@ -906,8 +893,7 @@ namespace moppe::game {
         .m_trouble[static_cast<std::size_t> (Machine::tractor)] = {
         .anchor = tractor.position (), .strain = 4.0f * u::s, .stuck = true
       };
-      const direction_t ahead =
-        on_the_level (direction_value (tractor.forward ()), Vec3 (0, 0, 1));
+      const direction_t ahead = level_dir (tractor.forward ());
       const plan_position_t stand =
         plan (moved (tractor.position (), along (ahead, 3.0f * u::m)));
       session.walker ().spawn (
@@ -923,7 +909,7 @@ namespace moppe::game {
           left_of (strip.forward));
       }
       const direction_t across =
-        on_the_level (direction_value (tractor.left ()), Vec3 (1, 0, 0));
+        level_dir (tractor.left (), unit_direction (Vec3 (1, 0, 0)));
       const auto target =
         script == "trailer" ? tractor.trailer_position () : tractor.position ();
       session.jeep ().place (moved (target, along (across, 18.0f * u::m)),
@@ -945,8 +931,7 @@ namespace moppe::game {
 
   std::pair<direction_t, direction_t>
   Parking::bike_frame (const ParkingLot& lot) {
-    const direction_t heading = on_the_level (
-      direction_value (lot.session.bike ().forward ()), Vec3 (0, 0, 1));
+    const direction_t heading = level_dir (lot.session.bike ().forward ());
     return { heading, left_of (heading) };
   }
 
@@ -1365,8 +1350,7 @@ namespace moppe::game {
             return n.senior && overlaps (body.position (), n.machine, n.at);
           }))
         return;
-      const auto heading =
-        on_the_level (direction_value (body.forward ()), Vec3 (0, 0, 1));
+      const auto heading = level_dir (body.forward ());
       const auto spot = free_space (
         lot,
         origin,
@@ -1712,8 +1696,7 @@ namespace moppe::game {
       if (best && r > 380.0f * u::m)
         break;
     }
-    direction_t heading = on_the_level (
-      direction_value (lot.ground.trail_heading ()), Vec3 (0, 0, 1));
+    direction_t heading = level_dir (lot.ground.trail_heading ());
     position_t at = moved (centre, along (left_of (heading), -14.0f * u::m));
     if (best) {
       at = *best;

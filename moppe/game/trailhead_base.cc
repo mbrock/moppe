@@ -5,6 +5,7 @@
 
 #include <moppe/game/garage_slab.hh>
 #include <moppe/game/model_mesh.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -19,30 +20,16 @@ namespace moppe::game {
       constexpr meters_t m0 = 0.0f * u::m;
       const direction_t world_up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
 
-      direction_t level_dir (const Vec3& v) {
-        return unit_direction (length2 (Vec3 (v[0], 0.0f, v[2])) > 1e-8f
-                                 ? normalized (Vec3 (v[0], 0.0f, v[2]))
-                                 : Vec3 (0.0f, 0.0f, 1.0f));
-      }
+      using spatial::level_dir;
 
       plan_direction_t plan_dir (const direction_t& d) {
-        const Vec3& v = direction_value (level_dir (direction_value (d)));
+        const Vec3& v = direction_value (level_dir (d));
         return plan_unit_direction (Vec2 (v[0], v[2]));
       }
 
-      direction_t left_of (const direction_t& fwd) {
-        const Vec3& f = direction_value (fwd);
-        return unit_direction (Vec3 (f[2], 0.0f, -f[0]));
-      }
+      using spatial::left_of;
 
-      position_t shift (const position_t& at, const displacement_t& by) {
-        return at + quantity_cast<isq::position_vector> (by);
-      }
-
-      position_t
-      ahead (const position_t& at, const direction_t& dir, meters_t d) {
-        return shift (at, along (dir, d));
-      }
+      using spatial::moved;
 
       meters_t flat_dist (const position_t& a,
                           const position_t& b,
@@ -94,7 +81,7 @@ namespace moppe::game {
             const radians_t a = tau * (static_cast<float> (i) / 8.0f);
             const direction_t dir =
               unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
-            if (!dry_at_point (g, water_sheet, ahead (centre, dir, r), margin))
+            if (!dry_at_point (g, water_sheet, moved (centre, dir, r), margin))
               return false;
           }
         }
@@ -114,7 +101,7 @@ namespace moppe::game {
             const direction_t dir =
               unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
             const terrain::SurfaceElevation h =
-              g.ground (plan (ahead (centre, dir, r)));
+              g.ground (plan (moved (centre, dir, r)));
             lo = std::min (lo, h);
             hi = std::max (hi, h);
           }
@@ -147,7 +134,7 @@ namespace moppe::game {
           const radians_t a = tau * (static_cast<float> (i) / 8.0f);
           const direction_t dir =
             unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
-          if (hit (ahead (at, dir, radius * 0.5f)))
+          if (hit (moved (at, dir, radius * 0.5f)))
             return false;
         }
         return true;
@@ -191,11 +178,11 @@ namespace moppe::game {
                         const direction_t& facing) {
         if (!ground.roads)
           return true;
-        const auto lip = ahead (at, facing, garage_slab::lip);
+        const auto lip = moved (at, facing, garage_slab::lip);
         for (std::size_t i = 0; i <= VehicleGaragePlan::bay_count; ++i) {
           const auto f = static_cast<float> (i) / VehicleGaragePlan::bay_count;
           const auto x = garage_slab::left + 2 * garage_slab::half_x * f;
-          const auto p = ahead (lip, left_of (facing), x);
+          const auto p = moved (lip, left_of (facing), x);
           const auto road = ground.roads->nearest (plan (p));
           if (road.found && road.kind == terrain::Road::Kind::Road &&
               abs (road.across) < road.half_width + road.shoulder + 5.0f * u::m)
@@ -253,7 +240,7 @@ namespace moppe::game {
         const direction_t side = left_of (dir);
         for (int s = 1; s <= 11; ++s) {
           const meters_t dist = static_cast<float> (s) * 5.0f * u::m;
-          const position_t p = ahead (origin, dir, dist);
+          const position_t p = moved (origin, dir, dist);
           if (!dry_footprint (g, water_sheet, p, 3.2f * u::m, 0.8f * u::m))
             return 1e6f * u::m;
           const terrain::SurfaceElevation h = g.ground (plan (p));
@@ -262,16 +249,16 @@ namespace moppe::game {
             cost += (step_dy - 1.35f * u::m) * 40.0f;
           cost += step_dy * 1.4f;
           const terrain::SurfaceElevation hl =
-            g.ground (plan (ahead (p, side, 3.0f * u::m)));
+            g.ground (plan (moved (p, side, 3.0f * u::m)));
           const terrain::SurfaceElevation hr =
-            g.ground (plan (ahead (p, -side, 3.0f * u::m)));
+            g.ground (plan (moved (p, -side, 3.0f * u::m)));
           cost += abs (quantity_cast<isq::height> (hl - hr)) * 1.2f;
           prev = h;
         }
         // Mildly prefer corridors reaching woodland at 45..60 m so the wildfire
         // ignites in real forest trees!
         if (g.forest) {
-          const position_t woods = ahead (origin, dir, 52.0f * u::m);
+          const position_t woods = moved (origin, dir, 52.0f * u::m);
           const proportion_t cover = g.forest (plan (woods));
           cost -= cover.numerical_value_in (one) * 3.5f * u::m;
         }
@@ -312,7 +299,7 @@ namespace moppe::game {
             const radians_t a = tau * (static_cast<float> (k) / spokes);
             const direction_t dir =
               unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
-            const position_t cand_raw = ahead (origin, dir, r);
+            const position_t cand_raw = moved (origin, dir, r);
             bool clear = true;
             for (const auto& [pt, min_sep] : avoid) {
               if (flat_dist (cand_raw, pt, period) < min_sep) {
@@ -386,7 +373,7 @@ namespace moppe::game {
               const radians_t a = tau * (static_cast<float> (k) / 8.0f);
               const direction_t dir =
                 unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
-              const position_t cand_raw = ahead (anchor, dir, off_r);
+              const position_t cand_raw = moved (anchor, dir, off_r);
               const meters_t dist = flat_dist (cand_raw, spawn, period);
               if (dist < r_min || dist > r_max)
                 continue;
@@ -455,10 +442,9 @@ namespace moppe::game {
   }
 
   Mat4 structure_frame (const position_t& at, const direction_t& forward) {
-    return model_mesh::body_frame (
-      at,
-      trailhead_plan_parts::level_dir (direction_value (forward)),
-      trailhead_plan_parts::world_up);
+    return model_mesh::body_frame (at,
+                                   trailhead_plan_parts::level_dir (forward),
+                                   trailhead_plan_parts::world_up);
   }
 
   bool clear_of_trailhead_base (const TrailheadBasePlan& base,
@@ -479,7 +465,7 @@ namespace moppe::game {
       if (dist_to (base.garage.at) < 9.5f * u::m + margin)
         return false;
       const position_t drive_end =
-        ahead (base.garage.at, base.garage.forward, 48.0f * u::m);
+        moved (base.garage.at, base.garage.forward, 48.0f * u::m);
       if (seg_dist (base.garage.at, drive_end) < 5.2f * u::m + margin)
         return false;
     }
@@ -491,7 +477,7 @@ namespace moppe::game {
       return false;
     if (base.runway.valid) {
       const position_t rw_end =
-        ahead (base.runway.start, base.runway.forward, base.runway.length);
+        moved (base.runway.start, base.runway.forward, base.runway.length);
       if (seg_dist (base.runway.start, rw_end) <
           base.runway.half_width + 4.0f * u::m + margin)
         return false;
@@ -522,7 +508,7 @@ namespace moppe::game {
     plan.period = ground.period;
     plan.earthworks.set_period (ground.period);
 
-    const direction_t fwd = level_dir (direction_value (trail_heading));
+    const direction_t fwd = level_dir (trail_heading);
     const direction_t left = left_of (fwd);
     const terrain::SurfaceElevation min_dry = ground.sea_level + 1.25f * u::m;
     const meters_t span = world_span (ground.period);
@@ -534,7 +520,7 @@ namespace moppe::game {
     {
       meters_t best_score = 1e9f * u::m;
       position_t best_at =
-        ahead (ahead (spawn, left, 22.0f * u::m), fwd, 14.0f * u::m);
+        moved (moved (spawn, left, 22.0f * u::m), fwd, 14.0f * u::m);
       direction_t best_dir = fwd;
       bool found = false;
 
@@ -546,7 +532,7 @@ namespace moppe::game {
           const radians_t a = tau * (static_cast<float> (k) / steps);
           const direction_t off =
             unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
-          const position_t cand_raw = ahead (anchor, off, r);
+          const position_t cand_raw = moved (anchor, off, r);
           const meters_t from_spawn = flat_dist (cand_raw, spawn, plan.period);
           if (from_spawn < 15.0f * u::m || from_spawn > 48.0f * u::m)
             continue;
@@ -565,7 +551,7 @@ namespace moppe::game {
             const radians_t ba = tau * (static_cast<float> (b) / 12.0f);
             const direction_t dir =
               unit_direction (Vec3 (libm::cos (ba), 0.0f, libm::sin (ba)));
-            const position_t drive_end = ahead (cand, dir, 50.0f * u::m);
+            const position_t drive_end = moved (cand, dir, 50.0f * u::m);
             if (point_to_segment_dist (spawn, cand, drive_end, plan.period) <
                 9.5f * u::m)
               continue;
@@ -620,7 +606,7 @@ namespace moppe::game {
 
     const position_t drive_start = plan.garage.at;
     const position_t drive_end =
-      ahead (plan.garage.at, plan.garage.forward, 56.0f * u::m);
+      moved (plan.garage.at, plan.garage.forward, 56.0f * u::m);
 
     // 2. Compact 5-Bay Trailhead Garage across the trailhead yard from spawn,
     // facing inward toward the spawn yard, on its own balanced cut-and-fill
@@ -628,9 +614,8 @@ namespace moppe::game {
     {
       meters_t best_score = 1e9f * u::m;
       position_t best_at =
-        ahead (ahead (spawn, -left, 18.0f * u::m), -fwd, 12.0f * u::m);
-      direction_t best_dir =
-        level_dir (position_value (spawn) - position_value (best_at));
+        moved (moved (spawn, -left, 18.0f * u::m), -fwd, 12.0f * u::m);
+      direction_t best_dir = level_dir (displacement_t (spawn - best_at));
       bool best_clear = false;
 
       for (meters_t r = 18.0f * u::m; r <= 48.0f * u::m; r += 5.0f * u::m) {
@@ -639,7 +624,7 @@ namespace moppe::game {
           const radians_t a = tau * (static_cast<float> (k) / steps);
           const direction_t off =
             unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
-          const position_t cand_raw = ahead (spawn, off, r);
+          const position_t cand_raw = moved (spawn, off, r);
           if (flat_dist (cand_raw, plan.garage.at, plan.period) < 22.0f * u::m)
             continue;
           if (point_to_segment_dist (
@@ -655,10 +640,9 @@ namespace moppe::game {
           const meters_t rel = footprint_relief (ground, cand, 12.0f * u::m);
           if (rel > 2.8f * u::m)
             continue;
-          const direction_t dir =
-            level_dir (position_value (spawn) - position_value (cand));
+          const direction_t dir = level_dir (displacement_t (spawn - cand));
           // Make sure the front apron stays clear of the fire lane & road.
-          const position_t apron_mid = ahead (cand, dir, 9.0f * u::m);
+          const position_t apron_mid = moved (cand, dir, 9.0f * u::m);
           if (point_to_segment_dist (
                 apron_mid, drive_start, drive_end, plan.period) < 13.0f * u::m)
             continue;
@@ -712,7 +696,7 @@ namespace moppe::game {
       // the main building.
       constexpr meters_t margin = 6.5f * u::m;
       const auto centre =
-        ahead (ahead (vg.at, left_of (vg.forward), garage_slab::centre_x),
+        moved (moved (vg.at, left_of (vg.forward), garage_slab::centre_x),
                vg.forward,
                garage_slab::centre_z);
       plan.earthworks.add ({
@@ -734,7 +718,7 @@ namespace moppe::game {
     {
       meters_t best_score = 1e9f * u::m;
       position_t best_at =
-        ahead (ahead (spawn, -left, 16.0f * u::m), fwd, 14.0f * u::m);
+        moved (moved (spawn, -left, 16.0f * u::m), fwd, 14.0f * u::m);
       bool best_clear = false;
       terrain::GradingPad terrace {
         .half_x = 5.0f * u::m,
@@ -754,7 +738,7 @@ namespace moppe::game {
           const radians_t a = tau * (static_cast<float> (k) / steps);
           const direction_t off =
             unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
-          const position_t cand_raw = ahead (anchor, off, r);
+          const position_t cand_raw = moved (anchor, off, r);
           const meters_t from_spawn = flat_dist (cand_raw, spawn, plan.period);
           if (from_spawn < 13.0f * u::m || from_spawn > 48.0f * u::m)
             continue;
@@ -789,9 +773,9 @@ namespace moppe::game {
           }
         }
       }
-      const direction_t h_fwd = level_dir (
-        position_value (spawn) * 0.5f + position_value (plan.garage.at) * 0.5f -
-        position_value (best_at));
+      const direction_t h_fwd =
+        level_dir (displacement_t (spawn - best_at) * .5f +
+                   displacement_t (plan.garage.at - best_at) * .5f);
       const terrain::SurfaceElevation pad_y =
         terrain::SiteEarthworks::balanced_elevation (ground.ground,
                                                      moppe::plan (best_at),
@@ -820,14 +804,14 @@ namespace moppe::game {
     {
       const direction_t g_fwd = plan.garage.forward;
       const direction_t g_left = left_of (g_fwd);
-      position_t best_at = ahead (
-        ahead (plan.garage.at, -g_left, 13.5f * u::m), g_fwd, 13.0f * u::m);
+      position_t best_at = moved (
+        moved (plan.garage.at, -g_left, 13.5f * u::m), g_fwd, 13.0f * u::m);
       meters_t best_score = 1e9f * u::m;
       for (const int side : { -1, 1 }) {
         for (const meters_t lat : { 12.5f * u::m, 15.5f * u::m }) {
           for (const meters_t along_d : { 11.0f * u::m, 15.0f * u::m }) {
-            const position_t cand_raw = ahead (
-              ahead (plan.garage.at, g_left, static_cast<float> (side) * lat),
+            const position_t cand_raw = moved (
+              moved (plan.garage.at, g_left, static_cast<float> (side) * lat),
               g_fwd,
               along_d);
             if (flat_dist (cand_raw, plan.house.building.at, plan.period) <
@@ -854,10 +838,10 @@ namespace moppe::game {
       best_at = terrain::at_elevation (moppe::plan (best_at),
                                        ground.ground (moppe::plan (best_at)));
       const position_t corridor_mid =
-        ahead (plan.garage.at, g_fwd, 28.0f * u::m);
+        moved (plan.garage.at, g_fwd, 28.0f * u::m);
       plan.harvester_spot = best_at;
       plan.harvester_forward =
-        level_dir (position_value (corridor_mid) - position_value (best_at));
+        level_dir (displacement_t (corridor_mid - best_at));
       plan.has_harvester_spot = true;
     }
 
@@ -882,7 +866,7 @@ namespace moppe::game {
       const meters_t r_step = std::max (25.0f * u::m, (r_max - r_min) / 10.0f);
 
       meters_t best_score = 1e9f * u::m;
-      position_t best_mid = ahead (spawn, left, r_min + 20.0f * u::m);
+      position_t best_mid = moved (spawn, left, r_min + 20.0f * u::m);
       direction_t best_dir = fwd;
       bool found = false;
 
@@ -899,7 +883,7 @@ namespace moppe::game {
           const direction_t dir =
             unit_direction (Vec3 (libm::cos (ba), 0.0f, libm::sin (ba)));
           const direction_t r_left = left_of (dir);
-          const position_t start_raw = ahead (mid_raw, -dir, 0.5f * rw_len);
+          const position_t start_raw = moved (mid_raw, -dir, 0.5f * rw_len);
           bool ok = true;
           meters_t cross_sum = m0;
           meters_t dev_sum = m0;
@@ -914,7 +898,7 @@ namespace moppe::game {
               min_dry);
           for (int s = 0; s <= 10; ++s) {
             const meters_t z = rw_len * (static_cast<float> (s) / 10.0f);
-            const position_t p = ahead (start_raw, dir, z);
+            const position_t p = moved (start_raw, dir, z);
             if (!dry_footprint (
                   ground, water_sheet, p, rw_hw + 14.0f * u::m, 1.6f * u::m) ||
                 !clear_of_roads (ground, p, rw_hw + 3.0f * u::m)) {
@@ -924,9 +908,9 @@ namespace moppe::game {
             const terrain::SurfaceElevation hc =
               ground.ground (moppe::plan (p));
             const terrain::SurfaceElevation hl =
-              ground.ground (moppe::plan (ahead (p, r_left, rw_hw)));
+              ground.ground (moppe::plan (moved (p, r_left, rw_hw)));
             const terrain::SurfaceElevation hr =
-              ground.ground (moppe::plan (ahead (p, -r_left, rw_hw)));
+              ground.ground (moppe::plan (moved (p, -r_left, rw_hw)));
             cross_sum += abs (quantity_cast<isq::height> (hl - hr));
             const meters_t lz = z - 0.5f * rw_len;
             const terrain::SurfaceElevation target =
@@ -982,7 +966,7 @@ namespace moppe::game {
               const radians_t a = tau * (static_cast<float> (k) / 8.0f);
               const direction_t off =
                 unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
-              const position_t mid_raw = ahead (rp_pos, off, off_r);
+              const position_t mid_raw = moved (rp_pos, off, off_r);
               const meters_t md = flat_dist (mid_raw, spawn, plan.period);
               if (md >= r_min && md <= r_max * 1.5f)
                 try_runway_mid (mid_raw, md, 6.0f * u::m);
@@ -996,7 +980,7 @@ namespace moppe::game {
           const radians_t a = tau * (static_cast<float> (k) / 20.0f);
           const direction_t off =
             unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
-          try_runway_mid (ahead (spawn, off, r), r, m0);
+          try_runway_mid (moved (spawn, off, r), r, m0);
         }
       }
 
@@ -1009,7 +993,7 @@ namespace moppe::game {
                                                         0.02f * grade[one],
                                                         min_dry);
 
-      const position_t start_xz = ahead (best_mid, -best_dir, 0.5f * rw_len);
+      const position_t start_xz = moved (best_mid, -best_dir, 0.5f * rw_len);
       const terrain::SurfaceElevation start_y =
         plane_h + quantity_cast<terrain::surface_elevation> (
                     (-0.5f * rw_len) * plane_g.numerical_value_in (one));
@@ -1034,7 +1018,7 @@ namespace moppe::game {
       }
 
       const meters_t spot_z = 10.0f * u::m;
-      const position_t spot_xz = ahead (plan.runway.start, best_dir, spot_z);
+      const position_t spot_xz = moved (plan.runway.start, best_dir, spot_z);
       plan.runway.plane_spot = at_height (
         moppe::plan (spot_xz), runway_elevation_at (plan.runway, spot_z));
       plan.runway.valid = true;
@@ -1063,8 +1047,8 @@ namespace moppe::game {
       const direction_t rw_fwd = plan.runway.forward;
       const direction_t rw_left = left_of (rw_fwd);
       meters_t best_score = 1e9f * u::m;
-      position_t best_at = ahead (
-        ahead (plan.runway.start, rw_left, 28.0f * u::m), rw_fwd, 14.0f * u::m);
+      position_t best_at = moved (
+        moved (plan.runway.start, rw_left, 28.0f * u::m), rw_fwd, 14.0f * u::m);
       int best_side = 1;
       bool found = false;
 
@@ -1073,8 +1057,8 @@ namespace moppe::game {
              { 24.0f * u::m, 30.0f * u::m, 38.0f * u::m, 48.0f * u::m }) {
           for (const meters_t along_rw :
                { 8.0f * u::m, 18.0f * u::m, 30.0f * u::m, 44.0f * u::m }) {
-            const position_t cand_raw = ahead (
-              ahead (
+            const position_t cand_raw = moved (
+              moved (
                 plan.runway.start, rw_left, static_cast<float> (side) * lat),
               rw_fwd,
               along_rw);
@@ -1099,13 +1083,13 @@ namespace moppe::game {
       // Fallback search around the runway start if near slots hit roads/water.
       if (!found) {
         const position_t rw_end =
-          ahead (plan.runway.start, rw_fwd, plan.runway.length);
+          moved (plan.runway.start, rw_fwd, plan.runway.length);
         for (meters_t r = 24.0f * u::m; r <= 120.0f * u::m; r += 8.0f * u::m) {
           for (int k = 0; k < 16; ++k) {
             const radians_t a = tau * (static_cast<float> (k) / 16.0f);
             const direction_t off =
               unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
-            const position_t cand_raw = ahead (plan.runway.start, off, r);
+            const position_t cand_raw = moved (plan.runway.start, off, r);
             if (point_to_segment_dist (
                   cand_raw, plan.runway.start, rw_end, plan.period) <
                 18.0f * u::m)
@@ -1181,7 +1165,7 @@ namespace moppe::game {
                          r_min + 0.45f * (r_max - r_min),
                          0.5f * scale_factor[one]);
       const position_t site_xz =
-        picked.value_or (ahead (spawn, -fwd, r_min + 25.0f * u::m));
+        picked.value_or (moved (spawn, -fwd, r_min + 25.0f * u::m));
       const terrain::SurfaceElevation pad_y =
         terrain::SiteEarthworks::balanced_elevation (ground.ground,
                                                      moppe::plan (site_xz),
@@ -1236,7 +1220,7 @@ namespace moppe::game {
                          r_min + 0.5f * (r_max - r_min),
                          0.6f * scale_factor[one]);
       const position_t site_xz =
-        picked.value_or (ahead (spawn, -left, r_min + 35.0f * u::m));
+        picked.value_or (moved (spawn, -left, r_min + 35.0f * u::m));
       const terrain::SurfaceElevation pad_y =
         terrain::SiteEarthworks::balanced_elevation (ground.ground,
                                                      moppe::plan (site_xz),
@@ -1321,7 +1305,7 @@ namespace moppe::game {
         plan.logging_spot = *log_at;
         plan.logging_forward = fwd;
         plan.has_logging_spot = true;
-        const position_t timber_raw = ahead (*log_at, left, 13.0f * u::m);
+        const position_t timber_raw = moved (*log_at, left, 13.0f * u::m);
         plan.timber_spot = terrain::at_elevation (
           moppe::plan (timber_raw), ground.ground (moppe::plan (timber_raw)));
         // Park with the rear crane facing the forest machine's rack.
@@ -1372,8 +1356,7 @@ namespace moppe::game {
                                 0.8f * scale_factor[one]);
       if (m_at) {
         plan.monster_spot = *m_at;
-        plan.monster_forward =
-          level_dir (position_value (spawn) - position_value (*m_at));
+        plan.monster_forward = level_dir (displacement_t (spawn - *m_at));
         plan.has_monster_spot = true;
       }
     }
@@ -1412,17 +1395,17 @@ namespace moppe::game {
       const direction_t l = left_of (f);
       // The exterior staircase occupies the end of the apron. A walk
       // may cross in front of the bays but must go around the stringers.
-      const auto stairs = ahead (
-        ahead (
+      const auto stairs = moved (
+        moved (
           base.vehicle_garage.at, l, vehicle_garage_half_width + .9f * u::m),
         f,
         .5f * (programming_house_balcony_front_z + garage_slab::front));
       places.clearings.push_back ({ stairs, 4.8f * u::m });
       for (const meters_t x : { -9.0f * u::m, 0.0f * u::m, 9.0f * u::m }) {
         places.clearings.push_back (
-          { ahead (base.vehicle_garage.at, l, x), 10.0f * u::m });
+          { moved (base.vehicle_garage.at, l, x), 10.0f * u::m });
         places.clearings.push_back (
-          { ahead (ahead (base.vehicle_garage.at, l, x), f, 7.5f * u::m),
+          { moved (moved (base.vehicle_garage.at, l, x), f, 7.5f * u::m),
             9.0f * u::m,
             true });
       }
@@ -1430,7 +1413,7 @@ namespace moppe::game {
     if (base.garage.valid) {
       places.clearings.push_back ({ base.garage.at, 13.5f * u::m });
       places.clearings.push_back (
-        { ahead (base.garage.at, base.garage.forward, 9.0f * u::m),
+        { moved (base.garage.at, base.garage.forward, 9.0f * u::m),
           8.5f * u::m,
           true });
       // Straight drive corridor out from the fire garage toward woodland.
@@ -1440,12 +1423,12 @@ namespace moppe::game {
                                 34.0f * u::m,
                                 40.0f * u::m }) {
         places.clearings.push_back (
-          { ahead (base.garage.at, base.garage.forward, d),
+          { moved (base.garage.at, base.garage.forward, d),
             6.0f * u::m,
             true });
       }
       places.clearings.push_back (
-        { ahead (base.garage.at, base.garage.forward, 44.0f * u::m),
+        { moved (base.garage.at, base.garage.forward, 44.0f * u::m),
           4.8f * u::m,
           true });
     }
@@ -1457,7 +1440,7 @@ namespace moppe::game {
       for (meters_t d = -12.0f * u::m; d <= base.runway.length + 26.0f * u::m;
            d += 8.0f * u::m) {
         places.clearings.push_back (
-          { ahead (base.runway.start, base.runway.forward, d), 11.5f * u::m });
+          { moved (base.runway.start, base.runway.forward, d), 11.5f * u::m });
       }
     }
     if (base.launch_site.valid)
@@ -1465,14 +1448,14 @@ namespace moppe::game {
     if (base.nasa_site.valid) {
       places.clearings.push_back ({ base.nasa_site.at, 32.0f * u::m });
       places.clearings.push_back (
-        { ahead (base.nasa_site.at, base.nasa_site.forward, 24.0f * u::m),
+        { moved (base.nasa_site.at, base.nasa_site.forward, 24.0f * u::m),
           20.0f * u::m });
     }
     if (base.has_harvester_spot) {
       places.clearings.push_back ({ base.harvester_spot, 8.0f * u::m });
       if (base.garage.valid) {
         const position_t meet =
-          ahead (base.garage.at, base.garage.forward, 24.0f * u::m);
+          moved (base.garage.at, base.garage.forward, 24.0f * u::m);
         const position_t mid =
           position (position_value (base.harvester_spot) * 0.5f +
                     position_value (meet) * 0.5f);
@@ -1499,7 +1482,7 @@ namespace moppe::game {
                                const direction_t& forward) {
       const plan_displacement_t d =
         terrain::torus_offset (plan (origin), at, base.period);
-      const direction_t f = level_dir (direction_value (forward));
+      const direction_t f = level_dir (forward);
       const direction_t l = left_of (f);
       const meters_t lx = (meters_value (x_of (d)) * direction_value (l)[0] +
                            meters_value (z_of (d)) * direction_value (l)[2]) *
@@ -1579,7 +1562,7 @@ namespace moppe::game {
     using namespace trailhead_plan_parts;
     std::vector<ChaseCamera::Room> rooms;
     if (base.garage.valid) {
-      const direction_t f = level_dir (direction_value (base.garage.forward));
+      const direction_t f = level_dir (base.garage.forward);
       rooms.push_back ({
         .centre = base.garage.at,
         .x = left_of (f),
@@ -1590,8 +1573,7 @@ namespace moppe::game {
       });
     }
     if (base.vehicle_garage.valid) {
-      const direction_t f =
-        level_dir (direction_value (base.vehicle_garage.forward));
+      const direction_t f = level_dir (base.vehicle_garage.forward);
       rooms.push_back ({
         .centre = base.vehicle_garage.at,
         .x = left_of (f),
@@ -1612,8 +1594,7 @@ namespace moppe::game {
       });
     }
     if (base.house.valid) {
-      const direction_t f =
-        level_dir (direction_value (base.house.building.forward));
+      const direction_t f = level_dir (base.house.building.forward);
       rooms.push_back ({
         .centre = base.house.building.at,
         .x = left_of (f),
@@ -1637,7 +1618,7 @@ namespace moppe::game {
       x_of (base.period) > 1.0f * u::m && z_of (base.period) > 1.0f * u::m
         ? terrain::nearest_image (vg.at, feet, base.period)
         : vg.at;
-    const direction_t fwd = level_dir (direction_value (vg.forward));
+    const direction_t fwd = level_dir (vg.forward);
     const direction_t left = left_of (fwd);
     const displacement_t rel =
       quantity_cast<isq::displacement> (feet - near_vg);

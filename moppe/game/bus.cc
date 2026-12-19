@@ -7,6 +7,7 @@
 #include <moppe/game/place_names.hh>
 #include <moppe/game/places.hh>
 #include <moppe/gfx/mat4.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -20,10 +21,7 @@ namespace moppe::game {
   namespace {
     namespace bus_parts {
       // The way to the left of a level direction.
-      direction_t left_of (const direction_t& forward) {
-        const Vec3& f = direction_value (forward);
-        return unit_direction (Vec3 (f[2], 0.0f, -f[0]));
-      }
+      using spatial::left_of;
 
       // How far a plan step reaches, as std::hypot measures it (which
       // rounds otherwise than cr::hypot).

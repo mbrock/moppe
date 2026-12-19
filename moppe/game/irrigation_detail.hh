@@ -2,6 +2,7 @@
 
 #include <moppe/game/irrigation.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/spatial/geometry.hh>
 
 #include <cmath>
 
@@ -20,9 +21,7 @@ namespace moppe::game::irrigation::detail {
   constexpr auto lip = .067f * m;
   constexpr auto blade = .127f * m;
 
-  inline position_t shift (position_t p, displacement_t d) {
-    return p + quantity_cast<isq::position_vector> (d);
-  }
+  using spatial::moved;
 
   inline displacement_t delta (position_t a, position_t b) {
     return quantity_cast<isq::displacement> (a - b);
@@ -39,7 +38,7 @@ namespace moppe::game::irrigation::detail {
   inline position_t at (const Drop& d, seconds_t age) {
     const auto t = seconds_value (age);
     const auto v = velocity_value (d.velocity);
-    return shift (d.from,
+    return moved (d.from,
                   displacement (v * t) -
                     displacement ({}, .5f * standard_gravity * age * age, {}));
   }
@@ -87,7 +86,7 @@ namespace moppe::game::irrigation::detail {
   }
 
   inline position_t mouth (const Irrigation& p) {
-    return shift (p.grip.at, along (p.aim, nozzle_length));
+    return moved (p.grip.at, along (p.aim, nozzle_length));
   }
 
   inline position_t tail (const Irrigation& p) {
@@ -95,7 +94,7 @@ namespace moppe::game::irrigation::detail {
   }
 
   inline position_t coupling (const WaterTap& tap) {
-    return shift (tap.spout, displacement ({}, -.08f * m, {}));
+    return moved (tap.spout, displacement ({}, -.08f * m, {}));
   }
 
   // The hose drops from a coupling to a small reserve of loops lying
@@ -107,7 +106,7 @@ namespace moppe::game::irrigation::detail {
   inline position_t anchor (const Irrigation& p, const Waterworks& w) {
     const auto on_ground = offset (p.coil, .245f * m, {}, {});
     const auto outlet = coupling (w.taps[*p.fitting]);
-    return shift (on_ground,
+    return moved (on_ground,
                   delta (outlet, on_ground) *
                     unwound (p).numerical_value_in (one));
   }

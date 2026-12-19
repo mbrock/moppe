@@ -1,6 +1,7 @@
 #include <moppe/game/directions.hh>
 #include <moppe/game/fingerposts.hh>
 #include <moppe/game/frame_view.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <moppe/render/renderer.hh>
@@ -708,9 +709,7 @@ namespace moppe::game {
       return builder.add (contours);
     }
 
-    position_t shift (const position_t& at, const displacement_t& by) {
-      return at + quantity_cast<isq::position_vector> (by);
-    }
+    using spatial::moved;
 
     void post_facet (render::DrawList& dl,
                      const direction_t& normal,
@@ -780,7 +779,7 @@ namespace moppe::game {
                                        direction_value (p.along_dir)[0]));
         const auto height =
           k_post_top - .30f * u::m - k_board_step * static_cast<float> (p.row);
-        p.middle = shift (foot, along (up, height));
+        p.middle = moved (foot, along (up, height));
         timber.arms.push_back (
           { height, along (arm.direction, k_post_half + p.length) });
         placed.push_back (std::move (p));
@@ -802,7 +801,7 @@ namespace moppe::game {
       // A point of the board, a metres out from the post and b up from
       // its middle line, on the side `side` of its middle plane.
       const auto at = [&] (const render::OutlinePoint& e, int side) {
-        return shift (
+        return moved (
           p.middle,
           along (p.along_dir, k_post_half + e.x * u::m) +
             along (up, e.y * u::m) +
@@ -908,7 +907,7 @@ namespace moppe::game {
       const auto& post = posts[i];
       // Sink the post from the same reading used by the board picker.
       const position_t foot =
-        shift (signs.timber[i].foot, along (up, -0.3f * u::m));
+        moved (signs.timber[i].foot, along (up, -0.3f * u::m));
       // Square to the first arm, as it would have been set.
       const direction_t e =
         post.arms.empty ()
@@ -929,28 +928,28 @@ namespace moppe::game {
         const displacement_t& a = corner[k];
         const displacement_t& b = corner[(k + 1) % 4];
         post_quad (dl,
-                   shift (foot, b),
-                   shift (foot, a),
-                   shift (foot, a + to_top),
-                   shift (foot, b + to_top));
+                   moved (foot, b),
+                   moved (foot, a),
+                   moved (foot, a + to_top),
+                   moved (foot, b + to_top));
       }
       // Red ochre over a pale drip edge reads even end-on to the boards.
-      const position_t peak = shift (foot, along (up, top + 0.19f * u::m));
+      const position_t peak = moved (foot, along (up, top + 0.19f * u::m));
       const displacement_t fascia = along (up, .08f * u::m);
       std::array<position_t, 4> rim;
       for (int k = 0; k < 4; ++k)
-        rim[k] = shift (foot, to_top + corner[k] * 2.5f);
+        rim[k] = moved (foot, to_top + corner[k] * 2.5f);
       dl.color (.43f, .37f, .29f, 1.f);
       post_quad (dl,
-                 shift (rim[0], -fascia),
-                 shift (rim[1], -fascia),
-                 shift (rim[2], -fascia),
-                 shift (rim[3], -fascia));
+                 moved (rim[0], -fascia),
+                 moved (rim[1], -fascia),
+                 moved (rim[2], -fascia),
+                 moved (rim[3], -fascia));
       for (int k = 0; k < 4; ++k) {
         const position_t a = rim[k];
         const position_t b = rim[(k + 1) % 4];
         dl.color (.96f, .91f, .77f, 1.f);
-        post_quad (dl, shift (b, -fascia), shift (a, -fascia), a, b);
+        post_quad (dl, moved (b, -fascia), moved (a, -fascia), a, b);
         dl.color (.78f, .18f, .08f, 1.f);
         const Vec3 n = cross (position_value (b) - position_value (peak),
                               position_value (a) - position_value (peak));

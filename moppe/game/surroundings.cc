@@ -17,6 +17,7 @@
 #include <moppe/game/riga_sites.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_contact.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -39,9 +40,7 @@ namespace moppe::game {
              u::m;
     }
 
-    position_t shift (const position_t& p, const displacement_t& d) {
-      return p + quantity_cast<isq::position_vector> (d);
-    }
+    using spatial::moved;
 
     square_meters_t plan_distance2 (const position_t& a, const position_t& b) {
       const plan_displacement_t d = plan (a) - plan (b);
@@ -81,7 +80,7 @@ namespace moppe::game {
       spray.spread = (0.5f + 0.5f * vigour.numerical_value_in (one)) * one;
       spray.flake = true;
       session.dust ().emit (
-        shift (at, displacement (Vec3 (0, 0.03f, 0))),
+        moved (at, displacement (Vec3 (0, 0.03f, 0))),
         velocity (Vec3 (0, 1.2f + 1.4f * vigour.numerical_value_in (one), 0)),
         drops,
         DisplayColor (s, s * 1.02f, s),
@@ -152,7 +151,7 @@ namespace moppe::game {
         -0.5f * isq::acceleration[u::m / pow<2> (u::s)];
       steam.spread = 0.25f * one;
       session.dust ().emit (
-        shift (pan.place, displacement (Vec3 (0, 0.08f, 0))),
+        moved (pan.place, displacement (Vec3 (0, 0.08f, 0))),
         velocity (Vec3 (0, 0.5f, 0)),
         1,
         DisplayColor (s, s, s),
@@ -234,7 +233,7 @@ namespace moppe::game {
         const proportion_t carried =
           (line.from_boat ? 0.9f : 0.45f) * proportion[one];
         const position_t next =
-          shift (line.bobber,
+          moved (line.bobber,
                  quantity_cast<isq::displacement> (
                    current_at (around, line.bobber) * (carried * dt)));
         const meters_t level = water_surface_at (
@@ -303,7 +302,7 @@ namespace moppe::game {
         spark.spread = 0.5f * one;
         spark.additive = true;
         session.dust ().emit (
-          shift (camp.hearth,
+          moved (camp.hearth,
                  displacement (Vec3 (meters_value (scatter (0.12f * u::m)),
                                      0.4f,
                                      meters_value (scatter (0.12f * u::m))))),
@@ -327,7 +326,7 @@ namespace moppe::game {
           -0.35f * isq::acceleration[u::m / pow<2> (u::s)];
         smoke.spread = 0.45f * one;
         session.dust ().emit (
-          shift (camp.hearth, displacement (Vec3 (0, 0.9f, 0))),
+          moved (camp.hearth, displacement (Vec3 (0, 0.9f, 0))),
           velocity (Vec3 (0.35f, 0.7f, 0.12f)),
           1,
           DisplayColor (s * 1.06f, s, s * 0.95f),
@@ -566,7 +565,7 @@ namespace moppe::game {
         } else if (prop.kind == ConvivialPropKind::Campsite) {
           // Fireside bench stands 1.75 m in front of the fire ring, facing it.
           const position_t seat =
-            shift (prop.at, along (prop.forward, 1.75f * u::m));
+            moved (prop.at, along (prop.forward, 1.75f * u::m));
           consider (seat,
                     unit_direction (-direction_value (prop.forward)),
                     2.2f * u::m,
@@ -587,7 +586,7 @@ namespace moppe::game {
         // The shelter bench runs along the inside back wall (-0.45 m from
         // shelter center along to_road), facing straight out toward the road.
         const position_t seat =
-          shift (shelter_at, along (to_road, -0.45f * u::m));
+          moved (shelter_at, along (to_road, -0.45f * u::m));
         consider (seat, to_road, 2.5f * u::m);
       }
     }
@@ -610,7 +609,7 @@ namespace moppe::game {
       // Vindskydd timber sleeping deck sits behind the hearth at z = -2.55 m,
       // looking out (+forward) across the fire ring and peak vista.
       const position_t raw_deck =
-        shift (prop.at, along (prop.forward, -2.55f * u::m));
+        moved (prop.at, along (prop.forward, -2.55f * u::m));
       const position_t near =
         x_of (period) > 0.0f * u::m && z_of (period) > 0.0f * u::m
           ? terrain::nearest_image (raw_deck, feet, period)
@@ -675,7 +674,7 @@ namespace moppe::game {
     if (!ahead)
       return std::nullopt;
     const position_t ahead_spot =
-      shift (walker.position (), along (*ahead, 1.3f * u::m));
+      moved (walker.position (), along (*ahead, 1.3f * u::m));
     const meters_t ground = ground_at (around, ahead_spot);
     if (ground < around.world->water_level + 0.2f * u::m)
       return std::nullopt;
@@ -686,7 +685,7 @@ namespace moppe::game {
                                        along (*ahead, -0.5f * u::m),
                                        along (side, 0.5f * u::m),
                                        along (side, -0.5f * u::m) })
-      if (abs (ground_at (around, shift (hearth, off)) - ground) > 0.22f * u::m)
+      if (abs (ground_at (around, moved (hearth, off)) - ground) > 0.22f * u::m)
         return std::nullopt;
     // Keep the dry, level-ground test on the simulation surface. Seat
     // the stones and everything they carry on the actual near triangles,
@@ -889,7 +888,7 @@ namespace moppe::game {
     }
     for (meters_t reach = longest_cast; reach >= shortest_cast;
          reach -= 0.5f * u::m)
-      if (auto water = at_spot (shift (from->at, along (*ahead, reach))))
+      if (auto water = at_spot (moved (from->at, along (*ahead, reach))))
         return water;
     return std::nullopt;
   }
@@ -939,7 +938,7 @@ namespace moppe::game {
       return sample (at);
     }
     for (auto reach = 0.f * u::m; reach <= max_scoop_reach; reach += .4f * u::m)
-      if (const auto source = sample (shift (feet, along (ahead, reach))))
+      if (const auto source = sample (moved (feet, along (ahead, reach))))
         return source;
     return std::nullopt;
   }
@@ -1385,7 +1384,7 @@ namespace moppe::game {
         steam_age (camp, logic.m_total_time) < 9.f * u::s ||
         fire_burn (camp, logic.m_total_time) < .85f * proportion[one])
       return false;
-    const auto ring = shift (seat.seat, along (seat.forward, 1.75f * u::m));
+    const auto ring = moved (seat.seat, along (seat.forward, 1.75f * u::m));
     return plan_distance (ring, camp.hearth) < .18f * u::m;
   }
 
@@ -1399,7 +1398,7 @@ namespace moppe::game {
     camp.steam_time = logic.m_total_time;
     camp.steam_contact =
       camp.steam_time + duration_t (pour_release + pour_flight);
-    camp.hot_stones = shift (camp.hearth,
+    camp.hot_stones = moved (camp.hearth,
                              along (camp.place_rest.forward, -.42f * u::m) +
                                displacement (Vec3 (0, .11f, 0)));
   }

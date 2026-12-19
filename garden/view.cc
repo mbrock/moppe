@@ -150,9 +150,8 @@ namespace moppe::garden {
     if (mode == Mode::plan)
       target += plan_displacement ({}, box.depth () * .039f);
     else {
-      auto a = radians_in (radians_t (heading));
-      auto shift = std::max (box.width (), box.depth ()) * .13f;
-      target += plan_displacement (-std::sin (a) * shift, std::cos (a) * shift);
+      const auto shift = std::max (box.width (), box.depth ()) * .13f;
+      target -= plan (along (spatial::bearing (heading), shift));
     }
     const auto f = frame (site, w, h);
     const auto scale = panel_scale (f.width, f.height).numerical_value_in (one);
@@ -190,12 +189,10 @@ namespace moppe::garden {
   }
 
   Frame View::frame (const Survey& s, int w, int h) const {
-    const auto yaw = radians_in (radians_t (heading));
-    const auto tilt = radians_in (radians_t (pitch));
-    const float sn = std::sin (yaw), cs = std::cos (yaw);
-    const auto flat = Vec3 (sn, 0, -cs), right = Vec3 (cs, 0, sn);
-    const auto dir =
-      normalized (flat * std::cos (tilt) + Vec3 (0, std::sin (tilt), 0));
+    const direction_t flat = spatial::bearing (heading);
+    const auto right = -direction_value (spatial::left_of (flat));
+    const auto dir = normalized (direction_value (flat) * moppe::cos (pitch) +
+                                 Vec3 (0, moppe::sin (pitch), 0));
     const auto up = cross (right, dir);
     const bool walk = mode == Mode::walk;
     const bool garden = mode == Mode::garden;
@@ -211,9 +208,9 @@ namespace moppe::garden {
                                                 u::m;
     auto focus = s.on_ground (target, height);
     if (garden)
-      focus = moved (focus, along (unit_direction (flat), distance * .185f));
+      focus = moved (focus, flat, distance * .185f);
     const auto eye =
-      walk ? focus : moved (focus, along (unit_direction (-dir), distance));
+      walk ? focus : moved (focus, unit_direction (-dir), distance);
     return { eye,
              focus,
              dir,
@@ -225,22 +222,22 @@ namespace moppe::garden {
                std::tan (radians_in (radians_t (fov)) * .5f) };
   }
 
-  void View::look (float dx, float dy) {
+  void View::look (points_t dx, points_t dy) {
     if (mode == Mode::plan)
       return;
     whole_plot = false;
-    heading += dx * .23f * u::deg;
+    heading += points_value (dx) * .23f * u::deg;
     const bool walk = mode == Mode::walk;
-    pitch = std::clamp (pitch + dy * (walk ? -.19f : .19f) * u::deg,
-                        -89.5f * u::deg,
-                        (walk ? 83.f : -4.f) * u::deg);
+    pitch =
+      std::clamp (pitch + points_value (dy) * (walk ? -.19f : .19f) * u::deg,
+                  -89.5f * u::deg,
+                  (walk ? 83.f : -4.f) * u::deg);
   }
 
   void View::pan (const Survey& site, meters_t right, meters_t ahead) {
-    const auto angle = radians_in (radians_t (heading));
-    const float c = std::cos (angle), s = std::sin (angle);
-    auto step =
-      plan_displacement (right * c + ahead * s, right * s - ahead * c);
+    const auto forward = spatial::bearing (heading);
+    const auto step =
+      plan (along (forward, ahead) - along (spatial::left_of (forward), right));
     auto candidate = target + step;
     if (!on_foot () && site.ground.back ().sample (candidate)) {
       whole_plot = false;

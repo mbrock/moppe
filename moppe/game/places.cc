@@ -12,6 +12,7 @@
 #include <moppe/gfx/mat4.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/platform/platform.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -87,11 +88,7 @@ namespace moppe::game {
                                      std::sin (radians_value (angle))));
       }
 
-      // `at` moved `distance` along `way`.
-      position_t
-      ahead (const position_t& at, const direction_t& way, meters_t distance) {
-        return at + quantity_cast<isq::position_vector> (along (way, distance));
-      }
+      using spatial::moved;
 
       // From `from` to `to`.
       displacement_t offset (const position_t& from, const position_t& to) {
@@ -113,10 +110,7 @@ namespace moppe::game {
         return x_of (d) * x_of (d) + z_of (d) * z_of (d);
       }
 
-      direction_t left_of (const direction_t& forward) {
-        const Vec3& f = direction_value (forward);
-        return unit_direction (Vec3 (f[2], 0.0f, -f[0]));
-      }
+      using spatial::left_of;
 
       terrain::SurfaceElevation elevation_of (const position_t& at) {
         return terrain::surface_elevation_point (position_value (at)[1] * u::m);
@@ -125,7 +119,7 @@ namespace moppe::game {
       // `at`, standing at height zero, raised up to `height`.
       position_t lifted (const position_t& at,
                          terrain::SurfaceElevation height) {
-        return ahead (at, up, terrain::surface_elevation_value (height) * u::m);
+        return moved (at, up, terrain::surface_elevation_value (height) * u::m);
       }
 
       position_t on_ground (const PlaceGround& g, const plan_position_t& at) {
@@ -166,7 +160,7 @@ namespace moppe::game {
         for (int ring = 1; ring <= 2; ++ring)
           for (int i = 0; i < 12; ++i) {
             const position_t p =
-              ahead (at, bearing (tau * i / 12.0f), radius * ring / 2);
+              moved (at, bearing (tau * i / 12.0f), radius * ring / 2);
             const terrain::SurfaceElevation h = g.ground (plan (p));
             low = std::min (low, h);
             high = std::max (high, h);
@@ -182,7 +176,7 @@ namespace moppe::game {
         for (int ring = 0; ring <= 2; ++ring)
           for (int i = 0; i < (ring ? 12 : 1); ++i) {
             const position_t p =
-              ahead (at, bearing (tau * i / 12.0f), radius * ring / 2);
+              moved (at, bearing (tau * i / 12.0f), radius * ring / 2);
             if (depth_at (g, plan (p)) > -margin)
               return false;
           }
@@ -260,7 +254,7 @@ namespace moppe::game {
         meters_t length = 0.0f * u::m;
         bool wet = false;
         for (; length <= most; length += 0.5f * u::m) {
-          const position_t p = ahead (at, out, length);
+          const position_t p = moved (at, out, length);
           const terrain::ElevationChange depth = water - g.ground (plan (p));
           wet = wet || depth > 0.0f * u::m;
           if ((wet && depth < -0.1f * u::m) || (!wet && length > 8.0f * u::m))
@@ -274,7 +268,7 @@ namespace moppe::game {
         const direction_t side = left_of (out);
         for (const meters_t s : { -2.0f * u::m, 2.0f * u::m }) {
           const position_t p =
-            ahead (ahead (at, out, length - 2.0f * u::m), side, s);
+            moved (moved (at, out, length - 2.0f * u::m), side, s);
           if (water - g.ground (plan (p)) < 0.5f * wanted)
             return std::nullopt;
         }
@@ -296,7 +290,7 @@ namespace moppe::game {
           bool through = true;
           for (const meters_t reach :
                { 8.0f * u::m, 16.0f * u::m, 26.0f * u::m, 40.0f * u::m }) {
-            const position_t p = ahead (shore, out, reach);
+            const position_t p = moved (shore, out, reach);
             const terrain::ElevationChange depth = water - g.ground (plan (p));
             if (reach >= 16.0f * u::m && depth < 0.3f * u::m)
               through = false;
@@ -330,7 +324,7 @@ namespace moppe::game {
           for (meters_t r = 0.0f * u::m; r <= 60.0f * u::m; r += 4.0f * u::m)
             for (int k = 0; k < (r > 0.0f * u::m ? 12 : 1); ++k) {
               const position_t shore =
-                ahead (centre, bearing (tau * k / 12.0f), r);
+                moved (centre, bearing (tau * k / 12.0f), r);
               // Dry, just above the water.
               const terrain::ElevationChange above =
                 g.ground (plan (shore)) - sea;
@@ -367,19 +361,19 @@ namespace moppe::game {
         // bow to the land, tied to the post there.
         const direction_t side = left_of (jetty.out);
         const position_t head =
-          ahead (jetty.root, jetty.out, jetty.length - 3.2f * u::m);
+          moved (jetty.root, jetty.out, jetty.length - 3.2f * u::m);
         const auto deep = [&] (const direction_t& way) {
-          const position_t p = ahead (head, way, 2.0f * u::m);
+          const position_t p = moved (head, way, 2.0f * u::m);
           return sea - g.ground (plan (p));
         };
         const direction_t deeper = deep (side) >= deep (-side) ? side : -side;
         best->berth =
           terrain::at_elevation (
-            plan (ahead (head, deeper, jetty.half_width + 0.85f * u::m)), sea)
+            plan (moved (head, deeper, jetty.half_width + 0.85f * u::m)), sea)
             .point_for (terrain::torus_origin, g.period);
         best->berth_forward = -jetty.out;
         best->bollard =
-          ahead (ahead (jetty.root, jetty.out, jetty.length - 0.9f * u::m),
+          moved (moved (jetty.root, jetty.out, jetty.length - 0.9f * u::m),
                  deeper,
                  jetty.half_width - 0.12f * u::m)
             .point_for (terrain::torus_origin, g.period);
@@ -391,7 +385,7 @@ namespace moppe::game {
         auto under = elevation_of (s.centre);
         for (int k = 0; k < 12; ++k) {
           const auto p =
-            ahead (s.centre, bearing (tau * k / 12), s.platform_radius);
+            moved (s.centre, bearing (tau * k / 12), s.platform_radius);
           under = std::max (under, g.ground (plan (p)));
         }
         s.hearth = terrain::at_elevation (
@@ -413,7 +407,7 @@ namespace moppe::game {
         for (meters_t r = 1.0f * u::m; r <= 10.0f * u::m; r += 1.0f * u::m)
           for (int k = 0; k < 16; ++k) {
             const position_t p =
-              ahead (on_ground (g, place.at), bearing (tau * k / 16), r);
+              moved (on_ground (g, place.at), bearing (tau * k / 16), r);
             const position_t at = on_ground (g, plan (p));
             if (elevation_of (at) > elevation_of (top))
               top = at;
@@ -428,7 +422,7 @@ namespace moppe::game {
         direction_t gentle = unit_direction (Vec3 (1, 0, 0));
         for (int k = 0; k < 48; ++k) {
           const direction_t way = bearing (tau * k / 48.0f);
-          const position_t p = ahead (top, way, s.wall_radius + 5.0f * u::m);
+          const position_t p = moved (top, way, s.wall_radius + 5.0f * u::m);
           const terrain::ElevationChange fall =
             elevation_of (top) - g.ground (plan (p));
           if (fall < gentlest) {
@@ -469,7 +463,7 @@ namespace moppe::game {
             static_cast<int> (radians_value (tau) * meters_value (r) / 3.0f));
           for (int k = 0; k < around; ++k) {
             const position_t at =
-              on_ground (g, plan (ahead (near, bearing (tau * k / around), r)));
+              on_ground (g, plan (moved (near, bearing (tau * k / around), r)));
             const meters_t rough = relief (g, at, room);
             if (rough > flat ||
                 !dry_round (g, at, room + 6.0f * u::m, 1.0f * u::m))
@@ -509,7 +503,7 @@ namespace moppe::game {
         for (int i = -2; i <= 2; ++i)
           for (int j = -2; j <= 2; ++j) {
             const position_t p =
-              ahead (ahead (at, l, hx * i / 2.0f), f, hz * j / 2.0f);
+              moved (moved (at, l, hx * i / 2.0f), f, hz * j / 2.0f);
             high = std::max (high, g.ground (plan (p)));
           }
         position_value (at)[1] = terrain::surface_elevation_value (
@@ -533,7 +527,7 @@ namespace moppe::game {
         speed_t fastest = 0.0f * (u::m / u::s);
         for (meters_t r = 4.0f * u::m; r <= 50.0f * u::m; r += 2.0f * u::m)
           for (int k = 0; k < 24; ++k) {
-            const position_t p = ahead (outlet, bearing (tau * k / 24.0f), r);
+            const position_t p = moved (outlet, bearing (tau * k / 24.0f), r);
             if (depth_at (g, plan (p)) < 0.15f * u::m)
               continue;
             const speed_t speed = speed_at (g, plan (p));
@@ -558,7 +552,7 @@ namespace moppe::game {
           // side is drier and levellest.
           for (meters_t d = 10.0f * u::m; d <= 40.0f * u::m && taken.empty ();
                d += 3.0f * u::m) {
-            const position_t water = ahead (outlet, down, d);
+            const position_t water = moved (outlet, down, d);
             if (depth_at (g, plan (water)) < 0.1f * u::m ||
                 speed_at (g, plan (water)) < 0.15f * (u::m / u::s))
               continue;
@@ -566,7 +560,7 @@ namespace moppe::game {
                  { left_of (down), -left_of (down) }) {
               meters_t bank = 0.0f * u::m;
               while (bank < 12.0f * u::m &&
-                     depth_at (g, plan (ahead (water, across, bank))) >
+                     depth_at (g, plan (moved (water, across, bank))) >
                        -0.25f * u::m)
                 bank += 0.5f * u::m;
               if (bank >= 12.0f * u::m)
@@ -574,7 +568,7 @@ namespace moppe::game {
               // The wheel stands in the water's edge; the house's middle
               // 3.2 m back from it.
               const position_t at =
-                on_ground (g, plan (ahead (water, across, bank + 3.0f * u::m)));
+                on_ground (g, plan (moved (water, across, bank + 3.0f * u::m)));
               if (relief (g, at, 3.0f * u::m) > 1.6f * u::m)
                 continue;
               const terrain::RoadSample road = road_near (g, at);
@@ -639,7 +633,7 @@ namespace moppe::game {
         const terrain::SurfaceElevation lake = [&] {
           for (meters_t r = 6.0f * u::m; r <= 30.0f * u::m; r += 2.0f * u::m)
             for (int k = 0; k < 24; ++k) {
-              const position_t p = ahead (outlet, bearing (tau * k / 24.0f), r);
+              const position_t p = moved (outlet, bearing (tau * k / 24.0f), r);
               if (depth_at (g, plan (p)) > 0.6f * u::m &&
                   speed_at (g, plan (p)) < 0.05f * (u::m / u::s))
                 return g.water (plan (p));
@@ -652,7 +646,7 @@ namespace moppe::game {
              r += 4.0f * u::m)
           for (int k = 0; k < 24; ++k) {
             const position_t shore =
-              ahead (outlet, bearing (tau * k / 24.0f), r);
+              moved (outlet, bearing (tau * k / 24.0f), r);
             const terrain::ElevationChange d = depth_at (g, plan (shore));
             if (d > 0.1f * u::m || d < -0.8f * u::m)
               continue;
@@ -660,7 +654,7 @@ namespace moppe::game {
               seaward (g, shore, lake, false);
             if (!out)
               continue;
-            const position_t tip = ahead (shore, *out, 10.0f * u::m);
+            const position_t tip = moved (shore, *out, 10.0f * u::m);
             if (speed_at (g, plan (tip)) > 0.06f * (u::m / u::s) ||
                 abs (g.water (plan (tip)) - lake) > 0.15f * u::m)
               continue;
@@ -786,7 +780,7 @@ namespace moppe::game {
             for (const meters_t off :
                  { -50.0f * u::m, -28.0f * u::m, 28.0f * u::m, 50.0f * u::m })
               consider (
-                moppe::plan (ahead (at_height (b, 0.0f * u::m), across, off)),
+                moppe::plan (moved (at_height (b, 0.0f * u::m), across, off)),
                 penalty);
           }
         }
@@ -1080,7 +1074,7 @@ namespace moppe::game {
       for (int k = 0; k < 12; ++k) {
         const position_t p = on_ground (
           ground,
-          moppe::plan (ahead (*middle, bearing (tau * k / 12), 3.0f * u::m)));
+          moppe::plan (moved (*middle, bearing (tau * k / 12), 3.0f * u::m)));
         if (relief (ground, p, 0.7f * u::m) > 0.3f * u::m ||
             !dry_round (ground, p, 1.0f * u::m, 0.4f * u::m))
           continue;
@@ -1448,7 +1442,7 @@ namespace moppe::game {
           for (const direction_t& across : { -side, side }) {
             const position_t top = terrain::at_elevation (
               plan (
-                ahead (ahead (jetty.root, out, d), across, hw - 0.06f * u::m)),
+                moved (moved (jetty.root, out, d), across, hw - 0.06f * u::m)),
               jetty.deck - 0.05f * u::m);
             const terrain::SurfaceElevation bed =
               g.ground (plan (top)) - 0.6f * u::m;
@@ -1463,7 +1457,7 @@ namespace moppe::game {
               0.15f * u::m;
             timber (dl, random, 0.8f * proportion[one]);
             box (dl,
-                 ahead (top, axis, -(tall * 0.5f - 0.15f * u::m)),
+                 moved (top, axis, -(tall * 0.5f - 0.15f * u::m)),
                  side,
                  axis,
                  across_of (side, axis),
@@ -1474,7 +1468,7 @@ namespace moppe::game {
         for (const direction_t& across : { -side, side }) {
           timber (dl, random, 0.6f * proportion[one]);
           box (dl,
-               ahead (ahead (ahead (jetty.root, out, jetty.length * 0.5f),
+               moved (moved (moved (jetty.root, out, jetty.length * 0.5f),
                              across,
                              hw - 0.12f * u::m),
                       up,
@@ -1497,7 +1491,7 @@ namespace moppe::game {
                             .numerical_value_in (one)));
           timber (dl, random, 0.0f * proportion[one]);
           box (dl,
-               ahead (ahead (ahead (jetty.root, out, d), up, -0.025f * u::m),
+               moved (moved (moved (jetty.root, out, d), up, -0.025f * u::m),
                       side,
                       random.between (-0.03f * u::m, 0.03f * u::m)),
                across,
@@ -1520,26 +1514,26 @@ namespace moppe::game {
           // Mooring bollard + coiled hemp rope on the -side outer head corner.
           {
             const position_t bol = terrain::at_elevation (
-              plan (ahead (
-                ahead (jetty.root, out, head_d), -side, hw - 0.16f * u::m)),
+              plan (moved (
+                moved (jetty.root, out, head_d), -side, hw - 0.16f * u::m)),
               jetty.deck);
             timber (dl, random, 0.85f * proportion[one]);
             box (dl,
-                 ahead (bol, up, 0.28f * u::m),
+                 moved (bol, up, 0.28f * u::m),
                  side,
                  up,
                  out,
                  spatial_extent_in_metres (Vec3 (0.20f, 0.58f, 0.20f)));
             dl.color (iron_col);
             box (dl,
-                 ahead (bol, up, 0.56f * u::m),
+                 moved (bol, up, 0.56f * u::m),
                  side,
                  up,
                  out,
                  spatial_extent_in_metres (Vec3 (0.23f, 0.06f, 0.23f)));
             dl.color (hemp_rope);
             box (dl,
-                 ahead (bol, up, 0.08f * u::m),
+                 moved (bol, up, 0.08f * u::m),
                  side,
                  up,
                  out,
@@ -1553,17 +1547,17 @@ namespace moppe::game {
                d += 5.0f * u::m) {
             for (const direction_t& across : { -side, side }) {
               const position_t cl = terrain::at_elevation (
-                plan (ahead (
-                  ahead (jetty.root, out, d), across, hw - 0.14f * u::m)),
+                plan (moved (
+                  moved (jetty.root, out, d), across, hw - 0.14f * u::m)),
                 jetty.deck);
               box (dl,
-                   ahead (cl, up, 0.04f * u::m),
+                   moved (cl, up, 0.04f * u::m),
                    side,
                    up,
                    out,
                    spatial_extent_in_metres (Vec3 (0.06f, 0.06f, 0.12f)));
               box (dl,
-                   ahead (cl, up, 0.08f * u::m),
+                   moved (cl, up, 0.08f * u::m),
                    side,
                    up,
                    out,
@@ -1574,38 +1568,38 @@ namespace moppe::game {
           // corner.
           {
             const position_t pile = terrain::at_elevation (
-              plan (ahead (
-                ahead (jetty.root, out, head_d), side, hw - 0.15f * u::m)),
+              plan (moved (
+                moved (jetty.root, out, head_d), side, hw - 0.15f * u::m)),
               jetty.deck);
             timber (dl, random, 0.78f * proportion[one]);
             box (dl,
-                 ahead (pile, up, 1.05f * u::m),
+                 moved (pile, up, 1.05f * u::m),
                  side,
                  up,
                  out,
                  spatial_extent_in_metres (Vec3 (0.16f, 2.12f, 0.16f)));
             dl.color (iron_col);
             box (dl,
-                 ahead (pile, up, 2.13f * u::m),
+                 moved (pile, up, 2.13f * u::m),
                  side,
                  up,
                  out,
                  spatial_extent_in_metres (Vec3 (0.22f, 0.05f, 0.22f)));
             box (dl,
-                 ahead (pile, up, 2.41f * u::m),
+                 moved (pile, up, 2.41f * u::m),
                  side,
                  up,
                  out,
                  spatial_extent_in_metres (Vec3 (0.28f, 0.07f, 0.28f)));
             box (dl,
-                 ahead (pile, up, 2.47f * u::m),
+                 moved (pile, up, 2.47f * u::m),
                  side,
                  up,
                  out,
                  spatial_extent_in_metres (Vec3 (0.16f, 0.06f, 0.16f)));
             dl.color (glass_col);
             box (dl,
-                 ahead (pile, up, 2.27f * u::m),
+                 moved (pile, up, 2.27f * u::m),
                  side,
                  up,
                  out,
@@ -1613,7 +1607,7 @@ namespace moppe::game {
             colliders.push_back (mov::Trunk {
               .root = pile, .height = 2.50f * u::m, .radius = 0.13f * u::m });
             if (harbor_lanterns)
-              harbor_lanterns->push_back (ahead (pile, up, 2.27f * u::m));
+              harbor_lanterns->push_back (moved (pile, up, 2.27f * u::m));
           }
         }
         // The deck to stand on: capsules lying along it, their tops at the
@@ -1622,7 +1616,7 @@ namespace moppe::game {
         for (const meters_t s : { -0.55f * hw, 0.0f * hw, 0.55f * hw }) {
           mov::Trunk deck;
           deck.root =
-            ahead (ahead (ahead (jetty.root, side, s), out, -0.2f * u::m),
+            moved (moved (moved (jetty.root, side, s), out, -0.2f * u::m),
                    up,
                    -radius);
           deck.axis = out;
@@ -1670,7 +1664,7 @@ namespace moppe::game {
             if (in_gap (a))
               continue;
             const direction_t way = bearing (a);
-            const position_t at = ahead (
+            const position_t at = moved (
               centre, way, r + random.between (-0.08f * u::m, 0.08f * u::m));
             const terrain::SurfaceElevation ground = g.ground (plan (at));
             const meters_t radius =
@@ -1697,7 +1691,7 @@ namespace moppe::game {
           if (in_gap (a))
             continue;
           const meters_t off = random.between (-1.6f * u::m, 1.6f * u::m);
-          const position_t at = ahead (centre, bearing (a), r + off);
+          const position_t at = moved (centre, bearing (a), r + off);
           build_fieldstone (dl,
                             seed * 53u + i,
                             lifted (at, g.ground (plan (at)) - 0.08f * u::m),
@@ -1712,7 +1706,7 @@ namespace moppe::game {
         if (s.ruin < 0.7f * proportion[one])
           for (const int side : { -1, 1 }) {
             const position_t at =
-              ahead (centre, bearing (gate + side * half_gap * 1.25f), r);
+              moved (centre, bearing (gate + side * half_gap * 1.25f), r);
             build_fieldstone (dl,
                               seed * 7u + (side > 0 ? 1u : 2u),
                               lifted (at, g.ground (plan (at)) - 0.15f * u::m),
@@ -1732,7 +1726,7 @@ namespace moppe::game {
           if (in_gap (a))
             continue;
           mov::Trunk stone;
-          const position_t at = ahead (centre, bearing (a), r);
+          const position_t at = moved (centre, bearing (a), r);
           stone.root = terrain::at_elevation (
             plan (at), g.ground (plan (at)) - 0.1f * u::m);
           stone.axis = up;
@@ -1764,7 +1758,7 @@ namespace moppe::game {
             const radians_t a =
               tau * (i + 0.5f * (k % 2) + random.between (-0.12f, 0.12f)) /
               around;
-            const position_t at = ahead (middle, bearing (a), R - 0.25f * u::m);
+            const position_t at = moved (middle, bearing (a), R - 0.25f * u::m);
             const terrain::SurfaceElevation ground = g.ground (plan (at));
             // The lowest course reaches down to the ground, wherever
             // that is under it.
@@ -1795,7 +1789,7 @@ namespace moppe::game {
             if (random.within (0.6f * s.ruin))
               continue;
             const position_t at =
-              ahead (ahead (middle, bearing (a), ring * (R * 0.55f)),
+              moved (moved (middle, bearing (a), ring * (R * 0.55f)),
                      bearing (random.between (0.0f * u::rad, tau)),
                      meters_t (0.25f * u::m * s.ruin));
             build_fieldstone (
@@ -1815,7 +1809,7 @@ namespace moppe::game {
              i < static_cast<int> ((14 * s.ruin).numerical_value_in (one));
              ++i) {
           const position_t at =
-            ahead (middle,
+            moved (middle,
                    bearing (random.between (0.0f * u::rad, tau)),
                    R + random.between (0.1f * u::m, 1.4f * u::m));
           build_fieldstone (dl,
@@ -1838,7 +1832,7 @@ namespace moppe::game {
             const auto offset = radius * (1.0f + 0.11f * libm::sin (a * 3) +
                                           0.06f * libm::cos (a * 7));
             const auto p =
-              lifted (ahead (middle, bearing (a), offset), top + height);
+              lifted (moved (middle, bearing (a), offset), top + height);
             dl.color (colour);
             model_mesh::project_uv (
               dl,
@@ -1889,7 +1883,7 @@ namespace moppe::game {
             if (random.chance () < 0.15f * probability[one])
               continue;
             const position_t at =
-              ahead (ahead (middle, gate, d),
+              moved (moved (middle, gate, d),
                      side,
                      w + random.between (-0.08f * u::m, 0.08f * u::m));
             build_fieldstone (
@@ -2244,7 +2238,7 @@ namespace moppe::game {
         Random post (seed);
         timber (dl, post, 0.7f * proportion[one]);
         box (dl,
-             ahead (plan.landing->bollard.point_for (
+             moved (plan.landing->bollard.point_for (
                       terrain::world_origin, jetty.root, plan.period),
                     up,
                     0.25f * u::m),
@@ -2264,7 +2258,7 @@ namespace moppe::game {
         const direction_t side = left_of (stage.out);
         const meters_t boat_d = stage.length - 2.65f * u::m;
         const plan_position_t boat_xy =
-          moppe::plan (ahead (ahead (stage.root, stage.out, boat_d),
+          moppe::plan (moved (moved (stage.root, stage.out, boat_d),
                               -side,
                               stage.half_width + 1.18f * u::m));
         const terrain::SurfaceElevation water_y =
@@ -2274,7 +2268,7 @@ namespace moppe::game {
         if (water_y - bed_y >= 0.25f * u::m) {
           const position_t tie = terrain::at_elevation (
             moppe::plan (
-              ahead (ahead (stage.root, stage.out, stage.length - 0.50f * u::m),
+              moved (moved (stage.root, stage.out, stage.length - 0.50f * u::m),
                      -side,
                      stage.half_width - 0.16f * u::m)),
             stage.deck + 0.16f * u::m);
@@ -2489,7 +2483,7 @@ namespace moppe::game {
           (0.06f * std::sin (t * 0.55f + ph)) * u::rad;
         const direction_t lft = left_of (boat.out);
         const Mat4 base =
-          Mat4::translation (position_value (ahead (at, up, bob))) *
+          Mat4::translation (position_value (moved (at, up, bob))) *
           Mat4::basis (direction_value (lft),
                        direction_value (up),
                        direction_value (boat.out));
@@ -2506,7 +2500,7 @@ namespace moppe::game {
         const position_t bow =
           position (model.transform_point (Vec3 (0.0f, 0.44f, 1.90f)));
         const position_t bollard = near_copy (boat.tie, at);
-        const position_t mid = ahead (mid_of (bow, bollard), up, -0.14f * u::m);
+        const position_t mid = moved (mid_of (bow, bollard), up, -0.14f * u::m);
         const auto emit_rope = [&] (const position_t& a, const position_t& b) {
           const displacement_t d = offset (a, b);
           const meters_t len = length (displacement_value (d)) * u::m;
@@ -2581,9 +2575,9 @@ namespace moppe::game {
     samples[0] = sample (plan (s.centre));
     for (int i = 0; i < 8; ++i)
       samples[i + 1] =
-        sample (plan (ahead (s.centre, bearing (tau * i / 8), s.wall_radius)));
+        sample (plan (moved (s.centre, bearing (tau * i / 8), s.wall_radius)));
     samples.back () =
-      sample (plan (ahead (s.centre, s.gate, s.wall_radius + 14 * u::m)));
+      sample (plan (moved (s.centre, s.gate, s.wall_radius + 14 * u::m)));
     footprint.remember (ground);
     return samples;
   }

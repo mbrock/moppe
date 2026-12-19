@@ -8,6 +8,7 @@
 #include <moppe/mov/helicopter.hh>
 #include <moppe/mov/rigid_bike.hh>
 #include <moppe/spatial/finite.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -25,9 +26,7 @@ namespace moppe::game {
     namespace way_back_parts {
       constexpr proportion_t whole = 1.0f * proportion[one];
 
-      position_t moved (const position_t& at, const displacement_t& by) {
-        return at + quantity_cast<isq::position_vector> (by);
-      }
+      using spatial::moved;
 
       meters_t height_of (const position_t& at) {
         return position_value (at)[1] * u::m;
@@ -37,11 +36,7 @@ namespace moppe::game {
         return unit_direction (Vec3 (0, 1, 0));
       }
 
-      // The level way a quarter turn to the left of `way`.
-      direction_t left_of (const direction_t& way) {
-        return unit_direction (
-          Vec3 (direction_value (way)[2], 0.0f, -direction_value (way)[0]));
-      }
+      using spatial::left_of;
 
       direction_t bearing_direction (radians_t angle) {
         return unit_direction (Vec3 (std::cos (radians_value (angle)),

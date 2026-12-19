@@ -6,6 +6,7 @@
 #include <moppe/gfx/signal.hh>
 #include <moppe/render/texture_pixels.hh>
 #include <moppe/spatial/finite.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -46,9 +47,7 @@ namespace moppe::game {
                             proportion[one]);
       }
 
-      position_t shift (const position_t& p, const displacement_t& d) {
-        return p + quantity_cast<isq::position_vector> (d);
-      }
+      using spatial::moved;
 
       // Procedural 64x64 flame-tongue texture: bright dense teardrop core at
       // the base narrowing into jagged, wispy dancing flame licks at the tip.
@@ -153,17 +152,17 @@ namespace moppe::game {
           unit_direction (normalized (cross (view, right)));
         const displacement_t across = along (unit_direction (right), half_w);
         const displacement_t rise = along (up, half_h);
-        const position_t left_edge = shift (center, -across);
-        const position_t right_edge = shift (center, across);
+        const position_t left_edge = moved (center, -across);
+        const position_t right_edge = moved (center, across);
         dl.color (color, alpha);
         dl.uv (0.0f, 0.0f);
-        dl.vertex (shift (left_edge, -rise));
+        dl.vertex (moved (left_edge, -rise));
         dl.uv (1.0f, 0.0f);
-        dl.vertex (shift (right_edge, -rise));
+        dl.vertex (moved (right_edge, -rise));
         dl.uv (1.0f, 1.0f);
-        dl.vertex (shift (right_edge, rise));
+        dl.vertex (moved (right_edge, rise));
         dl.uv (0.0f, 1.0f);
-        dl.vertex (shift (left_edge, rise));
+        dl.vertex (moved (left_edge, rise));
       }
 
       bool dry_forest_spot (const WorldGround& ground, const position_t& at) {
@@ -856,7 +855,7 @@ namespace moppe::game {
       if (score > best_score) {
         best_score = score;
         best_pos =
-          shift (at, along (tree.axis, 2.2f * u::m + 0.25f * tree.height));
+          moved (at, along (tree.axis, 2.2f * u::m + 0.25f * tree.height));
         best_power = tree.intensity;
       }
     }
@@ -903,7 +902,7 @@ namespace moppe::game {
       const meters_t soot_r =
         (1.4f + 1.5f * tree.char_mark.numerical_value_in (one)) * u::m +
         tree.radius * 2.2f;
-      const position_t center = shift (base, along (world_up, 0.045f * u::m));
+      const position_t center = moved (base, along (world_up, 0.045f * u::m));
       dl.normal (world_up);
       dl.color (DisplayColor (0.045f, 0.042f, 0.040f));
       for (int i = 0; i < rim; ++i) {
@@ -926,8 +925,8 @@ namespace moppe::game {
                               0.0f,
                               meters_value (r1) * libm::sin (a1)));
         dl.vertex (center);
-        dl.vertex (shift (center, p1));
-        dl.vertex (shift (center, p0));
+        dl.vertex (moved (center, p1));
+        dl.vertex (moved (center, p0));
       }
 
       // Charred black bark collar wrapping the lower trunk.
@@ -949,11 +948,11 @@ namespace moppe::game {
           unit_direction (tu * libm::cos (a0) + tv * libm::sin (a0));
         const direction_t n1 =
           unit_direction (tu * libm::cos (a1) + tv * libm::sin (a1));
-        const position_t b0 = shift (base, along (n0, r_trunk));
-        const position_t b1 = shift (base, along (n1, r_trunk));
-        const position_t t0 = shift (shift (base, along (tree.axis, char_h)),
+        const position_t b0 = moved (base, along (n0, r_trunk));
+        const position_t b1 = moved (base, along (n1, r_trunk));
+        const position_t t0 = moved (moved (base, along (tree.axis, char_h)),
                                      along (n0, r_trunk * 0.72f));
-        const position_t t1 = shift (shift (base, along (tree.axis, char_h)),
+        const position_t t1 = moved (moved (base, along (tree.axis, char_h)),
                                      along (n1, r_trunk * 0.72f));
         dl.normal (n0);
         dl.vertex (b0);
@@ -988,7 +987,7 @@ namespace moppe::game {
         scale_factor[one];
       const proportion_t glow =
         clamp_share (tree.intensity * pulse.numerical_value_in (one));
-      const position_t coal = shift (base, along (world_up, 0.065f * u::m));
+      const position_t coal = moved (base, along (world_up, 0.065f * u::m));
       const meters_t coal_r =
         (0.75f + 1.05f * tree.intensity.numerical_value_in (one)) * u::m;
       dl.normal (world_up);
@@ -1012,12 +1011,12 @@ namespace moppe::game {
                              .numerical_value_in (one));
         dl.vertex (coal);
         dl.vertex (
-          shift (coal,
+          moved (coal,
                  displacement (Vec3 (meters_value (r1) * libm::cos (a1),
                                      0.0f,
                                      meters_value (r1) * libm::sin (a1)))));
         dl.vertex (
-          shift (coal,
+          moved (coal,
                  displacement (Vec3 (meters_value (r0) * libm::cos (a0),
                                      0.0f,
                                      meters_value (r0) * libm::sin (a0)))));
@@ -1084,7 +1083,7 @@ namespace moppe::game {
         const meters_t drift =
           rise * (0.26f + 0.58f * ph.numerical_value_in (one));
         const position_t pos =
-          shift (origin,
+          moved (origin,
                  displacement (Vec3 (
                    wv[0] * meters_value (drift) + meters_value (curl_x),
                    meters_value (rise),
@@ -1146,7 +1145,7 @@ namespace moppe::game {
                               std::sin (seconds_value (time) * 1.5f +
                                         static_cast<float> (i) * 2.4f);
           const position_t pos =
-            shift (base,
+            moved (base,
                    displacement (Vec3 (
                      wv[0] * meters_value (drift) + meters_value (sw),
                      meters_value (rise),
@@ -1195,7 +1194,7 @@ namespace moppe::game {
           const meters_t rise =
             (0.9f + 12.5f * ph.numerical_value_in (one)) * u::m +
             tree.height * (0.38f * ph.numerical_value_in (one));
-          const position_t pos = shift (
+          const position_t pos = moved (
             base,
             displacement (Vec3 (meters_value (spread) * libm::cos (ang) +
                                   wv[0] * 3.8f * ph.numerical_value_in (one),
@@ -1238,7 +1237,7 @@ namespace moppe::game {
       emit_billboard (
         flame_dl,
         camera,
-        shift (base,
+        moved (base,
                along (world_up,
                       1.5f * u::m +
                         tree.height * (0.28f * iv.numerical_value_in (one)))),
@@ -1273,7 +1272,7 @@ namespace moppe::game {
           const meters_t drift = 7.5f * u::m * lf.numerical_value_in (one) *
                                  lf.numerical_value_in (one);
           const position_t ep =
-            shift (base,
+            moved (base,
                    displacement (Vec3 (meters_value (rad) * libm::cos (ang) +
                                          wv[0] * meters_value (drift),
                                        meters_value (rise),
@@ -1360,7 +1359,7 @@ namespace moppe::game {
                     radians_value (tongue_ph));
         const meters_t wind_lean =
           (0.45f + 0.85f * iv.numerical_value_in (one)) * u::m;
-        const position_t p = shift (
+        const position_t p = moved (
           base,
           displacement (Vec3 (
             meters_value (foot_r) * libm::cos (ang) +

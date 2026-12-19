@@ -6,6 +6,7 @@
 #include <moppe/game/model_mesh.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -18,10 +19,7 @@ namespace moppe::game {
     namespace bus_render_parts {
       const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
 
-      direction_t left_of (const direction_t& forward) {
-        return unit_direction (Vec3 (
-          direction_value (forward)[2], 0.0f, -direction_value (forward)[0]));
-      }
+      using spatial::left_of;
 
       // A box of `size` (whole extents) about `centre`, in the frame
       // the list stands in.

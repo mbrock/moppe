@@ -6,6 +6,7 @@
 #include <moppe/game/riga_sites.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/spatial/geometry.hh>
 
 #include <filesystem>
 #include <optional>
@@ -17,9 +18,7 @@
 namespace moppe::garden {
   namespace fs = std::filesystem;
 
-  inline position_t moved (position_t p, displacement_t d) {
-    return p + as_move (d);
-  }
+  using spatial::moved;
 
   struct Mark {
     plan_position_t at;

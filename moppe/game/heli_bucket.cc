@@ -2,6 +2,7 @@
 
 #include <moppe/game/random.hh>
 #include <moppe/spatial/finite.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -18,24 +19,7 @@ namespace moppe::game {
       constexpr speed_t reel_out_speed = 6.5f * (u::m / u::s);
       constexpr speed_t reel_in_speed = 7.5f * (u::m / u::s);
 
-      position_t shift (const position_t& p, const displacement_t& d) {
-        return p + quantity_cast<isq::position_vector> (d);
-      }
-
-      void build_basis (const direction_t& up,
-                        direction_t& side_a,
-                        direction_t& side_b) {
-        const direction_t ref =
-          std::abs (static_cast<float> (direction_value (up)[1])) < 0.92f
-            ? unit_direction (Vec3 (0.0f, 1.0f, 0.0f))
-            : unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
-        const Vec3 a_raw = cross (direction_value (ref), direction_value (up));
-        side_a =
-          unit_direction (length2 (a_raw) > 1e-6f ? normalized (a_raw)
-                                                  : Vec3 (1.0f, 0.0f, 0.0f));
-        side_b = unit_direction (
-          cross (direction_value (up), direction_value (side_a)));
-      }
+      using spatial::moved;
 
       void draw_cable (render::DrawList& dl,
                        const position_t& from,
@@ -49,8 +33,7 @@ namespace moppe::game {
         if (span < 0.005f * u::m)
           return;
         const direction_t axis = direction_of (span_vec);
-        direction_t side_a, side_b;
-        build_basis (axis, side_a, side_b);
+        const auto [side_a, side_b] = spatial::cross_section (axis);
         const direction_t faces[4] = { side_a, side_b, -side_a, -side_b };
         const auto point_at = [&] (int idx) {
           const proportion_t t =
@@ -58,7 +41,7 @@ namespace moppe::game {
             proportion[one];
           const meters_t drop = sag * (4.0f * t.numerical_value_in (one) *
                                        (1.0f - t.numerical_value_in (one)));
-          return shift (
+          return moved (
             from,
             span_vec * t.numerical_value_in (one) -
               displacement (Vec3 (0.0f, meters_value (drop), 0.0f)));
@@ -73,12 +56,12 @@ namespace moppe::game {
               normalized (direction_value (faces[f]) +
                           direction_value (faces[(f + 1) % 4])));
             dl.normal (n);
-            dl.vertex (shift (a, o0));
-            dl.vertex (shift (b, o0));
-            dl.vertex (shift (b, o1));
-            dl.vertex (shift (a, o0));
-            dl.vertex (shift (b, o1));
-            dl.vertex (shift (a, o1));
+            dl.vertex (moved (a, o0));
+            dl.vertex (moved (b, o0));
+            dl.vertex (moved (b, o1));
+            dl.vertex (moved (a, o0));
+            dl.vertex (moved (b, o1));
+            dl.vertex (moved (a, o1));
           }
         }
       }
@@ -92,9 +75,8 @@ namespace moppe::game {
                          int sides,
                          DisplayColor col_a,
                          DisplayColor col_b) {
-        direction_t side_a, side_b;
-        build_basis (up, side_a, side_b);
-        const position_t top = shift (base, along (up, height));
+        const auto [side_a, side_b] = spatial::cross_section (up);
+        const position_t top = moved (base, along (up, height));
         const meters_t dr = r_bot - r_top;
         const meters_t slope_len = libm::hypot (height, dr);
         const proportion_t nr =
@@ -124,10 +106,10 @@ namespace moppe::game {
           const direction_t n = unit_direction (
             normalized (direction_value (dm) * nr.numerical_value_in (one) +
                         direction_value (up) * ny.numerical_value_in (one)));
-          const position_t b0 = shift (base, along (d0, r_bot));
-          const position_t b1 = shift (base, along (d1, r_bot));
-          const position_t t0 = shift (top, along (d0, r_top));
-          const position_t t1 = shift (top, along (d1, r_top));
+          const position_t b0 = moved (base, along (d0, r_bot));
+          const position_t b1 = moved (base, along (d1, r_bot));
+          const position_t t0 = moved (top, along (d0, r_top));
+          const position_t t1 = moved (top, along (d1, r_top));
           dl.color ((i & 1) == 0 ? col_a : col_b);
           dl.normal (n);
           dl.vertex (b0);
@@ -145,8 +127,7 @@ namespace moppe::game {
                       meters_t radius,
                       int sides,
                       DisplayColor color) {
-        direction_t side_a, side_b;
-        build_basis (up, side_a, side_b);
+        const auto [side_a, side_b] = spatial::cross_section (up);
         dl.color (color);
         dl.normal (up);
         for (int i = 0; i < sides; ++i) {
@@ -163,8 +144,8 @@ namespace moppe::game {
             unit_direction (direction_value (side_a) * libm::cos (a1) +
                             direction_value (side_b) * libm::sin (a1));
           dl.vertex (center);
-          dl.vertex (shift (center, along (d0, radius)));
-          dl.vertex (shift (center, along (d1, radius)));
+          dl.vertex (moved (center, along (d0, radius)));
+          dl.vertex (moved (center, along (d1, radius)));
         }
       }
     }
@@ -187,9 +168,9 @@ namespace moppe::game {
     m_scooping = false;
     m_line_out = cable_length;
     m_hook_pos = hook;
-    m_ring_pos = shift (
+    m_ring_pos = moved (
       hook, displacement (Vec3 (0.0f, -meters_value (cable_length), 0.0f)));
-    m_bucket_pos = shift (
+    m_bucket_pos = moved (
       hook, displacement (Vec3 (0.0f, -meters_value (total_hang), 0.0f)));
     m_bucket_vel = heli_velocity;
     m_bucket_up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
@@ -215,7 +196,7 @@ namespace moppe::game {
         (u::m / u::s);
       m_splashes.push_back ({
         .position =
-          shift (surface_pos,
+          moved (surface_pos,
                  displacement (Vec3 (meters_value (ring_r) * libm::cos (ang),
                                      0.12f,
                                      meters_value (ring_r) * libm::sin (ang)))),
@@ -236,7 +217,7 @@ namespace moppe::game {
         (next_share (m_rng).numerical_value_in (one) * PI2) * u::rad;
       m_splashes.push_back ({
         .position =
-          shift (surface_pos,
+          moved (surface_pos,
                  displacement (Vec3 (
                    0.85f * libm::cos (ang), 0.14f, 0.85f * libm::sin (ang)))),
         .velocity = velocity (
@@ -271,7 +252,7 @@ namespace moppe::game {
         (2.8f + 5.2f * next_share (m_rng).numerical_value_in (one)) *
         (u::m / u::s);
       m_splashes.push_back ({
-        .position = shift (at, displacement (Vec3 (0.0f, 0.20f, 0.0f))),
+        .position = moved (at, displacement (Vec3 (0.0f, 0.20f, 0.0f))),
         .velocity = velocity (Vec3 (speed_value (spd) * libm::cos (ang),
                                     speed_value (up_spd),
                                     speed_value (spd) * libm::sin (ang))),
@@ -288,7 +269,7 @@ namespace moppe::game {
       const radians_t ang =
         (next_share (m_rng).numerical_value_in (one) * PI2) * u::rad;
       m_splashes.push_back ({
-        .position = shift (at, displacement (Vec3 (0.0f, 0.45f, 0.0f))),
+        .position = moved (at, displacement (Vec3 (0.0f, 0.45f, 0.0f))),
         .velocity = velocity (
           Vec3 (2.6f * libm::cos (ang),
                 1.4f + 1.4f * next_share (m_rng).numerical_value_in (one),
@@ -311,7 +292,7 @@ namespace moppe::game {
           (1.2f + 2.2f * next_share (m_rng).numerical_value_in (one)) *
           (u::m / u::s);
         m_splashes.push_back ({
-          .position = shift (at, displacement (Vec3 (0.0f, 0.55f, 0.0f))),
+          .position = moved (at, displacement (Vec3 (0.0f, 0.55f, 0.0f))),
           .velocity = velocity (
             Vec3 (speed_value (spr) * libm::cos (ang),
                   2.6f + 2.8f * next_share (m_rng).numerical_value_in (one),
@@ -364,7 +345,7 @@ namespace moppe::game {
         m_active = true;
         m_line_out = 0.6f * u::m;
         m_bucket_pos =
-          shift (hook,
+          moved (hook,
                  displacement (Vec3 (0.0f,
                                      -(0.6f + meters_value (bridle_height) +
                                        0.5f * meters_value (bucket_height)),
@@ -389,7 +370,7 @@ namespace moppe::game {
       // Re-seat cleanly beneath the belly hook after a teleport or torus shift.
       if (!(quantity_cast<isq::displacement> (m_bucket_pos - hook)
               .magnitude () <= tether_len + 25.0f * u::m)) {
-        m_bucket_pos = shift (
+        m_bucket_pos = moved (
           hook, displacement (Vec3 (0.0f, -meters_value (tether_len), 0.0f)));
         m_bucket_vel = heli_velocity;
         m_bucket_up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
@@ -465,7 +446,7 @@ namespace moppe::game {
         }
 
         // Advance position.
-        m_bucket_pos = shift (m_bucket_pos,
+        m_bucket_pos = moved (m_bucket_pos,
                               displacement (velocity_value (m_bucket_vel) *
                                             sub_s.numerical_value_in (one)));
 
@@ -498,7 +479,7 @@ namespace moppe::game {
         const meters_t dist = from_hook.magnitude ();
         if (dist > tether_len && dist > 1e-4f * u::m) {
           const direction_t dir = direction_of (from_hook);
-          const position_t constrained = shift (hook, along (dir, tether_len));
+          const position_t constrained = moved (hook, along (dir, tether_len));
           const velocity_t vel_before = m_bucket_vel;
           m_bucket_pos = constrained;
           const velocity_t rel_hook_v = m_bucket_vel - heli_velocity;
@@ -553,7 +534,7 @@ namespace moppe::game {
         unit_direction (length2 (blended_up) > 1e-6f ? normalized (blended_up)
                                                      : Vec3 (0.0f, 1.0f, 0.0f));
       m_ring_pos =
-        shift (m_bucket_pos,
+        moved (m_bucket_pos,
                along (m_bucket_up, bucket_height * 0.5f + bridle_height));
 
       // Scoop water automatically when dipped into open water and not dumping.
@@ -587,9 +568,9 @@ namespace moppe::game {
             const radians_t ang =
               (next_share (m_rng).numerical_value_in (one) * PI2) * u::rad;
             const position_t bottom =
-              shift (m_bucket_pos, along (m_bucket_up, -bucket_height * 0.55f));
+              moved (m_bucket_pos, along (m_bucket_up, -bucket_height * 0.55f));
             m_splashes.push_back ({
-              .position = shift (bottom,
+              .position = moved (bottom,
                                  displacement (Vec3 (0.35f * libm::cos (ang),
                                                      0.0f,
                                                      0.35f * libm::sin (ang)))),
@@ -615,9 +596,8 @@ namespace moppe::game {
           m_fill - (seconds_value (step_dt) / seconds_value (dump_duration)) *
                      proportion[one]);
         const position_t valve =
-          shift (m_bucket_pos, along (m_bucket_up, -bucket_height * 0.58f));
-        direction_t side_a, side_b;
-        build_basis (m_bucket_up, side_a, side_b);
+          moved (m_bucket_pos, along (m_bucket_up, -bucket_height * 0.58f));
+        const auto [side_a, side_b] = spatial::cross_section (m_bucket_up);
         const auto pulses = prepare_spray (m_drops,
                                            max_drops,
                                            drop_columns,
@@ -640,7 +620,7 @@ namespace moppe::game {
             const direction_t radial =
               unit_direction (direction_value (side_a) * libm::cos (ang) +
                               direction_value (side_b) * libm::sin (ang));
-            const position_t origin = shift (valve, along (radial, offset_r));
+            const position_t origin = moved (valve, along (radial, offset_r));
             const speed_t spread =
               (0.7f + 1.3f * next_share (m_rng).numerical_value_in (one)) *
               (u::m / u::s);
@@ -705,7 +685,7 @@ namespace moppe::game {
               static_cast<float> (direction_value (wind_dir)[2]) * 2.2f) *
         dt_s.numerical_value_in (one));
       d.velocity = d.velocity * (1.0f - drag.numerical_value_in (one)) + wind_g;
-      d.position = shift (d.position,
+      d.position = moved (d.position,
                           displacement (velocity_value (d.velocity) *
                                         dt_s.numerical_value_in (one)));
 
@@ -797,7 +777,7 @@ namespace moppe::game {
 
     // Heavy anodized steel swivel / control head at top of bridle.
     const position_t head_bot =
-      shift (m_ring_pos, along (m_bucket_up, -0.14f * u::m));
+      moved (m_ring_pos, along (m_bucket_up, -0.14f * u::m));
     draw_frustum (dl,
                   head_bot,
                   m_bucket_up,
@@ -815,15 +795,14 @@ namespace moppe::game {
     const meters_t r_bot =
       bottom_radius * (0.94f + 0.08f * m_fill.numerical_value_in (one));
     const position_t bucket_bot =
-      shift (m_bucket_pos, along (m_bucket_up, -bucket_height * 0.5f));
+      moved (m_bucket_pos, along (m_bucket_up, -bucket_height * 0.5f));
     const position_t bucket_mid =
-      shift (bucket_bot, along (m_bucket_up, bucket_height * 0.45f));
+      moved (bucket_bot, along (m_bucket_up, bucket_height * 0.45f));
     const position_t bucket_top =
-      shift (bucket_bot, along (m_bucket_up, bucket_height));
+      moved (bucket_bot, along (m_bucket_up, bucket_height));
 
     // 2. Six taut suspension shroud cables from the control head to the rim.
-    direction_t side_a, side_b;
-    build_basis (m_bucket_up, side_a, side_b);
+    const auto [side_a, side_b] = spatial::cross_section (m_bucket_up);
     dl.color (DisplayColor (0.26f, 0.27f, 0.29f));
     for (int i = 0; i < 6; ++i) {
       const radians_t a = (static_cast<float> (i) / 6.0f * PI2) * u::rad;
@@ -831,7 +810,7 @@ namespace moppe::game {
         unit_direction (direction_value (side_a) * libm::cos (a) +
                         direction_value (side_b) * libm::sin (a));
       const position_t attach =
-        shift (bucket_top, along (radial, r_top * 0.96f));
+        moved (bucket_top, along (radial, r_top * 0.96f));
       draw_cable (dl, head_bot, attach, 0.015f * u::m, 0.0f * u::m);
     }
 
@@ -861,7 +840,7 @@ namespace moppe::game {
     // High-visibility yellow safety band & dark cinch webbing strap around
     // belly.
     const position_t band_base =
-      shift (bucket_bot, along (m_bucket_up, bucket_height * 0.56f));
+      moved (bucket_bot, along (m_bucket_up, bucket_height * 0.56f));
     draw_frustum (dl,
                   band_base,
                   m_bucket_up,
@@ -872,7 +851,7 @@ namespace moppe::game {
                   DisplayColor (0.96f, 0.80f, 0.10f),
                   DisplayColor (0.88f, 0.72f, 0.08f));
     const position_t strap_base =
-      shift (bucket_bot, along (m_bucket_up, bucket_height * 0.38f));
+      moved (bucket_bot, along (m_bucket_up, bucket_height * 0.38f));
     draw_frustum (dl,
                   strap_base,
                   m_bucket_up,
@@ -885,7 +864,7 @@ namespace moppe::game {
 
     // Rigid buoyancy float collar around the top rim.
     const position_t collar_bot =
-      shift (bucket_top, along (m_bucket_up, -0.10f * u::m));
+      moved (bucket_top, along (m_bucket_up, -0.10f * u::m));
     draw_frustum (dl,
                   collar_bot,
                   m_bucket_up,
@@ -904,14 +883,14 @@ namespace moppe::game {
       const meters_t water_r =
         r_bot + (r_top - r_bot) * line.numerical_value_in (one) * .94f;
       draw_disc (dl,
-                 shift (bucket_bot, along (m_bucket_up, water_h)),
+                 moved (bucket_bot, along (m_bucket_up, water_h)),
                  m_bucket_up,
                  water_r,
                  14,
                  DisplayColor (0.16f, 0.54f, 0.68f));
     } else {
       draw_disc (dl,
-                 shift (bucket_bot, along (m_bucket_up, 0.12f * u::m)),
+                 moved (bucket_bot, along (m_bucket_up, 0.12f * u::m)),
                  m_bucket_up,
                  r_bot * 0.92f,
                  12,
@@ -922,7 +901,7 @@ namespace moppe::game {
     const meters_t sock_len = m_dumping ? 0.52f * u::m : 0.34f * u::m;
     const meters_t sock_bot_r = m_dumping ? 0.44f * u::m : 0.22f * u::m;
     const position_t sock_bot =
-      shift (bucket_bot, along (m_bucket_up, -sock_len));
+      moved (bucket_bot, along (m_bucket_up, -sock_len));
     draw_frustum (dl,
                   sock_bot,
                   m_bucket_up,

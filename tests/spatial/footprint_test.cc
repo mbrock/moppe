@@ -1,8 +1,29 @@
 #include <moppe/game/site_frame.hh>
 #include <moppe/spatial/footprint.hh>
+#include <moppe/spatial/geometry.hh>
 #include <tests/test.hh>
 
 using namespace moppe;
+
+MOPPE_TEST (spatial_headings_and_vertical_axes_have_stable_normals) {
+  const auto east = unit_direction (Vec3 (1, 0, 0));
+  const auto up = unit_direction (Vec3 (0, 1, 0));
+  const auto south = unit_direction (Vec3 (0, 0, 1));
+  MOPPE_CHECK (spatial::level_dir (up) == south);
+  MOPPE_CHECK (spatial::level_dir (-up, east) == east);
+  MOPPE_CHECK (spatial::level_dir (along (up, 8.f * u::m)) == south);
+  MOPPE_CHECK (spatial::left_of (south) == east);
+  MOPPE_CHECK (spatial::left_of (east) == -south);
+  MOPPE_CHECK (spatial::bearing ({}) == -south);
+  for (const auto& axis :
+       { east, up, direction_of (displacement (Vec3 (2, 5, -2))) }) {
+    const auto [a, b] = spatial::cross_section (axis);
+    MOPPE_CHECK_NEAR (length (direction_value (a)), 1.f, .00001f);
+    MOPPE_CHECK_NEAR (length (direction_value (b)), 1.f, .00001f);
+    MOPPE_CHECK (length (cross (direction_value (a), direction_value (b)) -
+                         direction_value (axis)) < .00001f);
+  }
+}
 
 MOPPE_TEST (spatial_ground_frame_agrees_with_a_place_on_a_wrapping_map) {
   const auto frame =

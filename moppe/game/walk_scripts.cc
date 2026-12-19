@@ -10,6 +10,7 @@
 #include <moppe/game/staging_lane.hh>
 #include <moppe/game/world_places.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <cstdlib>
@@ -37,14 +38,9 @@ namespace moppe::game {
                               u::rad;
     }
 
-    direction_t left_of (const direction_t& forward) {
-      const Vec3& f = direction_value (forward);
-      return unit_direction (Vec3 (f[2], 0.0f, -f[0]));
-    }
+    using spatial::left_of;
 
-    position_t shift (const position_t& at, const displacement_t& by) {
-      return at + quantity_cast<isq::position_vector> (by);
-    }
+    using spatial::moved;
 
     direction_t flat_direction (const position_t& from,
                                 const position_t& to,
@@ -224,10 +220,10 @@ namespace moppe::game {
             unit_direction (Vec3 (libm::sin (a), 0, libm::cos (a)));
           const direction_t way = left_of (out);
           const position_t start =
-            shift (s.spawn, along (out, (22 + 15 * ring) * u::m));
+            moved (s.spawn, along (out, (22 + 15 * ring) * u::m));
           bool clear = true;
           for (int j = 0; j <= 30; j += 3)
-            if (!s.ground.open (plan (shift (start, along (way, j * u::m))),
+            if (!s.ground.open (plan (moved (start, along (way, j * u::m))),
                                 4.8f * u::m,
                                 1.65f * u::m)) {
               clear = false;
@@ -237,9 +233,9 @@ namespace moppe::game {
             // A second client can follow a parallel track to check the
             // companion's clothes and gait without sharing its footprints.
             const auto lane = script == "gait:pair"
-                                ? shift (start, along (out, 1.35f * u::m))
+                                ? moved (start, along (out, 1.35f * u::m))
                                 : start;
-            stand = { lane, shift (lane, along (way, 30.0f * u::m)) };
+            stand = { lane, moved (lane, along (way, 30.0f * u::m)) };
           }
         }
     } else if (script == "passenger") {
@@ -260,16 +256,16 @@ namespace moppe::game {
         if (prop.kind == kind) {
           if (script == "steam") {
             s.session.logic ().m_canteen.state = Canteen::State::raw;
-            stand = { shift (prop.at, along (prop.forward, 1.17f * u::m)),
+            stand = { moved (prop.at, along (prop.forward, 1.17f * u::m)),
                       prop.at };
             break;
           }
           const auto across = left_of (prop.forward);
           const auto at =
-            shift (prop.at,
+            moved (prop.at,
                    along (prop.forward, (bench ? .64f : -1.12f) * u::m) +
                      along (across, .38f * u::m));
-          stand = { at, shift (at, along (across, -1.f * u::m)) };
+          stand = { at, moved (at, along (across, -1.f * u::m)) };
           break;
         }
     } else if (script == "landing" && s.places.layout.landing) {
@@ -279,15 +275,15 @@ namespace moppe::game {
         terrain::world_origin, landing.jetty.root, s.places.layout.period);
       const displacement_t back =
         quantity_cast<isq::displacement> (landing.jetty.root - berth_at);
-      const position_t tip = shift (
+      const position_t tip = moved (
         landing.jetty.root, along (landing.jetty.out, landing.jetty.length));
       const displacement_t aside =
         quantity_cast<isq::displacement> (berth_at - tip);
-      stand = { shift (berth_at, back * 0.55f + aside * 6.0f), berth_at };
+      stand = { moved (berth_at, back * 0.55f + aside * 6.0f), berth_at };
     } else if (script == "sanctuary" && !s.places.layout.sanctuaries.empty ()) {
       const Sanctuary& sanctuary = s.places.layout.sanctuaries.front ();
       // Inside the wall by its gap, on the level top, facing the fire.
-      stand = { shift (
+      stand = { moved (
                   sanctuary.centre,
                   along (sanctuary.gate, sanctuary.wall_radius - 1.8f * u::m)),
                 sanctuary.centre };
@@ -298,12 +294,12 @@ namespace moppe::game {
         for (const Building& b : farm.buildings)
           if (!stand && !farm.ruined && b.kind == Building::Kind::house) {
             const direction_t left = left_of (b.forward);
-            const position_t door = shift (
+            const position_t door = moved (
               b.at, along (b.forward, 2.5f * u::m) - along (left, 0.9f * u::m));
             stand =
               script == "house"
-                ? std::pair (shift (door, along (b.forward, 6.0f * u::m)), door)
-                : std::pair (shift (b.at,
+                ? std::pair (moved (door, along (b.forward, 6.0f * u::m)), door)
+                : std::pair (moved (b.at,
                                     along (b.forward, -1.6f * u::m) +
                                       along (left, 0.6f * u::m)),
                              door);
@@ -346,7 +342,7 @@ namespace moppe::game {
             ++n;
           }
         const position_t middle =
-          shift (position (Vec3 ()), sum * (1.0f / static_cast<float> (n)));
+          moved (position (Vec3 ()), sum * (1.0f / static_cast<float> (n)));
         // Of a few ways in, the first on dry ground.
         const AnimalGround g = s.places.animal_ground (s.ground);
         const SpeciesTraits& t = traits (best->species);
@@ -355,7 +351,7 @@ namespace moppe::game {
           const radians_t angle = 0.5236f * k * u::rad;
           const direction_t ray =
             unit_direction (Vec3 (libm::cos (angle), 0.0f, libm::sin (angle)));
-          const position_t at = shift (middle, along (ray, away));
+          const position_t at = moved (middle, along (ray, away));
           if (g.dry (plan (at)))
             stand = { at, middle };
         }
@@ -424,9 +420,9 @@ namespace moppe::game {
       const direction_t& forward = stop.forward;
       const direction_t right = -left_of (forward);
       stand = {
-        shift (sign,
+        moved (sign,
                along (forward, -15.0f * u::m) + along (right, 7.0f * u::m)),
-        shift (sign, along (forward, 2.0f * u::m) - along (right, 6.0f * u::m))
+        moved (sign, along (forward, 2.0f * u::m) - along (right, 6.0f * u::m))
       };
     } else if (script == "bus-ride" && !s.places.bus.empty ()) {
       // MOPPE_WALK=bus-ride: by the door of the first bus, standing at
@@ -436,8 +432,8 @@ namespace moppe::game {
         const BusPose& bus = poses.front ();
         const position_t door = bus_door (bus);
         const direction_t& forward = bus.forward;
-        stand = { shift (door, along (forward, -1.5f * u::m)),
-                  shift (door, along (forward, 2.0f * u::m)) };
+        stand = { moved (door, along (forward, -1.5f * u::m)),
+                  moved (door, along (forward, 2.0f * u::m)) };
       }
     } else if (script == "treehouse" && s.places.riga.fukusima) {
       const auto door = treehouse_frame (*s.places.riga.fukusima);
@@ -446,13 +442,13 @@ namespace moppe::game {
     } else if (script == "gangway" && s.places.riga.fukusima &&
                s.places.riga.fukusima->waterfront) {
       const auto& shore = *s.places.riga.fukusima;
-      stand = { shift (shore.steps.at,
+      stand = { moved (shore.steps.at,
                        along (shore.steps.forward, -1.6f * u::m)),
                 shore.pier.at };
     } else if (script == "farm" && !s.places.layout.farms.empty () &&
                !s.places.layout.farms.front ().buildings.empty ()) {
       const Building& b = s.places.layout.farms.front ().buildings.front ();
-      stand = { shift (b.at,
+      stand = { moved (b.at,
                        along (b.forward, 16.0f * u::m) +
                          along (left_of (b.forward), 9.0f * u::m)),
                 b.at };
@@ -510,7 +506,7 @@ namespace moppe::game {
       return least;
     };
     m_state.camp.side = clearance (1) >= clearance (-1) ? 1.0f : -1.0f;
-    position_t stand = shift (middle,
+    position_t stand = moved (middle,
                               along (across, m_state.camp.side * 8.5f * u::m) +
                                 along (hammock_along (site), 1.5f * u::m));
     stand = terrain::at_elevation (
@@ -556,7 +552,7 @@ namespace moppe::game {
     middle =
       terrain::at_elevation (plan (middle), s.ground.elevation (plan (middle)));
     const position_t fireside =
-      shift (middle,
+      moved (middle,
              along (hammock_across (site), script.side * 3.6f * u::m) -
                along (hammock_along (site), 0.6f * u::m));
     // The walker's gaze levels out as they go.
@@ -830,7 +826,7 @@ namespace moppe::game {
         if (!best)
           return input;
         const position_t front =
-          shift (s.places.nests[*best].at,
+          moved (s.places.nests[*best].at,
                  along (s.places.nests[*best].out, 0.75f * u::m));
         if (game::egg_at_hand (s.session, s.around)) {
           steer (s.places.nests[*best].at, still);

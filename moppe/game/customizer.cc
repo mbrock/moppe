@@ -5,6 +5,7 @@
 #include <moppe/game/random.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/render/screen.hh>
+#include <moppe/spatial/geometry.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -275,14 +276,7 @@ namespace moppe::game {
       }
     }
 
-    direction_t horizontal_unit (const direction_t& raw,
-                                 const direction_t& fallback) noexcept {
-      const Vec3 flat (
-        direction_value (raw)[0], 0.0f, direction_value (raw)[2]);
-      if (length2 (flat) > 1e-6f)
-        return unit_direction (normalized (flat));
-      return fallback;
-    }
+    using spatial::level_dir;
 
     direction_t rotate_y (const direction_t& d, radians_t angle) noexcept {
       const proportion_t c = libm::cos (angle) * proportion[one];
@@ -473,7 +467,7 @@ namespace moppe::game {
 
     // Orient the showcase slightly toward the sun so face, jacket, and vehicle
     // paint catch crisp 3/4 warm daylight.
-    const direction_t sun_h = horizontal_unit (
+    const direction_t sun_h = level_dir (
       sun_dir, unit_direction (normalized (Vec3 (0.7f, 0.0f, 0.7f))));
     m_showcase_fwd = rotate_y (sun_h, 0.35f * u::rad);
 
@@ -554,7 +548,7 @@ namespace moppe::game {
         quantity_cast<isq::displacement> (m_vehicle_pos - m_hiker_pos);
       const direction_t to_vehicle =
         length2 (displacement_value (delta)) > 1e-6f
-          ? horizontal_unit (direction_of (delta), m_showcase_fwd)
+          ? level_dir (direction_of (delta), m_showcase_fwd)
           : m_showcase_fwd;
       session.walker ().spawn (m_hiker_pos, to_vehicle);
     }

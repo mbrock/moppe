@@ -5,6 +5,7 @@
 #include <moppe/game/irrigation_detail.hh>
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/spatial/geometry.hh>
 
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>
@@ -219,7 +220,7 @@ namespace moppe::test {
     MOPPE_CHECK (p.paid_out > short_hose + 18.f * u::m);
     MOPPE_CHECK (p.paid_out <= Irrigation::hose_length);
     const auto anchor = flow::detail::anchor (p, v.w);
-    const auto end = flow::detail::shift (anchor, p.nodes.back ().offset);
+    const auto end = spatial::moved (anchor, p.nodes.back ().offset);
     MOPPE_CHECK ((end - flow::detail::tail (p)).magnitude () < .004f * u::m);
     meters_t length {};
     for (std::size_t i = 1; i < p.nodes.size (); ++i) {

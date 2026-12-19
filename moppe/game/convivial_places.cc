@@ -14,6 +14,7 @@
 #include <moppe/game/wayside_model.hh>
 #include <moppe/game/wildfire.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -28,17 +29,8 @@ namespace moppe::game {
       const direction_t k_up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
       const direction_t k_north = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
 
-      direction_t level_dir (const direction_t& d) {
-        const auto& v = direction_value (d);
-        const auto flat = Vec3 (v[0], 0.0f, v[2]);
-        return length2 (flat) > 1e-6f ? unit_direction (normalized (flat))
-                                      : k_north;
-      }
-
-      direction_t left_of (const direction_t& forward) {
-        const auto& f = direction_value (forward);
-        return unit_direction (Vec3 (f[2], 0.0f, -f[0]));
-      }
+      using spatial::left_of;
+      using spatial::level_dir;
 
       direction_t from_plan (const plan_direction_t& d) {
         const auto& p = plan_value (d);

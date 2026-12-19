@@ -695,7 +695,7 @@ namespace moppe::garden {
       } else {
         if (m_inspect.menu)
           cancel ();
-        m_view.look (points_value (dx), points_value (dy));
+        m_view.look (dx, dy);
       }
     }
     hover ();

@@ -4,6 +4,7 @@
 #include <moppe/game/walker.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_contact.hh>
+#include <moppe/spatial/geometry.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -72,23 +73,8 @@ namespace moppe::game {
       return a + quantity_cast<isq::position_vector> (scaled (b - a, t));
     }
 
-    // `from` moved `by` along `way`.
-    position_t
-    moved (const position_t& from, const direction_t& way, meters_t by) {
-      return from + quantity_cast<isq::position_vector> (along (way, by));
-    }
-
-    position_t moved (const position_t& from, const displacement_t& offset) {
-      return from + quantity_cast<isq::position_vector> (offset);
-    }
-
-    direction_t flat_direction (const direction_t& way,
-                                const direction_t& fallback) {
-      const Vec3& v = direction_value (way);
-      const Vec3 level (v[0], 0.0f, v[2]);
-      return length2 (level) > 1e-6f ? unit_direction (normalized (level))
-                                     : fallback;
-    }
+    using spatial::level_dir;
+    using spatial::moved;
 
     direction_t yawed_dir (const direction_t& way, radians_t angle) {
       return unit_direction (yawed (direction_value (way), angle));
@@ -703,7 +689,7 @@ namespace moppe::game {
     Stroke stroke (const WalkerPose& w) {
       const auto up = unit_direction (Vec3 (0, 1, 0));
       const auto forward =
-        flat_direction (w.heading, unit_direction (Vec3 (0, 0, 1)));
+        level_dir (w.heading, unit_direction (Vec3 (0, 0, 1)));
       const auto relative =
         w.runners.skiing ()
           ? w.vertical_speed -
@@ -1247,7 +1233,7 @@ namespace moppe::game {
 
     const direction_t up = unit_direction (Vec3 (0, 1, 0));
     const direction_t forward =
-      flat_direction (walker.heading, unit_direction (Vec3 (0, 0, 1)));
+      level_dir (walker.heading, unit_direction (Vec3 (0, 0, 1)));
     const direction_t right = cross_dir (up, forward);
 
     if (walker.swimming)
@@ -2058,7 +2044,7 @@ namespace moppe::game {
       const auto& rod = *walker.rod;
       const auto to_float = rod.water - neck;
       const auto across = to_float.magnitude () > .01f * u::m
-                            ? flat_direction (direction_of (to_float), forward)
+                            ? level_dir (direction_of (to_float), forward)
                             : forward;
       const auto azimuth = std::clamp<radians_t> (
         yaw_between (forward, across), -.85f * u::rad, .85f * u::rad);

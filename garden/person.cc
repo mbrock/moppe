@@ -16,11 +16,6 @@ namespace moppe::garden {
     const auto head = displacement (0.f * m, 1.41f * m, 0.f * m);
     constexpr meters_t clearance = Character::radius + .074f * m;
 
-    direction_t facing (degrees_t heading) {
-      auto a = radians_in (radians_t (heading));
-      return unit_direction (Vec3 (std::sin (a), 0, -std::cos (a)));
-    }
-
     meters_t floor (const Survey& site, plan_position_t p) {
       // Ground probes and a route search can straddle the last sample.
       auto ground = site.level (site.ground.back ().limit (p));
@@ -162,7 +157,8 @@ namespace moppe::garden {
       for (int ring = 1; ring < 100 && !found; ++ring)
         for (int i = 0; i < 32; ++i) {
           const auto candidate =
-            at + plan (along (facing (i * 11.25f * u::deg), ring * .22f * m));
+            at + plan (along (spatial::bearing (i * 11.25f * u::deg),
+                              ring * .22f * m));
           if (m_site.parcel.contains (candidate) && free_at (candidate)) {
             at = candidate;
             found = true;
@@ -172,7 +168,8 @@ namespace moppe::garden {
       if (!found)
         throw std::runtime_error ("No clear starting point in the garden");
     }
-    m_body.spawn (at_height (at, floor (m_site, at)), facing (heading));
+    m_body.spawn (at_height (at, floor (m_site, at)),
+                  spatial::bearing (heading));
     m_obstacles.focus (feet ());
   }
 
@@ -188,12 +185,12 @@ namespace moppe::garden {
       m_solids.push_back (footprint.expanded (clearance));
       if (m_site.yard.water.installed ())
         spray.push_back (box (m_site.on_ground (plant.at, plant.height / 2),
-                              facing (plant.angle + 90.f * u::deg),
+                              spatial::bearing (plant.angle + 90.f * u::deg),
                               w,
                               plant.height,
                               d));
       boxes.push_back (box (m_site.on_ground (plant.at, .9f * m),
-                            facing (plant.angle + 90.f * u::deg),
+                            spatial::bearing (plant.angle + 90.f * u::deg),
                             w,
                             2.4f * m,
                             d));
@@ -276,7 +273,7 @@ namespace moppe::garden {
     std::optional<plan_position_t> stand;
     auto best = 1000.f * m;
     for (int j = 0; j < 16; ++j) {
-      const auto d = facing (item.angle + j * 22.5f * u::deg);
+      const auto d = spatial::bearing (item.angle + j * 22.5f * u::deg);
       const auto a = radians_in (radians_t (j * 22.5f * u::deg));
       auto radius = .72f * m;
       if (!item.woody ())
@@ -331,8 +328,8 @@ namespace moppe::garden {
       // Finish the hand motion without walking away from the fixture.
     } else if (input.forward || input.right) {
       cancel ();
-      const auto heading = facing (input.heading);
-      const auto side = facing (input.heading + 90.f * u::deg);
+      const auto heading = spatial::bearing (input.heading);
+      const auto side = -spatial::left_of (heading);
       const auto intent = direction_value (heading) * float (input.forward) +
                           direction_value (side) * float (input.right);
       const auto angle = turn (unit_direction (normalized (intent)));

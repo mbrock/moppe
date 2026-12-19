@@ -1,5 +1,6 @@
 #include <moppe/game/waterfall_surface.hh>
 
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/river.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -159,17 +160,15 @@ namespace moppe::game {
       position_t lip = cell_position (waterfall.lip_cell, surface);
       position_t foot = terrain::nearest_image (
         cell_position (waterfall.foot_cell, surface), lip, period);
-      const Vec3& fall = displacement_value (foot - lip);
       // The fall seen from above.
+      const displacement_t fall = foot - lip;
       const displacement_t level_fall =
-        displacement (Vec3 (fall[0], 0.0f, fall[2]));
-      const meters_t run = length (displacement_value (level_fall)) * u::m;
+        displacement (x_of (fall), {}, z_of (fall));
+      const meters_t run = level_fall.magnitude ();
       if (run < 1e-4f * u::m)
         continue;
-      const direction_t downstream =
-        unit_direction (displacement_value (level_fall) / meters_value (run));
-      const Vec3& d = direction_value (downstream);
-      const direction_t across = unit_direction (Vec3 (-d[2], 0.0f, d[0]));
+      const direction_t downstream = direction_of (level_fall);
+      const direction_t across = -spatial::left_of (downstream);
       // A waterfall pinches at its rock lip. Discharge width remains the
       // upper bound, while the selected nickpoint's physical run prevents a
       // steep one-cell fall from becoming a valley-wide translucent board.
@@ -205,10 +204,9 @@ namespace moppe::game {
                      fall_t.numerical_value_in (one));
         const meters_t local_width =
           width * std::lerp (1.0f, 1.22f, t.numerical_value_in (one));
-        const displacement_t along_fall = displacement (
-          Vec3 (d[0] * meters_value (run),
-                meters_value (meters_t (2.0f * t * (foot_y - lip_y))),
-                d[2] * meters_value (run)));
+        const displacement_t along_fall =
+          along (downstream, run) +
+          displacement ({}, meters_t (2.f * t * (foot_y - lip_y)), {});
         const direction_t normal = unit_direction (normalized (
           cross (direction_value (across), displacement_value (along_fall))));
         for (std::size_t column = 0; column < cross_positions.size ();

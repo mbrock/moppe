@@ -2,6 +2,7 @@
 
 #include <moppe/game/random.hh>
 #include <moppe/spatial/finite.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -14,9 +15,7 @@ namespace moppe::game {
       constexpr std::size_t max_splashes = 380;
       constexpr seconds_t emit_interval = 0.0075f * u::s;
 
-      position_t shift (const position_t& p, const displacement_t& d) {
-        return p + quantity_cast<isq::position_vector> (d);
-      }
+      using spatial::moved;
     }
   }
 
@@ -73,7 +72,7 @@ namespace moppe::game {
         (3.0f + 5.4f * next_share (m_rng).numerical_value_in (one)) *
         (u::m / u::s);
       m_splashes.push_back ({
-        .position = shift (at, displacement (Vec3 (0.0f, 0.14f, 0.0f))),
+        .position = moved (at, displacement (Vec3 (0.0f, 0.14f, 0.0f))),
         .velocity = velocity (Vec3 (speed_value (spd) * libm::cos (ang),
                                     speed_value (up),
                                     speed_value (spd) * libm::sin (ang))),
@@ -90,7 +89,7 @@ namespace moppe::game {
       const radians_t ang =
         (next_share (m_rng).numerical_value_in (one) * PI2) * u::rad;
       m_splashes.push_back ({
-        .position = shift (at, displacement (Vec3 (0.0f, 0.38f, 0.0f))),
+        .position = moved (at, displacement (Vec3 (0.0f, 0.38f, 0.0f))),
         .velocity = velocity (
           Vec3 (1.6f * libm::cos (ang),
                 1.4f + 1.6f * next_share (m_rng).numerical_value_in (one),
@@ -113,7 +112,7 @@ namespace moppe::game {
           (0.9f + 1.8f * next_share (m_rng).numerical_value_in (one)) *
           (u::m / u::s);
         m_splashes.push_back ({
-          .position = shift (at, displacement (Vec3 (0.0f, 0.45f, 0.0f))),
+          .position = moved (at, displacement (Vec3 (0.0f, 0.45f, 0.0f))),
           .velocity = velocity (
             Vec3 (speed_value (spr) * libm::cos (ang),
                   3.4f + 3.6f * next_share (m_rng).numerical_value_in (one),
@@ -221,7 +220,7 @@ namespace moppe::game {
         dt_s.numerical_value_in (one));
       const velocity_t next_v =
         pkt.velocity * (1.0f - drag.numerical_value_in (one)) + wind_gravity;
-      const position_t next_p = shift (
+      const position_t next_p = moved (
         pkt.position,
         displacement (velocity_value (next_v) * dt_s.numerical_value_in (one)));
       pkt.position = next_p;

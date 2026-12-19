@@ -11,6 +11,7 @@
 #include <moppe/game/tiled_texture.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/platform/platform.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -22,20 +23,11 @@ namespace moppe::game {
     namespace trailhead_render_parts {
       using namespace mesh_primitives;
 
-      direction_t level_dir (const Vec3& v) {
-        return unit_direction (length2 (Vec3 (v[0], 0.0f, v[2])) > 1e-8f
-                                 ? normalized (Vec3 (v[0], 0.0f, v[2]))
-                                 : Vec3 (0.0f, 0.0f, 1.0f));
-      }
+      using spatial::level_dir;
 
-      direction_t left_of (const direction_t& fwd) {
-        const Vec3& f = direction_value (fwd);
-        return unit_direction (Vec3 (f[2], 0.0f, -f[0]));
-      }
+      using spatial::left_of;
 
-      position_t shift (const position_t& at, const displacement_t& by) {
-        return at + quantity_cast<isq::position_vector> (by);
-      }
+      using spatial::moved;
 
       meters_t flat_dist (const position_t& a, const position_t& b) {
         const plan_displacement_t d = plan (a) - plan (b);
@@ -4742,7 +4734,7 @@ namespace moppe::game {
     if (m_plan.helipad.valid) {
       const position_t mast = near_copy (m_plan.helipad.windsock_top, camera);
       if (flat_dist (mast, camera) < 300.0f * u::m) {
-        const direction_t downwind = level_dir (direction_value (wind));
+        const direction_t downwind = level_dir (wind);
         const direction_t across = left_of (downwind);
         const DisplayColor sock_orange (0.94f, 0.34f, 0.08f);
         const DisplayColor sock_white (0.95f, 0.94f, 0.90f);
@@ -4772,7 +4764,7 @@ namespace moppe::game {
               0.05f * u::m * uf.numerical_value_in (one) *
                 std::cos (seconds_value (time) * 5.7f -
                           uf.numerical_value_in (one) * 3.1f);
-            return shift (
+            return moved (
               mast,
               along (downwind,
                      0.15f * u::m + sock_len * uf.numerical_value_in (one)) +
@@ -4792,12 +4784,12 @@ namespace moppe::game {
               unit_direction (direction_value (across) * libm::cos (a1) +
                               Vec3 (0.0f, libm::sin (a1), 0.0f));
             emit_normal (dl, n0);
-            dl.vertex (position_value (shift (c0, along (n0, r0))));
+            dl.vertex (position_value (moved (c0, along (n0, r0))));
             emit_normal (dl, n1);
-            dl.vertex (position_value (shift (c0, along (n1, r0))));
-            dl.vertex (position_value (shift (c1, along (n1, r1))));
+            dl.vertex (position_value (moved (c0, along (n1, r0))));
+            dl.vertex (position_value (moved (c1, along (n1, r1))));
             emit_normal (dl, n0);
-            dl.vertex (position_value (shift (c1, along (n0, r1))));
+            dl.vertex (position_value (moved (c1, along (n0, r1))));
           }
           dl.end ();
         }
@@ -4921,8 +4913,7 @@ namespace moppe::game {
           if (radar.locked_world_bearing) {
             const radians_t brg = radar.locked_world_bearing->in (u::rad);
             const Vec3 world_dir (libm::sin (brg), 0.0f, -libm::cos (brg));
-            const direction_t fwd =
-              level_dir (direction_value (m_plan.vehicle_garage.forward));
+            const direction_t fwd = level_dir (m_plan.vehicle_garage.forward);
             const direction_t left = left_of (fwd);
             const scale_factor_t lx =
               dot (world_dir, direction_value (left)) * scale_factor[one];

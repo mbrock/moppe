@@ -135,7 +135,7 @@ namespace moppe::game::irrigation {
     const auto ahead = direction_value (f);
     const auto side = RigaFrame { {}, f }.across ();
     const auto right = direction_value (side);
-    const auto hand = shift ({}, target);
+    const auto hand = moved ({}, target);
     const auto height = meters_value (y_of (target));
     const auto crouch = reach * std::clamp ((1.08f - height) / 1.11f, 0.f, 1.f);
     const auto lean = p.carrying () ? .211f : 0.f;
@@ -148,7 +148,7 @@ namespace moppe::game::irrigation {
     const auto pivot =
       turn * smoothstep (.42f, 2.26f, abs (turn).numerical_value_in (u::rad));
     const auto planted = [&] (position_t foot) {
-      return shift (body.pelvis,
+      return moved (body.pelvis,
                     displacement (yawed (
                       displacement_value (delta (foot, body.pelvis)), pivot)));
     };
@@ -158,7 +158,7 @@ namespace moppe::game::irrigation {
     h.facing = f;
     h.sole = unit_direction (yawed (direction_value (body.forward), pivot));
     h.lean = (lean * (1.f - reach) + .27f * reach + 1.16f * crouch) * u::rad;
-    h.pelvis = shift (body.pelvis,
+    h.pelvis = moved (body.pelvis,
                       along (art::up, -.621f * m * crouch * crouch) +
                         along (f, advance * reach));
     h.gaze = p.armed () && !p.gesture
@@ -177,10 +177,10 @@ namespace moppe::game::irrigation {
       if (p.armed ()) {
         // Right hand on the spring trigger, left hand under the collar.
         const auto support = along (p.aim, .102f * m);
-        const auto palm = shift ({}, i ? grip : grip + support);
+        const auto palm = moved ({}, i ? grip : grip + support);
         h.grasp (i, palm, { f, i ? side : -side });
       } else {
-        const auto palm = shift ({}, grip + along (side, sign * coil_radius));
+        const auto palm = moved ({}, grip + along (side, sign * coil_radius));
         h.grasp (i, palm, { f, i ? side : -side });
       }
     }
@@ -194,14 +194,14 @@ namespace moppe::game::irrigation {
       const auto plate =
         scrub ? .064f * m * std::sin (seconds_value (p.elapsed) * 18.f)
               : meters_t {};
-      h.grasp (1, shift (hand, along (side, plate)), { down, side });
+      h.grasp (1, moved (hand, along (side, plate)), { down, side });
       if (lifting && !p.fitting) {
         for (int i = 0; i < 2; ++i)
           h.grasp (i,
-                   shift (hand, along (side, i ? coil_radius : -coil_radius)),
+                   moved (hand, along (side, i ? coil_radius : -coil_radius)),
                    { down, i ? side : -side });
       } else if (scrub) {
-        h.grasp (0, shift (hand, along (side, -.102f * m)), { down, -side });
+        h.grasp (0, moved (hand, along (side, -.102f * m)), { down, -side });
       }
     }
     auto held = pose_holding (h);
@@ -214,13 +214,13 @@ namespace moppe::game::irrigation {
       if (size > .001f * m) {
         const auto amount =
           std::min (1.f, scalar_value (.146f * m / size)) * reach;
-        auto pelvis = shift (h.pelvis, stretch * amount);
+        auto pelvis = moved (h.pelvis, stretch * amount);
         auto y = std::min (y_of (pelvis), y_of (body.pelvis));
         constexpr auto length =
           (avatar_size::thigh + avatar_size::shin) * .998f;
         for (int i = 0; i < 2; ++i) {
           const auto hip =
-            shift (pelvis, along (side, (i ? 1 : -1) * avatar_size::hip_width));
+            moved (pelvis, along (side, (i ? 1 : -1) * avatar_size::hip_width));
           const auto d = plan (delta (hip, h.ankle[i])).magnitude ();
           if (d < length)
             y =
@@ -233,14 +233,14 @@ namespace moppe::game::irrigation {
           crouch > .01f) {
         // Brace the free hand just above the knee during a low reach.
         const auto knee =
-          shift (held.knee[0],
+          moved (held.knee[0],
                  along (side, -.026f * m) + along (f, -.06f * m) +
                    along (art::up, .064f * m));
         const auto down =
           unit_direction (normalized (ahead * .53f - Vec3 (0, .84f, 0)));
         const auto wrist = h.wrist[0];
         h.grasp (0, knee, { down, -side });
-        h.wrist[0] = shift (
+        h.wrist[0] = moved (
           wrist, delta (h.wrist[0], wrist) * smoothstep (0, .32f, crouch));
         held = pose_holding (h);
       }
@@ -266,7 +266,7 @@ namespace moppe::game::irrigation {
     // Small turned metal parts. Work in a local frame so the knurled
     // ring on a nozzle is still visible on the largest terrain.
     position_t part (meters_t x, meters_t y, meters_t z) {
-      return shift ({}, displacement (x, y, z));
+      return moved ({}, displacement (x, y, z));
     }
 
     void tube (DrawList& dl,
@@ -687,10 +687,10 @@ namespace moppe::game::irrigation {
         return;
       const auto edge = along (unit_direction (normalized (s)), width);
       dl.color (colour, opacity);
-      dl.vertex (shift (a, edge));
-      dl.vertex (shift (b, edge));
-      dl.vertex (shift (b, -edge));
-      dl.vertex (shift (a, -edge));
+      dl.vertex (moved (a, edge));
+      dl.vertex (moved (b, edge));
+      dl.vertex (moved (b, -edge));
+      dl.vertex (moved (a, -edge));
     }
 
     void water (DrawList& dl,
@@ -723,7 +723,7 @@ namespace moppe::game::irrigation {
           delta (*next[i], to).magnitude () < (i == 3 ? .418f : .11f) * m;
         const auto end = contin ? *next[i] : to;
         const auto start = contin ? to
-                           : atom ? shift (to, delta (previous, to) * .32f)
+                           : atom ? moved (to, delta (previous, to) * .32f)
                                   : previous;
         streak (dl, eye, start, end, radius, stream, .82f * coverage);
         streak (dl,
@@ -742,9 +742,9 @@ namespace moppe::game::irrigation {
                   libm::sin (phase) * split * .31f));
           for (int j = 0; j < 2; ++j) {
             const auto travel = drift * (j ? 1.f : -.59f);
-            const auto front = shift (to, travel);
+            const auto front = moved (to, travel);
             const auto back =
-              shift (front, delta (previous, to) * (.13f + seed * .21f));
+              moved (front, delta (previous, to) * (.13f + seed * .21f));
             streak (dl,
                     eye,
                     back,
@@ -815,7 +815,7 @@ namespace moppe::game::irrigation {
           const auto length = .027f * m + .335f * m / u::s * t;
           const auto point = [&] (int i) {
             const auto a = 2.f * PI * i / 16 * u::rad;
-            return shift (here,
+            return moved (here,
                           displacement (libm::cos (a) * length,
                                         2 * mm,
                                         libm::sin (a) * length));
@@ -838,7 +838,7 @@ namespace moppe::game::irrigation {
           const auto airborne = [&] (seconds_t age) {
             const auto y = (rise - .5f * standard_gravity * age) * age;
             const auto r = scatter * age;
-            return shift (here,
+            return moved (here,
                           displacement (libm::cos (phase) * r,
                                         y + 7 * mm,
                                         libm::sin (phase) * r));
@@ -895,7 +895,7 @@ namespace moppe::game::irrigation {
         const auto n = direction_value (patch.normal);
         const auto age = scalar_value (patch.age / dry_time);
         const auto radius = patch.radius * (1.f - .39f * age);
-        const auto centre = shift (patch.at, along (up, .013f * m));
+        const auto centre = moved (patch.at, along (up, .013f * m));
         const auto offset = [&] (int i) {
           const auto a = PI2 * i / 13 * u::rad;
           const auto speck =
@@ -912,8 +912,8 @@ namespace moppe::game::irrigation {
           dl.color (wet, .61f * (1.f - age));
           dl.vertex (centre);
           dl.color (wet, .025f * (1.f - age));
-          dl.vertex (shift (centre, offset (i + 1)));
-          dl.vertex (shift (centre, offset (i)));
+          dl.vertex (moved (centre, offset (i + 1)));
+          dl.vertex (moved (centre, offset (i)));
         }
       }
       dl.end ();

@@ -1,5 +1,6 @@
 #include <moppe/game/fire_hose.hh>
 #include <moppe/spatial/finite.hh>
+#include <moppe/spatial/geometry.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -7,9 +8,7 @@
 namespace moppe::game {
   namespace {
     namespace fire_hose_parts {
-      position_t shift (const position_t& p, const displacement_t& d) {
-        return p + quantity_cast<isq::position_vector> (d);
-      }
+      using spatial::moved;
 
       direction_t safe_unit (const Vec3& v, const Vec3& fallback) {
         return unit_direction (length2 (v) > 1e-6f ? normalized (v) : fallback);
@@ -57,10 +56,10 @@ namespace moppe::game {
           const direction_t n1 =
             unit_direction (direction_value (u) * libm::cos (t1) +
                             direction_value (v) * libm::sin (t1));
-          const position_t a0 = shift (a, along (n0, rad_a));
-          const position_t a1 = shift (a, along (n1, rad_a));
-          const position_t b0 = shift (b, along (n0, rad_b));
-          const position_t b1 = shift (b, along (n1, rad_b));
+          const position_t a0 = moved (a, along (n0, rad_a));
+          const position_t a1 = moved (a, along (n1, rad_a));
+          const position_t b0 = moved (b, along (n0, rad_b));
+          const position_t b1 = moved (b, along (n1, rad_b));
           dl.normal (n0);
           dl.vertex (a0);
           dl.vertex (b0);
@@ -107,11 +106,11 @@ namespace moppe::game {
       const proportion_t t =
         (static_cast<float> (i) / static_cast<float> (node_count - 1)) *
         proportion[one];
-      position_t p = shift (reel_anchor, span * t.numerical_value_in (one));
+      position_t p = moved (reel_anchor, span * t.numerical_value_in (one));
       const proportion_t arch = (4.0f * t.numerical_value_in (one) *
                                  (1.0f - t.numerical_value_in (one))) *
                                 proportion[one];
-      p = shift (p, along (up, -sag * arch.numerical_value_in (one)));
+      p = moved (p, along (up, -sag * arch.numerical_value_in (one)));
       if (i > 0 && i + 1 < node_count) {
         const meters_t floor_y =
           terrain::surface_elevation_value (ground.elevation (plan (p))) *
@@ -187,8 +186,8 @@ namespace moppe::game {
       const displacement_t vel =
         quantity_cast<isq::displacement> (cur - m_prev[i]) *
         damping.numerical_value_in (one);
-      position_t next = shift (cur, vel);
-      next = shift (next, along (world_up, -grav_step));
+      position_t next = moved (cur, vel);
+      next = moved (next, along (world_up, -grav_step));
       // Near the nozzle, gently route the hose downward and outward beside
       // the firefighter's right hip so it never clips through the torso or
       // kinks sharply at the coupling.
@@ -202,7 +201,7 @@ namespace moppe::game {
         const meters_t drop = std::min (
           0.75f * u::m, 0.26f * u::m * step_f.numerical_value_in (one));
         const position_t guide =
-          shift (nozzle_tail,
+          moved (nozzle_tail,
                  along (-aim, back_dist * 0.72f) +
                    along (-hose_right, hip_out) + along (world_up, -drop));
         const proportion_t stiff =
@@ -212,7 +211,7 @@ namespace moppe::game {
           quantity_cast<isq::displacement> (guide - next) *
           (stiff.numerical_value_in (one) *
            std::min (1.0f, dt_s.numerical_value_in (one) * 32.0f));
-        next = shift (next, pull);
+        next = moved (next, pull);
       }
       m_prev[i] = cur;
       m_nodes[i] = next;
@@ -239,12 +238,12 @@ namespace moppe::game {
         const bool pin_a = (i == 0);
         const bool pin_b = (i + 1 == node_count - 1);
         if (pin_a && !pin_b) {
-          m_nodes[i + 1] = shift (m_nodes[i + 1], -corr);
+          m_nodes[i + 1] = moved (m_nodes[i + 1], -corr);
         } else if (!pin_a && pin_b) {
-          m_nodes[i] = shift (m_nodes[i], corr);
+          m_nodes[i] = moved (m_nodes[i], corr);
         } else if (!pin_a && !pin_b) {
-          m_nodes[i] = shift (m_nodes[i], corr * 0.5f);
-          m_nodes[i + 1] = shift (m_nodes[i + 1], -corr * 0.5f);
+          m_nodes[i] = moved (m_nodes[i], corr * 0.5f);
+          m_nodes[i + 1] = moved (m_nodes[i + 1], -corr * 0.5f);
         }
       }
       // Keep interior nodes resting cleanly on top of the terrain.
@@ -303,7 +302,7 @@ namespace moppe::game {
         const displacement_t avg =
           quantity_cast<isq::displacement> (smooth[i - 1] - smooth[i]) * 0.25f +
           quantity_cast<isq::displacement> (smooth[i + 1] - smooth[i]) * 0.25f;
-        next_s[i] = shift (smooth[i], avg);
+        next_s[i] = moved (smooth[i], avg);
       }
       smooth = next_s;
     }
@@ -359,7 +358,7 @@ namespace moppe::game {
           direction_value (u_axis) * cos_ring[idx].numerical_value_in (one) +
           direction_value (v_axis) * sin_ring[idx].numerical_value_in (one));
         normals[idx] = n;
-        verts[idx] = shift (center, along (n, hose_r));
+        verts[idx] = moved (center, along (n, hose_r));
       }
     };
 
@@ -401,8 +400,8 @@ namespace moppe::game {
       const position_t c = smooth[idx];
       const direction_t t = tangents[idx];
       draw_tube_segment (dl,
-                         shift (c, along (t, -0.07f * u::m)),
-                         shift (c, along (t, 0.07f * u::m)),
+                         moved (c, along (t, -0.07f * u::m)),
+                         moved (c, along (t, 0.07f * u::m)),
                          hose_r * 1.38f,
                          hose_r * 1.38f,
                          10,
@@ -423,8 +422,8 @@ namespace moppe::game {
     build_frame (fwd, right, up);
     if (direction_value (up)[1] < 0.0f)
       up = -up;
-    const position_t barrel_axis = shift (grip, along (up, 0.085f * u::m));
-    return { .origin = shift (barrel_axis, along (fwd, 0.36f * u::m)),
+    const position_t barrel_axis = moved (grip, along (up, 0.085f * u::m));
+    return { .origin = moved (barrel_axis, along (fwd, 0.36f * u::m)),
              .direction = fwd };
   }
 
@@ -437,8 +436,8 @@ namespace moppe::game {
     build_frame (fwd, right, up);
     if (direction_value (up)[1] < 0.0f)
       up = -up;
-    const position_t barrel_axis = shift (grip, along (up, 0.085f * u::m));
-    return shift (barrel_axis, along (fwd, -0.14f * u::m));
+    const position_t barrel_axis = moved (grip, along (up, 0.085f * u::m));
+    return moved (barrel_axis, along (fwd, -0.14f * u::m));
   }
 
   void draw_fire_nozzle (render::DrawList& dl,
@@ -457,12 +456,12 @@ namespace moppe::game {
       right = -right;
     }
 
-    const position_t barrel_axis = shift (grip, along (up, 0.085f * u::m));
-    const position_t tail = shift (barrel_axis, along (fwd, -0.14f * u::m));
-    const position_t body_mid = shift (barrel_axis, along (fwd, 0.14f * u::m));
+    const position_t barrel_axis = moved (grip, along (up, 0.085f * u::m));
+    const position_t tail = moved (barrel_axis, along (fwd, -0.14f * u::m));
+    const position_t body_mid = moved (barrel_axis, along (fwd, 0.14f * u::m));
     const position_t bumper_start =
-      shift (barrel_axis, along (fwd, 0.24f * u::m));
-    const position_t tip = shift (barrel_axis, along (fwd, 0.36f * u::m));
+      moved (barrel_axis, along (fwd, 0.24f * u::m));
+    const position_t tip = moved (barrel_axis, along (fwd, 0.36f * u::m));
 
     const DisplayColor brass (0.88f, 0.70f, 0.24f);
     const DisplayColor dark_metal (0.16f, 0.18f, 0.21f);
@@ -483,8 +482,8 @@ namespace moppe::game {
     dl.begin (render::Prim::Triangles);
     dl.color (brass);
     draw_tube_segment (dl,
-                       shift (tail, along (fwd, -0.04f * u::m)),
-                       shift (tail, along (fwd, 0.05f * u::m)),
+                       moved (tail, along (fwd, -0.04f * u::m)),
+                       moved (tail, along (fwd, 0.05f * u::m)),
                        0.052f * u::m,
                        0.050f * u::m,
                        10,
@@ -512,8 +511,8 @@ namespace moppe::game {
     // Pistol grip extending down through the right hand.
     draw_tube_segment (
       dl,
-      shift (barrel_axis, along (fwd, 0.01f * u::m)),
-      shift (grip, along (up, -0.07f * u::m) + along (fwd, -0.02f * u::m)),
+      moved (barrel_axis, along (fwd, 0.01f * u::m)),
+      moved (grip, along (up, -0.07f * u::m) + along (fwd, -0.02f * u::m)),
       0.024f * u::m,
       0.021f * u::m,
       8,
@@ -539,19 +538,19 @@ namespace moppe::game {
                  0.0f * proportion[one]);
     dl.begin (render::Prim::Triangles);
     dl.color (chrome);
-    const position_t pivot = shift (
+    const position_t pivot = moved (
       barrel_axis, along (up, 0.055f * u::m) + along (fwd, 0.04f * u::m));
     const position_t lever_end =
       spraying
-        ? shift (pivot, along (up, 0.055f * u::m) + along (fwd, -0.09f * u::m))
-        : shift (pivot, along (up, 0.035f * u::m) + along (fwd, 0.09f * u::m));
+        ? moved (pivot, along (up, 0.055f * u::m) + along (fwd, -0.09f * u::m))
+        : moved (pivot, along (up, 0.035f * u::m) + along (fwd, 0.09f * u::m));
     for (const scale_factor_t side_s :
          { -1.0f * scale_factor[one], 1.0f * scale_factor[one] }) {
       const displacement_t lat =
         along (right, side_s.numerical_value_in (one) * 0.044f * u::m);
       draw_tube_segment (dl,
-                         shift (pivot, lat),
-                         shift (lever_end, lat),
+                         moved (pivot, lat),
+                         moved (lever_end, lat),
                          0.008f * u::m,
                          0.008f * u::m,
                          6,
@@ -559,8 +558,8 @@ namespace moppe::game {
                          true);
     }
     draw_tube_segment (dl,
-                       shift (lever_end, along (right, -0.048f * u::m)),
-                       shift (lever_end, along (right, 0.048f * u::m)),
+                       moved (lever_end, along (right, -0.048f * u::m)),
+                       moved (lever_end, along (right, 0.048f * u::m)),
                        0.011f * u::m,
                        0.011f * u::m,
                        6,

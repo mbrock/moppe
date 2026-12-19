@@ -466,6 +466,44 @@ namespace moppe::garden {
       }
     }
 
+    MOPPE_TEST (garden_panning_and_walking_agree_after_turning) {
+      auto s = NewPlot {}.preview ();
+      const auto centre = s.parcel.bounds ().centre ();
+      for (int angle : { 0, 35, 90, 173, 270 }) {
+        for (int right : { 0, 1 }) {
+          View view;
+          view.go (s, Mode::orbit);
+          view.target = centre;
+          view.heading = float (angle) * u::deg;
+          view.look (display_points (25), display_points (-5));
+          const auto old = view.frame (s, 1140, 704);
+          view.pan (s, right * m, (1 - right) * m);
+          auto point =
+            old.screen (s.on_ground (view.target, view.orbit_height));
+          MOPPE_CHECK (point &&
+                       (right ? point->x () > 570 : point->z () < 352));
+          Gardener g (s);
+          g.load (centre, view.heading, {});
+          // A right turn takes a few strides. Compare the direction of
+          // travel after the walker has finished turning.
+          auto walk = [&] {
+            for (int i = 0; i < 18; ++i)
+              g.advance ((1.f / 30) * u::s,
+                         { .heading = view.heading,
+                           .right = right,
+                           .forward = 1 - right });
+          };
+          walk ();
+          const auto from = plan (g.feet ());
+          walk ();
+          const auto step = plan (g.feet ()) - from;
+          const auto pan = view.target - centre;
+          MOPPE_CHECK (length (step) > .5f * m);
+          MOPPE_CHECK (dot (step, pan) > .999f * length (step) * m);
+        }
+      }
+    }
+
     MOPPE_TEST (local_plot_fits_between_controls_in_both_orientations) {
       for (auto width : { "5", "200" })
         for (auto depth : { "4", "180" }) {

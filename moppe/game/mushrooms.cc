@@ -4,6 +4,7 @@
 #include <moppe/gfx/signal.hh>
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/fine_terrain_cache.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -113,9 +114,7 @@ namespace moppe::game {
           blend_weight[one]);
     }
 
-    position_t shift (const position_t& p, const displacement_t& d) {
-      return p + quantity_cast<isq::position_vector> (d);
-    }
+    using spatial::moved;
 
     meters_t mushroom_height (const MushroomSite& site) {
       return quantity_cast<isq::length> (row (site.kind).height * site.scale *
@@ -245,7 +244,7 @@ namespace moppe::game {
               libm::sin (3.4f * profile[i].height.numerical_value_in (one) *
                          u::rad));
           pts[i][side] =
-            shift (frame.base, along (ways[side], r) + lift + bend);
+            moved (frame.base, along (ways[side], r) + lift + bend);
           const auto raw =
             ways[side] * normals[i].radial.numerical_value_in (one) +
             axial_part;
@@ -284,7 +283,7 @@ namespace moppe::game {
           const auto normal = nrms[i][j];
           const auto lip = (pts[i][j + 1] - pts[i][j]) * .37f;
           const meters_t raised = frame.height * (fluted ? .023f : .016f);
-          const auto tip = shift (pts[i][j], along (normal, raised));
+          const auto tip = moved (pts[i][j], along (normal, raised));
           list.normal (normal);
           list.color (scale_display (
             colours[i], (high ? 1.12f : .79f) * scale_factor[one]));
@@ -458,7 +457,7 @@ namespace moppe::game {
             (1.0f - 0.6f * along_cap.numerical_value_in (one)) +
           direction_value (way) * (0.9f * along_cap.numerical_value_in (one))));
         const position_t centre =
-          shift (frame.base,
+          moved (frame.base,
                  along (way, r) + along (frame.up, h) +
                    along (normal, frame.height * 0.003f));
         const direction_t tangent = unit_direction (
@@ -473,11 +472,11 @@ namespace moppe::game {
         for (int c = 0; c < corners; ++c) {
           const radians_t a0 = mushroom_tau * c / corners;
           const radians_t a1 = mushroom_tau * (c + 1) / corners;
-          list.vertex (shift (centre, along (normal, 0.3f * size)));
-          list.vertex (shift (centre,
+          list.vertex (moved (centre, along (normal, 0.3f * size)));
+          list.vertex (moved (centre,
                               along (tangent, size * libm::cos (a0)) +
                                 along (bitangent, size * libm::sin (a0))));
-          list.vertex (shift (centre,
+          list.vertex (moved (centre,
                               along (tangent, size * libm::cos (a1)) +
                                 along (bitangent, size * libm::sin (a1))));
         }
@@ -1222,12 +1221,7 @@ namespace moppe::game {
     if (m_tiles.empty () || !(m_tile_x > 0.0f * u::m) ||
         !(m_tile_z > 0.0f * u::m))
       return std::nullopt;
-    const direction_t facing = [&] {
-      Vec3 flat = direction_value (heading);
-      flat[1] = 0.0f;
-      return unit_direction (length2 (flat) > 1e-6f ? normalized (flat)
-                                                    : Vec3 (0, 0, 1));
-    }();
+    const direction_t facing = spatial::level_dir (heading);
     const plan_position_t stand = plan (feet);
     const int tx = tile_x (x_of (stand));
     const int tz = tile_z (z_of (stand));

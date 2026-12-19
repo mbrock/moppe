@@ -387,8 +387,8 @@ namespace moppe::game::irrigation {
           const auto reach =
             smoothstep (0, .39f, t) * (1.f - smoothstep (.39f, .85f, t));
           if (couple)
-            to = shift (to, along (forward, -.19f * m));
-          p.grip.at = shift (p.grip.at, delta (to, p.grip.at) * reach);
+            to = moved (to, along (forward, -.19f * m));
+          p.grip.at = moved (p.grip.at, delta (to, p.grip.at) * reach);
         }
       }
       if (p.armed () && input.aim) {
@@ -454,7 +454,7 @@ namespace moppe::game::irrigation {
       // bending resistance prevents small folds from turning inside out.
       std::array<meters_t, n> floor;
       for (std::size_t i = 1; i + 1 < n; ++i) {
-        const auto at = shift (start, nodes[i].offset);
+        const auto at = moved (start, nodes[i].offset);
         floor[i] = ground (plan (at)) + .016f * m - y_of (start);
       }
       for (unsigned pass = 0; pass < 9; ++pass) {
@@ -593,7 +593,7 @@ namespace moppe::game::irrigation {
             ? std::clamp (
                 scalar_value ((floor - y_of (from)) / y_of (reach)), 0.f, 1.f)
             : 1.f;
-        const auto impact = height (shift (from, reach * t), floor);
+        const auto impact = height (moved (from, reach * t), floor);
         soak (p, impact, d.volume, ground, wet);
         splash (p, impact, false);
         return true;
@@ -601,7 +601,7 @@ namespace moppe::game::irrigation {
       if (d.source == 3 && obstacles && reach.magnitude () > .003f * m) {
         const auto t = obstacles->cast_mover (from, {}, {}, .009f * m, reach);
         if (t < full) {
-          const auto impact = shift (from, reach * t.numerical_value_in (one));
+          const auto impact = moved (from, reach * t.numerical_value_in (one));
           splash (p, impact, false);
           const auto below = ground (plan (impact));
           // A bed collider spans the wooden rim, about 9 cm over
