@@ -11,6 +11,7 @@ from pyproj import Transformer
 import rasterio
 
 from import_terrain import compile_project
+from heightfield import Grid
 from raster import Frame
 
 
@@ -77,6 +78,58 @@ class Registration(unittest.TestCase):
         self.build()
         self.assertEqual((self.survey/'sources.txt').read_text(encoding='utf-8'),
                          'Field study © 2026\n\nResampled to 0.5 m\n')
+
+    def test_spots_pin_both_triangle_halves_without_changing_other_ground(self):
+        self.build()
+        original = (self.survey/'garden.height').read_bytes()
+        # Overlapping corrections, an exact grid vertex, and the diagonal.
+        points = [[-1.42, -.85, 39.91], [.9, .8, 40.12],
+                  [1.5, 0., 40.23], [-.3, .3, 39.96]]
+        self.spec.update(revision='after', spots=dict(
+            radius=2., max_change=.7, points=points))
+        after = self.build(True)
+        self.assertEqual(original, (self.survey/'garden.height').read_bytes())
+        self.assertEqual((self.survey/'field.height').read_bytes(),
+                         (after/'field.height').read_bytes())
+        self.assertIn('survey before\n', (self.out/'site/plot.txt').read_text())
+        raw = (after/'garden.height').read_bytes()
+        self.assertEqual(raw[:20], original[:20])
+        values = np.frombuffer(raw, '<f4', offset=20).reshape(33, 33)
+        old = np.frombuffer(original, '<f4', offset=20).reshape(33, 33)
+        grid = Grid(values, -8., -8., .5)
+        x, z = grid.mesh()
+        fixed = np.ones_like(values, dtype=bool)
+        for px, pz, elevation in points:
+            fixed &= np.hypot(x-px, z-pz) >= 2.
+            self.assertAlmostEqual(grid.level(px, pz)+40., elevation, places=6)
+        np.testing.assert_array_equal(values[fixed], old[fixed])
+        # A bilinear read at this point would miss the intended height.
+        self.assertGreater(abs(grid(.9, .8)-.12), .001)
+
+    def test_spots_follow_grading_and_are_visible_to_the_builder(self):
+        self.spec.update(spots=dict(radius=1., points=[[2., 2., 41.]]))
+
+        def verify(study, grids):
+            garden = grids['garden']
+            self.assertAlmostEqual(garden.level(2., 2.)+study.h, 41.)
+            self.assertAlmostEqual(garden.level(-2., -2.), -.6+.15)
+
+        self.build(grading=lambda s, x, z, h: h+.15, build=verify)
+
+    def test_bad_spot_measurements_do_not_install_a_revision(self):
+        self.build()
+        self.spec.update(revision='after')
+        good = dict(radius=2., points=[[0., 0., 40.]])
+        for bad in [None, {}, dict(good, points=[]), dict(good, radius=.99),
+                    dict(good, points=[[0., 0., np.inf]]),
+                    dict(good, points=[[6.1, 0., 40.]]),
+                    dict(good, points=[[0., 0., 40.], [0., 0., 41.]]),
+                    dict(good, points=[[0., 0., 400.]], max_change=2.),
+                    dict(good, points=good['points']*257)]:
+            self.spec['spots'] = bad
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.build(True)
+        self.assertEqual(list(self.survey.parent.iterdir()), [self.survey])
 
     def test_rotated_affine(self):
         transform = Affine(.8, -.6, 499996.7, -.6, -.8, 6600023.1)

@@ -75,6 +75,63 @@ def terrain(site, x, z, source):
     return result
 
 
+def spot_heights(site, grid):
+    """Fit a small set of absolute levels to the *triangulated* surface.
+
+    Interpolate changes from the current grade, so a single reading on a
+    slope does not flatten it. Each basis function is zero beyond radius.
+    For a reading between vertices, solve for its effect on the triangle
+    the walker will stand on, not on an imaginary continuous surface.
+    """
+    spec = site.config['spots']
+    if not isinstance(spec, dict):
+        raise ValueError('Expected a spot height radius and points')
+    points = np.asarray(spec.get('points'), dtype=float)
+    if (points.ndim != 2 or points.shape[1] != 3 or
+            not 1 <= len(points) <= 256 or not np.isfinite(points).all()):
+        raise ValueError('Supply 1–256 finite [x, z, elevation] readings')
+    radius = float(spec.get('radius', 0))
+    if not np.isfinite(radius) or radius < 2*grid.spacing:
+        raise ValueError('Spot height radius must span at least two cells')
+    x, z, height = points.T
+    a, b, c, d = grid.bounds()
+    if min(x.min()-a, z.min()-b, c-x.max(), d-z.max()) < radius:
+        raise ValueError('Keep spot height corrections inside the fine grid')
+
+    def kernel(dx, dz):
+        # Wendland C2, including a flat join to untouched terrain.
+        r = np.minimum(1., np.hypot(dx, dz)/radius)
+        return (1.-r)**4 * (1.+4.*r)
+
+    def response(px, pz):
+        return sum(w*kernel(a+i*grid.spacing-x, b+j*grid.spacing-z)
+                   for i, j, w in grid.triangle(px, pz))
+
+    matrix = np.array([response(px, pz) for px, pz in zip(x, z)])
+    base = np.array([grid.level(px, pz) for px, pz in zip(x, z)])
+    delta = height-site.h-base
+    weights, _, rank, _ = np.linalg.lstsq(matrix, delta, rcond=1e-8)
+    if rank != len(points):
+        raise ValueError('Indistinguishable spot heights on this grid')
+
+    change = np.zeros_like(grid.data, dtype=float)
+    cols = a+np.arange(change.shape[1])*grid.spacing
+    rows = b+np.arange(change.shape[0])*grid.spacing
+    for px, pz, weight in zip(x, z, weights):
+        i = slice(*cols.searchsorted([px-radius, px+radius]))
+        j = slice(*rows.searchsorted([pz-radius, pz+radius]))
+        change[j, i] += weight*kernel(cols[i]-px, rows[j, None]-pz)
+    # Even sub-ulp rounding in the support test must not open a tile seam.
+    change[[0, -1], :] = 0.
+    change[:, [0, -1]] = 0.
+    peak = np.max(np.abs(change))
+    if 'max_change' in spec:
+        limit = float(spec['max_change'])
+        if not np.isfinite(limit) or limit <= 0 or peak > limit+1e-9:
+            raise ValueError(f'Check spot height changes up to {peak:.3f} m')
+    grid.data += change
+
+
 def edge_rows(site, grid):
     """Return bevelled, worn courses with independent lengths and colours."""
     rng = np.random.default_rng(44)

@@ -157,6 +157,28 @@ the line and **absolute** heights at each offset, in order. The fade
 distances blend the ends and the sides back into the original surface.
 Keep the entire strip inside the fine grid.
 
+For individual spot heights, add this object to the recipe. Each point
+gives local X,Z in metres and the absolute ground elevation in the same
+datum as the raster. For example, a reading 23 cm below a threshold at
+40.40 m gives 40.17 m.
+
+```json
+"spots": {
+  "radius": 2.5,
+  "max_change": 0.6,
+  "points": [[1.12, -0.87, 40.17], [2.4, -0.6, 40.22]]
+}
+```
+
+The importer fits corrections to the existing slope after grading,
+sections and tile joins. The walking surface passes through the readings
+even between grid vertices. Samples beyond the radius of every reading
+are unchanged. Keep each circle inside the fine grid, at least two cells
+in radius. Use up to 256 distinct readings. An optional `max_change`
+rejects the entire update if any vertex moves farther than that many
+metres. Check the datum and inspect a profile through the readings before
+relying on a new surface. Intervening ground is still an estimate.
+
 The importer stages a complete revision under `site/surveys/NAME/`.
 Use simple names containing letters, digits, hyphens or underscores.
 Existing directories are never replaced. With `--revision-only` the

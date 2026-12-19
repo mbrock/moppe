@@ -15,6 +15,22 @@ class Grid:
                                 order=order, mode='nearest')
         return v.reshape(row.shape)
 
+    def triangle(self, x, z):
+        """Column, row and weight of the vertices used by Grid::sample."""
+        nz, nx = self.data.shape
+        u, v = (x-self.x)/self.spacing, (z-self.z)/self.spacing
+        if not (0 <= u <= nx-1 and 0 <= v <= nz-1):
+            raise ValueError(f'Outside plot grid at {x}, {z}')
+        i, j = min(int(u), nx-2), min(int(v), nz-2)
+        u, v = u-i, v-j
+        if u+v <= 1:
+            return (i, j, 1-u-v), (i+1, j, u), (i, j+1, v)
+        return (i+1, j, 1-v), (i, j+1, 1-u), (i+1, j+1, u+v-1)
+
+    def level(self, x, z):
+        """Height on the triangles, including the outer row and column."""
+        return float(sum(self.data[j, i]*w for i, j, w in self.triangle(x, z)))
+
     def mesh(self):
         rows, cols = self.data.shape
         return np.meshgrid(self.x+np.arange(cols)*self.spacing,

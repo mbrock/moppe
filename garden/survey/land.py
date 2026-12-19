@@ -193,6 +193,8 @@ def tiled_land(site, cloud):
         current = Grid(h, a, b, step)
         if previous is not None:
             current.join(previous)
+        if name == 'plot' and 'spots' in site.config:
+            relief.spot_heights(site, current)
         previous = current
         previous.serialize(site.out / (name+'.height'))
         if name == 'plot':

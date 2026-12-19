@@ -75,18 +75,7 @@ class Yard:
         self.rng = np.random.default_rng(42)
 
     def level(self, x, z):
-        """Use the same diagonal as Grid::sample in the application."""
-        g = self.grid
-        nz, nx = g.data.shape
-        u, v = (x-g.x)/g.spacing, (z-g.z)/g.spacing
-        if not (0 <= u <= nx-1 and 0 <= v <= nz-1):
-            raise ValueError(f'Outside plot grid at {x}, {z}')
-        i, j = min(int(u), nx-2), min(int(v), nz-2)
-        u, v = u-i, v-j
-        a, b = g.data[j, i:i+2]
-        c, d = g.data[j+1, i:i+2]
-        return float(a*(1-u-v)+b*u+c*v if u+v <= 1 else
-                     b*(1-v)+c*(1-u)+d*(u+v-1))
+        return self.grid.level(x, z)
 
     def frame(self, x, z, angle=0, height=None, layer='body'):
         h = self.level(x, z) if height is None else height

@@ -93,6 +93,8 @@ class Study:
         grid = Grid(values, a, b, step)
         if parent:
             grid.join(parent)
+        if fine and 'spots' in self.config:
+            relief.spot_heights(self, grid)
         grid.serialize(self.out / (item['name']+'.height'))
         return grid
 
