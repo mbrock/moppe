@@ -1,6 +1,7 @@
 # Offline garden planner. Private survey data stays outside Git.
 add_library(garden-core STATIC EXCLUDE_FROM_ALL
   garden/survey.cc
+  garden/survey_source.cc
   garden/parcel.cc
   garden/plot.cc
   garden/projects.cc
@@ -60,6 +61,7 @@ moppe_add_sdl_host(moppe-garden)
 if(TARGET moppe-tests)
   target_sources(moppe-tests PRIVATE garden/test.cc garden/digger_test.cc
     garden/outline_test.cc garden/existing_test.cc garden/scene_test.cc
+    garden/survey_test.cc
     garden/calendar_test.cc garden/project_test.cc garden/arrangement_test.cc
     garden/plumbing_test.cc garden/selection_test.cc garden/reference_test.cc)
   target_link_libraries(moppe-tests PRIVATE garden-core)

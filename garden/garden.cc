@@ -19,14 +19,15 @@ namespace moppe::garden {
     if (o.mode == Mode::scan && m_site.scan_date.empty ())
       throw std::invalid_argument (
         "There is no registered scan in this survey");
-    if (m_site.local_plot ()) {
+    if ((o.layer == Layer::aerial && !m_site.source.aerial) ||
+        (o.layer == Layer::drone && !m_site.source.drone)) {
       if (o.layer == Layer::aerial)
         load_reference ();
       if (o.layer == Layer::aerial && m_view.reference) {
         m_view.show_reference = true;
         m_options.layer = Layer::terrain;
         m_options.mode = Mode::plan;
-      } else if (o.layer == Layer::aerial || o.layer == Layer::drone)
+      } else
         throw std::invalid_argument ("No photograph for this plot");
     }
     m_view.go (m_site, o.mode);
@@ -77,8 +78,12 @@ namespace moppe::garden {
     config.mode = Mode::plan;
     config.date = m_view.day;
     config.hour = m_view.hour;
-    auto session = std::make_unique<Garden> (
-      read_plot (m_site.directory), std::move (config), m_panel);
+    auto bare = read_plot (m_site.directory);
+    if (bare.plot_id != m_site.plot_id ||
+        bare.source.revision != m_site.source.revision)
+      throw std::runtime_error ("Survey changed on disk. Reopen this garden.");
+    auto session =
+      std::make_unique<Garden> (std::move (bare), std::move (config), m_panel);
     session->m_view.editing_site = true;
     session->m_view.snap = m_view.snap;
     session->m_view.reference = m_view.reference;
@@ -95,9 +100,12 @@ namespace moppe::garden {
   std::unique_ptr<Garden> Garden::apply_site (render::Renderer& r,
                                               const Garden& previous) {
     const auto file = existing_file (m_site);
-    if (Plan::read (m_site, file) != *m_original)
+    auto bare = read_plot (m_site.directory);
+    if (bare.plot_id != m_site.plot_id ||
+        bare.source.revision != m_site.source.revision ||
+        Plan::read (m_site, file) != *m_original)
       throw std::runtime_error ("Site changed on disk. Discard and reopen.");
-    auto survey = with_existing (m_site, m_plan, previous.m_layouts);
+    auto survey = with_existing (bare, m_plan, previous.m_layouts);
     auto result = std::make_unique<Garden> (
       std::move (survey), previous.m_options, m_panel);
     result->m_view = previous.m_view;
@@ -121,10 +129,10 @@ namespace moppe::garden {
   void Garden::setup (render::Renderer& r, int width, int height) {
     resize (width, height);
     std::cerr << "Dārzs: loading " << m_site.name
-              << (m_site.local_plot () ? " from plot\n" : " from survey\n");
+              << (m_site.planar () ? " from plot\n" : " from survey\n");
     {
       const auto* detail =
-        m_site.local_plot () ? nullptr : render::surface_detail (r);
+        m_site.source.kalna ? render::surface_detail (r) : nullptr;
       auto parts = prepare_site (m_site, m_world, detail);
       m_scene.load (r, m_site, m_world, parts);
     }
@@ -344,7 +352,7 @@ namespace moppe::garden {
     auto fp = frame.params (sky, m_view.elapsed);
     if (m_view.mode == Mode::plan || m_view.mode == Mode::scan)
       fp.fog_scale = 0.f / u::m;
-    if (m_view.mode == Mode::orbit && m_site.local_plot ())
+    if (m_view.mode == Mode::orbit && !m_site.source.kalna)
       fp.fog_scale = std::min<attenuation_t> (
         fp.fog_scale, .085f / meters_value (m_view.distance) / u::m);
     if (m_view.mode == Mode::district)
@@ -440,14 +448,6 @@ namespace moppe::garden {
       // Keep the coil and the gardener together above the controls.
       const auto centre = m_site.on_ground (m_view.target, 1.1f * u::m);
       const auto offset = (centre - frame.focus) * (.47f * lift);
-      frame.eye = moved (frame.eye, offset);
-      frame.focus = moved (frame.focus, offset);
-    }
-    if (m_view.on_foot ()) {
-      auto offset = displacement ({},
-                                  m_person.ground ().height (m_view.target) -
-                                    m_site.level (m_view.target),
-                                  {});
       frame.eye = moved (frame.eye, offset);
       frame.focus = moved (frame.focus, offset);
     }

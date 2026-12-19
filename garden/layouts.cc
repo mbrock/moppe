@@ -153,7 +153,7 @@ namespace moppe::garden {
              std::ranges::any_of (
                entry.preview->items, [&] (const Proposal& p) {
                  return (editing_site && !site_feature (p.kind)) ||
-                        (!s.local_plot () && p.fixture ());
+                        (!s.accepts_posts () && p.fixture ());
                });
     });
     return entries;

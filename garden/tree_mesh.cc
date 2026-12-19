@@ -68,7 +68,7 @@ namespace moppe::garden {
     }
 
     // Every tree has a measured or annotated foot. Scale the game's
-    // deciduous models to each stem and its two measured crown radii.
+    // botanical models to each stem and its two measured crown radii.
     void garden_tree (const TreeArchetypeLibrary& lib,
                       const Tree& t,
                       unsigned number,
@@ -82,8 +82,9 @@ namespace moppe::garden {
       auto species = t.kind == "oak" || t.kind == "maple" || round ||
                          (brush && number % 4 != 0)
                        ? ForestSpecies::Oak
-                     : t.evergreen ()    ? ForestSpecies::Conifer
-                     : t.kind == "fruit" ? ForestSpecies::Apple
+                     : t.kind == "pine"   ? ForestSpecies::Pine
+                     : t.kind == "spruce" ? ForestSpecies::Conifer
+                     : t.kind == "fruit"  ? ForestSpecies::Apple
                      : t.kind == "plum" || t.kind == "berry"
                        ? ForestSpecies::FellBirch
                        : ForestSpecies::Broadleaf;
@@ -92,14 +93,16 @@ namespace moppe::garden {
       const auto base = position_value (t.foot);
       const float sin_a = std::sin (number * 2.4f);
       const float cos_a = std::cos (number * 2.4f);
-      const auto bark = t.kind == "birch" ? DisplayColor (.76f, .74f, .68f)
-                                          : DisplayColor (.32f, .23f, .16f);
+      const auto bark = t.kind == "birch"  ? DisplayColor (.76f, .74f, .68f)
+                        : t.kind == "pine" ? DisplayColor (.48f, .32f, .22f)
+                                           : DisplayColor (.32f, .23f, .16f);
       const auto thicket =
         mix_display ({ .23f, .34f, .17f },
                      { .39f, .46f, .22f },
                      (.5f + .5f * sin_a) * blend_weight[one]);
       const auto green = t.kind == "oak"     ? DisplayColor (.28f, .39f, .14f)
                          : brush             ? thicket
+                         : t.kind == "pine"  ? DisplayColor (.26f, .37f, .27f)
                          : t.evergreen ()    ? DisplayColor (.23f, .33f, .31f)
                          : round             ? DisplayColor (.29f, .39f, .16f)
                          : t.kind == "plum"  ? DisplayColor (.25f, .40f, .19f)
@@ -156,12 +159,18 @@ namespace moppe::garden {
                     at_height (plan (base), y_of (base) + t.height * .6f),
                     t.trunk_radius,
                     6);
-      const auto rad = Vec3 (meters_value (t.east_radius),
-                             meters_value (t.height) * .32f,
-                             meters_value (t.north_radius));
-      const auto centre = position_value (base) + Vec3 (0, rad[1] * 2.12f, 0);
+      const auto rad =
+        Vec3 (meters_value (t.east_radius),
+              meters_value (t.height) * (t.kind == "pine" ? .22f : .32f),
+              meters_value (t.north_radius));
+      const auto y =
+        t.evergreen () ? meters_value (t.height) - rad[1] : rad[1] * 2.12f;
+      const auto centre = position_value (base) + Vec3 (0, y, 0);
       const float light = .78f + .17f * std::sin (centre[0] + centre[2]);
-      leaves.color (.32f * light, .445f * light, .22f * light);
+      if (t.evergreen ())
+        leaves.color (.225f * light, .335f * light, .25f * light);
+      else
+        leaves.color (.32f * light, .445f * light, .22f * light);
       leaves.push ();
       leaves.translate (centre);
       leaves.scale (rad);
@@ -201,36 +210,48 @@ namespace moppe::garden {
       return;
     auto* atlas = foliage_texture (r);
     const auto& lib = botanical_models ();
-    DrawList wood, leaves;
+    DrawList wood, leaves, evergreens;
     bark (wood, surface_detail (r));
-    leaves.set_texture (atlas);
-    leaves.state ().cull = false;
+    for (auto list : { &leaves, &evergreens }) {
+      list->set_texture (atlas);
+      list->state ().cull = false;
+      list->begin (Prim::Triangles);
+    }
     wood.begin (Prim::Triangles);
-    leaves.begin (Prim::Triangles);
     unsigned i = 0;
     constexpr auto street_radius = 137.f * u::m;
     constexpr auto blocks_radius = 236.f * u::m;
-    auto distance = [] (const Tree& t) {
-      return length (plan (t.foot) - plan_position (0, 0));
+    const auto centre =
+      s.source.kalna ? plan_position (0, 0) : s.parcel.bounds ().centre ();
+    auto distance = [centre] (const Tree& t) {
+      return length (plan (t.foot) - centre);
+    };
+    auto single = [&] (const Tree& t) {
+      return t.local || (s.source.kalna && t.evergreen ());
+    };
+    auto foliage = [&] (const Tree& t) -> DrawList& {
+      return t.evergreen () ? evergreens : leaves;
     };
     for (const auto& t : s.trees) {
-      if (t.local || t.evergreen ()) {
-        auto number = s.local_plot () ? variant_at (t) : i++;
+      if (single (t)) {
+        auto number = !s.source.kalna ? variant_at (t) : i++;
         local.push_back (grow (r, t, number, wood, atlas));
       } else if (distance (t) < street_radius)
-        garden_tree (lib, t, i++, wood, leaves);
+        garden_tree (lib, t, i++, wood, foliage (t));
     }
-    leaves.end ();
-    leaves.set_texture (nullptr);
-    leaves.begin (Prim::Triangles);
+    for (auto list : { &leaves, &evergreens }) {
+      list->end ();
+      list->set_texture (nullptr);
+      list->begin (Prim::Triangles);
+    }
     for (const auto& t : s.trees) {
       const auto dist = distance (t);
-      if (!t.local && !t.evergreen () && dist >= street_radius &&
-          dist < blocks_radius)
-        garden_tree (lib, t, i++, wood, leaves, 1);
+      if (!single (t) && dist >= street_radius && dist < blocks_radius)
+        garden_tree (lib, t, i++, wood, foliage (t), 1);
     }
     wood.end ();
     leaves.end ();
+    evergreens.end ();
     if (!wood.empty ())
       trunks = r.create_mesh (wood);
     if (!leaves.empty ())
@@ -239,13 +260,15 @@ namespace moppe::garden {
     leaves.clear ();
     wood.begin (Prim::Triangles);
     for (const auto& t : s.trees)
-      if (!t.local && !t.evergreen () && distance (t) >= blocks_radius)
-        far_tree (t, wood, leaves);
+      if (!single (t) && distance (t) >= blocks_radius)
+        far_tree (t, wood, foliage (t));
     wood.end ();
     if (!wood.empty ())
       far_trunks = r.create_mesh (wood);
     if (!leaves.empty ())
       far_canopy = r.create_mesh (leaves);
+    if (!evergreens.empty ())
+      needles = r.create_mesh (evergreens);
   }
 
 }

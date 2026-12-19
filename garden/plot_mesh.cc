@@ -1,5 +1,6 @@
 #include "plot.hh"
 
+#include <moppe/game/map_clipping.hh>
 #include <moppe/game/tiled_texture.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/render/grid_mesh.hh>
@@ -49,26 +50,34 @@ namespace moppe::garden {
   }
 
   render::IndexedMesh plot_land (const Survey& site,
-                                 const render::Texture* tile) {
-    const auto& g = site.ground.front ();
-    auto normal = g.plane_normal ();
-    const auto& n = direction_value (normal);
+                                 const render::Texture* tile,
+                                 std::size_t grid,
+                                 LandCover cover) {
+    const auto& g = site.ground.at (grid);
+    const auto inner = grid ? g.outside (site.ground[grid - 1]) : Grid::Ring {};
+    const auto plane = g.plane_normal ();
     DrawState state;
     state.cull = false;
     return grid_mesh (
-      g.width, g.height, state, tile, [&] (Vertex& v, int i, int j) {
+      g.width,
+      g.height,
+      state,
+      tile,
+      [&] (Vertex& v, int i, int j) {
         // Continue the plane to the horizon with the outer strip of
         // triangles. Measurements, shadows and walking use the finite
         // samples and never depend on this visual margin.
-        auto extend = [] (int i, int size) {
+        auto extend = [&] (int i, int size) {
+          if (!site.planar ())
+            return meters_t {};
           return (i == 0 ? -1 : i == size - 1 ? 1 : 0) * 9000.f * m;
         };
         auto extra =
           plan_displacement (extend (i, g.width), extend (j, g.height));
         const auto p = g.point (i, j) + extra;
         const auto q = plan_value (p);
-        const auto margin =
-          g.spacing * std::min ({ i, j, g.width - i - 1, g.height - j - 1 });
+        const auto normal = site.planar () ? plane : g.normal (i, j);
+        const auto& n = direction_value (normal);
         v.px = q.x ();
         v.py = g.samples[i + g.width * j] +
                meters_value (plane_rise (normal, extra));
@@ -76,10 +85,107 @@ namespace moppe::garden {
         v.nx = n[0];
         v.ny = n[1];
         v.nz = n[2];
-        v.u = q.x () / 13.f;
-        v.v = q.z () / 13.f;
-        v.color = turf (p, site.parcel.contains (p), margin);
-        v.lit = v.fogged = 1;
-      });
+        if (cover == LandCover::grass) {
+          const auto margin =
+            g.spacing * std::min ({ i, j, g.width - i - 1, g.height - j - 1 });
+          v.u = q.x () / 13.f;
+          v.v = q.z () / 13.f;
+          v.color = turf (p, site.parcel.contains (p), margin);
+        } else {
+          v.u = float (i) / (g.width - 1);
+          v.v = float (j) / (g.height - 1);
+        }
+        v.lit = v.fogged = cover != LandCover::photo;
+      },
+      inner);
+  }
+
+  // Clip the terrain's triangles in photograph coordinates with the game
+  // map's polygon clipper. Interpolating a height from just four corners
+  // would bury the picture on a ridge or float it over a hollow.
+  render::IndexedMesh drape_picture (const Survey& site,
+                                     const spatial::Footprint& area,
+                                     opacity_t ink,
+                                     const render::Texture* texture) {
+    using Point = game::map_ground::Vertex;
+    ParcelBounds box { area.frame.at, area.frame.at };
+    for (auto point : area.corners ())
+      box.include (point);
+    IndexedMesh result;
+    const Grid* finer = nullptr;
+    for (const auto& g : site.ground) {
+      const auto ring = finer ? g.outside (*finer) : Grid::Ring {};
+      finer = &g;
+      const auto [left, top, right, bottom] = g.cells (box);
+      if (right <= left || bottom <= top)
+        continue;
+      auto append = [&] (const Point& p) {
+        const auto at = g.limit (plan_position (p.u, p.v));
+        auto& v = result.vertices.emplace_back ();
+        v.px = p.u;
+        v.py = meters_value (*g.sample (at)) + .008f;
+        v.pz = p.v;
+        v.ny = 1;
+        v.u = p.x;
+        v.v = p.y;
+        v.color.a = PackedRgba8::quantize (ink.numerical_value_in (one));
+        return std::uint32_t (result.vertices.size () - 1);
+      };
+      struct Corner {
+        Point p;
+        std::optional<std::uint32_t> index;
+      };
+      auto triangle = [&] (Corner& a, Corner& b, Corner& c) {
+        auto inside = [] (const Point& p) {
+          return p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
+        };
+        if (inside (a.p) && inside (b.p) && inside (c.p)) {
+          for (auto* q : { &a, &b, &c }) {
+            if (!q->index)
+              q->index = append (q->p);
+            result.indices.push_back (*q->index);
+          }
+          return;
+        }
+        game::map_ground::Face face { { a.p, b.p, c.p }, 3 };
+        face.crop (CurveClip::rect (0, 0, 1, 1));
+        if (face.count < 3)
+          return;
+        const auto first = append (face.p[0]);
+        auto last = append (face.p[1]);
+        for (int i = 2; i < face.count; ++i) {
+          auto next = append (face.p[i]);
+          result.indices.insert (result.indices.end (), { first, last, next });
+          last = next;
+        }
+      };
+      std::vector<Corner> row (right - left + 1), prev (row.size ());
+      for (int z = top; z <= bottom; ++z) {
+        for (int x = left; x <= right; ++x) {
+          const auto at = g.point (x, z);
+          const auto d = area.frame.local (at);
+          const int i = x - left;
+          row[i] = { { .5f + scalar_value (x_of (d) / area.width),
+                       .5f + scalar_value (z_of (d) / area.depth),
+                       meters_value (x_of (at)),
+                       meters_value (z_of (at)) },
+                     {} };
+          if (i && z != top && ring (x - 1, z - 1)) {
+            triangle (prev[i - 1], row[i - 1], prev[i]);
+            triangle (prev[i], row[i - 1], row[i]);
+          }
+        }
+        prev.swap (row);
+      }
+      if (g.limit (box.lo) == box.lo && g.limit (box.hi) == box.hi)
+        break;
+    }
+    DrawState state;
+    state.blend = true;
+    state.cull = state.depth_write = false;
+    if (!result.indices.empty ())
+      result.runs.push_back (
+        { state, texture, 0, std::uint32_t (result.indices.size ()) });
+    return result;
   }
 }

@@ -44,6 +44,8 @@ namespace moppe::garden {
         };
         for (const auto& f : s.fittings)
           exclude (f.footprint ());
+        for (const auto& deck : s.platforms)
+          exclude (deck.area);
         for (const auto& t : s.trees)
           exclude ({ spatial::PlanFrame::rotated (plan (t.foot), {}),
                      2 * t.trunk_radius,
@@ -63,9 +65,13 @@ namespace moppe::garden {
           z,
           [&] (auto p) { return s.level (p); },
           [&] (auto p) {
-            return grid.limit (p) == p &&
-                   std::ranges::none_of (
-                     mask, [p] (auto& f) { return f.contains (p); });
+            using Grass = game::lawn::Cover;
+            auto cut = grid.limit (p) == p ? s.grass (p) : Grass::bare;
+            if (cut != Grass::bare && std::ranges::any_of (mask, [p] (auto& f) {
+                  return f.contains (p);
+                }))
+              return Grass::bare;
+            return cut;
           });
         patch.excluded = mask;
         patch.leaves =

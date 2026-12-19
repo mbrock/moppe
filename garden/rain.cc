@@ -1,13 +1,11 @@
 #include "rain.hh"
 
-#include <moppe/game/yard.hh>
-
 #include <algorithm>
 #include <numbers>
 
 namespace moppe::garden {
   int roof_count (const Survey& s, const Plan& plan) {
-    return (s.local_plot () ? int (s.buildings.size ()) : 1) +
+    return int (s.buildings.size () + s.catchments.size ()) +
            int (std::ranges::count_if (plan.items, &Proposal::roofed));
   }
 
@@ -51,12 +49,8 @@ namespace moppe::garden {
     };
     for (const auto& b : s.buildings)
       building (b);
-    if (!s.local_plot ())
-      consider (game::yard::room (s.yard, game::yard::store),
-                6.058f * u::m,
-                2.438f * u::m,
-                2.59f * u::m,
-                "Container roof");
+    for (const auto& roof : s.catchments)
+      building (roof);
     for (const auto& item : layout.items)
       if (item.roofed ())
         building (item.building (s));

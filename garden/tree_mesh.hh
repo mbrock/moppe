@@ -13,6 +13,8 @@ namespace moppe::garden {
   struct TreeMeshes {
     std::vector<Canopy> local;
     render::MeshPtr trunks, canopy, far_trunks, far_canopy;
+    // Keep distant stands visible in winter without one draw per tree.
+    render::MeshPtr needles;
     void load (render::Renderer&, const Survey&);
   };
 

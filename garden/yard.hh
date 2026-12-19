@@ -11,7 +11,8 @@ namespace moppe::garden {
     int leaf = -1;
     bool textured = false;
   };
-  game::KalnaSite fittings (const Survey&);
+  void load_fittings (Survey&);
+  meters_t store_floor (const game::KalnaSite&, plan_position_t, meters_t);
   std::array<mov::SolidBox, 4> bed_solids (const Survey&);
   std::optional<Bed> surveyed_bed (const Survey&, plan_position_t);
 

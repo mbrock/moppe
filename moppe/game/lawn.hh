@@ -2,6 +2,8 @@
 
 #include <moppe/game/riga_sites.hh>
 
+#include <cstdint>
+
 #include <nxt/function-ref.hpp>
 
 namespace moppe::render {
@@ -21,7 +23,12 @@ namespace moppe::game::lawn {
               Ground,
               Clear);
 
-  // Short ground cover on a finite site, in world coordinates. Tile
+  // Finite sites may distinguish mown grass, a rough verge and harvested
+  // fields. The values are also used by the garden's one-byte ground map.
+  enum class Cover : std::uint8_t { bare, lawn, rough, stubble };
+  using GroundCover = nxt::function_ref<Cover (plan_position_t)>;
+
+  // Ground cover in world coordinates. Tile
   // identities are independent so the caller can keep a camera-sized
   // working set and replace only those affected by construction.
   inline constexpr meters_t tile_size = 12.f * u::m;
@@ -30,7 +37,7 @@ namespace moppe::game::lawn {
               int tile_x,
               int tile_z,
               Ground,
-              Clear);
+              GroundCover);
 
   // A sown area lives in survey metres. The heading turns clockwise
   // from east on the plan. No seed or mesh data needs to be saved.

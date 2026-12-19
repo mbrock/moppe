@@ -2,6 +2,7 @@
 
 #include <moppe/game/riga_model.hh>
 #include <moppe/game/waterworks.hh>
+#include <moppe/game/yard.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -12,13 +13,13 @@ namespace moppe::garden {
   namespace {
     struct Observations {
       Shade& shade;
-      std::vector<Segment>& walls;
+      Survey& site;
 
       void outline (const spatial::Footprint& box) {
         auto corners = box.corners ();
         auto a = corners.back ();
         for (auto b : corners) {
-          walls.push_back ({ a, b });
+          site.walls.push_back ({ a, b });
           a = b;
         }
       }
@@ -38,12 +39,19 @@ namespace moppe::garden {
                right * (.59f * v * std::sqrt (std::max (0.f, span))) +
                Vec3 (0, (-1.11f + .24f * v * v) * span, 0);
       };
+      auto clearance = meters_t::max ();
       for (int i = 0; i < 32; ++i)
         for (int j = -5; j < 5; ++j) {
           auto v = point (i / 32.f, j / 5.f);
           auto w = point ((i + 1) / 32.f, j / 5.f);
           auto z = point ((i + 1) / 32.f, (j + 1) / 5.f);
           auto q = point (i / 32.f, (j + 1) / 5.f);
+          if (study)
+            for (const auto& corner : { v, w, z, q })
+              clearance =
+                std::min (clearance,
+                          corner[1] * u::m -
+                            study->site.level (plan_position (plan (corner))));
           cloth.color (j == -5 || j == 4 ? DisplayColor (.86f, .45f, .11f)
                                          : DisplayColor (.98f, .79f, .21f));
           cloth.normal (normalized (cross (w + z - v - q, z + q - v - w)));
@@ -62,7 +70,7 @@ namespace moppe::garden {
         auto prev = plan_position (plan (point (0, side)));
         for (int j = 1; j <= 12; ++j) {
           auto next = plan_position (plan (point (j / 12.f, side)));
-          study->walls.push_back ({ prev, next });
+          study->site.walls.emplace_back (prev, next, clearance);
           prev = next;
         }
       }
@@ -187,13 +195,13 @@ namespace moppe::garden {
         last = v;
       }
       if (count == 2 && length2 (cuts[0] - cuts[1]) > .0004f)
-        study.walls.push_back (
+        study.site.walls.push_back (
           { plan_position (plan (cuts[0])), plan_position (plan (cuts[1])) });
     }
   }
 
   std::optional<Bed> surveyed_bed (const Survey& site, plan_position_t at) {
-    if (site.local_plot ())
+    if (!site.source.kalna)
       return {};
     for (const auto& frame : planters (site))
       if (plan (frame.bed.soil) == at)
@@ -219,8 +227,24 @@ namespace moppe::garden {
     return boxes;
   }
 
-  game::KalnaSite fittings (const Survey& site) {
-    game::KalnaSite k;
+  meters_t store_floor (const game::KalnaSite& site,
+                        plan_position_t p,
+                        meters_t ground) {
+    using u::m;
+    auto room = game::yard::room (site, game::yard::store);
+    auto local = room.ground ().local (p);
+    if (abs (z_of (local)) > 1.218f * m || x_of (local) < -3.03f * m ||
+        x_of (local) > 3.46f * m)
+      return ground;
+    // Ease over the sill. The real steel floor sits above the terrain.
+    auto height = y_of (room.at) + .162f * m;
+    auto blend = std::clamp (
+      scalar_value ((3.46f * m - x_of (local)) / (.46f * m)), 0.f, 1.f);
+    return ground + (height - ground) * blend;
+  }
+
+  void load_fittings (Survey& site) {
+    auto& k = site.yard;
     k.house.at = position (k_house_origin);
     k.fences.at = position (k_fences_origin);
     k.sheds.at = position (k_sheds_origin);
@@ -239,8 +263,12 @@ namespace moppe::garden {
     k.bench.at = position (k_bench_origin);
     k.sand.at = position (k_sand_origin);
     k.branches.at = position (k_branches_origin);
-    k.water = game::waterworks (k, [&] (auto p) { return site.level (p); });
-    return k;
+    site.catchments.push_back (
+      { .frame = game::yard::room (k, game::yard::store),
+        .width = 6.058f * u::m,
+        .depth = 2.438f * u::m,
+        .eaves = 2.59f * u::m,
+        .name = "Container roof" });
   }
 
   static YardParts assemble (const Survey& site,
@@ -370,13 +398,13 @@ namespace moppe::garden {
     add (render::index_mesh (dl));
     // The survey already carries the walking surface of the terraces.
     // Their low edging casts shadows but is not a full-height wall.
-    const auto edging = site.directory / "edging.mesh";
+    const auto edging = site.assets () / "edging.mesh";
     if (std::filesystem::exists (edging))
       add (read_mesh (edging));
     if (!site.places.empty ()) {
-      add (read_mesh (site.directory / "places.mesh"), false, true);
+      add (read_mesh (site.assets () / "places.mesh"), false, true);
       auto load = [&] (const char* name, bool roof, bool cloth) {
-        const auto path = site.directory / name;
+        const auto path = site.assets () / name;
         if (!fs::exists (path))
           return;
         auto mesh = read_mesh (path);
@@ -408,7 +436,7 @@ namespace moppe::garden {
       auto prev = corner (-w, -d);
       for (auto v :
            { corner (w, -d), corner (w, d), corner (-w, d), corner (-w, -d) }) {
-        study->walls.push_back ({ prev, v });
+        study->site.walls.push_back ({ prev, v });
         prev = v;
       }
     };
@@ -420,16 +448,17 @@ namespace moppe::garden {
   }
 
   YardParts yard_meshes (const Survey& site) {
-    if (site.local_plot ())
+    if (!site.source.kalna)
       return {};
     return assemble (site, nullptr, nullptr);
   }
 
   YardParts yard (Survey& site, Shade& shade, const render::Texture* detail) {
-    if (site.local_plot ())
+    if (!site.source.kalna)
       return {};
-    site.yard = fittings (site);
-    Observations study { shade, site.walls };
+    site.yard.water =
+      game::waterworks (site.yard, [&] (auto p) { return site.level (p); });
+    Observations study { shade, site };
     return assemble (site, detail, &study);
   }
 

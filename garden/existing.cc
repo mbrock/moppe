@@ -9,8 +9,9 @@ namespace moppe::garden {
   }
 
   void install_existing (Survey& site, const Plan& features) {
-    if (!site.local_plot ())
-      throw std::invalid_argument ("Editing a measured survey is unavailable.");
+    if (!site.managed ())
+      throw std::invalid_argument (
+        "Copy the study into the library before editing.");
     if (features.items.size () > 512)
       throw std::invalid_argument ("Use at most 512 existing features.");
     if (!features.valid_service (site))

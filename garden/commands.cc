@@ -270,8 +270,8 @@ namespace moppe::garden {
       m_reset = true;
     };
     auto colour = [&] (Layer layer) {
-      if (m_site.local_plot () &&
-          (layer == Layer::aerial || layer == Layer::drone))
+      if ((layer == Layer::aerial && !m_site.source.aerial) ||
+          (layer == Layer::drone && !m_site.source.drone))
         return;
       if (m_view.mode == Mode::scan ||
           ((layer == Layer::drone || layer == Layer::aerial) &&
@@ -288,7 +288,7 @@ namespace moppe::garden {
     case A::none:
       return;
     case A::site_edit:
-      if (!m_site.local_plot () || m_view.editing_site)
+      if (!m_site.managed () || m_view.editing_site)
         return;
       if (m_layouts.unsaved () || m_print.valid ()) {
         say ("Finish saving or printing before editing the site.");
@@ -364,7 +364,7 @@ namespace moppe::garden {
       return;
     case A::hose_fit:
     case A::hose_length: {
-      if (!m_site.local_plot () || !m_person.supply ().installed ())
+      if (!m_site.accepts_posts () || !m_person.supply ().installed ())
         return;
       if (!m_view.visibility.proposed)
         return say ("Show your plan to change the hose.");
@@ -453,7 +453,7 @@ namespace moppe::garden {
     case A::trace:
       return trace_action (TraceAction (arg));
     case A::photos:
-      if (m_site.local_plot ()) {
+      if (!m_site.source.photographs ()) {
         load_reference ();
         if (!m_view.reference)
           return trace_action (TraceAction::edit);
@@ -469,9 +469,12 @@ namespace moppe::garden {
         m_reset = true;
         return;
       }
-      colour (m_view.layer == Layer::drone    ? Layer::aerial
-              : m_view.layer == Layer::aerial ? Layer::terrain
-                                              : Layer::drone);
+      if (m_view.layer == Layer::aerial)
+        colour (Layer::terrain);
+      else if (m_view.layer == Layer::drone)
+        colour (m_site.source.aerial ? Layer::aerial : Layer::terrain);
+      else
+        colour (m_site.source.drone ? Layer::drone : Layer::aerial);
       return;
     case A::choose_drone:
       colour (Layer::drone);

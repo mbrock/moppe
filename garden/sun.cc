@@ -1,6 +1,7 @@
 #include "sun.hh"
 
 #include <moppe/file_output.hh>
+#include <moppe/render/tree_archetypes.hh>
 #include <moppe/spatial/footprint.hh>
 
 #include <algorithm>
@@ -49,13 +50,22 @@ namespace moppe::garden {
     const auto x = tree.east_radius, z = tree.north_radius;
     const auto h = tree.height;
     if (tree.evergreen ()) {
-      // Three overlapping whorls taper towards the spire. The lowest
-      // branches spread out much closer to the ground than on a maple.
+      // Use the game's crown base to leave the tall pine trunk clear.
       auto tier = [&] (float level, float spread, float deep) {
         return Crown { moved (tree.foot,
                               displacement (0.f * u::m, h * level, 0.f * u::m)),
                        displacement (x * spread, h * deep, z * spread) };
       };
+      if (tree.kind == "pine") {
+        const auto profile =
+          render::tree_species_profile (render::ForestSpecies::Pine);
+        const auto span =
+          1.f - profile.crown_base_ratio.numerical_value_in (one);
+        return { tier (1.f - .73f * span, .75f, .27f * span),
+                 tier (1.f - .51f * span, 1.f, .28f * span),
+                 tier (1.f - .25f * span, .73f, .25f * span) };
+      }
+      // Three overlapping whorls taper towards the spruce spire.
       return { tier (.33f, 1.f, .22f),
                tier (.56f, .78f, .21f),
                tier (.79f, .42f, .21f) };
@@ -180,7 +190,7 @@ namespace moppe::garden {
       tree (t);
     // A local plot has a single planar slope. Its two triangles are
     // exact, even for an off-centre property beyond the city study.
-    if (s.local_plot ()) {
+    if (s.planar ()) {
       auto& g = s.ground.front ();
       auto vertex = [&] (int x, int z) {
         return position_value (s.on_ground (g.point (x, z)));
@@ -189,6 +199,26 @@ namespace moppe::garden {
       auto c = vertex (0, g.height - 1), d = vertex (g.width - 1, g.height - 1);
       triangle ({ a, b, c }, Block::ground);
       triangle ({ b, c, d }, Block::ground);
+      return;
+    }
+    if (!s.source.kalna) {
+      // Share the sampler's exact diagonals and omit only cells already
+      // represented by a finer grid. This also covers off-centre sites.
+      const Grid* inner = nullptr;
+      for (const auto& g : s.ground) {
+        const auto ring = inner ? g.outside (*inner) : Grid::Ring {};
+        auto vertex = [&] (int x, int z) {
+          return position_value (g.vertex (x, z));
+        };
+        for (int z = 0; z + 1 < g.height; ++z)
+          for (int x = 0; x + 1 < g.width; ++x)
+            if (ring (x, z)) {
+              const auto b = vertex (x, z + 1), c = vertex (x + 1, z);
+              triangle ({ vertex (x, z), b, c }, Block::ground);
+              triangle ({ b, c, vertex (x + 1, z + 1) }, Block::ground);
+            }
+        inner = &g;
+      }
       return;
     }
     // The planning surface is the triangular ground itself. Outside the
@@ -572,9 +602,8 @@ namespace moppe::garden {
         path = directory / (stem + "-" + std::to_string (i) + ".csv");
     files::AtomicOutput output (path);
     auto& out = output.stream ();
-    out << (s.local_plot () ? "east_m,north_m,soil_m,"
-                            : "easting_3059,northing_3059,soil_m_LAS_2000_5,")
-        << "sensor_m,"
+    out << s.source.grid_columns () << ',' << s.source.level_column ("soil")
+        << ",sensor_m,"
            "direct_sun_h,cell_m,date,leaves,plan";
     if (!current.empty ())
       out << ",layout";

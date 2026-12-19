@@ -154,7 +154,7 @@ namespace moppe::garden {
         book.text (19,
                    13.3f,
                    "DĀRZS     /     " + s.name +
-                     (s.local_plot () ? "" : "     /     Rīga"),
+                     (s.source.kalna ? "     /     Rīga" : ""),
                    3.85f,
                    quiet,
                    true);
@@ -169,15 +169,19 @@ namespace moppe::garden {
         book.text (
           286, 22.1f, "Study date   " + iso (date), 3.85f, quiet, false, right);
         book.line ({ 11, 400 }, { 286, 400 }, fog, .43f);
+        if (!s.source.note.empty ())
+          book.text (11, 416.5f, s.source.note, 3.4f, copper, true, left, 272);
         book.text (
           11,
           406,
-          s.local_plot ()
+          s.planar ()
             ? "Local plot    /    User measurements and approximate buildings"
-            : "Survey sources    VZD   /   GEO Rīga   /   LĢIA   /   "
-              "GeoMop   /   DJI   /   Polycam   /   site notes",
+            : "Survey sources    " + s.source.credit,
           3.5f,
-          dark);
+          dark,
+          false,
+          left,
+          197);
         book.text (11,
                    411.2f,
                    "Planning aid only. Check positions and buried services "
@@ -186,12 +190,14 @@ namespace moppe::garden {
                    quiet);
         book.text (286,
                    406,
-                   s.local_plot () ? "Local metres"
-                                   : "LKS-92 TM    /    LAS-2000.5",
+                   s.planar ()
+                     ? "Local metres"
+                     : s.source.horizontal + "    /    " + s.source.vertical,
                    3.45f,
                    dark,
                    true,
-                   right);
+                   right,
+                   76);
         book.text (286,
                    411.2f,
                    "Print at 100%   ·   No page fitting",
@@ -798,7 +804,7 @@ namespace moppe::garden {
           book.text (
             280,
             41,
-            s.local_plot ()
+            s.planar ()
               ? "Local east, north and level in metres"
               : "Grid coordinates in metres   /   Heights above sea level",
             3.75f,
@@ -1035,9 +1041,7 @@ namespace moppe::garden {
                 "Mean grade",
                 fmt ("%+.1f%%", 100.f * cut.slope.numerical_value_in (one)));
 
-        section (124,
-                 s.local_plot () ? "Ground height   /   m"
-                                 : "Ground height   /   m LAS");
+        section (124, "Ground height   /   " + s.source.level_unit ());
         auto low = meters_value (cut.low), high = meters_value (cut.high);
         book.box (214, 139, 72, 41, faint);
         auto y = [&] (float h) {
@@ -1093,8 +1097,8 @@ namespace moppe::garden {
         book.text (
           283, 294, fmt ("%.2f m", height (marker)), 4.4f, white, true, right);
         section (308,
-                 s.local_plot () ? "Find the line   /   local m"
-                                 : "Find the line   /   LKS-92 TM");
+                 s.planar () ? "Find the line   /   local m"
+                             : "Find the line   /   " + s.source.horizontal);
         auto location = [&] (std::string prefix, plan_position_t q, float v) {
           auto [east, north] = s.coordinates (q);
           book.text (214, v, prefix, 3.7f, ink, true);

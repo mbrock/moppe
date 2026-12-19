@@ -9,12 +9,21 @@ namespace moppe::render {
   // Share each lattice point among its incident triangles. A row runs
   // east, the next is south. Split along the southwest-northeast diagonal
   // so a terrain probe and a draped surface can use the same interpolation.
-  template <class Fill>
+  struct AllCells {
+    bool operator() (int, int) const {
+      return true;
+    }
+  };
+
+  // The optional predicate receives the north-west corner of each cell.
+  // Nested terrain patches omit the cells drawn by their finer neighbour.
+  template <class Fill, class Include = AllCells>
   IndexedMesh grid_mesh (int columns,
                          int rows,
                          const DrawState& state,
                          const Texture* tile,
-                         Fill fill) {
+                         Fill fill,
+                         Include include = {}) {
     if (columns < 2 || rows < 2)
       throw std::invalid_argument ("A mesh needs at least one grid cell");
     const auto cells = std::uint64_t (columns - 1) * (rows - 1);
@@ -27,7 +36,7 @@ namespace moppe::render {
       for (int i = 0; i < columns; ++i) {
         const auto k = std::uint32_t (mesh.vertices.size ());
         fill (mesh.vertices.emplace_back (), i, j);
-        if (i && j) {
+        if (i && j && include (i - 1, j - 1)) {
           const auto a = k - columns;
           mesh.indices.insert (mesh.indices.end (),
                                { a - 1, k - 1, a, a, k - 1, k });

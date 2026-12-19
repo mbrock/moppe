@@ -78,7 +78,7 @@ namespace moppe::garden {
       }
 
       DisplayColor leaves (std::string_view kind = {}) const {
-        if (kind == "spruce")
+        if (kind == "spruce" || kind == "pine")
           return unchanged;
         auto summer = mix_display (unchanged, { 1.19f, 1.09f, .95f }, spring);
         auto fall = kind == "maple"   ? DisplayColor (2.29f, .84f, .75f)
@@ -218,7 +218,7 @@ namespace moppe::garden {
                     const Survey& s,
                     const Shade& shade,
                     std::span<YardPart> parts) {
-    const auto& dir = s.directory;
+    const auto dir = s.assets ();
     auto image = [&] (const std::string& name) {
       m_images.push_back (photograph (r, read_photo (dir / (name + ".rgb"))));
       return m_images.back ().get ();
@@ -235,37 +235,55 @@ namespace moppe::garden {
           }
         return r.create_indexed_mesh (data);
       };
-    if (!s.local_plot ()) {
-      m_land[0] =
-        mesh ("plot", fs::exists (dir / "lawn.rgb") ? "lawn" : "plot");
+    const Texture* tile = nullptr;
+    auto land = [&] (std::size_t i,
+                     const std::string& texture,
+                     bool photo = false) {
+      if (s.source.kalna)
+        return mesh (s.source.grids[i], texture, photo);
+      if (!texture.empty () && fs::exists (dir / (texture + ".rgb")))
+        return r.create_indexed_mesh (plot_land (
+          s, image (texture), i, photo ? LandCover::photo : LandCover::mapped));
+      if (!tile) {
+        m_images.push_back (lawn_tile (r));
+        tile = m_images.back ().get ();
+      }
+      return r.create_indexed_mesh (plot_land (s, tile, i));
+    };
+    if (s.planar ())
+      m_land[0] = land (0, "");
+    else {
+      for (std::size_t i = 0; i < s.source.grids.size (); ++i) {
+        const auto& name = s.source.grids[i];
+        m_land[i] =
+          land (i, !i && fs::exists (dir / "lawn.rgb") ? "lawn" : name);
+      }
       if (fs::exists (dir / "grass.mesh"))
         m_grass = mesh ("grass");
       if (fs::exists (dir / "bank-leaves.mesh"))
         m_bank_leaves = mesh ("bank-leaves");
       if (fs::exists (dir / "bank-flowers.mesh"))
         m_bank_flowers = mesh ("bank-flowers");
-      m_land[1] = mesh ("local", "local");
-      m_land[2] = mesh ("blocks", "blocks");
-      m_land[3] = mesh ("region", "region");
-      m_city[0] =
-        mesh ("street", fs::exists (dir / "street.rgb") ? "street" : "");
-      m_city[1] = mesh ("district");
-      m_city[2] = mesh ("skyline");
+      if (s.source.kalna || fs::exists (dir / "street.mesh"))
+        m_city[0] =
+          mesh ("street", fs::exists (dir / "street.rgb") ? "street" : "");
+      if (s.source.kalna || fs::exists (dir / "district.mesh"))
+        m_city[1] = mesh ("district");
+      if (s.source.kalna || fs::exists (dir / "skyline.mesh"))
+        m_city[2] = mesh ("skyline");
       if (fs::exists (dir / "facade.mesh"))
         m_facade = mesh ("facade", "facade");
-      m_aerial = mesh ("plot", "aerial", true);
-      m_drone = mesh ("plot", "drone", true);
+      if (s.source.aerial)
+        m_aerial = land (0, "aerial", true);
+      if (s.source.drone)
+        m_drone = land (0, "drone", true);
       if (!s.scan_date.empty ())
         m_scan = mesh ("scan", "scan", true);
-    } else {
-      m_images.push_back (lawn_tile (r));
-      m_land[0] =
-        r.create_indexed_mesh (plot_land (s, m_images.back ().get ()));
-      if (!s.buildings.empty () || !s.hardscape.empty ())
-        m_materials.load (r, true);
-      if (s.has_structures ())
-        m_city[0] = r.create_indexed_mesh (fixed_structures (s, m_materials));
     }
+    if (!s.buildings.empty () || !s.hardscape.empty ())
+      m_materials.load (r, true);
+    if (s.has_structures ())
+      m_fixed = r.create_indexed_mesh (fixed_structures (s, m_materials));
     m_trees.load (r, s);
     const auto* detail = s.places.empty () ? nullptr : image ("places");
     if (detail && fs::exists (dir / "places-summer.mesh")) {
@@ -288,7 +306,7 @@ namespace moppe::garden {
       draw_soil (surface, s, Proposal::measured (s, bed));
       m_beds.push_back ({ bed, r.create_mesh (surface) });
     }
-    if (!s.local_plot ()) {
+    if (s.source.kalna) {
       DrawList herbs, flowers;
       game::lawn::verge (
         herbs,
@@ -443,7 +461,7 @@ namespace moppe::garden {
                           const Survey& site,
                           const Plan& plan,
                           const View& view) {
-    if (site.local_plot () && view.layer == Layer::terrain &&
+    if (!site.source.kalna && !m_grass && view.layer == Layer::terrain &&
         (view.on_foot () ||
          (view.mode == Mode::orbit && view.distance < 30.f * u::m)))
       m_turf.prepare (
@@ -473,10 +491,25 @@ namespace moppe::garden {
     if (!ref.picture)
       return;
     if (m_last_picture.lock () != ref.picture) {
+      m_drape.reset ();
+      m_registration.reset ();
       m_reference = shared_texture (r, PictureKey { ref.picture }, [&] {
         return photograph (r, *ref.picture);
       });
       m_last_picture = ref.picture;
+    }
+    if (!s.planar ()) {
+      const auto area = ref.area ();
+      if (m_registration != area || ref.ink != m_ink_level) {
+        auto mesh = drape_picture (s, area, ref.ink, m_reference.get ());
+        m_drape =
+          mesh.indices.empty () ? nullptr : r.create_indexed_mesh (mesh);
+        m_registration = area;
+        m_ink_level = ref.ink;
+      }
+      if (m_drape)
+        r.draw_mesh (*m_drape, Mat4::identity ());
+      return;
     }
     const auto& ground = s.ground.front ();
     auto normal = ground.plane_normal ();
@@ -522,8 +555,11 @@ namespace moppe::garden {
     const bool hours = view.layer == Layer::sun;
     const bool routes = view.routes ();
     const bool levels = inspect.ruling () && inspect.levels && view.hud;
-    if (m_reference && m_last_picture.expired ())
+    if (m_reference && m_last_picture.expired ()) {
+      m_drape.reset ();
+      m_registration.reset ();
       m_reference.reset ();
+    }
     const auto& tracing = inspect.tracing;
     const bool today = !scan && !photo && !(tracing && tracing->on_image ());
     const bool person = today && view.mode != Mode::district;
@@ -555,6 +591,7 @@ namespace moppe::garden {
     };
     auto solids = [&] (bool casting) {
       if (view.visibility.buildings) {
+        draw (m_fixed);
         draw (m_facade);
         draw (m_city[0]);
         draw (m_city[1]);
@@ -612,10 +649,12 @@ namespace moppe::garden {
         draw (m_trees.trunks);
         draw (m_trees.far_trunks);
       }
-      if (show_crowns)
+      if (show_crowns) {
+        draw (m_trees.needles);
         for (const auto& t : m_trees.local)
           if (t.tree.evergreen () || crowns)
             foliage (t);
+      }
       if (crowns) {
         draw (m_trees.canopy, palette.leaves ());
         draw (m_trees.far_canopy, palette.leaves ());
@@ -686,8 +725,8 @@ namespace moppe::garden {
                                          : m_land[0],
             photo ? unchanged : palette.ground);
       draw (m_land[1]);
-      if (wide || view.on_foot () || view.mode == Mode::orbit ||
-          view.distance > 395.f * u::m) {
+      if (!s.source.kalna || wide || view.on_foot () ||
+          view.mode == Mode::orbit || view.distance > 395.f * u::m) {
         draw (m_land[2]);
         draw (m_land[3]);
       }

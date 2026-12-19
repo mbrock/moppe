@@ -97,7 +97,7 @@ namespace moppe::garden {
 
   // An outline must be simple. In particular a bow tie does not
   // describe a consistent inside for area, paths and placement.
-  void Parcel::validate () const {
+  void Parcel::validate (meters_t gate_tolerance) const {
     using u::m;
     auto& p = corners ();
     auto n = p.size ();
@@ -132,7 +132,7 @@ namespace moppe::garden {
     if (area () < 4 * u::m2)
       throw std::runtime_error ("Plot must cover at least 4 square metres");
     for (auto edge : edges ())
-      if (edge.touches (gate (), .5f * m))
+      if (edge.touches (gate (), gate_tolerance))
         return;
     throw std::runtime_error ("Put the gate on the plot boundary");
   }

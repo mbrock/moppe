@@ -25,8 +25,16 @@ namespace moppe::garden {
       plumbing
     };
 
+    // Managed drawings are in the local frame of the property ID. A
+    // first survey can register that frame without rewriting any layout.
+    // Unidentified studies still require their exact mapped origin.
+    Survey::GridPoint layout_origin (const Survey& s) {
+      return s.managed () ? Survey::GridPoint {}
+                          : Survey::GridPoint { s.east, s.north };
+    }
+
     Edition required_edition (const Survey& site, const Plan& layout) {
-      auto v = site.local_plot () ? Edition::property : Edition::planted;
+      auto v = site.managed () ? Edition::property : Edition::planted;
       if (layout.hose != meters_t {})
         return Edition::plumbing;
       for (auto& item : layout.items) {
@@ -110,7 +118,7 @@ namespace moppe::garden {
     }
 
     Proposal on_site (const Survey& s, Proposal p) {
-      if (!p.fits (s) || (p.existing && s.local_plot ()))
+      if (!p.fits (s) || (p.existing && !s.source.kalna))
         throw std::runtime_error ("Plan falls outside survey parcel");
       // Older plans contain heights relative to a shared export pivot.
       // Use today's survey for the frame, retaining all planting choices.
@@ -161,10 +169,11 @@ namespace moppe::garden {
     files::AtomicOutput output (file);
     auto& out = output.stream ();
     // Shortest round-trip decimal, independent of the display locale.
+    const auto origin = layout_origin (s);
     out << std::format ("GARDEN_PLAN {}\n{} {}\n",
                         int (v),
-                        s.east.numerical_value_in (u::m),
-                        s.north.numerical_value_in (u::m));
+                        origin.east.numerical_value_in (u::m),
+                        origin.north.numerical_value_in (u::m));
     if (v >= Edition::property)
       out << std::quoted (s.plot_id) << '\n';
     if (v >= Edition::plumbing)
@@ -187,18 +196,18 @@ namespace moppe::garden {
     std::getline (in, line);
     const auto v = edition (line);
     Survey::coordinate_t e {}, n {};
+    const auto origin = layout_origin (s);
     if (!(in >> e.numerical_value_ref_in (u::m) >>
           n.numerical_value_ref_in (u::m)) ||
-        e != s.east || n != s.north)
+        e != origin.east || n != origin.north)
       throw std::runtime_error ("Wrong plan or survey origin");
     std::string id;
-    if ((v < Edition::structures &&
-         (v == Edition::property) != s.local_plot ()) ||
+    if ((v < Edition::structures && (v == Edition::property) != s.managed ()) ||
         (v >= Edition::property &&
          (!(in >> std::quoted (id)) || id != s.plot_id)))
       throw std::runtime_error ("This layout belongs to another property");
     if (v >= Edition::plumbing &&
-        (!s.local_plot () ||
+        (!s.accepts_posts () ||
          !(in >> result.hose.numerical_value_ref_in (u::m))))
       throw std::runtime_error ("Missing local hose length");
     // Parse each item independently. A missing label or measurement must

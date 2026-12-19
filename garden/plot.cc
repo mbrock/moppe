@@ -1,6 +1,7 @@
 #include "plot.hh"
 #include "calendar.hh"
 #include "structures.hh"
+#include "survey_source.hh"
 
 #include <algorithm>
 #include <cmath>
@@ -80,9 +81,12 @@ namespace moppe::garden {
     Survey s;
     s.directory = directory;
     std::string line;
-    if (!std::getline (file, line) ||
-        (line != "MOPPE_PLOT 1" && line != "MOPPE_PLOT 1\r"))
-      throw std::runtime_error ("Expected MOPPE_PLOT 1 in plot.txt");
+    std::getline (file, line);
+    if (line.ends_with ('\r'))
+      line.pop_back ();
+    const bool surveyed = line == "MOPPE_PLOT 2";
+    if (!surveyed && line != "MOPPE_PLOT 1")
+      throw std::runtime_error ("Expected MOPPE_PLOT 1 or 2 in plot.txt");
     std::vector<plan_position_t> corners;
     std::vector<Building> houses;
     plan_position_t gate {};
@@ -100,10 +104,12 @@ namespace moppe::garden {
         row.fail ("duplicate " + key);
       if (key == "id") {
         s.plot_id = row.text ();
-        if (s.plot_id.find_first_not_of (
-              "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-              "0123456789_-") != std::string::npos)
+        if (!survey_key (s.plot_id))
           row.fail ("use letters, digits, - or _ in the property id");
+      } else if (surveyed && key == "survey") {
+        s.source.revision = row.text ();
+        if (!survey_key (s.source.revision))
+          row.fail ("use letters, digits, - or _ in the survey revision");
       } else if (key == "name")
         s.name = row.text ();
       else if (key == "location") {
@@ -129,6 +135,10 @@ namespace moppe::garden {
         fence.height = row.number (.3f, 2.5f) * m;
       else if (key == "start")
         s.start = row.point ();
+      else if (key == "arrival")
+        s.arrival = Survey::Arrival { row.number (-360, 360) * u::deg,
+                                      row.number (-89.5f, -4) * u::deg,
+                                      row.number (2.5f, 34) * m };
       else if (key == "mark")
         s.marks.push_back ({ row.point (), row.text () });
       else if (key == "landmark")
@@ -169,13 +179,19 @@ namespace moppe::garden {
     for (auto key : { "id", "name", "location", "gate", "start" })
       if (!seen.contains (key))
         throw std::runtime_error (std::string ("Missing plot field ") + key);
+    if (surveyed && (s.source.revision.empty () || seen.contains ("slope")))
+      throw std::runtime_error ("Choose a survey revision instead of a slope");
     s.parcel = Parcel (std::move (corners), gate, fence);
-    s.parcel.validate ();
+    s.parcel.validate (surveyed ? 1.65f * m : .5f * m);
     if (!s.parcel.contains (s.start))
       throw std::runtime_error ("Put the starting point inside the plot");
-    s.ground.push_back (slope (s.parcel.bounds (), east, south));
+    const auto planted = s.trees.size ();
+    if (surveyed)
+      read_survey (s);
+    else
+      s.ground.push_back (slope (s.parcel.bounds (), east, south));
     auto ground = [&] (plan_position_t p) {
-      if (!s.ground.front ().sample (p))
+      if (!s.ground.back ().sample (p))
         throw std::runtime_error ("Feature too far from the plot");
       return s.on_ground (p);
     };
@@ -183,8 +199,8 @@ namespace moppe::garden {
       ground (mark.at);
     for (const auto& mark : s.landmarks)
       ground (mark.at);
-    for (auto& t : s.trees)
-      t.foot = ground (plan (t.foot));
+    for (size_t i = 0; i < planted; ++i)
+      s.trees[i].foot = ground (plan (s.trees[i].foot));
     for (auto& b : houses)
       s.add_building (seat_building (s, std::move (b)));
     if (!s.clear (s.start, .4f * m))

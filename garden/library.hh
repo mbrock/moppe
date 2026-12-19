@@ -1,5 +1,6 @@
 #pragma once
 
+#include "levels.hh"
 #include "outline_editor.hh"
 #include "panel.hh"
 #include "projects.hh"
@@ -27,8 +28,18 @@ namespace moppe::garden {
       Field { "South slope   /   %", &PlotForm::slope_z }
     };
     static constexpr int page_size = 7;
+    bool surveyed () const {
+      return revising && !draft.revision.empty ();
+    }
+    bool can_switch () const {
+      return revising && revisions.size () > (surveyed () ? 1u : 0u);
+    }
     bool enabled (int index) const {
-      return draft.fenced || fields[index].value != &PlotForm::opening;
+      auto member = fields[index].value;
+      if (surveyed () &&
+          (member == &PlotForm::slope_x || member == &PlotForm::slope_z))
+        return false;
+      return draft.fenced || member != &PlotForm::opening;
     }
 
     explicit Library (fs::path directory);
@@ -43,9 +54,11 @@ namespace moppe::garden {
     fs::path root;
     std::vector<Project> list;
     std::optional<Survey> preview;
+    std::vector<Contour> relief;
     Plan layout;
     std::string error;
     PlotForm draft;
+    std::vector<std::string> revisions;
     std::optional<LocalProject> source;
     int design = 0;
     bool revising = false;
@@ -65,6 +78,7 @@ namespace moppe::garden {
 
   private:
     void select (int row);
+    void show (Survey);
     void suggest_name (std::string base);
     void choose_design (int step);
     void focus (int index);

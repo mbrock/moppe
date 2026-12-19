@@ -104,7 +104,7 @@ namespace moppe::garden {
       } catch (const std::exception&) {
         rejected = true;
       }
-      MOPPE_CHECK (rejected && Survey::load (copy.directory).local_plot ());
+      MOPPE_CHECK (rejected && Survey::load (copy.directory).managed ());
     }
   }
 }

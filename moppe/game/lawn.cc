@@ -336,7 +336,7 @@ namespace moppe::game::lawn {
               int tile_x,
               int tile_z,
               Ground ground,
-              Clear clear) {
+              GroundCover cover) {
     using namespace shoots;
     const auto key = lattice_hash (tile_x, tile_z, 11971u);
     const auto start = plan_position (tile_x * tile_size, tile_z * tile_size);
@@ -353,21 +353,36 @@ namespace moppe::game::lawn {
     for (unsigned i = 0; i < 1560; ++i) {
       Seed seed { lattice_hash (key, i, 101u) };
       const auto p = place (seed);
-      if (!clear (p))
+      const auto cut = cover (p);
+      if (cut == Cover::bare)
         continue;
       const auto root = at_height (p, ground (p) - 7 * mm);
-      const auto height = (44.f + 69.f * seed.unit ()) * mm;
+      const bool rough = cut == Cover::rough;
+      const bool dry = cut == Cover::stubble;
+      const auto height = (44.f + 69.f * seed.unit ()) * mm *
+                          (rough ? 3.65f
+                           : dry ? 1.65f
+                                 : 1.f);
       const auto angle = seed.bearing ();
       const auto tone = seed.unit ();
       const auto leaf = mix_display (
-        { .31f, .49f, .20f }, { .62f, .65f, .31f }, tone * blend_weight[one]);
-      for (int j = 0; j < 3; ++j) {
-        const auto yaw = angle + (j + .15f * seed.unit ()) * tau / 3;
-        const auto edge = radial (yaw, (7.f + 10.f * seed.unit ()) * mm, {});
+        dry ? DisplayColor (.49f, .37f, .21f) : DisplayColor (.31f, .49f, .20f),
+        dry || rough ? DisplayColor (.81f, .71f, .43f)
+                     : DisplayColor (.62f, .65f, .31f),
+        tone * blend_weight[one]);
+      const auto blades = rough ? 6 : 3;
+      for (int j = 0; j < blades; ++j) {
+        const auto yaw = angle + (j + .15f * seed.unit ()) * tau / blades;
+        const auto width = (7.f + 10.f * seed.unit ()) * mm;
+        const auto edge = radial (yaw, rough ? width * 1.65f : width, {});
         const auto tilt = yaw + tau / 4;
         const auto rise = height * (.7f + .44f * seed.unit ());
-        const auto top =
-          radial (tilt, (.25f + .62f * seed.unit ()) * rise, rise);
+        const auto top = radial (tilt,
+                                 (.25f + .62f * seed.unit ()) * rise *
+                                   (dry     ? .36f
+                                    : rough ? .8f
+                                            : 1.f),
+                                 rise);
         const auto base = root + as_move (radial (tilt, 19 * mm, {}));
         leaves.normal (direction_of (radial (tilt, 3 * mm, 8 * mm)));
         leaves.color (tint (leaf, .65f));
@@ -392,10 +407,14 @@ namespace moppe::game::lawn {
         // Keep every plant in the tile whose clearance mask owns it.
         const auto d = p - start;
         if (x_of (d) < meters_t {} || x_of (d) >= tile_size ||
-            z_of (d) < meters_t {} || z_of (d) >= tile_size || !clear (p))
+            z_of (d) < meters_t {} || z_of (d) >= tile_size)
+          continue;
+        const auto cut = cover (p);
+        if (cut == Cover::bare || cut == Cover::stubble)
           continue;
         const auto foot = at_height (p, ground (p));
-        const auto high = (83.f + 57.f * seed.unit ()) * mm;
+        const auto high = (83.f + 57.f * seed.unit ()) * mm *
+                          (cut == Cover::rough ? 2.45f : 1.f);
         if (i < 5 && j < 4)
           bloom (flowers, foot, angle, kind, high * 1.42f, false, 1.f);
         else if (j < 2)

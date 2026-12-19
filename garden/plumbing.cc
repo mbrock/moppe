@@ -56,7 +56,7 @@ namespace moppe::garden {
   }
 
   game::Waterworks installation (const Survey& site, const Plan& layout) {
-    if (!site.local_plot ())
+    if (site.source.kalna)
       return site.yard.water;
     if (!layout.valid_service (site))
       throw std::invalid_argument ("Check the hose length and number of taps.");

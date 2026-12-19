@@ -89,13 +89,24 @@ namespace moppe::garden::panel {
             stroke (a, false);
       return;
     }
+    if (style == Style::annotated || guide) {
+      for (const auto& solid : s.fittings) {
+        const auto [a, b] = solid.axis;
+        if (visible (a) && visible (b))
+          p.line (screen (a),
+                  screen (b),
+                  std::max (1.f, points_value (view.scale * solid.depth)),
+                  sage,
+                  .65f * alpha);
+      }
+    }
     for (const auto& a : s.hardscape)
       if (a.walkable ())
         stroke (a, true);
     for (const auto& a : plan.items)
       if (a.walkable ())
         stroke (a, false);
-    for (const auto& house : s.buildings) {
+    auto building = [&] (const Building& house) {
       auto point = [&] (int i, int j) {
         return moppe::plan (house.frame.world (
           displacement (i * house.width / 2, {}, j * house.depth / 2)));
@@ -109,7 +120,11 @@ namespace moppe::garden::panel {
         p.line (a, b, points_value (house.depth * view.scale), sage, alpha);
         p.line (a, b, 1.2f, pine, .48f);
       }
-    }
+    };
+    for (const auto& house : s.buildings)
+      building (house);
+    for (const auto& roof : s.catchments)
+      building (roof);
     for (const auto& tree : s.trees) {
       auto foot = moppe::plan (tree.foot);
       if (!tree.local || !s.parcel.contains (foot) || !visible (foot))
@@ -135,7 +150,8 @@ namespace moppe::garden::panel {
                const Survey& s,
                const Plan& plan,
                render::ScreenRect area,
-               Sketch::Style style) {
+               Sketch::Style style,
+               std::span<const Contour> relief) {
     if (s.parcel.empty ())
       return;
     const auto bounds = s.parcel.bounds ();
@@ -144,6 +160,12 @@ namespace moppe::garden::panel {
     if (annotated) {
       auto lo = map.screen (bounds.lo), hi = map.screen (bounds.hi);
       map.grid (p);
+      for (const auto& line : relief)
+        p.line (map.screen (line.a),
+                map.screen (line.b),
+                line.major ? 1.1f : .8f,
+                mint,
+                line.major ? .46f : .23f);
       p.label (points_value (map.view.screen_cx),
                lo.z () - 18,
                format ("%.4g m", meters_value (bounds.width ())),

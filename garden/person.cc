@@ -16,31 +16,15 @@ namespace moppe::garden {
     const auto head = displacement (0.f * m, 1.41f * m, 0.f * m);
     constexpr meters_t clearance = Character::radius + .074f * m;
 
-    meters_t floor (const Survey& site, plan_position_t p) {
-      // Ground probes and a route search can straddle the last sample.
-      auto ground = site.level (site.ground.back ().limit (p));
-      if (!site.yard.water.installed ())
-        return ground;
-      auto room = yard::room (site.yard, yard::store);
-      auto local = room.local (at_height (p, ground), {});
-      if (abs (z_of (local)) > 1.218f * m || x_of (local) < -3.03f * m ||
-          x_of (local) > 3.46f * m)
-        return ground;
-      // Ease over the sill. The real steel floor sits above the terrain.
-      auto height = y_of (room.at) + .162f * m;
-      auto blend = std::clamp (
-        scalar_value ((3.46f * m - x_of (local)) / (.46f * m)), 0.f, 1.f);
-      return ground + (height - ground) * blend;
-    }
-
     GroundContact sample (const Survey& site, plan_position_t p) {
       constexpr auto d = .04f * m;
       const auto dx = plan_displacement (d, 0.f * m);
       const auto dz = plan_displacement (0.f * m, d);
-      const auto n = displacement (floor (site, p - dx) - floor (site, p + dx),
+      auto floor = [&] (auto at) { return site.walking_level (at); };
+      const auto n = displacement (floor (p - dx) - floor (p + dx),
                                    2 * d,
-                                   floor (site, p - dz) - floor (site, p + dz));
-      return { floor (site, p), direction_of (n) };
+                                   floor (p - dz) - floor (p + dz));
+      return { floor (p), direction_of (n) };
     }
 
     // Solid boxes and trunks are shared by the route sweeps and the
@@ -62,7 +46,7 @@ namespace moppe::garden {
   }
 
   Gardener::Gardener (const Survey& s)
-      : m_site (s), m_ground ([&s] (auto p) { return floor (s, p); },
+      : m_site (s), m_ground ([&s] (auto p) { return s.walking_level (p); },
                               [&s] (auto p) { return sample (s, p); }) {}
 
   void
@@ -73,18 +57,18 @@ namespace moppe::garden {
     m_delivery = {};
     std::vector<Trunk> stems;
     for (const auto& t : m_site.trees)
-      if (m_site.local_plot () ||
+      if (!m_site.source.kalna ||
           length (plan (t.foot) - m_site.parcel.gate ()) < 160.f * m)
         stems.push_back ({ t.foot,
                            unit_direction (Vec3 (0, 1, 0)),
                            t.height,
                            t.trunk_radius });
-    if (m_site.local_plot () || m_site.yard.water.installed ()) {
+    if (!m_site.source.kalna || m_site.yard.water.installed ()) {
       // Navigation uses tall columns so the walker routes around shallow
       // boxes. A spray must instead clear their real rims. Share the
       // physical yard solids with the game, including the raised beds.
       m_spray_obstacles.set_trunks (stems, {});
-      if (!m_site.local_plot ()) {
+      if (m_site.source.kalna) {
         game::RigaWalkways fittings;
         fittings.build ({ .kalna = m_site.yard },
                         { .ground =
@@ -113,12 +97,12 @@ namespace moppe::garden {
     std::vector<SolidBox> walls;
     auto fence = [&] (plan_position_t a, plan_position_t b) {
       const auto centre = a + (b - a) * .5f;
-      if ((!m_site.local_plot () &&
+      if ((m_site.source.kalna &&
            length (centre - m_site.parcel.gate ()) > 160.f * m) ||
           length (b - a) < .01f * m)
         return;
       const auto along = direction_of (at_height (b, {}) - at_height (a, {}));
-      const auto change = m_site.local_plot ()
+      const auto change = !m_site.source.kalna
                             ? abs (m_site.level (b) - m_site.level (a))
                             : meters_t {};
       walls.push_back (box (m_site.on_ground (centre, 1.f * m),
@@ -131,7 +115,7 @@ namespace moppe::garden {
       fence (wall.a, wall.b);
     for (auto edge : m_site.parcel.boundary ())
       fence (edge.a, edge.b);
-    if (m_site.local_plot ()) {
+    if (!m_site.source.kalna) {
       // The gate leads out onto the surrounding land. Stop the capsule a
       // metre before the model ends so the mover always has ground.
       const auto& grid = m_site.ground.back ();
@@ -170,7 +154,7 @@ namespace moppe::garden {
       if (!found)
         throw std::runtime_error ("No clear starting point in the garden");
     }
-    m_body.spawn (at_height (at, floor (m_site, at)),
+    m_body.spawn (at_height (at, m_site.walking_level (at)),
                   spatial::bearing (heading));
     m_obstacles.focus (feet ());
   }
@@ -211,7 +195,7 @@ namespace moppe::garden {
   }
 
   bool Gardener::free_at (plan_position_t p) const {
-    if ((!m_site.local_plot () &&
+    if ((m_site.source.kalna &&
          length (p - m_site.parcel.gate ()) > 110.f * m) ||
         m_site.ground.back ().limit (p, 1.f * m + clearance) != p)
       return false;

@@ -198,6 +198,8 @@ namespace moppe::garden {
           if (auto site = menu.open ()) {
             auto options = m_options;
             options.directory = site->directory;
+            if (options.use_arrival && site->arrival && !menu.revising)
+              options.mode = Mode::garden;
             options.plan = site->directory.parent_path () / "design.garden";
             options.resume = true;
             m_panel.reset ();
@@ -206,6 +208,7 @@ namespace moppe::garden {
             m_garden->setup (r, m_width, m_height);
             platform::set_text_input (false);
             menu.preview.reset ();
+            menu.relief.clear ();
             menu.source.reset ();
             menu.layout = {};
           }

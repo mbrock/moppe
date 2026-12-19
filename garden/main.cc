@@ -1,6 +1,9 @@
 #include "launch.hh"
 #include "layouts.hh"
 #include "print.hh"
+#include "projects.hh"
+#include "reference.hh"
+#include "survey_source.hh"
 #include "yard.hh"
 
 #include <moppe/environment.hh>
@@ -19,6 +22,9 @@ namespace moppe::garden {
   namespace {
     std::string arguments () {
       return "moppe-garden [--projects DIR]\n"
+             "moppe-garden --site DIR --check-project\n"
+             "moppe-garden --site DIR --copy-project NEW_DIRECTORY\n"
+             "moppe-garden --site DIR --use-survey REVISION\n"
              "moppe-garden --site DIR [--plan FILE] [--date YYYY-MM-DD] "
              "[--time HOURS]\n  [--mode garden|plan|orbit|walk|district|scan] "
              "[--layer terrain|aerial|drone|sun|routes|hose]\n  [--centre EAST "
@@ -162,8 +168,10 @@ namespace moppe::garden {
         if (result.audit || !result.paper.empty () || !result.plan.empty () ||
             result.ruler || result.inspect)
           throw std::invalid_argument ("Specify --site for this operation.");
-        if (!explicit_mode)
+        if (!explicit_mode) {
           result.mode = Mode::plan;
+          result.use_arrival = result.layer == Layer::terrain;
+        }
       } else if (!result.projects.empty ())
         throw std::invalid_argument ("Choose either --projects or --site.");
       if (!result.reference.empty ()) {
@@ -192,6 +200,39 @@ namespace moppe::garden {
       window.frame_limit = 60.f * u::Hz;
       window.title = "Dārzs   •   Garden planner";
       return result;
+    }
+
+    // Load the same inputs as the editor, without a window or an export.
+    // Check examples as well as today's work before sharing a project.
+    void check_project (const fs::path& directory) {
+      auto project = LocalProject::read (directory);
+      auto& site = project.site;
+      Reference::read (site);
+      if (!site.planar ())
+        check_survey_assets (site);
+      Shade shade;
+      prepare_site (site, shade);
+      std::cout << site.name << " — " << site.parcel.corners ().size ()
+                << " corners, " << site.trees.size () << " trees, "
+                << project.designs.size () << " layouts\n";
+      bool valid = true;
+      for (const auto& layout : project.designs) {
+        const auto& plan = *layout.preview;
+        std::cout << layout.title << " — " << plan.items.size () << " items\n";
+        for (int i = 0; i < int (plan.items.size ()); ++i) {
+          const auto& p = plan.items[i];
+          if (p.existing)
+            continue;
+          if (auto why = plan.conflict (site, p, i); !why.empty ()) {
+            std::cerr << layout.title << " #" << i + 1 << " "
+                      << (p.label.empty () ? name (p.kind) : p.label) << " — "
+                      << why << '\n';
+            valid = false;
+          }
+        }
+      }
+      if (!valid)
+        throw std::runtime_error ("Resolve the layout conflicts above.");
     }
 
     void audit (Survey& site, const Options& o) {
@@ -261,6 +302,32 @@ int main (int argc, char** argv) {
     if (argc == 2 && std::string_view (argv[1]) == "--help") {
       std::cout << arguments ();
       return 0;
+    }
+    // These are exclusive file operations. Never start the editor or
+    // write a design to the source directory as part of a conversion.
+    if (argc == 4 && std::string_view (argv[1]) == "--site" &&
+        std::string_view (argv[3]) == "--check-project") {
+      check_project (argv[2]);
+      return 0;
+    }
+    if (argc == 5 && std::string_view (argv[1]) == "--site") {
+      const auto action = std::string_view (argv[3]);
+      if (action == "--copy-project") {
+        auto destination = fs::absolute (argv[4]).lexically_normal ();
+        if (!destination.has_filename ())
+          destination = destination.parent_path ();
+        auto source = LocalProject::read (argv[2]);
+        const auto copy = source.duplicate (destination.parent_path (),
+                                            destination.filename ().string ());
+        std::cout << "Created " << copy.directory << " with "
+                  << source.designs.size () << " layouts\n";
+        return 0;
+      }
+      if (action == "--use-survey") {
+        auto site = LocalProject::read (argv[2]).use_survey (argv[4]);
+        std::cout << "Using " << site.assets () << '\n';
+        return 0;
+      }
     }
     platform::Config window;
     auto options = parse (argc, argv, window);

@@ -69,7 +69,7 @@ namespace moppe::garden {
   void View::follow (const Survey& site) {
     distance = 7.4f * u::m;
     pitch = (mode == Mode::walk   ? -5.f
-             : site.local_plot () ? -12.f
+             : !site.source.kalna ? -12.f
                                   : -27.f) *
             u::deg;
   }
@@ -77,7 +77,7 @@ namespace moppe::garden {
   void View::go (const Survey& site, Mode next, int w, int h) {
     mode = next;
     whole_plot =
-      mode == Mode::plan || (mode == Mode::orbit && site.local_plot ());
+      mode == Mode::plan || (mode == Mode::orbit && !site.source.kalna);
     if (layer == Layer::aerial || layer == Layer::drone)
       layer = Layer::terrain;
     heading = 0.f * u::deg;
@@ -123,7 +123,16 @@ namespace moppe::garden {
     }
     if (whole_plot)
       return fit (site, w, h);
-    if (!site.local_plot ())
+    if (on_foot () && site.arrival) {
+      target = site.spawn ();
+      heading = site.arrival->heading;
+      if (mode == Mode::garden) {
+        pitch = site.arrival->pitch;
+        distance = site.arrival->distance;
+      }
+      return;
+    }
+    if (site.source.kalna)
       return;
     if (on_foot ()) {
       target = site.spawn ();
@@ -155,6 +164,8 @@ namespace moppe::garden {
       const auto shift = std::max (box.width (), box.depth ()) * .13f;
       target -= plan (along (spatial::bearing (heading), shift));
     }
+    // A survey can end only a metre beyond a long, narrow plot.
+    target = site.ground.back ().limit (target);
     const auto f = frame (site, w, h);
     const auto scale = panel_scale (f.width, f.height).numerical_value_in (one);
     const auto side = .5f * f.width - 279.f * u::pt * scale;
@@ -208,7 +219,9 @@ namespace moppe::garden {
                                                : garden ? 1.1f
                                                         : .45f) *
                                                 u::m;
-    auto focus = s.on_ground (target, height);
+    auto focus = on_foot ()
+                   ? at_height (target, s.walking_level (target) + height)
+                   : s.on_ground (target, height);
     if (garden)
       focus = moved (focus, flat, distance * .185f);
     const auto eye =

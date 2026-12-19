@@ -17,5 +17,13 @@ namespace moppe::garden {
   }
 
   render::TexturePtr lawn_tile (render::Renderer&);
-  render::IndexedMesh plot_land (const Survey&, const render::Texture*);
+  enum class LandCover { grass, mapped, photo };
+  render::IndexedMesh plot_land (const Survey&,
+                                 const render::Texture*,
+                                 std::size_t grid = 0,
+                                 LandCover = LandCover::grass);
+  render::IndexedMesh drape_picture (const Survey&,
+                                     const spatial::Footprint&,
+                                     opacity_t,
+                                     const render::Texture*);
 }

@@ -19,7 +19,7 @@ namespace moppe::garden {
   }
 
   void Garden::open_reference (const fs::path& path) {
-    if (!m_site.local_plot ())
+    if (!m_site.managed ())
       throw std::invalid_argument ("Use a reference image with a local plot.");
     Reference ref { std::make_shared<platform::Picture> (
       platform::read_picture (path)) };
@@ -48,7 +48,7 @@ namespace moppe::garden {
   void Garden::trace_action (TraceAction action) {
     using T = TraceAction;
     if (action == T::edit) {
-      if (!m_site.local_plot ())
+      if (!m_site.managed ())
         return;
       if (m_view.mode != Mode::plan)
         act (Action::plan);

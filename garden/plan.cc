@@ -97,13 +97,16 @@ namespace moppe::garden {
   }
 
   bool Proposal::fits (const Survey& site) const {
-    if (!valid_model () || (fixture () && !site.local_plot ()))
+    if (!valid_model () || (fixture () && !site.accepts_posts ()) ||
+        !site.parcel.contains (at))
       return false;
-    const auto frame = outline ().frame;
-    for (auto x : { -width / 2, meters_t {}, width / 2 })
-      for (auto z : { -depth / 2, meters_t {}, depth / 2 })
-        if (!site.parcel.contains (frame.world (x, z)))
-          return false;
+    // On a simple parcel a rectangle with its centre inside can leave
+    // only across a boundary. Sampling corners and midpoints misses a
+    // narrow indentation and rejects a shared edge on some bearings.
+    const auto area = outline ();
+    for (const auto& edge : site.parcel.edges ())
+      if (area.crosses (edge.a, edge.b))
+        return false;
     return true;
   }
 
@@ -159,16 +162,17 @@ namespace moppe::garden {
     for (const auto& object : s.fittings)
       if (object.contains (at))
         return "Overlaps a fixed structure";
+    for (const auto& deck : s.platforms)
+      if (deck.area.overlaps (base))
+        return "Overlaps a raised floor";
     for (const auto& t : s.trees)
       if (t.local && base.distance_squared (plan (t.foot)) <
                        t.trunk_radius * t.trunk_radius)
         return "Too close to a tree trunk";
     for (const auto& wall : s.walls)
-      if (base.crosses (wall.a, wall.b))
+      if ((!cover () || height > wall.clearance) &&
+          base.crosses (wall.a, wall.b))
         return "Crosses a wall or fixed object";
-    for (auto edge : s.parcel.edges ())
-      if (base.crosses (edge.a, edge.b))
-        return "Crosses the boundary";
     return {};
   }
 
@@ -285,7 +289,7 @@ namespace moppe::garden {
   }
 
   bool Plan::valid_service (const Survey& site) const {
-    if (!site.local_plot ())
+    if (!site.accepts_posts ())
       return hose == meters_t {};
     return posts (site) <= game::Waterworks::max_taps &&
            (hose == meters_t {} || game::WaterService::valid_length (hose));

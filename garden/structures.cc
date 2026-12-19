@@ -201,6 +201,9 @@ namespace moppe::garden {
     }
     for (const auto& building : s.buildings)
       draw_building (dl, building, tiles);
+    // The registered yard already contains its actual fences and gate.
+    if (s.source.kalna)
+      return;
     const auto fence = Proposal::make (Kind::fence, {});
     for (auto edge : s.parcel.boundary ()) {
       auto rail = fence.stretched (edge.a, edge.b, false);

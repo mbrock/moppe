@@ -46,11 +46,15 @@ namespace moppe::garden {
     std::vector<render::TexturePtr> m_images;
     std::weak_ptr<const platform::Picture> m_last_picture;
     render::TexturePtr m_reference;
+    render::MeshPtr m_drape;
+    std::optional<spatial::Footprint> m_registration;
+    opacity_t m_ink_level {};
     void draw_reference (render::Renderer&, const Survey&, const Reference&);
     std::array<render::MeshPtr, 4> m_land;
     std::array<render::MeshPtr, 2> m_levels;
     bool m_levels_ready = false;
     std::array<render::MeshPtr, 3> m_city;
+    render::MeshPtr m_fixed;
     std::vector<render::MeshPtr> m_parts, m_roofs;
     std::array<render::MeshPtr, 2> m_door;
     render::MeshPtr m_drone, m_aerial, m_scan, m_grass;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "levels.hh"
 #include "plan.hh"
 
 #include <moppe/game/map_projection.hh>
@@ -27,5 +28,6 @@ namespace moppe::garden::panel {
                const Survey&,
                const Plan&,
                render::ScreenRect,
-               Sketch::Style = Sketch::Style::thumbnail);
+               Sketch::Style = Sketch::Style::thumbnail,
+               std::span<const Contour> relief = {});
 }

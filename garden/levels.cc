@@ -10,14 +10,6 @@
 
 namespace moppe::garden {
   namespace {
-    // All three families of edges in Grid::sample: x, z, and the SW to NE
-    // diagonal, x + z. A linear section changes grade only on those edges.
-    void crossings (std::vector<proportion_t>& stops, float a, float b) {
-      auto [lo, hi] = std::minmax (a, b);
-      for (int i = int (std::floor (lo)) + 1; i < hi; ++i)
-        stops.push_back (((i - a) / (b - a)) * proportion[one]);
-    }
-
     // Only the last triangle at the boundary needs trimming. Keep the end
     // of the line on the measured property, including at a diagonal fence.
     plan_position_t
@@ -79,17 +71,7 @@ namespace moppe::garden {
     result.points.push_back ({ a, {}, result.low });
     if (result.run < .0001f * u::m)
       return result;
-    std::vector<proportion_t> stops;
-    for (const auto& g : s.ground) {
-      const auto p = plan_value (a - g.first) / meters_value (g.spacing);
-      const auto q = plan_value (b - g.first) / meters_value (g.spacing);
-      crossings (stops, p.x (), q.x ());
-      crossings (stops, p.z (), q.z ());
-      crossings (stops, p.x () + p.z (), q.x () + q.z ());
-      if (g.sample (a) && g.sample (b))
-        break;
-    }
-    std::ranges::sort (stops);
+    const auto stops = s.crossings (a, b);
     auto sample = [&] (plan_position_t at, meters_t d) {
       const auto h = s.elevation (at);
       const auto& prev = result.points.back ();
@@ -122,11 +104,9 @@ namespace moppe::garden {
     files::AtomicOutput output (name);
     auto& out = output.stream ();
     out.imbue (std::locale::classic ());
-    out
-      << (s.local_plot ()
-            ? "distance_m,elevation_m,east_m,north_m\n"
-            : "distance_m,elevation_m_LAS_2000_5,easting_3059,northing_3059\n")
-      << std::fixed << std::setprecision (5);
+    out << "distance_m," << s.source.level_column ("elevation") << ','
+        << s.source.grid_columns () << '\n'
+        << std::fixed << std::setprecision (5);
     for (const auto& [p, d, h] : points) {
       auto [east, north] = s.coordinates (p);
       out << meters_value (d) << ',' << meters_value (h) << ','
@@ -140,13 +120,11 @@ namespace moppe::garden {
   std::vector<Contour> contours (const Survey& s) {
     std::vector<Contour> lines;
     const auto& g = s.ground.front ();
-    auto vertex = [&] (int x, int z) {
-      return at_height (g.point (x, z), g.samples[z * g.width + x] * u::m);
-    };
-    for (int z = 0; z + 1 < g.height; ++z) {
-      auto a = vertex (0, z), c = vertex (0, z + 1);
-      for (int x = 1; x < g.width; ++x) {
-        auto b = vertex (x, z), d = vertex (x, z + 1);
+    const auto [l, t, r, btm] = g.cells (s.parcel.bounds ());
+    for (int z = t; z < btm; ++z) {
+      auto a = g.vertex (l, z), c = g.vertex (l, z + 1);
+      for (int x = l + 1; x <= r; ++x) {
+        auto b = g.vertex (x, z), d = g.vertex (x, z + 1);
         intersect (lines, s, { a, b, c });
         intersect (lines, s, { b, d, c });
         a = b;

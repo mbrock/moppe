@@ -90,6 +90,7 @@ def exercise(binary, root, render, video):
 
     def audit(project, count):
         site = project / 'site'
+        run('--site', site, '--check-project')
         out = run('--site', site, '--audit', '--date', '2026-06-21')
         check(f'{count} samples saved' in out, out)
         csv_path, = (project / 'exports').glob('*.csv')
@@ -110,15 +111,71 @@ def exercise(binary, root, render, video):
     old = root / 'legacy'
     legacy(old / 'site')
     audit(old, 7168)
+    restored = root / 'Restored'
+    run('--site', old / 'site', '--copy-project', restored)
+    run('--site', old / 'site', '--copy-project', restored, success=False)
+    check(not (old / 'site/plot.txt').exists(), 'Changed original study')
+    for path in (old / 'site').iterdir():
+        target = restored / 'site/surveys/original' / path.name
+        check(target.read_bytes() == path.read_bytes(), 'Changed ' + path.name)
+    audit(restored, 7168)
+    before, = (old / 'exports').glob('*.csv')
+    after, = (restored / 'exports').glob('*.csv')
+    check(before.read_bytes() == after.read_bytes(), 'Survey lighting changed')
     for name, count in [('orchard', 5376), ('cottage', 4242)]:
         shutil.copytree(EXAMPLES / name, root / name)
         audit(root / name, count)
     out = run('--site', root / 'orchard/site', '--audit', '--plan',
               root / 'cottage/design.garden', success=False)
     check('belongs to another property' in out, out)
+    terrain = root / 'Measured'
+    run('--site', root / 'cottage/site', '--copy-project', terrain)
+    surveys = terrain / 'site/surveys'
+    for label, h in [('spring', .18), ('autumn', .31)]:
+        pack = surveys / label
+        pack.mkdir(parents=True)
+        (pack / 'survey.txt').write_text(
+            'MOPPE_SURVEY 1\norigin 123000 6500000 30\n'
+            'horizontal SWEREF 99 18 00\nepsg 3011\nvertical RH 2000\n'
+            f'credit Synthetic survey\nnote Measured in {label}\ngrid ground\n')
+        samples = [h*(1-abs(x-63)/64) for z in range(129) for x in range(129)]
+        header = struct.pack('<iifff', 129, 129, -48, -46, 1)
+        (pack / 'ground.height').write_bytes(
+            header + struct.pack(f'<{len(samples)}f', *samples))
+        design = (terrain / 'design.garden').read_bytes()
+        run('--site', terrain / 'site', '--use-survey', label)
+        check((terrain / 'design.garden').read_bytes() == design,
+              'Survey registration modified the layout')
+    audit(terrain, 4242)
+    light, = (terrain / 'exports').glob('*.csv')
+    check(light.read_text().startswith('easting_3011,northing_3011,soil_m_RH_2000,'),
+          'Lost survey reference in exported coordinates')
 
     if not render:
         return
+
+    # A library edit previews the new ground without replacing the survey
+    # until Save plot. Use a single folder so selection is unambiguous.
+    library = root / 'Revisions'
+    copy = library / 'Hillside'
+    shutil.copytree(terrain, copy)
+    switch = root / 'survey-switch.input'
+    plot = copy / 'site/plot.txt'
+    before = plot.read_bytes()
+    for action, submit in [('preview', ''), ('switch', 'wait .2\ntap Enter\n')]:
+        path = root / f'{action}.png'
+        switch.write_text('seq 1\nwait .16\nclick 491 100\nwait .19\n'
+                          'click 548 509\n' + submit)
+        out = run('--projects', library, '--size', '1280x800',
+                  '--screenshot', path, '--frames', '40', '--fps', '30',
+                  controls=switch)
+        check(path.is_file() and path.stat().st_size > 1000, out)
+        expected = before.replace(b'survey autumn', b'survey spring')
+        check(plot.read_bytes() == (expected if submit else before),
+              f'Wrong survey after {action}')
+        check((copy / 'design.garden').read_bytes() == design,
+              'Survey preview changed the layout')
+        print(f'Captured {path.name}')
 
     # Display points at the requested window size, including on Retina.
     def shot(name, project, script=(), *args):
@@ -135,6 +192,9 @@ def exercise(binary, root, render, video):
 
     shot('survey', old, (), '--mode', 'garden')
     shot('aerial', old, (), '--layer', 'aerial')
+    shot('restored', restored, (), '--layer', 'drone')
+    shot('surveyed', terrain, (), '--layer', 'sun')
+    shot('surveyed-house', terrain, ['click 319 64', 'click 343 64'])
     shot('reach', root / 'cottage', (), '--layer', 'hose')
     project = root / 'draft'
     site = project / 'site'
@@ -184,6 +244,7 @@ def exercise(binary, root, render, video):
           14 < x < 16 and 17 < z < 19 and opacity == .75,
           'Incorrect picture registration')
     shot('reload', project, (), '--layer', 'aerial')
+    run('--site', site, '--check-project')
     check(design.read_bytes() == before, 'Image changed the layout')
 
     if video:

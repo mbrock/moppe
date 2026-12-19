@@ -58,7 +58,7 @@ namespace moppe::garden {
       MOPPE_CHECK (r.mesh.vertices.front ().px == 4.875f);
       MOPPE_CHECK (r.mesh.vertices.back ().pz == 4.375f);
       MOPPE_CHECK (r.mesh.vertices.back ().u == 1.f);
-      s.plot_id.clear ();
+      s.source.grids = { "plot" };
       layer = StudyLayer::heat (r, s, map);
       MOPPE_CHECK (r.mesh.vertices.size () == 9);
       MOPPE_CHECK (r.mesh.indices.size () == 24);

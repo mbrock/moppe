@@ -35,7 +35,7 @@ namespace moppe::garden {
                     bool menu) {
       const auto width = menu ? 118 : 98;
       const bool compact =
-        s.local_plot () &&
+        s.managed () &&
         (view.editing_site || view.collection == Collection::build);
       const auto step = menu ? 123 : 102;
       const auto row = menu ? (compact ? 33 : 40) : (compact ? 28 : 34);
@@ -56,7 +56,7 @@ namespace moppe::garden {
         const bool groups = !menu && view.mode == Mode::plan && compact;
         int i = 0;
         for (auto k : items) {
-          if (k == Kind::post && !s.local_plot ())
+          if (k == Kind::post && !s.accepts_posts ())
             continue;
           const auto& t = tool (k);
           p.button (x + step * (i % 2),
@@ -330,7 +330,7 @@ namespace moppe::garden {
       if (heat && !water)
         sun_key (p, 18, 90, map, view.difference, reference, false);
     } else {
-      const float header = s.local_plot () ? 347 : plumbed ? 294 : 222;
+      const float header = s.managed () ? 347 : plumbed ? 294 : 222;
       if (view.editing_site)
         site_actions (p, 18, 18);
       else {
@@ -339,13 +339,13 @@ namespace moppe::garden {
                     s.name,
                     34,
                     66,
-                    s.local_plot () ? 153.f : 121.f,
-                    s.local_plot () ? 18.f : 21.f);
-        if (plumbed && !s.local_plot ())
+                    s.managed () ? 153.f : 121.f,
+                    s.managed () ? 18.f : 21.f);
+        if (plumbed && !s.managed ())
           p.button (168, 43, 62, "Water", A::water, water, 0, 33);
-        p.button (s.local_plot () ? 194
-                  : plumbed       ? 234
-                                  : 161,
+        p.button (s.managed () ? 194
+                  : plumbed    ? 234
+                               : 161,
                   43,
                   70,
                   "Layouts",
@@ -353,12 +353,17 @@ namespace moppe::garden {
                   false,
                   0,
                   33);
-        if (s.local_plot ())
+        if (s.managed ())
           p.button (271, 43, 83, "Edit site", A::site_edit, false, 0, 33);
       }
-      const int count = s.local_plot () ? 4 : s.scan_date.empty () ? 5 : 6;
-      const float nav_width = 14 + 80 * count;
-      float nav = .5f * (w - nav_width);
+      const int count = s.planar () ? 4 : s.scan_date.empty () ? 5 : 6;
+      const auto left = 28.f + (view.editing_site ? 357.f : header);
+      const auto swap = !view.editing_site && !layouts.previous ().empty ();
+      const auto right = w - 243.f - (swap ? 77.f : 0.f);
+      const float step = std::min (80.f, (right - left - 14) / count);
+      const float nav_width = 14 + step * count;
+      float nav = std::clamp (
+        .5f * (w - nav_width), left, std::max (left, right - nav_width));
       if (!view.editing_site)
         layout_tag (p, layouts, nav + nav_width, header);
       p.panel (nav, 18, nav_width, 52);
@@ -367,9 +372,9 @@ namespace moppe::garden {
                                              "Eye level", "District", "Scan" };
         constexpr A actions[] { A::garden, A::plan,     A::orbit,
                                 A::walk,   A::district, A::scan };
-        p.button (nav + 8 + 80 * i,
+        p.button (nav + 8 + step * i,
                   26,
-                  77,
+                  step - 3,
                   modes[i],
                   actions[i],
                   (i + 5) % 6 == int (view.mode),
@@ -390,13 +395,18 @@ namespace moppe::garden {
 
       if (scan) {
         p.panel (18, 94, 222, 124);
-        tag (34, 118, "POLYCAM    /    ARCHIVE");
+        tag (34,
+             118,
+             s.source.kalna ? "POLYCAM    /    ARCHIVE" : "REGISTERED SCAN");
         p.label (34, 145, s.scan_date, 20, cream, true);
-        p.label (34, 171, "Before the playhouse", 15);
-        p.label (34, 194, "Old toilet position", 15);
+        if (s.source.kalna) {
+          p.label (34, 171, "Before the playhouse", 15);
+          p.label (34, 194, "Old toilet position", 15);
+        } else
+          p.label (34, 171, fit (p, s.source.note, 190, 15), 15);
       } else if (!water && !routes) {
         p.panel (18, 94, 222, 207);
-        if (plumbed && s.local_plot ())
+        if (plumbed && s.managed ())
           p.button (29, 98, 107, "Water", A::water, false, 0, 26);
         else
           tag (34, 117, "VIEW");
@@ -413,7 +423,7 @@ namespace moppe::garden {
           p.button (29, y, 98, left, l, la);
           p.button (131, y, 98, right, a, ra);
         };
-        if (s.local_plot ())
+        if (!s.source.photographs ())
           p.button (29, 128, 200, "Sun hours", A::heat, heat);
         else
           pair (0, "Sun hours", A::heat, heat, "Photos", A::photos, photo);
@@ -431,16 +441,19 @@ namespace moppe::garden {
               "Boundary",
               A::parcel,
               view.boundary);
-        if (s.local_plot () && view.mode == Mode::plan) {
-          p.button (29, 230, 98, "Grid", A::grid, view.grid);
-          p.button (131,
+        if (s.managed () && view.mode == Mode::plan) {
+          const auto span = s.source.kalna ? 62 : 98;
+          if (s.source.kalna)
+            p.button (161, 230, 68, "Roofs", A::cut, view.cutaway);
+          p.button (29, 230, span, "Grid", A::grid, view.grid);
+          p.button (33 + span,
                     230,
-                    98,
+                    span,
                     "Image",
                     A::trace,
                     view.show_reference && view.layer == Layer::terrain,
                     int (TraceAction::edit));
-        } else if (s.local_plot ())
+        } else if (!s.source.kalna)
           p.button (29, 230, 200, "Grid", A::grid, view.grid);
         else
           pair (
@@ -495,8 +508,9 @@ namespace moppe::garden {
           tag (x + 14, 117, "PHOTO REFERENCE");
           p.label (x + 14,
                    145,
-                   view.layer == Layer::drone ? "DJI 2025 + margins"
-                                              : "Rīga 2022",
+                   view.layer == Layer::drone
+                     ? (s.source.kalna ? "DJI 2025 + margins" : "Drone survey")
+                     : (s.source.kalna ? "Rīga 2022" : "Aerial survey"),
                    16,
                    cream,
                    true);
@@ -691,13 +705,12 @@ namespace moppe::garden {
                  sage,
                  false,
                  TextAlign::Right);
-      p.label (
-        x + 15,
-        y + 103,
-        format (s.local_plot () ? "Ground    %.2f m" : "Ground    %.2f m LAS",
-                meters_value (s.elevation (at))),
-        14,
-        sage);
+      p.label (x + 15,
+               y + 103,
+               format ("Ground    %.2f ", meters_value (s.elevation (at))) +
+                 s.source.level_unit (),
+               14,
+               sage);
       if (water && bed) {
         auto volume = person.watering ().on (*bed);
         auto depth = volume / (bed->width * bed->depth);
@@ -973,8 +986,10 @@ namespace moppe::garden {
         p.label (x + 174, yy, text, 14.5f);
       };
       row ("J    /    6    /    7", "Plan or garden, follow, change avatar");
-      if (s.local_plot ())
+      if (s.planar ())
         row ("1   2   3", "Plan, orbit, eye level");
+      else if (s.scan_date.empty ())
+        row ("1   2   3   4", "Plan, orbit, eye level, district");
       else
         row ("1   2   3   4   5", "Plan, orbit, eye level, district, scan");
       row ("Drag  /  scroll", "Draw or pan, right drag to pan, scroll to zoom");
@@ -994,7 +1009,7 @@ namespace moppe::garden {
       row ("Left   /   Right", "15 minutes, Shift for an hour");
       row ("Up   /   Down", "One day, Shift for 30 days");
       row ("Space   H   E", "Animate sun, sun map, export CSV");
-      if (s.local_plot ())
+      if (!s.source.photographs ())
         row ("P   T   L", "Plan image, hide trees, change leaf cover");
       else
         row ("P   T   L", "Photos, hide trees, change leaf cover");

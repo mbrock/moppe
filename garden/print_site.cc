@@ -132,18 +132,15 @@ namespace moppe::garden::sheets {
                       const Survey& s,
                       std::span<const YardPart> parts) const {
     Projection mask (*this);
-    if (s.local_plot ()) {
-      if (s.has_structures ()) {
-        mask.mesh (fixed_structures (s));
-        mask.edges ();
-        pdf.mask (mask.nx, mask.ny, palette, mask.image);
-      }
-      return;
-    }
-    if (!s.directory.empty () && fs::exists (s.directory / "roofs.bin"))
-      for (const auto& t : s.fixed_surfaces ())
+    if (s.has_structures ())
+      mask.mesh (fixed_structures (s));
+    if (!s.directory.empty () && fs::exists (s.assets () / "roofs.bin"))
+      for (const auto& t : s.imported_surfaces ())
         mask.triangle (
           mask.pixel (t[0]), mask.pixel (t[1]), mask.pixel (t[2]), 1);
+    if (!s.planar () && !s.source.kalna &&
+        fs::exists (s.assets () / "street.mesh"))
+      mask.mesh (read_mesh (s.assets () / "street.mesh"));
     // A CLI export can borrow the parts just used for the sun study.
     // After GPU upload recover only the geometry required for this page.
     YardParts rebuilt;

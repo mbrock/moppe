@@ -17,12 +17,14 @@ namespace moppe::garden {
     platform::set_text_input (false);
     editor.reset ();
     source.reset ();
+    revisions.clear ();
     revising = false;
     field = -1;
     selected = -1;
     m_opening = m_shift = false;
     error.clear ();
     preview.reset ();
+    relief.clear ();
     list.clear ();
     try {
       list = projects (root);
@@ -35,6 +37,13 @@ namespace moppe::garden {
     }
   }
 
+  void Library::show (Survey site) {
+    relief.clear ();
+    if (!site.planar ())
+      relief = contours (site);
+    preview = std::move (site);
+  }
+
   void Library::select (int row) {
     if (in_form () || row < 0 || row >= int (list.size ()))
       return;
@@ -42,10 +51,11 @@ namespace moppe::garden {
     layout = {};
     preview.reset ();
     error.clear ();
-    // Keep measured terrain and photo data off the menu's critical path.
-    if (!list[row].measured) {
+    // Managed plots have a lightweight preview. Do not load the
+    // photo textures, city meshes or a detached study while browsing.
+    if (!list[row].detached) {
       try {
-        preview = Survey::load (list[row].site);
+        show (Survey::load (list[row].site));
         layout = Layouts (list[row].site.parent_path () / "design.garden", true)
                    .start (*preview);
       } catch (const std::exception& e) {
@@ -77,7 +87,7 @@ namespace moppe::garden {
   }
 
   void Library::focus (int index) {
-    if (index < 0 || index >= int (fields.size ()))
+    if (index < 0 || index >= int (fields.size ()) || !enabled (index))
       return;
     field = index;
     replace = true;
@@ -92,7 +102,7 @@ namespace moppe::garden {
       return;
     }
     try {
-      preview = revising ? source->preview (draft) : draft.preview ();
+      show (revising ? source->preview (draft) : draft.preview ());
     } catch (const std::exception& e) {
       preview.reset ();
       error = e.what ();
@@ -132,14 +142,17 @@ namespace moppe::garden {
       try {
         if (action != A::project_sample && (selected < 0 || in_form ()))
           return;
+        if (action == A::project_edit && list[selected].detached)
+          return;
         auto path =
           action == A::project_sample ? sample_site () : list[selected].site;
         source = LocalProject::read (path);
         revising = action == A::project_edit;
-        if (revising)
+        if (revising) {
+          revisions = source->revisions ();
           draft = source->form ();
-        else {
-          preview = source->site;
+        } else {
+          show (source->site);
           design = 0;
           choose_design (0);
           suggest_name (preview->name);
@@ -152,6 +165,17 @@ namespace moppe::garden {
       break;
     case A::project_design:
       choose_design (arg);
+      break;
+    case A::project_survey:
+      if (can_switch ()) {
+        auto it = std::ranges::find (revisions, draft.revision);
+        if (it == revisions.end () || ++it == revisions.end ())
+          it = revisions.begin ();
+        draft.revision = *it;
+        if (!enabled (field))
+          focus (7);
+        update ();
+      }
       break;
     case A::projects:
       browse ();
@@ -222,7 +246,7 @@ namespace moppe::garden {
       const auto count = int (fields.size ());
       const auto step = m_shift ? count - 1 : 1;
       auto next = (field + step) % count;
-      if (!enabled (next))
+      while (!enabled (next))
         next = (next + step) % count;
       focus (next);
     }

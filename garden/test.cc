@@ -29,6 +29,8 @@ namespace moppe::garden {
     using u::m;
     Survey fixture () {
       Survey s;
+      s.source.kalna = true;
+      s.source.grids = { "plot" };
       s.latitude = 56.95f * u::deg;
       s.longitude = 24.1f * u::deg;
       s.parcel = Parcel ({ plan_position (-10, -20),
@@ -41,6 +43,7 @@ namespace moppe::garden {
                             257,
                             257,
                             std::vector<float> (257 * 257) });
+      load_fittings (s);
       return s;
     }
 
@@ -320,6 +323,10 @@ namespace moppe::garden {
       const auto centre = plan_position (4.084f, 4.65f);
       auto bed = Proposal::make (Kind::bed, centre);
       MOPPE_CHECK (!bed.on_clear_ground (s));
+      auto cover = Proposal::make (Kind::clover, centre);
+      MOPPE_CHECK (cover.on_clear_ground (s));
+      cover.height = .6f * m;
+      MOPPE_CHECK (!cover.on_clear_ground (s));
       const auto sky = unit_direction (Vec3 (0, 1, 0));
       auto hit = world.first (s.on_ground (centre), sky, {});
       MOPPE_CHECK (hit.kind == Block::structure && hit.distance < .4f * m);
@@ -784,6 +791,29 @@ namespace moppe::garden {
       Visibility winter { .foliage = false };
       MOPPE_CHECK (world.first (q, ray, winter).kind == Block::leaves);
       MOPPE_CHECK (world.pick (q, ray, winter).kind == Block::clear);
+    }
+
+    MOPPE_TEST (garden_keeps_saved_layouts_within_a_concave_parcel) {
+      auto s = fixture ();
+      s.parcel = Parcel ({ plan_position (0, 0),
+                           plan_position (10, 0),
+                           plan_position (10, 10),
+                           plan_position (7, 10),
+                           plan_position (7, 5),
+                           plan_position (6.8f, 5),
+                           plan_position (6.8f, 10),
+                           plan_position (0, 10) },
+                         plan_position (1, 0));
+      s.parcel.validate ();
+      auto bed = Proposal::make (Kind::bed, plan_position (6, 5));
+      for (auto p : bed.outline ().corners ())
+        MOPPE_CHECK (s.parcel.contains (p));
+      MOPPE_CHECK (!bed.fits (s));
+      bed.at = plan_position (6, 4);
+      MOPPE_CHECK (bed.fits (s));
+      bed.angle = 90.f * u::deg;
+      bed.at = plan_position (6.3f, 5);
+      MOPPE_CHECK (!bed.fits (s));
     }
 
     MOPPE_TEST (garden_checks_whole_rotated_footprint) {

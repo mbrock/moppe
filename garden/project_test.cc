@@ -139,7 +139,7 @@ namespace moppe::garden {
       form.north = "-17,5";
       form.slope_x = "2";
       auto preview = loaded.preview (form);
-      MOPPE_CHECK (preview.name == form.name && preview.local_plot ());
+      MOPPE_CHECK (preview.name == form.name && preview.managed ());
       MOPPE_CHECK (preview.spawn () == loaded.site.spawn ());
       MOPPE_CHECK (preview.convergence == -17.5f * u::deg);
       MOPPE_CHECK (preview.parcel.fence ().height == 1.44f * u::m);

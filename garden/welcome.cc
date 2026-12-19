@@ -21,7 +21,11 @@ namespace moppe::garden {
     if (active && !replace)
       p.box (x + 2, y + 11, width - 4, 36, pine, 6);
     const auto color = active && replace ? pine : cream;
-    const TextStyle style { .size = 19 };
+    TextStyle style { .size = 19 };
+    // Keep the sign and whole degrees of a precise map coordinate
+    // visible along with its fractional part.
+    while (style.size > 12 && p.bold.measure (value, style) > width - 32)
+      style.size -= 1;
     const auto line = p.bold.visible_tail (value, style, (width - 32) * u::pt);
     p.label (x + 13, y + 35, line, style.size, color, true);
     if (active && !replace)
@@ -63,7 +67,21 @@ namespace moppe::garden {
       for (int i = 0; i < 3; ++i) {
         field (p, menu, 1 + i, x + i * 169, y + 79, 154);
         field (p, menu, 4 + i, x + i * 169, y + 158, 154);
-        field (p, menu, 7 + i, x + i * 169, y + 263, 154);
+        if (!menu.surveyed () || i == 0)
+          field (p, menu, 7 + i, x + i * 169, y + 263, 154);
+      }
+      if (menu.surveyed ()) {
+        p.label (x + 170, y + 263, "Terrain survey", 15, sage, true);
+        p.label (
+          x + 170,
+          y + 298,
+          fit (p, menu.draft.revision, menu.can_switch () ? 212 : 310, 18),
+          18,
+          cream,
+          true);
+        if (menu.can_switch ())
+          p.button (
+            x + 392, y + 272, 100, "Next", A::project_survey, false, 0, 40);
       }
       p.label (
         x + 1,
@@ -71,12 +89,26 @@ namespace moppe::garden {
         "South and west are negative. Use riga, stockholm or hours from UTC.",
         14,
         sage);
-      p.label (
-        x + 1,
-        y + 335,
-        "Grid bearing runs clockwise from true north. Positive slopes rise.",
-        14,
-        sage);
+      if (menu.can_switch () && !menu.surveyed ())
+        p.button (x + 1,
+                  y + 318,
+                  223,
+                  "Preview terrain survey",
+                  A::project_survey,
+                  false,
+                  0,
+                  33);
+      else
+        p.label (x + 1,
+                 y + 335,
+                 menu.can_switch ()
+                   ? "Preview another survey with Next. Save plot applies it."
+                 : menu.surveyed ()
+                   ? "Changing the outline keeps the survey in place."
+                   : "Grid bearing runs clockwise from true north. Positive "
+                     "slopes rise.",
+                 14,
+                 sage);
       p.label (x + 1, y + 371, "Entrance", 15, sage, true);
       if (menu.draft.shape) {
         auto n = int (menu.draft.shape->corners.size ());
@@ -192,7 +224,9 @@ namespace moppe::garden {
                  true);
         p.label (x + 473,
                  top + 28,
-                 item.measured ? "Survey" : "Local plot",
+                 item.detached   ? "Study"
+                 : item.measured ? "Survey"
+                                 : "Local plot",
                  14,
                  active ? pine : sage,
                  true,
@@ -219,7 +253,7 @@ namespace moppe::garden {
       p.box (x, y, 494, 454, tint, 16);
       if (!menu.preview) {
         bool measured = menu.selected >= 0 && !menu.in_form () &&
-                        menu.list[menu.selected].measured;
+                        menu.list[menu.selected].detached;
         p.label (x + 247,
                  y + 224,
                  measured ? "Measured property" : "Plot preview",
@@ -229,7 +263,7 @@ namespace moppe::garden {
                  TextAlign::Center);
         p.label (x + 247,
                  y + 258,
-                 measured          ? "Open to load the survey and photographs."
+                 measured          ? "Open the study or make an editable copy."
                  : menu.in_form () ? "Check the fields to see your plot."
                                    : "Choose a garden or create a new one.",
                  16,
@@ -251,12 +285,15 @@ namespace moppe::garden {
                TextAlign::Right);
       p.label (x + 460, y + 33, "2", 12, mint, true);
       p.box (x + 22, y + 61, 450, 1, sea);
+      if (!s.source.note.empty ())
+        p.label (x + 23, y + 392, fit (p, s.source.note, 446, 14), 14, sun);
       sketch (
         p,
         s,
         menu.layout,
         { (x + 55) * u::pt, (y + 108) * u::pt, 338.f * u::pt, 268.f * u::pt },
-        Sketch::Style::annotated);
+        Sketch::Style::annotated,
+        menu.relief);
       // A grid bearing of +10° puts true north ten degrees to the left.
       auto angle = radians_in (radians_t (s.convergence));
       Vec2 north (-std::sin (angle), -std::cos (angle));
@@ -271,7 +308,11 @@ namespace moppe::garden {
       p.dot (x + 110, y + 427, 3, cream);
       p.label (x + 122, y + 432, "Start", 15, cream);
       std::string detail;
-      if (menu.in_form () && !menu.copying ()) {
+      if (menu.surveyed ()) {
+        detail =
+          format ("Start   %.2f ", meters_value (s.elevation (s.start))) +
+          s.source.level_unit ();
+      } else if (menu.in_form () && !menu.copying ()) {
         auto [lo, hi] = std::ranges::minmax (
           s.parcel.corners (), {}, [&] (auto q) { return s.level (q); });
         auto rise = meters_value (s.level (hi) - s.level (lo));
@@ -282,7 +323,13 @@ namespace moppe::garden {
         detail =
           count == 1 ? "1 proposal" : std::to_string (count) + " proposals";
       }
-      p.label (x + 470, y + 432, detail, 14, sage, false, TextAlign::Right);
+      p.label (x + 470,
+               y + 432,
+               fit (p, detail, 275, 14),
+               14,
+               sage,
+               false,
+               TextAlign::Right);
     }
   }
 
@@ -323,9 +370,11 @@ namespace moppe::garden {
                 false,
                 0,
                 42);
-    if (!in_form && menu.preview) {
+    if (!in_form && menu.preview)
       p.button (
         x + 321, y + 41, 158, "Edit plot", A::project_edit, false, 0, 42);
+    if (!in_form && (menu.preview || (menu.selected >= 0 &&
+                                      menu.list[menu.selected].detached))) {
       p.button (
         x + 679, y + 41, 177, "Make a copy", A::project_copy, false, 0, 42);
     }

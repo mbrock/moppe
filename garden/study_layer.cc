@@ -52,8 +52,8 @@ namespace moppe::garden {
 
       // Four points define a plane, even on a steep slope. A measured
       // property follows the survey at the corners of each study cell.
-      const int nx = s.local_plot () ? 1 : w;
-      const int nz = s.local_plot () ? 1 : h;
+      const int nx = s.planar () ? 1 : w;
+      const int nz = s.planar () ? 1 : h;
       DrawState state;
       state.cull = false;
       state.raster = true;

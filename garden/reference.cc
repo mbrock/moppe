@@ -56,7 +56,7 @@ namespace moppe::garden {
   }
 
   std::optional<Reference> Reference::read (const Survey& site) {
-    if (!site.local_plot () || !fs::exists (file (site)))
+    if (!site.managed () || !fs::exists (file (site)))
       return {};
     SurveyFile input (file (site));
     if (input.take<std::array<char, 8>> () != tag)
@@ -76,7 +76,7 @@ namespace moppe::garden {
   }
 
   void Reference::save (const Survey& site) const {
-    if (!site.local_plot () || !valid ())
+    if (!site.managed () || !valid ())
       throw std::runtime_error ("Invalid reference picture.");
     files::AtomicOutput output (file (site), std::ios::binary);
     auto& out = output.stream ();

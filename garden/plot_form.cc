@@ -4,6 +4,7 @@
 #include "number.hh"
 #include "plot.hh"
 #include "projects.hh"
+#include "survey_source.hh"
 
 #include <moppe/file_output.hh>
 
@@ -93,9 +94,31 @@ namespace moppe::garden {
 
   }
 
+  // Keep the measured gate pivot, start and corners verbatim. The form
+  // projects a gate onto an edge only when drawing a new perimeter.
+  std::string detached_plot (const Survey& s) {
+    const auto& fence = s.parcel.fence ();
+    auto text = std::format (
+      "MOPPE_PLOT 2\nsurvey original\nname {}\nlocation {} {} {}\nnorth {}\n"
+      "gate {}\nopening {}\nfence {}\nstart {}\n",
+      s.name,
+      s.latitude.numerical_value_in (u::deg),
+      s.longitude.numerical_value_in (u::deg),
+      clock_name (s.clock),
+      s.convergence.numerical_value_in (u::deg),
+      coordinates (s.parcel.gate ()),
+      meters_value (fence.opening),
+      meters_value (fence.height),
+      coordinates (s.spawn ()));
+    for (auto v : s.parcel.corners ())
+      text += "corner " + coordinates (v) + "\n";
+    return text;
+  }
+
   PlotForm LocalProject::form () const {
     PlotForm form;
     form.name = site.name;
+    form.revision = site.source.revision;
     const auto& parcel = site.parcel;
     const auto bounds = parcel.bounds ();
     form.width = std::format ("{}", meters_value (bounds.width ()));
@@ -172,7 +195,14 @@ namespace moppe::garden {
     if (!source || north != before.north)
       change["north"] = std::format (
         "north {}\n", angle (north, "North angle").numerical_value_in (u::deg));
-    if (!source || slope_x != before.slope_x || slope_z != before.slope_z)
+    if (revision != before.revision) {
+      if (!survey_key (revision))
+        throw std::invalid_argument ("Expected a survey revision name.");
+      change["MOPPE_PLOT"] = "MOPPE_PLOT 2\n";
+      change["survey"] = std::format ("survey {}\n", revision);
+      change["slope"] = "";
+    } else if (revision.empty () && (!source || slope_x != before.slope_x ||
+                                     slope_z != before.slope_z))
       change["slope"] = std::format ("slope {} {}\n",
                                      slope (slope_x, "East grade"),
                                      slope (slope_z, "South grade"));
@@ -206,8 +236,12 @@ namespace moppe::garden {
         change["gate"] = "gate " + coordinates (at) + "\n";
       auto start =
         world (source ? source->start_on (property) : property.start);
-      if (!source || length (start - source->site.spawn ()) > .0001f * u::m)
+      if (!source || length (start - source->site.spawn ()) > .0001f * u::m) {
         change["start"] = "start " + coordinates (start) + "\n";
+        // A composed view at the old entrance would now face away
+        // from the garden. Follow the new approach instead.
+        change["arrival"] = "";
+      }
     }
     return replace_rows (source ? source->plot : "MOPPE_PLOT 1\n",
                          std::move (change));
@@ -220,11 +254,39 @@ namespace moppe::garden {
 
   namespace {
     Survey revised (const LocalProject& source, const std::string& plot) {
+      if (!source.site.managed ())
+        throw std::invalid_argument ("Make a copy before editing this study.");
       std::istringstream input (plot);
       auto next = read_plot (input, source.site.directory);
+      const auto& before = source.site;
+      if (!before.planar () &&
+          (before.east != next.east || before.north != next.north ||
+           before.source.epsg != next.source.epsg ||
+           before.source.horizontal != next.source.horizontal ||
+           before.source.vertical != next.source.vertical ||
+           before.source.kalna != next.source.kalna))
+        throw std::runtime_error ("Align the survey to the current plan grid.");
       install_existing (next, source.features);
       check_layouts (source.site, next, source.designs);
       return next;
+    }
+
+    Survey publish (const LocalProject& project, std::string data) {
+      // Recheck every design and the shared features against their current
+      // contents. A different plot description requires reopening the form.
+      const auto& site = project.site;
+      auto current = LocalProject::read (site.directory);
+      if (current.plot != project.plot)
+        throw std::runtime_error ("This plot has changed. Reopen it to edit.");
+      auto result = revised (current, data);
+      if (result.source.revision != site.source.revision)
+        check_survey_assets (result);
+      if (data != current.plot) {
+        files::AtomicOutput out (site.directory / "plot.txt");
+        out.stream () << data;
+        out.publish ();
+      }
+      return result;
     }
   }
 
@@ -233,18 +295,14 @@ namespace moppe::garden {
   }
 
   Survey LocalProject::revise (const PlotForm& form) const {
-    // Recheck every design and the shared features against their current
-    // contents. A different plot description requires reopening the form.
-    auto current = read (site.directory);
-    if (current.plot != plot)
-      throw std::runtime_error ("This plot has changed. Reopen it to edit.");
-    auto data = form.describe (site.plot_id, this);
-    auto result = revised (current, data);
-    if (data != current.plot) {
-      files::AtomicOutput out (site.directory / "plot.txt");
-      out.stream () << data;
-      out.publish ();
-    }
-    return result;
+    return publish (*this, form.describe (site.plot_id, this));
+  }
+
+  Survey LocalProject::use_survey (std::string_view revision) const {
+    if (revision.empty ())
+      throw std::invalid_argument ("Choose a survey revision.");
+    auto next = form ();
+    next.revision = revision;
+    return revise (next);
   }
 }
