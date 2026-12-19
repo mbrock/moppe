@@ -1,5 +1,7 @@
 #pragma once
 
+#include "planting.hh"
+#include "tree_mesh.hh"
 #include "turf.hh"
 #include "view.hh"
 
@@ -39,7 +41,6 @@ namespace moppe::garden {
     Turf m_turf;
     game::BuildingMaterials m_materials;
     std::vector<render::TexturePtr> m_images;
-    render::TexturePtr m_leaf_atlas;
     std::array<render::MeshPtr, 4> m_land;
     std::array<render::MeshPtr, 2> m_levels;
     bool m_levels_ready = false;
@@ -48,22 +49,25 @@ namespace moppe::garden {
     std::array<render::MeshPtr, 2> m_door;
     render::MeshPtr m_drone, m_aerial, m_scan, m_hours, m_grass;
     render::MeshPtr m_summer;
-    render::MeshPtr m_trunks, m_canopy, m_far_trunks, m_far_canopy;
-    struct Canopy {
-      Tree tree;
-      render::MeshPtr leaves, blossom, fruit;
-    };
-    std::vector<Canopy> m_local, m_plants;
+    TreeMeshes m_trees;
     struct Soil {
       Bed bed;
       render::MeshPtr mesh;
       bool replaced = false;
     };
-    std::vector<Soil> m_beds, m_planned_beds;
-    render::MeshPtr m_objects, m_facade, m_routes;
-    render::MeshPtr m_crops;
+    std::vector<Soil> m_beds;
+    struct Item {
+      Proposal model;
+      render::MeshPtr solid, sown, flowers, crops;
+      std::optional<Soil> soil;
+      std::optional<Canopy> canopy;
+      std::optional<Stage> stage;
+    };
+    void build (Item&, render::Renderer&, const Survey&);
+    std::vector<Item> m_items;
+    render::MeshPtr m_facade, m_routes;
     unsigned m_crop_month = 0;
-    render::MeshPtr m_herbs, m_blossom, m_sown, m_sown_flowers;
+    render::MeshPtr m_herbs, m_blossom;
     render::MeshPtr m_bank_leaves, m_bank_flowers;
     render::MeshPtr m_litter;
     render::DrawList m_ink, m_actor, m_water;

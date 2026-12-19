@@ -8,6 +8,8 @@ add_library(garden-core STATIC EXCLUDE_FROM_ALL
   garden/outline.cc
   garden/outline_editor.cc
   garden/plot_mesh.cc
+  garden/scene.cc
+  garden/tree_mesh.cc
   garden/turf.cc
   garden/structures.cc
   garden/levels.cc
@@ -36,7 +38,7 @@ add_executable(moppe-garden EXCLUDE_FROM_ALL
   garden/main.cc garden/studio.cc garden/library.cc garden/welcome.cc
   garden/outline_panel.cc
   garden/garden.cc garden/commands.cc garden/controls.cc
-  garden/scene.cc garden/panel.cc garden/item_panel.cc garden/water_panel.cc
+  garden/panel.cc garden/item_panel.cc garden/water_panel.cc
   garden/sun_panel.cc garden/layout_panel.cc garden/level_panel.cc
   garden/rain_panel.cc garden/digger_panel.cc)
 set_target_properties(moppe-garden PROPERTIES UNITY_BUILD OFF)
@@ -44,6 +46,6 @@ target_link_libraries(moppe-garden PRIVATE garden-core)
 moppe_add_sdl_host(moppe-garden)
 if(TARGET moppe-tests)
   target_sources(moppe-tests PRIVATE garden/test.cc garden/digger_test.cc
-    garden/outline_test.cc garden/existing_test.cc)
+    garden/outline_test.cc garden/existing_test.cc garden/scene_test.cc)
   target_link_libraries(moppe-tests PRIVATE garden-core)
 endif()

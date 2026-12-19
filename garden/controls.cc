@@ -398,12 +398,7 @@ namespace moppe::garden {
     cancel ();
     if (bed->crop == item.crop && bed->mulch == item.mulch)
       return;
-    if (!m_view.visibility.proposed) {
-      m_view.visibility.proposed = true;
-      m_layout_dirty = true;
-      m_person.proposals (m_plan);
-      invalidate ();
-    }
+    show_plan (true);
     if (m_view.on_foot ()) {
       if (!m_person.place (item, true))
         say ("No clear side to reach this bed");
@@ -433,11 +428,7 @@ namespace moppe::garden {
       say (std::string (reason));
       return;
     }
-    if (!m_view.visibility.proposed) {
-      m_view.visibility.proposed = true;
-      m_person.proposals (m_plan);
-      invalidate ();
-    }
+    show_plan (true);
     if (!m_view.on_foot ()) {
       m_layouts.history ().remember (m_plan);
       m_inspect = {};

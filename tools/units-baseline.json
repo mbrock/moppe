@@ -43,19 +43,19 @@
     },
     "Game logic": {
       "share": 98.4,
-      "files": 231,
+      "files": 232,
       "typed": 8610,
       "raw_float": 52,
       "raw_vector": 90,
       "escapes": 3954
     },
     "Garden planner": {
-      "share": 57.5,
-      "files": 86,
-      "typed": 694,
+      "share": 57.6,
+      "files": 88,
+      "typed": 695,
       "raw_float": 447,
       "raw_vector": 65,
-      "escapes": 406
+      "escapes": 407
     },
     "HUD & map": {
       "share": 92.1,
@@ -131,7 +131,7 @@
     },
     "Tests": {
       "share": 67.9,
-      "files": 164,
+      "files": 166,
       "typed": 2512,
       "raw_float": 924,
       "raw_vector": 261,

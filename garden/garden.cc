@@ -120,7 +120,7 @@ namespace moppe::garden {
     m_proposals = m_plan.shadows (m_site);
     compare_light ();
     auto spawn = m_view.on_foot () ? m_view.target : m_site.spawn ();
-    m_person.load (spawn, m_view.heading, m_plan);
+    m_person.load (spawn, m_view.heading, visible_plan ());
     if (m_view.on_foot ())
       m_view.target = plan (m_person.feet ());
     m_scene.update (r, m_site, m_plan);
@@ -314,7 +314,7 @@ namespace moppe::garden {
       m_inspect.light.reset ();
       m_layout_dirty = true;
       m_proposals = m_plan.shadows (m_site);
-      m_person.proposals (m_view.visibility.proposed ? m_plan : Plan {});
+      m_person.proposals (visible_plan ());
       m_scene.update (r, m_site, m_plan);
       m_changed = false;
     }
@@ -504,10 +504,7 @@ namespace moppe::garden {
 
   void Garden::routes (render::Renderer& r) {
     if (m_layout_dirty && !m_anchor) {
-      if (m_view.visibility.proposed)
-        m_access.layout (m_site, m_plan);
-      else
-        m_access.layout (m_site, {});
+      m_access.layout (m_site, visible_plan ());
       m_layout_dirty = false;
       m_origin_dirty = true;
     }
@@ -532,6 +529,24 @@ namespace moppe::garden {
         item = &*measured;
       }
     m_inspect.trip = m_access.to (at, item);
+  }
+
+  const Plan& Garden::visible_plan () const {
+    static const Plan empty;
+    return m_view.visibility.proposed ? m_plan : empty;
+  }
+
+  void Garden::show_plan (bool visible) {
+    if (m_view.visibility.proposed == visible)
+      return;
+    m_view.visibility.proposed = visible;
+    if (!visible)
+      m_view.difference = false;
+    // The same meshes and indexed shadows are ready when it comes back.
+    // Walking, routes and the live sun study depend on what is visible.
+    m_person.proposals (visible_plan ());
+    m_layout_dirty = m_reset = true;
+    invalidate ();
   }
 
   void Garden::invalidate () {

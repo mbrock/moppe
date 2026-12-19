@@ -53,6 +53,8 @@ namespace moppe::garden {
     Frame camera () const;
     void clock (hours_t h);
     void routes (render::Renderer& r);
+    const Plan& visible_plan () const;
+    void show_plan (bool visible);
     void invalidate ();
     const Shade* light_reference () const {
       if (m_other)

@@ -500,9 +500,7 @@ namespace moppe::garden {
       m_reset = true;
       return;
     case A::plan_visible: {
-      m_view.visibility.proposed = !m_view.visibility.proposed;
-      if (!m_view.visibility.proposed)
-        m_view.difference = false;
+      show_plan (!m_view.visibility.proposed);
       auto point = m_inspect.at;
       bool studying = m_inspect.studying;
       bool keep =
@@ -513,8 +511,6 @@ namespace moppe::garden {
         m_inspect.pinned = true;
         m_inspect.at = point;
       }
-      m_changed = true;
-      invalidate ();
       return;
     }
     case A::collection:
@@ -533,11 +529,7 @@ namespace moppe::garden {
       cancel ();
       if (!stop)
         m_inspect.placing = Proposal::make (kind, {});
-      if (!m_view.visibility.proposed) {
-        m_view.visibility.proposed = true;
-        m_changed = true;
-        invalidate ();
-      }
+      show_plan (true);
       return;
     }
     case A::sow_menu: {

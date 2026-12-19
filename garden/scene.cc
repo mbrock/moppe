@@ -15,12 +15,11 @@
 #include <moppe/game/lawn.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/walker_render.hh>
-#include <moppe/render/foliage_atlas.hh>
 #include <moppe/render/surface_detail.hh>
-#include <moppe/render/tree_archetypes.hh>
 #include <moppe/render/tube.hh>
 
 #include <cmath>
+#include <map>
 #include <numbers>
 #include <stdexcept>
 
@@ -73,36 +72,6 @@ namespace moppe::garden {
       }
     };
 
-    const TreeArchetypeLibrary& botanical_models () {
-      static const auto models = build_tree_archetypes (4, 3);
-      return models;
-    }
-
-    // The survey has no procedural forest. Let the individual yard trees
-    // use the same cutout sprays and coverage-preserving mips as the game.
-    TexturePtr leaf_atlas (Renderer& r) {
-      auto atlas = build_foliage_atlas ();
-      for (auto& level : atlas.albedo_mips) {
-        for (std::size_t i = 0; i < level.size (); i += 4) {
-          const auto light = std::min (255.f, 81.f + 1.12f * level[i]);
-          const auto warm = (level[i + 1] - 127.f) * .27f;
-          const auto wood = level[i + 2] / 255.f;
-          level[i] = std::clamp (light + warm + wood * 30.f, 0.f, 255.f);
-          level[i + 1] = light * (1.f - wood * .57f);
-          level[i + 2] = std::min (255.f, light - warm);
-        }
-      }
-      const auto size = int (atlas.size);
-      return r.create_texture ({ size,
-                                 size,
-                                 TextureFormat::RGBA8,
-                                 TextureFilter::Mipmap,
-                                 TextureWrap::Clamp,
-                                 4.f,
-                                 std::span (atlas.albedo_mips).subspan (1) },
-                               atlas.albedo_mips[0].data ());
-    }
-
     bool between (const Tree& tree, position_t eye, position_t person) {
       const auto a = position_value (eye), b = position_value (person);
       const auto d = b - a;
@@ -120,187 +89,9 @@ namespace moppe::garden {
       return false;
     }
 
-    void bark (DrawList& dl, const Texture* materials) {
-      dl.material (0.f, .84f, 0.f);
-      if (materials) {
-        dl.set_texture (materials);
-        dl.surface_detail (SurfaceDetail::Wood);
-      }
-    }
-
-    // Every tree has a measured or annotated foot. Scale the game's
-    // deciduous models to each stem and its two measured crown radii.
-    void garden_tree (const TreeArchetypeLibrary& lib,
-                      const Tree& t,
-                      unsigned number,
-                      DrawList& wood,
-                      DrawList& leaves,
-                      unsigned tier = 2) {
-      // The district scan measures crown spread, without identifying
-      // the species. Mix the two deciduous forms outside the inventory.
-      const auto round = t.kind == "canopy" && number % 5 < 3;
-      const bool brush = t.kind == "brush";
-      auto species = t.kind == "oak" || t.kind == "maple" || round ||
-                         (brush && number % 4 != 0)
-                       ? ForestSpecies::Oak
-                     : t.evergreen ()    ? ForestSpecies::Conifer
-                     : t.kind == "fruit" ? ForestSpecies::Apple
-                     : t.kind == "plum" || t.kind == "berry"
-                       ? ForestSpecies::FellBirch
-                       : ForestSpecies::Broadleaf;
-      const auto variant = number % lib.variants;
-      const auto slice = lib.slice_for (species, variant, tier);
-      const auto base = position_value (t.foot);
-      const float sin_a = std::sin (number * 2.4f);
-      const float cos_a = std::cos (number * 2.4f);
-      const auto bark = t.kind == "birch" ? DisplayColor (.76f, .74f, .68f)
-                                          : DisplayColor (.32f, .23f, .16f);
-      const auto thicket =
-        mix_display ({ .23f, .34f, .17f },
-                     { .39f, .46f, .22f },
-                     (.5f + .5f * sin_a) * blend_weight[one]);
-      const auto green = t.kind == "oak"     ? DisplayColor (.28f, .39f, .14f)
-                         : brush             ? thicket
-                         : t.evergreen ()    ? DisplayColor (.23f, .33f, .31f)
-                         : round             ? DisplayColor (.29f, .39f, .16f)
-                         : t.kind == "plum"  ? DisplayColor (.25f, .40f, .19f)
-                         : t.kind == "maple" ? DisplayColor (.32f, .465f, .16f)
-                         : t.kind == "berry" ? DisplayColor (.25f, .48f, .23f)
-                         : t.kind == "fruit" ? DisplayColor (.325f, .54f, .19f)
-                                             : DisplayColor (.31f, .44f, .19f);
-      auto record =
-        [&] (DrawList& dl, unsigned first, unsigned end, bool leaf) {
-          const auto color = leaf ? green : bark;
-          for (auto k = first; k < end; ++k) {
-            const auto& v = lib.vertices[lib.indices[slice.first_index + k]];
-            // The game's autumn apple mesh stores fruit with the wood.
-            // A calendar-driven garden adds fruit on a separate pass.
-            if (v.uv_meta[3] == float (TreePart::fruit))
-              continue;
-            const auto& pos = v.pos_scale;
-            const auto& n = v.norm_ao;
-            const auto rx = pos[3] < .5f ? t.trunk_radius : t.east_radius;
-            const auto rz = pos[3] < .5f ? t.trunk_radius : t.north_radius;
-            // Low regrowth forks near the ground. Keep the measured top.
-            const auto y = brush ? pos[1] * (.16f + .84f * pos[1]) : pos[1];
-            const auto p =
-              Vec3 ((pos[0] * cos_a + pos[2] * sin_a) * meters_value (rx),
-                    y * meters_value (t.height),
-                    (pos[2] * cos_a - pos[0] * sin_a) * meters_value (rz));
-            const auto seed = pos[3] > 1 ? pos[3] - 1 : v.uv_meta[0];
-            const float c = (leaf ? .54f + .46f * n[3] : .24f + .76f * n[3]) *
-                            (leaf ? .95f + .41f * seed : 1.f);
-            if (leaf) {
-              dl.wind (std::clamp (pos[1] * .33f, 0.f, .55f) * proportion[one]);
-              dl.flutter (std::clamp (.66f * v.uv_meta[2], .02f, .9f) *
-                          proportion[one]);
-              if (tier == 2)
-                dl.uv (v.uv_meta[0], v.uv_meta[1]);
-            } else {
-              dl.uv (v.uv_meta[0] * .81f, p[1] * .52f);
-            }
-            dl.color (color.red * c, color.green * c, color.blue * c);
-            dl.normal (Vec3 (
-              n[0] * cos_a + n[2] * sin_a, n[1], n[2] * cos_a - n[0] * sin_a));
-            dl.vertex (base + p);
-          }
-        };
-      record (wood, 0, slice.wood_index_count, false);
-      record (leaves, slice.wood_index_count, slice.index_count, true);
-    }
-
     void tube (DrawList& list, position_t a, position_t b, meters_t radius) {
       if (length2 (position_value (a) - position_value (b)) > 1e-8f)
         render::tube (list, a, b, radius, 6);
-    }
-
-    void far_tree (const Tree& t, DrawList& wood, DrawList& leaves) {
-      const auto base = t.foot;
-      wood.color (.34f, .25f, .18f);
-      tube (wood,
-            base,
-            at_height (plan (base), y_of (base) + t.height * .6f),
-            t.trunk_radius);
-      const auto rad = Vec3 (meters_value (t.east_radius),
-                             meters_value (t.height) * .32f,
-                             meters_value (t.north_radius));
-      const auto centre = position_value (base) + Vec3 (0, rad[1] * 2.12f, 0);
-      const float light = .78f + .17f * std::sin (centre[0] + centre[2]);
-      leaves.color (.32f * light, .445f * light, .22f * light);
-      leaves.push ();
-      leaves.translate (centre);
-      leaves.scale (rad);
-      leaves.sphere (1.f, 6, 4);
-      leaves.pop ();
-    }
-
-    void add_canopy (Renderer& r,
-                     auto& list,
-                     const Tree& t,
-                     const DrawList& leaves) {
-      DrawList blossom, fruit;
-      draw_orchard (blossom, fruit, t, leaves);
-      list.push_back ({ t,
-                        r.create_mesh (leaves),
-                        blossom.empty () ? nullptr : r.create_mesh (blossom),
-                        fruit.empty () ? nullptr : r.create_mesh (fruit) });
-    }
-
-    void trees (Renderer& r,
-                const Survey& s,
-                const Texture* atlas,
-                auto& close,
-                MeshPtr& trunks,
-                MeshPtr& canopy,
-                MeshPtr& far_trunks,
-                MeshPtr& far_canopy) {
-      const auto& lib = botanical_models ();
-      DrawList wood, leaves;
-      bark (wood, surface_detail (r));
-      leaves.set_texture (atlas);
-      leaves.state ().cull = false;
-      wood.begin (Prim::Triangles);
-      leaves.begin (Prim::Triangles);
-      unsigned i = 0;
-      constexpr auto street_radius = 137.f * u::m;
-      constexpr auto blocks_radius = 236.f * u::m;
-      auto distance = [] (const Tree& t) {
-        return length (plan (t.foot) - plan_position (0, 0));
-      };
-      for (const auto& t : s.trees) {
-        if (t.local || t.evergreen ()) {
-          DrawList part;
-          part.set_texture (atlas);
-          part.state ().cull = false;
-          part.begin (Prim::Triangles);
-          garden_tree (lib, t, i++, wood, part);
-          part.end ();
-          add_canopy (r, close, t, part);
-        } else if (distance (t) < street_radius)
-          garden_tree (lib, t, i++, wood, leaves);
-      }
-      leaves.end ();
-      leaves.set_texture (nullptr);
-      leaves.begin (Prim::Triangles);
-      for (const auto& t : s.trees) {
-        const auto dist = distance (t);
-        if (!t.local && !t.evergreen () && dist >= street_radius &&
-            dist < blocks_radius)
-          garden_tree (lib, t, i++, wood, leaves, 1);
-      }
-      wood.end ();
-      leaves.end ();
-      trunks = r.create_mesh (wood);
-      canopy = r.create_mesh (leaves);
-      wood.clear ();
-      leaves.clear ();
-      wood.begin (Prim::Triangles);
-      for (const auto& t : s.trees)
-        if (!t.local && !t.evergreen () && distance (t) >= blocks_radius)
-          far_tree (t, wood, leaves);
-      wood.end ();
-      far_trunks = r.create_mesh (wood);
-      far_canopy = r.create_mesh (leaves);
     }
 
     ShadowCascade cascade (position_t focus, meters_t radius, direction_t dir) {
@@ -402,7 +193,6 @@ namespace moppe::garden {
       line (dl, site, c, d, radius, lift);
       line (dl, site, d, a, radius, lift);
     }
-
   }
 
   DisplayColor sun_colour (hours_t time) {
@@ -494,19 +284,11 @@ namespace moppe::garden {
       m_land[0] =
         r.create_indexed_mesh (plot_land (s, m_images.back ().get ()));
       if (!s.buildings.empty () || !s.hardscape.empty ())
-        m_materials.load (r, !s.buildings.empty ());
+        m_materials.load (r, true);
       if (s.has_structures ())
         m_city[0] = r.create_indexed_mesh (fixed_structures (s, m_materials));
     }
-    m_leaf_atlas = leaf_atlas (r);
-    trees (r,
-           s,
-           m_leaf_atlas.get (),
-           m_local,
-           m_trunks,
-           m_canopy,
-           m_far_trunks,
-           m_far_canopy);
+    m_trees.load (r, s);
     const auto* detail = s.places.empty () ? nullptr : image ("places");
     if (detail && fs::exists (dir / "places-summer.mesh")) {
       auto herbs = read_mesh (dir / "places-summer.mesh");
@@ -654,65 +436,83 @@ namespace moppe::garden {
     m_routes = dl.empty () ? nullptr : r.create_mesh (dl);
   }
 
+  void Scene::build (Item& out, Renderer& r, const Survey& s) {
+    const auto& a = out.model;
+    auto collect = [&] (const DrawList& dl) {
+      return dl.empty () ? MeshPtr {} : r.create_mesh (dl);
+    };
+    DrawList fixed;
+    if (a.cover ()) {
+      DrawList herbs, flowers;
+      using game::lawn::Mix;
+      game::lawn::sow (herbs,
+                       flowers,
+                       { a.kind == Kind::clover ? Mix::clover : Mix::meadow,
+                         a.at,
+                         a.width,
+                         a.depth,
+                         a.height,
+                         a.angle },
+                       [&] (auto at) { return s.level (at); });
+      out.sown = collect (herbs);
+      out.flowers = collect (flowers);
+      return;
+    }
+    if (a.structure ()) {
+      if (a.kind != Kind::fence && !m_materials.boards)
+        m_materials.load (r, true);
+      draw_structure (fixed, s, a, m_materials);
+    } else if (auto t = a.tree (s)) {
+      out.canopy = plant_tree (r, *t, fixed);
+    } else {
+      draw_planting (fixed, s, a, surface_detail (r));
+      if (a.kind == Kind::bed && (!a.existing || a.mulch.present ())) {
+        DrawList surface;
+        draw_soil (surface, s, a);
+        Bed bed { s.on_ground (a.at, a.height), a.width, a.depth, a.angle };
+        out.soil.emplace (bed, r.create_mesh (surface));
+      }
+    }
+    fixed.batch_static_materials ();
+    out.solid = collect (fixed);
+  }
+
   void Scene::update (Renderer& r, const Survey& s, const Plan& plan) {
     m_turf.changed ();
     m_crop_month = 0;
-    DrawList fixed, herbs, flowers;
-    m_plants.clear ();
-    m_planned_beds.clear ();
     for (auto& bed : m_beds)
       bed.replaced = false;
-    unsigned id = 0;
-    for (const auto& a : plan.items) {
-      if (a.cover ()) {
-        using game::lawn::Mix;
-        game::lawn::sow (herbs,
-                         flowers,
-                         { a.kind == Kind::clover ? Mix::clover : Mix::meadow,
-                           a.at,
-                           a.width,
-                           a.depth,
-                           a.height,
-                           a.angle },
-                         [&] (auto at) { return s.level (at); });
-      } else if (a.structure ()) {
-        if (a.kind != Kind::fence && !m_materials.boards)
-          m_materials.load (r, true);
-        draw_structure (fixed, s, a, m_materials);
-      } else if (auto t = a.tree (s)) {
-        DrawList leaves;
-        leaves.set_texture (m_leaf_atlas.get ());
-        leaves.state ().cull = false;
-        leaves.begin (Prim::Triangles);
-        bark (fixed, surface_detail (r));
-        fixed.begin (Prim::Triangles);
-        garden_tree (botanical_models (), *t, id++, fixed, leaves);
-        fixed.end ();
-        fixed.set_texture (nullptr);
-        fixed.plain ();
-        leaves.end ();
-        add_canopy (r, m_plants, *t, leaves);
-      } else {
-        draw_planting (fixed, s, a, surface_detail (r));
-        if (a.kind == Kind::bed && (!a.existing || a.mulch.present ())) {
-          if (a.existing)
-            for (auto& old : m_beds)
-              if (moppe::plan (old.bed.soil) == a.at)
-                old.replaced = true;
-          DrawList surface;
-          draw_soil (surface, s, a);
-          Bed bed { s.on_ground (a.at, a.height), a.width, a.depth, a.angle };
-          m_planned_beds.push_back ({ bed, r.create_mesh (surface) });
-        }
-      }
-    }
-    auto collect = [&] (const DrawList& dl) {
-      return dl.vertices ().empty () ? MeshPtr {} : r.create_mesh (dl);
+    // Keep live handles through insertions, deletions and layout swaps.
+    // A location can carry more than one object, such as a patio and a
+    // bench. Compare the complete model before reusing a handle.
+    auto old = std::move (m_items);
+    m_items.clear ();
+    m_items.reserve (plan.items.size ());
+    using Key = std::pair<meters_t, meters_t>;
+    auto key = [] (const Proposal& p) {
+      return Key { x_of (p.at), z_of (p.at) };
     };
-    fixed.batch_static_materials ();
-    m_objects = collect (fixed);
-    m_sown = collect (herbs);
-    m_sown_flowers = collect (flowers);
+    std::multimap<Key, Item*> previous;
+    for (auto& item : old)
+      previous.emplace (key (item.model), &item);
+    for (const auto& p : plan.items) {
+      auto& item = m_items.emplace_back ();
+      item.model = p;
+      item.model.label.clear ();
+      auto [it, last] = previous.equal_range (key (p));
+      while (it != last && it->second->model != item.model)
+        ++it;
+      if (it != last) {
+        item = std::move (*it->second);
+        previous.erase (it);
+      } else {
+        build (item, r, s);
+      }
+      if (p.existing && item.soil)
+        for (auto& box : m_beds)
+          if (moppe::plan (box.bed.soil) == p.at)
+            box.replaced = true;
+    }
   }
 
   void Scene::vegetation (Renderer& r,
@@ -731,11 +531,18 @@ namespace moppe::garden {
         : unsigned (std::chrono::year_month_day (view.day).month ());
     if (month == m_crop_month)
       return;
-    DrawList plants;
-    for (const auto& item : plan.items)
-      if (item.kind == Kind::bed && item.crop != Crop::soil)
-        draw_crops (plants, site, item, crop_stage (item.crop, month));
-    m_crops = plants.empty () ? nullptr : r.create_mesh (plants);
+    for (auto& item : m_items) {
+      const auto& p = item.model;
+      if (p.kind != Kind::bed || p.crop == Crop::soil)
+        continue;
+      const auto stage = crop_stage (p.crop, month);
+      if (item.stage != stage) {
+        DrawList plants;
+        draw_crops (plants, site, p, stage);
+        item.crops = plants.empty () ? nullptr : r.create_mesh (plants);
+        item.stage = stage;
+      }
+    }
     m_crop_month = month;
   }
 
@@ -840,16 +647,16 @@ namespace moppe::garden {
           draw (tree.fruit);
       };
       if (stems) {
-        draw (m_trunks);
-        draw (m_far_trunks);
+        draw (m_trees.trunks);
+        draw (m_trees.far_trunks);
       }
       if (show_crowns)
-        for (const auto& t : m_local)
+        for (const auto& t : m_trees.local)
           if (t.tree.evergreen () || crowns)
             foliage (t);
       if (crowns) {
-        draw (m_canopy, palette.leaves ());
-        draw (m_far_canopy, palette.leaves ());
+        draw (m_trees.canopy, palette.leaves ());
+        draw (m_trees.far_canopy, palette.leaves ());
       }
       if (!casting && !hours && !routes) {
         auto dress = [&] (const Soil& box) {
@@ -860,22 +667,26 @@ namespace moppe::garden {
           if (!box.replaced || !view.visibility.proposed)
             dress (box);
         if (view.visibility.proposed)
-          for (const auto& box : m_planned_beds)
-            dress (box);
+          for (const auto& item : m_items)
+            if (item.soil)
+              dress (*item.soil);
       }
       if (view.visibility.proposed) {
-        draw (m_objects);
+        for (const auto& item : m_items)
+          draw (item.solid);
         if (!hours)
-          draw (m_crops);
-        if (!hours && !routes && !levels) {
-          draw (m_sown, palette.turf);
-          if (flowering)
-            draw (m_sown_flowers);
-        }
+          for (const auto& item : m_items)
+            draw (item.crops);
+        if (!hours && !routes && !levels)
+          for (const auto& item : m_items) {
+            draw (item.sown, palette.turf);
+            if (flowering)
+              draw (item.flowers);
+          }
         if (show_crowns)
-          for (const auto& t : m_plants)
-            if (t.tree.evergreen () || crowns)
-              foliage (t);
+          for (const auto& item : m_items)
+            if (item.canopy && (item.canopy->tree.evergreen () || crowns))
+              foliage (*item.canopy);
       }
     };
     if (today && direction_value (sky.sun)[1] > 0) {
