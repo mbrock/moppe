@@ -38,7 +38,7 @@ target_link_libraries(garden-core PUBLIC moppe-engine)
 set_target_properties(garden-core PROPERTIES UNITY_BUILD OFF)
 add_executable(moppe-garden EXCLUDE_FROM_ALL
   garden/main.cc garden/studio.cc garden/library.cc garden/welcome.cc
-  garden/outline_panel.cc
+  garden/outline_panel.cc garden/sketch.cc
   garden/garden.cc garden/commands.cc garden/controls.cc
   garden/panel.cc garden/item_panel.cc garden/water_panel.cc
   garden/sun_panel.cc garden/layout_panel.cc garden/level_panel.cc

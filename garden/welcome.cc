@@ -251,7 +251,12 @@ namespace moppe::garden {
                TextAlign::Right);
       p.label (x + 460, y + 33, "2", 12, mint, true);
       p.box (x + 22, y + 61, 450, 1, sea);
-      sketch (p, s, menu.layout, { x + 224, y + 242 }, 338, 268, true);
+      sketch (
+        p,
+        s,
+        menu.layout,
+        { (x + 55) * u::pt, (y + 108) * u::pt, 338.f * u::pt, 268.f * u::pt },
+        Sketch::Style::annotated);
       // A grid bearing of +10° puts true north ten degrees to the left.
       auto angle = radians_in (radians_t (s.convergence));
       Vec2 north (-std::sin (angle), -std::cos (angle));
@@ -292,7 +297,7 @@ namespace moppe::garden {
     auto p = paper (scale, mx, my);
     p.box (0, 0, w, h, pine);
     if (menu.editor) {
-      draw_outline (p, page, *menu.editor);
+      draw_outline (p, page, menu);
       r.draw_hud_text (m_text);
       r.draw_hud (m_ink);
       return;

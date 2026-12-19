@@ -1,126 +1,8 @@
 #include "layouts.hh"
 #include "paper.hh"
+#include "sketch.hh"
 
 namespace moppe::garden::panel {
-  int plot_grid (Paper& p, Vec2 lo, Vec2 hi, float scale) {
-    // Keep a useful grid density even on a very small courtyard.
-    int pitch = 1;
-    for (auto n : { 1, 2, 5, 10, 20 }) {
-      pitch = n;
-      if (scale * n >= 16)
-        break;
-    }
-    const auto step = pitch * scale;
-    for (float x = lo.x (); x <= hi.x (); x += step)
-      p.line ({ x, lo.z () }, { x, hi.z () }, 1, sage, .24f);
-    for (float y = lo.z (); y <= hi.z (); y += step)
-      p.line ({ lo.x (), y }, { hi.x (), y }, 1, sage, .24f);
-    return pitch;
-  }
-
-  // The library and the small comparison cards share an extent and key.
-  void sketch (Paper& p,
-               const Survey& s,
-               const Plan& plan,
-               Vec2 centre,
-               float width,
-               float height,
-               bool annotated) {
-    if (s.parcel.empty ())
-      return;
-    const auto bounds = s.parcel.bounds ();
-    const auto w = meters_value (bounds.width ());
-    const auto h = meters_value (bounds.depth ());
-    const float scale =
-      std::min (width / std::max (.1f, w), height / std::max (.1f, h));
-    auto map = [&] (plan_position_t q) {
-      const auto d = q - bounds.centre ();
-      return centre + Vec2 (scale * meters_value (x_of (d)),
-                            scale * meters_value (z_of (d)));
-    };
-    if (annotated) {
-      auto lo = map (bounds.lo), hi = map (bounds.hi);
-      plot_grid (p, lo, hi, scale);
-      p.label (centre.x (),
-               lo.z () - 18,
-               format ("%.4g m", w),
-               15,
-               cream,
-               true,
-               TextAlign::Center);
-      p.label (
-        hi.x () + 12, centre.z () + 5, format ("%.4g m", h), 15, cream, true);
-    }
-    for (auto edge : s.parcel.outline ())
-      p.line (map (edge.a),
-              map (edge.b),
-              annotated ? 2.8f : 1.4f,
-              annotated ? mint : sage);
-    for (const auto& house : s.buildings) {
-      auto end = [&] (int sign) {
-        return map (moppe::plan (
-          house.frame.world (displacement (house.width * sign / 2, {}, {}))));
-      };
-      bool inside = true;
-      for (int i : { -1, 1 })
-        for (int j : { -1, 1 }) {
-          auto q = map (moppe::plan (house.frame.world (
-            displacement (i * house.width / 2, {}, j * house.depth / 2))));
-          inside &= std::abs (q.x () - centre.x ()) <= width * .51f &&
-                    std::abs (q.z () - centre.z ()) <= height * .51f;
-        }
-      if (inside) {
-        p.line (end (-1), end (1), meters_value (house.depth) * scale, sage);
-        p.line (end (-1), end (1), 1.2f, pine, .48f);
-      }
-    }
-    for (auto& tree : s.trees)
-      if (tree.local && s.parcel.contains (moppe::plan (tree.foot))) {
-        auto q = map (moppe::plan (tree.foot));
-        float r =
-          annotated
-            ? std::clamp (scale * meters_value (tree.east_radius), 3.f, 18.f)
-            : 2.4f;
-        p.dot (q.x (), q.z (), r, sea);
-        if (annotated)
-          p.dot (q.x (), q.z (), 2.4f, mint);
-      }
-    auto gate = map (s.parcel.gate ());
-    p.dot (gate.x (), gate.z (), annotated ? 6.f : 2.5f, sun);
-    if (annotated) {
-      auto start = map (s.spawn ());
-      p.dot (start.x (), start.z (), 3, cream);
-    }
-    auto display = [&] (const Proposal& a, bool fixed) {
-      auto colour = fixed                    ? sage
-                    : a.kind == Kind::bed    ? sun
-                    : a.kind == Kind::meadow ? danger
-                    : a.kind == Kind::barrel ? water_blue
-                    : a.roofed ()            ? cream
-                                             : mint;
-      auto q = map (a.at);
-      if (a.woody ()) {
-        p.dot (q.x (), q.z (), 3, colour);
-      } else {
-        bool across = a.width >= a.depth;
-        auto end = [&] (float d) {
-          return map (a.point (across ? d : 0, across ? 0 : d));
-        };
-        float depth = scale * meters_value (across ? a.depth : a.width);
-        p.line (end (-.5f), end (.5f), std::max (depth, 3.f), colour);
-        if (a.roofed () && a.rise > meters_t {})
-          p.line (
-            map (a.point (-.5f, 0)), map (a.point (.5f, 0)), 1.2f, pine, .48f);
-        else
-          p.dot (q.x (), q.z (), 2, colour);
-      }
-    };
-    for (const auto& a : s.hardscape)
-      display (a, true);
-    for (const auto& a : plan.items)
-      display (a, false);
-  }
-
   namespace {
     void title_lines (Paper& p,
                       float x,
@@ -197,7 +79,13 @@ namespace moppe::garden::panel {
                false,
                TextAlign::Right);
       p.box (x + 187, y + 14, 77, 119, pine, 8);
-      sketch (p, s, plan, { x + 225.5f, y + 73.5f }, 61, 102);
+      sketch (p,
+              s,
+              plan,
+              { (x + 195) * u::pt,
+                (y + 22.5f) * u::pt,
+                61.f * u::pt,
+                102.f * u::pt });
       if (!active)
         p.box (x + 12, y + 98, 149, 34, sea, 8);
       p.button (x + 14,

@@ -6,6 +6,7 @@
 
 #include <moppe/file_output.hh>
 
+#include <algorithm>
 #include <format>
 #include <map>
 #include <sstream>
@@ -139,6 +140,24 @@ namespace moppe::garden {
     return form;
   }
 
+  plan_position_t LocalProject::start_on (const Property& property) const {
+    // A user-specified start is meaningful across survey revisions.
+    // Keep it while the entrance stays put and there is room to stand.
+    const auto origin = site.parcel.bounds ().lo;
+    auto local = [origin] (plan_position_t p) {
+      return plan_position (0, 0) + (p - origin);
+    };
+    const auto& parcel = property.parcel;
+    const auto start = local (site.spawn ());
+    if (length (local (site.parcel.gate ()) - parcel.gate ()) < .0001f * u::m &&
+        parcel.contains (start) &&
+        std::ranges::none_of (parcel.boundary (), [&] (const Segment& edge) {
+          return edge.touches (start, .4f * u::m);
+        }))
+      return start;
+    return property.start;
+  }
+
   std::string PlotForm::describe (std::string_view id,
                                   const LocalProject* source) const {
     const auto before = source ? source->form () : PlotForm {};
@@ -178,7 +197,8 @@ namespace moppe::garden {
                         depth != before.depth || shape != before.shape ||
                         gate != before.gate;
     if (resize || boundary) {
-      auto [parcel, start] = outline ().property (perimeter ());
+      const auto property = outline ().property (perimeter ());
+      const auto& parcel = property.parcel;
       const auto origin =
         source ? source->site.parcel.bounds ().lo : plan_position (0, 0);
       auto world = [&] (plan_position_t v) {
@@ -190,12 +210,10 @@ namespace moppe::garden {
       auto at = world (parcel.gate ());
       if (!source || length (at - source->site.parcel.gate ()) > .0001f * u::m)
         change["gate"] = "gate " + coordinates (at) + "\n";
-      // Keep a surveyed starting point when the gate stays put and
-      // the revised parcel still contains it.
-      if (!source || change.contains ("gate") ||
-          !parcel.contains (plan_position (0, 0) +
-                            (source->site.rear - origin)))
-        change["start"] = "start " + coordinates (world (start)) + "\n";
+      auto start =
+        world (source ? source->start_on (property) : property.start);
+      if (!source || length (start - source->site.spawn ()) > .0001f * u::m)
+        change["start"] = "start " + coordinates (start) + "\n";
     }
     return replace_rows (source ? source->plot : "MOPPE_PLOT 1\n",
                          std::move (change));

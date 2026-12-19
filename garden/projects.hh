@@ -27,6 +27,7 @@ namespace moppe::garden {
 
     static LocalProject read (const fs::path& site);
     PlotForm form () const;
+    plan_position_t start_on (const Property&) const;
     Survey preview (const PlotForm&) const;
     Survey revise (const PlotForm&) const;
     Survey duplicate (const fs::path& root,

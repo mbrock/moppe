@@ -1,3 +1,4 @@
+#include "library.hh"
 #include "welcome.hh"
 
 namespace moppe::garden::panel {
@@ -115,13 +116,19 @@ namespace moppe::garden::panel {
       }
     }
 
-    void board (Paper& p, const OutlineEditor& e, WelcomePage page) {
+    void board (Paper& p, const Library& menu, WelcomePage page) {
+      const auto& e = *menu.editor;
       const auto& drawing = e.drawing;
       DrawingBoard map (page, drawing);
       auto x = page.x, y = page.y;
       p.box (x, y + 107, 704, 455, tint, 16);
-      auto far = map.screen (plan_position (drawing.width, drawing.depth));
-      int pitch = plot_grid (p, map.origin, far, map.zoom);
+      int pitch = map.drawing.grid (p);
+      if (menu.revising) {
+        const auto& s = menu.source->site;
+        auto existing = map.drawing;
+        existing.view.center += s.parcel.bounds ().lo - plan_position (0, 0);
+        existing.features (p, s, menu.layout, Sketch::Style::guide);
+      }
       p.label (x + 18, y + 132, format ("%d m grid", pitch), 14, sage, true);
       const auto at = map.plot (p.mx, p.my);
       auto hover = e.dragging () ? std::nullopt : e.pick (at, map.radius ());
@@ -183,7 +190,9 @@ namespace moppe::garden::panel {
           p.dot (q.x (), q.z (), 6, cream);
       }
       if (e.preview) {
-        const auto start = map.screen (e.preview->start);
+        const auto start =
+          map.screen (menu.revising ? menu.source->start_on (*e.preview)
+                                    : e.preview->start);
         p.line (gate, start, 1.8f, cream);
         p.dot (start.x (), start.z (), 4, cream);
       }
@@ -193,15 +202,23 @@ namespace moppe::garden::panel {
     }
   }
 
-  void draw_outline (Paper& p, WelcomePage page, const OutlineEditor& e) {
+  void draw_outline (Paper& p, WelcomePage page, const Library& menu) {
+    const auto& e = *menu.editor;
     auto x = page.x, y = page.y;
-    p.label (x, y + 30, "NEW GARDEN", 17, mint, true, TextAlign::Left, .16f);
+    p.label (x,
+             y + 30,
+             menu.revising ? "EDIT PLOT" : "NEW GARDEN",
+             17,
+             mint,
+             true,
+             TextAlign::Left,
+             .16f);
     p.label (x, y + 81, "Draw boundary", 41, cream, true);
     p.label (x + 550, y + 67, "Start from", 15, sage, true);
     control (p, x + 644, y + 42, 124, "Rectangle", C::rectangle);
     control (p, x + 779, y + 42, 119, "L shape", C::notch);
     control (p, x + 909, y + 42, 131, "Cut corner", C::bevel);
-    board (p, e, page);
+    board (p, menu, page);
     inspector (p, e, x + 741, y + 107);
     p.box (x, y + 579, 1040, 1, sea);
     if (!e.error.empty ())

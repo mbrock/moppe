@@ -2,6 +2,7 @@
 
 #include "outline_editor.hh"
 #include "paper.hh"
+#include "sketch.hh"
 
 namespace moppe::garden::panel {
   struct WelcomePage {
@@ -14,26 +15,24 @@ namespace moppe::garden::panel {
 
   struct DrawingBoard {
     WelcomePage page;
-    float zoom;
-    Vec2 origin;
+    Sketch drawing;
 
     DrawingBoard (WelcomePage frame, const PlotOutline& p)
-        : page (frame), zoom (std::min (602.f / meters_value (p.width),
-                                        366.f / meters_value (p.depth))),
-          origin (frame.x + 352 - zoom * meters_value (p.width) / 2,
-                  frame.y + 335 - zoom * meters_value (p.depth) / 2) {}
+        : page (frame),
+          drawing ({ plan_position (0, 0), plan_position (p.width, p.depth) },
+                   { (frame.x + 51) * u::pt,
+                     (frame.y + 152) * u::pt,
+                     602.f * u::pt,
+                     366.f * u::pt }) {}
 
     Vec2 screen (plan_position_t p) const {
-      return origin + plan_value (p) * zoom;
+      return drawing.screen (p);
     }
     plan_position_t plot (points_t x, points_t y) const {
-      return plan_position (
-        (Vec2 (points_value (x), points_value (y)) * (1.f / page.scale) -
-         origin) *
-        (1.f / zoom));
+      return drawing.view.pick (x / page.scale, y / page.scale);
     }
     meters_t radius () const {
-      return 13.f / zoom * u::m;
+      return 13.f * u::pt / drawing.view.scale;
     }
   };
 
@@ -47,5 +46,5 @@ namespace moppe::garden::panel {
               bool replace,
               Action,
               int argument);
-  void draw_outline (Paper&, WelcomePage, const OutlineEditor&);
+  void draw_outline (Paper&, WelcomePage, const Library&);
 }

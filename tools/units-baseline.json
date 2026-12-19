@@ -50,20 +50,20 @@
       "escapes": 3954
     },
     "Garden planner": {
-      "share": 57.8,
-      "files": 91,
-      "typed": 704,
-      "raw_float": 448,
-      "raw_vector": 65,
-      "escapes": 418
+      "share": 58.8,
+      "files": 93,
+      "typed": 708,
+      "raw_float": 436,
+      "raw_vector": 60,
+      "escapes": 414
     },
     "HUD & map": {
       "share": 92.1,
-      "files": 20,
-      "typed": 1971,
-      "raw_float": 162,
+      "files": 22,
+      "typed": 1980,
+      "raw_float": 161,
       "raw_vector": 8,
-      "escapes": 644
+      "escapes": 669
     },
     "NHAL renderer": {
       "share": 67.0,
@@ -130,9 +130,9 @@
       "escapes": 843
     },
     "Tests": {
-      "share": 67.9,
+      "share": 68.0,
       "files": 168,
-      "typed": 2512,
+      "typed": 2513,
       "raw_float": 924,
       "raw_vector": 261,
       "escapes": 2508
