@@ -251,6 +251,10 @@ Only true storage and API boundaries, with typed values at their edges
 - Raster lanes behind a typed bundle or domain; wire and file formats
   (companion snapshot, world cache bytes), converted where read.
 
+The garden planner is counted as a separate area, including its on-screen
+panels, print output and parcel model. Its tests count alongside the game
+tests. The same ratchet covers both applications.
+
 Everything else, including HUD inputs (convert to text at the
 formatter) and dimensionless weights, is a gap.
 
