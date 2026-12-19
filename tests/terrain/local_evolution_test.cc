@@ -157,6 +157,9 @@ MOPPE_TEST (gpu_lake_overflow_fills_wet_neighbors_up_to_the_spill) {
   h[3 * 7 + 4] = surface_elevation_point (60 * u::m);
   h[2 * 7 + 2] = surface_elevation_point (52 * u::m);
   h[2 * 7 + 3] = surface_elevation_point (59.75f * u::m);
+  map::SurfaceGeometry limited (d);
+  auto& bed = spatial::get<surface_elevation> (limited);
+  std::ranges::copy (h, bed.begin ());
   std::vector<meters_per_julian_year_t> uplift (d.size ());
   StreamPowerEvolution p;
   p.duration = p.time_step;
@@ -165,6 +168,44 @@ MOPPE_TEST (gpu_lake_overflow_fills_wet_neighbors_up_to_the_spill) {
   MOPPE_CHECK (h[2 * 7 + 2] == surface_elevation_point (52.5f * u::m));
   MOPPE_CHECK (h[2 * 7 + 3] == surface_elevation_point (60 * u::m));
   MOPPE_CHECK (cover[2 * 7 + 3] == 0.25f * sediment_thickness[u::m]);
+  MOPPE_CHECK (abs (budget.balance_error) < 0.01 * u::m * u::m * u::m);
+
+  // Weight 1.25 / 5 cuts a fifth of the drop. The outlet falls from
+  // 60 to 58 m above a 50 m sea, so the inlet supplies 4.375 / 5 m.
+  // After the pit takes 0.5 m, both sides should fill halfway.
+  p.area_exponent = 0.f * stream_power_exponent[one];
+  p.reference_incision_rate = 1.25f * u::m / p.time_step;
+  bed[3 * 7 + 2] = surface_elevation_point (62.375f * u::m);
+  evolve_local (limited, uplift, p, EvolutionBackend::Gpu);
+  MOPPE_CHECK_NEAR (surface_elevation_value (bed[3 * 7 + 2]), 61.5f, 1e-5f);
+  MOPPE_CHECK_NEAR (surface_elevation_value (bed[2 * 7 + 2]), 52.25f, 1e-5f);
+  MOPPE_CHECK_NEAR (surface_elevation_value (bed[2 * 7 + 3]), 59.875f, 1e-5f);
+}
+
+MOPPE_TEST (gpu_excess_load_builds_low_banks_only_to_the_channel_bed) {
+  if (!gpu_evolution_available ())
+    return;
+  TerrainDomain d (7, 7, 5 * u::m, 5 * u::m);
+  map::SurfaceGeometry surface (d);
+  auto& h = spatial::get<surface_elevation> (surface);
+  std::ranges::fill (h, surface_elevation_point (0 * u::m));
+  // A two-cell headwater feeds a nearly level mouth. A single-cell
+  // bank is below channel initiation and has no sediment of its own.
+  for (int center : { 16, 24, 31, 32 })
+    for (int z = -1; z <= 1; ++z)
+      for (int x = -1; x <= 1; ++x)
+        h[center + z * 7 + x] = surface_elevation_point (110 * u::m);
+  h[24] = surface_elevation_point (100 * u::m);
+  h[31] = surface_elevation_point (50.0625f * u::m);
+  h[32] = surface_elevation_point (50.25f * u::m);
+  h[37] = surface_elevation_point (0 * u::m);
+  std::vector<meters_per_julian_year_t> uplift (d.size ());
+  StreamPowerEvolution p;
+  p.duration = p.time_step;
+  p.channel_initiation_area = 50.f * u::m2;
+  const auto budget = evolve_local (surface, uplift, p, EvolutionBackend::Gpu);
+  MOPPE_CHECK_NEAR (surface_elevation_value (h[31]), 50.5625f, 1e-5f);
+  MOPPE_CHECK_NEAR (surface_elevation_value (h[32]), 50.5625f, 1e-5f);
   MOPPE_CHECK (abs (budget.balance_error) < 0.01 * u::m * u::m * u::m);
 }
 
@@ -236,8 +277,8 @@ MOPPE_TEST (gpu_evolution_is_bit_deterministic) {
   // These Vulkan devices also differed on v2. Pin whole pairs so a
   // change in only one solver cannot switch to the other baseline.
   using Hashes = std::array<std::uint64_t, 2>;
-  constexpr Hashes lavapipe { 0x63f77948de7a0513ULL, 0x32533cb7c9ae1099ULL };
-  constexpr Hashes radeon { 0x437e2a5a87a7508bULL, 0xf984a8668d5e7268ULL };
+  constexpr Hashes lavapipe { 0x1114d0c166b7838fULL, 0xdb37957576a090f4ULL };
+  constexpr Hashes radeon { 0x1b84b4c8183282a6ULL, 0x3aecb89da0709fb2ULL };
   const std::uint64_t a =
     run_hash (129, TerrainGenerationProfile::Fast, EvolutionBackend::Gpu);
   const std::uint64_t b =

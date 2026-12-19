@@ -1050,7 +1050,7 @@
 ;;; -- 19. incise & 20. transport -------------------------------------------
 
 ;;; flow[i] = vec4(solved, spill, load.x, load.y) written by incise.
-;;; Transport replaces x with outgoing load and z with unused lake storage.
+;;; Transport writes outgoing load, spill, spare storage and a wet flag.
 (define-shader orogeny-incise-compute
     (:stage :compute :workgroup-size (128 1 1) :math-mode :precise
      :inputs ((gid :uvec3 :built-in :global-invocation-id))
@@ -1095,7 +1095,7 @@
               (if (= i j)
                   (set-buffer-element
                    flow i
-                   (vec4 (representation hi)
+                   (vec4 (representation (max hi sea))
                          (representation (max hi sea))
                          0.0 0.0))
                   (let* ((fj (buffer-element flow j))
@@ -1167,7 +1167,12 @@
                                          :unit :metre :character :difference))
                          (drop (max zero-dh (- raised solved-j)))
                          (cut (* drop (/ w (+ 1.0 w))))
-                         (solved-i (- raised cut))
+                         ;; Route across water at the outlet's evolving level.
+                         ;; Freezing the old spill for a full geological step
+                         ;; would block incision upstream of even tiny pits.
+                         (solved-i (if (and (> spill-i hi) (> solved-j hi))
+                                       (min spill-i solved-j)
+                                       (- raised cut)))
                          (cap (/ (* (* (* (* concentration dt) ai) share) drop)
                                  run)))
                     (set-buffer-element
@@ -1183,28 +1188,48 @@
 (define-shader-program orogeny-incise
   :compute orogeny-incise-compute)
 
-;;; The upstream-first walk has finished each donor, and only this receiver
-;;; can spend its spare capacity. Keep the fan inside one spill surface.
-(define-shader-abstraction settle-lake-overflow
-    (first spill outgoing topo flow h material)
-  `(let-vars ((donor ,first))
-     (while (and (/= donor (u-none)) (> ,outgoing zero-sed))
-       (let* ((f (buffer-element ,flow donor))
-              (spare (assume-quantity (swizzle f :z)
-                                      :quantity :sediment-depth :unit :metre)))
-         (when (and (> spare zero-sed)
-                    (= (swizzle f :y) (representation ,spill)))
-           (let* ((settled (min spare ,outgoing))
-                  (dh (assume-quantity (representation settled)
-                                       :quantity :surface-elevation :unit :metre
-                                       :character :difference))
-                  (m-donor (buffer-element ,material donor)))
-             (set-buffer-element ,h donor (+ (buffer-element ,h donor) dh))
-             (set-buffer-element ,material donor
-               (+ m-donor (vec4 (representation settled) 0.0
-                                (representation settled) 0.0)))
-             (set-var ,outgoing (- ,outgoing settled))))
-         (set-var donor (swizzle (buffer-element ,topo donor) :w))))))
+;;; Only the downstream receiver can spend a finished donor's spare room.
+;;; Stay in the same lake, or on dry banks below the new channel bed.
+(define-shader-function bank-room (f bed wet spill level)
+  (let* ((spare (swizzle f :z))
+         (underwater (> (swizzle f :w) 0.0)))
+    (assume-quantity
+     (if wet
+         (if (and underwater (= (swizzle f :y) (representation spill)))
+             spare 0.0)
+         (if underwater 0.0 (min spare (max 0.0 (representation (- level bed))))))
+     :quantity :sediment-depth :unit :metre)))
+
+;;; Share a limited supply in proportion to room, independent of which
+;;; side comes first in the neighbor list. Leave carrying capacity in transit.
+(define-shader-abstraction settle-overflow
+    (first wet spill level excess topo flow h material)
+  `(let-vars ((donor ,first) (total zero-sed))
+     (while (/= donor (u-none))
+       (set-var total (+ total (bank-room (buffer-element ,flow donor)
+                                         (buffer-element ,h donor)
+                                         ,wet ,spill ,level)))
+       (set-var donor (swizzle (buffer-element ,topo donor) :w)))
+     (when (> total zero-sed)
+       (let* ((share (min (quantity 1.0 :unit :one)
+                          (interpret (/ ,excess total) :unit :one))))
+         (set-var donor ,first)
+         (while (and (/= donor (u-none)) (> ,excess zero-sed))
+           (let* ((bed (buffer-element ,h donor))
+                  (room-d (bank-room (buffer-element ,flow donor) bed
+                                     ,wet ,spill ,level))
+                  (settled (min ,excess (* room-d share))))
+             (when (> settled zero-sed)
+               (let* ((dh (assume-quantity (representation settled)
+                                           :quantity :surface-elevation
+                                           :unit :metre :character :difference))
+                      (m-donor (buffer-element ,material donor)))
+                 (set-buffer-element ,h donor (+ bed dh))
+                 (set-buffer-element ,material donor
+                   (+ m-donor (vec4 (representation settled) 0.0
+                                    (representation settled) 0.0)))
+                 (set-var ,excess (- ,excess settled))))
+             (set-var donor (swizzle (buffer-element ,topo donor) :w))))))))
 
 (define-shader orogeny-transport-compute
     (:stage :compute :workgroup-size (128 1 1) :math-mode :precise
@@ -1334,7 +1359,8 @@
                            (spare (if submerged
                                       (min (- room fill)
                                            (max zero-sed remaining-depth))
-                                      zero-sed))
+                                      (if (> cut zero-sed) zero-sed
+                                          (- room fill))))
                            (cut-dh
                              (assume-quantity (representation cut)
                                               :quantity :surface-elevation
@@ -1344,8 +1370,9 @@
                              (assume-quantity (representation fill)
                                               :quantity :surface-elevation
                                               :unit :metre
-                                              :character :difference)))
-                      (set-buffer-element h i (+ hi (+ (- rise cut-dh) fill-dh)))
+                                              :character :difference))
+                           (level (+ hi (+ (- rise cut-dh) fill-dh))))
+                      (set-buffer-element h i level)
                       (set-buffer-element
                        material i
                        (vec4 (+ (max 0.0 (- (swizzle m :x) (representation cut)))
@@ -1354,15 +1381,17 @@
                              (+ (swizzle m :z) (representation fill))
                              (+ (swizzle m :w) (representation rise))))
                       (let-vars ((outgoing (- (+ incoming cut) fill)))
-                        (when (and submerged (> outgoing zero-sed))
-                          (settle-lake-overflow fi spill-i outgoing topo flow
-                                                h material))
+                        (when (> outgoing capacity)
+                          (let-vars ((excess (- outgoing capacity)))
+                            (settle-overflow fi submerged spill-i level excess
+                                             topo flow h material)
+                            (set-var outgoing (+ capacity excess))))
                         (set-buffer-element
                          flow i
                          (vec4 (representation outgoing)
                                (representation spill-i)
                                (representation spare)
-                               (swizzle fl :w)))))))
+                               (if submerged 1.0 0.0)))))))
               (when (= i chain-end)
                 (break))
               (set-var i pi))))))))

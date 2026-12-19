@@ -132,12 +132,16 @@ geological steps. Each step performs the following operations.
 3. Bin channels by the integer base-two logarithm of their catchment area.
    At most one donor can have the same order as its receiver. Each order
    consists of disjoint chains. The implicit incision and spill-level solve
-   walks them downstream-first. The sediment solve walks them upstream-first.
-   Capacity limits detachment, cover is entrained first, and submerged beds
-   store sediment up to the spill level and deposition-rate limit. In GPU
-   v3, excess can also settle in directly upstream cells under the same
-   lake surface. Each has only one receiver, so only that receiver can
-   spend its remaining capacity. The outlet exports the residual load.
+   walks them downstream-first. GPU v4 uses sea level at ocean outlets
+   and follows the lowering outlet across a lake while water remains
+   above the bed. Transport walks upstream-first. Capacity limits
+   detachment, cover is entrained first, and submerged beds store sediment
+   up to the spill level and deposition-rate limit. Overloaded channels
+   share excess load among their immediate donors in proportion to free
+   storage. Wet cells share only under the same lake surface. Dry banks
+   cannot build above the new bed or refill a cut in the same step.
+   Each donor has only one receiver, so only that receiver can spend its
+   remaining capacity. The outlet exports the residual load.
    Hillslope diffusion uses the full slope to set mobility, including the
    component along each face. Only the perpendicular component drives flux
    across it. The stability substep still depends on grid spacing.

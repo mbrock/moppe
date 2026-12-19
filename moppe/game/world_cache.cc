@@ -1179,7 +1179,9 @@ namespace moppe::game {
          { ".nosculpt", ".nochannels", ".noglacial" })
       if (name.ends_with (flag))
         name.remove_suffix (flag.size ());
-    if (!name.ends_with (".world") && !name.ends_with (".world.gpu-v3") &&
+    if (!name.ends_with (".world") && !name.ends_with (".world.gpu-v4") &&
+        !name.ends_with (".world.gpu-multigrid-v4") &&
+        !name.ends_with (".world.gpu-v3") &&
         !name.ends_with (".world.gpu-multigrid-v3") &&
         !name.ends_with (".world.gpu-v2") &&
         !name.ends_with (".world.metal-v2") &&

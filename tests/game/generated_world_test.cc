@@ -402,6 +402,7 @@ MOPPE_TEST (world_cache_cleanup_retires_only_old_default_worlds) {
   const auto root = fs::temp_directory_path () / "moppe-prune-test";
   MOPPE_CHECK (fs::create_directory (root));
   const std::vector<std::string> keep { current,
+                                        current + ".gpu-v4",
                                         current + ".gpu-v3",
                                         current + ".gpu-v2",
                                         newer,
@@ -415,6 +416,8 @@ MOPPE_TEST (world_cache_cleanup_retires_only_old_default_worlds) {
   for (const auto& name : keep)
     make_world (name);
   make_world (old);
+  make_world (old + ".gpu-v4");
+  make_world (old + ".gpu-multigrid-v4");
   make_world (old + ".gpu-v3");
   make_world (old + ".gpu-multigrid-v3");
   make_world (old + ".gpu-v2");
@@ -429,6 +432,8 @@ MOPPE_TEST (world_cache_cleanup_retires_only_old_default_worlds) {
   for (const auto& name : keep)
     MOPPE_CHECK (fs::exists (root / name / "topology.bin"));
   MOPPE_CHECK (!fs::exists (root / old));
+  MOPPE_CHECK (!fs::exists (root / (old + ".gpu-v4")));
+  MOPPE_CHECK (!fs::exists (root / (old + ".gpu-multigrid-v4")));
   MOPPE_CHECK (!fs::exists (root / (old + ".gpu-v3")));
   MOPPE_CHECK (!fs::exists (root / (old + ".gpu-multigrid-v3")));
   MOPPE_CHECK (!fs::exists (root / (old + ".gpu-v2")));

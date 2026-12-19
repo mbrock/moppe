@@ -111,7 +111,7 @@ while the CPU uses fractional D-infinity flow, so GPU and CPU produce
 different landscapes (cross-platform sessions still share CPU-baked land).
 
 The portable GPU solver (`moppe/terrain/shaders/orogeny.lisp`, driven by
-`moppe/terrain/gpu_evolution.cc` over NHAL compute, cache suffix `.gpu-v3`)
+`moppe/terrain/gpu_evolution.cc` over NHAL compute, cache suffix `.gpu-v4`)
 compiles all 32 kernels with `:math-mode :precise`:
 - **Metal 4**: `#pragma clang fp contract(off)` with `MTLMathModeSafe` and
   `MTLMathFloatingPointFunctionsPrecise` (no fast-math, FMA contraction, or
@@ -123,8 +123,8 @@ compiles all 32 kernels with `:math-mode :precise`:
 `mix`, and `cell-distance` with pure IEEE-754 operations while breaking all
 graph ties deterministically and compacting lists in workgroup shared memory
 without wave/subgroup intrinsics. The original port matched the handwritten
-`fastflow.metal` solver bit for bit with FP contraction disabled. GPU v3
-changes lake deposition and hillslope creep. On both v2 and v3, Chapel’s
+`fastflow.metal` solver bit for bit with FP contraction disabled. GPU v4
+changes shoreline incision and sediment distribution. From v2 to v4, Chapel’s
 RX 6600 XT and CI’s software Vulkan driver (lavapipe) each repeat exactly
 but produce different bits from one another. `NoContraction` alone does
 not guarantee identical arithmetic across devices. The local evolution
