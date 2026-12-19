@@ -8,6 +8,7 @@
 #include <moppe/game/places.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/spatial/geometry.hh>
+#include <moppe/spatial/search.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -15,7 +16,6 @@
 #include <iostream>
 #include <limits>
 #include <numbers>
-#include <queue>
 
 namespace moppe::game {
   namespace {
@@ -457,7 +457,13 @@ namespace moppe::game {
           adj[edges[ei].u].push_back (ei);
           adj[edges[ei].v].push_back (ei);
         }
-        std::vector<Step> best_cycle;
+        // Each candidate omits just one edge. Reuse the return search and
+        // the route scratch space for all candidates.
+        const auto infinity = std::numeric_limits<float>::infinity () * u::m;
+        std::vector<meters_t> dist (nn);
+        std::vector<std::size_t> prev_edge (nn), prev_node (nn);
+        spatial::MinHeap<std::pair<meters_t, std::size_t>> open;
+        std::vector<Step> best_cycle, cyc;
         meters_t best_score = -1.0f * u::m;
         for (std::size_t skip = 0; skip < edges.size (); ++skip) {
           const PavedEdge& se = edges[skip];
@@ -470,17 +476,13 @@ namespace moppe::game {
             }
             continue;
           }
-          std::vector<meters_t> dist (
-            nn, std::numeric_limits<float>::infinity () * u::m);
-          std::vector<std::size_t> prev_edge (nn, edges.size ());
-          std::vector<std::size_t> prev_node (nn, nn);
-          using Visit = std::pair<meters_t, std::size_t>;
-          std::priority_queue<Visit, std::vector<Visit>, std::greater<>> open;
+          std::ranges::fill (dist, infinity);
+          std::ranges::fill (prev_node, nn);
+          open.clear ();
           dist[se.v] = meters_t::zero ();
-          open.emplace (dist[se.v], se.v);
+          open.push ({ dist[se.v], se.v });
           while (!open.empty ()) {
-            const auto [cost, cur] = open.top ();
-            open.pop ();
+            const auto [cost, cur] = open.pop ();
             if (cost > dist[cur])
               continue;
             if (cur == se.u)
@@ -495,13 +497,14 @@ namespace moppe::game {
                 dist[nxt] = dist[cur] + w;
                 prev_edge[nxt] = ei;
                 prev_node[nxt] = cur;
-                open.emplace (dist[nxt], nxt);
+                open.push ({ dist[nxt], nxt });
               }
             }
           }
           if (prev_node[se.u] == nn)
             continue;
-          std::vector<Step> cyc { { skip, false } };
+          cyc.clear ();
+          cyc.push_back ({ skip, false });
           meters_t total = se.len;
           meters_t hw_len = se.highway ? se.len : meters_t::zero ();
           for (std::size_t cur = se.u; cur != se.v; cur = prev_node[cur]) {
@@ -519,7 +522,7 @@ namespace moppe::game {
           if (score > best_score) {
             best_score = score;
             std::reverse (cyc.begin () + 1, cyc.end ());
-            best_cycle = std::move (cyc);
+            best_cycle.swap (cyc);
           }
         }
         if (best_cycle.empty ()) {

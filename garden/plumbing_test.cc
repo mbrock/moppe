@@ -11,6 +11,10 @@
 
 #include <fstream>
 
+#ifdef MOPPE_PROFILE_ALLOCATIONS
+#include <nxtrt/alloc_trace.hpp>
+#endif
+
 namespace moppe::garden {
   namespace {
     using u::m;
@@ -29,6 +33,11 @@ namespace moppe::garden {
       Access paths;
       paths.layout (site, layout);
       MOPPE_CHECK (paths.measure_taps (site, w));
+#ifdef MOPPE_PROFILE_ALLOCATIONS
+      const auto before = nxtrt::alloc_trace::snapshot ();
+      MOPPE_CHECK (paths.measure_taps (site, w));
+      MOPPE_CHECK (nxtrt::alloc_trace::snapshot ().calls == before.calls);
+#endif
       auto right = paths.to (bed.at, &bed);
       auto left = paths.to (second.at, &second);
       MOPPE_CHECK (right && right->tap == 1 && right->edge);

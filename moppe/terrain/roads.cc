@@ -4,6 +4,7 @@
 #include <moppe/environment.hh>
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
+#include <moppe/spatial/search.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -565,56 +566,7 @@ namespace moppe::terrain {
       std::vector<std::uint32_t> from;
     };
 
-    // The open list of a search: the cheapest node reached first, in a 4-ary
-    // min-heap whose total order on (cost, node) matches std::priority_queue.
-    using Entry = std::pair<meters_t, std::uint32_t>;
-    struct MinHeap {
-      std::vector<Entry> data;
-
-      void reserve (std::size_t n) {
-        data.reserve (n);
-      }
-      bool empty () const {
-        return data.empty ();
-      }
-      void push (Entry item) {
-        std::size_t i = data.size ();
-        data.push_back (item);
-        while (i > 0) {
-          const std::size_t parent = (i - 1) >> 2;
-          if (!(item < data[parent]))
-            break;
-          data[i] = data[parent];
-          i = parent;
-        }
-        data[i] = item;
-      }
-      Entry pop () {
-        const Entry top = data[0];
-        const Entry last = data.back ();
-        data.pop_back ();
-        const std::size_t n = data.size ();
-        if (n > 0) {
-          std::size_t i = 0;
-          for (;;) {
-            const std::size_t first = (i << 2) + 1;
-            if (first >= n)
-              break;
-            std::size_t best = first;
-            const std::size_t end = std::min (first + 4, n);
-            for (std::size_t c = first + 1; c < end; ++c)
-              if (data[c] < data[best])
-                best = c;
-            if (!(data[best] < last))
-              break;
-            data[i] = data[best];
-            i = best;
-          }
-          data[i] = last;
-        }
-        return top;
-      }
-    };
+    using MinHeap = spatial::MinHeap<std::pair<meters_t, std::uint32_t>>;
 
     std::array<meters_t, steps.size ()> step_runs (const Lattice& lattice) {
       std::array<meters_t, steps.size ()> runs {};
@@ -685,7 +637,7 @@ namespace moppe::terrain {
         for (const std::uint32_t node : touched)
           result.cost[node] = unreachable;
         touched.clear ();
-        open.data.clear ();
+        open.clear ();
       }
     };
 
@@ -1066,66 +1018,17 @@ namespace moppe::terrain {
 
       std::vector<meters_t> cost (2 * size, unreachable);
       std::vector<std::uint32_t> from (2 * size);
-      struct AStarEntry {
-        meters_t f;
-        meters_t g;
-        std::uint32_t node;
-        bool operator< (const AStarEntry& other) const {
-          if (f != other.f)
-            return f < other.f;
-          if (g != other.g)
-            return g < other.g;
-          return node < other.node;
-        }
-      };
-      std::vector<AStarEntry> open;
+      spatial::MinHeap<spatial::Estimate<meters_t, std::uint32_t>> open;
       open.reserve (std::min<std::size_t> (size, 65536));
-      const auto push = [&] (AStarEntry item) {
-        std::size_t i = open.size ();
-        open.push_back (item);
-        while (i > 0) {
-          const std::size_t parent = (i - 1) >> 2;
-          if (!(item < open[parent]))
-            break;
-          open[i] = open[parent];
-          i = parent;
-        }
-        open[i] = item;
-      };
-      const auto pop = [&] () -> AStarEntry {
-        const AStarEntry top = open[0];
-        const AStarEntry last = open.back ();
-        open.pop_back ();
-        const std::size_t n = open.size ();
-        if (n > 0) {
-          std::size_t i = 0;
-          for (;;) {
-            const std::size_t first = (i << 2) + 1;
-            if (first >= n)
-              break;
-            std::size_t best = first;
-            const std::size_t end = std::min (first + 4, n);
-            for (std::size_t c = first + 1; c < end; ++c)
-              if (open[c] < open[best])
-                best = c;
-            if (!(open[best] < last))
-              break;
-            open[i] = open[best];
-            i = best;
-          }
-          open[i] = last;
-        }
-        return top;
-      };
 
       const std::size_t target = source + size;
       cost[source] = 0.0f * u::m;
       from[source] = static_cast<std::uint32_t> (source);
-      push ({ heuristic (sx, sy, 0),
-              0.0f * u::m,
-              static_cast<std::uint32_t> (source) });
+      open.push ({ heuristic (sx, sy, 0),
+                   0.0f * u::m,
+                   static_cast<std::uint32_t> (source) });
       while (!open.empty ()) {
-        const auto [f_cost, reached_cost, lifted] = pop ();
+        const auto [f_cost, reached_cost, lifted] = open.pop ();
         (void)f_cost;
         if (reached_cost > cost[lifted])
           continue;
@@ -1164,9 +1067,9 @@ namespace moppe::terrain {
             from[next] = lifted;
             const int ny = static_cast<int> (base_next) / w;
             const int nx = static_cast<int> (base_next) - ny * w;
-            push ({ reached + heuristic (nx, ny, next_lap),
-                    reached,
-                    static_cast<std::uint32_t> (next) });
+            open.push ({ reached + heuristic (nx, ny, next_lap),
+                         reached,
+                         static_cast<std::uint32_t> (next) });
           }
         }
       }
@@ -2713,7 +2616,7 @@ namespace moppe::terrain {
           for (const std::uint32_t node : touched)
             along_cost[node] = unreachable;
           touched.clear ();
-          open.data.clear ();
+          open.clear ();
           std::size_t remaining = 0;
           for (const DirectCandidate& candidate : direct_candidates[i]) {
             const std::size_t target = ends[candidate.j];
@@ -2859,7 +2762,7 @@ namespace moppe::terrain {
         for (const std::uint32_t node : touched)
           along.cost[node] = unreachable;
         touched.clear ();
-        open.data.clear ();
+        open.clear ();
         std::size_t remaining = 0;
         for (std::size_t j = i + 1; j < places.size (); ++j) {
           const std::size_t to = place_nodes[j];

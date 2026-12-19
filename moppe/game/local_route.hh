@@ -2,11 +2,10 @@
 #define MOPPE_GAME_LOCAL_ROUTE_HH
 
 #include <moppe/gfx/math.hh>
+#include <moppe/spatial/search.hh>
 
 #include <algorithm>
-#include <functional>
 #include <optional>
-#include <queue>
 #include <utility>
 #include <vector>
 
@@ -132,7 +131,7 @@ namespace moppe::game {
     }
 
     void cancel () {
-      m_open = {};
+      m_open.clear ();
       m_chain.clear ();
       m_path.clear ();
     }
@@ -163,7 +162,7 @@ namespace moppe::game {
       m_nodes.resize (width * width);
       constexpr int root = half * width + half;
       m_nodes[root] = { .at = start, .cost = meters_t {}, .epoch = m_epoch };
-      m_open.emplace (meters_t {}, root);
+      m_open.push ({ meters_t {}, root });
     }
 
     // nullopt while work remains. Empty on failure. As in play, the next
@@ -172,8 +171,7 @@ namespace moppe::game {
       if (!m_chain.empty ())
         return straighten (clear);
       for (int i = 0; i < 16 && !m_open.empty ();) {
-        const auto id = m_open.top ().second;
-        m_open.pop ();
+        const auto id = m_open.pop ().second;
         auto& current = m_nodes[id];
         if (current.closed)
           continue;
@@ -190,7 +188,7 @@ namespace moppe::game {
             m_chain.push_back (m_end);
           for (int j = id; j >= 0; j = m_nodes[j].parent)
             m_chain.push_back (m_nodes[j].at);
-          m_open = {};
+          m_open.clear ();
           m_path.push_back (m_chain.front ());
           m_from = 0;
           m_far = m_chain.size () - 1;
@@ -224,8 +222,8 @@ namespace moppe::game {
             next.parent = id;
             // A slight bias toward the goal avoids exploring a large fan
             // of equally plausible cells for a single trunk in a clearing.
-            m_open.emplace (
-              cost + 1.12f * length (plan (next.at) - plan (m_end)), j);
+            m_open.push (
+              { cost + 1.12f * length (plan (next.at) - plan (m_end)), j });
           }
       }
       if (m_open.empty ())
@@ -269,7 +267,7 @@ namespace moppe::game {
       bool closed = false;
     };
     using Entry = std::pair<meters_t, int>;
-    std::priority_queue<Entry, std::vector<Entry>, std::greater<>> m_open;
+    spatial::MinHeap<Entry> m_open;
     std::vector<Node> m_nodes;
     unsigned m_epoch = 0;
     int m_steps = 0;

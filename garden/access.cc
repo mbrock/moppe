@@ -3,13 +3,15 @@
 #include <moppe/game/irrigation.hh>
 #include <moppe/game/yard.hh>
 #include <moppe/mov/character.hh>
+#include <moppe/spatial/grid_steps.hh>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
-#include <queue>
 
 namespace moppe::garden {
   namespace {
+    using spatial::compass_steps;
     using u::m;
     // Allow room for the shoulders and for points between grid centres.
     constexpr auto clearance = mov::Character::radius + .074f * m;
@@ -117,6 +119,27 @@ namespace moppe::garden {
           m_steps[i].blocked = true;
       });
     });
+
+    // A gate, the pin and every tap all see the same clearances.
+    // Mark unavailable destinations from the obstacles, including two
+    // cells of padding around the plot for the longest moves.
+    for (int z = -2; z < m_nz + 2; ++z)
+      for (int x = -2; x < m_nx + 2; ++x) {
+        if (x >= 0 && z >= 0 && x < m_nx && z < m_nz) {
+          auto& step = m_steps[z * m_nx + x];
+          if (step.inside && !step.blocked)
+            continue;
+          step.ways = 0;
+        }
+        for (unsigned k = 0; k < compass_steps.size (); ++k) {
+          const auto [dx, dz] = compass_steps[k];
+          const int u = x - dx, v = z - dz;
+          if (u >= 0 && v >= 0 && u < m_nx && v < m_nz)
+            m_steps[v * m_nx + u].ways &= ~(1u << k);
+        }
+      }
+    for (auto& step : m_steps)
+      step.ways = spatial::clear_steps (step.ways);
   }
 
   int Access::nearest (plan_position_t at,
@@ -173,8 +196,7 @@ namespace moppe::garden {
     }
     m_root = -1;
     m_taps.fill (-1);
-    using Entry = std::pair<meters_t, int>;
-    std::priority_queue<Entry, std::vector<Entry>, std::greater<>> next;
+    m_open.clear ();
     for (auto& origin : starts) {
       // Only seed a coupling from its working side. A distant snap can
       // put the source behind a thin wall or outside the gardener's reach.
@@ -196,52 +218,33 @@ namespace moppe::garden {
         m_root = i;
       root.previous = i;
       root.distance = run;
-      next.emplace (run, i);
+      m_open.push ({ run, i });
     }
     if (m_root < 0)
       return false;
-    auto open = [&] (int x, int z) {
-      if (x < 0 || z < 0 || x >= m_nx || z >= m_nz)
-        return false;
-      const auto& cell = m_steps[z * m_nx + x];
-      return cell.inside && !cell.blocked;
-    };
-    // Sixteen compass directions reduce the bias towards streets on the
-    // grid axes. Every crossed cell must be free, including both sides
-    // of an exact diagonal corner.
-    while (!next.empty ()) {
-      auto [cost, i] = next.top ();
-      next.pop ();
+    std::array<int, compass_steps.size ()> delta {};
+    for (unsigned k = 0; k < delta.size (); ++k)
+      delta[k] = compass_steps[k][1] * m_nx + compass_steps[k][0];
+    while (!m_open.empty ()) {
+      const auto [cost, i] = m_open.pop ();
       const auto& here = m_steps[i];
       if (here.distance < cost)
         continue;
-      auto x = i % m_nx, z = i / m_nx;
-      for (int dz = -2; dz <= 2; ++dz)
-        for (int dx = -2; dx <= 2; ++dx) {
-          if (!(dx % 2 || dz % 2) || !open (x + dx, z + dz))
-            continue;
-          if (dx && dz) {
-            if (std::abs (dx) == 2) {
-              if (!open (x + dx / 2, z) || !open (x + dx / 2, z + dz))
-                continue;
-            } else if (std::abs (dz) == 2) {
-              if (!open (x, z + dz / 2) || !open (x + dx, z + dz / 2))
-                continue;
-            } else if (!open (x + dx, z) || !open (x, z + dz))
-              continue;
-          }
-          auto j = i + dz * m_nx + dx;
-          auto& there = m_steps[j];
-          auto length = (there.point - here.point).magnitude ();
-          if (abs (y_of (there.point) - y_of (here.point)) > length * .65f)
-            continue;
-          auto total = cost + length;
-          if (there.previous >= 0 && total >= there.distance)
-            continue;
-          there.distance = total;
-          there.previous = i;
-          next.emplace (total, j);
-        }
+      for (auto ways = here.ways; ways; ways &= ways - 1) {
+        const auto j = i + delta[std::countr_zero (ways)];
+        auto& there = m_steps[j];
+        if (there.previous >= 0 && there.distance <= cost)
+          continue;
+        const auto run = (there.point - here.point).magnitude ();
+        const auto total = cost + run;
+        if (there.previous >= 0 && total >= there.distance)
+          continue;
+        if (abs (y_of (there.point) - y_of (here.point)) > run * .65f)
+          continue;
+        there.distance = total;
+        there.previous = i;
+        m_open.push ({ total, j });
+      }
     }
     return true;
   }

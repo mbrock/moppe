@@ -4,6 +4,8 @@
 #include <moppe/environment.hh>
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
+#include <moppe/spatial/grid_steps.hh>
+#include <moppe/spatial/search.hh>
 #include <moppe/terrain/road_alignment.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -18,7 +20,6 @@
 #include <limits>
 #include <numbers>
 #include <optional>
-#include <queue>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -196,27 +197,7 @@ namespace moppe::terrain {
         }
       };
 
-      // 16-neighbor stencil (8 compass + 8 knight moves) for smooth grade
-      // holding on coarse lattices.
-      // The second half is the reverse of the first.
-      constexpr std::array<std::array<int, 2>, 16> k_steps16 { {
-        { 1, 0 },
-        { 2, 1 },
-        { 1, 1 },
-        { 1, 2 },
-        { 0, 1 },
-        { -1, 2 },
-        { -1, 1 },
-        { -2, 1 },
-        { -1, 0 },
-        { -2, -1 },
-        { -1, -1 },
-        { -1, -2 },
-        { 0, -1 },
-        { 1, -2 },
-        { 1, -1 },
-        { 2, -1 },
-      } };
+      using spatial::compass_steps;
 
       struct MacroLattice {
         enum Water : std::uint8_t { Dry = 0, Shallow = 1, Deep = 2, Sea = 3 };
@@ -296,7 +277,7 @@ namespace moppe::terrain {
             delta (y_of_node (a), y_of_node (b), height),
           };
           return static_cast<std::uint32_t> (
-            std::ranges::find (k_steps16, step) - k_steps16.begin ());
+            std::ranges::find (compass_steps, step) - compass_steps.begin ());
         }
         bool dry (std::size_t n) const {
           return water[n] == Dry && river[n] == 0.0f * scale_factor[one];
@@ -732,54 +713,8 @@ namespace moppe::terrain {
         }
       }
 
-      // 4-ary min-heap for fast A* and Dijkstra.
-      template <typename Key>
-      struct QuadHeap {
-        std::vector<Key> data;
-        bool empty () const {
-          return data.empty ();
-        }
-        void clear () {
-          data.clear ();
-        }
-        void push (Key item) {
-          std::size_t i = data.size ();
-          data.push_back (item);
-          while (i > 0) {
-            const std::size_t p = (i - 1) >> 2;
-            if (!(item < data[p]))
-              break;
-            data[i] = data[p];
-            i = p;
-          }
-          data[i] = item;
-        }
-        Key pop () {
-          const Key top = data[0];
-          const Key last = data.back ();
-          data.pop_back ();
-          const std::size_t n = data.size ();
-          if (n > 0) {
-            std::size_t i = 0;
-            for (;;) {
-              const std::size_t f = (i << 2) + 1;
-              if (f >= n)
-                break;
-              std::size_t best = f;
-              const std::size_t e = std::min (f + 4, n);
-              for (std::size_t c = f + 1; c < e; ++c)
-                if (data[c] < data[best])
-                  best = c;
-              if (!(data[best] < last))
-                break;
-              data[i] = data[best];
-              i = best;
-            }
-            data[i] = last;
-          }
-          return top;
-        }
-      };
+      using AStarQueue =
+        spatial::MinHeap<spatial::Estimate<meters_t, std::uint32_t>>;
 
       // Road step cost on the macro lattice.
       meters_t road_step_cost (const SourceGround& src,
@@ -869,13 +804,13 @@ namespace moppe::terrain {
           const auto radius = tier_spec (tier).min_turn_radius;
           std::array<meters_t, 16> runs {};
           for (std::size_t k = 0; k < runs.size (); ++k)
-            runs[k] = hypot (plan_displacement (k_steps16[k][0] * lat.sx,
-                                                k_steps16[k][1] * lat.sz));
+            runs[k] = hypot (plan_displacement (compass_steps[k][0] * lat.sx,
+                                                compass_steps[k][1] * lat.sz));
           for (std::size_t i = 0; i < runs.size (); ++i) {
             for (std::size_t j = 0; j < runs.size (); ++j) {
               const auto dot =
-                k_steps16[i][0] * lat.sx * k_steps16[j][0] * lat.sx +
-                k_steps16[i][1] * lat.sz * k_steps16[j][1] * lat.sz;
+                compass_steps[i][0] * lat.sx * compass_steps[j][0] * lat.sx +
+                compass_steps[i][1] * lat.sz * compass_steps[j][1] * lat.sz;
               const auto c = std::clamp (
                 static_cast<float> (dot / (runs[i] * runs[j])), -1.0f, 1.0f);
               const auto tangent =
@@ -912,8 +847,8 @@ namespace moppe::terrain {
             : lat (grid), price (lat.size ()), mainland (lat.size ()) {
           std::array<meters_t, 8> runs {};
           for (std::size_t k = 0; k < runs.size (); ++k)
-            runs[k] = hypot (plan_displacement (k_steps16[k][0] * lat.sx,
-                                                k_steps16[k][1] * lat.sz));
+            runs[k] = hypot (plan_displacement (compass_steps[k][0] * lat.sx,
+                                                compass_steps[k][1] * lat.sz));
           parallel_for (lat.size (), 8192, [&] (std::size_t a, std::size_t b) {
             for (std::size_t n = a; n < b; ++n)
               for (std::size_t k = 0; k < runs.size (); ++k)
@@ -932,7 +867,7 @@ namespace moppe::terrain {
             queue.push_back (i);
             for (std::size_t j = 0; j < queue.size (); ++j) {
               const auto u = queue[j];
-              for (std::size_t k = 0; k < k_steps16.size (); ++k) {
+              for (std::size_t k = 0; k < compass_steps.size (); ++k) {
                 const auto v = next (u, k);
                 if (visited[v] || !(cost (u, v, k) < k_unreachable))
                   continue;
@@ -949,8 +884,8 @@ namespace moppe::terrain {
         }
 
         std::size_t next (std::size_t n, std::size_t k) const {
-          return lat.node (lat.x_of_node (n) + k_steps16[k][0],
-                           lat.y_of_node (n) + k_steps16[k][1]);
+          return lat.node (lat.x_of_node (n) + compass_steps[k][0],
+                           lat.y_of_node (n) + compass_steps[k][1]);
         }
 
         meters_t cost (std::size_t u, std::size_t v, std::size_t k) const {
@@ -986,14 +921,14 @@ namespace moppe::terrain {
           };
           std::array<std::vector<Crossing>, 16> table;
           for (std::size_t k = 0; k < table.size (); ++k) {
-            const Point a {}, b = k_steps16[k];
+            const Point a {}, b = compass_steps[k];
             // Two steps cross strictly inside both, so their starting
             // points differ by less than twice the stencil's reach.
             for (int x = -3; x <= 3; ++x)
               for (int y = -3; y <= 3; ++y)
                 for (std::uint32_t l = 0; l < table.size (); ++l) {
                   const Point c { x, y },
-                    d { x + k_steps16[l][0], y + k_steps16[l][1] };
+                    d { x + compass_steps[l][0], y + compass_steps[l][1] };
                   if (side (a, b, c) * side (a, b, d) < 0 &&
                       side (c, d, a) * side (c, d, b) < 0)
                     table[k].push_back ({ x, y, l });
@@ -1015,7 +950,7 @@ namespace moppe::terrain {
           for (std::size_t i = 1; i < path.size (); ++i) {
             const auto u = path[i - 1];
             const auto k = lat.direction (u, path[i]);
-            if (k >= k_steps16.size () || !taken.emplace (u, k).second)
+            if (k >= compass_steps.size () || !taken.emplace (u, k).second)
               return i - 1;
             for (const auto& c : intersections ()[k]) {
               const auto n =
@@ -1074,23 +1009,11 @@ namespace moppe::terrain {
         std::vector<meters_t> g;
         std::vector<std::uint32_t> parent;
         std::vector<std::uint32_t> touched;
-        struct Entry {
-          meters_t f;
-          meters_t g;
-          std::uint32_t node;
-          bool operator< (const Entry& o) const {
-            if (f != o.f)
-              return f < o.f;
-            if (g != o.g)
-              return g < o.g;
-            return node < o.node;
-          }
-        };
-        QuadHeap<Entry> open;
+        AStarQueue open;
 
         explicit AStarScratch (std::size_t n)
             : g (n, k_unreachable), parent (n, 0) {
-          open.data.reserve (std::min<std::size_t> (n, 32768));
+          open.reserve (std::min<std::size_t> (n, 32768));
         }
 
         void reset () {
@@ -1119,7 +1042,7 @@ namespace moppe::terrain {
         std::vector<std::uint32_t> index;
         std::vector<std::size_t> cells;
         std::vector<Label> labels;
-        QuadHeap<AStarScratch::Entry> open;
+        AStarQueue open;
 
         explicit RoadDesign (const RoadSurvey& s)
             : survey (s), index (lat.size (), no_route_node) {}
@@ -1185,13 +1108,13 @@ namespace moppe::terrain {
             const auto u = cells[slot];
             const auto heading = id == root ? entry : id % 16;
             const int x = lat.x_of_node (u), y = lat.y_of_node (u);
-            for (std::uint32_t k = 0; k < k_steps16.size (); ++k) {
+            for (std::uint32_t k = 0; k < compass_steps.size (); ++k) {
               if (!blocked.empty () && (blocked[u] & (1U << k)))
                 continue;
               if (heading < 16 && (heading ^ 8) == k)
                 continue;
-              const int nx = x + k_steps16[k][0];
-              const int ny = y + k_steps16[k][1];
+              const int nx = x + compass_steps[k][0];
+              const int ny = y + compass_steps[k][1];
               const auto v = lat.node (nx, ny);
               if (index[v] == no_route_node)
                 continue;
@@ -1296,10 +1219,11 @@ namespace moppe::terrain {
             return path;
           }
           const auto x = lat.x_of_node (u), y = lat.y_of_node (u);
-          for (std::size_t k = 0; k < k_steps16.size (); ++k) {
+          for (std::size_t k = 0; k < compass_steps.size (); ++k) {
             if (!q.avoid.empty () && (q.avoid[u] & (1U << k)))
               continue;
-            const auto nx = x + k_steps16[k][0], ny = y + k_steps16[k][1];
+            const auto nx = x + compass_steps[k][0],
+                       ny = y + compass_steps[k][1];
             const auto v = lat.node (nx, ny);
             const auto next =
               v + ((winding &&
@@ -1404,7 +1328,7 @@ namespace moppe::terrain {
                             const MountainWalkerParams& params,
                             meters_t max_cost_budget) {
         const std::size_t N = grid.size ();
-        constexpr int directions = k_steps16.size ();
+        constexpr int directions = compass_steps.size ();
         constexpr std::size_t H = directions + 1;
         const int w = grid.width;
         const int h = grid.height;
@@ -1415,7 +1339,7 @@ namespace moppe::terrain {
         std::array<plan_direction_t, directions> dir_unit {};
         for (int d = 0; d < directions; ++d) {
           const plan_displacement_t step_d = plan_displacement (
-            k_steps16[d][0] * grid.sx, k_steps16[d][1] * grid.sz);
+            compass_steps[d][0] * grid.sx, compass_steps[d][1] * grid.sz);
           dir_run[d] = hypot (step_d);
           dir_unit[d] = plan_unit_direction (plan_value (step_d) /
                                              meters_value (dir_run[d]));
@@ -1434,20 +1358,8 @@ namespace moppe::terrain {
 
         std::vector<meters_t> best_g (N * H, k_unreachable);
         std::vector<std::uint32_t> parent (N * H, 0);
-        struct Entry {
-          meters_t f;
-          meters_t g;
-          std::uint32_t state;
-          bool operator< (const Entry& o) const {
-            if (f != o.f)
-              return f < o.f;
-            if (g != o.g)
-              return g < o.g;
-            return state < o.state;
-          }
-        };
-        QuadHeap<Entry> open;
-        open.data.reserve (std::min<std::size_t> (N * 2, 32768));
+        AStarQueue open;
+        open.reserve (std::min<std::size_t> (N * 2, 32768));
 
         const std::uint32_t s0 =
           static_cast<std::uint32_t> (start * H + directions);
@@ -1479,7 +1391,7 @@ namespace moppe::terrain {
           const meters_t conv_u = grid.convexity[u];
 
           for (int d = 0; d < directions; ++d) {
-            const auto [dx, dy] = k_steps16[d];
+            const auto [dx, dy] = compass_steps[d];
             const int nx = ux + dx;
             const int ny = uy + dy;
             if (!grid.valid (nx, ny))
@@ -1917,14 +1829,7 @@ namespace moppe::terrain {
         std::vector<Arm> arms;
         std::vector<meters_t> distance;
         std::vector<std::uint32_t> best;
-        struct Item {
-          meters_t cost;
-          std::uint32_t arm;
-          bool operator< (const Item& o) const {
-            return cost != o.cost ? cost < o.cost : arm < o.arm;
-          }
-        };
-        QuadHeap<Item> queue;
+        spatial::MinHeap<std::pair<meters_t, std::uint32_t>> queue;
 
         Trips (const RoadSurvey& s, const Edges& e, const Adjacency& a)
             : survey (s), edges (e), adj (a), distance (a.size ()),

@@ -1,13 +1,12 @@
 #include <moppe/game/shore_surf.hh>
 
 #include <moppe/profile.hh>
+#include <moppe/spatial/search.hh>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <functional>
 #include <limits>
-#include <queue>
 #include <stdexcept>
 #include <utility>
 
@@ -74,17 +73,6 @@ namespace moppe::game {
               squares);
     }
 
-    template <typename Arrival>
-    struct SurfVisit {
-      Arrival arrival;
-      std::uint32_t cell;
-
-      bool operator> (const SurfVisit& other) const {
-        return arrival > other.arrival ||
-               (arrival == other.arrival && cell > other.cell);
-      }
-    };
-
     // A bounded fast-marching solve, not a fixed count of sweeps: every
     // reachable cell settles, including around the torus or a headland.
     // The two solves share their coast but not their metric: seconds use
@@ -96,24 +84,19 @@ namespace moppe::game {
                      std::span<const SurfCell> cells,
                      std::vector<Arrival>& arrivals,
                      SlownessOf slowness_of) {
-      using Visit = SurfVisit<Arrival>;
       const Arrival unknown =
         std::numeric_limits<float>::infinity () * Arrival::reference;
       std::vector<std::uint8_t> settled (cells.size ());
-      std::vector<Visit> storage;
-      storage.reserve (cells.size ());
-      std::priority_queue<Visit, std::vector<Visit>, std::greater<Visit>>
-        pending (std::greater<Visit> {}, std::move (storage));
+      spatial::MinHeap<std::pair<Arrival, std::uint32_t>> pending;
+      pending.reserve (cells.size ());
       for (std::size_t i = 0; i < cells.size (); ++i)
         if (cells[i].coast)
           pending.push ({ arrivals[i], static_cast<std::uint32_t> (i) });
       const meters_t hx = field.period_x / static_cast<float> (field.width);
       const meters_t hz = field.period_z / static_cast<float> (field.height);
       while (!pending.empty ()) {
-        const Visit next = pending.top ();
-        pending.pop ();
-        const std::size_t i = next.cell;
-        if (settled[i] || next.arrival != arrivals[i])
+        const auto [time, i] = pending.pop ();
+        if (settled[i] || time != arrivals[i])
           continue;
         settled[i] = 1;
         for (const std::size_t to : surf_neighbours (field, i)) {

@@ -6,14 +6,13 @@
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
 #include <moppe/spatial/bundle_operations.hh>
+#include <moppe/spatial/search.hh>
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <iostream>
 #include <limits>
-#include <queue>
 #include <utility>
 #include <vector>
 
@@ -342,7 +341,7 @@ namespace moppe::game {
     const meters_t never = std::numeric_limits<float>::infinity () * u::m;
     spatial::LargeVector<meters_t> reached (count, never);
     std::vector<std::size_t> touched;
-    using Front = std::pair<meters_t, std::size_t>;
+    spatial::MinHeap<std::pair<meters_t, std::size_t>> front;
     std::size_t burnt_cells = 0;
     age_t youngest = std::numeric_limits<float>::infinity () * age[Julian_year];
     for (std::size_t fire = 0; fire < fires; ++fire) {
@@ -375,14 +374,13 @@ namespace moppe::game {
         cr::exp (-years.numerical_value_in (Julian_year) / 12.0f) *
         map::burn_recency[one];
 
-      std::priority_queue<Front, std::vector<Front>, std::greater<Front>> front;
+      front.clear ();
       reached[origin] = 0.0f * u::m;
       touched.push_back (origin);
       front.push ({ 0.0f * u::m, origin });
       std::size_t burned = 0;
       while (!front.empty () && burned < fill) {
-        const auto [time, i] = front.top ();
-        front.pop ();
+        const auto [time, i] = front.pop ();
         if (time > reached[i])
           continue;
         ledger.open (i,

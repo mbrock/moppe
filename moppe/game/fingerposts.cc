@@ -2,6 +2,7 @@
 #include <moppe/game/fingerposts.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/spatial/geometry.hh>
+#include <moppe/spatial/search.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <moppe/render/renderer.hh>
@@ -16,7 +17,6 @@
 #include <map>
 #include <numbers>
 #include <numeric>
-#include <queue>
 #include <ranges>
 #include <string_view>
 #include <utility>
@@ -87,16 +87,15 @@ namespace moppe::game {
     paths.previous.resize (nodes, unset);
     paths.metres.resize (nodes, k_infinite);
     using Entry = std::pair<meters_t, std::size_t>;
-    std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
+    spatial::MinHeap<Entry> open;
     for (const auto& [node, cost] : starts) {
       if (cost < paths.metres[node]) {
         paths.metres[node] = cost;
-        open.emplace (cost, node);
+        open.push ({ cost, node });
       }
     }
     while (!open.empty ()) {
-      const auto [reached, node] = open.top ();
-      open.pop ();
+      const auto [reached, node] = open.pop ();
       if (reached > paths.metres[node])
         continue;
       for (const auto e : touching[node]) {
@@ -109,7 +108,7 @@ namespace moppe::game {
           paths.metres[next] = further;
           paths.by[next] = paths.by[node] == unset ? e : paths.by[node];
           paths.previous[next] = e;
-          open.emplace (further, next);
+          open.push ({ further, next });
         }
       }
     }

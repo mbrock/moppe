@@ -2,6 +2,11 @@
 
 #include "plumbing.hh"
 
+#include <moppe/spatial/search.hh>
+
+#include <cstdint>
+#include <utility>
+
 namespace moppe::garden {
   struct Start {
     Station from = Station::gate;
@@ -43,6 +48,7 @@ namespace moppe::garden {
     struct Step {
       position_t point;
       bool inside = false, blocked = false;
+      std::uint16_t ways = 0xffff;
       meters_t distance {};
       int previous = -1;
     };
@@ -77,6 +83,7 @@ namespace moppe::garden {
     int m_nx = 0, m_nz = 0;
     plan_position_t m_first {};
     std::vector<Step> m_steps;
+    spatial::MinHeap<std::pair<meters_t, int>> m_open;
     int m_root = -1;
   };
 }
