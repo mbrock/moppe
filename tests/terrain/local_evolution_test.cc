@@ -251,7 +251,8 @@ MOPPE_TEST (gpu_evolution_is_bit_deterministic) {
               << mg << std::dec << "\n";
   }
   MOPPE_CHECK (a == b);
-  MOPPE_CHECK (mg == run_hash (1024, TerrainGenerationProfile::Fast,
+  MOPPE_CHECK (mg == run_hash (1024,
+                               TerrainGenerationProfile::Fast,
                                EvolutionBackend::GpuMultigrid));
   const Hashes actual { a, mg };
   MOPPE_CHECK (actual == lavapipe || actual == radeon);
