@@ -24,7 +24,7 @@ namespace moppe::garden {
              "[--layer terrain|aerial|drone|sun|routes|hose]\n  [--centre EAST "
              "SOUTH] "
              "[--range M] [--focus-height M] [--heading DEG] [--pitch DEG]\n"
-             "  [--probe EAST SOUTH]\n"
+             "  [--reference IMAGE] [--probe EAST SOUTH]\n"
              "  [--section EAST_A SOUTH_A EAST_B SOUTH_B]\n"
              "  [--no-hud] [--no-labels] [--hide-trees] [--bare|--leaf] "
              "[--size 1280x800]\n  [--screenshot FILE|--video FILE] "
@@ -63,6 +63,8 @@ namespace moppe::garden {
           result.projects = text ();
         else if (arg == "--plan")
           result.plan = text ();
+        else if (arg == "--reference")
+          result.reference = text ();
         else if (arg == "--screenshot")
           result.capture = text ();
         else if (arg == "--video")
@@ -164,6 +166,14 @@ namespace moppe::garden {
           result.mode = Mode::plan;
       } else if (!result.projects.empty ())
         throw std::invalid_argument ("Choose either --projects or --site.");
+      if (!result.reference.empty ()) {
+        if (result.directory.empty () || result.audit ||
+            !result.paper.empty () || result.inspect || result.ruler ||
+            result.layer != Layer::terrain ||
+            (explicit_mode && result.mode != Mode::plan))
+          throw std::invalid_argument ("Use --reference with --site in Plan.");
+        result.mode = Mode::plan;
+      }
       if ((result.focus_height &&
            (result.mode != Mode::orbit || *result.focus_height < 0.f * u::m ||
             *result.focus_height > View::max_height)) ||

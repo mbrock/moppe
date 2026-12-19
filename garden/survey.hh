@@ -6,6 +6,7 @@
 #include <moppe/game/daylight.hh>
 #include <moppe/game/riga_sites.hh>
 #include <moppe/gfx/math.hh>
+#include <moppe/platform/picture.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/spatial/geometry.hh>
 
@@ -119,10 +120,7 @@ namespace moppe::garden {
     }
   };
 
-  struct Photo {
-    int width, height;
-    std::vector<std::uint8_t> rgb;
-  };
+  using Photo = platform::Picture;
   Photo read_photo (const fs::path&);
   render::IndexedMesh read_mesh (const fs::path&);
 }

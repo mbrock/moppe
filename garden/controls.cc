@@ -15,6 +15,8 @@ namespace moppe::garden {
       m_held.erase (k);
       return;
     }
+    if (m_inspect.tracing)
+      return trace_key (k);
     if (m_menu.visible () && !m_menu.typing ()) {
       if (k == Key::Escape)
         act (Action::layout_close);
@@ -306,6 +308,8 @@ namespace moppe::garden {
 
   void Garden::hover () {
     m_inspect.fixture.clear ();
+    if (m_inspect.tracing)
+      return;
     if (m_inspect.menu) {
       m_inspect.preview.reset ();
       m_inspect.conflict = {};
@@ -601,6 +605,11 @@ namespace moppe::garden {
              m_button->area.horizontal_fraction (m_x));
         return;
       }
+      if (m_inspect.tracing) {
+        if (!m_secondary)
+          trace_down ();
+        return;
+      }
       if (add && !m_inspect.selection)
         select_action (Action::select);
       if (!m_secondary && m_inspect.selection)
@@ -632,7 +641,10 @@ namespace moppe::garden {
       }
     } else if (m_down) {
       m_trigger.reset ();
-      if (!m_button && !m_secondary && m_inspect.selection)
+      if (!m_button && m_inspect.tracing) {
+        if (!m_secondary)
+          trace_up ();
+      } else if (!m_button && !m_secondary && m_inspect.selection)
         select_up ();
       else if (m_dragged && m_anchor && m_inspect.placing) {
         if (m_inspect.arrangement)
@@ -691,6 +703,8 @@ namespace moppe::garden {
       m_dragged = true;
       if (m_trigger)
         return;
+      if (m_inspect.tracing && !m_secondary)
+        return trace_move ();
       if (m_inspect.selection && !m_secondary)
         return select_move ();
       const auto frame = camera ();

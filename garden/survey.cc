@@ -2,9 +2,9 @@
 #include "existing.hh"
 #include "plot.hh"
 #include "structures.hh"
+#include "survey_file.hh"
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -13,39 +13,6 @@
 
 namespace moppe::garden {
   namespace {
-    static_assert (std::endian::native == std::endian::little);
-
-    class Input {
-    public:
-      explicit Input (const fs::path& path)
-          : m_path (path), m_file (path, std::ios::binary) {
-        if (!m_file)
-          throw std::runtime_error ("Cannot open " + path.string ());
-      }
-
-      template <class T>
-      T take () {
-        T t;
-        read (&t, sizeof t);
-        return t;
-      }
-
-      void read (void* data, std::size_t n) {
-        if (!m_file.read (static_cast<char*> (data), n))
-          throw std::runtime_error ("Short file " + m_path.string ());
-      }
-
-      // Check lengths before allocating, including for removable drives.
-      void require (std::uint64_t total) const {
-        if (total > 512ull * 1024 * 1024 || fs::file_size (m_path) != total)
-          throw std::runtime_error ("Bad survey file " + m_path.string ());
-      }
-
-    private:
-      fs::path m_path;
-      std::ifstream m_file;
-    };
-
     plan_position_t point_from (std::istream& in) {
       float x, z;
       if (!(in >> x >> z) || !std::isfinite (x) || !std::isfinite (z))
@@ -92,7 +59,7 @@ namespace moppe::garden {
   }
 
   Grid Grid::read (const fs::path& path) {
-    Input f (path);
+    SurveyFile f (path);
     Grid g;
     g.width = f.take<int> ();
     g.height = f.take<int> ();
@@ -343,7 +310,7 @@ namespace moppe::garden {
     if (local_plot ())
       return fixed_triangles (*this);
     auto path = directory / "roofs.bin";
-    Input f (path);
+    SurveyFile f (path);
     using Packed = std::array<float, 9>;
     const auto count = fs::file_size (path) / sizeof (Packed);
     f.require (count * sizeof (Packed));
@@ -359,19 +326,11 @@ namespace moppe::garden {
   }
 
   Photo read_photo (const fs::path& path) {
-    Input f (path);
-    Photo p { f.take<int> (), f.take<int> (), {} };
-    if (p.width < 1 || p.width > 16384 || p.height < 1 || p.height > 16384)
-      throw std::runtime_error ("Invalid survey image");
-    auto n = 3ull * p.width * p.height;
-    f.require (8 + n);
-    p.rgb.resize (n);
-    f.read (p.rgb.data (), n);
-    return p;
+    return SurveyFile (path).picture ();
   }
 
   render::IndexedMesh read_mesh (const fs::path& path) {
-    Input f (path);
+    SurveyFile f (path);
     auto nv = f.take<std::uint32_t> (), ni = f.take<std::uint32_t> ();
     constexpr std::size_t record = offsetof (render::Vertex, lit);
     static_assert (record == 36);

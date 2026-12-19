@@ -149,6 +149,13 @@ namespace moppe::garden::panel {
                   float height);
   void water_panel (Paper&, const Gardener&, bool walking);
   void hose_length_controls (Paper&, float x, float y, meters_t);
+  void trace_panel (Paper&,
+                    const Survey&,
+                    const View&,
+                    const Frame&,
+                    const Inspect&,
+                    float,
+                    float);
   void route_panel (Paper&, const View&, const Inspect&, const Gardener&);
   void layout_switch (Paper&, const Layouts&, float x);
   enum class Outline { selected, member, preview, blocked };

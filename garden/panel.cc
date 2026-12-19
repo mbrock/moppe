@@ -213,6 +213,10 @@ namespace moppe::garden {
       r.draw_hud_text (m_text);
       r.draw_hud (m_ink);
     };
+    if (inspect.tracing) {
+      trace_panel (p, s, view, frame, inspect, w, h);
+      return finish ();
+    }
     if (menu.visible ()) {
       layout_panel (p, s, layouts, menu, w, h);
       return finish ();
@@ -496,7 +500,16 @@ namespace moppe::garden {
               "Boundary",
               A::parcel,
               view.boundary);
-        if (s.local_plot ())
+        if (s.local_plot () && view.mode == Mode::plan) {
+          p.button (29, 230, 98, "Grid", A::grid, view.grid);
+          p.button (131,
+                    230,
+                    98,
+                    "Image",
+                    A::trace,
+                    view.show_reference && view.layer == Layer::terrain,
+                    int (TraceAction::edit));
+        } else if (s.local_plot ())
           p.button (29, 230, 200, "Grid", A::grid, view.grid);
         else
           pair (
@@ -1051,7 +1064,7 @@ namespace moppe::garden {
       row ("Up   /   Down", "One day, Shift for 30 days");
       row ("Space   H   E", "Animate sun, sun map, export CSV");
       if (s.local_plot ())
-        row ("T   L", "Hide trees, change leaf cover");
+        row ("P   T   L", "Plan image, hide trees, change leaf cover");
       else
         row ("P   T   L", "Photos, hide trees, change leaf cover");
       row ("Shift C", "Switch seasonal or full-grown crops");

@@ -50,12 +50,12 @@
       "escapes": 3854
     },
     "Garden planner": {
-      "share": 60.8,
-      "files": 108,
-      "typed": 782,
-      "raw_float": 445,
+      "share": 61.0,
+      "files": 113,
+      "typed": 798,
+      "raw_float": 451,
       "raw_vector": 60,
-      "escapes": 444
+      "escapes": 462
     },
     "HUD & map": {
       "share": 92.8,
@@ -75,7 +75,7 @@
     },
     "Other game code": {
       "share": 100.0,
-      "files": 12,
+      "files": 13,
       "typed": 4,
       "raw_float": 0,
       "raw_vector": 0,
@@ -99,8 +99,8 @@
     },
     "Renderer & render glue": {
       "share": 92.5,
-      "files": 128,
-      "typed": 4640,
+      "files": 129,
+      "typed": 4641,
       "raw_float": 256,
       "raw_vector": 119,
       "escapes": 2307
@@ -124,14 +124,14 @@
     "Terrain & world generation": {
       "share": 94.0,
       "files": 73,
-      "typed": 2900,
+      "typed": 2899,
       "raw_float": 141,
       "raw_vector": 45,
       "escapes": 836
     },
     "Tests": {
       "share": 68.1,
-      "files": 173,
+      "files": 174,
       "typed": 2529,
       "raw_float": 924,
       "raw_vector": 261,

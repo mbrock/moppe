@@ -5,6 +5,7 @@
 #include "dimensions.hh"
 #include "levels.hh"
 #include "rain.hh"
+#include "reference.hh"
 #include "selection.hh"
 
 #include <moppe/render/renderer.hh>
@@ -45,6 +46,8 @@ namespace moppe::garden {
     bool mature_crops = false;
     bool difference = false;
     bool water = false;
+    std::optional<Reference> reference;
+    bool show_reference = false;
     RainTrial rain;
     Start departure;
     int visits = 1;
@@ -76,6 +79,7 @@ namespace moppe::garden {
     std::optional<Proposal> placing;
     std::optional<Arrangement> arrangement;
     std::optional<Selection> selection;
+    std::optional<Tracing> tracing;
     std::optional<render::ScreenBounds> marquee;
     std::optional<int> selected;
     std::optional<ItemEdit> editing;

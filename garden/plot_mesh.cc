@@ -51,7 +51,8 @@ namespace moppe::garden {
   render::IndexedMesh plot_land (const Survey& site,
                                  const render::Texture* tile) {
     const auto& g = site.ground.front ();
-    auto n = direction_value (g.plane_normal ());
+    auto normal = g.plane_normal ();
+    const auto& n = direction_value (normal);
     DrawState state;
     state.cull = false;
     return grid_mesh (
@@ -69,9 +70,8 @@ namespace moppe::garden {
         const auto margin =
           g.spacing * std::min ({ i, j, g.width - i - 1, g.height - j - 1 });
         v.px = q.x ();
-        v.py =
-          g.samples[i + g.width * j] -
-          meters_value ((x_of (extra) * n[0] + z_of (extra) * n[2]) / n[1]);
+        v.py = g.samples[i + g.width * j] +
+               meters_value (plane_rise (normal, extra));
         v.pz = q.z ();
         v.nx = n[0];
         v.ny = n[1];

@@ -7,6 +7,7 @@
 namespace moppe::garden {
   struct Options {
     fs::path directory, projects, plan, capture, video, audio, paper;
+    fs::path reference;
     Mode mode = Mode::garden;
     Layer layer = Layer::terrain;
     Date date = date_from ("2026-06-21");

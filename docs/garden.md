@@ -101,6 +101,31 @@ the outline along that axis. Check the actual area in the preview.
    measurement. **Use boundary** returns to the form. **Cancel** leaves
    the previous boundary in place. Nothing is written until **Create garden**.
 
+### Trace an overhead image
+
+For a local plot, open **Image** in Plan and choose a PNG or
+uncompressed BMP. A measured drawing works too. Keep it under 64 MiB,
+8192 pixels on either side and 16 megapixels overall. Hosts using SDL
+older than 3.4 accept BMP only. From the command line, use
+`--site PATH/site --reference IMAGE` to open a draft directly.
+
+1. Choose **Align two points**. Mark A and B on the image, ideally
+   opposite corners of the property. Scroll to zoom, right-drag to pan.
+2. Repeat A and B in that order on the ground. Gold dots snap to exact
+   boundary corners. Backspace goes back one step. The image scales and
+   turns without stretching. Check a third landmark for distortion.
+3. Drag to move the sheet or adjust its width, angle and opacity.
+   **Save image** keeps it under every layout of this plot. Escape
+   cancels the draft. Open **Image** again to replace or remove it.
+
+Press `P` to show or hide the saved image, including while editing the site.
+It starts hidden unless launched with `--layer aerial`. The picture is
+a guide for drawing. It contributes no buildings, shadows or obstacles
+and stays out of printed plans. A copy of the project includes
+`site/reference.map` with the RGB pixels and placement. Remove it before
+sharing a project if the photograph is private. The original file is
+never changed.
+
 ### Model what is there today
 
 On a local plot, choose **Edit site** in Plan. Put down the existing

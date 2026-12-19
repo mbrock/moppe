@@ -51,6 +51,7 @@ namespace moppe::garden {
     help,
     close,
     photos,
+    trace,
     terrain,
     choose_drone,
     heat,

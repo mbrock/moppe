@@ -15,6 +15,7 @@
 #include <moppe/game/lawn.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/walker_render.hh>
+#include <moppe/render/shared_texture.hh>
 #include <moppe/render/surface_detail.hh>
 #include <moppe/render/tube.hh>
 
@@ -30,6 +31,24 @@ namespace moppe::garden {
     constexpr float tau = std::numbers::pi_v<float> * 2;
     constexpr auto gold = DisplayColor (.98f, .76f, .25f);
     constexpr DisplayColor unchanged (1.f, 1.f, 1.f);
+
+    struct PictureKey {
+      std::weak_ptr<const Photo> source;
+      bool operator== (const PictureKey& other) const {
+        return !source.owner_before (other.source) &&
+               !other.source.owner_before (source);
+      }
+    };
+
+    TexturePtr photograph (Renderer& r, const Photo& photo) {
+      return r.create_texture ({ photo.width,
+                                 photo.height,
+                                 TextureFormat::RGB8,
+                                 TextureFilter::Mipmap,
+                                 TextureWrap::Clamp,
+                                 4.f },
+                               photo.rgb.data ());
+    }
 
     // The survey stores one set of triangles and photos. Vary only the
     // simulated garden. Survey photographs and quantitative overlays must
@@ -198,14 +217,7 @@ namespace moppe::garden {
   void Scene::load (Renderer& r, Survey& s, Shade& shade) {
     const auto& dir = s.directory;
     auto image = [&] (const std::string& name) {
-      auto photo = read_photo (dir / (name + ".rgb"));
-      m_images.push_back (r.create_texture ({ photo.width,
-                                              photo.height,
-                                              TextureFormat::RGB8,
-                                              TextureFilter::Mipmap,
-                                              TextureWrap::Clamp,
-                                              4.f },
-                                            photo.rgb.data ()));
+      m_images.push_back (photograph (r, read_photo (dir / (name + ".rgb"))));
       return m_images.back ().get ();
     };
     auto mesh =
@@ -453,6 +465,42 @@ namespace moppe::garden {
     m_crop_month = month;
   }
 
+  void
+  Scene::draw_reference (Renderer& r, const Survey& s, const Reference& ref) {
+    if (!ref.picture)
+      return;
+    if (m_last_picture.lock () != ref.picture) {
+      m_reference = shared_texture (r, PictureKey { ref.picture }, [&] {
+        return photograph (r, *ref.picture);
+      });
+      m_last_picture = ref.picture;
+    }
+    const auto& ground = s.ground.front ();
+    auto normal = ground.plane_normal ();
+    const auto y = ground.samples.front () * u::m + .008f * u::m;
+    // Depth test against the buildings, beds and trees already drawn.
+    // The picture writes no depth and never enters a sun or access study.
+    DrawState state;
+    state.blend = true;
+    state.cull = state.depth_write = false;
+    auto& dl = m_ink;
+    dl.clear ();
+    dl.state (state);
+    dl.set_texture (m_reference.get ());
+    dl.lit (false);
+    dl.fogged (false);
+    dl.color (unchanged, ref.ink.numerical_value_in (one));
+    dl.begin (Prim::Quads);
+    auto corners = ref.area ().corners ();
+    for (int i = 0; i < 4; ++i) {
+      auto q = corners[i];
+      dl.uv (i == 1 || i == 2, i >= 2);
+      dl.vertex (at_height (q, y + plane_rise (normal, q - ground.first)));
+    }
+    dl.end ();
+    r.draw_list (dl);
+  }
+
   void Scene::draw (Renderer& r,
                     const Survey& s,
                     const Frame& frame,
@@ -471,7 +519,10 @@ namespace moppe::garden {
     const bool hours = view.layer == Layer::sun;
     const bool routes = view.routes ();
     const bool levels = inspect.ruling () && inspect.levels && view.hud;
-    const bool today = !scan && !photo;
+    if (m_reference && m_last_picture.expired ())
+      m_reference.reset ();
+    const auto& tracing = inspect.tracing;
+    const bool today = !scan && !photo && !(tracing && tracing->on_image ());
     const bool person = today && view.mode != Mode::district;
     game::AvatarCustomization style;
     style.gardener = view.gardener;
@@ -687,6 +738,14 @@ namespace moppe::garden {
         r.light_opaque_scene ({ .use_terrain = false });
         r.draw_model_glass ();
       }
+    }
+    if (view.mode == Mode::plan && view.layer == Layer::terrain &&
+        !view.water && !levels) {
+      if (tracing) {
+        if (!tracing->matching () || tracing->on_image ())
+          draw_reference (r, s, tracing->draft);
+      } else if (view.show_reference && view.reference)
+        draw_reference (r, s, *view.reference);
     }
     if (levels && !scan)
       draw (m_levels[view.on_foot () || view.distance < 58.f * u::m ? 0 : 1]);

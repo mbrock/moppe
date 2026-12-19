@@ -42,6 +42,9 @@ namespace moppe::garden {
     Turf m_turf;
     game::BuildingMaterials m_materials;
     std::vector<render::TexturePtr> m_images;
+    std::weak_ptr<const platform::Picture> m_last_picture;
+    render::TexturePtr m_reference;
+    void draw_reference (render::Renderer&, const Survey&, const Reference&);
     std::array<render::MeshPtr, 4> m_land;
     std::array<render::MeshPtr, 2> m_levels;
     bool m_levels_ready = false;

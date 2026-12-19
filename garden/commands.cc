@@ -61,7 +61,9 @@ namespace moppe::garden {
     m_digger.cancel_approach ();
     m_trigger.reset ();
     m_person.cancel ();
-    if (m_inspect.selection)
+    if (m_inspect.tracing)
+      m_picture_picker = {};
+    if (m_inspect.selection || m_inspect.tracing)
       m_down = false;
     if (!keep_ruler || !m_inspect.ruling ())
       m_inspect = {};
@@ -444,7 +446,25 @@ namespace moppe::garden {
     case A::close:
       m_view.help = false;
       return;
+    case A::trace:
+      return trace_action (TraceAction (arg));
     case A::photos:
+      if (m_site.local_plot ()) {
+        load_reference ();
+        if (!m_view.reference)
+          return trace_action (TraceAction::edit);
+        if (m_view.mode != Mode::plan)
+          go (Mode::plan);
+        if (m_view.layer != Layer::terrain || m_view.water) {
+          cancel ();
+          m_view.water = false;
+          colour (Layer::terrain);
+          m_view.show_reference = true;
+        } else
+          m_view.show_reference = !m_view.show_reference;
+        m_reset = true;
+        return;
+      }
       colour (m_view.layer == Layer::drone    ? Layer::aerial
               : m_view.layer == Layer::aerial ? Layer::terrain
                                               : Layer::drone);

@@ -21,9 +21,16 @@ namespace moppe::garden {
     if (o.mode == Mode::scan && m_site.scan_date.empty ())
       throw std::invalid_argument (
         "There is no registered scan in this survey");
-    if (m_site.local_plot () &&
-        (o.layer == Layer::aerial || o.layer == Layer::drone))
-      throw std::invalid_argument ("No photographs for this plot");
+    if (m_site.local_plot ()) {
+      if (o.layer == Layer::aerial)
+        load_reference ();
+      if (o.layer == Layer::aerial && m_view.reference) {
+        m_view.show_reference = true;
+        m_options.layer = Layer::terrain;
+        m_options.mode = Mode::plan;
+      } else if (o.layer == Layer::aerial || o.layer == Layer::drone)
+        throw std::invalid_argument ("No photograph for this plot");
+    }
     m_view.go (m_site, o.mode);
     m_view.date (m_site, o.date);
     m_view.hour = o.hour;
@@ -32,6 +39,10 @@ namespace moppe::garden {
     m_view.gardener = o.gardener;
     m_view.hide_trees = o.hide;
     m_view.hud = o.hud;
+    if (!o.reference.empty ()) {
+      open_reference (o.reference);
+      m_options.reference.clear ();
+    }
     if (o.centre || o.range || o.heading || o.pitch || o.focus_height)
       m_view.whole_plot = false;
     if (o.centre)
@@ -74,6 +85,8 @@ namespace moppe::garden {
       read_plot (m_site.directory), std::move (config), m_panel, m_air);
     session->m_view.editing_site = true;
     session->m_view.snap = m_view.snap;
+    session->m_view.reference = m_view.reference;
+    session->m_view.show_reference = m_view.show_reference;
     session->m_original = session->m_plan;
     session->setup (r, m_w, m_h);
     session->say (
@@ -223,6 +236,7 @@ namespace moppe::garden {
     if (m_options.automated ())
       dt = (1.f / m_options.fps) * u::s;
     m_view.elapsed += dt;
+    picture_ready ();
     if (m_print.valid () && m_print.wait_for (std::chrono::seconds (0)) ==
                               std::future_status::ready) {
       try {

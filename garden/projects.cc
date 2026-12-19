@@ -2,6 +2,7 @@
 #include "existing.hh"
 #include "names.hh"
 #include "plot.hh"
+#include "reference.hh"
 
 #include <moppe/file_output.hh>
 #include <moppe/platform/platform.hh>
@@ -119,6 +120,8 @@ namespace moppe::garden {
         if (!features.items.empty () || features.hose != meters_t {})
           features.save (s, existing_file (s));
         install_existing (s, features);
+        if (auto map = Reference::read (site))
+          map->save (s);
         const auto destination = s.directory.parent_path ();
         const auto home = destination / "design.garden";
         Layouts copies (home, true);

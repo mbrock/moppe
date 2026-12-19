@@ -76,6 +76,14 @@ namespace moppe::garden {
     void arrange_at (std::optional<plan_position_t> at = {});
     void pin_arrangement ();
     void arrange_action (Action, int arg);
+    void load_reference ();
+    void open_reference (const fs::path&);
+    void picture_ready ();
+    void trace_action (TraceAction);
+    void trace_key (Key);
+    void trace_down ();
+    void trace_move ();
+    void trace_up ();
     void select_action (Action, int arg = 0);
     void finish_selection (bool drop);
     void select_down ();
@@ -127,6 +135,7 @@ namespace moppe::garden {
     // through invalid positions and Escape can discard it at any time.
     std::optional<plan_position_t> m_anchor;
     fs::path m_snapshot;
+    std::future<fs::path> m_picture_picker;
     game::VideoRecorder m_video;
     std::optional<game::Soundtrack> m_soundtrack;
     seconds_t m_due {};
