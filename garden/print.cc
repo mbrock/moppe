@@ -107,6 +107,7 @@ namespace moppe::garden {
       const Survey& s;
       const Shade& world;
       const Plan& layout;
+      game::Waterworks water;
       const std::string& title;
       Date date;
       Visibility visibility;
@@ -125,7 +126,8 @@ namespace moppe::garden {
                Visibility v,
                Book& b,
                std::optional<plan_position_t> pin)
-          : s (site), world (w), layout (plan), title (name), date (day),
+          : s (site), world (w), layout (plan),
+            water (installation (site, plan)), title (name), date (day),
             visibility (v), book (b), plot (site),
             proposals (plan.shadows (site)), fixed (s.marks) {
         // Printing always includes the actual neighbourhood and every saved
@@ -319,21 +321,24 @@ namespace moppe::garden {
             white,
             .28f);
         }
-        const auto& water = s.yard.water;
         if (!study && water.installed ()) {
-          auto pipe =
-            game::supply_lines (s.yard, [&] (auto q) { return s.level (q); });
-          for (const auto& run : pipe) {
-            std::vector<Point> points;
-            for (auto v : run)
-              points.push_back (plot.at (plan (v)));
-            book.path (points, blue, .42f, none, false, 1.1f);
+          if (water.service.street_main) {
+            auto pipe =
+              game::supply_lines (s.yard, [&] (auto q) { return s.level (q); });
+            for (const auto& run : pipe) {
+              std::vector<Point> points;
+              for (auto v : run)
+                points.push_back (plot.at (plan (v)));
+              book.path (points, blue, .42f, none, false, 1.1f);
+            }
           }
           for (auto& tap : water.taps ()) {
             auto q = plot.at (plan (tap.spout));
             book.circle (q, 1.6f, white, blue, .48f);
             book.circle (q, .82f, blue);
           }
+          if (!water.service.street_main)
+            return;
           auto main = plot.at (plan (water.well.at));
           book.box (
             main.x - 1.55f, main.y - 1.55f, 3.1f, 3.1f, blue, white, .4f);
@@ -380,10 +385,11 @@ namespace moppe::garden {
           }
         }
         Pins pins { book, {} };
-        if (s.yard.water.installed ()) {
-          for (const auto& tap : s.yard.water.taps ())
+        if (water.installed ()) {
+          for (const auto& tap : water.taps ())
             pins.labels.push_back (plot.at (plan (tap.spout)));
-          pins.labels.push_back (plot.at (plan (s.yard.water.well.at)));
+          if (water.service.street_main)
+            pins.labels.push_back (plot.at (plan (water.well.at)));
         }
         int i = 0;
         for (const auto& a : layout.items)
@@ -454,12 +460,15 @@ namespace moppe::garden {
           book.text (
             214, 201, "B numbers mark unplanted beds.", 3.55f, green, true);
         section (207, "Reading the plan");
-        if (s.yard.water.installed ()) {
+        if (water.service.street_main) {
           book.line ({ 214, 224 }, { 224, 224 }, blue, .5f, 1.2f);
           book.text (227, 225.3f, "Inferred pipe run", 3.65f, dark);
           book.box (214.6f, 231.7f, 3, 3, blue);
           book.circle ({ 222, 233.2f }, 1.5f, white, blue, .55f);
           book.text (227, 234.5f, "Main and taps", 3.65f, dark);
+        } else if (water.installed ()) {
+          book.circle ({ 219, 233.2f }, 1.5f, white, blue, .55f);
+          book.text (227, 234.5f, "Hose post", 3.65f, dark);
         }
         book.circle ({ 219, 243 }, 3.2f, none, green, .35f);
         book.circle ({ 219, 243 }, .85f, ink);
@@ -585,14 +594,16 @@ namespace moppe::garden {
                                   "reflected light are excluded." }) {
           book.text (214, 359 + 6.85f * i++, line, 3.53f, quiet);
         }
-        if (s.yard.water.installed ())
+        if (water.installed ())
           water_page (day);
       }
 
       void water_page (const SunMap& samples) {
         heading ("Water and walking");
-        const auto& w = s.yard.water;
-        const auto reach = game::yard_service.hose_length;
+        const auto& w = water;
+        const auto reach = w.service.hose_length;
+        const bool measured = w.service.street_main;
+        const auto taps = w.taps ().size ();
         const auto from = [&] (int t, plan_position_t at) {
           return length (plan (w.taps ()[t].spout) - at);
         };
@@ -602,8 +613,14 @@ namespace moppe::garden {
         frame ();
         for (const auto& cell : samples.cells) {
           auto at = plan (cell.point);
-          int zone =
-            int (from (0, at) <= reach) + 2 * int (from (1, at) <= reach);
+          // On the measured site separate front and rear. On a
+          // plot with any number of posts, count overlapping circles.
+          int zone = 0;
+          for (unsigned i = 0; i < taps; ++i)
+            if (i != w.service.sink && from (i, at) <= reach)
+              zone += measured ? 1 << i : 1;
+          if (!measured && zone > 1)
+            zone = 3;
           ++count[zone];
           auto q = plot.at (at);
           book.box (q.x - pitch * .5f,
@@ -614,15 +631,19 @@ namespace moppe::garden {
         }
         grid (true);
         fabric (false);
-        for (int i = 0; i < 2; ++i) {
+        for (unsigned i = 0; i < taps; ++i) {
+          if (i == w.service.sink)
+            continue;
           const auto q = plot.at (plan (w.taps ()[i].spout));
           book.circle (
             q, meters_value (reach) * plot.scale, none, i ? green : blue, .33f);
           book.circle (q, 2.8f, i ? green : blue, white, .45f);
-          book.text (q.x, q.y + 1, i ? "R" : "F", 3, white, true, centre);
+          auto letter =
+            measured ? (i ? "R" : "F") : std::string (1, char ('A' + i));
+          book.text (q.x, q.y + 1, letter, 3, white, true, centre);
         }
-        auto kitchen = Start { From::kitchen }.point (s);
-        auto gate = Start { From::gate }.point (s);
+        auto gate = s.parcel.gate ();
+        auto origin = measured ? Start { Station::tap_c }.point (s, w) : gate;
         Access walk;
         walk.layout (s, layout);
         auto route =
@@ -647,22 +668,29 @@ namespace moppe::garden {
             }
             return trip;
           };
-        const auto to_pin = route (kitchen, sensor, copper);
-        const auto to_rear =
-          route (kitchen, Start { From::bench }.point (s), ink);
-        auto point = plot.at (kitchen);
+        const auto to_pin = route (origin, sensor, copper);
+        auto other = measured ? Station::tap_b : Station::tap_a;
+        const auto to_tap = route (origin, Start { other }.point (s, w), ink);
+        auto point = plot.at (origin);
         book.circle (point, 3, dark, white, .45f);
-        book.text (point.x, point.y + 1, "K", 3, white, true, centre);
+        book.text (
+          point.x, point.y + 1, measured ? "K" : "G", 3, white, true, centre);
         symbols (true);
         scale_bar (true);
         section (72, fmt ("One %.0f m hose", meters_value (reach)));
         const char* labels[] = {
           "Beyond both taps", "Front tap only", "Rear tap only", "Either tap"
         };
+        const char* local[] = {
+          "Out of reach", "One tap", "", "Multiple taps"
+        };
+        int line = 0;
         for (int j = 0; j < 4; ++j) {
-          auto y = 90 + j * 10.f;
+          if (!measured && (j == 2 || (j == 3 && taps == 1)))
+            continue;
+          auto y = 90 + line++ * 10.f;
           book.box (214, y - 4.8f, 6, 6, zones[j]);
-          book.text (223, y, labels[j], 3.65f, dark);
+          book.text (223, y, measured ? labels[j] : local[j], 3.65f, dark);
           book.text (286,
                      y,
                      fmt ("%.1f sq m",
@@ -676,11 +704,14 @@ namespace moppe::garden {
         book.text (214, 132, "Straight-line limits only. Leave", 3.6f, quiet);
         book.text (214, 138.6f, "slack for bends and obstacles.", 3.6f, quiet);
         section (150, "Distance to the pin");
-        for (int i = 0; i < 2; ++i) {
-          auto y = 169 + 12.f * i;
+        for (unsigned i = 0; i < taps; ++i) {
+          if (i == w.service.sink)
+            continue;
+          auto y = 169 + (measured ? 12.f : 10.f) * i;
           book.text (214,
                      y,
-                     i ? "R    Rear workbench" : "F    Front beds",
+                     measured ? (i ? "R    Rear workbench" : "F    Front beds")
+                              : name (tap_station (i), w.service),
                      3.8f,
                      i ? green : blue,
                      true);
@@ -692,9 +723,12 @@ namespace moppe::garden {
                      true,
                      right);
         }
-        book.text (214, 194, "K    Kitchen wash post", 3.8f, dark, true);
-        book.text (214, 202, "The hose clips to F or R.", 3.55f, quiet);
-        section (214, "Walk from the kitchen");
+        if (measured) {
+          book.text (214, 194, "K    Kitchen wash post", 3.8f, dark, true);
+          book.text (214, 202, "The hose clips to F or R.", 3.55f, quiet);
+        }
+        section (214,
+                 measured ? "Walk from the kitchen" : "Walk from the gate");
         auto distance = [&] (float y,
                              std::string_view label,
                              Ink colour,
@@ -711,7 +745,7 @@ namespace moppe::garden {
                      right);
         };
         distance (232, "Marked point", copper, to_pin);
-        distance (243, "Rear tap", dark, to_rear);
+        distance (243, name (other, w.service), dark, to_tap);
         if (to_pin) {
           book.text (214, 257, "Three return trips", 3.7f, quiet);
           book.text (286,
@@ -735,10 +769,17 @@ namespace moppe::garden {
                      true,
                      right);
         };
-        level (308, "Street gate", gate);
+        level (308, measured ? "Street gate" : "Gate", gate);
         level (319, "At the pin", sensor);
         level (330, "Rear of plot", s.rear);
         section (344, "On site");
+        if (!measured) {
+          book.text (214, 362, "G    Garden gate", 3.65f, dark);
+          book.text (214, 373, "The hose hangs at tap A.", 3.65f, dark);
+          book.text (214, 385, "Posts assume a live supply.", 3.6f, quiet);
+          book.text (214, 392, "Pipe routes are not modelled.", 3.6f, quiet);
+          return;
+        }
         book.line ({ 214, 361 }, { 226, 361 }, blue, .6f, 1.25f);
         book.text (230, 362, "Inferred pipe run", 3.65f, dark);
         book.box (215, 370, 3.2f, 3.2f, blue);
@@ -766,9 +807,8 @@ namespace moppe::garden {
         }
         Access routes;
         routes.layout (s, layout);
-        routes.measure (Start { From::gate }.point (s));
+        routes.measure (s.parcel.gate ());
         const SunDay day (s, date);
-        const auto& w = s.yard.water;
         constexpr int per_page = 11;
         for (int first = 0; first < std::max (1, int (rows.size ()));
              first += per_page) {
@@ -861,14 +901,8 @@ namespace moppe::garden {
             const auto trip = routes.to (a.at, &a);
             cell (5,
                   trip ? fmt ("%.1f", meters_value (trip->distance)) : "n/a");
-            const auto distance = [&] (int k) {
-              return length (plan (w.taps ()[k].spout) - a.at);
-            };
-            cell (6,
-                  w.installed ()
-                    ? fmt ("%.1f",
-                           meters_value (std::min (distance (0), distance (1))))
-                    : "n/a");
+            auto d = nearest_tap (water, a.at);
+            cell (6, d ? fmt ("%.1f", meters_value (*d)) : "n/a");
             // Self-shade would count the interior of trunks and boxes.
             auto point = a.kind == Kind::bed || a.walkable ()
                            ? sensor_at (s, world, a.at, visibility, &proposals)
@@ -902,9 +936,9 @@ namespace moppe::garden {
             11,
             38,
             "Water access",
-            !w.installed ()
+            !water.installed ()
               ? "No fixed taps modelled on this property."
-              : "Straight line to the nearer hose tap. Allow for bends "
+              : "Straight line to the nearest hose tap. Allow for bends "
                 "and obstacles.");
           instruction (
             153,

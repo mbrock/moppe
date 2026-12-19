@@ -18,40 +18,25 @@ namespace moppe::garden {
     }
   }
 
-  std::string_view name (From from) {
-    switch (from) {
-    case From::gate:
-      return "Gate";
-    case From::kitchen:
-      return "Kitchen";
-    case From::container:
-      return "Container";
-    case From::beds:
-      return "Bed tap";
-    case From::bench:
-      return "Rear tap";
-    case From::pin:
-      return "Pin";
-    }
-    return {};
-  }
-
-  plan_position_t Start::point (const Survey& s) const {
+  plan_position_t Start::point (const Survey& s,
+                                const game::Waterworks& w) const {
     namespace hose = game::irrigation;
-    if (from == From::gate)
+    if (from == Station::gate)
       return s.parcel.gate ();
-    if (from == From::pin)
+    if (from == Station::pin)
       return pin;
-    if (from == From::container) {
+    if (from == Station::store && w.service.street_main) {
       auto frame = game::yard::threshold (s.yard, game::yard::store);
       return plan (frame.world (displacement ({}, {}, 1.58f * m)));
     }
     // Use the same footing as the Gardener when opening each tap.
-    unsigned tap = from == From::beds ? 0 : from == From::bench ? 1 : 2;
-    for (const auto& t : hose::targets ({}, s.yard.water))
+    const auto tap = tap_index (from);
+    if (tap >= w.taps ().size ())
+      return s.parcel.gate ();
+    for (const auto& t : hose::targets ({}, w))
       if (t.control == hose::Control { hose::Action::tap_on, tap })
         return plan (t.stand);
-    return plan (s.yard.water.taps ()[tap].base.at);
+    return plan (w.taps ()[tap].base.at);
   }
 
   void Access::visit (plan_position_t a,

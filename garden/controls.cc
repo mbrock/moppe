@@ -216,7 +216,7 @@ namespace moppe::garden {
 
   void Garden::water (seconds_t dt) {
     const auto& state = m_person.water ();
-    if (!m_site.yard.water.installed ())
+    if (!m_person.supply ().installed ())
       return;
     game::irrigation::Input input;
     if (m_view.on_foot () && !m_inspect.editing && !m_inspect.menu &&
@@ -257,7 +257,7 @@ namespace moppe::garden {
   }
 
   std::optional<Chore> Garden::fixture () const {
-    if (!m_site.yard.water.installed () || m_view.mode == Mode::scan ||
+    if (!m_person.supply ().installed () || m_view.mode == Mode::scan ||
         m_view.mode == Mode::district || (!m_view.on_foot () && !m_view.water))
       return {};
     const auto frame = camera ();
@@ -329,7 +329,7 @@ namespace moppe::garden {
       return;
     if (!m_inspect.placing && !m_inspect.measuring)
       if (auto t = fixture ()) {
-        m_inspect.fixture = std::string (t->label ());
+        m_inspect.fixture = std::string (t->label (m_person.supply ().service));
         return;
       }
     if (digger_hit ())

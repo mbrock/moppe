@@ -54,6 +54,7 @@ namespace moppe::garden {
     void clock (hours_t h);
     void routes (render::Renderer& r);
     const Plan& visible_plan () const;
+    void sync_supply ();
     void show_plan (bool visible);
     void invalidate ();
     const Shade* light_reference () const {

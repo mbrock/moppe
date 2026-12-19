@@ -11,7 +11,7 @@ namespace moppe::garden {
     using u::m;
     constexpr auto full = 1.f * proportion[one];
 
-    Station fixture (hose::Control c) {
+    Station fixture (hose::Control c, const game::WaterService& service) {
       switch (c.action) {
       case Act::raise_lid:
       case Act::lower_lid:
@@ -27,31 +27,11 @@ namespace moppe::garden {
       case Act::wash:
       case Act::drain:
       case Act::plug:
-        return Station::kitchen;
+        return tap_station (*service.sink);
       default:
-        return c.tap == 2   ? Station::kitchen
-               : c.tap == 1 ? Station::bench
-                            : Station::beds;
+        return tap_station (c.tap);
       }
     }
-  }
-
-  std::string_view name (Station station) {
-    switch (station) {
-    case Station::street:
-      return "Street main";
-    case Station::store:
-      return "Container";
-    case Station::beds:
-      return "Hammock beds";
-    case Station::bench:
-      return "Workbench";
-    case Station::kitchen:
-      return "Outdoor kitchen";
-    case Station::nozzle:
-      return "Garden hose";
-    }
-    return {};
   }
 
   int Chore::id () const {
@@ -62,12 +42,10 @@ namespace moppe::garden {
     return int (target.control.id ());
   }
 
-  std::string_view Chore::label () const {
+  std::string_view Chore::label (game::WaterService service) const {
     if (door)
       return opening ? "Open the doors" : "Close the doors";
-    return hose::label (target.control,
-                        station == Station::kitchen ? game::yard_service.sink
-                                                    : std::nullopt);
+    return hose::label (target.control, service.sink);
   }
 
   void Watering::record (plan_position_t p, cubic_meters_t v, const Bed* bed) {
@@ -107,7 +85,8 @@ namespace moppe::garden {
   }
 
   bool Gardener::accessible () const {
-    return m_yard.doors[doors::store].open && !door_moving ();
+    return !m_supply.service.street_main ||
+           (m_yard.doors[doors::store].open && !door_moving ());
   }
 
   bool Gardener::at_store () const {
@@ -121,16 +100,16 @@ namespace moppe::garden {
   bool Gardener::within_hose (plan_position_t p) const {
     if (!m_water.armed ())
       return true;
-    const auto& tap = m_site.yard.water.taps ()[*m_water.fitting];
-    return length (p - plan (tap.spout)) <= m_site.yard.water.service.reach ();
+    const auto& tap = m_supply.taps ()[*m_water.fitting];
+    return length (p - plan (tap.spout)) <= m_supply.service.reach ();
   }
 
   Chores Gardener::tasks () const {
     Chores result;
     const auto& k = m_site.yard;
-    if (!k.water.installed () || m_water.gesture)
+    if (!m_supply.installed () || m_water.gesture)
       return result;
-    if (!door_moving ()) {
+    if (m_supply.service.street_main && !door_moving ()) {
       const auto door = doors::threshold (k, doors::store);
       auto latch = door.world (displacement ({}, 1.04f * m, .052f * m));
       auto stand = door.world (displacement ({}, {}, 1.58f * m));
@@ -139,8 +118,8 @@ namespace moppe::garden {
                           true,
                           !accessible () });
     }
-    for (auto t : hose::targets (m_water, k.water, accessible ()))
-      result.push_back ({ fixture (t.control), t });
+    for (auto t : hose::targets (m_water, m_supply, accessible ()))
+      result.push_back ({ fixture (t.control, m_supply.service), t });
     if (m_water.carrying ())
       result.push_back (
         { Station::nozzle, { { Act::put_down }, feet (), feet (), {} } });
@@ -148,10 +127,9 @@ namespace moppe::garden {
   }
 
   std::optional<Chore> Gardener::nearby () const {
-    if (!m_site.yard.water.installed () || m_water.gesture || m_task)
+    if (!m_supply.installed () || m_water.gesture || m_task)
       return {};
-    auto control =
-      hose::offer (m_water, m_site.yard.water, feet (), {}, accessible ());
+    auto control = hose::offer (m_water, m_supply, feet (), {}, accessible ());
     auto actions = tasks ();
     if (control && control->action != Act::put_down)
       for (const auto& t : actions)
@@ -206,19 +184,14 @@ namespace moppe::garden {
       return false;
     cancel ();
     m_before_use = tasks ();
-    return hose::perform (
-      m_water, m_site.yard.water, { Act::put_down }, feet ());
+    return hose::perform (m_water, m_supply, { Act::put_down }, feet ());
   }
 
   bool Gardener::operate (const Chore& t) {
     m_before_use = tasks ();
     if (!t.door)
-      return hose::perform (m_water,
-                            m_site.yard.water,
-                            t.target.control,
-                            feet (),
-                            {},
-                            accessible ());
+      return hose::perform (
+        m_water, m_supply, t.target.control, feet (), {}, accessible ());
     auto& d = m_yard.doors[doors::store];
     if (door_moving () || d.open == t.opening ||
         length (plan (feet ()) - plan (t.target.stand)) > .52f * m ||
@@ -233,7 +206,7 @@ namespace moppe::garden {
                        const Shade& world,
                        const Shade& proposed) {
     const auto& k = m_site.yard;
-    if (!k.water.installed ())
+    if (!m_supply.installed ())
       return;
     dt = std::clamp (dt, seconds_t {}, .16f * u::s);
     if (door_moving ()) {
@@ -255,7 +228,7 @@ namespace moppe::garden {
       m_delivery.record (at, volume, bed ? bed : world.bed_at (at));
     };
     hose::step (m_water,
-                k.water,
+                m_supply,
                 feet (),
                 m_body.heading (),
                 input,

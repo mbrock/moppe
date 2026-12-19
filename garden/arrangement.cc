@@ -127,6 +127,12 @@ namespace moppe::garden {
       auto first = m_points.empty () ? *m_cursor : m_points.front ();
       m_pieces.push_back ({ model.placed (first, false), false });
     }
+    if (model.kind == Kind::post &&
+        layout.posts (site) + m_pieces.size () > game::Waterworks::max_taps) {
+      m_problem = "One garden can have up to four hose posts";
+      for (auto& piece : m_pieces)
+        piece.blocked = true;
+    }
     for (size_t i = 0; i < m_pieces.size (); ++i) {
       auto& [item, blocked] = m_pieces[i];
       if (auto why = layout.conflict (site, item); !why.empty ()) {

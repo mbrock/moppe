@@ -104,7 +104,7 @@ the outline along that axis. Check the actual area in the preview.
 ### Model what is there today
 
 On a local plot, choose **Edit site** in Plan. Put down the existing
-house, shed, paths, paving, fences, benches and trees using the same
+house, shed, paths, paving, fences, benches, taps and trees using the same
 drag handles and measurement fields as the layout editor. Use **Name**
 to identify a feature. **Discard** returns to the layout you left.
 The site editor holds changes in memory until you choose **Save site**.
@@ -198,7 +198,8 @@ can find again. Plans and CSV files report northing as minus Z.
 
 The local plot uses the same walker, proposal tools, named layouts,
 route study, sunlight, terrain sections and printing as the measured
-garden. It has no city imagery, scanned mesh, plumbing or digger.
+garden. It has no city imagery, scanned mesh or digger. Add taps to
+model the water supply.
 The sections on these features below refer to the private study.
 
 ## Take a walk
@@ -237,6 +238,7 @@ The sections on these features below refer to the private study.
 - In **Plan**, choose **Grow** for raised beds, fruit, shrubs, hedges,
   clover, wildflowers, shade trees and spruce. **Build** has houses,
   sheds, fences, benches, patios, paths, compost bins and water butts.
+  A local plot also has a **Hose post**.
   A bench can stand on a patio. A tree can grow in a patch of flowers.
   Click for the usual size or drag to draw. Draw between opposite
   corners for a bed, building or patch. For a path, fence or hedge,
@@ -272,7 +274,8 @@ The sections on these features below refer to the private study.
   original positions when reopened. Layouts with mulch use
   version 3. A custom water butt tap height uses version 4. Older plans
   still load. Local plots use version 5, which includes the property ID.
-  The new tools use version 6, adding the roof rise. A building's
+  Version 6 adds roof rise. Version 7 adds hose posts and the shared
+  hose length in metres (zero inherits the site value). A building's
   eaves are measured from a level base at the highest corner of its
   footprint. Set **Roof rise** to zero for a flat roof. Proposed roofs
   are eligible for rain trials alongside the fixed ones.
@@ -407,7 +410,8 @@ gives examples of low flowering cover in a lawn.
 ## Compare daily walks
 
 Press `Z` or choose **Routes**. In Plan, click a destination. Compare
-the gate, kitchen, container and both hose points as starting places.
+the gate and installed taps as starting places. On the measured site,
+the container and kitchen are also available.
 Choose **My position** to start where the gardener stands, or right-click
 the ground and choose **Start here**. A bed uses the nearest reachable
 working edge. Escape releases the destination. Press `J` to see the same
@@ -453,17 +457,35 @@ requirement. A small elevation difference can give very little flow.
 explains pressure and friction in low-pressure irrigation.
 
 Check the roof, outlet, terrain and possible pipe route on site. The
-diagram ignores obstacles and is independent of the 25 m mains hose.
+diagram ignores obstacles and is independent of the garden hose.
 The rain settings are temporary. The planting schedule includes estimated
 barrel capacity and tap height.
 
 ## Water the garden
 
-Open **Water** or press `U`. The two dashed circles on the plan mark
-25 m from the hose connections. They show straight-line reach. The street
-main and black pipe route are estimates. Switch with `J` to see the same
-fittings up close. Choosing a task walks to it in the garden. You can
-also click a fitting or press `F` for the nearest action.
+In **Plan**, add a **Hose post** under **Build** to try one location.
+Use **Edit site** to install an existing post across all layouts.
+The short tick faces the operator. Leave working space in front.
+A local garden can have up to four posts in total. Each assumes a live
+supply. Water comes from the post, independently of any water butts.
+
+Open **Water** or press `U`. Dashed circles show straight-line reach.
+The same taps are available in **Routes** and on the water sheet in
+both PDF sizes. Choose an action to walk to a fitting, click it directly,
+or press `F` for the nearest action. Use `J` to see the same fittings
+in the garden and on the map.
+
+On a local plot, **Take hose** at tap A, **Connect** at any tap and
+**Open tap**. Hold the primary mouse button or `V` and aim at a bed.
+Close the tap and unclip before taking the hose elsewhere. Press `X`
+to lay it down or **Hang hose** to put it away. While it hangs, try
+lengths from 5 to 50 m with **−** and **+**. This saves the choice in
+the current layout. **Default** returns to the shared site length.
+In **Edit site**, these controls set the shared length. A new garden
+starts at 25 m. The example uses 15 m.
+
+On the original measured site the 25 m hose, street main and outdoor
+kitchen are part of the survey. The main and pipe route are estimates.
 
 1. Lift the street cover, turn on the main and lower the cover.
 2. Open the container and take the coiled hose from the wall.
@@ -483,7 +505,7 @@ is one millimetre. Water darkens the bed surface in proportion to this
 reading. These are simulated amounts for the current visit.
 They follow the play clock, even when the sun animation is paused.
 They do not estimate moisture retention, rainfall or the real flow rate.
-Only the design is saved. The next visit begins with the supply off.
+Only the design is saved. The next visit begins with closed taps.
 
 ## Reading the sun study
 

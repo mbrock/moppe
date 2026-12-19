@@ -1,16 +1,15 @@
 #pragma once
 
-#include "plan.hh"
+#include "plumbing.hh"
 
 namespace moppe::garden {
-  enum class From { gate, kitchen, container, beds, bench, pin };
-  std::string_view name (From);
   struct Start {
-    From from = From::gate;
+    Station from = Station::gate;
     plan_position_t pin {};
-    plan_position_t point (const Survey&) const;
-    bool hose () const {
-      return from == From::beds || from == From::bench;
+    plan_position_t point (const Survey&, const game::Waterworks&) const;
+    bool hose (const game::Waterworks& w) const {
+      return tap_index (from) < w.taps ().size () &&
+             tap_index (from) != w.service.sink;
     }
   };
 

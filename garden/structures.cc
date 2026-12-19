@@ -148,7 +148,9 @@ namespace moppe::garden {
     dl.push ();
     dl.translate (s.on_ground (p.at));
     dl.rotate (-radians_t (p.angle), world_up);
-    if (p.kind == Kind::bench) {
+    if (p.kind == Kind::post)
+      game::draw_hose_post (dl, nullptr);
+    else if (p.kind == Kind::bench) {
       // wayside.py's bench has a raked back in -Z. Re-centre its
       // visible bounds before putting the splayed legs in the ground.
       dl.scale (scalar_value (p.width / (2.12f * m)),

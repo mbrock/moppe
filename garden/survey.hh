@@ -102,6 +102,8 @@ namespace moppe::garden {
     // Measured fittings that supersede individual game assets.
     std::set<std::string> places;
     game::KalnaSite yard;
+    // A project may override this shared hose in an individual layout.
+    meters_t hose_length = game::WaterService {}.hose_length;
 
     static Survey load (const fs::path&);
     void add_solid (Fitting);

@@ -1,9 +1,11 @@
 #pragma once
 
+#include <moppe/game/waterworks.hh>
 #include <moppe/gfx/math.hh>
 
 #include <array>
 #include <iterator>
+#include <span>
 #include <stdexcept>
 #include <string_view>
 
@@ -26,10 +28,11 @@ namespace moppe::garden {
     patio = 12,
     bench = 13,
     broadleaf = 14,
-    spruce = 15
+    spruce = 15,
+    post = 16
   };
 
-  enum class Form { rectangle, run, round };
+  enum class Form { rectangle, run, round, fixture };
   enum class Use { solid, tree, path, cover, building };
 
   struct Tool {
@@ -80,15 +83,18 @@ namespace moppe::garden {
       { Kind::broadleaf, "Shade tree", "Shade tree", round, tree,
         6.f*m, 6.f*m, 9.f*m, {}, "maple" },
       { Kind::spruce, "Spruce", "Plant spruce", round, tree,
-        3.4f*m, 3.4f*m, 8.f*m, {}, "spruce" }
+        3.4f*m, 3.4f*m, 8.f*m, {}, "spruce" },
+      { Kind::post, "Hose post", "Add a tap", fixture, solid,
+        game::HosePost::width, game::HosePost::depth, game::HosePost::height }
     });
     // clang-format on
   }();
 
   // Durable features that can be surveyed once for every layout.
   inline constexpr std::array property_tools {
-    Kind::house, Kind::shed,      Kind::path,   Kind::patio, Kind::fence,
-    Kind::bench, Kind::broadleaf, Kind::spruce, Kind::fruit, Kind::shrub
+    Kind::house, Kind::shed,  Kind::path,      Kind::patio,
+    Kind::fence, Kind::bench, Kind::broadleaf, Kind::spruce,
+    Kind::fruit, Kind::shrub, Kind::post
   };
   constexpr bool site_feature (Kind k) {
     for (auto item : property_tools)
@@ -98,13 +104,18 @@ namespace moppe::garden {
   }
 
   enum class Collection { grow, build };
-  constexpr auto tools (Collection group) {
-    using enum Kind;
-    return group == Collection::grow
-             ? std::array { bed,    shrub,  fruit,     hedge,
-                            clover, meadow, broadleaf, spruce }
-             : std::array { path, compost, barrel, house,
-                            shed, fence,   patio,  bench };
+  inline constexpr std::array grow_tools { Kind::bed,       Kind::shrub,
+                                           Kind::fruit,     Kind::hedge,
+                                           Kind::clover,    Kind::meadow,
+                                           Kind::broadleaf, Kind::spruce };
+  inline constexpr std::array build_tools {
+    Kind::path,  Kind::compost, Kind::barrel, Kind::house, Kind::shed,
+    Kind::fence, Kind::patio,   Kind::bench,  Kind::post
+  };
+  constexpr std::span<const Kind> tools (Collection group) {
+    if (group == Collection::grow)
+      return grow_tools;
+    return build_tools;
   }
 
   static_assert ([] {

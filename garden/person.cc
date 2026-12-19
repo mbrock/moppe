@@ -79,21 +79,23 @@ namespace moppe::garden {
                            unit_direction (Vec3 (0, 1, 0)),
                            t.height,
                            t.trunk_radius });
-    if (m_site.yard.water.installed ()) {
+    if (m_site.local_plot () || m_site.yard.water.installed ()) {
       // Navigation uses tall columns so the walker routes around shallow
       // boxes. A spray must instead clear their real rims. Share the
       // physical yard solids with the game, including the raised beds.
       m_spray_obstacles.set_trunks (stems, {});
-      game::RigaWalkways fittings;
-      fittings.build ({ .kalna = m_site.yard },
-                      { .ground =
-                          [&] (plan_position_t p) {
-                            return terrain::surface_elevation_point (
-                              m_site.level (p));
-                          } },
-                      bed_solids (m_site),
-                      { .platforms = m_site.places.contains ("slabs") });
-      m_spray_obstacles.append_boxes (fittings.boxes);
+      if (!m_site.local_plot ()) {
+        game::RigaWalkways fittings;
+        fittings.build ({ .kalna = m_site.yard },
+                        { .ground =
+                            [&] (plan_position_t p) {
+                              return terrain::surface_elevation_point (
+                                m_site.level (p));
+                            } },
+                        bed_solids (m_site),
+                        { .platforms = m_site.places.contains ("slabs") });
+        m_spray_obstacles.append_boxes (fittings.boxes);
+      }
       std::vector<SolidBox> objects;
       for (const auto& [axis, depth, bottom, top] : m_site.fittings) {
         auto centre = axis.a + (axis.b - axis.a) / 2;
@@ -174,6 +176,17 @@ namespace moppe::garden {
   }
 
   void Gardener::proposals (const Plan& design) {
+    // Moving a bed must not put down a held nozzle. Moving its tap must
+    // retire the old hose nodes, controls and in-flight drops together.
+    auto next = installation (m_site, design);
+    if (!same_installation (next, m_supply)) {
+      if (m_task)
+        cancel ();
+      m_supply = std::move (next);
+      m_water = {};
+      m_aim.reset ();
+      m_before_use = {};
+    }
     std::vector<SolidBox> boxes;
     std::vector<SolidBox> spray;
     m_solids.clear ();
@@ -181,7 +194,7 @@ namespace moppe::garden {
       auto footprint = plant.footprint ();
       const auto w = footprint.width, d = footprint.depth;
       m_solids.push_back (footprint.expanded (clearance));
-      if (m_site.yard.water.installed ())
+      if (m_supply.installed ())
         spray.push_back (box (m_site.on_ground (plant.at, plant.height / 2),
                               spatial::bearing (plant.angle + 90.f * u::deg),
                               w,
@@ -194,8 +207,7 @@ namespace moppe::garden {
                             d));
     });
     m_obstacles.set_tile_boxes (1, boxes);
-    if (m_site.yard.water.installed ())
-      m_spray_obstacles.set_tile_boxes (1, spray);
+    m_spray_obstacles.set_tile_boxes (1, spray);
   }
 
   bool Gardener::free_at (plan_position_t p) const {
@@ -399,7 +411,7 @@ namespace moppe::garden {
     m_gesture = std::min (WalkerPose::pick_time, m_gesture + dt);
     m_body.set_walk (pace * control_signal[one]);
     m_body.set_run (input.run);
-    game::irrigation::tether (m_body, m_water, m_site.yard.water);
+    game::irrigation::tether (m_body, m_water, m_supply);
     m_body.advance (dt, m_ground, {}, &m_obstacles);
     if (!m_route.empty ()) {
       const auto p = plan (m_route.back ());

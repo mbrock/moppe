@@ -13,6 +13,8 @@ namespace moppe::garden {
       throw std::invalid_argument ("Editing a measured survey is unavailable.");
     if (features.items.size () > 512)
       throw std::invalid_argument ("Use at most 512 existing features.");
+    if (!features.valid_service (site))
+      throw std::invalid_argument ("Check the hose length and number of taps.");
     for (int i = 0; i < int (features.items.size ()); ++i) {
       const auto& p = features.items[i];
       if (!site_feature (p.kind))
@@ -23,6 +25,8 @@ namespace moppe::garden {
                                      std::string (why));
       }
     }
+    if (features.hose > meters_t {})
+      site.hose_length = features.hose;
     for (const auto& p : features.items) {
       if (p.roofed ()) {
         site.add_building (p.building (site));
@@ -41,8 +45,9 @@ namespace moppe::garden {
 
   const Proposal*
   new_conflict (const Survey& bare, const Survey& changed, const Plan& layout) {
+    const bool too_many = !layout.valid_service (changed);
     for (const auto& p : layout.items)
-      if (!p.fits (changed) ||
+      if ((too_many && p.kind == Kind::post) || !p.fits (changed) ||
           (!p.on_clear_ground (changed) && p.on_clear_ground (bare)))
         return &p;
     return nullptr;

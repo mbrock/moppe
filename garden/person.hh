@@ -1,6 +1,6 @@
 #pragma once
 
-#include "plan.hh"
+#include "plumbing.hh"
 
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/irrigation.hh>
@@ -23,9 +23,6 @@ namespace moppe::garden {
     bool sowing = false;
   };
 
-  enum class Station { street, store, beds, bench, kitchen, nozzle };
-  std::string_view name (Station);
-
   struct Chore {
     Station station;
     game::irrigation::Target target;
@@ -33,7 +30,7 @@ namespace moppe::garden {
     bool opening = false;
 
     int id () const;
-    std::string_view label () const;
+    std::string_view label (game::WaterService) const;
   };
 
   // Landed water in a 20 cm grid. Volumes on bed soil are also counted
@@ -84,6 +81,9 @@ namespace moppe::garden {
     bool within_hose (plan_position_t) const;
     bool at_store () const;
     game::WalkerPose pose () const;
+    const game::Waterworks& supply () const {
+      return m_supply;
+    }
     const game::Irrigation& water () const {
       return m_water;
     }
@@ -127,6 +127,7 @@ namespace moppe::garden {
     mov::TrunkField m_spray_obstacles;
     std::vector<spatial::Footprint> m_solids;
     game::Walker m_body;
+    game::Waterworks m_supply;
     game::Irrigation m_water;
     Watering m_delivery;
     std::optional<Chore> m_task;

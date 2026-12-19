@@ -48,7 +48,7 @@ namespace moppe::garden {
                       .duplicate (root.directory, "Layouts");
       auto stored = LocalProject::read (second.directory);
       MOPPE_CHECK (stored.site.plot_id != first.plot_id);
-      MOPPE_CHECK (stored.features.items == original.features.items);
+      MOPPE_CHECK (stored.features == original.features);
       MOPPE_CHECK (stored.designs.size () == 2);
       MOPPE_CHECK (stored.designs[1].preview->items ==
                    original.designs[1].preview->items);

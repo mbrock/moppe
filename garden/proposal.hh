@@ -82,7 +82,8 @@ namespace moppe::garden {
     }
 
     bool structure () const {
-      return roofed () || kind == Kind::fence || kind == Kind::bench;
+      return roofed () || kind == Kind::fence || kind == Kind::bench ||
+             fixture ();
     }
     Building building (const Survey&) const;
     position_t top_sensor (const Survey&) const;
@@ -100,6 +101,9 @@ namespace moppe::garden {
     std::string_view obstruction (const Survey&) const;
     bool on_clear_ground (const Survey& site) const {
       return obstruction (site).empty ();
+    }
+    bool fixture () const {
+      return tool (kind).form == Form::fixture;
     }
     bool round () const {
       return tool (kind).form == Form::round;

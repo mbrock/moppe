@@ -13,9 +13,15 @@ namespace moppe::garden {
     files::AtomicOutput output (file);
     auto& out = output.stream ();
     // Keep layouts in the oldest format that preserves their proposals.
-    const bool extended = std::ranges::any_of (items, [] (const Proposal& p) {
-      return int (p.kind) > int (Kind::meadow);
-    });
+    if (!valid_service (s))
+      throw std::runtime_error ("Invalid hose length or too many taps");
+    const bool plumbing =
+      hose != meters_t {} ||
+      std::ranges::find (items, Kind::post, &Proposal::kind) != items.end ();
+    const bool extended =
+      plumbing || std::ranges::any_of (items, [] (const Proposal& p) {
+        return int (p.kind) > int (Kind::meadow);
+      });
     const bool identified = s.local_plot () || extended;
     const bool adjustable =
       identified || std::ranges::any_of (items, [] (const Proposal& p) {
@@ -26,7 +32,8 @@ namespace moppe::garden {
         return p.mulch.present ();
       });
     out << "GARDEN_PLAN "
-        << (extended     ? 6
+        << (plumbing     ? 7
+            : extended   ? 6
             : identified ? 5
             : adjustable ? 4
             : covering   ? 3
@@ -37,6 +44,8 @@ namespace moppe::garden {
         << std::setprecision (9);
     if (identified)
       out << std::quoted (s.plot_id) << '\n';
+    if (plumbing)
+      out << meters_value (hose) << '\n';
     for (const auto& p : items) {
       if (!p.fits (s) || p.label.find_first_of ("\r\n") != std::string::npos)
         throw std::runtime_error ("Invalid plan item");
@@ -67,7 +76,8 @@ namespace moppe::garden {
     Survey::coordinate_t e {}, n {};
     if (header.ends_with ('\r'))
       header.pop_back ();
-    const bool extended = header == "GARDEN_PLAN 6";
+    const bool plumbing = header == "GARDEN_PLAN 7";
+    const bool extended = header == "GARDEN_PLAN 6" || plumbing;
     const bool identified = header == "GARDEN_PLAN 5" || extended;
     const bool adjustable = header == "GARDEN_PLAN 4" || identified;
     const bool covered = header == "GARDEN_PLAN 3" || adjustable;
@@ -81,6 +91,9 @@ namespace moppe::garden {
     if ((!extended && identified != s.local_plot ()) ||
         (identified && (!(in >> std::quoted (id)) || id != s.plot_id)))
       throw std::runtime_error ("This layout belongs to another property");
+    if (plumbing && (!s.local_plot () ||
+                     !(in >> result.hose.numerical_value_ref_in (u::m))))
+      throw std::runtime_error ("Missing local hose length");
     while (in >> std::ws && !in.eof ()) {
       int kind, crop = 0, material = 0;
       Proposal p;
@@ -96,6 +109,7 @@ namespace moppe::garden {
           (adjustable && !metres (p.outlet)) ||
           (extended && !metres (p.rise)) || !(in >> std::quoted (p.label)) ||
           (!extended && kind > int (Kind::meadow)) ||
+          (!plumbing && kind > int (Kind::spruce)) ||
           p.label.find_first_of ("\r\n") != std::string::npos || material < 0 ||
           material >= int (std::size (coverings)) || crop < 0 ||
           crop >= int (std::size (crops)) || kind < 0 ||
@@ -119,6 +133,8 @@ namespace moppe::garden {
         }
       result.items.push_back (std::move (p));
     }
+    if (!result.valid_service (s))
+      throw std::runtime_error ("Invalid hose length or too many taps");
     if (in.bad ())
       throw std::runtime_error ("Cannot read plan");
     return result;

@@ -225,16 +225,16 @@ namespace moppe::garden {
       yard (s, world, nullptr);
       Access paths;
       paths.layout (s, {});
-      for (auto from : { From::gate,
-                         From::container,
-                         From::kitchen,
-                         From::beds,
-                         From::bench }) {
-        MOPPE_CHECK (paths.measure (Start { from }.point (s)));
+      for (auto from : { Station::gate,
+                         Station::store,
+                         Station::tap_c,
+                         Station::tap_a,
+                         Station::tap_b }) {
+        MOPPE_CHECK (paths.measure (Start { from }.point (s, s.yard.water)));
         auto trip = paths.to (s.parcel.gate ());
         MOPPE_CHECK (trip && trip->distance < 95.f * m);
-        std::cerr << name (from) << " to gate " << meters_value (trip->distance)
-                  << " m\n";
+        std::cerr << name (from, s.yard.water.service) << " to gate "
+                  << meters_value (trip->distance) << " m\n";
       }
     }
 
@@ -343,7 +343,7 @@ namespace moppe::garden {
           while (ok && g.busy () && frame++ < 36 * 30)
             ok = advance ();
           if (path || !ok || g.busy ())
-            std::cerr << t.label () << "  " << frame << "  "
+            std::cerr << t.label (g.supply ().service) << "  " << frame << "  "
                       << meters_value (x_of (g.feet ())) << " "
                       << meters_value (z_of (g.feet ())) << " to "
                       << meters_value (x_of (t.target.stand)) << " "
@@ -1386,7 +1386,9 @@ start 212 206
           MOPPE_CHECK (!structure_triangles (site, p).empty ());
           auto shade = loaded.shadows (site);
           // Cross the middle seat plank, avoiding the gaps either side.
-          auto sample = p.point (.17f, p.kind == Kind::bench ? .1f : 0.f);
+          auto sample = p.fixture ()
+                          ? p.point (.302f, 0.f)
+                          : p.point (.17f, p.kind == Kind::bench ? .1f : 0.f);
           MOPPE_CHECK (!shade.lit (site.on_ground (sample, .12f * m),
                                    unit_direction (Vec3 (0, 1, 0)),
                                    {}));

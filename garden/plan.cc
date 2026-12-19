@@ -75,6 +75,10 @@ namespace moppe::garden {
 
   bool Proposal::fits (const Survey& site) const {
     using u::m;
+    const auto& model = tool (kind);
+    if (fixture () && (!site.local_plot () || width != model.width ||
+                       depth != model.depth || height != model.height))
+      return false;
     if (!spatial::finite (at) || !mulch.valid () ||
         (roofed () ? (width < 1.f * m || depth < 1.f * m || height < 1.f * m ||
                       !(rise >= meters_t {} && rise <= 12.f * m))
@@ -120,7 +124,7 @@ namespace moppe::garden {
     auto item = placed (start, snap);
     start = item.at;
     end = placed (end, snap).at;
-    if (round ())
+    if (round () || fixture ())
       return placed (end, snap);
     const auto local = item.outline ().frame.local (end);
     item.at = start + (end - start) / 2;
@@ -269,8 +273,24 @@ namespace moppe::garden {
     return footprint ().overlaps (other.footprint ());
   }
 
+  unsigned Plan::posts (const Survey& site) const {
+    return std::ranges::count (site.hardscape, Kind::post, &Proposal::kind) +
+           std::ranges::count (items, Kind::post, &Proposal::kind);
+  }
+
+  bool Plan::valid_service (const Survey& site) const {
+    if (!site.local_plot ())
+      return hose == meters_t {};
+    return posts (site) <= game::Waterworks::max_taps &&
+           (hose == meters_t {} || game::WaterService::valid_length (hose));
+  }
+
   std::string_view
   Plan::conflict (const Survey& s, const Proposal& item, int except) const {
+    if (item.kind == Kind::post &&
+        (except < 0 || items.at (except).kind != Kind::post) &&
+        posts (s) >= game::Waterworks::max_taps)
+      return "One garden can have up to four hose posts";
     if (auto reason = item.obstruction (s); !reason.empty ())
       return reason;
     for (int i = 0; i < int (items.size ()); ++i)

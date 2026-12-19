@@ -324,9 +324,10 @@ namespace moppe::garden {
       colour (m_view.layer == Layer::routes ? Layer::terrain : Layer::routes);
       return;
     case A::departure:
-      if (From (arg) == From::pin && m_view.departure.from != From::pin)
+      if (Station (arg) == Station::pin &&
+          m_view.departure.from != Station::pin)
         m_view.departure.pin = plan (m_person.feet ());
-      m_view.departure.from = From (arg);
+      m_view.departure.from = Station (arg);
       m_origin_dirty = true;
       return;
     case A::visits:
@@ -334,14 +335,36 @@ namespace moppe::garden {
       return;
     case A::from_here:
       if (m_inspect.at && m_site.parcel.contains (*m_inspect.at)) {
-        m_view.departure = { From::pin, *m_inspect.at };
+        m_view.departure = { Station::pin, *m_inspect.at };
         m_origin_dirty = true;
         cancel ();
       } else
         say ("Pick a starting point inside the plot");
       return;
+    case A::hose_length: {
+      if (!m_site.local_plot () || !m_person.supply ().installed ())
+        return;
+      if (!m_view.visibility.proposed)
+        return say ("Show your plan to change the hose.");
+      if (m_person.water ().hose != game::irrigation::Place::rack ||
+          m_person.busy ())
+        return say ("Hang up the hose before changing it.");
+      using Service = game::WaterService;
+      const auto current = m_person.supply ().service.hose_length;
+      const auto next = arg ? std::clamp (current + arg * u::m,
+                                          Service::shortest,
+                                          Service::longest)
+                            : m_site.hose_length;
+      if (next != current || (!arg && m_plan.hose != meters_t {})) {
+        m_layouts.history ().remember (m_plan);
+        m_plan.hose = arg ? next : meters_t {};
+        m_person.proposals (m_plan);
+        save (false);
+      }
+      return;
+    }
     case A::water:
-      if (m_site.yard.water.installed ()) {
+      if (m_person.supply ().installed ()) {
         if (m_view.layer == Layer::routes)
           colour (Layer::terrain);
         if (m_view.mode == Mode::scan || m_view.mode == Mode::district)

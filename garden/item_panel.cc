@@ -36,7 +36,7 @@ namespace moppe::garden::panel {
       p.line (a, b, 2.2f, colour);
     }
     const auto centre = (corners[0] + corners[count / 2]) * .5f;
-    if (item.roofed ()) {
+    if (item.roofed () || item.fixture ()) {
       // The short tick marks the front so a half turn is visible even
       // on a symmetrical roof.
       auto front = .5f * (corners[2] + corners[3]);
@@ -79,7 +79,7 @@ namespace moppe::garden::panel {
     if (tool (item.kind).form == Form::run) {
       handle ((corners[0] + corners[3]) / 2, Grip::start);
       handle ((corners[1] + corners[2]) / 2, Grip::end);
-    } else {
+    } else if (!item.fixture ()) {
       const auto narrow = std::min (length (corners[1] - corners[0]),
                                     length (corners[3] - corners[0])) < 16;
       for (int i = 0; i < 4; ++i)
@@ -213,7 +213,10 @@ namespace moppe::garden::panel {
                    item.roofed () && !inspect.position ? 27 : 33);
       if (inspect.position)
         p.label (l, y + 188, "Centre from plot origin", 14, sage);
-      else if (item.round ())
+      else if (item.fixture ()) {
+        p.label (l, y + 125, "Face the tap into free space.", 14, sage);
+        p.label (l, y + 147, "Open Water to try the hose.", 14, mint);
+      } else if (item.round ())
         p.label (l, y + 167, "Drag to move", 14, sage);
     }
     p.button (x + 13,

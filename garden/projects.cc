@@ -116,9 +116,9 @@ namespace moppe::garden {
     copy.name = name;
     return create_project (
       root / name, copy.describe (new_id (), this), [&] (Survey& s) {
-        install_existing (s, features);
-        if (!features.items.empty ())
+        if (!features.items.empty () || features.hose != meters_t {})
           features.save (s, existing_file (s));
+        install_existing (s, features);
         const auto destination = s.directory.parent_path ();
         const auto home = destination / "design.garden";
         Layouts copies (home, true);

@@ -1,6 +1,6 @@
 MOPPE_PLOT 1
 # A fictional garden with a clipped corner. Edit site moves the cottage,
-# shed, patio, established trees and main path together across layouts.
+# shed, patio, water post, established trees and path across layouts.
 id meadow-cottage
 name Meadow Cottage
 location 56.95 24.1 riga

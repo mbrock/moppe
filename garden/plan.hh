@@ -7,6 +7,11 @@
 namespace moppe::garden {
   struct Plan {
     std::vector<Proposal> items;
+    // Zero inherits the property's hose, even if the layout predates it.
+    meters_t hose {};
+    bool operator== (const Plan&) const = default;
+    unsigned posts (const Survey&) const;
+    bool valid_service (const Survey&) const;
 
     std::optional<int> find (plan_position_t p) const;
     // A single placement rule for the pointer, live preview and commit.

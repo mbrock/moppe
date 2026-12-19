@@ -583,7 +583,8 @@ namespace moppe::garden {
                                    &gardener.ground (),
                                    actor.position,
                                    &gardener.obstacles ());
-      game::irrigation::pose (body, actor, gardener.water (), s.yard.water);
+      game::irrigation::pose (
+        body, actor, gardener.water (), gardener.supply ());
     }
     auto draw = [&] (const MeshPtr& mesh, DisplayColor tint = unchanged) {
       if (mesh)
@@ -615,7 +616,7 @@ namespace moppe::garden {
       }
       m_water.clear (frame.eye);
       game::irrigation::draw (
-        m_water, gardener.water (), s.yard.water, frame.eye, {}, casting);
+        m_water, gardener.water (), gardener.supply (), frame.eye, {}, casting);
       digger.draw (r, m_water, casting);
       if (!m_water.empty ())
         r.draw_list (m_water);

@@ -15,15 +15,19 @@ namespace moppe::garden {
   using namespace panel;
   namespace {
     void tool_grid (Paper& p,
+                    const Survey& s,
                     const View& view,
                     const Inspect& inspect,
                     float x,
                     float y,
                     bool menu) {
       const auto width = menu ? 118 : 98;
-      const auto height = menu ? 35 : 29;
+      const bool compact =
+        s.local_plot () &&
+        (view.editing_site || view.collection == Collection::build);
       const auto step = menu ? 123 : 102;
-      const auto row = menu ? 40 : 34;
+      const auto row = menu ? (compact ? 33 : 40) : (compact ? 28 : 34);
+      const auto height = row - (compact ? 3 : 5);
       auto group =
         [&] (Collection collection, int column, std::string_view title) {
           p.button (x + step * column,
@@ -39,10 +43,12 @@ namespace moppe::garden {
       auto show = [&] (const auto& items, int first) {
         int i = 0;
         for (auto k : items) {
+          if (k == Kind::post && !s.local_plot ())
+            continue;
           const auto& t = tool (k);
           p.button (x + step * (i % 2),
                     y + row * (first + i / 2),
-                    width,
+                    k == Kind::post ? width + step : width,
                     menu ? t.verb : t.name,
                     menu ? A::place : A::choose_tool,
                     active && active->kind == k,
@@ -58,12 +64,16 @@ namespace moppe::garden {
       show (tools (view.collection), 1);
     }
 
-    void site_actions (Paper& p, float x, float y) {
-      p.panel (x, y, 357, 64);
-      p.label (x + 16, y + 27, "Existing site", 19, cream, true);
+    void site_actions (Paper& p, float x, float y, bool compact = false) {
+      const auto shift = compact ? 61 : 0;
+      p.panel (x, y, 357 - shift, 64);
+      p.label (
+        x + 16, y + 27, compact ? "Site" : "Existing site", 19, cream, true);
       p.label (x + 16, y + 48, "All layouts", 14, mint);
-      p.button (x + 157, y + 13, 81, "Discard", A::site_discard, false, 0, 38);
-      p.button (x + 245, y + 13, 101, "Save site", A::site_apply, true, 0, 38);
+      p.button (
+        x + 157 - shift, y + 13, 81, "Discard", A::site_discard, false, 0, 38);
+      p.button (
+        x + 245 - shift, y + 13, 101, "Save site", A::site_apply, true, 0, 38);
     }
 
     float top_of_editor (float height) {
@@ -135,7 +145,10 @@ namespace moppe::garden {
                 40);
     }
 
-    void route_panel (Paper& p, const View& view, const Inspect& i, bool taps) {
+    void route_panel (Paper& p,
+                      const View& view,
+                      const Inspect& i,
+                      const game::Waterworks& w) {
       p.panel (18, 94, 237, 476);
       p.label (33, 122, "Walking routes", 20, cream, true);
       p.button (214, 103, 30, "×", A::routes, false, 0, 27);
@@ -149,28 +162,24 @@ namespace moppe::garden {
                 0,
                 25);
       const auto from = view.departure.from;
-      constexpr From stations[] {
-        From::gate, From::kitchen, From::container, From::beds, From::bench
-      };
-      for (int j = 0; j < int (std::size (stations)); ++j) {
+      const auto stations = departures (w);
+      for (int j = 0; j < int (stations.size ()); ++j) {
         auto station = stations[j];
-        if (!taps && station != From::gate)
-          continue;
         p.button (30 + (j % 2) * 109,
                   161 + 35 * (j / 2),
                   104,
-                  name (station),
+                  name (station, w.service),
                   A::departure,
                   from == station,
                   int (station));
       }
-      p.button (139,
-                231,
+      p.button (30 + (stations.size () % 2) * 109,
+                161 + 35 * (stations.size () / 2),
                 104,
-                from == From::pin ? "Pinned start" : "My position",
+                from == Station::pin ? "Pinned start" : "My position",
                 A::departure,
-                from == From::pin,
-                int (From::pin));
+                from == Station::pin,
+                int (Station::pin));
       p.label (33, 283, "Right-click to start elsewhere", 14, sage);
       p.box (32, 297, 209, 1, sea);
       p.label (33, 321, "ONE WAY   /   METRES", 12, sage, true);
@@ -197,8 +206,8 @@ namespace moppe::garden {
                  TextAlign::Right);
         p.label (
           33, 418, format ("%.2f m uphill", meters_value (t.climb)), 15, sage);
-        if (view.departure.hose ()) {
-          auto longer = t.distance > game::yard_service.hose_length;
+        if (view.departure.hose (w)) {
+          auto longer = t.distance > w.service.hose_length;
           p.label (33,
                    443,
                    longer ? "Walk exceeds hose length"
@@ -343,7 +352,8 @@ namespace moppe::garden {
     const bool scan = view.mode == Mode::scan;
     const bool walking = view.on_foot ();
     const bool high = view.mode == Mode::district;
-    const bool plumbed = s.yard.water.installed () && !scan && !high;
+    const auto& supply = person.supply ();
+    const bool plumbed = supply.installed () && !scan && !high;
     const bool water = view.water && plumbed;
     const bool heat = view.layer == Layer::sun;
     const auto reference = previous && !layouts.previous ().empty ()
@@ -400,7 +410,11 @@ namespace moppe::garden {
     if (water && !walking)
       water_map (p, s, frame, person, w, h);
     if (routes && inspect.source && !walking)
-      mark (*inspect.source, name (view.departure.from), sun, .24f, -1);
+      mark (*inspect.source,
+            name (view.departure.from, supply.service),
+            sun,
+            .24f,
+            -1);
     const auto* collector = inspect.collector (view, plan);
     if (!inspect.preview && !inspect.arrangement && view.labels && !scan &&
         !walking && !heat && !water && !routes && !inspect.ruling () &&
@@ -446,7 +460,7 @@ namespace moppe::garden {
       const auto extra = plumbed || view.editing_site ? 0.f : 81.f;
       p.panel (18, 18, 215 + extra, 60);
       if (view.editing_site)
-        site_actions (p, 243, 18);
+        site_actions (p, 243, 18, plumbed);
       else
         layout_switch (p, layouts, 243 + extra);
       p.compass (49, 48, view.heading + s.convergence, bearing);
@@ -485,11 +499,11 @@ namespace moppe::garden {
           size = 15.5f;
         auto title = fit (p, s.name, s.local_plot () ? 153 : 121, size);
         p.label (34, 66, title, size, cream, true);
-        if (plumbed)
+        if (plumbed && !s.local_plot ())
           p.button (168, 43, 62, "Water", A::water, water, 0, 33);
-        p.button (plumbed           ? 234
-                  : s.local_plot () ? 194
-                                    : 161,
+        p.button (s.local_plot () ? 194
+                  : plumbed       ? 234
+                                  : 161,
                   43,
                   70,
                   "Layouts",
@@ -540,7 +554,10 @@ namespace moppe::garden {
         p.label (34, 194, "Old toilet position", 15);
       } else if (!water && !routes) {
         p.panel (18, 94, 222, 207);
-        tag (34, 117, "VIEW");
+        if (plumbed && s.local_plot ())
+          p.button (29, 98, 107, "Water", A::water, false, 0, 26);
+        else
+          tag (34, 117, "VIEW");
         if (!high)
           p.button (142, 98, 86, "Routes", A::routes, false, 0, 26);
         auto pair = [&] (int i,
@@ -594,7 +611,7 @@ namespace moppe::garden {
           else
             tag (34, 335, view.editing_site ? "ON SITE" : "ADD TO PLAN");
           p.button (134, 316, 95, "Snap 25 cm", A::snap, view.snap, 0, 25);
-          tool_grid (p, view, inspect, 29, 346, false);
+          tool_grid (p, s, view, inspect, 29, 346, false);
           p.box (30, 523, 197, 1, sea);
           p.button (29, 534, 98, "Undo", A::back);
           p.button (131, 534, 98, "Redo", A::forward);
@@ -628,7 +645,7 @@ namespace moppe::garden {
     if (water)
       water_panel (p, person, walking);
     if (routes)
-      route_panel (p, view, inspect, plumbed);
+      route_panel (p, view, inspect, supply);
     const float top = h - (walking ? 76 : 106);
     using namespace std::chrono;
     auto date = year_month_day (view.day);
@@ -915,7 +932,7 @@ namespace moppe::garden {
         }
         hint += "     Esc cancels";
       } else if (!item.round ())
-        hint += view.mode == Mode::plan
+        hint += view.mode == Mode::plan && !item.fixture ()
                   ? "     Drag to size     R 90°     Shift R 5°"
                   : "     R 90°     Shift R 5°";
       note (hint);
@@ -924,21 +941,23 @@ namespace moppe::garden {
     else if (!inspect.fixture.empty () && !person.water ().spraying)
       note (inspect.fixture);
     else if (auto t = person.chore ())
-      note ("Walking to " + std::string (name (t->station)));
+      note ("Walking to " + std::string (name (t->station, supply.service)));
     else if (walking && person.water ().gesture)
-      note (game::irrigation::hint (person.water ()));
+      note (game::irrigation::hint (person.water (), supply.service));
     else if (walking && person.water ().armed ()) {
-      auto help = game::irrigation::hint (person.water ());
+      auto help = game::irrigation::hint (person.water (), supply.service);
       if (person.water ().supply_open &&
           person.water ().tap_open[*person.water ().fitting])
         help += person.water ().spraying ? "    /    Spraying"
                                          : "    /    Hold to spray";
       note (help);
-    } else if (walking && person.nearby () && !inspect.menu &&
-               !inspect.measuring && !inspect.placing && !person.busy ())
-      note ("F    " + std::string (person.nearby ()->label ()));
+    } else if (auto t = walking && !inspect.menu && !inspect.measuring &&
+                            !inspect.placing && !person.busy ()
+                          ? person.nearby ()
+                          : std::nullopt)
+      note ("F    " + std::string (t->label (supply.service)));
     else if (walking && person.water ().carrying ())
-      note (game::irrigation::hint (person.water ()));
+      note (game::irrigation::hint (person.water (), supply.service));
     else if (inspect.placing)
       note ("Click inside the boundary to place a " +
             std::string (name (inspect.placing->kind)));
@@ -1044,7 +1063,7 @@ namespace moppe::garden {
         tag (x + 17, y + 135, "ADD TO PLAN");
         p.button (
           x + 135, y + 116, 118, "Measure", A::start_ruler, false, 0, 25);
-        tool_grid (p, view, inspect, x + 12, y + 146, true);
+        tool_grid (p, s, view, inspect, x + 12, y + 146, true);
         if (selected)
           p.button (
             x + 12, y + 356, 241, "Edit this item", A::edit, true, 0, 42);
@@ -1092,7 +1111,7 @@ namespace moppe::garden {
         row ("1   2   3   4   5", "Plan, orbit, eye level, district, scan");
       row ("Drag  /  scroll", "Draw or pan, right drag to pan, scroll to zoom");
       row ("Right click   /   Z", "Garden actions, walking routes");
-      if (s.yard.water.installed ()) {
+      if (supply.installed ()) {
         row ("U   /   F   /   X", "Water panel, use fitting, put hose down");
         row ("Hold click or V", "Spray water, drag right button to look");
       } else {

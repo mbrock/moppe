@@ -86,7 +86,7 @@ namespace moppe::garden {
   std::unique_ptr<Garden> Garden::apply_site (render::Renderer& r,
                                               const Garden& previous) {
     const auto file = existing_file (m_site);
-    if (Plan::read (m_site, file).items != m_original->items)
+    if (Plan::read (m_site, file) != *m_original)
       throw std::runtime_error ("Site changed on disk. Discard and reopen.");
     auto survey = with_existing (m_site, m_plan, previous.m_layouts);
     auto result = std::make_unique<Garden> (
@@ -121,6 +121,7 @@ namespace moppe::garden {
     compare_light ();
     auto spawn = m_view.on_foot () ? m_view.target : m_site.spawn ();
     m_person.load (spawn, m_view.heading, visible_plan ());
+    sync_supply ();
     if (m_view.on_foot ())
       m_view.target = plan (m_person.feet ());
     m_scene.update (r, m_site, m_plan);
@@ -178,7 +179,7 @@ namespace moppe::garden {
       audio.canopy *= .24f;
       audio.birds *= .19f;
     }
-    if (m_site.yard.water.installed () || m_digger.sand ().natural) {
+    if (m_person.supply ().installed () || m_digger.sand ().natural) {
       const auto ear =
         moved (pose.position, displacement ({}, 1.6f * u::m, {}));
       auto source = [&] (position_t point, meters_t reach) {
@@ -192,9 +193,9 @@ namespace moppe::garden {
           pan * control_signal[one]
         };
       };
-      if (m_site.yard.water.installed ())
+      if (m_person.supply ().installed ())
         game::irrigation::listen (
-          audio, m_person.water (), m_site.yard.water, source);
+          audio, m_person.water (), m_person.supply (), source);
       m_digger.listen (audio, source (m_site.yard.sand.at, 8.f * u::m));
       const auto door = m_person.yard ().doors[game::yard::store];
       const auto t = door.travel.numerical_value_in (one);
@@ -315,6 +316,7 @@ namespace moppe::garden {
       m_layout_dirty = true;
       m_proposals = m_plan.shadows (m_site);
       m_person.proposals (visible_plan ());
+      sync_supply ();
       m_scene.update (r, m_site, m_plan);
       m_changed = false;
     }
@@ -402,7 +404,9 @@ namespace moppe::garden {
                   << scalar_value (arm.load / Watering::litre) << " L, poured "
                   << scalar_value (arm.tipped / Watering::litre) << " L\n";
       if (water.supply_open || water.carrying () || water.serial)
-        std::cerr << "Dārzs: " << game::irrigation::hint (water) << ", landed "
+        std::cerr << "Dārzs: "
+                  << game::irrigation::hint (water, m_person.supply ().service)
+                  << ", landed "
                   << scalar_value (m_person.watering ().landed /
                                    Watering::litre)
                   << " L, on beds "
@@ -509,7 +513,7 @@ namespace moppe::garden {
       m_origin_dirty = true;
     }
     if (m_origin_dirty) {
-      m_access.measure (m_view.departure.point (m_site));
+      m_access.measure (m_view.departure.point (m_site, m_person.supply ()));
       m_scene.access (r, m_site, m_access);
       m_origin_dirty = false;
     }
@@ -536,6 +540,15 @@ namespace moppe::garden {
     return m_view.visibility.proposed ? m_plan : empty;
   }
 
+  void Garden::sync_supply () {
+    const auto& w = m_person.supply ();
+    if (!w.installed ())
+      m_view.water = false;
+    const auto at = m_view.departure.from;
+    if (at != Station::pin && !std::ranges::contains (departures (w), at))
+      m_view.departure = {};
+  }
+
   void Garden::show_plan (bool visible) {
     if (m_view.visibility.proposed == visible)
       return;
@@ -545,6 +558,7 @@ namespace moppe::garden {
     // The same meshes and indexed shadows are ready when it comes back.
     // Walking, routes and the live sun study depend on what is visible.
     m_person.proposals (visible_plan ());
+    sync_supply ();
     m_layout_dirty = m_reset = true;
     invalidate ();
   }

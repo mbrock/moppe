@@ -115,6 +115,7 @@ namespace moppe::garden {
     mulch_depth,
     mulch_apply,
     water,
+    hose_length,
     routes,
     departure,
     visits,

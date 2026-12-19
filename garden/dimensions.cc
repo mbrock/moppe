@@ -63,6 +63,8 @@ namespace moppe::garden {
       return {};
     if (position)
       return std::span (location).first (p.round () ? 2 : 3);
+    if (p.fixture ())
+      return std::span (location).last (1);
     if (p.kind == Kind::barrel)
       return barrel;
     if (p.roofed ())
