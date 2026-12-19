@@ -706,11 +706,12 @@ namespace moppe::nhal {
         reset_bindings ();
       }
 
-      void begin_compute_pass (const char* label) override {
+      using Device::begin_compute_pass;
+      void begin_compute_pass (const ComputePassDesc& desc) override {
         WGPUComputePassDescriptor info = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
-        info.label = view (label);
+        info.label = view (desc.label);
         WGPUPassTimestampWrites timing = WGPU_PASS_TIMESTAMP_WRITES_INIT;
-        if (time_pass (timing, label ? label : "compute"))
+        if (time_pass (timing, desc.label ? desc.label : "compute"))
           info.timestampWrites = &timing;
         m_compute = wgpuCommandEncoderBeginComputePass (m_encoder, &info);
         reset_bindings ();

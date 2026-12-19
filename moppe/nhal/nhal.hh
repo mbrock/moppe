@@ -226,11 +226,54 @@ namespace moppe::nhal {
     float clear = 0.0f; // reversed-Z: far is zero
   };
 
+  enum class TextureAccess : std::uint8_t {
+    sampled,
+    storage_read,
+    storage_write,
+  };
+
+  enum class BufferAccess : std::uint8_t {
+    read,
+    write,
+    indirect,
+  };
+
+  struct TextureUse {
+    Texture texture;
+    TextureAccess access = TextureAccess::sampled;
+    bool operator== (const TextureUse&) const = default;
+  };
+
+  struct BufferUse {
+    Buffer buffer;
+    BufferAccess access = BufferAccess::read;
+    bool operator== (const BufferUse&) const = default;
+  };
+
+  // Explicit resource accesses declared at pass entry. When `declared` is
+  // true, backends transition declared resources in one batch before opening
+  // the pass (skipping Vulkan secondary command buffers, unbatched D3D12
+  // barriers, and conservative Metal stage barriers).
+  struct PassResources {
+    std::span<const TextureUse> textures {};
+    std::span<const BufferUse> buffers {};
+    bool declared = false;
+  };
+
   struct RenderPassDesc {
     std::array<ColorAttachment, 8> colors {};
     std::uint32_t color_count = 0;
     DepthAttachment depth {};
     const char* label = nullptr;
+    PassResources resources {};
+  };
+
+  struct ComputePassDesc {
+    const char* label = nullptr;
+    PassResources resources {};
+    // True when consecutive dispatches inside this pass write disjoint
+    // resources and do not need an intra-pass dispatch barrier between them.
+    bool independent_dispatches = false;
   };
 
   enum class IndexType : std::uint8_t { uint16, uint32 };
@@ -445,10 +488,15 @@ namespace moppe::nhal {
                                 std::uint64_t alignment = 256) = 0;
 
     // Render passes, individual dispatches and copies observe one another
-    // in command order. The device supplies all necessary GPU barriers.
+    // in command order. When a pass sets `resources.declared = true`, the
+    // device batches barriers from that declaration; otherwise it falls back
+    // to conservative automatic synchronization.
     virtual void begin_render_pass (const RenderPassDesc& desc) = 0;
     virtual void end_render_pass () = 0;
-    virtual void begin_compute_pass (const char* label = nullptr) = 0;
+    virtual void begin_compute_pass (const ComputePassDesc& desc) = 0;
+    void begin_compute_pass (const char* label = nullptr) {
+      begin_compute_pass (ComputePassDesc { .label = label });
+    }
     virtual void end_compute_pass () = 0;
     // Outside any pass: copy from the frame arena into a device buffer.
     // Both offsets and the byte count must be multiples of four.

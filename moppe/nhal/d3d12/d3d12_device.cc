@@ -785,6 +785,25 @@ namespace moppe::nhal {
 
       // -- a frame ----------------------------------------------------
 
+      std::optional<FrameProgress> frame_progress () const override {
+        const std::uint32_t next_slot = (m_serial + 1) % frames_in_flight;
+        return FrameProgress { m_serial,
+                               m_fence->GetCompletedValue (),
+                               next_slot,
+                               m_slot_fence[next_slot] };
+      }
+
+      bool wait_for_frame (std::uint64_t serial,
+                           std::chrono::milliseconds timeout) const override {
+        if (m_fence->GetCompletedValue () >= serial)
+          return true;
+        check (m_fence->SetEventOnCompletion (serial, m_event),
+               "SetEventOnCompletion");
+        const DWORD ms =
+          timeout.count () > 0 ? DWORD (timeout.count ()) : DWORD (0);
+        return WaitForSingleObject (m_event, ms) == WAIT_OBJECT_0;
+      }
+
       bool begin_frame () override {
         launch_compiles ();
         m_compiles.poll ();
@@ -846,11 +865,12 @@ namespace moppe::nhal {
       void begin_render_pass (const RenderPassDesc& desc) override {
         timestamp_pass (desc.label ? desc.label : "render");
         m_pass = desc;
+        BarrierBatch batch;
         std::array<D3D12_CPU_DESCRIPTOR_HANDLE, 8> rtvs {};
         std::uint32_t width = 0, height = 0;
         for (std::uint32_t i = 0; i < desc.color_count; ++i) {
           D3DTexture& t = m_textures[desc.colors[i].texture];
-          transition (m_list.Get (), t, D3D12_RESOURCE_STATE_RENDER_TARGET);
+          batch.transition (t, D3D12_RESOURCE_STATE_RENDER_TARGET);
           rtvs[i] = m_rtv_pool.cpu (t.rtv);
           width = t.desc.width;
           height = t.desc.height;
@@ -858,11 +878,14 @@ namespace moppe::nhal {
         D3D12_CPU_DESCRIPTOR_HANDLE dsv {};
         if (desc.depth.texture) {
           D3DTexture& t = m_textures[desc.depth.texture];
-          transition (m_list.Get (), t, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+          batch.transition (t, D3D12_RESOURCE_STATE_DEPTH_WRITE);
           dsv = m_dsv_pool.cpu (t.dsv);
           width = t.desc.width;
           height = t.desc.height;
         }
+        if (desc.resources.declared)
+          queue_declared_barriers (batch, desc.resources);
+        batch.flush (m_list.Get ());
         m_list->OMSetRenderTargets (desc.color_count,
                                     rtvs.data (),
                                     FALSE,
@@ -878,15 +901,23 @@ namespace moppe::nhal {
       }
 
       void end_render_pass () override {
+        BarrierBatch batch;
+        for (std::uint32_t i = 0; i < m_pass.color_count; ++i) {
+          const ColorAttachment& color = m_pass.colors[i];
+          if (!color.resolve)
+            continue;
+          batch.transition (m_textures[color.texture],
+                            D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
+          batch.transition (m_textures[color.resolve],
+                            D3D12_RESOURCE_STATE_RESOLVE_DEST);
+        }
+        batch.flush (m_list.Get ());
         for (std::uint32_t i = 0; i < m_pass.color_count; ++i) {
           const ColorAttachment& color = m_pass.colors[i];
           if (!color.resolve)
             continue;
           D3DTexture& source = m_textures[color.texture];
           D3DTexture& target = m_textures[color.resolve];
-          transition (
-            m_list.Get (), source, D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
-          transition (m_list.Get (), target, D3D12_RESOURCE_STATE_RESOLVE_DEST);
           m_list->ResolveSubresource (target.resource.Get (),
                                       0,
                                       source.resource.Get (),
@@ -1009,8 +1040,14 @@ namespace moppe::nhal {
                                  0);
       }
 
-      void begin_compute_pass (const char* label) override {
-        timestamp_pass (label ? label : "compute");
+      using Device::begin_compute_pass;
+      void begin_compute_pass (const ComputePassDesc& desc) override {
+        timestamp_pass (desc.label ? desc.label : "compute");
+        if (desc.resources.declared) {
+          BarrierBatch batch;
+          queue_declared_barriers (batch, desc.resources);
+          batch.flush (m_list.Get ());
+        }
       }
 
       void end_compute_pass () override {
@@ -1524,6 +1561,91 @@ namespace moppe::nhal {
         D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
       static constexpr D3D12_RESOURCE_STATES state_write =
         D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+
+      struct BarrierBatch {
+        std::array<D3D12_RESOURCE_BARRIER, 32> items {};
+        UINT count = 0;
+
+        void push (const D3D12_RESOURCE_BARRIER& b,
+                   ID3D12GraphicsCommandList* list = nullptr) {
+          if (count == items.size () && list)
+            flush (list);
+          if (count < items.size ())
+            items[count++] = b;
+        }
+
+        void transition (D3DTexture& t,
+                         D3D12_RESOURCE_STATES state,
+                         ID3D12GraphicsCommandList* list = nullptr) {
+          if (t.state == state)
+            return;
+          D3D12_RESOURCE_BARRIER b {};
+          b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+          b.Transition.pResource = t.resource.Get ();
+          b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+          b.Transition.StateBefore = t.state;
+          b.Transition.StateAfter = state;
+          push (b, list);
+          t.state = state;
+        }
+
+        void buffer_state (D3DBuffer& b,
+                           D3D12_RESOURCE_STATES state,
+                           std::uint64_t serial,
+                           ID3D12GraphicsCommandList* list = nullptr) {
+          if (b.mapped)
+            return;
+          const D3D12_RESOURCE_STATES current =
+            b.state_serial == serial ? b.state : D3D12_RESOURCE_STATE_COMMON;
+          if (current == state) {
+            if (state == state_write) {
+              D3D12_RESOURCE_BARRIER uav {};
+              uav.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+              uav.UAV.pResource = b.resource.Get ();
+              push (uav, list);
+            }
+          } else {
+            D3D12_RESOURCE_BARRIER tr {};
+            tr.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            tr.Transition.pResource = b.resource.Get ();
+            tr.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+            tr.Transition.StateBefore = current;
+            tr.Transition.StateAfter = state;
+            push (tr, list);
+          }
+          b.state = state;
+          b.state_serial = serial;
+        }
+
+        void flush (ID3D12GraphicsCommandList* list) {
+          if (count) {
+            list->ResourceBarrier (count, items.data ());
+            count = 0;
+          }
+        }
+      };
+
+      void queue_declared_barriers (BarrierBatch& batch,
+                                    const PassResources& resources) {
+        for (const TextureUse& use : resources.textures) {
+          if (!use.texture || attached (use.texture))
+            continue;
+          const D3D12_RESOURCE_STATES state =
+            use.access == TextureAccess::sampled ? state_read : state_write;
+          batch.transition (m_textures[use.texture], state, m_list.Get ());
+        }
+        for (const BufferUse& use : resources.buffers) {
+          if (!use.buffer)
+            continue;
+          const D3D12_RESOURCE_STATES state =
+            use.access == BufferAccess::write ? state_write
+            : use.access == BufferAccess::indirect
+              ? D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT
+              : state_read;
+          batch.buffer_state (
+            m_buffers[use.buffer], state, m_serial, m_list.Get ());
+        }
+      }
 
       // Moves a device buffer into `state` for the next command. Upload
       // buffers stay GENERIC_READ. Writes after writes get a UAV barrier

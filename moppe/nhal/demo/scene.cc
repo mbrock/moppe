@@ -539,7 +539,15 @@ namespace moppe::nhal::demo {
     m_device.copy_to_buffer (m_tree_draw,
                              offsetof (DrawIndexedIndirectArgs, instance_count),
                              m_device.upload (std::span (&none, 1)));
-    m_device.begin_compute_pass ("wind and culling");
+    const std::array<BufferUse, 5> wind_buf { {
+      { m_tree_instances, BufferAccess::read },
+      { m_tree_animated, BufferAccess::write },
+      { m_tree_draw, BufferAccess::write },
+      { m_tree_shadow_draw, BufferAccess::write },
+      { m_tree_visible, BufferAccess::write },
+    } };
+    m_device.begin_compute_pass (
+      { "wind and culling", { {}, wind_buf, true } });
     m_device.set_pipeline (m_wind);
     m_device.set_buffer (0, uniforms);
     m_device.set_buffer (1, m_tree_instances);
@@ -550,9 +558,14 @@ namespace moppe::nhal::demo {
     m_device.dispatch ((m_tree_count + 63) / 64);
     m_device.end_compute_pass ();
 
+    const std::array<BufferUse, 2> shadow_buf { {
+      { m_tree_animated, BufferAccess::read },
+      { m_tree_shadow_draw, BufferAccess::indirect },
+    } };
     RenderPassDesc shadow;
     shadow.label = "sun shadow";
     shadow.depth = { m_shadow_map, Load::clear, Store::store, 1.0f };
+    shadow.resources = { {}, shadow_buf, true };
     m_device.begin_render_pass (shadow);
     m_device.set_buffer (0, uniforms);
     m_device.set_pipeline (m_terrain_shadow);
@@ -586,6 +599,15 @@ namespace moppe::nhal::demo {
       };
       pass.depth = { m_depth, Load::clear, Store::discard, 0.0f };
     }
+    const std::array<TextureUse, 1> scene_tex { {
+      { m_shadow_map, TextureAccess::sampled },
+    } };
+    const std::array<BufferUse, 3> scene_buf { {
+      { m_tree_animated, BufferAccess::read },
+      { m_tree_visible, BufferAccess::read },
+      { m_tree_draw, BufferAccess::indirect },
+    } };
+    pass.resources = { scene_tex, scene_buf, true };
     m_device.begin_render_pass (pass);
     m_device.set_buffer (0, uniforms);
     m_device.set_texture (0, m_shadow_map);
@@ -611,10 +633,17 @@ namespace moppe::nhal::demo {
     if (m_temporal) {
       Texture& previous = m_history[m_frame % 2];
       Texture& next = m_history[(m_frame + 1) % 2];
+      const std::array<TextureUse, 4> resolve_tex { {
+        { m_low_color, TextureAccess::sampled },
+        { m_low_motion, TextureAccess::sampled },
+        { m_low_depth, TextureAccess::sampled },
+        { previous, TextureAccess::sampled },
+      } };
       RenderPassDesc resolve;
       resolve.label = "temporal resolve";
       resolve.color_count = 1;
       resolve.colors[0] = { next, Load::discard, Store::store };
+      resolve.resources = { resolve_tex, {}, true };
       m_device.begin_render_pass (resolve);
       m_device.set_pipeline (m_resolve);
       m_device.set_buffer (0, uniforms);
@@ -627,10 +656,14 @@ namespace moppe::nhal::demo {
       image = next;
     }
 
+    const std::array<TextureUse, 1> present_tex { {
+      { image, TextureAccess::sampled },
+    } };
     RenderPassDesc present;
     present.label = "tonemap";
     present.color_count = 1;
     present.colors[0] = { m_device.backbuffer (), Load::discard, Store::store };
+    present.resources = { present_tex, {}, true };
     m_device.begin_render_pass (present);
     m_device.set_pipeline (m_tonemap);
     m_device.set_buffer (0, uniforms);

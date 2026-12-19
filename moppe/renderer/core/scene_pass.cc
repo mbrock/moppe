@@ -403,7 +403,15 @@ namespace moppe::nhal::core {
       return;
     ensure_cloud_textures ();
     Device& device = m_frame.device ();
-    device.begin_compute_pass ("cloud shadow");
+    const std::array<TextureUse, 2> cloud_tex { {
+      { m_cloud_shape, TextureAccess::sampled },
+      { m_cloud_weather, TextureAccess::sampled },
+    } };
+    const std::array<BufferUse, 1> cloud_buf { {
+      { m_frame.cloud_shade (), BufferAccess::write },
+    } };
+    device.begin_compute_pass (
+      { "cloud shadow", { cloud_tex, cloud_buf, true } });
     device.set_pipeline (m_cloud_shadow);
     device.set_buffer (0, m_frame.frame_block ());
     device.set_texture (0, m_cloud_shape);

@@ -163,7 +163,9 @@ namespace moppe::nhal::core {
     const Transient footings = device.upload<Lane> (
       std::span (packed).first (2 * std::max<std::size_t> (count, 1)));
     m_block = post;
-    auto pass = [&] (Texture target, const char* label) {
+    auto pass = [&] (Texture target,
+                     const char* label,
+                     std::span<const TextureUse> textures) {
       RenderPassDesc desc;
       desc.label = label;
       desc.color_count = 1;
@@ -171,9 +173,13 @@ namespace moppe::nhal::core {
                          target == m_frame.scene_color () ? Load::load
                                                           : Load::discard,
                          Store::store };
+      desc.resources = { textures, {}, true };
       device.begin_render_pass (desc);
     };
-    pass (m_ao, "occlusion");
+    const std::array<TextureUse, 1> ao_tex { {
+      { m_frame.scene_depth (), TextureAccess::sampled },
+    } };
+    pass (m_ao, "occlusion", ao_tex);
     device.set_viewport (
       0.0f, 0.0f, float (m_half_width), float (m_half_height));
     device.set_pipeline (m_gtao);
@@ -183,7 +189,11 @@ namespace moppe::nhal::core {
     device.draw (3);
     device.end_render_pass ();
 
-    pass (m_frame.scene_color (), "occlusion apply");
+    const std::array<TextureUse, 2> ao_apply_tex { {
+      { m_ao, TextureAccess::sampled },
+      { m_frame.scene_depth (), TextureAccess::sampled },
+    } };
+    pass (m_frame.scene_color (), "occlusion apply", ao_apply_tex);
     device.set_viewport (0.0f,
                          0.0f,
                          float (m_frame.scene_width ()),
@@ -225,10 +235,15 @@ namespace moppe::nhal::core {
     for (int c = 0; c < 3; ++c)
       post.shaft_color[c] *= post.shaft_color[3];
 
+    const std::array<TextureUse, 2> march_tex { {
+      { m_frame.scene_depth (), TextureAccess::sampled },
+      { m_shadow.map (), TextureAccess::sampled },
+    } };
     RenderPassDesc march;
     march.label = "sun shafts";
     march.color_count = 1;
     march.colors[0] = { m_shafts_half, Load::discard, Store::store };
+    march.resources = { march_tex, {}, true };
     device.begin_render_pass (march);
     device.set_viewport (
       0.0f, 0.0f, float (m_half_width), float (m_half_height));
@@ -246,10 +261,15 @@ namespace moppe::nhal::core {
                      1.0f / float (std::max (m_half_cap_h, 1u)),
                      float (m_half_width),
                      float (m_half_height) };
+    const std::array<TextureUse, 2> shafts_apply_tex { {
+      { m_shafts_half, TextureAccess::sampled },
+      { m_frame.scene_depth (), TextureAccess::sampled },
+    } };
     RenderPassDesc desc;
     desc.label = "sun shafts apply";
     desc.color_count = 1;
     desc.colors[0] = { m_frame.scene_color (), Load::load, Store::store };
+    desc.resources = { shafts_apply_tex, {}, true };
     device.begin_render_pass (desc);
     device.set_viewport (0.0f,
                          0.0f,
@@ -300,10 +320,15 @@ namespace moppe::nhal::core {
       std::clamp (far_s, 0.0f * proportion[one], 1.0f * proportion[one]),
       1.0f / float (std::max (m_frame.width (), 1u)),
       1.0f / float (std::max (m_frame.height (), 1u)));
+    const std::array<TextureUse, 2> dof_tex { {
+      { m_frame.image (), TextureAccess::sampled },
+      { m_frame.scene_depth (), TextureAccess::sampled },
+    } };
     RenderPassDesc desc;
     desc.label = "depth of field";
     desc.color_count = 1;
     desc.colors[0] = { m_dof_image, Load::discard, Store::store };
+    desc.resources = { dof_tex, {}, true };
     device.begin_render_pass (desc);
     device.set_pipeline (m_depth_of_field);
     device.set_buffer (0, m_frame.frame_block ());
@@ -339,10 +364,16 @@ namespace moppe::nhal::core {
                       longest,
                       most_taps,
                       std::max (longest / most_taps, 1.0f * u::px));
+    const std::array<TextureUse, 3> blur_tex { {
+      { m_frame.image (), TextureAccess::sampled },
+      { m_frame.scene_motion (), TextureAccess::sampled },
+      { m_frame.scene_depth (), TextureAccess::sampled },
+    } };
     RenderPassDesc desc;
     desc.label = "motion blur";
     desc.color_count = 1;
     desc.colors[0] = { m_blurred, Load::discard, Store::store };
+    desc.resources = { blur_tex, {}, true };
     device.begin_render_pass (desc);
     device.set_pipeline (m_motion_blur);
     device.set_buffer (0, m_frame.frame_block ());
@@ -387,14 +418,24 @@ namespace moppe::nhal::core {
     if (!m_bloom[0] || !m_bloom[1] || !m_bloom_width || !m_bloom_height)
       return {};
     Device& device = m_frame.device ();
-    auto pass = [&] (Texture target, const char* label) {
+    auto pass = [&] (Texture target,
+                     const char* label,
+                     std::span<const TextureUse> textures,
+                     std::span<const BufferUse> buffers = {}) {
       RenderPassDesc desc;
       desc.label = label;
       desc.color_count = 1;
       desc.colors[0] = { target, Load::discard, Store::store };
+      desc.resources = { textures, buffers, true };
       device.begin_render_pass (desc);
     };
-    pass (m_bloom[0], "bloom bright pass");
+    const std::array<TextureUse, 1> bright_tex { {
+      { m_frame.image (), TextureAccess::sampled },
+    } };
+    const std::array<BufferUse, 1> bright_buf { {
+      { m_frame.exposure_value (), BufferAccess::read },
+    } };
+    pass (m_bloom[0], "bloom bright pass", bright_tex, bright_buf);
     device.set_pipeline (m_bloom_bright);
     device.set_uniforms (0, present);
     device.set_buffer (1, m_frame.exposure_value ());
@@ -406,7 +447,10 @@ namespace moppe::nhal::core {
       { 0.0f, 1.0f / float (m_bloom_height) },
     };
     for (int i = 0; i < 2; ++i) {
-      pass (m_bloom[1 - i], "bloom blur");
+      const std::array<TextureUse, 1> blur_tex { {
+        { m_bloom[i], TextureAccess::sampled },
+      } };
+      pass (m_bloom[1 - i], "bloom blur", blur_tex);
       device.set_pipeline (m_bloom_blur);
       shaders::bloom_blur::Blur blur {};
       blur.direction = { steps[i][0], steps[i][1], 0, 0 };

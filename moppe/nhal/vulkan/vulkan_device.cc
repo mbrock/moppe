@@ -20,6 +20,7 @@
 // predict when the next frame will be (presentation.hh).
 #include <moppe/environment.hh>
 #include <moppe/nhal/buffer_page.hh>
+#include <moppe/nhal/pass_tracker.hh>
 #include <moppe/nhal/presentation.hh>
 #include <moppe/nhal/table.hh>
 #include <moppe/nhal/vulkan/vulkan_device.hh>
@@ -834,6 +835,10 @@ namespace moppe::nhal {
         m_current_backbuffer = m_backbuffers[m_image_index];
         frame.labels.clear ();
         frame.timestamps = 0;
+        m_hazards.reset ();
+        m_entry_render = queue_all;
+        m_entry_compute = queue_all;
+        m_entry_blit = queue_all;
         reset_bindings ();
         return true;
       }
@@ -851,23 +856,9 @@ namespace moppe::nhal {
       }
 
       void begin_render_pass (const RenderPassDesc& desc) override {
-        Frame& frame = m_frames[m_slot];
-        if (frame.secondaries_used == frame.secondaries.size ()) {
-          VkCommandBufferAllocateInfo info {
-            VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO
-          };
-          info.commandPool = frame.pool;
-          info.level = VK_COMMAND_BUFFER_LEVEL_SECONDARY;
-          info.commandBufferCount = 1;
-          VkCommandBuffer cb;
-          check (vkAllocateCommandBuffers (m_device, &info, &cb),
-                 "secondary command buffer");
-          frame.secondaries.push_back (cb);
-        }
         m_pass = desc;
         m_in_pass = true;
-        m_pass_reads.clear ();
-        m_pass_storage.clear ();
+        m_pass_direct = desc.resources.declared;
 
         std::array<VkFormat, 8> formats {};
         std::uint32_t width = 0, height = 0, samples = 1;
@@ -887,6 +878,62 @@ namespace moppe::nhal {
           samples = t.desc.samples;
         }
         m_pass_extent = { width, height };
+
+        if (m_pass_direct) {
+          // Declared pass: batch all layout transitions and record directly
+          // into the primary command buffer with no secondary CB overhead.
+          m_pass_transitions.clear ();
+          for (const TextureUse& use : desc.resources.textures) {
+            if (!use.texture || attached (use.texture))
+              continue;
+            const VkImageLayout layout =
+              use.access == TextureAccess::sampled
+                ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+                : VK_IMAGE_LAYOUT_GENERAL;
+            m_pass_transitions.push_back (
+              { &m_textures[use.texture], layout, false });
+          }
+          std::array<VkRenderingAttachmentInfo, 8> colors {};
+          VkRenderingAttachmentInfo depth {
+            VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO
+          };
+          fill_attachments (desc, colors, depth, m_pass_transitions);
+          const QueueStageMask wait =
+            m_entry_render | m_hazards.plan_render_pass (desc);
+          m_entry_render = queue_none;
+          timestamp_begin (desc.label ? desc.label : "render");
+          barrier_scoped (m_cb,
+                          m_pass_transitions,
+                          wait,
+                          VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT);
+          VkRenderingInfo info { VK_STRUCTURE_TYPE_RENDERING_INFO };
+          info.renderArea = { { 0, 0 }, m_pass_extent };
+          info.layerCount = 1;
+          info.colorAttachmentCount = desc.color_count;
+          info.pColorAttachments = colors.data ();
+          if (desc.depth.texture)
+            info.pDepthAttachment = &depth;
+          vkCmdBeginRendering (m_cb, &info);
+          reset_bindings ();
+          set_viewport (0, 0, float (width), float (height));
+          return;
+        }
+
+        Frame& frame = m_frames[m_slot];
+        if (frame.secondaries_used == frame.secondaries.size ()) {
+          VkCommandBufferAllocateInfo info {
+            VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO
+          };
+          info.commandPool = frame.pool;
+          info.level = VK_COMMAND_BUFFER_LEVEL_SECONDARY;
+          info.commandBufferCount = 1;
+          VkCommandBuffer cb;
+          check (vkAllocateCommandBuffers (m_device, &info, &cb),
+                 "secondary command buffer");
+          frame.secondaries.push_back (cb);
+        }
+        m_pass_reads.clear ();
+        m_pass_storage.clear ();
 
         VkCommandBufferInheritanceRenderingInfo rendering {
           VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_RENDERING_INFO
@@ -912,6 +959,15 @@ namespace moppe::nhal {
       }
 
       void end_render_pass () override {
+        if (m_pass_direct) {
+          vkCmdEndRendering (m_cb);
+          timestamp_end ();
+          m_in_pass = false;
+          m_pass_direct = false;
+          m_pass = {};
+          reset_bindings ();
+          return;
+        }
         check (vkEndCommandBuffer (m_cb), "end secondary");
         const VkCommandBuffer secondary = m_cb;
         m_cb = m_frames[m_slot].primary;
@@ -919,66 +975,24 @@ namespace moppe::nhal {
 
         // The layouts the pass needs: its attachments, and what its draws
         // sampled or stored to.
-        std::vector<Transition> transitions;
+        m_pass_transitions.clear ();
         for (Texture handle : m_pass_reads) {
           VkTextureRow& t = m_textures[handle];
-          transitions.push_back (
+          m_pass_transitions.push_back (
             { &t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, false });
         }
         for (Texture handle : m_pass_storage)
-          transitions.push_back (
+          m_pass_transitions.push_back (
             { &m_textures[handle], VK_IMAGE_LAYOUT_GENERAL, false });
         std::array<VkRenderingAttachmentInfo, 8> colors {};
-        for (std::uint32_t i = 0; i < m_pass.color_count; ++i) {
-          const ColorAttachment& c = m_pass.colors[i];
-          VkTextureRow& t = m_textures[c.texture];
-          transitions.push_back ({ &t,
-                                   VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                                   c.load != Load::load });
-          auto& a = colors[i];
-          a.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-          a.imageView = t.view;
-          a.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-          a.loadOp = c.load == Load::clear  ? VK_ATTACHMENT_LOAD_OP_CLEAR
-                     : c.load == Load::load ? VK_ATTACHMENT_LOAD_OP_LOAD
-                                            : VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-          a.storeOp = c.store == Store::store
-                        ? VK_ATTACHMENT_STORE_OP_STORE
-                        : VK_ATTACHMENT_STORE_OP_DONT_CARE;
-          std::memcpy (
-            a.clearValue.color.float32, c.clear.data (), sizeof (float) * 4);
-          if (c.resolve) {
-            VkTextureRow& r = m_textures[c.resolve];
-            transitions.push_back (
-              { &r, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true });
-            a.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
-            a.resolveImageView = r.view;
-            a.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-          }
-        }
         VkRenderingAttachmentInfo depth {
           VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO
         };
-        if (m_pass.depth.texture) {
-          const DepthAttachment& d = m_pass.depth;
-          VkTextureRow& t = m_textures[d.texture];
-          transitions.push_back ({ &t,
-                                   VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-                                   d.load != Load::load });
-          depth.imageView = t.view;
-          depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
-          depth.loadOp = d.load == Load::clear ? VK_ATTACHMENT_LOAD_OP_CLEAR
-                         : d.load == Load::load
-                           ? VK_ATTACHMENT_LOAD_OP_LOAD
-                           : VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-          depth.storeOp = d.store == Store::store
-                            ? VK_ATTACHMENT_STORE_OP_STORE
-                            : VK_ATTACHMENT_STORE_OP_DONT_CARE;
-          depth.clearValue.depthStencil.depth = d.clear;
-        }
+        fill_attachments (m_pass, colors, depth, m_pass_transitions);
+        m_hazards.plan_render_pass (m_pass);
 
         timestamp_begin (m_pass.label ? m_pass.label : "render");
-        barrier (m_cb, transitions);
+        barrier (m_cb, m_pass_transitions);
         VkRenderingInfo info { VK_STRUCTURE_TYPE_RENDERING_INFO };
         info.flags = VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT;
         info.renderArea = { { 0, 0 }, m_pass_extent };
@@ -995,14 +1009,41 @@ namespace moppe::nhal {
         reset_bindings ();
       }
 
-      void begin_compute_pass (const char* label) override {
-        timestamp_begin (label ? label : "compute");
+      using Device::begin_compute_pass;
+      void begin_compute_pass (const ComputePassDesc& desc) override {
+        timestamp_begin (desc.label ? desc.label : "compute");
         reset_bindings ();
         m_computing = true;
+        m_compute_declared = desc.resources.declared;
+        m_compute_independent = desc.independent_dispatches;
+        m_compute_dispatched = false;
+        const QueueStageMask wait =
+          m_entry_compute | m_hazards.plan_compute_pass (desc);
+        m_entry_compute = queue_none;
+        if (m_compute_declared) {
+          m_pass_transitions.clear ();
+          for (const TextureUse& use : desc.resources.textures) {
+            if (!use.texture)
+              continue;
+            const VkImageLayout layout =
+              use.access == TextureAccess::sampled
+                ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+                : VK_IMAGE_LAYOUT_GENERAL;
+            m_pass_transitions.push_back (
+              { &m_textures[use.texture], layout, false });
+          }
+          barrier_scoped (m_cb,
+                          m_pass_transitions,
+                          wait,
+                          VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+        }
       }
 
       void end_compute_pass () override {
         m_computing = false;
+        m_compute_declared = false;
+        m_compute_independent = false;
+        m_compute_dispatched = false;
         timestamp_end ();
       }
 
@@ -1013,7 +1054,10 @@ namespace moppe::nhal {
           return;
         const VkBufferRow& dst = m_buffers[target];
         check_copy (dst.size, offset, source);
-        barrier (m_cb);
+        const QueueStageMask wait =
+          m_entry_blit | m_hazards.plan_copy_to_buffer (target);
+        m_entry_blit = queue_none;
+        barrier_scoped (m_cb, {}, wait, VK_PIPELINE_STAGE_2_COPY_BIT);
         const VkBufferCopy region { source.gpu_address - arena_tag,
                                     offset,
                                     source.size };
@@ -2551,13 +2595,15 @@ namespace moppe::nhal {
             }
             return VK_NULL_HANDLE;
           }
-          (storage ? m_pass_storage : m_pass_reads).insert (handle);
+          if (!m_pass_direct)
+            (storage ? m_pass_storage : m_pass_reads).insert (handle);
         } else {
-          m_dispatch_transitions.push_back (
-            { &t,
-              storage ? VK_IMAGE_LAYOUT_GENERAL
-                      : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-              false });
+          if (!m_compute_declared)
+            m_dispatch_transitions.push_back (
+              { &t,
+                storage ? VK_IMAGE_LAYOUT_GENERAL
+                        : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                false });
         }
         return t.view;
       }
@@ -2566,7 +2612,123 @@ namespace moppe::nhal {
         m_dispatch_transitions.clear ();
         m_bindings_dirty = true;
         bind_arguments ();
-        barrier (m_cb, m_dispatch_transitions);
+        if (m_compute_declared) {
+          if (m_compute_dispatched && !m_compute_independent)
+            barrier_scoped (
+              m_cb, {}, queue_compute, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+        } else {
+          barrier (m_cb, m_dispatch_transitions);
+        }
+        m_compute_dispatched = true;
+      }
+
+      static VkPipelineStageFlags2 vk_src_stages (QueueStageMask mask) {
+        VkPipelineStageFlags2 stages = 0;
+        if (mask & queue_render)
+          stages |= VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT;
+        if (mask & queue_compute)
+          stages |= VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        if (mask & queue_blit)
+          stages |= VK_PIPELINE_STAGE_2_COPY_BIT;
+        return stages;
+      }
+
+      void fill_attachments (const RenderPassDesc& desc,
+                             std::array<VkRenderingAttachmentInfo, 8>& colors,
+                             VkRenderingAttachmentInfo& depth,
+                             std::vector<Transition>& transitions) {
+        for (std::uint32_t i = 0; i < desc.color_count; ++i) {
+          const ColorAttachment& c = desc.colors[i];
+          VkTextureRow& t = m_textures[c.texture];
+          transitions.push_back ({ &t,
+                                   VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                   c.load != Load::load });
+          auto& a = colors[i];
+          a.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+          a.imageView = t.view;
+          a.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+          a.loadOp = c.load == Load::clear  ? VK_ATTACHMENT_LOAD_OP_CLEAR
+                     : c.load == Load::load ? VK_ATTACHMENT_LOAD_OP_LOAD
+                                            : VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+          a.storeOp = c.store == Store::store
+                        ? VK_ATTACHMENT_STORE_OP_STORE
+                        : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+          std::memcpy (
+            a.clearValue.color.float32, c.clear.data (), sizeof (float) * 4);
+          if (c.resolve) {
+            VkTextureRow& r = m_textures[c.resolve];
+            transitions.push_back (
+              { &r, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true });
+            a.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
+            a.resolveImageView = r.view;
+            a.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+          }
+        }
+        if (desc.depth.texture) {
+          const DepthAttachment& d = desc.depth;
+          VkTextureRow& t = m_textures[d.texture];
+          transitions.push_back ({ &t,
+                                   VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                                   d.load != Load::load });
+          depth.imageView = t.view;
+          depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+          depth.loadOp = d.load == Load::clear ? VK_ATTACHMENT_LOAD_OP_CLEAR
+                         : d.load == Load::load
+                           ? VK_ATTACHMENT_LOAD_OP_LOAD
+                           : VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+          depth.storeOp = d.store == Store::store
+                            ? VK_ATTACHMENT_STORE_OP_STORE
+                            : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+          depth.clearValue.depthStencil.depth = d.clear;
+        }
+      }
+
+      void barrier_scoped (VkCommandBuffer cb,
+                           std::span<const Transition> transitions,
+                           QueueStageMask wait,
+                           VkPipelineStageFlags2 dst_stage) {
+        const VkPipelineStageFlags2 src_stage =
+          wait ? vk_src_stages (wait) : VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT;
+        m_image_barriers.clear ();
+        for (const Transition& t : transitions) {
+          VkTextureRow& row = *t.texture;
+          if (row.layout == t.layout)
+            continue;
+          VkImageMemoryBarrier2 b { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2 };
+          b.srcStageMask = src_stage;
+          b.srcAccessMask = wait ? VK_ACCESS_2_MEMORY_WRITE_BIT : 0;
+          b.dstStageMask = dst_stage;
+          b.dstAccessMask =
+            VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+          b.oldLayout = t.discard ? VK_IMAGE_LAYOUT_UNDEFINED : row.layout;
+          b.newLayout = t.layout;
+          b.srcQueueFamilyIndex = b.dstQueueFamilyIndex =
+            VK_QUEUE_FAMILY_IGNORED;
+          b.image = row.image;
+          b.subresourceRange = { is_depth (row.desc.format)
+                                   ? VK_IMAGE_ASPECT_DEPTH_BIT
+                                   : VK_IMAGE_ASPECT_COLOR_BIT,
+                                 0,
+                                 row.desc.mip_levels,
+                                 0,
+                                 1 };
+          m_image_barriers.push_back (b);
+          row.layout = t.layout;
+        }
+        if (!wait && m_image_barriers.empty ())
+          return;
+        VkMemoryBarrier2 memory { VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
+        memory.srcStageMask = src_stage;
+        memory.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
+        memory.dstStageMask = dst_stage;
+        memory.dstAccessMask =
+          VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+        VkDependencyInfo info { VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
+        info.memoryBarrierCount = wait ? 1u : 0u;
+        info.pMemoryBarriers = wait ? &memory : nullptr;
+        info.imageMemoryBarrierCount = std::uint32_t (m_image_barriers.size ());
+        info.pImageMemoryBarriers = m_image_barriers.data ();
+        vkCmdPipelineBarrier2 (cb, &info);
       }
 
       void set_index_buffer (Buffer indices, IndexType type) {
@@ -2581,7 +2743,7 @@ namespace moppe::nhal {
       // `transitions` ask for.
       void barrier (VkCommandBuffer cb,
                     std::span<const Transition> transitions = {}) {
-        std::vector<VkImageMemoryBarrier2> images;
+        m_image_barriers.clear ();
         for (const Transition& t : transitions) {
           VkTextureRow& row = *t.texture;
           if (row.layout == t.layout)
@@ -2604,7 +2766,7 @@ namespace moppe::nhal {
                                  row.desc.mip_levels,
                                  0,
                                  1 };
-          images.push_back (b);
+          m_image_barriers.push_back (b);
           row.layout = t.layout;
         }
         VkMemoryBarrier2 memory { VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
@@ -2616,8 +2778,8 @@ namespace moppe::nhal {
         VkDependencyInfo info { VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
         info.memoryBarrierCount = 1;
         info.pMemoryBarriers = &memory;
-        info.imageMemoryBarrierCount = std::uint32_t (images.size ());
-        info.pImageMemoryBarriers = images.data ();
+        info.imageMemoryBarrierCount = std::uint32_t (m_image_barriers.size ());
+        info.pImageMemoryBarriers = m_image_barriers.data ();
         vkCmdPipelineBarrier2 (cb, &info);
       }
 
@@ -2874,10 +3036,20 @@ namespace moppe::nhal {
       Arena m_arena;
       VkCommandBuffer m_cb = VK_NULL_HANDLE;
       bool m_computing = false;
+      bool m_compute_declared = false;
+      bool m_compute_independent = false;
+      bool m_compute_dispatched = false;
       Texture m_current_backbuffer;
       RenderPassDesc m_pass;
       bool m_in_pass = false;
+      bool m_pass_direct = false;
       VkExtent2D m_pass_extent {};
+      PassHazardTracker m_hazards;
+      QueueStageMask m_entry_render = queue_all;
+      QueueStageMask m_entry_compute = queue_all;
+      QueueStageMask m_entry_blit = queue_all;
+      std::vector<Transition> m_pass_transitions;
+      std::vector<VkImageMemoryBarrier2> m_image_barriers;
       std::unordered_set<Texture, TextureHash> m_pass_reads, m_pass_storage;
       std::vector<Transition> m_dispatch_transitions;
       const VkPipelineRow* m_pipeline = nullptr;

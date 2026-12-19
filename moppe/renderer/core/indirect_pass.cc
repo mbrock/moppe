@@ -121,7 +121,14 @@ namespace moppe::nhal::core {
       return false;
     static_assert (RayGeometry::max_triangles <= max_ray_triangles);
     auto& device = m_frame.device ();
-    device.begin_compute_pass ("lighting rays");
+    const std::array<TextureUse, 2> ray_tex { {
+      { m_frame.scene_depth (), TextureAccess::sampled },
+      { m_frame.normal_rough (), TextureAccess::sampled },
+    } };
+    const std::array<BufferUse, 1> ray_buf { {
+      { m_queries, BufferAccess::write },
+    } };
+    device.begin_compute_pass ({ "lighting rays", { ray_tex, ray_buf, true } });
     device.set_pipeline (m_generate);
     device.set_buffer (0, m_frame.frame_block ());
     device.set_buffer (1, settings);
@@ -182,11 +189,25 @@ namespace moppe::nhal::core {
       block.trace_info = { 1.f, float (mesh.size ()), 0.f, 0.f };
       settings = device.upload<Block> (std::span (&block, 1));
     }
+    const std::array<TextureUse, 5> gather_tex { {
+      { m_frame.scene_color (), TextureAccess::sampled },
+      { m_frame.scene_depth (), TextureAccess::sampled },
+      { m_frame.normal_rough (), TextureAccess::sampled },
+      { ground.field ? ground.field : m_frame.black (),
+        TextureAccess::sampled },
+      { m_shadow.map (), TextureAccess::sampled },
+    } };
+    const std::array<BufferUse, 3> gather_buf { {
+      { m_frame.cloud_shade (), BufferAccess::read },
+      { traced ? m_queries : Buffer {}, BufferAccess::read },
+      { traced ? m_hits : Buffer {}, BufferAccess::read },
+    } };
     RenderPassDesc pass;
     pass.label = "diffuse gather";
     pass.color_count = 2;
     pass.colors[0] = { m_light, Load::discard, Store::store };
     pass.colors[1] = { m_geometry[index], Load::discard, Store::store };
+    pass.resources = { gather_tex, gather_buf, true };
     device.begin_render_pass (pass);
     device.set_viewport (0, 0, float (cols), float (rows));
     device.set_pipeline (m_gather);
@@ -214,10 +235,18 @@ namespace moppe::nhal::core {
     device.draw (3);
     device.end_render_pass ();
 
+    const std::array<TextureUse, 5> filter_tex { {
+      { m_light, TextureAccess::sampled },
+      { m_geometry[index], TextureAccess::sampled },
+      { m_filtered[1 - index], TextureAccess::sampled },
+      { m_geometry[1 - index], TextureAccess::sampled },
+      { m_frame.scene_motion (), TextureAccess::sampled },
+    } };
     RenderPassDesc filter;
     filter.label = "diffuse filter";
     filter.color_count = 1;
     filter.colors[0] = { m_filtered[index], Load::discard, Store::store };
+    filter.resources = { filter_tex, {}, true };
     device.begin_render_pass (filter);
     device.set_viewport (0, 0, float (cols), float (rows));
     device.set_pipeline (m_filter);
@@ -233,10 +262,18 @@ namespace moppe::nhal::core {
     m_last_frame = frame;
     m_previous = m_frame.frame_values ().temporal;
 
+    const std::array<TextureUse, 5> apply_tex { {
+      { m_filtered[index], TextureAccess::sampled },
+      { m_geometry[index], TextureAccess::sampled },
+      { m_frame.scene_depth (), TextureAccess::sampled },
+      { m_frame.base_metal (), TextureAccess::sampled },
+      { m_frame.normal_rough (), TextureAccess::sampled },
+    } };
     RenderPassDesc apply;
     apply.label = "diffuse reconstruction";
     apply.color_count = 1;
     apply.colors[0] = { m_frame.scene_color (), Load::load, Store::store };
+    apply.resources = { apply_tex, {}, true };
     device.begin_render_pass (apply);
     device.set_viewport (0, 0, float (w), float (h));
     device.set_pipeline (m_apply);

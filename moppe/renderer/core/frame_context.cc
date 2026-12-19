@@ -490,6 +490,13 @@ namespace moppe::nhal::core {
                               Texture previous) {
     if (!m_temporal_change)
       return false;
+    const std::array<TextureUse, 5> split_tex { {
+      { m_base_metal, TextureAccess::sampled },
+      { m_normal_rough, TextureAccess::sampled },
+      { scale.color, TextureAccess::sampled },
+      { scale.motion, TextureAccess::sampled },
+      { scale.reset ? scale.color : previous, TextureAccess::sampled },
+    } };
     RenderPassDesc split;
     split.label = "prepare material guides";
     split.color_count = 4;
@@ -497,6 +504,7 @@ namespace moppe::nhal::core {
     split.colors[1] = { m_specular, Load::discard, Store::store };
     split.colors[2] = { m_roughness, Load::discard, Store::store };
     split.colors[3] = { m_temporal_change, Load::discard, Store::store };
+    split.resources = { split_tex, {}, true };
     m_device->begin_render_pass (split);
     m_device->set_pipeline (m_split_guides);
     m_device->set_buffer (0, m_frame_block);
@@ -565,11 +573,17 @@ namespace moppe::nhal::core {
     if (!scaled) {
       // What every output pixel in a scene texel shares, gathered once for
       // the texel: its neighbourhood's bounds and the motion to follow.
+      const std::array<TextureUse, 3> gather_tex { {
+        { m_scene_color, TextureAccess::sampled },
+        { m_scene_motion, TextureAccess::sampled },
+        { m_scene_depth, TextureAccess::sampled },
+      } };
       RenderPassDesc gather;
       gather.label = "temporal neighbourhood";
       gather.color_count = 2;
       gather.colors[0] = { m_bounds[0], Load::discard, Store::store };
       gather.colors[1] = { m_bounds[1], Load::discard, Store::store };
+      gather.resources = { gather_tex, {}, true };
       m_device->begin_render_pass (gather);
       m_device->set_viewport (
         0.0f, 0.0f, float (m_scene_width), float (m_scene_height));
@@ -581,10 +595,17 @@ namespace moppe::nhal::core {
       m_device->draw (3);
       m_device->end_render_pass ();
 
+      const std::array<TextureUse, 4> resolve_tex { {
+        { m_scene_color, TextureAccess::sampled },
+        { m_bounds[0], TextureAccess::sampled },
+        { m_bounds[1], TextureAccess::sampled },
+        { previous, TextureAccess::sampled },
+      } };
       RenderPassDesc pass;
       pass.label = "temporal resolve";
       pass.color_count = 1;
       pass.colors[0] = { next, Load::discard, Store::store };
+      pass.resources = { resolve_tex, {}, true };
       m_device->begin_render_pass (pass);
       m_device->set_pipeline (m_resolve);
       m_device->set_buffer (0, m_frame_block);
@@ -606,7 +627,14 @@ namespace moppe::nhal::core {
                          0.009f * std::abs (m_params.proj.at (1, 1)),
                          float (m_frame_reset),
                          float (m_params.auto_exposure) };
-      m_device->begin_compute_pass ("exposure");
+      const std::array<TextureUse, 2> exp_tex { {
+        { m_image, TextureAccess::sampled },
+        { m_scene_depth, TextureAccess::sampled },
+      } };
+      const std::array<BufferUse, 1> exp_buf { {
+        { m_exposure_value, BufferAccess::write },
+      } };
+      m_device->begin_compute_pass ({ "exposure", { exp_tex, exp_buf, true } });
       m_device->set_pipeline (m_exposure);
       m_device->set_uniforms (0, meter);
       m_device->set_texture (0, m_image);
@@ -822,7 +850,14 @@ namespace moppe::nhal::core {
       m_hzb.valid = false;
       return;
     }
-    m_device->begin_compute_pass ("hzb pyramid");
+    const std::array<TextureUse, 1> hzb_tex { {
+      { m_scene_depth, TextureAccess::sampled },
+    } };
+    const std::array<BufferUse, 1> hzb_buf { {
+      { m_hzb.pyramid, BufferAccess::write },
+    } };
+    m_device->begin_compute_pass (
+      { "hzb pyramid", { hzb_tex, hzb_buf, true } });
     m_device->set_pipeline (m_hzb.build);
     shaders::hzb_build::Build build {};
     build.dims = {
