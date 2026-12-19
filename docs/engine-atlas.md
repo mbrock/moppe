@@ -235,6 +235,12 @@ including through a resize. Other devices pace inside NHAL.
 | `moppe-genesis` | Survey renderer used by the game, Flight and the site |
 | `moppe-models`, `moppe-engine` | Generated models and gameplay systems |
 | `moppe-game` | Application shared by the platform hosts and core probe |
+| `garden-core`, `moppe-garden` | Property model, studies and walkable desktop planner |
+
+[Dārzs](garden.md) is a second desktop application over `moppe-engine`.
+Its [project and session boundaries](garden-architecture.md) let it
+reuse the walker, buildings, water simulation, atmosphere, rendering
+and input on a finite parcel. Opening a garden needs no generated world.
 
 Build `moppe-runtime-tests` to exercise the turn and frame protocols
 without an engine build. Build `moppe-tests` before running CTest. The

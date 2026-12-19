@@ -2,6 +2,10 @@
 
 - `engine-atlas.md` — current engine map: domains, world/session/frame
   boundaries, presentation, and target dependencies.
+- [Dārzs](garden.md) covers starting a garden, drawing the site, comparing
+  layouts, walking the results and printing the plans.
+- [Dārzs and the Moppe engine](garden-architecture.md) maps the shared
+  systems, ownership of edits, benchmark results and remaining debt.
 - `status.md` — current product, active consolidation, deliberate gaps, and
   verification entry points.
 - `project.org` — archived project notebook and dated progress through

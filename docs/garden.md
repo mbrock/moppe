@@ -4,7 +4,9 @@ Dārzs opens a local plot or a measured survey. Terrain, boundaries, trees,
 neighbouring buildings and yard stay in one local coordinate frame. The
 application uses Moppe's desktop host, renderer, walker, route search,
 character rig, atmosphere and solar clock. It opens a property
-without generating or changing a game world.
+without generating or changing a game world. See
+[Dārzs and the Moppe engine](garden-architecture.md) for the architecture,
+performance measurements and limits of the model.
 
 The application and importer live in `garden/`. The surveyed geometry,
 photographs, scans, exact geographic reference and design files are separate

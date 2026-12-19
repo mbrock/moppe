@@ -23,6 +23,12 @@
   renderer, on Metal 4 or Vulkan; on Linux, run cmake inside `nix develop`.
 - Metal shader costs on the M5: [capture, Xcode replay/export, and CLI
   analysis](docs/metal-shader-profiling.md) with `tools/metal-profile`.
+- [Dārzs](docs/garden.md), the desktop garden planner, builds separately
+  with `cmake --build build --target moppe-garden`. Run
+  `./build/moppe-garden` for the library. `tools/garden-smoke` checks both
+  site formats without private data. Add `--render` for the editor or
+  `--video` for a recorded session with ffmpeg. See the
+  [shared systems and measurements](docs/garden-architecture.md).
 - Renderer smoke test: `./build/moppe-testbed` (configure with
   `-DMOPPE_BUILD_DEVELOPER_TOOLS=ON`)
 - [Flight Atelier](docs/flight-atelier.md) on macOS and Linux:

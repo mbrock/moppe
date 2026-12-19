@@ -86,4 +86,16 @@ rules, world and renderer. Run `make flight` for the smaller
 Press **G** to watch the ground form and **F** to land on foot. Try
 `make flight FLIGHT_ARGS="--duet"` to walk with a second local host.
 
+### Plan a garden
+
+[Dārzs](docs/garden.md) uses the same engine for a walkable property.
+Draw a boundary, place the house and trees, then try different layouts
+against the sun, the walking routes and the reach of a hose. Choose
+**Try an example** for a furnished cottage with two designs.
+
+```sh
+cmake --build build --target moppe-garden
+./build/moppe-garden
+```
+
 [Other platforms](AGENTS.md#build-commands) · [Engine notes](docs/README.md)
