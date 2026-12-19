@@ -2,6 +2,8 @@
 
 #include "sun.hh"
 
+#include <moppe/spatial/footprint.hh>
+
 #include <optional>
 
 namespace moppe::garden {
@@ -101,8 +103,10 @@ namespace moppe::garden {
     // rectangle in the orientation chosen with the rotation tool.
     Plant
     stretched (plan_position_t start, plan_position_t end, bool snap) const;
-    Plant footprint () const;
-    bool overlaps (const Plant&) const;
+    spatial::Footprint outline () const {
+      return { spatial::PlanFrame::rotated (at, angle), width, depth };
+    }
+    spatial::Footprint footprint () const;
     std::optional<Tree> tree (const Survey&) const;
     void shadows (const Survey&, Shade&) const;
   };

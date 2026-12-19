@@ -114,12 +114,14 @@ namespace moppe::garden {
     };
     for (auto seg : site.walls)
       wall (seg, false);
-    for (const auto& object : site.fittings)
+    for (const auto& object : site.fittings) {
+      auto shape = object.footprint ();
       visit (
         object.axis.a, object.axis.b, object.depth / 2, [&] (int i, auto p) {
-          if (object.contains (p))
+          if (shape.contains (p))
             m_steps[i].blocked = true;
         });
+    }
     auto prev = site.parcel.back ();
     for (auto p : site.parcel) {
       wall ({ prev, p }, true);
@@ -128,11 +130,10 @@ namespace moppe::garden {
     for (const auto& item : design.items) {
       if (item.walkable () || item.existing)
         continue;
-      auto foot = item.footprint ();
-      foot.width += 2 * clearance;
-      foot.depth += 2 * clearance;
-      auto radius = length (foot.point (.5f, .5f) - foot.at);
-      visit (foot.at, foot.at, radius, [&] (int i, auto p) {
+      const auto foot = item.footprint ().expanded (clearance);
+      const auto centre = foot.frame.at;
+      const auto radius = length (foot.corners ()[0] - centre);
+      visit (centre, centre, radius, [&] (int i, auto p) {
         if (foot.contains (p))
           m_steps[i].blocked = true;
       });
@@ -144,14 +145,12 @@ namespace moppe::garden {
                        const Plant* item) const {
     int result = -1;
     meters_t best {};
-    std::optional<Plant> edge, footprint;
+    std::optional<spatial::Footprint> edge, footprint;
     if (item && !item->walkable ()) {
-      edge = item->footprint ();
-      footprint = edge;
-      edge->width += 1.46f * m;
-      edge->depth += 1.46f * m;
-      at = edge->at;
-      radius = length (edge->point (.5f, .5f) - at);
+      footprint = item->footprint ();
+      edge = footprint->expanded (.73f * m);
+      at = edge->frame.at;
+      radius = length (edge->corners ()[0] - at);
     }
     visit (at, at, radius, [&] (int i, auto p) {
       const auto& s = m_steps[i];

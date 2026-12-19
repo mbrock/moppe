@@ -87,12 +87,13 @@ namespace moppe::garden {
     return length (rel - d * t) * u::m < radius;
   }
 
+  spatial::Footprint Fitting::footprint () const {
+    auto d = axis.b - axis.a;
+    return { { axis.a + d / 2, direction_of (d) }, length (d), depth };
+  }
+
   bool Fitting::contains (plan_position_t p) const {
-    const auto along = plan_value (axis.b - axis.a);
-    const auto delta = plan_value (p - axis.a);
-    const auto extent = dot (delta, along);
-    return extent >= 0.f && extent <= dot (along, along) &&
-           axis.touches (p, depth / 2);
+    return footprint ().contains (p);
   }
 
   Grid Grid::read (const fs::path& path) {
@@ -139,14 +140,11 @@ namespace moppe::garden {
 
   void Survey::add_solid (Fitting solid) {
     fittings.push_back (solid);
-    auto [a, b] = solid.axis;
-    const auto d = b - a;
-    auto offset = plan_displacement (-z_of (d), x_of (d)) *
-                  scalar_value (solid.depth / (2 * length (d)));
-    walls.push_back ({ a + offset, b + offset });
-    walls.push_back ({ a - offset, b - offset });
-    walls.push_back ({ a - offset, a + offset });
-    walls.push_back ({ b - offset, b + offset });
+    auto [a, b, c, d] = solid.footprint ().corners ();
+    walls.push_back ({ d, c });
+    walls.push_back ({ a, b });
+    walls.push_back ({ a, d });
+    walls.push_back ({ b, c });
   }
 
   Survey Survey::load (const fs::path& dir) {

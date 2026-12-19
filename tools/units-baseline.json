@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 98.1,
       "files": 221,
-      "typed": 8922,
+      "typed": 8923,
       "raw_float": 62,
       "raw_vector": 112,
-      "escapes": 4172
+      "escapes": 4173
     },
     "HUD & map": {
       "share": 92.2,
@@ -115,16 +115,16 @@
     },
     "Terrain & world generation": {
       "share": 93.9,
-      "files": 68,
-      "typed": 2855,
+      "files": 69,
+      "typed": 2879,
       "raw_float": 141,
       "raw_vector": 45,
-      "escapes": 833
+      "escapes": 838
     },
     "Tests": {
       "share": 67.7,
-      "files": 155,
-      "typed": 2475,
+      "files": 156,
+      "typed": 2480,
       "raw_float": 921,
       "raw_vector": 261,
       "escapes": 2446

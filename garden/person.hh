@@ -122,7 +122,7 @@ namespace moppe::garden {
     mov::WalkingGround m_ground;
     mov::TrunkField m_obstacles;
     mov::TrunkField m_spray_obstacles;
-    std::vector<Plant> m_solids;
+    std::vector<spatial::Footprint> m_solids;
     game::Walker m_body;
     game::Irrigation m_water;
     Watering m_delivery;

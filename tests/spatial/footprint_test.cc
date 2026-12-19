@@ -1,0 +1,40 @@
+#include <moppe/game/site_frame.hh>
+#include <moppe/spatial/footprint.hh>
+#include <tests/test.hh>
+
+using namespace moppe;
+
+MOPPE_TEST (spatial_ground_frame_agrees_with_a_place_on_a_wrapping_map) {
+  const auto frame =
+    spatial::PlanFrame::rotated (plan_position (99, 2), -37.f * u::deg);
+  const auto site = game::SiteFrame::at_height (frame, 4.f * u::m);
+  const auto p = displacement (3.f * u::m, 1.f * u::m, 5.f * u::m);
+  const auto world = site.world (p);
+  MOPPE_CHECK (frame.world (x_of (p), z_of (p)) == plan (world));
+  MOPPE_CHECK (y_of (world) == 5.f * u::m);
+  MOPPE_CHECK (length (site.ground ().local (plan (world)) - plan (p)) <
+               .0001f * u::m);
+  const auto period = plan_extent (100.f * u::m, 100.f * u::m);
+  const auto near = at_height (
+    plan (world) - plan_displacement (100.f * u::m, {}), y_of (world));
+  MOPPE_CHECK ((site.local (near, period) - p).magnitude () < .0001f * u::m);
+  MOPPE_CHECK ((site.local (world, {}) - p).magnitude () < .0001f * u::m);
+}
+
+MOPPE_TEST (spatial_footprints_share_edges_and_reject_rotated_overlaps) {
+  using u::m;
+  const auto frame = spatial::PlanFrame::rotated (plan_position (0, 0), {});
+  const spatial::Footprint a { frame, 4.f * m, 2.f * m };
+  auto b = a;
+  b.frame.at = plan_position (4, 0);
+  MOPPE_CHECK (!a.overlaps (b) && !b.overlaps (a));
+  b.frame = spatial::PlanFrame::rotated (b.frame.at, 28.f * u::deg);
+  MOPPE_CHECK (a.overlaps (b) && b.overlaps (a));
+  MOPPE_CHECK (a.crosses (plan_position (-3, -1), plan_position (3, 1)));
+  MOPPE_CHECK (!a.crosses (plan_position (-3, -1), plan_position (3, -1)));
+  MOPPE_CHECK (a.distance_squared (plan_position (5, 5)) == 25.f * u::m2);
+  MOPPE_CHECK (a.distance_squared (a.frame.at) == square_meters_t {});
+  auto bigger = b.expanded (.5f * m);
+  for (auto v : b.corners ())
+    MOPPE_CHECK (bigger.contains (v));
+}

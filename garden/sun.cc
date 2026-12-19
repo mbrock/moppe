@@ -1,4 +1,5 @@
 #include "sun.hh"
+#include <moppe/spatial/footprint.hh>
 
 #include <algorithm>
 #include <array>
@@ -139,19 +140,14 @@ namespace moppe::garden {
   }
 
   plan_position_t Bed::probe (int column, int row) const {
-    const auto a = radians_in (radians_t (angle));
-    const auto c = std::cos (a), t = std::sin (a);
-    auto x = width * ((column - 1) * .35f);
-    auto z = depth * ((row - 1) * .35f);
-    return plan (soil) + plan_displacement (x * c - z * t, x * t + z * c);
+    auto frame = spatial::PlanFrame::rotated (plan (soil), angle);
+    return frame.world (width * ((column - 1) * .35f),
+                        depth * ((row - 1) * .35f));
   }
 
   bool Bed::contains (plan_position_t p) const {
-    const auto a = radians_in (radians_t (angle));
-    const auto c = std::cos (a), s = std::sin (a);
-    const auto d = p - plan (soil);
-    return abs (x_of (d) * c + z_of (d) * s) <= width * .5f &&
-           abs (z_of (d) * c - x_of (d) * s) <= depth * .5f;
+    auto frame = spatial::PlanFrame::rotated (plan (soil), angle);
+    return spatial::Footprint { frame, width, depth }.contains (p);
   }
 
   void Shade::bed (Bed b) {

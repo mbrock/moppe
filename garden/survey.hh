@@ -34,6 +34,7 @@ namespace moppe::garden {
   struct Fitting {
     Segment axis;
     meters_t depth, bottom, top;
+    spatial::Footprint footprint () const;
     bool contains (plan_position_t) const;
   };
 

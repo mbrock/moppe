@@ -105,15 +105,11 @@ namespace moppe::garden {
   }
 
   plan_position_t Plant::point (float u, float v) const {
-    // Clockwise on a north-up map, from east towards south.
-    const auto a = radians_in (radians_t (angle));
-    const auto c = std::cos (a), s = std::sin (a);
-    return at + plan_displacement (u * width * c - v * depth * s,
-                                   u * width * s + v * depth * c);
+    return outline ().frame.world (u * width, v * depth);
   }
 
   bool Plant::contains (plan_position_t p) const {
-    return Bed { at_height (at, {}), width, depth, angle }.contains (p);
+    return outline ().contains (p);
   }
 
   bool Plant::fits (const Survey& site) const {
@@ -129,52 +125,23 @@ namespace moppe::garden {
         width < .2f * m || depth < .2f * m || height < .01f * m ||
         width > 50.f * m || depth > 50.f * m || height > 30.f * m)
       return false;
-    for (float a : { -.5f, 0.f, .5f })
-      for (float b : { -.5f, 0.f, .5f })
-        if (!site.contains (point (a, b)))
+    const auto frame = outline ().frame;
+    for (auto x : { -width / 2, meters_t {}, width / 2 })
+      for (auto z : { -depth / 2, meters_t {}, depth / 2 })
+        if (!site.contains (frame.world (x, z)))
           return false;
     return true;
   }
 
-  Plant Plant::footprint () const {
+  spatial::Footprint Plant::footprint () const {
     // Crown overlap is useful for guilds. Only reserve ground space for
     // the stem and the immediate root zone.
-    auto p = *this;
+    auto p = outline ();
     if (kind == Kind::fruit)
       p.width = p.depth = std::max (.25f * u::m, height * .042f);
     if (kind == Kind::shrub)
       p.width = p.depth = std::min (width, .75f * u::m);
     return p;
-  }
-
-  namespace {
-    struct Axes {
-      plan_position_t at;
-      float c, s;
-      explicit Axes (const Plant& p) : at (p.at) {
-        const auto theta = radians_in (radians_t (p.angle));
-        c = std::cos (theta);
-        s = std::sin (theta);
-      }
-
-      std::pair<meters_t, meters_t> local (plan_position_t q) const {
-        const auto d = q - at;
-        return { x_of (d) * c + z_of (d) * s, z_of (d) * c - x_of (d) * s };
-      }
-    };
-
-    // Separating axes of the two rectangles. Touching sides are fine.
-    bool separated (const Plant& a, const Plant& b) {
-      const auto [x, z] = Axes (a).local (b.at);
-      const auto d = radians_in (radians_t (a.angle - b.angle));
-      const auto c = std::abs (std::cos (d)), s = std::abs (std::sin (d));
-      return 2 * abs (x) >= a.width + b.width * c + b.depth * s ||
-             2 * abs (z) >= a.depth + b.width * s + b.depth * c;
-    }
-  }
-
-  bool Plant::overlaps (const Plant& b) const {
-    return !separated (*this, b) && !separated (b, *this);
   }
 
   Plant Plant::placed (plan_position_t point, bool snap) const {
@@ -197,7 +164,7 @@ namespace moppe::garden {
     end = placed (end, snap).at;
     if (round ())
       return placed (end, snap);
-    const auto [x, z] = Axes (item).local (end);
+    const auto local = item.outline ().frame.local (end);
     item.at = start + (end - start) / 2;
     if (kind == Kind::path || kind == Kind::hedge) {
       auto delta = end - start;
@@ -206,8 +173,8 @@ namespace moppe::garden {
         std::atan2 (meters_value (z_of (delta)), meters_value (x_of (delta))) *
         u::rad);
     } else {
-      item.width = abs (x);
-      item.depth = abs (z);
+      item.width = abs (x_of (local));
+      item.depth = abs (z_of (local));
     }
     return item;
   }
@@ -221,31 +188,16 @@ namespace moppe::garden {
     for (const auto& object : s.fittings)
       if (object.contains (at))
         return "Overlaps a fixed structure";
-    const Axes axes (base);
-    const auto rx = base.width * .5f, rz = base.depth * .5f;
-    for (const auto& t : s.trees) {
-      if (!t.local)
-        continue;
-      const auto [x, z] = axes.local (plan (t.foot));
-      const auto dx = std::max (meters_t {}, abs (x) - rx);
-      const auto dz = std::max (meters_t {}, abs (z) - rz);
-      if (dx * dx + dz * dz < t.trunk_radius * t.trunk_radius)
+    for (const auto& t : s.trees)
+      if (t.local && base.distance_squared (plan (t.foot)) <
+                       t.trunk_radius * t.trunk_radius)
         return "Too close to a tree trunk";
-    }
-    const auto crosses = [&] (const Segment& wall) {
-      const auto [x, z] = axes.local (wall.a);
-      const auto [u, v] = axes.local (wall.b);
-      if (std::max (x, u) <= -rx || std::min (x, u) >= rx ||
-          std::max (z, v) <= -rz || std::min (z, v) >= rz)
-        return false;
-      return abs (x * v - z * u) <= rx * abs (v - z) + rz * abs (u - x);
-    };
     for (const auto& wall : s.walls)
-      if (crosses (wall))
+      if (base.crosses (wall.a, wall.b))
         return "Crosses a wall or fixed object";
     auto prev = s.parcel.back ();
     for (auto corner : s.parcel) {
-      if (crosses ({ prev, corner }))
+      if (base.crosses (prev, corner))
         return "Crosses the boundary";
       prev = corner;
     }
@@ -310,9 +262,9 @@ namespace moppe::garden {
     // built objects and other seed patches keep their own footprints.
     auto living = [] (Kind k) { return k == Kind::fruit || k == Kind::shrub; };
     for (int i = 0; i < int (items.size ()); ++i)
-      if (i != except && !(p.cover () && living (items[i].kind)) &&
-          !(items[i].cover () && living (p.kind)) &&
-          !(p.kind == Kind::path && items[i].kind == Kind::path) &&
+      if (i != except && !(item.cover () && living (items[i].kind)) &&
+          !(items[i].cover () && living (item.kind)) &&
+          !(item.kind == Kind::path && items[i].kind == Kind::path) &&
           p.overlaps (items[i].footprint ()))
         return "Overlaps another plan item";
     return {};

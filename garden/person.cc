@@ -191,9 +191,7 @@ namespace moppe::garden {
         continue;
       auto footprint = plant.footprint ();
       const auto w = footprint.width, d = footprint.depth;
-      footprint.width = w + 2 * clearance;
-      footprint.depth = d + 2 * clearance;
-      m_solids.push_back (std::move (footprint));
+      m_solids.push_back (footprint.expanded (clearance));
       if (m_site.yard.water.installed ())
         spray.push_back (box (m_site.on_ground (plant.at, plant.height / 2),
                               facing (plant.angle + 90.f * u::deg),

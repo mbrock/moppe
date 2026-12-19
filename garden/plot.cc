@@ -185,9 +185,9 @@ namespace moppe::garden {
         b.depth = row.number (1, 80) * m;
         b.eaves = row.number (1, 40) * m;
         b.rise = row.number (0, 12) * m;
-        const auto a = radians_in (radians_t (row.number (-360, 360) * u::deg));
-        b.frame.forward =
-          unit_direction (Vec3 (-std::sin (a), 0, std::cos (a)));
+        const auto direction = row.number (-360, 360) * u::deg;
+        b.frame = game::SiteFrame::at_height (
+          spatial::PlanFrame::rotated (plan (b.frame.at), direction), {});
         b.name = row.text ();
         s.buildings.push_back (b);
       } else
