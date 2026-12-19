@@ -1031,7 +1031,9 @@ start 212 206
       const auto under = at_height (house.point (.1f, .25f),
                                     y_of (b.frame.at) + b.eaves + .02f * m);
       auto hit = shade.first (under, up, {});
-      MOPPE_CHECK (hit.kind == Block::proposal);
+      MOPPE_CHECK (hit.kind == Block::proposal && hit.item == 0);
+      MOPPE_CHECK (shade.lit (under, up, { .except = 0 }));
+      MOPPE_CHECK (!shade.lit (under, up, { .except = 1 }));
       MOPPE_CHECK_NEAR (meters_value (hit.distance + y_of (under)),
                         meters_value (y_of (b.frame.at) + b.eaves + b.rise / 2),
                         .002f);

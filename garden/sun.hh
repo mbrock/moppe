@@ -43,12 +43,16 @@ namespace moppe::garden {
     // Transient cutaways affect the cursor and walk camera only.
     bool open_store = false;
     bool lift_roofs = false;
+    // Ignore one proposal when measuring sun at the top of that item.
+    // The full index remains read-only and reusable by the other sensors.
+    int except = -1;
   };
   enum class Cover : std::uint8_t { fixed, store, roof, store_roof };
 
   struct Hit {
     Block kind = Block::clear;
     meters_t distance {};
+    int item = -1;
   };
 
   struct Bed {
@@ -62,9 +66,8 @@ namespace moppe::garden {
   // Immutable once indexed. Each worker traces the exact same triangles.
   class Shade {
   public:
-    void triangle (const Triangle&, Block, Cover = Cover::fixed);
-    void crown (const Crown&, Block);
-    void tree (const Tree&, bool proposed = false);
+    void triangle (const Triangle&, Block, Cover = Cover::fixed, int item = -1);
+    void tree (const Tree&, int item = -1);
     void surroundings (const Survey&);
     // Soil is distinct from bare earth in a raised bed. A sensor placed
     // under the rim or inside its box would report spurious shade.
@@ -90,6 +93,7 @@ namespace moppe::garden {
       bool ellipsoid;
       bool deciduous = false;
       Cover cover = Cover::fixed;
+      int item = -1;
     };
     struct Bounds {
       Vec3 lo, hi;
@@ -101,6 +105,7 @@ namespace moppe::garden {
     std::vector<Shape> m_shapes;
     std::vector<Bed> m_beds;
     std::vector<Node> m_nodes;
+    void crown (const Crown&, Block, int item);
     int split (int start, int count);
     Hit trace (position_t,
                direction_t,

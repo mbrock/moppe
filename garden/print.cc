@@ -872,13 +872,10 @@ namespace moppe::garden {
             auto point = a.kind == Kind::bed || a.walkable ()
                            ? sensor_at (s, world, a.at, visibility, &proposals)
                            : s.on_ground (a.at, a.height + sensor_height);
-            if (row.fixed || a.kind == Kind::bed || a.walkable ())
-              cell (7,
-                    time_label (day.at (world, point, visibility, &proposals)));
-            else {
-              auto others = layout.shadows (s, first + j);
-              cell (7, time_label (day.at (world, point, visibility, &others)));
-            }
+            auto settings = visibility;
+            if (!row.fixed && a.kind != Kind::bed && !a.walkable ())
+              settings.except = first + j;
+            cell (7, time_label (day.at (world, point, settings, &proposals)));
           }
           const float y = 65 + 20.25f * count + 11;
           book.line ({ 11, y }, { 286, y }, fog, .38f);

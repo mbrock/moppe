@@ -780,17 +780,15 @@ namespace moppe::garden {
       }
       const auto x = w - 260;
       const auto y = top - 160;
-      if (above && m_except != inspect.selected) {
-        m_others = plan.shadows (s, *inspect.selected);
-        m_except = inspect.selected;
-      }
-      auto hit = world.first (sensor, sky.sun, view.visibility);
-      const auto& proposal = above ? *m_others : proposals;
-      auto proposed = proposal.first (sensor, sky.sun, view.visibility);
+      auto settings = view.visibility;
+      if (above)
+        settings.except = *inspect.selected;
+      auto hit = world.first (sensor, sky.sun, settings);
+      auto proposed = proposals.first (sensor, sky.sun, settings);
       if (proposed.kind == Block::proposal &&
           (hit.kind == Block::clear || proposed.distance < hit.distance))
         hit = proposed;
-      const auto exposure = day.at (world, sensor, view.visibility, &proposal);
+      const auto exposure = day.at (world, sensor, settings, &proposals);
       p.panel (x, y, 242, 148);
       auto bed = view.visibility.proposed ? proposals.bed_at (at) : nullptr;
       if (!bed)

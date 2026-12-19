@@ -192,7 +192,6 @@ namespace moppe::garden {
       yard (site, shade, nullptr);
       shade.index ();
       auto plan = Plan::read (site, o.plan);
-      auto proposal = plan.shadows (site);
       View v;
       v.date (o.date);
       if (o.foliage)
@@ -211,6 +210,7 @@ namespace moppe::garden {
         std::cout << out.a3 << '\n' << out.a4 << '\n';
         return;
       }
+      auto proposal = plan.shadows (site);
       const SunDay day (site, v.day);
       auto sky = sky_at (site, v.day, o.hour);
       auto angle = [] (degrees_t d) { return d.numerical_value_in (u::deg); };

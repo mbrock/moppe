@@ -258,7 +258,6 @@ namespace moppe::garden {
     if (m_changed) {
       m_inspect.light.reset ();
       m_layout_dirty = true;
-      m_panel.plan_changed ();
       m_proposals = m_plan.shadows (m_site);
       m_person.proposals (m_view.visibility.proposed ? m_plan : Plan {});
       m_scene.update (r, m_site, m_plan);

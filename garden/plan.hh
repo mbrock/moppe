@@ -105,7 +105,7 @@ namespace moppe::garden {
     }
     spatial::Footprint footprint () const;
     std::optional<Tree> tree (const Survey&) const;
-    void shadows (const Survey&, Shade&) const;
+    void shadows (const Survey&, Shade&, int item) const;
   };
 
   struct Plan {
@@ -120,7 +120,7 @@ namespace moppe::garden {
     }
     std::optional<int> sow (const Proposal&);
     cubic_meters_t required (Covering) const;
-    Shade shadows (const Survey& site, int except = -1) const;
+    Shade shadows (const Survey& site) const;
     void save (const Survey&, const fs::path& file) const;
     static Plan read (const Survey&, const fs::path& file);
   };

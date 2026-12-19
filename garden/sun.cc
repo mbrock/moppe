@@ -113,28 +113,34 @@ namespace moppe::garden {
     return {};
   }
 
-  void Shade::triangle (const Triangle& points, Block kind, Cover cover) {
+  void
+  Shade::triangle (const Triangle& points, Block kind, Cover cover, int item) {
     const auto a = points[0], b = points[1] - a, c = points[2] - a;
     if (length2 (cross (b, c)) > 1e-14f)
-      m_shapes.push_back ({ a, b, c, kind, false, false, cover });
+      m_shapes.push_back ({ a, b, c, kind, false, false, cover, item });
   }
 
-  void Shade::crown (const Crown& crown, Block kind) {
+  void Shade::crown (const Crown& crown, Block kind, int item) {
     auto r = displacement_value (crown.radii);
     m_shapes.push_back ({ position_value (crown.centre),
                           r,
                           Vec3 (1 / r[0], 1 / r[1], 1 / r[2]),
                           kind,
-                          true });
+                          true,
+                          false,
+                          Cover::fixed,
+                          item });
   }
 
-  void Shade::tree (const Tree& t, bool proposed) {
+  void Shade::tree (const Tree& t, int item) {
+    const bool proposed = item >= 0;
     const auto r = t.trunk_radius, h = t.height * .36f;
     crown ({ moved (t.foot, displacement (0.f * u::m, h, 0.f * u::m)),
              displacement (r, h, r) },
-           proposed ? Block::proposal : Block::trunk);
+           proposed ? Block::proposal : Block::trunk,
+           item);
     for (const auto& c : crowns (t)) {
-      crown (c, proposed ? Block::proposal : Block::leaves);
+      crown (c, proposed ? Block::proposal : Block::leaves, item);
       m_shapes.back ().deciduous = !t.evergreen ();
     }
   }
@@ -286,6 +292,7 @@ namespace moppe::garden {
       inv[i] = 1.f / (std::abs (d[i]) < 1e-12f ? 1e-12f : d[i]);
     float best = 1e6f;
     Block kind = Block::clear;
+    int owner = -1;
     // The median split halves the number of primitives at each level.
     // 48 entries suffice for every representable (int-sized) survey.
     std::array<int, 48> stack {};
@@ -309,7 +316,8 @@ namespace moppe::garden {
       }
       for (int j = node.start; j < node.start + node.count; ++j) {
         const auto& s = m_shapes[j];
-        if ((cursor && s.kind == Block::ground) ||
+        if ((s.item >= 0 && s.item == v.except) ||
+            (cursor && s.kind == Block::ground) ||
             (v.open_store &&
              (s.cover == Cover::store || s.cover == Cover::store_roof)) ||
             (v.lift_roofs &&
@@ -347,13 +355,15 @@ namespace moppe::garden {
         }
         if (hit > .002f && hit < best) {
           if (!nearest)
-            return { s.kind, hit * si::metre };
+            return { s.kind, hit * si::metre, s.item };
           kind = s.kind;
+          owner = s.item;
           best = hit;
         }
       }
     }
-    return kind == Block::clear ? Hit {} : Hit { kind, best * si::metre };
+    return kind == Block::clear ? Hit {}
+                                : Hit { kind, best * si::metre, owner };
   }
 
   Hit Shade::first (position_t p, direction_t d, Visibility v) const {

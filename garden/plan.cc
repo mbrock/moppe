@@ -189,16 +189,16 @@ namespace moppe::garden {
         .shed = kind == Kind::shed });
   }
 
-  void Proposal::shadows (const Survey& s, Shade& shade) const {
+  void Proposal::shadows (const Survey& s, Shade& shade, int item) const {
     if (walkable () || existing)
       return;
     if (structure ()) {
       for (const auto& t : structure_triangles (s, *this))
-        shade.triangle (t, Block::proposal);
+        shade.triangle (t, Block::proposal, Cover::fixed, item);
       return;
     }
     if (auto t = tree (s)) {
-      shade.tree (*t, true);
+      shade.tree (*t, item);
       return;
     }
     if (kind == Kind::bed)
@@ -210,8 +210,10 @@ namespace moppe::garden {
       v[j] = position_value (at_height (p, j < 4 ? s.level (p) : top + height));
     }
     auto face = [&] (int a, int b, int c, int d) {
-      shade.triangle ({ v[a], v[b], v[c] }, Block::proposal);
-      shade.triangle ({ v[a], v[c], v[d] }, Block::proposal);
+      shade.triangle (
+        { v[a], v[b], v[c] }, Block::proposal, Cover::fixed, item);
+      shade.triangle (
+        { v[a], v[c], v[d] }, Block::proposal, Cover::fixed, item);
     };
     face (4, 5, 7, 6);
     face (0, 1, 5, 4);
@@ -287,11 +289,10 @@ namespace moppe::garden {
     return total;
   }
 
-  Shade Plan::shadows (const Survey& s, int except) const {
+  Shade Plan::shadows (const Survey& s) const {
     Shade scene;
     for (int i = 0; i < int (items.size ()); ++i)
-      if (i != except)
-        items[i].shadows (s, scene);
+      items[i].shadows (s, scene, i);
     scene.index ();
     return scene;
   }

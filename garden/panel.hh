@@ -130,11 +130,6 @@ namespace moppe::garden {
     void reset () {
       m_buttons.clear ();
       m_day.reset ();
-      plan_changed ();
-    }
-    void plan_changed () {
-      m_except.reset ();
-      m_others.reset ();
     }
     std::optional<Button> button (float x, float y) const;
     void draw (render::Renderer&,
@@ -165,7 +160,5 @@ namespace moppe::garden {
     // changing the camera changes the day's 96 solar directions.
     std::optional<SunDay> m_day;
     Date m_date {};
-    std::optional<int> m_except;
-    std::optional<Shade> m_others;
   };
 }
