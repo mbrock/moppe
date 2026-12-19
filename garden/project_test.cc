@@ -31,6 +31,54 @@ namespace moppe::garden {
       }
     }
 
+    MOPPE_TEST (local_plot_layout_text_round_trips_one_item_per_line) {
+      ScratchLayouts root;
+      auto original = LocalProject::read (sample_site ());
+      const auto& s = original.site;
+      auto path = root.directory / "Notes.garden";
+      auto design = *original.designs.front ().preview;
+      auto& p = design.items.front ();
+      p.angle = 12.345678f * u::deg;
+      p.label = "Mārtiņš said \"left\", then \\ right";
+      design.save (s, path);
+      MOPPE_CHECK (Plan::read (s, path) == design);
+      std::ifstream saved (path);
+      std::string header, origin, id, first, second;
+      std::getline (saved, header);
+      std::getline (saved, origin);
+      std::getline (saved, id);
+      std::getline (saved, first);
+      std::getline (saved, second);
+      MOPPE_CHECK (header == "GARDEN_PLAN 6");
+      MOPPE_CHECK (first.starts_with ("13 10.65 10.4 1.8 "));
+      auto write = [&] (const std::string& kind, const std::string& row) {
+        std::ofstream (path) << kind << "\r\n"
+                             << origin << "\r\n"
+                             << id << "\r\n"
+                             << row << "\r\n"
+                             << second;
+      };
+      write (header, first);
+      design.items.resize (2);
+      MOPPE_CHECK (Plan::read (s, path) == design);
+      auto rejected = [&] {
+        try {
+          Plan::read (s, path);
+        } catch (const std::runtime_error&) {
+          return true;
+        }
+        return false;
+      };
+      write ("GARDEN_PLAN 8", first);
+      MOPPE_CHECK (rejected ());
+      write ("GARDEN_PLAN 6x", first);
+      MOPPE_CHECK (rejected ());
+      write (header, first.substr (0, first.find ('"')));
+      MOPPE_CHECK (rejected ());
+      write (header, first + " 0");
+      MOPPE_CHECK (rejected ());
+    }
+
     MOPPE_TEST (local_plot_duplicate_has_independent_layouts) {
       ScratchLayouts root;
       auto original = LocalProject::read (sample_site ());
