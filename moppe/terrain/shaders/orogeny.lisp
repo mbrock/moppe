@@ -1050,7 +1050,7 @@
 ;;; -- 19. incise & 20. transport -------------------------------------------
 
 ;;; flow[i] = vec4(solved, spill, load.x, load.y) written by incise.
-;;; transport overwrites flow[i].x with outgoing[i] upstream-first.
+;;; Transport replaces x with outgoing load and z with unused lake storage.
 (define-shader orogeny-incise-compute
     (:stage :compute :workgroup-size (128 1 1) :math-mode :precise
      :inputs ((gid :uvec3 :built-in :global-invocation-id))
@@ -1183,6 +1183,29 @@
 (define-shader-program orogeny-incise
   :compute orogeny-incise-compute)
 
+;;; The upstream-first walk has finished each donor, and only this receiver
+;;; can spend its spare capacity. Keep the fan inside one spill surface.
+(define-shader-abstraction settle-lake-overflow
+    (first spill outgoing topo flow h material)
+  `(let-vars ((donor ,first))
+     (while (and (/= donor (u-none)) (> ,outgoing zero-sed))
+       (let* ((f (buffer-element ,flow donor))
+              (spare (assume-quantity (swizzle f :z)
+                                      :quantity :sediment-depth :unit :metre)))
+         (when (and (> spare zero-sed)
+                    (= (swizzle f :y) (representation ,spill)))
+           (let* ((settled (min spare ,outgoing))
+                  (dh (assume-quantity (representation settled)
+                                       :quantity :surface-elevation :unit :metre
+                                       :character :difference))
+                  (m-donor (buffer-element ,material donor)))
+             (set-buffer-element ,h donor (+ (buffer-element ,h donor) dh))
+             (set-buffer-element ,material donor
+               (+ m-donor (vec4 (representation settled) 0.0
+                                (representation settled) 0.0)))
+             (set-var ,outgoing (- ,outgoing settled))))
+         (set-var donor (swizzle (buffer-element ,topo donor) :w))))))
+
 (define-shader orogeny-transport-compute
     (:stage :compute :workgroup-size (128 1 1) :math-mode :precise
      :inputs ((gid :uvec3 :built-in :global-invocation-id))
@@ -1303,6 +1326,15 @@
                                      ufactor)
                                   :quantity :surface-elevation
                                   :unit :metre :character :difference))
+                           (remaining-depth
+                             (- (- depth fill)
+                                (assume-quantity (representation rise)
+                                                 :quantity :sediment-depth
+                                                 :unit :metre)))
+                           (spare (if submerged
+                                      (min (- room fill)
+                                           (max zero-sed remaining-depth))
+                                      zero-sed))
                            (cut-dh
                              (assume-quantity (representation cut)
                                               :quantity :surface-elevation
@@ -1321,11 +1353,16 @@
                              (+ (swizzle m :y) (representation cut))
                              (+ (swizzle m :z) (representation fill))
                              (+ (swizzle m :w) (representation rise))))
-                      (set-buffer-element
-                       flow i
-                       (vec4 (representation (- (+ incoming cut) fill))
-                             (representation spill-i)
-                             (swizzle fl :z) (swizzle fl :w))))))
+                      (let-vars ((outgoing (- (+ incoming cut) fill)))
+                        (when (and submerged (> outgoing zero-sed))
+                          (settle-lake-overflow fi spill-i outgoing topo flow
+                                                h material))
+                        (set-buffer-element
+                         flow i
+                         (vec4 (representation outgoing)
+                               (representation spill-i)
+                               (representation spare)
+                               (swizzle fl :w)))))))
               (when (= i chain-end)
                 (break))
               (set-var i pi))))))))
@@ -1382,19 +1419,35 @@
 (define-shader-program orogeny-mobility
   :compute orogeny-mobility-compute)
 
+;;; Use the same face slope for ice and nonlinear creep. The tangential
+;;; component is the average of centered differences at the two cells.
+(define-shader-function face-slope
+    (normal sa-m sa-p sb-m sb-p d-cross)
+  (let* ((tangent (interpret (/ (* 0.25 (+ (- sa-p sa-m) (- sb-p sb-m)))
+                                d-cross) :unit :one)))
+    (sqrt (+ (* normal normal) (* tangent tangent)))))
+
 (define-shader-abstraction creep-neighbor-step
-    (dx dz d-m i width height hi h ocean mob mi use-mob
+    (dx dz d-m cross-m i width height hi h ocean mob mi use-mob
         diffusion critical multiplier)
-  `(let* ((j (periodic-neighbor ,i (int ,dx) (int ,dz) ,width ,height)))
+  (flet ((across (cell sign)
+           `(buffer-element ,h
+              (periodic-neighbor ,cell (int ,(* sign (abs dz)))
+                                 (int ,(* sign (abs dx))) ,width ,height))))
+   `(let* ((j (periodic-neighbor ,i (int ,dx) (int ,dz) ,width ,height)))
      (when (not (cell-is-ocean ,ocean j))
        (let* ((dh (- (buffer-element ,h j) ,hi))
+              (slope (face-slope (interpret (/ dh ,d-m) :unit :one)
+                                 ,(across i -1) ,(across i 1)
+                                 ,(across 'j -1) ,(across 'j 1) ,cross-m))
               (gain (det-mix (quantity 1.0 :unit :one)
                              (assume-quantity (representation ,multiplier)
                                               :unit :one)
                              (det-smoothstep
                               (quantity 0.5 :unit :one)
                               (quantity 1.0 :unit :one)
-                              (/ (abs dh) (* ,d-m ,critical)))))
+                              (/ slope (assume-quantity (representation ,critical)
+                                                         :unit :one)))))
               (base-change
                 (interpret (/ (* (* ,diffusion gain) dh) (* ,d-m ,d-m))
                            :quantity :surface-elevation
@@ -1408,7 +1461,7 @@
               (zero-dh (quantity 0.0 :quantity :surface-elevation
                                      :unit :metre :character :difference)))
          (set-var cut (+ cut (max zero-dh (- zero-dh change))))
-         (set-var fill (+ fill (max zero-dh change)))))))
+         (set-var fill (+ fill (max zero-dh change))))))))
 
 (define-shader orogeny-creep-compute
     (:stage :compute :workgroup-size (128 1 1) :math-mode :precise
@@ -1441,13 +1494,13 @@
                    (fill (quantity 0.0 :quantity :surface-elevation
                                        :unit :metre :character :difference)))
           (when (not (cell-is-ocean ocean i))
-            (creep-neighbor-step 1 0 dx-m i width height-n hi h ocean mob mi
+            (creep-neighbor-step 1 0 dx-m dz-m i width height-n hi h ocean mob mi
                                  use-mob diffusion critical multiplier)
-            (creep-neighbor-step 0 1 dz-m i width height-n hi h ocean mob mi
+            (creep-neighbor-step 0 1 dz-m dx-m i width height-n hi h ocean mob mi
                                  use-mob diffusion critical multiplier)
-            (creep-neighbor-step -1 0 dx-m i width height-n hi h ocean mob mi
+            (creep-neighbor-step -1 0 dx-m dz-m i width height-n hi h ocean mob mi
                                  use-mob diffusion critical multiplier)
-            (creep-neighbor-step 0 -1 dz-m i width height-n hi h ocean mob mi
+            (creep-neighbor-step 0 -1 dz-m dx-m i width height-n hi h ocean mob mi
                                  use-mob diffusion critical multiplier))
           (set-buffer-element dst i (- (+ hi fill) cut))
           (let* ((m (buffer-element material i)))
@@ -1481,11 +1534,8 @@
     (if (not has-ice)
         zero-q
         (let* ((dh-main (interpret (/ (- sb sa) d-main) :unit :one))
-               (dh-cross
-                 (interpret (/ (* 0.25 (+ (- sa-p sa-m) (- sb-p sb-m))) d-cross)
-                            :unit :one))
                (s (min (quantity 1.0 :unit :one)
-                       (sqrt (+ (* dh-main dh-main) (* dh-cross dh-cross)))))
+                       (face-slope dh-main sa-m sa-p sb-m sb-p d-cross)))
                (warm (* (det-smoothstep
                          (quantity 22.0 :quantity :ice-thickness :unit :metre)
                          (quantity 90.0 :quantity :ice-thickness :unit :metre)

@@ -402,7 +402,7 @@ namespace moppe::game {
         std::string suffix =
           backend == terrain::EvolutionBackend::Cpu
             ? ""
-            : std::string (".") + terrain::backend_name (backend) + "-v2";
+            : std::string (".") + terrain::backend_name (backend) + "-v3";
         if (flag ("MOPPE_NO_SCULPT"))
           suffix += ".nosculpt";
         else {

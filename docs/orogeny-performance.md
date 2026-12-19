@@ -134,17 +134,21 @@ geological steps. Each step performs the following operations.
    consists of disjoint chains. The implicit incision and spill-level solve
    walks them downstream-first. The sediment solve walks them upstream-first.
    Capacity limits detachment, cover is entrained first, and submerged beds
-   store sediment up to the spill level and deposition-rate limit. The
-   outlet exports what its bed cannot hold. Opposed face fluxes diffuse the
-   hillslope with a spacing-dependent stability substep.
+   store sediment up to the spill level and deposition-rate limit. In GPU
+   v3, excess can also settle in directly upstream cells under the same
+   lake surface. Each has only one receiver, so only that receiver can
+   spend its remaining capacity. The outlet exports the residual load.
+   Hillslope diffusion uses the full slope to set mobility, including the
+   component along each face. Only the perpendicular component drives flux
+   across it. The stability substep still depends on grid spacing.
 4. Verify each cell's catchment equals one plus its donors' catchments and
    all roots are outlets. Report total outflow area, material export and
    the volume discrepancy between final heights and integrated sources.
 
 GPU command buffers share one queue. The host waits at resolution boundaries.
 The CPU reference uses fractional D-infinity flow, previous-step channel
-tangents, and distributed valley, lake and mouth deposits. The Metal model
-uses a single receiver and deposits along the connected flow path. These
+tangents, and distributed valley, lake and mouth deposits. The GPU model
+uses a single receiver and limits lake spreading to one hop. These
 choices affect valley shape and the locations of individual tributaries.
 
 ## Coarse-to-fine evolution

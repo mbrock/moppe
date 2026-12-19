@@ -140,6 +140,58 @@ MOPPE_TEST (gpu_routes_closed_flat_torus_to_its_minimum) {
   MOPPE_CHECK (abs (report.balance_error) < 1 * u::m * u::m * u::m);
 }
 
+MOPPE_TEST (gpu_lake_overflow_fills_wet_neighbors_up_to_the_spill) {
+  if (!gpu_evolution_available ())
+    return;
+  TerrainDomain d (7, 7, 5 * u::m, 5 * u::m);
+  map::SurfaceGeometry surface (d);
+  auto& h = spatial::get<surface_elevation> (surface);
+  std::ranges::fill (h, surface_elevation_point (0 * u::m));
+  for (int z = 1; z <= 4; ++z)
+    for (int x = 1; x <= 4; ++x)
+      h[z * 7 + x] = surface_elevation_point (110 * u::m);
+  // A steep inlet drains straight into the pit. The two side cells
+  // have no supply of their own. One has less room than the 0.5 m cap.
+  h[3 * 7 + 2] = surface_elevation_point (100 * u::m);
+  h[3 * 7 + 3] = surface_elevation_point (51 * u::m);
+  h[3 * 7 + 4] = surface_elevation_point (60 * u::m);
+  h[2 * 7 + 2] = surface_elevation_point (52 * u::m);
+  h[2 * 7 + 3] = surface_elevation_point (59.75f * u::m);
+  std::vector<meters_per_julian_year_t> uplift (d.size ());
+  StreamPowerEvolution p;
+  p.duration = p.time_step;
+  auto budget = evolve_local (surface, uplift, p, EvolutionBackend::Gpu);
+  const auto& cover = spatial::get<sediment_thickness> (surface);
+  MOPPE_CHECK (h[2 * 7 + 2] == surface_elevation_point (52.5f * u::m));
+  MOPPE_CHECK (h[2 * 7 + 3] == surface_elevation_point (60 * u::m));
+  MOPPE_CHECK (cover[2 * 7 + 3] == 0.25f * sediment_thickness[u::m]);
+  MOPPE_CHECK (abs (budget.balance_error) < 0.01 * u::m * u::m * u::m);
+}
+
+MOPPE_TEST (gpu_creep_uses_the_full_grade_on_a_diagonal_slope) {
+  if (!gpu_evolution_available ())
+    return;
+  TerrainDomain d (7, 7, 5 * u::m, 10 * u::m);
+  map::SurfaceGeometry surface (d);
+  auto& h = spatial::get<surface_elevation> (surface);
+  for (std::size_t i = 0; i < d.size (); ++i) {
+    const auto [x, z] = d.index (i);
+    h[i] = surface_elevation_point ((60.f + 1.5f * x + 4.f * z) * u::m);
+  }
+  std::vector<meters_per_julian_year_t> uplift (d.size ());
+  StreamPowerEvolution p;
+  p.duration = p.time_step;
+  p.reference_incision_rate = meters_per_julian_year_t::zero ();
+  p.diffusivity = 0.1f * u::m2 / p.time_step;
+  p.critical_hillslope_gradient = 0.5f * proportion[one];
+  p.maximum_hillslope_diffusivity_multiplier = 4.f * proportion[one];
+  evolve_local (surface, uplift, p, EvolutionBackend::Gpu);
+  // Grades 0.3 and 0.4 together reach the critical 0.5 on both faces.
+  // One sweep moves 0.1 * 4 * (0.3 / 5 + 0.4 / 10) metres downhill.
+  const auto& cut = spatial::get<map::eroded_surface_material> (surface);
+  MOPPE_CHECK_NEAR (cut[24].numerical_value_in (u::m), 0.04f, 1e-6f);
+}
+
 MOPPE_TEST (gpu_multigrid_transfer_preserves_the_final_volume) {
   if (!gpu_evolution_available ())
     return;
@@ -179,13 +231,10 @@ MOPPE_TEST (gpu_evolution_is_bit_deterministic) {
     evolve_local (surface, uplift, recipe.evolution (), backend);
     return hash_surface_land (surface);
   };
-  // Verified bit-identical across runs and 0-bit identical to the prior
-  // handwritten fastflow.metal solver with FP contraction disabled
-  // (#pragma clang fp contract(off), SPIR-V NoContraction, HLSL -Gis).
   // Bump the GPU cache suffix in world_loading.cc whenever an intentional
   // shader change updates these.
-  constexpr std::uint64_t expected_fast = 0x0ba21e57284b8887ULL;
-  constexpr std::uint64_t expected_multigrid = 0x99615b73ce7a5e34ULL;
+  constexpr std::uint64_t expected_fast = 0x437e2a5a87a7508bULL;
+  constexpr std::uint64_t expected_multigrid = 0xf984a8668d5e7268ULL;
   const std::uint64_t a =
     run_hash (129, TerrainGenerationProfile::Fast, EvolutionBackend::Gpu);
   const std::uint64_t b =

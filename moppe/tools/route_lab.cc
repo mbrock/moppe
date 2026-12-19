@@ -242,7 +242,7 @@ namespace {
                                                   opt.profile);
     const std::string base = game::world_cache_name (recipe, {});
     for (const std::string& suffix :
-         { ".gpu-v2", ".metal-v2", "", ".metal-v1" }) {
+         { ".gpu-v3", ".gpu-v2", ".metal-v2", "", ".metal-v1" }) {
       const auto dir = opt.cache_dir / (base + suffix);
       if (std::filesystem::exists (dir) && try_dir (dir))
         return lw;

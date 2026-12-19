@@ -111,8 +111,8 @@ while the CPU uses fractional D-infinity flow, so GPU and CPU produce
 different landscapes (cross-platform sessions still share CPU-baked land).
 
 The portable GPU solver (`moppe/terrain/shaders/orogeny.lisp`, driven by
-`moppe/terrain/gpu_evolution.cc` over NHAL compute, cache suffix `.gpu-v2`)
-compiles all 21 kernels with `:math-mode :precise`:
+`moppe/terrain/gpu_evolution.cc` over NHAL compute, cache suffix `.gpu-v3`)
+compiles all 32 kernels with `:math-mode :precise`:
 - **Metal 4**: `#pragma clang fp contract(off)` with `MTLMathModeSafe` and
   `MTLMathFloatingPointFunctionsPrecise` (no fast-math, FMA contraction, or
   approximate reciprocals).
@@ -122,10 +122,10 @@ compiles all 21 kernels with `:math-mode :precise`:
 `orogeny.lisp` implements `sin`, `cos`, `log2`, `exp2`, `pow`, `smoothstep`,
 `mix`, and `cell-distance` with pure IEEE-754 operations while breaking all
 graph ties deterministically and compacting lists in workgroup shared memory
-without wave/subgroup intrinsics. It reproduces the prior handwritten
-`fastflow.metal` solver to zero differing bits when FP contraction is
-disabled; `tests/terrain/local_evolution_test.cc` pins the 129² Fast and
-1024² Multigrid hashes.
+without wave/subgroup intrinsics. The original port matched the handwritten
+`fastflow.metal` solver bit for bit with FP contraction disabled. GPU v3
+changes lake deposition and hillslope creep. `tests/terrain/local_evolution_test.cc`
+pins the new 129² Fast and 1024² Multigrid hashes.
 
 The GPU tests compare two seeded landscapes with the CPU at the same extent,
 resolution and geological age. They compare elevation quantiles and local
