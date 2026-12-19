@@ -44,13 +44,13 @@ namespace moppe::garden {
       return fmt ("%d:%02d", minutes / 60, minutes % 60);
     }
 
-    std::string title_of (const Plant& a) {
+    std::string title_of (const Proposal& a) {
       if (!a.label.empty ())
         return a.label;
       return std::string (a.crop != Crop::soil ? name (a.crop) : name (a.kind));
     }
 
-    std::string dimensions (const Plant& a) {
+    std::string dimensions (const Proposal& a) {
       return fmt (
         "%.2f × %.2f m", meters_value (a.width), meters_value (a.depth));
     }
@@ -410,7 +410,7 @@ namespace moppe::garden {
       }
 
       bool bare (plan_position_t at) const {
-        return std::ranges::none_of (layout.items, [&] (const Plant& a) {
+        return std::ranges::none_of (layout.items, [&] (const Proposal& a) {
           return a.existing && a.contains (at);
         });
       }
@@ -620,12 +620,12 @@ namespace moppe::garden {
         auto route =
           [&] (plan_position_t start, plan_position_t end, Ink colour) {
             walk.measure (start);
-            const Plant* item = nullptr;
-            std::optional<Plant> measured;
+            const Proposal* item = nullptr;
+            std::optional<Proposal> measured;
             if (auto i = layout.find (end))
               item = &layout.items[*i];
             else if (auto bed = world.bed_at (end)) {
-              measured = Plant::measured (s, *bed);
+              measured = Proposal::measured (s, *bed);
               item = &*measured;
             }
             auto trip = walk.to (end, item);
@@ -741,7 +741,7 @@ namespace moppe::garden {
 
       void schedule () {
         struct Row {
-          Plant p;
+          Proposal p;
           std::string id;
           bool fixed;
         };
@@ -754,7 +754,7 @@ namespace moppe::garden {
           auto point = plan (b.soil);
           if (bare (point))
             rows.push_back (
-              { Plant::measured (s, b), "B" + std::to_string (i), true });
+              { Proposal::measured (s, b), "B" + std::to_string (i), true });
         }
         Access routes;
         routes.layout (s, layout);

@@ -23,12 +23,12 @@ namespace moppe::garden {
     cubic_meters_t capacity {}, incoming {}, overflow {}, retained {},
       drawable {};
   };
-  Catchment catchment (const Survey&, const Plant&, const RainTrial&);
+  Catchment catchment (const Survey&, const Proposal&, const RainTrial&);
 
   struct BedArea {
     int count = 0;
     square_meters_t soil {};
-    std::optional<Plant> chosen;
+    std::optional<Proposal> chosen;
   };
   BedArea
   watering_area (const Survey&, const Shade&, const Plan&, int target = 0);
@@ -38,7 +38,7 @@ namespace moppe::garden {
     cubic_meters_t limit {};
   };
   Gravity gravity_limit (const Survey&,
-                         const Plant& barrel,
+                         const Proposal& barrel,
                          const Catchment&,
-                         const Plant& bed);
+                         const Proposal& bed);
 }

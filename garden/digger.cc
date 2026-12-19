@@ -56,7 +56,7 @@ namespace moppe::garden {
   Digger::available (const View& v, const Inspect& i, const Gardener& g) const {
     return m_sand.natural && !mounted () && !approaching () && v.on_foot () &&
            v.layer == Layer::terrain && !v.help && !v.water && !i.ruling () &&
-           !i.selected && !i.editing && !i.menu && !i.studying && !i.planting &&
+           !i.selected && !i.editing && !i.menu && !i.studying && !i.placing &&
            !g.busy () && !g.water ().carrying ();
   }
 

@@ -34,7 +34,8 @@ namespace moppe::garden {
 
     void layout (const Survey&, const Plan&);
     bool measure (plan_position_t);
-    std::optional<Trip> to (plan_position_t, const Plant* item = nullptr) const;
+    std::optional<Trip> to (plan_position_t,
+                            const Proposal* item = nullptr) const;
     const auto& cells () const {
       return m_steps;
     }
@@ -43,7 +44,7 @@ namespace moppe::garden {
   private:
     void
     visit (plan_position_t, plan_position_t, meters_t, const auto& apply) const;
-    int nearest (plan_position_t, meters_t radius, const Plant*) const;
+    int nearest (plan_position_t, meters_t radius, const Proposal*) const;
     int m_nx = 0, m_nz = 0;
     plan_position_t m_first {};
     std::vector<Step> m_steps;

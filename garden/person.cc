@@ -267,7 +267,7 @@ namespace moppe::garden {
     return follow (m_site.on_ground (at));
   }
 
-  bool Gardener::place (Plant item, bool sowing) {
+  bool Gardener::place (Proposal item, bool sowing) {
     cancel ();
     if (m_water.carrying () || m_water.gesture)
       return false;
@@ -282,7 +282,7 @@ namespace moppe::garden {
       const auto d = facing (item.angle + j * 22.5f * u::deg);
       const auto a = radians_in (radians_t (j * 22.5f * u::deg));
       auto radius = .72f * m;
-      if (item.kind != Kind::fruit && item.kind != Kind::shrub)
+      if (!item.woody ())
         radius =
           .58f * m +
           .5f *

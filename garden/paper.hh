@@ -184,7 +184,7 @@ namespace moppe::garden::panel {
                    const View&,
                    const Shade&,
                    const Plan&,
-                   const Plant&,
+                   const Proposal&,
                    bool editing,
                    float width,
                    float top);

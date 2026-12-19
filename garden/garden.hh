@@ -68,10 +68,10 @@ namespace moppe::garden {
     std::optional<Chore> fixture () const;
     bool digger_hit () const;
     std::optional<plan_position_t> pick () const;
-    std::optional<Plant> bed_here () const;
+    std::optional<Proposal> bed_here () const;
     void tend (std::optional<Crop> crop);
-    void plant_here (Plant);
-    void preview (Plant, int except = -1);
+    void place_here (Proposal);
+    void preview (Proposal, int except = -1);
 
     Survey m_site;
     Options m_options;

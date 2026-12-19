@@ -128,7 +128,7 @@ namespace moppe::garden {
       act (A::trees);
       break;
     case Key::B:
-      act (A::plant, 0);
+      act (A::choose_tool, int (Kind::bed));
       break;
     case Key::L:
       act (m_held.contains (Key::Shift) ? A::layouts : A::foliage);
@@ -155,8 +155,8 @@ namespace moppe::garden {
       act (A::help);
       break;
     case Key::R:
-      if (m_inspect.planting) {
-        auto& item = *m_inspect.planting;
+      if (m_inspect.placing) {
+        auto& item = *m_inspect.placing;
         if (!item.round ())
           item.angle += (m_held.contains (Key::Shift) ? 5.f : 90.f) * u::deg;
         hover ();
@@ -270,7 +270,7 @@ namespace moppe::garden {
              camera (), m_x, m_y, m_world, m_proposals, camera_visibility ());
   }
 
-  void Garden::preview (Plant item, int except) {
+  void Garden::preview (Proposal item, int except) {
     m_inspect.conflict = m_plan.conflict (m_site, item, except);
     m_inspect.preview = std::move (item);
   }
@@ -282,7 +282,8 @@ namespace moppe::garden {
       m_inspect.conflict = {};
       auto over = m_panel.button (m_x, m_y);
       if (over && over->action == Action::place && m_inspect.at) {
-        auto item = Plant::make (kinds[over->argument], *m_inspect.at);
+        auto item =
+          Proposal::make (catalog[over->argument].kind, *m_inspect.at);
         preview (item.placed (*m_inspect.at, m_view.snap));
       }
       return;
@@ -298,7 +299,7 @@ namespace moppe::garden {
     m_inspect.conflict = {};
     if (m_x < 0 || m_y < 0 || (m_view.hud && m_panel.button (m_x, m_y)))
       return;
-    if (!m_inspect.planting && !m_inspect.measuring)
+    if (!m_inspect.placing && !m_inspect.measuring)
       if (auto t = fixture ()) {
         m_inspect.fixture = std::string (t->label ());
         return;
@@ -306,8 +307,8 @@ namespace moppe::garden {
     if (digger_hit ())
       m_inspect.fixture = "Click to ride the digger";
     m_inspect.at = pick ();
-    if (m_inspect.planting && m_inspect.at) {
-      auto item = m_inspect.planting->placed (*m_inspect.at, m_view.snap);
+    if (m_inspect.placing && m_inspect.at) {
+      auto item = m_inspect.placing->placed (*m_inspect.at, m_view.snap);
       if (!m_site.ground.back ().sample (item.at)) {
         m_inspect.at.reset ();
         return;
@@ -321,7 +322,7 @@ namespace moppe::garden {
     const auto f = camera ();
     const auto ray = f.ray (m_x, m_y);
     auto ground = m_site.pick (f.eye, ray);
-    if (m_inspect.measuring || (m_inspect.planting && !m_view.on_foot ()) ||
+    if (m_inspect.measuring || (m_inspect.placing && !m_view.on_foot ()) ||
         m_view.layer == Layer::aerial || m_view.layer == Layer::drone)
       return ground ? std::optional (plan (*ground)) : std::nullopt;
     auto hit = m_world.pick (f.eye, ray, camera_visibility ());
@@ -345,14 +346,14 @@ namespace moppe::garden {
     return ground ? std::optional (plan (*ground)) : std::nullopt;
   }
 
-  std::optional<Plant> Garden::bed_here () const {
+  std::optional<Proposal> Garden::bed_here () const {
     if (!m_inspect.at)
       return {};
     const auto at = *m_inspect.at;
     if (auto i = m_plan.find (at); i && m_plan.items[*i].kind == Kind::bed)
       return m_plan.items[*i];
     if (auto b = m_world.bed_at (at))
-      return Plant::measured (m_site, *b);
+      return Proposal::measured (m_site, *b);
     return {};
   }
 
@@ -364,7 +365,7 @@ namespace moppe::garden {
     auto bed = bed_here ();
     if (!bed)
       return;
-    Plant item = *bed;
+    Proposal item = *bed;
     if (crop)
       item.crop = *crop;
     else if (m_inspect.covering)
@@ -397,7 +398,7 @@ namespace moppe::garden {
     save ();
   }
 
-  void Garden::plant_here (Plant item) {
+  void Garden::place_here (Proposal item) {
     const auto kind = item.kind;
     if (m_view.on_foot () && m_person.water ().carrying ()) {
       say ("Set down the hose with X to plant");
@@ -421,7 +422,7 @@ namespace moppe::garden {
       m_plan.items.push_back (item);
       save ();
     } else if (!m_person.place (item))
-      say ("No clear planting spot here");
+      say ("No clear spot within reach");
     else {
       m_inspect = {};
       say (kind == Kind::clover ? "Walking over to sow white clover"
@@ -467,7 +468,7 @@ namespace moppe::garden {
       }
       cancel ();
     }
-    if (!m_inspect.planting && !m_inspect.measuring &&
+    if (!m_inspect.placing && !m_inspect.measuring &&
         (m_view.on_foot () || m_view.water)) {
       if (const auto target = fixture ()) {
         act (Action::use_fixture, target->id ());
@@ -491,9 +492,9 @@ namespace moppe::garden {
       return;
     }
     m_inspect.start.reset ();
-    if (m_inspect.planting) {
+    if (m_inspect.placing) {
       if (m_inspect.preview)
-        plant_here (*m_inspect.preview);
+        place_here (*m_inspect.preview);
       return;
     }
     m_inspect.pinned = true;
@@ -541,16 +542,16 @@ namespace moppe::garden {
         return;
       }
       if (m_view.on_foot () && !m_secondary && m_person.water ().armed () &&
-          !m_inspect.measuring && !m_inspect.menu && !m_inspect.planting) {
+          !m_inspect.measuring && !m_inspect.menu && !m_inspect.placing) {
         m_trigger = m_view.elapsed;
         return;
       }
-      if (!m_secondary && m_inspect.planting && m_view.mode == Mode::plan) {
+      if (!m_secondary && m_inspect.placing && m_view.mode == Mode::plan) {
         m_anchor = pick ();
         return;
       }
       if (!m_secondary && m_view.visibility.proposed &&
-          m_view.mode != Mode::scan && !m_inspect.planting &&
+          m_view.mode != Mode::scan && !m_inspect.placing &&
           !m_inspect.ruling () && !m_inspect.menu && !m_inspect.studying) {
         auto frame = camera ();
         if (auto q = m_site.pick (frame.eye, frame.ray (m_x, m_y))) {
@@ -568,9 +569,9 @@ namespace moppe::garden {
       }
     } else if (m_down) {
       m_trigger.reset ();
-      if (m_dragged && m_anchor && m_inspect.planting) {
+      if (m_dragged && m_anchor && m_inspect.placing) {
         if (m_inspect.preview)
-          plant_here (*m_inspect.preview);
+          place_here (*m_inspect.preview);
         else
           say ("Choose a spot on the ground");
       } else if (m_dragged && m_anchor && m_inspect.selected) {
@@ -624,14 +625,14 @@ namespace moppe::garden {
       if (m_trigger)
         return;
       const auto frame = camera ();
-      if (m_anchor && (m_inspect.selected || m_inspect.planting)) {
+      if (m_anchor && (m_inspect.selected || m_inspect.placing)) {
         auto q = m_site.pick (frame.eye, frame.ray (m_x, m_y));
         if (!q || (m_view.hud && m_panel.button (m_x, m_y))) {
           m_inspect.preview.reset ();
           m_inspect.conflict = "Release on the ground to place";
-        } else if (m_inspect.planting) {
+        } else if (m_inspect.placing) {
           auto item =
-            m_inspect.planting->stretched (*m_anchor, plan (*q), m_view.snap);
+            m_inspect.placing->stretched (*m_anchor, plan (*q), m_view.snap);
           m_inspect.at = item.at;
           preview (std::move (item));
         } else {

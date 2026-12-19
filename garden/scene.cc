@@ -333,7 +333,7 @@ namespace moppe::garden {
 
     void rain_marks (DrawList& ink,
                      const Survey& s,
-                     const Plant& p,
+                     const Proposal& p,
                      const View& view,
                      meters_t width) {
       const auto c = catchment (s, p, view.rain);
@@ -390,7 +390,7 @@ namespace moppe::garden {
 
     void rectangle (DrawList& dl,
                     const Survey& site,
-                    const Plant& p,
+                    const Proposal& p,
                     meters_t radius,
                     meters_t lift) {
       auto a = p.point (-.5f, -.5f), b = p.point (.5f, -.5f);
@@ -519,7 +519,7 @@ namespace moppe::garden {
     }
     for (const auto& bed : shade.beds ()) {
       DrawList surface;
-      draw_soil (surface, s, Plant::measured (s, bed));
+      draw_soil (surface, s, Proposal::measured (s, bed));
       m_beds.push_back ({ bed, r.create_mesh (surface) });
     }
     if (!s.local_plot ()) {
@@ -563,7 +563,7 @@ namespace moppe::garden {
         dl.vertex (s.on_ground (plan (cell.point) + delta, .049f * u::m));
     }
     for (const auto& b : map.beds) {
-      auto surface = Plant::measured (s, b.bed);
+      auto surface = Proposal::measured (s, b.bed);
       surface.existing = b.measured;
       surface.width = surface.soil_width ();
       surface.depth = surface.soil_depth ();
@@ -1125,7 +1125,7 @@ namespace moppe::garden {
         }
         ink.color (.45f, .86f, 1.f);
       }
-      if ((inspect.pinned || inspect.measuring || inspect.planting) &&
+      if ((inspect.pinned || inspect.measuring || inspect.placing) &&
           !inspect.menu && !inspect.selected)
         tube (ink, s.on_ground (p), s.on_ground (p, .83f * u::m), width);
     }

@@ -10,30 +10,6 @@
 #include <stdexcept>
 
 namespace moppe::garden {
-  std::string_view name (Kind kind) {
-    switch (kind) {
-    case Kind::bed:
-      return "Raised bed";
-    case Kind::shrub:
-      return "Berry bush";
-    case Kind::fruit:
-      return "Fruit tree";
-    case Kind::path:
-      return "Path";
-    case Kind::compost:
-      return "Compost";
-    case Kind::barrel:
-      return "Water butt";
-    case Kind::hedge:
-      return "Hedge";
-    case Kind::clover:
-      return "Clover";
-    case Kind::meadow:
-      return "Wildflowers";
-    }
-    return {};
-  }
-
   std::string_view name (Crop crop) {
     switch (crop) {
     case Crop::soil:
@@ -69,7 +45,7 @@ namespace moppe::garden {
              : thickness == meters_t {};
   }
 
-  Plant Plant::measured (const Survey& s, const Bed& b) {
+  Proposal Proposal::measured (const Survey& s, const Bed& b) {
     auto p = make (Kind::bed, plan (b.soil));
     p.existing = true;
     p.angle = b.angle;
@@ -79,40 +55,20 @@ namespace moppe::garden {
     return p;
   }
 
-  Plant Plant::make (Kind k, plan_position_t p) {
-    using u::m;
-    switch (k) {
-    case Kind::bed:
-      return { k, p, 2.4f * m, 1.2f * m, .32f * m };
-    case Kind::shrub:
-      return { k, p, 1.4f * m, 1.4f * m, 1.4f * m };
-    case Kind::fruit:
-      return { k, p, 4.f * m, 4.f * m, 4.5f * m };
-    case Kind::path:
-      return { k, p, 3.f * m, .78f * m, .03f * m };
-    case Kind::compost:
-      return { k, p, 1.2f * m, 1.2f * m, .95f * m };
-    case Kind::barrel:
-      return { k, p, .64f * m, .64f * m, 1.f * m };
-    case Kind::hedge:
-      return { k, p, 4.f * m, .9f * m, 1.8f * m };
-    case Kind::clover:
-      return { k, p, 2.4f * m, 1.8f * m, .16f * m };
-    case Kind::meadow:
-      return { k, p, 3.2f * m, 1.6f * m, .46f * m };
-    }
-    throw std::invalid_argument ("Unknown plan item");
+  Proposal Proposal::make (Kind k, plan_position_t p) {
+    const auto& spec = tool (k);
+    return { k, p, spec.width, spec.depth, spec.height };
   }
 
-  plan_position_t Plant::point (float u, float v) const {
+  plan_position_t Proposal::point (float u, float v) const {
     return outline ().frame.world (u * width, v * depth);
   }
 
-  bool Plant::contains (plan_position_t p) const {
+  bool Proposal::contains (plan_position_t p) const {
     return outline ().contains (p);
   }
 
-  bool Plant::fits (const Survey& site) const {
+  bool Proposal::fits (const Survey& site) const {
     using u::m;
     if (!mulch.valid () ||
         (outlet != meters_t {} &&
@@ -133,7 +89,7 @@ namespace moppe::garden {
     return true;
   }
 
-  spatial::Footprint Plant::footprint () const {
+  spatial::Footprint Proposal::footprint () const {
     // Crown overlap is useful for guilds. Only reserve ground space for
     // the stem and the immediate root zone.
     auto p = outline ();
@@ -144,7 +100,7 @@ namespace moppe::garden {
     return p;
   }
 
-  Plant Plant::placed (plan_position_t point, bool snap) const {
+  Proposal Proposal::placed (plan_position_t point, bool snap) const {
     auto item = *this;
     auto nearest = [] (meters_t v) {
       constexpr auto step = .25f * u::m;
@@ -156,9 +112,9 @@ namespace moppe::garden {
     return item;
   }
 
-  Plant Plant::stretched (plan_position_t start,
-                          plan_position_t end,
-                          bool snap) const {
+  Proposal Proposal::stretched (plan_position_t start,
+                                plan_position_t end,
+                                bool snap) const {
     auto item = placed (start, snap);
     start = item.at;
     end = placed (end, snap).at;
@@ -166,7 +122,7 @@ namespace moppe::garden {
       return placed (end, snap);
     const auto local = item.outline ().frame.local (end);
     item.at = start + (end - start) / 2;
-    if (kind == Kind::path || kind == Kind::hedge) {
+    if (tool (kind).form == Form::run) {
       auto delta = end - start;
       item.width = length (delta);
       item.angle = degrees_t (
@@ -179,7 +135,7 @@ namespace moppe::garden {
     return item;
   }
 
-  std::string_view Plant::obstruction (const Survey& s) const {
+  std::string_view Proposal::obstruction (const Survey& s) const {
     if (existing)
       return "Existing beds stay in place";
     if (!fits (s))
@@ -204,8 +160,8 @@ namespace moppe::garden {
     return {};
   }
 
-  std::optional<Tree> Plant::tree (const Survey& site) const {
-    if (kind != Kind::fruit && kind != Kind::shrub)
+  std::optional<Tree> Proposal::tree (const Survey& site) const {
+    if (!woody ())
       return {};
     return Tree { site.on_ground (at),
                   height,
@@ -216,7 +172,7 @@ namespace moppe::garden {
                   true };
   }
 
-  void Plant::shadows (const Survey& s, Shade& shade) const {
+  void Proposal::shadows (const Survey& s, Shade& shade) const {
     if (walkable () || existing)
       return;
     if (auto t = tree (s)) {
@@ -254,23 +210,22 @@ namespace moppe::garden {
   }
 
   std::string_view
-  Plan::conflict (const Survey& s, const Plant& item, int except) const {
+  Plan::conflict (const Survey& s, const Proposal& item, int except) const {
     if (auto reason = item.obstruction (s); !reason.empty ())
       return reason;
     const auto p = item.footprint ();
     // Let low cover occupy the same soil as a tree or shrub, while paths,
     // built objects and other seed patches keep their own footprints.
-    auto living = [] (Kind k) { return k == Kind::fruit || k == Kind::shrub; };
     for (int i = 0; i < int (items.size ()); ++i)
-      if (i != except && !(item.cover () && living (items[i].kind)) &&
-          !(items[i].cover () && living (item.kind)) &&
+      if (i != except && !(item.cover () && items[i].woody ()) &&
+          !(items[i].cover () && item.woody ()) &&
           !(item.kind == Kind::path && items[i].kind == Kind::path) &&
           p.overlaps (items[i].footprint ()))
         return "Overlaps another plan item";
     return {};
   }
 
-  std::optional<int> Plan::sow (const Plant& p) {
+  std::optional<int> Plan::sow (const Proposal& p) {
     if (p.kind != Kind::bed || !p.mulch.valid ())
       return {};
     const bool clear = p.crop == Crop::soil && !p.mulch.present ();
@@ -318,11 +273,11 @@ namespace moppe::garden {
     out.exceptions (std::ios::badbit | std::ios::failbit);
     // Keep layouts in the oldest format that preserves their proposals.
     const bool adjustable =
-      s.local_plot () || std::ranges::any_of (items, [] (const Plant& p) {
+      s.local_plot () || std::ranges::any_of (items, [] (const Proposal& p) {
         return p.outlet != meters_t {};
       });
     const bool covering =
-      adjustable || std::ranges::any_of (items, [] (const Plant& p) {
+      adjustable || std::ranges::any_of (items, [] (const Proposal& p) {
         return p.mulch.present ();
       });
     out << "GARDEN_PLAN "
@@ -387,21 +342,26 @@ namespace moppe::garden {
           (adjustable && !(in >> outlet)) || !(in >> std::quoted (label)) ||
           material < 0 || material >= int (std::size (coverings)) || crop < 0 ||
           crop >= int (std::size (crops)) || id < 0 ||
-          id >= int (std::size (kinds)))
+          id >= int (std::size (catalog)))
         throw std::runtime_error ("Malformed plan");
-      Plant p { kinds[id],    plan_position (x, z),
-                w * u::m,     d * u::m,
-                h * u::m,     a * u::deg,
-                label,        crops[crop],
-                existing,     { coverings[material], thickness * u::m },
-                outlet * u::m };
+      Proposal p { catalog[id].kind,
+                   plan_position (x, z),
+                   w * u::m,
+                   d * u::m,
+                   h * u::m,
+                   a * u::deg,
+                   label,
+                   crops[crop],
+                   existing,
+                   { coverings[material], thickness * u::m },
+                   outlet * u::m };
       if (!p.fits (s) || (p.existing && s.local_plot ()))
         throw std::runtime_error ("Plan falls outside survey parcel");
       // Older plans contain heights relative to a shared export pivot.
       // Use today's survey for the frame, retaining all planting choices.
       if (p.existing)
         if (auto actual = surveyed_bed (s, p.at)) {
-          auto corrected = Plant::measured (s, *actual);
+          auto corrected = Proposal::measured (s, *actual);
           corrected.crop = p.crop;
           corrected.mulch = p.mulch;
           corrected.label = p.label;

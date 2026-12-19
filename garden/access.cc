@@ -142,7 +142,7 @@ namespace moppe::garden {
 
   int Access::nearest (plan_position_t at,
                        meters_t radius,
-                       const Plant* item) const {
+                       const Proposal* item) const {
     int result = -1;
     meters_t best {};
     std::optional<spatial::Footprint> edge, footprint;
@@ -236,7 +236,8 @@ namespace moppe::garden {
     return plan (m_steps[m_root].point);
   }
 
-  std::optional<Trip> Access::to (plan_position_t at, const Plant* item) const {
+  std::optional<Trip> Access::to (plan_position_t at,
+                                  const Proposal* item) const {
     if (m_root < 0)
       return {};
     int end = nearest (at, .85f * m, item);

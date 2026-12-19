@@ -6,7 +6,8 @@
 #include <numbers>
 
 namespace moppe::garden {
-  Catchment catchment (const Survey& s, const Plant& p, const RainTrial& rain) {
+  Catchment
+  catchment (const Survey& s, const Proposal& p, const RainTrial& rain) {
     Catchment c;
     c.rim = s.on_ground (p.at, p.height);
     auto consider = [&] (const game::SiteFrame& box,
@@ -65,13 +66,13 @@ namespace moppe::garden {
                          const Plan& plan,
                          int target) {
     BedArea result;
-    auto include = [&] (const Plant& b) {
+    auto include = [&] (const Proposal& b) {
       result.soil += b.soil_area ();
       if (++result.count == target)
         result.chosen = b;
     };
     for (const auto& bed : world.beds ())
-      include (Plant::measured (s, bed));
+      include (Proposal::measured (s, bed));
     for (const auto& p : plan.items) {
       if (!p.existing && p.kind == Kind::bed)
         include (p);
@@ -84,9 +85,9 @@ namespace moppe::garden {
   }
 
   Gravity gravity_limit (const Survey& s,
-                         const Plant& barrel,
+                         const Proposal& barrel,
                          const Catchment& c,
-                         const Plant& bed) {
+                         const Proposal& bed) {
     // At equilibrium the water surface cannot drain below either the
     // outlet or the end of the hose. Ignore friction and emitter pressure.
     const auto surface = s.level (barrel.at) + c.waterline;

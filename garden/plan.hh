@@ -1,5 +1,6 @@
 #pragma once
 
+#include "catalog.hh"
 #include "sun.hh"
 
 #include <moppe/spatial/footprint.hh>
@@ -7,23 +8,6 @@
 #include <optional>
 
 namespace moppe::garden {
-  // Keep the numeric order of the stored design format.
-  enum class Kind {
-    bed,
-    shrub,
-    fruit,
-    path,
-    compost,
-    barrel,
-    hedge,
-    clover,
-    meadow
-  };
-  constexpr Kind kinds[] = { Kind::bed,   Kind::shrub,   Kind::fruit,
-                             Kind::path,  Kind::compost, Kind::barrel,
-                             Kind::hedge, Kind::clover,  Kind::meadow };
-  std::string_view name (Kind);
-
   enum class Crop { soil, greens, carrots, tomatoes, berries };
   constexpr Crop crops[] = {
     Crop::soil, Crop::greens, Crop::carrots, Crop::tomatoes, Crop::berries
@@ -46,7 +30,7 @@ namespace moppe::garden {
     bool valid () const;
   };
 
-  struct Plant {
+  struct Proposal {
     Kind kind = Kind::bed;
     plan_position_t at {};
     meters_t width {}, depth {}, height {};
@@ -79,15 +63,19 @@ namespace moppe::garden {
     }
 
     bool cover () const {
-      return kind == Kind::clover || kind == Kind::meadow;
+      return tool (kind).use == Use::cover;
     }
 
     bool walkable () const {
-      return kind == Kind::path || cover ();
+      return tool (kind).use == Use::path || cover ();
     }
 
-    static Plant make (Kind, plan_position_t);
-    static Plant measured (const Survey&, const Bed&);
+    bool woody () const {
+      return tool (kind).use == Use::tree;
+    }
+
+    static Proposal make (Kind, plan_position_t);
+    static Proposal measured (const Survey&, const Bed&);
     plan_position_t point (float u, float v) const;
     bool contains (plan_position_t) const;
     bool fits (const Survey&) const;
@@ -96,12 +84,12 @@ namespace moppe::garden {
       return obstruction (site).empty ();
     }
     bool round () const {
-      return kind == Kind::barrel || kind == Kind::fruit || kind == Kind::shrub;
+      return tool (kind).form == Form::round;
     }
-    Plant placed (plan_position_t point, bool snap) const;
+    Proposal placed (plan_position_t point, bool snap) const;
     // Drag a run along its centreline, or draw opposite corners of a
     // rectangle in the orientation chosen with the rotation tool.
-    Plant
+    Proposal
     stretched (plan_position_t start, plan_position_t end, bool snap) const;
     spatial::Footprint outline () const {
       return { spatial::PlanFrame::rotated (at, angle), width, depth };
@@ -112,16 +100,16 @@ namespace moppe::garden {
   };
 
   struct Plan {
-    std::vector<Plant> items;
+    std::vector<Proposal> items;
 
     std::optional<int> find (plan_position_t p) const;
     // A single placement rule for the pointer, live preview and commit.
     std::string_view
-    conflict (const Survey&, const Plant&, int except = -1) const;
-    bool accepts (const Survey& s, const Plant& p, int except = -1) const {
+    conflict (const Survey&, const Proposal&, int except = -1) const;
+    bool accepts (const Survey& s, const Proposal& p, int except = -1) const {
       return conflict (s, p, except).empty ();
     }
-    std::optional<int> sow (const Plant&);
+    std::optional<int> sow (const Proposal&);
     cubic_meters_t required (Covering) const;
     Shade shadows (const Survey& site, int except = -1) const;
     void save (const Survey&, const fs::path& file) const;

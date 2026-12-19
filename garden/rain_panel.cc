@@ -9,7 +9,7 @@ namespace moppe::garden::panel {
                    const View& view,
                    const Shade& world,
                    const Plan& layout,
-                   const Plant& barrel,
+                   const Proposal& barrel,
                    bool editing,
                    float width,
                    float top) {

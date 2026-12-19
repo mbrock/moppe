@@ -18,7 +18,7 @@ namespace moppe::garden {
       return height - 106 - 160 - 261;
     }
 
-    std::string covering_text (const Plant& a) {
+    std::string covering_text (const Proposal& a) {
       return std::string (name (a.mulch.material)) +
              format ("   %.0f cm   /   %.1f L",
                      meters_value (a.mulch.thickness) * 100,
@@ -29,7 +29,7 @@ namespace moppe::garden {
                          float x,
                          float y,
                          const Plan& plan,
-                         Plant bed,
+                         Proposal bed,
                          const Mulch& change) {
       p.label (x + 16, y + 134, "SOIL COVER", 12, sage, true);
       const auto prior = bed.mulch.material == change.material
@@ -93,7 +93,7 @@ namespace moppe::garden {
     void footprint (Paper& p,
                     const Survey& s,
                     const Frame& frame,
-                    const Plant& item,
+                    const Proposal& item,
                     bool valid) {
       const auto colour = valid ? mint : danger;
       const int count = item.round () ? 32 : 4;
@@ -550,13 +550,14 @@ namespace moppe::garden {
           p.panel (18, 311, 222, 264);
           tag (34, 335, "ADD TO PLAN");
           p.button (134, 316, 95, "Snap 25 cm", A::snap, view.snap, 0, 25);
-          for (int i = 0; i < int (std::size (kinds)); ++i)
+          for (int i = 0; i < int (std::size (catalog)); ++i)
             p.button (29 + 102 * (i % 2),
                       346 + 34 * (i / 2),
                       98,
-                      name (kinds[i]),
-                      A::plant,
-                      inspect.planting && inspect.planting->kind == kinds[i],
+                      catalog[i].name,
+                      A::choose_tool,
+                      inspect.placing &&
+                        inspect.placing->kind == catalog[i].kind,
                       i);
           p.button (131, 482, 98, "Clear tool", A::deselect);
           p.box (30, 523, 197, 1, sea);
@@ -851,7 +852,7 @@ namespace moppe::garden {
              : item.cover ()
                ? format ("SOWN    /    %.1f sq m",
                          scalar_value (item.width * item.depth / (u::m * u::m)))
-               : "EDIT PLANTING");
+               : "EDIT ITEM");
         p.button (u + 199, v + 8, 30, "×", A::deselect, false, 0, 25);
         auto title = item.label.empty () ? std::string (item.crop == Crop::soil
                                                           ? name (item.kind)
@@ -970,13 +971,13 @@ namespace moppe::garden {
                                          : "    /    Hold to spray";
       note (help);
     } else if (walking && person.nearby () && !inspect.menu &&
-               !inspect.measuring && !inspect.planting && !person.busy ())
+               !inspect.measuring && !inspect.placing && !person.busy ())
       note ("F    " + std::string (person.nearby ()->label ()));
     else if (walking && person.water ().carrying ())
       note (game::irrigation::hint (person.water ()));
-    else if (inspect.planting)
+    else if (inspect.placing)
       note ("Click inside the boundary to place a " +
-            std::string (name (inspect.planting->kind)));
+            std::string (name (inspect.placing->kind)));
     else if (inspect.measuring)
       note (inspect.start ? "Click the end point" : "Click the first point");
     else if (scan)
@@ -1033,13 +1034,14 @@ namespace moppe::garden {
         p.button (x + 135, y + 67, 118, "Inspect sun", A::inspect);
       p.box (x + 15, y + 110, 236, 1, sea);
       if (sow && inspect.covering) {
-        mulch_controls (
-          p,
-          x,
-          y,
-          plan,
-          item && item->kind == Kind::bed ? *item : Plant::measured (s, *bed),
-          *inspect.covering);
+        mulch_controls (p,
+                        x,
+                        y,
+                        plan,
+                        item && item->kind == Kind::bed
+                          ? *item
+                          : Proposal::measured (s, *bed),
+                        *inspect.covering);
       } else if (sow) {
         const auto current = item ? item->crop : Crop::soil;
         const bool covered = item && item->mulch.present ();
@@ -1076,20 +1078,14 @@ namespace moppe::garden {
                  sage);
       } else if (s.contains (at)) {
         tag (x + 17, y + 133, "PLANT OR BUILD");
-        constexpr std::string_view verbs[] { "Build a bed",   "Plant berries",
-                                             "Plant a tree",  "Lay a path",
-                                             "Compost bin",   "Water butt",
-                                             "Plant a hedge", "Sow clover",
-                                             "Wildflowers" };
-        static_assert (std::size (verbs) == std::size (kinds));
-        for (int i = 0; i < int (std::size (kinds)); ++i) {
+        for (int i = 0; i < int (std::size (catalog)); ++i) {
           auto left = x + 12 + 123 * (i % 2), up = y + 144 + 40 * (i / 2);
           p.button (left,
                     up,
                     118,
-                    verbs[i],
+                    catalog[i].verb,
                     A::place,
-                    inspect.preview && inspect.preview->kind == kinds[i],
+                    inspect.preview && inspect.preview->kind == catalog[i].kind,
                     i,
                     35);
         }
@@ -1097,7 +1093,7 @@ namespace moppe::garden {
           x + 135, y + 304, 118, "Measure", A::start_ruler, false, 0, 35);
         if (selected)
           p.button (
-            x + 12, y + 356, 241, "Edit this planting", A::edit, true, 0, 42);
+            x + 12, y + 356, 241, "Edit this item", A::edit, true, 0, 42);
         else {
           p.label (x + 17,
                    y + 373,

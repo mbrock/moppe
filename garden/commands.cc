@@ -442,15 +442,15 @@ namespace moppe::garden {
       invalidate ();
       return;
     }
-    case A::plant: {
-      auto kind = kinds[arg];
+    case A::choose_tool: {
+      auto kind = catalog[arg].kind;
       if (!m_view.on_foot () && m_view.mode != Mode::plan &&
           m_view.mode != Mode::orbit)
         go (Mode::plan);
-      bool stop = m_inspect.planting && m_inspect.planting->kind == kind;
+      bool stop = m_inspect.placing && m_inspect.placing->kind == kind;
       cancel ();
       if (!stop)
-        m_inspect.planting = Plant::make (kind, {});
+        m_inspect.placing = Proposal::make (kind, {});
       if (!m_view.visibility.proposed) {
         m_view.visibility.proposed = true;
         m_changed = true;
@@ -517,7 +517,8 @@ namespace moppe::garden {
         else if (!m_person.walk (p))
           say ("Choose clear ground to walk on");
       } else if (action == A::place)
-        plant_here (Plant::make (kinds[arg], p).placed (p, m_view.snap));
+        place_here (
+          Proposal::make (catalog[arg].kind, p).placed (p, m_view.snap));
       else if (action == A::start_ruler) {
         m_inspect.start = p;
         m_inspect.measuring = true;
@@ -681,7 +682,7 @@ namespace moppe::garden {
       cancel ();
       if (m_view.on_foot ())
         go (Mode::plan);
-      m_inspect.planting = next;
+      m_inspect.placing = next;
       say ("Choose a spot for the copy");
       return;
     case A::rename:

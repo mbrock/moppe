@@ -51,14 +51,14 @@ namespace moppe::garden {
       auto s = fixture ();
       auto from = plan_position (-4.02f, -3.1f);
       auto to = plan_position (-.93f, 1.07f);
-      auto path = Plant::make (Kind::path, from);
+      auto path = Proposal::make (Kind::path, from);
       auto run = path.stretched (from, to, true);
       MOPPE_CHECK (run.width == 5 * m && run.depth == path.depth);
       MOPPE_CHECK (length (run.point (-.5f, 0) - plan_position (-4, -3)) <
                    .001f * m);
       MOPPE_CHECK (length (run.point (.5f, 0) - plan_position (-1, 1)) <
                    .001f * m);
-      auto bed = Plant::make (Kind::bed, from);
+      auto bed = Proposal::make (Kind::bed, from);
       bed.angle = 90 * u::deg;
       bed.crop = Crop::tomatoes;
       bed.label = "West";
@@ -76,7 +76,7 @@ namespace moppe::garden {
       MOPPE_CHECK (moved.at == plan_position (6, 8.25f));
       MOPPE_CHECK (design.accepts (s, moved));
       MOPPE_CHECK (design.items[0].at == patch.at);
-      auto tree = Plant::make (Kind::fruit, from);
+      auto tree = Proposal::make (Kind::fruit, from);
       auto shifted = tree.stretched (from, to, false);
       MOPPE_CHECK (shifted.at == to && shifted.width == tree.width);
     }
@@ -84,7 +84,7 @@ namespace moppe::garden {
     MOPPE_TEST (garden_routes_around_hedges_and_to_bed_edges) {
       auto s = fixture ();
       auto a = plan_position (0, 5), b = plan_position (0, -5);
-      auto strip = Plant::make (Kind::clover, plan_position (0, 0));
+      auto strip = Proposal::make (Kind::clover, plan_position (0, 0));
       strip.width = 12.f * m;
       strip.depth = 1.f * m;
       Access paths;
@@ -102,7 +102,7 @@ namespace moppe::garden {
       MOPPE_CHECK (edge && edge->edge && edge->distance < 4.5f * m);
       MOPPE_CHECK (!strip.contains (edge->line.back ()));
       // Only a bed's far side is open. The walk must end beyond it.
-      auto bed = Plant::make (Kind::bed, plan_position (0, 0));
+      auto bed = Proposal::make (Kind::bed, plan_position (0, 0));
       bed.width = 3.f * m;
       bed.depth = 1.f * m;
       s.walls = { { plan_position (-2.5f, 1.1f), plan_position (2.5f, 1.1f) },
@@ -220,7 +220,7 @@ namespace moppe::garden {
       yard (s, world, nullptr);
       world.index ();
       const auto centre = plan_position (4.084f, 4.65f);
-      auto bed = Plant::make (Kind::bed, centre);
+      auto bed = Proposal::make (Kind::bed, centre);
       MOPPE_CHECK (!bed.on_clear_ground (s));
       const auto sky = unit_direction (Vec3 (0, 1, 0));
       auto hit = world.first (s.on_ground (centre), sky, {});
@@ -344,7 +344,7 @@ namespace moppe::garden {
       auto s = fixture ();
       Gardener g (s);
       g.load (plan_position (3, 5), {}, {});
-      auto bed = Plant::make (Kind::bed, plan_position (1, 0));
+      auto bed = Proposal::make (Kind::bed, plan_position (1, 0));
       MOPPE_CHECK (g.place (bed));
       auto result = finish (g);
       MOPPE_CHECK (result.placed && result.placed->at == bed.at);
@@ -366,15 +366,18 @@ namespace moppe::garden {
       s.walls = { { plan_position (-10, 0), plan_position (10, 0) } };
       Gardener g (s);
       g.load (plan_position (0, 4), {}, {});
-      MOPPE_CHECK (g.place (Plant::make (Kind::fruit, plan_position (1, 11))));
+      MOPPE_CHECK (
+        g.place (Proposal::make (Kind::fruit, plan_position (1, 11))));
       g.cancel ();
       MOPPE_CHECK (!g.busy ());
       MOPPE_CHECK (!g.advance (.1f * u::s, {}).placed);
-      MOPPE_CHECK (g.place (Plant::make (Kind::fruit, plan_position (1, -3))));
+      MOPPE_CHECK (
+        g.place (Proposal::make (Kind::fruit, plan_position (1, -3))));
       auto result = finish (g);
       MOPPE_CHECK (result.blocked && !result.placed);
       MOPPE_CHECK (z_of (g.feet ()) > 0.f * m);
-      MOPPE_CHECK (!g.place (Plant::make (Kind::fruit, plan_position (9, 0))));
+      MOPPE_CHECK (
+        !g.place (Proposal::make (Kind::fruit, plan_position (9, 0))));
     }
 
     MOPPE_TEST (garden_plan_fits_the_parcel_above_the_time_bar) {
@@ -488,9 +491,9 @@ namespace moppe::garden {
     MOPPE_TEST (garden_year_applies_each_months_leaf_cover) {
       auto s = fixture ();
       auto point = plan_position (.62f, 0);
-      auto tree =
-        Plan { { Plant::make (Kind::fruit, plan_position (0, 0)) } }.shadows (
-          s);
+      auto tree = Plan {
+        { Proposal::make (Kind::fruit, plan_position (0, 0)) }
+      }.shadows (s);
       auto date = date_from ("2024-02-29");
       Shade world;
       auto light = study_light (s, world, tree, point, date, {});
@@ -511,7 +514,7 @@ namespace moppe::garden {
     MOPPE_TEST (garden_sun_reports_a_range_across_a_bed) {
       auto s = fixture ();
       auto at = plan_position (0, 0);
-      auto bed = Plant::make (Kind::bed, at);
+      auto bed = Proposal::make (Kind::bed, at);
       bed.angle = 12.f * u::deg;
       auto proposed = Plan { { bed } }.shadows (s);
       Shade world;
@@ -534,7 +537,7 @@ namespace moppe::garden {
     MOPPE_TEST (garden_measures_light_above_raised_soil) {
       auto s = fixture ();
       auto at = plan_position (0, 0);
-      auto bed = Plant::make (Kind::bed, at);
+      auto bed = Proposal::make (Kind::bed, at);
       bed.angle = 12.f * u::deg;
       auto proposed = Plan { { bed } }.shadows (s);
       Shade world;
@@ -545,7 +548,7 @@ namespace moppe::garden {
       auto ground = sensor_at (s, world, at, { .proposed = false }, &proposed);
       MOPPE_CHECK (y_of (ground) == sensor_height);
       MOPPE_CHECK (day.at (world, ground, {}, &proposed) < day.daylight ());
-      auto tree = Plan { { Plant::make (Kind::fruit, at) } }.shadows (s);
+      auto tree = Plan { { Proposal::make (Kind::fruit, at) } }.shadows (s);
       auto query = s.on_ground (plan_position (.62f, 0), sensor_height);
       auto vertical = unit_direction (Vec3 (0, 1, 0));
       MOPPE_CHECK (!tree.lit (query, vertical, {}));
@@ -558,7 +561,7 @@ namespace moppe::garden {
       for (int j = 0; j < grid.height; ++j)
         for (int i = 0; i < grid.width; ++i)
           grid.samples[j * grid.width + i] = .13f * (i - 128);
-      auto bed = Plant::make (Kind::bed, plan_position (0, 0));
+      auto bed = Proposal::make (Kind::bed, plan_position (0, 0));
       bed.angle = 12.f * u::deg;
       const auto fill = soil_fill (s, bed);
       MOPPE_CHECK (fill.shallowest < .2f * m && fill.deepest > .45f * m);
@@ -609,14 +612,14 @@ namespace moppe::garden {
 
     MOPPE_TEST (garden_checks_whole_rotated_footprint) {
       auto s = fixture ();
-      auto p = Plant::make (Kind::bed, plan_position (0, 0));
+      auto p = Proposal::make (Kind::bed, plan_position (0, 0));
       p.angle = 45.f * u::deg;
       Plan plan;
       MOPPE_CHECK (plan.accepts (s, p));
       s.walls.push_back ({ p.point (.44f, .84f), p.point (.44f, -.7f) });
       MOPPE_CHECK (!plan.accepts (s, p));
       s.walls.clear ();
-      auto tree = Plant::make (Kind::fruit, p.point (-.45f, .47f));
+      auto tree = Proposal::make (Kind::fruit, p.point (-.45f, .47f));
       s.trees.push_back (*tree.tree (s));
       MOPPE_CHECK (!plan.accepts (s, p));
       s.trees.clear ();
@@ -633,7 +636,7 @@ namespace moppe::garden {
 
     MOPPE_TEST (garden_sow_the_same_bed_without_adding_a_second_box) {
       auto s = fixture ();
-      auto p = Plant::make (Kind::bed, plan_position (0, 0));
+      auto p = Proposal::make (Kind::bed, plan_position (0, 0));
       Plan plan { { p } };
       p.crop = Crop::tomatoes;
       auto scene = plan.shadows (s);
@@ -655,7 +658,7 @@ namespace moppe::garden {
                         1.2f * m,
                         .8f * m,
                         23.f * u::deg };
-      auto bed = Plant::measured (s, fixed);
+      auto bed = Proposal::measured (s, fixed);
       MOPPE_CHECK (!plan.accepts (s, bed));
       bed.crop = Crop::greens;
       MOPPE_CHECK (plan.sow (bed) == 1);
@@ -668,7 +671,7 @@ namespace moppe::garden {
 
     MOPPE_TEST (garden_hedge_turns_with_its_footprint) {
       const auto s = fixture ();
-      auto p = Plant::make (Kind::hedge, plan_position (0, 0));
+      auto p = Proposal::make (Kind::hedge, plan_position (0, 0));
       p.angle = 90.f * u::deg;
       render::DrawList dl;
       draw_planting (dl, s, p, nullptr);
@@ -689,7 +692,7 @@ namespace moppe::garden {
       leaves.vertex (Vec3 (3.5f, 3.2f, 2.f));
       leaves.vertex (Vec3 (3.6f, 3.3f, 2.f));
       leaves.end ();
-      auto p = Plant::make (Kind::fruit, plan_position (2, 1));
+      auto p = Proposal::make (Kind::fruit, plan_position (2, 1));
       auto t = *p.tree (s);
       for (auto kind : { "plum", "fruit", "berry", "maple", "spruce" }) {
         t.kind = kind;
@@ -717,7 +720,7 @@ namespace moppe::garden {
 
     MOPPE_TEST (garden_crop_calendar_keeps_the_bed_and_changes_the_plants) {
       auto s = fixture ();
-      auto p = Plant::make (Kind::bed, plan_position (0, 0));
+      auto p = Proposal::make (Kind::bed, plan_position (0, 0));
       p.crop = Crop::tomatoes;
       render::DrawList bed;
       draw_planting (bed, s, p, nullptr);
@@ -748,7 +751,7 @@ namespace moppe::garden {
     MOPPE_TEST (garden_crop_mesh_is_finite_and_uses_the_bed_height) {
       const auto s = fixture ();
       const auto at = plan_position (1, 4);
-      auto p = Plant::measured (
+      auto p = Proposal::measured (
         s, { s.on_ground (at, .6f * m), 1.2f * m, .8f * m, 0.f * u::deg });
       for (auto crop : crops) {
         p.crop = crop;
@@ -767,17 +770,17 @@ namespace moppe::garden {
     MOPPE_TEST (garden_plant_layers_and_ground_cover) {
       auto s = fixture ();
       const auto at = plan_position (0, 0);
-      auto clover = Plant::make (Kind::clover, at);
-      auto strip = Plant::make (Kind::meadow, plan_position (-4, 0));
+      auto clover = Proposal::make (Kind::clover, at);
+      auto strip = Proposal::make (Kind::meadow, plan_position (-4, 0));
       strip.angle = 34.f * u::deg;
       Plan design;
       MOPPE_CHECK (design.accepts (s, clover));
       design.items.push_back (clover);
       MOPPE_CHECK (design.accepts (s, strip));
       design.items.push_back (strip);
-      MOPPE_CHECK (design.accepts (s, Plant::make (Kind::fruit, at)));
-      MOPPE_CHECK (!design.accepts (s, Plant::make (Kind::bed, at)));
-      MOPPE_CHECK (!design.accepts (s, Plant::make (Kind::path, at)));
+      MOPPE_CHECK (design.accepts (s, Proposal::make (Kind::fruit, at)));
+      MOPPE_CHECK (!design.accepts (s, Proposal::make (Kind::bed, at)));
+      MOPPE_CHECK (!design.accepts (s, Proposal::make (Kind::path, at)));
       MOPPE_CHECK (!design.accepts (s, clover));
       Gardener g (s);
       g.load (plan_position (0, 5), {}, design);
@@ -949,7 +952,7 @@ start 212 206
       const auto day = date_from ("2026-06-21");
       auto sun = sample_day (s, world, day, {}, 1.f * m);
       MOPPE_CHECK (sun.cells.size () == 65 * 30);
-      auto bed = Plant::make (Kind::bed, house);
+      auto bed = Proposal::make (Kind::bed, house);
       MOPPE_CHECK (!bed.on_clear_ground (s));
       bed.at = plan_position (214, 192);
       MOPPE_CHECK (!bed.on_clear_ground (s));
@@ -964,7 +967,8 @@ start 212 206
       MOPPE_CHECK (!g.walk (house));
       MOPPE_CHECK (g.walk (bed.at) && !finish (g).blocked);
       MOPPE_CHECK (length (plan (g.feet ()) - bed.at) < .15f * m);
-      const auto barrel = Plant::make (Kind::barrel, plan_position (239, 191));
+      const auto barrel =
+        Proposal::make (Kind::barrel, plan_position (239, 191));
       auto c = catchment (s, barrel, {});
       MOPPE_CHECK (c.roof == "Shed" && c.area == 12 * u::m2);
       auto other = catchment (s, barrel, { .half = true, .source = 0 });
@@ -990,7 +994,7 @@ start 212 206
       Shade world;
       world.surroundings (s);
       world.index ();
-      auto p = Plant::make (Kind::barrel, plan_position (220, 200));
+      auto p = Proposal::make (Kind::barrel, plan_position (220, 200));
       const auto c = catchment (s, p, {});
       MOPPE_CHECK (c.roof.empty () && c.incoming == cubic_meters_t {});
       MOPPE_CHECK (c.capacity > cubic_meters_t {});
@@ -1043,7 +1047,7 @@ start 212 206
 
     MOPPE_TEST (garden_barrel_balance_accounts_for_the_tap_and_overflow) {
       auto s = fixture ();
-      auto p = Plant::make (Kind::barrel, plan_position (0, 4));
+      auto p = Proposal::make (Kind::barrel, plan_position (0, 4));
       auto litres = [] (cubic_meters_t v) {
         return scalar_value (v / Watering::litre);
       };
@@ -1076,8 +1080,8 @@ start 212 206
       auto s = fixture ();
       ScratchLayouts root;
       auto file = root.directory / "Rain.garden";
-      auto p = Plant::make (Kind::barrel, plan_position (1, 4));
-      auto b = Plant::make (Kind::bed, plan_position (0, -2));
+      auto p = Proposal::make (Kind::barrel, plan_position (1, 4));
+      auto b = Proposal::make (Kind::bed, plan_position (0, -2));
       Plan layout { { p, b } };
       layout.save (s, file);
       auto old = Plan::read (s, file);
@@ -1105,13 +1109,13 @@ start 212 206
       const auto all = watering_area (s, world, {});
       MOPPE_CHECK (all.count == 4 && all.soil > 3.f * u::m2);
       Plan mixed;
-      auto plant = Plant::measured (s, world.beds ().front ());
+      auto plant = Proposal::measured (s, world.beds ().front ());
       plant.crop = Crop::berries;
       mixed.items.push_back (plant);
       mixed.items.push_back (
-        Plant::make (Kind::barrel, plan_position (-4, -2)));
+        Proposal::make (Kind::barrel, plan_position (-4, -2)));
       MOPPE_CHECK (watering_area (s, world, mixed).soil == all.soil);
-      auto extra = Plant::make (Kind::bed, plan_position (8, 4));
+      auto extra = Proposal::make (Kind::bed, plan_position (8, 4));
       mixed.items.push_back (extra);
       const auto more = watering_area (s, world, mixed);
       MOPPE_CHECK (more.count == 5 &&
@@ -1125,9 +1129,9 @@ start 212 206
 
     MOPPE_TEST (garden_gravity_checks_water_against_soil_and_outlet) {
       auto s = fixture ();
-      const auto p = Plant::make (Kind::barrel, plan_position (0, 0));
+      const auto p = Proposal::make (Kind::barrel, plan_position (0, 0));
       const auto c = catchment (s, p, {});
-      auto bed = Plant::make (Kind::bed, plan_position (3, 4));
+      auto bed = Proposal::make (Kind::bed, plan_position (3, 4));
       auto study = gravity_limit (s, p, c, bed);
       MOPPE_CHECK (study.run == 5.f * m);
       MOPPE_CHECK (study.limit > cubic_meters_t {} && study.limit < c.drawable);
@@ -1251,8 +1255,8 @@ start 212 206
       auto s = fixture ();
       const auto date = date_from ("2026-06-21");
       const auto corner = plan_position (1.25f, -.75f);
-      auto bed = Plant::make (Kind::bed, corner);
-      auto tree = Plant::make (Kind::fruit, plan_position (.25f, 1.25f));
+      auto bed = Proposal::make (Kind::bed, corner);
+      auto tree = Proposal::make (Kind::fruit, plan_position (.25f, 1.25f));
       Shade world;
       world.index ();
       auto a = Plan { { bed } }.shadows (s);
@@ -1326,7 +1330,7 @@ start 212 206
       int i = 0;
       auto below = unit_direction (Vec3 (0, -1, 0));
       for (const auto& b : world.beds ()) {
-        auto p = Plant::measured (s, b);
+        auto p = Proposal::measured (s, b);
         const auto& box = boxes[i++];
         const auto half = extent_value (box.half_extents)[1] * m;
         const auto floor = s.level (p.at);
@@ -1355,7 +1359,7 @@ start 212 206
                    plan_position (-10, 40) };
       Shade world;
       yard (s, world, nullptr);
-      auto bed = Plant::measured (s, world.beds ().back ());
+      auto bed = Proposal::measured (s, world.beds ().back ());
       bed.crop = Crop::greens;
       bed.mulch = { Covering::leaves, .02f * m };
       bed.label = "Behind the tunnel";
@@ -1376,7 +1380,7 @@ start 212 206
                      1.242f * m,
                      .843f * m,
                      27.56f * u::deg };
-      auto p = Plant::measured (s, surveyed);
+      auto p = Proposal::measured (s, surveyed);
       p.mulch = { Covering::straw, .05f * m };
       Plan layout;
       MOPPE_CHECK (layout.sow (p) == 0);
@@ -1387,7 +1391,7 @@ start 212 206
         .001f);
       p.crop = Crop::tomatoes;
       MOPPE_CHECK (layout.sow (p) == 0);
-      auto extra = Plant::make (Kind::bed, plan_position (4, 7));
+      auto extra = Proposal::make (Kind::bed, plan_position (4, 7));
       extra.mulch = { Covering::leaves, .08f * m };
       extra.label = "Leaves and \"mulch\"";
       layout.items.push_back (extra);
@@ -1432,7 +1436,7 @@ start 212 206
 
     MOPPE_TEST (garden_soil_follows_each_box_and_water_darkens_it) {
       auto s = fixture ();
-      auto p = Plant::make (Kind::bed, plan_position (0, 0));
+      auto p = Proposal::make (Kind::bed, plan_position (0, 0));
       p.angle = 90.f * u::deg;
       for (auto material : coverings) {
         p.mulch =
@@ -1473,8 +1477,8 @@ start 212 206
       Plan layout;
       for (int i = 0; i < 13; ++i) {
         auto item =
-          Plant::make (i == 0 ? Kind::bed : Kind::clover,
-                       plan_position (1.f + (i % 3) * 3, (i / 3) * 3));
+          Proposal::make (i == 0 ? Kind::bed : Kind::clover,
+                          plan_position (1.f + (i % 3) * 3, (i / 3) * 3));
         if (i == 0)
           item.mulch = { Covering::leaves, .05f * m };
         item.label = "Māliņi " + std::to_string (i);
@@ -1557,7 +1561,8 @@ start 212 206
       Layouts files (home, true);
       auto current = files.start (s);
       MOPPE_CHECK (current.items.empty () && files.list (s).size () == 1);
-      current.items.push_back (Plant::make (Kind::bed, plan_position (-1, 6)));
+      current.items.push_back (
+        Proposal::make (Kind::bed, plan_position (-1, 6)));
       files.save (s, current);
       files.create (s, current, "Māliņi");
       MOPPE_CHECK (files.title () == "Māliņi");
@@ -1588,8 +1593,8 @@ start 212 206
       auto s = fixture ();
       ScratchLayouts test;
       const auto home = test.directory / "design.garden";
-      Plan lawn { { Plant::make (Kind::clover, plan_position (1, 2)) } };
-      Plan box { { Plant::make (Kind::bed, plan_position (-1, 6)) } };
+      Plan lawn { { Proposal::make (Kind::clover, plan_position (1, 2)) } };
+      Plan box { { Proposal::make (Kind::bed, plan_position (-1, 6)) } };
       Layouts first (home, true);
       first.start (s);
       first.create (s, lawn, "Āboliņš");
@@ -1648,7 +1653,7 @@ start 212 206
       ScratchLayouts test;
       const auto home = test.directory / "design.garden";
       const auto example = test.directory / "Examples" / "Bee lawn.garden";
-      Plan flowers { { Plant::make (Kind::clover, plan_position (1, 2)) } };
+      Plan flowers { { Proposal::make (Kind::clover, plan_position (1, 2)) } };
       flowers.save (s, example);
       Layouts files (home);
       files.start (s);
@@ -1694,7 +1699,7 @@ start 212 206
       auto original = files.list (s).front ();
       files.create (s, {}, "Garden");
       auto old = files.active ();
-      auto invalid = Plant::make (Kind::bed, plan_position (100, 100));
+      auto invalid = Proposal::make (Kind::bed, plan_position (100, 100));
       bool rejected = false;
       try {
         files.save (s, Plan { { invalid } });
@@ -1725,7 +1730,7 @@ start 212 206
 
     MOPPE_TEST (garden_history_positions_and_names) {
       auto s = fixture ();
-      auto p = Plant::make (Kind::bed, plan_position (-1, 6));
+      auto p = Proposal::make (Kind::bed, plan_position (-1, 6));
       p.label = "Māliņi \"A\"";
       p.angle = 90.f * u::deg;
       p.crop = Crop::tomatoes;
@@ -1745,9 +1750,10 @@ start 212 206
       design.save (s, path);
       auto restored = Plan::read (s, path);
       MOPPE_CHECK (restored.items.at (0).crop == Crop::tomatoes);
-      design.items.push_back (Plant::make (Kind::clover, plan_position (3, 1)));
       design.items.push_back (
-        Plant::make (Kind::meadow, plan_position (-3, -4)));
+        Proposal::make (Kind::clover, plan_position (3, 1)));
+      design.items.push_back (
+        Proposal::make (Kind::meadow, plan_position (-3, -4)));
       design.save (s, path);
       auto layers = Plan::read (s, path);
       MOPPE_CHECK (layers.items[1].kind == Kind::clover &&

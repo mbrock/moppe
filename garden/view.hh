@@ -58,7 +58,7 @@ namespace moppe::garden {
     std::optional<plan_position_t> at, start;
     std::optional<Trip> trip;
     std::optional<plan_position_t> source;
-    std::optional<Plant> planting;
+    std::optional<Proposal> placing;
     std::optional<int> selected;
     bool measuring = false, editing = false, pinned = false;
     bool levels = true;
@@ -77,7 +77,7 @@ namespace moppe::garden {
       return {};
     }
     bool studying = false;
-    const Plant* collector (const View& v, const Plan& plan) const {
+    const Proposal* collector (const View& v, const Plan& plan) const {
       if (!selected || !v.visibility.proposed || v.layer != Layer::terrain ||
           v.mode == Mode::district || v.mode == Mode::scan)
         return nullptr;
@@ -88,7 +88,7 @@ namespace moppe::garden {
     bool show_pointer = false;
     std::optional<Vec2> menu;
     std::optional<Mulch> covering;
-    std::optional<Plant> preview;
+    std::optional<Proposal> preview;
     std::string_view conflict;
     std::optional<plan_position_t> moving_to;
     std::string fixture;

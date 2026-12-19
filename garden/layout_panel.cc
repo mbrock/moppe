@@ -92,7 +92,7 @@ namespace moppe::garden::panel {
                     : a.kind == Kind::barrel ? water_blue
                                              : mint;
       auto q = map (a.at);
-      if (a.kind == Kind::fruit || a.kind == Kind::shrub) {
+      if (a.woody ()) {
         p.dot (q.x (), q.z (), 3, colour);
       } else {
         bool across = a.width >= a.depth;

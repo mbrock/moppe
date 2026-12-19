@@ -69,7 +69,7 @@ namespace moppe::garden {
     time,
     date,
     run_clock,
-    plant,
+    choose_tool,
     back,
     forward,
     remove,

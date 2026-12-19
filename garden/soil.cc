@@ -17,7 +17,7 @@ namespace moppe::garden {
       bool straw, leaves;
       std::mt19937 rng;
 
-      explicit BedSurface (const Plant& p)
+      explicit BedSurface (const Proposal& p)
           : w (meters_value (p.soil_width ())),
             d (meters_value (p.soil_depth ())),
             layer (meters_value (p.mulch.thickness)),
@@ -122,7 +122,7 @@ namespace moppe::garden {
     };
   }
 
-  BedFill soil_fill (const Survey& s, const Plant& p) {
+  BedFill soil_fill (const Survey& s, const Proposal& p) {
     if (p.kind != Kind::bed || p.existing)
       return {};
     // Integrate the positive distance to a level soil plane. Retain the
@@ -153,7 +153,7 @@ namespace moppe::garden {
     return fill;
   }
 
-  void draw_soil (DrawList& dl, const Survey& s, const Plant& p) {
+  void draw_soil (DrawList& dl, const Survey& s, const Proposal& p) {
     if (p.kind != Kind::bed)
       return;
     BedSurface soil (p);

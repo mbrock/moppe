@@ -108,7 +108,7 @@ namespace moppe::garden {
     case Block::ground:
       return "Terrain";
     case Block::proposal:
-      return "Your planting";
+      return "Your plan";
     }
     return {};
   }

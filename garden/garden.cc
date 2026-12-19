@@ -458,14 +458,14 @@ namespace moppe::garden {
     if (!m_inspect.at || !m_site.contains (*m_inspect.at) || m_anchor)
       return;
     auto at = *m_inspect.at;
-    std::optional<Plant> measured;
-    const Plant* item = nullptr;
+    std::optional<Proposal> measured;
+    const Proposal* item = nullptr;
     if (m_view.visibility.proposed)
       if (auto i = m_plan.find (at))
         item = &m_plan.items[*i];
     if (!item)
       if (auto bed = m_world.bed_at (at)) {
-        measured = Plant::measured (m_site, *bed);
+        measured = Proposal::measured (m_site, *bed);
         item = &*measured;
       }
     m_inspect.trip = m_access.to (at, item);

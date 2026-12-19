@@ -260,7 +260,8 @@ namespace moppe::garden {
 
   }
 
-  void draw_crops (DrawList& dl, const Survey& s, const Plant& p, Stage stage) {
+  void
+  draw_crops (DrawList& dl, const Survey& s, const Proposal& p, Stage stage) {
     if (p.kind != Kind::bed || p.crop == Crop::soil || stage == Stage::resting)
       return;
     const auto step = (p.crop == Crop::tomatoes  ? .57f
@@ -301,7 +302,7 @@ namespace moppe::garden {
   namespace {
     void box (DrawList& dl,
               const Survey& site,
-              Plant p,
+              Proposal p,
               DisplayColor color,
               meters_t base = {},
               std::optional<meters_t> datum = {}) {
@@ -342,10 +343,10 @@ namespace moppe::garden {
 
     void raised_bed (DrawList& dl,
                      const Survey& s,
-                     const Plant& p,
+                     const Proposal& p,
                      const Texture* materials) {
       auto part = p;
-      const auto rim = Plant::rim;
+      const auto rim = Proposal::rim;
       const bool compost = p.kind == Kind::compost;
       // All parts share one level rim. Only the bottom course extends
       // down to meet the slope. The height is measured at the centre.
@@ -408,8 +409,10 @@ namespace moppe::garden {
       }
     }
 
-    void
-    hedge_foliage (DrawList& dl, const Survey& s, const Plant& p, float leaf) {
+    void hedge_foliage (DrawList& dl,
+                        const Survey& s,
+                        const Proposal& p,
+                        float leaf) {
       // Join slightly irregular sections down the length of the row.
       // A rounded rectangle leaves room for taller shoots along the top.
       const auto width = meters_value (p.width);
@@ -488,7 +491,7 @@ namespace moppe::garden {
       dl.pop ();
     }
 
-    void hedge (DrawList& dl, const Survey& s, const Plant& p) {
+    void hedge (DrawList& dl, const Survey& s, const Proposal& p) {
       // Separate stools follow the slope. A dark inner canopy under the
       // shoots also keeps a long trimmed hedge opaque from across the yard.
       const auto count =
@@ -542,7 +545,7 @@ namespace moppe::garden {
       dl.state ().cull = true;
     }
 
-    void water_butt (DrawList& dl, const Survey& s, const Plant& p) {
+    void water_butt (DrawList& dl, const Survey& s, const Proposal& p) {
       dl.push ();
       dl.translate (s.on_ground (p.at));
       const auto y = meters_value (p.height), r = .5f * meters_value (p.width);
@@ -585,7 +588,7 @@ namespace moppe::garden {
 
   void draw_planting (render::DrawList& dl,
                       const Survey& site,
-                      const Plant& p,
+                      const Proposal& p,
                       const render::Texture* materials) {
     if (p.kind == Kind::path) {
       const auto n = std::clamp (int (meters_value (p.width) / .32f), 1, 70);

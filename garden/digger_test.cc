@@ -79,7 +79,7 @@ namespace moppe::garden {
       MOPPE_CHECK (d.toy.nearby (d.g));
       MOPPE_CHECK (d.toy.available (d.v, {}, d.g));
       MOPPE_CHECK (!d.toy.available (d.v, { .measuring = true }, d.g));
-      MOPPE_CHECK (!d.toy.available (d.v, { .planting = Plant {} }, d.g));
+      MOPPE_CHECK (!d.toy.available (d.v, { .placing = Proposal {} }, d.g));
       d.v.water = true;
       MOPPE_CHECK (!d.toy.available (d.v, {}, d.g));
       d.v.water = false;
@@ -94,7 +94,7 @@ namespace moppe::garden {
       d.g.cancel ();
       d.tick (60);
       MOPPE_CHECK (!d.toy.mounted () && !d.g.busy ());
-      auto bed = Plant::make (Kind::bed, plan_position (4, 2));
+      auto bed = Proposal::make (Kind::bed, plan_position (4, 2));
       MOPPE_CHECK (d.g.place (bed));
       MOPPE_CHECK (!d.toy.approach (d.g) && d.g.pending ());
     }
