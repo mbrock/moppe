@@ -60,11 +60,18 @@ namespace moppe::garden {
     struct Pins {
       Book& book;
       std::vector<Point> labels;
+      std::vector<Point> anchors;
 
       void mark (Point q, const std::string& value, Ink colour, bool strong) {
         auto fits = [&] (Point a) {
           if (a.x < Plot::left + 4 || a.x > Plot::left + Plot::width - 4 ||
               a.y < Plot::top + 4 || a.y > Plot::top + Plot::height - 4)
+            return false;
+          // Keep the tip of every leader visible, including the ones
+          // for later rows. They can be as close as two adjacent beds.
+          if (std::ranges::any_of (anchors, [&] (Point b) {
+                return std::hypot (b.x - a.x, b.y - a.y) < 4.55f;
+              }))
             return false;
           return std::ranges::none_of (labels, [&] (Point b) {
             return std::hypot (b.x - a.x, b.y - a.y) < 7.7f;
@@ -72,7 +79,7 @@ namespace moppe::garden {
         };
         Point a = q;
         bool found = false;
-        for (int j = 0; j < 5 && !found; ++j) {
+        for (int j = 0; j < 8 && !found; ++j) {
           for (int k = 0; k < 12; ++k) {
             float angle = (k - 1) * std::numbers::pi_v<float> / 6;
             float radius = 6.7f + j * 3.8f;
@@ -132,9 +139,10 @@ namespace moppe::garden {
             visibility (v), book (b), plot (site),
             proposals (plan.shadows (site)), fixed (s.marks),
             sensor (pin && s.parcel.contains (*pin) ? *pin
-                    : world.beds ().empty ()
-                      ? plot.centre
-                      : moppe::plan (world.beds ().front ().soil)),
+                    : !world.beds ().empty ()
+                      ? moppe::plan (world.beds ().front ().soil)
+                    : s.parcel.contains (plot.centre) ? plot.centre
+                                                      : s.start),
             access (s, world, layout, water, sensor) {
         // Printing always includes the actual neighbourhood and every saved
         // proposal, even while the interactive view is hiding a layer.
@@ -169,11 +177,13 @@ namespace moppe::garden {
         book.text (
           286, 22.1f, "Study date   " + iso (date), 3.85f, quiet, false, right);
         book.line ({ 11, 400 }, { 286, 400 }, fog, .43f);
+        const auto foot = s.source.note.empty () ? 406.f : 404.f;
         if (!s.source.note.empty ())
-          book.text (11, 416.5f, s.source.note, 3.4f, copper, true, left, 272);
+          book.text (
+            11, foot + 9.5f, s.source.note, 3.4f, copper, true, left, 272);
         book.text (
           11,
-          406,
+          foot,
           s.planar ()
             ? "Local plot    /    User measurements and approximate buildings"
             : "Survey sources    " + s.source.credit,
@@ -183,13 +193,13 @@ namespace moppe::garden {
           left,
           197);
         book.text (11,
-                   411.2f,
+                   foot + 5.2f,
                    "Planning aid only. Check positions and buried services "
                    "on site before digging.",
                    3.45f,
                    quiet);
         book.text (286,
-                   406,
+                   foot,
                    s.planar ()
                      ? "Local metres"
                      : s.source.horizontal + "    /    " + s.source.vertical,
@@ -199,7 +209,7 @@ namespace moppe::garden {
                    right,
                    76);
         book.text (286,
-                   411.2f,
+                   foot + 5.2f,
                    "Print at 100%   ·   No page fitting",
                    3.45f,
                    quiet,
@@ -222,13 +232,21 @@ namespace moppe::garden {
                    4.05f,
                    ink,
                    true);
-        std::array<Point, 4> arrow {
-          { { 280, 30 }, { 284, 45 }, { 280, 42.4f }, { 276, 45 } }
+        auto arrow = [&] (Point p) {
+          return plot.north_right ? Point { 286 - p.y, 37.5f + p.x }
+                                  : Point { 280 + p.x, 30 + p.y };
         };
-        book.path (arrow, ink, .35f, ink, true);
-        book.path (std::array { Point { 280, 32.4f },
-                                Point { 282.9f, 43.6f },
-                                Point { 280, 41.6f } },
+        book.path (std::array { arrow ({ 0, 0 }),
+                                arrow ({ 4, 15 }),
+                                arrow ({ 0, 12.4f }),
+                                arrow ({ -4, 15 }) },
+                   ink,
+                   .35f,
+                   ink,
+                   true);
+        book.path (std::array { arrow ({ 0, 2.4f }),
+                                arrow ({ 2.9f, 13.6f }),
+                                arrow ({ 0, 11.6f }) },
                    none,
                    0,
                    white,
@@ -307,6 +325,8 @@ namespace moppe::garden {
           auto q = plot.at (plan (t.foot));
           float rx = meters_value (t.east_radius) * plot.scale;
           float ry = meters_value (t.north_radius) * plot.scale;
+          if (plot.north_right)
+            std::swap (rx, ry);
           std::vector<Point> crown;
           for (int i = 0; i < 72; ++i) {
             float a = i * std::numbers::pi_v<float> / 36;
@@ -352,6 +372,11 @@ namespace moppe::garden {
       }
 
       void symbols (bool light) {
+        // A whole schedule of circles obscures the very patches being
+        // studied. Keep the key on sheet one and the outlines on every
+        // study when there are more rows than fit in the site legend.
+        const bool crowded = layout.items.size () > legend_rows;
+        const bool numbers = !light || !crowded;
         for (const auto& a : layout.items) {
           auto q = plot.at (a.at);
           if (a.tree (s)) {
@@ -375,7 +400,11 @@ namespace moppe::garden {
                                         plot.at (a.point (.5f, -.5f)),
                                         plot.at (a.point (.5f, .5f)),
                                         plot.at (a.point (-.5f, .5f)) };
-            book.path (corners, copper, .48f, light ? none : fill, true);
+            book.path (corners,
+                       copper,
+                       numbers ? .48f : .32f,
+                       light ? none : fill,
+                       true);
             if (a.roofed () && a.rise > meters_t {}) {
               auto ridge = std::array { plot.at (a.point (-.5f, 0.f)),
                                         plot.at (a.point (.5f, 0.f)) };
@@ -390,19 +419,24 @@ namespace moppe::garden {
             }
           }
         }
-        Pins pins { book, {} };
+        Pins pins { book, {}, {} };
         if (water.installed ()) {
           for (const auto& tap : water.taps ())
             pins.labels.push_back (plot.at (plan (tap.spout)));
           if (water.service.street_main)
             pins.labels.push_back (plot.at (plan (water.well.at)));
         }
-        for (const auto& row : access.rows)
-          if (!light || !row.fixed)
-            pins.mark (plot.at (row.p.at),
-                       row.id,
-                       row.fixed ? green : copper,
-                       !row.fixed);
+        if (numbers) {
+          if (crowded)
+            for (const auto& row : access.rows)
+              pins.anchors.push_back (plot.at (row.p.at));
+          for (const auto& row : access.rows)
+            if (!light || !row.fixed)
+              pins.mark (plot.at (row.p.at),
+                         row.id,
+                         row.fixed ? green : copper,
+                         !row.fixed);
+        }
         if (!light) {
           int id = 0;
           for (auto& a : fixed) {
@@ -421,6 +455,8 @@ namespace moppe::garden {
         book.box (
           plot.left, plot.top, plot.width, plot.height, none, fog, .26f);
       }
+
+      static constexpr int legend_rows = 7;
 
       void site_page () {
         heading ("Site plan");
@@ -478,7 +514,7 @@ namespace moppe::garden {
         }
         int shown = 0;
         for (const auto& a : layout.items) {
-          if (shown == 7)
+          if (shown == legend_rows)
             break;
           float y = 282 + shown * 14.5f;
           book.circle ({ 217, y }, 3.04f, copper);
@@ -1020,7 +1056,7 @@ namespace moppe::garden {
           auto v = plot.at (line.from + (line.to - line.from) * (j * .25f));
           book.circle (v, 1.38f, white, ink, .47f);
         }
-        Pins pins { book, { plot.at (marker) } };
+        Pins pins { book, { plot.at (marker) }, {} };
         pins.mark (a, "A", copper, true);
         pins.mark (b, "B", blue, true);
         book.circle (plot.at (marker), 2.2f, ink, white, .7f);

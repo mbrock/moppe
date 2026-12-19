@@ -378,15 +378,18 @@ Select **Layouts** and **Export PDFs** to make A3 and A4 copies in
 `Plans/Layouts/`. The two files share a name and a
 study date. Repeating an export adds a sequence number. Existing files
 stay in place. Print at actual size. At 1:200 on A3 and 1:300 on A4 the
-10 m scale bar should measure 50 mm and 33.33 mm respectively. Wider
-properties automatically use a smaller scale. Check the printed key.
+10 m scale bar should measure 50 mm and 33.33 mm respectively. A
+wide garden turns a quarter turn when that gives it a larger scale.
+Check the scale and grid north arrow at the top right of the page.
 
 The site plan projects the yard meshes, the surveyed path and the
 pipe runs onto a metre grid. The next sheets show direct sun, walking
 routes and hose reach. The schedule lists dimensions, coordinates,
 soil light at beds, exposure above taller objects and walking distances
 from the gate. The B numbers identify unplanted existing beds.
-Longer lists continue onto additional pages.
+Longer lists continue onto additional pages. With more than seven
+proposals, use the numbers on the site plan as a key. The study
+sheets show outlines so you can read the shading underneath.
 
 Pin a point with **Inspect sun** before printing to choose the reference
 for sunlight and water access. With a pinned ground profile, the white

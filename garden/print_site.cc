@@ -10,25 +10,32 @@ namespace moppe::garden::sheets {
     if (s.parcel.corners ().size () < 3)
       throw std::runtime_error ("Missing parcel outline");
     const auto outline = s.parcel.bounds ();
-    const auto span = outline.width (), rise = outline.depth ();
-    // Keep familiar architectural scales and the exact 2:3 A4 reduction.
+    // Prefer north up whenever it gives the same scale. Wide plots can
+    // use the long side of the sheet instead of shrinking the labels.
+    auto fits = [&] (meters_t span, meters_t rise) {
+      return meters_value (span) * scale <= width - 2 &&
+             meters_value (rise) * scale <= height - 2;
+    };
+    centre = outline.centre ();
     for (int ratio : { 200, 250, 300, 400, 500, 750, 1000, 1250 }) {
       denominator = ratio;
       scale = 1000.f / ratio;
-      if (meters_value (span) * scale <= width - 2 &&
-          meters_value (rise) * scale <= height - 2)
-        break;
+      if (fits (outline.width (), outline.depth ()))
+        return;
+      if (fits (outline.depth (), outline.width ())) {
+        north_right = true;
+        return;
+      }
     }
-    if (meters_value (span) * scale > width - 2 ||
-        meters_value (rise) * scale > height - 2)
-      throw std::runtime_error ("This parcel is larger than the print frame.");
-    centre = outline.centre ();
+    throw std::runtime_error ("This parcel is larger than the print frame.");
   }
 
   pdf::Point Plot::at (plan_position_t p) const {
     auto offset = plan_value (p - centre);
-    return { left + width * .5f + offset.x () * scale,
-             top + height * .5f + offset.z () * scale };
+    return {
+      left + width * .5f + (north_right ? -offset.z () : offset.x ()) * scale,
+      top + height * .5f + (north_right ? offset.x () : offset.z ()) * scale
+    };
   }
 
   namespace {

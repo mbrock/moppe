@@ -2,6 +2,7 @@
 #include "levels.hh"
 #include "person.hh"
 #include "plot.hh"
+#include "print_site.hh"
 #include "projects.hh"
 #include "rain.hh"
 #include "test_project.hh"
@@ -51,6 +52,28 @@ namespace moppe::garden {
       return dir;
     }
 
+    MOPPE_TEST (wide_gardens_use_the_long_axis_of_the_sheet) {
+      Survey s;
+      auto frame = [&] (int w, int d) {
+        s.parcel = Parcel ({ plan_position (0, 0),
+                             plan_position (w, 0),
+                             plan_position (w, d),
+                             plan_position (0, d) },
+                           plan_position (3, 0));
+        return sheets::Plot (s);
+      };
+      auto wide = frame (62, 46);
+      MOPPE_CHECK (wide.north_right && wide.denominator == 250);
+      auto p = wide.at (plan_position (31, 23));
+      auto east = wide.at (plan_position (32, 23));
+      auto north = wide.at (plan_position (31, 22));
+      MOPPE_CHECK (north.x == p.x + 4 && north.y == p.y);
+      MOPPE_CHECK (east.x == p.x && east.y == p.y + 4);
+      auto narrow = frame (46, 62);
+      MOPPE_CHECK (!narrow.north_right && narrow.denominator == 250);
+      MOPPE_CHECK (!frame (32, 28).north_right);
+    }
+
     MOPPE_TEST (survey_project_keeps_plans_features_and_registration) {
       ScratchLayouts root;
       auto bare = PlotForm { .clock = "stockholm" }.create (root.directory);
@@ -62,6 +85,7 @@ namespace moppe::garden {
       auto original = LocalProject::read (bare.directory);
       auto dir = terrain_pack (bare, "early");
       std::ofstream (dir / "notes.txt") << "Not a model file";
+      std::ofstream (dir / "sources.txt") << "Derived from a field survey";
       std::ofstream (dir / "features.txt") << "7 13 Orchid bank\n";
       std::ofstream (dir / "trees.txt") << "9 7 11 2 3 .3 spruce 1\n";
       std::ofstream (dir / "catchments.txt") << "8 12 6 4 3.2 0 Cabin\n";
@@ -90,6 +114,7 @@ namespace moppe::garden {
       auto other = first.duplicate (root.directory, "Cottage");
       MOPPE_CHECK (other.source.revision == "early");
       MOPPE_CHECK (!fs::exists (other.assets () / "notes.txt"));
+      MOPPE_CHECK (fs::exists (other.assets () / "sources.txt"));
       MOPPE_CHECK (other.plot_id != site.plot_id);
       auto form = first.form ();
       form.name = "A hillside";
