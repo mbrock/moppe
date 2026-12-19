@@ -121,8 +121,11 @@ namespace moppe::garden {
       name = directory / ("section-" + std::to_string (i) + ".csv");
     std::ofstream out (name);
     out.imbue (std::locale::classic ());
-    out << "distance_m,elevation_m_LAS_2000_5,easting_3059,northing_3059\n"
-        << std::fixed << std::setprecision (5);
+    out
+      << (s.local_plot ()
+            ? "distance_m,elevation_m,east_m,north_m\n"
+            : "distance_m,elevation_m_LAS_2000_5,easting_3059,northing_3059\n")
+      << std::fixed << std::setprecision (5);
     for (const auto& [p, d, h] : points)
       out << meters_value (d) << ',' << meters_value (h) << ','
           << (s.east + x_of (p)).numerical_value_in (si::metre) << ','

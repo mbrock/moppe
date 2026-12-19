@@ -177,6 +177,8 @@ namespace moppe::garden {
   }
 
   std::optional<Bed> surveyed_bed (const Survey& site, plan_position_t at) {
+    if (site.local_plot ())
+      return {};
     for (const auto& frame : planters (site))
       if (plan (frame.bed.soil) == at)
         return frame.bed;
@@ -227,6 +229,8 @@ namespace moppe::garden {
 
   std::vector<YardPart>
   yard (Survey& site, Shade& shade, const render::Texture* materials) {
+    if (site.local_plot ())
+      return {};
     std::vector<YardPart> result;
     site.yard = fittings (site);
     auto frames = planters (site);

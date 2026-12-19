@@ -327,20 +327,25 @@ namespace moppe::garden {
     std::ofstream out (tmp);
     out.exceptions (std::ios::badbit | std::ios::failbit);
     // Keep layouts in the oldest format that preserves their proposals.
-    const bool adjustable = std::ranges::any_of (
-      items, [] (const Plant& p) { return p.outlet != meters_t {}; });
+    const bool adjustable =
+      s.local_plot () || std::ranges::any_of (items, [] (const Plant& p) {
+        return p.outlet != meters_t {};
+      });
     const bool covering =
       adjustable || std::ranges::any_of (items, [] (const Plant& p) {
         return p.mulch.present ();
       });
     out << "GARDEN_PLAN "
-        << (adjustable ? 4
-            : covering ? 3
-                       : 2)
+        << (s.local_plot () ? 5
+            : adjustable    ? 4
+            : covering      ? 3
+                            : 2)
         << '\n'
         << std::setprecision (17) << s.east.numerical_value_in (u::m) << ' '
         << s.north.numerical_value_in (u::m) << '\n'
         << std::setprecision (9);
+    if (s.local_plot ())
+      out << std::quoted (s.plot_id) << '\n';
     for (const auto& p : items) {
       if (!p.fits (s) || p.label.find_first_of ("\r\n") != std::string::npos)
         throw std::runtime_error ("Invalid plan item");
@@ -368,13 +373,18 @@ namespace moppe::garden {
     std::string header;
     std::getline (in, header);
     double e, n;
-    const bool adjustable = header == "GARDEN_PLAN 4";
+    const bool identified = header == "GARDEN_PLAN 5";
+    const bool adjustable = header == "GARDEN_PLAN 4" || identified;
     const bool covered = header == "GARDEN_PLAN 3" || adjustable;
     const bool planted = header == "GARDEN_PLAN 2" || covered;
     if ((!planted && header != "GARDEN_PLAN 1") || !(in >> e >> n) ||
         e != s.east.numerical_value_in (u::m) ||
         n != s.north.numerical_value_in (u::m))
       throw std::runtime_error ("Wrong plan or survey origin");
+    std::string id;
+    if (identified != s.local_plot () ||
+        (identified && (!(in >> std::quoted (id)) || id != s.plot_id)))
+      throw std::runtime_error ("This layout belongs to another property");
     while (in >> std::ws && !in.eof ()) {
       int id, crop = 0, material = 0;
       float thickness = 0.f, outlet = 0.f;
@@ -395,7 +405,7 @@ namespace moppe::garden {
                 label,        crops[crop],
                 existing,     { coverings[material], thickness * u::m },
                 outlet * u::m };
-      if (!p.fits (s))
+      if (!p.fits (s) || (p.existing && s.local_plot ()))
         throw std::runtime_error ("Plan falls outside survey parcel");
       // Older plans contain heights relative to a shared export pivot.
       // Use today's survey for the frame, retaining all planting choices.

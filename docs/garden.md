@@ -1,6 +1,6 @@
 # Dārzs · a walkable garden plan
 
-Dārzs opens a measured plot in Rīga. The terrain, boundary, trees, street,
+Dārzs opens a local plot or a measured survey. Terrain, boundaries, trees,
 neighbouring buildings and yard stay in one local coordinate frame. The
 application uses Moppe's desktop host, renderer, walker, route search,
 character rig, atmosphere and solar clock. It starts directly on the survey
@@ -27,6 +27,66 @@ On macOS, `garden/bundle-mac "$PROJECT"` installs a locally signed
 `Dārzs.app` beside `site/`. It requires `rsvg-convert` from librsvg to make
 the icon. The application locates the survey relative to its own bundle.
 Move the project folder as a unit.
+
+## Try a different property
+
+The [Orchard example](../garden/examples/orchard/site/plot.txt) is invented.
+It has a rotated house, a shed, trees and an L-shaped boundary. Copy the
+whole project into a fresh directory to keep the example clean.
+
+```sh
+PROJECT="$(mktemp -d)/Orchard"
+cp -R garden/examples/orchard "$PROJECT"
+./build/moppe-garden --site "$PROJECT/site" --mode plan
+```
+
+For another property create a directory containing `site/plot.txt`. A minimal
+20 by 30 metre garden looks like this.
+
+```text
+MOPPE_PLOT 1
+id meadow-01
+name Meadow
+location 57.1 24.7 riga
+corner 0 0
+corner 20 0
+corner 20 30
+corner 0 30
+gate 10 30
+start 10 26
+```
+
+Use one record per line. Comments begin with `#` on their own line.
+Coordinates are local metres, +X east and +Z south. Choose an origin you
+can find again. Plans and CSV files report northing as minus Z.
+
+- Give each property a different permanent `id` using letters, digits,
+  underscores or hyphens. The display `name` can change. Keep the same
+  axes and origin when refining a plot. Layouts store local coordinates.
+- `location LATITUDE LONGITUDE CLOCK` uses degrees north and east. Use
+  `riga` for the Latvian daylight-saving rule or a fixed UTC offset in
+  hours, such as `-5` or `5.5`. A fixed offset stays fixed all year.
+  Crop and foliage calendars still follow northern seasons.
+- List the boundary corners in order, without repeating the first. Keep
+  each dimension within 200 m. Put `gate X Z` on the edge and `start X Z`
+  at a clear spot inside. Test the outline with `--audit` before editing.
+- Optional `slope EAST SOUTH` gives the rise in percent along each axis.
+  `slope 2 -1` rises 2 cm per metre east and falls 1 cm per metre south.
+  Height is zero at the origin. Optional `north DEGREES` gives the true
+  bearing of grid north, clockwise from true north.
+- `building X Z WIDTH DEPTH EAVES RISE ANGLE NAME` places a closed building
+  with its centre at X Z. Eaves are above centre ground. The ridge runs
+  along the width, rotated clockwise from east. Use zero rise for a flat
+  roof. The walls block routes and planting. The mesh casts shade. A water
+  butt uses the nearest eave by default. Click the roof name to change it.
+- `tree X Z HEIGHT EAST_RADIUS NORTH_RADIUS TRUNK_RADIUS SPECIES` places
+  a fixed tree. Use `spruce` for evergreen cover. `mark X Z NAME` adds a
+  label and a sun audit point. Names can contain spaces.
+
+The local plot uses the same walker, proposal tools, named layouts,
+route study, sunlight, terrain sections and printing as the measured
+garden. It has no city imagery, scanned mesh, plumbing or digger.
+The sections on these features below refer to the private study.
 
 ## Take a walk
 
@@ -94,11 +154,12 @@ pass `--plan "$PROJECT/Layouts/Herbs.garden"`.
 
 ## Print the current design
 
-Select **Layouts** and **Export PDFs** to make A3 (1:200) and A4
-(1:300) copies in `Plans/Layouts/`. The two files share a name and a
+Select **Layouts** and **Export PDFs** to make A3 and A4 copies in
+`Plans/Layouts/`. The two files share a name and a
 study date. Repeating an export adds a sequence number. Existing files
-stay in place. Print at actual size. The 10 m scale bar should measure
-50 mm on A3 and 33.33 mm on A4.
+stay in place. Print at actual size. At 1:200 on A3 and 1:300 on A4 the
+10 m scale bar should measure 50 mm and 33.33 mm respectively. Wider
+properties automatically use a smaller scale. Check the printed key.
 
 The site plan projects the yard meshes, the surveyed path and the
 pipe runs onto a metre grid. The next sheets show direct sun, walking

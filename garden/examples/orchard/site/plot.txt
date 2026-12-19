@@ -1,0 +1,24 @@
+MOPPE_PLOT 1
+# Fictional property. Metres east and south from a local reference.
+id orchard-01
+name Orchard
+location 57.1 24.7 riga
+slope 1.5 -2
+corner 0 0
+corner 34 0
+corner 34 25
+corner 26 25
+corner 26 44
+corner 0 44
+gate 13 44
+start 13 38
+# centre, width, depth, eaves, ridge rise, degrees clockwise, name
+building 10 10 12 7 3.4 2.2 9 House
+building 28 6 6 4 2.4 1 -12 Shed
+# centre, height, two crown radii, trunk radius, species
+tree 5 31 8 3.5 3.8 0.21 apple
+tree 21 29 6 2.4 2.2 0.16 plum
+tree 29 18 13 4.2 4.6 0.30 maple
+tree 4 19 10 2.5 2.6 0.22 birch
+tree 22 5 9 2.1 2.3 0.19 spruce
+mark 13 43 Gate

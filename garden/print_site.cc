@@ -1,4 +1,5 @@
 #include "print_site.hh"
+#include "plot.hh"
 #include "yard.hh"
 
 #include <algorithm>
@@ -10,6 +11,14 @@ namespace moppe::garden::sheets {
       throw std::runtime_error ("Missing parcel outline");
     const auto outline = s.bounds ();
     const auto span = outline.width (), rise = outline.depth ();
+    // Keep familiar architectural scales and the exact 2:3 A4 reduction.
+    for (int ratio : { 200, 250, 300, 400, 500, 750, 1000, 1250 }) {
+      denominator = ratio;
+      scale = 1000.f / ratio;
+      if (meters_value (span) * scale <= width - 2 &&
+          meters_value (rise) * scale <= height - 2)
+        break;
+    }
     if (meters_value (span) * scale > width - 2 ||
         meters_value (rise) * scale > height - 2)
       throw std::runtime_error ("This parcel is larger than the print frame.");
@@ -121,6 +130,14 @@ namespace moppe::garden::sheets {
 
   void Plot::project (pdf::Book& pdf, const Survey& s) const {
     Projection mask (*this);
+    if (s.local_plot ()) {
+      if (!s.buildings.empty ()) {
+        mask.mesh (plot_buildings (s));
+        mask.edges ();
+        pdf.mask (mask.nx, mask.ny, palette, mask.image);
+      }
+      return;
+    }
     if (!s.directory.empty () && fs::exists (s.directory / "roofs.bin"))
       for (const auto& t : s.roofs ())
         mask.triangle (

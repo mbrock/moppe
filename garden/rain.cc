@@ -8,21 +8,44 @@
 namespace moppe::garden {
   Catchment catchment (const Survey& s, const Plant& p, const RainTrial& rain) {
     Catchment c;
-    const auto box = game::yard::room (s.yard, game::yard::store);
     c.rim = s.on_ground (p.at, p.height);
-    const auto local = box.local (c.rim, {});
-    const auto side = z_of (local) < meters_t {} ? -1 : 1;
-    const auto w = c.roof_length / 2;
-    const auto d = c.roof_width * .5f * side;
-    const auto end = rain.half ? meters_t {} : -d;
-    auto roof = [&] (meters_t x, meters_t z) {
-      return box.world (displacement (x, 2.59f * u::m, z));
+    auto consider = [&] (const game::SiteFrame& box,
+                         meters_t width,
+                         meters_t depth,
+                         meters_t height,
+                         std::string_view name) {
+      const auto local = box.local (c.rim, {});
+      const auto side = z_of (local) < meters_t {} ? -1 : 1;
+      const auto w = width / 2;
+      const auto d = depth * .5f * side;
+      const auto end = rain.half ? meters_t {} : -d;
+      auto roof = [&] (meters_t x, meters_t z) {
+        return box.world (displacement (x, height, z));
+      };
+      auto eave = roof (std::clamp (x_of (local), -w, w), d);
+      auto run = length (plan (eave) - p.at);
+      if (!c.roof.empty () && run >= c.run)
+        return;
+      c.roof = name;
+      c.corners = { roof (-w, d), roof (w, d), roof (w, end), roof (-w, end) };
+      c.eave = eave;
+      c.run = run;
+      c.fall = y_of (eave) - y_of (c.rim);
+      c.area = width * depth * (rain.half ? .5f : 1.f);
     };
-    c.corners = { roof (-w, d), roof (w, d), roof (w, end), roof (-w, end) };
-    c.eave = roof (std::clamp (x_of (local), -w, w), d);
-    c.run = length (plan (c.eave) - p.at);
-    c.fall = y_of (c.eave) - y_of (c.rim);
-    c.area = c.roof_length * c.roof_width * (rain.half ? .5f : 1.f);
+    if (s.local_plot ()) {
+      for (int i = 0; i < int (s.buildings.size ()); ++i) {
+        if (rain.source >= 0 && rain.source != i)
+          continue;
+        const auto& b = s.buildings[i];
+        consider (b.frame, b.width, b.depth, b.eaves, b.name);
+      }
+    } else
+      consider (game::yard::room (s.yard, game::yard::store),
+                6.058f * u::m,
+                2.438f * u::m,
+                2.59f * u::m,
+                "Container roof");
     c.incoming = c.area * rain.rain * rain.efficiency.numerical_value_in (one);
     c.base = p.width * p.width * (std::numbers::pi_v<float> / 4.f);
     const auto base = c.base;

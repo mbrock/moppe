@@ -30,8 +30,8 @@ namespace moppe::garden {
   }
 
   game::SkyReading sky_at (const Survey& site, Date date, hours_t hour) {
-    const auto sky = game::Almanac::local (
-      date, site.latitude, site.longitude, site.clock);
+    const auto sky =
+      game::Almanac::local (date, site.latitude, site.longitude, site.clock);
     auto result =
       sky.at (game::clock_time (hour.numerical_value_in (si::hour)));
     // The survey's -Z is grid north. Rotate the true-north sky into
@@ -192,6 +192,19 @@ namespace moppe::garden {
       triangle (tri, Block::building);
     for (auto& t : s.trees)
       tree (t);
+    // A local plot has a single planar slope. Its two triangles are
+    // exact, even for an off-centre property beyond the city study.
+    if (s.local_plot ()) {
+      auto& g = s.ground.front ();
+      auto vertex = [&] (int x, int z) {
+        return position_value (s.on_ground (g.point (x, z)));
+      };
+      auto a = vertex (0, 0), b = vertex (g.width - 1, 0);
+      auto c = vertex (0, g.height - 1), d = vertex (g.width - 1, g.height - 1);
+      triangle ({ a, b, c }, Block::ground);
+      triangle ({ b, c, d }, Block::ground);
+      return;
+    }
     // The planning surface is the triangular ground itself. Outside the
     // parcel sample more coarsely, where the horizon is mostly rooflines.
     auto patch = [&] (int left,
@@ -580,7 +593,9 @@ namespace moppe::garden {
         path = directory / (stem + "-" + std::to_string (i) + ".csv");
     std::ofstream out (path);
     out.exceptions (std::ios::badbit | std::ios::failbit);
-    out << "easting_3059,northing_3059,soil_m_LAS_2000_5,sensor_m,"
+    out << (s.local_plot () ? "east_m,north_m,soil_m,"
+                            : "easting_3059,northing_3059,soil_m_LAS_2000_5,")
+        << "sensor_m,"
            "direct_sun_h,cell_m,date,leaves,plan";
     if (!current.empty ())
       out << ",layout";

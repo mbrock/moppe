@@ -77,7 +77,8 @@ namespace moppe::garden {
     m_delivery = {};
     std::vector<Trunk> stems;
     for (const auto& t : m_site.trees)
-      if (length (plan (t.foot) - m_site.gate) < 160.f * m)
+      if (m_site.local_plot () ||
+          length (plan (t.foot) - m_site.gate) < 160.f * m)
         stems.push_back ({ t.foot,
                            unit_direction (Vec3 (0, 1, 0)),
                            t.height,
@@ -114,7 +115,8 @@ namespace moppe::garden {
     std::vector<SolidBox> walls;
     auto fence = [&] (plan_position_t a, plan_position_t b) {
       const auto centre = a + (b - a) * .5f;
-      if (length (centre - m_site.gate) > 160.f * m ||
+      if ((!m_site.local_plot () &&
+           length (centre - m_site.gate) > 160.f * m) ||
           length (b - a) < .01f * m)
         return;
       const auto along = direction_of (at_height (b, {}) - at_height (a, {}));
@@ -210,7 +212,7 @@ namespace moppe::garden {
   }
 
   bool Gardener::free_at (plan_position_t p) const {
-    if (length (p - m_site.gate) > 110.f * m ||
+    if ((!m_site.local_plot () && length (p - m_site.gate) > 110.f * m) ||
         !m_site.ground.back ().sample (p))
       return false;
     // A mover sweep intentionally ignores initial overlaps. A picked

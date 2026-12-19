@@ -793,6 +793,140 @@ namespace moppe::garden {
       }
     };
 
+    // Deliberately far from the survey origin and wider than the old
+    // fixed plan. A local site should never fall back to city geometry.
+    constexpr auto small_plot = R"(MOPPE_PLOT 1
+id west-field
+name West field
+location 46 -72 -5
+north 7
+slope 2 -1
+corner 205 180
+corner 270 180
+corner 270 210
+corner 205 210
+gate 212 210
+start 212 206
+)";
+
+    MOPPE_TEST (local_plot_is_shared_by_walking_placement_and_light) {
+      ScratchLayouts root;
+      std::ofstream (root.directory / "plot.txt")
+        << small_plot << "building 226 196 8 6 3 2 32 Red cottage\n"
+        << "building 239 186 4 3 2 0 -12 Shed\n"
+        << "tree 214 192 7 3 2 .17 birch\n";
+      auto s = Survey::load (root.directory);
+      MOPPE_CHECK (s.name == "West field" && s.plot_id == "west-field");
+      MOPPE_CHECK (s.clock.fixed_offset == -5.f * si::hour);
+      MOPPE_CHECK (s.bounds ().width () == 65.f * m);
+      MOPPE_CHECK (s.fittings.size () == 2 && s.walls.size () == 8);
+      MOPPE_CHECK (s.trees.size () == 1 && s.marks.size () == 2);
+      MOPPE_CHECK_NEAR (meters_value (s.level (s.spawn ())), 2.18f, .0001f);
+      Shade world;
+      MOPPE_CHECK (yard (s, world, nullptr).empty ());
+      world.surroundings (s);
+      world.index ();
+      MOPPE_CHECK (world.beds ().empty () && !s.yard.water.installed ());
+      const auto house = plan_position (226, 196);
+      const auto up = unit_direction (Vec3 (0, 1, 0));
+      auto sensor = s.on_ground (house, .5f * m);
+      MOPPE_CHECK (world.first (sensor, up, {}).kind == Block::building);
+      MOPPE_CHECK (world.lit (sensor, up, { .buildings = false }));
+      const auto day = date_from ("2026-06-21");
+      auto sun = sample_day (s, world, day, {}, 1.f * m);
+      MOPPE_CHECK (sun.cells.size () == 65 * 30);
+      auto bed = Plant::make (Kind::bed, house);
+      MOPPE_CHECK (!bed.on_clear_ground (s));
+      bed.at = plan_position (214, 192);
+      MOPPE_CHECK (!bed.on_clear_ground (s));
+      bed.at = plan_position (220, 202);
+      MOPPE_CHECK (bed.on_clear_ground (s));
+      Access paths;
+      paths.layout (s, {});
+      MOPPE_CHECK (paths.measure (s.gate));
+      MOPPE_CHECK (paths.to (bed.at) && !paths.to (house));
+      Gardener g (s);
+      g.load (s.spawn (), {}, {});
+      MOPPE_CHECK (!g.walk (house));
+      MOPPE_CHECK (g.walk (bed.at) && !finish (g).blocked);
+      MOPPE_CHECK (length (plan (g.feet ()) - bed.at) < .15f * m);
+      const auto barrel = Plant::make (Kind::barrel, plan_position (239, 191));
+      auto c = catchment (s, barrel, {});
+      MOPPE_CHECK (c.roof == "Shed" && c.area == 12 * u::m2);
+      auto other = catchment (s, barrel, { .half = true, .source = 0 });
+      MOPPE_CHECK (other.roof == "Red cottage" && other.area == 24 * u::m2);
+      MOPPE_CHECK (other.run > c.run);
+      for (auto mode : { Mode::garden, Mode::walk, Mode::orbit, Mode::plan }) {
+        View view;
+        view.go (s, mode);
+        MOPPE_CHECK (s.contains (view.target));
+        auto frame = view.frame (s, 1280, 800);
+        auto ahead = moved (frame.eye, along (frame.ray (640, 400), 3 * m));
+        auto pixel = frame.screen (ahead);
+        MOPPE_CHECK (pixel.has_value ());
+        MOPPE_CHECK_NEAR (pixel->x (), 640.f, .05f);
+        MOPPE_CHECK_NEAR (pixel->z (), 400.f, .05f);
+      }
+    }
+
+    MOPPE_TEST (local_plot_separates_layouts_with_identical_origins) {
+      ScratchLayouts root;
+      std::ofstream (root.directory / "plot.txt") << small_plot;
+      const auto s = Survey::load (root.directory);
+      Shade world;
+      world.surroundings (s);
+      world.index ();
+      auto p = Plant::make (Kind::barrel, plan_position (220, 200));
+      const auto c = catchment (s, p, {});
+      MOPPE_CHECK (c.roof.empty () && c.incoming == cubic_meters_t {});
+      MOPPE_CHECK (c.capacity > cubic_meters_t {});
+      p.label = "North barrel";
+      auto file = root.directory / "design.garden";
+      Plan { { p } }.save (s, file);
+      auto renamed = s;
+      renamed.name = "New name";
+      MOPPE_CHECK (Plan::read (renamed, file).items.at (0).label == p.label);
+      for (auto id : { "another-field", "" }) {
+        auto wrong = s;
+        wrong.plot_id = id;
+        bool rejected = false;
+        try {
+          Plan::read (wrong, file);
+        } catch (const std::runtime_error&) {
+          rejected = true;
+        }
+        MOPPE_CHECK (rejected);
+      }
+    }
+
+    MOPPE_TEST (local_plot_rejects_bad_geometry_and_ambiguous_properties) {
+      ScratchLayouts root;
+      auto path = root.directory / "plot.txt";
+      auto rejects = [&] (std::string text) {
+        std::ofstream (path) << text;
+        try {
+          Survey::load (root.directory);
+        } catch (const std::runtime_error&) {
+          return true;
+        }
+        return false;
+      };
+      for (auto row : { "location 0 0 0",
+                        "bogus",
+                        "corner 205 180",
+                        "corner 240 175",
+                        "tree 212 206 4 1 1 .12 oak",
+                        "building 210 206 5 5 3 1 0 Home",
+                        "tree 220 202 7 1 -2 .1 spruce",
+                        "tree 999 999 7 1 2 .1 spruce",
+                        "mark 220 181",
+                        "north 0" })
+        MOPPE_CHECK (rejects (std::string (small_plot) + row));
+      MOPPE_CHECK (rejects ("MOPPE_PLOT 1\nid test"));
+      std::ofstream (root.directory / "survey.txt") << "MOPPE_GARDEN 1";
+      MOPPE_CHECK (rejects (small_plot));
+    }
+
     MOPPE_TEST (garden_barrel_balance_accounts_for_the_tap_and_overflow) {
       auto s = fixture ();
       auto p = Plant::make (Kind::barrel, plan_position (0, 4));
@@ -983,6 +1117,13 @@ namespace moppe::garden {
       MOPPE_CHECK_NEAR (east.x - p.x, 50.f, .001f);
       MOPPE_CHECK_NEAR (east.y, p.y, .001f);
       s.parcel.push_back (plan_position (100, 100));
+      const sheets::Plot wider (s);
+      MOPPE_CHECK (wider.denominator == 750);
+      MOPPE_CHECK_NEAR (wider.at (plan_position (75, 0)).x -
+                          wider.at (plan_position (0, 0)).x,
+                        100.f,
+                        .001f);
+      s.parcel.push_back (plan_position (300, 300));
       bool rejected = false;
       try {
         sheets::Plot oversized (s);

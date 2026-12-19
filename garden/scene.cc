@@ -5,6 +5,7 @@
 #include "orchard.hh"
 #include "person.hh"
 #include "planting.hh"
+#include "plot.hh"
 #include "soil.hh"
 #include "yard.hh"
 
@@ -336,6 +337,8 @@ namespace moppe::garden {
                      const View& view,
                      meters_t width) {
       const auto c = catchment (s, p, view.rain);
+      if (c.roof.empty ())
+        return;
       const auto stroke = std::clamp (width, .013f * u::m, .095f * u::m);
       const auto up = displacement ({}, stroke * 1.35f + .035f * u::m, {});
       auto edge = moved (c.corners.back (), up);
@@ -462,26 +465,33 @@ namespace moppe::garden {
           }
         return r.create_indexed_mesh (data);
       };
-    m_land[0] = mesh ("plot", fs::exists (dir / "lawn.rgb") ? "lawn" : "plot");
-    if (fs::exists (dir / "grass.mesh"))
-      m_grass = mesh ("grass");
-    if (fs::exists (dir / "bank-leaves.mesh"))
-      m_bank_leaves = mesh ("bank-leaves");
-    if (fs::exists (dir / "bank-flowers.mesh"))
-      m_bank_flowers = mesh ("bank-flowers");
-    m_land[1] = mesh ("local", "local");
-    m_land[2] = mesh ("blocks", "blocks");
-    m_land[3] = mesh ("region", "region");
-    m_city[0] =
-      mesh ("street", fs::exists (dir / "street.rgb") ? "street" : "");
-    m_city[1] = mesh ("district");
-    m_city[2] = mesh ("skyline");
-    if (fs::exists (dir / "facade.mesh"))
-      m_facade = mesh ("facade", "facade");
-    m_aerial = mesh ("plot", "aerial", true);
-    m_drone = mesh ("plot", "drone", true);
-    if (!s.scan_date.empty ())
-      m_scan = mesh ("scan", "scan", true);
+    if (!s.local_plot ()) {
+      m_land[0] =
+        mesh ("plot", fs::exists (dir / "lawn.rgb") ? "lawn" : "plot");
+      if (fs::exists (dir / "grass.mesh"))
+        m_grass = mesh ("grass");
+      if (fs::exists (dir / "bank-leaves.mesh"))
+        m_bank_leaves = mesh ("bank-leaves");
+      if (fs::exists (dir / "bank-flowers.mesh"))
+        m_bank_flowers = mesh ("bank-flowers");
+      m_land[1] = mesh ("local", "local");
+      m_land[2] = mesh ("blocks", "blocks");
+      m_land[3] = mesh ("region", "region");
+      m_city[0] =
+        mesh ("street", fs::exists (dir / "street.rgb") ? "street" : "");
+      m_city[1] = mesh ("district");
+      m_city[2] = mesh ("skyline");
+      if (fs::exists (dir / "facade.mesh"))
+        m_facade = mesh ("facade", "facade");
+      m_aerial = mesh ("plot", "aerial", true);
+      m_drone = mesh ("plot", "drone", true);
+      if (!s.scan_date.empty ())
+        m_scan = mesh ("scan", "scan", true);
+    } else {
+      m_land[0] = r.create_indexed_mesh (plot_land (s));
+      if (!s.buildings.empty ())
+        m_city[0] = r.create_indexed_mesh (plot_buildings (s));
+    }
     m_leaf_atlas = leaf_atlas (r);
     trees (r,
            s,
@@ -512,17 +522,19 @@ namespace moppe::garden {
       draw_soil (surface, s, Plant::measured (s, bed));
       m_beds.push_back ({ bed, r.create_mesh (surface) });
     }
-    DrawList herbs, flowers;
-    game::lawn::verge (
-      herbs,
-      flowers,
-      s.yard,
-      [&] (auto p) { return s.level (p); },
-      [&] (auto p) { return s.contains (p) && s.clear (p, .16f * u::m); });
-    if (!herbs.empty ())
-      m_herbs = r.create_mesh (herbs);
-    if (!flowers.empty ())
-      m_blossom = r.create_mesh (flowers);
+    if (!s.local_plot ()) {
+      DrawList herbs, flowers;
+      game::lawn::verge (
+        herbs,
+        flowers,
+        s.yard,
+        [&] (auto p) { return s.level (p); },
+        [&] (auto p) { return s.contains (p) && s.clear (p, .16f * u::m); });
+      if (!herbs.empty ())
+        m_herbs = r.create_mesh (herbs);
+      if (!flowers.empty ())
+        m_blossom = r.create_mesh (flowers);
+    }
     DrawList litter;
     fallen_leaves (litter, s);
     if (!litter.empty ())
@@ -764,6 +776,8 @@ namespace moppe::garden {
       for (const auto& mesh : m_parts)
         draw (mesh);
       for (unsigned i = 0; i < m_door.size (); ++i) {
+        if (!m_door[i])
+          continue;
         const auto f = game::yard::leaf (s.yard, gardener.yard (), i);
         r.draw_mesh (*m_door[i],
                      game::model_mesh::body_frame (
@@ -962,11 +976,19 @@ namespace moppe::garden {
       const auto x0 = floor (x_of (lo)), x1 = -floor (-x_of (hi));
       const auto z0 = floor (z_of (lo)), z1 = -floor (-z_of (hi));
       for (int x = x0; x <= x1; x += step)
-        line (ink, s, plan_position (x, z0), plan_position (x, z1),
-              .31f * width, .09f * u::m);
+        line (ink,
+              s,
+              plan_position (x, z0),
+              plan_position (x, z1),
+              .31f * width,
+              .09f * u::m);
       for (int z = z0; z <= z1; z += step)
-        line (ink, s, plan_position (x0, z), plan_position (x1, z),
-              .31f * width, .09f * u::m);
+        line (ink,
+              s,
+              plan_position (x0, z),
+              plan_position (x1, z),
+              .31f * width,
+              .09f * u::m);
     }
     if (view.visibility.proposed)
       for (int i = 0; i < int (design.items.size ()); ++i) {

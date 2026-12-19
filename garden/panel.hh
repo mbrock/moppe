@@ -51,6 +51,7 @@ namespace moppe::garden {
     rain_depth,
     rain_loss,
     rain_roof,
+    rain_source,
     rain_target,
     outlet,
     time,

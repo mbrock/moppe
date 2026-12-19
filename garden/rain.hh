@@ -7,14 +7,14 @@ namespace moppe::garden {
     meters_t rain = .010f * u::m;
     proportion_t efficiency = .80f * proportion[one];
     bool half = false;
-    int target = 0; // 0 shares the water evenly across all raised beds.
+    int source = -1; // Nearest eave unless a particular roof is selected.
+    int target = 0;  // 0 shares the water evenly across all raised beds.
   };
 
   // One alternative at a time. The trial starts with an empty cylinder.
   // Never count the same roof again for a second proposal in the layout.
   struct Catchment {
-    static constexpr auto roof_length = 6.058f * u::m;
-    static constexpr auto roof_width = 2.438f * u::m;
+    std::string_view roof;
     static constexpr auto brim = .95f * proportion[one];
     position_t eave, rim;
     std::array<position_t, 4> corners;

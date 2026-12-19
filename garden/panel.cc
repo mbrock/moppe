@@ -90,7 +90,7 @@ namespace moppe::garden {
                 40);
     }
 
-    void route_panel (Paper& p, const View& view, const Inspect& i) {
+    void route_panel (Paper& p, const View& view, const Inspect& i, bool taps) {
       p.panel (18, 94, 237, 476);
       p.label (33, 122, "Walking routes", 20, cream, true);
       p.button (214, 103, 30, "×", A::routes, false, 0, 27);
@@ -109,6 +109,8 @@ namespace moppe::garden {
       };
       for (int j = 0; j < int (std::size (stations)); ++j) {
         auto station = stations[j];
+        if (!taps && station != From::gate)
+          continue;
         p.button (30 + (j % 2) * 109,
                   161 + 35 * (j / 2),
                   104,
@@ -345,11 +347,13 @@ namespace moppe::garden {
         for (auto& m : s.landmarks)
           mark (m.at, m.name, mint, 1, 1);
         mark (s.gate, s.name, sun, 1, 1);
-        mark (plan_position (31, -76), "Ivana kapi", mint, 2, 1);
-        mark (plan_position (-24, 45), "Kalna iela", cream, .4f, -1);
+        if (!s.local_plot ()) {
+          mark (plan_position (31, -76), "Ivana kapi", mint, 2, 1);
+          mark (plan_position (-24, 45), "Kalna iela", cream, .4f, -1);
+        }
       } else {
         for (std::size_t i = 0; i < s.marks.size (); ++i) {
-          if (i == 4 || i == 5 || i == 10)
+          if (!s.local_plot () && (i == 4 || i == 5 || i == 10))
             continue;
           auto& m = s.marks[i];
           mark (m.at,
@@ -379,7 +383,7 @@ namespace moppe::garden {
       p.label (84,
                64,
                format (view.mature_crops ? "Full crops   /   sun %.0f°"
-                                         : "Rīga    /    sun %.0f°",
+                                         : "Season   /   sun %.0f°",
                        deg (alt)),
                13,
                sage);
@@ -407,10 +411,12 @@ namespace moppe::garden {
         p.button (168, 43, 62, "Water", A::water, water, 0, 33);
       p.button (
         plumbed ? 234 : 161, 43, 70, "Layouts", A::layouts, false, 0, 33);
-      float nav = .5f * w - 247;
+      const int count = s.local_plot () ? 4 : s.scan_date.empty () ? 5 : 6;
+      const float nav_width = 14 + 80 * count;
+      float nav = .5f * (w - nav_width);
       layout_tag (p, layouts, nav, header);
-      p.panel (nav, 18, 494, 52);
-      for (int i = 0; i < 6; ++i) {
+      p.panel (nav, 18, nav_width, 52);
+      for (int i = 0; i < count; ++i) {
         constexpr std::string_view modes[] { "Garden",    "Plan",     "Orbit",
                                              "Eye level", "District", "Scan" };
         constexpr A actions[] { A::garden, A::plan,     A::orbit,
@@ -458,7 +464,10 @@ namespace moppe::garden {
           p.button (29, y, 98, left, l, la);
           p.button (131, y, 98, right, a, ra);
         };
-        pair (0, "Sun hours", A::heat, heat, "Photos", A::photos, photo);
+        if (s.local_plot ())
+          p.button (29, 128, 200, "Sun hours", A::heat, heat);
+        else
+          pair (0, "Sun hours", A::heat, heat, "Photos", A::photos, photo);
         pair (1,
               "Hide trees",
               A::trees,
@@ -473,8 +482,11 @@ namespace moppe::garden {
               "Boundary",
               A::parcel,
               view.boundary);
-        pair (
-          3, "Grid", A::grid, view.grid, "Lift roofs", A::cut, view.cutaway);
+        if (s.local_plot ())
+          p.button (29, 230, 200, "Grid", A::grid, view.grid);
+        else
+          pair (
+            3, "Grid", A::grid, view.grid, "Lift roofs", A::cut, view.cutaway);
         pair (4,
               "Measure",
               A::measure,
@@ -528,7 +540,7 @@ namespace moppe::garden {
     if (water)
       water_panel (p, person, walking);
     if (routes)
-      route_panel (p, view, inspect);
+      route_panel (p, view, inspect, plumbed);
     const float top = h - (walking ? 76 : 106);
     using namespace std::chrono;
     auto date = year_month_day (view.day);
@@ -621,7 +633,11 @@ namespace moppe::garden {
       p.dot (first + date_fraction * span, top + 48, 6.7f, mint);
       p.hit (first, top + 33, span, 45, A::date);
       p.label (noon, top + 27, clock_text (view.hour), 23, sun, true);
-      p.label (noon + 76, top + 26, "Rīga time", 14, sage);
+      p.label (noon + 76,
+               top + 26,
+               s.clock.fixed_offset ? "Local time" : "Rīga time",
+               14,
+               sage);
       p.label (noon + reach,
                top + 26,
                view.visibility.foliage ? "In leaf" : "Bare branches",
@@ -721,7 +737,8 @@ namespace moppe::garden {
       p.label (
         x + 15,
         y + 103,
-        format ("Ground    %.2f m LAS", meters_value (s.level (at) + s.datum)),
+        format (s.local_plot () ? "Ground    %.2f m" : "Ground    %.2f m LAS",
+                meters_value (s.level (at) + s.datum)),
         14,
         sage);
       if (water && bed) {
@@ -1053,11 +1070,19 @@ namespace moppe::garden {
         p.label (x + 174, yy, text, 14.5f);
       };
       row ("J    /    6    /    7", "Plan or garden, follow, change avatar");
-      row ("1   2   3   4   5", "Plan, orbit, eye level, district, scan");
+      if (s.local_plot ())
+        row ("1   2   3", "Plan, orbit, eye level");
+      else
+        row ("1   2   3   4   5", "Plan, orbit, eye level, district, scan");
       row ("Drag  /  scroll", "Pan plan, turn camera, zoom at pointer");
       row ("Right click   /   Z", "Garden actions, walking routes");
-      row ("U   /   F   /   X", "Water panel, use fitting, put hose down");
-      row ("Hold click or V", "Spray water, drag right button to look");
+      if (s.yard.water.installed ()) {
+        row ("U   /   F   /   X", "Water panel, use fitting, put hose down");
+        row ("Hold click or V", "Spray water, drag right button to look");
+      } else {
+        row ("Drag item", "Move a proposal in plan view");
+        row ("Water butt", "Choose a roof and try a rain shower");
+      }
       if (extra)
         row ("F near the digger",
              "Get on or off. Drag sand to scoop and pour.");
@@ -1066,7 +1091,10 @@ namespace moppe::garden {
       row ("Left   /   Right", "15 minutes, Shift for an hour");
       row ("Up   /   Down", "One day, Shift for 30 days");
       row ("Space   H   E", "Animate sun, sun map, export CSV");
-      row ("P   T   L", "Photos, hide trees, change leaf cover");
+      if (s.local_plot ())
+        row ("T   L", "Hide trees, change leaf cover");
+      else
+        row ("P   T   L", "Photos, hide trees, change leaf cover");
       row ("Shift C", "Switch seasonal or full-grown crops");
       row ("M   B   R", "Ground profile, add bed, turn item or camera");
       row ("Q   Y   Backspace", "Undo, redo, remove selection");

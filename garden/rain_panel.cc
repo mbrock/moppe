@@ -51,7 +51,30 @@ namespace moppe::garden::panel {
     dimension (57, "Diameter", barrel.width, A::width);
     dimension (88, "Height", barrel.height, A::height);
     dimension (119, "Tap height", barrel.tap_height (), A::outlet);
-    p.label (l, y + 166, "Container roof", 14, cream, true);
+    if (s.buildings.size () > 1) {
+      auto next = rain.source + 1;
+      std::string title = rain.source < 0 ? "Nearest / " : "";
+      title += c.roof;
+      if (p.bold.measure (title, TextStyle { .size = 15 }) > 160)
+        title = rain.source < 0 ? "Nearest roof"
+                                : "Roof " + std::to_string (rain.source + 1);
+      p.button (l,
+                y + 147,
+                186,
+                title + "  >",
+                A::rain_source,
+                false,
+                next == int (s.buildings.size ()) ? -1 : next,
+                24);
+    } else
+      p.label (l,
+               y + 166,
+               c.roof.empty ()       ? "No roof"
+               : c.roof.size () > 22 ? "Roof"
+                                     : c.roof,
+               14,
+               cream,
+               true);
     p.label (r,
              y + 166,
              format ("%.2f sq m", scalar_value (c.area / u::m2)),
@@ -146,7 +169,9 @@ namespace moppe::garden::panel {
       p.label (r, y + 382, value, 15, mint, true, TextAlign::Right);
     } else
       stat (378, "No raised beds", "–", mint);
-    if (beds.chosen) {
+    if (c.roof.empty ()) {
+      p.label (l, y + 413, "Add a building to model roof runoff.", 14, sage);
+    } else if (beds.chosen) {
       const auto& b = *beds.chosen;
       const auto study = gravity_limit (s, barrel, c, b);
       const auto high = study.head > meters_t {};

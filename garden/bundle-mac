@@ -14,7 +14,9 @@ parser.add_argument("--build", type=Path, default=root / "build")
 args = parser.parse_args()
 project = args.project.resolve()
 binary = args.build / "moppe-garden"
-if not binary.is_file() or not (project / "site" / "survey.txt").is_file():
+if not binary.is_file() or not any(
+    (project / "site" / name).is_file() for name in ("survey.txt", "plot.txt")
+):
     parser.error("build moppe-garden and import the site first")
 if not shutil.which("rsvg-convert"):
     parser.error("rsvg-convert from librsvg is required for the app icon")

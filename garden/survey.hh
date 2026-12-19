@@ -63,14 +63,37 @@ namespace moppe::garden {
   using Triangle = std::array<Vec3, 3>;
   struct ParcelBounds {
     plan_position_t lo, hi;
-    meters_t width () const { return x_of (hi - lo); }
-    meters_t depth () const { return z_of (hi - lo); }
-    plan_position_t centre () const { return lo + (hi - lo) / 2; }
+    meters_t width () const {
+      return x_of (hi - lo);
+    }
+    meters_t depth () const {
+      return z_of (hi - lo);
+    }
+    plan_position_t centre () const {
+      return lo + (hi - lo) / 2;
+    }
+  };
+
+  struct Building {
+    game::SiteFrame frame;
+    meters_t width {}, depth {}, eaves {}, rise {}, bottom {};
+    std::string name;
   };
 
   struct Survey {
     fs::path directory;
     std::string name;
+    // The original MOPPE_GARDEN format is the measured Kalna study.
+    // Local plots have a stable identity independent of their title.
+    std::string plot_id;
+    std::vector<Building> buildings;
+    bool local_plot () const {
+      return !plot_id.empty ();
+    }
+    plan_position_t spawn () const {
+      return local_plot () ? rear : plan_position (1.1f, 13.2f);
+    }
+
     using coordinate_t = mp_units::quantity<si::metre, double>;
     coordinate_t east {}, north {};
     meters_t datum {};
@@ -90,6 +113,7 @@ namespace moppe::garden {
     game::KalnaSite yard;
 
     static Survey load (const fs::path&);
+    void add_solid (Fitting);
     ParcelBounds bounds () const;
     bool contains (plan_position_t) const;
     meters_t level (plan_position_t) const;

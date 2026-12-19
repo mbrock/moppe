@@ -1,4 +1,5 @@
 #include "survey.hh"
+#include "plot.hh"
 
 #include <algorithm>
 #include <bit>
@@ -136,7 +137,24 @@ namespace moppe::garden {
            si::metre;
   }
 
+  void Survey::add_solid (Fitting solid) {
+    fittings.push_back (solid);
+    auto [a, b] = solid.axis;
+    const auto d = b - a;
+    auto offset = plan_displacement (-z_of (d), x_of (d)) *
+                  scalar_value (solid.depth / (2 * length (d)));
+    walls.push_back ({ a + offset, b + offset });
+    walls.push_back ({ a - offset, b - offset });
+    walls.push_back ({ a - offset, a + offset });
+    walls.push_back ({ b - offset, b + offset });
+  }
+
   Survey Survey::load (const fs::path& dir) {
+    if (fs::exists (dir / "plot.txt")) {
+      if (fs::exists (dir / "survey.txt"))
+        throw std::runtime_error ("Choose either plot.txt or survey.txt");
+      return read_plot (dir);
+    }
     Survey s;
     s.directory = dir;
     std::ifstream f (dir / "survey.txt");
@@ -187,16 +205,7 @@ namespace moppe::garden {
               !std::isfinite (depth + low + high) ||
               length (axis.b - axis.a) < .001f * u::m)
             throw std::runtime_error ("Invalid fixed object");
-          s.fittings.push_back (
-            { axis, depth * u::m, low * u::m, high * u::m });
-          auto d = axis.b - axis.a;
-          auto offset = plan_displacement (-z_of (d), x_of (d)) *
-                        scalar_value (depth * u::m / (2 * length (d)));
-          auto [a, b] = axis;
-          s.walls.push_back ({ a + offset, b + offset });
-          s.walls.push_back ({ a - offset, b - offset });
-          s.walls.push_back ({ a - offset, a + offset });
-          s.walls.push_back ({ b - offset, b + offset });
+          s.add_solid ({ axis, depth * u::m, low * u::m, high * u::m });
         } else if (type == "place" && (row >> name))
           s.places.insert (name);
         else
@@ -312,6 +321,19 @@ namespace moppe::garden {
   }
 
   std::vector<Triangle> Survey::roofs () const {
+    if (local_plot ()) {
+      std::vector<Triangle> triangles;
+      const auto mesh = plot_buildings (*this);
+      for (size_t i = 0; i < mesh.indices.size (); i += 3) {
+        Triangle t;
+        for (int j = 0; j < 3; ++j) {
+          const auto& v = mesh.vertices[mesh.indices[i + j]];
+          t[j] = Vec3 (v.px, v.py, v.pz);
+        }
+        triangles.push_back (t);
+      }
+      return triangles;
+    }
     auto path = directory / "roofs.bin";
     Input f (path);
     using Packed = std::array<float, 9>;

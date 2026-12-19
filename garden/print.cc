@@ -153,7 +153,8 @@ namespace moppe::garden {
         book.box (11, 9.2f, 4, 13.7f, copper);
         book.text (19,
                    13.3f,
-                   "DĀRZS     /     " + s.name + "     /     Rīga",
+                   "DĀRZS     /     " + s.name +
+                     (s.local_plot () ? "" : "     /     Rīga"),
                    3.85f,
                    quiet,
                    true);
@@ -168,20 +169,29 @@ namespace moppe::garden {
         book.text (
           286, 22.1f, "Study date   " + iso (date), 3.85f, quiet, false, right);
         book.line ({ 11, 400 }, { 286, 400 }, fog, .43f);
-        book.text (11,
-                   406,
-                   "Survey sources    VZD   /   GEO Rīga   /   LĢIA   /   "
-                   "GeoMop   /   DJI   /   Polycam   /   site notes",
-                   3.5f,
-                   dark);
+        book.text (
+          11,
+          406,
+          s.local_plot ()
+            ? "Local plot    /    User measurements and approximate buildings"
+            : "Survey sources    VZD   /   GEO Rīga   /   LĢIA   /   "
+              "GeoMop   /   DJI   /   Polycam   /   site notes",
+          3.5f,
+          dark);
         book.text (11,
                    411.2f,
                    "Planning aid only. Check positions and buried services "
                    "on site before digging.",
                    3.45f,
                    quiet);
-        book.text (
-          286, 406, "LKS-92 TM    /    LAS-2000.5", 3.45f, dark, true, right);
+        book.text (286,
+                   406,
+                   s.local_plot () ? "Local metres"
+                                   : "LKS-92 TM    /    LAS-2000.5",
+                   3.45f,
+                   dark,
+                   true,
+                   right);
         book.text (286,
                    411.2f,
                    "Print at 100%   ·   No page fitting",
@@ -198,7 +208,14 @@ namespace moppe::garden {
 
       void scale_bar (bool field = false) {
         book.text (214, 35, "GRID NORTH", 3.4f, quiet, true);
-        book.text (214, 43.8f, "A3   1:200      A4   1:300", 4.05f, ink, true);
+        book.text (214,
+                   43.8f,
+                   fmt ("A3   1:%d      A4   1:%d",
+                        plot.denominator,
+                        plot.denominator * 3 / 2),
+                   4.05f,
+                   ink,
+                   true);
         std::array<Point, 4> arrow {
           { { 280, 30 }, { 284, 45 }, { 280, 42.4f }, { 276, 45 } }
         };
@@ -210,11 +227,19 @@ namespace moppe::garden {
                    0,
                    white,
                    true);
+        const int metres = std::max (1, plot.denominator / 200);
+        const auto bar = metres * plot.scale;
         for (int i = 0; i < 10; ++i)
-          book.box (214 + 5 * i, 49.5f, 5, 2.6f, i % 2 ? white : ink, ink, .2f);
+          book.box (
+            214 + bar * i, 49.5f, bar, 2.6f, i % 2 ? white : ink, ink, .2f);
         for (int i : { 0, 2, 5, 10 })
-          book.text (
-            214 + 5 * i, 57, std::to_string (i), 3.1f, ink, true, centre);
+          book.text (214 + bar * i,
+                     57,
+                     std::to_string (i * metres),
+                     3.1f,
+                     ink,
+                     true,
+                     centre);
         book.text (268, 52.3f, "metres", 3.1f, quiet);
         book.text (214,
                    64,
@@ -431,14 +456,17 @@ namespace moppe::garden {
                      centre);
           book.text (223, y + 1.15f, a.name, 3.8f, dark, false, left, 61);
         }
-        book.text (
-          214, 201, "B numbers mark unplanted beds.", 3.55f, green, true);
+        if (!world.beds ().empty ())
+          book.text (
+            214, 201, "B numbers mark unplanted beds.", 3.55f, green, true);
         section (207, "Reading the plan");
-        book.line ({ 214, 224 }, { 224, 224 }, blue, .5f, 1.2f);
-        book.text (227, 225.3f, "Inferred pipe run", 3.65f, dark);
-        book.box (214.6f, 231.7f, 3, 3, blue);
-        book.circle ({ 222, 233.2f }, 1.5f, white, blue, .55f);
-        book.text (227, 234.5f, "Main and taps", 3.65f, dark);
+        if (s.yard.water.installed ()) {
+          book.line ({ 214, 224 }, { 224, 224 }, blue, .5f, 1.2f);
+          book.text (227, 225.3f, "Inferred pipe run", 3.65f, dark);
+          book.box (214.6f, 231.7f, 3, 3, blue);
+          book.circle ({ 222, 233.2f }, 1.5f, white, blue, .55f);
+          book.text (227, 234.5f, "Main and taps", 3.65f, dark);
+        }
         book.circle ({ 219, 243 }, 3.2f, none, green, .35f);
         book.circle ({ 219, 243 }, .85f, ink);
         book.text (227, 244.3f, "Approximate tree crown", 3.65f, dark);
@@ -750,13 +778,16 @@ namespace moppe::garden {
           heading ("Planting schedule");
           book.box (11, 29, 275, 20, ink);
           book.text (17, 41.5f, "Locations and access", 5.25f, white, true);
-          book.text (280,
-                     41,
-                     "Grid coordinates in metres   /   Heights above sea level",
-                     3.75f,
-                     white,
-                     false,
-                     right);
+          book.text (
+            280,
+            41,
+            s.local_plot ()
+              ? "Local east, north and level in metres"
+              : "Grid coordinates in metres   /   Heights above sea level",
+            3.75f,
+            white,
+            false,
+            right);
           const char* headers[] { "Item",  "Size",      "Easting", "Northing",
                                   "Level", "From gate", "To tap",  "Sun" };
           const float x[] { 24, 117, 153, 183, 209, 239, 263, 284 };
@@ -866,14 +897,17 @@ namespace moppe::garden {
                        "east. H is height.");
           instruction (153,
                        20,
-                       "Walking from the street",
+                       "Walking from the gate",
                        "One-way route to a reachable edge. A missing route is "
                        "marked n/a.");
-          instruction (11,
-                       38,
-                       "Water access",
-                       "Straight line to the nearer hose tap. Allow for bends "
-                       "and obstacles.");
+          instruction (
+            11,
+            38,
+            "Water access",
+            !w.installed ()
+              ? "No fixed taps modelled on this property."
+              : "Straight line to the nearer hose tap. Allow for bends "
+                "and obstacles.");
           instruction (
             153,
             38,
@@ -979,7 +1013,9 @@ namespace moppe::garden {
                 "Mean grade",
                 fmt ("%+.1f%%", 100.f * cut.slope.numerical_value_in (one)));
 
-        section (124, "Ground height   /   m LAS");
+        section (124,
+                 s.local_plot () ? "Ground height   /   m"
+                                 : "Ground height   /   m LAS");
         auto low = meters_value (cut.low), high = meters_value (cut.high);
         book.box (214, 139, 72, 41, faint);
         auto y = [&] (float h) {
@@ -1034,7 +1070,9 @@ namespace moppe::garden {
                    true);
         book.text (
           283, 294, fmt ("%.2f m", height (marker)), 4.4f, white, true, right);
-        section (308, "Find the line   /   LKS-92 TM");
+        section (308,
+                 s.local_plot () ? "Find the line   /   local m"
+                                 : "Find the line   /   LKS-92 TM");
         auto location = [&] (std::string prefix, plan_position_t q, float v) {
           const auto east = (s.east + x_of (q)).numerical_value_in (m);
           const auto north = (s.north - z_of (q)).numerical_value_in (m);

@@ -67,7 +67,7 @@ namespace moppe::garden {
     distance = 276.f * u::m;
     switch (next) {
     case Mode::garden:
-      target = plan_position (1.1f, 13.2f);
+      target = site.spawn ();
       distance = 7.4f * u::m;
       heading = -6.f * u::deg;
       pitch = -27.f * u::deg;
@@ -111,6 +111,22 @@ namespace moppe::garden {
       heading = -39.f * u::deg;
       layer = Layer::terrain;
       break;
+    }
+    if (!site.local_plot ())
+      return;
+    if (on_foot ()) {
+      target = site.spawn ();
+      auto aim = site.bounds ().centre () - target;
+      if (length (aim) < .1f * u::m)
+        aim = target - site.gate;
+      heading = degrees_t (
+        std::atan2 (meters_value (x_of (aim)), -meters_value (z_of (aim))) *
+        u::rad);
+    } else if (mode == Mode::orbit || mode == Mode::district) {
+      auto outline = site.bounds ();
+      target = outline.centre ();
+      distance = std::max (outline.width (), outline.depth ()) *
+                 (mode == Mode::orbit ? 1.48f : 2.3f);
     }
   }
 

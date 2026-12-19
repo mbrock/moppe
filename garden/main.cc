@@ -167,7 +167,8 @@ namespace moppe::garden {
         if (base.filename () == "MacOS" &&
             base.parent_path ().filename () == "Contents")
           base = base.parent_path ().parent_path ().parent_path ();
-        if (!ec && fs::is_regular_file (base / "site" / "survey.txt", ec))
+        if (!ec && (fs::is_regular_file (base / "site" / "survey.txt", ec) ||
+                    fs::is_regular_file (base / "site" / "plot.txt", ec)))
           result.directory = base / "site";
       }
       if ((result.focus_height &&
@@ -244,7 +245,7 @@ namespace moppe::garden {
                   << meters_value (site.level (m.at) + site.datum) << " m "
                   << name (block.kind) << " at "
                   << meters_value (block.distance) << " m, " << hours (actual)
-                  << " h (no city "
+                  << " h (no buildings "
                   << hours (day.at (shade, p, no_city, &proposal)) << ", bare "
                   << hours (day.at (shade, p, bare, &proposal)) << ")\n";
       }
@@ -265,6 +266,9 @@ namespace moppe::garden {
       if (o.mode == Mode::scan && m_site.scan_date.empty ())
         throw std::invalid_argument (
           "There is no registered scan in this survey");
+      if (m_site.local_plot () &&
+          (o.layer == Layer::aerial || o.layer == Layer::drone))
+        throw std::invalid_argument ("No photographs for this plot");
       m_view.go (m_site, o.mode);
       m_view.date (o.date);
       m_view.hour = o.hour;
@@ -311,8 +315,7 @@ namespace moppe::garden {
       m_world.index ();
       m_proposals = m_plan.shadows (m_site);
       compare_light ();
-      auto spawn =
-        m_view.on_foot () ? m_view.target : plan_position (1.1f, 13.2f);
+      auto spawn = m_view.on_foot () ? m_view.target : m_site.spawn ();
       m_person.load (spawn, m_view.heading, m_plan);
       if (m_view.on_foot ())
         m_view.target = plan (m_person.feet ());
@@ -1083,6 +1086,9 @@ namespace moppe::garden {
       m_reset = true;
     };
     auto colour = [&] (Layer layer) {
+      if (m_site.local_plot () &&
+          (layer == Layer::aerial || layer == Layer::drone))
+        return;
       if (m_view.mode == Mode::scan ||
           ((layer == Layer::drone || layer == Layer::aerial) &&
            m_view.mode != Mode::plan))
@@ -1403,6 +1409,9 @@ namespace moppe::garden {
       return;
     case A::rain_loss:
       m_view.rain.efficiency = ((100 - arg) * .01f) * proportion[one];
+      return;
+    case A::rain_source:
+      m_view.rain.source = arg;
       return;
     case A::rain_roof:
       m_view.rain.half = arg == 1;

@@ -59,13 +59,14 @@ namespace moppe::garden::panel {
                cream,
                true);
       if (pin)
-        p.label (l,
-                 y + 86,
-                 format ("Ground    %.2f m LAS",
-                         meters_value (s.level (*pin) + s.datum)),
-                 15,
-                 sun,
-                 true);
+        p.label (
+          l,
+          y + 86,
+          format (s.local_plot () ? "Ground    %.2f m" : "Ground    %.2f m LAS",
+                  meters_value (s.level (*pin) + s.datum)),
+          15,
+          sun,
+          true);
       else
         p.label (
           l, y + 86, "Click two points to see the ground profile.", 14, sage);
@@ -105,7 +106,9 @@ namespace moppe::garden::panel {
       TextAlign::Right);
     p.label ((r + l) / 2,
              t - 8,
-             now ? "Drag along" : "LAS-2000.5",
+             now               ? "Drag along"
+             : s.local_plot () ? "Local"
+                               : "LAS-2000.5",
              12,
              sage,
              false,
@@ -146,7 +149,7 @@ namespace moppe::garden::panel {
     p.dot (r, height (study.points.back ().elevation), 3.7f, water_blue);
     p.label (l,
              bottom + 20,
-             format ("%.2f – %.2f m LAS",
+             format (s.local_plot () ? "%.2f – %.2f m" : "%.2f – %.2f m LAS",
                      meters_value (study.low),
                      meters_value (study.high)),
              13.5f,
@@ -173,13 +176,14 @@ namespace moppe::garden::panel {
                15,
                cream,
                true);
-      p.label (r,
-               bottom + 49,
-               format ("%.2f m LAS", meters_value (h0)),
-               15,
-               mint,
-               true,
-               TextAlign::Right);
+      p.label (
+        r,
+        bottom + 49,
+        format (s.local_plot () ? "%.2f m" : "%.2f m LAS", meters_value (h0)),
+        15,
+        mint,
+        true,
+        TextAlign::Right);
       p.button (l, y + 251, 75, "Reverse", A::reverse_section);
       p.button (l + 80, y + 251, 61, "Again", A::measure);
       p.button (l + 146, y + 251, 87, "Walk here", A::walk_section);
