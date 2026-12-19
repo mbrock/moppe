@@ -54,6 +54,7 @@ namespace moppe::garden {
     position_t soil;
     meters_t width, depth;
     degrees_t angle;
+    spatial::Footprint footprint () const;
     bool contains (plan_position_t) const;
     plan_position_t probe (int column, int row) const;
   };

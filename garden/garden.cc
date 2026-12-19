@@ -1,9 +1,11 @@
 #include "garden.hh"
 #include "existing.hh"
 #include "plot.hh"
+#include "yard.hh"
 
 #include <moppe/game/irrigation_audio.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/render/surface_detail.hh>
 
 #include <cmath>
 #include <iostream>
@@ -126,10 +128,13 @@ namespace moppe::garden {
     resize (width, height);
     std::cerr << "Dārzs: loading " << m_site.name
               << (m_site.local_plot () ? " from plot\n" : " from survey\n");
-    m_scene.load (r, m_site, m_world);
+    {
+      const auto* detail =
+        m_site.local_plot () ? nullptr : render::surface_detail (r);
+      auto parts = prepare_site (m_site, m_world, detail);
+      m_scene.load (r, m_site, m_world, parts);
+    }
     m_digger.load (m_site);
-    m_world.surroundings (m_site);
-    m_world.index ();
     m_proposals = m_plan.shadows (m_site);
     compare_light ();
     auto spawn = m_view.on_foot () ? m_view.target : m_site.spawn ();

@@ -127,15 +127,17 @@ namespace moppe::garden {
     }
   }
 
+  spatial::Footprint Bed::footprint () const {
+    return { spatial::PlanFrame::rotated (plan (soil), angle), width, depth };
+  }
+
   plan_position_t Bed::probe (int column, int row) const {
-    auto frame = spatial::PlanFrame::rotated (plan (soil), angle);
-    return frame.world (width * ((column - 1) * .35f),
-                        depth * ((row - 1) * .35f));
+    return footprint ().frame.world (width * ((column - 1) * .35f),
+                                     depth * ((row - 1) * .35f));
   }
 
   bool Bed::contains (plan_position_t p) const {
-    auto frame = spatial::PlanFrame::rotated (plan (soil), angle);
-    return spatial::Footprint { frame, width, depth }.contains (p);
+    return footprint ().contains (p);
   }
 
   void Shade::bed (Bed b) {

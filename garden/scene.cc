@@ -214,7 +214,10 @@ namespace moppe::garden {
     }
   }
 
-  void Scene::load (Renderer& r, Survey& s, Shade& shade) {
+  void Scene::load (Renderer& r,
+                    const Survey& s,
+                    const Shade& shade,
+                    std::span<YardPart> parts) {
     const auto& dir = s.directory;
     auto image = [&] (const std::string& name) {
       m_images.push_back (photograph (r, read_photo (dir / (name + ".rgb"))));
@@ -270,15 +273,15 @@ namespace moppe::garden {
       herbs.runs.front ().texture = detail;
       m_summer = r.create_indexed_mesh (herbs);
     }
-    for (auto& part : yard (s, shade, surface_detail (r))) {
+    for (auto& part : parts) {
       if (part.textured)
         part.mesh.runs.front ().texture = detail;
       if (part.leaf >= 0) {
         m_door[part.leaf] = r.create_indexed_mesh (part.mesh);
         continue;
       }
-      auto& parts = part.roof ? m_roofs : m_parts;
-      parts.push_back (r.create_indexed_mesh (part.mesh));
+      auto& group = part.roof ? m_roofs : m_parts;
+      group.push_back (r.create_indexed_mesh (part.mesh));
     }
     for (const auto& bed : shade.beds ()) {
       DrawList surface;

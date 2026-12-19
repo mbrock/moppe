@@ -10,7 +10,21 @@
 
 namespace moppe::garden {
   namespace {
-    void hammock (render::DrawList& cloth, Survey& s) {
+    struct Observations {
+      Shade& shade;
+      std::vector<Segment>& walls;
+
+      void outline (const spatial::Footprint& box) {
+        auto corners = box.corners ();
+        auto a = corners.back ();
+        for (auto b : corners) {
+          walls.push_back ({ a, b });
+          a = b;
+        }
+      }
+    };
+
+    void hammock (render::DrawList& cloth, Observations* study) {
       using namespace render;
       // The rope anchor posts are in the yard model.
       cloth.state ().cull = false;
@@ -40,13 +54,15 @@ namespace moppe::garden {
         }
       cloth.end ();
       cloth.state ().cull = true;
+      if (!study)
+        return;
       // The rope anchors are well above the soil. Check the whole
       // suspended fabric when walking or placing a new bed.
       for (float side : { -1.f, 1.f }) {
         auto prev = plan_position (plan (point (0, side)));
         for (int j = 1; j <= 12; ++j) {
           auto next = plan_position (plan (point (j / 12.f, side)));
-          s.walls.push_back ({ prev, next });
+          study->walls.push_back ({ prev, next });
           prev = next;
         }
       }
@@ -159,7 +175,7 @@ namespace moppe::garden {
 
     // Fixed sections only. The store doors and barrow have the same
     // dynamic obstacles as the playable site.
-    void wall (Survey& s, const Triangle& points, float height) {
+    void wall (Observations& study, const Triangle& points, float height) {
       std::array<Vec3, 3> cuts;
       int count = 0;
       auto last = points[2];
@@ -171,7 +187,7 @@ namespace moppe::garden {
         last = v;
       }
       if (count == 2 && length2 (cuts[0] - cuts[1]) > .0004f)
-        s.walls.push_back (
+        study.walls.push_back (
           { plan_position (plan (cuts[0])), plan_position (plan (cuts[1])) });
     }
   }
@@ -227,35 +243,17 @@ namespace moppe::garden {
     return k;
   }
 
-  std::vector<YardPart>
-  yard (Survey& site, Shade& shade, const render::Texture* materials) {
-    if (site.local_plot ())
-      return {};
-    std::vector<YardPart> result;
-    site.yard = fittings (site);
+  static YardParts assemble (const Survey& site,
+                             const render::Texture* materials,
+                             Observations* study) {
+    YardParts result;
     auto frames = planters (site);
-    for (const auto& frame : frames) {
-      shade.bed (frame.bed);
-      // Some rims are lower than the normal obstacle probe at 34 cm.
-      // The rectangular footprint must still keep the walker and new
-      // furniture off the planting surface.
-      auto& b = frame.bed;
-      auto a = radians_in (radians_t (b.angle));
-      auto corner = [&] (float x, float z) {
-        return plan (b.soil) +
-               plan_displacement (
-                 x * b.width * std::cos (a) - z * b.depth * std::sin (a),
-                 x * b.width * std::sin (a) + z * b.depth * std::cos (a));
-      };
-      auto last = corner (-.5f, -.5f);
-      for (auto v : { corner (.5f, -.5f),
-                      corner (.5f, .5f),
-                      corner (-.5f, .5f),
-                      corner (-.5f, -.5f) }) {
-        site.walls.push_back ({ last, v });
-        last = v;
+    if (study)
+      for (const auto& frame : frames) {
+        // Low rims miss the normal 34 cm high obstacle probe.
+        study->shade.bed (frame.bed);
+        study->outline (frame.bed.footprint ());
       }
-    }
     const bool terrace = site.places.contains ("terrace");
     const bool playhouse = site.places.contains ("playhouse");
     const bool slabs = site.places.contains ("slabs");
@@ -325,18 +323,19 @@ namespace moppe::garden {
         const auto& v = mesh.vertices[indices[i]];
         return Vec3 (v.px, v.py, v.pz);
       };
-      for (const auto& run : mesh.runs) {
-        if (run.state.blend || run.state.glass)
-          continue;
-        for (auto i = run.first; i + 2 < run.first + run.count; i += 3) {
-          Triangle tri { point (i), point (i + 1), point (i + 2) };
-          shade.triangle (tri, Block::structure, cover);
-          if (!part.passage && !part.roof) {
-            wall (site, tri, pivot[1] + .34f);
-            wall (site, tri, pivot[1] + .87f);
+      if (study)
+        for (const auto& run : mesh.runs) {
+          if (run.state.blend || run.state.glass)
+            continue;
+          for (auto i = run.first; i + 2 < run.first + run.count; i += 3) {
+            Triangle tri { point (i), point (i + 1), point (i + 2) };
+            study->shade.triangle (tri, Block::structure, cover);
+            if (!part.passage && !part.roof) {
+              wall (*study, tri, pivot[1] + .34f);
+              wall (*study, tri, pivot[1] + .87f);
+            }
           }
         }
-      }
       if (part.leaf >= 0)
         for (auto& v : mesh.vertices) {
           v.px -= pivot[0];
@@ -348,7 +347,7 @@ namespace moppe::garden {
 
     // The light study, cursor and renderer share the same mesh.
     render::DrawList dl;
-    hammock (dl, site);
+    hammock (dl, study);
     game::draw_waterworks (dl,
                            site.yard,
                            [&] (auto p) { return site.level (p); },
@@ -356,15 +355,16 @@ namespace moppe::garden {
                            { .workbench = !slabs });
     auto add =
       [&] (render::IndexedMesh mesh, bool roof = false, bool textured = false) {
-        for (std::size_t i = 0; i + 2 < mesh.indices.size (); i += 3) {
-          Triangle tri;
-          for (int j = 0; j < 3; ++j) {
-            const auto& v = mesh.vertices[mesh.indices[i + j]];
-            tri[j] = Vec3 (v.px, v.py, v.pz);
+        if (study)
+          for (std::size_t i = 0; i + 2 < mesh.indices.size (); i += 3) {
+            Triangle tri;
+            for (int j = 0; j < 3; ++j) {
+              const auto& v = mesh.vertices[mesh.indices[i + j]];
+              tri[j] = Vec3 (v.px, v.py, v.pz);
+            }
+            study->shade.triangle (
+              tri, Block::structure, roof ? Cover::roof : Cover::fixed);
           }
-          shade.triangle (
-            tri, Block::structure, roof ? Cover::roof : Cover::fixed);
-        }
         result.push_back ({ std::move (mesh), roof, -1, textured });
       };
     add (render::index_mesh (dl));
@@ -397,6 +397,8 @@ namespace moppe::garden {
       load ("places-cloth.mesh", false, true);
       load ("places-roof-cloth.mesh", true, true);
     }
+    if (!study)
+      return result;
     const auto& w = site.yard.water;
     auto solid = [&] (const game::RigaFrame& base, int w, int d) {
       auto corner = [&] (int x, int z) {
@@ -406,7 +408,7 @@ namespace moppe::garden {
       auto prev = corner (-w, -d);
       for (auto v :
            { corner (w, -d), corner (w, d), corner (-w, d), corner (-w, -d) }) {
-        site.walls.push_back ({ prev, v });
+        study->walls.push_back ({ prev, v });
         prev = v;
       }
     };
@@ -415,5 +417,27 @@ namespace moppe::garden {
     solid (w.taps ()[0].base, 85, 85);
     solid (w.taps ()[2].base, 116, 116);
     return result;
+  }
+
+  YardParts yard_meshes (const Survey& site) {
+    if (site.local_plot ())
+      return {};
+    return assemble (site, nullptr, nullptr);
+  }
+
+  YardParts yard (Survey& site, Shade& shade, const render::Texture* detail) {
+    if (site.local_plot ())
+      return {};
+    site.yard = fittings (site);
+    Observations study { shade, site.walls };
+    return assemble (site, detail, &study);
+  }
+
+  YardParts
+  prepare_site (Survey& site, Shade& shade, const render::Texture* detail) {
+    shade.surroundings (site);
+    auto parts = yard (site, shade, detail);
+    shade.index ();
+    return parts;
   }
 }

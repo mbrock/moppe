@@ -290,6 +290,28 @@ namespace moppe::garden {
       MOPPE_CHECK (s.yard.water.installed ());
     }
 
+    MOPPE_TEST (garden_print_geometry_needs_no_new_collision_or_shade_data) {
+      auto site = fixture ();
+      Shade world;
+      const auto prepared = yard (site, world, nullptr);
+      MOPPE_CHECK (!prepared.empty () && world.beds ().size () == 4);
+      MOPPE_CHECK (!site.walls.empty () && site.yard.water.installed ());
+      const auto recovered = yard_meshes (site);
+      MOPPE_CHECK (prepared.size () == recovered.size ());
+      for (std::size_t i = 0; i < recovered.size (); ++i) {
+        const auto& a = prepared[i];
+        const auto& b = recovered[i];
+        MOPPE_CHECK (a.roof == b.roof && a.leaf == b.leaf);
+        MOPPE_CHECK (a.mesh.indices == b.mesh.indices);
+        MOPPE_CHECK (a.mesh.vertices.size () == b.mesh.vertices.size ());
+        for (std::size_t j = 0; j < a.mesh.vertices.size (); ++j) {
+          const auto& x = a.mesh.vertices[j];
+          const auto& y = b.mesh.vertices[j];
+          MOPPE_CHECK (x.px == y.px && x.py == y.py && x.pz == y.pz);
+        }
+      }
+    }
+
     MOPPE_TEST (garden_hammock_blocks_the_walk_and_the_sky) {
       auto s = fixture ();
       Shade world;

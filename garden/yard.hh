@@ -15,8 +15,15 @@ namespace moppe::garden {
   std::array<mov::SolidBox, 4> bed_solids (const Survey&);
   std::optional<Bed> surveyed_bed (const Survey&, plan_position_t);
 
-  // Only sites opting into the corresponding measured set use these
-  // models. The historical scan is a separate, mutually exclusive layer.
-  std::vector<YardPart>
-  yard (Survey&, Shade&, const render::Texture* materials);
+  using YardParts = std::vector<YardPart>;
+
+  // Build once before either host begins its work. Both see the same
+  // obstacles, measured beds, water equipment and indexed light study.
+  // Mesh storage is transient: upload it, print it, or let it go.
+  YardParts prepare_site (Survey&, Shade&, const render::Texture* = nullptr);
+
+  // The measured set is optional. Its rendering geometry alone can be
+  // recovered after upload without changing walls or building a second BVH.
+  YardParts yard_meshes (const Survey&);
+  YardParts yard (Survey&, Shade&, const render::Texture*);
 }

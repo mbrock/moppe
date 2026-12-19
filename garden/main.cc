@@ -196,9 +196,7 @@ namespace moppe::garden {
 
     void audit (Survey& site, const Options& o) {
       Shade shade;
-      shade.surroundings (site);
-      yard (site, shade, nullptr);
-      shade.index ();
+      auto parts = prepare_site (site, shade);
       auto plan = Plan::read (site, o.plan);
       View v;
       v.date (site, o.date);
@@ -214,10 +212,12 @@ namespace moppe::garden {
                                  o.paper,
                                  printing_fonts (),
                                  o.inspect,
-                                 o.ruler);
+                                 o.ruler,
+                                 parts);
         std::cout << out.a3 << '\n' << out.a4 << '\n';
         return;
       }
+      parts.clear ();
       auto proposal = plan.shadows (site);
       const SunDay day (site, v.day);
       auto sky = sky_at (site, v.day, o.hour);

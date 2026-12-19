@@ -9,12 +9,14 @@
 #include <moppe/game/building_materials.hh>
 
 namespace moppe::garden {
+  struct YardPart;
   class Digger;
   class Gardener;
 
   class Scene {
   public:
-    void load (render::Renderer&, Survey&, Shade&);
+    void
+    load (render::Renderer&, const Survey&, const Shade&, std::span<YardPart>);
     void heat (render::Renderer&, const Survey&, const SunMap&);
     void clear_heat () {
       m_hours = {};

@@ -4,6 +4,7 @@
 #include "plan.hh"
 
 namespace moppe::garden {
+  struct YardPart;
   struct PrintFiles {
     fs::path a3, a4;
   };
@@ -19,5 +20,6 @@ namespace moppe::garden {
                            const fs::path& directory,
                            const fs::path& fonts,
                            std::optional<plan_position_t> pin = {},
-                           std::optional<Transect> ruler = {});
+                           std::optional<Transect> ruler = {},
+                           std::span<const YardPart> = {});
 }

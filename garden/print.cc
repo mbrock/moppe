@@ -1121,8 +1121,9 @@ namespace moppe::garden {
           214, 391, "Check small changes in level on site.", 3.68f, quiet);
       }
 
-      void compose (std::optional<Transect> ruler) {
-        plot.project (book, s);
+      void compose (std::optional<Transect> ruler,
+                    std::span<const YardPart> parts) {
+        plot.project (book, s, parts);
         site_page ();
         sun_page ();
         schedule ();
@@ -1141,7 +1142,8 @@ namespace moppe::garden {
                            const fs::path& directory,
                            const fs::path& fonts,
                            std::optional<plan_position_t> pin,
-                           std::optional<Transect> ruler) {
+                           std::optional<Transect> ruler,
+                           std::span<const YardPart> parts) {
     if (title.empty () || title.find_first_of ("/\\\n\r") != std::string::npos)
       throw std::invalid_argument ("Invalid layout name for printing");
     pdf::Book book (fonts);
@@ -1151,7 +1153,7 @@ namespace moppe::garden {
       pin = ruler->marker ();
     }
     Drawing drawing (site, world, plan, title, date, visible, book, pin);
-    drawing.compose (ruler);
+    drawing.compose (ruler, parts);
     fs::create_directories (directory);
     const auto stem = title + " - " + iso (date);
     PrintFiles files;

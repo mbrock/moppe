@@ -128,7 +128,9 @@ namespace moppe::garden::sheets {
     };
   }
 
-  void Plot::project (pdf::Book& pdf, const Survey& s) const {
+  void Plot::project (pdf::Book& pdf,
+                      const Survey& s,
+                      std::span<const YardPart> parts) const {
     Projection mask (*this);
     if (s.local_plot ()) {
       if (s.has_structures ()) {
@@ -142,15 +144,14 @@ namespace moppe::garden::sheets {
       for (const auto& t : s.fixed_surfaces ())
         mask.triangle (
           mask.pixel (t[0]), mask.pixel (t[1]), mask.pixel (t[2]), 1);
-    // Rebuild the static parts, including the hand-built fittings. The
-    // display buffers have already gone to the GPU. Use a private copy
-    // because yard() also adds collision segments and shade triangles.
-    Survey copy;
-    copy.ground = s.ground;
-    copy.directory = s.directory;
-    copy.places = s.places;
-    Shade scratch;
-    for (const auto& part : yard (copy, scratch, nullptr))
+    // A CLI export can borrow the parts just used for the sun study.
+    // After GPU upload recover only the geometry required for this page.
+    YardParts rebuilt;
+    if (parts.empty ()) {
+      rebuilt = yard_meshes (s);
+      parts = rebuilt;
+    }
+    for (const auto& part : parts)
       if (part.leaf < 0)
         mask.mesh (part.mesh);
     mask.edges ();
