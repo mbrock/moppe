@@ -2,18 +2,16 @@
 
 #include <moppe/gfx/tga.hh>
 #include <moppe/platform/platform.hh>
+#include <moppe/render/shared_texture.hh>
 
-#include <algorithm>
-#include <memory>
 #include <stdexcept>
-#include <vector>
 
 namespace moppe::game {
   namespace {
-    struct TileUpload {
+    struct TileKey {
       std::string name;
       TileFilter filter;
-      std::weak_ptr<render::Texture> texture;
+      bool operator== (const TileKey&) const = default;
     };
 
     render::TexturePtr decode (render::Renderer& renderer,
@@ -44,22 +42,8 @@ namespace moppe::game {
   render::TexturePtr load_tiled_tga (render::Renderer& renderer,
                                      const std::string& relative,
                                      TileFilter filter) {
-    // Bridge planks, buildings, stations and garden sessions can all
-    // borrow a tile. The last user still determines the GPU lifetime.
-    static constexpr int key = 0;
-    auto& tiles = renderer.cached_resource<std::vector<TileUpload>> (
-      &key, [] (auto&) { return std::vector<TileUpload> {}; });
-    auto it = std::ranges::find_if (tiles, [&] (const TileUpload& tile) {
-      return tile.name == relative && tile.filter == filter;
+    return render::shared_texture (renderer, TileKey { relative, filter }, [&] {
+      return decode (renderer, relative, filter);
     });
-    if (it != tiles.end ())
-      if (auto existing = it->texture.lock ())
-        return existing;
-    auto value = decode (renderer, relative, filter);
-    if (it != tiles.end ())
-      it->texture = value;
-    else if (value)
-      tiles.push_back ({ relative, filter, value });
-    return value;
   }
 }
