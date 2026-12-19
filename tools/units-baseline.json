@@ -43,7 +43,7 @@
     },
     "Game logic": {
       "share": 98.5,
-      "files": 236,
+      "files": 237,
       "typed": 8570,
       "raw_float": 50,
       "raw_vector": 77,
@@ -123,8 +123,8 @@
     },
     "Terrain & world generation": {
       "share": 94.0,
-      "files": 75,
-      "typed": 2919,
+      "files": 77,
+      "typed": 2920,
       "raw_float": 141,
       "raw_vector": 45,
       "escapes": 840

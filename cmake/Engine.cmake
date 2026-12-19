@@ -301,12 +301,14 @@ set(MOPPE_APPLICATION_SOURCES
   moppe/game/game_step.cc
   moppe/game/game_yard.cc
   moppe/game/game_world.cc
+  moppe/game/loading/arrival.cc
+  moppe/game/loading/staging.cc
   moppe/game/heads_up.cc
   moppe/game/world_survey_hud.cc
   moppe/game/opening_director.cc
-  moppe/game/point_hud.cc
-  moppe/game/point_play.cc
-  moppe/game/point_staging.cc
+  moppe/game/point/point_hud.cc
+  moppe/game/point/point_play.cc
+  moppe/game/point/point_staging.cc
   moppe/game/studio_control.cc
   moppe/game/walk_scripts.cc
   moppe/game/seed_memory.cc
@@ -367,11 +369,12 @@ if(MOPPE_PROFILE_ALLOCATIONS)
     COMPILE_DEFINITIONS MOPPE_PROFILE_ALLOCATIONS)
 endif()
 set_source_files_properties(moppe/game/interaction.cc moppe/game/letters.cc
-  moppe/game/game.cc moppe/game/game_step.cc moppe/game/point_play.cc
+  moppe/game/game.cc moppe/game/game_step.cc moppe/game/point/point_play.cc
   moppe/game/trip_planner.cc moppe/game/companionship.cc
   moppe/game/walker.cc moppe/game/play_director.cc moppe/game/cruise_camera.cc
   moppe/game/adventure_camera.cc moppe/game/world_loading.cc
   moppe/game/notebook.cc moppe/game/world_survey.cc moppe/game/game_world.cc
+  moppe/game/loading/arrival.cc moppe/game/loading/staging.cc
   PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 
 # The renderer and the small atelier drive the same frame game. No world

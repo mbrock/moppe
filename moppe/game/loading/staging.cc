@@ -1,0 +1,374 @@
+// Stage scripted walks and captures before the first frame of play.
+#include <moppe/environment.hh>
+#include <moppe/game/game.hh>
+
+#include <filesystem>
+#include <iostream>
+#include <string_view>
+
+namespace moppe {
+  namespace game {
+    namespace {
+      // How far apart two places stand on the map, as std::hypot measures.
+      meters_t plan_distance (const position_t& from, const position_t& to) {
+        const plan_displacement_t apart = plan (from) - plan (to);
+        return hypot (x_of (apart), z_of (apart));
+      }
+    }
+
+    void MoppeGame::stage_arrival (render::Renderer& r,
+                                   const char* walk_name,
+                                   bool show_opening) {
+      const std::string_view demo_name = m_demo.options ().name;
+      m_heads_up.skating_lake = world_ground ().skating_lake ();
+      m_heads_up.ski_run =
+        world_ground ().ski_run (session ().snowmobile ().position ());
+      if (walk_name && std::string_view (walk_name) == "ski") {
+        if (const auto& run = m_heads_up.ski_run) {
+          session ().walker ().spawn (run->start, run->downhill);
+          session ().start_on_foot ();
+          session ().settle_camera (surface ());
+          std::cerr << "moppe: ski run at " << meters_value (x_of (run->start))
+                    << ' ' << meters_value (y_of (run->start)) << ' '
+                    << meters_value (z_of (run->start)) << std::endl;
+        } else {
+          std::cerr << "moppe: no ski run in this world" << std::endl;
+        }
+      }
+      if (walk_name && std::string_view (walk_name) == "ice") {
+        if (auto lake = m_heads_up.skating_lake) {
+          session ().walker ().spawn (*lake, unit_direction (Vec3 (0, 0, 1)));
+          session ().start_on_foot ();
+          session ().settle_camera (surface ());
+          std::cerr << "moppe: ice skating lake at "
+                    << meters_value (x_of (*lake)) << ' '
+                    << meters_value (y_of (*lake)) << ' '
+                    << meters_value (z_of (*lake)) << std::endl;
+        } else {
+          std::cerr << "moppe: no ice skating lake in this world" << std::endl;
+        }
+      }
+      auto stage = script_stage ();
+      stage.spawn = script_origin ();
+      m_walk.stage (stage);
+      if (const char* walk = environment ("MOPPE_WALK");
+          walk && std::string_view (walk) == "sauna")
+        visit_sauna (!environment ("MOPPE_WALK_START_ONLY"));
+      if (walk_name && std::string_view (walk_name) == "fukusima")
+        visit_riga (WheelAction::fukusima);
+      if (walk_name && std::string_view (walk_name) == "kalna")
+        visit_riga (WheelAction::kalna);
+      if (demo_name == "train" && m_places.rail.buses ()) {
+        visit_station (m_places.rail);
+        logic ().m_bus_lead =
+          m_places.rail.round_trip () / double (m_places.rail.buses ()) -
+          5.0 * si::second;
+      }
+      if (demo_name == "ferry")
+        visit_station (m_places.lift.ferry ());
+      if (demo_name == "farewell" && !m_places.lift.ferry ().empty ()) {
+        visit_station (m_places.lift.ferry ());
+        logic ().m_bus_lead =
+          m_places.lift.passage () - bus_time (logic ()) - 14.5 * si::second;
+      }
+      if (demo_name == "lift_bridge" && m_places.lift.active ()) {
+        logic ().m_bus_lead =
+          m_places.lift.passage () - bus_time (logic ()) - 16.0 * si::second;
+      }
+      if (demo_name == "moon" || demo_name == "moon_walk" ||
+          demo_name == "moon_pogo" || demo_name == "lunar_approach") {
+        const std::string_view d (demo_name);
+        travel_to_moon (d != "lunar_approach");
+        if (d == "moon") {
+          logic ().m_equip.nasa_shuttle.bay_doors_open = true;
+          logic ().m_equip.nasa_shuttle.bay_doors = 1.0f * proportion[one];
+          logic ().m_look_yaw = -0.22f * u::rad;
+          logic ().m_look_pitch = -0.02f * inclination[u::rad];
+          session ().settle_camera (m_lunar_realm.surface ());
+        } else if (d == "moon_walk" || d == "moon_pogo") {
+          logic ().m_equip.nasa_shuttle.bay_doors_open = true;
+          logic ().m_equip.nasa_shuttle.bay_doors = 1.0f * proportion[one];
+          const plan_position_t stand =
+            plan (m_lunar_realm.landing_pad ()) +
+            plan_displacement (8.2f * u::m, 5.4f * u::m);
+          const position_t feet =
+            at_height (stand, m_lunar_realm.elevation_at (stand));
+          const direction_t face =
+            unit_direction (normalized (Vec3 (-0.30f, 0.0f, 0.954f)));
+          session ().walker ().spawn (feet, face);
+          session ().set_mode (Doing::on_foot ());
+          if (d == "moon_pogo") {
+            mount_pogo (session ());
+            session ().pogo ().set_pump (true);
+            session ().pogo ().set_drive (0.55f * control_signal[one]);
+            for (int i = 0; i < 48; ++i)
+              session ().pogo ().update ((1.0f / 60.0f) * u::s,
+                                         m_lunar_realm.surface (),
+                                         &m_lunar_realm.trunks (),
+                                         LunarRealm::lunar_gravity_scale);
+          }
+          logic ().m_cam_mode = CAM_CHASE;
+          logic ().m_look_pitch = -0.04f * inclination[u::rad];
+          session ().settle_camera (m_lunar_realm.surface ());
+        }
+      } else if (demo_name == "shuttle_chute" ||
+                 demo_name == "shuttle_drag_chute") {
+        const bool runway = demo_name == "shuttle_drag_chute";
+        mov::Helicopter& shuttle = session ().nasa_shuttle ();
+        NasaShuttleEquip& eq = logic ().m_equip.nasa_shuttle;
+        session ().set_mode (Doing::driving (Machine::nasa_shuttle));
+        eq.lights_on = true;
+        eq.gear_down = 1.0f * proportion[one];
+        eq.chute_deployed = true;
+        eq.chute_open = 1.0f * proportion[one];
+        eq.chute_trail = (runway ? 1.0f : 0.0f) * proportion[one];
+        shuttle.set_parachute (1.0f * proportion[one]);
+        if (runway && m_places.base.runway.valid) {
+          const RunwayPlan& rw = m_places.base.runway;
+          const position_t on_rw =
+            rw.start + quantity_cast<isq::position_vector> (
+                         along (rw.forward, 55.0f * u::m));
+          shuttle.place (on_rw, rw.forward);
+          shuttle.place_in_flight (
+            at_height (plan (on_rw), y_of (shuttle.position ()) + 0.12f * u::m),
+            rw.forward,
+            velocity (direction_value (rw.forward) * 42.0f));
+          eq.speedbrake = 1.0f * proportion[one];
+          logic ().m_look_yaw = -0.62f * u::rad;
+          logic ().m_look_pitch = -0.04f * inclination[u::rad];
+        } else {
+          const plan_position_t drop = plan (m_spawn_position);
+          const meters_t g = terrain::surface_elevation_value (
+                               world_ground ().elevation (drop)) *
+                             u::m;
+          const direction_t fwd = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+          shuttle.place_in_flight (at_height (drop, g + 145.0f * u::m),
+                                   fwd,
+                                   velocity (Vec3 (0.0f, -4.6f, 11.0f)));
+          logic ().m_look_yaw = -0.45f * u::rad;
+          logic ().m_look_pitch = -0.06f * inclination[u::rad];
+        }
+        logic ().m_cam_mode = CAM_CHASE;
+        session ().settle_camera (surface ());
+      } else if ((demo_name == "programming_house" ||
+                  demo_name == "programming_house_inside") &&
+                 m_places.base.vehicle_garage.valid) {
+        const VehicleGaragePlan& vg = m_places.base.vehicle_garage;
+        const bool inside = demo_name == "programming_house_inside";
+        const direction_t fwd =
+          unit_direction (normalized (Vec3 (direction_value (vg.forward)[0],
+                                            0.0f,
+                                            direction_value (vg.forward)[2])));
+        const direction_t left = unit_direction (
+          Vec3 (direction_value (fwd)[2], 0.0f, -direction_value (fwd)[0]));
+        const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
+        const auto local_pt = [&] (meters_t lx, meters_t ly, meters_t lz) {
+          return vg.at + quantity_cast<isq::position_vector> (
+                           along (left, lx) + along (up, ly) + along (fwd, lz));
+        };
+        const auto local_dir = [&] (scale_factor_t dx, scale_factor_t dz) {
+          return unit_direction (
+            normalized (direction_value (left) * dx.numerical_value_in (one) +
+                        direction_value (fwd) * dz.numerical_value_in (one)));
+        };
+        if (inside) {
+          session ().walker ().spawn (
+            local_pt (8.1f * u::m, programming_house_floor_y, 2.35f * u::m),
+            local_dir (-0.87f * scale_factor[one], -0.49f * scale_factor[one]));
+          session ().set_mode (Doing::on_foot ());
+          logic ().m_cam_mode = CAM_CHASE;
+          logic ().m_look_pitch = -0.08f * inclination[u::rad];
+        } else {
+          const position_t yard =
+            local_pt (2.4f * u::m, vg.floor_height, 26.5f * u::m);
+          const meters_t gy = terrain::surface_elevation_value (
+                                world_ground ().elevation (plan (yard))) *
+                              u::m;
+          session ().walker ().spawn (at_height (plan (yard), gy),
+                                      local_dir (-0.09f * scale_factor[one],
+                                                 -0.996f * scale_factor[one]));
+          session ().set_mode (Doing::on_foot ());
+          logic ().m_cam_mode = CAM_CHASE;
+          logic ().m_look_pitch = 0.22f * inclination[u::rad];
+        }
+        session ().settle_camera (surface ());
+      }
+      if (m_point.reel)
+        stage_point_reel ();
+      else if (m_point.cruise)
+        stage_cruise ();
+      else if (point_view () && !show_opening) {
+        session ().orbit = session ().subject_heading ();
+        session ().settle_camera (surface ());
+      }
+      // If a demo or walk staged the subject far from spawn (e.g. airfield or
+      // LC-39A), prime & upload the fine terrain tiles around the subject so
+      // its graded earthwork pad renders at full 4x precision from frame 1.
+      if (m_fine_terrain && plan_distance (session ().subject_position (),
+                                           m_spawn_position) > 80.0f * u::m) {
+        m_fine_terrain->prime_around (plan (session ().subject_position ()), 1);
+        upload_fine_terrain (r, true);
+      }
+      // MOPPE_MAP=whole|near: the map unfolded from the start, for a
+      // capture of it.
+      if (const char* map = moppe::environment ("MOPPE_MAP"))
+        m_heads_up.map.show (std::string_view (map) == "near"
+                               ? MapSheet::View::Near
+                               : MapSheet::View::Whole);
+      // MOPPE_DEMO=phone or MOPPE_PHONE=open|chat|games|toast: stage the
+      // in-game smartphone for inspection captures.
+      const char* phone_env = moppe::environment ("MOPPE_PHONE");
+      const bool phone_demo = demo_name == "phone";
+      if (phone_demo || phone_env) {
+        const std::string_view mode =
+          phone_env ? std::string_view (phone_env) : std::string_view ("chat");
+        const PhoneContext ctx = phone_context ();
+        if (mode == "toast") {
+          m_phone.receive_peer_message (
+            "Freja",
+            DisplayColor (0.20f, 0.76f, 0.48f),
+            "Hey! I see the NASA Space Shuttle on LC-39A -- ready to launch?",
+            ctx.clock);
+          m_phone.tick (0.5f * u::s, ctx);
+        } else {
+          m_phone.set_open (true, ctx);
+          logic ().m_holding_phone = true;
+          if (mode == "games")
+            m_phone.handle_key (platform::Key::Tab, true, ctx);
+          if (mode == "chat") {
+            m_phone.send_message ("Hey Freja! Ready for an adventure?", ctx);
+            m_phone.tick (2.0f * u::s, ctx);
+            m_phone.share_location (ctx);
+            m_phone.tick (2.0f * u::s, ctx);
+          }
+        }
+      }
+      // MOPPE_TERMINAL=radar|ops|shell|snake|games|track: stage the Programming
+      // House computer & radar console for inspection captures.
+      if (const char* term_env = moppe::environment ("MOPPE_TERMINAL")) {
+        const std::string_view mode (term_env);
+        const TerminalContext ctx = terminal_context ();
+        if (mode == "track") {
+          for (const RadarContact& c : ctx.contacts) {
+            if (c.category == RadarCategory::vehicles) {
+              apply_terminal_action (m_terminal.lock_contact_by_id (c.id, ctx));
+              break;
+            }
+          }
+          m_terminal.tick (0.45f * u::s, ctx);
+        } else {
+          ProgrammingTerminal::Tab tab = ProgrammingTerminal::Tab::radar;
+          if (mode == "ops" || mode == "control")
+            tab = ProgrammingTerminal::Tab::ops;
+          else if (mode == "shell")
+            tab = ProgrammingTerminal::Tab::shell;
+          else if (mode == "games")
+            tab = ProgrammingTerminal::Tab::games;
+          else if (mode == "snake")
+            tab = ProgrammingTerminal::Tab::snake;
+          m_terminal.open_view (tab, ctx);
+          if (tab == ProgrammingTerminal::Tab::radar &&
+              !ctx.contacts.empty ()) {
+            apply_terminal_action (
+              m_terminal.lock_contact_by_id (ctx.contacts.front ().id, ctx));
+            m_terminal.tick (0.65f * u::s, ctx);
+          } else if (tab == ProgrammingTerminal::Tab::shell) {
+            apply_terminal_action (
+              m_terminal.execute_shell_command ("status", ctx));
+            apply_terminal_action (
+              m_terminal.execute_shell_command ("scan", ctx));
+          }
+        }
+      }
+    }
+
+    void MoppeGame::start_opening (const char* opening_choice,
+                                   bool show_opening) {
+      // A screenshot plays a shot list it names (MOPPE_OPENING=file),
+      // so that a still can be taken from any pose the grammar writes.
+      const char* list = opening_choice;
+      std::error_code opening_ec;
+      const bool posed = list &&
+                         std::filesystem::is_regular_file (list, opening_ec) &&
+                         !opening_ec && m_capture.taking_still ();
+      const bool automated = (m_capture.taking_still () && !posed) ||
+                             !m_demo.options ().name.empty () ||
+                             moppe::environment ("MOPPE_WALK");
+      const char* customizer_env = moppe::environment ("MOPPE_CUSTOMIZER");
+      const bool forced_customizer =
+        customizer_env && std::string_view (customizer_env) != "0" &&
+        std::string_view (customizer_env) != "off" &&
+        std::string_view (customizer_env) != "none";
+
+      auto& customization = logic ().m_customization;
+      if (moppe::environment ("MOPPE_CUSTOMIZER_DEMO")) {
+        // A second hiker and a red metallic pickup for captures, including
+        // companion sessions where we want to tell the two players apart.
+        customization.avatar.physique = Physique::Broad;
+        customization.avatar.hairstyle = HairStyle::Swept;
+        customization.avatar.facial_hair = FacialHair::Moustache;
+        customization.avatar.neckerchief = Neckerchief::Honey;
+        customization.avatar.eyewear = Eyewear::Shades;
+        customization.avatar.skin = 2;
+        customization.avatar.hair = 2;
+        customization.avatar.cap = 2;
+        customization.avatar.jacket = 7;
+        customization.avatar.trousers = 1;
+        customization.avatar.pack = 3;
+        customization.vehicle.starting_vehicle = Machine::pickup;
+        VehiclePaint& vp = customization.vehicle.active ();
+        vp.paint = 2; // Racing Red
+        vp.finish = PaintFinish::Metallic;
+        vp.rims = RimStyle::RallyGold;
+        vp.touch ();
+        m_company.prefer (customization.avatar.nearest_outfit ());
+      }
+
+      // Pinned wardrobe for a take, independent of the outfit palette.
+      if (const char* cloak = moppe::environment ("MOPPE_CLOAK")) {
+        const std::string_view dye = cloak;
+        if (dye == "pine")
+          customization.avatar.cloak = Cloak::Pine;
+        else if (dye == "rust")
+          customization.avatar.cloak = Cloak::Rust;
+        else if (dye == "saffron")
+          customization.avatar.cloak = Cloak::Saffron;
+        else if (dye == "off")
+          customization.avatar.cloak = Cloak::None;
+      }
+      if (const char* hair = moppe::environment ("MOPPE_HAIR")) {
+        if (std::string_view (hair) == "long")
+          customization.avatar.hairstyle = HairStyle::Long;
+        else if (std::string_view (hair) == "yule")
+          customization.avatar.hairstyle = HairStyle::Yule;
+      }
+      if (const char* who = moppe::environment ("MOPPE_AVATAR")) {
+        if (std::string_view (who) == "gardener")
+          customization.avatar.gardener = true;
+        else if (std::string_view (who) == "hiker")
+          customization.avatar.gardener = false;
+      }
+
+      const char* cutscene_env = moppe::environment ("MOPPE_CUTSCENE");
+      const bool forced_cutscene =
+        cutscene_env && (std::string_view (cutscene_env) == "fire" ||
+                         std::string_view (cutscene_env) == "rescue" ||
+                         std::string_view (cutscene_env) == "1");
+      if (cutscene_env && std::string_view (cutscene_env) == "airmail") {
+        start_air_mail ();
+      } else if (forced_cutscene) {
+        start_rescue_cutscene ();
+      } else if (forced_customizer) {
+        const CustomizerScreen::Tab initial_tab =
+          (customizer_env && std::string_view (customizer_env) == "vehicle")
+            ? CustomizerScreen::Tab::Vehicle
+            : CustomizerScreen::Tab::Avatar;
+        open_customizer (true, initial_tab);
+      } else if (show_opening &&
+                 (posed || (!automated && !m_skip_cinematic_requested))) {
+        m_opening.start (session (), surface (), m_sky);
+        m_live_input.clear ();
+      }
+    }
+  }
+}

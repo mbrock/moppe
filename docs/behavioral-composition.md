@@ -65,7 +65,7 @@ code that was written before it and does not know it exists.
 
 ## Riding by pointer is seven sentences in one struct
 
-[Point play](../moppe/game/point_play.cc) is the click and click-drag
+[Point play](../moppe/game/point/point_play.cc) is the click and click-drag
 control: tap a place and the machine goes there, tap again to hurry,
 hold and drag to lead it on a tether. Its comments already state the
 rules in plain words:
@@ -791,7 +791,7 @@ the way.
 
 `nxt/src/nxtrt/game.hpp` was read whole for the selection rules, and
 every non-default priority in Moppe and Flight was listed by search.
-`point_play.cc`, `PointPlay` in `game.hh`, and the sauna's logic files
+`point_play.cc`, `PointPlay` in `point/point_play.hh`, and the sauna's logic files
 were read from host call to effect; the counts above come from searches
 at `cd589066`. The Wisp claims come from its guide and from a search of
 `nxt/src/wisp` and the demos for any game binding. The prior art was

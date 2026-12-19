@@ -163,6 +163,7 @@ AREAS = (
         "moppe/terrain/*", "moppe/map/*", "moppe/spatial/*",
         "moppe/game/terrain*", "moppe/game/world*",
         "moppe/game/game_world.cc", "moppe/game/generated_world*",
+        "moppe/game/loading/*",
         "moppe/game/land*", "moppe/game/seed_memory*")),
     ("Platform game interface", (
         "moppe/platform/platform.hh", "moppe/platform/input.*",

@@ -61,7 +61,7 @@ without waiting for macOS memory pressure:
   trail-use hydrology bundles, earthwork deltas, unused surface-history
   columns, and five generation-only readings columns; fresh generation drops
   the same fields immediately after saving the cache.
-* **Activation ordering** (`moppe/game/game_world.cc`): `finish_loading`
+* **Activation ordering** (`moppe/game/loading/arrival.cc`): `finish_loading`
   finishes boulders, mushrooms, map painting, and terrain upload before
   releasing build fields into compact play grids (`enter_play_fields()`),
   moves `ForestPlan` via `take_forest_plan()`, appends place colliders with

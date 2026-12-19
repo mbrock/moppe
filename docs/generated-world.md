@@ -100,7 +100,7 @@ world, `MoppeGame`:
 4. destroys the retired session, releasing its borrows; then
 5. destroys the retired world.
 
-[Arrival](../moppe/game/game_world.cc) presents a stage at each handoff
+[Arrival](../moppe/game/loading/arrival.cc) presents a stage at each handoff
 through an NXT coroutine. The host swaps worlds after acknowledging the
 first caption and before resuming the coroutine. Retiring a walker, trip
 or letter can run its own NXT deck, which cannot happen inside another
