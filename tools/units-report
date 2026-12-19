@@ -120,7 +120,7 @@ AREAS = (
     ("Renderer & render glue", (
         "moppe/render/*", "moppe/game/*_render.*", "moppe/game/frame_view*",
         "moppe/game/surface_presentation*", "moppe/game/water_presentation*",
-        "moppe/game/sprites*", "moppe/game/blob_shadow*",
+        "moppe/game/sprites*", "moppe/game/sprite_geometry.hh", "moppe/game/blob_shadow*",
         "moppe/game/model_mesh*", "moppe/game/graphics_settings*",
         "moppe/game/frame_capture*", "moppe/game/video*",
         "moppe/game/game_render.cc", "moppe/game/game_draw.cc")),

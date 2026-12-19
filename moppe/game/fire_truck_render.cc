@@ -3,6 +3,7 @@
 #include <moppe/game/car_render.hh>
 #include <moppe/game/fire_truck_model.hh>
 #include <moppe/game/model_mesh.hh>
+#include <moppe/game/sprite_geometry.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/gfx/mat4.hh>
 
@@ -34,42 +35,7 @@ namespace moppe::game {
                Mat4::rotation (-pitch, Vec3 (1.0f, 0.0f, 0.0f));
       }
 
-      void emit_halo (render::DrawList& dl,
-                      const position_t& camera,
-                      const position_t& center,
-                      meters_t radius,
-                      DisplayColor color,
-                      proportion_t alpha) {
-        const displacement_t to_cam =
-          quantity_cast<isq::displacement> (camera - center);
-        const meters_t dist = to_cam.magnitude ();
-        if (dist < 0.01f * u::m || alpha <= 0.004f * proportion[one])
-          return;
-        const direction_t view = direction_of (to_cam);
-        const direction_t world_up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
-        const direction_t raw_right = unit_direction (
-          cross (direction_value (world_up), direction_value (view)));
-        const direction_t right =
-          length2 (direction_value (raw_right)) < 1e-5f
-            ? unit_direction (Vec3 (1.0f, 0.0f, 0.0f))
-            : unit_direction (normalized (direction_value (raw_right)));
-        const direction_t up = unit_direction (
-          cross (direction_value (view), direction_value (right)));
-        const displacement_t r_vec = along (right, radius);
-        const displacement_t u_vec = along (up, radius);
-        const auto shift = [] (const position_t& p, const displacement_t& d) {
-          return position_value (p + quantity_cast<isq::position_vector> (d));
-        };
-        dl.color (color, alpha);
-        dl.uv (0.0f, 0.0f);
-        dl.vertex (shift (center, -r_vec - u_vec));
-        dl.uv (1.0f, 0.0f);
-        dl.vertex (shift (center, r_vec - u_vec));
-        dl.uv (1.0f, 1.0f);
-        dl.vertex (shift (center, r_vec + u_vec));
-        dl.uv (0.0f, 1.0f);
-        dl.vertex (shift (center, -r_vec + u_vec));
-      }
+      using mesh_primitives::emit_halo;
     }
   }
 

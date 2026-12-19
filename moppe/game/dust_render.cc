@@ -1,6 +1,7 @@
 #include <moppe/game/effects_render.hh>
 
 #include <moppe/game/dust.hh>
+#include <moppe/game/sprite_geometry.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/game/world.hh>
 #include <moppe/gfx/signal.hh>
@@ -90,14 +91,7 @@ namespace moppe::game {
                     (e.style.additive ? 1.f
                      : e.style.flake  ? .88f
                                       : .56f));
-        dl.uv (0, 0);
-        dl.vertex (centre - as_move (x + y));
-        dl.uv (1, 0);
-        dl.vertex (centre + as_move (x - y));
-        dl.uv (1, 1);
-        dl.vertex (centre + as_move (x + y));
-        dl.uv (0, 1);
-        dl.vertex (centre + as_move (y - x));
+        mesh_primitives::emit_sprite (dl, centre, x, y);
       }
     }
 

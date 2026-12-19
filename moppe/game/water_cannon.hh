@@ -6,7 +6,6 @@
 #include <moppe/game/wildfire.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/gfx/math.hh>
-#include <moppe/render/renderer.hh>
 
 #include <cstdint>
 #include <vector>
@@ -72,14 +71,6 @@ namespace moppe::game {
                const FireTruckEquip& equip,
                const WorldGround& ground,
                WildfireSystem& wildfire);
-
-    // Draws the coherent high-pressure core stream ribbon, aerated spray
-    // envelope, and glistening impact droplets & mist.
-    void draw (render::Renderer& renderer,
-               const position_t& camera,
-               proportion_t daylight,
-               seconds_t time,
-               std::uint64_t motion_id = 0) const;
 
     const std::vector<WaterPacket>& packets () const noexcept {
       return m_packets;

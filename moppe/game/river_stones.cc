@@ -579,12 +579,12 @@ namespace moppe::game {
         // where they would be dry the walker steps on the ground itself.
         terrain::ElevationChange wettest = -1.0f * u::m;
         // In pitches across the stream, either side of the stone.
-        for (float reach = -0.5f; reach <= 0.5f; reach += 0.25f)
-          wettest = std::max (
-            wettest,
-            ground.depth (
-              at + plan_displacement (plan_value (section.normal ()) * reach *
-                                      meters_value (stepping_pitch))));
+        for (int step = -2; step <= 2; ++step) {
+          const meters_t reach = (.25f * step) * stepping_pitch;
+          const auto offset = plan_displacement (
+            plan_value (section.normal ()) * meters_value (reach));
+          wettest = std::max (wettest, ground.depth (at + offset));
+        }
         if (!(wettest > 0.02f * u::m))
           continue;
         const terrain::SurfaceElevation level =

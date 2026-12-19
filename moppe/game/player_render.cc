@@ -17,6 +17,7 @@
 #include <moppe/game/sprites.hh>
 #include <moppe/game/vehicle_render.hh>
 #include <moppe/game/walker_render.hh>
+#include <moppe/game/water_spray_render.hh>
 #include <moppe/game/wildfire.hh>
 #include <moppe/mov/ground_contact.hh>
 
@@ -486,18 +487,18 @@ namespace moppe::game {
       }
     }
     if (player.water_cannon) {
-      player.water_cannon->draw (r,
-                                 frame.camera.position,
-                                 frame.lighting.daylight,
-                                 frame.environment.time,
-                                 motion (Effect::cannon));
+      draw_water_spray (r,
+                        frame,
+                        player.water_cannon->packets (),
+                        player.water_cannon->splashes (),
+                        motion (Effect::cannon));
     }
     if (player.heli_bucket) {
-      player.heli_bucket->draw_water (r,
-                                      frame.camera.position,
-                                      frame.lighting.daylight,
-                                      frame.environment.time,
-                                      motion (Effect::bucket));
+      draw_water_spray (r,
+                        frame,
+                        player.heli_bucket->drops (),
+                        player.heli_bucket->splashes (),
+                        motion (Effect::bucket));
     }
     if (player.hearth_laid && player.fire_burn > .01f * proportion[one]) {
       draw_vapour (r,

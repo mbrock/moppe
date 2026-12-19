@@ -103,14 +103,6 @@ namespace moppe::game {
                      BlobShadow* blob,
                      const map::SurfaceGeometry* surface) const;
 
-    // Draws falling aerial water-bomb curtains, foaming rain veil, scoop
-    // splashes, and billowing fire steam clouds.
-    void draw_water (render::Renderer& renderer,
-                     const position_t& camera,
-                     proportion_t daylight,
-                     seconds_t time,
-                     std::uint64_t motion_id = 0) const;
-
     bool active () const noexcept {
       return m_active;
     }

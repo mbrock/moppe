@@ -1,13 +1,80 @@
+#include <moppe/game/frame_view.hh>
+#include <moppe/game/heli_bucket.hh>
 #include <moppe/game/random.hh>
+#include <moppe/game/water_cannon.hh>
 #include <moppe/game/water_spray.hh>
+#include <moppe/game/water_spray_render.hh>
 
+#include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
 #include <array>
+#include <cmath>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace moppe::game {
+  MOPPE_TEST (water_ribbons_join_only_surviving_samples_in_the_same_column) {
+    struct Display : test::RecordingRenderer {
+      std::size_t ribbons = 0, halos = 0;
+      int calls = 0;
+
+      render::TexturePtr create_texture (const render::TextureDesc&,
+                                         const void*) override {
+        return std::make_shared<render::Texture> ();
+      }
+      void draw_list (const render::DrawList& dl, std::uint64_t id) override {
+        ++calls;
+        MOPPE_CHECK (id == 81 && dl.runs ().size () == 1);
+        const auto& run = dl.runs ().front ();
+        MOPPE_CHECK (run.texture && run.state.blend && !run.state.additive);
+        MOPPE_CHECK (run.state.depth_test && !run.state.depth_write);
+        const auto& vs = dl.vertices ();
+        for (const auto& v : vs) {
+          MOPPE_CHECK (std::isfinite (v.px) && std::isfinite (v.py) &&
+                       std::isfinite (v.pz));
+          if (v.v == .5f) {
+            // End-on, an arbitrary camera-facing axis can collapse the
+            // stream. Both sides must still have non-zero width.
+            MOPPE_CHECK (v.px != 0.f || v.pz != 0.f);
+            ++ribbons;
+          } else {
+            ++halos;
+          }
+        }
+      }
+    } display;
+    FrameView frame {};
+    frame.camera.position = position (Vec3 (0, 20, 0));
+    frame.lighting.daylight = 1.f * proportion[one];
+    const auto down = position (Vec3 (0, 4, 0));
+    const auto up = position (Vec3 (0, 5, 0));
+    const BucketWaterDrop drops[] = {
+      { .position = down, .column = 0, .seq = 1 },
+      { .position = down, .column = 2, .seq = 1 },
+      { .position = down, .column = 3, .seq = 1 },
+      { .position = down, .column = 4, .seq = 1 },
+      { .position = up, .column = 0, .seq = 2 },
+      { .position = up, .column = 1, .seq = 2 },
+      { .position = up, .drop_id = 1, .column = 2, .seq = 2 },
+      { .position = up, .column = 3, .seq = 3 },
+      { .position = down, .column = 4, .seq = 2 }
+    };
+    draw_water_spray (display, frame, drops, {}, 81);
+    MOPPE_CHECK (display.calls == 1);
+    // Only column zero joins. Six vertices per quad, two layers.
+    MOPPE_CHECK (display.ribbons == 12 && display.halos == 5 * 6);
+    const WaterPacket packets[] = {
+      { .position = up, .seq = 9 },
+      { .position = down, .seq = 10 },
+      { .position = up, .stream_id = 1, .seq = 11 }
+    };
+    draw_water_spray (display, frame, packets, {}, 81);
+    MOPPE_CHECK (display.calls == 2);
+    MOPPE_CHECK (display.ribbons == 24 && display.halos == 5 * 6);
+  }
+
   MOPPE_TEST (the_spray_clock_preserves_packet_order_and_fractional_time) {
     for (bool bucket : { false, true }) {
       const auto interval = (bucket ? .016f : .0075f) * u::s;

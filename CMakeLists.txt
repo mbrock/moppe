@@ -762,6 +762,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/star_render.cc
   moppe/game/dust_render.cc
   moppe/game/ice_render.cc
+  moppe/game/water_spray_render.cc
 )
 if(APPLE)
   list(APPEND MOPPE_SCENE_SOURCES moppe/game/companion_relay_apple.mm)
