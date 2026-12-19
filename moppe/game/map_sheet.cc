@@ -940,9 +940,11 @@ namespace moppe::game {
                           points_t width,
                           points_t height,
                           const position_t& reference,
-                          float wheel_delta) {
-    if (wheel_delta != 0.f && std::isfinite (wheel_delta))
-      reposition (x, y, {}, {}, width, height, reference, wheel_delta);
+                          platform::wheel_travel_t wheel_delta) {
+    const auto factor =
+      platform::wheel_zoom (wheel_delta, .82f * scale_factor[one]);
+    if (factor != 1.f * scale_factor[one])
+      reposition (x, y, {}, {}, width, height, reference, factor);
   }
 
   void MapSheet::drag_at (points_t x,
@@ -952,7 +954,8 @@ namespace moppe::game {
                           points_t width,
                           points_t height,
                           const position_t& reference) {
-    reposition (x, y, dx, dy, width, height, reference, 0.f);
+    reposition (
+      x, y, dx, dy, width, height, reference, 1.f * scale_factor[one]);
   }
 
   void MapSheet::reposition (points_t x,
@@ -962,7 +965,7 @@ namespace moppe::game {
                              points_t width,
                              points_t height,
                              const position_t& reference,
-                             float wheel_delta) {
+                             scale_factor_t factor) {
     if (!open () || !std::isfinite (points_value (x - dx)) ||
         !std::isfinite (points_value (y - dy)))
       return;
@@ -977,14 +980,14 @@ namespace moppe::game {
                           : std::nullopt;
     const std::optional<SheetLayout> lay = compute_layout (
       m_view, m_sheet.period, middle, m_custom_span, custom_c, width, height);
-    if (!lay || (wheel_delta == 0.f && !lay->near))
+    if (!lay || (factor == 1.f * scale_factor[one] && !lay->near))
       return;
     const auto sx = std::clamp (x, lay->map_x, lay->map_x + lay->side);
     const auto sy = std::clamp (y, lay->map_y, lay->map_y + lay->side);
     const auto anchor = lay->camera (m_relief).pick (sx - dx, sy - dy);
-    const float factor = std::pow (.82f, std::clamp (wheel_delta, -6.f, 6.f));
-    m_custom_span = std::clamp (
-      lay->span * factor, std::min (period_x, 165.f * u::m), period_x);
+    m_custom_span = std::clamp (lay->span * factor.numerical_value_in (one),
+                                std::min (period_x, 165.f * u::m),
+                                period_x);
     if (m_custom_span >= .985f * period_x) {
       show (View::Whole);
       return;

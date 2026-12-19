@@ -97,16 +97,19 @@ namespace moppe::game {
     m_center = pin;
   }
 
-  void Navigator::scroll (points_t x, points_t y, float ticks) {
-    if (!m_expanded || !m_visible || !std::isfinite (ticks) ||
-        !m_glass.contains (x, y) || ticks == 0.f)
+  void
+  Navigator::scroll (points_t x, points_t y, platform::wheel_travel_t ticks) {
+    if (!m_expanded || !m_visible || !m_glass.contains (x, y))
+      return;
+    const auto factor = platform::wheel_zoom (ticks, .84f * scale_factor[one]);
+    if (factor == 1.f * scale_factor[one])
       return;
     const auto limit = x_of (m_view.period);
-    const auto factor = std::pow (.84f, std::clamp (ticks, -6.f, 6.f));
     // Several wheel ticks can arrive before the next painted frame.
     const auto start = m_grab ? m_span : m_view.span_x;
-    m_span = std::clamp (
-      start * factor, std::min (limit, navigation::smallest_span), limit);
+    m_span = std::clamp (start * factor.numerical_value_in (one),
+                         std::min (limit, navigation::smallest_span),
+                         limit);
     m_grab = Grab { m_view.pick (x, y), x, y };
     m_center = m_view.center;
   }

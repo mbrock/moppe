@@ -47,15 +47,15 @@
       "typed": 8922,
       "raw_float": 62,
       "raw_vector": 112,
-      "escapes": 4174
+      "escapes": 4172
     },
     "HUD & map": {
-      "share": 91.9,
+      "share": 92.2,
       "files": 20,
-      "typed": 2014,
-      "raw_float": 169,
+      "typed": 2022,
+      "raw_float": 162,
       "raw_vector": 8,
-      "escapes": 642
+      "escapes": 644
     },
     "NHAL renderer": {
       "share": 67.0,
@@ -66,12 +66,12 @@
       "escapes": 286
     },
     "Other game code": {
-      "share": null,
-      "files": 8,
-      "typed": 0,
+      "share": 100.0,
+      "files": 10,
+      "typed": 4,
       "raw_float": 0,
       "raw_vector": 0,
-      "escapes": 0
+      "escapes": 3
     },
     "Places & camp": {
       "share": 98.5,
@@ -124,10 +124,10 @@
     "Tests": {
       "share": 67.7,
       "files": 155,
-      "typed": 2472,
+      "typed": 2475,
       "raw_float": 921,
       "raw_vector": 261,
-      "escapes": 2445
+      "escapes": 2446
     },
     "Vehicles & on-foot body": {
       "share": 91.5,

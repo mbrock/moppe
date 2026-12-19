@@ -21,6 +21,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 
 using namespace moppe;
 
@@ -806,7 +807,7 @@ MOPPE_TEST (map_sheet_zoom_in_out_and_drag_keep_an_off_centre_hill) {
     MOPPE_CHECK (picked.has_value () && length (*pin - *picked) < .1f * u::m);
   };
   for (const auto delta : { 4.f, 4.f, 4.f, 3.f, -3.f, -4.f, -4.f, -4.f }) {
-    sheet.zoom_at (x, y, w, h, ref, delta);
+    sheet.zoom_at (x, y, w, h, ref, delta * wheel_travel[one]);
     check_anchor ();
     if (delta == 3.f) {
       const auto dx = -74.f * u::pt, dy = 118.f * u::pt;
@@ -976,7 +977,8 @@ MOPPE_TEST (map_navigator_frames_the_camp_path_until_the_walker_zooms) {
   const auto b = nav.view ().project (path->place);
   MOPPE_CHECK (b.x > a.x + 45.f * u::pt && b.x < a.x + 130.f * u::pt);
   const auto fit = nav.view ().span_x;
-  nav.scroll (nav.view ().screen_cx, nav.view ().screen_cy, -3.f);
+  nav.scroll (
+    nav.view ().screen_cx, nav.view ().screen_cy, -3.f * wheel_travel[one]);
   for (int i = 0; i < 16; ++i)
     MOPPE_CHECK (nav.frame (frame, lap));
   MOPPE_CHECK (nav.view ().span_x > fit * 1.2f);
@@ -1002,8 +1004,8 @@ MOPPE_TEST (map_navigator_off_centre_zoom_turns_and_tilts_under_the_pointer) {
   const auto span = nav.view ().span_x;
   for (const int step : { -1, 1 }) {
     // One gesture can include several events before drawing.
-    nav.scroll (x, y, 4.f * step);
-    nav.scroll (x, y, 4.f * step);
+    nav.scroll (x, y, 4.f * step * wheel_travel[one]);
+    nav.scroll (x, y, 4.f * step * wheel_travel[one]);
     MOPPE_CHECK (nav.frame (frame, lap));
     MOPPE_CHECK ((nav.view ().focus > meters_t {}) == (step > 0));
     const auto point = nav.view ().project (at);
@@ -1107,7 +1109,7 @@ MOPPE_TEST (map_sheet_zoom_pan_and_waypoint_controls) {
   (void)c0;
 
   // Zooming in around screen centre reduces the active region span.
-  sheet.zoom_at (w * 0.5f, h * 0.5f, w, h, ref, 3.0f);
+  sheet.zoom_at (w * 0.5f, h * 0.5f, w, h, ref, 3.0f * wheel_travel[one]);
   const auto [c1, span1] =
     sheet.active_region (plan_position (5000.0f * u::m, 5000.0f * u::m));
   MOPPE_CHECK (span1 < 10000.0f * u::m);
@@ -1586,4 +1588,18 @@ MOPPE_TEST (a_marked_walk_and_ride_cross_the_map_seam_without_a_chord) {
   sheet.set_route (way);
   sheet.clear_waypoint ();
   MOPPE_CHECK (!sheet.route () && !sheet.waypoint ());
+}
+
+MOPPE_TEST (wheel_zoom_composes_trackpad_ticks_and_limits_spikes) {
+  constexpr auto tick = 1.f * wheel_travel[one];
+  auto zoom = [] (platform::wheel_travel_t ticks) {
+    return platform::wheel_zoom (ticks, .84f * scale_factor[one])
+      .numerical_value_in (one);
+  };
+  MOPPE_CHECK_NEAR (
+    zoom (.75f * tick) * zoom (.25f * tick), zoom (tick), 1e-6f);
+  MOPPE_CHECK_NEAR (zoom (-4 * tick) * zoom (4 * tick), 1.f, 1e-6f);
+  MOPPE_CHECK (zoom (100 * tick) == zoom (6 * tick));
+  MOPPE_CHECK (zoom (-100 * tick) == zoom (-6 * tick));
+  MOPPE_CHECK (zoom (std::numeric_limits<float>::quiet_NaN () * tick) == 1.f);
 }

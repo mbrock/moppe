@@ -195,9 +195,9 @@ namespace moppe::garden {
         std::clamp (orbit_height + change, meters_t {}, max_height);
   }
 
-  void View::zoom (float delta) {
+  void View::zoom (scale_factor_t factor) {
     if (mode != Mode::walk) {
-      distance = std::clamp (distance * std::exp (-.132f * delta),
+      distance = std::clamp (distance * factor.numerical_value_in (one),
                              (mode == Mode::plan     ? 4.5f
                               : mode == Mode::garden ? 2.5f
                               : mode == Mode::orbit  ? .48f

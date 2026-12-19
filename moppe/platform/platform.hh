@@ -2,6 +2,7 @@
 #define MOPPE_PLATFORM_HH
 
 #include <moppe/platform/audio.hh>
+#include <moppe/platform/wheel.hh>
 #include <moppe/render/renderer.hh>
 
 #include <memory>
@@ -14,9 +15,6 @@ namespace moppe {
     // Pointer coordinates, a drag, and the safe insets are lengths on the
     // screen in display points (y down): points_t, the HUD's own unit
     // (moppe/gfx/math.hh).
-    using wheel_travel_t =
-      mp_units::quantity<wheel_travel[mp_units::one], float>;
-
     // The host's monotonic clock: seconds since some moment before the
     // game started, never the wall's time of day.
     inline constexpr struct host_clock_epoch final

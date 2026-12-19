@@ -667,9 +667,12 @@ namespace moppe::garden {
       return;
     if (m_digger.mounted ())
       return m_digger.scroll (d);
-    float delta = std::clamp (d.numerical_value_in (one), -6.f, 6.f);
+    const auto factor =
+      platform::wheel_zoom (d, std::exp (-.132f) * scale_factor[one]);
+    if (factor == 1.f * scale_factor[one])
+      return;
     auto old = camera ();
-    m_view.zoom (delta);
+    m_view.zoom (factor);
     if (m_view.mode == Mode::plan) {
       auto current = camera ();
       auto a = m_site.pick (old.eye, old.ray (m_x, m_y));

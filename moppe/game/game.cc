@@ -290,17 +290,17 @@ namespace moppe {
       if (m_ready && m_heads_up.map.expanded () && m_heads_up.on_chart (x, y) &&
           !dialog_open ()) {
         const auto safe = platform::safe_insets ();
-        m_heads_up.navigator.scroll (
-          x - safe.left, y - safe.top, delta.numerical_value_in (one));
+        m_heads_up.navigator.scroll (x - safe.left, y - safe.top, delta);
         return;
       }
       if (m_ready && pointing ()) {
-        const auto ticks =
-          std::clamp (delta.numerical_value_in (one), -8.f, 8.f);
+        const auto factor = platform::wheel_zoom (
+          delta, std::exp (-.13f) * scale_factor[one], 8.f * wheel_travel[one]);
         m_point.idle = {};
-        m_point.zoom = std::clamp (m_point.zoom * std::exp (-.13f * ticks),
-                                   .66f * scale_factor[one],
-                                   max_orbit_zoom);
+        m_point.zoom =
+          std::clamp (m_point.zoom * factor.numerical_value_in (one),
+                      .66f * scale_factor[one],
+                      max_orbit_zoom);
         return;
       }
       if (m_ready && m_heads_up.map.open () && m_renderer) {
@@ -317,7 +317,7 @@ namespace moppe {
                                 width,
                                 height,
                                 session ().subject_position (),
-                                delta.numerical_value_in (one));
+                                delta);
         return;
       }
       if (m_ready && m_terminal.open ()) {

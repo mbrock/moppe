@@ -6,6 +6,7 @@
 #include <moppe/game/place_kind.hh>
 #include <moppe/game/relief_map.hh>
 #include <moppe/gfx/math.hh>
+#include <moppe/platform/wheel.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/text.hh>
 #include <moppe/render/texture_mips.hh>
@@ -163,7 +164,7 @@ namespace moppe::game {
                   points_t width,
                   points_t height,
                   const position_t& reference,
-                  float wheel_delta);
+                  platform::wheel_travel_t wheel_delta);
 
     // The map tilts at close range. Follow the point actually grabbed.
     void drag_at (points_t x,
@@ -351,7 +352,7 @@ namespace moppe::game {
                      points_t width,
                      points_t height,
                      const position_t& reference,
-                     float wheel_delta);
+                     scale_factor_t factor);
     void align_grab ();
     std::optional<Grab> m_grab;
     View m_view = View::Closed;

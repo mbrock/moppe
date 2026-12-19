@@ -92,7 +92,7 @@ namespace moppe::game {
     void hide ();
     void follow ();
     void locate (plan_position_t pin);
-    void scroll (points_t x, points_t y, float ticks);
+    void scroll (points_t x, points_t y, platform::wheel_travel_t ticks);
     void drag (points_t x, points_t y, points_t dx, points_t dy);
 
     // Every control is hit against what was actually painted.
