@@ -3,12 +3,13 @@ import numpy as np
 
 from cover import read_grid
 from .geometry import Yard
-from . import terrace, slabs, playhouse
+from . import terrace, slabs, playhouse, kitchen
 
 STUDIES = {
     'terrace': terrace,
     'playhouse': playhouse,
     'slabs': slabs,
+    'kitchen': kitchen,
 }
 
 

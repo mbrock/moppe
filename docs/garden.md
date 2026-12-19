@@ -798,6 +798,8 @@ changing the game or overwriting a saved planting scheme.
   stands in front of the tank. The fitted furniture retains the live
   workbench tap, hose and regulator. In the 2023 scan view the original
   boards, extra blocks and older furnishings are still visible.
+- `kitchen` replaces the west wall workbench with timber runners, masonry
+  piers and a tiled counter. The existing tap remains usable.
 
 Press **2** for Orbit and use the right mouse button to pan over to
 the house. Scroll to move closer. Hold Shift while dragging up with

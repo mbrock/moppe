@@ -307,6 +307,7 @@ namespace moppe::garden {
     const bool terrace = site.places.contains ("terrace");
     const bool playhouse = site.places.contains ("playhouse");
     const bool slabs = site.places.contains ("slabs");
+    const bool kitchen = site.places.contains ("kitchen");
     for (const auto& part : parts) {
       if (terrace && (part.model == k_tunnel || part.model == k_tunnel_roof))
         continue;
@@ -314,6 +315,8 @@ namespace moppe::garden {
                         part.model == k_slide))
         continue;
       if (slabs && part.model == k_platforms)
+        continue;
+      if (kitchen && part.model == k_workbench)
         continue;
       const auto pivot = part.origin;
       const auto cover = part.leaf >= 0                   ? Cover::store

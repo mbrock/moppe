@@ -326,7 +326,8 @@ namespace moppe::game {
         }
         solid (toilet, -594, 0, 62, 1200, 2270);
         solid (toilet, -263, 0, 456, 476, 540);
-        solid (s.workbench, 0, 0, 740, 2910, 815);
+        if (!survey.kitchen)
+          solid (s.workbench, 0, 0, 740, 2910, 815);
         if (s.water.installed ()) {
           if (!survey.platforms) {
             solid (s.water.table, 0, 0, 2090, 1250, 862);

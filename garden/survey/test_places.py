@@ -106,7 +106,7 @@ class Bake(unittest.TestCase):
                 np.array([65, 81], '<u4').tofile(f)
                 np.array([-32, -40, 1], '<f4').tofile(f)
                 np.zeros((81, 65), '<f4').tofile(f)
-            s.config['places'] = ['terrace', 'playhouse', 'slabs']
+            s.config['places'] = ['terrace', 'playhouse', 'slabs', 'kitchen']
             places(s)
             for place in s.config['places']:
                 self.assertIn(f'place {place}', (out/'places.txt').read_text())

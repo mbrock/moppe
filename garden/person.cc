@@ -77,7 +77,8 @@ namespace moppe::garden {
                                 m_site.level (p));
                             } },
                         bed_solids (m_site),
-                        { .platforms = m_site.places.contains ("slabs") });
+                        { .platforms = m_site.places.contains ("slabs"),
+                          .kitchen = m_site.places.contains ("kitchen") });
         m_spray_obstacles.append_boxes (fittings.boxes);
       }
       std::vector<SolidBox> objects;

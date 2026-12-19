@@ -22,6 +22,7 @@ namespace moppe::game {
   // a complete assembly. The procedural world uses the stock set.
   struct SurveySolids {
     bool platforms = false;
+    bool kitchen = false;
   };
 
   struct RigaWalkways {
