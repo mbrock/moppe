@@ -1180,6 +1180,12 @@ build, test, and change the code; read this when working on a feature.
   These follow the helicopter even when it
   carries a load. The boat keeps its own wider orbit described below.
   Use `MOPPE_RIDE_CAMERA=helm` for the first-person view on any machine.
+  `tools/record` starts `ride`, `wheelie`, `glide`, `jeep`, `tractor`, `caddy`,
+  `mountain_bike` and `long_john` on a clear run of generated road
+  (`MOPPE_DEMO_ROAD=auto`). The search shares the walking recorder's checks
+  for tread width, slope, bridges and bends. It tries a 192 m run, then
+  shorter ones, keeping each vehicle's usual stunts. A world with no such
+  road keeps its original start. Use `MOPPE_DEMO_ROAD=off` to film there.
   To compare machines on the same road, try
   `MOPPE_DEMO_ROAD=580 MOPPE_RIDE_CAMERA=orbit tools/record /tmp/drive.mp4 jeep`.
   It starts the driver 580 metres along the bus loop and holds the

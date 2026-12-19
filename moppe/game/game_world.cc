@@ -341,13 +341,13 @@ namespace moppe {
       m_spawn_position = world_ground ().trail_spawn ();
       session ().bike ().reset (position_value (m_spawn_position));
       session ().bike ().set_heading (direction_value (heading));
-      const char* demo = moppe::environment ("MOPPE_DEMO");
-      if (demo && std::string_view (demo) == "forest")
+      const std::string_view demo = m_demo.options ().name;
+      if (demo == "forest")
         move_spawn_to_forest ();
       // It is a walking game first: the rider stands beside the parked
       // bike. The demo autopilot still starts riding, unless a scripted
       // walk (MOPPE_WALK) asks for the feet.
-      if (!demo || moppe::environment ("MOPPE_WALK")) {
+      if (demo.empty () || moppe::environment ("MOPPE_WALK")) {
         session ().start_on_foot ();
         // Scripted walks can watch from behind or in front of the figure.
         if (const char* view = moppe::environment ("MOPPE_WALK_CAMERA")) {
@@ -372,16 +372,17 @@ namespace moppe {
       }
       // MOPPE_DEMO=jeep, tractor, caddy, mountain_bike, or long_john: the
       // autopilot drives that instead.
-      if (demo && logic ().m_doing == Doing::driving (Machine::bike)) {
-        if (std::string_view (demo) == "jeep")
+      if (!demo.empty () &&
+          logic ().m_doing == Doing::driving (Machine::bike)) {
+        if (demo == "jeep")
           session ().set_mode (Doing::driving (Machine::jeep));
-        else if (std::string_view (demo) == "tractor")
+        else if (demo == "tractor")
           session ().set_mode (Doing::driving (Machine::tractor));
-        else if (std::string_view (demo) == "caddy")
+        else if (demo == "caddy")
           session ().set_mode (Doing::driving (Machine::caddy));
-        else if (std::string_view (demo) == "mountain_bike")
+        else if (demo == "mountain_bike")
           session ().set_mode (Doing::driving (Machine::mountain_bike));
-        else if (std::string_view (demo) == "long_john")
+        else if (demo == "long_john")
           session ().set_mode (Doing::driving (Machine::long_john));
       }
     }
@@ -922,18 +923,17 @@ namespace moppe {
                                     "Finding a place to moor the boat");
       // MOPPE_DEMO=boat: the autopilot takes the boat out instead, and
       // MOPPE_WALK=boat-fish takes it out to fish.
-      const char* demo_name = moppe::environment ("MOPPE_DEMO");
+      const std::string_view demo_name = m_demo.options ().name;
       const char* walk_name = moppe::environment ("MOPPE_WALK");
       const bool boat_demo =
-        (demo_name && std::string_view (demo_name) == "boat") ||
+        demo_name == "boat" ||
         (walk_name && std::string_view (walk_name) == "boat-fish");
       {
         MOPPE_PROFILE_ZONE ("startup.park_boat");
         m_parking.park_boat (parking_lot (), boat_demo);
       }
       // MOPPE_DEMO=jet_ski: the autopilot rides the jet ski out instead.
-      const bool jet_ski_demo =
-        demo_name && std::string_view (demo_name) == "jet_ski";
+      const bool jet_ski_demo = demo_name == "jet_ski";
       {
         MOPPE_PROFILE_ZONE ("startup.park_jet_ski");
         m_parking.park_jet_ski (parking_lot (), jet_ski_demo);
@@ -945,7 +945,7 @@ namespace moppe {
       {
         session ().bike ().set_trunks (&m_trunk_field);
         const plan_position_t anchor = plan (m_spawn_position);
-        const auto arrive = !walk_name && !demo_name && !show_opening;
+        const auto arrive = !walk_name && demo_name.empty () && !show_opening;
         const plan_position_t bp =
           arrive ? trailhead_bike_spot (
                      world_ground (),
@@ -956,7 +956,7 @@ namespace moppe {
         const meters_t gy (world_ground ().elevation (bp).delta_from_zero ());
         m_spawn_position = at_height (bp, gy + WorldGround::bike_spawn_height);
         session ().bike ().reset (position_value (m_spawn_position));
-        if (!demo_name || walk_name) {
+        if (demo_name.empty () || walk_name) {
           // The first step_out chose the spot beside the bike. A bike
           // freshly reset above the trail still counts as airborne, so
           // discard its bail-out hop before showing the player.
@@ -1020,9 +1020,8 @@ namespace moppe {
           .boat_demo = boat_demo,
           .jet_ski_demo = jet_ski_demo,
           .road = &m_places.bus,
-          .road_mark = DemoPilot::road_mark (),
         },
-        demo_name ? std::string_view (demo_name) : std::string_view {});
+        m_demo.options ());
       game::stage_rescue (parking_lot ());
       m_heads_up.skating_lake = world_ground ().skating_lake ();
       m_heads_up.ski_run =
@@ -1062,30 +1061,25 @@ namespace moppe {
         visit_riga (WheelAction::fukusima);
       if (walk_name && std::string_view (walk_name) == "kalna")
         visit_riga (WheelAction::kalna);
-      if (demo_name && std::string_view (demo_name) == "train" &&
-          m_places.rail.buses ()) {
+      if (demo_name == "train" && m_places.rail.buses ()) {
         visit_station (m_places.rail);
         logic ().m_bus_lead =
           m_places.rail.round_trip () / double (m_places.rail.buses ()) -
           5.0 * si::second;
       }
-      if (demo_name && std::string_view (demo_name) == "ferry")
+      if (demo_name == "ferry")
         visit_station (m_places.lift.ferry ());
-      if (demo_name && std::string_view (demo_name) == "farewell" &&
-          !m_places.lift.ferry ().empty ()) {
+      if (demo_name == "farewell" && !m_places.lift.ferry ().empty ()) {
         visit_station (m_places.lift.ferry ());
         logic ().m_bus_lead =
           m_places.lift.passage () - bus_time (logic ()) - 14.5 * si::second;
       }
-      if (demo_name && std::string_view (demo_name) == "lift_bridge" &&
-          m_places.lift.active ()) {
+      if (demo_name == "lift_bridge" && m_places.lift.active ()) {
         logic ().m_bus_lead =
           m_places.lift.passage () - bus_time (logic ()) - 16.0 * si::second;
       }
-      if (demo_name && (std::string_view (demo_name) == "moon" ||
-                        std::string_view (demo_name) == "moon_walk" ||
-                        std::string_view (demo_name) == "moon_pogo" ||
-                        std::string_view (demo_name) == "lunar_approach")) {
+      if (demo_name == "moon" || demo_name == "moon_walk" ||
+          demo_name == "moon_pogo" || demo_name == "lunar_approach") {
         const std::string_view d (demo_name);
         travel_to_moon (d != "lunar_approach");
         if (d == "moon") {
@@ -1120,11 +1114,9 @@ namespace moppe {
           logic ().m_look_pitch = -0.04f * inclination[u::rad];
           session ().settle_camera (m_lunar_realm.surface ());
         }
-      } else if (demo_name &&
-                 (std::string_view (demo_name) == "shuttle_chute" ||
-                  std::string_view (demo_name) == "shuttle_drag_chute")) {
-        const bool runway =
-          std::string_view (demo_name) == "shuttle_drag_chute";
+      } else if (demo_name == "shuttle_chute" ||
+                 demo_name == "shuttle_drag_chute") {
+        const bool runway = demo_name == "shuttle_drag_chute";
         mov::Helicopter& shuttle = session ().nasa_shuttle ();
         NasaShuttleEquip& eq = logic ().m_equip.nasa_shuttle;
         session ().set_mode (Doing::driving (Machine::nasa_shuttle));
@@ -1161,13 +1153,11 @@ namespace moppe {
         }
         logic ().m_cam_mode = CAM_CHASE;
         session ().settle_camera (surface ());
-      } else if (demo_name &&
-                 (std::string_view (demo_name) == "programming_house" ||
-                  std::string_view (demo_name) == "programming_house_inside") &&
+      } else if ((demo_name == "programming_house" ||
+                  demo_name == "programming_house_inside") &&
                  m_places.base.vehicle_garage.valid) {
         const VehicleGaragePlan& vg = m_places.base.vehicle_garage;
-        const bool inside =
-          std::string_view (demo_name) == "programming_house_inside";
+        const bool inside = demo_name == "programming_house_inside";
         const direction_t fwd =
           unit_direction (normalized (Vec3 (direction_value (vg.forward)[0],
                                             0.0f,
@@ -1231,8 +1221,7 @@ namespace moppe {
       // MOPPE_DEMO=phone or MOPPE_PHONE=open|chat|games|toast: stage the
       // in-game smartphone for inspection captures.
       const char* phone_env = moppe::environment ("MOPPE_PHONE");
-      const bool phone_demo =
-        demo_name && std::string_view (demo_name) == "phone";
+      const bool phone_demo = demo_name == "phone";
       if (phone_demo || phone_env) {
         const std::string_view mode =
           phone_env ? std::string_view (phone_env) : std::string_view ("chat");
@@ -1349,7 +1338,7 @@ namespace moppe {
                          std::filesystem::is_regular_file (list, opening_ec) &&
                          !opening_ec && m_capture.taking_still ();
       const bool automated = (m_capture.taking_still () && !posed) ||
-                             moppe::environment ("MOPPE_DEMO") ||
+                             !m_demo.options ().name.empty () ||
                              moppe::environment ("MOPPE_WALK");
       const char* customizer_env = moppe::environment ("MOPPE_CUSTOMIZER");
       const bool forced_customizer =

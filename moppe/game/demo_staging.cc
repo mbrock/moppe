@@ -1,6 +1,7 @@
 #include <moppe/game/bus.hh>
 #include <moppe/game/demo_staging.hh>
 #include <moppe/game/sling.hh>
+#include <moppe/game/staging_lane.hh>
 #include <moppe/game/way_back.hh>
 
 #include <algorithm>
@@ -261,7 +262,8 @@ namespace moppe::game {
     }
   }
 
-  void stage_demo (const DemoStage& stage, std::string_view demo) {
+  void stage_demo (const DemoStage& stage, const DemoOptions& options) {
+    const std::string_view demo = options.name;
     GameSession& session = stage.session;
     GameLogicState& logic = session.logic ();
     if (demo == "fire_truck") {
@@ -353,13 +355,33 @@ namespace moppe::game {
     else if (demo == "heli_scoop" || demo == "heli_water")
       stage_heli_water (stage, demo == "heli_scoop");
 
-    // An optional repeatable stretch of country road for tracking shots.
-    // Reuse the bus line's formed tread and the rescue placement code.
+    // Use the ordinary rescue placement so wheels and chase camera both
+    // settle at the road. Explicit marks still follow the bus line.
     const auto machine = driven_machine (logic.m_doing);
-    const auto mark = stage.road_mark;
-    if (!demo.empty () && mark && machine && *machine != Machine::snowmobile &&
-        machine_kind (*machine).medium == Medium::land && stage.road &&
-        stage.road->length () > 0.f * u::m) {
+    if (demo.empty () || !machine || *machine == Machine::snowmobile ||
+        machine_kind (*machine).medium != Medium::land)
+      return;
+    if (options.automatic_road) {
+      const auto& ground = stage.ground;
+      const auto& world = ground.generated;
+      for (auto distance : { 192.f * u::m, 84.f * u::m, 36.f * u::m }) {
+        const auto lane =
+          staging_lane (world.roads (),
+                        world.road_surface (),
+                        ground.period (),
+                        plan (stage.spawn_position),
+                        { .length = distance, .half_width = 1.4f * u::m });
+        if (!lane)
+          continue;
+        set_down (
+          session,
+          { .machine = ground.on_ground (lane->start),
+            .heading = unit_direction (lift (plan_value (lane->heading))) });
+        session.settle_camera (ground.surface ());
+        return;
+      }
+    } else if (const auto mark = options.road_mark;
+               mark && stage.road && stage.road->length () > meters_t {}) {
       const meters_t at = fmod (*mark, stage.road->length ());
       set_down (session,
                 { .machine = stage.road->point (at),

@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <initializer_list>
 #include <string_view>
 
 namespace moppe::game {
@@ -15,30 +16,53 @@ namespace moppe::game {
       return dot (raw, raw) > 1e-6f * u::m2 ? direction_of (raw)
                                             : unit_direction (Vec3 (1, 0, 0));
     }
+
+    // Steer to the side the nearest contact pushes. The snowmobile
+    // looks further and needs a wider gap than a trail bike.
+    control_signal_t steer_clear (const WorldGround& ground,
+                                  position_t at,
+                                  direction_t heading,
+                                  control_signal_t turn,
+                                  meters_t radius,
+                                  std::initializer_list<meters_t> probes) {
+      const auto top = as_move (displacement ({}, 1.5f * u::m, {}));
+      for (const meters_t ahead : probes) {
+        const position_t probe = at + as_move (along (heading, ahead));
+        const auto contact = ground.trunks.collide (probe, probe + top, radius);
+        if (contact.hit) {
+          const direction_t right = safe_right_of (heading);
+          return (dot (direction_value (contact.normal),
+                       direction_value (right)) >= 0.f
+                    ? 1.f
+                    : -1.f) *
+                 control_signal[one];
+        }
+      }
+      return turn;
+    }
   }
 
-  bool DemoPilot::active () {
-    static const bool demo = [] {
-      const char* name = moppe::environment ("MOPPE_DEMO");
-      return name && std::string_view (name) != "train" &&
-             std::string_view (name) != "farewell" &&
-             std::string_view (name) != "ferry";
-    }();
-    return demo;
+  DemoOptions
+  DemoOptions::parse (std::string_view name, const char* road, bool remote) {
+    DemoOptions options { .name = std::string (name), .remote = remote };
+    if (road && *road) {
+      if (std::string_view (road) == "auto") {
+        options.automatic_road = true;
+      } else {
+        char* end = nullptr;
+        const meters_t at = std::strtof (road, &end) * u::m;
+        if (end != road && !*end && std::isfinite (meters_value (at)))
+          options.road_mark = at;
+      }
+    }
+    return options;
   }
 
-  std::optional<meters_t> DemoPilot::road_mark () {
-    static const auto mark = [] () -> std::optional<meters_t> {
-      const char* text = moppe::environment ("MOPPE_DEMO_ROAD");
-      if (!text || !*text)
-        return {};
-      char* end = nullptr;
-      const meters_t at = std::strtof (text, &end) * u::m;
-      if (*end || !std::isfinite (meters_value (at)))
-        return {};
-      return at;
-    }();
-    return mark;
+  DemoOptions DemoOptions::requested () {
+    const auto* name = environment ("MOPPE_DEMO");
+    return parse (name ? name : "",
+                  environment ("MOPPE_DEMO_ROAD"),
+                  environment ("MOPPE_CONTROL_FILE") != nullptr);
   }
 
   InputFrame DemoPilot::steer (InputFrame input,
@@ -47,65 +71,34 @@ namespace moppe::game {
                                const WorldGround& ground,
                                seconds_t total_time,
                                seconds_t dt) {
-    static const bool demo_glides = [] {
-      const char* name = moppe::environment ("MOPPE_DEMO");
-      return name && std::string_view (name) == "glide";
-    }();
-    static const bool demo_wheelies = [] {
-      const char* name = moppe::environment ("MOPPE_DEMO");
-      return name && std::string_view (name) == "wheelie";
-    }();
-    static const bool demo_heli_scoop = [] {
-      const char* name = moppe::environment ("MOPPE_DEMO");
-      return name && std::string_view (name) == "heli_scoop";
-    }();
-    static const bool demo_heli_water = [] {
-      const char* name = moppe::environment ("MOPPE_DEMO");
-      return name && std::string_view (name) == "heli_water";
-    }();
+    const std::string_view demo = m_options.name;
+    const bool demo_glides = demo == "glide";
+    const bool demo_heli_scoop = demo == "heli_scoop";
+    const bool demo_heli_water = demo == "heli_water";
     // How fast the bike's and the cruising machines' weave swings.
     constexpr radians_per_second_t weave = 0.25f * u::rad / u::s;
     // The autopilot rides; the player may still look around.
     const radians_t look_yaw = input.look_yaw;
     const radians_t look_pitch = input.look_pitch;
-    static const bool has_remote =
-      moppe::environment ("MOPPE_CONTROL_FILE") != nullptr;
-    if (has_remote &&
+    if (m_options.remote &&
         (session.logic ().m_doing == Doing::driving (Machine::nasa_shuttle) ||
          session.logic ().m_doing == Doing::driving (Machine::harvester) ||
          session.logic ().m_doing == Doing::driving (Machine::timber_truck)))
       return input;
-    static const bool demo_filter = [] {
-      const char* name = moppe::environment ("MOPPE_DEMO");
-      return name && std::string_view (name) == "water_filter";
-    }();
-    if (demo_filter) {
+    if (demo == "water_filter") {
       const auto& canteen = session.logic ().m_canteen;
       const bool ready = canteen.state == Canteen::State::filtered;
       return { .hang_hammock = ready && total_time >= 1.8f * u::s,
                .look_yaw = look_yaw,
                .look_pitch = look_pitch };
     }
-    static const bool demo_phone = [] {
-      const char* name = moppe::environment ("MOPPE_DEMO");
-      return name && (std::string_view (name) == "phone" ||
-                      std::string_view (name) == "programming_house" ||
-                      std::string_view (name) == "programming_house_inside");
-    }();
-    if (demo_phone)
+    if (demo == "phone" || demo == "programming_house" ||
+        demo == "programming_house_inside")
       return { .look_yaw = look_yaw, .look_pitch = look_pitch };
-    static const bool demo_shuttle_pad = [] {
-      const char* name = moppe::environment ("MOPPE_DEMO");
-      return name && std::string_view (name) == "nasa_shuttle_pad";
-    }();
-    static const bool demo_shuttle_bay = [] {
-      const char* name = moppe::environment ("MOPPE_DEMO");
-      return name && std::string_view (name) == "nasa_shuttle_bay";
-    }();
     if (session.logic ().m_doing == Doing::driving (Machine::nasa_shuttle)) {
-      if (demo_shuttle_pad)
+      if (demo == "nasa_shuttle_pad")
         return { .look_yaw = look_yaw, .look_pitch = look_pitch };
-      if (demo_shuttle_bay) {
+      if (demo == "nasa_shuttle_bay") {
         const bool need_open =
           !session.logic ().m_equip.nasa_shuttle.bay_doors_open;
         return { .hang_hammock = need_open,
@@ -136,7 +129,7 @@ namespace moppe::game {
     }
     const std::optional<Machine> driven =
       driven_machine (session.logic ().m_doing);
-    if (road_mark () && driven &&
+    if (m_options.road_mark && driven &&
         machine_kind (*driven).medium == Medium::land &&
         *driven != Machine::snowmobile &&
         ground.on_road (
@@ -180,7 +173,7 @@ namespace moppe::game {
         .look_yaw = look_yaw,
         .look_pitch = look_pitch,
       };
-    } else if (demo_wheelies &&
+    } else if (demo == "wheelie" &&
                session.logic ().m_doing == Doing::driving (Machine::bike)) {
       // MOPPE_DEMO=wheelie: rolling for a few seconds of every
       // twelve, then up on the back wheel and held there as a rider
@@ -196,7 +189,8 @@ namespace moppe::game {
       const radians_t ahead = pitch + (0.4f * u::s) * rate;
       const bool up = fmod (total_time, 12.0f * u::s) > 3.0f * u::s;
       input = {
-        .turn = 0.2f * libm::sin (total_time * weave) * control_signal[one],
+        .turn = (m_options.automatic_road ? 0.f : .2f) *
+                libm::sin (total_time * weave) * control_signal[one],
         .drive = (!up                     ? 0.6f
                   : ahead < 0.7f * u::rad ? 1.0f
                                           : 0.0f) *
@@ -289,27 +283,16 @@ namespace moppe::game {
           best_angle = angle;
         }
       }
-      control_signal_t turn =
+      const control_signal_t turn =
         std::clamp (1.35f * radians_value (best_angle), -1.0f, 1.0f) *
         control_signal[one];
-      for (const meters_t ahead : { 5.0f * u::m, 11.0f * u::m, 18.0f * u::m }) {
-        const position_t probe =
-          pos + quantity_cast<isq::position_vector> (along (heading, ahead));
-        const mov::TrunkContact contact =
-          ground.trunks.collide (probe,
-                                 probe + quantity_cast<isq::position_vector> (
-                                           displacement (Vec3 (0, 1.5f, 0))),
-                                 2.2f * u::m);
-        if (contact.hit) {
-          turn = dot (direction_value (contact.normal),
-                      direction_value (right_dir)) >= 0.0f
-                   ? 1.0f * control_signal[one]
-                   : -1.0f * control_signal[one];
-          break;
-        }
-      }
       input = {
-        .turn = turn,
+        .turn = steer_clear (ground,
+                             pos,
+                             heading,
+                             turn,
+                             2.2f * u::m,
+                             { 5.f * u::m, 11.f * u::m, 18.f * u::m }),
         .drive = (abs (best_angle) > 0.9f * u::rad ? 0.65f : 1.0f) *
                  control_signal[one],
         .look_yaw = look_yaw,
@@ -320,8 +303,15 @@ namespace moppe::game {
       // foot/pogo; on cars and tractors the same control is the brake.
       const bool uses_boost = !driven || *driven == Machine::bike ||
                               *driven == Machine::mountain_bike;
+      // A tracking shot lets the usual steering assist take the road.
+      // Keep the jets, hops and glider available on an automatic run.
+      const bool follow =
+        m_options.automatic_road && driven &&
+        machine_kind (*driven).medium == Medium::land &&
+        ground.on_road (plan (session.subject_position ()), 1.f * u::m, true);
       input = {
-        .turn = 0.35f * libm::sin (total_time * weave) * control_signal[one],
+        .turn = (follow ? 0.f : .35f) * libm::sin (total_time * weave) *
+                control_signal[one],
         .drive = 1.0f * control_signal[one],
         .boost = uses_boost && fmod (total_time, 11.0f * u::s) <
                                  (demo_glides ? 3.5f : 1.35f) * u::s
@@ -333,28 +323,12 @@ namespace moppe::game {
         .look_yaw = look_yaw,
         .look_pitch = look_pitch,
       };
-      // Look a few metres ahead; where a trunk stands in the way, steer
-      // hard toward the side its contact pushes, so a ride through the
-      // woods weaves between trees instead of stopping at the first.
-      const position_t at = session.subject_position ();
-      const direction_t heading = session.subject_heading ();
-      const direction_t right = safe_right_of (heading);
-      for (const meters_t ahead : { 4.0f * u::m, 9.0f * u::m }) {
-        const position_t probe =
-          at + quantity_cast<isq::position_vector> (along (heading, ahead));
-        const mov::TrunkContact contact =
-          ground.trunks.collide (probe,
-                                 probe + quantity_cast<isq::position_vector> (
-                                           displacement (Vec3 (0, 1.5f, 0))),
-                                 1.8f * u::m);
-        if (contact.hit) {
-          input.turn = dot (direction_value (contact.normal),
-                            direction_value (right)) >= 0.0f
-                         ? 1.0f * control_signal[one]
-                         : -1.0f * control_signal[one];
-          break;
-        }
-      }
+      input.turn = steer_clear (ground,
+                                session.subject_position (),
+                                session.subject_heading (),
+                                input.turn,
+                                1.8f * u::m,
+                                { 4.f * u::m, 9.f * u::m });
     }
 
     return input;

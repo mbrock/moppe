@@ -28,7 +28,7 @@ namespace moppe {
       m_pending_multiplayer = options.multiplayer;
       // Preserve the lenses and headings of authored recordings.
       const char* mode = moppe::environment ("MOPPE_POINT");
-      const bool staged = moppe::environment ("MOPPE_DEMO") ||
+      const bool staged = !m_demo.options ().name.empty () ||
                           moppe::environment ("MOPPE_WALK") ||
                           moppe::environment ("MOPPE_WALK_CAMERA");
       m_point.reel = mode && std::string_view (mode) == "reel";
@@ -1680,9 +1680,8 @@ namespace moppe {
           camera = *shot;
         }
       }
-      const char* demo = moppe::environment ("MOPPE_DEMO");
-      if (demo && std::string_view (demo) == "farewell" &&
-          !m_places.lift.ferry ().empty ()) {
+      const std::string_view demo = m_demo.options ().name;
+      if (demo == "farewell" && !m_places.lift.ferry ().empty ()) {
         scene = FrameSceneMode::Cinematic;
         const auto boat =
           *m_places.lift.ferry ().bus_at (0, rail_frame_time ());
@@ -1704,8 +1703,7 @@ namespace moppe {
                                      position_value (target),
                                      direction_value (up));
       }
-      if (demo && std::string_view (demo) == "lift_bridge" &&
-          m_places.lift.active ()) {
+      if (demo == "lift_bridge" && m_places.lift.active ()) {
         scene = FrameSceneMode::Cinematic;
         camera.position = m_places.lift.viewpoint ();
         camera.eye_residual = {};

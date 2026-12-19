@@ -6,21 +6,22 @@
 #ifndef MOPPE_GAME_DEMO_PILOT_HH
 #define MOPPE_GAME_DEMO_PILOT_HH
 
+#include <moppe/game/demo.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/input_frame.hh>
 #include <moppe/game/parking.hh>
 #include <moppe/game/world_ground.hh>
 
-#include <optional>
+#include <utility>
 
 namespace moppe::game {
   class DemoPilot {
   public:
-    // Whether the launch asked for the demo autopilot.
-    static bool active ();
-
-    // For filming land vehicles on the same stretch of road.
-    static std::optional<meters_t> road_mark ();
+    explicit DemoPilot (DemoOptions options = {})
+        : m_options (std::move (options)) {}
+    const DemoOptions& options () const {
+      return m_options;
+    }
 
     // This step's controls in place of `input`, whose look the player
     // keeps.
@@ -41,6 +42,8 @@ namespace moppe::game {
                              const WorldGround& ground,
                              seconds_t t,
                              bool boat);
+
+    DemoOptions m_options;
 
     // MOPPE_DEMO=wheelie's last reading of the bike's pitch.
     radians_t m_pitch {};

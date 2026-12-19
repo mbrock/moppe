@@ -92,7 +92,7 @@ namespace moppe::game {
         .script = !walk.empty () && walk != "ice" && walk != "ski" &&
                   (logic ().m_doing == Doing::on_foot () || walk == "bump" ||
                    walk == "trailer" || walk == "boat-fish"),
-        .demo = DemoPilot::active (),
+        .demo = m_demo.options ().pilot (),
         .dialog = dialog_open (),
         .reading_map = m_heads_up.map.open () });
   }
@@ -516,19 +516,17 @@ namespace moppe::game {
   void MoppeGame::step_equipment (const InputFrame& input,
                                   seconds_t dt,
                                   bool was_holding_hose) {
-    const auto* demo = environment ("MOPPE_DEMO");
     auto systems = equipment_systems ();
     const bool moon = logic ().m_on_moon;
     auto& field = moon ? m_lunar_realm.trunks () : m_trunk_field;
-    const auto equip_result = step_vehicle_equipment (
-      session (),
-      input,
-      was_holding_hose,
-      dt,
-      world_ground (),
-      field,
-      systems,
-      demo ? std::string_view (demo) : std::string_view {});
+    const auto equip_result = step_vehicle_equipment (session (),
+                                                      input,
+                                                      was_holding_hose,
+                                                      dt,
+                                                      world_ground (),
+                                                      field,
+                                                      systems,
+                                                      m_demo.options ().name);
     if (moon)
       return;
     for (const std::uint32_t tid : equip_result.felled_trees) {

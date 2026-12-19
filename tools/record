@@ -230,6 +230,13 @@ stage () {
     [[ -n ${!name:-} ]] || export "$pair"
   done
 }
+# The rider at the trailhead faces a garage, with a pond behind it.
+# Start ordinary driving shots on a clear stretch of the generated road.
+# Leave air, water, snow and authored obstacle courses where they are.
+case $scene in
+  ride|wheelie|glide|jeep|tractor|caddy|mountain_bike|long_john)
+    stage MOPPE_DEMO_ROAD=auto ;;
+esac
 case $scene in
   play) stage MOPPE_OPENING=none; : "${seconds:=20}" ;;
   ride) stage MOPPE_DEMO=1; : "${seconds:=20}" ;;

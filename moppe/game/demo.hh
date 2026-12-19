@@ -1,0 +1,27 @@
+#pragma once
+
+#include <moppe/gfx/math.hh>
+
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace moppe::game {
+  // Read once for each game. World staging and every subsequent input
+  // step must agree on which script, road and controls were requested.
+  struct DemoOptions {
+    std::string name;
+    std::optional<meters_t> road_mark;
+    bool automatic_road = false;
+    bool remote = false;
+
+    bool pilot () const {
+      return !name.empty () && name != "train" && name != "farewell" &&
+             name != "ferry";
+    }
+
+    static DemoOptions
+    parse (std::string_view name, const char* road, bool remote);
+    static DemoOptions requested ();
+  };
+}

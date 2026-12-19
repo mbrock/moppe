@@ -43,11 +43,11 @@
     },
     "Game logic": {
       "share": 98.1,
-      "files": 224,
-      "typed": 8848,
+      "files": 227,
+      "typed": 8863,
       "raw_float": 61,
       "raw_vector": 109,
-      "escapes": 4088
+      "escapes": 4092
     },
     "Garden planner": {
       "share": 55.8,
@@ -131,19 +131,19 @@
     },
     "Tests": {
       "share": 67.8,
-      "files": 158,
-      "typed": 2493,
+      "files": 159,
+      "typed": 2496,
       "raw_float": 924,
       "raw_vector": 261,
-      "escapes": 2494
+      "escapes": 2499
     },
     "Vehicles & on-foot body": {
       "share": 91.5,
       "files": 60,
-      "typed": 4253,
+      "typed": 4254,
       "raw_float": 88,
       "raw_vector": 308,
-      "escapes": 1534
+      "escapes": 1532
     }
   }
 }

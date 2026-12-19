@@ -507,7 +507,7 @@ namespace moppe {
       // autopilot.
       WalkScripts m_walk;
       CaptureCameras m_capture_camera;
-      DemoPilot m_demo;
+      DemoPilot m_demo { DemoOptions::requested () };
       // The HUD, the map sheet, the avatar/vehicle customizer, and the quit
       // question.
       void open_customizer (

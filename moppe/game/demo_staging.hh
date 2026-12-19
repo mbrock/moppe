@@ -4,14 +4,12 @@
 // Stages the initial vehicle, equipment, wildfire, and camera state for
 // MOPPE_DEMO=<name> (and boat-fish walks) right after world activation.
 
+#include <moppe/game/demo.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/heli_bucket.hh>
 #include <moppe/game/wildfire.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/mov/trunk_field.hh>
-
-#include <optional>
-#include <string_view>
 
 namespace moppe::game {
   class BusLine;
@@ -26,10 +24,9 @@ namespace moppe::game {
     bool boat_demo = false;
     bool jet_ski_demo = false;
     const BusLine* road = nullptr;
-    std::optional<meters_t> road_mark;
   };
 
-  void stage_demo (const DemoStage& stage, std::string_view demo);
+  void stage_demo (const DemoStage& stage, const DemoOptions& options);
 }
 
 #endif

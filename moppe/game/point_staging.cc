@@ -203,8 +203,8 @@ namespace moppe::game {
       const auto& road = m_places.bus;
       if (road.length () <= meters_t {})
         throw std::runtime_error ("No road loop for cruise");
-      const auto from =
-        fmod (DemoPilot::road_mark ().value_or (850.f * u::m), road.length ());
+      const auto from = fmod (
+        m_demo.options ().road_mark.value_or (850.f * u::m), road.length ());
       const auto centre = road.point (from);
       heading = road.direction (from);
       const auto side =

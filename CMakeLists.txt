@@ -680,6 +680,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/heli_bucket.cc
   moppe/game/fire_truck_render.cc
   moppe/game/demo_staging.cc
+  moppe/game/staging_lane.cc
   moppe/game/equipment_step.cc
   moppe/game/harvester_render.cc
   moppe/game/pickup_render.cc
@@ -1466,6 +1467,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/body_test.cc
     tests/game/sprites_test.cc
     tests/game/sand_digger_test.cc
+    tests/game/demo_test.cc
   )
   if(MOPPE_PROFILE_ALLOCATIONS)
     target_sources(moppe-tests PRIVATE tests/game/frame_storage_test.cc)
