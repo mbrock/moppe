@@ -1169,6 +1169,8 @@ namespace moppe::game {
     };
     const auto& circuit = trails.alignment.points;
     longest_line = circuit.size ();
+    for (const auto& run : trails.downhills)
+      longest_line = std::max (longest_line, run.points.size ());
     trail_blocks.clear ();
     for (std::size_t i = 0; i < circuit.size (); i += block_size) {
       const auto end = std::min (i + block_size, circuit.size ());
@@ -1663,6 +1665,31 @@ namespace moppe::game {
         },
         bounds.trail_blocks);
       curves.append (trail_cores);
+      // A solid orange descent leaves and rejoins the dashed circuit.
+      const std::array<points_t, 1> race_width { 1.5f * trail_hw };
+      for (const auto& course : trails.downhills)
+        for_each_visible_run (
+          m_path,
+          view,
+          course.points,
+          race_width,
+          false,
+          [&] (std::span<ScreenPt> run, bool closed) {
+            auto line = decimate_screen_polyline (run, closed, decimate_step);
+            emit_spline_curves (curves,
+                                line,
+                                closed,
+                                trail_halo_ink,
+                                .9f * view.alpha,
+                                view.clip,
+                                halo_extra);
+            emit_spline_curves (curves,
+                                line,
+                                closed,
+                                DisplayColor (.96f, .31f, .04f),
+                                view.alpha,
+                                view.clip);
+          });
     }
   }
 

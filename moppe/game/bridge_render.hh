@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <functional>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace moppe::game {
@@ -33,7 +34,8 @@ namespace moppe::game {
                               const map::SurfaceGeometry& surface,
                               const terrain::RoadNetwork& roads,
                               const terrain::RoadSurface& road_surface,
-                              StreamWaterQuery stream_water = {});
+                              StreamWaterQuery stream_water = {},
+                              std::span<const terrain::DownhillRun> runs = {});
     void rebuild (render::Renderer& renderer,
                   const map::SurfaceGeometry& surface,
                   const terrain::RoadNetwork& roads,

@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <utility>
+#include <vector>
 
 // A completed world with test-defined terrain, water and roads.
 namespace moppe::test {
@@ -24,10 +25,14 @@ namespace moppe::test {
                  int resolution,
                  meters_t water_level,
                  meters_t land_relief,
-                 terrain::RoadNetwork roads = {})
+                 terrain::RoadNetwork roads = {},
+                 std::vector<plan_position_t> circuit = {})
         : params (make_params (map_span, resolution, water_level)),
-          generated (
-            make_world (params, height, water_level, std::move (roads))),
+          generated (make_world (params,
+                                 height,
+                                 water_level,
+                                 std::move (roads),
+                                 std::move (circuit))),
           relief (land_relief) {}
 
     game::WorldGround ground () const {
@@ -70,7 +75,8 @@ namespace moppe::test {
     make_world (const game::WorldParams& p,
                 const std::function<meters_t (float, float)>& height,
                 meters_t water_level,
-                terrain::RoadNetwork roads) {
+                terrain::RoadNetwork roads,
+                std::vector<plan_position_t> circuit = {}) {
       const terrain::WorldRecipe recipe =
         terrain::make_world_recipe (p.map_size,
                                     p.resolution,
@@ -97,6 +103,7 @@ namespace moppe::test {
       map::SurfaceReadings readings (domain);
       terrain::TrailNetwork trails { .domain = domain,
                                      .use = terrain::TrailUseMap (domain) };
+      trails.alignment.points = std::move (circuit);
       game::Hydrology hydro {
         terrain::FloodField { .surface = terrain::FloodSurface (domain) },
         terrain::LakeCensus {},

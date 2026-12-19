@@ -2,10 +2,12 @@
 // drift/skid/roost/jet/exhaust/landing particles, crash damage and respawn,
 // and star pickups.
 
+#include <moppe/environment.hh>
 #include <moppe/game/game_session_internal.hh>
 
 #include <algorithm>
 #include <cmath>
+#include <iostream>
 #include <random>
 
 namespace moppe::game::session_detail {
@@ -118,6 +120,10 @@ namespace moppe::game::session_detail {
           impact < 7.0f * (u::m / u::s) && alignment > 0.82f * proportion[one];
 
         const seconds_t airtime = logic.m_jump_airtime;
+        if (environment ("MOPPE_DOWNHILL_TRACE"))
+          std::cerr << "moppe: landing: " << seconds_value (airtime) << " s, "
+                    << speed_value (impact) << " m/s, "
+                    << (clean_stunt_landing ? "clean" : "hard") << '\n';
         const scale_factor_t air_points =
           (60.0f * seconds_value (airtime) * seconds_value (airtime)) *
           scale_factor[one];

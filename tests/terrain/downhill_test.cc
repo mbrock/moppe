@@ -1,0 +1,88 @@
+#include <moppe/terrain/downhill.hh>
+
+#include <tests/test.hh>
+
+#include <algorithm>
+#include <vector>
+
+namespace moppe::terrain {
+  namespace {
+    const auto club_period = plan_extent (1600.f * u::m, 1600.f * u::m);
+
+    // One arm crosses the chart edge. Both the climb and the return
+    // are in the same chart even where the earthwork wraps.
+    std::vector<plan_position_t> club_line () {
+      std::vector<plan_position_t> line;
+      for (int i = 0; i <= 420; ++i)
+        line.push_back (
+          plan_position ((1300.f + i * 2.f) * u::m, 500.f * u::m));
+      return line;
+    }
+
+    RidingGround club_hill (plan_position_t p) {
+      return { surface_elevation_point (310.f * u::m - .1f * x_of (p)),
+               surface_elevation_point (50.f * u::m) };
+    }
+  }
+
+  MOPPE_TEST (downhill_bids_are_repeatable_and_the_wheels_find_the_lip) {
+    auto line = club_line ();
+    RoadSurface roads ({}, club_period);
+    const auto plan = [&] {
+      return plan_downhills (line, {}, roads, club_period, club_hill);
+    };
+    const auto a = plan ();
+    const auto b = plan ();
+    MOPPE_CHECK (!a.runs.empty ());
+    MOPPE_CHECK (a.spent <= a.budget);
+    MOPPE_CHECK (a.spent == b.spent);
+    MOPPE_CHECK (a.runs.size () == b.runs.size ());
+    const auto& run = a.runs.front ();
+    MOPPE_CHECK (run.points == b.runs.front ().points);
+    MOPPE_CHECK (run.heights == b.runs.front ().heights);
+    MOPPE_CHECK (run.heights.front () > run.heights.back ());
+    MOPPE_CHECK (run.fill > cubic_meters_t {});
+    MOPPE_CHECK (run.jumps.size () >= 2);
+    roads.add_downhill (run);
+    // Appending an informal garden path relocates the bucket index.
+    // The packed slopes on previously built sections must survive.
+    const std::array path { plan_position (100.f * u::m, 100.f * u::m),
+                            plan_position (125.f * u::m, 150.f * u::m) };
+    roads.add_footpath (path);
+    for (auto jump : run.jumps) {
+      const auto p = run.points[jump.lip];
+      const auto h = club_hill (p).ground;
+      const auto hit = roads.nearest (wrap (p, club_period));
+      MOPPE_CHECK (hit.benched && hit.half_width == run.half_width);
+      MOPPE_CHECK (roads.ground (wrap (p, club_period), h) > h + 1.f * u::m);
+      MOPPE_CHECK (jump.landing > jump.lip);
+      MOPPE_CHECK (jump.landing < run.points.size ());
+    }
+  }
+
+  MOPPE_TEST (downhill_club_respects_water_relief_and_access) {
+    const auto line = club_line ();
+    RoadNetwork network;
+    RoadSurface roads (network, club_period);
+    const auto plan = [&] (auto survey) {
+      return plan_downhills (line, network, roads, club_period, survey);
+    };
+    MOPPE_CHECK (plan ([] (plan_position_t) {
+                   return club_hill (plan_position (1500.f * u::m, 0.f * u::m));
+                 }).runs.empty ());
+    MOPPE_CHECK (plan ([] (plan_position_t p) {
+                   auto wet = club_hill (p);
+                   wet.water = wet.ground + .5f * u::m;
+                   return wet;
+                 }).runs.empty ());
+    const auto dues = plan (club_hill);
+    auto& way = network.roads.emplace_back ();
+    way.points = { line[0], line[1] };
+    way.traffic = 12;
+    const auto visitors = plan (club_hill);
+    MOPPE_CHECK (visitors.budget > dues.budget);
+    MOPPE_CHECK (visitors.spent <= visitors.budget);
+    way.abandoned = 10.f * age[astronomy::Julian_year];
+    MOPPE_CHECK (plan (club_hill).budget == dues.budget);
+  }
+}

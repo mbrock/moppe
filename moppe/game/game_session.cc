@@ -86,23 +86,48 @@ namespace moppe::game {
 
     RoadHelp road_help (const GameSession& session,
                         const map::SurfaceGeometry& terrain,
-                        control_signal_t turn,
-                        control_signal_t drive) {
+                        const InputFrame& input) {
+      const auto turn = input.turn;
+      const auto drive = input.drive;
       const RoadHelp none { turn, drive };
       const Doing mode = session.logic ().m_doing;
       const std::optional<Machine> driven = driven_machine (mode);
       const bool bike =
         mode == Doing::driving (Machine::bike) || pedalled (mode);
       const terrain::RoadSurface* roads = mov::attached_roads (terrain);
-      if (!roads || drive < 0.0f || !driven ||
-          machine_kind (*driven).medium != Medium::land ||
+      if (!roads || !driven || machine_kind (*driven).medium != Medium::land ||
           *driven == Machine::snowmobile)
         return none;
       if (bike && !session.ridden_bike ().grounded ())
         return none;
       const auto here = plan (session.subject_position ());
       const auto road = roads->nearest (here);
-      if (!road.found || road.kind != terrain::Road::Kind::Road)
+      // Like a cart road, the racing line can be ridden hands off.
+      // Ease toward the design speed. Let go on a crossing, uphill,
+      // in flight, or the moment the rider takes the bars or boosts.
+      if (road.benched && *driven == Machine::bike &&
+          turn == control_signal_t {} && !input.run && !input.lean_back &&
+          input.boost == proportion_t {}) {
+        const auto& rider = session.ridden_bike ();
+        const auto f = direction_value (rider.forward ());
+        const auto v = velocity_value (rider.velocity ());
+        // Keep tracking the exit through braking, until walking pace.
+        if (dot (plan (f), plan_value (road.direction)) < .8f ||
+            (drive <= 0.f && dot (v, f) < 1.f))
+          return none;
+        if (const auto aim = roads->downhill_aim (here, road)) {
+          const auto cross = f[0] * z_of (*aim) - f[2] * x_of (*aim);
+          const auto speed = length (v) * u::m / u::s;
+          const auto excess = speed - 17.f * u::m / u::s;
+          const auto limit =
+            std::clamp (-.36f * speed_value (excess), -1.f, 1.f);
+          return { std::clamp (meters_value (cross) * .17f, -1.f, 1.f) *
+                     control_signal[one],
+                   drive > 0.f ? std::min (drive, limit * control_signal[one])
+                               : drive };
+        }
+      }
+      if (drive < 0.f || !road.found || road.kind != terrain::Road::Kind::Road)
         return none;
       const auto horizontal =
         plan (direction_value (session.subject_heading ()));
@@ -245,10 +270,9 @@ namespace moppe::game {
     void apply_input_frame (GameSession& session,
                             const map::SurfaceGeometry& terrain,
                             const InputFrame& input) {
-      const RoadHelp help =
-        input.following_path
-          ? RoadHelp { input.turn, input.drive }
-          : road_help (session, terrain, input.turn, input.drive);
+      const RoadHelp help = input.following_path
+                              ? RoadHelp { input.turn, input.drive }
+                              : road_help (session, terrain, input);
       // The helicopter climbs on what boosts the bike and descends on
       // what runs on foot (or the held deploy key, a controller's A).
       const proportion_t climb = input.boost;

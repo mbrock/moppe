@@ -8,6 +8,7 @@
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
+#include <iostream>
 
 namespace moppe::game {
   namespace {
@@ -387,6 +388,20 @@ namespace moppe::game {
       stage_helicopter (stage);
     else if (demo == "heli_scoop" || demo == "heli_water")
       stage_heli_water (stage, demo == "heli_scoop");
+
+    if (demo == "downhill" || demo == "downhill-start") {
+      const auto& runs = stage.ground.generated.trails ().downhills;
+      if (options.downhill >= runs.size ()) {
+        std::cerr << "moppe: requested downhill unavailable here\n";
+        return;
+      }
+      const auto& run = runs[options.downhill];
+      session.set_mode (Doing::driving (Machine::bike));
+      teleport_to (session, stage.ground, run.points[run.start]);
+      logic.m_cam_mode = CAM_CHASE;
+      session.settle_camera (stage.ground.surface ());
+      return;
+    }
 
     // Use the ordinary rescue placement so wheels and chase camera both
     // settle at the road. Explicit marks still follow the bus line.

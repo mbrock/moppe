@@ -15,9 +15,11 @@ namespace moppe::game {
     bool automatic_road = false;
     bool remote = false;
 
+    std::size_t downhill = 0;
+
     bool pilot () const {
       return !name.empty () && name != "train" && name != "farewell" &&
-             name != "ferry";
+             name != "ferry" && name != "downhill-start";
     }
 
     static DemoOptions

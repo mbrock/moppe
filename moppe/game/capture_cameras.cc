@@ -3,6 +3,7 @@
 #include <moppe/environment.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/capture_scripts.hh>
+#include <moppe/spatial/geometry.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -469,6 +470,61 @@ namespace moppe::game {
       const char* name = moppe::environment ("MOPPE_RIDE_CAMERA");
       return std::string_view (name ? name : "");
     }();
+    // A wide, fixed bearing from above the slope. Ground the camera
+    // on the chord, so it never pitches with a takeoff or suspension.
+    if (view == "ridge" &&
+        session.logic ().m_doing == Doing::driving (Machine::bike)) {
+      const auto bike = session.bike ().render_position ();
+      for (const auto& run : ground.generated.trails ().downhills) {
+        const auto& line = run.points;
+        const auto start =
+          terrain::nearest_image (line.front (), plan (bike), ground.period ());
+        const auto step = line.back () - line.front ();
+        const auto span = hypot (step);
+        const auto offset = plan (bike) - start;
+        if (hypot (offset - step * .5f) > span * .65f)
+          continue;
+        const auto t = dot (offset, step) / dot (step, step);
+        const auto h = run.heights.front () +
+                       (run.heights.back () - run.heights.front ()) * t;
+        const auto at = terrain::at_elevation (start + step * t, h);
+        const auto axis =
+          unit_direction (lift (plan_value (direction_of (step))));
+        const auto eye = along (camera_right (axis), 45.f * u::m) -
+                         along (axis, 73.f * u::m) +
+                         displacement (meters_t {}, 69.f * u::m, meters_t {});
+        session.camera ().place_about (at, eye, along (axis, 21.f * u::m));
+        m_lens = Lens { 48.f * u::deg };
+        return;
+      }
+    }
+    if (view == "lip" &&
+        session.logic ().m_doing == Doing::driving (Machine::bike)) {
+      // Pan from the side of the nearest jump. Mount the tripod on
+      // the actual hillside, so the flight can be read against it.
+      const auto bike = session.bike ().render_position ();
+      auto best = 100.f * u::m;
+      for (const auto& run : ground.generated.trails ().downhills)
+        for (const auto& jump : run.jumps) {
+          const auto& line = run.points;
+          const auto mid = (jump.lip + jump.landing) / 2;
+          const auto at =
+            terrain::nearest_image (line[mid], plan (bike), ground.period ());
+          const auto gap = hypot (at - plan (bike));
+          if (gap > best)
+            continue;
+          best = gap;
+          const auto way = direction_of (line[jump.landing] - line[jump.lip]);
+          const auto offset = along (spatial::right_of (way), 13.f * u::m);
+          const auto tripod = ground.on_ground (at + offset);
+          const auto eye = (tripod - bike) +
+                           displacement (meters_t {}, 2.3f * u::m, meters_t {});
+          const auto aim = displacement (meters_t {}, .5f * u::m, meters_t {});
+          session.camera ().place_about (bike, eye, aim);
+          m_lens = Lens { 32.f * u::deg };
+        }
+      return;
+    }
     if (view == "helm" && driven_machine (session.logic ().m_doing)) {
       // Through play's own first-person camera, on any machine.
       session.logic ().m_cam_mode = CAM_HELMET;

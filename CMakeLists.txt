@@ -395,6 +395,7 @@ set(MOPPE_TERRAIN_SOURCES
   moppe/terrain/road_alignment.cc
   moppe/terrain/moisture.cc
   moppe/terrain/watercourse.cc
+  moppe/terrain/downhill.cc
 )
 
 # Luv's Lisp shader compiler (luv-shaderc): from PATH, or else the version
@@ -846,6 +847,7 @@ set(MOPPE_APPLICATION_SOURCES
   moppe/game/seed_memory.cc
   moppe/game/world_loading.cc
   moppe/game/game_sauna.cc
+  moppe/game/downhill_clock.cc
 )
 
 set(MOPPE_APPLE_COMMON_SOURCES
@@ -1481,9 +1483,11 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/sprites_test.cc
     tests/game/sand_digger_test.cc
     tests/game/demo_test.cc
+    tests/game/downhill_test.cc
     tests/game/water_spray_test.cc
     tests/file_output_test.cc
     tests/game/tiled_texture_test.cc
+    tests/terrain/downhill_test.cc
   )
   if(MOPPE_PROFILE_ALLOCATIONS)
     target_sources(moppe-tests PRIVATE tests/game/frame_storage_test.cc)

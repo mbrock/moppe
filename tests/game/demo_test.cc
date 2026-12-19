@@ -22,7 +22,8 @@ namespace moppe::game {
       MOPPE_CHECK (DemoOptions::parse (run, "12", false).road_mark ==
                    12.f * u::m);
     }
-    for (auto scene : { "", "train", "farewell", "ferry" })
+    MOPPE_CHECK (DemoOptions::parse ("downhill", nullptr, false).pilot ());
+    for (auto scene : { "", "train", "farewell", "ferry", "downhill-start" })
       MOPPE_CHECK (!DemoOptions::parse (scene, nullptr, false).pilot ());
     for (auto road : { "", " ", "12m", "nan", "inf", "runabout" }) {
       auto options = DemoOptions::parse ("1", road, false);

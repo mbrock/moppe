@@ -2,6 +2,7 @@
 
 #include <moppe/correct_math.hh>
 #include <moppe/terrain/torus.hh>
+#include <moppe/terrain/trail.hh>
 
 #include <algorithm>
 #include <array>
@@ -543,6 +544,40 @@ namespace moppe::terrain {
   }
 
   void RoadSurface::add_footpath (std::span<const plan_position_t> points) {
+    add_path (
+      points, std::min (m_formation.footpath_half_width, .57f * u::m), {}, {});
+  }
+
+  void RoadSurface::add_downhill (const DownhillRun& run) {
+    if (run.points.size () != run.heights.size () ||
+        run.points.size () != run.outslope.size ())
+      throw std::invalid_argument ("incomplete downhill survey");
+    const auto first = m_segment_count;
+    add_path (run.points, run.half_width, run.heights, run.outslope);
+    if (m_segment_count > first)
+      m_downhills.push_back ({ first, m_segment_count });
+  }
+
+  std::optional<plan_displacement_t>
+  RoadSurface::downhill_aim (plan_position_t here,
+                             const RoadSample& lane) const {
+    if (!lane.found || !lane.benched || abs (lane.across) > lane.half_width)
+      return {};
+    for (const auto& [first, end] : m_downhills) {
+      const std::size_t s = lane.segment;
+      if (s < first || s >= end)
+        continue;
+      const auto target = std::min (s + 5, end - 1);
+      const auto& row = m_rows[rows_per_segment * target];
+      return torus_offset (here, plan_position (row[2], row[3]), m_period);
+    }
+    return {};
+  }
+
+  void RoadSurface::add_path (std::span<const plan_position_t> points,
+                              meters_t half_width,
+                              std::span<const SurfaceElevation> heights,
+                              std::span<const grade_t> slopes) {
     if (points.size () < 2 || m_index.empty ())
       return;
     std::map<std::size_t, std::vector<std::uint32_t>> additions;
@@ -550,12 +585,13 @@ namespace moppe::terrain {
     const auto tail = m_index.size ();
     paver (additions, ramps) (
       points,
-      {},
+      heights,
       [] (std::size_t) { return footpath_row; },
-      std::min (m_formation.footpath_half_width, .57f * u::m),
+      half_width,
       .25f * u::m,
       WayTier::Trail,
-      false);
+      false,
+      slopes);
 
     // The paver appended the new metadata. Slide it up next to the
     // other segments, relocating offsets but never segment IDs. The

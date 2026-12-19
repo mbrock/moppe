@@ -1,12 +1,11 @@
 # Trail system
 
-Moppe currently makes one deliberate leisure circuit. It is not a natural
-track network extracted from drainage, and its continuous alignment is not
-placed independently of the terrain. The system first chooses a plausible
-home base and a scenic reason for a loop, searches for two distinct rides
-around that feature, refines the discrete route into a smooth designed
-alignment, and then reconciles that alignment with the heightmap using bounded
-cut and fill.
+The Motorcycle Association plans a scenic circuit and commissions short
+downhill runs from its high ground. For the circuit, the system chooses a
+plausible home base and a scenic reason for a loop, searches for two
+distinct rides around that feature, refines the route into a smooth
+alignment and reconciles it with the heightmap using bounded cut and fill.
+The [downhill survey](#club-downhills) follows construction of the roads.
 
 The result has four related but separate meanings:
 
@@ -33,6 +32,8 @@ geological source
   -> bounded trail grading and cross-section stamping
   -> refreshed heightmap and normals
   -> trail/home-base surface fields and renderer texture
+  -> roads and final water survey
+  -> club bids, downhill profiles and riding surfaces
 ```
 
 `TrailFormation` is the typed input to the direct `form_terrain_trails`
@@ -286,11 +287,54 @@ the path entirely in the terrain material also gives it the terrain's exact
 depth and sampling behavior; a separate translucent ribbon produced subpixel
 sparkle and could leak through distant terrain.
 
+## Club downhills
+
+The circuit supplies the climb back. The club looks for stretches it can
+shorten on the descent, in either direction. On a flat or wet circuit it may
+build nothing. [The planner](../moppe/terrain/downhill.cc) samples chords
+from 285 m upwards with at most 790 m of return trail. It tries shallow and
+wide S bends on each side, preferring sustained falls. It rejects conflicts
+with public ways, water, excessive cuts and steep or blind approaches.
+
+Each bid includes a 4.8 m wide bench at roughly 2 m intervals. The designer
+balances part of the lateral acceleration at 17 m/s with bank, capped at
+17%. For each potential jump it tests several mound heights. A point mass
+loses speed on the climb, leaves on the face tangent and must intersect the
+back slope at a tolerable impact speed without missing the bend. The deck
+is continuous so a slower bike can roll over. This is a feasibility test.
+During play both tyres meet the same profile the renderer draws, and the
+bike's springs, traction, speed and rider input determine the actual flight.
+
+### How the club pays for it
+
+Work is priced in cubic metres of equivalent earthmoving. These are game
+design parameters. Dues cover 1,100 m³. The busiest maintained approach
+within 600 m of camp contributes 100 m³ per unit of road traffic, up to 18.
+Traffic counts journeys between places in the existing road simulation.
+A disused road contributes nothing. The club makes this decision when the
+world is assembled, with no recurring charge to the player.
+
+The crew can scrape up to 25 cm of local soil from the bed. The survey
+integrates cut and fill at the centre and each edge. The bill adds cut,
+fill, an extra charge for imported fill and 0.35 m³ per metre to clear and
+maintain the run. The club ranks bids by drop, deducts twice the climbing,
+adds six metres of value per jump and deducts a metre per 36 m³ of work.
+It accepts positive bids in that order while funds last and keeps competing
+lines at least about 35 m apart.
+
+The game derives the runs from the finished terrain, water and roads on
+both fresh builds and cache loads. The same RoadSurface supplies ground
+heights for Box3D, the near terrain and surface clearance. The runs affect
+the multiplayer world tag. They add no through routes to road traffic.
+A local stopwatch times the bike between checkered gates with interpolated
+crossings. The existing landing score supplies the clean jump count.
+
 ## Runtime consumers
 
 After generation, the game uses the trail system in several places:
 
-- The bike spawns at the home base facing the alignment tangent.
+- Map search lists each available Motocross downhill by number.
+- A map jump to a start aligns a bike with the descent.
 - A flag marks the base clearing.
 - The lower-left minimap draws the smooth alignment, home base, player
   position, and heading on sufficiently large displays.
@@ -302,7 +346,7 @@ The relevant runtime code is in
 [`game_world.cc`](../moppe/game/game_world.cc) and
 [`heads_up.cc`](../moppe/game/heads_up.cc), while the flyover planner lives in
 [`cinematic_flight.cc`](../moppe/game/cinematic_flight.cc). The trail material
-is in [`terrain.metal`](../moppe/shaders/metal/terrain.metal).
+is in [`terrain.lisp`](../moppe/renderer/shaders/world/terrain.lisp).
 
 ## Inspection and verification
 
@@ -312,17 +356,25 @@ focus, and cinematic landmark order during startup.
 Useful interactive and deterministic checks are:
 
 ```sh
+cmake --build build --target moppe-tests
+./build/moppe-tests downhill
 ctest --test-dir build --output-on-failure
+MOPPE_DOWNHILL_TRACE=1 tools/record /tmp/run.mp4 downhill --seconds 18
 ```
 
 Trail tests cover deterministic bounded earthworks, connected graph and
 material footprints, dry-water behavior, control-site reachability, circuit
-continuity, and the trail-first cinematic.
+continuity, and the trail-first cinematic. Downhill tests also take a real
+bike over a generated course from rest with throttle alone. In a traced
+recording, `MX` rows give station index, x, z, built and original heights
+in metres. `RIDE` rows give seconds, nearest station, distance to that
+station, speed in m/s, seconds airborne and rider elevation. The game also
+logs individual scored impacts and the time across the finish.
 
 ## Current boundaries
 
-- There is one authored leisure circuit, not a hierarchy of paths or a dense
-  network.
+- There is one planned leisure circuit. A funded descent always connects
+  two points on this circuit.
 - Grade is longitudinal. Cross-slope is benched and given a drainage crossfall,
   but the resulting cross-slope is not yet separately constrained or reported.
 - Maximum grade can have reported exceptions when cut/fill limits cannot
@@ -332,12 +384,6 @@ continuity, and the trail-first cinematic.
   delta encodes the amount and sign of construction.
 - Wet cells are excluded from shaping and influence stamping, so the system
   does not build bridges, causeways, or snow-specific trails.
-- The route search is terrain-aware but does not yet simulate a motorcycle to
-  score detailed ride dynamics such as suspension load, jump risk, or sight
-  distance.
-
-These boundaries are intentional enough to keep the first circuit legible,
-but they also identify the natural extension points: explicit crossfall,
-stronger guarantees around local grade exceptions, a dedicated ribbon shader
-that makes fuller use of its along/across coordinates, a feature-local
-collision surface, bridges, and multiple path classes.
+- The downhill survey predicts jumps before construction. Suspension
+  travel, weather and the player's line can change the landing. The
+  designer does not optimize the main circuit for stunts.

@@ -14,6 +14,7 @@
 #
 # Scenes set the stage; without one the game simply starts in play:
 #   play      on foot at the trailhead, no opening (the default)
+#   downhill  ride the club run without jets (MOPPE_DOWNHILL=1, 2, ...)
 #   ride      the autopilot's ride                     (MOPPE_DEMO=1)
 #   wheelie   the autopilot riding wheelies       (MOPPE_DEMO=wheelie)
 #   forest    the same from the forest floor           (MOPPE_DEMO=forest)
@@ -239,6 +240,7 @@ case $scene in
 esac
 case $scene in
   play) stage MOPPE_OPENING=none; : "${seconds:=20}" ;;
+  downhill) stage MOPPE_DEMO=downhill; : "${seconds:=18}" ;;
   ride) stage MOPPE_DEMO=1; : "${seconds:=20}" ;;
   wheelie) stage MOPPE_DEMO=wheelie; : "${seconds:=20}" ;;
   forest) stage MOPPE_DEMO=forest; : "${seconds:=20}" ;;

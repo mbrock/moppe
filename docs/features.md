@@ -278,6 +278,31 @@ build, test, and change the code; read this when working on a feature.
   [Editing a gameplay reel](reels.md) shows how to film the sign,
   take over the steering and pull over in one shot, with separate
   recordings for landscape and portrait.
+- **Motocross downhills.** The Motorcycle Association builds banked
+  descents off its old circuit wherever the survey and local dues allow.
+  On the motocross bike, press `M`, then `Enter` twice, search for
+  `downhill 1` and press `Enter`. Right-click the orange start marker
+  to arrive facing downhill. Or launch at a gate and ride it yourself.
+
+  ```sh
+  MOPPE_DEMO=downhill-start ./build/moppe.app/Contents/MacOS/moppe --seed 123
+  ```
+
+  Hold `W` to follow the racing line at about 60 km/h. Steer to take
+  over. The jets are optional. Cross the checkers to start the clock,
+  take off between the orange pennants and aim for the short blue posts.
+  The next checkerboards stop the clock. Leaving the course cancels the
+  attempt. Each line keeps its best time for this world session.
+
+  ```sh
+  tools/record /tmp/descent.mp4 downhill --seconds 18 --sound full
+  MOPPE_RIDE_CAMERA=lip tools/record /tmp/air.mp4 downhill --start 4 --seconds 3
+  MOPPE_DOWNHILL=2 tools/record /tmp/long.mp4 downhill --seconds 28
+  ```
+
+  `MOPPE_DOWNHILL` numbers the lines from 1. `MOPPE_RIDE_CAMERA=ridge`
+  tracks the hillside from above. The available runs, lengths and jump
+  positions vary by world. See [the club survey](trails.md#club-downhills).
 - Wheel spray, leaves, landing dust and hot jet embers follow their own
   arcs. `tools/record OUT.mp4 ride --seconds 6` shows the trail and the
   jet. `snowmobile` shows the lit powder kicked up by the track. Use the

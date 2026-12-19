@@ -1600,7 +1600,20 @@ namespace moppe::game {
     places.clear ();
     stops.clear ();
     marks.clear ();
-    places.reserve (names.size () + routes.size ());
+    const auto& runs = world.trails ().downhills;
+    places.reserve (names.size () + routes.size () + runs.size ());
+    courses.clear ();
+    courses.reserve (runs.size ());
+    for (const auto& run : runs) {
+      courses.push_back ("Motocross downhill " +
+                         std::to_string (courses.size () + 1));
+      places.push_back ({ .kind = Mark::Kind::Place,
+                          .position = on_map (terrain::at_elevation (
+                            run.points[run.start], run.heights[run.start])),
+                          .colour = DisplayColor (.92f, .29f, .04f),
+                          .name = courses.back ().c_str (),
+                          .max_span = 16000.f * u::m });
+    }
     stops.reserve (sites.bus.stops ().size ());
     // Drop the pin in the clear entrance so that following the marker
     // approaches the yard on foot without crossing walls or water.
@@ -1881,6 +1894,7 @@ namespace moppe::game {
   }
 
   void HeadsUp::forget_map () {
+    downhill = {};
     // On desktop, releasing the future joins before its borrows expire.
     m_local_paint = {};
 #ifndef __EMSCRIPTEN__
@@ -2709,6 +2723,18 @@ namespace moppe::game {
       add_fishing_readings (hud_state, w);
       add_prompt (hud_state, w);
       w.company.add_readings (hud_state, w.session);
+      std::string race;
+      if (downhill.phase != DownhillClock::Phase::Idle &&
+          downhill.course < w.world.trails ().downhills.size () &&
+          !map.open () && !w.session.logic ().m_on_moon) {
+        hud_state.thumb_hint = hud_state.wheelie_hint = false;
+        if (hud_state.notice_age > 6.f * u::s) {
+          race =
+            downhill.reading (w.world.trails ().downhills[downhill.course]);
+          hud_state.notice = race.c_str ();
+          hud_state.notice_age = 1.f * u::s;
+        }
+      }
       const bool on_moon = w.session.logic ().m_on_moon;
       const auto fires = frame.fires;
       if (!on_moon && !local) {

@@ -289,7 +289,8 @@ namespace moppe {
           if (wh > gh + 0.05f * u::m || length2 (flow) > 1e-4f)
             return terrain::surface_elevation_value (std::max (wh, gh)) * u::m;
           return std::nullopt;
-        });
+        },
+        generated_world ().trails ().downhills);
     }
 
     void MoppeGame::lay_boardwalks () {

@@ -614,6 +614,23 @@ namespace moppe::game {
       displacement (direction_value (session.subject_heading ())),
       unit_direction (Vec3 (0.0f, 0.0f, 1.0f)));
 
+    // A map pick at a start gate faces the bike down the run. Keep
+    // the rider in the current copy of the world across a seam.
+    if (logic.m_doing == Doing::driving (Machine::bike) ||
+        logic.m_doing == Doing::driving (Machine::mountain_bike)) {
+      for (const auto& run : ground.generated.trails ().downhills) {
+        const auto start = terrain::nearest_image (
+          run.points[run.start], target, ground.period ());
+        if (hypot (target - start) <= 12.f * u::m) {
+          set_down (
+            session,
+            { .machine = ground.on_ground (start),
+              .heading = unit_direction (lift (plan_value (run.heading ()))) });
+          return;
+        }
+      }
+    }
+
     // A pick can be on a constructed surface, including a bridge over
     // open water. Test and place on the same support the tyres will meet.
     const meters_t ground_y = y_of (ground.on_ground (target));

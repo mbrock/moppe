@@ -5,6 +5,7 @@
 
 #include <moppe/gfx/mat4.hh>
 #include <moppe/mov/ground_contact.hh>
+#include <moppe/terrain/downhill.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -1625,6 +1626,89 @@ namespace moppe::game {
       return t == terrain::WayTier::Trail || t == terrain::WayTier::FaintPath;
     }
 
+    // Flexible course poles, in pairs so even the blind side of a
+    // takeoff reads against the sky. The checkerboards face up-course.
+    void add_course (const terrain::DownhillRun& run) {
+      render::DrawList dl;
+      dl.lit (true);
+      dl.fogged (true);
+      dl.begin (render::Prim::Triangles);
+      const auto& line = run.points;
+      const auto origin = line[line.size () / 2];
+      constexpr DisplayColor orange { 1.f, .285f, .035f };
+      constexpr DisplayColor blue { .055f, .39f, .66f };
+      constexpr DisplayColor cream { .99f, .95f, .8f };
+      constexpr DisplayColor ink { .085f, .108f, .125f };
+      enum class Gate { Start, Lip, Landing, Finish };
+      const auto gate = [&] (std::size_t i, Gate kind) {
+        const auto d = direction_of (line[i + 1] - line[i - 1]);
+        const auto dir = unit_direction (lift (plan_value (d)));
+        const auto across = plan_unit_direction (
+          Vec2 (-plan_value (d).z (), plan_value (d).x ()));
+        const auto side = unit_direction (lift (plan_value (across)));
+        const bool check = kind == Gate::Start || kind == Gate::Finish;
+        const bool low = kind == Gate::Landing;
+        const auto top = (check ? 2.6f : low ? .85f : 1.75f) * u::m;
+        const auto colour = low || kind == Gate::Finish ? blue : orange;
+        for (const auto offset : { -run.half_width, run.half_width }) {
+          const auto sign = offset / run.half_width;
+          const auto at = line[i] + along (across, offset);
+          const auto base = displacement (
+            lift (plan_value (at - origin), meters_value (road_ground (at))));
+          const auto stripe = [&] (meters_t a, meters_t b, DisplayColor c) {
+            box (dl,
+                 base + along (up, .5f * (a + b)),
+                 dir,
+                 side,
+                 up,
+                 .05f * u::m,
+                 .05f * u::m,
+                 .5f * (b - a),
+                 c);
+          };
+          stripe (-.55f * u::m, top - .62f * u::m, ink);
+          stripe (top - .62f * u::m, top - .45f * u::m, cream);
+          stripe (top - .45f * u::m, top, colour);
+          if (low)
+            continue;
+          // Two broad orange bands on takeoff pennants. Start and
+          // finish carry four rows of alternating squares instead.
+          const int columns = check ? 3 : 1;
+          const int rows = check ? 4 : 3;
+          const auto x = check ? .21f * u::m : .47f * u::m;
+          const auto y = check ? .21f * u::m : .15f * u::m;
+          for (int r = 0; r < rows; ++r)
+            for (int c = 0; c < columns; ++c) {
+              const auto centre =
+                base + along (side, sign * (.05f * u::m + (c + .5f) * x)) +
+                along (up, top - (r + .5f) * y);
+              box (dl,
+                   centre,
+                   dir,
+                   side,
+                   up,
+                   .012f * u::m,
+                   x * .5f,
+                   y * .5f,
+                   (r + c) % 2 ? cream
+                   : check     ? ink
+                               : colour);
+            }
+        }
+      };
+      gate (terrain::downhill_start_gate, Gate::Start);
+      for (const auto& jump : run.jumps) {
+        gate (jump.lip, Gate::Lip);
+        gate (jump.landing, Gate::Landing);
+      }
+      gate (terrain::downhill_finish_gate (run), Gate::Finish);
+      dl.end ();
+      out.m_bridges.push_back ({ renderer.create_mesh (dl),
+                                 into_period (origin, out.m_period),
+                                 .55f * run.length + 280.f * u::m });
+      ++out.m_furniture_count;
+    }
+
     void add_road (std::size_t index, const terrain::Road& road) {
       const auto eff_tier = tier (road);
       const bool is_foot = trail (road);
@@ -1668,7 +1752,8 @@ namespace moppe::game {
                                 const map::SurfaceGeometry& surface,
                                 const terrain::RoadNetwork& roads,
                                 const terrain::RoadSurface& road_surface,
-                                StreamWaterQuery stream_water) {
+                                StreamWaterQuery stream_water,
+                                std::span<const terrain::DownhillRun> runs) {
     m_bridges.clear ();
     m_lanterns.clear ();
     m_bridge_count = 0;
@@ -1684,6 +1769,8 @@ namespace moppe::game {
       builder.add_road (i, roads.roads[i]);
       co_await std::suspend_always {};
     }
+    for (const auto& run : runs)
+      builder.add_course (run);
     builder.report ();
     add_guardrails (road_surface);
   }

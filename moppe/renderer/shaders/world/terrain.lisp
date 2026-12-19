@@ -2223,8 +2223,11 @@
                        (road-point-shoulder rv-road)))
           ;; A trodden path parts the grass and shrubs only underfoot.
           ;; It gets no mown verge. Faint old ways keep their cover.
+          ;; A broad competition bench also clears the shoulders:
+          ;; leave room for the course flags and the rider's bars.
+          (rv-half (road-point-half-width rv-road))
           (rv-edge (mix (- rv-tread 0.05)
-                        (* 0.94 (road-point-half-width rv-road))
+                        (+ (* 0.94 rv-half) (* 0.95 (step 2.0 rv-half)))
                         (road-point-footpath rv-road)))
           (rv-fray (* 0.9 (- (value-noise (* xz 0.7)) 0.5)))
           (rv-mow-scale (- 1.0 (* 0.55 (road-point-track rv-road)))))
@@ -2246,7 +2249,25 @@
 
 ;;; Wheels polish a narrow line through the mineral tread. Dark humus
 ;;; and the loose stones pushed out of the line collect at its edges.
-(define-shader-function footpath-albedo (ground across half-width is-faint
+;;; On the wide riding bench tyres follow one another. A second,
+;;; less worn line wanders in and out of the racing line. Fade the
+;;; narrow dark cuts once the pixel footprint is wider than a tyre.
+(define-shader-function racing-loam (earth across along fleck grain pixel)
+  (let* ((drift (wheel-drift along))
+         (line (+ (* 0.42 (sin (* along 0.047))) (* 1.4 drift)))
+         (loose (+ (* 0.11 fleck) (* 0.05 grain)))
+         (rut (abs (+ (- across line) loose)))
+         (pass (abs (+ across (* 0.96 (sin (+ 1.2 (* along 0.067))))
+                       (* -1.0 drift) loose)))
+         (sweep (- 1.0 (smoothstep 0.25 1.1 rut)))
+         (scuff (max (line-cover rut 0.115 pixel)
+                     (* 0.56 (line-cover pass 0.095 pixel))))
+         (bank (smoothstep 1.45 2.38 (+ (abs across) (* 0.34 fleck))))
+         (clay (mix (* earth (vec3 1.08 0.92 0.78))
+                    (vec3 0.53 0.345 0.194) (* 0.38 sweep))))
+    (* clay (+ 1.0 (* 0.19 sweep) (* -0.37 scuff) (* -0.22 bank)))))
+
+(define-shader-function footpath-albedo (ground across along half-width is-faint
                                          micro meso edge-width)
   (let* ((fleck (- (swizzle meso :x) 0.5))
          (grain (- (swizzle micro :x) 0.5))
@@ -2261,7 +2282,10 @@
          (earth (* (mix humus (vec3 0.56 0.50 0.41) stone)
                    (+ 1.0 (* 0.7 grain) (* 0.38 fleck))))
          (cover (line-cover d (+ half-width 0.08) (max 0.15 edge-width))))
-    (mix ground earth (* (mix 0.98 0.68 is-faint) cover))))
+    (mix ground (only-where (> half-width 2.0) earth
+                  (racing-loam earth across along fleck grain
+                               (max 0.025 edge-width)))
+         (* (mix 0.98 0.68 is-faint) cover))))
 
 ;;; The direction's length carries the coastal/coherence mask, not a unit
 ;;; vector across a headland's conflicting arrivals. This shapes materials
@@ -2515,6 +2539,7 @@
           (path-ground
             (mix road-ground
                  (footpath-albedo road-ground road-across
+                                  (road-point-along road)
                                   (swizzle seg-shape :x)
                                   (road-point-faint road)
                                   micro meso road-edge)
@@ -3100,7 +3125,7 @@
                                                 *detail-meso* metres ,footprint))
                              (faint (step 1.5 (- 0.0 (swizzle run-info :w))))
                              (soil (footpath-albedo field-albedo road-side
-                                     road-half faint micro meso (swizzle pixel :y))))
+                                     road-on road-half faint micro meso (swizzle pixel :y))))
                         (mix field-albedo soil reach))))
                  'field-albedo))
           (sun (swizzle sun-direction :xyz))

@@ -6,6 +6,7 @@
 
 #include <moppe/game/action_wheel.hh>
 #include <moppe/game/bus.hh>
+#include <moppe/game/downhill_clock.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/harvester_render.hh>
 #include <moppe/game/hud.hh>
@@ -116,6 +117,7 @@ namespace moppe::game {
     std::optional<Hud::PromptHit> prompt_hit (
       std::optional<std::pair<points_t, points_t>> pointer = {}) const;
     bool on_chart (points_t x, points_t y) const;
+    DownhillClock downhill;
     MapSheet map;
     Navigator navigator;
     // Last absolute pointer in the atlas, for the terrain readout.
@@ -163,6 +165,7 @@ namespace moppe::game {
     // The survey and the bus stops borrow the installed world's names.
     // Rebuild only the moving part of the legend at each reading.
     struct Legend {
+      std::vector<std::string> courses;
       std::vector<MapSheet::Mark> places, stops, marks;
       void survey (const GeneratedWorld& world,
                    const WorldLayout& sites,

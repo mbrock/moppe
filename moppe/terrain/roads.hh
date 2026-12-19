@@ -331,6 +331,8 @@ namespace moppe::terrain {
     std::vector<Post> posts;
   };
 
+  struct DownhillRun;
+
   // The built roads exactly, finer than the height field's samples: the
   // authority the renderer's near ground and every body's footing read, so
   // that what is drawn is what is driven on. Over a built road's tread the
@@ -368,6 +370,13 @@ namespace moppe::terrain {
     // Lay an ungraded tread once building sites are known. Points are
     // continuous across seams. No new links in the driving network.
     void add_footpath (std::span<const plan_position_t> points);
+
+    void add_downhill (const DownhillRun& run);
+
+    // From here to the racing line six stations ahead, only on the
+    // association's one-way runs. Ordinary footpaths have no such line.
+    std::optional<plan_displacement_t>
+    downhill_aim (plan_position_t here, const RoadSample& lane) const;
 
     bool empty () const noexcept {
       return m_segment_count == 0;
@@ -527,11 +536,19 @@ namespace moppe::terrain {
     }
 
   private:
+    void add_path (std::span<const plan_position_t> points,
+                   meters_t half_width,
+                   std::span<const SurfaceElevation> heights,
+                   std::span<const grade_t> slopes);
     auto paver (auto& buckets, auto& ramps);
     RoadFormation m_formation;
     plan_extent_t m_period {};
     int m_buckets_x = 0;
     int m_buckets_z = 0;
+    struct RunSegments {
+      std::size_t first, end;
+    };
+    std::vector<RunSegments> m_downhills;
     std::size_t m_segment_count = 0;
     bool m_has_bridges = false;
     std::vector<std::array<float, 4>> m_rows;

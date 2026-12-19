@@ -415,6 +415,14 @@ namespace moppe::game {
                             generated_world ().water_view (),
                             nearby.visitors (),
                             &around);
+    const bool riding = logic ().m_doing == Doing::driving (Machine::bike);
+    m_heads_up.downhill.step (
+      floor.generated.trails ().downhills,
+      floor.period (),
+      riding ? std::optional (moppe::plan (session ().bike ().position ()))
+             : std::nullopt,
+      dt,
+      logic ().m_landed_clean && logic ().m_landed_age <= dt);
     if (!playing_sand && logic ().m_sand.active)
       focus_sand (true);
     if (const auto& plot = m_places.riga.kalna) {

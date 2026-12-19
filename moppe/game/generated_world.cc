@@ -6,6 +6,7 @@
 #include <moppe/game/raster_cache.hh>
 #include <moppe/game/world_cache.hh>
 #include <moppe/profile.hh>
+#include <moppe/terrain/downhill.hh>
 #include <moppe/terrain/moisture.hh>
 #include <moppe/terrain/readings.hh>
 #include <moppe/terrain/river.hh>
@@ -795,6 +796,50 @@ namespace moppe::game {
                         plan_extent (m_surface.domain ().period_x (),
                                      m_surface.domain ().period_z ())),
         m_forest (std::move (forest)) {
+    const auto period = plan_extent (m_surface.domain ().period_x (),
+                                     m_surface.domain ().period_z ());
+    auto club = terrain::plan_downhills (
+      m_trails.alignment.points,
+      m_roads,
+      m_road_surface,
+      period,
+      [&] (plan_position_t p) {
+        const auto at = at_height (terrain::wrap (p, period), 0.f * u::m);
+        return terrain::RidingGround {
+          spatial::sample<terrain::surface_elevation> (m_surface, at),
+          spatial::sample<terrain::surface_elevation> (m_build->water, at)
+        };
+      });
+    m_trails.downhills = std::move (club.runs);
+    constexpr auto cube = u::m * u::m * u::m;
+    std::cerr << "moppe: club: " << m_trails.downhills.size () << " runs, "
+              << club.spent.numerical_value_in (cube) << " of "
+              << club.budget.numerical_value_in (cube) << " m3 of work\n";
+    for (const auto& run : m_trails.downhills) {
+      m_road_surface.add_downhill (run);
+      const auto top = run.points.front ();
+      std::cerr << "moppe: downhill at " << meters_value (x_of (top)) << ' '
+                << meters_value (z_of (top)) << ", "
+                << meters_value (run.length) << " m, "
+                << (run.heights.front () - run.heights.back ())
+                     .numerical_value_in (u::m)
+                << " m drop, " << run.jumps.size () << " jumps, "
+                << run.cut.numerical_value_in (cube) << " cut, "
+                << run.fill.numerical_value_in (cube) << " filled\n";
+      if (environment ("MOPPE_DOWNHILL_TRACE")) {
+        for (std::size_t i = 0; i < run.points.size (); ++i) {
+          const auto pt = run.points[i];
+          std::cerr << "MX " << i << ' ' << meters_value (x_of (pt)) << ' '
+                    << meters_value (z_of (pt)) << ' '
+                    << terrain::surface_elevation_value (run.heights[i]) << ' '
+                    << terrain::surface_elevation_value (
+                         spatial::sample<terrain::surface_elevation> (
+                           m_surface,
+                           at_height (terrain::wrap (pt, period), 0.f * u::m)))
+                    << '\n';
+        }
+      }
+    }
     {
       std::uint32_t tag = 2166136261U;
       for (const char c : recipe_cache_identity (m_recipe)) {
@@ -815,10 +860,13 @@ namespace moppe::game {
         include (std::array { count, static_cast<std::uint32_t> (road.tier) });
         include (road.points);
       }
+      for (const auto& run : m_trails.downhills) {
+        include (run.points);
+        include (run.heights);
+        include (run.outslope);
+      }
       m_world_tag = tag;
     }
-    const auto period = plan_extent (m_surface.domain ().period_x (),
-                                     m_surface.domain ().period_z ());
     m_road_surface.place_guardrails (m_roads, [&] (plan_position_t at) {
       const position_t ground =
         at_height (terrain::wrap (at, period), 0.f * u::m);

@@ -94,6 +94,31 @@ namespace moppe::terrain {
   using TrailUseMap =
     spatial::Bundle<TerrainDomain, TrailInfluence, HomeBaseInfluence>;
 
+  // The club builds these short, one-way diversions after the public
+  // ways have settled. Stations go downhill in an unwrapped chart.
+  struct DownhillRun {
+    static constexpr meters_t half_width = 2.4f * u::m;
+    // Keep the grid clear of the merge with the climbing trail.
+    static constexpr std::size_t start = 6;
+    static constexpr auto pitch = 2.f * u::m;
+
+    plan_direction_t heading () const {
+      return direction_of (points[start + 4] - points[start]);
+    }
+
+    struct Jump {
+      std::size_t lip;
+      std::size_t landing;
+    };
+    std::vector<plan_position_t> points;
+    std::vector<SurfaceElevation> heights;
+    std::vector<grade_t> outslope;
+    std::vector<Jump> jumps;
+    meters_t length {};
+    cubic_meters_t cut {};
+    cubic_meters_t fill {};
+  };
+
   // The plan's one circuit, its continuous alignment, and its two physical
   // surface readings. The ordered circuit is connected by construction.
   struct TrailNetwork {
@@ -106,6 +131,8 @@ namespace moppe::terrain {
     // this retained construction layer remains inspectable and reversible.
     std::vector<ElevationChange> earthwork_delta;
     TrailUseMap use;
+    // Derived from the finished roads and water, never serialized.
+    std::vector<DownhillRun> downhills {};
   };
 
   struct TrailFormationResult {

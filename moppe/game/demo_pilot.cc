@@ -4,9 +4,11 @@
 #include <moppe/game/demo_pilot.hh>
 #include <moppe/spatial/geometry.hh>
 
+#include <charconv>
 #include <cmath>
 #include <cstdlib>
 #include <initializer_list>
+#include <iostream>
 #include <string_view>
 
 namespace moppe::game {
@@ -65,9 +67,17 @@ namespace moppe::game {
 
   DemoOptions DemoOptions::requested () {
     const auto* name = environment ("MOPPE_DEMO");
-    return parse (name ? name : "",
-                  environment ("MOPPE_DEMO_ROAD"),
-                  environment ("MOPPE_CONTROL_FILE") != nullptr);
+    auto options = parse (name ? name : "",
+                          environment ("MOPPE_DEMO_ROAD"),
+                          environment ("MOPPE_CONTROL_FILE") != nullptr);
+    if (const auto* n = environment ("MOPPE_DOWNHILL")) {
+      const auto* end = n + std::string_view (n).size ();
+      std::size_t which = 0;
+      const auto result = std::from_chars (n, end, which);
+      if (result.ec == std::errc {} && result.ptr == end && which)
+        options.downhill = which - 1;
+    }
+    return options;
   }
 
   InputFrame DemoPilot::steer (InputFrame input,
@@ -134,6 +144,37 @@ namespace moppe::game {
     }
     const std::optional<Machine> driven =
       driven_machine (session.logic ().m_doing);
+    if (demo == "downhill") {
+      const auto& runs = ground.generated.trails ().downhills;
+      if (driven != Machine::bike || m_options.downhill >= runs.size ())
+        return input;
+      const auto& run = runs[m_options.downhill];
+      const auto& bike = session.bike ();
+      const auto& line = run.points;
+      const auto p = terrain::nearest_image (
+        plan (bike.position ()), line.front (), ground.period ());
+      const auto here = std::ranges::min_element (
+        line, {}, [p] (plan_position_t q) { return dot (q - p, q - p); });
+      const auto i = std::size_t (here - line.begin ());
+      const auto speed =
+        length (velocity_value (bike.velocity ())) * u::m / u::s;
+      const auto left = float (line.size () - i) * run.pitch;
+      const auto target = std::clamp ((left - 12.f * u::m) / (2.f * u::s),
+                                      0.f * u::m / u::s,
+                                      25.f * u::m / u::s);
+      if (environment ("MOPPE_DOWNHILL_TRACE"))
+        std::cerr << "RIDE " << total_time.numerical_value_in (u::s) << ' ' << i
+                  << ' ' << meters_value (hypot (*here - p)) << ' '
+                  << speed_value (speed) << ' '
+                  << bike.airtime ().numerical_value_in (u::s) << ' '
+                  << meters_value (y_of (bike.position ())) << '\n';
+      // Hold the same throttle as a player. Brake in the finish chute.
+      return { .drive =
+                 std::clamp (.36f * speed_value (target - speed), -1.f, 1.f) *
+                 control_signal[one],
+               .look_yaw = look_yaw,
+               .look_pitch = look_pitch };
+    }
     if (m_options.road_mark && driven &&
         machine_kind (*driven).medium == Medium::land &&
         *driven != Machine::snowmobile &&

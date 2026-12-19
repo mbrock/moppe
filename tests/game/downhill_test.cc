@@ -1,0 +1,109 @@
+#include <moppe/game/downhill_clock.hh>
+#include <moppe/game/game_session.hh>
+#include <moppe/game/way_back.hh>
+#include <moppe/mov/box3d_vec.hh>
+
+#include <tests/game/road_fixture.hh>
+#include <tests/test.hh>
+
+#include <algorithm>
+#include <utility>
+#include <vector>
+
+// Start at the map marker, ride with the throttle alone and count
+// actual wheel departures and touchdowns on the finished surface.
+MOPPE_TEST (downhill_ridden_on_the_suspension_without_jets) {
+  using namespace moppe;
+  std::vector<plan_position_t> circuit;
+  for (int i = 0; i <= 420; ++i)
+    circuit.push_back (plan_position (90.f + 2.f * i, 500.f));
+  test::RoadFixture hill (
+    [] (float x, float) { return (160.f - .1f * x) * u::m; },
+    1024.f * u::m,
+    128,
+    0.f * u::m,
+    200.f * u::m,
+    {},
+    std::move (circuit));
+  const auto& runs = hill.generated.trails ().downhills;
+  MOPPE_CHECK (!runs.empty ());
+  const auto& run = runs.front ();
+  const auto& surface = hill.generated.surface ();
+  const auto& roads = hill.generated.road_surface ();
+  mov::attach_roads (surface, &roads);
+  game::GameSession session (hill.params, surface);
+  session.set_mode (game::Doing::driving (game::Machine::bike));
+  game::teleport_to (session, hill.ground (), run.points[run.start]);
+  const auto& bike = session.bike ();
+  const auto step = [&] (game::InputFrame input) {
+    game::advance_game_session (
+      hill.params, surface, session, input, seconds (1.f / 60.f));
+  };
+  game::DownhillClock clock;
+  std::size_t landings = 0;
+  bool finished = false;
+  meters_t widest {};
+  for (int frame = 0; frame < 60 * 40; ++frame) {
+    const auto air = bike.airtime ();
+    step ({ .drive = 1.f * control_signal[one] });
+    if (air > .55f * u::s && bike.grounded ())
+      ++landings;
+    const auto p = plan (bike.position ());
+    clock.step (runs,
+                hill.ground ().period (),
+                p,
+                seconds (1.f / 60.f),
+                session.logic ().m_landed_clean &&
+                  session.logic ().m_landed_age <= seconds (1.f / 60.f));
+    const auto lane = roads.nearest (p);
+    if (!lane.benched)
+      break;
+    widest = std::max (widest, abs (lane.across));
+    if (hypot (run.points.back () - p) < 14.f * u::m) {
+      finished = true;
+      break;
+    }
+  }
+  // Manual steering takes precedence even while on the tread.
+  step (
+    { .turn = -.8f * control_signal[one], .drive = 1.f * control_signal[one] });
+  mov::attach_roads (surface, nullptr);
+  MOPPE_CHECK (session.logic ().m_controls.turn == -.8f * control_signal[one]);
+  MOPPE_CHECK (finished);
+  MOPPE_CHECK (widest < run.half_width);
+  MOPPE_CHECK (landings == run.jumps.size ());
+  MOPPE_CHECK (clock.phase == game::DownhillClock::Phase::Finished);
+  MOPPE_CHECK (clock.elapsed > 10.f * u::s);
+  MOPPE_CHECK (clock.best[0] == clock.elapsed);
+  MOPPE_CHECK (clock.clean == landings);
+}
+
+// A straight course with its start gates across the seam. The time
+// between the gates is the same at different sampling frequencies.
+MOPPE_TEST (downhill_clock_follows_gate_crossings_and_rejects_shortcuts) {
+  using namespace moppe;
+  const auto period = plan_extent (512.f * u::m, 512.f * u::m);
+  std::vector<terrain::DownhillRun> runs (1);
+  auto& run = runs.front ();
+  for (int i = 0; i < 129; ++i)
+    run.points.push_back (plan_position (496.f + 2.f * i, 50.f));
+  using Clock = game::DownhillClock;
+  Clock clock;
+  const auto ride = [&] (int step, seconds_t dt) {
+    for (int i = 12; i <= 230; i += step)
+      clock.step (
+        runs, period, plan_position (float ((496 + i) % 512), 50.f), dt, false);
+  };
+  clock.step (runs, period, run.points[run.start], .1f * u::s, false);
+  MOPPE_CHECK (clock.phase == Clock::Phase::Ready);
+  clock.step (runs, period, run.points[100], .1f * u::s, false);
+  MOPPE_CHECK (clock.phase == Clock::Phase::Idle);
+  ride (3, .15f * u::s);
+  MOPPE_CHECK (clock.phase == Clock::Phase::Finished);
+  // 200 m from station 11 to 111, ridden at 20 m/s.
+  MOPPE_CHECK_NEAR (seconds_value (clock.elapsed), 10.f, .001f);
+  clock.step (runs, period, std::nullopt, .1f * u::s, false);
+  ride (2, .15f * u::s);
+  MOPPE_CHECK_NEAR (seconds_value (clock.elapsed), 15.f, .001f);
+  MOPPE_CHECK_NEAR (seconds_value (clock.best[0]), 10.f, .001f);
+}
