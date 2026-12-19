@@ -750,27 +750,6 @@ namespace moppe::game {
       }
     }
 
-    bool inside_clip (const render::CurveClip& clip, points_t x, points_t y) {
-      if (clip.v[3] >= 0.0f)
-        return x >= (clip.v[0] + 7.f) * u::pt &&
-               x <= (clip.v[2] - 7.f) * u::pt &&
-               y >= (clip.v[1] + 7.f) * u::pt && y <= (clip.v[3] - 7.f) * u::pt;
-      const points_t dx = x - clip.v[0] * u::pt;
-      const points_t dy = y - clip.v[1] * u::pt;
-      return hypot (dx, dy) <= (clip.v[2] - 7.f) * u::pt;
-    }
-  }
-
-  bool MapViewTransform::same_projection (const MapViewTransform& v) const {
-    return center == v.center && period == v.period && span_x == v.span_x &&
-           span_z == v.span_z && screen_cx == v.screen_cx &&
-           screen_cy == v.screen_cy && right_x == v.right_x &&
-           right_z == v.right_z && down_x == v.down_x && down_z == v.down_z &&
-           scale == v.scale && whole_world == v.whole_world &&
-           alpha == v.alpha && navigator == v.navigator && focus == v.focus &&
-           rise == v.rise && run == v.run && relief == v.relief &&
-           origin_level == v.origin_level &&
-           std::ranges::equal (clip.v, v.clip.v);
   }
 
   void MapContourCache::clear () noexcept {
@@ -1743,7 +1722,7 @@ namespace moppe::game {
       const ScreenPt sp = project (view, dx, dz);
       sx = sp.x;
       sy = sp.y;
-      return inside_clip (view.clip, sx, sy);
+      return view.inside_clip (sx, sy, 7.f * u::pt);
     };
 
     const auto screen_dir = [&] (const plan_direction_t& fwd) {

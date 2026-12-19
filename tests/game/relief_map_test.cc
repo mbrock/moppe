@@ -743,6 +743,47 @@ MOPPE_TEST (map_sheet_inclined_grid_meets_its_graduations_on_each_edge) {
   MOPPE_CHECK (eastings >= 4 && northings >= 4);
 }
 
+MOPPE_TEST (map_sheet_fits_and_picks_a_local_nonperiodic_plot) {
+  using u::m;
+  using u::pt;
+  auto center = plan_position (226, -57);
+  const auto span = plan_extent (12.f * m, 30.f * m);
+  const render::ScreenRect area {
+    50.f * pt, 80.f * pt, 600.f * pt, 300.f * pt
+  };
+  auto view = game::MapViewTransform::north_up (center, span, area);
+  MOPPE_CHECK (view.scale == 10.f * pt / m);
+  MOPPE_CHECK (view.inside_clip (50.f * pt, 80.f * pt));
+  MOPPE_CHECK (!view.inside_clip (50.f * pt, 80.f * pt, 1.f * pt));
+  auto dial = view;
+  dial.clip = render::CurveClip::circle (120, 120, 12);
+  MOPPE_CHECK (dial.inside_clip (120.f * pt, 130.f * pt));
+  MOPPE_CHECK (!dial.inside_clip (120.f * pt, 130.f * pt, 3.f * pt));
+  const auto corner = view.project (plan_position (220, -72));
+  MOPPE_CHECK (corner.x == 290.f * pt && corner.y == 80.f * pt);
+  for (auto p : { center, plan_position (232, -42), plan_position (17, -19) }) {
+    auto pixel = view.project (p);
+    MOPPE_CHECK (view.pick (pixel.x, pixel.y) == p);
+  }
+  int rows = 0, columns = 0;
+  game::map_grid::each_line (
+    view, 2.f * m, [&] (bool x, int, meters_t step, auto line, auto) {
+      MOPPE_CHECK (step == 2.f * m);
+      if (x) {
+        MOPPE_CHECK (line.a.x == line.b.x);
+        ++columns;
+      } else {
+        MOPPE_CHECK (line.a.y == line.b.y);
+        ++rows;
+      }
+    });
+  MOPPE_CHECK (columns == 7 && rows == 16);
+  view.center_on (center, corner.x, corner.y);
+  MOPPE_CHECK (view.pick (corner.x, corner.y) == center);
+  auto empty = game::MapViewTransform::north_up (center, {}, area);
+  MOPPE_CHECK (empty.scale == game::points_per_metre_t {});
+}
+
 MOPPE_TEST (map_sheet_projection_cache_tracks_panning_and_ground_coverage) {
   LetteringSheet page;
   for (auto span : { 165.f, 820.f, 1800.f, 5400.f }) {

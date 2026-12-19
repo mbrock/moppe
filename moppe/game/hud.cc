@@ -121,9 +121,6 @@ namespace moppe {
         style.blue = colour.blue;
       }
 
-      // The chart's scale: points on the screen a metre of ground.
-      using points_per_metre_t = quantity<display_point / si::metre, float>;
-
       struct ChartPlacement {
         points_t radius, outer, x, y;
         bool compact;

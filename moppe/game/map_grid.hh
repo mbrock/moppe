@@ -1,7 +1,7 @@
 #ifndef MOPPE_GAME_MAP_GRID_HH
 #define MOPPE_GAME_MAP_GRID_HH
 
-#include <moppe/game/map_vectors.hh>
+#include <moppe/game/map_projection.hh>
 
 #include <cmath>
 
@@ -28,8 +28,8 @@ namespace moppe::game::map_grid {
   // Include one outlying line on either side to finish the alternating
   // border bars. Clipping of the lines themselves belongs to CurveList.
   template <typename Visit>
-  void each_line (MapViewTransform view, Visit visit) {
-    if (view.scale <= decltype (view.scale) {})
+  void each_line (MapViewTransform view, meters_t step, Visit visit) {
+    if (view.scale <= points_per_metre_t {} || step <= meters_t {})
       return;
     view.relief.reset ();
     const auto hw = .5f * view.span_x * view.scale;
@@ -38,7 +38,6 @@ namespace moppe::game::map_grid {
       view.offset_at (view.screen_cx - hw, view.screen_cy - hh, {});
     const auto se =
       view.offset_at (view.screen_cx + hw, view.screen_cy + hh, {});
-    const auto step = interval (view.span_x);
     for (const bool easting : { true, false }) {
       // The top edge covers the widest stretch of country.
       const auto lo = easting ? x_of (nw) : z_of (nw);
@@ -64,6 +63,11 @@ namespace moppe::game::map_grid {
         line = next;
       }
     }
+  }
+
+  template <typename Visit>
+  void each_line (const MapViewTransform& view, Visit visit) {
+    each_line (view, interval (view.span_x), visit);
   }
 }
 

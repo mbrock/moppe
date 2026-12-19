@@ -25,9 +25,6 @@ namespace moppe::game {
     using render::TextAlign;
     using render::TextStyle;
 
-    // How many points of the sheet a metre of the country takes.
-    using points_per_metre_t = quantity<display_point / si::metre, float>;
-
     constexpr DisplayColor map_paper { 0.948f, 0.932f, 0.886f };
     constexpr DisplayColor paper_trim { 0.720f, 0.690f, 0.620f };
     constexpr DisplayColor map_ink { 0.115f, 0.110f, 0.105f };
@@ -664,22 +661,13 @@ namespace moppe::game {
       bool near = false;
 
       MapViewTransform camera (const MapReliefCache& terrain) const {
-        MapViewTransform view {
-          .center = plan_position (west + .5f * span, north + .5f * span_z),
-          .period = plan_extent (period_x, period_z),
-          .span_x = span,
-          .span_z = span_z,
-          .screen_cx = map_x + .5f * side,
-          .screen_cy = map_y + .5f * side,
-          .right_x = scale,
-          .down_z = scale,
-          .scale = scale,
-          .clip = render::CurveClip::rect (points_value (map_x),
-                                           points_value (map_y),
-                                           points_value (map_x + side),
-                                           points_value (map_y + side)),
-          .whole_world = !near,
-        };
+        auto view = MapViewTransform::north_up (
+          plan_position (west + .5f * span, north + .5f * span_z),
+          plan_extent (span, span_z),
+          { map_x, map_y, side, side },
+          scale);
+        view.period = plan_extent (period_x, period_z);
+        view.whole_world = !near;
         if (near) {
           const auto close =
             1.f - smoothstep (240.f, 2300.f, meters_value (span));

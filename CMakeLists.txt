@@ -818,6 +818,7 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/irrigation_play.cc
   moppe/game/lawn.cc
   moppe/game/tiled_texture.cc
+  moppe/game/map_projection.cc
 )
 
 set(MOPPE_APPLICATION_SOURCES

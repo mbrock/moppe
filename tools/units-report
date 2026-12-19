@@ -155,6 +155,7 @@ AREAS = (
         "moppe/game/hud*", "moppe/game/heads_up*", "moppe/game/relief_map*",
         "moppe/game/map_*.hh", "moppe/game/map_sheet.cc",
         "moppe/game/map_vectors.cc", "moppe/game/map_ground.cc",
+        "moppe/game/map_projection.cc",
         "moppe/game/cursor*", "moppe/game/ground_marks*",
         "moppe/game/navigator*")),
     ("Companion / multiplayer", (
