@@ -1,7 +1,6 @@
 #include "projects.hh"
 #include "existing.hh"
 #include "names.hh"
-#include "number.hh"
 #include "plot.hh"
 
 #include <moppe/file_output.hh>
@@ -9,20 +8,12 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cmath>
-#include <format>
 #include <random>
 #include <sstream>
 #include <stdexcept>
 
 namespace moppe::garden {
   namespace {
-    void check_name (const std::string& name) {
-      if (!valid_title (name))
-        throw std::invalid_argument (
-          "Choose a short name without paths or dots at the ends.");
-    }
-
     // Prepare everything out of sight of the library, then reserve a new
     // folder. Renaming over that empty folder puts the whole project in
     // place together. A pre-existing folder, even an empty one, is safe.
@@ -62,23 +53,6 @@ namespace moppe::garden {
       return value.str ();
     }
 
-    template <class Q>
-    Q field (std::string text, std::string_view name, Q lo, Q hi) {
-      auto value = decimal (std::move (text));
-      if (!value || *value * Q::reference < lo || *value * Q::reference > hi)
-        throw std::invalid_argument (
-          std::format ("{} must be between {} and {}.",
-                       name,
-                       lo.numerical_value_in (Q::unit),
-                       hi.numerical_value_in (Q::unit)));
-      return *value * Q::reference;
-    }
-
-    degrees_t angle (const std::string& value,
-                     std::string_view name,
-                     degrees_t limit = 180.f * u::deg) {
-      return field (value, name, -limit, limit);
-    }
   }
 
   std::vector<Project> projects (const fs::path& root) {
@@ -98,72 +72,7 @@ namespace moppe::garden {
     return result;
   }
 
-  PlotOutline NewPlot::outline () const {
-    const meters_t w =
-      field (width, "Width in metres", 4.f * u::m, 200.f * u::m);
-    const meters_t d =
-      field (depth, "Depth in metres", 4.f * u::m, 200.f * u::m);
-    if (shape)
-      return shape->resized (w, d);
-    return PlotOutline::rectangle (w, d, (size_t (gate) + 2) % 4);
-  }
-
-  Perimeter NewPlot::perimeter () const {
-    if (!fenced)
-      return { {}, {} };
-    return { .opening =
-               field (opening, "Gate width", .9f * u::m, 10.f * u::m) };
-  }
-
-  std::string NewPlot::describe (std::string_view id) const {
-    check_name (name);
-    auto [parcel, start] = outline ().property (perimeter ());
-    auto coordinates = [] (plan_position_t p) {
-      return std::format (
-        "{} {}", meters_value (x_of (p)), meters_value (z_of (p)));
-    };
-    std::string offset = "riga";
-    if (clock != "riga" && clock != "Riga") {
-      const hours_t local =
-        field (clock, "UTC offset", -12.f * si::hour, 14.f * si::hour);
-      offset = std::format ("{}", local.numerical_value_in (si::hour));
-    }
-    const auto slope = [] (const auto& text, std::string_view name) {
-      constexpr auto limit = 25.f * grade[mp_units::percent];
-      return field (text, name, -limit, limit)
-        .numerical_value_in (mp_units::percent);
-    };
-    std::string corners;
-    for (auto v : parcel.corners ())
-      corners += "corner " + coordinates (v) + "\n";
-    std::string fence;
-    if (fenced)
-      fence = std::format ("fence {}\nopening {}\n",
-                           meters_value (parcel.fence ().height),
-                           meters_value (parcel.fence ().opening));
-    return std::format (
-      "MOPPE_PLOT 1\nid {}\nname {}\nlocation {} {} {}\nnorth {}\n"
-      "slope {} {}\n{}gate {}\nstart {}\n{}",
-      id,
-      name,
-      angle (latitude, "Latitude", 90.f * u::deg).numerical_value_in (u::deg),
-      angle (longitude, "Longitude").numerical_value_in (u::deg),
-      offset,
-      angle (north, "North angle").numerical_value_in (u::deg),
-      slope (slope_x, "East grade"),
-      slope (slope_z, "South grade"),
-      corners,
-      coordinates (parcel.gate ()),
-      coordinates (start),
-      fence);
-  }
-
-  Survey NewPlot::preview () const {
-    std::istringstream description (describe ("preview"));
-    return read_plot (description, {});
-  }
-
-  Survey NewPlot::create (const fs::path& root) const {
+  Survey PlotForm::create (const fs::path& root) const {
     return create_project (root / name, describe (new_id ()), [] (auto&) {});
   }
 
@@ -203,22 +112,10 @@ namespace moppe::garden {
     if (selected >= designs.size ())
       throw std::invalid_argument ("Choose an opening layout.");
 
-    // Keep source comments, measurements, landmarks and imported objects.
-    std::istringstream input (plot);
-    std::ostringstream data;
-    std::string line;
-    while (std::getline (input, line)) {
-      std::istringstream fields (line);
-      std::string key;
-      fields >> key;
-      if (key == "id")
-        line = "id " + new_id ();
-      if (key == "name")
-        line = "name " + name;
-      data << line << '\n';
-    }
+    auto copy = form ();
+    copy.name = name;
     return create_project (
-      root / name, std::move (data).str (), [&] (Survey& s) {
+      root / name, copy.describe (new_id (), this), [&] (Survey& s) {
         install_existing (s, features);
         if (!features.items.empty ())
           features.save (s, existing_file (s));

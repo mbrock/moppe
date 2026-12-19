@@ -18,6 +18,7 @@ namespace moppe::garden {
 
   // A snapshot of just the working files of a local property. A duplicate
   // has an independent identity and can never write to the source files.
+  struct PlotForm;
   struct LocalProject {
     Survey site;
     std::string plot;
@@ -25,6 +26,9 @@ namespace moppe::garden {
     std::vector<LayoutFile> designs;
 
     static LocalProject read (const fs::path& site);
+    PlotForm form () const;
+    Survey preview (const PlotForm&) const;
+    Survey revise (const PlotForm&) const;
     Survey duplicate (const fs::path& root,
                       const std::string& name,
                       size_t selected = 0) const;
@@ -34,7 +38,7 @@ namespace moppe::garden {
 
   // The text fields retain incomplete input while the user is typing.
   // Both preview and create pass through the normal plot reader.
-  struct NewPlot {
+  struct PlotForm {
     enum class Side { south, west, north, east };
     std::string name = "My garden";
     std::string width = "24", depth = "32";
@@ -43,6 +47,7 @@ namespace moppe::garden {
     Side gate = Side::south;
     bool fenced = true;
     std::string opening = "3";
+    meters_t rail_height = .9f * u::m;
 
     std::optional<PlotOutline> shape;
 
@@ -52,6 +57,8 @@ namespace moppe::garden {
     Survey create (const fs::path& root) const;
 
   private:
-    std::string describe (std::string_view id) const;
+    friend struct LocalProject;
+    std::string describe (std::string_view id,
+                          const LocalProject* source = nullptr) const;
   };
 }

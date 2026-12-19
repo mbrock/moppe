@@ -9,7 +9,7 @@ namespace moppe::garden {
   namespace {
     using u::m;
     MOPPE_TEST (local_plot_drawn_corners_follow_the_measured_frame) {
-      NewPlot draft;
+      PlotForm draft;
       draft.width = "20";
       draft.depth = "30";
       auto p = draft.outline ();
@@ -39,7 +39,7 @@ namespace moppe::garden {
     }
 
     MOPPE_TEST (local_plot_gate_stays_on_its_side_after_edits) {
-      NewPlot draft;
+      PlotForm draft;
       auto p = draft.outline ();
       auto gap = draft.perimeter ().opening;
       p.move_gate (plan_position (.2f, 3.75f), gap);
@@ -66,7 +66,7 @@ namespace moppe::garden {
 
     MOPPE_TEST (local_plot_split_and_measure_short_sides) {
       using C = OutlineCommand;
-      NewPlot draft { .width = "4.01", .depth = "200" };
+      PlotForm draft { .width = "4.01", .depth = "200" };
       OutlineEditor editor (draft.outline (), draft.perimeter ());
       editor.act (C::split);
       MOPPE_CHECK (editor.selected == 1 && editor.preview);
@@ -82,7 +82,7 @@ namespace moppe::garden {
 
     MOPPE_TEST (local_plot_boundary_drag_and_undo_are_one_transaction) {
       using C = OutlineCommand;
-      NewPlot draft;
+      PlotForm draft;
       OutlineEditor editor (draft.outline (), draft.perimeter ());
       auto rectangle = editor.drawing;
       const auto radius = .6f * m;
@@ -119,7 +119,7 @@ namespace moppe::garden {
 
     MOPPE_TEST (local_plot_editor_gate_move_and_exact_input) {
       using C = OutlineCommand;
-      NewPlot draft;
+      PlotForm draft;
       OutlineEditor editor (draft.outline (), draft.perimeter ());
       editor.act (C::notch);
       MOPPE_CHECK (editor.preview && editor.drawing.corners.size () == 6);

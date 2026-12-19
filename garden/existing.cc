@@ -17,8 +17,11 @@ namespace moppe::garden {
       const auto& p = features.items[i];
       if (!site_feature (p.kind))
         throw std::invalid_argument ("Choose an existing tree or structure.");
-      if (auto why = features.conflict (site, p, i); !why.empty ())
-        throw std::invalid_argument (std::string (why));
+      if (auto why = features.conflict (site, p, i); !why.empty ()) {
+        auto label = p.label.empty () ? std::string (name (p.kind)) : p.label;
+        throw std::invalid_argument ("Existing " + label + ". " +
+                                     std::string (why));
+      }
     }
     for (const auto& p : features.items) {
       if (p.roofed ()) {
@@ -39,17 +42,16 @@ namespace moppe::garden {
   const Proposal*
   new_conflict (const Survey& bare, const Survey& changed, const Plan& layout) {
     for (const auto& p : layout.items)
-      if (!p.on_clear_ground (changed) && p.on_clear_ground (bare))
+      if (!p.fits (changed) ||
+          (!p.on_clear_ground (changed) && p.on_clear_ground (bare)))
         return &p;
     return nullptr;
   }
 
-  Survey with_existing (const Survey& bare,
-                        const Plan& features,
-                        const Layouts& layouts) {
-    auto next = bare;
-    install_existing (next, features);
-    for (const auto& layout : layouts.list (bare)) {
+  void check_layouts (const Survey& bare,
+                      const Survey& next,
+                      std::span<const LayoutFile> layouts) {
+    for (const auto& layout : layouts) {
       if (!layout.preview)
         throw std::runtime_error ("Cannot check layout " + layout.title);
       if (auto* p = new_conflict (bare, next, *layout.preview)) {
@@ -59,6 +61,14 @@ namespace moppe::garden {
                                   " first.");
       }
     }
+  }
+
+  Survey with_existing (const Survey& bare,
+                        const Plan& features,
+                        const Layouts& layouts) {
+    auto next = bare;
+    install_existing (next, features);
+    check_layouts (bare, next, layouts.list (bare));
     return next;
   }
 }

@@ -15,7 +15,7 @@ namespace moppe::garden {
     using u::m;
     MOPPE_TEST (local_plot_keep_existing_features_across_new_layouts) {
       ScratchLayouts root;
-      auto site = NewPlot {}.create (root.directory);
+      auto site = PlotForm {}.create (root.directory);
       const auto design = site.directory.parent_path () / "design.garden";
       Layouts layouts (design);
       auto house = Proposal::make (Kind::house, plan_position (9, 7));
@@ -76,7 +76,7 @@ namespace moppe::garden {
 
     MOPPE_TEST (local_plot_existing_edit_protects_the_start_and_all_layouts) {
       ScratchLayouts root;
-      auto bare = NewPlot {}.create (root.directory);
+      auto bare = PlotForm {}.create (root.directory);
       Layouts layouts (bare.directory.parent_path () / "design.garden");
       auto bed = Proposal::make (Kind::bed, plan_position (6, 15));
       auto shed = Proposal::make (Kind::shed, bed.at);

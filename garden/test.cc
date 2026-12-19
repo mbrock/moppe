@@ -468,7 +468,7 @@ namespace moppe::garden {
     }
 
     MOPPE_TEST (garden_panning_and_walking_agree_after_turning) {
-      auto s = NewPlot {}.preview ();
+      auto s = PlotForm {}.preview ();
       const auto centre = s.parcel.bounds ().centre ();
       for (int angle : { 0, 35, 90, 173, 270 }) {
         for (int right : { 0, 1 }) {
@@ -508,7 +508,7 @@ namespace moppe::garden {
     MOPPE_TEST (local_plot_fits_between_controls_in_both_orientations) {
       for (auto width : { "5", "200" })
         for (auto depth : { "4", "180" }) {
-          auto s = NewPlot { .width = width,
+          auto s = PlotForm { .width = width,
                              .depth = depth,
                              .slope_x = "25",
                              .slope_z = "-20" }
@@ -973,7 +973,7 @@ namespace moppe::garden {
       ScratchLayouts root;
       auto library = root.directory / "Gardens";
       MOPPE_CHECK (projects (library).empty ());
-      NewPlot draft;
+      PlotForm draft;
       draft.name = "Līvas dārzs";
       draft.width = "4,5";
       draft.depth = "200";
@@ -982,10 +982,10 @@ namespace moppe::garden {
       draft.longitude = "174.77";
       draft.clock = "+12";
       draft.north = "-17";
-      for (auto side : { NewPlot::Side::south,
-                         NewPlot::Side::west,
-                         NewPlot::Side::north,
-                         NewPlot::Side::east }) {
+      for (auto side : { PlotForm::Side::south,
+                         PlotForm::Side::west,
+                         PlotForm::Side::north,
+                         PlotForm::Side::east }) {
         draft.gate = side;
         auto s = draft.preview ();
         MOPPE_CHECK (s.parcel.bounds ().width () == 4.5f * m);
@@ -1023,7 +1023,7 @@ namespace moppe::garden {
     MOPPE_TEST (garden_projects_reject_bad_inputs_before_creating_a_folder) {
       ScratchLayouts root;
       auto library = root.directory / "Gardens";
-      auto rejects = [&] (const NewPlot& draft) {
+      auto rejects = [&] (const PlotForm& draft) {
         try {
           draft.create (library);
           return false;
@@ -1032,21 +1032,21 @@ namespace moppe::garden {
         }
       };
       for (auto name : { "", "..", "../site", "x/y", "a\nb", "bad." })
-        MOPPE_CHECK (rejects (NewPlot { .name = name }));
+        MOPPE_CHECK (rejects (PlotForm { .name = name }));
       for (auto width : { "nan", "hello", "20 m", "3.9", "201", "20\n5" })
-        MOPPE_CHECK (rejects (NewPlot { .width = width }));
-      MOPPE_CHECK (rejects (NewPlot { .latitude = "90.1" }));
-      MOPPE_CHECK (rejects (NewPlot { .clock = "Paris" }));
-      MOPPE_CHECK (rejects (NewPlot { .north = "-181" }));
-      MOPPE_CHECK (rejects (NewPlot { .slope_x = "26" }));
+        MOPPE_CHECK (rejects (PlotForm { .width = width }));
+      MOPPE_CHECK (rejects (PlotForm { .latitude = "90.1" }));
+      MOPPE_CHECK (rejects (PlotForm { .clock = "Paris" }));
+      MOPPE_CHECK (rejects (PlotForm { .north = "-181" }));
+      MOPPE_CHECK (rejects (PlotForm { .slope_x = "26" }));
       MOPPE_CHECK (!fs::exists (library));
-      auto s = NewPlot {}.create (library);
-      MOPPE_CHECK (rejects (NewPlot { .width = "57" }));
+      auto s = PlotForm {}.create (library);
+      MOPPE_CHECK (rejects (PlotForm { .width = "57" }));
       auto after = Survey::load (s.directory);
       MOPPE_CHECK (after.plot_id == s.plot_id &&
                    after.parcel.corners () == s.parcel.corners ());
       fs::create_directory (library / "Unrelated");
-      MOPPE_CHECK (rejects (NewPlot { .name = "Unrelated" }));
+      MOPPE_CHECK (rejects (PlotForm { .name = "Unrelated" }));
       MOPPE_CHECK (fs::is_empty (library / "Unrelated"));
     }
 
@@ -1068,7 +1068,7 @@ start 212 206
 
     MOPPE_TEST (local_plot_turf_caches_only_nearby_ground) {
       auto s =
-        NewPlot { .width = "200", .depth = "200", .slope_x = "8" }.preview ();
+        PlotForm { .width = "200", .depth = "200", .slope_x = "8" }.preview ();
       const auto span = game::lawn::tile_size;
       const auto mid = plan_position (1.5f * span, 1.5f * span);
       auto mesh = plot_land (s, nullptr);
@@ -1117,7 +1117,7 @@ start 212 206
     }
 
     MOPPE_TEST (local_plot_pick_from_beyond_the_ground) {
-      auto s = NewPlot { .width = "200",
+      auto s = PlotForm { .width = "200",
                          .depth = "200",
                          .slope_x = "25",
                          .slope_z = "25" }
@@ -1137,7 +1137,7 @@ start 212 206
     MOPPE_TEST (local_plot_optional_rails_match_walking_shade_and_print) {
       ScratchLayouts root;
       for (bool fenced : { true, false }) {
-        NewPlot draft;
+        PlotForm draft;
         draft.name = fenced ? "Fenced" : "Open";
         draft.fenced = fenced;
         draft.opening = "2,5";
@@ -1169,7 +1169,7 @@ start 212 206
           MOPPE_CHECK ((z_of (plan (g.feet ())) < 32.f * m) == blocked);
         }
       }
-      NewPlot narrow;
+      PlotForm narrow;
       narrow.width = "4";
       narrow.opening = "5";
       bool invalid = false;
@@ -1179,12 +1179,12 @@ start 212 206
         invalid = true;
       }
       MOPPE_CHECK (invalid);
-      narrow.gate = NewPlot::Side::west;
+      narrow.gate = PlotForm::Side::west;
       MOPPE_CHECK (narrow.preview ().parcel.fence ().opening == 5 * m);
     }
 
     MOPPE_TEST (local_plot_walk_out_of_the_gate_stops_before_the_last_sample) {
-      auto s = NewPlot { .slope_x = "20" }.preview ();
+      auto s = PlotForm { .slope_x = "20" }.preview ();
       Gardener g (s);
       g.load (s.spawn (), 180.f * u::deg, {});
       for (int i = 0; i < 30 * 30; ++i)

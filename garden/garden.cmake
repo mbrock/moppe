@@ -4,6 +4,7 @@ add_library(garden-core STATIC EXCLUDE_FROM_ALL
   garden/parcel.cc
   garden/plot.cc
   garden/projects.cc
+  garden/plot_form.cc
   garden/existing.cc
   garden/outline.cc
   garden/outline_editor.cc

@@ -65,6 +65,21 @@ Typing replaces a highlighted value. Decimal points and commas both work.
   browse, N starts a new garden and F5 rereads the folder. To import an
   existing project, put its whole directory in the library.
 
+### Refine a property
+
+In **Your gardens**, select a local plot and choose **Edit plot**.
+You can correct the name on the plans, location, clock, orientation,
+grades, fence, entrance and outline as measurements come in. The folder
+name and property identifier stay fixed. Width and depth scale the
+boundary from the upper-left corner of its drawing grid. Every object
+keeps its position in metres. A moved entrance gets a new walking start.
+
+**Save plot** or Enter checks the existing features and every saved
+layout, including ones saved while the form was open. If a smaller
+boundary cuts through a bed, move it in the named layout first. A valid
+revision replaces only `site/plot.txt`. Escape cancels. Use **Make a
+copy** first to keep the original property as an alternative.
+
 ### Draw a boundary
 
 Use **Draw boundary** for a plot that isn't rectangular. The form's width

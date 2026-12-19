@@ -33,15 +33,17 @@ namespace moppe::garden {
       Paper& p, const Library& menu, int index, float x, float y, float width) {
       auto [label, member] = menu.fields[index];
       const auto& value = menu.draft.*member;
+      if (menu.revising && index == 0)
+        label = "Name on plans";
       if (!menu.enabled (index)) {
         p.label (x + 1, y, label, 15, sage, true);
         p.label (x + 1, y + 35, "No fence", 17, sage);
         return;
       }
       if (menu.draft.shape) {
-        if (member == &NewPlot::width)
+        if (member == &PlotForm::width)
           label = "Grid width   /   m";
-        if (member == &NewPlot::depth)
+        if (member == &PlotForm::depth)
           label = "Grid depth   /   m";
       }
       entry (p,
@@ -216,7 +218,7 @@ namespace moppe::garden {
     void property (Paper& p, const Library& menu, float x, float y) {
       p.box (x, y, 494, 454, tint, 16);
       if (!menu.preview) {
-        bool measured = menu.selected >= 0 && !menu.creating () &&
+        bool measured = menu.selected >= 0 && !menu.in_form () &&
                         menu.list[menu.selected].measured;
         p.label (x + 247,
                  y + 224,
@@ -227,9 +229,9 @@ namespace moppe::garden {
                  TextAlign::Center);
         p.label (x + 247,
                  y + 258,
-                 measured           ? "Open to load the survey and photographs."
-                 : menu.creating () ? "Check the fields to see your plot."
-                                    : "Choose a garden or create a new one.",
+                 measured          ? "Open to load the survey and photographs."
+                 : menu.in_form () ? "Check the fields to see your plot."
+                                   : "Choose a garden or create a new one.",
                  16,
                  sage,
                  false,
@@ -264,7 +266,7 @@ namespace moppe::garden {
       p.dot (x + 110, y + 427, 3, cream);
       p.label (x + 122, y + 432, "Start", 15, cream);
       std::string detail;
-      if (menu.creating () && !menu.source) {
+      if (menu.in_form () && !menu.copying ()) {
         auto [lo, hi] = std::ranges::minmax (
           s.parcel.corners (), {}, [&] (auto q) { return s.level (q); });
         auto rise = meters_value (s.level (hi) - s.level (lo));
@@ -295,20 +297,21 @@ namespace moppe::garden {
       r.draw_hud (m_ink);
       return;
     }
-    const auto creating = menu.creating ();
+    const auto in_form = menu.in_form ();
     p.label (x, y + 30, "DĀRZS", 17, mint, true, TextAlign::Left, .16f);
     p.label (x,
              y + 81,
-             menu.source ? "Copy garden"
-             : creating  ? "New garden"
-                         : "Your gardens",
+             menu.revising     ? "Edit plot"
+             : menu.copying () ? "Copy garden"
+             : in_form         ? "New garden"
+                               : "Your gardens",
              41,
              cream,
              true);
-    if (menu.source)
+    if (menu.copying ())
       p.button (
         x + 679, y + 41, 177, "Blank garden", A::project_new, false, 0, 42);
-    else
+    else if (!menu.revising)
       p.button (x + 493,
                 y + 41,
                 174,
@@ -317,23 +320,26 @@ namespace moppe::garden {
                 false,
                 0,
                 42);
-    if (!creating && menu.preview)
+    if (!in_form && menu.preview) {
+      p.button (
+        x + 321, y + 41, 158, "Edit plot", A::project_edit, false, 0, 42);
       p.button (
         x + 679, y + 41, 177, "Make a copy", A::project_copy, false, 0, 42);
-    if (creating && !menu.source && !menu.draft.shape)
+    }
+    if (in_form && !menu.source && !menu.draft.shape)
       p.button (
         x + 679, y + 41, 177, "Draw boundary", A::project_shape, false, 0, 42);
     p.button (x + 869,
               y + 41,
               171,
-              creating ? "Your gardens" : "+   New garden",
-              creating ? A::projects : A::project_new,
-              !creating,
+              in_form ? "Your gardens" : "+   New garden",
+              in_form ? A::projects : A::project_new,
+              !in_form,
               0,
               42);
-    if (menu.source)
+    if (menu.copying ())
       copy_form (p, menu, x, y + 127);
-    else if (creating)
+    else if (in_form)
       form (p, menu, x, y + 127);
     else
       folders (p, menu, x, y + 127);
@@ -342,23 +348,28 @@ namespace moppe::garden {
     if (!menu.error.empty ())
       p.label (x, y + 609, fit (p, menu.error, 786, 16), 16, danger, true);
     else
-      p.label (x,
-               y + 609,
-               menu.source ? "Tab previews layouts. Enter creates the copy."
-               : creating
-                 ? "Tab moves between fields. Enter creates the garden."
-                 : "Use the arrow keys to browse. Enter opens a garden. "
-                   "F5 refreshes the list.",
-               16,
-               cream);
-    p.label (x, y + 633, fit (p, menu.root.string (), 806, 14), 14, sage);
-    if (creating || menu.selected >= 0)
+      p.label (
+        x,
+        y + 609,
+        menu.revising
+          ? "Updates every layout. Objects stay in place. Escape cancels."
+        : menu.copying () ? "Tab previews layouts. Enter creates the copy."
+        : in_form ? "Tab moves between fields. Enter creates the garden."
+                  : "Use the arrow keys to browse. Enter opens a garden. "
+                    "F5 refreshes the list.",
+        16,
+        cream);
+    auto folder =
+      menu.revising ? menu.source->site.directory.parent_path () : menu.root;
+    p.label (x, y + 633, fit (p, folder.string (), 806, 14), 14, sage);
+    if (in_form || menu.selected >= 0)
       p.button (x + 840,
                 y + 593,
                 200,
-                menu.source ? "Create copy"
-                : creating  ? "Create garden"
-                            : "Open garden",
+                menu.revising     ? "Save plot"
+                : menu.copying () ? "Create copy"
+                : in_form         ? "Create garden"
+                                  : "Open garden",
                 A::project_open,
                 true,
                 0,

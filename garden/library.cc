@@ -17,6 +17,7 @@ namespace moppe::garden {
     platform::set_text_input (false);
     editor.reset ();
     source.reset ();
+    revising = false;
     field = -1;
     selected = -1;
     m_opening = m_shift = false;
@@ -35,7 +36,7 @@ namespace moppe::garden {
   }
 
   void Library::select (int row) {
-    if (creating () || row < 0 || row >= int (list.size ()))
+    if (in_form () || row < 0 || row >= int (list.size ()))
       return;
     selected = row;
     layout = {};
@@ -68,7 +69,7 @@ namespace moppe::garden {
   }
 
   void Library::choose_design (int step) {
-    if (!source)
+    if (!copying ())
       return;
     const auto count = int (source->designs.size ());
     design = (design + count + step) % count;
@@ -85,13 +86,13 @@ namespace moppe::garden {
 
   void Library::update () {
     error.clear ();
-    if (source) {
+    if (copying ()) {
       if (!valid_title (draft.name))
         error = "Choose a short name without paths or dots at the ends.";
       return;
     }
     try {
-      preview = draft.preview ();
+      preview = revising ? source->preview (draft) : draft.preview ();
     } catch (const std::exception& e) {
       preview.reset ();
       error = e.what ();
@@ -107,7 +108,7 @@ namespace moppe::garden {
     }
     switch (action) {
     case A::project_shape:
-      if (creating ()) {
+      if (in_form ()) {
         try {
           editor.emplace (draft.outline (), draft.perimeter ());
           platform::set_text_input (false);
@@ -118,6 +119,7 @@ namespace moppe::garden {
       break;
     case A::project_new:
       source.reset ();
+      revising = false;
       draft = {};
       layout = {};
       suggest_name (draft.name);
@@ -125,17 +127,23 @@ namespace moppe::garden {
       update ();
       break;
     case A::project_copy:
+    case A::project_edit:
     case A::project_sample:
       try {
-        if (action == A::project_copy && (selected < 0 || creating ()))
+        if (action != A::project_sample && (selected < 0 || in_form ()))
           return;
         auto path =
           action == A::project_sample ? sample_site () : list[selected].site;
         source = LocalProject::read (path);
-        preview = source->site;
-        design = 0;
-        choose_design (0);
-        suggest_name (preview->name);
+        revising = action == A::project_edit;
+        if (revising)
+          draft = source->form ();
+        else {
+          preview = source->site;
+          design = 0;
+          choose_design (0);
+          suggest_name (preview->name);
+        }
         focus (0);
         update ();
       } catch (const std::exception& e) {
@@ -149,7 +157,7 @@ namespace moppe::garden {
       browse ();
       break;
     case A::project_select:
-      if (!creating () && selected == arg)
+      if (!in_form () && selected == arg)
         m_opening = true;
       else
         select (arg);
@@ -160,17 +168,17 @@ namespace moppe::garden {
           std::clamp (first () + arg * page_size, 0, int (list.size ()) - 1));
       break;
     case A::project_field:
-      if (creating ())
+      if (in_form ())
         focus (arg);
       break;
     case A::project_gate:
-      if (creating () && arg >= 0 && arg < 4) {
-        draft.gate = NewPlot::Side (arg);
+      if (in_form () && arg >= 0 && arg < 4) {
+        draft.gate = PlotForm::Side (arg);
         update ();
       }
       break;
     case A::project_fence:
-      if (creating ()) {
+      if (in_form ()) {
         draft.fenced = arg != 0;
         if (!enabled (field))
           focus (field - 1);
@@ -195,7 +203,7 @@ namespace moppe::garden {
       return draw_key (k);
     if (k == Key::Enter)
       return act (Action::project_open);
-    if (!creating ()) {
+    if (!in_form ()) {
       if (k == Key::Up || k == Key::Down)
         select (selected + (k == Key::Up ? -1 : 1));
       if (k == Key::Left || k == Key::Right)
@@ -208,7 +216,7 @@ namespace moppe::garden {
     }
     if (k == Key::Escape)
       return browse ();
-    if (source && (k == Key::Left || k == Key::Right || k == Key::Tab))
+    if (copying () && (k == Key::Left || k == Key::Right || k == Key::Tab))
       return choose_design (k == Key::Left || m_shift ? -1 : 1);
     if (k == Key::Tab) {
       const auto count = int (fields.size ());
@@ -226,7 +234,7 @@ namespace moppe::garden {
   }
 
   void Library::text (std::string_view input) {
-    if (!creating ())
+    if (!in_form ())
       return;
     if (editor) {
       if (auto& f = editor->input)
@@ -315,9 +323,11 @@ namespace moppe::garden {
     if (!m_opening)
       return {};
     m_opening = false;
-    if (source)
+    if (revising)
+      return source->revise (draft);
+    if (copying ())
       return source->duplicate (root, draft.name, design);
-    if (creating ())
+    if (in_form ())
       return draft.create (root);
     if (selected >= 0)
       return Survey::load (list[selected].site);

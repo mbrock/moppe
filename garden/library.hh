@@ -12,23 +12,23 @@ namespace moppe::garden {
   struct Library {
     struct Field {
       std::string_view title;
-      std::string NewPlot::* value;
+      std::string PlotForm::* value;
     };
     static constexpr std::array fields {
-      Field { "Garden name", &NewPlot::name },
-      Field { "Width   /   m", &NewPlot::width },
-      Field { "Depth   /   m", &NewPlot::depth },
-      Field { "Gate width   /   m", &NewPlot::opening },
-      Field { "Latitude", &NewPlot::latitude },
-      Field { "Longitude", &NewPlot::longitude },
-      Field { "UTC offset", &NewPlot::clock },
-      Field { "Grid bearing   /   °", &NewPlot::north },
-      Field { "East slope   /   %", &NewPlot::slope_x },
-      Field { "South slope   /   %", &NewPlot::slope_z }
+      Field { "Garden name", &PlotForm::name },
+      Field { "Width   /   m", &PlotForm::width },
+      Field { "Depth   /   m", &PlotForm::depth },
+      Field { "Gate width   /   m", &PlotForm::opening },
+      Field { "Latitude", &PlotForm::latitude },
+      Field { "Longitude", &PlotForm::longitude },
+      Field { "UTC offset", &PlotForm::clock },
+      Field { "Grid bearing   /   °", &PlotForm::north },
+      Field { "East slope   /   %", &PlotForm::slope_x },
+      Field { "South slope   /   %", &PlotForm::slope_z }
     };
     static constexpr int page_size = 7;
     bool enabled (int index) const {
-      return draft.fenced || fields[index].value != &NewPlot::opening;
+      return draft.fenced || fields[index].value != &PlotForm::opening;
     }
 
     explicit Library (fs::path directory);
@@ -45,14 +45,18 @@ namespace moppe::garden {
     std::optional<Survey> preview;
     Plan layout;
     std::string error;
-    NewPlot draft;
+    PlotForm draft;
     std::optional<LocalProject> source;
     int design = 0;
+    bool revising = false;
+    bool copying () const {
+      return source.has_value () && !revising;
+    }
     std::optional<OutlineEditor> editor;
     int selected = -1;
     int field = -1;
     bool replace = false;
-    bool creating () const {
+    bool in_form () const {
       return field >= 0;
     }
     int first () const {

@@ -24,6 +24,7 @@ namespace moppe::garden {
     project_new,
     project_sample,
     project_copy,
+    project_edit,
     project_design,
     project_open,
     project_select,

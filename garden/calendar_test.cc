@@ -20,7 +20,7 @@ namespace moppe::garden {
     }
 
     MOPPE_TEST (local_plot_southern_calendar_keeps_civil_sun) {
-      NewPlot draft;
+      PlotForm draft;
       draft.latitude = "-35.2";
       draft.longitude = "149.4";
       draft.clock = "10";

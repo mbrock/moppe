@@ -66,6 +66,85 @@ namespace moppe::garden {
         MOPPE_CHECK (!f.path ().filename ().string ().starts_with (".moppe-"));
     }
 
+    MOPPE_TEST (local_plot_adjustments_keep_a_measured_frame) {
+      ScratchLayouts root;
+      const auto site = root.directory / "Lot" / "site";
+      fs::create_directories (site);
+      const auto path = site / "plot.txt";
+      std::ofstream (path)
+        << "MOPPE_PLOT 1\n# Keep this note.\nid lot\nname Initial\n"
+           "location 55.900 24.7 riga\nnorth 11.00\nslope 1.75 -2.250\n"
+           "corner 220 -60\ncorner 240 -60\ncorner 240 -35\ncorner 220 -35\n"
+           "gate 232 -35\nopening 3.2\nfence 1.44\nstart 230 -41\n"
+           "tree 225 -51 7 3 3 0.1 apple\nmark 220 -42 West fence\n";
+      auto loaded = LocalProject::read (site);
+      auto form = loaded.form ();
+      MOPPE_CHECK (form.width == "20" && form.depth == "25");
+      MOPPE_CHECK (form.slope_z == "-2.250" && form.north == "11.00");
+      loaded.revise (form);
+      MOPPE_CHECK (LocalProject::read (site).plot == loaded.plot);
+      form.name = "Revised";
+      form.latitude = "-33.2";
+      form.longitude = "149.7";
+      form.clock = "10";
+      form.north = "-17,5";
+      form.slope_x = "2";
+      auto preview = loaded.preview (form);
+      MOPPE_CHECK (preview.name == form.name && preview.local_plot ());
+      MOPPE_CHECK (preview.spawn () == loaded.site.spawn ());
+      MOPPE_CHECK (preview.convergence == -17.5f * u::deg);
+      MOPPE_CHECK (preview.parcel.fence ().height == 1.44f * u::m);
+      MOPPE_CHECK (LocalProject::read (site).plot == loaded.plot);
+      auto changed = loaded.revise (form);
+      MOPPE_CHECK (changed.plot_id == loaded.site.plot_id);
+      auto reloaded = LocalProject::read (site);
+      MOPPE_CHECK (reloaded.plot.contains ("# Keep this note."));
+      MOPPE_CHECK (reloaded.plot.contains ("start 230 -41"));
+      MOPPE_CHECK (reloaded.site.marks[0].name == "West fence");
+      MOPPE_CHECK (reloaded.site.clock.fixed_offset == 10.f * si::hour);
+      auto expand = reloaded.form ();
+      expand.width = "35.5";
+      expand.fenced = false;
+      auto wider = reloaded.revise (expand);
+      MOPPE_CHECK (wider.parcel.bounds ().lo == plan_position (220, -60));
+      MOPPE_CHECK (wider.parcel.bounds ().hi == plan_position (255.5f, -35));
+      MOPPE_CHECK (wider.parcel.boundary ().empty ());
+      MOPPE_CHECK (plan (wider.trees[0].foot) == plan_position (225, -51));
+      MOPPE_CHECK (wider.parcel.contains (wider.spawn ()));
+    }
+
+    MOPPE_TEST (local_plot_adjustments_validate_new_layouts_and_disk_changes) {
+      ScratchLayouts root;
+      auto site = PlotForm {}.create (root.directory);
+      auto source = LocalProject::read (site.directory);
+      auto edit = source.form ();
+      edit.width = "16";
+      MOPPE_CHECK (source.preview (edit).parcel.bounds ().width () ==
+                   16.f * u::m);
+      Layouts files (site.directory.parent_path () / "design.garden");
+      auto box = Proposal::make (Kind::bed, plan_position (20, 12));
+      box.label = "Chard";
+      files.create (site, { { box } }, "Spring");
+      auto refused = [&] (std::string_view reason) {
+        try {
+          source.revise (edit);
+          return false;
+        } catch (const std::runtime_error& e) {
+          return std::string_view (e.what ()).contains (reason);
+        }
+      };
+      MOPPE_CHECK (refused ("Chard in Spring"));
+      MOPPE_CHECK (LocalProject::read (site.directory).plot == source.plot);
+      edit.width = "32";
+      std::ofstream (site.directory / "plot.txt", std::ios::app)
+        << "# Edited elsewhere.\n";
+      MOPPE_CHECK (refused ("changed"));
+      source = LocalProject::read (site.directory);
+      MOPPE_CHECK (source.plot.ends_with ("# Edited elsewhere.\n"));
+      const auto bigger = source.revise (edit);
+      MOPPE_CHECK (files.start (bigger).items[0] == box);
+    }
+
     MOPPE_TEST (local_plot_duplicate_refuses_to_replace_other_files) {
       ScratchLayouts root;
       auto project = LocalProject::read (sample_site ());

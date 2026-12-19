@@ -19,7 +19,7 @@ namespace moppe::garden {
     };
 
     MOPPE_TEST (local_plot_keep_unchanged_meshes) {
-      auto s = NewPlot {}.preview ();
+      auto s = PlotForm {}.preview ();
       Plan plan;
       auto add = [&] (Kind kind, int x, int z) -> Proposal& {
         return plan.items.emplace_back (
@@ -67,7 +67,7 @@ namespace moppe::garden {
     }
 
     MOPPE_TEST (local_plot_leaf_texture_lifetime) {
-      auto site = NewPlot {}.preview ();
+      auto site = PlotForm {}.preview ();
       SceneRecorder renderer;
       Scene first, second;
       render::surface_detail (renderer);

@@ -177,6 +177,8 @@ namespace moppe::garden {
             m_garden->setup (r, m_width, m_height);
             platform::set_text_input (false);
             menu.preview.reset ();
+            menu.source.reset ();
+            menu.layout = {};
           }
         } catch (const std::exception& e) {
           // A problem with one project must leave the others accessible.
