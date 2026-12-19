@@ -721,7 +721,11 @@ namespace moppe::game {
       return {};
     const pointing_detail::Lens lens (*p.view, *m_renderer);
     const auto feet = s.walker ().position ();
-    const auto ray = lens.ray (p.x, p.y);
+    // The first drag can arrive between the touch hold timer and this
+    // simulation tick. Pick where the finger held, then steer where it is.
+    const auto ray = p.pending_grab && platform::touch_controls ()
+                       ? lens.ray (p.tap_x, p.tap_y)
+                       : lens.ray (p.x, p.y);
     auto best = 100.f * u::m;
     Carry result;
     const auto consider =

@@ -216,6 +216,8 @@ again. In adventure view the whole picture takes taps:
 
 - Tap the ground to walk, double-tap to run. Tap an object and then a
   choice on its dial. **Scan** labels nearby objects on foot.
+- Hold still for 350 ms, then drag. Start on open ground to steer or on
+  a nearby loose object to carry it. Lift your finger to let go.
 - Tap a bike and choose **Ride**. Tap the road to follow it or hold
   still briefly and then drag to steer. Tap the rider to stop and
   again once stopped to get off.
