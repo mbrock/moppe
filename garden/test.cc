@@ -9,6 +9,7 @@
 #include "projects.hh"
 #include "soil.hh"
 #include "structures.hh"
+#include "test_project.hh"
 #include "turf.hh"
 #include "view.hh"
 #include "yard.hh"
@@ -967,22 +968,6 @@ namespace moppe::garden {
         }
       }
     }
-
-    struct ScratchLayouts {
-      fs::path directory;
-      ScratchLayouts () {
-        auto stamp =
-          std::chrono::steady_clock::now ().time_since_epoch ().count ();
-        directory = fs::temp_directory_path () /
-                    ("test-garden-layouts-" + std::to_string (stamp));
-        if (!fs::create_directory (directory))
-          throw std::runtime_error ("Temporary project already exists");
-      }
-      ~ScratchLayouts () {
-        std::error_code ec;
-        fs::remove_all (directory, ec);
-      }
-    };
 
     MOPPE_TEST (garden_projects_preview_and_reopen_independent_properties) {
       ScratchLayouts root;

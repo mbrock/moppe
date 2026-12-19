@@ -1,4 +1,7 @@
 #include "garden.hh"
+#include "existing.hh"
+#include "plot.hh"
+
 #include <moppe/game/irrigation_audio.hh>
 #include <moppe/gfx/signal.hh>
 
@@ -53,6 +56,53 @@ namespace moppe::garden {
       m_inspect.at = o.ruler->to;
       m_inspect.pinned = true;
     }
+  }
+
+  // Keep the open design alive while trying changes to the site. No
+  // layer is replaced until every layout fits and the new scene loads.
+  std::unique_ptr<Garden> Garden::edit_site (render::Renderer& r) {
+    Options config;
+    config.directory = m_site.directory;
+    config.plan = existing_file (m_site);
+    config.mode = Mode::plan;
+    config.date = m_view.day;
+    config.hour = m_view.hour;
+    config.capture = m_options.capture;
+    config.frames = m_options.frames;
+    config.fps = m_options.fps;
+    auto session = std::make_unique<Garden> (
+      read_plot (m_site.directory), std::move (config), m_panel, m_air);
+    session->m_view.editing_site = true;
+    session->m_view.snap = m_view.snap;
+    session->m_original = session->m_plan;
+    session->setup (r, m_w, m_h);
+    session->say (
+      "Model what is already here. Save site updates every layout.");
+    m_down = false;
+    m_button.reset ();
+    return session;
+  }
+
+  std::unique_ptr<Garden> Garden::apply_site (render::Renderer& r,
+                                              const Garden& previous) {
+    const auto file = existing_file (m_site);
+    if (Plan::read (m_site, file).items != m_original->items)
+      throw std::runtime_error ("Site changed on disk. Discard and reopen.");
+    auto survey = with_existing (m_site, m_plan, previous.m_layouts);
+    auto result = std::make_unique<Garden> (
+      std::move (survey), previous.m_options, m_panel, m_air);
+    result->m_view = previous.m_view;
+    result->m_view.rain = {};
+    result->m_layouts = previous.m_layouts;
+    // Do not let undo bring back an item inside a newly measured house.
+    result->m_layouts.discard_if ([&] (const Plan& p) {
+      return new_conflict (m_site, result->m_site, p) != nullptr;
+    });
+    result->m_plan = previous.m_plan;
+    result->setup (r, m_w, m_h);
+    m_plan.save (m_site, file);
+    result->say ("Site saved for every layout.");
+    return result;
   }
 
   Garden::~Garden () {
@@ -547,12 +597,16 @@ namespace moppe::garden {
   }
 
   void Garden::save (bool geometry) {
-    try {
-      m_layouts.save (m_site, m_plan);
-      say ("Plan saved");
-    } catch (const std::exception& e) {
-      say ("Save failed. Use Layouts to save a copy.");
-      std::cerr << e.what () << '\n';
+    if (m_view.editing_site)
+      say ("Editing the shared site. Save site when ready.");
+    else {
+      try {
+        m_layouts.save (m_site, m_plan);
+        say ("Plan saved");
+      } catch (const std::exception& e) {
+        say ("Save failed. Use Layouts to save a copy.");
+        std::cerr << e.what () << '\n';
+      }
     }
     if (geometry) {
       m_changed = true;

@@ -44,6 +44,10 @@ namespace moppe::garden {
     std::string other_title () const {
       return title (m_previous);
     }
+    void discard_if (const auto& invalid) {
+      for (auto& [file, history] : m_history)
+        history.discard_if (invalid);
+    }
     History& history () {
       return m_history[m_active];
     }

@@ -1,4 +1,5 @@
 #include "survey.hh"
+#include "existing.hh"
 #include "plot.hh"
 #include "structures.hh"
 
@@ -162,11 +163,26 @@ namespace moppe::garden {
     walls.push_back ({ b, c });
   }
 
+  void Survey::add_building (Building b) {
+    marks.push_back ({ plan (b.frame.at), b.name });
+    auto end = [&] (int sign) {
+      return plan (b.frame.world (displacement (sign * b.width / 2, {}, {})));
+    };
+    add_solid ({ { end (-1), end (1) },
+                 b.depth,
+                 b.bottom,
+                 y_of (b.frame.at) + b.eaves });
+    buildings.push_back (std::move (b));
+  }
+
   Survey Survey::load (const fs::path& dir) {
     if (fs::exists (dir / "plot.txt")) {
       if (fs::exists (dir / "survey.txt"))
         throw std::runtime_error ("Choose either plot.txt or survey.txt");
-      return read_plot (dir);
+      auto s = read_plot (dir);
+      if (fs::exists (existing_file (s)))
+        install_existing (s, Plan::read (s, existing_file (s)));
+      return s;
     }
     Survey s;
     s.directory = dir;
@@ -312,6 +328,10 @@ namespace moppe::garden {
         return false;
     for (const auto& object : fittings)
       if (object.contains (at))
+        return false;
+    for (const auto& item : hardscape)
+      if (!item.walkable () &&
+          item.footprint ().expanded (radius).contains (at))
         return false;
     for (auto edge : parcel.boundary ())
       if (edge.touches (at, radius))

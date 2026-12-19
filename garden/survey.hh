@@ -1,6 +1,7 @@
 #pragma once
 
 #include "parcel.hh"
+#include "proposal.hh"
 
 #include <moppe/game/daylight.hh>
 #include <moppe/game/riga_sites.hh>
@@ -74,6 +75,9 @@ namespace moppe::garden {
     // Local plots have a stable identity independent of their title.
     std::string plot_id;
     std::vector<Building> buildings;
+    // Surfaces and furniture keep their catalogue shapes. Roofs and
+    // trunks use the same survey geometry regardless of their source.
+    std::vector<Proposal> hardscape;
     bool local_plot () const {
       return !plot_id.empty ();
     }
@@ -101,13 +105,15 @@ namespace moppe::garden {
 
     static Survey load (const fs::path&);
     void add_solid (Fitting);
+    void add_building (Building);
     meters_t level (plan_position_t) const;
     position_t on_ground (plan_position_t, meters_t rise = {}) const;
     std::optional<position_t> pick (position_t eye, direction_t ray) const;
     bool clear (plan_position_t, meters_t radius) const;
     std::vector<Triangle> fixed_surfaces () const;
     bool has_structures () const {
-      return !buildings.empty () || !parcel.boundary ().empty ();
+      return !buildings.empty () || !hardscape.empty () ||
+             !parcel.boundary ().empty ();
     }
   };
 

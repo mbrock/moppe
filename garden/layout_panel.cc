@@ -91,8 +91,9 @@ namespace moppe::garden::panel {
       auto start = map (s.spawn ());
       p.dot (start.x (), start.z (), 3, cream);
     }
-    for (auto& a : plan.items) {
-      auto colour = a.kind == Kind::bed      ? sun
+    auto display = [&] (const Proposal& a, bool fixed) {
+      auto colour = fixed                    ? sage
+                    : a.kind == Kind::bed    ? sun
                     : a.kind == Kind::meadow ? danger
                     : a.kind == Kind::barrel ? water_blue
                     : a.roofed ()            ? cream
@@ -113,7 +114,11 @@ namespace moppe::garden::panel {
         else
           p.dot (q.x (), q.z (), 2, colour);
       }
-    }
+    };
+    for (const auto& a : s.hardscape)
+      display (a, true);
+    for (const auto& a : plan.items)
+      display (a, false);
   }
 
   namespace {
@@ -220,7 +225,7 @@ namespace moppe::garden::panel {
       p.button (472, 29, 58, "A / B", A::layout_swap, false, 0, 38);
   }
 
-  void layout_tag (Paper& p, const Layouts& layouts, float nav, float width) {
+  void layout_tag (Paper& p, const Layouts& layouts, float right, float width) {
     p.label (34,
              37,
              layouts.unsaved () ? "UNSAVED"
@@ -229,8 +234,8 @@ namespace moppe::garden::panel {
              layouts.unsaved () ? danger : mint,
              true);
     if (!layouts.previous ().empty ()) {
-      p.panel (nav + 503, 18, 68, 52);
-      p.button (nav + 510, 26, 54, "A / B", A::layout_swap, false, 0, 36);
+      p.panel (right + 9, 18, 68, 52);
+      p.button (right + 16, 26, 54, "A / B", A::layout_swap, false, 0, 36);
     }
   }
 

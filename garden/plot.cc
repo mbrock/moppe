@@ -83,6 +83,7 @@ namespace moppe::garden {
         (line != "MOPPE_PLOT 1" && line != "MOPPE_PLOT 1\r"))
       throw std::runtime_error ("Expected MOPPE_PLOT 1 in plot.txt");
     std::vector<plan_position_t> corners;
+    std::vector<Building> houses;
     plan_position_t gate {};
     Perimeter fence { .height = {} };
     grade_t east {}, south {};
@@ -151,14 +152,14 @@ namespace moppe::garden {
         b.frame = game::SiteFrame::at_height (
           spatial::PlanFrame::rotated (plan (b.frame.at), direction), {});
         b.name = row.text ();
-        s.buildings.push_back (b);
+        houses.push_back (std::move (b));
       } else
         row.fail ("unknown property field " + key);
       std::string extra;
       if (row.input >> extra)
         row.fail ("unexpected value " + extra);
       if (corners.size () > 256 || s.trees.size () > 256 ||
-          s.buildings.size () > 128 || s.marks.size () > 256)
+          houses.size () > 128 || s.marks.size () > 256)
         row.fail ("too many plot features");
     }
     if (file.bad ())
@@ -180,17 +181,8 @@ namespace moppe::garden {
       ground (mark.at);
     for (auto& t : s.trees)
       t.foot = ground (plan (t.foot));
-    for (auto& b : s.buildings) {
-      b = seat_building (s, std::move (b));
-      s.marks.push_back ({ plan (b.frame.at), b.name });
-      auto end = [&] (int sign) {
-        return plan (b.frame.world (displacement (sign * b.width / 2, {}, {})));
-      };
-      s.add_solid ({ { end (-1), end (1) },
-                     b.depth,
-                     b.bottom,
-                     y_of (b.frame.at) + b.eaves });
-    }
+    for (auto& b : houses)
+      s.add_building (seat_building (s, std::move (b)));
     if (!s.clear (s.rear, .4f * m))
       throw std::runtime_error ("Choose a clear starting point");
     return s;

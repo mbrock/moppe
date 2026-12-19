@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <utility>
 #include <vector>
 
@@ -13,6 +14,10 @@ namespace moppe::garden {
         m_back.erase (m_back.begin ());
       m_back.push_back (before);
       m_forward.clear ();
+    }
+    void discard_if (const auto& invalid) {
+      std::erase_if (m_back, invalid);
+      std::erase_if (m_forward, invalid);
     }
     bool can_undo () const {
       return !m_back.empty ();

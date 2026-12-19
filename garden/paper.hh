@@ -214,7 +214,7 @@ namespace moppe::garden::panel {
                       const Inspect&,
                       float width,
                       float top);
-  void layout_tag (Paper&, const Layouts&, float nav, float width);
+  void layout_tag (Paper&, const Layouts&, float right, float width);
   void layout_panel (Paper&,
                      const Survey&,
                      const Layouts&,

@@ -25,6 +25,7 @@ namespace moppe::garden {
 
   struct View {
     Mode mode = Mode::orbit;
+    bool editing_site = false;
     Collection collection = Collection::grow;
     Layer layer = Layer::terrain;
     plan_position_t target {};

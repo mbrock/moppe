@@ -4,6 +4,7 @@ add_library(garden-core STATIC EXCLUDE_FROM_ALL
   garden/parcel.cc
   garden/plot.cc
   garden/projects.cc
+  garden/existing.cc
   garden/outline.cc
   garden/outline_editor.cc
   garden/plot_mesh.cc
@@ -43,6 +44,6 @@ target_link_libraries(moppe-garden PRIVATE garden-core)
 moppe_add_sdl_host(moppe-garden)
 if(TARGET moppe-tests)
   target_sources(moppe-tests PRIVATE garden/test.cc garden/digger_test.cc
-    garden/outline_test.cc)
+    garden/outline_test.cc garden/existing_test.cc)
   target_link_libraries(moppe-tests PRIVATE garden-core)
 endif()

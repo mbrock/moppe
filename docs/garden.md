@@ -72,6 +72,28 @@ the outline along that axis. Check the actual area in the preview.
    measurement. **Use boundary** returns to the form. **Cancel** leaves
    the previous boundary in place. Nothing is written until **Create garden**.
 
+### Model what is there today
+
+On a local plot, choose **Edit site** in Plan. Put down the existing
+house, shed, paths, paving, fences, benches and trees using the same
+drag handles and measurement fields as the layout editor. Use **Name**
+to identify a feature. **Discard** returns to the layout you left.
+The site editor holds changes in memory until you choose **Save site**.
+
+The saved features share one file, `site/existing.garden`, beside
+`plot.txt`. They stay in place when you hide proposals, try an empty
+layout, study daylight, plan routes or print a design. The roof list
+includes the existing buildings. Edit the site again to move them.
+
+Saving checks the walking start and the layouts in the project. If a
+new wall would run through a planned bed, the editor names the layout
+and item. You can move the wall or discard the site edit, move the bed
+and try again. A successful edit keeps compatible undo steps. Back up
+the entire project folder to keep the property and its layouts together.
+
+Features supplied directly in `plot.txt` and imported surveys remain
+fixed. The site editor is for features you draw on a local plot.
+
 ### Bundle the planner
 
 On macOS `garden/bundle-mac --library build` makes a locally signed
@@ -203,7 +225,7 @@ The sections on these features below refer to the private study.
   an object, in 15° steps when snapping is on. Escape or an
   invalid drop leaves the original in place.
   The original beds stay fixed. Backspace removes a selected proposal.
-  `Q` undoes a change, `Y` redoes it. Changes save automatically to
+  `Q` undoes a change, `Y` redoes it. Layout edits save automatically to
   the open layout. A plan records the survey origin and keeps the
   original positions when reopened. Layouts with mulch use
   version 3. A custom water butt tap height uses version 4. Older plans

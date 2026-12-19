@@ -18,6 +18,9 @@ namespace moppe::garden {
   enum class Action {
     none,
     projects,
+    site_edit,
+    site_apply,
+    site_discard,
     project_new,
     project_open,
     project_select,

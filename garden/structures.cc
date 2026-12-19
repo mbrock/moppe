@@ -1,6 +1,6 @@
 #include "structures.hh"
 
-#include "plan.hh"
+#include "planting.hh"
 
 #include <moppe/game/building_render.hh>
 #include <moppe/game/mesh_primitives.hh>
@@ -189,7 +189,14 @@ namespace moppe::garden {
 
   static void draw_site (render::DrawList& dl,
                          const Survey& s,
-                         const game::BuildingMaterials& tiles) {
+                         const game::BuildingMaterials& tiles,
+                         bool include_ground = true) {
+    for (const auto& item : s.hardscape) {
+      if (item.structure ())
+        draw_structure (dl, s, item, tiles);
+      else if (include_ground)
+        draw_planting (dl, s, item, nullptr);
+    }
     for (const auto& building : s.buildings)
       draw_building (dl, building, tiles);
     const auto fence = Proposal::make (Kind::fence, {});
@@ -202,7 +209,7 @@ namespace moppe::garden {
 
   std::vector<Triangle> fixed_triangles (const Survey& s) {
     render::DrawList dl;
-    draw_site (dl, s, {});
+    draw_site (dl, s, {}, false);
     return triangles_of (dl);
   }
 

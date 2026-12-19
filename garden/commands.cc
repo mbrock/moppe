@@ -70,6 +70,10 @@ namespace moppe::garden {
 
   void Garden::layout_action (Action action, int arg) {
     using A = Action;
+    if (m_view.editing_site) {
+      say ("Save the site or discard changes to return to layouts.");
+      return;
+    }
     using Page = LayoutMenu::Page;
     auto& menu = m_menu;
     menu.error.clear ();
@@ -78,7 +82,7 @@ namespace moppe::garden {
       case A::projects:
         if (!m_options.projects.empty () && !m_layouts.unsaved () &&
             !m_print.valid () && !menu.typing ())
-          m_leaving = true;
+          m_change = Change::library;
         return;
       case A::layouts:
         m_view.hud = true;
@@ -206,6 +210,12 @@ namespace moppe::garden {
     using A = Action;
     if (!finish_edit (true))
       return;
+    if (m_view.editing_site &&
+        (action == A::choose_tool || action == A::place) &&
+        !site_feature (catalog[arg].kind)) {
+      say ("Plant beds in a layout after saving the site.");
+      return;
+    }
     if (m_digger.approaching () && action != A::digger &&
         action != A::save_picture)
       cancel ();
@@ -270,6 +280,27 @@ namespace moppe::garden {
     };
     switch (action) {
     case A::none:
+      return;
+    case A::site_edit:
+      if (!m_site.local_plot () || m_view.editing_site)
+        return;
+      if (m_layouts.unsaved () || m_print.valid () ||
+          !m_options.video.empty () || !m_options.audio.empty ()) {
+        say ("Finish saving or recording before editing the site.");
+        return;
+      }
+      cancel ();
+      m_held.clear ();
+      m_menu = {};
+      m_change = Change::edit_site;
+      return;
+    case A::site_apply:
+    case A::site_discard:
+      if (m_view.editing_site) {
+        cancel ();
+        m_change =
+          action == A::site_apply ? Change::apply_site : Change::discard_site;
+      }
       return;
     case A::projects:
     case A::layouts:

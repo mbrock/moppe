@@ -67,7 +67,7 @@ namespace moppe::garden {
     std::ifstream in (file);
     std::string header;
     std::getline (in, header);
-    double e, n;
+    Survey::coordinate_t e {}, n {};
     if (header.ends_with ('\r'))
       header.pop_back ();
     const bool extended = header == "GARDEN_PLAN 6";
@@ -75,43 +75,39 @@ namespace moppe::garden {
     const bool adjustable = header == "GARDEN_PLAN 4" || identified;
     const bool covered = header == "GARDEN_PLAN 3" || adjustable;
     const bool planted = header == "GARDEN_PLAN 2" || covered;
-    if ((!planted && header != "GARDEN_PLAN 1") || !(in >> e >> n) ||
-        e != s.east.numerical_value_in (u::m) ||
-        n != s.north.numerical_value_in (u::m))
+    if ((!planted && header != "GARDEN_PLAN 1") ||
+        !(in >> e.numerical_value_ref_in (u::m) >>
+          n.numerical_value_ref_in (u::m)) ||
+        e != s.east || n != s.north)
       throw std::runtime_error ("Wrong plan or survey origin");
     std::string id;
     if ((!extended && identified != s.local_plot ()) ||
         (identified && (!(in >> std::quoted (id)) || id != s.plot_id)))
       throw std::runtime_error ("This layout belongs to another property");
     while (in >> std::ws && !in.eof ()) {
-      int id, crop = 0, material = 0;
-      float thickness = 0.f, outlet = 0.f, rise = 0.f;
-      bool existing = false;
-      float x, z, w, d, h, a;
-      std::string label;
-      if (!(in >> id >> x >> z >> w >> d >> h >> a) ||
-          (planted && !(in >> crop >> existing)) ||
-          (covered && !(in >> material >> thickness)) ||
-          (adjustable && !(in >> outlet)) || (extended && !(in >> rise)) ||
-          !(in >> std::quoted (label)) ||
-          (!extended && id > int (Kind::meadow)) ||
-          label.find_first_of ("\r\n") != std::string::npos || material < 0 ||
+      int kind, crop = 0, material = 0;
+      Proposal p;
+      meters_t x {}, z {};
+      auto metres = [&] (meters_t& value) {
+        return bool (in >> value.numerical_value_ref_in (u::m));
+      };
+      if (!(in >> kind) || !metres (x) || !metres (z) || !metres (p.width) ||
+          !metres (p.depth) || !metres (p.height) ||
+          !(in >> p.angle.numerical_value_ref_in (u::deg)) ||
+          (planted && !(in >> crop >> p.existing)) ||
+          (covered && (!(in >> material) || !metres (p.mulch.thickness))) ||
+          (adjustable && !metres (p.outlet)) ||
+          (extended && !metres (p.rise)) || !(in >> std::quoted (p.label)) ||
+          (!extended && kind > int (Kind::meadow)) ||
+          p.label.find_first_of ("\r\n") != std::string::npos || material < 0 ||
           material >= int (std::size (coverings)) || crop < 0 ||
-          crop >= int (std::size (crops)) || id < 0 ||
-          id >= int (std::size (catalog)))
+          crop >= int (std::size (crops)) || kind < 0 ||
+          kind >= int (std::size (catalog)))
         throw std::runtime_error ("Malformed plan");
-      Proposal p { catalog[id].kind,
-                   plan_position (x, z),
-                   w * u::m,
-                   d * u::m,
-                   h * u::m,
-                   a * u::deg,
-                   label,
-                   crops[crop],
-                   existing,
-                   { coverings[material], thickness * u::m },
-                   outlet * u::m,
-                   rise * u::m };
+      p.at = plan_position (x, z);
+      p.kind = catalog[kind].kind;
+      p.crop = crops[crop];
+      p.mulch.material = coverings[material];
       if (!p.fits (s) || (p.existing && s.local_plot ()))
         throw std::runtime_error ("Plan falls outside survey parcel");
       // Older plans contain heights relative to a shared export pivot.
@@ -124,7 +120,7 @@ namespace moppe::garden {
           corrected.label = p.label;
           p = std::move (corrected);
         }
-      result.items.push_back (p);
+      result.items.push_back (std::move (p));
     }
     if (in.bad ())
       throw std::runtime_error ("Cannot read plan");

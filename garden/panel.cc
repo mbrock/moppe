@@ -35,22 +35,35 @@ namespace moppe::garden {
                     int (collection),
                     height);
         };
+      const auto& active = menu ? inspect.preview : inspect.placing;
+      auto show = [&] (const auto& items, int first) {
+        int i = 0;
+        for (auto k : items) {
+          const auto& t = tool (k);
+          p.button (x + step * (i % 2),
+                    y + row * (first + i / 2),
+                    width,
+                    menu ? t.verb : t.name,
+                    menu ? A::place : A::choose_tool,
+                    active && active->kind == k,
+                    int (k),
+                    height);
+          ++i;
+        }
+      };
+      if (view.editing_site)
+        return show (property_tools, 0);
       group (Collection::grow, 0, "Grow");
       group (Collection::build, 1, "Build");
-      const auto& active = menu ? inspect.preview : inspect.placing;
-      int i = 0;
-      for (auto k : tools (view.collection)) {
-        const auto& t = tool (k);
-        p.button (x + step * (i % 2),
-                  y + row * (1 + i / 2),
-                  width,
-                  menu ? t.verb : t.name,
-                  menu ? A::place : A::choose_tool,
-                  active && active->kind == k,
-                  int (k),
-                  height);
-        ++i;
-      }
+      show (tools (view.collection), 1);
+    }
+
+    void site_actions (Paper& p, float x, float y) {
+      p.panel (x, y, 357, 64);
+      p.label (x + 16, y + 27, "Existing site", 19, cream, true);
+      p.label (x + 16, y + 48, "All layouts", 14, mint);
+      p.button (x + 157, y + 13, 81, "Discard", A::site_discard, false, 0, 38);
+      p.button (x + 245, y + 13, 101, "Save site", A::site_apply, true, 0, 38);
     }
 
     float top_of_editor (float height) {
@@ -427,7 +440,10 @@ namespace moppe::garden {
 
     if (walking) {
       p.panel (18, 18, 215, 60);
-      layout_switch (p, layouts);
+      if (view.editing_site)
+        site_actions (p, 243, 18);
+      else
+        layout_switch (p, layouts);
       p.compass (49, 48, view.heading + s.convergence, bearing);
       p.label (84, 45, fit (p, s.name, 139, 20), 20, cream, true);
       p.label (84,
@@ -454,17 +470,34 @@ namespace moppe::garden {
       if (heat && !water)
         sun_key (p, 18, 90, map, view.difference, reference, false);
     } else {
-      const float header = plumbed ? 294 : 222;
-      p.panel (18, 18, header, 64);
-      p.label (34, 66, fit (p, s.name, 121, 21), 21, cream, true);
-      if (plumbed)
-        p.button (168, 43, 62, "Water", A::water, water, 0, 33);
-      p.button (
-        plumbed ? 234 : 161, 43, 70, "Layouts", A::layouts, false, 0, 33);
+      const float header = s.local_plot () ? 347 : plumbed ? 294 : 222;
+      if (view.editing_site)
+        site_actions (p, 18, 18);
+      else {
+        p.panel (18, 18, header, 64);
+        auto size = s.local_plot () ? 18.f : 21.f;
+        auto title = fit (p, s.name, s.local_plot () ? 153 : 121, size);
+        p.label (34, 66, title, size, cream, true);
+        if (plumbed)
+          p.button (168, 43, 62, "Water", A::water, water, 0, 33);
+        p.button (plumbed           ? 234
+                  : s.local_plot () ? 194
+                                    : 161,
+                  43,
+                  70,
+                  "Layouts",
+                  A::layouts,
+                  false,
+                  0,
+                  33);
+        if (s.local_plot ())
+          p.button (271, 43, 83, "Edit site", A::site_edit, false, 0, 33);
+      }
       const int count = s.local_plot () ? 4 : s.scan_date.empty () ? 5 : 6;
       const float nav_width = 14 + 80 * count;
       float nav = .5f * (w - nav_width);
-      layout_tag (p, layouts, nav, header);
+      if (!view.editing_site)
+        layout_tag (p, layouts, nav + nav_width, header);
       p.panel (nav, 18, nav_width, 52);
       for (int i = 0; i < count; ++i) {
         constexpr std::string_view modes[] { "Garden",    "Plan",     "Orbit",
@@ -541,7 +574,7 @@ namespace moppe::garden {
               "Measure",
               A::measure,
               inspect.ruling (),
-              "My plan",
+              view.editing_site ? "Features" : "My plan",
               A::plan_visible,
               view.visibility.proposed);
 
@@ -552,7 +585,7 @@ namespace moppe::garden {
           if (inspect.placing)
             p.button (29, 316, 98, "Clear tool", A::deselect, false, 0, 25);
           else
-            tag (34, 335, "ADD TO PLAN");
+            tag (34, 335, view.editing_site ? "ON SITE" : "ADD TO PLAN");
           p.button (134, 316, 95, "Snap 25 cm", A::snap, view.snap, 0, 25);
           tool_grid (p, view, inspect, 29, 346, false);
           p.box (30, 523, 197, 1, sea);
@@ -821,7 +854,9 @@ namespace moppe::garden {
         const auto base = day.at (world, sensor, view.visibility);
         p.label (x + 15,
                  y + 129,
-                 format ("Other proposals    %+.2f h", hours (exposure - base)),
+                 format (view.editing_site ? "Other features    %+.2f h"
+                                           : "Other proposals    %+.2f h",
+                         hours (exposure - base)),
                  13.5f,
                  mint,
                  true);

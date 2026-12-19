@@ -13,7 +13,8 @@ namespace moppe::garden {
       Studio (Options options, std::optional<Survey> site)
           : m_options (std::move (options)) {
         if (site)
-          m_garden.emplace (std::move (*site), m_options, m_panel, m_air);
+          m_garden = std::make_unique<Garden> (
+            std::move (*site), m_options, m_panel, m_air);
       }
 
       void setup (render::Renderer& r, int width, int height) override {
@@ -48,8 +49,10 @@ namespace moppe::garden {
       }
 
       void render (render::Renderer& r) override {
-        if (m_library)
-          switch_project (r);
+        if (m_garden)
+          switch_session (r);
+        else if (m_library)
+          open_project (r);
         if (m_garden) {
           if (m_garden->render (r, m_frames))
             ++m_frames;
@@ -120,19 +123,48 @@ namespace moppe::garden {
       }
 
     private:
-      void switch_project (render::Renderer& r) {
-        auto& menu = *m_library;
-        if (m_garden) {
-          if (!m_garden->leaving ())
-            return;
-          const auto site = m_garden->directory ();
-          m_garden.reset ();
-          m_air.listen ({});
-          m_panel.reset ();
-          menu.browse (site);
-          r.reset_temporal_state ();
+      void switch_session (render::Renderer& r) {
+        using Change = Garden::Change;
+        const auto change = m_garden->change ();
+        if (change == Change::none)
           return;
+        try {
+          switch (change) {
+          case Change::library: {
+            const auto site = m_garden->directory ();
+            m_garden.reset ();
+            m_air.listen ({});
+            m_library->browse (site);
+            break;
+          }
+          case Change::edit_site: {
+            auto draft = m_garden->edit_site (r);
+            m_previous = std::exchange (m_garden, std::move (draft));
+            break;
+          }
+          case Change::apply_site:
+            m_garden = m_garden->apply_site (r, *m_previous);
+            m_previous.reset ();
+            break;
+          case Change::discard_site:
+            m_garden = std::move (m_previous);
+            m_garden->resize (m_width, m_height);
+            m_garden->say ("Site changes discarded.");
+            break;
+          case Change::none:
+            break;
+          }
+          m_panel.reset ();
+          r.reset_temporal_state ();
+        } catch (const std::exception& e) {
+          if (m_garden)
+            m_garden->say (e.what ());
+          std::cerr << "Dārzs: " << e.what () << '\n';
         }
+      }
+
+      void open_project (render::Renderer& r) {
+        auto& menu = *m_library;
         try {
           if (auto site = menu.open ()) {
             auto options = m_options;
@@ -140,7 +172,8 @@ namespace moppe::garden {
             options.plan = site->directory.parent_path () / "design.garden";
             options.resume = true;
             m_panel.reset ();
-            m_garden.emplace (std::move (*site), options, m_panel, m_air);
+            m_garden = std::make_unique<Garden> (
+              std::move (*site), options, m_panel, m_air);
             m_garden->setup (r, m_width, m_height);
             platform::set_text_input (false);
             menu.preview.reset ();
@@ -157,7 +190,7 @@ namespace moppe::garden {
       game::Atmosphere m_air;
       Panel m_panel;
       std::optional<Library> m_library;
-      std::optional<Garden> m_garden;
+      std::unique_ptr<Garden> m_garden, m_previous;
       int m_width = 0, m_height = 0, m_frames = 0;
       points_t m_x = -1.f * u::pt, m_y = -1.f * u::pt;
     };

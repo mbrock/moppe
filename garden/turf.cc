@@ -48,6 +48,8 @@ namespace moppe::garden {
           exclude ({ spatial::PlanFrame::rotated (plan (t.foot), {}),
                      2 * t.trunk_radius,
                      2 * t.trunk_radius });
+        for (const auto& p : s.hardscape)
+          exclude (p.footprint ());
         if (visible)
           for (const auto& p : visible->items)
             exclude (p.footprint ());

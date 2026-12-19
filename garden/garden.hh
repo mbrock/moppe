@@ -12,7 +12,9 @@
 #include <moppe/game/video.hh>
 
 #include <future>
+#include <memory>
 #include <set>
+#include <utility>
 
 namespace moppe::garden {
   using Key = platform::Key;
@@ -27,9 +29,14 @@ namespace moppe::garden {
     void resize (int w, int h);
     void tick (seconds_t dt, int frame);
     bool render (render::Renderer& r, int frame);
-    bool leaving () const {
-      return m_leaving;
+    enum class Change { none, library, edit_site, apply_site, discard_site };
+    Change change () {
+      return std::exchange (m_change, Change::none);
     }
+    std::unique_ptr<Garden> edit_site (render::Renderer&);
+    std::unique_ptr<Garden> apply_site (render::Renderer&,
+                                        const Garden& previous);
+    void say (std::string message);
     const fs::path& directory () const {
       return m_site.directory;
     }
@@ -44,7 +51,6 @@ namespace moppe::garden {
                              const Frame& view) const;
     Visibility camera_visibility () const;
     Frame camera () const;
-    void say (std::string message);
     void clock (hours_t h);
     void routes (render::Renderer& r);
     void invalidate ();
@@ -95,7 +101,8 @@ namespace moppe::garden {
     Access m_access;
     bool m_layout_dirty = true, m_origin_dirty = true;
     int m_w = 0, m_h = 0;
-    bool m_leaving = false;
+    Change m_change = Change::none;
+    std::optional<Plan> m_original;
     points_t m_x = -1.f * u::pt, m_y = -1.f * u::pt, m_x0 {}, m_y0 {};
     degrees_t m_initial {};
     std::set<Key> m_held;

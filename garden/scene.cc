@@ -493,8 +493,8 @@ namespace moppe::garden {
       m_images.push_back (lawn_tile (r));
       m_land[0] =
         r.create_indexed_mesh (plot_land (s, m_images.back ().get ()));
-      if (!s.buildings.empty ())
-        m_materials.load (r, true);
+      if (!s.buildings.empty () || !s.hardscape.empty ())
+        m_materials.load (r, !s.buildings.empty ());
       if (s.has_structures ())
         m_city[0] = r.create_indexed_mesh (fixed_structures (s, m_materials));
     }

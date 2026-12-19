@@ -177,9 +177,7 @@ namespace moppe::garden {
     std::vector<SolidBox> boxes;
     std::vector<SolidBox> spray;
     m_solids.clear ();
-    for (const auto& plant : design.items) {
-      if (plant.walkable () || plant.existing)
-        continue;
+    visit_obstacles (m_site, design, [&] (const Proposal& plant) {
       auto footprint = plant.footprint ();
       const auto w = footprint.width, d = footprint.depth;
       m_solids.push_back (footprint.expanded (clearance));
@@ -194,7 +192,7 @@ namespace moppe::garden {
                             w,
                             2.4f * m,
                             d));
-    }
+    });
     m_obstacles.set_tile_boxes (1, boxes);
     if (m_site.yard.water.installed ())
       m_spray_obstacles.set_tile_boxes (1, spray);

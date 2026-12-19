@@ -143,6 +143,9 @@ namespace moppe::garden {
     if (!fits (s))
       return "Check the size and keep inside the boundary";
     auto base = footprint ();
+    for (const auto& item : s.hardscape)
+      if (overlaps (item))
+        return "Overlaps an existing feature";
     for (const auto& object : s.fittings)
       if (object.contains (at))
         return "Overlaps a fixed structure";
@@ -243,21 +246,23 @@ namespace moppe::garden {
     return {};
   }
 
+  bool Proposal::overlaps (const Proposal& other) const {
+    // Low cover can share soil with trees. Paving can meet a path or
+    // carry a bench. These rules also apply to the existing property.
+    if ((cover () && other.woody ()) || (woody () && other.cover ()) ||
+        (tool (kind).use == Use::path && tool (other.kind).use == Use::path) ||
+        (kind == Kind::bench && other.kind == Kind::patio) ||
+        (kind == Kind::patio && other.kind == Kind::bench))
+      return false;
+    return footprint ().overlaps (other.footprint ());
+  }
+
   std::string_view
   Plan::conflict (const Survey& s, const Proposal& item, int except) const {
     if (auto reason = item.obstruction (s); !reason.empty ())
       return reason;
-    const auto p = item.footprint ();
-    // Let low cover occupy the same soil as a tree or shrub, while paths,
-    // built objects and other seed patches keep their own footprints.
     for (int i = 0; i < int (items.size ()); ++i)
-      if (i != except && !(item.cover () && items[i].woody ()) &&
-          !(items[i].cover () && item.woody ()) &&
-          !(tool (item.kind).use == Use::path &&
-            tool (items[i].kind).use == Use::path) &&
-          !((item.kind == Kind::bench && items[i].kind == Kind::patio) ||
-            (items[i].kind == Kind::bench && item.kind == Kind::patio)) &&
-          p.overlaps (items[i].footprint ()))
+      if (i != except && item.overlaps (items[i]))
         return "Overlaps another plan item";
     return {};
   }

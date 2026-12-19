@@ -123,9 +123,7 @@ namespace moppe::garden {
     }
     for (auto edge : site.parcel.boundary ())
       wall (edge);
-    for (const auto& item : design.items) {
-      if (item.walkable () || item.existing)
-        continue;
+    visit_obstacles (site, design, [&] (const Proposal& item) {
       const auto foot = item.footprint ().expanded (clearance);
       const auto centre = foot.frame.at;
       const auto radius = length (foot.corners ()[0] - centre);
@@ -133,7 +131,7 @@ namespace moppe::garden {
         if (foot.contains (p))
           m_steps[i].blocked = true;
       });
-    }
+    });
   }
 
   int Access::nearest (plan_position_t at,

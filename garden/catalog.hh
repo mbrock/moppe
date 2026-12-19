@@ -85,6 +85,18 @@ namespace moppe::garden {
     // clang-format on
   }();
 
+  // Durable features that can be surveyed once for every layout.
+  inline constexpr std::array property_tools {
+    Kind::house, Kind::shed,      Kind::path,   Kind::patio, Kind::fence,
+    Kind::bench, Kind::broadleaf, Kind::spruce, Kind::fruit, Kind::shrub
+  };
+  constexpr bool site_feature (Kind k) {
+    for (auto item : property_tools)
+      if (item == k)
+        return true;
+    return false;
+  }
+
   enum class Collection { grow, build };
   constexpr auto tools (Collection group) {
     using enum Kind;
