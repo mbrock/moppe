@@ -1,6 +1,7 @@
 #include <moppe/game/waterworks.hh>
 
 #include <moppe/game/model_mesh.hh>
+#include <moppe/game/riga_sites.hh>
 #include <moppe/game/yard.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/render/draw.hh>
@@ -9,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 namespace moppe::game {
   namespace plumbing {
@@ -501,6 +503,48 @@ namespace moppe::game {
     }
   }
 
+  Waterworks::Waterworks (unsigned count, WaterService config)
+      : service (config), m_size (count) {
+    if (count > max_taps || (service.sink && *service.sink >= count))
+      throw std::invalid_argument ("Invalid tap configuration");
+    if (!(service.hose_length >= 5.f * u::m &&
+          service.hose_length <= 50.f * u::m))
+      throw std::invalid_argument ("Use a hose between 5 and 50 m");
+  }
+
+  HosePost::HosePost (SiteFrame base)
+      : rack (plumbing::mount (base, -155, 748, 95)),
+        tap (plumbing::tap (plumbing::mount (base, 302, 0, 0), 0)) {}
+
+  Waterworks hose_posts (std::span<const SiteFrame> posts, meters_t length) {
+    if (posts.size () > Waterworks::max_taps)
+      throw std::invalid_argument ("Up to four hose posts fit one service");
+    Waterworks w (unsigned (posts.size ()), { .hose_length = length });
+    for (unsigned i = 0; i < posts.size (); ++i) {
+      const HosePost post (posts[i]);
+      w.taps ()[i] = post.tap;
+      if (i == 0)
+        w.rack = post.rack;
+    }
+    return w;
+  }
+
+  void draw_hose_post (render::DrawList& dl, const render::Texture* materials) {
+    using namespace plumbing;
+    const HosePost assembly ({});
+    enter (dl, assembly.tap.base, {});
+    post (dl, materials, 0);
+    dl.pop ();
+    // A timber upright and two braces support the same storage hook
+    // as the wall-mounted one. The coupling faces the operator too.
+    timber (dl, materials, -155, 526, -88, 98, 1146, 90, pine);
+    for (int y : { 250, 704 })
+      timber (dl, materials, 76, y, -63, 524, 72, 46, timber_end);
+    enter (dl, assembly.rack, {});
+    rack (dl);
+    dl.pop ();
+  }
+
   Waterworks waterworks (const KalnaSite& k, WaterGround ground) {
     using namespace plumbing;
     auto footing = [&] (RigaFrame f) {
@@ -508,7 +552,7 @@ namespace moppe::game {
       f.at = at_height (p, ground (p));
       return f;
     };
-    Waterworks w;
+    Waterworks w (3, yard_service);
     // The exact buried route is unknown. Put the cover inside the west
     // gatepost, off the through path, with space to kneel on its east.
     w.well = footing (mount (k.gate, -2790, 0, -2640));
@@ -519,15 +563,15 @@ namespace moppe::game {
     // The first fitting sits in the gap between the two boxes.
     auto garden = footing (mount (k.beds, -1340, 0, 271));
     garden.forward = k.plot.forward;
-    w.taps[0] = tap (garden, 0);
+    w.taps ()[0] = tap (garden, 0);
     w.table = footing (mount (k.platforms, -3940, 0, 1316));
-    w.taps[1] = tap (mount (w.table, 842, 0, 686), 1);
+    w.taps ()[1] = tap (mount (w.table, 842, 0, 686), 1);
 
     // In the standing kit "workbench" is the three-legged outdoor
     // kitchen. The measured top is 774 mm above its own footing.
     auto sink = yard::turned (k.workbench, (.5f * PI - .048f) * u::rad);
     sink = mount (sink, 941, 0, -465);
-    w.taps[2] = tap (sink, 2);
+    w.taps ()[2] = tap (sink, 2);
     w.basin = mount (sink, 0, 1062, 534);
     return w;
   }
@@ -546,7 +590,7 @@ namespace moppe::game {
     // Sweep from the cover to the west edge. Leave small bends where
     // the flexible black service tube passes the loo and store.
     const auto front = yard (-7520, 9670);
-    const auto rear = level (offset (w.taps[2].base, 0, 0, -97));
+    const auto rear = level (offset (w.taps ()[2].base, 0, 0, -97));
     runs[0] = { w.well.at,
                 level (offset (w.well, 0, -46, -460)),
                 yard (-4290, 30030),
@@ -571,13 +615,13 @@ namespace moppe::game {
                 yard (-8380, -15490),
                 yard (-8090, -16410),
                 level (offset (w.table, -997, 0, -875)) };
-    const auto& tap = w.taps[0].base;
+    const auto& tap = w.taps ()[0].base;
     runs[1] = { front,
                 yard (-6980, 9670),
                 yard (-5080, 9430),
                 yard (-3910, 9420),
                 level (offset (tap, 0, 0, -78)) };
-    runs[2] = { rear, offset (w.taps[2].base, 0, 302, -97) };
+    runs[2] = { rear, offset (w.taps ()[2].base, 0, 302, -97) };
     return runs;
   }
 
@@ -608,7 +652,7 @@ namespace moppe::game {
     bench_tap (dl);
     dl.pop ();
     for (unsigned i : { 0u, 2u }) {
-      enter (dl, w.taps[i].base, at);
+      enter (dl, w.taps ()[i].base, at);
       post (dl, materials, i);
       dl.pop ();
     }

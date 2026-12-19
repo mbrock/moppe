@@ -329,7 +329,7 @@ namespace moppe::garden {
               points.push_back (plot.at (plan (v)));
             book.path (points, blue, .42f, none, false, 1.1f);
           }
-          for (auto& tap : water.taps) {
+          for (auto& tap : water.taps ()) {
             auto q = plot.at (plan (tap.spout));
             book.circle (q, 1.6f, white, blue, .48f);
             book.circle (q, .82f, blue);
@@ -381,7 +381,7 @@ namespace moppe::garden {
         }
         Pins pins { book, {} };
         if (s.yard.water.installed ()) {
-          for (const auto& tap : s.yard.water.taps)
+          for (const auto& tap : s.yard.water.taps ())
             pins.labels.push_back (plot.at (plan (tap.spout)));
           pins.labels.push_back (plot.at (plan (s.yard.water.well.at)));
         }
@@ -592,9 +592,9 @@ namespace moppe::garden {
       void water_page (const SunMap& samples) {
         heading ("Water and walking");
         const auto& w = s.yard.water;
-        const auto reach = game::Irrigation::hose_length;
+        const auto reach = game::yard_service.hose_length;
         const auto from = [&] (int t, plan_position_t at) {
-          return length (plan (w.taps[t].spout) - at);
+          return length (plan (w.taps ()[t].spout) - at);
         };
         auto pitch = meters_value (samples.step) * plot.scale;
         constexpr Ink zones[] { 0xf0e3ca, 0xb9dcec, 0xb5deca, 0x78b6b0 };
@@ -615,7 +615,7 @@ namespace moppe::garden {
         grid (true);
         fabric (false);
         for (int i = 0; i < 2; ++i) {
-          const auto q = plot.at (plan (w.taps[i].spout));
+          const auto q = plot.at (plan (w.taps ()[i].spout));
           book.circle (
             q, meters_value (reach) * plot.scale, none, i ? green : blue, .33f);
           book.circle (q, 2.8f, i ? green : blue, white, .45f);
@@ -862,7 +862,7 @@ namespace moppe::garden {
             cell (5,
                   trip ? fmt ("%.1f", meters_value (trip->distance)) : "n/a");
             const auto distance = [&] (int k) {
-              return length (plan (w.taps[k].spout) - a.at);
+              return length (plan (w.taps ()[k].spout) - a.at);
             };
             cell (6,
                   w.installed ()

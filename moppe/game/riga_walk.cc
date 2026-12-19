@@ -332,8 +332,8 @@ namespace moppe::game {
             solid (s.water.table, 0, 0, 2090, 1250, 862);
             solid (s.water.table, -339, 0, 1060, 1180, 2020);
           }
-          solid (s.water.taps[0].base, 0, 0, 89, 84, 832);
-          solid (s.water.taps[2].base, 0, 0, 116, 116, 1510);
+          solid (s.water.taps ()[0].base, 0, 0, 89, 84, 832);
+          solid (s.water.taps ()[2].base, 0, 0, 116, 116, 1510);
         }
         solid (s.bench, 0, 0, 490, 1700, 784);
         if (beds.empty ()) {

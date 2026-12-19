@@ -56,7 +56,7 @@ namespace moppe::game::riga::reel {
           throw std::runtime_error ("No water supply at Kalna");
         if (script == "kalna-hose") {
           // A manual control probe, starting with the coil in hand.
-          const auto& tap = w.taps[0].base;
+          const auto& tap = w.taps ()[0].base;
           stand (s, tap, displacement (Vec3 (0, 0, .81f)), -tap.forward);
           auto& p = s.session.logic ().m_riga.water;
           p.supply_open = true;

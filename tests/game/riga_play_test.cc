@@ -341,7 +341,7 @@ namespace moppe::test {
   MOPPE_TEST (riga_bed_and_tap_can_both_be_used_at_the_front_box) {
     RigaVisit v;
     const auto& k = v.plumb ();
-    const auto& post = k.water.taps[0];
+    const auto& post = k.water.taps ()[0];
     v.stand (post.base, Vec3 (0, 0, .786f));
     const auto use = v.offered ();
     MOPPE_CHECK (use && irrigation_play::bed_tap (*use));
@@ -885,7 +885,7 @@ namespace moppe::test {
     map::rebuild_geometry (turf);
     RigaVisit v;
     auto& k = v.plumb ();
-    auto& tap = k.water.taps[0];
+    auto& tap = k.water.taps ()[0];
     v.around.surface = &turf;
     v.places.period = plan_extent (128.f * u::m, 128.f * u::m);
     tap.base.at = position (Vec3 (16.5f, 36, 16.5f));
@@ -925,7 +925,7 @@ namespace moppe::test {
                       meters_t {},
                       40.f * u::m);
     RigaVisit v;
-    const auto& post = v.plumb ().water.taps[0];
+    const auto& post = v.plumb ().water.taps ()[0];
     auto& p = v.play.water;
     p.supply_open = true;
     p.tap_open[0] = true;
@@ -963,11 +963,11 @@ namespace moppe::test {
     for (int i = 0; i < 270; ++i) {
       frame ();
       MOPPE_CHECK (p.spraying && p.fitting == 0);
-      MOPPE_CHECK (p.paid_out <= Irrigation::hose_length);
+      MOPPE_CHECK (p.paid_out <= yard_service.hose_length);
     }
     const auto d = (v.session.walker ().position () - post.spout).magnitude ();
     MOPPE_CHECK (d > 23.f * u::m && d < 24.7f * u::m);
-    MOPPE_CHECK (p.paid_out == Irrigation::hose_length);
+    MOPPE_CHECK (p.paid_out == yard_service.hose_length);
     const auto shot = v.session.state ();
     teleport_to (v.session, flat.ground (), plan_position (35.f, 42.f));
     MOPPE_CHECK (!p.carrying () && !p.fitting && !p.spraying);

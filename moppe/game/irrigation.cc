@@ -27,17 +27,17 @@ namespace moppe::game::irrigation {
       // The upright lid is picked at its far edge. Moving that edge
       // away during opening must not withdraw Close from the walker
       // who just lifted it or turned the valve underneath.
-      const auto limit = rack                                    ? .96f
-                         : t.control.action == Action::lower_lid ? 1.42f
-                                                                 : 1.15f;
+      const auto limit = rack                                    ? .96f * m
+                         : t.control.action == Action::lower_lid ? 1.42f * m
+                                                                 : 1.15f * m;
       return abs (y_of (t.stand) - y_of (feet)) < .61f * m &&
              distance (feet, t.stand, period) < (rack ? .57f : .89f) * m &&
-             distance (feet, t.at, period) < limit * m;
+             distance (feet, t.at, period) < limit;
     }
 
     // A real coupling and outlet share one tap. Left loose, the hose
     // never blocks an open tap. With the nozzle attached its trigger
-    // closes the line and leaves the other two taps working.
+    // closes the line and leaves other taps working.
     void change (Irrigation& p, const Waterworks& w) {
       const auto& t = *p.gesture;
       const auto i = t.control.tap;
@@ -122,7 +122,7 @@ namespace moppe::game::irrigation {
   std::vector<Target>
   targets (const Irrigation& p, const Waterworks& w, bool rack_access) {
     std::vector<Target> out;
-    if (p.gesture)
+    if (!w.installed () || p.gesture)
       return out;
     out.reserve (11);
     const auto add = [&] (Action action,
@@ -133,7 +133,9 @@ namespace moppe::game::irrigation {
       out.push_back ({ { action, tap }, at, stand, radius });
     };
 
-    const auto storage = offset (w.rack, {}, -1.233f * m, .5f * m);
+    const auto storage = w.service.street_main
+                           ? offset (w.rack, {}, -1.233f * m, .5f * m)
+                           : offset (w.rack, {}, -.748f * m, .715f * m);
     if (rack_access && !p.fitting && p.hose != Place::ground)
       add (p.carrying () ? Action::stow : Action::take_coil,
            w.rack.at,
@@ -148,26 +150,29 @@ namespace moppe::game::irrigation {
            .31f * m);
     }
 
-    const auto kneel = offset (w.well, {}, {}, .525f * m);
-    if (p.lid_open) {
-      add (p.supply_open ? Action::supply_off : Action::supply_on,
-           w.valve,
-           kneel,
-           .19f * m);
-      add (Action::lower_lid,
-           offset (w.well, {}, .25f * m, -.27f * m),
-           kneel,
-           .19f * m);
-    } else {
-      add (Action::raise_lid, w.well.at, kneel, .28f * m);
+    if (w.service.street_main) {
+      const auto kneel = offset (w.well, {}, {}, .525f * m);
+      if (p.lid_open) {
+        add (p.supply_open ? Action::supply_off : Action::supply_on,
+             w.valve,
+             kneel,
+             .19f * m);
+        add (Action::lower_lid,
+             offset (w.well, {}, .25f * m, -.27f * m),
+             kneel,
+             .19f * m);
+      } else {
+        add (Action::raise_lid, w.well.at, kneel, .28f * m);
+      }
     }
 
-    for (unsigned i = 0; i < w.taps.size (); ++i) {
-      const auto& tap = w.taps[i];
-      const auto kitchen = i == 2;
+    for (unsigned i = 0; i < w.taps ().size (); ++i) {
+      const auto& tap = w.taps ()[i];
+      const auto kitchen = i == w.service.sink;
       const auto forward = z_of (tap.base.local (tap.spout, {}));
+      const auto stance = w.service.street_main ? .4f * m : .6f * m;
       const auto stand =
-        offset (tap.base, {}, {}, kitchen ? 1.125f * m : forward + .40f * m);
+        offset (tap.base, {}, {}, kitchen ? 1.125f * m : forward + stance);
       if (!kitchen && p.carrying () && !p.fitting)
         add (Action::connect, tap.spout, stand, .16f * m, i);
       add (p.tap_open[i] ? Action::tap_off : Action::tap_on,
@@ -270,11 +275,11 @@ namespace moppe::game::irrigation {
                plan_extent_t period) {
     if (p.armed ()) {
       const auto supply = terrain::nearest_image (
-        w.taps[*p.fitting].spout, walker.position (), period);
+        w.taps ()[*p.fitting].spout, walker.position (), period);
       // Tension first resists the next stride. A runner also needs
       // braking room for the velocity they already have. Project only
       // that component so walking around the tap remains unrestricted.
-      constexpr auto reach = Irrigation::hose_length - .98f * m;
+      const auto reach = w.service.reach ();
       const auto radial =
         delta (walker.position (), height (supply, y_of (walker.position ())));
       const auto radius = radial.magnitude ();
@@ -305,10 +310,9 @@ namespace moppe::game::irrigation {
     const auto east = unit_direction (Vec3 (1, 0, 0));
 
     direction_t level (const displacement_t& d, direction_t fallback) {
-      const auto v = displacement_value (d);
-      const auto flat = Vec3 (v[0], 0, v[2]);
-      return length2 (flat) < .001f ? fallback
-                                    : unit_direction (normalized (flat));
+      const auto flat = displacement (x_of (d), {}, z_of (d));
+      return length2 (displacement_value (flat)) < .001f ? fallback
+                                                         : direction_of (flat);
     }
 
     direction_t elevate (direction_t facing, radians_t pitch) {
@@ -351,9 +355,10 @@ namespace moppe::game::irrigation {
         return;
       }
       if (p.armed ()) {
-        feet = terrain::nearest_image (feet, w.taps[*p.fitting].spout, period);
-        if (distance (feet, w.taps[*p.fitting].spout, period) >
-            Irrigation::hose_length) {
+        feet =
+          terrain::nearest_image (feet, w.taps ()[*p.fitting].spout, period);
+        if (distance (feet, w.taps ()[*p.fitting].spout, period) >
+            w.service.hose_length) {
           // A teleport bypassed normal locomotion. Drop at the last
           // reachable point rather than drawing a line across the map.
           p.hose = Place::ground;
@@ -407,7 +412,7 @@ namespace moppe::game::irrigation {
                seconds_t dt,
                WaterGround ground) {
       constexpr std::size_t n = 42;
-      const auto& tap = w.taps[*p.fitting];
+      const auto& tap = w.taps ()[*p.fitting];
       const auto spout = coupling (tap);
       const auto old = anchor (p, w);
       if (p.nodes.empty ()) {
@@ -418,12 +423,12 @@ namespace moppe::game::irrigation {
       const auto end = tail (p);
       const auto distance = delta (end, spout).magnitude ();
       const auto requested = std::clamp (
-        distance * 1.055f + 1.62f * m, 2.45f * m, Irrigation::hose_length);
+        distance * 1.055f + 1.62f * m, 2.45f * m, w.service.hose_length);
       p.paid_out = std::max (requested, p.paid_out - 1.13f * m / u::s * dt);
       const auto start = anchor (p, w);
       const auto span = delta (end, start);
       const auto lead = delta (start, spout).magnitude ();
-      p.paid_out = std::min (Irrigation::hose_length,
+      p.paid_out = std::min (w.service.hose_length,
                              std::max (p.paid_out, span.magnitude () + lead));
       const auto segment = (p.paid_out - lead) / (n - 1.f);
       auto& nodes = p.nodes;
@@ -576,7 +581,7 @@ namespace moppe::game::irrigation {
       d.age += dt;
       const auto end = at (d, d.age);
       const auto reach = delta (end, from);
-      if (d.source != 4 && in_basin (w, end)) {
+      if (w.service.sink && d.source != drain_stream && in_basin (w, end)) {
         const auto level = surface (p, w);
         if (y_of (end) > level)
           return false;
@@ -598,7 +603,8 @@ namespace moppe::game::irrigation {
         splash (p, impact, false);
         return true;
       }
-      if (d.source == 3 && obstacles && reach.magnitude () > .003f * m) {
+      if (d.source == nozzle_stream && obstacles &&
+          reach.magnitude () > .003f * m) {
         const auto t = obstacles->cast_mover (from, {}, {}, .009f * m, reach);
         if (t < full) {
           const auto impact = moved (from, reach * t.numerical_value_in (one));
@@ -625,7 +631,7 @@ namespace moppe::game::irrigation {
       };
       auto origin = position_t {};
       auto v = velocity_t {};
-      if (source == 3) {
+      if (source == nozzle_stream) {
         origin = mouth (p);
         const auto outside = mist (serial);
         const auto fan = outside ? .083f : .0021f;
@@ -634,12 +640,12 @@ namespace moppe::game::irrigation {
         const auto spread = outside ? .094f : .0041f;
         const auto speed = jet_speed (p) * (1.f - spread * (.27f + random ()));
         v = velocity (aim * speed_value (speed));
-      } else if (source == 4) {
+      } else if (source == drain_stream) {
         origin = drain_outlet (w);
         v = velocity (direction_value (w.basin.forward) * .63f -
                       Vec3 (0, .51f, 0));
       } else {
-        origin = w.taps[source].spout;
+        origin = w.taps ()[source].spout;
         v = velocity (Vec3 { .027f * random (), -1.65f, .027f * random () });
       }
       p.drops.push_back ({ origin, v, volume, age, source, serial });
@@ -647,7 +653,7 @@ namespace moppe::game::irrigation {
 
     void run (Irrigation& p, const Waterworks& w, seconds_t dt) {
       for (unsigned i = 0; i < p.emission.size (); ++i) {
-        const auto nozzle = i == 3;
+        const auto nozzle = i == nozzle_stream;
         const auto active =
           nozzle ? p.spraying : p.tap_open[i] && p.fitting != i;
         if (!p.supply_open || !active) {
@@ -660,9 +666,9 @@ namespace moppe::game::irrigation {
           accumulated -= packet;
           const auto handle = p.handles[nozzle ? *p.fitting : i];
           const auto pressure = p.pressure.numerical_value_in (one);
-          const auto flow = (nozzle   ? .32f
-                             : i == 2 ? .46f
-                                      : .405f) *
+          const auto flow = (nozzle                ? .32f
+                             : i == w.service.sink ? .46f
+                                                   : .405f) *
                             pressure * handle.numerical_value_in (one);
           emit (p, w, i, flow * litre * packet / u::s, accumulated - dt);
         }
@@ -670,7 +676,7 @@ namespace moppe::game::irrigation {
       if (p.drain_open && p.water_in_tub > cubic_meters_t {}) {
         const auto volume = std::min (p.water_in_tub, .85f * litre * dt / u::s);
         p.water_in_tub -= volume;
-        emit (p, w, 4, volume, {});
+        emit (p, w, drain_stream, volume, {});
       }
     }
   }
@@ -685,8 +691,12 @@ namespace moppe::game::irrigation {
              Wet wet,
              plan_extent_t period,
              const mov::TrunkField* obstacles) {
-    if (dt <= seconds_t {})
+    if (!w.installed () || dt <= seconds_t {})
       return;
+    if (!w.service.street_main) {
+      p.supply_open = true;
+      p.pressure = full;
+    }
     if (!p.gesture && p.hose == Place::rack && !p.supply_open &&
         !p.drain_open && p.drops.empty () && p.splashes.empty () &&
         p.patches.empty () && p.pressure == proportion_t {})
@@ -739,14 +749,14 @@ namespace moppe::game::irrigation {
     if (water.spraying)
       running.nozzle = source (water.grip.at, 9.f * u::m);
     if (water.supply_open) {
-      for (unsigned i = 0; i < water.tap_open.size (); ++i) {
+      for (unsigned i = 0; i < w.taps ().size (); ++i) {
         if (!water.tap_open[i] || water.fitting == i)
           continue;
-        auto flow = source (w.taps[i].spout, 10.f * u::m);
+        auto flow = source (w.taps ()[i].spout, 10.f * u::m);
         flow.gain *= water.handles[i].numerical_value_in (one);
         if (flow.gain > running.tap.gain) {
           running.tap = flow;
-          running.basin = i == 2
+          running.basin = i == w.service.sink
                             ? std::max (.08f,
                                         scalar_value (water.water_in_tub /
                                                       Irrigation::capacity)) *
@@ -786,7 +796,7 @@ namespace moppe::game::irrigation {
     }
   }
 
-  std::string_view label (Control c) {
+  std::string_view label (Control c, std::optional<unsigned> sink) {
     switch (c.action) {
     case Action::raise_lid:
       return "Lift the water cover";
@@ -797,7 +807,7 @@ namespace moppe::game::irrigation {
     case Action::supply_off:
       return "Turn off the water main";
     case Action::take_coil:
-      return "Take the 25 m hose";
+      return "Take the hose";
     case Action::stow:
       return "Hang up the hose";
     case Action::connect:
@@ -805,7 +815,7 @@ namespace moppe::game::irrigation {
     case Action::disconnect:
       return "Disconnect and coil";
     case Action::tap_on:
-      return c.tap == 2 ? "Fill the wash tub" : "Open the tap";
+      return c.tap == sink ? "Fill the wash tub" : "Open the tap";
     case Action::tap_off:
       return "Close the tap";
     case Action::put_down:
@@ -822,23 +832,27 @@ namespace moppe::game::irrigation {
     return {};
   }
 
-  std::string hint (const Irrigation& p) {
+  std::string hint (const Irrigation& p, WaterService service) {
     if (p.gesture)
-      return std::string (label (p.gesture->control));
+      return std::string (label (p.gesture->control, service.sink));
     if (p.carrying ()) {
       if (!p.fitting)
-        return "25 m hose  ·  Connect at the beds or workbench";
+        return std::to_string (
+                 std::lround (meters_value (service.hose_length))) +
+               (service.street_main
+                  ? " m hose  ·  Connect at the beds or workbench"
+                  : " m hose  ·  Connect at a tap");
       if (!p.supply_open)
         return "Water off  ·  Open the main by the street";
       if (!p.tap_open[*p.fitting])
         return "Open the tap to spray";
-      const auto remaining =
-        meters_value (Irrigation::hose_length - p.paid_out);
+      const auto remaining = meters_value (service.hose_length - p.paid_out);
       return remaining < .25f
                ? "Hose fully extended"
                : std::to_string (std::lround (remaining)) + " m of hose left";
     }
-    if (p.tap_open[2] || p.water_in_tub > cubic_meters_t {})
+    if (service.sink &&
+        (p.tap_open[*service.sink] || p.water_in_tub > cubic_meters_t {}))
       return "Wash tub  ·  " +
              std::to_string (
                std::lround (scalar_value (p.water_in_tub / litre))) +

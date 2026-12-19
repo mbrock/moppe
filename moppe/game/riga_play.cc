@@ -274,7 +274,7 @@ namespace moppe::game::riga {
       // so an explicit click on it still works. A hose keeps priority.
       if (!play.water.carrying () && irrigation_play::bed_tap (list.front ())) {
         const auto& k = *sites.kalna;
-        auto nearest = gap (k.water.taps[0].handle);
+        auto nearest = gap (k.water.taps ()[0].handle);
         std::optional<unsigned> chosen;
         for (unsigned i = 0; i < play.beds.size (); ++i) {
           const auto bed = tomato_bed (k, i);

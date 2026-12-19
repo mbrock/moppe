@@ -25,14 +25,6 @@ namespace moppe::game::irrigation_play {
 
     // One stable token per fitting and verb. Old clicks cannot close
     // a tap someone just opened or connect to a different post.
-    unsigned token (Control c) {
-      return static_cast<unsigned> (c.action) * 4 + c.tap;
-    }
-
-    Control decode (unsigned id) {
-      return { static_cast<A> (id / 4), id % 4 };
-    }
-
     Affordance visit (unsigned object, Button button) {
       return { .verb = Affordance::Verb::visit_riga,
                .button = button,
@@ -63,7 +55,7 @@ namespace moppe::game::irrigation_play {
           button = Button::mount;
         break;
       }
-      return visit (token (c), button);
+      return visit (c.id (), button);
     }
 
     bool
@@ -77,7 +69,7 @@ namespace moppe::game::irrigation_play {
   bool bed_tap (const Affordance& a) {
     if (a.activity != RigaAction::irrigate || a.object == trigger)
       return false;
-    const auto c = decode (a.object);
+    const auto c = Control::decode (a.object);
     return c.tap == 0 && (c.action == A::tap_on || c.action == A::tap_off);
   }
 
@@ -157,7 +149,7 @@ namespace moppe::game::irrigation_play {
       return;
     if (irrigation::perform (play.water,
                              k.water,
-                             decode (a.object),
+                             Control::decode (a.object),
                              feet,
                              period,
                              access (play))) {
@@ -175,11 +167,12 @@ namespace moppe::game::irrigation_play {
       return (p.spraying ? "Spraying  ·  " : "Hold or drag to spray  ·  ") +
              status;
     }
-    const auto c = decode (a.object);
+    const auto c = Control::decode (a.object);
     std::string text (irrigation::label (c));
     if ((c.action == A::tap_on || c.action == A::tap_off) && !p.supply_open)
       return text + "  ·  Main off by the street";
-    if (c.tap == 2 || c.action == A::drain || c.action == A::plug)
+    if (c.tap == yard_service.sink || c.action == A::drain ||
+        c.action == A::plug)
       return text + "  ·  " +
              std::to_string (
                std::lround (scalar_value (p.water_in_tub / litre))) +
@@ -198,7 +191,7 @@ namespace moppe::game::irrigation_play {
         return {};
       return p.spraying ? "Spraying" : "Hold or drag to spray";
     }
-    const auto c = decode (a.object);
+    const auto c = Control::decode (a.object);
     switch (c.action) {
     case A::disconnect:
       return "Disconnect";

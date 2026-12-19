@@ -412,8 +412,8 @@ namespace moppe::garden {
     };
     if (!slabs)
       solid (w.table, 2100, 1250);
-    solid (w.taps[0].base, 85, 85);
-    solid (w.taps[2].base, 116, 116);
+    solid (w.taps ()[0].base, 85, 85);
+    solid (w.taps ()[2].base, 116, 116);
     return result;
   }
 }

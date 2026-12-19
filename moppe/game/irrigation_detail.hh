@@ -99,15 +99,16 @@ namespace moppe::game::irrigation::detail {
 
   // The hose drops from a coupling to a small reserve of loops lying
   // on the ground. As the last loop straightens the supply end lifts.
-  inline proportion_t unwound (const Irrigation& p) {
-    return smoothstep (21.f, 24.7f, meters_value (p.paid_out)) * full;
+  inline proportion_t unwound (const Irrigation& p, const Waterworks& w) {
+    const auto left = w.service.hose_length - p.paid_out;
+    return smoothstep (-4.f, -.3f, -meters_value (left)) * full;
   }
 
   inline position_t anchor (const Irrigation& p, const Waterworks& w) {
     const auto on_ground = offset (p.coil, .245f * m, {}, {});
-    const auto outlet = coupling (w.taps[*p.fitting]);
+    const auto outlet = coupling (w.taps ()[*p.fitting]);
     return moved (on_ground,
                   delta (outlet, on_ground) *
-                    unwound (p).numerical_value_in (one));
+                    unwound (p, w).numerical_value_in (one));
   }
 }

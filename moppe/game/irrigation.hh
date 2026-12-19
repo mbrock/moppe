@@ -41,6 +41,13 @@ namespace moppe::game {
       Action action {};
       unsigned tap = 0;
       bool operator== (const Control&) const = default;
+      constexpr unsigned id () const {
+        return unsigned (action) * Waterworks::max_taps + tap;
+      }
+      static constexpr Control decode (unsigned id) {
+        return { Action (id / Waterworks::max_taps),
+                 id % Waterworks::max_taps };
+      }
     };
 
     struct Target {
@@ -68,12 +75,17 @@ namespace moppe::game {
       displacement_t offset, previous;
     };
 
+    // Taps have one independent stream each. The two remaining
+    // streams follow the handheld nozzle and the basin's drain.
+    inline constexpr unsigned nozzle_stream = Waterworks::max_taps;
+    inline constexpr unsigned drain_stream = nozzle_stream + 1;
+
     struct Drop {
       position_t from;
       velocity_t velocity;
       cubic_meters_t volume;
       seconds_t age {};
-      unsigned source = 0; // 0..2 taps, 3 nozzle, 4 drain.
+      unsigned source = 0;
       std::uint32_t seed = 0;
     };
 
@@ -95,22 +107,21 @@ namespace moppe::game {
   // Session state, shared by walking in the game and walking the survey.
   // No pointers into either simulation. The vectors stay empty until use.
   struct Irrigation {
-    static constexpr meters_t hose_length = 25.f * u::m;
     // The crate overflows through the low hand holes.
     static constexpr auto capacity = .042f * u::m * u::m * u::m;
 
     bool lid_open = false;
     bool supply_open = false;
-    std::array<bool, 3> tap_open {};
+    std::array<bool, Waterworks::max_taps> tap_open {};
     bool drain_open = false;
     bool washed = false;
     cubic_meters_t water_in_tub {};
     proportion_t lid {}, valve {}, pressure {};
-    std::array<proportion_t, 3> handles {};
+    std::array<proportion_t, Waterworks::max_taps> handles {};
 
     irrigation::Place hose = irrigation::Place::rack;
     std::optional<unsigned> fitting;
-    RigaFrame grip, coil;
+    SiteFrame grip, coil;
     direction_t aim = unit_direction (Vec3 (0, 0, 1));
     meters_t paid_out {};
     std::vector<irrigation::Node> nodes;
@@ -118,7 +129,7 @@ namespace moppe::game {
     std::optional<irrigation::Target> gesture;
     seconds_t elapsed {};
     bool spraying = false;
-    std::array<seconds_t, 4> emission {};
+    std::array<seconds_t, irrigation::nozzle_stream + 1> emission {};
     std::vector<irrigation::Drop> drops;
     std::vector<irrigation::Splash> splashes;
     std::vector<irrigation::Patch> patches;
@@ -186,7 +197,8 @@ namespace moppe::game {
                plan_extent_t period = {},
                bool shadows = false);
 
-    std::string_view label (Control);
-    std::string hint (const Irrigation&);
+    std::string_view label (Control,
+                            std::optional<unsigned> sink = yard_service.sink);
+    std::string hint (const Irrigation&, WaterService service = yard_service);
   }
 }

@@ -70,7 +70,7 @@ namespace moppe::garden::panel {
           return w.carrying () ? "Coiled" : "Loose";
         return format (
           "%.1f m left",
-          meters_value (game::Irrigation::hose_length - w.paid_out));
+          meters_value (game::yard_service.hose_length - w.paid_out));
       }
       return {};
     }
@@ -180,7 +180,7 @@ namespace moppe::garden::panel {
                   float w,
                   float h) {
     const auto& site = s.yard;
-    const auto& taps = site.water.taps;
+    const auto& taps = site.water.taps ();
     const auto& liquid = person.water ();
     const auto runs =
       game::supply_lines (site, [&] (auto at) { return s.level (at); });
@@ -198,8 +198,8 @@ namespace moppe::garden::panel {
       auto point = [&] (int j) {
         const auto a = 2 * std::numbers::pi_v<float> * j / 168;
         auto at = centre + plan_displacement (
-                             game::Irrigation::hose_length * std::cos (a),
-                             game::Irrigation::hose_length * std::sin (a));
+                             game::yard_service.hose_length * std::cos (a),
+                             game::yard_service.hose_length * std::sin (a));
         return s.on_ground (at);
       };
       for (int j = 0; j < 168; j += 2) {

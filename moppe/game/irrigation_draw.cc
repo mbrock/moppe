@@ -89,8 +89,9 @@ namespace moppe::game::irrigation {
         return lid_pull (p, w);
       case Action::tap_on:
       case Action::tap_off:
-        return lever_tip (
-          { w.taps[i].handle, w.taps[i].base.forward }, p.handles[i], lever);
+        return lever_tip ({ w.taps ()[i].handle, w.taps ()[i].base.forward },
+                          p.handles[i],
+                          lever);
       case Action::wash:
         return plate (p, w);
       default:
@@ -605,16 +606,16 @@ namespace moppe::game::irrigation {
       if (!p.fitting) {
         winding (dl,
                  p.hose == Place::rack ? w.rack : p.grip,
-                 Irrigation::hose_length,
+                 w.service.hose_length,
                  false,
                  close);
         return;
       }
-      const auto& tap = w.taps[*p.fitting];
+      const auto& tap = w.taps ()[*p.fitting];
       const auto from = coupling (tap);
       const auto start = anchor (p, w);
       fitting (dl, tap.spout);
-      winding (dl, p.coil, Irrigation::hose_length - p.paid_out, true, close);
+      winding (dl, p.coil, w.service.hose_length - p.paid_out, true, close);
       const displacement_t lead = delta (from, start);
       dl.push ();
       dl.translate (start);
@@ -657,27 +658,28 @@ namespace moppe::game::irrigation {
       // Join adjacent packets while they form a continuous stream. As
       // the trajectories diverge, let the threads part into individual
       // streaks. The core stays bright over the darker outer meniscus.
-      std::array<std::optional<position_t>, 5> next {};
+      std::array<std::optional<position_t>, drain_stream + 1> next {};
       const auto dish = plate (p, w);
-      const auto running_over =
-        washing (p) > .05f * full && y_of (dish) > surface (p, w);
+      const auto running_over = w.service.sink && washing (p) > .05f * full &&
+                                y_of (dish) > surface (p, w);
       dl.begin (Prim::Quads);
       for (const auto& d : p.drops) {
         const auto i = d.source;
         const auto to = at (d, d.age);
         const auto previous = at (d, std::max (d.age - packet, seconds_t {}));
-        if (i == 2 && running_over && y_of (to) < y_of (dish))
+        if (i == w.service.sink && running_over && y_of (to) < y_of (dish))
           continue;
-        const auto atom = i == 3 && mist (d.seed);
+        const auto atom = i == nozzle_stream && mist (d.seed);
         const auto seed = wave (d.seed).numerical_value_in (one);
         const auto age = seconds_value (d.age);
         const auto clear = 1.f - smoothstep (.52f, 1.66f, age);
-        const auto radius = (i == 3 ? (atom ? .0051f : .0124f) : .0092f) * m;
+        const auto radius =
+          (i == nozzle_stream ? (atom ? .0051f : .0124f) : .0092f) * m;
         const auto coverage =
           (.47f + .43f * clear) * (atom ? .64f : 1.f) * full;
-        const auto contin =
-          !atom && next[i] &&
-          delta (*next[i], to).magnitude () < (i == 3 ? .418f : .11f) * m;
+        const auto contin = !atom && next[i] &&
+                            delta (*next[i], to).magnitude () <
+                              (i == nozzle_stream ? .418f : .11f) * m;
         const auto end = contin ? *next[i] : to;
         const auto start = contin ? to
                            : atom ? moved (to, delta (previous, to) * .32f)
@@ -690,7 +692,7 @@ namespace moppe::game::irrigation {
                 radius * (.15f + .27f * seed),
                 clean,
                 .87f * coverage);
-        if (i == 3) {
+        if (i == nozzle_stream) {
           const auto split = std::min (age * .47f, .24f);
           const auto phase = seed * PI2 * u::rad;
           const auto drift = displacement (
@@ -718,23 +720,25 @@ namespace moppe::game::irrigation {
         if (!next[i])
           continue;
         const auto flowing =
-          i == 3   ? p.spraying
-          : i == 4 ? p.drain_open && p.water_in_tub > cubic_meters_t {}
-                   : p.tap_open[i] && p.fitting != i && p.supply_open;
+          i == nozzle_stream ? p.spraying
+          : i == drain_stream
+            ? p.drain_open && p.water_in_tub > cubic_meters_t {}
+            : p.tap_open[i] && p.fitting != i && p.supply_open;
         if (!flowing)
           continue;
-        const auto from = i == 3   ? mouth (p)
-                          : i == 4 ? drain_outlet (w)
-                                   : w.taps[i].spout;
+        const auto from = i == nozzle_stream  ? mouth (p)
+                          : i == drain_stream ? drain_outlet (w)
+                                              : w.taps ()[i].spout;
         if (delta (*next[i], from).magnitude () < .19f * m) {
           streak (dl, eye, from, *next[i], .011f * m, stream, .78f * full);
           streak (dl, eye, from, *next[i], .004f * m, clean, .89f * full);
         }
       }
-      if (running_over && next[2]) {
+      if (running_over && next[*w.service.sink]) {
         // The column fans over the dish and runs off the low edge,
         // remaining within the crate. The water still enters the tub.
-        const auto touch = height (w.taps[2].spout, y_of (dish) + 10 * mm);
+        const auto touch =
+          height (w.taps ()[*w.service.sink].spout, y_of (dish) + 10 * mm);
         const auto g = standard_gravity;
         const auto floor = surface (p, w);
         const auto span = sqrt (2.f * (y_of (dish) - floor) / g);
@@ -883,14 +887,20 @@ namespace moppe::game::irrigation {
              position_t eye,
              plan_extent_t period,
              bool shadows) {
-    // All equipment in the same unwrapped copy as the survey.
-    const auto here = terrain::nearest_image (eye, w.well.at, period);
+    if (!w.installed ())
+      return;
+    // Keep the whole installation in one image on a periodic map.
+    const auto origin = w.service.street_main ? w.well.at : w.rack.at;
+    const auto here = terrain::nearest_image (eye, origin, period);
     const auto view = [&] (position_t at) {
       return delta (at, here).magnitude ();
     };
     const auto carried = p.hose != Place::rack;
     const auto coil = carried ? p.grip.at : w.rack.at;
-    if (view (w.rack.at) > 102.f * m && (!carried || view (coil) > 66.f * m))
+    if (view (w.rack.at) > 102.f * m && (!carried || view (coil) > 66.f * m) &&
+        std::ranges::none_of (w.taps (), [&] (const WaterTap& tap) {
+          return view (tap.handle) < 37.f * m;
+        }))
       return;
     const auto saved = dl.state ();
     dl.push ();
@@ -898,14 +908,14 @@ namespace moppe::game::irrigation {
     dl.lit (true);
     dl.set_texture (nullptr);
     dl.state (render::DrawState {});
-    if (view (w.well.at) < 43.f * m)
+    if (w.service.street_main && view (w.well.at) < 43.f * m)
       art::cover (dl, p, w, view (w.well.at) < 13.f * m);
-    for (unsigned i = 0; i < w.taps.size (); ++i) {
-      const auto& tap = w.taps[i];
+    for (unsigned i = 0; i < w.taps ().size (); ++i) {
+      const auto& tap = w.taps ()[i];
       if (view (tap.handle) < 37.f * m)
         art::handle (dl, { tap.handle, tap.base.forward }, p.handles[i], false);
     }
-    if (view (w.basin.at) < 31.f * m)
+    if (w.service.sink && view (w.basin.at) < 31.f * m)
       art::dishes (dl, p, w);
     if (view (coil) < (carried ? 64.f : 34.f) * m)
       art::hose (dl, p, w, view (coil) < 13.f * m);
@@ -918,7 +928,8 @@ namespace moppe::game::irrigation {
       dl.state (blend);
       art::damp (dl, p);
       dl.lit (false);
-      art::pool (dl, p, w);
+      if (w.service.sink)
+        art::pool (dl, p, w);
       art::water (dl, here, p, w);
       art::crowns (dl, here, p, w);
       dl.lit (true);

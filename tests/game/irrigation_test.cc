@@ -26,7 +26,7 @@ namespace moppe::test {
 
     struct WaterVisit {
       Irrigation p;
-      Waterworks w;
+      Waterworks w { 3, yard_service };
       position_t feet {};
       direction_t heading = unit_direction (Vec3 (0, 0, 1));
       flow::Input input;
@@ -42,15 +42,15 @@ namespace moppe::test {
         w.well = place ({ 0, 0, 9 });
         w.valve = place ({ 0, -.29f, 9 }).at;
         w.rack = place ({ 4, 1.395f, 12 });
-        w.taps[0].base = site;
-        w.taps[1].base = place ({ -4, 0, -12 });
-        w.taps[2].base = place ({ 5, 0, -9 });
-        for (auto& tap : w.taps) {
+        w.taps ()[0].base = site;
+        w.taps ()[1].base = place ({ -4, 0, -12 });
+        w.taps ()[2].base = place ({ 5, 0, -9 });
+        for (auto& tap : w.taps ()) {
           tap.spout = tap.base.world (displacement (Vec3 (0, .88f, .25f)));
           tap.handle = tap.base.world (displacement (Vec3 (0, 1.f, .09f)));
         }
-        w.taps[2].spout = place ({ 5, 1.363f, -8.526f }).at;
-        w.taps[2].handle = place ({ 5, 1.471f, -8.878f }).at;
+        w.taps ()[2].spout = place ({ 5, 1.363f, -8.526f }).at;
+        w.taps ()[2].handle = place ({ 5, 1.471f, -8.878f }).at;
         w.basin = place ({ 5, 1.062f, -8.466f });
       }
 
@@ -115,6 +115,68 @@ namespace moppe::test {
         use (Valve::tap_on, tap);
       }
     };
+  }
+
+  MOPPE_TEST (irrigation_empty_property_has_no_phantom_equipment) {
+    Waterworks home;
+    Irrigation p;
+    MOPPE_CHECK (!home.installed () && home.taps ().empty ());
+    MOPPE_CHECK (flow::targets (p, home).empty ());
+    MOPPE_CHECK (!flow::perform (p, home, { Valve::take_coil }, {}));
+    render::DrawList dl;
+    flow::draw (dl, p, home, {});
+    flow::draw (dl, p, home, {}, {}, true);
+    MOPPE_CHECK (dl.empty ());
+  }
+
+  MOPPE_TEST (irrigation_standalone_posts_keep_all_four_streams_separate) {
+    using u::m;
+    std::array<SiteFrame, 4> posts;
+    for (unsigned i = 0; i < posts.size (); ++i) {
+      auto x = (int (i) - 2) * 4.f * m;
+      posts[i].at = at_height (plan_position (x, meters_t {}), {});
+      posts[i].forward = spatial::bearing (i * 90.f * u::deg);
+    }
+    for (auto length : { 5.f * m, 12.f * m, 50.f * m }) {
+      WaterVisit v;
+      v.w = hose_posts (posts, length);
+      auto& p = v.p;
+      MOPPE_CHECK (!v.w.service.sink && !v.w.service.street_main);
+      MOPPE_CHECK (v.w.taps ().size () == posts.size ());
+      MOPPE_CHECK (flow::targets (p, v.w).size () == posts.size () + 1);
+      const auto rack = v.target (Valve::take_coil);
+      MOPPE_CHECK (!flow::perform (p, v.w, { Valve::raise_lid }, rack.stand));
+      v.connect (2);
+      MOPPE_CHECK (p.fitting == 2 && p.supply_open);
+      MOPPE_CHECK (flow::hint (p, v.w.service).find ("Wash") ==
+                   std::string::npos);
+      v.input.spray = true;
+      for (unsigned i : { 0u, 1u, 3u }) {
+        auto control = v.target (Valve::tap_on, i).control;
+        MOPPE_CHECK (flow::Control::decode (control.id ()) == control);
+        // Open the other outlets without walking the short hose away.
+        p.tap_open[i] = true;
+      }
+      v.tick (35);
+      std::array<bool, flow::drain_stream + 1> seen {};
+      for (const auto& drop : p.drops)
+        seen.at (drop.source) = true;
+      MOPPE_CHECK (seen[0] && seen[1] && !seen[2] && seen[3]);
+      MOPPE_CHECK (seen[flow::nozzle_stream] && !seen[flow::drain_stream]);
+      render::DrawList dl;
+      flow::draw (dl, p, v.w, v.feet);
+      MOPPE_CHECK (!dl.empty ());
+      v.feet =
+        v.w.taps ()[2].base.world (displacement ({}, {}, v.w.service.reach ()));
+      v.tick (120);
+      MOPPE_CHECK (p.armed () && p.paid_out == length);
+      MOPPE_CHECK (p.water_in_tub == cubic_meters_t {});
+      MOPPE_CHECK (v.received > water_litre);
+      v.feet =
+        v.w.taps ()[2].base.world (displacement ({}, {}, length + 2.f * m));
+      v.tick (2);
+      MOPPE_CHECK (!p.carrying () && !p.spraying);
+    }
   }
 
   MOPPE_TEST (irrigation_state_checks_lid_rack_pressure_and_reach) {
@@ -219,10 +281,10 @@ namespace moppe::test {
     v.connect (1);
     MOPPE_CHECK (p.fitting == 1 && p.nodes.size () > 32);
     const auto short_hose = p.paid_out;
-    v.feet = v.w.taps[1].base.world (displacement (Vec3 (0, 0, 23.97f)));
+    v.feet = v.w.taps ()[1].base.world (displacement (Vec3 (0, 0, 23.97f)));
     v.tick (120);
     MOPPE_CHECK (p.paid_out > short_hose + 18.f * u::m);
-    MOPPE_CHECK (p.paid_out <= Irrigation::hose_length);
+    MOPPE_CHECK (p.paid_out <= yard_service.hose_length);
     const auto anchor = flow::detail::anchor (p, v.w);
     const auto end = spatial::moved (anchor, p.nodes.back ().offset);
     MOPPE_CHECK ((end - flow::detail::tail (p)).magnitude () < .004f * u::m);
@@ -428,7 +490,7 @@ namespace moppe::test {
     v.period = plan_extent (80000.f * u::m, 80000.f * u::m);
     v.supply ();
     v.connect ();
-    v.heading = v.w.taps[0].base.forward;
+    v.heading = v.w.taps ()[0].base.forward;
     v.feet = position (Vec3 (3, 0, 40965.f));
     v.input = { .aim = position (Vec3 (8, 0, 40966.f)), .spray = true };
     v.tick (50);

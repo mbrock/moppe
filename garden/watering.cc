@@ -59,13 +59,15 @@ namespace moppe::garden {
     // between pointer down and pointer up.
     if (door)
       return opening ? 101 : 102;
-    return int (target.control.action) * 4 + int (target.control.tap);
+    return int (target.control.id ());
   }
 
   std::string_view Chore::label () const {
     if (door)
       return opening ? "Open the doors" : "Close the doors";
-    return hose::label (target.control);
+    return hose::label (target.control,
+                        station == Station::kitchen ? game::yard_service.sink
+                                                    : std::nullopt);
   }
 
   void Watering::record (plan_position_t p, cubic_meters_t v, const Bed* bed) {
@@ -119,9 +121,8 @@ namespace moppe::garden {
   bool Gardener::within_hose (plan_position_t p) const {
     if (!m_water.armed ())
       return true;
-    const auto& tap = m_site.yard.water.taps[*m_water.fitting];
-    return length (p - plan (tap.spout)) <=
-           game::Irrigation::hose_length - .98f * m;
+    const auto& tap = m_site.yard.water.taps ()[*m_water.fitting];
+    return length (p - plan (tap.spout)) <= m_site.yard.water.service.reach ();
   }
 
   std::vector<Chore> Gardener::tasks () const {

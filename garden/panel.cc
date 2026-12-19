@@ -198,7 +198,7 @@ namespace moppe::garden {
         p.label (
           33, 418, format ("%.2f m uphill", meters_value (t.climb)), 15, sage);
         if (view.departure.hose ()) {
-          auto longer = t.distance > game::Irrigation::hose_length;
+          auto longer = t.distance > game::yard_service.hose_length;
           p.label (33,
                    443,
                    longer ? "Walk exceeds hose length"

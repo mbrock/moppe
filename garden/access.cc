@@ -51,7 +51,7 @@ namespace moppe::garden {
     for (const auto& t : hose::targets ({}, s.yard.water))
       if (t.control == hose::Control { hose::Action::tap_on, tap })
         return plan (t.stand);
-    return plan (s.yard.water.taps[tap].base.at);
+    return plan (s.yard.water.taps ()[tap].base.at);
   }
 
   void Access::visit (plan_position_t a,

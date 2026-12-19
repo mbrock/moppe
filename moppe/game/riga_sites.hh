@@ -1,6 +1,7 @@
 #pragma once
 
 #include <moppe/game/site_frame.hh>
+#include <moppe/game/waterworks.hh>
 
 #include <array>
 #include <cstdint>
@@ -17,33 +18,6 @@ namespace moppe::game {
   struct PlaceGround;
   struct PlacesPlan;
   struct WorldGround;
-
-  // Common survey fittings. Each +Z points out towards the operator. World
-  // anchors let the two hosts use the same controls on different terrain.
-  struct WaterTap {
-    RigaFrame base;
-    position_t spout;  // Coupling centre, open end points down.
-    position_t handle; // Lever pivot, spindle points up.
-  };
-
-  struct Waterworks {
-    RigaFrame well;  // Ground directly below the closed cover.
-    RigaFrame rack;  // Centre of the hose coil on the storage wall.
-    RigaFrame table; // Reclaimed workbench supporting the caged tank.
-    // 0 at front beds, 1 below the playhouse, 2 at the washing station.
-    std::array<WaterTap, 3> taps {};
-    RigaFrame basin;  // Centre of the open rim, long dimension across X.
-    position_t valve; // Centre of the underground lever.
-    static constexpr meters_t lid_radius = .224f * u::m;
-    static constexpr meters_t lid_height = .035f * u::m;
-    static constexpr meters_t basin_width = .565f * u::m;
-    static constexpr meters_t basin_depth = .365f * u::m;
-    static constexpr meters_t basin_height = .286f * u::m;
-
-    bool installed () const {
-      return y_of (taps[0].spout) > y_of (taps[0].base.at);
-    }
-  };
 
   // Keep each site's parts and paths in the same unwrapped image.
   // Approach points are on the ground, at the walker's feet.
