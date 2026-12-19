@@ -338,8 +338,11 @@ namespace moppe::garden {
     m_levels_ready = true;
   }
 
-  void Scene::access (Renderer& r, const Survey& s, const Access& paths) {
-    m_routes = StudyLayer::access (r, s, paths);
+  void Scene::access (Renderer& r,
+                      const Survey& s,
+                      const Access& paths,
+                      std::optional<meters_t> reach) {
+    m_routes = StudyLayer::access (r, s, paths, reach);
   }
 
   void Scene::build (Item& out, Renderer& r, const Survey& s) {
@@ -466,7 +469,7 @@ namespace moppe::garden {
                       (view.distance > 170.f * u::m &&
                        view.mode != Mode::plan && view.mode != Mode::walk);
     const bool hours = view.layer == Layer::sun;
-    const bool routes = view.layer == Layer::routes;
+    const bool routes = view.routes ();
     const bool levels = inspect.ruling () && inspect.levels && view.hud;
     const bool today = !scan && !photo;
     const bool person = today && view.mode != Mode::district;

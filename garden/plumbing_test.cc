@@ -4,6 +4,7 @@
 #include "person.hh"
 #include "print.hh"
 #include "projects.hh"
+#include "schedule.hh"
 #include "test_project.hh"
 
 #include <tests/test.hh>
@@ -15,6 +16,82 @@ namespace moppe::garden {
     using u::m;
     namespace flow = game::irrigation;
     using Act = flow::Action;
+
+    MOPPE_TEST (local_plot_hose_chooses_a_reachable_coupling) {
+      auto site = PlotForm {}.preview ();
+      site.walls.push_back ({ plan_position (10, 0), plan_position (10, 32) });
+      auto tap = Proposal::make (Kind::post, plan_position (8, 10));
+      auto other = Proposal::make (Kind::post, plan_position (21, 10));
+      auto bed = Proposal::make (Kind::bed, plan_position (12, 12));
+      auto second = Proposal::make (Kind::bed, plan_position (4, 12));
+      Plan layout { { tap, other, bed, second }, 7.f * m };
+      auto w = installation (site, layout);
+      Access paths;
+      paths.layout (site, layout);
+      MOPPE_CHECK (paths.measure_taps (site, w));
+      auto right = paths.to (bed.at, &bed);
+      auto left = paths.to (second.at, &second);
+      MOPPE_CHECK (right && right->tap == 1 && right->edge);
+      MOPPE_CHECK (left && left->tap == 0 && left->edge);
+      MOPPE_CHECK (x_of (right->line.front ()) > 20.f * m);
+      MOPPE_CHECK (x_of (left->line.front ()) < 10.f * m);
+      MOPPE_CHECK (*nearest_tap (w, bed.at) < w.service.reach ());
+      MOPPE_CHECK (right->distance > w.service.reach ());
+      Schedule report (site, {}, layout, w, bed.at);
+      MOPPE_CHECK (report.rows.size () == 4);
+      MOPPE_CHECK (report.rows[2].id == "3");
+      MOPPE_CHECK (report.rows[2].tap == right->distance);
+      MOPPE_CHECK (report.rows[3].tap == left->distance);
+      MOPPE_CHECK (report.to_pin &&
+                   report.rows[2].gate == report.to_pin->distance);
+      MOPPE_CHECK (!report.rows[3].gate);
+      MOPPE_CHECK (report.reach.covered == 1);
+      auto study = paths.beds (site, {}, layout);
+      study.assess (w.service);
+      MOPPE_CHECK (study.beds.size () == 2 && study.covered == 1);
+      MOPPE_CHECK (study.blocked == 0 && study.furthest == right->distance);
+      auto fitting = study.fitting_length ();
+      MOPPE_CHECK (fitting && *fitting > 7.f * m && *fitting <= 12.f * m);
+      w.service.hose_length = *fitting - 1.f * m;
+      study.assess (w.service);
+      MOPPE_CHECK (study.covered == 1);
+      w.service.hose_length = 12.f * m;
+      study.assess (w.service);
+      MOPPE_CHECK (study.covered == 2);
+      w.service.sink = 1;
+      MOPPE_CHECK (paths.measure_taps (site, w));
+      MOPPE_CHECK (!paths.to (bed.at, &bed));
+      study = paths.beds (site, {}, layout);
+      study.assess (w.service);
+      MOPPE_CHECK (study.covered == 1 && study.blocked == 1);
+      MOPPE_CHECK (!study.fitting_length ());
+      MOPPE_CHECK (!paths.measure_taps (site, {}));
+      MOPPE_CHECK (!paths.start () && !paths.to (second.at, &second));
+      MOPPE_CHECK (paths.measure (site.spawn ()));
+      MOPPE_CHECK (paths.to (bed.at, &bed) && !paths.to (bed.at, &bed)->tap);
+    }
+
+    MOPPE_TEST (local_plot_hose_does_not_count_sowings_as_new_beds) {
+      auto site = PlotForm {}.preview ();
+      auto tap = Proposal::make (Kind::post, plan_position (4, 8));
+      Bed bed {
+        site.on_ground (plan_position (8, 8), .5f * m), 2.f * m, 1.f * m, {}
+      };
+      auto crop = Proposal::measured (site, bed);
+      crop.crop = Crop::tomatoes;
+      Plan layout { { tap, crop } };
+      auto w = installation (site, layout);
+      Access paths;
+      paths.layout (site, layout);
+      MOPPE_CHECK (paths.measure_taps (site, w));
+      auto study = paths.beds (site, { &bed, 1 }, layout);
+      study.assess (w.service);
+      MOPPE_CHECK (study.beds.size () == 1 && study.covered == 1);
+      MOPPE_CHECK (study.beds.front ().soil == bed.soil);
+      w.service.hose_length = study.furthest + .5f * m;
+      study.assess (w.service);
+      MOPPE_CHECK (!study.covered && !study.blocked);
+    }
 
     MOPPE_TEST (local_plot_fixed_and_layout_hose_posts_share_one_service) {
       ScratchLayouts root;

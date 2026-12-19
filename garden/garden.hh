@@ -105,6 +105,7 @@ namespace moppe::garden {
     Shade m_world, m_proposals, m_unplanted;
     std::optional<Shade> m_other;
     Access m_access;
+    std::optional<meters_t> m_painted_reach;
     bool m_layout_dirty = true, m_origin_dirty = true;
     int m_w = 0, m_h = 0;
     Change m_change = Change::none;

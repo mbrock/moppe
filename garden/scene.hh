@@ -19,7 +19,10 @@ namespace moppe::garden {
     void clear_heat () {
       m_hours = {};
     }
-    void access (render::Renderer&, const Survey&, const Access&);
+    void access (render::Renderer&,
+                 const Survey&,
+                 const Access&,
+                 std::optional<meters_t> reach = {});
     void levels (render::Renderer&, const Survey&);
     void update (render::Renderer&, const Survey&, const Plan&);
     void

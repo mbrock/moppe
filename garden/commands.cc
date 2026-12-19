@@ -190,7 +190,7 @@ namespace moppe::garden {
     // Keep the eye and the point under study fixed for a direct comparison.
     bool studying = m_inspect.studying;
     auto pin = m_inspect.at;
-    bool routes = m_view.layer == Layer::routes && m_inspect.pinned;
+    bool routes = m_view.routes () && m_inspect.pinned;
     menu = {};
     cancel (true);
     if ((studying || routes) && pin) {
@@ -225,10 +225,9 @@ namespace moppe::garden {
                               mode != Mode::district && mode != Mode::scan
                             ? m_inspect.selected
                             : std::nullopt;
-      auto destination =
-        (studying || m_view.layer == Layer::routes) && m_inspect.pinned
-          ? m_inspect.at
-          : std::nullopt;
+      auto destination = (studying || m_view.routes ()) && m_inspect.pinned
+                           ? m_inspect.at
+                           : std::nullopt;
       cancel (mode != Mode::scan);
       if (m_view.on_foot ())
         m_yaw = m_view.heading;
@@ -246,7 +245,7 @@ namespace moppe::garden {
         m_view.difference = false;
         invalidate ();
       }
-      if ((studying || m_view.layer == Layer::routes) && destination) {
+      if ((studying || m_view.routes ()) && destination) {
         m_inspect.studying = studying;
         m_inspect.at = destination;
         m_inspect.pinned = true;
@@ -314,14 +313,26 @@ namespace moppe::garden {
     case A::layout_close:
       return layout_action (action, arg);
     case A::routes:
-      if (m_inspect.studying || m_inspect.placing)
+      if (m_inspect.studying || m_inspect.placing || m_inspect.ruling ())
         cancel ();
       if (m_view.mode == Mode::district || m_view.mode == Mode::scan)
         go (Mode::plan);
       m_view.water = false;
       m_view.help = false;
       m_view.hud = true;
-      colour (m_view.layer == Layer::routes ? Layer::terrain : Layer::routes);
+      m_inspect.selected.reset ();
+      colour (m_view.routes () ? Layer::terrain : Layer::routes);
+      return;
+    case A::hose_reach:
+      if (!m_person.supply ().installed ())
+        return;
+      if (!m_view.routes ())
+        cancel (); // A pinned walking destination remains the comparison.
+      m_view.water = m_view.help = false;
+      m_view.hud = true;
+      if (m_view.mode != Mode::plan)
+        go (Mode::plan);
+      colour (Layer::hose);
       return;
     case A::departure:
       if (Station (arg) == Station::pin &&
@@ -335,12 +346,14 @@ namespace moppe::garden {
       return;
     case A::from_here:
       if (m_inspect.at && m_site.parcel.contains (*m_inspect.at)) {
+        colour (Layer::routes);
         m_view.departure = { Station::pin, *m_inspect.at };
         m_origin_dirty = true;
         cancel ();
       } else
         say ("Pick a starting point inside the plot");
       return;
+    case A::hose_fit:
     case A::hose_length: {
       if (!m_site.local_plot () || !m_person.supply ().installed ())
         return;
@@ -351,13 +364,18 @@ namespace moppe::garden {
         return say ("Hang up the hose before changing it.");
       using Service = game::WaterService;
       const auto current = m_person.supply ().service.hose_length;
-      const auto next = arg ? std::clamp (current + arg * u::m,
-                                          Service::shortest,
-                                          Service::longest)
-                            : m_site.hose_length;
-      if (next != current || (!arg && m_plan.hose != meters_t {})) {
+      const bool reset = action == A::hose_length && !arg;
+      auto next =
+        std::clamp (current + arg * u::m, Service::shortest, Service::longest);
+      if (action == A::hose_fit) {
+        if (!m_inspect.reach)
+          return;
+        next = m_inspect.reach->fitting_length ().value_or (current);
+      } else if (reset)
+        next = m_site.hose_length;
+      if (next != current || (reset && m_plan.hose != meters_t {})) {
         m_layouts.history ().remember (m_plan);
-        m_plan.hose = arg ? next : meters_t {};
+        m_plan.hose = reset ? meters_t {} : next;
         m_person.proposals (m_plan);
         save (false);
       }
@@ -365,7 +383,7 @@ namespace moppe::garden {
     }
     case A::water:
       if (m_person.supply ().installed ()) {
-        if (m_view.layer == Layer::routes)
+        if (m_view.routes ())
           colour (Layer::terrain);
         if (m_view.mode == Mode::scan || m_view.mode == Mode::district)
           go (Mode::plan);
@@ -526,8 +544,7 @@ namespace moppe::garden {
       show_plan (!m_view.visibility.proposed);
       auto point = m_inspect.at;
       bool studying = m_inspect.studying;
-      bool keep =
-        (studying || m_view.layer == Layer::routes) && m_inspect.pinned;
+      bool keep = (studying || m_view.routes ()) && m_inspect.pinned;
       cancel (true);
       if (keep && point) {
         m_inspect.studying = studying;
@@ -557,7 +574,7 @@ namespace moppe::garden {
       bool stop = m_inspect.placing && m_inspect.placing->kind == kind;
       cancel ();
       if (!stop) {
-        if (m_view.layer == Layer::routes)
+        if (m_view.routes ())
           colour (Layer::terrain);
         m_view.water = false;
         m_inspect.placing = Proposal::make (kind, {});

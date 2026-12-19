@@ -519,6 +519,8 @@ namespace moppe::garden {
       return;
     }
     m_inspect.pinned = true;
+    if (m_view.routes () || m_view.water)
+      return;
     m_inspect.selected =
       m_view.visibility.proposed ? m_plan.find (here) : std::nullopt;
     if (m_view.on_foot () && m_inspect.selected &&
@@ -585,8 +587,8 @@ namespace moppe::garden {
         m_anchor = pick ();
         return;
       }
-      if (!m_secondary && m_view.visibility.proposed &&
-          m_view.mode != Mode::scan && !m_inspect.placing &&
+      if (!m_secondary && m_view.visibility.proposed && !m_view.routes () &&
+          !m_view.water && m_view.mode != Mode::scan && !m_inspect.placing &&
           !m_inspect.ruling () && !m_inspect.menu && !m_inspect.studying) {
         auto frame = camera ();
         if (auto q = m_site.pick (frame.eye, frame.ray (m_x, m_y))) {

@@ -329,7 +329,10 @@ ruler the profile sheet is omitted.
 The print preserves the selected date and leaf setting. It includes
 buildings and the complete active layout even when temporarily hidden.
 The hose circles show straight-line limits. Walking distances include
-detours and changes in elevation. The water supply line is approximate.
+detours and changes in elevation. The **Hose** column gives the shortest
+route from a usable tap, in green if it fits. The smaller number below
+is the direct distance from the nearest tap to the item centre.
+The measured garden's supply line is approximate.
 
 The same export also runs without a window.
 
@@ -474,6 +477,22 @@ The same taps are available in **Routes** and on the water sheet in
 both PDF sizes. Choose an action to walk to a fitting, click it directly,
 or press `F` for the nearest action. Use `J` to see the same fittings
 in the garden and on the map.
+
+Choose **Reach** in Water or **Check hose reach** in Routes to see
+where you could carry the end of the hose. Teal cells are within reach,
+orange requires a longer hose and grey has no walking route from a
+usable tap. Plus and minus signs on beds refer to their nearest working
+edge. Click a spot to see the route from the best tap, its length and
+the spare hose. A sink cannot supply a hose.
+
+This estimate follows the walking grid, starting on the working side of
+each tap. It allows about a metre for the spout and the nozzle in hand.
+It does not account for snagging, water pressure or the extra distance
+of the spray. Try the hose in the garden to check a particular throw.
+On a local plot, **Fit** tries the shortest whole-metre hose that serves
+every bed. You can undo it like a move. Once a path is blocked, try
+another post or move the obstacle. Launch directly with
+`--mode plan --layer hose`.
 
 On a local plot, **Take hose** at tap A, **Connect** at any tap and
 **Open tap**. Hold the primary mouse button or `V` and aim at a bed.

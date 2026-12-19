@@ -32,8 +32,9 @@ namespace moppe::game {
     bool street_main = false;
     std::optional<unsigned> sink;
     // Leave room for the drop to the ground and the nozzle in hand.
+    static constexpr meters_t allowance = .98f * u::m;
     meters_t reach () const {
-      return hose_length - .98f * u::m;
+      return hose_length - allowance;
     }
   };
 

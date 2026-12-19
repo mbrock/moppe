@@ -25,6 +25,7 @@ add_library(garden-core STATIC EXCLUDE_FROM_ALL
   garden/layouts.cc
   garden/pdf.cc
   garden/print.cc
+  garden/schedule.cc
   garden/print_site.cc
   garden/access.cc
   garden/planting.cc
@@ -44,6 +45,7 @@ add_executable(moppe-garden EXCLUDE_FROM_ALL
   garden/outline_panel.cc garden/sketch.cc
   garden/garden.cc garden/commands.cc garden/controls.cc
   garden/panel.cc garden/item_panel.cc garden/water_panel.cc
+  garden/route_panel.cc
   garden/arrange_controls.cc garden/arrange_panel.cc
   garden/sun_panel.cc garden/layout_panel.cc garden/level_panel.cc
   garden/rain_panel.cc garden/digger_panel.cc)

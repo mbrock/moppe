@@ -152,17 +152,22 @@ namespace moppe::garden {
     return layer;
   }
 
-  StudyLayer
-  StudyLayer::access (Renderer& r, const Survey& s, const Access& paths) {
+  StudyLayer StudyLayer::access (Renderer& r,
+                                 const Survey& s,
+                                 const Access& paths,
+                                 std::optional<meters_t> reach) {
     return drape (
       r,
       s,
       Access::pitch,
       paths.cells (),
       [] (const Access::Step& c) { return c.inside && !c.blocked; },
-      [] (const Access::Step& c) {
-        return c.previous < 0 ? DisplayColor (.28f, .29f, .33f)
-                              : route_colour (c.distance);
+      [reach] (const Access::Step& c) {
+        if (c.previous < 0)
+          return isolated;
+        if (reach)
+          return c.distance <= *reach ? supplied : too_far;
+        return route_colour (c.distance);
       });
   }
 }

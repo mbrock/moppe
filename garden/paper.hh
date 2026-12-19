@@ -172,6 +172,8 @@ namespace moppe::garden::panel {
                   float width,
                   float height);
   void water_panel (Paper&, const Gardener&, bool walking);
+  void hose_length_controls (Paper&, float x, float y, meters_t);
+  void route_panel (Paper&, const View&, const Inspect&, const Gardener&);
   void layout_switch (Paper&, const Layouts&, float x);
   void item_outline (Paper&,
                      const Survey&,

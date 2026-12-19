@@ -17,6 +17,22 @@ namespace moppe::garden {
     std::vector<plan_position_t> line;
     meters_t distance {}, climb {};
     bool edge = false;
+    std::optional<unsigned> tap;
+  };
+
+  struct BedReach {
+    position_t soil;
+    std::optional<meters_t> route;
+  };
+
+  struct HoseStudy {
+    std::vector<BedReach> beds;
+    std::size_t covered = 0, blocked = 0;
+    meters_t furthest {};
+    void assess (game::WaterService);
+    // Shortest available whole-metre hose covering every bed. No length
+    // can supply an isolated bed or replace a missing tap.
+    std::optional<meters_t> fitting_length () const;
   };
 
   // A local walking study over the fixed site. All distances are to
@@ -33,6 +49,13 @@ namespace moppe::garden {
 
     void layout (const Survey&, const Plan&);
     bool measure (plan_position_t);
+    // One search from all connectable taps. Include the run from the
+    // spout to the first standing point. A sink cannot feed a hose.
+    bool measure_taps (const Survey&, const game::Waterworks&);
+    HoseStudy beds (const Survey&, std::span<const Bed>, const Plan&) const;
+    std::optional<Trip>
+    to (plan_position_t, const Survey&, const Plan&, const Shade& world) const;
+    std::optional<meters_t> distance (const Proposal&) const;
     std::optional<Trip> to (plan_position_t,
                             const Proposal* item = nullptr) const;
     const auto& cells () const {
@@ -44,6 +67,13 @@ namespace moppe::garden {
     void
     visit (plan_position_t, plan_position_t, meters_t, const auto& apply) const;
     int nearest (plan_position_t, meters_t radius, const Proposal*) const;
+    struct Origin {
+      plan_position_t at;
+      std::optional<unsigned> tap;
+      plan_position_t spout {};
+    };
+    bool measure_from (std::span<const Origin>);
+    std::array<int, game::Waterworks::max_taps> m_taps {};
     int m_nx = 0, m_nz = 0;
     plan_position_t m_first {};
     std::vector<Step> m_steps;

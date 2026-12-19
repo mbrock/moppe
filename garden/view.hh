@@ -10,7 +10,7 @@
 
 namespace moppe::garden {
   enum class Mode { plan, orbit, walk, district, scan, garden };
-  enum class Layer { terrain, aerial, drone, sun, routes };
+  enum class Layer { terrain, aerial, drone, sun, routes, hose };
 
   scale_factor_t panel_scale (points_t width, points_t height);
 
@@ -29,6 +29,9 @@ namespace moppe::garden {
     bool editing_site = false;
     Collection collection = Collection::grow;
     Layer layer = Layer::terrain;
+    bool routes () const {
+      return layer == Layer::routes || layer == Layer::hose;
+    }
     plan_position_t target {};
     degrees_t heading {}, pitch {};
     meters_t distance {};
@@ -66,6 +69,7 @@ namespace moppe::garden {
   struct Inspect {
     std::optional<plan_position_t> at, start;
     std::optional<Trip> trip;
+    std::optional<HoseStudy> reach;
     std::optional<plan_position_t> source;
     std::optional<Proposal> placing;
     std::optional<Arrangement> arrangement;

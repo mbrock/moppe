@@ -332,7 +332,7 @@ namespace moppe::garden {
     if (m_inspect.ruling () && m_inspect.levels)
       m_scene.levels (r, m_site);
     study (r);
-    if (m_view.layer == Layer::routes)
+    if (m_view.routes ())
       routes (r);
     m_digger.prepare (r);
     auto frame = camera ();
@@ -512,27 +512,39 @@ namespace moppe::garden {
       m_layout_dirty = false;
       m_origin_dirty = true;
     }
-    if (m_origin_dirty) {
-      m_access.measure (m_view.departure.point (m_site, m_person.supply ()));
-      m_scene.access (r, m_site, m_access);
+    const auto& w = m_person.supply ();
+    std::optional<meters_t> reach;
+    if (m_view.layer == Layer::hose)
+      reach = w.service.reach ();
+    const bool measure =
+      m_origin_dirty || m_painted_reach.has_value () != reach.has_value ();
+    if (measure) {
+      if (reach)
+        m_access.measure_taps (m_site, w);
+      else
+        m_access.measure (m_view.departure.point (m_site, w));
       m_origin_dirty = false;
+      m_inspect.reach.reset ();
+    }
+    const bool paint = measure || reach != m_painted_reach;
+    if (paint) {
+      m_scene.access (r, m_site, m_access, reach);
+      m_painted_reach = reach;
+    }
+    if (reach && (paint || !m_inspect.reach)) {
+      if (!m_inspect.reach)
+        m_inspect.reach =
+          m_access.beds (m_site, m_world.beds (), visible_plan ());
+      m_inspect.reach->assess (w.service);
     }
     m_inspect.source = m_access.start ();
     m_inspect.trip.reset ();
     if (!m_inspect.at || !m_site.parcel.contains (*m_inspect.at) || m_anchor)
       return;
-    auto at = *m_inspect.at;
-    std::optional<Proposal> measured;
-    const Proposal* item = nullptr;
-    if (m_view.visibility.proposed)
-      if (auto i = m_plan.find (at))
-        item = &m_plan.items[*i];
-    if (!item)
-      if (auto bed = m_world.bed_at (at)) {
-        measured = Proposal::measured (m_site, *bed);
-        item = &*measured;
-      }
-    m_inspect.trip = m_access.to (at, item);
+    m_inspect.trip =
+      m_access.to (*m_inspect.at, m_site, visible_plan (), m_world);
+    if (reach && m_inspect.trip)
+      m_inspect.source = m_inspect.trip->line.front ();
   }
 
   const Plan& Garden::visible_plan () const {
@@ -542,8 +554,11 @@ namespace moppe::garden {
 
   void Garden::sync_supply () {
     const auto& w = m_person.supply ();
-    if (!w.installed ())
+    if (!w.installed ()) {
       m_view.water = false;
+      if (m_view.layer == Layer::hose)
+        m_view.layer = Layer::routes;
+    }
     const auto at = m_view.departure.from;
     if (at != Station::pin && !std::ranges::contains (departures (w), at))
       m_view.departure = {};

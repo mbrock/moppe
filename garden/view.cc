@@ -106,7 +106,7 @@ namespace moppe::garden {
       follow (site);
       break;
     case Mode::district:
-      if (layer == Layer::routes)
+      if (routes ())
         layer = Layer::terrain;
       target = plan_position (28.f, -16.f);
       distance = 355.f * u::m;

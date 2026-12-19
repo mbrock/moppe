@@ -21,7 +21,7 @@ namespace moppe::garden {
       return "moppe-garden [--projects DIR]\n"
              "moppe-garden --site DIR [--plan FILE] [--date YYYY-MM-DD] "
              "[--time HOURS]\n  [--mode garden|plan|orbit|walk|district|scan] "
-             "[--layer terrain|aerial|drone|sun|routes]\n  [--centre EAST "
+             "[--layer terrain|aerial|drone|sun|routes|hose]\n  [--centre EAST "
              "SOUTH] "
              "[--range M] [--focus-height M] [--heading DEG] [--pitch DEG]\n"
              "  [--probe EAST SOUTH]\n"
@@ -94,11 +94,9 @@ namespace moppe::garden {
           result.gardener = name == "gardener";
         } else if (arg == "--layer") {
           const std::map<std::string, Layer> layers {
-            { "terrain", Layer::terrain },
-            { "aerial", Layer::aerial },
-            { "drone", Layer::drone },
-            { "sun", Layer::sun },
-            { "routes", Layer::routes }
+            { "terrain", Layer::terrain }, { "aerial", Layer::aerial },
+            { "drone", Layer::drone },     { "sun", Layer::sun },
+            { "routes", Layer::routes },   { "hose", Layer::hose }
           };
           result.layer = layers.at (text ());
         } else if (arg == "--date")

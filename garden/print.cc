@@ -1,7 +1,7 @@
 #include "print.hh"
-#include "access.hh"
 #include "print_site.hh"
 #include "rain.hh"
+#include "schedule.hh"
 #include "soil.hh"
 #include "yard.hh"
 
@@ -116,6 +116,7 @@ namespace moppe::garden {
       Shade proposals;
       std::vector<Mark> fixed;
       plan_position_t sensor;
+      Schedule access;
       int page = 0;
 
       Drawing (const Survey& site,
@@ -129,7 +130,12 @@ namespace moppe::garden {
           : s (site), world (w), layout (plan),
             water (installation (site, plan)), title (name), date (day),
             visibility (v), book (b), plot (site),
-            proposals (plan.shadows (site)), fixed (s.marks) {
+            proposals (plan.shadows (site)), fixed (s.marks),
+            sensor (pin && s.parcel.contains (*pin) ? *pin
+                    : world.beds ().empty ()
+                      ? plot.centre
+                      : moppe::plan (world.beds ().front ().soil)),
+            access (s, world, layout, water, sensor) {
         // Printing always includes the actual neighbourhood and every saved
         // proposal, even while the interactive view is hiding a layer.
         visibility.buildings = visibility.proposed = true;
@@ -140,12 +146,6 @@ namespace moppe::garden {
         });
         std::ranges::stable_sort (
           fixed, {}, [] (const Mark& p) { return z_of (p.at); });
-        if (pin && s.parcel.contains (*pin))
-          sensor = *pin;
-        else if (!world.beds ().empty ())
-          sensor = moppe::plan (world.beds ().front ().soil);
-        else
-          sensor = plot.centre;
       }
 
       void heading (std::string_view kind) {
@@ -391,18 +391,14 @@ namespace moppe::garden {
           if (water.service.street_main)
             pins.labels.push_back (plot.at (plan (water.well.at)));
         }
-        int i = 0;
-        for (const auto& a : layout.items)
-          pins.mark (plot.at (a.at), std::to_string (++i), copper, true);
+        for (const auto& row : access.rows)
+          if (!light || !row.fixed)
+            pins.mark (plot.at (row.p.at),
+                       row.id,
+                       row.fixed ? green : copper,
+                       !row.fixed);
         if (!light) {
           int id = 0;
-          for (const auto& b : world.beds ()) {
-            ++id;
-            auto at = plan (b.soil);
-            if (bare (at))
-              pins.mark (plot.at (at), "B" + std::to_string (id), green, false);
-          }
-          id = 0;
           for (auto& a : fixed) {
             if (id == 13)
               break;
@@ -418,12 +414,6 @@ namespace moppe::garden {
         book.unclip ();
         book.box (
           plot.left, plot.top, plot.width, plot.height, none, fog, .26f);
-      }
-
-      bool bare (plan_position_t at) const {
-        return std::ranges::none_of (layout.items, [&] (const Proposal& a) {
-          return a.existing && a.contains (at);
-        });
       }
 
       void site_page () {
@@ -643,34 +633,18 @@ namespace moppe::garden {
           book.text (q.x, q.y + 1, letter, 3, white, true, centre);
         }
         auto gate = s.parcel.gate ();
-        auto origin = measured ? Start { Station::tap_c }.point (s, w) : gate;
-        Access walk;
-        walk.layout (s, layout);
-        auto route =
-          [&] (plan_position_t start, plan_position_t end, Ink colour) {
-            walk.measure (start);
-            const Proposal* item = nullptr;
-            std::optional<Proposal> measured;
-            if (auto i = layout.find (end))
-              item = &layout.items[*i];
-            else if (auto bed = world.bed_at (end)) {
-              measured = Proposal::measured (s, *bed);
-              item = &*measured;
-            }
-            auto trip = walk.to (end, item);
-            if (trip) {
-              std::vector<Point> line;
-              for (auto v : trip->line)
-                line.push_back (plot.at (v));
-              book.path (line, white, 1.65f);
-              book.path (line, colour, .86f);
-              book.circle (plot.at (start), 1.65f, colour, white, .4f);
-            }
-            return trip;
-          };
-        const auto to_pin = route (origin, sensor, copper);
-        auto other = measured ? Station::tap_b : Station::tap_a;
-        const auto to_tap = route (origin, Start { other }.point (s, w), ink);
+        const auto origin = access.origin;
+        auto route = [&] (const std::optional<Trip>& trip, Ink colour) {
+          if (!trip)
+            return;
+          std::vector<Point> line;
+          for (auto v : trip->line)
+            line.push_back (plot.at (v));
+          book.path (line, white, 1.65f);
+          book.path (line, colour, .86f);
+        };
+        route (access.to_pin, copper);
+        route (access.to_tap, ink);
         auto point = plot.at (origin);
         book.circle (point, 3, dark, white, .45f);
         book.text (
@@ -744,20 +718,41 @@ namespace moppe::garden {
                      true,
                      right);
         };
-        distance (232, "Marked point", copper, to_pin);
-        distance (243, name (other, w.service), dark, to_tap);
-        if (to_pin) {
+        distance (232, "Marked point", copper, access.to_pin);
+        distance (243, name (access.other, w.service), dark, access.to_tap);
+        if (access.to_pin) {
           book.text (214, 257, "Three return trips", 3.7f, quiet);
           book.text (286,
                      257,
-                     fmt ("%.1f m", meters_value (to_pin->distance) * 6),
+                     fmt ("%.1f m", meters_value (access.to_pin->distance) * 6),
                      3.8f,
                      dark,
                      true,
                      right);
         }
-        book.text (214, 270, "Walking routes follow the slope", 3.55f, quiet);
-        book.text (214, 276.8f, "and avoid solid obstacles.", 3.55f, quiet);
+        const auto& beds = access.reach;
+        if (!beds.beds.empty ()) {
+          book.text (214,
+                     270,
+                     fmt ("%zu of %zu beds in hose reach",
+                          beds.covered,
+                          beds.beds.size ()),
+                     3.74f,
+                     dark,
+                     true);
+          auto fitting = beds.fitting_length ();
+          book.text (214,
+                     277,
+                     fitting ? fmt ("Shortest hose for all beds    %.0f m",
+                                    meters_value (*fitting))
+                     : beds.blocked ? "No route to some beds."
+                                    : "A nearer tap would help.",
+                     3.55f,
+                     quiet);
+        } else {
+          book.text (214, 270, "Walking routes follow the slope", 3.55f, quiet);
+          book.text (214, 276.8f, "and avoid solid obstacles.", 3.55f, quiet);
+        }
         section (289, "Ground levels");
         auto level = [&] (float y, const char* label, plan_position_t at) {
           book.text (214, y, label, 3.7f, quiet);
@@ -789,25 +784,7 @@ namespace moppe::garden {
       }
 
       void schedule () {
-        struct Row {
-          Proposal p;
-          std::string id;
-          bool fixed;
-        };
-        std::vector<Row> rows;
-        for (std::size_t i = 0; i < layout.items.size (); ++i)
-          rows.push_back ({ layout.items[i], std::to_string (i + 1), false });
-        int i = 0;
-        for (auto& b : world.beds ()) {
-          ++i;
-          auto point = plan (b.soil);
-          if (bare (point))
-            rows.push_back (
-              { Proposal::measured (s, b), "B" + std::to_string (i), true });
-        }
-        Access routes;
-        routes.layout (s, layout);
-        routes.measure (s.parcel.gate ());
+        const auto& rows = access.rows;
         const SunDay day (s, date);
         constexpr int per_page = 11;
         for (int first = 0; first < std::max (1, int (rows.size ()));
@@ -826,7 +803,7 @@ namespace moppe::garden {
             false,
             right);
           const char* headers[] { "Item",  "Size",      "Easting", "Northing",
-                                  "Level", "From gate", "To tap",  "Sun" };
+                                  "Level", "From gate", "Hose",    "Sun" };
           const float x[] { 24, 117, 153, 183, 209, 239, 263, 284 };
           for (int c = 0; c < 8; ++c)
             book.text (
@@ -898,11 +875,27 @@ namespace moppe::garden {
                        s.north.numerical_value_in (m) -
                          meters_value (z_of (a.at))));
             cell (4, fmt ("%.2f", meters_value (s.level (a.at) + s.datum)));
-            const auto trip = routes.to (a.at, &a);
-            cell (5,
-                  trip ? fmt ("%.1f", meters_value (trip->distance)) : "n/a");
-            auto d = nearest_tap (water, a.at);
-            cell (6, d ? fmt ("%.1f", meters_value (*d)) : "n/a");
+            cell (5, row.gate ? fmt ("%.1f", meters_value (*row.gate)) : "n/a");
+            if (const auto d = nearest_tap (water, a.at)) {
+              bool within = row.tap && *row.tap <= water.service.reach ();
+              book.text (x[6],
+                         y + 8.5f,
+                         row.tap ? fmt ("%.1f", meters_value (*row.tap))
+                                 : "n/a",
+                         3.85f,
+                         within ? green : copper,
+                         true,
+                         right);
+              book.text (x[6],
+                         y + 15.1f,
+                         fmt ("%.1f direct", meters_value (*d)),
+                         3.25f,
+                         quiet,
+                         false,
+                         right,
+                         21);
+            } else
+              cell (6, "n/a");
             // Self-shade would count the interior of trunks and boxes.
             auto point = a.kind == Kind::bed || a.walkable ()
                            ? sensor_at (s, world, a.at, visibility, &proposals)
@@ -932,14 +925,13 @@ namespace moppe::garden {
                        "Walking from the gate",
                        "One-way route to a reachable edge. A missing route is "
                        "marked n/a.");
-          instruction (
-            11,
-            38,
-            "Water access",
-            !water.installed ()
-              ? "No fixed taps modelled on this property."
-              : "Straight line to the nearest hose tap. Allow for bends "
-                "and obstacles.");
+          instruction (11,
+                       38,
+                       "Water access",
+                       !water.installed ()
+                         ? "No fixed taps modelled on this property."
+                         : "Walk from a tap. Green fits with 1 m spare. Direct "
+                           "distance below.");
           instruction (
             153,
             38,

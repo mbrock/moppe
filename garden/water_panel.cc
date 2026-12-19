@@ -74,6 +74,19 @@ namespace moppe::garden::panel {
     }
   }
 
+  void hose_length_controls (Paper& p, float left, float y, meters_t length) {
+    p.button (left + 12, y, 75, "Default", A::hose_length, false, 0, 25);
+    p.button (left + 93, y, 33, "-", A::hose_length, false, -1, 25);
+    p.label (left + 160,
+             y + 18,
+             format ("%.0f m", meters_value (length)),
+             15,
+             cream,
+             true,
+             TextAlign::Center);
+    p.button (left + 194, y, 33, "+", A::hose_length, false, 1, 25);
+  }
+
   void water_panel (Paper& p, const Gardener& person, bool walking) {
     auto tasks = person.task_buttons ();
     const auto& water = person.water ();
@@ -89,18 +102,10 @@ namespace moppe::garden::panel {
     const auto bottom = top + 28 + stations.size () * row;
     p.panel (left, y, wide, bottom - y + (walking ? 34 : 50));
     p.label (left + 15, y + 28, "Water", 21, cream, true);
+    p.button (left + 80, y + 9, 71, "Reach", A::hose_reach, false, 0, 27);
     p.button (left + 157, y + 9, 70, "Close", A::water, false, 0, 27);
     if (posts && !held) {
-      p.button (left + 12, y + 42, 75, "Default", A::hose_length, false, 0, 25);
-      p.button (left + 93, y + 42, 33, "-", A::hose_length, false, -1, 25);
-      p.label (left + 160,
-               y + 60,
-               format ("%.0f m", meters_value (service.hose_length)),
-               15,
-               cream,
-               true,
-               TextAlign::Center);
-      p.button (left + 194, y + 42, 33, "+", A::hose_length, false, 1, 25);
+      hose_length_controls (p, left, y + 42, service.hose_length);
     } else
       p.label (left + 15,
                y + (posts ? 56 : 49),

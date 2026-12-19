@@ -152,17 +152,54 @@ namespace moppe::garden {
   }
 
   bool Access::measure (plan_position_t at) {
+    const Origin start { at, std::nullopt };
+    return measure_from ({ &start, 1 });
+  }
+
+  bool Access::measure_taps (const Survey& s, const game::Waterworks& w) {
+    game::ActionList<Origin, game::Waterworks::max_taps> starts;
+    for (unsigned tap = 0; tap < w.taps ().size (); ++tap)
+      if (tap != w.service.sink)
+        starts.push_back ({ Start { tap_station (tap) }.point (s, w),
+                            tap,
+                            plan (w.taps ()[tap].spout) });
+    return measure_from (starts);
+  }
+
+  bool Access::measure_from (std::span<const Origin> starts) {
     for (auto& step : m_steps) {
       step.previous = -1;
       step.distance = {};
     }
-    m_root = nearest (at, 1.4f * m, nullptr);
-    if (m_root < 0)
-      return false;
-    m_steps[m_root].previous = m_root;
+    m_root = -1;
+    m_taps.fill (-1);
     using Entry = std::pair<meters_t, int>;
     std::priority_queue<Entry, std::vector<Entry>, std::greater<>> next;
-    next.emplace (meters_t {}, m_root);
+    for (auto& origin : starts) {
+      // Only seed a coupling from its working side. A distant snap can
+      // put the source behind a thin wall or outside the gardener's reach.
+      auto i = nearest (origin.at, (origin.tap ? .4f : 1.4f) * m, nullptr);
+      if (i < 0)
+        continue;
+      auto& root = m_steps[i];
+      auto run =
+        origin.tap ? length (plan (root.point) - origin.spout) : meters_t {};
+      if (root.previous >= 0 && root.distance <= run)
+        continue;
+      if (origin.tap) {
+        for (auto& cell : m_taps)
+          if (cell == i)
+            cell = -1;
+        m_taps[*origin.tap] = i;
+      }
+      if (m_root < 0)
+        m_root = i;
+      root.previous = i;
+      root.distance = run;
+      next.emplace (run, i);
+    }
+    if (m_root < 0)
+      return false;
     auto open = [&] (int x, int z) {
       if (x < 0 || z < 0 || x >= m_nx || z >= m_nz)
         return false;
@@ -216,6 +253,26 @@ namespace moppe::garden {
   }
 
   std::optional<Trip> Access::to (plan_position_t at,
+                                  const Survey& s,
+                                  const Plan& design,
+                                  const Shade& world) const {
+    if (auto i = design.find (at))
+      return to (at, &design.items[*i]);
+    if (auto bed = world.bed_at (at)) {
+      auto measured = Proposal::measured (s, *bed);
+      return to (at, &measured);
+    }
+    return to (at);
+  }
+
+  std::optional<meters_t> Access::distance (const Proposal& item) const {
+    const auto i = nearest (item.at, .85f * m, &item);
+    if (i < 0 || m_steps[i].previous < 0)
+      return {};
+    return m_steps[i].distance;
+  }
+
+  std::optional<Trip> Access::to (plan_position_t at,
                                   const Proposal* item) const {
     if (m_root < 0)
       return {};
@@ -225,7 +282,8 @@ namespace moppe::garden {
     Trip trip { .distance = m_steps[end].distance,
                 .edge = item && !item->walkable () };
     auto last = 0;
-    for (int i = end; i != m_root;) {
+    int i = end;
+    while (m_steps[i].previous != i) {
       const auto& step = m_steps[i];
       auto prev = step.previous;
       if (i - prev != last)
@@ -236,8 +294,48 @@ namespace moppe::garden {
         trip.climb += rise;
       i = prev;
     }
-    trip.line.push_back (*start ());
+    for (unsigned tap = 0; tap < m_taps.size (); ++tap)
+      if (m_taps[tap] == i)
+        trip.tap = tap;
+    trip.line.push_back (plan (m_steps[i].point));
     std::ranges::reverse (trip.line);
     return trip;
+  }
+
+  HoseStudy Access::beds (const Survey& s,
+                          std::span<const Bed> existing,
+                          const Plan& layout) const {
+    HoseStudy result;
+    auto add = [&] (const Proposal& item, position_t soil) {
+      result.beds.push_back ({ soil, distance (item) });
+    };
+    for (auto& bed : existing)
+      add (Proposal::measured (s, bed), bed.soil);
+    for (auto& item : layout.items)
+      if (item.kind == Kind::bed && !item.existing)
+        add (item, s.on_ground (item.at, item.height));
+    return result;
+  }
+
+  std::optional<meters_t> HoseStudy::fitting_length () const {
+    using Service = game::WaterService;
+    if (beds.empty () || blocked)
+      return {};
+    auto needed = std::ceil (meters_value (furthest + Service::allowance)) * m;
+    auto length = std::max (Service::shortest, needed);
+    return Service::valid_length (length) ? std::optional { length }
+                                          : std::nullopt;
+  }
+
+  void HoseStudy::assess (game::WaterService service) {
+    covered = blocked = 0;
+    furthest = {};
+    for (const auto& bed : beds)
+      if (bed.route) {
+        if (*bed.route <= service.reach ())
+          ++covered;
+        furthest = std::max (furthest, *bed.route);
+      } else
+        ++blocked;
   }
 }

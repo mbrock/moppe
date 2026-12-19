@@ -50,12 +50,12 @@
       "escapes": 3955
     },
     "Garden planner": {
-      "share": 60.0,
-      "files": 101,
-      "typed": 750,
-      "raw_float": 439,
+      "share": 60.4,
+      "files": 104,
+      "typed": 769,
+      "raw_float": 444,
       "raw_vector": 60,
-      "escapes": 430
+      "escapes": 439
     },
     "HUD & map": {
       "share": 92.1,
@@ -108,7 +108,7 @@
     "Rivers, water & sediment": {
       "share": 99.0,
       "files": 24,
-      "typed": 1401,
+      "typed": 1402,
       "raw_float": 11,
       "raw_vector": 3,
       "escapes": 304
