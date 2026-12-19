@@ -169,10 +169,7 @@ namespace moppe::garden {
     m_ink.clear ();
     m_text.clear ();
     m_buttons.clear ();
-    m_ink.state ().blend = true;
-    m_ink.state ().cull = false;
-    m_ink.state ().depth_test = false;
-    m_ink.state ().depth_write = false;
+    ui::begin_overlay (m_ink);
     m_ink.scale (scale, scale, 1);
     return { *m_font, *m_bold, m_ink, m_text, m_buttons, scale, mx, my };
   }

@@ -6,6 +6,7 @@
 #include <moppe/game/trail_drive.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/platform/input.hh>
+#include <moppe/render/panels.hh>
 
 #include <algorithm>
 #include <array>
@@ -344,22 +345,6 @@ namespace moppe::game {
     constexpr DisplayColor pale { .81f, .876f, .82f };
     constexpr DisplayColor red { .857f, .233f, .134f };
 
-    void begin (render::DrawList& dl) {
-      render::DrawState state;
-      state.blend = true;
-      state.depth_test = state.depth_write = state.cull = false;
-      dl.state (state);
-      dl.lit (false);
-      dl.fogged (false);
-    }
-
-    void end (render::DrawList& dl) {
-      dl.state (render::DrawState {});
-      dl.lit (true);
-      dl.fogged (true);
-      dl.color (1, 1, 1, 1);
-    }
-
     std::string distance (meters_t d) {
       char buffer[48];
       const auto m = meters_value (d);
@@ -573,39 +558,32 @@ namespace moppe::game {
       void pill (ChartBox box,
                  points_t radius,
                  DisplayColor col,
-                 float alpha = 1.f) const {
-        const auto r =
-          std::min ({ radius, box.width () * .5f, box.height () * .5f });
-        dl.color (col, alpha);
-        dl.begin (render::Prim::TriangleFan);
-        vertex (box.x (), box.y ());
-        for (int i = 0; i < 4; ++i) {
-          const auto cx = i == 0 || i == 3 ? box.right - r : box.left + r;
-          const auto cy = i < 2 ? box.bottom - r : box.top + r;
-          for (int k = 0; k <= 6; ++k) {
-            const auto theta = (i * 6 + k) * (std::numbers::pi_v<float> / 12.f);
-            vertex (cx + r * std::cos (theta), cy + r * std::sin (theta));
-          }
-        }
-        vertex (box.right, box.bottom - r);
-        dl.end ();
+                 opacity_t alpha = 1.f * opacity[one]) const {
+        dl.color (col, alpha.numerical_value_in (one));
+        render::ui::rounded (dl, box, radius);
       }
       void disk (points_t x,
                  points_t y,
                  points_t r,
                  DisplayColor col,
-                 float alpha = 1.f) const {
-        pill (ChartBox::around (x, y, r), r, col, alpha);
+                 opacity_t alpha = 1.f * opacity[one]) const {
+        dl.color (col, alpha.numerical_value_in (one));
+        render::ui::disc (dl, x, y, r);
       }
       void frame (ChartBox bounds) const {
         auto shadow = bounds;
         shadow.top += 4.f * u::pt;
         shadow.bottom += 4.f * u::pt;
         for (int i = 6; i > 0; --i)
-          pill (
-            shadow.inset (-1.6f * i * u::pt), (6.f + i) * u::pt, night, .066f);
-        pill (bounds.inset (-1.1f * u::pt), 6.3f * u::pt, night, .86f);
-        pill (bounds, 5.f * u::pt, brass, .94f);
+          pill (shadow.inset (-1.6f * i * u::pt),
+                (6.f + i) * u::pt,
+                night,
+                .066f * opacity[one]);
+        pill (bounds.inset (-1.1f * u::pt),
+              6.3f * u::pt,
+              night,
+              .86f * opacity[one]);
+        pill (bounds, 5.f * u::pt, brass, .94f * opacity[one]);
         pill (bounds.inset (.8f * u::pt), 4.6f * u::pt, tar);
       }
 
@@ -635,7 +613,7 @@ namespace moppe::game {
       }
 
       void corners (ChartBox b, bool inward) const {
-        pill (b, 5.f * u::pt, tar, .94f);
+        pill (b, 5.f * u::pt, tar, .94f * opacity[one]);
         for (int s : { -1, 1 }) {
           const auto d = s * (inward ? 2.f : 6.f) * u::pt;
           const auto length = s * (inward ? 5.f : -5.f) * u::pt;
@@ -650,10 +628,7 @@ namespace moppe::game {
       render::TextList& text;
       const render::Font& font;
       render::TextStyle style (points_t size, DisplayColor c) const {
-        return { .size = points_value (size),
-                 .red = c.red,
-                 .green = c.green,
-                 .blue = c.blue };
+        return render::ui::make_style (size, c);
       }
       points_t width (std::string_view word, points_t size) const {
         return font.measure (word, style (size, paper)) * u::pt;
@@ -682,10 +657,10 @@ namespace moppe::game {
   }
 
   void Navigator::backdrop (render::DrawList& dl, const MapSheet& sheet) const {
-    navigation::begin (dl);
+    render::ui::begin_overlay (dl);
     navigation::Pen { dl }.frame (m_bounds);
     sheet.draw_ground (dl, m_view);
-    navigation::end (dl);
+    render::ui::end_overlay (dl);
   }
 
   void Navigator::ink (render::CurveList& curves,
@@ -898,7 +873,7 @@ namespace moppe::game {
     m_atlas = true;
     if (searching)
       return;
-    begin (dl);
+    render::ui::begin_overlay (dl);
     m_view = view;
     const auto& c = view.clip.v;
     const auto left = c[0] * u::pt, top = c[1] * u::pt;
@@ -931,7 +906,7 @@ namespace moppe::game {
                nullptr,
                draft->vehicle.has_value ());
     }
-    end (dl);
+    render::ui::end_overlay (dl);
   }
 
   void Navigator::overlay (render::DrawList& dl,
@@ -941,7 +916,7 @@ namespace moppe::game {
                            const Frame& f,
                            std::span<const MapSheet::Mark> marks) {
     using namespace navigation;
-    begin (dl);
+    render::ui::begin_overlay (dl);
     Pen pen { dl };
     Type type { text, font };
     const auto g = m_glass;
@@ -986,7 +961,7 @@ namespace moppe::game {
     // North turns with the paper. Keep it separate from the rider's
     // chevron, which indicates the actual heading even during an orbit.
     const auto x = g.left + 17.f * pt, y = g.top + 17.f * pt;
-    pen.disk (x, y, 13.f * pt, tar, .94f);
+    pen.disk (x, y, 13.f * pt, tar, .94f * opacity[one]);
     const auto theta = -m_yaw;
     const auto xn = std::sin (radians_value (theta));
     const auto yn = -std::cos (radians_value (theta));
@@ -1004,7 +979,7 @@ namespace moppe::game {
         m_maximize = corner;
         pen.corners (corner, false);
         m_collapse = ChartBox::around (corner.x (), corner.bottom + inset, r);
-        pen.pill (m_collapse, 5.f * pt, tar, .94f);
+        pen.pill (m_collapse, 5.f * pt, tar, .94f * opacity[one]);
         pen.line (m_collapse.x () - 6.f * pt,
                   m_collapse.y (),
                   m_collapse.x () + 6.f * pt,
@@ -1014,13 +989,13 @@ namespace moppe::game {
         if (m_center) {
           m_follow =
             ChartBox::around (corner.x (), m_collapse.bottom + inset, r);
-          pen.pill (m_follow, 5.f * pt, tar, .94f);
+          pen.pill (m_follow, 5.f * pt, tar, .94f * opacity[one]);
           pen.arrow (m_follow.x (), m_follow.y (), 6.7f * pt, {}, gold, tar);
           occupy (m_follow);
         }
         occupy (m_collapse);
       } else {
-        pen.pill (corner, 5.f * pt, tar, .92f);
+        pen.pill (corner, 5.f * pt, tar, .92f * opacity[one]);
         pen.line (corner.x () - 6.f * pt,
                   y,
                   corner.x () + 6.f * pt,
@@ -1168,7 +1143,7 @@ namespace moppe::game {
         std::atan2 (plan_value (f.ahead).x (), -plan_value (f.ahead).z ()) *
           u::rad -
         m_yaw;
-      pen.disk (player.x, player.y, 13.f * pt, tar, .17f);
+      pen.disk (player.x, player.y, 13.f * pt, tar, .17f * opacity[one]);
       pen.arrow (player.x, player.y, 10.f * pt, angle, tar, paper);
       pen.arrow (player.x, player.y, 6.f * pt, angle, gold, tar);
     }
@@ -1215,7 +1190,7 @@ namespace moppe::game {
                        g.bottom - 24.f * pt,
                        g.x () + .5f * width,
                        g.bottom - 4.f * pt };
-      pen.pill (strip, 9.f * pt, tar, .93f);
+      pen.pill (strip, 9.f * pt, tar, .93f * opacity[one]);
       type.label (
         strip.x (), strip.y (), caption, size, paper, width - 11.f * pt);
     }
@@ -1231,6 +1206,6 @@ namespace moppe::game {
                m_board.get (),
                m_board ? f.page->riding : f.driving);
     }
-    end (dl);
+    render::ui::end_overlay (dl);
   }
 }

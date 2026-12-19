@@ -944,6 +944,7 @@ target_link_libraries(moppe-world PUBLIC moppe-surface)
 moppe_component(moppe-input moppe/platform/input.cc)
 moppe_component(moppe-draw
   moppe/render/draw.cc
+  moppe/render/panels.cc
   moppe/render/tube.cc
   moppe/render/surface_detail.cc
   moppe/render/weave.cc)
@@ -1453,6 +1454,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/render/text_test.cc
     tests/render/tree_archetypes_test.cc
     tests/render/tube_test.cc
+    tests/render/panels_test.cc
     tests/render/viewport_test.cc
     tests/game/trail_drive_test.cc
     tests/game/world_survey_test.cc

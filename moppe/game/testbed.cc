@@ -4,6 +4,7 @@
 
 #include <moppe/environment.hh>
 #include <moppe/platform/platform.hh>
+#include <moppe/render/panels.hh>
 #include <moppe/render/renderer.hh>
 
 #include <cmath>
@@ -129,39 +130,23 @@ namespace {
 
       // HUD: corner panel, a "health bar", a triangle-fan disc.
       m_hud.clear ();
-      m_hud.color (0.1f, 0.1f, 0.14f, 0.8f);
-      render::DrawState hud_state;
-      hud_state.blend = true;
-      hud_state.depth_test = false;
-      hud_state.depth_write = false;
-      hud_state.cull = false;
-      m_hud.state (hud_state);
-      m_hud.begin (render::Prim::Quads);
-      m_hud.vertex (20, 20);
-      m_hud.vertex (220, 20);
-      m_hud.vertex (220, 70);
-      m_hud.vertex (20, 70);
-      m_hud.end ();
-
-      m_hud.color (0.2f, 0.9f, 0.3f, 0.9f);
-      m_hud.begin (render::Prim::Quads);
-      m_hud.vertex (30, 30);
-      m_hud.vertex (30 + 180 * (0.5f + 0.5f * std::sin (time_s)), 30);
-      m_hud.vertex (30 + 180 * (0.5f + 0.5f * std::sin (time_s)), 44);
-      m_hud.vertex (30, 44);
-      m_hud.end ();
-
-      m_hud.color (0.95f, 0.8f, 0.2f, 0.9f);
-      m_hud.begin (render::Prim::TriangleFan);
-      const float cx = 60, cy = 110, rad = 18;
-      m_hud.vertex (cx, cy);
-      for (int i = 0; i <= 24; ++i) {
-        const radians_t a = PI2 * i / 24 * u::rad;
-        m_hud.vertex (cx + rad * std::cos (radians_value (a)),
-                      cy - rad * std::sin (radians_value (a)));
-      }
-      m_hud.end ();
-
+      using u::pt;
+      render::ui::begin_overlay (m_hud);
+      render::ui::fill_rect (m_hud,
+                             { 20 * pt, 20 * pt, 200 * pt, 50 * pt },
+                             { .1f, .1f, .14f },
+                             .8f * opacity[one]);
+      const auto remaining = 180 * pt * (.5f + .5f * std::sin (time_s));
+      render::ui::fill_rect (m_hud,
+                             { 30 * pt, 30 * pt, remaining, 14 * pt },
+                             { .2f, .9f, .3f },
+                             .9f * opacity[one]);
+      render::ui::fill_circle (m_hud,
+                               60 * pt,
+                               110 * pt,
+                               18 * pt,
+                               { .95f, .8f, .2f },
+                               .9f * opacity[one]);
       r.draw_hud (m_hud);
       r.end_frame ();
 

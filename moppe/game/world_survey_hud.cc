@@ -2,6 +2,7 @@
 #include <moppe/game/map_vectors_ink.hh>
 #include <moppe/game/world_loading.hh>
 #include <moppe/platform/platform.hh>
+#include <moppe/render/panels.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -250,12 +251,7 @@ namespace moppe::game {
     dl.clear ();
     text.clear ();
     curves.clear ();
-    render::DrawState state;
-    state.depth_test = state.depth_write = state.cull = false;
-    state.blend = true;
-    dl.state (state);
-    dl.lit (false);
-    dl.fogged (false);
+    render::ui::begin_overlay (dl);
     const auto w = float (renderer.width_pts ()) * u::pt;
     const auto h = float (renderer.height_pts ()) * u::pt;
     const auto safe = platform::safe_insets ();
@@ -265,17 +261,10 @@ namespace moppe::game {
       std::min (width / 795.f, height / 462.f), .66f * u::pt, 1.85f * u::pt);
     const auto margin = std::min (34.f * g, .053f * width);
     const auto base = h - safe.bottom - margin - 28.f * g;
-    const auto shade =
-      [&] (points_t a, points_t b, opacity_t from, opacity_t to) {
-        dl.begin (render::Prim::Quads);
-        dl.color (.015f, .053f, .069f, opacity_value (from));
-        dl.vertex (0.f, points_value (a));
-        dl.vertex (points_value (w), points_value (a));
-        dl.color (.015f, .053f, .069f, opacity_value (to));
-        dl.vertex (points_value (w), points_value (b));
-        dl.vertex (0.f, points_value (b));
-        dl.end ();
-      };
+    const auto shade = [&] (
+                         points_t from, points_t to, opacity_t a, opacity_t b) {
+      render::ui::fade (dl, { {}, from, w, to }, { .015f, .053f, .069f }, a, b);
+    };
     const auto horizon = base - 34.f * g;
     road_plate (curves, text, hud, loading, w, h, g, horizon);
     renderer.draw_hud_curves (curves);

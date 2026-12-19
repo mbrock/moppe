@@ -1,5 +1,6 @@
 #include <moppe/game/game.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/render/panels.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -132,23 +133,11 @@ namespace moppe::game {
     ui.dl.clear ();
     ui.curves.clear ();
     auto& dl = ui.dl;
-    render::DrawState state;
-    state.depth_test = state.depth_write = state.cull = false;
-    state.blend = true;
-    dl.state (state);
-    dl.lit (false);
-    dl.fogged (false);
-    const auto shade =
-      [&] (points_t from, points_t to, opacity_t a, opacity_t b) {
-        dl.begin (render::Prim::Quads);
-        dl.color (.012f, .026f, .028f, opacity_value (a));
-        dl.vertex (0, points_value (from));
-        dl.vertex (points_value (w), points_value (from));
-        dl.color (.012f, .026f, .028f, opacity_value (b));
-        dl.vertex (points_value (w), points_value (to));
-        dl.vertex (0, points_value (to));
-        dl.end ();
-      };
+    render::ui::begin_overlay (dl);
+    const auto shade = [&] (
+                         points_t from, points_t to, opacity_t a, opacity_t b) {
+      render::ui::fade (dl, { {}, from, w, to }, { .012f, .026f, .028f }, a, b);
+    };
     const auto safe = platform::safe_insets ();
     const auto room = video ? w : w - safe.left - safe.right;
     if (room <= points_t {})

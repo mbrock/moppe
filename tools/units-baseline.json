@@ -18,12 +18,12 @@
       "escapes": 121
     },
     "Developer tools & site": {
-      "share": 73.2,
+      "share": 73.4,
       "files": 100,
-      "typed": 880,
-      "raw_float": 265,
+      "typed": 879,
+      "raw_float": 262,
       "raw_vector": 57,
-      "escapes": 539
+      "escapes": 537
     },
     "Forest & flora": {
       "share": 95.9,
@@ -42,28 +42,28 @@
       "escapes": 98
     },
     "Game logic": {
-      "share": 98.4,
+      "share": 98.5,
       "files": 233,
-      "typed": 8599,
+      "typed": 8551,
       "raw_float": 52,
-      "raw_vector": 87,
-      "escapes": 3955
+      "raw_vector": 77,
+      "escapes": 3854
     },
     "Garden planner": {
-      "share": 60.4,
+      "share": 60.6,
       "files": 104,
       "typed": 769,
-      "raw_float": 444,
+      "raw_float": 440,
       "raw_vector": 60,
       "escapes": 439
     },
     "HUD & map": {
-      "share": 92.1,
+      "share": 92.8,
       "files": 22,
-      "typed": 1980,
-      "raw_float": 161,
-      "raw_vector": 8,
-      "escapes": 669
+      "typed": 1976,
+      "raw_float": 147,
+      "raw_vector": 6,
+      "escapes": 661
     },
     "NHAL renderer": {
       "share": 67.0,
@@ -99,11 +99,11 @@
     },
     "Renderer & render glue": {
       "share": 92.5,
-      "files": 126,
-      "typed": 4597,
-      "raw_float": 254,
+      "files": 128,
+      "typed": 4640,
+      "raw_float": 256,
       "raw_vector": 119,
-      "escapes": 2297
+      "escapes": 2307
     },
     "Rivers, water & sediment": {
       "share": 99.0,
@@ -124,18 +124,18 @@
     "Terrain & world generation": {
       "share": 94.0,
       "files": 71,
-      "typed": 2898,
+      "typed": 2900,
       "raw_float": 141,
       "raw_vector": 45,
-      "escapes": 843
+      "escapes": 835
     },
     "Tests": {
       "share": 68.0,
-      "files": 170,
-      "typed": 2515,
+      "files": 171,
+      "typed": 2517,
       "raw_float": 924,
       "raw_vector": 261,
-      "escapes": 2508
+      "escapes": 2513
     },
     "Vehicles & on-foot body": {
       "share": 91.6,

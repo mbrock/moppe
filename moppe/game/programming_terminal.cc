@@ -4,7 +4,7 @@
 #include <moppe/utf8.hh>
 
 #include <moppe/gfx/signal.hh>
-#include <moppe/render/screen.hh>
+#include <moppe/render/panels.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -16,8 +16,6 @@
 namespace moppe::game {
   namespace {
     namespace programming_terminal_parts {
-      constexpr radians_t quarter_turn = 1.5707963f * u::rad;
-      constexpr radians_t full_turn = 6.2831853f * u::rad;
       constexpr degrees_t circle_deg = 360.0f * u::deg;
       constexpr opacity_t op1 = 1.0f * opacity[one];
 
@@ -299,166 +297,19 @@ namespace moppe::game {
         return l;
       }
 
-      void setup_quads (render::DrawList& dl) {
-        render::DrawState state;
-        state.blend = true;
-        state.depth_test = false;
-        state.depth_write = false;
-        state.cull = false;
-        dl.state (state);
-        dl.set_texture (nullptr);
-        dl.lit (false);
-        dl.fogged (false);
-      }
-
-      void restore_state (render::DrawList& dl) {
-        dl.state (render::DrawState ());
-        dl.lit (true);
-        dl.fogged (true);
-        dl.color (1.0f, 1.0f, 1.0f, 1.0f);
-      }
-
-      void fill_rect (render::DrawList& dl,
-                      const Rect& r,
-                      DisplayColor c,
-                      opacity_t alpha) {
-        if (r.w <= 0.0f * u::pt || r.h <= 0.0f * u::pt)
-          return;
-        dl.color (c.red, c.green, c.blue, alpha.numerical_value_in (one));
-        dl.begin (render::Prim::Quads);
-        dl.vertex (points_value (r.x), points_value (r.y));
-        dl.vertex (points_value (r.x + r.w), points_value (r.y));
-        dl.vertex (points_value (r.x + r.w), points_value (r.y + r.h));
-        dl.vertex (points_value (r.x), points_value (r.y + r.h));
-        dl.end ();
-      }
+      using render::ui::fill_circle;
+      using render::ui::fill_rect;
+      using render::ui::fill_rounded_rect;
+      using render::ui::make_style;
+      using render::ui::stroke_circle;
 
       void stroke_rect (render::DrawList& dl,
                         const Rect& r,
                         DisplayColor c,
                         opacity_t alpha,
                         points_t thick = 1.0f * u::pt) {
-        dl.color (c.red, c.green, c.blue, alpha.numerical_value_in (one));
-        dl.line (points_value (r.x),
-                 points_value (r.y),
-                 points_value (r.x + r.w),
-                 points_value (r.y),
-                 points_value (thick));
-        dl.line (points_value (r.x + r.w),
-                 points_value (r.y),
-                 points_value (r.x + r.w),
-                 points_value (r.y + r.h),
-                 points_value (thick));
-        dl.line (points_value (r.x + r.w),
-                 points_value (r.y + r.h),
-                 points_value (r.x),
-                 points_value (r.y + r.h),
-                 points_value (thick));
-        dl.line (points_value (r.x),
-                 points_value (r.y + r.h),
-                 points_value (r.x),
-                 points_value (r.y),
-                 points_value (thick));
-      }
-
-      void fill_rounded_rect (render::DrawList& dl,
-                              const Rect& r,
-                              points_t radius,
-                              DisplayColor c,
-                              opacity_t alpha) {
-        const points_t rad = std::min (radius, 0.5f * std::min (r.w, r.h));
-        if (rad <= 0.5f * u::pt) {
-          fill_rect (dl, r, c, alpha);
-          return;
-        }
-        constexpr int arc_steps = 5;
-        std::array<std::pair<points_t, points_t>, 4 * (arc_steps + 1)> ring {};
-        std::size_t count = 0;
-        const points_t cx_c[4] = {
-          r.x + r.w - rad, r.x + r.w - rad, r.x + rad, r.x + rad
-        };
-        const points_t cy_c[4] = {
-          r.y + rad, r.y + r.h - rad, r.y + r.h - rad, r.y + rad
-        };
-        const radians_t start_ang[4] = {
-          -quarter_turn, 0.0f * u::rad, quarter_turn, 2.0f * quarter_turn
-        };
-        for (int corner = 0; corner < 4; ++corner) {
-          for (int s = 0; s <= arc_steps; ++s) {
-            const radians_t a =
-              start_ang[corner] +
-              quarter_turn * (static_cast<float> (s) / arc_steps);
-            ring[count++] = { cx_c[corner] + rad * libm::cos (a),
-                              cy_c[corner] + rad * libm::sin (a) };
-          }
-        }
-        const points_t mx = r.x + 0.5f * r.w;
-        const points_t my = r.y + 0.5f * r.h;
-        dl.color (c.red, c.green, c.blue, alpha.numerical_value_in (one));
-        dl.begin (render::Prim::Triangles);
-        for (std::size_t i = 0; i < count; ++i) {
-          const auto& p0 = ring[i];
-          const auto& p1 = ring[(i + 1) % count];
-          dl.vertex (points_value (mx), points_value (my));
-          dl.vertex (points_value (p0.first), points_value (p0.second));
-          dl.vertex (points_value (p1.first), points_value (p1.second));
-        }
-        dl.end ();
-      }
-
-      void fill_circle (render::DrawList& dl,
-                        points_t cx,
-                        points_t cy,
-                        points_t radius,
-                        DisplayColor c,
-                        opacity_t alpha,
-                        int segs = 28) {
-        dl.color (c.red, c.green, c.blue, alpha.numerical_value_in (one));
-        dl.begin (render::Prim::Triangles);
-        for (int i = 0; i < segs; ++i) {
-          const radians_t a0 = full_turn * (static_cast<float> (i) / segs);
-          const radians_t a1 = full_turn * (static_cast<float> (i + 1) / segs);
-          dl.vertex (points_value (cx), points_value (cy));
-          dl.vertex (points_value (cx + radius * libm::cos (a0)),
-                     points_value (cy + radius * libm::sin (a0)));
-          dl.vertex (points_value (cx + radius * libm::cos (a1)),
-                     points_value (cy + radius * libm::sin (a1)));
-        }
-        dl.end ();
-      }
-
-      void stroke_circle (render::DrawList& dl,
-                          points_t cx,
-                          points_t cy,
-                          points_t radius,
-                          DisplayColor c,
-                          opacity_t alpha,
-                          points_t thick = 1.0f * u::pt,
-                          int segs = 48) {
-        dl.color (c.red, c.green, c.blue, alpha.numerical_value_in (one));
-        for (int i = 0; i < segs; ++i) {
-          const radians_t a0 = full_turn * (static_cast<float> (i) / segs);
-          const radians_t a1 = full_turn * (static_cast<float> (i + 1) / segs);
-          dl.line (points_value (cx + radius * libm::cos (a0)),
-                   points_value (cy + radius * libm::sin (a0)),
-                   points_value (cx + radius * libm::cos (a1)),
-                   points_value (cy + radius * libm::sin (a1)),
-                   points_value (thick));
-        }
-      }
-
-      render::TextStyle make_style (points_t size,
-                                    DisplayColor color,
-                                    opacity_t alpha = op1,
-                                    bool tabular = false) {
-        render::TextStyle st;
-        st.size = points_value (size);
-        st.red = color.red;
-        st.green = color.green;
-        st.blue = color.blue;
-        st.alpha = alpha.numerical_value_in (one);
-        st.tabular_figures = tabular;
-        return st;
+        dl.color (c, alpha.numerical_value_in (one));
+        render::ui::border (dl, r.bounds ().inset (-thick * .5f), thick);
       }
 
       void draw_button (render::DrawList& dl,
@@ -1646,7 +1497,7 @@ namespace moppe::game {
     if (!m_open)
       return;
 
-    setup_quads (dl);
+    render::ui::begin_overlay (dl);
     // Subtle dark backdrop so the illuminated computer screen pops crisply.
     fill_rect (dl,
                { 0.0f * u::pt, 0.0f * u::pt, width, height },
@@ -1674,8 +1525,7 @@ namespace moppe::game {
                  l.top_bar.y + 0.5f * l.top_bar.h,
                  4.5f * u::pt,
                  radar_green,
-                 op1,
-                 14);
+                 op1);
     if (font) {
       font->draw (text,
                   points_value (l.top_bar.x + 30.0f * u::pt),
@@ -1722,14 +1572,9 @@ namespace moppe::game {
                                       static_cast<int> (list.size ()) - 1);
 
       // Circular dark phosphor radar background.
-      fill_circle (dl,
-                   l.scope_cx,
-                   l.scope_cy,
-                   l.scope_r + 6.0f * u::pt,
-                   panel_bg,
-                   op1,
-                   48);
-      fill_circle (dl, l.scope_cx, l.scope_cy, l.scope_r, scope_bg, op1, 48);
+      fill_circle (
+        dl, l.scope_cx, l.scope_cy, l.scope_r + 6.0f * u::pt, panel_bg, op1);
+      fill_circle (dl, l.scope_cx, l.scope_cy, l.scope_r, scope_bg, op1);
 
       // Phosphor trailing sweep wedge (14 fading slices behind sweep arm).
       constexpr int wedge_slices = 14;
@@ -1768,8 +1613,7 @@ namespace moppe::game {
                        rr,
                        scope_grid,
                        (ring == 4 ? 0.85f : 0.42f) * opacity[one],
-                       (ring == 4 ? 1.6f : 1.0f) * u::pt,
-                       48);
+                       (ring == 4 ? 1.6f : 1.0f) * u::pt);
       }
       dl.color (scope_grid.red, scope_grid.green, scope_grid.blue, 0.36f);
       dl.line (points_value (l.scope_cx - l.scope_r),
@@ -1795,8 +1639,7 @@ namespace moppe::game {
                        radar_cyan,
                        (1.0f - pf.numerical_value_in (one)) * 0.90f *
                          opacity[one],
-                       2.2f * u::pt,
-                       48);
+                       2.2f * u::pt);
       }
 
       // Live rotating sweep needle.
@@ -1857,8 +1700,7 @@ namespace moppe::game {
                      by,
                      dot_r * 2.1f,
                      c.color,
-                     (0.24f * glow.numerical_value_in (one)) * opacity[one],
-                     14);
+                     (0.24f * glow.numerical_value_in (one)) * opacity[one]);
         fill_circle (
           dl,
           bx,
@@ -1866,8 +1708,7 @@ namespace moppe::game {
           dot_r,
           c.color,
           std::min (1.0f, 0.55f + 0.45f * glow.numerical_value_in (one)) *
-            opacity[one],
-          14);
+            opacity[one]);
 
         if (is_locked) {
           // Bearing vector from center + pulsing lock ring!
@@ -1887,8 +1728,7 @@ namespace moppe::game {
                          (9.0f + 3.0f * pulse.numerical_value_in (one)) * u::pt,
                          radar_green,
                          0.95f * opacity[one],
-                         1.8f * u::pt,
-                         20);
+                         1.8f * u::pt);
         } else if (is_sel) {
           stroke_rect (dl,
                        { bx - 7.5f * u::pt,
@@ -1902,8 +1742,7 @@ namespace moppe::game {
       }
 
       // Center Programming House home marker.
-      fill_circle (
-        dl, l.scope_cx, l.scope_cy, 3.5f * u::pt, text_bright, op1, 12);
+      fill_circle (dl, l.scope_cx, l.scope_cy, 3.5f * u::pt, text_bright, op1);
 
       // Category filter buttons & Range buttons below the scope.
       static constexpr std::array<const char*, 5> cat_labels {
@@ -2056,8 +1895,7 @@ namespace moppe::game {
                      row_r.y + 0.5f * row_r.h,
                      4.0f * u::pt,
                      c.color,
-                     op1,
-                     12);
+                     op1);
         if (font) {
           const std::string tag = (is_locked ? "* " : "") + c.name +
                                   (is_discovered (c.id) ? " [ok]" : "");
@@ -2454,9 +2292,8 @@ namespace moppe::game {
                    fcy,
                    cw * (0.46f + 0.12f * pulse.numerical_value_in (one)),
                    accent_amber,
-                   0.30f * opacity[one],
-                   16);
-      fill_circle (dl, fcx, fcy, cw * 0.34f, accent_amber, op1, 16);
+                   0.30f * opacity[one]);
+      fill_circle (dl, fcx, fcy, cw * 0.34f, accent_amber, op1);
 
       // Glowing emerald snake segments.
       for (std::size_t i = 0; i < m_snake.size (); ++i) {
@@ -2504,7 +2341,7 @@ namespace moppe::game {
       }
     }
 
-    restore_state (dl);
+    render::ui::end_overlay (dl);
   }
 
   void
@@ -2524,7 +2361,7 @@ namespace moppe::game {
     if (!m_track.active && !show_found)
       return;
 
-    setup_quads (dl);
+    render::ui::begin_overlay (dl);
     if (show_found) {
       const opacity_t fade =
         (m_track.found_banner_age > 4.0f * u::s
@@ -2583,8 +2420,7 @@ namespace moppe::game {
                    box.y + 0.5f * box.h,
                    4.2f * u::pt,
                    m_track.color,
-                   pulse,
-                   12);
+                   pulse);
       font->draw (text,
                   points_value (box.x + 27.0f * u::pt),
                   points_value (box.y + 20.5f * u::pt),
@@ -2597,6 +2433,6 @@ namespace moppe::game {
                   make_style (11.5f * u::pt, m_track.color, op1, true),
                   render::TextAlign::Right);
     }
-    restore_state (dl);
+    render::ui::end_overlay (dl);
   }
 }

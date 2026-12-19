@@ -3,7 +3,7 @@
 
 #include <moppe/game/machine.hh>
 #include <moppe/gfx/signal.hh>
-#include <moppe/render/screen.hh>
+#include <moppe/render/panels.hh>
 
 #include <algorithm>
 #include <cctype>
@@ -14,8 +14,6 @@
 namespace moppe::game {
   namespace {
     namespace phone_parts {
-      constexpr radians_t quarter_turn = 1.5707963f * u::rad;
-      constexpr radians_t full_turn = 6.2831853f * u::rad;
       constexpr DisplayColor freja_green (0.20f, 0.76f, 0.48f);
       constexpr DisplayColor self_blue (0.11f, 0.50f, 0.96f);
       constexpr DisplayColor pin_teal (0.09f, 0.58f, 0.54f);
@@ -132,119 +130,10 @@ namespace moppe::game {
         return l;
       }
 
-      void setup_quads (render::DrawList& dl) {
-        render::DrawState state;
-        state.blend = true;
-        state.depth_test = false;
-        state.depth_write = false;
-        state.cull = false;
-        dl.state (state);
-        dl.set_texture (nullptr);
-        dl.lit (false);
-        dl.fogged (false);
-      }
-
-      void restore_hud_state (render::DrawList& dl) {
-        dl.state (render::DrawState ());
-        dl.lit (true);
-        dl.fogged (true);
-        dl.color (1.0f, 1.0f, 1.0f, 1.0f);
-      }
-
-      void fill_rect (render::DrawList& dl,
-                      const Rect& r,
-                      DisplayColor c,
-                      opacity_t alpha) {
-        if (r.w <= 0.0f * u::pt || r.h <= 0.0f * u::pt)
-          return;
-        dl.color (c.red, c.green, c.blue, alpha.numerical_value_in (one));
-        dl.begin (render::Prim::Quads);
-        dl.vertex (points_value (r.x), points_value (r.y));
-        dl.vertex (points_value (r.x + r.w), points_value (r.y));
-        dl.vertex (points_value (r.x + r.w), points_value (r.y + r.h));
-        dl.vertex (points_value (r.x), points_value (r.y + r.h));
-        dl.end ();
-      }
-
-      void fill_rounded_rect (render::DrawList& dl,
-                              const Rect& r,
-                              points_t radius,
-                              DisplayColor c,
-                              opacity_t alpha) {
-        const points_t rad = std::min (radius, 0.5f * std::min (r.w, r.h));
-        if (rad <= 0.5f * u::pt) {
-          fill_rect (dl, r, c, alpha);
-          return;
-        }
-        constexpr int arc_steps = 6;
-        std::array<std::pair<points_t, points_t>, 4 * (arc_steps + 1)> ring {};
-        std::size_t count = 0;
-        const points_t cx_corners[4] = {
-          r.x + r.w - rad, r.x + r.w - rad, r.x + rad, r.x + rad
-        };
-        const points_t cy_corners[4] = {
-          r.y + rad, r.y + r.h - rad, r.y + r.h - rad, r.y + rad
-        };
-        const radians_t start_ang[4] = {
-          -quarter_turn, 0.0f * u::rad, quarter_turn, 2.0f * quarter_turn
-        };
-        for (int corner = 0; corner < 4; ++corner) {
-          for (int s = 0; s <= arc_steps; ++s) {
-            const radians_t a =
-              start_ang[corner] +
-              quarter_turn * (static_cast<float> (s) / arc_steps);
-            ring[count++] = { cx_corners[corner] + rad * libm::cos (a),
-                              cy_corners[corner] + rad * libm::sin (a) };
-          }
-        }
-        const points_t mid_x = r.x + 0.5f * r.w;
-        const points_t mid_y = r.y + 0.5f * r.h;
-        dl.color (c.red, c.green, c.blue, alpha.numerical_value_in (one));
-        dl.begin (render::Prim::Triangles);
-        for (std::size_t i = 0; i < count; ++i) {
-          const auto& p0 = ring[i];
-          const auto& p1 = ring[(i + 1) % count];
-          dl.vertex (points_value (mid_x), points_value (mid_y));
-          dl.vertex (points_value (p0.first), points_value (p0.second));
-          dl.vertex (points_value (p1.first), points_value (p1.second));
-        }
-        dl.end ();
-      }
-
-      void fill_circle (render::DrawList& dl,
-                        points_t cx,
-                        points_t cy,
-                        points_t radius,
-                        DisplayColor c,
-                        opacity_t alpha) {
-        constexpr int segs = 18;
-        dl.color (c.red, c.green, c.blue, alpha.numerical_value_in (one));
-        dl.begin (render::Prim::Triangles);
-        for (int i = 0; i < segs; ++i) {
-          const radians_t a0 = full_turn * (static_cast<float> (i) / segs);
-          const radians_t a1 = full_turn * (static_cast<float> (i + 1) / segs);
-          dl.vertex (points_value (cx), points_value (cy));
-          dl.vertex (points_value (cx + radius * libm::cos (a0)),
-                     points_value (cy + radius * libm::sin (a0)));
-          dl.vertex (points_value (cx + radius * libm::cos (a1)),
-                     points_value (cy + radius * libm::sin (a1)));
-        }
-        dl.end ();
-      }
-
-      render::TextStyle make_style (points_t size,
-                                    DisplayColor color,
-                                    opacity_t alpha,
-                                    bool tabular = false) {
-        render::TextStyle st;
-        st.size = points_value (size);
-        st.red = color.red;
-        st.green = color.green;
-        st.blue = color.blue;
-        st.alpha = alpha.numerical_value_in (one);
-        st.tabular_figures = tabular;
-        return st;
-      }
+      using render::ui::fill_circle;
+      using render::ui::fill_rect;
+      using render::ui::fill_rounded_rect;
+      using render::ui::make_style;
 
       std::string format_clock (hours_t clock_hours) {
         if (!std::isfinite (clock_hours.numerical_value_in (u::h)))
@@ -1127,7 +1016,7 @@ namespace moppe::game {
         const points_t ty = 18.0f * u::pt + slide_y;
         const Rect card { tx, ty, tw, th };
 
-        setup_quads (dl);
+        render::ui::begin_overlay (dl);
         fill_rounded_rect (dl,
                            { tx + 2.0f * u::pt, ty + 4.0f * u::pt, tw, th },
                            16.0f * u::pt,
@@ -1144,7 +1033,7 @@ namespace moppe::game {
                      13.0f * u::pt,
                      m_toast_color,
                      alpha);
-        restore_hud_state (dl);
+        render::ui::end_overlay (dl);
 
         if (font) {
           const render::TextStyle init_st =
@@ -1195,7 +1084,7 @@ namespace moppe::game {
       opacity[one];
     const PhoneLayout l = compute_layout (width, height, m_slide);
 
-    setup_quads (dl);
+    render::ui::begin_overlay (dl);
 
     // Drop shadow behind the smartphone handset.
     fill_rounded_rect (dl,
@@ -1347,7 +1236,7 @@ namespace moppe::game {
                     make_style (11.f * u::pt, text_muted, alpha));
       }
       m_arcade.draw (dl, text, font, l.games, alpha, m_pointer_x, m_pointer_y);
-      restore_hud_state (dl);
+      render::ui::end_overlay (dl);
       return;
     }
 
@@ -1580,7 +1469,7 @@ namespace moppe::game {
         break;
     }
 
-    restore_hud_state (dl);
+    render::ui::end_overlay (dl);
 
     if (!font)
       return;

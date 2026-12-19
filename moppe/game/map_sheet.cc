@@ -2,8 +2,9 @@
 #include <moppe/game/map_grid.hh>
 #include <moppe/game/map_sheet.hh>
 #include <moppe/gfx/signal.hh>
-
+#include <moppe/render/panels.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 #include <moppe/utf8.hh>
 
@@ -77,32 +78,10 @@ namespace moppe::game {
               points_t y0,
               points_t x1,
               points_t y1) {
-      dl.begin (render::Prim::Quads);
-      vertex (dl, x0, y0);
-      vertex (dl, x1, y0);
-      vertex (dl, x1, y1);
-      vertex (dl, x0, y1);
-      dl.end ();
+      render::ui::rectangle (dl, { x0, y0, x1, y1 });
     }
 
-    void disc (render::DrawList& dl, points_t x, points_t y, points_t radius) {
-      const int sides = 16;
-      dl.begin (render::Prim::Triangles);
-      for (int side = 0; side < sides; ++side) {
-        const radians_t a = 2.0f * std::numbers::pi_v<float> *
-                            static_cast<float> (side) / sides * u::rad;
-        const radians_t b = 2.0f * std::numbers::pi_v<float> *
-                            static_cast<float> (side + 1) / sides * u::rad;
-        vertex (dl, x, y);
-        vertex (dl,
-                x + radius * std::cos (radians_value (a)),
-                y + radius * std::sin (radians_value (a)));
-        vertex (dl,
-                x + radius * std::cos (radians_value (b)),
-                y + radius * std::sin (radians_value (b)));
-      }
-      dl.end ();
-    }
+    using render::ui::disc;
 
     // An arrowhead at (x, y) pointing `way`, the sheet's plan seen from
     // above: x to the right and z down the screen.
@@ -111,8 +90,8 @@ namespace moppe::game {
                 points_t y,
                 const plan_direction_t& way,
                 points_t size) {
-      const float dx = plan_value (way).x (), dy = plan_value (way).z ();
-      const float sx = -dy, sy = dx;
+      const auto [dx, dy] = plan_value (way);
+      const auto [sx, sy] = plan_value (spatial::right_of (way));
       dl.begin (render::Prim::Triangles);
       vertex (dl, x + dx * size, y + dy * size);
       vertex (dl,
@@ -132,11 +111,7 @@ namespace moppe::game {
     TextStyle style (points_t size,
                      DisplayColor colour,
                      proportion_t tracking = 0.0f * proportion[one]) {
-      TextStyle s;
-      s.size = points_value (size);
-      s.red = colour.red;
-      s.green = colour.green;
-      s.blue = colour.blue;
+      auto s = render::ui::make_style (size, colour);
       s.tracking = tracking.numerical_value_in (one);
       return s;
     }
@@ -171,16 +146,13 @@ namespace moppe::game {
                          points_t waist,
                          DisplayColor dark_side,
                          DisplayColor light_side) {
-      const float ca = std::cos (radians_value (angle));
-      const float sa = std::sin (radians_value (angle));
-      const float px = -sa;
-      const float py = ca;
+      const auto ca = moppe::cos (angle), sa = moppe::sin (angle);
       const points_t tx = cx + tip * ca;
       const points_t ty = cy + tip * sa;
-      const points_t lx = cx + waist * px;
-      const points_t ly = cy + waist * py;
-      const points_t rx = cx - waist * px;
-      const points_t ry = cy - waist * py;
+      const points_t lx = cx - waist * sa;
+      const points_t ly = cy + waist * ca;
+      const points_t rx = cx + waist * sa;
+      const points_t ry = cy - waist * ca;
       set_ink (dl, dark_side, solid);
       dl.begin (render::Prim::Triangles);
       vertex (dl, cx, cy);
@@ -441,11 +413,10 @@ namespace moppe::game {
                  scale_factor_t s) {
       // A point of the symbol at its size on the sheet.
       const points_t unit = s.numerical_value_in (one) * u::pt;
-      const Vec3& heading = direction_value (mark.heading);
-      Vec3 way (heading[0], 0.0f, heading[2]);
-      way = length2 (way) > 1e-6f ? normalized (way) : Vec3 (0, 0, -1);
-      const plan_direction_t facing = plan_unit_direction (plan (way));
-      const float dx = way[0], dy = way[2];
+      const auto level =
+        spatial::level_dir (mark.heading, unit_direction (Vec3 (0, 0, -1)));
+      const auto facing = plan_unit_direction (plan (direction_value (level)));
+      const auto [dx, dy] = plan_value (facing);
       switch (mark.kind) {
       case Mark::Kind::Walker:
       case Mark::Kind::Companion: {
@@ -503,7 +474,7 @@ namespace moppe::game {
         break;
       case Mark::Kind::Bus: {
         // A bus seen from above, along the way it goes.
-        const float sx = -dy, sy = dx;
+        const auto [sx, sy] = plan_value (spatial::right_of (facing));
         const auto oblong = [&] (points_t half_long, points_t half_wide) {
           dl.begin (render::Prim::Quads);
           vertex (dl,
@@ -1136,14 +1107,7 @@ namespace moppe::game {
     const points_t map_y = lay->map_y;
     const auto view = lay->camera (m_relief);
 
-    render::DrawState state;
-    state.blend = true;
-    state.depth_test = false;
-    state.depth_write = false;
-    state.cull = false;
-    dl.state (state);
-    dl.lit (false);
-    dl.fogged (false);
+    render::ui::begin_overlay (dl);
 
     // The country dims behind the unfolded survey sheet, which lifts off the
     // scene on a soft two-stage paper shadow.
@@ -1217,10 +1181,7 @@ namespace moppe::game {
     fold_v (map_x + side * (2.0f / 3.0f));
     fold_h (map_y + side * 0.5f);
 
-    dl.state (render::DrawState ());
-    dl.lit (true);
-    dl.fogged (true);
-    dl.color (1, 1, 1, 1);
+    render::ui::end_overlay (dl);
 
     return view;
   }
@@ -1786,14 +1747,7 @@ namespace moppe::game {
       return x >= map_x && x <= map_x + side && y >= map_y && y <= map_y + side;
     };
 
-    render::DrawState state;
-    state.blend = true;
-    state.depth_test = false;
-    state.depth_write = false;
-    state.cull = false;
-    dl.state (state);
-    dl.lit (false);
-    dl.fogged (false);
+    render::ui::begin_overlay (dl);
 
     engrave_frame (dl, text, font, *lay, camera);
 
@@ -1972,10 +1926,7 @@ namespace moppe::game {
       if (f.visible)
         symbol (dl, *f.mark, f.x, f.y, f.scale);
     if (!font) {
-      dl.state (render::DrawState ());
-      dl.lit (true);
-      dl.fogged (true);
-      dl.color (1, 1, 1, 1);
+      render::ui::end_overlay (dl);
       return;
     }
     // A single run per face keeps the glyph atlas bound across names.
@@ -2077,10 +2028,7 @@ namespace moppe::game {
     } else
       margin.readout (title, hover, m_sheet.highest_above_sea);
 
-    dl.state (render::DrawState ());
-    dl.lit (true);
-    dl.fogged (true);
-    dl.color (1, 1, 1, 1);
+    render::ui::end_overlay (dl);
   }
 
   void MapSheet::draw (render::DrawList& dl,

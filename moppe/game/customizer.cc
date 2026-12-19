@@ -4,7 +4,7 @@
 #include <moppe/game/hud.hh>
 #include <moppe/game/random.hh>
 #include <moppe/gfx/mat4.hh>
-#include <moppe/render/screen.hh>
+#include <moppe/render/panels.hh>
 #include <moppe/spatial/geometry.hh>
 
 #include <algorithm>
@@ -145,48 +145,15 @@ namespace moppe::game {
                ph };
     }
 
-    void fill_rect (render::DrawList& dl,
-                    const Rect& r,
-                    DisplayColor c,
-                    opacity_t alpha) {
-      dl.color (c.red, c.green, c.blue, alpha.numerical_value_in (one));
-      dl.begin (render::Prim::Quads);
-      dl.vertex (points_value (r.x), points_value (r.y));
-      dl.vertex (points_value (r.x + r.w), points_value (r.y));
-      dl.vertex (points_value (r.x + r.w), points_value (r.y + r.h));
-      dl.vertex (points_value (r.x), points_value (r.y + r.h));
-      dl.end ();
-    }
+    using render::ui::fill_rect;
 
     void stroke_rect (render::DrawList& dl,
                       const Rect& r,
                       points_t thickness,
                       DisplayColor c,
                       opacity_t alpha) {
-      const points_t t = thickness;
-      fill_rect (dl, { r.x, r.y, r.w, t }, c, alpha);
-      fill_rect (dl, { r.x, r.y + r.h - t, r.w, t }, c, alpha);
-      fill_rect (dl, { r.x, r.y + t, t, r.h - 2.0f * t }, c, alpha);
-      fill_rect (dl, { r.x + r.w - t, r.y + t, t, r.h - 2.0f * t }, c, alpha);
-    }
-
-    void setup_hud_quads (render::DrawList& dl) {
-      render::DrawState state;
-      state.blend = true;
-      state.depth_test = false;
-      state.depth_write = false;
-      state.cull = false;
-      dl.state (state);
-      dl.set_texture (nullptr);
-      dl.lit (false);
-      dl.fogged (false);
-    }
-
-    void restore_hud_quads (render::DrawList& dl) {
-      dl.state (render::DrawState ());
-      dl.lit (true);
-      dl.fogged (true);
-      dl.color (1.0f, 1.0f, 1.0f, 1.0f);
+      dl.color (c, alpha.numerical_value_in (one));
+      render::ui::border (dl, r.bounds (), thickness);
     }
 
     render::TextStyle ui_style (points_t size,
@@ -194,12 +161,7 @@ namespace moppe::game {
                                 opacity_t alpha,
                                 scale_factor_t tracking = 0.0f *
                                                           scale_factor[one]) {
-      render::TextStyle s;
-      s.size = points_value (size);
-      s.red = colour.red;
-      s.green = colour.green;
-      s.blue = colour.blue;
-      s.alpha = alpha.numerical_value_in (one);
+      auto s = render::ui::make_style (size, colour, alpha);
       s.tracking = tracking.numerical_value_in (one);
       return s;
     }
@@ -1098,7 +1060,7 @@ namespace moppe::game {
       return m_hover && r.contains (m_hover->first, m_hover->second);
     };
 
-    setup_hud_quads (dl);
+    render::ui::begin_overlay (dl);
 
     // Subtle soft left gradient behind the panel for legibility over snow.
     const points_t panel_w_scrim =
@@ -1479,6 +1441,6 @@ namespace moppe::game {
                   0.02f * scale_factor[one]));
     }
 
-    restore_hud_quads (dl);
+    render::ui::end_overlay (dl);
   }
 }

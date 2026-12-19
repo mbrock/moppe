@@ -2,6 +2,7 @@
 #include <moppe/game/ground_marks.hh>
 #include <moppe/game/pointing.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/render/panels.hh>
 
 namespace moppe::game {
   namespace pointing_detail {
@@ -153,12 +154,7 @@ namespace moppe::game {
       constexpr DisplayColor shade (.103f, .076f, .031f);
       const auto alpha = opacity_value (strength);
       auto& dl = ui.dl;
-      render::DrawState state;
-      state.blend = true;
-      state.depth_test = state.depth_write = state.cull = false;
-      dl.state (state);
-      dl.lit (false);
-      dl.fogged (false);
+      render::ui::begin_overlay (dl);
       for (int edge : { 0, 2 }) {
         dl.begin (render::Prim::TriangleStrip);
         for (const auto& row : cloth) {

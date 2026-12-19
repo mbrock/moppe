@@ -2,10 +2,11 @@
 
 #include "panel.hh"
 
+#include <moppe/render/panels.hh>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <numbers>
 
 namespace moppe::garden::panel {
   using namespace render;
@@ -43,29 +44,14 @@ namespace moppe::garden::panel {
               DisplayColor color,
               float round = 0,
               float opacity = 1) {
-      dl.color (color, opacity);
-      if (round < .01f) {
-        dl.begin (Prim::Quads);
-        dl.vertex (x, y);
-        dl.vertex (x + w, y);
-        dl.vertex (x + w, y + h);
-        dl.vertex (x, y + h);
-        dl.end ();
-        return;
-      }
-      const float r = std::min ({ round, w / 2, h / 2 });
-      dl.begin (Prim::TriangleFan);
-      dl.vertex (x + .5f * w, y + .5f * h);
-      for (int j = 0; j < 4; ++j) {
-        float cx = x + ((j == 0 || j == 3) ? w - r : r);
-        float cy = y + ((j == 0 || j == 1) ? h - r : r);
-        for (int i = 0; i <= 5; ++i) {
-          float a = (5 * j + i) * std::numbers::pi_v<float> / 10;
-          dl.vertex (cx + r * std::cos (a), cy + r * std::sin (a));
-        }
-      }
-      dl.vertex (x + w, y + h - r);
-      dl.end ();
+      ui::fill_rounded_rect (dl,
+                             { display_points (x),
+                               display_points (y),
+                               display_points (w),
+                               display_points (h) },
+                             display_points (round),
+                             color,
+                             opacity * moppe::opacity[one]);
     }
 
     void label (float x,
@@ -76,11 +62,7 @@ namespace moppe::garden::panel {
                 bool strong = false,
                 TextAlign align = TextAlign::Left,
                 float tracking = 0) {
-      TextStyle style;
-      style.size = size * scale;
-      style.red = color.red;
-      style.green = color.green;
-      style.blue = color.blue;
+      auto style = ui::make_style (display_points (size * scale), color);
       style.tracking = tracking;
       (strong ? bold : regular)
         .draw (text, x * scale, y * scale, value, style, align);
@@ -121,20 +103,14 @@ namespace moppe::garden::panel {
     }
 
     void dot (float x, float y, float r, DisplayColor color) {
-      box (x - r, y - r, r * 2, r * 2, color, r);
+      dl.color (color);
+      ui::disc (dl, display_points (x), display_points (y), display_points (r));
     }
 
     void line (
       Vec2 a, Vec2 b, float width, DisplayColor colour, float opacity = 1.f) {
-      const auto d = b - a;
-      const auto n =
-        Vec2 (-d.z (), d.x ()) *
-        (width * .5f / std::max (.001f, std::hypot (d.x (), d.z ())));
       dl.color (colour, opacity);
-      dl.begin (Prim::Quads);
-      for (auto v : { a + n, a - n, b - n, b + n })
-        dl.vertex (v.x (), v.z ());
-      dl.end ();
+      dl.line (a.x (), a.z (), b.x (), b.z (), width * scale);
     }
 
     void compass (float x, float y, degrees_t yaw, degrees_t bearing) {
