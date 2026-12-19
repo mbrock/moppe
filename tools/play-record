@@ -1,18 +1,14 @@
 #!/usr/bin/env python3
 """Launch (or attach to) Moppe and record its window + microphone commentary.
 
-Saves a hardware-encoded H.264 + AAC MP4 to /tmp/moppe-play-<timestamp>.mp4
-and updates /tmp/moppe-play-latest.mp4 so an agent or reviewer can watch and
-hear gameplay feedback directly.
+Uses macOS `screencapture -v` with the window bounds in display points.
+Saves to /tmp/moppe-play-<timestamp>.mov and updates /tmp/moppe-play-latest.mov.
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime as dt
-import os
-import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -21,16 +17,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_MOPPE = ROOT / "build" / "moppe.app" / "Contents" / "MacOS" / "moppe"
-LATEST_LINK = Path("/tmp/moppe-play-latest.mp4")
+LATEST_LINK = Path("/tmp/moppe-play-latest.mov")
 
 PREFERRED_MICS = ("Wireless Microphone", "DJI")
 
 WINDOW_QUERY_SWIFT = r"""
-import AppKit
 import CoreGraphics
+import Foundation
 
-let scale = NSScreen.main?.backingScaleFactor ?? 2.0
-let screen = NSScreen.main?.frame ?? NSRect(x: 0, y: 0, width: 1920, height: 1080)
 let opts: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
 if let list = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] {
   for w in list {
@@ -38,12 +32,12 @@ if let list = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: An
     let layer = w[kCGWindowLayer as String] as? Int ?? -1
     if layer == 0, (owner == "Moppe" || owner == "moppe"),
        let b = w[kCGWindowBounds as String] as? [String: Any] {
-      let x = (b["X"] as? NSNumber)?.doubleValue ?? 0
-      let y = (b["Y"] as? NSNumber)?.doubleValue ?? 0
-      let width = (b["Width"] as? NSNumber)?.doubleValue ?? 0
-      let height = (b["Height"] as? NSNumber)?.doubleValue ?? 0
+      let x = Int(((b["X"] as? NSNumber)?.doubleValue ?? 0).rounded())
+      let y = Int(((b["Y"] as? NSNumber)?.doubleValue ?? 0).rounded())
+      let width = Int(((b["Width"] as? NSNumber)?.doubleValue ?? 0).rounded())
+      let height = Int(((b["Height"] as? NSNumber)?.doubleValue ?? 0).rounded())
       if width >= 64 && height >= 64 {
-        print("\(x) \(y) \(width) \(height) \(scale) \(screen.width) \(screen.height)")
+        print("\(x) \(y) \(width) \(height)")
         exit(0)
       }
     }
@@ -52,48 +46,60 @@ if let list = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: An
 exit(1)
 """
 
+MIC_QUERY_SWIFT = r"""
+import AVFoundation
 
-def list_avfoundation_audio_devices(ffmpeg: str) -> list[str]:
+let devices = AVCaptureDevice.DiscoverySession(
+  deviceTypes: [.microphone, .external],
+  mediaType: .audio,
+  position: .unspecified
+).devices
+let def = AVCaptureDevice.default(for: .audio)
+for d in devices {
+  let isDefault = (d == def) ? "1" : "0"
+  print("\(isDefault)\t\(d.uniqueID)\t\(d.localizedName)")
+}
+"""
+
+
+def list_mics() -> list[tuple[bool, str, str]]:
   proc = subprocess.run(
-      [ffmpeg, "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""],
+      ["swift", "-e", MIC_QUERY_SWIFT],
       capture_output=True,
       text=True,
       check=False,
   )
-  devices: list[str] = []
-  in_audio = False
-  for line in proc.stderr.splitlines():
-    if "AVFoundation audio devices:" in line:
-      in_audio = True
-      continue
-    if "AVFoundation video devices:" in line:
-      in_audio = False
-      continue
-    if in_audio:
-      match = re.search(r"\[\d+\]\s+(.+)$", line)
-      if match:
-        devices.append(match.group(1).strip())
-  return devices
+  mics: list[tuple[bool, str, str]] = []
+  for line in proc.stdout.splitlines():
+    parts = line.split("\t", 2)
+    if len(parts) == 3:
+      mics.append((parts[0] == "1", parts[1], parts[2]))
+  return mics
 
 
-def choose_mic(devices: list[str], requested: str | None) -> str | None:
-  if not devices:
+def choose_mic(requested: str | None) -> tuple[str, str] | None:
+  mics = list_mics()
+  if not mics:
     return None
   if requested:
     needle = requested.lower()
-    for name in devices:
+    for _, uid, name in mics:
       if needle in name.lower():
-        return name
+        return uid, name
+    names = ", ".join(name for _, _, name in mics)
     sys.exit(
         f"play-record: microphone matching {requested!r} not found.\n"
-        f"Available microphones: {', '.join(devices)}"
+        f"Available microphones: {names}"
     )
   for preferred in PREFERRED_MICS:
     needle = preferred.lower()
-    for name in devices:
+    for _, uid, name in mics:
       if needle in name.lower():
-        return name
-  return devices[0]
+        return uid, name
+  for is_default, uid, name in mics:
+    if is_default:
+      return uid, name
+  return mics[0][1], mics[0][2]
 
 
 def query_moppe_window() -> tuple[int, int, int, int] | None:
@@ -105,40 +111,26 @@ def query_moppe_window() -> tuple[int, int, int, int] | None:
   )
   if proc.returncode != 0 or not proc.stdout.strip():
     return None
-  x, y, w, h, scale, screen_w, screen_h = map(float, proc.stdout.strip().split())
-  max_w = int(round(screen_w * scale))
-  max_h = int(round(screen_h * scale))
-  cx = max(0, int(round(x * scale)))
-  cy = max(0, int(round(y * scale)))
-  cw = min(max_w - cx, int(round(w * scale)))
-  ch = min(max_h - cy, int(round(h * scale)))
-  cw -= cw % 2
-  ch -= ch % 2
-  if cw < 64 or ch < 64:
+  x, y, w, h = map(int, proc.stdout.strip().split())
+  if w < 64 or h < 64:
     return None
-  return cx, cy, cw, ch
+  return x, y, w, h
 
 
-def stop_ffmpeg(proc: subprocess.Popen[bytes]) -> None:
+def stop_screencapture(proc: subprocess.Popen[bytes]) -> None:
   if proc.poll() is not None:
     return
+  proc.send_signal(signal.SIGINT)
   try:
-    if proc.stdin:
-      proc.stdin.write(b"q\n")
-      proc.stdin.flush()
-      proc.stdin.close()
-  except OSError:
-    pass
-  try:
-    proc.wait(timeout=8)
+    proc.wait(timeout=10)
     return
   except subprocess.TimeoutExpired:
     pass
-  proc.send_signal(signal.SIGINT)
+  proc.terminate()
   try:
     proc.wait(timeout=5)
   except subprocess.TimeoutExpired:
-    proc.terminate()
+    proc.kill()
     proc.wait(timeout=5)
 
 
@@ -149,35 +141,31 @@ def parse_args(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
   else:
     own, extra = argv, []
   parser = argparse.ArgumentParser(
-      description="Record Moppe gameplay and microphone commentary to a temporary MP4."
+      description="Record Moppe gameplay and microphone commentary to a temporary MOV."
   )
-  parser.add_argument("--out", help="Output MP4 path (default: /tmp/moppe-play-<timestamp>.mp4)")
-  parser.add_argument("--mic", help="Substring of AVFoundation microphone name (default: DJI / Wireless Microphone)")
-  parser.add_argument("--fps", type=int, default=30, help="Recording frame rate (default: 30)")
-  parser.add_argument("--height", type=int, default=720, help="Max output height in pixels (default: 720)")
+  parser.add_argument("--out", help="Output MOV path (default: /tmp/moppe-play-<timestamp>.mov)")
+  parser.add_argument("--mic", help="Substring of microphone name (default: DJI / Wireless Microphone)")
   parser.add_argument("--attach", action="store_true", help="Record an already-running Moppe window")
   parser.add_argument("--seconds", type=float, default=0.0, help="Optional maximum recording duration in seconds")
   parser.add_argument("--no-audio", action="store_true", help="Disable microphone capture")
+  parser.add_argument("--show-clicks", action="store_true", help="Highlight mouse clicks in the recording")
   parser.add_argument("--moppe", default=str(DEFAULT_MOPPE), help="Path to moppe executable")
   return parser.parse_args(own), extra
 
 
 def main() -> int:
   args, moppe_args = parse_args(sys.argv[1:])
-  ffmpeg = os.environ.get("MOPPE_FFMPEG") or shutil.which("ffmpeg")
-  if not ffmpeg:
-    sys.exit("play-record: ffmpeg not found on PATH")
 
-  mic: str | None = None
+  mic: tuple[str, str] | None = None
   if not args.no_audio:
-    devices = list_avfoundation_audio_devices(ffmpeg)
-    mic = choose_mic(devices, args.mic)
+    mic = choose_mic(args.mic)
     if not mic:
       print("play-record: warning: no microphone found, recording video only", file=sys.stderr)
 
   out_path = Path(
-      args.out or f"/tmp/moppe-play-{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}.mp4"
+      args.out or f"/tmp/moppe-play-{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}.mov"
   )
+  out_path = out_path.absolute()
   out_path.parent.mkdir(parents=True, exist_ok=True)
 
   moppe_proc: subprocess.Popen[bytes] | None = None
@@ -187,58 +175,34 @@ def main() -> int:
       sys.exit(f"play-record: moppe binary not found at {moppe_bin} (build it first)")
     moppe_proc = subprocess.Popen([str(moppe_bin), *moppe_args])
 
-  crop: tuple[int, int, int, int] | None = None
+  rect: tuple[int, int, int, int] | None = None
   deadline = time.monotonic() + 15.0
   while time.monotonic() < deadline:
     if moppe_proc and moppe_proc.poll() is not None:
       sys.exit(f"play-record: moppe exited before its window appeared (code {moppe_proc.returncode})")
-    crop = query_moppe_window()
-    if crop:
+    rect = query_moppe_window()
+    if rect:
       break
     time.sleep(0.2)
 
-  if not crop:
+  if not rect:
     if moppe_proc and moppe_proc.poll() is None:
       moppe_proc.terminate()
     sys.exit("play-record: timed out waiting for Moppe window")
 
-  cx, cy, cw, ch = crop
-  source = f"Capture screen 0:{mic}" if mic else "Capture screen 0:none"
-  max_h = max(2, args.height // 2 * 2)
-  vf = f"crop={cw}:{ch}:{cx}:{cy},scale=-2:'min({max_h},ih)'"
-
-  cmd = [
-      ffmpeg,
-      "-hide_banner",
-      "-loglevel",
-      "warning",
-      "-y",
-      "-f",
-      "avfoundation",
-      "-pixel_format",
-      "nv12",
-      "-framerate",
-      str(args.fps),
-      "-capture_cursor",
-      "1",
-      "-i",
-      source,
-      "-vf",
-      vf,
-      "-c:v",
-      "h264_videotoolbox",
-      "-b:v",
-      "4M",
-      "-pix_fmt",
-      "yuv420p",
-  ]
+  x, y, w, h = rect
+  cmd = ["screencapture", "-v", "-C", f"-R{x},{y},{w},{h}"]
+  if args.show_clicks:
+    cmd.append("-k")
   if mic:
-    cmd += ["-c:a", "aac", "-b:a", "128k", "-ac", "1"]
-  cmd += ["-movflags", "+faststart", str(out_path)]
+    cmd.append(f"-G{mic[0]}")
+  if args.seconds > 0:
+    cmd.append(f"-V{max(1, int(round(args.seconds)))}")
+  cmd.append(str(out_path))
 
-  print(f"play-record: recording window {cw}x{ch} at ({cx},{cy}) px", flush=True)
+  print(f"play-record: recording window {w}x{h} at ({x},{y}) pt", flush=True)
   if mic:
-    print(f"play-record: microphone: {mic}", flush=True)
+    print(f"play-record: microphone: {mic[1]}", flush=True)
   print(f"play-record: output: {out_path}", flush=True)
   print("play-record: quit Moppe or press Ctrl+C to finish recording.", flush=True)
 
@@ -251,22 +215,19 @@ def main() -> int:
   signal.signal(signal.SIGINT, handle_signal)
   signal.signal(signal.SIGTERM, handle_signal)
 
-  ff_proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
-  started = time.monotonic()
+  sc_proc = subprocess.Popen(cmd)
 
   try:
     while not stopping:
-      if ff_proc.poll() is not None:
+      if sc_proc.poll() is not None:
         break
       if moppe_proc is not None and moppe_proc.poll() is not None:
-        break
-      if args.seconds > 0 and (time.monotonic() - started) >= args.seconds:
         break
       if args.attach and query_moppe_window() is None:
         break
       time.sleep(0.2)
   finally:
-    stop_ffmpeg(ff_proc)
+    stop_screencapture(sc_proc)
     if moppe_proc is not None and moppe_proc.poll() is None and (stopping or args.seconds > 0):
       moppe_proc.terminate()
       try:
