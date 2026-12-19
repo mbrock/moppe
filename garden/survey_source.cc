@@ -360,21 +360,59 @@ namespace moppe::garden {
         row >> type;
         if (type == "wall")
           wall_from (row);
-        else if (type == "solid" || type == "floor") {
+        else if (type == "door") {
+          Doorway door;
+          door.sill = { point_from (row), point_from (row) };
+          door.floor = distance_from (row);
+          door.height = distance_from (row);
+          degrees_t turn {};
+          row >> turn.numerical_value_ref_in (u::deg) >> door.count;
+          std::getline (row >> std::ws, door.name);
+          if ((door.count != 1 && door.count != 2) ||
+              !(abs (turn) >= 60.f * u::deg && abs (turn) <= 165.f * u::deg) ||
+              door.name.empty () || door.height < 1.f * u::m ||
+              door.height > 8.f * u::m || door.width () < .35f * u::m ||
+              door.width () > 4.f * u::m)
+            throw std::runtime_error ("Invalid hinged door");
+          check_ground (door.sill.a);
+          check_ground (door.sill.b);
+          door.turn = radians_t (turn);
+          s.interior.doors.push_back (std::move (door));
+        } else if (type == "solid" || type == "floor" || type == "room" ||
+                   type == "loft" || type == "upstairs" || type == "stairs") {
           Segment axis { point_from (row), point_from (row) };
           const auto depth = distance_from (row);
-          const auto low = type == "floor" ? meters_t {} : distance_from (row);
+          const bool slab = type == "floor" || type == "room" || type == "loft";
+          const auto low = slab ? meters_t {} : distance_from (row);
           const auto high = distance_from (row);
-          if (!(depth > meters_t {}) || (type == "solid" && high <= low) ||
+          if (!(depth > meters_t {}) || (!slab && high <= low) ||
               length (axis.b - axis.a) < .001f * u::m)
             throw std::runtime_error ("Invalid fixed object");
           Fitting solid { axis, depth, low, high };
           for (auto v : solid.footprint ().corners ())
             check_ground (v);
+          auto& home = s.interior;
+          const Platform surface { solid.footprint (), high };
           if (type == "solid")
             s.add_solid (solid);
-          else
-            s.platforms.push_back ({ solid.footprint (), high });
+          else if (type == "upstairs")
+            home.upstairs.push_back (solid);
+          else if (type == "stairs") {
+            if (home.stairs)
+              throw std::runtime_error ("Duplicate stair");
+            home.stairs = Stairs { point_from (row), point_from (row), solid };
+          } else if (type == "loft") {
+            if (home.loft)
+              throw std::runtime_error ("Duplicate upper floor");
+            home.loft = surface;
+          } else {
+            if (type == "room") {
+              if (home.floor)
+                throw std::runtime_error ("Duplicate house floor");
+              home.floor = surface;
+            }
+            s.platforms.push_back (surface);
+          }
         } else if (s.source.kalna && type == "place" && (row >> name))
           s.places.insert (name);
         else
@@ -384,6 +422,16 @@ namespace moppe::garden {
           (s.places.empty () || !fs::exists (dir / "places.mesh") ||
            !fs::exists (dir / "places.rgb")))
         throw std::runtime_error ("Incomplete measured fittings");
+    }
+    const auto& home = s.interior;
+    if (home.stairs || home.loft || !home.upstairs.empty ()) {
+      if (!home.floor || !home.stairs || !home.loft ||
+          home.loft->top < home.floor->top + 1.8f * u::m ||
+          abs (home.stairs->flight.bottom - home.floor->top) > .05f * u::m ||
+          abs (home.stairs->flight.top - home.loft->top) > .05f * u::m ||
+          !home.floor->area.contains (home.stairs->bottom) ||
+          !home.loft->area.contains (home.stairs->top))
+        throw std::runtime_error ("Invalid floor or stair landing");
     }
     read_details (dir, s.source);
     if (s.source.kalna || fs::exists (dir / "trees.txt"))
@@ -464,6 +512,12 @@ namespace moppe::garden {
       if (s.source.atlas == "places")
         file ("places.rgb", true);
       file ("places-summer.mesh");
+      file ("inside.mesh");
+      file ("loft.mesh");
+      file ("loft-inside.mesh");
+      int i = 0;
+      for (const auto& door : s.interior.doors)
+        file (door.model (i++) + ".mesh", true);
     }
   }
 

@@ -197,6 +197,40 @@ namespace moppe::garden {
       MOPPE_CHECK (files.start (bigger).items[0] == box);
     }
 
+    MOPPE_TEST (shared_layout_opens_as_a_copy_only_on_its_own_plot) {
+      ScratchLayouts root;
+      const auto site = PlotForm {}.create (root.directory);
+      Layouts layouts (site.directory.parent_path () / "design.garden", true);
+      LayoutFile transfer {
+        root.directory / "Garden.garden", "Herbs", true, {}
+      };
+      auto bed = Proposal::make (Kind::bed, plan_position (8, 6));
+      bed.label = "Mynta";
+      const Plan planting { { bed } };
+      planting.save (site, transfer.file);
+      layouts.create (site, {}, transfer.title);
+      const auto previous = layouts.active ();
+      MOPPE_CHECK (layouts.open (site, transfer) == planting);
+      MOPPE_CHECK (layouts.title () == "Herbs 2");
+      MOPPE_CHECK (layouts.previous () == previous);
+      MOPPE_CHECK (Plan::read (site, previous).items.empty ());
+      MOPPE_CHECK (Plan::read (site, transfer.file) == planting);
+
+      auto another = site;
+      another.plot_id += "-other";
+      planting.save (another, transfer.file);
+      bool rejected = false;
+      try {
+        layouts.open (site, transfer);
+      } catch (const std::runtime_error&) {
+        rejected = true;
+      }
+      MOPPE_CHECK (rejected);
+      MOPPE_CHECK (layouts.title () == "Herbs 2");
+      MOPPE_CHECK (layouts.previous () == previous);
+      MOPPE_CHECK (layouts.list (site).size () == 3);
+    }
+
     MOPPE_TEST (local_plot_duplicate_refuses_to_replace_other_files) {
       ScratchLayouts root;
       auto project = LocalProject::read (sample_site ());

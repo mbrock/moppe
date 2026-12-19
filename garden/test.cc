@@ -16,6 +16,7 @@
 
 #include <moppe/environment.hh>
 #include <moppe/game/lawn.hh>
+#include <moppe/game/point_tap.hh>
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
@@ -88,6 +89,107 @@ namespace moppe::garden {
         result = g.advance ((1.f / 24) * u::s, {});
       MOPPE_CHECK (!g.busy ());
       return result;
+    }
+
+    Survey walking_site () {
+      auto s = fixture ();
+      s.source.kalna = false;
+      s.walls.clear ();
+      s.fittings.clear ();
+      s.platforms.clear ();
+      s.yard = {};
+      return s;
+    }
+
+    MOPPE_TEST (garden_second_tap_hurries_along_the_original_route) {
+      auto plot = walking_site ();
+      using u::pt;
+      using u::s;
+      game::PointTap first { 1.f * s, 9.f * pt, 5.f * pt };
+      game::PointTap next { 1.25f * s, 19.f * pt, 5.f * pt };
+      MOPPE_CHECK (!game::PointTap {}.repeated (first, false));
+      MOPPE_CHECK (first.repeated (next, false));
+      next.x += 10.f * pt;
+      MOPPE_CHECK (!first.repeated (next, false));
+      MOPPE_CHECK (first.repeated (next, true));
+      next.time += .2f * s;
+      MOPPE_CHECK (!first.repeated (next, true));
+      Gardener g (plot);
+      auto start = plan_position (0, 10);
+      auto travel = [&] (bool run) {
+        g.load (start, {}, {});
+        MOPPE_CHECK (!g.hurry ());
+        MOPPE_CHECK (g.walk (plan_position (0, -6)));
+        const auto dest = g.goal ();
+        if (run)
+          MOPPE_CHECK (g.hurry ());
+        for (int i = 0; i < 12; ++i)
+          g.advance (.1f * u::s, {});
+        MOPPE_CHECK (dest == g.goal ());
+        return length (plan (g.feet ()) - start);
+      };
+      auto walk = travel (false);
+      MOPPE_CHECK (walk > 1.f * m);
+      MOPPE_CHECK (travel (true) > walk * 1.4f);
+    }
+
+    MOPPE_TEST (garden_door_and_stair_keep_the_two_floors_separate) {
+      auto site = walking_site ();
+      auto& home = site.interior;
+      home.floor =
+        Platform { { spatial::PlanFrame::rotated (plan_position (0, -3), {}),
+                     8.f * m,
+                     6.f * m },
+                   {} };
+      site.platforms.push_back (*home.floor);
+      home.loft = Platform { home.floor->area, 2.9f * m };
+      home.doors.push_back (
+        { { plan_position (-.55f, 0), plan_position (.55f, 0) },
+          {},
+          2.08f * m,
+          -1.62f * u::rad,
+          1,
+          "Hall" });
+      home.stairs =
+        Stairs { plan_position (0, -2),
+                 plan_position (1, -2),
+                 { { plan_position (-1, -4), plan_position (1, -4) },
+                   2.f * m,
+                   {},
+                   2.9f * m } };
+      auto eye = at_height (plan_position (0, 4), 1.5f * m);
+      auto ray = unit_direction (Vec3 (0, 0, -1));
+      Gardener g (site);
+      g.load (plan (eye), {}, {});
+      MOPPE_CHECK (!g.indoors ());
+      MOPPE_CHECK (g.door_hit (eye, ray) == 0);
+      MOPPE_CHECK (g.enter (0, true));
+      MOPPE_CHECK (!finish (g).blocked);
+      MOPPE_CHECK (g.indoors () && g.cutaway () && g.doors ()[0].open);
+      MOPPE_CHECK (!g.door_hit (eye, ray));
+      MOPPE_CHECK (g.stairs ());
+      for (int i = 0; i < 50 && !g.climbing (); ++i)
+        g.advance (.1f * u::s, {});
+      MOPPE_CHECK (g.climbing ());
+      g.advance (.15f * u::s, {});
+      g.cancel ();
+      MOPPE_CHECK (!g.walk (plan (eye)));
+      for (int i = 0; i < 20; ++i)
+        g.advance (.1f * u::s, {});
+      // A click in flight cannot leave a walker in midair.
+      MOPPE_CHECK (g.climbing () && y_of (g.feet ()) > 1.f * m &&
+                   y_of (g.feet ()) < 1.8f * m);
+      MOPPE_CHECK (!finish (g).blocked && g.upstairs ());
+      MOPPE_CHECK (!g.enter (0, true));
+      MOPPE_CHECK (!g.walk (plan (eye)));
+      MOPPE_CHECK (abs (y_of (g.feet ()) - home.loft->top) < .1f * m);
+      MOPPE_CHECK (g.stairs ());
+      MOPPE_CHECK (!finish (g).blocked && !g.upstairs ());
+      MOPPE_CHECK (g.enter (0, true));
+      MOPPE_CHECK (!finish (g).blocked && !g.indoors ());
+      MOPPE_CHECK (g.enter (0, false));
+      MOPPE_CHECK (!finish (g).blocked && !g.doors ()[0].open);
+      MOPPE_CHECK (g.door_hit (eye, ray) == 0);
     }
 
     MOPPE_TEST (garden_drag_sizes_runs_and_oriented_footprints) {
@@ -966,10 +1068,15 @@ namespace moppe::garden {
         MOPPE_CHECK (dl.vertices ().empty () == (crop == Crop::soil));
         for (const auto& v : dl.vertices ()) {
           MOPPE_CHECK (std::isfinite (v.px + v.py + v.pz + v.nx + v.ny + v.nz));
-          MOPPE_CHECK (v.py > .55f && v.py < 1.90f);
+          // Maize tassels reach about 1.95 m above this raised bed.
+          auto ceiling = crop == Crop::sisters ? 2.58f : 1.90f;
+          MOPPE_CHECK (v.py > .55f && v.py < ceiling);
           MOPPE_CHECK (std::abs (v.px - 1.f) < .84f);
           MOPPE_CHECK (std::abs (v.pz - 4.f) < .71f);
         }
+        if (crop == Crop::sisters)
+          MOPPE_CHECK (std::ranges::any_of (
+            dl.vertices (), [] (auto v) { return v.py > 2.40f; }));
       }
     }
 
@@ -1770,6 +1877,24 @@ start 212 206
       auto from_b = sample_day (s, world, date, {}, .5f * m, &a, {}, &b);
       auto first = sample_day (s, world, date, {}, .5f * m, &a);
       auto second = sample_day (s, world, date, {}, .5f * m, &b);
+      // The page can pause anywhere, including in the nine samples of a
+      // raised bed. Its last batch can extend past the end of the grid.
+      SunSampler small (s, world, date, {}, .5f * m, &a, &b);
+      for (std::size_t i = 0; i < small.size (); i += 7)
+        small.sample (i, i + 7);
+      const auto batched = std::move (small).finish ();
+      MOPPE_CHECK (batched.cells.size () == from_b.cells.size ());
+      MOPPE_CHECK (batched.area.six_hours == from_b.area.six_hours);
+      MOPPE_CHECK (batched.area.gained == from_b.area.gained);
+      MOPPE_CHECK (batched.area.lost == from_b.area.lost);
+      MOPPE_CHECK (!batched.beds.empty ());
+      for (std::size_t i = 0; i < batched.cells.size (); ++i) {
+        MOPPE_CHECK (batched.cells[i].sun == from_b.cells[i].sun);
+        MOPPE_CHECK (batched.cells[i].change == from_b.cells[i].change);
+      }
+      for (int i = 0; i < 9; ++i)
+        MOPPE_CHECK (batched.beds[0].readings[i].sun ==
+                     from_b.beds[0].readings[i].sun);
       MOPPE_CHECK (from_a.comparing && !first.comparing);
       MOPPE_CHECK (from_a.cells.size () == 3200);
       MOPPE_CHECK (from_a.area.lost > square_meters_t {});

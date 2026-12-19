@@ -14,10 +14,9 @@ namespace moppe::garden {
   struct Survey;
   struct Tree;
 
-  enum class Crop { soil, greens, carrots, tomatoes, berries };
-  constexpr Crop crops[] = {
-    Crop::soil, Crop::greens, Crop::carrots, Crop::tomatoes, Crop::berries
-  };
+  enum class Crop { soil, greens, carrots, tomatoes, berries, sisters };
+  constexpr Crop crops[] = { Crop::soil,     Crop::greens,  Crop::carrots,
+                             Crop::tomatoes, Crop::berries, Crop::sisters };
   std::string_view name (Crop);
 
   enum class Covering { none, straw, leaves };

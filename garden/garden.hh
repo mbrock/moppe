@@ -8,7 +8,12 @@
 #include "print.hh"
 #include "scene.hh"
 
+#include <moppe/game/action_wheel.hh>
 #include <moppe/game/atmosphere.hh>
+#include <moppe/game/cursor.hh>
+#include <moppe/game/point_tap.hh>
+#include <moppe/platform/local_file.hh>
+#include <moppe/platform/threads.hh>
 
 #include <future>
 #include <memory>
@@ -43,6 +48,13 @@ namespace moppe::garden {
     }
     void key (Key k, bool down);
     void text_input (const char* utf8);
+    bool draws_cursor () const {
+      return m_view.on_foot () && m_view.hud && !m_menu.visible () &&
+             !m_digger.mounted ();
+    }
+    void cursor_position (std::optional<platform::CursorPosition> tip) {
+      m_cursor = tip;
+    }
     void pointer_move (points_t, points_t, points_t, points_t);
     void pointer_button (Mouse, bool, points_t, points_t);
     void pointer_scroll (points_t, points_t, platform::wheel_travel_t);
@@ -93,9 +105,21 @@ namespace moppe::garden {
     void select_up ();
     std::optional<plan_position_t> pointer_ground () const;
     void click ();
+    struct Choice;
     void menu ();
+    bool actor_hit () const;
+    void pack ();
+    void back ();
+    void draw_cursor (render::Renderer&);
+    enum class Page { ground, grow, build, plant, pack, doors };
+    void offer (Page page);
+    void show (game::Sheet sheet);
+    void choose ();
+    void point_wheel (bool tap);
     void water (seconds_t dt);
     std::optional<Chore> fixture () const;
+    std::optional<Choice> house_action () const;
+    std::string house_label (Choice) const;
     bool digger_hit () const;
     std::optional<plan_position_t> pick () const;
     std::optional<Proposal> bed_here () const;
@@ -129,18 +153,35 @@ namespace moppe::garden {
     degrees_t m_initial {};
     std::set<Key> m_held;
     bool m_changed = false, m_reset = true, m_export = false;
+    proportion_t m_inside {};
     bool m_down = false, m_secondary = false, m_dragged = false;
     std::optional<seconds_t> m_trigger;
+    game::PointTap m_walk_tap;
+    std::optional<platform::CursorPosition> m_cursor;
+    render::CurveList m_curves;
+    game::ActionWheel m_wheel;
+    struct Choice {
+      Action action;
+      int arg;
+    };
+    std::vector<Choice> m_choices;
+    game::Sheet m_parent;
+    std::vector<Choice> m_parent_choices;
     std::optional<Button> m_button;
     // A drag never mutates the committed design. Its origin stays fixed
     // through invalid positions and Escape can discard it at any time.
     std::optional<plan_position_t> m_anchor;
     fs::path m_snapshot;
-    std::future<fs::path> m_picture_picker;
+    platform::FileChoice m_picture_picker, m_layout_picker;
     seconds_t m_due {};
     std::optional<SunMap> m_map;
+#if MOPPE_THREADLESS
+    std::optional<SunSampler> m_study;
+    std::size_t m_next_reading = 0;
+#else
     std::stop_source m_cancel;
     std::future<SunMap> m_job;
+#endif
     std::future<PrintFiles> m_print;
   };
 }

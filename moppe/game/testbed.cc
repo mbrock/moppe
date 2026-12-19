@@ -165,9 +165,8 @@ namespace {
 int main (int argc, char** argv) {
   (void)argc;
   (void)argv;
-  Testbed game;
   platform::Config config;
   config.title = "Moppe Renderer Testbed";
   config.activate = !moppe::environment ("MOPPE_FRAMES");
-  return platform::run (game, config);
+  return platform::run (std::make_unique<Testbed> (), config);
 }

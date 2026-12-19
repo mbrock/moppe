@@ -13,6 +13,7 @@ namespace moppe::garden {
     if (crop == Crop::soil || month < 4 || month > 10)
       return Stage::resting;
     switch (crop) {
+    case Crop::sisters:
     case Crop::tomatoes:
       if (month == 4 || month == 10)
         return Stage::resting;
@@ -94,6 +95,65 @@ namespace moppe::garden {
       for (int k = 0; k < 5; ++k) {
         const auto tip = centre + radial (k * tau / 5.f) * r;
         blade (dl, centre, tip + up * (r * .34f), r * .42f, r * .23f, colour);
+      }
+    }
+
+    // A mound of maize, beans climbing the stalk, and trailing squash.
+    // Reuse the same leaf, stem and fruit primitives as single-crop beds.
+    void sisters (DrawList& dl, float phase, Stage stage) {
+      const bool ripe = stage == Stage::ripe;
+      const float size = stage == Stage::seedling ? .22f : ripe ? 1.f : .78f;
+      constexpr DisplayColor corn (.35f, .56f, .12f);
+      constexpr DisplayColor bean (.12f, .37f, .14f);
+      constexpr DisplayColor gold (.98f, .72f, .16f);
+      const auto top = up * (1.79f * size);
+      dl.begin (Prim::Triangles);
+      stick (dl, {}, top, .017f * size, corn);
+      Vec3 last {};
+      for (int i = 0; i < 22; ++i) {
+        const float a = phase + i * .78f;
+        const auto side = radial (a);
+        const auto base = top * ((i + 1) / 26.f);
+        if (i % 2 == 0) {
+          const auto tip = base + (side * .39f + up * .082f) * size;
+          blade (dl, base, tip, .047f * size, .148f * size, corn);
+        }
+        const auto vine = base * .84f + side * (.038f * size);
+        stick (dl, last, vine, .005f * size, bean);
+        last = vine;
+        if (i % 3 == 0)
+          blade (dl,
+                 vine,
+                 vine + side * (.195f * size),
+                 .071f * size,
+                 .05f * size,
+                 bean);
+      }
+      for (int i = 0; i < 7; ++i) {
+        const auto side = radial (phase + .89f * i);
+        const auto node = (side * .178f + up * .172f) * size;
+        stick (dl, {}, node, .01f * size, bean);
+        blade (dl,
+               node,
+               node + (side * .244f - up * .041f) * size,
+               .131f * size,
+               .048f * size,
+               DisplayColor (.25f, .46f, .14f));
+        if (ripe)
+          stick (dl, top, top + (up + side) * .104f, .005f, gold);
+        if (stage == Stage::flowering && i % 3 == 0)
+          flower (dl, node + up * .067f, .051f, gold);
+      }
+      dl.end ();
+      if (ripe) {
+        fruit (dl,
+               top * .64f + radial (phase) * .043f,
+               Vec3 (.079f, .247f, .079f),
+               gold);
+        fruit (dl,
+               up * .082f + radial (phase) * .205f,
+               Vec3 (.21f, .168f, .21f),
+               DisplayColor (.91f, .39f, .075f));
       }
     }
 
@@ -264,9 +324,10 @@ namespace moppe::garden {
   draw_crops (DrawList& dl, const Survey& s, const Proposal& p, Stage stage) {
     if (p.kind != Kind::bed || p.crop == Crop::soil || stage == Stage::resting)
       return;
-    const auto step = (p.crop == Crop::tomatoes  ? .57f
-                       : p.crop == Crop::carrots ? .155f
-                                                 : .322f) *
+    const auto step = (p.crop == Crop::sisters    ? .78f
+                       : p.crop == Crop::tomatoes ? .57f
+                       : p.crop == Crop::carrots  ? .155f
+                                                  : .322f) *
                       m;
     // A very large planting remains one editable object. Limit the
     // number of stems submitted in a single preview.
@@ -287,7 +348,9 @@ namespace moppe::garden {
         const auto width = std::min (p.width / cols, p.depth / count);
         const auto size = std::min (1.f, scalar_value (width / step));
         dl.scale (size, .92f + .11f * std::cos (phase), size);
-        if (p.crop == Crop::tomatoes)
+        if (p.crop == Crop::sisters)
+          sisters (dl, phase, stage);
+        else if (p.crop == Crop::tomatoes)
           tomatoes (dl, phase, stage);
         else {
           if (stage == Stage::seedling)

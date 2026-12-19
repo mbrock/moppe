@@ -9,7 +9,6 @@ namespace moppe::garden {
     namespace doors = game::yard;
     using Act = hose::Action;
     using u::m;
-    constexpr auto full = 1.f * proportion[one];
 
     Station fixture (hose::Control c, const game::WaterService& service) {
       switch (c.action) {
@@ -81,7 +80,7 @@ namespace moppe::garden {
 
   bool Gardener::door_moving () const {
     const auto& d = m_yard.doors[doors::store];
-    return d.open ? d.travel < full : d.travel > proportion_t {};
+    return d.moving ();
   }
 
   bool Gardener::accessible () const {
@@ -107,7 +106,7 @@ namespace moppe::garden {
   Chores Gardener::tasks () const {
     Chores result;
     const auto& k = m_site.yard;
-    if (!m_supply.installed () || m_water.gesture)
+    if (!m_supply.installed () || m_water.gesture || climbing ())
       return result;
     if (m_supply.service.street_main && !door_moving ()) {
       const auto door = doors::threshold (k, doors::store);
@@ -209,11 +208,7 @@ namespace moppe::garden {
     if (!m_supply.installed ())
       return;
     dt = std::clamp (dt, seconds_t {}, .16f * u::s);
-    if (door_moving ()) {
-      auto& d = m_yard.doors[doors::store];
-      const auto change = scalar_value (dt / (.82f * u::s)) * full;
-      d.travel = d.open ? std::min (full, d.travel + change)
-                        : std::max (proportion_t {}, d.travel - change);
+    if (m_yard.doors[doors::store].advance (dt)) {
       doors::obstacles (m_obstacles, 2, k, m_yard, {});
       doors::obstacles (m_spray_obstacles, 2, k, m_yard, {});
     }

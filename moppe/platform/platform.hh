@@ -163,7 +163,8 @@ namespace moppe {
       virtual bool draws_cursor () const {
         return false;
       }
-      enum class TouchMode { direct, adventure, chart, dialog };
+      // Editors drag with primary, hold for secondary, pinch to zoom.
+      enum class TouchMode { direct, adventure, chart, dialog, editor };
       virtual TouchMode touch_mode () const {
         return TouchMode::direct;
       }
@@ -197,10 +198,16 @@ namespace moppe {
       }
     };
 
-    // Runs the platform main loop; returns the process exit code. A
-    // browser's loop is the page's: there run returns once the game is set
-    // up, and the game lives on after main.
+    // The browser's animation loop outlives main. It owns the game until
+    // the last frame and closes the audio stream before destroying it.
+#ifdef __EMSCRIPTEN__
+    int run (std::unique_ptr<Game> game, const Config& config);
+#else
     int run (Game& game, const Config& config);
+    inline int run (std::unique_ptr<Game> game, const Config& config) {
+      return run (*game, config);
+    }
+#endif
 
     // Ask the run loop to quit (no-op on iOS, where apps don't exit).
     void request_quit ();

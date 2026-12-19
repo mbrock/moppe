@@ -233,8 +233,15 @@ namespace moppe::garden::panel {
       if (menu.projects && !menu.printing && !layouts.unsaved ())
         p.button (
           x + 193, y + 25, 134, "All gardens", A::projects, false, 0, 39);
+#ifdef __EMSCRIPTEN__
+      p.label (x + 28, y + 83, "Changes stay in this browser.", 16, sage);
+      p.button (x + 567, y + 69, 150, "Download layout", A::layout_download);
+#else
       p.label (
-        x + 28, y + 78, "Keep the camera and date when you switch.", 16, sage);
+        x + 28, y + 83, "Keep the camera and date when you switch.", 16, sage);
+#endif
+      if (!layouts.unsaved ())
+        p.button (x + 726, y + 69, 162, "Import layout", A::layout_import);
       p.button (x + 337,
                 y + 25,
                 154,

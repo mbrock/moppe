@@ -14,6 +14,22 @@
 #include <stdexcept>
 
 namespace moppe::garden {
+  game::SiteFrame Doorway::hinge (int i) const {
+    const auto a = at_height (sill.a, floor), b = at_height (sill.b, floor);
+    return i == 0 ? game::SiteFrame { a, direction_of (b - a) }
+                  : game::SiteFrame { b, direction_of (a - b) };
+  }
+
+  game::SiteFrame Doorway::threshold () const {
+    auto f = hinge ();
+    return { moved (f.at, along (f.forward, width () * count / 2)),
+             f.across () };
+  }
+
+  std::string Doorway::model (int i) const {
+    return "door-" + std::to_string (i);
+  }
+
   spatial::Footprint Fitting::footprint () const {
     auto d = axis.b - axis.a;
     return { { axis.a + d / 2, direction_of (d) }, length (d), depth };

@@ -96,15 +96,9 @@ int main (int argc, char** argv) {
     game::make_moppe_game (options, game::make_launch_recipe (options));
 
   try {
-    const int status = platform::run (*game, options.config);
-#ifdef __EMSCRIPTEN__
-    // A browser's run returns once the page has taken up the loop, and the
-    // game plays on after main.
-    (void)game.release ();
-#endif
+    const int status = platform::run (std::move (game), options.config);
 #ifdef MOPPE_SPARKLE
-    // Finish normal game persistence and teardown before Sparkle relaunches.
-    game.reset ();
+    // The game has already saved and closed when the native loop returns.
     game_updates_finish ();
 #endif
     return status;

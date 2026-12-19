@@ -1,0 +1,105 @@
+# Dārzs in the browser
+
+Run `make garden-web-serve` with the [browser toolchain](web.md) and open
+<http://localhost:8080/>. Choose **Try an example** to explore the cottage,
+or draw a property. A reload opens the same local library. For a build
+without a server use `make garden-web`. The output is
+`build-web/moppe-garden.html` together with its JS, WASM and data files.
+No land bake is needed. A WebGPU browser needs HTTPS or localhost.
+
+## Walk, plan and share
+
+In **Garden**, click to walk, double-click to run and drag to turn. Click
+the gardener or press `I` to open the pack. Right-click a patch of ground
+to grow, build, measure or check sunlight. Click a bed for sowing and
+mulch, a tap or rack for water, or a working door to pass through.
+Right-click or Escape backs out. On a touchscreen, tap, double-tap, hold
+for the action wheel and pinch for zoom. A wide viewport helps with the
+plan controls.
+
+Under **Layouts**, download a layout and import it in another browser
+with the same property. Import makes a separate copy. A layout carries
+the property ID and proposals. It depends on the site's terrain,
+buildings and other fixed features. The two PDF sheets and the CSV
+export are also browser downloads.
+
+Individual links open one managed plot with its own examples. The
+library and each link have distinct IndexedDB stores on this origin.
+An edit saves in that browser. Sending someone the same link gives
+them the original garden and their own edits. Keep the plot ID and
+route stable when improving the survey. A new hostname, route, device
+or profile starts with fresh storage. Download valued designs before
+clearing browser data or switching devices.
+
+## Stage a static site
+
+```sh
+make garden-web
+tools/package-garden-web /tmp/darzs-public
+```
+
+The destination must be new. This produces the planner and the fictional
+example at the root. Serve that folder as a site at the origin root.
+The packer includes only the planner's build products. A build tree can
+also contain developer tools and the game.
+
+To add a garden, keep an inventory *outside the checkout* beside the
+[managed project](garden-surveys.md). For example this short inventory
+describes a project with an unmeasured plot and one layout. Substitute
+the SHA-256 digests of the approved files.
+
+```json
+{
+  "demo-path": {
+    "directory": "Cottage",
+    "files": {
+      "site/plot.txt": "<digest>",
+      "design.garden": "<digest>"
+    }
+  }
+}
+```
+
+Use one entry for each desired path. Include the active survey's
+`site/surveys/<revision>/survey.txt`, its referenced data, credits,
+runtime meshes, textures, and any desired `Examples/*.garden`. Include
+the fixed-feature file if the plot has one. Only listed files are
+packed and a changed digest stops the build. Check the contents of
+the files too. A survey can include exact locations and a house model.
+
+```sh
+tools/package-garden-web --config /path/to/inventory.json /tmp/darzs-site
+MOPPE_WEB_HOST=127.0.0.1 MOPPE_WEB_HOME=index.html \
+  MOPPE_WEB_DIR=/tmp/darzs-site bun run tools/serve-web.ts
+```
+
+Use `--compact` with NumPy for better compression of large height,
+colour and vertex arrays. Each file is split into individually compressed
+parts. The browser reverses the filter, validates the byte count and hash,
+and mounts the original files for the C++ reader.
+
+Deploy the staged folder as static assets. Serve directory indexes and
+return 404 for absent paths. Avoid a catch-all SPA fallback. Keep
+`index.html` and `garden.json` revalidating. The application version
+directory and survey parts have content hashes. Preserve the compressed
+parts as opaque bytes and serve WASM as `application/wasm`. On Cloudflare
+Workers Static Assets use `auto-trailing-slash` and `not_found_handling =
+"none"`. Set `Referrer-Policy: no-referrer` and `X-Robots-Tag: noindex`.
+A path is unlisted. Anyone with the full URL can retrieve its contents.
+
+## How it fits together
+
+[Studio](../garden/studio.cc) runs on the same SDL host, WebGPU device,
+shaders, renderer, sound engine and game loop as Moppe. The browser owns
+the frame loop and the host keeps the game alive until it ends.
+[The page](../garden/web/shell.html) handles loading, storage errors
+and downloads. It has no garden model, picker or drawing implementation.
+The standard game URL options are disabled on these pages.
+
+[Storage](../garden/web/storage.js) compares the in-memory file tree
+with the last completed transaction. Survey binaries remain immutable.
+An edit, including the last layout pointer, commits in one transaction
+with a revision check. If another tab has saved, the older tab warns
+and can still download its layout. The [solar sampler](../garden/sun.cc)
+evaluates the same cells and time intervals in small batches between
+frames on web. A requested print waits for its study.

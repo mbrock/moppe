@@ -23,6 +23,10 @@
   renderer, on Metal 4 or Vulkan; on Linux, run cmake inside `nix develop`.
 - Metal shader costs on the M5: [capture, Xcode replay/export, and CLI
   analysis](docs/metal-shader-profiling.md) with `tools/metal-profile`.
+- [Dārzs in the browser](docs/garden-web.md) uses the game's SDL/WebGPU
+  host. `make garden-web-serve` serves the planner on localhost. Build
+  only with `make garden-web`. Keep real survey data, link inventories
+  and packaged sites outside the checkout.
 - [Dārzs](docs/garden.md), the desktop garden planner, builds separately
   with `cmake --build build --target moppe-garden`. Run
   `./build/moppe-garden` for the library. `tools/garden-smoke` checks both

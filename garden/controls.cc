@@ -1,4 +1,5 @@
 #include "garden.hh"
+#include <moppe/platform/input.hh>
 #include <moppe/utf8.hh>
 
 #include <algorithm>
@@ -13,6 +14,25 @@ namespace moppe::garden {
     }
     if (!down) {
       m_held.erase (k);
+      return;
+    }
+    if (m_wheel.open () &&
+        (k == Key::W || k == Key::A || k == Key::S || k == Key::D))
+      cancel ();
+    if (m_wheel.open ()) {
+      using Arrow = game::ActionWheel::Arrow;
+      if (k == Key::Escape)
+        back ();
+      else if (k == Key::I)
+        cancel ();
+      else if (k == Key::Space || k == Key::Enter)
+        choose ();
+      else if (k == Key::R)
+        m_wheel.advance (1);
+      else if (k == Key::Left || k == Key::Right)
+        m_wheel.arrow (k == Key::Left ? Arrow::left : Arrow::right);
+      else if (k == Key::Up || k == Key::Down)
+        m_wheel.arrow (k == Key::Up ? Arrow::up : Arrow::down);
       return;
     }
     if (m_inspect.tracing)
@@ -64,6 +84,8 @@ namespace moppe::garden {
       if (m_view.on_foot ()) {
         if (m_digger.approaching ())
           cancel ();
+        else if (auto h = house_action ())
+          act (h->action, h->arg);
         else if (auto t = m_person.nearby ())
           act (A::use_fixture, t->id ());
         else if (m_digger.available (m_view, m_inspect, m_person) &&
@@ -170,7 +192,10 @@ namespace moppe::garden {
       act (A::measure);
       break;
     case Key::I:
-      act (A::help);
+      if (m_view.on_foot () && !m_held.contains (Key::Shift))
+        pack ();
+      else
+        act (A::help);
       break;
     case Key::R:
       if (m_inspect.selection)
@@ -264,8 +289,9 @@ namespace moppe::garden {
   }
 
   std::optional<Chore> Garden::fixture () const {
-    if (!m_person.supply ().installed () || m_view.mode == Mode::scan ||
-        m_view.mode == Mode::district || (!m_view.on_foot () && !m_view.water))
+    if (!m_person.supply ().installed () || m_person.indoors () ||
+        m_view.mode == Mode::scan || m_view.mode == Mode::district ||
+        (!m_view.on_foot () && !m_view.water))
       return {};
     const auto frame = camera ();
     float best = 1.f;
@@ -278,7 +304,7 @@ namespace moppe::garden {
       if (!q)
         continue;
       const auto dist = (target.at - frame.eye).magnitude ();
-      if (m_view.on_foot () && dist > 17.f * u::m)
+      if (dist < .01f * u::m || (m_view.on_foot () && dist > 32.f * u::m))
         continue;
       const auto radius = std::clamp (points_value (frame.focal) *
                                         scalar_value (target.radius / dist),
@@ -288,6 +314,16 @@ namespace moppe::garden {
                                      points_value (m_y) - q->z ()) /
                          radius;
       if (score < best) {
+        // A fitting on the opposite wall can project onto this facade.
+        // Leave the fixture's own housing and handle hittable.
+        if (m_view.on_foot () && m_site.interior.floor) {
+          const auto hit = m_world.pick (frame.eye,
+                                         direction_of (target.at - frame.eye),
+                                         camera_visibility ());
+          if ((hit.kind == Block::structure || hit.kind == Block::building) &&
+              hit.distance + target.radius + .12f * u::m < dist)
+            continue;
+        }
         best = score;
         answer = task;
       }
@@ -341,11 +377,20 @@ namespace moppe::garden {
       return arrange_at (clear ? pick () : std::nullopt);
     if (!clear)
       return;
-    if (!m_inspect.placing && !m_inspect.measuring)
+    if (!m_inspect.placing && !m_inspect.measuring) {
+      if (actor_hit ()) {
+        m_inspect.fixture = "Garden pack";
+        return;
+      }
+      if (auto h = house_action ()) {
+        m_inspect.fixture = house_label (*h);
+        return;
+      }
       if (auto t = fixture ()) {
         m_inspect.fixture = std::string (t->label (m_person.supply ().service));
         return;
       }
+    }
     if (digger_hit ())
       m_inspect.fixture = "Click to ride the digger";
     m_inspect.at = pick ();
@@ -370,6 +415,20 @@ namespace moppe::garden {
   std::optional<plan_position_t> Garden::pick () const {
     const auto f = camera ();
     const auto ray = f.ray (m_x, m_y);
+    if (m_view.on_foot () && m_person.cutaway () && !m_inspect.measuring) {
+      const auto& home = m_site.interior;
+      const auto& floor = m_person.upstairs () ? home.loft : home.floor;
+      const auto dy = direction_value (ray)[1];
+      if (floor && dy < -.001f) {
+        const auto d = (floor->top - y_of (f.eye)) / dy;
+        const auto p = plan (moved (f.eye, along (ray, d)));
+        if (d > meters_t {} && floor->area.contains (p))
+          return p;
+      }
+      if (m_person.upstairs ())
+        return {};
+      return pointer_ground ();
+    }
     auto ground = m_site.pick (f.eye, ray);
     if (m_inspect.measuring || (m_inspect.placing && !m_view.on_foot ()) ||
         m_view.layer == Layer::aerial || m_view.layer == Layer::drone)
@@ -482,6 +541,15 @@ namespace moppe::garden {
       return;
     if (!m_view.hud)
       m_view.hud = true;
+    if (m_view.on_foot ()) {
+      if (actor_hit ())
+        return pack ();
+      m_held.clear ();
+      m_inspect.at = pick ();
+      m_inspect.menu = Vec2 (points_value (m_x), points_value (m_y));
+      m_inspect.pinned = true;
+      return offer (Page::ground);
+    }
     if (fixture ()) {
       m_view.water = true;
       return;
@@ -502,6 +570,13 @@ namespace moppe::garden {
       cancel ();
       return;
     }
+    const game::PointTap tap { m_view.elapsed, m_x, m_y };
+    if (m_view.on_foot () && !m_inspect.placing && !m_inspect.ruling () &&
+        m_walk_tap.repeated (tap, platform::touch_controls ()) &&
+        m_person.hurry ()) {
+      m_walk_tap.time = tap.time;
+      return;
+    }
     if (m_inspect.studying) {
       if (!m_view.on_foot ()) {
         if (auto q = pick ()) {
@@ -514,7 +589,13 @@ namespace moppe::garden {
     }
     if (!m_inspect.placing && !m_inspect.measuring &&
         (m_view.on_foot () || m_view.water)) {
+      if (actor_hit ())
+        return pack ();
+      if (auto h = house_action ())
+        return act (h->action, h->arg);
       if (const auto target = fixture ()) {
+        if (m_view.on_foot ())
+          return menu ();
         act (Action::use_fixture, target->id ());
         return;
       }
@@ -546,6 +627,8 @@ namespace moppe::garden {
     m_inspect.pinned = true;
     if (m_view.routes () || m_view.water)
       return;
+    if (m_view.on_foot () && bed_here () && !m_view.editing_site)
+      return menu ();
     m_inspect.selected =
       m_view.visibility.proposed ? m_plan.find (here) : std::nullopt;
     if (m_view.on_foot () && m_inspect.selected &&
@@ -553,13 +636,25 @@ namespace moppe::garden {
       m_inspect.selected.reset ();
     if (m_inspect.selected)
       m_inspect.at = m_plan.items[*m_inspect.selected].at;
-    else if (m_view.on_foot ())
+    else if (m_view.on_foot ()) {
       act (Action::walk_to);
+      if (m_person.goal ())
+        m_walk_tap = tap;
+    }
   }
 
   void Garden::pointer_button (Mouse b, bool down, points_t x, points_t y) {
     m_x = x;
     m_y = y;
+    if (m_wheel.open ()) {
+      if (down) {
+        if (b == Mouse::Primary)
+          point_wheel (true);
+        else
+          back ();
+      }
+      return;
+    }
     if (m_digger.mounted ()) {
       if (down) {
         if (auto hit = m_view.hud ? m_panel.button (m_x, m_y) : std::nullopt) {
@@ -686,6 +781,8 @@ namespace moppe::garden {
     }
     m_x = x;
     m_y = y;
+    if (m_wheel.open ())
+      return point_wheel (false);
     if (m_digger.mounted ()) {
       if (!m_view.hud || !m_panel.button (m_x, m_y))
         m_digger.pointer (camera (), m_x, m_y);
@@ -762,6 +859,8 @@ namespace moppe::garden {
     m_y = y;
     if (m_menu.visible ())
       return;
+    if (m_wheel.open ())
+      return m_wheel.advance (d > platform::wheel_travel_t {} ? 1 : -1);
     if (m_digger.mounted ())
       return m_digger.scroll (d);
     const auto factor =

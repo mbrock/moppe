@@ -3,7 +3,8 @@
 import { serve } from "bun"
 import { extname, join, normalize } from "node:path"
 
-const root = normalize(join(import.meta.dir, "..", "build-web"))
+const root = normalize(process.env.MOPPE_WEB_DIR || join(import.meta.dir, "..", "build-web"))
+const home = process.env.MOPPE_WEB_HOME || "moppe.html"
 const port = Number(process.env.MOPPE_WEB_PORT ?? 8080)
 
 const contentTypes: Record<string, string> = {
@@ -17,12 +18,13 @@ const contentTypes: Record<string, string> = {
 }
 
 serve({
+  hostname: process.env.MOPPE_WEB_HOST,
   port,
   async fetch(request) {
     const url = new URL(request.url)
     const requested =
       url.pathname === "/"
-        ? "/moppe.html"
+        ? "/" + home
         : url.pathname.endsWith("/")
           ? url.pathname + "index.html"
           : url.pathname

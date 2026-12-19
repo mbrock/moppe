@@ -43,19 +43,19 @@
     },
     "Game logic": {
       "share": 98.5,
-      "files": 233,
-      "typed": 8570,
+      "files": 236,
+      "typed": 8589,
       "raw_float": 52,
       "raw_vector": 77,
-      "escapes": 3854
+      "escapes": 3855
     },
     "Garden planner": {
-      "share": 63.1,
-      "files": 116,
-      "typed": 860,
-      "raw_float": 443,
-      "raw_vector": 60,
-      "escapes": 488
+      "share": 63.9,
+      "files": 119,
+      "typed": 900,
+      "raw_float": 448,
+      "raw_vector": 61,
+      "escapes": 511
     },
     "HUD & map": {
       "share": 92.8,
@@ -75,7 +75,7 @@
     },
     "Other game code": {
       "share": 100.0,
-      "files": 13,
+      "files": 14,
       "typed": 4,
       "raw_float": 0,
       "raw_vector": 0,
@@ -103,7 +103,7 @@
       "typed": 4647,
       "raw_float": 256,
       "raw_vector": 119,
-      "escapes": 2307
+      "escapes": 2306
     },
     "Rivers, water & sediment": {
       "share": 99.0,

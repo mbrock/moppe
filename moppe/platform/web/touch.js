@@ -53,7 +53,7 @@
 
   // Game::TouchMode and PointerButton in platform.hh. Wait for lift to
   // click: starting a camera gesture must never replace a destination.
-  const direct = 0, adventure = 1, dialog = 3;
+  const direct = 0, adventure = 1, dialog = 3, editor = 4;
   const primary = 0, orbit = 1, pan = 2;
   let mode = direct;
   const gestures = (controls) => {
@@ -82,6 +82,7 @@
     const listen = (type, handle) => {
       addEventListener(type, (event) => {
         if (mode === direct || event.target.closest('.key, .how')) return;
+        if (mode === editor && event.target !== Module['canvas']) return;
         event.preventDefault();
         // The first touch on a hybrid can still target SDL's canvas.
         event.stopPropagation();
@@ -93,6 +94,10 @@
       if (touches.length > 2) return;
       last = point(touches);
       moved = !!last.span;
+      if (mode === editor) {
+        if (!last.span) timer = setTimeout(() => press(orbit), 460);
+        return;
+      }
       if (mode !== adventure) return;
       if (last.span) press(pan);
       else timer = setTimeout(() => press(primary), holdMs);
@@ -101,7 +106,7 @@
       if (!last) return;
       const next = point(touches);
       const dx = next.x - last.x, dy = next.y - last.y;
-      if (!moved && Math.hypot(dx, dy) < slop) return;
+      if (!moved && Math.hypot(dx, dy) < (mode === editor ? 5 : slop)) return;
       clearTimeout(timer);
       moved = true;
       if (mode === dialog) {
@@ -115,6 +120,8 @@
       if (last.span && next.span !== last.span)
         send('scroll', next.x, next.y,
              Math.log(next.span / last.span) / zoomPerTick);
+      if (held === undefined && mode === editor && !last.span)
+        press(primary);
       if (held === undefined && !last.span)
         press(orbit);
       const gain = held === orbit && mode === adventure ? turnGain : 1;
@@ -133,7 +140,8 @@
       if (mode === next) return;
       release();
       mode = next;
-      controls.dataset.mode = ['direct', 'adventure', 'chart', 'dialog'][mode];
+      controls.dataset.mode =
+        ['direct', 'adventure', 'chart', 'dialog', 'editor'][mode];
       controls.classList.remove('more');
     };
   };

@@ -7,6 +7,9 @@ its WebGPU device (`moppe/nhal/webgpu/`, docs/nhal.md), with `world.lisp`
 lowered to WGSL by luv-shaderc. Nothing in the game or its shaders is
 written again for the web.
 
+The [Dārzs browser planner](garden-web.md) shares this host and WebGPU
+renderer. `make garden-web-serve` runs it with a local garden library.
+
 Play the current `master` build at <https://mbrock.github.io/moppe/play/>.
 The [home page](https://mbrock.github.io/moppe/) offers a **Cinematic
 lighting** switch beside Play. It selects the [cinematic preset](nhal.md#cinematic-lighting)

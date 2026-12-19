@@ -6,6 +6,9 @@
 #include "scene.hh"
 #include "soil.hh"
 
+#include <moppe/game/hud.hh>
+#include <moppe/platform/input.hh>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -180,8 +183,24 @@ namespace moppe::garden {
 
   }
 
+  Panel::Panel () = default;
+  Panel::~Panel () = default;
+
+  void Panel::wheel (Renderer& r, const Frame& f, const game::ActionWheel& w) {
+    paper (1, {}, {});
+    m_hud->draw_action_wheel (m_ink, m_text, f.width, f.height, w);
+    r.draw_hud_dial (w.layout (f.width, f.height));
+    // The renderer batches Slug text until the next overlay pass.
+    r.draw_hud_text (m_text);
+    r.draw_hud (m_ink);
+  }
+
   void Panel::load (Renderer& r) {
-    m_font = Font::load (r, "fonts/Geomini-Regular.ttf");
+    m_hud = std::make_unique<game::Hud> ();
+    m_hud->load_graphics (r);
+    m_font = m_hud->font ();
+    if (!m_font)
+      throw std::runtime_error ("Unable to load the garden typeface");
     m_bold = Font::load (r, "fonts/Geomini-SemiBold.ttf");
   }
 
@@ -858,8 +877,10 @@ namespace moppe::garden {
       note ("Shift + drag up or down to change viewing height");
     else if (walking && !inspect.pinned && !inspect.moving_to &&
              view.elapsed < 11.f * u::s)
-      note ("Click to walk     /     Right-click to plant     /     Drag to "
-            "look around");
+      note (platform::touch_controls ()
+              ? "Tap to walk    /    Double-tap to run    /    Hold for actions"
+              : "Click to walk    /    Double-click to run    /    Right-click "
+                "for actions    /    I for pack");
     else if (photo)
       note ("Historical image   /   Shadows are baked into the photograph");
 
@@ -924,7 +945,7 @@ namespace moppe::garden {
           p.button (
             left, up, 118, name (crops[i]), A::sow, current == crops[i], i, 41);
         }
-        p.button (x + 12,
+        p.button (x + 135,
                   y + 239,
                   118,
                   covered ? "No crop" : "Bare soil",
@@ -933,7 +954,7 @@ namespace moppe::garden {
                   0,
                   41);
         if (selected)
-          p.button (x + 135, y + 239, 118, "Edit bed", A::edit, false, 0, 41);
+          p.button (x + 135, y + 331, 118, "Edit bed", A::edit, false, 0, 32);
         p.button (x + 12,
                   y + 287,
                   241,
@@ -944,8 +965,9 @@ namespace moppe::garden {
                   38);
         p.label (x + 17,
                  y + 352,
-                 walking ? "Walk over to tend this bed"
-                         : "Crop and cover are separate",
+                 selected  ? "Crop + cover"
+                 : walking ? "Walk over to tend this bed"
+                           : "Crop and cover are separate",
                  14,
                  sage);
       } else if (s.parcel.contains (at)) {
@@ -1024,7 +1046,8 @@ namespace moppe::garden {
       row ("Shift C", "Switch seasonal or full-grown crops");
       row ("M   B   R", "Ground profile, add bed, turn item or camera");
       row ("Q   Y   Backspace", "Undo, redo, remove selection");
-      row ("Tab   F5   I", "Hide panel, save picture, help");
+      row ("Tab   F5   I",
+           "Hide panel, save picture, pack on foot (Shift+I for help)");
       p.label (x + 23,
                y + 506 + extra,
                "Shift L   Layouts     Shift J   Swap     Shift H   Sun change",

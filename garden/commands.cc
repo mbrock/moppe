@@ -60,7 +60,12 @@ namespace moppe::garden {
     finish_edit (false);
     m_digger.cancel_approach ();
     m_trigger.reset ();
+    m_walk_tap = {};
+    m_wheel.close ();
+    m_parent.reset ();
+    m_parent_choices.clear ();
     m_person.cancel ();
+    m_layout_picker = {};
     if (m_inspect.tracing)
       m_picture_picker = {};
     if (m_inspect.selection || m_inspect.tracing)
@@ -111,12 +116,39 @@ namespace moppe::garden {
         else if (m_inspect.measurement ())
           menu.notice = "PDFs include the pinned ground profile.";
         return;
+      case A::layout_download: {
+        const auto exports = m_site.directory.parent_path () / "exports";
+        const auto file = exports / (m_layouts.title () + ".garden");
+        m_plan.save (m_site, file);
+        menu.notice = "Open this file on another device with the same garden.";
+        return;
+      }
+      case A::layout_import: {
+        if (menu.page != Page::list || m_layouts.unsaved ())
+          return;
+        if (!m_layout_picker.valid ()) {
+          m_layout_picker =
+            platform::choose_file ("Garden layouts", "garden", 8 * 1024 * 1024);
+          return;
+        }
+        if (m_layout_picker.wait_for (std::chrono::seconds (0)) !=
+            std::future_status::ready)
+          return;
+        auto file = m_layout_picker.get ();
+        if (!file)
+          return;
+        // The example path validates the site and creates a uniquely named
+        // copy. Never edit the selected file or overwrite an existing plan.
+        m_plan = m_layouts.open (
+          m_site, { file->path, file->name.stem ().string (), true, {} });
+        break;
+      }
       case A::layout_print:
         if (!m_print.valid ()) {
           menu.notice.clear ();
           menu.printing = true;
           m_print = std::async (
-            std::launch::async,
+            MOPPE_THREADLESS ? std::launch::deferred : std::launch::async,
             [&s = m_site,
              &world = m_world,
              layout = m_plan,
@@ -139,6 +171,7 @@ namespace moppe::garden {
         return;
       }
       case A::layout_close:
+        m_layout_picker = {};
         if (menu.typing ()) {
           platform::set_text_input (false);
           menu.page = Page::list;
@@ -313,6 +346,8 @@ namespace moppe::garden {
     case A::save_group:
     case A::layout_open:
     case A::layout_copy:
+    case A::layout_import:
+    case A::layout_download:
     case A::layout_print:
     case A::layout_blank:
     case A::layout_create:
@@ -413,6 +448,25 @@ namespace moppe::garden {
         if (!m_digger.approach (m_person))
           say ("Leave room to climb onto the digger");
       }
+      return;
+    case A::visit_bed:
+      cancel ();
+      if (!m_person.approach (m_plan.items.at (arg)))
+        say ("No clear path to the bed");
+      return;
+    case A::stairs:
+      cancel ();
+      if (!m_person.stairs ())
+        say (m_person.water ().carrying ()
+               ? "Set down the hose first"
+               : "Choose a clear path to the stairs");
+      return;
+    case A::enter:
+    case A::toggle_door:
+      cancel ();
+      if (!m_person.enter (arg, action == A::enter))
+        say (m_person.water ().carrying () ? "Set down the hose first"
+                                           : "Leave some room for the door");
       return;
     case A::use_fixture:
       if (m_person.water ().gesture)

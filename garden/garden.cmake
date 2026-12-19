@@ -1,4 +1,4 @@
-# Offline garden planner. Private survey data stays outside Git.
+# Walkable garden planner. Private survey data stays outside Git.
 add_library(garden-core STATIC EXCLUDE_FROM_ALL
   garden/survey.cc
   garden/survey_source.cc
@@ -36,6 +36,7 @@ add_library(garden-core STATIC EXCLUDE_FROM_ALL
   garden/soil.cc
   garden/digger.cc
   garden/person.cc
+  garden/house.cc
   garden/plumbing.cc
   garden/watering.cc
   garden/view.cc
@@ -44,10 +45,10 @@ moppe_configure_code_target(garden-core PUBLIC)
 target_link_libraries(garden-core PUBLIC moppe-engine)
 set_target_properties(garden-core PROPERTIES UNITY_BUILD OFF)
 add_executable(moppe-garden EXCLUDE_FROM_ALL
-  moppe/platform/sdl/picture.cc
+  moppe/platform/sdl/picture.cc moppe/platform/sdl/local_file.cc
   garden/main.cc garden/studio.cc garden/library.cc garden/welcome.cc
   garden/outline_panel.cc garden/sketch.cc
-  garden/garden.cc garden/commands.cc garden/controls.cc
+  garden/garden.cc garden/commands.cc garden/controls.cc garden/actions.cc
   garden/panel.cc garden/feature_labels.cc garden/item_panel.cc garden/water_panel.cc
   garden/route_panel.cc
   garden/arrange_controls.cc garden/arrange_panel.cc
@@ -57,7 +58,29 @@ add_executable(moppe-garden EXCLUDE_FROM_ALL
   garden/rain_panel.cc garden/digger_panel.cc)
 set_target_properties(moppe-garden PROPERTIES UNITY_BUILD OFF)
 target_link_libraries(moppe-garden PRIVATE garden-core)
-moppe_add_sdl_host(moppe-garden)
+if(EMSCRIPTEN)
+  # Never preload a development library. An explicit list also keeps
+  # saved variants and tracing photographs out of the fictional cottage.
+  file(GLOB garden_groups CONFIGURE_DEPENDS
+    RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} garden/examples/groups/*.group)
+  file(READ ${CMAKE_CURRENT_SOURCE_DIR}/garden/icon.svg GARDEN_ICON)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS garden/icon.svg)
+  moppe_add_sdl_host(moppe-garden
+    SHELL ${CMAKE_CURRENT_SOURCE_DIR}/garden/web/shell.html
+    INITIAL_MEMORY 128MB
+    PRE_JS ${CMAKE_CURRENT_SOURCE_DIR}/garden/web/storage.js
+      ${CMAKE_CURRENT_SOURCE_DIR}/garden/web/library.js
+    ASSETS ${garden_groups}
+      data/models/gardener data/models/hiker data/models/wayside data/models/riga
+      textures/sawn-boards.tga textures/roof-slate.tga textures/roof-shingle.tga
+      textures/aggregate.tga textures/folded-sheet.tga textures/grass3.tga
+      garden/examples/cottage/site/plot.txt
+      garden/examples/cottage/site/existing.garden
+      garden/examples/cottage/design.garden
+      "garden/examples/cottage/Layouts/Open lawn.garden")
+else()
+  moppe_add_sdl_host(moppe-garden)
+endif()
 if(APPLE)
   # Resolve licences here so bundle-mac also works with a shared dependency
   # cache or a FETCHCONTENT_SOURCE_DIR override.

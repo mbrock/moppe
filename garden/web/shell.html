@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en" data-garden="">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#122d26">
+    <meta name="robots" content="noindex,nofollow,noarchive">
+    <meta name="referrer" content="no-referrer">
+    <link rel="icon" href="data:,">
+    <title>Dārzs · Garden planner</title>
+    <style>
+      html, body {
+        width: 100%; height: 100%; margin: 0;
+        overflow: hidden; overscroll-behavior: none;
+        background: #102a24; color: #fff6dd;
+        font: 16px/1.45 system-ui, sans-serif;
+      }
+      canvas {
+        display: block; outline: none; touch-action: none;
+        user-select: none; -webkit-user-select: none;
+      }
+      #touch { display: none; }
+      #opening {
+        position: fixed; inset: 0; z-index: 3;
+        display: grid; place-items: center;
+        background: radial-gradient(ellipse at 50% 36%, #1b4439, #0d2520 80%);
+        text-align: center;
+      }
+      #opening section { width: min(80vw, 22rem); }
+      #opening svg { width: min(8rem, 26vh); }
+      h1, h2 { font-weight: 600; letter-spacing: -.025em; margin: 0; }
+      h1 { font-size: clamp(2.2rem, 9vh, 3.2rem); margin: -.3em 0 .4em; }
+      #status { color: #b7d9bc; margin: .85em 0 0; }
+      progress {
+        accent-color: #ffc968; width: 79%; height: 5px;
+        border: 0; border-radius: 5px; background: #34584b;
+      }
+      progress::-webkit-progress-bar { background: #34584b; border-radius: 5px; }
+      progress::-webkit-progress-value {
+        background: #ffc968; border-radius: 5px;
+      }
+      dialog, #notice {
+        background: #132f29; color: #fff6dd;
+        border: 1px solid #486658; border-radius: 1rem;
+        box-shadow: 0 1rem 4rem #011a1466;
+      }
+      dialog {
+        padding: 1.5rem; width: min(calc(100vw - 5rem), 25rem);
+        max-height: 75dvh; overflow-wrap: anywhere;
+      }
+      dialog::backdrop { background: #06221b99; }
+      dialog p { color: #c6ddcb; }
+      #actions { display: grid; gap: .6rem; margin: 1rem 0; }
+      button, a {
+        display: block; font: inherit; font-weight: 550; cursor: pointer;
+        border: none; border-radius: .55rem; padding: .65rem .95rem;
+        text-decoration: none; color: #fff6dd; background: #285145;
+      }
+      button:hover, a:hover { background: #33604f; }
+      #actions a:first-child, #retry {
+        background: #ffc968; color: #122d26;
+      }
+      #retry { margin: 1.5rem auto; }
+      #notice {
+        position: fixed; z-index: 2; left: 50%; top: max(5rem, 14vh);
+        transform: translateX(-50%); padding: .55rem 1rem;
+        font-size: .92rem; max-width: 80vw; width: max-content;
+        pointer-events: none;
+      }
+      #notice.warning { background: #ffe2ac; color: #34280d; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <canvas id="canvas" tabindex="0" aria-label="Garden planner"></canvas>
+    <div id="opening" role="status">
+      <section>
+        <div aria-hidden="true">@GARDEN_ICON@</div>
+        <h1>Dārzs</h1>
+        <progress id="progress" aria-label="Loading"></progress>
+        <p id="status">Opening the garden planner…</p>
+        <button id="retry" hidden>Try again</button>
+      </section>
+    </div>
+    <div id="notice" role="status" hidden></div>
+    <dialog id="sheet" aria-labelledby="heading">
+      <h2 id="heading"></h2>
+      <p id="detail"></p>
+      <div id="actions"></div>
+      <form method="dialog"><button>Close</button></form>
+    </dialog>
+    <noscript>Dārzs needs JavaScript to draw the garden.</noscript>
+    <script>
+      var Module = (() => {
+        const get = id => document.getElementById(id);
+        const opening = get('opening'), bar = get('progress');
+        const status = get('status'), note = get('notice');
+        const sheet = get('sheet'), actions = get('actions');
+        // SDL keeps the body for the drawing surface.
+        document.documentElement.append(opening, sheet, note);
+        const icon = opening.querySelector('svg');
+        document.querySelector('link[rel=icon]').href =
+          'data:image/svg+xml,' + encodeURIComponent(icon.outerHTML);
+        let stopped = false, timer;
+        const fail = message => {
+          if (stopped) return;
+          stopped = true;
+          opening.hidden = false;
+          bar.hidden = true;
+          status.textContent = message;
+          get('retry').hidden = false;
+        };
+        get('retry').onclick = () => location.reload();
+        const notice = message => {
+          clearTimeout(timer);
+          note.textContent = message;
+          note.hidden = false;
+        };
+        const release = () => {
+          for (const link of actions.querySelectorAll('a'))
+            URL.revokeObjectURL(link.href);
+          actions.replaceChildren();
+        };
+        sheet.onclose = () => { release(); get('canvas').focus(); };
+        const download = (name, bytes) => {
+          const types = {
+            csv: 'text/csv;charset=utf-8', pdf: 'application/pdf',
+            png: 'image/png', garden: 'application/octet-stream',
+          };
+          const type = types[name.split('.').pop()];
+          const a = document.createElement('a');
+          a.download = name;
+          a.textContent = name;
+          a.href = URL.createObjectURL(new Blob([bytes], {type}));
+          return a;
+        };
+        return {
+          canvas: get('canvas'),
+          allowQueryOptions: false,
+          locateFile: name => new URL(name, get('runtime').src).href,
+          unsupported: reason => fail(reason + ' Open this link in a recent ' +
+            'version of Chrome, Edge or Safari with WebGPU enabled.'),
+          onAbort: () => fail('The garden planner stopped. Try reloading.'),
+          gardenFail: fail,
+          gardenProgress: fraction => {
+            if (stopped) return;
+            bar.value = fraction;
+            status.textContent = fraction < 1
+              ? 'Loading the garden · ' + Math.floor(100 * fraction) + '%'
+              : 'Drawing the landscape…';
+          },
+          postRun: [() => requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              if (stopped) return;
+              opening.hidden = true;
+              get('canvas').focus();
+            }))],
+          storageWarning: message => {
+            note.classList.add('warning');
+            notice(message);
+          },
+          gardenSaved: () => {
+            if (note.classList.contains('warning')) return;
+            notice('Saved in this browser');
+            timer = setTimeout(() => { note.hidden = true; }, 1650);
+          },
+          gardenDownload: files => {
+            if (files.length === 1) {
+              const link = download(files[0].name, files[0].bytes);
+              link.click();
+              setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+              return;
+            }
+            release();
+            get('heading').textContent = 'Print your garden';
+            get('detail').textContent =
+              'Choose a paper size. Print at 100% to keep the scale.';
+            for (const f of files)
+              actions.append(download(f.name, f.bytes));
+            sheet.showModal();
+          },
+        };
+      })();
+    </script>
+    <script id="runtime" async src="@MOPPE_WEB_PROGRAM@.js"
+      onerror="Module.gardenFail('The planner could not load. Check your connection.')"></script>
+  </body>
+</html>

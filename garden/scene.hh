@@ -57,6 +57,8 @@ namespace moppe::garden {
     render::MeshPtr m_fixed;
     std::vector<render::MeshPtr> m_parts, m_roofs;
     std::array<render::MeshPtr, 2> m_door;
+    render::MeshPtr m_inside, m_loft, m_loft_inside;
+    std::vector<render::MeshPtr> m_leaves;
     render::MeshPtr m_drone, m_aerial, m_scan, m_grass;
     StudyLayer m_hours, m_routes;
     render::MeshPtr m_summer;

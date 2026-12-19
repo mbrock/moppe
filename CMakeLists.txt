@@ -1818,26 +1818,31 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
       target_sources(${target} PRIVATE ${moppe_local_services})
     endif()
     if(EMSCRIPTEN)
+      cmake_parse_arguments(PAGE "" "SHELL;INITIAL_MEMORY" "ASSETS;PRE_JS" ${ARGN})
       # The page: shell.html around the program, pre.js acquiring its
       # WebGPU device, and the assets as a preloaded file system. The world
       # is assembled on the page's own stack, hence its size.
       set(web ${CMAKE_CURRENT_SOURCE_DIR}/moppe/platform/web)
       set(MOPPE_WEB_PROGRAM ${target})
-      configure_file(${web}/shell.html
+      if(NOT PAGE_SHELL)
+        set(PAGE_SHELL ${web}/shell.html)
+      endif()
+      if(NOT PAGE_INITIAL_MEMORY)
+        set(PAGE_INITIAL_MEMORY 512MB)
+      endif()
+      configure_file(${PAGE_SHELL}
         ${CMAKE_CURRENT_BINARY_DIR}/${target}.html @ONLY)
       target_compile_options(${target} PRIVATE --use-port=emdawnwebgpu)
       target_link_options(${target} PRIVATE
         --use-port=emdawnwebgpu
         --pre-js=${web}/pre.js
         --pre-js=${web}/touch.js
-        --preload-file=${CMAKE_CURRENT_SOURCE_DIR}/textures@/textures
-        --preload-file=${CMAKE_CURRENT_SOURCE_DIR}/data@/data
         --preload-file=${CMAKE_CURRENT_BINARY_DIR}/web-fonts@/fonts
         # The page keeps function names for its stack traces but no DWARF,
         # which would also hold back Binaryen's optimizer.
         -g0 --profiling-funcs
         -sALLOW_MEMORY_GROWTH=1
-        -sINITIAL_MEMORY=536870912
+        -sINITIAL_MEMORY=${PAGE_INITIAL_MEMORY}
         -sMAXIMUM_MEMORY=4294967296
         -sSTACK_SIZE=8388608
         "-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$ENV,$addRunDependency,$removeRunDependency")
@@ -1845,22 +1850,39 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
       set(web_fonts
         ${CMAKE_CURRENT_BINARY_DIR}/web-fonts/Geomini-Regular.ttf
         ${CMAKE_CURRENT_BINARY_DIR}/web-fonts/Geomini-SemiBold.ttf)
-      add_custom_command(
-        OUTPUT ${web_fonts}
-        COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tools/subset-font
-          ${CMAKE_CURRENT_BINARY_DIR}/web-fonts
-        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/fonts/Geomini-Regular.ttf
-          ${CMAKE_CURRENT_SOURCE_DIR}/fonts/Geomini-SemiBold.ttf
-          ${CMAKE_CURRENT_SOURCE_DIR}/tools/subset-font
-        COMMENT "Cutting the page's faces down to what the game draws")
-      add_custom_target(${target}-web-fonts DEPENDS ${web_fonts})
-      add_dependencies(${target} ${target}-web-fonts)
+      if(NOT TARGET moppe-web-fonts)
+        add_custom_command(
+          OUTPUT ${web_fonts}
+          COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tools/subset-font
+            ${CMAKE_CURRENT_BINARY_DIR}/web-fonts
+          DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/fonts/Geomini-Regular.ttf
+            ${CMAKE_CURRENT_SOURCE_DIR}/fonts/Geomini-SemiBold.ttf
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/subset-font
+          COMMENT "Cutting the page's faces down to what the game draws")
+        add_custom_target(moppe-web-fonts DEPENDS ${web_fonts})
+      endif()
+      add_dependencies(${target} moppe-web-fonts)
       # Emscripten packs these at link time. Track file edits and the list
       # itself, since a removal cannot be found by comparing timestamps.
-      file(GLOB_RECURSE web_assets CONFIGURE_DEPENDS
-        ${CMAKE_CURRENT_SOURCE_DIR}/textures/*
-        ${CMAKE_CURRENT_SOURCE_DIR}/data/*)
-      if(MOPPE_LANDS_DIR)
+      set(web_assets ${PAGE_PRE_JS})
+      foreach(script IN LISTS PAGE_PRE_JS)
+        target_link_options(${target} PRIVATE --pre-js=${script})
+      endforeach()
+      if(NOT PAGE_ASSETS)
+        set(PAGE_ASSETS textures data)
+      endif()
+      foreach(asset IN LISTS PAGE_ASSETS)
+        target_link_options(${target} PRIVATE
+          "--preload-file=${CMAKE_CURRENT_SOURCE_DIR}/${asset}@/${asset}")
+        if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/${asset}")
+          file(GLOB_RECURSE contents CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/${asset}/*")
+          list(APPEND web_assets ${contents})
+        else()
+          list(APPEND web_assets "${CMAKE_CURRENT_SOURCE_DIR}/${asset}")
+        endif()
+      endforeach()
+      if(MOPPE_LANDS_DIR AND target STREQUAL "moppe")
         target_link_options(${target} PRIVATE
           --preload-file=${MOPPE_LANDS_DIR}@/worlds)
         file(GLOB_RECURSE web_lands CONFIGURE_DEPENDS ${MOPPE_LANDS_DIR}/*)
@@ -1958,7 +1980,9 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
   moppe_add_sdl_host(moppe)
 
   # The packaged game source sets omit the standalone workshops.
-  if(TARGET moppe-nhal-device AND (APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+  if(EMSCRIPTEN)
+    include(garden/garden.cmake OPTIONAL)
+  elseif(TARGET moppe-nhal-device AND (APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
     include(atelier/flight/flight.cmake OPTIONAL)
     include(garden/garden.cmake OPTIONAL)
   endif()

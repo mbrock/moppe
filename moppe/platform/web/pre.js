@@ -9,7 +9,8 @@
 // switches: ?args=--seed+5+--graphics-quality+low&MOPPE_WEATHER=mist.
 
 {
-  const query = new URLSearchParams(location.search);
+  const query = new URLSearchParams(
+    Module['allowQueryOptions'] === false ? '' : location.search);
   Module['arguments'] =
     (query.get('args') || '').split(/\s+/).filter((word) => word.length);
 
@@ -142,6 +143,11 @@
   // Shows `message` over the canvas, for failures the player should see.
   Module['moppeFail'] = (message) => {
     console.error(message);
+    if (Module['gardenFail']) {
+      Module['gardenFail'](message);
+      Module['_moppe_stop']?.();
+      return;
+    }
     // Later errors often describe the fallout from the first bad resource.
     if (document.getElementById('moppe-failure')) return;
     const note = document.createElement('div');
@@ -161,6 +167,8 @@
   // browser cannot draw the game and where it can be played instead.
   const unsupported = (reason) => {
     console.error(reason);
+    if (Module['unsupported'])
+      return Module['unsupported'](reason);
     for (const id of ['touch', 'status']) {
       const element = document.getElementById(id);
       if (element)

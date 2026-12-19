@@ -37,9 +37,9 @@ namespace moppe::garden {
         m_picture_picker.wait_for (0s) != std::future_status::ready)
       return;
     try {
-      auto path = m_picture_picker.get ();
-      if (!path.empty () && m_inspect.tracing)
-        open_reference (path);
+      auto file = m_picture_picker.get ();
+      if (file && m_inspect.tracing)
+        open_reference (file->path);
     } catch (const std::exception& e) {
       say (e.what ());
     }

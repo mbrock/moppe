@@ -2,6 +2,7 @@
 #define MOPPE_PARALLEL_HH
 
 #include <moppe/environment.hh>
+#include <moppe/platform/threads.hh>
 
 #include <algorithm>
 #include <atomic>
@@ -14,6 +15,8 @@ namespace moppe {
   // The threads a parallel loop uses: every hardware thread, or
   // MOPPE_THREADS of them (results do not depend on it; tests check that).
   inline std::size_t parallel_width () {
+    if constexpr (MOPPE_THREADLESS)
+      return 1;
     static const std::size_t width = [] {
       if (const char* threads = moppe::environment ("MOPPE_THREADS"))
         if (const int count = std::atoi (threads); count > 0)

@@ -16,7 +16,7 @@ costs that matter when extending it.
 
 | Scope | Owner | Lifetime and responsibility |
 | --- | --- | --- |
-| Desktop | [Studio](../garden/studio.cc) | One SDL host, renderer, fonts, sound device and recording clock. The library can switch projects without replacing them. |
+| Session | [Studio](../garden/studio.cc) | One SDL host, renderer, fonts, sound device and recording clock. The library can switch projects without replacing them. |
 | Property | [LocalProject and PlotForm](../garden/projects.hh) | The stable ID, boundary, gate, start, geographic reference and ground survive layout changes. A copy receives a fresh ID. |
 | Existing features | [Survey](../garden/survey.hh) and [site installation](../garden/existing.cc) | Trees, structures, taps, measured surfaces and obstacles common to every design. |
 | Layout | [Plan](../garden/plan.hh) and [Layouts](../garden/layouts.hh) | One set of proposed items and an optional hose override. Each layout has its own undo history for the visit. |
@@ -30,6 +30,16 @@ its meshes and game-specific fittings. All paths produce a `Survey`.
 [Site preparation](../garden/yard.hh) establishes the measured fittings
 and light geometry before the first frame or a headless export. A frame
 can be skipped, or never drawn, without changing the property.
+
+The [browser target](garden-web.md) runs the same Studio on WebGPU.
+On foot, [garden actions](../garden/actions.cc) bind property and
+layout commands to Moppe's `ActionSheet`, `ActionWheel` and HUD. Picking
+the actor or pressing I opens the pack. The two programs share the tap
+window, compass cursor, door motion, swing clearance, sound and indoor
+camera framing. [Surveyed interiors](../garden/house.cc) provide the
+actual thresholds and stair route. The walker and its pose solver
+continue to supply the figure, stride and contacts. The plan view keeps
+its precise sizing, selection and drafting panels.
 
 The layout and existing features share one [catalogue](../garden/catalog.hh)
 and [record reader](../garden/plan_io.cc). A saved group stores relative

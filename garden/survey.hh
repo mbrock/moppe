@@ -50,6 +50,35 @@ namespace moppe::garden {
     bool contains (plan_position_t) const;
   };
 
+  // Surveyed joinery uses the same local +Z hinge frame as the yard.
+  // A pair shares one latch and opens in opposite directions.
+  struct Doorway {
+    Segment sill;
+    meters_t floor, height;
+    radians_t turn;
+    int count = 1;
+    std::string name;
+
+    game::SiteFrame hinge (int leaf = 0) const;
+    meters_t width () const {
+      return length (sill.b - sill.a) / count;
+    }
+    game::SiteFrame threshold () const;
+    std::string model (int index) const;
+  };
+
+  struct Stairs {
+    plan_position_t bottom, top;
+    Fitting flight;
+  };
+
+  struct Interior {
+    std::optional<Platform> floor, loft;
+    std::optional<Stairs> stairs;
+    std::vector<Fitting> upstairs;
+    std::vector<Doorway> doors;
+  };
+
   struct Tree {
     position_t foot;
     meters_t height, east_radius, north_radius, trunk_radius;
@@ -187,6 +216,7 @@ namespace moppe::garden {
     std::vector<Barrier> walls;
     std::vector<Fitting> fittings;
     std::vector<Platform> platforms;
+    Interior interior;
     std::vector<Tree> trees;
     std::vector<Mark> marks, landmarks;
     // Measured fittings that supersede individual game assets.

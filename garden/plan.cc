@@ -22,6 +22,8 @@ namespace moppe::garden {
       return "Tomatoes";
     case Crop::berries:
       return "Strawberries";
+    case Crop::sisters:
+      return "Three Sisters";
     }
     return {};
   }

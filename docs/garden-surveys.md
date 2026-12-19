@@ -251,6 +251,34 @@ optional sidecars. Use one record per line and local coordinates.
 | `catchments.txt` | `x z width depth eave angle name`. Angle clockwise from east in degrees. Elevations of eaves, box edges and floors are relative to the reference height. |
 | `turf.mask` | One byte per fine sample. 0 bare, 1 lawn, 2 verge, 3 stubble. |
 
+### Working doors and a second floor
+
+A survey may add these records to `places.txt`. Distances are local
+metres. A centreline and depth describe a rectangle as for `solid`.
+
+| Record | Purpose |
+| --- | --- |
+| `room x1 z1 x2 z2 depth top` | Main floor and camera cutaway volume. Leave openings in the wall solids. |
+| `door x1 z1 x2 z2 floor height degrees leaves name` | Closed sill, signed opening angle and one or two leaves. The first point is the hinge. A second leaf mirrors at the far end. |
+| `loft x1 z1 x2 z2 depth top` | Walkable upper floor and its cutaway extent. |
+| `upstairs x1 z1 x2 z2 depth bottom top` | Obstacle on the upper floor. |
+| `stairs x1 z1 x2 z2 depth bottom top bx bz tx tz` | Flight across the centreline, floor elevations, then the lower and upper landing points. |
+
+One house can have several exterior doors. Name their hinge-relative
+meshes `door-0.mesh`, `door-1.mesh` and so on, in declaration order.
+Local +Z runs from hinge to latch. Supply a single panel per door.
+Opening moves both the drawn panels and the walking and spray obstacles.
+Reserve a clear stance on each side including the swing radius.
+
+Supply a room, loft and stairs together for a second level. The two
+landing points determine the direction. Same-side landings yield a
+return flight, opposite sides a straight stair. Keep obstruction boxes
+around the well and both landings free. The cutaway shows the fixed
+ground-floor furniture, adds `inside.mesh` and `loft.mesh` for the
+upper floor, and restores `loft-inside.mesh` and roof detail when
+viewed at eye level. Check the view from each entrance, stair landing
+and both sides of any double doors.
+
 Always run `--check-project` on a new build. Inspect a ground-level view,
 a known section, the shade under the building and both paper sizes.
 The [offline smoke test](../tools/garden-smoke) exercises both survey

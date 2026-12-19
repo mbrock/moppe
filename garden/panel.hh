@@ -6,6 +6,11 @@
 #include <moppe/render/screen.hh>
 #include <moppe/render/text.hh>
 
+namespace moppe::game {
+  class Hud;
+  class ActionWheel;
+}
+
 namespace moppe::garden {
   namespace panel {
     struct Paper;
@@ -45,6 +50,8 @@ namespace moppe::garden {
     layout_open,
     layout_blank,
     layout_copy,
+    layout_download,
+    layout_import,
     layout_print,
     layout_page,
     plan,
@@ -114,6 +121,10 @@ namespace moppe::garden {
     save_picture,
     garden,
     walk_to,
+    visit_bed,
+    toggle_door,
+    enter,
+    stairs,
     inspect,
     city,
     study_month,
@@ -151,7 +162,10 @@ namespace moppe::garden {
 
   class Panel {
   public:
+    Panel ();
+    ~Panel ();
     void load (render::Renderer&);
+    void wheel (render::Renderer&, const Frame&, const game::ActionWheel&);
     // Recorded pointer feedback follows the host across session changes.
     void record_pointer (points_t x, points_t y, seconds_t since_press) {
       m_cursor = Cursor { x, y, since_press };
@@ -193,7 +207,9 @@ namespace moppe::garden {
     std::optional<Cursor> m_cursor;
     panel::Paper paper (float scale, points_t mx, points_t my);
     void finish (render::Renderer&, panel::Paper&);
-    std::unique_ptr<render::Font> m_font, m_bold;
+    std::unique_ptr<game::Hud> m_hud;
+    const render::Font* m_font = nullptr;
+    std::unique_ptr<render::Font> m_bold;
     render::DrawList m_ink;
     render::TextList m_text;
     std::vector<Button> m_buttons;

@@ -290,6 +290,17 @@ namespace moppe::garden {
     if (s.has_structures ())
       m_fixed = r.create_indexed_mesh (fixed_structures (s, m_materials));
     m_trees.load (r, s);
+    auto room = [&] (const std::string& name) -> MeshPtr {
+      if (!fs::exists (dir / (name + ".mesh")))
+        return {};
+      return mesh (name, s.source.atlas);
+    };
+    m_inside = room ("inside");
+    m_loft = room ("loft");
+    m_loft_inside = room ("loft-inside");
+    for (const auto& door : s.interior.doors)
+      m_leaves.push_back (
+        mesh (door.model (int (m_leaves.size ())), s.source.atlas));
     const auto* detail =
       s.source.atlas.empty () ? nullptr : image (s.source.atlas);
     if (detail && fs::exists (dir / "places-summer.mesh")) {
@@ -581,12 +592,13 @@ namespace moppe::garden {
       digger.pose (gardener, view.elapsed, actor, body);
     else if (person) {
       auto local = game::local_walker (actor, actor.position);
-      body = game::pose_on_ground (local,
-                                   view.elapsed,
-                                   false,
-                                   &gardener.ground (),
-                                   actor.position,
-                                   &gardener.obstacles ());
+      body = game::pose_on_ground (
+        local,
+        view.elapsed,
+        false,
+        &gardener.ground (),
+        actor.position,
+        gardener.climbing () ? nullptr : &gardener.obstacles ());
       game::irrigation::pose (
         body, actor, gardener.water (), gardener.supply ());
     }
@@ -613,7 +625,23 @@ namespace moppe::garden {
                      game::model_mesh::body_frame (
                        f.at, f.forward, unit_direction (Vec3 (0, 1, 0))));
       }
-      if (casting || !view.cutaway) {
+      for (int i = 0; i < int (m_leaves.size ()); ++i)
+        for (int panel = 0; panel < s.interior.doors[i].count; ++panel) {
+          const auto f = gardener.leaf (i, panel);
+          r.draw_mesh (*m_leaves[i],
+                       game::model_mesh::body_frame (
+                         f.at, f.forward, unit_direction (Vec3 (0, 1, 0))));
+        }
+      // Only remove the walls above the cut plane. The sun sees the
+      // complete house, and the eye-level camera keeps real ceilings.
+      const bool reveal =
+        view.cutaway || (view.mode == Mode::garden && gardener.cutaway ());
+      if (casting || !reveal || (view.on_foot () && gardener.show_loft ())) {
+        draw (m_inside);
+        draw (m_loft);
+      }
+      if (casting || !reveal) {
+        draw (m_loft_inside);
         const bool at_door = view.on_foot () && gardener.at_store ();
         for (std::size_t i = 0; i < m_roofs.size (); ++i)
           if (casting || i != 0 || !at_door)
@@ -863,9 +891,12 @@ namespace moppe::garden {
       auto ring = [&] (plan_position_t centre, meters_t size) {
         auto point = [&] (int j) {
           float a = j * tau / 44;
-          return s.on_ground (centre + plan_displacement (size * std::cos (a),
-                                                          size * std::sin (a)),
-                              (routes ? .16f : .065f) * u::m);
+          auto spot = centre + plan_displacement (size * std::cos (a),
+                                                  size * std::sin (a));
+          if (!routes && view.on_foot ())
+            return at_height (spot,
+                              gardener.ground ().height (spot) + .065f * u::m);
+          return s.on_ground (spot, .16f * u::m);
         };
         auto prev = point (0);
         for (int i = 1; i <= 44; ++i) {
@@ -909,6 +940,11 @@ namespace moppe::garden {
       }
       if (inspect.menu && inspect.at)
         ring (*inspect.at, .23f * u::m);
+      else if (view.on_foot () && view.hud && !routes && inspect.at &&
+               !inspect.pinned && !inspect.preview) {
+        ink.color (DisplayColor (.94f, .97f, .85f));
+        ring (*inspect.at, .18f * u::m);
+      }
       if (!map && (inspect.preview || gardener.pending ())) {
         const auto& p =
           inspect.preview ? *inspect.preview : *gardener.pending ();

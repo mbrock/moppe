@@ -3,7 +3,6 @@
 #include "calendar.hh"
 #include "survey.hh"
 
-#include <atomic>
 #include <memory>
 #include <stop_token>
 
@@ -186,6 +185,31 @@ namespace moppe::garden {
                    std::string_view current = {},
                    std::string_view reference = {}) const;
   };
+  // One sampler serves the desktop workers and the page's animation loop.
+  // Disjoint ranges can run concurrently. Keep the site and shades alive
+  // and unchanged until the last batch has finished.
+  class SunSampler {
+  public:
+    SunSampler (const Survey&,
+                const Shade&,
+                Date,
+                Visibility,
+                meters_t,
+                const Shade* proposals,
+                const Shade* previous);
+    std::size_t size () const;
+    void sample (std::size_t first, std::size_t last, std::stop_token = {});
+    SunMap finish () &&;
+
+  private:
+    const Survey& m_site;
+    const Shade& m_world;
+    const Shade* m_proposals;
+    const Shade* m_previous;
+    SunDay m_day;
+    SunMap m_map;
+  };
+
   SunMap sample_day (const Survey&,
                      const Shade&,
                      Date,

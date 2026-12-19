@@ -251,6 +251,17 @@ namespace moppe::garden {
       dir = terrain_pack (s, "mesh");
       std::ofstream (dir / "street.mesh") << "invalid";
       MOPPE_CHECK (rejects ("mesh"));
+      dir = terrain_pack (s, "doorway");
+      std::ofstream (dir / "places.txt") << "door 7 9 8 9 0 2 0 2 Hall\n";
+      MOPPE_CHECK (rejects ("doorway"));
+      dir = terrain_pack (s, "missing-leaf");
+      std::ofstream (dir / "places.txt") << "door 7 9 8 9 0 2 -90 1 Hall\n";
+      MOPPE_CHECK (rejects ("missing-leaf"));
+      dir = terrain_pack (s, "stairs");
+      std::ofstream (dir / "places.txt")
+        << "room 6 8 14 8 6 0\nloft 6 8 14 8 6 3\n"
+           "stairs 8 8 10 8 2 0 2 8.5 6 9.5 6\n";
+      MOPPE_CHECK (rejects ("stairs"));
       dir = terrain_pack (s, "untextured");
       std::ofstream (dir / "places-roof.mesh");
       MOPPE_CHECK (rejects ("untextured"));

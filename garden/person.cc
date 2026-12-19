@@ -16,7 +16,9 @@ namespace moppe::garden {
     const auto head = displacement (0.f * m, 1.41f * m, 0.f * m);
     constexpr meters_t clearance = Character::radius + .074f * m;
 
-    GroundContact sample (const Survey& site, plan_position_t p) {
+    GroundContact sample (const Survey& site, plan_position_t p, bool loft) {
+      if (loft)
+        return { site.interior.loft->top, unit_direction (Vec3 (0, 1, 0)) };
       constexpr auto d = .04f * m;
       const auto dx = plan_displacement (d, 0.f * m);
       const auto dz = plan_displacement (0.f * m, d);
@@ -46,8 +48,20 @@ namespace moppe::garden {
   }
 
   Gardener::Gardener (const Survey& s)
-      : m_site (s), m_ground ([&s] (auto p) { return s.walking_level (p); },
-                              [&s] (auto p) { return sample (s, p); }) {}
+      : m_site (s),
+        m_ground (
+          [this] (auto p) {
+            if (m_stair)
+              return y_of (m_stair->position);
+            return m_upstairs ? m_site.interior.loft->top
+                              : m_site.walking_level (p);
+          },
+          [this] (auto p) {
+            if (m_stair)
+              return GroundContact { tread (p),
+                                     unit_direction (Vec3 (0, 1, 0)) };
+            return sample (m_site, p, m_upstairs);
+          }) {}
 
   void
   Gardener::load (plan_position_t at, degrees_t heading, const Plan& design) {
@@ -55,6 +69,9 @@ namespace moppe::garden {
     m_water = {};
     m_yard = {};
     m_delivery = {};
+    m_stair.reset ();
+    m_upstairs = false;
+    m_doors.assign (m_site.interior.doors.size (), {});
     std::vector<Trunk> stems;
     for (const auto& t : m_site.trees)
       if (!m_site.source.kalna ||
@@ -129,7 +146,19 @@ namespace moppe::garden {
         fence (v, b);
       }
     }
+    for (const auto& item : m_site.interior.upstairs) {
+      const auto& axis = item.axis;
+      const auto dir =
+        direction_of (at_height (axis.b, {}) - at_height (axis.a, {}));
+      walls.push_back (box (
+        at_height (item.footprint ().frame.at, (item.bottom + item.top) / 2),
+        dir,
+        length (axis.b - axis.a),
+        item.top - item.bottom,
+        item.depth));
+    }
     m_obstacles.append_boxes (walls);
+    update_doors ();
     if (m_site.yard.water.installed ()) {
       m_yard.doors[game::yard::tunnel] = { .open = true,
                                            .travel = 1.f * proportion[one] };
@@ -200,6 +229,25 @@ namespace moppe::garden {
          length (p - m_site.parcel.gate ()) > 110.f * m) ||
         m_site.ground.back ().limit (p, 1.f * m + clearance) != p)
       return false;
+    if (m_upstairs) {
+      if (!m_site.interior.loft->area.expanded (-clearance).contains (p))
+        return false;
+      return std::ranges::none_of (
+        m_site.interior.upstairs, [&] (const auto& f) {
+          return f.footprint ().expanded (clearance).contains (p);
+        });
+    }
+    for (int i = 0; i < int (m_doors.size ()); ++i) {
+      const auto& door = m_site.interior.doors[i];
+      for (int j = 0; j < door.count; ++j) {
+        const auto f = leaf (i, j);
+        const Segment panel {
+          plan (f.at), plan (moved (f.at, along (f.forward, door.width ())))
+        };
+        if (panel.touches (p, clearance))
+          return false;
+      }
+    }
     // A mover sweep intentionally ignores initial overlaps. A picked
     // destination can be inside a solid, so reject it geometrically.
     return m_site.clear (p, clearance + .03f * m) &&
@@ -216,7 +264,7 @@ namespace moppe::garden {
     const auto delta = b - a;
     // Follow undulating ground on long shortcuts, including the road.
     if (run > 3.f * m) {
-      auto mid = m_site.on_ground (plan (a) + plan (delta) / 2);
+      auto mid = walking_point (plan (a) + plan (delta) / 2);
       return clear (a, mid, radius) && clear (mid, b, radius);
     }
     return m_obstacles.cast_mover (a, foot, head, radius, delta) >=
@@ -224,11 +272,14 @@ namespace moppe::garden {
   }
 
   void Gardener::cancel () {
+    m_fast = false;
     m_search.cancel ();
     m_route.clear ();
     m_goal.reset ();
     m_plant.reset ();
     m_task.reset ();
+    m_passage.reset ();
+    m_climb = false;
     m_aim.reset ();
     m_sowing = false;
     m_attempts = 0;
@@ -240,7 +291,7 @@ namespace moppe::garden {
     m_goal = target;
     m_still = {};
     m_route.clear ();
-    const auto start = m_site.on_ground (plan (feet ()));
+    const auto start = walking_point (plan (feet ()));
     if (clear (start, target, clearance)) {
       m_route.push_back (target);
       return true;
@@ -251,18 +302,40 @@ namespace moppe::garden {
 
   bool Gardener::walk (plan_position_t at) {
     cancel ();
-    if (!within_hose (at) || !free_at (at) || m_water.gesture)
+    if (m_stair || !within_hose (at) || !free_at (at) || m_water.gesture)
       return false;
-    return follow (m_site.on_ground (at));
+    return follow (walking_point (at));
+  }
+
+  bool Gardener::hurry () {
+    if (!m_goal || m_plant || m_task || m_passage || m_climb)
+      return false;
+    m_fast = true;
+    return true;
   }
 
   bool Gardener::place (Proposal item, bool sowing) {
     cancel ();
-    if (m_water.carrying () || m_water.gesture)
+    if (m_upstairs || m_stair || m_water.carrying () || m_water.gesture)
       return false;
     if (sowing ? item.kind != Kind::bed || !item.fits (m_site)
                : !item.on_clear_ground (m_site) || !free_at (item.at))
       return false;
+    auto stand = beside (item, sowing);
+    if (!stand)
+      return false;
+    m_sowing = sowing;
+    m_plant = std::move (item);
+    return follow (walking_point (*stand));
+  }
+
+  bool Gardener::approach (const Proposal& item) {
+    auto stand = beside (item, true);
+    return !m_upstairs && stand && walk (*stand);
+  }
+
+  std::optional<plan_position_t> Gardener::beside (const Proposal& item,
+                                                   bool edge) const {
     // Bring a hand to an accessible side of the footprint. A new tree
     // occupies its trunk, not the mature crown projected on the ground.
     std::optional<plan_position_t> stand;
@@ -279,18 +352,14 @@ namespace moppe::garden {
                       item.depth / std::max (.001f, std::abs (std::cos (a))));
       const auto p = item.at + plan (along (d, radius));
       const auto dist = length (p - plan (feet ()));
-      const auto reach = sowing ? p - plan (along (d, .22f * m)) : item.at;
+      const auto reach = edge ? p - plan (along (d, .22f * m)) : item.at;
       if (dist < best && m_site.parcel.contains (p) && free_at (p) &&
           clear (m_site.on_ground (p), m_site.on_ground (reach), .12f * m)) {
         stand = p;
         best = dist;
       }
     }
-    if (!stand)
-      return false;
-    m_sowing = sowing;
-    m_plant = std::move (item);
-    return follow (m_site.on_ground (*stand));
+    return stand;
   }
 
   Arrival Gardener::advance (seconds_t dt, Steering input) {
@@ -305,6 +374,15 @@ namespace moppe::garden {
   }
 
   void Gardener::step (seconds_t dt, Steering input, Arrival& result) {
+    bool changed = false;
+    for (auto& door : m_doors)
+      changed |= door.advance (dt);
+    if (changed)
+      update_doors ();
+    // Once on the flight, finish on solid ground before accepting
+    // steering again. The approach remains cancellable like any route.
+    if (m_stair)
+      return climb (dt);
     m_obstacles.focus (feet ());
     const auto here = plan (feet ());
     auto turn = [&] (direction_t dir) {
@@ -358,7 +436,7 @@ namespace moppe::garden {
       } else {
         const auto angle =
           turn (direction_of (at_height (target, {}) - at_height (here, {})));
-        const bool run = input.run && gap > 1.4f * m;
+        const bool run = (input.run || m_fast) && gap > 1.4f * m;
         const auto speed = run ? Walker::run_speed : Walker::walk_speed;
         input.run = run;
         pace =
@@ -371,6 +449,17 @@ namespace moppe::garden {
             stop ();
         }
       }
+    } else if (m_passage) {
+      const auto& door = m_site.interior.doors[m_passage->door];
+      const auto goal = at_height (plan (door.threshold ().at), y_of (feet ()));
+      if (m_passage->started || length (plan (goal) - here) < .02f * m ||
+          abs (turn (direction_of (goal - feet ()))) < .07f * u::rad)
+        operate_door (result);
+    } else if (m_climb) {
+      m_climb = false;
+      if (begin_stair ())
+        return;
+      stop ();
     } else if (m_task) {
       const auto goal = at_height (plan (m_task->target.at), y_of (feet ()));
       if (length (plan (goal) - here) < .02f * m ||
@@ -409,6 +498,8 @@ namespace moppe::garden {
   }
 
   WalkerPose Gardener::pose () const {
+    if (m_stair)
+      return *m_stair;
     auto snapshot = walker_pose (m_body);
     snapshot.pick_age = m_gesture;
     return snapshot;

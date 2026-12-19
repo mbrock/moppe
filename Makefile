@@ -6,7 +6,7 @@
 	test \
 	testflight tracy tv \
 	tracy-capture tracy-import \
-	site web web-serve wiki xbox xcode
+	site web web-serve garden-web garden-web-serve wiki xbox xcode
 
 all: moppe
 
@@ -211,6 +211,16 @@ WEB_CONFIGURE = emcmake cmake -B "$(WEB_BUILD_DIR)" -G Ninja \
 # Serve it at http://localhost:8080.
 web-serve: web
 	bun run tools/serve-web.ts
+
+# Dārzs uses the same WebGPU host. A library needs no baked game world.
+garden-web:
+	mkdir -p "$(WEB_BUILD_DIR)/lands"
+	@[ -f "$(WEB_BUILD_DIR)/build.ninja" ] || $(WEB_CONFIGURE)
+	cmake --build "$(WEB_BUILD_DIR)" --target moppe-garden
+
+garden-web-serve: garden-web
+	MOPPE_WEB_DIR="$(WEB_BUILD_DIR)" MOPPE_WEB_HOME=moppe-garden.html \
+		MOPPE_WEB_HOST=127.0.0.1 bun run tools/serve-web.ts
 
 wiki:
 	@[ -f "$(WEB_BUILD_DIR)/build.ninja" ] || $(WEB_CONFIGURE)

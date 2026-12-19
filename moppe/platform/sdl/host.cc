@@ -933,6 +933,13 @@ namespace moppe::platform {
             use_mouse (false);
           break;
         case SDL_EVENT_MOUSE_MOTION:
+#ifdef __EMSCRIPTEN__
+          // The editor's canvas handles complete touch gestures in
+          // touch.js. Ignore SDL's compatibility mouse for the same tap.
+          if (event.motion.which == SDL_TOUCH_MOUSEID &&
+              m_game.touch_mode () == Game::TouchMode::editor)
+            break;
+#endif
           use_mouse (event.motion.which != SDL_TOUCH_MOUSEID);
           remember_pointer (event.motion.x, event.motion.y);
           if (std::isfinite (event.motion.xrel) &&
@@ -945,6 +952,10 @@ namespace moppe::platform {
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP: {
           const bool touch = event.button.which == SDL_TOUCH_MOUSEID;
+#ifdef __EMSCRIPTEN__
+          if (touch && m_game.touch_mode () == Game::TouchMode::editor)
+            break;
+#endif
           use_mouse (!touch);
           const bool down = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
           if (down && !touch)
@@ -1067,25 +1078,32 @@ namespace moppe::platform {
   // A browser's loop is the page's: it calls for a turn at each animation
   // frame, and run returns once that is arranged, leaving the host (and the
   // caller's game) to live as long as the page.
-  int run (Game& game, const Config& config) {
+  int run (std::unique_ptr<Game> game, const Config& config) {
+    struct Loop {
+      std::unique_ptr<Game> game;
+      Host host;
+
+      Loop (std::unique_ptr<Game> owner, const Config& cfg)
+          : game (std::move (owner)), host (*game, cfg) {}
+    };
     try {
-      Host* host = new Host (game, config);
+      auto loop = new Loop (std::move (game), config);
       emscripten_set_main_loop_arg (
         [] (void* state) {
-          auto* host = static_cast<Host*> (state);
+          auto* loop = static_cast<Loop*> (state);
           try {
             if (!quitting)
-              host->turn ();
+              loop->host.turn ();
           } catch (const std::exception& e) {
             fail (e);
             quitting = true;
           }
           if (quitting) {
             emscripten_cancel_main_loop ();
-            delete host; // Close the audio stream with the frame loop.
+            delete loop;
           }
         },
-        host,
+        loop,
         0,
         false);
     } catch (const std::exception& e) {

@@ -1,7 +1,6 @@
 #include <moppe/platform/picture.hh>
 
 #include <algorithm>
-#include <exception>
 #include <fstream>
 #include <memory>
 #include <stdexcept>
@@ -10,19 +9,6 @@
 
 namespace moppe::platform {
   namespace {
-    using Request = std::promise<std::filesystem::path>;
-
-    void SDLCALL chosen (void* data, const char* const* paths, int) {
-      std::unique_ptr<Request> request (static_cast<Request*> (data));
-      try {
-        if (!paths)
-          throw std::runtime_error ("Unable to open the image picker.");
-        request->set_value (paths[0] ? paths[0] : "");
-      } catch (...) {
-        request->set_exception (std::current_exception ());
-      }
-    }
-
     void check_size (std::uint32_t w, std::uint32_t h) {
       if (!w || !h || w > 8192 || h > 8192 || w * h > 16 * 1024 * 1024)
         throw std::runtime_error (
@@ -56,26 +42,6 @@ namespace moppe::platform {
         "This SDL version opens uncompressed BMP only.");
 #endif
     }
-  }
-
-  std::future<std::filesystem::path> choose_picture () {
-    auto request = std::make_unique<Request> ();
-    auto result = request->get_future ();
-    static const SDL_DialogFileFilter filter {
-#if SDL_VERSION_ATLEAST(3, 4, 0)
-      "Pictures", "png;bmp"
-#else
-      "Pictures", "bmp"
-#endif
-    };
-    SDL_ShowOpenFileDialog (chosen,
-                            request.release (),
-                            SDL_GetKeyboardFocus (),
-                            &filter,
-                            1,
-                            nullptr,
-                            false);
-    return result;
   }
 
   Picture read_picture (const std::filesystem::path& path) {

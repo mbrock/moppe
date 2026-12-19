@@ -55,9 +55,30 @@ namespace moppe::garden {
   class Gardener {
   public:
     explicit Gardener (const Survey&);
+    Gardener (const Gardener&) = delete;
+    Gardener& operator= (const Gardener&) = delete;
     void load (plan_position_t at, degrees_t, const Plan&);
     void proposals (const Plan&);
     bool walk (plan_position_t);
+    bool hurry ();
+    bool approach (const Proposal&);
+    bool indoors () const;
+    bool upstairs () const {
+      return m_upstairs;
+    }
+    bool cutaway () const;
+    bool climbing () const {
+      return m_stair.has_value ();
+    }
+    bool show_loft () const;
+    bool enter (int door, bool through);
+    bool stairs ();
+    const auto& doors () const {
+      return m_doors;
+    }
+    game::SiteFrame leaf (int door, int panel) const;
+    std::optional<int> door_hit (position_t eye, direction_t) const;
+    bool stair_hit (position_t eye, direction_t) const;
     bool place (Proposal, bool sowing = false);
     void cancel ();
     Arrival advance (seconds_t dt, Steering);
@@ -91,7 +112,7 @@ namespace moppe::garden {
       return m_yard;
     }
     position_t feet () const {
-      return m_body.position ();
+      return m_stair ? m_stair->position : m_body.position ();
     }
     const mov::WalkingGround& ground () const {
       return m_ground;
@@ -109,7 +130,8 @@ namespace moppe::garden {
       return m_plant;
     }
     bool busy () const {
-      return m_goal || m_plant || m_task || m_water.gesture || door_moving ();
+      return m_goal || m_plant || m_task || m_passage || m_climb || m_stair ||
+             m_water.gesture || door_moving ();
     }
 
   private:
@@ -117,6 +139,25 @@ namespace moppe::garden {
     bool free_at (plan_position_t) const;
     bool follow (position_t);
     bool accessible () const;
+    void update_doors ();
+    void operate_door (Arrival&);
+    bool begin_stair ();
+    void climb (seconds_t dt);
+    meters_t tread (plan_position_t) const;
+    position_t walking_point (plan_position_t p) const;
+    std::optional<plan_position_t> beside (const Proposal&, bool edge) const;
+    struct Passage {
+      int door;
+      bool through, opening;
+      plan_position_t beyond;
+      bool started = false;
+    };
+    bool m_upstairs = false;
+    std::vector<game::YardDoor> m_doors;
+    std::optional<Passage> m_passage;
+    bool m_climb = false;
+    std::optional<game::WalkerPose> m_stair;
+    seconds_t m_stair_time {};
     bool door_moving () const;
     bool operate (const Chore&);
     void step (seconds_t, Steering, Arrival&);
@@ -138,7 +179,7 @@ namespace moppe::garden {
     game::LocalRoute::Path m_route;
     std::optional<position_t> m_goal;
     std::optional<Proposal> m_plant;
-    bool m_sowing = false;
+    bool m_sowing = false, m_fast = false;
     seconds_t m_gesture = game::WalkerPose::pick_time;
     seconds_t m_still {};
     int m_attempts = 0;

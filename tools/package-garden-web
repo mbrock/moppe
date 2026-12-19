@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Stage a static Dārzs site. Named gardens require explicit inventories."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import gzip
+from hashlib import sha256
+import json
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import tempfile
+
+
+PROGRAM = 'moppe-garden'
+# Stay below the static host's file limit even with incompressible pixels.
+CHUNK = 8 * 1024**2
+
+
+def asset_name(path):
+    if (not path or not path.isprintable() or '\\' in path or
+            any(not p or p.startswith('.') for p in path.split('/'))):
+        raise ValueError(f'Invalid project asset {path!r}')
+    return PurePosixPath(path)
+
+
+def compress(raw):
+    return gzip.compress(raw, compresslevel=5, mtime=0)
+
+
+def encode(raw, width):
+    """Group small changes in the same lane of consecutive records.
+
+    Optional at packaging time. A browser needs only gzip and byte
+    addition, regardless of the tools installed on the survey machine.
+    """
+    plain = compress(raw)
+    if not width or len(raw) < 32768:
+        return plain, 0
+    import numpy as np
+
+    # Keep partial records at the start verbatim. Eight-byte RGB headers
+    # end two bytes into a triple, as does the first 8 MiB block.
+    start = len(raw) % width
+    a = np.frombuffer(raw, dtype='u1', offset=start).reshape(-1, width)
+    delta = np.empty_like(a)
+    delta[0] = a[0]
+    np.subtract(a[1:], a[:-1], out=delta[1:])
+    if width == 3:
+        # R - G, G, B - G. All arithmetic wraps in the byte domain.
+        delta[:, ::2] -= delta[:, 1:2]
+    packed = compress(raw[:start] + delta.T.tobytes())
+    return (packed, width) if len(packed) < len(plain) else (plain, 0)
+
+
+def pack_file(folder, base, path, expected, compact):
+    relative = asset_name(path)
+    source = base/relative
+    if not source.resolve().is_relative_to(base) or not source.is_file():
+        raise ValueError(f'Expected a file under the project: {path}')
+    checksum = sha256()
+    parts, total = [], 0
+    width = {'.rgb': 3, '.mesh': 36, '.height': 4}.get(relative.suffix, 0)
+    if not compact:
+        width = 0
+    with source.open('rb') as stream:
+        length = CHUNK
+        while raw := stream.read(length):
+            checksum.update(raw)
+            total += len(raw)
+            data, filter_width = encode(raw, width)
+            if width:
+                length = CHUNK - CHUNK % width
+            key = sha256(data).hexdigest()[:32]
+            (folder/key).write_bytes(data)
+            parts.append([key, len(raw), filter_width])
+    if checksum.hexdigest() != expected:
+        raise ValueError(f'Review the new contents of {path} before sharing')
+    return dict(path=path, size=total, sha256=expected, parts=parts)
+
+
+def pack_garden(folder, spec, parent, html, compact):
+    base = (parent/spec['directory']).resolve()
+    files = spec['files']
+    if 'site/plot.txt' not in files:
+        raise ValueError('List site/plot.txt from a managed plot')
+    if len(set(f.casefold() for f in files)) != len(files):
+        raise ValueError('Use distinct garden filenames')
+    parts = folder/'parts'
+    parts.mkdir(parents=True)
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        entries = list(executor.map(
+            lambda f: pack_file(parts, base, f, files[f], compact),
+            sorted(files)))
+    manifest = dict(version=1, files=entries)
+    (folder/'garden.json').write_text(json.dumps(manifest, separators=(',', ':')))
+    attr = 'data-garden="garden.json"'
+    if 'data-garden=""' not in html:
+        raise ValueError('Rebuild the garden page first')
+    (folder/'index.html').write_text(html.replace('data-garden=""', attr))
+    return sum(e['size'] for e in entries)
+
+
+def package(build, out, config, compact=False):
+    # Publish only the program's outputs. The build directory can contain
+    # environment paths, debugging information and unrelated applications.
+    html = (build/(PROGRAM+'.html')).read_text(encoding='utf-8')
+    app = [build/(PROGRAM+'.'+ext) for ext in ('js', 'data', 'wasm')]
+    version = sha256(b''.join(sha256(f.read_bytes()).digest() for f in app))
+    prefix = 'app/'+version.hexdigest()[:16]
+    assets = out/prefix
+    assets.mkdir(parents=True)
+    for f in app:
+        if not 0 < f.stat().st_size <= 25 * 1024**2:
+            raise ValueError(f'Check the size of {f.name}')
+        shutil.copyfile(f, assets/f.name)
+    script = f'src="{PROGRAM}.js"'
+    if html.count(script) != 1:
+        raise ValueError('Expected one program script')
+    html = html.replace(script, f'src="/{prefix}/{PROGRAM}.js"')
+    (out/'index.html').write_text(html, encoding='utf-8')
+    (out/'robots.txt').write_text('User-agent: *\nDisallow: /\n')
+    count, total = 0, 0
+    if config:
+        sites = json.loads(config.read_text(encoding='utf-8'))
+        used = {'app', 'index', 'robots'}
+        for route, spec in sites.items():
+            if (not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9_-]{1,63}', route)
+                    or route.casefold() in used):
+                raise ValueError('Choose a distinct URL segment per project')
+            used.add(route.casefold())
+            total += pack_garden(out/route, spec, config.parent, html, compact)
+            count += 1
+    print(f'Staged the planner with {count} private links, {total} source bytes')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('destination', type=Path)
+    parser.add_argument('--build', type=Path, default=Path('build-web'))
+    parser.add_argument('--config', type=Path,
+                        help='local JSON file of routes and reviewed file hashes')
+    parser.add_argument('--compact', action='store_true',
+                        help='compress surveyed data further (requires numpy)')
+    args = parser.parse_args()
+    out = args.destination
+    if out.exists() or out.is_symlink():
+        parser.error('Choose a new output directory')
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        stage = Path(tmp)/'new'
+        package(args.build, stage, args.config, args.compact)
+        stage.rename(out)
+
+
+if __name__ == '__main__':
+    main()

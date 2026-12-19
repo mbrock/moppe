@@ -2,7 +2,7 @@
 
 Dārzs opens a garden with a drawn or surveyed surface. Terrain, boundaries, trees,
 neighbouring buildings and yard stay in one local coordinate frame. The
-application uses Moppe's desktop host, renderer, walker, route search,
+application uses Moppe's SDL host on desktop and WebGPU, renderer, walker, route search,
 character rig, atmosphere and solar clock. It opens a property
 without generating or changing a game world. See
 [Dārzs and the Moppe engine](garden-architecture.md) for the architecture,
@@ -14,6 +14,9 @@ local data. A checkout alone does not include that private study. For the
 adaptable Kalna location in normal play see [the Rīga guide](riga.md).
 
 ## Start a session
+
+For the [browser planner and individual garden links](garden-web.md), use
+`make garden-web-serve` and open <http://localhost:8080> in a WebGPU browser.
 
 Build with the desktop dependencies in the repository guide. On Linux run
 these commands inside `nix develop`. A project directory holds `site/` and
@@ -278,15 +281,26 @@ street main, outdoor kitchen and digger.
 
 ## Take a walk
 
-- Click open ground to walk there. Drag to turn around, scroll to zoom,
-  or steer with WASD. Hold Shift to run. Press `R` to look ahead.
+- Click open ground to walk there. Double-click to run to the same point.
+  Drag to look around, scroll to zoom, or take over with WASD and hold
+  Shift to run. Press `R` to look ahead.
+- Click the gardener or press `I` on foot for the pack. Choose **Walk to
+  beds** to approach the first visible bed in the current layout. Press
+  `Shift+I` for help. The wheel uses Moppe's controls. Point at an icon
+  and click, or select with arrows, the scroll wheel or `R` and confirm
+  with Space or Enter. Right-click or Escape goes back.
+- On a survey with working doors, click a closed door to approach, open it
+  and step through. Click its open panel to close it. Right-click the panel
+  to choose the action. The pack lists entrances and stairs where available.
+  **Garden** lifts the roof indoors and **Eye level** keeps the ceiling.
+  Leave the hose outside before entering.
 - Right-click a patch of ground to read its daily direct sun, inspect
   the current obstruction, measure or place a bed, tree, berry bush,
   hedge, water butt, path or compost bin. A hover outlines the footprint.
   In the garden the character walks to a reachable edge before placing it.
   Escape cancels a walk or pending action.
-- Right-click a raised bed to plant lettuce, carrots, tomatoes or
-  strawberries. **Bare soil** or **No crop** clears the crop. **Tend bed**
+- Right-click a raised bed to plant lettuce, carrots, tomatoes,
+  strawberries or Three Sisters (maize, climbing beans and squash). **Bare soil** or **No crop** clears the crop. **Tend bed**
   reopens the choices. In plan view the change takes effect immediately.
 - Select a new raised bed to see the estimated litres of fill and the
   depth range from the high to the low side. The top stays level. Height

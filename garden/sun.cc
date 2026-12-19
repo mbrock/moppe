@@ -1,6 +1,7 @@
 #include "sun.hh"
 
 #include <moppe/file_output.hh>
+#include <moppe/parallel.hh>
 #include <moppe/render/tree_archetypes.hh>
 #include <moppe/spatial/footprint.hh>
 
@@ -10,7 +11,6 @@
 #include <iomanip>
 #include <limits>
 #include <stdexcept>
-#include <thread>
 
 namespace moppe::garden {
   game::SkyReading sky_at (const Survey& site, Date date, hours_t hour) {
@@ -497,17 +497,18 @@ namespace moppe::garden {
     return study;
   }
 
-  SunMap sample_day (const Survey& s,
-                     const Shade& shade,
-                     Date date,
-                     Visibility v,
-                     meters_t step,
-                     const Shade* proposals,
-                     std::stop_token cancel,
-                     const Shade* previous) {
+  SunSampler::SunSampler (const Survey& s,
+                          const Shade& shade,
+                          Date date,
+                          Visibility v,
+                          meters_t step,
+                          const Shade* proposals,
+                          const Shade* previous)
+      : m_site (s), m_world (shade), m_proposals (proposals),
+        m_previous (previous), m_day (s, date),
+        m_map { date, v, step, {}, previous && v.proposed, {}, {} } {
     if (step < .1f * u::m || step > 10.f * u::m)
       throw std::invalid_argument ("Invalid sun study resolution");
-    SunMap result { date, v, step, {}, previous && v.proposed, {}, {} };
     auto [lo, hi] = s.parcel.bounds ();
     const auto x = x_of (lo), z = z_of (lo);
     const auto x1 = x_of (hi), z1 = z_of (hi);
@@ -518,75 +519,92 @@ namespace moppe::garden {
       for (auto i = start (x); i < x1; i += step) {
         auto here = plan_position (i, j);
         if (s.parcel.contains (here))
-          result.cells.push_back ({ sensor_at (s, shade, here, v, proposals) });
+          m_map.cells.push_back ({ sensor_at (s, shade, here, v, proposals) });
       }
     // Sample the tops separately. A parcel cell crossing a rim must
     // never hang off the box. These readings match the nine-point study
     // and stay out of the parcel area totals and the regular CSV grid.
     for (const auto& bed : shade.beds ())
-      result.beds.push_back ({ bed, true });
+      m_map.beds.push_back ({ bed, true });
     if (proposals && v.proposed)
       for (const auto& bed : proposals->beds ())
-        result.beds.push_back ({ bed, false });
-    for (auto& b : result.beds)
+        m_map.beds.push_back ({ bed, false });
+    for (auto& b : m_map.beds)
       for (int i = 0; i < 9; ++i)
         b.readings[i].point =
           sensor_at (s, shade, b.bed.probe (i % 3, i / 3), v, proposals);
-    const SunDay day (s, date);
-    std::atomic<std::size_t> next {};
-    auto run = [&] {
-      while (!cancel.stop_requested ()) {
-        auto i = next.fetch_add (1, std::memory_order_relaxed);
-        auto count = result.cells.size ();
-        if (i >= count + 9 * result.beds.size ())
-          break;
-        auto& cell = i < count
-                       ? result.cells[i]
-                       : result.beds[(i - count) / 9].readings[(i - count) % 9];
-        if (!result.comparing) {
-          cell.sun = day.at (shade, cell.point, v, proposals);
-          continue;
-        }
-        const auto other = sensor_at (s, shade, plan (cell.point), v, previous);
-        cell.previous_soil = y_of (other) - sensor_height;
-        // Most pairs have the same height. Share the district ray there.
-        // A moved bed changes the soil level and needs a fresh ray.
-        if (other == cell.point) {
-          int current = 0, prior = 0;
-          for (auto d : day.rays)
-            if (shade.lit (cell.point, d, v)) {
-              current += !proposals || proposals->lit (cell.point, d, v);
-              prior += previous->lit (other, d, v);
-            }
-          cell.sun = current * step_time;
-          cell.change = (current - prior) * step_time;
-        } else {
-          cell.sun = day.at (shade, cell.point, v, proposals);
-          cell.change = cell.sun - day.at (shade, other, v, previous);
-        }
+  }
+
+  std::size_t SunSampler::size () const {
+    return m_map.cells.size () + 9 * m_map.beds.size ();
+  }
+
+  void SunSampler::sample (std::size_t first,
+                           std::size_t last,
+                           std::stop_token cancel) {
+    const auto count = m_map.cells.size ();
+    const auto v = m_map.visibility;
+    last = std::min (last, size ());
+    for (auto i = first; i < last && !cancel.stop_requested (); ++i) {
+      auto& cell = i < count
+                     ? m_map.cells[i]
+                     : m_map.beds[(i - count) / 9].readings[(i - count) % 9];
+      if (!m_map.comparing) {
+        cell.sun = m_day.at (m_world, cell.point, v, m_proposals);
+        continue;
       }
-    };
-    {
-      std::vector<std::jthread> workers;
-      const int count =
-        std::clamp (std::thread::hardware_concurrency (), 1u, 5u);
-      for (int i = 1; i < count; ++i)
-        workers.emplace_back (run);
-      run ();
+      const auto other =
+        sensor_at (m_site, m_world, plan (cell.point), v, m_previous);
+      cell.previous_soil = y_of (other) - sensor_height;
+      // Most pairs have the same height. Share the district ray there.
+      // A moved bed changes the soil level and needs a fresh ray.
+      if (other == cell.point) {
+        int current = 0, prior = 0;
+        for (auto d : m_day.rays)
+          if (m_world.lit (cell.point, d, v)) {
+            current += !m_proposals || m_proposals->lit (cell.point, d, v);
+            prior += m_previous->lit (other, d, v);
+          }
+        cell.sun = current * step_time;
+        cell.change = (current - prior) * step_time;
+      } else {
+        cell.sun = m_day.at (m_world, cell.point, v, m_proposals);
+        cell.change = cell.sun - m_day.at (m_world, other, v, m_previous);
+      }
     }
-    if (cancel.stop_requested ()) {
-      result.cells.clear ();
-      result.beds.clear ();
-    }
-    for (const auto& cell : result.cells) {
+  }
+
+  SunMap SunSampler::finish () && {
+    const auto step = m_map.step;
+    for (const auto& cell : m_map.cells) {
       if (cell.sun >= 6.f * si::hour)
-        result.area.six_hours += step * step;
+        m_map.area.six_hours += step * step;
       if (cell.change <= -1.f * si::hour)
-        result.area.lost += step * step;
+        m_map.area.lost += step * step;
       if (cell.change >= 1.f * si::hour)
-        result.area.gained += step * step;
+        m_map.area.gained += step * step;
     }
-    return result;
+    return std::move (m_map);
+  }
+
+  SunMap sample_day (const Survey& s,
+                     const Shade& shade,
+                     Date date,
+                     Visibility v,
+                     meters_t step,
+                     const Shade* proposals,
+                     std::stop_token cancel,
+                     const Shade* previous) {
+    SunSampler study (s, shade, date, v, step, proposals, previous);
+    // Keep the five-lane limit. The engine runs the same range on a
+    // single thread when a page prints or the desktop requests one.
+    const auto grain = std::max<std::size_t> (32, (study.size () + 4) / 5);
+    parallel_for (study.size (), grain, [&] (auto first, auto last) {
+      study.sample (first, last, cancel);
+    });
+    if (cancel.stop_requested ())
+      return { date, v, step, {}, previous && v.proposed, {}, {} };
+    return std::move (study).finish ();
   }
 
   fs::path SunMap::save (const Survey& s,

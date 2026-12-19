@@ -45,6 +45,10 @@ namespace moppe::garden {
         return m_options.automated () ? nullptr : &m_air;
       }
 
+      TouchMode touch_mode () const override {
+        return TouchMode::editor;
+      }
+
       std::optional<platform::host_time_t> script_seconds () const override {
         if (!m_options.automated ())
           return {};
@@ -100,6 +104,16 @@ namespace moppe::garden {
           m_video.finish ();
           platform::request_quit ();
         }
+      }
+
+      bool draws_cursor () const override {
+        return !m_options.automated () && m_garden && m_garden->draws_cursor ();
+      }
+
+      void
+      cursor_position (std::optional<platform::CursorPosition> tip) override {
+        if (m_garden)
+          m_garden->cursor_position (tip);
       }
 
       void key (Key k, bool down) override {
@@ -235,7 +249,7 @@ namespace moppe::garden {
   int run_planner (Options options,
                    const platform::Config& window,
                    std::optional<Survey> site) {
-    Studio studio (std::move (options), std::move (site));
-    return platform::run (studio, window);
+    return platform::run (
+      std::make_unique<Studio> (std::move (options), std::move (site)), window);
   }
 }

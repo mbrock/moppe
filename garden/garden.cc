@@ -1,12 +1,15 @@
 #include "garden.hh"
 #include "existing.hh"
+#include "house.hh"
 #include "plot.hh"
 #include "yard.hh"
 
 #include <moppe/game/irrigation_audio.hh>
+#include <moppe/game/yard_audio.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/render/surface_detail.hh>
 
+#include <chrono>
 #include <cmath>
 #include <iostream>
 
@@ -125,7 +128,9 @@ namespace moppe::garden {
   }
 
   Garden::~Garden () {
+#if !MOPPE_THREADLESS
     m_cancel.request_stop ();
+#endif
   }
 
   void Garden::setup (render::Renderer& r, int width, int height) {
@@ -189,14 +194,19 @@ namespace moppe::garden {
         nearby += std::max (0.f, 1.f - scalar_value (d / (23.f * u::m)));
       });
     audio.canopy = std::min (1.f, .13f * nearby) * proportion[one];
-    audio.wind = .52f * proportion[one];
+    const auto shelter = m_inside.numerical_value_in (one);
+    audio.boots.hardness +=
+      (.78f * proportion[one] - audio.boots.hardness) * shelter;
+    audio.wind = (.52f - .43f * shelter) * proportion[one];
     audio.birds =
       sky.daylight * (.29f + .58f * audio.canopy.numerical_value_in (one));
+    audio.birds *= 1.f - .67f * shelter;
     if (!m_view.visibility.foliage) {
       audio.canopy *= .24f;
       audio.birds *= .19f;
     }
-    if (m_person.supply ().installed () || m_digger.sand ().natural) {
+    if (m_person.supply ().installed () || m_digger.sand ().natural ||
+        !m_person.doors ().empty ()) {
       const auto ear =
         moved (pose.position, displacement ({}, 1.6f * u::m, {}));
       auto source = [&] (position_t point, meters_t reach) {
@@ -214,17 +224,17 @@ namespace moppe::garden {
         game::irrigation::listen (
           audio, m_person.water (), m_person.supply (), source);
       m_digger.listen (audio, source (m_site.yard.sand.at, 8.f * u::m));
-      const auto door = m_person.yard ().doors[game::yard::store];
-      const auto t = door.travel.numerical_value_in (one);
-      if (t > 0 && t < 1) {
-        audio.yard.source =
-          source (game::yard::threshold (m_site.yard, game::yard::store).at,
-                  12.f * u::m);
-        audio.yard.hinge = smoothstep (.06f, .29f, t) *
-                           (1.f - smoothstep (.76f, .99f, t)) * proportion[one];
-        audio.yard.impact =
-          std::exp (-34.f * std::min (t, 1.f - t)) * proportion[one];
-      }
+      game::yard::listen (
+        audio.yard,
+        m_person.yard ().doors[game::yard::store],
+        source (game::yard::threshold (m_site.yard, game::yard::store).at,
+                12.f * u::m),
+        true);
+      for (int i = 0; i < int (m_person.doors ().size ()); ++i)
+        game::yard::listen (
+          audio.yard,
+          m_person.doors ()[i],
+          source (m_site.interior.doors[i].threshold ().at, 12.f * u::m));
     }
     if (pose.pick_age < game::WalkerPose::pick_time) {
       audio.yard.source.gain = .83f * proportion[one];
@@ -238,13 +248,23 @@ namespace moppe::garden {
 
   void Garden::tick (seconds_t dt, int number) {
     m_view.elapsed += dt;
+    if (m_wheel.open ())
+      m_wheel.tick (dt);
     picture_ready ();
-    if (m_print.valid () && m_print.wait_for (std::chrono::seconds (0)) ==
-                              std::future_status::ready) {
+    if (m_layout_picker.valid () &&
+        m_layout_picker.wait_for (std::chrono::seconds (0)) ==
+          std::future_status::ready)
+      layout_action (Action::layout_import, 0);
+    if (m_print.valid () && m_print.wait_for (std::chrono::seconds (0)) !=
+                              std::future_status::timeout) {
       try {
         auto files = m_print.get ();
         std::cout << "Dārzs: saved " << files.a3 << " and " << files.a4 << '\n';
+#ifdef __EMSCRIPTEN__
+        m_menu.notice = "A3 and A4 plans ready to download";
+#else
         m_menu.notice = "Saved A3 and A4 in Plans / Layouts";
+#endif
         say (m_menu.notice);
       } catch (const std::exception& e) {
         std::cerr << "Dārzs: " << e.what () << '\n';
@@ -258,7 +278,7 @@ namespace moppe::garden {
     const auto t = seconds_value (dt);
     if (m_view.playing)
       clock (m_view.hour + t * .6f * si::hour);
-    if (!m_inspect.editing) {
+    if (!m_inspect.editing && !m_wheel.open ()) {
       int f = int (m_held.contains (Key::W)) - int (m_held.contains (Key::S));
       int r = int (m_held.contains (Key::D)) - int (m_held.contains (Key::A));
       if (m_view.on_foot ()) {
@@ -300,6 +320,10 @@ namespace moppe::garden {
       }
     }
     const bool walking = m_digger.approaching ();
+    const auto lift = m_person.cutaway () ? 1.f : 0.f;
+    m_inside = (lift + (m_inside.numerical_value_in (one) - lift) *
+                         std::exp (-8.f * t)) *
+               proportion[one];
     m_digger.advance (dt, m_person);
     if (walking && m_digger.mounted ()) {
       m_held.clear ();
@@ -352,6 +376,19 @@ namespace moppe::garden {
     auto frame = camera ();
     auto sky = sky_at (m_site, m_view.day, m_view.hour);
     auto fp = frame.params (sky, m_view.elapsed, m_view.haze (m_site));
+    if (m_view.on_foot ()) {
+      fp.bloom = true;
+      fp.lens_flare = !m_person.indoors ();
+      fp.auto_exposure = true;
+      if (m_view.mode == Mode::garden) {
+        const auto& home = m_site.interior;
+        const auto& floor = m_person.show_loft () ? home.loft : home.floor;
+        if (floor && m_inside > .005f * proportion[one]) {
+          fp.cutaway = game::indoor::cutaway (room_for (*floor), frame.eye, {});
+          fp.cutaway.amount = m_inside;
+        }
+      }
+    }
     if (m_view.mode == Mode::scan)
       fp.clear_color = DisplayColor (.17f, .22f, .21f);
     if (m_reset) {
@@ -362,7 +399,9 @@ namespace moppe::garden {
       return false;
     m_scene.draw (
       r, m_site, frame, m_view, sky, m_plan, m_inspect, m_person, m_digger);
-    if (m_view.hud)
+    if (m_wheel.open ())
+      m_panel.wheel (r, frame, m_wheel);
+    else if (m_view.hud)
       m_panel.draw (r,
                     m_site,
                     frame,
@@ -380,6 +419,8 @@ namespace moppe::garden {
                     m_y,
                     m_map ? &*m_map : nullptr,
                     light_reference ());
+    if (m_cursor && draws_cursor ())
+      draw_cursor (r);
     if (!m_snapshot.empty ()) {
       r.request_screenshot (m_snapshot.string ());
       m_snapshot.clear ();
@@ -414,13 +455,42 @@ namespace moppe::garden {
     auto visible = m_view.visibility;
     visible.foliage = false;
     visible.open_store = m_view.on_foot () && m_person.at_store ();
-    visible.lift_roofs = m_view.cutaway;
+    visible.lift_roofs =
+      m_view.cutaway || (m_view.mode == Mode::garden && m_person.cutaway ());
     return visible;
   }
 
   Frame Garden::camera () const {
     auto frame = m_view.frame (m_site, m_w, m_h);
     const auto visible = camera_visibility ();
+    if (m_view.on_foot () &&
+        (m_inside > .005f * proportion[one] || m_person.upstairs ())) {
+      if (m_view.mode == Mode::garden) {
+        auto view = m_view;
+        const auto lift = m_inside.numerical_value_in (one);
+        // Orbit and zoom remain live on both sides of the threshold.
+        const auto elevation = std::clamp (
+          game::indoor::elevation - view.pitch, 34.f * u::deg, 79.f * u::deg);
+        const auto zoom = scalar_value (view.distance / (7.4f * u::m));
+        view.pitch += (-elevation - view.pitch) * lift;
+        view.distance +=
+          (std::clamp (game::indoor::boom * zoom, 3.2f * u::m, 14.f * u::m) -
+           view.distance) *
+          lift;
+        frame = view.frame (m_site, m_w, m_h);
+      }
+      if (m_person.upstairs () || m_person.climbing ()) {
+        const auto offset =
+          displacement ({},
+                        m_person.ground ().height (m_view.target) -
+                          m_site.walking_level (m_view.target),
+                        {});
+        frame.eye = moved (frame.eye, offset);
+        frame.focus = moved (frame.focus, offset);
+      }
+      if (m_person.cutaway () || m_inside > .35f * proportion[one])
+        return frame;
+    }
     if (m_view.mode == Mode::garden && visible.open_store) {
       // The hose rack sits against the side wall. Lift the view
       // through the open roof as the gardener crosses the threshold.
@@ -452,6 +522,21 @@ namespace moppe::garden {
                    m_person.ground ().height (m_view.target) + 1.18f * u::m);
       auto ray = direction_of (frame.eye - origin);
       Hit wall = m_world.first (origin, ray, visible);
+      // Backing into a wall at a tap should keep both hands in sight.
+      // Swing the boom up before shortening it, keeping the same bearing.
+      if ((wall.kind == Block::structure || wall.kind == Block::building) &&
+          !visible.open_store &&
+          wall.distance < (frame.eye - origin).magnitude () &&
+          wall.distance < 5.f * u::m) {
+        auto view = m_view;
+        const auto lift =
+          1.f - smoothstep (1.8f, 5.f, meters_value (wall.distance));
+        view.pitch +=
+          (std::min (view.pitch, -78.f * u::deg) - view.pitch) * lift;
+        frame = view.frame (m_site, m_w, m_h);
+        ray = direction_of (frame.eye - origin);
+        wall = m_world.first (origin, ray, visible);
+      }
       if (visible.proposed) {
         const auto built = m_proposals.first (origin, ray, visible);
         if (built.kind != Block::clear &&
@@ -562,11 +647,43 @@ namespace moppe::garden {
     m_inspect.light.reset ();
     m_map.reset ();
     m_scene.clear_heat ();
+#if MOPPE_THREADLESS
+    m_study.reset ();
+#else
     m_cancel.request_stop ();
+#endif
     m_due = m_view.elapsed + .10f * u::s;
   }
 
   void Garden::study (render::Renderer& r) {
+#if MOPPE_THREADLESS
+    // Let the page present frames and change the study while tracing.
+    // invalidate() drops unfinished work before the next batch can run.
+    if (!m_study && !m_map && (m_view.layer == Layer::sun || m_export) &&
+        m_view.elapsed >= m_due) {
+      m_study.emplace (m_site,
+                       m_world,
+                       m_view.day,
+                       m_view.visibility,
+                       .5f * u::m,
+                       &m_proposals,
+                       m_view.difference ? light_reference () : nullptr);
+      m_next_reading = 0;
+    }
+    if (m_study) {
+      using Clock = std::chrono::steady_clock;
+      const auto until = Clock::now () + std::chrono::milliseconds (6);
+      do {
+        m_study->sample (m_next_reading, m_next_reading + 16);
+        m_next_reading += 16;
+      } while (m_next_reading < m_study->size () && Clock::now () < until);
+      if (m_next_reading >= m_study->size ()) {
+        m_map = std::move (*m_study).finish ();
+        m_study.reset ();
+        m_scene.heat (r, m_site, *m_map);
+      }
+    }
+#else
     if (m_job.valid () && m_job.wait_for (std::chrono::seconds (0)) ==
                             std::future_status::ready) {
       auto result = m_job.get ();
@@ -598,6 +715,7 @@ namespace moppe::garden {
                                                before ? &*before : nullptr);
                           });
     }
+#endif
     if (m_map && m_export) {
       m_export = false;
       try {
