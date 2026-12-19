@@ -3,6 +3,7 @@
 
 #include <moppe/environment.hh>
 #include <moppe/game/fishing.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
 #if defined(__APPLE__)
@@ -2962,8 +2963,7 @@ namespace moppe {
           n > 1e-4f * one)
         ahead = plan_unit_direction (plan_value (chart.ahead) /
                                      n.numerical_value_in (one));
-      const plan_direction_t right = plan_unit_direction (
-        Vec2 (-plan_value (ahead).z (), plan_value (ahead).x ()));
+      const plan_direction_t right = spatial::right_of (ahead);
       m_last_chart_view = MapViewTransform {
         .center = chart.subject,
         .period = chart.period,

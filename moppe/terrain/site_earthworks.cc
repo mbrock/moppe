@@ -1,5 +1,7 @@
 #include <moppe/terrain/site_earthworks.hh>
 
+#include <moppe/spatial/geometry.hh>
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -31,11 +33,6 @@ namespace moppe::terrain {
                  : plan_unit_direction (Vec2 (0.0f, 1.0f));
       }
 
-      plan_direction_t left_of (const plan_direction_t& fwd) {
-        const auto f = plan_value (fwd);
-        return plan_unit_direction (Vec2 (f.z (), -f.x ()));
-      }
-
       meters_t rounded_box_outside (
         meters_t lx, meters_t lz, meters_t hx, meters_t hz, meters_t r) {
         const meters_t cr = std::clamp (r, m0, std::min (hx, hz));
@@ -62,7 +59,7 @@ namespace moppe::terrain {
           return { field, p0, ElevationChange {} };
 
         const plan_direction_t fwd = level_dir (pad.forward);
-        const plan_direction_t left = left_of (fwd);
+        const plan_direction_t left = spatial::left_of (fwd);
         const meters_t lx =
           x_of (d) * plan_value (left).x () + z_of (d) * plan_value (left).z ();
         const meters_t lz =
@@ -320,7 +317,7 @@ namespace moppe::terrain {
                                       SurfaceElevation min_elevation) {
     using namespace earthworks_parts;
     const plan_direction_t fwd = level_dir (forward);
-    const plan_direction_t left = left_of (fwd);
+    const plan_direction_t left = spatial::left_of (fwd);
     std::vector<SurfaceElevation> samples;
     if (half_z <= m0) {
       samples.reserve (17);
@@ -361,7 +358,7 @@ namespace moppe::terrain {
                                          SurfaceElevation min_elevation) {
     using namespace earthworks_parts;
     const plan_direction_t fwd = level_dir (forward);
-    const plan_direction_t left = left_of (fwd);
+    const plan_direction_t left = spatial::left_of (fwd);
     meters_f64_t sum_z = 0.0 * u::m;
     quantity<pow<2> (si::metre), double> sum_zz = 0.0 * u::m2;
     meters_f64_t sum_h = 0.0 * u::m;

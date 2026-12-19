@@ -7,6 +7,7 @@
 #include <moppe/game/snow.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/roads.hh>
 
 #include <algorithm>
@@ -99,24 +100,36 @@ namespace moppe::game {
         return none;
       if (bike && !session.ridden_bike ().grounded ())
         return none;
-      const position_t at = session.subject_position ();
-      const Vec3& here = position_value (at);
-      const terrain::RoadSample road =
-        roads->nearest (plan_position (here[0], here[2]));
+      const auto here = plan (session.subject_position ());
+      const auto road = roads->nearest (here);
       if (!road.found || road.kind != terrain::Road::Kind::Road)
         return none;
-      Vec3 ahead = direction_value (session.subject_heading ());
-      ahead[1] = 0.0f;
-      if (length2 (ahead) < 1e-6f)
+      const auto horizontal =
+        plan (direction_value (session.subject_heading ()));
+      if (length2 (horizontal) < 1e-6f)
         return none;
-      ahead = normalized (ahead);
-      const Vec3 right = normalized (cross (ahead, Vec3 (0.0f, 1.0f, 0.0f)));
-      const plan_direction_t& road_way = road.direction;
-      Vec3 way = lift (plan_value (road_way));
-      if (dot (way, ahead) < 0.0f)
-        way = -way;
-      const radians_t askew =
-        std::atan2 (dot (way, right), dot (way, ahead)) * u::rad;
+      const plan_direction_t ahead =
+        plan_unit_direction (normalized (horizontal));
+      const auto right = spatial::right_of (ahead);
+      const auto relative_angle = [&] (const auto& to) {
+        return std::atan2 (dot (plan_value (to), plan_value (right)),
+                           dot (plan_value (to), plan_value (ahead))) *
+               u::rad;
+      };
+      // The sampled tangent can point either way along the road. Its
+      // signed offset always uses the original direction.
+      const auto onward = [] (const terrain::RoadSample& lane,
+                              const plan_direction_t& previous) {
+        return dot (plan_value (lane.direction), plan_value (previous)) < 0.f
+                 ? -lane.direction
+                 : lane.direction;
+      };
+      const auto middle = [] (plan_position_t p,
+                              const terrain::RoadSample& lane) {
+        return p - along (spatial::right_of (lane.direction), lane.across);
+      };
+      const auto way = onward (road, ahead);
+      const radians_t askew = relative_angle (way);
       const terrain::RoadFormation& formation = roads->formation ();
       const meters_t tread = formation.half_width + formation.shoulder;
       const proportion_t reach =
@@ -124,7 +137,7 @@ namespace moppe::game {
                             meters_value (tread) + 3.0f,
                             std::abs (meters_value (road.across)))) *
         proportion[one];
-      const proportion_t along =
+      const proportion_t aligned =
         (1.0f - smoothstep (0.4f, 0.7f, std::abs (radians_value (askew)))) *
         proportion[one];
       const kilometres_per_hour_t kmh = session.subject_speed_kmh ();
@@ -132,7 +145,7 @@ namespace moppe::game {
         smoothstep (8.0f, 18.0f, kmh.numerical_value_in (u::km / u::h)) *
         proportion[one];
       const proportion_t help =
-        quantity_cast<proportion> (reach * along * moving);
+        quantity_cast<proportion> (reach * aligned * moving);
       if (help <= 0.0f)
         return none;
       const speed_t speed =
@@ -141,41 +154,28 @@ namespace moppe::game {
       // Walks the road's middle on from here, a few metres a step, and
       // calls `visit` with the distance and the way at each step.
       const auto walk = [&] (meters_t far, meters_t step, auto&& visit) {
-        Vec3 p =
-          here -
-          Vec3 (-plan_value (road_way).z (), 0.0f, plan_value (road_way).x ()) *
-            meters_value (road.across);
-        Vec3 w = way;
+        auto p = middle (here, road);
+        auto w = way;
         for (meters_t d = step; d <= far; d += step) {
-          const Vec3 q = p + w * meters_value (step);
-          const terrain::RoadSample s =
-            roads->nearest (plan_position (q[0], q[2]));
+          const auto q = p + along (w, step);
+          const auto s = roads->nearest (q);
           if (!s.found || s.kind != terrain::Road::Kind::Road)
             return;
-          const plan_direction_t& s_way = s.direction;
-          Vec3 next = lift (plan_value (s_way));
-          if (dot (next, w) < 0.0f)
-            next = -next;
-          p =
-            q - Vec3 (-plan_value (s_way).z (), 0.0f, plan_value (s_way).x ()) *
-                  meters_value (s.across);
-          w = next;
-          visit (d, moppe::position (p), unit_direction (w));
+          p = middle (q, s);
+          w = onward (s, w);
+          visit (d, p, w);
         }
       };
 
       // The middle of the road some way on, steered for.
-      const meters_t lookahead =
-        std::max (6.0f * u::m, 0.7f * speed_value (speed) * u::m);
-      position_t aim = moppe::position (here + way * meters_value (lookahead));
-      walk (
-        lookahead,
-        lookahead / 3.0f,
-        [&] (meters_t, const position_t& p, const direction_t&) { aim = p; });
-      Vec3 to = position_value (aim) - here;
-      to[1] = 0.0f;
-      const radians_t error =
-        std::atan2 (dot (to, right), dot (to, ahead)) * u::rad;
+      const meters_t lookahead = std::max (6.0f * u::m, 0.7f * u::s * speed);
+      plan_position_t aim = here + along (way, lookahead);
+      walk (lookahead,
+            lookahead / 3.0f,
+            [&] (meters_t, const plan_position_t& p, const plan_direction_t&) {
+              aim = p;
+            });
+      const radians_t error = relative_angle (aim - here);
       const control_signal_t want = quantity_cast<control_signal> (
         std::clamp (2.5f * radians_value (error), -0.5f, 0.5f) *
         control_signal[one] * help);
@@ -198,17 +198,17 @@ namespace moppe::game {
                                               3.0f * u::m / pow<2> (u::s);
       constexpr meters_t step = 3.0f * u::m;
       speed_t allowed = 1e9f * (u::m / u::s);
-      Vec3 last_way = way;
+      plan_direction_t last_way = way;
       meters_t last_d = 0.0f * u::m;
       walk (
         std::max (24.0f * u::m,
                   (speed * speed / (2.0f * slowing)) + 12.0f * u::m),
         step,
-        [&] (meters_t d, const position_t&, const direction_t& w) {
+        [&] (meters_t d, const plan_position_t&, const plan_direction_t& w) {
           if (d - last_d >= (9.0f - 1e-3f) * u::m) {
             const radians_t bend =
-              std::acos (
-                std::clamp (dot (direction_value (w), last_way), -1.0f, 1.0f)) *
+              std::acos (std::clamp (
+                dot (plan_value (w), plan_value (last_way)), -1.0f, 1.0f)) *
               u::rad;
             const per_metre_t curvature =
               radians_value (bend) / meters_value (d - last_d) / u::m;
@@ -226,7 +226,7 @@ namespace moppe::game {
                              meters_value (before)) *
                   (u::m / u::s));
             }
-            last_way = direction_value (w);
+            last_way = w;
             last_d = d;
           }
         });

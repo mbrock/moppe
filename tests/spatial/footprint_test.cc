@@ -14,6 +14,15 @@ MOPPE_TEST (spatial_headings_and_vertical_axes_have_stable_normals) {
   MOPPE_CHECK (spatial::level_dir (along (up, 8.f * u::m)) == south);
   MOPPE_CHECK (spatial::left_of (south) == east);
   MOPPE_CHECK (spatial::left_of (east) == -south);
+  for (const direction_t way : { east, south, -east, -south }) {
+    const plan_direction_t forward =
+      plan_unit_direction (plan (direction_value (way)));
+    const auto left = spatial::left_of (forward);
+    MOPPE_CHECK (plan_value (left) ==
+                 plan (direction_value (spatial::left_of (way))));
+    MOPPE_CHECK (spatial::right_of (left) == forward);
+    MOPPE_CHECK (spatial::right_of (forward) == -left);
+  }
   MOPPE_CHECK (spatial::bearing ({}) == -south);
   for (const auto& axis :
        { east, up, direction_of (displacement (Vec3 (2, 5, -2))) }) {

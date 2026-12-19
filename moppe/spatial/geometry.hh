@@ -44,6 +44,15 @@ namespace moppe::spatial {
     return unit_direction (Vec3 (d[2], 0.f, -d[0]));
   }
 
+  inline plan_direction_t left_of (const plan_direction_t& forward) {
+    const auto& d = plan_value (forward);
+    return plan_unit_direction (Vec2 (d.z (), -d.x ()));
+  }
+
+  inline plan_direction_t right_of (const plan_direction_t& forward) {
+    return -left_of (forward);
+  }
+
   // Right-handed cross section of a tube or ring with a unit axis.
   // Choose the reference away from the pole to keep verticals stable.
   struct CrossSection {

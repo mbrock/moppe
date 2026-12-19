@@ -4,6 +4,7 @@
 #include <moppe/game/world_rasters.hh>
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/spatial/large_allocator.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -371,8 +372,7 @@ namespace moppe::game {
                                pixels_t half_width,
                                pixels_t half_length) {
         constexpr pixels_t half_pixel = 0.5f * u::px;
-        const plan_direction_t right = plan_unit_direction (
-          Vec2 (-plan_value (forward).z (), plan_value (forward).x ()));
+        const plan_direction_t right = spatial::right_of (forward);
         const pixels_t ex =
           std::fabs (plan_value (forward).x ()) * half_length +
           std::fabs (plan_value (right).x ()) * half_width + 1.0f * u::px;
