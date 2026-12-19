@@ -459,6 +459,26 @@ namespace moppe::test {
       }
   }
 
+  MOPPE_TEST (irrigation_reading_controls_needs_no_heap) {
+    WaterVisit v;
+    const auto at = v.target (Valve::raise_lid).stand;
+    v.use (Valve::raise_lid);
+    v.use (Valve::take_coil);
+#ifdef MOPPE_PROFILE_ALLOCATIONS
+    const auto before = nxtrt::alloc_trace::snapshot ();
+#endif
+    // Valve and lid share a stance, and putting the hose down stays last.
+    const auto offers = flow::offers (v.p, v.w, at, v.period);
+    const auto top = flow::offer (v.p, v.w, at, v.period);
+    MOPPE_CHECK (offers.size () == 3 && top == offers.front ());
+    MOPPE_CHECK (top->action == Valve::supply_on);
+    MOPPE_CHECK (offers[1].action == Valve::lower_lid);
+    MOPPE_CHECK (offers[2].action == Valve::put_down);
+#ifdef MOPPE_PROFILE_ALLOCATIONS
+    MOPPE_CHECK (nxtrt::alloc_trace::snapshot ().calls == before.calls);
+#endif
+  }
+
   MOPPE_TEST (irrigation_draws_a_warm_hose_without_allocating) {
     WaterVisit v;
     v.supply ();

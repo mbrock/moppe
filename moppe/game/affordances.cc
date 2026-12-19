@@ -534,14 +534,12 @@ namespace moppe::game {
   }
 
   void Affordances::offer (Affordance action) {
-    if (m_count == capacity)
-      throw std::length_error ("too many simultaneous affordances");
-    m_actions[m_count++] = action;
+    m_actions.push_back (action);
   }
 
   void Affordances::prefer (Affordance action) {
     offer (action);
-    auto last = m_actions.begin () + m_count;
+    auto last = m_actions.end ();
     std::rotate (m_actions.begin (), last - 1, last);
   }
 

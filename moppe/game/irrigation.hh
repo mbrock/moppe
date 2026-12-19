@@ -1,5 +1,6 @@
 #pragma once
 
+#include <moppe/game/action_list.hh>
 #include <moppe/game/waterworks.hh>
 
 #include <array>
@@ -144,15 +145,21 @@ namespace moppe::game {
   };
 
   namespace irrigation {
+    // The rack or a loose coil, the main and cover, a lever and
+    // coupling per tap, and washing and draining at the sink.
+    inline constexpr auto max_targets = 1 + 2 + 2 * Waterworks::max_taps + 2;
+    using Targets = ActionList<Target, max_targets>;
+    using Offers = ActionList<Control, max_targets + 1>; // plus set down
+
     // Primary action first. The same candidate set is used to validate
     // clicks and key presses, including the state of the container doors.
-    std::vector<Target>
+    Targets
     targets (const Irrigation&, const Waterworks&, bool rack_access = true);
-    std::vector<Control> offers (const Irrigation&,
-                                 const Waterworks&,
-                                 position_t feet,
-                                 plan_extent_t period = {},
-                                 bool rack_access = true);
+    Offers offers (const Irrigation&,
+                   const Waterworks&,
+                   position_t feet,
+                   plan_extent_t period = {},
+                   bool rack_access = true);
     std::optional<Control> offer (const Irrigation&,
                                   const Waterworks&,
                                   position_t feet,

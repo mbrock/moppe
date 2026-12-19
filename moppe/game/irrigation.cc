@@ -119,12 +119,10 @@ namespace moppe::game::irrigation {
     }
   }
 
-  std::vector<Target>
-  targets (const Irrigation& p, const Waterworks& w, bool rack_access) {
-    std::vector<Target> out;
+  Targets targets (const Irrigation& p, const Waterworks& w, bool rack_access) {
+    Targets out;
     if (!w.installed () || p.gesture)
       return out;
-    out.reserve (11);
     const auto add = [&] (Action action,
                           position_t at,
                           position_t stand,
@@ -198,25 +196,32 @@ namespace moppe::game::irrigation {
     return out;
   }
 
-  std::vector<Control> offers (const Irrigation& p,
-                               const Waterworks& w,
-                               position_t feet,
-                               plan_extent_t period,
-                               bool rack_access) {
-    std::vector<Control> near;
+  Offers offers (const Irrigation& p,
+                 const Waterworks& w,
+                 position_t feet,
+                 plan_extent_t period,
+                 bool rack_access) {
+    Offers near;
     if (p.gesture)
       return near;
-    auto list = targets (p, w, rack_access);
-    // Keep insertion order on a fixture. The valve precedes its lid,
-    // the tap precedes its tub and disconnecting is always deliberate.
-    std::erase_if (
-      list, [&] (const Target& t) { return !reachable (t, feet, period); });
-    std::stable_sort (list.begin (), list.end (), [&] (auto& a, auto& b) {
-      return distance (feet, a.stand, period) <
-             distance (feet, b.stand, period);
-    });
-    for (const auto& t : list)
-      near.push_back (t.control);
+    // A few reachable controls, usually all on one fixture. Insert in
+    // range order, keeping equal ranges in fixture order (valve before
+    // lid, tap before tub, disconnect last). Compute each range once.
+    std::array<meters_t, max_targets> range;
+    for (const auto& target : targets (p, w, rack_access)) {
+      if (!reachable (target, feet, period))
+        continue;
+      auto i = near.size ();
+      const auto d = distance (feet, target.stand, period);
+      near.push_back (target.control);
+      while (i && d < range[i - 1]) {
+        range[i] = range[i - 1];
+        near[i] = near[i - 1];
+        --i;
+      }
+      range[i] = d;
+      near[i] = target.control;
+    }
     if (p.carrying ())
       near.push_back ({ Action::put_down });
     return near;

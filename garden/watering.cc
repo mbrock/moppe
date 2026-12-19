@@ -125,8 +125,8 @@ namespace moppe::garden {
     return length (p - plan (tap.spout)) <= m_site.yard.water.service.reach ();
   }
 
-  std::vector<Chore> Gardener::tasks () const {
-    std::vector<Chore> result;
+  Chores Gardener::tasks () const {
+    Chores result;
     const auto& k = m_site.yard;
     if (!k.water.installed () || m_water.gesture)
       return result;

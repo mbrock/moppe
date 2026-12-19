@@ -507,8 +507,7 @@ namespace moppe::game {
       : service (config), m_size (count) {
     if (count > max_taps || (service.sink && *service.sink >= count))
       throw std::invalid_argument ("Invalid tap configuration");
-    if (!(service.hose_length >= 5.f * u::m &&
-          service.hose_length <= 50.f * u::m))
+    if (!WaterService::valid_length (service.hose_length))
       throw std::invalid_argument ("Use a hose between 5 and 50 m");
   }
 

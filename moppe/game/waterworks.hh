@@ -23,6 +23,11 @@ namespace moppe::game {
   };
 
   struct WaterService {
+    static constexpr meters_t shortest = 5.f * u::m;
+    static constexpr meters_t longest = 50.f * u::m;
+    static constexpr bool valid_length (meters_t hose) {
+      return hose >= shortest && hose <= longest;
+    }
     meters_t hose_length = 25.f * u::m;
     bool street_main = false;
     std::optional<unsigned> sink;

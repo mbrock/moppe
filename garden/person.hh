@@ -50,6 +50,9 @@ namespace moppe::garden {
     static plan_position_t centre (Cell);
   };
 
+  // The door latch and a set-down button supplement the fixtures.
+  using Chores = game::ActionList<Chore, game::irrigation::max_targets + 2>;
+
   // The actual on-foot character and local point-and-click pathfinder in
   // a fixed (non-periodic) survey. No generated surface or world cache.
   class Gardener {
@@ -61,8 +64,8 @@ namespace moppe::garden {
     bool place (Proposal, bool sowing = false);
     void cancel ();
     Arrival advance (seconds_t dt, Steering);
-    std::vector<Chore> tasks () const;
-    std::vector<Chore> task_buttons () const {
+    Chores tasks () const;
+    Chores task_buttons () const {
       return m_water.gesture ? m_before_use : tasks ();
     }
     std::optional<Chore> nearby () const;
@@ -127,7 +130,7 @@ namespace moppe::garden {
     game::Irrigation m_water;
     Watering m_delivery;
     std::optional<Chore> m_task;
-    std::vector<Chore> m_before_use;
+    Chores m_before_use;
     std::optional<position_t> m_aim;
     game::YardPlay m_yard;
     game::LocalRoute m_search;

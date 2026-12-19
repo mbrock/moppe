@@ -8,6 +8,7 @@
 // not pressed, and every machine reads them its own way
 // (game/machine_controls.hh).
 
+#include <moppe/game/action_list.hh>
 #include <moppe/game/action_wheel.hh>
 #include <moppe/game/machine.hh>
 #include <moppe/map/surface.hh>
@@ -155,13 +156,13 @@ namespace moppe::game {
     std::optional<Affordance> matching (const Affordance& seen) const;
 
     const Affordance* begin () const {
-      return m_actions.data ();
+      return m_actions.begin ();
     }
     const Affordance* end () const {
-      return begin () + m_count;
+      return m_actions.end ();
     }
     bool empty () const {
-      return !m_count;
+      return m_actions.empty ();
     }
     const Affordance& front () const {
       return m_actions.front ();
@@ -176,8 +177,7 @@ namespace moppe::game {
     static constexpr std::size_t capacity = 4 + 12 + 16 + 10 + 2;
 
   private:
-    std::array<Affordance, capacity> m_actions;
-    std::size_t m_count = 0;
+    ActionList<Affordance, capacity> m_actions;
   };
 
   // What can be done here, most pressing first. `around` is the world
