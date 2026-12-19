@@ -28,6 +28,7 @@ add_subdirectory("${MP_UNITS_SOURCE_DIR}/src" mp-units EXCLUDE_FROM_ALL)
 
 nanobind_add_module(moppe_export
   moppe_export.cc
+  "${MOPPE_ROOT}/moppe/spatial/bundle_storage.cc"
   "${MOPPE_ROOT}/third_party/nanoarrow/nanoarrow.c"
   "${MOPPE_ROOT}/third_party/nanoarrow/nanoarrow_ipc.c"
   "${MOPPE_ROOT}/third_party/nanoarrow/flatcc.c")

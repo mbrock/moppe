@@ -153,8 +153,9 @@ namespace moppe::game {
     }
   }
 
-  std::optional<MoppeGame::PointTarget> MoppeGame::sauna_target (
-    position_t eye, direction_t ray, meters_t depth) const {
+  std::optional<PointTarget> MoppeGame::sauna_target (position_t eye,
+                                                      direction_t ray,
+                                                      meters_t depth) const {
     using namespace sauna_trip;
     const auto& room = logic ().m_sauna;
     if (!m_places.sauna || room.busy () || logic ().m_on_moon)

@@ -1,4 +1,5 @@
 #include <moppe/game/animals.hh>
+#include <moppe/gfx/signal.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -90,18 +91,6 @@ namespace moppe::game {
              (1.0f / 16777216.0f) * proportion[one];
     }
 
-    proportion_t smooth01 (proportion_t a, proportion_t b, proportion_t x) {
-      const float t =
-        std::clamp (((x - a) / (b - a)).numerical_value_in (one), 0.0f, 1.0f);
-      return t * t * (3.0f - 2.0f * t) * proportion[one];
-    }
-
-    proportion_t smooth01 (meters_t a, meters_t b, meters_t x) {
-      const float t =
-        std::clamp (((x - a) / (b - a)).numerical_value_in (one), 0.0f, 1.0f);
-      return t * t * (3.0f - 2.0f * t) * proportion[one];
-    }
-
     // A place moved by a displacement.
     position_t offset (const position_t& at, const displacement_t& by) {
       return at + quantity_cast<isq::position_vector> (by);
@@ -188,25 +177,22 @@ namespace moppe::game {
         break;
       case Species::moose:
         // Browse in young and open forest, by the mires.
-        base = smooth01 (0.2f * whole, 0.45f * whole, p.forest)
-                 .numerical_value_in (one) *
-               (1.0f - 0.3f * smooth01 (0.8f * whole, whole, p.forest)
-                                .numerical_value_in (one)) *
-               (0.6f + 0.4f * smooth01 (0.0f * whole, 0.3f * whole, p.bog)
-                                .numerical_value_in (one)) *
-               (whole - p.fell);
+        base = quantity_cast<proportion> (
+          band (0.2f * whole, 0.45f * whole, p.forest) *
+          (whole - 0.3f * band (0.8f * whole, whole, p.forest)) *
+          (0.6f * whole + 0.4f * band (0.0f * whole, 0.3f * whole, p.bog)) *
+          (whole - p.fell));
         break;
       case Species::roe_deer:
         // The edges: half in the open, half under the trees.
         base = quantity_cast<proportion> (
-          smooth01 (0.05f * whole, 0.3f * whole, p.forest) *
-          (whole - smooth01 (0.55f * whole, 0.8f * whole, p.forest)) *
+          band (0.05f * whole, 0.3f * whole, p.forest) *
+          (whole - band (0.55f * whole, 0.8f * whole, p.forest)) *
           (whole - 0.8f * p.fell) * (whole - 0.6f * p.bog));
         break;
       case Species::reindeer:
-        base = smooth01 (0.25f * whole, 0.6f * whole, p.fell)
-                 .numerical_value_in (one) *
-               (whole - p.forest);
+        base = portion (band (0.25f * whole, 0.6f * whole, p.fell),
+                        whole - p.forest);
         break;
       }
       return quantity_cast<proportion> (base * off_road);
@@ -429,9 +415,9 @@ namespace moppe::game {
             scale_factor[one];
           // Each kind keeps a little apart from the others.
           for (const plan_position_t& other : taken)
-            score *= smooth01 (
-                       20.0f * u::m, 60.0f * u::m, flat_distance (at, other, g))
-                       .numerical_value_in (one);
+            score = portion (
+              score,
+              band (20.0f * u::m, 60.0f * u::m, flat_distance (at, other, g)));
           if (score > best_score) {
             best_score = score;
             best = at;
@@ -515,9 +501,9 @@ namespace moppe::game {
         }
         const proportion_t near =
           1.0f * proportion[one] -
-          smooth01 (500.0f * u::m,
-                    1600.0f * u::m,
-                    flat_distance (best, moppe::plan (trailhead), g));
+          band (500.0f * u::m,
+                1600.0f * u::m,
+                flat_distance (best, moppe::plan (trailhead), g));
         const probability_t odds =
           0.14f * (1.0f + 4.0f * near.numerical_value_in (one)) *
           best_score.numerical_value_in (one) * probability[one];
@@ -613,20 +599,16 @@ namespace moppe::game {
         liking (a.species, p).numerical_value_in (one) * scale_factor[one];
       // Animals may cross a road on the way to fresh grass, but never pick
       // the carriageway or its shoulder as a place to stand and graze.
-      score -= 4.0f * p.road.numerical_value_in (one) * scale_factor[one];
+      score -= portion (4.0f * scale_factor[one], p.road);
       const meters_t from_home = flat_distance (at, plan (herd.home), g);
       const meters_t range = herd.range;
-      score -=
-        2.0f *
-        smooth01 (0.7f * range, range, from_home).numerical_value_in (one) *
-        scale_factor[one];
+      score -= portion (2.0f * scale_factor[one],
+                        band (0.7f * range, range, from_home));
       const meters_t from_mates = flat_distance (at, plan (mates), g);
       const meters_t length = t.length;
-      score -= 0.8f *
-               smooth01 (length * 4.0f, length * 12.0f, from_mates)
-                 .numerical_value_in (one) *
-               scale_factor[one];
-      score += 0.15f * rand (r).numerical_value_in (one) * scale_factor[one];
+      score -= portion (0.8f * scale_factor[one],
+                        band (length * 4.0f, length * 12.0f, from_mates));
+      score += portion (0.15f * scale_factor[one], rand (r));
       if (score > best_score) {
         best_score = score;
         best = at;
@@ -1073,9 +1055,8 @@ namespace moppe::game {
         speed =
           t.stock && a.fright < 0.5f * proportion[one] ? t.walk * 1.6f : t.run;
         // Slowing as it draws away.
-        speed *=
-          0.4f + 0.6f * smooth01 (0.0f * u::m, 8.0f * u::m, flat_length (to))
-                          .numerical_value_in (one);
+        speed *= 0.4f + 0.6f * band (0.0f * u::m, 8.0f * u::m, flat_length (to))
+                                 .numerical_value_in (one);
         turn_rate = 3.0f * u::rad / u::s;
         head = 0.0f * head_carriage[one];
         break;

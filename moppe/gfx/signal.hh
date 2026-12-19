@@ -30,6 +30,24 @@
 // quantity registry already had names for and nothing used.
 
 namespace moppe {
+  // Applying a factor or taking a share preserves the kind of the value,
+  // including when that value is itself dimensionless.
+  template <mp_units::Quantity Q>
+  constexpr Q scaled_by (Q value, scale_factor_t factor) {
+    return value * factor.numerical_value_in (mp_units::one);
+  }
+
+  template <mp_units::Quantity Q>
+  constexpr Q portion (Q value, proportion_t share) {
+    return value * share.numerical_value_in (mp_units::one);
+  }
+
+  // Fractional cell coordinate, already in [0, 1].
+  constexpr blend_weight_t cubic_weight (magnitude_t t) {
+    return mp_units::quantity_cast<blend_weight> (
+      t * t * (3.0f * mp_units::one - 2.0f * t));
+  }
+
   // The canonical soft step. Returns 0 below edge0, 1 above edge1, and the
   // cubic ease between them.
   inline float smoothstep (float edge0, float edge1, float value) {

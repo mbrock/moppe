@@ -74,7 +74,7 @@ reduces to a priority list.
 | Use | Why, and the clearest next step |
 | --- | --- |
 | Play director: hands | Four claims and no veto. This is an `if` chain. **Next:** Either give it a rule that can refuse (see overlays below) or fold it into the scene election. |
-| [Arrival](../moppe/game/game_world.cc) and the [world build](../moppe/game/world_loading.cc) | Tasks that yield between stages. The code says so: "There is no choice between events here, so just await it." **Next:** None. This is correct as it stands. |
+| [Arrival](../moppe/game/loading/arrival.cc) and the [world build](../moppe/game/world_loading.cc) | Tasks that yield between stages. The code says so: "There is no choice between events here, so just await it." **Next:** None. This is correct as it stands. |
 | [Survey](../moppe/game/world_survey.cc), [notebook](../moppe/game/notebook.cc) | Buffer loans and layout. Neither is a decision. **Next:** None. |
 
 The [dawn vote](../tests/game/dawn_vote_test.cc) is a well-formed model

@@ -1,3 +1,4 @@
+#include <moppe/terrain/bilinear_ground.hh>
 #include <moppe/terrain/roads.hh>
 
 #include <tests/test.hh>
@@ -72,6 +73,18 @@ namespace {
                                               spacing * mp_units::si::metre),
                                heights);
   }
+}
+
+MOPPE_TEST (ground_interpolates_across_both_seams_but_snaps_depth_cells) {
+  const TerrainDomain domain (3, 2, 2.f * u::m, 4.f * u::m);
+  const std::array heights { elevation (0),  elevation (99), elevation (8),
+                             elevation (16), elevation (99), elevation (40) };
+  const BilinearGround ground { domain, heights };
+  const auto point = plan_position (-0.5f, -3.f);
+  // One quarter in the last column, three quarters in the last row.
+  MOPPE_CHECK (ground.at (point) == elevation (17));
+  MOPPE_CHECK (ground.at (plan_position (5.5f, 5.f)) == elevation (17));
+  MOPPE_CHECK (ground.nearest_cell (point) == 3);
 }
 
 MOPPE_TEST (inland_bus_loop_can_start_at_the_trailhead) {

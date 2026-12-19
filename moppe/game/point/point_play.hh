@@ -1,0 +1,112 @@
+#ifndef MOPPE_GAME_POINT_POINT_PLAY_HH
+#define MOPPE_GAME_POINT_POINT_PLAY_HH
+
+#include <moppe/game/cruise_camera.hh>
+#include <moppe/game/doing.hh>
+#include <moppe/game/frame_view.hh>
+#include <moppe/game/interaction.hh>
+#include <moppe/game/local_route.hh>
+#include <moppe/game/trail_drive.hh>
+#include <moppe/platform/platform.hh>
+
+#include <cstddef>
+#include <optional>
+
+namespace moppe::game {
+  struct PointTarget {
+    position_t at;
+    std::optional<Subject> item;
+    // A short-lived offer on a prop, e.g. a tug on the float.
+    std::optional<Affordance> in_hand;
+    RideTap ride = RideTap::go;
+    // The prop can be clicked before it comes into reach. 'at'
+    // names a place to stand beside it, never inside its collider.
+    std::optional<Affordance> fixture;
+  };
+
+  struct PointPlay {
+    bool enabled = false, reel = false, cruise = false;
+    bool sauna_reel = false;
+    bool grill_reel = false;
+    std::optional<position_t> sauna_stop;
+    std::size_t sauna_camera = 0;
+    bool orbiting = false, hovering = false, released = false;
+    bool panning = false;
+    bool nozzle_down = false;
+    bool clock_down = false;
+    seconds_t nozzle_time {};
+    bool pad = false, pad_press = false;
+    control_signal_t aim_x {}, aim_y {};
+    seconds_t pad_hint {};
+    plan_displacement_t pan {};
+    platform::PointerButton orbit_button {};
+    points_t orbit_travel {};
+    scale_factor_t zoom = 1.f * scale_factor[one];
+    int cue = 0, cue_limit = -1;
+    position_t cap {}, start {}, subject {};
+    displacement_t shoulder {};
+    seconds_t focusing {}, intro {};
+    scale_factor_t magnification = 1.f * scale_factor[one];
+    std::optional<FrameCamera> view;
+    std::optional<FrameCameraReading> from_dial;
+    points_t x {}, y {}, last_x {}, last_y {};
+    seconds_t age {}, last_click = -1.f * u::s, idle {};
+    seconds_t mouse_time {};
+    points_t tap_x {}, tap_y {};
+    seconds_t tap_age = 1.f * u::s;
+    bool fast = false;
+    std::optional<PointTarget> target;
+    LocalRoute::Path path;
+    bool onward = false;
+    bool doorway = false;
+    // The next bend of a posted walk is last, like the follower's
+    // local path. Each leg runs through the live obstacle checks.
+    LocalRoute::Path bends;
+    bool look_ahead = false;
+    LocalRoute search;
+    RideBarriers walls;
+    Doing mode = Doing::on_foot ();
+    RouteProgress progress;
+    RidePull pull;
+    RideSteering steering;
+    CruiseCamera vistas;
+    std::optional<RoadRide> road;
+    std::optional<RoadLead> lead;
+    std::optional<RideStop> stopping;
+    seconds_t exit_blocked_until {}, route_blocked_until {};
+    bool braking = false, waiting = false;
+    bool en_route (Doing current) const {
+      return mode == current && (!path.empty () || road || search.pending ());
+    }
+    // The camera and destination ring follow the end of the walk,
+    // even while the local planner works on an intermediate bend.
+    const position_t* destination () const {
+      if (path.empty () && !search.pending ())
+        return nullptr;
+      if (!bends.empty ())
+        return &bends.front ();
+      if ((search.pending () || onward) && target)
+        return &target->at;
+      return path.empty () ? nullptr : &path.front ();
+    }
+    void cancel_route () {
+      from_dial.reset ();
+      if (search.pending ())
+        search.cancel ();
+      path.clear ();
+      doorway = false;
+      bends.clear ();
+      look_ahead = false;
+      pull.release ();
+      road.reset ();
+      lead.reset ();
+      stopping.reset ();
+      progress = {};
+      steering = {};
+      waiting = braking = false;
+      exit_blocked_until = route_blocked_until = {};
+    }
+  };
+}
+
+#endif

@@ -56,7 +56,7 @@ Games that need to veto one another share an event type and a roster.
 Independent clocks can exchange settled values between turns.
 
 For a signpost, follow [the question](../moppe/game/interaction.cc) through
-[its host](../moppe/game/point_play.cc). The caller must name the sheet
+[its host](../moppe/game/point/point_play.cc). The caller must name the sheet
 it saw. The subject can disappear between a draw and a click. A driver
 can also take the bars while the question is open. Two rules can each
 withdraw it. The host then closes the wheel, cancels guidance and

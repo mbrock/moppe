@@ -285,8 +285,7 @@ namespace moppe::game {
     }
   }
 
-  std::optional<MoppeGame::PointTarget>
-  MoppeGame::point_target (bool tracking) const {
+  std::optional<PointTarget> MoppeGame::point_target (bool tracking) const {
     using namespace pointing_detail;
     if (!m_point.view || logic ().m_riga.yard.sliding)
       return {};

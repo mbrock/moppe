@@ -114,10 +114,14 @@ All of these, `proportion`, `probability`, `control_signal`, and
 `noise_signal` included, are kinds, so a bare float never converts into
 one. The idioms that keep the bits the same:
 
-- A share of a length or an angle is named explicitly:
-  `meters_t (share * length)`, `radians_t (share * angle)`.
-- A product of shares goes back through `quantity_cast<proportion> (...)`;
-  `1.0f - p` is `whole - p`.
+- In `moppe/gfx/signal.hh`, `portion (length, share)` takes a proportion
+  and `scaled_by (length, factor)` applies a scale factor. Both keep the
+  first operand's kind, even for `portion (share, other_share)`.
+- `lerp (from, to, weight)` works on quantities and points, including
+  `SurfaceElevation`. For a fractional cell coordinate already in [0, 1],
+  `cubic_weight (t)` gives the eased blend weight. Use `band` for a
+  clamped ramp between two thresholds.
+- `1.0f - p` is `whole - p`.
 - Crossing to another kind of one goes through `dimensionless`:
   `quantity_cast<probability> (quantity_cast<dimensionless> (x))`.
 - A literal compared with a kind carries that kind:

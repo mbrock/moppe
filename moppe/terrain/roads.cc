@@ -5,6 +5,7 @@
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
 #include <moppe/spatial/search.hh>
+#include <moppe/terrain/bilinear_ground.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -36,15 +37,6 @@ namespace moppe::terrain {
       return quantity_cast<grade> (rise / run);
     }
 
-    // The height a fraction `t` of the way from `a` to `b`, by std::lerp.
-    SurfaceElevation
-    interpolate (SurfaceElevation a, SurfaceElevation b, float t) {
-      return surface_elevation_point (std::lerp (surface_elevation_value (a),
-                                                 surface_elevation_value (b),
-                                                 t) *
-                                      u::m);
-    }
-
     // A whole number of years, rounded half away from zero.
     age_t whole_years (age_t value) {
       return std::round (value.numerical_value_in (astronomy::Julian_year)) *
@@ -59,47 +51,10 @@ namespace moppe::terrain {
     }
 
     // The ground at full resolution, as the roads are built on it.
-    struct FineGround {
-      std::span<const SurfaceElevation> heights;
+    struct FineGround : BilinearGround {
       const FloodField& flood;
-      int width;
-      int height;
-      meters_t spacing_x;
-      meters_t spacing_z;
-
-      std::size_t cell (int x, int z) const {
-        return static_cast<std::size_t> (wrap_index (z, height)) * width +
-               static_cast<std::size_t> (wrap_index (x, width));
-      }
-
-      // Bilinear over the cells, wrapping.
-      SurfaceElevation at (plan_position_t p) const {
-        const float gx = static_cast<float> (x_of (p) / spacing_x);
-        const float gz = static_cast<float> (z_of (p) / spacing_z);
-        const float fx = std::floor (gx);
-        const float fz = std::floor (gz);
-        const int x = static_cast<int> (fx);
-        const int z = static_cast<int> (fz);
-        const float tx = gx - fx;
-        const float tz = gz - fz;
-        const int x0 = (x >= 0 && x < width) ? x : wrap_index (x, width);
-        const int x1 = x0 + 1 < width ? x0 + 1 : 0;
-        const int z0 = (z >= 0 && z < height) ? z : wrap_index (z, height);
-        const int z1 = z0 + 1 < height ? z0 + 1 : 0;
-        const std::size_t row0 = static_cast<std::size_t> (z0) * width;
-        const std::size_t row1 = static_cast<std::size_t> (z1) * width;
-        return interpolate (
-          interpolate (heights[row0 + x0], heights[row0 + x1], tx),
-          interpolate (heights[row1 + x0], heights[row1 + x1], tx),
-          tz);
-      }
-
       meters_t depth (plan_position_t p) const {
-        return flood.water_depths ()[cell (
-          static_cast<int> (
-            std::lround (static_cast<float> (x_of (p) / spacing_x))),
-          static_cast<int> (
-            std::lround (static_cast<float> (z_of (p) / spacing_z))))];
+        return flood.water_depths ()[nearest_cell (p)];
       }
     };
 
@@ -440,8 +395,7 @@ namespace moppe::terrain {
         });
 
       // Bilinear over the source, wrapping.
-      const FineGround source { elevations,    flood,    source_width,
-                                source_height, source_x, source_z };
+      const BilinearGround source { domain, elevations };
       std::array<plan_displacement_t, steps.size ()> step_d;
       std::array<meters_t, steps.size ()> step_run;
       std::array<int, steps.size ()> step_samples;
@@ -484,7 +438,8 @@ namespace moppe::terrain {
             meters_t off = 0.0f * u::m;
             for (int i = 1; i < samples; ++i) {
               const float t = static_cast<float> (i) / samples;
-              const SurfaceElevation line = interpolate (h0, h1, t);
+              const SurfaceElevation line =
+                lerp (h0, h1, t * blend_weight[one]);
               off += rise (line, source.at (a + d * t));
             }
             lattice.earthwork[node * steps.size () + k] = off / (samples - 1);
@@ -2868,12 +2823,7 @@ namespace moppe::terrain {
         road.age = std::max (road.age, terminus.founded);
         road.abandoned = 0.0f * years;
       }
-    const FineGround fine { elevations,
-                            flood,
-                            static_cast<int> (domain.width ()),
-                            static_cast<int> (domain.height ()),
-                            domain.spacing_x (),
-                            domain.spacing_z () };
+    const FineGround fine { { domain, elevations }, flood };
     log_stage ("traffic_history", places.size ());
     finish_lines (lattice, fine, planner.network.places, planner.network.roads);
     log_stage ("finish_lines", roads.size ());

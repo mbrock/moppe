@@ -4,6 +4,7 @@
 #include <moppe/gfx/signal.hh>
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
+#include <moppe/terrain/bilinear_ground.hh>
 #include <moppe/terrain/river.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -35,25 +36,6 @@ namespace moppe::terrain {
       return std::isfinite (surface_elevation_value (height));
     }
 
-    // Overloads moppe::lerp rather than hiding it: unity builds put this
-    // file before others in moppe::terrain that call the general one.
-    using moppe::lerp;
-
-    SurfaceElevation
-    lerp (SurfaceElevation from, SurfaceElevation to, blend_weight_t t) {
-      return surface_elevation_point (std::lerp (surface_elevation_value (from),
-                                                 surface_elevation_value (to),
-                                                 t.numerical_value_in (one)) *
-                                      u::m);
-    }
-
-    meters_t lerp (meters_t from, meters_t to, blend_weight_t t) {
-      return std::lerp (meters_value (from),
-                        meters_value (to),
-                        t.numerical_value_in (one)) *
-             u::m;
-    }
-
     // Half way between two heights, as 0.5 (a + b).
     SurfaceElevation midpoint (SurfaceElevation a, SurfaceElevation b) {
       return SurfaceElevation (0.5f *
@@ -65,67 +47,6 @@ namespace moppe::terrain {
     ElevationChange rise (grade_t grade, meters_t run) {
       return quantity_cast<surface_elevation> (isq::height (grade * run));
     }
-
-    struct FormationGround {
-      const TerrainDomain& domain;
-      std::span<const SurfaceElevation> elevations;
-      int width;
-      int height;
-      meters_t spacing_x;
-      meters_t spacing_z;
-
-      std::size_t cell (int x, int z) const {
-        return static_cast<std::size_t> (wrap_index (z, height)) * width +
-               static_cast<std::size_t> (wrap_index (x, width));
-      }
-
-      // A lane's length in lattice steps, the boundary into cells.
-      float steps_x (meters_t x) const {
-        return (x / spacing_x).numerical_value_in (one);
-      }
-
-      float steps_z (meters_t z) const {
-        return (z / spacing_z).numerical_value_in (one);
-      }
-
-      // Bilinear, as the renderer and physics read it.
-      SurfaceElevation at (plan_position_t point) const {
-        const float gx = steps_x (x_of (point));
-        const float gz = steps_z (z_of (point));
-        const float fx = std::floor (gx);
-        const float fz = std::floor (gz);
-        const int x = static_cast<int> (fx);
-        const int z = static_cast<int> (fz);
-        const float tx = gx - fx;
-        const float tz = gz - fz;
-        const int x0 = (x >= 0 && x < width) ? x : wrap_index (x, width);
-        const int x1 = x0 + 1 < width ? x0 + 1 : 0;
-        const int z0 = (z >= 0 && z < height) ? z : wrap_index (z, height);
-        const int z1 = z0 + 1 < height ? z0 + 1 : 0;
-        const std::size_t row0 = static_cast<std::size_t> (z0) * width;
-        const std::size_t row1 = static_cast<std::size_t> (z1) * width;
-        const float north =
-          std::lerp (surface_elevation_value (elevations[row0 + x0]),
-                     surface_elevation_value (elevations[row0 + x1]),
-                     tx);
-        const float south =
-          std::lerp (surface_elevation_value (elevations[row1 + x0]),
-                     surface_elevation_value (elevations[row1 + x1]),
-                     tx);
-        return surface_elevation_point (std::lerp (north, south, tz) * u::m);
-      }
-
-      // The lattice point nearest a point, column then row.
-      std::array<int, 2> nearest (plan_position_t point) const {
-        return { static_cast<int> (std::lround (steps_x (x_of (point)))),
-                 static_cast<int> (std::lround (steps_z (z_of (point)))) };
-      }
-
-      std::size_t nearest_cell (plan_position_t point) const {
-        const auto [x, z] = nearest (point);
-        return cell (x, z);
-      }
-    };
 
     // Bounds every value within `grade` per metre of each bound given:
     // below by the highest of `lower`'s cones, above by the lowest of
@@ -224,7 +145,7 @@ namespace moppe::terrain {
 
     // Work in metres along the trail, not in terrain cells. A single
     // survey chord can cross several hollows on the large maps.
-    void bench_trail (Road& path, const FormationGround& bed) {
+    void bench_trail (Road& path, const BilinearGround& bed) {
       constexpr auto station = 6.f * u::m;
       constexpr auto probe = 2.f * u::m;
       constexpr auto drainage = .05f * grade[one];
@@ -555,7 +476,7 @@ namespace moppe::terrain {
     // Intersect each channel with the actual width of the road. Charge
     // the closest station so the abutment search works in metres.
     std::vector<square_meters_t>
-    crossed_streams (const FormationGround& ground,
+    crossed_streams (const BilinearGround& ground,
                      const DrainageGraph& drainage,
                      std::span<const plan_position_t> points,
                      meters_t tread,
@@ -565,9 +486,11 @@ namespace moppe::terrain {
       // A receiver can lie one cell beyond its source, including across
       // the world seam. Look in the road's own unwrapped chart.
       const int pad_x =
-        1 + static_cast<int> (std::ceil (ground.steps_x (tread)));
+        1 +
+        static_cast<int> (std::ceil (scalar_value (ground.steps_x (tread))));
       const int pad_z =
-        1 + static_cast<int> (std::ceil (ground.steps_z (tread)));
+        1 +
+        static_cast<int> (std::ceil (scalar_value (ground.steps_z (tread))));
       const auto period = plan_extent (ground.width * ground.spacing_x,
                                        ground.height * ground.spacing_z);
       for (std::size_t i = 1; i < points.size (); ++i) {
@@ -872,12 +795,7 @@ namespace moppe::terrain {
                                   const DrainageGraph& drainage,
                                   const RoadFormation& parameters) {
     MOPPE_PROFILE_ZONE ("form_roads");
-    const FormationGround ground { domain,
-                                   elevations,
-                                   static_cast<int> (domain.width ()),
-                                   static_cast<int> (domain.height ()),
-                                   domain.spacing_x (),
-                                   domain.spacing_z () };
+    const BilinearGround ground { domain, elevations };
     const plan_extent_t period = plan_extent (ground.width * ground.spacing_x,
                                               ground.height * ground.spacing_z);
     // The water standing in a cell, as a depth.
@@ -941,8 +859,10 @@ namespace moppe::terrain {
       const meters_t reach = tread + 10.0f * u::m;
       const meters_t standing_reach = tread + 6.0f * u::m;
       const meters_t tread_reach = tread + 1.0f * u::m;
-      const int rx = static_cast<int> (std::ceil (ground.steps_x (reach)));
-      const int rz = static_cast<int> (std::ceil (ground.steps_z (reach)));
+      const int rx =
+        static_cast<int> (std::ceil (scalar_value (ground.steps_x (reach))));
+      const int rz =
+        static_cast<int> (std::ceil (scalar_value (ground.steps_z (reach))));
       for (int dz = -rz; dz <= rz; ++dz)
         for (int dx = -rx; dx <= rx; ++dx) {
           const meters_t dist = hypot (
@@ -1484,14 +1404,14 @@ namespace moppe::terrain {
           const meters_t az = z_of (a);
           const meters_t sx = x_of (step);
           const meters_t sz = z_of (step);
-          const int x0 = static_cast<int> (
-            std::floor (ground.steps_x (std::min (ax, x_of (b)) - reach)));
-          const int x1 = static_cast<int> (
-            std::ceil (ground.steps_x (std::max (ax, x_of (b)) + reach)));
-          const int z0 = static_cast<int> (
-            std::floor (ground.steps_z (std::min (az, z_of (b)) - reach)));
-          const int z1 = static_cast<int> (
-            std::ceil (ground.steps_z (std::max (az, z_of (b)) + reach)));
+          const int x0 = static_cast<int> (std::floor (
+            scalar_value (ground.steps_x (std::min (ax, x_of (b)) - reach))));
+          const int x1 = static_cast<int> (std::ceil (
+            scalar_value (ground.steps_x (std::max (ax, x_of (b)) + reach))));
+          const int z0 = static_cast<int> (std::floor (
+            scalar_value (ground.steps_z (std::min (az, z_of (b)) - reach))));
+          const int z1 = static_cast<int> (std::ceil (
+            scalar_value (ground.steps_z (std::max (az, z_of (b)) + reach))));
           const int wx0 = wrap_index (x0, ground.width);
           int wz = wrap_index (z0, ground.height);
           for (int z = z0; z <= z1; ++z) {
@@ -1766,18 +1686,8 @@ namespace moppe::terrain {
                                 RoadNetwork& network,
                                 const RoadFormation& parameters) {
     MOPPE_PROFILE_ZONE ("bridge_wet_roads");
-    const FormationGround bed { domain,
-                                ground,
-                                static_cast<int> (domain.width ()),
-                                static_cast<int> (domain.height ()),
-                                domain.spacing_x (),
-                                domain.spacing_z () };
-    const FormationGround sheet { domain,
-                                  water,
-                                  static_cast<int> (domain.width ()),
-                                  static_cast<int> (domain.height ()),
-                                  domain.spacing_x (),
-                                  domain.spacing_z () };
+    const BilinearGround bed { domain, ground };
+    const BilinearGround sheet { domain, water };
     std::size_t added = 0;
     for (Road& road : network.roads) {
       if (road.kind != Road::Kind::Road ||

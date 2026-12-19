@@ -1,8 +1,10 @@
 #include <moppe/correct_math.hh>
 #include <moppe/terrain/trail.hh>
 
+#include <moppe/gfx/signal.hh>
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
+#include <moppe/terrain/bilinear_ground.hh>
 #include <moppe/terrain/drainage.hh>
 #include <moppe/terrain/flood.hh>
 #include <moppe/terrain/torus.hh>
@@ -51,15 +53,6 @@ namespace moppe::terrain {
 
     ElevationChange elevation_change (float metres) {
       return metres * surface_elevation[u::m];
-    }
-
-    SurfaceElevation elevation_between (SurfaceElevation from,
-                                        SurfaceElevation to,
-                                        blend_weight_t t) {
-      return surface_elevation_point (std::lerp (surface_elevation_value (from),
-                                                 surface_elevation_value (to),
-                                                 in_one (t)) *
-                                      u::m);
     }
 
     blend_weight_t
@@ -243,37 +236,20 @@ namespace moppe::terrain {
       }
     }
 
-    // Bilinear in the lattice: x and y are positions counted in cells.
+    // Trails wrap fractional coordinates before flooring. Near a seam,
+    // adding a whole period can round away part of the fraction.
     SurfaceElevation
     sample_height (std::span<const SurfaceElevation> elevations,
                    const TerrainDomain& grid,
                    const plan_position_t& point) {
-      const std::span<const float> heights =
-        surface_elevation_values (elevations);
-      const int width = static_cast<int> (grid.width ());
-      const int height = static_cast<int> (grid.height ());
-      float x = in_one (x_of (point) / grid.spacing_x ());
-      float y = in_one (z_of (point) / grid.spacing_z ());
-      x = wrap_coordinate (x, static_cast<float> (width));
-      y = wrap_coordinate (y, static_cast<float> (height));
-      const int x0 = static_cast<int> (std::floor (x));
-      const int y0 = static_cast<int> (std::floor (y));
-      const int x1 = wrap_index (x0 + 1, width);
-      const int y1 = wrap_index (y0 + 1, height);
-      const blend_weight_t tx = (x - x0) * blend_weight[one];
-      const blend_weight_t ty = (y - y0) * blend_weight[one];
-      const meters_t h0 =
-        std::lerp (heights[static_cast<std::size_t> (y0) * width + x0],
-                   heights[static_cast<std::size_t> (y0) * width + x1],
-                   in_one (tx)) *
-        u::m;
-      const meters_t h1 =
-        std::lerp (heights[static_cast<std::size_t> (y1) * width + x0],
-                   heights[static_cast<std::size_t> (y1) * width + x1],
-                   in_one (tx)) *
-        u::m;
-      return surface_elevation_point (
-        std::lerp (meters_value (h0), meters_value (h1), in_one (ty)) * u::m);
+      const BilinearGround ground { grid, elevations };
+      return ground.at_steps (
+        wrap_coordinate (in_one (ground.steps_x (x_of (point))),
+                         static_cast<float> (ground.width)) *
+          one,
+        wrap_coordinate (in_one (ground.steps_z (z_of (point))),
+                         static_cast<float> (ground.height)) *
+          one);
     }
 
     constexpr int heading_count = 8;
@@ -2239,7 +2215,7 @@ namespace moppe::terrain {
       const SurfaceElevation natural = original[cell];
       const std::size_t segment = formation_raster.segment[cell];
       const std::size_t next = (segment + 1) % alignment_count;
-      const SurfaceElevation centerline = elevation_between (
+      const SurfaceElevation centerline = lerp (
         profile[segment], profile[next], formation_raster.segment_t[cell]);
       const meters_t across =
         std::clamp (formation_raster.signed_distance[cell],
