@@ -1,4 +1,5 @@
 #include <moppe/game/sling.hh>
+#include <moppe/spatial/finite.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -24,12 +25,7 @@ namespace moppe::game {
   sling_pull (Sling& sling, position_t hook, position_t ring, seconds_t dt) {
     using namespace sling_rig;
     if (!std::isfinite (seconds_value (dt)) || dt < 0.0f * u::s ||
-        !std::isfinite (position_value (hook)[0]) ||
-        !std::isfinite (position_value (hook)[1]) ||
-        !std::isfinite (position_value (hook)[2]) ||
-        !std::isfinite (position_value (ring)[0]) ||
-        !std::isfinite (position_value (ring)[1]) ||
-        !std::isfinite (position_value (ring)[2]))
+        !spatial::finite (hook) || !spatial::finite (ring))
       return force (Vec3 ());
     if (!std::isfinite (meters_value (sling.payout)) ||
         sling.payout < meters_t {})

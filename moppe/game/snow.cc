@@ -3,6 +3,7 @@
 #include <moppe/game/game_session.hh>
 #include <moppe/game/snow.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/spatial/finite.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -32,9 +33,7 @@ namespace moppe::game {
                               position_t* heel = nullptr) {
       if (!contact || !(cover >= 0.42f * proportion[one]) ||
           !std::isfinite (cover.numerical_value_in (one)) ||
-          !std::isfinite (position_value (at)[0]) ||
-          !std::isfinite (position_value (at)[1]) ||
-          !std::isfinite (position_value (at)[2])) {
+          !spatial::finite (at)) {
         trail.last.reset ();
         return meters_t {};
       }

@@ -5,6 +5,7 @@
 #include <moppe/game/world_ground.hh>
 
 #include <moppe/render/renderer.hh>
+#include <moppe/spatial/finite.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -68,9 +69,7 @@ namespace moppe::game {
 
   std::vector<ScanFind> scan_mushrooms (const MushroomPatch& patch,
                                         const position_t& from) {
-    if (!std::isfinite (position_value (from)[0]) ||
-        !std::isfinite (position_value (from)[1]) ||
-        !std::isfinite (position_value (from)[2]))
+    if (!spatial::finite (from))
       return {};
     std::vector<std::uint32_t> near = patch.within (from, scan_reach);
     std::ranges::sort (near, [&] (std::uint32_t a, std::uint32_t b) {

@@ -1,4 +1,5 @@
 #include <moppe/game/fire_hose.hh>
+#include <moppe/spatial/finite.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -91,12 +92,7 @@ namespace moppe::game {
                               const position_t& nozzle_tail,
                               const WorldGround& ground) {
     using namespace fire_hose_parts;
-    if (!std::isfinite (position_value (reel_anchor)[0]) ||
-        !std::isfinite (position_value (reel_anchor)[1]) ||
-        !std::isfinite (position_value (reel_anchor)[2]) ||
-        !std::isfinite (position_value (nozzle_tail)[0]) ||
-        !std::isfinite (position_value (nozzle_tail)[1]) ||
-        !std::isfinite (position_value (nozzle_tail)[2])) {
+    if (!spatial::finite (reel_anchor) || !spatial::finite (nozzle_tail)) {
       m_active = false;
       return;
     }
@@ -138,15 +134,8 @@ namespace moppe::game {
                        bool spraying,
                        const WorldGround& ground) {
     using namespace fire_hose_parts;
-    if (!std::isfinite (position_value (reel_anchor)[0]) ||
-        !std::isfinite (position_value (reel_anchor)[1]) ||
-        !std::isfinite (position_value (reel_anchor)[2]) ||
-        !std::isfinite (position_value (nozzle_tail)[0]) ||
-        !std::isfinite (position_value (nozzle_tail)[1]) ||
-        !std::isfinite (position_value (nozzle_tail)[2]) ||
-        !std::isfinite (direction_value (aim)[0]) ||
-        !std::isfinite (direction_value (aim)[1]) ||
-        !std::isfinite (direction_value (aim)[2]))
+    if (!spatial::finite (reel_anchor) || !spatial::finite (nozzle_tail) ||
+        !spatial::finite (aim))
       return;
     if (!m_active) {
       reset_chain (reel_anchor, nozzle_tail, ground);

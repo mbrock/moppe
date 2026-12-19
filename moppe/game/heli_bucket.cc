@@ -1,6 +1,7 @@
 #include <moppe/game/heli_bucket.hh>
 
 #include <moppe/game/sprites.hh>
+#include <moppe/spatial/finite.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -252,12 +253,7 @@ namespace moppe::game {
                           proportion_t initial_fill,
                           bool dumping) {
     using namespace heli_bucket_parts;
-    if (!std::isfinite (position_value (hook)[0]) ||
-        !std::isfinite (position_value (hook)[1]) ||
-        !std::isfinite (position_value (hook)[2]) ||
-        !std::isfinite (velocity_value (heli_velocity)[0]) ||
-        !std::isfinite (velocity_value (heli_velocity)[1]) ||
-        !std::isfinite (velocity_value (heli_velocity)[2]))
+    if (!spatial::finite (hook) || !spatial::finite (heli_velocity))
       return;
     m_active = true;
     m_deployed = true;
@@ -426,13 +422,8 @@ namespace moppe::game {
     using namespace heli_bucket_parts;
     HeliBucketStep out;
     if (!(dt > 0.0f * u::s) || !std::isfinite (seconds_value (dt)) ||
-        !std::isfinite (seconds_value (time)) ||
-        !std::isfinite (position_value (hook)[0]) ||
-        !std::isfinite (position_value (hook)[1]) ||
-        !std::isfinite (position_value (hook)[2]) ||
-        !std::isfinite (velocity_value (heli_velocity)[0]) ||
-        !std::isfinite (velocity_value (heli_velocity)[1]) ||
-        !std::isfinite (velocity_value (heli_velocity)[2])) {
+        !std::isfinite (seconds_value (time)) || !spatial::finite (hook) ||
+        !spatial::finite (heli_velocity)) {
       if (m_active) {
         out.bucket_position = m_bucket_pos;
         out.hang = deployed ? m_line_out + bridle_height + bucket_height * 0.5f

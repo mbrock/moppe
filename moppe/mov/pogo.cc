@@ -1,6 +1,7 @@
 #include <moppe/mov/pogo.hh>
 
 #include <moppe/mov/box3d_vec.hh>
+#include <moppe/spatial/finite.hh>
 
 #include <algorithm>
 #include <cfloat>
@@ -54,9 +55,7 @@ namespace moppe::mov {
 
       velocity_t
       approach (const velocity_t& v, const velocity_t& target, speed_t amount) {
-        if (!std::isfinite (velocity_value (target)[0]) ||
-            !std::isfinite (velocity_value (target)[1]) ||
-            !std::isfinite (velocity_value (target)[2]) ||
+        if (!spatial::finite (target) ||
             !std::isfinite (speed_value (amount)) ||
             !(amount >= 0.0f * (u::m / u::s)))
           return v;
@@ -75,13 +74,9 @@ namespace moppe::mov {
                     velocity_t inherited) {
     using namespace pogo_parts;
     m_state = State {};
-    if (std::isfinite (position_value (feet)[0]) &&
-        std::isfinite (position_value (feet)[1]) &&
-        std::isfinite (position_value (feet)[2]))
+    if (spatial::finite (feet))
       m_state.position = feet;
-    if (std::isfinite (velocity_value (inherited)[0]) &&
-        std::isfinite (velocity_value (inherited)[1]) &&
-        std::isfinite (velocity_value (inherited)[2]))
+    if (spatial::finite (inherited))
       m_state.velocity = inherited;
     const Vec3& way = direction_value (heading);
     Vec3 level (way[0], 0.0f, way[2]);

@@ -1,4 +1,5 @@
 #include <moppe/game/rescue.hh>
+#include <moppe/spatial/finite.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -26,11 +27,6 @@ namespace moppe::game {
       // The stretch over which the rope comes taut.
       constexpr meters_t rope_taking_up = 0.15f * u::m;
 
-      bool vec_finite (const Vec3& v) noexcept {
-        return std::isfinite (v[0]) && std::isfinite (v[1]) &&
-               std::isfinite (v[2]);
-      }
-
       displacement_t
       body_offset (direction_t up, direction_t forward, displacement_t local) {
         const auto left = unit_direction (
@@ -52,9 +48,8 @@ namespace moppe::game {
                position_t position,
                control_signal_t throttle,
                seconds_t dt) {
-    if (!vec_finite (position_value (position)) ||
-        !std::isfinite (seconds_value (dt)) || dt < 0.0f * u::s ||
-        !std::isfinite (throttle.numerical_value_in (one)))
+    if (!spatial::finite (position) || !std::isfinite (seconds_value (dt)) ||
+        dt < 0.0f * u::s || !std::isfinite (throttle.numerical_value_in (one)))
       return false;
     const displacement_t moved =
       quantity_cast<isq::displacement> (position - trouble.anchor);
@@ -111,12 +106,9 @@ namespace moppe::game {
                         const MachineBody& body,
                         position_t feet,
                         velocity_t walker_velocity) {
-    if (!vec_finite (position_value (body.position)) ||
-        !vec_finite (velocity_value (body.velocity)) ||
-        !vec_finite (direction_value (body.forward)) ||
-        !vec_finite (direction_value (body.up)) ||
-        !vec_finite (position_value (feet)) ||
-        !vec_finite (velocity_value (walker_velocity)) ||
+    if (!spatial::finite (body.position) || !spatial::finite (body.velocity) ||
+        !spatial::finite (body.forward) || !spatial::finite (body.up) ||
+        !spatial::finite (feet) || !spatial::finite (walker_velocity) ||
         !std::isfinite (meters_value (haul.rope)) ||
         !std::isfinite (kilograms_value (body.mass)) ||
         body.mass <= 0.0f * u::kg)

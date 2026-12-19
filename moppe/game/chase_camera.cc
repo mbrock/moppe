@@ -2,6 +2,7 @@
 #include <moppe/gfx/signal.hh>
 #include <moppe/mov/ground_contact.hh>
 #include <moppe/mov/trunk_field.hh>
+#include <moppe/spatial/finite.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -145,15 +146,8 @@ namespace moppe {
                               velocity_t velocity,
                               seconds_t dt) {
       if (!std::isfinite (seconds_value (dt)) || dt < 0.0f * u::s ||
-          !std::isfinite (position_value (position)[0]) ||
-          !std::isfinite (position_value (position)[1]) ||
-          !std::isfinite (position_value (position)[2]) ||
-          !std::isfinite (direction_value (orientation)[0]) ||
-          !std::isfinite (direction_value (orientation)[1]) ||
-          !std::isfinite (direction_value (orientation)[2]) ||
-          !std::isfinite (velocity_value (velocity)[0]) ||
-          !std::isfinite (velocity_value (velocity)[1]) ||
-          !std::isfinite (velocity_value (velocity)[2]))
+          !spatial::finite (position) || !spatial::finite (orientation) ||
+          !spatial::finite (velocity))
         return;
       // dt-correct smoothing (3.1/s reproduces the old 0.05 @ 60Hz)
       blend_weight_t alpha = smoothing_alpha (3.1f / u::s, dt);

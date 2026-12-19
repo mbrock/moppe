@@ -21,6 +21,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <limits>
 
 namespace moppe::garden {
   namespace {
@@ -40,6 +41,16 @@ namespace moppe::garden {
                             257,
                             std::vector<float> (257 * 257) });
       return s;
+    }
+
+    MOPPE_TEST (garden_rejects_an_undefined_location_before_placement) {
+      auto s = fixture ();
+      auto bed = Proposal::make (Kind::bed, plan_position (0, 0));
+      MOPPE_CHECK (bed.fits (s));
+      bed.at = plan_position (std::numeric_limits<float>::quiet_NaN (), 0);
+      MOPPE_CHECK (!bed.fits (s));
+      bed.at = plan_position (0, std::numeric_limits<float>::infinity ());
+      MOPPE_CHECK (!bed.fits (s));
     }
 
     MOPPE_TEST (garden_gate_is_one_opening_even_across_a_split_edge) {

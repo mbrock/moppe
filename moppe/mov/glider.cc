@@ -1,5 +1,6 @@
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/glider.hh>
+#include <moppe/spatial/finite.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -105,17 +106,10 @@ namespace moppe::mov {
                        direction_t heading,
                        bool bike_attached) {
     const position_t safe_pos =
-      std::isfinite (position_value (position)[0]) &&
-          std::isfinite (position_value (position)[1]) &&
-          std::isfinite (position_value (position)[2])
-        ? position
-        : moppe::position (Vec3 ());
-    const velocity_t safe_vel =
-      std::isfinite (velocity_value (inherited_velocity)[0]) &&
-          std::isfinite (velocity_value (inherited_velocity)[1]) &&
-          std::isfinite (velocity_value (inherited_velocity)[2])
-        ? inherited_velocity
-        : moppe::velocity (Vec3 ());
+      spatial::finite (position) ? position : moppe::position (Vec3 ());
+    const velocity_t safe_vel = spatial::finite (inherited_velocity)
+                                  ? inherited_velocity
+                                  : moppe::velocity (Vec3 ());
     m_position = safe_pos;
     m_velocity = safe_vel;
     m_bike_attached = bike_attached;
@@ -244,12 +238,7 @@ namespace moppe::mov {
 
   acceleration_t
   Glider::fly (seconds_t dt, position_t position, velocity_t velocity) {
-    if (!std::isfinite (position_value (position)[0]) ||
-        !std::isfinite (position_value (position)[1]) ||
-        !std::isfinite (position_value (position)[2]) ||
-        !std::isfinite (velocity_value (velocity)[0]) ||
-        !std::isfinite (velocity_value (velocity)[1]) ||
-        !std::isfinite (velocity_value (velocity)[2]))
+    if (!spatial::finite (position) || !spatial::finite (velocity))
       return Vec3 () * isq::acceleration[u::m / pow<2> (u::s)];
     m_position = position;
     m_velocity = velocity;
@@ -348,12 +337,7 @@ namespace moppe::mov {
   }
 
   void Glider::follow (position_t position, velocity_t velocity) {
-    if (!std::isfinite (position_value (position)[0]) ||
-        !std::isfinite (position_value (position)[1]) ||
-        !std::isfinite (position_value (position)[2]) ||
-        !std::isfinite (velocity_value (velocity)[0]) ||
-        !std::isfinite (velocity_value (velocity)[1]) ||
-        !std::isfinite (velocity_value (velocity)[2]))
+    if (!spatial::finite (position) || !spatial::finite (velocity))
       return;
     m_position = position;
     m_velocity = velocity;

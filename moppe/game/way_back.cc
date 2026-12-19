@@ -7,6 +7,7 @@
 #include <moppe/gfx/signal.hh>
 #include <moppe/mov/helicopter.hh>
 #include <moppe/mov/rigid_bike.hh>
+#include <moppe/spatial/finite.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -755,15 +756,8 @@ namespace moppe::game {
                        const position_t& to,
                        const RoadsidePlace& place,
                        const WorldGround& ground) {
-    if (!std::isfinite (position_value (from.position)[0]) ||
-        !std::isfinite (position_value (from.position)[1]) ||
-        !std::isfinite (position_value (from.position)[2]) ||
-        !std::isfinite (position_value (subject)[0]) ||
-        !std::isfinite (position_value (subject)[1]) ||
-        !std::isfinite (position_value (subject)[2]) ||
-        !std::isfinite (position_value (to)[0]) ||
-        !std::isfinite (position_value (to)[1]) ||
-        !std::isfinite (position_value (to)[2]))
+    if (!spatial::finite (from.position) || !spatial::finite (subject) ||
+        !spatial::finite (to))
       return;
     m_from = from;
     m_subject = subject;

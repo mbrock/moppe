@@ -5,6 +5,7 @@
 #include <moppe/game/sprites.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/render/texture_pixels.hh>
+#include <moppe/spatial/finite.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -609,10 +610,7 @@ namespace moppe::game {
     proportion_t peak_steam = 0.0f * proportion[one];
     if (!std::isfinite (meters_value (radius)) || radius <= 0.0f * u::m ||
         !std::isfinite (amount.numerical_value_in (one)) ||
-        amount <= 0.0f * proportion[one] ||
-        !std::isfinite (position_value (impact)[0]) ||
-        !std::isfinite (position_value (impact)[1]) ||
-        !std::isfinite (position_value (impact)[2]))
+        amount <= 0.0f * proportion[one] || !spatial::finite (impact))
       return peak_steam;
     const auto extinguished_before = m_extinguished_total;
     const plan_position_t imp_plan = plan (impact);
@@ -735,9 +733,7 @@ namespace moppe::game {
     constexpr square_meters_t match_r2 = (2.2f * u::m) * (2.2f * u::m);
 
     for (const WildfireTreeSnapshot& incoming : remote) {
-      if (!std::isfinite (position_value (incoming.root)[0]) ||
-          !std::isfinite (position_value (incoming.root)[1]) ||
-          !std::isfinite (position_value (incoming.root)[2]))
+      if (!spatial::finite (incoming.root))
         continue;
       const plan_position_t inc_plan = plan (incoming.root);
       BurningTree* match = nullptr;

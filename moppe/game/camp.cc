@@ -9,6 +9,7 @@
 #include <moppe/game/wildfire.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/mov/ground_contact.hh>
+#include <moppe/spatial/finite.hh>
 
 #include <algorithm>
 #include <array>
@@ -94,14 +95,6 @@ namespace moppe::game {
     // How far a straight offset reaches.
     meters_t length_of (const displacement_t& d) {
       return length (displacement_value (d)) * u::m;
-    }
-
-    // A place's east-west lane, and its height.
-    meters_t east_of (const position_t& p) {
-      return position_value (p)[0] * u::m;
-    }
-    meters_t height_of (const position_t& p) {
-      return position_value (p)[1] * u::m;
     }
 
     // Halfway between two places.
@@ -224,14 +217,8 @@ namespace moppe::game {
       return s;
     }
 
-    bool finite_position (const position_t& p) {
-      return std::isfinite (position_value (p)[0]) &&
-             std::isfinite (position_value (p)[1]) &&
-             std::isfinite (position_value (p)[2]);
-    }
-
     bool finite_trunk (const mov::Trunk& trunk) {
-      return finite_position (trunk.root) &&
+      return spatial::finite (trunk.root) &&
              std::isfinite (meters_value (trunk.height)) &&
              std::isfinite (meters_value (trunk.radius)) &&
              std::isfinite (meters_value (trunk.clear));
@@ -266,12 +253,11 @@ namespace moppe::game {
       const meters_t span = apart - a.radius - b.radius;
       if (span < hammock_least_span || span > hammock_most_span)
         return false;
-      if (abs (height_of (a.root) - height_of (b.root)) > most_step)
+      if (abs (y_of (a.root) - y_of (b.root)) > most_step)
         return false;
-      const meters_t top = std::max (height_of (a.root), height_of (b.root));
+      const meters_t top = std::max (y_of (a.root), y_of (b.root));
       const meters_t strap = top + seat_height + as_length (loaded_sag * span);
-      if (strap - std::min (height_of (a.root), height_of (b.root)) >
-          highest_strap)
+      if (strap - std::min (y_of (a.root), y_of (b.root)) > highest_strap)
         return false;
       const direction_t along = unit_direction (displacement_value (between) *
                                                 (1.0f / meters_value (apart)));
@@ -295,7 +281,7 @@ namespace moppe::game {
           return false;
       }
       // The head lies toward the higher root, looking out over the feet.
-      const bool swap = height_of (a.root) > height_of (b.root);
+      const bool swap = y_of (a.root) > y_of (b.root);
       const mov::Trunk& foot = swap ? b : a;
       const mov::Trunk& head = swap ? a : b;
       // Each strap goes round its trunk where the trunk, leaning as it
@@ -305,7 +291,7 @@ namespace moppe::game {
         return trunk.root +
                shift (
                  trunk.axis *
-                 ((strap - height_of (trunk.root)) /
+                 ((strap - y_of (trunk.root)) /
                   std::max (0.5f, float (direction_value (trunk.axis)[1]))));
       };
       site.strap[0] = up_trunk (foot);
@@ -415,8 +401,8 @@ namespace moppe::game {
 
   meters_t hammock_distance (const HammockSite& site, const position_t& feet) {
     using namespace camp_parts;
-    if (!finite_position (feet) || !finite_position (site.strap[0]) ||
-        !finite_position (site.strap[1]))
+    if (!spatial::finite (feet) || !spatial::finite (site.strap[0]) ||
+        !spatial::finite (site.strap[1]))
       return std::numeric_limits<float>::infinity () * u::m;
     const displacement_t between = flat (site.strap[1] - site.strap[0]);
     const square_meters_t apart2 =
@@ -454,7 +440,7 @@ namespace moppe::game {
         continue;
       HammockSite site;
       if (fits (*a, b, trunks, ground, site)) {
-        const int end = height_of (a->root) > height_of (b.root) ? 0 : 1;
+        const int end = y_of (a->root) > y_of (b.root) ? 0 : 1;
         partners.push_back ({ b, site, end });
       }
     }
@@ -517,7 +503,7 @@ namespace moppe::game {
                         const terrain::ElevationField& ground,
                         meters_t shade) {
     using namespace camp_parts;
-    if (!finite_position (near))
+    if (!spatial::finite (near))
       return std::nullopt;
     // Sorted along x, a tree's possible partners are its neighbours in the
     // order.
@@ -527,7 +513,7 @@ namespace moppe::game {
       if (finite_trunk (trunk))
         sorted.push_back (trunk);
     std::ranges::sort (sorted, [] (const mov::Trunk& a, const mov::Trunk& b) {
-      return east_of (a.root) < east_of (b.root);
+      return x_of (a.root) < x_of (b.root);
     });
     constexpr meters_t window = root_span;
     // The crown standing over a place: each tree round it by the depth of
@@ -536,12 +522,11 @@ namespace moppe::game {
     const auto overhead = [&] (const position_t& middle) {
       scale_factor_t crown = 0.0f * scale_factor[one];
       const auto from = std::ranges::lower_bound (
-        sorted, east_of (middle) - open_sky, {}, [] (const mov::Trunk& trunk) {
-          return east_of (trunk.root);
+        sorted, x_of (middle) - open_sky, {}, [] (const mov::Trunk& trunk) {
+          return x_of (trunk.root);
         });
-      for (auto trunk = from;
-           trunk != sorted.end () &&
-           east_of (trunk->root) <= east_of (middle) + open_sky;
+      for (auto trunk = from; trunk != sorted.end () &&
+                              x_of (trunk->root) <= x_of (middle) + open_sky;
            ++trunk)
         if (const meters_t away = length_of (flat (trunk->root - middle));
             trunk->height > 3.0f * u::m && away < open_sky)
@@ -556,11 +541,11 @@ namespace moppe::game {
       const mov::Trunk& a = sorted[i];
       if (!carries (a))
         continue;
-      while (east_of (sorted[first].root) < east_of (a.root) - window)
+      while (x_of (sorted[first].root) < x_of (a.root) - window)
         ++first;
       std::size_t last = i;
       while (last + 1 < sorted.size () &&
-             east_of (sorted[last + 1].root) <= east_of (a.root) + window)
+             x_of (sorted[last + 1].root) <= x_of (a.root) + window)
         ++last;
       const std::span<const mov::Trunk> around (sorted.data () + first,
                                                 last - first + 1);
@@ -590,7 +575,7 @@ namespace moppe::game {
                       meters_t within,
                       const terrain::ElevationField& ground) {
     using namespace camp_parts;
-    if (!finite_position (near) || !(within >= 0.0f * u::m))
+    if (!spatial::finite (near) || !(within >= 0.0f * u::m))
       return {};
     std::vector<mov::Trunk> sorted;
     sorted.reserve (trunks.size ());
@@ -598,7 +583,7 @@ namespace moppe::game {
       if (finite_trunk (trunk))
         sorted.push_back (trunk);
     std::ranges::sort (sorted, [] (const mov::Trunk& a, const mov::Trunk& b) {
-      return east_of (a.root) < east_of (b.root);
+      return x_of (a.root) < x_of (b.root);
     });
     constexpr meters_t window = root_span;
     struct Found {
@@ -612,11 +597,11 @@ namespace moppe::game {
       const mov::Trunk& a = sorted[i];
       if (!carries (a))
         continue;
-      while (east_of (sorted[first].root) < east_of (a.root) - window)
+      while (x_of (sorted[first].root) < x_of (a.root) - window)
         ++first;
       std::size_t last = i;
       while (last + 1 < sorted.size () &&
-             east_of (sorted[last + 1].root) <= east_of (a.root) + window)
+             x_of (sorted[last + 1].root) <= x_of (a.root) + window)
         ++last;
       const std::span<const mov::Trunk> around (sorted.data () + first,
                                                 last - first + 1);
@@ -938,17 +923,17 @@ namespace moppe::game {
     const proportion_t cross_ankles =
       0.86f * u::m / std::max (span, 0.5f * u::m);
     for (int i = 0; i < 2; ++i) {
-      const float side = i == 0 ? -1.0f : 1.0f;
+      const direction_t side = i == 0 ? -right : right;
       hold.wrist[i] = hold.pelvis + shift (along (headward, 0.25f * u::m)) +
                       shift (along (facing, 0.13f * u::m + breath)) +
-                      shift (along (right, side * 0.035f * u::m));
-      hold.elbow_pole[i] = direction_value (right * side - facing * 0.4f);
+                      shift (along (side, 0.035f * u::m));
+      hold.elbow_pole[i] = direction_value (side - facing * 0.4f);
       const proportion_t foot = at - cross_ankles;
       hold.ankle[i] =
         s.centre (foot) +
         shift (along (s.normal (foot), (0.10f + 0.05f * i) * u::m)) +
-        shift (along (s.side, side * 0.03f * u::m));
-      hold.knee_pole[i] = direction_value (facing + right * (side * 0.2f));
+        shift (along (i == 0 ? -s.side : s.side, 0.03f * u::m));
+      hold.knee_pole[i] = direction_value (facing + side * 0.2f);
     }
     // The feet fall slack, toes up and a little away.
     const direction_t at_feet = s.normal (at - cross_ankles);
@@ -1083,8 +1068,8 @@ namespace moppe::game {
         ? mov::mesh_contact (*footing.surface,
                              plan (footing.origin + luggage.delta_from_zero ()))
               .height -
-            height_of (footing.origin)
-        : height_of (walker.position);
+            y_of (footing.origin)
+        : y_of (walker.position);
     const auto base = at_height (plan (luggage), ground + .268f * u::m);
     const auto seated = unit_of (entry - way * .46f);
     if (load >= whole) {
@@ -1185,8 +1170,7 @@ namespace moppe::game {
         middle + shift (along (entry, .714f * u::m) +
                         along (seated_right, sign * .143f * u::m) -
                         along (way, .091f * u::m));
-      const auto planted =
-        at_height (plan (foot), height_of (standing.ankle[i]));
+      const auto planted = at_height (plan (foot), y_of (standing.ankle[i]));
       h.ankle[i] =
         mix (mix (standing.ankle[i], planted, step), lying.ankle[i], lift) +
         shift (

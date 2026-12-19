@@ -1,6 +1,7 @@
 #include <moppe/game/stars.hh>
 
 #include <moppe/profile.hh>
+#include <moppe/spatial/finite.hh>
 
 #include <cmath>
 #include <random>
@@ -59,9 +60,7 @@ namespace moppe {
                        play_time_t,
                        seconds_t interval) {
       if (!std::isfinite (seconds_value (interval)) || interval < 0.0f * u::s ||
-          !std::isfinite (position_value (vehicle_at)[0]) ||
-          !std::isfinite (position_value (vehicle_at)[1]) ||
-          !std::isfinite (position_value (vehicle_at)[2]))
+          !spatial::finite (vehicle_at))
         return 0;
       const meters_t period_x = x_of (m_period);
       const meters_t period_z = z_of (m_period);

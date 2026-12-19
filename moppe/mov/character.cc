@@ -1,6 +1,7 @@
 #include <moppe/mov/character.hh>
 
 #include <moppe/mov/box3d_vec.hh>
+#include <moppe/spatial/finite.hh>
 
 #include <algorithm>
 #include <cfloat>
@@ -96,10 +97,7 @@ namespace moppe::mov {
     // Moves `v` toward `target` by at most `amount`.
     velocity_t
     approach (const velocity_t& v, const velocity_t& target, speed_t amount) {
-      if (!std::isfinite (velocity_value (target)[0]) ||
-          !std::isfinite (velocity_value (target)[1]) ||
-          !std::isfinite (velocity_value (target)[2]) ||
-          !std::isfinite (speed_value (amount)) ||
+      if (!spatial::finite (target) || !std::isfinite (speed_value (amount)) ||
           !(amount >= 0.0f * (u::m / u::s)))
         return v;
       const velocity_t gap = target - v;
@@ -114,18 +112,14 @@ namespace moppe::mov {
 
   void Character::spawn (position_t feet) {
     m_state = State {};
-    if (std::isfinite (position_value (feet)[0]) &&
-        std::isfinite (position_value (feet)[1]) &&
-        std::isfinite (position_value (feet)[2]))
+    if (spatial::finite (feet))
       m_state.position = feet;
     m_state.velocity = moppe::velocity (Vec3 ());
   }
 
   void Character::spawn (position_t feet, velocity_t velocity) {
     spawn (feet);
-    if (std::isfinite (velocity_value (velocity)[0]) &&
-        std::isfinite (velocity_value (velocity)[1]) &&
-        std::isfinite (velocity_value (velocity)[2]))
+    if (spatial::finite (velocity))
       m_state.velocity = velocity;
     m_state.grounded = false;
   }
@@ -300,12 +294,9 @@ namespace moppe::mov {
     s.step_offset =
       quantity_cast<isq::length> (s.step_offset * decay (step_ease, dt));
 
-    const velocity_t safe_wish =
-      std::isfinite (velocity_value (intent.wish_velocity)[0]) &&
-          std::isfinite (velocity_value (intent.wish_velocity)[1]) &&
-          std::isfinite (velocity_value (intent.wish_velocity)[2])
-        ? intent.wish_velocity
-        : moppe::velocity (Vec3 ());
+    const velocity_t safe_wish = spatial::finite (intent.wish_velocity)
+                                   ? intent.wish_velocity
+                                   : moppe::velocity (Vec3 ());
     velocity_t wish = horizontal (safe_wish);
     if (intent.swimming) {
       // The water carries the body in all three axes. Keep the same

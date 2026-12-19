@@ -1,6 +1,9 @@
 #include <moppe/gfx/math.hh>
+#include <moppe/spatial/finite.hh>
 
 #include <tests/test.hh>
+
+#include <limits>
 
 #include <mp-units/systems/si.h>
 
@@ -17,6 +20,20 @@ namespace {
     const auto speed = distance / duration;
 
     MOPPE_CHECK (speed == 25 * m / s);
+  }
+
+  MOPPE_TEST (spatial_finiteness_preserves_units_and_checks_every_axis) {
+    using namespace moppe;
+    constexpr auto inf = std::numeric_limits<float>::infinity ();
+    constexpr auto nan = std::numeric_limits<float>::quiet_NaN ();
+    constexpr auto big = std::numeric_limits<float>::max ();
+    MOPPE_CHECK (spatial::finite (position (Vec3 (big, big, big))));
+    MOPPE_CHECK (spatial::finite (plan_position (big, -big)));
+    MOPPE_CHECK (!spatial::finite (plan_position (nan, 0)));
+    MOPPE_CHECK (!spatial::finite (plan_displacement (Vec2 (1, -inf))));
+    MOPPE_CHECK (!spatial::finite (position (Vec3 (inf, 1, 0))));
+    MOPPE_CHECK (!spatial::finite (velocity (Vec3 (1, nan, 0))));
+    MOPPE_CHECK (!spatial::finite (displacement (Vec3 (1, 0, -inf))));
   }
 
   // Vec3 is mp-units' built-in Cartesian representation: indexed

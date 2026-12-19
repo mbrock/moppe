@@ -1,6 +1,7 @@
 #include <moppe/mov/parachute.hh>
 
 #include <moppe/mov/box3d_vec.hh>
+#include <moppe/spatial/finite.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -42,13 +43,9 @@ namespace moppe::mov {
                           velocity_t inherited_velocity,
                           const direction_t& heading) {
     m_state = State {};
-    if (std::isfinite (position_value (feet)[0]) &&
-        std::isfinite (position_value (feet)[1]) &&
-        std::isfinite (position_value (feet)[2]))
+    if (spatial::finite (feet))
       m_state.position = feet;
-    if (std::isfinite (velocity_value (inherited_velocity)[0]) &&
-        std::isfinite (velocity_value (inherited_velocity)[1]) &&
-        std::isfinite (velocity_value (inherited_velocity)[2]))
+    if (spatial::finite (inherited_velocity))
       m_state.velocity = inherited_velocity;
     const auto horizontal = [] (const Vec3& raw) {
       return Vec3 (raw[0], 0.0f, raw[2]);

@@ -1,6 +1,8 @@
 #include "plan.hh"
 #include "structures.hh"
 
+#include <moppe/spatial/finite.hh>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -72,7 +74,7 @@ namespace moppe::garden {
 
   bool Proposal::fits (const Survey& site) const {
     using u::m;
-    if (!mulch.valid () ||
+    if (!spatial::finite (at) || !mulch.valid () ||
         (roofed () ? (width < 1.f * m || depth < 1.f * m || height < 1.f * m ||
                       !(rise >= meters_t {} && rise <= 12.f * m))
                    : rise != meters_t {}) ||

@@ -2,6 +2,7 @@
 
 #include <moppe/game/sprites.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/spatial/finite.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -244,16 +245,9 @@ namespace moppe::game {
     const direction_t wind_dir = wildfire.wind_direction (time);
 
     const bool valid_source =
-      source.spraying &&
-      std::isfinite (position_value (source.nozzle.origin)[0]) &&
-      std::isfinite (position_value (source.nozzle.origin)[1]) &&
-      std::isfinite (position_value (source.nozzle.origin)[2]) &&
-      std::isfinite (direction_value (source.nozzle.direction)[0]) &&
-      std::isfinite (direction_value (source.nozzle.direction)[1]) &&
-      std::isfinite (direction_value (source.nozzle.direction)[2]) &&
-      std::isfinite (velocity_value (source.carrier_velocity)[0]) &&
-      std::isfinite (velocity_value (source.carrier_velocity)[1]) &&
-      std::isfinite (velocity_value (source.carrier_velocity)[2]) &&
+      source.spraying && spatial::finite (source.nozzle.origin) &&
+      spatial::finite (source.nozzle.direction) &&
+      spatial::finite (source.carrier_velocity) &&
       std::isfinite (speed_value (source.muzzle_speed)) &&
       std::isfinite (source.stream_scale.numerical_value_in (one)) &&
       source.stream_scale > 0.0f * scale_factor[one];

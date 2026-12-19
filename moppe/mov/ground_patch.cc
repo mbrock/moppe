@@ -3,6 +3,7 @@
 #include <moppe/mov/ground_contact.hh>
 #include <moppe/mov/ground_patch.hh>
 #include <moppe/profile.hh>
+#include <moppe/spatial/finite.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -630,9 +631,7 @@ namespace moppe::mov {
         if (!(trunk.radius > 0.0f * u::m) ||
             !std::isfinite (meters_value (trunk.radius)) ||
             !std::isfinite (meters_value (trunk.height)) ||
-            !std::isfinite (position_value (trunk.root)[0]) ||
-            !std::isfinite (position_value (trunk.root)[1]) ||
-            !std::isfinite (position_value (trunk.root)[2]))
+            !spatial::finite (trunk.root))
           continue;
         b3Capsule capsule;
         const displacement_t root = trunk.root - origin;
@@ -647,10 +646,7 @@ namespace moppe::mov {
         const Vec3 he = extent_value (box.half_extents);
         if (!(he[0] > 0.0f && he[1] > 0.0f && he[2] > 0.0f) ||
             !std::isfinite (he[0]) || !std::isfinite (he[1]) ||
-            !std::isfinite (he[2]) ||
-            !std::isfinite (position_value (box.center)[0]) ||
-            !std::isfinite (position_value (box.center)[1]) ||
-            !std::isfinite (position_value (box.center)[2]))
+            !std::isfinite (he[2]) || !spatial::finite (box.center))
           continue;
         const b3Matrix3 basis { to_b3 (box.x_axis),
                                 to_b3 (box.y_axis),

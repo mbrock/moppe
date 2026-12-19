@@ -2,6 +2,7 @@
 
 #include <moppe/gfx/signal.hh>
 #include <moppe/profile.hh>
+#include <moppe/spatial/finite.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -2762,9 +2763,7 @@ namespace moppe::game {
     Vec3 result = direction_value (m_look_direction);
     if (!std::isfinite (result[0]) || !std::isfinite (result[1]) ||
         !std::isfinite (result[2]) || length2 (result) < 1e-5f) {
-      result = (std::isfinite (velocity_value (m_velocity)[0]) &&
-                std::isfinite (velocity_value (m_velocity)[1]) &&
-                std::isfinite (velocity_value (m_velocity)[2]) &&
+      result = (spatial::finite (m_velocity) &&
                 length2 (velocity_value (m_velocity)) > 1e-5f)
                  ? velocity_value (m_velocity)
                  : Vec3 (0, 0, 1);
