@@ -2,7 +2,6 @@
 
 #include <moppe/game/avatar.hh>
 #include <moppe/game/dust.hh>
-#include <moppe/render/draw.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -45,78 +44,6 @@ namespace moppe::game {
         10.1f * isq::acceleration[u::m / pow<2> (u::s)];
       dust.emit (at, plume, 3 + int (5 * force), DisplayColor (1, 1, 1), style);
     }
-  }
-
-  // The normal walker contact shadows are drawn on the land before the
-  // lake covers it. Put these directly on the ice after the water pass.
-  void draw_skate_shadow (render::DrawList& dl,
-                          const WalkerPose& pose,
-                          meters_t level) {
-    const auto clearance = std::max (meters_t {}, y_of (pose.position) - level);
-    if (clearance > 2.4f * u::m)
-      return;
-    render::DrawState draw;
-    draw.blend = true;
-    draw.cull = draw.depth_write = false;
-    dl.state (draw);
-    dl.push ();
-    dl.translate (at_height (plan (pose.position), level + .005f * u::m));
-    dl.lit (false);
-    dl.begin (render::Prim::Triangles);
-    const auto soften = [&] (position_t centre,
-                             direction_t along_blade,
-                             meters_t width,
-                             meters_t radius,
-                             proportion_t opacity) {
-      const auto& f = direction_value (along_blade);
-      const auto forward = unit_direction (normalized (Vec3 (f[0], 0, f[2])));
-      const auto side =
-        unit_direction (cross (Vec3 (0, 1, 0), direction_value (forward)));
-      const auto ink = DisplayColor (.032f, .09f, .168f);
-      const auto rim = [&] (int j) {
-        const auto angle = j * (PI2 / 12.f) * u::rad;
-        dl.vertex (centre + quantity_cast<isq::position_vector> (
-                              along (side, width * libm::sin (angle)) +
-                              along (forward, radius * libm::cos (angle))));
-      };
-      for (int j = 0; j < 12; ++j) {
-        dl.color (ink, opacity);
-        dl.vertex (centre);
-        dl.color (ink, proportion_t {});
-        rim (j);
-        rim (j + 1);
-      }
-    };
-    const auto fade = 1.f - scalar_value (clearance / (2.4f * u::m));
-    soften ({},
-            pose.heading,
-            .54f * u::m,
-            .67f * u::m,
-            (.29f * fade) * proportion[one]);
-    if (pose.grounded) {
-      WalkerPose local = pose;
-      local.position = {};
-      for (const auto& blade : skate_blades (local)) {
-        const auto centre =
-          blade.contact + quantity_cast<isq::position_vector> (
-                            along (blade.sole, .054f * u::m));
-        const auto floor = at_height (plan (centre), 0.f * u::m);
-        soften (floor,
-                blade.sole,
-                .112f * u::m,
-                .236f * u::m,
-                (blade.down ? .39f : .11f) * proportion[one]);
-        if (blade.down)
-          soften (floor,
-                  blade.sole,
-                  .032f * u::m,
-                  .158f * u::m,
-                  .58f * proportion[one]);
-      }
-    }
-    dl.end ();
-    dl.lit (true);
-    dl.pop ();
   }
 
   void IceTrail::lift () {
@@ -192,48 +119,5 @@ namespace moppe::game {
 
   bool IceTrail::visible (play_time_t now) const {
     return !m_cuts.empty () && now - m_when < lifetime;
-  }
-
-  void IceTrail::draw (render::DrawList& dl, play_time_t now) const {
-    if (!visible (now))
-      return;
-    render::DrawState draw;
-    draw.blend = true;
-    draw.cull = draw.depth_write = false;
-    dl.state (draw);
-    dl.begin (render::Prim::Triangles);
-    dl.normal (unit_direction (Vec3 (0, 1, 0)));
-    for (const Scratch& line : m_cuts) {
-      const auto age = now - line.when;
-      if (age < duration_t {} || age >= lifetime)
-        continue;
-      const auto pressure = line.pressure.numerical_value_in (one);
-      const auto fade =
-        static_cast<float> (1.0 - (age / lifetime).numerical_value_in (one));
-      const auto delta = displacement_value (line.to - line.from);
-      const auto side = normalized (cross (Vec3 (0, 1, 0), delta));
-      const auto half = side * (.008f + .012f * pressure);
-      const Vec3 rise (0, .008f, 0);
-      // A fine glint along the inner edge and a diffuse scrape along
-      // the outer one. A stroke seen nearly edge-on must stay faint.
-      dl.push ();
-      dl.translate (line.from);
-      const auto opacity = (.52f + .23f * pressure) * fade;
-      const auto put = [&] (const Vec3& p, float coverage) {
-        dl.color (DisplayColor (.78f, .93f, 1.f), opacity * coverage);
-        dl.vertex (p + rise);
-      };
-      for (int sign : { -1, 1 }) {
-        const auto edge = (sign < 0 ? -1.f : 1.8f) * half;
-        put ({}, 1.f);
-        put (edge, 0.f);
-        put (delta, 1.f);
-        put (delta, 1.f);
-        put (edge, 0.f);
-        put (delta + edge, 0.f);
-      }
-      dl.pop ();
-    }
-    dl.end ();
   }
 }

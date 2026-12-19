@@ -4,12 +4,10 @@
 #include <moppe/game/game_clock.hh>
 #include <moppe/game/world.hh>
 #include <moppe/map/surface.hh>
-#include <moppe/render/draw.hh>
-#include <moppe/render/renderer.hh>
 
 #include <array>
 #include <cstddef>
-#include <vector>
+#include <span>
 
 namespace moppe {
   namespace game {
@@ -33,8 +31,6 @@ namespace moppe {
         position_t last_position = position (Vec3 ());
       };
 
-      Stars ();
-
       void generate (const map::SurfaceGeometry& surface,
                      const WorldParams& params,
                      int count);
@@ -44,31 +40,28 @@ namespace moppe {
                   play_time_t now,
                   seconds_t interval);
 
-      void render (render::Renderer& r, const FrameEnv& env);
-
-      State state () const;
+      // Drawing borrows the live range. A checkpoint takes a full copy.
+      std::span<const StarState> stars () const {
+        return { m_state.stars.data (), m_state.count };
+      }
+      plan_extent_t period () const {
+        return m_period;
+      }
+      State state () const {
+        return m_state;
+      }
       void restore (const State& state);
 
       int collected () const {
-        return m_collected;
+        return m_state.collected;
       }
       const position_t& last_pos () const {
-        return m_last_pos;
+        return m_state.last_position;
       }
 
     private:
-      struct Star {
-        position_t home;
-        position_t pos;
-        degrees_t phase;
-        seconds_t respawn;
-      };
-
-      std::vector<Star> m_stars;
-      render::MeshPtr m_body;
-      render::MeshPtr m_halo;
-      int m_collected;
-      position_t m_last_pos = position (Vec3 ());
+      State m_state;
+      std::array<position_t, MAX_STARS> m_homes {};
       plan_extent_t m_period = plan_extent (0.0f * u::m, 0.0f * u::m);
     };
   }

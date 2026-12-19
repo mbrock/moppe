@@ -84,8 +84,9 @@ camera and mover readings.
 After application-state selection and capture requests, `MoppeGame::render`
 encodes `FrameParams` and delegates the ready-world frame in explicit order:
 world, actors, water surfaces, effects, then overlays. Each routine receives
-the same `FrameView`; only `Stars` and `Dust` remain read-only session
-presentation resources. The temporal lens-flare accumulator updates in
+the same `FrameView`. The scene reads stars, emissions and ice scratches
+through const references and spans. The renderer owns the shared pickup
+meshes. The temporal lens-flare accumulator updates in
 `tick()` after the active camera advances; `compose_frame_view` and rendering
 are read-only.
 
@@ -123,9 +124,9 @@ Spatial headers expose mp-units vocabulary and Arrow bundle storage without
 owning a translation unit. Terrain owns reusable finite algorithms; world
 sources add the authoritative surface bundle, direct construction,
 `GeneratedWorld`, and water-capture selection. Simulation owns `GameSession`
-and its movers. Its dependency on the render abstraction is currently real:
-session-owned Stars retain meshes and both Stars and Dust expose their
-presentation operations.
+and its movers. `Stars`, `Dust` and `IceTrail` depend on no renderer. Their
+drawing entry points live in `moppe/game/effects_render.hh`, implemented by
+the scene sources `star_render.cc`, `dust_render.cc` and `ice_render.cc`.
 
 Scene sources compose `FrameView`, `step_vehicle_equipment`, `stage_demo`,
 and the focused world, actor, water, effect, and overlay presentation without

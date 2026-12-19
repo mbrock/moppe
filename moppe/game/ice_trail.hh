@@ -5,19 +5,12 @@
 
 #include <array>
 #include <optional>
+#include <span>
 #include <vector>
-
-namespace moppe::render {
-  class DrawList;
-}
 
 namespace moppe::game {
   class Dust;
   struct WalkerPose;
-
-  void draw_skate_shadow (render::DrawList& dl,
-                          const WalkerPose& pose,
-                          meters_t level);
 
   // Per skater, just like snow tracks. Ice is a separate sheet above
   // the terrain, so draw short fading scratches on that sheet instead
@@ -27,16 +20,18 @@ namespace moppe::game {
     void cut (const WalkerPose& pose, play_time_t now, Dust& dust);
     void lift ();
     bool visible (play_time_t now) const;
-    void draw (render::DrawList& dl, play_time_t now) const;
-
-  private:
     struct Scratch {
       position_t from, to;
       play_time_t when;
       proportion_t pressure;
     };
-    static constexpr int limit = 420;
     static constexpr duration_t lifetime = 6.0 * u::s;
+    std::span<const Scratch> scratches () const {
+      return m_cuts;
+    }
+
+  private:
+    static constexpr int limit = 420;
     std::array<std::optional<position_t>, 2> m_last {};
     play_time_t m_when = play_time (0);
     std::vector<Scratch> m_cuts;

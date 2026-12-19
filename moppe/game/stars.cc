@@ -8,33 +8,11 @@
 
 namespace moppe {
   namespace game {
-    Stars::Stars () : m_collected (0) {}
-
-    Stars::State Stars::state () const {
-      if (m_stars.size () > MAX_STARS)
-        throw std::logic_error ("star set exceeds snapshot capacity");
-      State result;
-      result.count = m_stars.size ();
-      result.collected = m_collected;
-      result.last_position = m_last_pos;
-      for (std::size_t i = 0; i < m_stars.size (); ++i)
-        result.stars[i] = { m_stars[i].pos,
-                            m_stars[i].phase,
-                            m_stars[i].respawn };
-      return result;
-    }
-
     void Stars::restore (const State& state) {
-      if (state.count != m_stars.size ())
+      if (state.count != m_state.count)
         throw std::invalid_argument (
           "star state does not match the generated star set");
-      m_collected = state.collected;
-      m_last_pos = state.last_position;
-      for (std::size_t i = 0; i < state.count; ++i) {
-        m_stars[i].pos = state.stars[i].position;
-        m_stars[i].phase = state.stars[i].phase;
-        m_stars[i].respawn = state.stars[i].respawn;
-      }
+      m_state = state;
     }
 
     void Stars::generate (const map::SurfaceGeometry& surface,
@@ -49,12 +27,10 @@ namespace moppe {
                               surface.domain ().period_z ());
       const meters_t period_x = x_of (m_period);
       const meters_t period_z = z_of (m_period);
-      m_collected = 0;
-
-      m_stars.clear ();
+      m_state = {};
       const int max_attempts = std::max (count * 256, 4096);
-      for (int attempts = 0; static_cast<int> (m_stars.size ()) < count &&
-                             attempts < max_attempts;
+      for (int attempts = 0;
+           static_cast<int> (m_state.count) < count && attempts < max_attempts;
            ++attempts) {
         const plan_position_t spot =
           plan_position (period_x * u (rng), period_z * u (rng));
@@ -68,15 +44,14 @@ namespace moppe {
           continue; // land only
 
         // Every fourth star hangs high up: jump-jet territory
-        const bool high = (m_stars.size () % 4 == 0);
+        const bool high = (m_state.count % 4 == 0);
         const meters_t lift =
           high ? (14.0f + 8.0f * u (rng)) * moppe::u::m : 2.5f * moppe::u::m;
         const position_t at = at_height (spot, ground + lift);
-        Star s { .home = at,
-                 .pos = at,
-                 .phase = 360.0f * u (rng) * moppe::u::deg,
-                 .respawn = 0.0f * moppe::u::s };
-        m_stars.push_back (s);
+        m_homes[m_state.count] = at;
+        m_state.stars[m_state.count++] = { .position = at,
+                                           .phase =
+                                             360.0f * u (rng) * moppe::u::deg };
       }
     }
 
@@ -99,15 +74,15 @@ namespace moppe {
           terrain::minimum_image_delta (z_of (raw), period_z));
       };
       int picked = 0;
-      for (size_t i = 0; i < m_stars.size (); ++i) {
-        Star& s = m_stars[i];
+      for (size_t i = 0; i < m_state.count; ++i) {
+        auto& s = m_state.stars[i];
         if (s.respawn > 0.0f * u::s) {
           s.respawn -= interval;
           if (s.respawn <= 0.0f * u::s)
-            s.pos = s.home;
+            s.position = m_homes[i];
           continue;
         }
-        displacement_t delta = wrapped_delta (s.pos);
+        displacement_t delta = wrapped_delta (s.position);
         const meters_t distance = magnitude (delta);
         if (distance < 22.0f * u::m && distance > 0.001f * u::m) {
           // Once noticed, a star spirals into the rider. Attraction ramps up
@@ -128,93 +103,22 @@ namespace moppe {
                        4.5f * (pull * (one_p - pull)).numerical_value_in (one) *
                          (u::m / u::s) * interval)
               : displacement (Vec3 ());
-          s.pos = s.pos -
-                  quantity_cast<isq::position_vector> (
-                    delta * alpha.numerical_value_in (one)) +
-                  quantity_cast<isq::position_vector> (tangent_step);
+          s.position = s.position -
+                       as_move (delta * alpha.numerical_value_in (one)) +
+                       as_move (tangent_step);
           s.phase +=
             interval *
             ((180.0f + 540.0f * pull.numerical_value_in (one)) * u::deg / u::s);
-          delta = wrapped_delta (s.pos);
+          delta = wrapped_delta (s.position);
         }
         if (magnitude (delta) < 3.0f * u::m) {
           s.respawn = 60.0f * u::s; // comes back later
-          ++m_collected;
+          ++m_state.collected;
           ++picked;
-          m_last_pos = vehicle_at + quantity_cast<isq::position_vector> (delta);
+          m_state.last_position = vehicle_at + as_move (delta);
         }
       }
       return picked;
-    }
-
-    void Stars::render (render::Renderer& r, const FrameEnv& env) {
-      // One shared ring-and-core mesh and one halo mesh, baked on the
-      // first frame; each visible star is then just two draw calls.
-      if (!m_body) {
-        render::DrawList dl;
-        dl.lit (false);
-        dl.color (1.0f, 0.85f, 0.15f);
-        dl.torus (0.16f, 0.75f, 10, 18);
-        dl.color (1.0f, 0.95f, 0.6f);
-        dl.sphere (0.3f, 8, 8);
-        m_body = r.create_mesh (dl);
-
-        // A breathing additive halo turns each pickup into a beacon
-        // (the bloom pass picks it up from far off); the per-star
-        // pulse rides on the model matrix.
-        dl.clear ();
-        dl.lit (false);
-        render::DrawState glow;
-        glow.blend = true;
-        glow.additive = true;
-        glow.depth_write = false;
-        dl.state (glow);
-        dl.color (1.0f, 0.80f, 0.30f, 0.15f);
-        dl.sphere (1.15f, 10, 8);
-        m_halo = r.create_mesh (dl);
-      }
-
-      const direction_t y_axis = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
-      const direction_t x_axis = unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
-      constexpr meters_t draw_range = 900.0f * u::m;
-      constexpr auto bob_rate = 2.0f * u::rad / u::s;
-      constexpr auto spin_y_rate = 150.0f * u::deg / u::s;
-      constexpr auto spin_x_rate = 95.0f * u::deg / u::s;
-      for (size_t i = 0; i < m_stars.size (); ++i) {
-        const Star& s = m_stars[i];
-        if (s.respawn > 0.0f * u::s)
-          continue;
-
-        const position_t star_at =
-          terrain::nearest_image (s.pos, env.camera_pos, m_period);
-        const plan_displacement_t to_cam =
-          plan (env.camera_pos) - plan (star_at);
-        if (dot (to_cam, to_cam) > draw_range * draw_range)
-          continue;
-
-        const radians_t bob_phase =
-          env.time * bob_rate + s.phase.numerical_value_in (u::deg) * u::rad;
-        const position_t bobbed =
-          star_at +
-          quantity_cast<isq::position_vector> (displacement (
-            0.0f * u::m, 0.35f * u::m * libm::sin (bob_phase), 0.0f * u::m));
-        const Mat4 place = Mat4::translation (position_value (bobbed));
-        r.draw_mesh (*m_body,
-                     place *
-                       Mat4::rotation (env.time * spin_y_rate + s.phase,
-                                       direction_value (y_axis)) *
-                       Mat4::rotation (env.time * spin_x_rate + 0.7f * s.phase,
-                                       direction_value (x_axis)),
-                     0x100000 + i * 2);
-
-        const scale_factor_t pulse =
-          (1.0f + 0.15f * libm::sin (bob_phase)) * scale_factor[one];
-        const Vec3 pulse_vec (pulse.numerical_value_in (one),
-                              pulse.numerical_value_in (one),
-                              pulse.numerical_value_in (one));
-        r.draw_mesh (
-          *m_halo, place * Mat4::scaling (pulse_vec), 0x100001 + i * 2);
-      }
     }
   }
 }

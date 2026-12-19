@@ -1,4 +1,6 @@
+#include <moppe/game/effects_render.hh>
 #include <moppe/game/sprites.hh>
+#include <moppe/game/stars.hh>
 #include <moppe/render/draw.hh>
 
 #include <tests/recording_renderer.hh>
@@ -9,6 +11,38 @@
 #include <stdexcept>
 
 namespace moppe::game {
+  MOPPE_TEST (pickup_meshes_belong_to_their_renderer_across_replays) {
+    test::RecordingRenderer first, second;
+    Stars stars;
+    FrameEnv frame {};
+    draw_stars (first, stars, frame);
+    MOPPE_CHECK (first.baked_vertex_counts.empty ());
+    map::SurfaceGeometry land (terrain::TerrainDomain (
+      17, 17, spatial_extent_in_metres (Vec3 (100, 0, 100))));
+    std::ranges::fill (spatial::get<terrain::surface_elevation> (land),
+                       terrain::surface_elevation_point (60.f * u::m));
+    map::rebuild_geometry (land);
+    stars.generate (land, WorldParams {}, 4);
+    auto saved = stars.state ();
+    MOPPE_CHECK (saved.count == 4);
+    draw_stars (first, stars, frame);
+    MOPPE_CHECK (first.baked_vertex_counts.size () == 2);
+    MOPPE_CHECK (first.meshes_drawn == 8);
+    auto during = saved;
+    during.stars[2].respawn = 1.f * u::s;
+    stars.restore (during);
+    draw_stars (first, stars, frame);
+    MOPPE_CHECK (first.meshes_drawn == 14);
+    draw_stars (second, stars, frame);
+    MOPPE_CHECK (second.baked_vertex_counts.size () == 2);
+    MOPPE_CHECK (second.meshes_drawn == 6);
+    stars.restore (saved);
+    draw_stars (first, stars, frame);
+    MOPPE_CHECK (first.baked_vertex_counts.size () == 2);
+    MOPPE_CHECK (first.meshes_drawn == 22);
+    MOPPE_CHECK (stars.stars ()[2].respawn == seconds_t {});
+  }
+
   MOPPE_TEST (sprite_loans_are_exclusive_to_their_renderer_and_end_at_draw) {
     struct Display : test::RecordingRenderer {
       int draws = 0, textures = 0;

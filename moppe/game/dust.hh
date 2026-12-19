@@ -1,9 +1,11 @@
 #ifndef MOPPE_GAME_DUST_HH
 #define MOPPE_GAME_DUST_HH
 
-#include <moppe/game/world.hh>
-#include <moppe/render/renderer.hh>
+#include <moppe/color.hh>
+#include <moppe/gfx/math.hh>
 
+#include <cstdint>
+#include <span>
 #include <vector>
 
 namespace moppe {
@@ -53,7 +55,12 @@ namespace moppe {
                  DisplayColor color,
                  const Style& style);
       void update (seconds_t dt);
-      void draw_powder (render::DrawList& dl, const FrameEnv& env) const;
+      std::span<const Emission> emissions () const {
+        return m_emissions;
+      }
+      seconds_t time () const {
+        return m_logical_time;
+      }
 
       State state () const;
       void restore (const State& state);

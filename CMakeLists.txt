@@ -757,6 +757,9 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/trail_drive.cc
   moppe/game/car_turn.cc
   moppe/game/structure_shading.cc
+  moppe/game/star_render.cc
+  moppe/game/dust_render.cc
+  moppe/game/ice_render.cc
 )
 if(APPLE)
   list(APPEND MOPPE_SCENE_SOURCES moppe/game/companion_relay_apple.mm)

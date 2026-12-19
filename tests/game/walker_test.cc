@@ -1,5 +1,6 @@
 #include <moppe/game/avatar.hh>
 #include <moppe/game/blob_shadow.hh>
+#include <moppe/game/effects_render.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/walker.hh>
 #include <moppe/map/surface.hh>
@@ -1463,7 +1464,7 @@ MOPPE_TEST (blade_traces_break_at_jumps_teleports_and_lift_off) {
   trail.lift ();
   render::DrawList dl;
   dl.clear ();
-  trail.draw (dl, game::play_time (.45));
+  game::draw_ice_trail (dl, trail, game::play_time (.45));
   MOPPE_CHECK (!dl.empty ());
   MOPPE_CHECK (!trail.visible (game::play_time (7.0)));
 }

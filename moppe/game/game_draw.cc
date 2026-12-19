@@ -4,6 +4,7 @@
 
 #include <moppe/game/animal_render.hh>
 #include <moppe/game/boarding.hh>
+#include <moppe/game/effects_render.hh>
 #include <moppe/game/figure.hh>
 #include <moppe/game/fishing.hh>
 #include <moppe/game/fleet_render.hh>
@@ -1043,7 +1044,7 @@ namespace moppe {
            }))) {
         m_world_dl.clear (frame.camera.position);
         const auto ice = [&] (const IceTrail& trail, const WalkerPose* w) {
-          trail.draw (m_world_dl, now);
+          draw_ice_trail (m_world_dl, trail, now);
           if (w && w->runners.skating () &&
               r.in_scene (w->position, 2.f * u::m))
             if (const auto level = mov::ice_height_at (surface (), w->position))
@@ -1054,7 +1055,7 @@ namespace moppe {
           ice (peer.ice_trail,
                peer.snapshot && peer.snapshot->walker ? &*peer.snapshot->walker
                                                       : nullptr);
-        session ().dust ().draw_powder (m_world_dl, frame.environment);
+        draw_powder (m_world_dl, session ().dust (), frame.environment);
         if (!m_world_dl.empty ())
           r.draw_list (m_world_dl);
       }
@@ -1099,7 +1100,7 @@ namespace moppe {
       m_wildfire.draw_flames_and_smoke (r, frame, places_period ());
       m_company.draw_glows (r, frame, visibility.vehicle_effects);
       if (visibility.star_effects)
-        session ().stars ().render (r, frame.environment);
+        draw_stars (r, session ().stars (), frame.environment);
       if (scan_visible ())
         m_scan.glow (r,
                      logic ().m_total_time,
