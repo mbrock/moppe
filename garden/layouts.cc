@@ -1,21 +1,11 @@
 #include "layouts.hh"
+#include "names.hh"
 
 #include <algorithm>
 #include <fstream>
 #include <iostream>
 
 namespace moppe::garden {
-  namespace {
-    bool valid_title (const std::string& value) {
-      return !value.empty () && value.size () <= 48 && value.front () != '.' &&
-             value.front () != ' ' && value.back () != ' ' &&
-             value.back () != '.' &&
-             value.find_first_of ("/\\:<>\"|?*") == std::string::npos &&
-             std::ranges::none_of (
-               value, [] (unsigned char c) { return c < 32 || c == 127; });
-    }
-  }
-
   Layouts::Layouts (fs::path initial, bool remember)
       : m_home (std::move (initial)), m_root (m_home.parent_path ()),
         m_active (m_home), m_remember (remember) {

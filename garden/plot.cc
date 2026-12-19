@@ -118,9 +118,13 @@ namespace moppe::garden {
   }
 
   Survey read_plot (const fs::path& directory) {
+    std::ifstream file (directory / "plot.txt");
+    return read_plot (file, directory);
+  }
+
+  Survey read_plot (std::istream& file, const fs::path& directory) {
     Survey s;
     s.directory = directory;
-    std::ifstream file (directory / "plot.txt");
     std::string line;
     if (!std::getline (file, line) ||
         (line != "MOPPE_PLOT 1" && line != "MOPPE_PLOT 1\r"))

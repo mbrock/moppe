@@ -5,6 +5,7 @@
 #include "planting.hh"
 #include "print.hh"
 #include "print_site.hh"
+#include "projects.hh"
 #include "soil.hh"
 #include "view.hh"
 #include "yard.hh"
@@ -826,6 +827,85 @@ namespace moppe::garden {
         fs::remove_all (directory, ec);
       }
     };
+
+    MOPPE_TEST (garden_projects_preview_and_reopen_independent_properties) {
+      ScratchLayouts root;
+      auto library = root.directory / "Gardens";
+      MOPPE_CHECK (projects (library).empty ());
+      NewPlot draft;
+      draft.name = "Līvas dārzs";
+      draft.width = "4,5";
+      draft.depth = "200";
+      draft.slope_z = "1.5";
+      draft.latitude = "-41.31";
+      draft.longitude = "174.77";
+      draft.clock = "+12";
+      draft.north = "-17";
+      for (auto side : { NewPlot::Side::south,
+                         NewPlot::Side::west,
+                         NewPlot::Side::north,
+                         NewPlot::Side::east }) {
+        draft.gate = side;
+        auto s = draft.preview ();
+        MOPPE_CHECK (s.bounds ().width () == 4.5f * m);
+        MOPPE_CHECK (s.bounds ().depth () == 200 * m);
+        MOPPE_CHECK (s.clear (s.spawn (), .4f * m));
+        MOPPE_CHECK (s.contains (s.spawn ()));
+        MOPPE_CHECK (length (s.gate - s.spawn ()) >= 1.f * m);
+        MOPPE_CHECK (s.clock.fixed_offset == 12.f * si::hour);
+        MOPPE_CHECK (s.convergence == -17.f * u::deg);
+        MOPPE_CHECK_NEAR (
+          meters_value (s.level (plan_position (1, 200))), 3.f, .0001f);
+      }
+      MOPPE_CHECK (!fs::exists (library));
+      auto garden = draft.create (library);
+      auto reopened = Survey::load (garden.directory);
+      MOPPE_CHECK (reopened.name == draft.name);
+      MOPPE_CHECK (reopened.plot_id == garden.plot_id);
+      MOPPE_CHECK (reopened.gate == plan_position (4.5f, 100));
+      MOPPE_CHECK (reopened.parcel == draft.preview ().parcel);
+      draft.name = "Another house";
+      auto other = draft.create (library);
+      MOPPE_CHECK (other.plot_id != garden.plot_id);
+      std::ofstream (library / "readme") << "Not a property";
+      fs::create_directories (library / "Original" / "site");
+      std::ofstream (library / "Original" / "site" / "survey.txt")
+        << "MOPPE_GARDEN 1";
+      const auto list = projects (library);
+      MOPPE_CHECK (list.size () == 3);
+      MOPPE_CHECK (list[0].folder () == draft.name);
+      MOPPE_CHECK (!list[0].measured && list[2].measured);
+      MOPPE_CHECK (list[1].site == garden.directory);
+    }
+
+    MOPPE_TEST (garden_projects_reject_bad_inputs_before_creating_a_folder) {
+      ScratchLayouts root;
+      auto library = root.directory / "Gardens";
+      auto rejects = [&] (const NewPlot& draft) {
+        try {
+          draft.create (library);
+          return false;
+        } catch (const std::exception&) {
+          return true;
+        }
+      };
+      for (auto name : { "", "..", "../site", "x/y", "a\nb", "bad." })
+        MOPPE_CHECK (rejects (NewPlot { .name = name }));
+      for (auto width : { "nan", "hello", "20 m", "3.9", "201", "20\n5" })
+        MOPPE_CHECK (rejects (NewPlot { .width = width }));
+      MOPPE_CHECK (rejects (NewPlot { .latitude = "90.1" }));
+      MOPPE_CHECK (rejects (NewPlot { .clock = "Paris" }));
+      MOPPE_CHECK (rejects (NewPlot { .north = "-181" }));
+      MOPPE_CHECK (rejects (NewPlot { .slope_x = "26" }));
+      MOPPE_CHECK (!fs::exists (library));
+      auto s = NewPlot {}.create (library);
+      MOPPE_CHECK (rejects (NewPlot { .width = "57" }));
+      auto after = Survey::load (s.directory);
+      MOPPE_CHECK (after.plot_id == s.plot_id && after.parcel == s.parcel);
+      fs::create_directory (library / "Unrelated");
+      MOPPE_CHECK (rejects (NewPlot { .name = "Unrelated" }));
+      MOPPE_CHECK (fs::is_empty (library / "Unrelated"));
+    }
 
     // Deliberately far from the survey origin and wider than the old
     // fixed plan. A local site should never fall back to city geometry.
