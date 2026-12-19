@@ -440,6 +440,15 @@ namespace moppe {
       std::vector<Vertex>& out = m_vertices;
       const size_t start = out.size ();
 
+      // The first batch of an already triangulated mesh can own the
+      // recording buffer. Keep any existing capacity for repeated draws.
+      if (m_prim == Prim::Triangles && start == 0 && n > out.capacity ()) {
+        out.swap (m_prim_scratch);
+        out.resize (n - n % 3);
+        m_runs.back ().count += std::uint32_t (out.size ());
+        return;
+      }
+
       size_t need = 0;
       switch (m_prim) {
       case Prim::Triangles:

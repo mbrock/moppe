@@ -100,6 +100,33 @@ MOPPE_TEST (draw_list_keeps_world_placement_across_stream_origins) {
   MOPPE_CHECK (length2 (position_value (second.origin ())) == 0.f);
 }
 
+MOPPE_TEST (a_first_triangle_batch_keeps_only_complete_faces) {
+  render::DrawList dl;
+  for (int count : { 5, 14, 3 }) {
+    dl.clear ();
+    dl.begin (render::Prim::Triangles);
+    for (int i = 0; i < count; ++i)
+      dl.vertex (i, 0, 0);
+    dl.end ();
+    auto kept = count - count % 3;
+    MOPPE_CHECK (int (dl.vertices ().size ()) == kept);
+    dl.state ().cull = false;
+    dl.begin (render::Prim::Quads);
+    for (int i = 0; i < 4; ++i)
+      dl.vertex (20 + i, 1, 0);
+    dl.end ();
+    MOPPE_CHECK (dl.runs ().size () == 2);
+    MOPPE_CHECK (int (dl.runs ()[0].count) == kept);
+    MOPPE_CHECK (int (dl.runs ()[1].first) == kept);
+    MOPPE_CHECK (dl.runs ()[1].count == 6);
+    const auto packed = render::index_mesh (dl);
+    MOPPE_CHECK (int (packed.indices.size ()) == kept + 6);
+    for (int i = 0; i < kept; ++i)
+      MOPPE_CHECK (packed.vertices[packed.indices[i]].px == i);
+    MOPPE_CHECK (packed.vertices[packed.indices[kept]].px == 20);
+  }
+}
+
 MOPPE_TEST (indexing_reuses_only_identical_shader_inputs_across_runs) {
   render::DrawList dl;
   const auto empty = render::index_mesh (dl);
