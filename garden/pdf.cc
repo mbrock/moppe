@@ -1,5 +1,6 @@
 #include "pdf.hh"
 
+#include <moppe/file_output.hh>
 #include <moppe/render/text.hh>
 #include <moppe/render/truetype.hh>
 
@@ -28,8 +29,8 @@ namespace moppe::garden::pdf {
       void write (const std::filesystem::path& path,
                   const std::string& root,
                   const std::string& info) {
-        std::ofstream out (path, std::ios::binary);
-        out.exceptions (std::ios::failbit | std::ios::badbit);
+        files::AtomicOutput output (path, std::ios::binary);
+        auto& out = output.stream ();
         out << "%PDF-1.6\n%\xe2\xe3\xcf\xd3\n";
         std::vector<std::streamoff> offsets;
         for (auto& obj : bodies) {
@@ -43,7 +44,7 @@ namespace moppe::garden::pdf {
         out << "trailer\n<< /Size " << bodies.size () + 1 << " /Root " << root
             << " /Info " << info << " >>\nstartxref\n"
             << start << "\n%%EOF\n";
-        out.close ();
+        output.publish ();
       }
     };
 

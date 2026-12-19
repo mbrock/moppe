@@ -1,11 +1,12 @@
 #include "sun.hh"
+
+#include <moppe/file_output.hh>
 #include <moppe/spatial/footprint.hh>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
-#include <fstream>
 #include <iomanip>
 #include <limits>
 #include <stdexcept>
@@ -586,7 +587,6 @@ namespace moppe::garden {
                          const fs::path& directory,
                          std::string_view current,
                          std::string_view reference) const {
-    fs::create_directories (directory);
     const auto stem = std::string ("light-") + iso (date) +
                       (visibility.foliage ? "-leaf" : "-bare") +
                       (visibility.proposed ? "-plan" : "-base") +
@@ -597,8 +597,8 @@ namespace moppe::garden {
     if (!current.empty () || comparing)
       for (int i = 2; fs::exists (path); ++i)
         path = directory / (stem + "-" + std::to_string (i) + ".csv");
-    std::ofstream out (path);
-    out.exceptions (std::ios::badbit | std::ios::failbit);
+    files::AtomicOutput output (path);
+    auto& out = output.stream ();
     out << (s.local_plot () ? "east_m,north_m,soil_m,"
                             : "easting_3059,northing_3059,soil_m_LAS_2000_5,")
         << "sensor_m,"
@@ -637,7 +637,7 @@ namespace moppe::garden {
       }
       out << '\n';
     }
-    out.close ();
+    output.publish ();
     return path;
   }
 }

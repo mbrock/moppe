@@ -1,13 +1,12 @@
 #include <moppe/game/land.hh>
 
+#include <moppe/file_output.hh>
 #include <moppe/spatial/bundle_storage.hh>
 #include <moppe/terrain/domain_storage.hh>
 
 #include <algorithm>
 #include <bit>
 #include <cstdint>
-#include <filesystem>
-#include <fstream>
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
@@ -129,29 +128,10 @@ namespace moppe::game {
 
   void save_land (const map::SurfaceGeometry& surface,
                   const std::string& path) {
-    const std::string partial = path + ".partial";
-    bool committed = false;
-    struct Cleanup {
-      const std::string& file;
-      const bool& committed;
-      ~Cleanup () {
-        if (!committed) {
-          std::error_code ignored;
-          std::filesystem::remove (file, ignored);
-        }
-      }
-    } cleanup { partial, committed };
-    {
-      std::ofstream file (partial, std::ios::binary);
-      if (!file)
-        throw std::runtime_error ("can't write land: " + partial);
-      spatial::write_bundle (
-        file, extract_land (surface), spatial::FloatStorage::fixed_point);
-      file.close ();
-      if (!file)
-        throw std::runtime_error ("can't write land: " + partial);
-    }
-    std::filesystem::rename (partial, path);
-    committed = true;
+    files::AtomicOutput file (path, std::ios::binary);
+    spatial::write_bundle (file.stream (),
+                           extract_land (surface),
+                           spatial::FloatStorage::fixed_point);
+    file.publish ();
   }
 }

@@ -1,6 +1,7 @@
 #ifndef MOPPE_GAME_RASTER_CACHE_HH
 #define MOPPE_GAME_RASTER_CACHE_HH
 
+#include <moppe/file_output.hh>
 #include <moppe/game/raster_files.hh>
 
 #include <cstdint>
@@ -56,24 +57,22 @@ namespace moppe::game {
       const auto& path = files.cache;
       if (path.empty ())
         return;
-      const auto temporary = path + ".tmp";
-      std::ofstream out (temporary, std::ios::binary);
-      if (!out)
-        return;
-      out.write (reinterpret_cast<const char*> (key.data ()),
-                 key.size () * sizeof (key[0]));
-      for (const auto plane : planes) {
-        const auto checksum = digest (plane);
-        out.write (reinterpret_cast<const char*> (plane.data ()),
-                   plane.size ());
-        out.write (reinterpret_cast<const char*> (&checksum), sizeof checksum);
+      try {
+        moppe::files::AtomicOutput entry (path, std::ios::binary);
+        auto& out = entry.stream ();
+        out.write (reinterpret_cast<const char*> (key.data ()),
+                   key.size () * sizeof (key[0]));
+        for (const auto plane : planes) {
+          const auto checksum = digest (plane);
+          out.write (reinterpret_cast<const char*> (plane.data ()),
+                     plane.size ());
+          out.write (reinterpret_cast<const char*> (&checksum),
+                     sizeof checksum);
+        }
+        entry.publish ();
+      } catch (const std::system_error&) {
+        // A read-only or full cache still leaves the painted map usable.
       }
-      out.close ();
-      std::error_code error;
-      if (out)
-        std::filesystem::rename (temporary, path, error);
-      if (!out || error)
-        std::filesystem::remove (temporary, error);
     }
   };
 }

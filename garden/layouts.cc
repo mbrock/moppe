@@ -1,6 +1,8 @@
 #include "layouts.hh"
 #include "names.hh"
 
+#include <moppe/file_output.hh>
+
 #include <algorithm>
 #include <fstream>
 #include <iostream>
@@ -92,16 +94,15 @@ namespace moppe::garden {
     if (!m_remember)
       return;
     try {
-      std::ofstream out (m_root / "last-layout.txt.tmp");
-      out.exceptions (std::ios::failbit | std::ios::badbit);
+      files::AtomicOutput output (m_root / "last-layout.txt");
+      auto& out = output.stream ();
       if (m_active != m_home)
         out << title ();
       out << '\n';
       if (!m_previous.empty () && m_previous != m_home)
         out << other_title ();
       out << '\n';
-      out.close ();
-      fs::rename (m_root / "last-layout.txt.tmp", m_root / "last-layout.txt");
+      output.publish ();
     } catch (const std::exception& e) {
       // The design itself is already safe. Losing the reopening preference
       // must not turn a successful file change into a failed one.

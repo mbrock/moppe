@@ -609,6 +609,7 @@ set(MOPPE_WORLD_SOURCES
   moppe/game/forest_plan.cc
   moppe/game/relief_map.cc
   moppe/terrain/fine_terrain_cache.cc
+  moppe/file_output.cc
 )
 
 set(MOPPE_SIMULATION_SOURCES
@@ -1476,6 +1477,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/sand_digger_test.cc
     tests/game/demo_test.cc
     tests/game/water_spray_test.cc
+    tests/file_output_test.cc
   )
   if(MOPPE_PROFILE_ALLOCATIONS)
     target_sources(moppe-tests PRIVATE tests/game/frame_storage_test.cc)

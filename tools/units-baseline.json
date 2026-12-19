@@ -75,7 +75,7 @@
     },
     "Other game code": {
       "share": 100.0,
-      "files": 10,
+      "files": 12,
       "typed": 4,
       "raw_float": 0,
       "raw_vector": 0,
@@ -131,7 +131,7 @@
     },
     "Tests": {
       "share": 67.9,
-      "files": 163,
+      "files": 164,
       "typed": 2512,
       "raw_float": 924,
       "raw_vector": 261,

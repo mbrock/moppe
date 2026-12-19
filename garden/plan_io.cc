@@ -1,6 +1,8 @@
 #include "plan.hh"
 #include "yard.hh"
 
+#include <moppe/file_output.hh>
+
 #include <algorithm>
 #include <fstream>
 #include <iomanip>
@@ -8,12 +10,8 @@
 
 namespace moppe::garden {
   void Plan::save (const Survey& s, const fs::path& file) const {
-    if (!file.parent_path ().empty ())
-      fs::create_directories (file.parent_path ());
-    auto tmp = file;
-    tmp += ".tmp";
-    std::ofstream out (tmp);
-    out.exceptions (std::ios::badbit | std::ios::failbit);
+    files::AtomicOutput output (file);
+    auto& out = output.stream ();
     // Keep layouts in the oldest format that preserves their proposals.
     const bool extended = std::ranges::any_of (items, [] (const Proposal& p) {
       return int (p.kind) > int (Kind::meadow);
@@ -56,8 +54,7 @@ namespace moppe::garden {
         out << meters_value (p.rise) << ' ';
       out << std::quoted (p.label) << '\n';
     }
-    out.close ();
-    fs::rename (tmp, file);
+    output.publish ();
   }
 
   Plan Plan::read (const Survey& s, const fs::path& file) {

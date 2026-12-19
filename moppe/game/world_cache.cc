@@ -1,13 +1,13 @@
 #include <moppe/game/world_cache.hh>
-#include <moppe/terrain/tile_refinement.hh>
 
+#include <moppe/file_output.hh>
 #include <moppe/game/land.hh>
 #include <moppe/game/memory_report.hh>
 #include <moppe/game/raster_cache.hh>
 #include <moppe/parallel.hh>
-
 #include <moppe/spatial/bundle_storage.hh>
 #include <moppe/terrain/domain_storage.hh>
+#include <moppe/terrain/tile_refinement.hh>
 
 #include <algorithm>
 #include <array>
@@ -24,7 +24,6 @@
 #include <iostream>
 #include <limits>
 #include <mutex>
-#include <random>
 #include <span>
 #include <sstream>
 #include <stdexcept>
@@ -179,68 +178,10 @@ namespace moppe::game {
               domain.period_z ().numerical_value_in (u::m)));
     }
 
-    // Creates the directory and whichever of its parents are missing,
-    // without asking for the ones that exist: a UWP app container refuses
-    // even to "create" an existing ancestor it may not write, which
-    // std::filesystem::create_directories does.
-    void create_missing_directories (const std::filesystem::path& directory) {
-      std::error_code error;
-      if (std::filesystem::create_directory (directory, error) || !error)
-        return;
-      const std::filesystem::path parent = directory.parent_path ();
-      if (!parent.empty () && parent != directory)
-        create_missing_directories (parent);
-      std::filesystem::create_directory (directory);
-    }
-
     std::filesystem::path file_in (const std::string& directory,
                                    const char* name) {
       return std::filesystem::path (directory) / name;
     }
-
-    class TemporaryCache {
-    public:
-      explicit TemporaryCache (const std::filesystem::path& destination) {
-        const auto parent = destination.parent_path ();
-        if (!parent.empty ())
-          create_missing_directories (parent);
-        std::random_device random;
-        for (;;) {
-          // Stay on the same volume for rename. A suffix on the full
-          // recipe can exceed a component limit even with short parents.
-          m_path = parent / (".moppe-partial-" + std::to_string (random ()) +
-                             '-' + std::to_string (random ()));
-          std::error_code error;
-          if (std::filesystem::create_directory (m_path, error))
-            break;
-          if (error)
-            throw std::filesystem::filesystem_error (
-              "create temporary world cache", m_path, error);
-        }
-      }
-
-      ~TemporaryCache () {
-        std::error_code ignored;
-        if (!m_keep)
-          std::filesystem::remove_all (m_path, ignored);
-      }
-
-      const std::filesystem::path& path () const {
-        return m_path;
-      }
-
-      void keep () {
-        m_keep = true;
-      }
-
-      void discard () {
-        m_keep = false;
-      }
-
-    private:
-      std::filesystem::path m_path;
-      bool m_keep = false;
-    };
 
     template <typename Bundle>
     void save_bundle (const Bundle& bundle, const std::filesystem::path& path) {
@@ -1063,7 +1004,8 @@ namespace moppe::game {
 
     // Runs independent cache I/O tasks across worker threads using dynamic
     // work-stealing (largest tasks first) and rethrows the first worker
-    // exception once all threads have joined so TemporaryCache can clean up.
+    // exception once all threads have joined so files::StagingDirectory can
+    // clean up.
     void run_tasks_parallel (std::span<const std::function<void ()>> tasks) {
       if (tasks.empty ())
         return;
@@ -1167,7 +1109,7 @@ namespace moppe::game {
     const auto body = std::move (stream).str ();
     if (body.size () > survey_limit)
       throw std::runtime_error ("route survey too large");
-    TemporaryCache stage (path);
+    files::StagingDirectory stage (path);
     const auto temporary = stage.path () / "routes";
     BinaryWriter file (temporary);
     file.bytes (survey_magic.data (), survey_magic.size ());
@@ -1494,7 +1436,7 @@ namespace moppe::game {
 
   void save_world_cache (const GeneratedWorld& world,
                          const std::string& directory) {
-    TemporaryCache temporary (directory);
+    files::StagingDirectory temporary (directory);
     const auto partial = [&temporary] (const char* name) {
       return temporary.path () / name;
     };
@@ -1544,7 +1486,7 @@ namespace moppe::game {
 
     // Keep the previous directory intact until the replacement is ready.
     // A reader in the interval between the renames sees a cache miss.
-    TemporaryCache previous (directory);
+    files::StagingDirectory previous (directory);
     const auto old = previous.path () / "previous";
     error.clear ();
     std::filesystem::rename (directory, old, error);

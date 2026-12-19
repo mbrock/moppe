@@ -3,11 +3,12 @@
 #include "number.hh"
 #include "plot.hh"
 
+#include <moppe/file_output.hh>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <format>
-#include <fstream>
 #include <random>
 #include <sstream>
 #include <stdexcept>
@@ -120,24 +121,18 @@ namespace moppe::garden {
     if (!fs::create_directory (folder))
       throw std::runtime_error (
         "This folder already exists. Try another name.");
-    const auto temporary = site / "plot.tmp";
     bool created = false;
     try {
       created = fs::create_directory (site);
       if (!created)
         throw std::runtime_error ("The site folder is already in use.");
-      std::ofstream out (temporary);
-      out << data;
-      out.close ();
-      if (!out)
-        throw std::runtime_error ("Could not write plot.txt.");
-      fs::rename (temporary, site / "plot.txt");
+      files::AtomicOutput output (site / "plot.txt");
+      output.stream () << data;
+      output.publish ();
     } catch (...) {
       std::error_code ec;
-      if (created) {
-        fs::remove (temporary, ec);
+      if (created)
         fs::remove (site, ec);
-      }
       fs::remove (folder, ec);
       throw;
     }

@@ -1,9 +1,10 @@
 #include "levels.hh"
 
+#include <moppe/file_output.hh>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <fstream>
 #include <iomanip>
 #include <stdexcept>
 
@@ -115,11 +116,11 @@ namespace moppe::garden {
   }
 
   fs::path Section::save (const Survey& s, const fs::path& directory) const {
-    fs::create_directories (directory);
     auto name = directory / "section.csv";
     for (int i = 2; fs::exists (name); ++i)
       name = directory / ("section-" + std::to_string (i) + ".csv");
-    std::ofstream out (name);
+    files::AtomicOutput output (name);
+    auto& out = output.stream ();
     out.imbue (std::locale::classic ());
     out
       << (s.local_plot ()
@@ -130,9 +131,7 @@ namespace moppe::garden {
       out << meters_value (d) << ',' << meters_value (h) << ','
           << (s.east + x_of (p)).numerical_value_in (si::metre) << ','
           << (s.north - z_of (p)).numerical_value_in (si::metre) << '\n';
-    out.close ();
-    if (!out)
-      throw std::runtime_error ("Could not write ground section");
+    output.publish ();
     return name;
   }
 
