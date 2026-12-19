@@ -10,7 +10,6 @@
 #include "structures.hh"
 #include "yard.hh"
 
-#include <moppe/game/camp_tube.hh>
 #include <moppe/game/customization.hh>
 #include <moppe/game/figure.hh>
 #include <moppe/game/lawn.hh>
@@ -19,6 +18,7 @@
 #include <moppe/render/foliage_atlas.hh>
 #include <moppe/render/surface_detail.hh>
 #include <moppe/render/tree_archetypes.hh>
+#include <moppe/render/tube.hh>
 
 #include <cmath>
 #include <numbers>
@@ -211,7 +211,7 @@ namespace moppe::garden {
 
     void tube (DrawList& list, position_t a, position_t b, meters_t radius) {
       if (length2 (position_value (a) - position_value (b)) > 1e-8f)
-        game::camp_parts::tube (list, a, b, radius, 6);
+        render::tube (list, a, b, radius, 6);
     }
 
     void far_tree (const Tree& t, DrawList& wood, DrawList& leaves) {

@@ -1,6 +1,5 @@
 #include <moppe/game/riga_landscape.hh>
 
-#include <moppe/game/camp_tube.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/lawn.hh>
 #include <moppe/game/mesh_primitives.hh>
@@ -13,6 +12,7 @@
 #include <moppe/game/waterworks.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/render/surface_detail.hh>
+#include <moppe/render/tube.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -211,7 +211,7 @@ namespace moppe::game {
                              (b - a) * t - displacement ({}, drop, {}));
         dl.color (.12f, .10f, .085f);
         dl.begin (render::Prim::Triangles);
-        camp_parts::tube (dl, last, local (p), 12 * mm, 5);
+        render::tube (dl, last, local (p), 12 * mm, 5);
         last = local (p);
         if (i == n) {
           dl.end ();
@@ -219,7 +219,7 @@ namespace moppe::game {
         }
         const auto socket = at_height (plan (p), y_of (p) - 103 * mm);
         const auto bulb = at_height (plan (p), y_of (p) - 142 * mm);
-        camp_parts::tube (dl, last, local (socket), 25 * mm, 6);
+        render::tube (dl, last, local (socket), 25 * mm, 6);
         dl.end ();
         const auto shade = i % 2 ? odd : even;
         dl.color (shade);

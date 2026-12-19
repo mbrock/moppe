@@ -1,6 +1,5 @@
 #include <moppe/game/camp.hh>
 
-#include <moppe/game/camp_tube.hh>
 #include <moppe/game/figure.hh>
 #include <moppe/game/fishing.hh>
 #include <moppe/game/hens.hh>
@@ -9,6 +8,7 @@
 #include <moppe/game/wildfire.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/mov/ground_contact.hh>
+#include <moppe/render/tube.hh>
 #include <moppe/spatial/finite.hh>
 
 #include <algorithm>
@@ -163,20 +163,17 @@ namespace moppe::game {
       // straighter than its middle, so they rise.
       position_t cloth (proportion_t lengthwise,
                         span_coordinate_t across_at) const {
-        const float across = across_at.numerical_value_in (one);
         const proportion_t t =
           cloth_from + as_share ((cloth_to - cloth_from) * lengthwise);
         const proportion_t bell =
           libm::sin (pi * lengthwise.numerical_value_in (one)) *
           proportion[one];
-        const auto width = half_width - as_length (gather * bell * bell);
-        return centre (t) +
-               shift (side *
-                      (width *
-                       std::pow (std::max (bell.numerical_value_in (one), 0.0f),
-                                 0.55f) *
-                       across)) +
-               shift (up * as_length (lift * bell * across * across));
+        const meters_t width = half_width - as_length (gather * bell * bell);
+        const auto edge = as_length (width * across_at);
+        const auto curve =
+          std::pow (std::max (bell.numerical_value_in (one), 0.f), .55f);
+        return centre (t) + shift (side * (edge * curve)) +
+               shift (up * as_length (lift * bell * across_at * across_at));
       }
     };
 
@@ -301,47 +298,7 @@ namespace moppe::game {
       return true;
     }
 
-    // A round bar from `a` to `b`, as triangles.
-    void tube (render::DrawList& dl,
-               const position_t& a,
-               const position_t& b,
-               meters_t radius,
-               int sides) {
-      const displacement_t delta (b - a);
-      if (sides <= 0 || length_of (delta) < 1e-6f * u::m)
-        return;
-      const direction_t axis = direction_of (delta);
-      const auto level = cross (axis, world_up);
-      const direction_t rim_x = length2 (level.numerical_value_in (one)) < 1e-6f
-                                  ? unit_of (cross (axis, east))
-                                  : unit_of (level);
-      const direction_t rim_y = quantity_cast<direction> (cross (axis, rim_x));
-      const auto put = [&] (const position_t& p, const direction_t& n) {
-        dl.normal (n);
-        dl.vertex (p + shift (n * radius));
-      };
-      for (int i = 0; i < sides; ++i) {
-        const radians_t t0 = tau * i / sides;
-        const radians_t t1 = tau * (i + 1) / sides;
-        const direction_t n0 = rim_x * libm::cos (t0) + rim_y * libm::sin (t0);
-        const direction_t n1 = rim_x * libm::cos (t1) + rim_y * libm::sin (t1);
-        put (a, n0);
-        put (b, n0);
-        put (b, n1);
-        put (a, n0);
-        put (b, n1);
-        put (a, n1);
-        // The ends, closed.
-        dl.normal (-axis);
-        dl.vertex (a);
-        dl.vertex (a + shift (n1 * radius));
-        dl.vertex (a + shift (n0 * radius));
-        dl.normal (axis);
-        dl.vertex (b);
-        dl.vertex (b + shift (n0 * radius));
-        dl.vertex (b + shift (n1 * radius));
-      }
-    }
+    using render::tube;
 
     // A soft sprite facing the camera, stretched along `axis`; seen end-on
     // it rounds out.

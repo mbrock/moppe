@@ -1,7 +1,6 @@
 #include <moppe/game/riga_fx.hh>
 
 #include <moppe/game/camp.hh>
-#include <moppe/game/camp_tube.hh>
 #include <moppe/game/companion.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/model_mesh.hh>
@@ -14,6 +13,7 @@
 #include <moppe/game/walker_render.hh>
 #include <moppe/game/wildfire.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/render/tube.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -480,8 +480,8 @@ namespace moppe::game::riga {
       const auto b = position (Vec3 (0, -.108f, 0));
       const auto spout = position (Vec3 (0, -.045f, .46f));
       dl.begin (render::Prim::Triangles);
-      camp_parts::tube (dl, a, b, .115f * u::m, 18);
-      camp_parts::tube (
+      render::tube (dl, a, b, .115f * u::m, 18);
+      render::tube (
         dl, position (Vec3 (0, -.24f, .071f)), spout, .021f * u::m, 10);
       dl.end ();
       dl.color (.93f, .72f, .27f);

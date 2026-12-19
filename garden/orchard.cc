@@ -1,6 +1,6 @@
 #include "orchard.hh"
 
-#include <moppe/game/camp_tube.hh>
+#include <moppe/render/tube.hh>
 
 #include <cmath>
 #include <numbers>
@@ -31,8 +31,7 @@ namespace moppe::garden {
       const float size = berry ? .013f : .024f;
       const auto heart = root + normal * (size * 1.65f);
       b.color (.38f, .34f, .15f);
-      game::camp_parts::tube (
-        b, position (root), position (heart), .0021f * m, 4);
+      render::tube (b, position (root), position (heart), .0021f * m, 4);
       for (int i = 0; i < (berry ? 2 : 4); ++i) {
         const auto angle = phase + 2.4f * i;
         const auto centre =
@@ -62,8 +61,7 @@ namespace moppe::garden {
       const auto tip = root + radial (phase) * (r * .48f) - up * (r * 1.64f);
       f.begin (Prim::Triangles);
       f.color (.32f, .24f, .084f);
-      game::camp_parts::tube (
-        f, position (root), position (tip), .0025f * m, 4);
+      render::tube (f, position (root), position (tip), .0025f * m, 4);
       f.end ();
       for (int i = 0; i < (berry ? 5 : 1); ++i) {
         const auto at =

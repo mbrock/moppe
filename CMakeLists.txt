@@ -941,6 +941,7 @@ target_link_libraries(moppe-world PUBLIC moppe-surface)
 moppe_component(moppe-input moppe/platform/input.cc)
 moppe_component(moppe-draw
   moppe/render/draw.cc
+  moppe/render/tube.cc
   moppe/render/surface_detail.cc
   moppe/render/weave.cc)
 moppe_component(moppe-hiker ${MOPPE_HIKER_SOURCES})
@@ -1448,6 +1449,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/render/slug_test.cc
     tests/render/text_test.cc
     tests/render/tree_archetypes_test.cc
+    tests/render/tube_test.cc
     tests/render/viewport_test.cc
     tests/game/trail_drive_test.cc
     tests/game/world_survey_test.cc
@@ -1477,7 +1479,9 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
   )
   if(MOPPE_PROFILE_ALLOCATIONS)
     target_sources(moppe-tests PRIVATE tests/game/frame_storage_test.cc)
-    set_source_files_properties(tests/game/frame_storage_test.cc PROPERTIES
+    set_source_files_properties(
+      tests/game/frame_storage_test.cc tests/game/irrigation_test.cc PROPERTIES
+      COMPILE_DEFINITIONS MOPPE_PROFILE_ALLOCATIONS
       INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/nxt/src"
       SKIP_UNITY_BUILD_INCLUSION ON)
   endif()

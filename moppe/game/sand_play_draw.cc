@@ -1,11 +1,11 @@
 #include <moppe/game/sand_play.hh>
 
-#include <moppe/game/camp_tube.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/riga_sites.hh>
 #include <moppe/game/sand_digger.hh>
 #include <moppe/game/sand_play_detail.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/render/tube.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -171,7 +171,7 @@ namespace moppe::game::sand {
 
     void bar (DrawList& dl, position_t a, position_t b, meters_t radius) {
       dl.begin (Prim::Triangles);
-      camp_parts::tube (dl, a, b, radius, 12);
+      render::tube (dl, a, b, radius, 12);
       dl.end ();
     }
 

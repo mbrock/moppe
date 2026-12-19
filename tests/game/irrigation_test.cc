@@ -13,6 +13,10 @@
 #include <algorithm>
 #include <cmath>
 
+#ifdef MOPPE_PROFILE_ALLOCATIONS
+#include <nxtrt/alloc_trace.hpp>
+#endif
+
 namespace moppe::test {
   namespace {
     using namespace game;
@@ -391,6 +395,31 @@ namespace moppe::test {
         const auto row = hud.prompt_hit (x * u::pt, y * u::pt);
         MOPPE_CHECK (!row || !row->action);
       }
+  }
+
+  MOPPE_TEST (irrigation_draws_a_warm_hose_without_allocating) {
+    WaterVisit v;
+    v.supply ();
+    render::DrawList dl;
+    for (bool connected : { false, true }) {
+      if (connected)
+        v.connect ();
+      auto draw = [&] {
+        dl.clear (v.feet);
+        flow::draw (dl, v.p, v.w, v.feet, v.period, false);
+      };
+      draw ();
+      MOPPE_CHECK (!dl.empty ());
+      draw ();
+#ifdef MOPPE_PROFILE_ALLOCATIONS
+      const auto warm = nxtrt::alloc_trace::snapshot ();
+#endif
+      for (int i = 0; i < 3; ++i)
+        draw ();
+#ifdef MOPPE_PROFILE_ALLOCATIONS
+      MOPPE_CHECK (nxtrt::alloc_trace::snapshot ().calls == warm.calls);
+#endif
+    }
   }
 
   MOPPE_TEST (irrigation_across_seam_pose_and_draw) {

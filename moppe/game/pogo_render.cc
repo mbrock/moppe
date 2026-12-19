@@ -5,67 +5,13 @@
 #include <moppe/game/rescue_equipment_render.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/mov/pogo.hh>
+#include <moppe/render/tube.hh>
 
 #include <cmath>
 
 namespace moppe::game {
   namespace {
     namespace pogo_render_parts {
-      // Draws a closed cylinder from `a` to `b` of radius `radius` into `dl`
-      // (already inside `dl.begin(Prim::Triangles)`).
-      void draw_cylinder (render::DrawList& dl,
-                          const displacement_t& a,
-                          const displacement_t& b,
-                          meters_t radius,
-                          int sides) {
-        const displacement_t axis = b - a;
-        const meters_t span = axis.magnitude ();
-        if (span < 1e-5f * u::m)
-          return;
-        const direction_t dir = direction_of (axis);
-        const Vec3 raw_dir = direction_value (dir);
-        Vec3 raw_u = cross (raw_dir, Vec3 (0.0f, 1.0f, 0.0f));
-        if (length2 (raw_u) < 1e-5f)
-          raw_u = cross (raw_dir, Vec3 (1.0f, 0.0f, 0.0f));
-        const direction_t u = unit_direction (normalized (raw_u));
-        const direction_t v =
-          unit_direction (cross (raw_dir, direction_value (u)));
-        const radians_t step = (PI2 / static_cast<float> (sides)) * u::rad;
-        for (int s = 0; s < sides; ++s) {
-          const radians_t t0 = step * static_cast<float> (s);
-          const radians_t t1 = step * static_cast<float> (s + 1);
-          const direction_t n0 =
-            unit_direction (direction_value (u) * libm::cos (t0) +
-                            direction_value (v) * libm::sin (t0));
-          const direction_t n1 =
-            unit_direction (direction_value (u) * libm::cos (t1) +
-                            direction_value (v) * libm::sin (t1));
-          const displacement_t a0 = a + along (n0, radius);
-          const displacement_t a1 = a + along (n1, radius);
-          const displacement_t b0 = b + along (n0, radius);
-          const displacement_t b1 = b + along (n1, radius);
-          dl.normal (n0);
-          dl.vertex (a0);
-          dl.vertex (b0);
-          dl.normal (n1);
-          dl.vertex (b1);
-          dl.normal (n0);
-          dl.vertex (a0);
-          dl.normal (n1);
-          dl.vertex (b1);
-          dl.vertex (a1);
-          // End caps.
-          dl.normal (-dir);
-          dl.vertex (a);
-          dl.vertex (a1);
-          dl.vertex (a0);
-          dl.normal (dir);
-          dl.vertex (b);
-          dl.vertex (b0);
-          dl.vertex (b1);
-        }
-      }
-
       // Draws a 3D helical coil spring between y0 and y1 along local +Y.
       void draw_coil_spring (render::DrawList& dl,
                              meters_t y0,
@@ -77,54 +23,16 @@ namespace moppe::game {
         const int total = turns * steps_per_turn;
         constexpr int ring = 6;
         const meters_t span = y1 - y0;
-        const auto spine = [&] (int i) {
-          const proportion_t t =
-            (static_cast<float> (i) / total) * proportion[one];
-          const radians_t a = (PI2 * static_cast<float> (turns)) *
-                              t.numerical_value_in (one) * u::rad;
-          return displacement (
-            Vec3 (meters_value (coil_radius) * libm::cos (a),
-                  meters_value (y0 + span * t.numerical_value_in (one)),
-                  meters_value (coil_radius) * libm::sin (a)));
-        };
-        const radians_t ring_step = (PI2 / static_cast<float> (ring)) * u::rad;
-        for (int i = 0; i < total; ++i) {
-          const displacement_t p0 = spine (i);
-          const displacement_t p1 = spine (i + 1);
-          const direction_t dir = direction_of (p1 - p0);
-          const Vec3 raw_dir = direction_value (dir);
-          const Vec3 raw_p0 = displacement_value (p0);
-          const Vec3 radial = normalized (Vec3 (raw_p0[0], 0.0f, raw_p0[2]));
-          const direction_t u = unit_direction (
-            normalized (radial - raw_dir * dot (radial, raw_dir)));
-          const direction_t v =
-            unit_direction (cross (raw_dir, direction_value (u)));
-          for (int s = 0; s < ring; ++s) {
-            const radians_t a0 = ring_step * static_cast<float> (s);
-            const radians_t a1 = ring_step * static_cast<float> (s + 1);
-            const direction_t n0 =
-              unit_direction (direction_value (u) * libm::cos (a0) +
-                              direction_value (v) * libm::sin (a0));
-            const direction_t n1 =
-              unit_direction (direction_value (u) * libm::cos (a1) +
-                              direction_value (v) * libm::sin (a1));
-            dl.normal (n0);
-            dl.vertex (p0 + along (n0, wire_radius));
-            dl.vertex (p1 + along (n0, wire_radius));
-            dl.normal (n1);
-            dl.vertex (p1 + along (n1, wire_radius));
-            dl.normal (n0);
-            dl.vertex (p0 + along (n0, wire_radius));
-            dl.normal (n1);
-            dl.vertex (p1 + along (n1, wire_radius));
-            dl.vertex (p0 + along (n1, wire_radius));
-          }
-        }
-      }
-
-      displacement_t local (meters_t x, meters_t y, meters_t z) {
-        return displacement (
-          Vec3 (meters_value (x), meters_value (y), meters_value (z)));
+        render::cord (
+          dl, { wire_radius, ring }, total + 1, [&] (std::size_t i) {
+            const proportion_t t =
+              (static_cast<float> (i) / total) * proportion[one];
+            const radians_t a = (PI2 * static_cast<float> (turns)) *
+                                t.numerical_value_in (one) * u::rad;
+            return displacement (coil_radius * libm::cos (a),
+                                 y0 + span * t.numerical_value_in (one),
+                                 coil_radius * libm::sin (a));
+          });
       }
 
       Mat4 pogo_frame (const PogoPose& pogo) {
@@ -167,7 +75,7 @@ namespace moppe::game {
           pogo.body.active
             ? meters_t {}
             : .008f * u::m * libm::sin (time * (3.f * u::rad / u::s));
-        const displacement_t pelvis_local = local (
+        const displacement_t pelvis_local = displacement (
           0.0f * u::m, peg_y + 0.90f * u::m - crouch + breath, -0.14f * u::m);
 
         HoldPose hold;
@@ -187,9 +95,9 @@ namespace moppe::game {
         for (int i = 0; i < 2; ++i) {
           const int sign = i == 0 ? -1 : 1;
           const displacement_t grip =
-            local (sign * .24f * u::m, bar_y, shaft_z);
-          const displacement_t peg =
-            local (sign * .16f * u::m, peg_y + .108f * u::m, -.04f * u::m);
+            displacement (sign * .24f * u::m, bar_y, shaft_z);
+          const displacement_t peg = displacement (
+            sign * .16f * u::m, peg_y + .108f * u::m, -.04f * u::m);
           hold.grasp (
             i,
             position (frame.transform_point (displacement_value (grip))),
@@ -271,7 +179,7 @@ namespace moppe::game {
                  0.0f * proportion[one]);
     dl.color (rubber);
     dl.push ();
-    dl.translate (pr::local (
+    dl.translate (displacement (
       zero, 0.075f * u::m * tip_squish.numerical_value_in (one), shaft_z));
     dl.scale (tip_wide.numerical_value_in (one),
               tip_squish.numerical_value_in (one),
@@ -286,23 +194,24 @@ namespace moppe::game {
                  0.0f * proportion[one]);
     dl.color (chrome);
     dl.push ();
-    dl.translate (pr::local (zero, zero, shaft_z));
+    dl.translate (displacement (zero, zero, shaft_z));
     dl.begin (render::Prim::Triangles);
-    pr::draw_cylinder (dl,
-                       pr::local (zero, 0.07f * u::m, zero),
-                       pr::local (zero, peg_y + 0.12f * u::m, zero),
-                       0.028f * u::m,
-                       12);
-    pr::draw_cylinder (dl,
-                       pr::local (zero, 0.11f * u::m, zero),
-                       pr::local (zero, 0.15f * u::m, zero),
-                       0.078f * u::m,
-                       14);
-    pr::draw_cylinder (dl,
-                       pr::local (zero, peg_y - 0.04f * u::m, zero),
-                       pr::local (zero, peg_y + 0.02f * u::m, zero),
-                       0.080f * u::m,
-                       14);
+    render::tube (dl,
+                  displacement (zero, 0.07f * u::m, zero),
+                  displacement (zero, peg_y + 0.12f * u::m, zero),
+                  0.028f * u::m,
+                  12);
+    render::tube (dl,
+                  displacement (zero, 0.11f * u::m, zero),
+                  displacement (zero, 0.15f * u::m, zero),
+                  0.078f * u::m,
+                  14);
+    render::tube (dl,
+                  displacement (zero, peg_y - 0.04f * u::m, zero),
+                  displacement (zero, peg_y + 0.02f * u::m, zero),
+                  0.080f * u::m,
+                  14);
+    dl.end ();
     pr::draw_coil_spring (dl,
                           0.14f * u::m,
                           peg_y - 0.035f * u::m,
@@ -310,16 +219,17 @@ namespace moppe::game {
                           0.016f * u::m,
                           8,
                           12);
-    pr::draw_cylinder (dl,
-                       pr::local (zero, bar_y - 0.14f * u::m, zero),
-                       pr::local (zero, bar_y + 0.02f * u::m, zero),
-                       0.028f * u::m,
-                       12);
-    pr::draw_cylinder (dl,
-                       pr::local (-0.20f * u::m, bar_y, zero),
-                       pr::local (0.20f * u::m, bar_y, zero),
-                       0.022f * u::m,
-                       12);
+    dl.begin (render::Prim::Triangles);
+    render::tube (dl,
+                  displacement (zero, bar_y - 0.14f * u::m, zero),
+                  displacement (zero, bar_y + 0.02f * u::m, zero),
+                  0.028f * u::m,
+                  12);
+    render::tube (dl,
+                  displacement (-0.20f * u::m, bar_y, zero),
+                  displacement (0.20f * u::m, bar_y, zero),
+                  0.022f * u::m,
+                  12);
     dl.end ();
     dl.pop ();
 
@@ -330,22 +240,22 @@ namespace moppe::game {
                  0.0f * proportion[one]);
     dl.color (enamel);
     dl.begin (render::Prim::Triangles);
-    pr::draw_cylinder (dl,
-                       pr::local (zero, peg_y + 0.01f * u::m, shaft_z),
-                       pr::local (zero, bar_y - 0.11f * u::m, shaft_z),
-                       0.048f * u::m,
-                       14);
+    render::tube (dl,
+                  displacement (zero, peg_y + 0.01f * u::m, shaft_z),
+                  displacement (zero, bar_y - 0.11f * u::m, shaft_z),
+                  0.048f * u::m,
+                  14);
     // Angled footpeg bridge back to the feet.
-    pr::draw_cylinder (dl,
-                       pr::local (zero, peg_y, shaft_z),
-                       pr::local (zero, peg_y, zero),
-                       0.030f * u::m,
-                       12);
-    pr::draw_cylinder (dl,
-                       pr::local (-0.09f * u::m, peg_y, zero),
-                       pr::local (0.09f * u::m, peg_y, zero),
-                       0.028f * u::m,
-                       12);
+    render::tube (dl,
+                  displacement (zero, peg_y, shaft_z),
+                  displacement (zero, peg_y, zero),
+                  0.030f * u::m,
+                  12);
+    render::tube (dl,
+                  displacement (-0.09f * u::m, peg_y, zero),
+                  displacement (0.09f * u::m, peg_y, zero),
+                  0.028f * u::m,
+                  12);
     dl.end ();
 
     // 4. Ribbed rubber footpegs.
@@ -355,16 +265,16 @@ namespace moppe::game {
                  0.0f * proportion[one]);
     dl.color (rubber);
     dl.begin (render::Prim::Triangles);
-    pr::draw_cylinder (dl,
-                       pr::local (-0.24f * u::m, peg_y, zero),
-                       pr::local (-0.08f * u::m, peg_y, zero),
-                       0.028f * u::m,
-                       12);
-    pr::draw_cylinder (dl,
-                       pr::local (0.08f * u::m, peg_y, zero),
-                       pr::local (0.24f * u::m, peg_y, zero),
-                       0.028f * u::m,
-                       12);
+    render::tube (dl,
+                  displacement (-0.24f * u::m, peg_y, zero),
+                  displacement (-0.08f * u::m, peg_y, zero),
+                  0.028f * u::m,
+                  12);
+    render::tube (dl,
+                  displacement (0.08f * u::m, peg_y, zero),
+                  displacement (0.24f * u::m, peg_y, zero),
+                  0.028f * u::m,
+                  12);
     dl.end ();
 
     // 5. Textured red rubber handgrips at the T-bar ends.
@@ -374,16 +284,16 @@ namespace moppe::game {
                  0.0f * proportion[one]);
     dl.color (grip_color);
     dl.begin (render::Prim::Triangles);
-    pr::draw_cylinder (dl,
-                       pr::local (-0.32f * u::m, bar_y, shaft_z),
-                       pr::local (-0.17f * u::m, bar_y, shaft_z),
-                       0.028f * u::m,
-                       12);
-    pr::draw_cylinder (dl,
-                       pr::local (0.17f * u::m, bar_y, shaft_z),
-                       pr::local (0.32f * u::m, bar_y, shaft_z),
-                       0.028f * u::m,
-                       12);
+    render::tube (dl,
+                  displacement (-0.32f * u::m, bar_y, shaft_z),
+                  displacement (-0.17f * u::m, bar_y, shaft_z),
+                  0.028f * u::m,
+                  12);
+    render::tube (dl,
+                  displacement (0.17f * u::m, bar_y, shaft_z),
+                  displacement (0.32f * u::m, bar_y, shaft_z),
+                  0.028f * u::m,
+                  12);
     dl.end ();
 
     dl.plain ();

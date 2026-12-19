@@ -1,7 +1,7 @@
 #include <moppe/game/sand_digger.hh>
 
-#include <moppe/game/camp_tube.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/render/tube.hh>
 
 #include <algorithm>
 #include <array>
@@ -32,11 +32,11 @@ namespace moppe::game::sand::detail {
                int sides = 9) {
       dl.begin (Prim::Triangles);
       dl.color (color);
-      camp_parts::tube (dl,
-                        position_t {} + quantity_cast<isq::position_vector> (a),
-                        position_t {} + quantity_cast<isq::position_vector> (b),
-                        r,
-                        sides);
+      render::tube (dl,
+                    position_t {} + quantity_cast<isq::position_vector> (a),
+                    position_t {} + quantity_cast<isq::position_vector> (b),
+                    r,
+                    sides);
       dl.end ();
     }
 

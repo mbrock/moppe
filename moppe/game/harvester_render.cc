@@ -7,6 +7,7 @@
 #include <moppe/game/sprites.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/render/forest_kinds.hh>
+#include <moppe/render/tube.hh>
 
 #include <algorithm>
 #include <array>
@@ -108,66 +109,9 @@ namespace moppe::game {
         const displacement_t span = quantity_cast<isq::displacement> (p1 - p0);
         if (span.magnitude () < 0.05f * u::m)
           return;
-        const direction_t axis = direction_of (span);
-        const direction_t ref =
-          std::fabs (static_cast<float> (direction_value (axis)[1])) < 0.9f
-            ? unit_direction (Vec3 (0.0f, 1.0f, 0.0f))
-            : unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
-        const direction_t u_dir = unit_direction (
-          normalized (cross (direction_value (axis), direction_value (ref))));
-        const direction_t v_dir = unit_direction (
-          cross (direction_value (axis), direction_value (u_dir)));
-
-        constexpr int sides = 8;
-        std::array<position_t, sides> ring0 {};
-        std::array<position_t, sides> ring1 {};
-        std::array<direction_t, sides> norms {};
-        for (int i = 0; i < sides; ++i) {
-          const radians_t ang =
-            (static_cast<float> (i) * (6.2831853f / sides)) * u::rad;
-          const direction_t radial = unit_direction (
-            direction_value (u_dir) * std::cos (radians_value (ang)) +
-            direction_value (v_dir) * std::sin (radians_value (ang)));
-          norms[i] = radial;
-          ring0[i] =
-            p0 + quantity_cast<isq::position_vector> (along (radial, r0));
-          ring1[i] =
-            p1 + quantity_cast<isq::position_vector> (along (radial, r1));
-        }
-
         dl.begin (render::Prim::Triangles);
         dl.color (bark);
-        for (int i = 0; i < sides; ++i) {
-          const int j = (i + 1) % sides;
-          dl.normal (direction_value (norms[i]));
-          dl.vertex (position_value (ring0[i]));
-          dl.normal (direction_value (norms[j]));
-          dl.vertex (position_value (ring0[j]));
-          dl.normal (direction_value (norms[j]));
-          dl.vertex (position_value (ring1[j]));
-
-          dl.normal (direction_value (norms[i]));
-          dl.vertex (position_value (ring0[i]));
-          dl.normal (direction_value (norms[j]));
-          dl.vertex (position_value (ring1[j]));
-          dl.normal (direction_value (norms[i]));
-          dl.vertex (position_value (ring1[i]));
-        }
-
-        // Pale fresh-cut heartwood end-grain discs at both ends.
-        dl.color (cut_wood);
-        for (int i = 0; i < sides; ++i) {
-          const int j = (i + 1) % sides;
-          dl.normal (-direction_value (axis));
-          dl.vertex (position_value (p0));
-          dl.vertex (position_value (ring0[j]));
-          dl.vertex (position_value (ring0[i]));
-
-          dl.normal (direction_value (axis));
-          dl.vertex (position_value (p1));
-          dl.vertex (position_value (ring1[i]));
-          dl.vertex (position_value (ring1[j]));
-        }
+        render::tube (dl, p0, p1, { r0, r1, 8, render::Caps::both, cut_wood });
         dl.end ();
       }
 

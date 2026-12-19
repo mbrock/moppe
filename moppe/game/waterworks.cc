@@ -1,11 +1,11 @@
 #include <moppe/game/waterworks.hh>
 
-#include <moppe/game/camp_tube.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/yard.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/surface_detail.hh>
+#include <moppe/render/tube.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -62,7 +62,7 @@ namespace moppe::game {
               int sides = 10) {
       dl.color (paint);
       dl.begin (Prim::Triangles);
-      camp_parts::tube (dl, a, b, radius, sides);
+      render::tube (dl, a, b, radius, sides);
       dl.end ();
     }
 

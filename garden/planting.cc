@@ -1,7 +1,7 @@
 #include "planting.hh"
 
-#include <moppe/game/camp_tube.hh>
 #include <moppe/render/surface_detail.hh>
+#include <moppe/render/tube.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -78,7 +78,7 @@ namespace moppe::garden {
 
     void stick (DrawList& dl, Vec3 a, Vec3 b, float radius, DisplayColor c) {
       dl.color (c);
-      game::camp_parts::tube (dl, position (a), position (b), radius * m, 6);
+      render::tube (dl, position (a), position (b), radius * m, 6);
     }
 
     void fruit (DrawList& dl, Vec3 at, Vec3 diameters, DisplayColor c) {
@@ -553,11 +553,11 @@ namespace moppe::garden {
       const auto body = DisplayColor (.18f, .36f, .36f);
       const auto rim = DisplayColor (.15f, .26f, .27f);
       auto band = [&] (float lo, float hi, float radius) {
-        game::camp_parts::tube (dl,
-                                position (up * (y * lo)),
-                                position (up * (y * hi)),
-                                radius * m,
-                                26);
+        render::tube (dl,
+                      position (up * (y * lo)),
+                      position (up * (y * hi)),
+                      radius * m,
+                      26);
       };
       auto draw = [&] (float lo, float hi, float size, DisplayColor color) {
         dl.color (color);

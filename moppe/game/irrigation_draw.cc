@@ -1,9 +1,9 @@
 #include <moppe/game/irrigation_detail.hh>
 
 #include <moppe/game/avatar.hh>
-#include <moppe/game/camp_tube.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/render/tube.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -277,7 +277,7 @@ namespace moppe::game::irrigation {
                int sides = 10) {
       dl.color (colour);
       dl.begin (Prim::Triangles);
-      camp_parts::tube (dl, a, b, radius, sides);
+      render::tube (dl, a, b, radius, sides);
       dl.end ();
     }
 
@@ -511,49 +511,12 @@ namespace moppe::game::irrigation {
     }
 
     // Sweep a closed, striped jacket over an arbitrary flexible path.
-    // Parallel transport keeps the stripe continuous through tight loops.
-    void
-    cord (DrawList& dl, std::span<const displacement_t> points, bool close) {
-      if (points.size () < 2)
-        return;
-      const int sides = close ? 8 : 5;
-      std::vector<render::Vertex> verts;
-      std::vector<std::uint16_t> tris;
-      verts.reserve (points.size () * sides);
-      tris.reserve ((points.size () - 1) * sides * 6);
-      const auto writer = dl.vertex_writer ();
-      auto last = Vec3 (0, 0, 1);
-      auto previous = Vec3 (0, 1, 0);
-      for (std::size_t i = 0; i < points.size (); ++i) {
-        const auto d =
-          points[std::min (i + 1, points.size () - 1)] - points[i ? i - 1 : 0];
-        const auto path = d.magnitude () > .0001f * m
-                            ? normalized (displacement_value (d))
-                            : previous;
-        auto normal = last - path * dot (last, path);
-        if (length2 (normal) < .00001f)
-          normal = cross (
-            path, std::abs (path[0]) > .8f ? Vec3 (0, 1, 0) : Vec3 (1, 0, 0));
-        last = normalized (normal);
-        previous = path;
-        const auto tangent = cross (path, last);
-        for (int j = 0; j < sides; ++j) {
-          const auto a = PI2 * j / sides * u::rad;
-          const auto axis =
-            unit_direction (last * libm::cos (a) + tangent * libm::sin (a));
-          const auto colour = j == 0 ? lime : green;
-          const auto q = points[i] + along (axis, tube_radius);
-          verts.push_back (
-            writer.pack (q, axis, { colour.red, colour.green, colour.blue }));
-          if (i) {
-            const int a = static_cast<int> (i) * sides + j;
-            const int b = a + 1 - (j + 1 == sides ? sides : 0);
-            for (int k : { a - sides, b - sides, b, a - sides, b, a })
-              tris.push_back (static_cast<std::uint16_t> (k));
-          }
-        }
-      }
-      dl.append_triangles (verts, tris);
+    void cord (DrawList& dl,
+               bool close,
+               std::size_t count,
+               nxt::function_ref<displacement_t (std::size_t)> point) {
+      dl.color (green);
+      render::cord (dl, { tube_radius, close ? 8 : 5, lime }, count, point);
     }
 
     void winding (
@@ -565,21 +528,18 @@ namespace moppe::game::irrigation {
       const auto steps = close ? 30 : 17;
       const auto turns = scalar_value (length / (PI2 * coil_radius));
       const auto count = static_cast<int> (std::ceil (turns * steps));
-      std::vector<displacement_t> points;
-      points.reserve (count + 1);
-      for (int i = 0; i <= count; ++i) {
+      cord (dl, close, count + 1, [&] (std::size_t i) {
         const auto turn = turns * i / count;
-        const auto t = PI2 * turn * u::rad;
-        const auto r =
+        const radians_t t = PI2 * turn * u::rad;
+        const meters_t r =
           coil_radius -
           .032f * m * libm::cos ((.25f * PI + turn * .7854f) * u::rad);
-        const auto rise = .024f * m * turn / 4.f;
+        const meters_t rise = .024f * m * turn / 4.f;
         const auto x = libm::cos (t) * r;
         const auto y = libm::sin (t) * r;
-        points.push_back (flat ? displacement (x, rise, y)
-                               : displacement (x, y, rise - .045f * m));
-      }
-      cord (dl, points, close);
+        return flat ? displacement (x, rise, y)
+                    : displacement (x, y, rise - .045f * m);
+      });
       if (!flat) {
         // The keeper straps hold the coil together in transit.
         for (int sign : { -1, 1 }) {
@@ -655,20 +615,17 @@ namespace moppe::game::irrigation {
       const auto start = anchor (p, w);
       fitting (dl, tap.spout);
       winding (dl, p.coil, Irrigation::hose_length - p.paid_out, true, close);
-      std::vector<displacement_t> path;
-      path.reserve (p.nodes.size () + 10);
-      const auto lead = delta (from, start);
-      for (int i = 0; i < 10; ++i) {
-        const auto t = i / 10.f;
-        path.push_back (displacement (x_of (lead) * (1.f - t * t),
-                                      y_of (lead) * (1.f - t) * (1.f - t),
-                                      z_of (lead) * (1.f - t * t)));
-      }
-      for (const auto& node : p.nodes)
-        path.push_back (node.offset);
+      const displacement_t lead = delta (from, start);
       dl.push ();
       dl.translate (start);
-      cord (dl, path, close);
+      cord (dl, close, p.nodes.size () + 10, [&] (std::size_t i) {
+        if (i >= 10)
+          return p.nodes[i - 10].offset;
+        const auto t = i / 10.f;
+        return displacement (x_of (lead) * (1.f - t * t),
+                             y_of (lead) * (1.f - t) * (1.f - t),
+                             z_of (lead) * (1.f - t * t));
+      });
       dl.pop ();
       nozzle (dl, p);
     }

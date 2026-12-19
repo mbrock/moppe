@@ -12,6 +12,11 @@ namespace moppe::game {
     namespace fire_hose_parts {
       using spatial::moved;
 
+      meters_t support_height (const WorldGround& ground, plan_position_t at) {
+        return terrain::surface_elevation_value (ground.elevation (at)) * u::m +
+               FireHose::radius;
+      }
+
       direction_t safe_unit (const Vec3& v, const Vec3& fallback) {
         return unit_direction (length2 (v) > 1e-6f ? normalized (v) : fallback);
       }
@@ -43,13 +48,9 @@ namespace moppe::game {
                                 proportion[one];
       p = moved (p, along (up, -sag * arch.numerical_value_in (one)));
       if (i > 0 && i + 1 < node_count) {
-        const meters_t floor_y =
-          terrain::surface_elevation_value (ground.elevation (plan (p))) *
-            u::m +
-          radius;
-        const Vec3 v = position_value (p);
-        if (v[1] * u::m < floor_y)
-          p = position (Vec3 (v[0], meters_value (floor_y), v[2]));
+        const meters_t floor = support_height (ground, plan (p));
+        if (y_of (p) < floor)
+          p = at_height (plan (p), floor);
       }
       m_nodes[i] = p;
       m_prev[i] = p;
@@ -179,18 +180,13 @@ namespace moppe::game {
       }
       // Keep interior nodes resting cleanly on top of the terrain.
       for (std::size_t i = 1; i + 1 < node_count; ++i) {
-        const Vec3 v = position_value (m_nodes[i]);
-        const meters_t floor_y = terrain::surface_elevation_value (
-                                   ground.elevation (plan (m_nodes[i]))) *
-                                   u::m +
-                                 radius;
-        if (v[1] * u::m < floor_y) {
-          m_nodes[i] = position (Vec3 (v[0], meters_value (floor_y), v[2]));
-          // Ground friction prevents sliding sideways like wet spaghetti.
-          const Vec3 pv = position_value (m_prev[i]);
-          m_prev[i] = position (Vec3 (v[0] + (pv[0] - v[0]) * 0.65f,
-                                      meters_value (floor_y),
-                                      v[2] + (pv[2] - v[2]) * 0.65f));
+        const auto at = plan (m_nodes[i]);
+        const meters_t floor = support_height (ground, at);
+        if (y_of (m_nodes[i]) < floor) {
+          m_nodes[i] = at_height (at, floor);
+          // Keep the remaining horizontal motion but lose the bounce.
+          const auto slip = plan (m_prev[i]) - at;
+          m_prev[i] = at_height (at + .65f * slip, floor);
         }
       }
     }
