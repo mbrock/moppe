@@ -16,10 +16,13 @@ SECONDS=0
 trap 'printf "\nSetup exited with status %s after %ss\n" "$?" "$SECONDS"' EXIT
 
 step() {
-  printf '\n==> %s\n' "$*"
+  step_name="$*"
+  printf '\n==> %s\n' "$step_name"
   step_started=$SECONDS
 }
-done_step() { printf '    (%ss)\n' "$((SECONDS - step_started))"; }
+done_step() {
+  printf '    %s (%ss)\n' "$step_name" "$((SECONDS - step_started))"
+}
 
 apt_install() {
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
@@ -84,6 +87,7 @@ done_step
 # Zig's download can take minutes and shares nothing with the game build.
 install_zig() {
   local tarball tmp
+  step "Zig nightly for Étalon"
   if [[ ! -x $zig_dir/zig ]]; then
     tarball="$(curl --compressed -fsSL https://ziglang.org/download/index.json |
       python3 -c 'import json,sys
@@ -96,6 +100,8 @@ print(json.load(sys.stdin)["master"]["x86_64-linux"]["tarball"])')"
     rmdir "$tmp"
   fi
   ln -sf "$zig_dir/zig" "$HOME/.local/bin/zig"
+  "$zig_dir/zig" version
+  done_step
 }
 mkdir -p "$(dirname "$devenv")"
 install_zig &
@@ -146,8 +152,12 @@ export SDL_VIDEO_DRIVER=\\\${SDL_VIDEO_DRIVER:-wayland,x11,offscreen}
 EOS
 EOF
 chmod +x "$devenv"
-"$devenv" >/dev/null
-done_step
+# The web tools use the orb's Node and Bun, independent of the Nix shell.
+(
+  "$devenv" >/dev/null
+  done_step
+) &
+devenv_pid=$!
 
 # Pages and releases share this action. Never pass a missing pin to emsdk.
 action="$repo_root/.github/actions/compile-web/action.yml"
@@ -190,6 +200,8 @@ fi
 "$playwright" install firefox
 done_step
 
+wait "$devenv_pid"
+
 step "Native dependencies and Vulkan demo"
 # A build/ configured by another compiler starts over.
 (
@@ -203,11 +215,6 @@ step "Native dependencies and Vulkan demo"
   fi
   cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo >/dev/null
   cmake --build build --target nanoarrow box3d core-math nhal-demo
-  # Keep the dependency snapshot even if master doesn't compile or a
-  # smaller orb needs more time. Ninja resumes from the completed objects.
-  if ! timeout 180 cmake --build build --target moppe-engine; then
-    echo "Engine prebuild incomplete; rerun the build in the thread." >&2
-  fi
 )
 done_step
 
@@ -218,10 +225,7 @@ if ! timeout 60 "$repo_root/tools/fetch-land" >/dev/null; then
 fi
 done_step
 
-step "Zig nightly for Étalon"
 wait "$zig_pid"
-"$zig_dir/zig" version
-done_step
 
 step "Orb agent guidance"
 mkdir -p "$HOME/.config/amp"
@@ -233,8 +237,8 @@ replace_block "$HOME/.config/amp/AGENTS.md" "<!-- BEGIN Moppe orb -->" \
   ffmpeg), point Vulkan at Mesa's lavapipe (CPU), and let SDL fall back to
   its offscreen driver, so the real game renders headless. Apple targets
   do not build here.
-- `build/` has RelWithDebInfo dependencies and `nhal-demo`. Setup also
-  warms the engine build for up to three minutes.
+- `build/` has RelWithDebInfo dependencies and `nhal-demo`. The first
+  game or test build compiles the engine.
   Build what the task needs: `cmake --build build --target moppe`,
   `cmake --build build --target nhal-demo`, or `cmake --build build
   --target moppe-tests && ctest --test-dir build --output-on-failure`.
