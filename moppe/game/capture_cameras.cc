@@ -32,11 +32,6 @@ namespace moppe::game {
   }
 
   namespace {
-    // A displacement as what moves a position_t (docs/typed-quantities.md).
-    auto camera_shift (const displacement_t& by) {
-      return quantity_cast<isq::position_vector> (by);
-    }
-
     displacement_t camera_above (displacement_t eye, meters_t floor) {
       return displacement (
         x_of (eye), std::max (y_of (eye), floor), z_of (eye));
@@ -107,15 +102,14 @@ namespace moppe::game {
             .01f * u::m ||
           (camp.resting && camp.rest_progress == proportion_t {} &&
            camp.rest_time > seat_approach->last))
-        seat_approach = Approach {
-          { position_t {} + camera_shift ((camera.position () - seat) +
-                                          camera.view_remainder ()),
-            camera.forward () },
-          camp.place_rest.seat,
-          feet,
-          logic.m_cam_mode,
-          now
-        };
+        seat_approach =
+          Approach { { position_t {} + as_move ((camera.position () - seat) +
+                                                camera.view_remainder ()),
+                       camera.forward () },
+                     camp.place_rest.seat,
+                     feet,
+                     logic.m_cam_mode,
+                     now };
       seat_approach->last = now;
       auto start = seat_approach->view;
       start.eye += feet - seat_approach->feet;
@@ -131,8 +125,7 @@ namespace moppe::game {
         place_view (local, start, load_here, first, breath);
       displacement_t offset = eye - position_t {};
       if (bench && !first) {
-        const auto under =
-          ground.on_ground (plan (seat + camera_shift (offset)));
+        const auto under = ground.on_ground (plan (seat + as_move (offset)));
         offset =
           camera_above (offset, y_of (under) - y_of (seat) + .45f * u::m);
       }
@@ -170,7 +163,7 @@ namespace moppe::game {
       const auto orbit = hammock_across (site) * (side * libm::cos (around)) +
                          hammock_along (site) * libm::sin (around);
       eye = subject + along (orbit, distance) + along (up, rise);
-      const auto floor = ground.elevation (plan (mid + camera_shift (eye)));
+      const auto floor = ground.elevation (plan (mid + as_move (eye)));
       eye = camera_above (eye,
                           terrain::surface_elevation_value (floor) * u::m -
                             y_of (mid) + .5f * u::m);
@@ -369,7 +362,7 @@ namespace moppe::game {
       const meters_t lift = swim_lift;
       const auto out =
         along (right, 2.45f * u::m) + along (heading, 0.85f * u::m);
-      const auto eye = walker.position () + camera_shift (chest + out);
+      const auto eye = walker.position () + as_move (chest + out);
       const auto floor =
         terrain::surface_elevation_value (ground.elevation (plan (eye))) *
           u::m +
@@ -403,8 +396,7 @@ namespace moppe::game {
                         displacement (meters_t {}, height, meters_t {});
     auto eye = target + along (watch_side, distance) +
                displacement (meters_t {}, .25f * distance, meters_t {});
-    const auto floor =
-      ground.elevation (plan (a.position + camera_shift (eye)));
+    const auto floor = ground.elevation (plan (a.position + as_move (eye)));
     eye = camera_above (eye,
                         terrain::surface_elevation_value (floor) * u::m -
                           y_of (a.position) + 1.2f * u::m);
@@ -463,8 +455,7 @@ namespace moppe::game {
     auto eye = along (side, board_side * (cab ? 2.45f : 5.1f) * u::m) -
                along (ahead, (cab ? 3.25f : 2.15f) * u::m) +
                along (up, 1.24f * u::m);
-    const auto floor =
-      ground.on_ground (plan (body.position + camera_shift (eye)));
+    const auto floor = ground.on_ground (plan (body.position + as_move (eye)));
     eye = camera_above (eye, y_of (floor) - y_of (body.position) + .42f * u::m);
     m_lens = Lens { (cab ? 41.f : 34.f) * u::deg,
                     (cab ? 1.05f : .89f) * aspect_ratio[one] };
@@ -584,7 +575,7 @@ namespace moppe::game {
     auto eye =
       at + from + displacement (meters_t {}, framing.eye_lift, meters_t {});
     if (sled) {
-      const auto floor = ground.elevation (plan (base + camera_shift (eye)));
+      const auto floor = ground.elevation (plan (base + as_move (eye)));
       eye = camera_above (eye,
                           terrain::surface_elevation_value (floor) * u::m -
                             y_of (base) + 1.2f * u::m);
@@ -673,7 +664,7 @@ namespace moppe::game {
         const bool right_side = std::sin (radians_value (angle)) >= 0.0f;
         const auto stand = at + off (heading, 45.0f) +
                            off (r, (right_side ? 1.0f : -1.0f) * 8.0f);
-        const auto here = plan (base + camera_shift (stand));
+        const auto here = plan (base + as_move (stand));
         const auto floor = ground.elevation (here);
         const auto level = std::max (floor + ground.water_depth (here), floor);
         const auto height = terrain::surface_elevation_value (level) * u::m -

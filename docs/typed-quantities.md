@@ -53,9 +53,9 @@ dash lengths) is the first place for `pixels_t`.
 A plan point moves by a plan displacement and two subtract to one
 (`at + along (way, 3.0f * u::m)`, `to - from`). A 3-D `displacement_t`
 does not move a plan point; take its `plan ()` first. `position_t` is
-older and rooted in `isq::position_vector`, so moving it by a
-`displacement_t` needs `quantity_cast<isq::position_vector> (d)`, as
-`mov/glider.cc` does.
+rooted in `isq::position_vector`. Write `at + as_move (d)` to move it
+by a `displacement_t`. The conversion in `moppe/gfx/math.hh` keeps the
+two quantities distinct everywhere else.
 
 The plan's lanes are named axes (mp-units' `component_vectors`), each its
 own kind: `const auto [x, z] = d;` gives an `x_displacement_t` and a

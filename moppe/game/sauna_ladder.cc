@@ -8,10 +8,6 @@ namespace moppe::game::sauna_ladder {
     constexpr auto mm = .001f * u::m;
     const auto up = unit_direction (Vec3 (0, 1, 0));
 
-    auto shift (displacement_t d) {
-      return quantity_cast<isq::position_vector> (d);
-    }
-
     auto dir (Vec3 v) {
       return unit_direction (normalized (v));
     }
@@ -24,8 +20,8 @@ namespace moppe::game::sauna_ladder {
       seconds_t clock;
 
       auto offset (displacement_t d) const {
-        return shift (along (x, x_of (d)) + along (up, y_of (d)) +
-                      along (z, z_of (d)));
+        return as_move (along (x, x_of (d)) + along (up, y_of (d)) +
+                        along (z, z_of (d)));
       }
 
       auto world (displacement_t local) const {
@@ -65,8 +61,9 @@ namespace moppe::game::sauna_ladder {
           const auto pull = (j > 2 ? 181 : 32) * mm;
           ankle +=
             delta * advance +
-            shift (along (up, y_of (delta) * (rise - advance) + 77 * mm * arc) +
-                   along (x, pull * arc) + along (z, sign * 26 * mm * arc));
+            as_move (
+              along (up, y_of (delta) * (rise - advance) + 77 * mm * arc) +
+              along (x, pull * arc) + along (z, sign * 26 * mm * arc));
           pitch = -.134f * arc * u::rad;
           break;
         }
@@ -76,7 +73,8 @@ namespace moppe::game::sauna_ladder {
           [&] (position_t target, int start, int finish, meters_t high) {
             const auto level = stage (start, finish);
             const auto arc = libm::sin (level * 180.f * u::deg);
-            ankle += (target - ankle) * level + shift (along (up, high * arc));
+            ankle +=
+              (target - ankle) * level + as_move (along (up, high * arc));
             pitch += arc * .102f * u::rad;
           };
         if (side == 0) {
@@ -87,10 +85,10 @@ namespace moppe::game::sauna_ladder {
           const auto arc = stage (4460, 4630) - stage (4670, 4890);
           const auto lift = stage (4460, 4660) - stage (4660, 4940);
           ankle += to * transfer +
-                   shift (along (x, 147 * mm * arc) +
-                          along (up,
-                                 y_of (to) * (stage (4480, 4750) - transfer) +
-                                   96 * mm * lift));
+                   as_move (along (x, 147 * mm * arc) +
+                            along (up,
+                                   y_of (to) * (stage (4480, 4750) - transfer) +
+                                     96 * mm * lift));
           pitch -= .095f * arc * u::rad;
           walk (end, 5430, 5790, 67 * mm);
         } else {
@@ -140,9 +138,10 @@ namespace moppe::game::sauna_ladder {
         const auto arc = grip * (1.f - grip);
         const auto climb_out = stage (3950, 4520) - stage (4930, 5650);
         const auto past = climb_out * release;
-        h.wrist[side] += shift (along (z, sign * (90 * arc - 53 * past) * mm) +
-                                along (up, (-185 * arc - 297 * past) * mm) +
-                                along (x, -428 * mm * past));
+        h.wrist[side] +=
+          as_move (along (z, sign * (90 * arc - 53 * past) * mm) +
+                   along (up, (-185 * arc - 297 * past) * mm) +
+                   along (x, -428 * mm * past));
         const auto pole = X * (.69f + .65f * climb_out) +
                           Z * (sign * (.53f - 1.21f * climb_out)) -
                           Y * (.94f - .7f * climb_out);
@@ -189,12 +188,12 @@ namespace moppe::game::sauna_ladder {
         const auto swing = (84 * gait - 116 * press - 5 * high) * mm;
         const auto lift = gait * (1.f - high) * (62.f - 41.f * wave * wave);
         auto target =
-          feet + shift (along (x, swing) + along (z, 39 * mm * weight_shift) +
-                        along (up, (822 - 174 * high - lift) * mm));
+          feet + as_move (along (x, swing) + along (z, 39 * mm * weight_shift) +
+                          along (up, (822 - 174 * high - lift) * mm));
         h.pelvis = rest.pelvis + (target - rest.pelvis) * cross;
         for (int i = 0; i < 2; ++i) {
           const auto hip =
-            h.pelvis + shift (along (z, (i ? 1 : -1) * 100 * mm));
+            h.pelvis + as_move (along (z, (i ? 1 : -1) * 100 * mm));
           const auto span = hip - h.ankle[i];
           const auto y = y_of (span);
           const auto flat =
@@ -202,7 +201,7 @@ namespace moppe::game::sauna_ladder {
           const auto limit = sqrt (
             std::max (0.f * u::m2, (870 * mm) * (870 * mm) - flat * flat));
           if (y > limit)
-            h.pelvis -= shift (along (up, (y - limit) * cross));
+            h.pelvis -= as_move (along (up, (y - limit) * cross));
         }
         for (int i = 0; i < 2; ++i)
           hand (h, i);

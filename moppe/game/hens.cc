@@ -16,11 +16,6 @@ namespace moppe::game {
       const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
       const direction_t east = unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
 
-      // What moves a place by an offset (docs/typed-quantities.md).
-      auto shift (const displacement_t& d) {
-        return quantity_cast<isq::position_vector> (d);
-      }
-
       // The way `v` points; it must have some length.
       template <Quantity Q>
       direction_t unit_of (const Q& v) {
@@ -95,7 +90,7 @@ namespace moppe::game {
       constexpr Area corner {
         -5.15f * u::m, -3.8f * u::m, -3.3f * u::m, -0.4f * u::m
       };
-      constexpr Area yard {
+      constexpr Area chicken_run {
         -8.0f * u::m, 8.0f * u::m, 6.9f * u::m, 12.0f * u::m
       };
       const displacement_t door_in = displacement (Vec3 (0.0f, 0.0f, 3.5f));
@@ -178,7 +173,7 @@ namespace moppe::game {
         b.coop = static_cast<std::uint32_t> (c);
         b.outside = outside;
         const displacement_t spot =
-          outside ? somewhere (yard, unit (s, 1), unit (s, 2))
+          outside ? somewhere (chicken_run, unit (s, 1), unit (s, 2))
                   : somewhere (walkway, unit (s, 1), unit (s, 2));
         const displacement_t local =
           displacement (Vec3 (displacement_value (spot)[0],
@@ -188,7 +183,7 @@ namespace moppe::game {
         if (mother >= 0) {
           const Bird& m = birds[mother];
           const radians_t a = turn * unit (s, 3).numerical_value_in (one);
-          b.position = m.position + shift (along (compass (a), 0.3f * u::m));
+          b.position = m.position + as_move (along (compass (a), 0.3f * u::m));
           b.outside = m.outside;
         } else {
           b.position = to_world (coop, local);
@@ -294,10 +289,11 @@ namespace moppe::game {
         u < 0.82f * proportion[one]
           ? b.outside
           : rand (r) < (has_brood ? 0.8f : 0.55f) * proportion[one];
-      const displacement_t goal = outside ? somewhere (yard, rand (r), rand (r))
-                                  : rand (r) < 0.25f * proportion[one]
-                                    ? somewhere (corner, rand (r), rand (r))
-                                    : somewhere (walkway, rand (r), rand (r));
+      const displacement_t goal =
+        outside ? somewhere (chicken_run, rand (r), rand (r))
+        : rand (r) < 0.25f * proportion[one]
+          ? somewhere (corner, rand (r), rand (r))
+          : somewhere (walkway, rand (r), rand (r));
       if (outside) {
         const position_t at = to_world (coop, goal);
         if (!g.dry (plan (at))) {
@@ -348,8 +344,8 @@ namespace moppe::game {
         below = terrain::at_elevation (plan (below), g.ground (plan (below)));
         const position_t above = to_world (coop, b.roost);
         b.position =
-          below + shift (quantity_cast<isq::displacement> (above - below) *
-                         b.perch.numerical_value_in (one));
+          below + as_move (quantity_cast<isq::displacement> (above - below) *
+                           b.perch.numerical_value_in (one));
         const plan_displacement_t face = plan_between (
           to_world (
             coop,
@@ -381,9 +377,9 @@ namespace moppe::game {
               ? unit_direction (lift (normalized (plan_value (d))))
               : east;
           const displacement_t goal = on_floor (
-            to_local (coop, b.position + shift (along (away, 2.5f * u::m))));
+            to_local (coop, b.position + as_move (along (away, 2.5f * u::m))));
           const displacement_t here = to_local (coop, b.position);
-          b.way[0] = b.outside           ? clamp_to (yard, goal)
+          b.way[0] = b.outside           ? clamp_to (chicken_run, goal)
                      : in (corner, here) ? clamp_to (corner, goal)
                                          : clamp_to (walkway, goal);
           b.ways = 1;
@@ -402,7 +398,7 @@ namespace moppe::game {
         const meters_t follow_r =
           (0.25f + 0.3f * unit (b.seed, 10).numerical_value_in (one)) * u::m;
         const position_t near =
-          m.position + shift (along (compass (a), follow_r));
+          m.position + as_move (along (compass (a), follow_r));
         b.outside = m.outside;
         if (length (plan_between (b.position, near)) > 0.35f * u::m) {
           b.way[0] = to_local (coop, near);
@@ -493,8 +489,8 @@ namespace moppe::game {
                             -9.0f * seconds_value (interval) * proportion[one],
                             9.0f * seconds_value (interval) * proportion[one]);
       if (b.speed > 1e-3f * u::m / u::s) {
-        position_t next = b.position + shift (along (forward_of (b.heading),
-                                                     b.speed * interval));
+        position_t next = b.position + as_move (along (forward_of (b.heading),
+                                                       b.speed * interval));
         if (g.clear)
           next = g.clear (next,
                           (b.kind == Bird::Kind::chick ? 0.05f : 0.11f) * u::m);
@@ -618,7 +614,7 @@ namespace moppe::game {
     for (std::size_t i = 0; i < birds.size (); ++i) {
       const Bird& b = birds[i];
       const displacement_t lap = laps_toward (b.position, camera, period);
-      const position_t at_world = b.position + shift (lap);
+      const position_t at_world = b.position + as_move (lap);
       const displacement_t to = at_world - camera;
       if (dot (to, to) > reach * reach ||
           quantity_cast<isq::length> (dot (to, forward)) < -1.0f * u::m)
@@ -638,8 +634,8 @@ namespace moppe::game {
       const meters_t bob = 0.008f * walking.numerical_value_in (one) *
                            std::abs (libm::sin (phase)) * u::m;
       const Mat4 frame =
-        Mat4::translation (
-          position_value (b.position + shift (lap) + shift (along (up, bob)))) *
+        Mat4::translation (position_value (b.position + as_move (lap) +
+                                           as_move (along (up, bob)))) *
         Mat4::basis (
           direction_value (left), direction_value (up), direction_value (f));
       std::uint64_t id = motion_base ? motion_base + i * 8 : 0;
@@ -794,7 +790,7 @@ namespace moppe::game {
       const meters_t w = round * st.numerical_value_in (one) *
                          (1.0f + 0.12f * c.numerical_value_in (one));
       const position_t axis_at =
-        at + shift (along (a, half * c.numerical_value_in (one)));
+        at + as_move (along (a, half * c.numerical_value_in (one)));
       const scale_factor_t slope = st.numerical_value_in (one) *
                                    (half / round).numerical_value_in (one) *
                                    scale_factor[one];
@@ -803,7 +799,7 @@ namespace moppe::game {
         const std::size_t sj = static_cast<std::size_t> (j);
         grid_n[sj][si] = unit_of (radials[si] * slope.numerical_value_in (one) +
                                   a * c.numerical_value_in (one));
-        grid_p[sj][si] = axis_at + shift (along (radials[si], w));
+        grid_p[sj][si] = axis_at + as_move (along (radials[si], w));
       }
     }
     for (int j = 0; j < stacks; ++j) {
@@ -867,19 +863,20 @@ namespace moppe::game {
         spread *
         (0.8f + 0.35f * unit (seed, static_cast<std::uint32_t> (i % rim))
                           .numerical_value_in (one));
-      return at + shift (along (compass (a), r));
+      return at + as_move (along (compass (a), r));
     };
     dl.normal (up);
     for (int i = 0; i < rim; ++i) {
       dl.color (white (0.0f * proportion[one]));
-      dl.vertex (at + shift (along (up, 0.006f * u::m)));
+      dl.vertex (at + as_move (along (up, 0.006f * u::m)));
       dl.color (white (1.0f * proportion[one]));
       dl.vertex (edge (i + 1));
       dl.vertex (edge (i));
     }
     // The yolk, a low dome a little off the middle.
-    const position_t yolk = at + shift (along (compass (yaw), 0.008f * u::m)) +
-                            shift (along (up, 0.004f * u::m));
+    const position_t yolk = at +
+                            as_move (along (compass (yaw), 0.008f * u::m)) +
+                            as_move (along (up, 0.004f * u::m));
     const DisplayColor yolk_col =
       mix_display (DisplayColor (0.98f, 0.64f, 0.10f),
                    DisplayColor (0.92f, 0.70f, 0.30f),
@@ -895,19 +892,19 @@ namespace moppe::game {
       const radians_t a0 = turn * i / ring, a1 = turn * (i + 1) / ring;
       const direction_t e0 = compass (a0);
       const direction_t e1 = compass (a1);
-      const position_t m0 = yolk + shift (along (e0, radius * 0.7f)) +
-                            shift (along (up, height * 0.75f));
-      const position_t m1 = yolk + shift (along (e1, radius * 0.7f)) +
-                            shift (along (up, height * 0.75f));
+      const position_t m0 = yolk + as_move (along (e0, radius * 0.7f)) +
+                            as_move (along (up, height * 0.75f));
+      const position_t m1 = yolk + as_move (along (e1, radius * 0.7f)) +
+                            as_move (along (up, height * 0.75f));
       dl.normal (unit_of (e0 + up * 0.6f));
-      dl.vertex (yolk + shift (along (e0, radius)));
-      dl.vertex (yolk + shift (along (e1, radius)));
+      dl.vertex (yolk + as_move (along (e0, radius)));
+      dl.vertex (yolk + as_move (along (e1, radius)));
       dl.vertex (m1);
-      dl.vertex (yolk + shift (along (e0, radius)));
+      dl.vertex (yolk + as_move (along (e0, radius)));
       dl.vertex (m1);
       dl.vertex (m0);
       dl.normal (up);
-      dl.vertex (yolk + shift (along (up, height)));
+      dl.vertex (yolk + as_move (along (up, height)));
       dl.vertex (m0);
       dl.vertex (m1);
     }
@@ -924,7 +921,7 @@ namespace moppe::game {
       // The box at the copy of the world nearest the camera.
       const direction_t& out = nests[k].out;
       const position_t box =
-        nests[k].at + shift (laps_toward (nests[k].at, camera, period));
+        nests[k].at + as_move (laps_toward (nests[k].at, camera, period));
       const displacement_t seen = box - camera;
       if (states[k].eggs == 0 ||
           dot (seen, seen) > (60.0f * u::m) * (60.0f * u::m))
@@ -942,9 +939,9 @@ namespace moppe::game {
         const radians_t a =
           turn * (e / 3.0f + 0.1f * unit (s, 2).numerical_value_in (one));
         const position_t at =
-          box + shift (along (side, 0.05f * libm::cos (a) * u::m)) +
-          shift (along (out, 0.05f * libm::sin (a) * u::m)) +
-          shift (along (up, 0.02f * u::m));
+          box + as_move (along (side, 0.05f * libm::cos (a) * u::m)) +
+          as_move (along (out, 0.05f * libm::sin (a) * u::m)) +
+          as_move (along (up, 0.02f * u::m));
         draw_egg (dl,
                   at,
                   unit_of (side * libm::cos (a + 1.3f * u::rad) +

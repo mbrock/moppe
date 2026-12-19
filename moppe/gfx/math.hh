@@ -311,6 +311,12 @@ namespace moppe {
   using force_t = quantity<isq::force[si::newton], Vec3>;
   using impulse_t = quantity<isq::impulse[si::newton * si::second], Vec3>;
 
+  // position_t is based on the ISQ position vector. Keep the explicit
+  // conversion from a displacement at the point where a place moves.
+  inline constexpr auto as_move (const displacement_t& by) {
+    return quantity_cast<isq::position_vector> (by);
+  }
+
   inline position_t position (const Vec3& value) {
     return position_t (value * isq::position_vector[si::metre]);
   }

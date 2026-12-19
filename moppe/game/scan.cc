@@ -23,11 +23,6 @@ namespace moppe::game {
     constexpr DisplayColor k_camp_ink { 1.0f, 0.86f, 0.52f };
     const direction_t k_up = unit_direction (Vec3 (0, 1, 0));
 
-    // What moves a place by an offset (docs/typed-quantities.md).
-    auto scan_shift (const displacement_t& d) {
-      return quantity_cast<isq::position_vector> (d);
-    }
-
     proportion_t scan_ease (proportion_t t) {
       if (!std::isfinite (t.numerical_value_in (one)))
         return 0.0f * proportion[one];
@@ -66,7 +61,7 @@ namespace moppe::game {
     position_t scan_mark_point (const ScanFind& find) {
       const meters_t rise =
         find.kind == ScanFind::Kind::hammock ? 0.4f * u::m : k_mark_rise;
-      return find.at + scan_shift (along (k_up, rise));
+      return find.at + as_move (along (k_up, rise));
     }
 
   }
@@ -100,7 +95,7 @@ namespace moppe::game {
           sums[i] = sums[i] + quantity_cast<isq::displacement> (base - from);
           ++f.count;
           f.sites.push_back (index);
-          f.at = from + scan_shift (sums[i] / static_cast<float> (f.count));
+          f.at = from + as_move (sums[i] / static_cast<float> (f.count));
           joined = true;
           break;
         }
@@ -153,7 +148,7 @@ namespace moppe::game {
         for (auto site : find.sites)
           offset += quantity_cast<isq::displacement> (
             patch.base_near (site, m_origin) - m_origin);
-        find.at = m_origin + scan_shift (offset / float (find.count));
+        find.at = m_origin + as_move (offset / float (find.count));
       }
       return false;
     });
@@ -280,11 +275,11 @@ namespace moppe::game {
       const DisplayColor ink = scan_ink_of (find);
       const position_t& foot = find.at;
       const position_t top =
-        scan_mark_point (find) - scan_shift (along (k_up, 0.12f * u::m));
+        scan_mark_point (find) - as_move (along (k_up, 0.12f * u::m));
       const auto square = cross (top - foot, eye - foot);
       if (length2 (square.numerical_value_in (u::m2)) < 1e-8f)
         continue;
-      const auto side = scan_shift (
+      const auto side = as_move (
         along (unit_direction (normalized (square.numerical_value_in (u::m2))),
                0.012f * u::m));
       dl.color (ink, 0.0f);
@@ -303,7 +298,7 @@ namespace moppe::game {
         const position_t& b = find.hammock.strap[1];
         const auto span = cross (b - a, eye - a);
         if (length2 (span.numerical_value_in (u::m2)) > 1e-8f) {
-          const auto aside = scan_shift (along (
+          const auto aside = as_move (along (
             unit_direction (normalized (span.numerical_value_in (u::m2))),
             0.015f * u::m));
           dl.color (ink, 0.7f * shown);
@@ -534,7 +529,7 @@ namespace moppe::game {
                                        mushroom_plural (find.mushroom)
                                    : "";
         const auto base = patch.base_near (id, walker);
-        const auto at = base + scan_shift (along (k_up, .14f * u::m));
+        const auto at = base + as_move (along (k_up, .14f * u::m));
         offer (Specimen { id, find.mushroom },
                at,
                mark,
@@ -564,7 +559,7 @@ namespace moppe::game {
             body.position (), view.camera.position, period);
           const auto at = terrain::nearest_image (
             body.point (kind.reach_from), view.camera.position, period);
-          const auto mark = near + scan_shift (along (k_up, kind.mark_height));
+          const auto mark = near + as_move (along (k_up, kind.mark_height));
           offer (
             machine, at, mark, k_camp_ink, m_scan.shown_at (near, period, now));
         });
@@ -586,8 +581,7 @@ namespace moppe::game {
     // their coat. Leave the projected silhouette free to click.
     if (view.show_walker) {
       auto feet = lens.project (walker);
-      auto head =
-        lens.project (walker + scan_shift (along (k_up, 1.87f * u::m)));
+      auto head = lens.project (walker + as_move (along (k_up, 1.87f * u::m)));
       if (feet && head) {
         const auto half =
           std::max (6.f * u::pt, .19f * abs (head->second - feet->second));

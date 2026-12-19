@@ -26,11 +26,6 @@ namespace moppe::game {
       direction_t direction = unit_direction (Vec3 (0, 0, 1));
     };
 
-    // A displacement as what moves a position_t (docs/typed-quantities.md).
-    auto flight_shift (const displacement_t& by) {
-      return quantity_cast<isq::position_vector> (by);
-    }
-
     meters_t flight_length (const displacement_t& d) {
       return length (displacement_value (d)) * u::m;
     }
@@ -421,7 +416,7 @@ namespace moppe::game {
                     (horizontal / (520.0f * u::m)).numerical_value_in (one)));
       for (int i = 1; i < steps; ++i) {
         const proportion_t t = static_cast<float> (i) / steps * one;
-        position_t point = start + flight_shift (displacement_t (delta * t));
+        position_t point = start + as_move (displacement_t (delta * t));
         // Soar swiftly and cleanly over the landscape between highlights.
         const meters_t linear_y = flight_height_of (point);
         const meters_t ground_cruise =
@@ -761,8 +756,8 @@ namespace moppe::game {
         const direction_t fwd0 =
           level_direction (ahead0 - p0, unit_direction (Vec3 (0, 0, 1)));
         const direction_t side0 = beside (fwd0);
-        position_t establish = p0 - flight_shift (along (fwd0, 140.0f * u::m)) +
-                               flight_shift (along (side0, 80.0f * u::m));
+        position_t establish = p0 - as_move (along (fwd0, 140.0f * u::m)) +
+                               as_move (along (side0, 80.0f * u::m));
         flight_set_height (establish, flight_height_of (p0) + 125.0f * u::m);
         flight_set_height (
           ahead0, flight_ground (surface, moppe::plan (ahead0)) + 4.0f * u::m);
@@ -804,7 +799,7 @@ namespace moppe::game {
           if (look_i == i && i > 0) {
             const direction_t out = level_direction (
               corridor[i] - corridor[i - 1], unit_direction (Vec3 (0, 0, 1)));
-            subject = corridor[i] + flight_shift (along (out, 90.0f * u::m));
+            subject = corridor[i] + as_move (along (out, 90.0f * u::m));
           }
           flight_set_height (subject,
                              flight_ground (surface, moppe::plan (subject)) +
@@ -864,9 +859,8 @@ namespace moppe::game {
         const bool establishing = sample == 0;
         position_t eye =
           ground -
-          flight_shift (
-            along (forward, (establishing ? 120.0f : 48.0f) * u::m)) +
-          flight_shift (along (side, (establishing ? 105.0f : 42.0f) * u::m));
+          as_move (along (forward, (establishing ? 120.0f : 48.0f) * u::m)) +
+          as_move (along (side, (establishing ? 105.0f : 42.0f) * u::m));
         flight_set_height (eye,
                            flight_height_of (ground) +
                              (establishing ? 150.0f : 76.0f) * u::m);
@@ -1222,13 +1216,12 @@ namespace moppe::game {
                                            0.5f * preferred_side,
                                            -0.5f * preferred_side,
                                            -preferred_side };
-          position_t best = foot + flight_shift (along (flow, downstream)) +
-                            flight_shift (along (side, preferred_side));
+          position_t best = foot + as_move (along (flow, downstream)) +
+                            as_move (along (side, preferred_side));
           meters_t best_y = flight_ground (surface, moppe::plan (best));
           for (const meters_t off : candidates) {
-            const position_t p = foot +
-                                 flight_shift (along (flow, downstream)) +
-                                 flight_shift (along (side, off));
+            const position_t p = foot + as_move (along (flow, downstream)) +
+                                 as_move (along (side, off));
             const meters_t y = flight_ground (surface, moppe::plan (p));
             if (y < best_y - 2.0f * u::m) {
               best = p;
@@ -1254,9 +1247,8 @@ namespace moppe::game {
         } else {
           // Sweeping over the lip from the upstream river run, banking wide
           // and diving down into the canyon in front of the falls.
-          position_t crest_swing = lip +
-                                   flight_shift (along (flow, 30.0f * u::m)) +
-                                   flight_shift (along (side, 42.0f * u::m));
+          position_t crest_swing = lip + as_move (along (flow, 30.0f * u::m)) +
+                                   as_move (along (side, 42.0f * u::m));
           flight_set_height (crest_swing,
                              flight_height_of (lip) + 20.0f * u::m);
           add_waypoint (plan,
@@ -1300,9 +1292,8 @@ namespace moppe::game {
                       28.0f * u::m / u::s,
                       52.0f * u::deg,
                       true);
-        position_t pull_out = foot +
-                              flight_shift (along (flow, 175.0f * u::m)) -
-                              flight_shift (along (side, 42.0f * u::m));
+        position_t pull_out = foot + as_move (along (flow, 175.0f * u::m)) -
+                              as_move (along (side, 42.0f * u::m));
         flight_set_height (pull_out, flight_height_of (lip) + 68.0f * u::m);
         add_waypoint (plan,
                       surface,
@@ -1314,9 +1305,8 @@ namespace moppe::game {
                       false);
       } else {
         if (!from_valley) {
-          position_t approach = lip -
-                                flight_shift (along (flow, 195.0f * u::m)) +
-                                flight_shift (along (side, 85.0f * u::m));
+          position_t approach = lip - as_move (along (flow, 195.0f * u::m)) +
+                                as_move (along (side, 85.0f * u::m));
           flight_set_height (approach, flight_height_of (lip) + 105.0f * u::m);
           add_transit (plan, surface, approach, lip);
           add_waypoint (plan,
@@ -1327,8 +1317,8 @@ namespace moppe::game {
                         155.0f * u::m / u::s,
                         60.0f * u::deg);
         }
-        position_t close = lip - flight_shift (along (flow, 50.0f * u::m)) +
-                           flight_shift (along (side, 44.0f * u::m));
+        position_t close = lip - as_move (along (flow, 50.0f * u::m)) +
+                           as_move (along (side, 44.0f * u::m));
         flight_set_height (close, flight_height_of (lip) + 46.0f * u::m);
         add_waypoint (plan,
                       surface,
@@ -1337,8 +1327,8 @@ namespace moppe::game {
                       34.0f * u::m,
                       118.0f * u::m / u::s,
                       55.0f * u::deg);
-        position_t exit = lip + flight_shift (along (flow, 180.0f * u::m)) -
-                          flight_shift (along (side, 65.0f * u::m));
+        position_t exit = lip + as_move (along (flow, 180.0f * u::m)) -
+                          as_move (along (side, 65.0f * u::m));
         flight_set_height (exit, flight_height_of (lip) + 92.0f * u::m);
         add_waypoint (plan,
                       surface,
@@ -1368,7 +1358,7 @@ namespace moppe::game {
           meters_t acc = 0.0f * u::m;
           meters_t next_at = 0.0f * u::m;
           for (std::size_t i = 0; i < river_run.size (); ++i) {
-            position_t p = river_run[i] + flight_shift (unwrap_delta);
+            position_t p = river_run[i] + as_move (unwrap_delta);
             if (i > 0)
               acc += flight_length (river_run[i] - river_run[i - 1]);
             if (acc >= next_at || i + 1 == river_run.size ()) {
@@ -1384,7 +1374,7 @@ namespace moppe::game {
             if (ahead == i && i > 0) {
               const direction_t flow = level_direction (
                 gates[i] - gates[i - 1], unit_direction (Vec3 (0, 0, 1)));
-              subject = gates[i] + flight_shift (along (flow, 95.0f * u::m));
+              subject = gates[i] + as_move (along (flow, 95.0f * u::m));
             }
             flight_set_height (subject,
                                flight_ground (surface, moppe::plan (subject)) +
@@ -1438,13 +1428,11 @@ namespace moppe::game {
             flight_cell_direction (cell, next, surface, drainage);
           const direction_t side = beside (flow);
           position_t eye =
-            ground -
-            flight_shift (along (flow, (i == 0 ? 110.0f : 32.0f) * u::m)) +
-            flight_shift (along (side, 12.0f * u::m));
+            ground - as_move (along (flow, (i == 0 ? 110.0f : 32.0f) * u::m)) +
+            as_move (along (side, 12.0f * u::m));
           flight_set_height (
             eye, flight_height_of (ground) + (i == 0 ? 64.0f : 40.0f) * u::m);
-          position_t subject =
-            ground + flight_shift (along (flow, 95.0f * u::m));
+          position_t subject = ground + as_move (along (flow, 95.0f * u::m));
           flight_set_height (subject,
                              flight_ground (surface, moppe::plan (subject)) +
                                6.0f * u::m);
@@ -1487,8 +1475,8 @@ namespace moppe::game {
         if (fpv_mode) {
           // Dramatic dive down to skim low over the open lake water.
           position_t approach = subject -
-                                flight_shift (along (incoming, 260.0f * u::m)) +
-                                flight_shift (along (side, 45.0f * u::m));
+                                as_move (along (incoming, 260.0f * u::m)) +
+                                as_move (along (side, 45.0f * u::m));
           flight_set_height (approach, water_y + 42.0f * u::m);
           add_transit (plan, surface, approach, subject);
           add_waypoint (plan,
@@ -1500,11 +1488,11 @@ namespace moppe::game {
                         64.0f * u::deg,
                         true);
           position_t skim_a = subject -
-                              flight_shift (along (incoming, 70.0f * u::m)) +
-                              flight_shift (along (side, 18.0f * u::m));
+                              as_move (along (incoming, 70.0f * u::m)) +
+                              as_move (along (side, 18.0f * u::m));
           flight_set_height (skim_a, water_y + 7.5f * u::m);
           position_t far_water =
-            subject + flight_shift (along (incoming, 340.0f * u::m));
+            subject + as_move (along (incoming, 340.0f * u::m));
           flight_set_height (far_water, water_y + 4.0f * u::m);
           add_waypoint (plan,
                         surface,
@@ -1515,8 +1503,8 @@ namespace moppe::game {
                         66.0f * u::deg,
                         true);
           position_t skim_b = subject +
-                              flight_shift (along (incoming, 140.0f * u::m)) -
-                              flight_shift (along (side, 16.0f * u::m));
+                              as_move (along (incoming, 140.0f * u::m)) -
+                              as_move (along (side, 16.0f * u::m));
           flight_set_height (skim_b, water_y + 8.5f * u::m);
           add_waypoint (plan,
                         surface,
@@ -1527,8 +1515,8 @@ namespace moppe::game {
                         66.0f * u::deg,
                         true);
           position_t exit = subject +
-                            flight_shift (along (incoming, 320.0f * u::m)) -
-                            flight_shift (along (side, 50.0f * u::m));
+                            as_move (along (incoming, 320.0f * u::m)) -
+                            as_move (along (side, 50.0f * u::m));
           flight_set_height (exit, water_y + 62.0f * u::m);
           add_waypoint (plan,
                         surface,
@@ -1540,8 +1528,8 @@ namespace moppe::game {
                         false);
         } else {
           position_t approach = subject -
-                                flight_shift (along (incoming, 230.0f * u::m)) +
-                                flight_shift (along (side, 60.0f * u::m));
+                                as_move (along (incoming, 230.0f * u::m)) +
+                                as_move (along (side, 60.0f * u::m));
           flight_set_height (approach, water_y + 92.0f * u::m);
           add_transit (plan, surface, approach, subject);
           add_waypoint (plan,
@@ -1551,11 +1539,10 @@ namespace moppe::game {
                         52.0f * u::m,
                         155.0f * u::m / u::s,
                         62.0f * u::deg);
-          position_t glide =
-            subject + flight_shift (along (side, 22.0f * u::m));
+          position_t glide = subject + as_move (along (side, 22.0f * u::m));
           flight_set_height (glide, water_y + 38.0f * u::m);
           position_t far_water =
-            subject + flight_shift (along (incoming, 220.0f * u::m));
+            subject + as_move (along (incoming, 220.0f * u::m));
           flight_set_height (far_water, water_y + 4.0f * u::m);
           add_waypoint (plan,
                         surface,
@@ -1565,8 +1552,8 @@ namespace moppe::game {
                         125.0f * u::m / u::s,
                         60.0f * u::deg);
           position_t exit = subject +
-                            flight_shift (along (incoming, 240.0f * u::m)) -
-                            flight_shift (along (side, 50.0f * u::m));
+                            as_move (along (incoming, 240.0f * u::m)) -
+                            as_move (along (side, 50.0f * u::m));
           flight_set_height (exit, water_y + 84.0f * u::m);
           add_waypoint (plan,
                         surface,
@@ -1585,7 +1572,7 @@ namespace moppe::game {
           subject =
             unwrap_near (subject, plan.waypoints.back ().position, surface);
         position_t entry =
-          subject - flight_shift (along (saddle.direction, 240.0f * u::m));
+          subject - as_move (along (saddle.direction, 240.0f * u::m));
         flight_set_height (entry,
                            flight_height_of (subject) +
                              (fpv_mode ? 54.0f : 95.0f) * u::m);
@@ -1599,11 +1586,11 @@ namespace moppe::game {
                       64.0f * u::deg,
                       fpv_mode);
         position_t pass =
-          subject - flight_shift (along (saddle.direction, 15.0f * u::m));
+          subject - as_move (along (saddle.direction, 15.0f * u::m));
         flight_set_height (
           pass, flight_height_of (subject) + (fpv_mode ? 16.0f : 42.0f) * u::m);
         position_t beyond =
-          subject + flight_shift (along (saddle.direction, 180.0f * u::m));
+          subject + as_move (along (saddle.direction, 180.0f * u::m));
         flight_set_height (
           beyond, flight_ground (surface, moppe::plan (beyond)) + 12.0f * u::m);
         add_waypoint (plan,
@@ -1615,7 +1602,7 @@ namespace moppe::game {
                       68.0f * u::deg,
                       fpv_mode);
         position_t exit =
-          subject + flight_shift (along (saddle.direction, 240.0f * u::m));
+          subject + as_move (along (saddle.direction, 240.0f * u::m));
         flight_set_height (
           exit, flight_height_of (subject) + (fpv_mode ? 64.0f : 78.0f) * u::m);
         add_waypoint (plan,
@@ -1642,7 +1629,7 @@ namespace moppe::game {
             ? east
             : level_direction (subject - plan.waypoints.back ().position, east);
         const direction_t radial = beside (incoming);
-        position_t first = subject + flight_shift (along (radial, radius));
+        position_t first = subject + as_move (along (radial, radius));
         flight_raise (first, (fpv_mode ? 18.0f : 52.0f) * u::m);
         add_transit (plan, surface, first, subject);
         for (int i = 0; i < 4; ++i) {
@@ -1651,16 +1638,16 @@ namespace moppe::game {
             radians_t ((fpv_mode ? 2.10f : 1.85f) * u::rad * progress);
           position_t eye =
             subject +
-            flight_shift (
+            as_move (
               along (radial, std::cos (radians_value (angle)) * radius)) +
-            flight_shift (
+            as_move (
               along (incoming, std::sin (radians_value (angle)) * radius));
           flight_raise (eye,
                         (fpv_mode ? 15.0f : 48.0f) * u::m +
                           (fpv_mode ? 10.0f : 18.0f) * u::m *
                             progress.numerical_value_in (one));
           const position_t look =
-            subject + flight_shift (displacement (Vec3 (0.0f, 2.0f, 0.0f)));
+            subject + as_move (displacement (Vec3 (0.0f, 2.0f, 0.0f)));
           add_waypoint (plan,
                         surface,
                         eye,
@@ -1711,7 +1698,7 @@ namespace moppe::game {
           Vec3 (
             direction_value (incoming)[2], 0, -direction_value (incoming)[0]) *
           (turning_right ? -1.0f : 1.0f));
-        position_t first = subject + flight_shift (along (radial, radius));
+        position_t first = subject + as_move (along (radial, radius));
         flight_raise (first, radius * (fpv_mode ? 0.22f : 0.34f));
         add_transit (plan, surface, first, subject);
         for (int i = 0; i < 5; ++i) {
@@ -1719,17 +1706,17 @@ namespace moppe::game {
           const radians_t angle = radians_t (orbit_angle * progress);
           position_t eye =
             subject +
-            flight_shift (
+            as_move (
               along (radial, std::cos (radians_value (angle)) * radius)) +
-            flight_shift (
+            as_move (
               along (incoming, std::sin (radians_value (angle)) * radius));
           flight_raise (
             eye,
             meters_t (radius * ((fpv_mode ? 0.20f : 0.34f) * proportion[one] +
                                 0.10f * progress)));
           const position_t look =
-            subject + flight_shift (displacement (
-                        Vec3 (0, meters_value (radius * 0.04f), 0)));
+            subject +
+            as_move (displacement (Vec3 (0, meters_value (radius * 0.04f), 0)));
           add_waypoint (plan,
                         surface,
                         eye,
@@ -1755,8 +1742,8 @@ namespace moppe::game {
         : level_direction (final_subject - plan.waypoints.back ().position,
                            unit_direction (Vec3 (1, 0, 1)));
     const position_t reveal =
-      final_subject - flight_shift (along (final_in, 190.0f * u::m)) +
-      flight_shift (displacement (Vec3 (0.0f, fpv_mode ? 64.0f : 98.0f, 0.0f)));
+      final_subject - as_move (along (final_in, 190.0f * u::m)) +
+      as_move (displacement (Vec3 (0.0f, fpv_mode ? 64.0f : 98.0f, 0.0f)));
     add_transit (plan, surface, reveal, final_subject);
     add_waypoint (plan,
                   surface,
@@ -1767,8 +1754,8 @@ namespace moppe::game {
                   60.0f * u::deg,
                   fpv_mode);
     const position_t final_eye =
-      final_subject - flight_shift (along (final_in, 44.0f * u::m)) +
-      flight_shift (displacement (Vec3 (0.0f, fpv_mode ? 18.0f : 38.0f, 0.0f)));
+      final_subject - as_move (along (final_in, 44.0f * u::m)) +
+      as_move (displacement (Vec3 (0.0f, fpv_mode ? 18.0f : 38.0f, 0.0f)));
     add_waypoint (plan,
                   surface,
                   final_eye,
@@ -2107,9 +2094,9 @@ namespace moppe::game {
       if (ahead == gate)
         subject =
           position +
-          flight_shift (
+          as_move (
             displacement (lift (plan_value (gates[gate] - gates[gate - 1])))) -
-          flight_shift (displacement (
+          as_move (displacement (
             Vec3 (0.0f, (0.4f * above[gate]).numerical_value_in (u::m), 0.0f)));
       plan.waypoints.push_back ({ .position = position,
                                   .subject = subject,
@@ -2661,7 +2648,7 @@ namespace moppe::game {
     m_manual_offset += m_manual_velocity * dt;
 
     const position_t previous_position = m_position;
-    m_position = current.position + flight_shift (m_manual_offset);
+    m_position = current.position + as_move (m_manual_offset);
     const meters_t floor =
       flight_ground_envelope (surface, moppe::plan (m_position)) +
       m_style.floor;

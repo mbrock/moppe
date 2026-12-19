@@ -41,9 +41,6 @@ namespace moppe::game {
         seconds_value (a), seconds_value (b), seconds_value (t));
     }
 
-    auto shift (displacement_t d) {
-      return quantity_cast<isq::position_vector> (d);
-    }
   }
 
   SaunaLadle sauna_ladle (seconds_t dip, proportion_t water) {
@@ -184,7 +181,8 @@ namespace moppe::game {
         const auto excess = distance - 508 * mm;
         const auto give =
           excess < 56 * mm ? excess * (excess / (112 * mm)) : excess - 28 * mm;
-        const auto shift_by = shift (along (direction_of (span), give * grasp));
+        const auto shift_by =
+          as_move (along (direction_of (span), give * grasp));
         if (brace)
           h.wrist[i] -= shift_by;
         else
@@ -230,9 +228,9 @@ namespace moppe::game {
           : 0.f;
       const auto lean = .1f * x + (-68 + 180 * low - 132 * aside) * mm;
       h.pelvis = base.pelvis +
-                 shift (cabin.world (displacement (
-                          lean, (-430 - 5 * low) * mm, .03f * z + 80 * mm)) *
-                        settle);
+                 as_move (cabin.world (displacement (
+                            lean, (-430 - 5 * low) * mm, .03f * z + 80 * mm)) *
+                          settle);
       const auto aim =
         cabin.world (Vec3 (meters_value (x), -.76f, meters_value (z) - .22f));
       h.gaze = direction_value (turn (base.head_forward, aim));
@@ -245,7 +243,7 @@ namespace moppe::game {
       take (h,
             base,
             0,
-            walker.position + shift (cabin.world (grip)),
+            walker.position + as_move (cabin.world (grip)),
             { ahead, outside },
             settle * blend_weight[one]);
       h.wrist[1] = base.wrist[1];
@@ -259,8 +257,8 @@ namespace moppe::game {
         h.foot_pitch[i] = -tilt;
         constexpr auto rise = avatar_size::ankle_height;
         h.ankle[i] =
-          base.toe[i] + shift (along (h.sole, rise * s - 190 * mm * c) +
-                               along (up, rise * c + 190 * mm * s));
+          base.toe[i] + as_move (along (h.sole, rise * s - 190 * mm * c) +
+                                 along (up, rise * c + 190 * mm * s));
         h.knee_pole[i] = direction_value (cabin.world (
           Vec3 (i ? -.62f : -.09f - .44f * aside, .22f + .57f * low, -1.f)));
         const auto pole = direction_value (side) * (.9f * sign) -
@@ -273,7 +271,8 @@ namespace moppe::game {
       // slide away when the far side of the rack draws the shoulder back.
       const auto knee = pose_holding (h).knee[1];
       const auto brace =
-        knee + shift (cabin.world (displacement (-88 * mm, 85 * mm, -18 * mm)));
+        knee +
+        as_move (cabin.world (displacement (-88 * mm, 85 * mm, -18 * mm)));
       take (h,
             base,
             1,
@@ -322,11 +321,12 @@ namespace moppe::game {
       unit_direction (cross (direction_value (up), direction_value (h.facing)));
     h.sole = base.forward;
     h.lean = (.035f + grasp * (.28f + .56f * bend - .21f * flinch)) * u::rad;
-    h.pelvis = base.pelvis + shift (cabin.world (displacement (
-                                      (-45 * bend + 46 * swing) * mm,
-                                      (-90 - 94 * bend + 41 * flinch) * mm,
-                                      (-38 - 42 * swing + 76 * flinch) * mm)) *
-                                    grasp);
+    h.pelvis =
+      base.pelvis + as_move (cabin.world (displacement (
+                               (-45 * bend + 46 * swing) * mm,
+                               (-90 - 94 * bend + 41 * flinch) * mm,
+                               (-38 - 42 * swing + 76 * flinch) * mm)) *
+                             grasp);
     h.gaze = direction_value (mix_dir (
       base.head_forward,
       cabin.world (Vec3 (
@@ -334,8 +334,8 @@ namespace moppe::game {
     const auto ladle = sauna_ladle (pour.dip, pour.water);
     const auto target =
       walker.position +
-      shift (cabin.world (displacement (ladle.grip.transform_point (Vec3 ())) -
-                          pour.feet));
+      as_move (cabin.world (
+        displacement (ladle.grip.transform_point (Vec3 ())) - pour.feet));
     // Roll the knuckles with the shaft. Projecting the forearm onto the
     // shaft here would flip the wrist as they align on the upswing.
     const auto fingers =
@@ -345,9 +345,9 @@ namespace moppe::game {
     take (h, base, 1, target, { fingers, knuckles }, grasp * blend_weight[one]);
     h.wrist[0] =
       held_shoulder (h, 0) +
-      shift (along (up, (-475 + 176 * flinch) * mm) -
-             along (side, (104 + 86 * swing) * mm) +
-             along (h.facing, (70 + 152 * flinch - 162 * swing) * mm));
+      as_move (along (up, (-475 + 176 * flinch) * mm) -
+               along (side, (104 + 86 * swing) * mm) +
+               along (h.facing, (70 + 152 * flinch - 162 * swing) * mm));
     h.wrist[0] = base.wrist[0] + (h.wrist[0] - base.wrist[0]) * grasp;
     h.relax[0] =
       base.relax[0] + (.42f * blend_weight[one] - base.relax[0]) * grasp;

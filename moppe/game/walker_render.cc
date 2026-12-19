@@ -23,12 +23,6 @@ namespace moppe::game {
     // How many of the gathered mushrooms show in it.
     constexpr std::size_t basket_shown = 18;
 
-    // An offset as what moves a place (position_t is rooted in
-    // isq::position_vector).
-    auto shift (const displacement_t& offset) {
-      return quantity_cast<isq::position_vector> (offset);
-    }
-
     struct BasketFrame {
       position_t rim;      // centre of the rim
       direction_t forward; // along its length
@@ -46,7 +40,7 @@ namespace moppe::game {
         length2 (level) > 1e-6f ? normalized (level) : Vec3 (0, 0, 1));
       const direction_t side = unit_direction (
         cross (direction_value (up), direction_value (forward)));
-      return { .rim = hand_grip (k, 0) - shift (along (up, handle_rise)),
+      return { .rim = hand_grip (k, 0) - as_move (along (up, handle_rise)),
                .forward = forward,
                .side = side,
                .up = up };
@@ -60,11 +54,11 @@ namespace moppe::game {
       const proportion_t taper = 1.0f * proportion[one] - 0.22f * down;
 
       return b.rim +
-             shift (along (
+             as_move (along (
                b.forward, meters_t (rim_length * taper * libm::cos (around)))) +
-             shift (along (b.side,
-                           meters_t (rim_width * taper * libm::sin (around)))) -
-             shift (along (b.up, meters_t (basket_depth * down)));
+             as_move (along (
+               b.side, meters_t (rim_width * taper * libm::sin (around)))) -
+             as_move (along (b.up, meters_t (basket_depth * down)));
     }
 
     direction_t wicker_normal (const BasketFrame& b, radians_t around) {
@@ -108,7 +102,7 @@ namespace moppe::game {
       const proportion_t floor = 1.0f * proportion[one];
       dl.color (dark);
       dl.normal (b.up);
-      const position_t middle = b.rim - shift (along (b.up, basket_depth));
+      const position_t middle = b.rim - as_move (along (b.up, basket_depth));
       for (int s = 0; s < sides; ++s) {
         dl.vertex (middle);
         dl.vertex (wicker_point (b, basket_tau * s / sides, floor));
@@ -138,7 +132,7 @@ namespace moppe::game {
               unit_direction (u * libm::cos (t1) + v * libm::sin (t1));
             const auto put = [&] (const position_t& p, const direction_t& n) {
               dl.normal (n);
-              dl.vertex (p + shift (along (n, radius)));
+              dl.vertex (p + as_move (along (n, radius)));
             };
             put (p0, n0);
             put (p1, n0);
@@ -161,9 +155,9 @@ namespace moppe::game {
         [&] (proportion_t t) {
           const radians_t around = radians_t (PI * u::rad * t);
           return b.rim +
-                 shift (
+                 as_move (
                    along (b.forward, 0.96f * rim_length * libm::cos (around))) +
-                 shift (along (b.up, handle_rise * libm::sin (around)));
+                 as_move (along (b.up, handle_rise * libm::sin (around)));
         },
         10,
         0.011f * u::m);
@@ -191,11 +185,11 @@ namespace moppe::game {
         MushroomSite lying = basket[i];
         const position_t at =
           b.rim +
-          shift (along (b.forward,
-                        meters_t (out * rim_length * libm::cos (around)))) +
-          shift (
+          as_move (along (b.forward,
+                          meters_t (out * rim_length * libm::cos (around)))) +
+          as_move (
             along (b.side, meters_t (out * rim_width * libm::sin (around)))) -
-          shift (along (b.up, meters_t (basket_depth * depth)));
+          as_move (along (b.up, meters_t (basket_depth * depth)));
         lying.scale = 0.5f * basket[i].scale;
         lying.lean = (0.5f + 0.8f * hash_lane (seed, 22)) * inclination[u::rad];
         lying.lean_toward =
@@ -227,8 +221,8 @@ namespace moppe::game {
       const auto at = [&] (int piece) {
         const proportion_t t =
           static_cast<float> (piece) / pieces * proportion[one];
-        return from + shift (displacement_t (line * t)) -
-               shift (along (
+        return from + as_move (displacement_t (line * t)) -
+               as_move (along (
                  up, meters_t (sag * 4.0f * t * (1.0f * proportion[one] - t))));
       };
       render::DrawState solid;
@@ -247,12 +241,12 @@ namespace moppe::game {
           dl.normal (
             unit_direction (normalized (direction_value (faces[f]) +
                                         direction_value (faces[(f + 1) % 4]))));
-          dl.vertex (a + shift (u));
-          dl.vertex (b + shift (u));
-          dl.vertex (b + shift (v));
-          dl.vertex (a + shift (u));
-          dl.vertex (b + shift (v));
-          dl.vertex (a + shift (v));
+          dl.vertex (a + as_move (u));
+          dl.vertex (b + as_move (u));
+          dl.vertex (b + as_move (v));
+          dl.vertex (a + as_move (u));
+          dl.vertex (b + as_move (v));
+          dl.vertex (a + as_move (v));
         }
       }
       dl.end ();
@@ -292,8 +286,8 @@ namespace moppe::game {
         meters_t radius {};
         const auto ring = [&] (meters_t to, meters_t size, DisplayColor paint) {
           dl.color (paint);
-          const auto a = grip + shift (along (axis, from));
-          const auto b = grip + shift (along (axis, to));
+          const auto a = grip + as_move (along (axis, from));
+          const auto b = grip + as_move (along (axis, to));
           const auto slope = to - from;
           const auto taper = radius - size;
           for (int j = 0; j < sides; ++j) {
@@ -301,10 +295,10 @@ namespace moppe::game {
             const auto normal = [&] (direction_t out) {
               return direction_of (along (out, slope) + along (axis, taper));
             };
-            const auto p = a + shift (along (v, radius));
-            const auto q = a + shift (along (u, radius));
-            const auto r = b + shift (along (u, size));
-            const auto s = b + shift (along (v, size));
+            const auto p = a + as_move (along (v, radius));
+            const auto q = a + as_move (along (u, radius));
+            const auto r = b + as_move (along (u, size));
+            const auto s = b + as_move (along (v, size));
             const auto nv = normal (v), nu = normal (u);
             dl.normal (nv);
             dl.vertex (p);
@@ -401,7 +395,7 @@ namespace moppe::game {
                      0.0f * proportion[one],
                      0.15f * proportion[one]);
         const int sides = 10;
-        const position_t top_c = center + shift (along (up, height));
+        const position_t top_c = center + as_move (along (up, height));
         dl.begin (render::Prim::Triangles);
         for (int i = 0; i < sides; ++i) {
           const radians_t a0 =
@@ -416,10 +410,10 @@ namespace moppe::game {
           const direction_t n1 =
             unit_direction (direction_value (right) * libm::cos (a1) +
                             direction_value (fwd) * libm::sin (a1));
-          const position_t b0 = center + shift (along (n0, radius));
-          const position_t b1 = center + shift (along (n1, radius));
-          const position_t t0 = top_c + shift (along (n0, radius));
-          const position_t t1 = top_c + shift (along (n1, radius));
+          const position_t b0 = center + as_move (along (n0, radius));
+          const position_t b1 = center + as_move (along (n1, radius));
+          const position_t t0 = top_c + as_move (along (n0, radius));
+          const position_t t1 = top_c + as_move (along (n1, radius));
           dl.normal (n0);
           dl.vertex (b0);
           dl.normal (n1);
@@ -461,19 +455,19 @@ namespace moppe::game {
                   steel,
                   .78f * proportion[one],
                   .26f * proportion[one]);
-      place_part (bottle + shift (along (up, .05f * u::m)),
+      place_part (bottle + as_move (along (up, .05f * u::m)),
                   .061f * u::m,
                   .045f * u::m,
                   band,
                   .10f * proportion[one],
                   .30f * proportion[one]);
-      place_part (bottle + shift (along (up, .157f * u::m)),
+      place_part (bottle + as_move (along (up, .157f * u::m)),
                   .046f * u::m,
                   .013f * u::m,
                   steel,
                   .78f * proportion[one],
                   .26f * proportion[one]);
-      place_part (bottle + shift (along (up, .169f * u::m)),
+      place_part (bottle + as_move (along (up, .169f * u::m)),
                   .025f * u::m,
                   CanteenFrame::spout - .169f * u::m,
                   cap_col,
@@ -489,7 +483,7 @@ namespace moppe::game {
                     DisplayColor (0.24f, 0.34f, 0.24f),
                     0.12f * proportion[one],
                     0.62f * proportion[one]);
-        place_part (filter_body + shift (along (up, 0.13f * u::m)),
+        place_part (filter_body + as_move (along (up, 0.13f * u::m)),
                     0.036f * u::m,
                     0.03f * u::m,
                     cap_col,
@@ -513,7 +507,7 @@ namespace moppe::game {
           const meters_t drop_h =
             (0.27f - 0.11f * phase.numerical_value_in (one)) * u::m;
           dl.push ();
-          dl.translate (bottle + shift (along (up, drop_h)));
+          dl.translate (bottle + as_move (along (up, drop_h)));
           dl.sphere (0.014f * u::m, 8, 6);
           dl.pop ();
         }
@@ -539,7 +533,7 @@ namespace moppe::game {
 
       const position_t origin =
         hand_grip (k, 1) +
-        shift (along (top_d, .031f * u::m) + along (side_d, .024f * u::m));
+        as_move (along (top_d, .031f * u::m) + along (side_d, .024f * u::m));
 
       const auto place_slab = [&] (meters_t ox,
                                    meters_t oy,
@@ -551,7 +545,7 @@ namespace moppe::game {
                                    bool lit_surface) {
         const position_t p =
           origin +
-          shift (along (side_d, ox) + along (top_d, oy) + along (face_n, oz));
+          as_move (along (side_d, ox) + along (top_d, oy) + along (face_n, oz));
         Mat4 basis = Mat4::identity ();
         basis.set (0, 0, direction_value (side_d)[0]);
         basis.set (0, 1, direction_value (side_d)[1]);
@@ -737,14 +731,14 @@ namespace moppe::game {
     const auto k = pose_avatar (walker, time, true, footing);
     const auto b = basket_frame (k);
     const position_t hand =
-      hand_grip (k, 1) - shift (along (b.up, .068f * u::m));
+      hand_grip (k, 1) - as_move (along (b.up, .068f * u::m));
     position_t at =
-      base + shift ((hand - base) * pluck.numerical_value_in (one));
+      base + as_move ((hand - base) * pluck.numerical_value_in (one));
     const radians_t arc = 3.141593f * u::rad * drop.numerical_value_in (one);
     const meters_t rise = .20f * u::m * libm::sin (arc) -
                           .115f * u::m * drop.numerical_value_in (one);
-    at +=
-      shift ((b.rim - at) * drop.numerical_value_in (one) + along (b.up, rise));
+    at += as_move ((b.rim - at) * drop.numerical_value_in (one) +
+                   along (b.up, rise));
     cap.scale *= 1.f - .5f * pluck.numerical_value_in (one);
     cap.yaw +=
       (1.2f * pluck + 2.3f * drop).numerical_value_in (one) * heading[u::rad];
@@ -796,7 +790,7 @@ namespace moppe::game {
     const direction_t lengthwise = unit_direction (
       length2 (level) > 1e-6f ? normalized (level) : Vec3 (0, 0, 1));
     draw_basket (draw,
-                 { .rim = floor + shift (along (up, basket_depth)),
+                 { .rim = floor + as_move (along (up, basket_depth)),
                    .forward = lengthwise,
                    .side = unit_direction (cross (
                      direction_value (up), direction_value (lengthwise))),

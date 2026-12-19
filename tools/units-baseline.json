@@ -34,9 +34,9 @@
       "escapes": 481
     },
     "Foundations (math & units)": {
-      "share": 68.1,
+      "share": 68.2,
       "files": 9,
-      "typed": 143,
+      "typed": 144,
       "raw_float": 40,
       "raw_vector": 27,
       "escapes": 98
@@ -44,7 +44,7 @@
     "Game logic": {
       "share": 98.1,
       "files": 221,
-      "typed": 8923,
+      "typed": 8915,
       "raw_float": 62,
       "raw_vector": 112,
       "escapes": 4173
@@ -92,10 +92,10 @@
     "Renderer & render glue": {
       "share": 92.1,
       "files": 110,
-      "typed": 4439,
+      "typed": 4399,
       "raw_float": 254,
       "raw_vector": 125,
-      "escapes": 2289
+      "escapes": 2280
     },
     "Rivers, water & sediment": {
       "share": 98.8,

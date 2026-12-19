@@ -660,6 +660,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/opening.cc
   moppe/game/cairn.cc
   moppe/game/building_materials.cc
+  moppe/game/building_render.cc
   moppe/game/convivial_places.cc
   moppe/game/kiosk_map.cc
   moppe/game/places.cc

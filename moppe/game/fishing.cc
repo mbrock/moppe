@@ -29,11 +29,6 @@ namespace moppe::game {
       return a + (b - a) * t.numerical_value_in (one);
     }
 
-    // What moves a place by an offset (docs/typed-quantities.md).
-    auto shift (const displacement_t& d) {
-      return quantity_cast<isq::position_vector> (d);
-    }
-
     // Seen from the side: the same with no rise or fall.
     template <typename V>
     V flat (V v) {
@@ -101,7 +96,7 @@ namespace moppe::game {
           const direction_t n1 = u * libm::cos (t1) + v * libm::sin (t1);
           const auto put = [&] (const position_t& p, const direction_t& n) {
             dl.normal (n);
-            dl.vertex (p + shift (along (n, radius)));
+            dl.vertex (p + as_move (along (n, radius)));
           };
           put (a, n0);
           put (b, n0);
@@ -144,12 +139,12 @@ namespace moppe::game {
         const auto& a = profile[std::max (0, i - 1)];
         const auto& b =
           profile[std::min (int (std::size (profile)) - 1, i + 1)];
-        const auto centre = end + shift (along (axis, p.above));
+        const auto centre = end + as_move (along (axis, p.above));
         for (int j = 0; j < sides; ++j) {
           const auto way = rays[j];
           const auto normal =
             along (way, b.above - a.above) - along (axis, b.radius - a.radius);
-          row[j] = { centre + shift (along (way, p.radius)),
+          row[j] = { centre + as_move (along (way, p.radius)),
                      direction_of (normal) };
         }
         if (i) {
@@ -488,11 +483,12 @@ namespace moppe::game {
     // It runs from side to side as it is wound in to a few metres out.
     const displacement_t in = flat (line.stand - line.bobber);
     const direction_t side = unit_or (cross (in, world_up), east);
-    return line.bobber + shift (in * (0.6f * eased.numerical_value_in (one))) +
-           shift (along (side,
-                         (1.0f - done.numerical_value_in (one)) * 1.1f *
-                           std::sin (2.3f * seconds_value (t)) * u::m)) -
-           shift (along (world_up, 0.05f * u::m));
+    return line.bobber +
+           as_move (in * (0.6f * eased.numerical_value_in (one))) +
+           as_move (along (side,
+                           (1.0f - done.numerical_value_in (one)) * 1.1f *
+                             std::sin (2.3f * seconds_value (t)) * u::m)) -
+           as_move (along (world_up, 0.05f * u::m));
   }
 
   std::optional<RodPose>
@@ -550,9 +546,9 @@ namespace moppe::game {
           : 0.0f * u::m;
       rod.water =
         rod.water +
-        shift (along (world_up,
-                      0.012f * std::sin (2.1f * seconds_value (clock)) * u::m -
-                        nibble));
+        as_move (along (
+          world_up,
+          0.012f * std::sin (2.1f * seconds_value (clock)) * u::m - nibble));
       break;
     }
     case Line::Phase::biting: {
@@ -564,8 +560,8 @@ namespace moppe::game {
              .48f * inclination[u::rad],
              dip);
       rod.water =
-        rod.water -
-        shift (along (world_up,
+        rod.water - as_move (along (
+                      world_up,
                       (.12f + .04f * std::sin (17.f * seconds_value (clock))) *
                         u::m * dip.numerical_value_in (one)));
       rod.bend = (.25f + .1f * std::sin (13.f * seconds_value (clock))) * dip;
@@ -638,10 +634,11 @@ namespace moppe::game {
     // Out before the belly; swung back, up by the shoulder.
     const proportion_t back = band (.96f * u::rad, 1.92f * u::rad, raise);
     return k.shoulder[1] +
-           shift (
+           as_move (
              along (k.chest_forward, mix (0.36f * u::m, 0.12f * u::m, back))) +
-           shift (along (k.chest_up, mix (-0.24f * u::m, 0.12f * u::m, back))) +
-           shift (along (chest_right, 0.04f * u::m));
+           as_move (
+             along (k.chest_up, mix (-0.24f * u::m, 0.12f * u::m, back))) +
+           as_move (along (chest_right, 0.04f * u::m));
   }
 
   namespace fishing_parts {
@@ -670,11 +667,11 @@ namespace moppe::game {
       const auto axes = rod_axes (k, rod);
       const position_t hand = hand_grip (k, 1);
       const position_t straight_tip =
-        hand + shift (along (axes.rod_way, rod_length - rod_butt));
+        hand + as_move (along (axes.rod_way, rod_length - rod_butt));
       const position_t hang =
-        straight_tip - shift (along (world_up, 0.45f * u::m));
+        straight_tip - as_move (along (world_up, 0.45f * u::m));
       const position_t water_end =
-        rod.water + shift (along (world_up, rod.arc));
+        rod.water + as_move (along (world_up, rod.arc));
       const position_t end = mix (hang, water_end, rod.out);
       return { axes, hand, straight_tip, end };
     }
@@ -687,9 +684,9 @@ namespace moppe::game {
 
     Crank crank (const Tackle& line, const RodPose& rod, seconds_t time) {
       const auto& [ahead, right, rod_way, under] = line.axes;
-      const auto axle = line.hand + shift (along (rod_way, mount)) +
-                        shift (along (under, .062f * u::m));
-      const auto pivot = axle - shift (along (right, .056f * u::m));
+      const auto axle = line.hand + as_move (along (rod_way, mount)) +
+                        as_move (along (under, .062f * u::m));
+      const auto pivot = axle - as_move (along (right, .056f * u::m));
       // Rest the hand at the bottom of the stroke until the line
       // tightens. Engage with the rod lift, so the first frame of a
       // strike cannot jump the hand half a turn around the spool.
@@ -708,8 +705,8 @@ namespace moppe::game {
       const auto folded = std::sqrt (
         std::max (0.f, 2.f * w * (1.f - w) * (1.f - libm::cos (turn))));
       const auto pin =
-        pivot + shift (along (swing - right * folded, .043f * u::m));
-      return { axle, pivot, pin, pin - shift (along (right, .041f * u::m)) };
+        pivot + as_move (along (swing - right * folded, .043f * u::m));
+      return { axle, pivot, pin, pin - as_move (along (right, .041f * u::m)) };
     }
   }
 
@@ -770,13 +767,13 @@ namespace moppe::game {
     constexpr int pieces = 8;
     // Only the blank flexes. Keep the first joint inside its ferrule.
     constexpr meters_t socket = .080f * u::m;
-    const auto root = hand + shift (along (rod_way, socket));
+    const auto root = hand + as_move (along (rod_way, socket));
     position_t points[pieces + 1];
     for (int i = 0; i <= pieces; ++i) {
       const proportion_t s = static_cast<float> (i) / pieces * proportion[one];
       const auto sv = s.numerical_value_in (one);
       points[i] =
-        mix (root, straight_tip, s) + shift (along (toward, bent * sv * sv));
+        mix (root, straight_tip, s) + as_move (along (toward, bent * sv * sv));
     }
     const position_t tip = points[pieces];
 
@@ -820,7 +817,7 @@ namespace moppe::game {
     }
     const auto [axle, pivot, pin, knob] = crank (line_pose, rod, time);
     const position_t bracket[] = {
-      hand + shift (along (rod_way, mount)), axle, pivot, pin
+      hand + as_move (along (rod_way, mount)), axle, pivot, pin
     };
     dl.color (steel);
     strand (dl, bracket, 4, .007f * u::m, 7);
@@ -855,7 +852,7 @@ namespace moppe::game {
       const proportion_t s = static_cast<float> (i) / stretch * proportion[one];
       const auto sv = s.numerical_value_in (one);
       line[i] = mix (tip, end, s) -
-                shift (along (world_up, sag * 4.0f * sv * (1.0f - sv)));
+                as_move (along (world_up, sag * 4.0f * sv * (1.0f - sv)));
     }
     dl.color (0.86f, 0.88f, 0.84f);
     strand (dl, line, stretch + 1, 0.003f * u::m, 4);
@@ -926,9 +923,9 @@ namespace moppe::game {
           unit_direction (Vec3 (libm::cos (angle), 0.f, libm::sin (angle)));
         const auto r = crest * (1.f + .023f * libm::sin (wave));
         const auto hit = .65f + .35f * libm::cos (wave - 4.f * angle);
-        return Point { centre + shift (along (along_wave, r - width)),
-                       centre + shift (along (along_wave, r)),
-                       centre + shift (along (along_wave, r + width)),
+        return Point { centre + as_move (along (along_wave, r - width)),
+                       centre + as_move (along (along_wave, r)),
+                       centre + as_move (along (along_wave, r + width)),
                        (.4f + .27f * pull) * hit * hit * fade * opacity[one] };
       };
       const auto put = [&] (position_t p, DisplayColor tint, opacity_t a) {

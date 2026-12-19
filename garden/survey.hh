@@ -16,7 +16,7 @@ namespace moppe::garden {
   namespace fs = std::filesystem;
 
   inline position_t moved (position_t p, displacement_t d) {
-    return at_height (plan (p) + plan (d), y_of (p) + y_of (d));
+    return p + as_move (d);
   }
 
   struct Mark {

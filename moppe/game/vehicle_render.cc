@@ -187,12 +187,6 @@ namespace moppe {
         return Mat4::rotation (angle, Vec3 (1, 0, 0));
       }
 
-      // An offset as a move of a place: position_t is rooted in
-      // isq::position_vector (docs/typed-quantities.md).
-      auto as_move (const displacement_t& offset) {
-        return quantity_cast<isq::position_vector> (offset);
-      }
-
       // The swingarm pivots until the rear axle reaches its simulated
       // height. The tyre and the garment solve must use the same hub.
       struct RearSuspension {

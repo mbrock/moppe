@@ -54,10 +54,6 @@ namespace moppe::game {
     constexpr auto mm = .001f * u::m;
     const auto up = unit_direction (Vec3 (0, 1, 0));
 
-    auto shift (displacement_t d) {
-      return quantity_cast<isq::position_vector> (d);
-    }
-
     AvatarSkeleton::Pack hanging_at (position_t feet,
                                      const SaunaPerformance& a) {
       const auto hook = SaunaPack::hook (a.pack.peg);
@@ -114,7 +110,7 @@ namespace moppe::game {
     const auto front = hook.forward;
     const auto z = a.lake;
     const auto offset = [&] (meters_t x, meters_t y, meters_t side) {
-      return shift (along (front, x) + along (up, y) + along (z, side));
+      return as_move (along (front, x) + along (up, y) + along (z, side));
     };
     const auto dir = [] (const Vec3& v) {
       return unit_direction (normalized (v));
@@ -157,8 +153,8 @@ namespace moppe::game {
     // 93mm below the chest bone. Swing the weight around the left elbow,
     // then lift the loop clear of the peg and let it drop into tension.
     const auto worn =
-      torso.chest - shift (along (torso.chest_up, 93 * mm) +
-                           along (torso.chest_forward, 260 * mm));
+      torso.chest - as_move (along (torso.chest_up, 93 * mm) +
+                             along (torso.chest_forward, 260 * mm));
     const auto corner = a.pack.peg == 1;
     const auto side = (corner ? 146 : 330) * mm;
     const auto tuck = corner ? ease (465, 630) - ease (630, 744) : 0.f;
@@ -172,7 +168,7 @@ namespace moppe::game {
     if (corner) {
       const auto gap = quantity_cast<isq::displacement> (hook.centre - centre);
       const auto shift_z = dot (displacement_value (gap), Z) * u::m;
-      centre += shift (along (z, shift_z * settle));
+      centre += as_move (along (z, shift_z * settle));
     }
     const auto yaw = -arc * 69.f * (1.f - settle) * u::deg;
     const auto roll =
@@ -191,7 +187,7 @@ namespace moppe::game {
     // The wrist follows the loop until it clears the hook. The other
     // hand first slips the breast buckle free, then counterbalances.
     const auto grip =
-      centre + shift (along (vertical, 282 * mm)) +
+      centre + as_move (along (vertical, 282 * mm)) +
       offset ((81 - 43 * sweep) * mm, 0 * mm, 141 * mm * (1.f - sweep));
     const auto fingers =
       dir (X * (2 * sweep - 1.f) - Z * (.23f + .45f * arc) + Y * .12f);
