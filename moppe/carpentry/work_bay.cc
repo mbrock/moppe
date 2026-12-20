@@ -45,8 +45,8 @@ namespace moppe::carpentry {
     }
   }
 
-  std::optional<WorkBay> fit_work_bay (const Soundings& survey,
-                                       meters_t approach) {
+  std::optional<WorkBay>
+  fit_work_bay (const Soundings& survey, meters_t approach, int max_bays) {
     using namespace workshop;
     if (!survey)
       return std::nullopt;
@@ -55,7 +55,7 @@ namespace moppe::carpentry {
     constexpr auto half = WorkBay::span / 2;
     // A break in the bank can shorten the building. A hole between
     // posts in the carrying aisle matters as much as a wet sill.
-    for (int i = 0; i <= 3; ++i) {
+    for (int i = 0; i <= std::min (3, max_bays); ++i) {
       const auto z = WorkBay::front - i * WorkBay::module;
       auto trial = floor;
       bool dry = true;

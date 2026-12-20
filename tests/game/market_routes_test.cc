@@ -210,3 +210,63 @@ MOPPE_TEST (market_two_suppliers_can_share_one_van_and_wait_for_each_other) {
   coast.present[0].approach = 250.f * u::s;
   MOPPE_CHECK (coast.run ().runs.size () == 2);
 }
+
+MOPPE_TEST (market_demand_calls_for_a_shelter_if_the_ground_can_take_it) {
+  using namespace test_market;
+  using namespace moppe::game;
+  Island coast;
+  auto wharf = coast.place (Kind::Harbor, 1000, 4, 132);
+  auto garden = coast.place (Kind::Garden, 1000, 15944);
+  auto town = coast.place (Kind::Village, 5000, 4);
+  coast.join (wharf, town);
+  coast.join (wharf, garden, Tier::Trail);
+  MarketDay day;
+  day.traffic = coast.run ();
+  day.names = { "Hamn", "Gård", "By" };
+  auto needs = stops (day);
+  MOPPE_CHECK (needs.size () == 2);
+  const auto here = std::ranges::find (needs, wharf, &Stop::node);
+  MOPPE_CHECK (here != needs.end () && here->mixed ());
+  const auto level = [] (plan_position_t) {
+    return carpentry::Sounding { 53.f * u::m, 53.f * u::m };
+  };
+  PlaceGround land { .ground =
+                       [] (plan_position_t) {
+                         return terrain::surface_elevation_point (53.f * u::m);
+                       },
+                     .water =
+                       [] (plan_position_t) {
+                         return terrain::surface_elevation_point (50.f * u::m);
+                       },
+                     .period = coast.graph.period };
+  PlacesPlan places;
+  auto offer = [&] {
+    return raise_hall (*here, day, coast.graph, places, land, level);
+  };
+  auto h = offer ();
+  MOPPE_CHECK (h.has_value ());
+  MOPPE_CHECK (h->name == "Hamn" && h->other_end == "By");
+  MOPPE_CHECK (h->by_road == 4000.f * u::m);
+  MOPPE_CHECK (h->bay.guest && h->bay.bents.size () == 3);
+  const auto stool = h->frame.world (*h->bay.guest);
+  MOPPE_CHECK (h->covered (stool, land.period));
+  const auto home =
+    terrain::at_elevation (coast.graph.nodes[wharf].at,
+                           terrain::surface_elevation_point (53.f * u::m));
+  MOPPE_CHECK (!h->covered (home, land.period));
+  MOPPE_CHECK (z_of (terrain::torus_offset (
+                 plan (home), plan (stool), land.period)) < -8.f * u::m);
+  // A well has first claim. Go round it, and do not insist on a
+  // building if every plausible lot is spoken for or underwater.
+  places.clearings.push_back ({ stool, 5.f * u::m });
+  const auto moved = offer ();
+  MOPPE_CHECK (moved && !moved->covered (stool, land.period));
+  places.clearings.push_back ({ home, 50.f * u::m });
+  MOPPE_CHECK (!offer ());
+  places.clearings.clear ();
+  land.water = land.ground;
+  MOPPE_CHECK (!offer ());
+  coast.present.erase (coast.present.begin () + 1);
+  day.traffic = coast.run ();
+  MOPPE_CHECK (stops (day).empty ());
+}

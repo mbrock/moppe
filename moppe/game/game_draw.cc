@@ -11,6 +11,7 @@
 #include <moppe/game/game.hh>
 #include <moppe/game/garage_slab.hh>
 #include <moppe/game/grass_floors.hh>
+#include <moppe/game/market.hh>
 #include <moppe/game/player_render.hh>
 #include <moppe/game/pogo_render.hh>
 #include <moppe/game/riga_fx.hh>
@@ -963,6 +964,28 @@ namespace moppe {
                       (roof->front - roof->back ()) / 2 + .36f * u::m,
                       .58f * u::m,
                       (roof->front + roof->back ()) / 2);
+      }
+      if (const auto& day = m_places.layout.market) {
+        for (const auto& h : day->ports) {
+          const auto& j = h.jetty;
+          floors.add (j.root,
+                      j.out,
+                      j.half_width + .38f * u::m,
+                      j.length / 2 + .4f * u::m,
+                      .7f * u::m,
+                      j.length / 2);
+        }
+        for (const auto& h : day->halls) {
+          const auto& b = h.bay;
+          const auto floor =
+            h.frame.world (displacement ({}, b.bench.top - .865f * u::m, {}));
+          floors.add (floor,
+                      h.frame.forward,
+                      b.span / 2 + .26f * u::m,
+                      (b.front - b.back ()) / 2 + .36f * u::m,
+                      .74f * u::m,
+                      (b.front + b.back ()) / 2);
+        }
       }
       // Never let a patch of fern or tall grass stick through the pan.
       // Keep the building masks independent of this small clearing.

@@ -43,14 +43,10 @@ namespace moppe::game {
       throw std::runtime_error ("MOPPE_SHORE_CARE expects tended or remote");
     }
 
-    // Get the same bed even if we start a kilometre inland at the sign.
-    // A snapshot around the pier does not move the player's fine window.
-    bool fit_bearings (Jetty& pier,
-                       const WorldGround& site,
-                       proportion_t care,
-                       Boatyard* yard = nullptr,
-                       Harbor* port = nullptr) {
-      using namespace carpentry;
+    // Get the same bearings even if we start a kilometre inland.
+    // These samples do not move the player's fine terrain window.
+    market::Levels
+    levels (const WorldGround& site, plan_position_t here, meters_t reach) {
       const auto& land = site.surface ();
       const auto& roads = site.generated.road_surface ();
       const auto* cache = mov::attached_refinement (land);
@@ -58,11 +54,30 @@ namespace moppe::game {
       if (cache && cache->active ()) {
         const auto& domain = cache->coarse_domain ();
         const auto step = std::max (domain.spacing_x (), domain.spacing_z ());
-        fine = cache->snapshot_around (
-          plan (pier.root),
-          std::max (pier.length, yard ? 12.f * u::m : meters_t {}) +
-            pier.half_width + step / 4);
+        fine = cache->snapshot_around (here, reach + step / 4);
       }
+      return [&land, &roads, fine = std::move (fine)] (plan_position_t at) {
+        const auto top = mov::mesh_triangle (land, at, fine.get (), &roads);
+        auto h = fine ? fine->sample_height (at) : std::nullopt;
+        if (!h)
+          h = spatial::sample<terrain::surface_elevation> (
+            land, at_height (at, meters_t {}));
+        return carpentry::Sounding {
+          top.height, meters_t (roads.ground (at, *h).delta_from_zero ())
+        };
+      };
+    }
+
+    bool fit_bearings (Jetty& pier,
+                       const WorldGround& site,
+                       proportion_t care,
+                       Boatyard* yard = nullptr,
+                       Harbor* port = nullptr) {
+      using namespace carpentry;
+      const auto reach =
+        std::max (pier.length, yard ? 12.f * u::m : meters_t {});
+      const auto reading =
+        levels (site, plan (pier.root), reach + pier.half_width);
       const auto lake = pier.deck - shore_freeboard;
       const auto side = spatial::left_of (pier.out);
       const auto bed = [&] (meters_t station, meters_t offset) {
@@ -70,13 +85,9 @@ namespace moppe::game {
           plan (spatial::moved (
             spatial::moved (pier.root, pier.out, station), side, offset)),
           site.period ());
-        const auto top = mov::mesh_triangle (land, at, fine.get (), &roads);
-        auto h = fine ? fine->sample_height (at) : std::nullopt;
-        if (!h)
-          h = spatial::sample<terrain::surface_elevation> (
-            land, at_height (at, meters_t {}));
-        return Sounding { top.height - meters_t (lake.delta_from_zero ()),
-                          meters_t (roads.ground (at, *h) - lake) };
+        const auto h = reading (at);
+        const auto level = meters_t (lake.delta_from_zero ());
+        return Sounding { h.surface - level, h.floor - level };
       };
       auto stage = port ? fit_wharf (*port, bed, site.period ())
                         : fit_brygga (pier.length, pier.half_width, care, bed);
@@ -400,6 +411,55 @@ namespace moppe::game {
                                            0.0f * proportion[one]);
   }
 
+  void fit_markets (WorldLayout& world, const WorldGround& ground) {
+    auto& layout = world.layout;
+    if (layout.market && !layout.market->fitted) {
+      MOPPE_PROFILE_ZONE ("startup.fit_harbors");
+      auto day = std::make_shared<MarketDay> (*layout.market);
+      auto& ports = day->ports;
+      std::erase_if (ports, [&] (Harbor& h) {
+        if (!fit_bearings (
+              h.jetty, ground, .78f * proportion[one], nullptr, &h)) {
+          std::cerr << "moppe: " << h.name
+                    << " has a shore path but no safe berth\n";
+          return true;
+        }
+        layout.stages.push_back (h.jetty);
+        const auto& j = h.jetty;
+        std::cerr << "moppe: wharf " << h.name << " at "
+                  << meters_value (x_of (j.root)) << ' '
+                  << meters_value (y_of (j.root)) << ' '
+                  << meters_value (z_of (j.root)) << " facing "
+                  << direction_value (j.out)[0] << ' '
+                  << direction_value (j.out)[2] << ", walk "
+                  << meters_value (h.walk.distance) << " m, pier "
+                  << meters_value (j.length) << " m, depth "
+                  << meters_value (h.depth) << " m\n";
+        return false;
+      });
+      day->dispatch (layout, world.convivial, ground.generated.route_graph ());
+      const auto& graph = ground.generated.route_graph ();
+      const auto land = ground.place_ground ();
+      for (const auto& stop : market::stops (*day)) {
+        const auto at = graph.nodes[stop.node].at;
+        auto hall = market::raise_hall (
+          stop, *day, graph, layout, land, levels (ground, at, 40.f * u::m));
+        if (!hall)
+          continue;
+        for (const auto& b : hall->bay.bents) {
+          const auto centre =
+            hall->frame.world (displacement ({}, {}, b.station));
+          layout.clearings.push_back ({ centre, 4.f * u::m });
+        }
+        day->halls.push_back (std::move (*hall));
+      }
+      layout.index_footprints ();
+      day->fitted = true;
+      day->report ();
+      layout.market = std::move (day);
+    }
+  }
+
   BuildSteps WorldPlaces::begin_build (render::Renderer* renderer,
                                        WorldGround ground,
                                        TrunkGatherer gather_trunks,
@@ -453,34 +513,7 @@ namespace moppe::game {
     }
     if (shore)
       fit_working_berth (layout, ground, shore->jetty);
-    if (layout.market) {
-      MOPPE_PROFILE_ZONE ("startup.fit_harbors");
-      auto day = std::make_shared<MarketDay> (*layout.market);
-      auto& ports = day->ports;
-      std::erase_if (ports, [&] (Harbor& h) {
-        if (!fit_bearings (
-              h.jetty, ground, .78f * proportion[one], nullptr, &h)) {
-          std::cerr << "moppe: " << h.name
-                    << " has a shore path but no safe berth\n";
-          return true;
-        }
-        layout.stages.push_back (h.jetty);
-        const auto& j = h.jetty;
-        std::cerr << "moppe: wharf " << h.name << " at "
-                  << meters_value (x_of (j.root)) << ' '
-                  << meters_value (y_of (j.root)) << ' '
-                  << meters_value (z_of (j.root)) << " facing "
-                  << direction_value (j.out)[0] << ' '
-                  << direction_value (j.out)[2] << ", walk "
-                  << meters_value (h.walk.distance) << " m, pier "
-                  << meters_value (j.length) << " m, depth "
-                  << meters_value (h.depth) << " m\n";
-        return false;
-      });
-      day->dispatch (layout, convivial, ground.generated.route_graph ());
-      day->report ();
-      layout.market = std::move (day);
-    }
+    fit_markets (*this, ground);
     {
       MOPPE_PROFILE_ZONE ("startup.build_camps");
       place_camps (
@@ -929,8 +962,7 @@ namespace moppe::game {
         band (0.15f * proportion[one], 0.55f * proportion[one], daylight));
     const position_t& eye = frame.camera.position;
     constexpr meters_t near = 30.0f * u::m;
-    if (const auto& yard = layout.boatyard; yard && yard->workshop) {
-      const auto bulb = yard->waterline ().world (yard->workshop->pendant ());
+    const auto pendant = [&] (position_t bulb) {
       const auto at = terrain::nearest_image (bulb, eye, layout.period);
       if (world_places_far2 (at, eye) < near * near) {
         const auto power = .54f + .6f * dark.numerical_value_in (one);
@@ -943,7 +975,12 @@ namespace moppe::game {
                       {},
                       false });
       }
-    }
+    };
+    if (const auto& yard = layout.boatyard; yard && yard->workshop)
+      pendant (yard->waterline ().world (yard->workshop->pendant ()));
+    if (layout.market)
+      for (const auto& h : layout.market->halls)
+        pendant (h.frame.world (h.bay.pendant ()));
     const Building* nearest = nullptr;
     position_t nearest_at {};
     for (const Farm& farm : layout.farms) {

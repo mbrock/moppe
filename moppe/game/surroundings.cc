@@ -8,6 +8,7 @@
 
 #include <moppe/game/boatyard.hh>
 #include <moppe/game/bus.hh>
+#include <moppe/game/market.hh>
 
 #include <moppe/game/camp.hh>
 #include <moppe/game/companion.hh>
@@ -532,7 +533,8 @@ namespace moppe::game {
                          ? &*around.places->tree_bench
                          : nullptr;
     const auto* yard = around.places ? around.places->boatyard.get () : nullptr;
-    if ((!around.convivial && !around.bus && !tree && !yard) ||
+    const auto* day = around.places ? around.places->market.get () : nullptr;
+    if ((!around.convivial && !around.bus && !tree && !yard && !day) ||
         logic.m_doing != Doing::on_foot () || logic.m_camp.resting)
       return std::nullopt;
     const position_t feet = session.walker ().position ();
@@ -576,6 +578,14 @@ namespace moppe::game {
                 false,
                 true);
     }
+    if (day)
+      for (const auto& h : day->halls)
+        if (h.bay.guest)
+          consider (h.frame.world (*h.bay.guest),
+                    h.bay.side () > 0 ? h.frame.across () : -h.frame.across (),
+                    1.34f * u::m,
+                    false,
+                    true);
     if (tree && length (terrain::torus_offset (
                   plan (tree->root), plan (feet), period)) < 4.f * u::m) {
       // The boards are level even when the feet of the trestles differ.

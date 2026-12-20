@@ -57,6 +57,6 @@ namespace moppe::carpentry {
 
   // Prefer one more bay on a long dry shelf. The approach is the
   // signed offset of the approaching path from the pier centreline.
-  std::optional<WorkBay> fit_work_bay (const Soundings& survey,
-                                       meters_t approach);
+  std::optional<WorkBay>
+  fit_work_bay (const Soundings& survey, meters_t approach, int max_bays = 3);
 }

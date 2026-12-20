@@ -81,6 +81,16 @@ namespace moppe::game {
               << traffic.deliveries.size () << " loads, "
               << traffic.transfers.size () << " handoffs, " << traffic.unserved
               << " unfilled orders\n";
+    for (const auto& h : halls) {
+      const auto& a = h.frame.at;
+      const auto f = direction_value (h.frame.forward);
+      std::cerr << "moppe: hall " << h.stop.node << ' ' << h.name << " at "
+                << meters_value (x_of (a)) << ' ' << meters_value (y_of (a))
+                << ' ' << meters_value (z_of (a)) << " facing " << f[0] << ' '
+                << f[2] << ", " << h.bay.bents.size () - 1 << " bays, "
+                << h.stop.fish << " fish, " << h.stop.greens << " greens, seat "
+                << bool (h.bay.guest) << ", side " << h.bay.side () << '\n';
+    }
     for (const auto& p : ports) {
       std::cerr << "moppe: footway " << p.place << ' ' << p.fork;
       for (auto v : p.walk.points)

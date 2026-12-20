@@ -1,0 +1,449 @@
+#include <moppe/game/market_render.hh>
+
+#include <moppe/render/tube.hh>
+#include <moppe/shared/mesh_primitives.hh>
+#include <moppe/spatial/geometry.hh>
+
+#include <algorithm>
+#include <cmath>
+
+namespace moppe::game::market {
+  namespace grocer {
+    using namespace mesh_primitives;
+    using List = render::DrawList;
+    constexpr auto m = u::m;
+    constexpr DisplayColor birch { .84f, .648f, .44f };
+    constexpr DisplayColor fir { .62f, .415f, .26f };
+    constexpr DisplayColor tar { .214f, .142f, .097f };
+    constexpr DisplayColor linen { .99f, .868f, .644f };
+    constexpr DisplayColor brass { .8f, .487f, .159f };
+    constexpr DisplayColor bottle { .073f, .27f, .222f };
+    constexpr DisplayColor blue { .075f, .311f, .428f };
+    constexpr DisplayColor rust { .674f, .175f, .071f };
+    constexpr DisplayColor moss { .283f, .47f, .173f };
+    constexpr DisplayColor leaf { .55f, .688f, .18f };
+
+    void block (List& dl,
+                meters_t x,
+                meters_t y,
+                meters_t z,
+                meters_t w,
+                meters_t h,
+                meters_t d,
+                DisplayColor col) {
+      emit_box (dl,
+                x - w / 2,
+                y - h / 2,
+                z - d / 2,
+                x + w / 2,
+                y + h / 2,
+                z + d / 2,
+                col);
+    }
+
+    void oval (List& dl,
+               meters_t x,
+               meters_t y,
+               meters_t z,
+               meters_t a,
+               meters_t b,
+               meters_t c,
+               DisplayColor col) {
+      dl.push ();
+      dl.translate (displacement (x, y, z));
+      dl.scale (meters_value (a), meters_value (b), meters_value (c));
+      dl.color (col);
+      dl.sphere (1.f * m, 8, 5);
+      dl.pop ();
+    }
+
+    void fish (List& dl) {
+      block (dl,
+             {},
+             .133f * m,
+             {},
+             .5f * m,
+             .09f * m,
+             .31f * m,
+             { .655f, .779f, .746f });
+      for (int i = -1; i <= 1; ++i) {
+        dl.push ();
+        dl.translate (displacement (i * .015f * m, .19f * m, i * .095f * m));
+        dl.rotate ((i * .083f + (i ? 0.f : 3.14f)) * u::rad, world_up);
+        dl.material (.57f, .37f, .12f);
+        oval (dl,
+              {},
+              {},
+              {},
+              .17f * m,
+              .038f * m,
+              .046f * m,
+              { .675f, .764f, .755f });
+        oval (dl,
+              {},
+              .017f * m,
+              .01f * m,
+              .161f * m,
+              .03f * m,
+              .031f * m,
+              { .17f, .332f, .357f });
+        for (int side : { -1, 1 }) {
+          oval (dl,
+                -.17f * m,
+                {},
+                side * .017f * m,
+                .046f * m,
+                .008f * m,
+                .016f * m,
+                blue);
+          oval (dl,
+                .122f * m,
+                .028f * m,
+                side * .02f * m,
+                .008f * m,
+                .008f * m,
+                .008f * m,
+                tar);
+        }
+        dl.pop ();
+      }
+      dl.material (0, .8f, 0);
+    }
+
+    void harvest (List& dl) {
+      for (int j : { -1, 1 })
+        for (int i = -1; i <= 1; ++i) {
+          dl.push ();
+          dl.translate (displacement (i * .158f * m, .16f * m, j * .075f * m));
+          dl.rotate ((i * 1.41f + j * .97f) * u::rad, world_up);
+          oval (dl,
+                {},
+                {},
+                {},
+                .073f * m,
+                .08f * m,
+                .071f * m,
+                i == -1 ? rust
+                : i     ? moss
+                        : leaf);
+          for (int k = 0; k < 4; ++k) {
+            dl.rotate (1.57f * u::rad, world_up);
+            dl.push ();
+            dl.rotate ((k * .14f + .18f) * u::rad, axis_z);
+            oval (dl,
+                  .048f * m,
+                  .079f * m,
+                  {},
+                  .02f * m,
+                  (k % 2 ? .054f : .083f) * m,
+                  .044f * m,
+                  k % 2 ? leaf : moss);
+            dl.pop ();
+          }
+          dl.pop ();
+        }
+    }
+  }
+
+  void crate (render::DrawList& dl, Goods g, bool filled) {
+    using namespace grocer;
+    const auto stripe = g == Goods::herring ? blue : bottle;
+    const auto x = crate_width / 2, z = crate_depth / 2;
+    block (dl, {}, .012f * m, {}, crate_width, .024f * m, crate_depth, fir);
+    for (int i : { -1, 1 }) {
+      for (int j : { -1, 1 })
+        block (dl,
+               i * (x - .033f * m),
+               crate_height / 2,
+               j * (z - .033f * m),
+               .032f * m,
+               crate_height,
+               .032f * m,
+               birch);
+      for (int k = 0; k < 3; ++k) {
+        const auto y = (.058f + .076f * k) * m;
+        const auto col = k == 1 ? stripe : birch;
+        block (dl,
+               {},
+               y,
+               i * (z - .009f * m),
+               crate_width,
+               .065f * m,
+               .018f * m,
+               col);
+        const auto end = i * (x - .008f * m);
+        if (k == 2) {
+          // A slot under the lip for a gloved hand.
+          for (int j : { -1, 1 })
+            block (
+              dl, end, y, j * .116f * m, .016f * m, .065f * m, .102f * m, col);
+          block (
+            dl, end, y + .02f * m, {}, .016f * m, .025f * m, .134f * m, col);
+        } else
+          block (
+            dl, end, y, {}, .016f * m, .065f * m, crate_depth - .034f * m, col);
+      }
+      block (dl, {}, .135f * m, i * z, .117f * m, .043f * m, .004f * m, linen);
+    }
+    if (!filled)
+      return;
+    if (g == Goods::herring)
+      fish (dl);
+    else
+      harvest (dl);
+  }
+
+  namespace grocer {
+    // All four feet of the table have already been cut to the ground
+    // by the carpenter. Two empty hands' widths flank the scale.
+    void scale (List& dl, const carpentry::WorkBay& b) {
+      const auto x = b.bench.x + b.side () * .06f * m;
+      dl.push ();
+      dl.translate (displacement (x, b.bench.top, b.bench_z + .81f * m));
+      dl.rotate (-b.side () * 1.5707963f * u::rad, world_up);
+      block (dl, {}, .026f * m, {}, .386f * m, .052f * m, .298f * m, bottle);
+      block (dl, {}, .16f * m, {}, .202f * m, .239f * m, .153f * m, bottle);
+      dl.material (.4f, .48f, 0);
+      emit_cyl_z (dl,
+                  {},
+                  .203f * m,
+                  .028f * m,
+                  .178f * m,
+                  .154f * m,
+                  .164f * m,
+                  28,
+                  bottle,
+                  brass);
+      emit_cyl_z (dl,
+                  {},
+                  .203f * m,
+                  .176f * m,
+                  .185f * m,
+                  .146f * m,
+                  .146f * m,
+                  28,
+                  brass,
+                  linen);
+      dl.push ();
+      dl.translate (displacement ({}, .203f * m, .186f * m));
+      for (int i = 0; i < 32; ++i) {
+        block (dl,
+               {},
+               .125f * m,
+               {},
+               .005f * m,
+               (i % 4 ? .013f : .025f) * m,
+               .002f * m,
+               tar);
+        dl.rotate (tau / 32, axis_z);
+      }
+      dl.rotate (.23f * u::rad, axis_z);
+      block (
+        dl, {}, .045f * m, .002f * m, .009f * m, .152f * m, .003f * m, rust);
+      emit_cyl_z (
+        dl, {}, {}, {}, .012f * m, .018f * m, .018f * m, 12, brass, brass);
+      dl.pop ();
+      emit_cyl_y (
+        dl, {}, {}, .255f * m, .439f * m, .036f * m, .026f * m, 12, brass);
+      emit_cyl_y (
+        dl, {}, {}, .41f * m, .491f * m, .097f * m, .224f * m, 18, brass);
+      dl.material (0, .8f, 0);
+      dl.pop ();
+    }
+
+    // Striped weather skirt, one drop for each bay. The open side
+    // always faces the guest seat. Keep the lamp over the worktop.
+    void awning (List& dl, const carpentry::WorkBay& b, DisplayColor colour) {
+      const int s = -b.side ();
+      const auto x = s * (b.span / 2 + .24f * m);
+      const auto y = b.tie - .045f * m;
+      const auto w = b.module / 10;
+      for (std::size_t k = 1; k < b.bents.size (); ++k)
+        for (int j = 0; j < 10; ++j) {
+          const auto z = b.bents[k].station + w * (j + .5f);
+          const auto c = j % 2 ? linen : colour;
+          dl.push ();
+          dl.translate (displacement (x, y, z));
+          dl.rotate (-s * .296f * u::rad, axis_z);
+          block (dl, s * .53f * m, {}, {}, 1.06f * m, .028f * m, w, c);
+          dl.pop ();
+          block (
+            dl, x + s * 1.012f * m, y - .42f * m, z, .016f * m, .24f * m, w, c);
+          block (dl,
+                 x + s * 1.012f * m,
+                 y - .556f * m,
+                 z,
+                 .016f * m,
+                 .034f * m,
+                 w * .83f,
+                 c);
+        }
+      for (const auto& post : b.bents) {
+        const auto dz = post.station;
+        dl.color (fir);
+        dl.begin (render::Prim::Triangles);
+        render::tube (dl,
+                      displacement (s * 2.52f * m, y - .74f * m, dz),
+                      displacement (x + s * 1.01f * m, y - .349f * m, dz),
+                      .034f * m,
+                      8);
+        dl.end ();
+      }
+    }
+
+    std::string destination (const Hall& h, const MarketDay& day) {
+      const auto& run = day.traffic.runs[h.stop.run];
+      const auto km = int (std::lround (meters_value (h.by_road) / 100.f));
+      std::string line = run.from == h.stop.node ? "Till " : "Från ";
+      return line + h.other_end + "   ·   " + std::to_string (km / 10) + "," +
+             std::to_string (km % 10) + " km";
+    }
+
+    void sign (List& dl,
+               const Hall& h,
+               const MarketDay& day,
+               const render::Font* font,
+               render::TextList& list) {
+      const auto run = destination (h, day);
+      const auto& b = h.bay;
+      const auto y = b.tie + .041f * m;
+      for (int face : { -1, 1 }) {
+        const auto z = (face > 0 ? b.front : b.back ()) + face * .128f * m;
+        const auto paint = [&] (std::string_view text,
+                                meters_t rise,
+                                meters_t letter,
+                                proportion_t ink) {
+          if (!font)
+            return;
+          render::TextStyle style;
+          style.size = meters_value (letter) * 1000.f;
+          const auto brightness = ink.numerical_value_in (one);
+          style.tracking = .047f;
+          style.red = brightness;
+          style.green = brightness * .965f;
+          style.blue = brightness * .865f;
+          const auto wide = font->measure (text, style);
+          if (wide > 2400.f)
+            style.size *= 2400.f / wide;
+          const auto offset = along (h.frame.forward, z + face * .045f * m) +
+                              along (world_up, rise);
+          const auto first = list.quads ().size ();
+          font->draw (list,
+                      0,
+                      .5f * font->cap_height (style.size),
+                      text,
+                      style,
+                      render::TextAlign::Center);
+          list.place_at (position_value (h.frame.at),
+                         displacement_value (offset),
+                         direction_value (h.frame.across ()) * (face * .001f),
+                         direction_value (world_up) * .001f,
+                         first);
+        };
+        block (dl, {}, y, z, 2.77f * m, .504f * m, .077f * m, bottle);
+        const auto trim = z + face * .039f * m;
+        for (int s : { -1, 1 }) {
+          block (dl,
+                 {},
+                 y + s * .222f * m,
+                 trim,
+                 2.718f * m,
+                 .011f * m,
+                 .009f * m,
+                 linen);
+          block (dl,
+                 s * 1.352f * m,
+                 y,
+                 trim,
+                 .011f * m,
+                 .454f * m,
+                 .009f * m,
+                 linen);
+          block (dl,
+                 s * 1.07f * m,
+                 y - .277f * m,
+                 z,
+                 .048f * m,
+                 .156f * m,
+                 .049f * m,
+                 tar);
+        }
+        paint (h.name, y, .387f * m, 1.f * proportion[one]);
+        block (dl,
+               {},
+               y - .444f * m,
+               z,
+               2.588f * m,
+               .273f * m,
+               .077f * m,
+               { .996f, .715f, .296f });
+        paint (run, y - .444f * m, .22f * m, .159f * proportion[one]);
+      }
+    }
+
+    void returns (List& dl, const Hall& h) {
+      const auto& b = h.bay;
+      const auto s = b.side ();
+      const auto base =
+        std::max (b.bents[1].ground[s > 0], b.bents[2].ground[s > 0]);
+      const auto z = b.bench_z - b.module;
+      const auto x = b.bench.x;
+      for (int i : { -1, 1 })
+        for (int j : { -1, 1 })
+          block (dl,
+                 x + i * .24f * m,
+                 base - .12f * m,
+                 z + j * .86f * m,
+                 .093f * m,
+                 .79f * m,
+                 .088f * m,
+                 tar);
+      for (int k = -2; k <= 2; ++k)
+        block (dl,
+               x + k * .135f * m,
+               base + .30f * m,
+               z,
+               .129f * m,
+               .059f * m,
+               1.94f * m,
+               fir);
+      const int count = std::min (10, int (h.stop.transfers.size ()));
+      for (int i = 0; i < count; ++i) {
+        const auto kind = i < h.stop.greens ? Goods::greens : Goods::herring;
+        dl.push ();
+        dl.translate (displacement (x,
+                                    base + .33f * m + i / 4 * crate_height,
+                                    z + (i % 4 - 1.5f) * .456f * m));
+        dl.rotate ((i % 3 - 1) * .046f * u::rad, world_up);
+        crate (dl, kind, false);
+        dl.pop ();
+      }
+    }
+  }
+
+  void furnish (render::DrawList& dl,
+                const Hall& h,
+                const MarketDay& day,
+                const render::Font* font,
+                render::TextList& list) {
+    using namespace grocer;
+    const auto& b = h.bay;
+    grocer::scale (dl, b);
+    sign (dl, h, day, font, list);
+    returns (dl, h);
+    awning (dl, b, h.stop.mixed () ? rust : h.stop.fish ? blue : bottle);
+    // Two places on the table, beside the scales.
+    for (int i = 0; i < 2; ++i) {
+      dl.push ();
+      dl.translate (displacement (b.bench.x - b.side () * .09f * m,
+                                  b.bench.top,
+                                  b.bench_z - i * .69f * m));
+      dl.rotate (-b.side () * 1.5707963f * u::rad, world_up);
+      crate (dl,
+             (h.stop.greens && (!i || !h.stop.fish)) ? Goods::greens
+                                                     : Goods::herring,
+             true);
+      dl.pop ();
+    }
+  }
+}

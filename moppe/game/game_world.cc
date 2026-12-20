@@ -5,6 +5,7 @@
 #include <moppe/game/boatyard.hh>
 #include <moppe/game/cairn.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/market.hh>
 #include <moppe/game/place_names.hh>
 #include <moppe/game/river_stones.hh>
 #include <moppe/game/world_rasters.hh>
@@ -34,6 +35,12 @@ namespace moppe {
       GroundCover ground;
       if (const auto& yard = m_places.layout.boatyard)
         ground.under_cover = yard->covered (at, m_places.layout.period);
+      if (const auto& day = m_places.layout.market)
+        for (const auto& h : day->halls)
+          if (h.covered (at, m_places.layout.period)) {
+            ground.under_cover = true;
+            break;
+          }
       ground.snow = world_ground ().snow_cover (plan (at));
       ground.leaves = m_forest.litter_at (plan (at));
       const proportion_t loose = std::max (tread, bare);

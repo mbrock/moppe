@@ -1,6 +1,7 @@
 #pragma once
 
 #include <moppe/game/harbor.hh>
+#include <moppe/game/market_hall.hh>
 #include <moppe/game/market_routes.hh>
 
 #include <optional>
@@ -10,6 +11,8 @@
 
 namespace moppe::game {
   struct ConvivialPlacesPlan;
+  struct WorldLayout;
+  struct WorldGround;
 
   // A reading of one finished world, shared by its paths, signs,
   // market buildings and travellers. No part of it is baked into land.
@@ -18,6 +21,8 @@ namespace moppe::game {
     std::vector<std::string> names;
     std::vector<std::optional<position_t>> doors;
     market::Day traffic;
+    std::vector<market::Hall> halls;
+    bool fitted = false;
 
     void dispatch (const PlacesPlan&,
                    const ConvivialPlacesPlan&,
@@ -27,6 +32,9 @@ namespace moppe::game {
 
     const Harbor* harbor (std::string_view name = {}) const;
   };
+
+  // Once all pads are known but before signs and trees go in.
+  void fit_markets (WorldLayout&, const WorldGround&);
 
   void sound_harbors (PlacesPlan& places,
                       const terrain::RouteGraph& graph,

@@ -279,6 +279,8 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/harbor.cc
   moppe/game/market.cc
   moppe/game/market_routes.cc
+  moppe/game/market_hall.cc
+  moppe/game/market_render.cc
 )
 
 set(MOPPE_APPLICATION_SOURCES

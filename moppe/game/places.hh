@@ -25,6 +25,7 @@
 #include <moppe/render/forest_kinds.hh>
 #include <moppe/render/ground_contact.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/render/text.hh>
 #include <moppe/shared/building_materials.hh>
 #include <moppe/shared/game_clock.hh>
 #include <moppe/shared/place_ground.hh>
@@ -379,6 +380,8 @@ namespace moppe::game {
     render::MeshPtr m_rowboat;
     std::vector<Summit> m_summits;
     BuildingMaterials m_materials;
+    std::unique_ptr<render::Font> m_sign_paint;
+    render::WorldTextPtr m_market_boards;
     std::vector<Piece> m_pieces;
     std::unique_ptr<StructureShading> m_shading;
     std::vector<LitHouse> m_lit_houses;

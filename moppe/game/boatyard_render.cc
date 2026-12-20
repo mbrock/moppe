@@ -182,7 +182,7 @@ namespace moppe::game {
         }
       }
 
-      void canopy (const render::Texture* tile) const {
+      void canopy (const render::Texture* tile, bool market) const {
         const auto z0 = bay.back () - WorkBay::overhang;
         const auto z1 = bay.front + WorkBay::apron;
         const auto z = (z0 + z1) / 2;
@@ -223,16 +223,18 @@ namespace moppe::game {
           }
         }
         dl.material (.5f, .66f, .18f);
-        mesh_primitives::emit_gable_roof (dl,
-                                          drip,
-                                          z0,
-                                          z1,
-                                          eave,
-                                          peak,
-                                          .056f * m,
-                                          { .235f, .31f, .29f },
-                                          { .42f, .294f, .195f },
-                                          tile);
+        mesh_primitives::emit_gable_roof (
+          dl,
+          drip,
+          z0,
+          z1,
+          eave,
+          peak,
+          .056f * m,
+          market ? DisplayColor { .53f, .175f, .116f }
+                 : DisplayColor { .235f, .31f, .29f },
+          { .42f, .294f, .195f },
+          tile);
         dl.material (0, .8f, 0);
       }
 
@@ -632,7 +634,7 @@ namespace moppe::game {
         });
       }
 
-      void table () const {
+      void table (bool vice) const {
         const auto& b = bay.bench;
         const auto z = WorkBay::bench_z;
         const auto x = b.x;
@@ -675,6 +677,8 @@ namespace moppe::game {
                   j % 2 ? birch : spruce);
         solid (
           x, y - .44f * m, z, 2 * b.half_width, .88f * m, 2 * b.half_length);
+        if (!vice)
+          return;
         // The red screw and tommy bar of a wooden face vice.
         const auto hook = x - side * (b.half_width + .04f * m);
         const auto jaw = z - .68f * m;
@@ -732,13 +736,41 @@ namespace moppe::game {
     dl.translate (at);
     for (const auto& b : frame.bay.bents)
       frame.bent (b);
-    frame.canopy (roof);
+    frame.canopy (roof, false);
     frame.shelter ();
-    frame.table ();
+    frame.table (true);
     frame.tools ();
     frame.lamp ();
     frame.guest_seat ();
     frame.stock ();
     dl.pop ();
+  }
+
+  void draw_market_bay (render::DrawList& dl,
+                        const SiteFrame& site,
+                        const carpentry::WorkBay& bay,
+                        BryggaMaterials materials,
+                        const render::Texture* roof,
+                        std::vector<render::GroundContact>& contacts,
+                        std::vector<mov::SolidBox>& boxes,
+                        std::vector<position_t>& lights) {
+    const boatbuilder::Frame frame { dl,       bay,   materials, site,
+                                     contacts, boxes, lights };
+    for (const auto& b : bay.bents)
+      frame.bent (b);
+    frame.canopy (roof, true);
+    frame.shelter ();
+    frame.table (false);
+    const bool right = bay.side () > 0;
+    const auto base =
+      std::max (bay.bents[1].ground[right], bay.bents[2].ground[right]);
+    frame.solid (bay.bench.x,
+                 base + .47f * u::m,
+                 bay.bench_z - bay.module,
+                 .67f * u::m,
+                 1.18f * u::m,
+                 1.94f * u::m);
+    frame.lamp ();
+    frame.guest_seat ();
   }
 }

@@ -600,6 +600,32 @@ namespace moppe::game {
       stand = { car.point (door + displacement (
                                     -.16f * u::m, meters_t {}, -.40f * u::m)),
                 car.point (displacement (caddy_model::seat_passenger)) };
+    } else if (script == "market" || script == "market:guest") {
+      const auto* name = environment ("MOPPE_MARKET");
+      const auto& day = s.places.layout.market;
+      const market::Hall* chosen = nullptr;
+      if (day)
+        for (const auto& h : day->halls)
+          if ((!name || h.name == name) &&
+              (script != "market:guest" || h.bay.guest)) {
+            chosen = &h;
+            break;
+          }
+      if (!chosen) {
+        std::cerr << "moppe: no room at that market\n";
+        return;
+      }
+      const auto& f = chosen->frame;
+      if (script == "market:guest") {
+        const auto seat = f.world (*chosen->bay.guest);
+        stand = { moved (seat, f.across (), chosen->bay.side () * .86f * u::m),
+                  chosen->table () };
+      } else {
+        stand = { moved (f.at, f.forward, 4.2f * u::m),
+                  f.world (displacement (
+                    {}, chosen->bay.tie - .7f * u::m, chosen->bay.bench_z)) };
+      }
+      std::cerr << "moppe: at market in " << chosen->name << '\n';
     } else if (script == "harbor" || script == "harbor:road") {
       const auto* port = visit_harbor (s.places.layout);
       if (!port) {
@@ -1178,7 +1204,9 @@ namespace moppe::game {
                   << meters_value (gap) << " m from the bank\n";
       return input;
     }
-    if (script == "shore:guest") {
+    if (script == "market")
+      return input;
+    if (script == "shore:guest" || script == "market:guest") {
       const auto tap = [&] (seconds_t at) {
         return t < at && t + interval >= at;
       };

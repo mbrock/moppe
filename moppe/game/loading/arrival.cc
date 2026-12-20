@@ -225,17 +225,6 @@ namespace moppe {
           trail.post, m_sign_names.size (), "Båtvarv", trail.points);
         m_sign_names.emplace_back ("Båtvarv");
       }
-      if (const auto& day = m_places.layout.market)
-        for (const auto& port : day->ports) {
-          const auto& trail = port.walk;
-          for (const auto& strip :
-               port.treads (m_generated_world->road_surface ()))
-            m_generated_world->add_footpath (strip);
-          const auto sign = port.name + "  ·  Hamn";
-          m_signs.add_path (
-            trail.post, m_sign_names.size (), sign, trail.points);
-          m_sign_names.push_back (sign);
-        }
       if (m_places.sauna) {
         const auto& trail = m_places.sauna_trail;
         m_generated_world->add_footpath (trail.points);
@@ -281,6 +270,18 @@ namespace moppe {
           m_fine_terrain->set_earthworks (m_places.earthworks);
         mov::attach_earthworks (surface (), &m_places.earthworks);
       }
+      fit_markets (m_places, world_ground ());
+      if (const auto& day = m_places.layout.market)
+        for (const auto& port : day->ports) {
+          const auto& trail = port.walk;
+          for (const auto& strip :
+               port.treads (m_generated_world->road_surface ()))
+            m_generated_world->add_footpath (strip);
+          const auto sign = port.name + "  ·  Hamn";
+          m_signs.add_path (
+            trail.post, m_sign_names.size (), sign, trail.points);
+          m_sign_names.push_back (sign);
+        }
       mov::attach_floors (
         surface (),
         [this] (

@@ -6,6 +6,7 @@
 #include <moppe/game/brygga_render.hh>
 #include <moppe/game/cairn.hh>
 #include <moppe/game/camp.hh>
+#include <moppe/game/market_render.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/place_kind.hh>
 #include <moppe/game/structure_shading.hh>
@@ -2378,14 +2379,47 @@ namespace moppe::game {
              spatial_extent_in_metres (Vec3 (0.18f, 0.6f, 0.18f)));
       });
     }
-    if (!plan.farms.empty ())
-      m_materials.load (renderer, plan.boatyard && plan.boatyard->workshop);
-    const bool works = std::ranges::any_of (
-      plan.stages, [] (const Jetty& pier) { return bool (pier.fitted); });
+    const bool markets = plan.market && !plan.market->halls.empty ();
+    if (!plan.farms.empty () || markets)
+      m_materials.load (renderer,
+                        markets || (plan.boatyard && plan.boatyard->workshop));
+    const bool works =
+      markets || std::ranges::any_of (plan.stages, [] (const Jetty& pier) {
+        return bool (pier.fitted);
+      });
     if (works)
       m_timber = load_tiled_tga (renderer, "textures/weathered-timber.tga");
     if (works || !plan.sanctuaries.empty ())
       m_fieldstone = load_tiled_tga (renderer, "textures/fieldstone.tga");
+    m_market_boards.reset ();
+    if (markets) {
+      if (!m_sign_paint)
+        m_sign_paint =
+          render::Font::load (renderer, "fonts/Geomini-SemiBold.ttf");
+      render::TextList lettering;
+      for (const auto& h : plan.market->halls) {
+        render::DrawList dl;
+        draw_market_bay (dl,
+                         h.frame,
+                         h.bay,
+                         { m_timber.get (), m_fieldstone.get () },
+                         m_materials.folded_sheet.get (),
+                         m_contacts,
+                         m_floors,
+                         m_harbor_lanterns);
+        market::furnish (dl, h, *plan.market, m_sign_paint.get (), lettering);
+        m_pieces.push_back (
+          { .mesh = renderer.create_mesh (dl),
+            .origin = h.frame.at,
+            .reach = 610.f * u::m,
+            .frame = Mat4::basis (direction_value (h.frame.across ()),
+                                  direction_value (up),
+                                  direction_value (h.frame.forward),
+                                  position_value (h.frame.at)) });
+      }
+      if (!lettering.empty ())
+        m_market_boards = renderer.create_world_text (lettering);
+    }
     for (const Jetty& stage : plan.stages) {
       if (stage.fitted) {
         render::DrawList dl;
@@ -2628,6 +2662,9 @@ namespace moppe::game {
       }
       renderer.draw_mesh (mesh, model, id);
     }
+    // The paint is blended over the completed opaque gables.
+    if (m_market_boards)
+      renderer.draw_world_text (*m_market_boards);
     if (m_rowboat && !m_boats.empty ()) {
       constexpr meters_t boat_reach = 550.0f * u::m;
       const square_meters_t boat_reach2 = boat_reach * boat_reach;
