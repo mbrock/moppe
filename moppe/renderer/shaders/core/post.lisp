@@ -1371,16 +1371,24 @@
                        (vec3 1.0 1.0 1.0)))
          (base (mix (srgb final) final (swizzle grade :y)))
          (room (- (representation (swizzle cut-planes :z)) 1.0))
-         ;; Recover highlight detail from before AgX flattens it. Scale the
-         ;; graded linear colour together so the shoulder preserves hue.
-         (mapped (only-where (> room 0.0) base
-                   (let* ((peak (max (swizzle glowing :x)
-                                     (max (swizzle glowing :y)
-                                          (swizzle glowing :z))))
-                          (excess (max 0.0 (- peak 1.0)))
+         (peak (max (swizzle glowing :x)
+                    (max (swizzle glowing :y) (swizzle glowing :z))))
+         ;; Add light from the clean print, leaving grain in the base alone.
+         ;; Recover some pre-AgX colour at the same peak so hot sparks stay
+         ;; warm without boosting white snow or exceeding the display limit.
+         (mapped (only-where (and (> room 0.0) (> peak 1.0)) base
+                   (let* ((excess (- peak 1.0))
                           (half-peak (* 2.0 room))
-                          (lift (/ (* room excess) (+ half-peak excess))))
-                     (* base (+ 1.0 (* lift (- 1.0 outside))))))))
+                          (lift (/ (* room excess) (+ half-peak excess)))
+                          (clean (srgb (clamp (* printed vignette)
+                                              (vec3 0.0 0.0 0.0)
+                                              (vec3 1.0 1.0 1.0))))
+                          (white (max (swizzle clean :x)
+                                      (max (swizzle clean :y) (swizzle clean :z))))
+                          (tint (* (max glowing (vec3 0.0 0.0 0.0)) (/ white peak)))
+                          (chroma-recovery 0.40))
+                     (+ base (* (mix clean tint chroma-recovery)
+                                (* lift (- 1.0 outside))))))))
     (set-output color (vec4 mapped 1.0))))
 
 (define-shader-program present
