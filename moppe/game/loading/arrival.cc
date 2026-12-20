@@ -206,6 +206,13 @@ namespace moppe {
       co_await m_arrival->announce ("Setting the foundations",
                                     "Grading paths and building sites");
       lay_boardwalks ();
+      if (m_places.shore) {
+        const auto& trail = m_places.shore->trail;
+        m_generated_world->add_footpath (trail.points);
+        m_signs.add_path (
+          trail.post, m_sign_names.size (), "Viken", trail.points);
+        m_sign_names.emplace_back ("Viken");
+      }
       if (m_places.sauna) {
         const auto& trail = m_places.sauna_trail;
         m_generated_world->add_footpath (trail.points);

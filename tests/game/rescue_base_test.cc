@@ -23,6 +23,35 @@
 using namespace moppe;
 using namespace moppe::game;
 
+MOPPE_TEST (bank_shelf_leaves_dry_hills_and_the_lake_level_alone) {
+  const terrain::TerrainDomain domain (
+    64, 64, spatial_extent_in_metres (Vec3 (64, 100, 64)));
+  map::SurfaceGeometry surface (domain);
+  map::SurfaceReadings readings (domain);
+  auto& ground = spatial::get<terrain::surface_elevation> (surface);
+  const auto lake = terrain::surface_elevation_point (80.f * u::m);
+  const auto bed = lake - 1.f * u::m;
+  const auto bank = lake + .36f * u::m;
+  std::ranges::fill (ground, bed);
+  std::vector<terrain::SurfaceElevation> sheet (ground.size (), lake);
+  ground[2] = sheet[2] = lake + 4.f * u::m;
+  terrain::SiteEarthworks pads (plan_extent (64.f * u::m, 64.f * u::m));
+  pads.add ({ .center = plan_position (0.f * u::m, 0.f * u::m),
+              .half_x = 5.f * u::m,
+              .elevation = bank,
+              .min_batter = 8.f * u::m,
+              .max_batter = 8.f * u::m,
+              .raise_bank = true });
+  pads.apply_to_surface (surface, &readings, sheet);
+  MOPPE_CHECK (ground[0] == bank && ground[63] == bank);
+  MOPPE_CHECK (sheet[0] == lake && sheet[63] == lake);
+  MOPPE_CHECK (ground[2] == lake + 4.f * u::m);
+  MOPPE_CHECK (ground[9] == bed + (bank - bed) * .5f);
+  MOPPE_CHECK (ground[13] == bed);
+  const auto& tread = spatial::get<map::trail_influence> (readings);
+  MOPPE_CHECK (tread[0] == 0.f * map::trail_influence[one]);
+}
+
 MOPPE_TEST (garage_cut_does_not_leave_a_water_sheet_above_the_slab) {
   const terrain::TerrainDomain domain (
     32, 32, spatial_extent_in_metres (Vec3 (32, 100, 32)));

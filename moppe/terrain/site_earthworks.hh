@@ -40,6 +40,9 @@ namespace moppe::terrain {
     // When > 0, extends the graded terrace smoothly out along +forward.
     meters_t apron_forward {};
     meters_t apron_half_x {};
+    // A natural bank can rise to a shelf without cutting the hill
+    // behind it or marking the whole shelf as a compacted tread.
+    bool raise_bank = false;
   };
 
   struct EarthworkSample {

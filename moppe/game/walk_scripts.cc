@@ -13,6 +13,7 @@
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -41,6 +42,39 @@ namespace moppe::game {
     using spatial::left_of;
 
     using spatial::moved;
+
+    // Aim a few metres beyond the walker's perpendicular foot on the
+    // trail. An open-loop list of turn times drifts on the first slope.
+    plan_position_t along_trail (const SiteTrail& trail,
+                                 plan_position_t at,
+                                 plan_extent_t period) {
+      const auto& path = trail.points;
+      auto foot = path.front ();
+      auto nearest = trail.distance;
+      std::size_t next = 1;
+      for (std::size_t i = 1; i < path.size (); ++i) {
+        const auto step = path[i] - path[i - 1];
+        const auto delta = terrain::torus_offset (path[i - 1], at, period);
+        const auto t = std::clamp (
+          scalar_value (dot (step, delta) / dot (step, step)), 0.f, 1.f);
+        const auto gap = length (delta - step * t);
+        if (gap < nearest) {
+          nearest = gap;
+          foot = path[i - 1] + step * t;
+          next = i;
+        }
+      }
+      auto ahead = 3.2f * u::m;
+      for (; next < path.size (); ++next) {
+        const auto step = path[next] - foot;
+        const auto span = length (step);
+        if (span > ahead)
+          return foot + step * scalar_value (ahead / span);
+        ahead -= span;
+        foot = path[next];
+      }
+      return foot;
+    }
 
     direction_t flat_direction (const position_t& from,
                                 const position_t& to,
@@ -246,6 +280,39 @@ namespace moppe::game {
       stand = { car.point (door + displacement (
                                     -.16f * u::m, meters_t {}, -.40f * u::m)),
                 car.point (displacement (caddy_model::seat_passenger)) };
+    } else if (script == "shore:trail" && s.places.shore) {
+      const auto& path = s.places.shore->trail.points;
+      stand = { s.ground.on_ground (path.front ()),
+                s.ground.on_ground (path[1]) };
+    } else if (script == "shore:seat" && s.places.shore) {
+      const auto& seat = s.places.convivial.props[s.places.shore->seat];
+      stand = { moved (seat.at, seat.forward, .85f * u::m),
+                moved (seat.at, seat.forward, 10.f * u::m) };
+    } else if (script == "shore" && s.places.shore) {
+      // Start on the last approach, facing the seat across the bend.
+      const auto& path = s.places.shore->trail.points;
+      const auto seat = s.places.convivial.props[s.places.shore->seat].at;
+      const auto period = s.ground.period ();
+      const auto distance = [&] (plan_position_t p) {
+        return length (terrain::torus_offset (plan (seat), p, period));
+      };
+      auto i =
+        std::min_element (path.begin (), path.end (), [&] (auto a, auto b) {
+          return distance (a) < distance (b);
+        });
+      auto p = *i;
+      auto back = 17.f * u::m;
+      while (i != path.begin () && back > meters_t {}) {
+        const auto step = *--i - p;
+        const auto span = length (step);
+        if (span > back)
+          p += step * scalar_value (back / span);
+        else
+          p = *i;
+        back -= span;
+      }
+      const auto at = s.ground.on_ground (p);
+      stand = { at, terrain::nearest_image (seat, at, period) };
     } else if (script == "bench" || script == "shelter" || script == "steam") {
       // Start turned across the opening, close enough to use the seat.
       // The tripod looks over the fire toward the sleeping platform.
@@ -670,6 +737,37 @@ namespace moppe::game {
     if (script == "passenger") {
       input.toggle_mount = t < 1.1f * u::s && t + interval >= 1.1f * u::s &&
                            s.session.mount_within_reach () == Machine::caddy;
+      return input;
+    }
+    if (script == "shore" || script == "shore:trail" ||
+        script == "shore:seat") {
+      if (!s.places.shore || s.session.logic ().m_camp.resting)
+        return input;
+      const auto& seat = s.places.convivial.props[s.places.shore->seat];
+      const auto& walker = s.session.walker ();
+      auto aim = terrain::nearest_image (
+        moved (seat.at, along (seat.forward, 0.75f * u::m)),
+        walker.position (),
+        s.ground.period ());
+      const auto distance = length (plan (aim) - plan (walker.position ()));
+      const bool follow = script == "shore:trail" && distance > 6.f * u::m;
+      if (follow) {
+        const auto p = along_trail (
+          s.places.shore->trail, plan (walker.position ()), s.ground.period ());
+        aim = terrain::nearest_image (
+          at_height (p, meters_t {}), walker.position (), s.ground.period ());
+      }
+      if (script == "shore:trail" &&
+          std::fmod (seconds_value (t), 20.f) < seconds_value (interval))
+        std::cerr << "moppe: shore walk " << seconds_value (t) << " s, "
+                  << meters_value (distance) << " m from the bench\n";
+      const auto reading = steer_toward (
+        walker, aim, 1.8f * u::rad / u::s, interval, input.look_yaw);
+      if (!follow && reading.distance <= 1.35f * u::m)
+        input.use = bench_at_hand (s.session, s.around).has_value ();
+      else if (reading.ahead > 0.8f && t > 0.4f * u::s)
+        input.drive = ahead;
+      input.run = follow && distance > 20.f * u::m;
       return input;
     }
     if (script == "bench" || script == "shelter" || script == "steam") {

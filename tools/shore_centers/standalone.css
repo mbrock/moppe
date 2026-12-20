@@ -1,0 +1,31 @@
+:root {
+  color-scheme: light dark;
+  --background: Canvas;
+  --foreground: CanvasText;
+  --green: light-dark(#27744d, #8dd5a3);
+  --blue: light-dark(#196197, #79beff);
+  --orange: light-dark(#c64f11, #ffad65);
+  font: 16px/1.45 system-ui, sans-serif;
+}
+body { max-width: 760px; margin: 2rem auto; padding: 0 1rem; }
+h3 { margin: 0; font-size: 1.2rem; }
+.viz-row, .viz-controls {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .75rem;
+  margin: .85rem 0;
+}
+.form-label { flex: 1 1 15rem; }
+input, select, button { font: inherit; accent-color: var(--blue); }
+input, select { display: block; width: 100%; min-height: 2rem; }
+button, select { padding: .3rem .6rem; }
+button[aria-pressed="true"] { background: Highlight; color: HighlightText; }
+table { width: 100%; border-collapse: collapse; text-align: left; }
+td, th { padding: .45rem .1rem; border-bottom: 1px solid GrayText; }
+.tabular-nums { font-variant-numeric: tabular-nums; }
+.text-small { font-size: .85rem; }
+@media (max-width: 470px) {
+  body { margin: .75rem auto; padding: 0 .4rem; font-size: 14px; }
+  td, th { font-size: .78rem; }
+}
+@media (pointer: coarse) {
+  button, select, input { min-height: 44px; }
+}

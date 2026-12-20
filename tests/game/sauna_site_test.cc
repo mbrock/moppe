@@ -27,7 +27,7 @@ namespace {
     position_t camp = position (Vec3 (256, 56.4f, 220));
     PlacesPlan places { .period = land.period };
     terrain::SiteEarthworks works { land.period };
-    SaunaTrail trail;
+    SiteTrail trail;
 
     std::optional<SaunaSite> build () {
       return plan_sauna (land, places, works, camp, trail);

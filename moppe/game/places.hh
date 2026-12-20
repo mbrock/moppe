@@ -70,6 +70,8 @@ namespace moppe::game {
     meters_t half_width = 0.9f * u::m;
     // How far gone it is, 0 sound to 1 its planks mostly fallen in.
     proportion_t decay = 0.0f * proportion[one];
+
+    plan_position_t rowboat_position () const;
   };
 
   struct Landing {

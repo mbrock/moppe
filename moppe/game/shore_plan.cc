@@ -1,0 +1,286 @@
+#include <moppe/game/shore_plan.hh>
+
+#include <moppe/game/convivial_places.hh>
+#include <moppe/shared/place_ground.hh>
+#include <moppe/terrain/torus.hh>
+
+#include <algorithm>
+#include <cmath>
+#include <istream>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace moppe::game {
+  // The field only identifies a cell in the trail corridor. Project
+  // back onto the real survey line before cutting or posting the turn.
+  void join_shore_trail (SiteTrail& trail,
+                         const terrain::RouteGraph& graph,
+                         const PlaceGround& ground,
+                         meters_t reach) {
+    auto& path = trail.points;
+    if (path.size () < 2)
+      throw std::runtime_error ("missing shore approach");
+    const auto from = path.front ();
+    std::optional<plan_direction_t> tangent;
+    auto junction = from;
+    for (const auto& way : graph.ways) {
+      for (std::size_t i = 1; i < way.points.size (); ++i) {
+        const auto a = way.points[i - 1];
+        const auto line =
+          terrain::torus_offset (a, way.points[i], ground.period);
+        if (length (line) < .01f * u::m)
+          continue;
+        const auto d = terrain::torus_offset (a, from, ground.period);
+        const auto t = std::clamp (
+          scalar_value (dot (d, line) / dot (line, line)), 0.f, 1.f);
+        const auto offset = line * t - d;
+        if (length (offset) > reach)
+          continue;
+        junction = from + offset;
+        reach = length (offset);
+        tangent = direction_of (line);
+      }
+    }
+    if (!tangent)
+      throw std::runtime_error ("shore plan misses the route graph");
+    if (reach > .25f * u::m)
+      path.insert (path.begin (), junction);
+    else
+      path.front () = junction;
+    if (length (path[1] - path.front ()) < .01f * u::m)
+      throw std::runtime_error ("empty turn into shore plan");
+    trail.distance = meters_t {};
+    for (std::size_t i = 1; i < path.size (); ++i)
+      trail.distance += length (path[i] - path[i - 1]);
+    trail.place_post (ground, *tangent);
+    trail.post = terrain::wrap (trail.post, ground.period);
+  }
+
+  namespace {
+    std::optional<Jetty>
+    fit_shore_pier (const std::vector<plan_position_t>& path,
+                    const PlaceGround& ground,
+                    const terrain::SiteEarthworks& shelves,
+                    meters_t pitch) {
+      const auto shaped = [&] (plan_position_t p) {
+        return shelves.ground (p, ground.ground (p));
+      };
+      // Continue the path out to a berth. The bench can turn toward
+      // the cove independently of the direction of the pier.
+      const auto bank = terrain::wrap (path.back (), ground.period);
+      // Fine tiles grade the interpolated bed, while the coarse surface
+      // interpolates graded nodes. Fit the walk and berth on both.
+      const auto coarse = [&] (plan_position_t p) {
+        if (shelves.empty ())
+          return shaped (p);
+        auto u = scalar_value (x_of (p) / pitch);
+        auto v = scalar_value (z_of (p) / pitch);
+        const auto x = std::floor (u), z = std::floor (v);
+        const auto row = [&] (int j) {
+          const auto node = [&] (int i) {
+            return shaped (terrain::wrap (
+              plan_position ((x + i) * pitch, (z + j) * pitch), ground.period));
+          };
+          const auto a = node (0);
+          return a + (node (1) - a) * (u - x);
+        };
+        const auto a = row (0);
+        return a + (row (1) - a) * (v - z);
+      };
+      const auto upper = [&] (plan_position_t p) {
+        return std::max (shaped (p), coarse (p));
+      };
+      const auto bed = std::min (shaped (bank), coarse (bank));
+      auto highest = upper (bank);
+      const auto end = path.back () - path[path.size () - 2];
+      const auto out = direction_of (end);
+      const auto forward = direction_of (at_height (bank + end, meters_t {}) -
+                                         at_height (bank, meters_t {}));
+      // WaterColumn returns sea level on dry ground, even at a high
+      // mountain lake. Measure the deck from the wet end of the pier.
+      for (auto reach = 1.f * u::m; reach <= 28.f * u::m; reach += 1.f * u::m) {
+        const auto p = terrain::wrap (bank + along (out, reach), ground.period);
+        const auto floor = upper (p);
+        const auto water = ground.water (p);
+        highest = std::max (highest, floor);
+        if (reach < 6.f * u::m || water - floor < 0.36f * u::m)
+          continue;
+        const auto deck = water + 0.32f * u::m;
+        if (highest > deck || deck - bed > 0.25f * u::m)
+          break;
+        const Jetty pier {
+          .root = terrain::at_elevation (bank, deck),
+          .out = forward,
+          .length = reach,
+          .deck = deck,
+          .half_width = 0.78f * u::m,
+        };
+        const auto boat =
+          terrain::wrap (pier.rowboat_position (), ground.period);
+        if (ground.water (boat) - upper (boat) < .25f * u::m)
+          continue;
+        return pier;
+      }
+      return std::nullopt;
+    }
+  }
+
+  // Validate the entire survey before adding anything to the layout.
+  ShoreVisit read_shore_plan (std::istream& in,
+                              const PlaceGround& ground,
+                              std::uint32_t seed,
+                              int resolution,
+                              ConvivialPlacesPlan& places,
+                              const terrain::RouteGraph* routes) {
+    std::string version;
+    std::uint32_t expected;
+    int size;
+    const auto metres = [&] {
+      meters_t value {};
+      if (!(in >> value.numerical_value_ref_in (u::m)) ||
+          !std::isfinite (meters_value (value)))
+        throw std::runtime_error ("invalid shore plan measurement");
+      return value;
+    };
+    if (!(in >> version >> expected >> size) || resolution <= 0 ||
+        (version != "shore-v1" && version != "shore-v2") || seed != expected ||
+        size != resolution)
+      throw std::runtime_error ("shore plan does not match this world");
+    const meters_t extent = metres ();
+    if (extent <= meters_t {} || extent != x_of (ground.period) ||
+        extent != z_of (ground.period))
+      throw std::runtime_error ("shore plan has a different extent");
+    const auto pitch = extent / resolution;
+
+    const auto point = [&] {
+      const meters_t x = metres ();
+      const meters_t z = metres ();
+      if (x < meters_t {} || z < meters_t {} || x >= extent || z >= extent)
+        throw std::runtime_error ("invalid shore plan point");
+      return plan_position (x, z);
+    };
+    terrain::SiteEarthworks shelves (ground.period);
+    if (version == "shore-v2") {
+      // The unedited lake must agree with the survey at its wet
+      // witness. Only allow the shallow, fill-only circular operation.
+      const auto witness = point ();
+      const auto lake = terrain::surface_elevation_point (metres ());
+      int pads;
+      if (!(in >> pads) || pads < 1 || pads > 2 ||
+          ground.ground (witness) >= lake ||
+          abs (ground.water (witness) - lake) > .05f * u::m)
+        throw std::runtime_error ("shore shelf lake mismatch");
+      for (int i = 0; i < pads; ++i) {
+        const auto center = point ();
+        const auto radius = metres ();
+        if (radius <= meters_t {} || radius > 1000.f * u::m ||
+            radius * 2 >= extent)
+          throw std::runtime_error ("invalid shore shelf radius");
+        shelves.add ({ .center = center,
+                       .half_x = radius,
+                       .elevation = lake + .36f * u::m,
+                       .min_batter = 8.f * u::m,
+                       .max_batter = 8.f * u::m,
+                       .raise_bank = true });
+      }
+      // Check the actual map nodes, including across a world seam.
+      // A stale survey must not fill a deep channel or another lake.
+      for (const auto& pad : shelves.pads ()) {
+        const auto bound = pad.half_x + pad.max_batter;
+        const auto n = int (std::ceil (scalar_value (bound / pitch)));
+        const auto cx = int (scalar_value (x_of (pad.center) / pitch));
+        const auto cz = int (scalar_value (z_of (pad.center) / pitch));
+        for (int z = cz - n; z <= cz + n; ++z) {
+          for (int x = cx - n; x <= cx + n; ++x) {
+            const auto p = terrain::wrap (plan_position (x * pitch, z * pitch),
+                                          ground.period);
+            const auto h = ground.ground (p);
+            const auto lift = shelves.ground (p, h) - h;
+            if (lift <= terrain::ElevationChange {})
+              continue;
+            const auto sheet = ground.water (p);
+            if (lift > 2.51f * u::m ||
+                (sheet > h && abs (sheet - lake) > .05f * u::m))
+              throw std::runtime_error ("shore shelf exceeds its survey");
+          }
+        }
+      }
+    }
+    const auto shaped = [&] (plan_position_t p) {
+      return shelves.ground (p, ground.ground (p));
+    };
+    const auto seat = point ();
+    const auto view = point ();
+    const auto toward = terrain::torus_offset (seat, view, ground.period);
+    const auto elevation = terrain::surface_elevation_point (metres ());
+    int count;
+    if (!(in >> count) || length (toward) < 1.f * u::m || count < 2 ||
+        count > 2048)
+      throw std::runtime_error ("invalid shore plan approach");
+    const auto height = shaped (seat);
+    if (abs (height - elevation) > 1.f * u::m || height <= ground.water (seat))
+      throw std::runtime_error ("shore plan needs a dry matching site");
+
+    ShoreVisit result;
+    auto& path = result.trail.points;
+    for (int i = 0; i < count; ++i) {
+      auto p = point ();
+      if (i) {
+        const auto step =
+          terrain::torus_offset (path.back (), p, ground.period);
+        if (length (step) > 100.f * u::m || length (step) < .01f * u::m)
+          throw std::runtime_error ("shore path has a discontinuity");
+        p = path.back () + step;
+      }
+      path.push_back (p);
+    }
+    if (!(in >> std::ws).eof ())
+      throw std::runtime_error ("extra data after shore plan");
+    if (length (terrain::torus_offset (seat, path.back (), ground.period)) >
+        100.f * u::m)
+      throw std::runtime_error ("shore path misses the landing");
+
+    if (routes)
+      join_shore_trail (result.trail, *routes, ground, 1.5f * pitch);
+
+    // The survey sees ungraded ground. A changed world, or the link
+    // back to the real way, may now take the tread across open water.
+    // Validate before extending any of the ordinary placement lists.
+    std::vector<PlacesPlan::Clearing> clearings;
+    for (std::size_t i = 1; i < path.size (); ++i) {
+      const auto step = path[i] - path[i - 1];
+      const int n = std::max (
+        1, int (std::ceil (scalar_value (length (step) / (2.f * u::m)))));
+      for (int j = 0; j < n; ++j) {
+        const auto p =
+          terrain::wrap (path[i - 1] + step * (float (j) / n), ground.period);
+        const auto bed = shaped (p);
+        if (ground.water (p) > bed + .01f * u::m)
+          throw std::runtime_error ("water across the shore approach");
+        clearings.push_back ({ terrain::at_elevation (p, bed), 1.8f * u::m });
+      }
+    }
+    const auto end = terrain::wrap (path.back (), ground.period);
+    if (ground.water (end) > shaped (end))
+      throw std::runtime_error ("shore path ends in water");
+
+    ConvivialProp bench;
+    bench.at = terrain::at_elevation (seat, height);
+    bench.forward = direction_of (at_height (seat + toward, meters_t {}) -
+                                  at_height (seat, meters_t {}));
+    bench.clearing_radius = 4.5f * u::m;
+    if (const auto pier = fit_shore_pier (path, ground, shelves, pitch)) {
+      result.jetty = places.center_jetties.size ();
+      places.center_jetties.push_back (*pier);
+    }
+    for (const auto& pad : shelves.pads ())
+      places.earthworks.add (pad);
+    result.seat = places.props.size ();
+    places.props.push_back (bench);
+    places.center_clearings.insert (
+      places.center_clearings.end (), clearings.begin (), clearings.end ());
+    return result;
+  }
+}

@@ -23,6 +23,13 @@
 #include <utility>
 
 namespace moppe::game {
+  plan_position_t Jetty::rowboat_position () const {
+    using spatial::moved;
+    const auto at = moved (root, out, length - 2.65f * u::m);
+    return plan (
+      moved (at, -spatial::left_of (out), half_width + 1.18f * u::m));
+  }
+
   namespace {
     // The engine is a unity build: these helpers keep to a namespace of
     // their own.
@@ -2256,11 +2263,7 @@ namespace moppe::game {
       if (stage.decay < 0.35f * proportion[one] &&
           stage.length >= 5.5f * u::m) {
         const direction_t side = left_of (stage.out);
-        const meters_t boat_d = stage.length - 2.65f * u::m;
-        const plan_position_t boat_xy =
-          moppe::plan (moved (moved (stage.root, stage.out, boat_d),
-                              -side,
-                              stage.half_width + 1.18f * u::m));
+        const plan_position_t boat_xy = stage.rowboat_position ();
         const terrain::SurfaceElevation water_y =
           ground.water ? ground.water (boat_xy) : (stage.deck - 0.52f * u::m);
         const terrain::SurfaceElevation bed_y =

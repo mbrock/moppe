@@ -2,9 +2,11 @@
 // barns, the animals and poultry, eggs in the nest boxes, and the
 // sanctuaries' beacons (world_places.hh).
 
+#include <moppe/environment.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/rail_route.hh>
 #include <moppe/game/scene_lights.hh>
+#include <moppe/game/shore_plan.hh>
 #include <moppe/game/structure_shading.hh>
 #include <moppe/game/world_places.hh>
 #include <moppe/profile.hh>
@@ -13,8 +15,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
 #include <utility>
 
 namespace moppe::game {
@@ -49,6 +53,30 @@ namespace moppe::game {
                                        &layout,
                                        &base.earthworks,
                                        route_names);
+    if (const char* file = environment ("MOPPE_SHORE_PLAN"); file && *file) {
+      std::ifstream in (file);
+      if (!in)
+        throw std::runtime_error ("cannot open MOPPE_SHORE_PLAN");
+      shore = read_shore_plan (in,
+                               ground.place_ground (),
+                               world_seed,
+                               ground.world.resolution,
+                               convivial,
+                               &ground.generated.route_graph ());
+      const auto& shore_trail = shore->trail;
+      layout.clearings.push_back (
+        { ground.on_ground (shore_trail.post), 1.6f * u::m });
+      std::cerr << "moppe: shore plan: post "
+                << meters_value (x_of (shore_trail.post)) << ' '
+                << meters_value (z_of (shore_trail.post)) << ", "
+                << meters_value (shore_trail.distance) << " m to the waterside";
+      if (shore->jetty)
+        std::cerr << ", jetty "
+                  << meters_value (
+                       convivial.center_jetties[*shore->jetty].length)
+                  << " m";
+      std::cerr << '\n';
+    }
     append_convivial_centers (convivial, layout);
     append_convivial_clearings (convivial, layout);
     earthworks = terrain::SiteEarthworks (ground.period ());

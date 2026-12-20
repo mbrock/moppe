@@ -23,6 +23,7 @@
 #include <moppe/game/riga_sites.hh>
 #include <moppe/game/sauna_model.hh>
 #include <moppe/game/sauna_site.hh>
+#include <moppe/game/shore_plan.hh>
 #include <moppe/game/trailhead_base.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/shared/riga_walk.hh>
@@ -51,7 +52,8 @@ namespace moppe::game {
 
     PlacesPlan layout;
     std::optional<SaunaSite> sauna;
-    SaunaTrail sauna_trail;
+    SiteTrail sauna_trail;
+    std::optional<ShoreVisit> shore;
     RigaSites riga;
     TrailheadBasePlan base;
     ConvivialPlacesPlan convivial;

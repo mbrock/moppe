@@ -37,6 +37,7 @@
 #   gait      walk, run, leap, turn and brake on open ground (MOPPE_WALK=gait)
 #   gait-road same on a clear stretch of road, with both feet visible
 #   bench     turn and take a seat at a wayside bench
+#   shore     walk to the waterside bench from MOPPE_SHORE_PLAN
 #   shelter   settle on a sleeping platform and get up again
 #   steam     steam break at a fire, from a sheltered bench
 #   recovery  quiet breathing, a sprint and a stop (MOPPE_WALK=recovery:road)
@@ -305,6 +306,12 @@ case $scene in
   gait) stage MOPPE_WALK=gait MOPPE_WALK_CAMERA=side; : "${seconds:=13}" ;;
   gait-road) stage MOPPE_WALK=gait:road MOPPE_WALK_CAMERA=profile; : "${seconds:=13}" ;;
   bench|shelter) stage MOPPE_WALK="$scene" MOPPE_WALK_CAMERA=tripod; : "${seconds:=17}" ;;
+  shore)
+    if [[ ! -r ${MOPPE_SHORE_PLAN:-} ]]; then
+      echo "Set MOPPE_SHORE_PLAN to a plan from tools/shore-centers" >&2
+      exit 1
+    fi
+    stage MOPPE_WALK=shore MOPPE_WALK_CAMERA=chase; : "${seconds:=14}" ;;
   steam) stage MOPPE_WALK=steam MOPPE_WALK_CAMERA=tripod; : "${seconds:=19}" ;;
   recovery) stage MOPPE_WALK=recovery:road MOPPE_WALK_CAMERA=bust; : "${seconds:=24}" ;;
   stance|materials|tailoring)

@@ -92,6 +92,8 @@ namespace moppe::terrain {
           clamped_z * pad.along_grade.numerical_value_in (one));
         const SurfaceElevation target = pad.elevation + grade_shift;
         const ElevationChange dh = target - field;
+        if (pad.raise_bank && dh <= ElevationChange {})
+          return { field, p0, ElevationChange {} };
         const slope_t slope =
           std::max (0.1f * terrain_slope[one],
                     dh >= ElevationChange {} ? pad.fill_slope : pad.cut_slope);
@@ -203,7 +205,7 @@ namespace moppe::terrain {
           dirty_cells.emplace_back (static_cast<int> (wx),
                                     static_cast<int> (wz));
           // Keep engineered pad interiors free of snowpack mantle lift.
-          if (tread && idx < tread->size () &&
+          if (!pad.raise_bank && tread && idx < tread->size () &&
               s.weight >= 0.75f * proportion[one]) {
             (*tread)[idx] = 1.0f * map::trail_influence[one];
           }

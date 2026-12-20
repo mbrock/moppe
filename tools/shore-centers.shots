@@ -1,0 +1,15 @@
+# The approach and mooring on the original bank. Requires the matching
+# seed 126 lake and survey from docs/shore-centers.md.
+# MOPPE_SHORE_PLAN=/tmp/shore/shore.plan MOPPE_SEED=126 \
+#   MOPPE_OPENING="$PWD/tools/shore-centers.shots" MOPPE_VIDEO_HEIGHT=1080 \
+#   MOPPE_WEATHER=clear MOPPE_HUD=none MOPPE_DAY=0 \
+#   tools/record /tmp/shore.mp4 opening --audio --size 960x540 \
+#   --clock 12.4 --seconds 18 -- --world-size 80 --terrain-resolution 4096 \
+#   --graphics-disable motion-blur,depth-of-field
+world seed 126 resolution 4096 profile play km 80
+shot lake eye 12120 1620 51860 heading -145 pitch -61 fov 60 hold 3 push 180 sway 0
+shot perch eye 12330 691 52253 heading -169 pitch -59 fov 60 hold 2 truck 3 sway 0
+shot fromeast eye 12339 658.7 52225 heading -62 pitch -5 fov 52 hold 3 push 4 sway 0
+shot shore eye 11769 683 51522 heading 119 pitch -30 fov 58 hold 3 push 36 sway 0
+shot pier eye 11832 634.5 51452 heading 77 pitch -10 fov 64 hold 4 push 9 pan 7 sway 0
+shot back eye 11866 635 51456 heading -101 pitch -7 fov 58 hold 3 truck 4 sway 0

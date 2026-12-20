@@ -891,6 +891,26 @@ namespace moppe {
         if (prop.kind == ConvivialPropKind::Garden)
           floors.add (
             prop.at, prop.forward, 3.55f * u::m, 3.55f * u::m, 0.35f * u::m);
+      if (m_places.shore) {
+        // The same analytic floor distance keeps reeds off the deck
+        // and leaves a trodden fringe at the foot of the bench.
+        const auto& seat = m_places.convivial.props[m_places.shore->seat];
+        floors.add (seat.at,
+                    seat.forward,
+                    1.28f * u::m,
+                    .62f * u::m,
+                    1.3f * u::m,
+                    .22f * u::m);
+        if (const auto index = m_places.shore->jetty) {
+          const auto& pier = m_places.convivial.center_jetties[*index];
+          floors.add (pier.root,
+                      pier.out,
+                      pier.half_width + .38f * u::m,
+                      pier.length / 2 + .4f * u::m,
+                      .7f * u::m,
+                      pier.length / 2);
+        }
+      }
       // Never let a patch of fern or tall grass stick through the pan.
       // Keep the building masks independent of this small clearing.
       meters_t nearest_fire = undergrowth.reach;

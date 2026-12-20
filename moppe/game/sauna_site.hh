@@ -1,6 +1,7 @@
 #ifndef MOPPE_GAME_SAUNA_SITE_HH
 #define MOPPE_GAME_SAUNA_SITE_HH
 
+#include <moppe/game/site_trail.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/terrain/domain.hh>
 
@@ -45,16 +46,6 @@ namespace moppe::game {
                                                     plan_extent_t period) const;
   };
 
-  // An unwrapped walk from camp to the porch, in travel order. Keep
-  // the polyline out of the small site value shared by camera and pose.
-  struct SaunaTrail {
-    std::vector<plan_position_t> points;
-    meters_t distance {};
-    plan_position_t post {};
-
-    void place_post (const PlaceGround& ground, plan_direction_t sight);
-  };
-
   // After planning the other buildings and railway, before indexing.
   // Reserve its ground and clear the footprint only on success.
   [[nodiscard]] std::optional<SaunaSite>
@@ -62,7 +53,7 @@ namespace moppe::game {
               PlacesPlan& places,
               terrain::SiteEarthworks& works,
               position_t spawn,
-              SaunaTrail& trail);
+              SiteTrail& trail);
 }
 
 #endif

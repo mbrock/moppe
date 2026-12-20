@@ -1,0 +1,325 @@
+<div id="shore-centers">
+  <div class="viz-row">
+    <h3 id="lake-name"></h3>
+    <span id="lake-resolution" class="text-small text-muted"></span>
+  </div>
+  <svg id="shore-chart" width="100%" role="img"
+       aria-label="Lake plan with clearance disks and shared shoreline"></svg>
+  <div class="viz-controls">
+    <label class="form-label"><span id="parameter">Headland extension</span>
+      <output class="tabular-nums" id="amount"></output>
+      <input id="extend" type="range" min="0" step="1" class="form-range">
+    </label>
+    <label class="form-label">Show
+      <select class="form-select" id="layer">
+        <option value="centers">Fields of centers</option>
+        <option value="disks">Growing disk · Whole lake</option>
+        <option value="sum">Sum of centers</option>
+        <option value="votes">Shoreline support</option>
+        <option value="distance">Signed clearance</option>
+        <option value="route">Original approach</option>
+        <option value="shelves">Two shallow shelves</option>
+      </select>
+    </label>
+  </div>
+  <div class="viz-row">
+    <button class="btn" type="button" id="original">Original</button>
+    <span hidden><button class="btn" type="button" id="cape">Headland alone</button></span>
+    <span hidden><button class="btn" type="button" id="lip">Lip alone</button></span>
+    <span><button class="btn" type="button" id="proposal">Both gain ≥1 cell</button></span>
+    <span><button class="btn" type="button" id="end">Maximum</button></span>
+    <span id="verdict" aria-live="polite"></span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm tabular-nums">
+      <thead id="columns"></thead>
+      <tbody id="metrics"></tbody>
+    </table>
+  </div>
+  <div class="viz-row text-small" id="key"></div>
+  <script>
+  (() => {
+    const data = /*SURVEY*/null;
+    const root = document.getElementById("shore-centers");
+    const get = id => root.querySelector("#" + id);
+    const svg = get("shore-chart"), slider = get("extend"), layer = get("layer");
+    const blue = "var(--blue)", green = "var(--green)", gold = "var(--orange)";
+    const ink = "var(--foreground)", bg = "var(--background)";
+    const m = value => Math.round(value) + " m";
+    const fine = value => value.toFixed(1) + " m";
+    const initial = data.frames[0];
+    const tree = data.tree, last = tree.section.length - 1;
+    const edges = tree.boundary.map(points => points.map(([x,y])=>[x/2,y/2]));
+    const pixelShore = edges.map(loop=>"M"+loop.join(" ")+"Z").join("");
+    const shoreStop = tree.section.findIndex(([x,y])=>
+      tree.wet[tree.runs[y].find(([end])=>end>=x)[1]]);
+    let index = 0, disk = data.disks.apart, edit = "after", probe = last, stop = 100;
+    let spacing = (data.shelves?.views.length || 1) - 1;
+    get("lake-name").textContent = "Moppe · Seed " + data.seed;
+    get("lake-resolution").textContent = data.cell.toFixed(1) + " m per sample";
+    if (!data.route) layer.querySelector('[value="route"]').remove();
+    if (!data.shelves) layer.querySelector('[value="shelves"]').remove();
+    function inspect() {
+      const sample = tree.section[probe], [x,y] = sample;
+      let owner = tree.runs[y].find(([end])=>end>=x)[1];
+      const water = tree.wet[owner];
+      // Half-integer edges give exact squared-distance ties.
+      let feet = [], best = Infinity;
+      for (const loop of edges) for (const p of loop) {
+        const d = (x-p[0])**2 + (y-p[1])**2;
+        if (d < best) { feet = []; best = d; }
+        if (d === best) feet.push(p);
+      }
+      const depth = Math.sqrt(best)*data.cell;
+      const parts = [];
+      let end = depth;
+      while (owner) {
+        const start = tree.merge[owner];
+        const name = owner === 1 ? "Mainland" :
+          owner === tree.ids[2] ? "Lake" : owner === tree.ids[0] ? "Headland" :
+          owner === tree.ids[1] ? "Cove" : "Branch " + owner;
+        const color = tree.parent[owner] ? (water ? blue : green) : ink;
+        parts.unshift([{start,end,share:end-start},color,name]);
+        end = start;
+        owner = tree.parent[owner];
+      }
+      return {sample,feet,depth,water,parts};
+    }
+
+    function draw() {
+      const route = layer.value === "route";
+      const disks = layer.value === "disks";
+      const shelves = layer.value === "shelves";
+      const sum = layer.value === "sum";
+      const reading = sum ? inspect() : null;
+      const step = data.route?.stops[stop];
+      const check = data.shelves?.views[spacing];
+      const trial = shelves ? check[edit]
+        : data.frames[route || disks || sum ? 0 : index];
+      const slice = data.disks.layers[disk];
+      const [width,height] = data.size;
+      const box = shelves ? data.shelves.box : route ? data.route.box : disks ?
+        [22,22,width-44,height-44] : data.box;
+      // Include enough lateral context for a tall lake or approach.
+      const extra = Math.max(0,box[3]*1.18-box[2]);
+      const frame = [box[0]-extra/2,box[1],box[2]+extra,box[3]];
+      svg.setAttribute("viewBox",frame.join(" "));
+      svg.setAttribute("height", Math.round(root.clientWidth * frame[3] / frame[2]));
+      const px = frame[2] / Math.max(root.clientWidth, 280);
+      const path = (d,fill,color,w,opacity=1,dash="none") =>
+        '<path d="'+d+'" fill="'+fill+'" stroke="'+color+'" stroke-width="'+
+        w*px+'" fill-rule="evenodd" stroke-linejoin="round" stroke-linecap="round" opacity="'+
+        opacity+'" stroke-dasharray="'+dash+'"/>';
+      const dot = ([x,y],r,fill,color,w) =>
+        '<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+fill+'" stroke="'+color+
+        '" stroke-width="'+w*px+'"/>';
+      const dash = (5*px)+" "+(4*px);
+      let out = '<rect x="'+frame[0]+'" y="'+frame[1]+'" width="'+frame[2]+'" height="'+
+        frame[3]+'" fill="'+green+'" opacity=".10"/>';
+      const shore = sum ? pixelShore : trial.lake;
+      out += path(shore,blue,"none",0,.18);
+      if (trial.extension) out += path(initial.lake,"none",ink,1,.48,dash);
+      out += path(shore,"none",ink,1,.6);
+      const gaze = r => {
+        const [x,y] = r.seat, [dx,dy] = r.facing;
+        const tip = (a,b) => [x+px*(a*dx-b*dy), y+px*(a*dy+b*dx)];
+        const arrow = "M"+r.seat+"L"+tip(24,0)+"M"+tip(18,-4)+
+          "L"+tip(24,0)+" "+tip(18,4);
+        return path(arrow,"none",bg,5)+path(arrow,"none",ink,2)+
+          dot(r.seat,5*px,ink,bg,1.5);
+      };
+      let key = "Dashed circles · Largest disks";
+      if (shelves) {
+        if (edit !== "before") {
+          out += path(trial.lift,gold,"none",0,.45);
+          out += path(check.before.lake,"none",ink,1,.75,dash);
+        }
+        if (trial.access) {
+          out += path(trial.access.trail,"none",bg,5);
+          out += path(trial.access.trail,"none",ink,2.4);
+          out += gaze(trial.access);
+        }
+        key = edit !== "before" ? "Orange fill · Dashed former shore" : "Original shore";
+        if (trial.access) key += " · Arrow marks view";
+      } else if (sum) {
+        const {sample,feet,depth,parts} = reading;
+        out += path("M"+tree.section[0]+"L"+tree.section[last],"none",ink,1,.7,dash);
+        out += '<g stroke-dasharray="'+dash+'">'+dot(sample,depth/data.cell,
+                 "none",ink,1.2)+'</g>';
+        for (const foot of feet) {
+          const at = d => foot.map((v,i)=>v+(sample[i]-v)*d/depth);
+          out += path("M"+foot+"L"+sample,"none",bg,7);
+          for (const [part,color] of parts) {
+            out += path("M"+at(part.start)+"L"+at(part.end),"none",color,4);
+          }
+          out += dot(foot,3.8*px,gold,bg,1.5);
+        }
+        out += dot(sample,5*px,ink,bg,1.5);
+        key = "Original grid · Orange nearest shore · Dashed clearance disk";
+      } else if (layer.value === "distance") {
+        trial.clearance.forEach((levels,i) => levels.forEach(d => {
+          out += path(d,"none",i ? green : blue,1,.7);
+        }));
+        key = "Clearance contours · " + m(data.interval) + " apart";
+      } else if (disks) {
+        out += path(slice.lake,blue,blue,.8,.52);
+        out += path(slice.pockets,gold,gold,.8,.75);
+        for (const p of data.peaks) out += dot(p,2.5*px,ink,bg,1);
+        out += '<g stroke-dasharray="'+dash+'">'+dot(initial.cove.peak,
+          slice.radius/data.cell,"none",ink,1.6)+'</g>';
+        key = "Blue reachable from open lake · Orange isolated · Dots mark peaks";
+      } else if (route) {
+        const r = data.route;
+        out += path(r.woods,green,"none",0,.32);
+        for (const [p,radius] of r.stands) {
+          out += dot(p,radius/data.cell,"none",green,1);
+        }
+        out += path(r.trail,ink,"none",0,.46);
+        if (r.glade) {
+          const c = r.glade;
+          for (const d of c.levels) out += path(d,gold,"none",0,.25);
+          out += '<g stroke-dasharray="'+dash+'">'+dot(c.peak,c.radius/data.cell,
+                 "none",ink,1.2)+'</g>';
+        }
+        out += path(r.path,"none",bg,5) + path(r.path,"none",gold,2.5);
+        out += dot(r.landing,4*px,gold,bg,1.5);
+        out += gaze(r);
+        out += dot(step,6*px,gold,ink,1.5);
+        key = "Green stands · Orange path · Arrow marks view";
+        if (r.glade) key += " · Dashed glade";
+      } else if (layer.value === "votes") {
+        out += path(trial.votes[0],"none",blue,10,.72);
+        out += path(trial.votes[1],"none",green,6,.86);
+        key = "Blue and green · Above half peak support";
+      } else {
+        for (const [c,color] of [[trial.cove,blue],[trial.cape,green]]) {
+          if (!c) continue;
+          for (const d of c.levels) out += path(d,color,"none",0,.22);
+          out += '<g stroke-dasharray="'+dash+'">'+dot(c.peak,c.radius/data.cell,
+                 "none",ink,1.2)+'</g>'+dot(c.peak,3.8*px,color,bg,1.5);
+        }
+      }
+      if (!route && !disks && !sum && trial.landing) {
+        out += path(trial.joint,"none",gold,5);
+        out += dot(trial.landing,5*px,gold,bg,1.5);
+        key += " · Orange landing";
+      }
+      const span = frame[2]*data.cell/5;
+      const unit = 10 ** Math.floor(Math.log10(span));
+      const scale = span/unit >= 5 ? unit*5 : span/unit >= 2 ? unit*2 : unit;
+      const len = scale/data.cell;
+      out += '<g transform="translate('+(frame[0]+12*px)+' '+
+        (frame[1]+frame[3]-12*px)+')"><rect x="'+(-6*px)+'" y="'+(-22*px)+
+        '" width="'+(Math.max(58*px,len)+12*px)+'" height="'+28*px+
+        '" fill="'+bg+'" opacity=".87"/><text y="'+(-6*px)+'" fill="'+ink+
+        '" font-size="'+12*px+'">'+m(scale)+'</text>'+
+        path("M0,0h"+len,"none",ink,2)+'</g>';
+      svg.innerHTML = out;
+      slider.max = route ? 100 : sum ? last : (shelves ? data.shelves.views :
+        disks ? data.disks.layers : data.frames).length - 1;
+      slider.value = route ? stop : sum ? probe : shelves ? spacing : disks ? disk : index;
+      get("parameter").textContent = route ? "From trail" :
+        sum ? "Signed clearance" : shelves ? "Bed sampling" :
+        disks ? "Disk radius" : "Headland extension";
+      get("original").textContent = disks ? "Widest exit" :
+        sum ? "Headland" : route ? "Fork" : "Original";
+      get("proposal").parentElement.hidden = !(sum || route || disks || shelves || data.selected);
+      get("proposal").textContent = shelves ? (check.lip ? "Both" : "Shelf") :
+        route ? (data.route.glade ? "Near glade" : "Halfway") : sum ? "Shore" :
+        disks ? "Just detached" : "Both gain ≥1 cell";
+      get("end").parentElement.hidden = shelves;
+      get("end").textContent = disks ? "Largest disk" :
+        route ? "Landing" : sum ? "Cove" : "Maximum";
+      for (const [id,choice] of [["original","before"],["cape","cape"],
+           ["lip","lip"],["proposal","after"]]) {
+        if (id === "cape" || id === "lip")
+          get(id).parentElement.hidden = !(shelves && check[id]);
+        if (shelves) get(id).setAttribute("aria-pressed",edit===choice);
+        else get(id).removeAttribute("aria-pressed");
+      }
+      get("amount").textContent = route ? m(step[2]) :
+        sum ? (reading.water ? "+" : "−")+fine(reading.depth) : shelves ?
+        check.samples + "× · " + fine(data.cell / check.samples) :
+        disks ? fine(slice.radius) : m(trial.extension);
+      const verdict = get("verdict");
+      verdict.textContent = disks ?
+        (disk > data.disks.exit ? "Cove isolated" : "Cove connected") :
+        (trial.reason || "Passage open") + " · " +
+        m(trial.passage) + " radius";
+      if (shelves && edit !== "before")
+        verdict.textContent += " · " + Math.round(trial.fill_m3).toLocaleString() + " m³ fill";
+      if (route) verdict.textContent = fine(Math.abs(step[3])) +
+        (step[3] < 0 ? " below" : " above") + " lake · " +
+        m(Math.abs(step[4])) + (step[4] > 0 ? " inside forest" : " outside forest");
+      if (sum) verdict.textContent = (reading.water ? "Water" : "Land") +
+        " · " + reading.parts.length + (reading.parts.length===1 ? " field" : " fields") +
+        " · " + reading.feet.length + (reading.feet.length===1 ? " footpoint" : " footpoints");
+      if (trial.displaced) key += " · " +
+        trial.displaced.toLocaleString() + " m³ displaced";
+      const rows = sum ? reading.parts :
+        [[trial.cove,blue,"Cove"],[trial.cape,green,"Headland"]];
+      if (route && data.route.glade) rows.push([data.route.glade,gold,"Glade"]);
+      const columns = sum ? ["Field","From","To","Share"] :
+        ["Center","Radius","Merge","Strength"];
+      const keys = sum ? ["start","end","share"] : ["radius","merge","strength"];
+      get("columns").innerHTML = "<tr><th>"+columns.join("</th><th>")+"</th></tr>";
+      get("metrics").innerHTML = rows
+        .map(([c,color,name]) => '<tr><td><span style="color:'+color+'">●</span> '+
+          name+'</td>'+keys.map(k =>
+          '<td>'+(c ? fine(c[k]) : "–")+'</td>').join("")+'</tr>').join("");
+      get("key").textContent = key + (shelves && check.samples > 1 ?
+        " · Interpolated bed" : disks || route || shelves || sum ? "" :
+        " · Passage floor " + m(data.floor));
+      svg.setAttribute("aria-label",layer.selectedOptions[0].textContent +
+        " · "+get("amount").textContent+" · "+verdict.textContent);
+    }
+    function save() {
+      const state = {index,disk,probe,stop,edit,spacing,layer:layer.value,seed:data.seed};
+      window.openai?.setWidgetState?.({modelContent:state, privateContent:null}).catch(()=>{});
+    }
+    function restore(state) {
+      const s = state?.modelContent;
+      if (s?.seed === data.seed && Number.isInteger(s.index) && data.frames[s.index]) {
+        index = s.index;
+        if (Number.isInteger(s.disk) && data.disks.layers[s.disk]) disk = s.disk;
+        if (Number.isInteger(s.probe) && tree.section[s.probe]) probe = s.probe;
+        if (Number.isInteger(s.stop) && data.route?.stops[s.stop]) stop = s.stop;
+        if (["before","after","cape","lip"].includes(s.edit) &&
+            data.shelves?.views[0][s.edit]) edit = s.edit;
+        if (Number.isInteger(s.spacing) && data.shelves?.views[s.spacing])
+          spacing = s.spacing;
+        if (Array.from(layer.options).some(o=>o.value===s.layer)) layer.value = s.layer;
+      }
+      draw();
+    }
+    for (const [id,i,j,k,l] of [["original",0,data.disks.exit,0,0],
+        ["proposal",data.selected,data.disks.apart,shoreStop,data.route?.nearest],
+        ["end",data.frames.length-1,data.disks.layers.length-1,last,100]]) {
+      get(id).onclick = () => {
+        if (layer.value === "route") stop = l;
+        else if (layer.value === "sum") probe = k;
+        else if (layer.value === "shelves") edit = id==="original" ? "before" : "after";
+        else if (layer.value === "disks") disk = j;
+        else index = i;
+        draw(); save();
+      };
+    }
+    for (const id of ["cape","lip"]) get(id).onclick = () => {
+      edit = id; draw(); save();
+    };
+    layer.onchange = () => { draw(); save(); };
+    slider.oninput = () => {
+      if (layer.value === "shelves") spacing = Number(slider.value);
+      else if (layer.value === "disks") disk = Number(slider.value);
+      else if (layer.value === "sum") probe = Number(slider.value);
+      else if (layer.value === "route") stop = Number(slider.value);
+      else index = Number(slider.value);
+      draw();
+    };
+    slider.onchange = save;
+    restore(window.openai?.widgetState);
+    window.addEventListener("openai:set_globals",e=>restore(e.detail.globals.widgetState));
+    new ResizeObserver(draw).observe(root);
+  })();
+  </script>
+</div>

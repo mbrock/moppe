@@ -1,0 +1,103 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["numpy", "scipy", "scikit-image", "pyarrow"]
+# ///
+"""Discover a cove and headland in a finished world. See docs/shore-centers.md."""
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+
+from shore_centers.approach import Bank
+from shore_centers.fields import partition
+from shore_centers.report import atlas, effects, shelves, write_report
+from shore_centers.shelf import differentiate
+from shore_centers.survey import Survey
+from shore_centers.unfold import full_field, trials
+
+
+def main():
+  parser = argparse.ArgumentParser(description=__doc__)
+  parser.add_argument("world", type=Path, help="finished .world cache directory")
+  parser.add_argument("output", type=Path, help="new directory for the study")
+  parser.add_argument("--at", type=float, nargs=2, metavar=("X", "Z"),
+                      help="any wet sample on a particular lake, in metres")
+  parser.add_argument("--passage", type=float,
+                      help="minimum escape radius in metres (default 3 cells)")
+  parser.add_argument("--shelf", action="store_true",
+                      help="also seek a shallow, playable change to this bank")
+  args = parser.parse_args()
+  survey = Survey(args.world)
+  cell = survey.cell
+  floor = args.passage if args.passage is not None else 3 * cell
+  if floor <= 0 or not np.isfinite(floor):
+    parser.error("passage radius must be positive and finite")
+  sigma = 3.6 * cell
+  shore, cove, cape = survey.discover(args.at, floor, sigma)
+  span = min(2.5 * cove.escape, 1.8 * cape.radius)
+  steps = np.linspace(0, span, 26)
+  remaining = trials(shore, cove, cape, sigma, floor, steps)
+  first = next(remaining)
+  args.output.mkdir(parents=True, exist_ok=False)
+  bank = approach = None
+  if first.landing is not None:
+    print("Shared peak X Z", *survey.world(first.landing))
+    try:
+      bank = Bank(survey, first)
+      approach = bank.approach(first)
+      survey.write_plan(approach, args.output / "shore.plan")
+      print("Landing X Z", *survey.world(approach.landing))
+      print("Seat X Z", *survey.world(approach.bench), "lake level",
+            approach.level)
+    except ValueError as error:
+      print("No game placement:", error)
+  tree = partition(shore)
+  report = atlas(survey, first, remaining, floor, sigma, bank, approach, tree)
+  if args.shelf:
+    try:
+      changed, pads, checks, access = differentiate(survey, first, sigma, floor)
+    except ValueError as error:
+      print("No bank edit:", error)
+    else:
+      changed.write_plan(access, args.output / "shelf.plan", pads, cove.peak)
+      report["shelves"] = shelves(checks, pads, approach, access, sigma, floor)
+      results = [effects(v) for v in report["shelves"]["views"]]
+      (args.output / "shelf.json").write_text(json.dumps(results, indent=2))
+      for r in results:
+        print(f"{r['samples']}× · fill {r['fill_m3']:.0f} m³",
+              f"· cove +{r['cove_gain_m']:.1f} m",
+              f"· headland +{r['headland_gain_m']:.1f} m",
+              f"· passage {r['passage_m']:.1f} m")
+      print("Revised seat X Z", *survey.world(access.bench))
+  write_report(args.output, report)
+  np.savez_compressed(args.output / "fields.npz", signed_m=shore.signed,
+                      origin_zx=survey.origin, cell_m=cell,
+                      label=tree.label, parent=tree.parent, peak_zx=tree.peak,
+                      merge_m=tree.merge, wet=tree.wet,
+                      footpoint_zx=shore.points[shore.nearest],
+                      boundary_zx=shore.points, support=first.support,
+                      cove_m=full_field(shore.water.shape, cove),
+                      headland_m=full_field(shore.water.shape, cape))
+  if bank:
+    np.savez_compressed(args.output / "approach.npz", signed_m=bank.forest,
+                        origin_zx=survey.origin + bank.start, cell_m=cell,
+                        forest_footpoint_zx=bank.foot,
+                        dry_open_m=bank.open, trail=bank.trail,
+                        walking_cost=bank.cost)
+  frames = report["frames"]
+  for i in sorted({0, report["selected"], len(frames) - 1}):
+    t = frames[i]
+    centers = [t["cove"], t["cape"]]
+    print(f"{t['extension']:.1f} m · cove / headland",
+          *(f"{c['strength']:.1f}" if c else "lost" for c in centers),
+          f"· passage {t['passage']:.1f} m", t["reason"])
+  print(args.output / "index.html")
+
+
+if __name__ == "__main__":
+  try:
+    main()
+  except (ValueError, OSError) as error:
+    raise SystemExit(f"shore-centers: {error}") from None

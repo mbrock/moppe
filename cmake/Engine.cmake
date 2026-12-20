@@ -266,6 +266,8 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/riga_fx.cc
   moppe/game/irrigation_play.cc
   moppe/game/loose_gear.cc
+  moppe/game/site_trail.cc
+  moppe/game/shore_plan.cc
 )
 
 set(MOPPE_APPLICATION_SOURCES
