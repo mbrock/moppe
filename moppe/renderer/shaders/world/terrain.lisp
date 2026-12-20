@@ -13,7 +13,7 @@
       (size :vec4)                 ; terrain samples x,z; surf samples x,z
       (roads :vec4)                ; ribbon reach, buckets x, z, have roads
       (road-shape :vec4)           ; half width, shoulder, crown, blend
-      (road-batter :vec4)          ; cut slope, fill slope, rain 0..1, 0
+      (road-batter :vec4)          ; cut slope, fill slope, 0, 0
       (snow-window :vec4           ; origin x,z, inverse span, relief metres
        :components ((:xy :quantity :plan-position :unit :metre)
                     (:z :quantity :inverse-length :unit ((:metre -1)))
@@ -3205,10 +3205,22 @@
                         (mix field-albedo soil reach))))
                  'field-albedo))
           (sun (swizzle sun-direction :xyz))
-          (rain (swizzle road-batter :z))
-          ;; Even in fair weather, only flat damp trail hollows hold subtle
-          ;; moisture; rain fills flat depressions naturally.
-          (rain-pool (* (max rain 0.14) (dry-ground-puddle-pot ,dry)))
+          ;; A broader, ragged fringe on the wet ground beneath the
+          ;; same sharp eave that stops the drops. Pool a narrow runnel
+          ;; just outside the lip. Fade both within the roof survey.
+          (storm (representation (swizzle rain :x)))
+          (eave (only-where (and (> storm 0.0) (< distance 22.0)
+                                  (> (representation (swizzle span-a :x)) 0.0))
+                    1.0
+                  (+ (roof-distance local-position)
+                     (* 0.086 (- (swizzle micro :x) 0.5)))))
+          (shelter (- 1.0 (smoothstep 16.0 22.0 distance)))
+          (rainfall (* storm (mix 1.0 (smoothstep -0.14 0.11 eave) shelter)))
+          (runoff (* storm shelter (smoothstep -0.06 0.05 eave)
+                     (- 1.0 (smoothstep 0.05 0.33 eave))
+                     (smoothstep 0.935 0.989 (swizzle normal :y))))
+          (rain-pool (max (* (max rainfall 0.14) (dry-ground-puddle-pot ,dry))
+                          (* runoff (+ 0.52 (* 0.36 (swizzle micro :x))))))
           ;; The sea leaves a dark film on its low shore. Its footprint is
           ;; coarse, so actual elevation confines it to the last half metre
           ;; above water, and the original sheet excludes nearby freshwater.
@@ -3245,7 +3257,7 @@
                      (smoothstep 0.94 0.997 (swizzle normal :y))
                      (smoothstep 0.32 0.94 swash)))
           (puddle (max rain-pool polish))
-          (wet (max rain (* 0.9 swash)))
+          (wet (max rainfall (* 0.9 swash)))
           (powder (dry-ground-powder ,dry))
           (snow-raw (swizzle powder :x))
           ;; Live 3D triplanar cliff strata, vertical fractures, alpine crags,
@@ -3558,7 +3570,7 @@
           (diffuse-light (+ (* fill (swizzle response :xyz))
                             (* (swizzle sun-diffuse :xyz)
                                (swizzle response :w))
-                            (lamp-light lamp lamp-color world shaded)))
+                            (lamp-light-on lamp lamp-color world shaded wet)))
           (lit (swizzle (material-light albedo (vec4 0.0 rough-seen 0.0 0.0)
                                         shaded to-eye sun diffuse-light
                                         (* (swizzle sun-specular :xyz) direct)
@@ -3996,6 +4008,7 @@
                  (contacts :storage-buffer :binding 12 :element :vec4)
                  (scree-counts :storage-buffer :binding 13 :element :uint)
                  (scree-shapes :storage-buffer :binding 14 :element :vec4)
+                 (weather :uniform-block :binding 7 :members #.*rain*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (cache :uniform-block :binding 5 :members #.*ground-cache*)
                  (road-segments :storage-buffer :binding 3 :element :vec4)
@@ -4235,6 +4248,7 @@
                  (contacts :storage-buffer :binding 12 :element :vec4)
                  (scree-counts :storage-buffer :binding 13 :element :uint)
                  (scree-shapes :storage-buffer :binding 14 :element :vec4)
+                 (weather :uniform-block :binding 7 :members #.*rain*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (normals :texture-2d :binding 1)
                  (sky-gi :texture-2d :binding 2)
@@ -4548,6 +4562,7 @@
                  (contacts :storage-buffer :binding 12 :element :vec4)
                  (scree-counts :storage-buffer :binding 13 :element :uint)
                  (scree-shapes :storage-buffer :binding 14 :element :vec4)
+                 (weather :uniform-block :binding 7 :members #.*rain*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (cache :uniform-block :binding 5 :members #.*ground-cache*)
                  (road-segments :storage-buffer :binding 3 :element :vec4)
@@ -4594,6 +4609,7 @@
                  (contacts :storage-buffer :binding 12 :element :vec4)
                  (scree-counts :storage-buffer :binding 13 :element :uint)
                  (scree-shapes :storage-buffer :binding 14 :element :vec4)
+                 (weather :uniform-block :binding 7 :members #.*rain*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (normals :texture-2d :binding 1)
                  (sky-gi :texture-2d :binding 2)

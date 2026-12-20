@@ -593,44 +593,7 @@ namespace moppe::nhal::core {
         Device& device = m_frame.device ();
         device.set_pipeline (m_rain);
         device.set_buffer (0, m_frame.frame_block ());
-        shaders::rain::Weather weather {};
-        weather.set_rain (
-          std::clamp (rain.numerical_value_in (one), 0.0f, 1.0f) *
-            proportion[one],
-          float (drops));
-        const auto axis = [] (const render::RainRoof& r) {
-          const auto& d = direction_value (r.across);
-          return std::array { meters_value (x_of (r.ridge)),
-                              meters_value (z_of (r.ridge)),
-                              d[0],
-                              d[2] };
-        };
-        const auto& [a, b, c, d, e, f, g, h] = m_frame.params ().rain_roofs;
-        weather.roof_a = axis (a);
-        weather.set_span_a (
-          a.half_width, a.half_length, y_of (a.ridge), a.fall);
-        weather.roof_b = axis (b);
-        weather.set_span_b (
-          b.half_width, b.half_length, y_of (b.ridge), b.fall);
-        weather.roof_c = axis (c);
-        weather.set_span_c (
-          c.half_width, c.half_length, y_of (c.ridge), c.fall);
-        weather.roof_d = axis (d);
-        weather.set_span_d (
-          d.half_width, d.half_length, y_of (d.ridge), d.fall);
-        weather.roof_e = axis (e);
-        weather.set_span_e (
-          e.half_width, e.half_length, y_of (e.ridge), e.fall);
-        weather.roof_f = axis (f);
-        weather.set_span_f (
-          f.half_width, f.half_length, y_of (f.ridge), f.fall);
-        weather.roof_g = axis (g);
-        weather.set_span_g (
-          g.half_width, g.half_length, y_of (g.ridge), g.fall);
-        weather.roof_h = axis (h);
-        weather.set_span_h (
-          h.half_width, h.half_length, y_of (h.ridge), h.fall);
-        device.set_uniforms (1, weather);
+        device.set_buffer (1, m_frame.weather_block ());
         device.draw (6, drops);
       }
     }
