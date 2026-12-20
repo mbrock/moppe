@@ -92,8 +92,8 @@ namespace moppe::game {
       return m_reel.active () && !m_reel.shot ().settle;
     }
 
-    // Whether a cut has come since the last frame drawn: the temporal
-    // history of the last view would only smear into the new one.
+    // The first frame of each shot, including the cut from the
+    // player's starting position to the first view of the reel.
     bool take_cut ();
 
     // The reel's last shot follows a player who has moved since it was

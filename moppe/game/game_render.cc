@@ -222,8 +222,9 @@ namespace moppe {
       // A cut is a new view: the temporal history of the last one would
       // only smear into it.
       FrameWorkers::Batch batch (m_stream_workers);
-      if (m_opening.take_cut () || m_rescue_cutscene.take_cut () ||
-          teleport_cut || story_cut || m_point.sauna_camera != prior_camera)
+      const bool opening_cut = m_opening.take_cut ();
+      if (opening_cut || m_rescue_cutscene.take_cut () || teleport_cut ||
+          story_cut || m_point.sauna_camera != prior_camera)
         r.reset_temporal_state ();
       if (!on_moon) {
         // The rescue camera can stream while the script drives. Returning
@@ -231,13 +232,17 @@ namespace moppe {
         const bool prime = teleport_cut && selected.scene != PlayScene::rescue;
         if (m_fine_terrain) {
           MOPPE_PROFILE_ZONE ("stream.fine_and_sites");
-          if (prime) {
+          // A new shot can start a metre from the face of a cliff.
+          // Land the fine surface before evaluating its vegetation,
+          // boulder feet and snow. The player has not teleported.
+          const bool prime_ground = prime || opening_cut;
+          if (prime_ground) {
             MOPPE_PROFILE_ZONE ("stream.prime");
             m_fine_terrain->prime_around (plan (frame.camera.position), 1);
           } else
             m_fine_terrain->update_focus (plan (frame.camera.position));
           m_fine_terrain->refine_queued ();
-          const auto revision = upload_fine_terrain (r, prime);
+          const auto revision = upload_fine_terrain (r, prime_ground);
           std::optional<PlacesLandscape::Stream> stream;
           if (!prime && !m_capture.taking_still () && batch.parallel ())
             stream.emplace (

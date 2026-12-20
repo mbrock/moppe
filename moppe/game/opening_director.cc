@@ -306,9 +306,8 @@ namespace moppe::game {
   bool OpeningDirector::take_cut () {
     if (!m_reel.active () || m_reel.shot_index () == m_drawn_shot)
       return false;
-    const bool cut = m_drawn_shot != SIZE_MAX;
     m_drawn_shot = m_reel.shot_index ();
-    return cut;
+    return true;
   }
 
   void OpeningDirector::reaim (GameSession& session,
