@@ -945,6 +945,7 @@ namespace moppe::nhal::world {
       13, m_snow.empty () ? m_frame.clear () : m_snow[m_snow_slot]);
     device.set_texture (14, water.levels ? water.levels : m_frame.black ());
     device.set_texture (15, water.shore_surf ? water.shore_surf : water.still);
+    device.set_buffer (7, m_frame.weather_block ());
     bind_roads ();
     bind_stone_contacts ();
   }
@@ -960,6 +961,7 @@ namespace moppe::nhal::world {
       13, m_snow.empty () ? m_frame.clear () : m_snow[m_snow_slot]);
     device.set_texture (14, water.levels ? water.levels : m_frame.black ());
     device.set_texture (15, water.shore_surf ? water.shore_surf : water.still);
+    device.set_buffer (7, m_frame.weather_block ());
     bind_roads ();
     bind_stone_contacts ();
   }
@@ -1214,10 +1216,7 @@ namespace moppe::nhal::world {
                            m_road_setup.crown,
                            m_road_setup.blend };
     terrain.road_batter = {
-      m_road_setup.cut_slope,
-      m_road_setup.fill_slope,
-      std::clamp (m_frame.params ().rain.numerical_value_in (one), 0.0f, 1.0f),
-      0
+      m_road_setup.cut_slope, m_road_setup.fill_slope, 0, 0
     };
     const FineLookup fine = fine_lookup ();
     terrain.fine_window = fine.window;

@@ -1,0 +1,13 @@
+# The street and the field in the same shower. Follow the line
+# of the eaves and look back up into the lit grain of the birch.
+# MOPPE_ROCK=relief MOPPE_CONTACT=soil MOPPE_HUD=none MOPPE_DAY=0 \
+#   MOPPE_OPENING="$PWD/tools/lanterns.shots" MOPPE_WEATHER=rain \
+#   MOPPE_VIDEO_HEIGHT=1080 tools/record /tmp/lanterns.mp4 opening \
+#   --audio --size 960x540 --clock 20.26 --seconds 16 -- --world-size 80 \
+#   --terrain-resolution 4096 --graphics-quality cinematic \
+#   --render-scale 1 --graphics-disable motion-blur,depth-of-field
+world seed 123 resolution 4096 profile play km 80
+shot first eye 30865.228 53.668 19047.646 heading 123.52 pitch -1.49 fov 43 hold 4 truck -2.3 pan 4 sway 0
+shot enter eye 30872.396 53.508 19045.800 heading 145.73 pitch 0.36 fov 55 hold 4 push 4.6 rise -.13 tilt 3 sway 0
+shot lift eye 30875.010 53.540 19040.504 heading 130.52 pitch 9.53 fov 54 hold 4 push 1.48 tilt 17 pan 3 sway 0
+shot quay eye 30887.391 53.312 19026.920 heading -44.29 pitch -1.82 fov 35 hold 4 truck .98 push 1.6 sway 0

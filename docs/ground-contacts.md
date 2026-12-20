@@ -208,6 +208,22 @@ its own rolled edge. The two sun maps include the raised snow and moss
 on the stones. The distance tables and diffuse ray proxies retain the
 underlying rock.
 
+## Where the rain stops
+
+In the [evening walk through Sandnäs](../tools/lanterns.shots), look
+across the mouth of the arcade. The wet path loses its sheen between
+the posts. Just outside each eave, the ground catches a strip of
+runoff. Follow it through the bend.
+
+The particles and the terrain read one table of up to eight roof spans
+from the [same survey](../moppe/game/weather_roofs.cc). Take the larger
+of the plan distance to the eave and the vertical gap above the curved
+roof, then the minimum over the spans. A drop vanishes in 35 mm. On
+the ground, dampness spreads over 25 cm with a broken margin. Outside
+the eave another 33 cm can collect water on level ground. The response
+to nearby lamps follows this local wetness. These are instantaneous
+responses to the weather. No water is stored between showers.
+
 ## Limits
 
 The window reuses shapes as the eye moves, including across a world seam.

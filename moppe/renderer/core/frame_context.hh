@@ -179,6 +179,9 @@ namespace moppe::nhal::core {
     const Transient& frame_block () const {
       return m_frame_block;
     }
+    const Transient& weather_block () const {
+      return m_weather;
+    }
     const Mat4& scene_view_proj () const {
       return m_scene_view_proj;
     }
@@ -340,6 +343,7 @@ namespace moppe::nhal::core {
     FrameBlock m_frame_values {};
     Transient m_frame_block;
     Transient m_lights;
+    Transient m_weather;
     Mat4 m_previous_view_proj_rel;
     Mat4 m_scene_view_proj;
     Mat4 m_scene_view_proj_rel;

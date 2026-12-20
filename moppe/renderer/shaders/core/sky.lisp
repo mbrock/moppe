@@ -846,9 +846,10 @@
       (roof-g :vec4) (span-g :vec4 :components ,dims)
       (roof-h :vec4) (span-h :vec4 :components ,dims)))))
 
-;; Only the drops under the vault are sheltered. Keep the sky, mist
-;; and the rain seen between the posts at their ordinary strengths.
-(define-shader-function rain-outside (p frame span)
+;;; Signed gap to the space beneath a roof. Each pair of bays has a
+;;; short overhang so their union stays closed at the bend. An absent
+;;; span is empty, even right underneath the camera.
+(define-shader-function roof-gap (p frame span)
   (let* ((d (- (swizzle p :xz) (swizzle frame :xy)))
          (x (dot d (swizzle frame :zw)))
          (z (- (* (swizzle d :x) (swizzle frame :w))
@@ -859,12 +860,16 @@
                  (* taper taper (representation (swizzle span :w)))))
          (edge (max (- (abs x) half)
                     (- (abs z) (representation (swizzle span :y))))))
-    (smoothstep -0.035 0.0 (max edge (- (swizzle p :y) cap)))))
+    (if (> half 0.0) (max edge (- (swizzle p :y) cap)) 1.0)))
 
-(define-shader-function rain-four (p a sa b sb c sc d sd)
+(define-shader-function roof-four (p a sa b sb c sc d sd)
   (only-where (> (representation (swizzle sa :x)) 0.0) 1.0
-    (min (min (rain-outside p a sa) (rain-outside p b sb))
-         (min (rain-outside p c sc) (rain-outside p d sd)))))
+    (min (min (roof-gap p a sa) (roof-gap p b sb))
+         (min (roof-gap p c sc) (roof-gap p d sd)))))
+
+(define-shader-abstraction roof-distance (p)
+  `(min (roof-four ,p roof-a span-a roof-b span-b roof-c span-c roof-d span-d)
+        (roof-four ,p roof-e span-e roof-f span-f roof-g span-g roof-h span-h)))
 
 (define-shader-function drop-position (seed eye time)
   (let* ((reach (quantity 22.0 :unit :metre))
@@ -1012,10 +1017,7 @@
                          (+ 0.58 (* 0.42 (swizzle flake :w)))
                          (- 1.0 (smoothstep 11.0 19.8 dist))))
          (drop-alpha (* 0.22 far-fade (if at-tail 0.15 1.0)))
-         (open-air (min (rain-four local roof-a span-a roof-b span-b
-                                    roof-c span-c roof-d span-d)
-                        (rain-four local roof-e span-e roof-f span-f
-                                    roof-g span-g roof-h span-h)))
+         (open-air (smoothstep -0.035 0.0 (roof-distance local)))
          (alpha (* (representation (swizzle rain :x)) near-fade open-air
                    (if snow flake-alpha drop-alpha)
                    (abs (- (* 2.0 ice) 1.0)))))
