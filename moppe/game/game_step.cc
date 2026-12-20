@@ -1,6 +1,7 @@
 #include <moppe/environment.hh>
 #include <moppe/game/equipment_step.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/guest_book.hh>
 #include <moppe/game/market.hh>
 #include <moppe/game/market_ride.hh>
 #include <moppe/game/pier_ledger.hh>
@@ -433,6 +434,7 @@ namespace moppe::game {
     if (was_holding_hose && logic ().m_doing == Doing::on_foot ())
       session ().walker ().tether (
         session ().fire_hose_reel (), 0.0f * u::m, FireHose::max_length);
+    const auto meals = logic ().m_hospitality.meals;
     const GameSessionAdvanceResult advance =
       advance_game_session (world (),
                             surface (),
@@ -445,6 +447,24 @@ namespace moppe::game {
                             nearby.visitors (),
                             &around);
     m_company.carry_along (session (), input, dt, m_trunk_field);
+    const auto& help = logic ().m_hospitality;
+    if (meals != help.meals && m_places.layout.market) {
+      const auto book = market::GuestBook::open (
+        recipe (), world ().resolution, m_places.layout.period);
+      if (!book.directory.empty ()) {
+        const auto last =
+          std::ranges::max_element (help.book, {}, &market::Welcome::shared);
+        for (const auto& p : m_places.layout.market->suppers)
+          if (last != help.book.end () && p.delivery == last->delivery) {
+            if (book.record (p, *last))
+              std::cerr << "moppe: remembered a guest at this fire\n";
+            else
+              std::cerr << "moppe: cannot write guest book in "
+                        << book.directory << '\n';
+            break;
+          }
+      }
+    }
     const bool riding = logic ().m_doing == Doing::driving (Machine::bike);
     m_heads_up.downhill.step (
       floor.generated.trails ().downhills,

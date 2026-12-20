@@ -1,0 +1,178 @@
+#include <moppe/game/affordances.hh>
+#include <moppe/game/game_session.hh>
+#include <moppe/game/guest_book.hh>
+#include <moppe/game/keeper.hh>
+#include <moppe/game/market.hh>
+#include <moppe/game/surroundings.hh>
+#include <moppe/terrain/torus.hh>
+
+#include <tests/test.hh>
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+
+namespace test_verge {
+  using namespace moppe;
+  using namespace moppe::game;
+  using namespace moppe::game::market;
+  constexpr auto m = u::m;
+  constexpr auto s = u::s;
+  namespace fs = std::filesystem;
+  const auto period = plan_extent (2000.f * m, 2000.f * m);
+
+  Provisions path () {
+    Provisions p;
+    p.table.at = position (Vec3 (525, 1, 100.56f));
+    p.fire.at = position (Vec3 (526.77f, 0, 1950));
+    p.walk.points = { plan_position (525, 100), plan_position (525, -50) };
+    p.walk.distance = 150.f * m;
+    p.stations = { {}, 150.f * m };
+    p.ready = 15.f * s;
+    p.leave_fire = 20.f * s;
+    p.at_table = 120.f * s;
+    p.leave_table = 128.f * s;
+    p.home = 244.f * s;
+    return p;
+  }
+
+  auto level (plan_position_t) {
+    return carpentry::Sounding {};
+  }
+
+  PlaceGround land (meters_t height = -1.f * m) {
+    return { .water =
+               [height] (plan_position_t) {
+                 return terrain::surface_elevation_point (height);
+               },
+             .period = period };
+  }
+
+  SiteFrame meeting () {
+    return { position (Vec3 (525, .92f, 25)) };
+  }
+}
+
+MOPPE_TEST (
+  market_guest_book_is_local_to_this_route_and_never_chases_the_shelf) {
+  using namespace test_verge;
+  const auto token = std::chrono::steady_clock::now ().time_since_epoch ();
+  const auto dir = fs::temp_directory_path () /
+                   ("moppe-supper-" + std::to_string (token.count ()));
+  GuestBook book { 123, 4096, period, "play", dir };
+  auto p = path ();
+  Welcome w;
+  MOPPE_CHECK (!book.recall (p) && !book.record (p, w) && !fs::exists (dir));
+  w.shared = play_time (190);
+  MOPPE_CHECK (book.record (p, w));
+  auto memory = book.recall (p);
+  MOPPE_CHECK (memory && !memory->bend);
+  w.meeting = meeting ();
+  MOPPE_CHECK (book.record (p, w));
+  w.meeting->at = position (Vec3 (525, 1, 37));
+  MOPPE_CHECK (book.record (p, w));
+  p.delivery = 48;
+  memory = book.recall (p);
+  MOPPE_CHECK (memory && memory->bend);
+  MOPPE_CHECK (length (terrain::torus_offset (
+                 *memory->bend, plan (meeting ().at), period)) < .014f * m);
+  book.seed = 124;
+  MOPPE_CHECK (!book.recall (p));
+  book.seed = 123;
+  book.profile = "test";
+  MOPPE_CHECK (!book.recall (p));
+  book.profile = "play";
+  p.table.at = position (Vec3 (531, 1, 100));
+  MOPPE_CHECK (!book.recall (p));
+  p = path ();
+  const auto file = fs::directory_iterator (dir)->path ();
+  fs::resize_file (file, fs::file_size (file) - 2);
+  MOPPE_CHECK (!book.recall (p) && !book.record (p, w));
+  fs::remove_all (dir);
+}
+
+MOPPE_TEST (market_shelf_needs_a_dry_verge_within_a_few_steps_of_the_meeting) {
+  using namespace test_verge;
+  const auto p = path ();
+  const auto at = plan (meeting ().at);
+  const auto shelf = fit_cupboard (p, at, {}, land (), level);
+  MOPPE_CHECK (shelf && shelf->station == 68.5f * m);
+  MOPPE_CHECK (!fit_cupboard (p, at, {}, land (1.f * m), level));
+  MOPPE_CHECK (!fit_cupboard (p, plan_position (531, 25), {}, land (), level));
+  MOPPE_CHECK (!fit_cupboard (p, plan_position (525, 99), {}, land (), level));
+  PlacesPlan claimed;
+  claimed.clearings.push_back ({ meeting ().at, 18.f * m });
+  MOPPE_CHECK (!fit_cupboard (p, at, claimed, land (), level));
+  const auto bank = [] (plan_position_t q) {
+    const auto h = (x_of (q) - 525.f * m) * .26f;
+    return carpentry::Sounding { h, h };
+  };
+  MOPPE_CHECK (!fit_cupboard (p, at, {}, land (), bank));
+}
+
+MOPPE_TEST (market_keeper_collects_a_parcel_left_by_an_earlier_walker) {
+  using namespace test_verge;
+  using Verb = Affordance::Verb;
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    17, 17, spatial_extent_in_metres (Vec3 (2000, 0, 2000))));
+  map::rebuild_geometry (surface);
+  WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (2000, 60, 2000));
+  world.resolution = 17;
+  GameSession session (world, surface);
+  session.start_on_foot ();
+  auto& logic = session.logic ();
+  auto& help = logic.m_hospitality;
+  auto book = std::make_shared<MarketDay> ();
+  auto& p = book->suppers.emplace_back (path ());
+  p.remembered = true;
+  p.cupboard = fit_cupboard (p, plan (meeting ().at), {}, land (), level);
+  MOPPE_CHECK (p.cupboard.has_value ());
+  const auto& c = *p.cupboard;
+  PlacesPlan places;
+  places.period = period;
+  places.market = book;
+  Surroundings here { .world = &world, .surface = &surface, .places = &places };
+  const auto use = [&] {
+    return affordances (session, surface, &here).for_button (Button::use);
+  };
+  const auto where = [&] (double t) {
+    return keeper (p, help, play_time (t), period, [] (plan_position_t) {
+      return meters_t {};
+    });
+  };
+  MOPPE_CHECK (where (11).guest && !where (11).shared);
+  MOPPE_CHECK (where (100).at_counter);
+  help.carrying = Portion { 0, play_time (19) };
+  session.walker ().spawn (
+    c.shelf.world (displacement ({}, -.96f * m, -.59f * m)), c.shelf.forward);
+  logic.m_total_time = play_time (54);
+  const auto put = use ();
+  MOPPE_CHECK (put && put->verb == Verb::store_portion);
+  logic.m_total_time = play_time (82);
+  perform (session, surface, &here, *put);
+  MOPPE_CHECK (help.carrying.has_value ());
+  logic.m_total_time = play_time (54);
+  perform (session, surface, &here, *put);
+  MOPPE_CHECK (!help.carrying && help.book.front ().put_down);
+  const auto parked = where (57);
+  MOPPE_CHECK (parked.parcel && !parked.at_counter && !parked.walker.lift);
+  MOPPE_CHECK (length (plan (parked.parcel->at) - plan (c.shelf.at)) <
+               .001f * m);
+  MOPPE_CHECK (length (plan (parked.walker.position) - plan (c.shelf.at)) >
+               20.f * m);
+  const double meet = seconds_value (c.meet);
+  const auto stop = where (meet + 1.18);
+  MOPPE_CHECK (stop.walker.lift && stop.parcel);
+  MOPPE_CHECK (length (plan (stop.walker.position) - plan (c.shelf.at)) <
+               .61f * m);
+  MOPPE_CHECK (abs (stop.saved - 137.f * m) < .015f * m);
+  MOPPE_CHECK (stop.home < 146.f * s && stop.home > 137.f * s);
+  const auto leaving = where (meet + 12.);
+  MOPPE_CHECK (leaving.parcel && leaving.walker.lift);
+  MOPPE_CHECK (length (plan (leaving.parcel->at) - plan (c.shelf.at)) >
+               9.f * m);
+  MOPPE_CHECK (where (160).laid && !where (160).at_counter);
+  const auto reset = where (4600);
+  MOPPE_CHECK (reset.at_counter && !reset.helped && reset.saved == meters_t {});
+}

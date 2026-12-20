@@ -5,6 +5,7 @@
 #include <moppe/game/boatyard.hh>
 #include <moppe/game/demo_staging.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/guest_book.hh>
 #include <moppe/game/market.hh>
 #include <moppe/game/memory_report.hh>
 #include <moppe/game/pier_ledger.hh>
@@ -271,7 +272,9 @@ namespace moppe {
           m_fine_terrain->set_earthworks (m_places.earthworks);
         mov::attach_earthworks (surface (), &m_places.earthworks);
       }
-      fit_markets (m_places, world_ground ());
+      const auto book = market::GuestBook::open (
+        recipe (), world ().resolution, m_places.layout.period);
+      fit_markets (m_places, world_ground (), &book);
       if (const auto& day = m_places.layout.market) {
         const auto& roads = m_generated_world->road_surface ();
         for (const auto& port : day->ports) {

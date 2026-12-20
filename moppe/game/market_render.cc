@@ -601,6 +601,106 @@ namespace moppe::game::market {
     }
   }
 
+  // The little house borrows the parcel's red string and the blue
+  // ends of a herring box. The two rims on the backboard face the path.
+  // Local zero is the *top* of the board the hands reach for.
+  void draw_cupboard (render::DrawList& dl) {
+    using namespace grocer;
+    constexpr auto mm = .001f * m;
+    for (int i : { -1, 1 }) {
+      block (
+        dl, i * 314 * mm, -602 * mm, 98 * mm, 94 * mm, 1112 * mm, 94 * mm, tar);
+      block (
+        dl, i * 314 * mm, -89 * mm, 14 * mm, 82 * mm, 102 * mm, 454 * mm, fir);
+      dl.push ();
+      dl.translate (displacement (i * 314 * mm, -274 * mm, -25 * mm));
+      dl.rotate (-.65f * u::rad, axis_x);
+      block (dl, {}, {}, {}, 55 * mm, 397 * mm, 56 * mm, birch);
+      dl.pop ();
+    }
+    block (dl, {}, -583 * mm, 157 * mm, 706 * mm, 104 * mm, 51 * mm, fir);
+    for (int j = -3; j <= 3; ++j) {
+      block (dl,
+             j * 102 * mm,
+             (271 - 17 * std::abs (j)) * mm,
+             216 * mm,
+             100 * mm,
+             (542 - 34 * std::abs (j)) * mm,
+             32 * mm,
+             birch);
+    }
+    for (int j = -1; j <= 1; ++j)
+      block (
+        dl, {}, -21 * mm, j * 153 * mm, 782 * mm, 42 * mm, 151 * mm, birch);
+    block (dl, {}, -24 * mm, -234 * mm, 793 * mm, 52 * mm, 15 * mm, rust);
+    for (int i : { -1, 1 }) {
+      for (int j = -1; j <= 1; ++j)
+        block (dl,
+               i * 359 * mm,
+               204 * mm,
+               j * 141 * mm,
+               34 * mm,
+               408 * mm,
+               139 * mm,
+               j ? blue : bottle);
+      block (dl,
+             i * 358 * mm,
+             209 * mm,
+             -211 * mm,
+             52 * mm,
+             421 * mm,
+             34 * mm,
+             linen);
+      block (
+        dl, i * 279 * mm, -24 * mm, -244 * mm, 27 * mm, 46 * mm, 7 * mm, brass);
+      // The white fascia and the wavy edge of two overlapping sheets.
+      dl.push ();
+      dl.translate (displacement ({}, 563 * mm, {}));
+      dl.rotate (-i * .397f * u::rad, axis_z);
+      block (dl, i * 237 * mm, {}, {}, 494 * mm, 36 * mm, 691 * mm, rust);
+      block (dl,
+             i * 237 * mm,
+             -37 * mm,
+             -294 * mm,
+             478 * mm,
+             58 * mm,
+             41 * mm,
+             linen);
+      for (int j = -3; j <= 3; ++j)
+        block (dl,
+               i * 237 * mm,
+               21 * mm,
+               j * 103 * mm,
+               493 * mm,
+               14 * mm,
+               21 * mm,
+               rust);
+      dl.pop ();
+    }
+    block (dl, {}, 574 * mm, {}, 68 * mm, 55 * mm, 704 * mm, tar);
+    block (dl, {}, 336 * mm, 186 * mm, 687 * mm, 148 * mm, 38 * mm, tar);
+    for (int i : { -1, 1 }) {
+      block (dl,
+             i * 124 * mm,
+             368 * mm,
+             158 * mm,
+             161 * mm,
+             19 * mm,
+             23 * mm,
+             i > 0 ? rust : blue);
+      block (dl,
+             i * 124 * mm,
+             343 * mm,
+             158 * mm,
+             133 * mm,
+             32 * mm,
+             22 * mm,
+             linen);
+      block (
+        dl, i * 124 * mm, 315 * mm, 158 * mm, 88 * mm, 24 * mm, 22 * mm, linen);
+    }
+  }
+
   void furnish (render::DrawList& dl,
                 const Hall& h,
                 const MarketDay& day,

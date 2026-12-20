@@ -32,7 +32,8 @@ namespace moppe::game::market {
                   p.home, nullptr,    outward (now) };
       if (!gift || !gift->meeting)
         return trip;
-      const auto met = phase (gift->given);
+      const auto met =
+        gift->put_down && p.cupboard ? p.cupboard->meet : phase (gift->given);
       if (met < p.leave_fire + 2.f * s || met > p.at_table - 4.f * s)
         return trip;
       const auto before = outward (met);
@@ -40,8 +41,10 @@ namespace moppe::game::market {
       const auto f = std::clamp (scalar_value ((now - met) / coast), 0.f, 1.f);
       const auto step = before.speed * coast / 2;
       trip.distance = before.distance + step;
-      trip.out.distance = before.distance + step * (2.f - f) * f;
-      trip.out.speed = before.speed * (1.f - f);
+      if (now >= met) {
+        trip.out.distance = before.distance + step * (2.f - f) * f;
+        trip.out.speed = before.speed * (1.f - f);
+      }
       trip.stop = met + coast;
       trip.leave = met + 3.64f * s;
       trip.home = trip.leave + trip.distance / (1.3f * m / s);
@@ -111,12 +114,18 @@ namespace moppe::game::market {
       // Make room for a walker coming the other way. Stay on the
       // tread at either end and on abrupt banks. Once someone hands
       // over a parcel, finish the turn where the meeting took place.
+      const bool stored = trip.handoff && trip.handoff->put_down && p.cupboard;
       if (trip.handoff) {
         const auto& hands = *trip.handoff->meeting;
         passer = moved (hands.at, -hands.forward, .365f * m);
       }
       plan_displacement_t aside {};
-      if (passer && now > p.leave_fire && now < trip.home) {
+      if (stored) {
+        const auto shift =
+          ease (4.24f * m, .47f * m, abs (p.cupboard->station - d));
+        aside = plan (along (p.cupboard->shelf.forward, .796f * m * shift));
+        target += aside;
+      } else if (passer && now > p.leave_fire && now < trip.home) {
         const auto gap =
           length (terrain::torus_offset (target, plan (*passer), period));
         const auto space =
@@ -306,7 +315,7 @@ namespace moppe::game::market {
     const auto trip = journey (p, gift, now);
     scene.home = trip.home;
     scene.saved = (p.walk.distance - trip.distance) * 2;
-    scene.guest = last != nullptr;
+    scene.guest = p.remembered || last != nullptr;
     scene.helped = gift != nullptr;
     scene.shared = gift && gift->shared.has_value ();
     if (scene.shared)
@@ -331,6 +340,15 @@ namespace moppe::game::market {
     }
     const auto collect = trip.leave - (trip.handoff ? 2.71f : 2.42f) * s;
     const auto set = trip.home + 1.04f * s;
+    if (trip.handoff && gift->put_down && now < collect - .52f * s) {
+      const auto age = seconds_between (clock, gift->given);
+      scene.parcel =
+        between (*gift->put_down,
+                 *gift->meeting,
+                 period,
+                 ease (.06f * s, .88f * s, age) * blend_weight[one]);
+      return scene;
+    }
     if (!trip.handoff && now < collect - .52f * s) {
       scene.at_counter = true;
       scene.parcel = p.table;
@@ -346,7 +364,7 @@ namespace moppe::game::market {
     const auto rise = ease (collect, collect + .94f * s, now);
     const auto lower = ease (set, set + 1.05f * s, now);
     auto from = trip.handoff ? *gift->meeting : p.table;
-    if (trip.handoff && rise < 1.f) {
+    if (trip.handoff && !gift->put_down && rise < 1.f) {
       const auto age = seconds_between (clock, gift->given);
       // Reach out until both pairs of hands can hold it. The two
       // ends look alike, so don't twirl the parcel through half a turn.

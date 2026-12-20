@@ -10,6 +10,7 @@
 #include <moppe/game/market.hh>
 #include <moppe/game/market_company.hh>
 #include <moppe/game/market_driver.hh>
+#include <moppe/game/market_motion.hh>
 #include <moppe/game/market_ride.hh>
 #include <moppe/game/riga_reel.hh>
 #include <moppe/game/skiff_pilot.hh>
@@ -78,6 +79,11 @@ namespace moppe::game {
       std::cerr << line.str ();
     }
 
+    bool from_counter (std::string_view script) {
+      return script == "market:parcel" || script == "market:meet" ||
+             script == "market:store";
+    }
+
     const market::Provisions* supper_walk (const MarketDay& day) {
       const auto* name = environment ("MOPPE_MARKET");
       for (const auto& trip : day.suppers)
@@ -88,8 +94,7 @@ namespace moppe::game {
 
     const market::Hall* visit_market (const MarketDay& day,
                                       std::string_view script) {
-      if (script == "market:parcel" || script == "market:meet" ||
-          script == "market:fire") {
+      if (from_counter (script) || script == "market:fire") {
         const auto* trip = supper_walk (day);
         return trip ? &day.halls[trip->hall] : nullptr;
       }
@@ -155,6 +160,28 @@ namespace moppe::game {
       };
       const auto side = h->bay.side ();
       const auto top = h->bay.bench.top;
+      if (camera == "cupboard" || camera == "rims" || camera == "verge") {
+        const auto* trip = supper_walk (day);
+        if (!trip || !trip->cupboard)
+          return;
+        const auto& c = trip->cupboard->shelf;
+        if (camera == "rims")
+          place (c,
+                 displacement (-.565f * m, .372f * m, -1.32f * m),
+                 displacement ({}, .139f * m, {}),
+                 32.f * u::deg);
+        else if (camera == "verge")
+          place (c,
+                 displacement (-5.25f * m, .61f * m, -2.91f * m),
+                 displacement ({}, .076f * m, -.99f * m),
+                 34.f * u::deg);
+        else
+          place (c,
+                 displacement (2.31f * m, .375f * m, -1.98f * m),
+                 displacement ({}, .014f * m, -.608f * m),
+                 40.f * u::deg);
+        return;
+      }
       if (camera == "glade" || camera == "bowl" || camera == "woodpile" ||
           camera == "voices" || camera == "wayfarers" ||
           camera == "tablecloth") {
@@ -416,7 +443,7 @@ namespace moppe::game {
     // the other carries it all the way down to the shelter.
     void supper_input (const ScriptStage& s,
                        const market::Provisions& trip,
-                       bool meet,
+                       std::string_view script,
                        seconds_t t,
                        seconds_t interval,
                        InputFrame& input) {
@@ -477,6 +504,43 @@ namespace moppe::game {
           use (Verb::take_portion, "take");
         return;
       }
+      // Walk right up to a returned box, using the same reach and
+      // button as a guest. Step back to see who comes to collect.
+      if (script == "market:store" && trip.cupboard) {
+        const auto& c = *trip.cupboard;
+        const auto target = terrain::nearest_image (c.shelf.at, feet, period);
+        const auto reach = length (plan (target) - plan (feet));
+        const auto look = [&] (position_t p) {
+          return steer_toward (s.session.walker (),
+                               p,
+                               2.64f * u::rad / sec,
+                               interval,
+                               input.look_yaw);
+        };
+        if (visit && visit->put_down) {
+          if (seconds_between (clock, visit->given) < 1.16f * sec)
+            return;
+          const market::company::Track line { trip.walk,
+                                              trip.stations,
+                                              trip.table.forward };
+          const auto clear = at_height (line.point (c.station - 3.74f * m), {});
+          const auto wait = terrain::nearest_image (clear, feet, period);
+          if (length (plan (wait) - plan (feet)) < .25f * m)
+            look (target);
+          else if (look (wait).ahead > .87f)
+            input.drive = .74f * control_signal[one];
+          return;
+        }
+        if (!visit && help.carrying && reach < 2.1f * m &&
+            market::phase (clock) + 1.5f * sec < c.meet) {
+          if (look (target).ahead > .976f) {
+            if (reach < .616f * m && use (Verb::store_portion, "store"))
+              return;
+            input.drive = .58f * control_signal[one];
+          }
+          return;
+        }
+      }
       if (visit && seconds_between (clock, visit->given) <
                      (visit->meeting ? 6.18f : 1.4f) * sec)
         return;
@@ -510,7 +574,7 @@ namespace moppe::game {
           use (Verb::leave_portion, "leave");
         return;
       }
-      if (meet && help.carrying && apart < 1.69f * m &&
+      if (script != "market:parcel" && help.carrying && apart < 1.69f * m &&
           use (Verb::give_portion, "give"))
         return;
       if (read.ahead < .84f)
@@ -972,10 +1036,9 @@ namespace moppe::game {
                                     -.16f * u::m, meters_t {}, -.40f * u::m)),
                 car.point (displacement (caddy_model::seat_passenger)) };
     } else if (script == "market" || script == "market:lift" ||
-               script == "market:parcel" || script == "market:meet" ||
-               script == "market:fire" || script == "market:road" ||
-               script == "market:guest" || script == "market:greens" ||
-               script == "market:fish") {
+               from_counter (script) || script == "market:fire" ||
+               script == "market:road" || script == "market:guest" ||
+               script == "market:greens" || script == "market:fish") {
       const auto& day = s.places.layout.market;
       const auto* chosen = day ? visit_market (*day, script) : nullptr;
       if (!chosen) {
@@ -1006,8 +1069,7 @@ namespace moppe::game {
             stand = { origin, start };
             break;
           }
-      } else if (script == "market:parcel" || script == "market:meet" ||
-                 script == "market:fire") {
+      } else if (from_counter (script) || script == "market:fire") {
         const auto& trip = *supper_walk (*day);
         const bool at_fire = script == "market:fire";
         const auto& path = trip.walk.points;
@@ -1630,11 +1692,10 @@ namespace moppe::game {
     }
     if (script.starts_with ("market")) {
       market_camera (s, script);
-      if ((script == "market:parcel" || script == "market:meet") &&
-          s.places.layout.market) {
+      if (from_counter (script) && s.places.layout.market) {
         log_shore_walk (s, t, interval);
         if (const auto* trip = supper_walk (*s.places.layout.market))
-          supper_input (s, *trip, script == "market:meet", t, interval, input);
+          supper_input (s, *trip, script, t, interval, input);
         return input;
       }
       if (script == "market:lift") {

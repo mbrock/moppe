@@ -6,6 +6,14 @@
 #include <vector>
 
 namespace moppe::game::market {
+  // The keeper passes within arm's reach of the open side on the
+  // way to market. Meet is measured on the public service clock.
+  struct Cupboard {
+    SiteFrame shelf;
+    meters_t station {};
+    seconds_t meet {};
+  };
+
   // One walk from a public table to a shelter. The two orders can
   // come from different places, on entirely different vehicles.
   struct Provisions {
@@ -18,6 +26,8 @@ namespace moppe::game::market {
     std::vector<SiteTrail> detours;
     std::vector<meters_t> stations;
     seconds_t ready {}, leave_fire {}, at_table {}, leave_table {}, home {};
+    bool remembered = false;
+    std::optional<Cupboard> cupboard;
   };
 
   std::vector<Provisions> provisions (const MarketDay&,

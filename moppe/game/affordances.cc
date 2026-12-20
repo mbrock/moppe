@@ -962,6 +962,7 @@ namespace moppe::game {
     case Verb::take_portion:
     case Verb::return_portion:
     case Verb::give_portion:
+    case Verb::store_portion:
     case Verb::leave_portion:
     case Verb::wait_at_fire:
     case Verb::share_supper:

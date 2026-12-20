@@ -2420,6 +2420,28 @@ namespace moppe::game {
                                   direction_value (h.frame.forward),
                                   position_value (h.frame.at)) });
       }
+      for (const auto& p : plan.market->suppers) {
+        if (!p.cupboard)
+          continue;
+        const auto& f = p.cupboard->shelf;
+        render::DrawList dl;
+        market::draw_cupboard (dl);
+        m_pieces.push_back (
+          { .mesh = renderer.create_mesh (dl),
+            .origin = f.at,
+            .reach = 198.f * u::m,
+            .frame = Mat4::basis (direction_value (f.across ()),
+                                  direction_value (up),
+                                  direction_value (f.forward),
+                                  position_value (f.at)) });
+        for (int i : { -1, 1 })
+          m_colliders.push_back (
+            { .root = f.world (
+                displacement (i * .203f * u::m, -.961f * u::m, .027f * u::m)),
+              .axis = up,
+              .height = 1.198f * u::m,
+              .radius = .217f * u::m });
+      }
       if (!lettering.empty ())
         m_market_boards = renderer.create_world_text (lettering);
     }

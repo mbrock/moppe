@@ -31,6 +31,7 @@ namespace moppe::game::market {
                     std::span<const BusRider> passengers = {});
   void serve (render::DrawList&, const AvatarSkeleton&, Spoonful);
   void crate (render::DrawList&, Goods, bool filled);
+  void draw_cupboard (render::DrawList&);
   void furnish (render::DrawList&,
                 const Hall&,
                 const MarketDay&,

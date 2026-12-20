@@ -21,6 +21,8 @@ namespace moppe::game::market {
     std::optional<SiteFrame> meeting;
     unsigned visits {};
     std::optional<play_time_t> shared;
+    // At a cupboard the two people need not be there together.
+    std::optional<SiteFrame> put_down;
   };
 
   // A field of public schedules, changed locally by a pair of hands.
@@ -28,8 +30,11 @@ namespace moppe::game::market {
   struct Hospitality {
     std::optional<Portion> carrying;
     std::vector<Welcome> book;
+    unsigned meals {};
 
     const Welcome* last (std::size_t delivery) const;
-    void give (play_time_t now, std::optional<SiteFrame> meeting);
+    void give (play_time_t now,
+               std::optional<SiteFrame> meeting,
+               std::optional<SiteFrame> put_down = {});
   };
 }

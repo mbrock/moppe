@@ -6,6 +6,7 @@
 #include <moppe/environment.hh>
 #include <moppe/game/boatyard.hh>
 #include <moppe/game/camp.hh>
+#include <moppe/game/guest_book.hh>
 #include <moppe/game/market.hh>
 #include <moppe/game/rail_route.hh>
 #include <moppe/game/scene_lights.hh>
@@ -399,7 +400,9 @@ namespace moppe::game {
                                            0.0f * proportion[one]);
   }
 
-  void fit_markets (WorldLayout& world, const WorldGround& ground) {
+  void fit_markets (WorldLayout& world,
+                    const WorldGround& ground,
+                    const market::GuestBook* book) {
     auto& layout = world.layout;
     if (layout.market && !layout.market->fitted) {
       MOPPE_PROFILE_ZONE ("startup.fit_harbors");
@@ -462,8 +465,23 @@ namespace moppe::game {
         }
       day->suppers =
         market::provisions (*day, graph, world.convivial, layout, land);
-      for (const auto& meal : day->suppers)
+      for (auto& meal : day->suppers) {
         meal.walk.clear_way (layout, land, 1.02f * u::m);
+        if (!book)
+          continue;
+        const auto note = book->recall (meal);
+        if (!note)
+          continue;
+        meal.remembered = true;
+        if (!note->bend)
+          continue;
+        const auto at = *note->bend;
+        meal.cupboard = market::fit_cupboard (
+          meal, at, layout, land, levels (ground, at, 21.f * u::m));
+        if (meal.cupboard)
+          layout.clearings.push_back (
+            { meal.cupboard->shelf.at, 1.32f * u::m });
+      }
       layout.index_footprints ();
       day->fitted = true;
       day->report ();

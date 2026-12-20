@@ -111,6 +111,11 @@ namespace moppe::game {
                 << seconds_value (trip.at_table) << " to "
                 << seconds_value (trip.leave_table) << " s at table, "
                 << seconds_value (trip.home) << " s home";
+      if (trip.remembered)
+        std::cerr << ", remembered";
+      if (const auto& c = trip.cupboard)
+        std::cerr << ", cupboard " << meters_value (c->station) << " m at "
+                  << seconds_value (c->meet) << " s";
       if (trip.errand)
         std::cerr << ", box " << errands[*trip.errand].delivery;
       if (trip.second)

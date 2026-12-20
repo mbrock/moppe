@@ -17,7 +17,9 @@ namespace moppe::game::market {
     return i == book.end () ? nullptr : &*i;
   }
 
-  void Hospitality::give (play_time_t clock, std::optional<SiteFrame> meeting) {
+  void Hospitality::give (play_time_t clock,
+                          std::optional<SiteFrame> meeting,
+                          std::optional<SiteFrame> put_down) {
     if (!carrying)
       return;
     auto i = std::ranges::find (book, carrying->delivery, &Welcome::delivery);
@@ -25,6 +27,7 @@ namespace moppe::game::market {
     w.delivery = carrying->delivery;
     w.given = clock;
     w.meeting = meeting;
+    w.put_down = put_down;
     ++w.visits;
     w.shared.reset ();
     carrying.reset ();
@@ -113,6 +116,13 @@ namespace moppe::game::market {
         return offer (Verb::leave_portion);
       if (at_counter && now < p.leave_table - 2.94f * s && now >= p.ready)
         return offer (Verb::return_portion);
+      if (p.cupboard && now + 1.48f * s < p.cupboard->meet) {
+        const auto& shelf = p.cupboard->shelf;
+        const auto q = shelf.local (feet, here.places->period);
+        if (close (shelf.at, .91f * m) && z_of (q) < -.29f * m &&
+            abs (x_of (q)) < .54f * m)
+          return offer (Verb::store_portion);
+      }
       if (now < p.leave_fire || now > p.at_table ||
           length (terrain::torus_offset (
             plan (feet), plan (p.fire.at), here.places->period)) >
@@ -142,12 +152,16 @@ namespace moppe::game::market {
       help.carrying.reset ();
     } else if (a.verb == Verb::leave_portion) {
       help.give (clock, {});
-    } else if (a.verb == Verb::give_portion) {
+    } else if (a.verb == Verb::store_portion || a.verb == Verb::give_portion) {
       WalkerPose w;
       w.position = session.walker ().position ();
       w.heading = session.walker ().heading ();
-      help.give (
-        clock, hold_portion (w, p, clock, *help.carrying, here.places->period));
+      const auto from =
+        hold_portion (w, p, clock, *help.carrying, here.places->period);
+      if (a.verb == Verb::store_portion)
+        help.give (clock, p.cupboard->shelf, from);
+      else
+        help.give (clock, from);
     } else if (a.verb == Verb::wait_at_fire) {
       const auto until = scene (p, logic, here).home - approach;
       logic.m_bus_lead += duration_t (until - phase (clock));
@@ -155,6 +169,7 @@ namespace moppe::game::market {
       for (auto& visit : help.book)
         if (visit.delivery == p.delivery) {
           visit.shared = clock;
+          ++help.meals;
           logic.m_body.eat ((p.second ? .5f : .32f) * proportion[one]);
           break;
         }

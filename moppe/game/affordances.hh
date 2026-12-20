@@ -120,6 +120,7 @@ namespace moppe::game {
       return_portion,
       give_portion,
       leave_portion,
+      store_portion,
       wait_at_fire,
       share_supper,
     };

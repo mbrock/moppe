@@ -39,8 +39,14 @@ namespace moppe::game {
     const Harbor* harbor (std::string_view name = {}) const;
   };
 
+  namespace market {
+    struct GuestBook;
+  }
+
   // Once all pads are known but before signs and trees go in.
-  void fit_markets (WorldLayout&, const WorldGround&);
+  void fit_markets (WorldLayout&,
+                    const WorldGround&,
+                    const market::GuestBook* = nullptr);
 
   void sound_harbors (PlacesPlan& places,
                       const terrain::RouteGraph& graph,

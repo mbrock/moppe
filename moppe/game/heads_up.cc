@@ -316,6 +316,7 @@ namespace moppe::game {
       case Verb::take_portion:
       case Verb::return_portion:
       case Verb::give_portion:
+      case Verb::store_portion:
       case Verb::leave_portion:
       case Verb::wait_at_fire:
       case Verb::share_supper: {
@@ -335,6 +336,8 @@ namespace moppe::game {
           return same ("Put the parcel back");
         if (a.verb == Verb::give_portion)
           return same ("Give supper to the keeper of " + where);
+        if (a.verb == Verb::store_portion)
+          return { "Leave supper in the cupboard", "For " + where };
         if (a.verb == Verb::leave_portion)
           return same ("Leave supper by the fire");
         if (a.verb == Verb::wait_at_fire)
