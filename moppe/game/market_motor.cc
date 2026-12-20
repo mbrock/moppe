@@ -244,7 +244,8 @@ namespace moppe::game::market {
       normalized (cross (direction_value (forward), direction_value (left))));
     car.steer = steer;
     car.wheel_spin = std::fmod (scalar_value (along / tyre), PI2) * u::rad;
-    car.velocity = velocity (direction_value (forward) * speed_value (speed));
+    car.velocity = velocity (direction_value (forward) * speed_value (speed) +
+                             direction_value (left) * speed_value (lateral));
     for (int i = 0; i < 4; i++)
       car.wheel_drop[i] =
         centre + (i % 2 ? -bank : bank) + (i < 2 ? pitch : -pitch) - levels[i];

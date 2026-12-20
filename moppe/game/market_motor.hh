@@ -27,6 +27,7 @@ namespace moppe::game::market {
       meters_t along {};
       speed_t speed {};
       radians_t steer {};
+      speed_t lateral {}; // cab travel across the rear axle at lock
       CarPose
       pose (const std::function<meters_t (plan_position_t)>& floor) const;
     };

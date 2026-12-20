@@ -246,10 +246,13 @@ namespace moppe::game {
     if (const auto& day = m_places.layout.market) {
       const auto time = market::phase (now);
       for (const auto& job : day->hauls) {
-        if (time < job.load.back || time >= job.unload.out)
+        const auto& home = job.homeward;
+        const bool returning = home && time >= home->depart - 6.4f * u::s &&
+                               time < home->arrive + 2.5f * u::s;
+        if (!returning && (time < job.load.back || time >= job.unload.out))
           continue;
         const auto& run = day->traffic.runs[job.run];
-        const auto truck = job.road.drive (time - run.depart);
+        const auto truck = job.at (run, time);
         const auto q = truck.frame.at;
         if (length (terrain::torus_offset (plan (ear), q, period)) >
             92.f * u::m)
@@ -261,9 +264,10 @@ namespace moppe::game {
         if (diesel.gain <= scene.diesel.gain)
           continue;
         scene.diesel = diesel;
-        scene.throttle = std::min (
-          1.f * proportion[one],
-          quantity_cast<proportion> (truck.speed / (14.2f * u::m / u::s)));
+        scene.throttle =
+          std::min (1.f * proportion[one],
+                    quantity_cast<proportion> (abs (truck.speed) /
+                                               (14.2f * u::m / u::s)));
         scene.downshift =
           scene.throttle *
           smoothstep (.06f, .23f, std::abs (radians_value (truck.steer)));

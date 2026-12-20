@@ -370,6 +370,8 @@ namespace moppe::game {
             return "the supper parcel";
           case Kind::both:
             return "both orders";
+          case Kind::homeward:
+            return "the ride home";
           case Kind::neighbours:
             return "the neighbours";
           }
@@ -433,8 +435,10 @@ namespace moppe::game {
         if (!day || a.object >= day->hauls.size ())
           return same ("Market pickup");
         const auto& job = day->hauls[a.object];
-        const auto& next = day->halls[job.unload.hall].name;
-        const auto& from = day->halls[job.load.hall].name;
+        const auto now = market::phase (bus_time (w.session.logic ()));
+        const auto run = job.leg (day->traffic.runs[job.run], now);
+        const auto& next = day->halls[run.to.hall].name;
+        const auto& from = day->halls[run.from.hall].name;
         if (a.verb == Verb::board_pickup)
           return { "Ride to " + next, "A seat in the market pickup" };
         if (a.verb == Verb::await_driver)

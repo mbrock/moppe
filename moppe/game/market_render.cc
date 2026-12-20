@@ -909,11 +909,20 @@ namespace moppe::game::market {
     }
     for (const auto& job : day.hauls) {
       const auto& run = day.traffic.runs[job.run];
-      const auto motor = job.road.drive (time - run.depart);
+      const auto motor = job.at (run, time);
       const auto range =
         length (terrain::torus_offset (plan (eye), motor.frame.at, period));
-      if (range > (casting ? 172.f : 412.f) * m)
+      if (range > (casting ? 172.f : 412.f) * m) {
+        // The driver can be long gone while the boxes stay here.
+        if (time >= job.unload.back)
+          for (auto k : job.errands) {
+            const auto& e = day.errands[k];
+            const auto b =
+              company::counter (day.halls[job.unload.hall], e.slot);
+            show_box (b.frame, b.up, e);
+          }
         continue;
+      }
       auto scene = service (day, job, time, period, ground);
       auto& car = scene.pickup;
       car.position = terrain::nearest_image (car.position, eye, period);

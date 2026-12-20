@@ -326,7 +326,7 @@ namespace moppe::game::market {
     using namespace company;
     Service output;
     const auto& run = day.traffic.runs[job.run];
-    output.pickup = job.road.drive (now - run.depart).pose (ground);
+    output.pickup = job.at (run, now).pose (ground);
     for (const auto* stop : { &job.load, &job.unload })
       if (now >= stop->out && now < stop->back)
         output.walking = on_foot (*stop, now, ground);

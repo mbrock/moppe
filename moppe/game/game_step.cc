@@ -108,11 +108,12 @@ namespace moppe::game {
         .filming = m_letters.filming (),
         .pointing = point_view (),
         .studio = m_studio.camera_active (),
-        .script = !walk.empty () && walk != "ice" && walk != "ski" &&
-                  (logic ().m_doing == Doing::on_foot () || walk == "bump" ||
-                   walk == "trailer" || walk == "boat-fish" ||
-                   walk == "shore:launch" || walk == "shore:delivery" ||
-                   walk == "shore:return" || walk == "market:lift"),
+        .script =
+          !walk.empty () && walk != "ice" && walk != "ski" &&
+          (logic ().m_doing == Doing::on_foot () || walk == "bump" ||
+           walk == "trailer" || walk == "boat-fish" || walk == "shore:launch" ||
+           walk == "shore:delivery" || walk == "shore:return" ||
+           walk == "market:lift" || walk == "market:back"),
         .demo = m_demo.options ().pilot (),
         .dialog = dialog_open (),
         .reading_map = m_heads_up.map.open () });

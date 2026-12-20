@@ -1,7 +1,7 @@
 #pragma once
 
 #include <moppe/game/market_hall.hh>
-#include <moppe/game/market_motor.hh>
+#include <moppe/game/market_turn.hh>
 #include <moppe/game/market_walk.hh>
 
 #include <functional>
@@ -31,6 +31,18 @@ namespace moppe::game::market {
     std::vector<std::size_t> errands;
     Handling load, unload;
     MotorWay road;
+    std::optional<Homeward> homeward;
+
+    // The same stop, door, movement and timetable for a spectator,
+    // a passenger and the driver. Alight before the next boarding.
+    struct Leg {
+      const Handling& from;
+      const Handling& to;
+      seconds_t depart, arrive, alight;
+      seconds_t turning_out {}, turning_in {};
+    };
+    Leg leg (const Run&, seconds_t now) const;
+    MotorWay::Motion at (const Run&, seconds_t now) const;
   };
 
   // A loading place must have room for a parked pickup, for the
@@ -42,6 +54,14 @@ namespace moppe::game::market {
                              const PlacesPlan& places,
                              const PlaceGround& land,
                              const Survey& survey);
+
+  std::optional<Homeward> plan_return (const Haul&,
+                                       const MarketDay&,
+                                       const terrain::RouteGraph&,
+                                       const ConvivialPlacesPlan&,
+                                       const PlacesPlan&,
+                                       const PlaceGround&,
+                                       const Survey&);
 
   // False if a box for this place has a journey of its own.
   bool stock_shelf (const MarketDay&, const Hall&, std::size_t slot);

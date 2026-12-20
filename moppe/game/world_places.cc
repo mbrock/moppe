@@ -505,6 +505,25 @@ namespace moppe::game {
           layout.clearings.push_back ({ seat->at, 2.67f * u::m });
         }
       }
+      for (auto& job : day->hauls) {
+        job.homeward = market::plan_return (
+          job,
+          *day,
+          graph,
+          world.convivial,
+          layout,
+          land,
+          [&] (plan_position_t q) { return levels (ground, q, 21.f * u::m); });
+        if (const auto& home = job.homeward) {
+          for (const auto* turn : { &home->leaving, &home->parking })
+            for (seconds_t t {}; t < turn->duration (); t += .65f * u::s) {
+              const auto q =
+                terrain::wrap (turn->drive (t).frame.at, land.period);
+              layout.clearings.push_back (
+                { terrain::at_elevation (q, land.ground (q)), 2.92f * u::m });
+            }
+        }
+      }
       for (std::size_t i = 0; i < day->halls.size (); ++i) {
         auto& hall = day->halls[i];
         // Take the fine survey only for streets with two walks.

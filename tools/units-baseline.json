@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 98.7,
       "files": 309,
-      "typed": 9397,
+      "typed": 9417,
       "raw_float": 50,
       "raw_vector": 77,
-      "escapes": 4044
+      "escapes": 4053
     },
     "Garden planner": {
       "share": 63.9,
@@ -84,7 +84,7 @@
     "Places & camp": {
       "share": 98.8,
       "files": 19,
-      "typed": 1839,
+      "typed": 1841,
       "raw_float": 15,
       "raw_vector": 8,
       "escapes": 791
@@ -132,7 +132,7 @@
     "Tests": {
       "share": 69.7,
       "files": 190,
-      "typed": 2743,
+      "typed": 2745,
       "raw_float": 932,
       "raw_vector": 261,
       "escapes": 2582

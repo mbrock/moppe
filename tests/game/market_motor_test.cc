@@ -1,5 +1,6 @@
 #include <moppe/game/affordances.hh>
 #include <moppe/game/bus.hh>
+#include <moppe/game/convivial_places.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/keeper.hh>
@@ -216,6 +217,51 @@ MOPPE_TEST (market_passenger_can_wait_for_the_driver_and_ride_to_the_far_door) {
       ++seen;
     });
   MOPPE_CHECK (seen == 1);
+
+  // The driver still has to work. At the end of the last walk
+  // there is time to catch a ride back through the same seam.
+  book->traffic.deliveries = coast.day.deliveries;
+  PlaceGround land;
+  land.period = period;
+  land.water = [] (plan_position_t) {
+    return terrain::surface_elevation_point (-2.f * m);
+  };
+  job.homeward = plan_return (
+    job, *book, coast.graph, {}, places, land, [] (plan_position_t) {
+      return [] (plan_position_t) { return carpentry::Sounding {}; };
+    });
+  MOPPE_CHECK (job.homeward.has_value ());
+  const auto busy = button (Button::mount);
+  MOPPE_CHECK (!busy || busy->verb != Verb::board_pickup);
+  logic.m_total_time += 100. * u::s;
+  const auto again = button (Button::mount);
+  MOPPE_CHECK (again && again->verb == Verb::board_pickup);
+  act (*again);
+  MOPPE_CHECK (logic.m_doing == Doing::on_market_run ());
+  const auto wait_again = button (Button::use);
+  MOPPE_CHECK (wait_again && wait_again->verb == Verb::await_driver);
+  act (*wait_again);
+  logic.m_total_time += 6. * u::s;
+  follow_ride (session, here);
+  const auto turning = button (Button::use);
+  MOPPE_CHECK (!turning || turning->verb != Verb::ride_ahead);
+  logic.m_total_time += 27. * u::s;
+  follow_ride (session, here);
+  const auto go_home = button (Button::use);
+  MOPPE_CHECK (go_home && go_home->verb == Verb::ride_ahead);
+  act (*go_home);
+  const auto& home = *job.homeward;
+  MOPPE_CHECK (phase (bus_time (logic)) <
+               home.arrive - home.parking.duration ());
+  logic.m_total_time += duration_t (home.parking.duration ()) + 11. * u::s;
+  follow_ride (session, here);
+  const auto down = button (Button::mount);
+  MOPPE_CHECK (down && down->moment == Affordance::Moment::step_down);
+  act (*down);
+  MOPPE_CHECK (logic.m_doing == Doing::on_foot ());
+  MOPPE_CHECK (length (terrain::torus_offset (
+                 plan (session.subject_position ()), plan (near), period)) <
+               .01f * m);
 }
 
 MOPPE_TEST (market_supper_can_be_returned_passed_on_the_path_and_shared_once) {
@@ -305,4 +351,120 @@ MOPPE_TEST (market_supper_can_be_returned_passed_on_the_path_and_shared_once) {
   logic.m_total_time += 7. * si::second;
   act (*share);
   MOPPE_CHECK (help.book.front ().shared == ate);
+}
+
+MOPPE_TEST (market_three_point_turn_reverses_at_rest_in_both_directions) {
+  using namespace test_lorry;
+  const auto bay = spatial::PlanFrame::rotated (
+    plan_position (19.f * m, 3.2f * m), 40.f * u::deg);
+  MOPPE_CHECK (!Turn::between (bay, true, .3f * m, 5.f * m));
+  MOPPE_CHECK (!Turn::between (bay, true, 10.f * m, 5.f * m));
+  for (const int side : { -1, 1 })
+    for (const bool leaving : { false, true }) {
+      auto arc = Turn::between (bay, leaving, side * 5.3f * m, 5.36f * m);
+      MOPPE_CHECK (arc.has_value ());
+      const auto end = arc->duration ();
+      const auto step = .02f * s;
+      const auto opposite = bay.world (side * 5.3f * m, -Turn::wheelbase);
+      auto before = arc->drive (-step);
+      MOPPE_CHECK (before.frame.at == (leaving ? bay.at : opposite));
+      MOPPE_CHECK (before.speed == speed_t {} && before.steer == radians_t {});
+      auto forward = 0, reverse = 0;
+      for (seconds_t t {}; t < end + 2 * step; t += step) {
+        const auto now = arc->drive (t);
+        if (now.speed > speed_t {} && before.speed <= speed_t {})
+          ++forward;
+        if (now.speed < speed_t {} && before.speed >= speed_t {})
+          ++reverse;
+        // The rear axle rolls without slipping while the cab sweeps
+        // outwards. Travel in reverse must unwind the wheels.
+        const auto delta = now.frame.world ({}, -Turn::axle) -
+                           before.frame.world ({}, -Turn::axle);
+        const auto dz = now.frame.local_offset (delta);
+        MOPPE_CHECK (abs (x_of (dz)) < .00029f * m);
+        MOPPE_CHECK (abs (z_of (dz) - (now.along - before.along)) <
+                     .00012f * m);
+        MOPPE_CHECK (abs (now.speed - before.speed) < .085f * m / s);
+        const auto q = now.frame.local_offset (now.frame.at - before.frame.at);
+        MOPPE_CHECK (abs (x_of (q) - now.lateral * step) < .00059f * m);
+        before = now;
+      }
+      MOPPE_CHECK (forward == 2 && reverse == 1);
+      MOPPE_CHECK (before.frame.at == (leaving ? opposite : bay.at));
+      MOPPE_CHECK (before.speed == speed_t {} &&
+                   abs (before.steer) < .0001f * u::rad);
+    }
+}
+
+MOPPE_TEST (market_return_needs_time_dry_tyres_and_an_empty_apron) {
+  using namespace test_lorry;
+  Coast coast;
+  MarketDay book;
+  book.traffic = coast.day;
+  book.traffic.runs.push_back (coast.run);
+  auto& run = book.traffic.runs.front ();
+  const auto route = trace_run (run, book.traffic, coast.graph);
+  MOPPE_CHECK (route.has_value ());
+  market::Haul job;
+  job.load.parking = route->lay_by (false, 7.f * m, -3.49f * m);
+  job.unload.parking = route->lay_by (true, 7.f * m, -3.49f * m);
+  job.unload.hall = 1;
+  job.unload.back = run.arrive + 73.f * s;
+  job.road = *route->join (
+    job.load.parking, job.unload.parking, run.arrive - run.depart);
+  auto& meal = book.suppers.emplace_back ();
+  meal.hall = 1;
+  meal.home = 1600.f * s;
+  meal.walk.distance = 500.f * m;
+  auto lake = 2.f * m;
+  PlaceGround land;
+  land.period = coast.graph.period;
+  land.water = [&] (plan_position_t) {
+    return terrain::surface_elevation_point (lake);
+  };
+  ConvivialPlacesPlan village;
+  PlacesPlan layout;
+  auto try_it = [&] {
+    return plan_return (
+      job, book, coast.graph, village, layout, land, [] (plan_position_t) {
+        return [] (plan_position_t) {
+          return carpentry::Sounding { 4.f * m, 4.f * m };
+        };
+      });
+  };
+  job.homeward = try_it ();
+  MOPPE_CHECK (job.homeward.has_value ());
+  const auto& home = *job.homeward;
+  MOPPE_CHECK (home.depart > meal.home + 400.f * s);
+  const auto begin = job.leg (run, run.arrive);
+  const auto back = job.leg (run, job.unload.back + 12.f * s);
+  MOPPE_CHECK (begin.to.hall == 1 && back.from.hall == 1 && back.to.hall == 0);
+  MOPPE_CHECK (home.arrive < round_time && back.arrive == home.arrive);
+  MOPPE_CHECK (job.at (run, home.depart).along == job.road.track.back ().along);
+  MOPPE_CHECK (job.at (run, home.depart).frame == job.unload.parking.frame);
+  MOPPE_CHECK (job.at (run, home.arrive).frame == job.load.parking.frame);
+  const auto end = home.arrive - back.turning_in;
+  for (auto cut :
+       { home.depart, home.depart + back.turning_out, end, home.arrive }) {
+    const auto a = job.at (run, cut - .01f * s);
+    const auto b = job.at (run, cut + .01f * s);
+    MOPPE_CHECK (length (a.frame.at - b.frame.at) < .002f * m);
+    MOPPE_CHECK (abs (a.along - b.along) < .002f * m);
+    MOPPE_CHECK (abs (a.speed - b.speed) < .05f * m / s);
+  }
+  lake = 3.96f * m;
+  MOPPE_CHECK (!try_it ());
+  lake = 2.f * m;
+  village.props.push_back (
+    { .kind = ConvivialPropKind::Fountain,
+      .at = at_height (
+        terrain::wrap (job.unload.parking.frame.world (4.1f * m, 4.f * m),
+                       land.period),
+        {}),
+      .clearing_radius = 1.15f * m });
+  MOPPE_CHECK (!try_it ());
+  village.props.clear ();
+  MOPPE_CHECK (try_it ().has_value ());
+  job.unload.back = round_time - 45.f * s;
+  MOPPE_CHECK (!try_it ());
 }

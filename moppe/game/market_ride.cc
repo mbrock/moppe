@@ -54,10 +54,8 @@ namespace moppe::game::market {
     }
     void step_down (GameSession& session,
                     const Surroundings& here,
-                    const Haul& job,
-                    bool arrived) {
+                    const Handling& stop) {
       auto& logic = session.logic ();
-      const auto& stop = arrived ? job.unload : job.load;
       const auto& day = *today (here);
       const auto feet = terrain::nearest_image (door (stop.parking.frame),
                                                 plan (logic.m_seat_position),
@@ -86,7 +84,8 @@ namespace moppe::game::market {
       const auto k = logic.m_bus;
       if (k >= day->hauls.size ())
         return;
-      const auto& run = day->traffic.runs[day->hauls[k].run];
+      const auto& job = day->hauls[k];
+      const auto run = job.leg (day->traffic.runs[job.run], now);
       const bool early = now <= run.depart;
       const bool there = now >= run.arrive;
       // Waiting advances public transport, as at a ferry. Never
@@ -95,8 +94,8 @@ namespace moppe::game::market {
       if (own_clock && now < run.depart - run_up - 1.f * s)
         list.offer (
           { .verb = Verb::await_driver, .button = Button::use, .object = k });
-      else if (own_clock && now >= run.depart + 1.f * s &&
-               now < run.arrive - last_bit - 1.f * s)
+      else if (own_clock && now >= run.depart + run.turning_out + 1.f * s &&
+               now < run.arrive - run.turning_in - last_bit - 1.f * s)
         list.offer (
           { .verb = Verb::ride_ahead, .button = Button::use, .object = k });
       const auto moment = early                ? Moment::ordinary
@@ -110,19 +109,20 @@ namespace moppe::game::market {
       return;
     }
     if (logic.m_doing != Doing::on_foot () || logic.m_camp.resting ||
-        session.walker ().swimming () || logic.m_fire_hose ||
-        session.hauling () || session.carry.load != Load::none ||
-        session.carry.carried_by || line_out (logic.m_fishing.line) ||
+        logic.m_hospitality.carrying || session.walker ().swimming () ||
+        logic.m_fire_hose || session.hauling () ||
+        session.carry.load != Load::none || session.carry.carried_by ||
+        line_out (logic.m_fishing.line) ||
         logic.m_shore_repair.place == ShoreRepair::Place::carried)
       return;
     const auto period = here.places->period;
     const auto feet = session.walker ().position ();
     for (std::size_t k = 0; k < day->hauls.size (); ++k) {
       const auto& job = day->hauls[k];
-      const auto& run = day->traffic.runs[job.run];
+      const auto run = job.leg (day->traffic.runs[job.run], now);
       if (now >= run.depart || k > std::numeric_limits<std::uint8_t>::max ())
         continue;
-      const auto frame = job.load.parking.frame;
+      const auto frame = run.from.parking.frame;
       const auto q = door (frame);
       const auto d = terrain::torus_offset (q, plan (feet), period);
       if (length (d) > 1.94f * m || x_of (frame.local_offset (d)) > 1.12f * m ||
@@ -154,14 +154,14 @@ namespace moppe::game::market {
     const auto& job = day->hauls[logic.m_bus];
     const auto& run = day->traffic.runs[job.run];
     const auto now = phase (bus_time (logic));
+    const auto leg = job.leg (run, now);
     // At the last stop the passenger can stay to see the unloading.
     // End the ride before the next market day can take the vehicle back.
-    if (now >= run.arrive &&
-        (logic.m_bus_alight || now >= job.unload.back + 8.f * s)) {
-      step_down (session, here, job, true);
+    if (now >= leg.arrive && (logic.m_bus_alight || now >= leg.alight)) {
+      step_down (session, here, leg.to);
       return;
     }
-    const auto car = body (job.road.drive (now - run.depart),
+    const auto car = body (job.at (run, now),
                            *here.surface,
                            logic.m_seat_position,
                            here.places->period);
@@ -178,9 +178,9 @@ namespace moppe::game::market {
       return;
     const auto& day = *today (here);
     const auto& job = day.hauls[a.object];
-    const auto& run = day.traffic.runs[job.run];
     auto& logic = session.logic ();
-    auto now = phase (bus_time (logic));
+    const auto now = phase (bus_time (logic));
+    const auto run = job.leg (day.traffic.runs[job.run], now);
     if (a.verb == Verb::board_pickup) {
       logic.m_bus = static_cast<std::uint8_t> (a.object);
       logic.m_bus_seat = 0;
@@ -191,12 +191,13 @@ namespace moppe::game::market {
       follow_ride (session, here);
     } else if (a.verb == Verb::leave_pickup) {
       if (now <= run.depart || now >= run.arrive)
-        step_down (session, here, job, now >= run.arrive);
+        step_down (session, here, now >= run.arrive ? run.to : run.from);
       else
         logic.m_bus_alight = !logic.m_bus_alight;
     } else {
-      const auto target = a.verb == Verb::await_driver ? run.depart - run_up
-                                                       : run.arrive - last_bit;
+      const auto target = a.verb == Verb::await_driver
+                            ? run.depart - run_up
+                            : run.arrive - run.turning_in - last_bit;
       logic.m_bus_lead += duration_t (target - now);
       follow_ride (session, here);
       session.settle_camera (*here.surface);
@@ -212,7 +213,7 @@ namespace moppe::game::market {
     const auto t = phase (bus_time (logic));
     for (const auto& job : day.hauls) {
       const auto& run = day.traffic.runs[job.run];
-      const auto motion = job.road.drive (t - run.depart);
+      const auto motion = job.at (run, t);
       if (length (terrain::torus_offset (
             plan (near), motion.frame.at, period)) <= 110.f * u::m)
         emit (hitch::body (motion, ground, near, period));

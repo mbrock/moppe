@@ -23,6 +23,10 @@ namespace moppe::game::market {
     std::array<LoadPose, 2> box;
   };
 
+  namespace company {
+    LoadPose counter (const Hall& h, std::size_t slot);
+  }
+
   Service service (const MarketDay& day,
                    const Haul& job,
                    seconds_t now,

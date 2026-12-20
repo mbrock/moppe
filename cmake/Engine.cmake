@@ -299,6 +299,7 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/hospitality.cc
   moppe/game/trail_bridges.cc
   moppe/game/weather_roofs.cc
+  moppe/game/market_turn.cc
 )
 
 set(MOPPE_APPLICATION_SOURCES
