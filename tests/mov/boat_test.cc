@@ -1,5 +1,8 @@
 #include <moppe/game/boat_model.hh>
+#include <moppe/game/lake_route.hh>
+#include <moppe/game/skiff_pilot.hh>
 #include <moppe/mov/boat.hh>
+#include <moppe/terrain/torus.hh>
 
 #include <tests/test.hh>
 
@@ -262,4 +265,40 @@ MOPPE_TEST (a_swamped_boat_comes_up_awash_rather_than_flying_out) {
     highest = std::max<float> (highest, position_value (boat.position ())[1]);
   }
   MOPPE_CHECK (highest < 0.3f);
+}
+
+MOPPE_TEST (skiff_approaches_the_berth_under_power_and_backs_out_again) {
+  const auto lake = boat_test_ground ([] (float, float) { return -4.f; });
+  mov::Boat boat (lake);
+  game::LakeRoute chart;
+  for (auto [x, z] :
+       { std::pair { 432, 50 }, { 450, 50 }, { 529, 68 }, { 547, 68 } })
+    chart.points.push_back (plan_position (x * u::m, z * u::m));
+  const auto period = plan_extent (512.f * u::m, 512.f * u::m);
+  boat.place (
+    at_height (chart.points.front (), {}), unit_direction (Vec3 (1, 0, 0)), {});
+  auto water = still_water ();
+  for (bool reverse : { false, true }) {
+    std::size_t next = 1;
+    boat.set_parked (false);
+    bool arrived = false;
+    for (int i = 0; i < 60 * 90; ++i) {
+      const auto order =
+        game::steer_crossing (chart, boat, period, reverse, next);
+      if (order.arrived) {
+        arrived = true;
+        break;
+      }
+      boat.set_drive (order.drive);
+      boat.set_turn (order.turn);
+      boat.update (1.f * u::s / 60, water);
+    }
+    MOPPE_CHECK (arrived);
+    const auto target = reverse ? chart.points.front () : chart.points.back ();
+    MOPPE_CHECK (length (terrain::torus_offset (
+                   plan (boat.position ()), target, period)) < 1.f * u::m);
+    MOPPE_CHECK (boat.velocity ().magnitude () < .11f * u::m / u::s);
+    boat.set_parked (true);
+    boat_test_run (boat, 5.f);
+  }
 }

@@ -1,6 +1,8 @@
 #include <moppe/game/brygga_render.hh>
 
 #include <moppe/carpentry/brygga.hh>
+#include <moppe/game/boatyard.hh>
+#include <moppe/mov/boat.hh>
 #include <moppe/render/tube.hh>
 #include <moppe/shared/building_render.hh>
 #include <moppe/shared/mesh_primitives.hh>
@@ -417,20 +419,38 @@ namespace moppe::game {
                                        const Jetty& pier,
                                        WalkerPose* walker,
                                        position_t eye,
-                                       plan_extent_t period) {
+                                       plan_extent_t period,
+                                       const Boatyard* yard,
+                                       const mov::Boat* skiff) {
     using namespace brygga;
     using Place = ShoreRepair::Place;
     if (state.place == Place::absent || !pier.fitted ||
         !pier.fitted->missing_end ())
       return std::nullopt;
-    const auto fixed = state.place == Place::fastened;
-    const auto top =
-      world (pier, {}, fixed ? meters_t {} : Brygga::plank, state.station);
-    const auto on_wood = terrain::nearest_image (top, eye, period);
-    if ((eye - on_wood).magnitude () > 120.f * m)
-      return std::nullopt;
-    const SiteFrame rest { on_wood, pier.out };
     const bool raising = state.place == Place::carried;
+    const auto support = state.support ();
+    SiteFrame rest;
+    if (support == Place::bench && yard && yard->workshop) {
+      const auto site = yard->waterline ();
+      const auto& bay = *yard->workshop;
+      rest = { site.world (displacement (bay.bench.x - bay.side () * .185f * m,
+                                         bay.bench.top + Brygga::plank,
+                                         bay.bench_z)),
+               bay.side () > 0 ? site.across () : -site.across () };
+    } else if (support == Place::aboard && skiff) {
+      // The board rides lengthwise on the gunwale, clear of the helm.
+      rest = { repair::cargo (*skiff), spatial::level_dir (skiff->left ()) };
+    } else {
+      const auto height =
+        support == Place::fastened ? meters_t {} : Brygga::plank;
+      rest = { world (pier, {}, height, state.station), pier.out };
+    }
+    const auto on_wood = terrain::nearest_image (rest.at, eye, period);
+    rest.at = on_wood;
+    if (raising && !walker)
+      return std::nullopt;
+    if (!raising && (eye - on_wood).magnitude () > 120.f * m)
+      return std::nullopt;
     if (!walker || (!raising && state.age >= WalkerPose::pick_time))
       return rest;
 
@@ -445,11 +465,11 @@ namespace moppe::game {
                               : ease (ShoreRepair::touch, seconds_t {});
     auto out = spatial::level_dir (walker->heading);
     // Either end can go to port. Take the smaller turn.
-    if (dot (direction_value (out), direction_value (pier.out)) < 0.f)
+    if (dot (direction_value (out), direction_value (rest.forward)) < 0.f)
       out = -out;
-    const auto heading =
-      unit_direction (normalized (direction_value (out) * lift +
-                                  direction_value (pier.out) * (1.f - lift)));
+    const auto heading = unit_direction (
+      normalized (direction_value (out) * lift +
+                  direction_value (rest.forward) * (1.f - lift)));
     const auto hands =
       moved (moved (walker->position, walker->heading, .46f * m),
              world_up,
@@ -475,14 +495,16 @@ namespace moppe::game {
                    const Jetty& pier,
                    const render::Texture* timber,
                    const SiteFrame& top,
-                   bool fastened) {
+                   bool fastened,
+                   const mov::Boat* aboard) {
     dl.lit (true);
     dl.fogged (true);
     dl.push ();
-    dl.mult (Mat4::basis (direction_value (top.across ()),
-                          direction_value (brygga::world_up),
-                          direction_value (top.forward),
-                          position_value (top.at)));
+    dl.mult (Mat4::basis (
+      direction_value (aboard ? -aboard->forward () : top.across ()),
+      direction_value (aboard ? aboard->up () : brygga::world_up),
+      direction_value (aboard ? aboard->left () : top.forward),
+      position_value (top.at)));
     brygga::plank (
       dl, *pier.fitted, timber, {}, {}, {}, brygga::oak, true, fastened);
     dl.pop ();

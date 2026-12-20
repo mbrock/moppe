@@ -49,6 +49,29 @@ namespace moppe::game {
       seconds_t since = 0.0f * u::s;
     };
     Camp camp;
+    // The camera follows an ordinary sequence of actions. A change
+    // of leg depends on the loaded board, the hull and the walk.
+    struct Delivery {
+      enum class Leg {
+        table,
+        lift,
+        carry,
+        load,
+        launch,
+        outward,
+        land,
+        unload,
+        fit,
+        inspect,
+        embark,
+        homeward,
+        finish
+      };
+      Leg leg = Leg::table;
+      seconds_t since {};
+      std::size_t next = 1;
+    };
+    Delivery delivery;
   };
 
   // The cameras automated captures film with (MOPPE_WALK_CAMERA=side,

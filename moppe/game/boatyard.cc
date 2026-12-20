@@ -141,7 +141,8 @@ namespace moppe::game {
                        .length = d,
                        .deck = lake + shore_freeboard,
                        .half_width = .9f * u::m };
-          if (const auto skiff = shore_skiff_berth (pier, ground);
+          if (const auto skiff =
+                freight_berth (pier, ground, Mooring::departure);
               skiff && abs (y_of (*skiff) -
                             meters_t (lake.delta_from_zero ())) < .05f * u::m)
             return pier;
@@ -329,7 +330,7 @@ namespace moppe::game {
   std::optional<Boatyard> plan_boatyard (const PlacesPlan& places,
                                          const PlaceGround& ground,
                                          const Jetty& client) {
-    const auto berth = shore_skiff_berth (client, ground);
+    const auto berth = freight_berth (client, ground, Mooring::arrival);
     if (!berth)
       return std::nullopt;
     const yard::Plot plot { ground,

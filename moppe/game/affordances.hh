@@ -109,6 +109,9 @@ namespace moppe::game {
       lift_plank,
       lower_plank,
       mend_pier,
+      load_plank,
+      unload_plank,
+      return_plank,
     };
     Verb verb = Verb::stuck;
     // The button that does it; none for what is only said.

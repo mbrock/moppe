@@ -1248,6 +1248,41 @@ namespace moppe::game {
                    plan_value (view.period).z () * u::m);
   }
 
+  // Charted reaches are straight. Smoothing a bend could put the
+  // chart over the very point of land the sounding led us around.
+  void MapPen::waterway (render::CurveList& curves,
+                         const MapViewTransform& view,
+                         std::span<const plan_position_t> line) {
+    using namespace map_vec;
+    if (view.span_x > 6500.f * u::m)
+      return;
+    const std::array half { .95f * u::pt };
+    for_each_visible_run (
+      m_path, view, line, half, false, [&] (std::span<ScreenPt> run, bool) {
+        for (std::size_t i = 1; i < run.size (); ++i) {
+          const auto leg = run.subspan (i - 1, 2);
+          emit_spline_curves (curves,
+                              leg,
+                              false,
+                              DisplayColor (.06f, .24f, .32f),
+                              .83f * view.alpha,
+                              view.clip,
+                              .74f * u::pt,
+                              10.f * u::pt,
+                              4.8f * u::pt);
+          emit_spline_curves (curves,
+                              leg,
+                              false,
+                              DisplayColor (.96f, .95f, .77f),
+                              view.alpha,
+                              view.clip,
+                              {},
+                              10.f * u::pt,
+                              4.8f * u::pt);
+        }
+      });
+  }
+
   void MapPen::route (render::CurveList& curves,
                       const MapViewTransform& view,
                       const PostedRoute& route) {

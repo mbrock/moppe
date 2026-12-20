@@ -374,6 +374,9 @@ build, test, and change the code; read this when working on a feature.
   at its door and `shore:yard` by its skiff. Try `shore:guest` for
   the seat facing the workbench under the eave. Follow the [crossing
   survey](across-the-lake.md) from the woodlot to the working pier.
+  On a worn landing with a supplier, `shore:delivery` takes the board
+  from the bench by skiff. `shore:return` brings the boat home again.
+  Use `MOPPE_WALK_CAMERA=freight` for views from both banks.
   Add `MOPPE_SHORE_TRACE=1` to a recording of `shore:trail` for the
   [journey player](shore-centers.md#from-fork-to-water).
   Try the [rock material study](rock-relief.md) with `MOPPE_ROCK=relief`.

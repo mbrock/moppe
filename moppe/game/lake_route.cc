@@ -1,7 +1,8 @@
 #include <moppe/game/lake_route.hh>
 
-#include <moppe/game/shore_plan.hh>
+#include <moppe/game/places.hh>
 #include <moppe/mov/boat.hh>
+#include <moppe/shared/site_frame.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -148,12 +149,40 @@ namespace moppe::game {
     };
   }
 
+  std::optional<position_t> freight_berth (const Jetty& pier,
+                                           const PlaceGround& ground,
+                                           Mooring mooring) {
+    // When the bow points in, its shallow forefoot can overhang the
+    // bank. On departure the submerged propeller needs more water.
+    using namespace pilotage;
+    const bool out = mooring == Mooring::departure;
+    const SiteFrame site { pier.root, pier.out };
+    const auto x = (out ? 1.f : -1.f) * (pier.half_width + .705f * u::m);
+    const auto z = pier.length - (out ? 1.98f : .52f) * u::m;
+    const auto at = plan (site.world (displacement (x, {}, z)));
+    const auto water = ground.water (terrain::wrap (at, ground.period));
+    const Chart chart { ground, meters_t (water.delta_from_zero ()) };
+    const auto half = mov::Boat::half_beam;
+    for (int i = 1; i <= 8; ++i) {
+      const auto mid = z - i * .375f * u::m;
+      for (const auto dx : { -half, meters_t {}, half }) {
+        const auto p = plan (site.world (displacement (x + dx, {}, mid)));
+        if (!(chart.depth (p) >= (out ? .30f : .18f) * u::m))
+          return std::nullopt;
+      }
+    }
+    auto least = infinity;
+    if (!chart.lane (at, at + plan (along (pier.out, lead)), least, half))
+      return std::nullopt;
+    return terrain::at_elevation (at, water);
+  }
+
   std::optional<LakeRoute> sound_crossing (const Jetty& from,
                                            const Jetty& to,
                                            const PlaceGround& ground) {
     using namespace pilotage;
-    const auto a = shore_skiff_berth (from, ground);
-    const auto b = shore_skiff_berth (to, ground);
+    const auto a = freight_berth (from, ground, Mooring::departure);
+    const auto b = freight_berth (to, ground, Mooring::arrival);
     if (!a || !b || abs (y_of (*a) - y_of (*b)) > .05f * u::m)
       return std::nullopt;
     const auto start = plan (*a);
@@ -163,7 +192,25 @@ namespace moppe::game {
     const Chart chart { ground, y_of (*a) };
     const auto out = start + plan (along (from.out, lead));
     const auto in = end + plan (along (to.out, lead));
-    auto line = chart.passage (out, in);
+    // A skiff can change its heading easily under power. By the time
+    // it loses way beside a pier it must already be pointing along it.
+    // Extend the straight approach on broad water, retaining the two
+    // close marks for the narrower leads and for backing out.
+    const auto stay = std::min (64.f * u::m, length (end - start) / 3) - lead;
+    auto least = infinity;
+    const auto far_out = out + plan (along (from.out, stay));
+    const auto far_in = in + plan (along (to.out, stay));
+    std::vector<plan_position_t> line;
+    if (stay > lead && chart.lane (out, far_out, least) &&
+        chart.lane (far_in, in, least)) {
+      line = chart.passage (far_out, far_in);
+      if (!line.empty ()) {
+        line.insert (line.begin (), out);
+        line.push_back (in);
+      }
+    }
+    if (line.empty ())
+      line = chart.passage (out, in);
     if (line.empty ())
       return std::nullopt;
     line.insert (line.begin (), start);

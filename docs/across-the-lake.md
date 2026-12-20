@@ -27,7 +27,10 @@ with **F** and driven with **W**, **A**, **S** and **D**.
 4. Sound the approach for the skiff and its long tail. If the straight
    route fails, try going around the obstacle. Each leg has to pass on
    the same water sheet at the centre and to either side. Use the boat's
-   beam for the last 18 metres and allow five metres to steer in the open.
+   beam for the last 18 metres and allow five metres to steer in the
+   open. On broad water try to line up 64 metres out. At the working
+   pier the propeller has to clear the bed. The inward-pointing bow
+   at the other pier draws less water.
 5. Compare time on foot, a change of mode and a trip by boat with the
    existing journey over land. A slower connection gets no new stage.
    Recheck the crossing when the receiving pier turns to miss a tree.
@@ -49,7 +52,8 @@ The pier in world 129 found no qualifying local source.
 
 Both clients were surveyed separately in local GPU worlds. On the first
 bank, individual trees turned the receiving pier. Sounding the crossing
-again gave 948 m, including the two approaches. A scripted walk using
+again gave 952 m with the
+longer approaches for unloading. A scripted walk using
 ordinary controls took two minutes from the door to the skiff.
 
 ## A place to wait
@@ -72,3 +76,34 @@ The visitor can sit with **E** and look across the work or turn to the
 water. Wind still reaches the traveller and the rain no longer wets
 their clothes. The skiff is moored in the ordinary world when playing
 with this plan. Explicit boat scenarios keep their own staging.
+
+## Carrying the board
+
+Use the original Viken plan and start at `shore:yard`. If a board has
+gone missing and the household can supply it, there is one replacement
+on the workbench. Stand close to the bench and take it with **E**.
+Carry it down the pier. At the skiff turn to face the boat and use
+**E** again to lay the board along the gunwale. Board with **F**.
+
+Look for the dashed waterway between Båtvarv and Viken on the chart.
+The bends give the skiff room to turn in open water. Come up the
+last straight reach slowly. The loaded rail is to starboard.
+Keep that side next to the pier and stop before stepping ashore with
+**F**. Take the board off with **E**. Walk to the end of the pier and
+use **E** again to fit it. On the way you can put it down on the deck
+and pick it back up. If you interrupt a lift, look on the last surface
+that could hold it. The replacement only supports your boots after it
+comes to rest.
+
+Try `MOPPE_WALK=shore:delivery` without `MOPPE_WALK_START_ONLY` to see
+the trip, or `shore:return` to bring the boat home too. These walks
+use the same buttons and offers as play. The helmsman has the chart
+and drives the skiff with throttle, reverse and steering. The time it
+takes depends on the water and the turns. On the return the helmsman
+backs out before turning the bow. The pilot must bring the boat to
+a stop alongside before the next action can start.
+
+Use `MOPPE_WALK_CAMERA=freight` to watch from the shed and the two
+piers. The cameras use the actual bench, posts and water level as their
+reference. `MOPPE_RIDE_CAMERA=drone` gives a higher view of the intervening
+water.

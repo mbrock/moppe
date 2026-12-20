@@ -204,7 +204,12 @@ namespace moppe {
                     *m_places.shore->jetty,
                     m_places.landscape.pier_timber (),
                     *frame.actors.plank,
-                    false);
+                    false,
+                    logic ().m_shore_repair.place ==
+                          ShoreRepair::Place::aboard &&
+                        logic ().m_shore_repair.age >= WalkerPose::pick_time
+                      ? &session ().boat ()
+                      : nullptr);
         r.draw_list (m_caster_dl);
         m_caster_dl.clear ();
       }
@@ -381,7 +386,12 @@ namespace moppe {
                     *m_places.shore->jetty,
                     m_places.landscape.pier_timber (),
                     *frame.actors.plank,
-                    rest && rest->fastened);
+                    rest && rest->fastened,
+                    logic ().m_shore_repair.place ==
+                          ShoreRepair::Place::aboard &&
+                        logic ().m_shore_repair.age >= WalkerPose::pick_time
+                      ? &session ().boat ()
+                      : nullptr);
       }
       const auto& firefighting = session ().firefighting ();
       const FrameActors& actors = frame.actors;

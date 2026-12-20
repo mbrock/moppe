@@ -101,7 +101,9 @@ namespace moppe {
                       *m_places.shore->jetty,
                       frame.actors.walker ? &*frame.actors.walker : nullptr,
                       frame.camera.position,
-                      places_period ());
+                      places_period (),
+                      m_places.layout.boatyard.get (),
+                      &session ().boat ());
       m_company.stage_sauna (
         m_places.sauna, logic ().m_sauna, places_period ());
       const bool teleport_cut = std::exchange (m_teleport_cut, false);

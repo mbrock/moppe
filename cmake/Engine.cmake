@@ -274,6 +274,7 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/lake_route.cc
   moppe/game/boatyard.cc
   moppe/game/boatyard_render.cc
+  moppe/game/skiff_pilot.cc
 )
 
 set(MOPPE_APPLICATION_SOURCES

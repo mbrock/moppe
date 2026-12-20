@@ -467,6 +467,9 @@ namespace moppe {
       if (const auto& yard = m_places.layout.boatyard;
           yard && !boat_demo && !environment ("MOPPE_BOAT")) {
         auto& boat = session ().boat ();
+        if (m_places.shore && m_places.shore->jetty &&
+            (!walk_name || std::string_view (walk_name) != "shore:mend"))
+          logic ().m_shore_repair.prepare (*yard, *m_places.shore->jetty);
         boat.set_trunks (&m_trunk_field);
         boat.place (
           at_height (yard->crossing.points.front (), yard->crossing.level),

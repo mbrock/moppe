@@ -18,6 +18,12 @@ namespace moppe::game {
     meters_t least_depth {};
   };
 
+  // Alongside with the cargo rail facing the working edge. Depart
+  // bow out, arrive bow in. Sound the submerged end at each berth.
+  enum class Mooring { departure, arrival };
+  std::optional<position_t>
+  freight_berth (const Jetty&, const PlaceGround&, Mooring);
+
   // Both jetties must admit the same skiff. The chart follows a single
   // sheet of still water. A shared elevation alone is not a connection.
   std::optional<LakeRoute> sound_crossing (const Jetty& from,

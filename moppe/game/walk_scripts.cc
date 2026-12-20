@@ -2,9 +2,11 @@
 // deterministic input it drives the walker with.
 
 #include <moppe/environment.hh>
+#include <moppe/game/affordances.hh>
 #include <moppe/game/boatyard.hh>
 #include <moppe/game/capture_scripts.hh>
 #include <moppe/game/riga_reel.hh>
+#include <moppe/game/skiff_pilot.hh>
 #include <moppe/game/staging_lane.hh>
 #include <moppe/game/world_places.hh>
 #include <moppe/render/renderer.hh>
@@ -142,6 +144,292 @@ namespace moppe::game {
       look_yaw = turn_within (turn_toward (leftward, ahead), rate, interval);
       return { distance, ahead };
     }
+
+    // Set the camera down where a visitor could watch the work. The
+    // cut to each pier depends on the distance still to go. Leave the
+    // crossing itself to the ordinary ride cameras.
+    void freight_camera (const ScriptStage& s,
+                         const WalkScriptState& walk,
+                         const Boatyard& yard,
+                         const Jetty& client) {
+      using Leg = WalkScriptState::Delivery::Leg;
+      constexpr auto m = u::m;
+      const auto& trip = walk.delivery;
+      const auto leg = trip.leg;
+      const auto elapsed = walk.time - trip.since;
+      const auto period = s.ground.period ();
+      const auto& session = s.session;
+      const auto& pier = yard.jetty;
+      const auto& bay = *yard.workshop;
+      const auto feet = session.walker ().position ();
+      const auto distance = [&] (const Jetty& j) {
+        const auto tip = moved (j.root, j.out, j.length);
+        return length (terrain::torus_offset (
+          plan (session.boat ().position ()), plan (tip), period));
+      };
+      const auto tripod = [&] (const Jetty& j,
+                               displacement_t from,
+                               displacement_t to,
+                               degrees_t field) {
+        const auto pivot = terrain::nearest_image (j.root, feet, period);
+        const auto transform = [&] (displacement_t p) {
+          return along (left_of (j.out), x_of (p)) +
+                 displacement ({}, y_of (p), {}) + along (j.out, z_of (p));
+        };
+        s.cameras.insert ({ .pivot = pivot,
+                            .eye = transform (from),
+                            .target = transform (to),
+                            .lens = { field } });
+      };
+      const auto local = yard.waterline ().local (feet, period);
+      const auto bench = bay.bench.top - y_of (pier.root) + yard.crossing.level;
+      const auto sign = bay.side ();
+      if (leg == Leg::table && walk.time < 3.64f * u::s) {
+        tripod (pier,
+                displacement (-1.68f * sign * m, bench + .67f * m, -2.54f * m),
+                displacement (.45f * sign * m, bench + .11f * m, -6.73f * m),
+                49.f * u::deg);
+      } else if (leg <= Leg::lift ||
+                 (leg == Leg::carry && elapsed < .73f * u::s)) {
+        tripod (pier,
+                displacement (.38f * sign * m, bench + .38f * m, -2.05f * m),
+                displacement (
+                  bay.bench.x - sign * .53f * m, bench + .24f * m, bay.bench_z),
+                41.f * u::deg);
+      } else if (leg == Leg::carry && z_of (local) < 3.8f * m) {
+        tripod (pier,
+                displacement (
+                  -.86f * sign * m, bench + .33f * m, bay.back () + .34f * m),
+                displacement (.15f * sign * m, .98f * m, 3.8f * m),
+                49.f * u::deg);
+      } else if (leg == Leg::carry && z_of (local) < pier.length - 3.15f * m) {
+        tripod (pier,
+                displacement (5.6f * m, 1.83f * m, pier.length - .43f * m),
+                displacement ({}, .78f * m, pier.length - 3.94f * m),
+                42.f * u::deg);
+      } else if (leg <= Leg::load) {
+        tripod (pier,
+                displacement (3.f * m, 1.27f * m, pier.length - 3.17f * m),
+                displacement (.92f * m, .56f * m, pier.length - 1.45f * m),
+                36.f * u::deg);
+      } else if (leg == Leg::launch ||
+                 (leg == Leg::outward && elapsed < 4.65f * u::s) ||
+                 (leg == Leg::homeward && elapsed > 10.f * u::s &&
+                  distance (pier) < 20.f * m) ||
+                 leg == Leg::finish) {
+        tripod (pier,
+                displacement (6.7f * m, 1.09f * m, pier.length + 5.3f * m),
+                displacement (1.24f * m, .49f * m, pier.length + .71f * m),
+                46.f * u::deg);
+      } else if (leg == Leg::outward && distance (client) < 27.f * m) {
+        tripod (client,
+                displacement (1.57f * m, 1.12f * m, client.length - 4.93f * m),
+                displacement (-1.51f * m, .13f * m, client.length + 2.9f * m),
+                38.f * u::deg);
+      } else if (leg == Leg::land || leg == Leg::unload) {
+        tripod (client,
+                displacement (-2.72f * m, .91f * m, client.length - 3.75f * m),
+                displacement (-.91f * m, .54f * m, client.length - 1.21f * m),
+                39.f * u::deg);
+      } else if (leg == Leg::fit ||
+                 (leg == Leg::inspect && elapsed < 1.87f * u::s)) {
+        tripod (client,
+                displacement (.86f * m, .96f * m, client.length + 1.96f * m),
+                displacement (-.25f * m, .49f * m, client.length - .57f * m),
+                40.f * u::deg);
+      } else if (leg == Leg::inspect || leg == Leg::embark ||
+                 (leg == Leg::homeward && elapsed < 8.f * u::s)) {
+        tripod (client,
+                displacement (-7.68f * m, 1.37f * m, client.length + 3.5f * m),
+                displacement (-.76f * m, .51f * m, client.length - .63f * m),
+                46.f * u::deg);
+      }
+    }
+
+    // Every handoff waits for the real action. No change of place,
+    // cargo, or repair state is made by the camera.
+    InputFrame crossing_walk (const ScriptStage& s,
+                              WalkScriptState& walk,
+                              seconds_t interval,
+                              bool round_trip) {
+      using Leg = WalkScriptState::Delivery::Leg;
+      using Place = ShoreRepair::Place;
+      using Verb = Affordance::Verb;
+      InputFrame input;
+      const auto& yard = s.places.layout.boatyard;
+      if (!yard || !yard->workshop || !s.around.pier)
+        return input;
+      if (const auto* camera = environment ("MOPPE_WALK_CAMERA");
+          camera && std::string_view (camera) == "freight")
+        freight_camera (s, walk, *yard, *s.around.pier);
+      auto& trip = walk.delivery;
+      const auto now = walk.time;
+      const auto elapsed = now - trip.since;
+      const auto& session = s.session;
+      const auto& logic = session.logic ();
+      const auto& board = logic.m_shore_repair;
+      const auto& bay = *yard->workshop;
+      const auto& boat = session.boat ();
+      const auto& walker = session.walker ();
+      const auto period = s.ground.period ();
+      const auto site = yard->waterline ();
+      const auto feet = walker.position ();
+      const auto local = site.local (feet, period);
+      const bool aboard = logic.m_doing == Doing::driving (Machine::boat);
+      const auto go = [&] (Leg leg, const char* name) {
+        trip.leg = leg;
+        trip.since = now;
+        std::cerr << "moppe: delivery " << seconds_value (now) << " s, " << name
+                  << '\n';
+      };
+      const auto walk_to =
+        [&] (position_t p, meters_t stop, control_signal_t pace) {
+          const auto aim = terrain::nearest_image (p, feet, period);
+          const auto read = steer_toward (
+            walker, aim, 2.1f * u::rad / u::s, interval, input.look_yaw);
+          if (read.distance > stop && read.ahead > .89f)
+            input.drive = pace;
+          return read.distance <= stop && read.ahead > .955f &&
+                 walker.velocity ().magnitude () < .08f * u::m / u::s;
+        };
+      const auto use = [&] (Verb verb) {
+        Affordances list;
+        repair::offer (list, session, s.around);
+        const auto offer = list.for_button (Button::use);
+        input.use = offer && offer->verb == verb;
+      };
+      const auto face_boat = [&] {
+        const bool loading = trip.leg == Leg::load || trip.leg == Leg::unload;
+        const auto at = terrain::nearest_image (
+          loading ? repair::cargo (boat) : boat.helm_seat (), feet, period);
+        return steer_toward (
+                 walker, at, 2.2f * u::rad / u::s, interval, input.look_yaw)
+                 .ahead > .981f;
+      };
+      const auto tip = [&] (const Jetty& pier) {
+        return moved (pier.root, pier.out, pier.length);
+      };
+      if (std::fmod (seconds_value (now), aboard ? 10.f : 3.f) <
+          seconds_value (interval)) {
+        const auto& pier =
+          trip.leg >= Leg::embark ? yard->jetty : *s.around.pier;
+        const auto distance = length (terrain::torus_offset (
+          plan (boat.position ()), plan (tip (pier)), period));
+        std::cerr << "moppe: skiff " << seconds_value (now) << " s, "
+                  << meters_value (distance) << " m to pier, "
+                  << speed_value (boat.velocity ().magnitude ()) << " m/s, "
+                  << "leg " << int (trip.leg) << ", mark " << trip.next
+                  << ", board " << int (board.place);
+        if (!aboard) {
+          const auto& dock = trip.leg >= Leg::land && trip.leg < Leg::finish
+                               ? *s.around.pier
+                               : yard->jetty;
+          const auto p = SiteFrame { dock.root, dock.out }.local (feet, period);
+          std::cerr << ", on foot " << meters_value (x_of (p)) << ' '
+                    << meters_value (y_of (p)) << ' ' << meters_value (z_of (p))
+                    << " rail "
+                    << meters_value (length (terrain::torus_offset (
+                         plan (feet), plan (repair::cargo (boat)), period)));
+        }
+        std::cerr << '\n';
+      }
+      switch (trip.leg) {
+      case Leg::table: {
+        if (elapsed < .85f * u::s)
+          break;
+        const auto stand = site.world (displacement (
+          bay.bench.x - bay.side () * .873f * u::m, {}, bay.bench_z));
+        if (walk_to (stand, .25f * u::m, .78f * control_signal[one]))
+          go (Leg::lift, "at the bench");
+        break;
+      }
+      case Leg::lift:
+        if (board.place == Place::carried) {
+          if (board.age >= WalkerPose::pick_time)
+            go (Leg::carry, "carrying the board");
+        } else if (walk_to (site.world (bay.pendant ()),
+                            1.6f * u::m,
+                            .45f * control_signal[one]) &&
+                   elapsed > .87f * u::s)
+          use (Verb::lift_plank);
+        break;
+      case Leg::carry:
+        if (z_of (local) < .1f * u::m)
+          walk_to (moved (yard->jetty.root, yard->jetty.out, .48f * u::m),
+                   .14f * u::m,
+                   .66f * control_signal[one]);
+        else if (const auto step = repair::landing (boat, s.around);
+                 step &&
+                 walk_to (*step, .17f * u::m, .61f * control_signal[one]))
+          go (Leg::load, "at the skiff");
+        break;
+      case Leg::load:
+        if (board.place == Place::aboard) {
+          if (board.age >= WalkerPose::pick_time)
+            go (Leg::launch, "stowed");
+        } else if (face_boat () && elapsed > .68f * u::s)
+          use (Verb::load_plank);
+        break;
+      case Leg::launch:
+      case Leg::embark:
+        if (aboard) {
+          trip.next = 1;
+          if (trip.leg == Leg::launch)
+            go (Leg::outward, "outward");
+          else
+            go (Leg::homeward, "homeward");
+        } else if (face_boat () && elapsed > .55f * u::s &&
+                   session.mount_within_reach () == Machine::boat)
+          input.toggle_mount = true;
+        break;
+      case Leg::outward:
+      case Leg::homeward: {
+        if (elapsed < .9f * u::s)
+          break;
+        const auto order = steer_crossing (
+          yard->crossing, boat, period, trip.leg == Leg::homeward, trip.next);
+        input.drive = order.drive;
+        input.turn = order.turn;
+        if (order.arrived && repair::landing (boat, s.around)) {
+          input.toggle_mount = true;
+          if (trip.leg == Leg::outward)
+            go (Leg::land, "alongside the broken deck");
+          else
+            go (Leg::finish, "home");
+        }
+        break;
+      }
+      case Leg::land:
+        if (!aboard && elapsed > .75f * u::s)
+          go (Leg::unload, "on the receiving pier");
+        break;
+      case Leg::unload:
+        if (board.place == Place::carried) {
+          if (board.age >= WalkerPose::pick_time)
+            go (Leg::fit, "unloaded");
+        } else if (face_boat ())
+          use (Verb::unload_plank);
+        break;
+      case Leg::fit:
+        if (board.place == Place::fastened) {
+          if (board.age >= WalkerPose::pick_time)
+            go (Leg::inspect, "fastened");
+        } else if (walk_to (tip (*s.around.pier),
+                            1.01f * u::m,
+                            .39f * control_signal[one]) &&
+                   elapsed > .72f * u::s)
+          use (Verb::mend_pier);
+        break;
+      case Leg::inspect:
+        if (round_trip && elapsed > 3.7f * u::s)
+          go (Leg::embark, "leaving the new tread behind");
+        break;
+      case Leg::finish:
+        break;
+      }
+      return input;
+    }
+
   }
 
   void WalkScripts::stage (const ScriptStage& s) {
@@ -306,7 +594,8 @@ namespace moppe::game {
       stand = { car.point (door + displacement (
                                     -.16f * u::m, meters_t {}, -.40f * u::m)),
                 car.point (displacement (caddy_model::seat_passenger)) };
-    } else if (script == "shore:yard" || script == "shore:home") {
+    } else if (script == "shore:yard" || script == "shore:home" ||
+               script == "shore:delivery" || script == "shore:return") {
       const auto& yard = s.places.layout.boatyard;
       if (!yard) {
         std::cerr << "moppe: no boatyard for this visit\n";
@@ -779,6 +1068,8 @@ namespace moppe::game {
                                 seconds_t interval) {
     const seconds_t t = m_state.time;
     m_state.time += interval;
+    if (script == "shore:delivery" || script == "shore:return")
+      return crossing_walk (s, m_state, interval, script == "shore:return");
     if (riga::reel::selected (script))
       return riga::reel::play (s, script, t, m_state.time);
     InputFrame input;

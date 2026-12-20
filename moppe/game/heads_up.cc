@@ -3,6 +3,7 @@
 // the trail map, and the quit question.
 
 #include <moppe/game/affordances.hh>
+#include <moppe/game/boatyard.hh>
 #include <moppe/game/bus_render.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/companionship.hh>
@@ -143,6 +144,12 @@ namespace moppe::game {
         return { "Pick up the plank", "A plank for the missing tread" };
       case Verb::lower_plank:
         return { "Put the plank down", "Carry it to the end of the pier" };
+      case Verb::load_plank:
+        return { "Stow the plank", "Lay it along the gunwale" };
+      case Verb::unload_plank:
+        return { "Take the plank ashore", "The plank in the skiff" };
+      case Verb::return_plank:
+        return { "Put the plank back", "The workbench" };
       case Verb::mend_pier:
         return { "Fit the last plank", "The end of the pier" };
       case Verb::sit_bench:
@@ -1815,6 +1822,18 @@ namespace moppe::game {
                        .colour = place_kind (Place::Trailhead).ink,
                        .name = "trailhead",
                        .keep_bearing = true });
+    if (const auto& yard = w.places.boatyard; yard && w.around.pier) {
+      const auto shore = [&] (const Jetty& j, const char* name) {
+        marks.push_back ({ .kind = Mark::Kind::Place,
+                           .position = on_map (j.root),
+                           .colour = place_kind (Place::Landing).ink,
+                           .name = name,
+                           .place = Place::Landing,
+                           .max_span = 6500.f * u::m });
+      };
+      shore (yard->jetty, "Båtvarv");
+      shore (*w.around.pier, "Viken");
+    }
     if (skating_lake)
       marks.push_back ({ .kind = Mark::Kind::Place,
                          .position = on_map (*skating_lake),
@@ -2275,6 +2294,8 @@ namespace moppe::game {
       ink.refinement = revision;
     }
     curves.append (ink.curves);
+    if (const auto& yard = w.places.boatyard)
+      m_pen.waterway (curves, *view, yard->crossing.points);
     const auto route = navigator.draft && navigator.draft->vehicle
                          ? navigator.draft->plan.route
                          : map.route ();
@@ -2629,6 +2650,8 @@ namespace moppe::game {
                       false,
                       false,
                       m_curve_bounds);
+      if (const auto& yard = w.places.boatyard)
+        m_pen.waterway (curves, view, yard->crossing.points);
       navigator.ink (curves, map, guide, m_pen);
       curves.translate (in_points (safe_insets.left),
                         in_points (safe_insets.top));
@@ -2776,6 +2799,8 @@ namespace moppe::game {
                           false,
                           false,
                           m_curve_bounds);
+          if (const auto& yard = w.places.boatyard)
+            m_pen.waterway (curves, *chart_view, yard->crossing.points);
           if (const auto& route = map.route ())
             m_pen.route (curves, *chart_view, *route);
           curves.translate (in_points (safe_insets.left),

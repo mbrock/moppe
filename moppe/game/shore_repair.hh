@@ -6,6 +6,7 @@
 #include <optional>
 
 namespace moppe::mov {
+  class Boat;
   class TrunkField;
 }
 
@@ -13,14 +14,16 @@ namespace moppe::game {
   struct Affordance;
   class Affordances;
   class GameSession;
+  struct Boatyard;
   struct Jetty;
   struct Surroundings;
 
   // One board, in one place. A loose board rests across the old treads.
   // A fastened board closes the last bay, flush with the rest of the deck.
   struct ShoreRepair {
-    enum class Place { absent, loose, carried, fastened };
+    enum class Place { absent, loose, carried, fastened, bench, aboard };
     Place place = Place::absent;
+    Place from = Place::loose;
     meters_t station {};
     seconds_t age {};
     static constexpr seconds_t touch = .39f * u::s;
@@ -31,10 +34,18 @@ namespace moppe::game {
     };
 
     bool deliver (const Jetty& pier);
+    bool prepare (const Boatyard& yard, const Jetty& pier);
+    Place support () const {
+      return place == Place::carried ? from : place;
+    }
     std::optional<Rest> resting () const;
   };
 
   namespace repair {
+    position_t cargo (const mov::Boat&);
+    // When the helm is alongside an actual deck, step onto it before
+    // trying the shallows. There is no landing from a moving boat.
+    std::optional<position_t> landing (const mov::Boat&, const Surroundings&);
     bool offer (Affordances&, const GameSession&, const Surroundings&);
     void perform (GameSession&, const Surroundings&, const Affordance&);
     void step (GameSession&, const Surroundings&, seconds_t dt);

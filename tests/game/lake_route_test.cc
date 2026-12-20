@@ -1,6 +1,10 @@
+#include <moppe/game/affordances.hh>
 #include <moppe/game/boatyard.hh>
+#include <moppe/game/game_session.hh>
 #include <moppe/game/lake_route.hh>
 #include <moppe/game/shore_plan.hh>
+#include <moppe/game/surroundings.hh>
+#include <moppe/spatial/geometry.hh>
 
 #include <tests/test.hh>
 
@@ -39,8 +43,8 @@ MOPPE_TEST (lake_route_sails_the_short_way_across_a_seam) {
   const auto right = jetty (100, 1000, -1);
   const auto chart = lake ();
   const auto path = sound_crossing (left, right, chart);
-  MOPPE_CHECK (path && path->points.size () == 4);
-  MOPPE_CHECK (path->distance > 175.f * u::m && path->distance < 176.f * u::m);
+  MOPPE_CHECK (path && path->points.size () == 6);
+  MOPPE_CHECK (path->distance > 178.f * u::m && path->distance < 179.f * u::m);
   MOPPE_CHECK (path->least_depth == 2.f * u::m);
   MOPPE_CHECK (x_of (path->points.back ()) > 2000.f * u::m);
   const auto back = sound_crossing (right, left, chart);
@@ -59,7 +63,7 @@ MOPPE_TEST (lake_route_turns_around_an_island_and_checks_the_detour) {
   };
   const auto route =
     sound_crossing (jetty (800, 1000, 1), jetty (1200, 1000, -1), chart);
-  MOPPE_CHECK (route && route->points.size () > 4);
+  MOPPE_CHECK (route && route->points.size () > 6);
   MOPPE_CHECK (route->distance > 390.f * u::m);
   for (std::size_t i = 1; i < route->points.size (); ++i) {
     const auto a = route->points[i - 1];
@@ -166,4 +170,122 @@ MOPPE_TEST (boatyard_keeps_the_passing_aisle_dry_across_a_seam) {
   MOPPE_CHECK (!yard.covered (yard.jetty.root, period));
   yard.workshop.reset ();
   MOPPE_CHECK (!yard.covered (position ({ 1996, 50.3f, 1500 }), period));
+}
+
+MOPPE_TEST (boatyard_board_moves_only_between_reachable_supports) {
+  using Place = ShoreRepair::Place;
+  using Verb = Affordance::Verb;
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    129, 129, spatial_extent_in_metres (Vec3 (256, 0, 256))));
+  std::ranges::fill (spatial::get<terrain::surface_elevation> (surface),
+                     terrain::surface_elevation_point (48.f * u::m));
+  map::rebuild_geometry (surface);
+  WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (256, 80, 256));
+  world.resolution = 129;
+  GameSession session (world, surface);
+  session.start_on_foot ();
+  PlacesPlan sites;
+  sites.period = plan_extent (256.f * u::m, 256.f * u::m);
+  const auto pier = [] (float x, float sign, bool tended) {
+    auto j = test_waterway::jetty (x, 120, sign);
+    auto fit = carpentry::fit_brygga (j.length,
+                                      j.half_width,
+                                      (tended ? .9f : .1f) * proportion[one],
+                                      [] (meters_t station, meters_t) {
+                                        const auto h =
+                                          .2f * u::m - station * .18f;
+                                        return carpentry::Sounding { h, h };
+                                      });
+    MOPPE_CHECK (fit.has_value ());
+    j.fitted = std::make_shared<const carpentry::Brygga> (*fit);
+    return j;
+  };
+  auto yard = std::make_shared<Boatyard> ();
+  yard->crossing.level = 50.f * u::m;
+  yard->jetty = pier (243, 1, true);
+  yard->workshop = carpentry::fit_work_bay (
+    [] (meters_t, meters_t) {
+      return carpentry::Sounding { .3f * u::m, .3f * u::m };
+    },
+    {});
+  const auto client = pier (103, -1, false);
+  sites.boatyard = yard;
+  Surroundings around;
+  around.places = &sites;
+  around.pier = &client;
+  around.surface = &surface;
+  around.world = &world;
+  const auto act = [&] (Verb verb) {
+    Affordances list;
+    MOPPE_CHECK (repair::offer (list, session, around));
+    const auto a = list.for_button (Button::use);
+    MOPPE_CHECK (a && a->verb == verb);
+    perform (session, surface, &around, *a);
+    repair::step (session, around, 1.f * u::s);
+  };
+  auto& state = session.logic ().m_shore_repair;
+  MOPPE_CHECK (!state.prepare (*yard, yard->jetty));
+  MOPPE_CHECK (state.prepare (*yard, client));
+  MOPPE_CHECK (!state.prepare (*yard, client));
+  MOPPE_CHECK (state.place == Place::bench && !state.resting ());
+  const auto workshop = yard->waterline ();
+  const auto table = workshop.world (
+    displacement (.95f * u::m, .3f * u::m, carpentry::WorkBay::bench_z));
+  session.walker ().spawn (table, workshop.across ());
+  act (Verb::lift_plank);
+  act (Verb::return_plank);
+  act (Verb::lift_plank);
+  const auto at_end = [&] (const Jetty& j) {
+    const auto tip = spatial::moved (j.root, j.out, j.length - .94f * u::m);
+    session.walker ().spawn (tip, j.out);
+    repair::step (session, around, 1.f * u::s);
+  };
+  const auto moor = [&] (const Jetty& j) {
+    const SiteFrame site { j.root, j.out };
+    const bool out = &j == &yard->jetty;
+    const auto p = freight_berth (
+      j, test_waterway::lake (), out ? Mooring::departure : Mooring::arrival);
+    MOPPE_CHECK (p.has_value ());
+    session.boat ().place (*p, out ? j.out : -j.out, yard->crossing.level);
+    const auto step = repair::landing (session.boat (), around);
+    MOPPE_CHECK (step.has_value ());
+    session.walker ().spawn (*step, out ? site.across () : -site.across ());
+    const auto reach = plan (repair::cargo (session.boat ())) - plan (*step);
+    MOPPE_CHECK (length (reach) < .7f * u::m);
+  };
+  at_end (yard->jetty);
+  perform (session, surface, &around, { .verb = Verb::load_plank });
+  MOPPE_CHECK (state.place == Place::carried && !state.resting ());
+  moor (yard->jetty);
+  act (Verb::load_plank);
+  MOPPE_CHECK (state.place == Place::aboard && !state.resting ());
+  // An old click on the boat cannot carry the plank across the water.
+  at_end (client);
+  perform (session, surface, &around, { .verb = Verb::unload_plank });
+  MOPPE_CHECK (state.place == Place::aboard && !state.resting ());
+  moor (client);
+  act (Verb::unload_plank);
+  MOPPE_CHECK (state.place == Place::carried && !state.resting ());
+  at_end (client);
+  act (Verb::mend_pier);
+  MOPPE_CHECK (state.resting () && state.resting ()->fastened);
+  MOPPE_CHECK (!state.prepare (*yard, client));
+}
+
+MOPPE_TEST (freight_berth_allows_the_bow_but_keeps_the_propeller_clear) {
+  using namespace test_waterway;
+  const auto pier = jetty (1000, 1000, 1);
+  auto chart = lake ();
+  const auto edge = [&] (meters_t height) {
+    chart.ground = [height] (plan_position_t p) {
+      return terrain::surface_elevation_point (
+        x_of (p) < 1009.f * u::m ? height : 48.f * u::m);
+    };
+  };
+  edge (49.78f * u::m);
+  MOPPE_CHECK (!freight_berth (pier, chart, Mooring::departure));
+  MOPPE_CHECK (freight_berth (pier, chart, Mooring::arrival).has_value ());
+  edge (49.91f * u::m);
+  MOPPE_CHECK (!freight_berth (pier, chart, Mooring::arrival));
 }

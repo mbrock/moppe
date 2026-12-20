@@ -93,7 +93,8 @@ namespace moppe::game {
         .script =
           !walk.empty () && walk != "ice" && walk != "ski" &&
           (logic ().m_doing == Doing::on_foot () || walk == "bump" ||
-           walk == "trailer" || walk == "boat-fish" || walk == "shore:launch"),
+           walk == "trailer" || walk == "boat-fish" || walk == "shore:launch" ||
+           walk == "shore:delivery" || walk == "shore:return"),
         .demo = m_demo.options ().pilot (),
         .dialog = dialog_open (),
         .reading_map = m_heads_up.map.open () });

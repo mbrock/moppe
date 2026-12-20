@@ -42,6 +42,12 @@ namespace moppe::game {
         return "Pick up the plank";
       case lower_plank:
         return "Put the plank down";
+      case load_plank:
+        return "Stow the plank";
+      case unload_plank:
+        return "Take the plank ashore";
+      case return_plank:
+        return "Return the plank";
       case mend_pier:
         return "Fit the last plank";
       case sit_bench:

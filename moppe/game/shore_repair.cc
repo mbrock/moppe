@@ -2,13 +2,16 @@
 
 #include <moppe/carpentry/brygga.hh>
 #include <moppe/game/affordances.hh>
+#include <moppe/game/boatyard.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/shared/fishing.hh>
 #include <moppe/shared/site_frame.hh>
 #include <moppe/shared/walker_pose.hh>
+#include <moppe/terrain/torus.hh>
 
 #include <algorithm>
+#include <cmath>
 
 namespace moppe::game {
   bool ShoreRepair::deliver (const Jetty& pier) {
@@ -20,60 +23,170 @@ namespace moppe::game {
     return true;
   }
 
+  bool ShoreRepair::prepare (const Boatyard& yard, const Jetty& pier) {
+    if (!yard.workshop || !yard.jetty.fitted || !deliver (pier))
+      return false;
+    place = Place::bench;
+    return true;
+  }
+
   std::optional<ShoreRepair::Rest> ShoreRepair::resting () const {
-    // At the bottom of the stoop the hands meet the board. Until then
-    // it stays on the deck when lifting, in the hands when lowering.
-    if (place == Place::absent)
+    // At the bottom of the stoop the hands meet the board. Only a
+    // board on the receiving pier can change its walkable surface.
+    const auto at = support ();
+    if (at != Place::loose && at != Place::fastened)
       return std::nullopt;
     const bool held = place == Place::carried ? age >= touch : age < touch;
     if (held)
       return std::nullopt;
-    return Rest { station, place == Place::fastened };
+    return Rest { station, at == Place::fastened };
   }
 
   namespace repair {
+    position_t cargo (const mov::Boat& boat) {
+      return boat.point (
+        displacement (-.40f * u::m, .408f * u::m, .79f * u::m));
+    }
+
     namespace {
       using Place = ShoreRepair::Place;
       using Verb = Affordance::Verb;
 
-      std::optional<displacement_t> within_reach (const GameSession& session,
-                                                  const Surroundings& here) {
+      bool free_hands (const GameSession& session) {
         const auto& logic = session.logic ();
-        if (!here.pier || !here.places || !here.pier->fitted ||
-            !here.pier->fitted->missing_end () ||
-            logic.m_doing != Doing::on_foot () || logic.m_camp.resting ||
-            session.walker ().swimming () || logic.m_fire_hose ||
-            session.carry.load != Load::none || session.carry.carried_by ||
-            session.hauling () || line_out (logic.m_fishing.line))
-          return std::nullopt;
-        const auto& j = *here.pier;
-        const auto p = SiteFrame { j.root, j.out }.local (
-          session.walker ().position (), here.places->period);
-        if (abs (y_of (p)) > .48f * u::m ||
+        return logic.m_doing == Doing::on_foot () && !logic.m_camp.resting &&
+               !session.walker ().swimming () && !logic.m_fire_hose &&
+               session.carry.load == Load::none && !session.carry.carried_by &&
+               !session.hauling () && !line_out (logic.m_fishing.line);
+      }
+
+      std::optional<displacement_t>
+      on_deck (const Jetty& j, position_t feet, plan_extent_t period) {
+        const auto p = SiteFrame { j.root, j.out }.local (feet, period);
+        if (!j.fitted || abs (y_of (p)) > .48f * u::m ||
             abs (x_of (p)) > j.half_width + .08f * u::m ||
             z_of (p) < -.63f * u::m || z_of (p) > j.length)
           return std::nullopt;
         return p;
       }
 
+      // The boat can lie bow in or bow out. Prefer a step on real
+      // decking, clear of the bollard, lantern and the missing tread.
+      std::optional<position_t> alongside (const mov::Boat& boat,
+                                           const Jetty& pier,
+                                           plan_extent_t period) {
+        if (!pier.fitted || boat.velocity ().magnitude () > .32f * u::m / u::s)
+          return std::nullopt;
+        const SiteFrame site { pier.root, pier.out };
+        const auto helm = boat.helm_seat ();
+        const auto p = site.local (helm, period);
+        const auto off = abs (x_of (p)) - pier.half_width;
+        if (off < .28f * u::m || off > 1.64f * u::m ||
+            abs (y_of (p)) > .96f * u::m || z_of (p) < .7f * u::m ||
+            z_of (p) > pier.length + 1.36f * u::m)
+          return std::nullopt;
+        const auto cargo_at = site.local (cargo (boat), period);
+        const auto z = std::clamp (z_of (cargo_at),
+                                   .15f * u::m,
+                                   pier.fitted->floor_length () - .96f * u::m);
+        const auto x = (x_of (p) > meters_t {} ? 1.f : -1.f) *
+                       (pier.half_width - .275f * u::m);
+        const auto step = site.world (displacement (x, .025f * u::m, z));
+        return terrain::nearest_image (step, helm, period);
+      }
+
+      // Check the last little way by hand when stepping onto a pier.
+      // Let the hull rise and settle as the helmsman's weight comes off.
+      // Dragging it off again or starting the motor releases the hold.
+      void
+      check_way (GameSession& session, const Surroundings& here, seconds_t dt) {
+        auto& boat = session.boat ();
+        if (boat.asleep () || session.hauling () || !boat.state ().parked ||
+            !landing (boat, here))
+          return;
+        auto v = boat.velocity ();
+        velocity_value (v)[1] = 0.f;
+        if (v.magnitude () < .012f * u::m / u::s)
+          return;
+        const auto arrest = std::min (1.f, scalar_value (dt / (.15f * u::s)));
+        const auto tie =
+          boat.point (displacement ({}, .27f * u::m, .6f * u::m));
+        boat.push (tie,
+                   quantity_cast<isq::impulse> (-v * boat.mass () * arrest));
+      }
+
+      bool can_transfer (const GameSession& session,
+                         const Jetty& j,
+                         plan_extent_t period) {
+        const auto feet = session.walker ().position ();
+        if (!on_deck (j, feet, period))
+          return false;
+        const auto step = alongside (session.boat (), j, period);
+        return step && length (terrain::torus_offset (
+                         plan (feet), plan (cargo (session.boat ())), period)) <
+                         1.05f * u::m;
+      }
+
+      bool
+      at_table (const Boatyard& yard, position_t feet, plan_extent_t period) {
+        if (!yard.workshop)
+          return false;
+        const auto p = yard.waterline ().local (feet, period);
+        const auto& bay = *yard.workshop;
+        return abs (z_of (p) - bay.bench_z) <= .96f * u::m &&
+               abs (x_of (p) - bay.bench.x) <= 1.38f * u::m &&
+               abs (y_of (p) - bay.bench.top + .865f * u::m) < .48f * u::m;
+      }
+
       std::optional<Verb> action (const GameSession& session,
                                   const Surroundings& here) {
         const auto& board = session.logic ().m_shore_repair;
         if (board.place == Place::absent || board.place == Place::fastened ||
-            board.age < WalkerPose::pick_time)
+            board.age < WalkerPose::pick_time || !here.places || !here.pier ||
+            !here.pier->fitted || !here.pier->fitted->missing_end () ||
+            !free_hands (session))
           return std::nullopt;
-        const auto p = within_reach (session, here);
+        const auto feet = session.walker ().position ();
+        const auto period = here.places->period;
+        const auto& yard = here.places->boatyard;
+        if (yard && at_table (*yard, feet, period)) {
+          if (board.place == Place::bench)
+            return Verb::lift_plank;
+          if (board.place == Place::carried)
+            return Verb::return_plank;
+        }
+        if (yard && can_transfer (session, yard->jetty, period)) {
+          if (board.place == Place::carried)
+            return Verb::load_plank;
+          if (board.place == Place::aboard)
+            return Verb::unload_plank;
+        }
+        const auto p = on_deck (*here.pier, feet, period);
         if (!p)
           return std::nullopt;
-        if (board.place == Place::loose) {
-          if (abs (z_of (*p) - board.station) <= 1.15f * u::m)
-            return Verb::lift_plank;
+        if (board.place == Place::aboard &&
+            can_transfer (session, *here.pier, period))
+          return Verb::unload_plank;
+        if (board.place == Place::loose &&
+            abs (z_of (*p) - board.station) <= 1.15f * u::m)
+          return Verb::lift_plank;
+        if (board.place != Place::carried)
           return std::nullopt;
-        }
         if (here.pier->length - z_of (*p) <= 1.05f * u::m)
           return Verb::mend_pier;
         return Verb::lower_plank;
       }
+    }
+
+    std::optional<position_t> landing (const mov::Boat& boat,
+                                       const Surroundings& here) {
+      if (!here.places)
+        return std::nullopt;
+      const auto period = here.places->period;
+      if (const auto& yard = here.places->boatyard)
+        if (auto step = alongside (boat, yard->jetty, period))
+          return step;
+      return here.pier ? alongside (boat, *here.pier, period) : std::nullopt;
     }
 
     bool offer (Affordances& list,
@@ -84,7 +197,9 @@ namespace moppe::game {
         return true;
       }
       const auto& board = session.logic ().m_shore_repair;
-      return board.place != Place::absent && board.age < WalkerPose::pick_time;
+      return board.place == Place::carried ||
+             (board.place != Place::absent &&
+              board.age < WalkerPose::pick_time);
     }
 
     void perform (GameSession& session,
@@ -93,8 +208,13 @@ namespace moppe::game {
       if (action (session, here) != a.verb)
         return;
       auto& board = session.logic ().m_shore_repair;
-      if (a.verb == Verb::lift_plank) {
+      if (a.verb == Verb::lift_plank || a.verb == Verb::unload_plank) {
+        board.from = board.place;
         board.place = Place::carried;
+      } else if (a.verb == Verb::load_plank) {
+        board.place = Place::aboard;
+      } else if (a.verb == Verb::return_plank) {
+        board.place = Place::bench;
       } else if (a.verb == Verb::mend_pier) {
         const auto& fit = *here.pier->fitted;
         board.station = fit.length - fit.pitch () / 2;
@@ -109,22 +229,36 @@ namespace moppe::game {
       auto& board = session.logic ().m_shore_repair;
       if (board.place == Place::absent)
         return;
+      check_way (session, here, dt);
       board.age = std::min (board.age + dt, WalkerPose::pick_time);
       if (board.place != Place::carried)
         return;
-      // Remember the last place we could have put it down. If the
-      // walker dives or takes a machine, the wood stays on the pier.
-      if (const auto p = within_reach (session, here)) {
-        if (board.age == WalkerPose::pick_time) {
-          const auto& fit = *here.pier->fitted;
-          board.station = std::clamp (z_of (*p) + .47f * u::m,
-                                      fit.pitch () / 2,
-                                      fit.floor_length () - fit.pitch () / 2);
+      // Remember the last support while carrying. An interrupted lift
+      // must never create a spare across the lake or drop one in it.
+      if (free_hands (session) && here.places && here.pier) {
+        const auto feet = session.walker ().position ();
+        const auto period = here.places->period;
+        if (const auto p = on_deck (*here.pier, feet, period)) {
+          if (board.age == WalkerPose::pick_time) {
+            const auto& fit = *here.pier->fitted;
+            board.from = Place::loose;
+            board.station = std::clamp (z_of (*p) + .47f * u::m,
+                                        fit.pitch () / 2,
+                                        fit.floor_length () - fit.pitch () / 2);
+          }
+          return;
         }
-      } else {
-        board.place = Place::loose;
-        board.age = WalkerPose::pick_time;
+        if (const auto& yard = here.places->boatyard;
+            yard && board.from != Place::loose) {
+          const auto& j = yard->jetty;
+          const auto p = yard->waterline ().local (feet, period);
+          if (on_deck (j, feet, period) ||
+              (z_of (p) < .64f * u::m && length (plan (p)) < 22.f * u::m))
+            return;
+        }
       }
+      board.place = board.from;
+      board.age = WalkerPose::pick_time;
     }
 
     void sync (mov::TrunkField& obstacles,

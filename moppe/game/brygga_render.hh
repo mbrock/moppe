@@ -15,12 +15,15 @@ namespace moppe::game {
                                        const Jetty& pier,
                                        WalkerPose* walker,
                                        position_t eye,
-                                       plan_extent_t period);
+                                       plan_extent_t period,
+                                       const Boatyard* yard = nullptr,
+                                       const mov::Boat* skiff = nullptr);
   void draw_plank (render::DrawList& dl,
                    const Jetty& pier,
                    const render::Texture* timber,
                    const SiteFrame& top,
-                   bool fastened);
+                   bool fastened,
+                   const mov::Boat* aboard = nullptr);
 
   // A static mesh in deck coordinates. Publish the walkable slab,
   // fittings and basal sections in the world frame at the same time.

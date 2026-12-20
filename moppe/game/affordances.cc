@@ -673,6 +673,9 @@ namespace moppe::game {
       return;
     case Verb::lift_plank:
     case Verb::lower_plank:
+    case Verb::load_plank:
+    case Verb::unload_plank:
+    case Verb::return_plank:
     case Verb::mend_pier:
       if (around)
         repair::perform (session, *around, a);
@@ -910,6 +913,9 @@ namespace moppe::game {
       get_in (session, a.machine);
       return;
     case Verb::step_out:
+      if (around && a.machine == Machine::boat)
+        if (auto step = repair::landing (session.boat (), *around))
+          session.set_boat_landing (*step);
       step_out (session, a.machine);
       return;
     case Verb::wait_ferry:
