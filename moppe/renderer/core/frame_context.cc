@@ -55,6 +55,8 @@ namespace moppe::nhal::core {
         path.view = LightView::bounce;
       if (view == "visibility")
         path.view = LightView::visibility;
+      if (view == "sky")
+        path.view = LightView::sky;
       return path;
     }
   }

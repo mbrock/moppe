@@ -47,17 +47,45 @@
 (define-shader-program ground-cells
   :compute ground-cells-compute)
 
-;;; Intersect the actual bilinear cell. Along a ray the signed gap is
-;;; a*t*t + b*t + c. The entering root has negative derivative. Use
-;;; whichever of the two equivalent forms avoids cancellation. This
-;;; also gives -c/b on a planar slope without dividing by the twist.
-(define-shader-function ground-entry (h uv velocity y rise begin end)
+;;; Coefficients of the signed vertical gap along a ray in this cell.
+(define-shader-function ground-gap (h uv velocity y rise)
   (let* ((twist (swizzle h :w))
          (gradient (+ (swizzle h :yz) (* twist (swizzle uv :yx))))
          (a (* -1.0 twist (swizzle velocity :x) (swizzle velocity :y)))
          (b (- rise (dot velocity gradient)))
          (c (- y (swizzle h :x) (dot uv (swizzle h :yz))
-               (* twist (swizzle uv :x) (swizzle uv :y))))
+               (* twist (swizzle uv :x) (swizzle uv :y)))))
+    (vec3 a b c)))
+
+;;; The visible bed can dip under the half-metre grid. A ray that
+;;; starts just inside and points further in has no entering root.
+;;; For ambient visibility, test the local tangent on that side only.
+;;; Keep the true intersections for lamps and reflected radiance.
+(define-shader-abstraction ground-interior (start ray offset cell-width)
+  `(let* ((pitch ,cell-width)
+          (q (- (/ (+ ,offset (swizzle ,start :xz)) pitch)
+                (vec2 0.5 0.5)))
+          (index (floor q))
+          (cell (uvec2 (clamp index (vec2 0.0 0.0) (vec2 254.0 254.0))))
+          (h (buffer-element cells (+ (swizzle cell :x)
+                                      (* (uint 256) (swizzle cell :y)))))
+          (gap (ground-gap h (- q index) (/ (swizzle ,ray :xz) pitch)
+                            (+ 0.03 (swizzle ,start :y)) (swizzle ,ray :y)))
+          (margin (min q (- (vec2 255.0 255.0) q))))
+     (* (smoothstep -0.5 -0.15 (swizzle gap :z))
+        (- 1.0 (smoothstep 0.0 0.008 (swizzle gap :z)))
+        (smoothstep 0.0 0.06 (- (swizzle gap :y)))
+        (smoothstep 0.0 1.0 (min (swizzle margin :x) (swizzle margin :y))))))
+
+;;; Intersect the actual bilinear cell. Along a ray the signed gap is
+;;; a*t*t + b*t + c. The entering root has negative derivative. Use
+;;; whichever of the two equivalent forms avoids cancellation. This
+;;; also gives -c/b on a planar slope without dividing by the twist.
+(define-shader-function ground-entry (h uv velocity y rise begin end)
+  (let* ((gap (ground-gap h uv velocity y rise))
+         (a (swizzle gap :x))
+         (b (swizzle gap :y))
+         (c (swizzle gap :z))
          (disc (- (* b b) (* 4.0 a c)))
          (root (sqrt (max 0.0 disc)))
          (dt (if (<= b 0.0)

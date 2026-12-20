@@ -58,6 +58,11 @@ namespace moppe::nhal {
     constexpr auto d = std::numbers::sqrt2_v<float> / 2;
     constexpr meters_t pitch = .5f * metre;
     constexpr meters_t diagonal = pitch * std::numbers::sqrt2_v<float>;
+    struct Sample {
+      meters_t crossing {};
+      mp_units::quantity<proportion[mp_units::one], float> interior {};
+    };
+    constexpr auto blocked = 1.f * proportion[mp_units::one];
     constexpr Query probes[] = {
       // A low obstacle between distant ray samples, and a closer mesh.
       { { 4.25f, .97f, 9.25f, 0 }, { 1, 0, 0, 19 } },
@@ -78,20 +83,35 @@ namespace moppe::nhal {
       // crossing must never walk backwards to a hit before the edge.
       { { 132.25f, .065f, 76.25f, 0 }, { -.93579f, -.35256f, -1.e-8f, 48 } },
       { { -.75f, .97f, 8.25f, 0 }, { 1, 0, 0, 48 } },
+      // One centimetre inside, point into the bed and out again.
+      { { 81, -.04f, 81, 0 }, { 0, -1, 0, 19 } },
+      { { 81, -.04f, 81, 0 }, { 0, 1, 0, 19 } },
+      // Horizontal but pointing into a slope or away from it.
+      { { 20, .96f, 9.25f, 0 }, { 1, 0, 0, 19 } },
+      { { 20, .96f, 9.25f, 0 }, { -1, 0, 0, 19 } },
+      // Neither a deep origin nor a point outside the field.
+      { { 81, -1, 81, 0 }, { 0, -1, 0, 19 } },
+      { { -.75f, -.04f, 8.25f, 0 }, { 0, -1, 0, 19 } },
     };
-    constexpr meters_t expected[] { 15.75f * metre,
-                                    {},
-                                    19.75f * metre,
-                                    .25f * diagonal,
-                                    .25f * diagonal,
-                                    .75f * diagonal,
-                                    .1f * metre,
-                                    {},
-                                    {},
-                                    {},
-                                    20.75f * metre };
-    static_assert (sizeof (meters_t) == sizeof (float) &&
-                   std::is_trivially_copyable_v<meters_t>);
+    constexpr Sample expected[] { { 15.75f * metre },
+                                  {},
+                                  { 19.75f * metre },
+                                  { .25f * diagonal },
+                                  { .25f * diagonal },
+                                  { .75f * diagonal },
+                                  { .1f * metre },
+                                  {},
+                                  {},
+                                  {},
+                                  { 20.75f * metre },
+                                  { {}, blocked },
+                                  {},
+                                  { {}, blocked },
+                                  {},
+                                  {},
+                                  {} };
+    static_assert (sizeof (Sample) == 2 * sizeof (float) &&
+                   std::is_trivially_copyable_v<Sample>);
     static_assert (std::size (probes) == std::size (expected));
   }
 
@@ -132,7 +152,7 @@ namespace moppe::nhal {
     device.dispatch (std::size (probes), 1);
     device.end_compute_pass ();
     device.end_frame ();
-    std::array<meters_t, std::size (probes)> hits;
+    std::array<Sample, std::size (probes)> hits;
     device.read_buffer (output, 0, std::as_writable_bytes (std::span (hits)));
     device.destroy (output);
     device.destroy (input);
@@ -142,10 +162,13 @@ namespace moppe::nhal {
     device.destroy (index);
     constexpr meters_t tolerance = .00001f * metre;
     for (unsigned i = 0; i < hits.size (); ++i)
-      if (!(hits[i] > expected[i] - tolerance &&
-            hits[i] < expected[i] + tolerance))
+      if (!(hits[i].crossing > expected[i].crossing - tolerance &&
+            hits[i].crossing < expected[i].crossing + tolerance &&
+            hits[i].interior == expected[i].interior))
         throw std::runtime_error (
           "Terrain ray " + std::to_string (i) + " returned " +
-          std::to_string (hits[i].numerical_value_in (metre)) + " m");
+          std::to_string (hits[i].crossing.numerical_value_in (metre)) +
+          " m, interior " +
+          std::to_string (hits[i].interior.numerical_value_in (mp_units::one)));
   }
 }

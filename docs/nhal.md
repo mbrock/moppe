@@ -1122,6 +1122,22 @@ of the light. Elsewhere it estimates a diffuse bounce. Nearby lights
 share the forward renderer's cell index. This is a local approximation
 and can miss a second lamp casting a different shadow.
 
+A diffuse ray also measures the sky hidden by the nearest solid. A
+stone behind the camera can shelter one side of a root. The full
+effect reaches half a metre and fades to the horizon lighting at four
+metres. Downward directions carry less sky. Estimate the ambient share
+of the light from the sky, the normal and a sun shadow test. As with
+the lamp, this attenuates a fraction of the existing opaque colour.
+It does not separate out every specular highlight or emissive patch.
+
+Start the diffuse ray 11 mm along the normal. The lamp keeps its
+larger clearance. At the foot of a stone the visible gravel can be a
+few centimetres below the lighting grid. A ray pointing into the bed
+from there has no entering root. Test the sign and slope of the gap
+at its origin for ambient visibility alone. A ray heading out of
+the soil still sees the sky. The distances used to light the terrain
+and shadow the lamps stay the same.
+
 For diffuse rays the angular samples advance on the half-resolution
 grid over 256 frames. The two directions through the sample square
 spread the rays within the 5×5 filter. A small fixed offset per cell
@@ -1135,14 +1151,19 @@ History from other surfaces is rejected. The current light distribution
 limits how far the stored value can pull the result. A patch of snow
 can reflect light even when all 25 rays miss it for a frame. Allow
 roughly one daylight sample of leeway in the diffuse estimate, less
-in motion. Lamp visibility keeps a separate, tight clamp so a moving
+in motion. The sign of alpha distinguishes lamp loss from sky loss.
+Average their magnitudes to keep both shadows at the edge of a beam.
+Lamp visibility keeps a separate, tight clamp so a moving
 headlamp can leave stationary ground behind. A cut, skipped pass or
 reallocation discards history. Full-resolution reconstruction uses the winning
 surface's own colour and metallic fraction.
 
-`MOPPE_GI_VIEW=albedo|normal|roughness|bounce|visibility` inspects the
-guides, reflected light at six times its linear intensity, or local
-visibility. The visibility view is white where no lamp is obscured.
+`MOPPE_GI_VIEW=albedo|normal|roughness|bounce|visibility|sky` inspects
+the guides and lighting. The bounce view shows reflected light at six
+times its linear intensity. The visibility view is white where no lamp
+is obscured. The sky view shows the unweighted fraction open to the
+local sky, cubed for contrast. Pixels spent on lamps contribute no
+sky shadow. Water and transparent surfaces are drawn later.
 `MOPPE_NHAL_TIMINGS=1` splits out ground radiance, ground cells, ray
 generation, ray queries, diffuse gather, filter and reconstruction.
 Try a night ride through roadside birches on the default desktop extent.
