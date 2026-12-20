@@ -20,6 +20,9 @@
 - `refactoring-seams.md` — characterization contracts for surface,
   replay, completed-world loading, and target ownership.
 - `terrain-expressions.md` — direct terrain generation and analysis design.
+- `signed-distance-fields.md` — campaign brief for shared boundary/proximity
+  SDFs, tactile rock PBR and relief, crisp 2D surface fields, sparse
+  Dual-Contoured 3D cliffs/earthworks/tunnels, and Second Author inhabitation.
 - `large-world.md` — roadmap and experiment plan for growing the world from
   10 km to ~40 km via coarse global geology, local tile refinement, and
   streaming.
