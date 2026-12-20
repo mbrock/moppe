@@ -228,15 +228,15 @@ namespace moppe::game {
                 38.f * u::deg);
       } else if (leg == Leg::land || leg == Leg::unload) {
         tripod (client,
-                displacement (-2.72f * m, .91f * m, client.length - 3.75f * m),
-                displacement (-.91f * m, .54f * m, client.length - 1.21f * m),
-                39.f * u::deg);
+                displacement (-3.04f * m, 1.04f * m, client.length - 4.f * m),
+                displacement (-.91f * m, .735f * m, client.length - 1.23f * m),
+                43.5f * u::deg);
       } else if (leg == Leg::fit ||
                  (leg == Leg::inspect && elapsed < 1.87f * u::s)) {
         tripod (client,
                 displacement (.86f * m, .96f * m, client.length + 1.96f * m),
-                displacement (-.25f * m, .49f * m, client.length - .57f * m),
-                40.f * u::deg);
+                displacement (-.25f * m, .72f * m, client.length - .57f * m),
+                46.f * u::deg);
       } else if (leg == Leg::inspect || leg == Leg::embark ||
                  (leg == Leg::homeward && elapsed < 8.f * u::s)) {
         tripod (client,
@@ -901,7 +901,11 @@ namespace moppe::game {
     // Spawn on the same support the walker will probe on the first
     // tick. Starting on the bare height field under a raised road makes
     // the body play a step up while the camera is already at full height.
-    const auto at = s.ground.on_ground (plan (stand->first));
+    // A return visit starts out on the dry deck. Sampling the
+    // terrain there would put both feet on the bottom of the lake.
+    const auto at = script == "shore:visit"
+                      ? stand->first
+                      : s.ground.on_ground (plan (stand->first));
     const direction_t facing =
       flat_direction (at, stand->second, unit_direction (Vec3 (0, 0, 1)));
     s.session.walker ().spawn (at, facing);
