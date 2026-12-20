@@ -1139,6 +1139,10 @@ namespace moppe::game {
       .spawn_collision = boulder_physics_load_radius,
       .cut_visual = boulder_teleport_prime_radius,
       .trunk_prefix = std::uint64_t { 1 } << 62,
+      // Land the foreground with a detached camera. The first frame
+      // needs the hulls for both the eye and the light, even when the
+      // player and the collision window stay in the previous valley.
+      .camera_jump = 192.0f * u::m,
     });
     update_streaming (renderer, focus, focus, trunk_field, true);
     std::cerr << "moppe: streaming boulders: primed " << m_tiles.visible ()

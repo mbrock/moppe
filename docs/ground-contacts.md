@@ -35,6 +35,10 @@ done
   [section](../moppe/render/ground_contact.hh), circular or rectangular,
   at the nearest periodic image of the object. Nearby boulders come from
   the resident drawing tiles, including the ones behind the eye.
+  When the camera lands outside that window the first frame brings in
+  the nearest 192 m of tile centres (a three by three square at 128 m
+  pitch). Otherwise the rock, its shadow and its contact would all arrive
+  one frame after the river. The collision window stays with the player.
 * The renderer [indexes](../moppe/renderer/world/contact_grid.hh) the
   sections in 2 m squares within 24 m of the eye. Each square also gets
   shapes within 60 cm of its edges. A shape crossing cells or the edge of
