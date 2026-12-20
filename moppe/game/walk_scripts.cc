@@ -628,6 +628,12 @@ namespace moppe::game {
       }
       const auto seat = bench->seat (bench->outlook);
       stand = { moved (seat, bench->at (bench->outlook), 1.24f * u::m), seat };
+    } else if (script == "shore:visit") {
+      if (!s.around.pier || !s.around.pier->fitted)
+        return;
+      const auto& pier = *s.around.pier;
+      stand = { moved (pier.root, pier.out, pier.length - 5.2f * u::m),
+                moved (pier.root, pier.out, pier.length) };
     } else if (script == "shore:mend") {
       if (!s.places.shore || !s.places.shore->jetty ||
           !s.session.logic ().m_shore_repair.deliver (*s.places.shore->jetty)) {
@@ -1159,7 +1165,7 @@ namespace moppe::game {
                   t + interval >= 2.f * u::s;
       return input;
     }
-    if (script == "shore:mend") {
+    if (script == "shore:mend" || script == "shore:visit") {
       if (!s.places.shore || !s.places.shore->jetty)
         return input;
       using Place = ShoreRepair::Place;
@@ -1178,6 +1184,21 @@ namespace moppe::game {
           .target = along (pier.out, -.43f * u::m) + along (up, .57f * u::m),
           .lens = { 44.f * u::deg },
         });
+      }
+      if (script == "shore:visit") {
+        const SiteFrame site { pier.root, pier.out };
+        const auto foot =
+          site.local (s.session.walker ().position (), s.ground.period ());
+        const bool fixed = board.place == Place::fastened;
+        const auto left = pier.length - z_of (foot);
+        if (t > .8f * u::s && left > (fixed ? .19f : .89f) * u::m)
+          input.drive = ahead * (left < 1.25f * u::m ? .28f : .63f);
+        if (std::fmod (seconds_value (t), 2.f) < seconds_value (interval))
+          std::cerr << "moppe: return visit " << seconds_value (t) << " s, "
+                    << (fixed ? "new tread" : "old gap") << ", "
+                    << meters_value (left) << " m from end, "
+                    << meters_value (y_of (foot)) << " m above deck\n";
+        return input;
       }
       if (board.place == Place::loose) {
         input.use = t < 1.3f * u::s && t + interval >= 1.3f * u::s;

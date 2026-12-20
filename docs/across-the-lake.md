@@ -107,3 +107,29 @@ Use `MOPPE_WALK_CAMERA=freight` to watch from the shed and the two
 piers. The cameras use the actual bench, posts and water level as their
 reference. `MOPPE_RIDE_CAMERA=drone` gives a higher view of the intervening
 water.
+
+## The next visit
+
+For a personal sequence of trips, set `MOPPE_SHORE_LEDGER` to a directory
+of your choice. Keep the same directory on the next launch. A small
+`.tread` file records the job when the board meets its bearings. No
+record is made while the timber is still on the boat or in your hands.
+Leave the variable unset for independent takes.
+
+Try `MOPPE_WALK=shore:visit MOPPE_WALK_CAMERA=mooring` before and after
+a delivery. The visitor stops short of an open bay and walks onto a
+replacement. The same geometry supports the boots and catches the light.
+The film of the earlier `shore:mend` exercise always starts fresh and
+leaves this ledger alone. Use a fresh directory to film another trip
+from the workbench. The replacement is already at the far end on a
+return visit.
+
+The file records the seed, grid, extent and the two ends of the deck,
+its section and its board count. A change of supplier alone leaves the
+work in place. A partial or mismatched file cannot restore a plank.
+Only that one repair is remembered here. The boat, hour, weather and
+other session state still follow normal startup.
+
+`MOPPE_MAP=crossing` opens the chart at the scale of the whole trip,
+including the walk down to the working pier. Press **M** for the map in
+play. The dashed reaches follow the sounded line right round each point.

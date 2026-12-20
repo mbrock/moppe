@@ -1,7 +1,10 @@
 // Stage scripted walks and captures before the first frame of play.
 #include <moppe/environment.hh>
+#include <moppe/game/boatyard.hh>
+#include <moppe/game/directions.hh>
 #include <moppe/game/game.hh>
 
+#include <algorithm>
 #include <filesystem>
 #include <iostream>
 #include <string_view>
@@ -250,10 +253,27 @@ namespace moppe {
       }
       // MOPPE_MAP=whole|near: the map unfolded from the start, for a
       // capture of it.
-      if (const char* map = moppe::environment ("MOPPE_MAP"))
-        m_heads_up.map.show (std::string_view (map) == "near"
-                               ? MapSheet::View::Near
-                               : MapSheet::View::Whole);
+      if (const char* mode = moppe::environment ("MOPPE_MAP")) {
+        const auto& yard = m_places.layout.boatyard;
+        auto& map = m_heads_up.map;
+        const std::string_view which (mode);
+        if (which == "crossing" && yard && !yard->crossing.points.empty ()) {
+          const auto& line = yard->crossing.points;
+          const auto at = line.front ();
+          PostedRoute::Bounds bounds {
+            x_of (at), x_of (at), z_of (at), z_of (at)
+          };
+          for (auto p : line)
+            bounds.include (p);
+          for (auto p : yard->path.points)
+            bounds.include (terrain::nearest_image (p, at, map.period ()));
+          const auto width =
+            std::max (bounds.right - bounds.left, bounds.bottom - bounds.top);
+          map.focus (bounds.middle (), std::max (1.38f * width, 500.f * u::m));
+        } else
+          map.show (which == "near" ? MapSheet::View::Near
+                                    : MapSheet::View::Whole);
+      }
       // MOPPE_DEMO=phone or MOPPE_PHONE=open|chat|games|toast: stage the
       // in-game smartphone for inspection captures.
       const char* phone_env = moppe::environment ("MOPPE_PHONE");

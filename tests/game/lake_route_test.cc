@@ -2,6 +2,7 @@
 #include <moppe/game/boatyard.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/lake_route.hh>
+#include <moppe/game/pier_ledger.hh>
 #include <moppe/game/shore_plan.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/spatial/geometry.hh>
@@ -9,7 +10,9 @@
 #include <tests/test.hh>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <filesystem>
 
 using namespace moppe;
 using namespace moppe::game;
@@ -288,4 +291,63 @@ MOPPE_TEST (freight_berth_allows_the_bow_but_keeps_the_propeller_clear) {
   MOPPE_CHECK (freight_berth (pier, chart, Mooring::arrival).has_value ());
   edge (49.91f * u::m);
   MOPPE_CHECK (!freight_berth (pier, chart, Mooring::arrival));
+}
+
+MOPPE_TEST (pier_ledger_remembers_only_a_settled_board_on_the_same_deck) {
+  namespace fs = std::filesystem;
+  using Place = ShoreRepair::Place;
+  auto pier = test_waterway::jetty (132, 118, 1);
+  auto fit = carpentry::fit_brygga (pier.length,
+                                    pier.half_width,
+                                    .1f * proportion[one],
+                                    [] (meters_t station, meters_t) {
+                                      const auto h =
+                                        .2f * u::m - station * .18f;
+                                      return carpentry::Sounding { h, h };
+                                    });
+  MOPPE_CHECK (fit.has_value () && fit->missing_end ());
+  pier.fitted = std::make_shared<const carpentry::Brygga> (*fit);
+  auto job = PierLedger { 123, 4096, test_waterway::lake ().period, pier };
+  const auto token = std::chrono::steady_clock::now ().time_since_epoch ();
+  const auto path = fs::temp_directory_path () /
+                    ("moppe-repair-" + std::to_string (token.count ()));
+  ShoreRepair work;
+  MOPPE_CHECK (work.deliver (pier));
+  MOPPE_CHECK (!job.record (path, work));
+  work.place = Place::fastened;
+  work.station = fit->length - fit->pitch () / 2;
+  work.age = ShoreRepair::touch / 2;
+  MOPPE_CHECK (!job.record (path, work));
+  MOPPE_CHECK (!fs::exists (path));
+  work.age = ShoreRepair::touch;
+  MOPPE_CHECK (job.record (path, work));
+  MOPPE_CHECK (job.record (path, work));
+  auto it = fs::directory_iterator (path);
+  MOPPE_CHECK (it != fs::end (it));
+  const auto file = it->path ();
+  MOPPE_CHECK (++it == fs::end (it));
+
+  ShoreRepair visitor;
+  visitor.place = Place::bench;
+  auto west = job;
+  west.seed++;
+  MOPPE_CHECK (!west.recall (path, visitor));
+  west.seed--;
+  west.resolution /= 2;
+  MOPPE_CHECK (!west.recall (path, visitor));
+  const auto root = pier.root;
+  pier.root = spatial::moved (root, pier.out, 1.f * u::m);
+  MOPPE_CHECK (!job.recall (path, visitor));
+  pier.root = root;
+  MOPPE_CHECK (job.recall (path, visitor));
+  MOPPE_CHECK (visitor.resting () == work.resting ());
+  MOPPE_CHECK (!visitor.deliver (pier));
+  fs::resize_file (file, 8);
+  visitor = {};
+  MOPPE_CHECK (!job.recall (path, visitor));
+  MOPPE_CHECK (!job.record (path, work));
+  MOPPE_CHECK (fs::file_size (file) == 8);
+  MOPPE_CHECK (visitor.place == Place::absent);
+  fs::remove (file);
+  fs::remove (path);
 }

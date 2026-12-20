@@ -1,6 +1,7 @@
 #include <moppe/environment.hh>
 #include <moppe/game/equipment_step.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/pier_ledger.hh>
 #include <moppe/game/traffic.hh>
 #include <moppe/game/yard.hh>
 #include <moppe/game/yard_view.hh>
@@ -446,12 +447,32 @@ namespace moppe::game {
                                logic ().m_riga.yard,
                                places_period ());
     }
-    if (around.pier)
+    if (around.pier) {
+      auto& published = m_places.published_plank;
+      const auto before = published;
+      const auto& board = logic ().m_shore_repair;
       repair::sync (m_trunk_field,
                     WorldPlaces::repair_obstacle,
                     *around.pier,
-                    logic ().m_shore_repair,
-                    m_places.published_plank);
+                    board,
+                    published);
+      if (published != before && published && published->fastened) {
+        const auto* path = environment ("MOPPE_SHORE_LEDGER");
+        const auto* walk = environment ("MOPPE_WALK");
+        if (path && *path &&
+            (!walk || std::string_view (walk) != "shore:mend")) {
+          const PierLedger ledger { static_cast<std::uint32_t> (
+                                      recipe ().seed ().value),
+                                    world ().resolution,
+                                    m_places.layout.period,
+                                    *around.pier };
+          if (ledger.record (path, board))
+            std::cerr << "moppe: recorded the last board on this pier\n";
+          else
+            std::cerr << "moppe: cannot record repair in " << path << '\n';
+        }
+      }
+    }
     observe_letter (looking);
     handle_session_result (advance);
     update_destination ();

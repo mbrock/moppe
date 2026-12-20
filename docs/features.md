@@ -377,6 +377,8 @@ build, test, and change the code; read this when working on a feature.
   On a worn landing with a supplier, `shore:delivery` takes the board
   from the bench by skiff. `shore:return` brings the boat home again.
   Use `MOPPE_WALK_CAMERA=freight` for views from both banks.
+  Set `MOPPE_SHORE_LEDGER` to a directory to remember a finished repair
+  on a later `shore:visit`. Use `MOPPE_MAP=crossing` for the whole chart.
   Add `MOPPE_SHORE_TRACE=1` to a recording of `shore:trail` for the
   [journey player](shore-centers.md#from-fork-to-water).
   Try the [rock material study](rock-relief.md) with `MOPPE_ROCK=relief`.
