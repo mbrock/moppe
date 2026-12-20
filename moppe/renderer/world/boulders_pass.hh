@@ -4,6 +4,7 @@
 #define MOPPE_RENDERER_WORLD_BOULDERS_PASS_HH
 
 #include <moppe/renderer/core/shadow_pass.hh>
+#include <moppe/renderer/world/boulder_hull.hh>
 #include <moppe/renderer/world/terrain_pass.hh>
 
 #include <array>
@@ -39,11 +40,15 @@ namespace moppe::nhal::world {
                            std::span<const render::BoulderInstance> instances);
     void evict_boulder_tile (int tx, int tz);
     void begin_frame ();
+    void record_ray_casters () const;
+    std::span<const LocalStone> stones () const {
+      return m_window.stones ();
+    }
 
     RockCullJob prepare_cull (const Mat4& view,
                               const position_t& eye,
                               pixels_t height,
-                              bool shadow);
+                              const core::ShadowInset* inset = nullptr);
     void dispatch_cull (const RockCullJob& job);
 
     void dispatch_scree (const RockCullJob& job,
@@ -52,7 +57,7 @@ namespace moppe::nhal::world {
                          const TerrainWaterInfo& water);
 
     void draw_boulders (Texture terrain_ground);
-    void draw_shadow_cascade (const Transient& caster_block);
+    void draw_shadow_cascade (const Transient& caster_block, bool inset);
 
     bool has_boulders () const {
       return m_count > 0;
@@ -67,11 +72,15 @@ namespace moppe::nhal::world {
 
     void destroy_boulder_buffers ();
     void ensure_topology ();
+    void allocate_cull_buffers ();
+    void upload_tiles ();
+    bool near_tile (std::uint64_t key, const position_t& eye) const;
 
     struct TileAllocation {
       std::uint32_t count = 0;
       std::vector<std::uint32_t> blocks;
       std::vector<std::array<std::uint32_t, 2>> ranges;
+      std::vector<BoulderSeed> seeds;
     };
 
     struct PendingTileUpload {
@@ -99,6 +108,8 @@ namespace moppe::nhal::world {
     plan_extent_t m_period {};
     std::array<int, 2> m_dimensions {};
     Transient m_block, m_shadow_block;
+    BoulderWindow m_window;
+    std::vector<BoulderSeed> m_static_seeds;
     bool m_streaming = false;
     bool m_pool_full_logged = false;
     std::uint32_t m_pool_blocks = 0;

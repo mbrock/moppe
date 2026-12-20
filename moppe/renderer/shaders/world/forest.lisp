@@ -288,16 +288,19 @@
          (z (logand (bit-cast :uint (int (swizzle tile :y))) (uint 31))))
     (+ x (* z (uint 32)))))
 
+(define-shader-function reaches-shadow-inset (clip radius cull window)
+  (let* ((centre (* (- (swizzle window :xy) (vec2 0.5 0.5)) (vec2 2.0 -2.0)))
+         (margin (* radius (swizzle cull :xy)))
+         (gap (- (abs (- (swizzle clip :xy) centre)) margin))
+         (edge (* gap (swizzle window :zw))))
+    (< (max (swizzle edge :x) (swizzle edge :y)) 1.0)))
+
 ;;; Within each species/variant put the trees that reach the fine map
 ;;; first. The regular near map draws both contiguous runs. Light-space
 ;;; overlap keeps off-screen trees casting across the camera. Include
 ;;; two metres of sway and leave the far cascade alone.
 (define-shader-function shadow-tree-slot (slot mode clip radius cull window)
-  (let* ((centre (* (- (swizzle window :xy) (vec2 0.5 0.5)) (vec2 2.0 -2.0)))
-         (margin (* (+ radius 2.0) (swizzle cull :xy)))
-         (gap (- (abs (- (swizzle clip :xy) centre)) margin))
-         (edge (* gap (swizzle window :zw)))
-         (inside (< (max (swizzle edge :x) (swizzle edge :y)) 1.0)))
+  (let* ((inside (reaches-shadow-inset clip (+ radius 2.0) cull window)))
     (if (< (swizzle mode :x) 1.5)
         (+ (* (uint 2) slot) (if inside (uint 0) (uint 1)))
         slot)))

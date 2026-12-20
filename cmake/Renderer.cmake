@@ -9,6 +9,7 @@ set(MOPPE_RENDERER_CORE_SOURCES
   moppe/renderer/core/shadow_pass.cc
 )
 set(MOPPE_RENDERER_WORLD_SOURCES
+  moppe/renderer/world/boulder_hull.cc
   moppe/renderer/world/boulders_pass.cc
   moppe/renderer/world/forest_pass.cc
   moppe/renderer/world/grass_pass.cc

@@ -34,7 +34,7 @@ namespace moppe::nhal::core {
     void record_caster (const NhalMesh* mesh,
                         const render::MeshTransform& model);
     void record_skin (const render::ShadowSkin& skin, const NhalMesh* topology);
-    void record_proxy (const NhalMesh& mesh,
+    void record_proxy (const RayProxy& proxy,
                        const render::MeshTransform& model);
     void clear_casters ();
     void invalidate_far_cache ();

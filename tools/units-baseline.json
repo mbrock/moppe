@@ -44,7 +44,7 @@
     "Game logic": {
       "share": 98.6,
       "files": 259,
-      "typed": 8723,
+      "typed": 8724,
       "raw_float": 50,
       "raw_vector": 77,
       "escapes": 3840
@@ -66,12 +66,12 @@
       "escapes": 660
     },
     "NHAL renderer": {
-      "share": 67.3,
-      "files": 48,
-      "typed": 557,
-      "raw_float": 242,
+      "share": 67.8,
+      "files": 50,
+      "typed": 577,
+      "raw_float": 245,
       "raw_vector": 29,
-      "escapes": 292
+      "escapes": 300
     },
     "Other game code": {
       "share": 100.0,
@@ -130,12 +130,12 @@
       "escapes": 862
     },
     "Tests": {
-      "share": 68.7,
-      "files": 182,
-      "typed": 2617,
+      "share": 68.8,
+      "files": 183,
+      "typed": 2620,
       "raw_float": 929,
       "raw_vector": 261,
-      "escapes": 2558
+      "escapes": 2560
     },
     "Vehicles & on-foot body": {
       "share": 91.6,

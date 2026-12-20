@@ -1,0 +1,246 @@
+#include <moppe/gfx/signal.hh>
+#include <moppe/renderer/world/boulder_hull.hh>
+#include <moppe/terrain/torus.hh>
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <utility>
+
+namespace moppe::nhal::world {
+  namespace {
+    // The icosahedron every boulder is shaped from, and its twenty faces as
+    // corner triples.
+    constexpr float icosahedron[12][3] = {
+      { -0.525731f, 0.850651f, 0.0f },  { 0.525731f, 0.850651f, 0.0f },
+      { -0.525731f, -0.850651f, 0.0f }, { 0.525731f, -0.850651f, 0.0f },
+      { 0.0f, -0.525731f, 0.850651f },  { 0.0f, 0.525731f, 0.850651f },
+      { 0.0f, -0.525731f, -0.850651f }, { 0.0f, 0.525731f, -0.850651f },
+      { 0.850651f, 0.0f, -0.525731f },  { 0.850651f, 0.0f, 0.525731f },
+      { -0.850651f, 0.0f, -0.525731f }, { -0.850651f, 0.0f, 0.525731f },
+    };
+    constexpr std::uint32_t icosahedron_faces[60] = {
+      0, 11, 5,  0, 5,  1, 0, 1, 7, 0, 7,  10, 0, 10, 11, 1, 5, 9, 5, 11,
+      4, 11, 10, 2, 10, 7, 6, 7, 1, 8, 3,  9,  4, 3,  4,  2, 3, 2, 6, 3,
+      6, 8,  3,  8, 9,  4, 9, 5, 2, 4, 11, 6,  2, 10, 8,  6, 7, 9, 8, 1,
+    };
+  }
+
+  BoulderTopology::BoulderTopology () {
+    // Start from the 12 icosahedron unit-sphere corners (indices 0..11, used
+    // directly by coarse boulders and shadows), then subdivide twice into a
+    // shared 162-vertex, 320-triangle icosphere for sculpted near-field rocks.
+    corners.reserve (162);
+    for (const auto& c : icosahedron)
+      corners.push_back ({ c[0], c[1], c[2], 0.0f });
+
+    std::vector<std::uint16_t> tris (std::begin (icosahedron_faces),
+                                     std::end (icosahedron_faces));
+    auto subdivide = [&] () {
+      std::map<std::pair<std::uint16_t, std::uint16_t>, std::uint16_t> mids;
+      auto midpoint = [&] (std::uint16_t a, std::uint16_t b) -> std::uint16_t {
+        const auto key = a < b ? std::pair { a, b } : std::pair { b, a };
+        if (const auto it = mids.find (key); it != mids.end ())
+          return it->second;
+        const auto& pa = corners[a];
+        const auto& pb = corners[b];
+        const direction_t dir = unit_direction (
+          normalized (Vec3 (pa[0] + pb[0], pa[1] + pb[1], pa[2] + pb[2])));
+        const Vec3 m = direction_value (dir);
+        const std::uint16_t idx = std::uint16_t (corners.size ());
+        corners.push_back ({ m[0], m[1], m[2], 0.0f });
+        mids.emplace (key, idx);
+        return idx;
+      };
+      std::vector<std::uint16_t> next;
+      next.reserve (tris.size () * 4u);
+      for (std::size_t i = 0; i < tris.size (); i += 3u) {
+        const std::uint16_t a = tris[i];
+        const std::uint16_t b = tris[i + 1u];
+        const std::uint16_t c = tris[i + 2u];
+        const std::uint16_t ab = midpoint (a, b);
+        const std::uint16_t bc = midpoint (b, c);
+        const std::uint16_t ca = midpoint (c, a);
+        next.insert (next.end (),
+                     { a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca });
+      }
+      tris = std::move (next);
+    };
+    subdivide ();
+    medium = tris;
+    subdivide ();
+
+    indices.assign (std::begin (icosahedron_faces),
+                    std::end (icosahedron_faces));
+    indices.insert (indices.end (), tris.begin (), tris.end ());
+  }
+
+  const BoulderTopology& boulder_topology () {
+    static const BoulderTopology mesh;
+    return mesh;
+  }
+
+  // Host mirror of shape-boulder and boulder-sculpt in world/boulders.lisp.
+  // The GPU deforms a unit sphere in the vertex shader. Recover the same
+  // local positions for a handful of nearby stones without a readback.
+  BoulderHull::BoulderHull (const render::BoulderInstance& stone) {
+    // Match tree-hash, including which bits survive float conversion.
+    const auto random = [&] (std::uint32_t lane) {
+      return unit_hash (lattice_hash (lane, 0, stone.seed));
+    };
+    const auto axis_for = [&] (unsigned lane) {
+      const auto y = 2.f * random (lane) - 1.f;
+      const auto angle = PI2 * random (lane + 1);
+      const auto r = std::sqrt (1.f - y * y);
+      return Vec3 (r * std::cos (angle), y, r * std::sin (angle));
+    };
+    const auto up = normalized (Vec3 (0, 1, 0) +
+                                stone.ground_normal.numerical_value_in (one));
+    const auto yaw = PI2 * random (1);
+    const auto heading = Vec3 (std::cos (yaw), 0, std::sin (yaw));
+    const auto right = normalized (heading - up * dot (heading, up));
+    const auto forward = cross (right, up);
+    const auto elongation = .77f + .49f * random (2);
+    const auto stretch = Vec3 (elongation,
+                               .7f * (.85f + .39f * random (3)),
+                               1.f / std::sqrt (elongation));
+    const auto axis = axis_for (4);
+    const auto angle = PI2 * random (6);
+    const auto c = std::cos (angle), s = std::sin (angle);
+    const auto crown = axis_for (8);
+    struct Plane {
+      direction_t normal;
+      magnitude_t distance;
+    };
+    std::array<Plane, 5> faces;
+    faces[0] = { unit_direction (normalized (Vec3 (0, 1, 0) + .65f * crown)),
+                 (.72f + .23f * random (19)) * one };
+    for (unsigned k = 1; k < faces.size (); ++k) {
+      const auto bearing =
+        PI2 * random (10) + 1.5707963f * k + .67f * random (11 + k);
+      const auto tilt = .02f + .76f * random (14 + k);
+      const auto normal = Vec3 (std::cos (bearing), tilt, std::sin (bearing));
+      faces[k] = { unit_direction (normalized (normal)),
+                   (.61f + .36f * random (20 + k)) * one };
+    }
+
+    const auto& directions = boulder_topology ().corners;
+    for (std::size_t i = 0; i < offsets.size (); ++i) {
+      const auto& v = directions[i];
+      const auto unit = normalized (Vec3 (v[0], v[1], v[2]));
+      const auto t =
+        c * unit + s * cross (axis, unit) + (1.f - c) * dot (axis, unit) * axis;
+      const auto x = t[0] * 2.3f + 6.28f * random (41);
+      const auto y = t[1] * 2.7f + 6.28f * random (42);
+      const auto z = t[2] * 2.1f + 6.28f * random (43);
+      const auto block = 1.f / std::sqrt (length (scaled (t, t)));
+      const auto angular = .25f + .73f * random (32);
+      const auto lobe = .12f * std::sin (x) * std::cos (y) +
+                        .091f * std::cos (z) * std::sin (x + y);
+      const auto crag = .078f * std::abs (std::sin (x * 1.4f + z * .9f)) *
+                        std::cos (y * 2.4f + x * 1.3f);
+      const auto r = std::lerp (.998f, block, angular) + lobe + crag;
+      const auto taper = 1.06f - .31f * smoothstep (-.36f, 1.f, t[1]);
+      const auto lean = Vec3 (random (44) - .5f, 0, random (45) - .5f);
+      auto p = (scaled (t, Vec3 (taper, 1, taper)) + lean * (.55f * t[1])) * r;
+      for (const auto& face : faces) {
+        const auto n = direction_value (face.normal);
+        const auto over = dot (p, n) - scalar_value (face.distance);
+        p -= n * (.963f * std::max (over, 0.f));
+      }
+      if (p[1] < 0.f)
+        p[1] *= 1.65f;
+      const auto d = scaled (p, stretch) * meters_value (stone.radius);
+      offsets[i] = displacement (right * d[0] + up * d[1] + forward * d[2]);
+    }
+    const auto hue = .08f * (random (30) - .5f);
+    const auto value = .84f + .26f * random (31);
+    tint = { (.54f + hue) * value, .52f * value, (.49f - hue) * value };
+  }
+
+  core::RayProxy BoulderHull::proxy (bool fine) const {
+    const auto& mesh = boulder_topology ();
+    if (fine)
+      return { offsets, std::span (mesh.indices).subspan (60), tint };
+    return { std::span (offsets).first (42), mesh.medium, tint };
+  }
+
+  void BoulderWindow::begin () {
+    m_next.clear ();
+  }
+
+  void BoulderWindow::include (std::span<const BoulderSeed> records,
+                               const position_t& eye,
+                               const plan_extent_t& period) {
+    for (const auto& record : records) {
+      const auto& p = record.centre_radius;
+      const meters_t radius = p[3] * u::m;
+      if (!(radius >= min_radius))
+        continue;
+      const auto centre =
+        terrain::nearest_image (position ({ p[0], p[1], p[2] }), eye, period);
+      const displacement_t delta = centre - eye;
+      const square_meters_t d2 =
+        length2 (displacement_value (delta)) * u::m * u::m;
+      const meters_t limit = 25.f * u::m + 2.2f * radius;
+      if (!(d2 < limit * limit))
+        continue;
+      auto& item = m_next.emplace_back ();
+      const auto& n = record.normal;
+      item.instance = { .centre = centre,
+                        .ground_normal = Vec3 (n[0], n[1], n[2]) *
+                                         terrain::terrain_normal[one],
+                        .radius = radius,
+                        .seed = record.seed };
+      item.distance = mp_units::sqrt (d2);
+    }
+  }
+
+  void BoulderWindow::finish (bool trace) {
+    // A talus field can have hundreds of stones. Keep the nearest
+    // surfaces, not just centres, so a large block wins over a chip.
+    const auto order = [] (const LocalStone& a, const LocalStone& b) {
+      const auto left = a.distance - a.instance.radius;
+      const auto right = b.distance - b.instance.radius;
+      return left == right ? a.instance.seed < b.instance.seed : left < right;
+    };
+    const auto n = std::min (capacity, m_next.size ());
+    std::partial_sort (
+      m_next.begin (), m_next.begin () + n, m_next.end (), order);
+    m_next.resize (n);
+    std::size_t left = ray_budget;
+    std::size_t detailed = 0;
+    for (auto& stone : m_next) {
+      const auto& rock = stone.instance;
+      const auto same = [&] (const LocalStone& old) {
+        const auto& prior = old.instance;
+        return old.hull && prior.seed == rock.seed &&
+               prior.radius == rock.radius &&
+               prior.ground_normal == rock.ground_normal;
+      };
+      const auto it = std::find_if (m_stones.begin (), m_stones.end (), same);
+      if (it != m_stones.end ()) {
+        stone.hull = std::move (it->hull);
+        stone.rays = std::move (it->rays);
+      } else {
+        stone.hull = std::make_unique<BoulderHull> (rock);
+      }
+      // Resolve the nearest broad faces exactly. Keep at least twelve
+      // smaller bodies in play even when the eye is inside a rockfall.
+      if (trace && rock.radius >= .28f * u::m && left >= 80) {
+        const bool fine = left >= 320 && detailed < 3 &&
+                          rock.radius >= .55f * u::m &&
+                          stone.distance < 10.f * rock.radius;
+        if (fine)
+          ++detailed;
+        if (!stone.rays || stone.rays->size () != (fine ? 320u : 80u))
+          stone.rays = stone.hull->proxy (fine);
+        left -= stone.rays->size ();
+      } else {
+        stone.rays.reset ();
+      }
+    }
+    m_stones.swap (m_next);
+    m_next.clear ();
+  }
+}

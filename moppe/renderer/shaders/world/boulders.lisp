@@ -1,8 +1,8 @@
 ;;; -- boulders ---------------------------------------------------------------
 ;;;
 ;;; Two icospheres share a continuous sculpt in the rock's local frame.
-;;; The sun takes the coarse mesh, the eye cuts to the 162-vertex mesh
-;;; at fourteen pixels of radius. Record rows are centre and radius,
+;;; The 162-vertex mesh casts into the sun's fine inset and replaces
+;;; the coarse mesh at 14 px in the eye. Record rows are centre and radius,
 ;;; ground normal and moisture, then the seed's bits.
 
 ;;; One-based rock number, or zero in the padded tail of a tile.
@@ -57,15 +57,19 @@
                             (not (hzb-occluded centre (* 1.15 bound)
                                                hzb-view hzb-eye
                                                hzb-cull hzb)))))
-          (let* ((class (if (and (not shadow) (> pixels 14.0)) (uint 1)
-                            (uint 0)))
+          ;; Classify in the light's view. Even an off-camera rock can
+          ;; reach into the inset. Draw the same hull on both sides of
+          ;; the shadow blend, allowing for rounding at a distant focus.
+          (let* ((fine (if shadow
+                           (reaches-shadow-inset clip (+ (* radius 2.1) 0.1)
+                                                 cull tree-window)
+                           (> pixels 14.0)))
+                 (class (if fine (uint 1) (uint 0)))
                  (slot (atomic-add arguments (+ (* class (uint 5)) (uint 1))
                                    (uint 1)))
-                 (at (* (+ (* class (uint (swizzle (representation world) :w))) slot)
-                        (uint 2))))
-            (set-buffer-element candidates at index)
-            (set-buffer-element candidates (+ at (uint 1))
-                                (bit-cast :uint pixels))))))))
+                 (capacity (uint (swizzle (representation world) :w)))
+                 (at (+ (* class capacity) slot)))
+            (set-buffer-element candidates at index)))))))
 
 (define-shader-program boulder-cull
   :compute boulder-cull-compute)
@@ -276,10 +280,6 @@
         (vec3 (swizzle p :x) (* (swizzle p :y) 1.65) (swizzle p :z))
         p)))
 
-;;; Compatibility alias for coarse shadow caster.
-(define-shader-function boulder-corner (b unit i)
-  (boulder-sculpt b unit))
-
 ;;; Differentiate in the stone's own frame. Near the outer edge of
 ;;; an 80 km map, adding a radius to the centre first can make two
 ;;; samples identical. A zero normal then poisons the temporal history.
@@ -289,14 +289,8 @@
        (* (boulder-shape-up b) (swizzle local :y))
        (* (boulder-shape-forward b) (swizzle local :z)))))
 
-(define-shader-function boulder-world (b p)
-  (+ (boulder-shape-centre b) (boulder-offset b p)))
-
 (define-shader-function boulder-normal (v fallback)
   (if (> (dot v v) 1.0e-20) (normalize v) fallback))
-
-(define-shader-abstraction rock-corner (corners b i)
-  `(boulder-corner ,b (swizzle (buffer-element ,corners ,i) :xyz) ,i))
 
 ;;; One continuous mineral field through the volume. A 2D
 ;;; projection here stretches into long stripes on a matching face.
@@ -353,7 +347,7 @@
                  (corners :storage-buffer :binding 5 :element :vec4)
                  (floor-sheet :texture-2d :binding 7)
                  (linear-repeat :sampler :binding 1)))
-  (let* ((at (* (+ (uint (swizzle class :x)) instance-index) (uint 2)))
+  (let* ((at (+ (uint (swizzle class :x)) instance-index))
          ;; Chips are already compacted. Do not fetch a candidate for them.
          (index (only-where (< (swizzle class :y) 1.5) instance-index
                   (buffer-element candidates at)))
@@ -690,7 +684,7 @@
                  (rocks :storage-buffer :binding 3 :element :vec4)
                  (candidates :storage-buffer :binding 4 :element :uint)
                  (corners :storage-buffer :binding 5 :element :vec4)))
-  (let* ((at (* (+ (uint (swizzle class :x)) instance-index) (uint 2)))
+  (let* ((at (+ (uint (swizzle class :x)) instance-index))
          (row (* (buffer-element candidates at) (uint 3)))
          (rock (buffer-element rocks row))
          (b (shape-boulder rock (buffer-element rocks (+ row (uint 1)))
@@ -699,13 +693,12 @@
                                       (assume-quantity
                                        (swizzle focus :xyz)
                                        :quantity :world-position :unit :metre)))))
-    (set-output clip-position
-                (clip (* light-view
-                         (vec4 (- (boulder-world b (rock-corner corners b
-                                                                vertex-index))
-                                  (swizzle focus :xyz))
-                               1.0))
-                      (vec2 0.0 0.0)))))
+    (let* ((unit (normalize (swizzle (buffer-element corners vertex-index) :xyz)))
+           (offset (boulder-offset b (boulder-sculpt b unit)))
+           (rel (- (boulder-shape-centre b) (swizzle focus :xyz))))
+      (set-output clip-position
+                  (clip (* light-view (vec4 (+ rel offset) 1.0))
+                        (vec2 0.0 0.0))))))
 
 (define-shader-program boulders-shadow
   :vertex boulders-shadow-vertex)

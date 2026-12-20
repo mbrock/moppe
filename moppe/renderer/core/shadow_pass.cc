@@ -72,10 +72,10 @@ namespace moppe::nhal::core {
                          { skin.runs.begin (), skin.runs.end () } });
   }
 
-  void ShadowPass::record_proxy (const NhalMesh& mesh,
+  void ShadowPass::record_proxy (const RayProxy& proxy,
                                  const render::MeshTransform& model) {
     if (m_frame.trace_enabled ())
-      m_rays.add (mesh.rays, model);
+      m_rays.add (proxy, model);
   }
 
   void ShadowPass::clear_casters () {

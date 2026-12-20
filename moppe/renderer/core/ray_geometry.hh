@@ -21,6 +21,12 @@ namespace moppe::nhal::core {
               const position_t& centre,
               displacement_t half_extent);
 
+    // A small, already simplified solid. Keep every triangle so a ray
+    // cannot leak through a facet removed by the general area budget.
+    RayProxy (std::span<const displacement_t> offsets,
+              std::span<const std::uint16_t> indices,
+              render::PackedRgba8 color);
+
     std::size_t size () const {
       return m_faces.size ();
     }
