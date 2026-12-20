@@ -286,6 +286,10 @@ namespace moppe {
         for (const auto& e : day->errands)
           for (const auto& strip : e.walk.treads (roads, e.fork))
             m_generated_world->add_footpath (strip);
+        for (const auto& trip : day->suppers)
+          for (const auto& detour : trip.detours)
+            for (const auto& strip : detour.treads (roads))
+              m_generated_world->add_footpath (strip);
       }
       mov::attach_floors (
         surface (),

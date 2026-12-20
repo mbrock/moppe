@@ -77,8 +77,20 @@ namespace moppe::game {
       std::cerr << line.str ();
     }
 
+    const market::Provisions* supper_walk (const MarketDay& day) {
+      const auto* name = environment ("MOPPE_MARKET");
+      for (const auto& trip : day.suppers)
+        if (!name || !*name || name == day.halls[trip.hall].name)
+          return &trip;
+      return nullptr;
+    }
+
     const market::Hall* visit_market (const MarketDay& day,
                                       std::string_view script) {
+      if (script == "market:parcel" || script == "market:fire") {
+        const auto* trip = supper_walk (day);
+        return trip ? &day.halls[trip->hall] : nullptr;
+      }
       const auto* name = environment ("MOPPE_MARKET");
       for (const auto& h : day.halls) {
         if (name && *name && name != h.name)
@@ -274,7 +286,8 @@ namespace moppe::game {
     // trail. An open-loop list of turn times drifts on the first slope.
     plan_position_t along_trail (const SiteTrail& trail,
                                  plan_position_t at,
-                                 plan_extent_t period) {
+                                 plan_extent_t period,
+                                 meters_t ahead = 3.2f * u::m) {
       const auto& path = trail.points;
       auto foot = path.front ();
       auto nearest = trail.distance;
@@ -291,7 +304,6 @@ namespace moppe::game {
           next = i;
         }
       }
-      auto ahead = 3.2f * u::m;
       for (; next < path.size (); ++next) {
         const auto step = path[next] - foot;
         const auto span = length (step);
@@ -794,6 +806,7 @@ namespace moppe::game {
                                     -.16f * u::m, meters_t {}, -.40f * u::m)),
                 car.point (displacement (caddy_model::seat_passenger)) };
     } else if (script == "market" || script == "market:lift" ||
+               script == "market:parcel" || script == "market:fire" ||
                script == "market:road" || script == "market:guest" ||
                script == "market:greens" || script == "market:fish") {
       const auto& day = s.places.layout.market;
@@ -826,6 +839,18 @@ namespace moppe::game {
             stand = { origin, start };
             break;
           }
+      } else if (script == "market:parcel" || script == "market:fire") {
+        const auto& trip = *supper_walk (*day);
+        const bool at_fire = script == "market:fire";
+        const auto& path = trip.walk.points;
+        const auto from =
+          at_fire ? trip.fire.ground ().world (2.43f * u::m, 3.66f * u::m)
+                  : path.front ();
+        stand = { s.ground.on_ground (from),
+                  at_fire ? trip.fire.at : trip.table.at };
+        if (!environment ("MOPPE_MARKET_START"))
+          s.session.logic ().m_bus_lead = duration_t (
+            at_fire ? trip.home - 9.f * u::s : trip.ready + 1.8f * u::s);
       } else if (script == "market:lift") {
         for (const auto& job : day->hauls)
           if (&day->halls[job.load.hall] == chosen) {
@@ -1437,6 +1462,35 @@ namespace moppe::game {
     }
     if (script.starts_with ("market")) {
       market_camera (s, script);
+      if (script == "market:parcel" && s.places.layout.market) {
+        const auto* trip = supper_walk (*s.places.layout.market);
+        if (!trip)
+          return input;
+        log_shore_walk (s, t, interval);
+        const auto& walker = s.session.walker ();
+        const auto feet = walker.position ();
+        const auto period = s.ground.period ();
+        const auto& walk = trip->walk;
+        const auto gap = length (
+          terrain::torus_offset (plan (feet), walk.points.back (), period));
+        if (t >= 2.8f * u::s) {
+          const auto q =
+            gap < .48f * u::m
+              ? plan (trip->fire.at)
+              : along_trail (walk, plan (feet), period, 1.27f * u::m);
+          const auto target =
+            terrain::nearest_image (at_height (q, {}), feet, period);
+          const auto read = steer_toward (
+            walker, target, 2.58f * u::rad / u::s, interval, input.look_yaw);
+          if (gap > .48f * u::m && read.ahead > .84f)
+            input.drive = ahead;
+        }
+        if (environment ("MOPPE_MARKET_TRACE") &&
+            std::fmod (seconds_value (t), 3.f) < seconds_value (interval))
+          std::cerr << "moppe: on foot " << seconds_value (t) << " s, "
+                    << meters_value (gap) << " m to the shelter\n";
+        return input;
+      }
       if (script == "market:lift") {
         const auto tap = [&] (seconds_t at) {
           return t < at && t + interval >= at;

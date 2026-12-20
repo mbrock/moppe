@@ -21,6 +21,9 @@ namespace moppe::game::market {
     };
     std::vector<Carry> legs;
     seconds_t out {}, back {};
+    seconds_t release (std::size_t box) const {
+      return legs[2 * box + 1].finish + 2.67f * u::s;
+    }
   };
 
   struct Haul {

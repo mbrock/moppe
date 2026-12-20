@@ -325,10 +325,6 @@ namespace moppe::game::market {
     seconds_t take (const Handling& stop, std::size_t i) {
       return stop.legs[2 * i].finish + .84f * s;
     }
-    seconds_t release (const Handling& stop, std::size_t i) {
-      return stop.legs[2 * i + 1].finish + 2.67f * s;
-    }
-
     LoadPose handle (WalkerPose& w,
                      const Handling& stop,
                      std::size_t i,
@@ -339,10 +335,10 @@ namespace moppe::game::market {
       const auto lift =
         ease (take (stop, i) + .49f * s, take (stop, i) + 1.58f * s, now);
       const auto set =
-        ease (release (stop, i) - 1.68f * s, release (stop, i) - .52f * s, now);
+        ease (stop.release (i) - 1.68f * s, stop.release (i) - .52f * s, now);
       const auto reach =
         ease (take (stop, i), take (stop, i) + .49f * s, now) *
-        ease (release (stop, i), release (stop, i) - .52f * s, now);
+        ease (stop.release (i), stop.release (i) - .52f * s, now);
       const auto pulse =
         .012f * std::min (1.f, speed_value (w.stride_speed)) *
         std::sin (12.56637f * w.stride_phase.numerical_value_in (one));
@@ -422,7 +418,7 @@ namespace moppe::game::market {
       const auto shelf_at = [&] (const Handling& stop) {
         return counter (day.halls[stop.hall], slot);
       };
-      if (now < release (job.load, i)) {
+      if (now < job.load.release (i)) {
         box = handle (*output.walking,
                       job.load,
                       i,
@@ -432,7 +428,7 @@ namespace moppe::game::market {
                       aboard);
       } else if (now < take (job.unload, i)) {
         box = aboard;
-      } else if (now < release (job.unload, i)) {
+      } else if (now < job.unload.release (i)) {
         box = handle (*output.walking,
                       job.unload,
                       i,

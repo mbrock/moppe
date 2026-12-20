@@ -460,6 +460,10 @@ namespace moppe::game {
               { terrain::at_elevation (p, land.ground (p)), 2.22f * u::m });
           }
         }
+      day->suppers =
+        market::provisions (*day, graph, world.convivial, layout, land);
+      for (const auto& meal : day->suppers)
+        meal.walk.clear_way (layout, land, 1.02f * u::m);
       layout.index_footprints ();
       day->fitted = true;
       day->report ();

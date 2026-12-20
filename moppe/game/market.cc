@@ -101,6 +101,22 @@ namespace moppe::game {
                 << seconds_value (run.arrive) << " s, back in cab "
                 << seconds_value (h.unload.back) << " s\n";
     }
+    for (const auto& trip : suppers) {
+      const auto& d = traffic.deliveries[trip.delivery];
+      std::cerr << "moppe: provisions " << trip.delivery << " from "
+                << halls[trip.hall].name << " to " << name (d.destination)
+                << ", " << meters_value (trip.walk.distance) << " m, "
+                << seconds_value (trip.ready) << " s ready, "
+                << seconds_value (trip.leave_fire) << " s out, "
+                << seconds_value (trip.at_table) << " to "
+                << seconds_value (trip.leave_table) << " s at table, "
+                << seconds_value (trip.home) << " s home";
+      if (trip.errand)
+        std::cerr << ", box " << errands[*trip.errand].delivery;
+      if (trip.second)
+        std::cerr << ", also " << *trip.second;
+      std::cerr << '\n';
+    }
     for (const auto& e : errands) {
       const auto& h = halls[e.hall];
       std::cerr << "moppe: errand " << h.stop.node << ' ' << e.delivery << ' '

@@ -537,3 +537,91 @@ MOPPE_TEST (market_one_driver_can_follow_both_boxes_over_the_seam) {
     MOPPE_CHECK (b.frame.at == shelf (day.halls[1], e.slot));
   }
 }
+
+namespace test_market {
+  using namespace moppe::game;
+
+  struct Shelter {
+    Island coast;
+    MarketDay day;
+    ConvivialPlacesPlan built;
+    PlacesPlan places;
+    PlaceGround land;
+    Node town {}, fire {};
+    Shelter () {
+      const auto wharf = coast.place (Kind::Harbor, 15300, 4, 132);
+      const auto patch = coast.place (Kind::Garden, 15300, 15944);
+      town = coast.place (Kind::Village, 2600, 4);
+      fire = coast.place (Kind::Campsite, 2600, 15400);
+      coast.join (wharf, town);
+      coast.join (wharf, patch, Tier::Trail);
+      // The trail crosses the other seam and is stored in reverse.
+      coast.join (fire, town, Tier::Trail);
+      day.traffic = coast.run ();
+      day.names = { "Hamn", "Gård", "By", "Tallskogen" };
+      day.doors.resize (4);
+      day.doors[town] = at_height (plan_position (2600, 29), 53.f * u::m);
+      day.doors[fire] = at_height (coast.graph.nodes[fire].at, 53.f * u::m);
+      built.props.push_back (
+        { .kind = ConvivialPropKind::Campsite, .at = *day.doors[fire] });
+      land.ground = [] (plan_position_t) {
+        return terrain::surface_elevation_point (53.f * u::m);
+      };
+      land.water = [] (plan_position_t) {
+        return terrain::surface_elevation_point (50.f * u::m);
+      };
+      land.period = coast.graph.period;
+      for (const auto& stop : stops (day)) {
+        auto hall = raise_hall (
+          stop, day, coast.graph, places, land, [] (plan_position_t) {
+            return carpentry::Sounding { 53.f * u::m, 53.f * u::m };
+          });
+        MOPPE_CHECK (hall.has_value ());
+        day.halls.push_back (std::move (*hall));
+      }
+    }
+    auto serve () const {
+      return provisions (day, coast.graph, built, places, land);
+    }
+  };
+}
+
+MOPPE_TEST (market_two_supplies_once_across_the_last_pass) {
+  using namespace test_market;
+  constexpr auto m = u::m;
+  Shelter home;
+  const auto rounds = home.serve ();
+  MOPPE_CHECK (rounds.size () == 1 && rounds[0].second);
+  const auto& trip = rounds[0];
+  const auto& day = home.day;
+  const auto& first = day.traffic.deliveries[trip.delivery];
+  const auto& second = day.traffic.deliveries[*trip.second];
+  MOPPE_CHECK (first.destination == home.fire &&
+               second.destination == home.fire &&
+               first.origin != second.origin);
+  MOPPE_CHECK (trip.at_table > first.legs.back ().start &&
+               trip.at_table > second.legs.back ().start);
+  MOPPE_CHECK (trip.leave_fire > seconds_t {} && trip.home > trip.leave_table &&
+               trip.home < round_time);
+  MOPPE_CHECK (trip.walk.distance > 565.f * m &&
+               trip.walk.distance < 665.f * m);
+  MOPPE_CHECK (trip.stations.size () == trip.walk.points.size () &&
+               trip.stations.back () == trip.walk.distance);
+  const auto end = terrain::torus_offset (
+    plan (trip.fire.at), trip.walk.points.back (), home.coast.graph.period);
+  MOPPE_CHECK (length (end) > 1.65f * m && length (end) < 1.95f * m);
+  // An old route on the map is not evidence that feet still get through.
+  const auto lake = home.land.water;
+  home.land.water = [=] (plan_position_t at) {
+    return abs (z_of (at) - 15750.f * m) < 7.f * m
+             ? terrain::surface_elevation_point (54.f * m)
+             : lake (at);
+  };
+  MOPPE_CHECK (home.serve ().empty ());
+  home.land.water = lake;
+  home.coast.graph.ways.back ().abandoned = 1.f * age[astronomy::Julian_year];
+  MOPPE_CHECK (home.serve ().empty ());
+  home.coast.graph.ways.back ().abandoned = {};
+  home.built.props.clear ();
+  MOPPE_CHECK (home.serve ().empty ());
+}

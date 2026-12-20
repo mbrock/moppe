@@ -2,6 +2,7 @@
 
 #include <moppe/game/convivial_places.hh>
 #include <moppe/game/market.hh>
+#include <moppe/game/trail_bridges.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -56,9 +57,12 @@ namespace moppe::game::market {
       const PlaceGround& land;
       const Line& old;
       std::vector<Box> claims;
+      const TrailBridges* crossings = nullptr;
 
-      void
-      protect (const ConvivialPlacesPlan&, const PlacesPlan&, const MarketDay&);
+      void protect (const ConvivialPlacesPlan&,
+                    const PlacesPlan&,
+                    const MarketDay&,
+                    const SiteFrame* destination = nullptr);
 
       struct Cell {
         meters_t level {};
@@ -74,10 +78,24 @@ namespace moppe::game::market {
         }
         const auto q = terrain::wrap (at, land.period);
         auto h = land.ground (q);
+        terrain::RoadSurface::DeckClearance overhead;
         const auto road =
-          land.roads ? land.roads->nearest (q) : terrain::RoadSample {};
+          land.roads ? land.roads->nearest (q, crossings ? &overhead : nullptr)
+                     : terrain::RoadSample {};
+        // A crossing of strokes on a map is not necessarily a
+        // junction. Keep clear of the parapet and find the abutment
+        // if the tread here belongs to a different road above us.
+        if (crossings && overhead.beyond < .64f * m &&
+            road.tier < terrain::WayTier::Trail)
+          return {};
         if (road.benched && abs (road.across) < road.half_width)
           h = road.bench_height;
+        else if (crossings && road.found && !road.bridge &&
+                 road.kind == terrain::Road::Kind::Road)
+          h = land.roads->section (road, h);
+        if (crossings)
+          if (auto deck = crossings->floor (q))
+            h = std::max (h, *deck);
         if (!road.bridge && h < land.water (q) + .04f * m)
           return {};
         // Walkers reuse a worn course. They may leave it to go
@@ -109,7 +127,8 @@ namespace moppe::game::market {
 
     void Court::protect (const ConvivialPlacesPlan& built,
                          const PlacesPlan& places,
-                         const MarketDay& day) {
+                         const MarketDay& day,
+                         const SiteFrame* destination) {
       auto a = old.front ();
       const auto radius = length (old.back () - a) + 48.f * m;
       const auto claim = [&] (Frame f, meters_t x, meters_t z) {
@@ -120,6 +139,19 @@ namespace moppe::game::market {
       for (const auto& p : built.props) {
         const auto f = SiteFrame { p.at, p.forward }.ground ();
         const auto s = p.scale.numerical_value_in (one);
+        if (p.kind == Kind::Campsite && destination &&
+            p.at == destination->at) {
+          // Walk to the side of the fire. Protect the ring, the seat,
+          // and the sleeping deck with its stack of split birch.
+          claim (f, .71f * m * s, .71f * m * s);
+          claim ({ f.world ({}, 1.75f * m * s), f.across },
+                 1.04f * m * s,
+                 .26f * m * s);
+          claim ({ f.world ({}, -2.54f * m * s), f.across },
+                 2.45f * m * s,
+                 1.22f * m * s);
+          continue;
+        }
         const auto r = p.kind == Kind::Garden      ? 3.74f * m
                        : p.kind == Kind::Fountain  ? 1.66f * m
                        : p.kind == Kind::ViewBench ? 1.36f * m
@@ -215,7 +247,7 @@ namespace moppe::game::market {
         return cost;
       }
 
-      Line trace (Point start, Point end) {
+      Line trace (Point start, Point end, bool check_edges = false) {
         const auto dist = length (end - start);
         if (dist < .26f * m || dist > limit)
           return {};
@@ -253,6 +285,11 @@ namespace moppe::game::market {
                   (read (at + i).effort == scale_factor_t {} ||
                    read (at + j * width).effort == scale_factor_t {}))
                 continue;
+              if (check_edges) {
+                next = cost + segment (at, k);
+                if (next >= nodes[k].cost)
+                  continue;
+              }
               nodes[k].cost = next;
               nodes[k].previous = at;
               queue.push ({ next + length (point (k) - end), next, k });
@@ -418,6 +455,178 @@ namespace moppe::game::market {
         return {};
       return e;
     }
+  }
+
+  namespace lanes {
+    // Split off the two yards. Preserve the walking route that led to
+    // this order, including any bends crossing the edge of the map.
+    Line public_way (const Delivery& d,
+                     const terrain::RouteGraph& graph,
+                     std::uint32_t node) {
+      auto first = d.legs.size ();
+      while (first && d.legs[first - 1].by == Carrier::foot)
+        --first;
+      Line line;
+      for (auto k = first; k < d.legs.size (); ++k) {
+        const auto& leg = d.legs[k];
+        if (leg.from != node || leg.way >= graph.ways.size ())
+          return {};
+        const auto& w = graph.ways[leg.way];
+        if (w.points.size () < 2 || w.tier < terrain::WayTier::Trail ||
+            w.abandoned > age_t {} ||
+            !((w.from == node && w.to == leg.to) ||
+              (w.to == node && w.from == leg.to)))
+          return {};
+        for (std::size_t j = 0; j < w.points.size (); ++j) {
+          const auto p =
+            w.points[w.from == node ? j : w.points.size () - j - 1];
+          if (!j && !line.empty () &&
+              length (terrain::torus_offset (line.back (), p, graph.period)) >
+                4.f * m)
+            return {};
+          push (line, p, graph.period);
+        }
+        node = leg.to;
+      }
+      return line;
+    }
+
+    bool trim (Line& path, meters_t amount) {
+      for (std::size_t i = 1; i < path.size (); ++i) {
+        const auto a = path[i - 1];
+        const auto leg = path[i] - a;
+        const auto len = length (leg);
+        if (len <= amount + .04f * m) {
+          amount = std::max (meters_t {}, amount - len);
+          continue;
+        }
+        path[i - 1] = a + along (direction_of (leg), amount);
+        path.erase (path.begin (), path.begin () + (i - 1));
+        return true;
+      }
+      return false;
+    }
+
+    // Test the whole walk. A trail may have been flooded or crossed
+    // by a later road. Let a walker leave it just around the obstacle.
+    bool passable (const Court& court, Point a, Point b) {
+      auto prev = court.read (a);
+      const auto step = b - a;
+      const auto len = length (step);
+      const int n = std::max (1, int (std::ceil (meters_value (len) / .55f)));
+      for (int j = 1; j <= n; ++j) {
+        const auto cell = court.read (a + step * j / n);
+        if (Net::price (prev, cell, len / n) >= blocked)
+          return false;
+        prev = cell;
+      }
+      return true;
+    }
+
+    bool
+    skirt (const Court& court, Line& path, std::vector<SiteTrail>& detours) {
+      Line kept { path.front () };
+      for (std::size_t i = 1; i < path.size ();) {
+        if (passable (court, path[i - 1], path[i])) {
+          kept.push_back (path[i++]);
+          continue;
+        }
+        std::size_t j = i;
+        while (j + 1 < path.size () && !passable (court, path[j], path[j + 1]))
+          ++j;
+        // Begin a bend before reaching the foot of the bank. Leave
+        // the adjacent good segments available as approaches.
+        if (i > 1 && kept.size () >= 2 &&
+            kept[kept.size () - 2] == path[i - 2]) {
+          kept.pop_back ();
+          --i;
+        }
+        if (j + 1 < path.size ())
+          ++j;
+        Line hint (path.begin () + (i - 1), path.begin () + (j + 1));
+        if (length (hint.back () - hint.front ()) > 96.f * m)
+          return false;
+        Court around { court.land, hint, court.claims, court.crossings };
+        Net net { around, {}, 0, {}, {} };
+        auto route = net.trace (hint.front (), hint.back (), true);
+        if (route.empty ())
+          return false;
+        meters_t paid {};
+        for (std::size_t k = 1; k < route.size (); ++k) {
+          paid += length (route[k] - route[k - 1]);
+          kept.push_back (route[k]);
+        }
+        detours.push_back ({ std::move (route), paid });
+        i = j + 1;
+      }
+      path = std::move (kept);
+      return true;
+    }
+  }
+
+  bool reach_shelter (Provisions& bag,
+                      const MarketDay& day,
+                      const terrain::RouteGraph& graph,
+                      const ConvivialPlacesPlan& built,
+                      const PlacesPlan& places,
+                      const PlaceGround& land) {
+    using namespace lanes;
+    const auto& h = day.halls[bag.hall];
+    const auto& d = day.traffic.deliveries[bag.delivery];
+    const auto period = land.period;
+    auto trunk = public_way (d, graph, h.stop.node);
+    if (!trim (trunk, 28.f * m))
+      return false;
+    std::ranges::reverse (trunk);
+    if (!trim (trunk, 16.f * m))
+      return false;
+    std::ranges::reverse (trunk);
+    const auto shelf = plan (bag.table.at);
+    const auto across = bag.table.ground ().forward ();
+    const Point start = shelf - along (across, .809f * m);
+    const auto frame = bag.fire.ground ();
+    const auto offset = frame.local_offset (
+      terrain::torus_offset (frame.at, trunk.back (), period));
+    const auto side = x_of (offset) < meters_t {} ? -1 : 1;
+    const auto end = frame.world (side * 1.77f * m, .04f * m);
+
+    Line link { trunk.front (), trunk.back () };
+    Court course { land, link, {}, places.footbridges.get () };
+    course.protect (built, places, day);
+    if (!skirt (course, trunk, bag.detours))
+      return false;
+
+    const auto connect = [&] (Point a, Point b, bool home) {
+      Line original { a, terrain::nearest_image (b, a, period) };
+      Court court { land, original, {}, places.footbridges.get () };
+      court.protect (built, places, day, home ? &bag.fire : nullptr);
+      if (!home)
+        for (const auto& job : day.hauls)
+          for (const auto* stop : { &job.load, &job.unload })
+            if (stop->hall == bag.hall) {
+              auto car = stop->parking.frame;
+              car.at = terrain::nearest_image (car.at, a, period);
+              court.claims.push_back ({ car, 1.01f * m, 2.53f * m });
+            }
+      Net net { court, {}, 0, {}, {} };
+      return net.trace (a, original.back ());
+    };
+    const auto leave = connect (start, trunk.front (), false);
+    const auto enter = connect (trunk.back (), end, true);
+    if (leave.empty () || enter.empty ())
+      return false;
+    auto& path = bag.walk.points;
+    push (path, shelf - along (across, .557f * m), period);
+    for (const auto* piece :
+         std::array<const Line*, 3> { &leave, &trunk, &enter })
+      for (const auto at : *piece)
+        push (path, at, period);
+    bag.stations.push_back ({});
+    for (std::size_t k = 1; k < path.size (); ++k) {
+      bag.walk.distance += length (path[k] - path[k - 1]);
+      bag.stations.push_back (bag.walk.distance);
+    }
+    return true;
   }
 
   SiteTrail yard_walk (const MarketDay& day,
