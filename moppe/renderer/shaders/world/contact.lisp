@@ -15,6 +15,34 @@
              (min 0.0 (max (swizzle q :x) (swizzle q :y)))))
         (- (sqrt (dot d d)) w))))
 
+;;; A single read from the specimen's root plate. Its two 12-bit
+;;; distances per float are in units of trunk radius. The table extends
+;;; 2.5 radii beyond every tip. For a young tree the 60 cm band can
+;;; reach further. Continue the distance outside the square.
+(define-shader-abstraction root-contact (p shape axes)
+  `(let* ((d (- ,p (swizzle ,shape :xy)))
+          (r (swizzle ,shape :z))
+          (turn (swizzle ,axes :xy))
+          (fwd (vec2 (- 0.0 (swizzle turn :y)) (swizzle turn :x)))
+          (local (/ (vec2 (dot d turn) (dot d fwd)) r))
+          (extent (swizzle ,axes :w))
+          (uv (+ (vec2 48.0 48.0) (* local (/ 48.0 extent))))
+          (cell (clamp (floor uv) (vec2 0.0 0.0) (vec2 95.0 95.0)))
+          (frac (clamp (- uv cell) (vec2 0.0 0.0) (vec2 1.0 1.0)))
+          (x (uint (swizzle cell :x)))
+          (base (uint (- 0.0 (swizzle ,axes :z))))
+          (at (+ base (/ x (uint 2)) (* (uint 48) (uint (swizzle cell :y)))))
+          (pair (buffer-element contacts at))
+          (bits (if (= (mod x (uint 2)) (uint 0))
+                    (swizzle pair :xy) (swizzle pair :zw)))
+          (hi (floor (/ bits 4096.0)))
+          (lo (- bits (* hi 4096.0)))
+          (vertical (mix lo hi (swizzle frac :x)))
+          (sample (mix (swizzle vertical :x) (swizzle vertical :y)
+                       (swizzle frac :y)))
+          (outside (max (- (abs local) (vec2 extent extent)) (vec2 0.0 0.0))))
+     (* r (+ (- (/ sample 256.0) 2.0) (sqrt (dot outside outside))))))
+
 ;;; The dominant coordinate is the parameter along a ray from the
 ;;; stone's centre, with faces ordered +X -X +Y -Y +Z -Z. Read the
 ;;; plane up to 6 cm away, then interpolate the two outer fronts. Limit
@@ -95,9 +123,12 @@
                              (shape (buffer-element contacts j))
                              (axes (buffer-element contacts (+ j (uint 1))))
                              (rock (> (swizzle shape :w) 3.5))
-                             (d (only-where rock (contact-distance p shape axes)
-                                  (stone-contact position shape axes
-                                                 (swizzle best :x) ,self)))
+                             (d (if rock
+                                    (stone-contact position shape axes
+                                                   (swizzle best :x) ,self)
+                                    (if (< (swizzle axes :z) 0.0)
+                                        (root-contact p shape axes)
+                                        (contact-distance p shape axes))))
                              (fade (if rock (swizzle axes :z) 1.0)))
                         (if (< d (swizzle best :x))
                             (vec3 d (swizzle shape :w) fade) best)))))
@@ -132,7 +163,7 @@
 ;;; Don't reject a whole 44 cm patch because one foot crosses it.
 (define-shader-function contact-cover (hit)
   (let* ((d (swizzle hit :x))
-         (edge (if (< (swizzle hit :y) 1.5) 0.115 0.036)))
+         (edge (if (< (swizzle hit :y) 1.5) 0.026 0.036)))
     (mix 1.0 (smoothstep edge (+ edge 0.056) d) (swizzle hit :w))))
 
 ;;; A narrow competition between litter and turf. Resolve the edge with
@@ -144,18 +175,21 @@
            (h (value-noise (* xz 9.0)))
            (grain (swizzle micro :w))
            (fray (+ (* 0.17 (- h 0.5)) (* 0.21 (- grain 0.5))))
-           (width (if bark 0.21 0.082))
+           (width (if bark 0.157 0.082))
            (signed (- d (+ width fray)))
            (aa (clamp pixel 0.007 0.065))
            (soil (* (- 1.0 (smoothstep (- 0.0 aa) aa signed))
                     (- 1.0 snow) (swizzle hit :w)))
-           (tint (if bark (vec3 0.080 0.040 0.016)
+           (moss (smoothstep (- 0.58 aa) (+ 0.63 aa)
+                             (+ (* 0.75 h) (* 0.37 grain) (* 0.39 d))))
+           (tint (if bark (mix (vec3 0.068 0.031 0.012)
+                               (vec3 0.098 0.128 0.034) moss)
                           (vec3 0.056 0.045 0.028)))
            (fleck (+ 0.42 (* 0.48 h) (* 0.88 grain))))
       (mix base (* (+ (* 0.28 base) (* 0.72 tint)) fleck) soil))))
 
 (define-shader-function contact-ao (hit)
-  (let* ((range (if (< (swizzle hit :y) 1.5) 0.19 0.088))
+  (let* ((range (if (< (swizzle hit :y) 1.5) 0.142 0.088))
          (crease (- 1.0 (smoothstep -0.024 range (swizzle hit :x)))))
     (- 1.0 (* 0.86 crease crease (swizzle hit :w)))))
 

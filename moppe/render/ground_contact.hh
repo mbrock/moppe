@@ -1,8 +1,10 @@
 #pragma once
 
 #include <moppe/gfx/math.hh>
+#include <moppe/render/forest_kinds.hh>
 
 #include <cstdint>
+#include <optional>
 
 namespace moppe::render {
   enum class ContactView { off, material, field };
@@ -16,5 +18,11 @@ namespace moppe::render {
     meters_t radius {};
     direction_t along = unit_direction (Vec3 (0, 0, 1));
     meters_t half_length {};
+    struct Tree {
+      ForestSpecies species;
+      std::uint32_t seed;
+    };
+    // A planted tree uses along as the plan direction of its local X.
+    std::optional<Tree> tree {};
   };
 }

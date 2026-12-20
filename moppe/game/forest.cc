@@ -175,6 +175,7 @@ namespace moppe::game {
                          .numerical_value_in (one)) +
             0.08f *
               (forest_hash (tree.seed, 5u).numerical_value_in (one) - 0.5f))),
+        .tree_seed = tree.seed,
       };
     }
 
@@ -1843,20 +1844,50 @@ namespace moppe::game {
       m_tiles.discard_plans ();
   }
 
-  void ForestLandscape::cast_trunks (render::TrunkCasters& casters,
-                                     const mov::TrunkField& field,
-                                     const position_t& eye) const {
+  void ForestLandscape::visit_standing (const mov::TrunkField& field,
+                                        const position_t& eye,
+                                        auto visit) const {
     const auto emit = [&] (const mov::Trunk& tree) {
       if (tree.tree_index != mov::Trunk::no_tree &&
           !m_felled_ids.contains (tree.tree_index))
-        casters.trunk (tree.root,
-                       tree.axis,
-                       tree.height,
-                       tree.radius,
-                       static_cast<render::ForestSpecies> (tree.species));
+        visit (tree);
     };
     field.visit (eye, render::TrunkCasters::trunk_reach, emit);
     m_tiles.visit_camera_trunks (eye, emit);
+  }
+
+  void ForestLandscape::cast_trunks (render::TrunkCasters& casters,
+                                     const mov::TrunkField& field,
+                                     const position_t& eye) const {
+    visit_standing (field, eye, [&] (const mov::Trunk& tree) {
+      casters.trunk (tree.root,
+                     tree.axis,
+                     tree.height,
+                     tree.radius,
+                     static_cast<render::ForestSpecies> (tree.species));
+    });
+  }
+
+  void
+  ForestLandscape::root_contacts (std::vector<render::GroundContact>& contacts,
+                                  const mov::TrunkField& field,
+                                  const position_t& eye) const {
+    visit_standing (field, eye, [&] (const mov::Trunk& tree) {
+      // Lane seven turns the botanical mesh about its own axis.
+      const radians_t turn =
+        PI2 * forest_hash (tree.tree_seed, 7u).numerical_value_in (one) *
+        u::rad;
+      const auto phase = radians_value (turn);
+      contacts.push_back ({
+        .kind = render::GroundContact::Kind::bark,
+        .at = tree.root,
+        .radius = tree.radius,
+        .along = unit_direction (Vec3 (cr::cos (phase), 0.0f, cr::sin (phase))),
+        .tree =
+          render::GroundContact::Tree {
+            static_cast<render::ForestSpecies> (tree.species), tree.tree_seed },
+      });
+    });
   }
 
   std::vector<mov::Trunk>

@@ -24,21 +24,6 @@
 
 namespace moppe {
   namespace game {
-    namespace {
-      struct Footprints final : render::TrunkCasters {
-        std::vector<render::GroundContact> sections;
-
-        void trunk (const position_t& root,
-                    const direction_t&,
-                    meters_t,
-                    meters_t radius,
-                    render::ForestSpecies) override {
-          sections.push_back (
-            { render::GroundContact::Kind::bark, root, radius });
-        }
-      };
-    }
-
     std::uint64_t MoppeGame::upload_fine_terrain (render::Renderer& r,
                                                   bool prime) {
       if (!m_fine_terrain) {
@@ -392,21 +377,21 @@ namespace moppe {
         batch.finish ();
         m_places.finish_sites (r, m_trunk_field);
       };
-      Footprints feet;
+      std::vector<render::GroundContact> feet;
       if (static const auto view = contact_view ();
           !on_moon && view != render::ContactView::off) {
         MOPPE_PROFILE_ZONE ("frame.contact");
         const auto eye = params.camera_pos;
         // The forest handles periodic images, felled trees and the
         // detached camera just as it does for the shadow pass.
-        m_forest.cast_trunks (feet, m_trunk_field, eye);
+        m_forest.root_contacts (feet, m_trunk_field, eye);
         for (auto c : m_places.landscape.contacts ()) {
           c.at = terrain::nearest_image (c.at, eye, places_period ());
           if (abs (x_of (c.at) - x_of (eye)) < 26.f * u::m &&
               abs (z_of (c.at) - z_of (eye)) < 26.f * u::m)
-            feet.sections.push_back (c);
+            feet.push_back (c);
         }
-        params.contacts = feet.sections;
+        params.contacts = feet;
         params.contact_view = view;
       }
       bool drawing;

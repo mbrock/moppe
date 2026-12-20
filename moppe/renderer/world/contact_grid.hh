@@ -3,6 +3,7 @@
 #include <moppe/nhal/nhal.hh>
 #include <moppe/render/renderer.hh>
 #include <moppe/renderer/world/boulder_hull.hh>
+#include <moppe/renderer/world/root_field.hh>
 
 #include <algorithm>
 #include <array>
@@ -10,6 +11,7 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <vector>
 
 namespace moppe::nhal::world {
   // A local index into sections and sculpted stone. A tiny foot can be
@@ -17,7 +19,8 @@ namespace moppe::nhal::world {
   // 60 cm of its edges, including corners in adjacent cells.
   inline Transient contact_grid (auto& arena,
                                  const render::FrameParams& frame,
-                                 std::span<const LocalStone> stones = {}) {
+                                 std::span<const LocalStone> stones = {},
+                                 std::span<const RootField> roots = {}) {
     using ContactLane = std::array<float, 4>;
     constexpr int side = 24;
     constexpr meters_t pitch = 2.f * u::m;
@@ -47,9 +50,32 @@ namespace moppe::nhal::world {
       ++cursor[cell];
       ++count;
     };
+    const auto variants = roots.size () / render::forest_species_count;
+    const auto root_of = [&] (const render::GroundContact& c) {
+      if (variants && c.tree && c.radius > meters_t {}) {
+        const auto i =
+          std::size_t (c.tree->species) * variants + c.tree->seed % variants;
+        if (i < roots.size () && !roots[i].rows.empty ())
+          return i;
+      }
+      return roots.size ();
+    };
+    const auto reach = [&] (const render::GroundContact& c, std::size_t i) {
+      return i < roots.size ()
+               ? c.radius * roots[i].reach.numerical_value_in (one)
+               : c.radius + c.half_length;
+    };
+    std::vector<std::uint32_t> tables (roots.size ());
     if (frame.contact_view != render::ContactView::off) {
-      for (const auto& c : frame.contacts)
-        visit (c.at, c.radius + c.half_length, reserve);
+      for (const auto& c : frame.contacts) {
+        const auto i = root_of (c);
+        const auto before = count;
+        visit (c.at, reach (c, i), reserve);
+        if (count != before && i < roots.size () && !tables[i]) {
+          fields += std::uint32_t (roots[i].rows.size ());
+          tables[i] = 1;
+        }
+      }
       for (const auto& s : stones)
         if (s.field && s.coverage > proportion_t {}) {
           visit (s.instance.centre, s.field->bound, reserve);
@@ -62,7 +88,7 @@ namespace moppe::nhal::world {
       return empty;
     }
 
-    // One write-only slice. Shared cube tables follow all the cell spans.
+    // One write-only slice. Shared root and cube tables follow the cell spans.
     std::uint32_t start = 1 + side * side;
     const auto slice =
       arena.allocate ((start + 2 * count + fields) * sizeof (ContactLane));
@@ -82,16 +108,38 @@ namespace moppe::nhal::world {
       cursor[i] = start;
       start += 2 * n;
     }
-    for (const auto& c : frame.contacts)
-      visit (
-        c.at, c.radius + c.half_length, [&] (int cell, displacement_t delta) {
-          const auto d = displacement_value (delta);
-          const auto a = direction_value (c.along);
+    const auto append = [&] (std::span<const ContactLane> rows) {
+      auto* out = static_cast<std::byte*> (slice.data);
+      std::memcpy (
+        out + sizeof (ContactLane) * start, rows.data (), rows.size_bytes ());
+      start += std::uint32_t (rows.size ());
+    };
+    for (std::size_t i = 0; i < roots.size (); ++i) {
+      if (!tables[i])
+        continue;
+      tables[i] = start;
+      append (roots[i].rows);
+    }
+    for (const auto& c : frame.contacts) {
+      const auto i = root_of (c);
+      visit (c.at, reach (c, i), [&] (int cell, displacement_t delta) {
+        const auto d = displacement_value (delta);
+        const auto a = direction_value (c.along);
+        put (cursor[cell]++,
+             { d[0], d[2], meters_value (c.radius), float (c.kind) });
+        // A negative half-length denotes a shared root plate. Its
+        // magnitude is the absolute offset in float4 rows.
+        if (i < roots.size ())
           put (cursor[cell]++,
-               { d[0], d[2], meters_value (c.radius), float (c.kind) });
+               { a[0],
+                 a[2],
+                 -float (tables[i]),
+                 roots[i].extent.numerical_value_in (one) });
+        else
           put (cursor[cell]++,
                { a[0], a[2], meters_value (c.half_length), d[1] });
-        });
+      });
+    }
     for (const auto& s : stones) {
       if (!s.field || s.coverage <= proportion_t {})
         continue;
@@ -107,12 +155,7 @@ namespace moppe::nhal::world {
                s.coverage.numerical_value_in (one),
                d[1] });
       });
-      static_assert (sizeof (BoulderField::Lane) == sizeof (ContactLane));
-      auto* out = static_cast<std::byte*> (slice.data);
-      std::memcpy (out + sizeof (ContactLane) * start,
-                   f.rows.data (),
-                   f.rows.size () * sizeof (ContactLane));
-      start += std::uint32_t (f.rows.size ());
+      append (f.rows);
     }
     return slice;
   }

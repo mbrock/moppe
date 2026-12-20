@@ -16,6 +16,7 @@
 
 namespace moppe::nhal::world {
   struct LocalStone;
+  struct RootField;
   // Terrain and distant canopy sort the same periodic copy front to back.
   struct ChunkBounds {
     meters_t x0, x1, z0, z1;
@@ -101,7 +102,8 @@ namespace moppe::nhal::world {
                               const TerrainWaterInfo& water);
 
     void prepare_contacts (const render::FrameParams& params,
-                           std::span<const LocalStone> stones);
+                           std::span<const LocalStone> stones,
+                           std::span<const RootField> roots);
     void bind_contacts () const;
     void set_scree (Buffer counts, Buffer chips);
     void bind_stone_contacts () const;

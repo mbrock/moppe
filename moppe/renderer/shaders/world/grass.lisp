@@ -871,7 +871,8 @@
              ;; another root, especially on a graded bank, let entire
              ;; shoots vanish while their vertex scale was still high.
              (patch (if ling (smoothstep 0.10 0.35 cushion) 1.0))
-             (free (contact-cover (contact-at offset)))
+             (foot (contact-at offset))
+             (free (contact-cover foot))
              (presence (* free (lod-presence (if fern fans (* wanted patch))
                                              threshold))))
         ;; Every vertex of this shoot has the same presence. Leave the
@@ -939,6 +940,25 @@
                                        (if lawny 0.74
                                            (if seed-stalk (+ 1.71 (* 0.76 crop-age))
                                                    (if willow-herb 1.50 1.13))))))))
+                 ;; Give each shoot the room to open. Only a shoot
+                 ;; within its own reach of a solid tests the far end
+                 ;; of its arc. Turn a blocked one aside, with some
+                 ;; of its spread going up instead.
+                 (room (swizzle foot :x))
+                 (nearby (* (swizzle foot :w)
+                            (- 1.0 (smoothstep 9.0 18.0 distance))))
+                 (obstruction
+                   (only-where (and (> nearby 0.0)
+                                    (< room (+ 0.057 blade-reach))) 0.0
+                     (let* ((tip (+ offset (* out blade-reach)
+                                    (* up (min 0.13 (* climb 0.58)))))
+                            (gap (swizzle (contact-at tip) :x)))
+                       (* nearby (- 1.0 (smoothstep -0.024 0.057 gap))))))
+                 (bend (* obstruction (if (< layer-r 0.5) -1.0 1.0)))
+                 (out (normalize (+ (* out (- 1.0 (* 0.91 obstruction)))
+                                    (* (cross3 up out) bend))))
+                 (climb (+ climb (* 0.38 blade-reach obstruction)))
+                 (blade-reach (* blade-reach (- 1.0 (* 0.48 obstruction))))
                  (far-w (mix 1.0 1.25 (smoothstep 6.0 24.0 distance)))
                  (width (if fern (* 0.104 fern-size)
                             (* scale far-w

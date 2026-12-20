@@ -26,12 +26,12 @@
       "escapes": 537
     },
     "Forest & flora": {
-      "share": 96.1,
+      "share": 96.2,
       "files": 14,
-      "typed": 1046,
+      "typed": 1051,
       "raw_float": 31,
       "raw_vector": 11,
-      "escapes": 412
+      "escapes": 414
     },
     "Foundations (math & units)": {
       "share": 68.2,
@@ -43,11 +43,11 @@
     },
     "Game logic": {
       "share": 98.6,
-      "files": 292,
-      "typed": 9217,
+      "files": 297,
+      "typed": 9261,
       "raw_float": 50,
       "raw_vector": 77,
-      "escapes": 3993
+      "escapes": 4000
     },
     "Garden planner": {
       "share": 63.9,
@@ -60,18 +60,18 @@
     "HUD & map": {
       "share": 93.1,
       "files": 24,
-      "typed": 2025,
+      "typed": 2029,
       "raw_float": 145,
       "raw_vector": 6,
       "escapes": 664
     },
     "NHAL renderer": {
-      "share": 68.9,
-      "files": 53,
-      "typed": 608,
+      "share": 70.0,
+      "files": 55,
+      "typed": 642,
       "raw_float": 245,
       "raw_vector": 30,
-      "escapes": 319
+      "escapes": 324
     },
     "Other game code": {
       "share": 100.0,
@@ -87,7 +87,7 @@
       "typed": 1834,
       "raw_float": 15,
       "raw_vector": 8,
-      "escapes": 780
+      "escapes": 784
     },
     "Platform game interface": {
       "share": 93.9,
@@ -100,7 +100,7 @@
     "Renderer & render glue": {
       "share": 92.7,
       "files": 139,
-      "typed": 4756,
+      "typed": 4759,
       "raw_float": 259,
       "raw_vector": 117,
       "escapes": 2341
@@ -130,16 +130,16 @@
       "escapes": 862
     },
     "Tests": {
-      "share": 69.4,
-      "files": 187,
-      "typed": 2702,
-      "raw_float": 931,
+      "share": 69.5,
+      "files": 188,
+      "typed": 2719,
+      "raw_float": 932,
       "raw_vector": 261,
-      "escapes": 2573
+      "escapes": 2576
     },
     "Vehicles & on-foot body": {
       "share": 91.6,
-      "files": 62,
+      "files": 63,
       "typed": 4241,
       "raw_float": 88,
       "raw_vector": 300,
