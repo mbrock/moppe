@@ -60,6 +60,40 @@ namespace moppe::terrain {
     }
   }
 
+  MOPPE_TEST (a_club_approach_cannot_cut_a_slot_through_a_jump) {
+    // The circuit crosses the raised line on the world seam. Compare
+    // every wheel position to the same jump before marking the circuit.
+    DownhillRun run;
+    for (int i = -25; i <= 25; ++i) {
+      run.points.push_back (plan_position (1600.f + 2.f * i, 500.f));
+      const auto rise = std::max (0.f, 2.f - .25f * std::abs (i));
+      run.heights.push_back (surface_elevation_point ((50.f + rise) * u::m));
+      run.outslope.push_back (.04f * grade[one]);
+    }
+    RoadSurface bare ({}, club_period);
+    bare.add_downhill (run);
+    run.approach = { plan_position (1600, 488), plan_position (1600, 512) };
+    run.approach.insert (run.approach.end (),
+                         run.points.begin (),
+                         run.points.begin () + run.start + 1);
+    RoadSurface marked ({}, club_period);
+    marked.add_downhill (run);
+    const auto field = surface_elevation_point (50.f * u::m);
+    for (int i = -60; i <= 60; ++i) {
+      const auto p = plan_position (0, 500.f + .1f * i);
+      MOPPE_CHECK (marked.ground (p, field) == bare.ground (p, field));
+      const auto hit = marked.nearest (p);
+      if (std::abs (i) <= 23) {
+        MOPPE_CHECK (hit.benched && hit.half_width == run.half_width);
+        MOPPE_CHECK (marked.downhill_aim (p, hit).has_value ());
+      }
+      if (std::abs (i) >= 55) {
+        MOPPE_CHECK (hit.found && !hit.benched);
+        MOPPE_CHECK (!marked.downhill_aim (p, hit));
+      }
+    }
+  }
+
   MOPPE_TEST (downhill_club_respects_water_relief_and_access) {
     const auto line = club_line ();
     RoadNetwork network;

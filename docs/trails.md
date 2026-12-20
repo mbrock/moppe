@@ -305,6 +305,11 @@ is continuous so a slower bike can roll over. This is a feasibility test.
 During play both tyres meet the same profile the renderer draws, and the
 bike's springs, traction, speed and rider input determine the actual flight.
 
+Where the climb crosses a descent, its dirt track meets the edge of the
+racing line. The terrain and both tyres follow the surveyed cross section
+all the way to the foot of the bank. This keeps the takeoff intact even
+when the climb crosses the lip of a jump.
+
 ### How the club pays for it
 
 Work is priced in cubic metres of equivalent earthmoving. These are game
@@ -365,7 +370,12 @@ cmake --build build --target moppe-tests
 ./build/moppe-tests downhill
 ctest --test-dir build --output-on-failure
 MOPPE_DOWNHILL_TRACE=1 tools/record /tmp/run.mp4 downhill --seconds 18
+MOPPE_SEED=129 MOPPE_DOWNHILL=1 MOPPE_RIDE_CAMERA=lip MOPPE_WEATHER=fair \
+  tools/record /tmp/crossing.mp4 downhill --clock 11 --start 3 --seconds 5
 ```
+
+The second recording looks across the first jump on Långslänten in the
+80 km Metal world. Check the crossing just past the red takeoff flags.
 
 Trail tests cover deterministic bounded earthworks, connected graph and
 material footprints, dry-water behavior, control-site reachability, circuit

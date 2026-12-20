@@ -1175,11 +1175,23 @@ namespace moppe::terrain {
         longitudinal >= std::min (zero, lateral * bend_a) &&
         longitudinal <= length2 - std::min (zero, lateral * bend_b) &&
         distance <= (seg_hw + seg_sh) * u::m;
-      const meters_t priority = (!inside        ? 0.0f
-                                 : kind == 2.0f ? 24.0f
-                                 : kind == 3.0f ? 12.0f
-                                                : 0.0f) *
-                                u::m;
+      const auto slopes =
+        road
+          ? 0u
+          : m_index[2 * m_buckets_x * m_buckets_z + words_per_segment * s + 2];
+      meters_t priority = (!inside        ? 0.0f
+                           : kind == 2.0f ? 24.0f
+                           : kind == 3.0f ? 12.0f
+                                          : 0.0f) *
+                          u::m;
+      // The circuit's paint has no height. At a crossing it must not
+      // replace half a jump with the raw hillside. Keep the whole bank
+      // through the toe where section() blends back into the field.
+      if (slopes && seg_hw * u::m > 2.f * u::m) {
+        const auto toe = (seg_hw + seg_sh) * u::m + 1.6f * blend;
+        if (distance <= toe)
+          priority = toe;
+      }
       // Yield through the widest shoulder and its batter, not the whole
       // search bucket: the footpath must reach the road's verge.
       const meters_t rank = distance + (road ? 0.0f : 7.0f) * u::m - priority;
@@ -1224,10 +1236,6 @@ namespace moppe::terrain {
       sample.along = (along_a + share * length) * u::m;
       sample.centre = surface_elevation_point ((ha + (hb - ha) * share) * u::m);
       sample.grade = (length > 0.0f ? (hb - ha) / length : 0.0f) * grade[one];
-      const auto slopes =
-        road
-          ? 0u
-          : m_index[2 * m_buckets_x * m_buckets_z + words_per_segment * s + 2];
       sample.benched = slopes != 0;
       if (slopes) {
         const auto tilt =

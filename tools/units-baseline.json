@@ -12,10 +12,10 @@
     "Companion / multiplayer": {
       "share": 98.4,
       "files": 12,
-      "typed": 301,
+      "typed": 307,
       "raw_float": 5,
       "raw_vector": 0,
-      "escapes": 121
+      "escapes": 125
     },
     "Developer tools & site": {
       "share": 73.4,
@@ -43,11 +43,11 @@
     },
     "Game logic": {
       "share": 98.5,
-      "files": 248,
-      "typed": 8606,
+      "files": 250,
+      "typed": 8624,
       "raw_float": 50,
       "raw_vector": 77,
-      "escapes": 3794
+      "escapes": 3804
     },
     "Garden planner": {
       "share": 63.9,
@@ -66,12 +66,12 @@
       "escapes": 660
     },
     "NHAL renderer": {
-      "share": 67.0,
+      "share": 67.1,
       "files": 47,
-      "typed": 550,
+      "typed": 552,
       "raw_float": 242,
       "raw_vector": 29,
-      "escapes": 286
+      "escapes": 285
     },
     "Other game code": {
       "share": 100.0,
@@ -100,10 +100,10 @@
     "Renderer & render glue": {
       "share": 92.5,
       "files": 132,
-      "typed": 4654,
+      "typed": 4656,
       "raw_float": 256,
       "raw_vector": 119,
-      "escapes": 2314
+      "escapes": 2313
     },
     "Rivers, water & sediment": {
       "share": 99.0,
@@ -116,7 +116,7 @@
     "Roads & trails": {
       "share": 95.7,
       "files": 15,
-      "typed": 2189,
+      "typed": 2190,
       "raw_float": 83,
       "raw_vector": 16,
       "escapes": 452
@@ -124,26 +124,26 @@
     "Terrain & world generation": {
       "share": 94.1,
       "files": 79,
-      "typed": 2977,
+      "typed": 2979,
       "raw_float": 142,
       "raw_vector": 45,
-      "escapes": 861
+      "escapes": 862
     },
     "Tests": {
       "share": 68.3,
       "files": 178,
-      "typed": 2552,
-      "raw_float": 926,
+      "typed": 2554,
+      "raw_float": 925,
       "raw_vector": 261,
       "escapes": 2529
     },
     "Vehicles & on-foot body": {
       "share": 91.6,
       "files": 62,
-      "typed": 4231,
+      "typed": 4232,
       "raw_float": 88,
       "raw_vector": 300,
-      "escapes": 1522
+      "escapes": 1529
     }
   }
 }

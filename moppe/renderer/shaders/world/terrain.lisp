@@ -422,8 +422,23 @@
               ;; unpaved shortcut can run right along a bridge, often
               ;; in reverse. Its earthwork must stop at the abutments.
               (kind (swizzle more :w))
+              ;; The painted climb can cross a racing bench. Keep the
+              ;; raised profile out to the foot of the bank, like
+              ;; RoadSurface::nearest. Paint meets at the tread edge.
+              (bank
+                (only-where (and (= kind 1.0) (< dist 11.5)) 0.0
+                  (let* ((shape (buffer-element ,segments (+ (* s (uint 3))
+                                                             (uint 2))))
+                         (half (swizzle shape :z))
+                         (extent ,(if (eq mode :paint) 'half
+                                      '(+ half (swizzle shape :w)
+                                          (* 1.6 (swizzle road-shape :w))))))
+                    (if (and (> half 2.0) (<= dist extent)
+                             (> (buffer-element ,index (+ (road-data s)
+                                                          (uint 2))) (uint 0)))
+                        extent 0.0))))
               (priority
-                (only-where (or (= kind 2.0) (= kind 3.0)) 0.0
+                (only-where (or (= kind 2.0) (= kind 3.0)) bank
                   (let* ((span (buffer-element ,segments (+ (* s (uint 3))
                                                             (uint 2))))
                          (lat (- (* (swizzle dir :x) (swizzle pa :y))
@@ -455,7 +470,7 @@
                                   (- (* 2.0 (step 0.0 side)) 1.0)))))
                     (+ best (* w (vec2 h 1.0))))
                   best))
-            (mode
+            ((eq mode :deck)
               `(let* ((deck
                         (only-where (and (= kind 2.0) (<= dist 11.5))
                             (swizzle best :yz)
@@ -836,7 +851,7 @@
 ;;; Unoccupied buckets and native-or-coarser draws use the field directly.
 (define-shader-abstraction terrain-road-height ()
   `(let* ((road-found (road-search road-segments road-index ground-xz
-                                   (< stride 1.0) t)))
+                                   (< stride 1.0) :deck)))
      (if (>= (swizzle road-found :w) 0.0)
          (let* ((road (road-point road-segments road-index ground-xz road-found))
                 (seg-shape (vec4 (road-point-half-width road)
@@ -2408,8 +2423,8 @@
                                             road-reach-expr snap-height)
   `(let* ((extent (swizzle size :xy))
           (road-reach ,road-reach-expr)
-          (road-found (road-nearest road-segments road-index ,world-xz
-                                    (>= road-reach 0.0)))
+          (road-found (road-search road-segments road-index ,world-xz
+                                   (>= road-reach 0.0) :paint))
           (road (road-point road-segments road-index ,world-xz road-found))
           (seg-shape (vec4 (road-point-half-width road)
                            (road-point-shoulder road)
@@ -3610,7 +3625,7 @@
 (define-shader-abstraction resolve-road (ground bare dx dy xz span foot)
   `(let* ((live (swizzle ,bare :w))
           (want (and (> live 0.0) (< ,foot 10.0)))
-          (found (road-nearest road-segments road-index ,xz want)))
+          (found (road-search road-segments road-index ,xz want :paint)))
      (only-where (>= (swizzle found :w) 0.0) ,ground
        (let* ((road (road-point road-segments road-index ,xz found))
               (axis (road-point-dir road))
