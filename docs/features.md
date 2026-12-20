@@ -699,6 +699,20 @@ build, test, and change the code; read this when working on a feature.
   lookup, keeping the bank below the planks without filling the river.
   Overlapping routes can share one bridge or meet through gaps in
   the parapets.
+  To check [road detail at a distance](nhal.md#terrain-and-road-surfaces),
+  follow the bend past the orange gates, then watch the lane markings
+  and wheel tracks where the bridges meet the ground. These views use
+  seed 123 on the local 80 km Metal world.
+
+  ```sh
+  MOPPE_DOWNHILL=2 MOPPE_RIDE_CAMERA=ridge MOPPE_HUD=none \
+    MOPPE_WEATHER=clear tools/record /tmp/bend.mp4 downhill --clock 14 \
+    --size 960x540 --start 6 --seconds 4.5
+  MOPPE_OPENING="$PWD/tools/road-detail.shots" MOPPE_HUD=none \
+    MOPPE_WEATHER=clear tools/record /tmp/roads.mp4 opening --clock 14 \
+    --size 960x540 --seconds 16
+  ```
+
   [Adventure view](adventure.md#one-gesture-one-steering-owner) has
   recording commands for sample roads.
 - The loop and the bus (`moppe/game/bus.*`): the planner searches two

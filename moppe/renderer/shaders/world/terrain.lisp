@@ -1745,6 +1745,11 @@
   (let* ((drawn (max edge (* 1.5 width))))
     (* (road-cover d drawn width) (sqrt (/ edge drawn)))))
 
+;;; Half a pixel along and across the road, in metres. Use the same
+;;; filter on the terrain, the road ribbon and the bridge deck.
+(define-shader-function road-pixel (dx dy)
+  (* 0.47 (+ (abs dx) (abs dy))))
+
 ;;; -- asphalt ----------------------------------------------------------------
 ;;;
 ;;; An old paved lane's surface, in the road's own frame: ALONG and ACROSS
@@ -1984,7 +1989,7 @@
                   (mix 0.70 0.97 (value-noise (* on (vec2 0.42 2.8))))))
          (pit (* (smoothstep 0.60 0.87 (+ grain (* 0.16 fleck)))
                  (- 1.0 (smoothstep 0.02 0.095 edge-width))))
-         (paint-fade (* is-highway (- 1.0 (smoothstep 0.12 0.42 across-px))
+         (paint-fade (* is-highway (- 1.0 (smoothstep 0.28 0.85 across-px))
                         (- 1.0 (swizzle look :w)) scuff (- 1.0 (* 0.61 pit))))
          (paint-mask (* stripe paint-fade))
          ;; Millimetre-scale chips in the binder. Filter to their mean
@@ -2113,8 +2118,9 @@
 ;;; loose stone thrown up between them and along the edges, the
 ;;; shoulders going over to grass, and the edge a hand's breadth wide.
 ;;; GROUND is what lies there otherwise, in display space.
-(define-shader-function road-albedo (ground across along half-width shoulder
-                                     paved is-track look micro meso edge-width run)
+(define-shader-function road-albedo
+    (ground across along half-width shoulder paved is-track look micro meso
+     edge-width run pixel)
   (let* ((d (abs across))
          (grain (swizzle micro :x))
          (fleck (swizzle meso :x))
@@ -2128,8 +2134,7 @@
          (gravel (mix gravel grass (* (mix 0.94 0.58 far) sod)))
          (tar (only-where (> paved 0.0) gravel
                 (pavement-color along across half-width look micro meso
-                                edge-width run along
-                                (vec2 edge-width edge-width))))
+                                edge-width run along pixel)))
          (margin (- d half-width))
          (ballast (ballast-color micro fleck margin paved edge-width))
          (lane-top (mix ballast tar (swizzle look :x)))
@@ -2323,9 +2328,9 @@
 ;;; Static ground and road material properties (biomes, geology, roads,
 ;;; earthwork, asphalt, macro normals, snow coverage, wet darkening, puddle
 ;;; potential, grain strength and ash/stone coverage) are baked into a
-;;; four-attachment 1024x2560 atlas:
+;;; four-attachment 1024x3072 atlas:
 ;;;
-;;;   Six 512x512 rings, four above and two below the world tile,
+;;;   Eight 512x512 rings, four above and four below the world tile,
 ;;;   ordered by texel pitch in MaterialCache. Each holds 510x510 toroidal
 ;;;   texels plus a 1-texel wrap border on all four sides so hardware
 ;;;   bilinear filtering wraps cleanly with zero bleed.
@@ -2343,7 +2348,9 @@
       (level2 :vec4)
       (level3 :vec4)
       (level4 :vec4)
-      (level5 :vec4))))
+      (level5 :vec4)
+      (level6 :vec4)
+      (level7 :vec4))))
 
 (define-shader-function encode-signed-byte (v)
   (/ (+ 128.0 (* 127.0 (clamp v -1.0 1.0))) 255.0))
@@ -2361,9 +2368,13 @@
                    (vec2 -0.9999 -0.9999) (vec2 0.9999 0.9999))))
     (* 0.25 (/ e (- (vec2 1.0 1.0) (abs e))))))
 
+;;; Match MaterialCache's four rows of rings and two rows of world tile.
+(define-shader-abstraction cache-atlas-size ()
+  '(vec2 1024.0 3072.0))
+
 (define-shader-function cache-world-uv (xz period)
   (let* ((ring (* (fract (/ xz period)) 1022.0)))
-    (/ (+ (vec2 0.0 1024.0) ring (vec2 1.0 1.0)) (vec2 1024.0 2560.0))))
+    (/ (+ (vec2 0.0 1024.0) ring (vec2 1.0 1.0)) (cache-atlas-size))))
 
 (define-shader-function wet-surface-darkening (rough compaction)
   (mix (mix 0.25 0.55 (smoothstep 0.92 0.60 rough))
@@ -2382,6 +2393,12 @@
   (closure :float)
   (canopy-density :float)
   (canopy-warmth :float))
+
+;;; The four finest rings can hold the wearing course and also feed
+;;; reflected light. Leave the tint of wider samples at the earthwork.
+;;; The screen shader will lay down the road at the camera's resolution.
+(define-shader-function defer-road-colour (texel)
+  (> texel 0.35))
 
 ;;; Evaluate the complete static ground and road surface at WORLD-XZ / FIELD-UV
 ;;; over FOOTPRINT metres.  When SNAP-HEIGHT is true (the world-space bake
@@ -2514,8 +2531,9 @@
               (earthwork-albedo (ground-surface-albedo surface)
                                 (road-earthwork road ,world-xz eval-y)
                                 micro meso)))
+          (defer ,(if snap-height `(defer-road-colour ,footprint) nil))
           (road-ground
-            (only-where (> road-built 0.0) worked-ground
+            (only-where (and (> road-built 0.0) (not defer)) worked-ground
               (let* ((run (road-run road-index (swizzle road-found :w)))
                      (along (road-point-along road))
                      (paved (road-point-paved road))
@@ -2534,16 +2552,15 @@
                      (lane (road-albedo
                              base road-across along half-width
                              (swizzle seg-shape :y) paved track look
-                             micro meso road-edge run)))
+                             micro meso road-edge run
+                             (vec2 road-edge road-edge))))
                 (mix worked-ground lane cover))))
           (path-ground
-            (mix road-ground
-                 (footpath-albedo road-ground road-across
-                                  (road-point-along road)
-                                  (swizzle seg-shape :x)
-                                  (road-point-faint road)
-                                  micro meso road-edge)
-                 (* (road-point-found road) (road-point-footpath road))))
+            (only-where (and (not defer) (> (road-point-found road) 0.0)
+                             (> (road-point-footpath road) 0.0)) road-ground
+              (footpath-albedo road-ground road-across
+                               (road-point-along road) (swizzle seg-shape :x)
+                               (road-point-faint road) micro meso road-edge)))
           (tread-share (road-hold road-built 0.0 road-across seg-shape))
           (powder (* (- 1.0 road-flat) (ground-surface-powder surface)))
           ;; Carry the compacted surface through the cache into live detail.
@@ -2940,7 +2957,7 @@
 
 ;;; A bridge has no ground tile of its own. Evaluate the road material in
 ;;; ribbon coordinates instead of borrowing the riverbed's colour and slope.
-(define-shader-abstraction ribbon-base (ground footprint micro metres tar)
+(define-shader-abstraction ribbon-base (ground footprint micro metres tar px)
   `(let* ((face (cross3 (derivative-x local-position) (derivative-y local-position))))
      (counted-fold (once (if (> lift 0.5) (uint 1) (uint 0)) unused ,ground)
        (let* ((along (swizzle paving :x))
@@ -2951,11 +2968,12 @@
               (meso (read-detail detail linear-repeat field-uv *detail-meso*
                                  ,metres ,footprint))
               (look (asphalt-look ,tar))
-              (edge (max (* 0.75 ,footprint) 0.04))
+              (edge (max (swizzle ,px :y) 0.04))
               (base (ballast-color ,micro (swizzle meso :x) (- (abs side) half-width)
                                    paved edge))
               (lane (road-albedo base side along half-width (swizzle run-info :z)
-                                 paved track look ,micro meso edge (swizzle run-info :x))))
+                                 paved track look ,micro meso edge
+                                 (swizzle run-info :x) ,px)))
          (make-dry-ground
            :path-ground lane :base-rough (mix 0.94 (asphalt-rough ,tar) paved)
            :dry-slope (vec2 0.0 0.0) :powder (vec2 0.0 0.0)
@@ -3032,8 +3050,8 @@
                  (road-side (swizzle paving :y))
                  (road-half (swizzle paving :z))
                  (stripe (vec2 (swizzle run-info :y) road-side))
-                 (pixel (abs (derivative-x stripe)))
-                 (pixel (* 0.47 (+ pixel (abs (derivative-y stripe)))))
+                 (pixel (road-pixel (derivative-x stripe)
+                                    (derivative-y stripe)))
                  (reach (- 1.0 (smoothstep (* 0.58 (swizzle roads :x))
                                           (* 0.91 (swizzle roads :x))
                                           distance)))
@@ -3045,7 +3063,7 @@
                  (share (* reach tread (max 0.0 (swizzle paving :w))))
                  (tar (asphalt-where (or (> lift 0.5) (> share 0.01))
                                      road-on road-side road-half ,footprint))
-                 (,dry (ribbon-base ,dry ,footprint micro metres tar))))
+                 (,dry (ribbon-base ,dry ,footprint micro metres tar pixel))))
           ;; The terrain cache can miss the whole bench on a coarse map.
           ;; Light the cut and fill from the actual faces of the ribbon.
           (normal ,(if ribbon-p
@@ -3061,7 +3079,7 @@
                        `(dry-ground-normal ,dry)))
           (field-albedo (max (dry-ground-path-ground ,dry) (vec3 0.0 0.0 0.0)))
           ;; Resolve bitumen and painted lines in metres at the camera pixel.
-          ;; Fade to the shared atlas before the near geometry runs out.
+          ;; Fade into the terrain before the near geometry runs out.
           (raw-albedo
             ,(if ribbon-p
                  `(let* ((loose (* reach (max 0.0 (- 0.0 (swizzle paving :w)))
@@ -3466,15 +3484,15 @@
                         ,(if coarse (or (second levels) global) (car levels))
                         ,(pick (cdr levels)))
                    global)))
-      (pick (if far '(level2 level3 level4 level5)
-                '(level0 level1 level2 level3 level4 level5))))))
+      (pick (if far '(level2 level3 level4 level5 level6 level7)
+                '(level0 level1 level2 level3 level4 level5 level6 level7))))))
 
 ;;; One bilinear tap of a tile at T, in its texels unwrapped (texel centres
 ;;; at half-integers), wrapped onto the tile before atlas addressing.
 (define-shader-abstraction cache-tap (atlas tap slot side)
   `(sample-level ,atlas linear-clamp
                  (/ (+ ,slot (* (fract (/ ,tap ,side)) ,side) (vec2 1.0 1.0))
-                    (vec2 1024.0 2560.0))
+                    (cache-atlas-size))
                  0.0))
 
 ;;; A tile read through a cubic B-spline, from four bilinear taps.  The
@@ -3512,7 +3530,8 @@
   (normal :vec4)
   (grain :vec4)
   (missing :float)
-  (texel :float))
+  (texel :float)
+  (unpainted :vec4))              ; RGB times deferred share, share in A
 
 ;;; The CPU keeps the camera phase in texels, wrapping in double
 ;;; precision. The interpolated local position preserves subpixel
@@ -3527,12 +3546,15 @@
           (coord (if global (* (/ ,xz ,period) side)
                      (+ (swizzle ,level :xy) (* ,local density))))
           (uv (/ (+ slot (* (fract (/ coord side)) side) (vec2 1.0 1.0))
-                 (vec2 1024.0 2560.0)))
+                 (cache-atlas-size)))
+          (texel (if global
+                     (/ (max (swizzle ,period :x) (swizzle ,period :y)) side)
+                     (/ 1.0 (max density 0.000001))))
           (mag (* ,footprint
                   (if global (/ side (min (swizzle ,period :x)
                                           (swizzle ,period :y))) density)))
           ;; Reserve the spline for the coarse rings, where a texel
-          ;; can span several pixels. Keep the two finer levels crisp.
+          ;; can span several pixels. Keep the finer levels crisp.
           (smooth (if (> density 5.0) 0.0
                       (- 1.0 (smoothstep 0.50 1.0 mag))))
           (flat (sample-level cache-albedo linear-clamp uv 0.0))
@@ -3542,8 +3564,9 @@
                     flat)))
      (make-cached-ground
        :albedo tint
-       :texel (if global (/ (min (swizzle ,period :x) (swizzle ,period :y)) side)
-                  (/ 1.0 (max density 0.000001)))
+       :texel texel
+       :unpainted (if (defer-road-colour texel) (vec4 (swizzle tint :xyz) 1.0)
+                       (vec4 0.0 0.0 0.0 0.0))
        :slope (sample-level cache-slope linear-clamp uv 0.0)
        :normal (sample-level cache-normal linear-clamp uv 0.0)
        :grain (sample-level cache-grain linear-clamp uv 0.0)
@@ -3572,12 +3595,65 @@
                         (cached-ground-normal coarse) blend)
            :grain (mix (cached-ground-grain fine)
                        (cached-ground-grain coarse) blend)
+           :unpainted (mix (cached-ground-unpainted fine)
+                           (cached-ground-unpainted coarse) blend)
            :texel (mix (cached-ground-texel fine)
                        (cached-ground-texel coarse) blend)
            :missing (mix (cached-ground-missing fine)
                          (cached-ground-missing coarse) blend))))))
 
-;;; Shade ground or road ribbon from the four-attachment 1024x2560 world-space
+;;; Lay narrow surfaces over the cached earthwork using the same survey
+;;; as the wheels. In the overlap only replace the unpainted fraction:
+;;; adding w * (lane - soil) to the blended colour leaves every fine
+;;; sample alone. One query suffices even where two coarse rings overlap.
+;;; Take the derivatives outside the divergent segment lookup.
+(define-shader-abstraction resolve-road (ground bare dx dy xz span foot)
+  `(let* ((live (swizzle ,bare :w))
+          (want (and (> live 0.0) (< ,foot 10.0)))
+          (found (road-nearest road-segments road-index ,xz want)))
+     (only-where (>= (swizzle found :w) 0.0) ,ground
+       (let* ((road (road-point road-segments road-index ,xz found))
+              (axis (road-point-dir road))
+              (left (vec2 (- 0.0 (swizzle axis :y)) (swizzle axis :x)))
+              ;; Project the pixel along and across the road separately.
+              ;; A long stride down the lane need not blur both edges.
+              (px (swizzle ,dx :xz))
+              (py (swizzle ,dy :xz))
+              (pixel (road-pixel (vec2 (dot px axis) (dot px left))
+                                 (vec2 (dot py axis) (dot py left))))
+              (side (road-point-across road))
+              (station (road-point-along road))
+              (half (road-point-half-width road))
+              (shoulder (road-point-shoulder road))
+              (edge (max 0.04 (swizzle pixel :y)))
+              ;; LINE-COVER can reach 2.5 half-pixels. Fade it out
+              ;; before the 11.5 m limit of the road buckets.
+              (weight (* live (road-point-found road)
+                         (- 1.0 (smoothstep 2.5 4.5 edge))
+                         (- 1.0 (smoothstep 5.0 10.0 ,foot)))))
+         (only-where (and (> weight 0.0)
+                          (< (abs side) (+ half shoulder 0.5 (* 2.5 edge))))
+             ,ground
+           (let* ((soil (/ (swizzle ,bare :xyz) live))
+                  (micro (read-detail detail linear-repeat field-uv
+                                      *detail-micro* ,span ,foot))
+                  (meso (read-detail detail linear-repeat field-uv
+                                     *detail-meso* ,span ,foot))
+                  (lane
+                    (if (> (road-point-footpath road) 0.5)
+                        (footpath-albedo soil side station half
+                                         (road-point-faint road)
+                                         micro meso edge)
+                        (let* ((run (road-run road-index (swizzle found :w)))
+                               (look (vec4 (road-cover (abs side) half edge)
+                                           0.0 0.0 0.0)))
+                          (road-albedo soil side station half shoulder
+                                       (road-point-paved road)
+                                       (road-point-track road) look micro meso
+                                       edge run pixel)))))
+             (+ ,ground (* weight (- lane soil)))))))))
+
+;;; Shade ground or road ribbon from the four-attachment 1024x3072 world-space
 ;;; material cache.
 (define-shader-abstraction shade-ground-cached (ribbon-p)
   `(let* ((across (derivative-x local-position))
@@ -3628,7 +3704,11 @@
           ;; flecks before thresholding can erase the ash altogether.
           (burn-w (* band-w (max 0.0 (- 0.0 substrate))
                      (- 1.0 (smoothstep 0.0 0.5 (swizzle m2 :z)))))
-          (tint (* (swizzle m0 :xyz) (+ 1.0 (* 0.58 (swizzle band-delta :x)))))
+          (road-colour (resolve-road (swizzle m0 :xyz)
+                                     (cached-ground-unpainted cached)
+                                     across along xz (swizzle period :x)
+                                     footprint))
+          (tint (* road-colour (+ 1.0 (* 0.58 (swizzle band-delta :x)))))
           (restored
             (only-where (> burn-w 0.01) tint
               (let* ((span (swizzle period :x))
@@ -3675,7 +3755,7 @@
                                 nil)))
      (shade-ground-dynamic dry footprint ,ribbon-p nil 0.0)))
 
-;;; Instanced strip quads into the 1024x2560 ground material cache atlas.
+;;; Instanced strip quads into the 1024x3072 ground material cache atlas.
 ;;; Each strip is three vec4s: rect (x0, y0, x1, y1 in atlas pixels), slot
 ;;; (slot-x, slot-y, active-side, footprint), and window (first texel x, z,
 ;;; span or 0 for global, road-reach).
@@ -3697,10 +3777,9 @@
                      (= vertex-index (uint 5))))
          (px (if right (swizzle rect :z) (swizzle rect :x)))
          (py (if bottom (swizzle rect :w) (swizzle rect :y)))
-         (nx (- (* (/ px 1024.0) 2.0) 1.0))
-         ;; Luv's clip space is y-down: -1 is pixel.y = 0, +1 is pixel.y = 2560.
-         (ny (- (* (/ py 2560.0) 2.0) 1.0)))
-    (set-output clip-position (vec4 nx ny 0.0 1.0))
+         ;; Luv's clip space is y-down, with (-1,-1) at the top left.
+         (ndc (- (* (/ (vec2 px py) (cache-atlas-size)) 2.0) (vec2 1.0 1.0))))
+    (set-output clip-position (vec4 ndc 0.0 1.0))
     (set-output slot s)
     (set-output window w)))
 
@@ -3786,6 +3865,8 @@
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (cache :uniform-block :binding 5 :members #.*ground-cache*)
+                 (road-segments :storage-buffer :binding 3 :element :vec4)
+                 (road-index :storage-buffer :binding 4 :element :uint)
                  (detail :texture-2d :binding 3)
                  (cache-albedo :texture-2d :binding 4)
                  (cache-slope :texture-2d :binding 5)
@@ -3829,6 +3910,8 @@
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (cache :uniform-block :binding 5 :members #.*ground-cache*)
+                 (road-segments :storage-buffer :binding 3 :element :vec4)
+                 (road-index :storage-buffer :binding 4 :element :uint)
                  (detail :texture-2d :binding 3)
                  (cache-albedo :texture-2d :binding 4)
                  (cache-slope :texture-2d :binding 5)
@@ -3879,7 +3962,10 @@
                                :ao 1.0 :ledge 0.5))
              (triplanar-rock-detail-far world normal footprint)))
          (snow-share (ledge-snow snow-raw rise-here normal rock-hit))
-         (raw-albedo (max (swizzle m0 :xyz) (vec3 0.0 0.0 0.0)))
+         (raw-albedo (resolve-road (swizzle m0 :xyz)
+                                   (cached-ground-unpainted cached)
+                                   across along xz (swizzle period :x)
+                                   footprint))
          (snow-added (max (- snow-share snow-raw) 0.0))
          (albedo-ledge (ledge-albedo raw-albedo normal rock-hit
                                      snow-raw snow-share snow-added))
@@ -4324,6 +4410,8 @@
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (cache :uniform-block :binding 5 :members #.*ground-cache*)
+                 (road-segments :storage-buffer :binding 3 :element :vec4)
+                 (road-index :storage-buffer :binding 4 :element :uint)
                  (detail :texture-2d :binding 3)
                  (cache-albedo :texture-2d :binding 4)
                  (cache-slope :texture-2d :binding 5)

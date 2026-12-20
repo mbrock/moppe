@@ -22,8 +22,6 @@ namespace moppe::nhal::world {
   static_assert (sizeof (core::FrameBlock) == sizeof (shaders::terrain::Frame));
 
   namespace {
-    constexpr std::uint32_t cache_atlas_width = 1024;
-    constexpr std::uint32_t cache_atlas_height = 2560;
     constexpr std::uint32_t terrain_gi_size = 1024;
 
     // A row carries the sample origin and the translation of this
@@ -611,8 +609,8 @@ namespace moppe::nhal::world {
     };
     for (std::size_t i = 0; i < formats.size (); ++i)
       m_cache_atlas[i] =
-        device.create_texture ({ cache_atlas_width,
-                                 cache_atlas_height,
+        device.create_texture ({ MaterialCache::atlas_width,
+                                 MaterialCache::atlas_height,
                                  formats[i],
                                  usage_render_target | usage_sampled,
                                  1,
@@ -771,12 +769,16 @@ namespace moppe::nhal::world {
 
   shaders::terrain::Cache TerrainPass::terrain_cache_block () const {
     shaders::terrain::Cache cache {};
+    static_assert (sizeof (cache) ==
+                   MaterialCache::rings * sizeof (cache.level0));
     cache.level0 = m_cache.lookup (0);
     cache.level1 = m_cache.lookup (1);
     cache.level2 = m_cache.lookup (2);
     cache.level3 = m_cache.lookup (3);
     cache.level4 = m_cache.lookup (4);
     cache.level5 = m_cache.lookup (5);
+    cache.level6 = m_cache.lookup (6);
+    cache.level7 = m_cache.lookup (7);
     return cache;
   }
 

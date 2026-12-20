@@ -158,8 +158,10 @@ The HUD draws its lists, then its Slug text and vector shapes. Their
 band walk is Luv's own (`luv/slug-shader`, called as
 `luv.slug::slug-horizontal-band-step` and friends).
 
-The ground's surface (`ground-surface` in world.lisp) is decided a fragment
-at a time from the world's own fields: turf whose hue follows soil water,
+### Terrain and road surfaces
+
+`ground-surface` in `world/terrain.lisp` reads the world's fields one
+fragment at a time. It paints turf whose hue follows soil water,
 heath above the meadows and frost-shattered fell above that, needle litter
 and fallen leaves under the stands, soil where erosion strips a slope,
 cobbles in the channels, sand or cobbles along the water and silt on its
@@ -191,19 +193,29 @@ Both the terrain and the near road ribbons read their static dry surface
 (biomes, geology, road surfacing, earthwork batters, macro normals, snow
 coverage, wetness darkening, puddle potential, fine-grain slope strength
 and the share of exposed ash or granite) from a shared world-space material
-cache (`terrain-bake` in `world/terrain.lisp`). Four 1024×2560 RGBA8
-attachments pack six scrolling 512×512 toroidal rings (spanning
-20, 40, 80, 240, 1152 and 3600 m on a 10 km world, with only the outer
-two stretched on larger maps, each with 510 active texels and a 1-texel wrap
-border) around one periodic 1024×1024 global world tile (1022 active texels
-plus border). A ring's texels that span several pixels are read through a
-cubic B-spline, so the sharp material edges baked into them stay curves.
+cache (`terrain-bake` in `world/terrain.lisp`). Four 1024×3072 RGBA8
+attachments (48 MiB) pack eight scrolling 512×512 toroidal rings around
+one periodic 1024×1024 global world tile. Each tile has a one-texel wrap
+border. On a 10 km world the rings span 20, 40, 80, 160, 320, 640, 1500
+and 3600 m. Only the last two stretch on larger maps. The pitch grows by
+at most a factor of two per step through the first 300 m of view. Even
+on the smallest map each blend ends before the next begins. A cubic
+B-spline smooths coarse albedo texels that span several pixels.
+
+The four finest rings bake the road colour along with the ground. Around
+52–77 m from the camera the shader blends into coarser rings that carry
+the earthwork under the road. It looks up the road or trail in the same
+segment index as the wheels, then lays its colour over just the unpainted
+share of the blend. The road and bridge shaders both measure the pixel
+along and across the road separately, so a foreshortened view along a
+track can still show two wheel ruts. `tools/road-detail.shots` revisits
+the downhill bend and three bridge approaches on the 80 km Metal world.
+
 Moving rings repaint only newly exposed edge strips in one instanced pass
 each time the camera crosses an eight-texel step, while the screen shader
 evaluates fine micro-detail slope at the live pixel footprint. It restores
 the difference between the ground detail visible to the camera and the
-coarser material sample, resolves exposed ash, wheel ruts and the grass
-between them where the camera can still see them, then applies
+coarser material sample, resolves exposed ash, then applies
 rain, coastal swash, vehicle snow tracks, shadows, lighting and haze. Set
 `MOPPE_TERRAIN_CACHE=0` to run the full live material shader for
 comparisons. The renderer creates only the selected terrain and road

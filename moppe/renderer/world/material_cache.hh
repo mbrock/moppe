@@ -10,7 +10,7 @@
 #include <vector>
 
 namespace moppe::nhal::world {
-  // CPU residency for the global material sheet and its six scrolling
+  // CPU residency for the global material sheet and its eight scrolling
   // rings. Only the output rows use the bake shader's packed layout.
   class MaterialCache {
     static std::int64_t floor_div64 (std::int64_t a, std::int64_t b) {
@@ -21,8 +21,7 @@ namespace moppe::nhal::world {
     static constexpr std::int64_t cache_ring_side = 510;
     static constexpr std::int64_t cache_scroll_step = 8;
     // In 512-pixel squares, two across. Slots 4..7 are the world tile.
-    // The finer intermediate level occupies the last unused square.
-    static constexpr std::array<int, 6> slots { 0, 9, 1, 2, 3, 8 };
+    static constexpr std::array<int, 8> slots { 0, 1, 2, 3, 8, 9, 10, 11 };
     struct Level {
       std::int64_t ix = 0, iz = 0;
       meters_t span {};
@@ -41,23 +40,28 @@ namespace moppe::nhal::world {
 
     static meters_t span_for (std::size_t level, meters_t period_min) {
       constexpr std::array<meters_t, slots.size ()> spans {
-        20.f * u::m,  40.f * u::m,   80.f * u::m,
-        240.f * u::m, 1152.f * u::m, 3600.f * u::m
+        20.f * u::m,  40.f * u::m,  80.f * u::m,   160.f * u::m,
+        320.f * u::m, 640.f * u::m, 1500.f * u::m, 3600.f * u::m
       };
       meters_t span = spans[level];
       if (period_min <= 0.f * u::m)
         return span;
-      if (period_min >= 20000.f * u::m && level >= 4) {
-        // A rider looks the same distance ahead on any map. Keep the
-        // first four rings in metres and give the landscape beyond the
-        // next bend the extra reach of the two outer rings.
+      if (period_min >= 20000.f * u::m && level >= rings - 2) {
+        // Double the pitch at each step through the riding distance.
+        // Stretch only the two outer rings for views across a large map.
         const scale_factor_t macro =
           std::sqrt ((period_min / (10000.f * u::m)).numerical_value_in (one)) *
           scale_factor[one];
-        const auto growth = level == 4 ? .20f : 1.f;
+        const auto growth = level == rings - 2 ? .20f : 1.f;
         span *= 1.f + growth * (macro.numerical_value_in (one) - 1.f);
       }
-      return std::max (1e-3f * u::m, std::min (span, period_min * .48f));
+      // On small maps, capping each ring at the same span would skip
+      // the blend into the world tile. When one ring ends at texel 244
+      // the next must still be inside the start of its blend at 167.
+      meters_t limit = period_min * .48f;
+      for (std::size_t next = level + 1; next < rings; ++next)
+        limit /= 1.5f;
+      return std::max (1e-3f * u::m, std::min (span, limit));
     }
 
     void push_strip (pixels_t x0,
@@ -87,6 +91,11 @@ namespace moppe::nhal::world {
     }
 
   public:
+    static constexpr std::size_t rings = slots.size ();
+    static constexpr std::size_t atlas_slots = rings + 4;
+    static constexpr std::uint32_t atlas_width = 1024;
+    static constexpr std::uint32_t atlas_height = 512 * (atlas_slots / 2);
+
     void set_period (plan_extent_t period) {
       m_period = period;
       const meters_t shorter = std::min (x_of (period), z_of (period));

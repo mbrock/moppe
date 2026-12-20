@@ -14,6 +14,7 @@
 
 namespace {
   using namespace moppe;
+  using nhal::world::MaterialCache;
   using render::GroundAtlas;
   using render::GroundDetail;
 
@@ -99,19 +100,26 @@ MOPPE_TEST (shrub_window_keeps_entering_strips_disjoint_across_wraps) {
   MOPPE_CHECK (move (123064, -4350, density * .5f) == side * side);
 }
 
-MOPPE_TEST (material_cache_fills_atlas_and_halves_first_density_jump) {
-  nhal::world::MaterialCache cache;
+MOPPE_TEST (material_cache_fills_atlas_with_one_slot_per_ring) {
+  MaterialCache cache;
   cache.set_period (plan_extent (80000.f * u::m, 80000.f * u::m));
   const auto eye = plan_position (28156.765625f * u::m, 67265.625f * u::m);
   const auto [strips, cold] = cache.update (eye);
-  MOPPE_CHECK (cold && strips.size () == 7 * 3);
-  std::array<bool, 10> filled {};
+  MOPPE_CHECK (cold && strips.size () == (MaterialCache::rings + 1) * 3);
+  std::array<bool, MaterialCache::atlas_slots> filled {};
   for (std::size_t n = 0; n < strips.size (); n += 3) {
     const auto& rect = strips[n];
     const auto& tile = strips[n + 1];
     MOPPE_CHECK (rect[0] == tile[0] && rect[1] == tile[1]);
     MOPPE_CHECK (rect[2] - rect[0] == tile[2] + 2);
     MOPPE_CHECK (rect[3] - rect[1] == tile[2] + 2);
+    MOPPE_CHECK (rect[2] <= MaterialCache::atlas_width);
+    MOPPE_CHECK (rect[3] <= MaterialCache::atlas_height);
+    if (n != 0) {
+      const auto lookup = cache.lookup (n / 3 - 1);
+      MOPPE_CHECK (lookup[3] == (tile[0] + 2 * tile[1]) / 512);
+      MOPPE_CHECK_NEAR (lookup[2] * tile[3], 1.f, .0001f);
+    }
     for (int z = int (rect[1]); z < rect[3]; z += 512)
       for (int x = int (rect[0]); x < rect[2]; x += 512) {
         auto& slot = filled.at (2 * (z / 512) + x / 512);
@@ -120,34 +128,36 @@ MOPPE_TEST (material_cache_fills_atlas_and_halves_first_density_jump) {
       }
   }
   MOPPE_CHECK (std::ranges::all_of (filled, [] (bool b) { return b; }));
-  const auto inner = cache.lookup (0);
-  const auto mid = cache.lookup (1);
-  const auto outer = cache.lookup (2);
-  MOPPE_CHECK (mid[3] == 9.f);
-  MOPPE_CHECK_NEAR (inner[2] / mid[2], mid[2] / outer[2], .0001f);
   MOPPE_CHECK (cache.update (eye).strips.empty ());
 }
 
-MOPPE_TEST (a_larger_map_keeps_the_same_detail_on_the_road_ahead) {
-  nhal::world::MaterialCache cache;
-  constexpr std::array<float, 4> metres { 20.f, 40.f, 80.f, 240.f };
-  for (const auto side : { 5000.f, 10000.f, 80000.f, 160000.f }) {
+MOPPE_TEST (material_cache_blends_continuously_across_map_sizes) {
+  MaterialCache cache;
+  // The old 240 m ring blended straight into 1.57 km on an 80 km map.
+  // Limit each step to a doubling through the first 300 m of view.
+  for (const auto side :
+       { 2500.f, 3000.f, 5000.f, 10000.f, 20000.f, 80000.f, 160000.f }) {
     cache.set_period (plan_extent (side * u::m, side * u::m));
-    for (std::size_t i = 0; i < metres.size (); ++i)
-      MOPPE_CHECK_NEAR (cache.lookup (i)[2] * metres[i], 510.f, 0.001f);
-    for (int i = 1; i < 6; ++i)
-      MOPPE_CHECK (cache.lookup (i - 1)[2] > cache.lookup (i)[2]);
+    MOPPE_CHECK_NEAR (cache.lookup (0)[2] * 20.f, 510.f, 0.001f);
+    for (std::size_t i = 1; i < MaterialCache::rings; ++i) {
+      const auto fine = cache.lookup (i - 1)[2];
+      const auto coarse = cache.lookup (i)[2];
+      // READ-GROUND-CACHE only reads two rings at a time.
+      MOPPE_CHECK (244.f * coarse <= 167.f * fine);
+      if (i < 6)
+        MOPPE_CHECK (fine <= 2.f * coarse + .0001f);
+    }
   }
 }
 
 MOPPE_TEST (material_cache_texel_phase_survives_scrolls_and_wraps) {
-  nhal::world::MaterialCache cache;
+  MaterialCache cache;
   cache.set_period (plan_extent (80000.f * u::m, 80000.f * u::m));
   // Positive and negative world copies, both directions, crossing
   // the 20 m wrap on one axis while also scrolling on the other.
   const auto start = plan_position (75999.75f * u::m, -28003.875f * u::m);
-  std::array<std::array<pixels_t, 2>, 6> initial {};
-  std::array<std::array<pixels_t, 2>, 10> origins {};
+  std::array<std::array<pixels_t, 2>, MaterialCache::rings> initial {};
+  std::array<std::array<pixels_t, 2>, MaterialCache::atlas_slots> origins {};
   int scrolls = 0;
   for (int frame = 0; frame <= 512; ++frame) {
     const auto step = float (std::min (frame, 512 - frame)) * .0625f * u::m;
@@ -185,14 +195,14 @@ MOPPE_TEST (material_cache_texel_phase_survives_scrolls_and_wraps) {
 }
 
 MOPPE_TEST (material_cache_dirty_refill_mirrors_both_wrap_edges) {
-  nhal::world::MaterialCache cache;
+  MaterialCache cache;
   cache.set_period (plan_extent (80000.f * u::m, 80000.f * u::m));
   const auto eye = plan_position (0.f * u::m, 0.f * u::m);
   cache.update (eye);
   cache.dirty_tile (0, 0, 1, 1.f * u::m, 1.f * u::m);
   const auto [strips, cold] = cache.update (eye);
   MOPPE_CHECK (!cold && !strips.empty ());
-  std::array<int, 10> corners {};
+  std::array<int, MaterialCache::atlas_slots> corners {};
   for (std::size_t n = 0; n < strips.size (); n += 3) {
     const auto& rect = strips[n];
     const auto& tile = strips[n + 1];
@@ -206,7 +216,7 @@ MOPPE_TEST (material_cache_dirty_refill_mirrors_both_wrap_edges) {
         corners.at (slot) |= 1 << i;
     }
   }
-  for (std::size_t i = 0; i < 6; ++i)
+  for (std::size_t i = 0; i < MaterialCache::rings; ++i)
     MOPPE_CHECK (corners.at (int (cache.lookup (i)[3])) == 15);
   MOPPE_CHECK (cache.update (eye).strips.empty ());
 }

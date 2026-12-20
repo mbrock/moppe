@@ -1,0 +1,10 @@
+# Seed 123, 80 km, local Metal land. Watch the far bend of the club run,
+# the stripes across the river and the paired ruts either side of the spans.
+# MOPPE_OPENING="$PWD/tools/road-detail.shots" MOPPE_HUD=none \
+#   MOPPE_WEATHER=clear tools/record /tmp/roads.mp4 opening --clock 14 \
+#   --size 960x540 --seconds 16
+world seed 123 resolution 4096 profile play km 80
+shot motocross eye 45243.9 279 33555.4 heading 166.8 pitch -32.4 fov 48 hold 4 push 70 rise 31 truck -30 sway 0 fade 0
+shot highway eye 4799 161 45039 heading 29 pitch -28 fov 43 hold 4 push 91 rise 5 tilt -3 sway 0 fade 0
+shot gravel eye 70789.02 298.58 9625.55 heading 106.44 pitch -29.29 fov 46 hold 4 push 87 rise 3 sway 0 fade 0
+shot forest eye 50928 417 48520 heading 68 pitch -25 fov 46 hold 4 push 82 rise 5 tilt -3 sway 0 fade 0
