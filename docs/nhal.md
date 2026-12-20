@@ -1092,13 +1092,22 @@ of the light. Elsewhere it estimates a diffuse bounce. Nearby lights
 share the forward renderer's cell index. This is a local approximation
 and can miss a second lamp casting a different shadow.
 
+For diffuse rays the angular samples advance on the half-resolution
+grid over 256 frames. The two directions through the sample square
+spread the rays within the 5×5 filter. A small fixed offset per cell
+breaks up the remaining patterns. Two transposed noise ramps on even
+full-resolution pixels used to leave diagonal bars across snow.
+
 The [filter](../moppe/renderer/shaders/core/indirect.lisp) measures
 variation across the receiver's tangent plane. Motion maps it to the
 previous frame, accounting for both frames' jitter and scene sizes.
 History from other surfaces is rejected. The current light distribution
-limits how far the stored value can pull the result, so a moving headlamp
-can leave stationary ground behind. A cut, skipped pass or reallocation
-discards history. Full-resolution reconstruction uses the winning
+limits how far the stored value can pull the result. A patch of snow
+can reflect light even when all 25 rays miss it for a frame. Allow
+roughly one daylight sample of leeway in the diffuse estimate, less
+in motion. Lamp visibility keeps a separate, tight clamp so a moving
+headlamp can leave stationary ground behind. A cut, skipped pass or
+reallocation discards history. Full-resolution reconstruction uses the winning
 surface's own colour and metallic fraction.
 
 `MOPPE_GI_VIEW=albedo|normal|roughness|bounce|visibility` inspects the

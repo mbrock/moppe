@@ -67,7 +67,8 @@
 ;;; and eight temporal phases share the remaining angular coverage.
 (define-shader-abstraction screen-bounce ()
   `(let* ((noise (interleaved-noise (swizzle pixel :xy)))
-          (rotation (* 3.14159265 (fract (+ noise (swizzle gather :w)))))
+          (phase (fract (* 0.375 (swizzle gather :w))))
+          (rotation (* 3.14159265 (fract (+ noise phase))))
           (axis (vec2 (cos rotation) (sin rotation)))
           (span (swizzle view-up :xyz))
           (radius (representation (swizzle planes :z)))
@@ -84,14 +85,27 @@
                 (+ sum (bounce-slice dir seed))))))
      (* 0.5 light)))
 
-;;; A uniform direction on the sphere translated by the surface normal
-;;; and normalized has the cosine distribution. The two rotations cycle
-;;; in eight phases without a tangent-frame seam near the zenith.
-(define-shader-function bounce-direction (cell phase normal)
-  (let* ((a (fract (+ (interleaved-noise cell) phase)))
-         (b (fract (+ (interleaved-noise (+ (swizzle cell :yx)
-                                           (vec2 191.0 23.0)))
-                      (* 3.0 phase))))
+;;; A uniform direction translated by the surface normal and normalized
+;;; has the cosine distribution. Work on the actual half-resolution grid.
+;;; Applying two transposed noise ramps to every *second* pixel folded
+;;; both dimensions into visible, repeating diagonal bands on snow.
+;;;
+;;; The two lattice vectors push the low harmonics of the sample square
+;;; into the stop band of the 5x5 filter and the history blend. Steps of
+;;; 39/256 and 156/256 wrap cleanly at frame 256. A small fixed scramble
+;;; per cell breaks up the remaining lines without jittering the lattice
+;;; from frame to frame.
+(define-shader-function bounce-direction (centre phase normal)
+  (let* ((cell (* 0.5 centre))
+         (key (tree-mix (logxor (* (uint (swizzle cell :x)) (uint #x9e3779b9))
+                                (* (uint (swizzle cell :y)) (uint #x85ebca6b)))))
+         (jitter-u (float (logand key (uint 65535))))
+         (jitter-v (float (shift-right key (uint 16))))
+         (p (/ (vec3 cell phase) 1024.0))
+         (a (fract (+ (dot p (vec3 381.0 490.0 156.0))
+                      (* jitter-u (/ 0.14 65536.0)))))
+         (b (fract (+ (dot p (vec3 127.0 646.0 624.0))
+                      (* jitter-v (/ 0.14 65536.0)))))
          (angle (* 6.28318531 a))
          (y (- (* 2.0 b) 1.0))
          (r (sqrt (max 0.0 (- 1.0 (* y y)))))
@@ -404,14 +418,13 @@
 ;;; Reproject the centre of the depth winner. Motion lives in unjittered
 ;;; UV. Remove this frame's jitter and add the old one in the old grid.
 ;;; Accumulate only the bilinear taps that match this surface.
-(define-shader-abstraction previous-light ()
+(define-shader-abstraction previous-light (flow)
   `(let* ((extent (swizzle history-region :xy))
           (half-step (vec2 0.5 -0.5))
-          (flow (swizzle (texel-load motion (uvec2 centre)) :xy))
           (uv (/ (+ centre (vec2 0.5 0.5)) (swizzle temporal :xy)))
           (delta (* half-step (- (swizzle history-region :zw)
                                  (swizzle temporal :zw))))
-          (location (* 0.5 (- (* (+ uv flow delta) extent)
+          (location (* 0.5 (- (* (+ uv ,flow delta) extent)
                               (vec2 0.5 0.5))))
           (edge (* 0.5 (- extent (vec2 1.0 1.0))))
           (low (floor location))
@@ -446,21 +459,36 @@
 ;;; Estimate the current distribution even if all the history taps look
 ;;; valid. A vehicle's light can leave a patch of asphalt in one frame,
 ;;; long before that patch itself moves out of view.
+;;;
+;;; The diffuse ray is sparse. A whole 5x5 window can miss a patch of
+;;; sunlit snow on a particular frame. Its sample variance is then zero
+;;; and a conventional clamp erases all the accumulated indirect light.
+;;; Leave room for roughly one sunlit tap in the filter. Reduce history
+;;; on moving surfaces. Direct lamp visibility keeps its tight clamp.
 (define-shader-abstraction filter-light ()
   `(let* ((point (bounce-point centre depth))
           (now (estimate-light))
-          (old (previous-light))
+          (flow (swizzle (texel-load motion (uvec2 centre)) :xy))
+          (old (previous-light flow))
           (support (diffuse-sum-weight old))
           (denom (max 0.001 (diffuse-moments-weight now)))
           (mean (/ (diffuse-moments-signal now) denom))
           (second (/ (diffuse-moments-square now) denom))
           (variance (max (vec4 0.0 0.0 0.0 0.0) (- second (* mean mean))))
-          (width (+ (vec4 0.002 0.002 0.002 0.002)
+          (pixels (* flow (swizzle temporal :xy)))
+          (moving (smoothstep 0.25 36.0 (dot pixels pixels)))
+          (rays (or (> (swizzle trace-info :x) 0.5)
+                    (> (representation (swizzle region :z)) 0.0)))
+          (sky (+ (swizzle ambient :xyz) (swizzle sun-diffuse :xyz)))
+          (tap (if rays (min 0.12 (* 0.08 (bounce-energy sky))) 0.0))
+          (slack (+ 0.002 (* tap (mix 1.0 0.55 moving))))
+          (width (+ (vec4 slack slack slack 0.002)
                     (* (vec4 1.5 1.5 1.5 0.52) (sqrt variance))))
           (past (/ (diffuse-sum-signal old) (max 0.001 support)))
           (residual (clamp (- past mean) (- width) width))
+          (history-mix (if rays (mix 0.94 0.84 moving) 0.89))
           (trust (smoothstep 0.04 0.68 support)))
-     (+ mean (* (vec4 0.89 0.89 0.89 0.56) trust residual))))
+     (+ mean (* (vec4 history-mix history-mix history-mix 0.56) trust residual))))
 
 (define-shader diffuse-filter-fragment
     (:stage :fragment

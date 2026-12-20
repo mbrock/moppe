@@ -179,7 +179,7 @@ namespace moppe::nhal::core {
     block.gather = { float (cols),
                      float (rows),
                      float (m_frame.lighting_path ().view),
-                     float ((m_frame.frame_index () * 3u) % 8u) / 8.f };
+                     float (frame % 256u) };
     auto settings = device.upload<Block> (std::span (&block, 1));
     const auto& mesh = m_shadow.ray_geometry ();
     const bool traced = intersect (cols, rows, settings);
