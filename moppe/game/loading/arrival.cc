@@ -461,6 +461,18 @@ namespace moppe {
         MOPPE_PROFILE_ZONE ("startup.park_jet_ski");
         m_parking.park_jet_ski (parking_lot (), jet_ski_demo);
       }
+      // A working landing has one boat, including when approached
+      // along the ordinary trail. Keep explicit boat demos and other
+      // vehicles at their own moorings.
+      if (const auto& yard = m_places.layout.boatyard;
+          yard && !boat_demo && !environment ("MOPPE_BOAT")) {
+        auto& boat = session ().boat ();
+        boat.set_trunks (&m_trunk_field);
+        boat.place (
+          at_height (yard->crossing.points.front (), yard->crossing.level),
+          yard->jetty.out,
+          yard->crossing.level);
+      }
       m_parking.park_spaceship (parking_lot ());
       m_parking.park_nasa_shuttle (parking_lot ());
       // Re-seat the trailhead bike with the full obstacle & solid-box field

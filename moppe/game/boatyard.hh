@@ -1,8 +1,10 @@
 #pragma once
 
+#include <moppe/carpentry/work_bay.hh>
 #include <moppe/game/lake_route.hh>
 #include <moppe/game/places.hh>
 #include <moppe/game/site_trail.hh>
+#include <moppe/shared/site_frame.hh>
 
 #include <optional>
 #include <string>
@@ -22,7 +24,10 @@ namespace moppe::game {
     Jetty jetty;
     LakeRoute crossing;
     seconds_t carry {};
+    std::optional<carpentry::WorkBay> workshop;
     seconds_t travel_time () const;
+    SiteFrame waterline () const;
+    bool covered (position_t at, plan_extent_t period) const;
   };
 
   // Compare door-to-pier trips from actual households. A farm unable

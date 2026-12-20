@@ -147,3 +147,23 @@ MOPPE_TEST (boatyard_requires_a_live_house_and_a_way_to_get_wood) {
   };
   MOPPE_CHECK (!plan_boatyard (plan, site, landing));
 }
+
+MOPPE_TEST (boatyard_keeps_the_passing_aisle_dry_across_a_seam) {
+  const auto period = test_waterway::lake ().period;
+  Boatyard yard { .jetty = test_waterway::jetty (1, 1500, 1) };
+  yard.crossing.level = 50.f * u::m;
+  yard.workshop = carpentry::fit_work_bay (
+    [] (meters_t, meters_t) {
+      return carpentry::Sounding { .3f * u::m, .3f * u::m };
+    },
+    {});
+  MOPPE_CHECK (yard.workshop && yard.workshop->guest);
+  MOPPE_CHECK (yard.covered (position ({ 1996, 50.30f, 1500 }), period));
+  MOPPE_CHECK (
+    yard.covered (yard.waterline ().world (*yard.workshop->guest), period));
+  MOPPE_CHECK (!yard.covered (position ({ 1996, 56, 1500 }), period));
+  MOPPE_CHECK (!yard.covered (position ({ 1996, 50.3f, 1504 }), period));
+  MOPPE_CHECK (!yard.covered (yard.jetty.root, period));
+  yard.workshop.reset ();
+  MOPPE_CHECK (!yard.covered (position ({ 1996, 50.3f, 1500 }), period));
+}

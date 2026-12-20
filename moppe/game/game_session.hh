@@ -326,6 +326,8 @@ namespace moppe::game {
     DisplayColor dust_color { 0.60f, 0.52f, 0.40f };
     DisplayColor clod_color { 0.42f, 0.34f, 0.24f };
     proportion_t leaves = 0.0f * proportion[one];
+    // An open roof keeps rain off without shutting out the wind.
+    bool under_cover = false;
   };
 
   // `strangers` are the other player's machines, which ours bump into

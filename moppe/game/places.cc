@@ -2,6 +2,7 @@
 
 #include <moppe/carpentry/brygga.hh>
 #include <moppe/game/boatyard.hh>
+#include <moppe/game/boatyard_render.hh>
 #include <moppe/game/brygga_render.hh>
 #include <moppe/game/cairn.hh>
 #include <moppe/game/camp.hh>
@@ -2378,7 +2379,7 @@ namespace moppe::game {
       });
     }
     if (!plan.farms.empty ())
-      m_materials.load (renderer, false);
+      m_materials.load (renderer, plan.boatyard && plan.boatyard->workshop);
     const bool works = std::ranges::any_of (
       plan.stages, [] (const Jetty& pier) { return bool (pier.fitted); });
     if (works)
@@ -2388,6 +2389,16 @@ namespace moppe::game {
     for (const Jetty& stage : plan.stages) {
       if (stage.fitted) {
         render::DrawList dl;
+        const bool yard =
+          plan.boatyard && stage.fitted == plan.boatyard->jetty.fitted;
+        if (yard)
+          draw_work_bay (dl,
+                         *plan.boatyard,
+                         { m_timber.get (), m_fieldstone.get () },
+                         m_materials.folded_sheet.get (),
+                         m_contacts,
+                         m_floors,
+                         m_harbor_lanterns);
         draw_brygga (dl,
                      stage,
                      { m_timber.get (), m_fieldstone.get () },
@@ -2405,8 +2416,7 @@ namespace moppe::game {
                                 position_value (stage.root)),
         });
         // The working berth is for the playable skiff.
-        if (!stage.fitted->tended () ||
-            (plan.boatyard && stage.fitted == plan.boatyard->jetty.fitted))
+        if (!stage.fitted->tended () || yard)
           continue;
       } else {
         bake (stage.root, 1800.0f * u::m, [&] (render::DrawList& dl) {

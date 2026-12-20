@@ -44,7 +44,7 @@
     "Game logic": {
       "share": 98.6,
       "files": 259,
-      "typed": 8720,
+      "typed": 8723,
       "raw_float": 50,
       "raw_vector": 77,
       "escapes": 3840
@@ -82,12 +82,12 @@
       "escapes": 3
     },
     "Places & camp": {
-      "share": 98.7,
-      "files": 17,
-      "typed": 1792,
+      "share": 98.8,
+      "files": 19,
+      "typed": 1824,
       "raw_float": 15,
       "raw_vector": 8,
-      "escapes": 765
+      "escapes": 769
     },
     "Platform game interface": {
       "share": 93.9,
@@ -99,11 +99,11 @@
     },
     "Renderer & render glue": {
       "share": 92.6,
-      "files": 135,
-      "typed": 4698,
-      "raw_float": 257,
+      "files": 137,
+      "typed": 4723,
+      "raw_float": 259,
       "raw_vector": 119,
-      "escapes": 2332
+      "escapes": 2337
     },
     "Rivers, water & sediment": {
       "share": 99.0,
@@ -131,8 +131,8 @@
     },
     "Tests": {
       "share": 68.7,
-      "files": 181,
-      "typed": 2607,
+      "files": 182,
+      "typed": 2617,
       "raw_float": 929,
       "raw_vector": 261,
       "escapes": 2558

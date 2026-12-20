@@ -8,6 +8,7 @@ lake. A family there might have timber and a way to ship it.
 Try the original shore plan. Use the same world and settings as the
 [walk](shore-centers.md#try-it) with `MOPPE_WALK=shore:home` to start at
 the supplier's house or `MOPPE_WALK=shore:yard` for the working pier.
+Try `shore:guest` to sit down out of the rain and face the workbench.
 `MOPPE_WALK_START_ONLY=1` leaves you in control. The skiff can be boarded
 with **F** and driven with **W**, **A**, **S** and **D**.
 
@@ -46,6 +47,28 @@ a path starting at the same door. Reaching Viken took about 950 m by
 water. Reaching the western cove took nearly 2.5 km around the headland.
 The pier in world 129 found no qualifying local source.
 
-These are readings of the unrefined local GPU worlds, before checking
-individual trees and footings. The two clients were surveyed separately.
-A second lake need not develop a service even if it has excellent water.
+Both clients were surveyed separately in local GPU worlds. On the first
+bank, individual trees turned the receiving pier. Sounding the crossing
+again gave 948 m, including the two approaches. A scripted walk using
+ordinary controls took two minutes from the door to the skiff.
+
+## A place to wait
+
+The land survey runs back up the path from the water. Three dry pairs
+of posts support two bays. If the shelf continues, the sawyer adds a
+third. A wet patch in the passage matters as much as wet ground under a
+post. The stone feet follow the visible surface. The lintels clear the
+high side. There is no grading pad.
+
+The bend in the approaching path favours one side for the workbench.
+The other stays open. If a person cannot stand level enough to plane
+the length of a board, try the other side. If neither works the pier
+can still stand without a roof. Each worktop spans one 2.5 m bay, under
+a pendant light. The next one or two bays hold timber. The same turn
+that decides where to work leaves a place on the opposite side to sit,
+provided there is enough level ground there for a pair of boots.
+
+The visitor can sit with **E** and look across the work or turn to the
+water. Wind still reaches the traveller and the rain no longer wets
+their clothes. The skiff is moored in the ordinary world when playing
+with this plan. Explicit boat scenarios keep their own staging.

@@ -248,8 +248,9 @@ namespace moppe::game::session_detail {
     figure::Exposure sky;
     if (!logic.m_on_moon && !sheltered) {
       const auto rain =
-        logic.m_weather.rain * share (3100.f * u::m - y_of (at), 850.f * u::m)
-                                 .numerical_value_in (one);
+        (ground.under_cover ? scale_factor_t {} : logic.m_weather.rain) *
+        share (3100.f * u::m - y_of (at), 850.f * u::m)
+          .numerical_value_in (one);
       sky =
         figure::exposure_at (time,
                              rain,

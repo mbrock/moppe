@@ -151,6 +151,21 @@ namespace moppe::game {
     };
   }
 
+  SiteFrame Boatyard::waterline () const {
+    return { at_height (plan (jetty.root), crossing.level), jetty.out };
+  }
+
+  bool Boatyard::covered (position_t at, plan_extent_t period) const {
+    if (!workshop)
+      return false;
+    const auto p = waterline ().local (at, period);
+    const auto& roof = *workshop;
+    return abs (x_of (p)) < roof.span / 2 + roof.overhang &&
+           z_of (p) > roof.back () - roof.overhang &&
+           z_of (p) < roof.front + roof.apron && y_of (p) >= meters_t {} &&
+           y_of (p) < roof.tie;
+  }
+
   seconds_t Boatyard::travel_time () const {
     return carry + yard::change + crossing.distance / yard::motor;
   }

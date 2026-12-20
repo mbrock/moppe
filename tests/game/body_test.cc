@@ -1,3 +1,4 @@
+#include <moppe/game/frame_view.hh>
 #include <moppe/game/game_session_internal.hh>
 #include <moppe/shared/figure.hh>
 #include <moppe/shared/hiker_model.hh>
@@ -86,6 +87,17 @@ namespace moppe::game::body_tests {
     const auto replay = w.state.m_body.pose ();
     MOPPE_CHECK (replay.breath == recovered.breath);
     MOPPE_CHECK (replay.pulse == recovered.pulse);
+  }
+
+  MOPPE_TEST (an_open_eave_keeps_the_rain_off_the_walker) {
+    Walk w;
+    w.state.m_weather.rain = 1.f * scale_factor[one];
+    for (int i = 0; i < 180; ++i)
+      session_detail::advance_body (w.s, dt, { .under_cover = true }, {});
+    MOPPE_CHECK (w.state.m_fabric.surface_water == blend_weight_t {});
+    for (int i = 0; i < 180; ++i)
+      session_detail::advance_body (w.s, dt, {}, {});
+    MOPPE_CHECK (w.state.m_fabric.surface_water > blend_weight_t {});
   }
 
   MOPPE_TEST (the_sauna_roof_blocks_rain_but_the_bench_catches_rising_steam) {

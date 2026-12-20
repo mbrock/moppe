@@ -6,6 +6,7 @@
 
 #include <moppe/game/surroundings.hh>
 
+#include <moppe/game/boatyard.hh>
 #include <moppe/game/bus.hh>
 
 #include <moppe/game/camp.hh>
@@ -530,16 +531,17 @@ namespace moppe::game {
     const auto* tree = around.places && around.places->tree_bench
                          ? &*around.places->tree_bench
                          : nullptr;
-    if ((!around.convivial && !around.bus && !tree) ||
+    const auto* yard = around.places ? around.places->boatyard.get () : nullptr;
+    if ((!around.convivial && !around.bus && !tree && !yard) ||
         logic.m_doing != Doing::on_foot () || logic.m_camp.resting)
       return std::nullopt;
     const position_t feet = session.walker ().position ();
     const plan_extent_t period =
       around.convivial && x_of (around.convivial->period) > 0.0f * u::m
         ? around.convivial->period
-        : (around.bus ? around.bus->period ()
-           : tree     ? around.places->period
-                      : plan_extent_t {});
+        : (around.bus      ? around.bus->period ()
+           : around.places ? around.places->period
+                           : plan_extent_t {});
     std::optional<PlaceRest> best;
     square_meters_t best_d2 = 2.6f * 2.6f * u::m2;
     const auto consider = [&] (const position_t& raw_seat,
@@ -565,6 +567,15 @@ namespace moppe::game {
         };
       }
     };
+    if (yard && yard->workshop && yard->workshop->guest) {
+      const auto site = yard->waterline ();
+      const auto& bay = *yard->workshop;
+      consider (site.world (*bay.guest),
+                bay.side () > 0 ? site.across () : -site.across (),
+                1.34f * u::m,
+                false,
+                true);
+    }
     if (tree && length (terrain::torus_offset (
                   plan (tree->root), plan (feet), period)) < 4.f * u::m) {
       // The boards are level even when the feet of the trestles differ.

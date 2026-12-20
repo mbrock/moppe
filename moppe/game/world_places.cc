@@ -15,6 +15,7 @@
 #include <moppe/mov/ground_contact.hh>
 #include <moppe/profile.hh>
 #include <moppe/shared/farm_model.hh>
+#include <moppe/shared/site_frame.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/readings.hh>
 
@@ -43,8 +44,10 @@ namespace moppe::game {
 
     // Get the same bed even if we start a kilometre inland at the sign.
     // A snapshot around the pier does not move the player's fine window.
-    bool
-    fit_bearings (Jetty& pier, const WorldGround& site, proportion_t care) {
+    bool fit_bearings (Jetty& pier,
+                       const WorldGround& site,
+                       proportion_t care,
+                       Boatyard* yard = nullptr) {
       using namespace carpentry;
       const auto& land = site.surface ();
       const auto& roads = site.generated.road_surface ();
@@ -54,7 +57,9 @@ namespace moppe::game {
         const auto& domain = cache->coarse_domain ();
         const auto step = std::max (domain.spacing_x (), domain.spacing_z ());
         fine = cache->snapshot_around (
-          plan (pier.root), pier.length + pier.half_width + step / 4);
+          plan (pier.root),
+          std::max (pier.length, yard ? 12.f * u::m : meters_t {}) +
+            pier.half_width + step / 4);
       }
       const auto lake = pier.deck - shore_freeboard;
       const auto side = spatial::left_of (pier.out);
@@ -74,6 +79,27 @@ namespace moppe::game {
       auto stage = fit_brygga (pier.length, pier.half_width, care, bed);
       if (!stage)
         return false;
+      if (yard) {
+        const SiteFrame bay { pier.root, pier.out };
+        auto& path = yard->path.points;
+        // Look back beyond the straight run to the water. Keep the
+        // inside of that turn open to somebody shouldering a board.
+        meters_t approach {};
+        for (auto it = path.rbegin (); it != path.rend (); ++it) {
+          const auto offset =
+            bay.local (at_height (*it, meters_t {}), site.period ());
+          if (length (plan (offset)) > 12.f * u::m) {
+            approach = x_of (offset);
+            break;
+          }
+        }
+        yard->workshop = fit_work_bay (bed, approach);
+        if (const auto& roof = yard->workshop)
+          std::cerr << "moppe: workshop " << roof->bents.size () - 1
+                    << " bays, bench at " << meters_value (roof->bench.x)
+                    << " m, tie " << meters_value (roof->tie)
+                    << " m above the lake\n";
+      }
       pier.deck = lake + stage->deck;
       pier.root = terrain::at_elevation (plan (pier.root), pier.deck);
       pier.fitted = std::make_shared<const Brygga> (std::move (*stage));
@@ -117,7 +143,8 @@ namespace moppe::game {
       auto yard = std::make_shared<Boatyard> (*places.boatyard);
       places.boatyard.reset ();
       if (!client ||
-          !fit_bearings (yard->jetty, ground, .9f * proportion[one])) {
+          !fit_bearings (
+            yard->jetty, ground, .9f * proportion[one], yard.get ())) {
         std::cerr << "moppe: no service between these banks\n";
         return;
       }
@@ -193,7 +220,7 @@ namespace moppe::game {
                 << meters_value (z_of (shore_trail.post)) << ", "
                 << meters_value (shore_trail.distance) << " m to the waterside";
       std::cerr << '\n';
-      std::cerr << "moppe: shore supply ";
+      std::cerr << "moppe: shore supply by land, ";
       if (const auto& trip = shore->delivery)
         std::cerr << "from " << meters_value (x_of (trip->from)) << ' '
                   << meters_value (z_of (trip->from)) << ", "
@@ -863,6 +890,21 @@ namespace moppe::game {
         band (0.15f * proportion[one], 0.55f * proportion[one], daylight));
     const position_t& eye = frame.camera.position;
     constexpr meters_t near = 30.0f * u::m;
+    if (const auto& yard = layout.boatyard; yard && yard->workshop) {
+      const auto bulb = yard->waterline ().world (yard->workshop->pendant ());
+      const auto at = terrain::nearest_image (bulb, eye, layout.period);
+      if (world_places_far2 (at, eye) < near * near) {
+        const auto power = .54f + .6f * dark.numerical_value_in (one);
+        lights.add ({ at,
+                      unit_direction (Vec3 (0, -1, 0)),
+                      5.3f * u::m,
+                      { 2.34f, 1.40f, .59f },
+                      render::LocalLight::Shape::fire,
+                      power * scale_factor[one],
+                      {},
+                      false });
+      }
+    }
     const Building* nearest = nullptr;
     position_t nearest_at {};
     for (const Farm& farm : layout.farms) {

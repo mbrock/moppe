@@ -946,6 +946,13 @@ namespace moppe {
                     j.length / 2 + .4f * u::m,
                     .7f * u::m,
                     j.length / 2);
+        if (const auto& roof = yard->workshop)
+          floors.add (j.root,
+                      j.out,
+                      roof->span / 2 + .26f * u::m,
+                      (roof->front - roof->back ()) / 2 + .36f * u::m,
+                      .58f * u::m,
+                      (roof->front + roof->back ()) / 2);
       }
       // Never let a patch of fern or tall grass stick through the pan.
       // Keep the building masks independent of this small clearing.

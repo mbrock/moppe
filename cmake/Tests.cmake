@@ -18,6 +18,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
   add_executable(moppe-tests EXCLUDE_FROM_ALL
     tests/mat4_test.cc
     tests/carpentry/brygga_test.cc
+    tests/carpentry/work_bay_test.cc
     tests/quaternion_test.cc
     tests/units_test.cc
     tests/pacioli_test.cc

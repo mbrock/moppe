@@ -273,6 +273,7 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/shore_repair.cc
   moppe/game/lake_route.cc
   moppe/game/boatyard.cc
+  moppe/game/boatyard_render.cc
 )
 
 set(MOPPE_APPLICATION_SOURCES
@@ -403,7 +404,9 @@ moppe_component(moppe-world ${MOPPE_WORLD_SOURCES})
 target_link_libraries(moppe-world PUBLIC moppe-surface moppe-files)
 
 moppe_component(moppe-input moppe/platform/input.cc)
-moppe_component(moppe-carpentry moppe/carpentry/brygga.cc)
+moppe_component(moppe-carpentry
+  moppe/carpentry/brygga.cc
+  moppe/carpentry/work_bay.cc)
 moppe_component(moppe-draw
   moppe/render/draw.cc
   moppe/render/panels.cc

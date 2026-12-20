@@ -313,10 +313,6 @@ namespace moppe::game {
         return;
       }
       const auto& jetty = yard->jetty;
-      s.session.boat ().place (
-        at_height (yard->crossing.points.front (), yard->crossing.level),
-        jetty.out,
-        yard->crossing.level);
       const auto& path = yard->path.points;
       if (script == "shore:home")
         stand = { s.ground.on_ground (path.front ()),
@@ -324,6 +320,17 @@ namespace moppe::game {
       else
         stand = { moved (jetty.root, jetty.out, -12.f * u::m),
                   moved (jetty.root, jetty.out, jetty.length) };
+    } else if (script == "shore:guest") {
+      const auto& yard = s.places.layout.boatyard;
+      if (!yard || !yard->workshop || !yard->workshop->guest) {
+        std::cerr << "moppe: no seat under this roof\n";
+        return;
+      }
+      const auto& bay = *yard->workshop;
+      const auto site = yard->waterline ();
+      const auto seat = site.world (*bay.guest);
+      stand = { moved (seat, site.across (), bay.side () * .86f * u::m),
+                site.world (bay.pendant ()) };
     } else if (script == "shore:tree") {
       const auto& bench = s.places.layout.tree_bench;
       if (!bench) {
@@ -841,6 +848,19 @@ namespace moppe::game {
       if (std::fmod (seconds_value (t), 3.f) < seconds_value (interval))
         std::cerr << "moppe: yard walk " << seconds_value (t) << " s, "
                   << meters_value (gap) << " m from the bank\n";
+      return input;
+    }
+    if (script == "shore:guest") {
+      const auto tap = [&] (seconds_t at) {
+        return t < at && t + interval >= at;
+      };
+      const auto seated = s.session.logic ().m_camp.resting;
+      if (tap (1.1f * u::s))
+        input.use = bench_at_hand (s.session, s.around).has_value ();
+      if (seated && tap (8.f * u::s))
+        input.use = true;
+      if (tap (4.f * u::s) || tap (10.f * u::s))
+        std::cerr << "moppe: under the eave, seated " << seated << '\n';
       return input;
     }
     if (script == "shore:tree") {

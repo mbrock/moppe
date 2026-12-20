@@ -2,6 +2,7 @@
 // boulders and mushrooms, and the terrain upload.
 
 #include <moppe/environment.hh>
+#include <moppe/game/boatyard.hh>
 #include <moppe/game/cairn.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/place_names.hh>
@@ -31,6 +32,8 @@ namespace moppe {
       const proportion_t wet =
         band (0.45f * part, 0.80f * part, read (map::surface_moisture));
       GroundCover ground;
+      if (const auto& yard = m_places.layout.boatyard)
+        ground.under_cover = yard->covered (at, m_places.layout.period);
       ground.snow = world_ground ().snow_cover (plan (at));
       ground.leaves = m_forest.litter_at (plan (at));
       const proportion_t loose = std::max (tread, bare);
