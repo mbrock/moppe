@@ -74,6 +74,7 @@ namespace moppe::nhal::world {
     void ensure_topology ();
     void allocate_cull_buffers ();
     void upload_tiles ();
+    void draw_chips ();
     bool near_tile (std::uint64_t key, const position_t& eye) const;
 
     struct TileAllocation {

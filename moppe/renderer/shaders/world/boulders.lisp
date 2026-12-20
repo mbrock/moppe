@@ -352,6 +352,14 @@
          (vec4 gap (- height level) wet
                (- 1.0 (smoothstep 324.0 576.0 d2)))))))
 
+;;; Chips arrive already compacted. The eye and both sun maps must
+;;; read the same list, without fetching a candidate for these.
+(define-shader-abstraction boulder-row (instance)
+  `(let* ((at (+ (uint (swizzle class :x)) ,instance))
+          (index (only-where (< (swizzle class :y) 1.5) ,instance
+                   (buffer-element candidates at))))
+     (* index (uint 3))))
+
 (define-shader boulders-vertex
     (:stage :vertex
      :inputs ((vertex-index :uint :built-in :vertex-index)
@@ -383,11 +391,7 @@
                  (floor-sheet :texture-2d :binding 7)
                  (water-levels :texture-2d :binding 13)
                  (linear-repeat :sampler :binding 1)))
-  (let* ((at (+ (uint (swizzle class :x)) instance-index))
-         ;; Chips are already compacted. Do not fetch a candidate for them.
-         (index (only-where (< (swizzle class :y) 1.5) instance-index
-                  (buffer-element candidates at)))
-         (row (* index (uint 3)))
+  (let* ((row (boulder-row instance-index))
          (rock (buffer-element rocks row))
          (ground (buffer-element rocks (+ row (uint 1))))
          (b (shape-boulder rock ground (buffer-element rocks (+ row (uint 2)))
@@ -656,7 +660,16 @@
          (opp-h (horizon-at ha hb (* -1.0 light)))
          (canopy-info (read-canopy-wall closure linear-repeat gi-uv gi-sample
                                         world-gi))
-         (lit (* (sun-lit shadow-map shadow-compare world-position 0.5 0.5)
+         ;; Keep the receiver in the eye frame. At boot height the old
+         ;; inset bias alone could clear a whole pebble. Use the actual
+         ;; supporting face, not the pitted mineral normal, for a small
+         ;; displacement out of the triangle under a raking sun.
+         (graze (- 1.0 (max 0.0 (dot facet-n light))))
+         (close (- 1.0 (smoothstep 9.0 21.0 dist)))
+         (receiver (+ relative (* facet-n (* 0.021 close graze))))
+         (bias (mix 0.5 (+ 0.081 (* 0.12 graze)) close))
+         (lit (* (sun-lit-relative shadow-map shadow-compare receiver
+                                   world-position bias 0.5)
                  h-lit))
          (visibility (* (mix 0.05 1.0 lit) (stone-hit-light skin)))
          (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
@@ -761,8 +774,7 @@
                  (rocks :storage-buffer :binding 3 :element :vec4)
                  (candidates :storage-buffer :binding 4 :element :uint)
                  (corners :storage-buffer :binding 5 :element :vec4)))
-  (let* ((at (+ (uint (swizzle class :x)) instance-index))
-         (row (* (buffer-element candidates at) (uint 3)))
+  (let* ((row (boulder-row instance-index))
          (rock (buffer-element rocks row))
          (b (shape-boulder rock (buffer-element rocks (+ row (uint 1)))
                            (buffer-element rocks (+ row (uint 2)))

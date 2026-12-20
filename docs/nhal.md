@@ -442,8 +442,12 @@ same cleavage planes on two icospheres. The eye switches from 20 to
 320 faces at 14 pixels of radius. The sun chooses the fine mesh wherever
 a stone can cast into the inset, even from behind the camera. The near
 map draws both classes and the inset draws only that fine run, so the two
-shadows agree in their overlap. Rock positions are rebased before adding
-the sculpted offset. Moss and snow on top remain surface details.
+shadows agree in their overlap. Both also draw the eye's compacted
+scree list. These small fragments use the same intermediate, 80-face
+mesh in all three views. Rock positions are rebased before adding the
+sculpted offset. Use the actual face normal for the receiver offset at
+low sun, keeping it smaller than the chip. Moss and snow on top remain
+surface details.
 
 Ambient occlusion integrates the visible horizon around each surface.
 Three rotating diameters through each half-resolution pixel sample three

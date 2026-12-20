@@ -108,7 +108,9 @@ namespace moppe::nhal::world {
     Device& device = m_frame.device ();
     const auto& mesh = boulder_topology ();
     const auto& corners = mesh.corners;
-    const auto& indices = mesh.indices;
+    // Append the 80-face mesh also used by the local ray scene.
+    auto indices = mesh.indices;
+    indices.insert (indices.end (), mesh.medium.begin (), mesh.medium.end ());
     m_corners = device.create_buffer (
       { .size = corners.size () * 16, .label = "icosphere corners" },
       std::as_bytes (std::span (corners)));
@@ -355,13 +357,19 @@ namespace moppe::nhal::world {
                      float (m_count),
                      float (m_class_capacity));
     block.cull = core::frustum_cull_lanes (view, height);
-    // Tiny stones live only around the eye. Keep them out of the streamed
-    // tiles, colliders and shadow casters, with a fixed 192 KiB ceiling.
+    // The scene and sun share one compacted list of chips. They live
+    // only around the eye, outside the tiles and colliders, in 192 KiB.
     constexpr std::uint32_t chip_limit = 4096;
     if (!shadow) {
       // The trailing word counts attempted reservations. The draw itself
       // counts only successful ones.
-      const std::uint32_t init[6] { 60, 0, 0, 0, 0, 0 };
+      const auto& mesh = boulder_topology ();
+      const std::uint32_t init[6] { std::uint32_t (mesh.medium.size ()),
+                                    0,
+                                    std::uint32_t (mesh.indices.size ()),
+                                    0,
+                                    0,
+                                    0 };
       if (!m_chips) {
         m_chips = device.create_buffer ({ .size = chip_limit * 48u,
                                           .usage = buffer_storage_write,
@@ -507,14 +515,19 @@ namespace moppe::nhal::world {
                                     m_arguments,
                                     fine * sizeof (DrawIndexedIndirectArgs));
     }
-    if (m_chips_visible) {
-      shaders::boulders::Draw draw {};
-      draw.class_ = { 0, 2, 0, 0 };
-      device.set_uniforms (2, draw);
-      device.set_buffer (3, m_chips);
-      device.draw_indexed_indirect (
-        m_indices, IndexType::uint16, m_chip_arguments);
-    }
+    draw_chips ();
+  }
+
+  void BouldersPass::draw_chips () {
+    if (!m_chips_visible)
+      return;
+    Device& device = m_frame.device ();
+    shaders::boulders::Draw draw {};
+    draw.class_ = { 0, 2, 0, 0 };
+    device.set_uniforms (2, draw);
+    device.set_buffer (3, m_chips);
+    device.draw_indexed_indirect (
+      m_indices, IndexType::uint16, m_chip_arguments);
   }
 
   void BouldersPass::draw_shadow_cascade (const Transient& caster_block,
@@ -537,5 +550,6 @@ namespace moppe::nhal::world {
                                     m_shadow_arguments,
                                     fine * sizeof (DrawIndexedIndirectArgs));
     }
+    draw_chips ();
   }
 }
