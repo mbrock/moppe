@@ -1,5 +1,6 @@
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/trunk_field.hh>
+#include <moppe/terrain/torus.hh>
 
 #include <algorithm>
 #include <cfloat>
@@ -90,6 +91,7 @@ namespace moppe {
       int cells_x = 1, cells_z = 1;
       meters_t cell_x = target_cell, cell_z = target_cell;
       bool wraps = false;
+      plan_extent_t period {};
 
       Impl () {
         b3WorldDef def = b3DefaultWorldDef ();
@@ -118,6 +120,25 @@ namespace moppe {
           double (meters_value (coordinate)) / double (meters_value (size)),
           -1e8,
           1e8)));
+      }
+
+      // Builders work in a continuous local frame. A floor or a post
+      // may straddle a seam even if the building origin lies in [0,L).
+      // Both the stored centre and its index must belong to the same
+      // copy. The resident body or the gatherer adds the image shift.
+      void canonicalize (position_t& p) const {
+        if (!wraps || (x_of (p) >= meters_t {} && x_of (p) < x_of (period) &&
+                       z_of (p) >= meters_t {} && z_of (p) < z_of (period)))
+          return;
+        if (finite_b3 (to_b3 (p)))
+          p = at_height (terrain::wrap (plan (p), period), y_of (p));
+      }
+
+      void index_trunks (std::uint32_t first) {
+        for (auto i = first; i < trunks.size (); ++i) {
+          canonicalize (trunks[i].root);
+          cells[wrapped_cell_key (trunks[i])].push_back (i);
+        }
       }
 
       std::int64_t wrapped_cell_key (meters_t px, meters_t pz) const {
@@ -277,6 +298,7 @@ namespace moppe {
       m.dynamic_tree_cell.clear ();
       m.dynamic_trunk_count = 0;
       m.trunks = std::move (trunks);
+      m.period = period;
       m.boxes.clear ();
       m.box_tiles.clear ();
       ++m.box_revision;
@@ -297,16 +319,7 @@ namespace moppe {
       } else {
         m.cell_x = m.cell_z = target_cell;
       }
-      for (std::uint32_t i = 0; i < m.trunks.size (); ++i) {
-        const plan_position_t root = plan (m.trunks[i].root);
-        int x = m.cell_index (x_of (root), m.cell_x);
-        int z = m.cell_index (z_of (root), m.cell_z);
-        if (m.wraps) {
-          x = wrap (x, m.cells_x);
-          z = wrap (z, m.cells_z);
-        }
-        m.cells[cell_key (x, z)].push_back (i);
-      }
+      m.index_trunks (0);
     }
 
     void TrunkField::append_trunks (std::span<const Trunk> extra) {
@@ -316,16 +329,7 @@ namespace moppe {
       m.clear_resident ();
       const auto first = static_cast<std::uint32_t> (m.trunks.size ());
       m.trunks.insert (m.trunks.end (), extra.begin (), extra.end ());
-      for (std::uint32_t i = first; i < m.trunks.size (); ++i) {
-        const plan_position_t root = plan (m.trunks[i].root);
-        int x = m.cell_index (x_of (root), m.cell_x);
-        int z = m.cell_index (z_of (root), m.cell_z);
-        if (m.wraps) {
-          x = wrap (x, m.cells_x);
-          z = wrap (z, m.cells_z);
-        }
-        m.cells[cell_key (x, z)].push_back (i);
-      }
+      m.index_trunks (first);
     }
 
     void TrunkField::append_boxes (std::span<const SolidBox> extra) {
@@ -336,8 +340,10 @@ namespace moppe {
       const auto first = static_cast<std::uint32_t> (m.boxes.size ());
       m.boxes.insert (m.boxes.end (), extra.begin (), extra.end ());
       m.box_tiles.resize (m.boxes.size (), Impl::appended);
-      for (std::uint32_t i = first; i < m.boxes.size (); ++i)
+      for (std::uint32_t i = first; i < m.boxes.size (); ++i) {
+        m.canonicalize (m.boxes[i].center);
         m.box_cells[m.wrapped_cell_key (m.boxes[i])].push_back (i);
+      }
       ++m.box_revision;
     }
 
@@ -357,7 +363,8 @@ namespace moppe {
         boxes.push_back (m.boxes[i]);
         box_tiles.push_back (m.box_tiles[i]);
       }
-      for (const SolidBox& box : tile_boxes) {
+      for (SolidBox box : tile_boxes) {
+        m.canonicalize (box.center);
         touched.push_back (m.wrapped_cell_key (box));
         boxes.push_back (box);
         box_tiles.push_back (tile_key);
@@ -383,7 +390,8 @@ namespace moppe {
       m.remove_tile_buckets (tile_key, touched);
       if (!tile_trunks.empty ()) {
         std::unordered_map<std::int64_t, std::vector<Trunk>> grouped;
-        for (const Trunk& tr : tile_trunks) {
+        for (Trunk tr : tile_trunks) {
+          m.canonicalize (tr.root);
           const std::int64_t wkey = m.wrapped_cell_key (tr);
           grouped[wkey].push_back (tr);
           if (tr.tree_index != Trunk::no_tree)

@@ -71,6 +71,28 @@ MOPPE_TEST (a_thin_wall_keeps_its_faces_across_the_world_seam) {
   MOPPE_CHECK_NEAR (near, .325f, .005f);
   MOPPE_CHECK_NEAR (cast (79999.f * u::m, 79998.f * u::m), near, .0001f);
   MOPPE_CHECK_NEAR (cast (79999.f * u::m, -2.f * u::m), near, .0001f);
+  MOPPE_CHECK_NEAR (cast (-1.f * u::m, 79998.f * u::m), near, .0001f);
+  MOPPE_CHECK_NEAR (cast (80015.f * u::m, 14.f * u::m), near, .0001f);
+}
+
+MOPPE_TEST (builders_can_carry_a_site_frame_across_either_seam) {
+  mov::TrunkField field;
+  field.set_trunks ({ upright (-5.f, 513.f, .3f * u::m) },
+                    plan_extent (250.f * u::m, 500.f * u::m));
+  const auto eye = position (Vec3 (245, 0, 13));
+  const auto pier = upright (-2.f, 513.f, .3f * u::m);
+  field.append_trunks ({ &pier, 1 });
+  field.focus (eye);
+  const auto post = upright (251.f, -487.f, .3f * u::m);
+  field.set_tile_trunks (7, { &post, 1 });
+  field.focus (eye);
+  MOPPE_CHECK (probe (field, 245.5f, 13.f).hit);
+  MOPPE_CHECK (probe (field, 248.5f, 13.f).hit);
+  MOPPE_CHECK (probe (field, 251.5f, 13.f).hit);
+  const auto gathered = field.gather (eye, 10.f * u::m);
+  MOPPE_CHECK (gathered.size () == 3);
+  for (const auto& trunk : gathered)
+    MOPPE_CHECK ((trunk.root - eye).magnitude () < 7.f * u::m);
 }
 
 MOPPE_TEST (trunk_field_removes_empty_dynamic_cell_body_on_harvest) {
