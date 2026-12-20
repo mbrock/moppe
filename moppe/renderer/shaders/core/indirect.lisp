@@ -132,7 +132,7 @@
               (field (sample-level radiance linear-clamp address 0.0))
               (weight (* edge (smoothstep 0.3 0.85 t0)
                          (- 1.0 (smoothstep 10.0 19.0 t0)))))
-         (vec4 (* (swizzle field :xyz) weight) (* t0 edge))))))
+         (vec4 (* (swizzle field :xyz) weight) t0)))))
 
 ;;; A single finite ray per receiver. Inside a strong pool of light, spend
 ;;; it on direct visibility. Else estimate one diffuse bounce. Light
@@ -191,6 +191,13 @@
         (vec4 (/ delta distance) (min 48.0 (lamp-limit distance)))
         (vec4 delta 19.0))))
 
+;;; A shadow ray starts clear of the receiver's own fittings. For
+;;; daylight the same margin would open a bright gap under each stone.
+(define-shader-function bounce-origin (point normal choice)
+  (if (> (abs (swizzle choice :w)) 0.0)
+      (vec4 (+ point (* 0.065 normal)) 0.045)
+      (vec4 (+ point (* 0.011 normal)) 0.005)))
+
 ;;; The hardware reads only the first 2N float4s. Retain the selected
 ;;; path after them so shading uses the exact direction that was traced.
 (define-shader diffuse-rays-compute
@@ -222,7 +229,8 @@
                        (bounce-choice centre normal origin)))
              (travel (if enabled (bounce-reach choice)
                          (vec4 0.0 1.0 0.0 0.0))))
-        (set-buffer-element queries (* (uint 2) key) (vec4 origin 0.045))
+        (set-buffer-element queries (* (uint 2) key)
+                            (bounce-origin point normal choice))
         (set-buffer-element queries (+ (uint 1) (* (uint 2) key)) travel)
         (set-buffer-element queries (+ (* width height) key (* width height))
                             choice)))))
@@ -270,6 +278,34 @@
         (smoothstep 0.0 0.64 (- (lamp-limit distance) blocker)))
       1.0))
 
+;;; One cosine-weighted trial of the light blocked by a nearby solid.
+;;; Keep the distance measured along the actual ray. A block behind
+;;; the eye still hides part of the sky. Fade into the existing sky
+;;; and horizon maps beyond the local scene. Estimate the ambient
+;;; share of the receiver's light so sunlit faces keep their contrast.
+(define-shader-abstraction blocked-sky (distance direction)
+  `(let* ((d ,distance)
+          (interior (only-where have-field 0.0
+                      (ground-interior
+                        start ,direction
+                        (- (swizzle camera-position :xz)
+                           (representation (swizzle region :xy)))
+                        (representation (swizzle region :w)))))
+          (near (max interior
+                     (if (> d 0.0) (- 1.0 (smoothstep 0.50 4.0 d)) 0.0)))
+          (above (smoothstep -0.55 0.22 (swizzle ,direction :y)))
+          (cover (* near (mix 0.42 1.0 above))))
+     (only-where (> cover 0.0) 0.0
+       (let* ((nl (max 0.0 (dot normal (swizzle sun-direction :xyz))))
+              (world (+ point (swizzle camera-position :xyz)))
+              (sun (only-where (> nl 0.0) 0.0
+                     (* nl (bounce-energy (swizzle sun-diffuse :xyz))
+                        (sun-lit-once shadow-map shadow-compare world 0.48))))
+              (sky (bounce-energy (swizzle ambient :xyz)))
+              (share (/ sky (+ 0.014 sky sun))))
+         (if (> (swizzle gather :z) 5.5) near
+             (if (> (swizzle gather :z) 4.5) 0.0 (* 0.64 share cover)))))))
+
 ;;; Stop a local beam at the earlier of the two intersections. Only its
 ;;; estimated share is removed from the scene. The sky and sun are still
 ;;; present, and emissive particles, water and fog are drawn afterwards.
@@ -283,10 +319,11 @@
               (width (uint (swizzle gather :x)))
               (key (+ (swizzle at :x) (* width (swizzle at :y))))
               (count (* width (uint (swizzle gather :y))))
-              (start (+ ,point (* 0.065 ,normal)))
               (choice (if traced
                           (buffer-element queries (+ count count key))
-                          (bounce-choice ,centre ,normal start)))
+                          (bounce-choice ,centre ,normal
+                                         (+ ,point (* 0.065 ,normal)))))
+              (start (swizzle (bounce-origin ,point ,normal choice) :xyz))
               (path (bounce-reach choice))
               (dir (swizzle path :xyz))
               (power (abs (swizzle choice :w)))
@@ -314,8 +351,12 @@
               (shadowed (* cover share 0.89
                            (smoothstep 0.06 0.23 blocker)
                            (lamp-cover choice dir blocker))))
-         (if direct (vec4 ss shadowed)
-             (vec4 (+ (* ss (- 1.0 (* 0.35 cover))) (* 0.76 limited)) 0.0))))))
+         ;; Alpha stores a positive lamp loss or a negative sky loss.
+         ;; A ray only has one job and both travel with the light.
+         (if direct
+             (vec4 ss (if (> (swizzle gather :z) 5.5) 0.0 shadowed))
+             (vec4 (+ (* ss (- 1.0 (* 0.35 cover))) (* 0.76 limited))
+                   (- (blocked-sky blocker dir))))))))
 
 (define-shader diffuse-gather-fragment
     (:stage :fragment
@@ -357,16 +398,24 @@
 ;;; Reject neighbours across a depth or normal discontinuity. A subpixel
 ;;; strand with no matching receiver gets no extra light. Albedo belongs
 ;;; to the full-resolution receiver, so seams and lettering stay sharp.
+;;; Do not average the signs: at the edge of a beam, lamp and sky
+;;; shadows attenuate different fractions of the same light. Add their
+;;; magnitudes. Keep the lamp tag for the temporal clamp alone.
+(define-shader-function untag-light (value)
+  (vec4 (swizzle value :xyz) (abs (swizzle value :w))))
+
 (define-shader-struct diffuse-sum
   (signal :vec4)
-  (weight :float))
+  (weight :float)
+  (lamp :float))
 
 ;;; Fit the neighbourhood to the receiver's tangent plane. A tilted road
 ;;; can span a depth range much wider than its distance to a shoe.
 (define-shader-struct diffuse-moments
   (signal :vec4)
   (square :vec4)
-  (weight :float))
+  (weight :float)
+  (lamp :float))
 
 (define-shader-abstraction estimate-light ()
   `(let* ((end (- (swizzle gather :xy) (vec2 1.0 1.0)))
@@ -376,7 +425,7 @@
             (counted-fold (k (uint 25) acc
                (make-diffuse-moments
                  :signal (vec4 0.0 0.0 0.0 0.0)
-                 :square (vec4 0.0 0.0 0.0 0.0) :weight 0.0))
+                 :square (vec4 0.0 0.0 0.0 0.0) :weight 0.0 :lamp 0.0))
               (let* ((dx (- (float (mod k (uint 5))) 2.0))
                      (dy (- (float (/ k (uint 5))) 2.0))
                      (offset (vec2 dx dy))
@@ -391,10 +440,13 @@
                      (spatial (/ 1.0 (+ 1.0 (* 0.40 (dot offset offset)))))
                      (weight (* plane spatial (smoothstep 0.52 0.97 face))))
                 (make-diffuse-moments
-                  :signal (+ (diffuse-moments-signal acc) (* weight light))
+                  :signal (+ (diffuse-moments-signal acc)
+                             (* weight (untag-light light)))
                   :square (+ (diffuse-moments-square acc)
                              (* weight light light))
-                  :weight (+ (diffuse-moments-weight acc) weight))))))
+                  :weight (+ (diffuse-moments-weight acc) weight)
+                  :lamp (max (diffuse-moments-lamp acc)
+                             (* weight (swizzle light :w))))))))
      samples))
 
 ;;; Reproject the centre of the depth winner. Motion lives in unjittered
@@ -416,7 +468,8 @@
           (tolerance (+ 0.02 (* 0.019 depth)))
           (valid (and (> (swizzle extent :x) 0.0) (> projected 0.0))))
      (counted-fold (k (uint 4) acc
-        (make-diffuse-sum :signal (vec4 0.0 0.0 0.0 0.0) :weight 0.0))
+        (make-diffuse-sum :signal (vec4 0.0 0.0 0.0 0.0) :weight 0.0
+                          :lamp 0.0))
        (let* ((dx (float (mod k (uint 2))))
               (dy (float (/ k (uint 2))))
               (q (+ low (vec2 dx dy)))
@@ -435,8 +488,11 @@
                          z (smoothstep 0.65 0.96 face))))
          (make-diffuse-sum
            :signal (+ (diffuse-sum-signal acc)
-                      (if inside (* weight light) (vec4 0.0 0.0 0.0 0.0)))
-           :weight (+ (diffuse-sum-weight acc) (if inside weight 0.0)))))))
+                      (if inside (* weight (untag-light light))
+                          (vec4 0.0 0.0 0.0 0.0)))
+           :weight (+ (diffuse-sum-weight acc) (if inside weight 0.0))
+           :lamp (max (diffuse-sum-lamp acc)
+                      (if inside (* weight (swizzle light :w)) 0.0)))))))
 
 ;;; Estimate the current distribution even if all the history taps look
 ;;; valid. A vehicle's light can leave a patch of asphalt in one frame,
@@ -464,13 +520,23 @@
           (sky (+ (swizzle ambient :xyz) (swizzle sun-diffuse :xyz)))
           (tap (if rays (min 0.12 (* 0.08 (bounce-energy sky))) 0.0))
           (slack (+ 0.002 (* tap (mix 1.0 0.55 moving))))
-          (width (+ (vec4 slack slack slack 0.002)
-                    (* (vec4 1.5 1.5 1.5 0.52) (sqrt variance))))
           (past (/ (diffuse-sum-signal old) (max 0.001 support)))
+          ;; A moving lamp needs a short memory. An ambient ray,
+          ;; like reflected colour, samples a new direction each frame.
+          (direct (> (diffuse-moments-lamp now) 0.0))
+          (ambient-ray (and (not direct) (<= (diffuse-sum-lamp old) 0.0)))
+          (leeway (if ambient-ray 0.115 0.002))
+          (limits (vec4 1.5 1.5 1.5 (if ambient-ray 1.45 0.52)))
+          (width (+ (vec4 slack slack slack leeway)
+                    (* limits (sqrt variance))))
           (residual (clamp (- past mean) (- width) width))
           (history-mix (if rays (mix 0.94 0.84 moving) 0.89))
-          (trust (smoothstep 0.04 0.68 support)))
-     (+ mean (* (vec4 history-mix history-mix history-mix 0.56) trust residual))))
+          (alpha-mix (if ambient-ray history-mix 0.56))
+          (trust (smoothstep 0.04 0.68 support))
+          (blend (vec4 history-mix history-mix history-mix alpha-mix))
+          (filtered (+ mean (* blend trust residual)))
+          (loss (swizzle filtered :w)))
+     (vec4 (swizzle filtered :xyz) (if direct loss (- loss)))))
 
 (define-shader diffuse-filter-fragment
     (:stage :fragment
@@ -504,7 +570,8 @@
           (scale (/ 1.0 (max 0.18 depth)))
           (samples
             (counted-fold (k (uint 9) acc
-               (make-diffuse-sum :signal (vec4 0.0 0.0 0.0 0.0) :weight 0.0))
+               (make-diffuse-sum :signal (vec4 0.0 0.0 0.0 0.0)
+                                 :weight 0.0 :lamp 0.0))
               (let* ((dx (- (float (mod k (uint 3))) 1.0))
                      (dy (- (float (/ k (uint 3))) 1.0))
                      (p (+ cell (vec2 dx dy)))
@@ -518,8 +585,9 @@
                               (smoothstep 0.48 0.94 face)))
                      (weight (/ same (+ 1.0 (* 1.45 (dot d d))))))
                 (make-diffuse-sum
-                  :signal (+ (diffuse-sum-signal acc) (* weight light))
-                  :weight (+ (diffuse-sum-weight acc) weight))))))
+                  :signal (+ (diffuse-sum-signal acc)
+                             (* weight (untag-light light)))
+                  :weight (+ (diffuse-sum-weight acc) weight) :lamp 0.0)))))
      (/ (diffuse-sum-signal samples) (max 0.25 (diffuse-sum-weight samples)))))
 
 (define-shader diffuse-apply-fragment
@@ -547,14 +615,16 @@
          (fade (- 1.0 (smoothstep 40.0 80.0 depth)))
          (bounce-light (* diffuse (swizzle light :xyz) fade
                           (representation (swizzle planes :w))))
-         (occluded (* fade (swizzle light :w)))
+         (loss (* fade (swizzle light :w)))
          (view (swizzle gather :z))
+         (gap (- 1.0 loss))
+         (visibility (if (> view 5.5) (* gap gap gap) gap))
          (debug (if (< view 1.5) (swizzle material :xyz)
                     (if (< view 2.5) (+ (vec3 0.5 0.5 0.5) (* normal 0.5))
                         (if (< view 3.5) (* (vec3 1.0 1.0 1.0) (swizzle surface :w))
                             (if (< view 4.5) (* 6.0 bounce-light)
-                                (* (vec3 1.0 1.0 1.0) (- 1.0 occluded))))))))
-    (set-output color (if (< view 0.5) (vec4 bounce-light occluded)
+                                (* (vec3 1.0 1.0 1.0) visibility)))))))
+    (set-output color (if (< view 0.5) (vec4 bounce-light loss)
                           (vec4 debug 1.0)))))
 
 (define-shader-program diffuse-apply

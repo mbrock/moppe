@@ -23,7 +23,15 @@ namespace moppe::nhal::core {
   inline constexpr meters_t cloud_shadow_span = 32000.0f * u::m;
   inline constexpr meters_t cloud_base = 1350.0f * u::m;
 
-  enum class LightView { final, albedo, normal, roughness, bounce, visibility };
+  enum class LightView {
+    final,
+    albedo,
+    normal,
+    roughness,
+    bounce,
+    visibility,
+    sky
+  };
 
   struct LightingPath {
     render::IndirectLight indirect = render::IndirectLight::off;
