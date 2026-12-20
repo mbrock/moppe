@@ -91,6 +91,19 @@ namespace moppe::game {
                 << h.stop.fish << " fish, " << h.stop.greens << " greens, seat "
                 << bool (h.bay.guest) << ", side " << h.bay.side () << '\n';
     }
+    for (const auto& e : errands) {
+      const auto& h = halls[e.hall];
+      std::cerr << "moppe: errand " << h.stop.node << ' ' << e.delivery << ' '
+                << name (traffic.deliveries[e.delivery].origin) << " to "
+                << h.name << ", " << meters_value (e.walk.distance) << " m, "
+                << seconds_value (e.leave) << " to " << seconds_value (e.arrive)
+                << " s, away " << seconds_value (e.depart) << " s\n";
+      std::cerr << "moppe: track " << e.delivery;
+      for (const auto p : e.walk.points)
+        std::cerr << ' ' << meters_value (x_of (p)) << ' '
+                  << meters_value (z_of (p));
+      std::cerr << '\n';
+    }
     for (const auto& p : ports) {
       std::cerr << "moppe: footway " << p.place << ' ' << p.fork;
       for (auto v : p.walk.points)
@@ -163,13 +176,7 @@ namespace moppe::game {
         places.clearings.push_back (
           { terrain::at_elevation (q, ground.ground (q)), radius });
       };
-      const auto& line = port->walk.points;
-      for (std::size_t j = 1; j < line.size (); ++j) {
-        const auto step = line[j] - line[j - 1];
-        const int n = int (std::ceil (meters_value (length (step)) / 1.65f));
-        for (int k = 0; k < n; ++k)
-          clear (line[j - 1] + step * k / n, 1.6f * u::m);
-      }
+      port->walk.clear_way (places, ground, 1.6f * u::m);
       clear (port->walk.post, 1.22f * u::m);
       const auto& pier = port->jetty;
       for (auto d = -10.f * u::m; d <= pier.length; d += 2.f * u::m)

@@ -125,20 +125,8 @@ namespace moppe::game {
     void open_yard_paths (PlacesPlan& places,
                           const WorldGround& ground,
                           const Boatyard& yard) {
-      for (const auto* trail : { &yard.path, &yard.woodlot }) {
-        const auto& line = trail->points;
-        for (std::size_t i = 1; i < line.size (); ++i) {
-          const auto a = line[i - 1];
-          const auto d = line[i] - a;
-          const int count =
-            int (std::ceil (scalar_value (length (d) / (1.4f * u::m))));
-          for (int j = 0; j < count; ++j) {
-            const auto p =
-              terrain::wrap (a + d * (float (j) / count), ground.period ());
-            places.clearings.push_back ({ ground.on_ground (p), 1.6f * u::m });
-          }
-        }
-      }
+      for (const auto* trail : { &yard.path, &yard.woodlot })
+        trail->clear_way (places, ground.place_ground (), 1.6f * u::m);
       const auto& pier = yard.jetty;
       places.clearings.push_back (
         { ground.on_ground (yard.path.post), 1.5f * u::m });
@@ -453,6 +441,10 @@ namespace moppe::game {
         }
         day->halls.push_back (std::move (*hall));
       }
+      day->errands =
+        market::errands (*day, graph, world.convivial, layout, land);
+      for (const auto& e : day->errands)
+        e.walk.clear_way (layout, land, 1.18f * u::m, e.fork);
       layout.index_footprints ();
       day->fitted = true;
       day->report ();

@@ -3,6 +3,7 @@
 #include <moppe/game/harbor.hh>
 #include <moppe/game/market_hall.hh>
 #include <moppe/game/market_routes.hh>
+#include <moppe/game/market_walk.hh>
 
 #include <optional>
 #include <span>
@@ -22,6 +23,7 @@ namespace moppe::game {
     std::vector<std::optional<position_t>> doors;
     market::Day traffic;
     std::vector<market::Hall> halls;
+    std::vector<market::Errand> errands;
     bool fitted = false;
 
     void dispatch (const PlacesPlan&,

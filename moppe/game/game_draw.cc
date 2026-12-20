@@ -11,7 +11,7 @@
 #include <moppe/game/game.hh>
 #include <moppe/game/garage_slab.hh>
 #include <moppe/game/grass_floors.hh>
-#include <moppe/game/market.hh>
+#include <moppe/game/market_render.hh>
 #include <moppe/game/player_render.hh>
 #include <moppe/game/pogo_render.hh>
 #include <moppe/game/riga_fx.hh>
@@ -199,6 +199,22 @@ namespace moppe {
                              frame.camera.position);
       m_places.convivial_landscape.cast_shadows (r, frame.camera.position);
       m_places.landscape.cast_shadows (r, frame.camera.position);
+      if (const auto& day = m_places.layout.market;
+          day && !day->errands.empty ()) {
+        m_caster_dl.clear (frame.camera.position);
+        market::draw_visits (r,
+                             m_caster_dl,
+                             *day,
+                             world_ground (),
+                             bus_time (logic ()),
+                             frame.camera.position,
+                             nullptr,
+                             true);
+        if (!m_caster_dl.empty ()) {
+          r.draw_list (m_caster_dl);
+          m_caster_dl.clear ();
+        }
+      }
       if (frame.actors.plank) {
         m_caster_dl.clear (frame.camera.position);
         draw_plank (m_caster_dl,
@@ -607,6 +623,16 @@ namespace moppe {
         riga::props (m_world_dl.next (), local_player.walker->position, *hands);
 
       m_places.draw (r, m_world_dl.next (), frame, logic ());
+      if (const auto& day = m_places.layout.market;
+          day && !day->errands.empty ())
+        market::draw_visits (r,
+                             m_world_dl.next (),
+                             *day,
+                             world_ground (),
+                             bus_time (logic ()),
+                             frame.camera.position,
+                             &m_blob,
+                             false);
       riga::furnishings (m_world_dl.next (),
                          logic (),
                          m_places.riga,

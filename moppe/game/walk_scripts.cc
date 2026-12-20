@@ -4,12 +4,15 @@
 #include <moppe/environment.hh>
 #include <moppe/game/affordances.hh>
 #include <moppe/game/boatyard.hh>
+#include <moppe/game/bus.hh>
 #include <moppe/game/capture_scripts.hh>
 #include <moppe/game/market.hh>
+#include <moppe/game/market_company.hh>
 #include <moppe/game/riga_reel.hh>
 #include <moppe/game/skiff_pilot.hh>
 #include <moppe/game/staging_lane.hh>
 #include <moppe/game/world_places.hh>
+#include <moppe/mov/ground_contact.hh>
 #include <moppe/render/renderer.hh>
 #include <moppe/shared/caddy_model.hh>
 #include <moppe/shared/fishing.hh>
@@ -70,6 +73,124 @@ namespace moppe::game {
         line << ' ' << v[0] << ' ' << v[1] << ' ' << v[2];
       line << ' ' << int (s.session.logic ().m_camp.resting) << '\n';
       std::cerr << line.str ();
+    }
+
+    const market::Hall* visit_market (const MarketDay& day,
+                                      std::string_view script) {
+      const auto* name = environment ("MOPPE_MARKET");
+      for (const auto& h : day.halls) {
+        if (name && *name && name != h.name)
+          continue;
+        if (script == "market:guest" && !h.bay.guest)
+          continue;
+        if (script == "market:greens" || script == "market:fish") {
+          const bool fish = script == "market:fish";
+          if (!std::ranges::any_of (day.errands, [&] (const auto& e) {
+                return &day.halls[e.hall] == &h &&
+                       (e.goods == market::Goods::herring) == fish;
+              }))
+            continue;
+        }
+        return &h;
+      }
+      return nullptr;
+    }
+
+    // Fixed observation points on an ordinary working day. Only the
+    // eye is staged. People arrive whether or not a camera is there.
+    void market_camera (const ScriptStage& s, std::string_view role) {
+      const auto* lens = environment ("MOPPE_WALK_CAMERA");
+      if (!lens || !s.places.layout.market)
+        return;
+      const std::string_view camera = lens;
+      const auto& day = *s.places.layout.market;
+      const auto* h = visit_market (day, role);
+      if (!h)
+        return;
+      const auto& f = h->frame;
+      constexpr auto m = u::m;
+      const auto period = s.ground.period ();
+      const auto& feet = s.session.walker ().position ();
+      const auto place = [&] (const SiteFrame& frame,
+                              displacement_t eye,
+                              displacement_t aim,
+                              degrees_t angle) {
+        const auto up = unit_direction (Vec3 (0, 1, 0));
+        const auto offset = [&] (displacement_t p) {
+          return along (frame.across (), x_of (p)) + along (up, y_of (p)) +
+                 along (frame.forward, z_of (p));
+        };
+        s.cameras.insert (
+          { .pivot = terrain::nearest_image (frame.at, feet, period),
+            .eye = offset (eye),
+            .target = offset (aim),
+            .lens = { angle } });
+      };
+      const auto side = h->bay.side ();
+      const auto top = h->bay.bench.top;
+      if (camera == "table")
+        place (f,
+               displacement (-side * 2.226f * m, top + .535f * m, -4.35f * m),
+               displacement (side * 1.03f * m, top + .12f * m, -4.365f * m),
+               43.5f * u::deg);
+      if (camera == "scale")
+        place (f,
+               displacement (side * .17f * m, top + .772f * m, -1.92f * m),
+               displacement (side * 1.39f * m, top + .194f * m, -4.56f * m),
+               33.65f * u::deg);
+      if (camera == "counter")
+        place (f,
+               displacement (side * 2.39f * m, top + .88f * m, -4.39f * m),
+               displacement (-side * .42f * m, top + .21f * m, -4.7f * m),
+               49.f * u::deg);
+      if (camera == "arcade")
+        place (f,
+               displacement (
+                 -side * .68f * m, top + .74f * m, h->bay.back () - .37f * m),
+               displacement (side * .41f * m, top + .32f * m, -4.47f * m),
+               35.f * u::deg);
+      if (camera != "source" && camera != "laden")
+        return;
+      const auto now = market::phase (bus_time (s.session.logic ()));
+      for (const auto& e : day.errands)
+        if (&day.halls[e.hall] == h &&
+            (e.goods == market::Goods::herring) == (role == "market:fish")) {
+          const auto& line = e.walk.points;
+          const auto level = [&] (plan_position_t p) {
+            return mov::mesh_contact (s.ground.surface (), p).height;
+          };
+          const auto first = at_height (
+            line[0],
+            e.deck_length > meters_t {} ? e.deck_height : level (line[0]));
+          const SiteFrame home { first,
+                                 spatial::level_dir (at_height (line[1], {}) -
+                                                     at_height (line[0], {})) };
+          const auto p =
+            market::visit (day, e, now, period, level).walker.position;
+          if (camera == "source") {
+            const bool pier = e.deck_length > meters_t {};
+            const auto eye = displacement ((pier ? 2.16f : -3.86f) * m,
+                                           1.52f * m,
+                                           (pier ? 6.7f : 5.38f) * m);
+            const auto to =
+              home.local (p, period) + displacement ({}, .92f * m, {});
+            place (home, eye, to, (pier ? 23.6f : 25.8f) * u::deg);
+          } else {
+            // Look along several strides to ease the turns.
+            const auto past =
+              market::visit (day, e, now - 2.55f * u::s, period, level);
+            const auto next =
+              market::visit (day, e, now + 2.55f * u::s, period, level);
+            const SiteFrame at { p,
+                                 spatial::level_dir (next.walker.position -
+                                                     past.walker.position) };
+            place (at,
+                   displacement (-3.82f * m, 1.248f * m, 2.1f * m),
+                   displacement ({}, 1.04f * m, .43f * m),
+                   31.6f * u::deg);
+          }
+          break;
+        }
     }
 
     const Harbor* visit_harbor (const PlacesPlan& places) {
@@ -600,23 +721,39 @@ namespace moppe::game {
       stand = { car.point (door + displacement (
                                     -.16f * u::m, meters_t {}, -.40f * u::m)),
                 car.point (displacement (caddy_model::seat_passenger)) };
-    } else if (script == "market" || script == "market:guest") {
-      const auto* name = environment ("MOPPE_MARKET");
+    } else if (script == "market" || script == "market:guest" ||
+               script == "market:greens" || script == "market:fish") {
       const auto& day = s.places.layout.market;
-      const market::Hall* chosen = nullptr;
-      if (day)
-        for (const auto& h : day->halls)
-          if ((!name || h.name == name) &&
-              (script != "market:guest" || h.bay.guest)) {
-            chosen = &h;
-            break;
-          }
+      const auto* chosen = day ? visit_market (*day, script) : nullptr;
       if (!chosen) {
         std::cerr << "moppe: no room at that market\n";
         return;
       }
+      if (const auto* start = environment ("MOPPE_MARKET_START")) {
+        const auto dt = std::strtod (start, nullptr);
+        if (std::isfinite (dt) && dt > 0.)
+          s.session.logic ().m_bus_lead = dt * si::second;
+      }
       const auto& f = chosen->frame;
-      if (script == "market:guest") {
+      if (script == "market:greens" || script == "market:fish") {
+        for (const auto& e : day->errands)
+          if (&day->halls[e.hall] == chosen &&
+              (e.goods == market::Goods::herring) ==
+                (script == "market:fish")) {
+            const auto& points = e.walk.points;
+            const auto face = spatial::level_dir (at_height (points[1], {}) -
+                                                  at_height (points[0], {}));
+            const auto start = s.ground.on_ground (points.front ());
+            const auto origin =
+              e.deck_length > meters_t {}
+                ? moved (start, face, e.deck_length + 3.f * u::m)
+                : moved (moved (start, face, 7.f * u::m),
+                         left_of (face),
+                         3.f * u::m);
+            stand = { origin, start };
+            break;
+          }
+      } else if (script == "market:guest") {
         const auto seat = f.world (*chosen->bay.guest);
         stand = { moved (seat, f.across (), chosen->bay.side () * .86f * u::m),
                   chosen->table () };
@@ -1204,8 +1341,11 @@ namespace moppe::game {
                   << meters_value (gap) << " m from the bank\n";
       return input;
     }
-    if (script == "market")
-      return input;
+    if (script.starts_with ("market")) {
+      market_camera (s, script);
+      if (script != "market:guest")
+        return input;
+    }
     if (script == "shore:guest" || script == "market:guest") {
       const auto tap = [&] (seconds_t at) {
         return t < at && t + interval >= at;

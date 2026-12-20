@@ -1,0 +1,451 @@
+#include <moppe/game/market_walk.hh>
+
+#include <moppe/game/convivial_places.hh>
+#include <moppe/game/market.hh>
+#include <moppe/spatial/geometry.hh>
+#include <moppe/terrain/torus.hh>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <queue>
+#include <tuple>
+
+namespace moppe::game::market {
+  position_t shelf (const Hall& h, std::size_t slot) {
+    const auto& b = h.bay;
+    return h.frame.world (displacement (b.bench.x - b.side () * .177f * u::m,
+                                        b.bench.top,
+                                        b.bench_z - int (slot) * .692f * u::m));
+  }
+
+  namespace lanes {
+    using Point = plan_position_t;
+    using Frame = spatial::PlanFrame;
+    using Line = std::vector<Point>;
+    using Kind = ConvivialPropKind;
+    constexpr auto m = u::m;
+    constexpr auto step = .75f * m;
+    constexpr auto limit = 320.f * m;
+    constexpr auto blocked = 10000.f * m;
+
+    void push (Line& points, Point p, plan_extent_t period) {
+      if (!points.empty ()) {
+        p = terrain::nearest_image (p, points.back (), period);
+        if (length (p - points.back ()) < .012f * m)
+          return;
+      }
+      points.push_back (p);
+    }
+
+    struct Box {
+      Frame frame;
+      meters_t x, z;
+      meters_t clearance (Point p) const {
+        const auto v = frame.local (p);
+        // A box expanded by the person's elbows, then by the box
+        // in their hands as they round a corner.
+        return std::max (abs (x_of (v)) - x, abs (z_of (v)) - z);
+      }
+    };
+
+    // The survey near a public table is quite different from the one
+    // used to find a road. A fence, a post and even a wet boot matter.
+    struct Court {
+      const PlaceGround& land;
+      const Line& old;
+      std::vector<Box> claims;
+
+      void
+      protect (const ConvivialPlacesPlan&, const PlacesPlan&, const MarketDay&);
+
+      struct Cell {
+        meters_t level {};
+        scale_factor_t effort {};
+      };
+
+      Cell read (Point at) const {
+        meters_t gap = 2.f * m;
+        for (const auto& c : claims) {
+          gap = std::min (gap, c.clearance (at));
+          if (gap < .47f * m)
+            return {};
+        }
+        const auto q = terrain::wrap (at, land.period);
+        auto h = land.ground (q);
+        const auto road =
+          land.roads ? land.roads->nearest (q) : terrain::RoadSample {};
+        if (road.benched && abs (road.across) < road.half_width)
+          h = road.bench_height;
+        if (!road.bridge && h < land.water (q) + .04f * m)
+          return {};
+        // Walkers reuse a worn course. They may leave it to go
+        // through a gate or skirt a fence. Keep off the carriageway.
+        meters_t away = 5.f * m;
+        for (std::size_t i = 1; i < old.size (); ++i) {
+          const auto a = old[i - 1];
+          const auto d = old[i] - a;
+          const auto len = length (d);
+          if (len <= meters_t {})
+            continue;
+          const auto axis = direction_of (d);
+          const auto t =
+            std::clamp (meters_t (dot (at - a, axis)), meters_t {}, len);
+          away = std::min (away, length (at - (a + along (axis, t))));
+        }
+        const bool verge =
+          road.found && abs (road.across) < road.half_width + .25f * m;
+        const bool trucks = verge && road.kind == terrain::Road::Kind::Road;
+        if (verge && !trucks)
+          away = meters_t {};
+        const auto cost =
+          1.f + .11f * meters_value (away) +
+          .71f * meters_value (std::max (1.1f * m - gap, meters_t {})) +
+          (trucks ? 1.65f : 0.f);
+        return { meters_t (h.delta_from_zero ()), cost * scale_factor[one] };
+      }
+    };
+
+    void Court::protect (const ConvivialPlacesPlan& built,
+                         const PlacesPlan& places,
+                         const MarketDay& day) {
+      auto a = old.front ();
+      const auto radius = length (old.back () - a) + 48.f * m;
+      const auto claim = [&] (Frame f, meters_t x, meters_t z) {
+        f.at = terrain::nearest_image (f.at, a, land.period);
+        if (length (f.at - a) < radius + x + z)
+          claims.push_back ({ f, x, z });
+      };
+      for (const auto& p : built.props) {
+        const auto f = SiteFrame { p.at, p.forward }.ground ();
+        const auto s = p.scale.numerical_value_in (one);
+        const auto r = p.kind == Kind::Garden      ? 3.74f * m
+                       : p.kind == Kind::Fountain  ? 1.66f * m
+                       : p.kind == Kind::ViewBench ? 1.36f * m
+                       : p.kind == Kind::Trailhead ? 1.45f * m
+                       : p.kind == Kind::Campsite  ? 3.7f * m
+                                                   : .66f * m;
+        claim (f, r * s, r * s);
+      }
+      for (const auto& farm : places.farms)
+        for (const auto& b : farm.buildings) {
+          const auto d = footing_half_size (b.kind);
+          claim (SiteFrame { b.at, b.forward }.ground (), x_of (d), z_of (d));
+        }
+      for (const auto& port : day.ports)
+        claim ({ port.walk.post, plan_unit_direction ({ 1, 0 }) },
+               .19f * m,
+               .19f * m);
+      for (const auto& h : day.halls) {
+        const auto& b = h.bay;
+        const auto f = h.frame.ground ();
+        auto box = [&] (meters_t x, meters_t z, meters_t w, meters_t d) {
+          claim ({ f.world (x, z), f.across }, w, d);
+        };
+        // One weather wall behind worktop and return boxes. The
+        // other wall is open between posts, except for the bench.
+        const auto s = b.side ();
+        const auto middle = (b.front + b.back ()) / 2;
+        box (s * 2.53f * m,
+             middle,
+             .16f * m,
+             (b.front - b.back ()) / 2 + .24f * m);
+        box (s * 1.95f * m, b.front - b.module, .53f * m, b.module);
+        if (b.guest)
+          box (-s * 2.19f * m, b.bench_z, .35f * m, 1.17f * m);
+        for (const auto& post : b.bents)
+          box (-s * 2.5f * m, post.station, .23f * m, .23f * m);
+      }
+    }
+
+    // A little cost field aligned with the loaded walk. Both end
+    // points are real points on the lattice. Bound the detour and
+    // refuse unwalkable inclines, including on the string-pulled line.
+    struct Net {
+      struct Node {
+        Court::Cell cell;
+        meters_t cost = blocked;
+        int previous = -1;
+        bool read = false;
+      };
+      const Court& court;
+      Frame line;
+      int count {};
+      meters_t pitch {};
+      static constexpr int verge = 28;
+      static constexpr int width = verge * 2 + 1;
+      std::vector<Node> nodes;
+
+      Point point (int i) const {
+        return line.world ((i % width - verge) * step,
+                           (i / width - verge) * pitch);
+      }
+      Court::Cell read (int i) {
+        auto& n = nodes[i];
+        if (!n.read) {
+          n.cell = court.read (point (i));
+          n.read = true;
+        }
+        return n.cell;
+      }
+
+      static meters_t price (Court::Cell a, Court::Cell b, meters_t length) {
+        const auto rise = abs (a.level - b.level);
+        if (a.effort == scale_factor_t {} || b.effort == scale_factor_t {} ||
+            rise > .315f * length + .014f * m)
+          return blocked;
+        return length * (.5f * (a.effort + b.effort)).numerical_value_in (one) +
+               1.7f * rise;
+      }
+      meters_t segment (int i, int j) {
+        const auto a = point (i);
+        const auto d = point (j) - a;
+        const auto len = length (d);
+        const int n = std::max (1, int (std::ceil (meters_value (len) / .38f)));
+        auto prev = read (i);
+        meters_t cost {};
+        for (int k = 1; k <= n; ++k) {
+          const auto c = k == n ? read (j) : court.read (a + d * k / n);
+          cost += price (prev, c, len / n);
+          if (cost >= blocked)
+            break;
+          prev = c;
+        }
+        return cost;
+      }
+
+      Line trace (Point start, Point end) {
+        const auto dist = length (end - start);
+        if (dist < .26f * m || dist > limit)
+          return {};
+        line = { start, spatial::left_of (direction_of (end - start)) };
+        count = int (std::ceil (meters_value (dist) / meters_value (step)));
+        pitch = dist / count;
+        const int height = 2 * verge + 1 + count;
+        nodes.resize (height * width);
+        const int first = verge * width + verge;
+        const int last = first + count * width;
+        using Item = std::tuple<meters_t, meters_t, int>;
+        std::priority_queue<Item, std::vector<Item>, std::greater<>> queue;
+        nodes[first].cost = {};
+        queue.push ({ dist, {}, first });
+        while (!queue.empty ()) {
+          const auto [_, cost, at] = queue.top ();
+          queue.pop ();
+          if (cost != nodes[at].cost)
+            continue;
+          if (at == last)
+            break;
+          const auto a = read (at);
+          for (int j = -1; j <= 1; ++j)
+            for (int i = -1; i <= 1; ++i) {
+              if ((!i && !j) || at % width + i < 0 || at % width + i >= width)
+                continue;
+              const int k = at + j * width + i;
+              if (k < 0 || k >= int (nodes.size ()))
+                continue;
+              const auto d = length (point (k) - point (at));
+              auto next = cost + price (a, read (k), d);
+              if (next >= nodes[k].cost)
+                continue;
+              if (i && j &&
+                  (read (at + i).effort == scale_factor_t {} ||
+                   read (at + j * width).effort == scale_factor_t {}))
+                continue;
+              nodes[k].cost = next;
+              nodes[k].previous = at;
+              queue.push ({ next + length (point (k) - end), next, k });
+            }
+        }
+        if (nodes[last].previous < 0)
+          return {};
+        std::vector<int> route;
+        for (int k = last; k >= 0; k = nodes[k].previous)
+          route.push_back (k);
+        std::ranges::reverse (route);
+        Line path { start };
+        for (int i = 0; i < int (route.size ()) - 1;) {
+          // A shallow bend can be cut. A hard corner around a
+          // fountain or a change of ground must survive.
+          int k = std::min (int (route.size ()) - 1, i + 25);
+          for (; k > i; --k) {
+            const auto leg = segment (route[i], route[k]);
+            const auto paid = nodes[route[k]].cost - nodes[route[i]].cost;
+            if (leg < blocked && (leg <= 1.035f * paid || k == i + 1))
+              break;
+          }
+          if (k == i)
+            return {};
+          path.push_back (point (route[k]));
+          i = k;
+        }
+        path.back () = end;
+        return path;
+      }
+    };
+
+    std::optional<Errand> carry (const MarketDay& day,
+                                 const terrain::RouteGraph& graph,
+                                 const ConvivialPlacesPlan& built,
+                                 const PlacesPlan& places,
+                                 const PlaceGround& land,
+                                 std::size_t hall,
+                                 const Freight& item,
+                                 std::size_t slot) {
+      const auto& d = day.traffic.deliveries[item.delivery];
+      if (d.origin >= day.doors.size () || !day.doors[d.origin])
+        return {};
+      const auto& h = day.halls[hall];
+      const auto period = land.period;
+      const auto origin = *day.doors[d.origin];
+      const auto q = h.frame.ground ();
+      const auto& b = h.bay;
+      const auto edge = shelf (h, slot);
+      const auto work = plan (edge);
+      const auto across = b.side () > 0 ? q.across : -q.across;
+      const auto end = work - along (across, .809f * m);
+      if (length (terrain::torus_offset (plan (origin), end, period)) >
+          limit + 260.f * m)
+        return {};
+      Errand e { .hall = hall,
+                 .delivery = item.delivery,
+                 .goods = d.goods,
+                 .slot = slot,
+                 .shelf = edge,
+                 .facing =
+                   b.side () > 0 ? h.frame.across () : -h.frame.across () };
+      auto& path = e.walk.points;
+      Line old;
+
+      if (d.goods == Goods::herring) {
+        const auto port =
+          std::ranges::find (day.ports, d.origin, &Harbor::place);
+        if (port == day.ports.end () || port->walk.points.size () < 2)
+          return {};
+        const auto& j = port->jetty;
+        const auto& shore = port->walk.points;
+        // These boots are on planks. The local terrain survey starts
+        // inland, beyond the fitted last step and the shoreline.
+        push (path, plan (origin), period);
+        push (path, plan (j.root), period);
+        e.deck_length = length (path.back () - path.front ());
+        e.deck_height = y_of (j.root);
+        // Keep the walk up from the boat, opening the last stretch
+        // to the pull of the trading place rather than the road end.
+        auto remaining = port->walk.distance;
+        for (auto k = shore.size () - 1; k > 0; --k) {
+          const auto a = shore[k];
+          const auto z = shore[k - 1];
+          const auto len = length (z - a);
+          if (len <= meters_t {})
+            continue;
+          if (old.empty ()) {
+            const auto follow = std::min (
+              len,
+              std::max (remaining - 36.f * m,
+                        k == shore.size () - 1 ? 5.f * m : meters_t {}));
+            push (path, a + along (direction_of (z - a), follow), period);
+            if (follow < len || k == 1)
+              old.push_back (path.back ());
+          }
+          if (!old.empty ())
+            push (old, z, period);
+          remaining -= len;
+        }
+      } else {
+        const auto p = std::ranges::find_if (built.props, [&] (const auto& g) {
+          return g.kind == Kind::Garden && g.at == origin;
+        });
+        if (p == built.props.end ())
+          return {};
+        const auto gate = SiteFrame { p->at, p->forward }.ground ();
+        const auto size = p->scale.numerical_value_in (one);
+        // Come out from between the beds, then turn past the post.
+        push (path, gate.world ({}, 2.22f * m * size), period);
+        push (path, gate.world ({}, (3.74f * size + 1.23f) * m), period);
+        old.push_back (path.back ());
+      }
+      if (old.empty ())
+        return {};
+      e.fork = path.size () - 1;
+      // Follow the allocated foot legs. Never cut across an intervening
+      // ride, or let the last few metres grow into a second road search.
+      for (std::size_t k = 0; k < item.first; ++k) {
+        const auto& l = d.legs[k];
+        if (l.by != Carrier::foot)
+          return {};
+        const auto& way = graph.ways[l.way];
+        for (std::size_t j = 0; j < way.points.size (); ++j) {
+          const auto p =
+            way.points[way.from == l.from ? j : way.points.size () - 1 - j];
+          push (old, p, period);
+          if (length (old.back () - old.front ()) > limit)
+            return {};
+        }
+      }
+      push (old, graph.nodes[h.stop.node].at, period);
+      push (old, end, period);
+      Court court { land, old, {} };
+      court.protect (built, places, day);
+      Net net { court, {}, 0, {}, {} };
+      auto link = net.trace (old.front (), old.back ());
+      if (link.empty ())
+        return {};
+      for (auto p : link)
+        push (path, p, period);
+      push (path, work - along (across, .556f * m), period);
+      e.stations.push_back ({});
+      for (std::size_t k = 1; k < path.size (); ++k) {
+        e.walk.distance += length (path[k] - path[k - 1]);
+        e.stations.push_back (e.walk.distance);
+      }
+      const auto& r = day.traffic.runs[h.stop.run];
+      std::optional<seconds_t> appointment;
+      for (const auto& t : day.traffic.transfers)
+        if (t.to == Carrier::van && t.node == h.stop.node &&
+            t.delivery == item.delivery)
+          appointment = t.start;
+      if (!appointment)
+        return {};
+      const auto when = *appointment;
+      const auto duration = e.walk.distance / (1.17f * m / u::s);
+      e.leave = std::max (3.f * u::s, when - duration);
+      e.arrive =
+        std::max (when, e.leave + e.walk.distance / (1.33f * m / u::s));
+      e.depart = r.depart;
+      if (e.arrive + 22.f * u::s > e.depart)
+        return {};
+      return e;
+    }
+  }
+
+  std::vector<Errand> errands (const MarketDay& day,
+                               const terrain::RouteGraph& graph,
+                               const ConvivialPlacesPlan& built,
+                               const PlacesPlan& places,
+                               const PlaceGround& land) {
+    std::vector<Errand> out;
+    if (!land.ground || !land.water)
+      return out;
+    for (std::size_t i = 0; i < day.halls.size (); ++i) {
+      const auto& stop = day.halls[i].stop;
+      const auto& run = day.traffic.runs[stop.run];
+      if (run.from != stop.node)
+        continue;
+      for (const auto& item : run.cargo) {
+        const auto& d = day.traffic.deliveries[item.delivery];
+        const std::size_t slot = d.goods == Goods::greens ? 0 : 1;
+        if (std::ranges::any_of (out, [&] (const auto& e) {
+              return (e.hall == i && e.slot == slot) ||
+                     day.traffic.deliveries[e.delivery].origin == d.origin;
+            }))
+          continue;
+        if (auto e =
+              lanes::carry (day, graph, built, places, land, i, item, slot))
+          out.push_back (std::move (*e));
+      }
+    }
+    return out;
+  }
+}

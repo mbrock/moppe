@@ -1,8 +1,16 @@
 #include <moppe/game/market_render.hh>
 
+#include <moppe/game/market_company.hh>
+#include <moppe/game/walker_render.hh>
+#include <moppe/game/world_ground.hh>
+#include <moppe/mov/ground_contact.hh>
 #include <moppe/render/tube.hh>
+#include <moppe/shared/customization.hh>
+#include <moppe/shared/figure.hh>
+#include <moppe/shared/garments.hh>
 #include <moppe/shared/mesh_primitives.hh>
 #include <moppe/spatial/geometry.hh>
+#include <moppe/terrain/torus.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -432,17 +440,100 @@ namespace moppe::game::market {
     sign (dl, h, day, font, list);
     returns (dl, h);
     awning (dl, b, h.stop.mixed () ? rust : h.stop.fish ? blue : bottle);
-    // Two places on the table, beside the scales.
-    for (int i = 0; i < 2; ++i) {
+    // Leave space for the suppliers who are coming to this table.
+    for (std::size_t i = 0; i < 2; ++i) {
+      if (std::ranges::any_of (day.errands, [&] (const Errand& e) {
+            return &day.halls[e.hall] == &h && e.slot == i;
+          }))
+        continue;
       dl.push ();
-      dl.translate (displacement (b.bench.x - b.side () * .09f * m,
+      dl.translate (displacement (b.bench.x - b.side () * .177f * m,
                                   b.bench.top,
-                                  b.bench_z - i * .69f * m));
-      dl.rotate (-b.side () * 1.5707963f * u::rad, world_up);
+                                  b.bench_z - int (i) * .692f * m));
+      dl.rotate (b.side () * 1.5707963f * u::rad, world_up);
       crate (dl,
              (h.stop.greens && (!i || !h.stop.fish)) ? Goods::greens
                                                      : Goods::herring,
              true);
+      dl.pop ();
+    }
+  }
+
+  void draw_visits (render::Renderer& renderer,
+                    render::DrawList& dl,
+                    const MarketDay& day,
+                    const WorldGround& site,
+                    play_time_t clock,
+                    position_t eye,
+                    BlobShadow* shadow,
+                    bool casting) {
+    using namespace grocer;
+    const auto period = site.period ();
+    const auto time = phase (clock);
+    const auto ground = [&] (plan_position_t p) {
+      return mov::mesh_contact (site.surface (), p).height;
+    };
+    constexpr auto reach = 120.f * m;
+    for (const auto& e : day.errands) {
+      const auto range =
+        length (terrain::torus_offset (plan (eye), plan (e.shelf), period));
+      if (range > reach + e.walk.distance + 2.f * m)
+        continue;
+      auto scene = visit (day, e, time, period, ground);
+      auto& w = scene.walker;
+      w.position = terrain::nearest_image (w.position, eye, period);
+      const auto distance = length (plan (w.position) - plan (eye));
+      if (distance < reach) {
+        const bool fish = e.goods == Goods::herring;
+        const auto coat = fish ? Outfit::ochre_jacket : Outfit::green_jacket;
+        auto style = AvatarCustomization::from_outfit (coat);
+        style.gardener = !fish;
+        style.physique = fish ? Physique::Broad : Physique::Lean;
+        style.hairstyle = fish ? HairStyle::Cap : HairStyle::Tied;
+        style.neckerchief = fish ? Neckerchief::Spruce : Neckerchief::Ember;
+        style.facial_hair = fish ? FacialHair::Beard : FacialHair::Shaven;
+        const figure::ScopedAvatar guard (&style);
+        const auto slot = 0x84000000u + static_cast<std::uint32_t> (e.delivery);
+        const bool covered = day.halls[e.hall].covered (w.position, period);
+        const figure::ScopedGarments garments (
+          slot, time, w.position, false, covered, false);
+        const Footing footing { .surface =
+                                  scene.on_deck ? nullptr : &site.surface (),
+                                .obstacles =
+                                  scene.on_deck ? nullptr : &site.trunks,
+                                .origin = w.position };
+        const auto local = local_walker (w, w.position);
+        auto k = pose_avatar (local, time, false, footing);
+        k.wearing_pack = false;
+        if (casting) {
+          figure::cast_shadow (renderer, k, w.position, time);
+        } else {
+          const figure::ScopedStream wear (renderer, slot, time);
+          render_walker (dl, w, time, {}, coat, footing, shadow, {}, &k);
+        }
+      }
+      if (!scene.box)
+        continue;
+      const auto& f = *scene.box;
+      const auto at = terrain::nearest_image (f.at, eye, period);
+      if (length (plan (at) - plan (eye)) > reach)
+        continue;
+      dl.push ();
+      dl.translate (at);
+      dl.mult (Mat4::basis (direction_value (f.across ()),
+                            direction_value (world_up),
+                            direction_value (f.forward)));
+      if (casting)
+        block (dl,
+               {},
+               crate_height / 2,
+               {},
+               crate_width,
+               crate_height,
+               crate_depth,
+               fir);
+      else
+        crate (dl, e.goods, true);
       dl.pop ();
     }
   }

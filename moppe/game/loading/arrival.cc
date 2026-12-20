@@ -271,17 +271,21 @@ namespace moppe {
         mov::attach_earthworks (surface (), &m_places.earthworks);
       }
       fit_markets (m_places, world_ground ());
-      if (const auto& day = m_places.layout.market)
+      if (const auto& day = m_places.layout.market) {
+        const auto& roads = m_generated_world->road_surface ();
         for (const auto& port : day->ports) {
           const auto& trail = port.walk;
-          for (const auto& strip :
-               port.treads (m_generated_world->road_surface ()))
+          for (const auto& strip : port.treads (roads))
             m_generated_world->add_footpath (strip);
           const auto sign = port.name + "  ·  Hamn";
           m_signs.add_path (
             trail.post, m_sign_names.size (), sign, trail.points);
           m_sign_names.push_back (sign);
         }
+        for (const auto& e : day->errands)
+          for (const auto& strip : e.walk.treads (roads, e.fork))
+            m_generated_world->add_footpath (strip);
+      }
       mov::attach_floors (
         surface (),
         [this] (
