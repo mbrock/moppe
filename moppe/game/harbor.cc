@@ -217,6 +217,124 @@ namespace moppe::game {
     return std::nullopt;
   }
 
+  std::vector<std::vector<plan_position_t>>
+  Harbor::treads (const terrain::RoadSurface& roads) const {
+    // At the fork a painted path must not win the nearest-segment
+    // test over the cut of an old path. Leave twice the batter clear
+    // so even the bisector lies beyond the foot of the old slope.
+    using Roads = terrain::RoadSurface;
+    const auto free = [&] (plan_position_t p) {
+      const auto lane = roads.nearest (p);
+      if (!lane.found || !lane.benched)
+        return true;
+      const auto toe = lane.half_width + lane.shoulder + 1.6f * Roads::blend;
+      return abs (lane.across) >= 2 * toe + .25f * u::m;
+    };
+    std::vector<std::vector<plan_position_t>> strips;
+    std::vector<plan_position_t> line;
+    const auto finish = [&] {
+      if (line.size () > 1)
+        strips.push_back (std::move (line));
+      line.clear ();
+    };
+    const auto& path = walk.points;
+    for (std::size_t i = fork + 1; i < path.size (); ++i) {
+      const auto a = path[i - 1];
+      const auto step = path[i] - a;
+      const int n = int (std::ceil (meters_value (length (step)) / .45f));
+      if (n == 0)
+        continue;
+      auto last = a;
+      for (int j = 0; j <= n; ++j) {
+        const auto p = a + step * j / n;
+        if (!free (p)) {
+          if (!line.empty () && line.back () != last)
+            line.push_back (last);
+          finish ();
+        } else if (line.empty () || j == n) {
+          line.push_back (p);
+        }
+        last = p;
+      }
+    }
+    finish ();
+    return strips;
+  }
+
+  void follow_existing_path (Harbor& port,
+                             const terrain::RouteGraph& graph,
+                             const PlaceGround& land,
+                             const PlacesPlan& places) {
+    using namespace harbor;
+    auto& path = port.walk;
+    if (path.points.size () != 3 || port.place >= graph.places.size ())
+      return;
+    const Bank bank { land, places };
+    const auto node = graph.places[port.place].node;
+    const auto home = path.points.front ();
+    const auto elbow = path.points[1];
+    const auto pier = path.points.back ();
+    const auto end = bank.walk (elbow, pier);
+    const auto limit = port.carry * 1.12f;
+    const auto reach = length (elbow - home);
+    if (reach < 20.f * m)
+      return;
+    const auto dir = direction_of (elbow - home);
+    auto best = port.carry;
+    for (const auto& way : graph.ways) {
+      if (way.tier < terrain::WayTier::Trail || way.abandoned > age_t {} ||
+          (way.from != node && way.to != node) || way.points.size () < 2)
+        continue;
+      const auto point = [&] (std::size_t k) {
+        const auto i = way.from == node ? k : way.points.size () - k - 1;
+        return terrain::nearest_image (way.points[i], home, land.period);
+      };
+      if (length (point (0) - home) > 2.f * m)
+        continue;
+      std::vector<plan_position_t> line { home };
+      meters_t shared {};
+      seconds_t time {};
+      for (std::size_t k = 1; k < way.points.size (); ++k) {
+        const auto here = point (k);
+        const auto step = here - line.back ();
+        const auto run = length (step);
+        if (run < .1f * m)
+          continue;
+        const auto ahead = meters_t (dot (here - home, dir));
+        if (ahead < meters_t {} || ahead > reach ||
+            length (here - home - along (dir, ahead)) > 12.f * m)
+          break;
+        time += bank.walk (line.back (), here);
+        if (time >= limit)
+          break;
+        shared += run;
+        line.push_back (here);
+        const auto remaining = length (elbow - here);
+        if (remaining < 4.f * m || shared < 12.f * m ||
+            dot (plan_value (direction_of (step)),
+                 plan_value (direction_of (elbow - here))) < .42f)
+          continue;
+        const auto cost = time + bank.walk (here, elbow) + end;
+        // Count only half the brush-cutting and future upkeep on a
+        // shared approach. The actual elapsed time retains every step.
+        const auto value = cost - .5f * shared / boots;
+        if (cost > limit || value >= best)
+          continue;
+        best = value;
+        path.points = line;
+        port.fork = line.size () - 1;
+        path.points.push_back (elbow);
+        path.points.push_back (pier);
+        path.distance = shared + remaining + length (pier - elbow);
+        port.carry = cost;
+      }
+    }
+    if (port.fork) {
+      path.place_post (land, direction_of (path.points[1] - home));
+      path.post = bank.wrap (path.post);
+    }
+  }
+
   std::optional<Harbor> survey_harbor (const terrain::RoutePlace& hub,
                                        const PlaceGround& land,
                                        const PlacesPlan& places) {

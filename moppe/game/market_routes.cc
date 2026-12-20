@@ -151,6 +151,96 @@ namespace moppe::game::market {
       std::reverse (day.transfers.begin () + first, day.transfers.end ());
       std::ranges::reverse (trip.legs);
     }
+
+    // Visit each order's first ride, then each second ride, and so
+    // on. An upstream delay thus reaches a transfer before it books
+    // the next van. Two routes must agree right up to unloading.
+    void share_vans (Day& day) {
+      std::vector<std::vector<Freight>> rides;
+      for (Index i = 0; i < day.deliveries.size (); ++i) {
+        const auto& legs = day.deliveries[i].legs;
+        Index count = 0;
+        for (Index j = 0; j < legs.size ();) {
+          if (legs[j].by != Carrier::van) {
+            ++j;
+            continue;
+          }
+          const auto start = j;
+          while (j < legs.size () && legs[j].by == Carrier::van)
+            ++j;
+          if (count == rides.size ())
+            rides.emplace_back ();
+          rides[count++].push_back ({ i, start, j });
+        }
+      }
+      const auto departure = [&] (const Freight& f) {
+        return day.deliveries[f.delivery].legs[f.first].start;
+      };
+      const auto matches = [&] (const Freight& a, const Freight& b) {
+        if (a.end - a.first != b.end - b.first)
+          return false;
+        for (Index k = 0; k < a.end - a.first; ++k) {
+          const auto& x = day.deliveries[a.delivery].legs[a.first + k];
+          const auto& y = day.deliveries[b.delivery].legs[b.first + k];
+          if (x.way != y.way || x.from != y.from || x.to != y.to)
+            return false;
+        }
+        return true;
+      };
+      for (auto& queue : rides) {
+        std::ranges::sort (queue, {}, [&] (const Freight& f) {
+          return std::pair { departure (f), f.delivery };
+        });
+        const auto begin = day.runs.size ();
+        for (const auto& order : queue) {
+          const auto time = departure (order);
+          const auto fits = [&] (const Run& run) {
+            const auto& first = run.cargo.front ();
+            if (run.cargo.size () >= 6 ||
+                time - departure (first) > 180.f * u::s ||
+                !matches (first, order))
+              return false;
+            return std::ranges::all_of (run.cargo, [&] (const Freight& f) {
+              return day.deliveries[f.delivery].time + (time - departure (f)) <=
+                     morning;
+            });
+          };
+          const auto spot =
+            std::find_if (day.runs.begin () + begin, day.runs.end (), fits);
+          if (spot != day.runs.end ())
+            spot->cargo.push_back (order);
+          else
+            day.runs.push_back ({ { order } });
+        }
+        for (Index i = begin; i < day.runs.size (); ++i) {
+          auto& r = day.runs[i];
+          r.depart = departure (r.cargo.back ());
+          for (auto& f : r.cargo) {
+            auto& d = day.deliveries[f.delivery];
+            const auto start = departure (f);
+            f.wait = r.depart - start;
+            if (f.wait == seconds_t {})
+              continue;
+            d.time += f.wait;
+            for (Index j = f.first; j < d.legs.size (); ++j) {
+              d.legs[j].start += f.wait;
+              d.legs[j].finish += f.wait;
+            }
+            for (auto& t : day.transfers)
+              if (t.delivery == f.delivery && t.finish >= start) {
+                if (t.start >= start)
+                  t.start += f.wait;
+                t.finish += f.wait;
+              }
+          }
+          const auto& first = r.cargo.front ();
+          const auto& legs = day.deliveries[first.delivery].legs;
+          r.from = legs[first.first].from;
+          r.to = legs[first.end - 1].to;
+          r.arrive = legs[first.end - 1].finish;
+        }
+      }
+    }
   }
 
   Day exchange (const terrain::RouteGraph& graph,
@@ -221,6 +311,7 @@ namespace moppe::game::market {
       send (day, r, origin, graph.places[r.place].node, best->time);
       ++origin.orders;
     }
+    share_vans (day);
     return day;
   }
 }

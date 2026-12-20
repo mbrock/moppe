@@ -1146,6 +1146,8 @@ namespace moppe::game {
         script == "harbor" || script == "harbor:road") {
       const auto& yard = s.places.layout.boatyard;
       const bool fishing = script.starts_with ("harbor");
+      if (fishing)
+        log_shore_walk (s, t, interval);
       const auto* port = fishing ? visit_harbor (s.places.layout) : nullptr;
       if (fishing ? !port : !yard)
         return input;

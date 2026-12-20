@@ -81,6 +81,13 @@ namespace moppe::game {
               << traffic.deliveries.size () << " loads, "
               << traffic.transfers.size () << " handoffs, " << traffic.unserved
               << " unfilled orders\n";
+    for (const auto& p : ports) {
+      std::cerr << "moppe: footway " << p.place << ' ' << p.fork;
+      for (auto v : p.walk.points)
+        std::cerr << ' ' << meters_value (x_of (v)) << ' '
+                  << meters_value (z_of (v));
+      std::cerr << '\n';
+    }
     for (std::size_t i = 0; i < traffic.deliveries.size (); ++i) {
       const auto& d = traffic.deliveries[i];
       std::cerr << "moppe: market " << i << ' '
@@ -91,6 +98,14 @@ namespace moppe::game {
       for (const auto& l : d.legs)
         std::cerr << ' ' << (l.by == market::Carrier::foot ? 'w' : 'v')
                   << l.way;
+      std::cerr << '\n';
+    }
+    for (const auto& r : traffic.runs) {
+      std::cerr << "moppe: run " << r.from << ' ' << r.to << ' '
+                << seconds_value (r.depart) << ' ' << seconds_value (r.arrive)
+                << " with";
+      for (const auto& f : r.cargo)
+        std::cerr << ' ' << f.delivery << '+' << seconds_value (f.wait);
       std::cerr << '\n';
     }
     for (const auto& t : traffic.transfers)
@@ -130,6 +145,7 @@ namespace moppe::game {
       if (!port)
         continue;
       port->place = i;
+      follow_existing_path (*port, graph, ground, places);
       port->name =
         i < names.size () && !names[i].empty () ? names[i] : "Hamnen";
       const auto clear = [&] (plan_position_t p, meters_t radius) {

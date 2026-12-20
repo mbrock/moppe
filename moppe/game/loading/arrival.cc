@@ -228,7 +228,9 @@ namespace moppe {
       if (const auto& day = m_places.layout.market)
         for (const auto& port : day->ports) {
           const auto& trail = port.walk;
-          m_generated_world->add_footpath (trail.points);
+          for (const auto& strip :
+               port.treads (m_generated_world->road_surface ()))
+            m_generated_world->add_footpath (strip);
           const auto sign = port.name + "  ·  Hamn";
           m_signs.add_path (
             trail.post, m_sign_names.size (), sign, trail.points);

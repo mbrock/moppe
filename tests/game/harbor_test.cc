@@ -93,3 +93,62 @@ MOPPE_TEST (harbor_last_step_moves_without_moving_the_boat) {
     },
     sea.period));
 }
+
+MOPPE_TEST (harbor_shares_a_trail_across_a_seam_and_leaves_it_at_a_fork) {
+  const auto sea = test_harbor::coast ();
+  terrain::RouteGraph roads;
+  roads.period = sea.period;
+  roads.places.push_back (test_harbor::hub ());
+  const auto here = roads.places[0].at;
+  roads.ways.push_back ({ .from = 4,
+                          .to = 0,
+                          .tier = terrain::WayTier::Trail,
+                          .points = { plan_position (50, 802),
+                                      plan_position (33, 755),
+                                      plan_position (12, 753),
+                                      here } });
+  auto h = survey_harbor (roads.places[0], sea, {});
+  MOPPE_CHECK (h.has_value ());
+  const auto prior = *h;
+  follow_existing_path (*h, roads, sea, {});
+  MOPPE_CHECK (h->fork == 2);
+  MOPPE_CHECK (h->walk.points[2] == plan_position (1633, 755));
+  MOPPE_CHECK (h->walk.points.back () == prior.walk.points.back ());
+  MOPPE_CHECK (h->walk.distance > prior.walk.distance);
+  MOPPE_CHECK (h->carry >= prior.carry && h->carry <= prior.carry * 1.12f);
+  h = prior;
+  roads.ways[0].abandoned = 2.f * age[astronomy::Julian_year];
+  follow_existing_path (*h, roads, sea, {});
+  MOPPE_CHECK (!h->fork && h->walk.points == prior.walk.points);
+}
+
+MOPPE_TEST (harbor_path_leaves_the_existing_trail_cut_alone) {
+  using namespace terrain;
+  Road r { .kind = Road::Kind::Footpath,
+           .points = { plan_position (100, 100), plan_position (100, 200) },
+           .tier = WayTier::Trail };
+  const auto cut = surface_elevation_point (52.17f * u::m);
+  const auto field = cut + .465f * u::m;
+  r.heights.assign (r.points.size (), cut);
+  r.outslope.resize (r.points.size ());
+  RoadNetwork net;
+  net.roads = { r };
+  const auto period = plan_extent (400.f * u::m, 400.f * u::m);
+  RoadSurface road (net, period);
+  Harbor port;
+  port.walk.points = { plan_position (100, 100),
+                       plan_position (100, 150),
+                       plan_position (130, 165),
+                       plan_position (144, 164) };
+  port.fork = 1;
+  const auto strips = port.treads (road);
+  MOPPE_CHECK (strips.size () == 1 && strips[0].size () == 3);
+  MOPPE_CHECK (strips[0].back () == port.walk.points.back ());
+  auto built = road;
+  built.add_footpath (strips[0]);
+  for (int i = 0; i <= 160; ++i) {
+    const auto x = (100.f + .10f * i) * u::m;
+    const auto q = plan_position (x, 150.f * u::m + .05f * i * u::m);
+    MOPPE_CHECK (built.ground (q, field) == road.ground (q, field));
+  }
+}

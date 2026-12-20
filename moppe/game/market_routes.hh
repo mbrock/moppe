@@ -45,9 +45,25 @@ namespace moppe::game::market {
     bool operator== (const Transfer&) const = default;
   };
 
+  // [first, end) indexes the contiguous van legs of a delivery.
+  // Leave the earlier load at the stop until its companion arrives.
+  struct Freight {
+    std::size_t delivery {}, first {}, end {};
+    seconds_t wait {};
+    bool operator== (const Freight&) const = default;
+  };
+
+  struct Run {
+    std::vector<Freight> cargo;
+    std::uint32_t from {}, to {};
+    seconds_t depart {}, arrive {};
+    bool operator== (const Run&) const = default;
+  };
+
   struct Day {
     std::vector<Delivery> deliveries;
     std::vector<Transfer> transfers;
+    std::vector<Run> runs;
     std::size_t unserved {};
     bool operator== (const Day&) const = default;
   };

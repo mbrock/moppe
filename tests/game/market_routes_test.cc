@@ -172,3 +172,41 @@ MOPPE_TEST (market_reads_built_gardens_and_kept_houses) {
   day.dispatch (places, wayside, coast.graph);
   MOPPE_CHECK (day.traffic.deliveries.empty () && !day.traffic.unserved);
 }
+
+MOPPE_TEST (market_two_suppliers_can_share_one_van_and_wait_for_each_other) {
+  using namespace test_market;
+  Island coast;
+  auto wharf = coast.place (Kind::Harbor, 1000, 800, 132);
+  auto garden = coast.place (Kind::Garden, 1000, 740);
+  auto town = coast.place (Kind::Village, 5000, 800);
+  auto fire = coast.place (Kind::Campsite, 5000, 900);
+  coast.join (wharf, town);
+  coast.join (wharf, garden, Tier::Trail);
+  coast.join (town, fire, Tier::Trail);
+  auto day = coast.run ();
+  MOPPE_CHECK (day.runs.size () == 1);
+  const auto& van = day.runs.front ();
+  MOPPE_CHECK (van.from == wharf && van.to == town);
+  MOPPE_CHECK (van.cargo.size () == 4);
+  MOPPE_CHECK (van.depart == 282.f * u::s);
+  for (const auto& f : van.cargo) {
+    const auto& d = day.deliveries[f.delivery];
+    const auto& l = d.legs[f.first];
+    MOPPE_CHECK (l.start == van.depart);
+    MOPPE_CHECK (abs (l.finish - van.arrive) < .001f * u::s);
+    MOPPE_CHECK (d.goods == Goods::greens ? f.wait > 80.f * u::s
+                                          : f.wait == seconds_t {});
+    for (const auto& t : day.transfers)
+      if (t.delivery == f.delivery) {
+        if (t.to == Carrier::van)
+          MOPPE_CHECK (t.finish == van.depart);
+        else
+          MOPPE_CHECK (abs (t.start - van.arrive) < .001f * u::s);
+      }
+    if (d.destination == fire)
+      MOPPE_CHECK (abs (d.legs.back ().start - van.arrive - 90.f * u::s) <
+                   .001f * u::s);
+  }
+  coast.present[0].approach = 250.f * u::s;
+  MOPPE_CHECK (coast.run ().runs.size () == 2);
+}
