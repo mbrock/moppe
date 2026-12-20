@@ -26,6 +26,7 @@ namespace moppe::game::market {
     std::vector<SiteTrail> detours;
     std::vector<meters_t> stations;
     seconds_t ready {}, leave_fire {}, at_table {}, leave_table {}, home {};
+    seconds_t second_ready {};
     bool remembered = false;
     std::optional<Cupboard> cupboard;
   };

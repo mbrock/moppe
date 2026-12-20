@@ -3,6 +3,7 @@
 #include <moppe/game/game_session.hh>
 #include <moppe/game/game_session_internal.hh>
 #include <moppe/game/irrigation_play.hh>
+#include <moppe/game/keeper.hh>
 #include <moppe/game/lunar_realm.hh>
 #include <moppe/game/market_ride.hh>
 #include <moppe/game/snow.hh>
@@ -798,6 +799,9 @@ namespace moppe::game {
       const GameSessionAdvanceResult result = advance_game_session (
         world, surface, session, rest, dt, trunks, ground, water, strangers);
       irrigation_play::after (session, *around, rest, dt);
+      auto& host = session.logic ().m_hospitality;
+      if (host.carrying)
+        market::fresh_round (host, bus_time (session.logic ()));
       tend_animals (session, *around, dt);
       return result;
     }

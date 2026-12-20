@@ -130,8 +130,10 @@ namespace moppe::game::market {
       bag.delivery = p.delivery;
       bag.errand = p.errand;
       bag.ready = p.ready;
-      if (other)
+      if (other) {
         bag.second = other->delivery;
+        bag.second_ready = other->ready;
+      }
       const auto slot =
         day.traffic.deliveries[p.delivery].goods == Goods::herring;
       const auto up = unit_direction (Vec3 (0, 1, 0));

@@ -50,8 +50,11 @@ namespace moppe::game::market {
       consider (
         job.unload.hall, Kind::van, day.traffic.runs[job.run].arrive, 10.f * s);
     }
-    for (const auto& p : day.suppers)
+    for (const auto& p : day.suppers) {
       consider (p.hall, Kind::supper, p.ready, (p.errand ? 7.f : -1.f) * s);
+      if (p.second && p.second_ready > p.ready + 12.f * s)
+        consider (p.hall, Kind::both, p.second_ready, 7.f * s);
+    }
     return next;
   }
 }

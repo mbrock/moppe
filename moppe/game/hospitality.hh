@@ -15,7 +15,7 @@ namespace moppe::game::market {
 
   struct Welcome {
     std::size_t delivery {};
-    play_time_t given {};
+    play_time_t given {}, collected {};
     // The moment and place at which someone turned back on the trail.
     // Leaving the parcel at the shelter doesn't turn anyone back.
     std::optional<SiteFrame> meeting;

@@ -19,6 +19,9 @@ namespace moppe::game::market {
     SiteFrame stool, tray;
     // The visible portion after it has left the travelling box.
     std::optional<SiteFrame> parcel;
+    // A later order can travel separately with the keeper.
+    std::optional<SiteFrame> extra;
+    bool packed = false;
     bool at_counter = false;
     bool can_meet = false;
     bool laid = false;
@@ -38,6 +41,9 @@ namespace moppe::game::market {
                                 play_time_t,
                                 position_t here,
                                 plan_extent_t period);
+
+  bool both_orders (const Provisions&, const Welcome&);
+  void fresh_round (Hospitality&, play_time_t);
 
   struct CookingFire {
     position_t at {};

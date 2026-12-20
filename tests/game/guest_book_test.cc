@@ -258,3 +258,88 @@ MOPPE_TEST (market_time_on_a_bench_follows_the_next_actual_visitor) {
   h.bay.guest.reset ();
   MOPPE_CHECK (use ()->verb == Verb::get_up);
 }
+
+MOPPE_TEST (market_supper_only_uses_what_reached_the_hearth) {
+  using namespace test_verge;
+  auto p = path ();
+  p.second = 1;
+  p.second_ready = 65.f * s;
+  Hospitality h;
+  const auto serve = [&] (play_time_t clock) {
+    return keeper (
+      p, h, clock, period, [] (plan_position_t) { return meters_t {}; });
+  };
+  MOPPE_CHECK (!serve (play_time (38)).packed);
+  MOPPE_CHECK (serve (play_time (68)).packed);
+  MOPPE_CHECK (serve (play_time (250.5)).meal.mixed);
+
+  // Turning back early leaves the second delivery in town.
+  h.carrying = Portion { 0, play_time (38) };
+  h.give (play_time (70), meeting ());
+  const auto first = serve (play_time (188));
+  MOPPE_CHECK (first.laid && !first.meal.mixed && !first.extra);
+  h.carrying = Portion { 0, play_time (66) };
+  h.give (play_time (70), meeting ());
+  const auto both = serve (play_time (188));
+  MOPPE_CHECK (both.laid && both.meal.mixed && both.packed);
+
+  // Going all the way, the visitor and the keeper each bring a part.
+  h = {};
+  h.carrying = Portion { 0, play_time (38) };
+  MOPPE_CHECK (serve (play_time (78)).extra.has_value ());
+  MOPPE_CHECK (!serve (play_time (262.5)).meal.lifted ());
+  h.give (play_time (107), {});
+  const auto away = serve (play_time (139));
+  MOPPE_CHECK (away.parcel && away.extra && away.walker.lift);
+  MOPPE_CHECK (length (plan (away.parcel->at) - plan (away.extra->at)) >
+               117.f * m);
+  const auto together = serve (play_time (255));
+  MOPPE_CHECK (together.laid && together.meal.mixed && !together.extra &&
+               !together.parcel);
+
+  // Arrive late. Nobody got to eat from an empty bowl.
+  h = {};
+  h.carrying = Portion { 0, play_time (68) };
+  MOPPE_CHECK (!serve (play_time (262.5)).meal.lifted ());
+  h.give (play_time (553), {});
+  MOPPE_CHECK (!serve (play_time (555)).laid);
+  MOPPE_CHECK (serve (play_time (560)).laid);
+  MarketDay day;
+  day.suppers.push_back (p);
+  const auto fire = cooking_fire (
+    &day, h, play_time (560), period, p.fire.at, [] (plan_position_t) {
+      return meters_t {};
+    });
+  MOPPE_CHECK (fire.has_value ());
+}
+
+MOPPE_TEST (market_a_complete_early_delivery_can_save_the_entire_walk) {
+  using namespace test_verge;
+  auto p = path ();
+  p.leave_fire += 180.f * s;
+  p.at_table += 180.f * s;
+  p.leave_table += 180.f * s;
+  p.home += 180.f * s;
+  Hospitality h;
+  h.carrying = Portion { 0, play_time (21) };
+  h.give (play_time (106), {});
+  const auto where = [&] (play_time_t clock) {
+    return keeper (
+      p, h, clock, period, [] (plan_position_t) { return meters_t {}; });
+  };
+  const auto early = where (play_time (114));
+  MOPPE_CHECK (early.saved == 2 * p.walk.distance && early.laid);
+  const auto still = where (play_time (315));
+  MOPPE_CHECK (still.sitting == 1.f * proportion[one]);
+  MOPPE_CHECK (plan (still.walker.position) == p.walk.points.back ());
+  MOPPE_CHECK (still.walker.stride_speed == speed_t {});
+  p.second = 1;
+  p.second_ready = 234.f * s;
+  const auto waiting = where (play_time (114));
+  MOPPE_CHECK (!waiting.laid && waiting.saved == meters_t {});
+  h.carrying = Portion { 0, play_time (390) };
+  fresh_round (h, play_time (4450));
+  MOPPE_CHECK (h.carrying.has_value ());
+  fresh_round (h, play_time (4500));
+  MOPPE_CHECK (!h.carrying && !h.book.empty ());
+}

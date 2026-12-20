@@ -27,6 +27,7 @@ namespace moppe::game::market {
     auto& w = i == book.end () ? book.emplace_back () : *i;
     w.delivery = carrying->delivery;
     w.given = clock;
+    w.collected = carrying->collected;
     w.meeting = meeting;
     w.put_down = put_down;
     ++w.visits;
@@ -193,7 +194,8 @@ namespace moppe::game::market {
         if (visit.delivery == p.delivery) {
           visit.shared = clock;
           ++help.meals;
-          logic.m_body.eat ((p.second ? .5f : .32f) * proportion[one]);
+          logic.m_body.eat ((both_orders (p, visit) ? .5f : .32f) *
+                            proportion[one]);
           break;
         }
     }

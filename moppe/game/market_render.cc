@@ -208,7 +208,7 @@ namespace moppe::game::market {
   namespace grocer {
     // Waxed linen, a coloured woollen band from the supplier,
     // a crossed string and the two ends of the knot.
-    void parcel (List& dl, Goods kind, bool casting) {
+    void parcel (List& dl, Goods kind, bool casting, bool both = false) {
       const auto wool = kind == Goods::herring ? blue : bottle;
       constexpr auto mm = .001f * m;
       block (dl, {}, 66 * mm, {}, 368 * mm, 119 * mm, 253 * mm, linen);
@@ -216,8 +216,14 @@ namespace moppe::game::market {
         return;
       for (const int s : { -1, 1 }) {
         oval (dl, s * 165 * mm, 65 * mm, {}, 33 * mm, 61 * mm, 127 * mm, linen);
-        block (
-          dl, s * 126 * mm, 66 * mm, {}, 49 * mm, 126 * mm, 260 * mm, wool);
+        block (dl,
+               s * 126 * mm,
+               66 * mm,
+               {},
+               49 * mm,
+               126 * mm,
+               260 * mm,
+               both ? (s > 0 ? blue : bottle) : wool);
         block (
           dl, s * 126 * mm, 66 * mm, {}, 6 * mm, 129 * mm, 264 * mm, linen);
       }
@@ -844,7 +850,7 @@ namespace moppe::game::market {
           }
         dl.pop ();
       };
-    const auto show_portion = [&] (SiteFrame f, Goods goods) {
+    const auto show_portion = [&] (SiteFrame f, Goods goods, bool both) {
       f.at = terrain::nearest_image (f.at, eye, period);
       if (length (plan (eye) - plan (f.at)) > reach)
         return;
@@ -853,7 +859,7 @@ namespace moppe::game::market {
       dl.mult (Mat4::basis (direction_value (f.across ()),
                             direction_value (world_up),
                             direction_value (f.forward)));
-      parcel (dl, goods, casting);
+      parcel (dl, goods, casting, both);
       dl.pop ();
     };
     const auto& carried = actors.parcel;
@@ -863,14 +869,16 @@ namespace moppe::game::market {
     for (const auto& p : day.suppers) {
       const auto& d = day.traffic.deliveries[p.delivery];
       if (carried && help.carrying && help.carrying->delivery == p.delivery)
-        show_portion (*carried, d.goods);
+        show_portion (*carried,
+                      d.goods,
+                      p.second &&
+                        phase (help.carrying->collected) >= p.second_ready);
       const auto range =
         length (terrain::torus_offset (plan (eye), plan (p.fire.at), period));
       if (range > reach + p.walk.distance + 4.f * m)
         continue;
       auto host = keeper (p, help, clock, period, ground, visitor);
       host.meal.fish = d.goods == Goods::herring;
-      host.meal.mixed = bool (p.second);
       const auto& w = host.walker;
       const auto coat = p.second ? Outfit::berry_jacket : Outfit::teal_jacket;
       auto style = AvatarCustomization::from_outfit (coat);
@@ -887,9 +895,12 @@ namespace moppe::game::market {
               false,
               &host);
       if (range < reach)
-        fireside (dl, host, d.goods, bool (p.second), eye, period, casting);
+        fireside (dl, host, d.goods, host.meal.mixed, eye, period, casting);
       if (host.parcel)
-        show_portion (*host.parcel, d.goods);
+        show_portion (*host.parcel, d.goods, host.packed);
+      if (host.extra && p.second)
+        show_portion (
+          *host.extra, day.traffic.deliveries[*p.second].goods, false);
     }
     for (const auto& e : day.errands) {
       const auto range =

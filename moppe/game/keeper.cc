@@ -30,8 +30,17 @@ namespace moppe::game::market {
       };
       Turn trip { length, p.at_table, p.leave_table,
                   p.home, nullptr,    outward (now) };
-      if (!gift || !gift->meeting)
+      if (!gift)
         return trip;
+      if (!gift->meeting) {
+        // The keeper is still at home. If everything came down with
+        // this visitor there is no reason to walk to town today.
+        const auto when = phase (gift->given);
+        if (when < p.leave_fire - 3.37f * s &&
+            (!p.second || phase (gift->collected) >= p.second_ready))
+          return Turn { .home = when };
+        return trip;
+      }
       const auto met =
         gift->put_down && p.cupboard ? p.cupboard->meet : phase (gift->given);
       if (met < p.leave_fire + 2.f * s || met > p.at_table - 4.f * s)
@@ -50,6 +59,12 @@ namespace moppe::game::market {
       trip.home = trip.leave + trip.distance / (1.3f * m / s);
       trip.handoff = gift;
       return trip;
+    }
+
+    seconds_t together (const Turn& trip, const Welcome* gift) {
+      // If the walker took the long way, wait for their part too.
+      return gift && !gift->meeting ? std::max (trip.home, phase (gift->given))
+                                    : trip.home;
     }
 
     SiteFrame in_arms (const WalkerPose& w) {
@@ -90,8 +105,10 @@ namespace moppe::game::market {
                  std::optional<position_t> passer) {
       auto& w = scene.walker;
       const Track line { p.walk, p.stations, p.table.forward };
+      const bool stayed = trip.distance == meters_t {};
       const auto back =
-        walk (trip.distance, trip.home - trip.leave, now - trip.leave);
+        stayed ? Progress {}
+               : walk (trip.distance, trip.home - trip.leave, now - trip.leave);
       const auto d = p.walk.distance - trip.out.distance + back.distance;
       auto target = line.point (d);
       const auto end = p.walk.points.back ();
@@ -108,7 +125,7 @@ namespace moppe::game::market {
       const auto sit =
         std::max (ease (p.leave_fire - .94f * s, p.leave_fire - 3.37f * s, now),
                   ease (trip.home + 3.08f * s, trip.home + 5.61f * s, now));
-      scene.sitting = sit * proportion[one];
+      scene.sitting = (stayed ? 1.f : sit) * proportion[one];
       const auto road =
         line.tangent (std::clamp (d, .41f * m, p.walk.distance - .41f * m));
       // Make room for a walker coming the other way. Stay on the
@@ -163,7 +180,7 @@ namespace moppe::game::market {
         ground (target) * .5f +
         (ground (target - chord) + ground (target + chord)) * .25f;
       w.position = at_height (target, level);
-      w.heading = heading;
+      w.heading = stayed ? face : heading;
       w.stride_speed = speed;
       const auto cycles = scalar_value (trip.out.distance / (1.51f * m)) +
                           scalar_value (back.distance / (1.43f * m));
@@ -177,6 +194,18 @@ namespace moppe::game::market {
       };
       return at <= clock && round (clock) == round (at);
     }
+  }
+
+  bool both_orders (const Provisions& p, const Welcome& gift) {
+    // At the hearth, wait for the other person to finish the errand.
+    // On the trail we turn back with just what the visitor collected.
+    return p.second &&
+           (!gift.meeting || phase (gift.collected) >= p.second_ready);
+  }
+
+  void fresh_round (Hospitality& help, play_time_t clock) {
+    if (help.carrying && !wayside::this_round (help.carrying->collected, clock))
+      help.carrying.reset ();
   }
 
   const Provisions* invitation (const MarketDay* day,
@@ -248,9 +277,7 @@ namespace moppe::game::market {
         return ease (seconds_t {}, 4.37f * s, age) *
                ease (264.f * s, 91.f * s, age);
       };
-      auto burn = blaze (now - trip.home - 1.14f * s);
-      if (gift && !gift->meeting)
-        burn = std::min (burn, blaze (seconds_between (clock, gift->given)));
+      auto burn = blaze (now - together (trip, gift) - 1.14f * s);
       if (gift && gift->shared)
         burn = std::max (burn, blaze (seconds_between (clock, *gift->shared)));
       if (burn <= .01f)
@@ -332,7 +359,7 @@ namespace moppe::game::market {
         return { seconds_between (clock, *visit->shared),
                  true,
                  d.goods == Goods::herring,
-                 bool (p.second) };
+                 both_orders (p, *visit) };
       }
     return {};
   }
@@ -359,23 +386,40 @@ namespace moppe::game::market {
     if (scene.shared)
       scene.guest_age = seconds_between (clock, *gift->shared);
     // The host can eat alone. A guest has a little longer to join.
-    scene.meal.age = scene.shared
-                       ? scene.guest_age - .694f * s
-                       : now - trip.home - (scene.helped ? 71.f : 18.f) * s;
+    const auto serve = together (trip, gift);
+    scene.meal.mixed = gift ? both_orders (p, *gift) : bool (p.second);
+    if (!taken)
+      scene.meal.age = scene.shared
+                         ? scene.guest_age - .694f * s
+                         : now - serve - (scene.helped ? 71.f : 18.f) * s;
     scene.can_meet =
       !gift && now >= p.leave_fire + 2.f * s && now < p.at_table - 4.f * s;
     follow (scene, p, trip, now, period, ground, passer);
 
     // From crate to hands to the low table by the fire. A volunteer
     // can still put the parcel back until the keeper reaches for it.
-    if (taken || now < p.ready)
+    if (now < p.ready)
       return scene;
-    scene.laid = now > trip.home + 6.f * s;
-    if (gift && !trip.handoff) {
-      if (!scene.laid)
+    const auto picked = taken  ? phase (help.carrying->collected)
+                        : gift ? phase (gift->collected)
+                               : now;
+    scene.packed = p.second && picked >= p.second_ready;
+    scene.laid = !taken && now > serve + 6.f * s;
+
+    // When the two shipments arrive at different times and a hiker
+    // takes the first, the keeper can still bring the other one home.
+    // The two parcels meet on the tray, never in the hiker's hands.
+    const bool separate = taken || (gift && !trip.handoff);
+    if (separate) {
+      if (gift && !scene.laid)
         scene.parcel = scene.tray;
-      return scene;
+      if (!p.second || scene.packed || now < p.second_ready)
+        return scene;
     }
+    auto& travelling = separate ? scene.extra : scene.parcel;
+    auto rest = scene.tray;
+    if (separate && gift)
+      rest.at = moved (rest.at, up, .167f * m);
     const auto collect = trip.leave - (trip.handoff ? 2.71f : 2.42f) * s;
     const auto set = trip.home + 1.04f * s;
     if (trip.handoff && gift->put_down && now < collect - .52f * s) {
@@ -388,13 +432,13 @@ namespace moppe::game::market {
       return scene;
     }
     if (!trip.handoff && now < collect - .52f * s) {
-      scene.at_counter = true;
-      scene.parcel = p.table;
+      scene.at_counter = !separate;
+      travelling = p.table;
       return scene;
     }
     if (now > set + 1.66f * s) {
       if (!scene.laid)
-        scene.parcel = scene.tray;
+        travelling = rest;
       return scene;
     }
     auto& w = scene.walker;
@@ -415,8 +459,8 @@ namespace moppe::game::market {
     }
     auto bundle =
       between (held, from, period, (1.f - rise) * blend_weight[one]);
-    bundle = between (bundle, scene.tray, period, lower * blend_weight[one]);
-    scene.parcel = bundle;
+    bundle = between (bundle, rest, period, lower * blend_weight[one]);
+    travelling = bundle;
     const auto reach = ease (collect - .52f * s, collect, now) *
                        ease (set + 1.66f * s, set + 1.05f * s, now);
     if (reach > 0.f)

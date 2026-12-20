@@ -347,6 +347,8 @@ namespace moppe::game {
             return "the pickup";
           case Kind::supper:
             return "the supper parcel";
+          case Kind::both:
+            return "both orders";
           }
           return "the market";
         };
@@ -369,11 +371,18 @@ namespace moppe::game {
         const auto& trip = day->suppers[a.object];
         const auto& food = day->traffic.deliveries[trip.delivery];
         const std::string where (day->name (food.destination));
-        if (a.verb == Verb::take_portion)
-          return { "Take supper to " + where,
-                   (food.goods == market::Goods::herring ? "Herring from "
-                                                         : "Greens from ") +
+        if (a.verb == Verb::take_portion) {
+          const bool fish = food.goods == market::Goods::herring;
+          const bool early =
+            trip.second &&
+            market::phase (bus_time (w.session.logic ())) < trip.second_ready;
+          const auto what = early         ? (fish ? "herring" : "greens")
+                            : trip.second ? "both orders"
+                                          : "supper";
+          return { "Take " + std::string (what) + " to " + where,
+                   (fish ? "Herring from " : "Greens from ") +
                      std::string (day->name (food.origin)) };
+        }
         if (a.verb == Verb::return_portion)
           return same ("Put the parcel back");
         if (a.verb == Verb::give_portion)
@@ -384,7 +393,13 @@ namespace moppe::game {
           return same ("Leave supper by the fire");
         if (a.verb == Verb::wait_at_fire)
           return { "Wait for the keeper", "Get up with F" };
-        return { "Share supper", "There's a bowl for you" };
+        const auto* gift =
+          w.session.logic ().m_hospitality.last (trip.delivery);
+        const bool mixed = gift && market::both_orders (trip, *gift);
+        return { mixed ? "Share herring and greens"
+                 : food.goods == market::Goods::herring ? "Share the herring"
+                                                        : "Share the greens",
+                 "There's a bowl for you" };
       }
       case Verb::board_pickup:
       case Verb::await_driver:

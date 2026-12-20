@@ -119,7 +119,8 @@ namespace moppe::game {
       if (trip.errand)
         std::cerr << ", box " << errands[*trip.errand].delivery;
       if (trip.second)
-        std::cerr << ", also " << *trip.second;
+        std::cerr << ", also " << *trip.second << " at "
+                  << seconds_value (trip.second_ready) << " s";
       std::cerr << '\n';
     }
     for (const auto& e : errands) {
