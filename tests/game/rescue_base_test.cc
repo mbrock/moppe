@@ -516,6 +516,24 @@ MOPPE_TEST (garage_and_neighbours_keep_separate_grass_clearings_on_orbit) {
   }
 }
 
+MOPPE_TEST (grass_stays_out_of_a_room_while_the_walker_is_in_the_square) {
+  const auto forward = unit_direction (Vec3 (0, 0, 1));
+  const auto period = plan_extent (512.f * u::m, 512.f * u::m);
+  render::UndergrowthParams grass;
+  grass.interaction_position = position (Vec3 (1, 80, 2));
+  GrassFloors floors (grass, position (Vec3 (-19, 81.4f, 2)), period);
+  for (int x : { 1, 6, 9, 493 })
+    floors.add (position (Vec3 (x, 80, 5)),
+                forward,
+                2.f * u::m,
+                2.f * u::m,
+                {},
+                -3.f * u::m);
+  MOPPE_CHECK (x_of (grass.floors[0].centre) == 1.f * u::m);
+  MOPPE_CHECK (x_of (grass.floors[1].centre) == -19.f * u::m);
+  MOPPE_CHECK (x_of (grass.floors[2].centre) == 6.f * u::m);
+}
+
 MOPPE_TEST (garage_rally_spotlights_need_a_driver_and_the_switch) {
   struct Glows final : test::RecordingRenderer {
     int calls = 0;

@@ -34,7 +34,16 @@ namespace moppe::game {
       const plan_displacement_t to_focus = m_focus - plan (here);
       // Distant farms need no frame or exact distance.
       const meters_t bound = m_nearest.back () + hx + hz + abs (shift);
-      if (abs (x_of (to_focus)) > bound || abs (z_of (to_focus)) > bound)
+      const auto near_bounds = [&] (plan_displacement_t d) {
+        return abs (x_of (d)) <= bound && abs (z_of (d)) <= bound;
+      };
+      // The observer can be standing under one roof and watching a
+      // person in the square. Keep that floor too. A high orbit sees
+      // the same choices throughout its sweep.
+      const auto to_eye = plan (m_eye) - plan (here);
+      const bool at_floor =
+        abs (y_of (m_eye) - y_of (here)) < 3.2f * u::m && near_bounds (to_eye);
+      if (!near_bounds (to_focus) && !at_floor)
         return;
       const auto& f = direction_value (forward);
       const direction_t flat =
@@ -42,11 +51,15 @@ namespace moppe::game {
           ? unit_direction (normalized (Vec3 (f[0], 0.f, f[2])))
           : unit_direction (Vec3 (0, 0, 1));
       const auto& z = direction_value (flat);
-      const meters_t across = x_of (to_focus) * z[2] - z_of (to_focus) * z[0];
-      const meters_t ahead =
-        x_of (to_focus) * z[0] + z_of (to_focus) * z[2] - shift;
-      const meters_t d = hypot (std::max (meters_t {}, abs (across) - hx),
-                                std::max (meters_t {}, abs (ahead) - hz));
+      const auto distance = [&] (plan_displacement_t delta) {
+        const auto across = x_of (delta) * z[2] - z_of (delta) * z[0];
+        const auto ahead = x_of (delta) * z[0] + z_of (delta) * z[2] - shift;
+        return hypot (std::max (meters_t {}, abs (across) - hx),
+                      std::max (meters_t {}, abs (ahead) - hz));
+      };
+      auto d = distance (to_focus);
+      if (at_floor)
+        d = std::min (d, distance (to_eye) + .1f * u::m);
       if (d >= m_nearest.back ())
         return;
       auto& floors = m_grass.floors;
