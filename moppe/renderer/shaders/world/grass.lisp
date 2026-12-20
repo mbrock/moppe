@@ -766,6 +766,7 @@
                (blade :float :location 8 :interpolation :flat)
                (frond-uv :vec2 :location 9))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (contacts :storage-buffer :binding 12 :element :vec4)
                  (grass :uniform-block :binding 1 :members #.*grass*)
                  (tiles :storage-buffer :binding 2 :element :uint)
                  (draw :uniform-block :binding 3 :members #.*grass-class*)
@@ -870,8 +871,9 @@
              ;; another root, especially on a graded bank, let entire
              ;; shoots vanish while their vertex scale was still high.
              (patch (if ling (smoothstep 0.10 0.35 cushion) 1.0))
-             (presence (lod-presence (if fern fans (* wanted patch))
-                                     threshold)))
+             (free (contact-cover (contact-at (swizzle offset :xz))))
+             (presence (* free (lod-presence (if fern fans (* wanted patch))
+                                             threshold))))
         ;; Every vertex of this shoot has the same presence. Leave the
         ;; whole strip clipped before computing its shape, tint and motion.
         (when (> presence 0.001)
@@ -1796,6 +1798,7 @@
      :outputs ((color :vec4 :location 0)
                (motion :vec4 :location 1))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (contacts :storage-buffer :binding 12 :element :vec4)
                  (grass :uniform-block :binding 1 :members #.*grass*)
                  (terrain :uniform-block :binding 4 :members #.*terrain*)
                  (road-segments :storage-buffer :binding 5 :element :vec4)
@@ -1840,7 +1843,8 @@
                                 road-found))
            (faces (swizzle road :xy))
            (verge (swizzle road :zw))
-           (open (* (yard-cover field-xz floor-a size-a floor-b size-b
+           (room (contact-cover (contact-at (- field-xz (swizzle eye :xz)))))
+           (open (* room (yard-cover field-xz floor-a size-a floor-b size-b
                                 floor-c size-c hearth)
                     (- 1.0 (max (swizzle faces :x) (swizzle faces :y)))
                     (- 1.0 (swizzle verge :x))))
@@ -2111,6 +2115,7 @@
      :workgroup-size (64 1 1)
      :inputs ((invocation :uvec3 :built-in :global-invocation-id))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (contacts :storage-buffer :binding 12 :element :vec4)
                  (grass :uniform-block :binding 1 :members #.*grass*)
                  (instances :storage-buffer :binding 2 :element :vec4
                             :access :read-write)
@@ -2322,11 +2327,13 @@
                                    (yaw (* 6.2831853 (plant-hash fid (uint 5))))
                                    (wind (if fallen (swizzle plane :yz)
                                              (shoot-bend pxz g-norm)))
-                                   (hue (plant-hash fid (uint 6))))
-                              (when (< fold 1.0)
+                                   (hue (plant-hash fid (uint 6)))
+                                   (hit (contact-at (- pxz (swizzle eye :xz))))
+                                   (free (> (contact-cover hit) 0.5)))
+                              (when (and free (< fold 1.0))
                                 (write-shoot slice
                                   (if fallen 1.0 (* share (- 1.0 fold)))))
-                              (when (> fold 0.0)
+                              (when (and free (> fold 0.0))
                                 (write-shoot (crown-slice kind)
                                   (if (< fold 1.0) (- fold 1.0) share))))))
                         (set-var i (+ i (uint 1)))))))))))))))

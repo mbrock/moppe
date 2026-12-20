@@ -456,6 +456,7 @@ namespace moppe::nhal::world {
       device.set_buffer (3, m_flower_arguments);
       device.set_uniforms (4, terrain.terrain_block (stand, water));
       terrain.bind_roads (5);
+      terrain.bind_contacts ();
       device.set_buffer (7, m_shrub_sites);
       bind_habitat ();
       device.set_texture (2, terrain.fine_heights ());
@@ -469,6 +470,7 @@ namespace moppe::nhal::world {
         device.set_buffer (3, m_flower_arguments);
         device.set_uniforms (4, terrain.terrain_block (stand, water));
         terrain.bind_roads (5);
+        terrain.bind_contacts ();
         device.set_texture (0, terrain.heights ());
         device.set_texture (2, terrain.fine_heights ());
         device.set_texture (11, water.levels);
@@ -505,6 +507,7 @@ namespace moppe::nhal::world {
     device.set_uniforms (4,
                          terrain.terrain_block (forest.stand_info (), water));
     terrain.bind_roads (5);
+    terrain.bind_contacts ();
     device.set_buffer (7, m_shrub_sites);
     device.set_texture (0, terrain.heights ());
     device.set_texture (1, terrain.normals ());
@@ -544,6 +547,7 @@ namespace moppe::nhal::world {
     device.set_buffer (2, m_sward_patches);
     device.set_uniforms (4, terrain.terrain_block (stand, water));
     terrain.bind_roads (5);
+    terrain.bind_contacts ();
     terrain.bind_ground_textures (stand);
     m_frame.bind_world_gi (13, 14, 15);
     device.draw_indexed_indirect (
@@ -563,6 +567,7 @@ namespace moppe::nhal::world {
     device.set_uniforms (1, grass);
     device.set_buffer (2, m_tiles);
     device.set_buffer (5, m_tile_data);
+    terrain.bind_contacts ();
     terrain.bind_ground_textures (stand);
     m_frame.bind_world_gi (13, 14, 15);
     for (std::uint32_t c = 0; c < grass_opaque; ++c) {
@@ -582,6 +587,7 @@ namespace moppe::nhal::world {
     device.set_uniforms (1, grass);
     device.set_buffer (2, m_tiles);
     device.set_buffer (5, m_tile_data);
+    terrain.bind_contacts ();
     terrain.bind_ground_textures (stand);
     m_frame.bind_world_gi (13, 14, 15);
     shaders::grass_fern::Draw fern_draw {};

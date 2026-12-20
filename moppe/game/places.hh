@@ -23,6 +23,7 @@
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/forest_kinds.hh>
+#include <moppe/render/ground_contact.hh>
 #include <moppe/render/renderer.hh>
 #include <moppe/shared/building_materials.hh>
 #include <moppe/shared/game_clock.hh>
@@ -294,6 +295,9 @@ namespace moppe::game {
     const std::vector<mov::Trunk>& colliders () const noexcept {
       return m_colliders;
     }
+    std::span<const render::GroundContact> contacts () const {
+      return m_contacts;
+    }
 
   private:
     struct Piece {
@@ -358,6 +362,7 @@ namespace moppe::game {
     std::vector<MooredBoat> m_boats;
     std::vector<position_t> m_harbor_lanterns;
     std::vector<mov::Trunk> m_colliders;
+    std::vector<render::GroundContact> m_contacts;
     std::vector<position_t> m_beacons;
     plan_extent_t m_period = plan_extent (0.0f * u::m, 0.0f * u::m);
   };

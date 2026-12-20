@@ -1436,6 +1436,7 @@ namespace moppe::game {
       // trunk so the bevels and gaps survive far from the world origin.
       void build_tree_bench (render::DrawList& dl,
                              const TreeBench& bench,
+                             std::vector<render::GroundContact>& contacts,
                              std::vector<mov::Trunk>& colliders) {
         Random wood (0x4abc1u);
         const auto top = TreeBench::height;
@@ -1500,7 +1501,10 @@ namespace moppe::game {
             timber (dl, wood, .64f * proportion[one]);
             board (
               r - .031f * u::m, r + .031f * u::m, support, underside, {}, {});
-            if ((j - bench.first) % 5 == 0 || j == bench.last - 1)
+            if ((j - bench.first) % 5 == 0 || j == bench.last - 1) {
+              contacts.push_back ({ render::GroundContact::Kind::timber,
+                                    moved (bench.root, here),
+                                    .052f * u::m });
               mesh_primitives::emit_cyl_y (dl,
                                            x_of (here),
                                            z_of (here),
@@ -1510,6 +1514,7 @@ namespace moppe::game {
                                            .048f * u::m,
                                            8,
                                            { .31f, .22f, .15f });
+            }
             mesh_primitives::emit_cyl_y (dl,
                                          x_of (here),
                                          z_of (here),
@@ -1538,6 +1543,7 @@ namespace moppe::game {
                         const Jetty& jetty,
                         const PlaceGround& g,
                         std::uint32_t seed,
+                        std::vector<render::GroundContact>& contacts,
                         std::vector<mov::Trunk>& colliders,
                         std::vector<position_t>* harbor_lanterns = nullptr) {
         Random random (seed);
@@ -1562,6 +1568,11 @@ namespace moppe::game {
             const meters_t tall =
               quantity_cast<isq::height> (elevation_of (top) - bed) +
               0.15f * u::m;
+            contacts.push_back ({ render::GroundContact::Kind::timber,
+                                  moved (top, axis, -.27f * u::m),
+                                  .08f * u::m,
+                                  out,
+                                  .08f * u::m });
             timber (dl, random, 0.8f * proportion[one]);
             box (dl,
                  moved (top, axis, -(tall * 0.5f - 0.15f * u::m)),
@@ -2315,6 +2326,7 @@ namespace moppe::game {
     m_harbor_lanterns.clear ();
     m_rowboat.reset ();
     m_colliders.clear ();
+    m_contacts.clear ();
     m_beacons.clear ();
     m_period = plan.period;
     const auto bake =
@@ -2339,8 +2351,13 @@ namespace moppe::game {
     if (plan.landing) {
       const Jetty& jetty = plan.landing->jetty;
       bake (jetty.root, 2500.0f * u::m, [&] (render::DrawList& dl) {
-        build_jetty (
-          dl, jetty, ground, seed++, m_colliders, &m_harbor_lanterns);
+        build_jetty (dl,
+                     jetty,
+                     ground,
+                     seed++,
+                     m_contacts,
+                     m_colliders,
+                     &m_harbor_lanterns);
         // The post the painter is tied to.
         Random post (seed);
         timber (dl, post, 0.7f * proportion[one]);
@@ -2357,8 +2374,13 @@ namespace moppe::game {
     }
     for (const Jetty& stage : plan.stages) {
       bake (stage.root, 1800.0f * u::m, [&] (render::DrawList& dl) {
-        build_jetty (
-          dl, stage, ground, seed++, m_colliders, &m_harbor_lanterns);
+        build_jetty (dl,
+                     stage,
+                     ground,
+                     seed++,
+                     m_contacts,
+                     m_colliders,
+                     &m_harbor_lanterns);
       });
       if (stage.decay < 0.35f * proportion[one] &&
           stage.length >= 5.5f * u::m) {
@@ -2388,7 +2410,7 @@ namespace moppe::game {
     }
     if (const auto& bench = plan.tree_bench)
       bake (bench->root, 220.f * u::m, [&] (render::DrawList& dl) {
-        build_tree_bench (dl, *bench, m_colliders);
+        build_tree_bench (dl, *bench, m_contacts, m_colliders);
       });
     m_refits.clear ();
     m_summits.clear ();

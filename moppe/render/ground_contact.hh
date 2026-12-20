@@ -1,0 +1,20 @@
+#pragma once
+
+#include <moppe/gfx/math.hh>
+
+#include <cstdint>
+
+namespace moppe::render {
+  enum class ContactView { off, material, field };
+
+  // Where a solid meets the earth. The centre is the nearest periodic
+  // image to the eye. A zero half-length specifies a circular section.
+  struct GroundContact {
+    enum class Kind : std::uint8_t { bark = 1, timber, stone };
+    Kind kind = Kind::bark;
+    position_t at {};
+    meters_t radius {};
+    direction_t along = unit_direction (Vec3 (0, 0, 1));
+    meters_t half_length {};
+  };
+}

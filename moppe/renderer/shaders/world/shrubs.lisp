@@ -115,6 +115,7 @@
      :workgroup-size (64 1 1)
      :inputs ((invocation :uvec3 :built-in :global-invocation-id))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (contacts :storage-buffer :binding 12 :element :vec4)
                  (grass :uniform-block :binding 1 :members #.*grass*)
                  (instances :storage-buffer :binding 2 :element :vec4
                             :access :read-write)
@@ -173,7 +174,10 @@
                                       floor-c size-c hearth)
                           (- 1.0 (max (swizzle faces :x) (swizzle faces :y)))
                           (- 1.0 (swizzle verge :x)) (dry-shoots centre h))))
-            (when (and (> visible 0.0) (woody-root open verge fid))
+            (when (and (> visible 0.0) (woody-root open verge fid)
+                       (> (contact-cover
+                           (contact-at (- (shoot-root cell tile fid)
+                                          (swizzle eye :xz)))) 0.5))
               (let* ((pxz (shoot-root cell tile fid))
                      (py (swizzle (sward-plane pxz) :x))
                      (root (vec3 (swizzle pxz :x) py (swizzle pxz :y)))

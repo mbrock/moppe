@@ -39,6 +39,7 @@
      :workgroup-size (64 1 1)
      :inputs ((invocation :uvec3 :built-in :global-invocation-id))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (contacts :storage-buffer :binding 12 :element :vec4)
                  (grass :uniform-block :binding 1 :members #.*grass*)
                  (instances :storage-buffer :binding 2 :element :vec4
                             :access :read-write)
@@ -142,7 +143,10 @@
                                                  xz nearest))
                                (span (+ (road-point-half-width road)
                                         (road-point-shoulder road) 0.26)))
-                          (when (and (> (yard-cover xz floor-a size-a
+                          (when (and (> (contact-cover
+                                         (contact-at (- xz (swizzle eye :xz))))
+                                        0.5)
+                                     (> (yard-cover xz floor-a size-a
                                                     floor-b size-b
                                                     floor-c size-c hearth) 0.0)
                                      (or (< (swizzle nearest :w) 0.0)

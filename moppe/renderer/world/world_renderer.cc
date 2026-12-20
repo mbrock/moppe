@@ -242,6 +242,7 @@ namespace moppe::nhal::world {
       return false;
 
     m_post.update_half_dimensions ();
+    m_terrain.prepare_contacts (params);
     m_terrain.clear_chunks ();
     m_terrain.flush_fine_tiles ();
     // A cut resets the frame number. Clear any geometry retained by the

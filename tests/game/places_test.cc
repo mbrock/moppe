@@ -185,6 +185,14 @@ MOPPE_TEST (the_same_tree_yields_to_the_path_and_its_neighbours) {
   plan.tree_bench = close;
   PlacesLandscape scene;
   scene.rebuild (renderer, plan, ground);
+  MOPPE_CHECK (!scene.contacts ().empty ());
+  for (const auto& foot : scene.contacts ()) {
+    MOPPE_CHECK (foot.kind == render::GroundContact::Kind::timber);
+    const auto d = length (moppe::plan (foot.at) - moppe::plan (tree.root));
+    MOPPE_CHECK (d - foot.radius >= close->inner ());
+    MOPPE_CHECK (d + foot.radius <= close->outer ());
+    MOPPE_CHECK (foot.half_length == meters_t {});
+  }
   MOPPE_CHECK (!scene.colliders ().empty ());
   for (const auto& post : scene.colliders ()) {
     const auto d = length (moppe::plan (post.root) - moppe::plan (tree.root));
@@ -192,6 +200,9 @@ MOPPE_TEST (the_same_tree_yields_to_the_path_and_its_neighbours) {
     MOPPE_CHECK (d + post.radius <= close->outer ());
     MOPPE_CHECK (post.height + post.radius == TreeBench::height);
   }
+  plan.tree_bench.reset ();
+  scene.rebuild (renderer, plan, ground);
+  MOPPE_CHECK (scene.contacts ().empty ());
 }
 
 MOPPE_TEST (shore_trail_starts_on_a_real_way_across_the_seam) {
@@ -291,6 +302,24 @@ MOPPE_TEST (shore_plan_fits_the_deck_to_the_lake_beyond_dry_ground) {
   MOPPE_CHECK (x_of (tangent->root) < x_of (pier.root));
   MOPPE_CHECK (z_of (tangent->root) == z_of (pier.root));
   const auto side = spatial::left_of (tangent->out);
+  {
+    test::RecordingRenderer renderer;
+    PlacesPlan plan;
+    plan.stages.push_back (*tangent);
+    PlacesLandscape scene;
+    scene.rebuild (renderer, plan, ground);
+    MOPPE_CHECK (!scene.contacts ().empty ());
+    for (const auto& foot : scene.contacts ()) {
+      MOPPE_CHECK (foot.kind == render::GroundContact::Kind::timber);
+      MOPPE_CHECK (foot.half_length == .08f * u::m);
+      MOPPE_CHECK (foot.radius == foot.half_length);
+      MOPPE_CHECK (foot.along == tangent->out);
+      const auto dist = abs (dot (foot.at - tangent->root, side));
+      MOPPE_CHECK_NEAR (meters_value (meters_t (dist)),
+                        meters_value (pier.half_width) - .06f,
+                        .002f);
+    }
+  }
   const auto across = abs (dot (pine.root - tangent->root, side));
   MOPPE_CHECK_NEAR (
     meters_value (meters_t (across) - pine.radius - pier.half_width),

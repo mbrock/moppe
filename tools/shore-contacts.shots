@@ -1,0 +1,7 @@
+# Use the original bank and plan from docs/ground-contacts.md.
+world seed 126 resolution 4096 profile play km 80
+shot feet eye 11857.4 633.0 51562.95 heading 116 pitch -18 fov 43 hold 2.8 truck 0.62 sway 0
+shot gap eye 11860.6 633.5 51560.7 heading -43 pitch -36 fov 46 hold 2.4 push .36 sway 0
+shot turn eye 11836 634.7 51449.7 heading 31 pitch -36 fov 55 hold 2.5 truck .4 sway 0
+shot pile eye 11853 633.78 51450.45 heading 0 pitch -43 fov 47 hold 2.7 truck .32 sway 0
+shot lip eye 11856 632.79 51450.9 heading -56 pitch -14 fov 37 hold 3 truck .23 sway 0

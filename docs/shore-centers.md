@@ -8,6 +8,8 @@ The result is a footpath, a sign, a bench facing the cove and, where the
 bed allows, a jetty with a rowboat. On the way down, a living tree at the
 edge of a glade can give the walk another place to stop. A second plan
 tests a small change to the shape of the bank. Both run in the ordinary game.
+[Where the wood meets the ground](ground-contacts.md) follows the same
+idea down to the scale of a bench foot and a pile in the water.
 
 ## Try it
 

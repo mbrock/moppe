@@ -8,6 +8,7 @@
 #include <moppe/parallel.hh>
 #include <moppe/render/ground_detail.hh>
 #include <moppe/renderer/core/frustum.hh>
+#include <moppe/renderer/world/contact_grid.hh>
 #include <moppe/renderer/world/field_texture.hh>
 #include <moppe/renderer/world/terrain_pass.hh>
 #include <moppe/renderer/world/terrain_shadow.hh>
@@ -577,6 +578,14 @@ namespace moppe::nhal::world {
     m_cache.invalidate ();
   }
 
+  void TerrainPass::prepare_contacts (const render::FrameParams& params) {
+    m_contacts = contact_grid (m_frame.device (), params);
+  }
+
+  void TerrainPass::bind_contacts () const {
+    m_frame.device ().set_buffer (12, m_contacts);
+  }
+
   void TerrainPass::bind_roads (int first) {
     Device& device = m_frame.device ();
     if (!m_no_roads) {
@@ -912,6 +921,7 @@ namespace moppe::nhal::world {
     device.set_texture (14, water.levels ? water.levels : m_frame.black ());
     device.set_texture (15, water.shore_surf ? water.shore_surf : water.still);
     bind_roads ();
+    bind_contacts ();
   }
 
   void TerrainPass::bind_ground (const TerrainStandInfo& stand,
@@ -926,6 +936,7 @@ namespace moppe::nhal::world {
     device.set_texture (14, water.levels ? water.levels : m_frame.black ());
     device.set_texture (15, water.shore_surf ? water.shore_surf : water.still);
     bind_roads ();
+    bind_contacts ();
   }
 
   void TerrainPass::bind_ground_textures (const TerrainStandInfo& stand) {

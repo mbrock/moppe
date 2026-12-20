@@ -8,6 +8,7 @@
 #include <moppe/render/dial.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/forest_kinds.hh>
+#include <moppe/render/ground_contact.hh>
 #include <moppe/render/local_light.hh>
 #include <moppe/render/texture_pixels.hh>
 #include <moppe/render/types.hh>
@@ -147,6 +148,9 @@ namespace moppe {
       Cutaway cutaway {};
       // Distance to a subject followed by the lens, when known.
       meters_t subject_distance {};
+      // Borrowed only for begin_frame, like the lights.
+      ContactView contact_view = ContactView::off;
+      std::span<const GroundContact> contacts {};
 
       // Narrow only for shader clocks. Wave phase and differences
       // between frames still need every step after a long ride.

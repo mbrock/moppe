@@ -284,6 +284,7 @@ namespace moppe::nhal::core {
     m_scene_width = scene_width;
     m_scene_height = scene_height;
     m_params = params;
+    m_params.contacts = {}; // Only borrowed by the world at begin_frame.
     m_phase = Phase::ready;
     m_hzb.current = false;
     const Mat4 view_proj = params.proj * params.view;

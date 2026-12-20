@@ -353,6 +353,7 @@ namespace moppe::nhal::world {
     device.set_buffer (0, m_frame.frame_block ());
     device.set_uniforms (1, terrain.terrain_block (stand, water_info ()));
     device.set_uniforms (3, sea_block (m_frame.params ().elapsed));
+    terrain.bind_contacts ();
     device.set_texture (0, terrain.heights ());
     device.set_texture (2, terrain.fine_heights ());
     device.set_texture (8, m_shadow.map ());

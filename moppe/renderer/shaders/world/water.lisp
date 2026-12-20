@@ -578,6 +578,7 @@
      :outputs ((color :vec4 :location 0)
                (motion :vec2 :location 1))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (contacts :storage-buffer :binding 12 :element :vec4)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (sea :uniform-block :binding 3 :members #.*sea*)
                  (heights :texture-2d :binding 0)
@@ -860,7 +861,29 @@
          (ice-tilt (only-where (> frozen 0.005) (vec2 0.0 0.0)
                      (* (swizzle (wave-noise (* xz 0.55) (uint 59)) :yz)
                         0.005 (- 1.0 (smoothstep 0.15 0.75 footprint)))))
-         (slope (mix (+ (swizzle ripples :xy) coast-slope) ice-tilt frozen))
+         ;; Resolve the waterline in the plane of the water, not on
+         ;; screen. The field already knows the square corners of a pile.
+         ;; A little rise against the timber turns the reflected sky.
+         (foot (contact-at (swizzle world-rel :xz)))
+         (span (swizzle foot :x))
+         (ddx (derivative-x span))
+         (ddy (derivative-y span))
+         (crossing (- (* (swizzle w-dx :x) (swizzle w-dy :z))
+                      (* (swizzle w-dy :x) (swizzle w-dx :z))))
+         (rim-slope
+           (only-where (and (< span 0.075) (> (abs crossing) 1.0e-12))
+               (vec2 0.0 0.0)
+             (let* ((away (/ (vec2 (- (* ddx (swizzle w-dy :z))
+                                      (* ddy (swizzle w-dx :z)))
+                                   (- (* ddy (swizzle w-dx :x))
+                                      (* ddx (swizzle w-dy :x))))
+                              crossing))
+                    (resolved (- 1.0 (smoothstep 0.01 0.06 footprint)))
+                    (bend (exp (* -55.0 (max 0.0 span)))))
+               (* -0.31 (swizzle foot :w) resolved bend
+                  (/ away (sqrt (max 1.0 (dot away away))))))))
+         (slope (mix (+ (swizzle ripples :xy) coast-slope rim-slope)
+                     ice-tilt frozen))
          (n (normalize (vec3 (* -1.0 (+ (swizzle slope :x) (swizzle tilt :x)
                                         (swizzle heave :x)))
                              1.0
@@ -1202,8 +1225,17 @@
                   (+ (* 0.63 (smoothstep 0.44 0.92 shore-crest))
                      (* 0.22 coast-gate (swizzle coast-wave :y)))))
          (whitecap (* open-sea (smoothstep 0.6 0.95 crest) 0.35))
+         ;; A broken meniscus in still water, white only in current.
+         (post
+           (only-where (< (swizzle foot :x) 0.28) 0.0
+             (let* ((grain (swizzle (wave-noise (+ (* xz 11.0)
+                                           (* time (vec2 0.29 0.18)))
+                                        (uint 93)) :x))
+                    (edge (+ 0.024 (* grain 0.048) (* running 0.11))))
+               (* (swizzle foot :w) (+ 0.305 (* running 0.255))
+                  (- 1.0 (smoothstep 0.0 edge (swizzle foot :x)))))))
          (source (* (clamp (max (max (max (churn descent) trail)
-                                     (max fringe lap))
+                                     (max fringe (max post lap)))
                                 (max surf whitecap))
                            0.0 0.82)
                     (- 1.0 frozen)))
@@ -1505,7 +1537,7 @@
                     (inside (mix water-body returned trust)))
                (* (mix inside transmitted window)
                   (- 1.0 (* 0.65 foam))))))
-         (hazy (if front top-hazy underside))
+         (hazy (contact-view foot (if front top-hazy underside) footprint))
          ;; The waterline: feather the edge softly using both analytic sheet
          ;; depth and true scene-depth clearance so shorelines never cut hard
          ;; binary lines, and suppress steep zero-flow perched water smears on
