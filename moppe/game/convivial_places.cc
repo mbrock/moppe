@@ -2847,6 +2847,7 @@ namespace moppe::game {
       if (!want)
         continue;
 
+      prop.route_place = i;
       plan_position_t at = p.at;
       direction_t fwd =
         p.has_facing ? from_plan (p.facing) : deterministic_dir (i);

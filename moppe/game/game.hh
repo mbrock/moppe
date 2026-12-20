@@ -560,6 +560,11 @@ namespace moppe {
       std::optional<Hud::PromptHit> pointed_prompt () const;
       void take_offer (const Affordance& offered);
       void point_click ();
+      std::vector<PointPlay::Landing> survey_stops (const PostedRoute&,
+                                                    Machine) const;
+      void park_at_landing (plan_position_t);
+      void resume_trip ();
+      void answer_choice (PointPlay::Choice);
       void pan_point (points_t dx, points_t dy);
       void use_dial_eye ();
       bool begin_camp_view (const PointTarget&);

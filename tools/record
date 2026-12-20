@@ -62,6 +62,8 @@
 #   pace      settle into Cruise, ride Brisk, then slow to an Amble
 #   post      read a fingerpost and follow the paved road to Aspkrog
 #   guidance  ride from the trailhead by the names on the boards
+#   junction  choose the other board on approach
+#   pull-over  stop at a view bench and rejoin the same ride
 #   sweep     leave cruise, drag a target across the heath, take the bars
 #   cork      Signe's letters I. Let the first fish go
 #   pan       Signe's letters II. A dent in the ceiling
@@ -401,6 +403,14 @@ case $scene in
       : "${seconds:=20}"
     fi
     : "${seconds:=22}" ;;
+  junction)
+    stage MOPPE_POINT=cruise MOPPE_OPENING=none MOPPE_CUSTOMIZER=off \
+          MOPPE_DEMO_GUIDANCE=2 MOPPE_DEMO_CHOICE=junction MOPPE_CLOCK=15.3
+    : "${seconds:=14}" ;;
+  pull-over)
+    stage MOPPE_POINT=cruise MOPPE_OPENING=none MOPPE_CUSTOMIZER=off \
+          MOPPE_DEMO_GUIDANCE=0 MOPPE_DEMO_CHOICE=bench MOPPE_CLOCK=16
+    : "${seconds:=24}" ;;
   guidance)
     stage MOPPE_POINT=cruise MOPPE_OPENING=none MOPPE_CUSTOMIZER=off \
           MOPPE_DEMO_GUIDANCE=1 MOPPE_CLOCK=15.3

@@ -16,6 +16,8 @@
 
 namespace moppe::game {
   namespace pointing_detail {
+    // Survey the same diagonal the driver will take from the lane.
+    constexpr auto peel_off = 14.f * u::m;
     constexpr auto focus_time = .395f * u::s;
     constexpr auto interaction_range = 55.f * u::m;
 
@@ -1313,10 +1315,212 @@ namespace moppe::game {
     play.nozzle.aim = at (end);
   }
 
+  std::vector<PointPlay::Landing>
+  MoppeGame::survey_stops (const PostedRoute& route, Machine machine) const {
+    std::vector<PointPlay::Landing> stops;
+    if (route.club_trail)
+      return {};
+    const auto ground = world_ground ();
+    const auto& places = generated_world ().route_graph ().places;
+    constexpr auto bookend = 100.f * u::m;
+    constexpr auto gap = 600.f * u::m;
+    std::vector<PostedRoute::Turnoff> near;
+    for (std::size_t i = 0; i < places.size (); ++i) {
+      const auto& place = places[i];
+      if (place.kind == terrain::PlaceKind::Waypoint ||
+          place.abandoned > age_t {})
+        continue;
+      auto pin = place.at;
+      if (place.kind == terrain::PlaceKind::ViewBench ||
+          place.kind == terrain::PlaceKind::Campsite) {
+        const auto& props = m_places.convivial.props;
+        const auto prop = std::ranges::find (
+          props, std::optional { i }, &ConvivialProp::route_place);
+        if (prop == props.end ())
+          continue;
+        pin = plan (prop->at);
+      }
+      const auto stop = route.turnoff (i, pin, ground.period ());
+      if (stop && stop->station > bookend &&
+          stop->station < route.distance - bookend)
+        near.push_back (*stop);
+    }
+    std::ranges::sort (near, {}, &PostedRoute::Turnoff::station);
+    const auto radius = RideStop::clearance (machine);
+    for (const auto& stop : near) {
+      if (!stops.empty () && stop.station - stops.back ().turnoff.station < gap)
+        continue;
+      const auto& points = route.line.points;
+      const auto way =
+        direction_of (points[stop.section + 1] - points[stop.section]);
+      const auto side = plan_unit_direction (
+        Vec2 (-plan_value (way).z (), plan_value (way).x ()));
+      const auto road = generated_world ().road_surface ().nearest (stop.at);
+      if (road.bridge || !RoadRide::selectable (road))
+        continue;
+      // Some names sit on the centreline. Leave a vehicle's width on
+      // the verge, towards the place when it has a definite side.
+      const auto verge = road.half_width + road.shoulder + radius + 1.f * u::m;
+      const auto across = stop.right < -1.f * u::m ? -verge : verge;
+      RideBarriers walls;
+      walls.gather (
+        generated_world ().road_surface (), ground.period (), stop.at);
+      // The bench itself can block a perpendicular crossing. Look for
+      // a clear diagonal onto the verge either side of the furniture.
+      const auto from = stop.at - along (way, pointing_detail::peel_off);
+      for (auto shift : { -4.f, 0.f, 4.f, -7.f, 7.f }) {
+        const auto park =
+          stop.at + along (side, across) + along (way, shift * u::m);
+        if (walls.clear (from, park, radius) &&
+            !RoadRide::selectable (
+              generated_world ().road_surface ().nearest (park)) &&
+            ground.open (park, radius + .6f * u::m, 1.2f * u::m) &&
+            pointing_detail::clear (ground,
+                                    ground.on_ground (from),
+                                    ground.on_ground (park),
+                                    radius,
+                                    riding_grade (machine))) {
+          stops.push_back ({ stop, park });
+          break;
+        }
+      }
+    }
+    return stops;
+  }
+
+  Invitation PointPlay::invitation (const PlayDirector& director,
+                                    const RideReadout& read) const {
+    constexpr auto approach = 64.f * u::m;
+    constexpr auto notice = 100.f * u::m;
+    if (landing || !read.forward)
+      return Invitation::none;
+    const auto& fork = read.fork;
+    PromptWindow window {
+      .junction = fork && fork->exit &&
+                  read.offer (fork->at, fork->distance, approach).has_value ()
+    };
+    if (!stops.empty ()) {
+      const auto& stop = stops.front ().turnoff;
+      window.stop = read.offer (stop.at, stop.station, notice).has_value ();
+      window.beyond_fork = fork && stop.station > fork->distance;
+    }
+    return director.invite (window);
+  }
+
+  void PointPlay::accept_stop () {
+    landing = stops.front ();
+    stops.erase (stops.begin ());
+  }
+
+  std::optional<plan_position_t> PointPlay::approach_stop (meters_t& range) {
+    if (!landing && stops.empty ())
+      return {};
+    const auto station = road->readout ()->station;
+    while (!stops.empty () && stops.front ().turnoff.station <= station)
+      stops.erase (stops.begin ());
+    if (!landing)
+      return {};
+    using pointing_detail::peel_off;
+    const auto distance = landing->turnoff.station - station;
+    if (distance <= peel_off)
+      return landing->park;
+    range = std::min (range, distance - .7f * peel_off);
+    return {};
+  }
+
+  void PointPlay::pause_trip () {
+    paused = std::exchange (road, {});
+    lead.reset ();
+    landing.reset ();
+    choices.clear ();
+  }
+
+  void PointPlay::rejoin () {
+    road = std::exchange (paused, {});
+    road->joined = false;
+    road->beside = true;
+    choices.clear ();
+    braking = false;
+    steering = {};
+  }
+
+  // The last few metres belong to the same obstacle search, traffic
+  // checks and parking manoeuvres as a click on a patch of ground.
+  void MoppeGame::park_at_landing (plan_position_t park) {
+    auto& p = m_point;
+    const auto ground = world_ground ();
+    const auto here = plan (session ().subject_position ());
+    p.pause_trip ();
+    p.target = PointTarget { ground.on_ground (terrain::nearest_image (
+                               park, here, ground.period ())),
+                             {} };
+    point_route ();
+  }
+
+  void MoppeGame::resume_trip () {
+    m_point.rejoin ();
+    point_route ();
+  }
+
+  void MoppeGame::answer_choice (PointPlay::Choice choice) {
+    auto& p = m_point;
+    p.choices.clear ();
+    if (p.paused && p.braking && choice.planned && !choice.exit) {
+      resume_trip ();
+      return;
+    }
+    if (!p.road || !p.road->joined)
+      return;
+    const auto read = p.road->readout ();
+    if (!read)
+      return;
+    const auto ask = p.invitation (m_director, *read);
+    if (ask == Invitation::stop && !choice.exit && !choice.planned &&
+        choice.station == p.stops.front ().turnoff.station) {
+      p.accept_stop ();
+      return;
+    }
+    if (ask != Invitation::junction || !choice.exit || choice.planned ||
+        choice.station != read->fork->distance)
+      return;
+    const auto& world = generated_world ();
+    const auto& roads = world.roads ();
+    plan_position_t destination {};
+    std::string name;
+    if (choice.exit->place) {
+      const auto i = *choice.exit->place;
+      destination =
+        i < roads.places.size ()
+          ? roads.places[i].at
+          : world.route_graph ().places[i - roads.places.size ()].at;
+      name = m_sign_names[i];
+    }
+    const auto route = take_exit (m_signs.graph (),
+                                  roads,
+                                  world_ground ().period (),
+                                  *p.road->route,
+                                  *read->fork,
+                                  *choice.exit,
+                                  destination,
+                                  std::move (name));
+    if (!route)
+      return;
+    p.road->route = route;
+    p.stops = survey_stops (*route, p.mode.machine);
+    m_heads_up.map.set_route (route);
+    m_letters.address (route);
+    update_destination ();
+  }
+
   void MoppeGame::point_click () {
     if (logic ().m_riga.yard.sliding)
       return;
     auto& p = m_point;
+    for (const auto& choice : p.choices)
+      if (choice.contains (p.x, p.y)) {
+        answer_choice (choice);
+        return;
+      }
     if (m_interaction.trees ()) {
       finish_interaction (true);
       return;
@@ -1332,6 +1536,13 @@ namespace moppe::game {
     }
     auto hit = point_target ();
     logic ().m_sauna.intent = SaunaIntent::none;
+    if (p.paused && p.braking && hit && hit->ride == RideTap::go &&
+        !hit->item &&
+        RoadRide::selectable (
+          generated_world ().road_surface ().nearest (plan (hit->at)))) {
+      resume_trip ();
+      return;
+    }
     if (hit && hit->ride != RideTap::go) {
       if (hit->ride == RideTap::stop) {
         stop_ride ();
@@ -2254,6 +2465,10 @@ namespace moppe::game {
                        .stopping = true,
                        .road = true,
                        .rolling_back = rolling_back () };
+        if (auto stop = p.approach_stop (plan.range)) {
+          park_at_landing (*stop);
+          return;
+        }
         const auto turn = p.road->turn.advance (
           p.mode.machine, lane, s.subject_heading (), speed);
         if (!turn)
@@ -2309,8 +2524,10 @@ namespace moppe::game {
     const auto pull = gap (here, p.path.front ());
     const auto slack = smoothstep (1.2f, 19.f, meters_value (pull));
     const auto& style = ride_style (p.pace);
-    const auto pace =
-      p.pull.dragging ? style.drag * slack : style.cross_country;
+    constexpr auto parking_speed = 4.f * u::m / u::s;
+    const auto pace = p.paused          ? parking_speed
+                      : p.pull.dragging ? style.drag * slack
+                                        : style.cross_country;
     const auto last = p.path.size () == 1;
     RideAim aim { .angle = angle,
                   .range = distance,

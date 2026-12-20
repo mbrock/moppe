@@ -27,7 +27,7 @@ namespace moppe::game {
   void MoppeGame::update_destination (bool refresh) {
     auto& nav = m_heads_up.navigator;
     const auto& map = m_heads_up.map;
-    const auto& road = m_point.road;
+    const auto& road = m_point.paused ? m_point.paused : m_point.road;
     if (!map.waypoint () || !map.waypoint_name () ||
         (road && road->route && road->route == map.route ())) {
       m_trips.withdraw ();
@@ -62,6 +62,7 @@ namespace moppe::game {
     p.hovering = p.orbiting = p.released = false;
     p.cancel_route ();
     p.road = std::move (ride);
+    p.stops = survey_stops (*route, mode.machine);
     const auto first = route->line.points.front ();
     p.target = PointTarget { ground.on_ground (first), {} };
     p.last_click = -1.f * u::s;

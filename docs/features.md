@@ -283,6 +283,11 @@ build, test, and change the code; read this when working on a feature.
   for the later turns, or `0` to start at the trailhead. The gold card
   reads the nearest board on the chosen exit. `MOPPE_GUIDANCE_ICONS=1`
   leaves just the arrow and [map symbol](adventure.md#route-prompts).
+  `tools/record OUT.mp4 junction` clicks the other board at the second
+  turn. Click a chevron or its name to change course, or leave the
+  gold route alone to continue.
+  `tools/record OUT.mp4 pull-over` takes the mint bench offer. Once
+  parked, click the road or the gold **Resume** chip to rejoin the trip.
   Carry **A name on a sign** and stop at a place you chose on a
   fingerpost to write a postcard. The `postcard` film follows the
   same journey as `post` with a travelling camera.

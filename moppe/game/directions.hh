@@ -39,6 +39,7 @@ namespace moppe::game {
       std::size_t edge;
       bool reverse;
       std::optional<std::size_t> place;
+      bool operator== (const Exit&) const = default;
     };
     struct Junction {
       Turn turn;
@@ -58,6 +59,14 @@ namespace moppe::game {
     std::vector<Section> sections;
     // In travel order, with distances measured from the first point.
     std::vector<Junction> junctions;
+    struct Turnoff {
+      std::size_t place, section;
+      plan_position_t at;
+      meters_t station, miss, right {};
+    };
+    std::optional<Turnoff> turnoff (std::size_t place_index,
+                                    plan_position_t pin,
+                                    plan_extent_t period) const;
     bool trail = false, abandoned = false, broken = false;
     bool club_trail = false;
     std::size_t bridges = 0;
@@ -122,6 +131,18 @@ namespace moppe::game {
     Directions::Way route;
     const char* explanation () const;
   };
+
+  std::vector<PostedRoute::Exit> exits (const PostGraph&,
+                                        const terrain::RoadNetwork&,
+                                        const PostedRoute::Junction&);
+  Directions::Way take_exit (const PostGraph&,
+                             const terrain::RoadNetwork&,
+                             plan_extent_t period,
+                             const PostedRoute&,
+                             const PostedRoute::Junction&,
+                             PostedRoute::Exit,
+                             plan_position_t destination,
+                             std::string name);
 
   // A map tap hits a drivable road within the given radius, in the
   // same image as the tap. Connectivity still belongs to plan_drive.

@@ -5,8 +5,10 @@
 #include <moppe/game/doing.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/interaction.hh>
+#include <moppe/game/play_director.hh>
 #include <moppe/game/trail_drive.hh>
 #include <moppe/platform/platform.hh>
+#include <moppe/render/screen.hh>
 #include <moppe/shared/local_route.hh>
 
 #include <cstddef>
@@ -77,6 +79,28 @@ namespace moppe::game {
     RideSteering steering;
     CruiseCamera vistas;
     std::optional<RoadRide> road;
+    struct Landing {
+      PostedRoute::Turnoff turnoff;
+      plan_position_t park;
+    };
+    std::vector<Landing> stops;
+    std::optional<Landing> landing;
+    std::optional<RoadRide> paused;
+    struct Choice {
+      render::ScreenBounds label, mark;
+      meters_t station;
+      std::optional<PostedRoute::Exit> exit;
+      bool planned;
+      bool contains (points_t x, points_t y) const {
+        return label.contains (x, y) || mark.contains (x, y);
+      }
+    };
+    std::vector<Choice> choices;
+    Invitation invitation (const PlayDirector&, const RideReadout&) const;
+    void accept_stop ();
+    std::optional<plan_position_t> approach_stop (meters_t& range);
+    void pause_trip ();
+    void rejoin ();
     std::optional<RoadLead> lead;
     std::optional<RideStop> stopping;
     seconds_t exit_blocked_until {}, route_blocked_until {};
@@ -105,6 +129,10 @@ namespace moppe::game {
       look_ahead = false;
       pull.release ();
       road.reset ();
+      stops.clear ();
+      landing.reset ();
+      paused.reset ();
+      choices.clear ();
       lead.reset ();
       stopping.reset ();
       progress = {};

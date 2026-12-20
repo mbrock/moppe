@@ -90,6 +90,29 @@ namespace moppe::game {
       }
     }
 
+    using Prompt = runtime::Decision<PromptWindow, Invitation>;
+    // Wait for the turn before advertising a stop on its far side.
+    // Otherwise the same chip could appear twice, split by the fork.
+    Prompt::Rule this_leg_only () {
+      for (;;) {
+        const auto window = std::get<PromptWindow> (co_yield Prompt::begin ());
+        if (window.beyond_fork)
+          co_yield Prompt::veto (
+            [] (const Invitation& ask) { return ask == Invitation::stop; });
+      }
+    }
+
+    Prompt::Game invitations () {
+      Prompt::Game game;
+      // The exit question owns the approach. An unanswered stop can
+      // still win beyond the fork, but only inside its own window.
+      game.add (claim (Invitation::junction, &PromptWindow::junction));
+      game.add (claim (Invitation::stop, &PromptWindow::stop));
+      game.add (claim<PromptWindow> (Invitation::none));
+      game.add (this_leg_only ());
+      return game;
+    }
+
     Steering::Game steering () {
       Steering::Game game;
       // A postcard borrows only the lens. Neither it nor a future
@@ -112,6 +135,9 @@ namespace moppe::game {
     std::optional<PlayState> last;
     PlayPlan plan {};
     runtime::CachedDecision<SteeringState, Guidance> bars { steering () };
+    runtime::CachedDecision<PromptWindow, Invitation> prompts {
+      invitations ()
+    };
   };
 
   PlayDirector::PlayDirector () : m_rules (std::make_unique<Rules> ()) {}
@@ -144,5 +170,9 @@ namespace moppe::game {
 
   Guidance PlayDirector::guidance (const SteeringState& state) const {
     return m_rules->bars.choose (state);
+  }
+
+  Invitation PlayDirector::invite (PromptWindow approach) const {
+    return m_rules->prompts.choose (approach);
   }
 }

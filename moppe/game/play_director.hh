@@ -59,6 +59,12 @@ namespace moppe::game {
 
   enum class Guidance { keep, cancel };
 
+  enum class Invitation { none, junction, stop };
+  struct PromptWindow {
+    bool junction = false, stop = false, beyond_fork = false;
+    bool operator== (const PromptWindow&) const = default;
+  };
+
   struct PlayPlan {
     PlayScene scene;
     Pilot pilot;
@@ -91,6 +97,7 @@ namespace moppe::game {
     ~PlayDirector ();
     PlayPlan read (const PlayState& state) const;
     Guidance guidance (const SteeringState& state) const;
+    Invitation invite (PromptWindow) const;
 
   private:
     struct Rules;

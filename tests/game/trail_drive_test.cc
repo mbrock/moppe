@@ -3,6 +3,7 @@
 #include <moppe/game/directions.hh>
 #include <moppe/game/fingerposts.hh>
 #include <moppe/game/machine_controls.hh>
+#include <moppe/game/point/point_play.hh>
 #include <moppe/game/pointing.hh>
 #include <moppe/game/trail_drive.hh>
 #include <moppe/shared/local_route.hh>
@@ -239,6 +240,133 @@ MOPPE_TEST (the_navigator_follows_a_finite_route_across_a_seam) {
   MOPPE_CHECK_NEAR (
     meters_value (back->readout ()->next->distance), 240.f, .02f);
   MOPPE_CHECK (!RoadRide {}.readout ());
+}
+
+MOPPE_TEST (answer_the_second_fork_and_follow_the_other_board) {
+  using namespace moppe::tests::ride;
+  const auto world = plan_extent (2000.f * u::m, 2000.f * u::m);
+  RoadNetwork roads;
+  roads.roads = { lane ({ place (50), place (200), place (400), place (600) }),
+                  lane ({ place (200), place (200, 220) }),
+                  lane ({ place (400, 264), place (400) }) };
+  roads.places = { { .at = place (600) }, { .at = place (400, 264) } };
+  PostGraph graph;
+  (void)plan_fingerposts (roads, world, nullptr, &graph);
+  auto route =
+    plan_drive (graph, roads, world, place (80), place (600), "Å").route;
+  MOPPE_CHECK (route && route->junctions.size () == 2);
+  PointPlay p;
+  PlayDirector director;
+  p.road = RoadRide::from_post (route, world);
+  const auto follow = [&] (plan_position_t at) {
+    MOPPE_CHECK (p.road->follow (roads, world, at, pace, p.pace).has_value ());
+    return p.invitation (director, *p.road->readout ());
+  };
+  for (int x = 80; x < 400; x += 10) {
+    const auto ask = follow (place (x));
+    if (x == 130 || x == 200)
+      MOPPE_CHECK (ask == Invitation::none);
+    if (x == 140 || x == 350)
+      MOPPE_CHECK (ask == Invitation::junction);
+    if (x == 350) {
+      const auto fork = *p.road->readout ()->fork;
+      const auto arms = exits (graph, roads, fork);
+      MOPPE_CHECK (arms.size () == 2);
+      const auto other =
+        arms.front () == *fork.exit ? arms.back () : arms.front ();
+      MOPPE_CHECK (other.place == 1 && other.reverse);
+      p.road->route = take_exit (graph,
+                                 roads,
+                                 world,
+                                 *route,
+                                 fork,
+                                 other,
+                                 roads.places[*other.place].at,
+                                 "Vik");
+      MOPPE_CHECK (p.road->route && p.road->route->name == "Vik");
+    }
+  }
+  for (int z = 64; z <= 264; z += 10)
+    MOPPE_CHECK (follow (place (400, z)) == Invitation::none);
+  MOPPE_CHECK (p.road->readout ()->remaining < .01f * u::m);
+}
+
+MOPPE_TEST (pass_the_bench_stop_at_camp_and_resume_the_same_trip) {
+  using namespace moppe::tests::ride;
+  const auto world = plan_extent (3000.f * u::m, 3000.f * u::m);
+  RoadNetwork roads;
+  roads.roads = { lane ({ place (50), place (1300) }) };
+  PostGraph graph;
+  (void)plan_fingerposts (roads, world, nullptr, &graph);
+  auto route =
+    plan_drive (graph, roads, world, place (80), place (1200), "Å").route;
+  PointPlay p;
+  PlayDirector director;
+  p.road = RoadRide::from_post (route, world);
+  const RoutePlace bench { .kind = PlaceKind::ViewBench,
+                           .at = place (250, 59) };
+  const RoutePlace camp { .kind = PlaceKind::Campsite, .at = place (950, 99) };
+  p.stops = { { route->turnoff (0, bench.at, world).value (), place (250, 57) },
+              { route->turnoff (1, camp.at, world).value (),
+                place (950, 71) } };
+  MOPPE_CHECK (p.stops.front ().turnoff.right == -5.f * u::m);
+  MOPPE_CHECK (p.stops.back ().turnoff.right == 35.f * u::m);
+  MOPPE_CHECK (!route->turnoff (2, place (600, 100), world));
+  int offers = 0;
+  bool shown = false;
+  for (int x = 80; x <= 1200; x += 10) {
+    auto lane = p.road->follow (roads, world, place (x), pace, p.pace);
+    MOPPE_CHECK (lane.has_value ());
+    if (auto park = p.approach_stop (lane->end)) {
+      MOPPE_CHECK (*park == place (950, 71) && x == 940);
+      p.pause_trip ();
+      MOPPE_CHECK (!p.road && p.paused->route == route);
+      p.rejoin ();
+      continue;
+    }
+    const bool ask =
+      p.invitation (director, *p.road->readout ()) == Invitation::stop;
+    if (ask && !shown && ++offers == 2)
+      p.accept_stop ();
+    shown = ask;
+  }
+  MOPPE_CHECK (offers == 2 && p.stops.empty () && !p.landing);
+  MOPPE_CHECK (p.road->route == route &&
+               p.road->readout ()->remaining < .01f * u::m);
+}
+
+MOPPE_TEST (a_fork_has_first_call_on_a_shared_turnoff) {
+  using namespace moppe::tests::ride;
+  PointPlay p;
+  PlayDirector director;
+  RideReadout read;
+  read.fork = PostedRoute::Junction { .distance = 200.f * u::m,
+                                      .exit = PostedRoute::Exit {} };
+  p.stops.push_back ({ { 0, 0, {}, 200.f * u::m, {} }, {} });
+  read.station = 100.f * u::m;
+  MOPPE_CHECK (p.invitation (director, read) == Invitation::stop);
+  read.station = 136.f * u::m;
+  MOPPE_CHECK (p.invitation (director, read) == Invitation::junction);
+  read.station = 200.f * u::m;
+  MOPPE_CHECK (p.invitation (director, read) == Invitation::none);
+}
+
+MOPPE_TEST (the_far_side_waits_for_the_turn_and_manual_control_withdraws_it) {
+  using namespace moppe::tests::ride;
+  PointPlay p;
+  PlayDirector director;
+  RideReadout read;
+  read.fork = PostedRoute::Junction { .distance = 80.f * u::m,
+                                      .exit = PostedRoute::Exit {} };
+  p.stops.push_back ({ { 0, 0, {}, 98.f * u::m, {} }, {} });
+  MOPPE_CHECK (p.invitation (director, read) == Invitation::none);
+  read.fork.reset ();
+  read.station = 81.f * u::m;
+  MOPPE_CHECK (p.invitation (director, read) == Invitation::stop);
+  if (director.guidance ({ .manual = true, .guiding = true }) ==
+      Guidance::cancel)
+    p.cancel_route ();
+  MOPPE_CHECK (p.invitation (director, read) == Invitation::none);
 }
 
 MOPPE_TEST (only_a_choice_of_drivable_exits_counts_as_a_turn) {

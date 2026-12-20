@@ -163,7 +163,8 @@ namespace moppe::game {
                 const terrain::RoadNetwork& roads,
                 const std::vector<bool>& paved,
                 plan_extent_t period,
-                const PostGraph* graph) {
+                const PostGraph* graph,
+                std::optional<PostedRoute::Exit> back = {}) {
       auto& points = route.line.points;
       const auto exit =
         [graph] (std::size_t edge,
@@ -175,9 +176,9 @@ namespace moppe::game {
                                    reverse,
                                    reverse ? link.from_b : link.from_a };
       };
-      std::optional<PostedRoute::Exit> back;
       std::size_t begin = 0;
-      meters_t along {};
+      auto along =
+        route.sections.empty () ? meters_t {} : route.sections.back ().end;
       std::optional<std::pair<std::size_t, std::uint32_t>> previous;
       for (const auto& leg : legs) {
         const auto& road = roads.roads.at (leg.road);
@@ -228,6 +229,41 @@ namespace moppe::game {
         begin = out;
       }
     }
+  }
+
+  std::optional<PostedRoute::Turnoff> PostedRoute::turnoff (
+    std::size_t index, plan_position_t pin, plan_extent_t period) const {
+    std::optional<Turnoff> best;
+    constexpr auto reach = 35.f * u::m;
+    for (std::size_t i = 0; i < sections.size (); ++i) {
+      const auto a = line.points[i];
+      const auto v = terrain::torus_offset (a, pin, period);
+      // Skip whole stretches of a long drive by the triangle inequality.
+      const auto start = i ? sections[i - 1].end : meters_t {};
+      const auto skip = length (v) - reach - 1.f * u::m;
+      if (skip > sections[i].end - start) {
+        i = std::ranges::upper_bound (sections.begin () + i,
+                                      sections.end (),
+                                      start + skip,
+                                      {},
+                                      &Section::end) -
+            sections.begin () - 1;
+        continue;
+      }
+      const auto d = line.points[i + 1] - a;
+      const auto t =
+        std::clamp (scalar_value (dot (v, d) / dot (d, d)), 0.f, 1.f);
+      const auto miss = length (v - d * t);
+      if (miss <= reach && (!best || miss < best->miss)) {
+        const auto way = plan_value (direction_of (d));
+        best = Turnoff {
+          index,     i,
+          a + d * t, sections[i].end - length (d) * (1.f - t),
+          miss,      dot (plan_value (v), Vec2 (-way.z (), way.x ())) * u::m
+        };
+      }
+    }
+    return best;
   }
 
   std::string PostedRoute::ride_label () const {
@@ -391,6 +427,103 @@ namespace moppe::game {
       }
       return best;
     }
+
+    std::size_t trace_back (std::vector<Fingerpost::Leg>& legs,
+                            const PostGraph& graph,
+                            const PostGraph::Paths& paths,
+                            const Station& to,
+                            bool via_b) {
+      const auto& last = graph.edges[to.edge];
+      auto node = via_b ? last.b : last.a;
+      legs.push_back (backwards (to.to_end (last, via_b)));
+      while (paths.previous[node] < graph.edges.size ()) {
+        const auto& link = graph.edges[paths.previous[node]];
+        legs.push_back (node == link.b ? link.leg : backwards (link.leg));
+        node = node == link.a ? link.b : link.a;
+      }
+      return node;
+    }
+  }
+
+  std::vector<PostedRoute::Exit> exits (const PostGraph& graph,
+                                        const terrain::RoadNetwork& roads,
+                                        const PostedRoute::Junction& fork) {
+    std::vector<PostedRoute::Exit> choices;
+    if (!fork.exit)
+      return choices;
+    const auto& planned = graph.edges[fork.exit->edge];
+    const auto node = fork.exit->reverse ? planned.b : planned.a;
+    for (auto i : graph.touching[node]) {
+      const auto& edge = graph.edges[i];
+      if (!road_for_driving (roads.roads[edge.leg.road]))
+        continue;
+      for (bool reverse : { false, true }) {
+        if ((reverse ? edge.b : edge.a) != node)
+          continue;
+        PostedRoute::Exit out { i,
+                                reverse,
+                                reverse ? edge.from_b : edge.from_a };
+        if (!fork.back || out != *fork.back)
+          choices.push_back (out);
+      }
+    }
+    return choices;
+  }
+
+  Directions::Way take_exit (const PostGraph& graph,
+                             const terrain::RoadNetwork& roads,
+                             plan_extent_t period,
+                             const PostedRoute& original,
+                             const PostedRoute::Junction& fork,
+                             PostedRoute::Exit out,
+                             plan_position_t destination,
+                             std::string name) {
+    // Keep the rider's cursor. Routing from the rider to the new pin
+    // directly could send them down the very arm they declined.
+    auto route = std::make_shared<PostedRoute> ();
+    const auto end = std::ranges::upper_bound (
+      original.sections, fork.distance, {}, &PostedRoute::Section::end);
+    route->sections.assign (original.sections.begin (), end);
+    const auto start = original.line.points.begin ();
+    route->line.points.assign (start, start + route->sections.size () + 1);
+    for (const auto& j : original.junctions)
+      if (j.distance < fork.distance)
+        route->junctions.push_back (j);
+    route->bearing = original.bearing;
+    const auto& edge = graph.edges[out.edge];
+    const auto first = out.reverse ? backwards (edge.leg) : edge.leg;
+    std::vector<Fingerpost::Leg> legs { first };
+    route->place = first.to;
+    if (out.place) {
+      route->name = std::move (name);
+      route->place = destination;
+      const std::array start_at { PostGraph::Start {
+        out.reverse ? edge.a : edge.b, {} } };
+      const auto paths = graph.paths (start_at, &roads);
+      const auto to = closest (
+        graph,
+        roads,
+        period,
+        destination,
+        length (terrain::torus_offset (first.to, destination, period)) +
+          1.f * u::m,
+        &paths);
+      const auto& last = graph.edges[to.edge];
+      const auto via_b = paths.metres[last.b] + last.length - to.along <
+                         paths.metres[last.a] + to.along;
+      trace_back (legs, graph, paths, to, via_b);
+      std::reverse (legs.begin () + 1, legs.end ());
+      route->walk = to.miss;
+    }
+    trace (*route,
+           legs,
+           roads,
+           terrain::paved_roads (roads),
+           period,
+           &graph,
+           fork.back);
+    route->distance = route->sections.back ().end;
+    return route->rideable () ? route : nullptr;
   }
 
   std::optional<plan_position_t> snap_road (const PostGraph& graph,
@@ -493,13 +626,7 @@ namespace moppe::game {
         abs (from.along - to.along) <= std::min (via_a, via_b)) {
       legs.push_back (from.to (to, first.leg.road));
     } else {
-      auto node = via_a <= via_b ? last.a : last.b;
-      legs.push_back (backwards (to.to_end (last, via_b < via_a)));
-      while (paths.previous[node] < graph.edges.size ()) {
-        const auto& link = graph.edges[paths.previous[node]];
-        legs.push_back (node == link.b ? link.leg : backwards (link.leg));
-        node = node == link.a ? link.b : link.a;
-      }
+      const auto node = trace_back (legs, graph, paths, to, via_b < via_a);
       const bool toward_b = first.a == first.b
                               ? start[1].metres < start[0].metres
                               : node == first.b;

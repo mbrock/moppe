@@ -409,7 +409,11 @@ skips straight exits and reports metres from the rider instead. Pass
 with the point and signed metres ahead from `reach` up to the crossing.
 The optional tail extends that window past the point. Draw only while
 the offer exists. Never cache it across frames: steering clears the ride
-and replanning replaces it. The card uses 500 m, the ground ring 48 m.
+and replanning replaces it. The card uses 500 m. At 64 m the ground
+chevrons light up. `exits` excludes the incoming arm and walking trails.
+`take_exit` preserves the line up to the fork, takes the chosen arm and
+routes from its far end to the road nearest the signed place. Unsigned
+arms read “Road” and end at the next graph node.
 
 On the published 80 km play world (seed 123, 4096 samples), **112 of
 130 drivable forks** have a board name or a derivable name for every
@@ -417,6 +421,28 @@ drivable exit. Counting both directions of a loop, 375 of 393 exits
 lead along a shortest path to a sign destination at least 80 m away.
 This includes forks too close to other posts or landmarks for timber.
 The remaining exits get a direction and pin without a guessed name.
+
+Across the 20 reachable trailhead-to-village drives on that bake, we
+counted **2.7 places per 20 km** within 35 m of the road, excluding the
+first and last 100 m. The median trip passed 15.5 places (range 7 to 25).
+That includes clusters such as a fountain and a crossroads. `survey_stops`
+keeps the first safe pull-off and leaves at least 600 m before the next.
+It checks the verge for room, rails, water and slope. Benches and shelters
+use their actual position after placement, since the map pin can sit on
+the opposite verge. A place gets one turnoff, even when the line passes
+it twice. No campsite fell within
+reach on those drives, so the bench and campsite replay uses a test road.
+
+`PlayDirector::invite` gives a junction priority over a stop in the same
+window. A stop up to 100 m ahead waits if it lies beyond the next fork.
+The rider can ignore either question. Taking the bars withdraws both.
+
+For a land vehicle, call `MoppeGame::park_at_landing(plan_position_t)`
+on the final approach with a clear spot, not the place's map pin. It saves
+the rider's `RoadRide` in `PointPlay::paused` and gives the last metres to
+the normal local planner. `resume_trip` rejoins from that cursor. Manual
+control clears the saved trip too. This does not steer a boat or freeze
+the world clock.
 
 ## Project at the end of the frame
 

@@ -28,6 +28,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -74,6 +75,8 @@ namespace moppe::game {
     // The neighbours' seat, treads and rain posts share the surveyed
     // level in at. Refining the hillside must move none of these alone.
     bool has_footboard = false;
+    // A roadside prop can stand on a different verge from its map pin.
+    std::optional<std::size_t> route_place;
   };
 
   struct ConvivialPlacesPlan {

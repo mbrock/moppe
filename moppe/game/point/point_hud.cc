@@ -305,8 +305,8 @@ namespace moppe::game {
     const bool bite =
       !examining && line.phase == Line::Phase::biting && !line.from_boat;
     if (!examining && !going &&
-        (!pointing () ||
-         (!cursor && !trees && !bite && p.path.empty () && !p.lead)))
+        (!pointing () || (!cursor && !trees && !bite && p.path.empty () &&
+                          !p.lead && !p.paused)))
       return;
     const Lens lens (camera, r);
     const bool riding = logic ().m_doing.way == Doing::Way::driving;
@@ -319,7 +319,7 @@ namespace moppe::game {
     const auto grab = cursor && !examining && !trees && !prompt && !held
                         ? grab_target ()
                         : Carry {};
-    const auto hit =
+    auto hit =
       examining                               ? p.target
       : grab.load != Load::none || p.gripping ? std::nullopt
       : cursor && !quiet && !trees && !prompt && (!parked_cursor || held)
@@ -646,6 +646,113 @@ namespace moppe::game {
           }
         }
       };
+    // Keep the names steady above the road. Leaders end on the actual
+    // arms, which can be only a few points apart across a distant fork.
+    const auto chip = [&] (points_t x,
+                           points_t room,
+                           std::string title,
+                           plan_position_t anchor,
+                           meters_t station,
+                           std::optional<PostedRoute::Exit> exit,
+                           bool lit,
+                           int side,
+                           opacity_t alpha) {
+      const auto* font = ui.hud.font ();
+      if (!font)
+        return;
+      const auto unit =
+        std::clamp (lens.cy / 300.f, .86f * u::pt, 1.22f * u::pt);
+      render::TextStyle style { .size = points_value (15.f * unit),
+                                .alpha = opacity_value (alpha),
+                                .tabular_figures = true };
+      title = font->ellipsize (
+        title, style, std::max (room - 48.f * unit, points_t {}));
+      const auto half =
+        .5f * font->measure (title, style) * u::pt + 23.f * unit;
+      const auto y = std::max (margin + 35.f * unit, .46f * lens.cy);
+      const auto at = terrain::nearest_image (
+        anchor, plan (camera.position), ground.period ());
+      const auto foot = ground.on_ground (at);
+      const auto point = lens.project (foot);
+      using Box = render::ScreenBounds;
+      const Box box { x - half, y - 18.f * unit, x + half, y + 18.f * unit };
+      const auto mark =
+        point ? Box::around (point->first, point->second, 15.f * unit) : Box {};
+      auto& choice = p.choices.emplace_back (box, mark, station, exit, lit);
+      const bool hot = cursor && choice.contains (p.x, p.y);
+      if (hot) {
+        hit.reset ();
+        m_cursor_cue = CursorCue::choose;
+      }
+      constexpr DisplayColor mint (.45f, 1.f, .84f),
+        slate (.035f, .107f, .124f);
+      const auto ink = lit ? amber : exit ? cream : mint;
+      const auto chevron = [&] (points_t cx, points_t cy, points_t size) {
+        for (int wing : { -1, 1 })
+          stroke (std::pair { cx + size * side * .56f,
+                              cy - size * (side ? 0.f : .5f) },
+                  std::pair { cx + size * (side ? -.5f * side : wing),
+                              cy + size * (side ? wing : .5f) },
+                  ink,
+                  .48f * size,
+                  alpha);
+      };
+      if (point) {
+        stroke (std::pair { x, y }, *point, ink, 1.4f * unit, .72f * alpha);
+        if (exit)
+          chevron (point->first, point->second, 10.f * unit);
+        else
+          ring (foot, 1.8f * u::m, lit, false, alpha);
+      }
+      const auto a = std::pair { box.left + 17.f * unit, y };
+      const auto b = std::pair { box.right - 17.f * unit, y };
+      stroke (a, b, ink, (hot ? 38.f : lit ? 35.f : 33.f) * unit, alpha);
+      stroke (a, b, lit ? shadow : slate, 31.f * unit, alpha);
+      if (exit || lit)
+        chevron (a.first, y, 6.5f * unit);
+      else {
+        render::DrawList::Object icon (ui.dl);
+        ui.dl.translate (points_value (a.first), points_value (y), 0.f);
+        ui.dl.scale (points_value (unit) * 2.6f * scale_factor[one]);
+        const auto i = p.stops.front ().turnoff.place;
+        using Kind = terrain::PlaceKind;
+        auto kind = generated_world ().route_graph ().places[i].kind;
+        if (kind == Kind::ViewBench) {
+          ui.dl.color (mint, opacity_value (alpha));
+          ui.dl.line (-3, -2, 3, -2, 1.3f);
+          ui.dl.line (-4, 0, 4, 0, 1.f);
+          for (int leg : { -2, 2 })
+            ui.dl.line (leg, 0, leg, 2.5f, 1.f);
+        } else {
+          if (kind == Kind::LakeOutlet || kind == Kind::Beach)
+            kind = Kind::Harbor;
+          if (kind == Kind::Summit || kind == Kind::Meadow ||
+              kind == Kind::Sanctuary)
+            kind = Kind::Trailhead;
+          draw_place_symbol (ui.dl, kind, {}, {}, alpha);
+        }
+      }
+      ui.hud.draw_shaded (ui.text,
+                          x + 9.f * unit,
+                          y + 5.f * unit,
+                          title,
+                          style,
+                          render::TextAlign::Center);
+    };
+    if (p.paused && p.braking) {
+      const auto& route = *p.paused->route;
+      const auto at = p.paused->preview_lane (
+        generated_world ().roads (), ground.period (), plan (camera.position));
+      chip (lens.cx,
+            1.8f * lens.cx,
+            route.name.empty () ? "Resume ride" : "Resume to " + route.name,
+            at.at[at.count - 1],
+            {},
+            {},
+            true,
+            0,
+            1.f * opacity[one]);
+    }
     if (p.lead) {
       const auto& lane = *p.lead;
       const auto aside = smoothstep (
@@ -661,15 +768,62 @@ namespace moppe::game {
                    p.age);
       if (p.road && p.road->joined) {
         const auto read = p.road->readout ();
-        if (read && read->fork) {
-          constexpr auto approach = 48.f * u::m;
+        const auto ask =
+          read ? p.invitation (m_director, *read) : Invitation::none;
+        if (ask == Invitation::junction) {
           const auto& fork = *read->fork;
-          if (const auto cue = read->offer (fork.at, fork.distance, approach)) {
+          const auto& graph = m_signs.graph ();
+          auto arms = exits (graph, generated_world ().roads (), fork);
+          const auto way = [&] (PostedRoute::Exit arm) {
+            const auto& edge = graph.edges[arm.edge];
+            return arm.reverse ? edge.b_way : edge.a_way;
+          };
+          const auto right = plan (direction_value (lens.right));
+          const auto across = [&] (PostedRoute::Exit arm) {
+            return dot (plan_value (way (arm)), right);
+          };
+          std::ranges::sort (arms, {}, across);
+          const auto pitch = std::min (
+            205.f * u::pt,
+            1.92f * lens.cx / float (std::max (arms.size (), std::size_t (1))));
+          auto x = lens.cx - .5f * pitch * (float (arms.size ()) - 1.f);
+          for (auto arm : arms) {
+            const auto& edge = graph.edges[arm.edge];
             const auto at =
-              terrain::nearest_image (cue->at, lane.centre, ground.period ());
-            ring (
-              ground.on_ground (at), 1.6f * u::m, true, false, .85f * strength);
+              (arm.reverse ? edge.leg.to : edge.leg.from) +
+              along (way (arm), std::min (10.f * u::m, .6f * edge.length));
+            const auto side = across (arm);
+            chip (x,
+                  pitch - 6.f * u::pt,
+                  arm.place ? m_sign_names[*arm.place] : "Road",
+                  at,
+                  fork.distance,
+                  arm,
+                  arm == *fork.exit,
+                  side < -.36f  ? -1
+                  : side > .36f ? 1
+                                : 0,
+                  1.f * opacity[one]);
+            x += pitch;
           }
+        } else if (ask == Invitation::stop) {
+          const auto& stop = p.stops.front ();
+          const auto& turnoff = stop.turnoff;
+          const auto ahead = turnoff.station - read->station;
+          const auto title =
+            m_route_place_names[turnoff.place] + "   " +
+            std::to_string (int (std::ceil (meters_value (ahead) / 5)) * 5) +
+            " m";
+          const auto fade = smoothstep (0.f, 12.f, meters_value (ahead));
+          chip (lens.cx,
+                1.8f * lens.cx,
+                title,
+                stop.park,
+                turnoff.station,
+                {},
+                false,
+                0,
+                fade * opacity[one]);
         }
       }
       if (lane.end > 1.9f * u::m) {
@@ -930,8 +1084,12 @@ namespace moppe::game {
       const auto road =
         riding ? ground.generated.road_surface ().nearest (plan (hit->at))
                : terrain::RoadSample {};
-      if (RoadRide::selectable (road) &&
-          ground.generated.road_surface ().link (road)) {
+      if (p.paused && p.braking && RoadRide::selectable (road)) {
+        m_cursor_cue = CursorCue::choose;
+        if (const auto pt = lens.project (hit->at))
+          caption (pt->first, pt->second, 2.f * lens.cx, "Resume ride", amber);
+      } else if (RoadRide::selectable (road) &&
+                 ground.generated.road_surface ().link (road)) {
         const auto here = plan (session ().subject_position ());
         const auto& net = ground.generated.roads ();
         const auto line = RoadRide::choose (net,

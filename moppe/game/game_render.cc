@@ -56,6 +56,7 @@ namespace moppe {
       MOPPE_PROFILE_FRAME ();
       MOPPE_PROFILE_ZONE ("MoppeGame::render");
       m_studio.poll (*this);
+      m_point.choices.clear ();
       if (!m_ready) {
         m_atmosphere.listen ({});
         render_loading (r);

@@ -189,6 +189,9 @@ namespace moppe::game {
         return j.turn != PostedRoute::Turn::straight;
       };
       const auto& places = generated_world ().route_graph ().places;
+      const auto* scene = environment ("MOPPE_DEMO_CHOICE");
+      const bool bench = scene && std::string_view (scene) == "bench";
+      std::optional<PostedRoute::Turnoff> pull_over;
       for (std::size_t i = 0; i < places.size (); ++i) {
         if (places[i].kind != terrain::PlaceKind::Village)
           continue;
@@ -199,13 +202,29 @@ namespace moppe::game {
                                        places[i].at,
                                        m_route_place_names[i])
                              .route;
-        if (route && !route->finishes_on_foot () &&
-            std::ranges::count_if (route->junctions, turns) >= 3 &&
-            (!trip || trip->distance > route->distance))
-          trip = route;
+        if (!route || route->finishes_on_foot () ||
+            (trip && trip->distance <= route->distance))
+          continue;
+        if (bench) {
+          const auto stops = survey_stops (*route, Machine::bike);
+          const auto stop = std::ranges::find_if (stops, [&] (const auto& s) {
+            return places[s.turnoff.place].kind ==
+                     terrain::PlaceKind::ViewBench &&
+                   s.turnoff.miss < 15.f * u::m &&
+                   s.turnoff.station > 150.f * u::m &&
+                   std::ranges::none_of (route->junctions, [&] (const auto& j) {
+                     return abs (s.turnoff.station - j.distance) < 150.f * u::m;
+                   });
+          });
+          if (stop == stops.end ())
+            continue;
+          pull_over = stop->turnoff;
+        } else if (std::ranges::count_if (route->junctions, turns) < 3)
+          continue;
+        trip = route;
       }
       if (!trip)
-        throw std::runtime_error ("No three-fork journey from the trailhead");
+        throw std::runtime_error ("No suitable journey from the trailhead");
       // Zero starts at the trailhead. Other takes start on the very
       // same itinerary, just before the requested turn.
       unsigned turn = 0;
@@ -224,6 +243,15 @@ namespace moppe::game {
                                             &PostedRoute::Section::end) -
                   trip->sections.begin ();
         break;
+      }
+      if (pull_over) {
+        std::cerr << "pull-over " << m_route_place_names[pull_over->place]
+                  << '\n';
+        section = std::ranges::lower_bound (trip->sections,
+                                            pull_over->station - 112.f * u::m,
+                                            {},
+                                            &PostedRoute::Section::end) -
+                  trip->sections.begin ();
       }
       const auto start = trip->line.points[section];
       at = destination_ground (start).on_ground (start);
@@ -412,6 +440,28 @@ namespace moppe::game {
           pointer_button (PointerButton::Primary, false, x, y);
           ++p.cue;
         }
+      }
+    }
+    if (const auto* scene = environment ("MOPPE_DEMO_CHOICE")) {
+      for (const auto& choice : p.choices) {
+        const bool fork = std::string_view (scene) == "junction";
+        const bool resume = p.paused && p.braking;
+        if (fork != bool (choice.exit) || choice.planned != resume ||
+            p.cue != (resume ? 2 : 1))
+          continue;
+        const auto x = choice.label.x (), y = choice.label.y ();
+        pointer_move (x, y, {}, {});
+        if (resume ? p.age > 18.f * u::s
+                   : choice.station - p.road->readout ()->station <
+                       (fork ? 38.f : 70.f) * u::m) {
+          using platform::PointerButton;
+          pointer_button (PointerButton::Primary, true, x, y);
+          pointer_button (PointerButton::Primary, false, x, y);
+          ++p.cue;
+          std::cerr << "choice " << p.cue << ' '
+                    << m_heads_up.map.route ()->name << '\n';
+        }
+        break;
       }
     }
     if (environment ("MOPPE_CRUISE_PEDALS"))
