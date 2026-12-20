@@ -3510,8 +3510,11 @@
                           (swizzle to-eye :y)))
           (response (ground-snow-light snow-share packed press shaded sun
                                        to-eye lambert-base direct overcast))
+          (scree (scree-occlusion (+ local-position (stone-hit-shift skin))
+                                    nil))
+          (albedo (* albedo (- 1.0 (* 0.21 scree))))
           (surface-ao (* rock-ao micro-ao (swizzle snow-data :w)
-                         (contact-ao foot)))
+                         (contact-ao foot) (- 1.0 (* 0.79 scree))))
           (indirect (* (world-sky-indirect (swizzle ambient :xyz)
                                            (swizzle sun-diffuse :xyz) sun
                                            (swizzle sky-sun :xyz) overcast shaded
@@ -3555,13 +3558,15 @@
                                                             rough))) 1.0 0.0)
                         :xyz)))
      (set-output color
-       (vec4 (contact-view foot
+       (vec4 (scree-view
+              (contact-view foot
               (stone-view
                (hazed (+ lit (* (swizzle sun-specular :xyz)
                                 (vec3 0.92 0.97 1.06)
                                 (+ (* flash 3.2) rock-spark)))
                       world eye fog-color (swizzle sky-sun :xyz) relief)
                skin rock-mode) ,footprint)
+              (swizzle foot :z) scree)
              1.0))
      (surface-motion (stone-motion here then skin previous-view-proj)
                      albedo shaded rough-seen)))
@@ -3959,6 +3964,8 @@
                (motion :vec2 :location 1))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (contacts :storage-buffer :binding 12 :element :vec4)
+                 (scree-counts :storage-buffer :binding 13 :element :uint)
+                 (scree-shapes :storage-buffer :binding 14 :element :vec4)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (cache :uniform-block :binding 5 :members #.*ground-cache*)
                  (road-segments :storage-buffer :binding 3 :element :vec4)
@@ -4195,6 +4202,8 @@
                (motion :vec2 :location 1))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (contacts :storage-buffer :binding 12 :element :vec4)
+                 (scree-counts :storage-buffer :binding 13 :element :uint)
+                 (scree-shapes :storage-buffer :binding 14 :element :vec4)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (normals :texture-2d :binding 1)
                  (sky-gi :texture-2d :binding 2)
@@ -4506,6 +4515,8 @@
                (motion :vec2 :location 1))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (contacts :storage-buffer :binding 12 :element :vec4)
+                 (scree-counts :storage-buffer :binding 13 :element :uint)
+                 (scree-shapes :storage-buffer :binding 14 :element :vec4)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (cache :uniform-block :binding 5 :members #.*ground-cache*)
                  (road-segments :storage-buffer :binding 3 :element :vec4)
@@ -4550,6 +4561,8 @@
                (motion :vec2 :location 1))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (contacts :storage-buffer :binding 12 :element :vec4)
+                 (scree-counts :storage-buffer :binding 13 :element :uint)
+                 (scree-shapes :storage-buffer :binding 14 :element :vec4)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (normals :texture-2d :binding 1)
                  (sky-gi :texture-2d :binding 2)

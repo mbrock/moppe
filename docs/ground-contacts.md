@@ -94,6 +94,31 @@ last few centimetres. The field view shows the nearest boundary on the
 stone too. Orange measures the bed, teal the water and blue a neighbouring
 block. At a join between colours the two distances are equal.
 
+## Loose chips
+
+The little stones scattered around a parent live entirely on the GPU.
+The scatter already knows the supporting triangle. It stores the normal
+clearance of the chip centre, its vertical gap to the water and how wet
+that triangle is. The vertex shader carries both planes across the chip.
+The damp edge follows the slope and the polished edge stays horizontal.
+
+The terrain, its raised grains and the stones can all ask how much sky
+a nearby chip blocks. The pink patches in `MOPPE_CONTACT=field` show this
+short-range effect. Compare the first two views in
+[the shingle pass](../tools/shingle.shots) with `soil`. These chips have
+real 80-face sun shadows. Their diffuse occlusion uses a slightly
+flattened ellipsoid and fades away from the camera between 4.5 and 6.5 m.
+A chip skips its own centre when it looks for neighbours.
+
+With a 24.7 cm maximum radius the occlusion reaches less than half of
+a 75 cm cell. A chip therefore touches at most four cells of the 20 × 20
+index. Each cell has room for 32 shapes. A crowded cell also reads the
+shared overflow. Taking the maximum leaves duplicate shapes harmless
+and the distance test rejects irrelevant ones. The worst case fits
+even if all 4096 chips need all four writes in the overflow. The shape
+records take 456 KiB after the original 192 KiB draw list. Only the
+405-word header and counts need clearing between frames.
+
 ## Water moving around a solid
 
 Two derivatives of the gap and two of water position give the direction
@@ -129,8 +154,8 @@ the `skate` recording from blade height.
 
 The window reuses shapes as the eye moves, including across a world seam.
 Up to 96 nearby stones of at least 12 cm radius share 1 MiB of table data.
-The outer ones fade earlier on a crowded bank. Smaller chips rely on
-the ordinary depth and shadow passes. This field is approximate at sharp
+The outer ones fade earlier on a crowded bank. The smaller chips have
+their own index described above. The field is approximate at sharp
 ridges and inside folds. A ray could step past a surface if it used these
 distances for sphere tracing. Cinematic mesh queries use
 [actual triangles](nhal.md#cinematic-lighting).

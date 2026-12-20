@@ -74,6 +74,56 @@
 (define-shader-program boulder-cull
   :compute boulder-cull-compute)
 
+(defparameter *scree-fan*
+  '((fan-grid :vec4)      ; side, slots per cell, first shape, first count
+    (fan-options :vec4))) ; contacts, water sheet
+
+;;; The level sheet cuts a horizontal line across a sloping bed.
+(define-shader-abstraction stone-water-depth (xz bed live)
+  `(only-where ,live 0.0
+     (let* ((spacing (vec2 (swizzle scale :x) (swizzle scale :z)))
+            (grid (/ ,xz spacing))
+            (extent (swizzle size :xy)))
+       (only-where (wet-cell heights water-levels grid extent) 0.0
+         (- (* (swizzle (sheet-between water-levels grid extent) :x)
+               (swizzle scale :y)) ,bed)))))
+
+;;; The largest chip is 24.7 cm in radius. Its sky shadow reaches
+;;; 1.5 radii, just under half the pitch. Only the four bins touching
+;;; the nearest grid corner can see it. Drop even those if the disc
+;;; misses the bin. The maximum in scree-occlusion ignores write order.
+(define-shader-abstraction scree-stamp (cell shape delta reach2)
+  `(let* ((q (max ,delta (vec2 0.0 0.0))))
+     (when (< (dot q q) ,reach2)
+       (let* ((index ,cell)
+              (n (atomic-add counts (+ (uint (swizzle fan-grid :w)) index)
+                             (uint 1)))
+              (limit (uint (swizzle fan-grid :y)))
+              (base (uint (swizzle fan-grid :z)))
+              (side (uint (swizzle fan-grid :x))))
+         (when (< n limit)
+           (set-buffer-element chips (+ base (* index limit) n) ,shape))
+         (when (>= n limit)
+           (let* ((extra (atomic-add counts (uint 4) (uint 1))))
+             (set-buffer-element chips (+ base (* side side limit) extra)
+                                 ,shape)))))))
+
+(define-shader-abstraction scree-occupy (point radius)
+  `(let* ((side (swizzle fan-grid :x))
+          (rel ,point)
+          (p (scree-cell (swizzle rel :xz) side))
+          (base (floor (- p (vec2 0.5 0.5))))
+          (cell (+ (uint (swizzle base :x))
+                   (* (uint side) (uint (swizzle base :y)))))
+          (r2 (* ,radius ,radius))
+          (reach2 (* 4.0 r2))
+          (shape (vec4 rel (/ 1.0 r2)))
+          (d (- p (+ base (vec2 1.0 1.0)))))
+     (scree-stamp cell shape d reach2)
+     (scree-stamp (+ cell (uint 1)) shape (* d (vec2 -1.0 1.0)) reach2)
+     (scree-stamp (+ cell (uint side)) shape (* d (vec2 1.0 -1.0)) reach2)
+     (scree-stamp (+ cell (uint side) (uint 1)) shape (* -1.0 d) reach2)))
+
 ;;; Scatter fans of broken stone at the base of larger rocks. A parent
 ;;; outside the frustum can still contribute fragments. A stable hash
 ;;; places them on the actual drawn triangle, even on a steep face.
@@ -92,8 +142,12 @@
                  (terrain :uniform-block :binding 6 :members #.*terrain*)
                  (road-segments :storage-buffer :binding 7 :element :vec4)
                  (road-index :storage-buffer :binding 8 :element :uint)
+                 (counts :storage-buffer :binding 9 :element :uint
+                         :access :read-write)
+                 (fan :uniform-block :binding 10 :members #.*scree-fan*)
                  (heights :texture-2d :binding 0)
-                 (fine-heights :texture-2d :binding 2)))
+                 (fine-heights :texture-2d :binding 2)
+                 (water-levels :texture-2d :binding 13)))
   ;; Each row of 64 groups expands one block of 64 parents.
   ;; Adjacent lanes evaluate adjacent chips, never an entire fan
   ;; serially in the only active lane of a distant tile.
@@ -165,8 +219,19 @@
                                  (normal (normalize
                                           (vec3 (- 0.0 (swizzle p :y))
                                                 1.0 (- 0.0 (swizzle p :z)))))
-                                 (y (- (swizzle p :x)
-                                       (* r (- 0.76 (* 0.98 keep))))))
+                                 (bed (swizzle p :x))
+                                 (lift (* r (- (* 0.98 keep) 0.76)))
+                                 (y (+ bed lift))
+                                 (rel (- (vec3 (swizzle xz :x) y
+                                               (swizzle xz :y))
+                                         (swizzle camera-position :xyz)))
+                                 (live (and (> (swizzle fan-options :x) 0.5)
+                                            (< (dot rel rel) 49.0)))
+                                 (wet (stone-water-depth xz bed
+                                        (and live (> (swizzle fan-options :y)
+                                                     0.5)))))
+                            (when live
+                              (scree-occupy rel r))
                             (atomic-add arguments (uint 1) (uint 1))
                             (set-buffer-element
                               chips dst (vec4 (swizzle xz :x) y
@@ -176,7 +241,8 @@
                             (set-buffer-element
                               chips (+ dst (uint 2))
                               (vec4 (bit-cast :float child)
-                                    0.0 0.0 0.0))))))))))))))))
+                                    (* lift (swizzle normal :y)) (- lift wet)
+                                    (smoothstep 0.0 0.055 wet)))))))))))))))))
 
 (define-shader-program scree
   :compute scree-compute)
@@ -331,6 +397,7 @@
   `(let* ((d (swizzle ,relative :xz))
           (d2 (dot d d))
           (live (and (> (swizzle class :z) 0.5) (< d2 576.0)
+                     (< (swizzle class :y) 1.5)
                      (>= (swizzle rock :w) 0.12))))
      (only-where live (vec4 0.0 0.0 0.0 0.0)
        (let* ((point (+ (swizzle camera-position :xyz) ,relative))
@@ -340,16 +407,9 @@
               (gradient (swizzle fit :yz))
               (height (swizzle point :y))
               (gap (/ (- height bed) (sqrt (+ 1.0 (dot gradient gradient)))))
-              (spacing (vec2 (swizzle scale :x) (swizzle scale :z)))
-              (grid (/ xz spacing))
-              (extent (swizzle size :xy))
-              (level
-                (only-where (> (swizzle class :w) 0.5) bed
-                  (only-where (wet-cell heights water-levels grid extent) bed
-                    (* (swizzle (sheet-between water-levels grid extent) :x)
-                       (swizzle scale :y)))))
-              (wet (smoothstep 0.0 0.055 (- level bed))))
-         (vec4 gap (- height level) wet
+              (water (stone-water-depth xz bed (> (swizzle class :w) 0.5)))
+              (wet (smoothstep 0.0 0.055 water)))
+         (vec4 gap (- height bed water) wet
                (- 1.0 (smoothstep 324.0 576.0 d2)))))))
 
 ;;; Chips arrive already compacted. The eye and both sun maps must
@@ -394,7 +454,8 @@
   (let* ((row (boulder-row instance-index))
          (rock (buffer-element rocks row))
          (ground (buffer-element rocks (+ row (uint 1))))
-         (b (shape-boulder rock ground (buffer-element rocks (+ row (uint 2)))
+         (identity (buffer-element rocks (+ row (uint 2))))
+         (b (shape-boulder rock ground identity
                            (tree-root (swizzle rock :xyz) (swizzle world :xy)
                                       (assume-quantity
                                        (swizzle camera-position :xyz)
@@ -445,7 +506,15 @@
                                       (- 0.49 (* 0.08 hue)))
                                 value)))
     (set-output moisture moist)
-    (set-output bed-gaps (boulder-bed rel))
+    ;; A chip carries both planes from the scatter. Its radius is small
+    ;; enough to use that triangle across the whole stone.
+    (set-output bed-gaps
+      (only-where (> (swizzle class :y) 1.5) (boulder-bed rel)
+        (vec4 (+ (swizzle identity :y) (dot raised (swizzle ground :xyz)))
+              (+ (swizzle identity :z) (swizzle raised :y))
+              (swizzle identity :w)
+              (* (swizzle class :z)
+                 (- 1.0 (smoothstep 20.25 42.25 (dot rel rel)))))))
     (set-output centre-rel origin)
     (set-output slab (vec4 offset (swizzle rock :w)))
     (set-output joint (vec4 salt (tree-hash seed (uint 35))))
@@ -481,6 +550,8 @@
                  (cloud-shade :storage-buffer :binding 10 :element :float)
                  (light-data :storage-buffer :binding 11 :element :vec4)
                  (contacts :storage-buffer :binding 12 :element :vec4)
+                 (scree-counts :storage-buffer :binding 13 :element :uint)
+                 (scree-shapes :storage-buffer :binding 14 :element :vec4)
                  (closure :texture-2d :binding 9)
                  (sky-gi :texture-2d :binding 10)
                  (horizon-a :texture-2d :binding 11)
@@ -597,7 +668,8 @@
          (pool (clamp (- 1.0 (* 3.65 joint-gap)) 0.0 1.0))
          (side-shadow (* (swizzle neighbour :w)
                          (+ (* 0.31 pinch) (* 0.69 pool pool))))
-         (depth (clamp (* radius 0.27) 0.061 0.39))
+         (chips-ao (scree-occlusion relative centre-rel))
+         (depth (clamp (* radius 0.27) 0.015 0.39))
          (seat (smoothstep -0.014 depth soil-height))
          (contact (mix (smoothstep -0.03 0.41 rise) seat near-bed))
          (wicked (* damp 0.74 (- 1.0 contact)))
@@ -605,7 +677,8 @@
          (surface (* (mix rock-lichen moss-col moss-mask)
                      (mix 1.0 (mix 0.44 0.28 wash) wet-collar)
                      (mix (mix 0.36 0.51 near-bed) 1.0 contact)
-                     (- 1.0 (* 0.33 side-shadow))))
+                     (- 1.0 (* 0.33 side-shadow))
+                     (- 1.0 (* 0.26 chips-ao))))
          ;; Height in metres. Convert its two screen differences back
          ;; to a tangent gradient; the determinant can vanish on a
          ;; silhouette. All differences stay in the local frame.
@@ -705,7 +778,8 @@
          (response (snow-light cap 0.0 0.0 n light view
                                lambert visibility overcast))
          (ao (* (mix (mix 0.58 0.22 near-bed) 0.96 contact) crevice-ao
-                (- 1.0 (* 0.67 side-shadow)) (- 1.0 (* 0.51 fissure))))
+                (- 1.0 (* 0.67 side-shadow)) (- 1.0 (* 0.51 fissure))
+                (- 1.0 (* 0.78 chips-ao))))
          (diffuse (+ (* sun-light (swizzle response :w) crevice-ao)
                      (* indirect ao (swizzle response :xyz))
                      (lamp-light lamp lamp-color world-position n)))
@@ -739,7 +813,8 @@
                     :xyz)
                   (+ (* surface diffuse) wet-spec mica-glint)))))
     (set-output color
-      (vec4 (contact-view
+      (vec4 (scree-view
+             (contact-view
               (if (and (> near-bed 0.0)
                        (< (mix soil-height water-height shore) joint-gap))
                   (vec4 (mix soil-height water-height shore)
@@ -751,6 +826,7 @@
                        (swizzle sky-sun :xyz) relief)
                 skin rock-mode)
               area)
+             (swizzle neighbour :z) chips-ao)
             1.0))
     (surface-motion (stone-motion here then skin previous-view-proj)
                     surface n (if (> rock-mode 0.5) seen

@@ -156,3 +156,54 @@
                       (vec3 1.0 1.0 0.82) line)))
       (mix lit fill (* 0.87 (swizzle hit :w)
                        (- 1.0 (smoothstep 0.4 0.55 d)))))))
+
+;;; Smaller than the sculpted tables. The GPU already placed every
+;;; loose chip on a triangle. Read its short-range sky obstruction from
+;;; the same frame's scatter. Each cell covers 75 cm and a chip restores
+;;; full visibility within half a cell, so only one bin is needed.
+(define-shader-function scree-cell (p side)
+  (+ (* p 1.33333333) (* 0.5 (vec2 side side))))
+
+(define-shader-abstraction scree-occlusion (relative self)
+  `(let* ((position ,relative)
+          (xz (swizzle position :xz))
+          (d2 (dot position position))
+          (side (buffer-element scree-counts (uint 0)))
+          (on (and (> side (uint 0)) (< d2 42.25))))
+     (only-where on 0.0
+       (let* ((p (floor (scree-cell xz (float side))))
+              (cell (+ (uint (swizzle p :x))
+                       (* side (uint (swizzle p :y)))))
+              (limit (buffer-element scree-counts (uint 1)))
+              (base (buffer-element scree-counts (uint 2)))
+              (start (+ base (* cell limit)))
+              (head (+ cell (buffer-element scree-counts (uint 3))))
+              ;; Crowded cells include the entire overflow. No marks
+              ;; outside a chip's radius survive and max is idempotent.
+              (local (buffer-element scree-counts head))
+              (extra (if (> local limit)
+                         (buffer-element scree-counts (uint 4)) (uint 0)))
+              (end (+ (min limit local) extra))
+              (spill (+ base (* side side limit)))
+              (shade
+                (counted-fold (i end largest 0.0)
+                  (let* ((row (if (< i limit) (+ start i)
+                                  (+ spill (- i limit))))
+                         (shape (buffer-element scree-shapes row))
+                         (centre (swizzle shape :xyz))
+                         ,@(when self `((delta (- centre ,self))))
+                         (d (* (- position centre) (vec3 1.0 1.16 1.0)))
+                         (q (* (dot d d) (swizzle shape :w)))
+                         (inside (- 1.0 (smoothstep 0.29 2.25 q))))
+                    (max largest
+                         ,(if self
+                              '(if (> (dot delta delta) 0.00006) inside 0.0)
+                              'inside))))))
+         (* shade (- 1.0 (smoothstep 20.25 42.25 d2)))))))
+
+;;; Magenta in the contact survey distinguishes loose chips from
+;;; the blue contours of the large stones that shed them.
+(define-shader-function scree-view (lit mode shade)
+  (if (> mode 1.5)
+      (mix lit (vec3 1.0 0.045 0.40) (smoothstep 0.01 0.82 shade))
+      lit))

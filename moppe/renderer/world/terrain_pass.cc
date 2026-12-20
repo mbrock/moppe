@@ -581,10 +581,33 @@ namespace moppe::nhal::world {
   void TerrainPass::prepare_contacts (const render::FrameParams& params,
                                       std::span<const LocalStone> stones) {
     m_contacts = contact_grid (m_frame.device (), params, stones);
+    // The scree pass may not run this frame. Keep an empty header
+    // valid even after turning away from a bank or unloading a tile.
+    m_scree_counts = m_scree_chips = {};
+    constexpr std::array<std::uint32_t, 4> empty {};
+    m_empty_scree =
+      m_frame.device ().upload (std::span<const std::uint32_t> (empty));
   }
 
   void TerrainPass::bind_contacts () const {
     m_frame.device ().set_buffer (12, m_contacts);
+  }
+
+  void TerrainPass::set_scree (Buffer counts, Buffer chips) {
+    m_scree_counts = counts;
+    m_scree_chips = chips;
+  }
+
+  void TerrainPass::bind_stone_contacts () const {
+    bind_contacts ();
+    auto& device = m_frame.device ();
+    if (m_scree_counts) {
+      device.set_buffer (13, m_scree_counts);
+      device.set_buffer (14, m_scree_chips);
+    } else {
+      device.set_buffer (13, m_empty_scree);
+      device.set_buffer (14, m_empty_scree);
+    }
   }
 
   void TerrainPass::bind_roads (int first) {
@@ -922,7 +945,7 @@ namespace moppe::nhal::world {
     device.set_texture (14, water.levels ? water.levels : m_frame.black ());
     device.set_texture (15, water.shore_surf ? water.shore_surf : water.still);
     bind_roads ();
-    bind_contacts ();
+    bind_stone_contacts ();
   }
 
   void TerrainPass::bind_ground (const TerrainStandInfo& stand,
@@ -937,7 +960,7 @@ namespace moppe::nhal::world {
     device.set_texture (14, water.levels ? water.levels : m_frame.black ());
     device.set_texture (15, water.shore_surf ? water.shore_surf : water.still);
     bind_roads ();
-    bind_contacts ();
+    bind_stone_contacts ();
   }
 
   void TerrainPass::bind_ground_textures (const TerrainStandInfo& stand) {
