@@ -573,26 +573,6 @@
 (define-shader-function water-extinction (running rapids)
   (* (vec3 0.42 0.17 0.24) (+ (mix 1.0 1.7 running) (* 3.0 rapids))))
 
-;;; Outward direction on the water sheet, not on the screen. The
-;;; two derivatives of the gap give its gradient in the basis of the
-;;; pixel's world-space diagonals. A stone just grazing the surface has
-;;; almost no horizontal normal. Let the moving water pass over it.
-(define-shader-function water-obstacle (foot dx dy gap-x gap-y footprint)
-  (let* ((d (swizzle foot :x))
-         (det (- (* (swizzle dx :x) (swizzle dy :z))
-                 (* (swizzle dy :x) (swizzle dx :z)))))
-    (only-where (and (< d 0.53) (> (abs det) 1.0e-12)) (vec3 0.0 0.0 0.0)
-      (let* ((g (/ (vec2 (- (* gap-x (swizzle dy :z))
-                             (* gap-y (swizzle dx :z)))
-                          (- (* gap-y (swizzle dx :x))
-                             (* gap-x (swizzle dy :x))))
-                   det))
-             (length (sqrt (dot g g)))
-             (weight (* (swizzle foot :w) (smoothstep 0.12 0.72 length)
-                        (- 1.0 (smoothstep 0.018 0.085 footprint))
-                        (- 1.0 (smoothstep 0.26 0.53 d)))))
-        (vec3 (/ g (max length 0.001)) weight)))))
-
 ;;; Near the upstream face a short standing wave carries broken foam.
 ;;; Shorter ripples cross its lip. The wetting meniscus remains when
 ;;; the river slows. Return the slope and the source for the foam map.
@@ -793,7 +773,7 @@
                    (- 1.0 (smoothstep 0.8 3.2 depth))))
          (foot (contact-at world-rel))
          (gap-to-bank (swizzle foot :x))
-         (obstacle (water-obstacle foot w-dx w-dy (derivative-x gap-to-bank)
+         (obstacle (contact-edge foot w-dx w-dy (derivative-x gap-to-bank)
                                    (derivative-y gap-to-bank) footprint))
          (away (swizzle obstacle :xy))
          (incident (dot downstream away))

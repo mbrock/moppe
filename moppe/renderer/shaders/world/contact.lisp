@@ -108,6 +108,26 @@
 (define-shader-abstraction contact-at (relative)
   `(contact-near ,relative nil))
 
+;;; Outward direction across the receiving sheet, on water or snow.
+;;; Recover the gap gradient from its two screen differences and the
+;;; corresponding world-space steps. A submerged ledge nearly parallel
+;;; to the sheet has too little horizontal gradient to deflect it.
+(define-shader-function contact-edge (foot dx dy gap-x gap-y footprint)
+  (let* ((d (swizzle foot :x))
+         (det (- (* (swizzle dx :x) (swizzle dy :z))
+                 (* (swizzle dy :x) (swizzle dx :z)))))
+    (only-where (and (< d 0.53) (> (abs det) 1.0e-12)) (vec3 0.0 0.0 0.0)
+      (let* ((g (/ (vec2 (- (* gap-x (swizzle dy :z))
+                             (* gap-y (swizzle dx :z)))
+                          (- (* gap-y (swizzle dx :x))
+                             (* gap-x (swizzle dy :x))))
+                   det))
+             (length (sqrt (dot g g)))
+             (weight (* (swizzle foot :w) (smoothstep 0.12 0.72 length)
+                        (- 1.0 (smoothstep 0.018 0.085 footprint))
+                        (- 1.0 (smoothstep 0.26 0.53 d)))))
+        (vec3 (/ g (max length 0.001)) weight)))))
+
 ;;; The individual shoot and the distant sward read the same opening.
 ;;; Don't reject a whole 44 cm patch because one foot crosses it.
 (define-shader-function contact-cover (hit)

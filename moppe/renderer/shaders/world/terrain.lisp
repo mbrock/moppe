@@ -3368,7 +3368,18 @@
                          (dry-ground-base-rough ,dry) compaction
                          (dry-ground-canopy-density ,dry))))
           (foot (contact-at local-position))
-          (albedo (contact-soil albedo foot xz micro ,footprint snow-share))
+          (gap (swizzle foot :x))
+          (gap-x (derivative-x gap))
+          (gap-y (derivative-y gap))
+          (edge (only-where (> snow-share 0.005) (vec3 0.0 0.0 0.0)
+                  (contact-edge foot across along gap-x gap-y ,footprint)))
+          (bank (snow-bank xz (swizzle edge :xy) gap 0.0
+                           (* (swizzle edge :z) snow-share (- 1.0 packed)
+                              (smoothstep 0.57 0.84 (swizzle normal :y)))
+                           normal dir ,footprint))
+          (albedo (* (contact-soil albedo foot xz micro ,footprint snow-share)
+                     (mix (vec3 1.0 1.0 1.0) (bank-tint (bank-hit-gap bank))
+                          (* (swizzle edge :z) snow-share))))
           (bare (* (max rock-env slab) natural-ground
                    (- 1.0 snow-share) (- 1.0 puddle)))
           (skin
@@ -3402,7 +3413,7 @@
                        grit-slope)
                     planar-w
                     (- 1.0 puddle)))
-          (near-slope (swizzle snow-data :xy))
+          (near-slope (+ (swizzle snow-data :xy) (bank-hit-slope bank)))
           (rock-dn (* (rock-detail-dn rock-hit)
                       (* rock-env (- 1.0 (* 0.70 snow-share)))
                       (- 1.0 puddle)))
@@ -3520,7 +3531,9 @@
                                     nil))
           (albedo (* albedo (- 1.0 (* 0.21 scree))))
           (surface-ao (* rock-ao micro-ao (swizzle snow-data :w)
-                         (contact-ao foot) (- 1.0 (* 0.79 scree))))
+                         (contact-ao (vec4 (bank-hit-gap bank)
+                                           (swizzle foot :yzw)))
+                         (- 1.0 (* 0.79 scree))))
           (indirect (* (world-sky-indirect (swizzle ambient :xyz)
                                            (swizzle sun-diffuse :xyz) sun
                                            (swizzle sky-sun :xyz) overcast shaded
@@ -3574,8 +3587,12 @@
                skin rock-mode) ,footprint)
               (swizzle foot :z) scree)
              1.0))
-     (surface-motion (stone-motion here then skin previous-view-proj)
-                     albedo shaded rough-seen)))
+     (surface-motion
+       (stone-motion here
+         (+ then (* previous-view-proj
+                    (vec4 (* dir (bank-hit-travel bank)) 0.0)))
+         skin previous-view-proj)
+       albedo shaded rough-seen)))
 
 ;;; MaterialCache snaps its resident window in eight-texel steps.
 ;;; A level has 255 texels either side of its centre. At radius 244
