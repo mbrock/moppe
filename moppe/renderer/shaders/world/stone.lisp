@@ -84,7 +84,7 @@
 ;;; of sampling another four complete profiles over the neighbouring faces.
 ;;; The coefficients close over 16 m. A sheared, warped cell retains
 ;;; its sign but its inset is no longer a safe sphere-tracing step.
-(define-shader-abstraction stone-section (p slope)
+(define-shader-abstraction stone-section (p lime slope)
   (flet ((plane (x y z)
            (let* ((n `(vec3 ,x ,y ,z)) (d `(dot ,p ,n)))
              (if slope `(vec4 ,n ,d) d)))
@@ -122,9 +122,22 @@
             (joint ,(joint 'seam 'broken 0.009 33.0))
             (bed ,(fold '(+ v (* 0.31 fold))))
             (split ,(joint 'bed (opens 't0 0.08 0.45) 0.007 16.0))
-            (cut ,(if slope '(if (> (swizzle joint :w) (swizzle split :w))
-                                  joint split)
-                       '(max joint split)))
+            ;; A limestone sheet opens into flatter, wider beds.
+            ;; Vary the thickness along the dip. Blend the openings
+            ;; after folding so every proportion closes at 16 m.
+            (beds
+              (only-where (> ,lime 0.001) split
+                (let* ((rise ,(fold (plane 0.125 1.125 -0.0625)))
+                       (shelf ,(fold `(+ ,(plane 0.0625 2.375 -0.0625)
+                                         (* 0.67 rise) (* 0.34 warp)
+                                         (* 0.066 t1) (* 0.035 t2))))
+                       (washed ,(opens '(+ fold (* 0.4 t1) (* 0.24 t0))
+                                       0.085 0.37))
+                       (ledge ,(joint 'shelf 'washed 0.021 13.0)))
+                  (mix split ledge ,lime))))
+            (cut ,(if slope '(if (> (swizzle joint :w) (swizzle beds :w))
+                                 joint beds)
+                      '(max joint beds)))
             (flake ,(fold '(+ (* 3.0 v) (* 2.0 warp))))
             (profile (+ (* 0.023 cut) (* 0.008 flake)
                         (* 0.010 t1) (* 0.004 t2) (* 0.003 t3))))
@@ -133,17 +146,18 @@
                                     :joint (swizzle cut :w))
             'profile))))
 
-(define-shader-function stone-depth (p)
-  (stone-section p nil))
+(define-shader-function stone-depth (p lime)
+  (stone-section p lime nil))
 
-(define-shader-function stone-profile (p)
-  (stone-section p t))
+(define-shader-function stone-profile (p lime)
+  (stone-section p lime t))
 
 (define-shader-struct stone-hit
   (tilt :vec3)
   (mineral :vec3)
   (shift :vec3)
   (recess :float)
+  (polish :float)
   (light :float)
   (weight :float))
 
@@ -152,10 +166,10 @@
 ;;; step along an oblique ray. Cap the stride at 4 mm, then divide any
 ;;; remaining depth between the last two probes. On the first sign
 ;;; change tighten the bracket once across the crease.
-(define-shader-function stone-intersection (p ray)
+(define-shader-function stone-intersection (p ray lime)
   (let* ((bracket
            (counted-fold (i (uint 10) state
-                           (vec4 0.0 (stone-depth p) 0.0 0.0))
+                           (vec4 0.0 (stone-depth p lime) 0.0 0.0))
              (only-where (> (swizzle state :y) 0.0) state
                (let* ((before (swizzle state :x))
                       (last (swizzle state :y))
@@ -163,21 +177,21 @@
                       (d (if (= i (uint 9)) 0.036
                              (if (= i (uint 8))
                                  (max near (mix before 0.036 0.47)) near)))
-                      (gap (- (stone-depth (- p (* ray d))) d)))
+                      (gap (- (stone-depth (- p (* ray d)) lime) d)))
                  (vec4 d gap before last)))))
          (b (swizzle bracket :x))
          (a (swizzle bracket :z))
          (hi (- 0.0 (swizzle bracket :y)))
          (lo (swizzle bracket :w))
          (first (mix a b (/ lo (max 0.0000001 (+ lo hi)))))
-         (gap (- (stone-depth (- p (* ray first))) first))
+         (gap (- (stone-depth (- p (* ray first)) lime) first))
          (left (if (> gap 0.0) (vec2 first gap) (vec2 a lo)))
          (right (if (> gap 0.0) (vec2 b hi) (vec2 first (- 0.0 gap))))
          (total (max 0.0000001 (+ (swizzle left :y) (swizzle right :y)))))
     (mix (swizzle left :x) (swizzle right :x) (/ (swizzle left :y) total))))
 
-(define-shader-function stone-blocker (p sun depth step-m)
-  (let* ((over (- depth (stone-depth (+ p (* sun step-m))))))
+(define-shader-function stone-blocker (p sun depth step-m lime)
+  (let* ((over (- depth (stone-depth (+ p (* sun step-m)) lime))))
     (smoothstep 0.001 0.007 over)))
 
 ;;; A stretched grain, cut obliquely to all three world axes. Integer
@@ -207,10 +221,9 @@
 ;;; Sheets of mica follow a folded cleavage. They separate into
 ;;; flakes before crossing the next block. Rare quartz lenses run
 ;;; obliquely to the beds, narrowing where the matrix is finer.
-(define-shader-function stone-minerals (at face pixel fleck grain crystal)
+(define-shader-function stone-minerals (at face pixel fleck grain crystal lime)
   (let* ((bed (stone-face-bed face))
          (warp (stone-face-warp face))
-         (joint (stone-face-joint face))
          (vein (+ (dot at (vec3 -0.1875 1.1875 0.375))
                   (* 0.37 warp) (* 0.031 (- fleck 0.5))
                   (* 0.008 (- grain 0.5))))
@@ -236,10 +249,23 @@
                      (+ 1.085 (* 0.39 spar) (* 0.68 (- grain 0.5))
                         (* 0.22 (- fleck 0.5)) (* 0.915 (- crystal 0.5)))))
          (lens (* (vec3 3.11 2.87 2.58) (+ 0.47 (* 0.58 grain)
-                                           (* 0.45 crystal)))))
-    (vec4 (mix granite lens quartz) joint)))
+                                           (* 0.45 crystal))))
+         ;; A darker lamina in the chalk breaks into little pits.
+         (trace (abs (- (fract (+ (* 5.75 (swizzle at :y))
+                                  (* 0.125 (swizzle at :x))
+                                  (* 0.75 warp) (* 0.19 fleck)
+                                  (* 0.07 grain))) 0.5)))
+         (stain (* (- 1.0 (smoothstep 0.012 0.095 trace))
+                   (smoothstep 0.19 0.68 fleck)))
+         (chalk (* (mix (vec3 1.04 1.06 1.09) (vec3 1.42 1.235 1.04)
+                        (smoothstep 0.095 0.87 fleck))
+                   (+ 1.094 (* 0.55 (- grain 0.5))
+                      (* 0.43 (- crystal 0.5)) (* -0.35 stain)
+                      (* -0.39 dark)))))
+    (vec4 (mix (mix granite lens quartz) chalk lime)
+          (* (- 1.0 lime) quartz))))
 
-(define-shader-function stone-skin (surface n view sun pixel weight mode)
+(define-shader-function stone-skin (surface n view sun pixel weight mode lime)
   (let* ((coarse (vec3 (dot surface (vec3 2.0 -1.0 2.0))
                        (dot surface (vec3 2.0 2.0 -1.0))
                        (dot surface (vec3 -1.0 2.0 2.0))))
@@ -248,10 +274,10 @@
                           (vec3 0.042 0.032 -0.017))))
          (nv (max 0.0 (dot n view)))
          (ray (/ view (max nv 0.28)))
-         (depth (if (> mode 3.5) (stone-depth p)
-                    (stone-intersection p ray)))
+         (depth (if (> mode 3.5) (stone-depth p lime)
+                    (stone-intersection p ray lime)))
          (at (if (> mode 3.5) p (- p (* ray depth))))
-         (face (stone-profile at))
+         (face (stone-profile at lime))
          (relief (swizzle (stone-face-profile face) :xyz))
          (resolved (- 1.0 (smoothstep 0.005 0.033 pixel)))
          (fine (- 1.0 (smoothstep 0.005 0.016 pixel)))
@@ -270,26 +296,29 @@
                (* 0.017 (+ (* (swizzle fleck :x) (vec3 2.0 -1.0 2.0))
                            (* (swizzle fleck :y) (vec3 2.0 2.0 -1.0))
                            (* (swizzle fleck :z) (vec3 -1.0 2.0 2.0))))
-               (* fine 0.29 (swizzle grain :xyz))))
+               (* fine (mix 0.29 0.215 lime) (swizzle grain :xyz))))
          (slope (- g (* n (dot g n))))
          (tilt (/ slope (sqrt (+ 1.0 (* 0.55 (dot slope slope))))))
          (nl (max 0.0 (dot n sun)))
          (shadow
            (only-where (and (< mode 3.5) (> nl 0.01)) 0.0
-             (max (stone-blocker at sun (- depth (* 0.012 nl)) 0.012)
-                  (max (stone-blocker at sun (- depth (* 0.032 nl)) 0.032)
-                       (stone-blocker at sun (- depth (* 0.072 nl)) 0.072)))))
+             (max (stone-blocker at sun (- depth (* 0.012 nl)) 0.012 lime)
+                  (max (stone-blocker at sun (- depth (* 0.032 nl)) 0.032 lime)
+                       (stone-blocker at sun (- depth (* 0.072 nl))
+                                      0.072 lime)))))
          (w (* weight (smoothstep 0.03 0.24 nv)))
          (mineral (stone-minerals at face pixel (swizzle fleck :w)
-                                  (mix 0.5 (swizzle grain :w) fine) crystal)))
+                                  (mix 0.5 (swizzle grain :w) fine)
+                                  crystal lime)))
     (make-stone-hit :tilt (* w tilt)
                     :mineral (mix (vec3 1.0 1.0 1.0) (swizzle mineral :xyz) w)
                     :shift (* w (- at p))
                     :recess (* w (mix (smoothstep 0.008 0.034 depth)
-                                        (swizzle mineral :w) 0.77))
+                                    (stone-face-joint face) 0.77))
+                    :polish (* w (swizzle mineral :w))
                     :light (- 1.0 (* w 0.83 shadow)) :weight w)))
 
-(define-shader-abstraction read-stone (p n view sun pixel distance mask mode)
+(define-shader-abstraction read-stone (p n view sun pixel distance mask mode lime)
   `(let* ((range-m (assume-quantity ,distance :quantity :distance :unit :metre))
           (fade (representation
                   (smoothstep (quantity 15.0 :quantity :distance :unit :metre)
@@ -302,8 +331,8 @@
         (make-stone-hit :tilt (vec3 0.0 0.0 0.0)
                         :shift (vec3 0.0 0.0 0.0)
                         :mineral (vec3 1.0 1.0 1.0) :recess 0.0
-                        :light 1.0 :weight 0.0))
-       (stone-skin ,p ,n ,view ,sun ,pixel amount ,mode))))
+                        :polish 0.0 :light 1.0 :weight 0.0))
+       (stone-skin ,p ,n ,view ,sun ,pixel amount ,mode ,lime))))
 
 ;;; The hit lies on this pixel's eye ray: its current UV is unchanged.
 ;;; In the previous camera a fracture moves differently from its lip.

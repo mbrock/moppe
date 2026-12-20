@@ -1,0 +1,16 @@
+# The first three faces lie on the limestone sheet, the last three
+# on crystalline basement. In relief mode watch a fleck disappear
+# behind the lip of a joint. In field mode follow the cut in red.
+# MOPPE_ROCK=relief MOPPE_CONTACT=soil MOPPE_HUD=none MOPPE_DAY=0 \
+#   MOPPE_OPENING="$PWD/tools/cleavage.shots" MOPPE_WEATHER=clear \
+#   MOPPE_VIDEO_HEIGHT=1080 tools/record /tmp/cleavage.mp4 opening \
+#   --size 960x540 --clock 11.46 --seconds 22.8 -- --world-size 80 \
+#   --terrain-resolution 4096 --graphics-quality cinematic \
+#   --render-scale 1 --graphics-disable motion-blur,depth-of-field
+world seed 123 resolution 4096 profile play km 80
+shot orchard eye 45117.19 303.06 38515.62 heading -13.1 pitch -8 fov 58 hold 3.8 truck -0.75 pan 5 tilt 2 sway 0
+shot cracks eye 60156.25 269.80 73652.34 heading 118.7 pitch -18 fov 50 hold 3.8 truck .32 rise .05 sway 0
+shot shelf eye 45175.78 312.55 38027.34 heading -173 pitch -18 fov 52 hold 3.8 truck .52 rise .1 sway 0
+shot crevasse eye 64140.62 611.96 69589.84 heading 76.3 pitch -7 fov 58 hold 3.8 truck .53 tilt 4 pan 4 sway 0
+shot quartz eye 64140.62 611.96 69589.84 heading 146.3 pitch -18 fov 42 hold 3.8 truck .37 rise .06 sway 0
+shot flank eye 61015.62 573.52 78710.94 heading 150.4 pitch -7 fov 61 hold 3.8 truck -.5 pan -7 tilt 2 sway 0

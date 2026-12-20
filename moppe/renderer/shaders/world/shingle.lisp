@@ -252,7 +252,7 @@
                       (if (> ,mode 3.5) 0.0 1.0))))
      (make-stone-hit :tilt tilt :shift (* ray (* amount h))
                      :mineral (mix (vec3 1.0 1.0 1.0) scale amount)
-                     :recess (* 0.43 dark)
+                     :recess (* 0.43 dark) :polish 0.0
                      :light (- 1.0 (* 0.92 blocked))
                      :weight amount)))
 
@@ -263,5 +263,6 @@
                   :mineral (* (stone-hit-mineral a) (stone-hit-mineral b))
                   :shift (+ (stone-hit-shift a) (stone-hit-shift b))
                   :recess (+ (stone-hit-recess a) (stone-hit-recess b))
+                  :polish (+ (stone-hit-polish a) (stone-hit-polish b))
                   :light (* (stone-hit-light a) (stone-hit-light b))
                   :weight (+ (stone-hit-weight a) (stone-hit-weight b))))

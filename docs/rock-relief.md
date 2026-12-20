@@ -66,6 +66,26 @@ periodic mineral fields and fade the relief by projected pixel footprint
 and distance (15–36 m). The boulder retains its moss and snow coverage
 and goes through `material-light` in the enabled modes.
 
+## Which way the rock breaks
+
+[Six lateral views](../tools/cleavage.shots) cross the limestone sheet
+and the crystalline basement on the same map. Read the limestone cover
+from the surface survey. An inclined limestone bed opens along a series
+of nearly horizontal ledges of unequal thickness. Iron stains and small
+pits interrupt the pale surface. Where the sheet thins, mix the two
+openings after measuring them. Interpolating their frequencies instead
+would tear the field at the world seam. In granite the exposed quartz
+also lowers the local roughness.
+
+The material cache already uses all four attachments. Its normal
+texture has one lane for pooling rain on almost horizontal ground
+(up component above 0.978). The contribution of the limestone beds
+falls to zero by 0.94. Store them with opposite signs in that lane.
+Both the near and far shaders recover standing water from the positive
+half. This leaves 127 nonzero levels for each. The live shader reads
+the same two fields separately. It uses the coarse height mesh, so an
+eye a metre from the fine cliff sees a different section in that mode.
+
 ## A tumbled block
 
 [Each boulder](../moppe/renderer/shaders/world/boulders.lisp) carries
