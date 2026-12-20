@@ -161,6 +161,21 @@ namespace moppe::game {
         return;
       }
 
+      const auto urgent = [&] (const Job& job) {
+        return job.cast ||
+               (job.physics && (cut || job.distance2 <= dx * dx + dz * dz)) ||
+               (cut && job.distance2 <= g.cut_visual * g.cut_visual) ||
+               (jump && job.visual &&
+                job.distance2 <= g.camera_jump * g.camera_jump);
+      };
+      // The queue normally puts all collision work first. While the
+      // rider's outer ring refills, an unrelated camera cut must still
+      // see its foreground in the very first frame. Keep the ordering
+      // within each group, including the player's immediate neighbours.
+      if (jump && !spawn && !cut)
+        std::stable_partition (
+          m_jobs.begin () + m_cursor, m_jobs.end (), urgent);
+
       const auto publish = [&] (const Job& job, Plan& plan) {
         const auto id = key (job.x, job.z);
         if (job.visual) {
@@ -218,10 +233,7 @@ namespace moppe::game {
       for (; end < m_jobs.size (); ++end) {
         const auto& job = m_jobs[end];
         if (spawn || (!defer && published + end - m_cursor < budget) ||
-            job.cast ||
-            (job.physics && (cut || job.distance2 <= dx * dx + dz * dz)) ||
-            (cut && job.distance2 <= g.cut_visual * g.cut_visual) ||
-            (jump && job.distance2 <= g.camera_jump * g.camera_jump))
+            urgent (job))
           continue;
         break;
       }

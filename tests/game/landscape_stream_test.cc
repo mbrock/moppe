@@ -247,3 +247,49 @@ MOPPE_TEST (detached_camera_traces_stems_without_moving_physics) {
   MOPPE_CHECK (tick (seam, seam).empty ());
   MOPPE_CHECK (obstacles.gather (seam, 16.f * u::m).size () == 1);
 }
+
+MOPPE_TEST (detached_foreground_cannot_queue_behind_distant_physics) {
+  using namespace moppe;
+  using namespace moppe::game;
+  LandscapeStream<int> stream;
+  constexpr auto side = 4096.f * u::m;
+  stream.reset ({
+    .columns = 32,
+    .rows = 32,
+    .width = side,
+    .depth = side,
+    .visual_load = 768.f * u::m,
+    .visual_evict = 1024.f * u::m,
+    .collision_load = 384.f * u::m,
+    .collision_evict = 512.f * u::m,
+    .spawn_collision = 384.f * u::m,
+    .cut_visual = 512.f * u::m,
+    .camera_jump = 192.f * u::m,
+  });
+  const auto start = position (Vec3 (64, 0, 64));
+  mov::TrunkField obstacles;
+  obstacles.set_trunks ({}, plan_extent (side, side));
+  auto tick = [&] (position_t camera, position_t player) {
+    stream.update (
+      camera,
+      player,
+      nullptr,
+      false,
+      obstacles,
+      nullptr,
+      [] (int, int, auto&, auto*, const auto*) {},
+      [] (int, int, const auto&) {},
+      [] (int, int) {});
+  };
+  tick (start, start);
+  const auto collisions = stream.collidable ();
+  // The new edge of the rider's collision ring needs several jobs.
+  // The camera in a different valley needs its nine tiles immediately.
+  const auto camera = position (Vec3 (2112, 0, 2112));
+  const auto rider = position (Vec3 (192, 0, 64));
+  tick (camera, rider);
+  MOPPE_CHECK (stream.visible () == 9);
+  MOPPE_CHECK (stream.collidable () == collisions);
+  tick (camera, rider);
+  MOPPE_CHECK (stream.collidable () == collisions + 2);
+}
