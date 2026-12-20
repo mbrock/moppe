@@ -33,6 +33,9 @@ namespace moppe::game::market {
     std::vector<Welcome> book;
     unsigned meals {};
     Footfall footsteps;
+    // Ease back to the middle of the trail if we lose sight of
+    // someone we have been following.
+    proportion_t in_company {};
 
     const Welcome* last (std::size_t delivery) const;
     void give (play_time_t now,

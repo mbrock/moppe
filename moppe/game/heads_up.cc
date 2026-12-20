@@ -1933,7 +1933,7 @@ namespace moppe::game {
                     m_legend.stops.size ();
     if (w.places.market)
       capacity +=
-        4 + w.places.market->halls.size () + w.places.market->suppers.size () +
+        5 + w.places.market->halls.size () + w.places.market->suppers.size () +
         w.places.market->errands.size () + 3 * w.places.market->hauls.size ();
     for (const auto* line : { w.around.rail, w.around.ferry })
       if (line)
@@ -2097,8 +2097,19 @@ namespace moppe::game {
       for (const auto& p : w.places.market->suppers)
         if (p.cupboard)
           site (p.cupboard->shelf.at, "Wayside cupboard", false);
-      if (visit && !place.after_supper)
+      if (visit && !place.after_supper) {
         site (visit->fire.at, "Supper", true);
+        // Keep the direction as well as the distance. The arrow
+        // turns with the person who took the parcel, and disappears
+        // when there is nobody on the road.
+        if (auto host = market::wayfarer (*visit, logic.m_hospitality, now))
+          marks.push_back ({ .kind = Mark::Kind::Companion,
+                             .position = on_map (at_height (host->at, {})),
+                             .heading = host->heading,
+                             .colour = DisplayColor (.54f, .056f, .197f),
+                             .name = "Keeper",
+                             .max_span = 6500.f * u::m });
+      }
       if (const auto* pair = lane_here (w)) {
         const auto here = [&] (position_t p, const char* name) {
           marks.push_back ({ .kind = Mark::Kind::Place,

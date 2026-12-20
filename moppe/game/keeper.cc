@@ -96,6 +96,12 @@ namespace moppe::game::market {
                turn (a.forward, b.forward, weight) };
     }
 
+    Progress returning (const Turn& trip, seconds_t now) {
+      if (trip.distance == meters_t {})
+        return {};
+      return walk (trip.distance, trip.home - trip.leave, now - trip.leave);
+    }
+
     void follow (Homecoming& scene,
                  const Provisions& p,
                  const Turn& trip,
@@ -106,9 +112,7 @@ namespace moppe::game::market {
       auto& w = scene.walker;
       const Track line { p.walk, p.stations, p.table.forward };
       const bool stayed = trip.distance == meters_t {};
-      const auto back =
-        stayed ? Progress {}
-               : walk (trip.distance, trip.home - trip.leave, now - trip.leave);
+      const auto back = returning (trip, now);
       const auto d = p.walk.distance - trip.out.distance + back.distance;
       auto target = line.point (d);
       const auto end = p.walk.points.back ();
@@ -194,6 +198,25 @@ namespace moppe::game::market {
       };
       return at <= clock && round (clock) == round (at);
     }
+  }
+
+  std::optional<Wayfarer>
+  wayfarer (const Provisions& p, const Hospitality& help, play_time_t clock) {
+    using namespace wayside;
+    const auto now = phase (clock);
+    if (now < p.leave_fire || now >= p.home || p.walk.points.size () < 2)
+      return {};
+    const auto* last = help.last (p.delivery);
+    const auto* gift = last && this_round (last->given, clock) ? last : nullptr;
+    const auto trip = journey (p, gift, now);
+    if (now >= trip.home || (now >= trip.stop && now < trip.leave))
+      return {};
+    const Track line { p.walk, p.stations, p.table.forward };
+    const auto back = returning (trip, now);
+    const auto d = p.walk.distance - trip.out.distance + back.distance;
+    const auto tangent = line.tangent (d);
+    const auto homeward = now >= trip.leave;
+    return Wayfarer { line.point (d), homeward ? tangent : -tangent, homeward };
   }
 
   bool both_orders (const Provisions& p, const Welcome& gift) {

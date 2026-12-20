@@ -6,6 +6,7 @@
 #include <moppe/game/market.hh>
 #include <moppe/game/market_call.hh>
 #include <moppe/game/surroundings.hh>
+#include <moppe/gfx/signal.hh>
 #include <moppe/mov/ground_contact.hh>
 #include <moppe/shared/fishing.hh>
 #include <moppe/terrain/torus.hh>
@@ -33,6 +34,47 @@ namespace moppe::game::market {
     ++w.visits;
     w.shared.reset ();
     carrying.reset ();
+  }
+
+  void
+  watch_keeper (GameSession& session, const Surroundings& here, seconds_t dt) {
+    auto& logic = session.logic ();
+    auto& help = logic.m_hospitality;
+    if (help.book.empty () && help.in_company == proportion_t {})
+      return;
+    const auto together = [&] {
+      const auto* day = here.places ? here.places->market.get () : nullptr;
+      if (!day || help.carrying || logic.m_doing != Doing::on_foot () ||
+          logic.m_camp.resting)
+        return 0.f;
+      const auto now = bus_time (logic);
+      const auto at = session.walker ().position ();
+      const auto period = here.places->period;
+      for (const auto& p : day->suppers) {
+        const auto* note = help.last (p.delivery);
+        if (!note || !note->meeting || note->shared || note->given > now ||
+            seconds_between (now, note->given) > phase (now))
+          continue;
+        const auto other = wayfarer (p, help, now);
+        if (!other || !other->homeward)
+          continue;
+        const auto to = terrain::torus_offset (plan (at), other->at, period);
+        const auto gap = length (to);
+        if (gap < .2f * u::m || gap > 17.f * u::m)
+          continue;
+        const auto look = plan (along (session.walker ().heading (), gap));
+        const auto face = scalar_value (dot (to, look) / (gap * gap));
+        return smoothstep (.31f, .85f, face) *
+               (1.f - smoothstep (8.f, 17.f, meters_value (gap)));
+      }
+      return 0.f;
+    };
+    const auto t = together () * proportion[one];
+    help.in_company +=
+      (t - help.in_company) *
+      smoothing_alpha (3.f / u::s, dt).numerical_value_in (one);
+    if (help.in_company < .0001f * proportion[one])
+      help.in_company = {};
   }
 
   namespace welcome {

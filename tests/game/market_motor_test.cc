@@ -318,6 +318,9 @@ MOPPE_TEST (market_supper_can_be_returned_passed_on_the_path_and_shared_once) {
   act (*take);
   session.walker ().spawn (position (Vec3 (525, 0, 126.39f)), -forward);
   logic.m_total_time = play_time (70);
+  const auto to_town = wayfarer (trip, help, bus_time (logic));
+  MOPPE_CHECK (to_town && !to_town->homeward);
+  MOPPE_CHECK (abs (z_of (to_town->at) - 125.f * m) < .02f * m);
   const auto give = use ();
   MOPPE_CHECK (give && give->verb == Verb::give_portion);
   logic.m_total_time = play_time (80);
@@ -329,6 +332,24 @@ MOPPE_TEST (market_supper_can_be_returned_passed_on_the_path_and_shared_once) {
                help.book.front ().meeting);
   act (*give);
   MOPPE_CHECK (help.book.front ().visits == 1);
+  MOPPE_CHECK (!wayfarer (trip, help, play_time (72)));
+  logic.m_total_time = play_time (77);
+  const auto heading_home = wayfarer (trip, help, bus_time (logic));
+  MOPPE_CHECK (heading_home && heading_home->homeward);
+  MOPPE_CHECK (heading_home->heading == -to_town->heading);
+  const auto host =
+    keeper (trip, help, bus_time (logic), places.period, [] (plan_position_t) {
+      return meters_t {};
+    });
+  MOPPE_CHECK (abs (z_of (heading_home->at) - z_of (host.walker.position)) <
+               .02f * m);
+  watch_keeper (session, here, 1.f * s);
+  MOPPE_CHECK (help.in_company > .9f * proportion[one]);
+  session.walker ().spawn (position (Vec3 (525, 0, 126.39f)), forward);
+  watch_keeper (session, here, 1.f * s);
+  MOPPE_CHECK (help.in_company < .1f * proportion[one]);
+  MOPPE_CHECK (!wayfarer (trip, help, play_time (164)));
+  MOPPE_CHECK (!wayfarer (trip, help, play_time (4500)));
   auto& camp = logic.m_camp;
   camp.resting = true;
   camp.place_rest.kind = PlaceRest::Kind::bench;

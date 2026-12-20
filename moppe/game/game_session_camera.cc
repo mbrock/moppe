@@ -433,8 +433,13 @@ namespace moppe::game {
             std::max (shoulder, 1.f - smoothstep (3.3f, 6.2f, age (w.given)));
       const auto across =
         SiteFrame { rig.pivot, m_walker.heading () }.across ();
+      // When the keeper turns and we follow, keep the near backpack
+      // clear of the second figure. Let the player turn away freely.
+      const auto company = help.in_company.numerical_value_in (one);
+      const auto side = std::max (.665f * shoulder, 1.18f * company);
       rig.pivot += quantity_cast<isq::position_vector> (
-        along (across, .665f * u::m * shoulder));
+        along (across, side * u::m) +
+        displacement ({}, .21f * u::m * company, {}));
     }
     if (m_logic.m_riga.yard.pushing && m_logic.m_cam_mode == CAM_CHASE) {
       // Offset the boom over one shoulder so the tub remains visible

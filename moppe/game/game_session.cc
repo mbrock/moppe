@@ -796,6 +796,7 @@ namespace moppe::game {
         ride_bus (session, *around->bus);
       tend_by_hand (session, *around, rest, dt);
       irrigation_play::before (session, *around, rest);
+      market::watch_keeper (session, *around, dt);
       const GameSessionAdvanceResult result = advance_game_session (
         world, surface, session, rest, dt, trunks, ground, water, strangers);
       irrigation_play::after (session, *around, rest, dt);

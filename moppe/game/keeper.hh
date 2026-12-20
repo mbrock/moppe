@@ -42,6 +42,16 @@ namespace moppe::game::market {
                                 position_t here,
                                 plan_extent_t period);
 
+  struct Wayfarer {
+    plan_position_t at;
+    direction_t heading;
+    bool homeward;
+  };
+  // The keeper's station on the trail, before side steps and hand poses.
+  std::optional<Wayfarer>
+  wayfarer (const Provisions&, const Hospitality&, play_time_t);
+  void watch_keeper (GameSession&, const Surroundings&, seconds_t dt);
+
   bool both_orders (const Provisions&, const Welcome&);
   void fresh_round (Hospitality&, play_time_t);
 
