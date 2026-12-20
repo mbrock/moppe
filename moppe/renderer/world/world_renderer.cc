@@ -401,7 +401,8 @@ namespace moppe::nhal::world {
         if (index == Shadow::near)
           m_grass.draw_shrub_shadows (caster_block);
         if (rocks && index == Shadow::near)
-          m_boulders.draw_shadow_cascade (caster_block, inset);
+          m_boulders.draw_shadow_cascade (
+            caster_block, inset, m_terrain.ground ());
       });
   }
 

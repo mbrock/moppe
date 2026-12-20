@@ -154,6 +154,31 @@ water. The mirror keeps its share of the light at grazing angles. The
 deep sheet keeps its original response. Compare the close shore with
 the `skate` recording from blade height.
 
+## Where the wind packs snow
+
+Try [the four snow views](../tools/drift.shots) at 8.71 for a long
+shadow, then at 12.62 to see the powder bank in direct light.
+The ground takes the gradient of its distance to stone, bark or wood.
+In the lee of that boundary the snow stands up in a bank that runs out
+in at most 48 cm. Wind scours a narrower groove on the opposite face.
+A boot or tyre pressing the snow down also flattens the bank.
+
+The [bank profile](../moppe/renderer/shaders/world/terrain-snow.lisp)
+in a section normal to the foot is a parabola. Starting at the ground
+or the wall, intersect the view ray with that curve. The first root
+gives the slope, the gap left open to the sky and the point to reproject
+into the previous frame. Only the sheltered bank displaces the light
+sample. The windward groove changes the slope. Travel along a grazing
+ray stops at 46 cm. The original mesh still writes depth.
+
+For the foot on the stone, interpolate the snow blanket over the same
+triangle that carries the grass, using the stone's local supply of snow.
+A sample of the continuous drift directly at the foot can be more than
+10 cm from that surface. The crown settles on the broad face and has
+its own rolled edge. The two sun maps include the raised snow and moss
+on the stones. The distance tables and diffuse ray proxies retain the
+underlying rock.
+
 ## Limits
 
 The window reuses shapes as the eye moves, including across a world seam.

@@ -207,6 +207,60 @@
              (- 1.0 (* ,share (+ (* 0.38 (swizzle cut :z))
                                  (* 0.22 hollow))))))))
 
+;;; A knee of powder against the sheltered face, a scoured trench on
+;;; the exposed side. Work in a vertical section through the nearest
+;;; foot. Both receivers find the same surface when the height and
+;;; gap vanish, even when the camera is low enough to see the drift
+;;; standing up in front of the stone.
+(define-shader-struct bank-hit
+  (slope :vec2)
+  (travel :float)
+  (gap :float)
+  (cover :float))
+
+(define-shader-function snow-bank
+    (xz outward gap height weight normal view pixel)
+  (counted-fold (once (if (and (> weight 0.005) (< gap 0.50) (< height 0.18))
+                          (uint 1) (uint 0)) unused
+                       (make-bank-hit :slope (vec2 0.0 0.0) :travel 0.0
+                                      :gap gap :cover 0.0))
+    (let* ((lee (smoothstep -0.63 0.92 (dot outward (vec2 0.86 0.51))))
+           (reach (mix 0.23 0.48 lee))
+           (toe (- xz (* gap outward)))
+           (ruffle (value-noise-gradient (* toe 2.6)))
+           (load (* weight lee 0.091))
+           (depth (* load (+ 0.41 (* 1.17 (swizzle ruffle :x)))))
+           ;; The ray rises at s metres per metre. The remaining
+           ;; fraction of the bank runs down at rate v. Solve
+           ;; height + s t = depth (u - v t)^2 for the first hit.
+           (u (clamp (- 1.0 (/ gap reach)) 0.0 1.0))
+           (s (max 0.055 (dot normal view)))
+           (q (max 0.0 (dot (swizzle view :xz) outward)))
+           (v (/ q reach))
+           (y (max 0.0 height))
+           (c (- (* depth u u) y))
+           (root (sqrt (+ (* s s) (* 4.0 depth v (+ (* s u) (* v y))))))
+           (travel (clamp (/ (* 2.0 c) (+ s (* 2.0 depth u v) root)) 0.0 0.46))
+           (at (+ gap (* travel q)))
+           (f (max 0.0 (- u (* v travel))))
+           (crosswind (swizzle ruffle :yz))
+           (along (- crosswind (* outward (dot outward crosswind))))
+           (tilt (* load 1.17 2.6 f f along))
+           (rim (clamp (/ at 0.15) 0.0 1.0))
+           (scour (* weight (- 1.0 lee) 1.66 rim (- 1.0 rim)))
+           (fall (/ (* 2.0 depth f) reach))
+           (aa (+ 0.003 (* 1.13 pixel))))
+      (make-bank-hit :slope (+ tilt (* (- scour fall) outward))
+                     :travel travel :gap at
+                     :cover (* (smoothstep 0.0 0.017 depth)
+                               (smoothstep (- 0.0 aa) aa c))))))
+
+;;; A cool hollow survives on both receivers. Keep the reach short
+;;; enough for the sunlit bank to merge into the broad snowfield.
+(define-shader-function bank-tint (gap)
+  (mix (vec3 0.62 0.78 0.91) (vec3 1.0 1.0 1.0)
+       (smoothstep -0.024 0.091 gap)))
+
 ;;; The contribution of individual facets vanishes as the footprint grows.
 (define-shader-function snow-flash (xz footprint snow-share packed direct
                                     overcast shaded sun to-eye)

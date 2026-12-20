@@ -390,10 +390,50 @@
          (raw-n (boulder-normal (cross3 (- s1 offset) (- s2 offset)) radial)))
     (if (< (dot raw-n radial) 0.0) (* -1.0 raw-n) raw-n)))
 
+;;; Both the eye and the sun see the blanket on top of a rock.
+;;; The floor sets the snow line. A moist ledge below that line
+;;; supports a shallower pillow of moss.
+(define-shader-abstraction boulder-snow (rock ground)
+  `(let* ((altitude (/ (- (swizzle ,rock :y) (swizzle relief :x))
+                       (max (swizzle relief :y) 1.0))))
+     (only-where (> altitude 0.50) 0.0
+       (settled-powder altitude (swizzle ,ground :xyz)
+         (sample-level floor-sheet linear-repeat
+                       (/ (swizzle ,rock :xz)
+                          (representation (swizzle world :xy))) 0.0)))))
+
+(define-shader-function boulder-top
+    (offset radial radius salt normal fine moist snow)
+  (let* ((cap (* snow (smoothstep -0.05 0.64 (swizzle radial :y))
+                 (min 0.15 (* 0.20 radius))))
+         (moss (only-where (and fine (> moist 0.15) (< snow 1.0)
+                                (> (swizzle normal :y) 0.46)) 0.0
+                 (* (smoothstep 0.46 0.94 (swizzle normal :y))
+                    (smoothstep 0.55 0.84 (stone-noise (* (+ offset salt) 2.7)))
+                    (smoothstep 0.15 0.66 moist)
+                    (- 1.0 snow)
+                    (min 0.048 (* 0.048 radius))))))
+    (+ offset (* (+ cap moss) (+ (vec3 0.0 0.82 0.0) (* 0.18 radial))))))
+
+;;; Powder carried by a coarse triangle must interpolate
+;;; its three corners. Sampling a fresh drift directly at the foot
+;;; can miss the snow surface by over ten centimetres.
+(define-shader-function boulder-mantle (xz spacing snow)
+  (only-where (> snow 0.001) 0.0
+    (let* ((span (* 0.25 spacing))
+           (grid (/ xz span))
+           (base (* (floor grid) span)))
+      (* snow (on-lattice
+               (swizzle (drift-profile base) :x)
+               (swizzle (drift-profile (+ base (vec2 (swizzle span :x) 0.0))) :x)
+               (swizzle (drift-profile (+ base (vec2 0.0 (swizzle span :y)))) :x)
+               (swizzle (drift-profile (+ base span)) :x)
+               (fract grid))))))
+
 ;;; Measure two different gaps. Soil follows the same sloped, road-cut
 ;;; triangle as the grasses. A water stain follows the level sheet even
 ;;; on a leaning stone. Work once per near vertex, then interpolate.
-(define-shader-abstraction boulder-bed (relative)
+(define-shader-abstraction boulder-bed (relative snow)
   `(let* ((d (swizzle ,relative :xz))
           (d2 (dot d d))
           (live (and (> (swizzle class :z) 0.5) (< d2 576.0)
@@ -406,7 +446,9 @@
               (bed (swizzle fit :x))
               (gradient (swizzle fit :yz))
               (height (swizzle point :y))
-              (gap (/ (- height bed) (sqrt (+ 1.0 (dot gradient gradient)))))
+              (mantle (boulder-mantle xz (swizzle scale :xz) ,snow))
+              (gap (/ (- height bed mantle)
+                      (sqrt (+ 1.0 (dot gradient gradient)))))
               (water (stone-water-depth xz bed (> (swizzle class :w) 0.5)))
               (wet (smoothstep 0.0 0.055 water)))
          (vec4 gap (- height bed water) wet
@@ -428,7 +470,7 @@
                (relative :vec3 :location 0)
                (albedo :vec3 :location 1 :interpolation :flat)
                (moisture :float :location 2 :interpolation :flat)
-               (rise :float :location 3)
+               (support :vec4 :location 3)
                (here :vec4 :location 4)
                (then :vec4 :location 5)
                (crown :vec4 :location 6)
@@ -467,33 +509,13 @@
          (offset (boulder-offset b p))
          (seed (boulder-shape-seed b))
          (salt (* (vec3 17.1 21.3 13.6) (tree-hash seed (uint 36))))
-         (stone (+ offset salt))
          (radial (normalize offset))
          (sculpt-n (only-where (= (swizzle class :y) 1.0) radial
                      (rock-surface-normal b unit offset radial)))
-         (altitude (/ (- (swizzle rock :y) (swizzle relief :x))
-                      (max (swizzle relief :y) 1.0)))
-         (snow (only-where (> altitude 0.50) 0.0
-                 (settled-powder altitude (swizzle ground :xyz)
-                   (sample-level floor-sheet linear-repeat
-                                 (/ (swizzle rock :xz)
-                                    (representation (swizzle world :xy))) 0.0))))
-         ;; A little depth on the moist shelves. The mineral pattern
-         ;; below continues across bare patches of the crown.
+         (snow (boulder-snow rock ground))
          (moist (swizzle ground :w))
-         (moss-patch (only-where (and (= (swizzle class :y) 1.0)
-                                     (> moist 0.15)) 0.0
-                        (stone-noise (* stone 2.7))))
-         (moss-lift (* (smoothstep 0.46 0.94 (swizzle sculpt-n :y))
-                       (smoothstep 0.55 0.84 moss-patch)
-                       (smoothstep 0.15 0.66 moist)
-                       (- 1.0 snow)
-                       (min 0.048 (* 0.048 (swizzle rock :w)))))
-         (cap (* snow (smoothstep -0.05 0.64 (swizzle radial :y))
-                 (min 0.15 (* 0.20 (swizzle rock :w)))))
-         (raised (+ offset
-                    (* (+ cap moss-lift)
-                       (+ (vec3 0.0 0.82 0.0) (* 0.18 radial)))))
+         (raised (boulder-top offset radial (swizzle rock :w) salt sculpt-n
+                              (= (swizzle class :y) 1.0) moist snow))
          (origin (- (boulder-shape-centre b) (swizzle camera-position :xyz)))
          (rel (+ origin raised))
          (hue (- (tree-hash seed (uint 30)) 0.5))
@@ -509,7 +531,7 @@
     ;; A chip carries both planes from the scatter. Its radius is small
     ;; enough to use that triangle across the whole stone.
     (set-output bed-gaps
-      (only-where (> (swizzle class :y) 1.5) (boulder-bed rel)
+      (only-where (> (swizzle class :y) 1.5) (boulder-bed rel snow)
         (vec4 (+ (swizzle identity :y) (dot raised (swizzle ground :xyz)))
               (+ (swizzle identity :z) (swizzle raised :y))
               (swizzle identity :w)
@@ -519,8 +541,10 @@
     (set-output slab (vec4 offset (swizzle rock :w)))
     (set-output joint (vec4 salt (tree-hash seed (uint 35))))
     (set-output crown (vec4 radial snow))
-    (set-output rise (+ (* (swizzle p :y) (swizzle (boulder-shape-stretch b) :y))
-                        (if (> (swizzle class :y) 1.5) 0.22 0.4)))
+    (set-output support
+      (vec4 (swizzle ground :xyz)
+            (+ (* (swizzle p :y) (swizzle (boulder-shape-stretch b) :y))
+               (if (> (swizzle class :y) 1.5) 0.22 0.4))))
     (set-output smooth-normal sculpt-n)
     (set-output here here-clip)
     (set-output then
@@ -644,7 +668,7 @@
      :inputs ((relative :vec3 :location 0)
               (albedo :vec3 :location 1 :interpolation :flat)
               (moisture :float :location 2 :interpolation :flat)
-              (rise :float :location 3)
+              (support :vec4 :location 3)
               (here :vec4 :location 4)
               (then :vec4 :location 5)
               (crown :vec4 :location 6)
@@ -689,6 +713,7 @@
          (n-base (boulder-normal (mix sn facet-n (mix 0.20 0.79 edge)) sn))
          (local (swizzle slab :xyz))
          (radius (swizzle slab :w))
+         (rise (swizzle support :w))
          (wp (+ local (swizzle joint :xyz)))
          (seed (swizzle joint :w))
          (area (sqrt (max (dot dx dx) (dot dy dy))))
@@ -825,25 +850,58 @@
          (bump (* slope-n (/ bump-fade
                              (sqrt (+ 1.0 (* 1.4 (dot slope-n slope-n)))))))
          (n (boulder-normal (- n-base bump) sn))
-         ;; Snow hangs over the rock with a thin, cool lip. Leave a
-         ;; sliver of shade below it where granite shows through. The
-         ;; fractures and lichen underneath cannot darken the crown.
+         ;; Snow follows the broad supporting face. A flake lodged in a
+         ;; joint should not turn into a long stripe of white granite.
          (round (boulder-normal (swizzle crown :xyz) sn))
-         (level (+ (* 0.69 (swizzle round :y)) (* 0.31 (swizzle n :y))
-                   (* 0.18 (- patches 0.5))
-                   (* bump-fade (+ (* 0.091 (- moss-tuft 0.5))
-                                   (* 0.061 (- grain 0.5))))))
          (settled (swizzle crown :w))
-         (cap (* settled (smoothstep 0.178 0.32 level)))
-         (lip (* settled (smoothstep 0.07 0.185 level)
-                 (- 1.0 (smoothstep 0.21 0.40 level))))
-         (cold (smoothstep 0.25 0.66 level))
-         (drift (+ (mix (vec3 0.57 0.71 0.83) (vec3 0.88 0.929 0.96) cold)
-                   (* (vec3 0.09 0.065 0.035) (- patches 0.5))))
-         (surface (mix (* surface (- 1.0 (* 0.42 lip))) drift cap))
-         (powder-n (boulder-normal (+ round (vec3 0.0 0.48 0.0)
-                                     (* -0.21 bump)) round))
-         (n (boulder-normal (mix n powder-n cap) sn))
+         (edge-width (+ 0.006 (* 1.3 area)))
+         (level (+ (* (min radius 1.36)
+                      (+ (* 0.74 (swizzle round :y)) (* 0.26 (swizzle sn0 :y))
+                         (* 0.094 (- patches 0.5)) (* 0.051 (- moss-tuft 0.5))
+                         (- (* 0.22 settled) 0.47)))
+                   (* bump-fade (+ (* 0.028 (- scab 0.5))
+                                   (* 0.012 (- grain 0.5))))
+                   (* detail (+ (* 0.019 (- speck 0.5))
+                                (* 0.008 (- chips 0.5))))))
+         (top (* settled (smoothstep (- 0.0 edge-width) edge-width level)))
+         (lip (* settled (smoothstep -0.063 0.0 level)
+                 (- 1.0 (smoothstep 0.0 0.088 level))))
+         (cold (smoothstep 0.0 0.116 level))
+         (drift (* (mix (vec3 0.42 0.62 0.79) (vec3 0.884 0.937 0.98) cold)
+                   (+ 1.0 (* 0.11 (- patches 0.5))
+                      (* 0.07 (- scab 0.5)) (* 0.14 detail (- chips 0.5)))))
+         (surface (mix (* surface (- 1.0 (* 0.48 lip))) drift top))
+         (powder-n (boulder-normal
+                     (+ (mix round sn0 0.25)
+                        (vec3 0.0 (- 0.51 (* 1.03 lip)) 0.0)
+                        (* -0.128 bump)
+                        (* -0.047 (swizzle b :xzy))) round))
+         (n (boulder-normal (mix n powder-n top) sn))
+         ;; At the foot the same drift turns up the face. The wet
+         ;; edge remains level where the bank gives way to water.
+         (bed-n (swizzle support :xyz))
+         (wall (swizzle sn0 :xz))
+         (outward (/ wall (max 0.22 (sqrt (dot wall wall)))))
+         (at-foot (* settled near-bed (- 1.0 shore)
+                     (smoothstep 0.57 0.84 (swizzle bed-n :y))
+                     (- 1.0 (smoothstep 0.018 0.085 area))))
+         (bank (snow-bank (swizzle world-position :xz) outward 0.0
+                          (+ soil-height (* 0.011 (- speck 0.5)))
+                          at-foot bed-n view area))
+         (skirt (bank-hit-cover bank))
+         (cap (max skirt top))
+         (bank-gap (bank-hit-gap bank))
+         (drifts (only-where (> skirt 0.002) (vec2 0.0 0.0)
+                   (swizzle (drift-profile (swizzle world-position :xz)) :yz)))
+         (slope (+ drifts (bank-hit-slope bank)))
+         (bank-n (boulder-normal
+                   (- bed-n (vec3 (swizzle slope :x) 0.0 (swizzle slope :y))
+                      (* 0.106 bump)) round))
+         (bank-color (* (vec3 0.94 0.977 1.0) (bank-tint bank-gap)
+                        (+ 1.0 (* 0.08 (- moss-tuft 0.5))
+                           (* 0.14 detail (- chips 0.5)))))
+         (surface (mix surface bank-color skirt))
+         (n (boulder-normal (mix n bank-n skirt) sn))
          (bare (* (- 1.0 cap) (- 1.0 moss-mask)
                   (smoothstep 0.11 0.40 radius)))
          (skin (read-stone wp n-base view light area dist bare rock-mode 0.0))
@@ -867,12 +925,22 @@
          ;; displacement out of the triangle under a raking sun.
          (graze (- 1.0 (max 0.0 (dot facet-n light))))
          (close (- 1.0 (smoothstep 9.0 21.0 dist)))
-         (receiver (+ relative (* facet-n (* 0.021 close graze))))
+         ;; A rounded cap has no flat faces. Its smooth normal can
+         ;; face the sun long after a supporting triangle turns away.
+         ;; Move the receiver towards the convex envelope, in the
+         ;; direction of the continuous normal across each edge.
+         (facing (dot round light))
+         (cap-graze (- 1.0 (max 0.0 facing)))
+         (rim-offset (* round cap-graze (min 0.15 (* 0.132 radius))))
+         (rim-light (mix 1.0 (smoothstep -0.29 0.18 facing) top))
+         (receiver (+ relative
+                      (* close (mix (* facet-n (* 0.021 graze)) rim-offset top))
+                      (* view (bank-hit-travel bank))))
          (bias (mix 0.5 (+ 0.081 (* 0.12 graze)) close))
          (lit (* (sun-lit-relative shadow-map shadow-compare receiver
                                    world-position bias 0.5)
                  h-lit))
-         (visibility (* (mix 0.05 1.0 lit) (stone-hit-light skin)))
+         (visibility (* (mix 0.05 1.0 lit) rim-light (stone-hit-light skin)))
          (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
          (sun-light (swizzle sun-diffuse :xyz))
          (indirect (world-sky-indirect (swizzle ambient :xyz) sun-light light
@@ -905,7 +973,9 @@
          (lambert (clamp (dot n light) 0.0 1.0))
          (response (snow-light cap 0.0 0.0 n light view
                                lambert visibility overcast))
-         (ao (* (mix (mix 0.58 0.22 near-bed) 0.96 contact) crevice-ao
+         (ao (* (mix (mix (mix 0.58 0.22 near-bed) 0.96 contact)
+                       (mix 0.34 1.0 (smoothstep -0.012 0.065 bank-gap))
+                       skirt) crevice-ao
                 (- 1.0 (* 0.67 side-shadow)) (- 1.0 (* 0.51 fissure))
                 (- 1.0 (* 0.78 chips-ao)) (- 1.0 (* 0.45 rim detail))))
          (diffuse (+ (* sun-light (swizzle response :w) crevice-ao)
@@ -960,7 +1030,8 @@
     (surface-motion
       (stone-motion here
         (+ then (* previous-view-proj
-                   (vec4 (* (moss-hit-shift moss) (- 1.0 cap)) 0.0)))
+                   (vec4 (+ (* (moss-hit-shift moss) (- 1.0 cap))
+                            (* view (bank-hit-travel bank))) 0.0)))
         skin previous-view-proj)
       surface n (if (> rock-mode 0.5) seen (mix 0.81 0.39 wet-collar)))))
 
@@ -981,20 +1052,34 @@
                  (draw :uniform-block :binding 2 :members #.*forest-class*)
                  (rocks :storage-buffer :binding 3 :element :vec4)
                  (candidates :storage-buffer :binding 4 :element :uint)
-                 (corners :storage-buffer :binding 5 :element :vec4)))
+                 (corners :storage-buffer :binding 5 :element :vec4)
+                 (frame :uniform-block :binding 6 :members #.*frame*)
+                 (floor-sheet :texture-2d :binding 7)
+                 (linear-repeat :sampler :binding 1)))
   (let* ((row (boulder-row instance-index))
          (rock (buffer-element rocks row))
-         (b (shape-boulder rock (buffer-element rocks (+ row (uint 1)))
-                           (buffer-element rocks (+ row (uint 2)))
+         (ground (buffer-element rocks (+ row (uint 1))))
+         (b (shape-boulder rock ground (buffer-element rocks (+ row (uint 2)))
                            (tree-root (swizzle rock :xyz) (swizzle world :xy)
                                       (assume-quantity
                                        (swizzle focus :xyz)
                                        :quantity :world-position :unit :metre)))))
     (let* ((unit (normalize (swizzle (buffer-element corners vertex-index) :xyz)))
            (offset (boulder-offset b (boulder-sculpt b unit)))
+           (radial (normalize offset))
+           (seed (boulder-shape-seed b))
+           (salt (* (vec3 17.1 21.3 13.6) (tree-hash seed (uint 36))))
+           (moist (swizzle ground :w))
+           (snow (boulder-snow rock ground))
+           (fine (= (swizzle class :y) 1.0))
+           (normal (only-where (and fine (> moist 0.15) (< snow 1.0))
+                       radial
+                     (rock-surface-normal b unit offset radial)))
+           (raised (boulder-top offset radial (swizzle rock :w) salt normal
+                                fine moist snow))
            (rel (- (boulder-shape-centre b) (swizzle focus :xyz))))
       (set-output clip-position
-                  (clip (* light-view (vec4 (+ rel offset) 1.0))
+                  (clip (* light-view (vec4 (+ rel raised) 1.0))
                         (vec2 0.0 0.0))))))
 
 (define-shader-program boulders-shadow

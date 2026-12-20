@@ -57,7 +57,9 @@ namespace moppe::nhal::world {
                          const TerrainWaterInfo& water);
 
     void draw_boulders (TerrainPass& terrain, const TerrainWaterInfo& water);
-    void draw_shadow_cascade (const Transient& caster_block, bool inset);
+    void draw_shadow_cascade (const Transient& caster_block,
+                              bool inset,
+                              Texture ground);
 
     bool has_boulders () const {
       return m_count > 0;

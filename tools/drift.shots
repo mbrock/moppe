@@ -1,0 +1,13 @@
+# Powder curls around the foot of three stones and across the shadow
+# of the fourth. Follow the bank through the old ground intersection.
+# MOPPE_ROCK=relief MOPPE_CONTACT=soil MOPPE_HUD=none MOPPE_DAY=0 \
+#   MOPPE_OPENING="$PWD/tools/drift.shots" MOPPE_WEATHER=clear \
+#   MOPPE_VIDEO_HEIGHT=1080 tools/record /tmp/drift.mp4 opening \
+#   --size 960x540 --clock 8.71 --seconds 14 -- --world-size 80 \
+#   --terrain-resolution 4096 --graphics-quality cinematic \
+#   --render-scale 1 --graphics-disable motion-blur,depth-of-field
+world seed 123 resolution 4096 profile play km 80
+shot point eye 54113.602 719.791 78252.308 heading -156 pitch -15 fov 59 hold 3.5 truck .52 rise .21 tilt 4 sway 0
+shot shelter eye 53101.740 707.005 78834.155 heading -126 pitch -14 fov 58 hold 3.5 truck -.56 rise .12 sway 0
+shot lip eye 63078.124 1159.277 69522.770 heading -156 pitch -13 fov 55 hold 3.5 truck .77 tilt 4 rise .18 sway 0
+shot shadow eye 53976.686 757.272 78740.999 heading 138 pitch -44.1 fov 61 hold 3.5 truck .87 rise .11 pan 3 sway 0

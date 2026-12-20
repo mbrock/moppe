@@ -573,7 +573,8 @@ namespace moppe::nhal::world {
   }
 
   void BouldersPass::draw_shadow_cascade (const Transient& caster_block,
-                                          bool inset) {
+                                          bool inset,
+                                          Texture ground) {
     if (!m_count || !m_shadow_block.data || !m_indices)
       return;
     Device& device = m_frame.device ();
@@ -583,9 +584,12 @@ namespace moppe::nhal::world {
     device.set_buffer (3, m_records);
     device.set_buffer (4, m_shadow_candidates);
     device.set_buffer (5, m_corners);
+    device.set_buffer (6, m_frame.frame_block ());
+    device.set_texture (7, ground ? ground : m_frame.white ());
     for (std::uint32_t fine = inset ? 1u : 0u; fine < 2; ++fine) {
       shaders::boulders_shadow::Draw draw {};
       draw.class_[0] = float (fine * m_class_capacity);
+      draw.class_[1] = float (fine);
       device.set_uniforms (2, draw);
       device.draw_indexed_indirect (m_indices,
                                     IndexType::uint16,
