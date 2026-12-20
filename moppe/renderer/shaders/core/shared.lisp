@@ -357,10 +357,15 @@
          (r (swizzle source :w))
          (fade (max 0.0 (- 1.0 (/ d2 (* r r)))))
          (outward (/ delta (sqrt (max d2 0.0001))))
-         (spill (smoothstep -0.36 0.56 (dot outward (swizzle axis :xyz))))
+         (alignment (dot outward (swizzle axis :xyz)))
+         (spill (smoothstep -0.36 0.56 alignment))
+         ;; A pendant's lip cuts off the upper hemisphere. Let a little
+         ;; warm reflected light reach the vaulted birch above it.
+         (shade (mix 0.085 1.15 (smoothstep -0.22 0.42 alignment)))
          (power (if (> (swizzle axis :w) 0.5)
                     (/ (* 6.0 (beam-profile delta axis)) (+ 1.0 (* 0.006 d2)))
-                    (/ (if (< (swizzle axis :w) 0.0) 1.0 (* 3.0 spill))
+                    (/ (if (< (swizzle axis :w) -1.5) shade
+                           (if (< (swizzle axis :w) 0.0) 1.0 (* 3.0 spill)))
                        (+ 1.0 (* 0.65 d2)))))
          (cosine (dot normal outward))
          (bounce (- outward (* normal (* 2.0 cosine))))

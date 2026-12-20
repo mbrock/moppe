@@ -8,6 +8,7 @@
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
+#include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
 #include <algorithm>
@@ -261,6 +262,24 @@ MOPPE_TEST (market_demand_calls_for_a_shelter_if_the_ground_can_take_it) {
   MOPPE_CHECK (!h->covered (home, land.period));
   MOPPE_CHECK (z_of (terrain::torus_offset (
                  plan (home), plan (stool), land.period)) < -8.f * u::m);
+  // The pendant must not also light the bay as the nearest harbor lamp.
+  {
+    auto market = std::make_shared<MarketDay> (day);
+    market->halls.push_back (*h);
+    PlacesPlan site;
+    site.period = land.period;
+    site.market = market;
+    test::RecordingRenderer renderer;
+    PlacesLandscape landscape;
+    landscape.rebuild (renderer, site, land);
+    MOPPE_CHECK (landscape.harbor_lanterns ().empty ());
+    MOPPE_CHECK (landscape.pendants ().size () == 1);
+    MOPPE_CHECK (landscape.pendants ().front () ==
+                 h->frame.world (h->bay.pendant ()));
+    site.market.reset ();
+    landscape.rebuild (renderer, site, land);
+    MOPPE_CHECK (landscape.pendants ().empty ());
+  }
   // A well has first claim. Go round it, and do not insist on a
   // building if every plausible lot is spoken for or underwater.
   places.clearings.push_back ({ stool, 5.f * u::m });

@@ -2349,6 +2349,7 @@ namespace moppe::game {
     m_boats.clear ();
     m_shore_boat.reset ();
     m_harbor_lanterns.clear ();
+    m_pendants.clear ();
     m_rowboat.reset ();
     m_colliders.clear ();
     m_contacts.clear ();
@@ -2460,7 +2461,7 @@ namespace moppe::game {
                                { m_timber.get (), m_fieldstone.get () },
                                m_contacts,
                                m_floors,
-                               m_harbor_lanterns);
+                               m_pendants);
           const auto& start = lane->bents.front ().frame.at;
           m_pieces.push_back (
             { .mesh = renderer.create_mesh (street),
@@ -2476,7 +2477,7 @@ namespace moppe::game {
                          m_materials.folded_sheet.get (),
                          m_contacts,
                          m_floors,
-                         m_harbor_lanterns);
+                         m_pendants);
         market::furnish (dl, h, *plan.market, m_sign_paint.get (), lettering);
         m_pieces.push_back (
           { .mesh = renderer.create_mesh (dl),
@@ -2524,7 +2525,7 @@ namespace moppe::game {
                          m_materials.folded_sheet.get (),
                          m_contacts,
                          m_floors,
-                         m_harbor_lanterns);
+                         m_pendants);
         draw_brygga (dl,
                      stage,
                      { m_timber.get (), m_fieldstone.get () },
@@ -3110,7 +3111,8 @@ namespace moppe::game {
                                            proportion_t daylight,
                                            seconds_t time) const {
     using namespace places_parts;
-    if (m_lit_houses.empty () && m_harbor_lanterns.empty ())
+    const auto bulbs = m_harbor_lanterns.size () + m_pendants.size ();
+    if (m_lit_houses.empty () && bulbs == 0)
       return;
     const auto day_n =
       std::clamp (daylight.numerical_value_in (one), 0.0f, 1.0f);
@@ -3366,12 +3368,15 @@ namespace moppe::game {
     }
     panes.draw ();
 
-    // Warm dusk harbor piling lanterns at the outer head of each kept jetty.
-    if (!m_harbor_lanterns.empty ()) {
+    // The piling lanterns and shaded bulbs share their glow sprites.
+    // Only the piling lanterns compete for the single warm fill light.
+    if (bulbs) {
       SpriteBatch lamps (renderer);
       auto& hdl = lamps.list ();
-      for (std::size_t i = 0; i < m_harbor_lanterns.size (); ++i) {
-        const position_t near = near_copy (m_harbor_lanterns[i], camera);
+      for (std::size_t i = 0; i < bulbs; ++i) {
+        const auto n = m_harbor_lanterns.size ();
+        const auto& light = i < n ? m_harbor_lanterns[i] : m_pendants[i - n];
+        const position_t near = near_copy (light, camera);
         if (distance2 (near, camera) > reach2)
           continue;
         const radians_t phase = static_cast<float> (i) * 2.13f * u::rad;

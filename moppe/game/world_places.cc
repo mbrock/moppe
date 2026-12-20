@@ -1049,30 +1049,22 @@ namespace moppe::game {
         band (0.15f * proportion[one], 0.55f * proportion[one], daylight));
     const position_t& eye = frame.camera.position;
     constexpr meters_t near = 30.0f * u::m;
-    const auto pendant = [&] (position_t bulb) {
+    // Use the world position recorded when hanging each light. A
+    // pendant must not also light the same bay as the nearest fire.
+    for (const auto& bulb : landscape.pendants ()) {
       const auto at = terrain::nearest_image (bulb, eye, layout.period);
       if (world_places_far2 (at, eye) < near * near) {
         const auto power = .54f + .6f * dark.numerical_value_in (one);
         lights.add ({ at,
                       unit_direction (Vec3 (0, -1, 0)),
                       5.3f * u::m,
-                      { 2.34f, 1.40f, .59f },
-                      render::LocalLight::Shape::fire,
+                      { 2.12f, 1.67f, 1.07f },
+                      render::LocalLight::Shape::pendant,
                       power * scale_factor[one],
                       {},
                       false });
       }
-    };
-    if (const auto& yard = layout.boatyard; yard && yard->workshop)
-      pendant (yard->waterline ().world (yard->workshop->pendant ()));
-    if (layout.market)
-      for (const auto& h : layout.market->halls) {
-        pendant (h.frame.world (h.bay.pendant ()));
-        if (const auto& a = h.arcade)
-          for (std::size_t i = 0; i < a->bents.size (); ++i)
-            if (a->lit (i))
-              pendant (a->pendant (i));
-      }
+    }
     const Building* nearest = nullptr;
     position_t nearest_at {};
     for (const Farm& farm : layout.farms) {
