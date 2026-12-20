@@ -3,7 +3,7 @@
 This is the material experiment from
 [Signed distance fields for a lived-in world](signed-distance-fields.md).
 It runs in the ordinary terrain and boulder passes. The switch is read at
-startup. Unset it for the original material.
+startup. Unset it for the ordinary stone without the extra relief pass.
 
 | `MOPPE_ROCK` | What changes |
 | --- | --- |
@@ -51,6 +51,27 @@ local coordinates and seed. Both share the analytic derivatives of two
 periodic mineral fields and fade the relief by projected pixel footprint
 and distance (15–36 m). The boulder retains its moss and snow coverage
 and goes through `material-light` in the enabled modes.
+
+## A tumbled block
+
+[Each boulder](../moppe/renderer/shaders/world/boulders.lisp) carries
+its own strike and dip. A warped section through that local frame sets
+the cleavage, bands of dark mica and the long axes of the small grains.
+A quartz vein cuts across them and narrows as it goes. The section lives
+inside the block, so a vein can turn a corner and continue down another
+face. Mineral polish, lichen pits and the heights that tip the normal
+read the same section. Fine detail dies away with the pixel footprint.
+
+The fields that lift a cushion on the mesh also carry its slope in the
+fragment. Dampness and the sheltered edge of a crack favour the roots.
+Where their signed margin crosses zero a rounded mat meets bare stone.
+In the relief modes the side of the mat can hide the surface behind it.
+For local margin `r`, slope `s` along the eye ray per metre of height and
+curvature scale `k`, solve `h² = k (r + s h)`. The larger root is the
+near side. Sample the finest tips there and carry the shift into the
+previous camera, just as for the cut in the rock. This tangent
+approximation covers the last few millimetres. It cannot change the
+outline or shade a second block.
 
 ## The riverbed at ankle height
 

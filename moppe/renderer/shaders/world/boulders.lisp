@@ -529,6 +529,116 @@
                                (swizzle previous-camera-position :xyz))
                             raised) 1.0)))))
 
+(define-shader-struct moss-hit
+  (tint :vec3)
+  (mask :float)
+  (height :float)
+  (rim :float)
+  (shift :vec3))
+
+(define-shader-function boulder-moss
+    (wp n-base view radius seed area detail fine rock-mode
+     a b grain speck incision damp upward film)
+  (let* ((patches (swizzle a :w))
+         (moss-tuft (swizzle b :w))
+         ;; A pillow is thickest where a wet shelf, the lower lip
+         ;; of a crack and the cushion raised by the mesh coincide.
+         ;; Let the stone break through its roots at the margin.
+         (root (+ (* 0.035 (- patches 0.55))
+                  (* 0.018 (- moss-tuft 0.51))
+                  (* 0.010 (- grain 0.5))
+                  (* 0.0040 (- speck 0.5))
+                  (* 0.013 incision)
+                  (* 0.009 (- (fract (* seed 21.67)) 0.61))
+                  (* 0.024 (- damp 0.765))
+                  (* 0.031 (- upward 0.61))
+                  (* -0.035 film)
+                  (* -0.015 (- 1.0 (smoothstep 0.045 0.30 radius)))))
+         ;; At boot height the curved side of the moss mat hides the
+         ;; stone behind. In its tangent plane h^2 = k (root + h slope).
+         ;; Use the positive root, with the smaller pores at the hit.
+         (root-g (+ (* 0.0945 (swizzle a :xzy))
+                    (* 0.1476 (swizzle b :xzy))))
+         (nv (max 0.0 (dot n-base view)))
+         (pom (if (and (> rock-mode 1.5) (< rock-mode 3.5))
+                  (* detail (smoothstep 0.05 0.32 nv)) 0.0))
+         (ray (* view (/ pom (max nv 0.33))))
+         (g (- root-g (* n-base (dot root-g n-base))))
+         (s (clamp (dot ray g) -0.46 0.46))
+         (mid-h (* 0.0027 s))
+         (hit (max 0.0 (+ mid-h (sqrt (max 0.0 (+ (* mid-h mid-h)
+                                                    (* 0.0054 root)))))))
+         (leaf-p (+ wp (* hit ray)))
+         (tips (only-where (and (> fine 0.001) (> root -0.009)) 0.5
+                 (mix 0.5 (stone-noise (* leaf-p 389.0)) fine)))
+         (cushion (+ root (* s hit) (* 0.0038 (- tips 0.5))))
+         (aa (clamp (* 0.72 area) 0.0005 0.012))
+         (moss-mask (smoothstep (- 0.0 aa) aa cushion))
+         (moss-h (sqrt (max 0.0 (* 0.0054 cushion))))
+         (rim (- 1.0 (smoothstep aa (+ aa 0.0023) (abs cushion))))
+         (tuft (+ (* 0.28 grain) (* 0.29 speck) (* 0.52 tips)
+                  (* 0.28 (- moss-tuft 0.5))))
+         (moss-dome (smoothstep 0.26 0.85 tuft))
+         (russet (smoothstep 0.41 0.91 (+ moss-tuft (* 0.27 (- seed 0.5)))))
+         (shoot (mix (srgb (vec3 0.33 0.371 0.155))
+                     (srgb (vec3 0.383 0.351 0.169)) russet))
+         (moss-col (* (mix (srgb (vec3 0.127 0.15 0.069)) shoot moss-dome)
+                      (+ 0.69 (* 0.41 moss-tuft)
+                         (* 0.68 (- tips 0.5))))))
+    (make-moss-hit :tint moss-col :mask moss-mask :height moss-h
+                   :rim rim :shift (* ray (* hit moss-mask)))))
+
+(define-shader-struct gneiss
+  (tint :vec3)
+  (quartz :float)
+  (mica :float)
+  (feldspar :float))
+
+;;; Mica is dark and streaked along the beds. One seam of
+;;; coarser quartz cuts across this grain and pinches out.
+(define-shader-function boulder-gneiss
+    (albedo radius seed area detail run down sheet patches moss-tuft
+     grain speck chips crack)
+  (let* ((fold-w (smoothstep 0.21 0.86 (fract (* seed 35.19))))
+         (diagonal (+ (* 0.12 run) (* 0.071 down)))
+         (sliver (abs (- (fract (+ (* 10.4 sheet) diagonal
+                                   (* 0.22 patches) seed)) 0.5)))
+         (ink (* fold-w (- 1.0 (smoothstep 0.035 0.18 sliver))
+                 (smoothstep 0.15 0.64 moss-tuft) detail))
+         (quartz-gap (+ sheet (* radius (- (fract (* seed 9.11)) 0.5))
+                        (* 0.041 run) (* 0.092 down)
+                        (* 0.004 (- speck 0.5))))
+         (width (* (+ 0.0025 (* 0.013 grain grain))
+                   (smoothstep 0.041 0.19 radius)))
+         (quartz-lens
+           (* (- 1.0 (smoothstep (- width area) (+ width (max area 0.0011))
+                                  (abs quartz-gap)))
+              (smoothstep 0.11 0.55 patches)
+              (smoothstep 0.19 0.49 (fract (* seed 16.97)))
+              (smoothstep 0.02 0.107 radius) detail))
+         (feldspar (smoothstep 0.58 0.87 (+ speck (* 0.36 (- grain 0.5)))))
+         (biotite (- 1.0 (smoothstep 0.12 0.33
+                          (+ chips (* 0.36 (- speck 0.50))))))
+         (warmth (* (smoothstep 0.23 0.88 moss-tuft)
+                    (smoothstep 0.15 0.72 seed)))
+         (feldspar-col (mix (srgb (vec3 0.75 0.72 0.65))
+                            (srgb (vec3 0.76 0.49 0.36)) warmth))
+         (cool (mix (vec3 0.92 0.97 1.02) (vec3 1.27 1.01 0.83) warmth))
+         (smoke (mix 0.42 0.93 (smoothstep 0.02 0.97 (fract (* seed 10.83)))))
+         (groundmass
+           (* (mix (* albedo cool smoke) feldspar-col (* 0.41 feldspar))
+              (- 1.0 (* 0.57 biotite))
+              (- 1.0 (* 0.67 ink))
+              (+ 0.92 (* 0.43 (- patches 0.5))
+                 (* 0.49 (- grain 0.5)) (* 0.40 (- speck 0.5))
+                 (* 0.64 (- chips 0.5)))))
+         (stringer (* (vec3 0.62 0.57 0.51)
+                      (+ 0.60 (* 0.41 speck) (* 0.38 chips))))
+         (stone-base (* (mix groundmass stringer (* 0.86 quartz-lens))
+                        (- 1.0 (* 0.79 crack)))))
+    (make-gneiss :tint stone-base :quartz quartz-lens
+                 :mica ink :feldspar feldspar)))
+
 (define-surface-fragment boulders-fragment
     (:stage :fragment
      :inputs ((relative :vec3 :location 0)
@@ -569,33 +679,58 @@
          (facet-raw (boulder-normal (cross3 dx dy) smooth-normal))
          (facet-n (if (< (dot facet-raw view) 0.0) (* -1.0 facet-raw) facet-raw))
          (sn0 (boulder-normal smooth-normal facet-n))
-         (sn (if (< (dot sn0 view) 0.0) (* -1.0 sn0) sn0))
-         (n-base (boulder-normal (mix sn facet-n 0.67) sn))
+         ;; Follow broad worn faces through triangle boundaries.
+         ;; A true cleavage keeps its facet normal. Never turn a
+         ;; back-facing interpolant inside out at a grazing angle.
+         (sn (boulder-normal (mix facet-n sn0
+                                (smoothstep -0.02 0.23 (dot sn0 view)))
+                             facet-n))
+         (edge (- 1.0 (smoothstep 0.72 0.97 (dot sn facet-n))))
+         (n-base (boulder-normal (mix sn facet-n (mix 0.20 0.79 edge)) sn))
          (local (swizzle slab :xyz))
          (radius (swizzle slab :w))
          (wp (+ local (swizzle joint :xyz)))
          (seed (swizzle joint :w))
          (area (sqrt (max (dot dx dx) (dot dy dy))))
          (detail (- 1.0 (smoothstep 0.004 0.021 area)))
-         (patches (stone-noise (* wp 2.7)))
-         (moss-tuft (stone-noise (* wp 8.2)))
-         (grain (stone-noise (* wp 22.0)))
-         (speck (only-where (> detail 0.001) 0.5
-                  (mix 0.5 (stone-noise (* wp 72.0)) detail)))
-         (chips (only-where (> detail 0.001) 0.5
-                  (mix 0.5 (stone-noise (* wp 162.0)) detail)))
-         ;; An inclined joint, displaced a little where it passes a
-         ;; different mineral. Its edge turns down into the dark seam.
+         (rock-mode (swizzle sky-pole :w))
+         ;; XZ is the hash plane in stone-noise. Carry the gradient
+         ;; along with exactly the same samples as the vertex lift.
+         (a (stone-grain (* (swizzle wp :xzy) 2.7) (uint #xffffffff)))
+         (b (stone-grain (* (swizzle wp :xzy) 8.2) (uint #xffffffff)))
+         (patches (swizzle a :w))
+         (moss-tuft (swizzle b :w))
+         ;; Every tumbled block has its own strike and dip. The same
+         ;; warped section guides bands of mica, elongated crystals
+         ;; and the stone's principal joint.
          (bearing (* 6.2831853 (fract (* seed 4.81))))
          (slope (mix -1.32 1.45 (fract (* seed 12.79))))
          (plane (normalize (vec3 (cos bearing) slope (sin bearing))))
+         (strike (vec3 (- 0.0 (sin bearing)) 0.0 (cos bearing)))
+         (dip (cross3 plane strike))
+         (run (dot local strike))
+         (down (dot local dip))
+         (bed (+ (dot local plane) (* 0.083 (- patches 0.5))
+                 (* 0.021 (- moss-tuft 0.5))))
+         (fold (+ (vec3 run bed down) (swizzle joint :xyz)))
+         (grain (stone-noise (* fold (vec3 15.0 56.0 26.0))))
+         (sheet (+ bed (* 0.009 (- grain 0.5))))
+         (mid (- 1.0 (smoothstep 0.002 0.009 area)))
+         (fine (- 1.0 (smoothstep 0.0007 0.0039 area)))
+         (flint (+ fold (* (- grain 0.5) (vec3 0.011 0.004 0.0035))))
+         (speck (only-where (> mid 0.001) 0.5
+                  (mix 0.5 (stone-noise (* flint (vec3 69.0 168.0 93.0)))
+                       mid)))
+         (chips (only-where (> fine 0.001) 0.5
+                  (mix 0.5 (stone-noise (* flint (vec3 264.0 426.0 351.0)))
+                       fine)))
          (vein (+ (dot local plane)
                   (* radius 0.81 (- (fract (* seed 3.11)) 0.51))
                   (* 0.041 (- patches 0.5))
                   (* 0.023 (- moss-tuft 0.5))
                   (* 0.006 (- grain 0.5))))
          (gap (abs vein))
-         (exposed (* (smoothstep 0.21 0.55 radius)
+         (exposed (* (smoothstep 0.13 0.44 radius)
                      (smoothstep 0.09 0.46 (fract (* 5.29 seed)))
                      (smoothstep 0.14 0.42 moss-tuft)))
          (crack (* exposed (- 1.0 (smoothstep 0.001 0.011 gap))))
@@ -613,51 +748,43 @@
                                            (+ wick 0.037) water-height))))
          (film (* shore (- 1.0 (smoothstep 0.005 0.047 water-height))))
          (damp (max (* wash 0.87) (smoothstep 0.16 0.82 moisture)))
-         (upward (swizzle n-base :y))
-         (moss-h (+ (* 0.49 patches) (* 0.27 moss-tuft)
-                    (* 0.24 grain) (* 0.24 (- speck 0.5))
-                    (* 0.142 damp) (* 0.12 (- seed 0.5))))
-         (shelf (smoothstep 0.24 0.80 upward))
-         (moss-mask (* shelf (smoothstep 0.612 0.705 moss-h)
-                       (mix 0.25 1.0 damp) (- 1.0 (* 0.93 film))))
-         (moss-dome (smoothstep 0.21 0.87
-                                (+ (* 0.53 moss-tuft) (* 0.38 speck)
-                                   (* 0.23 grain))))
-         (moss-col (* (mix (srgb (vec3 0.15 0.16 0.063))
-                           (srgb (vec3 0.40 0.414 0.149)) moss-dome)
-                      (+ 0.68 (* 0.63 chips))))
-         ;; Granitic light feldspar, ink-dark biotite and amber grains.
-         (feldspar (smoothstep 0.55 0.84 (+ speck (* 0.18 (- grain 0.5)))))
-         (biotite (- 1.0 (smoothstep 0.145 0.416 chips)))
-         (warmth (* (smoothstep 0.35 0.85 moss-tuft)
-                    (smoothstep 0.26 0.67 seed)))
-         (feldspar-col (mix (srgb (vec3 0.88 0.81 0.71))
-                            (srgb (vec3 0.86 0.59 0.38)) warmth))
-         (cool (mix (vec3 1.06 1.01 0.92) (vec3 1.29 1.05 0.89) warmth))
-         (stone-base (* (mix (* albedo cool) feldspar-col
-                              (* 0.62 feldspar))
-                        (- 1.0 (* 0.67 biotite))
-                        (+ 0.85 (* 0.50 (- patches 0.5))
-                           (* 0.57 (- grain 0.5)) (* 0.48 (- speck 0.5)))
-                        (- 1.0 (* 0.79 crack))))
-         ;; Lichen grows on both the sunlit face and the shelves.
+         (upward (swizzle (mix sn0 facet-n 0.17) :y))
+         (moss (boulder-moss wp n-base view radius seed area detail fine
+                             rock-mode a b grain speck incision damp upward film))
+         (moss-mask (moss-hit-mask moss))
+         (moss-col (moss-hit-tint moss))
+         (rim (moss-hit-rim moss))
+         (moss-h (moss-hit-height moss))
+         (gneiss (boulder-gneiss albedo radius seed area detail run down sheet
+                                  patches moss-tuft grain speck chips crack))
+         (stone-base (gneiss-tint gneiss))
+         (quartz-lens (gneiss-quartz gneiss))
+         (ink (gneiss-mica gneiss))
+         (feldspar (gneiss-feldspar gneiss))
+         ;; Pale growing tips surround a darker, pitted centre.
+         ;; Keep the colonies separate from the water stain.
          (scab (stone-noise (+ (* wp 11.6) (vec3 2.3 13.2 49.0))))
-         (lichen (+ (* 0.61 scab) (* 0.28 (- 1.0 moss-tuft))
-                    (* 0.11 grain)
-                    (* 0.19 (- speck 0.5)) (* 0.11 (- chips 0.5))))
-         (colony (* (smoothstep 0.64 0.69 lichen)
-                    (smoothstep -0.64 0.21 upward)
+         (lichen (+ (* 0.60 scab) (* 0.24 (- 1.0 moss-tuft))
+                    (* 0.15 grain) (* 0.21 (- speck 0.5))
+                    (* 0.19 (- chips 0.5))))
+         (margin (+ 0.023 (* 0.085 (smoothstep 0.002 0.021 area))))
+         (outside (smoothstep (- 0.681 margin) (+ 0.681 margin) lichen))
+         (mature (smoothstep 0.69 0.79 lichen))
+         (pits (smoothstep 0.12 0.33 (+ chips (* 0.42 (- speck 0.5)))))
+         (colony (* outside (mix 1.0 pits mature)
+                    (smoothstep -0.48 0.30 upward)
                     (mix (smoothstep 0.0 0.42 rise)
                          (smoothstep 0.003 0.15 soil-height) near-bed)
-                    (- 1.0 (* 0.87 wash))))
-         (crust (- 1.0 (smoothstep 0.66 0.74 lichen)))
-         (lichen-color (mix (srgb (vec3 0.69 0.69 0.54))
-                            (srgb (vec3 0.85 0.64 0.31))
-                            (smoothstep 0.66 0.81 patches)))
+                    (- 1.0 (* 0.92 wash)) (- 1.0 (* 0.83 crack))))
+         (ochre (smoothstep 0.66 0.83 patches))
+         (lichen-color (mix (srgb (vec3 0.58 0.604 0.499))
+                            (srgb (vec3 0.76 0.513 0.193))
+                            ochre))
          (rock-lichen (mix stone-base
-                           (* lichen-color (+ 0.72 (* 0.57 crust)
-                                              (* 0.57 (- speck 0.5))))
-                           (* 0.89 colony)))
+                           (* lichen-color (+ 1.11 (* -0.47 mature)
+                                              (* 0.48 (- speck 0.5))
+                                              (* 0.74 (- chips 0.5))))
+                           (* 0.91 colony)))
          (old-wet (* (smoothstep 0.34 0.82 moisture)
                      (- 1.0 (smoothstep 0.06 0.49 rise))))
          ;; Shade the walls of a joint on both sides. A chip on the
@@ -678,14 +805,16 @@
                      (mix 1.0 (mix 0.44 0.28 wash) wet-collar)
                      (mix (mix 0.36 0.51 near-bed) 1.0 contact)
                      (- 1.0 (* 0.33 side-shadow))
-                     (- 1.0 (* 0.26 chips-ao))))
+                     (- 1.0 (* 0.26 chips-ao))
+                     (- 1.0 (* 0.31 rim detail))))
          ;; Height in metres. Convert its two screen differences back
          ;; to a tangent gradient; the determinant can vanish on a
          ;; silhouette. All differences stay in the local frame.
-         (relief-h (+ (* 0.012 (- patches 0.5)) (* -0.011 incision)
-                      (* 0.004 (- grain 0.5)) (* 0.0012 (- speck 0.5))
-                      (* 0.0007 (- chips 0.5)) (* 0.0018 colony)
-                      (* 0.011 moss-mask)))
+         (relief-h (+ (* 0.010 (- patches 0.5)) (* -0.011 incision)
+                      (* 0.0026 (- grain 0.5)) (* 0.00068 (- speck 0.5))
+                      (* 0.00036 (- chips 0.5)) (* 0.0015 colony)
+                      (* 0.67 moss-h) (* 0.0016 quartz-lens)
+                      (* -0.0014 ink)))
          (tangent-x (cross3 dy n-base))
          (tangent-y (cross3 n-base dx))
          (d (dot dx tangent-x))
@@ -715,9 +844,8 @@
          (powder-n (boulder-normal (+ round (vec3 0.0 0.48 0.0)
                                      (* -0.21 bump)) round))
          (n (boulder-normal (mix n powder-n cap) sn))
-         (rock-mode (swizzle sky-pole :w))
          (bare (* (- 1.0 cap) (- 1.0 moss-mask)
-                  (smoothstep 0.16 0.60 radius)))
+                  (smoothstep 0.11 0.40 radius)))
          (skin (read-stone wp n-base view light area dist bare rock-mode))
          (fissure (stone-hit-recess skin))
          (surface (* surface (mix (vec3 1.0 1.0 1.0)
@@ -772,20 +900,20 @@
          (moss-sheen (* sun-light moss-col
                         (expt (clamp (- 1.0 (max (dot n view) 0.0)) 0.0 1.0)
                               2.2)
-                        moss-mask (- 1.0 cap) visibility 0.34))
+                        moss-mask (- 1.0 cap) visibility 0.60))
          (crevice-ao (- 1.0 (* 0.48 crack (- 1.0 moss-mask) (- 1.0 cap))))
          (lambert (clamp (dot n light) 0.0 1.0))
          (response (snow-light cap 0.0 0.0 n light view
                                lambert visibility overcast))
          (ao (* (mix (mix 0.58 0.22 near-bed) 0.96 contact) crevice-ao
                 (- 1.0 (* 0.67 side-shadow)) (- 1.0 (* 0.51 fissure))
-                (- 1.0 (* 0.78 chips-ao))))
+                (- 1.0 (* 0.78 chips-ao)) (- 1.0 (* 0.45 rim detail))))
          (diffuse (+ (* sun-light (swizzle response :w) crevice-ao)
                      (* indirect ao (swizzle response :xyz))
                      (lamp-light lamp lamp-color world-position n)))
-         (polish (max (* 0.65 feldspar)
-                      (smoothstep 0.04 0.34 (dot (stone-hit-tilt skin)
-                                                 (stone-hit-tilt skin)))))
+         (polish (max quartz-lens (max (* 0.77 feldspar)
+                       (smoothstep 0.04 0.34 (dot (stone-hit-tilt skin)
+                                                  (stone-hit-tilt skin))))))
          (dry (mix (mix 0.74 0.42 polish) 0.95 (max colony fissure)))
          (rough (mix (mix dry (mix 0.21 0.10 film) wet-collar)
                      0.92 (max moss-mask cap)))
@@ -828,9 +956,12 @@
               area)
              (swizzle neighbour :z) chips-ao)
             1.0))
-    (surface-motion (stone-motion here then skin previous-view-proj)
-                    surface n (if (> rock-mode 0.5) seen
-                                   (mix 0.81 0.39 wet-collar)))))
+    (surface-motion
+      (stone-motion here
+        (+ then (* previous-view-proj
+                   (vec4 (* (moss-hit-shift moss) (- 1.0 cap)) 0.0)))
+        skin previous-view-proj)
+      surface n (if (> rock-mode 0.5) seen (mix 0.81 0.39 wet-collar)))))
 
 (define-shader-program boulders
   :vertex boulders-vertex
