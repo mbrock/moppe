@@ -8,6 +8,7 @@
 #import <QuartzCore/CAMetalLayer.h>
 
 namespace moppe::nhal {
+  void test_ground_rays (Device&);
   void test_ray_query (Device&);
   void test_denoise (Device&);
 }
@@ -20,6 +21,8 @@ int main () {
       layer.drawableSize = CGSizeMake (1280, 720);
       auto device = create_metal_device (layer, Format::bgra8_unorm);
       std::cout << "Lighting tests on " << device->info ().adapter << '\n';
+      test_ground_rays (*device);
+      std::cout << "[pass] terrain rays\n";
       if (device->supports_ray_query ()) {
         test_ray_query (*device);
         device->wait_idle ();

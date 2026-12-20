@@ -19,7 +19,8 @@
                   "core/sky.lisp" "core/scene.lisp" "core/hzb.lisp")
          (modules "hud" nil "core/text.lisp" "core/dial.lisp")
          (modules "post" '("terrain" "forest" "ground" "water") "core/post.lisp")
-         (modules "post" nil "core/material_guides.lisp" "core/indirect.lisp"
+         (modules "post" nil "core/material_guides.lisp" "core/ground_rays.lisp"
+                  "core/indirect.lisp"
                   "../../site/shaders/genesis.lisp")
          (modules "terrain" '("forest" "ground" "water")
                   "world/terrain-snow.lisp" "world/ground-detail.lisp"

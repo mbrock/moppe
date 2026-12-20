@@ -33,7 +33,27 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set_source_files_properties(${MOPPE_NHAL_SHADER_OUTPUTS} PROPERTIES
     HEADER_FILE_ONLY ON)
   if(BUILD_TESTING)
-    add_executable(nhal-light-tests EXCLUDE_FROM_ALL tests/nhal/ray_query.cc)
+    set(light_dir ${CMAKE_CURRENT_BINARY_DIR}/nhal-light-shaders)
+    set(light_programs)
+    foreach(name IN ITEMS ground_cells ground_probe)
+      list(APPEND light_programs ${light_dir}/${name}.hh
+        ${light_dir}/${name}.compute.${MOPPE_NHAL_DEMO_EXTENSION})
+    endforeach()
+    add_custom_command(
+      OUTPUT ${light_programs}
+      COMMAND ${MOPPE_LUV_SHADERC_COMMAND} --out ${light_dir}
+        --target ${MOPPE_NHAL_DEMO_LANGUAGE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/nhal/ground.lisp
+      DEPENDS tests/nhal/ground.lisp
+        moppe/renderer/shaders/core/ground_rays.lisp ${MOPPE_LUV_SHADERC}
+      COMMENT "Lowering the terrain ray tests"
+      VERBATIM)
+    set_source_files_properties(${light_programs} PROPERTIES HEADER_FILE_ONLY ON)
+    add_executable(nhal-light-tests EXCLUDE_FROM_ALL tests/nhal/ray_query.cc
+      tests/nhal/ground.cc ${light_programs})
+    target_include_directories(nhal-light-tests PRIVATE ${light_dir})
+    set_source_files_properties(tests/nhal/ground.cc PROPERTIES
+      COMPILE_OPTIONS "--embed-dir=${light_dir}")
     if(APPLE)
       target_sources(nhal-light-tests PRIVATE
         tests/nhal/main.mm tests/nhal/denoise.cc)
@@ -42,7 +62,7 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     else()
       target_sources(nhal-light-tests PRIVATE tests/nhal/main_linux.cc)
     endif()
-    target_link_libraries(nhal-light-tests PRIVATE moppe-nhal-device)
+    target_link_libraries(nhal-light-tests PRIVATE moppe-nhal-device mp-units::mp-units)
   endif()
   if(APPLE)
     add_executable(nhal-demo EXCLUDE_FROM_ALL

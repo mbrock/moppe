@@ -35,10 +35,12 @@ namespace moppe::nhal::core {
   private:
     void release_rays ();
     bool allocate_rays ();
+    void index_ground (Texture field);
     bool intersect (std::uint32_t cols, std::uint32_t rows, Transient settings);
     FrameContext& m_frame;
     ShadowPass& m_shadow;
-    Pipeline m_generate;
+    Pipeline m_generate, m_index;
+    Buffer m_cells;
     Buffer m_queries, m_hits;
     std::uint32_t m_ray_capacity = 0;
     Pipeline m_gather, m_filter, m_apply;
