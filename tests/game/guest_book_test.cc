@@ -1,4 +1,5 @@
 #include <moppe/game/affordances.hh>
+#include <moppe/game/bus.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/guest_book.hh>
 #include <moppe/game/keeper.hh>
@@ -197,4 +198,63 @@ MOPPE_TEST (market_directions_follow_the_parcel_and_end_at_supper) {
   help.book.front ().shared = play_time (144);
   MOPPE_CHECK (!show (here, play_time (167)));
   MOPPE_CHECK (show (at, play_time (4523)) == &p);
+}
+
+MOPPE_TEST (market_time_on_a_bench_follows_the_next_actual_visitor) {
+  using namespace test_verge;
+  using Verb = Affordance::Verb;
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    17, 17, spatial_extent_in_metres (Vec3 (2000, 0, 2000))));
+  map::rebuild_geometry (surface);
+  WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (2000, 60, 2000));
+  world.resolution = 17;
+  GameSession session (world, surface);
+  session.start_on_foot ();
+  auto& logic = session.logic ();
+  auto book = std::make_shared<MarketDay> ();
+  auto& h = book->halls.emplace_back ();
+  h.frame.at = position (Vec3 (525, 0, 100));
+  h.bay.guest = displacement (1.7f * m, .46f * m, -4.25f * m);
+  auto& greens = book->errands.emplace_back ();
+  greens.arrive = 67.f * s;
+  greens.goods = Goods::greens;
+  auto& fish = book->errands.emplace_back ();
+  fish.arrive = 130.f * s;
+  fish.goods = Goods::herring;
+  PlacesPlan places;
+  places.period = period;
+  places.market = book;
+  Surroundings here { .world = &world, .surface = &surface, .places = &places };
+  auto& camp = logic.m_camp;
+  camp.resting = true;
+  camp.place_rest.kind = PlaceRest::Kind::bench;
+  camp.place_rest.seat = h.frame.world (*h.bay.guest);
+  logic.m_total_time = play_time (10);
+  const auto use = [&] {
+    return affordances (session, surface, &here).for_button (Button::use);
+  };
+  const auto next = [&] (const Affordance& a) {
+    perform (session, surface, &here, a);
+  };
+  const auto a = use ();
+  MOPPE_CHECK (a && a->verb == Verb::wait_at_market);
+  here.companion_clock = clock_time (9);
+  next (*a);
+  MOPPE_CHECK (bus_time (logic) == logic.m_total_time);
+  here.companion_clock.reset ();
+  next (*a);
+  MOPPE_CHECK (bus_time (logic) == play_time (56));
+  next (*a);
+  MOPPE_CHECK (bus_time (logic) == play_time (56));
+  const auto b = use ();
+  MOPPE_CHECK (b && b->verb == Verb::wait_at_market && b->object != a->object);
+  next (*b);
+  MOPPE_CHECK (bus_time (logic) == play_time (119));
+  const auto again = use ();
+  MOPPE_CHECK (again && again->object != a->object);
+  next (*again);
+  MOPPE_CHECK (bus_time (logic) == play_time (4556));
+  h.bay.guest.reset ();
+  MOPPE_CHECK (use ()->verb == Verb::get_up);
 }

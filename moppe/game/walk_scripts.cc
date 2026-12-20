@@ -113,7 +113,8 @@ namespace moppe::game {
                      &day.halls[k.unload.hall] == &h;
             }))
           continue;
-        if (script == "market:guest" && !h.bay.guest)
+        if ((script == "market:guest" || script == "market:wait") &&
+            !h.bay.guest)
           continue;
         if (script == "market:greens" || script == "market:fish") {
           const bool fish = script == "market:fish";
@@ -1038,7 +1039,8 @@ namespace moppe::game {
     } else if (script == "market" || script == "market:lift" ||
                from_counter (script) || script == "market:fire" ||
                script == "market:road" || script == "market:guest" ||
-               script == "market:greens" || script == "market:fish") {
+               script == "market:wait" || script == "market:greens" ||
+               script == "market:fish") {
       const auto& day = s.places.layout.market;
       const auto* chosen = day ? visit_market (*day, script) : nullptr;
       if (!chosen) {
@@ -1102,7 +1104,7 @@ namespace moppe::game {
           stand = { s.ground.on_ground (frame.world (-6.3f * u::m, {})),
                     s.ground.on_ground (frame.at) };
         }
-      } else if (script == "market:guest") {
+      } else if (script == "market:guest" || script == "market:wait") {
         const auto seat = f.world (*chosen->bay.guest);
         stand = { moved (seat, f.across (), chosen->bay.side () * .86f * u::m),
                   chosen->table () };
@@ -1730,19 +1732,32 @@ namespace moppe::game {
                     << seconds_value (market::phase (bus_time (logic))) << '\n';
         }
       }
-      if (script != "market:guest")
+      if (script != "market:guest" && script != "market:wait")
         return input;
     }
-    if (script == "shore:guest" || script == "market:guest") {
+    if (script == "shore:guest" || script == "market:guest" ||
+        script == "market:wait") {
       const auto tap = [&] (seconds_t at) {
         return t < at && t + interval >= at;
       };
       const auto seated = s.session.logic ().m_camp.resting;
       if (tap (1.1f * u::s))
         input.use = bench_at_hand (s.session, s.around).has_value ();
-      if (seated && tap (8.f * u::s))
-        input.use = true;
-      if (tap (4.f * u::s) || tap (10.f * u::s))
+      const bool watch = script == "market:wait";
+      if (seated && watch && tap (4.38f * u::s)) {
+        const auto list =
+          affordances (s.session, s.ground.surface (), &s.around);
+        const auto event = list.for_button (Button::use);
+        input.use = event && event->verb == Affordance::Verb::wait_at_market;
+      }
+      if (watch && tap (5.f * u::s))
+        std::cerr << "moppe: watching the market at "
+                  << seconds_value (
+                       market::phase (bus_time (s.session.logic ())))
+                  << " s\n";
+      if (seated && tap ((watch ? 19.5f : 8.f) * u::s))
+        input.toggle_mount = true;
+      if (tap (4.f * u::s) || tap (10.f * u::s) || (watch && tap (21.f * u::s)))
         std::cerr << "moppe: under the eave, seated " << seated << '\n';
       return input;
     }

@@ -122,6 +122,7 @@ namespace moppe::game {
       leave_portion,
       store_portion,
       wait_at_fire,
+      wait_at_market,
       share_supper,
     };
     Verb verb = Verb::stuck;

@@ -4,6 +4,7 @@
 #include <moppe/game/bus.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/market.hh>
+#include <moppe/game/market_call.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/mov/ground_contact.hh>
 #include <moppe/shared/fishing.hh>
@@ -72,10 +73,23 @@ namespace moppe::game::market {
     const auto now = phase (bus_time (logic));
     const auto& seat = logic.m_camp.place_rest;
     const bool seated = logic.m_camp.resting;
-    if (seated && (seat.kind != PlaceRest::Kind::bench || !seat.fireside ||
+    if (seated && (seat.kind != PlaceRest::Kind::bench ||
                    place_rest_load (logic.m_camp, logic.m_total_time) <
                      .97f * proportion[one]))
       return;
+    if (seated && !seat.fireside) {
+      if (!hand && here.companions.empty () && !here.companion_clock) {
+        const auto call = next_call (*here.places->market,
+                                     seat.seat,
+                                     here.places->period,
+                                     bus_time (logic));
+        if (call)
+          list.prefer ({ .verb = Verb::wait_at_market,
+                         .button = Button::use,
+                         .object = call->slot });
+      }
+      return;
+    }
     const auto feet = seated ? seat.seat : session.walker ().position ();
     const auto close = [&] (position_t p, meters_t radius) {
       return length (terrain::torus_offset (
@@ -143,8 +157,17 @@ namespace moppe::game::market {
     if (!fresh.matching (a))
       return;
     auto& logic = session.logic ();
-    const auto& p = here.places->market->suppers[a.object];
     const auto clock = bus_time (logic);
+    if (a.verb == Verb::wait_at_market) {
+      const auto call = next_call (*here.places->market,
+                                   logic.m_camp.place_rest.seat,
+                                   here.places->period,
+                                   clock);
+      if (call)
+        logic.m_bus_lead += duration_t (call->wait);
+      return;
+    }
+    const auto& p = here.places->market->suppers[a.object];
     auto& help = logic.m_hospitality;
     if (a.verb == Verb::take_portion) {
       help.carrying = Portion { p.delivery, clock };

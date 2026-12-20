@@ -17,6 +17,7 @@
 #include <moppe/game/lunar_realm.hh>
 #include <moppe/game/map_vectors_ink.hh>
 #include <moppe/game/market.hh>
+#include <moppe/game/market_call.hh>
 #include <moppe/game/opening_director.hh>
 #include <moppe/game/rescue_cutscene.hh>
 #include <moppe/game/sauna_model.hh>
@@ -323,6 +324,37 @@ namespace moppe::game {
             !w.session.can_step_out_of_aircraft ())
           return same ("Jump out");
         return same (machine_kind (a.machine).leave);
+      case Verb::wait_at_market: {
+        const auto& logic = w.session.logic ();
+        const auto call = w.places.market
+                            ? market::next_call (*w.places.market,
+                                                 logic.m_camp.place_rest.seat,
+                                                 w.places.period,
+                                                 bus_time (logic))
+                            : std::nullopt;
+        if (!call)
+          return same ("Watch the market");
+        using Kind = market::Call::Kind;
+        const auto work = [&] {
+          switch (call->kind) {
+          case Kind::garden:
+            return "the gardener";
+          case Kind::quay:
+            return "the catch";
+          case Kind::loading:
+            return "the driver";
+          case Kind::van:
+            return "the pickup";
+          case Kind::supper:
+            return "the supper parcel";
+          }
+          return "the market";
+        };
+        return { std::string (call->next_round ? "Next round, wait for "
+                                               : "Wait for ") +
+                   work () + " · F to rise",
+                 "Watch the road" };
+      }
       case Verb::take_portion:
       case Verb::return_portion:
       case Verb::give_portion:
