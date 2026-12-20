@@ -451,6 +451,7 @@ namespace moppe::nhal::world {
 
     if (job.flower_groups > 0 && m_flower_instances && m_flower_arguments) {
       device.set_pipeline (m_flower_cull_pipeline);
+      device.set_buffer (8, m_frame.weather_block ());
       device.set_buffer (0, m_frame.frame_block ());
       device.set_uniforms (1, m_flower_block);
       device.set_buffer (2, m_flower_instances);
@@ -539,6 +540,7 @@ namespace moppe::nhal::world {
                               const TerrainWaterInfo& water) {
     Device& device = m_frame.device ();
     device.set_pipeline (m_sward);
+    device.set_buffer (8, m_frame.weather_block ());
     device.set_buffer (0, m_frame.frame_block ());
     device.set_uniforms (1, m_sward_block);
     device.set_buffer (2, m_sward_patches);
@@ -560,6 +562,7 @@ namespace moppe::nhal::world {
       core::lanes (position_value (params.interaction_position),
                    meters_value (params.interaction_radius));
     device.set_pipeline (m_blades);
+    device.set_buffer (8, m_frame.weather_block ());
     device.set_buffer (0, m_frame.frame_block ());
     device.set_uniforms (1, grass);
     device.set_buffer (2, m_tiles);
@@ -580,6 +583,7 @@ namespace moppe::nhal::world {
                                     c * sizeof (DrawIndexedIndirectArgs));
     }
     device.set_pipeline (m_cutouts);
+    device.set_buffer (8, m_frame.weather_block ());
     device.set_buffer (0, m_frame.frame_block ());
     device.set_uniforms (1, grass);
     device.set_buffer (2, m_tiles);

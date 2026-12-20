@@ -24,7 +24,8 @@
                   "../../site/shaders/genesis.lisp")
          (modules "terrain" '("forest" "ground" "water")
                   "world/terrain-snow.lisp" "world/ground-detail.lisp"
-                  "world/stone.lisp" "world/shingle.lisp" "world/contact.lisp"
+                  "world/stone.lisp" "world/shingle.lisp"
+                  "world/flagstone.lisp" "world/contact.lisp"
                   "world/terrain.lisp" "world/gi.lisp")
          (modules "forest" '("ground") "world/forest.lisp")
          (modules "forest" nil "world/far_canopy.lisp" "world/stand_bricks.lisp")

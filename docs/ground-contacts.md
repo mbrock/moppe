@@ -224,6 +224,35 @@ the eave another 33 cm can collect water on level ground. The response
 to nearby lamps follows this local wetness. These are instantaneous
 responses to the weather. No water is stored between showers.
 
+## Stone under the arcade
+
+The ends of each pair of bays locate the edges of the street. The
+first bent sets out the courses for the entire walk. Reordering the
+roof survey at a bend or crossing the end of the map leaves the joints
+in place. In [the paving shader](../moppe/renderer/shaders/world/flagstone.lisp)
+the cutter makes each split once for both neighbours. Grass, heather,
+sward and flowers withdraw from the same strip. A shallow footpath lip
+at a crossing settles by at most 91 mm towards the rendered terrain.
+The original grade, foot traffic and collision surface stay intact.
+
+The signed distance to a rounded rectangle sets the roll of a flag.
+The top is 1.1 to 5.5 mm below the reference plane. A 24 mm bevel
+meets the moss at 21 mm depth. With relief on, follow the eye ray to
+the first face. Squared distance outside the inner rectangle is convex,
+so the intersection with its tangent plane cannot skip that stone.
+Limit each advance to the first possible bevel of the next stone.
+Always stop at the bedding plane. The warp and wear are held fixed
+during this short trace. The surface normal, sun test, mineral colour
+and motion all use the hit.
+
+The lamp itself has a broad reflection in polished granite and a
+narrower one where the ground is wet. Follow the reflected ray up to
+the parabolic roof of each nearby span, check the crossing against its
+edges and light the underside with the local lamps. This works even
+when looking down with the whole vault out of frame. It represents
+the continuous birch lining. The small ribs and individual posts are
+absent from this reflection.
+
 ## Limits
 
 The window reuses shapes as the eye moves, including across a world seam.

@@ -14,31 +14,35 @@ namespace moppe::game {
     render::RainRoofs roofs;
     std::array<meters_t, roofs.size ()> nearest;
     nearest.fill (24.f * m);
-    const auto add =
-      [&] (SiteFrame top, meters_t radius, meters_t length, meters_t drop) {
-        const auto p = top.local (eye, sites.period);
-        if (abs (y_of (p)) > 20.f * m ||
-            abs (z_of (p)) > length + nearest.back () ||
-            abs (x_of (p)) > radius + nearest.back ())
-          return;
-        const auto distance =
-          hypot (std::max (abs (x_of (p)) - radius, meters_t {}),
-                 std::max (abs (z_of (p)) - length, meters_t {}));
-        if (distance >= nearest.back ())
-          return;
-        auto i = roofs.size () - 1;
-        while (i && distance < nearest[i - 1]) {
-          roofs[i] = roofs[i - 1];
-          nearest[i] = nearest[i - 1];
-          --i;
-        }
-        nearest[i] = distance;
-        roofs[i] = { terrain::nearest_image (top.at, eye, sites.period) - eye,
-                     top.across (),
-                     radius,
-                     length,
-                     drop };
-      };
+    const auto add = [&] (SiteFrame top,
+                          meters_t radius,
+                          meters_t length,
+                          meters_t drop,
+                          std::optional<render::FlagstoneBond> paving = {}) {
+      const auto p = top.local (eye, sites.period);
+      if (abs (y_of (p)) > 20.f * m ||
+          abs (z_of (p)) > length + nearest.back () ||
+          abs (x_of (p)) > radius + nearest.back ())
+        return;
+      const auto distance =
+        hypot (std::max (abs (x_of (p)) - radius, meters_t {}),
+               std::max (abs (z_of (p)) - length, meters_t {}));
+      if (distance >= nearest.back ())
+        return;
+      auto i = roofs.size () - 1;
+      while (i && distance < nearest[i - 1]) {
+        roofs[i] = roofs[i - 1];
+        nearest[i] = nearest[i - 1];
+        --i;
+      }
+      nearest[i] = distance;
+      roofs[i] = { terrain::nearest_image (top.at, eye, sites.period) - eye,
+                   top.across (),
+                   radius,
+                   length,
+                   drop,
+                   paving };
+    };
 
     const auto bay = [&] (SiteFrame site, const carpentry::WorkBay& b) {
       if (b.bents.empty ())
@@ -58,6 +62,13 @@ namespace moppe::game {
       // Use successive pairs of bays. Sharing the end planes lets the
       // rain follow changes in height and bearing down a long street.
       const auto& row = hall.arcade->bents;
+      if (row.size () < 2)
+        continue;
+      const auto& start = row.front ().frame;
+      const render::FlagstoneBond bond {
+        terrain::torus_offset (plan (eye), plan (start.at), sites.period),
+        start.across ()
+      };
       for (std::size_t k = 0; k + 1 < row.size (); k += 2) {
         const auto& a = row[k];
         const auto& b = row[std::min (k + 2, row.size () - 1)];
@@ -75,7 +86,8 @@ namespace moppe::game {
         add ({ ridge, spatial::level_dir (d) },
              width,
              along / 2 + .196f * m,
-             market::Arcade::crown * scale * scale);
+             market::Arcade::crown * scale * scale,
+             bond);
       }
     }
     return roofs;

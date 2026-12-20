@@ -24,10 +24,21 @@ namespace moppe::nhal::core {
     shaders::rain::Weather
     weather_block_for (const render::FrameParams& params) {
       shaders::rain::Weather weather {};
+      const bool paved =
+        std::ranges::any_of (params.rain_roofs, [] (const auto& roof) {
+          return roof.paving.has_value ();
+        });
       weather.set_rain (
         std::clamp (params.rain.numerical_value_in (one), 0.0f, 1.0f) *
           proportion[one],
-        0.f);
+        paved ? 1.f : 0.f);
+      const auto course = [] (const render::RainRoof& r) {
+        if (!r.paving)
+          return std::array<float, 4> {};
+        const auto& d = direction_value (r.paving->across);
+        return shaders::rain::Weather::pack_course_a (
+          r.paving->origin, d[0], d[2]);
+      };
       const auto axis = [] (const render::RainRoof& r) {
         const auto& d = direction_value (r.across);
         return std::array { meters_value (x_of (r.ridge)),
@@ -37,20 +48,28 @@ namespace moppe::nhal::core {
       };
       const auto& [a, b, c, d, e, f, g, h] = params.rain_roofs;
       weather.roof_a = axis (a);
+      weather.course_a = course (a);
       weather.set_span_a (a.half_width, a.half_length, y_of (a.ridge), a.fall);
       weather.roof_b = axis (b);
+      weather.course_b = course (b);
       weather.set_span_b (b.half_width, b.half_length, y_of (b.ridge), b.fall);
       weather.roof_c = axis (c);
+      weather.course_c = course (c);
       weather.set_span_c (c.half_width, c.half_length, y_of (c.ridge), c.fall);
       weather.roof_d = axis (d);
+      weather.course_d = course (d);
       weather.set_span_d (d.half_width, d.half_length, y_of (d.ridge), d.fall);
       weather.roof_e = axis (e);
+      weather.course_e = course (e);
       weather.set_span_e (e.half_width, e.half_length, y_of (e.ridge), e.fall);
       weather.roof_f = axis (f);
+      weather.course_f = course (f);
       weather.set_span_f (f.half_width, f.half_length, y_of (f.ridge), f.fall);
       weather.roof_g = axis (g);
+      weather.course_g = course (g);
       weather.set_span_g (g.half_width, g.half_length, y_of (g.ridge), g.fall);
       weather.roof_h = axis (h);
+      weather.course_h = course (h);
       weather.set_span_h (h.half_width, h.half_length, y_of (h.ridge), h.fall);
       return weather;
     }

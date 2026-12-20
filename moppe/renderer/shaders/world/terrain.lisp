@@ -3080,6 +3080,28 @@
               :sky sky :sun 1.0 :opposite 0.0 :warmth (swizzle wall :w)
               :bounce (default-bounce-albedo world relief))))))
 
+(define-shader-function ground-beam (beam axis n view wet finish)
+  (let* ((diffuse (swizzle finish :xyz))
+         (rough (swizzle finish :w))
+         (pendant (< (swizzle axis :w) -1.5))
+         (base (* diffuse (beam-fill beam n view (if pendant 0.0 wet))))
+         (to-light (* -1.0 (swizzle beam :xyz)))
+         (nl (max 0.0 (dot n to-light)))
+         (power (swizzle beam :w)))
+    ;; A pendant reflected in a wet seam retains its own colour. Use
+    ;; the same lobe as sunlight with a finite bulb instead of a point.
+    (only-where (and pendant (> power 0.0) (> nl 0.0)) base
+      (let* ((nv (max 0.001 (dot n view)))
+             (h (+ view to-light))
+             (mid (/ h (sqrt (max (dot h h) 0.000001))))
+             (nh (clamp (dot n mid) 0.0 1.0))
+             (vh (clamp (dot view mid) 0.0 1.0))
+             (r (max 0.215 rough))
+             (a2 (* r r r r))
+             (f (mix (mix 0.04 0.021 wet) 1.0 (expt (- 1.0 vh) 5.0)))
+             (glint (* f power nl 3.14159265 (ggx nh a2) (smith nl nv a2))))
+        (+ base (vec3 glint glint glint))))))
+
 ;;; Apply live fine grain, 3D triplanar rock strata, close organic grit relief,
 ;;; weather wetness, coastal swash, vehicle snow tracks, sun shadows, PBR
 ;;; lighting, and atmospheric haze to a DRY-GROUND surface.
@@ -3337,6 +3359,29 @@
           (phase (grain-phase local-position eye))
           (dir (normalize (* -1.0 local-position)))
           (rock-mode (swizzle sky-pole :w))
+          (bed
+            (counted-fold (once (if (and (> (swizzle (representation rain) :y)
+                                              0.5)
+                                         (< distance 22.0))
+                                    (uint 1) (uint 0)) unused
+              (make-flag-bed :margin -1.0 :bond (vec4 0.0 0.0 0.0 0.0)))
+              (flag-street local-position)))
+          (flag-w (* shelter (- 1.0 snow-share)
+                     ;; Continue down the risers of a benched trail.
+                     (smoothstep 0.19 0.49 (swizzle normal :y))
+                     (smoothstep -0.07 0.10
+                       (+ (flag-bed-margin bed)
+                          (* 0.19 (- (swizzle micro :w) 0.5))))))
+          ;; The mouths and the outer course take wind-blown rain.
+          (splash (- 1.0 (smoothstep 0.0 1.62 (- 0.0 eave))))
+          (wet (max wet (* flag-w storm
+                           (+ 0.09 (* 0.50 splash)
+                              (* 0.39 (smoothstep 0.34 0.75
+                                       (swizzle micro :w)))))))
+          (puddle (* puddle (- 1.0 (* 0.84 flag-w))))
+          (dry-detail-w (* dry-detail-w (- 1.0 flag-w)))
+          (wash-w (* wash-w (- 1.0 flag-w)))
+          (gravel-w (* gravel-w (- 1.0 flag-w)))
           (shoal-w (if (> rock-mode 1.5)
                        (* wash-w (smoothstep 0.025 0.18 (dot normal dir))
                           (- 1.0 (smoothstep 0.006 0.023 ,footprint)))
@@ -3379,6 +3424,15 @@
                      (ground-colour-variation metres ,footprint
                          (dry-ground-base-rough ,dry) compaction
                          (dry-ground-canopy-density ,dry))))
+          (flags
+            (counted-fold (once (if (> flag-w 0.002) (uint 1) (uint 0)) unused
+             (make-stone-hit :tilt (vec3 0.0 0.0 0.0)
+                             :shift (vec3 0.0 0.0 0.0)
+                             :mineral (vec3 0.0 0.0 0.0)
+                             :recess 0.0 :polish 0.0 :light 1.0 :weight 0.0))
+              (lay-flags bed normal dir sun ,footprint micro wet flag-w
+                         rock-mode)))
+          (albedo (mix albedo (stone-hit-mineral flags) flag-w))
           (foot (contact-at local-position))
           (gap (swizzle foot :x))
           (gap-x (derivative-x gap))
@@ -3392,7 +3446,7 @@
           (albedo (* (contact-soil albedo foot xz micro ,footprint snow-share)
                      (mix (vec3 1.0 1.0 1.0) (bank-tint (bank-hit-gap bank))
                           (* (swizzle edge :z) snow-share))))
-          (bare (* (max rock-env slab) natural-ground
+          (bare (* (max rock-env slab) natural-ground (- 1.0 flag-w)
                    (- 1.0 snow-share) (- 1.0 puddle)))
           (skin
             (counted-fold (once (if (> shoal-w 0.002) (uint 1) (uint 0))
@@ -3404,10 +3458,11 @@
               (join-stone slab-hit
                 (washed-stones phase normal dir sun ,footprint micro
                                shoal-w rock-mode albedo-rock wet))))
+          (albedo (* albedo (stone-hit-mineral skin)))
+          (skin (join-stone skin flags))
           (fissure (stone-hit-recess skin))
           (skin-w (stone-hit-weight skin))
-          (albedo (* albedo (stone-hit-mineral skin)
-                     (- 1.0 (* 0.53 fissure))))
+          (albedo (* albedo (- 1.0 (* 0.53 fissure))))
           (rock-ao (* rock-ao (- 1.0 (* 0.51 fissure))))
           ;; Still water lies flat; fine micro grain and close organic grit
           ;; evaluate at the camera pixel's true footprint, fading planar XZ
@@ -3423,7 +3478,7 @@
                           (mix 1.04 1.35 compaction)
                           (detail-slope micro *detail-micro*))
                        grit-slope)
-                    planar-w
+                    planar-w (- 1.0 flag-w)
                     (- 1.0 puddle)))
           (near-slope (+ (swizzle snow-data :xy) (bank-hit-slope bank)))
           (rock-dn (* (rock-detail-dn rock-hit)
@@ -3570,7 +3625,15 @@
           (diffuse-light (+ (* fill (swizzle response :xyz))
                             (* (swizzle sun-diffuse :xyz)
                                (swizzle response :w))
-                            (lamp-light-on lamp lamp-color world shaded wet)))
+                            (fire-light lamp lamp-color world shaded)))
+          (view-angle (clamp (dot shaded to-eye) 0.0 1.0))
+          (body (mix 0.96 (min 0.96 rough-seen)
+                     (expt (- 1.0 view-angle) 5.0)))
+          (finish (vec4 (* albedo body) (mix rough rough-seen 0.59)))
+          (lamps (lamp-grid (* -1.0 local-position) shaded wet finish))
+          (soffit (reflect-soffit local-position shaded dir
+                                  rough-seen shelter))
+          (wood (* (- 1.0 body) (swizzle soffit :xyz)))
           (lit (swizzle (material-light albedo (vec4 0.0 rough-seen 0.0 0.0)
                                         shaded to-eye sun diffuse-light
                                         (* (swizzle sun-specular :xyz) direct)
@@ -3579,7 +3642,8 @@
                                         (swizzle fog-color :xyz)
                                         (swizzle sun-direction :w)
                                         (swizzle relief :w)
-                                        (* (mix 0.4 1.0 direct)
+                                        (* (- 1.0 (swizzle soffit :w))
+                                           (mix 0.4 1.0 direct)
                                            (mix 0.30 1.0 sky-open)
                                            (- 1.0 (* 0.75 (smoothstep
                                                            0.35 0.9 rough)))
@@ -3592,7 +3656,7 @@
        (vec4 (scree-view
               (contact-view foot
               (stone-view
-               (hazed (+ lit (* (swizzle sun-specular :xyz)
+               (hazed (+ lit lamps wood (* (swizzle sun-specular :xyz)
                                 (vec3 0.92 0.97 1.06)
                                 (+ (* flash 3.2) rock-spark)))
                       world eye fog-color (swizzle sky-sun :xyz) relief)
@@ -4437,10 +4501,24 @@
                1.0))
          (toe (* blend (mix 1.0 1.6 bench)))
          (hold (* support (- 1.0 (smoothstep 0.0 toe out))))
+         ;; A benched trail may end midway through the paving. Set
+         ;; its last few centimetres into the same terrain triangles
+         ;; as the flags on the other side. Leave deep cuts alone.
+         (joint
+           (only-where (and path (> (swizzle (representation rain) :y) 0.5))
+             0.0
+             (let* ((p (- (vec3 (swizzle xz :x) tread (swizzle xz :y))
+                          (swizzle camera-position :xyz)))
+                    (margin (flag-bed-margin (flag-street p))))
+               (* (smoothstep -0.78 -0.01 margin)
+                  (- 1.0 (smoothstep 16.0 22.0 (sqrt (dot p p))))))))
          (seated
-           (if (and (not on-deck) (< hold 0.9999))
-               (let* ((bank (ribbon-bank-height xz ,refined)))
-                 (mix (- bank 0.06) tread hold))
+           (if (and (not on-deck) (or (< hold 0.9999) (> joint 0.0)))
+               (let* ((bank (ribbon-bank-height xz ,refined))
+                      (path-y (mix (- bank 0.06) tread hold))
+                      (delta (- path-y bank)))
+                 (- path-y (* joint (- 1.0 (smoothstep 0.12 0.22 delta))
+                              (clamp (+ delta 0.007) 0.0 0.091))))
                tread))
          ;; Exactly on the shared mitre, the deck wins the road query.
          ;; Its zero 'built' would otherwise discard almost the entire
@@ -4516,6 +4594,7 @@
                (run-info :vec4 :location 7))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
+                 (weather :uniform-block :binding 7 :members #.*rain*)
                  (ribbon :uniform-block :binding 2 :members #.*ribbon*)
                  (heights :texture-2d :binding 0)
                  (fine-heights :texture-2d :binding 2)
@@ -4539,6 +4618,7 @@
                (run-info :vec4 :location 7))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
+                 (weather :uniform-block :binding 7 :members #.*rain*)
                  (ribbon :uniform-block :binding 2 :members #.*ribbon*)
                  (heights :texture-2d :binding 0)
                  (road-segments :storage-buffer :binding 3 :element :vec4)
