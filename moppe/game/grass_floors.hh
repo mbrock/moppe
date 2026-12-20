@@ -40,7 +40,7 @@ namespace moppe::game {
       // The observer can be standing under one roof and watching a
       // person in the square. Keep that floor too. A high orbit sees
       // the same choices throughout its sweep.
-      const auto to_eye = plan (m_eye) - plan (here);
+      const plan_displacement_t to_eye = plan (m_eye) - plan (here);
       const bool at_floor =
         abs (y_of (m_eye) - y_of (here)) < 3.2f * u::m && near_bounds (to_eye);
       if (!near_bounds (to_focus) && !at_floor)
