@@ -334,8 +334,8 @@
 
 ;;; Value noise and its gradient over an integer hash, which stays exact
 ;;; kilometres from the origin, where a sine hash grows coarse.
-(define-shader-function wave-noise (p lane)
-  (let* ((i (floor p))
+(define-shader-function wave-noise-at (p origin lane)
+  (let* ((i (+ (floor p) origin))
          (f (fract p))
          (u (* f f f (+ (* f (- (* f 6.0) (vec2 15.0 15.0)))
                         (vec2 10.0 10.0))))
@@ -351,6 +351,15 @@
              (* k3 (swizzle u :x) (swizzle u :y)))
           (* (swizzle du :x) (+ k1 (* k3 (swizzle u :y))))
           (* (swizzle du :y) (+ k2 (* k3 (swizzle u :x)))))))
+
+(define-shader-function wave-noise (p lane)
+  (wave-noise-at p (vec2 0.0 0.0) lane))
+
+;;; Six centimetres along the wind and two across it. Transform whole
+;;; metres and the local offset separately so the small crystals keep
+;;; their shape in the last kilometres of the world.
+(define-shader-function rime-grid (xz)
+  (vec2 (dot xz (vec2 16.0 9.0)) (dot xz (vec2 -24.0 41.0))))
 
 ;;; A piecewise planar stress field. Its zero contours run straight
 ;;; across a plate and kink at the next joint, with none of the fat
@@ -608,6 +617,55 @@
                         (sin (+ (* d 47.0) (* time -6.9) (* 5.3 grain)))))
              (turn (+ wet (* (exp (* -6.8 d)) (+ bow ripple)))))
         (* strength (vec3 (* (swizzle obstacle :xy) turn resolved) lace))))))
+
+;;; A block pierces the sheet. Wind scours one side and packs grains
+;;; against the other. The top lip and the foot of the fracture have
+;;; different outlines. Follow the refracted view into the ice for the
+;;; latter, including where the submerged part of the block flares out.
+;;; Return snow cover, the crushed rim, open seam and buried shadow.
+(define-shader-abstraction ice-foot (relative gap obstacle wind shift xz
+                                    grain chip footprint)
+  `(let* ((power (swizzle ,obstacle :z)))
+     (only-where (> power 0.0) (vec4 0.0 0.0 0.0 0.0)
+       (let* ((away (swizzle ,obstacle :xy))
+              (lee (smoothstep -0.58 0.76 (dot away ,wind)))
+              (d (max 0.0 ,gap))
+              (inside (contact-at (- ,relative
+                                    (vec3 (swizzle ,shift :x) 0.126
+                                          (swizzle ,shift :y)))))
+              (under (swizzle inside :x))
+              (buried (- 1.0 (smoothstep -0.021 0.15 under)))
+              (scuff (swizzle (wave-noise (+ (* ,xz 8.7) ,chip)
+                                           (uint 105)) :x))
+              (eye (swizzle camera-position :xz))
+              (resolved (- 1.0 (smoothstep 0.003 0.024 ,footprint)))
+              (local (+ (swizzle ,relative :xz) (fract eye)))
+              (fine (only-where (> resolved 0.0) (vec3 0.5 0.0 0.0)
+                      (wave-noise-at (rime-grid local) (rime-grid (floor eye))
+                                     (uint 106))))
+              (lint (mix 0.5 (swizzle fine :x) resolved))
+              (drift (swizzle (wave-noise (* ,xz 2.67) (uint 109)) :x))
+              (grit (+ (* 0.12 ,grain) (* 0.29 scuff) (* 0.24 lint)
+                       (* 0.35 drift)))
+              (width (+ 0.025 (* 0.085 lee) (* 0.104 grit)))
+              (packed (+ (* 0.29 lee) (* 0.66 grit)
+                         (* 0.37 (- 1.0 (smoothstep 0.0 width d)))))
+              (seam (+ 0.008 (* 0.039 grit)))
+              (split (- d seam))
+              (feather (max 0.003 (* 0.56 ,footprint)))
+              (bare (- 1.0 (smoothstep 0.0 (+ 0.014 feather) (abs split))))
+              (lip (- 1.0 (smoothstep 0.0 (+ 0.013 feather)
+                                      (abs (- split 0.018)))))
+              (crush (* (smoothstep 0.19 0.75 scuff) lip
+                        (/ 0.013 (+ 0.013 feather))))
+              (patch (* (smoothstep 0.66 0.80 packed)
+                        (- 1.0 (smoothstep (* 0.58 width) width d))
+                        (smoothstep 0.0 0.016 split)
+                        (+ 0.33 (* 0.56 lint))))
+              (crease (* bare (/ 0.014 (+ 0.014 feather))))
+              (shade (+ (* 0.59 (exp (* -21.0 d))) (* 0.40 buried)
+                        (* 0.28 patch resolved (swizzle fine :z)))))
+         (* power (vec4 patch crush crease shade))))))
 
 (define-overlay-fragment water-fragment
     (:stage :fragment
@@ -1382,7 +1440,7 @@
          (hazy (+ haze (* whole clear)
                   (* bed lit-through clear
                      (* (- 1.0 foam) (- 1.0 fresnel)))))
-         ;; Frozen alpine lake ice (blankis): electric glacial turquoise clear
+         ;; Frozen alpine lake ice (blankis), clear blue
          ;; ice revealing submerged stones in the shallows, mirror-sharp sky
          ;; and peak reflections, 3D parallax pressure cracks (sprickor), and
          ;; crisp fractured white-rimmed shelf ice (isflak) hugging the shore.
@@ -1473,24 +1531,41 @@
                     (wind-snow (* (+ (* 0.54 (smoothstep 0.612 0.753 plume))
                                      (* 0.21 rime (smoothstep 0.32 0.7 plate-noise)))
                                   (smoothstep 0.10 0.45 depth)))
-                    (snow-on-ice (clamp (max shelf-plate wind-snow) 0.0 1.0))
+                    (joint (ice-foot world-rel gap-to-bank obstacle wx
+                                     inner-shift xz grain chip footprint))
+                    ;; Short secondary fractures break off the trapped
+                    ;; edge. Respect the projected pixel width across
+                    ;; each hairline even in glancing light.
+                    (splinter
+                      (only-where (> (swizzle obstacle :z) 0.0) 0.0
+                        (let* ((split (ice-stress (+ (* xz 3.15) (* chip 1.4))
+                                                  (uint 108)))
+                               (line (ice-joint split 3.15 dx dy)))
+                          (* (swizzle obstacle :z)
+                             (ice-seam line 0.0038)
+                             (smoothstep 0.33 0.8 grain)))))
+                    (snow-on-ice (clamp (max (max shelf-plate wind-snow)
+                                             (swizzle joint :x)) 0.0 1.0))
                     (plate-slope (only-where (> snow-on-ice 0.025) (vec2 0.0 0.0)
                                    (* (sastrugi-slope xz footprint) snow-on-ice 0.75)))
                     (ice-slope (+ ice-tilt plate-slope
+                                  (* -0.46 (swizzle joint :x) away)
                                   (* near 0.021 rime (swizzle streak :yz))))
                     (ice-n (normalize (vec3 (* -1.0 (swizzle ice-slope :x))
                                             1.0
                                             (* -1.0 (swizzle ice-slope :y)))))
                     (ice-fresnel (+ 0.06 (* 0.92 (expt (max (- 1.0 (max (dot ice-n view) 0.0)) 0.0) 4.0))))
-                    ;; Crystal-clear glacial aquamarine/turquoise ice body:
-                    ;; shallow cobbles glow emerald-turquoise right through the
-                    ;; ice while deep centers turn rich Nordic sapphire-teal.
-                    (glacial-through (exp (* (vec3 -0.45 -0.09 -0.08)
-                                             (min below 14.0))))
+                    ;; A shallow snow bed is bright enough to swamp the
+                    ;; reflected rock. Attenuate its light on both legs
+                    ;; through the water and the refracting slab itself.
+                    (glacial-through (exp (* (vec3 -0.64 -0.28 -0.17)
+                                             (min path 14.0))))
                     (bed-glow (* ground glacial-through
-                                 (srgb (vec3 0.52 0.98 1.0)) 1.35))
+                                 (srgb (vec3 0.55 0.77 0.86))))
                     (deep-share (smoothstep 0.18 2.6 depth))
-                    (shallow-ice (srgb (vec3 0.06 0.72 0.80)))
+                    (shallow-ice (mix (srgb (vec3 0.09 0.32 0.42))
+                                      (srgb (vec3 0.27 0.59 0.64))
+                                      ice-cloud))
                     (deep-ice (mix (srgb (vec3 0.045 0.18 0.23))
                                    (srgb (vec3 0.15 0.48 0.53))
                                    ice-cloud))
@@ -1511,8 +1586,8 @@
                                       (srgb (vec3 0.47 0.85 0.88))
                                       inner-crack))
                     (ice-albedo (mix ice-cracked (srgb (vec3 0.96 0.99 1.0))
-                                     (clamp (max surface-crack (* 0.95 shelf-rim))
-                                            0.0 1.0)))
+                                     (max (max (swizzle joint :y) splinter)
+                                          (max surface-crack (* 0.95 shelf-rim)))))
                     (ice-sun-dot (max (dot ice-n light) 0.0))
                     (ice-fill (+ (* sky-light (vec3 0.86 0.98 1.16))
                                  (* sun-light (+ 0.18 (* 1.18 ice-sun-dot)))))
@@ -1525,17 +1600,25 @@
                     (transmitted-ice (+ (* ice-albedo ice-fill
                                            (- 1.0 (* 0.48 (- 1.0 deep-share))))
                                         (* bed-glow (- 1.0 deep-share) 0.78)))
-                    (bare-ice-lit (+ (* transmitted-ice (- 1.0 (* 0.65 ice-fresnel)))
-                                     (* reflection (+ 0.12 (* 0.86 ice-fresnel))
-                                        (- 1.0 (* 0.33 frost)))
-                                     ice-spec))
+                    (mirror (* (+ 0.12 (* 0.86 ice-fresnel))
+                               (- 1.0 (* 0.33 frost))))
+                    (shade (max 0.0 (swizzle joint :w)))
+                    (transmission (mix (- 1.0 mirror)
+                                       (- 1.0 (* 0.65 ice-fresnel)) deep-share))
+                    (bare-ice-lit (+ (* transmitted-ice transmission
+                                        (- 1.0 shade))
+                                     (* reflection mirror) ice-spec))
                     ;; Crisp HDR sunlit snow-crusted ice plates match alpine snow
                     ;; with cool sky-blue lee shadows and bright white crests.
                     (snow-wrap (clamp (/ (+ (dot ice-n light) 0.12) 1.12) 0.0 1.0))
                     (snow-patch-lit (* (srgb (vec3 0.95 0.98 1.0))
                                        (+ (* sky-light (vec3 0.72 0.90 1.24) 1.12)
                                           (* sun-light (* 1.72 snow-wrap)))))
-                    (ice-surface (mix bare-ice-lit snow-patch-lit snow-on-ice)))
+                    (patch (mix bare-ice-lit snow-patch-lit snow-on-ice))
+                    (bruise (clamp (+ (* 0.74 shade)
+                                       (* 0.52 (swizzle joint :z))) 0.0 0.90))
+                    (ice-surface (* patch (mix (vec3 1.0 1.0 1.0)
+                                               (vec3 0.035 0.11 0.23) bruise))))
                (+ haze (* ice-surface clear)))))
          (top-hazy (mix hazy ice-hazy frozen))
          ;; From below, Snell's window admits the sky. Beyond its critical
@@ -1581,7 +1664,10 @@
          (depth-alpha (mix (smoothstep 0.004 0.06 depth)
                            (smoothstep 0.008 0.12 depth) frozen))
          (scene-soft (if front
-                         (smoothstep 0.004 (mix 0.09 0.20 frozen) below)
+                         (smoothstep 0.004
+                           (mix 0.09 (mix 0.20 0.045 (swizzle obstacle :z))
+                                frozen)
+                           below)
                          1.0))
          ;; Respect gravity without carving square grid holes out of deep lakes
          ;; or river mouths: suppress only shallow, non-flowing perched smears

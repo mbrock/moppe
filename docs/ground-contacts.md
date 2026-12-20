@@ -110,6 +110,21 @@ out. This catches the underside of a leaning stone without shrinking
 the search for the opposite bank. The query still needs the reflected
 object on screen.
 
+## Where ice closes around rock
+
+The wind vector that combs the snow bed scours the exposed face and
+packs a broken ridge in the lee. A second query follows the refracted
+view 12.6 cm into the sheet. Where the stone widens under the ice,
+a blue shadow can show beyond the surface opening. Short stress lines
+have their own width across the projected pixel. Both the snow ridge
+and those fine fractures disappear with the contact field.
+
+In the shallows a snow bed can return enough light to wash out the
+reflection. Here the bed light travels down and back up through the
+water. The mirror keeps its share of the light at grazing angles. The
+deep sheet keeps its original response. Compare the close shore with
+the `skate` recording from blade height.
+
 ## Limits
 
 The window reuses shapes as the eye moves, including across a world seam.
