@@ -13,6 +13,7 @@
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/heads_up.hh>
 #include <moppe/game/irrigation_play.hh>
+#include <moppe/game/keeper.hh>
 #include <moppe/game/lunar_realm.hh>
 #include <moppe/game/map_vectors_ink.hh>
 #include <moppe/game/market.hh>
@@ -41,6 +42,15 @@ namespace moppe::game {
   }
 
   namespace {
+    const market::Provisions* supper_way (const HudWorld& w) {
+      const auto& logic = w.session.logic ();
+      return market::invitation (w.places.market.get (),
+                                 logic.m_hospitality,
+                                 bus_time (logic),
+                                 w.session.subject_position (),
+                                 w.places.period);
+    }
+
     bool sharing_ride_with (const GameLogicState& logic,
                             std::uint64_t my_id,
                             const RemotePeer& peer,
@@ -1788,6 +1798,9 @@ namespace moppe::game {
     auto capacity = landmarks + max_companions + machine_count + fires.size () +
                     w.bus.buses () + m_legend.places.size () +
                     m_legend.stops.size ();
+    if (w.places.market)
+      capacity +=
+        1 + w.places.market->halls.size () + w.places.market->suppers.size ();
     for (const auto* line : { w.around.rail, w.around.ferry })
       if (line)
         capacity += line->stops ().size () + line->buses ();
@@ -1891,6 +1904,24 @@ namespace moppe::game {
       };
       shore (yard->jetty, "Båtvarv");
       shore (*w.around.pier, "Viken");
+    }
+    if (w.places.market) {
+      const auto* visit = supper_way (w);
+      const auto site = [&] (position_t p, const char* name, bool chosen) {
+        marks.push_back ({ .kind = Mark::Kind::Place,
+                           .position = on_map (p),
+                           .colour = DisplayColor (.77f, .165f, .064f),
+                           .name = name,
+                           .max_span = (chosen ? 6500.f : 2250.f) * u::m,
+                           .keep_bearing = chosen });
+      };
+      for (const auto& h : w.places.market->halls)
+        site (h.table (), "Market table", false);
+      for (const auto& p : w.places.market->suppers)
+        if (p.cupboard)
+          site (p.cupboard->shelf.at, "Wayside cupboard", false);
+      if (visit)
+        site (visit->fire.at, "Supper", true);
     }
     if (skating_lake)
       marks.push_back ({ .kind = Mark::Kind::Place,
@@ -2354,6 +2385,8 @@ namespace moppe::game {
     curves.append (ink.curves);
     if (const auto& yard = w.places.boatyard)
       m_pen.waterway (curves, *view, yard->crossing.points);
+    if (const auto* visit = supper_way (w))
+      m_pen.footway (curves, *view, visit->walk.points);
     const auto route = navigator.draft && navigator.draft->vehicle
                          ? navigator.draft->plan.route
                          : map.route ();
@@ -2711,6 +2744,8 @@ namespace moppe::game {
                       m_curve_bounds);
       if (const auto& yard = w.places.boatyard)
         m_pen.waterway (curves, view, yard->crossing.points);
+      if (const auto* visit = supper_way (w))
+        m_pen.footway (curves, view, visit->walk.points);
       navigator.ink (curves, map, guide, m_pen);
       curves.translate (in_points (safe_insets.left),
                         in_points (safe_insets.top));
@@ -2860,6 +2895,8 @@ namespace moppe::game {
                           m_curve_bounds);
           if (const auto& yard = w.places.boatyard)
             m_pen.waterway (curves, *chart_view, yard->crossing.points);
+          if (const auto* visit = supper_way (w))
+            m_pen.footway (curves, *chart_view, visit->walk.points);
           if (const auto& route = map.route ())
             m_pen.route (curves, *chart_view, *route);
           curves.translate (in_points (safe_insets.left),

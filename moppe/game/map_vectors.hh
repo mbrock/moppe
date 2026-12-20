@@ -145,6 +145,9 @@ namespace moppe::game {
                    bool include_grid = true,
                    bool include_sightlines = true,
                    const MapCurveBounds& bounds = {});
+    void footway (render::CurveList& curves,
+                  const MapViewTransform& view,
+                  std::span<const plan_position_t> line);
     void waterway (render::CurveList& curves,
                    const MapViewTransform& view,
                    std::span<const plan_position_t> line);

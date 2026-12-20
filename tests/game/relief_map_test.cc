@@ -1643,3 +1643,32 @@ MOPPE_TEST (wheel_zoom_composes_trackpad_ticks_and_limits_spikes) {
   MOPPE_CHECK (zoom (-100 * tick) == zoom (-6 * tick));
   MOPPE_CHECK (zoom (std::numeric_limits<float>::quiet_NaN () * tick) == 1.f);
 }
+
+MOPPE_TEST (market_walk_ink_skips_the_country_sheet_and_crosses_the_seam) {
+  using namespace game;
+  MapViewTransform view {};
+  view.center = plan_position (0, 500);
+  view.span_x = view.span_z = 200.f * u::m;
+  view.period = plan_extent (8000.f * u::m, 8000.f * u::m);
+  view.screen_cx = view.screen_cy = 120.f * u::pt;
+  view.scale = view.right_x = view.down_z = 1.f * u::pt / u::m;
+  view.clip = render::CurveClip::circle (120, 120, 100);
+  const std::array path { plan_position (7960, 510),
+                          plan_position (10, 500),
+                          plan_position (80, 440) };
+  render::CurveList curves;
+  MapPen pen;
+  pen.footway (curves, view, {});
+  MOPPE_CHECK (curves.size () == 0);
+  pen.footway (curves, view, path);
+  MOPPE_CHECK (curves.size () >= 2);
+  for (const auto& stroke : curves.curves ()) {
+    MOPPE_CHECK (stroke.clip[3] < 0 && stroke.clip[2] == 100);
+    MOPPE_CHECK (stroke.style[1] > 9.f);
+    MOPPE_CHECK (std::abs (stroke.p2w[0] - stroke.p01[0]) < 130.f);
+  }
+  curves.clear ();
+  view.span_x = 8000.f * u::m;
+  pen.footway (curves, view, path);
+  MOPPE_CHECK (curves.size () == 0);
+}

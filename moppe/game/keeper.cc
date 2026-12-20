@@ -179,6 +179,44 @@ namespace moppe::game::market {
     }
   }
 
+  const Provisions* invitation (const MarketDay* day,
+                                const Hospitality& help,
+                                play_time_t clock,
+                                position_t here,
+                                plan_extent_t period) {
+    using namespace wayside;
+    if (!day)
+      return nullptr;
+    const auto now = phase (clock);
+    const Provisions* following = nullptr;
+    std::optional<play_time_t> given;
+    for (const auto& p : day->suppers) {
+      if (help.carrying) {
+        if (help.carrying->delivery == p.delivery &&
+            this_round (help.carrying->collected, clock))
+          return &p;
+        continue;
+      }
+      const auto* visit = help.last (p.delivery);
+      if (visit && this_round (visit->given, clock)) {
+        if (!visit->shared && (!given || visit->given > *given)) {
+          given = visit->given;
+          following = &p;
+        }
+        continue;
+      }
+      const auto near = [&] (position_t q) {
+        return length (terrain::torus_offset (plan (here), plan (q), period)) <
+               3.65f * m;
+      };
+      if ((near (p.table.at) && now >= p.ready &&
+           now < p.leave_table - 2.94f * s) ||
+          (p.cupboard && near (p.cupboard->shelf.at)))
+        return &p;
+    }
+    return following;
+  }
+
   std::optional<CookingFire> cooking_fire (const MarketDay* day,
                                            const Hospitality& help,
                                            play_time_t clock,

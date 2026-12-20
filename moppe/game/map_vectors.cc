@@ -1248,6 +1248,42 @@ namespace moppe::game {
                    plan_value (view.period).z () * u::m);
   }
 
+  // The colour of the string round a parcel. A thin pale edge
+  // holds it clear of the contours, with enough air between stitches
+  // that a path, road or bridge can still be read underneath.
+  void MapPen::footway (render::CurveList& curves,
+                        const MapViewTransform& view,
+                        std::span<const plan_position_t> line) {
+    using namespace map_vec;
+    if (line.size () < 2 || view.span_x > 6500.f * u::m)
+      return;
+    const std::array half { 1.26f * u::pt };
+    for_each_visible_run (
+      m_path, view, line, half, false, [&] (std::span<ScreenPt> run, bool) {
+        auto thread = decimate_screen_polyline (run, false, .42f * u::pt);
+        if (thread.size () < 2)
+          return;
+        emit_spline_curves (curves,
+                            thread,
+                            false,
+                            DisplayColor (.997f, .955f, .771f),
+                            view.alpha,
+                            view.clip,
+                            .88f * u::pt,
+                            11.f * u::pt,
+                            6.7f * u::pt);
+        emit_spline_curves (curves,
+                            thread,
+                            false,
+                            DisplayColor (.77f, .165f, .064f),
+                            view.alpha,
+                            view.clip,
+                            {},
+                            11.f * u::pt,
+                            6.7f * u::pt);
+      });
+  }
+
   // Charted reaches are straight. Smoothing a bend could put the
   // chart over the very point of land the sounding led us around.
   void MapPen::waterway (render::CurveList& curves,

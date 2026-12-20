@@ -31,6 +31,14 @@ namespace moppe::game::market {
     meters_t saved {};
   };
 
+  // A local walking invitation, drawn independently of any route a
+  // traveller has chosen in the atlas.
+  const Provisions* invitation (const MarketDay*,
+                                const Hospitality&,
+                                play_time_t,
+                                position_t here,
+                                plan_extent_t period);
+
   struct CookingFire {
     position_t at {};
     proportion_t burn {};

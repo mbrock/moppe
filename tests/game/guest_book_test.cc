@@ -136,13 +136,12 @@ MOPPE_TEST (market_keeper_collects_a_parcel_left_by_an_earlier_walker) {
   const auto use = [&] {
     return affordances (session, surface, &here).for_button (Button::use);
   };
-  const auto where = [&] (double t) {
-    return keeper (p, help, play_time (t), period, [] (plan_position_t) {
-      return meters_t {};
-    });
+  const auto where = [&] (play_time_t clock) {
+    return keeper (
+      p, help, clock, period, [] (plan_position_t) { return meters_t {}; });
   };
-  MOPPE_CHECK (where (11).guest && !where (11).shared);
-  MOPPE_CHECK (where (100).at_counter);
+  MOPPE_CHECK (where (play_time (11)).guest && !where (play_time (11)).shared);
+  MOPPE_CHECK (where (play_time (100)).at_counter);
   help.carrying = Portion { 0, play_time (19) };
   session.walker ().spawn (
     c.shelf.world (displacement ({}, -.96f * m, -.59f * m)), c.shelf.forward);
@@ -155,24 +154,47 @@ MOPPE_TEST (market_keeper_collects_a_parcel_left_by_an_earlier_walker) {
   logic.m_total_time = play_time (54);
   perform (session, surface, &here, *put);
   MOPPE_CHECK (!help.carrying && help.book.front ().put_down);
-  const auto parked = where (57);
+  const auto parked = where (play_time (57));
   MOPPE_CHECK (parked.parcel && !parked.at_counter && !parked.walker.lift);
   MOPPE_CHECK (length (plan (parked.parcel->at) - plan (c.shelf.at)) <
                .001f * m);
   MOPPE_CHECK (length (plan (parked.walker.position) - plan (c.shelf.at)) >
                20.f * m);
-  const double meet = seconds_value (c.meet);
-  const auto stop = where (meet + 1.18);
+  const auto meet = play_time (seconds_value (c.meet));
+  const auto stop = where (meet + 1.18 * si::second);
   MOPPE_CHECK (stop.walker.lift && stop.parcel);
   MOPPE_CHECK (length (plan (stop.walker.position) - plan (c.shelf.at)) <
                .61f * m);
   MOPPE_CHECK (abs (stop.saved - 137.f * m) < .015f * m);
   MOPPE_CHECK (stop.home < 146.f * s && stop.home > 137.f * s);
-  const auto leaving = where (meet + 12.);
+  const auto leaving = where (meet + 12. * si::second);
   MOPPE_CHECK (leaving.parcel && leaving.walker.lift);
   MOPPE_CHECK (length (plan (leaving.parcel->at) - plan (c.shelf.at)) >
                9.f * m);
-  MOPPE_CHECK (where (160).laid && !where (160).at_counter);
-  const auto reset = where (4600);
+  MOPPE_CHECK (where (play_time (160)).laid &&
+               !where (play_time (160)).at_counter);
+  const auto reset = where (play_time (4600));
   MOPPE_CHECK (reset.at_counter && !reset.helped && reset.saved == meters_t {});
+}
+
+MOPPE_TEST (market_directions_follow_the_parcel_and_end_at_supper) {
+  using namespace test_verge;
+  MarketDay day;
+  const auto& p = day.suppers.emplace_back (path ());
+  Hospitality help;
+  const auto here = p.fire.at;
+  const auto at = p.table.at;
+  const auto show = [&] (position_t q, play_time_t clock) {
+    return invitation (&day, help, clock, q, period);
+  };
+  MOPPE_CHECK (!show (at, play_time (10)) && !show (here, play_time (22)));
+  MOPPE_CHECK (show (at, play_time (22)) == &p);
+  help.carrying = Portion { 0, play_time (24) };
+  MOPPE_CHECK (show (here, play_time (44)) == &p);
+  help.give (play_time (72), meeting ());
+  MOPPE_CHECK (show (here, play_time (93)) == &p);
+  MOPPE_CHECK (!show (here, play_time (4581)));
+  help.book.front ().shared = play_time (144);
+  MOPPE_CHECK (!show (here, play_time (167)));
+  MOPPE_CHECK (show (at, play_time (4523)) == &p);
 }
