@@ -52,6 +52,32 @@ periodic mineral fields and fade the relief by projected pixel footprint
 and distance (15–36 m). The boulder retains its moss and snow coverage
 and goes through `material-light` in the enabled modes.
 
+## The riverbed at ankle height
+
+On a washed bank the relief modes also resolve the smaller stones below
+the loose mesh cutoff. [Four low passes](../tools/shingle.shots) show
+the same patch with the sun behind it and from above. Use the command
+above with `tools/shingle.shots`, `--clock 14.45` and `MOPPE_CONTACT=soil`.
+Compare `flat` with `relief` as a grain rises clear of its neighbours.
+Use `field` to see which joints shut out the sky and sun.
+
+[Shingle](../moppe/renderer/shaders/world/shingle.lisp) carries two sizes
+of water-worn ellipsoid in the terrain's 8 m local repeat. The coarser bed
+has diameters of 55–109 mm, the finer one 21–42 mm. A pair of currents
+distorts both lattices together. The same field lets silt wash back up
+over them. The work fades by pixel footprint, first for the fine grains
+and then into the existing filtered bank.
+
+In each lattice, the eye ray in unit sphere coordinates gives a quadratic.
+Take the nearer root on the upper half, recover the slope from its
+gradient and keep the highest crossing. The projected radius at maximum
+obliquity plus the largest centre offset fits within one cell, so only
+the four enclosing corners can contribute a hit. For each size, test the
+sun from the exposed height and measure sky occlusion in the joints.
+The short shadow fades before its source leaves that cell. Long shadows
+and interreflection between grains remain approximations. The inset and
+the raised grains both carry their displacement into the motion vector.
+
 ## Cost and limits
 
 Keep this opt-in. On an M2 Pro, one 12 s lateral pass over the second
@@ -61,6 +87,13 @@ crag with a 960 × 540 scene and 1920 × 1080 output gave 4.8 ms versus
 window varied markedly. Recheck with the same view and render scale. The
 full image also includes foliage, temporal reconstruction and
 post-processing.
+
+On an M5, the four moving views in `tools/shingle.shots` at native
+1280 × 720, cinematic, cost 3.69 ms of terrain time before the raised
+grains and 5.14 ms with them. Those are means of four 120-frame timing
+windows with pass breakdown on, relief and contacts active both ways.
+Total GPU time was 18.29 and 18.46 ms respectively. The other passes
+varied with GPU frequency. Use the terrain times to budget a close-up.
 
 The lattice can repeat on a large face. Very shallow angles lose
 parallax, and narrow cracks can slip between samples. Examine the moving

@@ -3319,7 +3319,13 @@
                      (smoothstep 0.32 1.72 above-sea)
                      (- 1.0 (smoothstep 0.015 0.059 ,footprint))))
           (phase (grain-phase local-position eye))
-          (dir (/ (- eye world) (max distance 0.0001)))
+          (dir (normalize (* -1.0 local-position)))
+          (rock-mode (swizzle sky-pole :w))
+          (shoal-w (if (> rock-mode 1.5)
+                       (* wash-w (smoothstep 0.025 0.18 (dot normal dir))
+                          (- 1.0 (smoothstep 0.006 0.023 ,footprint)))
+                       0.0))
+          (wash-w (* wash-w (- 1.0 shoal-w)))
           (finish
             (counted-fold (once (if (> dry-detail-w 0.002) (uint 1) (uint 0))
                                 unused
@@ -3359,12 +3365,17 @@
                          (dry-ground-canopy-density ,dry))))
           (foot (contact-at local-position))
           (albedo (contact-soil albedo foot xz micro ,footprint snow-share))
-          (rock-mode (swizzle sky-pole :w))
           (bare (* (max rock-env slab) natural-ground
                    (- 1.0 snow-share) (- 1.0 puddle)))
-          (skin (read-stone (stone-phase local-position eye) normal
-                            (normalize (* -1.0 local-position))
-                            sun ,footprint distance bare rock-mode))
+          (skin
+            (counted-fold (once (if (> shoal-w 0.002) (uint 1) (uint 0))
+                                slab-hit
+              (read-stone (stone-phase local-position eye) normal dir
+                          sun ,footprint distance
+                          (* bare (- 1.0 shoal-w)) rock-mode))
+              (join-stone slab-hit
+                (washed-stones phase normal dir sun ,footprint micro
+                               shoal-w rock-mode albedo-rock wet))))
           (fissure (stone-hit-recess skin))
           (skin-w (stone-hit-weight skin))
           (albedo (* albedo (stone-hit-mineral skin)
@@ -3378,7 +3389,8 @@
           (grit-slope (+ (* (ground-finish-slope finish) dry-detail-w)
                          (* (ground-finish-slope wash) wash-w)
                          (* (ground-finish-slope grit) gravel-w)))
-          (slope (* (+ (dry-ground-dry-slope ,dry)
+          (slope (* (+ (* (dry-ground-dry-slope ,dry)
+                          (- 1.0 (* 0.88 shoal-w)))
                        (* (+ grain-s (* 0.024 dry-detail-w))
                           (mix 1.04 1.35 compaction)
                           (detail-slope micro *detail-micro*))
@@ -3477,7 +3489,9 @@
                                 (mix stone-rough 0.24 (* wet fissure))
                                 skin-w))
           (dry-rough-grit
-            (clamp (+ dry-rough-cliff
+            (clamp (+ (mix dry-rough-cliff
+                           (mix 0.61 0.32 wet)
+                           (* shoal-w (- 1.0 fissure)))
                       (* dry-detail-w (ground-finish-rough-change finish))
                       (* wash-w (ground-finish-rough-change wash))
                       (* gravel-w (ground-finish-rough-change grit)))

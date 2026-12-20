@@ -1,0 +1,8 @@
+# The wash at ankle height. Same seed and flags as tools/stone.shots,
+# with --clock 14.45 and MOPPE_CONTACT=soil. Compare MOPPE_ROCK=flat
+# and MOPPE_ROCK=relief under a lateral move.
+world seed 123 resolution 4096 profile play km 80
+shot backlit eye 38079.15 71.9 30410.72 heading -120 pitch -17 fov 41 hold 2.5 truck 0.38 sway 0
+shot shale eye 38077.20 71.69 30411.28 heading -163 pitch -29 fov 42 hold 2.5 truck 0.41 sway 0
+shot sand eye 38077.72 71.57 30410.42 heading -170 pitch -48 fov 49 hold 2.5 truck 0.30 sway 0
+shot move eye 38076.76 71.42 30411.20 heading -156 pitch -25 fov 50 hold 2.5 truck 0.28 sway 0
