@@ -505,6 +505,22 @@ namespace moppe::game {
           layout.clearings.push_back ({ seat->at, 2.67f * u::m });
         }
       }
+      for (std::size_t i = 0; i < day->halls.size (); ++i) {
+        auto& hall = day->halls[i];
+        // Take the fine survey only for streets with two walks.
+        market::Levels read;
+        const auto level = [&] (plan_position_t q) {
+          if (!read)
+            read = levels (ground, plan (hall.table ()), 83.f * u::m);
+          return read (q);
+        };
+        hall.arcade =
+          market::arcade_for (i, *day, world.convivial, layout, land, level);
+        if (hall.arcade)
+          for (const auto& b : hall.arcade->bents)
+            layout.clearings.push_back (
+              { b.frame.at, b.half_span + 1.48f * u::m });
+      }
       layout.index_footprints ();
       day->fitted = true;
       day->report ();
@@ -1031,8 +1047,13 @@ namespace moppe::game {
     if (const auto& yard = layout.boatyard; yard && yard->workshop)
       pendant (yard->waterline ().world (yard->workshop->pendant ()));
     if (layout.market)
-      for (const auto& h : layout.market->halls)
+      for (const auto& h : layout.market->halls) {
         pendant (h.frame.world (h.bay.pendant ()));
+        if (const auto& a = h.arcade)
+          for (std::size_t i = 0; i < a->bents.size (); ++i)
+            if (a->lit (i))
+              pendant (a->pendant (i));
+      }
     const Building* nearest = nullptr;
     position_t nearest_at {};
     for (const Farm& farm : layout.farms) {

@@ -47,6 +47,12 @@ namespace moppe::game {
 
   namespace market {
     struct GuestBook;
+    std::optional<Arcade> arcade_for (std::size_t hall,
+                                      const MarketDay&,
+                                      const ConvivialPlacesPlan&,
+                                      const PlacesPlan&,
+                                      const PlaceGround&,
+                                      const Levels&);
   }
 
   // Once all pads are known but before signs and trees go in.

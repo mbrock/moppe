@@ -1,0 +1,301 @@
+#include <moppe/game/market_arcade_render.hh>
+
+#include <moppe/shared/building_render.hh>
+#include <moppe/shared/mesh_primitives.hh>
+
+#include <array>
+
+namespace moppe::game::market {
+  namespace vault {
+    using namespace mesh_primitives;
+    using Bent = Arcade::Bent;
+    constexpr auto m = u::m;
+    constexpr int strips = 20;
+    constexpr DisplayColor birch { .94f, .761f, .489f };
+    constexpr DisplayColor honey { .855f, .618f, .338f };
+    constexpr DisplayColor chestnut { .561f, .301f, .149f };
+    constexpr DisplayColor tar { .195f, .151f, .104f };
+    constexpr DisplayColor green { .087f, .284f, .242f };
+    constexpr DisplayColor brass { .849f, .499f, .168f };
+    constexpr DisplayColor zinc { .22f, .346f, .347f };
+    constexpr DisplayColor granite { .478f, .456f, .412f };
+
+    // The soffit, front ribs and eave returns use the same cuts,
+    // including where the next section widens or turns.
+    meters_t width (const Bent& b, int i) {
+      return (b.half_span + Arcade::eaves) * (2 * i - strips) / strips;
+    }
+    meters_t curve (const Bent& b, int i) {
+      const auto t = scalar_value (width (b, i) / b.half_span);
+      return b.spring + Arcade::crown * (1.f - t * t);
+    }
+
+    struct Carpenter {
+      render::DrawList& dl;
+      const Arcade& street;
+      position_t origin;
+      BryggaMaterials mat;
+      std::vector<render::GroundContact>& contacts;
+      std::vector<mov::SolidBox>& solids;
+      std::vector<position_t>& lights;
+
+      void lamp (std::size_t i) const {
+        const auto bulb = street.pendant (i);
+        const auto h = y_of (bulb - street.bents[i].frame.at);
+        emit_cyl_y (dl,
+                    {},
+                    {},
+                    h + .1f * m,
+                    h + Arcade::drop,
+                    .012f * m,
+                    .016f * m,
+                    8,
+                    tar);
+        emit_cyl_y (dl,
+                    {},
+                    {},
+                    h + .03f * m,
+                    h + .131f * m,
+                    .216f * m,
+                    .056f * m,
+                    16,
+                    green);
+        emit_cyl_y (dl,
+                    {},
+                    {},
+                    h + .017f * m,
+                    h + .03f * m,
+                    .217f * m,
+                    .216f * m,
+                    16,
+                    brass);
+        dl.material (0, .21f, .71f);
+        emit_cyl_y (dl,
+                    {},
+                    {},
+                    h - .094f * m,
+                    h + .02f * m,
+                    .067f * m,
+                    .094f * m,
+                    12,
+                    { 1.f, .887f, .627f });
+        dl.material (0, .82f, 0);
+        lights.push_back (bulb);
+      }
+
+      void pier (const Bent& b, int i) const {
+        const auto x = i ? b.half_span : -b.half_span;
+        const auto g = b.feet[i], base = g + .209f * m;
+        const auto h = b.spring;
+        const auto block = [&] (meters_t y0,
+                                meters_t y1,
+                                meters_t half,
+                                DisplayColor color,
+                                meters_t bevel,
+                                bool stone = false) {
+          building_box (dl,
+                        x - half,
+                        y0,
+                        -half,
+                        x + half,
+                        y1,
+                        half,
+                        color,
+                        stone ? mat.stone : mat.timber,
+                        bevel);
+        };
+        block (g - .259f * m, base, .228f * m, granite, .047f * m, true);
+        block (base, h + .09f * m, .105f * m, chestnut, .008f * m);
+        block (base - .007f * m, base + .217f * m, .113f * m, tar, .006f * m);
+        block (base + .207f * m, base + .245f * m, .12f * m, brass, .004f * m);
+        block (h - .208f * m, h - .108f * m, .122f * m, green, .007f * m);
+        block (h - .121f * m, h, .152f * m, honey, .012f * m);
+        // Paired knees receive the arch and leave the centre open.
+        const auto sign = i ? -1 : 1;
+        dl.push ();
+        dl.translate (displacement (x, h - .647f * m, {}));
+        const auto run = .566f * m;
+        const auto inset = 1.f - scalar_value (run / b.half_span);
+        const auto rise = .72f * m + Arcade::crown * (1.f - inset * inset);
+        const auto length = hypot (run, rise);
+        dl.rotate (sign * libm::atan2 (rise, run), axis_z);
+        building_box (dl,
+                      sign < 0 ? -length : meters_t {},
+                      -.059f * m,
+                      -.077f * m,
+                      sign < 0 ? meters_t {} : length,
+                      .059f * m,
+                      .077f * m,
+                      honey,
+                      mat.timber,
+                      .004f * m);
+        dl.pop ();
+        for (auto y : { h - .596f * m, h - .169f * m })
+          emit_cyl_z (dl,
+                      x,
+                      y,
+                      -.128f * m,
+                      .128f * m,
+                      .026f * m,
+                      .026f * m,
+                      8,
+                      tar,
+                      brass);
+        contacts.push_back (
+          { render::GroundContact::Kind::stone, b.foot (i), .248f * m });
+        const auto solid = [&] (meters_t low, meters_t top, meters_t r) {
+          const auto half = (top - low) / 2;
+          solids.push_back (
+            { .center = b.frame.world (displacement (x, low + half, {})),
+              .x_axis = b.frame.across (),
+              .y_axis = world_up,
+              .z_axis = b.frame.forward,
+              .half_extents = spatial_extent_in_metres (Vec3 (
+                meters_value (r), meters_value (half), meters_value (r))) });
+        };
+        solid (g - .13f * m, base, .215f * m);
+        solid (base, h + .128f * m, .11f * m);
+      }
+
+      void rib (std::size_t n) const {
+        const auto& b = street.bents[n];
+        dl.push ();
+        dl.mult (Mat4::basis (direction_value (b.frame.across ()),
+                              direction_value (world_up),
+                              direction_value (b.frame.forward),
+                              displacement_value (b.frame.at - origin)));
+        dl.material (0, .82f, 0);
+        pier (b, 0);
+        pier (b, 1);
+        // The ends expose the laminations. A dark inner strip
+        // follows the grain around the underside of each arch.
+        dl.set_texture (mat.timber);
+        for (int i = 0; i < strips; ++i) {
+          const auto x = width (b, i), y = curve (b, i);
+          const auto u = width (b, i + 1), v = curve (b, i + 1);
+          const auto layer =
+            [&] (meters_t z, meters_t low, meters_t high, DisplayColor col) {
+              dl.color (col);
+              building_face<4> (dl,
+                                { displacement (x, y + low, z),
+                                  displacement (x, y + high, z),
+                                  displacement (u, v + high, z),
+                                  displacement (u, v + low, z) },
+                                z < meters_t {} ? -axis_z : axis_z);
+            };
+          const auto a = -.107f * m, t = .107f * m;
+          for (auto z : { a, t }) {
+            layer (z, {}, .033f * m, chestnut);
+            layer (z, .033f * m, .134f * m, birch);
+            layer (z, .134f * m, .19f * m, honey);
+          }
+          dl.color (honey);
+          const auto norm = unit_direction (
+            { meters_value (v - y), meters_value (x - u), 0.f });
+          building_face<4> (dl,
+                            { displacement (x, y, a),
+                              displacement (u, v, a),
+                              displacement (u, v, t),
+                              displacement (x, y, t) },
+                            norm);
+        }
+        dl.set_texture (nullptr);
+        if (street.lit (n))
+          lamp (n);
+        dl.pop ();
+      }
+
+      void cover (const Bent& a, const Bent& b, bool start, bool end) const {
+        // Build a ruled strip between the two frames, even on a bend.
+        // Each section is used verbatim at the next joint.
+        const auto at = [&] (const Bent& k, int i, meters_t lift) {
+          const auto over =
+            &k == &a ? (start ? -.107f : 0.f) : (end ? .107f : 0.f);
+          return k.frame.at - origin + along (k.frame.across (), width (k, i)) +
+                 along (world_up, curve (k, i) + lift) +
+                 along (k.frame.forward, over * m);
+        };
+        const auto face = [&] (displacement_t p,
+                               displacement_t q,
+                               displacement_t r,
+                               displacement_t s,
+                               direction_t normal) {
+          const auto v =
+            cross (displacement_value (q - p), displacement_value (s - p));
+          auto axis = unit_direction (v);
+          if (dot (v, direction_value (normal)) < 0.f)
+            axis = -axis;
+          building_face<4> (dl, { p, q, r, s }, axis);
+        };
+        const auto under = .184f * m, top = .259f * m;
+        dl.material (0, .88f, 0);
+        dl.set_texture (mat.timber);
+        for (int i = 0; i < strips; ++i) {
+          dl.color (i % 3 == 0 ? honey : birch);
+          face (at (a, i, under),
+                at (b, i, under),
+                at (b, i + 1, under),
+                at (a, i + 1, under),
+                -world_up);
+        }
+        dl.set_texture (nullptr);
+        dl.material (.32f, .54f, 0);
+        for (int i = 0; i < strips; ++i) {
+          dl.color (zinc);
+          face (at (a, i, top),
+                at (a, i + 1, top),
+                at (b, i + 1, top),
+                at (b, i, top),
+                world_up);
+          dl.color (green);
+          if (start)
+            face (at (a, i, under),
+                  at (a, i + 1, under),
+                  at (a, i + 1, top),
+                  at (a, i, top),
+                  -a.frame.forward);
+          if (end)
+            face (at (b, i, under),
+                  at (b, i + 1, under),
+                  at (b, i + 1, top),
+                  at (b, i, top),
+                  b.frame.forward);
+        }
+        for (int i : { 0, strips }) {
+          const auto side = i ? a.frame.across () : -a.frame.across ();
+          dl.color (green);
+          face (
+            at (a, i, {}), at (a, i, top), at (b, i, top), at (b, i, {}), side);
+          dl.color (tar);
+          face (at (a, i, {}),
+                at (a, i, under),
+                at (b, i, under),
+                at (b, i, {}),
+                -side);
+        }
+      }
+    };
+  }
+
+  void draw_arcade (render::DrawList& dl,
+                    const Arcade& street,
+                    BryggaMaterials mat,
+                    std::vector<render::GroundContact>& contacts,
+                    std::vector<mov::SolidBox>& solids,
+                    std::vector<position_t>& lights) {
+    if (street.bents.empty ())
+      return;
+    const vault::Carpenter shop { dl,    street,   street.bents[0].frame.at,
+                                  mat,   contacts, solids,
+                                  lights };
+    for (std::size_t i = 0; i < street.bents.size (); ++i) {
+      shop.rib (i);
+      if (i > 0)
+        shop.cover (street.bents[i - 1],
+                    street.bents[i],
+                    i == 1,
+                    i + 1 == street.bents.size ());
+    }
+    dl.material (0, .78f, 0);
+  }
+}

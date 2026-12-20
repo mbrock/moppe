@@ -1047,6 +1047,13 @@ namespace moppe {
                         .41f * u::m,
                         .21f * u::m);
         for (const auto& h : day->halls) {
+          if (const auto& a = h.arcade)
+            for (const auto& k : a->bents)
+              floors.add (k.frame.at,
+                          k.frame.forward,
+                          k.half_span + .19f * u::m,
+                          1.41f * u::m,
+                          .63f * u::m);
           const auto& b = h.bay;
           const auto floor =
             h.frame.world (displacement ({}, b.bench.top - .865f * u::m, {}));

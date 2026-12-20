@@ -84,6 +84,22 @@ namespace moppe::game {
               << traffic.transfers.size () << " handoffs, " << traffic.unserved
               << " unfilled orders\n";
     for (const auto& h : halls) {
+      if (const auto& lane = h.arcade) {
+        std::cerr << "moppe: arcade " << h.name << ", "
+                  << lane->name (lane->first) << " and "
+                  << lane->name (lane->second) << ", "
+                  << lane->bents.size () - 1 << " bays, "
+                  << meters_value (lane->length) << " m\n";
+        for (const auto& b : lane->bents) {
+          const auto f = direction_value (b.frame.forward);
+          std::cerr << "moppe: rib " << h.name << ' '
+                    << meters_value (x_of (b.frame.at)) << ' '
+                    << meters_value (y_of (b.frame.at)) << ' '
+                    << meters_value (z_of (b.frame.at)) << ' ' << f[0] << ' '
+                    << f[2] << ' ' << meters_value (b.half_span) << ' '
+                    << meters_value (b.spring) << '\n';
+        }
+      }
       const auto& a = h.frame.at;
       const auto f = direction_value (h.frame.forward);
       std::cerr << "moppe: hall " << h.stop.node << ' ' << h.name << " at "

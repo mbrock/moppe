@@ -7,6 +7,7 @@
 #include <moppe/game/brygga_render.hh>
 #include <moppe/game/cairn.hh>
 #include <moppe/game/camp.hh>
+#include <moppe/game/market_arcade_render.hh>
 #include <moppe/game/market_render.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/place_kind.hh>
@@ -2452,6 +2453,21 @@ namespace moppe::game {
           render::Font::load (renderer, "fonts/Geomini-SemiBold.ttf");
       render::TextList lettering;
       for (const auto& h : plan.market->halls) {
+        if (const auto& lane = h.arcade) {
+          render::DrawList street;
+          market::draw_arcade (street,
+                               *lane,
+                               { m_timber.get (), m_fieldstone.get () },
+                               m_contacts,
+                               m_floors,
+                               m_harbor_lanterns);
+          const auto& start = lane->bents.front ().frame.at;
+          m_pieces.push_back (
+            { .mesh = renderer.create_mesh (street),
+              .origin = start,
+              .reach = 510.f * u::m,
+              .frame = Mat4::translation (position_value (start)) });
+        }
         render::DrawList dl;
         draw_market_bay (dl,
                          h.frame,

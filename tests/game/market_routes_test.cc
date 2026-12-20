@@ -705,3 +705,76 @@ MOPPE_TEST (market_keeper_travels_both_ways_even_when_nobody_watches) {
   MOPPE_CHECK (next.guest && !next.helped && next.at_counter);
   MOPPE_CHECK (next.home == p.home && next.saved == meters_t {});
 }
+
+MOPPE_TEST (market_arcade_grows_on_shared_steps_only) {
+  using namespace test_market;
+  using namespace moppe::game;
+  constexpr auto m = u::m;
+  PlaceGround land;
+  land.period = plan_extent (1000.f * m, 1000.f * m);
+  land.water = [] (plan_position_t) {
+    return terrain::surface_elevation_point (50.f * u::m);
+  };
+  MarketDay day;
+  auto& hall = day.halls.emplace_back ();
+  hall.frame.at = at_height (plan_position (500, 989), 51.f * m);
+  auto seam = [&] (meters_t x, meters_t z) {
+    return terrain::wrap (plan_position (x, z), land.period);
+  };
+  day.errands.push_back ({ .goods = Goods::greens,
+                           .walk = { .points = { seam (498 * m, 1037 * m),
+                                                 seam (500 * m, 1004 * m),
+                                                 seam (500 * m, 986 * m) } } });
+  const auto levels = [&] (plan_position_t p) {
+    const auto h = 51.f * m + (x_of (p) - 500.f * m) * .065f;
+    return carpentry::Sounding { h, h };
+  };
+  PlacesPlan places;
+  ConvivialPlacesPlan built;
+  const auto offer = [&] {
+    return arcade_for (0, day, built, places, land, levels);
+  };
+  MOPPE_CHECK (!offer ());
+  day.errands.push_back ({ .goods = Goods::herring,
+                           .walk = { .points = { seam (474 * m, 993 * m),
+                                                 seam (533 * m, 993 * m) } } });
+  MOPPE_CHECK (!offer ());
+  // One visitor starts at the other side of a map seam.
+  day.errands[1].walk.points = { seam (500.5f * m, 985 * m),
+                                 seam (500.5f * m, 1004 * m),
+                                 seam (499.f * m, 1040 * m) };
+  hall.stop.transfers.resize (7);
+  const auto a = offer ();
+  MOPPE_CHECK (a && a->length > 24.f * m && a->bents.size () == 12);
+  MOPPE_CHECK (a->first == Arcade::Way::garden &&
+               a->second == Arcade::Way::fish);
+  hall.arcade = a;
+  bool across = false;
+  for (std::size_t k = 1; k < a->bents.size (); ++k) {
+    const auto& b = a->bents[k];
+    const auto point = [&] (meters_t x, meters_t y) {
+      return at_height (
+        terrain::wrap (b.frame.ground ().world (x, -1.14f * m), land.period),
+        y);
+    };
+    const auto head = point ({}, 52.75f * m);
+    across |= z_of (head) < 100.f * m;
+    MOPPE_CHECK (hall.covered (head, land.period));
+    MOPPE_CHECK (
+      !a->covered (point (b.half_span + 1.f * m, 51.f * m), land.period));
+    MOPPE_CHECK (!a->covered (point ({}, 56.f * m), land.period));
+    for (int i = 0; i < 2; ++i)
+      MOPPE_CHECK (abs (y_of (b.foot (i)) -
+                        levels (plan (b.foot (i))).surface) < .002f * m);
+  }
+  MOPPE_CHECK (across);
+  // A fork can keep the earlier bays. It cannot carry an arcade
+  // on down a single, private branch.
+  day.errands[1].walk.points.back () = seam (532.f * m, 1012 * m);
+  const auto fork = offer ();
+  MOPPE_CHECK (fork && fork->length < 22.f * m);
+  land.water = [] (plan_position_t) {
+    return terrain::surface_elevation_point (52.f * u::m);
+  };
+  MOPPE_CHECK (!offer ());
+}

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <moppe/carpentry/work_bay.hh>
+#include <moppe/game/market_arcade.hh>
 #include <moppe/shared/site_frame.hh>
 #include <moppe/terrain/route_graph.hh>
 
@@ -36,6 +37,7 @@ namespace moppe::game::market {
     meters_t by_road {};
     SiteFrame frame;
     carpentry::WorkBay bay;
+    std::optional<Arcade> arcade;
     bool covered (position_t p, plan_extent_t period) const;
     position_t table () const;
   };

@@ -1,9 +1,9 @@
 #include <moppe/game/guest_book.hh>
 
 #include <moppe/game/market_motion.hh>
+#include <moppe/game/path_footing.hh>
 #include <moppe/game/places.hh>
 #include <moppe/game/trail_bridges.hh>
-#include <moppe/mov/road_top.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -77,14 +77,7 @@ namespace moppe::game::market {
       return {};
     const Track line { p.walk, p.stations, p.table.forward };
     const auto footing = [&] (plan_position_t q) {
-      auto h = level (q);
-      // A benched walking trail spans a lower bank. Take the upper
-      // tread for both a post and a boot, even on the shoulder.
-      if (land.roads && land.roads->nearest (q).benched) {
-        const auto top = mov::road_top (land.roads, q, h.surface);
-        h = { top, top };
-      }
-      return h;
+      return path_footing (land.roads, q, level (q));
     };
     // A few steps toward town let the laden walker set the parcel
     // down before the keeper arrives. Don't stake a claim on a span,

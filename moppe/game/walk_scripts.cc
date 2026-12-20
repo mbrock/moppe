@@ -237,6 +237,36 @@ namespace moppe::game {
       const auto& f = h->frame;
       const auto side = h->bay.side ();
       const auto top = h->bay.bench.top;
+      if (camera == "vault" || camera == "gatehouse" || camera == "colonnade" ||
+          camera == "street") {
+        if (!h->arcade)
+          return;
+        const auto& row = h->arcade->bents;
+        const auto& a = row.front ().frame;
+        const auto& z = row.back ().frame;
+        const auto& middle = row[row.size () / 2].frame;
+        if (camera == "vault")
+          place (a,
+                 displacement (-.61f * m, 1.36f * m, 1.38f * m),
+                 displacement ({}, 1.69f * m, 7.72f * m),
+                 51.f * u::deg);
+        else if (camera == "street")
+          place (z,
+                 displacement (-1.09f * m, 1.46f * m, 3.75f * m),
+                 displacement ({}, 1.312f * m, -5.f * m),
+                 38.f * u::deg);
+        else if (camera == "gatehouse")
+          place (a,
+                 displacement (5.72f * m, 1.6f * m, -6.97f * m),
+                 displacement ({}, 1.56f * m, 3.56f * m),
+                 37.f * u::deg);
+        else
+          place (middle,
+                 displacement (12.36f * m, 5.94f * m, -5.83f * m),
+                 displacement ({}, 1.42f * m, -.76f * m),
+                 46.f * u::deg);
+        return;
+      }
       if (camera == "cupboard" || camera == "rims" || camera == "verge") {
         const auto* trip = supper_walk (day);
         if (!trip || !trip->cupboard)

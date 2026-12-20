@@ -71,6 +71,8 @@ namespace moppe::game::market {
   }
 
   bool Hall::covered (position_t at, plan_extent_t period) const {
+    if (arcade && arcade->covered (at, period))
+      return true;
     const auto p = frame.local (at, period);
     return abs (x_of (p)) < bay.span / 2 + bay.overhang &&
            z_of (p) > bay.back () - bay.overhang &&

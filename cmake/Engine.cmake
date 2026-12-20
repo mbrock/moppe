@@ -283,6 +283,8 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/market_freight.cc
   moppe/game/market_ride.cc
   moppe/game/market_hall.cc
+  moppe/game/market_arcade.cc
+  moppe/game/market_arcade_render.cc
   moppe/game/market_walk.cc
   moppe/game/market_company.cc
   moppe/game/market_call.cc
