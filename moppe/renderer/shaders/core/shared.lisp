@@ -36,7 +36,7 @@
       ;; These are the sky itself.
       (sky-sun :vec4)              ; toward the sun; w: the stars' turn
       (sky-moon :vec4)             ; toward the moon; w: its light, 0..1
-      (sky-pole :vec4)             ; the celestial pole
+      (sky-pole :vec4)             ; celestial pole, w: MOPPE_ROCK mode
       (lamp :vec4)                 ; a fire's place; w: its reach, metres
       (lamp-color :vec4)           ; its colour at full strength
       (light-grid :vec4)           ; cells, cells/m, air light count, wetness

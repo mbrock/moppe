@@ -3318,6 +3318,17 @@
                      (ground-colour-variation metres ,footprint
                          (dry-ground-base-rough ,dry) compaction
                          (dry-ground-canopy-density ,dry))))
+          (rock-mode (swizzle sky-pole :w))
+          (bare (* (max rock-env slab) natural-ground
+                   (- 1.0 snow-share) (- 1.0 puddle)))
+          (skin (read-stone (stone-phase local-position eye) normal
+                            (normalize (* -1.0 local-position))
+                            sun ,footprint distance bare rock-mode))
+          (fissure (stone-hit-recess skin))
+          (skin-w (stone-hit-weight skin))
+          (albedo (* albedo (stone-hit-mineral skin)
+                     (- 1.0 (* 0.53 fissure))))
+          (rock-ao (* rock-ao (- 1.0 (* 0.51 fissure))))
           ;; Still water lies flat; fine micro grain and close organic grit
           ;; evaluate at the camera pixel's true footprint, fading planar XZ
           ;; bump out on near-vertical cliffs where 3D triplanar rock owns
@@ -3337,7 +3348,8 @@
           (rock-dn (* (rock-detail-dn rock-hit)
                       (* rock-env (- 1.0 (* 0.70 snow-share)))
                       (- 1.0 puddle)))
-          (tilt (+ (vec3 (+ (swizzle slope :x) (swizzle near-slope :x)) 0.0
+          (tilt (+ (* -1.0 (stone-hit-tilt skin))
+                   (vec3 (+ (swizzle slope :x) (swizzle near-slope :x)) 0.0
                          (+ (swizzle slope :y) (swizzle near-slope :y)))
                    (* -1.0 rock-dn)))
           (shaded (normalize (- normal (- tilt (* normal (dot tilt normal))))))
@@ -3350,6 +3362,8 @@
                                                (dot normal sun))
                                             (+ facing 0.35))
                                          -0.75 0.90))))
+          (lambert-base (mix lambert-base (max 0.0 (dot shaded sun))
+                             skin-w))
           (sastrugi-lit (swizzle snow-data :z))
           ;; 1-tap directional micro-self-shadowing across continuous ground
           ;; grain under raking sunlight up close.
@@ -3398,6 +3412,7 @@
           (direct (* (mix 1.0 (expt taps 1.3)
                           (clamp (* 2.5 (- 1.0 fog)) 0.0 1.0))
                      horizon-lit canopy-far sastrugi-lit ground-micro-lit
+                     (stone-hit-light skin)
                      (mix 0.64 1.0 rock-ao)))
           (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
           (flash (snow-flash xz ,footprint snow-share packed direct
@@ -3414,6 +3429,12 @@
                                         (mix 0.85 1.15
                                              (rock-detail-tone rock-hit))))
                                 (* rock-expose 0.65)))
+          (shear (smoothstep 0.04 0.34 (dot (stone-hit-tilt skin)
+                                               (stone-hit-tilt skin))))
+          (stone-rough (mix (mix 0.74 0.42 shear) 0.95 fissure))
+          (dry-rough-cliff (mix dry-rough-cliff
+                                (mix stone-rough 0.24 (* wet fissure))
+                                skin-w))
           (dry-rough-grit
             (clamp (+ dry-rough-cliff
                       (* dry-detail-w (ground-finish-rough-change finish))
@@ -3477,13 +3498,15 @@
                                                 (smoothstep 0.15 0.5
                                                             rough))) 1.0 0.0)
                         :xyz)))
-     (set-output color (vec4 (hazed (+ lit (* (swizzle sun-specular :xyz)
-                                              (vec3 0.92 0.97 1.06)
-                                              (+ (* flash 3.2) rock-spark)))
-                                    world eye fog-color
-                                    (swizzle sky-sun :xyz) relief)
-                             1.0))
-     (surface-motion (- (clip-uv then) (clip-uv here))
+     (set-output color
+       (vec4 (stone-view
+               (hazed (+ lit (* (swizzle sun-specular :xyz)
+                                (vec3 0.92 0.97 1.06)
+                                (+ (* flash 3.2) rock-spark)))
+                      world eye fog-color (swizzle sky-sun :xyz) relief)
+               skin rock-mode)
+             1.0))
+     (surface-motion (stone-motion here then skin previous-view-proj)
                      albedo shaded rough-seen)))
 
 ;;; MaterialCache snaps its resident window in eight-texel steps.

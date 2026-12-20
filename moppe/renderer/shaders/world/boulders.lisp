@@ -576,6 +576,16 @@
          (powder-n (boulder-normal (+ round (vec3 0.0 0.48 0.0)
                                      (* -0.21 bump)) round))
          (n (boulder-normal (mix n powder-n cap) sn))
+         (rock-mode (swizzle sky-pole :w))
+         (bare (* (- 1.0 cap) (- 1.0 moss-mask)
+                  (smoothstep 0.16 0.60 radius)))
+         (skin (read-stone wp n-base view light area dist bare rock-mode))
+         (fissure (stone-hit-recess skin))
+         (surface (* surface (mix (vec3 1.0 1.0 1.0)
+                                  (stone-hit-mineral skin) 0.46)
+                     (- 1.0 (* 0.53 fissure))))
+         (n (if (> rock-mode 1.5)
+                (boulder-normal (+ n (stone-hit-tilt skin)) sn) n))
          (gi-uv (* (swizzle world-position :xz) (swizzle world-gi :xy)))
          (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
          (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
@@ -586,7 +596,7 @@
                                         world-gi))
          (lit (* (sun-lit shadow-map shadow-compare world-position 0.5 0.5)
                  h-lit))
-         (visibility (mix 0.05 1.0 lit))
+         (visibility (* (mix 0.05 1.0 lit) (stone-hit-light skin)))
          (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
          (sun-light (swizzle sun-diffuse :xyz))
          (indirect (world-sky-indirect (swizzle ambient :xyz) sun-light light
@@ -619,17 +629,48 @@
          (lambert (clamp (dot n light) 0.0 1.0))
          (response (snow-light cap 0.0 0.0 n light view
                                lambert visibility overcast))
-         (shaded (+ (* surface
-                       (+ (* sun-light (swizzle response :w) crevice-ao)
-                          (* indirect (mix 0.58 0.96 contact) crevice-ao
-                             (swizzle response :xyz))
-                          (lamp-light lamp lamp-color world-position n)))
-                    wet-spec mica-glint moss-sheen)))
-    (set-output color (vec4 (hazed shaded world-position eye fog-color
-                                   (swizzle sky-sun :xyz) relief)
-                            1.0))
-    (surface-motion (- (clip-uv then) (clip-uv here))
-                    surface n (mix 0.81 0.39 wet-collar))))
+         (ao (* (mix 0.58 0.96 contact) crevice-ao
+                (- 1.0 (* 0.51 fissure))))
+         (diffuse (+ (* sun-light (swizzle response :w) crevice-ao)
+                     (* indirect ao (swizzle response :xyz))
+                     (lamp-light lamp lamp-color world-position n)))
+         (polish (max (* 0.65 feldspar)
+                      (smoothstep 0.04 0.34 (dot (stone-hit-tilt skin)
+                                                 (stone-hit-tilt skin)))))
+         (dry (mix (mix 0.74 0.42 polish) 0.95 (max colony fissure)))
+         (rough (mix (mix dry 0.21 wet-collar) 0.92 (max moss-mask cap)))
+         (nx (derivative-x n))
+         (ny (derivative-y n))
+         (variance (min (* 0.5 (+ (dot nx nx) (dot ny ny))) 0.18))
+         (seen (sqrt (sqrt (+ (* rough rough rough rough) variance))))
+         (sky-open (world-sky-open gi-sample (swizzle canopy-info :y)
+                                   (swizzle world-gi :z)
+                                   (swizzle world-gi :w) overcast 0.0))
+         (shaded
+           (+ moss-sheen
+              (if (> rock-mode 0.5)
+                  (swizzle
+                    (material-light surface (vec4 0.0 seen 0.0 0.0)
+                                    n view light diffuse
+                                    (* (swizzle sun-specular :xyz) visibility)
+                                    (swizzle ambient :xyz)
+                                    (swizzle sky-sun :xyz)
+                                    (swizzle fog-color :xyz)
+                                    (swizzle sun-direction :w)
+                                    (swizzle relief :w)
+                                    (* sky-open ao (- 1.0 (* 0.75 rough)))
+                                    1.0 0.0)
+                    :xyz)
+                  (+ (* surface diffuse) wet-spec mica-glint)))))
+    (set-output color
+      (vec4 (stone-view
+              (hazed shaded world-position eye fog-color
+                     (swizzle sky-sun :xyz) relief)
+              skin rock-mode)
+            1.0))
+    (surface-motion (stone-motion here then skin previous-view-proj)
+                    surface n (if (> rock-mode 0.5) seen
+                                   (mix 0.81 0.39 wet-collar)))))
 
 (define-shader-program boulders
   :vertex boulders-vertex

@@ -1,0 +1,12 @@
+# Two cliff faces, the two sides of one forest boulder and a slab.
+# MOPPE_ROCK=relief MOPPE_OPENING="$PWD/tools/stone.shots" \
+#   MOPPE_WEATHER=clear MOPPE_HUD=none MOPPE_DAY=0 MOPPE_VIDEO_HEIGHT=1080 \
+#   tools/record /tmp/stone.mp4 opening --size 960x540 --clock 11.8 \
+#   --seconds 10 -- --world-size 80 --terrain-resolution 4096 \
+#   --graphics-disable motion-blur,depth-of-field
+world seed 123 resolution 4096 profile play km 80
+shot wall eye 62946 776 70219 heading 158 pitch 8 fov 60 hold 2 truck 1 sway 0
+shot crag eye 59399 1076 65154 heading -22 pitch 12 fov 54 hold 2 truck 1 sway 0
+shot erratic eye 36789.289 133.6 34818.777 heading 45 pitch -10 fov 56 hold 2 truck 0.6 sway 0
+shot face eye 36793.289 133.6 34824.477 heading -159 pitch -9 fov 52 hold 2 truck 0.5 sway 0
+shot slab eye 37129 117.5 34277.5 heading 22 pitch -26 hold 2 truck 1 sway 0

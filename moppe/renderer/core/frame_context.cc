@@ -374,7 +374,20 @@ namespace moppe::nhal::core {
       lanes (direction_value (sky_sun), radians_value (params.sky_turn));
     frame.sky_moon = lanes (direction_value (params.sky_moon_dir),
                             params.moonlight.numerical_value_in (one));
-    frame.sky_pole = lanes (direction_value (params.sky_pole));
+    static const auto rock_mode = [] {
+      const auto* v = moppe::environment ("MOPPE_ROCK");
+      const std::string_view mode = v ? v : "";
+      if (mode == "pbr")
+        return 1.f;
+      if (mode == "relief")
+        return 2.f;
+      if (mode == "field")
+        return 3.f;
+      if (mode == "flat")
+        return 4.f;
+      return 0.f;
+    }();
+    frame.sky_pole = lanes (direction_value (params.sky_pole), rock_mode);
     frame.lamp = lanes (position_value (params.lamp_pos),
                         meters_value (params.lamp_reach));
     frame.lamp_color = linear (params.lamp_color);
