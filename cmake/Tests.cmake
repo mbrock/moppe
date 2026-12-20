@@ -157,6 +157,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/terrain/downhill_test.cc
     tests/game/lake_route_test.cc
     tests/game/harbor_test.cc
+    tests/game/market_routes_test.cc
   )
   if(MOPPE_PROFILE_ALLOCATIONS)
     target_sources(moppe-tests PRIVATE tests/game/frame_storage_test.cc)

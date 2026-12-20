@@ -278,6 +278,7 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/pier_ledger.cc
   moppe/game/harbor.cc
   moppe/game/market.cc
+  moppe/game/market_routes.cc
 )
 
 set(MOPPE_APPLICATION_SOURCES

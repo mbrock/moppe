@@ -1,10 +1,13 @@
 #include <moppe/game/market.hh>
 
+#include <moppe/environment.hh>
+#include <moppe/game/convivial_places.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
 #include <cmath>
+#include <iostream>
 
 namespace moppe::game {
   const Harbor* MarketDay::harbor (std::string_view name) const {
@@ -14,11 +17,95 @@ namespace moppe::game {
     return nullptr;
   }
 
+  std::string_view MarketDay::name (std::size_t place) const {
+    if (place < names.size () && !names[place].empty ())
+      return names[place];
+    return "Vägskäl";
+  }
+
+  void MarketDay::dispatch (const PlacesPlan& places,
+                            const ConvivialPlacesPlan& built,
+                            const terrain::RouteGraph& graph) {
+    using Kind = terrain::PlaceKind;
+    std::vector<market::Participant> kitchen;
+    constexpr auto pace = 1.18f * u::m / u::s;
+    doors.assign (graph.places.size (), std::nullopt);
+    for (const auto& h : ports) {
+      if (h.place >= doors.size ())
+        continue;
+      doors[h.place] =
+        spatial::moved (h.jetty.root, h.jetty.out, h.jetty.length - 1.f * u::m);
+      kitchen.push_back ({ h.place, h.carry + h.jetty.length / pace });
+    }
+    for (std::size_t i = 0; i < graph.places.size (); ++i) {
+      const auto& p = graph.places[i];
+      if (p.node >= graph.nodes.size () || p.abandoned > age_t {})
+        continue;
+      // A point on the map cannot eat or harvest. Require a built
+      // kitchen or a real garden, and allow for the walk to the road.
+      auto range = p.kind == Kind::Village ? 58.f * u::m : 3.f * u::m;
+      const auto consider = [&] (position_t at) {
+        const auto d =
+          length (terrain::torus_offset (p.at, plan (at), graph.period));
+        if (d < range) {
+          range = d;
+          doors[i] = at;
+        }
+      };
+      if (p.kind == Kind::Village) {
+        for (const auto& f : places.farms)
+          if (f.kept && !f.ruined)
+            for (const auto& b : f.buildings)
+              if (b.kind == Building::Kind::house)
+                consider (b.at);
+      } else if (p.kind == Kind::Garden || p.kind == Kind::Campsite) {
+        const auto kind = p.kind == Kind::Garden ? ConvivialPropKind::Garden
+                                                 : ConvivialPropKind::Campsite;
+        for (const auto& prop : built.props)
+          if (prop.kind == kind)
+            consider (prop.at);
+      } else {
+        continue;
+      }
+      if (doors[i])
+        kitchen.push_back ({ i, range / pace });
+    }
+    traffic = market::exchange (graph, kitchen);
+  }
+
+  void MarketDay::report () const {
+    const auto* trace = environment ("MOPPE_MARKET_TRACE");
+    if (!trace || *trace == '0')
+      return;
+    std::cerr << "moppe: exchange " << ports.size () << " ports, "
+              << traffic.deliveries.size () << " loads, "
+              << traffic.transfers.size () << " handoffs, " << traffic.unserved
+              << " unfilled orders\n";
+    for (std::size_t i = 0; i < traffic.deliveries.size (); ++i) {
+      const auto& d = traffic.deliveries[i];
+      std::cerr << "moppe: market " << i << ' '
+                << (d.goods == market::Goods::herring ? "fish" : "greens")
+                << ' ' << d.origin << ' ' << d.destination << ' '
+                << seconds_value (d.time) << " s, " << name (d.origin) << " to "
+                << name (d.destination) << " by";
+      for (const auto& l : d.legs)
+        std::cerr << ' ' << (l.by == market::Carrier::foot ? 'w' : 'v')
+                  << l.way;
+      std::cerr << '\n';
+    }
+    for (const auto& t : traffic.transfers)
+      std::cerr << "moppe: handoff " << t.node << ' ' << t.delivery
+                << (t.to == market::Carrier::foot ? " unload " : " load ")
+                << seconds_value (t.start) << ' ' << seconds_value (t.finish)
+                << '\n';
+  }
+
   void sound_harbors (PlacesPlan& places,
                       const terrain::RouteGraph& graph,
                       const PlaceGround& ground,
                       std::span<const std::string> names) {
     auto market = std::make_shared<MarketDay> ();
+    market->names.assign (names.begin (), names.end ());
     std::vector<bool> reached (graph.nodes.size ());
     for (const auto& way : graph.ways) {
       if (way.abandoned > age_t {} || way.points.size () < 2 ||

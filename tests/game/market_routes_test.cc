@@ -1,0 +1,174 @@
+#include <moppe/game/convivial_places.hh>
+#include <moppe/game/market.hh>
+#include <moppe/game/market_routes.hh>
+#include <moppe/terrain/torus.hh>
+
+#include <tests/test.hh>
+
+#include <algorithm>
+#include <vector>
+
+namespace test_market {
+  using namespace moppe;
+  using namespace moppe::game::market;
+  using Kind = terrain::PlaceKind;
+  using Tier = terrain::WayTier;
+  using Node = std::uint32_t;
+
+  struct Island {
+    terrain::RouteGraph graph;
+    std::vector<Participant> present;
+
+    Island () {
+      graph.period = plan_extent (16000.f * u::m, 16000.f * u::m);
+    }
+
+    Node place (Kind kind, int x, int z = 200, int carry = 0) {
+      const auto i = Node (graph.nodes.size ());
+      const auto at = plan_position (x * u::m, z * u::m);
+      graph.nodes.push_back ({ .at = at, .place = i });
+      graph.places.push_back ({ .kind = kind, .at = at, .node = i });
+      present.push_back ({ i, carry * u::s });
+      return i;
+    }
+
+    void join (Node a, Node b, Tier tier = Tier::CountryRoad) {
+      const auto from = graph.nodes[a].at;
+      const auto to =
+        terrain::nearest_image (graph.nodes[b].at, from, graph.period);
+      graph.ways.push_back ({ .from = a,
+                              .to = b,
+                              .tier = tier,
+                              .length = length (to - from),
+                              .points = { from, to } });
+    }
+
+    Day run () const {
+      return game::market::exchange (graph, present);
+    }
+  };
+}
+
+MOPPE_TEST (market_changes_hands_only_where_it_saves_a_walk) {
+  using namespace test_market;
+  Island coast;
+  auto wharf = coast.place (Kind::Harbor, 15950, 200, 80);
+  auto post = coast.place (Kind::Crossroads, 50);
+  auto mill = coast.place (Kind::Village, 2600, 200, 15);
+  auto fire = coast.place (Kind::Campsite, 2600, 245);
+  auto garden = coast.place (Kind::Garden, 2600, 80);
+  coast.join (wharf, post, Tier::Trail);
+  coast.join (mill, post);
+  coast.join (mill, fire, Tier::FaintPath);
+  coast.join (mill, garden, Tier::Trail);
+  const auto day = coast.run ();
+  MOPPE_CHECK (day.deliveries.size () == 5 && !day.unserved);
+  MOPPE_CHECK (day.transfers.size () == 6);
+  MOPPE_CHECK (day == coast.run ());
+  std::ranges::reverse (coast.present);
+  MOPPE_CHECK (day == coast.run ());
+  const auto find = [&] (Goods g, Node to) -> const Delivery& {
+    const auto it =
+      std::ranges::find_if (day.deliveries, [=] (const Delivery& d) {
+        return d.goods == g && d.destination == to;
+      });
+    MOPPE_CHECK (it != day.deliveries.end ());
+    return *it;
+  };
+  const auto& crate = find (Goods::herring, fire);
+  MOPPE_CHECK (crate.legs.size () == 3);
+  MOPPE_CHECK (crate.legs[0].start == 80.f * u::s);
+  MOPPE_CHECK (crate.legs[0].by == Carrier::foot);
+  MOPPE_CHECK (crate.legs[1].by == Carrier::van);
+  MOPPE_CHECK (crate.legs[1].from == post && crate.legs[1].to == mill);
+  MOPPE_CHECK (crate.legs[2].by == Carrier::foot);
+  MOPPE_CHECK (crate.legs[1].start == crate.legs[0].finish + 150.f * u::s);
+  MOPPE_CHECK (crate.legs[2].start == crate.legs[1].finish + 90.f * u::s);
+  MOPPE_CHECK (crate.time == crate.legs.back ().finish);
+  const auto& basket = find (Goods::greens, mill);
+  MOPPE_CHECK (basket.legs.size () == 1);
+  MOPPE_CHECK (basket.time == basket.legs.back ().finish + 15.f * u::s);
+  for (const auto& t : day.transfers) {
+    MOPPE_CHECK (t.node == post || t.node == mill);
+    MOPPE_CHECK (t.delivery < day.deliveries.size ());
+    MOPPE_CHECK (t.start < t.finish);
+  }
+  coast.graph.ways[1].tier = Tier::Trail;
+  const auto on_foot = coast.run ();
+  MOPPE_CHECK (on_foot.transfers.empty () && !on_foot.unserved);
+  coast.graph.ways[1].abandoned = 2.f * age[astronomy::Julian_year];
+  const auto cut = coast.run ();
+  MOPPE_CHECK (cut.deliveries.size () == 2 && cut.unserved == 3);
+  MOPPE_CHECK (std::ranges::all_of (cut.deliveries, [=] (const Delivery& d) {
+    return d.origin == garden && d.destination != wharf;
+  }));
+}
+
+MOPPE_TEST (market_a_missing_road_end_or_kitchen_cannot_trade) {
+  using namespace test_market;
+  Island coast;
+  auto shed = coast.place (Kind::Harbor, 1800);
+  auto town = coast.place (Kind::Village, 2800);
+  coast.join (shed, town);
+  MOPPE_CHECK (coast.run ().deliveries.size () == 1);
+  coast.graph.ways[0].points.back () = plan_position (2797, 200);
+  MOPPE_CHECK (coast.run ().deliveries.empty ());
+  coast.graph.ways[0].points.back () = coast.graph.nodes[town].at;
+  coast.graph.places[town].abandoned = 1.f * age[astronomy::Julian_year];
+  MOPPE_CHECK (coast.run ().deliveries.empty ());
+  coast.present.pop_back ();
+  MOPPE_CHECK (coast.run ().unserved == 1);
+}
+
+MOPPE_TEST (market_a_second_plot_feeds_the_neighbours) {
+  using namespace test_market;
+  Island coast;
+  auto a = coast.place (Kind::Garden, 1800);
+  auto b = coast.place (Kind::Garden, 2300);
+  for (int i = 0; i < 12; ++i) {
+    auto fire = coast.place (Kind::Campsite, 1900, 200 + i * 18);
+    coast.join (a, fire, Tier::Trail);
+    coast.join (b, fire, Tier::Trail);
+  }
+  const auto count = [&] (const Day& day, Node n) {
+    return std::ranges::count (day.deliveries, n, &Delivery::origin);
+  };
+  const auto both = coast.run ();
+  MOPPE_CHECK (count (both, a) == 6 && count (both, b) == 6);
+  MOPPE_CHECK (both.unserved == 12 && both.transfers.empty ());
+  coast.present.erase (coast.present.begin () + 1);
+  const auto one = coast.run ();
+  MOPPE_CHECK (count (one, a) == 10 && one.unserved == 14);
+  coast.present[0].approach = 4290.f * u::s;
+  MOPPE_CHECK (coast.run ().deliveries.empty ());
+}
+
+MOPPE_TEST (market_reads_built_gardens_and_kept_houses) {
+  using namespace test_market;
+  using namespace moppe::game;
+  Island coast;
+  auto source = coast.place (Kind::Garden, 8);
+  auto to = coast.place (Kind::Village, 15900);
+  coast.join (source, to);
+  MarketDay day;
+  PlacesPlan places;
+  ConvivialPlacesPlan wayside;
+  Farm homestead;
+  homestead.buildings.push_back (
+    { .kind = Building::Kind::house,
+      .at = at_height (plan_position (15903, 200), 1.f * u::m) });
+  places.farms.push_back (homestead);
+  day.dispatch (places, wayside, coast.graph);
+  MOPPE_CHECK (day.traffic.deliveries.empty ());
+  MOPPE_CHECK (day.traffic.unserved == 2);
+  wayside.props.push_back (
+    { .kind = ConvivialPropKind::Garden,
+      .at = at_height (plan_position (8, 200), 1.f * u::m) });
+  day.dispatch (places, wayside, coast.graph);
+  MOPPE_CHECK (day.traffic.deliveries.size () == 1);
+  MOPPE_CHECK (day.traffic.deliveries.front ().origin == source);
+  MOPPE_CHECK (day.traffic.unserved == 1);
+  places.farms.front ().ruined = true;
+  day.dispatch (places, wayside, coast.graph);
+  MOPPE_CHECK (day.traffic.deliveries.empty () && !day.traffic.unserved);
+}

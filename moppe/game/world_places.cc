@@ -453,7 +453,7 @@ namespace moppe::game {
     }
     if (shore)
       fit_working_berth (layout, ground, shore->jetty);
-    if (layout.market && !layout.market->ports.empty ()) {
+    if (layout.market) {
       MOPPE_PROFILE_ZONE ("startup.fit_harbors");
       auto day = std::make_shared<MarketDay> (*layout.market);
       auto& ports = day->ports;
@@ -477,6 +477,8 @@ namespace moppe::game {
                   << meters_value (h.depth) << " m\n";
         return false;
       });
+      day->dispatch (layout, convivial, ground.generated.route_graph ());
+      day->report ();
       layout.market = std::move (day);
     }
     {
