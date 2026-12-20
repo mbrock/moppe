@@ -126,6 +126,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/render/tube_test.cc
     tests/render/panels_test.cc
     tests/render/viewport_test.cc
+    tests/render/water_flow_test.cc
     tests/game/trail_drive_test.cc
     tests/game/world_survey_test.cc
     tests/game/atlas_ride_test.cc

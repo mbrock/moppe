@@ -6,6 +6,7 @@
 #include <moppe/nhal/shader_units.hh>
 #include <moppe/renderer/core/frustum.hh>
 #include <moppe/renderer/world/field_texture.hh>
+#include <moppe/renderer/world/water_flow.hh>
 #include <moppe/renderer/world/water_pass.hh>
 #include <moppe/terrain/sea_waves.hh>
 
@@ -123,8 +124,28 @@ namespace moppe::nhal::world {
     if (m_flow)
       device.destroy (m_flow);
     m_flow = {};
+    m_flow_rows = 0;
     if (flow.empty () || flow.format () != render::PixelFormat::rgba16f)
       return;
+    const auto w = flow.width (), h = flow.height ();
+    if ((w > flow_width || h > flow_width) && w <= 4096 && h <= 4096 &&
+        w == m_sheet_width && h == m_sheet_height) {
+      spatial::LargeVector<FlowTexel> pixels (w * h);
+      flow.write_into (std::as_writable_bytes (std::span (pixels)).data ());
+      auto table = compact_flow (pixels, w, h);
+      if (!table.empty ()) {
+        const auto rows = unsigned (table.size () / flow_width);
+        m_flow = device.create_texture ({ flow_width,
+                                          rows,
+                                          Format::rgba16_float,
+                                          usage_sampled,
+                                          1,
+                                          "river currents" });
+        device.write_texture (m_flow, std::as_bytes (std::span (table)));
+        m_flow_rows = rows;
+        return;
+      }
+    }
     m_flow =
       detail::field_texture (device, flow, Format::rgba16_float, "water flow");
   }
@@ -150,9 +171,12 @@ namespace moppe::nhal::world {
   }
 
   TerrainWaterInfo WaterPass::water_info () const {
-    return {
-      m_levels, m_shore_surf, m_still, m_shore_size, m_flow ? m_flow : m_still
-    };
+    return { m_levels,
+             m_shore_surf,
+             m_still,
+             m_shore_size,
+             m_flow ? m_flow : m_still,
+             m_flow_rows };
   }
 
   shaders::water::Sea WaterPass::sea_block (duration_t time) {

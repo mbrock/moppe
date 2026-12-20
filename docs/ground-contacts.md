@@ -94,6 +94,22 @@ last few centimetres. The field view shows the nearest boundary on the
 stone too. Orange measures the bed, teal the water and blue a neighbouring
 block. At a join between colours the two distances are equal.
 
+## Water moving around a solid
+
+Two derivatives of the gap and two of water position give the direction
+out of a joint in the plane of the water. As a ripple nears a wall its
+normal component weakens. At the shoulders it runs a little faster.
+A short standing wave and a line of broken foam form on the upstream
+face. Still water keeps a small curve in the reflection. The effect
+fades on the submerged crown of a block where the horizontal gradient
+vanishes, and on frozen water.
+
+Close to the boundary the reflected ray probes the opaque depth at
+distances down to 2.5 cm, then rejoins the usual sequence from 40 cm
+out. This catches the underside of a leaning stone without shrinking
+the search for the opposite bank. The query still needs the reflected
+object on screen.
+
 ## Limits
 
 The window reuses shapes as the eye moves, including across a world seam.
