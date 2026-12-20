@@ -2442,6 +2442,7 @@
   (normal :vec3)
   (compaction :float)
   (puddle-pot :float)
+  (limestone :float)
   (grain-strength :float)
   (substrate :float)
   (closure :float)
@@ -2714,6 +2715,8 @@
       :normal normal
       :compaction compaction
       :puddle-pot puddle-pot
+      :limestone (* (swizzle more-here :w)
+                    (- 1.0 (smoothstep 0.83 0.94 (swizzle normal :y))))
       :grain-strength grain-strength
       :substrate (* (ground-surface-substrate surface) (- 1.0 road-flat))
       :closure (swizzle stand :x)
@@ -3033,6 +3036,7 @@
            :dry-slope (vec2 0.0 0.0) :powder (vec2 0.0 0.0)
            :normal (normalize (if (< (swizzle face :y) 0.0) (* -1.0 face) face))
            :compaction (mix 0.63 0.98 paved)
+           :limestone 0.0
            :puddle-pot (* paved (smoothstep 0.3 0.7 (swizzle look :w)))
            :grain-strength (* 0.024 (asphalt-grit ,tar) paved)
            :substrate 0.0 :closure 0.0 :canopy-density 0.0 :canopy-warmth 0.0)))))
@@ -3372,7 +3376,8 @@
                                 slab-hit
               (read-stone (stone-phase local-position eye) normal dir
                           sun ,footprint distance
-                          (* bare (- 1.0 shoal-w)) rock-mode))
+                          (* bare (- 1.0 shoal-w)) rock-mode
+                          (dry-ground-limestone ,dry)))
               (join-stone slab-hit
                 (washed-stones phase normal dir sun ,footprint micro
                                shoal-w rock-mode albedo-rock wet))))
@@ -3484,7 +3489,8 @@
                                 (* rock-expose 0.65)))
           (shear (smoothstep 0.04 0.34 (dot (stone-hit-tilt skin)
                                                (stone-hit-tilt skin))))
-          (stone-rough (mix (mix 0.74 0.42 shear) 0.95 fissure))
+          (polish (max shear (stone-hit-polish skin)))
+          (stone-rough (mix (mix 0.74 0.42 polish) 0.95 fissure))
           (dry-rough-cliff (mix dry-rough-cliff
                                 (mix stone-rough 0.24 (* wet fissure))
                                 skin-w))
@@ -3766,6 +3772,7 @@
           (m0 (cached-ground-albedo cached))
           (m1 (cached-ground-slope cached))
           (m2 (cached-ground-normal cached))
+          (pool (decode-signed-byte (swizzle m2 :w)))
           (m3 (cached-ground-grain cached))
           (nxz (vec2 (decode-signed-byte (swizzle m2 :x))
                      (decode-signed-byte (swizzle m2 :y))))
@@ -3833,7 +3840,8 @@
                                (sqrt (max 0.0 (- 1.0 (dot nxz nxz))))
                                (swizzle nxz :y)))
                 :compaction (swizzle m2 :z)
-                :puddle-pot (swizzle m2 :w)
+                :puddle-pot (max 0.0 pool)
+                :limestone (max 0.0 (- 0.0 pool))
                 :substrate substrate
                 :grain-strength (* 0.40 (swizzle m3 :x))
                 :closure (swizzle m3 :y)
@@ -3938,10 +3946,15 @@
                                    (swizzle p :x)
                                    (encode-signed-byte
                                     (dry-ground-substrate dry))))
+    ;; Rain only pools above normal.y = 0.978. The limestone beds
+    ;; have faded at 0.94. Opposite signs of the same filtered lane
+    ;; carry them, leaving room for the original four attachments.
     (set-output normal-wet (vec4 (encode-signed-byte (swizzle n :x))
                                  (encode-signed-byte (swizzle n :z))
                                  (dry-ground-compaction dry)
-                                 (dry-ground-puddle-pot dry)))
+                                 (encode-signed-byte
+                                   (- (dry-ground-puddle-pot dry)
+                                      (dry-ground-limestone dry)))))
     (set-output grain-strength (vec4 (clamp (* (dry-ground-grain-strength dry)
                                                2.5)
                                             0.0 1.0)
@@ -4053,7 +4066,8 @@
          (sun (swizzle sun-direction :xyz))
          (rain (clamp (swizzle sun-direction :w) 0.0 1.0))
          (wet-dark (wet-surface-darkening (swizzle m0 :w) (swizzle m2 :z)))
-         (puddle (* (swizzle m2 :w) (smoothstep 0.35 0.90 rain)))
+         (puddle (* (max 0.0 (decode-signed-byte (swizzle m2 :w)))
+                    (smoothstep 0.35 0.90 rain)))
          (snow-raw (swizzle m1 :z))
          (steep (smoothstep 0.84 0.50 (swizzle normal :y)))
          (alpine-rock (* (smoothstep 0.30 0.62 rise-here)
