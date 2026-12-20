@@ -15,7 +15,7 @@
 #include <vector>
 
 namespace moppe::game {
-  namespace yard {
+  namespace boat_supply {
     // A load on the shoulder, then a loaded skiff below planing speed.
     constexpr auto walk = 1.15f * u::m / u::s;
     constexpr auto motor = 4.f * u::m / u::s;
@@ -168,10 +168,10 @@ namespace moppe::game {
   }
 
   seconds_t Boatyard::travel_time () const {
-    return carry + yard::change + crossing.distance / yard::motor;
+    return carry + boat_supply::change + crossing.distance / boat_supply::motor;
   }
 
-  namespace yard {
+  namespace boat_supply {
     struct Prospect {
       std::size_t farm;
       bool mill;
@@ -333,18 +333,18 @@ namespace moppe::game {
     const auto berth = freight_berth (client, ground, Mooring::arrival);
     if (!berth)
       return std::nullopt;
-    const yard::Plot plot { ground,
-                            client,
-                            terrain::surface_elevation_point (y_of (*berth)) };
-    std::vector<yard::Prospect> offers;
+    const boat_supply::Plot plot {
+      ground, client, terrain::surface_elevation_point (y_of (*berth))
+    };
+    std::vector<boat_supply::Prospect> offers;
     for (std::size_t i = 0; i < places.farms.size (); ++i)
-      yard::bank (offers, places, plot, i);
-    std::ranges::stable_sort (offers, {}, &yard::Prospect::estimate);
+      boat_supply::bank (offers, places, plot, i);
+    std::ranges::stable_sort (offers, {}, &boat_supply::Prospect::estimate);
     // Check a few distinct banks. A long spit can make a farther
     // workshop a shorter boat trip. Keep the unsupplied case possible.
     std::vector<plan_position_t> tried;
     std::optional<Boatyard> best;
-    auto price = yard::never;
+    auto price = boat_supply::never;
     for (auto& offer : offers) {
       const auto at = plan (offer.pier.root);
       if (std::ranges::any_of (tried, [&] (auto p) {
@@ -354,8 +354,8 @@ namespace moppe::game {
         continue;
       tried.push_back (at);
       if (auto route = sound_crossing (offer.pier, client, ground)) {
-        const auto cost = offer.carry + route->distance / yard::motor +
-                          3.f * offer.pier.length / yard::walk;
+        const auto cost = offer.carry + route->distance / boat_supply::motor +
+                          3.f * offer.pier.length / boat_supply::walk;
         if (cost < price) {
           price = cost;
           auto& path = offer.walk;

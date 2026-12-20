@@ -827,9 +827,44 @@
 ;;; streaks are kept faint and thin; the rain reads as a whole.
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  ;; A roof carries its centre relative to the eye and the unit vector
+  ;; across the street. Its span is the two half extents, the crown above
+  ;; the eye and the fall from the crown to the eave.
   (defparameter *rain*
-    '((rain :vec4                  ; amount, drops, 0, 0
-       :components ((:x :quantity :proportion :unit :one))))))
+    (let ((dims '((:x :quantity :distance :unit :metre)
+                  (:y :quantity :distance :unit :metre)
+                  (:z :quantity :distance :unit :metre)
+                  (:w :quantity :distance :unit :metre))))
+      `((rain :vec4
+         :components ((:x :quantity :proportion :unit :one)))
+      (roof-a :vec4) (span-a :vec4 :components ,dims)
+      (roof-b :vec4) (span-b :vec4 :components ,dims)
+      (roof-c :vec4) (span-c :vec4 :components ,dims)
+      (roof-d :vec4) (span-d :vec4 :components ,dims)
+      (roof-e :vec4) (span-e :vec4 :components ,dims)
+      (roof-f :vec4) (span-f :vec4 :components ,dims)
+      (roof-g :vec4) (span-g :vec4 :components ,dims)
+      (roof-h :vec4) (span-h :vec4 :components ,dims)))))
+
+;; Only the drops under the vault are sheltered. Keep the sky, mist
+;; and the rain seen between the posts at their ordinary strengths.
+(define-shader-function rain-outside (p frame span)
+  (let* ((d (- (swizzle p :xz) (swizzle frame :xy)))
+         (x (dot d (swizzle frame :zw)))
+         (z (- (* (swizzle d :x) (swizzle frame :w))
+               (* (swizzle d :y) (swizzle frame :z))))
+         (half (representation (swizzle span :x)))
+         (taper (/ x (max half 0.01)))
+         (cap (- (representation (swizzle span :z))
+                 (* taper taper (representation (swizzle span :w)))))
+         (edge (max (- (abs x) half)
+                    (- (abs z) (representation (swizzle span :y))))))
+    (smoothstep -0.035 0.0 (max edge (- (swizzle p :y) cap)))))
+
+(define-shader-function rain-four (p a sa b sb c sc d sd)
+  (only-where (> (representation (swizzle sa :x)) 0.0) 1.0
+    (min (min (rain-outside p a sa) (rain-outside p b sb))
+         (min (rain-outside p c sc) (rain-outside p d sd)))))
 
 (define-shader-function drop-position (seed eye time)
   (let* ((reach (quantity 22.0 :unit :metre))
@@ -977,7 +1012,11 @@
                          (+ 0.58 (* 0.42 (swizzle flake :w)))
                          (- 1.0 (smoothstep 11.0 19.8 dist))))
          (drop-alpha (* 0.22 far-fade (if at-tail 0.15 1.0)))
-         (alpha (* (representation (swizzle rain :x)) near-fade
+         (open-air (min (rain-four local roof-a span-a roof-b span-b
+                                    roof-c span-c roof-d span-d)
+                        (rain-four local roof-e span-e roof-f span-f
+                                    roof-g span-g roof-h span-h)))
+         (alpha (* (representation (swizzle rain :x)) near-fade open-air
                    (if snow flake-alpha drop-alpha)
                    (abs (- (* 2.0 ice) 1.0)))))
     (set-output clip-position (clip here-clip (swizzle temporal :zw)))

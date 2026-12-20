@@ -43,11 +43,11 @@
     },
     "Game logic": {
       "share": 98.7,
-      "files": 305,
-      "typed": 9361,
+      "files": 309,
+      "typed": 9397,
       "raw_float": 50,
       "raw_vector": 77,
-      "escapes": 4037
+      "escapes": 4044
     },
     "Garden planner": {
       "share": 63.9,
@@ -71,7 +71,7 @@
       "typed": 642,
       "raw_float": 245,
       "raw_vector": 30,
-      "escapes": 324
+      "escapes": 327
     },
     "Other game code": {
       "share": 100.0,
@@ -99,8 +99,8 @@
     },
     "Renderer & render glue": {
       "share": 92.7,
-      "files": 144,
-      "typed": 4786,
+      "files": 145,
+      "typed": 4791,
       "raw_float": 259,
       "raw_vector": 117,
       "escapes": 2358

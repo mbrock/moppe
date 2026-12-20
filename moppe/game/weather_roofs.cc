@@ -1,0 +1,83 @@
+#include <moppe/game/weather_roofs.hh>
+
+#include <moppe/game/boatyard.hh>
+#include <moppe/game/market.hh>
+#include <moppe/spatial/geometry.hh>
+#include <moppe/terrain/torus.hh>
+
+#include <algorithm>
+#include <array>
+
+namespace moppe::game {
+  render::RainRoofs weather_roofs (const PlacesPlan& sites, position_t eye) {
+    constexpr auto m = u::m;
+    render::RainRoofs roofs;
+    std::array<meters_t, roofs.size ()> nearest;
+    nearest.fill (24.f * m);
+    const auto add =
+      [&] (SiteFrame top, meters_t radius, meters_t length, meters_t drop) {
+        const auto p = top.local (eye, sites.period);
+        if (abs (y_of (p)) > 20.f * m ||
+            abs (z_of (p)) > length + nearest.back () ||
+            abs (x_of (p)) > radius + nearest.back ())
+          return;
+        const auto distance =
+          hypot (std::max (abs (x_of (p)) - radius, meters_t {}),
+                 std::max (abs (z_of (p)) - length, meters_t {}));
+        if (distance >= nearest.back ())
+          return;
+        auto i = roofs.size () - 1;
+        while (i && distance < nearest[i - 1]) {
+          roofs[i] = roofs[i - 1];
+          nearest[i] = nearest[i - 1];
+          --i;
+        }
+        nearest[i] = distance;
+        roofs[i] = { terrain::nearest_image (top.at, eye, sites.period) - eye,
+                     top.across (),
+                     radius,
+                     length,
+                     drop };
+      };
+
+    const auto bay = [&] (SiteFrame site, const carpentry::WorkBay& b) {
+      if (b.bents.empty ())
+        return;
+      const auto a = b.back () - b.overhang, z = b.front + b.apron;
+      site.at = site.world (displacement ({}, b.tie + 1.54f * m, (a + z) / 2));
+      add (site, b.span / 2 + b.overhang, (z - a) / 2, 1.26f * m);
+    };
+    if (const auto& yard = sites.boatyard; yard && yard->workshop)
+      bay (yard->waterline (), *yard->workshop);
+    if (!sites.market)
+      return roofs;
+    for (const auto& hall : sites.market->halls) {
+      bay (hall.frame, hall.bay);
+      if (!hall.arcade)
+        continue;
+      // Use successive pairs of bays. Sharing the end planes lets the
+      // rain follow changes in height and bearing down a long street.
+      const auto& row = hall.arcade->bents;
+      for (std::size_t k = 0; k + 1 < row.size (); k += 2) {
+        const auto& a = row[k];
+        const auto& b = row[std::min (k + 2, row.size () - 1)];
+        const auto d = b.frame.at - a.frame.at;
+        const auto along = length (plan (d));
+        if (along < .1f * m)
+          continue;
+        const auto cap =
+          (a.spring + b.spring) / 2 + market::Arcade::crown + .26f * m;
+        const auto centre = a.frame.at + d / 2;
+        const auto ridge = at_height (plan (centre), y_of (centre) + cap);
+        const auto half = (a.half_span + b.half_span) / 2;
+        const auto width = half + market::Arcade::eaves;
+        const auto scale = scalar_value (width / half);
+        add ({ ridge, spatial::level_dir (d) },
+             width,
+             along / 2 + .196f * m,
+             market::Arcade::crown * scale * scale);
+      }
+    }
+    return roofs;
+  }
+}

@@ -10,6 +10,7 @@
 #include <moppe/game/keeper.hh>
 #include <moppe/game/market.hh>
 #include <moppe/game/riga_fx.hh>
+#include <moppe/game/weather_roofs.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/profile.hh>
 #include <moppe/shared/indoor_view.hh>
@@ -306,6 +307,9 @@ namespace moppe {
       }
       m_studio.before_frame (r);
       render::FrameParams params = frame_params_for (frame);
+      if (params.rain > scale_factor_t {})
+        params.rain_roofs =
+          weather_roofs (m_places.layout, frame.camera.position);
       if (!on_moon && m_places.sauna && logic ().m_sauna.revealed ()) {
         const auto& bath = logic ().m_sauna;
         const auto dark = bath.inside.numerical_value_in (one) *

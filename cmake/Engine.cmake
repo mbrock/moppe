@@ -298,6 +298,7 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/keeper.cc
   moppe/game/hospitality.cc
   moppe/game/trail_bridges.cc
+  moppe/game/weather_roofs.cc
 )
 
 set(MOPPE_APPLICATION_SOURCES

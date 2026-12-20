@@ -4,6 +4,7 @@
 #include <moppe/game/market_company.hh>
 #include <moppe/game/market_driver.hh>
 #include <moppe/game/market_routes.hh>
+#include <moppe/game/weather_roofs.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -768,6 +769,23 @@ MOPPE_TEST (market_arcade_grows_on_shared_steps_only) {
                         levels (plan (b.foot (i))).surface) < .002f * m);
   }
   MOPPE_CHECK (across);
+  places.period = land.period;
+  places.market = std::make_shared<MarketDay> (day);
+  for (const auto& b : a->bents) {
+    // At a joint across the seam the overhang still covers the
+    // observer. The other side of the street sees open sky.
+    const auto eye =
+      at_height (terrain::wrap (plan (b.frame.at), land.period), 52.56f * m);
+    const auto roofs = weather_roofs (places, eye);
+    const auto& r = roofs.front ();
+    MOPPE_CHECK (r.half_width > 1.8f * m && r.half_length > 1.2f * m);
+    MOPPE_CHECK (y_of (r.ridge) > 1.3f * m && r.fall > .85f * m);
+    MOPPE_CHECK (abs (dot (r.ridge, r.across)) < r.half_width);
+    MOPPE_CHECK (roofs.back ().half_width == meters_t {});
+  }
+  MOPPE_CHECK (weather_roofs (places, position (Vec3 (201, 52, 200)))
+                 .front ()
+                 .half_width == meters_t {});
   // A fork can keep the earlier bays. It cannot carry an arcade
   // on down a single, private branch.
   day.errands[1].walk.points.back () = seam (532.f * m, 1012 * m);

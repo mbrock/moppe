@@ -10,6 +10,7 @@
 #include <moppe/render/forest_kinds.hh>
 #include <moppe/render/ground_contact.hh>
 #include <moppe/render/local_light.hh>
+#include <moppe/render/rain_roof.hh>
 #include <moppe/render/texture_pixels.hh>
 #include <moppe/render/types.hh>
 #include <moppe/render/viewport.hh>
@@ -138,6 +139,7 @@ namespace moppe {
       // them draw neither.
       proportion_t mist = 0.0f * proportion[one];
       scale_factor_t rain = 0.0f * scale_factor[one];
+      RainRoofs rain_roofs {};
       // How much of the sun the camera can actually see; the game
       // raymarches the terrain and folds in cloud cover. Drives the
       // present pass's lens flare.
