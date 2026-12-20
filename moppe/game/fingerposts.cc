@@ -405,6 +405,8 @@ namespace moppe::game {
     };
     std::ranges::for_each (edges, mark_forks);
     std::ranges::for_each (loops, mark_forks);
+    for (std::size_t e = 0; e < edges.size (); ++e)
+      edges[e].leg.edge = e;
 
     std::vector<std::size_t> place_node (targets.size (),
                                          static_cast<std::size_t> (-1));
@@ -431,7 +433,9 @@ namespace moppe::game {
       for (const Fingerpost& post : posts)
         clear =
           clear && distance (here.point, post.junction) >= k_clear_of_post;
-      if (!clear)
+      // A nearby post or settlement can keep timber out of a fork.
+      // Still read the same shortest-way names for the navigator.
+      if (!clear && (!keep || arms[n] < 3))
         continue;
 
       // The shortest ways out from here, and which arm each leaves by.
@@ -456,6 +460,10 @@ namespace moppe::game {
         if (arm.boards.empty ())
           continue;
         std::ranges::sort (arm.boards, {}, &Fingerpost::Board::distance);
+        (edge.a == n ? edges[e].from_a : edges[e].from_b) =
+          targets[arm.boards.front ().place].name_index;
+        if (!clear)
+          continue;
         if (arm.boards.size () > 2)
           arm.boards.resize (2);
         for (auto& board : arm.boards) {
@@ -511,6 +519,7 @@ namespace moppe::game {
       for (const auto& loop : loops) {
         touching[loop.a].push_back (edges.size ());
         edges.push_back (loop);
+        edges.back ().leg.edge = edges.size () - 1;
       }
       *keep = std::move (graph);
     }

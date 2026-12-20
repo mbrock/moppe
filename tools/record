@@ -59,6 +59,7 @@
 #   scan      sweep the trailhead, aim and click to walk
 #   cruise    click from the grass onto the highway and follow the bends
 #   post      read a fingerpost and follow the paved road to Aspkrog
+#   guidance  ride from the trailhead by the names on the boards
 #   sweep     leave cruise, drag a target across the heath, take the bars
 #   cork      Signe's letters I. Let the first fish go
 #   pan       Signe's letters II. A dent in the ceiling
@@ -389,6 +390,10 @@ case $scene in
     stage MOPPE_POINT=cruise MOPPE_OPENING=none MOPPE_CUSTOMIZER=off \
           MOPPE_DEMO_ROAD=1015 MOPPE_CLOCK=16
     : "${seconds:=22}" ;;
+  guidance)
+    stage MOPPE_POINT=cruise MOPPE_OPENING=none MOPPE_CUSTOMIZER=off \
+          MOPPE_DEMO_GUIDANCE=1 MOPPE_CLOCK=15.3
+    : "${seconds:=15}" ;;
   post|postcard)
     if [[ $scene == postcard ]]; then
       stage MOPPE_STORY=postcard MOPPE_CLOCK=12.4

@@ -185,6 +185,7 @@ MOPPE_TEST (the_navigator_follows_a_finite_route_across_a_seam) {
   RoadNetwork roads;
   roads.roads = { lane ({ place (900, 400), place (1260, 400) }),
                   lane ({ place (60, 400), place (60, 760) }) };
+  roads.places = { { .at = place (900, 400) }, { .at = place (60, 760) } };
   PostGraph graph;
   (void)plan_fingerposts (roads, world, nullptr, &graph);
   const auto ride_to = [&] (auto a, auto b) {
@@ -199,6 +200,11 @@ MOPPE_TEST (the_navigator_follows_a_finite_route_across_a_seam) {
   MOPPE_CHECK_NEAR (meters_value (info->remaining), 380.f, .02f);
   MOPPE_CHECK_NEAR (meters_value (info->next->distance), 140.f, .02f);
   MOPPE_CHECK (info->next->turn == RideReadout::Turn::right);
+  MOPPE_CHECK (info->fork && info->fork->exit && info->fork->exit->place == 1);
+  const auto fork = *info->fork;
+  MOPPE_CHECK (!info->offer (fork.at, fork.distance, 139.f * u::m));
+  MOPPE_CHECK (
+    info->offer (fork.at, fork.distance, fork.distance).has_value ());
   for (int x = 920; x < 1060; x += 10) {
     MOPPE_CHECK (ride->follow (roads, world, place (x % 1000, 400), pace, false)
                    .has_value ());
@@ -212,11 +218,13 @@ MOPPE_TEST (the_navigator_follows_a_finite_route_across_a_seam) {
     MOPPE_CHECK (
       ride->follow (roads, world, place (60, z), pace, false).has_value ());
   MOPPE_CHECK (!ride->readout ()->next);
+  MOPPE_CHECK (!ride->readout ()->offer (fork.at, fork.distance, 140.f * u::m));
   ride->forward = false;
   info = ride->readout ();
   MOPPE_CHECK (info && info->next &&
                info->next->turn == RideReadout::Turn::left);
   MOPPE_CHECK_NEAR (meters_value (info->next->distance), 20.f, .02f);
+  MOPPE_CHECK (info->fork && info->fork->exit && info->fork->exit->place == 0);
   MOPPE_CHECK_NEAR (meters_value (info->remaining), 160.f, .02f);
 
   // The graph can also build the return ride out of reversed survey legs.
@@ -253,7 +261,9 @@ MOPPE_TEST (only_a_choice_of_drivable_exits_counts_as_a_turn) {
   const auto turn = towards (place (360, 480));
   MOPPE_CHECK (turn.next && turn.next->turn == RideReadout::Turn::right);
   MOPPE_CHECK_NEAR (meters_value (turn.next->distance), 550.f, .02f);
-  MOPPE_CHECK (!towards (place (700, 400)).next);
+  const auto through = towards (place (700, 400));
+  MOPPE_CHECK (!through.next && through.fork &&
+               through.fork->turn == RideReadout::Turn::straight);
 }
 
 MOPPE_TEST (the_only_junction_on_a_closed_road_offers_both_directions) {

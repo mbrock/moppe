@@ -385,23 +385,33 @@ namespace moppe::game {
                       ? std::clamp (start + offset, start, sections[first].end)
                     : forward ? meters_t {}
                               : total;
-    RideReadout out { .remaining = forward ? total - at : at };
+    RideReadout out { .remaining = forward ? total - at : at,
+                      .station = at,
+                      .forward = forward };
     const auto& turns = route->junctions;
     using Junction = PostedRoute::Junction;
+    using Turn = PostedRoute::Turn;
+    const auto visit = [&] (Junction fork) {
+      if (!forward) {
+        std::swap (fork.exit, fork.back);
+        if (fork.turn != Turn::straight)
+          fork.turn = fork.turn == Turn::right ? Turn::left : Turn::right;
+      }
+      if (!out.fork)
+        out.fork = fork;
+      if (fork.turn == Turn::straight)
+        return false;
+      out.next = fork;
+      out.next->distance = abs (fork.distance - at);
+      return true;
+    };
     if (forward) {
       auto next = std::ranges::upper_bound (turns, at, {}, &Junction::distance);
-      if (next != turns.end ()) {
-        out.next = *next;
-        out.next->distance -= at;
-      }
+      while (next != turns.end () && !visit (*next))
+        ++next;
     } else {
       auto next = std::ranges::lower_bound (turns, at, {}, &Junction::distance);
-      if (next != turns.begin ()) {
-        using Turn = PostedRoute::Turn;
-        out.next = *--next;
-        out.next->distance = at - next->distance;
-        out.next->turn = next->turn == Turn::right ? Turn::left : Turn::right;
-      }
+      while (next != turns.begin () && !visit (*--next)) {}
     }
     return out;
   }

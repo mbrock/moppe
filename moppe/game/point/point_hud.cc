@@ -659,6 +659,19 @@ namespace moppe::game {
                    .95f * strength,
                    false,
                    p.age);
+      if (p.road && p.road->joined) {
+        const auto read = p.road->readout ();
+        if (read && read->fork) {
+          constexpr auto approach = 48.f * u::m;
+          const auto& fork = *read->fork;
+          if (const auto cue = read->offer (fork.at, fork.distance, approach)) {
+            const auto at =
+              terrain::nearest_image (cue->at, lane.centre, ground.period ());
+            ring (
+              ground.on_ground (at), 1.6f * u::m, true, false, .85f * strength);
+          }
+        }
+      }
       if (lane.end > 1.9f * u::m) {
         // The steering target can hide under the roll bar at a low
         // angle. Slide the chevrons up the lane as the camera comes in.

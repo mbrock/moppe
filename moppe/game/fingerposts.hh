@@ -34,6 +34,8 @@ namespace moppe::game {
       bool reverse;
       // In stored road order. A reversed leg enters at b instead of a.
       bool fork_at_a = false, fork_at_b = false;
+      // Preserved when a board or map pin shortens or reverses this cut.
+      std::size_t edge = std::size_t (-1);
     };
 
     struct Board {
@@ -83,6 +85,8 @@ namespace moppe::game {
       Fingerpost::Leg leg {};
       plan_direction_t a_way = plan_unit_direction (Vec2 (1.f, 0.f));
       plan_direction_t b_way = plan_unit_direction (Vec2 (1.f, 0.f));
+      // First board leaving each end, in the signs' place index space.
+      std::optional<std::size_t> from_a {}, from_b {};
     };
     std::vector<Edge> edges;
     std::vector<std::vector<std::size_t>> touching;

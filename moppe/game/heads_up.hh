@@ -55,7 +55,7 @@ namespace moppe::game {
     const PlacesPlan& places;
     // The bus round the loop and its stops (bus.hh).
     const BusLine& bus;
-    // Each road place's name (place_names.hh).
+    // Fingerpost index order: road names followed by RouteGraph names.
     const std::vector<std::string>& place_names;
     position_t home_base;
     const SkyReading& sky;

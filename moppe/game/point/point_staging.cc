@@ -4,6 +4,7 @@
 #include <moppe/game/sauna_site.hh>
 #include <moppe/gfx/signal.hh>
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
@@ -173,7 +174,63 @@ namespace moppe::game {
     }();
     auto heading = unit_direction (Vec3 (0, 0, -1));
     position_t at;
-    if (board) {
+    Directions::Way trip;
+    std::size_t section = 0;
+    if (const auto* take = environment ("MOPPE_DEMO_GUIDANCE")) {
+      const auto& roads = generated_world ().roads ();
+      const auto& graph = m_signs.graph ();
+      const auto trailhead =
+        std::ranges::find (roads.places,
+                           terrain::RoadPlace::Kind::Trailhead,
+                           &terrain::RoadPlace::kind);
+      if (trailhead == roads.places.end ())
+        throw std::runtime_error ("No trailhead for guidance");
+      const auto turns = [] (const auto& j) {
+        return j.turn != PostedRoute::Turn::straight;
+      };
+      const auto& places = generated_world ().route_graph ().places;
+      for (std::size_t i = 0; i < places.size (); ++i) {
+        if (places[i].kind != terrain::PlaceKind::Village)
+          continue;
+        const auto route = plan_drive (graph,
+                                       roads,
+                                       world_ground ().period (),
+                                       trailhead->at,
+                                       places[i].at,
+                                       m_route_place_names[i])
+                             .route;
+        if (route && !route->finishes_on_foot () &&
+            std::ranges::count_if (route->junctions, turns) >= 3 &&
+            (!trip || trip->distance > route->distance))
+          trip = route;
+      }
+      if (!trip)
+        throw std::runtime_error ("No three-fork journey from the trailhead");
+      // Zero starts at the trailhead. Other takes start on the very
+      // same itinerary, just before the requested turn.
+      unsigned turn = 0;
+      const auto end = take + std::string_view (take).size ();
+      const auto [pos, error] = std::from_chars (take, end, turn);
+      if (pos != end || error != std::errc {} || turn > 3)
+        throw std::runtime_error ("Expected MOPPE_DEMO_GUIDANCE=0..3");
+      for (const auto& j : trip->junctions) {
+        if (!turn)
+          break;
+        if (!turns (j) || --turn)
+          continue;
+        section = std::ranges::lower_bound (trip->sections,
+                                            j.distance - 75.f * u::m,
+                                            {},
+                                            &PostedRoute::Section::end) -
+                  trip->sections.begin ();
+        break;
+      }
+      const auto start = trip->line.points[section];
+      at = destination_ground (start).on_ground (start);
+      heading = unit_direction (lift (
+        plan_value (direction_of (trip->line.points[section + 1] - start))));
+      ++p.cue;
+    } else if (board) {
       const auto feet =
         board->at + plan_displacement (-1.8f * u::m, 10.5f * u::m);
       const auto ground = destination_ground (feet);
@@ -246,6 +303,15 @@ namespace moppe::game {
     s.orbit = heading;
     s.orbit_zoom = p.zoom = 1.36f * scale_factor[one];
     s.settle_camera (surface ());
+    if (trip) {
+      if (!ride_to (trip, true))
+        throw std::runtime_error ("Unable to start guidance ride");
+      if (section) {
+        p.road->first = section;
+        p.road->offset = {};
+        p.target = PointTarget { at, {} };
+      }
+    }
   }
 
   // Track the real car from the road up to the normal pointer camera.

@@ -154,7 +154,7 @@ namespace moppe {
                .mushrooms = m_mushrooms,
                .places = m_places.layout,
                .bus = m_places.bus,
-               .place_names = m_place_names,
+               .place_names = m_sign_names,
                .home_base = m_home_base_position,
                .sky = m_sky.sky (),
                .sauna = m_places.sauna ? &*m_places.sauna : nullptr,

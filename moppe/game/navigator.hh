@@ -52,6 +52,7 @@ namespace moppe::game {
       const RoadRide* ride = nullptr;
       const RoadLead* lead = nullptr;
       RideState ride_state = RideState::normal;
+      const HudWorld* survey = nullptr;
     };
 
     struct Pick {

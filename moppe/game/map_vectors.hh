@@ -161,6 +161,13 @@ namespace moppe::game {
     render::CurveList m_highway_casings, m_highway_fills;
   };
 
+  void draw_place_symbol (render::DrawList&,
+                          terrain::PlaceKind,
+                          points_t x,
+                          points_t y,
+                          opacity_t,
+                          const plan_direction_t* facing = nullptr);
+
   // Draws scale-true built footprints (farmhouses, barns, mills, runway with
   // centerline, helipad/launch pads, piers), surveyor sanctuary triangles,
   // and convivial RouteGraph place symbols cleanly at native HUD point

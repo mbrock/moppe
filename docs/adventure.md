@@ -361,6 +361,35 @@ The surveyed route stores cumulative lengths and turns at drivable
 junctions. The driver looks up the next one from the current segment
 and offset. An ordinary bend gets the stripe on the road alone.
 
+### Route prompts
+
+`PostedRoute::junctions` lists drivable forks in travel order. Each
+`Junction` gives the unwrapped point `at`, metres `distance` from the
+start, `turn` (including straight), and the directed `exit` and `back`.
+For a graph exit, look up `PostGraph::edges[exit.edge]`. The junction
+is `edge.b` when `exit.reverse`, otherwise `edge.a`. Use `touching` at
+that node for alternatives. `from_a` and `from_b` give the nearest
+board leaving each end. `exit.place` uses that same index into
+`m_sign_names` (road places first, then RouteGraph places). A club trail
+can have a turn without a graph exit.
+
+Read the rider's active `RoadRide::readout()` each tick. `fork` is the
+next decision in the current direction, still in route metres. `next`
+skips straight exits and reports metres from the rider instead. Pass
+`fork.at` and `fork.distance` or another route point and station to
+`readout.offer(at, along, reach, tail)`. It returns a `RoutePrompt`
+with the point and signed metres ahead from `reach` up to the crossing.
+The optional tail extends that window past the point. Draw only while
+the offer exists. Never cache it across frames: steering clears the ride
+and replanning replaces it. The card uses 500 m, the ground ring 48 m.
+
+On the published 80 km play world (seed 123, 4096 samples), **112 of
+130 drivable forks** have a board name or a derivable name for every
+drivable exit. Counting both directions of a loop, 375 of 393 exits
+lead along a shortest path to a sign destination at least 80 m away.
+This includes forks too close to other posts or landmarks for timber.
+The remaining exits get a direction and pin without a guessed name.
+
 ## Project at the end of the frame
 
 `close_up` rotates the lens and changes focal length around the same eye.

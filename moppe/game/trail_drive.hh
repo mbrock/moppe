@@ -87,9 +87,31 @@ namespace moppe::game {
     control_signal_t m_lock {};
   };
 
+  // A frame-local offer. Its caller owns the content, never a timer or
+  // a second cursor. Recompute from the current rider's readout each tick.
+  struct RoutePrompt {
+    plan_position_t at;
+    meters_t ahead;
+  };
+
   struct RideReadout {
     using Turn = PostedRoute::Turn;
     meters_t remaining {};
+    meters_t station {};
+    bool forward = true;
+    // Window in route metres, open at the trailing end. A positive
+    // tail keeps an offer visible for a short distance past its anchor.
+    std::optional<RoutePrompt> offer (plan_position_t at,
+                                      meters_t along,
+                                      meters_t reach,
+                                      meters_t tail = {}) const {
+      const auto ahead = forward ? along - station : station - along;
+      if (ahead <= -tail || ahead > reach)
+        return {};
+      return RoutePrompt { at, ahead };
+    }
+    // Next decision (including straight through), in route coordinates.
+    std::optional<PostedRoute::Junction> fork {};
     // Distance from the rider. The point is on the unwrapped route.
     std::optional<PostedRoute::Junction> next {};
   };

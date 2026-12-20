@@ -128,7 +128,9 @@ namespace moppe::game {
     void note_turn (PostedRoute& route,
                     std::size_t begin,
                     std::size_t in,
-                    std::size_t out) {
+                    std::size_t out,
+                    std::optional<PostedRoute::Exit> exit_way = {},
+                    std::optional<PostedRoute::Exit> back = {}) {
       const auto& p = route.line.points;
       if (in == begin || out + 1 == p.size ())
         return;
@@ -143,21 +145,37 @@ namespace moppe::game {
       const auto from = plan_value (direction_of (approach));
       const auto to = plan_value (direction_of (exit));
       const auto right = dot (Vec2 (-from.z (), from.x ()), to);
-      // Suppress through movements and ambiguous near-exact reversals.
-      if (dot (from, to) > .91f || std::abs (right) < .05f)
+      const bool straight = dot (from, to) > .91f;
+      if (straight ? !exit_way : std::abs (right) < .05f)
         return;
       using Turn = PostedRoute::Turn;
-      route.junctions.push_back ({ right > 0.f ? Turn::right : Turn::left,
+      route.junctions.push_back ({ straight      ? Turn::straight
+                                   : right > 0.f ? Turn::right
+                                                 : Turn::left,
                                    route.sections[in - 1].end,
-                                   p[in] });
+                                   p[in],
+                                   exit_way,
+                                   back });
     }
 
     void trace (PostedRoute& route,
                 std::span<const Fingerpost::Leg> legs,
                 const terrain::RoadNetwork& roads,
                 const std::vector<bool>& paved,
-                plan_extent_t period) {
+                plan_extent_t period,
+                const PostGraph* graph) {
       auto& points = route.line.points;
+      const auto exit =
+        [graph] (std::size_t edge,
+                 bool reverse) -> std::optional<PostedRoute::Exit> {
+        if (!graph || edge >= graph->edges.size ())
+          return {};
+        const auto& link = graph->edges[edge];
+        return PostedRoute::Exit { edge,
+                                   reverse,
+                                   reverse ? link.from_b : link.from_a };
+      };
+      std::optional<PostedRoute::Exit> back;
       std::size_t begin = 0;
       meters_t along {};
       std::optional<std::pair<std::size_t, std::uint32_t>> previous;
@@ -205,7 +223,8 @@ namespace moppe::game {
         }
         append (leg.to);
         if (leg.reverse ? leg.fork_at_b : leg.fork_at_a)
-          note_turn (route, begin, in, out);
+          note_turn (route, begin, in, out, exit (leg.edge, leg.reverse), back);
+        back = exit (leg.edge, !leg.reverse);
         begin = out;
       }
     }
@@ -493,7 +512,7 @@ namespace moppe::game {
     route->name = std::move (name);
     route->walk = to.miss;
     route->detour = detour;
-    trace (*route, legs, roads, terrain::paved_roads (roads), period);
+    trace (*route, legs, roads, terrain::paved_roads (roads), period, &graph);
     if (route->broken)
       return { DrivePlan::disconnected, {} };
     const auto& points = route->line.points;
@@ -532,7 +551,7 @@ namespace moppe::game {
       route->distance = board.distance;
       route->place = board.place_at;
       route->bearing = arm.direction;
-      trace (*route, board.legs, roads, paved, period);
+      trace (*route, board.legs, roads, paved, period, graph);
       if (route->line.points.size () < 2)
         return;
       if (riding && graph && !route->rideable ()) {

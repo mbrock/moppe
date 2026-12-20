@@ -34,11 +34,17 @@ namespace moppe::game {
       bool paved;
       meters_t end {}; // distance along the traced line to its far end
     };
-    enum class Turn { left, right };
+    enum class Turn { left, right, straight };
+    struct Exit {
+      std::size_t edge;
+      bool reverse;
+      std::optional<std::size_t> place;
+    };
     struct Junction {
       Turn turn;
       meters_t distance {};
       plan_position_t at {};
+      std::optional<Exit> exit {}, back {};
     };
     std::string name;
     meters_t distance {};

@@ -1865,93 +1865,106 @@ namespace moppe::game {
         points_t cx {}, cy {};
         if (!place_pt (p.at, cx, cy))
           continue;
-        switch (p.kind) {
-        case terrain::PlaceKind::Harbor:
-          dl.color (sanctuary_halo_ink, opacity_value (0.85f * a));
-          draw_disc (dl, cx, cy, 4.2f * u::pt, 14);
-          dl.color (harbor_ink, opacity_value (0.96f * a));
-          draw_ring (dl, cx, cy, 3.2f * u::pt, 1.15f * u::pt);
-          draw_disc (dl, cx, cy, 1.1f * u::pt, 10);
-          break;
-        case terrain::PlaceKind::Village:
-        case terrain::PlaceKind::Crossroads: {
-          const points_t rad =
-            (p.kind == terrain::PlaceKind::Village ? 3.4f : 2.7f) * u::pt;
-          dl.color (sanctuary_halo_ink, opacity_value (0.85f * a));
-          draw_disc (dl, cx, cy, rad + 1.0f * u::pt, 14);
-          dl.color (village_ink, opacity_value (0.94f * a));
-          draw_ring (dl, cx, cy, rad, 1.1f * u::pt);
-          break;
-        }
-        case terrain::PlaceKind::Trailhead:
-          dl.color (sanctuary_halo_ink, opacity_value (0.85f * a));
-          draw_disc (dl, cx, cy, 3.2f * u::pt, 12);
-          dl.color (trailhead_ink, opacity_value (0.95f * a));
-          draw_disc (dl, cx, cy, 2.2f * u::pt, 12);
-          break;
-        case terrain::PlaceKind::Campsite: {
-          const points_t s = 3.2f * u::pt;
-          dl.color (sanctuary_halo_ink, opacity_value (0.85f * a));
-          draw_disc (dl, cx, cy, s + 0.8f * u::pt, 12);
-          dl.color (campsite_ink, opacity_value (0.96f * a));
-          dl.line (points_value (cx - s),
-                   points_value (cy + 0.7f * s),
-                   points_value (cx),
-                   points_value (cy - 0.8f * s),
-                   1.35f);
-          dl.line (points_value (cx),
-                   points_value (cy - 0.8f * s),
-                   points_value (cx + s),
-                   points_value (cy + 0.7f * s),
-                   1.35f);
-          break;
-        }
-        case terrain::PlaceKind::Waterfall:
-          dl.color (sanctuary_halo_ink, opacity_value (0.80f * a));
-          draw_disc (dl, cx, cy, 3.0f * u::pt, 12);
-          dl.color (waterfall_ink, opacity_value (0.96f * a));
-          draw_disc (dl, cx, cy, 2.0f * u::pt, 12);
-          break;
-        case terrain::PlaceKind::Garden:
-        case terrain::PlaceKind::Fountain:
-          dl.color (p.kind == terrain::PlaceKind::Garden ? garden_ink
-                                                         : waterfall_ink,
-                    opacity_value (0.90f * a));
-          draw_ring (dl, cx, cy, 2.2f * u::pt, 0.9f * u::pt);
-          break;
-        case terrain::PlaceKind::ViewBench: {
-          dl.color (bench_ink, opacity_value (0.90f * a));
-          draw_disc (dl, cx, cy, 1.55f * u::pt, 10);
-          if (p.has_facing) {
-            const plan_direction_t sd = screen_dir (p.facing);
-            const points_t tick = 3.6f * u::pt;
-            dl.line (points_value (cx),
-                     points_value (cy),
-                     points_value (cx + plan_value (sd).x () * tick),
-                     points_value (cy + plan_value (sd).z () * tick),
-                     1.0f);
-          }
-          break;
-        }
-        case terrain::PlaceKind::Pass: {
-          const points_t s = 2.8f * u::pt;
-          dl.color (road_casing_ink, opacity_value (0.85f * a));
-          dl.line (points_value (cx - s),
-                   points_value (cy - s),
-                   points_value (cx + s),
-                   points_value (cy + s),
-                   1.05f);
-          dl.line (points_value (cx - s),
-                   points_value (cy + s),
-                   points_value (cx + s),
-                   points_value (cy - s),
-                   1.05f);
-          break;
-        }
-        default:
-          break;
-        }
+        if (p.kind == terrain::PlaceKind::ViewBench && p.has_facing) {
+          const auto facing = screen_dir (p.facing);
+          draw_place_symbol (dl, p.kind, cx, cy, a, &facing);
+        } else
+          draw_place_symbol (dl, p.kind, cx, cy, a);
       }
+    }
+  }
+
+  void draw_place_symbol (render::DrawList& dl,
+                          terrain::PlaceKind kind,
+                          points_t cx,
+                          points_t cy,
+                          opacity_t a,
+                          const plan_direction_t* facing) {
+    using namespace map_vec;
+    switch (kind) {
+    case terrain::PlaceKind::Harbor:
+      dl.color (sanctuary_halo_ink, opacity_value (0.85f * a));
+      draw_disc (dl, cx, cy, 4.2f * u::pt, 14);
+      dl.color (harbor_ink, opacity_value (0.96f * a));
+      draw_ring (dl, cx, cy, 3.2f * u::pt, 1.15f * u::pt);
+      draw_disc (dl, cx, cy, 1.1f * u::pt, 10);
+      break;
+    case terrain::PlaceKind::Village:
+    case terrain::PlaceKind::Crossroads: {
+      const points_t rad =
+        (kind == terrain::PlaceKind::Village ? 3.4f : 2.7f) * u::pt;
+      dl.color (sanctuary_halo_ink, opacity_value (0.85f * a));
+      draw_disc (dl, cx, cy, rad + 1.0f * u::pt, 14);
+      dl.color (village_ink, opacity_value (0.94f * a));
+      draw_ring (dl, cx, cy, rad, 1.1f * u::pt);
+      break;
+    }
+    case terrain::PlaceKind::Trailhead:
+      dl.color (sanctuary_halo_ink, opacity_value (0.85f * a));
+      draw_disc (dl, cx, cy, 3.2f * u::pt, 12);
+      dl.color (trailhead_ink, opacity_value (0.95f * a));
+      draw_disc (dl, cx, cy, 2.2f * u::pt, 12);
+      break;
+    case terrain::PlaceKind::Campsite: {
+      const points_t s = 3.2f * u::pt;
+      dl.color (sanctuary_halo_ink, opacity_value (0.85f * a));
+      draw_disc (dl, cx, cy, s + 0.8f * u::pt, 12);
+      dl.color (campsite_ink, opacity_value (0.96f * a));
+      dl.line (points_value (cx - s),
+               points_value (cy + 0.7f * s),
+               points_value (cx),
+               points_value (cy - 0.8f * s),
+               1.35f);
+      dl.line (points_value (cx),
+               points_value (cy - 0.8f * s),
+               points_value (cx + s),
+               points_value (cy + 0.7f * s),
+               1.35f);
+      break;
+    }
+    case terrain::PlaceKind::Waterfall:
+      dl.color (sanctuary_halo_ink, opacity_value (0.80f * a));
+      draw_disc (dl, cx, cy, 3.0f * u::pt, 12);
+      dl.color (waterfall_ink, opacity_value (0.96f * a));
+      draw_disc (dl, cx, cy, 2.0f * u::pt, 12);
+      break;
+    case terrain::PlaceKind::Garden:
+    case terrain::PlaceKind::Fountain:
+      dl.color (kind == terrain::PlaceKind::Garden ? garden_ink : waterfall_ink,
+                opacity_value (0.90f * a));
+      draw_ring (dl, cx, cy, 2.2f * u::pt, 0.9f * u::pt);
+      break;
+    case terrain::PlaceKind::ViewBench: {
+      dl.color (bench_ink, opacity_value (0.90f * a));
+      draw_disc (dl, cx, cy, 1.55f * u::pt, 10);
+      if (facing) {
+        const plan_direction_t sd = *facing;
+        const points_t tick = 3.6f * u::pt;
+        dl.line (points_value (cx),
+                 points_value (cy),
+                 points_value (cx + plan_value (sd).x () * tick),
+                 points_value (cy + plan_value (sd).z () * tick),
+                 1.0f);
+      }
+      break;
+    }
+    case terrain::PlaceKind::Pass: {
+      const points_t s = 2.8f * u::pt;
+      dl.color (road_casing_ink, opacity_value (0.85f * a));
+      dl.line (points_value (cx - s),
+               points_value (cy - s),
+               points_value (cx + s),
+               points_value (cy + s),
+               1.05f);
+      dl.line (points_value (cx - s),
+               points_value (cy + s),
+               points_value (cx + s),
+               points_value (cy - s),
+               1.05f);
+      break;
+    }
+    default:
+      break;
     }
   }
 }

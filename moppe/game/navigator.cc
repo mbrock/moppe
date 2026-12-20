@@ -1,5 +1,6 @@
 #include <moppe/game/navigator.hh>
 
+#include <moppe/environment.hh>
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/heads_up.hh>
 #include <moppe/game/map_vectors_ink.hh>
@@ -359,28 +360,70 @@ namespace moppe::game {
     // The warm stripe itself handles ordinary bends and free cruising.
     struct TurnBadge {
       ChartBox box;
-      bool left;
+      PostedRoute::Turn turn;
       meters_t distance;
+      std::string_view name;
+      terrain::PlaceKind kind;
+      bool icons;
     };
     std::optional<TurnBadge> turn_badge (ChartBox glass,
                                          const Navigator::Frame& f) {
       if (!f.ride || !f.ride->joined ||
-          f.ride_state != Navigator::RideState::normal ||
-          glass.width () < 136.f * u::pt || glass.height () < 83.f * u::pt)
+          f.ride_state != Navigator::RideState::normal)
         return {};
       const auto read = f.ride->readout ();
-      if (!read || !read->next || read->next->distance > 215.f * u::m)
+      if (!read || !read->fork)
         return {};
+      const auto& fork = *read->fork;
+      constexpr auto announce = 500.f * u::m;
+      const auto cue = read->offer (fork.at, fork.distance, announce);
+      if (!cue)
+        return {};
+      using Kind = terrain::PlaceKind;
+      auto kind = Kind::Waypoint;
+      std::string_view name;
+      if (f.survey && fork.exit && fork.exit->place) {
+        const auto i = *fork.exit->place;
+        const auto& world = f.survey->world;
+        const auto& places = world.roads ().places;
+        name = f.survey->place_names[i];
+        if (i >= places.size ())
+          kind = world.route_graph ().places[i - places.size ()].kind;
+        else {
+          using Road = terrain::RoadPlace::Kind;
+          switch (places[i].kind) {
+          case Road::Trailhead:
+            kind = Kind::Trailhead;
+            break;
+          case Road::Sanctuary:
+            kind = Kind::Sanctuary;
+            break;
+          case Road::Landing:
+            kind = Kind::Harbor;
+            break;
+          case Road::LakeOutlet:
+            kind = Kind::LakeOutlet;
+            break;
+          }
+        }
+      }
       const auto pt =
         std::clamp (
           scalar_value (glass.width () / (223.f * u::pt)), .83f, 1.16f) *
         u::pt;
-      return TurnBadge { { glass.x () - 39.f * pt,
-                           glass.top + 5.f * pt,
-                           glass.x () + 39.f * pt,
-                           glass.top + 31.f * pt },
-                         read->next->turn == RideReadout::Turn::left,
-                         read->next->distance };
+      const bool icons =
+        glass.width () < 150.f * pt || environment ("MOPPE_GUIDANCE_ICONS");
+      const auto width =
+        icons ? 78.f * pt : std::min (glass.width (), 218.f * pt);
+      const auto top = f.touch ? glass.bottom + 10.f * u::pt
+                               : glass.top - 10.f * u::pt - 44.f * pt;
+      const auto x = glass.x () - width / 2.f;
+      return TurnBadge { { x, top, x + width, top + 44.f * pt },
+                         fork.turn,
+                         cue->ahead,
+                         name,
+                         kind,
+                         icons };
     }
 
     void draw_turn (render::CurveList& curves, const TurnBadge& turn) {
@@ -390,7 +433,7 @@ namespace moppe::game {
       const auto y = points_value (box.y ());
       curves.add_line (x + 13.f * unit,
                        y,
-                       x + 65.f * unit,
+                       points_value (box.right) - 13.f * unit,
                        y,
                        13.f * unit,
                        tar,
@@ -399,13 +442,20 @@ namespace moppe::game {
                        0,
                        0,
                        0,
-                       paper,
+                       brass,
                        .83f,
                        .8f * unit);
-      const auto sign = turn.left ? -1.f : 1.f;
-      const auto u = [&] (float d) { return x + (16.f + d * sign) * unit; };
+      const auto sign = turn.turn == PostedRoute::Turn::left ? -1.f : 1.f;
+      const auto u = [&] (float d) { return x + (14.f + d * sign) * unit; };
       const auto v = [&] (float d) { return y + d * unit; };
       const auto weight = 1.56f * unit;
+      if (turn.turn == PostedRoute::Turn::straight) {
+        curves.add_line (u (0), v (6), u (0), v (-6), weight, gold, 1.f);
+        for (int side : { -1, 1 })
+          curves.add_line (
+            u (0), v (-6), u (side * 4), v (-2), weight, gold, 1.f);
+        return;
+      }
       curves.add_quadratic (u (-4),
                             v (6),
                             u (-4),
@@ -438,7 +488,7 @@ namespace moppe::game {
       return { x, y };
     }
 
-    // A turn pill may adjoin the compass or another button. Try the
+    // A rim mark may adjoin the compass or another button. Try the
     // closest free spot beside any of them, without moving into the next.
     std::optional<MapPixel> clear_rim (ChartBox safe,
                                        MapPixel at,
@@ -476,8 +526,7 @@ namespace moppe::game {
                       MapPixel pin,
                       points_t pt,
                       int controls,
-                      bool caption,
-                      const std::optional<TurnBadge>& turn) {
+                      bool caption) {
       auto safe = glass.inset (9.f * pt);
       if (caption)
         safe.bottom -= 22.f * pt;
@@ -491,21 +540,13 @@ namespace moppe::game {
         return {};
       auto pixel = inside_rim (safe, player, pin);
       auto x = pixel.x, y = pixel.y;
-      // Dodge the compass and the turn pill. Only this direction cue
+      // Dodge the compass and controls. Only this direction cue
       // can move, never the pin itself.
       if (x < glass.left + 38.f * pt && y < glass.top + 38.f * pt)
         y = glass.top + 39.f * pt;
       if (controls && x > glass.right - 38.f * pt &&
           y < glass.top + (7.f + 31.f * controls) * pt)
         x = glass.right - 39.f * pt;
-      if (turn && turn->box.inset (-9.f * pt).contains (x, y)) {
-        const auto side = dx < points_t {} ? turn->box.left - 10.f * pt
-                                           : turn->box.right + 10.f * pt;
-        if (side > glass.left + 38.f * pt && side < glass.right - 38.f * pt)
-          x = side;
-        else
-          y = turn->box.bottom + 10.f * pt;
-      }
       if (hypot (x - player.x, y - player.y) < 15.f * pt)
         x = player.x + (dx < points_t {} ? -16.f : 16.f) * pt;
       if (!safe.contains (x, y))
@@ -733,14 +774,8 @@ namespace moppe::game {
         curves.add_line (x, b, x, b, 2.f * u, paper, 1.f, m_view.clip);
       } else {
         const auto rows = m_board ? 0 : m_center ? 3 : frame.expanded ? 2 : 1;
-        m_bearing = bearing (curves,
-                             m_glass,
-                             m_view.project (frame.here),
-                             pin,
-                             pt,
-                             rows,
-                             caption,
-                             turn);
+        m_bearing = bearing (
+          curves, m_glass, m_view.project (frame.here), pin, pt, rows, caption);
       }
     }
     if (turn)
@@ -926,10 +961,10 @@ namespace moppe::game {
                                               : sheet.waypoint ();
     const auto pin =
       pinned ? std::optional { m_view.project (*pinned) } : std::nullopt;
-    // Rider, bearing or pin, turn, north, and three controls. Up to
+    // Rider, bearing or pin, north, and three controls. Up to
     // five names or badges, including those without room for a label.
     constexpr int max_names = 5;
-    std::array<ChartBox, 7 + max_names + 1> occupied;
+    std::array<ChartBox, 6 + max_names + 1> occupied;
     std::size_t placed = 0;
     const auto occupy = [&] (ChartBox box) { occupied.at (placed++) = box; };
     occupy (ChartBox::around (player.x, player.y, 13.f * pt));
@@ -941,19 +976,67 @@ namespace moppe::game {
       !m_board && (!draft || !m_expanded) ? turn_badge (g, f) : std::nullopt;
     if (turn) {
       const auto& box = turn->box;
-      occupy (box.inset (-3.f * pt));
-      const auto u = box.height () / 26.f;
-      const auto text =
-        turn->distance < 7.f * moppe::u::m
-          ? "Now"
-          : distance (std::round (meters_value (turn->distance) / 5.f) *
-                      (5.f * moppe::u::m));
-      type.label (box.x () + 10.f * u,
-                  box.y (),
-                  text,
-                  13.f * u,
-                  paper,
-                  box.width () - 36.f * u);
+      const auto unit = box.height () / 44.f;
+      const auto x = box.right - 21.f * unit, y = box.y ();
+      pen.disk (x, y, 12.f * unit, paper);
+      using Kind = terrain::PlaceKind;
+      auto kind = turn->kind;
+      if (kind == Kind::Beach || kind == Kind::LakeOutlet)
+        kind = Kind::Waterfall;
+      if (kind == Kind::Summit || kind == Kind::Sanctuary) {
+        for (int side : { -1, 1 })
+          pen.line (x,
+                    y - 7.f * unit,
+                    x + side * 7.f * unit,
+                    y + 5.f * unit,
+                    2.f * unit,
+                    tar);
+        pen.line (x - 7.f * unit,
+                  y + 5.f * unit,
+                  x + 7.f * unit,
+                  y + 5.f * unit,
+                  2.f * unit,
+                  tar);
+      } else if (kind == Kind::Waypoint) {
+        pen.disk (x, y, 7.f * unit, red);
+        pen.disk (x, y, 3.f * unit, paper);
+      } else {
+        render::DrawList::Object icon (dl);
+        dl.translate (points_value (x), points_value (y), 0.f);
+        dl.scale (points_value (unit) * 2.2f * scale_factor[one]);
+        draw_place_symbol (dl, kind, {}, {}, 1.f * opacity[one]);
+      }
+      if (!turn->icons) {
+        using Turn = PostedRoute::Turn;
+        const auto way = turn->turn == Turn::straight ? "straight"
+                         : turn->turn == Turn::left   ? "left"
+                                                      : "right";
+        auto instruction =
+          turn->distance < 7.f * u::m
+            ? "Now"
+            : distance (std::round (meters_value (turn->distance) / 5.f) *
+                        (5.f * u::m));
+        instruction += std::string (", ") + way;
+        const auto named = !turn->name.empty ();
+        if (named)
+          instruction += " toward";
+        const auto left = box.left + 43.f * unit;
+        const auto width = x - 16.f * unit - left;
+        type.label (left,
+                    named ? y - 9.f * unit : y,
+                    instruction,
+                    (named ? 12.f : 15.f) * unit,
+                    gold,
+                    width,
+                    TextAlign::Left);
+        type.label (left,
+                    y + 7.f * unit,
+                    turn->name,
+                    17.f * unit,
+                    paper,
+                    width,
+                    TextAlign::Left);
+      }
     }
 
     // North turns with the paper. Keep it separate from the rider's

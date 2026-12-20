@@ -271,10 +271,15 @@ build, test, and change the code; read this when working on a feature.
   `tools/record OUT.mp4 post` reads the boards and follows the paved
   road to Aspkrog. Use
   `MOPPE_CRUISE_MACHINE=foot` for the walking and map version.
+  `tools/record OUT.mp4 guidance` rides the first turn from the trailhead
+  toward Altorp (seed 123, 80 km). Set `MOPPE_DEMO_GUIDANCE=2` or `3`
+  for the later turns, or `0` to start at the trailhead. The gold card
+  reads the nearest board on the chosen exit. `MOPPE_GUIDANCE_ICONS=1`
+  leaves just the arrow and [map symbol](adventure.md#route-prompts).
   Carry **A name on a sign** and stop at a place you chose on a
   fingerpost to write a postcard. The `postcard` film follows the
   same journey as `post` with a travelling camera.
-  These road scenes and `sweep` use seed 129. Use `-- --seed N` to
+  `post`, `postcard` and `sweep` use seed 129. Use `-- --seed N` to
   try them elsewhere. The boards and available roads vary by seed.
   Stills and planned recordings leave the remembered seed unchanged.
   [Editing a gameplay reel](reels.md) shows how to film the sign,
