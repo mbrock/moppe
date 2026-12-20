@@ -266,7 +266,7 @@ namespace moppe::nhal::world {
     const GrassCullJob grass =
       m_grass.prepare_cull (view_proj, params, m_terrain, m_forest);
     const RockCullJob rocks =
-      m_boulders.prepare_cull (view_proj, camera, scene_h, false);
+      m_boulders.prepare_cull (view_proj, camera, scene_h);
     if (trees.active || stand_bricks.active || grass.active || rocks.active) {
       Device& device = m_frame.device ();
       device.begin_compute_pass ("visibility culling");
@@ -361,7 +361,7 @@ namespace moppe::nhal::world {
     }
     const RockCullJob rock_job =
       rocks ? m_boulders.prepare_cull (
-                near.light_view_proj, near.focus, 1.0f * u::px, true)
+                near.light_view_proj, near.focus, 1.0f * u::px, &crop)
             : RockCullJob {};
     if (tree_jobs[0].active || tree_jobs[1].active || rock_job.active) {
       Device& device = m_frame.device ();
@@ -400,7 +400,7 @@ namespace moppe::nhal::world {
         if (index == Shadow::near)
           m_grass.draw_shrub_shadows (caster_block);
         if (rocks && index == Shadow::near)
-          m_boulders.draw_shadow_cascade (caster_block);
+          m_boulders.draw_shadow_cascade (caster_block, inset);
       });
   }
 

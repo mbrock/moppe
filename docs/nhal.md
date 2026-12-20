@@ -437,8 +437,13 @@ so crossing a cell boundary leaves the other trajectories intact.
 Bloom is post.metal's: a bright pass at a quarter of the drawable, a
 separable nine-tap Gaussian, added before the tonemap.
 
-Boulders are boulders.metal's cleaved icosahedra, culled on the GPU into
-coarse and fine classes.
+[Boulders](../moppe/renderer/shaders/world/boulders.lisp) use the
+same cleavage planes on two icospheres. The eye switches from 20 to
+320 faces at 14 pixels of radius. The sun chooses the fine mesh wherever
+a stone can cast into the inset, even from behind the camera. The near
+map draws both classes and the inset draws only that fine run, so the two
+shadows agree in their overlap. Rock positions are rebased before adding
+the sculpted offset. Moss and snow on top remain surface details.
 
 Ambient occlusion integrates the visible horizon around each surface.
 Three rotating diameters through each half-resolution pixel sample three

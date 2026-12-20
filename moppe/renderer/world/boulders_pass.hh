@@ -43,7 +43,7 @@ namespace moppe::nhal::world {
     RockCullJob prepare_cull (const Mat4& view,
                               const position_t& eye,
                               pixels_t height,
-                              bool shadow);
+                              const core::ShadowInset* inset = nullptr);
     void dispatch_cull (const RockCullJob& job);
 
     void dispatch_scree (const RockCullJob& job,
@@ -52,7 +52,7 @@ namespace moppe::nhal::world {
                          const TerrainWaterInfo& water);
 
     void draw_boulders (Texture terrain_ground);
-    void draw_shadow_cascade (const Transient& caster_block);
+    void draw_shadow_cascade (const Transient& caster_block, bool inset);
 
     bool has_boulders () const {
       return m_count > 0;
@@ -67,6 +67,7 @@ namespace moppe::nhal::world {
 
     void destroy_boulder_buffers ();
     void ensure_topology ();
+    void allocate_cull_buffers ();
 
     struct TileAllocation {
       std::uint32_t count = 0;

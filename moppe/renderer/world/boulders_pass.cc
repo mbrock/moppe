@@ -161,6 +161,28 @@ namespace moppe::nhal::world {
       std::as_bytes (std::span (indices)));
   }
 
+  void BouldersPass::allocate_cull_buffers () {
+    Device& device = m_frame.device ();
+    // One uint index per rock per class. The sun uses the same two
+    // partitions and indirect draw layout as the eye.
+    auto candidates = [&] (const char* label) {
+      return device.create_buffer (
+        { .size = std::uint64_t (m_class_capacity) * 2 * sizeof (std::uint32_t),
+          .usage = buffer_storage_write,
+          .label = label });
+    };
+    auto arguments = [&] (const char* label) {
+      return device.create_buffer (
+        { .size = 2 * sizeof (DrawIndexedIndirectArgs),
+          .usage = buffer_storage_write | buffer_indirect,
+          .label = label });
+    };
+    m_candidates = candidates ("boulder candidates");
+    m_arguments = arguments ("boulder draws");
+    m_shadow_candidates = candidates ("shadow boulder candidates");
+    m_shadow_arguments = arguments ("shadow boulder draws");
+  }
+
   void BouldersPass::begin_boulder_tiles (spatial_extent_t period,
                                           int tiles_x,
                                           int tiles_z) {
@@ -182,22 +204,7 @@ namespace moppe::nhal::world {
     m_records =
       device.create_buffer ({ .size = std::uint64_t (m_pool_blocks) * 64u * 48u,
                               .label = "boulder records pool" });
-    auto candidates = [&] (std::uint32_t classes, const char* label) {
-      return device.create_buffer (
-        { .size = std::uint64_t (classes) * m_class_capacity * 8u,
-          .usage = buffer_storage_write,
-          .label = label });
-    };
-    auto arguments = [&] (const char* label) {
-      return device.create_buffer (
-        { .size = 2 * sizeof (DrawIndexedIndirectArgs),
-          .usage = buffer_storage_write | buffer_indirect,
-          .label = label });
-    };
-    m_candidates = candidates (2, "boulder candidates");
-    m_arguments = arguments ("boulder draws");
-    m_shadow_candidates = candidates (1, "shadow boulder candidates");
-    m_shadow_arguments = arguments ("shadow boulder draws");
+    allocate_cull_buffers ();
     m_free_blocks.resize (m_pool_blocks);
     for (std::uint32_t i = 0; i < m_pool_blocks; ++i)
       m_free_blocks[i] = m_pool_blocks - 1u - i;
@@ -333,22 +340,7 @@ namespace moppe::nhal::world {
     m_records = device.create_buffer (
       { .size = rows.size () * 16, .label = "boulder records" },
       std::as_bytes (std::span (rows)));
-    auto candidates = [&] (std::uint32_t classes, const char* label) {
-      return device.create_buffer (
-        { .size = std::uint64_t (classes) * m_count * 8,
-          .usage = buffer_storage_write,
-          .label = label });
-    };
-    auto arguments = [&] (const char* label) {
-      return device.create_buffer (
-        { .size = 2 * sizeof (DrawIndexedIndirectArgs),
-          .usage = buffer_storage_write | buffer_indirect,
-          .label = label });
-    };
-    m_candidates = candidates (2, "boulder candidates");
-    m_arguments = arguments ("boulder draws");
-    m_shadow_candidates = candidates (1, "shadow boulder candidates");
-    m_shadow_arguments = arguments ("shadow boulder draws");
+    allocate_cull_buffers ();
     m_period = core::world_period (setup.period);
     ensure_topology ();
   }
@@ -356,13 +348,16 @@ namespace moppe::nhal::world {
   RockCullJob BouldersPass::prepare_cull (const Mat4& view,
                                           const position_t& eye,
                                           pixels_t height,
-                                          bool shadow) {
+                                          const core::ShadowInset* inset) {
+    const bool shadow = inset != nullptr;
     RockCullJob job {};
     if (!m_count)
       return job;
     Device& device = m_frame.device ();
     shaders::boulder_cull::Forest block {};
     block.view = core::matrix (view);
+    if (inset)
+      block.tree_window = inset->window;
     block.set_eye (eye);
     block.set_world (std::array { x_of (m_period), z_of (m_period) },
                      float (m_count),
@@ -525,7 +520,8 @@ namespace moppe::nhal::world {
     }
   }
 
-  void BouldersPass::draw_shadow_cascade (const Transient& caster_block) {
+  void BouldersPass::draw_shadow_cascade (const Transient& caster_block,
+                                          bool inset) {
     if (!m_count || !m_shadow_block.data || !m_indices)
       return;
     Device& device = m_frame.device ();
@@ -535,9 +531,14 @@ namespace moppe::nhal::world {
     device.set_buffer (3, m_records);
     device.set_buffer (4, m_shadow_candidates);
     device.set_buffer (5, m_corners);
-    shaders::boulders_shadow::Draw draw {};
-    device.set_uniforms (2, draw);
-    device.draw_indexed_indirect (
-      m_indices, IndexType::uint16, m_shadow_arguments);
+    for (std::uint32_t fine = inset ? 1u : 0u; fine < 2; ++fine) {
+      shaders::boulders_shadow::Draw draw {};
+      draw.class_[0] = float (fine * m_class_capacity);
+      device.set_uniforms (2, draw);
+      device.draw_indexed_indirect (m_indices,
+                                    IndexType::uint16,
+                                    m_shadow_arguments,
+                                    fine * sizeof (DrawIndexedIndirectArgs));
+    }
   }
 }
