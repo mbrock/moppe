@@ -55,27 +55,31 @@ namespace moppe::render::ui {
       return sum;
     }
 
-    MOPPE_TEST (panels_keep_the_layout_transform_and_reset_the_brush) {
+    MOPPE_TEST (panels_keep_the_layout_transform_and_restore_the_brush) {
       DrawList dl;
       dl.scale (2.f, 2.f, 1.f);
-      begin_overlay (dl);
-      fade (dl,
-            { 3 * pt, 5 * pt, 28 * pt, 15 * pt },
-            { .1f, .8f, .3f },
-            {},
-            1.f * opacity[one]);
-      MOPPE_CHECK (area (dl) == 1000.f * square_pt);
-      MOPPE_CHECK (dl.vertices ().front ().px == 6.f);
-      MOPPE_CHECK (dl.vertices ().front ().color.a == 0);
-      MOPPE_CHECK (dl.vertices ().back ().color.a == 255);
-      MOPPE_CHECK (dl.runs ().size () == 1);
-      const auto& state = dl.runs ().front ().state;
-      MOPPE_CHECK (state.blend && !state.depth_test && !state.depth_write);
-      end_overlay (dl);
-      MOPPE_CHECK (dl.state () == DrawState {});
+      dl.color (0, 1, 0, 1);
+      dl.state ().blend = true;
+      const auto original = dl.state ();
+      {
+        const Overlay overlay (dl);
+        fade (dl,
+              { 3 * pt, 5 * pt, 28 * pt, 15 * pt },
+              { .1f, .8f, .3f },
+              {},
+              1.f * opacity[one]);
+        MOPPE_CHECK (area (dl) == 1000.f * square_pt);
+        MOPPE_CHECK (dl.vertices ().front ().px == 6.f);
+        MOPPE_CHECK (dl.vertices ().front ().color.a == 0);
+        MOPPE_CHECK (dl.vertices ().back ().color.a == 255);
+        MOPPE_CHECK (dl.runs ().size () == 1);
+        const auto& state = dl.runs ().front ().state;
+        MOPPE_CHECK (state.blend && !state.depth_test && !state.depth_write);
+      }
+      MOPPE_CHECK (dl.state () == original);
       rectangle (dl, { 5 * pt, 0 * pt, 6 * pt, 1 * pt });
       MOPPE_CHECK (area (dl) == 1004.f * square_pt);
-      MOPPE_CHECK (dl.vertices ().back ().color.r == 255);
+      MOPPE_CHECK (dl.vertices ().back ().color.r == 0);
     }
 
     MOPPE_TEST (panels_cover_each_corner_once_and_limit_large_radii) {
@@ -107,13 +111,12 @@ namespace moppe::render::ui {
       DrawList dl;
       auto draw = [&] {
         dl.clear ();
-        begin_overlay (dl);
+        const Overlay overlay (dl);
         for (int i = 1; i < 80; ++i) {
           auto r = i * 2.f * pt;
           rounded (dl, { {}, {}, 400 * pt, 330 * pt }, r);
           disc (dl, 30 * pt, 80 * pt, r);
         }
-        end_overlay (dl);
       };
       draw ();
       auto before = nxtrt::alloc_trace::snapshot ();

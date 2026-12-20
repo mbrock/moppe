@@ -25,6 +25,7 @@
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/profile.hh>
+#include <moppe/render/panels.hh>
 #include <moppe/shared/figure.hh>
 #include <moppe/shared/fishing.hh>
 
@@ -807,14 +808,7 @@ namespace moppe::game {
     const float left = points_value (map_x), top = points_value (map_y);
     const float size = points_value (map_size);
 
-    render::DrawState state;
-    state.blend = true;
-    state.depth_test = false;
-    state.depth_write = false;
-    state.cull = false;
-    dl.state (state);
-    dl.lit (false);
-    dl.fogged (false);
+    const render::ui::Overlay overlay (dl);
     // Keep the map field opaque. With frame interpolation, a translucent
     // HUD field is first composited over the current rendered scene and
     // then decomposited by MetalFX for the generated midpoint. Fast
@@ -875,10 +869,6 @@ namespace moppe::game {
     dl.vertex (player.x - ahead[0] * 4.0f - side[0] * 4.0f,
                player.y + ahead[2] * 4.0f + side[2] * 4.0f);
     dl.end ();
-    dl.state (render::DrawState ());
-    dl.lit (true);
-    dl.fogged (true);
-    dl.color (1, 1, 1, 1);
   }
 
   void HeadsUp::add_fishing_readings (HudState& state, const HudWorld& w) {
@@ -1383,17 +1373,6 @@ namespace moppe::game {
   }
 
   namespace {
-    void sheet_layer (render::DrawList& dl) {
-      render::DrawState st;
-      st.blend = true;
-      st.depth_test = false;
-      st.depth_write = false;
-      st.cull = false;
-      dl.state (st);
-      dl.lit (false);
-      dl.fogged (false);
-    }
-
     MapStructures collect_map_structures (const WorldLayout& sites) {
       const auto& places = sites.layout;
       const auto& base = sites.base;
@@ -2248,8 +2227,10 @@ namespace moppe::game {
 
     // The survey's one-metre slabs stop at the physical road edge.
     // The printed casing is wider. Lay the town wash under that ink.
-    sheet_layer (dl);
-    map_vec::draw_paving (dl, *view, m_map_structures);
+    {
+      const render::ui::Overlay overlay (dl);
+      map_vec::draw_paving (dl, *view, m_map_structures);
+    }
     r.draw_hud (dl);
     dl.clear ();
     dl.translate (safe_x, safe_y, 0);
@@ -2298,20 +2279,25 @@ namespace moppe::game {
 
     // Stage 3: Crisp scale-true structures, sanctuaries, neatline border,
     // summits, contour figures, symbols, labels, footer, and compass rose.
-    sheet_layer (dl);
-    draw_map_structures (
-      dl, *view, &m_map_structures, w.world.roads (), &w.world.route_graph ());
-    map.draw_overlay (dl,
-                      text,
-                      hud.font (),
-                      marks,
-                      ink.labels,
-                      "MOPPE  \u00b7  SEED " +
-                        std::to_string (w.world.recipe ().seed ().value),
-                      width,
-                      height,
-                      hover,
-                      &navigator.targets);
+    {
+      const render::ui::Overlay overlay (dl);
+      draw_map_structures (dl,
+                           *view,
+                           &m_map_structures,
+                           w.world.roads (),
+                           &w.world.route_graph ());
+      map.draw_overlay (dl,
+                        text,
+                        hud.font (),
+                        marks,
+                        ink.labels,
+                        "MOPPE  \u00b7  SEED " +
+                          std::to_string (w.world.recipe ().seed ().value),
+                        width,
+                        height,
+                        hover,
+                        &navigator.targets);
+    }
     if (hud.font ()) {
       // The HUD composites its text after all triangles. Complete the
       // paper first so names cannot appear through the controls.
@@ -2619,9 +2605,11 @@ namespace moppe::game {
       navigator.relief (w);
       navigator.backdrop (dl, map);
       const auto& view = navigator.view ();
-      sheet_layer (dl);
-      map_vec::draw_paving (dl, view, m_map_structures);
-      map_vec::draw_sites (dl, view, m_map_structures);
+      {
+        const render::ui::Overlay overlay (dl);
+        map_vec::draw_paving (dl, view, m_map_structures);
+        map_vec::draw_sites (dl, view, m_map_structures);
+      }
       r.draw_hud (dl);
       dl.clear ();
       dl.translate (

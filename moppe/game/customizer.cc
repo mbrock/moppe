@@ -1060,7 +1060,7 @@ namespace moppe::game {
       return m_hover && r.contains (m_hover->first, m_hover->second);
     };
 
-    render::ui::begin_overlay (dl);
+    const render::ui::Overlay overlay (dl);
 
     // Subtle soft left gradient behind the panel for legibility over snow.
     const points_t panel_w_scrim =
@@ -1440,7 +1440,5 @@ namespace moppe::game {
                   0.72f * opacity[one],
                   0.02f * scale_factor[one]));
     }
-
-    render::ui::end_overlay (dl);
   }
 }

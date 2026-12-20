@@ -225,11 +225,8 @@ namespace moppe::game {
                as_move (along (
                  up, meters_t (sag * 4.0f * t * (1.0f * proportion[one] - t))));
       };
-      render::DrawState solid;
-      solid.cull = false;
-      dl.state (solid);
-      dl.lit (true);
-      dl.fogged (true);
+      const render::DrawList::Object rope (dl);
+      dl.state ().cull = false;
       dl.begin (render::Prim::Triangles);
       dl.color (DisplayColor (0.60f, 0.50f, 0.32f));
       const direction_t faces[4] = { side, over, -side, -over };
@@ -250,7 +247,6 @@ namespace moppe::game {
         }
       }
       dl.end ();
-      dl.state (render::DrawState ());
     }
 
     // One continuous tapered shaft, from a cork grip through two
@@ -263,11 +259,8 @@ namespace moppe::game {
       constexpr DisplayColor blue (.08f, .54f, .71f);
       constexpr DisplayColor cork (.78f, .53f, .28f);
       constexpr int sides = 8;
-      render::DrawState solid;
-      solid.cull = false;
-      dl.state (solid);
-      dl.lit (true);
-      dl.fogged (true);
+      const render::DrawList::Object poles (dl);
+      dl.state ().cull = false;
       dl.begin (render::Prim::Triangles);
       for (int i = 0; i < 2; ++i) {
         if (!k.ski_pole[i])
@@ -335,32 +328,25 @@ namespace moppe::game {
         ring (pole_reach, meters_t {}, alloy);
       }
       dl.end ();
-      dl.state (render::DrawState ());
     }
 
     void draw_basket (render::DrawList& dl,
                       const BasketFrame& b,
                       std::span<const MushroomSite> basket) {
-      render::DrawState solid;
-      solid.cull = false;
-      dl.state (solid);
-      dl.lit (true);
-      dl.fogged (true);
+      const render::DrawList::Object wicker (dl);
+      dl.state ().cull = false;
       dl.begin (render::Prim::Triangles);
       draw_wicker (dl, b);
       draw_contents (dl, b, basket);
       dl.end ();
-      dl.state (render::DrawState ());
     }
 
     void draw_spoon (render::DrawList& dl, const AvatarSkeleton& k) {
       const auto& axis = direction_value (k.spoon->axis);
       const auto side = normalized (cross (Vec3 (0, 1, 0), axis));
-      dl.push ();
+      const render::DrawList::Object spoon (dl);
       dl.mult (Mat4::basis (
         side, cross (axis, side), axis, position_value (hand_grip (k, 1))));
-      dl.lit (true);
-      dl.fogged (true);
       dl.color (.67f, .39f, .16f);
       dl.push ();
       dl.translate (displacement (meters_t {}, meters_t {}, .022f * u::m));
@@ -371,7 +357,6 @@ namespace moppe::game {
       dl.color (.83f, .54f, .28f);
       dl.scale (1.f, .42f, 1.48f);
       dl.sphere (.024f * u::m, 10, 6);
-      dl.pop ();
     }
 
     void draw_canteen (render::DrawList& dl,
@@ -438,10 +423,7 @@ namespace moppe::game {
         dl.end ();
       };
 
-      dl.state (render::DrawState ());
-      dl.set_texture (nullptr);
-      dl.lit (true);
-      dl.fogged (true);
+      const render::DrawList::Object canteen (dl);
 
       const DisplayColor steel (0.76f, 0.79f, 0.82f);
       const DisplayColor band = filtered ? DisplayColor (0.20f, 0.68f, 0.96f)
@@ -512,7 +494,6 @@ namespace moppe::game {
           dl.pop ();
         }
       }
-      dl.plain ();
     }
 
     // Sleek 3D smartphone held in the hiker's right hand when texting: dark
@@ -566,10 +547,8 @@ namespace moppe::game {
         dl.pop ();
       };
 
-      render::DrawState solid;
-      solid.cull = false;
-      dl.state (solid);
-      dl.fogged (true);
+      const render::DrawList::Object phone (dl);
+      dl.state ().cull = false;
       dl.material (0.72f * proportion[one],
                    0.28f * proportion[one],
                    0.55f * proportion[one],
@@ -645,7 +624,6 @@ namespace moppe::game {
                   0.001f * u::m,
                   DisplayColor (0.20f, 0.62f, 1.0f),
                   false);
-      dl.lit (true);
     }
   }
 

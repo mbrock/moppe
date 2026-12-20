@@ -268,7 +268,12 @@ namespace moppe::game::model_mesh {
       return transmissions[p] > 0.5f * proportion[one] &&
              unlits[p].numerical_value_in (one) == 0;
     };
+    // The caller chooses the pass and haze. The palette owns the rest,
+    // including the absence of a texture on a solid model.
     const render::DrawState before = dl.state ();
+    const bool fogged = dl.fogged ();
+    const render::DrawList::Object model (dl);
+    dl.fogged (fogged);
     bool has_glass = false;
     for (std::size_t p = 0; p < loaded.paints.size (); ++p)
       if (see_through (p)) {
@@ -645,14 +650,6 @@ namespace moppe::game::model_mesh {
       } else
         dl.end ();
     }
-    if (mesh.surfaces || !tiles.empty ())
-      dl.set_texture (nullptr);
-    dl.state (before);
-    dl.lit (true);
-    dl.plain ();
-    dl.occlusion (1.0f * proportion[one]);
-    dl.uv (0.0f, 0.0f);
-    dl.worn (-1.0f);
   }
 
   void record (render::DrawList& dl,

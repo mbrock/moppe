@@ -1497,7 +1497,7 @@ namespace moppe::game {
     if (!m_open)
       return;
 
-    render::ui::begin_overlay (dl);
+    const render::ui::Overlay overlay (dl);
     // Subtle dark backdrop so the illuminated computer screen pops crisply.
     fill_rect (dl,
                { 0.0f * u::pt, 0.0f * u::pt, width, height },
@@ -2340,8 +2340,6 @@ namespace moppe::game {
                     render::TextAlign::Center);
       }
     }
-
-    render::ui::end_overlay (dl);
   }
 
   void
@@ -2361,7 +2359,7 @@ namespace moppe::game {
     if (!m_track.active && !show_found)
       return;
 
-    render::ui::begin_overlay (dl);
+    const render::ui::Overlay overlay (dl);
     if (show_found) {
       const opacity_t fade =
         (m_track.found_banner_age > 4.0f * u::s
@@ -2433,6 +2431,5 @@ namespace moppe::game {
                   make_style (11.5f * u::pt, m_track.color, op1, true),
                   render::TextAlign::Right);
     }
-    render::ui::end_overlay (dl);
   }
 }

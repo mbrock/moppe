@@ -578,7 +578,9 @@
                                      coat-width))
          ;; See-through, it lets through what its tint and its mirror do
          ;; not stop: drawn blended, the more opaque the more it reflects.
-         (clear (* is-material (step (swizzle base :w) 0.99)))
+         ;; Unlit colour has no reflection. Its mask alone sets coverage.
+         (clear (* is-material (swizzle shading :x)
+                   (step (swizzle base :w) 0.99)))
          (opacity (mix (swizzle base :w)
                        (+ (swizzle base :w)
                           (* (swizzle made-light :w)

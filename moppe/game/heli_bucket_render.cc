@@ -143,11 +143,8 @@ namespace moppe::game {
 
   void draw_heli_bucket (render::DrawList& dl, const BucketPose& bucket) {
     using namespace bucket_mesh;
-    render::DrawState solid;
-    solid.cull = false;
-    dl.state (solid);
-    dl.lit (true);
-    dl.fogged (true);
+    const render::DrawList::Object bucket_mesh_scope (dl);
+    dl.state ().cull = false;
     dl.begin (render::Prim::Triangles);
 
     // 1. Main steel cargo cable from belly hook down to control head ring.
@@ -308,6 +305,5 @@ namespace moppe::game {
                  DisplayColor (0.12f, 0.13f, 0.14f));
 
     dl.end ();
-    dl.state (render::DrawState ());
   }
 }

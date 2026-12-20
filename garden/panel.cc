@@ -315,7 +315,6 @@ namespace moppe::garden {
     m_ink.clear ();
     m_text.clear ();
     m_buttons.clear ();
-    ui::begin_overlay (m_ink);
     m_ink.scale (scale, scale, 1);
     return { *m_font, *m_bold, m_ink, m_text, m_buttons, scale, mx, my };
   }

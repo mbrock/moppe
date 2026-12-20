@@ -251,7 +251,7 @@ namespace moppe::game {
     dl.clear ();
     text.clear ();
     curves.clear ();
-    render::ui::begin_overlay (dl);
+    const render::ui::Overlay overlay (dl);
     const auto w = float (renderer.width_pts ()) * u::pt;
     const auto h = float (renderer.height_pts ()) * u::pt;
     const auto safe = platform::safe_insets ();

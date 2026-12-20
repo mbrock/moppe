@@ -16,11 +16,11 @@ namespace moppe::game {
     const auto clearance = std::max (meters_t {}, y_of (pose.position) - level);
     if (clearance > 2.4f * u::m)
       return;
+    const render::DrawList::Object shadow (dl);
     render::DrawState draw;
     draw.blend = true;
     draw.cull = draw.depth_write = false;
     dl.state (draw);
-    dl.push ();
     dl.translate (at_height (plan (pose.position), level + .005f * u::m));
     dl.lit (false);
     dl.begin (render::Prim::Triangles);
@@ -75,8 +75,6 @@ namespace moppe::game {
       }
     }
     dl.end ();
-    dl.lit (true);
-    dl.pop ();
   }
 
   void draw_ice_trail (render::DrawList& dl,
@@ -84,6 +82,7 @@ namespace moppe::game {
                        play_time_t now) {
     if (!trail.visible (now))
       return;
+    const render::DrawList::Object scratches (dl);
     render::DrawState draw;
     draw.blend = true;
     draw.cull = draw.depth_write = false;

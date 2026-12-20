@@ -657,10 +657,9 @@ namespace moppe::game {
   }
 
   void Navigator::backdrop (render::DrawList& dl, const MapSheet& sheet) const {
-    render::ui::begin_overlay (dl);
+    const render::ui::Overlay overlay (dl);
     navigation::Pen { dl }.frame (m_bounds);
     sheet.draw_ground (dl, m_view);
-    render::ui::end_overlay (dl);
   }
 
   void Navigator::ink (render::CurveList& curves,
@@ -873,7 +872,7 @@ namespace moppe::game {
     m_atlas = true;
     if (searching)
       return;
-    render::ui::begin_overlay (dl);
+    const render::ui::Overlay overlay (dl);
     m_view = view;
     const auto& c = view.clip.v;
     const auto left = c[0] * u::pt, top = c[1] * u::pt;
@@ -906,7 +905,6 @@ namespace moppe::game {
                nullptr,
                draft->vehicle.has_value ());
     }
-    render::ui::end_overlay (dl);
   }
 
   void Navigator::overlay (render::DrawList& dl,
@@ -916,7 +914,7 @@ namespace moppe::game {
                            const Frame& f,
                            std::span<const MapSheet::Mark> marks) {
     using namespace navigation;
-    render::ui::begin_overlay (dl);
+    const render::ui::Overlay overlay (dl);
     Pen pen { dl };
     Type type { text, font };
     const auto g = m_glass;
@@ -1206,6 +1204,5 @@ namespace moppe::game {
                m_board.get (),
                m_board ? f.page->riding : f.driving);
     }
-    render::ui::end_overlay (dl);
   }
 }

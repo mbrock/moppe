@@ -316,6 +316,7 @@ namespace moppe::game {
       return;
     Scratch local_scratch;
     Scratch& buf = scratch ? *scratch : local_scratch;
+    const render::DrawList::Object wake (dl);
     render::DrawState soft;
     soft.blend = true;
     soft.depth_write = false;
@@ -505,8 +506,6 @@ namespace moppe::game {
            },
            0.24f * proportion[one]);
     dl.end ();
-    dl.lit (true);
-    dl.state (render::DrawState ());
   }
 
   void BoatWakes::draw (render::Renderer& r,

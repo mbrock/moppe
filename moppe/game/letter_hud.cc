@@ -133,7 +133,7 @@ namespace moppe::game {
     ui.dl.clear ();
     ui.curves.clear ();
     auto& dl = ui.dl;
-    render::ui::begin_overlay (dl);
+    const render::ui::Overlay overlay (dl);
     const auto shade = [&] (
                          points_t from, points_t to, opacity_t a, opacity_t b) {
       render::ui::fade (dl, { {}, from, w, to }, { .012f, .026f, .028f }, a, b);

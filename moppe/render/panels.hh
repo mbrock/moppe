@@ -5,9 +5,14 @@
 #include "text.hh"
 
 namespace moppe::render::ui {
-  // A HUD run leaves the caller's coordinate transform in place.
-  void begin_overlay (DrawList&);
-  void end_overlay (DrawList&);
+  // HUD ink inherits the layout transform, never the caller's brush.
+  class Overlay {
+  public:
+    explicit Overlay (DrawList&);
+
+  private:
+    DrawList::Object m_object;
+  };
 
   // The uncoloured primitives retain the current brush.
   void rectangle (DrawList&, ScreenBounds);

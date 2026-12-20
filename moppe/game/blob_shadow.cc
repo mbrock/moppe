@@ -158,13 +158,12 @@ namespace moppe {
         return quantity_cast<isq::position_vector> (along (way, distance));
       };
 
+      const render::DrawList::Object disc (dl);
       render::DrawState soft;
       soft.blend = true;
       soft.depth_write = false;
       soft.cull = false;
       dl.state (soft);
-      // A previous material adds reflection opacity even at the clear rim.
-      dl.plain ();
       dl.lit (false);
       dl.set_texture (m_tex);
 
@@ -180,10 +179,6 @@ namespace moppe {
       dl.uv (0, 1);
       dl.vertex (c - offset (t1, r) + offset (t2, extent));
       dl.end ();
-
-      dl.set_texture (0);
-      dl.lit (true);
-      dl.state (render::DrawState ());
     }
   }
 }

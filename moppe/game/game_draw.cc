@@ -387,7 +387,7 @@ namespace moppe {
         }
         draw_nasa_shuttle_only (
           { .r = r,
-            .dl = m_world_dl,
+            .dl = m_world_dl.next (),
             .time = frame.environment.time,
             .blob = &m_blob,
             .surface = &m_lunar_realm.surface (),
@@ -401,7 +401,7 @@ namespace moppe {
                             actors.walker->point_hand[1] > proportion_t {});
         if (actors.walker && (!helmet || moon_pointing)) {
           render_walker (
-            m_world_dl,
+            m_world_dl.next (),
             *actors.walker,
             frame.environment.time,
             {},
@@ -410,24 +410,24 @@ namespace moppe {
             &m_blob);
         }
         if (actors.pogo) {
-          m_blob.draw (m_world_dl,
+          m_blob.draw (m_world_dl.next (),
                        m_lunar_realm.surface (),
                        actors.pogo->position +
                          quantity_cast<isq::position_vector> (
                            displacement (Vec3 (0, 0.5f, 0))),
                        0.85f * u::m);
-          render_pogo (m_world_dl,
+          render_pogo (m_world_dl.next (),
                        *actors.pogo,
                        frame.environment.time,
                        m_company.outfit,
                        true);
         }
-        r.draw_list (m_world_dl, 0x0001);
+        r.draw_list (m_world_dl.list (), 0x0001);
         return;
       }
 
       // Soft blob shadows under the movers.
-      draw_home_base_marker (m_world_dl);
+      draw_home_base_marker (m_world_dl.next ());
       m_signs.draw (r, frame.camera);
 
       // In first person the driver sees their own hands and knees.
@@ -469,7 +469,7 @@ namespace moppe {
         const auto& cabin = m_places.riga.fukusima->sauna;
         const auto by_door =
           cabin.world (displacement (Vec3 (7.41f, .18f, -1.86f)));
-        render_basket_set_down (m_world_dl,
+        render_basket_set_down (m_world_dl.next (),
                                 terrain::nearest_image (by_door,
                                                         frame.camera.position,
                                                         places_period ()),
@@ -512,7 +512,7 @@ namespace moppe {
       }
       for (const auto& item : session ().gear)
         if ((item.centre () - frame.camera.position).magnitude () < 80.f * u::m)
-          item.draw (m_world_dl);
+          item.draw (m_world_dl.next ());
       const bool pointing_hand =
         actors.walker && (actors.walker->point_hand[0] > proportion_t {} ||
                           actors.walker->point_hand[1] > proportion_t {});
@@ -566,24 +566,24 @@ namespace moppe {
                          : nullptr,
       };
       draw_player (r,
-                   m_world_dl,
+                   m_world_dl.next (),
                    actors.preview_time.value_or (frame.environment.time),
                    m_blob,
                    surface (),
                    world_ground (),
                    local_player);
       if (hands && !local_player.hide_walker && local_player.walker)
-        riga::props (m_world_dl, local_player.walker->position, *hands);
+        riga::props (m_world_dl.next (), local_player.walker->position, *hands);
 
-      m_places.draw (r, m_world_dl, frame, logic ());
-      riga::furnishings (m_world_dl,
+      m_places.draw (r, m_world_dl.next (), frame, logic ());
+      riga::furnishings (m_world_dl.next (),
                          logic (),
                          m_places.riga,
                          places_period (),
                          m_company.snapshots ());
       if (const auto& plot = m_places.riga.kalna;
           plot && plot->water.installed ())
-        irrigation::draw (m_world_dl,
+        irrigation::draw (m_world_dl.next (),
                           logic ().m_riga.water,
                           plot->water,
                           frame.camera.position,
@@ -592,7 +592,8 @@ namespace moppe {
           plot && (logic ().m_sand.active ||
                    plot->sand.local (frame.camera.position, places_period ())
                        .magnitude () < 42.f * u::m))
-        sand::draw (m_world_dl, logic ().m_sand, *plot, places_period ());
+        sand::draw (
+          m_world_dl.next (), logic ().m_sand, *plot, places_period ());
       m_places.draw_sauna (
         r, frame, m_company.sauna_cast.scene (logic ().m_sauna), false);
       const auto& garage = m_places.base.vehicle_garage;
@@ -606,7 +607,7 @@ namespace moppe {
                                                   m_terminal,
                                                   terminal_context ());
       m_places.base_landscape.draw_dynamic (
-        m_world_dl,
+        m_world_dl.next (),
         frame.camera.position,
         frame.garage_door_open,
         WildfireSystem::wind_direction (frame.environment.time),
@@ -630,7 +631,7 @@ namespace moppe {
                                     .outfit = peer.outfit,
                                     .avatar = peer.avatar () });
       }
-      m_places.lift.draw_company (m_world_dl,
+      m_places.lift.draw_company (m_world_dl.next (),
                                   m_places.rail,
                                   rail_frame_time (),
                                   frame.camera.position,
@@ -664,28 +665,28 @@ namespace moppe {
                     90.0f * u::m,
                     m_places.layout.period,
                     0x300000);
-      draw_nest_eggs (m_world_dl,
+      draw_nest_eggs (m_world_dl.next (),
                       m_places.nests,
                       logic ().m_nests,
                       frame.camera.position,
                       m_places.layout.period);
       if (m_air_mail)
         m_air_mail->draw (
-          { .r = r, .dl = m_world_dl, .time = m_air_mail->time });
+          { .r = r, .dl = m_world_dl.next (), .time = m_air_mail->time });
       m_company.draw (r,
-                      m_world_dl,
+                      m_world_dl.next (),
                       frame.environment.time,
                       logic (),
                       m_mushrooms,
                       m_blob,
                       surface (),
                       world_ground ());
-      firefighting.wildfire.draw_char_and_embers (m_world_dl,
+      firefighting.wildfire.draw_char_and_embers (m_world_dl.next (),
                                                   frame.camera.position,
                                                   frame.environment.time,
                                                   places_period ());
 
-      r.draw_list (m_world_dl, 0x0001);
+      r.draw_list (m_world_dl.list (), 0x0001);
     }
 
     void MoppeGame::draw_sky_and_undergrowth (render::Renderer& r,
@@ -1047,25 +1048,25 @@ namespace moppe {
            }))) {
         m_world_dl.clear (frame.camera.position);
         const auto ice = [&] (const IceTrail& trail, const WalkerPose* w) {
-          draw_ice_trail (m_world_dl, trail, now);
+          draw_ice_trail (m_world_dl.next (), trail, now);
           if (w && w->runners.skating () &&
               r.in_scene (w->position, 2.f * u::m))
             if (const auto level = mov::ice_height_at (surface (), w->position))
-              draw_skate_shadow (m_world_dl, *w, *level);
+              draw_skate_shadow (m_world_dl.next (), *w, *level);
         };
         ice (logic ().m_ice_trail, actors.walker ? &*actors.walker : nullptr);
         for (const auto& peer : m_company.peers)
           ice (peer.ice_trail,
                peer.snapshot && peer.snapshot->walker ? &*peer.snapshot->walker
                                                       : nullptr);
-        if (!m_world_dl.empty ())
-          r.draw_list (m_world_dl);
+        if (!m_world_dl.list ().empty ())
+          r.draw_list (m_world_dl.list ());
       }
 
       if (visibility.vehicle_effects &&
           !session ().dust ().emissions ().empty ())
         draw_dust (r,
-                   m_world_dl,
+                   m_world_dl.next (),
                    session ().dust (),
                    frame.environment,
                    places_period ());
@@ -1170,14 +1171,14 @@ namespace moppe {
           m_world_dl.clear (frame.camera.position);
           fishing = true;
         }
-        draw_fishing_rings (m_world_dl, *rod, level (rod->water), time);
+        draw_fishing_rings (m_world_dl.next (), *rod, level (rod->water), time);
       };
       float_rings (frame.actors);
       for (const auto& peer : m_company.peers)
         if (peer.snapshot)
           float_rings (*peer.snapshot);
-      if (fishing && !m_world_dl.empty ())
-        r.draw_list (m_world_dl);
+      if (fishing && !m_world_dl.list ().empty ())
+        r.draw_list (m_world_dl.list ());
       m_wakes.draw (
         r,
         frame.actors.fleet.boat,

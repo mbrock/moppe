@@ -619,12 +619,9 @@ namespace moppe::game {
     const sauna_air::Effects effects {
       dl, frame, heat, unit_direction (Vec3 (f[2], 0, -f[0])), site.forward
     };
-    const auto previous = dl.state ();
-    dl.push ();
+    const render::DrawList::Object air (dl);
     dl.translate (site.at);
-    dl.plain ();
     dl.lit (false);
-    dl.fogged (true);
     render::DrawState state;
     state.blend = true;
     state.cull = false;
@@ -687,9 +684,5 @@ namespace moppe::game {
         effects.steam (room);
       dl.end ();
     }
-    dl.set_texture (nullptr);
-    dl.state (previous);
-    dl.lit (true);
-    dl.pop ();
   }
 }

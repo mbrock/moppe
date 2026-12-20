@@ -231,6 +231,7 @@ namespace moppe::game {
                     const map::SurfaceGeometry& surface,
                     const WorldGround& ground,
                     const PlayerRenderState& player) {
+    const render::DrawList::Object actor (dl);
     const figure::ScopedStream stream (r, player.owner_slot, time);
     const figure::ScopedAvatar avatar_guard (player.avatar_style);
     const figure::ScopedHeadless headless_guard (player.headless);

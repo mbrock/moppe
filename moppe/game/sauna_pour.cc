@@ -518,12 +518,9 @@ namespace moppe::game {
     using namespace sauna_cast;
     if (room.dip < release || room.dip >= tail + flight + .32f * u::s)
       return;
-    const auto old = dl.state ();
-    dl.push ();
+    const render::DrawList::Object water (dl);
     dl.translate (site.at);
-    dl.plain ();
     dl.lit (false);
-    dl.fogged (true);
     render::DrawState state;
     state.blend = true;
     state.cull = false;
@@ -536,8 +533,5 @@ namespace moppe::game {
     stream.scatter (room.dip, false);
     stream.scatter (room.dip, true);
     dl.end ();
-    dl.state (old);
-    dl.lit (true);
-    dl.pop ();
   }
 }

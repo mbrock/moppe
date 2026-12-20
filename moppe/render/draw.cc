@@ -36,51 +36,58 @@ namespace moppe {
     }
 
     DrawList::DrawList ()
-        : m_top (0), m_normal_dirty (true), m_normal (0, 0, 1),
-          m_world_normal (0, 0, 1), m_world_normal_dirty (true), m_u (0),
-          m_v (0), m_lit (true), m_worn (0), m_fogged (true), m_wind (0),
-          m_flutter (0), m_texture (0), m_prim (Prim::Triangles),
-          m_in_begin (false) {}
+        : m_top (0), m_normal_dirty (true), m_world_normal_dirty (true),
+          m_prim (Prim::Triangles), m_in_begin (false) {}
+
+    void DrawList::reset_object () {
+      assert (!m_in_begin && m_top == 0);
+      m_top = 0;
+      m_in_begin = false;
+      load_identity ();
+      m_style = {};
+    }
 
     void DrawList::clear (position_t origin) {
-      m_top = 0;
-      m_origin = origin;
-      m_stack[0] = Mat4::translation (-position_value (m_origin));
-      m_normal_dirty = true;
-      m_color = PackedRgba8 ();
-      m_normal = Vec3 (0, 0, 1);
-      m_world_normal = Vec3 (0, 0, 1);
-      m_world_normal_dirty = true;
-      m_u = m_v = 0;
-      m_lit = true;
-      m_worn = 0;
-      m_fogged = true;
-      m_wind = 0;
-      m_flutter = 0;
-      m_occlusion = 0;
-      m_surface = Surface ();
-      m_coat_roughness = 0;
-      set_texture (nullptr);
-      m_state = DrawState ();
+      // A cancelled sprite batch can leave an unfinished primitive.
       m_in_begin = false;
+      m_origin = origin;
+      reset_object ();
       m_prim_scratch.clear ();
       m_vertices.clear ();
       m_runs.clear ();
     }
 
-    // -- matrix stack --------------------------------------------------
+    // -- drawing scopes ------------------------------------------------
+
+    DrawList::Object::Object (DrawList& list)
+        : m_list (list), m_depth (list.m_top) {
+      assert (!list.m_in_begin);
+      list.push ();
+      list.m_style = {};
+      list.m_world_normal_dirty = true;
+    }
+
+    DrawList::Object::~Object () {
+      assert (!m_list.m_in_begin && m_list.m_top == m_depth + 1);
+      m_list.m_top = m_depth + 1;
+      m_list.pop ();
+    }
 
     void DrawList::push () {
       if (m_top + 1 >= MAX_DEPTH)
-        throw std::overflow_error ("DrawList matrix stack overflow");
+        throw std::overflow_error ("DrawList stack overflow");
+      m_saved[m_top] = m_style;
       m_stack[m_top + 1] = m_stack[m_top];
       ++m_top;
     }
 
     void DrawList::pop () {
       if (m_top <= 0)
-        throw std::underflow_error ("DrawList matrix stack underflow");
-      --m_top;
+        throw std::underflow_error ("DrawList stack underflow");
+      // Transforms can change between vertices, run bindings cannot.
+      assert (!m_in_begin || (m_style.pipeline == m_saved[m_top - 1].pipeline &&
+                              m_style.texture == m_saved[m_top - 1].texture));
+      m_style = m_saved[--m_top];
       m_normal_dirty = m_world_normal_dirty = true;
     }
 
@@ -151,7 +158,7 @@ namespace moppe {
       // under one normal and one matrix (the common case by far) pays
       // for the inverse-transpose multiply and normalize once.
       if (m_world_normal_dirty) {
-        m_world_normal = normal_matrix ().apply (m_normal);
+        m_world_normal = normal_matrix ().apply (m_style.normal);
         m_world_normal_dirty = false;
       }
       return m_world_normal;
@@ -160,11 +167,11 @@ namespace moppe {
     // -- attributes ----------------------------------------------------
 
     void DrawList::color (float r, float g, float b, float a) {
-      m_color = PackedRgba8 (r, g, b, a);
+      m_style.color = PackedRgba8 (r, g, b, a);
     }
 
     void DrawList::color (DisplayColor c, float a) {
-      m_color = PackedRgba8 (c.red, c.green, c.blue, a);
+      m_style.color = PackedRgba8 (c.red, c.green, c.blue, a);
     }
 
     void DrawList::color (DisplayColor c, proportion_t opacity) {
@@ -172,38 +179,38 @@ namespace moppe {
     }
 
     void DrawList::lit (bool on) {
-      m_lit = on;
+      m_style.lit = on;
     }
     void DrawList::worn (float wear) {
       if (!std::isfinite (wear) || wear < 0.0f) {
-        m_worn = 0;
+        m_style.worn = 0;
         return;
       }
-      m_worn =
+      m_style.worn =
         static_cast<uint8_t> (2 + std::lround (std::min (wear, 1.0f) * 253));
     }
     void DrawList::worn (proportion_t wear) {
       worn (wear.numerical_value_in (one));
     }
     void DrawList::fogged (bool on) {
-      m_fogged = on;
+      m_style.fogged = on;
     }
     void DrawList::wind (proportion_t w) {
-      m_wind = PackedRgba8::quantize (w.numerical_value_in (one));
+      m_style.wind = PackedRgba8::quantize (w.numerical_value_in (one));
     }
     void DrawList::flutter (proportion_t w) {
-      m_flutter = PackedRgba8::quantize (w.numerical_value_in (one));
+      m_style.flutter = PackedRgba8::quantize (w.numerical_value_in (one));
     }
     void DrawList::occlusion (proportion_t visibility) {
-      m_occlusion = static_cast<uint8_t> (
+      m_style.occlusion = static_cast<uint8_t> (
         255 - PackedRgba8::quantize (visibility.numerical_value_in (one)));
     }
     void DrawList::material (float metallic,
                              float roughness,
                              float coat,
                              float sheen) {
-      m_coat_roughness = PackedRgba8::quantize (0.03f) >> 1;
-      m_surface = Surface::of (metallic, roughness, coat, sheen);
+      m_style.coat_roughness = PackedRgba8::quantize (0.03f) >> 1;
+      m_style.surface = Surface::of (metallic, roughness, coat, sheen);
     }
     void DrawList::material (proportion_t metallic,
                              proportion_t roughness,
@@ -214,28 +221,30 @@ namespace moppe {
                 roughness.numerical_value_in (one),
                 coat.numerical_value_in (one),
                 sheen.numerical_value_in (one));
-      m_coat_roughness =
+      m_style.coat_roughness =
         PackedRgba8::quantize (coat_roughness.numerical_value_in (one)) >> 1;
     }
     void DrawList::plain () {
-      m_surface = Surface ();
-      m_coat_roughness = 0;
-      m_occlusion = 0;
+      m_style.surface = Surface ();
+      m_style.coat_roughness = 0;
+      m_style.occlusion = 0;
     }
     void DrawList::set_texture (const Texture* t, bool relief) {
-      m_texture = t;
-      m_relief = t && relief;
-      m_detail = SurfaceDetail::Plain;
+      assert (!m_in_begin || t == m_style.texture);
+      m_style.texture = t;
+      m_style.relief = t && relief;
+      m_style.detail = SurfaceDetail::Plain;
     }
 
     void DrawList::surface_detail (SurfaceDetail id) {
-      m_detail = id;
+      m_style.detail = id;
     }
 
     void DrawList::normal (const Vec3& n) {
-      if (n[0] == m_normal[0] && n[1] == m_normal[1] && n[2] == m_normal[2])
+      const auto& old = m_style.normal;
+      if (n[0] == old[0] && n[1] == old[1] && n[2] == old[2])
         return;
-      m_normal = n;
+      m_style.normal = n;
       m_world_normal_dirty = true;
     }
 
@@ -244,12 +253,13 @@ namespace moppe {
     }
 
     void DrawList::uv (float u, float v) {
-      m_u = u;
-      m_v = v;
+      m_style.u = u;
+      m_style.v = v;
     }
 
     void DrawList::state (const DrawState& s) {
-      m_state = s;
+      assert (!m_in_begin || s == m_style.pipeline);
+      m_style.pipeline = s;
     }
 
     // -- geometry ------------------------------------------------------
@@ -266,16 +276,17 @@ namespace moppe {
 
     Vertex DrawList::attributes () const {
       Vertex v {};
-      v.u = m_u;
-      v.v = m_v;
-      v.color = m_color;
-      v.lit = m_lit ? std::max<uint8_t> (m_worn, 1) : 0;
-      v.fogged = (m_coat_roughness << 1) | unsigned (m_fogged);
-      v.wind = (m_surface.a & 128) != 0 ? m_occlusion : m_wind;
-      v.flutter = (m_surface.a & 128)
-                    ? (m_relief ? 255 : static_cast<uint8_t> (m_detail))
-                    : m_flutter;
-      v.surface = m_surface;
+      const auto& s = m_style;
+      v.u = s.u;
+      v.v = s.v;
+      v.color = s.color;
+      v.lit = s.lit ? std::max<uint8_t> (s.worn, 1) : 0;
+      v.fogged = (s.coat_roughness << 1) | unsigned (s.fogged);
+      v.wind = (s.surface.a & 128) != 0 ? s.occlusion : s.wind;
+      v.flutter = (s.surface.a & 128)
+                    ? (s.relief ? 255 : static_cast<uint8_t> (s.detail))
+                    : s.flutter;
+      v.surface = s.surface;
       return v;
     }
 
@@ -283,18 +294,18 @@ namespace moppe {
       // Open a new run unless the current one matches state+texture.
       if (!m_runs.empty ()) {
         Run& r = m_runs.back ();
-        if (r.state == m_state && r.texture == m_texture)
+        if (r.state == m_style.pipeline && r.texture == m_style.texture)
           return;
         if (r.count == 0) {
           // Empty run: just retarget it.
-          r.state = m_state;
-          r.texture = m_texture;
+          r.state = m_style.pipeline;
+          r.texture = m_style.texture;
           return;
         }
       }
       Run r;
-      r.state = m_state;
-      r.texture = m_texture;
+      r.state = m_style.pipeline;
+      r.texture = m_style.texture;
       r.first = (uint32_t)m_vertices.size ();
       r.count = 0;
       m_runs.push_back (r);

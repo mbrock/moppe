@@ -604,17 +604,13 @@ namespace moppe::game {
     const auto mid = hammock_middle (world);
     const auto detail = (mid - dl.origin ()).magnitude () < 29.f * u::m;
     // Keep the gathered ends and fine piping in a frame at the bed.
-    dl.push ();
+    const render::DrawList::Object hammock (dl);
     dl.translate (mid);
     auto site = world;
     for (auto& end : site.strap)
       end -= mid.delta_from_zero ();
     const Shape s = shape_of (site, load, swing);
-    render::DrawState both_sides;
-    both_sides.cull = false;
-    dl.state (both_sides);
-    dl.lit (true);
-    dl.fogged (true);
+    dl.state ().cull = false;
     dl.begin (render::Prim::Triangles);
 
     // The long warp stripes narrow into the whippings. Use extra
@@ -846,8 +842,6 @@ namespace moppe::game {
       }
     }
     dl.end ();
-    dl.pop ();
-    dl.state (render::DrawState ());
   }
 
   static HoldPose sleeper (const HammockSite& site,
@@ -1944,18 +1938,14 @@ namespace moppe::game {
     // the fish to its tail. Even the oil film is stable on a long hike.
     const direction_t handle = compass (yaw);
     const auto right = unit_of (cross (world_up, handle));
-    dl.push ();
+    const render::DrawList::Object pan (dl);
     dl.mult (Mat4::basis (direction_value (right),
                           direction_value (world_up),
                           direction_value (handle),
                           position_value (place)));
     dl.translate (displacement (meters_t {}, motion.lift, meters_t {}));
     dl.rotate (motion.pitch, east);
-    render::DrawState solid;
-    solid.cull = false;
-    dl.state (solid);
-    dl.lit (true);
-    dl.fogged (true);
+    dl.state ().cull = false;
     dl.begin (render::Prim::Triangles);
     // Spun iron, blue-black on the outside, the lip worn bright.
     constexpr auto steel = DisplayColor (.35f, .37f, .385f);
@@ -2207,8 +2197,6 @@ namespace moppe::game {
       dl.pop ();
     }
     dl.end ();
-    dl.pop ();
-    dl.state (render::DrawState ());
   }
 
   void draw_hearth (render::DrawList& dl,
@@ -2223,13 +2211,9 @@ namespace moppe::game {
     const auto radial = [] (radians_t a, meters_t r) {
       return position_t {} + shift (along (compass (a), r));
     };
-    render::DrawState solid;
-    solid.cull = false;
-    dl.state (solid);
-    dl.push ();
+    const render::DrawList::Object firepit (dl);
+    dl.state ().cull = false;
     dl.translate (hearth);
-    dl.lit (true);
-    dl.fogged (true);
     dl.begin (render::Prim::Triangles);
     dl.material (.0f, .88f, .0f);
     // Flattened split fieldstone with a bruised edge. Give each rock
@@ -2458,8 +2442,6 @@ namespace moppe::game {
            seed + i * 163u);
     }
     dl.end ();
-    dl.pop ();
-    dl.state (render::DrawState ());
   }
 
   void draw_fire (render::Renderer& renderer,

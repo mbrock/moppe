@@ -7,6 +7,7 @@
 #include <moppe/render/surface_detail.hh>
 #include <moppe/render/types.hh>
 
+#include <cassert>
 #include <cstddef>
 #include <span>
 #include <string>
@@ -43,9 +44,22 @@ namespace moppe {
         return m_origin;
       }
 
-      // -- matrix stack ------------------------------------------------
+      // A child inherits the transform and all drawing attributes. Pop
+      // restores both. An independent object inherits only placement.
       void push ();
       void pop ();
+      class Object {
+      public:
+        explicit Object (DrawList& list);
+        ~Object ();
+        Object (const Object&) = delete;
+        Object& operator= (const Object&) = delete;
+
+      private:
+        DrawList& m_list;
+        int m_depth;
+      };
+
       void load_identity ();
       void translate (const Vec3& v);
       void translate (float x, float y, float z);
@@ -71,6 +85,9 @@ namespace moppe {
       void color (DisplayColor c, proportion_t opacity);
       void lit (bool on);
       void fogged (bool on);
+      bool fogged () const {
+        return m_style.fogged;
+      }
       // Subsequent lit vertices are a weathered film (the boat's
       // plywood) worn this much, 0..1, its coordinates in metres in the
       // uv; negative, the default, they are not.
@@ -108,7 +125,8 @@ namespace moppe {
       void uv (float u, float v);
       void state (const DrawState& s);
       DrawState& state () {
-        return m_state;
+        assert (!m_in_begin);
+        return m_style.pipeline;
       }
 
       // -- geometry ----------------------------------------------------
@@ -204,6 +222,8 @@ namespace moppe {
       }
 
     private:
+      friend class DrawBatch;
+      void reset_object ();
       void emit_line (const Vertex& a, const Vertex& b, float width);
       void flush_run_state ();
       static Vertex placed (Vertex v, const Vec3& p, const Vec3& n) {
@@ -227,23 +247,23 @@ namespace moppe {
       NormalMat m_normal_mat;
       bool m_normal_dirty;
 
-      PackedRgba8 m_color;
-      Vec3 m_normal;
-      Vec3 m_world_normal; // m_normal through the normal matrix
+      Vec3 m_world_normal; // current normal through the normal matrix
       bool m_world_normal_dirty;
-      float m_u, m_v;
-      bool m_lit;
-      uint8_t m_worn;
-      bool m_fogged;
-      uint8_t m_coat_roughness = 0;
-      uint8_t m_wind;
-      uint8_t m_flutter;
-      uint8_t m_occlusion = 0;
-      Surface m_surface;
-      const Texture* m_texture;
-      bool m_relief = false;
-      SurfaceDetail m_detail = SurfaceDetail::Plain;
-      DrawState m_state;
+      struct Style {
+        PackedRgba8 color;
+        Vec3 normal { 0, 0, 1 };
+        float u = 0, v = 0;
+        bool lit = true, fogged = true;
+        uint8_t worn = 0, coat_roughness = 0;
+        uint8_t wind = 0, flutter = 0, occlusion = 0;
+        Surface surface;
+        const Texture* texture = nullptr;
+        bool relief = false;
+        SurfaceDetail detail = SurfaceDetail::Plain;
+        DrawState pipeline;
+      };
+      Style m_style;
+      Style m_saved[MAX_DEPTH - 1];
 
       Prim m_prim;
       bool m_in_begin;
@@ -251,6 +271,26 @@ namespace moppe {
 
       std::vector<Vertex> m_vertices;
       std::vector<Run> m_runs;
+    };
+
+    // Independent producers share storage and run coalescing, never a
+    // mutable recorder state. Only next() gives out a writable list.
+    class DrawBatch {
+    public:
+      void clear (position_t origin = {}) {
+        m_list.clear (origin);
+      }
+      DrawList& next () {
+        m_list.reset_object ();
+        return m_list;
+      }
+      const DrawList& list () const {
+        assert (!m_list.m_in_begin && m_list.m_top == 0);
+        return m_list;
+      }
+
+    private:
+      DrawList m_list;
     };
 
     // Retained triangles whose source already supplies the indices.

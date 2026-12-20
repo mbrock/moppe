@@ -36,6 +36,7 @@ namespace moppe::garden::panel {
     std::vector<Button>& buttons;
     float scale;
     points_t mx, my;
+    ui::Overlay overlay { dl };
 
     void box (float x,
               float y,

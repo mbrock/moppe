@@ -279,6 +279,7 @@ namespace moppe::game {
         seen |= scene.r.in_scene (pose.trailer_position, reach);
       if (!seen && !(m == Machine::boat && scene.rod))
         return;
+      const render::DrawList::Object machine (scene.dl);
       const std::size_t i = static_cast<std::size_t> (m);
       if (scene.blob) {
         const auto& kind = machine_kind (m);

@@ -131,7 +131,7 @@ namespace {
       // HUD: corner panel, a "health bar", a triangle-fan disc.
       m_hud.clear ();
       using u::pt;
-      render::ui::begin_overlay (m_hud);
+      const render::ui::Overlay overlay (m_hud);
       render::ui::fill_rect (m_hud,
                              { 20 * pt, 20 * pt, 200 * pt, 50 * pt },
                              { .1f, .1f, .14f },

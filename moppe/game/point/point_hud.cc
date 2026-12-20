@@ -154,7 +154,7 @@ namespace moppe::game {
       constexpr DisplayColor shade (.103f, .076f, .031f);
       const auto alpha = opacity_value (strength);
       auto& dl = ui.dl;
-      render::ui::begin_overlay (dl);
+      const render::ui::Overlay overlay (dl);
       for (int edge : { 0, 2 }) {
         dl.begin (render::Prim::TriangleStrip);
         for (const auto& row : cloth) {

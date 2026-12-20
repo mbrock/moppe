@@ -905,9 +905,10 @@ namespace moppe::game {
     const auto& room = logic ().m_sauna;
     m_world_dl.clear (frame.camera.position);
     draw_sauna_water (
-      m_world_dl, hut, m_company.sauna_cast.scene (room), frame);
-    draw_sauna_effects (m_world_dl, hut, room, frame, room.revealed (), r);
-    if (!m_world_dl.empty ())
-      r.draw_list (m_world_dl);
+      m_world_dl.next (), hut, m_company.sauna_cast.scene (room), frame);
+    draw_sauna_effects (
+      m_world_dl.next (), hut, room, frame, room.revealed (), r);
+    if (!m_world_dl.list ().empty ())
+      r.draw_list (m_world_dl.list ());
   }
 }

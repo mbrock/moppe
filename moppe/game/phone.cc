@@ -1016,7 +1016,7 @@ namespace moppe::game {
         const points_t ty = 18.0f * u::pt + slide_y;
         const Rect card { tx, ty, tw, th };
 
-        render::ui::begin_overlay (dl);
+        const render::ui::Overlay overlay (dl);
         fill_rounded_rect (dl,
                            { tx + 2.0f * u::pt, ty + 4.0f * u::pt, tw, th },
                            16.0f * u::pt,
@@ -1033,7 +1033,6 @@ namespace moppe::game {
                      13.0f * u::pt,
                      m_toast_color,
                      alpha);
-        render::ui::end_overlay (dl);
 
         if (font) {
           const render::TextStyle init_st =
@@ -1084,7 +1083,7 @@ namespace moppe::game {
       opacity[one];
     const PhoneLayout l = compute_layout (width, height, m_slide);
 
-    render::ui::begin_overlay (dl);
+    const render::ui::Overlay overlay (dl);
 
     // Drop shadow behind the smartphone handset.
     fill_rounded_rect (dl,
@@ -1236,7 +1235,6 @@ namespace moppe::game {
                     make_style (11.f * u::pt, text_muted, alpha));
       }
       m_arcade.draw (dl, text, font, l.games, alpha, m_pointer_x, m_pointer_y);
-      render::ui::end_overlay (dl);
       return;
     }
 
@@ -1468,8 +1466,6 @@ namespace moppe::game {
       if (cursor_y < l.chat_area.y - 40.0f * u::pt)
         break;
     }
-
-    render::ui::end_overlay (dl);
 
     if (!font)
       return;

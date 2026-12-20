@@ -1079,7 +1079,7 @@ namespace moppe::game {
     const points_t map_y = lay->map_y;
     const auto view = lay->camera (m_relief);
 
-    render::ui::begin_overlay (dl);
+    const render::ui::Overlay overlay (dl);
 
     // The country dims behind the unfolded survey sheet, which lifts off the
     // scene on a soft two-stage paper shadow.
@@ -1152,8 +1152,6 @@ namespace moppe::game {
     fold_v (map_x + side * (1.0f / 3.0f));
     fold_v (map_x + side * (2.0f / 3.0f));
     fold_h (map_y + side * 0.5f);
-
-    render::ui::end_overlay (dl);
 
     return view;
   }
@@ -1738,7 +1736,7 @@ namespace moppe::game {
       return x >= map_x && x <= map_x + side && y >= map_y && y <= map_y + side;
     };
 
-    render::ui::begin_overlay (dl);
+    const render::ui::Overlay overlay (dl);
 
     engrave_frame (dl, text, font, *lay, camera);
 
@@ -1917,10 +1915,8 @@ namespace moppe::game {
     for (const auto& f : std::views::reverse (features))
       if (f.visible)
         symbol (dl, *f.mark, f.x, f.y, f.scale);
-    if (!font) {
-      render::ui::end_overlay (dl);
+    if (!font)
       return;
-    }
     // A single run per face keeps the glyph atlas bound across names.
     for (const bool bold : { true, false })
       for (const auto& name : names)
@@ -2019,8 +2015,6 @@ namespace moppe::game {
       margin.lookup (*search, match, middle);
     } else
       margin.readout (title, hover, m_sheet.highest_above_sea);
-
-    render::ui::end_overlay (dl);
   }
 
   void MapSheet::draw (render::DrawList& dl,

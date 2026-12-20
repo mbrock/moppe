@@ -586,7 +586,7 @@ namespace moppe {
       bool m_teleport_cut = false;
       std::atomic<bool> m_ready;
 
-      render::DrawList m_world_dl;
+      render::DrawBatch m_world_dl;
       // Where the shadow casters' riders go, to be thrown away.
       render::DrawList m_caster_dl;
     };

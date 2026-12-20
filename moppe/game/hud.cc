@@ -1,4 +1,5 @@
 #include <moppe/game/hud.hh>
+#include <moppe/render/panels.hh>
 #include <moppe/render/renderer.hh>
 #include <moppe/shared/wheel_face.hh>
 
@@ -1126,16 +1127,6 @@ namespace moppe {
         return static_cast<float> (whole) * u::deg;
       }
 
-      void hud_state (DrawList& dl) {
-        render::DrawState s;
-        s.blend = true;
-        s.depth_test = false;
-        s.depth_write = false;
-        s.cull = false;
-        dl.state (s);
-        dl.lit (false);
-        dl.fogged (false);
-      }
     }
 
     int VehicleWaymarks::select (std::span<HudState::Waymark> vehicles,
@@ -1908,7 +1899,7 @@ namespace moppe {
       const auto pt = [&] (auto x, auto y) {
         dl.vertex (points_value (cx + size * x), points_value (cy + size * y));
       };
-      hud_state (dl);
+      const render::ui::Overlay overlay (dl);
       constexpr int steps = 80;
       const auto at = [&] (int i, auto r, auto y) {
         const auto angle = 2.f * PI * i / steps;
@@ -1940,7 +1931,6 @@ namespace moppe {
         (fish ? 1.f : .811f) * size * (.91f + .09f * opacity_value (alpha));
       FieldGuide::draw (
         dl, *m_guide, plate, cx, cy - .021f * size, span, alpha);
-      dl.state (render::DrawState ());
       name[0] =
         static_cast<char> (std::toupper (static_cast<unsigned char> (name[0])));
       TextStyle style;
@@ -2770,7 +2760,7 @@ namespace moppe {
 
       // The picture, as rings of cells cut at the sheet's seams. On large
       // worlds, prefer the crisp local regional sheet when it covers the disc.
-      hud_state (dl);
+      const render::ui::Overlay overlay (dl);
       const auto wrap_chart_delta = [] (meters_t delta, meters_t period) {
         meters_t d =
           delta -
@@ -2884,10 +2874,6 @@ namespace moppe {
         at (inner, c1, s1, transparent);
       }
       dl.end ();
-      dl.state (render::DrawState ());
-      dl.lit (true);
-      dl.fogged (true);
-      dl.color (1, 1, 1, 1);
 
       // The instrument: a soft shade under it, the bezel, and the rim over
       // the picture's edge.
@@ -3407,7 +3393,7 @@ namespace moppe {
       (void)height;
       // Diagnostics are for reading, not for looks: a dark card keeps them
       // legible against any sky.
-      hud_state (dl);
+      const render::ui::Overlay overlay (dl);
       dl.color (0.015f, 0.02f, 0.03f, 0.55f);
       dl.begin (render::Prim::Quads);
       dl.vertex (8.0f, 8.0f);
@@ -3415,10 +3401,6 @@ namespace moppe {
       dl.vertex (268.0f, 153.0f);
       dl.vertex (8.0f, 153.0f);
       dl.end ();
-      dl.state (render::DrawState ());
-      dl.lit (true);
-      dl.fogged (true);
-      dl.color (1, 1, 1, 1);
       if (!m_font)
         return;
       TextStyle style;
@@ -3505,7 +3487,7 @@ namespace moppe {
             : (filtering ? DisplayColor (0.34f, 0.80f, 0.98f)
                          : DisplayColor (0.28f, 0.84f, 0.66f));
 
-      hud_state (dl);
+      const render::ui::Overlay overlay (dl);
       const auto quad = [&] (points_t x,
                              points_t y,
                              points_t w,
@@ -3553,11 +3535,6 @@ namespace moppe {
             accent,
             0.96f * opacity[one]);
 
-      dl.state (render::DrawState ());
-      dl.lit (true);
-      dl.fogged (true);
-      dl.color (1.0f, 1.0f, 1.0f, 1.0f);
-
       TextStyle eyebrow = prompt_words (0.92f * opacity[one]);
       eyebrow.size = 9.0f;
       eyebrow.tracking = 0.12f;
@@ -3603,7 +3580,7 @@ namespace moppe {
 
       if (st.cooking > .52f * proportion[one] && !st.phone_open) {
         m_last_chart_view.reset ();
-        hud_state (dl);
+        const render::ui::Overlay overlay (dl);
         const auto strength = opacity_value (
           ease (((st.cooking.numerical_value_in (one) - .52f) / .48f) *
                 opacity[one]));
@@ -3632,7 +3609,6 @@ namespace moppe {
           dl.color (1, .77f, .35f, strength);
           progress (.5f * width + (2.f * fraction - 1.f) * half, 3.f * u::pt);
         }
-        dl.state (render::DrawState ());
         draw_prompts (text, st, dt, width, height);
         return;
       }
@@ -3659,7 +3635,7 @@ namespace moppe {
       // the font's floats.
       const float w = points_value (width);
       const float h = points_value (height);
-      hud_state (dl);
+      const render::ui::Overlay overlay (dl);
       dl.color (0.02f, 0.02f, 0.025f, 1.0f);
       dl.begin (render::Prim::Quads);
       dl.vertex (0, 0);
@@ -3667,10 +3643,6 @@ namespace moppe {
       dl.vertex (w, h);
       dl.vertex (0, h);
       dl.end ();
-      dl.state (render::DrawState ());
-      dl.lit (true);
-      dl.fogged (true);
-      dl.color (1, 1, 1, 1);
       if (!m_font)
         return;
 
@@ -3928,7 +3900,7 @@ namespace moppe {
                                  bool online) const {
       if (wheel.page () != ActionWheel::interact &&
           wheel.page () != ActionWheel::gear) {
-        hud_state (dl);
+        const render::ui::Overlay overlay (dl);
         dl.color (.012f, .036f, .041f, wheel.menu_open () ? .352f : .179f);
         dl.begin (render::Prim::Quads);
         dl.vertex (0, 0);
@@ -3936,10 +3908,6 @@ namespace moppe {
         dl.vertex (points_value (width), points_value (height));
         dl.vertex (0, points_value (height));
         dl.end ();
-        dl.state (render::DrawState ());
-        dl.lit (true);
-        dl.fogged (true);
-        dl.color (1, 1, 1, 1);
       }
       if (!m_font || !m_shape || !wheel.open ())
         return;
@@ -4199,7 +4167,7 @@ namespace moppe {
                                      const MultiplayerView& view) const {
       const float w = points_value (width);
       const float h = points_value (height);
-      hud_state (dl);
+      const render::ui::Overlay overlay (dl);
       dl.color (0.02f, 0.02f, 0.025f, 0.54f);
       dl.begin (render::Prim::Quads);
       dl.vertex (0, 0);
@@ -4207,10 +4175,6 @@ namespace moppe {
       dl.vertex (w, h);
       dl.vertex (0, h);
       dl.end ();
-      dl.state (render::DrawState ());
-      dl.lit (true);
-      dl.fogged (true);
-      dl.color (1, 1, 1, 1);
       if (!m_font || !m_shape)
         return;
 

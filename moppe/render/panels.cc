@@ -49,22 +49,13 @@ namespace moppe::render::ui {
     }
   }
 
-  void begin_overlay (DrawList& dl) {
+  Overlay::Overlay (DrawList& dl) : m_object (dl) {
     DrawState state;
     state.blend = true;
     state.depth_test = state.depth_write = state.cull = false;
     dl.state (state);
-    dl.set_texture (nullptr);
     dl.lit (false);
     dl.fogged (false);
-  }
-
-  void end_overlay (DrawList& dl) {
-    dl.state (DrawState {});
-    dl.set_texture (nullptr);
-    dl.lit (true);
-    dl.fogged (true);
-    dl.color (1.f, 1.f, 1.f, 1.f);
   }
 
   void rectangle (DrawList& dl, ScreenBounds b) {

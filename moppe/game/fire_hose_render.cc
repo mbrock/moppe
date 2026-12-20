@@ -21,11 +21,8 @@ namespace moppe::game {
     const DisplayColor hose_yellow (0.95f, 0.78f, 0.10f);
     const DisplayColor brass (0.86f, 0.68f, 0.24f);
 
-    render::DrawState solid;
-    solid.cull = false;
-    dl.state (solid);
-    dl.lit (true);
-    dl.fogged (true);
+    const render::DrawList::Object hose_mesh (dl);
+    dl.state ().cull = false;
     dl.material (0.05f * proportion[one],
                  0.62f * proportion[one],
                  0.12f * proportion[one],
@@ -73,8 +70,6 @@ namespace moppe::game {
                     10);
     }
     dl.end ();
-    dl.plain ();
-    dl.state (render::DrawState ());
   }
 
   void draw_fire_nozzle (render::DrawList& dl,
@@ -92,11 +87,8 @@ namespace moppe::game {
     const DisplayColor red_bumper (0.86f, 0.14f, 0.10f);
     const DisplayColor chrome (0.86f, 0.88f, 0.92f);
 
-    render::DrawState solid;
-    solid.cull = false;
-    dl.state (solid);
-    dl.lit (true);
-    dl.fogged (true);
+    const render::DrawList::Object nozzle_mesh (dl);
+    dl.state ().cull = false;
 
     // 1. Gleaming brass Storz inlet coupling behind the hand.
     dl.material (0.90f * proportion[one],
@@ -173,8 +165,5 @@ namespace moppe::game {
                   0.011f * u::m,
                   6);
     dl.end ();
-
-    dl.plain ();
-    dl.state (render::DrawState ());
   }
 }

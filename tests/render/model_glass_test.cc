@@ -169,14 +169,49 @@ MOPPE_TEST (indexing_reuses_only_identical_shader_inputs_across_runs) {
   }
 }
 
+MOPPE_TEST (draw_batch_keeps_geometry_and_origin_but_isolates_producers) {
+  render::DrawBatch batch;
+  batch.clear (position (Vec3 (100, 0, 0)));
+  render::Texture tile;
+  auto& dl = batch.next ();
+  dl.translate (4, 0, 0);
+  dl.set_texture (&tile);
+  dl.state ().blend = true;
+  dl.color (0, 1, 0, 1);
+  dl.push ();
+  dl.set_texture (nullptr);
+  dl.state ().blend = false;
+  dl.color (1, 0, 0, 1);
+  dl.pop ();
+  const auto draw = [] (render::DrawList& list) {
+    list.begin (render::Prim::Triangles);
+    list.vertex (101, 0, 0);
+    list.vertex (102, 0, 0);
+    list.vertex (101, 1, 0);
+    list.end ();
+  };
+  draw (dl);
+  draw (batch.next ());
+  const auto& runs = batch.list ().runs ();
+  const auto& v = batch.list ().vertices ();
+  MOPPE_CHECK (runs.size () == 2 && v.size () == 6);
+  MOPPE_CHECK (runs[0].texture == &tile && runs[0].state.blend);
+  MOPPE_CHECK (!runs[1].texture && !runs[1].state.blend);
+  MOPPE_CHECK (v[0].px == 5 && v[0].color.r == 0);
+  MOPPE_CHECK (v[3].px == 1 && v[3].color.r == 255);
+}
+
 // The exported cabin has glazing inset among opaque panels. Both the
 // streamed recorder and baked meshes consume these same draw runs.
 MOPPE_TEST (helicopter_panes_share_a_late_run_and_keep_their_finish) {
   render::DrawList dl;
+  render::Texture foreign;
+  dl.set_texture (&foreign);
   dl.fogged (false);
   game::model_mesh::record (dl, game::helicopter_model::body);
   const auto& runs = dl.runs ();
   MOPPE_CHECK (runs.size () == 2);
+  MOPPE_CHECK (!runs[0].texture && !runs[1].texture);
   MOPPE_CHECK (!runs[0].state.glass && runs[0].state.depth_write);
   MOPPE_CHECK (runs[1].state.glass && runs[1].state.blend);
   MOPPE_CHECK (!runs[1].state.depth_write);
