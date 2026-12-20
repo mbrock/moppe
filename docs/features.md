@@ -368,6 +368,9 @@ build, test, and change the code; read this when working on a feature.
   On the latter, `shore:mend` leaves a spare at the foot of the pier.
   Press `E` to pick it up and `E` at the far end to fit the last board.
   Try `MOPPE_WALK_CAMERA=mooring` for the view from the water.
+  If a household can supply the pier by water, `shore:home` starts
+  at its door and `shore:yard` by its skiff. Follow the [crossing
+  survey](across-the-lake.md) from the woodlot to the working pier.
   Add `MOPPE_SHORE_TRACE=1` to a recording of `shore:trail` for the
   [journey player](shore-centers.md#from-fork-to-water).
   Try the [rock material study](rock-relief.md) with `MOPPE_ROCK=relief`.

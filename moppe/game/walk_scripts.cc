@@ -2,6 +2,7 @@
 // deterministic input it drives the walker with.
 
 #include <moppe/environment.hh>
+#include <moppe/game/boatyard.hh>
 #include <moppe/game/capture_scripts.hh>
 #include <moppe/game/riga_reel.hh>
 #include <moppe/game/staging_lane.hh>
@@ -10,6 +11,7 @@
 #include <moppe/shared/caddy_model.hh>
 #include <moppe/shared/fishing.hh>
 #include <moppe/shared/riga_walk.hh>
+#include <moppe/shared/site_frame.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -304,6 +306,24 @@ namespace moppe::game {
       stand = { car.point (door + displacement (
                                     -.16f * u::m, meters_t {}, -.40f * u::m)),
                 car.point (displacement (caddy_model::seat_passenger)) };
+    } else if (script == "shore:yard" || script == "shore:home") {
+      const auto& yard = s.places.layout.boatyard;
+      if (!yard) {
+        std::cerr << "moppe: no boatyard for this visit\n";
+        return;
+      }
+      const auto& jetty = yard->jetty;
+      s.session.boat ().place (
+        at_height (yard->crossing.points.front (), yard->crossing.level),
+        jetty.out,
+        yard->crossing.level);
+      const auto& path = yard->path.points;
+      if (script == "shore:home")
+        stand = { s.ground.on_ground (path.front ()),
+                  s.ground.on_ground (path[1]) };
+      else
+        stand = { moved (jetty.root, jetty.out, -12.f * u::m),
+                  moved (jetty.root, jetty.out, jetty.length) };
     } else if (script == "shore:tree") {
       const auto& bench = s.places.layout.tree_bench;
       if (!bench) {
@@ -791,6 +811,36 @@ namespace moppe::game {
     if (script == "passenger") {
       input.toggle_mount = t < 1.1f * u::s && t + interval >= 1.1f * u::s &&
                            s.session.mount_within_reach () == Machine::caddy;
+      return input;
+    }
+    if (script == "shore:home" || script == "shore:yard") {
+      const auto& yard = s.places.layout.boatyard;
+      if (!yard)
+        return input;
+      const auto& walker = s.session.walker ();
+      const auto& pier = yard->jetty;
+      const auto tip = moved (pier.root, pier.out, pier.length);
+      const auto period = s.ground.period ();
+      const SiteFrame bay { pier.root, pier.out };
+      const auto offset = bay.local (walker.position (), period);
+      const auto gap = length (plan (offset));
+      auto aim = tip;
+      if (script == "shore:home" && gap > 8.f * u::m &&
+          (gap > pier.length + 2.f * u::m || z_of (offset) < meters_t {} ||
+           abs (x_of (offset)) > pier.half_width))
+        aim = at_height (
+          along_trail (yard->path, plan (walker.position ()), period),
+          meters_t {});
+      const auto target =
+        terrain::nearest_image (aim, walker.position (), s.ground.period ());
+      const auto reading = steer_toward (
+        walker, target, 1.8f * u::rad / u::s, interval, input.look_yaw);
+      if (reading.ahead > .8f && reading.distance > 1.25f * u::m &&
+          t > .8f * u::s)
+        input.drive = ahead;
+      if (std::fmod (seconds_value (t), 3.f) < seconds_value (interval))
+        std::cerr << "moppe: yard walk " << seconds_value (t) << " s, "
+                  << meters_value (gap) << " m from the bank\n";
       return input;
     }
     if (script == "shore:tree") {

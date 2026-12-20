@@ -4,6 +4,7 @@
 
 #include <moppe/carpentry/brygga.hh>
 #include <moppe/environment.hh>
+#include <moppe/game/boatyard.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/rail_route.hh>
 #include <moppe/game/scene_lights.hh>
@@ -77,6 +78,69 @@ namespace moppe::game {
       pier.root = terrain::at_elevation (plan (pier.root), pier.deck);
       pier.fitted = std::make_shared<const Brygga> (std::move (*stage));
       return true;
+    }
+  }
+
+  namespace {
+    void open_yard_paths (PlacesPlan& places,
+                          const WorldGround& ground,
+                          const Boatyard& yard) {
+      for (const auto* trail : { &yard.path, &yard.woodlot }) {
+        const auto& line = trail->points;
+        for (std::size_t i = 1; i < line.size (); ++i) {
+          const auto a = line[i - 1];
+          const auto d = line[i] - a;
+          const int count =
+            int (std::ceil (scalar_value (length (d) / (1.4f * u::m))));
+          for (int j = 0; j < count; ++j) {
+            const auto p =
+              terrain::wrap (a + d * (float (j) / count), ground.period ());
+            places.clearings.push_back ({ ground.on_ground (p), 1.6f * u::m });
+          }
+        }
+      }
+      const auto& pier = yard.jetty;
+      places.clearings.push_back (
+        { ground.on_ground (yard.path.post), 1.5f * u::m });
+      for (auto d = -9.f * u::m; d <= pier.length; d += 2.f * u::m) {
+        const auto p = spatial::moved (pier.root, pier.out, d);
+        places.clearings.push_back (
+          { p, d < meters_t {} ? 4.7f * u::m : 2.f * u::m });
+      }
+    }
+
+    void fit_working_berth (PlacesPlan& places,
+                            const WorldGround& ground,
+                            const std::optional<Jetty>& client) {
+      if (!places.boatyard)
+        return;
+      auto yard = std::make_shared<Boatyard> (*places.boatyard);
+      places.boatyard.reset ();
+      if (!client ||
+          !fit_bearings (yard->jetty, ground, .9f * proportion[one])) {
+        std::cerr << "moppe: no service between these banks\n";
+        return;
+      }
+      auto route =
+        sound_crossing (yard->jetty, *client, ground.place_ground ());
+      if (!route) {
+        std::cerr << "moppe: the adjusted berth closed the route\n";
+        return;
+      }
+      yard->crossing = std::move (*route);
+      const auto& jetty = yard->jetty;
+      std::cerr << "moppe: boatyard " << yard->name << " at "
+                << meters_value (x_of (jetty.root)) << ' '
+                << meters_value (y_of (jetty.root)) << ' '
+                << meters_value (z_of (jetty.root)) << ", "
+                << meters_value (yard->woodlot.distance) << " m to wood, "
+                << meters_value (yard->path.distance) << " m to stage, "
+                << meters_value (yard->crossing.distance) << " m by skiff, "
+                << meters_value (yard->crossing.least_depth)
+                << " m minimum depth"
+                << ", " << seconds_value (yard->travel_time ()) << " s\n";
+      places.stages.push_back (jetty);
+      places.boatyard = std::move (yard);
     }
   }
 
@@ -204,6 +268,19 @@ namespace moppe::game {
                 << meters_value (sauna_trail.distance) << " m on foot\n";
     }
     riga = plan_riga_sites (ground, layout, earthworks, spawn, world_seed);
+    if (shore && shore->jetty) {
+      auto yard = plan_boatyard (layout, ground.place_ground (), *shore->jetty);
+      if (yard &&
+          (!shore->delivery || yard->travel_time () < shore->delivery->time) &&
+          !ground.frozen_water (yard->crossing.points.front ())) {
+        const auto& farm = layout.farms[yard->farm];
+        yard->name = !farm.homestead && farm.place < names.size ()
+                       ? names[farm.place]
+                       : "Båtbygget";
+        open_yard_paths (layout, ground, *yard);
+        layout.boatyard = std::make_shared<const Boatyard> (std::move (*yard));
+      }
+    }
     layout.index_footprints ();
     std::cerr << "moppe: railway: " << meters_value (rail.length ()) << " m, "
               << rail.buses () << " trains, " << rail.stops ().size ()
@@ -336,6 +413,8 @@ namespace moppe::game {
         std::cerr << "moppe: no room for a jetty among the trees\n";
       }
     }
+    if (shore)
+      fit_working_berth (layout, ground, shore->jetty);
     {
       MOPPE_PROFILE_ZONE ("startup.build_camps");
       place_camps (

@@ -4,6 +4,7 @@
 
 #include <moppe/game/animal_render.hh>
 #include <moppe/game/boarding.hh>
+#include <moppe/game/boatyard.hh>
 #include <moppe/game/brygga_render.hh>
 #include <moppe/game/effects_render.hh>
 #include <moppe/game/fleet_render.hh>
@@ -936,6 +937,15 @@ namespace moppe {
             floors.add (
               *boat, pier->out, 1.02f * u::m, 2.26f * u::m, .18f * u::m);
         }
+      }
+      if (const auto& yard = m_places.layout.boatyard) {
+        const auto& j = yard->jetty;
+        floors.add (j.root,
+                    j.out,
+                    j.half_width + .38f * u::m,
+                    j.length / 2 + .4f * u::m,
+                    .7f * u::m,
+                    j.length / 2);
       }
       // Never let a patch of fern or tall grass stick through the pan.
       // Keep the building masks independent of this small clearing.

@@ -2,6 +2,7 @@
 
 #include <moppe/environment.hh>
 #include <moppe/game/actor_models.hh>
+#include <moppe/game/boatyard.hh>
 #include <moppe/game/demo_staging.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/memory_report.hh>
@@ -212,6 +213,15 @@ namespace moppe {
         m_signs.add_path (
           trail.post, m_sign_names.size (), "Viken", trail.points);
         m_sign_names.emplace_back ("Viken");
+      }
+      if (const auto& yard = m_places.layout.boatyard) {
+        const auto& trail = yard->path;
+        m_generated_world->add_footpath (trail.points);
+        if (!yard->woodlot.points.empty ())
+          m_generated_world->add_footpath (yard->woodlot.points);
+        m_signs.add_path (
+          trail.post, m_sign_names.size (), "Båtvarv", trail.points);
+        m_sign_names.emplace_back ("Båtvarv");
       }
       if (m_places.sauna) {
         const auto& trail = m_places.sauna_trail;

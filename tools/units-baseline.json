@@ -43,11 +43,11 @@
     },
     "Game logic": {
       "share": 98.6,
-      "files": 255,
-      "typed": 8657,
+      "files": 259,
+      "typed": 8720,
       "raw_float": 50,
       "raw_vector": 77,
-      "escapes": 3831
+      "escapes": 3840
     },
     "Garden planner": {
       "share": 63.9,
@@ -84,10 +84,10 @@
     "Places & camp": {
       "share": 98.7,
       "files": 17,
-      "typed": 1791,
+      "typed": 1792,
       "raw_float": 15,
       "raw_vector": 8,
-      "escapes": 756
+      "escapes": 765
     },
     "Platform game interface": {
       "share": 93.9,
@@ -131,11 +131,11 @@
     },
     "Tests": {
       "share": 68.7,
-      "files": 180,
-      "typed": 2600,
-      "raw_float": 926,
+      "files": 181,
+      "typed": 2607,
+      "raw_float": 929,
       "raw_vector": 261,
-      "escapes": 2556
+      "escapes": 2558
     },
     "Vehicles & on-foot body": {
       "share": 91.6,

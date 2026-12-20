@@ -1,6 +1,7 @@
 #include <moppe/game/places.hh>
 
 #include <moppe/carpentry/brygga.hh>
+#include <moppe/game/boatyard.hh>
 #include <moppe/game/brygga_render.hh>
 #include <moppe/game/cairn.hh>
 #include <moppe/game/camp.hh>
@@ -2403,7 +2404,9 @@ namespace moppe::game {
                                 direction_value (stage.out),
                                 position_value (stage.root)),
         });
-        if (!stage.fitted->tended ())
+        // The working berth is for the playable skiff.
+        if (!stage.fitted->tended () ||
+            (plan.boatyard && stage.fitted == plan.boatyard->jetty.fitted))
           continue;
       } else {
         bake (stage.root, 1800.0f * u::m, [&] (render::DrawList& dl) {
