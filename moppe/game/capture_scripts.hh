@@ -8,6 +8,7 @@
 #include <moppe/game/camp.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/input_frame.hh>
+#include <moppe/game/market_outing.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/gfx/mat4.hh>
@@ -72,6 +73,7 @@ namespace moppe::game {
       std::size_t next = 1;
     };
     Delivery delivery;
+    market::Outing::State outing;
   };
 
   // The cameras automated captures film with (MOPPE_WALK_CAMERA=side,

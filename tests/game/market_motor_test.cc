@@ -9,6 +9,7 @@
 #include <moppe/game/market_chart.hh>
 #include <moppe/game/market_company.hh>
 #include <moppe/game/market_motor.hh>
+#include <moppe/game/market_outing.hh>
 #include <moppe/game/market_ride.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/terrain/torus.hh>
@@ -535,4 +536,54 @@ MOPPE_TEST (market_bench_separates_loading_and_departure_on_the_same_road) {
   MOPPE_CHECK (!meal ().service);
   logic.m_total_time = play_time (5520);
   MOPPE_CHECK (!meal ().trail);
+}
+
+MOPPE_TEST (market_outing_needs_the_same_box_and_a_ride_home_after_supper) {
+  using namespace test_lorry;
+  MarketDay day;
+  auto& job = day.hauls.emplace_back ();
+  job.unload.hall = 1;
+  job.unload.back = 1547.f * s;
+  job.errands = { 0 };
+  auto& meal = day.suppers.emplace_back ();
+  meal.hall = 1;
+  meal.ready = 1531.f * s;
+  meal.leave_fire = 2146.f * s;
+  meal.at_table = 2995.f * s;
+  meal.leave_table = 3003.f * s;
+  meal.home = 3989.f * s;
+  auto& garden = day.errands.emplace_back ();
+  const auto a = plan_position (100.f * m, 30.f * m);
+  const auto b = plan_position (160.f * m, 30.f * m);
+  job.load.passenger.points = job.unload.passenger.points = { a, b };
+  garden.walk.points = { a, b };
+  meal.walk.points = { b, plan_position (1441.f * m, 30.f * m) };
+  meal.walk.distance = 1281.f * m;
+  for (auto town : { "Coast", "Hill" }) {
+    auto& h = day.halls.emplace_back ();
+    h.name = town;
+    h.bay.guest = displacement (1.72f * m, .52f * m, -4.25f * m);
+  }
+
+  auto visit = [&] { return Outing::find (day, "Coast"); };
+  MOPPE_CHECK (!visit ());
+  job.homeward.emplace ();
+  job.homeward->depart = 3137.f * s;
+  MOPPE_CHECK (!visit ());
+  meal.errand = 0;
+  auto easy = visit ();
+  MOPPE_CHECK (easy && easy->pace < 1.f * control_signal[one]);
+  MOPPE_CHECK (!Outing::find (day, "Hill"));
+  job.homeward->depart = 2750.f * s;
+  MOPPE_CHECK (!visit ());
+  job.homeward->depart = 3137.f * s;
+  meal.leave_fire = 1000.f * s;
+  meal.at_table = 1849.f * s;
+  meal.leave_table = 1857.f * s;
+  meal.home = 2843.f * s;
+  MOPPE_CHECK (!visit ());
+  job.homeward->depart = 3900.f * s;
+  MOPPE_CHECK (visit () && visit ()->pace == 1.f * control_signal[one]);
+  job.load.passenger.points.clear ();
+  MOPPE_CHECK (!visit ());
 }

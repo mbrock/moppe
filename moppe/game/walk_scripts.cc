@@ -105,6 +105,11 @@ namespace moppe::game {
                line.tangent (pair.meeting) };
     }
 
+    std::optional<market::Outing> outing (const MarketDay& day) {
+      const auto* name = environment ("MOPPE_MARKET");
+      return market::Outing::find (day, name ? name : "");
+    }
+
     bool from_counter (std::string_view script) {
       return script == "market:parcel" || script == "market:meet" ||
              script == "market:store";
@@ -529,30 +534,34 @@ namespace moppe::game {
     plan_position_t along_trail (const SiteTrail& trail,
                                  plan_position_t at,
                                  plan_extent_t period,
-                                 meters_t ahead = 3.2f * u::m) {
+                                 meters_t ahead = 3.2f * u::m,
+                                 bool reverse = false) {
       const auto& path = trail.points;
-      auto foot = path.front ();
+      const auto point = [&] (std::size_t i) {
+        return path[reverse ? path.size () - 1 - i : i];
+      };
+      auto foot = point (0);
       auto nearest = trail.distance;
       std::size_t next = 1;
       for (std::size_t i = 1; i < path.size (); ++i) {
-        const auto step = path[i] - path[i - 1];
-        const auto delta = terrain::torus_offset (path[i - 1], at, period);
+        const auto step = point (i) - point (i - 1);
+        const auto delta = terrain::torus_offset (point (i - 1), at, period);
         const auto t = std::clamp (
           scalar_value (dot (step, delta) / dot (step, step)), 0.f, 1.f);
         const auto gap = length (delta - step * t);
         if (gap < nearest) {
           nearest = gap;
-          foot = path[i - 1] + step * t;
+          foot = point (i - 1) + step * t;
           next = i;
         }
       }
       for (; next < path.size (); ++next) {
-        const auto step = path[next] - foot;
+        const auto step = point (next) - foot;
         const auto span = length (step);
         if (span > ahead)
           return foot + step * scalar_value (ahead / span);
         ahead -= span;
-        foot = path[next];
+        foot = point (next);
       }
       return foot;
     }
@@ -1253,6 +1262,27 @@ namespace moppe::game {
       stand = { car.point (door + displacement (
                                     -.16f * u::m, meters_t {}, -.40f * u::m)),
                 car.point (displacement (caddy_model::seat_passenger)) };
+    } else if (script == "market:round") {
+      const auto& day = s.places.layout.market;
+      const auto trip = day ? outing (*day) : std::nullopt;
+      if (!trip) {
+        std::cerr << "moppe: no round trip from this market\n";
+        return;
+      }
+      const auto& path = trip->carrier.walk.points;
+      if (trip->carrier.deck_length > meters_t {}) {
+        const auto back = direction_of (path.front () - path[1]);
+        stand = { at_height (path.front () + along (back, .602f * u::m),
+                             trip->carrier.deck_height + .066f * u::m),
+                  at_height (path[1], trip->carrier.deck_height) };
+      } else {
+        stand = { s.ground.on_ground (path.front ()),
+                  s.ground.on_ground (path[1]) };
+      }
+      std::cerr << "moppe: visiting "
+                << day->name (
+                     day->traffic.deliveries[trip->meal.delivery].destination)
+                << " from " << day->halls[trip->job.load.hall].name << '\n';
     } else if (at_garden (script)) {
       const auto& day = s.places.layout.market;
       const auto* pair = day ? in_garden (*day) : nullptr;
@@ -1694,7 +1724,7 @@ namespace moppe::game {
     // the body play a step up while the camera is already at full height.
     // A return visit starts out on the dry deck. Sampling the
     // terrain there would put both feet on the bottom of the lake.
-    const auto at = script == "shore:visit"
+    const auto at = script == "shore:visit" || script == "market:round"
                       ? stand->first
                       : s.ground.on_ground (plan (stand->first));
     const direction_t facing =
@@ -1946,6 +1976,44 @@ namespace moppe::game {
       if (std::fmod (seconds_value (t), 3.f) < seconds_value (interval))
         std::cerr << "moppe: yard walk " << seconds_value (t) << " s, "
                   << meters_value (gap) << " m from the bank\n";
+      return input;
+    }
+    if (script == "market:round") {
+      const auto& day = s.places.layout.market;
+      const auto trip = day ? outing (*day) : std::nullopt;
+      if (!trip)
+        return input;
+      log_shore_walk (s, t, interval);
+      auto& state = m_state.outing;
+      const auto intent = trip->guide (s, state, t, input);
+      if (intent.supper) {
+        supper_input (s,
+                      trip->meal,
+                      "market:meet",
+                      t - state.since + 1.18f * u::s,
+                      interval,
+                      input);
+        if (s.session.logic ().m_hospitality.carrying)
+          input.drive = std::min (input.drive, trip->pace);
+      } else if (intent.face || intent.walk) {
+        const auto feet = s.session.walker ().position ();
+        const auto period = s.ground.period ();
+        const auto q = intent.face ? *intent.face
+                                   : along_trail (*intent.walk,
+                                                  plan (feet),
+                                                  period,
+                                                  1.05f * u::m,
+                                                  intent.reverse);
+        const auto target =
+          terrain::nearest_image (at_height (q, {}), feet, period);
+        const auto turn = steer_toward (s.session.walker (),
+                                        target,
+                                        2.67f * u::rad / u::s,
+                                        interval,
+                                        input.look_yaw);
+        if (turn.ahead > .85f)
+          input.drive = intent.pace;
+      }
       return input;
     }
     if (script.starts_with ("market")) {

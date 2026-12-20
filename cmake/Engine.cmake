@@ -330,6 +330,7 @@ set(MOPPE_APPLICATION_SOURCES
   moppe/game/world_loading.cc
   moppe/game/game_sauna.cc
   moppe/game/downhill_clock.cc
+  moppe/game/market_outing.cc
 )
 
 set(MOPPE_APPLE_COMMON_SOURCES
