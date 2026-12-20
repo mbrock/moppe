@@ -1,6 +1,7 @@
 #include <moppe/game/convivial_places.hh>
 #include <moppe/game/market.hh>
 #include <moppe/game/market_company.hh>
+#include <moppe/game/market_driver.hh>
 #include <moppe/game/market_routes.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -411,4 +412,128 @@ MOPPE_TEST (market_people_can_miss_each_other_but_never_their_own_box) {
   MOPPE_CHECK (!at (0, 69.f * s).greeting);
   MOPPE_CHECK (length (plan (at (0, 69.f * s).walker.position) -
                        day.errands[0].walk.points[0]) < .01f * m);
+}
+
+MOPPE_TEST (market_one_driver_can_follow_both_boxes_over_the_seam) {
+  using namespace test_market;
+  using namespace moppe::game;
+  constexpr auto m = u::m;
+  constexpr auto s = u::s;
+  Island coast;
+  auto wharf = coast.place (Kind::Harbor, 15300, 4, 132);
+  auto garden = coast.place (Kind::Garden, 15300, 15944);
+  auto town = coast.place (Kind::Village, 2600, 4);
+  coast.join (wharf, town);
+  coast.join (wharf, garden, Tier::Trail);
+  MarketDay day;
+  day.traffic = coast.run ();
+  day.names = { "Hamn", "Gård", "By" };
+  day.doors.resize (3);
+  day.doors[town] = at_height (plan_position (2600, 29), 53.f * m);
+  const auto contact = [] (plan_position_t) { return 53.f * u::m; };
+  const auto level = [&] (plan_position_t p) {
+    return carpentry::Sounding { contact (p), contact (p) };
+  };
+  PlaceGround land { .ground =
+                       [] (plan_position_t) {
+                         return terrain::surface_elevation_point (53.f * u::m);
+                       },
+                     .water =
+                       [] (plan_position_t) {
+                         return terrain::surface_elevation_point (50.f * u::m);
+                       },
+                     .period = coast.graph.period };
+  ConvivialPlacesPlan built;
+  PlacesPlan places;
+  for (const auto& stop : stops (day)) {
+    auto h = raise_hall (stop, day, coast.graph, places, land, level);
+    MOPPE_CHECK (h.has_value ());
+    day.halls.push_back (std::move (*h));
+  }
+  MOPPE_CHECK (day.halls.size () == 2 && day.halls[0].stop.node == wharf);
+  const auto& run = day.traffic.runs.at (day.halls[0].stop.run);
+  MOPPE_CHECK (run.cargo.size () == 2);
+  for (auto& k : run.cargo) {
+    const auto& d = day.traffic.deliveries[k.delivery];
+    auto& e = day.errands.emplace_back ();
+    e.goods = d.goods;
+    e.delivery = k.delivery;
+    e.slot = d.goods == Goods::greens ? 0 : 1;
+    e.arrive = run.depart - 150.f * s;
+    e.depart = run.depart;
+    e.shelf = shelf (day.halls[0], e.slot);
+  }
+  const auto arrange = [&] {
+    return freight (
+      day, coast.graph, built, places, land, [&] (plan_position_t) {
+        return level;
+      });
+  };
+  // No safe lay-by at high water, and no pickup for late arrivals.
+  auto saved = land.water;
+  land.water = land.ground;
+  MOPPE_CHECK (arrange ().empty ());
+  land.water = saved;
+  day.errands[0].arrive += 145.f * s;
+  MOPPE_CHECK (arrange ().empty ());
+  day.errands[0].arrive -= 145.f * s;
+  day.hauls = arrange ();
+  MOPPE_CHECK (day.hauls.size () == 1);
+  const auto& job = day.hauls[0];
+  const auto at = [&] (seconds_t t) {
+    return service (day, job, t, land.period, contact);
+  };
+  for (const auto& h : day.halls) {
+    MOPPE_CHECK (!stock_shelf (day, h, 0) && !stock_shelf (day, h, 1));
+  }
+  MOPPE_CHECK (job.load.out > day.errands[0].arrive + 20.f * s);
+  MOPPE_CHECK (job.load.back < run.depart && job.unload.out > run.arrive);
+  const auto middle = at ((run.depart + run.arrive) / 2);
+  MOPPE_CHECK (!middle.walking);
+  MOPPE_CHECK (middle.box[0].by == Custody::truck &&
+               middle.box[1].by == Custody::truck);
+  MOPPE_CHECK (length (plan (middle.box[0].frame.at) -
+                       plan (middle.box[1].frame.at)) > .57f * m);
+  for (const auto* stop : { &job.load, &job.unload }) {
+    MOPPE_CHECK (stop->legs.size () == 5);
+    for (const auto& leg : stop->legs) {
+      MOPPE_CHECK (leg.stations.back () == leg.walk.distance);
+      MOPPE_CHECK (leg.finish > leg.start);
+    }
+    const auto middle = at ((stop->legs[1].start + stop->legs[1].finish) / 2);
+    MOPPE_CHECK (middle.walking && middle.walking->lift);
+    MOPPE_CHECK (middle.box[day.errands[0].slot].by == Custody::driver);
+    auto previous = at (stop->out);
+    for (auto time = stop->out + .05f * s; time < stop->back;
+         time += .05f * s) {
+      const auto now = at (time);
+      MOPPE_CHECK (now.walking && previous.walking);
+      MOPPE_CHECK (
+        length (terrain::torus_offset (plan (previous.walking->position),
+                                       plan (now.walking->position),
+                                       land.period)) < .1f * m);
+      int hands = 0;
+      for (const auto& e : day.errands) {
+        const auto& box = now.box[e.slot];
+        const auto& prev = previous.box[e.slot];
+        hands += box.by == Custody::driver;
+        MOPPE_CHECK (handed_over (day, e, time) ==
+                     (box.by != Custody::supplier));
+        const auto p = prev.by == Custody::supplier ? e.shelf : prev.frame.at;
+        if (box.by != Custody::supplier) {
+          const auto q = terrain::nearest_image (box.frame.at, p, land.period);
+          MOPPE_CHECK (length (plan (p) - plan (q)) < .19f * m);
+          MOPPE_CHECK (abs (y_of (p) - y_of (q)) < .27f * m);
+        }
+      }
+      MOPPE_CHECK (hands <= 1);
+      previous = now;
+    }
+  }
+  const auto after = at (run.arrive + 90.f * s);
+  for (const auto& e : day.errands) {
+    const auto& b = after.box[e.slot];
+    MOPPE_CHECK (b.by == Custody::receiver);
+    MOPPE_CHECK (b.frame.at == shelf (day.halls[1], e.slot));
+  }
 }

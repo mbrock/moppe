@@ -91,6 +91,16 @@ namespace moppe::game {
                 << h.stop.fish << " fish, " << h.stop.greens << " greens, seat "
                 << bool (h.bay.guest) << ", side " << h.bay.side () << '\n';
     }
+    for (const auto& h : hauls) {
+      const auto& run = traffic.runs[h.run];
+      std::cerr << "moppe: pickup " << halls[h.load.hall].name << " to "
+                << halls[h.unload.hall].name << " with " << h.errands.size ()
+                << " boxes, " << seconds_value (h.load.out) << " to "
+                << seconds_value (h.load.back) << " s, on road "
+                << seconds_value (run.depart) << " to "
+                << seconds_value (run.arrive) << " s, back in cab "
+                << seconds_value (h.unload.back) << " s\n";
+    }
     for (const auto& e : errands) {
       const auto& h = halls[e.hall];
       std::cerr << "moppe: errand " << h.stop.node << ' ' << e.delivery << ' '

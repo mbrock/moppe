@@ -420,6 +420,37 @@ namespace moppe::game::market {
     }
   }
 
+  SiteTrail yard_walk (const MarketDay& day,
+                       const ConvivialPlacesPlan& built,
+                       const PlacesPlan& places,
+                       const PlaceGround& land,
+                       spatial::PlanFrame truck,
+                       plan_position_t from,
+                       plan_position_t to) {
+    using namespace lanes;
+    Line link { from, terrain::nearest_image (to, from, land.period) };
+    truck.at = terrain::nearest_image (truck.at, from, land.period);
+    Court court { land, link, {} };
+    court.protect (built, places, day);
+    for (int i = -1; i <= 1; ++i)
+      for (int j = -3; j <= 3; ++j) {
+        const auto p = truck.world (i * 1.03f * m, j * .825f * m);
+        for (const auto& c : court.claims)
+          if (c.clearance (p) < .38f * m)
+            return {};
+      }
+    court.claims.push_back ({ truck, 1.01f * m, 2.53f * m });
+    Net net { court, {}, 0, {}, {} };
+    auto path = net.trace (link.front (), link.back ());
+    if (path.size () < 2)
+      return {};
+    SiteTrail trail;
+    trail.points = std::move (path);
+    for (std::size_t k = 1; k < trail.points.size (); ++k)
+      trail.distance += length (trail.points[k] - trail.points[k - 1]);
+    return trail;
+  }
+
   std::vector<Errand> errands (const MarketDay& day,
                                const terrain::RouteGraph& graph,
                                const ConvivialPlacesPlan& built,

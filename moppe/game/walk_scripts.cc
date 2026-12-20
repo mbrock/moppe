@@ -8,6 +8,7 @@
 #include <moppe/game/capture_scripts.hh>
 #include <moppe/game/market.hh>
 #include <moppe/game/market_company.hh>
+#include <moppe/game/market_driver.hh>
 #include <moppe/game/riga_reel.hh>
 #include <moppe/game/skiff_pilot.hh>
 #include <moppe/game/staging_lane.hh>
@@ -81,6 +82,12 @@ namespace moppe::game {
       for (const auto& h : day.halls) {
         if (name && *name && name != h.name)
           continue;
+        if (script == "market:road" &&
+            !std::ranges::any_of (day.hauls, [&] (const market::Haul& k) {
+              return &day.halls[k.load.hall] == &h ||
+                     &day.halls[k.unload.hall] == &h;
+            }))
+          continue;
         if (script == "market:guest" && !h.bay.guest)
           continue;
         if (script == "market:greens" || script == "market:fish") {
@@ -149,6 +156,65 @@ namespace moppe::game {
                  -side * .68f * m, top + .74f * m, h->bay.back () - .37f * m),
                displacement (side * .41f * m, top + .32f * m, -4.47f * m),
                35.f * u::deg);
+      if (camera == "tail" || camera == "bed" || camera == "roadside" ||
+          camera == "truck" || camera == "kerb" || camera == "rounds") {
+        for (const auto& job : day.hauls) {
+          if (&day.halls[job.load.hall] != h &&
+              &day.halls[job.unload.hall] != h)
+            continue;
+          const auto& run = day.traffic.runs[job.run];
+          const auto now = market::phase (bus_time (s.session.logic ()));
+          const auto level = [&] (plan_position_t p) {
+            return mov::mesh_contact (s.ground.surface (), p).height;
+          };
+          const auto service = market::service (day, job, now, period, level);
+          const auto& truck = service.pickup;
+          const SiteFrame at { truck.position,
+                               spatial::level_dir (truck.forward) };
+          if (camera == "tail")
+            place (at,
+                   displacement (-3.82f * m, 1.42f * m, -4.29f * m),
+                   displacement ({}, .64f * m, -2.61f * m),
+                   31.55f * u::deg);
+          if (camera == "bed")
+            place (at,
+                   displacement (.12f * m, 1.59f * m, -.73f * m),
+                   displacement ({}, .55f * m, -2.73f * m),
+                   50.f * u::deg);
+          if (camera == "truck")
+            place (at,
+                   displacement (3.592f * m, 2.77f * m, -6.12f * m),
+                   displacement ({}, .79f * m, .52f * m),
+                   40.f * u::deg);
+          if (camera == "kerb")
+            place (at,
+                   displacement (-9.8f * m, 4.35f * m, 1.25f * m),
+                   displacement ({}, .56f * m, -3.47f * m),
+                   38.f * u::deg);
+          if (camera == "rounds") {
+            const auto eye = displacement (-6.42f * m, 1.88f * m, -.35f * m);
+            const auto target =
+              service.walking ? at.local (service.walking->position, period) +
+                                  displacement ({}, .97f * m, {})
+                              : displacement ({}, .65f * m, {});
+            place (at, eye, target, 29.f * u::deg);
+          }
+          if (camera == "roadside") {
+            const auto* start = environment ("MOPPE_MARKET_START");
+            const auto base =
+              (start ? std::strtof (start, nullptr) : 0.f) * u::s;
+            const auto line =
+              job.road.drive (base + 3.68f * u::s - run.depart).frame;
+            auto p = SiteFrame::at_height (line, level (line.at));
+            place (p,
+                   displacement (5.5f * m, 1.36f * m, 4.14f * m),
+                   p.local (truck.position, period) +
+                     displacement ({}, .48f * m, {}),
+                   34.f * u::deg);
+          }
+        }
+        return;
+      }
       if (camera != "source" && camera != "laden")
         return;
       const auto now = market::phase (bus_time (s.session.logic ()));
@@ -721,8 +787,9 @@ namespace moppe::game {
       stand = { car.point (door + displacement (
                                     -.16f * u::m, meters_t {}, -.40f * u::m)),
                 car.point (displacement (caddy_model::seat_passenger)) };
-    } else if (script == "market" || script == "market:guest" ||
-               script == "market:greens" || script == "market:fish") {
+    } else if (script == "market" || script == "market:road" ||
+               script == "market:guest" || script == "market:greens" ||
+               script == "market:fish") {
       const auto& day = s.places.layout.market;
       const auto* chosen = day ? visit_market (*day, script) : nullptr;
       if (!chosen) {
@@ -753,6 +820,18 @@ namespace moppe::game {
             stand = { origin, start };
             break;
           }
+      } else if (script == "market:road") {
+        for (const auto& job : day->hauls) {
+          if (&day->halls[job.load.hall] != chosen &&
+              &day->halls[job.unload.hall] != chosen)
+            continue;
+          const auto& run = day->traffic.runs[job.run];
+          const auto now = market::phase (bus_time (s.session.logic ()));
+          const auto frame =
+            job.road.drive (now + 3.68f * u::s - run.depart).frame;
+          stand = { s.ground.on_ground (frame.world (-6.3f * u::m, {})),
+                    s.ground.on_ground (frame.at) };
+        }
       } else if (script == "market:guest") {
         const auto seat = f.world (*chosen->bay.guest);
         stand = { moved (seat, f.across (), chosen->bay.side () * .86f * u::m),

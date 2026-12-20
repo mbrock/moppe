@@ -1,6 +1,7 @@
 #include <moppe/game/market_company.hh>
 
 #include <moppe/game/market.hh>
+#include <moppe/game/market_driver.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -60,14 +61,16 @@ namespace moppe::game::market {
     }
 
     struct Track {
-      const Errand& e;
+      const SiteTrail& walk;
+      const std::vector<meters_t>& stations;
+      direction_t facing;
       plan_position_t at (meters_t d) const {
-        const auto& path = e.walk.points;
+        const auto& path = walk.points;
         if (d <= meters_t {})
           return path.front ();
-        if (d >= e.walk.distance)
+        if (d >= walk.distance)
           return path.back ();
-        const auto& t = e.stations;
+        const auto& t = stations;
         const auto k =
           std::size_t (std::ranges::upper_bound (t, d) - t.begin ());
         auto a = path[k - 1], z = path[k];
@@ -76,18 +79,21 @@ namespace moppe::game::market {
       plan_position_t point (meters_t d) const {
         // Round the kink within a boot's width. Use a short chord
         // for the turn so shoulders start to follow before the feet.
-        const auto r = std::clamp (
-          std::min (d, e.walk.distance - d), meters_t {}, .416f * m);
+        const auto r =
+          std::clamp (std::min (d, walk.distance - d), meters_t {}, .416f * m);
         const auto here = at (d);
         return here + ((at (d - r) - here) + (at (d + r) - here)) * .25f;
       }
-      direction_t heading (meters_t d) const {
+      direction_t tangent (meters_t d) const {
         const auto a = at (d - .51f * m), b = at (d + .55f * m);
-        auto h = spatial::level_dir (at_height (b, {}) - at_height (a, {}));
+        return spatial::level_dir (at_height (b, {}) - at_height (a, {}));
+      }
+      direction_t heading (meters_t d) const {
+        auto h = tangent (d);
         return turn (
           h,
-          e.facing,
-          ease (e.walk.distance - .89f * m, e.walk.distance - .05f * m, d) *
+          facing,
+          ease (walk.distance - .89f * m, walk.distance - .05f * m, d) *
             blend_weight[one]);
       }
     };
@@ -158,7 +164,7 @@ namespace moppe::game::market {
     auto& w = pose.walker;
     const auto& hall = day.halls[e.hall];
     const auto length = e.walk.distance;
-    const Track line { e };
+    const Track line { e.walk, e.stations, e.facing };
     const auto outward = walk (length, e.arrive - e.leave, now - e.leave);
     // Stand clear of the second place. Wait for a supplier who is
     // booked on our departure. Their actual arrival sets our return.
@@ -241,5 +247,203 @@ namespace moppe::game::market {
     w.position = at_height (q, level);
     handle (pose, e, now, period, ground);
     return pose;
+  }
+
+  namespace company {
+    // At the door, then in front of one support at a time. A driver
+    // can put both hands on one load. Their empty return has weight
+    // in the timetable, even if nobody is there to watch.
+    WalkerPose
+    on_foot (const Handling& stop, seconds_t now, const GroundLevel& ground) {
+      meters_t carried {}, empty {};
+      std::size_t k = 0;
+      for (; k + 1 < stop.legs.size (); ++k) {
+        if (now < stop.legs[k + 1].start - .92f * s)
+          break;
+        (k % 2 ? carried : empty) += stop.legs[k].walk.distance;
+      }
+      const auto& leg = stop.legs[k];
+      const auto length = leg.walk.distance;
+      const auto motion =
+        walk (length, leg.finish - leg.start, now - leg.start);
+      const auto d = motion.distance;
+      (k % 2 ? carried : empty) += d;
+      const Track line { leg.walk, leg.stations, leg.to };
+
+      // A part step back from the rail can run against the direction
+      // of travel. Look along the next stretch instead of turning to
+      // face the first or the last few centimetres of footwork.
+      const auto reach = std::min (length / 3, .47f * m);
+      const auto f = std::clamp (d, reach, length - reach);
+      auto heading = line.tangent (f);
+      if (now < leg.start)
+        heading = turn (leg.from,
+                        heading,
+                        ease (leg.start - .92f * s, leg.start, now) *
+                          blend_weight[one]);
+      if (now > leg.finish)
+        heading = turn (heading,
+                        leg.to,
+                        ease (leg.finish, leg.finish + .84f * s, now) *
+                          blend_weight[one]);
+
+      WalkerPose w;
+      w.heading = heading;
+      const auto q = line.point (d);
+      const auto span = std::min (.31f * m, motion.speed * .27f * s);
+      const auto boot = plan (along (heading, span));
+      const auto level =
+        ground (q) * .5f + (ground (q + boot) + ground (q - boot)) * .25f;
+      w.position = at_height (q, level);
+      w.stride_speed = motion.speed;
+      const auto phase = scalar_value (carried / (1.41f * m)) +
+                         scalar_value (empty / (1.52f * m));
+      w.stride_phase = (phase - std::floor (phase)) * proportion[one];
+      w.velocity =
+        velocity (direction_value (heading) * speed_value (motion.speed));
+      return w;
+    }
+
+    // Centre of the box base. Leave the wheel arches and timber
+    // side rails clear. The pickup origin is at axle height.
+    LoadPose bed (const CarPose& car, std::size_t slot) {
+      const auto crossbar = unit_direction (normalized (
+        cross (direction_value (car.up), direction_value (car.forward))));
+      const auto p = moved (car.position,
+                            along (crossbar, bay_offset (slot)) +
+                              along (car.up, load_height) +
+                              along (car.forward, load_station));
+      return { Custody::truck, { p, car.forward }, car.up };
+    }
+
+    LoadPose counter (const Hall& h, std::size_t slot) {
+      return { Custody::receiver,
+               { shelf (h, slot),
+                 h.bay.side () > 0 ? h.frame.across () : -h.frame.across () } };
+    }
+
+    seconds_t take (const Handling& stop, std::size_t i) {
+      return stop.legs[2 * i].finish + .84f * s;
+    }
+    seconds_t release (const Handling& stop, std::size_t i) {
+      return stop.legs[2 * i + 1].finish + 2.67f * s;
+    }
+
+    LoadPose handle (WalkerPose& w,
+                     const Handling& stop,
+                     std::size_t i,
+                     seconds_t now,
+                     plan_extent_t period,
+                     LoadPose from,
+                     LoadPose to) {
+      const auto lift =
+        ease (take (stop, i) + .49f * s, take (stop, i) + 1.58f * s, now);
+      const auto set =
+        ease (release (stop, i) - 1.68f * s, release (stop, i) - .52f * s, now);
+      const auto reach =
+        ease (take (stop, i), take (stop, i) + .49f * s, now) *
+        ease (release (stop, i), release (stop, i) - .52f * s, now);
+      const auto pulse =
+        .012f * std::min (1.f, speed_value (w.stride_speed)) *
+        std::sin (12.56637f * w.stride_phase.numerical_value_in (one));
+      const auto& walk = stop.legs[2 * i + 1];
+      const bool receiving = from.by == Custody::truck;
+      const auto& tail = receiving ? from : to;
+      // Lift on approach while there is still room to move freely.
+      // Keep the edge clear even during the turn out of the bay.
+      const auto high =
+        receiving ? ease (walk.start + 1.3f * s, walk.start + .16f * s, now)
+                  : ease (walk.finish - 1.42f * s, walk.finish - .27f * s, now);
+      const auto low = y_of (w.position) + (.905f + pulse) * m;
+      const auto rest_height = y_of (tail.frame.at) + .075f * m;
+      const auto hold = low + (rest_height - low) * high;
+      const auto hand =
+        at_height (plan (moved (w.position, w.heading, .407f * m)), hold);
+      LoadPose box { Custody::driver, { hand, w.heading } };
+      if (lift < 1.f || set > 0.f) {
+        const auto& support = lift < 1.f ? from : to;
+        const auto q =
+          terrain::nearest_image (support.frame.at, w.position, period);
+        const auto f = lift < 1.f ? 1.f - lift : set;
+        const bool over_gate = support.by == Custody::truck;
+        const auto t = over_gate ? ease (0.f, .94f, f) : f;
+        const auto arc = (over_gate ? .074f : .031f) * (4.f * f * (1.f - f));
+        box.frame.at =
+          moved (hand, displacement_t (q - hand) * t + along (up, arc * m));
+        box.frame.forward = turn (w.heading,
+                                  spatial::level_dir (support.frame.forward),
+                                  t * blend_weight[one]);
+        if (over_gate) {
+          const auto tilt = ease (.73f, 1.f, f);
+          const auto incline = [&] (direction_t a, direction_t b) {
+            return unit_direction (normalized (
+              direction_value (a) * (1.f - tilt) + direction_value (b) * tilt));
+          };
+          box.up = incline (up, support.up);
+          box.frame.forward =
+            incline (box.frame.forward, support.frame.forward);
+        }
+      }
+      const auto grip =
+        displacement_t (box.frame.at - w.position) + along (up, .191f * m);
+      const auto rest = along (up, .934f * m) + along (w.heading, .19f * m);
+      w.lift = WalkerPose::Lift { .centre = rest + (grip - rest) * reach,
+                                  .span = (.235f + .038f * reach) * m };
+      return box;
+    }
+  }
+
+  bool handed_over (const MarketDay& day, const Errand& e, seconds_t now) {
+    for (const auto& job : day.hauls)
+      for (std::size_t i = 0; i < job.errands.size (); ++i)
+        if (&day.errands[job.errands[i]] == &e)
+          return now >= company::take (job.load, i);
+    return false;
+  }
+
+  Service service (const MarketDay& day,
+                   const Haul& job,
+                   seconds_t now,
+                   plan_extent_t period,
+                   const GroundLevel& ground) {
+    using namespace company;
+    Service output;
+    const auto& run = day.traffic.runs[job.run];
+    output.pickup = job.road.drive (now - run.depart).pose (ground);
+    for (const auto* stop : { &job.load, &job.unload })
+      if (now >= stop->out && now < stop->back)
+        output.walking = on_foot (*stop, now, ground);
+    for (std::size_t i = 0; i < job.errands.size (); ++i) {
+      const auto slot = day.errands[job.errands[i]].slot;
+      if (now < take (job.load, i))
+        continue;
+      auto& box = output.box[slot];
+      const auto aboard = bed (output.pickup, slot);
+      const auto shelf_at = [&] (const Handling& stop) {
+        return counter (day.halls[stop.hall], slot);
+      };
+      if (now < release (job.load, i)) {
+        box = handle (*output.walking,
+                      job.load,
+                      i,
+                      now,
+                      period,
+                      shelf_at (job.load),
+                      aboard);
+      } else if (now < take (job.unload, i)) {
+        box = aboard;
+      } else if (now < release (job.unload, i)) {
+        box = handle (*output.walking,
+                      job.unload,
+                      i,
+                      now,
+                      period,
+                      aboard,
+                      shelf_at (job.unload));
+      } else {
+        box = shelf_at (job.unload);
+      }
+    }
+    return output;
   }
 }

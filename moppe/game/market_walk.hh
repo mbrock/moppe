@@ -35,6 +35,16 @@ namespace moppe::game::market {
 
   position_t shelf (const Hall&, std::size_t slot);
 
+  // Keep the wings of the parked truck clear. Both ends of a
+  // loading walk are on the side where hands can reach the load.
+  SiteTrail yard_walk (const MarketDay&,
+                       const ConvivialPlacesPlan&,
+                       const PlacesPlan&,
+                       const PlaceGround&,
+                       spatial::PlanFrame truck,
+                       plan_position_t from,
+                       plan_position_t to);
+
   // The paths use the actual gates, quay, worktop and terrain. A
   // manifest can still stand even where we cannot stage a safe walk.
   std::vector<Errand> errands (const MarketDay& day,

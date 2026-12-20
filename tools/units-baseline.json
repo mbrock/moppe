@@ -43,11 +43,11 @@
     },
     "Game logic": {
       "share": 98.6,
-      "files": 278,
-      "typed": 9037,
+      "files": 280,
+      "typed": 9081,
       "raw_float": 50,
       "raw_vector": 77,
-      "escapes": 3935
+      "escapes": 3950
     },
     "Garden planner": {
       "share": 63.9,
@@ -84,7 +84,7 @@
     "Places & camp": {
       "share": 98.8,
       "files": 19,
-      "typed": 1832,
+      "typed": 1834,
       "raw_float": 15,
       "raw_vector": 8,
       "escapes": 780
@@ -100,10 +100,10 @@
     "Renderer & render glue": {
       "share": 92.6,
       "files": 139,
-      "typed": 4749,
+      "typed": 4747,
       "raw_float": 259,
       "raw_vector": 119,
-      "escapes": 2350
+      "escapes": 2351
     },
     "Rivers, water & sediment": {
       "share": 99.1,
@@ -132,7 +132,7 @@
     "Tests": {
       "share": 69.2,
       "files": 187,
-      "typed": 2673,
+      "typed": 2677,
       "raw_float": 931,
       "raw_vector": 261,
       "escapes": 2569

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <moppe/game/harbor.hh>
+#include <moppe/game/market_freight.hh>
 #include <moppe/game/market_hall.hh>
 #include <moppe/game/market_routes.hh>
 #include <moppe/game/market_walk.hh>
@@ -24,6 +25,7 @@ namespace moppe::game {
     market::Day traffic;
     std::vector<market::Hall> halls;
     std::vector<market::Errand> errands;
+    std::vector<market::Haul> hauls;
     bool fitted = false;
 
     void dispatch (const PlacesPlan&,

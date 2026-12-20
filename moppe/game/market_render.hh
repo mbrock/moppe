@@ -11,12 +11,6 @@ namespace moppe::game {
 }
 
 namespace moppe::game::market {
-  // A returnable box. The origin is at the centre of its bottom,
-  // the long axis across the carrier's body.
-  inline constexpr meters_t crate_width = .57f * u::m;
-  inline constexpr meters_t crate_height = .243f * u::m;
-  inline constexpr meters_t crate_depth = .37f * u::m;
-
   void draw_visits (render::Renderer&,
                     render::DrawList&,
                     const MarketDay&,

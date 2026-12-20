@@ -445,6 +445,21 @@ namespace moppe::game {
         market::errands (*day, graph, world.convivial, layout, land);
       for (const auto& e : day->errands)
         e.walk.clear_way (layout, land, 1.18f * u::m, e.fork);
+      day->hauls = market::freight (
+        *day, graph, world.convivial, layout, land, [&] (plan_position_t q) {
+          return levels (ground, q, 40.f * u::m);
+        });
+      for (const auto& job : day->hauls)
+        for (const auto* stop : { &job.load, &job.unload }) {
+          for (const auto& section : stop->legs)
+            section.walk.clear_way (layout, land, 1.12f * u::m);
+          for (int i = -2; i <= 2; ++i) {
+            const auto p = terrain::wrap (
+              stop->parking.frame.world ({}, i * 1.28f * u::m), land.period);
+            layout.clearings.push_back (
+              { terrain::at_elevation (p, land.ground (p)), 2.22f * u::m });
+          }
+        }
       layout.index_footprints ();
       day->fitted = true;
       day->report ();

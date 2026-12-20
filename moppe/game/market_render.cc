@@ -1,6 +1,8 @@
 #include <moppe/game/market_render.hh>
 
 #include <moppe/game/market_company.hh>
+#include <moppe/game/market_driver.hh>
+#include <moppe/game/pickup_render.hh>
 #include <moppe/game/walker_render.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/mov/ground_contact.hh>
@@ -442,19 +444,14 @@ namespace moppe::game::market {
     awning (dl, b, h.stop.mixed () ? rust : h.stop.fish ? blue : bottle);
     // Leave space for the suppliers who are coming to this table.
     for (std::size_t i = 0; i < 2; ++i) {
-      if (std::ranges::any_of (day.errands, [&] (const Errand& e) {
-            return &day.halls[e.hall] == &h && e.slot == i;
-          }))
+      if (!stock_shelf (day, h, i))
         continue;
       dl.push ();
       dl.translate (displacement (b.bench.x - b.side () * .177f * m,
                                   b.bench.top,
                                   b.bench_z - int (i) * .692f * m));
       dl.rotate (b.side () * 1.5707963f * u::rad, world_up);
-      crate (dl,
-             (h.stop.greens && (!i || !h.stop.fish)) ? Goods::greens
-                                                     : Goods::herring,
-             true);
+      crate (dl, i ? Goods::herring : Goods::greens, true);
       dl.pop ();
     }
   }
@@ -474,67 +471,168 @@ namespace moppe::game::market {
       return mov::mesh_contact (site.surface (), p).height;
     };
     constexpr auto reach = 120.f * m;
+    // Keep an identity through the lift, the walk and the drive.
+    // The car is queried for tyre heights only near the camera.
+    const auto person = [&] (WalkerPose w,
+                             std::uint32_t slot,
+                             Outfit coat,
+                             const AvatarCustomization& style,
+                             bool covered,
+                             bool deck) {
+      w.position = terrain::nearest_image (w.position, eye, period);
+      if (length (plan (w.position) - plan (eye)) >= reach)
+        return;
+      const figure::ScopedAvatar guard (&style);
+      const figure::ScopedGarments garments (
+        slot, time, w.position, false, covered, false);
+      const Footing footing { .surface = deck ? nullptr : &site.surface (),
+                              .obstacles = deck ? nullptr : &site.trunks,
+                              .origin = w.position };
+      const auto local = local_walker (w, w.position);
+      auto k = pose_avatar (local, time, false, footing);
+      k.wearing_pack = false;
+      if (casting) {
+        figure::cast_shadow (renderer, k, w.position, time);
+      } else {
+        const figure::ScopedStream wear (renderer, slot, time);
+        render_walker (dl, w, time, {}, coat, footing, shadow, {}, &k);
+      }
+    };
+    const auto show_box =
+      [&] (const SiteFrame& f, direction_t up, Goods goods) {
+        const auto at = terrain::nearest_image (f.at, eye, period);
+        if (length (plan (at) - plan (eye)) > reach)
+          return;
+        dl.push ();
+        dl.translate (at);
+        const auto normal = direction_value (up);
+        const auto forward = direction_value (f.forward);
+        dl.mult (
+          Mat4::basis (normalized (cross (normal, forward)), normal, forward));
+        if (casting)
+          block (dl,
+                 {},
+                 crate_height / 2,
+                 {},
+                 crate_width,
+                 crate_height,
+                 crate_depth,
+                 fir);
+        else
+          crate (dl, goods, true);
+        dl.pop ();
+      };
     for (const auto& e : day.errands) {
       const auto range =
         length (terrain::torus_offset (plan (eye), plan (e.shelf), period));
       if (range > reach + e.walk.distance + 2.f * m)
         continue;
-      auto scene = visit (day, e, time, period, ground);
-      auto& w = scene.walker;
-      w.position = terrain::nearest_image (w.position, eye, period);
-      const auto distance = length (plan (w.position) - plan (eye));
-      if (distance < reach) {
-        const bool fish = e.goods == Goods::herring;
-        const auto coat = fish ? Outfit::ochre_jacket : Outfit::green_jacket;
-        auto style = AvatarCustomization::from_outfit (coat);
-        style.gardener = !fish;
-        style.physique = fish ? Physique::Broad : Physique::Lean;
-        style.hairstyle = fish ? HairStyle::Cap : HairStyle::Tied;
-        style.neckerchief = fish ? Neckerchief::Spruce : Neckerchief::Ember;
-        style.facial_hair = fish ? FacialHair::Beard : FacialHair::Shaven;
-        const figure::ScopedAvatar guard (&style);
-        const auto slot = 0x84000000u + static_cast<std::uint32_t> (e.delivery);
-        const bool covered = day.halls[e.hall].covered (w.position, period);
-        const figure::ScopedGarments garments (
-          slot, time, w.position, false, covered, false);
-        const Footing footing { .surface =
-                                  scene.on_deck ? nullptr : &site.surface (),
-                                .obstacles =
-                                  scene.on_deck ? nullptr : &site.trunks,
-                                .origin = w.position };
-        const auto local = local_walker (w, w.position);
-        auto k = pose_avatar (local, time, false, footing);
-        k.wearing_pack = false;
-        if (casting) {
-          figure::cast_shadow (renderer, k, w.position, time);
-        } else {
-          const figure::ScopedStream wear (renderer, slot, time);
-          render_walker (dl, w, time, {}, coat, footing, shadow, {}, &k);
-        }
+      const auto scene = visit (day, e, time, period, ground);
+      const auto& w = scene.walker;
+      const bool fish = e.goods == Goods::herring;
+      const auto coat = fish ? Outfit::ochre_jacket : Outfit::green_jacket;
+      auto style = AvatarCustomization::from_outfit (coat);
+      style.gardener = !fish;
+      style.physique = fish ? Physique::Broad : Physique::Lean;
+      style.hairstyle = fish ? HairStyle::Cap : HairStyle::Tied;
+      style.neckerchief = fish ? Neckerchief::Spruce : Neckerchief::Ember;
+      style.facial_hair = fish ? FacialHair::Beard : FacialHair::Shaven;
+      const auto slot = 0x84000000u + static_cast<std::uint32_t> (e.delivery);
+      person (w,
+              slot,
+              coat,
+              style,
+              day.halls[e.hall].covered (w.position, period),
+              scene.on_deck);
+      if (scene.box && !handed_over (day, e, time))
+        show_box (*scene.box, world_up, e.goods);
+    }
+    for (const auto& job : day.hauls) {
+      const auto& run = day.traffic.runs[job.run];
+      const auto motor = job.road.drive (time - run.depart);
+      const auto range =
+        length (terrain::torus_offset (plan (eye), motor.frame.at, period));
+      if (range > (casting ? 172.f : 412.f) * m)
+        continue;
+      auto scene = service (day, job, time, period, ground);
+      auto& car = scene.pickup;
+      car.position = terrain::nearest_image (car.position, eye, period);
+      const auto id = static_cast<std::uint32_t> (job.run);
+      const auto slot = 0x85000000u + id;
+      constexpr auto coat = Outfit::rust_jacket;
+      auto driver = AvatarCustomization::from_outfit (coat);
+      driver.hairstyle = HairStyle::Cap;
+      driver.neckerchief = Neckerchief::Spruce;
+      if (scene.walking) {
+        const auto& h =
+          day.halls[time < run.depart ? job.load.hall : job.unload.hall];
+        person (*scene.walking,
+                slot,
+                coat,
+                driver,
+                h.covered (scene.walking->position, period),
+                false);
       }
-      if (!scene.box)
-        continue;
-      const auto& f = *scene.box;
-      const auto at = terrain::nearest_image (f.at, eye, period);
-      if (length (plan (at) - plan (eye)) > reach)
-        continue;
-      dl.push ();
-      dl.translate (at);
-      dl.mult (Mat4::basis (direction_value (f.across ()),
-                            direction_value (world_up),
-                            direction_value (f.forward)));
-      if (casting)
+      const bool seated = !casting && !scene.walking && range < reach;
+      const auto draw = [&] {
+        render_pickup (renderer,
+                       dl,
+                       car,
+                       JeepRiders { .driver = seated, .driver_outfit = coat },
+                       0x850000000ULL + id * 64);
+      };
+      if (seated) {
+        const figure::ScopedAvatar guard (&driver);
+        const figure::ScopedStream body (renderer, slot, time);
+        draw ();
+      } else {
+        draw ();
+      }
+      if (range < reach) {
+        const auto up = direction_value (car.up);
+        const auto forward = direction_value (car.forward);
+        dl.push ();
+        dl.translate (car.position);
+        dl.mult (Mat4::basis (normalized (cross (up, forward)), up, forward));
+        // A batten stops the stack sliding towards the cab. The
+        // return boxes are there even on the way home empty.
         block (dl,
                {},
-               crate_height / 2,
-               {},
-               crate_width,
-               crate_height,
-               crate_depth,
+               bed_bottom + crate_height,
+               load_station + crate_depth / 2 + .036f * m,
+               1.17f * m,
+               2 * crate_height,
+               .061f * m,
                fir);
-      else
-        crate (dl, e.goods, true);
-      dl.pop ();
+        for (auto k : job.errands) {
+          const auto& e = day.errands[k];
+          dl.push ();
+          dl.translate (
+            displacement (bay_offset (e.slot), bed_bottom, load_station));
+          if (casting)
+            block (dl,
+                   {},
+                   crate_height,
+                   {},
+                   crate_width,
+                   crate_height * 2,
+                   crate_depth,
+                   fir);
+          else {
+            crate (dl, e.goods, false);
+            dl.translate (displacement ({}, crate_height, {}));
+            crate (dl, e.goods, false);
+          }
+          dl.pop ();
+        }
+        dl.pop ();
+      }
+      for (auto k : job.errands) {
+        const auto& e = day.errands[k];
+        const auto& b = scene.box[e.slot];
+        if (b.by != Custody::supplier)
+          show_box (b.frame, b.up, e.goods);
+      }
     }
   }
 }
