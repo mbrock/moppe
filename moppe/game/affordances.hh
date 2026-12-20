@@ -112,6 +112,10 @@ namespace moppe::game {
       load_plank,
       unload_plank,
       return_plank,
+      board_pickup,
+      await_driver,
+      ride_ahead,
+      leave_pickup,
     };
     Verb verb = Verb::stuck;
     // The button that does it; none for what is only said.
@@ -180,7 +184,8 @@ namespace moppe::game {
     // pogo and a stuck machine. Each line and each reach test names
     // at most one target regardless of the size of the world.
     // Two more for a sauna seat and its stove.
-    static constexpr std::size_t capacity = 4 + 12 + 16 + 10 + 2;
+    // By the passenger door, or on the market run.
+    static constexpr std::size_t capacity = 4 + 12 + 16 + 10 + 2 + 2;
 
   private:
     ActionList<Affordance, capacity> m_actions;

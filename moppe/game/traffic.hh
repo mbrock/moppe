@@ -2,6 +2,7 @@
 #define MOPPE_GAME_TRAFFIC_HH
 
 #include <moppe/game/rescue.hh>
+#include <moppe/map/surface.hh>
 
 #include <array>
 #include <cstddef>
@@ -39,7 +40,8 @@ namespace moppe::game {
                    const WorldLayout& places,
                    plan_extent_t period,
                    std::span<const MachineBody> peers,
-                   bool include_parked);
+                   bool include_parked,
+                   const map::SurfaceGeometry* surface = nullptr);
 
     std::span<const MachineBody> all () const& {
       // Append only. The sink never drains or wraps during this loan.

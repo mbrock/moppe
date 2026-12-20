@@ -15,6 +15,7 @@
 #include <moppe/game/irrigation_play.hh>
 #include <moppe/game/lunar_realm.hh>
 #include <moppe/game/map_vectors_ink.hh>
+#include <moppe/game/market.hh>
 #include <moppe/game/opening_director.hh>
 #include <moppe/game/rescue_cutscene.hh>
 #include <moppe/game/sauna_model.hh>
@@ -312,6 +313,31 @@ namespace moppe::game {
             !w.session.can_step_out_of_aircraft ())
           return same ("Jump out");
         return same (machine_kind (a.machine).leave);
+      case Verb::board_pickup:
+      case Verb::await_driver:
+      case Verb::ride_ahead:
+      case Verb::leave_pickup: {
+        const auto* day =
+          w.around.places ? w.around.places->market.get () : nullptr;
+        if (!day || a.object >= day->hauls.size ())
+          return same ("Market pickup");
+        const auto& job = day->hauls[a.object];
+        const auto& next = day->halls[job.unload.hall].name;
+        const auto& from = day->halls[job.load.hall].name;
+        if (a.verb == Verb::board_pickup)
+          return { "Ride to " + next, "A seat in the market pickup" };
+        if (a.verb == Verb::await_driver)
+          return same ("Wait for departure to " + next);
+        if (a.verb == Verb::ride_ahead)
+          return same ("Skip ahead to " + next);
+        if (a.moment == Affordance::Moment::step_down)
+          return same ("Get out at " + next);
+        if (a.moment == Affordance::Moment::ordinary)
+          return same ("Get out at " + from);
+        if (a.moment == Affordance::Moment::stay_on)
+          return same ("Stay in the cab");
+        return same ("Get out on arrival at " + next);
+      }
       case Verb::board_bus:
         return { "Board the bus", "The bus" };
       case Verb::wait_train:
@@ -1035,6 +1061,7 @@ namespace moppe::game {
       state.dismount = "Step out";
       break;
     case Doing::Way::train:
+    case Doing::Way::market:
     case Doing::Way::ferry:
     case Doing::Way::bus:
       state.dismount = "Get off";

@@ -115,6 +115,7 @@ namespace moppe::game {
       rig.nearest = 3.2f * u::m;
       rig.elevation = 14.0f * u::deg;
       break;
+    case Doing::Way::market:
     case Doing::Way::passenger: {
       // From the seat, or from behind as the machine's driver is seen.
       const SeatView& view = machine_kind (m_logic.m_doing.machine).view;
@@ -469,7 +470,8 @@ namespace moppe::game {
           displacement (x_of (delta) * horiz.numerical_value_in (one),
                         y_of (delta) * vert.numerical_value_in (one),
                         z_of (delta) * horiz.numerical_value_in (one)));
-      } else if (m_logic.m_doing == Doing::on_the_train ()) {
+      } else if (m_logic.m_doing == Doing::on_the_train () ||
+                 m_logic.m_doing == Doing::on_market_run ()) {
         // A spring trails the seat by over a metre at express speed.
         m_logic.m_fp_eye = rig.eye;
       } else {

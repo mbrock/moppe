@@ -1,6 +1,8 @@
 #include <moppe/environment.hh>
 #include <moppe/game/equipment_step.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/market.hh>
+#include <moppe/game/market_ride.hh>
 #include <moppe/game/pier_ledger.hh>
 #include <moppe/game/traffic.hh>
 #include <moppe/game/yard.hh>
@@ -37,8 +39,11 @@ namespace moppe::game {
                                 const WorldLayout& places,
                                 plan_extent_t period,
                                 std::span<const MachineBody> peers,
-                                bool include_parked)
-      : m_slot (buffers.borrow (places.bus.buses ())),
+                                bool include_parked,
+                                const map::SurfaceGeometry* surface)
+      : m_slot (buffers.borrow (
+          places.bus.buses () +
+          (places.layout.market ? places.layout.market->hauls.size () : 0))),
         m_bodies (m_slot->ref ()) {
     if (peers.size () > max_companions * machine_count)
       throw std::logic_error ("Companion fleet exceeds its roster");
@@ -49,6 +54,14 @@ namespace moppe::game {
         m_bodies.write (bus_body (bus, here, places.layout.period))
           .take_ready ();
       });
+    if (surface && places.layout.market)
+      market::each_truck (
+        session.logic (),
+        *places.layout.market,
+        *surface,
+        here,
+        period,
+        [&] (const MachineBody& body) { m_bodies.write (body).take_ready (); });
     m_visitors = m_bodies.buffered_size ();
     if (!include_parked)
       return;
@@ -69,10 +82,13 @@ namespace moppe::game {
   }
 
   TrafficSample MoppeGame::traffic (bool include_parked) {
-    return {
-      *m_traffic,          session (),    m_places, world_ground ().period (),
-      m_company.strangers, include_parked
-    };
+    return { *m_traffic,
+             session (),
+             m_places,
+             world_ground ().period (),
+             m_company.strangers,
+             include_parked,
+             &surface () };
   }
 
   PlayPlan MoppeGame::play_plan () const {
@@ -91,11 +107,11 @@ namespace moppe::game {
         .filming = m_letters.filming (),
         .pointing = point_view (),
         .studio = m_studio.camera_active (),
-        .script =
-          !walk.empty () && walk != "ice" && walk != "ski" &&
-          (logic ().m_doing == Doing::on_foot () || walk == "bump" ||
-           walk == "trailer" || walk == "boat-fish" || walk == "shore:launch" ||
-           walk == "shore:delivery" || walk == "shore:return"),
+        .script = !walk.empty () && walk != "ice" && walk != "ski" &&
+                  (logic ().m_doing == Doing::on_foot () || walk == "bump" ||
+                   walk == "trailer" || walk == "boat-fish" ||
+                   walk == "shore:launch" || walk == "shore:delivery" ||
+                   walk == "shore:return" || walk == "market:lift"),
         .demo = m_demo.options ().pilot (),
         .dialog = dialog_open (),
         .reading_map = m_heads_up.map.open () });

@@ -9,6 +9,7 @@
 #include <moppe/game/market.hh>
 #include <moppe/game/market_company.hh>
 #include <moppe/game/market_driver.hh>
+#include <moppe/game/market_ride.hh>
 #include <moppe/game/riga_reel.hh>
 #include <moppe/game/skiff_pilot.hh>
 #include <moppe/game/staging_lane.hh>
@@ -81,6 +82,11 @@ namespace moppe::game {
       const auto* name = environment ("MOPPE_MARKET");
       for (const auto& h : day.halls) {
         if (name && *name && name != h.name)
+          continue;
+        if (script == "market:lift" &&
+            !std::ranges::any_of (day.hauls, [&] (const auto& job) {
+              return &day.halls[job.load.hall] == &h;
+            }))
           continue;
         if (script == "market:road" &&
             !std::ranges::any_of (day.hauls, [&] (const market::Haul& k) {
@@ -787,9 +793,9 @@ namespace moppe::game {
       stand = { car.point (door + displacement (
                                     -.16f * u::m, meters_t {}, -.40f * u::m)),
                 car.point (displacement (caddy_model::seat_passenger)) };
-    } else if (script == "market" || script == "market:road" ||
-               script == "market:guest" || script == "market:greens" ||
-               script == "market:fish") {
+    } else if (script == "market" || script == "market:lift" ||
+               script == "market:road" || script == "market:guest" ||
+               script == "market:greens" || script == "market:fish") {
       const auto& day = s.places.layout.market;
       const auto* chosen = day ? visit_market (*day, script) : nullptr;
       if (!chosen) {
@@ -818,6 +824,15 @@ namespace moppe::game {
                          left_of (face),
                          3.f * u::m);
             stand = { origin, start };
+            break;
+          }
+      } else if (script == "market:lift") {
+        for (const auto& job : day->hauls)
+          if (&day->halls[job.load.hall] == chosen) {
+            const auto truck = job.load.parking.frame;
+            stand = { s.ground.on_ground (
+                        truck.world (-2.51f * u::m, -.32f * u::m)),
+                      s.ground.on_ground (truck.world ({}, .37f * u::m)) };
             break;
           }
       } else if (script == "market:road") {
@@ -1422,6 +1437,38 @@ namespace moppe::game {
     }
     if (script.starts_with ("market")) {
       market_camera (s, script);
+      if (script == "market:lift") {
+        const auto tap = [&] (seconds_t at) {
+          return t < at && t + interval >= at;
+        };
+        if (tap (1.38f * u::s) || tap (3.21f * u::s) || tap (16.7f * u::s) ||
+            tap (30.7f * u::s)) {
+          using Verb = Affordance::Verb;
+          Affordances list;
+          market::offer_ride (list, s.session, s.around);
+          const auto action = list.for_button (Button::use);
+          const auto seat = list.for_button (Button::mount);
+          input.toggle_mount =
+            seat && (seat->verb == Verb::board_pickup ||
+                     (seat->verb == Verb::leave_pickup &&
+                      seat->moment == Affordance::Moment::step_down));
+          input.use = action && (action->verb == Verb::await_driver ||
+                                 action->verb == Verb::ride_ahead);
+        }
+        if (environment ("MOPPE_MARKET_TRACE") &&
+            int (seconds_value (t) * 4.f) !=
+              int (seconds_value (t + interval) * 4.f)) {
+          const auto p = s.session.subject_position ();
+          const auto& logic = s.session.logic ();
+          std::cerr << "moppe: lift " << seconds_value (t) << " s, "
+                    << (logic.m_doing == Doing::on_market_run () ? "riding"
+                                                                 : "on foot")
+                    << " at " << meters_value (x_of (p)) << " "
+                    << meters_value (y_of (p)) << " " << meters_value (z_of (p))
+                    << " on "
+                    << seconds_value (market::phase (bus_time (logic))) << '\n';
+        }
+      }
       if (script != "market:guest")
         return input;
     }

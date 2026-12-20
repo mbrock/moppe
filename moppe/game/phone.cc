@@ -214,6 +214,8 @@ namespace moppe::game {
           return "the countryside bus";
         case Doing::Way::train:
           return "the train";
+        case Doing::Way::market:
+          return "the market pickup";
         case Doing::Way::ferry:
           return "the ferry";
         case Doing::Way::passenger:
@@ -348,6 +350,8 @@ namespace moppe::game {
       return "Bus";
     case Doing::Way::train:
       return "Train";
+    case Doing::Way::market:
+      return "Market pickup";
     case Doing::Way::ferry:
       return "Ferry";
     case Doing::Way::passenger:

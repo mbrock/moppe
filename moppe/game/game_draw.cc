@@ -624,7 +624,19 @@ namespace moppe {
 
       m_places.draw (r, m_world_dl.next (), frame, logic ());
       if (const auto& day = m_places.layout.market;
-          day && !day->errands.empty ())
+          day && !day->errands.empty ()) {
+        m_bus_riders.clear ();
+        if (actors.active_mode == Doing::on_market_run ())
+          m_bus_riders.push_back ({ .bus = logic ().m_bus,
+                                    .outfit = m_company.outfit,
+                                    .avatar = &local_avatar,
+                                    .headless = helmet,
+                                    .body = logic ().m_body.pose () });
+        for (const RemotePeer& peer : m_company.peers)
+          if (peer.snapshot && peer.snapshot->mode == Doing::on_market_run ())
+            m_bus_riders.push_back ({ .bus = peer.snapshot->bus,
+                                      .outfit = peer.outfit,
+                                      .avatar = peer.avatar () });
         market::draw_visits (r,
                              m_world_dl.next (),
                              *day,
@@ -632,7 +644,9 @@ namespace moppe {
                              bus_time (logic ()),
                              frame.camera.position,
                              &m_blob,
-                             false);
+                             false,
+                             m_bus_riders);
+      }
       riga::furnishings (m_world_dl.next (),
                          logic (),
                          m_places.riga,
@@ -779,6 +793,7 @@ namespace moppe {
         case Doing::Way::parachute:
         case Doing::Way::passenger:
         case Doing::Way::train:
+        case Doing::Way::market:
         case Doing::Way::ferry:
         case Doing::Way::bus:
           break;

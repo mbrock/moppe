@@ -4,6 +4,7 @@
 #include <moppe/game/game_session_internal.hh>
 #include <moppe/game/irrigation_play.hh>
 #include <moppe/game/lunar_realm.hh>
+#include <moppe/game/market_ride.hh>
 #include <moppe/game/snow.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/gfx/signal.hh>
@@ -522,6 +523,7 @@ namespace moppe::game {
         session.parachute ().set_flare (k.boost > 0.1f * proportion[one]);
         break;
       case Doing::Way::passenger:
+      case Doing::Way::market:
       case Doing::Way::ferry:
       case Doing::Way::train:
       case Doing::Way::bus:
@@ -612,6 +614,7 @@ namespace moppe::game {
       return m_pogo.position ();
     case Doing::Way::parachute:
       return m_parachute.position ();
+    case Doing::Way::market:
     case Doing::Way::ferry:
     case Doing::Way::passenger:
     case Doing::Way::train:
@@ -636,6 +639,7 @@ namespace moppe::game {
       return m_pogo.heading ();
     case Doing::Way::parachute:
       return m_parachute.heading ();
+    case Doing::Way::market:
     case Doing::Way::ferry:
     case Doing::Way::passenger:
     case Doing::Way::train:
@@ -663,6 +667,7 @@ namespace moppe::game {
     case Doing::Way::parachute:
       return m_parachute.airspeed ().numerical_value_in (u::m / u::s) * 3.6f *
              kmh;
+    case Doing::Way::market:
     case Doing::Way::ferry:
     case Doing::Way::passenger:
     case Doing::Way::train:
@@ -778,7 +783,10 @@ namespace moppe::game {
       // before the bodies move, and the animals mind where they went.
       InputFrame rest = input;
       press_buttons (session, surface, around, rest);
-      if (around->ferry && session.logic ().m_doing == Doing::on_the_ferry ())
+      if (session.logic ().m_doing == Doing::on_market_run ())
+        market::follow_ride (session, *around);
+      else if (around->ferry &&
+               session.logic ().m_doing == Doing::on_the_ferry ())
         ride_bus (session, *around->ferry);
       else if (around->rail &&
                session.logic ().m_doing == Doing::on_the_train ())

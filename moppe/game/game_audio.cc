@@ -1,5 +1,7 @@
 #include <moppe/game/camp.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/market.hh>
+#include <moppe/game/market_company.hh>
 #include <moppe/game/riga_play.hh>
 #include <moppe/game/sauna_ladder.hh>
 #include <moppe/gfx/signal.hh>
@@ -236,6 +238,35 @@ namespace moppe::game {
       scene.downshift =
         scene.throttle *
         smoothstep (.055f, .18f, std::abs (radians_value (bus.steer)));
+    }
+
+    // The engine catches when the driver is back in the seat. The
+    // parked pickup stays quiet on the long wait under the eave.
+    if (const auto& day = m_places.layout.market) {
+      const auto time = market::phase (now);
+      for (const auto& job : day->hauls) {
+        if (time < job.load.back || time >= job.unload.out)
+          continue;
+        const auto& run = day->traffic.runs[job.run];
+        const auto truck = job.road.drive (time - run.depart);
+        const auto q = truck.frame.at;
+        if (length (terrain::torus_offset (plan (ear), q, period)) >
+            92.f * u::m)
+          continue;
+        const auto motor =
+          terrain::at_elevation (q, world_ground ().elevation (q));
+        auto diesel = source (motor, 92.f * u::m);
+        diesel.gain *= .69f;
+        if (diesel.gain <= scene.diesel.gain)
+          continue;
+        scene.diesel = diesel;
+        scene.throttle = std::min (
+          1.f * proportion[one],
+          quantity_cast<proportion> (truck.speed / (14.2f * u::m / u::s)));
+        scene.downshift =
+          scene.throttle *
+          smoothstep (.06f, .23f, std::abs (radians_value (truck.steer)));
+      }
     }
 
     const auto fry = [&] (position_t place, seconds_t age, seconds_t turn) {

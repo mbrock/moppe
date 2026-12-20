@@ -110,9 +110,9 @@ namespace moppe::game {
   Doing::driving (Machine::name), Doing::riding_along (Machine::name),
 #include <moppe/shared/machines.inc>
 #undef MOPPE_MACHINE
-        Doing::on_foot (),      Doing::gliding (),     Doing::on_the_bus (),
-        Doing::pogoing (),      Doing::parachuting (), Doing::on_the_train (),
-        Doing::on_the_ferry (),
+        Doing::on_foot (),      Doing::gliding (),       Doing::on_the_bus (),
+        Doing::pogoing (),      Doing::parachuting (),   Doing::on_the_train (),
+        Doing::on_the_ferry (), Doing::on_market_run (),
       };
 
       std::uint8_t doing_byte (Doing doing) {

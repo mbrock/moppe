@@ -2,6 +2,7 @@
 
 #include <moppe/game/affordances.hh>
 #include <moppe/game/lunar_realm.hh>
+#include <moppe/game/market_ride.hh>
 
 #include <moppe/game/bus.hh>
 #include <moppe/game/camp.hh>
@@ -636,6 +637,11 @@ namespace moppe::game {
                       session.walker ().swimming ()))
         affording::by_hand (list, session, *around);
     }
+    if (around) {
+      market::offer_ride (list, session, *around);
+      if (logic.m_doing == Doing::on_market_run ())
+        return list;
+    }
     affording::with_machines (list, session, terrain, around);
     return list;
   }
@@ -949,6 +955,13 @@ namespace moppe::game {
         leave_bus (session, *line);
       return;
     }
+    case Verb::board_pickup:
+    case Verb::await_driver:
+    case Verb::ride_ahead:
+    case Verb::leave_pickup:
+      if (around)
+        market::take_ride (a, session, *around);
+      return;
     case Verb::board_bus: {
       if (!around || affording::by_bus_door (session, *around) != a.object)
         return;

@@ -1,5 +1,6 @@
 #include <moppe/game/market_render.hh>
 
+#include <moppe/game/bus_render.hh>
 #include <moppe/game/market_company.hh>
 #include <moppe/game/market_driver.hh>
 #include <moppe/game/pickup_render.hh>
@@ -463,7 +464,8 @@ namespace moppe::game::market {
                     play_time_t clock,
                     position_t eye,
                     BlobShadow* shadow,
-                    bool casting) {
+                    bool casting,
+                    std::span<const BusRider> passengers) {
     using namespace grocer;
     const auto period = site.period ();
     const auto time = phase (clock);
@@ -574,14 +576,20 @@ namespace moppe::game::market {
                 false);
       }
       const bool seated = !casting && !scene.walking && range < reach;
+      JeepRiders seats { .driver = seated, .driver_outfit = coat };
+      for (const auto& guest : passengers)
+        if (guest.bus == std::size_t (&job - day.hauls.data ()) && guest.seen) {
+          seats.passenger = true;
+          seats.passenger_outfit = guest.outfit;
+          seats.passenger_avatar = guest.avatar;
+          seats.passenger_headless = guest.headless;
+          seats.passenger_body = guest.body;
+          break;
+        }
       const auto draw = [&] {
-        render_pickup (renderer,
-                       dl,
-                       car,
-                       JeepRiders { .driver = seated, .driver_outfit = coat },
-                       0x850000000ULL + id * 64);
+        render_pickup (renderer, dl, car, seats, 0x850000000ULL + id * 64);
       };
-      if (seated) {
+      if (seated || seats.passenger) {
         const figure::ScopedAvatar guard (&driver);
         const figure::ScopedStream body (renderer, slot, time);
         draw ();
