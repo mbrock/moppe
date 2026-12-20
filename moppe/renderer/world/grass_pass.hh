@@ -67,8 +67,7 @@ namespace moppe::nhal::world {
                          ForestPass& forest,
                          const TerrainWaterInfo& water);
 
-    void draw_undergrowth (const render::UndergrowthParams& params,
-                           TerrainPass& terrain,
+    void draw_undergrowth (TerrainPass& terrain,
                            const TerrainStandInfo& stand,
                            const TerrainWaterInfo& water);
 
@@ -100,9 +99,8 @@ namespace moppe::nhal::world {
     std::array<render::FlowerMeshSlice, render::botanical_slice_count>
       m_flower_slices {};
     shaders::grass::Grass m_flower_block {}, m_bank_block {};
-    render::UndergrowthParams m_params {};
     shaders::grass::Grass m_block {};
-    bool m_wanted = false, m_culled = false;
+    bool m_culled = false;
   };
 }
 

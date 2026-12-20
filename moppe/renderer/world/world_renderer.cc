@@ -424,11 +424,10 @@ namespace moppe::nhal::world {
     m_frame.split_scene_pass ("scene: other");
   }
 
-  void
-  WorldRenderer::draw_undergrowth (const render::UndergrowthParams& params) {
+  void WorldRenderer::draw_undergrowth () {
     m_frame.split_scene_pass ("scene: undergrowth");
     m_grass.draw_undergrowth (
-      params, m_terrain, m_forest.stand_info (), m_water.water_info ());
+      m_terrain, m_forest.stand_info (), m_water.water_info ());
     m_frame.split_scene_pass ("scene: other");
   }
 

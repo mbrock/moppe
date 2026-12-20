@@ -377,6 +377,10 @@ namespace moppe {
         batch.finish ();
         m_places.finish_sites (r, m_trunk_field);
       };
+      if (frame.visibility.undergrowth) {
+        MOPPE_PROFILE_ZONE ("frame.undergrowth.masks");
+        params.undergrowth = undergrowth_for (frame);
+      }
       std::vector<render::GroundContact> feet;
       if (static const auto view = contact_view ();
           !on_moon && view != render::ContactView::off) {

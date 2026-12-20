@@ -333,6 +333,8 @@ namespace moppe {
 
       void draw_actor_layers (render::Renderer& r, const FrameView& frame);
 
+      render::UndergrowthParams undergrowth_for (const FrameView& frame);
+
       void draw_sky_and_undergrowth (render::Renderer& r,
                                      const FrameView& frame);
 
