@@ -120,6 +120,35 @@ namespace test_waterway {
   }
 }
 
+MOPPE_TEST (river_landing_faces_the_lake_across_a_seam) {
+  auto site = test_waterway::lake ();
+  site.ground = [] (plan_position_t p) {
+    auto x = x_of (p);
+    if (x > 1000.f * u::m)
+      x -= 2000.f * u::m;
+    return terrain::surface_elevation_point (50.f * u::m - .05f * x);
+  };
+  const auto dry = plan_position (1990, 100);
+  const auto wet = plan_position (10, 100);
+  const auto level = site.water (wet);
+  const auto pier = shore_pier_between (dry, wet, level, site);
+  MOPPE_CHECK (pier && x_of (pier->root) > 1996.f * u::m);
+  const auto berth = shore_skiff_berth (*pier, site);
+  MOPPE_CHECK (berth && lake_approach (*berth, pier->out, site));
+  MOPPE_CHECK (!shore_pier_between (dry, wet, level - .2f * u::m, site));
+  site.ground = [=] (plan_position_t p) {
+    const auto d = terrain::torus_offset (plan (*berth), p, site.period);
+    return length (d) < 35.f * u::m ? level - 1.f * u::m : level;
+  };
+  MOPPE_CHECK (shore_skiff_berth (*pier, site).has_value ());
+  MOPPE_CHECK (!lake_approach (*berth, pier->out, site));
+  site.ground = [=] (plan_position_t) { return level - .24f * u::m; };
+  MOPPE_CHECK (!shore_skiff_berth (*pier, site));
+  MOPPE_CHECK (
+    shore_skiff_berth (*pier, site, .20f * u::m) &&
+    lake_approach (*berth, pier->out, site, 30.f * u::m, .20f * u::m));
+}
+
 MOPPE_TEST (boatyard_requires_a_live_house_and_a_way_to_get_wood) {
   using namespace test_waterway;
   const auto landing = jetty (1302, 1000, -1);

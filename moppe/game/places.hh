@@ -308,11 +308,14 @@ namespace moppe::game {
     const std::vector<position_t>& pendants () const noexcept {
       return m_pendants;
     }
-    std::size_t moored_boat_count () const noexcept {
-      return m_boats.size ();
-    }
-    std::optional<position_t> shore_boat () const {
-      return m_shore_boat;
+    struct MooredBoat {
+      position_t origin {};
+      position_t tie {};
+      direction_t out = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+      std::uint32_t seed = 0;
+    };
+    std::span<const MooredBoat> moored_boats () const noexcept {
+      return m_boats;
     }
 
     const std::vector<mov::Trunk>& colliders () const noexcept {
@@ -374,12 +377,6 @@ namespace moppe::game {
       Mat4 frame {};
       std::uint32_t seed = 0;
     };
-    struct MooredBoat {
-      position_t origin {};
-      position_t tie {};
-      direction_t out = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
-      std::uint32_t seed = 0;
-    };
     std::size_t m_static_colliders {};
     render::TexturePtr m_fieldstone, m_timber;
     render::MeshPtr m_rowboat;
@@ -396,7 +393,6 @@ namespace moppe::game {
     std::vector<mov::Trunk> m_colliders;
     std::vector<render::GroundContact> m_contacts;
     std::vector<mov::SolidBox> m_floors;
-    std::optional<position_t> m_shore_boat;
     std::vector<position_t> m_beacons;
     plan_extent_t m_period = plan_extent (0.0f * u::m, 0.0f * u::m);
   };

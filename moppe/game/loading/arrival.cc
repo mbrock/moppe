@@ -637,7 +637,9 @@ namespace moppe {
         m_demo.options ());
       game::stage_rescue (parking_lot ());
       stage_arrival (r, walk_name, show_opening);
-      if (show_opening && !flight_opening)
+      if (show_opening && std::string_view (opening_choice) == "landings")
+        m_opening.plan_landings (m_places);
+      else if (show_opening && !flight_opening)
         m_opening.plan (generated_world (),
                         world_ground (),
                         m_sky.sky (),

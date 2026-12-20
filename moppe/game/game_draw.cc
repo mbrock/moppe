@@ -1000,27 +1000,21 @@ namespace moppe {
                     .62f * u::m,
                     1.3f * u::m,
                     .22f * u::m);
-        if (const auto& pier = m_places.shore->jetty) {
-          floors.add (pier->root,
-                      pier->out,
-                      pier->half_width + .38f * u::m,
-                      pier->length / 2 + .4f * u::m,
-                      .7f * u::m,
-                      pier->length / 2);
-          // Allow for the rowboat's small swing on its painter.
-          if (const auto boat = m_places.landscape.shore_boat ())
-            floors.add (
-              *boat, pier->out, 1.02f * u::m, 2.26f * u::m, .18f * u::m);
-        }
       }
+      // Allow for each rowboat's small swing on its painter.
+      for (const auto& boat : m_places.landscape.moored_boats ())
+        floors.add (
+          boat.origin, boat.out, 1.02f * u::m, 2.26f * u::m, .18f * u::m);
+      for (const auto& j : m_places.layout.stages)
+        if (j.fitted)
+          floors.add (j.root,
+                      j.out,
+                      j.half_width + .38f * u::m,
+                      j.length / 2 + .4f * u::m,
+                      .7f * u::m,
+                      j.length / 2);
       if (const auto& yard = m_places.layout.boatyard) {
         const auto& j = yard->jetty;
-        floors.add (j.root,
-                    j.out,
-                    j.half_width + .38f * u::m,
-                    j.length / 2 + .4f * u::m,
-                    .7f * u::m,
-                    j.length / 2);
         if (const auto& roof = yard->workshop)
           floors.add (j.root,
                       j.out,
@@ -1030,15 +1024,6 @@ namespace moppe {
                       (roof->front + roof->back ()) / 2);
       }
       if (const auto& day = m_places.layout.market) {
-        for (const auto& h : day->ports) {
-          const auto& j = h.jetty;
-          floors.add (j.root,
-                      j.out,
-                      j.half_width + .38f * u::m,
-                      j.length / 2 + .4f * u::m,
-                      .7f * u::m,
-                      j.length / 2);
-        }
         for (const auto& pair : day->neighbours)
           if (const auto& seat = pair.bench)
             floors.add (seat->at,

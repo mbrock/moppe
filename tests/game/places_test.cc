@@ -501,14 +501,14 @@ MOPPE_TEST (the_fitted_floor_ends_at_the_last_sound_tread) {
                  render::GroundContact::Kind::stone);
     MOPPE_CHECK (scene.contacts ().back ().kind ==
                  render::GroundContact::Kind::timber);
-    MOPPE_CHECK (scene.shore_boat ().has_value () == frame->tended ());
+    MOPPE_CHECK (!scene.moored_boats ().empty () == frame->tended ());
     MOPPE_CHECK (scene.harbor_lanterns ().size () ==
                  unsigned (frame->tended ()));
   }
   plan.stages.clear ();
   scene.rebuild (renderer, plan, ground);
   MOPPE_CHECK (scene.contacts ().empty () && scene.floors ().empty ());
-  MOPPE_CHECK (!scene.shore_boat ());
+  MOPPE_CHECK (scene.moored_boats ().empty ());
 }
 
 MOPPE_TEST (shore_plan_cannot_cut_across_a_new_channel_or_lose_the_fork) {
@@ -1762,7 +1762,7 @@ MOPPE_TEST (nordic_village_square_craft_and_dusk_window_glows) {
   places_view.rebuild (renderer, places, ground);
   MOPPE_CHECK (places_view.lit_house_count () == 1);
   MOPPE_CHECK (places_view.harbor_lanterns ().size () == 1);
-  MOPPE_CHECK (places_view.moored_boat_count () == 1);
+  MOPPE_CHECK (places_view.moored_boats ().size () == 1);
   places_view.draw (
     renderer, position (Vec3 (224.0f, 52.0f, 206.0f)), 12.0f * u::s, 1);
   places_view.cast_shadows (renderer, position (Vec3 (224.0f, 52.0f, 206.0f)));

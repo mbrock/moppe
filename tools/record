@@ -40,6 +40,7 @@
 #   shore     walk to the waterside bench from MOPPE_SHORE_PLAN
 #   shore-launch   walk down its pier and drive the skiff into the cove
 #   shore-mend     bring one new tread to a remote pier
+#   landings  three seconds per river lake, from the water and the boards
 #   shelter   settle on a sleeping platform and get up again
 #   steam     steam break at a fire, from a sheltered bench
 #   recovery  quiet breathing, a sprint and a stop (MOPPE_WALK=recovery:road)
@@ -492,6 +493,10 @@ case $scene in
     stage MOPPE_WALK=camp MOPPE_WALK_CAMERA=chase MOPPE_CLOCK=17.3
     : "${seconds:=75}" ;;
   opening) stage MOPPE_OPENING=default; : "${seconds:=34}" ;;
+  landings)
+    stage MOPPE_OPENING=landings MOPPE_CLOCK=15.8 MOPPE_WEATHER=clear \
+          MOPPE_HUD=none MOPPE_CUSTOMIZER=off
+    : "${seconds:=9}" ;;
   flight)
     # Automated scenic drone flyover over trail, river valley, waterfall,
     # lake, saddle, peak sanctuary, summit, and arrival. Paced to the

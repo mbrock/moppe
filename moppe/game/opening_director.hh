@@ -31,6 +31,7 @@ namespace moppe::game {
   class SkyClock;
   struct SkyReading;
   struct WorldGround;
+  struct WorldLayout;
 
   class OpeningDirector {
   public:
@@ -42,6 +43,8 @@ namespace moppe::game {
                GameSession& session,
                const position_t& home_base,
                const position_t& spawn);
+
+    void plan_landings (const WorldLayout& places);
 
     void start (GameSession& session,
                 const map::SurfaceGeometry& surface,

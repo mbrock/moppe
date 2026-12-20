@@ -2347,7 +2347,6 @@ namespace moppe::game {
     m_pieces.clear ();
     m_lit_houses.clear ();
     m_boats.clear ();
-    m_shore_boat.reset ();
     m_harbor_lanterns.clear ();
     m_pendants.clear ();
     m_rowboat.reset ();
@@ -2604,8 +2603,6 @@ namespace moppe::game {
             .out = stage.out,
             .seed = seed++,
           });
-          if (stage.fitted)
-            m_shore_boat = m_boats.back ().origin;
           if (!m_rowboat)
             m_rowboat = bake_rowboat (renderer);
         }

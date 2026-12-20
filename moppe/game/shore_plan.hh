@@ -31,6 +31,14 @@ namespace moppe::game {
 
   proportion_t shore_care (const std::optional<ShoreDelivery>& delivery);
 
+  // A water approach has no footpath to fix the root. Bracket it
+  // between a dry point on the bank and a sounding on this lake.
+  std::optional<Jetty> shore_pier_between (plan_position_t dry,
+                                           plan_position_t wet,
+                                           terrain::SurfaceElevation lake,
+                                           const PlaceGround& ground,
+                                           meters_t clearance = .30f * u::m);
+
   // The seat belongs to the ordinary plan. Keep the pier provisional
   // until the local trees are known.
   struct ShoreVisit {
@@ -49,7 +57,9 @@ namespace moppe::game {
 
   // The other side of a rowboat pier, if deep enough to motor out.
   std::optional<position_t> shore_skiff_berth (const Jetty& pier,
-                                               const PlaceGround& ground);
+                                               const PlaceGround& ground,
+                                               meters_t clearance = .30f *
+                                                                    u::m);
 
   std::optional<Jetty> fit_shore_trees (const Jetty& pier,
                                         const PlaceGround& ground,

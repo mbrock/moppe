@@ -6,16 +6,55 @@
 #include <moppe/game/opening_director.hh>
 #include <moppe/game/sky_clock.hh>
 #include <moppe/game/world_ground.hh>
+#include <moppe/game/world_places.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/profile.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/text.hh>
+#include <moppe/shared/site_frame.hh>
 
 #include <cmath>
 #include <fstream>
 #include <iostream>
 
 namespace moppe::game {
+  // Frame the built timber, so the same reel works on a different bake.
+  void OpeningDirector::plan_landings (const WorldLayout& places) {
+    m_shots.clear ();
+    for (const auto& landing : places.lake_landings) {
+      const auto& pier = places.layout.stages[landing.stage];
+      const SiteFrame frame { pier.root, pier.out };
+      const auto shot =
+        [&] (displacement_t offset, meters_t aim, meters_t truck) {
+          const auto eye = frame.world (offset);
+          const auto gaze =
+            direction_of (frame.world (displacement ({}, {}, aim)) - eye);
+          m_shots.push_back ({ .name = std::to_string (landing.lake.value),
+                               .eye = eye,
+                               .heading_deg = heading_degrees (gaze),
+                               .pitch_deg = pitch_degrees (gaze),
+                               .fov_deg = 49.f * u::deg,
+                               .hold = 3.f * u::s,
+                               .truck = truck });
+        };
+      switch (m_shots.size () % 3) {
+      case 0:
+        shot (displacement (9.f * u::m, 6.f * u::m, pier.length + 9.f * u::m),
+              pier.length * .6f,
+              2.f * u::m);
+        break;
+      case 1:
+        shot (displacement (-5.f * u::m, 1.1f * u::m, pier.length + 4.f * u::m),
+              pier.length - 1.f * u::m,
+              -.8f * u::m);
+        break;
+      default:
+        shot (
+          displacement ({}, 1.5f * u::m, 1.f * u::m), pier.length, .45f * u::m);
+      }
+    }
+  }
+
   void OpeningDirector::plan (const GeneratedWorld& world,
                               const WorldGround& ground,
                               const SkyReading& sky,

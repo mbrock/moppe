@@ -371,6 +371,8 @@ build, test, and change the code; read this when working on a feature.
   `W`/`A`/`S`/`D`, `E`, and `F` are QWERTY key positions on every layout
   (on Dvorak, `,` `A` `O` `E`, `.`, and `U`); the other letters go by
   what they type.
+- [River lake landings](shore-centers.md#river-lake-landings): `tools/record
+  landings.mp4 landings` visits three piers. Add `--start 9` for the next three.
 - **Viken**, a [walk to a discovered cove](shore-centers.md). With
   `MOPPE_SHORE_PLAN` set to the survey's plan, use `MOPPE_WALK=shore:trail`
   for the fork or `shore:seat` for the waterside bench. Where the ground

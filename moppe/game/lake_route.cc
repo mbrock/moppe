@@ -15,6 +15,41 @@
 #include <tuple>
 
 namespace moppe::game {
+  std::vector<terrain::RiverReachId>
+  river_lake_outlets (std::span<const terrain::WaterBody> bodies,
+                      const terrain::RiverNetwork& rivers) {
+    using namespace terrain;
+    std::vector<RiverReachId> spills (bodies.size (), no_river_reach);
+    for (const auto& reach : rivers.reaches)
+      if (reach.upstream_body != no_water_body)
+        spills[reach.upstream_body] = reach.id;
+
+    std::vector<RiverReachId> outlets;
+    for (const auto& lake : bodies) {
+      if (lake.classification != WaterBodyClass::Lake || lake.channel_like)
+        continue;
+      const auto outlet = spills[lake.id];
+      auto next = outlet;
+      for (std::size_t n = 0;
+           next != no_river_reach && n < rivers.reaches.size ();
+           ++n) {
+        const auto& reach = rivers.reaches[next];
+        next = reach.downstream_reach;
+        if (next != no_river_reach)
+          continue;
+        const auto body = reach.downstream_body;
+        if (reach.downstream_ocean ||
+            (body != no_water_body && bodies[body].ocean_connected)) {
+          outlets.push_back (outlet);
+          break;
+        }
+        if (body != no_water_body)
+          next = spills[body];
+      }
+    }
+    return outlets;
+  }
+
   namespace pilotage {
     constexpr auto lead = 18.f * u::m;
     constexpr auto step = 16.f * u::m;
@@ -40,7 +75,8 @@ namespace moppe::game {
       bool lane (plan_position_t a,
                  plan_position_t b,
                  meters_t& least,
-                 meters_t width = half_lane) const {
+                 meters_t width = half_lane,
+                 meters_t minimum = .30f * u::m) const {
         const auto d = b - a;
         const auto run = length (d);
         if (run < .02f * u::m)
@@ -51,7 +87,7 @@ namespace moppe::game {
           const auto mid = a + d * (float (i) / n);
           for (auto off : { meters_t {}, -width, width }) {
             const auto h = depth (mid + along (side, off));
-            if (!(h >= .3f * u::m))
+            if (!(h >= minimum))
               return false;
             least = std::min (least, h);
           }
@@ -147,6 +183,28 @@ namespace moppe::game {
         return result;
       }
     };
+  }
+
+  std::optional<LakeApproach> lake_approach (position_t berth,
+                                             direction_t out,
+                                             const PlaceGround& ground,
+                                             meters_t run,
+                                             meters_t clearance) {
+    using namespace pilotage;
+    const Chart chart { ground, y_of (berth) };
+    const auto turn = plan (spatial::moved (berth, out, lead));
+    auto least = infinity;
+    for (const int x : { 0, 1, -1 })
+      for (const int z : { 1, 0, -1 }) {
+        if (!x && !z)
+          continue;
+        const auto way = direction_of (plan_displacement (x * u::m, z * u::m));
+        const auto p = turn + along (way, run);
+        if (length (p - plan (berth)) > run - 10.f * u::m &&
+            chart.lane (turn, p, least, half_lane, clearance))
+          return LakeApproach { p, turn, clearance };
+      }
+    return std::nullopt;
   }
 
   std::optional<position_t> freight_berth (const Jetty& pier,

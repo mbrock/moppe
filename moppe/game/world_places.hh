@@ -16,6 +16,7 @@
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/hens.hh>
+#include <moppe/game/lake_route.hh>
 #include <moppe/game/lift_bridge.hh>
 #include <moppe/game/places.hh>
 #include <moppe/game/railway.hh>
@@ -54,6 +55,15 @@ namespace moppe::game {
     std::optional<SaunaSite> sauna;
     SiteTrail sauna_trail;
     std::optional<ShoreVisit> shore;
+    struct LakeLanding {
+      terrain::WaterBodyId lake;
+      terrain::RiverReachId outlet;
+      std::size_t stage; // layout.stages, facing out into the lake
+      position_t berth;
+      LakeApproach approach;
+      bool ice_on_approach;
+    };
+    std::vector<LakeLanding> lake_landings;
     RigaSites riga;
     TrailheadBasePlan base;
     ConvivialPlacesPlan convivial;

@@ -22,7 +22,14 @@ namespace moppe::carpentry {
     // Leave room for planks, both stringers and the smallest pair of
     // wedges. Check every board seam, including both ends and both edges.
     constexpr auto air = Brygga::plank + Brygga::beam + .022f * u::m;
-    stage.deck = .32f * u::m;
+    // On a level strand a 32 cm deck would need stairs. Only lower it
+    // where the bank is dry and the head actually stands in water.
+    const auto lip = bed ({}, {});
+    const auto bank = std::min (lip.surface, lip.floor);
+    const auto end = bed (length, {});
+    const bool strand = bank >= meters_t {} && bank < .04f * u::m &&
+                        std::max (end.surface, end.floor) < meters_t {};
+    stage.deck = (strand ? .25f : .32f) * u::m;
     const auto sound = [&] (const Sounding& h) {
       if (!std::isfinite (meters_value (h.surface)) ||
           !std::isfinite (meters_value (h.floor)))
@@ -52,8 +59,7 @@ namespace moppe::carpentry {
       }
     }
 
-    const auto lip = bed ({}, {});
-    stage.step = stage.deck - std::min (lip.surface, lip.floor);
+    stage.step = stage.deck - bank;
     if (stage.step > .28f * u::m || stage.deck > .65f * u::m)
       return std::nullopt;
     for (auto& foot : stage.feet) {

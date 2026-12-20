@@ -14,6 +14,78 @@ idea down to the scale of a bench foot and a pile in the water.
 Read [The light across the water](viken-checkpoint.md) for what the
 first nine sites taught us and a proposal for the next visit.
 
+## River lake landings
+
+The 80 km CPU play world (seed 123, 4096 samples, land v14) has **36
+river lakes and 36 fitted piers**. Another 20 bodies classified as lakes
+carry the river straight through (`channel_like`). The flood census treats
+them as channel rather than a separate destination.
+
+The walking survey is selective. Starting `Survey.discover` at the deepest
+sample of each lake with three cells of passage and 3.6 cells of smoothing,
+35 lacked an attached cove and headland. Lake 202677 gave a 3,199 m walk
+to a bench, but the end of that path could not support a jetty.
+
+A boat can choose its bank. At load time `WorldPlaces` walks the connected
+sheet from the outlet, using its final water level (backwater can raise it
+above the spill). It starts testing banks 60 m from the outlet, fits
+Viken's pier across up to 80 m of shallows and checks the
+trunks and the ground under the boards. On a flat dry strand the deck can
+sit 25 cm above the lake to keep the first step within 28 cm. Nothing is
+cut or filled. `tools/record landings.mp4 landings` frames the actual
+stages, three seconds each, in census order.
+
+After the places build, `WorldLayout::lake_landings` gives the census ID,
+outlet reach, index into `layout.stages` and berth at water level.
+`Jetty::out` points from bank to lake. The skiff faces out at the berth,
+opposite the tied rowboat. The survey sounds the keel and both gunwales
+for 30 cm of water through 20 m beyond the bow. Follow `approach.entry`
+to `approach.turn` along a 60 m lane sounded down the centre and 2.5 m
+to either side, then 18 m to `berth`. In tight coves the survey retries
+with a 30 m lane and quarter-cell steps along the bank. If neither works,
+it tries a shallow-craft landing with 20 cm of water. `approach.clearance`
+records the depth tested for both lane and berth. Only offer the skiff
+30 cm landings. These soundings describe the last stretch only.
+
+Skip `ice_on_approach` for water travel: 217256, 243001 and 244223 have
+open berths but ice on the way in. On other worlds a failed fit leaves
+no entry. IDs belong to one bake.
+
+Chapel's RX 6600 XT generated different land with the same settings. Of
+73 river lakes, 66 had an open 30 cm approach, two had only 20 cm and
+four had ice on the approach. Lake 143756 had no fit. Its deepest sample
+was 1.94 m, so maximum depth alone cannot pick a landing.
+
+### A drainage line is no guarantee of passage
+
+`river_lake_outlets` follows downstream reaches and intervening lakes to
+the sea. Here are the eight sea reaches and the lake IDs they drain:
+
+| Sea reach | Lakes upstream |
+| --- | --- |
+| 5418 | 229796, 230549, 237550, 243001, 244223 |
+| 11312 | 2530, 25479, 64278, 81218, 84294, 85342, 88523, 97979, 105595, 131189, 132555, 132952 |
+| 35454 | 78984 |
+| 36451 | 151462, 155612, 159429 |
+| 49837 | 184799, 194776, 205124 |
+| 50893 | 193673, 200812, 200947, 201223, 202059, 202677, 202811, 206170 |
+| 56632 | 230836 |
+| 61657 | 217256, 230381, 237496 |
+
+Seven chains cross a waterfall by `Parking::moor_on_river`'s criterion.
+Even ignoring falls, ice, rocks and hull width, **none** had a continuous
+5 cm deep path from the sea on the finished grid. Flood all ocean samples
+through eight neighbours, wrapping both edges, where the higher of sea and
+water surface minus terrain meets the depth cutoff. At 3 cm this reaches
+64278, 81218, 84294, 85342, 97979, 105595 and 155612. An empty jet ski
+draws 15 cm at rest. The grid test cannot tell whether momentum carries a
+ski over a shoal.
+
+`Navigator` follows roads. The river demo follows part of one downstream
+course. `sound_crossing` and `steer_crossing` take a skiff across one level
+sheet. An upstream expedition still needs a route through the confluences
+and a check of actual passage before promising a player a destination.
+
 ## Try it
 
 Build Moppe and run it once to finish a world. This example uses a local

@@ -19,7 +19,8 @@
 
 namespace moppe::game {
   std::optional<position_t> shore_skiff_berth (const Jetty& pier,
-                                               const PlaceGround& ground) {
+                                               const PlaceGround& ground,
+                                               meters_t clearance) {
     // Keep the rowboat on its side. Test both gunwales and the keel
     // from the propeller past the bow, then the first boat lengths of
     // open water. A wide cove can still have an impassable shallow lip.
@@ -40,7 +41,7 @@ namespace moppe::game {
         const auto p =
           terrain::wrap (plan (spatial::moved (mid, side, x)), ground.period);
         if (abs (ground.water (p) - lake) > .05f * u::m ||
-            lake - ground.ground (p) < .30f * u::m)
+            lake - ground.ground (p) < clearance)
           return std::nullopt;
       }
     }
@@ -184,11 +185,13 @@ namespace moppe::game {
   }
 
   namespace {
-    std::optional<Jetty> fit_shore_pier (plan_position_t bank,
-                                         plan_direction_t out,
-                                         const PlaceGround& ground,
-                                         const terrain::SiteEarthworks& shelves,
-                                         meters_t pitch) {
+    std::optional<Jetty>
+    fit_shore_pier (plan_position_t bank,
+                    plan_direction_t out,
+                    const PlaceGround& ground,
+                    const terrain::SiteEarthworks& shelves,
+                    meters_t pitch,
+                    std::optional<meters_t> from_water = {}) {
       const auto shaped = [&] (plan_position_t p) {
         return shelves.ground (p, ground.ground (p));
       };
@@ -219,15 +222,18 @@ namespace moppe::game {
       const auto forward = unit_direction (lift (plan_value (out)));
       // WaterColumn returns sea level on dry ground, even at a high
       // mountain lake. Measure the deck from the wet end of the pier.
-      for (auto reach = 1.f * u::m; reach <= 28.f * u::m; reach += 1.f * u::m) {
+      const auto limit = (from_water ? 80.f : 28.f) * u::m;
+      for (auto reach = 1.f * u::m; reach <= limit; reach += 1.f * u::m) {
         const auto p = terrain::wrap (bank + along (out, reach), ground.period);
         const auto floor = upper (p);
         const auto water = ground.water (p);
         highest = std::max (highest, floor);
-        if (reach < 6.f * u::m || water - floor < 0.36f * u::m)
+        const auto depth = from_water.value_or (.30f * u::m);
+        if (reach < 6.f * u::m || water - floor < depth + .06f * u::m)
           continue;
         const auto deck = water + shore_freeboard;
-        if (highest > deck || deck - bed > 0.25f * u::m)
+        if (highest > deck ||
+            (from_water ? bed < water : deck - bed > .25f * u::m))
           break;
         const Jetty pier {
           .root = terrain::at_elevation (bank, deck),
@@ -238,12 +244,44 @@ namespace moppe::game {
         };
         const auto boat =
           terrain::wrap (pier.rowboat_position (), ground.period);
-        if (ground.water (boat) - upper (boat) < .25f * u::m)
+        if (ground.water (boat) - upper (boat) < std::min (depth, .25f * u::m))
           continue;
         return pier;
       }
       return std::nullopt;
     }
+  }
+
+  std::optional<Jetty> shore_pier_between (plan_position_t dry,
+                                           plan_position_t wet,
+                                           terrain::SurfaceElevation lake,
+                                           const PlaceGround& ground,
+                                           meters_t clearance) {
+    const auto target = std::min (ground.ground (dry), lake + .19f * u::m);
+    if (ground.ground (dry) < lake || ground.ground (wet) >= lake)
+      return std::nullopt;
+    const auto step = terrain::torus_offset (dry, wet, ground.period);
+    const auto out = direction_of (step);
+    auto low = meters_t {}, high = length (step);
+    const auto at = [&] (meters_t d) {
+      return terrain::wrap (dry + along (out, d), ground.period);
+    };
+    while (high - low > .01f * u::m) {
+      const auto mid = (low + high) / 2;
+      (ground.ground (at (mid)) >= target ? low : high) = mid;
+    }
+    const auto root = at (low);
+    if (ground.water (root) > ground.ground (root))
+      return std::nullopt;
+    auto pier = fit_shore_pier (root,
+                                out,
+                                ground,
+                                terrain::SiteEarthworks (ground.period),
+                                {},
+                                clearance);
+    if (!pier || abs (pier->deck - shore_freeboard - lake) > .05f * u::m)
+      return std::nullopt;
+    return pier;
   }
 
   std::optional<Jetty> fit_shore_trees (const Jetty& pier,

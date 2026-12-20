@@ -7,6 +7,7 @@
 #include <moppe/game/boatyard.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/guest_book.hh>
+#include <moppe/game/lake_route.hh>
 #include <moppe/game/market.hh>
 #include <moppe/game/rail_route.hh>
 #include <moppe/game/scene_lights.hh>
@@ -28,6 +29,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 
 namespace moppe::game {
@@ -44,18 +46,32 @@ namespace moppe::game {
       throw std::runtime_error ("MOPPE_SHORE_CARE expects tended or remote");
     }
 
+    using PierBed = std::shared_ptr<const terrain::FineTerrainSnapshot>;
     // Get the same bearings even if we start a kilometre inland.
     // These samples do not move the player's fine terrain window.
-    market::Levels
-    levels (const WorldGround& site, plan_position_t here, meters_t reach) {
+    market::Levels levels (const WorldGround& site,
+                           plan_position_t root,
+                           meters_t reach,
+                           PierBed* previous = nullptr) {
       const auto& land = site.surface ();
       const auto& roads = site.generated.road_surface ();
       const auto* cache = mov::attached_refinement (land);
-      std::shared_ptr<const terrain::FineTerrainSnapshot> fine;
+      PierBed fine;
       if (cache && cache->active ()) {
         const auto& domain = cache->coarse_domain ();
         const auto step = std::max (domain.spacing_x (), domain.spacing_z ());
-        fine = cache->snapshot_around (here, reach + step / 4);
+        const auto radius = reach + step / 4;
+        // Neighbouring proposals often share a whole refinement tile.
+        const auto corner = plan_displacement (radius, radius);
+        if (previous && *previous &&
+            (*previous)->sample_height (root - corner) &&
+            (*previous)->sample_height (root + corner))
+          fine = *previous;
+        else {
+          fine = cache->snapshot_around (root, radius);
+          if (previous)
+            *previous = fine;
+        }
       }
       return [&land, &roads, fine = std::move (fine)] (plan_position_t at) {
         const auto top = mov::mesh_triangle (land, at, fine.get (), &roads);
@@ -73,12 +89,13 @@ namespace moppe::game {
                        const WorldGround& site,
                        proportion_t care,
                        Boatyard* yard = nullptr,
-                       Harbor* port = nullptr) {
+                       Harbor* port = nullptr,
+                       PierBed* previous = nullptr) {
       using namespace carpentry;
       const auto reach =
         std::max (pier.length, yard ? 12.f * u::m : meters_t {});
       const auto reading =
-        levels (site, plan (pier.root), reach + pier.half_width);
+        levels (site, plan (pier.root), reach + pier.half_width, previous);
       const auto lake = pier.deck - shore_freeboard;
       const auto side = spatial::left_of (pier.out);
       const auto bed = [&] (meters_t station, meters_t offset) {
@@ -119,6 +136,131 @@ namespace moppe::game {
       pier.root = terrain::at_elevation (plan (pier.root), pier.deck);
       pier.fitted = std::make_shared<const Brygga> (std::move (*stage));
       return true;
+    }
+
+    // Start at the wet lip of the outlet. Follow its connected sheet,
+    // including across a world seam, rather than the nearest bank of
+    // any water at roughly the right height.
+    void fit_lake_landing (WorldLayout& places,
+                           const WorldGround& ground,
+                           const WorldPlaces::TrunkGatherer& gather,
+                           terrain::RiverReachId outlet) {
+      const auto& world = ground.generated;
+      const auto id = world.rivers ().reaches[outlet].upstream_body;
+      const auto& lake = world.water_bodies ()[id];
+      const auto& grid = ground.surface ().domain ();
+      const auto point = [&] (terrain::TerrainIndex i) {
+        return plan_position (grid.spacing_x () * float (i.column),
+                              grid.spacing_z () * float (i.row));
+      };
+      const auto start = grid.index (lake.outlet_cell.value);
+      const auto mouth = point (start);
+      const auto site = ground.place_ground ();
+      const auto water = world.water_view ();
+      // Backwater can raise the entire sheet above its flood spill.
+      const auto level = water.sample<terrain::surface_elevation> (
+        at_height (mouth, meters_t {}));
+      std::vector<terrain::TerrainIndex> queue { start };
+      std::unordered_set<std::size_t> seen { lake.outlet_cell.value };
+      std::vector<std::pair<plan_position_t, plan_position_t>> banks;
+      for (std::size_t i = 0; i < queue.size (); ++i) {
+        const auto wet = point (queue[i]);
+        for (int z = -1; z <= 1; ++z)
+          for (int x = -1; x <= 1; ++x) {
+            const auto cell = grid.shifted (queue[i], x, z);
+            if (seen.contains (grid.offset (cell)))
+              continue;
+            const auto p = point (cell);
+            if (site.ground (p) < level) {
+              seen.insert (grid.offset (cell));
+              const auto h = water.sample<terrain::surface_elevation> (
+                at_height (p, meters_t {}));
+              if (abs (h - level) < .005f * u::m)
+                queue.push_back (cell);
+              continue;
+            }
+            // Leave the turn into the river open for a passing boat.
+            if (length (terrain::torus_offset (mouth, wet, site.period)) <
+                60.f * u::m)
+              continue;
+            banks.emplace_back (p, wet);
+          }
+      }
+
+      PierBed bed;
+      // Prefer a long run in. In a tight cove try a shorter approach
+      // and bearings between the eight grid directions before giving up.
+      const auto step = grid.spacing_x ();
+      // Some lakes are barely 30 cm deep even in the middle. Reserve
+      // those lanes for a shallow craft (the unloaded ski draws 15 cm).
+      for (auto [run, clearance] : { std::pair { 60.f * u::m, .30f * u::m },
+                                     std::pair { 30.f * u::m, .30f * u::m },
+                                     std::pair { 30.f * u::m, .20f * u::m } })
+        for (const auto& [dry, wet] : banks) {
+          const auto across = spatial::left_of (
+            direction_of (terrain::torus_offset (wet, dry, site.period)));
+          for (auto offset :
+               { meters_t {}, -step / 2, step / 2, -step / 4, step / 4 }) {
+            if (run == 60.f * u::m && offset != meters_t {})
+              break;
+            const auto p =
+              terrain::wrap (dry + along (across, offset), site.period);
+            auto pier = shore_pier_between (p, wet, level, site, clearance);
+            if (!pier || ground.on_road (plan (pier->root), 3.f * u::m, true) ||
+                cleared (places.layout, pier->root))
+              continue;
+            const auto reach = pier->length + 4.f * u::m;
+            const auto trees = gather
+                                 ? gather (pier->root, reach)
+                                 : ground.trunks.gather (pier->root, reach);
+            pier = fit_shore_trees (*pier, site, trees, {});
+            if (!pier)
+              continue;
+            const auto berth = shore_skiff_berth (*pier, site, clearance);
+            if (!berth ||
+                abs (y_of (*berth) - level.delta_from_zero ()) > .05f * u::m ||
+                (run == 60.f * u::m && ground.frozen_water (plan (*berth))))
+              continue;
+            const auto approach =
+              lake_approach (*berth, pier->out, site, run, clearance);
+            if (!approach ||
+                !fit_bearings (
+                  *pier, ground, .9f * proportion[one], nullptr, nullptr, &bed))
+              continue;
+            // The current can keep the berth open beside a frozen lake.
+            const auto entry = approach->entry, turn = approach->turn;
+            bool ice = false;
+            for (int j = 0; j <= 30 && !ice; ++j) {
+              const auto t = float (j) / 30;
+              ice = ground.frozen_water (turn + (entry - turn) * t) ||
+                    ground.frozen_water (turn + (plan (*berth) - turn) * t);
+            }
+            places.lake_landings.push_back ({ id,
+                                              outlet,
+                                              places.layout.stages.size (),
+                                              *berth,
+                                              *approach,
+                                              ice });
+            places.layout.stages.push_back (*pier);
+            std::cerr << "moppe: lake " << id.value << " pier "
+                      << meters_value (x_of (pier->root)) << ' '
+                      << meters_value (y_of (pier->root)) << ' '
+                      << meters_value (z_of (pier->root)) << " facing "
+                      << direction_value (pier->out)[0] << ' '
+                      << direction_value (pier->out)[2] << " length "
+                      << meters_value (pier->length) << " berth "
+                      << meters_value (x_of (*berth)) << ' '
+                      << meters_value (z_of (*berth)) << " approach "
+                      << meters_value (x_of (entry)) << ' '
+                      << meters_value (z_of (entry)) << (ice ? " ice" : " open")
+                      << " clearance " << meters_value (clearance) << '\n';
+            return;
+          }
+        }
+      std::cerr << "moppe: lake " << id.value << " no berth, " << queue.size ()
+                << " cells at " << terrain::surface_elevation_value (level)
+                << " m, maximum depth " << meters_value (lake.maximum_depth)
+                << " m\n";
     }
   }
 
@@ -611,6 +753,9 @@ namespace moppe::game {
     if (shore)
       fit_working_berth (layout, ground, shore->jetty);
     fit_markets (*this, ground);
+    for (auto outlet : river_lake_outlets (ground.generated.water_bodies (),
+                                           ground.generated.rivers ()))
+      fit_lake_landing (*this, ground, gather_trunks, outlet);
     {
       MOPPE_PROFILE_ZONE ("startup.build_camps");
       place_camps (
