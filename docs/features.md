@@ -365,6 +365,8 @@ build, test, and change the code; read this when working on a feature.
   to take control. Press `E` to sit or `F` to board. The pier wears
   according to the time it takes to bring a board by road and path.
   Compare `MOPPE_SHORE_CARE=tended` with `MOPPE_SHORE_CARE=remote`.
+  On the latter, `shore:mend` leaves a spare at the foot of the pier.
+  Press `E` to pick it up and `E` at the far end to fit the last board.
   The [rock material
   study](rock-relief.md) can be tried with `MOPPE_ROCK=relief`.
 - Wood-fired sauna (`moppe/game/sauna*.cc`). Look for the wooden **Bastu**

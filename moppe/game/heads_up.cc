@@ -139,6 +139,12 @@ namespace moppe::game {
         return same (riga::label (logic.m_riga, a, logic.m_total_time));
       case Verb::lie_down:
         return { "Lie down", "The hammock" };
+      case Verb::lift_plank:
+        return { "Pick up the plank", "A plank for the missing tread" };
+      case Verb::lower_plank:
+        return { "Put the plank down", "Carry it to the end of the pier" };
+      case Verb::mend_pier:
+        return { "Fit the last plank", "The end of the pier" };
       case Verb::sit_bench:
         return { "Sit on the bench", "A bench facing the view" };
       case Verb::rest_shelter:

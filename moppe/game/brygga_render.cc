@@ -5,6 +5,7 @@
 #include <moppe/shared/building_render.hh>
 #include <moppe/shared/mesh_primitives.hh>
 #include <moppe/spatial/geometry.hh>
+#include <moppe/terrain/torus.hh>
 
 #include <algorithm>
 #include <array>
@@ -204,6 +205,53 @@ namespace moppe::game {
       }
     }
 
+    void plank (render::DrawList& dl,
+                const Brygga& p,
+                const render::Texture* timber,
+                meters_t z,
+                meters_t end,
+                meters_t shift,
+                DisplayColor color,
+                bool fresh,
+                bool fastened) {
+      const auto w = p.half_width;
+      const auto beam = w - Brygga::inset;
+      const auto half = (p.pitch () - Brygga::joint) / 2;
+      dl.material (0.f, fresh ? .49f : .81f, fresh ? .07f : 0.f);
+      // V in the single-timber tile follows the fibres. Each tread
+      // is sawn across the pier. Stagger the knot pattern by cut.
+      dl.push ();
+      dl.mult (Mat4::basis ({ 0, 0, -1 },
+                            { 0, 1, 0 },
+                            { 1, 0, 0 },
+                            { -meters_value (shift), 0, 0 }));
+      building_box (dl,
+                    -z - half,
+                    -Brygga::plank,
+                    -w + end + shift,
+                    -z + half,
+                    {},
+                    w + end * .61f + shift,
+                    fresh ? DisplayColor (.84f, .64f, .37f) : color,
+                    timber,
+                    fresh ? .006f * m : .004f * m);
+      dl.pop ();
+      if (!fastened)
+        return;
+      dl.material (.68f, .48f, 0.f);
+      for (const auto x : { -beam, beam })
+        for (const auto s : { z - half * .55f, z + half * .55f })
+          emit_cyl_y (dl,
+                      x,
+                      s,
+                      -.002f * m,
+                      .002f * m,
+                      .009f * m,
+                      .007f * m,
+                      6,
+                      p.tended () || fresh ? iron : rust);
+    }
+
     // One new board takes the place of the lost outer tread. The pairs
     // of heads mark the centres of the same two beams under every board.
     void boards (render::DrawList& dl, const Brygga& p, BryggaMaterials mat) {
@@ -232,39 +280,16 @@ namespace moppe::game {
         const auto tooth = ((i * 13 + 19) % 37 - 18) * .001f * m;
         const auto end = tooth * (1.f - care);
         const auto tone = (.92f + .013f * ((i * 7) % 13)) * scale_factor[one];
-        dl.material (0.f, fresh ? .49f : .81f, fresh ? .07f : 0.f);
-        // V in the single-timber tile follows the fibres. Each tread
-        // is sawn across the pier. Stagger the knot pattern by cut.
         const auto shift = ((i * 17) % 31) * .063f * m;
-        dl.push ();
-        dl.mult (Mat4::basis ({ 0, 0, -1 },
-                              { 0, 1, 0 },
-                              { 1, 0, 0 },
-                              { -meters_value (shift), 0, 0 }));
-        building_box (dl,
-                      -z - half,
-                      -Brygga::plank,
-                      -w + end + shift,
-                      -z + half,
-                      {},
-                      w + end * .61f + shift,
-                      fresh ? DisplayColor (.84f, .64f, .37f)
-                            : scale_display (worn, tone),
-                      mat.timber,
-                      fresh ? .006f * m : .004f * m);
-        dl.pop ();
-        dl.material (.68f, .48f, 0.f);
-        for (const auto x : { -beam, beam })
-          for (const auto s : { z - half * .55f, z + half * .55f })
-            emit_cyl_y (dl,
-                        x,
-                        s,
-                        -.002f * m,
-                        .002f * m,
-                        .009f * m,
-                        .007f * m,
-                        6,
-                        p.tended () ? iron : rust);
+        plank (dl,
+               p,
+               mat.timber,
+               z,
+               end,
+               shift,
+               scale_display (worn, tone),
+               fresh,
+               true);
         weather (dl, p, i, z, half);
       }
     }
@@ -386,6 +411,81 @@ namespace moppe::game {
                              .height = 1.96f * m,
                              .radius = .13f * m });
     }
+  }
+
+  std::optional<SiteFrame> pose_plank (const ShoreRepair& state,
+                                       const Jetty& pier,
+                                       WalkerPose* walker,
+                                       position_t eye,
+                                       plan_extent_t period) {
+    using namespace brygga;
+    using Place = ShoreRepair::Place;
+    if (state.place == Place::absent || !pier.fitted ||
+        !pier.fitted->missing_end ())
+      return std::nullopt;
+    const auto fixed = state.place == Place::fastened;
+    const auto top =
+      world (pier, {}, fixed ? meters_t {} : Brygga::plank, state.station);
+    const auto on_wood = terrain::nearest_image (top, eye, period);
+    if ((eye - on_wood).magnitude () > 120.f * m)
+      return std::nullopt;
+    const SiteFrame rest { on_wood, pier.out };
+    const bool raising = state.place == Place::carried;
+    if (!walker || (!raising && state.age >= WalkerPose::pick_time))
+      return rest;
+
+    // During pickup, stoop to the unmoved plank before lifting it.
+    // On release the hands stay down while the plank settles in its seat.
+    const auto ease = [&] (seconds_t a, seconds_t b) {
+      const auto t =
+        std::clamp (scalar_value ((state.age - a) / (b - a)), 0.f, 1.f);
+      return t * t * (3.f - 2.f * t);
+    };
+    const auto lift = raising ? ease (ShoreRepair::touch, WalkerPose::pick_time)
+                              : ease (ShoreRepair::touch, seconds_t {});
+    auto out = spatial::level_dir (walker->heading);
+    // Either end can go to port. Take the smaller turn.
+    if (dot (direction_value (out), direction_value (pier.out)) < 0.f)
+      out = -out;
+    const auto heading =
+      unit_direction (normalized (direction_value (out) * lift +
+                                  direction_value (pier.out) * (1.f - lift)));
+    const auto hands =
+      moved (moved (walker->position, walker->heading, .46f * m),
+             world_up,
+             1.055f * m);
+    const displacement_t delta = hands - on_wood;
+    const auto at = moved (on_wood, delta * lift);
+    const auto reach = raising ? ease (.30f * u::s, seconds_t {})
+                               : ease (.54f * u::s, WalkerPose::pick_time);
+    const displacement_t grip = moved (at, delta * reach) - walker->position;
+    const auto lip = (pier.fitted->pitch () - Brygga::joint) / 2;
+    // Seat the palm just under the near edge in flight. As it lands
+    // bring the fingers up onto the bevel, clear of the old tread.
+    const auto hand = (.024f - .048f * lift) * m;
+    walker->lift =
+      WalkerPose::Lift { .centre = grip + along (world_up, hand) -
+                                   along (walker->heading, lip + .014f * m),
+                         .age = state.age,
+                         .span = .27f * m };
+    return SiteFrame { at, heading };
+  }
+
+  void draw_plank (render::DrawList& dl,
+                   const Jetty& pier,
+                   const render::Texture* timber,
+                   const SiteFrame& top,
+                   bool fastened) {
+    dl.lit (true);
+    dl.fogged (true);
+    dl.push ();
+    dl.mult (Mat4::basis (direction_value (top.across ()),
+                          direction_value (brygga::world_up),
+                          direction_value (top.forward),
+                          position_value (top.at)));
+    brygga::plank (
+      dl, *pier.fitted, timber, {}, {}, {}, brygga::oak, true, fastened);
+    dl.pop ();
   }
 
   void draw_brygga (render::DrawList& dl,

@@ -75,6 +75,14 @@ namespace moppe::game {
     // Voluntary hand pointing (left = 0, right = 1): 0 at rest, 1 extended.
     std::array<proportion_t, 2> point_hand {};
     std::array<std::optional<direction_t>, 2> point_dir {};
+    // A two-handed lift drawn locally. Keep networked loads and the
+    // mushroom basket independent of the reaching motion.
+    struct Lift {
+      displacement_t centre {};
+      seconds_t age = pick_time;
+      meters_t span {};
+    };
+    std::optional<Lift> lift;
     Carry carry;
     BodyPose body {};
   };

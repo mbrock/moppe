@@ -288,6 +288,15 @@ namespace moppe::game {
       }
       const auto seat = bench->seat (bench->outlook);
       stand = { moved (seat, bench->at (bench->outlook), 1.24f * u::m), seat };
+    } else if (script == "shore:mend") {
+      if (!s.places.shore || !s.places.shore->jetty ||
+          !s.session.logic ().m_shore_repair.deliver (*s.places.shore->jetty)) {
+        std::cerr << "moppe: shore:mend needs a pier missing its last board\n";
+        return;
+      }
+      const auto& pier = *s.places.shore->jetty;
+      stand = { moved (pier.root, pier.out, -.14f * u::m),
+                moved (pier.root, pier.out, pier.length) };
     } else if (script == "shore:launch") {
       if (!s.places.shore || !s.places.shore->jetty) {
         std::cerr << "moppe: no landing pier for shore:launch\n";
@@ -763,6 +772,36 @@ namespace moppe::game {
     if (script == "shore:tree") {
       input.use = s.places.layout.tree_bench && t < 2.f * u::s &&
                   t + interval >= 2.f * u::s;
+      return input;
+    }
+    if (script == "shore:mend") {
+      if (!s.places.shore || !s.places.shore->jetty)
+        return input;
+      using Place = ShoreRepair::Place;
+      const auto& pier = *s.places.shore->jetty;
+      const auto& board = s.session.logic ().m_shore_repair;
+      if (board.place == Place::loose) {
+        input.use = t < 1.3f * u::s && t + interval >= 1.3f * u::s;
+      } else if (board.place == Place::carried && t > 2.45f * u::s) {
+        const auto goal = moved (pier.root, pier.out, pier.length);
+        const auto reading = steer_toward (s.session.walker (),
+                                           goal,
+                                           1.8f * u::rad / u::s,
+                                           interval,
+                                           input.look_yaw);
+        if (reading.distance <= .84f * u::m)
+          input.use =
+            s.session.walker ().velocity ().magnitude () < .05f * u::m / u::s;
+        else if (reading.ahead > .8f)
+          input.drive = ahead * .80f;
+      }
+      if (std::fmod (seconds_value (t), 2.f) < seconds_value (interval))
+        std::cerr << "moppe: shore repair " << seconds_value (t) << " s, "
+                  << (board.place == Place::fastened  ? "fixed"
+                      : board.place == Place::carried ? "carried"
+                      : board.place == Place::loose   ? "loose"
+                                                      : "absent")
+                  << " at " << meters_value (board.station) << " m\n";
       return input;
     }
     if (script == "shore:launch") {

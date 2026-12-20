@@ -1427,6 +1427,8 @@ namespace moppe::game {
     go_fishing (session, around, input, dt);
     steam_pan (session, around);
     tend_camp (session, around, input, dt);
+    if (around.pier)
+      repair::step (session, around, dt);
     riga::step (session, around, dt);
     yard::step (session, around, input, dt);
     tend_canteen (session);

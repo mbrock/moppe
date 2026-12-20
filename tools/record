@@ -39,6 +39,7 @@
 #   bench     turn and take a seat at a wayside bench
 #   shore     walk to the waterside bench from MOPPE_SHORE_PLAN
 #   shore-launch   walk down its pier and drive the skiff into the cove
+#   shore-mend     bring one new tread to a remote pier
 #   shelter   settle on a sleeping platform and get up again
 #   steam     steam break at a fire, from a sheltered bench
 #   recovery  quiet breathing, a sprint and a stop (MOPPE_WALK=recovery:road)
@@ -307,12 +308,15 @@ case $scene in
   gait) stage MOPPE_WALK=gait MOPPE_WALK_CAMERA=side; : "${seconds:=13}" ;;
   gait-road) stage MOPPE_WALK=gait:road MOPPE_WALK_CAMERA=profile; : "${seconds:=13}" ;;
   bench|shelter) stage MOPPE_WALK="$scene" MOPPE_WALK_CAMERA=tripod; : "${seconds:=17}" ;;
-  shore|shore-launch)
+  shore|shore-launch|shore-mend)
     if [[ ! -r ${MOPPE_SHORE_PLAN:-} ]]; then
       echo "Set MOPPE_SHORE_PLAN to a plan from tools/shore-centers" >&2
       exit 1
     fi
-    if [[ $scene == shore-launch ]]; then
+    if [[ $scene == shore-mend ]]; then
+      stage MOPPE_WALK=shore:mend MOPPE_WALK_CAMERA=chase MOPPE_SHORE_CARE=remote
+      : "${seconds:=16}"
+    elif [[ $scene == shore-launch ]]; then
       stage MOPPE_WALK=shore:launch MOPPE_WALK_CAMERA=chase
       : "${seconds:=20}"
     else

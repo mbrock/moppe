@@ -3,6 +3,7 @@
 // frame_capture.hh's.
 
 #include <moppe/environment.hh>
+#include <moppe/game/brygga_render.hh>
 #include <moppe/game/contact_view.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/riga_fx.hh>
@@ -94,6 +95,13 @@ namespace moppe {
         frame = compose_frame_view (input);
       }
       const bool on_moon = logic ().m_on_moon;
+      if (!on_moon && m_places.shore && m_places.shore->jetty)
+        frame.actors.plank =
+          pose_plank (logic ().m_shore_repair,
+                      *m_places.shore->jetty,
+                      frame.actors.walker ? &*frame.actors.walker : nullptr,
+                      frame.camera.position,
+                      places_period ());
       m_company.stage_sauna (
         m_places.sauna, logic ().m_sauna, places_period ());
       const bool teleport_cut = std::exchange (m_teleport_cut, false);

@@ -73,6 +73,14 @@ press **F**. **W** opens the throttle and **A** and **D** steer. Only this
 start moves the skiff. A tended pier can also have a tied rowboat.
 The `shore-launch` scene in `tools/record` takes the walk and boards it.
 
+Try `shore:mend` on a pier missing its last board. For a repeatable
+example set `MOPPE_SHORE_CARE=remote` with the original seed 126 plan.
+Press **E** to lift the spare, walk out to the gap and press **E** to
+fit it. The same key puts it down on the way. Leave the deck and the
+plank stays at the last place you could have put it down. For a film
+use `tools/record` with the scene `shore-mend` and 16 seconds. Set
+`MOPPE_WALK_CAMERA=quarter` to see the hands.
+
 ```sh
 MOPPE_SEED=126 MOPPE_SHORE_PLAN="$study/shore.plan" MOPPE_DAY=0 \
   MOPPE_WEATHER=clear MOPPE_HUD=none MOPPE_VIDEO_HEIGHT=1080 \
@@ -170,6 +178,15 @@ of those piers had a route to a supplier, so each got *M = 0.1*. The
 three walks that **did** connect took 104–116 minutes each way and
 ended on banks without piers. The tended view asks what a regular
 visit could change. The route alone does not yet produce it here.
+
+The [one-board visit](../moppe/game/shore_repair.cc) offers a third
+possibility. Someone has brought one spare as far as the bank. Taking
+it to the end of the pier changes a single tread. The weathering,
+leaning piles, chain and estimate of future visits stay as they were.
+The floor comes and goes with the plank at the bottom of the stoop.
+It lives in the current session. A new start leaves the board loose
+again. There is no mill, stock ledger, fastening simulation or saved
+repair history yet.
 
 ## A bench around a tree
 

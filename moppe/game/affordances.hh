@@ -106,6 +106,9 @@ namespace moppe::game {
       stuck,
       steam_stones,
       visit_riga,
+      lift_plank,
+      lower_plank,
+      mend_pier,
     };
     Verb verb = Verb::stuck;
     // The button that does it; none for what is only said.

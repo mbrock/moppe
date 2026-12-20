@@ -1,6 +1,7 @@
 #include <moppe/carpentry/brygga.hh>
 #include <moppe/game/affordances.hh>
 #include <moppe/game/bridge_render.hh>
+#include <moppe/game/brygga_render.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/convivial_places.hh>
 #include <moppe/game/game_session.hh>
@@ -12,6 +13,8 @@
 #include <moppe/game/trailhead_base.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/mov/box3d_vec.hh>
+#include <moppe/mov/character.hh>
+#include <moppe/shared/avatar.hh>
 #include <moppe/shared/farm_model.hh>
 #include <moppe/spatial/geometry.hh>
 
@@ -283,6 +286,179 @@ MOPPE_TEST (a_board_reaches_the_pier_by_road_not_as_the_crow_flies) {
   graph.places[1].abandoned = 25.f * age[astronomy::Julian_year];
   MOPPE_CHECK (!supply ());
   MOPPE_CHECK (shore_care (supply ()) == .1f * proportion[one]);
+}
+
+MOPPE_TEST (the_carpenter_keeps_both_grips_on_the_near_edge) {
+  Jetty pier;
+  pier.root = position (Vec3 (5, 3, 5));
+  pier.out = unit_direction (Vec3 (0, 0, 1));
+  pier.length = 20.f * u::m;
+  auto frame = carpentry::fit_brygga (pier.length,
+                                      pier.half_width,
+                                      .1f * proportion[one],
+                                      [] (meters_t s, meters_t) {
+                                        auto h = .32f * u::m - s * .14f;
+                                        return carpentry::Sounding { h, h };
+                                      });
+  MOPPE_CHECK (frame.has_value ());
+  pier.fitted = std::make_shared<const carpentry::Brygga> (*frame);
+  for (const bool lifting : { true, false }) {
+    ShoreRepair board;
+    board.place =
+      lifting ? ShoreRepair::Place::carried : ShoreRepair::Place::fastened;
+    board.station = lifting ? .49f * u::m : frame->length - frame->pitch () / 2;
+    WalkerPose walker;
+    walker.position =
+      spatial::moved (pier.root, pier.out, board.station - .63f * u::m);
+    if (lifting)
+      walker.position =
+        spatial::moved (walker.position, displacement ({}, -.21f * u::m, {}));
+    for (int i = 0; i <= 20; ++i) {
+      const auto t = i * .05f;
+      board.age = lifting ? ShoreRepair::touch +
+                              (WalkerPose::pick_time - ShoreRepair::touch) * t
+                          : ShoreRepair::touch * t;
+      const auto plank = pose_plank (board, pier, &walker, walker.position, {});
+      MOPPE_CHECK (plank && walker.lift);
+      const auto body = pose_avatar (walker, board.age);
+      for (int j : { 0, 1 }) {
+        const auto target = spatial::moved (
+          walker.position,
+          walker.lift->centre +
+            along (plank->across (), walker.lift->span * (j ? 1 : -1)));
+        const auto gap = (hand_grip (body, j) - target).magnitude ();
+        MOPPE_CHECK_NEAR (meters_value (gap), 0.f, .005f);
+        const auto local = plank->local (hand_grip (body, j), {});
+        MOPPE_CHECK (abs (z_of (local) + frame->pitch () / 2) <= .02f * u::m);
+        MOPPE_CHECK (abs (y_of (local)) <= .03f * u::m);
+      }
+    }
+  }
+}
+
+MOPPE_TEST (carry_one_board_across_the_world_seam_and_fit_it_by_hand) {
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    129, 129, spatial_extent_in_metres (Vec3 (256, 0, 256))));
+  std::ranges::fill (spatial::get<terrain::surface_elevation> (surface),
+                     terrain::surface_elevation_point (10.f * u::m));
+  map::rebuild_geometry (surface);
+  WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (256, 40, 256));
+  world.resolution = 129;
+  world.water_level = meters_t {};
+  GameSession session (world, surface);
+  session.start_on_foot ();
+  PlacesPlan sites;
+  sites.period = plan_extent (256.f * u::m, 256.f * u::m);
+  mov::TrunkField field;
+  field.set_trunks ({}, sites.period);
+
+  Jetty pier;
+  pier.root = position (Vec3 (30, 10.2f, 251.5f));
+  pier.out = unit_direction (Vec3 (0, 0, 1));
+  pier.length = 12.f * u::m;
+  const auto supply = [&] (proportion_t care) {
+    auto fit = carpentry::fit_brygga (
+      pier.length, pier.half_width, care, [] (meters_t s, meters_t) {
+        const auto h = .3f * u::m - s * .14f;
+        return carpentry::Sounding { h, h };
+      });
+    MOPPE_CHECK (fit.has_value ());
+    pier.fitted = std::make_shared<const carpentry::Brygga> (*fit);
+  };
+  auto& state = session.logic ().m_shore_repair;
+  using Place = ShoreRepair::Place;
+  using Verb = Affordance::Verb;
+  std::optional<ShoreRepair::Rest> installed;
+  Surroundings around;
+  around.world = &world;
+  around.surface = &surface;
+  around.places = &sites;
+  around.pier = &pier;
+  const auto stand = [&] (float z) {
+    session.walker ().spawn (position (Vec3 (30, 10.2f, z)), pier.out);
+  };
+  const auto use = [&] (Verb expected) {
+    auto a = affordances (session, surface, &around).for_button (Button::use);
+    MOPPE_CHECK (a && a->verb == expected);
+    InputFrame input;
+    input.use = true;
+    press_buttons (session, surface, &around, input);
+    MOPPE_CHECK (!input.use);
+  };
+  const auto step = [&] (seconds_t dt) {
+    repair::step (session, around, dt);
+    repair::sync (field, 7, pier, state, installed);
+  };
+  supply (.9f * proportion[one]);
+  MOPPE_CHECK (!state.deliver (pier));
+  supply (.1f * proportion[one]);
+  MOPPE_CHECK (state.deliver (pier));
+  MOPPE_CHECK (!state.deliver (pier));
+  stand (251.4f);
+  step (.1f * u::s);
+  MOPPE_CHECK (installed && !installed->fastened);
+  const auto first = field.box_revision ();
+  use (Verb::lift_plank);
+  step (.1f * u::s);
+  MOPPE_CHECK (first == field.box_revision ());
+  step (.8f * u::s);
+  MOPPE_CHECK (!installed && state.place == Place::carried);
+
+  stand (1.f);
+  step (.1f * u::s);
+  use (Verb::lower_plank);
+  step (1.f * u::s);
+  MOPPE_CHECK (installed && !installed->fastened);
+  MOPPE_CHECK_NEAR (meters_value (installed->station), 5.97f, .001f);
+  use (Verb::lift_plank);
+  step (1.f * u::s);
+  stand (3.f);
+  step (.1f * u::s);
+  stand (48.f);
+  step (.1f * u::s);
+  MOPPE_CHECK (state.place == Place::loose && installed);
+  MOPPE_CHECK_NEAR (meters_value (installed->station), 7.97f, .001f);
+  // A stale pickup from the other end cannot reach across the world.
+  perform (session, surface, &around, { .verb = Verb::lift_plank });
+  MOPPE_CHECK (state.place == Place::loose);
+  stand (3.f);
+  use (Verb::lift_plank);
+  step (1.f * u::s);
+  perform (session, surface, &around, { .verb = Verb::mend_pier });
+  MOPPE_CHECK (state.place == Place::carried && !installed);
+  stand (6.9f);
+  use (Verb::mend_pier);
+  step (.25f * u::s);
+  MOPPE_CHECK (!installed);
+  const auto heel = position (Vec3 (30, 10.2f, 7.41f));
+  field.focus (heel);
+  const auto support = [&] {
+    return mov::Character::probe_objects (
+      heel, .25f * u::m, &field, .06f * u::m, {});
+  };
+  MOPPE_CHECK (!support ().found);
+  step (.25f * u::s);
+  MOPPE_CHECK (installed && installed->fastened);
+  field.focus (heel);
+  MOPPE_CHECK (support ().found);
+  MOPPE_CHECK_NEAR (meters_value (support ().height), 10.2f, .003f);
+  auto boxes = field.gather_boxes (session.walker ().position (), 2.f * u::m);
+  MOPPE_CHECK (boxes.size () == 1 && boxes[0].walkable_floor);
+  const auto& box = boxes[0];
+  MOPPE_CHECK_NEAR (
+    meters_value (y_of (box.center) + pier.fitted->plank / 2), 10.2f, .001f);
+  MOPPE_CHECK_NEAR (
+    meters_value (z_of (box.center) + pier.fitted->pitch () / 2), 7.5f, .001f);
+  const auto final = field.box_revision ();
+  step (1.f * u::s);
+  MOPPE_CHECK (field.box_revision () == final && !state.deliver (pier));
+  MOPPE_CHECK (pier.fitted->missing_end () && !pier.fitted->tended ());
+  state = {};
+  step (.1f * u::s);
+  MOPPE_CHECK (!support ().found);
+  MOPPE_CHECK (
+    field.gather_boxes (session.walker ().position (), 2.f * u::m).empty ());
 }
 
 MOPPE_TEST (the_fitted_floor_ends_at_the_last_sound_tread) {

@@ -10,6 +10,7 @@
 #include <moppe/shared/daylight.hh>
 #include <moppe/shared/fishing_state.hh>
 #include <moppe/shared/physiology.hh>
+#include <moppe/shared/site_frame.hh>
 #include <moppe/shared/walker_pose.hh>
 #include <moppe/terrain/water_view.hh>
 #include <moppe/terrain/watercourse.hh>
@@ -234,6 +235,7 @@ namespace moppe::game {
     std::optional<PogoPose> pogo;
     std::optional<ParachutePose> parachute;
     std::optional<WalkerPose> walker;
+    std::optional<SiteFrame> plank;
     Doing active_mode = Doing::driving (Machine::bike);
     CamMode camera_mode = CAM_CHASE;
     bool helmet_camera = false;

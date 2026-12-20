@@ -1,12 +1,26 @@
 #pragma once
 
 #include <moppe/game/places.hh>
+#include <moppe/game/shore_repair.hh>
+#include <moppe/shared/site_frame.hh>
+#include <moppe/shared/walker_pose.hh>
 
 namespace moppe::game {
   struct BryggaMaterials {
     const render::Texture* timber = nullptr;
     const render::Texture* stone = nullptr;
   };
+
+  std::optional<SiteFrame> pose_plank (const ShoreRepair& state,
+                                       const Jetty& pier,
+                                       WalkerPose* walker,
+                                       position_t eye,
+                                       plan_extent_t period);
+  void draw_plank (render::DrawList& dl,
+                   const Jetty& pier,
+                   const render::Texture* timber,
+                   const SiteFrame& top,
+                   bool fastened);
 
   // A static mesh in deck coordinates. Publish the walkable slab,
   // fittings and basal sections in the world frame at the same time.

@@ -128,6 +128,9 @@ namespace moppe::game {
           return;
         }
 
+        if (on_foot && around.pier && repair::offer (list, session, around))
+          return;
+
         // The pan takes precedence over plants growing through the fire.
         // Leave warnings for fly agarics until we've checked every usable
         // object. A red cap beside a hammock used to lock its owner out.
@@ -667,6 +670,12 @@ namespace moppe::game {
     case Verb::visit_riga:
       if (around)
         riga::perform (session, *around, a);
+      return;
+    case Verb::lift_plank:
+    case Verb::lower_plank:
+    case Verb::mend_pier:
+      if (around)
+        repair::perform (session, *around, a);
       return;
     case Verb::lie_down:
       lie_down (session);

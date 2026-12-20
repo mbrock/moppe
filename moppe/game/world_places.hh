@@ -97,6 +97,8 @@ namespace moppe::game {
     static constexpr std::uint64_t landscape_trunks = site_trunks + 1;
     // The bathhouse door occupies landscape_trunks + 1.
     static constexpr std::uint64_t garden_obstacles = landscape_trunks + 2;
+    static constexpr std::uint64_t repair_obstacle = landscape_trunks + 3;
+    std::optional<ShoreRepair::Rest> published_plank;
 
     // The barns of the farms still lived in, in the plan's order.
     std::vector<const Building*> kept_barns () const;

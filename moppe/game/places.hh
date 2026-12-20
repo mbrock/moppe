@@ -308,6 +308,9 @@ namespace moppe::game {
     std::span<const render::GroundContact> contacts () const {
       return m_contacts;
     }
+    const render::Texture* pier_timber () const {
+      return m_timber.get ();
+    }
     std::span<const mov::SolidBox> floors () const {
       return m_floors;
     }

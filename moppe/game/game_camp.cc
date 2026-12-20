@@ -14,6 +14,9 @@ namespace moppe {
         .trunks = &m_trunk_field,
         .mushrooms = &m_mushrooms,
         .places = &m_places.layout,
+        .pier = m_places.shore && m_places.shore->jetty
+                  ? &*m_places.shore->jetty
+                  : nullptr,
         .riga = &m_places.riga,
         .grill = m_places.sauna ? std::optional (terrain::nearest_image (
                                     m_places.sauna->world (sauna_layout::grill),

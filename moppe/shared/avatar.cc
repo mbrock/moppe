@@ -1345,15 +1345,16 @@ namespace moppe::game {
       scaled (complement (gait), complement (tuck));
     // Settle into a squat with both soles still planted. On the run
     // the same reach shortens to a passing stoop.
+    const seconds_t reach_age =
+      walker.lift ? walker.lift->age : walker.pick_age;
     const auto picking = !walker.hose && !walker.rod && !walker.rope_end &&
                          !walker.holding_phone && !walker.canteen &&
-                         walker.pick_age < WalkerPose::pick_time;
+                         reach_age < WalkerPose::pick_time;
     const auto reach =
-      picking
-        ? scaled (ease (0.f * u::s, .30f * u::s, walker.pick_age),
-                  ease (WalkerPose::pick_time, .54f * u::s, walker.pick_age),
-                  complement (air))
-        : blend_weight_t {};
+      picking ? scaled (ease (0.f * u::s, .30f * u::s, reach_age),
+                        ease (WalkerPose::pick_time, .54f * u::s, reach_age),
+                        complement (air))
+              : blend_weight_t {};
     const bool free = !picking && !walker.hose && !walker.rod &&
                       !walker.rope_end && !walker.holding_phone &&
                       !walker.canteen;
@@ -1366,11 +1367,20 @@ namespace moppe::game {
       free ? scaled (walker.bite.numerical_value_in (one) * blend_weight[one],
                      complement (air))
            : blend_weight_t {};
-    const auto stoop =
-      std::max (tend,
-                scaled (reach,
-                        ease (.68f * u::s, .35f * u::s, walker.pick_age),
-                        complement (.69f * moving)));
+    // A long load fixes both hand heights. Sink the hips as it comes
+    // down, through the whole transfer, even at the end of a stride.
+    const blend_weight_t stoop =
+      walker.lift
+        ? std::clamp (
+            scalar_value ((1.035f * u::m - y_of (walker.lift->centre)) /
+                          (.79f * u::m)),
+            0.f,
+            1.f) *
+            blend_weight[one]
+        : std::max (tend,
+                    scaled (reach,
+                            ease (.68f * u::s, .35f * u::s, reach_age),
+                            complement (.69f * moving)));
     const auto adjust =
       !free || tend > blend_weight_t {} || bite > blend_weight_t {}
         ? proportion_t {}
@@ -1852,11 +1862,14 @@ namespace moppe::game {
       at_height (plan (pelvis_plan),
                  mix (height, y_of (walker.position) + 0.94f * u::m, tuck));
 
-    k.pelvis = moved (
-      k.pelvis,
-      along (up, scaled (-.37f * u::m, stoop) - scaled (.114f * u::m, tend)) +
-        along (forward,
-               scaled (-.14f * u::m, stoop) + scaled (.09f * u::m, tend)));
+    k.pelvis =
+      moved (k.pelvis,
+             along (up,
+                    scaled ((walker.lift ? -.51f : -.37f) * u::m, stoop) -
+                      scaled (.114f * u::m, tend)) +
+               along (forward,
+                      scaled ((walker.lift ? -.065f : -.14f) * u::m, stoop) +
+                        scaled (.09f * u::m, tend)));
 
     // Keep moving through the apex. How far the leg comes forward
     // follows the travel direction, so a backward takeoff doesn't
@@ -1932,7 +1945,8 @@ namespace moppe::game {
       scaled (.071f * u::rad, tired) + scaled (.107f * u::rad, winded) +
       scaled ((.11f + .041f * scalar_value (breath)) * u::rad, fishing) -
       scaled (.29f * u::rad, pull) + scaled (.098f * u::rad, bite) +
-      scaled (.94f * u::rad, stoop) + scaled (.11f * u::rad, tend) +
+      scaled ((walker.lift ? 1.33f : .94f) * u::rad, stoop) +
+      scaled (.11f * u::rad, tend) +
       scaled (mix (0.056f * u::rad, 0.215f * u::rad, running), moving, drive) +
       scaled (.138f * u::rad * scalar_value (timing.incline), moving, drive) +
       scaled (.15f * u::rad, tuck, complement (rise)) +
@@ -2321,7 +2335,7 @@ namespace moppe::game {
       k.eyes_closed =
         .93f * ease (.84f * blend_weight[one], 1.f * blend_weight[one], bite);
     }
-    if (reach > blend_weight_t {}) {
+    if (!walker.lift && reach > blend_weight_t {}) {
       const auto lift = ease (.34f * u::s, .62f * u::s, walker.pick_age);
       // Reach past the knee, then draw the cap across the chest.
       const auto grip =
@@ -2348,14 +2362,21 @@ namespace moppe::game {
              stoop);
     }
     hold_equipment (k, walker, chest_right, time, carrying_basket);
-    if (walker.carry.load != Load::none) {
-      const auto span = walker.carry.peer ? .26f * u::m : .14f * u::m;
+    if (walker.lift || walker.carry.load != Load::none) {
+      const meters_t span = walker.lift         ? walker.lift->span
+                            : walker.carry.peer ? .26f * u::m
+                                                : .14f * u::m;
+      const displacement_t centre =
+        walker.lift ? walker.lift->centre : walker.carry.centre;
       for (int i : { 0, 1 }) {
         const auto out = i ? right : -right;
         grasp (k,
                i,
-               moved (walker.position, walker.carry.centre + along (out, span)),
-               { forward, out },
+               moved (walker.position, centre + along (out, span)),
+               { walker.lift
+                   ? tilted (forward, -up, scaled (1.11f * u::rad, stoop))
+                   : forward,
+                 out },
                direction_value (out) - direction_value (up));
       }
     }

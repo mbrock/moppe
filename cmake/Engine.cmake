@@ -270,6 +270,7 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/shore_plan.cc
   moppe/game/tree_bench.cc
   moppe/game/brygga_render.cc
+  moppe/game/shore_repair.cc
 )
 
 set(MOPPE_APPLICATION_SOURCES

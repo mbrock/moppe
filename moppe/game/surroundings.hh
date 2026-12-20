@@ -42,6 +42,7 @@ namespace moppe::game {
     // Following the basket (MushroomPatch::follow) before the step.
     const MushroomPatch* mushrooms = nullptr;
     const PlacesPlan* places = nullptr;
+    const Jetty* pier = nullptr;
     const RigaSites* riga = nullptr;
     std::optional<position_t> grill;
     const ConvivialPlacesPlan* convivial = nullptr;

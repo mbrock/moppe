@@ -445,6 +445,12 @@ namespace moppe::game {
                                logic ().m_riga.yard,
                                places_period ());
     }
+    if (around.pier)
+      repair::sync (m_trunk_field,
+                    WorldPlaces::repair_obstacle,
+                    *around.pier,
+                    logic ().m_shore_repair,
+                    m_places.published_plank);
     observe_letter (looking);
     handle_session_result (advance);
     update_destination ();

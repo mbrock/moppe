@@ -4,6 +4,7 @@
 
 #include <moppe/game/animal_render.hh>
 #include <moppe/game/boarding.hh>
+#include <moppe/game/brygga_render.hh>
 #include <moppe/game/effects_render.hh>
 #include <moppe/game/fleet_render.hh>
 #include <moppe/game/game.hh>
@@ -196,6 +197,16 @@ namespace moppe {
                              frame.camera.position);
       m_places.convivial_landscape.cast_shadows (r, frame.camera.position);
       m_places.landscape.cast_shadows (r, frame.camera.position);
+      if (frame.actors.plank) {
+        m_caster_dl.clear (frame.camera.position);
+        draw_plank (m_caster_dl,
+                    *m_places.shore->jetty,
+                    m_places.landscape.pier_timber (),
+                    *frame.actors.plank,
+                    false);
+        r.draw_list (m_caster_dl);
+        m_caster_dl.clear ();
+      }
       m_places.base_landscape.cast_shadows (r, frame.camera.position);
       m_places.riga_landscape.draw (
         r, frame, true, m_places.riga, logic ().m_riga.yard);
@@ -363,6 +374,14 @@ namespace moppe {
                                        const FrameView& frame) {
       // The world draw list, in the GL build's draw order.
       m_world_dl.clear (frame.camera.position);
+      if (frame.actors.plank) {
+        const auto rest = logic ().m_shore_repair.resting ();
+        draw_plank (m_world_dl.next (),
+                    *m_places.shore->jetty,
+                    m_places.landscape.pier_timber (),
+                    *frame.actors.plank,
+                    rest && rest->fastened);
+      }
       const auto& firefighting = session ().firefighting ();
       const FrameActors& actors = frame.actors;
       const auto local_avatar =
