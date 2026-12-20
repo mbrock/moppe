@@ -15,6 +15,7 @@
 #include <vector>
 
 namespace moppe::nhal::world {
+  struct LocalStone;
   // Terrain and distant canopy sort the same periodic copy front to back.
   struct ChunkBounds {
     meters_t x0, x1, z0, z1;
@@ -98,7 +99,8 @@ namespace moppe::nhal::world {
                               const TerrainStandInfo& stand,
                               const TerrainWaterInfo& water);
 
-    void prepare_contacts (const render::FrameParams& params);
+    void prepare_contacts (const render::FrameParams& params,
+                           std::span<const LocalStone> stones);
     void bind_contacts () const;
     void bind_roads (int first = 3);
     void bind_ground_textures (const TerrainStandInfo& stand);

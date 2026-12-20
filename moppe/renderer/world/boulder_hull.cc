@@ -196,18 +196,21 @@ namespace moppe::nhal::world {
     }
   }
 
-  void BoulderWindow::finish (bool trace) {
+  void BoulderWindow::finish (bool trace, bool fields) {
     // A talus field can have hundreds of stones. Keep the nearest
     // surfaces, not just centres, so a large block wins over a chip.
     const auto order = [] (const LocalStone& a, const LocalStone& b) {
-      const auto left = a.distance - a.instance.radius;
-      const auto right = b.distance - b.instance.radius;
+      const auto left = a.range ();
+      const auto right = b.range ();
       return left == right ? a.instance.seed < b.instance.seed : left < right;
     };
     const auto n = std::min (capacity, m_next.size ());
     std::partial_sort (
       m_next.begin (), m_next.begin () + n, m_next.end (), order);
+    const bool crowded = m_next.size () > n;
     m_next.resize (n);
+    std::size_t remaining = field_rows;
+    meters_t cutoff = crowded ? m_next.back ().range () : 32.f * u::m;
     std::size_t left = ray_budget;
     std::size_t detailed = 0;
     for (auto& stone : m_next) {
@@ -222,8 +225,23 @@ namespace moppe::nhal::world {
       if (it != m_stones.end ()) {
         stone.hull = std::move (it->hull);
         stone.rays = std::move (it->rays);
+        stone.field = std::move (it->field);
       } else {
         stone.hull = std::make_unique<BoulderHull> (rock);
+      }
+      if (fields && stone.range () < cutoff) {
+        const int side = BoulderField::cells (rock.radius);
+        const auto cost = BoulderField::row_count (side);
+        if (cost <= remaining) {
+          if (!stone.field)
+            stone.field = std::make_unique<BoulderField> (*stone.hull, side);
+          remaining -= cost;
+        } else {
+          cutoff = stone.range ();
+          stone.field.reset ();
+        }
+      } else {
+        stone.field.reset ();
       }
       // Resolve the nearest broad faces exactly. Keep at least twelve
       // smaller bodies in play even when the eye is inside a rockfall.
@@ -240,6 +258,17 @@ namespace moppe::nhal::world {
         stone.rays.reset ();
       }
     }
+    // Fade the last metre or two on a crowded bank. A newly admitted
+    // stone then enters at zero weight, even inside the normal 24 m fade.
+    const meters_t margin = std::clamp (.2f * cutoff, .5f * u::m, 3.f * u::m);
+    for (auto& stone : m_next)
+      if (stone.field)
+        stone.coverage =
+          std::clamp (
+            ((cutoff - stone.range ()) / margin).numerical_value_in (one),
+            0.f,
+            1.f) *
+          proportion[one];
     m_stones.swap (m_next);
     m_next.clear ();
   }

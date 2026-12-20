@@ -1,6 +1,6 @@
-;;; A camera-local index over real feet, sections and trunks. See
+;;; A camera-local index over stone, timber and trunks. See
 ;;; contact_grid.hh. Relative coordinates keep the joints legible at 80 km.
-;;; The grid accelerates the search. It does not quantize the answer.
+;;; The grid only selects candidates. Measure at the actual surface point.
 
 (define-shader-function contact-distance (offset shape axes)
   (let* ((d (- offset (swizzle shape :xy)))
@@ -15,12 +15,62 @@
              (min 0.0 (max (swizzle q :x) (swizzle q :y)))))
         (- (sqrt (dot d d)) w))))
 
+;;; The dominant coordinate is the parameter along a ray from the
+;;; stone's centre, with faces ordered +X -X +Y -Y +Z -Z. Read the
+;;; plane up to 6 cm away, then interpolate the two outer fronts. Limit
+;;; the tangent extension at grazing angles. See boulder_field.cc.
+(define-shader-abstraction stone-contact (relative shape axes limit)
+  `(let* ((d (- ,relative (vec3 (swizzle ,shape :x) (swizzle ,axes :w)
+                                (swizzle ,shape :y))))
+          (r (swizzle ,shape :z))
+          (reach (+ r ,limit))
+          (r2 (dot d d)))
+     (only-where (and (> reach 0.0) (< r2 (* reach reach))) ,limit
+       (let* ((ax (abs d))
+              (m (max (swizzle ax :x) (max (swizzle ax :y) (swizzle ax :z))))
+              (x (= m (swizzle ax :x)))
+              (y (= m (swizzle ax :y)))
+              (p (if x (swizzle d :yzx) (if y (swizzle d :zxy) d)))
+              (face (+ (if x 0.0 (if y 2.0 4.0))
+                       (if (< (swizzle p :z) 0.0) 1.0 0.0)))
+              (side (swizzle ,axes :y))
+              (uv (* (* 0.5 side)
+                     (+ (vec2 1.0 1.0) (/ (swizzle p :xy) (max 1.0e-6 m)))))
+              (cell (clamp (floor uv) (vec2 0.0 0.0)
+                           (* (- side 1.0) (vec2 1.0 1.0))))
+              (t0 (- uv cell))
+              (pitch (+ side 1.0))
+              (line (+ (* face pitch) (swizzle cell :y)))
+              (i (uint (+ (swizzle ,axes :x) (* pitch line)
+                          (swizzle cell :x))))
+              (j (+ i (uint pitch)))
+              (a (mix (buffer-element contacts i)
+                      (buffer-element contacts (+ i (uint 1)))
+                      (swizzle t0 :x)))
+              (b (mix (buffer-element contacts j)
+                      (buffer-element contacts (+ j (uint 1)))
+                      (swizzle t0 :x)))
+              (sample (mix a b (swizzle t0 :y)))
+              (inv (/ 1.0 (swizzle sample :x)))
+              (skin (* inv (swizzle sample :y)))
+              (outer (/ (vec2 1.0 1.0) (swizzle sample :zw)))
+              (edge (min (+ skin (* 0.06 inv))
+                         (mix skin (swizzle outer :x) 0.6)))
+              (s (vec4 skin edge outer))
+              (start (swizzle s :xyz))
+              (f (/ (- (vec3 m m m) start) (- (swizzle s :yzw) start)))
+              (gap (+ (* 0.06 (min 1.0 (swizzle f :x)))
+                      (* 0.16 (clamp (swizzle f :y) 0.0 1.0))
+                      (* 0.38 (max 0.0 (swizzle f :z))))))
+         (max gap (- (sqrt r2) r))))))
+
 ;;; x signed metres to the closest solid, y material, z view, w fade.
 ;;; An empty view binds just row zero. Keep it a valid address even on a
 ;;; backend that speculates both branches of a selection.
 (define-shader-abstraction contact-at (relative)
   `(let* ((at (buffer-element contacts (uint 0)))
-          (p ,relative)
+          (position ,relative)
+          (p (swizzle position :xz))
           (radius2 (dot p p))
           (side (swizzle at :y))
           (on (and (> side 0.0) (< radius2 576.0))))
@@ -33,15 +83,20 @@
               (row (if on (uint (+ 1.0 i)) (uint 0)))
               (span (buffer-element contacts row))
               (near (counted-fold (k (uint (swizzle span :y))
-                                     best (vec2 (swizzle at :w) 0.0))
+                                     best (vec3 (swizzle at :w) 0.0 1.0))
                       (let* ((j (+ (uint (swizzle span :x)) (* k (uint 2))))
                              (shape (buffer-element contacts j))
                              (axes (buffer-element contacts (+ j (uint 1))))
-                             (d (contact-distance p shape axes)))
+                             (rock (> (swizzle shape :w) 3.5))
+                             (d (only-where rock (contact-distance p shape axes)
+                                  (stone-contact position shape axes
+                                                 (swizzle best :x))))
+                             (fade (if rock (swizzle axes :z) 1.0)))
                         (if (< d (swizzle best :x))
-                            (vec2 d (swizzle shape :w)) best)))))
-         (vec4 near (swizzle at :x)
-               (- 1.0 (smoothstep 324.0 576.0 radius2)))))))
+                            (vec3 d (swizzle shape :w) fade) best)))))
+         (vec4 (swizzle near :xy) (swizzle at :x)
+               (* (swizzle near :z)
+                  (- 1.0 (smoothstep 324.0 576.0 radius2))))))))
 
 ;;; The individual shoot and the distant sward read the same opening.
 ;;; Don't reject a whole 44 cm patch because one foot crosses it.
@@ -83,8 +138,10 @@
            (period (abs (- (fract (+ (* 10.0 d) 0.5)) 0.5)))
            (line (* (- 1.0 (smoothstep 0.0 width period))
                     (- 1.0 (smoothstep 0.02 0.06 footprint))))
-           (tint (if (< (swizzle hit :y) 1.5)
-                     (vec3 0.025 0.56 0.47) (vec3 0.99 0.27 0.039)))
+           (tint (if (> (swizzle hit :y) 3.5)
+                     (vec3 0.13 0.32 1.0)
+                     (if (< (swizzle hit :y) 1.5)
+                         (vec3 0.025 0.56 0.47) (vec3 0.99 0.27 0.039))))
            (fill (mix (* tint (if (< d 0.0) 0.23 1.0))
                       (vec3 1.0 1.0 0.82) line)))
       (mix lit fill (* 0.87 (swizzle hit :w)

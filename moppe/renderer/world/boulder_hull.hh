@@ -1,6 +1,7 @@
 #pragma once
 
 #include <moppe/renderer/core/ray_geometry.hh>
+#include <moppe/renderer/world/boulder_field.hh>
 
 #include <array>
 #include <cstdint>
@@ -45,6 +46,11 @@ namespace moppe::nhal::world {
     meters_t distance;
     std::unique_ptr<BoulderHull> hull;
     std::optional<core::RayProxy> rays;
+    std::unique_ptr<BoulderField> field;
+    proportion_t coverage {};
+    meters_t range () const {
+      return distance - instance.radius;
+    }
   };
 
   // Consider only resident records, including the ones behind the eye.
@@ -55,12 +61,15 @@ namespace moppe::nhal::world {
     void include (std::span<const BoulderSeed> records,
                   const position_t& eye,
                   const plan_extent_t& period);
-    void finish (bool trace);
+    void finish (bool trace, bool fields = false);
     std::span<const LocalStone> stones () const {
       return m_stones;
     }
     static constexpr std::size_t capacity = 96;
     static constexpr std::size_t ray_budget = 1920;
+    // Leave room for the scene, rays and draws in the 16 MiB frame arena.
+    static constexpr std::size_t field_rows =
+      (1u << 20) / sizeof (BoulderField::Lane);
     static constexpr meters_t min_radius = .12f * u::m;
 
   private:

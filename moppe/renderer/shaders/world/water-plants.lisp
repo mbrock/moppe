@@ -144,7 +144,7 @@
                                (span (+ (road-point-half-width road)
                                         (road-point-shoulder road) 0.26)))
                           (when (and (> (contact-cover
-                                         (contact-at (- xz (swizzle eye :xz))))
+                                         (contact-at delta))
                                         0.5)
                                      (> (yard-cover xz floor-a size-a
                                                     floor-b size-b

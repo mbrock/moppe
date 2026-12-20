@@ -578,8 +578,9 @@ namespace moppe::nhal::world {
     m_cache.invalidate ();
   }
 
-  void TerrainPass::prepare_contacts (const render::FrameParams& params) {
-    m_contacts = contact_grid (m_frame.device (), params);
+  void TerrainPass::prepare_contacts (const render::FrameParams& params,
+                                      std::span<const LocalStone> stones) {
+    m_contacts = contact_grid (m_frame.device (), params, stones);
   }
 
   void TerrainPass::bind_contacts () const {

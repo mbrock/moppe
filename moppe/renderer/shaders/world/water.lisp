@@ -864,7 +864,7 @@
          ;; Resolve the waterline in the plane of the water, not on
          ;; screen. The field already knows the square corners of a pile.
          ;; A little rise against the timber turns the reflected sky.
-         (foot (contact-at (swizzle world-rel :xz)))
+         (foot (contact-at world-rel))
          (span (swizzle foot :x))
          (ddx (derivative-x span))
          (ddy (derivative-y span))

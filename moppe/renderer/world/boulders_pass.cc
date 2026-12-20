@@ -250,14 +250,16 @@ namespace moppe::nhal::world {
     upload_tiles ();
     m_window.begin ();
     const bool trace = m_frame.trace_enabled ();
-    if (trace) {
+    const bool fields =
+      m_frame.params ().contact_view != render::ContactView::off;
+    if (trace || fields) {
       const auto& eye = m_frame.params ().camera_pos;
       m_window.include (m_static_seeds, eye, m_period);
       for (const auto& [key, tile] : m_tile_allocations)
         if (near_tile (key, eye))
           m_window.include (tile.seeds, eye, m_period);
     }
-    m_window.finish (trace);
+    m_window.finish (trace, fields);
   }
 
   void BouldersPass::upload_tiles () {

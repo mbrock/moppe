@@ -871,7 +871,7 @@
              ;; another root, especially on a graded bank, let entire
              ;; shoots vanish while their vertex scale was still high.
              (patch (if ling (smoothstep 0.10 0.35 cushion) 1.0))
-             (free (contact-cover (contact-at (swizzle offset :xz))))
+             (free (contact-cover (contact-at offset)))
              (presence (* free (lod-presence (if fern fans (* wanted patch))
                                              threshold))))
         ;; Every vertex of this shoot has the same presence. Leave the
@@ -1843,7 +1843,7 @@
                                 road-found))
            (faces (swizzle road :xy))
            (verge (swizzle road :zw))
-           (room (contact-cover (contact-at (- field-xz (swizzle eye :xz)))))
+           (room (contact-cover (contact-at (- ground-position eye))))
            (open (* room (yard-cover field-xz floor-a size-a floor-b size-b
                                 floor-c size-c hearth)
                     (- 1.0 (max (swizzle faces :x) (swizzle faces :y)))
@@ -2328,7 +2328,7 @@
                                    (wind (if fallen (swizzle plane :yz)
                                              (shoot-bend pxz g-norm)))
                                    (hue (plant-hash fid (uint 6)))
-                                   (hit (contact-at (- pxz (swizzle eye :xz))))
+                                   (hit (contact-at (- root eye)))
                                    (free (> (contact-cover hit) 0.5)))
                               (when (and free (< fold 1.0))
                                 (write-shoot slice

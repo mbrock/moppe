@@ -3318,7 +3318,7 @@
                      (ground-colour-variation metres ,footprint
                          (dry-ground-base-rough ,dry) compaction
                          (dry-ground-canopy-density ,dry))))
-          (foot (contact-at (swizzle local-position :xz)))
+          (foot (contact-at local-position))
           (albedo (contact-soil albedo foot xz micro ,footprint snow-share))
           (rock-mode (swizzle sky-pole :w))
           (bare (* (max rock-env slab) natural-ground

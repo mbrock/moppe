@@ -144,4 +144,140 @@ namespace moppe::nhal::world {
     std::reverse (bank.begin (), bank.end ());
     MOPPE_CHECK (visit () == first);
   }
+
+  namespace {
+    // Read the four surrounding directions as in contact.lisp.
+    meters_t signed_gap (const BoulderField& field,
+                         const displacement_t& offset) {
+      const auto p = displacement_value (offset);
+      const auto m =
+        std::max ({ std::abs (p[0]), std::abs (p[1]), std::abs (p[2]) });
+      const int z = m == std::abs (p[0]) ? 0 : m == std::abs (p[1]) ? 1 : 2;
+      const int face = 2 * z + (p[z] < 0.f);
+      const auto axis = [&] (int i) {
+        return .5f * field.side * (1.f + p[(z + i) % 3] / std::max (m, 1.e-6f));
+      };
+      const auto x = axis (1), y = axis (2);
+      const auto i = std::clamp (int (x), 0, field.side - 1);
+      const auto j = std::clamp (int (y), 0, field.side - 1);
+      const auto sample = [&] (int k) {
+        const auto line = [&] (int dy) {
+          const int pitch = field.side + 1;
+          const auto index = (face * pitch + j + dy) * pitch + i;
+          return std::lerp (
+            field.rows.at (index)[k], field.rows.at (index + 1)[k], x - i);
+        };
+        return std::lerp (line (0), line (1), y - j);
+      };
+      constexpr auto d = BoulderField::levels;
+      const meters_t skin = sample (1) / sample (0) * u::m;
+      const meters_t rim = 1.f / sample (2) * u::m;
+      const meters_t edge =
+        std::min (skin + d[1] / sample (0), skin + .6f * (rim - skin));
+      const std::array<meters_t, 4> levels {
+        skin, edge, rim, 1.f / sample (3) * u::m
+      };
+      const int k = m * u::m <= edge ? 1 : m * u::m <= rim ? 2 : 3;
+      const auto t = (m * u::m - levels[k - 1]) / (levels[k] - levels[k - 1]);
+      const meters_t gap = d[k - 1] + t * (d[k] - d[k - 1]);
+      return std::max (gap, offset.magnitude () - field.bound);
+    }
+  }
+
+  MOPPE_TEST (the_stone_field_follows_the_cut_faces_in_three_dimensions) {
+    const auto faces = std::span (boulder_topology ().indices).subspan (60);
+    for (const auto seed : { 1u, 57u, 0x7fc08000u }) {
+      render::BoulderInstance rock {};
+      rock.seed = seed;
+      rock.radius = 1.5f * u::m;
+      rock.ground_normal =
+        Vec3 (.36f, .8f, -.48f) * terrain::terrain_normal[one];
+      const BoulderHull hull (rock);
+      const BoulderField field (hull, BoulderField::cells (rock.radius));
+      MOPPE_CHECK (signed_gap (field, {}) < -.3f * u::m);
+      for (const auto& row : field.rows) {
+        for (const auto lane : row)
+          MOPPE_CHECK (std::isfinite (lane) && lane > 0.f);
+        MOPPE_CHECK (row[0] / row[1] > row[2] && row[2] > row[3]);
+      }
+      // A face centre should be on the zero set. Moving along its
+      // outward normal changes the distance, including below the origin.
+      meters_t sum {};
+      int hits = 0;
+      for (std::size_t k = 0; k < faces.size (); k += 3) {
+        const auto& a = hull.offsets[faces[k]];
+        const auto& b = hull.offsets[faces[k + 1]];
+        const auto& c = hull.offsets[faces[k + 2]];
+        const displacement_t p = (a + b + c) / 3.f;
+        const auto normal = unit_direction (normalized (
+          cross (displacement_value (b - a), displacement_value (c - a))));
+        const displacement_t step = along (normal, .025f * u::m);
+        sum += abs (signed_gap (field, p));
+        if (signed_gap (field, p + step) > .015f * u::m &&
+            signed_gap (field, p - step) < -.015f * u::m)
+          ++hits;
+      }
+      MOPPE_CHECK (sum / 320.f < .002f * u::m);
+      MOPPE_CHECK (hits >= 305);
+      // At the support vertex the distance along the supporting
+      // normal is exact, even when the vertex is a sharp corner.
+      for (const auto& axis : { Vec3 (1, 0, 0),
+                                Vec3 (0, 0, 1),
+                                Vec3 (0, 1, 0),
+                                Vec3 (0, -1, 0),
+                                Vec3 (.36f, .8f, -.48f) }) {
+        const auto dir = unit_direction (axis);
+        const auto& tip = *std::max_element (
+          hull.offsets.begin (),
+          hull.offsets.end (),
+          [&] (const displacement_t& a, const displacement_t& b) {
+            return dot (a, dir) < dot (b, dir);
+          });
+        const meters_t reach = .45f * u::m;
+        const auto gap = signed_gap (field, tip + along (dir, reach));
+        MOPPE_CHECK (abs (gap - reach) < .045f * u::m);
+      }
+      // Crossing the cube seam must not step across a contact contour.
+      for (const auto sign : { -1.f, 1.f }) {
+        const auto p = displacement (Vec3 (sign, .13f, 1.f));
+        const auto step = displacement (Vec3 (sign * .00001f, 0, 0));
+        MOPPE_CHECK (abs (signed_gap (field, p + step) -
+                          signed_gap (field, p - step)) < .0001f * u::m);
+      }
+    }
+  }
+
+  MOPPE_TEST (field_memory_is_bounded_and_independent_of_ray_availability) {
+    BoulderWindow window;
+    std::vector<BoulderSeed> bank;
+    for (unsigned i = 0; i < 130; ++i)
+      bank.push_back (
+        { { float (i % 13) * 1.8f, 0, float (i / 13) * 1.8f, 1.9f },
+          { 0, 1, 0 },
+          i });
+    const auto refresh = [&] (bool trace, bool fields) {
+      window.begin ();
+      window.include (bank, {}, {});
+      window.finish (trace, fields);
+    };
+    refresh (false, true);
+    const auto nearby = window.stones ();
+    const auto* cached = nearby.front ().field.get ();
+    MOPPE_CHECK (cached != nullptr);
+    std::size_t rows = 0;
+    for (const auto& stone : window.stones ()) {
+      MOPPE_CHECK (!stone.rays);
+      if (stone.field)
+        rows += stone.field->rows.size ();
+    }
+    MOPPE_CHECK (rows <= BoulderWindow::field_rows);
+    MOPPE_CHECK (rows + cached->rows.size () > BoulderWindow::field_rows);
+    MOPPE_CHECK (!window.stones ().back ().field);
+    refresh (true, true);
+    MOPPE_CHECK (window.stones ().front ().field.get () == cached);
+    MOPPE_CHECK (window.stones ().front ().rays.has_value ());
+    refresh (true, false);
+    for (const auto& stone : window.stones ())
+      MOPPE_CHECK (!stone.field);
+  }
 }

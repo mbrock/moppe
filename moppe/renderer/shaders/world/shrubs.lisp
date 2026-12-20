@@ -174,10 +174,7 @@
                                       floor-c size-c hearth)
                           (- 1.0 (max (swizzle faces :x) (swizzle faces :y)))
                           (- 1.0 (swizzle verge :x)) (dry-shoots centre h))))
-            (when (and (> visible 0.0) (woody-root open verge fid)
-                       (> (contact-cover
-                           (contact-at (- (shoot-root cell tile fid)
-                                          (swizzle eye :xz)))) 0.5))
+            (when (and (> visible 0.0) (woody-root open verge fid))
               (let* ((pxz (shoot-root cell tile fid))
                      (py (swizzle (sward-plane pxz) :x))
                      (root (vec3 (swizzle pxz :x) py (swizzle pxz :y)))
@@ -196,17 +193,18 @@
                      (far (crown-slice kind))
                      (fine (swizzle weights :x))
                      (fold (swizzle weights :y)))
-                (when cast
-                  (write-shoot (+ far (tall-count)) 1.0))
-                (when draw
-                  (when (< fine 1.0)
-                    (write-shoot kind (- 1.0 fine)))
-                  (when (and (> fine 0.0) (< fold 1.0))
-                    (write-shoot mid (if (< fine 1.0) (- fine 1.0)
-                                         (- 1.0 fold))))
-                  (when (> fold 0.0)
-                    (write-shoot far (if (< fold 1.0) (- fold 1.0)
-                                         visible))))))))))))
+                (when (> (contact-cover (contact-at (- root eye))) 0.5)
+                  (when cast
+                    (write-shoot (+ far (tall-count)) 1.0))
+                  (when draw
+                    (when (< fine 1.0)
+                      (write-shoot kind (- 1.0 fine)))
+                    (when (and (> fine 0.0) (< fold 1.0))
+                      (write-shoot mid (if (< fine 1.0) (- fine 1.0)
+                                           (- 1.0 fold))))
+                    (when (> fold 0.0)
+                      (write-shoot far (if (< fold 1.0) (- fold 1.0)
+                                           visible)))))))))))))
 
 (define-shader-program shrub-cull
   :compute shrub-cull-compute)

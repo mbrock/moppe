@@ -1,0 +1,7 @@
+# The same stone at the water surface and the bed, an overlapping group,
+# open snow and a dry seam in the woods. See docs/ground-contacts.md.
+world seed 123 resolution 4096 profile play km 80
+shot river eye 36544.8 122.32 33196.18 heading 60 pitch -16 fov 50 hold 3 truck 0.6 sway 0
+shot gravel eye 38079 72.9 30411.8 heading -135 pitch -23 fov 50 hold 3 truck 0.8 sway 0
+shot snow eye 53734.7 755.6 78751.1 heading -136 pitch -14 fov 55 hold 3 truck 1 sway 0
+shot lee eye 36795.9 133 34823 heading -117 pitch -13 fov 52 hold 3 truck 0.6 sway 0

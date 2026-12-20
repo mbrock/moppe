@@ -77,4 +77,47 @@ namespace moppe::nhal::world {
         MOPPE_CHECK ((rows.at (index + 3) == ContactRow { .6f, .8f, .27f, 0 }));
       }
   }
+
+  MOPPE_TEST (neighbouring_contact_cells_share_one_sculpted_volume) {
+    const auto eye = position (Vec3 (79999.75f, 93.f, 79999.75f));
+    const auto period = plan_extent (80000.f * u::m, 80000.f * u::m);
+    const std::array<BoulderSeed, 1> stones {
+      { { { .25f, 92.f, 0.f, .75f }, { 0, 1, 0 }, 17u } }
+    };
+    BoulderWindow window;
+    window.begin ();
+    window.include (stones, eye, period);
+    window.finish (false, true);
+    const auto nearby = window.stones ();
+    const auto& field = *nearby.front ().field;
+    render::FrameParams params;
+    params.camera_pos = eye;
+    params.contact_view = render::ContactView::field;
+    ContactArena arena;
+    contact_grid (arena, params, window.stones ());
+    const auto& rows = arena.rows;
+    const auto start = rows.size () - field.rows.size ();
+    MOPPE_CHECK (std::equal (
+      field.rows.begin (), field.rows.end (), rows.begin () + start));
+    const int side = int (rows.at (0)[1]);
+    int touched = 0;
+    for (int i = 1; i <= side * side; ++i) {
+      const auto& span = rows.at (i);
+      if (!span[1])
+        continue;
+      ++touched;
+      MOPPE_CHECK (span[1] == 1.f);
+      const auto base = std::size_t (span[0]);
+      MOPPE_CHECK (base + 1 < start);
+      MOPPE_CHECK ((rows.at (base) ==
+                    ContactRow { .5f, .25f, meters_value (field.bound), 4.f }));
+      MOPPE_CHECK (
+        (rows.at (base + 1) ==
+         ContactRow { float (start), float (field.side), 1.f, -1.f }));
+    }
+    MOPPE_CHECK (touched >= 4);
+    params.contact_view = render::ContactView::off;
+    contact_grid (arena, params, window.stones ());
+    MOPPE_CHECK (arena.rows.size () == 1 && arena.rows[0] == ContactRow {});
+  }
 }

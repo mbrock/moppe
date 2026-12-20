@@ -1,4 +1,4 @@
-# Where the wood meets the ground
+# Where wood and stone meet the ground
 
 The seat around the [pine at Viken](shore-centers.md) has feet only
 10 cm across. One terrain sample here spans 19.53 m. Even a detailed map
@@ -6,8 +6,9 @@ of forest cover cannot tell a fern which side of a particular leg it is on.
 
 Try `MOPPE_CONTACT=soil` for litter, grass, contact shadows and the waterline
 around piles. Switch to `MOPPE_CONTACT=field` to see the same distance at
-work. Teal follows bark and orange follows wood. The white lines are 10 cm
-apart, through the shallows as well as on land. Leave it unset for normal
+work. Teal follows bark, orange follows built sections and blue follows
+loose stone. The white lines mark 10 cm increments of estimated distance,
+through the shallows as well as on land. Leave it unset for normal
 play. Both views work without a shore plan.
 
 For matched views on the original seed 126 bank, first follow the
@@ -32,14 +33,15 @@ done
   records each bench foot, bearing stone and pile as it makes the mesh.
   Each has a
   [section](../moppe/render/ground_contact.hh), circular or rectangular,
-  at the nearest periodic image of the object.
+  at the nearest periodic image of the object. Nearby boulders come from
+  the resident drawing tiles, including the ones behind the eye.
 * The renderer [indexes](../moppe/renderer/world/contact_grid.hh) the
   sections in 2 m squares within 24 m of the eye. Each square also gets
   shapes within 60 cm of its edges. A shape crossing cells or the edge of
   the world still has one continuous contour. The empty view binds a
   single zero row.
 * [The shader](../moppe/renderer/shaders/world/contact.lisp) measures the
-  signed distance to every section in the square, in metres relative to
+  signed gap to each candidate in the square, in metres relative to
   the camera. The minimum gives the union and the winning material. Only
   the inner band is useful. Influence fades from 18 to 24 m from the eye.
 * A shoot consults the field at its root. Soil and litter meet along an
@@ -48,9 +50,42 @@ done
   outward direction in the water plane. A few centimetres of curved
   reflection and broken foam follow the corners of the pile.
 
-These are plan sections. A leaning trunk, a splayed root, the sloping
-side of a stone and the underside of an overhang would all demand more.
-At present we get the basal radius of a living tree and one section of a
-leaning pile. There is no hydraulic displacement or new collision surface.
-The contacts travel with the frame. Nothing is written into the terrain
-cache or the saved world.
+## Different outlines at the surface and on the bed
+
+See the [four close views](../tools/rock-contacts.shots) with no shore plan.
+
+```sh
+MOPPE_OPENING="$PWD/tools/rock-contacts.shots" MOPPE_SEED=123 \
+MOPPE_CONTACT=field MOPPE_ROCK=relief MOPPE_HUD=none MOPPE_DAY=0 \
+MOPPE_WEATHER=clear MOPPE_VIDEO_HEIGHT=1080 tools/record /tmp/rock-feet.mp4 \
+  opening --size 960x540 --clock 14.45 --seconds 12 -- --world-size 80 \
+  --terrain-resolution 4096 --graphics-disable motion-blur,depth-of-field
+```
+
+The [boulder field](../moppe/renderer/world/boulder_field.cc) starts
+from the same 320 triangles as the close mesh, before snow and moss lift
+the cap. Viewed from its centre the stone is almost star-shaped. Sample
+the outer exit along directions on six cube faces. The first six
+centimetres follow the intersected plane. Further out, a sharp corner
+must round off. Grow two surfaces at 22 and 60 cm by advancing the
+radial graph along its normals. The twelve chart edges are joined after
+each step. A sphere around each original vertex preserves sharp tips
+that fall between samples.
+
+Each direction stores the plane slope and intercept and two inverse
+depths. Four neighbouring directions suffice for a query at any height.
+The water, the river bed and an individual rush all ask at their own
+positions. The normal view spends this information on the shaded seam,
+vegetation cover and the reflection at the waterline.
+
+The window reuses shapes as the eye moves, including across a world seam.
+Up to 96 nearby stones of at least 12 cm radius share 1 MiB of table data.
+The outer ones fade earlier on a crowded bank. Smaller chips rely on
+the ordinary depth and shadow passes. This field is approximate at sharp
+ridges and inside folds. A ray could step past a surface if it used these
+distances for sphere tracing. Cinematic mesh queries use
+[actual triangles](nhal.md#cinematic-lighting).
+
+Living trunks and built supports still use plan sections. There is no
+hydraulic displacement or new collision surface. The contacts travel
+with the frame. Nothing is written into the terrain cache or saved world.

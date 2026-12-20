@@ -242,7 +242,6 @@ namespace moppe::nhal::world {
       return false;
 
     m_post.update_half_dimensions ();
-    m_terrain.prepare_contacts (params);
     m_terrain.clear_chunks ();
     m_terrain.flush_fine_tiles ();
     // A cut resets the frame number. Clear any geometry retained by the
@@ -250,6 +249,7 @@ namespace moppe::nhal::world {
     m_shadow.clear_casters ();
     m_forest.begin_frame ();
     m_boulders.begin_frame ();
+    m_terrain.prepare_contacts (params, m_boulders.stones ());
     m_terrain.update_gi (m_forest.closure ());
     m_frame.set_world_lighting (m_terrain.world_lighting (m_forest.closure ()));
     m_terrain.update_cache (m_forest.stand_info (), m_water.water_info ());
