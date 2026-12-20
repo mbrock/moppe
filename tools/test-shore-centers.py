@@ -14,8 +14,8 @@ from scipy import ndimage as ndi
 from shore_centers.approach import Bank, shared_bank
 from shore_centers.fields import (Shore, branches, partition, periodic_field,
                                   reach)
-from shore_centers.journey import (Walk, episodes, lattice, pacing, read_walk,
-                                   sightlines, water_in_view)
+from shore_centers.journey import (Walk, check_cut, episodes, lattice, pacing,
+                                   read_walk, sightlines, water_in_view)
 from shore_centers.shelf import Shelf, keeps_neighbors, raise_bank
 from shore_centers.survey import Survey, lake_window
 from shore_centers.unfold import Trial, full_field, trials
@@ -285,6 +285,22 @@ class Approach(unittest.TestCase):
 
 
 class Journey(unittest.TestCase):
+  def test_a_held_photo_consumes_one_source_frame(self):
+    cut = [[0, 0, 11, "move"], [11, 61, 14, "still"], [25, 62, 28, "move"]]
+    self.assertEqual(check_cut(cut, 2.76), cut)
+    with self.assertRaises(ValueError):
+      check_cut(cut, 3.75)
+
+  def test_reject_broken_clocks_and_missing_footage(self):
+    for bad in ([9, 15, 15, "move"], [10, 9, 21, "move"],
+                [10, 16, 0, "still"], [10, 15, 15, "other"],
+                [10, 15, 15.1, "move"], [10, 15], None):
+      with self.subTest(bad=bad), self.assertRaises(ValueError):
+        check_cut([[0, 0, 10, "move"], bad], 1)
+    for bad in ([], None, [[0, 1, 29, "move"]]):
+      with self.assertRaises(ValueError):
+        check_cut(bad, 1)
+
   def test_a_window_centered_across_a_seam(self):
     p = np.array([[14., 6.], [2., 6.], [8., 7.]])
     q = lattice(p, np.array([16., 16.]), np.array([13, 5]), 1, (4, 13))

@@ -11,6 +11,9 @@ tests a small change to the shape of the bank. Both run in the ordinary game.
 [Where the wood meets the ground](ground-contacts.md) follows the same
 idea down to the scale of a bench foot and a pile in the water.
 
+Read [The light across the water](viken-checkpoint.md) for what the
+first nine sites taught us and a proposal for the next visit.
+
 ## Try it
 
 Build Moppe and run it once to finish a world. This example uses a local
@@ -135,6 +138,35 @@ on this walk. At each point we blend the time taken per recorded second
 between one and the reciprocal of the chosen cruising speed. Integrating
 that curve gives the estimated running time. The entire walk is still
 there at 1×.
+
+### Cutting time between photographs
+
+The second film keeps the moving body at recorded speed. On this walk
+we kept seven passages, including the last 17.8 seconds in one take.
+We shot the same route again at boot height, over the shoulder, in
+three-quarter view and in profile. In between, each of forty held
+photographs blends five consecutive frames with weights 1, 2, 7, 2, 1.
+Hold for 11, 13 or 16 frames. Let the sound run on either side of each
+cut, overlapping the two recordings by 0.6 seconds within the stills.
+The map suggests moments. A person chose the shots.
+
+To follow an edited film, add `--cut memory.mp4 shots.json` to the
+command above, keeping the continuous movie as the positional argument.
+Use `-o memory.html` to keep both players. Supply a JSON array with a
+row per shot, for example
+
+```json
+[[0, 0, 132, "move"], [132, 183, 16, "still"], [148, 240, 40, "move"]]
+```
+
+Each row gives the start in the edit, the start in the original, the
+duration in the edit and the kind of shot. Counts start at zero at
+30 fps. A still consumes one source frame. Its time is the middle of
+the exposure. The sequence must run forward from the start to the end
+of the same walk. The map and view estimate always describe the original
+take. Switch from *Photographs* to *Real time* to pick up the walk at
+the place shown. When seeking into a gap the cut shows the nearest
+surviving frame. Arrow keys move between stills on the route slider.
 
 ## What survives a change?
 

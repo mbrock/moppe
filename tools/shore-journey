@@ -5,11 +5,12 @@
 # ///
 """Pace a continuous shore:trail recording by what the walker passes."""
 import argparse
+import json
 import os
 from pathlib import Path
 from urllib.parse import quote
 
-from shore_centers.journey import study, write_journey
+from shore_centers.journey import check_cut, study, write_journey
 from shore_centers.survey import Survey
 
 
@@ -22,6 +23,8 @@ def main():
   parser.add_argument("--pine", type=Path, help="tree seat film")
   parser.add_argument("--mend", type=Path, help="repair film")
   parser.add_argument("--boat", type=Path, help="launch film")
+  parser.add_argument("--cut", type=Path, nargs=2, metavar=("MOVIE", "EDITS"),
+                      help="also play a 30 fps edit with a JSON shot list")
   parser.add_argument("-o", "--output", type=Path, help="new .html file")
   args = parser.parse_args()
   out = args.output or args.study / "journey.html"
@@ -37,6 +40,13 @@ def main():
       clips[name] = quote(os.path.relpath(path, out.parent))
   log = args.log.read_text()
   data = study(Survey(args.world), args.study, log)
+  if args.cut:
+    movie, edits = args.cut
+    if not movie.is_file():
+      parser.error(f"missing movie {movie}")
+    clips["cut"] = quote(os.path.relpath(movie, out.parent))
+    data["shots"] = check_cut(json.loads(edits.read_text()),
+                              data["rows"][-1][0])
   if not any(e["kind"] == "tree" for e in data["events"]):
     clips.pop("pine", None)
   if "moppe: shore jetty " not in log:

@@ -198,6 +198,27 @@ def study(survey, folder, log):
               rows=rows.round(4).tolist())
 
 
+def check_cut(shots, seconds):
+  """Check a chronological edit against the original 30 fps walk."""
+  if not isinstance(shots, list) or not shots:
+    raise ValueError("the edit needs at least one shot")
+  reel = source = 0
+  for i, shot in enumerate(shots):
+    if (not isinstance(shot, list) or len(shot) != 4 or
+        any(type(n) is not int for n in shot[:3])):
+      raise ValueError(f"expected three frame counts and a mode at shot {i+1}")
+    start, frame, length, mode = shot
+    if (start != reel or frame < source or length < 1 or
+        mode not in ("still", "move") or (i == 0 and frame != 0)):
+      raise ValueError(f"invalid shot or discontinuity at shot {i+1}")
+    reel += length
+    source = frame + (length if mode == "move" else 1)
+  # Foot positions are logged every quarter second, not every frame.
+  if abs(source / 30 - seconds) > .3:
+    raise ValueError("the edit must end at the end of the walk")
+  return shots
+
+
 def write_journey(out, data, clips):
   template = Path(__file__).with_name("journey.html").read_text()
   text = json.dumps(dict(data, clips=clips), separators=(",", ":"), allow_nan=False)
