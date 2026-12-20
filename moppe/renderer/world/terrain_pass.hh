@@ -103,6 +103,8 @@ namespace moppe::nhal::world {
     void prepare_contacts (const render::FrameParams& params,
                            std::span<const LocalStone> stones);
     void bind_contacts () const;
+    void set_scree (Buffer counts, Buffer chips);
+    void bind_stone_contacts () const;
     void bind_roads (int first = 3);
     void bind_ground_textures (const TerrainStandInfo& stand);
 
@@ -230,7 +232,8 @@ namespace moppe::nhal::world {
     std::array<Strip, std::bit_width (unsigned (chunk_cells))> m_strips {};
     std::vector<render::ChunkDraw> m_chunks;
     render::Renderer::RoadSetup m_road_setup {};
-    Transient m_contacts {};
+    Transient m_contacts {}, m_empty_scree {};
+    Buffer m_scree_counts, m_scree_chips;
     Buffer m_road_rows, m_road_index, m_no_roads;
     // The segments' rows and bucket index on the CPU too, to gather only
     // those near the camera for the instanced road-ribbon draws.

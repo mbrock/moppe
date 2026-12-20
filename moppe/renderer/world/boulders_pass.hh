@@ -102,7 +102,7 @@ namespace moppe::nhal::world {
     Pipeline m_draw, m_shadow_pipeline, m_cull, m_scree;
     Buffer m_records, m_candidates, m_arguments, m_shadow_candidates,
       m_shadow_arguments, m_corners, m_indices;
-    Buffer m_chips, m_chip_arguments;
+    Buffer m_chips, m_chip_arguments, m_chip_counts;
     bool m_chips_visible = false;
     std::uint32_t m_count = 0;
     std::uint32_t m_class_capacity = 0;
