@@ -281,6 +281,16 @@ gravity speeds them. The shader's `only-where` runs costly parts (river or
 lake ripples, foam noise, cascade slope) only where they show, using
 the shader language's conditional.
 
+The surface, underwater light and aquatic plants share one current
+lookup. On a large sheet, averaging the velocities together with dry
+ground can turn white water into a pool. [The uploader](../moppe/renderer/world/water_flow.hh)
+packs the moving cells of a sheet up to 4096² into the original 32 MiB
+budget. A 4×4 block holds 3×3 cells and the positive edges for bilinear
+filtering. A directory texel per eight blocks holds their first address
+and occupancy mask. Still water costs one directory read. A river costs
+one additional filtered read. Small sheets are direct. A dense sheet
+that cannot fit takes the original area filter over the whole world.
+
 Filtered ripples keep their unresolved slope variance, which broadens the
 sun's normalized highlight rather than making distant water optically
 flat. Foam has separate coverage and optical thickness: thin, tinted lace

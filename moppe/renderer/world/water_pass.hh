@@ -65,6 +65,7 @@ namespace moppe::nhal::world {
 
     Pipeline m_cull, m_draw, m_waterfall, m_scene_copy, m_underwater;
     Texture m_levels, m_flow, m_still, m_shore_surf;
+    unsigned m_flow_rows = 0;
     std::array<float, 2> m_shore_size {};
     std::vector<render::OceanSetup::Mask> m_wet_patches;
     std::vector<Batch> m_batches;

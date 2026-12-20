@@ -93,8 +93,7 @@
                            (< (swizzle sheet :y) 0.16)
                            (> depth -0.07) (< depth 1.55))
                   (let* ((uv (/ (+ grid (vec2 0.5 0.5)) extent))
-                         (current (swizzle (sample-level flow linear-repeat
-                                                         uv 0.0) :xy))
+                         (current (swizzle (water-current uv extent) :xy))
                          (speed (sqrt (dot current current)))
                          ;; Coherent arms and open channels within each bed.
                          (shelter (value-noise (* xz 0.039)))

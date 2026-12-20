@@ -8,7 +8,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *terrain*
-    '((scale :vec4)                ; grid step x, height scale, step z, 0
+    '((scale :vec4)                ; grid step x, height scale, step z, 1 / flow atlas height or 0
       (fields :vec4)               ; have materials, have stand, 1 / period
       (size :vec4)                 ; terrain samples x,z; surf samples x,z
       (roads :vec4)                ; ribbon reach, buckets x, z, have roads
@@ -85,6 +85,45 @@
                (sheet-at ,sheet (+ between-cell (vec2 1.0 1.0)) between-size)
                (swizzle between-f :x))
           (swizzle between-f :y))))
+
+;;; Sparse currents keep all three components at the sheet's resolution.
+;;; A directory entry addresses eight consecutive 3x3 patches of cells.
+;;; Rank within its byte mask locates the patch's 4x4 bilinear footprint,
+;;; with a complete row and column of neighbours even at the world seam.
+;;; See compact_flow in water_flow.hh. Small and dense sheets are direct.
+(define-shader-function flow-rank (bits)
+  (let* ((pairs (- bits (logand (shift-right bits (uint 1)) (uint 85))))
+         (fours (+ (logand pairs (uint 51))
+                   (logand (shift-right pairs (uint 2)) (uint 51)))))
+    (logand (+ fours (shift-right fours (uint 4))) (uint 15))))
+
+(define-shader-abstraction water-current (uv extent)
+  `(let* ((flow-uv ,uv)
+          (dy (swizzle scale :w)))
+     (if (<= dy 0.0)
+         (swizzle (sample-level flow linear-repeat flow-uv 0.0) :xyz)
+         (let* ((grid (- (* flow-uv ,extent) (vec2 0.5 0.5)))
+                (cell (wrap (floor grid) ,extent))
+                (bx (/ (uint (swizzle cell :x)) (uint 3)))
+                (by (/ (uint (swizzle cell :y)) (uint 3)))
+                (cols (/ (+ (uint (swizzle ,extent :x)) (uint 2)) (uint 3)))
+                (page (+ bx (* by cols)))
+                (group (shift-right page (uint 3)))
+                (info (texel-load flow (uvec2 (logand group (uint 2047))
+                                              (shift-right group (uint 11)))))
+                (mask (uint (swizzle info :z)))
+                (bit (shift-left (uint 1) (logand page (uint 7)))))
+           (only-where (> (logand mask bit) (uint 0)) (vec3 0.0 0.0 0.0)
+             (let* ((rank (flow-rank (logand mask (- bit (uint 1)))))
+                    (slot (+ (uint (swizzle info :x)) rank))
+                    (tile (vec2 (float (logand slot (uint 511)))
+                                (+ (swizzle info :y)
+                                   (float (shift-right slot (uint 9))))))
+                    (local (- cell (* 3.0 (vec2 (float bx) (float by)))))
+                    (at (+ (* 4.0 tile) local (fract grid) (vec2 0.5 0.5))))
+               (swizzle (sample-level flow linear-repeat
+                                      (* at (vec2 (/ 1.0 2048.0) dy)) 0.0)
+                        :xyz)))))))
 
 ;;; Whether the sheet stands over the coarse ground at a sample.  Dry
 ;;; samples carry the coarse ground's own height, so where the fine terrain

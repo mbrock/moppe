@@ -49,6 +49,7 @@ namespace moppe::nhal::world {
     Texture still {};
     std::array<float, 2> shore_size {};
     Texture flow {};
+    unsigned flow_rows = 0;
   };
 
   class TerrainPass {

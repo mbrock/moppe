@@ -564,6 +564,51 @@
 (define-shader-function water-extinction (running rapids)
   (* (vec3 0.42 0.17 0.24) (+ (mix 1.0 1.7 running) (* 3.0 rapids))))
 
+;;; Outward direction on the water sheet, not on the screen. The
+;;; two derivatives of the gap give its gradient in the basis of the
+;;; pixel's world-space diagonals. A stone just grazing the surface has
+;;; almost no horizontal normal. Let the moving water pass over it.
+(define-shader-function water-obstacle (foot dx dy gap-x gap-y footprint)
+  (let* ((d (swizzle foot :x))
+         (det (- (* (swizzle dx :x) (swizzle dy :z))
+                 (* (swizzle dy :x) (swizzle dx :z)))))
+    (only-where (and (< d 0.53) (> (abs det) 1.0e-12)) (vec3 0.0 0.0 0.0)
+      (let* ((g (/ (vec2 (- (* gap-x (swizzle dy :z))
+                             (* gap-y (swizzle dx :z)))
+                          (- (* gap-y (swizzle dx :x))
+                             (* gap-x (swizzle dy :x))))
+                   det))
+             (length (sqrt (dot g g)))
+             (weight (* (swizzle foot :w) (smoothstep 0.12 0.72 length)
+                        (- 1.0 (smoothstep 0.018 0.085 footprint))
+                        (- 1.0 (smoothstep 0.26 0.53 d)))))
+        (vec3 (/ g (max length 0.001)) weight)))))
+
+;;; Near the upstream face a short standing wave carries broken foam.
+;;; Shorter ripples cross its lip. The wetting meniscus remains when
+;;; the river slows. Return the slope and the source for the foam map.
+(define-shader-function water-lip (obstacle gap facing running lively
+                                  shore xz time footprint)
+  (let* ((strength (swizzle obstacle :z)))
+    (only-where (> strength 0.0) (vec3 0.0 0.0 0.0)
+      (let* ((d (max 0.0 gap))
+             (front (max 0.0 (- 0.0 facing)))
+             (pressure (* front front lively))
+             (grain (swizzle (wave-noise (+ (* xz 3.2)
+                                            (* time (vec2 0.37 0.28)))
+                                         (uint 93)) :x))
+             (edge (+ 0.029 (* 0.069 grain) (* 0.14 pressure)))
+             (lace (* (+ 0.038 (* shore 0.26) (* running 0.16)
+                         (* lively 0.13) (* pressure 0.38))
+                      (- 1.0 (smoothstep 0.0 edge d))))
+             (resolved (- 1.0 (smoothstep 0.012 0.044 footprint)))
+             (wet (* -0.31 (exp (* -58.0 d))))
+             (bow (* pressure (sin (+ (* d 23.0) (* grain 1.7))) 0.12))
+             (ripple (* (+ 0.009 (* 0.046 running) (* 0.035 shore))
+                        (sin (+ (* d 47.0) (* time -6.9) (* 5.3 grain)))))
+             (turn (+ wet (* (exp (* -6.8 d)) (+ bow ripple)))))
+        (* strength (vec3 (* (swizzle obstacle :xy) turn resolved) lace))))))
+
 (define-overlay-fragment water-fragment
     (:stage :fragment
      :inputs ((world-rel :vec3 :location 0)
@@ -627,23 +672,16 @@
          (above-sheet (- still-y true-water-y))
          ;; The current, and where it came from a few metres upstream.
          (uv (/ (+ (/ xz cell) (vec2 0.5 0.5)) extent))
-         (moving (swizzle (sample-level flow linear-repeat uv 0.0) :xyz))
+         (moving (water-current uv extent))
          (stream (swizzle moving :xy))
          (speed (sqrt (dot stream stream)))
          (descent (max (- 0.0 (swizzle moving :z)) 0.0))
          (downstream (/ stream (max speed 0.001)))
-         (upstream-near (- 0.0 (swizzle (sample-level flow linear-repeat
-                                                      (- uv
-                                                         (/ (* downstream 5.0)
-                                                            (* cell extent)))
-                                                      0.0)
-                                        :z)))
-         (upstream-far (- 0.0 (swizzle (sample-level flow linear-repeat
-                                                     (- uv
-                                                        (/ (* downstream 13.0)
-                                                           (* cell extent)))
-                                                     0.0)
-                                       :z)))
+         (drift (/ downstream (* cell extent)))
+         (upstream-near
+           (- 0.0 (swizzle (water-current (- uv (* drift 5.0)) extent) :z)))
+         (upstream-far
+           (- 0.0 (swizzle (water-current (- uv (* drift 13.0)) extent) :z)))
          ;; Water with any current to speak of is the river's: its ripples
          ;; are the current's, not the wind's, which would send them one
          ;; way across every pool whichever way the river ran.
@@ -695,8 +733,22 @@
          (runup (* (swizzle coast :zw) (- 1.0 running)
                    (smoothstep 0.8 0.97 swell)
                    (- 1.0 (smoothstep 0.8 3.2 depth))))
+         (foot (contact-at world-rel))
+         (gap-to-bank (swizzle foot :x))
+         (obstacle (water-obstacle foot w-dx w-dy (derivative-x gap-to-bank)
+                                   (derivative-y gap-to-bank) footprint))
+         (away (swizzle obstacle :xy))
+         (incident (dot downstream away))
+         ;; Turn the moving pattern around the stone. Lose normal
+         ;; velocity, gain a little speed around each shoulder. The
+         ;; shorter displacement keeps the two flow phases coherent.
+         (hold (* (swizzle obstacle :z) running
+                  (exp (* -8.0 (max 0.0 gap-to-bank)))))
+         (diversion (* hold (min 0.62 (max speed 0.3))
+                       (- (* 0.34 downstream) (* 1.34 incident away))))
          (current (+ (* downstream (max speed 0.3)
                         (mix 0.6 1.0 (smoothstep 0.02 0.25 depth)))
+                     diversion
                      (* runup (+ 0.22 (* 0.61 (swizzle coast-wave :x))))))
          ;; Any genuinely flowing stream descending a noticeable grade breaks
          ;; into directional riffles and aerated rapids rather than looking
@@ -861,29 +913,11 @@
          (ice-tilt (only-where (> frozen 0.005) (vec2 0.0 0.0)
                      (* (swizzle (wave-noise (* xz 0.55) (uint 59)) :yz)
                         0.005 (- 1.0 (smoothstep 0.15 0.75 footprint)))))
-         ;; Resolve the waterline in the plane of the water, not on
-         ;; screen. The field already knows the square corners of a pile.
-         ;; A little rise against the timber turns the reflected sky.
-         (foot (contact-at world-rel))
-         (span (swizzle foot :x))
-         (ddx (derivative-x span))
-         (ddy (derivative-y span))
-         (crossing (- (* (swizzle w-dx :x) (swizzle w-dy :z))
-                      (* (swizzle w-dy :x) (swizzle w-dx :z))))
-         (rim-slope
-           (only-where (and (< span 0.075) (> (abs crossing) 1.0e-12))
-               (vec2 0.0 0.0)
-             (let* ((away (/ (vec2 (- (* ddx (swizzle w-dy :z))
-                                      (* ddy (swizzle w-dx :z)))
-                                   (- (* ddy (swizzle w-dx :x))
-                                      (* ddx (swizzle w-dy :x))))
-                              crossing))
-                    (resolved (- 1.0 (smoothstep 0.01 0.06 footprint)))
-                    (bend (exp (* -55.0 (max 0.0 span)))))
-               (* -0.31 (swizzle foot :w) resolved bend
-                  (/ away (sqrt (max 1.0 (dot away away))))))))
-         (slope (mix (+ (swizzle ripples :xy) coast-slope rim-slope)
-                     ice-tilt frozen))
+         (lip (water-lip obstacle gap-to-bank incident running lively
+                         coast-gate xz time footprint))
+         (chop (+ (swizzle ripples :xy) coast-slope))
+         (across (* 0.74 hold (dot away chop) away))
+         (slope (mix (+ (- chop across) (swizzle lip :xy)) ice-tilt frozen))
          (n (normalize (vec3 (* -1.0 (+ (swizzle slope :x) (swizzle tilt :x)
                                         (swizzle heave :x)))
                              1.0
@@ -1041,12 +1075,22 @@
          ;; Use short strides on the nearby mirror and let them grow
          ;; geometrically again beyond the skater.
          (close-ice (and (> frozen 0.5) (< distance 9.0)))
+         ;; A 40–80 cm first stride misses a pebble and even the
+         ;; underside of a leaning block. Start up to four octaves
+         ;; earlier at the waterline. Keep the distant probes unchanged.
+         (local-steps
+           (if (and (< gap-to-bank 0.52) (> (swizzle foot :w) 0.0))
+               (if (< gap-to-bank 0.12)
+                   (if (< gap-to-bank 0.055) (uint 4) (uint 3))
+                   (if (< gap-to-bank 0.26) (uint 2) (uint 1)))
+               (uint 0)))
          (dither (interleaved-noise (swizzle fragment :xy)))
          (scene-uv-scale (swizzle scene-extent :xy))
          (scene-uv-max (- (vec2 1.0 1.0) (/ (vec2 0.5 0.5) (swizzle temporal :xy))))
          (march
            (counted-fold (i (if (> worth 0.0)
-                                (if close-ice (uint 20) (uint 14)) (uint 0))
+                                (if close-ice (uint 20) (+ (uint 14) local-steps))
+                                (uint 0))
                           state (vec3 0.0 0.0 0.0)
                           :until (> (swizzle state :z) 0.5))
              (let* ((step-no (+ (float i) dither))
@@ -1055,7 +1099,7 @@
                                    (* (+ 0.075 (* 0.023 step-no)) (+ step-no 0.65))
                                    (* 3.25 (expt 2.0 (- step-no 10.0))))
                                (* (max 0.4 (* 0.012 distance))
-                                  (expt 2.0 step-no))))
+                                  (expt 2.0 (- step-no (float local-steps))))))
                     (c (* view-proj
                           (vec4 (+ world-rel (* mirrored reach)) 1.0)))
                     (w (max (swizzle c :w) 0.0001))
@@ -1225,22 +1269,14 @@
                   (+ (* 0.63 (smoothstep 0.44 0.92 shore-crest))
                      (* 0.22 coast-gate (swizzle coast-wave :y)))))
          (whitecap (* open-sea (smoothstep 0.6 0.95 crest) 0.35))
-         ;; A broken meniscus in still water, white only in current.
-         (post
-           (only-where (< (swizzle foot :x) 0.28) 0.0
-             (let* ((grain (swizzle (wave-noise (+ (* xz 11.0)
-                                           (* time (vec2 0.29 0.18)))
-                                        (uint 93)) :x))
-                    (edge (+ 0.024 (* grain 0.048) (* running 0.11))))
-               (* (swizzle foot :w) (+ 0.305 (* running 0.255))
-                  (- 1.0 (smoothstep 0.0 edge (swizzle foot :x)))))))
+         (post (swizzle lip :z))
          (source (* (clamp (max (max (max (churn descent) trail)
                                      (max fringe (max post lap)))
                                 (max surf whitecap))
                            0.0 0.82)
                     (- 1.0 frozen)))
          ;; Fast water draws its foam out into streaks along the current.
-         (heading (heading-of downstream))
+         (heading (heading-of current))
          (drawn (smoothstep 0.8 2.4 speed))
          (crisp (- 1.0 (smoothstep 0.3 1.2 footprint)))
          ;; Erode each flow copy before blending coverage, so its lace
@@ -1812,8 +1848,7 @@
                             (vec2 (swizzle scale :x) (swizzle scale :z)))
                          (vec2 0.5 0.5))
                       (swizzle size :xy)))
-         (moving (swizzle (sample-level flow linear-repeat field-uv 0.0)
-                           :xyz))
+         (moving (water-current field-uv (swizzle size :xy)))
          (speed (sqrt (dot (swizzle moving :xy) (swizzle moving :xy))))
          (running (smoothstep 0.02 0.12 speed))
          (rapids (rapid (max (- 0.0 (swizzle moving :z)) 0.0)))
