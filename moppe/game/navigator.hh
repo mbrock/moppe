@@ -15,6 +15,7 @@ namespace moppe::game {
   struct HudWorld;
   struct RoadLead;
   struct RoadRide;
+  enum class RidePace;
 
   using ChartBox = render::ScreenBounds;
 
@@ -23,6 +24,7 @@ namespace moppe::game {
     enum class RideState { normal, turning, waiting, searching, blocked };
     enum class Hit {
       outside,
+      pace,
       expand,
       collapse,
       maximize,
@@ -113,7 +115,7 @@ namespace moppe::game {
     MapViewTransform m_view {};
     MapReliefCache m_relief;
     ChartBox m_bounds {}, m_glass {}, m_maximize {}, m_collapse {}, m_follow {},
-      m_choose {}, m_dismiss {}, m_bearing {};
+      m_choose {}, m_dismiss {}, m_bearing {}, m_pace {};
     struct Grab {
       plan_position_t at;
       points_t x, y;

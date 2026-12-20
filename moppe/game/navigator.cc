@@ -69,6 +69,7 @@ namespace moppe::game {
   }
 
   void Navigator::clear_controls () {
+    m_pace = {};
     m_maximize = m_collapse = m_follow = m_choose = m_dismiss = m_bearing = {};
     m_presented.reset ();
   }
@@ -129,6 +130,8 @@ namespace moppe::game {
   }
 
   Navigator::Hit Navigator::hit (points_t x, points_t y) const {
+    if (m_pace.contains (x, y))
+      return Hit::pace;
     if (m_collapse.contains (x, y))
       return Hit::collapse;
     if (m_maximize.contains (x, y))
@@ -1230,6 +1233,9 @@ namespace moppe::game {
     }
     // A compact readout, anchored to the edge of the glass.
     const auto* active = f.ride ? f.ride->route.get () : nullptr;
+    const auto pace = f.driving && f.survey && !m_board && !f.expanded
+                        ? f.survey->pace
+                        : std::nullopt;
     std::string caption;
     if (!m_board && (!draft || !m_expanded)) {
       if (f.ride_state == RideState::waiting)
@@ -1252,6 +1258,8 @@ namespace moppe::game {
         caption = f.driving ? "Choose a destination"
                   : f.touch ? "Tap to place a pin"
                             : "Click to place a pin";
+      else if (pace)
+        caption = ride_style (*pace).name;
       else if (f.ride)
         caption = "Following road";
       else if (draft && draft->walk)
@@ -1265,15 +1273,33 @@ namespace moppe::game {
     }
     if (!caption.empty ()) {
       const auto size = std::max (10.4f * u::pt, 11.8f * pt);
-      const auto width = std::min (g.width () - 16.f * pt,
-                                   type.width (caption, size) + 22.f * pt);
+      const auto badge = pace ? 26.f * pt : points_t {};
+      const auto width = std::min (
+        g.width () - 16.f * pt, type.width (caption, size) + 22.f * pt + badge);
       ChartBox strip { g.x () - .5f * width,
-                       g.bottom - 24.f * pt,
+                       g.bottom - (pace ? 30.f : 24.f) * pt,
                        g.x () + .5f * width,
                        g.bottom - 4.f * pt };
       pen.pill (strip, 9.f * pt, tar, .93f * opacity[one]);
-      type.label (
-        strip.x (), strip.y (), caption, size, paper, width - 11.f * pt);
+      if (pace) {
+        m_pace = strip.inset (f.touch ? -9.f * u::pt : -3.f * pt);
+        const auto y = strip.y ();
+        const auto x = strip.left + 15.f * pt;
+        pen.disk (x, y, 10.f * pt, gold);
+        const int last = static_cast<int> (*pace);
+        for (int i = 0; i <= last; ++i) {
+          const auto bar = x + (i - last * .5f) * 4.f * pt;
+          pen.line (bar - 2.f * pt, y - 4.f * pt, bar + pt, y, 2.f * pt, tar);
+          pen.line (bar + pt, y, bar - 2.f * pt, y + 4.f * pt, 2.f * pt, tar);
+        }
+        strip.left += badge;
+      }
+      type.label (strip.x (),
+                  strip.y (),
+                  caption,
+                  size,
+                  paper,
+                  strip.width () - 11.f * pt);
     }
     if (m_board || (draft && f.expanded)) {
       const ChartBox area {

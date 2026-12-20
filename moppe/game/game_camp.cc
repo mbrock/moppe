@@ -179,7 +179,10 @@ namespace moppe {
                .fire_notice_age = m_fire_notice_age,
                .ride = m_point.road ? &*m_point.road : nullptr,
                .lead = m_point.lead ? &*m_point.lead : nullptr,
-               .ride_state = ride_state () };
+               .ride_state = ride_state (),
+               .pace = m_point.en_route (logic ().m_doing) && !m_point.stopping
+                         ? std::optional { m_point.pace }
+                         : std::nullopt };
     }
 
     TerminalContext MoppeGame::terminal_context () const {

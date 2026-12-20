@@ -46,7 +46,7 @@ namespace moppe::game {
     nav.draft = m_trips.current ();
   }
 
-  bool MoppeGame::ride_to (Directions::Way route, bool fast) {
+  bool MoppeGame::ride_to (Directions::Way route) {
     const auto mode = logic ().m_doing;
     if (mode.way != Doing::Way::driving ||
         machine_kind (mode.machine).medium != Medium::land)
@@ -65,7 +65,7 @@ namespace moppe::game {
     const auto first = route->line.points.front ();
     p.target = PointTarget { ground.on_ground (first), {} };
     p.last_click = -1.f * u::s;
-    p.fast = fast;
+    p.fast = false;
     logic ().m_cam_mode = CAM_CHASE;
     m_live_input.clear ();
     m_heads_up.map.set_route (route);
@@ -117,8 +117,7 @@ namespace moppe::game {
                             : nullptr)
                 .route;
     }
-    const bool fast = m_point.fast && m_point.en_route (logic ().m_doing);
-    if (!route || !ride_to (std::move (route), fast))
+    if (!route || !ride_to (std::move (route)))
       update_destination (true);
   }
 
@@ -134,6 +133,13 @@ namespace moppe::game {
     const auto safe = platform::safe_insets ();
     const auto sx = x - safe.left, sy = y - safe.top;
     const auto hit = nav.hit (sx, sy);
+    if (down && button == Button::Primary && hit == Hit::pace) {
+      auto& pace = m_point.pace;
+      pace = pace == RidePace::amble    ? RidePace::cruise
+             : pace == RidePace::cruise ? RidePace::brisk
+                                        : RidePace::amble;
+      return true;
+    }
     if (button != Button::Primary) {
       // A one-finger drag moves the paper inside the map and orbits
       // outside it. Never activate a route button on the way through.

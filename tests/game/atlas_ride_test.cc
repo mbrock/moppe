@@ -217,10 +217,11 @@ namespace moppe::test {
     s.start_on_foot ();
     s.jeep ().place (ground.on_ground (start), east);
     s.walker ().spawn (ground.on_ground (point (80, 102)), east);
-    MOPPE_CHECK (!app->ride_to (drive.route, false));
+    MOPPE_CHECK (!app->ride_to (drive.route));
     step ({ .toggle_mount = true });
     MOPPE_CHECK (s.logic ().m_doing == Doing::driving (Machine::jeep));
-    MOPPE_CHECK (app->ride_to (drive.route, false));
+    MOPPE_CHECK (app->ride_to (drive.route));
+    MOPPE_CHECK (app->hud_world ().pace == RidePace::cruise);
     MOPPE_CHECK (app->play_plan ().pointing ());
     for (int i = 0; i < 4 * 60; ++i)
       step ();

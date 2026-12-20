@@ -140,6 +140,34 @@ MOPPE_WALK_START_ONLY=1 MOPPE_POINT=1 MOPPE_WALK_CAMERA=chase \
   'wait 13.92' 'click 505 185'
 ```
 
+## Road pace
+
+Use 1, 2 or 3 on a land vehicle, or tap the gold chevrons on the
+corner map while riding. The rider remembers the pace when you take
+the bars and start another trip. The road sets a ceiling: the rider
+brakes for the radius of the turn they take, not for every side road.
+Amble starts braking earlier. Brisk carries more speed into the turn
+and opens the throttle sooner on the way out. All three yield to traffic.
+
+The reference is the first sweeping bend after the merge in `pace`
+(CPU, seed 129, 30 km, 1024 samples, bus loop at 1015 m). The goal is
+at least 85% of the open-road target **on average through that bend**.
+These are bike speeds, sampled at 4 Hz, not the speed limits sent to
+the controller.
+
+| Pace | Target | Mean | Share |
+| --- | ---: | ---: | ---: |
+| Amble | 8 m/s | 8.02 m/s | 100% |
+| Cruise | 13 m/s | 12.58 m/s | 97% |
+| Brisk | 17 m/s | 14.48 m/s | 85% |
+
+To repeat, run `tools/record ride.mp4 pace --seconds 24 --control 'wait 2'
+'tap 1'` once per key, changing the last digit. Read the `cruise` lines
+on stderr. Average the fourth field (m/s) for road edges `0:85` through
+`0:92` inclusive. The last three fields give pace, target in m/s and
+road:edge. Using the same stretch rather than the same time keeps the
+approach over grass out of all three runs.
+
 ## One gesture, one steering owner
 
 A tap in the grass is a finite destination. After 190 ms, or seven

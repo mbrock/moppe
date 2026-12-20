@@ -178,7 +178,7 @@ build, test, and change the code; read this when working on a feature.
 - Desktop play opens in the raised point-and-click view. Aim with the
   tip of the compass needle. Its centre turns gold over actions and
   red when an action is blocked. A pale ring follows the slope under
-  the mouse. Click to walk or drive, double-click to run or drive faster.
+  the mouse. Click to walk or drive. Double-click on foot to run.
   The destination glows gold. Moving a gamepad or switching to mouse
   look hides the needle.
   Click a vehicle, mushroom or nest with eggs. The camera turns and
@@ -227,8 +227,12 @@ build, test, and change the code; read this when working on a feature.
   chevrons. Click to merge and follow through bends and junctions.
   Click farther up or down the road to choose a direction. The rider
   keeps right on wide paved roads and slows for bends. Outside a
-  guardrail, the rider can follow the verge to an opening. A double-click
-  asks for a faster pace. At the end of a road the rider brakes.
+  guardrail, the rider can follow the verge to an opening. At the end
+  of a road the rider brakes. Press **1** for **Amble**, **2** for
+  **Cruise** (the default) or **3** for **Brisk**. During a ride, tap
+  the gold chevrons at the bottom of the corner map to cycle through
+  the same paces. Each rider keeps their choice across stops, new road
+  clicks and trips from a fingerpost or the atlas.
   Click away from the road for a finite destination. Hold and sweep
   over the ground to keep riding toward a moving target. Pull farther
   away to accelerate. A brass pin marks the target. Gold dots show
@@ -264,7 +268,10 @@ build, test, and change the code; read this when working on a feature.
   for matching Vulkan, Metal and browser takes.
   `tools/record OUT.mp4 point` stages the hiker and motocross near
   a mushroom patch. `tools/record OUT.mp4 cruise` clicks from the
-  verge onto the bus loop. Set `MOPPE_CRUISE_MACHINE` to the name of
+  verge onto the bus loop. `tools/record OUT.mp4 pace` rides the bends
+  on the reference loop, switching from Cruise to Brisk at 9 s and Amble
+  at 14 s. See [measured speeds](adventure.md#road-pace).
+  Set `MOPPE_CRUISE_MACHINE` to the name of
   any land vehicle in `machines.inc`, such as `jeep`, `mountain_bike`
   or `caddy`. `tools/record OUT.mp4 sweep` takes the bike off
   the road again, steers between trees, stops and hands back to WASD.
@@ -279,7 +286,7 @@ build, test, and change the code; read this when working on a feature.
   Carry **A name on a sign** and stop at a place you chose on a
   fingerpost to write a postcard. The `postcard` film follows the
   same journey as `post` with a travelling camera.
-  `post`, `postcard` and `sweep` use seed 129. Use `-- --seed N` to
+  `pace`, `post`, `postcard` and `sweep` use seed 129. Use `-- --seed N` to
   try them elsewhere. The boards and available roads vary by seed.
   Stills and planned recordings leave the remembered seed unchanged.
   [Editing a gameplay reel](reels.md) shows how to film the sign,

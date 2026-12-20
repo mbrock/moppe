@@ -11,6 +11,14 @@
 #include <vector>
 
 namespace moppe::game {
+  enum class RidePace { amble, cruise, brisk };
+  struct RideStyle {
+    const char* name;
+    speed_t road, cross_country, drag;
+    metres_per_second_squared_t lateral, braking, recovery;
+  };
+  const RideStyle& ride_style (RidePace pace);
+
   // A snapshot of the same steel and bridge walls as the moving
   // ground patch. Build once per plan, in the rider's unwrapped image.
   class RideBarriers {
@@ -162,7 +170,7 @@ namespace moppe::game {
                                     plan_extent_t period,
                                     plan_position_t here,
                                     speed_t speed,
-                                    bool fast,
+                                    RidePace pace = RidePace::cruise,
                                     const RideBarriers& walls = {});
   };
 
@@ -211,6 +219,7 @@ namespace moppe::game {
     radians_t angle {};
     meters_t range {};
     speed_t cruise {};
+    RidePace pace = RidePace::cruise;
     bool stopping = false;
     bool road = false;
     bool rolling_back = false;

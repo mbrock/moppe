@@ -80,6 +80,7 @@ namespace moppe::game {
     const RoadRide* ride = nullptr;
     const RoadLead* lead = nullptr;
     Navigator::RideState ride_state = Navigator::RideState::normal;
+    std::optional<RidePace> pace;
   };
 
   struct LoadingStatus;

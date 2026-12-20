@@ -231,8 +231,7 @@ namespace moppe {
                                       run.name,
                                       false,
                                       path.get ());
-        if (!trip.route || !trip.route->club_trail ||
-            !ride_to (trip.route, false))
+        if (!trip.route || !trip.route->club_trail || !ride_to (trip.route))
           throw std::runtime_error ("No approach to " + run.name);
         std::cerr << "moppe: riding to " << run.name << ", "
                   << meters_value (trip.route->distance) << " m\n";

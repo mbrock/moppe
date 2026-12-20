@@ -304,7 +304,8 @@ namespace moppe::game {
     s.orbit_zoom = p.zoom = 1.36f * scale_factor[one];
     s.settle_camera (surface ());
     if (trip) {
-      if (!ride_to (trip, true))
+      p.pace = RidePace::brisk;
+      if (!ride_to (trip))
         throw std::runtime_error ("Unable to start guidance ride");
       if (section) {
         p.road->first = section;
@@ -438,7 +439,13 @@ namespace moppe::game {
               << " " << speed_value (session ().subject_speed_kmh ()) << " "
               << (sample.found ? meters_value (sample.across) : 99.f) << " "
               << input_value (logic ().m_controls.turn) << " " << p.path.size ()
-              << " " << points_value (p.x) << " " << points_value (p.y) << "\n";
+              << " " << points_value (p.x) << " " << points_value (p.y);
+    if (p.road && p.lead) {
+      const auto& style = ride_style (p.pace);
+      std::cerr << ' ' << style.name << ' ' << speed_value (style.road) << ' '
+                << p.road->road << ':' << p.road->first;
+    }
+    std::cerr << '\n';
   }
 
   void MoppeGame::point_reel (seconds_t dt) {

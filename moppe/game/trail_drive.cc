@@ -12,6 +12,37 @@
 #include <box3d/math_functions.h>
 
 namespace moppe::game {
+  const RideStyle& ride_style (RidePace pace) {
+    constexpr auto speed = u::m / u::s;
+    constexpr auto accel = speed / u::s;
+    // A faster rider carries more speed on broad bends, but takes the
+    // same tight line at a junction. Brake later and roll on sooner.
+    static constexpr RideStyle styles[] = {
+      { .name = "Amble",
+        .road = 8.f * speed,
+        .cross_country = 5.f * speed,
+        .drag = 10.f * speed,
+        .lateral = 3.f * accel,
+        .braking = 2.3f * accel,
+        .recovery = 1.35f * accel },
+      { .name = "Cruise",
+        .road = 13.f * speed,
+        .cross_country = 7.4f * speed,
+        .drag = 14.f * speed,
+        .lateral = 4.2f * accel,
+        .braking = 3.f * accel,
+        .recovery = 1.8f * accel },
+      { .name = "Brisk",
+        .road = 17.f * speed,
+        .cross_country = 12.f * speed,
+        .drag = 18.f * speed,
+        .lateral = 5.2f * accel,
+        .braking = 3.6f * accel,
+        .recovery = 2.4f * accel },
+    };
+    return styles[static_cast<int> (pace)];
+  }
+
   namespace riding {
     using terrain::nearest_image;
     using terrain::Road;
@@ -140,9 +171,10 @@ namespace moppe::game {
     // fixed distances from the car split the same corner across two
     // chords and joined it again every four metres. The driver would
     // open the throttle and stamp on the brake several times a second.
-    void bend_limit (Cursor c, bool forward, RoadLead& lead) {
-      constexpr auto grip = 3.35f * u::m / u::s / u::s;
-      constexpr auto slow = 2.8f * u::m / u::s / u::s;
+    void bend_limit (Cursor c,
+                     bool forward,
+                     const RideStyle& style,
+                     RoadLead& lead) {
       constexpr auto stride = RoadGuide::stride;
       meters_t distance {};
       for (std::size_t i = 1; i < c.line.points.size (); ++i) {
@@ -176,13 +208,13 @@ namespace moppe::game {
         const auto radius =
           (span + (stride - span) * smoothstep (.18f, .52f, bend)) / bend;
         const auto before = std::max (meters_t {}, distance - stride);
-        const speed_t allowed = sqrt (grip * radius + 2.f * slow * before);
+        const speed_t allowed =
+          sqrt (style.lateral * radius + 2.f * style.braking * before);
         lead.cruise = std::min (lead.cruise, allowed);
       }
     }
 
     void preview (Cursor c, const RoadRide& ride, RoadLead& lead) {
-      bend_limit (c, ride.forward, lead);
       constexpr auto stride = RoadGuide::stride;
       auto prev = lead.centre;
       lead.end = {};
@@ -507,7 +539,7 @@ namespace moppe::game {
                                             plan_extent_t period,
                                             plan_position_t here,
                                             speed_t speed,
-                                            bool fast,
+                                            RidePace pace,
                                             const RideBarriers& walls) {
     using namespace riding;
     if (!route && road >= network.roads.size ())
@@ -525,15 +557,17 @@ namespace moppe::game {
     beside = false;
     first = c.edge;
     offset = c.s;
+    const auto& style = ride_style (pace);
     RoadLead lead { .centre = c.near (here),
                     .way = c.tangent (forward),
                     .across = across,
-                    .cruise = (fast ? 17.f : 11.f) * u::m / u::s };
+                    .cruise = style.road };
     if (half_width < 2.3f * u::m)
       lead.cruise *= .76f;
     const auto& d = plan_value (lead.way);
     lead.lateral =
       dot (plan_value (here - lead.centre), Vec2 (-d.z (), d.x ())) * u::m;
+    bend_limit (c, forward, style, lead);
     preview (c, *this, lead);
     const auto look =
       std::clamp (speed * .68f * u::s + 1.8f * u::m, 4.25f * u::m, 12.f * u::m);
@@ -919,9 +953,9 @@ namespace moppe::game {
     // At the apex the next bend can still be tight. Accept a tighter
     // limit immediately but ease the power back on as the road opens.
     if (aim.road) {
-      constexpr auto recovery = 1.45f * u::m / u::s / u::s;
       if (road_pace)
-        wanted = std::min (wanted, *road_pace + recovery * dt);
+        wanted =
+          std::min (wanted, *road_pace + ride_style (aim.pace).recovery * dt);
       road_pace = wanted;
     } else {
       road_pace.reset ();

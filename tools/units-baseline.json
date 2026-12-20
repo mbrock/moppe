@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 98.7,
       "files": 312,
-      "typed": 9504,
+      "typed": 9513,
       "raw_float": 50,
       "raw_vector": 77,
-      "escapes": 4070
+      "escapes": 4074
     },
     "Garden planner": {
       "share": 63.9,
@@ -60,15 +60,15 @@
     "HUD & map": {
       "share": 93.1,
       "files": 24,
-      "typed": 2033,
+      "typed": 2034,
       "raw_float": 145,
       "raw_vector": 6,
       "escapes": 667
     },
     "NHAL renderer": {
       "share": 70.1,
-      "files": 55,
-      "typed": 645,
+      "files": 56,
+      "typed": 646,
       "raw_float": 245,
       "raw_vector": 30,
       "escapes": 330
@@ -130,12 +130,12 @@
       "escapes": 862
     },
     "Tests": {
-      "share": 69.8,
+      "share": 69.9,
       "files": 190,
-      "typed": 2760,
+      "typed": 2765,
       "raw_float": 932,
       "raw_vector": 261,
-      "escapes": 2588
+      "escapes": 2591
     },
     "Vehicles & on-foot body": {
       "share": 91.6,

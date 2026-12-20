@@ -1584,6 +1584,15 @@ namespace moppe {
         return;
       }
 
+      if (down && way == Doing::Way::driving &&
+          machine_kind (logic ().m_doing.machine).medium == Medium::land &&
+          (k == Key::One || k == Key::Two || k == Key::Three)) {
+        m_point.pace = k == Key::One   ? RidePace::amble
+                       : k == Key::Two ? RidePace::cruise
+                                       : RidePace::brisk;
+        return;
+      }
+
       if (k == Key::G && down) {
         take_way_back ();
         return;

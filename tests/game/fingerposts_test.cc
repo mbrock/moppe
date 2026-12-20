@@ -373,8 +373,7 @@ MOPPE_TEST (directions_retrace_the_painted_route_across_a_seam) {
     for (int d = 0; d < 412; d += 6) {
       auto here = d < 172 ? plan_position (925 + d, 500)
                           : plan_position (97, 500 + d - 172);
-      const auto lead =
-        ride->follow ({}, period, here, 6.f * u::m / u::s, false);
+      const auto lead = ride->follow ({}, period, here, 6.f * u::m / u::s);
       MOPPE_CHECK (lead && lead->across < .02f * u::m);
       if (d > 180)
         MOPPE_CHECK (ride->lane == meters_t {});

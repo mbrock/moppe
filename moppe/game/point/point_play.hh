@@ -60,6 +60,7 @@ namespace moppe::game {
     points_t tap_x {}, tap_y {};
     seconds_t tap_age = 1.f * u::s;
     bool fast = false;
+    RidePace pace = RidePace::cruise;
     std::optional<PointTarget> target;
     LocalRoute::Path path;
     bool onward = false;

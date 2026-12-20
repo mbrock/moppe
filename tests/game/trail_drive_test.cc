@@ -63,13 +63,13 @@ MOPPE_TEST (a_click_follows_the_chosen_road_through_a_crossing) {
   MOPPE_CHECK (hinted.at[0] == place (48));
   MOPPE_CHECK (hinted.at[hinted.count - 1] == place (100));
   MOPPE_CHECK (!ride->joined);
-  MOPPE_CHECK (!ride->follow (roads, period, place (40, 72), pace, false));
+  MOPPE_CHECK (!ride->follow (roads, period, place (40, 72), pace));
   MOPPE_CHECK (!ride->joined);
-  auto start = ride->follow (roads, period, place (44, 66), pace, false);
+  auto start = ride->follow (roads, period, place (44, 66), pace);
   MOPPE_CHECK (start && ride->joined);
   MOPPE_CHECK_NEAR (meters_value (start->across), 2.f, .01f);
   for (int x = 45; x <= 98; ++x) {
-    const auto guide = ride->follow (roads, period, place (x, 65), pace, false);
+    const auto guide = ride->follow (roads, period, place (x, 65), pace);
     MOPPE_CHECK (guide.has_value ());
     MOPPE_CHECK (x_of (guide->aim) > x * u::m);
     MOPPE_CHECK_NEAR (meters_value (z_of (guide->aim)), 64.f, .02f);
@@ -107,7 +107,7 @@ MOPPE_TEST (a_clicked_loop_crosses_the_world_seam_either_way) {
   MOPPE_CHECK (x_of (across.at[0]) > 256.f * u::m);
   for (int x = 251; x < 272; ++x) {
     const auto guide =
-      next->follow (roads, period, place (x % 256), pace, true);
+      next->follow (roads, period, place (x % 256), pace, RidePace::brisk);
     MOPPE_CHECK (guide && guide->end > 60.f * u::m);
     MOPPE_CHECK (x_of (guide->aim) > ((x % 256) + 4.f) * u::m);
     MOPPE_CHECK (guide->cruise > 13.f * u::m / u::s);
@@ -123,8 +123,7 @@ MOPPE_TEST (a_clicked_loop_crosses_the_world_seam_either_way) {
     RoadRide::choose (roads, surface, period, place (10), east, place (251));
   MOPPE_CHECK (back && !back->forward);
   for (int x = 266; x >= 247; --x) {
-    const auto guide =
-      back->follow (roads, period, place (x % 256), pace, false);
+    const auto guide = back->follow (roads, period, place (x % 256), pace);
     MOPPE_CHECK (guide && guide->end > 60.f * u::m);
     MOPPE_CHECK (x_of (guide->aim) < ((x % 256) - 4.f) * u::m);
     MOPPE_CHECK (z_of (guide->aim) < 63.f * u::m);
@@ -155,12 +154,19 @@ MOPPE_TEST (take_the_bend_on_the_deck_but_leave_the_footpath_alone) {
   auto ride =
     RoadRide::choose (roads, surface, period, place (80), east, place (104));
   MOPPE_CHECK (ride.has_value ());
-  const auto approach = ride->follow (roads, period, place (80), pace, true);
-  const auto bend = ride->follow (roads, period, place (92), pace, true);
-  const auto enter = ride->follow (roads, period, place (104), pace, true);
-  MOPPE_CHECK (approach && bend && enter);
-  MOPPE_CHECK (approach->cruise > bend->cruise && bend->cruise > enter->cruise);
-  MOPPE_CHECK (z_of (enter->aim) > 65.f * u::m);
+  speed_t previous {};
+  for (auto mode : { RidePace::amble, RidePace::cruise, RidePace::brisk }) {
+    auto run = *ride;
+    const auto approach = run.follow (roads, period, place (80), pace, mode);
+    const auto bend = run.follow (roads, period, place (92), pace, mode);
+    const auto enter = run.follow (roads, period, place (104), pace, mode);
+    MOPPE_CHECK (approach && bend && enter);
+    MOPPE_CHECK (approach->cruise >= bend->cruise &&
+                 bend->cruise > enter->cruise);
+    MOPPE_CHECK (enter->cruise > previous && enter->cruise < 5.f * u::m / u::s);
+    previous = enter->cruise;
+    MOPPE_CHECK (z_of (enter->aim) > 65.f * u::m);
+  }
 }
 
 MOPPE_TEST (the_lit_lane_keeps_a_posted_turn_and_finishes_on_the_track) {
@@ -206,8 +212,8 @@ MOPPE_TEST (the_navigator_follows_a_finite_route_across_a_seam) {
   MOPPE_CHECK (
     info->offer (fork.at, fork.distance, fork.distance).has_value ());
   for (int x = 920; x < 1060; x += 10) {
-    MOPPE_CHECK (ride->follow (roads, world, place (x % 1000, 400), pace, false)
-                   .has_value ());
+    MOPPE_CHECK (
+      ride->follow (roads, world, place (x % 1000, 400), pace).has_value ());
     info = ride->readout ();
     MOPPE_CHECK (info && info->next);
     MOPPE_CHECK_NEAR (meters_value (info->remaining), 1300.f - x, .02f);
@@ -215,8 +221,7 @@ MOPPE_TEST (the_navigator_follows_a_finite_route_across_a_seam) {
     MOPPE_CHECK_NEAR (meters_value (x_of (info->next->at)), 1060.f, .02f);
   }
   for (int z : { 400, 410, 420 })
-    MOPPE_CHECK (
-      ride->follow (roads, world, place (60, z), pace, false).has_value ());
+    MOPPE_CHECK (ride->follow (roads, world, place (60, z), pace).has_value ());
   MOPPE_CHECK (!ride->readout ()->next);
   MOPPE_CHECK (!ride->readout ()->offer (fork.at, fork.distance, 140.f * u::m));
   ride->forward = false;
@@ -494,8 +499,7 @@ static void check_highway_turn (direction_t heading, bool moving) {
   for (int i = 0; i < 9 * 60; ++i) {
     InputFrame input;
     const auto here = jeep.position ();
-    const auto lead =
-      ride->follow (roads, period, plan (here), speed (), false);
+    const auto lead = ride->follow (roads, period, plan (here), speed ());
     MOPPE_CHECK (lead.has_value ());
     const auto move =
       ride->turn.advance (Machine::jeep, *lead, jeep.forward (), speed ());
@@ -729,9 +733,10 @@ MOPPE_TEST (ride_along_the_verge_to_a_break_in_the_guardrail_across_a_seam) {
   MOPPE_CHECK (x_of (gate) > 17.f * u::m && x_of (gate) < 32.f * u::m);
   MOPPE_CHECK (
     walls.clear (plan_position (x_of (gate), z_of (here)), gate, radius));
-  MOPPE_CHECK (!ride->follow (roads, period, here, pace, false, walls));
   MOPPE_CHECK (
-    ride->follow (roads, period, gate, pace, false, walls).has_value ());
+    !ride->follow (roads, period, here, pace, RidePace::cruise, walls));
+  MOPPE_CHECK (ride->follow (roads, period, gate, pace, RidePace::cruise, walls)
+                 .has_value ());
 }
 
 MOPPE_TEST (a_bridge_can_be_joined_at_the_ramp_but_not_through_its_parapet) {
@@ -752,8 +757,8 @@ MOPPE_TEST (a_bridge_can_be_joined_at_the_ramp_but_not_through_its_parapet) {
   auto ride =
     RoadRide::choose (roads, surface, period, place (52, 68), east, place (55));
   MOPPE_CHECK (ride.has_value ());
-  MOPPE_CHECK (
-    !ride->follow (roads, period, place (52, 68), pace, false, walls));
+  MOPPE_CHECK (!ride->follow (
+    roads, period, place (52, 68), pace, RidePace::cruise, walls));
   MOPPE_CHECK (!ride->joined);
 }
 
@@ -787,7 +792,8 @@ MOPPE_TEST (the_next_opening_can_be_beyond_the_local_search_grid) {
     if (!ride->beside) {
       MOPPE_CHECK (x_of (to) > 370.f * u::m);
       MOPPE_CHECK (
-        ride->follow (roads, period, to, pace, false, walls).has_value ());
+        ride->follow (roads, period, to, pace, RidePace::cruise, walls)
+          .has_value ());
       break;
     }
     MOPPE_CHECK (!ride->joined && walls.clear (here, to, radius));
@@ -1093,10 +1099,10 @@ MOPPE_TEST (the_same_bend_has_one_speed_limit_across_the_last_guide_interval) {
     auto ride =
       RoadRide::choose (roads, surface, period, place (50), east, place (66));
     MOPPE_CHECK (ride && ride->forward != reverse);
-    auto entry = ride->follow (roads, period, place (66), pace, false);
+    auto entry = ride->follow (roads, period, place (66), pace);
     MOPPE_CHECK (entry && entry->cruise < pace);
     for (int x = 67; x < 70; ++x) {
-      auto lead = ride->follow (roads, period, place (x), pace, false);
+      auto lead = ride->follow (roads, period, place (x), pace);
       MOPPE_CHECK (lead.has_value ());
       MOPPE_CHECK_NEAR (
         speed_value (lead->cruise), speed_value (entry->cruise), .001f);
@@ -1168,7 +1174,7 @@ MOPPE_TEST (the_atlas_can_send_a_rider_back_across_a_narrow_bridge) {
     bool passed = false;
     for (int i = 0; i < 12 * 60; ++i) {
       const auto at = plan (bike.position ());
-      const auto lead = road->follow ({}, period, at, speed (), false);
+      const auto lead = road->follow ({}, period, at, speed ());
       MOPPE_CHECK (lead && !road->off_course (*lead));
       const auto goal = at_height (lead->aim, y_of (bike.position ()));
       const auto angle =

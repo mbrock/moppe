@@ -264,7 +264,7 @@ namespace moppe {
       void step_multiplayer (int delta);
       void close_map_search ();
       void mark_destination (plan_position_t at, std::string name);
-      bool ride_to (Directions::Way route, bool fast);
+      bool ride_to (Directions::Way route);
       TripPlanner m_trips;
       void update_destination (bool refresh = false);
       void accept_destination ();

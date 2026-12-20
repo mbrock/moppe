@@ -1190,7 +1190,7 @@ namespace moppe::game {
           m_letters.carry (Letter::postcard, Reading::reel, logic ());
       }
       if (choice.kind == Decision::ride) {
-        ride_to (choice.route, p.fast);
+        ride_to (choice.route);
         break;
       }
       m_heads_up.map.set_route (choice.route);
@@ -1345,12 +1345,12 @@ namespace moppe::game {
       }
       return;
     }
-    // A second tap changes the pace, even if the moving camera now
-    // puts a different part of the world under the pointer.
+    // Only the hiker runs on a double tap. A rider can redirect the
+    // trip without changing the pace.
     const PointTap last { p.last_click, p.last_x, p.last_y };
     const auto foot = logic ().m_doing == Doing::on_foot ();
     const bool moving = p.en_route (logic ().m_doing);
-    if (moving && p.target && !p.target->item &&
+    if (foot && moving && p.target && !p.target->item &&
         last.repeated ({ p.age, p.x, p.y }, platform::touch_controls ())) {
       p.fast = true;
       p.pull.press (p.x, p.y);
@@ -1359,7 +1359,7 @@ namespace moppe::game {
     }
     // An action replaces the destination, not the pace. Sample it before
     // the dial stops the route, never from a trip that already ended.
-    p.fast = moving && p.fast && hit && (hit->item || hit->fixture);
+    p.fast = foot && moving && p.fast && hit && (hit->item || hit->fixture);
     // Even a sweep starting above the horizon is a new gesture. Don't
     // keep driving or complete the previous action while it finds land.
     p.cancel_route ();
@@ -1560,7 +1560,7 @@ namespace moppe::game {
                                  ground.period (),
                                  here,
                                  session ().subject_speed_kmh (),
-                                 p.fast,
+                                 p.pace,
                                  p.walls);
         if (p.lead)
           return;
@@ -2120,7 +2120,7 @@ namespace moppe::game {
       const auto ground = world_ground ();
       const auto& world = ground.generated;
       auto lane = p.road->follow (
-        world.roads (), ground.period (), here, speed, false, p.walls);
+        world.roads (), ground.period (), here, speed, p.pace, p.walls);
       if (lane && lane->across < p.road->half_width + .25f * u::m &&
           dot (plan_value (lane->way), plan (direction_value (body.forward))) >
             .8f) {
@@ -2239,7 +2239,7 @@ namespace moppe::game {
                                ground.period (),
                                plan (here),
                                speed,
-                               p.fast,
+                               p.pace,
                                p.walls);
       if (p.lead) {
         if (p.search.pending ())
@@ -2250,6 +2250,7 @@ namespace moppe::game {
         RideAim plan { .angle = aim_at (aim),
                        .range = lane.end,
                        .cruise = lane.cruise,
+                       .pace = p.pace,
                        .stopping = true,
                        .road = true,
                        .rolling_back = rolling_back () };
@@ -2307,10 +2308,9 @@ namespace moppe::game {
     // On release we brake into the last target, even on a long drag.
     const auto pull = gap (here, p.path.front ());
     const auto slack = smoothstep (1.2f, 19.f, meters_value (pull));
-    const speed_t pace = (p.pull.dragging ? (p.fast ? 18.f : 14.f) * slack
-                          : p.fast        ? 12.f
-                                          : 7.4f) *
-                         u::m / u::s;
+    const auto& style = ride_style (p.pace);
+    const auto pace =
+      p.pull.dragging ? style.drag * slack : style.cross_country;
     const auto last = p.path.size () == 1;
     RideAim aim { .angle = angle,
                   .range = distance,
