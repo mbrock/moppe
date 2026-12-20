@@ -19,13 +19,17 @@
 ;;; stone's centre, with faces ordered +X -X +Y -Y +Z -Z. Read the
 ;;; plane up to 6 cm away, then interpolate the two outer fronts. Limit
 ;;; the tangent extension at grazing angles. See boulder_field.cc.
-(define-shader-abstraction stone-contact (relative shape axes limit)
-  `(let* ((d (- ,relative (vec3 (swizzle ,shape :x) (swizzle ,axes :w)
-                                (swizzle ,shape :y))))
+(define-shader-abstraction stone-contact (relative shape axes limit self)
+  `(let* ((centre (vec3 (swizzle ,shape :x) (swizzle ,axes :w)
+                        (swizzle ,shape :y)))
+          (d (- ,relative centre))
           (r (swizzle ,shape :z))
           (reach (+ r ,limit))
-          (r2 (dot d d)))
-     (only-where (and (> reach 0.0) (< r2 (* reach reach))) ,limit
+          (r2 (dot d d))
+          ,@(when self `((delta (- centre ,self)))))
+     (only-where (and (> reach 0.0) (< r2 (* reach reach))
+                      ,@(when self `((> (dot delta delta) 0.0001))))
+         ,limit
        (let* ((ax (abs d))
               (m (max (swizzle ax :x) (max (swizzle ax :y) (swizzle ax :z))))
               (x (= m (swizzle ax :x)))
@@ -67,7 +71,10 @@
 ;;; x signed metres to the closest solid, y material, z view, w fade.
 ;;; An empty view binds just row zero. Keep it a valid address even on a
 ;;; backend that speculates both branches of a selection.
-(define-shader-abstraction contact-at (relative)
+;;; For a query from a stone, omit its own entry. Both centres are
+;;; relative to this eye. Allow one centimetre for the periodic image
+;;; at the far end of an 80 km world.
+(define-shader-abstraction contact-near (relative self)
   `(let* ((at (buffer-element contacts (uint 0)))
           (position ,relative)
           (p (swizzle position :xz))
@@ -90,13 +97,16 @@
                              (rock (> (swizzle shape :w) 3.5))
                              (d (only-where rock (contact-distance p shape axes)
                                   (stone-contact position shape axes
-                                                 (swizzle best :x))))
+                                                 (swizzle best :x) ,self)))
                              (fade (if rock (swizzle axes :z) 1.0)))
                         (if (< d (swizzle best :x))
                             (vec3 d (swizzle shape :w) fade) best)))))
          (vec4 (swizzle near :xy) (swizzle at :x)
                (* (swizzle near :z)
                   (- 1.0 (smoothstep 324.0 576.0 radius2))))))))
+
+(define-shader-abstraction contact-at (relative)
+  `(contact-near ,relative nil))
 
 ;;; The individual shoot and the distant sward read the same opening.
 ;;; Don't reject a whole 44 cm patch because one foot crosses it.

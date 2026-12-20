@@ -78,6 +78,24 @@ The water, the river bed and an individual rush all ask at their own
 positions. The normal view spends this information on the shaded seam,
 vegetation cover and the reflection at the waterline.
 
+## Looking back from the boulder
+
+The [stone shader](../moppe/renderer/shaders/world/boulders.lisp)
+measures three gaps. Each vertex of a nearby block samples the same
+road-cut triangle that supports the grass. The gap along the ground
+normal sets the depth of the damp foot. A separate vertical gap to the
+water sheet polishes the stone just above the surface. The stain climbs
+a little higher through cracks and porous patches. This lets a leaning
+stone rest on a slope with a level waterline.
+
+Each visible fragment can also look up the nearest solid, skipping the
+block itself. Light falls away on both sides of a joint, sharply in the
+last few centimetres. The field view shows the nearest boundary on the
+stone too. Orange measures the bed, teal the water and blue a neighbouring
+block. At a join between colours the two distances are equal.
+
+## Limits
+
 The window reuses shapes as the eye moves, including across a world seam.
 Up to 96 nearby stones of at least 12 cm radius share 1 MiB of table data.
 The outer ones fade earlier on a crowded bank. Smaller chips rely on

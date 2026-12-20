@@ -468,7 +468,8 @@ namespace moppe::nhal::world {
     m_chips_visible = true;
   }
 
-  void BouldersPass::draw_boulders (Texture terrain_ground) {
+  void BouldersPass::draw_boulders (TerrainPass& terrain,
+                                    const TerrainWaterInfo& water) {
     if (!m_count || !m_block.data || !m_indices)
       return;
     m_frame.open_scene ();
@@ -479,13 +480,27 @@ namespace moppe::nhal::world {
     device.set_buffer (3, m_records);
     device.set_buffer (4, m_candidates);
     device.set_buffer (5, m_corners);
-    device.set_texture (7, terrain_ground ? terrain_ground : m_frame.white ());
+    const bool contacts = terrain.have () && m_frame.params ().contact_view !=
+                                               render::ContactView::off;
+    device.set_uniforms (6, terrain.terrain_block ({}, water));
+    terrain.bind_roads (7);
+    terrain.bind_contacts ();
+    device.set_texture (
+      0, terrain.heights () ? terrain.heights () : m_frame.black ());
+    device.set_texture (
+      2, terrain.fine_heights () ? terrain.fine_heights () : m_frame.black ());
+    device.set_texture (
+      7, terrain.ground () ? terrain.ground () : m_frame.white ());
+    device.set_texture (13, water.levels ? water.levels : m_frame.black ());
     device.set_texture (8, m_shadow.map ());
     m_frame.bind_cloud_shade (10);
     m_frame.bind_world_gi (10, 11, 12, 9);
     for (std::uint32_t fine = 0; fine < 2; ++fine) {
       shaders::boulders::Draw draw {};
-      draw.class_ = { float (fine * m_class_capacity), float (fine), 0, 0 };
+      draw.class_ = { float (fine * m_class_capacity),
+                      float (fine),
+                      contacts && fine ? 1.f : 0.f,
+                      water.levels ? 1.f : 0.f };
       device.set_uniforms (2, draw);
       device.draw_indexed_indirect (m_indices,
                                     IndexType::uint16,

@@ -432,7 +432,7 @@ namespace moppe::nhal::world {
 
   void WorldRenderer::draw_boulders () {
     m_frame.split_scene_pass ("scene: boulders");
-    m_boulders.draw_boulders (m_terrain.ground ());
+    m_boulders.draw_boulders (m_terrain, m_water.water_info ());
     m_frame.split_scene_pass ("scene: other");
   }
 

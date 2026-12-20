@@ -324,6 +324,34 @@
          (raw-n (boulder-normal (cross3 (- s1 offset) (- s2 offset)) radial)))
     (if (< (dot raw-n radial) 0.0) (* -1.0 raw-n) raw-n)))
 
+;;; Measure two different gaps. Soil follows the same sloped, road-cut
+;;; triangle as the grasses. A water stain follows the level sheet even
+;;; on a leaning stone. Work once per near vertex, then interpolate.
+(define-shader-abstraction boulder-bed (relative)
+  `(let* ((d (swizzle ,relative :xz))
+          (d2 (dot d d))
+          (live (and (> (swizzle class :z) 0.5) (< d2 576.0)
+                     (>= (swizzle rock :w) 0.12))))
+     (only-where live (vec4 0.0 0.0 0.0 0.0)
+       (let* ((point (+ (swizzle camera-position :xyz) ,relative))
+              (xz (swizzle point :xz))
+              (fit (sward-plane xz))
+              (bed (swizzle fit :x))
+              (gradient (swizzle fit :yz))
+              (height (swizzle point :y))
+              (gap (/ (- height bed) (sqrt (+ 1.0 (dot gradient gradient)))))
+              (spacing (vec2 (swizzle scale :x) (swizzle scale :z)))
+              (grid (/ xz spacing))
+              (extent (swizzle size :xy))
+              (level
+                (only-where (> (swizzle class :w) 0.5) bed
+                  (only-where (wet-cell heights water-levels grid extent) bed
+                    (* (swizzle (sheet-between water-levels grid extent) :x)
+                       (swizzle scale :y)))))
+              (wet (smoothstep 0.0 0.055 (- level bed))))
+         (vec4 gap (- height level) wet
+               (- 1.0 (smoothstep 324.0 576.0 d2)))))))
+
 (define-shader boulders-vertex
     (:stage :vertex
      :inputs ((vertex-index :uint :built-in :vertex-index)
@@ -338,14 +366,22 @@
                (crown :vec4 :location 6)
                (smooth-normal :vec3 :location 7)
                (slab :vec4 :location 8)
-               (joint :vec4 :location 9 :interpolation :flat))
+               (joint :vec4 :location 9 :interpolation :flat)
+               (bed-gaps :vec4 :location 10)
+               (centre-rel :vec3 :location 11 :interpolation :flat))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (forest :uniform-block :binding 1 :members #.*forest*)
                  (draw :uniform-block :binding 2 :members #.*forest-class*)
                  (rocks :storage-buffer :binding 3 :element :vec4)
                  (candidates :storage-buffer :binding 4 :element :uint)
                  (corners :storage-buffer :binding 5 :element :vec4)
+                 (terrain :uniform-block :binding 6 :members #.*terrain*)
+                 (road-segments :storage-buffer :binding 7 :element :vec4)
+                 (road-index :storage-buffer :binding 8 :element :uint)
+                 (heights :texture-2d :binding 0)
+                 (fine-heights :texture-2d :binding 2)
                  (floor-sheet :texture-2d :binding 7)
+                 (water-levels :texture-2d :binding 13)
                  (linear-repeat :sampler :binding 1)))
   (let* ((at (+ (uint (swizzle class :x)) instance-index))
          ;; Chips are already compacted. Do not fetch a candidate for them.
@@ -393,8 +429,8 @@
          (raised (+ offset
                     (* (+ cap moss-lift)
                        (+ (vec3 0.0 0.82 0.0) (* 0.18 radial)))))
-         (rel (+ (- (boulder-shape-centre b) (swizzle camera-position :xyz))
-                 raised))
+         (origin (- (boulder-shape-centre b) (swizzle camera-position :xyz)))
+         (rel (+ origin raised))
          (hue (- (tree-hash seed (uint 30)) 0.5))
          (value (+ 0.84 (* 0.26 (tree-hash seed (uint 31)))))
          (here-clip (* view-proj
@@ -405,6 +441,8 @@
                                       (- 0.49 (* 0.08 hue)))
                                 value)))
     (set-output moisture moist)
+    (set-output bed-gaps (boulder-bed rel))
+    (set-output centre-rel origin)
     (set-output slab (vec4 offset (swizzle rock :w)))
     (set-output joint (vec4 salt (tree-hash seed (uint 35))))
     (set-output crown (vec4 radial snow))
@@ -429,13 +467,16 @@
               (crown :vec4 :location 6)
               (smooth-normal :vec3 :location 7)
               (slab :vec4 :location 8)
-              (joint :vec4 :location 9 :interpolation :flat))
+              (joint :vec4 :location 9 :interpolation :flat)
+              (bed-gaps :vec4 :location 10)
+              (centre-rel :vec3 :location 11 :interpolation :flat))
      :outputs ((color :vec4 :location 0)
                (motion :vec2 :location 1))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (shadow-map :depth-texture-2d :binding 8)
                  (cloud-shade :storage-buffer :binding 10 :element :float)
                  (light-data :storage-buffer :binding 11 :element :vec4)
+                 (contacts :storage-buffer :binding 12 :element :vec4)
                  (closure :texture-2d :binding 9)
                  (sky-gi :texture-2d :binding 10)
                  (horizon-a :texture-2d :binding 11)
@@ -484,14 +525,26 @@
                      (smoothstep 0.14 0.42 moss-tuft)))
          (crack (* exposed (- 1.0 (smoothstep 0.001 0.011 gap))))
          (incision (* exposed (- 1.0 (smoothstep 0.0 0.028 gap))))
-         (damp (smoothstep 0.16 0.82 moisture))
+         ;; A thin polished lip at the water, with dampness drawn up
+         ;; along joints and a broken edge through the mineral grains.
+         (near-bed (swizzle bed-gaps :w))
+         (soil-height (swizzle bed-gaps :x))
+         (water-height (swizzle bed-gaps :y))
+         (shore (* near-bed (swizzle bed-gaps :z)))
+         (wick (+ 0.035 (* 0.082 patches) (* 0.055 moss-tuft)
+                  (* 0.066 incision) (* 0.041 (- grain 0.5))
+                  (* 0.015 (- speck 0.5))))
+         (wash (* shore (- 1.0 (smoothstep (- wick 0.033)
+                                           (+ wick 0.037) water-height))))
+         (film (* shore (- 1.0 (smoothstep 0.005 0.047 water-height))))
+         (damp (max (* wash 0.87) (smoothstep 0.16 0.82 moisture)))
          (upward (swizzle n-base :y))
          (moss-h (+ (* 0.49 patches) (* 0.27 moss-tuft)
                     (* 0.24 grain) (* 0.24 (- speck 0.5))
                     (* 0.142 damp) (* 0.12 (- seed 0.5))))
          (shelf (smoothstep 0.24 0.80 upward))
          (moss-mask (* shelf (smoothstep 0.612 0.705 moss-h)
-                       (mix 0.25 1.0 damp)))
+                       (mix 0.25 1.0 damp) (- 1.0 (* 0.93 film))))
          (moss-dome (smoothstep 0.21 0.87
                                 (+ (* 0.53 moss-tuft) (* 0.38 speck)
                                    (* 0.23 grain))))
@@ -519,7 +572,9 @@
                     (* 0.19 (- speck 0.5)) (* 0.11 (- chips 0.5))))
          (colony (* (smoothstep 0.64 0.69 lichen)
                     (smoothstep -0.64 0.21 upward)
-                    (smoothstep 0.0 0.42 rise)))
+                    (mix (smoothstep 0.0 0.42 rise)
+                         (smoothstep 0.003 0.15 soil-height) near-bed)
+                    (- 1.0 (* 0.87 wash))))
          (crust (- 1.0 (smoothstep 0.66 0.74 lichen)))
          (lichen-color (mix (srgb (vec3 0.69 0.69 0.54))
                             (srgb (vec3 0.85 0.64 0.31))
@@ -528,12 +583,25 @@
                            (* lichen-color (+ 0.72 (* 0.57 crust)
                                               (* 0.57 (- speck 0.5))))
                            (* 0.89 colony)))
-         (wet-collar (* (smoothstep 0.34 0.82 moisture)
-                        (- 1.0 (smoothstep 0.06 0.49 rise))))
-         (contact (smoothstep -0.03 0.41 rise))
+         (old-wet (* (smoothstep 0.34 0.82 moisture)
+                     (- 1.0 (smoothstep 0.06 0.49 rise))))
+         ;; Shade the walls of a joint on both sides. A chip on the
+         ;; bank can sit in the shadow of a much larger neighbour.
+         (neighbour (contact-near relative centre-rel))
+         (joint-gap (swizzle neighbour :x))
+         (pinch (- 1.0 (smoothstep -0.01 0.067 joint-gap)))
+         (pool (clamp (- 1.0 (* 3.65 joint-gap)) 0.0 1.0))
+         (side-shadow (* (swizzle neighbour :w)
+                         (+ (* 0.31 pinch) (* 0.69 pool pool))))
+         (depth (clamp (* radius 0.27) 0.061 0.39))
+         (seat (smoothstep -0.014 depth soil-height))
+         (contact (mix (smoothstep -0.03 0.41 rise) seat near-bed))
+         (wicked (* damp 0.74 (- 1.0 contact)))
+         (wet-collar (max wash (mix old-wet wicked near-bed)))
          (surface (* (mix rock-lichen moss-col moss-mask)
-                     (mix 1.0 0.44 wet-collar)
-                     (mix 0.36 1.0 contact)))
+                     (mix 1.0 (mix 0.44 0.28 wash) wet-collar)
+                     (mix (mix 0.36 0.51 near-bed) 1.0 contact)
+                     (- 1.0 (* 0.33 side-shadow))))
          ;; Height in metres. Convert its two screen differences back
          ;; to a tangent gradient; the determinant can vanish on a
          ;; silhouette. All differences stay in the local frame.
@@ -623,8 +691,8 @@
          (lambert (clamp (dot n light) 0.0 1.0))
          (response (snow-light cap 0.0 0.0 n light view
                                lambert visibility overcast))
-         (ao (* (mix 0.58 0.96 contact) crevice-ao
-                (- 1.0 (* 0.51 fissure))))
+         (ao (* (mix (mix 0.58 0.22 near-bed) 0.96 contact) crevice-ao
+                (- 1.0 (* 0.67 side-shadow)) (- 1.0 (* 0.51 fissure))))
          (diffuse (+ (* sun-light (swizzle response :w) crevice-ao)
                      (* indirect ao (swizzle response :xyz))
                      (lamp-light lamp lamp-color world-position n)))
@@ -632,7 +700,8 @@
                       (smoothstep 0.04 0.34 (dot (stone-hit-tilt skin)
                                                  (stone-hit-tilt skin)))))
          (dry (mix (mix 0.74 0.42 polish) 0.95 (max colony fissure)))
-         (rough (mix (mix dry 0.21 wet-collar) 0.92 (max moss-mask cap)))
+         (rough (mix (mix dry (mix 0.21 0.10 film) wet-collar)
+                     0.92 (max moss-mask cap)))
          (nx (derivative-x n))
          (ny (derivative-y n))
          (variance (min (* 0.5 (+ (dot nx nx) (dot ny ny))) 0.18))
@@ -657,10 +726,18 @@
                     :xyz)
                   (+ (* surface diffuse) wet-spec mica-glint)))))
     (set-output color
-      (vec4 (stone-view
-              (hazed shaded world-position eye fog-color
-                     (swizzle sky-sun :xyz) relief)
-              skin rock-mode)
+      (vec4 (contact-view
+              (if (and (> near-bed 0.0)
+                       (< (mix soil-height water-height shore) joint-gap))
+                  (vec4 (mix soil-height water-height shore)
+                        (if (> shore 0.5) 1.0 2.0)
+                        (swizzle neighbour :z) near-bed)
+                  neighbour)
+              (stone-view
+                (hazed shaded world-position eye fog-color
+                       (swizzle sky-sun :xyz) relief)
+                skin rock-mode)
+              area)
             1.0))
     (surface-motion (stone-motion here then skin previous-view-proj)
                     surface n (if (> rock-mode 0.5) seen
