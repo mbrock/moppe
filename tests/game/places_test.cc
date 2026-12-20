@@ -127,6 +127,71 @@ MOPPE_TEST (shore_plan_uses_the_dry_bank_and_unwraps_the_approach) {
   MOPPE_CHECK (y_of (seat.at) == 81.f * u::m);
   MOPPE_CHECK (length (path.back () - path.front ()) == 18.f * u::m);
   MOPPE_CHECK (places.center_clearings.size () == 9);
+  MOPPE_CHECK (!visit.glade);
+}
+
+MOPPE_TEST (the_same_tree_yields_to_the_path_and_its_neighbours) {
+  auto ground = places_test_country ();
+  ground.period = plan_extent (10000.f * u::m, 10000.f * u::m);
+  ConvivialPlacesPlan places;
+  std::istringstream input (
+    "shore-v1 126 4096 10000 10 6100 40 6100 81 2 9990 6100 8 6100 "
+    "glade 60 6100 59 1500 6000");
+  const auto visit = read_shore_plan (input, ground, 126, 4096, places);
+  MOPPE_CHECK (visit.glade.has_value ());
+  const auto& glade = *visit.glade;
+  const mov::Trunk tree {
+    .root = position (Vec3 (1, 81, 6100)),
+    .axis = unit_direction (Vec3 (0, 1, 0)),
+    .height = 8.f * u::m,
+    .radius = .10f * u::m,
+    .clear = 3.f * u::m,
+    .tree_index = 7,
+  };
+  const auto fit = [&] (meters_t x, const auto& stand) {
+    const std::array path { plan_position (x, 6040.f * u::m),
+                            plan_position (x, 6160.f * u::m) };
+    return fit_tree_bench (glade, path, stand, ground);
+  };
+  const std::array stand { tree };
+  const auto far = fit (9998.f * u::m, stand);
+  MOPPE_CHECK (far.has_value ());
+  MOPPE_CHECK (far->root == tree.root);
+  MOPPE_CHECK_NEAR (meters_value (far->inner ()), .4f, .001f);
+  MOPPE_CHECK_NEAR (meters_value (far->outer ()), .9f, .001f);
+  MOPPE_CHECK (far->last - far->first == 30);
+  MOPPE_CHECK (direction_value (far->opening)[0] < -.999f);
+  MOPPE_CHECK (direction_value (far->at (far->outlook))[0] > .99f);
+  const auto close = fit (9999.f * u::m, stand);
+  MOPPE_CHECK (close && close->first > far->first && close->last < far->last);
+  MOPPE_CHECK (close->first == TreeBench::turn - close->last);
+  const auto opposite = fit (3.f * u::m, stand);
+  MOPPE_CHECK (opposite && opposite->first == close->first &&
+               opposite->last == close->last &&
+               opposite->opening == -close->opening);
+  auto other = tree;
+  other.root = position (Vec3 (1, 81, 6101.3f));
+  other.tree_index = 8;
+  other.clear = 1.f * u::m;
+  const auto shared = fit (9998.f * u::m, std::array { tree, other });
+  MOPPE_CHECK (shared && shared->first > far->first &&
+               shared->last == far->last);
+  MOPPE_CHECK (!fit (9998.f * u::m, std::array { other }));
+  MOPPE_CHECK (!fit (.5f * u::m, stand));
+  MOPPE_CHECK (!fit (25.f * u::m, stand));
+
+  test::RecordingRenderer renderer;
+  PlacesPlan plan;
+  plan.tree_bench = close;
+  PlacesLandscape scene;
+  scene.rebuild (renderer, plan, ground);
+  MOPPE_CHECK (!scene.colliders ().empty ());
+  for (const auto& post : scene.colliders ()) {
+    const auto d = length (moppe::plan (post.root) - moppe::plan (tree.root));
+    MOPPE_CHECK (d - post.radius >= close->inner ());
+    MOPPE_CHECK (d + post.radius <= close->outer ());
+    MOPPE_CHECK (post.height + post.radius == TreeBench::height);
+  }
 }
 
 MOPPE_TEST (shore_trail_starts_on_a_real_way_across_the_seam) {
@@ -281,6 +346,10 @@ MOPPE_TEST (shore_plan_rejects_mismatches_before_placing_anything) {
          "shore-v1 126 4096 10000 1500 6000 1600 6000 78 2 1490 6000 1500 6000",
          "shore-v1 126 4096 10000 10 6100 40 6100 81 2 190 6100 8 6100",
          "shore-v1 126 4096 10000 10 6100 40 6100 81 2 8 6100",
+         "shore-v1 126 4096 10000 10 6100 40 6100 81 2 1 6100 8 6100 "
+         "glade 80 6100 -5 1500 6000",
+         "shore-v1 126 4096 10000 10 6100 40 6100 81 2 1 6100 8 6100 "
+         "glade 80 6100 20 1540 6500",
          "shore-v2 126 4096 10000 1500 6000 81 1 1400 6000 10 "
          "1380 6000 1400 6000 81 2 1379 6000 1390 6000",
          "shore-v2 126 4096 10000 1500 6000 80 1 1400 6000 1100 "
@@ -870,6 +939,31 @@ MOPPE_TEST (convivial_bench_shelter_kiosk_interactions_and_dusk_lanterns) {
         return true;
     return false;
   };
+
+  // On a curved bench the same action can lead to different views.
+  // The seat stays level across the slope.
+  PlacesPlan grove;
+  grove.period = convivial.period;
+  grove.tree_bench = TreeBench {
+    .root = position (Vec3 (16.f, 10.1f, 16.f)),
+    .bark = .1f * u::m,
+    .opening = north,
+    .first = 3,
+    .last = 33,
+  };
+  around.places = &grove;
+  for (int j : { 9, 18, 27 }) {
+    const auto& bench = *grove.tree_bench;
+    const auto feet =
+      spatial::moved (bench.seat (j), bench.at (j), 1.24f * u::m);
+    session.walker ().spawn (feet, north);
+    const auto offer = bench_at_hand (session, around);
+    MOPPE_CHECK (offer.has_value ());
+    MOPPE_CHECK (offer->seat == bench.seat (j));
+    MOPPE_CHECK (offer->forward == bench.at (j));
+    MOPPE_CHECK (offer->return_spot == feet);
+  }
+  around.places = nullptr;
 
   // 1. Sit on a ViewBench, pass time with forward input, then stand up.
   session.walker ().spawn (position (Vec3 (50.0f, 10.0f, 51.0f)), north);

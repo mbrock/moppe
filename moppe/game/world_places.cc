@@ -222,6 +222,24 @@ namespace moppe::game {
                                        TrunkGatherer gather_trunks,
                                        StructureShading* shading) {
     const PlaceGround placed = ground.place_ground ();
+    if (shore && shore->glade && shore->glade->radius <= 250.f * u::m) {
+      const auto& glade = *shore->glade;
+      const auto at = ground.on_ground (glade.center);
+      const auto reach = glade.radius + 36.f * u::m;
+      const auto stand = gather_trunks ? gather_trunks (at, reach)
+                                       : ground.trunks.gather (at, reach);
+      layout.tree_bench =
+        fit_tree_bench (glade, shore->trail.points, stand, placed);
+      if (const auto& b = layout.tree_bench) {
+        const auto gaze = direction_value (b->at (b->outlook));
+        std::cerr << "moppe: tree bench " << meters_value (x_of (b->root))
+                  << ' ' << meters_value (y_of (b->root)) << ' '
+                  << meters_value (z_of (b->root)) << ", bark "
+                  << meters_value (b->bark) << " m, arc "
+                  << (b->last - b->first) * 10 << " deg, facing " << gaze[0]
+                  << ' ' << gaze[2] << '\n';
+      }
+    }
     if (shore && shore->jetty) {
       const auto root = shore->jetty->root;
       const auto trees = gather_trunks

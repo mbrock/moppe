@@ -324,6 +324,17 @@ namespace moppe::game {
       }
       path.push_back (p);
     }
+    if (!(in >> std::ws).eof ()) {
+      std::string tag;
+      if (!(in >> tag) || tag != "glade")
+        throw std::runtime_error ("unknown shore plan feature");
+      const Glade glade { point (), metres (), point () };
+      if (glade.radius <= meters_t {} || glade.radius >= extent / 2 ||
+          ground.water (glade.cove) <= shaped (glade.cove) ||
+          ground.water (glade.center) > shaped (glade.center))
+        throw std::runtime_error ("shore plan glade or cove mismatch");
+      result.glade = glade;
+    }
     if (!(in >> std::ws).eof ())
       throw std::runtime_error ("extra data after shore plan");
     if (length (terrain::torus_offset (seat, path.back (), ground.period)) >

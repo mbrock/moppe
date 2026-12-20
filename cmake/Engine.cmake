@@ -268,6 +268,7 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/loose_gear.cc
   moppe/game/site_trail.cc
   moppe/game/shore_plan.cc
+  moppe/game/tree_bench.cc
 )
 
 set(MOPPE_APPLICATION_SOURCES

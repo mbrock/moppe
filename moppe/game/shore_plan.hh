@@ -24,6 +24,7 @@ namespace moppe::game {
     SiteTrail trail;
     std::size_t seat {};
     std::optional<Jetty> jetty;
+    std::optional<Glade> glade;
   };
 
   void join_shore_trail (SiteTrail& trail,

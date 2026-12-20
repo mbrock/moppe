@@ -891,6 +891,10 @@ namespace moppe {
         if (prop.kind == ConvivialPropKind::Garden)
           floors.add (
             prop.at, prop.forward, 3.55f * u::m, 3.55f * u::m, 0.35f * u::m);
+      if (const auto& bench = m_places.layout.tree_bench) {
+        const auto fringe = bench->outer () + .24f * u::m;
+        floors.add (bench->root, bench->opening, fringe, fringe, .44f * u::m);
+      }
       if (m_places.shore) {
         // The same analytic floor distance keeps reeds off the deck
         // and leaves a trodden fringe at the foot of the bench.

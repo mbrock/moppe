@@ -357,6 +357,13 @@ build, test, and change the code; read this when working on a feature.
   `W`/`A`/`S`/`D`, `E`, and `F` are QWERTY key positions on every layout
   (on Dvorak, `,` `A` `O` `E`, `.`, and `U`); the other letters go by
   what they type.
+- **Viken**, a [walk to a discovered cove](shore-centers.md). With
+  `MOPPE_SHORE_PLAN` set to the survey's plan, use `MOPPE_WALK=shore:trail`
+  for the fork or `shore:seat` for the waterside bench. Where the ground
+  allows, `shore:tree` starts by a curved seat beside the path and
+  `shore:launch` at a pier with a skiff. Add `MOPPE_WALK_START_ONLY=1`
+  to take control. Press `E` to sit or `F` to board. The [rock material
+  study](rock-relief.md) can be tried with `MOPPE_ROCK=relief`.
 - Wood-fired sauna (`moppe/game/sauna*.cc`). Look for the wooden **Bastu**
   sign beside the bike at camp. Click it and choose **Walk to Sauna**.
   You can also press `M` near camp or along the path and select **Sauna**

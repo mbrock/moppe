@@ -36,6 +36,10 @@ class Approach:
   path: np.ndarray
   level: float
   glade: Center | None
+  # The forest was read in a separate window. Express both peaks
+  # in lake coordinates before exporting the plan.
+  glade_peak: np.ndarray | None
+  cove_peak: tuple
 
 
 class Bank:
@@ -246,4 +250,6 @@ class Bank:
     if self.wet_steps(path).any():
       raise ValueError("the approach crosses water")
     gaze = self.outlook(cove, bench, facing)
-    return Approach(landing, bench, gaze, path, float(level), glade)
+    peak = self.start + glade.peak if glade else None
+    return Approach(landing, bench, gaze, path, float(level), glade,
+                    peak, cove.peak)

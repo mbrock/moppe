@@ -527,20 +527,26 @@ namespace moppe::game {
   std::optional<PlaceRest> bench_at_hand (const GameSession& session,
                                           const Surroundings& around) {
     const GameLogicState& logic = session.logic ();
-    if ((!around.convivial && !around.bus) ||
+    const auto* tree = around.places && around.places->tree_bench
+                         ? &*around.places->tree_bench
+                         : nullptr;
+    if ((!around.convivial && !around.bus && !tree) ||
         logic.m_doing != Doing::on_foot () || logic.m_camp.resting)
       return std::nullopt;
     const position_t feet = session.walker ().position ();
     const plan_extent_t period =
       around.convivial && x_of (around.convivial->period) > 0.0f * u::m
         ? around.convivial->period
-        : (around.bus ? around.bus->period () : plan_extent_t {});
+        : (around.bus ? around.bus->period ()
+           : tree     ? around.places->period
+                      : plan_extent_t {});
     std::optional<PlaceRest> best;
     square_meters_t best_d2 = 2.6f * 2.6f * u::m2;
     const auto consider = [&] (const position_t& raw_seat,
                                const direction_t& fwd,
                                meters_t reach,
-                               bool fireside = false) {
+                               bool fireside = false,
+                               bool level = false) {
       const position_t near =
         x_of (period) > 0.0f * u::m && z_of (period) > 0.0f * u::m
           ? terrain::nearest_image (raw_seat, feet, period)
@@ -548,8 +554,8 @@ namespace moppe::game {
       const square_meters_t d2 = plan_distance2 (feet, near);
       if (d2 < reach * reach && d2 < best_d2) {
         best_d2 = d2;
-        const meters_t gy = around.surface ? ground_at (around, near)
-                                           : position_value (near)[1] * u::m;
+        const meters_t gy =
+          around.surface && !level ? ground_at (around, near) : y_of (near);
         best = PlaceRest {
           .kind = PlaceRest::Kind::bench,
           .seat = at_height (plan (near), gy),
@@ -559,6 +565,15 @@ namespace moppe::game {
         };
       }
     };
+    if (tree && length (terrain::torus_offset (
+                  plan (tree->root), plan (feet), period)) < 4.f * u::m) {
+      // The boards are level even when the feet of the trestles differ.
+      // Moving around the tree changes the view from the same bench.
+      for (int j = tree->first + TreeBench::elbow;
+           j <= tree->last - TreeBench::elbow;
+           ++j)
+        consider (tree->seat (j), tree->at (j), 1.65f * u::m, false, true);
+    }
     if (around.convivial) {
       for (const ConvivialProp& prop : around.convivial->props) {
         if (prop.kind == ConvivialPropKind::ViewBench) {

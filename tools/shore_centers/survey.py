@@ -88,6 +88,10 @@ class Survey:
             len(path), file=out)
       for p in path:
         print(point(p), file=out)
+      if approach.glade:
+        print("glade", point(approach.glade_peak),
+              "%.5f" % approach.glade.radius, point(approach.cove_peak),
+              file=out)
 
   def anchors(self, count=24):
     """Deepest sample in each of the largest wet components. This is a

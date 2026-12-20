@@ -1,0 +1,9 @@
+# The glade, the opening from the path and the view from the seat.
+# Use the seed, survey and recording settings in shore-centers.shots.
+# Record for 19 seconds with MOPPE_OPENING="$PWD/tools/shore-pine.shots".
+world seed 126 resolution 4096 profile play km 80
+shot clearing eye 11871 667 51597 heading -161 pitch -42 fov 49 hold 4 push 18 sway 0
+shot gap eye 11856 637 51563.6 heading 115 pitch -51 fov 48 hold 4 push 1.65 sway 0
+shot boards eye 11857.3 633.33 51562.4 heading 100 pitch -14 fov 42 hold 4 truck 0.39 sway 0
+shot fromthewater eye 11861.3 633.7 51560.1 heading -45 pitch -17 fov 44 hold 3 push 0.7 sway 0
+shot view eye 11859.8 633.62 51561.6 heading 130 pitch -3 fov 54 hold 4 pan -10 sway 0

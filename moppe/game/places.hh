@@ -16,6 +16,7 @@
 
 #include <moppe/frame_workers.hh>
 #include <moppe/game/structure_shading.hh>
+#include <moppe/game/tree_bench.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/map/surface.hh>
@@ -154,6 +155,7 @@ namespace moppe::game {
     std::vector<Farm> farms;
     // Short stages over the water to fish from.
     std::vector<Jetty> stages;
+    std::optional<TreeBench> tree_bench;
     // Old fire rings by trees fit for a hammock: good camps.
     std::vector<position_t> hearths;
     // Ground kept clear of trees and loose rock round what is built.

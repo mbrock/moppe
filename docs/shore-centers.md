@@ -5,8 +5,9 @@ place can grow out of the land around it. Here the generator starts with
 a finished world. It looks for a cove with a headland, follows both back
 to the same stretch of shore and tries to reach it from an existing way.
 The result is a footpath, a sign, a bench facing the cove and, where the
-bed allows, a jetty with a rowboat. A second plan tests a small change
-to the shape of the bank. Both run in the ordinary game.
+bed allows, a jetty with a rowboat. On the way down, a living tree at the
+edge of a glade can give the walk another place to stop. A second plan
+tests a small change to the shape of the bank. Both run in the ordinary game.
 
 ## Try it
 
@@ -60,6 +61,10 @@ let the walker follow the path and sit using ordinary controls. Substitute
 removes the entire intervention. The world cache is never rewritten by
 the tool and both grading and placement live only in memory.
 
+Try `shore:tree` on this bake of seed 126. Press **E** by the pine, get
+up, walk round it a little and sit again. The same seat gives a different
+view. With the script running, the walker takes the seat facing the cove.
+
 On a bank with room for a second boat, `shore:launch` puts the playable
 skiff on the free side of the pier. Walk to the end of the boards and
 press **F**. **W** opens the throttle and **A** and **D** steer. Only this
@@ -74,8 +79,9 @@ MOPPE_SEED=126 MOPPE_SHORE_PLAN="$study/shore.plan" MOPPE_DAY=0 \
 ```
 
 [Six camera positions](../tools/shore-centers.shots) show the lake,
-fork, approach and pier on this particular bake. The [rock material
-study](rock-relief.md) has its own switch and cameras.
+fork, approach and pier on this particular bake. A [second sequence
+of shots](../tools/shore-pine.shots) follows the tree bench. The
+[rock material study](rock-relief.md) has its own switch and cameras.
 
 ## What survives a change?
 
@@ -108,6 +114,11 @@ changes from 1,105 to 1,101 m. Even this smaller intervention involves
 thousands of cubic metres of fill. Leaving the original bank intact
 is a serious alternative.
 
+The finer samples come from bilinear interpolation of the same bed.
+They test sensitivity to sampling. They supply no new terrain detail.
+Fill is an integral of positive lift at the selected spacing. The lake
+level stays fixed. There is no sediment budget or hydraulic simulation.
+
 The last adjustment happens after the forest grows. On the original
 bank a 3.4 m pine stands just 12.5 cm from the axis of the proposed 18 m
 jetty. The builder can back up along the tread and turn the jetty onto
@@ -118,10 +129,32 @@ Here the foot moves 2.75 m inland and the pier turns about 15 degrees.
 It reaches water in 20 m, with 31 cm of air between bark and boards.
 The reshaped bank fits a different 20 m pier on the first attempt.
 
-The finer samples come from bilinear interpolation of the same bed.
-They test sensitivity to sampling. They supply no new terrain detail.
-Fill is an integral of positive lift at the selected spacing. The lake
-level stays fixed. There is no sediment budget or hydraulic simulation.
+## A bench around a tree
+
+The survey names a glade and a cove. It supplies neither a tree nor a
+bench angle. [The builder](../moppe/game/tree_bench.cc) looks for a
+living trunk near the rim of the glade and within a short walk of the
+path. It needs room under the crown, dry footing and space to stand up.
+Of the trees that can carry a seat, choose the one minimizing distance
+from the rim plus distance to the path.
+
+For a trunk of radius *r*, let *d* be the plan distance to its root
+minus *r*. Lay out radial boards between *d* = 0.30 m and *d* = 0.80 m.
+Leave at least 60 degrees open facing the path. At each joint check the
+ground, space for legs and neighbours. Keep boards at least 1.7 m from
+the centre of the tread. Take the longest remaining arc if it spans at
+least 120 degrees. Work in ten-degree increments and leave room for
+the traveller's pack on either side. The start picks the direction
+nearest the cove. In play, the nearest place on the arc decides.
+
+The forest boundary is a threshold of canopy cover. There can be
+scattered trees inside the glade. Use the rim of the inscribed disk
+as a search area and check the actual stand before building.
+
+In the original plan a pine grows 2.16 m from the path, about 160 m
+before the landing. The tree alone implies a circle. The path takes out
+a third of it. The resulting 24 boards stand on two curved stringers.
+The rules can also leave a glade with no bench at all.
 
 ## From samples to a place
 

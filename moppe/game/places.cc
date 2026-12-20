@@ -1432,6 +1432,106 @@ namespace moppe::game {
         return renderer.create_mesh (dl);
       }
 
+      // Radially sawn boards on two curved stringers. Work about the
+      // trunk so the bevels and gaps survive far from the world origin.
+      void build_tree_bench (render::DrawList& dl,
+                             const TreeBench& bench,
+                             std::vector<mov::Trunk>& colliders) {
+        Random wood (0x4abc1u);
+        const auto top = TreeBench::height;
+        const auto underside = top - .052f * u::m;
+        const auto support = underside - .085f * u::m;
+        const auto half = 5.f * u::deg;
+        dl.push ();
+        dl.translate (bench.root);
+        for (int j = bench.first; j < bench.last; ++j) {
+          const auto out = bench.radial ((j * 10.f + 5.f) * u::deg);
+          const auto side = left_of (out);
+          const auto board = [&] (meters_t inner,
+                                  meters_t outer,
+                                  meters_t low,
+                                  meters_t high,
+                                  meters_t gap,
+                                  meters_t bevel) {
+            const auto corner =
+              [&] (meters_t r, meters_t y, meters_t inset, int sign) {
+                return along (out, r * moppe::cos (half)) + along (up, y) +
+                       along (side,
+                              sign * (r * moppe::sin (half) - gap - inset));
+              };
+            const auto ring = [&] (meters_t y, meters_t inset) {
+              return std::array { corner (inner + inset, y, inset, -1),
+                                  corner (outer - inset, y, inset, -1),
+                                  corner (outer - inset, y, inset, 1),
+                                  corner (inner + inset, y, inset, 1) };
+            };
+            const auto bottom = ring (low, {});
+            const auto edge = ring (high - bevel, {});
+            const auto face = ring (high, bevel);
+            dl.begin (render::Prim::Quads);
+            const auto quad =
+              [&] (const auto& a, const auto& b, const auto& c, const auto& d) {
+                dl.normal (unit_direction (normalized (cross (
+                  displacement_value (b - a), displacement_value (d - a)))));
+                for (const auto& p : { a, b, c, d })
+                  dl.vertex (p);
+              };
+            quad (face[0], face[1], face[2], face[3]);
+            quad (bottom[3], bottom[2], bottom[1], bottom[0]);
+            for (int k = 0; k < 4; ++k) {
+              const int next = (k + 1) % 4;
+              quad (bottom[k], bottom[next], edge[next], edge[k]);
+              if (bevel > meters_t {})
+                quad (edge[k], edge[next], face[next], face[k]);
+            }
+            dl.end ();
+          };
+          const auto stain = wood.between (.90f, 1.06f);
+          dl.color (.63f * stain, .46f * stain, .28f * stain);
+          board (bench.inner (),
+                 bench.outer (),
+                 underside,
+                 top,
+                 .004f * u::m,
+                 .006f * u::m);
+          for (auto r :
+               { bench.inner () + .08f * u::m, bench.outer () - .08f * u::m }) {
+            const auto here = along (out, r);
+            timber (dl, wood, .64f * proportion[one]);
+            board (
+              r - .031f * u::m, r + .031f * u::m, support, underside, {}, {});
+            if ((j - bench.first) % 5 == 0 || j == bench.last - 1)
+              mesh_primitives::emit_cyl_y (dl,
+                                           x_of (here),
+                                           z_of (here),
+                                           -.19f * u::m,
+                                           support,
+                                           .054f * u::m,
+                                           .048f * u::m,
+                                           8,
+                                           { .31f, .22f, .15f });
+            mesh_primitives::emit_cyl_y (dl,
+                                         x_of (here),
+                                         z_of (here),
+                                         top,
+                                         top + .002f * u::m,
+                                         .011f * u::m,
+                                         .009f * u::m,
+                                         6,
+                                         { .27f, .18f, .12f });
+          }
+          if ((j - bench.first) % 2 == 0) {
+            colliders.push_back ({
+              .root = moved (bench.root, out, bench.inner () + .25f * u::m),
+              .axis = up,
+              .height = top - .22f * u::m,
+              .radius = .22f * u::m,
+            });
+          }
+        }
+        dl.pop ();
+      }
+
       // Planks across on two stringers, on pairs of posts, from the root
       // out; decay drops and tilts planks and leans posts.
       void build_jetty (render::DrawList& dl,
@@ -2286,6 +2386,10 @@ namespace moppe::game {
         }
       }
     }
+    if (const auto& bench = plan.tree_bench)
+      bake (bench->root, 220.f * u::m, [&] (render::DrawList& dl) {
+        build_tree_bench (dl, *bench, m_colliders);
+      });
     m_refits.clear ();
     m_summits.clear ();
     if (!plan.sanctuaries.empty ())

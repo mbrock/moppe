@@ -280,6 +280,14 @@ namespace moppe::game {
       stand = { car.point (door + displacement (
                                     -.16f * u::m, meters_t {}, -.40f * u::m)),
                 car.point (displacement (caddy_model::seat_passenger)) };
+    } else if (script == "shore:tree") {
+      const auto& bench = s.places.layout.tree_bench;
+      if (!bench) {
+        std::cerr << "moppe: no seat at the glade for shore:tree\n";
+        return;
+      }
+      const auto seat = bench->seat (bench->outlook);
+      stand = { moved (seat, bench->at (bench->outlook), 1.24f * u::m), seat };
     } else if (script == "shore:launch") {
       if (!s.places.shore || !s.places.shore->jetty) {
         std::cerr << "moppe: no landing pier for shore:launch\n";
@@ -750,6 +758,11 @@ namespace moppe::game {
     if (script == "passenger") {
       input.toggle_mount = t < 1.1f * u::s && t + interval >= 1.1f * u::s &&
                            s.session.mount_within_reach () == Machine::caddy;
+      return input;
+    }
+    if (script == "shore:tree") {
+      input.use = s.places.layout.tree_bench && t < 2.f * u::s &&
+                  t + interval >= 2.f * u::s;
       return input;
     }
     if (script == "shore:launch") {

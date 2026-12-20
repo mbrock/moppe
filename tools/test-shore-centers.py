@@ -4,6 +4,8 @@
 # dependencies = ["numpy", "scipy", "scikit-image", "pyarrow"]
 # ///
 """Tests with no game, network, GPU or world cache."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 import numpy as np
@@ -220,6 +222,23 @@ class Approach(unittest.TestCase):
     bank = Bank(self.survey, self.trial)
     with self.assertRaisesRegex(ValueError, "reachable"):
       bank.approach(self.trial)
+
+  def test_glade_and_cove_reach_the_game_in_world_coordinates(self):
+    self.survey.seed = 7
+    trees, _ = self.survey.read()
+    z, x = np.indices(trees.shape)
+    # Pinch the gap between the stands, making a real open branch.
+    trees[(x <= 127) & (x > 112) & (abs(z - 150) > 1)] = 1
+    bank = Bank(self.survey, self.trial)
+    plan = bank.approach(self.trial)
+    self.assertIsNotNone(plan.glade)
+    with TemporaryDirectory() as folder:
+      path = Path(folder) / "shore.plan"
+      self.survey.write_plan(plan, path)
+      line = path.read_text().splitlines()[-1].split()
+    self.assertEqual(line[0], "glade")
+    np.testing.assert_allclose(np.array(line[1:], float),
+                               [1330, 1500, plan.glade.radius, 1780, 1130])
 
   def test_a_trail_already_at_the_seat_can_continue_to_the_water(self):
     self.trail[:, 144] = 1
