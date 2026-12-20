@@ -163,6 +163,8 @@ namespace moppe {
       soft.depth_write = false;
       soft.cull = false;
       dl.state (soft);
+      // A previous material adds reflection opacity even at the clear rim.
+      dl.plain ();
       dl.lit (false);
       dl.set_texture (m_tex);
 

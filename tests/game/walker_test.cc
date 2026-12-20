@@ -949,12 +949,15 @@ MOPPE_TEST (avatar_casts_contact_shadows_on_the_floor_under_each_boot) {
   auto k = game::pose_avatar (w, 0.f * u::s, false, { &surface });
   game::BlobShadow shadow;
   render::DrawList draw;
+  draw.material (1.f, .2f, 0.f, 0.f); // Loose gear draws first.
   shadow.under_walker (draw, surface, k);
   mov::attach_floors (surface, {});
   MOPPE_CHECK (draw.runs ().size () == 1);
   MOPPE_CHECK (draw.vertices ().size () == 30);
-  for (const auto& v : draw.vertices ())
+  for (const auto& v : draw.vertices ()) {
+    MOPPE_CHECK (v.surface.a == 0);
     MOPPE_CHECK (v.py > 5.3f && v.py < 5.36f);
+  }
 
   // The left foot lifts off. Only the body and the right heel and toe
   // still touch the trail with their shadows.
