@@ -316,7 +316,14 @@ namespace moppe::platform {
 #endif
   }
 
+  bool sdl::silent () {
+    const auto* flag = moppe::environment ("MOPPE_SILENT");
+    return flag && *flag && *flag != '0';
+  }
+
   void say (const std::string& phrase) {
+    if (sdl::silent ())
+      return;
     std::cerr << "moppe: say: " << phrase << std::endl;
 #ifdef __APPLE__
     // The Mac speaks it, as it always has, without waiting for the voice.

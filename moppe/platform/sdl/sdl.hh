@@ -14,6 +14,9 @@
 struct SDL_Window;
 
 namespace moppe::platform::sdl {
+  // Suppress local playback and speech. A captured mix has its own clock.
+  bool silent ();
+
   // Runs the completions platform::async has queued for the main thread.
   // The host calls it once per turn of its loop.
   void run_main_thread_tasks ();

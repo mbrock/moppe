@@ -12,7 +12,9 @@ build, test, and change the code; read this when working on a feature.
   bend, and food frying in a nearby pan, then swells back over a second.
   The game synthesizes these sounds live. Try
   `tools/record camp.mp4 camp --audio` to capture that mix in stereo.
-  Recordings remain silent by default.
+  Recordings remain silent by default. Set `MOPPE_SILENT=1` to skip
+  opening the playback device and to silence speech for an SDL session.
+  A recording with `--audio` still receives the mix directly.
 - Open the vehicle menu with `` ` `` and press `T` to walk out into
   Sundköping (`MOPPE_DEMO=train`). The red line on the map runs once round
   the world via Björkheden, Ålstad Central and Lindås. The rails sit on

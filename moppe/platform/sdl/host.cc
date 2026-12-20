@@ -504,7 +504,10 @@ namespace moppe::platform {
               1.0 / config.frame_limit.numerical_value_in (u::Hz)));
         touched_game = &m_game;
 
-        if (auto* source = game.audio (); source && !config.capture_frames) {
+        if (sdl::silent ())
+          std::cerr << "moppe: silent, skipping playback and speech\n";
+        else if (auto* source = game.audio ();
+                 source && !config.capture_frames) {
           const SDL_AudioSpec spec { SDL_AUDIO_F32, 2, Audio::rate };
           if (SDL_InitSubSystem (SDL_INIT_AUDIO))
             m_audio.reset (SDL_OpenAudioDeviceStream (
