@@ -2,6 +2,7 @@
 // barns, the animals and poultry, eggs in the nest boxes, and the
 // sanctuaries' beacons (world_places.hh).
 
+#include <moppe/carpentry/brygga.hh>
 #include <moppe/environment.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/rail_route.hh>
@@ -9,8 +10,11 @@
 #include <moppe/game/shore_plan.hh>
 #include <moppe/game/structure_shading.hh>
 #include <moppe/game/world_places.hh>
+#include <moppe/mov/box3d_vec.hh>
+#include <moppe/mov/ground_contact.hh>
 #include <moppe/profile.hh>
 #include <moppe/shared/farm_model.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/readings.hh>
 
 #include <algorithm>
@@ -19,9 +23,63 @@
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 namespace moppe::game {
+  namespace {
+    proportion_t pier_care (const ShoreVisit& shore) {
+      const auto* setting = environment ("MOPPE_SHORE_CARE");
+      if (!setting || !*setting)
+        return shore_care (shore.delivery);
+      const std::string_view view = setting;
+      if (view == "tended")
+        return .9f * proportion[one];
+      if (view == "remote")
+        return .1f * proportion[one];
+      throw std::runtime_error ("MOPPE_SHORE_CARE expects tended or remote");
+    }
+
+    // Get the same bed even if we start a kilometre inland at the sign.
+    // A snapshot around the pier does not move the player's fine window.
+    bool
+    fit_bearings (Jetty& pier, const WorldGround& site, proportion_t care) {
+      using namespace carpentry;
+      const auto& land = site.surface ();
+      const auto& roads = site.generated.road_surface ();
+      const auto* cache = mov::attached_refinement (land);
+      std::shared_ptr<const terrain::FineTerrainSnapshot> fine;
+      if (cache && cache->active ()) {
+        const auto& domain = cache->coarse_domain ();
+        const auto step = std::max (domain.spacing_x (), domain.spacing_z ());
+        fine = cache->snapshot_around (
+          plan (pier.root), pier.length + pier.half_width + step / 4);
+      }
+      const auto lake = pier.deck - shore_freeboard;
+      const auto side = spatial::left_of (pier.out);
+      const auto bed = [&] (meters_t station, meters_t offset) {
+        const auto at = terrain::wrap (
+          plan (spatial::moved (
+            spatial::moved (pier.root, pier.out, station), side, offset)),
+          site.period ());
+        const auto top = mov::mesh_triangle (land, at, fine.get (), &roads);
+        auto h = fine ? fine->sample_height (at) : std::nullopt;
+        if (!h)
+          h = spatial::sample<terrain::surface_elevation> (
+            land, at_height (at, meters_t {}));
+        return Sounding { top.height - meters_t (lake.delta_from_zero ()),
+                          meters_t (roads.ground (at, *h) - lake) };
+      };
+      auto stage = fit_brygga (pier.length, pier.half_width, care, bed);
+      if (!stage)
+        return false;
+      pier.deck = lake + stage->deck;
+      pier.root = terrain::at_elevation (plan (pier.root), pier.deck);
+      pier.fitted = std::make_shared<const Brygga> (std::move (*stage));
+      return true;
+    }
+  }
+
   WorldLayout::WorldLayout (const WorldGround& ground,
                             std::uint32_t world_seed,
                             std::span<const std::string> names,
@@ -71,6 +129,16 @@ namespace moppe::game {
                 << meters_value (z_of (shore_trail.post)) << ", "
                 << meters_value (shore_trail.distance) << " m to the waterside";
       std::cerr << '\n';
+      std::cerr << "moppe: shore supply ";
+      if (const auto& trip = shore->delivery)
+        std::cerr << "from " << meters_value (x_of (trip->from)) << ' '
+                  << meters_value (z_of (trip->from)) << ", "
+                  << meters_value (trip->distance) << " m, "
+                  << seconds_value (trip->time) << " s";
+      else
+        std::cerr << "no connected workshop";
+      std::cerr << ", care " << pier_care (*shore).numerical_value_in (one)
+                << '\n';
     }
     append_convivial_centers (convivial, layout);
     append_convivial_clearings (convivial, layout);
@@ -251,13 +319,19 @@ namespace moppe::game {
                          placed,
                          trees,
                          length (path.back () - path[path.size () - 2]));
-      if (const auto& pier = shore->jetty) {
+      if (shore->jetty &&
+          !fit_bearings (*shore->jetty, ground, pier_care (*shore))) {
+        std::cerr << "moppe: bank needs stairs, leaving the shore bare\n";
+        shore->jetty.reset ();
+      } else if (const auto& pier = shore->jetty) {
         layout.stages.push_back (*pier);
         std::cerr << "moppe: shore jetty " << meters_value (pier->length)
                   << " m from " << meters_value (x_of (pier->root)) << ' '
                   << meters_value (z_of (pier->root)) << " facing "
                   << direction_value (pier->out)[0] << ' '
-                  << direction_value (pier->out)[2] << '\n';
+                  << direction_value (pier->out)[2] << ", deck "
+                  << meters_value (pier->fitted->deck) << " m, step "
+                  << meters_value (pier->fitted->step) << " m\n";
       } else {
         std::cerr << "moppe: no room for a jetty among the trees\n";
       }

@@ -1,0 +1,8 @@
+world seed 126 resolution 4096 profile play km 80
+shot foot eye 11833.6 633.25 51450.43 heading 66 pitch -20 fov 42 hold 2.4 truck .25 sway 0
+shot gap eye 11836 634.7 51449.7 heading 31 pitch -36 fov 55 hold 2.5 truck .4 sway 0
+shot down eye 11836 634.30 51451.72 heading 87 pitch -13 fov 56 hold 3 push 4 sway 0
+shot nails eye 11853.9 633.8 51452.41 heading 71 pitch -48 fov 43 hold 2.6 push .52 sway 0
+shot chain eye 11856.8 633.0 51451.84 heading -64 pitch -13 fov 38 hold 3 truck .62 sway 0
+shot wake eye 11857.95 633.66 51453.6 heading -103 pitch -5 fov 55 hold 3.5 truck .65 sway 0
+shot over eye 11856 632.79 51450.9 heading -56 pitch -14 fov 37 hold 3 truck .23 sway 0

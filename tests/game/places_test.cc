@@ -1,3 +1,4 @@
+#include <moppe/carpentry/brygga.hh>
 #include <moppe/game/affordances.hh>
 #include <moppe/game/bridge_render.hh>
 #include <moppe/game/camp.hh>
@@ -233,6 +234,104 @@ MOPPE_TEST (shore_trail_starts_on_a_real_way_across_the_seam) {
   MOPPE_CHECK (trail.points.size () == 3);
   MOPPE_CHECK (x_of (trail.points.front ()) == 0.f * u::m);
   MOPPE_CHECK (trail.distance == 11.f * u::m);
+}
+
+MOPPE_TEST (a_board_reaches_the_pier_by_road_not_as_the_crow_flies) {
+  auto ground = places_test_country ();
+  ground.period = plan_extent (10000.f * u::m, 10000.f * u::m);
+  const auto point = [] (meters_t x) {
+    return plan_position (x, 6100.f * u::m);
+  };
+  terrain::RouteGraph graph;
+  graph.nodes.resize (5);
+  using Kind = terrain::PlaceKind;
+  using Tier = terrain::WayTier;
+  graph.places = {
+    { .kind = Kind::Village, .at = point (0.f * u::m), .node = 4 },
+    { .kind = Kind::Harbor, .at = point (9860.f * u::m), .node = 2 },
+    { .kind = Kind::Village, .at = point (200.f * u::m), .node = 3 },
+  };
+  // The actual fork is partway along a way that crosses the seam.
+  graph.ways = {
+    { .from = 0,
+      .to = 1,
+      .tier = Tier::CountryRoad,
+      .length = 100.f * u::m,
+      .points = { point (9960.f * u::m),
+                  point (9995.f * u::m),
+                  point (60.f * u::m) } },
+    { .from = 2, .to = 0, .tier = Tier::FaintPath, .length = 100.f * u::m },
+    { .from = 1, .to = 3, .tier = Tier::CountryRoad, .length = 140.f * u::m },
+  };
+  graph.rebuild_incidence ();
+  const auto supply = [&] {
+    SiteTrail trail;
+    trail.points = { point (0.f * u::m),
+                     plan_position (0.f * u::m, 6225.f * u::m) };
+    return join_shore_trail (trail, graph, ground, 1.f * u::m);
+  };
+  const auto open = supply ();
+  MOPPE_CHECK (open && open->from == graph.places[2].at);
+  MOPPE_CHECK (open->distance == 325.f * u::m);
+  MOPPE_CHECK_NEAR (seconds_value (open->time), 140.f, .001f);
+  graph.ways[2].abandoned = 10.f * age[astronomy::Julian_year];
+  const auto detour = supply ();
+  MOPPE_CHECK (detour && detour->from == graph.places[1].at);
+  MOPPE_CHECK (detour->distance == 265.f * u::m);
+  MOPPE_CHECK_NEAR (seconds_value (detour->time), 208.f, .001f);
+  MOPPE_CHECK (shore_care (detour) < shore_care (open));
+  graph.places[1].abandoned = 25.f * age[astronomy::Julian_year];
+  MOPPE_CHECK (!supply ());
+  MOPPE_CHECK (shore_care (supply ()) == .1f * proportion[one]);
+}
+
+MOPPE_TEST (the_fitted_floor_ends_at_the_last_sound_tread) {
+  auto ground = places_test_country ();
+  test::RecordingRenderer renderer;
+  PlacesPlan plan;
+  auto& pier = plan.stages.emplace_back ();
+  pier.root = position (Vec3 (1500, 80.5f, 6000));
+  pier.out = unit_direction (Vec3 (.6f, 0, .8f));
+  pier.length = 12.f * u::m;
+  pier.deck = terrain::surface_elevation_point (80.5f * u::m);
+  PlacesLandscape scene;
+  for (const auto care : { .9f, .1f }) {
+    const auto frame =
+      carpentry::fit_brygga (pier.length,
+                             pier.half_width,
+                             care * proportion[one],
+                             [] (meters_t s, meters_t x) {
+                               const auto h = .3f * u::m - s * .14f + x * .008f;
+                               return carpentry::Sounding { h, h };
+                             });
+    MOPPE_CHECK (frame.has_value ());
+    pier.fitted = std::make_shared<const carpentry::Brygga> (*frame);
+    scene.rebuild (renderer, plan, ground);
+    MOPPE_CHECK (scene.floors ().size () == 1);
+    const auto& slab = scene.floors ().front ();
+    MOPPE_CHECK (slab.walkable_floor && slab.z_axis == pier.out);
+    const auto top =
+      y_of (slab.center) + extent_value (slab.half_extents)[1] * u::m;
+    MOPPE_CHECK (top == y_of (pier.root));
+    const auto tip = spatial::moved (
+      slab.center, pier.out, extent_value (slab.half_extents)[2] * u::m);
+    MOPPE_CHECK_NEAR (
+      meters_value (length (moppe::plan (tip) - moppe::plan (pier.root))),
+      meters_value (frame->floor_length ()),
+      .001f);
+    MOPPE_CHECK (scene.contacts ().size () == frame->feet.size ());
+    MOPPE_CHECK (scene.contacts ().front ().kind ==
+                 render::GroundContact::Kind::stone);
+    MOPPE_CHECK (scene.contacts ().back ().kind ==
+                 render::GroundContact::Kind::timber);
+    MOPPE_CHECK (scene.shore_boat ().has_value () == frame->tended ());
+    MOPPE_CHECK (scene.harbor_lanterns ().size () ==
+                 unsigned (frame->tended ()));
+  }
+  plan.stages.clear ();
+  scene.rebuild (renderer, plan, ground);
+  MOPPE_CHECK (scene.contacts ().empty () && scene.floors ().empty ());
+  MOPPE_CHECK (!scene.shore_boat ());
 }
 
 MOPPE_TEST (shore_plan_cannot_cut_across_a_new_channel_or_lose_the_fork) {

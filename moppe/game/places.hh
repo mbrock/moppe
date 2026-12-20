@@ -44,6 +44,10 @@
 #include <span>
 #include <vector>
 
+namespace moppe::carpentry {
+  struct Brygga;
+}
+
 namespace moppe::game {
   // The actual positions probed when fitting a static structure. Compare
   // only the terrain covering these samples across revisions of one world.
@@ -72,6 +76,9 @@ namespace moppe::game {
     meters_t half_width = 0.9f * u::m;
     // How far gone it is, 0 sound to 1 its planks mostly fallen in.
     proportion_t decay = 0.0f * proportion[one];
+    // The survey pier has individually cut bearings and treads. Other
+    // stages still use the original row of posts and planks.
+    std::shared_ptr<const carpentry::Brygga> fitted;
 
     plan_position_t rowboat_position () const;
   };
@@ -291,12 +298,18 @@ namespace moppe::game {
     std::size_t moored_boat_count () const noexcept {
       return m_boats.size ();
     }
+    std::optional<position_t> shore_boat () const {
+      return m_shore_boat;
+    }
 
     const std::vector<mov::Trunk>& colliders () const noexcept {
       return m_colliders;
     }
     std::span<const render::GroundContact> contacts () const {
       return m_contacts;
+    }
+    std::span<const mov::SolidBox> floors () const {
+      return m_floors;
     }
 
   private:
@@ -352,7 +365,7 @@ namespace moppe::game {
       std::uint32_t seed = 0;
     };
     std::size_t m_static_colliders {};
-    render::TexturePtr m_fieldstone;
+    render::TexturePtr m_fieldstone, m_timber;
     render::MeshPtr m_rowboat;
     std::vector<Summit> m_summits;
     BuildingMaterials m_materials;
@@ -363,6 +376,8 @@ namespace moppe::game {
     std::vector<position_t> m_harbor_lanterns;
     std::vector<mov::Trunk> m_colliders;
     std::vector<render::GroundContact> m_contacts;
+    std::vector<mov::SolidBox> m_floors;
+    std::optional<position_t> m_shore_boat;
     std::vector<position_t> m_beacons;
     plan_extent_t m_period = plan_extent (0.0f * u::m, 0.0f * u::m);
   };

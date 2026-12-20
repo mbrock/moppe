@@ -18,6 +18,19 @@ namespace moppe::terrain {
 namespace moppe::game {
   struct ConvivialPlacesPlan;
 
+  // Reference level before fitting the bearings to the local triangles.
+  inline constexpr meters_t shore_freeboard = .32f * u::m;
+
+  // A board can come from an inhabited village or harbour along the
+  // existing ways. From the fork to the landing someone carries it.
+  struct ShoreDelivery {
+    plan_position_t from {};
+    meters_t distance {};
+    seconds_t time {};
+  };
+
+  proportion_t shore_care (const std::optional<ShoreDelivery>& delivery);
+
   // The seat belongs to the ordinary plan. Keep the pier provisional
   // until the local trees are known.
   struct ShoreVisit {
@@ -25,12 +38,14 @@ namespace moppe::game {
     std::size_t seat {};
     std::optional<Jetty> jetty;
     std::optional<Glade> glade;
+    std::optional<ShoreDelivery> delivery;
   };
 
-  void join_shore_trail (SiteTrail& trail,
-                         const terrain::RouteGraph& graph,
-                         const PlaceGround& ground,
-                         meters_t reach);
+  std::optional<ShoreDelivery>
+  join_shore_trail (SiteTrail& trail,
+                    const terrain::RouteGraph& graph,
+                    const PlaceGround& ground,
+                    meters_t reach);
 
   // The other side of a rowboat pier, if deep enough to motor out.
   std::optional<position_t> shore_skiff_berth (const Jetty& pier,

@@ -67,10 +67,10 @@ Try `shore:tree` on this bake of seed 126. Press **E** by the pine, get
 up, walk round it a little and sit again. The same seat gives a different
 view. With the script running, the walker takes the seat facing the cove.
 
-On a bank with room for a second boat, `shore:launch` puts the playable
+On a bank with enough depth, `shore:launch` puts the playable
 skiff on the free side of the pier. Walk to the end of the boards and
 press **F**. **W** opens the throttle and **A** and **D** steer. Only this
-start moves the skiff. The smaller tied rowboat remains scenery.
+start moves the skiff. A tended pier can also have a tied rowboat.
 The `shore-launch` scene in `tools/record` takes the walk and boards it.
 
 ```sh
@@ -130,6 +130,46 @@ trees, deck and berth again and keep the least movement of the two ends.
 Here the foot moves 2.75 m inland and the pier turns about 15 degrees.
 It reaches water in 20 m, with 31 cm of air between bark and boards.
 The reshaped bank fits a different 20 m pier on the first attempt.
+
+## Who brings the board?
+
+The [carpenter](../moppe/carpentry/brygga.cc) receives soundings in a
+local frame. At each seam, measure both the mesh under the eye and the
+ground underfoot at nine points across the deck. Check each support too.
+Leave space for a 50 mm tread, a 120 mm beam and at least 22 mm of air.
+Stop if the step exceeds 28 cm or the deck rises more than 65 cm above
+the lake. On this bank the surface at the entrance swallowed the first
+boards at the provisional 32 cm height. The fitted deck stands 57 cm
+above the water with a 21 cm step.
+
+The two ends of each cross-section can differ. Where there is little
+room on dry ground, set a stone and pack the gap. Elsewhere drive a
+pile below the bed. These are placed stones. Finding existing glacial
+stones strong enough to build on remains open. [The contact field](
+ground-contacts.md) carries the footprints into vegetation and water.
+
+Split the way at the actual fork and look in both directions for the
+quickest delivery from an inhabited village or harbour. Ignore abandoned
+ways and places. Allow 5 m/s on roads, 3 on tracks, 1.4 on trails and
+1 on faint paths, plus a final walk at 1.25 m/s. For a one-way journey
+of *t* seconds try *M = 0.1 + 0.8 / (1 + t / 1800)*. A village a few
+hundred metres away across a strait may be hours away by road. This
+first estimate ignores boats, the stock of timber and the winter ice.
+
+At *M* below 0.45 the piles lean, the plank ends split and moss enters
+the seams. Below 0.25 the last tread and its walkable surface are gone.
+At 0.45 or above there is a new board, rope and lamp. The comparisons
+use `MOPPE_SHORE_CARE=tended` (0.9) and `MOPPE_SHORE_CARE=remote` (0.1)
+with [seven matched cameras](../tools/shore-brygga.shots). Set
+`MOPPE_OPENING="$PWD/tools/shore-brygga.shots"` and use the `opening`
+scene in `tools/record` for 20 seconds. Omit the override to see the
+consequence of the roads.
+
+On these nine original sites, only three banks admitted piers. None
+of those piers had a route to a supplier, so each got *M = 0.1*. The
+three walks that **did** connect took 104–116 minutes each way and
+ended on banks without piers. The tended view asks what a regular
+visit could change. The route alone does not yet produce it here.
 
 ## A bench around a tree
 

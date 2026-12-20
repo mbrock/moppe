@@ -1,5 +1,7 @@
 #include <moppe/game/places.hh>
 
+#include <moppe/carpentry/brygga.hh>
+#include <moppe/game/brygga_render.hh>
 #include <moppe/game/cairn.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/mesh_primitives.hh>
@@ -2323,10 +2325,12 @@ namespace moppe::game {
     m_pieces.clear ();
     m_lit_houses.clear ();
     m_boats.clear ();
+    m_shore_boat.reset ();
     m_harbor_lanterns.clear ();
     m_rowboat.reset ();
     m_colliders.clear ();
     m_contacts.clear ();
+    m_floors.clear ();
     m_beacons.clear ();
     m_period = plan.period;
     const auto bake =
@@ -2372,16 +2376,46 @@ namespace moppe::game {
              spatial_extent_in_metres (Vec3 (0.18f, 0.6f, 0.18f)));
       });
     }
+    if (!plan.farms.empty ())
+      m_materials.load (renderer, false);
+    const bool works = std::ranges::any_of (
+      plan.stages, [] (const Jetty& pier) { return bool (pier.fitted); });
+    if (works)
+      m_timber = load_tiled_tga (renderer, "textures/weathered-timber.tga");
+    if (works || !plan.sanctuaries.empty ())
+      m_fieldstone = load_tiled_tga (renderer, "textures/fieldstone.tga");
     for (const Jetty& stage : plan.stages) {
-      bake (stage.root, 1800.0f * u::m, [&] (render::DrawList& dl) {
-        build_jetty (dl,
+      if (stage.fitted) {
+        render::DrawList dl;
+        draw_brygga (dl,
                      stage,
-                     ground,
-                     seed++,
+                     { m_timber.get (), m_fieldstone.get () },
                      m_contacts,
+                     m_floors,
                      m_colliders,
-                     &m_harbor_lanterns);
-      });
+                     m_harbor_lanterns);
+        m_pieces.push_back ({
+          .mesh = renderer.create_mesh (dl),
+          .origin = stage.root,
+          .reach = 1800.f * u::m,
+          .frame = Mat4::basis (direction_value (left_of (stage.out)),
+                                direction_value (up),
+                                direction_value (stage.out),
+                                position_value (stage.root)),
+        });
+        if (!stage.fitted->tended ())
+          continue;
+      } else {
+        bake (stage.root, 1800.0f * u::m, [&] (render::DrawList& dl) {
+          build_jetty (dl,
+                       stage,
+                       ground,
+                       seed++,
+                       m_contacts,
+                       m_colliders,
+                       &m_harbor_lanterns);
+        });
+      }
       if (stage.decay < 0.35f * proportion[one] &&
           stage.length >= 5.5f * u::m) {
         const direction_t side = left_of (stage.out);
@@ -2403,6 +2437,8 @@ namespace moppe::game {
             .out = stage.out,
             .seed = seed++,
           });
+          if (stage.fitted)
+            m_shore_boat = m_boats.back ().origin;
           if (!m_rowboat)
             m_rowboat = bake_rowboat (renderer);
         }
@@ -2414,8 +2450,6 @@ namespace moppe::game {
       });
     m_refits.clear ();
     m_summits.clear ();
-    if (!plan.sanctuaries.empty ())
-      m_fieldstone = load_tiled_tga (renderer, "textures/fieldstone.tga");
     for (const Sanctuary& s : plan.sanctuaries) {
       auto& summit = m_summits.emplace_back ();
       summit.piece = m_pieces.size ();
@@ -2432,8 +2466,6 @@ namespace moppe::game {
       dl.lit (true);
       dl.fogged (true);
     };
-    if (!plan.farms.empty ())
-      m_materials.load (renderer, false);
     // Geometry and surface coordinates live in building space. Every
     // occupied farm shares the three LODs, as do the surviving plinths.
     using Tiers = std::array<render::MeshPtr, 3>;

@@ -8,8 +8,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <istream>
+#include <limits>
 #include <optional>
+#include <queue>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -44,25 +47,111 @@ namespace moppe::game {
     return terrain::at_elevation (plan (at), lake);
   }
 
+  proportion_t shore_care (const std::optional<ShoreDelivery>& delivery) {
+    if (!delivery)
+      return .1f * proportion[one];
+    // An illustrative half hour each way puts a visit halfway between
+    // the two studies in the imagery brief. Keep the actual time too.
+    const auto trips = scalar_value (delivery->time / (1800.f * u::s));
+    return (.1f + .8f / (1.f + trips)) * proportion[one];
+  }
+
+  namespace {
+    speed_t delivery_speed (terrain::WayTier tier) {
+      using Tier = terrain::WayTier;
+      constexpr auto mps = u::m / u::s;
+      switch (tier) {
+      case Tier::Highway:
+      case Tier::CountryRoad:
+        return 5.f * mps;
+      case Tier::ForestTrack:
+        return 3.f * mps;
+      case Tier::Trail:
+        return 1.4f * mps;
+      default:
+        return 1.f * mps;
+      }
+    }
+
+    // Two seeds split the actual way at the new junction. Nearby villages
+    // across a channel have to come round by the bridge like everyone else.
+    std::optional<ShoreDelivery>
+    find_delivery (const terrain::RouteGraph& graph,
+                   const terrain::RouteWay& split,
+                   meters_t before,
+                   meters_t after,
+                   meters_t walk) {
+      using Stop = std::pair<seconds_t, std::uint32_t>;
+      std::priority_queue<Stop, std::vector<Stop>, std::greater<>> queue;
+      const auto never = std::numeric_limits<float>::infinity () * u::s;
+      std::vector<seconds_t> times (graph.nodes.size (), never);
+      std::vector<meters_t> lengths (graph.nodes.size ());
+      const auto visit = [&] (std::uint32_t node, meters_t d, seconds_t t) {
+        if (node < times.size () && t < times[node]) {
+          times[node] = t;
+          lengths[node] = d;
+          queue.emplace (t, node);
+        }
+      };
+      if (split.abandoned > age_t {})
+        return std::nullopt;
+      const auto on_foot = walk / (1.25f * u::m / u::s);
+      const auto speed = delivery_speed (split.tier);
+      visit (split.from, walk + before, on_foot + before / speed);
+      visit (split.to, walk + after, on_foot + after / speed);
+      while (!queue.empty ()) {
+        const auto [time, here] = queue.top ();
+        queue.pop ();
+        if (time > times[here] || here >= graph.incident.size ())
+          continue;
+        for (auto index : graph.incident[here]) {
+          const auto& way = graph.ways[index];
+          if (way.abandoned > age_t {})
+            continue;
+          visit (way.from == here ? way.to : way.from,
+                 lengths[here] + way.length,
+                 time + way.length / delivery_speed (way.tier));
+        }
+      }
+      std::optional<ShoreDelivery> best;
+      for (const auto& place : graph.places) {
+        using Kind = terrain::PlaceKind;
+        if ((place.kind != Kind::Harbor && place.kind != Kind::Village) ||
+            place.abandoned > age_t {} || place.node >= times.size ())
+          continue;
+        const auto time = times[place.node];
+        if (time < (best ? best->time : never))
+          best = ShoreDelivery { place.at, lengths[place.node], time };
+      }
+      return best;
+    }
+  }
+
   // The field only identifies a cell in the trail corridor. Project
   // back onto the real survey line before cutting or posting the turn.
-  void join_shore_trail (SiteTrail& trail,
-                         const terrain::RouteGraph& graph,
-                         const PlaceGround& ground,
-                         meters_t reach) {
+  std::optional<ShoreDelivery>
+  join_shore_trail (SiteTrail& trail,
+                    const terrain::RouteGraph& graph,
+                    const PlaceGround& ground,
+                    meters_t reach) {
     auto& path = trail.points;
     if (path.size () < 2)
       throw std::runtime_error ("missing shore approach");
     const auto from = path.front ();
     std::optional<plan_direction_t> tangent;
     auto junction = from;
+    const terrain::RouteWay* split = nullptr;
+    meters_t before {}, after {};
     for (const auto& way : graph.ways) {
+      meters_t run {};
       for (std::size_t i = 1; i < way.points.size (); ++i) {
         const auto a = way.points[i - 1];
         const auto line =
           terrain::torus_offset (a, way.points[i], ground.period);
-        if (length (line) < .01f * u::m)
+        const auto span = length (line);
+        if (span < .01f * u::m)
           continue;
+        run += span;
         const auto d = terrain::torus_offset (a, from, ground.period);
         const auto t = std::clamp (
           scalar_value (dot (d, line) / dot (line, line)), 0.f, 1.f);
@@ -72,7 +161,11 @@ namespace moppe::game {
         junction = from + offset;
         reach = length (offset);
         tangent = direction_of (line);
+        split = &way;
+        before = run - (1.f - t) * span;
       }
+      if (split == &way)
+        after = run - before;
     }
     if (!tangent)
       throw std::runtime_error ("shore plan misses the route graph");
@@ -87,6 +180,7 @@ namespace moppe::game {
       trail.distance += length (path[i] - path[i - 1]);
     trail.place_post (ground, *tangent);
     trail.post = terrain::wrap (trail.post, ground.period);
+    return find_delivery (graph, *split, before, after, trail.distance);
   }
 
   namespace {
@@ -132,7 +226,7 @@ namespace moppe::game {
         highest = std::max (highest, floor);
         if (reach < 6.f * u::m || water - floor < 0.36f * u::m)
           continue;
-        const auto deck = water + 0.32f * u::m;
+        const auto deck = water + shore_freeboard;
         if (highest > deck || deck - bed > 0.25f * u::m)
           break;
         const Jetty pier {
@@ -342,7 +436,8 @@ namespace moppe::game {
       throw std::runtime_error ("shore path misses the landing");
 
     if (routes)
-      join_shore_trail (result.trail, *routes, ground, 1.5f * pitch);
+      result.delivery =
+        join_shore_trail (result.trail, *routes, ground, 1.5f * pitch);
 
     // The survey sees ungraded ground. A changed world, or the link
     // back to the real way, may now take the tread across open water.

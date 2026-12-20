@@ -1,0 +1,420 @@
+#include <moppe/game/brygga_render.hh>
+
+#include <moppe/carpentry/brygga.hh>
+#include <moppe/render/tube.hh>
+#include <moppe/shared/building_render.hh>
+#include <moppe/shared/mesh_primitives.hh>
+#include <moppe/spatial/geometry.hh>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+
+namespace moppe::game {
+  namespace brygga {
+    using carpentry::Bearing;
+    using carpentry::Brygga;
+    using mesh_primitives::building_box;
+    using mesh_primitives::emit_cyl_y;
+    using mesh_primitives::tau;
+    using mesh_primitives::world_up;
+    using spatial::moved;
+
+    constexpr auto m = u::m;
+    constexpr DisplayColor iron { .18f, .19f, .18f };
+    constexpr DisplayColor rust { .42f, .22f, .11f };
+    constexpr DisplayColor tar { .27f, .18f, .115f };
+    constexpr DisplayColor brass { .66f, .395f, .15f };
+    constexpr DisplayColor cord { .70f, .54f, .33f };
+    constexpr DisplayColor oak { .57f, .40f, .23f };
+    constexpr DisplayColor silver { .56f, .54f, .50f };
+
+    position_t world (const Jetty& j, meters_t x, meters_t y, meters_t z) {
+      return moved (
+        moved (moved (j.root, j.out, z), spatial::left_of (j.out), x),
+        world_up,
+        y);
+    }
+
+    // One split, flat-topped fieldstone. The irregular skirt continues
+    // below the surveyed ground. A thin timber pack levels the last gap.
+    void knutsten (render::DrawList& dl,
+                   const Bearing& foot,
+                   const Brygga& pier,
+                   BryggaMaterials materials) {
+      const auto x = foot.offset;
+      const auto z = foot.station;
+      const auto y = pier.underside () - pier.deck;
+      const auto crown = y - foot.packing;
+      const auto bottom = foot.bottom - pier.deck;
+      const auto shoulder = crown - (crown - bottom) * .30f;
+      const auto ring = [&] (meters_t height, meters_t radius) {
+        std::array<displacement_t, 9> rim;
+        for (int i = 0; i < 9; ++i) {
+          const auto a = i * tau / 9;
+          const auto r = radius * (.96f + .068f * moppe::sin (a * 3));
+          rim[i] = displacement (
+            x + r * moppe::cos (a), height, z + r * moppe::sin (a));
+        }
+        return rim;
+      };
+      const auto base = ring (bottom, .194f * m);
+      const auto edge = ring (shoulder, .226f * m);
+      const auto top = ring (crown, .153f * m);
+      dl.material (0.f, .94f, 0.f);
+      dl.set_texture (materials.stone, true);
+      for (int i = 0; i < 9; ++i) {
+        const int j = (i + 1) % 9;
+        const auto band = [&] (const auto& a, const auto& b) {
+          const auto n = unit_direction (
+            normalized (cross (displacement_value (b[i] - a[i]),
+                               displacement_value (a[j] - a[i]))));
+          mesh_primitives::building_face<4> (dl, { a[i], b[i], b[j], a[j] }, n);
+        };
+        dl.color (.37f, .36f, .32f);
+        band (base, edge);
+        dl.color (.50f, .475f, .44f);
+        band (edge, top);
+        mesh_primitives::building_face<3> (
+          dl, { top[i], top[j], displacement (x, crown, z) }, world_up);
+      }
+      dl.set_texture (nullptr);
+      building_box (dl,
+                    x - .09f * m,
+                    crown,
+                    z - .096f * m,
+                    x + .09f * m,
+                    y,
+                    z + .096f * m,
+                    oak,
+                    materials.timber,
+                    .003f * m);
+    }
+
+    void bearing (render::DrawList& dl,
+                  const Jetty& j,
+                  const Bearing& foot,
+                  BryggaMaterials mat,
+                  std::vector<render::GroundContact>& contacts) {
+      using Footprint = render::GroundContact;
+      const auto& p = *j.fitted;
+      const auto h = p.underside () - p.deck;
+      const auto x = foot.offset, z = foot.station;
+      if (foot.kind == Bearing::Kind::stone) {
+        knutsten (dl, foot, p, mat);
+        contacts.push_back ({ Footprint::Kind::stone,
+                              world (j, x, foot.ground - p.deck, z),
+                              .20f * m });
+        return;
+      }
+
+      // Shear the foot under a fixed joint. Sample the section where
+      // the pile emerges from the bed or water, whichever is higher.
+      const auto tall = p.underside () - foot.bottom;
+      const auto slope = scalar_value (foot.drift / tall);
+      const auto cut = std::max (foot.ground, meters_t {});
+      const auto dx = (p.underside () - cut) * slope;
+      const auto r = Brygga::radius;
+      contacts.push_back ({ Footprint::Kind::timber,
+                            world (j, x + dx, cut - p.deck, z),
+                            r,
+                            j.out,
+                            r });
+      dl.push ();
+      dl.translate (displacement (x, h, z));
+      dl.mult (Mat4::basis ({ 1, 0, 0 }, { -slope, 1, 0 }, { 0, 0, 1 }));
+      const auto line =
+        std::clamp (.052f * m - p.underside (), -tall + .001f * m, -.01f * m);
+      dl.material (0.f, .33f, .31f);
+      building_box (dl,
+                    -r,
+                    -tall,
+                    -r,
+                    r,
+                    line,
+                    r,
+                    { .16f, .15f, .085f },
+                    mat.timber,
+                    .005f * m);
+      dl.material (0.f, .74f, .03f);
+      building_box (dl,
+                    -r,
+                    line,
+                    -r,
+                    r,
+                    {},
+                    r,
+                    p.tended () ? tar : silver,
+                    mat.timber,
+                    .005f * m);
+      dl.pop ();
+    }
+
+    // Checks run in from end grain. Where the next gap stays wet,
+    // build a low broken ridge of moss, thickest beside the stringer.
+    // Keep the walker's line down the middle bare.
+    void weather (render::DrawList& dl,
+                  const Brygga& p,
+                  int i,
+                  meters_t station,
+                  meters_t half) {
+      if (p.tended ())
+        return;
+      const auto damp = 1.f - scalar_value (p.care / (.45f * proportion[one]));
+      dl.material (0.f, .96f, 0.f);
+      for (int sign : { -1, 1 }) {
+        const auto key = unsigned (i * 43 + sign * 11 + 1961);
+        const auto x = p.half_width - .023f * m;
+        if (key % 4 != 0) {
+          const auto split = (.083f + (key % 19) * .012f) * m;
+          const auto cut = station + half * (.17f * (int (key % 7) - 3));
+          const auto point = [&] (meters_t d, meters_t t) {
+            return displacement (sign * (x - d), .0015f * m, cut + t);
+          };
+          const auto y = (.0015f + damp * .004f) * m;
+          dl.color (.205f, .156f, .111f);
+          mesh_primitives::building_face<3> (
+            dl,
+            { point ({}, y), point ({}, -y), point (split, .003f * m) },
+            world_up);
+        }
+        if (key % 5 == 0 || i + 1 == p.boards - int (p.missing_end ()))
+          continue;
+        const auto z = station + half + Brygga::joint / 2;
+        const auto extent = (.12f + (key % 8) * .043f) * damp * m;
+        const auto at = [&] (int k, int bank) {
+          const auto knob = (key + 23 * k) % 17;
+          const auto bump = (k == 0 || k == 8 ? .18f : .52f + .036f * knob);
+          const auto depth = (.009f + .0045f * (key % 7)) * damp * m;
+          return displacement (sign * (x - k * extent / 8),
+                               bank ? -.003f * m : depth * bump,
+                               z + bank * (depth * bump * 1.7f + .007f * m));
+        };
+        for (int k = 0; k < 8; ++k) {
+          dl.color (.24f + .025f * ((key + k) % 5), .33f, .082f);
+          for (int bank : { -1, 1 }) {
+            const auto normal =
+              unit_direction (normalized (Vec3 (0, 1.f, .56f * bank)));
+            mesh_primitives::building_face<4> (
+              dl,
+              { at (k, 0), at (k + 1, 0), at (k + 1, bank), at (k, bank) },
+              normal);
+          }
+        }
+      }
+    }
+
+    // One new board takes the place of the lost outer tread. The pairs
+    // of heads mark the centres of the same two beams under every board.
+    void boards (render::DrawList& dl, const Brygga& p, BryggaMaterials mat) {
+      const auto w = p.half_width;
+      const auto beam = w - Brygga::inset;
+      const auto half = (p.pitch () - Brygga::joint) / 2;
+      const auto care = p.care.numerical_value_in (one);
+      const auto worn =
+        mix_display (silver, { .47f, .35f, .25f }, care * blend_weight[one]);
+      dl.material (0.f, .79f, 0.f);
+      for (const auto x : { -beam, beam })
+        building_box (dl,
+                      x - .064f * m,
+                      p.underside () - p.deck,
+                      {},
+                      x + .064f * m,
+                      -Brygga::plank,
+                      p.length - .119f * m,
+                      p.tended () ? tar : worn,
+                      mat.timber,
+                      .004f * m);
+      const int n = p.boards - int (p.missing_end ());
+      for (int i = 0; i < n; ++i) {
+        const auto z = (i + .5f) * p.pitch ();
+        const auto fresh = p.tended () && i == p.boards - 1;
+        const auto tooth = ((i * 13 + 19) % 37 - 18) * .001f * m;
+        const auto end = tooth * (1.f - care);
+        const auto tone = (.92f + .013f * ((i * 7) % 13)) * scale_factor[one];
+        dl.material (0.f, fresh ? .49f : .81f, fresh ? .07f : 0.f);
+        // V in the single-timber tile follows the fibres. Each tread
+        // is sawn across the pier. Stagger the knot pattern by cut.
+        const auto shift = ((i * 17) % 31) * .063f * m;
+        dl.push ();
+        dl.mult (Mat4::basis ({ 0, 0, -1 },
+                              { 0, 1, 0 },
+                              { 1, 0, 0 },
+                              { -meters_value (shift), 0, 0 }));
+        building_box (dl,
+                      -z - half,
+                      -Brygga::plank,
+                      -w + end + shift,
+                      -z + half,
+                      {},
+                      w + end * .61f + shift,
+                      fresh ? DisplayColor (.84f, .64f, .37f)
+                            : scale_display (worn, tone),
+                      mat.timber,
+                      fresh ? .006f * m : .004f * m);
+        dl.pop ();
+        dl.material (.68f, .48f, 0.f);
+        for (const auto x : { -beam, beam })
+          for (const auto s : { z - half * .55f, z + half * .55f })
+            emit_cyl_y (dl,
+                        x,
+                        s,
+                        -.002f * m,
+                        .002f * m,
+                        .009f * m,
+                        .007f * m,
+                        6,
+                        p.tended () ? iron : rust);
+        weather (dl, p, i, z, half);
+      }
+    }
+
+    // Sag between two old eyes on the outer bearer. Alternate the
+    // planes of the links as they turn under their own weight.
+    void chain (render::DrawList& dl, const Brygga& p) {
+      const auto spread = p.half_width - Brygga::inset;
+      const auto end = p.length + .027f * m;
+      const auto hang = p.deck - .105f * m;
+      const auto center = [&] (float t) {
+        return displacement (t * spread, -.11f * m - hang * (1.f - t * t), end);
+      };
+      dl.material (.5f, .8f, 0.f);
+      dl.color (rust);
+      const int count = 27;
+      for (int j = 0; j <= count; ++j) {
+        const auto t = (2.f * j) / count - 1.f;
+        const auto c = center (t);
+        const auto slope = direction_of (center (t + .02f) - center (t - .02f));
+        const auto n = direction_value (slope);
+        const auto side = j % 2 ? mesh_primitives::axis_z
+                                : unit_direction (Vec3 (-n[1], n[0], 0));
+        render::cord (dl, { .005f * m, 5 }, 13, [&] (std::size_t k) {
+          const auto a = k * tau / 12;
+          return c + along (slope, .040f * m * moppe::cos (a)) +
+                 along (side, .017f * m * moppe::sin (a));
+        });
+      }
+    }
+
+    void head (render::DrawList& dl,
+               const Jetty& j,
+               BryggaMaterials mat,
+               std::vector<mov::Trunk>& obstacles,
+               std::vector<position_t>& lights) {
+      const auto& p = *j.fitted;
+      const auto x = p.half_width - .16f * m;
+      const auto z = p.length - .50f * m;
+      dl.material (0.f, .77f, 0.f);
+      building_box (dl,
+                    -p.half_width,
+                    -.18f * m,
+                    p.length - .119f * m,
+                    p.half_width,
+                    -Brygga::plank,
+                    p.length,
+                    tar,
+                    mat.timber,
+                    .005f * m);
+      if (!p.tended ()) {
+        chain (dl, p);
+        return;
+      }
+
+      // The tie of the moored boat comes to the lower bollard.
+      dl.material (.57f, .46f, .16f);
+      emit_cyl_y (dl, -x, z, {}, .035f * m, .14f * m, .14f * m, 16, iron);
+      emit_cyl_y (
+        dl, -x, z, .03f * m, .33f * m, .092f * m, .087f * m, 16, iron);
+      emit_cyl_y (
+        dl, -x, z, .33f * m, .38f * m, .124f * m, .115f * m, 16, iron);
+      obstacles.push_back ({ .root = world (j, -x, {}, z),
+                             .height = .38f * m,
+                             .radius = .13f * m });
+      dl.material (0.f, .91f, 0.f);
+      dl.color (cord);
+      render::cord (dl, { .014f * m, 7 }, 129, [&] (std::size_t k) {
+        const auto a = k * tau / 32;
+        return displacement (-x + .106f * m * moppe::cos (a),
+                             .055f * m + k * .0009f * m,
+                             z + .106f * m * moppe::sin (a));
+      });
+
+      // Copper rain cap and four cage bars around a small harbour light.
+      building_box (dl,
+                    x - .082f * m,
+                    {},
+                    z - .082f * m,
+                    x + .082f * m,
+                    1.47f * m,
+                    z + .082f * m,
+                    tar,
+                    mat.timber,
+                    .006f * m);
+      dl.material (.55f, .46f, .18f);
+      emit_cyl_y (
+        dl, x, z, 1.44f * m, 1.51f * m, .154f * m, .154f * m, 16, iron);
+      emit_cyl_y (
+        dl, x, z, 1.76f * m, 1.81f * m, .156f * m, .16f * m, 16, brass);
+      emit_cyl_y (
+        dl, x, z, 1.81f * m, 1.91f * m, .184f * m, .043f * m, 16, brass);
+      emit_cyl_y (
+        dl, x, z, 1.91f * m, 1.96f * m, .04f * m, .036f * m, 12, iron);
+      for (int i = 0; i < 4; ++i) {
+        const auto a = tau * i / 4;
+        emit_cyl_y (dl,
+                    x + .121f * m * moppe::cos (a),
+                    z + .121f * m * moppe::sin (a),
+                    1.51f * m,
+                    1.76f * m,
+                    .009f * m,
+                    .009f * m,
+                    6,
+                    iron);
+      }
+      dl.material (0.f, .24f, .6f);
+      emit_cyl_y (dl,
+                  x,
+                  z,
+                  1.51f * m,
+                  1.76f * m,
+                  .116f * m,
+                  .116f * m,
+                  16,
+                  { 1.f, .85f, .52f });
+      lights.push_back (world (j, x, 1.635f * m, z));
+      obstacles.push_back ({ .root = world (j, x, {}, z),
+                             .height = 1.96f * m,
+                             .radius = .13f * m });
+    }
+  }
+
+  void draw_brygga (render::DrawList& dl,
+                    const Jetty& pier,
+                    BryggaMaterials materials,
+                    std::vector<render::GroundContact>& contacts,
+                    std::vector<mov::SolidBox>& floors,
+                    std::vector<mov::Trunk>& obstacles,
+                    std::vector<position_t>& lights) {
+    const auto& p = *pier.fitted;
+    dl.lit (true);
+    dl.fogged (true);
+    for (const auto& foot : p.feet)
+      brygga::bearing (dl, pier, foot, materials, contacts);
+    brygga::boards (dl, p, materials);
+    brygga::head (dl, pier, materials, obstacles, lights);
+    dl.batch_static_materials ();
+    dl.bake_ambient_occlusion (.53f * u::m);
+    const auto half = p.floor_length () / 2;
+    const auto thick = carpentry::Brygga::plank / 2;
+    floors.push_back ({
+      .center = brygga::world (pier, {}, -thick, half),
+      .x_axis = spatial::left_of (pier.out),
+      .z_axis = pier.out,
+      .half_extents =
+        spatial_extent_in_metres (Vec3 (meters_value (p.half_width),
+                                        meters_value (thick),
+                                        meters_value (half))),
+      .walkable_floor = true,
+    });
+  }
+}

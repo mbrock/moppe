@@ -269,6 +269,7 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/site_trail.cc
   moppe/game/shore_plan.cc
   moppe/game/tree_bench.cc
+  moppe/game/brygga_render.cc
 )
 
 set(MOPPE_APPLICATION_SOURCES
@@ -399,6 +400,7 @@ moppe_component(moppe-world ${MOPPE_WORLD_SOURCES})
 target_link_libraries(moppe-world PUBLIC moppe-surface moppe-files)
 
 moppe_component(moppe-input moppe/platform/input.cc)
+moppe_component(moppe-carpentry moppe/carpentry/brygga.cc)
 moppe_component(moppe-draw
   moppe/render/draw.cc
   moppe/render/panels.cc
@@ -454,7 +456,7 @@ target_compile_definitions(moppe-headless PRIVATE
 add_library(moppe-engine STATIC ${MOPPE_ENGINE_SOURCES})
 moppe_configure_code_target(moppe-engine PUBLIC)
 target_link_libraries(moppe-engine PUBLIC
-  moppe-evolution moppe-world moppe-yard
+  moppe-evolution moppe-world moppe-yard moppe-carpentry
   PRIVATE moppe-nxt)
 if(APPLE)
   target_link_libraries(moppe-engine PRIVATE "-framework Foundation")

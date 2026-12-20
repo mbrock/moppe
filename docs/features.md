@@ -362,7 +362,10 @@ build, test, and change the code; read this when working on a feature.
   for the fork or `shore:seat` for the waterside bench. Where the ground
   allows, `shore:tree` starts by a curved seat beside the path and
   `shore:launch` at a pier with a skiff. Add `MOPPE_WALK_START_ONLY=1`
-  to take control. Press `E` to sit or `F` to board. The [rock material
+  to take control. Press `E` to sit or `F` to board. The pier wears
+  according to the time it takes to bring a board by road and path.
+  Compare `MOPPE_SHORE_CARE=tended` with `MOPPE_SHORE_CARE=remote`.
+  The [rock material
   study](rock-relief.md) can be tried with `MOPPE_ROCK=relief`.
 - Wood-fired sauna (`moppe/game/sauna*.cc`). Look for the wooden **Bastu**
   sign beside the bike at camp. Click it and choose **Walk to Sauna**.

@@ -29,7 +29,8 @@ done
 ## What is shared
 
 * The forest hands the camera its nearby standing trunks. The builder
-  records each bench foot and pile as it makes the mesh. Each has a
+  records each bench foot, bearing stone and pile as it makes the mesh.
+  Each has a
   [section](../moppe/render/ground_contact.hh), circular or rectangular,
   at the nearest periodic image of the object.
 * The renderer [indexes](../moppe/renderer/world/contact_grid.hh) the

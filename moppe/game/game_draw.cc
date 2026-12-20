@@ -912,6 +912,10 @@ namespace moppe {
                       pier->length / 2 + .4f * u::m,
                       .7f * u::m,
                       pier->length / 2);
+          // Allow for the rowboat's small swing on its painter.
+          if (const auto boat = m_places.landscape.shore_boat ())
+            floors.add (
+              *boat, pier->out, 1.02f * u::m, 2.26f * u::m, .18f * u::m);
         }
       }
       // Never let a patch of fern or tall grass stick through the pan.
