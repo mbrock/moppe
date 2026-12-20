@@ -32,6 +32,28 @@ namespace moppe::nhal::core {
     MOPPE_CHECK (arena.rows[0] == LightLane {});
   }
 
+  MOPPE_TEST (shaded_lamps_keep_their_axis_and_are_distinct_from_fire) {
+    using Lamp = render::LocalLight;
+    const auto down = unit_direction (Vec3 (0, -1, 0));
+    std::array bulbs { Lamp { .source = position (Vec3 (8, 3, 8)),
+                              .axis = down,
+                              .reach = 5.f * u::m,
+                              .color = { 1, 1, 1 },
+                              .shape = Lamp::Shape::pendant },
+                       Lamp { .source = position (Vec3 (8, 1, 3)),
+                              .axis = down,
+                              .reach = 2.f * u::m,
+                              .color = { 1, 0, 0 },
+                              .shape = Lamp::Shape::fire } };
+    render::FrameParams params {};
+    params.lights = bulbs;
+    LightArena arena;
+    LightLane grid;
+    light_grid (arena, params, grid);
+    MOPPE_CHECK ((arena.rows[1025] == LightLane { 0, -1, 0, -2 }));
+    MOPPE_CHECK ((arena.rows[1028] == LightLane { 0, -1, 0, -1 }));
+  }
+
   MOPPE_TEST (light_cells_borrow_the_projector_first_table_at_world_scale) {
     using Lamp = render::LocalLight;
     const auto ahead = unit_direction (Vec3 (0, 0, 1));

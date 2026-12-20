@@ -305,6 +305,9 @@ namespace moppe::game {
     const std::vector<position_t>& harbor_lanterns () const noexcept {
       return m_harbor_lanterns;
     }
+    const std::vector<position_t>& pendants () const noexcept {
+      return m_pendants;
+    }
     std::size_t moored_boat_count () const noexcept {
       return m_boats.size ();
     }
@@ -389,6 +392,7 @@ namespace moppe::game {
     std::vector<LitHouse> m_lit_houses;
     std::vector<MooredBoat> m_boats;
     std::vector<position_t> m_harbor_lanterns;
+    std::vector<position_t> m_pendants;
     std::vector<mov::Trunk> m_colliders;
     std::vector<render::GroundContact> m_contacts;
     std::vector<mov::SolidBox> m_floors;

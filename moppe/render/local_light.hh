@@ -9,8 +9,8 @@ namespace moppe::render {
     direction_t axis;
     meters_t reach;
     DisplayColor color;
-    // Negative for omnidirectional fire, positive for projectors.
-    enum class Shape { fire = -1, spill, dipped, full } shape;
+    // Matches the signed shape in local-fill. Keep spill at zero.
+    enum class Shape { pendant = -2, fire, spill, dipped, full } shape;
     // Linear light reaching the ground and air, independent of how
     // bright the lamp face appears directly to the eye.
     scale_factor_t intensity = 1.f * scale_factor[one];

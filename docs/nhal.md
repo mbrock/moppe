@@ -481,6 +481,15 @@ Around buildings, the nearest eight footprints block a portion of the
 sky even where the wall is outside the camera view. This supplements
 the screen-space horizon at the foundation.
 
+The work bay, market and arcade record their pendants at the bulb
+as the timber goes up. The same positions feed the halo sprites and
+the light grid. Each shade casts a broad pool below its lip and lets
+a little warm fill reach the timber overhead. The lamp sampler and
+the forward pass use the same profile. Keep these out of the search
+for the nearest jetty lantern. Otherwise one bulb lights the vault
+twice and that second light jumps between bays as the eye moves.
+Only an open fire distorts the air above it.
+
 Weather (`MOPPE_WEATHER`, `game/weather.hh`) is authored: mist and drizzle
 grey and lower the sky, dim the sun, and raise the sky's light; the
 renderer lays a valley mist into its haze (below about two fifths of the
