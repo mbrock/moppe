@@ -1,8 +1,10 @@
 #include <moppe/game/market_render.hh>
 
+#include <moppe/game/basket_render.hh>
 #include <moppe/game/bus_render.hh>
 #include <moppe/game/keeper.hh>
 #include <moppe/game/market_company.hh>
+#include <moppe/game/market_craft_render.hh>
 #include <moppe/game/market_driver.hh>
 #include <moppe/game/pickup_render.hh>
 #include <moppe/game/walker_render.hh>
@@ -12,7 +14,7 @@
 #include <moppe/shared/customization.hh>
 #include <moppe/shared/figure.hh>
 #include <moppe/shared/garments.hh>
-#include <moppe/shared/mesh_primitives.hh>
+#include <moppe/shared/hand_over.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -21,54 +23,6 @@
 
 namespace moppe::game::market {
   namespace grocer {
-    using namespace mesh_primitives;
-    using List = render::DrawList;
-    constexpr auto m = u::m;
-    constexpr DisplayColor birch { .84f, .648f, .44f };
-    constexpr DisplayColor fir { .62f, .415f, .26f };
-    constexpr DisplayColor tar { .214f, .142f, .097f };
-    constexpr DisplayColor linen { .99f, .868f, .644f };
-    constexpr DisplayColor brass { .8f, .487f, .159f };
-    constexpr DisplayColor bottle { .073f, .27f, .222f };
-    constexpr DisplayColor blue { .075f, .311f, .428f };
-    constexpr DisplayColor rust { .674f, .175f, .071f };
-    constexpr DisplayColor moss { .283f, .47f, .173f };
-    constexpr DisplayColor leaf { .55f, .688f, .18f };
-
-    void block (List& dl,
-                meters_t x,
-                meters_t y,
-                meters_t z,
-                meters_t w,
-                meters_t h,
-                meters_t d,
-                DisplayColor col) {
-      emit_box (dl,
-                x - w / 2,
-                y - h / 2,
-                z - d / 2,
-                x + w / 2,
-                y + h / 2,
-                z + d / 2,
-                col);
-    }
-
-    void oval (List& dl,
-               meters_t x,
-               meters_t y,
-               meters_t z,
-               meters_t a,
-               meters_t b,
-               meters_t c,
-               DisplayColor col) {
-      dl.push ();
-      dl.translate (displacement (x, y, z));
-      dl.scale (meters_value (a), meters_value (b), meters_value (c));
-      dl.color (col);
-      dl.sphere (1.f * m, 8, 5);
-      dl.pop ();
-    }
-
     void fish (List& dl) {
       block (dl,
              {},
@@ -776,7 +730,8 @@ namespace moppe::game::market {
                              const AvatarCustomization& style,
                              bool covered,
                              bool deck,
-                             const Homecoming* host = nullptr) {
+                             const Homecoming* host = nullptr,
+                             const Receiver* fellow = nullptr) {
       w.position = terrain::nearest_image (w.position, eye, period);
       if (length (plan (w.position) - plan (eye)) >= reach)
         return;
@@ -806,6 +761,9 @@ namespace moppe::game::market {
       auto k = skeleton ();
       if (host && host->sitting >= .97f * proportion[one])
         eat_from_bowl (k, host->meal);
+      if (fellow)
+        for (int i = 0; i < 2; ++i)
+          take_handle (k, i, fellow->grip[i], fellow->grasp[i]);
       k.loose_pack.reset ();
       k.wearing_pack = false;
       if (casting) {
@@ -862,6 +820,28 @@ namespace moppe::game::market {
       parcel (dl, goods, casting, both);
       dl.pop ();
     };
+    for (const auto& pair : day.neighbours) {
+      const auto gap =
+        terrain::torus_offset (plan (eye), plan (pair.gate.at), period);
+      if (length (gap) > pair.walk.distance + reach + 2.f * m)
+        continue;
+      const auto scene = exchange (pair, time, ground);
+      for (int i = 0; i < 2; ++i) {
+        const auto coat = i ? Outfit::plum_jacket : Outfit::pine_jacket;
+        auto style = AvatarCustomization::from_outfit (coat);
+        style.gardener = !i;
+        style.physique = i ? Physique::Broad : Physique::Lean;
+        style.hairstyle = i ? HairStyle::Cap : HairStyle::Tied;
+        style.neckerchief = i ? Neckerchief::Honey : Neckerchief::Ember;
+        style.facial_hair = i ? FacialHair::Beard : FacialHair::Shaven;
+        const auto slot =
+          0x87000000u + 2 * static_cast<std::uint32_t> (pair.garden) + i;
+        const auto& fellow = scene.people[i];
+        person (
+          fellow.walker, slot, coat, style, false, false, nullptr, &fellow);
+      }
+      draw_gifts (dl, scene, eye, period, casting);
+    }
     const auto& carried = actors.parcel;
     std::optional<position_t> visitor;
     if (actors.walker && actors.active_mode == Doing::on_foot ())

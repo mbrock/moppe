@@ -287,6 +287,8 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/market_company.cc
   moppe/game/market_call.cc
   moppe/game/market_render.cc
+  moppe/game/neighbours.cc
+  moppe/game/basket_render.cc
   moppe/game/provisions.cc
   moppe/game/guest_book.cc
   moppe/game/cupboard.cc

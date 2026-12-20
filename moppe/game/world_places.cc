@@ -482,6 +482,10 @@ namespace moppe::game {
           layout.clearings.push_back (
             { meal.cupboard->shelf.at, 1.32f * u::m });
       }
+      day->neighbours =
+        market::neighbours (*day, world.convivial, layout, land);
+      for (const auto& pair : day->neighbours)
+        pair.walk.clear_way (layout, land, 1.09f * u::m);
       layout.index_footprints ();
       day->fitted = true;
       day->report ();

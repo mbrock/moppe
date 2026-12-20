@@ -79,6 +79,27 @@ namespace moppe::game {
       std::cerr << line.str ();
     }
 
+    bool at_garden (std::string_view script) {
+      return script == "market:gate" || script == "market:door" ||
+             script == "market:flowers";
+    }
+
+    const market::Neighbours* in_garden (const MarketDay& day) {
+      const auto* name = environment ("MOPPE_MARKET");
+      for (const auto& pair : day.neighbours)
+        if (!name || !*name || name == day.name (pair.garden))
+          return &pair;
+      return nullptr;
+    }
+
+    SiteFrame trading_place (const ScriptStage& s,
+                             const market::Neighbours& pair) {
+      const market::company::Track line { pair.walk, pair.stations, {} };
+      const auto q = line.at (pair.meeting);
+      return { at_height (q, mov::mesh_contact (s.ground.surface (), q).height),
+               line.tangent (pair.meeting) };
+    }
+
     bool from_counter (std::string_view script) {
       return script == "market:parcel" || script == "market:meet" ||
              script == "market:store";
@@ -137,10 +158,6 @@ namespace moppe::game {
         return;
       const std::string_view camera = lens;
       const auto& day = *s.places.layout.market;
-      const auto* h = visit_market (day, role);
-      if (!h)
-        return;
-      const auto& f = h->frame;
       constexpr auto m = u::m;
       const auto period = s.ground.period ();
       const auto& feet = s.session.walker ().position ();
@@ -159,6 +176,48 @@ namespace moppe::game {
             .target = offset (aim),
             .lens = { angle } });
       };
+      if (at_garden (role)) {
+        const auto* p = in_garden (day);
+        if (!p)
+          return;
+        const auto bend = trading_place (s, *p);
+        if (camera == "flowers")
+          place (bend,
+                 displacement (-4.2f * m, 1.33f * m, -.61f * m),
+                 displacement ({}, .996f * m, {}),
+                 35.f * u::deg);
+        else if (camera == "handles")
+          place (bend,
+                 displacement (2.24f * m, 1.4f * m, .346f * m),
+                 displacement ({}, 1.252f * m, {}),
+                 32.f * u::deg);
+        else if (camera == "orchard")
+          place (bend,
+                 displacement (7.9f * m, 2.43f * m, 6.05f * m),
+                 displacement ({}, .876f * m, {}),
+                 29.f * u::deg);
+        else if (camera == "threshold" || camera == "loaf") {
+          auto start = role == "market:door" ? p->door : p->gate;
+          const auto q = plan (start.at);
+          start.at =
+            at_height (q, mov::mesh_contact (s.ground.surface (), q).height);
+          if (camera == "loaf")
+            place (start,
+                   displacement (1.76f * m, 1.04f * m, 1.86f * m),
+                   displacement (.46f * m, 1.09f * m, {}),
+                   32.f * u::deg);
+          else
+            place (start,
+                   displacement (-3.81f * m, 1.52f * m, 6.31f * m),
+                   displacement ({}, 1.27f * m, -.32f * m),
+                   34.f * u::deg);
+        }
+        return;
+      }
+      const auto* h = visit_market (day, role);
+      if (!h)
+        return;
+      const auto& f = h->frame;
       const auto side = h->bay.side ();
       const auto top = h->bay.bench.top;
       if (camera == "cupboard" || camera == "rims" || camera == "verge") {
@@ -1036,6 +1095,27 @@ namespace moppe::game {
       stand = { car.point (door + displacement (
                                     -.16f * u::m, meters_t {}, -.40f * u::m)),
                 car.point (displacement (caddy_model::seat_passenger)) };
+    } else if (at_garden (script)) {
+      const auto& day = s.places.layout.market;
+      const auto* pair = day ? in_garden (*day) : nullptr;
+      if (!pair) {
+        std::cerr << "moppe: no garden walk here\n";
+        return;
+      }
+      const auto base = script == "market:flowers" ? trading_place (s, *pair)
+                        : script == "market:door"  ? pair->door
+                                                   : pair->gate;
+      const auto on_road = base.ground ().world (-4.3f * u::m, 4.27f * u::m);
+      stand = { s.ground.on_ground (on_road),
+                s.ground.on_ground (plan (base.at)) };
+      if (const auto* start = environment ("MOPPE_MARKET_START")) {
+        const auto dt = std::strtod (start, nullptr);
+        if (std::isfinite (dt) && dt > 0.)
+          s.session.logic ().m_bus_lead = dt * si::second;
+      } else if (script == "market:flowers") {
+        s.session.logic ().m_bus_lead = duration_t (pair->join - 7.f * u::s);
+      }
+      std::cerr << "moppe: on the way to " << day->name (pair->garden) << '\n';
     } else if (script == "market" || script == "market:lift" ||
                from_counter (script) || script == "market:fire" ||
                script == "market:road" || script == "market:guest" ||

@@ -86,7 +86,9 @@ namespace moppe::game::market {
         // junction. Keep clear of the parapet and find the abutment
         // if the tread here belongs to a different road above us.
         if (crossings && overhead.beyond < .64f * m &&
-            road.tier < terrain::WayTier::Trail)
+            (road.tier < terrain::WayTier::Trail ||
+             (road.tier == terrain::WayTier::Count &&
+              road.kind == terrain::Road::Kind::Road)))
           return {};
         if (road.benched && abs (road.across) < road.half_width)
           h = road.bench_height;
@@ -687,5 +689,65 @@ namespace moppe::game::market {
       }
     }
     return out;
+  }
+}
+
+namespace moppe::game::market {
+  bool find_lane (Neighbours& n,
+                  const MarketDay& day,
+                  const ConvivialPlacesPlan& built,
+                  const PlacesPlan& places,
+                  const PlaceGround& land,
+                  std::span<const plan_position_t> footsteps) {
+    using namespace lanes;
+    const auto period = land.period;
+    const auto a = n.gate.ground ();
+    const auto b = n.door.ground ();
+    const auto start = a.world ({}, 1.37f * m);
+    const auto end =
+      terrain::nearest_image (b.world ({}, 1.37f * m), start, period);
+    Line old { start };
+    for (auto v : footsteps)
+      push (old, v, period);
+    push (old, end, period);
+    Court court { land, old, {}, places.footbridges.get () };
+    court.protect (built, places, day);
+    for (auto f : { a, b }) {
+      // The basket peg and the first stride must be beside the
+      // threshold, clear of an outbuilding, a post or a through road.
+      for (auto q : { f.at,
+                      f.world (Neighbours::hook_side, {}),
+                      f.world ({}, .7f * m) }) {
+        q = terrain::nearest_image (q, start, period);
+        if (court.read (q).effort == scale_factor_t {})
+          return false;
+        if (land.roads) {
+          const auto r = land.roads->nearest (terrain::wrap (q, period));
+          if (r.found && r.kind == terrain::Road::Kind::Road &&
+              abs (r.across) < r.half_width + .7f * m)
+            return false;
+        }
+      }
+      auto q = f.world (Neighbours::hook_side, {});
+      court.claims.push_back (
+        { { terrain::nearest_image (q, start, period), f.across },
+          .105f * m,
+          .105f * m });
+    }
+    Net net { court, {}, 0, {}, {} };
+    auto link = net.trace (start, end);
+    if (link.empty ()) {
+      Net fine { court, {}, 0, {}, {} };
+      link = fine.trace (start, end, true);
+    }
+    if (link.empty ())
+      return false;
+    SiteTrail walk;
+    push (walk.points, a.at, period);
+    for (auto p : link)
+      push (walk.points, p, period);
+    push (walk.points, b.at, period);
+    n.walk = std::move (walk);
+    return arrange (n, land);
   }
 }

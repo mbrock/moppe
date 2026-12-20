@@ -3,6 +3,7 @@
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_contact.hh>
 #include <moppe/shared/fishing.hh>
+#include <moppe/shared/hand_over.hh>
 #include <moppe/shared/supper.hh>
 #include <moppe/shared/walker.hh>
 #include <moppe/spatial/geometry.hh>
@@ -1214,6 +1215,27 @@ namespace moppe::game {
   position_t hand_grip (const AvatarSkeleton& k, int i) {
     using namespace avatar_pose;
     return moved (k.wrist[i], palm (k.hand[i] ? *k.hand[i] : free_hand (k, i)));
+  }
+
+  void take_handle (AvatarSkeleton& k,
+                    int hand,
+                    displacement_t offset,
+                    blend_weight_t weight) {
+    if (weight <= blend_weight_t {})
+      return;
+    using namespace avatar_pose;
+    const auto target = moved (position (Vec3 ()), offset);
+    const auto up = unit_direction (Vec3 (0, 1, 0));
+    const auto out = hand ? k.right : -k.right;
+    const auto down = ease (1.23f * u::m, .9f * u::m, y_of (target));
+    const auto tilt = mix (-.22f * u::rad, -1.35f * u::rad, down);
+    grasp (k,
+           hand,
+           target,
+           { tilted (k.forward, up, tilt), out },
+           direction_value (out) * .46f - direction_value (up) -
+             direction_value (k.forward) * .49f,
+           weight);
   }
 
   position_t bowl_in_hand (const AvatarSkeleton& k) {

@@ -39,7 +39,7 @@ namespace moppe::game {
     }
     for (std::size_t i = 0; i < graph.places.size (); ++i) {
       const auto& p = graph.places[i];
-      if (p.node >= graph.nodes.size () || p.abandoned > age_t {})
+      if (p.abandoned > age_t {})
         continue;
       // A point on the map cannot eat or harvest. Require a built
       // kitchen or a real garden, and allow for the walk to the road.
@@ -67,7 +67,9 @@ namespace moppe::game {
       } else {
         continue;
       }
-      if (doors[i])
+      // A garden off the road graph can still have a neighbour.
+      // Only connected doors can receive orders from farther afield.
+      if (doors[i] && p.node < graph.nodes.size ())
         kitchen.push_back ({ i, range / pace });
     }
     traffic = market::exchange (graph, kitchen);
@@ -121,6 +123,21 @@ namespace moppe::game {
       if (trip.second)
         std::cerr << ", also " << *trip.second << " at "
                   << seconds_value (trip.second_ready) << " s";
+      std::cerr << '\n';
+    }
+    for (const auto& n : neighbours) {
+      std::cerr << "moppe: neighbours " << name (n.garden) << " and farm "
+                << n.farm << ", " << meters_value (n.walk.distance)
+                << " m, meet at " << meters_value (n.meeting) << " m, "
+                << seconds_value (n.leave) << " to " << seconds_value (n.join)
+                << " s, " << seconds_value (n.separate) << " s to "
+                << seconds_value (n.separate + n.back[0]) << " and "
+                << seconds_value (n.separate + n.back[1]) << " s"
+                << (n.worn ? ", followed" : "") << '\n';
+      std::cerr << "moppe: gate " << n.garden;
+      for (auto v : n.walk.points)
+        std::cerr << ' ' << meters_value (x_of (v)) << ' '
+                  << meters_value (z_of (v));
       std::cerr << '\n';
     }
     for (const auto& e : errands) {

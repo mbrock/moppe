@@ -212,7 +212,7 @@ namespace moppe {
       m_places.convivial_landscape.cast_shadows (r, frame.camera.position);
       m_places.landscape.cast_shadows (r, frame.camera.position);
       if (const auto& day = m_places.layout.market;
-          day && (!day->errands.empty () || !day->suppers.empty ())) {
+          day && day->has_visitors ()) {
         m_caster_dl.clear (frame.camera.position);
         market::draw_visits (r,
                              m_caster_dl,
@@ -640,7 +640,7 @@ namespace moppe {
 
       m_places.draw (r, m_world_dl.next (), frame, logic ());
       if (const auto& day = m_places.layout.market;
-          day && (!day->errands.empty () || !day->suppers.empty ())) {
+          day && day->has_visitors ()) {
         m_bus_riders.clear ();
         if (actors.active_mode == Doing::on_market_run ())
           m_bus_riders.push_back ({ .bus = logic ().m_bus,
