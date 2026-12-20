@@ -276,6 +276,8 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/boatyard_render.cc
   moppe/game/skiff_pilot.cc
   moppe/game/pier_ledger.cc
+  moppe/game/harbor.cc
+  moppe/game/market.cc
 )
 
 set(MOPPE_APPLICATION_SOURCES

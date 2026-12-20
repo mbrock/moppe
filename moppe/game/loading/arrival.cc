@@ -5,6 +5,7 @@
 #include <moppe/game/boatyard.hh>
 #include <moppe/game/demo_staging.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/market.hh>
 #include <moppe/game/memory_report.hh>
 #include <moppe/game/pier_ledger.hh>
 #include <moppe/game/river_stones.hh>
@@ -224,6 +225,15 @@ namespace moppe {
           trail.post, m_sign_names.size (), "Båtvarv", trail.points);
         m_sign_names.emplace_back ("Båtvarv");
       }
+      if (const auto& day = m_places.layout.market)
+        for (const auto& port : day->ports) {
+          const auto& trail = port.walk;
+          m_generated_world->add_footpath (trail.points);
+          const auto sign = port.name + "  ·  Hamn";
+          m_signs.add_path (
+            trail.post, m_sign_names.size (), sign, trail.points);
+          m_sign_names.push_back (sign);
+        }
       if (m_places.sauna) {
         const auto& trail = m_places.sauna_trail;
         m_generated_world->add_footpath (trail.points);

@@ -6,6 +6,7 @@
 #include <moppe/environment.hh>
 #include <moppe/game/boatyard.hh>
 #include <moppe/game/camp.hh>
+#include <moppe/game/market.hh>
 #include <moppe/game/rail_route.hh>
 #include <moppe/game/scene_lights.hh>
 #include <moppe/game/shore_plan.hh>
@@ -47,7 +48,8 @@ namespace moppe::game {
     bool fit_bearings (Jetty& pier,
                        const WorldGround& site,
                        proportion_t care,
-                       Boatyard* yard = nullptr) {
+                       Boatyard* yard = nullptr,
+                       Harbor* port = nullptr) {
       using namespace carpentry;
       const auto& land = site.surface ();
       const auto& roads = site.generated.road_surface ();
@@ -76,7 +78,8 @@ namespace moppe::game {
         return Sounding { top.height - meters_t (lake.delta_from_zero ()),
                           meters_t (roads.ground (at, *h) - lake) };
       };
-      auto stage = fit_brygga (pier.length, pier.half_width, care, bed);
+      auto stage = port ? fit_wharf (*port, bed, site.period ())
+                        : fit_brygga (pier.length, pier.half_width, care, bed);
       if (!stage)
         return false;
       if (yard) {
@@ -308,6 +311,14 @@ namespace moppe::game {
         layout.boatyard = std::make_shared<const Boatyard> (std::move (*yard));
       }
     }
+    if (const auto* setting = environment ("MOPPE_MARKETS");
+        !setting || *setting != '0') {
+      MOPPE_PROFILE_ZONE ("startup.sound_harbors");
+      sound_harbors (layout,
+                     ground.generated.route_graph (),
+                     ground.place_ground (),
+                     route_names);
+    }
     layout.index_footprints ();
     std::cerr << "moppe: railway: " << meters_value (rail.length ()) << " m, "
               << rail.buses () << " trains, " << rail.stops ().size ()
@@ -442,6 +453,32 @@ namespace moppe::game {
     }
     if (shore)
       fit_working_berth (layout, ground, shore->jetty);
+    if (layout.market && !layout.market->ports.empty ()) {
+      MOPPE_PROFILE_ZONE ("startup.fit_harbors");
+      auto day = std::make_shared<MarketDay> (*layout.market);
+      auto& ports = day->ports;
+      std::erase_if (ports, [&] (Harbor& h) {
+        if (!fit_bearings (
+              h.jetty, ground, .78f * proportion[one], nullptr, &h)) {
+          std::cerr << "moppe: " << h.name
+                    << " has a shore path but no safe berth\n";
+          return true;
+        }
+        layout.stages.push_back (h.jetty);
+        const auto& j = h.jetty;
+        std::cerr << "moppe: wharf " << h.name << " at "
+                  << meters_value (x_of (j.root)) << ' '
+                  << meters_value (y_of (j.root)) << ' '
+                  << meters_value (z_of (j.root)) << " facing "
+                  << direction_value (j.out)[0] << ' '
+                  << direction_value (j.out)[2] << ", walk "
+                  << meters_value (h.walk.distance) << " m, pier "
+                  << meters_value (j.length) << " m, depth "
+                  << meters_value (h.depth) << " m\n";
+        return false;
+      });
+      layout.market = std::move (day);
+    }
     {
       MOPPE_PROFILE_ZONE ("startup.build_camps");
       place_camps (

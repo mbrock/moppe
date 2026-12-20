@@ -158,6 +158,7 @@ namespace moppe::game {
   inline constexpr meters_t barn_ramp_length = 1.9f * u::m;
 
   struct Boatyard;
+  struct MarketDay;
 
   struct PlacesPlan {
     std::optional<Landing> landing;
@@ -169,6 +170,7 @@ namespace moppe::game {
     // The survey runs before the trees stand. A final copy keeps the
     // fitted jetty and the soundings to the as-built receiving pier.
     std::shared_ptr<const Boatyard> boatyard;
+    std::shared_ptr<const MarketDay> market;
     // Old fire rings by trees fit for a hammock: good camps.
     std::vector<position_t> hearths;
     // Ground kept clear of trees and loose rock round what is built.

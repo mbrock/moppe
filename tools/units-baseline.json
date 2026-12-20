@@ -43,11 +43,11 @@
     },
     "Game logic": {
       "share": 98.6,
-      "files": 263,
-      "typed": 8762,
+      "files": 267,
+      "typed": 8811,
       "raw_float": 50,
       "raw_vector": 77,
-      "escapes": 3865
+      "escapes": 3871
     },
     "Garden planner": {
       "share": 63.9,
@@ -58,12 +58,12 @@
       "escapes": 511
     },
     "HUD & map": {
-      "share": 93.0,
+      "share": 93.1,
       "files": 24,
-      "typed": 2016,
+      "typed": 2025,
       "raw_float": 145,
       "raw_vector": 6,
-      "escapes": 660
+      "escapes": 664
     },
     "NHAL renderer": {
       "share": 68.9,
@@ -87,7 +87,7 @@
       "typed": 1824,
       "raw_float": 15,
       "raw_vector": 8,
-      "escapes": 769
+      "escapes": 777
     },
     "Platform game interface": {
       "share": 93.9,
@@ -131,8 +131,8 @@
     },
     "Tests": {
       "share": 69.0,
-      "files": 183,
-      "typed": 2648,
+      "files": 184,
+      "typed": 2654,
       "raw_float": 931,
       "raw_vector": 261,
       "escapes": 2564

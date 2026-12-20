@@ -5,6 +5,7 @@
 #include <moppe/game/affordances.hh>
 #include <moppe/game/boatyard.hh>
 #include <moppe/game/capture_scripts.hh>
+#include <moppe/game/market.hh>
 #include <moppe/game/riga_reel.hh>
 #include <moppe/game/skiff_pilot.hh>
 #include <moppe/game/staging_lane.hh>
@@ -69,6 +70,11 @@ namespace moppe::game {
         line << ' ' << v[0] << ' ' << v[1] << ' ' << v[2];
       line << ' ' << int (s.session.logic ().m_camp.resting) << '\n';
       std::cerr << line.str ();
+    }
+
+    const Harbor* visit_harbor (const PlacesPlan& places) {
+      const auto* name = environment ("MOPPE_HARBOR");
+      return places.market ? places.market->harbor (name ? name : "") : nullptr;
     }
 
     // Aim a few metres beyond the walker's perpendicular foot on the
@@ -594,6 +600,21 @@ namespace moppe::game {
       stand = { car.point (door + displacement (
                                     -.16f * u::m, meters_t {}, -.40f * u::m)),
                 car.point (displacement (caddy_model::seat_passenger)) };
+    } else if (script == "harbor" || script == "harbor:road") {
+      const auto* port = visit_harbor (s.places.layout);
+      if (!port) {
+        std::cerr << "moppe: no working harbor by that name\n";
+        return;
+      }
+      const auto& pier = port->jetty;
+      const auto& walk = port->walk.points;
+      if (script == "harbor:road")
+        stand = { s.ground.on_ground (walk.front ()),
+                  s.ground.on_ground (walk[1]) };
+      else
+        stand = { moved (pier.root, pier.out, -10.6f * u::m),
+                  moved (pier.root, pier.out, pier.length) };
+      std::cerr << "moppe: carrying lane to " << port->name << '\n';
     } else if (script == "shore:yard" || script == "shore:home" ||
                script == "shore:delivery" || script == "shore:return") {
       const auto& yard = s.places.layout.boatyard;
@@ -1121,24 +1142,28 @@ namespace moppe::game {
                            s.session.mount_within_reach () == Machine::caddy;
       return input;
     }
-    if (script == "shore:home" || script == "shore:yard") {
+    if (script == "shore:home" || script == "shore:yard" ||
+        script == "harbor" || script == "harbor:road") {
       const auto& yard = s.places.layout.boatyard;
-      if (!yard)
+      const bool fishing = script.starts_with ("harbor");
+      const auto* port = fishing ? visit_harbor (s.places.layout) : nullptr;
+      if (fishing ? !port : !yard)
         return input;
       const auto& walker = s.session.walker ();
-      const auto& pier = yard->jetty;
+      const auto& pier = port ? port->jetty : yard->jetty;
+      const auto& path = port ? port->walk : yard->path;
       const auto tip = moved (pier.root, pier.out, pier.length);
       const auto period = s.ground.period ();
       const SiteFrame bay { pier.root, pier.out };
       const auto offset = bay.local (walker.position (), period);
       const auto gap = length (plan (offset));
       auto aim = tip;
-      if (script == "shore:home" && gap > 8.f * u::m &&
+      if ((script == "shore:home" || script == "harbor:road") &&
+          gap > 8.f * u::m &&
           (gap > pier.length + 2.f * u::m || z_of (offset) < meters_t {} ||
            abs (x_of (offset)) > pier.half_width))
-        aim = at_height (
-          along_trail (yard->path, plan (walker.position ()), period),
-          meters_t {});
+        aim = at_height (along_trail (path, plan (walker.position ()), period),
+                         meters_t {});
       const auto target =
         terrain::nearest_image (aim, walker.position (), s.ground.period ());
       const auto reading = steer_toward (
