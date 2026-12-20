@@ -6,6 +6,7 @@
 #include <moppe/map/surface.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/shared/fishing.hh>
+#include <moppe/shared/supper.hh>
 #include <moppe/terrain/fine_terrain_cache.hh>
 
 #include <tests/test.hh>
@@ -1211,5 +1212,47 @@ MOPPE_TEST (place_rest_keeps_a_full_basket_in_the_other_hand) {
     MOPPE_CHECK (x_of (floor) < -.40f * u::m);
     MOPPE_CHECK_NEAR (
       meters_value (y_of (floor)), bench ? .484f : -.058f, .001f);
+  }
+}
+
+MOPPE_TEST (supper_spoon_meets_the_soup_and_both_bites_reach_the_lips) {
+  const PlaceRest rest { .kind = PlaceRest::Kind::bench };
+  constexpr auto m = u::m;
+  for (auto yaw : { -.21f, 0.f, .21f }) {
+    const auto at = [&] (seconds_t t) {
+      auto body = pose_sitting (
+        rest, yaw * u::rad, {}, t, WalkerPose {}, 1.f * proportion[one]);
+      eat_from_bowl (body, Spoonful { t });
+      return body;
+    };
+    auto prev = at (-.01f * u::s);
+    MOPPE_CHECK (!prev.spoon);
+    for (int tick = 0; tick <= 860; ++tick) {
+      const auto t = tick * .01f * u::s;
+      auto k = at (t);
+      for (int i = 0; i < 2; ++i) {
+        MOPPE_CHECK ((k.wrist[i] - prev.wrist[i]).magnitude () < .029f * m);
+        MOPPE_CHECK ((k.heel[i] - prev.heel[i]).magnitude () < .001f * m);
+        MOPPE_CHECK (abs ((k.wrist[i] - k.elbow[i]).magnitude () -
+                          avatar_size::forearm) < .001f * m);
+      }
+      if (tick == 98 || tick == 211 || tick == 432 || tick == 577) {
+        MOPPE_CHECK (k.spoon.has_value ());
+        const auto tip =
+          hand_grip (k, 1) + quantity_cast<isq::position_vector> (
+                               along (k.spoon->axis, SpoonFrame::reach));
+        const auto mouth = k.neck + quantity_cast<isq::position_vector> (
+                                      along (k.head_forward, .154f * m) +
+                                      along (k.head_up, .093f * m));
+        const auto soup =
+          bowl_in_hand (k) + quantity_cast<isq::position_vector> (
+                               displacement ({}, .057f * m, {}));
+        const bool biting = tick == 211 || tick == 577;
+        MOPPE_CHECK ((tip - (biting ? mouth : soup)).magnitude () < .032f * m);
+        MOPPE_CHECK (y_of (soup) > y_of (k.pelvis) + .09f * m);
+      }
+      prev = k;
+    }
+    MOPPE_CHECK (!prev.spoon);
   }
 }

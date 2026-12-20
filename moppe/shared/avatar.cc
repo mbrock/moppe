@@ -3,6 +3,7 @@
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_contact.hh>
 #include <moppe/shared/fishing.hh>
+#include <moppe/shared/supper.hh>
 #include <moppe/shared/walker.hh>
 #include <moppe/spatial/geometry.hh>
 
@@ -1213,6 +1214,68 @@ namespace moppe::game {
   position_t hand_grip (const AvatarSkeleton& k, int i) {
     using namespace avatar_pose;
     return moved (k.wrist[i], palm (k.hand[i] ? *k.hand[i] : free_hand (k, i)));
+  }
+
+  position_t bowl_in_hand (const AvatarSkeleton& k) {
+    using namespace avatar_pose;
+    return moved (hand_grip (k, 0),
+                  along (k.right, .094f * u::m) +
+                    displacement ({}, -.04f * u::m, {}));
+  }
+
+  void eat_from_bowl (AvatarSkeleton& k, Spoonful meal) {
+    if (!meal.lifted ())
+      return;
+    using namespace avatar_pose;
+    constexpr auto m = u::m;
+    constexpr auto s = u::s;
+    const auto t = meal.age;
+    const auto weight =
+      scaled (ease (seconds_t {}, .76f * s, t), ease (8.53f * s, 7.64f * s, t));
+    const auto stroke = [=] (seconds_t at) {
+      return scaled (ease (at, at + .85f * s, t),
+                     ease (at + 2.37f * s, at + 1.26f * s, t));
+    };
+    const auto bite = std::max (stroke (1.09f * s), stroke (4.72f * s));
+    const auto up = unit_direction (Vec3 (0, 1, 0));
+    const auto& right = k.right;
+    const auto& front = k.forward;
+    const auto left =
+      moved (k.chest,
+             along (front, .295f * m) - along (right, .166f * m) -
+               along (up, mix (.139f * m, .091f * m, bite)));
+    grasp (k,
+           0,
+           left,
+           { tilted (front, up, .37f * u::rad), -right },
+           -direction_value (right) * .46f - direction_value (up),
+           weight);
+    const auto mouth = moved (
+      k.neck, along (k.head_forward, .154f * m) + along (k.head_up, .093f * m));
+    const auto soup = moved (bowl_in_hand (k), up, .057f * m);
+    const auto arc = scaled (.211f * m, bite, complement (bite));
+    const auto aim = moved (mix (soup, mouth, bite), front, arc);
+    const auto axis = tilted (
+      tilted (-right, front, mix (.41f * u::rad, -1.13f * u::rad, bite)),
+      up,
+      mix (-.44f * u::rad, .24f * u::rad, bite));
+    const auto hand = project_onto_plane (
+      tilted (front, up, mix (.16f * u::rad, .97f * u::rad, bite)), axis);
+    grasp (k,
+           1,
+           moved (aim, -axis, SpoonFrame::reach),
+           { hand, cross_dir (axis, hand) },
+           direction_value (right) * .36f - direction_value (up) -
+             direction_value (front) * .26f,
+           weight);
+    k.spoon = SpoonFrame { axis };
+    k.mouth_open =
+      ease (.71f * blend_weight[one], .96f * blend_weight[one], bite);
+    k.focus = std::max (k.focus, .88f * bite);
+    k.eyes_aside = scaled (k.eyes_aside, complement (bite));
+    k.eyes_closed = std::max (
+      k.eyes_closed,
+      .92f * ease (.86f * blend_weight[one], 1.f * blend_weight[one], bite));
   }
 
   AvatarSkeleton pose_on_ground (const WalkerPose& source,

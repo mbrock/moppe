@@ -25,6 +25,7 @@ namespace moppe::game {
                       std::optional<AvatarSkeleton::Pack> hanging = {},
                       const AvatarSkeleton* posed = nullptr);
 
+  void render_spoon (render::DrawList&, const AvatarSkeleton&);
   // Shared between the walking hands and the fireside bench.
   void render_canteen (render::DrawList& dl,
                        const CanteenFrame& frame,

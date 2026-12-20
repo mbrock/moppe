@@ -627,6 +627,11 @@ namespace moppe::game {
     }
   }
 
+  void render_spoon (render::DrawList& dl, const AvatarSkeleton& k) {
+    if (k.spoon)
+      draw_spoon (dl, k);
+  }
+
   void render_canteen (render::DrawList& dl,
                        const CanteenFrame& frame,
                        bool filtered,
@@ -680,8 +685,7 @@ namespace moppe::game {
         draw, hand_grip (k, 0), walker.hose->aim, walker.hose->spraying);
     if (k.canteen)
       draw_canteen (draw, *k.canteen, walker.canteen->filtered, time);
-    if (k.spoon)
-      draw_spoon (draw, k);
+    render_spoon (draw, k);
     if (walker.holding_phone && !walker.swimming && !walker.hose &&
         !walker.rod && !walker.rope_end)
       draw_phone (draw, k);
