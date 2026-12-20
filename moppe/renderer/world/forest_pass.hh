@@ -73,7 +73,7 @@ namespace moppe::nhal::world {
     // Uploads decoupled global stand rasters (closure + litter) once per world.
     bool set_stand (const render::ForestStandSetup& setup);
 
-    // Initializes the fixed-budget GPU block pool for per-tile streaming.
+    // Starts an empty block pool for per-tile streaming.
     void begin_forest_tiles (spatial_extent_t period, int tiles_x, int tiles_z);
 
     // Stages one periodic forest tile into the streaming block pool.
@@ -176,7 +176,7 @@ namespace moppe::nhal::world {
 
     Pipeline m_draw, m_draw_wood, m_draw_opaque, m_draw_handoff, m_root_ao,
       m_cull, m_shadow_pipeline, m_far_shadow, m_leaves, m_canopy_macro,
-      m_stand_cull, m_draw_stand_bricks;
+      m_stand_cull, m_draw_stand_bricks, m_copy_trees;
     Buffer m_far_indices, m_root_ao_indices, m_stand_indices;
     Buffer m_records, m_candidates, m_visible, m_arguments, m_vertices,
       m_indices, m_stand_bricks, m_stand_arguments;
@@ -206,7 +206,7 @@ namespace moppe::nhal::world {
     std::vector<std::uint32_t> m_slot_of_instance;
     std::vector<std::uint32_t> m_pending_removals;
     bool m_streaming = false;
-    bool m_pool_full_logged = false;
+    std::uint32_t m_next_block = 0;
     std::uint32_t m_pool_blocks = 0;
     std::uint64_t m_frame_serial = 0;
     std::vector<std::uint32_t> m_free_blocks;

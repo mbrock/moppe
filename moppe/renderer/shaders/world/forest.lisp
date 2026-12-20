@@ -593,6 +593,20 @@
 (define-shader-program forest-cull
   :compute forest-cull-compute)
 
+;;; One group per old pool block. Copy raw bits, including packed tree IDs.
+(define-shader forest-copy-compute
+    (:stage :compute
+     :workgroup-size (256 1 1)
+     :inputs ((invocation :uvec3 :built-in :global-invocation-id))
+     :resources ((old-trees :storage-buffer :binding 0 :element :uvec4)
+                 (new-trees :storage-buffer :binding 1 :element :uvec4
+                            :access :read-write)))
+  (let* ((row (swizzle invocation :x)))
+    (set-buffer-element new-trees row (buffer-element old-trees row))))
+
+(define-shader-program forest-copy
+  :compute forest-copy-compute)
+
 ;;; A birch leaf's colour as it ripens, in display space: summer green,
 ;;; tired olive, lime, lemon, gold, amber, and at the last russet.
 (define-shader-function autumn-leaf (ripe)

@@ -154,6 +154,8 @@ namespace moppe::nhal::world {
 
     m_cull = device.create_compute_pipeline (
       { &shaders::forest_cull::program, s.forest_cull, "forest culling" });
+    m_copy_trees = device.create_compute_pipeline (
+      { &shaders::forest_copy::program, s.forest_copy, "forest pool growth" });
 
     RenderPipelineDesc tree_caster = caster;
     tree_caster.program = &shaders::forest_shadow::program;
@@ -572,7 +574,7 @@ namespace moppe::nhal::world {
     m_free_blocks.clear ();
     m_retired_blocks.clear ();
     m_pool_blocks = 0;
-    m_pool_full_logged = false;
+    m_next_block = 0;
   }
 
   void ForestPass::ensure_draw_resources () {
@@ -866,34 +868,18 @@ namespace moppe::nhal::world {
   void ForestPass::begin_forest_tiles (spatial_extent_t period,
                                        int tiles_x,
                                        int tiles_z) {
-    Device& device = m_frame.device ();
     destroy_forest_buffers ();
-    m_streaming = true;
     m_first_upload = true;
     const plan_extent_t p = core::world_period (period);
     m_grid.init_streaming (p, tiles_x, tiles_z);
-    if (x_of (p) <= 0.f * u::m || z_of (p) <= 0.f * u::m)
-      return;
-    // Fixed upper bound: 8192 blocks * 64 trees * 64 B = 32 MiB VRAM across
-    // any world extent (10 km, 40 km, 100 km+). Small test worlds size down.
-    constexpr std::uint32_t max_pool_blocks = 8192u;
-    const auto area = value_cast<double> (x_of (p)) * z_of (p);
-    const auto estimated = std::uint32_t (std::ceil (
-      std::max (1.0, area.numerical_value_in (u::m * u::m) / 1e6) * 400.0));
-    m_pool_blocks = std::clamp (estimated, 256u, max_pool_blocks);
-    m_records =
-      device.create_buffer ({ .size = std::uint64_t (m_pool_blocks) *
-                                      ForestBlock::size * sizeof (TreeRecord),
-                              .label = "forest records pool" });
-    m_free_blocks.resize (m_pool_blocks);
-    for (std::uint32_t i = 0; i < m_pool_blocks; ++i)
-      m_free_blocks[i] = m_pool_blocks - 1u - i;
-    ensure_draw_resources ();
+    m_streaming = x_of (p) > 0.f * u::m && z_of (p) > 0.f * u::m;
+    if (m_streaming)
+      ensure_draw_resources ();
   }
 
   void ForestPass::set_forest_tile (
     int tx, int tz, std::span<const render::ForestInstance> instances) {
-    if (!m_streaming || !m_records)
+    if (!m_streaming)
       return;
     const auto& dims = m_grid.dimensions ();
     if (dims[0] <= 0 || dims[1] <= 0)
@@ -911,24 +897,19 @@ namespace moppe::nhal::world {
     const std::uint32_t count = std::uint32_t (instances.size ());
     const std::uint32_t blocks_needed =
       (count + ForestBlock::size - 1) / ForestBlock::size;
-    if (m_free_blocks.size () < blocks_needed) {
-      if (!m_pool_full_logged) {
-        m_pool_full_logged = true;
-        std::fprintf (stderr,
-                      "moppe: forest pool full (%u blocks); deferring tile\n",
-                      m_pool_blocks);
-      }
-      return;
-    }
     PendingTileUpload upload;
     upload.key = tile_key (wx, wz);
     upload.fade_in = fade_in;
     upload.tx = wx;
     upload.tz = wz;
     upload.blocks.resize (blocks_needed);
-    for (std::uint32_t b = 0; b < blocks_needed; ++b) {
-      upload.blocks[b].number = m_free_blocks.back ();
-      m_free_blocks.pop_back ();
+    for (auto& block : upload.blocks) {
+      if (m_free_blocks.empty ()) {
+        block.number = m_next_block++;
+      } else {
+        block.number = m_free_blocks.back ();
+        m_free_blocks.pop_back ();
+      }
     }
     upload.records.resize (count);
     for (std::uint32_t i = 0; i < count; ++i) {
@@ -992,8 +973,32 @@ namespace moppe::nhal::world {
       m_retired_blocks.pop_front ();
     }
     bool uploaded = false;
-    if (m_streaming && m_records && !m_pending_uploads.empty ()) {
+    if (m_streaming && !m_pending_uploads.empty ()) {
       Device& device = m_frame.device ();
+      // Batch the whole frame's demand. Grow in MiB steps so crossing a
+      // tile boundary rarely needs a copy. Keep every slot at its old offset.
+      if (m_next_block > m_pool_blocks) {
+        constexpr auto block_bytes = ForestBlock::size * sizeof (TreeRecord);
+        static_assert (block_bytes == 256 * 16); // One forest-copy group.
+        constexpr std::uint32_t step = (1u << 20) / block_bytes;
+        const auto capacity = (m_next_block + step - 1) / step * step;
+        const Buffer pool = device.create_buffer ({
+          .size = capacity * block_bytes,
+          .usage = buffer_storage_write,
+          .label = "forest records pool",
+        });
+        if (m_records) {
+          device.begin_compute_pass ("forest pool growth");
+          device.set_pipeline (m_copy_trees);
+          device.set_buffer (0, m_records);
+          device.set_buffer (1, pool);
+          device.dispatch (m_pool_blocks);
+          device.end_compute_pass ();
+          device.destroy (m_records);
+        }
+        m_records = pool;
+        m_pool_blocks = capacity;
+      }
       // Cap transient arena usage well inside the 16 MiB per-frame arena.
       constexpr std::size_t max_bytes_per_frame = 8u << 20;
       std::size_t bytes_sent = 0;

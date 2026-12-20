@@ -402,9 +402,10 @@ staged passes:
    Global 1024² canopy closure and leaf litter rasters plus analytic autumn
    elevation quantiles are synthesized once at activation (`set_forest_stand`)
    directly from `GeneratedWorld` readings, keeping horizon GI and distant
-   canopy shading invariant as tiles stream. `ForestPass` uses a fixed-budget
-   (≤ 32 MiB) GPU block pool with frame-in-flight block retirement and budgeted
-   `copy_to_buffer` uploads (zero `forest.lisp` shader changes). Trees are
+   canopy shading invariant as tiles stream. `ForestPass` grows its GPU pool
+   in 1 MiB steps to fit resident, queued and retiring blocks. `forest-copy`
+   preserves slot numbers on growth before budgeted `copy_to_buffer` uploads.
+   The pool keeps its high-water capacity until the world changes. Trees are
    generated deterministically per 128 m tile via micro-cell hashed proposals
    and 1-hop local Matérn-II thinning with collision-free `TreeId`s,
    fine-terrain snapping, `FelledSet` persistence across eviction/reload and
