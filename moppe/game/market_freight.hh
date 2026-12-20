@@ -5,12 +5,15 @@
 #include <moppe/game/market_walk.hh>
 
 #include <functional>
+#include <string>
 #include <vector>
 
 namespace moppe::game::market {
   struct Handling {
     std::size_t hall {};
     Kerb parking;
+    SiteTrail passenger;
+    std::string ticket;
     // From the cab, then alternating empty and carrying until back
     // at the cab. The odd legs correspond to the boxes, in order.
     struct Carry {
@@ -32,6 +35,7 @@ namespace moppe::game::market {
     Handling load, unload;
     MotorWay road;
     std::optional<Homeward> homeward;
+    std::vector<plan_position_t> itinerary;
 
     // The same stop, door, movement and timetable for a spectator,
     // a passenger and the driver. Alight before the next boarding.

@@ -5,6 +5,8 @@
 #include <moppe/game/game_session.hh>
 #include <moppe/game/keeper.hh>
 #include <moppe/game/market.hh>
+#include <moppe/game/market_call.hh>
+#include <moppe/game/market_chart.hh>
 #include <moppe/game/market_company.hh>
 #include <moppe/game/market_motor.hh>
 #include <moppe/game/market_ride.hh>
@@ -467,4 +469,70 @@ MOPPE_TEST (market_return_needs_time_dry_tyres_and_an_empty_apron) {
   MOPPE_CHECK (try_it ().has_value ());
   job.unload.back = round_time - 45.f * s;
   MOPPE_CHECK (!try_it ());
+}
+
+MOPPE_TEST (market_bench_separates_loading_and_departure_on_the_same_road) {
+  using namespace test_lorry;
+  const auto period = plan_extent (2000.f * m, 2000.f * m);
+  MarketDay day;
+  auto& job = day.hauls.emplace_back ();
+  job.load.out = 90.f * s;
+  job.unload.hall = 1;
+  job.unload.back = 420.f * s;
+  auto& run = day.traffic.runs.emplace_back ();
+  run.depart = 173.f * s;
+  run.arrive = 350.f * s;
+  job.homeward.emplace ();
+  job.homeward->depart = 1900.f * s;
+  job.homeward->arrive = 2100.f * s;
+  for (auto x : { 1993, 622 }) {
+    auto& h = day.halls.emplace_back ();
+    h.frame.at = at_height (plan_position (x * m, 70.f * m), {});
+    h.bay.guest = displacement (1.72f * m, .52f * m, -4.25f * m);
+  }
+  auto seat = [&] (int i) {
+    const auto& h = day.halls[i];
+    return h.frame.world (*h.bay.guest);
+  };
+  auto first = next_call (day, seat (0), period, play_time (80));
+  auto last = next_call (day, seat (0), period, play_time (105));
+  auto back = next_call (day, seat (1), period, play_time (650));
+  MOPPE_CHECK (first && first->kind == market::Call::Kind::loading);
+  MOPPE_CHECK (last && last->kind == market::Call::Kind::departure);
+  MOPPE_CHECK (last->slot != first->slot && last->wait == 33.f * s);
+  MOPPE_CHECK (back && back->kind == market::Call::Kind::homeward);
+
+  GameLogicState logic;
+  auto& path = day.errands.emplace_back ().walk.points;
+  path = { plan_position (112.f * m, 70.f * m),
+           plan_position (1993.f * m, 70.f * m) };
+  job.load.parking.frame.at = path.back ();
+  auto road = chart (day, logic, seat (0), period);
+  auto near = unfold (day, road, period);
+  MOPPE_CHECK (road.hall == 0 && road.service == &job && !road.aboard);
+  MOPPE_CHECK (near && near->width < 206.f * m);
+  logic.m_doing = Doing::on_market_run ();
+  logic.m_total_time = play_time (1020);
+  job.itinerary = { path.back (), plan (seat (1)) };
+  road = chart (day, logic, seat (1), period);
+  MOPPE_CHECK (road.aboard && road.hall == 0 && road.back);
+  const auto wide = unfold (day, road, period);
+  MOPPE_CHECK (wide && wide->width > 1000.f * m && wide->width < 1100.f * m);
+
+  logic.m_doing = Doing::on_foot ();
+  auto& p = day.suppers.emplace_back ();
+  p.hall = 1;
+  p.delivery = 5;
+  p.fire.at = at_height (plan_position (842.f * m, 70.f * m), {});
+  p.walk.distance = 264.f * m;
+  auto& note = logic.m_hospitality.book.emplace_back ();
+  note.delivery = 5;
+  note.given = play_time (538);
+  note.shared = play_time (880);
+  auto meal = [&] { return chart (day, logic, p.fire.at, period); };
+  MOPPE_CHECK (meal ().trail == &p && meal ().after_supper);
+  logic.m_total_time = play_time (1920);
+  MOPPE_CHECK (!meal ().service);
+  logic.m_total_time = play_time (5520);
+  MOPPE_CHECK (!meal ().trail);
 }

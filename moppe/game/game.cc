@@ -1616,7 +1616,11 @@ namespace moppe {
       // M enlarges the navigator. Enter unfolds the atlas. Pressing
       // either M or Escape there returns to the corner first.
       if (down && k == Key::Enter && map.expanded () && !dialog_open ()) {
-        map.show (MapSheet::View::Whole);
+        if (!(logic ().m_camp.resting ||
+              logic ().m_doing == Doing::on_market_run () ||
+              logic ().m_hospitality.carrying) ||
+            !m_heads_up.market_map (hud_world ()))
+          map.show (MapSheet::View::Whole);
         m_heads_up.map_dragging = false;
         m_heads_up.map_pointer.reset ();
         sync_pointer_capture ();

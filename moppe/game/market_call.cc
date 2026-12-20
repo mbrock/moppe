@@ -47,11 +47,15 @@ namespace moppe::game::market {
                 11.f * s);
     for (const auto& job : day.hauls) {
       consider (job.load.hall, Kind::loading, job.load.out, 6.f * s);
+      const auto departure = day.traffic.runs[job.run].depart;
+      consider (job.load.hall, Kind::departure, departure, Call::boarding);
       consider (
         job.unload.hall, Kind::van, day.traffic.runs[job.run].arrive, 10.f * s);
       if (job.homeward)
-        consider (
-          job.unload.hall, Kind::homeward, job.homeward->depart, 35.f * s);
+        consider (job.unload.hall,
+                  Kind::homeward,
+                  job.homeward->depart,
+                  Call::boarding);
     }
     for (const auto& p : day.suppers) {
       consider (p.hall, Kind::supper, p.ready, (p.errand ? 7.f : -1.f) * s);

@@ -305,6 +305,7 @@ namespace moppe::game::market {
         best = Hall { stop,
                       s.name,
                       other_end,
+                      "Market at " + s.name,
                       by_road,
                       SiteFrame::at_height (lot, datum),
                       std::move (*bay) };

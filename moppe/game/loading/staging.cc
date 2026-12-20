@@ -253,8 +253,8 @@ namespace moppe {
         m_fine_terrain->prime_around (plan (session ().subject_position ()), 1);
         upload_fine_terrain (r, true);
       }
-      // MOPPE_MAP=whole|near|crossing|supper|lane starts with the map open for
-      // a capture of it.
+      // MOPPE_MAP=whole|near|crossing|supper|lane|market starts with the map
+      // open for a capture of it.
       if (const char* mode = moppe::environment ("MOPPE_MAP")) {
         const auto& yard = m_places.layout.boatyard;
         auto& map = m_heads_up.map;
@@ -272,9 +272,13 @@ namespace moppe {
                                                 session ().subject_position (),
                                                 m_places.layout.period)
                              : nullptr;
-        if ((which == "crossing" && yard && !yard->crossing.points.empty ()) ||
-            (visit && !visit->walk.points.empty ()) ||
-            (lane && !lane->walk.points.empty ())) {
+        if (which == "market") {
+          if (!m_heads_up.market_map (hud_world ()))
+            map.show (MapSheet::View::Near);
+        } else if ((which == "crossing" && yard &&
+                    !yard->crossing.points.empty ()) ||
+                   (visit && !visit->walk.points.empty ()) ||
+                   (lane && !lane->walk.points.empty ())) {
           const auto& line = visit  ? visit->walk.points
                              : lane ? lane->walk.points
                                     : yard->crossing.points;

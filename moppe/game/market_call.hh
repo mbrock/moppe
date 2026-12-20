@@ -14,10 +14,12 @@ namespace moppe::game::market {
   // What can be seen from a particular bench. Only people whose
   // journeys actually play out here are on this little timetable.
   struct Call {
+    static constexpr seconds_t boarding = 35.f * u::s;
     enum class Kind {
       garden,
       quay,
       loading,
+      departure,
       van,
       homeward,
       supper,

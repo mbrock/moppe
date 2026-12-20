@@ -107,6 +107,9 @@ namespace moppe::game {
     // Retire the local map painter before releasing its source world.
     void forget_map ();
 
+    // Unfold the relevant approaches, or the whole booked road aboard.
+    bool market_map (const HudWorld& w);
+
     // Walker first. Valid until the next call or a change to the map
     // (the waypoint name, for example, belongs to the current pin).
     std::span<const MapSheet::Mark>

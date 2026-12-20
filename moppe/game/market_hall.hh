@@ -34,6 +34,7 @@ namespace moppe::game::market {
     Stop stop;
     std::string name;
     std::string other_end;
+    std::string label;
     meters_t by_road {};
     SiteFrame frame;
     carpentry::WorkBay bay;

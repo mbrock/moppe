@@ -148,7 +148,8 @@ namespace moppe::game {
     void footway (render::CurveList& curves,
                   const MapViewTransform& view,
                   std::span<const plan_position_t> line,
-                  DisplayColor ink = { .77f, .165f, .064f });
+                  DisplayColor ink = { .77f, .165f, .064f },
+                  meters_t limit = 6500.f * u::m);
     void waterway (render::CurveList& curves,
                    const MapViewTransform& view,
                    std::span<const plan_position_t> line);

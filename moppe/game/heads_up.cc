@@ -18,6 +18,8 @@
 #include <moppe/game/map_vectors_ink.hh>
 #include <moppe/game/market.hh>
 #include <moppe/game/market_call.hh>
+#include <moppe/game/market_chart.hh>
+#include <moppe/game/market_ride.hh>
 #include <moppe/game/opening_director.hh>
 #include <moppe/game/rescue_cutscene.hh>
 #include <moppe/game/sauna_model.hh>
@@ -43,13 +45,13 @@ namespace moppe::game {
   }
 
   namespace {
-    const market::Provisions* supper_way (const HudWorld& w) {
-      const auto& logic = w.session.logic ();
-      return market::invitation (w.places.market.get (),
-                                 logic.m_hospitality,
-                                 bus_time (logic),
-                                 w.session.subject_position (),
-                                 w.places.period);
+    market::Reading trade_here (const HudWorld& w) {
+      if (!w.places.market)
+        return {};
+      return market::chart (*w.places.market,
+                            w.session.logic (),
+                            w.session.subject_position (),
+                            w.places.period);
     }
 
     const market::Neighbours* lane_here (const HudWorld& w) {
@@ -61,8 +63,33 @@ namespace moppe::game {
                    MapPen& pen,
                    render::CurveList& curves,
                    const MapViewTransform& view) {
-      if (const auto* visit = supper_way (w))
-        pen.footway (curves, view, visit->walk.points);
+      const auto place = trade_here (w);
+      const DisplayColor ticket { .57f, .205f, .056f };
+      if (place.trail)
+        pen.footway (curves,
+                     view,
+                     place.trail->walk.points,
+                     place.after_supper ? ticket
+                                        : DisplayColor (.77f, .165f, .064f));
+      if (const auto* van = place.service) {
+        if (place.aboard || (view.span_x > 750.f * u::m && !place.trail))
+          pen.footway (curves, view, van->itinerary, ticket, 42000.f * u::m);
+        if (!place.aboard && (!place.trail || place.after_supper)) {
+          const auto& stop = place.back ? van->unload : van->load;
+          pen.footway (curves, view, stop.passenger.points, ticket);
+        }
+      }
+      if (place.hall && !place.trail && !place.aboard &&
+          view.span_x < 750.f * u::m)
+        for (const auto& e : w.places.market->errands)
+          if (e.hall == *place.hall) {
+            const bool catch_of_day = e.goods == market::Goods::herring;
+            pen.footway (curves,
+                         view,
+                         e.walk.points,
+                         catch_of_day ? DisplayColor (.04f, .27f, .51f)
+                                      : DisplayColor (.065f, .33f, .17f));
+          }
       if (view.span_x > 975.f * u::m)
         return;
       if (const auto* pair = lane_here (w)) {
@@ -355,6 +382,7 @@ namespace moppe::game {
                             : std::nullopt;
         if (!call)
           return same ("Watch the market");
+        const auto& day = w.places.market;
         using Kind = market::Call::Kind;
         const auto work = [&] {
           switch (call->kind) {
@@ -362,6 +390,8 @@ namespace moppe::game {
             return "the gardener";
           case Kind::quay:
             return "the catch";
+          case Kind::departure:
+            return "the last call to board";
           case Kind::loading:
             return "the driver";
           case Kind::van:
@@ -377,6 +407,23 @@ namespace moppe::game {
           }
           return "the market";
         };
+        if (call->kind == Kind::homeward || call->kind == Kind::departure)
+          for (const auto& job : day->hauls) {
+            const bool back = call->kind == Kind::homeward;
+            const auto& stop = back ? job.unload : job.load;
+            if (call->hall == stop.hall) {
+              const auto& to =
+                day->halls[back ? job.load.hall : job.unload.hall];
+              return { std::string (call->next_round ? "Next ride to "
+                                                     : "Wait to board for ") +
+                         to.name + " · F to rise",
+                       "Pickup in " +
+                         std::to_string (int (std::ceil (
+                           seconds_value (call->wait + market::Call::boarding) /
+                           60.f))) +
+                         " min" };
+            }
+          }
         return { std::string (call->next_round ? "Next round, wait for "
                                                : "Wait for ") +
                    work () + " · F to rise",
@@ -1723,6 +1770,18 @@ namespace moppe::game {
     map.set (r, std::move (sheet));
   }
 
+  bool HeadsUp::market_map (const HudWorld& w) {
+    if (!w.places.market)
+      return false;
+    const auto here = trade_here (w);
+    if (const auto sheet =
+          market::unfold (*w.places.market, here, w.places.period)) {
+      map.focus (sheet->middle, sheet->width);
+      return true;
+    }
+    return false;
+  }
+
   void HeadsUp::Legend::survey (const GeneratedWorld& world,
                                 const WorldLayout& sites,
                                 std::span<const std::string> names,
@@ -1874,7 +1933,8 @@ namespace moppe::game {
                     m_legend.stops.size ();
     if (w.places.market)
       capacity +=
-        1 + w.places.market->halls.size () + w.places.market->suppers.size ();
+        4 + w.places.market->halls.size () + w.places.market->suppers.size () +
+        w.places.market->errands.size () + 3 * w.places.market->hauls.size ();
     for (const auto* line : { w.around.rail, w.around.ferry })
       if (line)
         capacity += line->stops ().size () + line->buses ();
@@ -1980,7 +2040,9 @@ namespace moppe::game {
       shore (*w.around.pier, "Viken");
     }
     if (w.places.market) {
-      const auto* visit = supper_way (w);
+      const auto& day = *w.places.market;
+      const auto place = trade_here (w);
+      const auto* visit = place.trail;
       const auto site = [&] (position_t p, const char* name, bool chosen) {
         marks.push_back ({ .kind = Mark::Kind::Place,
                            .position = on_map (p),
@@ -1989,12 +2051,53 @@ namespace moppe::game {
                            .max_span = (chosen ? 6500.f : 2250.f) * u::m,
                            .keep_bearing = chosen });
       };
-      for (const auto& h : w.places.market->halls)
-        site (h.table (), "Market table", false);
+      // Every pickup stop can be found by name in the whole atlas.
+      // Keep the seat and the passenger door distinct on local paper.
+      for (const auto& job : day.hauls) {
+        const auto& run = day.traffic.runs[job.run];
+        const auto t = market::phase (now);
+        const auto leg = job.leg (run, t);
+        for (const auto* stop : { &job.load, &job.unload }) {
+          const bool chosen =
+            place.service == &job &&
+            ((place.aboard && stop == &leg.to) ||
+             (!place.aboard && stop == &leg.from && t < leg.depart &&
+              (!visit || place.after_supper)));
+          const auto p = market::door (stop->parking.frame);
+          marks.push_back ({ .kind = Mark::Kind::Place,
+                             .position = on_map (at_height (p, {})),
+                             .colour = DisplayColor (.57f, .205f, .056f),
+                             .name = stop->ticket.c_str (),
+                             .max_span = (chosen ? 42000.f : 640.f) * u::m,
+                             .keep_bearing = chosen });
+        }
+        if (!place.aboard && t > leg.depart && t < leg.arrive) {
+          const auto moving = job.at (run, t);
+          marks.push_back (
+            { .kind = Mark::Kind::Jeep,
+              .position = on_map (at_height (moving.frame.at, {})),
+              .colour = DisplayColor (.04f, .20f, .48f),
+              .name = "Market pickup",
+              .max_span = 6200.f * u::m });
+        }
+      }
+      for (const auto& h : day.halls)
+        site (h.table (), h.label.c_str (), false);
+      for (const auto& e : day.errands)
+        if (place.hall == e.hall && !e.walk.points.empty () && !visit) {
+          const bool fish = e.goods == market::Goods::herring;
+          marks.push_back (
+            { .kind = Mark::Kind::Place,
+              .position = on_map (at_height (e.walk.points.front (), {})),
+              .colour = fish ? DisplayColor (.04f, .27f, .51f)
+                             : DisplayColor (.065f, .33f, .17f),
+              .name = fish ? "Herring" : "Greens",
+              .max_span = 750.f * u::m });
+        }
       for (const auto& p : w.places.market->suppers)
         if (p.cupboard)
           site (p.cupboard->shelf.at, "Wayside cupboard", false);
-      if (visit)
+      if (visit && !place.after_supper)
         site (visit->fire.at, "Supper", true);
       if (const auto* pair = lane_here (w)) {
         const auto here = [&] (position_t p, const char* name) {
@@ -2792,8 +2895,8 @@ namespace moppe::game {
     const bool navigating =
       (!at_cabin || map.expanded ()) && visibility.game_hud && map.painted () &&
       !map.open () && !w.session.logic ().m_on_moon &&
-      !w.session.logic ().m_camp.resting && !multiplayer_open &&
-      !(w.terminal && w.terminal->open ()) &&
+      (!w.session.logic ().m_camp.resting || map.expanded ()) &&
+      !multiplayer_open && !(w.terminal && w.terminal->open ()) &&
       !(w.customizer && w.customizer->open ()) && !w.air_mail_time &&
       (reading ||
        (!wheel.open () && !hud.hidden () && !(w.phone && w.phone->open ()))) &&

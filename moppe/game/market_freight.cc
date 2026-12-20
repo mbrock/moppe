@@ -2,6 +2,7 @@
 
 #include <moppe/game/convivial_places.hh>
 #include <moppe/game/market.hh>
+#include <moppe/game/market_ride.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -59,7 +60,11 @@ namespace moppe::game::market {
         const auto door = truck.world (1.642f * m, .34f * m);
         const Reach cab { door, door, -vehicle.across () };
         auto here = cab;
-        Handling out { .hall = hall, .parking = parking, .legs = {} };
+        Handling out { .hall = hall,
+                       .parking = parking,
+                       .passenger = {},
+                       .ticket = {},
+                       .legs = {} };
         auto clock = 1.24f * s;
         auto visit = [&] (Reach next) {
           const bool carry = out.legs.size () % 2;
@@ -217,6 +222,20 @@ namespace moppe::game::market {
       if (!road)
         continue;
       job.road = std::move (*road);
+      // The public walk goes round the other side of the cab. The
+      // full truck envelope protects this path even before it arrives.
+      for (auto* stop : { &*load, &*unload }) {
+        const auto& h = day.halls[stop->hall];
+        const auto table =
+          h.frame.ground ().world (h.bay.side () * .68f * m, h.bay.bench_z);
+        const auto frame = stop->parking.frame;
+        stop->passenger =
+          yard_walk (day, built, places, land, frame, door (frame), table);
+      }
+      load->ticket = "Pickup to " + day.halls[unload->hall].name;
+      unload->ticket = "Pickup from " + day.halls[load->hall].name;
+      for (const auto& p : route->route)
+        job.itinerary.push_back (p.at);
       job.load = std::move (*load);
       job.unload = std::move (*unload);
       result.push_back (std::move (job));

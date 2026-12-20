@@ -454,6 +454,7 @@ namespace moppe::game {
         });
       for (const auto& job : day->hauls)
         for (const auto* stop : { &job.load, &job.unload }) {
+          stop->passenger.clear_way (layout, land, 1.15f * u::m);
           for (const auto& section : stop->legs)
             section.walk.clear_way (layout, land, 1.12f * u::m);
           for (int i = -2; i <= 2; ++i) {
@@ -515,6 +516,7 @@ namespace moppe::game {
           land,
           [&] (plan_position_t q) { return levels (ground, q, 21.f * u::m); });
         if (const auto& home = job.homeward) {
+          job.unload.ticket = "Pickup to " + day->halls[job.load.hall].name;
           for (const auto* turn : { &home->leaving, &home->parking })
             for (seconds_t t {}; t < turn->duration (); t += .65f * u::s) {
               const auto q =

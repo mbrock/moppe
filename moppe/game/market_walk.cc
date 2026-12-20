@@ -212,9 +212,10 @@ namespace moppe::game::market {
       static constexpr int verge = 28;
       static constexpr int width = verge * 2 + 1;
       std::vector<Node> nodes;
+      meters_t spacing = step;
 
       Point point (int i) const {
-        return line.world ((i % width - verge) * step,
+        return line.world ((i % width - verge) * spacing,
                            (i / width - verge) * pitch);
       }
       Court::Cell read (int i) {
@@ -256,7 +257,7 @@ namespace moppe::game::market {
         if (dist < .26f * m || dist > limit)
           return {};
         line = { start, spatial::left_of (direction_of (end - start)) };
-        count = int (std::ceil (meters_value (dist) / meters_value (step)));
+        count = int (std::ceil (meters_value (dist) / meters_value (spacing)));
         pitch = dist / count;
         const int height = 2 * verge + 1 + count;
         nodes.resize (height * width);
@@ -655,6 +656,12 @@ namespace moppe::game::market {
     court.claims.push_back ({ truck, 1.01f * m, 2.53f * m });
     Net net { court, {}, 0, {}, {} };
     auto path = net.trace (link.front (), link.back ());
+    // A door can open right beside the first post. A coarse
+    // diagonal would cut through it even when a short sidestep fits.
+    if (path.empty () && length (link.back () - link.front ()) < 8.f * m) {
+      Net fine { court, {}, 0, {}, {}, .18f * m };
+      path = fine.trace (link.front (), link.back (), true);
+    }
     if (path.size () < 2)
       return {};
     SiteTrail trail;

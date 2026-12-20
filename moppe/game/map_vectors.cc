@@ -1254,9 +1254,10 @@ namespace moppe::game {
   void MapPen::footway (render::CurveList& curves,
                         const MapViewTransform& view,
                         std::span<const plan_position_t> line,
-                        DisplayColor ink) {
+                        DisplayColor ink,
+                        meters_t limit) {
     using namespace map_vec;
-    if (line.size () < 2 || view.span_x > 6500.f * u::m)
+    if (line.size () < 2 || view.span_x > limit)
       return;
     const std::array half { 1.26f * u::pt };
     for_each_visible_run (
