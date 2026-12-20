@@ -4,8 +4,11 @@
 
 #include <moppe/environment.hh>
 #include <moppe/game/brygga_render.hh>
+#include <moppe/game/bus.hh>
 #include <moppe/game/contact_view.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/keeper.hh>
+#include <moppe/game/market.hh>
 #include <moppe/game/riga_fx.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/profile.hh>
@@ -104,6 +107,23 @@ namespace moppe {
                       places_period (),
                       m_places.layout.boatyard.get (),
                       &session ().boat ());
+      if (const auto& help = logic ().m_hospitality;
+          (help.carrying || !help.book.empty ()) && !on_moon &&
+          frame.actors.walker &&
+          frame.actors.active_mode == Doing::on_foot () &&
+          !logic ().m_camp.resting && !frame.actors.walker->lift &&
+          !session ().walker ().swimming () && !session ().hauling () &&
+          !logic ().m_fire_hose && session ().carry.load == Load::none &&
+          m_places.layout.market)
+        frame.actors.parcel =
+          market::pose_portion (*frame.actors.walker,
+                                *m_places.layout.market,
+                                help,
+                                bus_time (logic ()),
+                                places_period (),
+                                [&] (plan_position_t p) {
+                                  return y_of (world_ground ().on_ground (p));
+                                });
       m_company.stage_sauna (
         m_places.sauna, logic ().m_sauna, places_period ());
       const bool teleport_cut = std::exchange (m_teleport_cut, false);
@@ -167,6 +187,16 @@ namespace moppe {
         for (const auto& peer : m_company.snapshots ())
           if (peer.hearth_laid)
             m_scene_lights.add_fire (frame, peer.hearth, peer.fire_burn);
+        if (const auto hearth = market::cooking_fire (
+              m_places.layout.market.get (),
+              logic ().m_hospitality,
+              bus_time (logic ()),
+              places_period (),
+              frame.camera.position,
+              [&] (plan_position_t p) {
+                return y_of (world_ground ().on_ground (p));
+              }))
+          m_scene_lights.add_fire (frame, hearth->at, hearth->burn);
         m_places.light_beacons (frame, logic ().m_beacon_burn, m_scene_lights);
         m_places.light_farms (frame, m_scene_lights);
         m_places.light_sauna (frame, logic ().m_sauna, m_scene_lights);

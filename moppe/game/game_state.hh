@@ -11,6 +11,7 @@
 #include <moppe/game/fleet.hh>
 #include <moppe/game/heli_bucket.hh>
 #include <moppe/game/hens.hh>
+#include <moppe/game/hospitality.hh>
 #include <moppe/game/ice_trail.hh>
 #include <moppe/game/machine_controls.hh>
 #include <moppe/game/rescue.hh>
@@ -173,6 +174,7 @@ namespace moppe::game {
     RigaPlay m_riga;
     SandPlay m_sand;
     ShoreRepair m_shore_repair;
+    market::Hospitality m_hospitality;
     Canteen m_canteen;
     // The trees the walker stands between that would take the hammock,
     // and where the walker stood when that was worked out.

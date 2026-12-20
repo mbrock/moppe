@@ -116,6 +116,12 @@ namespace moppe::game {
       await_driver,
       ride_ahead,
       leave_pickup,
+      take_portion,
+      return_portion,
+      give_portion,
+      leave_portion,
+      wait_at_fire,
+      share_supper,
     };
     Verb verb = Verb::stuck;
     // The button that does it; none for what is only said.

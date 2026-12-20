@@ -235,7 +235,7 @@ namespace moppe::game {
     std::optional<PogoPose> pogo;
     std::optional<ParachutePose> parachute;
     std::optional<WalkerPose> walker;
-    std::optional<SiteFrame> plank;
+    std::optional<SiteFrame> plank, parcel;
     Doing active_mode = Doing::driving (Machine::bike);
     CamMode camera_mode = CAM_CHASE;
     bool helmet_camera = false;

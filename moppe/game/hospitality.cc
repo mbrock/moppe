@@ -1,0 +1,163 @@
+#include <moppe/game/keeper.hh>
+
+#include <moppe/game/affordances.hh>
+#include <moppe/game/bus.hh>
+#include <moppe/game/game_session.hh>
+#include <moppe/game/market.hh>
+#include <moppe/game/surroundings.hh>
+#include <moppe/mov/ground_contact.hh>
+#include <moppe/shared/fishing.hh>
+#include <moppe/terrain/torus.hh>
+
+#include <algorithm>
+
+namespace moppe::game::market {
+  const Welcome* Hospitality::last (std::size_t delivery) const {
+    const auto i = std::ranges::find (book, delivery, &Welcome::delivery);
+    return i == book.end () ? nullptr : &*i;
+  }
+
+  void Hospitality::give (play_time_t clock, std::optional<SiteFrame> meeting) {
+    if (!carrying)
+      return;
+    auto i = std::ranges::find (book, carrying->delivery, &Welcome::delivery);
+    auto& w = i == book.end () ? book.emplace_back () : *i;
+    w.delivery = carrying->delivery;
+    w.given = clock;
+    w.meeting = meeting;
+    ++w.visits;
+    w.shared.reset ();
+    carrying.reset ();
+  }
+
+  namespace welcome {
+    constexpr auto m = u::m;
+    constexpr auto s = u::s;
+    using Verb = Affordance::Verb;
+    constexpr auto approach = 12.f * s;
+    Homecoming scene (const Provisions& p,
+                      const GameLogicState& logic,
+                      const Surroundings& here,
+                      std::optional<position_t> passer = {}) {
+      return keeper (
+        p,
+        logic.m_hospitality,
+        bus_time (logic),
+        here.places->period,
+        [&] (plan_position_t q) {
+          return mov::mesh_contact (*here.surface, q).height;
+        },
+        passer);
+    }
+  }
+
+  void offer_portion (Affordances& list,
+                      const GameSession& session,
+                      const Surroundings& here) {
+    using namespace welcome;
+    const auto& logic = session.logic ();
+    if (!here.places || !here.places->market || !here.surface ||
+        logic.m_doing != Doing::on_foot () || session.walker ().swimming () ||
+        logic.m_fire_hose || session.hauling () ||
+        session.carry.load != Load::none || session.carry.carried_by ||
+        line_out (logic.m_fishing.line) ||
+        logic.m_shore_repair.place == ShoreRepair::Place::carried)
+      return;
+    const auto& trips = here.places->market->suppers;
+    const auto& helping = logic.m_hospitality;
+    const auto& hand = helping.carrying;
+    const auto now = phase (bus_time (logic));
+    const auto& seat = logic.m_camp.place_rest;
+    const bool seated = logic.m_camp.resting;
+    if (seated && (seat.kind != PlaceRest::Kind::bench || !seat.fireside ||
+                   place_rest_load (logic.m_camp, logic.m_total_time) <
+                     .97f * proportion[one]))
+      return;
+    const auto feet = seated ? seat.seat : session.walker ().position ();
+    const auto close = [&] (position_t p, meters_t radius) {
+      return length (terrain::torus_offset (
+               plan (feet), plan (p), here.places->period)) <= radius &&
+             abs (y_of (feet) - y_of (p)) < 1.65f * m;
+    };
+    for (std::size_t k = 0; k < trips.size (); ++k) {
+      const auto& p = trips[k];
+      const auto offer = [&] (Verb verb) {
+        list.prefer ({ .verb = verb,
+                       .button = Button::use,
+                       .object = static_cast<std::uint32_t> (k) });
+      };
+      if (seated) {
+        if (!close (p.fire.at, 2.45f * m) || !helping.last (p.delivery))
+          continue;
+        const auto who = scene (p, logic, here);
+        if (!who.helped || who.shared)
+          continue;
+        if (who.laid)
+          return offer (Verb::share_supper);
+        if (now < who.home - approach - 1.f * s && here.companions.empty () &&
+            !here.companion_clock)
+          return offer (Verb::wait_at_fire);
+        continue;
+      }
+      const auto local = p.table.local (feet, here.places->period);
+      const bool at_counter =
+        close (p.table.at, 1.12f * m) && z_of (local) < -.13f * m;
+      if (!hand) {
+        if (at_counter && scene (p, logic, here).at_counter)
+          return offer (Verb::take_portion);
+        continue;
+      }
+      if (hand->delivery != p.delivery)
+        continue;
+      if (close (p.fire.at, 2.56f * m))
+        return offer (Verb::leave_portion);
+      if (at_counter && now < p.leave_table - 2.94f * s && now >= p.ready)
+        return offer (Verb::return_portion);
+      if (now < p.leave_fire || now > p.at_table ||
+          length (terrain::torus_offset (
+            plan (feet), plan (p.fire.at), here.places->period)) >
+            p.walk.distance + 4.f * m)
+        continue;
+      const auto who = scene (p, logic, here, feet);
+      if (who.can_meet && close (who.walker.position, 1.88f * m))
+        return offer (Verb::give_portion);
+    }
+  }
+
+  void take_portion (const Affordance& a,
+                     GameSession& session,
+                     const Surroundings& here) {
+    using namespace welcome;
+    Affordances fresh;
+    offer_portion (fresh, session, here);
+    if (!fresh.matching (a))
+      return;
+    auto& logic = session.logic ();
+    const auto& p = here.places->market->suppers[a.object];
+    const auto clock = bus_time (logic);
+    auto& help = logic.m_hospitality;
+    if (a.verb == Verb::take_portion) {
+      help.carrying = Portion { p.delivery, clock };
+    } else if (a.verb == Verb::return_portion) {
+      help.carrying.reset ();
+    } else if (a.verb == Verb::leave_portion) {
+      help.give (clock, {});
+    } else if (a.verb == Verb::give_portion) {
+      WalkerPose w;
+      w.position = session.walker ().position ();
+      w.heading = session.walker ().heading ();
+      help.give (
+        clock, hold_portion (w, p, clock, *help.carrying, here.places->period));
+    } else if (a.verb == Verb::wait_at_fire) {
+      const auto until = scene (p, logic, here).home - approach;
+      logic.m_bus_lead += duration_t (until - phase (clock));
+    } else if (a.verb == Verb::share_supper) {
+      for (auto& visit : help.book)
+        if (visit.delivery == p.delivery) {
+          visit.shared = clock;
+          logic.m_body.eat ((p.second ? .5f : .32f) * proportion[one]);
+          break;
+        }
+    }
+  }
+}

@@ -11,6 +11,7 @@
 #include <moppe/game/game.hh>
 #include <moppe/game/garage_slab.hh>
 #include <moppe/game/grass_floors.hh>
+#include <moppe/game/keeper.hh>
 #include <moppe/game/market_render.hh>
 #include <moppe/game/player_render.hh>
 #include <moppe/game/pogo_render.hh>
@@ -58,7 +59,11 @@ namespace moppe {
         return seconds_between (now, camp.steam_time);
       }
 
-      PlayerRest player_rest (const Camp& camp, play_time_t now) {
+      PlayerRest player_rest (const GameLogicState& logic,
+                              const MarketDay* day,
+                              plan_extent_t period) {
+        const auto& camp = logic.m_camp;
+        const auto now = logic.m_total_time;
         return {
           .hung = camp.has_bed (),
           .hammock = camp.active_bed (),
@@ -69,6 +74,13 @@ namespace moppe {
           .place_rest = camp.place_rest,
           .place_rest_load = place_rest_load (camp, now),
           .pour_age = bench_pour_age (camp, now),
+          .meal = camp.resting && camp.place_rest.fireside
+                    ? market::guest_meal (day,
+                                          logic.m_hospitality,
+                                          bus_time (logic),
+                                          camp.place_rest.seat,
+                                          period)
+                    : Spoonful {},
         };
       }
 
@@ -200,11 +212,13 @@ namespace moppe {
       m_places.convivial_landscape.cast_shadows (r, frame.camera.position);
       m_places.landscape.cast_shadows (r, frame.camera.position);
       if (const auto& day = m_places.layout.market;
-          day && !day->errands.empty ()) {
+          day && (!day->errands.empty () || !day->suppers.empty ())) {
         m_caster_dl.clear (frame.camera.position);
         market::draw_visits (r,
                              m_caster_dl,
                              *day,
+                             logic ().m_hospitality,
+                             frame.actors,
                              world_ground (),
                              bus_time (logic ()),
                              frame.camera.position,
@@ -315,15 +329,16 @@ namespace moppe {
                 logic (), m_places.riga, world_ground (), actors, time))
             figure::cast_shadow (r, hands->body, actors.walker->position, time);
           else
-            cast_player_shadow (
-              r,
-              time,
-              world_ground (),
-              *actors.walker,
-              basket.used < basket.picked.size () &&
-                !logic ().m_riga.in_hot_room,
-              player_rest (logic ().m_camp, logic ().m_total_time),
-              pour ? &*pour : nullptr);
+            cast_player_shadow (r,
+                                time,
+                                world_ground (),
+                                *actors.walker,
+                                basket.used < basket.picked.size () &&
+                                  !logic ().m_riga.in_hot_room,
+                                player_rest (logic (),
+                                             m_places.layout.market.get (),
+                                             places_period ()),
+                                pour ? &*pour : nullptr);
         }
       }
       m_company.cast_shadows (r, m_caster_dl, cascade, frame, world_ground ());
@@ -582,7 +597,8 @@ namespace moppe {
         .heli_bucket = &firefighting.heli_bucket,
         .fire_hose = &firefighting.fire_hose,
         .fire_hose_spraying = logic ().m_fire_hose_spraying,
-        .rest = player_rest (camp, now),
+        .rest = player_rest (
+          logic (), m_places.layout.market.get (), places_period ()),
         .hot_stones = camp.hot_stones,
         .hearth_laid = hearth_laid (camp),
         .hearth = camp.hearth,
@@ -624,7 +640,7 @@ namespace moppe {
 
       m_places.draw (r, m_world_dl.next (), frame, logic ());
       if (const auto& day = m_places.layout.market;
-          day && !day->errands.empty ()) {
+          day && (!day->errands.empty () || !day->suppers.empty ())) {
         m_bus_riders.clear ();
         if (actors.active_mode == Doing::on_market_run ())
           m_bus_riders.push_back ({ .bus = logic ().m_bus,
@@ -640,6 +656,8 @@ namespace moppe {
         market::draw_visits (r,
                              m_world_dl.next (),
                              *day,
+                             logic ().m_hospitality,
+                             frame.actors,
                              world_ground (),
                              bus_time (logic ()),
                              frame.camera.position,
@@ -1216,6 +1234,20 @@ namespace moppe {
                                             logic ().m_beacon_burn,
                                             frame.lighting.daylight,
                                             frame.environment.time);
+      if (const auto hearth =
+            market::cooking_fire (m_places.layout.market.get (),
+                                  logic ().m_hospitality,
+                                  bus_time (logic ()),
+                                  places_period (),
+                                  frame.camera.position,
+                                  [&] (plan_position_t p) {
+                                    return y_of (world_ground ().on_ground (p));
+                                  }))
+        draw_fire (r,
+                   hearth->at,
+                   frame.camera.position,
+                   hearth->burn,
+                   frame.environment.time);
       riga::effects (r, frame, logic (), m_places.riga, places_period ());
       m_places.riga_landscape.glow (r, frame);
       const auto& firefighting = session ().firefighting ();

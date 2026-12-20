@@ -5,6 +5,7 @@
 #include <moppe/game/fire_truck_render.hh>
 #include <moppe/game/glider_render.hh>
 #include <moppe/game/harvester_render.hh>
+#include <moppe/game/market_render.hh>
 #include <moppe/game/parachute_render.hh>
 #include <moppe/game/pogo_render.hh>
 #include <moppe/game/police_car_render.hh>
@@ -49,16 +50,19 @@ namespace moppe::game {
                                        rest.gaze_pitch,
                                        time,
                                        performance) };
-          return { origin,
-                   pose_sitting (seat,
-                                 rest.gaze_yaw,
-                                 rest.gaze_pitch,
-                                 time,
-                                 local_walker (walker, origin),
-                                 rest.place_rest_load,
-                                 { &ground.surface (), &ground.trunks, origin },
-                                 rest.pour_age,
-                                 basket) };
+          auto body =
+            pose_sitting (seat,
+                          rest.gaze_yaw,
+                          rest.gaze_pitch,
+                          time,
+                          local_walker (walker, origin),
+                          rest.place_rest_load,
+                          { &ground.surface (), &ground.trunks, origin },
+                          rest.pour_age,
+                          basket);
+          if (rest.place_rest_load >= .97f * proportion[one])
+            eat_from_bowl (body, rest.meal);
+          return { origin, body };
         }
         auto site = rest.hammock;
         const auto mid = hammock_middle (site);
@@ -327,6 +331,10 @@ namespace moppe::game {
       dl.push ();
       dl.translate (origin);
       figure::draw (dl, pose, player.outfit);
+      if (pose.spoon) {
+        render_spoon (dl, pose);
+        market::serve (dl, pose, rest.meal);
+      }
       if (rest.on_seat () && pose.canteen) {
         render_canteen (
           dl, *pose.canteen, walker.canteen && walker.canteen->filtered, time);

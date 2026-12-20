@@ -1,8 +1,10 @@
 #include <moppe/game/convivial_places.hh>
+#include <moppe/game/keeper.hh>
 #include <moppe/game/market.hh>
 #include <moppe/game/market_company.hh>
 #include <moppe/game/market_driver.hh>
 #include <moppe/game/market_routes.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <tests/test.hh>
@@ -624,4 +626,82 @@ MOPPE_TEST (market_two_supplies_once_across_the_last_pass) {
   home.coast.graph.ways.back ().abandoned = {};
   home.built.props.clear ();
   MOPPE_CHECK (home.serve ().empty ());
+}
+
+MOPPE_TEST (market_keeper_travels_both_ways_even_when_nobody_watches) {
+  using namespace test_market;
+  constexpr auto m = u::m;
+  constexpr auto s = u::s;
+  Shelter home;
+  const auto rounds = home.serve ();
+  const auto& p = rounds.at (0);
+  const auto period = home.land.period;
+  const auto ground = [] (plan_position_t) { return 53.f * u::m; };
+  const auto at = [&] (seconds_t t, const Hospitality& help = {}) {
+    return keeper (p, help, play_time (seconds_value (t)), period, ground);
+  };
+  const auto away = [&] (position_t a, plan_position_t b) {
+    return length (terrain::torus_offset (plan (a), b, period));
+  };
+  const auto homebody = at ({});
+  MOPPE_CHECK (homebody.sitting == 1.f * proportion[one]);
+  MOPPE_CHECK (!homebody.parcel && !homebody.laid && !homebody.guest);
+  MOPPE_CHECK (at (p.at_table).at_counter);
+  MOPPE_CHECK (at (p.at_table).parcel->at == p.table.at);
+  MOPPE_CHECK (away (at (p.at_table).walker.position, p.walk.points.front ()) <
+               .01f * m);
+  auto steps = at (p.leave_table);
+  MOPPE_CHECK (steps.walker.lift && steps.parcel && !steps.at_counter);
+  for (auto t = p.leave_table + .21f * s; t <= p.home; t += .21f * s) {
+    auto next = at (t);
+    MOPPE_CHECK (next.parcel && next.walker.lift);
+    MOPPE_CHECK (away (next.walker.position, plan (steps.walker.position)) <
+                 .31f * m);
+    MOPPE_CHECK (away (next.parcel->at, plan (next.walker.position)) <
+                 .41f * m);
+    steps = next;
+  }
+  const auto supper = at (p.home + 9.f * s);
+  MOPPE_CHECK (supper.laid && !supper.parcel && !supper.guest);
+  MOPPE_CHECK (supper.sitting == 1.f * proportion[one]);
+  MOPPE_CHECK (away (supper.walker.position, p.walk.points.back ()) < .01f * m);
+
+  // The new return path must start where the keeper actually was.
+  Hospitality help;
+  const auto met =
+    std::max (p.ready + 2.f * s, (p.leave_fire + p.at_table) / 2);
+  MOPPE_CHECK (met + 4.f * s < p.at_table);
+  const auto straight = at (met).walker;
+  WalkerPose visitor;
+  visitor.position =
+    spatial::moved (straight.position, straight.heading, 1.57f * m);
+  visitor.heading = -straight.heading;
+  const auto when = play_time (seconds_value (met));
+  help.carrying = { p.delivery, play_time (seconds_value (p.ready)) };
+  const auto before = keeper (p, help, when, period, ground, visitor.position);
+  MOPPE_CHECK (!before.parcel && before.can_meet);
+  MOPPE_CHECK (away (before.walker.position, plan (straight.position)) >
+               .64f * m);
+  const auto parcel = hold_portion (visitor, p, when, *help.carrying, period);
+  help.give (when, parcel);
+  const auto after = at (met + .04f * s, help);
+  MOPPE_CHECK (after.saved > 0.f * m && !after.can_meet && after.home < p.home);
+  MOPPE_CHECK (away (after.walker.position, plan (before.walker.position)) <
+               .09f * m);
+  const auto together = at (after.home + 10.f * s, help);
+  MOPPE_CHECK (together.guest && together.helped && together.laid);
+  MOPPE_CHECK (away (together.walker.position, p.walk.points.back ()) <
+               .01f * m);
+  home.day.suppers = rounds;
+  const auto fire = [&] (seconds_t t, position_t near) {
+    return cooking_fire (
+      &home.day, help, play_time (seconds_value (t)), period, near, ground);
+  };
+  MOPPE_CHECK (!fire (met, p.fire.at));
+  MOPPE_CHECK (fire (after.home + 45.f * s, p.fire.at).has_value ());
+  MOPPE_CHECK (!fire (after.home + 45.f * s, p.table.at));
+  MOPPE_CHECK (!fire (after.home + 321.f * s, p.fire.at));
+  const auto next = at (round_time + p.at_table, help);
+  MOPPE_CHECK (next.guest && !next.helped && next.at_counter);
+  MOPPE_CHECK (next.home == p.home && next.saved == meters_t {});
 }

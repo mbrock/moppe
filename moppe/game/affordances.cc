@@ -1,6 +1,7 @@
 // One reckoning of what each button does just now (affordances.hh).
 
 #include <moppe/game/affordances.hh>
+#include <moppe/game/keeper.hh>
 #include <moppe/game/lunar_realm.hh>
 #include <moppe/game/market_ride.hh>
 
@@ -594,6 +595,8 @@ namespace moppe::game {
     if (logic.m_doing == Doing::on_foot () && logic.m_camp.resting) {
       const bool settled =
         logic.m_total_time - logic.m_camp.rest_time > 0.8 * si::second;
+      if (around && settled)
+        market::offer_portion (list, session, *around);
       if (around && !riga::offer (list, session, *around) &&
           can_steam_stones (session))
         list.offer ({ .verb = Verb::steam_stones, .button = Button::fire });
@@ -639,6 +642,7 @@ namespace moppe::game {
     }
     if (around) {
       market::offer_ride (list, session, *around);
+      market::offer_portion (list, session, *around);
       if (logic.m_doing == Doing::on_market_run ())
         return list;
     }
@@ -955,6 +959,15 @@ namespace moppe::game {
         leave_bus (session, *line);
       return;
     }
+    case Verb::take_portion:
+    case Verb::return_portion:
+    case Verb::give_portion:
+    case Verb::leave_portion:
+    case Verb::wait_at_fire:
+    case Verb::share_supper:
+      if (around)
+        market::take_portion (a, session, *around);
+      return;
     case Verb::board_pickup:
     case Verb::await_driver:
     case Verb::ride_ahead:

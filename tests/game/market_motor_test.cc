@@ -2,6 +2,7 @@
 #include <moppe/game/bus.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/game_session.hh>
+#include <moppe/game/keeper.hh>
 #include <moppe/game/market.hh>
 #include <moppe/game/market_company.hh>
 #include <moppe/game/market_motor.hh>
@@ -215,4 +216,93 @@ MOPPE_TEST (market_passenger_can_wait_for_the_driver_and_ride_to_the_far_door) {
       ++seen;
     });
   MOPPE_CHECK (seen == 1);
+}
+
+MOPPE_TEST (market_supper_can_be_returned_passed_on_the_path_and_shared_once) {
+  using namespace test_lorry;
+  using Verb = Affordance::Verb;
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    17, 17, spatial_extent_in_metres (Vec3 (2000, 0, 2000))));
+  map::rebuild_geometry (surface);
+  WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (2000, 60, 2000));
+  world.resolution = 17;
+  GameSession session (world, surface);
+  session.start_on_foot ();
+  auto& logic = session.logic ();
+  auto& help = logic.m_hospitality;
+  auto book = std::make_shared<MarketDay> ();
+  auto& trip = book->suppers.emplace_back ();
+  trip.table.at = position (Vec3 (525, 1, 200.56f));
+  trip.fire.at = position (Vec3 (526.77f, 0, 50));
+  trip.walk.points = { plan_position (525, 200), plan_position (525, 50) };
+  trip.walk.distance = 150.f * m;
+  trip.stations = { {}, 150.f * m };
+  trip.ready = 15.f * s;
+  trip.leave_fire = 20.f * s;
+  trip.at_table = 120.f * s;
+  trip.leave_table = 128.f * s;
+  trip.home = 244.f * s;
+  PlacesPlan places;
+  places.period = plan_extent (2000.f * m, 2000.f * m);
+  places.market = book;
+  Surroundings here { .world = &world, .surface = &surface, .places = &places };
+  const auto use = [&] {
+    return affordances (session, surface, &here).for_button (Button::use);
+  };
+  const auto act = [&] (const Affordance& a) {
+    perform (session, surface, &here, a);
+  };
+  const auto forward = unit_direction (Vec3 (0, 0, 1));
+  session.walker ().spawn (position (Vec3 (525, 0, 200)), forward);
+  logic.m_total_time = play_time (19);
+  const auto take = use ();
+  MOPPE_CHECK (take && take->verb == Verb::take_portion);
+  logic.m_total_time = play_time (126);
+  act (*take);
+  MOPPE_CHECK (!help.carrying);
+  logic.m_total_time = play_time (19);
+  act (*take);
+  MOPPE_CHECK (help.carrying && use ()->verb == Verb::return_portion);
+  act (*use ());
+  MOPPE_CHECK (!help.carrying && help.book.empty ());
+  act (*take);
+  session.walker ().spawn (position (Vec3 (525, 0, 126.39f)), -forward);
+  logic.m_total_time = play_time (70);
+  const auto give = use ();
+  MOPPE_CHECK (give && give->verb == Verb::give_portion);
+  logic.m_total_time = play_time (80);
+  act (*give);
+  MOPPE_CHECK (help.carrying.has_value ());
+  logic.m_total_time = play_time (70);
+  act (*give);
+  MOPPE_CHECK (!help.carrying && help.book.size () == 1 &&
+               help.book.front ().meeting);
+  act (*give);
+  MOPPE_CHECK (help.book.front ().visits == 1);
+  auto& camp = logic.m_camp;
+  camp.resting = true;
+  camp.place_rest.kind = PlaceRest::Kind::bench;
+  camp.place_rest.seat = position (Vec3 (526.77f, .46f, 51.75f));
+  camp.place_rest.fireside = true;
+  logic.m_total_time = play_time (93);
+  const auto wait = use ();
+  MOPPE_CHECK (wait && wait->verb == Verb::wait_at_fire);
+  here.companion_clock = clock_time (9);
+  act (*wait);
+  MOPPE_CHECK (bus_time (logic) == logic.m_total_time);
+  here.companion_clock.reset ();
+  act (*wait);
+  const auto early = phase (bus_time (logic));
+  MOPPE_CHECK (early > 114.f * s && early < 126.f * s);
+  logic.m_total_time += 20. * si::second;
+  const auto share = use ();
+  MOPPE_CHECK (share && share->verb == Verb::share_supper);
+  act (*share);
+  MOPPE_CHECK (help.book.front ().shared == bus_time (logic));
+  MOPPE_CHECK (use ()->verb == Verb::get_up);
+  const auto ate = help.book.front ().shared;
+  logic.m_total_time += 7. * si::second;
+  act (*share);
+  MOPPE_CHECK (help.book.front ().shared == ate);
 }

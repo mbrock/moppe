@@ -6,6 +6,7 @@
 #include <moppe/game/boatyard.hh>
 #include <moppe/game/bus.hh>
 #include <moppe/game/capture_scripts.hh>
+#include <moppe/game/keeper.hh>
 #include <moppe/game/market.hh>
 #include <moppe/game/market_company.hh>
 #include <moppe/game/market_driver.hh>
@@ -87,7 +88,8 @@ namespace moppe::game {
 
     const market::Hall* visit_market (const MarketDay& day,
                                       std::string_view script) {
-      if (script == "market:parcel" || script == "market:fire") {
+      if (script == "market:parcel" || script == "market:meet" ||
+          script == "market:fire") {
         const auto* trip = supper_walk (day);
         return trip ? &day.halls[trip->hall] : nullptr;
       }
@@ -153,6 +155,59 @@ namespace moppe::game {
       };
       const auto side = h->bay.side ();
       const auto top = h->bay.bench.top;
+      if (camera == "glade" || camera == "bowl" || camera == "woodpile" ||
+          camera == "voices" || camera == "wayfarers" ||
+          camera == "tablecloth") {
+        const auto* trip = supper_walk (day);
+        if (!trip)
+          return;
+        const auto& logic = s.session.logic ();
+        const auto who = market::keeper (
+          *trip,
+          logic.m_hospitality,
+          bus_time (logic),
+          period,
+          [&] (plan_position_t p) {
+            return mov::mesh_contact (s.ground.surface (), p).height;
+          });
+        const auto& fire = trip->fire;
+        const auto side =
+          x_of (fire.local (who.stool.at, period)) > meters_t {} ? 1.f : -1.f;
+        const auto hearth =
+          SiteFrame { s.ground.on_ground (plan (fire.at)), fire.forward };
+        if (camera == "glade")
+          place (hearth,
+                 displacement (-side * 4.65f * m, 1.78f * m, 4.72f * m),
+                 displacement (side * .33f * m, .95f * m, -.61f * m),
+                 39.f * u::deg);
+        if (camera == "woodpile")
+          place (hearth,
+                 displacement (side * 3.86f * m, 1.58f * m, -2.91f * m),
+                 displacement (side * .31f * m, .85f * m, .72f * m),
+                 36.f * u::deg);
+        if (camera == "voices")
+          place (hearth,
+                 displacement (-side * 1.99f * m, 1.326f * m, -1.02f * m),
+                 displacement (side * .94f * m, .816f * m, .83f * m),
+                 37.f * u::deg);
+        if (camera == "tablecloth")
+          place (hearth,
+                 displacement (side * .625f * m, 1.47f * m, 2.58f * m),
+                 displacement (side * 1.58f * m, .88f * m, .26f * m),
+                 29.7f * u::deg);
+        if (camera == "bowl")
+          place (who.tray,
+                 displacement (.138f * m, .52f * m, .89f * m),
+                 displacement ({}, .061f * m, {}),
+                 31.7f * u::deg);
+        if (camera == "wayfarers") {
+          SiteFrame pair { feet, s.session.walker ().heading () };
+          place (pair,
+                 displacement (-3.76f * m, 1.44f * m, -.22f * m),
+                 displacement ({}, 1.09f * m, .656f * m),
+                 31.f * u::deg);
+        }
+      }
       if (camera == "table")
         place (f,
                displacement (-side * 2.226f * m, top + .535f * m, -4.35f * m),
@@ -354,6 +409,117 @@ namespace moppe::game {
         distance;
       look_yaw = turn_within (turn_toward (leftward, ahead), rate, interval);
       return { distance, ahead };
+    }
+
+    // The operator has the same hands and buttons as any hiker. One
+    // take gives the bundle to the first person coming up the path,
+    // the other carries it all the way down to the shelter.
+    void supper_input (const ScriptStage& s,
+                       const market::Provisions& trip,
+                       bool meet,
+                       seconds_t t,
+                       seconds_t interval,
+                       InputFrame& input) {
+      using Verb = Affordance::Verb;
+      constexpr auto m = u::m;
+      constexpr auto sec = u::s;
+      const auto& logic = s.session.logic ();
+      const auto& help = logic.m_hospitality;
+      const auto* visit = help.last (trip.delivery);
+      const auto feet = s.session.walker ().position ();
+      const auto period = s.ground.period ();
+      const auto clock = bus_time (logic);
+      const auto& walk = trip.walk;
+      const auto end = walk.points.back ();
+      const auto gap =
+        length (terrain::torus_offset (plan (feet), end, period));
+      const auto who = market::keeper (
+        trip,
+        help,
+        clock,
+        period,
+        [&] (plan_position_t p) {
+          return mov::mesh_contact (s.ground.surface (), p).height;
+        },
+        feet);
+      const auto apart = length (terrain::torus_offset (
+        plan (feet), plan (who.walker.position), period));
+      const auto use = [&] (Verb key, const char* name) {
+        const auto all =
+          affordances (s.session, s.ground.surface (), &s.around);
+        const auto offer = all.for_button (Button::use);
+        if (!offer || offer->verb != key)
+          return false;
+        input.use = true;
+        if (environment ("MOPPE_MARKET_TRACE"))
+          std::cerr << "moppe: at supper " << seconds_value (t) << " s, E "
+                    << name << ", " << meters_value (gap) << " m to the shelter"
+                    << ", " << meters_value (apart) << " m apart, clock "
+                    << seconds_value (market::phase (clock)) << '\n';
+        return true;
+      };
+      if (environment ("MOPPE_MARKET_TRACE") &&
+          std::fmod (seconds_value (t), 3.f) < seconds_value (interval))
+        std::cerr << "moppe: on foot " << seconds_value (t) << " s, "
+                  << meters_value (gap) << " m to the shelter, "
+                  << meters_value (apart) << " m apart, "
+                  << meters_value (who.saved) << " m saved, home "
+                  << seconds_value (who.home) << ", seated "
+                  << logic.m_camp.resting << ", shared " << who.shared << '\n';
+      if (logic.m_camp.resting) {
+        if (logic.m_total_time - logic.m_camp.rest_time > 5.3 * si::second)
+          if (!use (Verb::wait_at_fire, "wait") && !who.shared)
+            use (Verb::share_supper, "share");
+        return;
+      }
+      if (t < 2.92f * sec) {
+        if (t < 1.14f * sec && t + interval >= 1.14f * sec)
+          use (Verb::take_portion, "take");
+        return;
+      }
+      if (visit && seconds_between (clock, visit->given) <
+                     (visit->meeting ? 6.18f : 1.4f) * sec)
+        return;
+      const bool by_fire = gap < 2.13f * m;
+      const auto approach = trip.fire.ground ().local_offset (
+        terrain::torus_offset (plan (trip.fire.at), end, period));
+      const auto bench = trip.fire.ground ().world (
+        (x_of (approach) < meters_t {} ? -1.33f : 1.33f) * m, 1.69f * m);
+      const auto beside =
+        length (terrain::torus_offset (plan (feet), bench, period));
+      const bool down = by_fire && visit && beside < .42f * m;
+      const auto goal = down               ? plan (trip.fire.at)
+                        : by_fire && visit ? bench
+                        : gap < .51f * m
+                          ? plan (trip.fire.at)
+                          : along_trail (walk, plan (feet), period, 1.27f * m);
+      const auto target =
+        terrain::nearest_image (at_height (goal, {}), feet, period);
+      const auto read = steer_toward (s.session.walker (),
+                                      target,
+                                      2.58f * u::rad / sec,
+                                      interval,
+                                      input.look_yaw);
+      if (down) {
+        if (read.ahead > .94f)
+          use (Verb::sit_bench, "sit");
+        return;
+      }
+      if (gap < .51f * m && !visit) {
+        if (read.ahead > .91f)
+          use (Verb::leave_portion, "leave");
+        return;
+      }
+      if (meet && help.carrying && apart < 1.69f * m &&
+          use (Verb::give_portion, "give"))
+        return;
+      if (read.ahead < .84f)
+        return;
+      auto pace = 1.f;
+      if (visit && visit->meeting && gap > 4.f * m)
+        pace = std::clamp (
+          .533f + .115f * (meters_value (apart) - 3.9f), .29f, .97f);
+      input.drive = pace * control_signal[one];
     }
 
     // Set the camera down where a visitor could watch the work. The
@@ -806,9 +972,10 @@ namespace moppe::game {
                                     -.16f * u::m, meters_t {}, -.40f * u::m)),
                 car.point (displacement (caddy_model::seat_passenger)) };
     } else if (script == "market" || script == "market:lift" ||
-               script == "market:parcel" || script == "market:fire" ||
-               script == "market:road" || script == "market:guest" ||
-               script == "market:greens" || script == "market:fish") {
+               script == "market:parcel" || script == "market:meet" ||
+               script == "market:fire" || script == "market:road" ||
+               script == "market:guest" || script == "market:greens" ||
+               script == "market:fish") {
       const auto& day = s.places.layout.market;
       const auto* chosen = day ? visit_market (*day, script) : nullptr;
       if (!chosen) {
@@ -839,7 +1006,8 @@ namespace moppe::game {
             stand = { origin, start };
             break;
           }
-      } else if (script == "market:parcel" || script == "market:fire") {
+      } else if (script == "market:parcel" || script == "market:meet" ||
+                 script == "market:fire") {
         const auto& trip = *supper_walk (*day);
         const bool at_fire = script == "market:fire";
         const auto& path = trip.walk.points;
@@ -1462,33 +1630,11 @@ namespace moppe::game {
     }
     if (script.starts_with ("market")) {
       market_camera (s, script);
-      if (script == "market:parcel" && s.places.layout.market) {
-        const auto* trip = supper_walk (*s.places.layout.market);
-        if (!trip)
-          return input;
+      if ((script == "market:parcel" || script == "market:meet") &&
+          s.places.layout.market) {
         log_shore_walk (s, t, interval);
-        const auto& walker = s.session.walker ();
-        const auto feet = walker.position ();
-        const auto period = s.ground.period ();
-        const auto& walk = trip->walk;
-        const auto gap = length (
-          terrain::torus_offset (plan (feet), walk.points.back (), period));
-        if (t >= 2.8f * u::s) {
-          const auto q =
-            gap < .48f * u::m
-              ? plan (trip->fire.at)
-              : along_trail (walk, plan (feet), period, 1.27f * u::m);
-          const auto target =
-            terrain::nearest_image (at_height (q, {}), feet, period);
-          const auto read = steer_toward (
-            walker, target, 2.58f * u::rad / u::s, interval, input.look_yaw);
-          if (gap > .48f * u::m && read.ahead > .84f)
-            input.drive = ahead;
-        }
-        if (environment ("MOPPE_MARKET_TRACE") &&
-            std::fmod (seconds_value (t), 3.f) < seconds_value (interval))
-          std::cerr << "moppe: on foot " << seconds_value (t) << " s, "
-                    << meters_value (gap) << " m to the shelter\n";
+        if (const auto* trip = supper_walk (*s.places.layout.market))
+          supper_input (s, *trip, script == "market:meet", t, interval, input);
         return input;
       }
       if (script == "market:lift") {

@@ -1,6 +1,7 @@
 #include <moppe/game/market_render.hh>
 
 #include <moppe/game/bus_render.hh>
+#include <moppe/game/keeper.hh>
 #include <moppe/game/market_company.hh>
 #include <moppe/game/market_driver.hh>
 #include <moppe/game/pickup_render.hh>
@@ -205,6 +206,174 @@ namespace moppe::game::market {
   }
 
   namespace grocer {
+    // Waxed linen, a coloured woollen band from the supplier,
+    // a crossed string and the two ends of the knot.
+    void parcel (List& dl, Goods kind, bool casting) {
+      const auto wool = kind == Goods::herring ? blue : bottle;
+      constexpr auto mm = .001f * m;
+      block (dl, {}, 66 * mm, {}, 368 * mm, 119 * mm, 253 * mm, linen);
+      if (casting)
+        return;
+      for (const int s : { -1, 1 }) {
+        oval (dl, s * 165 * mm, 65 * mm, {}, 33 * mm, 61 * mm, 127 * mm, linen);
+        block (
+          dl, s * 126 * mm, 66 * mm, {}, 49 * mm, 126 * mm, 260 * mm, wool);
+        block (
+          dl, s * 126 * mm, 66 * mm, {}, 6 * mm, 129 * mm, 264 * mm, linen);
+      }
+      block (dl, {}, 66 * mm, {}, 395 * mm, 134 * mm, 13 * mm, rust);
+      block (dl, {}, 66 * mm, {}, 15 * mm, 136 * mm, 266 * mm, rust);
+      oval (dl, {}, 145 * mm, {}, 22 * mm, 17 * mm, 18 * mm, rust);
+      for (const int s : { -1, 1 }) {
+        dl.push ();
+        dl.translate (displacement ({}, 139 * mm, {}));
+        dl.rotate (s * .28f * u::rad, axis_z);
+        block (dl, s * 41 * mm, {}, {}, 76 * mm, 11 * mm, 25 * mm, rust);
+        dl.pop ();
+      }
+    }
+
+    // Turn the wall back in on itself. The same blue rim is visible from
+    // above when the bowls are full and from the path when washed up.
+    void bowl (List& dl,
+               DisplayColor rim,
+               bool full,
+               Goods trade,
+               bool mixed,
+               bool with_spoon = true) {
+      constexpr auto mm = .001f * m;
+      constexpr auto china = DisplayColor { .983f, .918f, .785f };
+      constexpr auto broth = DisplayColor { .827f, .382f, .093f };
+      dl.material (0, .35f, .05f);
+      const auto ring = [&] (meters_t y0,
+                             meters_t r0,
+                             meters_t y1,
+                             meters_t r1,
+                             DisplayColor colour) {
+        dl.color (colour);
+        dl.begin (render::Prim::Quads);
+        const auto corner = [&] (int i, meters_t y, meters_t r) {
+          const auto angle = tau * i / 24;
+          const auto x = libm::cos (angle), z = libm::sin (angle);
+          dl.normal (direction_of (
+            displacement ((y1 - y0) * x, r0 - r1, (y1 - y0) * z)));
+          dl.vertex (displacement (r * x, y, r * z));
+        };
+        for (int i = 0; i < 24; ++i) {
+          corner (i, y0, r0);
+          corner (i, y1, r1);
+          corner (i + 1, y1, r1);
+          corner (i + 1, y0, r0);
+        }
+        dl.end ();
+      };
+      emit_cyl_y (dl, {}, {}, {}, 11 * mm, 53 * mm, 56 * mm, 24, china);
+      ring (6 * mm, 54 * mm, 23 * mm, 81 * mm, china);
+      ring (23 * mm, 81 * mm, 61 * mm, 106 * mm, china);
+      ring (61 * mm, 106 * mm, 68 * mm, 108 * mm, rim);
+      ring (68 * mm, 108 * mm, 70 * mm, 103 * mm, rim);
+      ring (70 * mm, 103 * mm, 65 * mm, 101 * mm, rim);
+      ring (65 * mm, 101 * mm, 24 * mm, 76 * mm, china);
+      ring (24 * mm, 76 * mm, 11 * mm, 52 * mm, china);
+      if (full) {
+        emit_cyl_y (dl, {}, {}, 44 * mm, 54 * mm, 82 * mm, 95 * mm, 24, broth);
+        for (int j = 0; j < 5; ++j) {
+          bool fish = (mixed && j % 2) || (!mixed && trade == Goods::herring);
+          block (dl,
+                 (22 + j * 9) * mm,
+                 54 * mm,
+                 7 * mm,
+                 36 * mm,
+                 14 * mm,
+                 23 * mm,
+                 fish ? linen : leaf);
+          oval (dl, 54 * mm, 55 * mm, -18 * mm, 9 * mm, 5 * mm, 16 * mm, moss);
+          dl.rotate (tau * .2f, world_up);
+        }
+      }
+      dl.material (0, .8f, 0);
+      if (!with_spoon)
+        return;
+      dl.push ();
+      dl.translate (displacement (-42 * mm, 51 * mm, 18 * mm));
+      dl.rotate (.44f * u::rad, axis_z);
+      block (dl, 99 * mm, {}, {}, 184 * mm, 7 * mm, 16 * mm, birch);
+      oval (dl, {}, {}, {}, 37 * mm, 9 * mm, 22 * mm, fir);
+      dl.pop ();
+    }
+
+    // A seat and a serving board, both made of the return boxes.
+    void fireside (List& dl,
+                   const Homecoming& scene,
+                   Goods kind,
+                   bool mixed,
+                   position_t eye,
+                   plan_extent_t period,
+                   bool casting) {
+      const auto start = [&] (const SiteFrame& top) {
+        const auto p = terrain::nearest_image (top.at, eye, period);
+        dl.push ();
+        dl.translate (p);
+        dl.mult (Mat4::basis (direction_value (top.across ()),
+                              direction_value (world_up),
+                              direction_value (top.forward)));
+        dl.translate (displacement ({}, -2 * crate_height, {}));
+        if (casting || length (plan (eye) - plan (p)) > 52.f * m)
+          block (dl,
+                 {},
+                 crate_height,
+                 {},
+                 crate_width,
+                 2 * crate_height,
+                 crate_depth,
+                 fir);
+        else {
+          crate (dl, kind, false);
+          dl.translate (displacement ({}, crate_height, {}));
+          crate (dl, kind, false);
+          dl.translate (displacement ({}, -crate_height, {}));
+        }
+        dl.translate (displacement ({}, 2 * crate_height, {}));
+      };
+      start (scene.stool);
+      block (dl, {}, -.011f * m, {}, .606f * m, .04f * m, .401f * m, rust);
+      for (int i : { -1, 1 })
+        block (dl,
+               .235f * m * i,
+               -.011f * m,
+               {},
+               .035f * m,
+               .045f * m,
+               .406f * m,
+               linen);
+      dl.pop ();
+
+      start (scene.tray);
+      block (dl, {}, -.006f * m, {}, .631f * m, .024f * m, .443f * m, birch);
+      const auto serving =
+        scene.parcel &&
+        length (terrain::torus_offset (
+          plan (scene.tray.at), plan (scene.parcel->at), period)) < .61f * m;
+      if (!casting && !serving && (scene.laid || scene.guest)) {
+        for (int i = 0; i < 2; ++i) {
+          const auto age = i ? scene.guest_age : scene.meal.age;
+          if ((i && !scene.guest) || (!i && !scene.laid) ||
+              Spoonful { age }.lifted ())
+            continue;
+          const auto offset =
+            scene.guest ? (i ? .149f : -.149f) * m : meters_t {};
+          dl.push ();
+          dl.translate (displacement (offset, .008f * m, {}));
+          dl.rotate ((i ? -1.02f : 2.67f) * u::rad, world_up);
+          const bool full =
+            scene.laid && (!i || scene.helped) && age < seconds_t {};
+          bowl (dl, i ? rust : blue, full, kind, mixed);
+          dl.pop ();
+        }
+      }
+      dl.pop ();
+    }
+
     // All four feet of the table have already been cut to the ground
     // by the carpenter. Two empty hands' widths flank the scale.
     void scale (List& dl, const carpentry::WorkBay& b) {
@@ -457,9 +626,29 @@ namespace moppe::game::market {
     }
   }
 
+  void serve (render::DrawList& dl, const AvatarSkeleton& k, Spoonful meal) {
+    using namespace grocer;
+    if (!meal.lifted ())
+      return;
+    dl.push ();
+    dl.translate (bowl_in_hand (k));
+    dl.mult (Mat4::basis (direction_value (k.right),
+                          direction_value (world_up),
+                          direction_value (k.forward)));
+    bowl (dl,
+          meal.guest ? rust : blue,
+          meal.age < 6.26f * u::s,
+          meal.fish ? Goods::herring : Goods::greens,
+          meal.mixed,
+          false);
+    dl.pop ();
+  }
+
   void draw_visits (render::Renderer& renderer,
                     render::DrawList& dl,
                     const MarketDay& day,
+                    const Hospitality& help,
+                    const FrameActors& actors,
                     const WorldGround& site,
                     play_time_t clock,
                     position_t eye,
@@ -480,7 +669,8 @@ namespace moppe::game::market {
                              Outfit coat,
                              const AvatarCustomization& style,
                              bool covered,
-                             bool deck) {
+                             bool deck,
+                             const Homecoming* host = nullptr) {
       w.position = terrain::nearest_image (w.position, eye, period);
       if (length (plan (w.position) - plan (eye)) >= reach)
         return;
@@ -491,17 +681,42 @@ namespace moppe::game::market {
                               .obstacles = deck ? nullptr : &site.trunks,
                               .origin = w.position };
       const auto local = local_walker (w, w.position);
-      auto k = pose_avatar (local, time, false, footing);
+      const auto skeleton = [&] {
+        if (host && host->sitting > proportion_t {}) {
+          const auto seat =
+            terrain::nearest_image (host->stool.at, w.position, period);
+          const auto rest = PlaceRest {
+            .kind = PlaceRest::Kind::bench,
+            // pose_sitting takes the ground at the seat.
+            .seat = at_height (plan (position (Vec3 ()) + (seat - w.position)),
+                               y_of (seat) - y_of (w.position) - .484f * m),
+            .forward = host->stool.forward
+          };
+          return pose_sitting (
+            rest, {}, {}, time, local, host->sitting, footing);
+        }
+        return pose_avatar (local, time, false, footing);
+      };
+      auto k = skeleton ();
+      if (host && host->sitting >= .97f * proportion[one])
+        eat_from_bowl (k, host->meal);
+      k.loose_pack.reset ();
       k.wearing_pack = false;
       if (casting) {
         figure::cast_shadow (renderer, k, w.position, time);
       } else {
         const figure::ScopedStream wear (renderer, slot, time);
         render_walker (dl, w, time, {}, coat, footing, shadow, {}, &k);
+        if (host && k.spoon) {
+          dl.push ();
+          dl.translate (w.position);
+          serve (dl, k, host->meal);
+          dl.pop ();
+        }
       }
     };
     const auto show_box =
-      [&] (const SiteFrame& f, direction_t up, Goods goods) {
+      [&] (const SiteFrame& f, direction_t up, const Errand& e) {
         const auto at = terrain::nearest_image (f.at, eye, period);
         if (length (plan (at) - plan (eye)) > reach)
           return;
@@ -521,9 +736,61 @@ namespace moppe::game::market {
                  crate_depth,
                  fir);
         else
-          crate (dl, goods, true);
+          crate (dl, e.goods, true);
+        for (const auto& p : day.suppers)
+          if (p.errand && &day.errands[*p.errand] == &e && time < p.ready) {
+            dl.translate (displacement ({}, crate_height, {}));
+            parcel (dl, e.goods, casting);
+          }
         dl.pop ();
       };
+    const auto show_portion = [&] (SiteFrame f, Goods goods) {
+      f.at = terrain::nearest_image (f.at, eye, period);
+      if (length (plan (eye) - plan (f.at)) > reach)
+        return;
+      dl.push ();
+      dl.translate (f.at);
+      dl.mult (Mat4::basis (direction_value (f.across ()),
+                            direction_value (world_up),
+                            direction_value (f.forward)));
+      parcel (dl, goods, casting);
+      dl.pop ();
+    };
+    const auto& carried = actors.parcel;
+    std::optional<position_t> visitor;
+    if (actors.walker && actors.active_mode == Doing::on_foot ())
+      visitor = actors.walker->position;
+    for (const auto& p : day.suppers) {
+      const auto& d = day.traffic.deliveries[p.delivery];
+      if (carried && help.carrying && help.carrying->delivery == p.delivery)
+        show_portion (*carried, d.goods);
+      const auto range =
+        length (terrain::torus_offset (plan (eye), plan (p.fire.at), period));
+      if (range > reach + p.walk.distance + 4.f * m)
+        continue;
+      auto host = keeper (p, help, clock, period, ground, visitor);
+      host.meal.fish = d.goods == Goods::herring;
+      host.meal.mixed = bool (p.second);
+      const auto& w = host.walker;
+      const auto coat = p.second ? Outfit::berry_jacket : Outfit::teal_jacket;
+      auto style = AvatarCustomization::from_outfit (coat);
+      style.physique = Physique::Lean;
+      style.hairstyle = d.destination % 2 ? HairStyle::Swept : HairStyle::Tied;
+      style.neckerchief = Neckerchief::Honey;
+      style.facial_hair = FacialHair::Shaven;
+      const auto slot = 0x86000000u + static_cast<std::uint32_t> (p.delivery);
+      person (w,
+              slot,
+              coat,
+              style,
+              day.halls[p.hall].covered (w.position, period),
+              false,
+              &host);
+      if (range < reach)
+        fireside (dl, host, d.goods, bool (p.second), eye, period, casting);
+      if (host.parcel)
+        show_portion (*host.parcel, d.goods);
+    }
     for (const auto& e : day.errands) {
       const auto range =
         length (terrain::torus_offset (plan (eye), plan (e.shelf), period));
@@ -547,7 +814,7 @@ namespace moppe::game::market {
               day.halls[e.hall].covered (w.position, period),
               scene.on_deck);
       if (scene.box && !handed_over (day, e, time))
-        show_box (*scene.box, world_up, e.goods);
+        show_box (*scene.box, world_up, e);
     }
     for (const auto& job : day.hauls) {
       const auto& run = day.traffic.runs[job.run];
@@ -639,7 +906,7 @@ namespace moppe::game::market {
         const auto& e = day.errands[k];
         const auto& b = scene.box[e.slot];
         if (b.by != Custody::supplier)
-          show_box (b.frame, b.up, e.goods);
+          show_box (b.frame, b.up, e);
       }
     }
   }

@@ -1,6 +1,7 @@
 // Camera rig framing, chase/helmet/front camera following, look settling,
 // and speed-based FOV widening for GameSession.
 
+#include <moppe/game/bus.hh>
 #include <moppe/game/game_session_internal.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/shared/indoor_view.hh>
@@ -412,6 +413,28 @@ namespace moppe::game {
                         .57f * u::m * close.numerical_value_in (one),
                         meters_t {}));
       }
+    }
+    const auto& help = m_logic.m_hospitality;
+    if ((help.carrying || !help.book.empty ()) && !m_interior &&
+        m_logic.m_doing == Doing::on_foot () && !m_logic.m_camp.resting &&
+        m_logic.m_cam_mode == CAM_CHASE && !(adventure && adventure->framing)) {
+      // Let the walker see someone coming along the same narrow path.
+      // Move both springs across, keeping look and steering aligned.
+      const auto now = bus_time (m_logic);
+      const auto age = [&] (play_time_t at) {
+        return seconds_value (seconds_between (now, at));
+      };
+      auto shoulder =
+        help.carrying ? smoothstep (.31f, 1.84f, age (help.carrying->collected))
+                      : 0.f;
+      for (const auto& w : help.book)
+        if (w.meeting && now >= w.given)
+          shoulder =
+            std::max (shoulder, 1.f - smoothstep (3.3f, 6.2f, age (w.given)));
+      const auto across =
+        SiteFrame { rig.pivot, m_walker.heading () }.across ();
+      rig.pivot += quantity_cast<isq::position_vector> (
+        along (across, .665f * u::m * shoulder));
     }
     if (m_logic.m_riga.yard.pushing && m_logic.m_cam_mode == CAM_CHASE) {
       // Offset the boom over one shoulder so the tub remains visible

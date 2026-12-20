@@ -21,6 +21,7 @@
 #include <moppe/render/renderer.hh>
 #include <moppe/shared/customization.hh>
 #include <moppe/shared/outfit.hh>
+#include <moppe/shared/supper.hh>
 
 #include <cstdint>
 #include <optional>
@@ -44,6 +45,7 @@ namespace moppe::game {
     PlaceRest place_rest {};
     proportion_t place_rest_load = 0.0f * proportion[one];
     seconds_t pour_age = 100.f * u::s;
+    Spoonful meal;
 
     bool on_seat () const {
       return place_rest.kind != PlaceRest::Kind::none &&

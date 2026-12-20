@@ -313,6 +313,34 @@ namespace moppe::game {
             !w.session.can_step_out_of_aircraft ())
           return same ("Jump out");
         return same (machine_kind (a.machine).leave);
+      case Verb::take_portion:
+      case Verb::return_portion:
+      case Verb::give_portion:
+      case Verb::leave_portion:
+      case Verb::wait_at_fire:
+      case Verb::share_supper: {
+        const auto* day =
+          w.around.places ? w.around.places->market.get () : nullptr;
+        if (!day || a.object >= day->suppers.size ())
+          return same ("Supper");
+        const auto& trip = day->suppers[a.object];
+        const auto& food = day->traffic.deliveries[trip.delivery];
+        const std::string where (day->name (food.destination));
+        if (a.verb == Verb::take_portion)
+          return { "Take supper to " + where,
+                   (food.goods == market::Goods::herring ? "Herring from "
+                                                         : "Greens from ") +
+                     std::string (day->name (food.origin)) };
+        if (a.verb == Verb::return_portion)
+          return same ("Put the parcel back");
+        if (a.verb == Verb::give_portion)
+          return same ("Give supper to the keeper of " + where);
+        if (a.verb == Verb::leave_portion)
+          return same ("Leave supper by the fire");
+        if (a.verb == Verb::wait_at_fire)
+          return { "Wait for the keeper", "Get up with F" };
+        return { "Share supper", "There's a bowl for you" };
+      }
       case Verb::board_pickup:
       case Verb::await_driver:
       case Verb::ride_ahead:

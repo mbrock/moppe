@@ -1,5 +1,6 @@
 #include <moppe/game/camp.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/keeper.hh>
 #include <moppe/game/market.hh>
 #include <moppe/game/market_company.hh>
 #include <moppe/game/riga_play.hh>
@@ -287,6 +288,16 @@ namespace moppe::game {
     };
     if (camp.fire)
       hearth (camp.hearth, fire_burn (camp, logic ().m_total_time));
+    if (const auto meal =
+          market::cooking_fire (m_places.layout.market.get (),
+                                logic ().m_hospitality,
+                                now,
+                                period,
+                                ear,
+                                [&] (plan_position_t p) {
+                                  return y_of (world_ground ().on_ground (p));
+                                }))
+      hearth (meal->at, meal->burn);
     if (const auto& f = m_places.riga.fukusima;
         f && length (terrain::torus_offset (
                plan (ear), plan (f->bus.at), period)) < 76.f * u::m) {
