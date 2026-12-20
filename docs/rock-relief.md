@@ -38,16 +38,30 @@ the stone a grain. The sign of the inset survives the warp. Its magnitude
 loses its Euclidean meaning, so using it as a sphere-tracing step would
 skip lips.
 
-The depth profile fits inside 40 mm. Eight 5 mm steps bracket a crossing,
-then interpolate it. Grazing angles limit the excursion. Three probes look
-back toward the sun. The same point controls tangent slope, mineral colour,
-recess, diffuse occlusion, roughness and the motion of the hit in the
-previous camera. Surface depth, cast silhouettes and collision stay on the
-existing mesh. No part of this experiment makes a new navigable surface.
+The depth profile fits inside 35.5 mm. The view ray tests up to ten
+intervals. Advance by 80% of the remaining clearance plus 0.32 mm,
+capped at 4 mm. This shortens the stride when the ray passes close to
+a projecting lip. Reserve the last two samples for the remaining depth
+down to 36 mm. At the first change of sign, interpolate, measure again
+and interpolate in the smaller bracket. Grazing angles limit the excursion.
+Three probes look back toward the sun. The same point controls tangent
+slope, mineral colour, recess, diffuse occlusion, roughness and the motion
+of the hit in the previous camera. Surface depth, cast silhouettes and
+collision stay on the existing mesh.
+
+The shader expands one description of the stone section twice. The
+marcher needs just the depth. At the hit, a folded plane carries its
+gradient and its value together. The nearest square or diagonal face
+and the deeper of two crossing joints each select their own slope.
+This keeps a sharp edge between facets without sampling the field four
+more times to either side. The slope fades as the pixel grows. A second,
+much finer pair of offset cubic lattices picks individual crystals.
+Elongated grains and dark sheets of mica follow a fold. A paler quartz
+vein crosses them at an angle.
 
 The terrain uses an eye-relative position plus the eye's phase within a
 16 m repeat. Every plane closes over the repeat. Boulders use their own
-local coordinates and seed. Both share the analytic derivatives of two
+local coordinates and seed. Both share the folded section and
 periodic mineral fields and fade the relief by projected pixel footprint
 and distance (15–36 m). The boulder retains its moss and snow coverage
 and goes through `material-light` in the enabled modes.
@@ -100,6 +114,15 @@ and interreflection between grains remain approximations. The inset and
 the raised grains both carry their displacement into the motion vector.
 
 ## Cost and limits
+
+A local Metal check compared 1,048,576 random rays through the granite
+section against a 0.125 mm step with three bracket refinements. Normal
+incidence cosines ran from 0.28 to 1. The 99th percentile of absolute
+depth error fell from 0.46 mm at eight fixed steps to 0.0045 mm. A ray
+can still skip a lip and land on the wall behind it. The number differing
+by more than 10 mm fell from 586 to 53. These are sample counts, not a
+guarantee. Halving the reference step itself changed seven answers that
+much.
 
 Keep this opt-in. On an M2 Pro, one 12 s lateral pass over the second
 crag with a 960 × 540 scene and 1920 × 1080 output gave 4.8 ms versus
