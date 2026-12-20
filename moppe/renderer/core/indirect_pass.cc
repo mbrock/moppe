@@ -154,6 +154,37 @@ namespace moppe::nhal::core {
     return traced;
   }
 
+  void IndirectPass::index_ground (Texture field) {
+    auto& device = m_frame.device ();
+    static_assert (GroundLight::side == 256);
+    if (!m_index) {
+      m_index =
+        device.create_compute_pipeline ({ &shaders::ground_cells::program,
+                                          m_frame.shaders ().ground_cells,
+                                          "ground cells" });
+      // One bilinear patch per cell and an envelope per eight by eight.
+      constexpr auto side = GroundLight::side;
+      constexpr auto count = side * side + (side / 8) * (side / 8);
+      m_cells = device.create_buffer ({
+        .size = count * sizeof (std::array<float, 4>),
+        .usage = buffer_storage_write,
+        .label = "ground cells and bounds",
+      });
+    }
+    const std::array<TextureUse, 1> textures { {
+      { field, TextureAccess::sampled },
+    } };
+    const std::array<BufferUse, 1> buffers { {
+      { m_cells, BufferAccess::write },
+    } };
+    device.begin_compute_pass ({ "ground cells", { textures, buffers, true } });
+    device.set_pipeline (m_index);
+    device.set_texture (0, field);
+    device.set_buffer (1, m_cells);
+    device.dispatch (32, 33);
+    device.end_compute_pass ();
+  }
+
   void IndirectPass::apply (const render::OpaqueLighting& params,
                             GroundLight ground) {
     if (!m_light || m_frame.scene_closed ())
@@ -182,6 +213,8 @@ namespace moppe::nhal::core {
                      float (frame % 256u) };
     auto settings = device.upload<Block> (std::span (&block, 1));
     const auto& mesh = m_shadow.ray_geometry ();
+    if (ground.field)
+      index_ground (ground.field);
     const bool traced = intersect (cols, rows, settings);
     if (traced) {
       // The generator may still read its slice. Allocate a separate one
@@ -197,7 +230,8 @@ namespace moppe::nhal::core {
         TextureAccess::sampled },
       { m_shadow.map (), TextureAccess::sampled },
     } };
-    const std::array<BufferUse, 3> gather_buf { {
+    const std::array<BufferUse, 4> gather_buf { {
+      { ground.field ? m_cells : Buffer {}, BufferAccess::read },
       { m_frame.cloud_shade (), BufferAccess::read },
       { traced ? m_queries : Buffer {}, BufferAccess::read },
       { traced ? m_hits : Buffer {}, BufferAccess::read },
@@ -218,6 +252,8 @@ namespace moppe::nhal::core {
     device.set_texture (2, m_frame.normal_rough ());
     device.set_texture (3, ground.field ? ground.field : m_frame.black ());
     device.set_texture (4, m_shadow.map ());
+    // The branch without a field never follows a cell address.
+    device.set_buffer (5, ground.field ? m_cells : m_frame.cloud_shade ());
     m_frame.bind_cloud_shade (10);
     m_frame.bind_lights ();
     using Lane = std::array<float, 4>;

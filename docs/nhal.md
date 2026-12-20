@@ -1080,10 +1080,11 @@ order.
    highlights keeps a chrome reflection from becoming a second lamp.
 2. **Terrain.** A 128 m square of cached ground, centred on the camera
    and snapped to half-metre cells, records height and outgoing light.
-   Sun, cloud, moon and the local lights all affect the field. A short
-   ray tests the height difference at increasing distances and refines
-   the first crossing. There is no terrain acceleration structure to
-   rebuild. The screen path still works without the material cache.
+   Sun, cloud, moon and the local lights all affect the field.
+   [The ray walk](../moppe/renderer/shaders/core/ground_rays.lisp)
+   tests the first entry into that same bilinear height surface. It
+   travels up to 19 m for a bounce or 48 m for a lamp, stopping earlier
+   at a mesh. The screen path still works without the material cache.
 3. **Mesh.** When supported, the same ray also queries nearby opaque
    surfaces. The [local geometry](../moppe/renderer/core/ray_geometry.cc)
    comes from retained shadow casters, the spatial index of trunks
@@ -1099,6 +1100,21 @@ order.
    from the seed, radius and ground normal. Snow and moss caps, chips,
    leaf cards, glass and small details can be missing. The GPU compares
    distances so a bank can hide a mesh and a wall can hide the ground.
+
+A ridge can stand between two samples of a long ray. The ground pass
+writes a small index each frame, one float4 per half-metre cell and one
+per four-metre block (1,040 KiB in total). Two tilted planes enclose
+each block. Fit the average slope of opposite edges, then move both
+planes out to include the 81 heights. The difference between a bilinear
+patch and a plane has its extrema at the corners. The ray only needs to
+visit cells in the part of its path between those planes.
+
+Within a cell the height along the ray is quadratic. Take the root at
+which the ray enters the soil, even when it leaves the soil within
+that same cell. The 3 cm height bias stays the same throughout. The
+result follows the half-metre lighting grid. Finer relief and the
+terrain triangles between samples can still differ from this surface.
+At a grazing touch, floating-point rounding can change which side wins.
 
 Each half-resolution sample spends one ray. In strong local light it
 tests the dominant lamp and attenuates an estimate of that lamp's share
@@ -1127,9 +1143,9 @@ surface's own colour and metallic fraction.
 `MOPPE_GI_VIEW=albedo|normal|roughness|bounce|visibility` inspects the
 guides, reflected light at six times its linear intensity, or local
 visibility. The visibility view is white where no lamp is obscured.
-`MOPPE_NHAL_TIMINGS=1` splits out the ground field, ray generation, ray
-queries, diffuse gather, filter and reconstruction. Try a night ride
-through roadside birches on the default desktop extent.
+`MOPPE_NHAL_TIMINGS=1` splits out ground radiance, ground cells, ray
+generation, ray queries, diffuse gather, filter and reconstruction.
+Try a night ride through roadside birches on the default desktop extent.
 
 ```sh
 MOPPE_CLOCK=21.5 MOPPE_WEATHER=fair MOPPE_DAY=0 MOPPE_HUD=none \
@@ -1153,6 +1169,11 @@ cmake --build build --target nhal-light-tests
 MTL_DEBUG_LAYER=1 ./build/nhal-light-tests                 # Apple silicon
 MOPPE_VULKAN_VALIDATION=1 ./build/nhal-light-tests        # Linux
 ```
+
+The [terrain tests](../tests/nhal/ground.cc) run the same shader on a
+one-cell ridge, both directions across a saddle, a buried origin and
+rays parallel to the grid. They also check the lamp range and a nearer
+mesh cutoff, including on devices without hardware ray queries.
 
 `Device::trace_rays` records one local triangle build and a batch of
 closest-hit queries between passes. Positions live in the current

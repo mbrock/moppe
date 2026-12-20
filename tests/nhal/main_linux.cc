@@ -6,6 +6,7 @@
 #include <iostream>
 
 namespace moppe::nhal {
+  void test_ground_rays (Device&);
   void test_ray_query (Device&);
 }
 
@@ -14,6 +15,8 @@ int main () {
   try {
     auto device = create_vulkan_device ({}, 64, 64, Format::bgra8_unorm);
     std::cout << "Lighting tests on " << device->info ().adapter << '\n';
+    test_ground_rays (*device);
+    std::cout << "[pass] terrain rays\n";
     if (device->supports_ray_query ()) {
       test_ray_query (*device);
       device->wait_idle ();

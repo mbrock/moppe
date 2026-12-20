@@ -118,30 +118,11 @@
          (swizzle ,p :xz))
       (representation (swizzle region :z))))
 
-;;; March a ray against the ground, refining the first crossing of the
-;;; signed height difference. The bound is short for nearby blockers and
-;;; is independent of the full terrain's kilometre extent.
-(define-shader-abstraction ground-crossing (start ray bound)
-  `(let* ((walk
-            (counted-fold (k (uint 9) state (vec3 0.0 0.0 0.0))
-              (let* ((i (float k))
-                     (t0 (swizzle state :x))
-                     (dist (min ,bound (+ 0.24 (* i (+ 0.31 (* 0.032 i i)))))))
-                (if (or (> (swizzle state :z) 0.0) (>= t0 dist))
-                    state
-                    (let* ((p (+ ,start (* ,ray dist)))
-                           (uv (ground-address p))
-                           (level (sample-level radiance linear-clamp uv 0.0))
-                           (gap (+ 0.03 (- (swizzle p :y) (swizzle level :w))))
-                           (prev (swizzle state :y))
-                           (blend (/ prev (max 0.0001 (- prev gap))))
-                           (hit (if (and (> prev 0.0) (<= gap 0.0))
-                                    (mix t0 dist (clamp blend 0.0 1.0)) 0.0)))
-                      (vec3 dist gap hit)))))))
-     (swizzle walk :z)))
-
 (define-shader-abstraction terrain-bounce (start ray bound)
-  `(let* ((t0 (ground-crossing ,start ,ray ,bound)))
+  `(let* ((offset (- (swizzle camera-position :xz)
+                     (representation (swizzle region :xy))))
+          (cell (representation (swizzle region :w)))
+          (t0 (ground-crossing ,start ,ray ,bound offset cell)))
      (only-where (> t0 0.0) (vec4 0.0 0.0 0.0 0.0)
        (let* ((p (+ ,start (* ,ray t0)))
               (address (ground-address p))
@@ -352,6 +333,7 @@
                  (hits :storage-buffer :binding 3 :element :vec4)
                  (surfaces :storage-buffer :binding 4 :element :vec4)
                  (shadow-map :depth-texture-2d :binding 4)
+                 (cells :storage-buffer :binding 5 :element :vec4)
                  (cloud-shade :storage-buffer :binding 10 :element :float)
                  (light-data :storage-buffer :binding 11 :element :vec4)
                  (linear-clamp :sampler :binding 0)
