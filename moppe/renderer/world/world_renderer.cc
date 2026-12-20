@@ -318,11 +318,12 @@ namespace moppe::nhal::world {
 
   void WorldRenderer::ray_proxy (const render::Mesh& mesh,
                                  const render::MeshTransform& transform) {
-    m_shadow.record_proxy (static_cast<const core::NhalMesh&> (mesh),
+    m_shadow.record_proxy (static_cast<const core::NhalMesh&> (mesh).rays,
                            transform);
   }
 
   void WorldRenderer::end_shadow_casters () {
+    m_boulders.record_ray_casters ();
     m_shadow.end_shadow_casters ();
   }
 

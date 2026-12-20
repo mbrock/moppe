@@ -279,6 +279,40 @@ namespace moppe::nhal::core {
     }
   }
 
+  RayProxy::RayProxy (std::span<const displacement_t> offsets,
+                      std::span<const std::uint16_t> indices,
+                      render::PackedRgba8 color) {
+    if (indices.empty ())
+      return;
+    std::array<meters_t, 3> half {};
+    for (const auto& offset : offsets)
+      for (int k = 0; k < 3; ++k)
+        half[k] =
+          std::max (half[k], std::abs (displacement_value (offset)[k]) * u::m);
+    std::array<per_metre_t, 3> scale;
+    for (int k = 0; k < 3; ++k)
+      scale[k] = half[k] > 0.f * u::m ? fraction / half[k] : per_metre_t {};
+    const std::array<std::uint8_t, 3> linear { tint (color.r, color.r, color.r),
+                                               tint (color.g, color.g, color.g),
+                                               tint (
+                                                 color.b, color.b, color.b) };
+    m_faces.resize (indices.size () / 3);
+    for (std::size_t i = 0; i < m_faces.size (); ++i) {
+      auto& face = m_faces[i];
+      face.linear = linear;
+      for (int j = 0; j < 3; ++j) {
+        const auto& p = displacement_value (offsets[indices[3 * i + j]]);
+        for (int k = 0; k < 3; ++k) {
+          const meters_t d = p[k] * u::m;
+          face.corner[j][k] =
+            std::int16_t (std::round ((d * scale[k]).numerical_value_in (one)));
+        }
+      }
+    }
+    m_clusters.push_back (
+      { {}, displacement (half[0], half[1], half[2]), 0, m_faces.size () });
+  }
+
   void RayGeometry::clear () {
     m_frame = invalid_frame;
     m_nearby.clear ();

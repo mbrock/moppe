@@ -12,7 +12,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <map>
 #include <utility>
 #include <vector>
 
@@ -35,21 +34,20 @@ namespace moppe::nhal::world {
       return rows;
     }
 
-    // The icosahedron every boulder is shaped from, and its twenty faces as
-    // corner triples (shader_types.h's MOPPE_BOULDER_FACE_CORNERS).
-    constexpr float icosahedron[12][3] = {
-      { -0.525731f, 0.850651f, 0.0f },  { 0.525731f, 0.850651f, 0.0f },
-      { -0.525731f, -0.850651f, 0.0f }, { 0.525731f, -0.850651f, 0.0f },
-      { 0.0f, -0.525731f, 0.850651f },  { 0.0f, 0.525731f, 0.850651f },
-      { 0.0f, -0.525731f, -0.850651f }, { 0.0f, 0.525731f, -0.850651f },
-      { 0.850651f, 0.0f, -0.525731f },  { 0.850651f, 0.0f, 0.525731f },
-      { -0.850651f, 0.0f, -0.525731f }, { -0.850651f, 0.0f, 0.525731f },
-    };
-    constexpr std::uint32_t icosahedron_faces[60] = {
-      0, 11, 5,  0, 5,  1, 0, 1, 7, 0, 7,  10, 0, 10, 11, 1, 5, 9, 5, 11,
-      4, 11, 10, 2, 10, 7, 6, 7, 1, 8, 3,  9,  4, 3,  4,  2, 3, 2, 6, 3,
-      6, 8,  3,  8, 9,  4, 9, 5, 2, 4, 11, 6,  2, 10, 8,  6, 7, 9, 8, 1,
-    };
+    std::vector<BoulderSeed>
+    boulder_seeds (std::span<const std::array<float, 4>> rows) {
+      std::vector<BoulderSeed> seeds;
+      seeds.reserve (rows.size () / 3);
+      for (std::size_t i = 0; i < rows.size (); i += 3) {
+        if (rows[i][3] * u::m < BoulderWindow::min_radius)
+          continue;
+        const auto& normal = rows[i + 1];
+        seeds.push_back ({ rows[i],
+                           { normal[0], normal[1], normal[2] },
+                           std::bit_cast<std::uint32_t> (rows[i + 2][0]) });
+      }
+      return seeds;
+    }
   }
 
   BouldersPass::BouldersPass (core::FrameContext& frame,
@@ -100,62 +98,20 @@ namespace moppe::nhal::world {
     m_retired_blocks.clear ();
     m_tile_allocations.clear ();
     m_pending_uploads.clear ();
+    m_static_seeds.clear ();
+    m_window = {};
   }
 
   void BouldersPass::ensure_topology () {
     if (m_indices)
       return;
     Device& device = m_frame.device ();
-    // Start from the 12 icosahedron unit-sphere corners (indices 0..11, used
-    // directly by coarse boulders and shadows), then subdivide twice into a
-    // shared 162-vertex, 320-triangle icosphere for sculpted near-field rocks.
-    std::vector<std::array<float, 4>> corners;
-    corners.reserve (162);
-    for (const auto& c : icosahedron)
-      corners.push_back ({ c[0], c[1], c[2], 0.0f });
-
-    std::vector<std::uint16_t> tris (std::begin (icosahedron_faces),
-                                     std::end (icosahedron_faces));
-    auto subdivide = [&] () {
-      std::map<std::pair<std::uint16_t, std::uint16_t>, std::uint16_t> mids;
-      auto midpoint = [&] (std::uint16_t a, std::uint16_t b) -> std::uint16_t {
-        const auto key = a < b ? std::pair { a, b } : std::pair { b, a };
-        if (const auto it = mids.find (key); it != mids.end ())
-          return it->second;
-        const auto& pa = corners[a];
-        const auto& pb = corners[b];
-        const direction_t dir = unit_direction (
-          normalized (Vec3 (pa[0] + pb[0], pa[1] + pb[1], pa[2] + pb[2])));
-        const Vec3 m = direction_value (dir);
-        const std::uint16_t idx = std::uint16_t (corners.size ());
-        corners.push_back ({ m[0], m[1], m[2], 0.0f });
-        mids.emplace (key, idx);
-        return idx;
-      };
-      std::vector<std::uint16_t> next;
-      next.reserve (tris.size () * 4u);
-      for (std::size_t i = 0; i < tris.size (); i += 3u) {
-        const std::uint16_t a = tris[i];
-        const std::uint16_t b = tris[i + 1u];
-        const std::uint16_t c = tris[i + 2u];
-        const std::uint16_t ab = midpoint (a, b);
-        const std::uint16_t bc = midpoint (b, c);
-        const std::uint16_t ca = midpoint (c, a);
-        next.insert (next.end (),
-                     { a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca });
-      }
-      tris = std::move (next);
-    };
-    subdivide ();
-    subdivide ();
-
+    const auto& mesh = boulder_topology ();
+    const auto& corners = mesh.corners;
+    const auto& indices = mesh.indices;
     m_corners = device.create_buffer (
       { .size = corners.size () * 16, .label = "icosphere corners" },
       std::as_bytes (std::span (corners)));
-    // Coarse: 20 faces (60 indices). Fine: 320 faces (960 indices).
-    std::vector<std::uint16_t> indices (std::begin (icosahedron_faces),
-                                        std::end (icosahedron_faces));
-    indices.insert (indices.end (), tris.begin (), tris.end ());
     m_indices = device.create_buffer (
       { .size = indices.size () * 2, .label = "boulder topology" },
       std::as_bytes (std::span (indices)));
@@ -271,8 +227,40 @@ namespace moppe::nhal::world {
     m_tile_allocations.erase (alloc);
   }
 
+  // Include chips and satellites just outside their parent's tile.
+  bool BouldersPass::near_tile (std::uint64_t key,
+                                const position_t& eye) const {
+    const auto near_axis =
+      [] (meters_t at, meters_t period, int n, std::uint32_t tile) {
+        const meters_t step = period / float (n);
+        const meters_t centre = (float (tile) + .5f) * step;
+        return abs (terrain::minimum_image_delta (centre - at, period)) <
+               step * .5f + 38.f * u::m;
+      };
+    return near_axis (x_of (eye),
+                      x_of (m_period),
+                      m_dimensions[0],
+                      std::uint32_t (key >> 32)) &&
+           near_axis (
+             z_of (eye), z_of (m_period), m_dimensions[1], std::uint32_t (key));
+  }
+
   void BouldersPass::begin_frame () {
     m_chips_visible = false;
+    upload_tiles ();
+    m_window.begin ();
+    const bool trace = m_frame.trace_enabled ();
+    if (trace) {
+      const auto& eye = m_frame.params ().camera_pos;
+      m_window.include (m_static_seeds, eye, m_period);
+      for (const auto& [key, tile] : m_tile_allocations)
+        if (near_tile (key, eye))
+          m_window.include (tile.seeds, eye, m_period);
+    }
+    m_window.finish (trace);
+  }
+
+  void BouldersPass::upload_tiles () {
     ++m_frame_serial;
     while (!m_retired_blocks.empty () &&
            m_retired_blocks.front ().ready_frame <= m_frame_serial) {
@@ -322,7 +310,8 @@ namespace moppe::nhal::world {
       m_count += upload.count;
       m_tile_allocations[upload.key] = { upload.count,
                                          std::move (upload.blocks),
-                                         std::move (ranges) };
+                                         std::move (ranges),
+                                         boulder_seeds (upload.rows) };
     }
   }
 
@@ -335,6 +324,7 @@ namespace moppe::nhal::world {
     auto rows = boulder_rows (instances);
     m_count = std::uint32_t (rows.size () / 3);
     m_class_capacity = m_count;
+    m_static_seeds = boulder_seeds (rows);
     if (!m_count)
       return;
     m_records = device.create_buffer (
@@ -400,28 +390,11 @@ namespace moppe::nhal::world {
     if (m_streaming) {
       m_cull_blocks.clear ();
       m_cull_blocks.reserve (m_tile_allocations.size () * 4u);
-      // A fan fits in one workgroup. Expand only the tiles within reach,
-      // including a margin for satellites crossing a tile boundary.
-      const auto near_axis =
-        [] (meters_t at, meters_t period, int n, std::uint32_t tile) {
-          const meters_t step = period / float (n);
-          const meters_t centre = (float (tile) + 0.5f) * step;
-          return abs (terrain::minimum_image_delta (centre - at, period)) <
-                 step * 0.5f + 38.0f * u::m;
-        };
       m_near_blocks.clear ();
       for (const auto& [key, alloc] : m_tile_allocations) {
         m_cull_blocks.insert (
           m_cull_blocks.end (), alloc.ranges.begin (), alloc.ranges.end ());
-        if (!shadow &&
-            near_axis (x_of (eye),
-                       x_of (m_period),
-                       m_dimensions[0],
-                       std::uint32_t (key >> 32)) &&
-            near_axis (z_of (eye),
-                       z_of (m_period),
-                       m_dimensions[1],
-                       std::uint32_t (key)))
+        if (!shadow && near_tile (key, eye))
           m_near_blocks.insert (
             m_near_blocks.end (), alloc.ranges.begin (), alloc.ranges.end ());
       }
@@ -448,6 +421,13 @@ namespace moppe::nhal::world {
     job.shadow = shadow;
     job.active = true;
     return job;
+  }
+
+  void BouldersPass::record_ray_casters () const {
+    for (const auto& stone : m_window.stones ())
+      if (stone.rays)
+        m_shadow.record_proxy (*stone.rays,
+                               { Mat4::identity (), stone.instance.centre });
   }
 
   void BouldersPass::dispatch_cull (const RockCullJob& job) {

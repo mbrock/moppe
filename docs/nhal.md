@@ -1072,12 +1072,18 @@ order.
    rebuild. The screen path still works without the material cache.
 3. **Mesh.** When supported, the same ray also queries nearby opaque
    surfaces. The [local geometry](../moppe/renderer/core/ray_geometry.cc)
-   comes from retained shadow casters and the spatial index of trunks.
+   comes from retained shadow casters, the spatial index of trunks
+   and the resident boulder tiles.
    For a camera outside the player's collision window the forest stream
    also retains the stems of the camera tile and its eight neighbours.
    These share the visual tile plan and never enter the physics world.
    The renderer budgets 10,240 triangles including up to 128 trunks.
-   Small details, leaf cards and glass can be missing. The GPU compares
+   Within that budget, [loose stone](../moppe/renderer/world/boulder_hull.cc)
+   gets at most 1,920 faces. Up to three close blocks use all 320 faces
+   each. Smaller stones above 28 cm radius use closed 80-face meshes.
+   The CPU reuses the draw's icosphere and reconstructs its five cuts
+   from the seed, radius and ground normal. Snow and moss caps, chips,
+   leaf cards, glass and small details can be missing. The GPU compares
    distances so a bank can hide a mesh and a wall can hide the ground.
 
 Each half-resolution sample spends one ray. In strong local light it

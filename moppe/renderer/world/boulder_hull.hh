@@ -1,0 +1,69 @@
+#pragma once
+
+#include <moppe/renderer/core/ray_geometry.hh>
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <vector>
+
+namespace moppe::nhal::world {
+  // Subdivision keeps the old vertex numbers. The coarse and fine meshes
+  // are contiguous in the GPU index buffer. Keep the intermediate faces
+  // for closed, less expensive secondary-ray geometry.
+  struct BoulderTopology {
+    BoulderTopology ();
+    std::vector<std::array<float, 4>> corners;
+    std::vector<std::uint16_t> indices, medium;
+  };
+
+  const BoulderTopology& boulder_topology ();
+
+  // In the stone's own frame, before the final translation (and the
+  // seasonal snow cap). No dependence on eye position or the world period.
+  struct BoulderHull {
+    explicit BoulderHull (const render::BoulderInstance& stone);
+    std::array<displacement_t, 162> offsets;
+    render::PackedRgba8 tint;
+
+    core::RayProxy proxy (bool fine) const;
+  };
+
+  // The resident tile keeps just the two rows that determine the hull.
+  // Position/radius are in metres, the last three lanes are the unit
+  // ground normal. Keep identity bits intact even for NaN-shaped seeds.
+  struct BoulderSeed {
+    std::array<float, 4> centre_radius;
+    std::array<float, 3> normal;
+    std::uint32_t seed;
+  };
+
+  struct LocalStone {
+    render::BoulderInstance instance;
+    meters_t distance;
+    std::unique_ptr<BoulderHull> hull;
+    std::optional<core::RayProxy> rays;
+  };
+
+  // Consider only resident records, including the ones behind the eye.
+  // Retain a small working set across frames, never across a tile eviction.
+  class BoulderWindow {
+  public:
+    void begin ();
+    void include (std::span<const BoulderSeed> records,
+                  const position_t& eye,
+                  const plan_extent_t& period);
+    void finish (bool trace);
+    std::span<const LocalStone> stones () const {
+      return m_stones;
+    }
+    static constexpr std::size_t capacity = 96;
+    static constexpr std::size_t ray_budget = 1920;
+    static constexpr meters_t min_radius = .12f * u::m;
+
+  private:
+    std::vector<LocalStone> m_stones, m_next;
+  };
+}
