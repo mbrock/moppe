@@ -901,14 +901,13 @@ namespace moppe {
                     .62f * u::m,
                     1.3f * u::m,
                     .22f * u::m);
-        if (const auto index = m_places.shore->jetty) {
-          const auto& pier = m_places.convivial.center_jetties[*index];
-          floors.add (pier.root,
-                      pier.out,
-                      pier.half_width + .38f * u::m,
-                      pier.length / 2 + .4f * u::m,
+        if (const auto& pier = m_places.shore->jetty) {
+          floors.add (pier->root,
+                      pier->out,
+                      pier->half_width + .38f * u::m,
+                      pier->length / 2 + .4f * u::m,
                       .7f * u::m,
-                      pier.length / 2);
+                      pier->length / 2);
         }
       }
       // Never let a patch of fern or tall grass stick through the pan.

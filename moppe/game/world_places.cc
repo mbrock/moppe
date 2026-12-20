@@ -70,11 +70,6 @@ namespace moppe::game {
                 << meters_value (x_of (shore_trail.post)) << ' '
                 << meters_value (z_of (shore_trail.post)) << ", "
                 << meters_value (shore_trail.distance) << " m to the waterside";
-      if (shore->jetty)
-        std::cerr << ", jetty "
-                  << meters_value (
-                       convivial.center_jetties[*shore->jetty].length)
-                  << " m";
       std::cerr << '\n';
     }
     append_convivial_centers (convivial, layout);
@@ -227,6 +222,28 @@ namespace moppe::game {
                                        TrunkGatherer gather_trunks,
                                        StructureShading* shading) {
     const PlaceGround placed = ground.place_ground ();
+    if (shore && shore->jetty) {
+      const auto root = shore->jetty->root;
+      const auto trees = gather_trunks
+                           ? gather_trunks (root, 40.f * u::m)
+                           : ground.trunks.gather (root, 40.f * u::m);
+      const auto& path = shore->trail.points;
+      shore->jetty =
+        fit_shore_trees (*shore->jetty,
+                         placed,
+                         trees,
+                         length (path.back () - path[path.size () - 2]));
+      if (const auto& pier = shore->jetty) {
+        layout.stages.push_back (*pier);
+        std::cerr << "moppe: shore jetty " << meters_value (pier->length)
+                  << " m from " << meters_value (x_of (pier->root)) << ' '
+                  << meters_value (z_of (pier->root)) << " facing "
+                  << direction_value (pier->out)[0] << ' '
+                  << direction_value (pier->out)[2] << '\n';
+      } else {
+        std::cerr << "moppe: no room for a jetty among the trees\n";
+      }
+    }
     {
       MOPPE_PROFILE_ZONE ("startup.build_camps");
       place_camps (

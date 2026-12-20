@@ -280,6 +280,19 @@ namespace moppe::game {
       stand = { car.point (door + displacement (
                                     -.16f * u::m, meters_t {}, -.40f * u::m)),
                 car.point (displacement (caddy_model::seat_passenger)) };
+    } else if (script == "shore:launch") {
+      if (!s.places.shore || !s.places.shore->jetty) {
+        std::cerr << "moppe: no landing pier for shore:launch\n";
+        return;
+      }
+      const auto& pier = *s.places.shore->jetty;
+      const auto berth = shore_skiff_berth (pier, s.ground.place_ground ());
+      if (!berth || s.ground.frozen_water (plan (*berth))) {
+        std::cerr << "moppe: no open water for shore:launch\n";
+        return;
+      }
+      s.session.boat ().place (*berth, pier.out, y_of (*berth));
+      stand = { pier.root, moved (pier.root, pier.out, pier.length) };
     } else if (script == "shore:trail" && s.places.shore) {
       const auto& path = s.places.shore->trail.points;
       stand = { s.ground.on_ground (path.front ()),
@@ -737,6 +750,31 @@ namespace moppe::game {
     if (script == "passenger") {
       input.toggle_mount = t < 1.1f * u::s && t + interval >= 1.1f * u::s &&
                            s.session.mount_within_reach () == Machine::caddy;
+      return input;
+    }
+    if (script == "shore:launch") {
+      if (!s.places.shore || !s.places.shore->jetty)
+        return input;
+      const auto& pier = *s.places.shore->jetty;
+      const auto& boat = s.session.boat ();
+      const meters_t away = length (terrain::torus_offset (
+        plan (pier.root), plan (boat.position ()), s.ground.period ()));
+      if (s.session.logic ().m_doing == Doing::driving (Machine::boat)) {
+        if (std::fmod (seconds_value (t), 3.f) < seconds_value (interval))
+          std::cerr << "moppe: shore launch " << seconds_value (t) << " s, "
+                    << meters_value (away) << " m from the bank\n";
+        input.drive = ahead;
+      } else if (away <= pier.length + 2.f * u::m && t > .5f * u::s) {
+        const auto& walker = s.session.walker ();
+        const auto goal = moved (pier.root, pier.out, pier.length);
+        const auto reading = steer_toward (
+          walker, goal, 1.8f * u::rad / u::s, interval, input.look_yaw);
+        if (reading.distance < 1.5f * u::m &&
+            s.session.mount_within_reach () == Machine::boat)
+          input.toggle_mount = true;
+        else if (reading.distance > .8f * u::m && reading.ahead > .8f)
+          input.drive = ahead;
+      }
       return input;
     }
     if (script == "shore" || script == "shore:trail" ||

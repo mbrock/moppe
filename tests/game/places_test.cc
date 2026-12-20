@@ -12,12 +12,14 @@
 #include <moppe/map/surface.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/shared/farm_model.hh>
+#include <moppe/spatial/geometry.hh>
 
 #include <tests/game/road_fixture.hh>
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <sstream>
 
@@ -196,9 +198,9 @@ MOPPE_TEST (shore_plan_fits_the_deck_to_the_lake_beyond_dry_ground) {
   ConvivialPlacesPlan places;
   std::istringstream input (
     "shore-v1 126 4096 10000 1380 6100 1400 6090 81 2 1380 6098 1396 6098");
-  read_shore_plan (input, ground, 126, 4096, places);
-  MOPPE_CHECK (places.center_jetties.size () == 1);
-  const auto& pier = places.center_jetties.front ();
+  const auto visit = read_shore_plan (input, ground, 126, 4096, places);
+  MOPPE_CHECK (visit.jetty.has_value ());
+  const auto& pier = *visit.jetty;
   MOPPE_CHECK (pier.length == 12.f * u::m);
   MOPPE_CHECK (direction_value (places.props.front ().forward)[2] < -.4f);
   MOPPE_CHECK (direction_value (pier.out)[2] == 0.f);
@@ -206,6 +208,52 @@ MOPPE_TEST (shore_plan_fits_the_deck_to_the_lake_beyond_dry_ground) {
   MOPPE_CHECK (ground.water (boat) - ground.ground (boat) >= .25f * u::m);
   MOPPE_CHECK_NEAR (
     terrain::surface_elevation_value (pier.deck), 80.32f, .001f);
+
+  // The actual stand on the original bank has a pine just over a
+  // metre along the proposed centreline. Turn aside but keep the tree,
+  // the end of the tread and the same lake.
+  const mov::Trunk pine {
+    .root = position (Vec3 (1397.11f, 80.12f, 6098.125f)),
+    .height = 3.4f * u::m,
+    .radius = .046f * u::m,
+  };
+  const auto quiet = fit_shore_trees (pier, ground, {}, 5.f * u::m);
+  MOPPE_CHECK (quiet && quiet->root == pier.root && quiet->out == pier.out);
+  const auto tangent =
+    fit_shore_trees (pier, ground, std::array { pine }, 5.f * u::m);
+  MOPPE_CHECK (tangent.has_value ());
+  MOPPE_CHECK (tangent->deck == pier.deck);
+  MOPPE_CHECK (x_of (tangent->root) < x_of (pier.root));
+  MOPPE_CHECK (z_of (tangent->root) == z_of (pier.root));
+  const auto side = spatial::left_of (tangent->out);
+  const auto across = abs (dot (pine.root - tangent->root, side));
+  MOPPE_CHECK_NEAR (
+    meters_value (meters_t (across) - pine.radius - pier.half_width),
+    .31f,
+    .01f);
+  MOPPE_CHECK (ground.water (tangent->rowboat_position ()) -
+                 ground.ground (tangent->rowboat_position ()) >=
+               .25f * u::m);
+  MOPPE_CHECK (
+    !fit_shore_trees (pier, ground, std::array { pine }, meters_t {}));
+
+  // The aft end of the long-tail still lies over the shallow shelf.
+  MOPPE_CHECK (!shore_skiff_berth (pier, ground));
+  auto deeper = pier;
+  deeper.length += 1.f * u::m;
+  const auto launch = shore_skiff_berth (deeper, ground);
+  MOPPE_CHECK (launch.has_value ());
+  MOPPE_CHECK (y_of (*launch) == 80.f * u::m);
+  MOPPE_CHECK ((z_of (*launch) - z_of (pier.root)) *
+                 (z_of (boat) - z_of (pier.root)) <
+               square_meters_t {});
+  const auto original = ground.ground;
+  ground.ground = [original] (plan_position_t p) {
+    if (abs (x_of (p) - 1421.f * u::m) < .7f * u::m)
+      return terrain::surface_elevation_point (79.9f * u::m);
+    return original (p);
+  };
+  MOPPE_CHECK (!shore_skiff_berth (deeper, ground));
 }
 
 MOPPE_TEST (shore_plan_can_raise_a_shelf_under_its_own_seat) {
@@ -215,13 +263,13 @@ MOPPE_TEST (shore_plan_can_raise_a_shelf_under_its_own_seat) {
   std::istringstream input (
     "shore-v2 126 4096 10000 1500 6000 80 1 1402 6000 10 "
     "1403 6002 1430 6002 80.36 2 1380 6000 1412 6000");
-  read_shore_plan (input, ground, 126, 4096, places);
+  const auto visit = read_shore_plan (input, ground, 126, 4096, places);
   MOPPE_CHECK (places.earthworks.size () == 1);
   const auto& pad = places.earthworks.pads ().front ();
   MOPPE_CHECK (pad.raise_bank);
   MOPPE_CHECK_NEAR (
     meters_value (y_of (places.props.front ().at)), 80.36f, .001f);
-  MOPPE_CHECK (places.center_jetties.empty ());
+  MOPPE_CHECK (!visit.jetty);
   MOPPE_CHECK (ground.ground (pad.center) < ground.water (pad.center));
 }
 

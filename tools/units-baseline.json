@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 98.6,
       "files": 252,
-      "typed": 8632,
+      "typed": 8634,
       "raw_float": 50,
       "raw_vector": 77,
-      "escapes": 3811
+      "escapes": 3815
     },
     "Garden planner": {
       "share": 63.9,
@@ -84,10 +84,10 @@
     "Places & camp": {
       "share": 98.7,
       "files": 15,
-      "typed": 1735,
+      "typed": 1736,
       "raw_float": 15,
       "raw_vector": 8,
-      "escapes": 729
+      "escapes": 733
     },
     "Platform game interface": {
       "share": 93.9,
@@ -108,10 +108,10 @@
     "Rivers, water & sediment": {
       "share": 99.0,
       "files": 26,
-      "typed": 1419,
+      "typed": 1430,
       "raw_float": 11,
       "raw_vector": 3,
-      "escapes": 313
+      "escapes": 319
     },
     "Roads & trails": {
       "share": 95.7,
@@ -132,10 +132,10 @@
     "Tests": {
       "share": 68.4,
       "files": 178,
-      "typed": 2562,
+      "typed": 2565,
       "raw_float": 925,
       "raw_vector": 261,
-      "escapes": 2534
+      "escapes": 2535
     },
     "Vehicles & on-foot body": {
       "share": 91.6,

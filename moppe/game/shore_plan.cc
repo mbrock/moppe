@@ -1,7 +1,9 @@
 #include <moppe/game/shore_plan.hh>
 
 #include <moppe/game/convivial_places.hh>
+#include <moppe/mov/boat.hh>
 #include <moppe/shared/place_ground.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -13,6 +15,35 @@
 #include <vector>
 
 namespace moppe::game {
+  std::optional<position_t> shore_skiff_berth (const Jetty& pier,
+                                               const PlaceGround& ground) {
+    // Keep the rowboat on its side. Test both gunwales and the keel
+    // from the propeller past the bow, then the first boat lengths of
+    // open water. A wide cove can still have an impassable shallow lip.
+    const auto side = spatial::left_of (pier.out);
+    // The origin is a metre from the transom. Leave the helm beside
+    // the end of the pier, with the propeller in at least 30 cm of
+    // water for the skeg, bottom clearance and a useful bite.
+    const auto at = spatial::moved (
+      spatial::moved (pier.root, pier.out, pier.length + .50f * u::m),
+      side,
+      pier.half_width + 1.05f * u::m);
+    const auto lake = ground.water (plan (at));
+    const auto half = mov::Boat::half_beam;
+    for (auto d = z_of (mov::Boat::hub); d <= mov::Boat::stem + 20.f * u::m;
+         d += .5f * u::m) {
+      const auto mid = spatial::moved (at, pier.out, d);
+      for (auto x : { -half, meters_t {}, half }) {
+        const auto p =
+          terrain::wrap (plan (spatial::moved (mid, side, x)), ground.period);
+        if (abs (ground.water (p) - lake) > .05f * u::m ||
+            lake - ground.ground (p) < .30f * u::m)
+          return std::nullopt;
+      }
+    }
+    return terrain::at_elevation (plan (at), lake);
+  }
+
   // The field only identifies a cell in the trail corridor. Project
   // back onto the real survey line before cutting or posting the turn.
   void join_shore_trail (SiteTrail& trail,
@@ -59,17 +90,14 @@ namespace moppe::game {
   }
 
   namespace {
-    std::optional<Jetty>
-    fit_shore_pier (const std::vector<plan_position_t>& path,
-                    const PlaceGround& ground,
-                    const terrain::SiteEarthworks& shelves,
-                    meters_t pitch) {
+    std::optional<Jetty> fit_shore_pier (plan_position_t bank,
+                                         plan_direction_t out,
+                                         const PlaceGround& ground,
+                                         const terrain::SiteEarthworks& shelves,
+                                         meters_t pitch) {
       const auto shaped = [&] (plan_position_t p) {
         return shelves.ground (p, ground.ground (p));
       };
-      // Continue the path out to a berth. The bench can turn toward
-      // the cove independently of the direction of the pier.
-      const auto bank = terrain::wrap (path.back (), ground.period);
       // Fine tiles grade the interpolated bed, while the coarse surface
       // interpolates graded nodes. Fit the walk and berth on both.
       const auto coarse = [&] (plan_position_t p) {
@@ -94,10 +122,7 @@ namespace moppe::game {
       };
       const auto bed = std::min (shaped (bank), coarse (bank));
       auto highest = upper (bank);
-      const auto end = path.back () - path[path.size () - 2];
-      const auto out = direction_of (end);
-      const auto forward = direction_of (at_height (bank + end, meters_t {}) -
-                                         at_height (bank, meters_t {}));
+      const auto forward = unit_direction (lift (plan_value (out)));
       // WaterColumn returns sea level on dry ground, even at a high
       // mountain lake. Measure the deck from the wet end of the pier.
       for (auto reach = 1.f * u::m; reach <= 28.f * u::m; reach += 1.f * u::m) {
@@ -125,6 +150,69 @@ namespace moppe::game {
       }
       return std::nullopt;
     }
+  }
+
+  std::optional<Jetty> fit_shore_trees (const Jetty& pier,
+                                        const PlaceGround& ground,
+                                        std::span<const mov::Trunk> trees,
+                                        meters_t setback) {
+    // The survey knew forest cover. Now an actual trunk can turn the
+    // pier. Keep the shore end on the path. Try the two tangents to
+    // the trunk offset by half a deck and room to grow, then keep the
+    // least movement of the two ends that still leaves a usable berth.
+    const auto period = ground.period;
+    const auto gap = [&] (const Jetty& j, const mov::Trunk& tree) {
+      const auto d =
+        terrain::torus_offset (plan (j.root), plan (tree.root), period);
+      const auto out = plan_unit_direction (plan (direction_value (j.out)));
+      const auto s =
+        std::clamp (meters_t (dot (d, out)), meters_t {}, j.length);
+      return length (d - along (out, s)) - j.half_width - tree.radius;
+    };
+    const auto root = plan (pier.root);
+    const auto out = plan_unit_direction (plan (direction_value (pier.out)));
+    const auto tip = root + along (out, pier.length);
+    const auto clearance = .30f * u::m;
+    const terrain::SiteEarthworks graded (period);
+    auto cost = 1e6f * u::m;
+    std::optional<Jetty> best;
+    bool conflict = false;
+    for (const auto& tree : trees) {
+      if (gap (pier, tree) >= clearance)
+        continue;
+      conflict = true;
+      const auto offset =
+        pier.half_width + tree.radius + clearance + .01f * u::m;
+      for (auto back = meters_t {}; back <= std::min (setback, 5.f * u::m);
+           back += .25f * u::m) {
+        const auto start = root - along (out, back);
+        const auto d = terrain::torus_offset (start, plan (tree.root), period);
+        if (length (d) <= offset)
+          continue;
+        const auto sine = scalar_value (offset / length (d));
+        const auto base = d * std::sqrt (1.f - sine * sine);
+        const auto side = spatial::left_of (direction_of (d));
+        for (auto sign : { -1.f, 1.f }) {
+          const auto way = direction_of (base + along (side, offset * sign));
+          if (dot (plan_value (out), plan_value (way)) < .80f)
+            continue;
+          const auto changed = fit_shore_pier (
+            terrain::wrap (start, period), way, ground, graded, meters_t {});
+          if (!changed || abs (changed->deck - pier.deck) > .05f * u::m)
+            continue;
+          const auto movement =
+            back + length (start + along (way, changed->length) - tip);
+          if (movement >= cost ||
+              std::ranges::any_of (trees, [&] (const auto& other) {
+                return gap (*changed, other) < clearance;
+              }))
+            continue;
+          cost = movement;
+          best = changed;
+        }
+      }
+    }
+    return conflict ? best : std::optional (pier);
   }
 
   // Validate the entire survey before adding anything to the layout.
@@ -271,10 +359,12 @@ namespace moppe::game {
     bench.forward = direction_of (at_height (seat + toward, meters_t {}) -
                                   at_height (seat, meters_t {}));
     bench.clearing_radius = 4.5f * u::m;
-    if (const auto pier = fit_shore_pier (path, ground, shelves, pitch)) {
-      result.jetty = places.center_jetties.size ();
-      places.center_jetties.push_back (*pier);
-    }
+    result.jetty =
+      fit_shore_pier (end,
+                      direction_of (path.back () - path[path.size () - 2]),
+                      ground,
+                      shelves,
+                      pitch);
     for (const auto& pad : shelves.pads ())
       places.earthworks.add (pad);
     result.seat = places.props.size ();

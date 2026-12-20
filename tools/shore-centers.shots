@@ -11,5 +11,5 @@ shot lake eye 12120 1620 51860 heading -145 pitch -61 fov 60 hold 3 push 180 swa
 shot perch eye 12330 691 52253 heading -169 pitch -59 fov 60 hold 2 truck 3 sway 0
 shot fromeast eye 12339 658.7 52225 heading -62 pitch -5 fov 52 hold 3 push 4 sway 0
 shot shore eye 11769 683 51522 heading 119 pitch -30 fov 58 hold 3 push 36 sway 0
-shot pier eye 11832 634.5 51452 heading 77 pitch -10 fov 64 hold 4 push 9 pan 7 sway 0
-shot back eye 11866 635 51456 heading -101 pitch -7 fov 58 hold 3 truck 4 sway 0
+shot pier eye 11829.5 634.5 51451.3 heading 86.7 pitch -9 fov 64 hold 4 push 9 pan 3 sway 0
+shot back eye 11866 635 51449 heading -86 pitch -7 fov 58 hold 3 truck 4 sway 0

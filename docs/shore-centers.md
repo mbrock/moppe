@@ -60,6 +60,12 @@ let the walker follow the path and sit using ordinary controls. Substitute
 removes the entire intervention. The world cache is never rewritten by
 the tool and both grading and placement live only in memory.
 
+On a bank with room for a second boat, `shore:launch` puts the playable
+skiff on the free side of the pier. Walk to the end of the boards and
+press **F**. **W** opens the throttle and **A** and **D** steer. Only this
+start moves the skiff. The smaller tied rowboat remains scenery.
+The `shore-launch` scene in `tools/record` takes the walk and boards it.
+
 ```sh
 MOPPE_SEED=126 MOPPE_SHORE_PLAN="$study/shore.plan" MOPPE_DAY=0 \
   MOPPE_WEATHER=clear MOPPE_HUD=none MOPPE_VIDEO_HEIGHT=1080 \
@@ -97,10 +103,20 @@ strengths at the finest spacing, about 2.44 m.
 | Together | +5.4 m | +5.7 m | 2,999 m³ |
 
 The exit retains 191.7 m of clearance. The bench moves about 21 m, the
-jetty turns and grows from 18 to 20 m, and the path from the same fork
+jetty turns, and the path from the same fork
 changes from 1,105 to 1,101 m. Even this smaller intervention involves
 thousands of cubic metres of fill. Leaving the original bank intact
 is a serious alternative.
+
+The last adjustment happens after the forest grows. On the original
+bank a 3.4 m pine stands just 12.5 cm from the axis of the proposed 18 m
+jetty. The builder can back up along the tread and turn the jetty onto
+either tangent to the trunk's clearance circle. Its radius is the trunk
+radius plus half the deck width plus room to grow. Check all the other
+trees, deck and berth again and keep the least movement of the two ends.
+Here the foot moves 2.75 m inland and the pier turns about 15 degrees.
+It reaches water in 20 m, with 31 cm of air between bark and boards.
+The reshaped bank fits a different 20 m pier on the first attempt.
 
 The finer samples come from bilinear interpolation of the same bed.
 They test sensitivity to sampling. They supply no new terrain detail.
@@ -162,6 +178,9 @@ level stays fixed. There is no sediment budget or hydraulic simulation.
    The in-game path includes the final connection to the road. The
    forest, signs, paths, seat interaction and grading use existing game
    systems. A shallow landing can have a seat without a pier.
+   The optional skiff start probes the bed from the propeller past
+   the bow, across the beam and 20 m ahead. The plan-view passage
+   radius by itself cannot tell us whether a boat will float.
 
 The search may find no pair, no dry walk or no acceptable grade. Across
 85 distinct bounded lakes shortlisted on five local 80 km worlds, seeds
