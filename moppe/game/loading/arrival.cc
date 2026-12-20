@@ -208,6 +208,7 @@ namespace moppe {
 #endif
       co_await m_arrival->announce ("Setting the foundations",
                                     "Grading paths and building sites");
+      m_places.layout.footbridges = m_bridges.trail_bridges ();
       lay_boardwalks ();
       if (m_places.shore) {
         const auto& trail = m_places.shore->trail;

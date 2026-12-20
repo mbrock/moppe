@@ -2,6 +2,7 @@
 #define MOPPE_GAME_BRIDGE_RENDER_HH
 
 #include <moppe/game/build_steps.hh>
+#include <moppe/game/trail_bridges.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/render/renderer.hh>
@@ -9,6 +10,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
@@ -25,8 +27,11 @@ namespace moppe::game {
     using TrailTest = std::function<bool (plan_position_t)>;
     // Returns water surface elevation when a trail crosses open or flowing
     // water, or std::nullopt on dry ground.
-    using StreamWaterQuery =
-      std::function<std::optional<meters_t> (plan_position_t)>;
+    using StreamWaterQuery = TrailBridges::Water;
+
+    std::shared_ptr<const TrailBridges> trail_bridges () const {
+      return m_trails;
+    }
 
     // Advance on the render thread between survey frames. The inputs
     // are borrowed until the last batch, which returns true.
@@ -94,6 +99,7 @@ namespace moppe::game {
                                            const GuardrailChunk& chunk) const;
     // The baked decks borrow this relief tile.
     render::TexturePtr m_timber;
+    std::shared_ptr<TrailBridges> m_trails;
     std::vector<Bridge> m_bridges;
     std::vector<Bridge> m_boardwalks;
     std::vector<GuardrailChunk> m_guardrail_chunks;

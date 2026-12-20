@@ -10,6 +10,7 @@
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/place_kind.hh>
 #include <moppe/game/structure_shading.hh>
+#include <moppe/game/trail_bridges.hh>
 #include <moppe/game/wildfire.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/gfx/signal.hh>
@@ -1256,6 +1257,8 @@ namespace moppe::game {
         if (auto h = sample (plan.farms[i]))
           return h;
     }
+    if (plan.footbridges)
+      return plan.footbridges->floor (at);
     return std::nullopt;
   }
 

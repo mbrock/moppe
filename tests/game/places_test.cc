@@ -1870,3 +1870,61 @@ MOPPE_TEST (
     MOPPE_CHECK (length (at - expected) < .01f * u::m);
   }
 }
+
+MOPPE_TEST (trail_bridge_meets_both_banks_and_supports_the_walker_over_a_seam) {
+  constexpr auto m = u::m;
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    129, 129, spatial_extent_in_metres (Vec3 (256, 0, 256))));
+  const auto field = terrain::surface_elevation_point (42.f * m);
+  std::ranges::fill (spatial::get<terrain::surface_elevation> (surface), field);
+  map::rebuild_geometry (surface);
+  const auto period = plan_extent (256.f * m, 256.f * m);
+  terrain::RoadNetwork network;
+  auto& r = network.roads.emplace_back ();
+  r.kind = terrain::Road::Kind::Footpath;
+  r.tier = terrain::WayTier::Trail;
+  for (int i = 0; i <= 8; ++i) {
+    r.points.push_back (plan_position ((236 + 5 * i) * m, 128.f * m));
+    r.heights.push_back (field);
+  }
+  const terrain::RoadSurface roads (network, period, {});
+  const auto river = [] (plan_position_t q) -> std::optional<meters_t> {
+    if (x_of (q) >= 246.f * u::m || x_of (q) <= 10.f * u::m)
+      return 42.24f * u::m;
+    return {};
+  };
+  test::RecordingRenderer renderer;
+  BridgeSurface bridges;
+  bridges.rebuild (renderer, surface, network, roads, river);
+  MOPPE_CHECK (bridges.bridge_count () == 1);
+  PlacesPlan places;
+  places.period = period;
+  places.footbridges = bridges.trail_bridges ();
+  const auto support = [&] (plan_position_t q) { return floor_at (places, q); };
+  const auto crossed = plan_position (0.f * m, 128.f * m);
+  const auto high = support (crossed);
+  MOPPE_CHECK (high && *high > field + 1.f * m);
+  MOPPE_CHECK (support (plan_position (256.f * m, 128.f * m)) == high);
+  MOPPE_CHECK (!support (plan_position (0.f * m, 128.7f * m)));
+  MOPPE_CHECK (!support (plan_position (238.f * m, 128.f * m)));
+  // A continuous incline, not a jump from the bank onto the deck.
+  auto prev = field;
+  for (int i = 0; i <= 320; ++i) {
+    const auto at = plan_position ((240.f + i * .1f) * m, 128.f * m);
+    auto h = support (at).value_or (field);
+    MOPPE_CHECK (abs (h - prev) < .113f * m);
+    prev = h;
+  }
+  mov::attach_floors (surface, support);
+  const auto mesh = mov::mesh_contact (surface, crossed);
+  const mov::WalkingGround ground (surface);
+  const auto contact = ground.height (crossed);
+  mov::attach_floors (surface, {});
+  MOPPE_CHECK (mesh.height == contact && contact > 43.f * m);
+  // A span already surveyed by the road builder gets no second deck.
+  r.bridges.push_back ({ .first = 1, .last = 7 });
+  const terrain::RoadSurface graded (network, period, {});
+  bridges.rebuild (renderer, surface, network, graded, river);
+  MOPPE_CHECK (!bridges.trail_bridges ()->floor (crossed));
+  MOPPE_CHECK (support (crossed) == high);
+}

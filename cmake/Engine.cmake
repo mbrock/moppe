@@ -286,6 +286,7 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/market_walk.cc
   moppe/game/market_company.cc
   moppe/game/market_render.cc
+  moppe/game/trail_bridges.cc
 )
 
 set(MOPPE_APPLICATION_SOURCES
