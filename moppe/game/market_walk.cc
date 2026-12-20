@@ -1,7 +1,9 @@
 #include <moppe/game/market_walk.hh>
 
 #include <moppe/game/convivial_places.hh>
+#include <moppe/game/footfall.hh>
 #include <moppe/game/market.hh>
+#include <moppe/game/market_motion.hh>
 #include <moppe/game/trail_bridges.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
@@ -749,5 +751,115 @@ namespace moppe::game::market {
     push (walk.points, b.at, period);
     n.walk = std::move (walk);
     return arrange (n, land);
+  }
+}
+
+namespace moppe::game::market {
+  namespace lanes {
+    std::optional<SiteFrame> at_pause (const Neighbours& n,
+                                       const MarketDay& day,
+                                       const ConvivialPlacesPlan& built,
+                                       const PlacesPlan& places,
+                                       const PlaceGround& land,
+                                       const GroundLevel& fine) {
+      if (!n.pause)
+        return {};
+      const company::Track line { n.walk, n.stations, {} };
+      const auto meeting = line.point (n.meeting);
+      if (length (meeting - *n.pause) > 8.f * m)
+        return {};
+      Court ground { land, n.walk.points, {}, places.footbridges.get () };
+      ground.protect (built, places, day);
+      const SiteFrame road { at_height (meeting, {}),
+                             line.tangent (n.meeting) };
+      auto best = blocked;
+      std::optional<SiteFrame> seat;
+      // Try both sides. Retain the quietest level place within
+      // speaking distance and face the two visitors on their feet.
+      for (int side : { 1, -1 })
+        for (auto across : { 3.17f, 4.1f, 2.64f, 5.f, 5.94f })
+          for (auto along : { 0.f, .61f, -.61f, 1.06f, -1.06f, 2.f, -2.f }) {
+            const auto q = road.ground ().world (side * across * m, along * m);
+            const Frame at { q, spatial::left_of (direction_of (meeting - q)) };
+            const auto centre = ground.read (q);
+            if (centre.effort == scale_factor_t {})
+              continue;
+            const auto level = fine ? fine (q) : centre.level;
+            meters_t uneven {};
+            const auto fit = [&] {
+              // Splayed legs can reach down a bank. A small footboard
+              // carries both soles out over it. The long direction,
+              // across a seated person's shoulders, still wants level
+              // ground. Check the grain of the slope separately.
+              // Test both corners of the foremost board before
+              // choosing the place. A single high leg can change
+              // which way the entire seat ought to face.
+              if (fine)
+                for (int end : { -1, 0, 1 }) {
+                  const auto tip = at.world (end * .74f * m, .72f * m);
+                  const auto rise = fine (tip) - level;
+                  if (rise < -.263f * m || rise > .081f * m)
+                    return false;
+                }
+              for (auto z : { -.44f, .35f, .72f, .97f }) {
+                const auto row = ground.read (at.world ({}, z * m)).level;
+                for (auto x : { 0.f, -1.06f, 1.06f }) {
+                  const auto point = at.world (x * m, z * m);
+                  const auto test = ground.read (point);
+                  if (test.effort == scale_factor_t {})
+                    return false;
+                  if (land.roads) {
+                    const auto r =
+                      land.roads->nearest (terrain::wrap (point, land.period));
+                    if (r.found && abs (r.across) < r.half_width + .8f * m)
+                      return false;
+                  }
+                  const auto fall = centre.level - test.level;
+                  uneven = std::max (uneven, abs (fall));
+                  if (abs (test.level - row) > .153f * m ||
+                      fall < (z < 0.f ? -.189f : -.107f) * m ||
+                      fall > (z < .8f ? .236f : .322f) * m)
+                    return false;
+                }
+              }
+              for (auto d = -7.f * m; d <= 7.f * m; d += .26f * m)
+                if (length (q - line.at (n.meeting + d)) < 2.35f * m)
+                  return false;
+              return true;
+            };
+            if (!fit ())
+              continue;
+            auto cost = length (q - *n.pause) + 12.f * uneven +
+                        .22f * abs (length (meeting - q) - 3.5f * m);
+            if (cost < best) {
+              best = cost;
+              seat = SiteFrame::at_height (
+                { terrain::wrap (q, land.period), at.across }, level);
+            }
+          }
+      return seat;
+    }
+  }
+
+  bool follow (Neighbours& n,
+               const Crossing& hint,
+               const MarketDay& day,
+               const ConvivialPlacesPlan& built,
+               const PlacesPlan& places,
+               const PlaceGround& land,
+               const GroundLevel& fine) {
+    if (hint.line.size () != Crossing::intervals + 1)
+      return false;
+    Neighbours trial = n;
+    trial.pause = hint.pause;
+    if (!find_lane (trial, day, built, places, land, hint.line) ||
+        trial.walk.distance > 1.24f * n.walk.distance + 4.f * u::m ||
+        trial.join > 1.25f * n.join + 6.f * u::s ||
+        !course (trial.walk.points).follows (hint))
+      return false;
+    trial.worn = true;
+    trial.bench = lanes::at_pause (trial, day, built, places, land, fine);
+    n = std::move (trial);
+    return true;
   }
 }

@@ -1,5 +1,8 @@
 #include <moppe/game/convivial_places.hh>
+#include <moppe/game/guest_book.hh>
 #include <moppe/game/market.hh>
+#include <moppe/game/market_call.hh>
+#include <moppe/game/market_motion.hh>
 #include <moppe/shared/avatar.hh>
 #include <moppe/shared/hand_over.hh>
 #include <moppe/spatial/geometry.hh>
@@ -8,7 +11,10 @@
 #include <tests/test.hh>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 
 namespace test_garden_lane {
   using namespace moppe;
@@ -155,4 +161,148 @@ MOPPE_TEST (market_baskets_change_hands_and_end_at_opposite_doors) {
   }
   MOPPE_CHECK (both[0] > 9 && both[1] > 9);
   MOPPE_CHECK_NEAR (meters_value (error), 0.f, .019f);
+}
+
+namespace test_garden_lane {
+  Crossing walk_by (
+    Street& a, Footfall& steps, bool reverse, meters_t aside, bool pause) {
+    const auto& n = a.day.neighbours.front ();
+    auto start = n.walk.points.front ();
+    auto end = n.walk.points.back ();
+    if (reverse)
+      std::swap (start, end);
+    const auto step = (end - start) / 400;
+    for (int i = 0; i <= 400; ++i) {
+      auto q = start + step * i;
+      const auto arc = std::max (0.f, 1.f - std::abs (i - 200) / 172.f);
+      q =
+        q + plan (displacement (aside * arc * arc * (3.f - 2.f * arc), {}, {}));
+      q = terrain::wrap (q, a.land.period);
+      if (pause && i == 200)
+        for (int j = 0; j < 42; ++j)
+          steps.step (a.day, a.land.period, q, true, .1f * s);
+      if (auto mark = steps.step (a.day, a.land.period, q, true, .1f * s))
+        return *mark;
+    }
+    return {};
+  }
+}
+
+MOPPE_TEST (
+  market_repeated_walks_divert_both_baskets_and_a_pause_finds_a_seat) {
+  using namespace test_garden_lane;
+  Street a;
+  a.day.neighbours = a.walks ();
+  Footfall steps;
+  using enum Traces::Change;
+  Traces ink;
+  const auto out = walk_by (a, steps, false, 8.f * m, true);
+  const auto back = walk_by (a, steps, true, 7.7f * m, false);
+  MOPPE_CHECK (out.pause && !back.pause && out.follows (back));
+  MOPPE_CHECK (ink.add (out) == first && ink.worn.line.empty ());
+  MOPPE_CHECK (ink.add (back) == confirmed && ink.worn.pause);
+  MOPPE_CHECK (ink.add (out) == none);
+  auto& n = a.day.neighbours.front ();
+  const auto span = n.walk.distance;
+  MOPPE_CHECK (follow (n, ink.worn, a.day, a.built, a.places, a.land));
+  MOPPE_CHECK (n.worn && n.bench && n.walk.distance > span + .52f * m);
+  const company::Track walk { n.walk, n.stations, {} };
+  const auto meeting = walk.at (n.meeting);
+  MOPPE_CHECK (length (meeting - *out.pause) < 3.1f * m);
+  const auto offset =
+    terrain::torus_offset (plan (n.bench->at), meeting, a.land.period);
+  MOPPE_CHECK (length (offset) > 2.3f * m && length (offset) < 5.5f * m);
+  const auto call = next_call (a.day, n.bench->at, a.land.period, {});
+  MOPPE_CHECK (call && call->kind == Call::Kind::neighbours && !call->hall &&
+               !call->next_round);
+  MOPPE_CHECK_NEAR (
+    seconds_value (call->wait), seconds_value (n.join) - 7.f, .01f);
+  a.places.period = a.land.period;
+  a.places.market = std::make_shared<MarketDay> (a.day);
+  const auto seat = n.bench->ground ();
+  for (auto across : { -.18f, .18f })
+    for (auto forward : { .343f, .481f }) {
+      const auto sole = seat.world (across * m, forward * m);
+      MOPPE_CHECK (floor_at (a.places, sole) == a.land.ground (sole));
+    }
+  MOPPE_CHECK (!floor_at (a.places, seat.world ({}, .81f * m)));
+  a.places.market.reset ();
+  // A steep bank in the fine surface can rule out every board,
+  // even when the path on the coarser walking grid is still good.
+  const auto drop = [&] (plan_position_t q) {
+    return 50.f * m + x_of (q - meeting) * .85f;
+  };
+  MOPPE_CHECK (follow (n, ink.worn, a.day, a.built, a.places, a.land, drop));
+  MOPPE_CHECK (n.worn && !n.bench);
+  MOPPE_CHECK (follow (n, back, a.day, a.built, a.places, a.land));
+  MOPPE_CHECK (n.worn && !n.bench);
+}
+
+MOPPE_TEST (market_tracks_are_not_shortcuts_through_water_or_fences) {
+  using namespace test_garden_lane;
+  Street a;
+  a.day.neighbours = a.walks ();
+  Footfall feet;
+  auto& n = a.day.neighbours.front ();
+  const auto out = walk_by (a, feet, false, 8.f * m, true);
+  const auto back = walk_by (a, feet, true, -7.7f * m, true);
+  Traces note;
+  MOPPE_CHECK (!out.follows (back));
+  MOPPE_CHECK (note.add (out) == Traces::Change::first);
+  MOPPE_CHECK (note.add (back) == Traces::Change::first);
+  MOPPE_CHECK (note.worn.line.empty ());
+  const auto same = n.walk.points;
+  a.land.water = [] (plan_position_t q) {
+    return terrain::surface_elevation_point (
+      (z_of (q) > 30.f * m && z_of (q) < 34.f * m ? 51.f : 49.f) * m);
+  };
+  MOPPE_CHECK (!follow (n, out, a.day, a.built, a.places, a.land));
+  MOPPE_CHECK (n.walk.points == same && !n.worn && !n.bench);
+  // A vehicle, a jump across the whole street or swimming must break
+  // a walk. An ordinary short step down does not.
+  auto step =
+    [&] (std::optional<plan_position_t> q, bool grounded, seconds_t t) {
+      return feet.step (a.day, a.land.period, q, grounded, t);
+    };
+  MOPPE_CHECK (!step (same.front (), true, .02f * s) && feet.pair);
+  MOPPE_CHECK (!step (same.front (), false, .12f * s) && feet.pair);
+  MOPPE_CHECK (!step (same.back (), true, .02f * s) && !feet.pair);
+  step (same.back (), true, .02f * s);
+  MOPPE_CHECK (!step ({}, false, .02f * s) && !feet.pair);
+}
+
+MOPPE_TEST (
+  market_a_return_path_survives_reload_but_a_different_gate_does_not) {
+  using namespace test_garden_lane;
+  namespace fs = std::filesystem;
+  Street a;
+  a.day.neighbours = a.walks ();
+  auto& n = a.day.neighbours.front ();
+  const auto unique = std::chrono::steady_clock::now ().time_since_epoch ();
+  const auto dir = fs::temp_directory_path () /
+                   ("moppe-lane-" + std::to_string (unique.count ()));
+  GuestBook book { 58, 1024, a.land.period, "play", dir };
+  Footfall feet;
+  const auto out = walk_by (a, feet, false, 8.f * m, true);
+  const auto back = walk_by (a, feet, true, 7.7f * m, false);
+  MOPPE_CHECK (book.pass (n, out) == Traces::Change::first);
+  const auto first = book.traces (n);
+  MOPPE_CHECK (first.once.follows (out) && first.worn.line.empty ());
+  MOPPE_CHECK (book.pass (n, back) == Traces::Change::confirmed);
+  const auto result = book.traces (n);
+  MOPPE_CHECK (result.worn.follows (back) && result.worn.pause);
+  MOPPE_CHECK (book.pass (n, out) == Traces::Change::none);
+  const auto gate = n.gate.at;
+  n.gate.at = spatial::moved (gate, n.gate.forward, 2.f * m);
+  MOPPE_CHECK (book.traces (n).worn.line.empty ());
+  n.gate.at = gate;
+  book.seed = 13;
+  MOPPE_CHECK (book.traces (n).worn.line.empty ());
+  book.seed = 58;
+  for (const auto& file : fs::directory_iterator (dir)) {
+    std::ofstream (file.path (), std::ios::app) << "extra";
+    MOPPE_CHECK (book.traces (n).worn.line.empty ());
+    MOPPE_CHECK (book.pass (n, out) == Traces::Change::none);
+  }
+  fs::remove_all (dir);
 }

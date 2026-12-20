@@ -447,6 +447,34 @@ namespace moppe::game {
                             nearby.visitors (),
                             &around);
     m_company.carry_along (session (), input, dt, m_trunk_field);
+    if (const auto& day = m_places.layout.market;
+        day && !day->neighbours.empty ()) {
+      const auto& player = session ().walker ();
+      auto& feet = logic ().m_hospitality.footsteps;
+      const bool walking = logic ().m_doing == Doing::on_foot () &&
+                           !session ().carry.carried_by && !player.swimming ();
+      const auto period = m_places.layout.period;
+      if (auto walk = feet.step (
+            *day,
+            period,
+            walking ? std::optional { moppe::plan (player.position ()) }
+                    : std::nullopt,
+            player.grounded (),
+            dt)) {
+        const auto book =
+          market::GuestBook::open (recipe (), world ().resolution, period);
+        const auto& pair = day->neighbours[*feet.pair];
+        const auto changed = book.pass (pair, std::move (*walk));
+        if (changed != market::Traces::Change::none) {
+          feet.notice = changed;
+          feet.remaining = 6.42f * u::s;
+          const bool worn = changed == market::Traces::Change::confirmed;
+          std::cerr << "moppe: " << (worn ? "a return path" : "one walk")
+                    << " between " << day->name (pair.garden) << " and farm "
+                    << pair.farm << '\n';
+        }
+      }
+    }
     const auto& help = logic ().m_hospitality;
     if (meals != help.meals && m_places.layout.market) {
       const auto book = market::GuestBook::open (

@@ -55,6 +55,22 @@ namespace moppe::game::market {
       if (p.second && p.second_ready > p.ready + 12.f * s)
         consider (p.hall, Kind::both, p.second_ready, 7.f * s);
     }
+    for (const auto& pair : day.neighbours) {
+      const auto slot = 2 * index++;
+      if (!pair.bench)
+        continue;
+      const auto p = pair.bench->at;
+      if (length (terrain::torus_offset (plan (p), plan (seat), period)) >
+            .47f * m ||
+          abs (y_of (p) - y_of (seat)) > .74f * m)
+        continue;
+      auto left = pair.join - 7.f * s - now;
+      const bool later = left < 1.f * s;
+      if (later)
+        left += round_time;
+      if (!next || left < next->wait)
+        next = Call { Kind::neighbours, {}, slot + later, left, later };
+    }
     return next;
   }
 }

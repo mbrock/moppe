@@ -4,6 +4,7 @@
 #include <moppe/game/directions.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/keeper.hh>
+#include <moppe/game/neighbours.hh>
 
 #include <algorithm>
 #include <filesystem>
@@ -252,8 +253,8 @@ namespace moppe {
         m_fine_terrain->prime_around (plan (session ().subject_position ()), 1);
         upload_fine_terrain (r, true);
       }
-      // MOPPE_MAP=whole|near|crossing|supper starts with the map open for a
-      // capture of it.
+      // MOPPE_MAP=whole|near|crossing|supper|lane starts with the map open for
+      // a capture of it.
       if (const char* mode = moppe::environment ("MOPPE_MAP")) {
         const auto& yard = m_places.layout.boatyard;
         auto& map = m_heads_up.map;
@@ -266,23 +267,31 @@ namespace moppe {
                                   session ().subject_position (),
                                   m_places.layout.period)
             : nullptr;
+        const auto* lane = which == "lane"
+                             ? market::lane_by (m_places.layout.market.get (),
+                                                session ().subject_position (),
+                                                m_places.layout.period)
+                             : nullptr;
         if ((which == "crossing" && yard && !yard->crossing.points.empty ()) ||
-            (visit && !visit->walk.points.empty ())) {
-          const auto& line = visit ? visit->walk.points : yard->crossing.points;
+            (visit && !visit->walk.points.empty ()) ||
+            (lane && !lane->walk.points.empty ())) {
+          const auto& line = visit  ? visit->walk.points
+                             : lane ? lane->walk.points
+                                    : yard->crossing.points;
           const auto at = line.front ();
           PostedRoute::Bounds bounds {
             x_of (at), x_of (at), z_of (at), z_of (at)
           };
           for (auto p : line)
             bounds.include (p);
-          if (!visit)
+          if (!visit && !lane)
             for (auto p : yard->path.points)
               bounds.include (terrain::nearest_image (p, at, map.period ()));
           const auto width =
             std::max (bounds.right - bounds.left, bounds.bottom - bounds.top);
           const auto padding = visit ? 2.45f : 1.38f;
           map.focus (bounds.middle (),
-                     std::max (padding * width, 500.f * u::m));
+                     std::max (padding * width, (lane ? 264.f : 500.f) * u::m));
         } else
           map.show (which == "near" ? MapSheet::View::Near
                                     : MapSheet::View::Whole);

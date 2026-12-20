@@ -14,9 +14,9 @@ namespace moppe::game::market {
   // What can be seen from a particular bench. Only people whose
   // journeys actually play out here are on this little timetable.
   struct Call {
-    enum class Kind { garden, quay, loading, van, supper, both };
+    enum class Kind { garden, quay, loading, van, supper, both, neighbours };
     Kind kind;
-    std::size_t hall;
+    std::optional<std::size_t> hall;
     std::uint32_t slot;
     seconds_t wait;
     bool next_round;

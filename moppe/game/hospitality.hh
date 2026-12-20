@@ -1,5 +1,6 @@
 #pragma once
 
+#include <moppe/game/footfall.hh>
 #include <moppe/shared/game_clock.hh>
 #include <moppe/shared/site_frame.hh>
 
@@ -31,6 +32,7 @@ namespace moppe::game::market {
     std::optional<Portion> carrying;
     std::vector<Welcome> book;
     unsigned meals {};
+    Footfall footsteps;
 
     const Welcome* last (std::size_t delivery) const;
     void give (play_time_t now,

@@ -19,6 +19,13 @@ namespace moppe::game::market {
     std::array<seconds_t, 2> outward {}, back {};
     seconds_t leave {}, join {}, separate {};
     bool worn = false;
+    std::optional<plan_position_t> pause;
+    std::optional<SiteFrame> bench;
+    // The seat slats and ankle stations are shared with wayside.py
+    // and the seated pose. The three front boards carry the boots.
+    static constexpr meters_t half_board = .826f * u::m;
+    static constexpr meters_t tread = .437f * u::m;
+    static constexpr meters_t half_depth = .287f * u::m;
   };
 
   std::vector<Neighbours> neighbours (const MarketDay&,
@@ -37,6 +44,17 @@ namespace moppe::game::market {
                   std::span<const plan_position_t> footsteps = {});
 
   bool arrange (Neighbours&, const PlaceGround&);
+
+  const Neighbours* lane_by (const MarketDay*, position_t, plan_extent_t);
+
+  struct Crossing;
+  bool follow (Neighbours&,
+               const Crossing&,
+               const MarketDay&,
+               const ConvivialPlacesPlan&,
+               const PlacesPlan&,
+               const PlaceGround&,
+               const GroundLevel& fine = {});
 
   enum class Gift { flowers, bread };
   struct Basket {

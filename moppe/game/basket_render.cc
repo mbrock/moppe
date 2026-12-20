@@ -138,6 +138,50 @@ namespace moppe::game::market {
     }
   }
 
+  void draw_footboard (render::DrawList& dl) {
+    using namespace grocer;
+    constexpr auto d = 2 * Neighbours::half_depth / 3;
+    for (int j = -1; j <= 1; ++j) {
+      const auto z = Neighbours::tread + j * d;
+      block (dl,
+             {},
+             -.023f * m,
+             z,
+             2 * Neighbours::half_board,
+             .046f * m,
+             d - .007f * m,
+             j == 0 ? birch : fir);
+      for (int i : { -1, 1 })
+        oval (dl, i * .697f * m, {}, z, .013f * m, .004f * m, .013f * m, tar);
+    }
+    for (int i : { -1, 1 }) {
+      block (dl,
+             i * .697f * m,
+             -.082f * m,
+             .388f * m,
+             .086f * m,
+             .077f * m,
+             .657f * m,
+             tar);
+      block (dl,
+             i * .697f * m,
+             -.33f * m,
+             .618f * m,
+             .101f * m,
+             .51f * m,
+             .101f * m,
+             fir);
+      block (dl,
+             i * .697f * m,
+             -.082f * m,
+             .718f * m,
+             .089f * m,
+             .079f * m,
+             .007f * m,
+             rust);
+    }
+  }
+
   void draw_gifts (render::DrawList& dl,
                    const Exchange& scene,
                    position_t eye,

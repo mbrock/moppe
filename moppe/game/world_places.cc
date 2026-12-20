@@ -484,8 +484,27 @@ namespace moppe::game {
       }
       day->neighbours =
         market::neighbours (*day, world.convivial, layout, land);
-      for (const auto& pair : day->neighbours)
+      for (auto& pair : day->neighbours) {
+        if (book) {
+          const auto memory = book->traces (pair);
+          market::GroundLevel surface;
+          if (memory.worn.pause)
+            surface = [read =
+                         levels (ground, *memory.worn.pause, 19.f * u::m)] (
+                        plan_position_t q) { return read (q).surface; };
+          market::follow (
+            pair, memory.worn, *day, world.convivial, layout, land, surface);
+        }
         pair.walk.clear_way (layout, land, 1.09f * u::m);
+        if (const auto& seat = pair.bench) {
+          world.convivial.props.push_back (
+            { .kind = ConvivialPropKind::ViewBench,
+              .at = seat->at,
+              .forward = seat->forward,
+              .clearing_radius = 2.67f * u::m });
+          layout.clearings.push_back ({ seat->at, 2.67f * u::m });
+        }
+      }
       layout.index_footprints ();
       day->fitted = true;
       day->report ();

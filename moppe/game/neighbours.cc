@@ -23,6 +23,25 @@ namespace moppe::game::market {
     }
   }
 
+  const Neighbours*
+  lane_by (const MarketDay* day, position_t feet, plan_extent_t period) {
+    if (!day)
+      return nullptr;
+    auto best = 342.f * u::m;
+    const Neighbours* found = nullptr;
+    for (const auto& pair : day->neighbours) {
+      const auto a = plan (pair.gate.at), b = plan (pair.door.at);
+      const auto mid = a + terrain::torus_offset (a, b, period) / 2;
+      const auto gap =
+        length (terrain::torus_offset (plan (feet), mid, period));
+      if (gap < best) {
+        best = gap;
+        found = &pair;
+      }
+    }
+    return found;
+  }
+
   bool arrange (Neighbours& n, const PlaceGround& land) {
     using namespace visits;
     auto& walk = n.walk;
@@ -63,6 +82,10 @@ namespace moppe::game::market {
       const auto t = a / flowers + climb * up[i] + .93f * s;
       const auto u = b / bread + climb * (down.back () - down[i]) + .93f * s;
       auto cost = std::max (t, u) + .21f * abs (t - u);
+      if (n.pause) {
+        const auto gap = length (line.at (at) - *n.pause);
+        cost += std::min (gap, 13.f * m) * (1.51f * s / m);
+      }
       if (cost >= best)
         continue;
       const auto q = terrain::wrap (line.at (at), land.period);

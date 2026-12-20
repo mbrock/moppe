@@ -2,6 +2,7 @@
 
 #include <moppe/environment.hh>
 #include <moppe/game/hospitality.hh>
+#include <moppe/game/neighbours.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -36,13 +37,18 @@ namespace moppe::game::market {
       std::string header;
     };
 
-    Page page (const GuestBook& book, const Provisions& p) {
+    Page tied (const GuestBook& book,
+               const char* type,
+               const char* stem,
+               const char* extension,
+               SiteFrame first,
+               SiteFrame last) {
       std::ostringstream s;
       s.imbue (std::locale::classic ());
-      s << "MOPPE SUPPER 1\n"
+      s << "MOPPE " << type << " 1\n"
         << book.profile << ' ' << book.seed << ' ' << book.resolution << ' '
         << cm (x_of (book.period)) << ' ' << cm (z_of (book.period)) << '\n';
-      for (const auto& frame : { p.fire, p.table }) {
+      for (const auto& frame : { first, last }) {
         const auto q = terrain::wrap (plan (frame.at), book.period);
         s << cm (x_of (q)) << ' ' << cm (z_of (q)) << ' '
           << cm (y_of (frame.at)) << '\n';
@@ -51,9 +57,14 @@ namespace moppe::game::market {
       std::uint64_t id = 14695981039346656037ull;
       for (unsigned char c : text)
         id = (id ^ c) * 1099511628211ull;
-      return { book.directory / ("fire-" + std::to_string (book.seed) + "-" +
-                                 std::to_string (id) + ".supper"),
+      return { book.directory /
+                 (std::string (stem) + "-" + std::to_string (book.seed) + "-" +
+                  std::to_string (id) + extension),
                text };
+    }
+
+    Page page (const GuestBook& book, const Provisions& p) {
+      return tied (book, "SUPPER", "fire", ".supper", p.fire, p.table);
     }
 
     std::string note (plan_displacement_t bend) {
@@ -61,12 +72,12 @@ namespace moppe::game::market {
              std::to_string (cm (z_of (bend))) + '\n';
     }
 
-    std::optional<Recollection> read (const Page& page, const Provisions& p) {
+    std::optional<std::string> contents (const Page& page, std::size_t limit) {
       std::error_code ec;
       if (!fs::is_regular_file (page.path, ec))
         return {};
       const auto n = fs::file_size (page.path, ec);
-      if (ec || n <= page.header.size () || n > page.header.size () + 64)
+      if (ec || n <= page.header.size () || n > page.header.size () + limit)
         return {};
       std::ifstream in (page.path, std::ios::binary);
       auto bytes = std::string (n, 0);
@@ -74,7 +85,14 @@ namespace moppe::game::market {
           in.peek () != std::char_traits<char>::eof () ||
           !bytes.starts_with (page.header))
         return {};
-      const auto body = bytes.substr (page.header.size ());
+      return bytes.substr (page.header.size ());
+    }
+
+    std::optional<Recollection> read (const Page& page, const Provisions& p) {
+      const auto data = contents (page, 64);
+      if (!data)
+        return {};
+      const auto& body = *data;
       if (body == "fireside\n")
         return Recollection {};
       if (!body.starts_with ("road "))
@@ -152,5 +170,104 @@ namespace moppe::game::market {
     if (length (d) > p.walk.distance + 6.f * u::m)
       return false;
     return write (here, note (d));
+  }
+
+  namespace keepsakes {
+    // All points are stored in the continuous image of the gate.
+    std::string tracks (const Traces& item, plan_position_t anchor) {
+      std::ostringstream s;
+      s.imbue (std::locale::classic ());
+      const auto put = [&] (plan_position_t p) {
+        const auto d = p - anchor;
+        s << ' ' << cm (x_of (d)) << ' ' << cm (z_of (d));
+      };
+      for (const auto* walk : { &item.worn, &item.once }) {
+        s << walk->line.size ();
+        for (auto v : walk->line)
+          put (v);
+        s << ' ' << int (bool (walk->pause));
+        if (walk->pause)
+          put (*walk->pause);
+        s << '\n';
+      }
+      return s.str ();
+    }
+
+    std::optional<Traces> traces (const Page& page, const Neighbours& n) {
+      const auto bytes = contents (page, 2048);
+      if (!bytes)
+        return {};
+      const auto gate = n.walk.points.front ();
+      std::istringstream s (*bytes);
+      s.imbue (std::locale::classic ());
+      Traces item;
+      for (auto* walk : { &item.worn, &item.once }) {
+        int count, pause;
+        if (!(s >> count) || (count != 0 && count != Crossing::intervals + 1))
+          return {};
+        const auto read = [&] () -> std::optional<plan_position_t> {
+          int x, z;
+          if (!(s >> x >> z) || x < -44000 || x > 44000 || z < -44000 ||
+              z > 44000)
+            return {};
+          return gate +
+                 plan (displacement (.01f * x * u::m, {}, .01f * z * u::m));
+        };
+        meters_t total {};
+        for (int i = 0; i < count; ++i) {
+          const auto p = read ();
+          if (!p)
+            return {};
+          const auto step = length (*p - (i ? walk->line.back () : gate));
+          if (step > (i ? 13.62f : .03f) * u::m)
+            return {};
+          total += step;
+          walk->line.push_back (*p);
+        }
+        if (count &&
+            (total > 436.f * u::m ||
+             length (walk->line.back () - n.walk.points.back ()) > .04f * u::m))
+          return {};
+        if (!(s >> pause) || (pause != 0 && (pause != 1 || !count)))
+          return {};
+        if (pause) {
+          walk->pause = read ();
+          if (!walk->pause)
+            return {};
+        }
+      }
+      if (tracks (item, gate) != *bytes)
+        return {};
+      return item;
+    }
+
+    Page lane (const GuestBook& book, const Neighbours& n) {
+      return tied (book, "LANE", "walk", ".lane", n.gate, n.door);
+    }
+  }
+
+  Traces GuestBook::traces (const Neighbours& n) const {
+    if (directory.empty () || n.walk.points.size () < 2)
+      return {};
+    return keepsakes::traces (keepsakes::lane (*this, n), n)
+      .value_or (Traces {});
+  }
+
+  Traces::Change GuestBook::pass (const Neighbours& n, Crossing walk) const {
+    using namespace keepsakes;
+    using enum Traces::Change;
+    if (directory.empty () || n.walk.points.size () < 2)
+      return none;
+    const auto target = lane (*this, n);
+    auto old = keepsakes::traces (target, n);
+    std::error_code ec;
+    if (!old && fs::exists (target.path, ec))
+      return none;
+    Traces item = old ? std::move (*old) : Traces {};
+    const auto change = item.add (std::move (walk));
+    if (change == none)
+      return none;
+    return write (target, tracks (item, n.walk.points.front ())) ? change
+                                                                 : none;
   }
 }

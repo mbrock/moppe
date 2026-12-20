@@ -79,9 +79,14 @@ namespace moppe::game {
       std::cerr << line.str ();
     }
 
+    bool taking_lane (std::string_view script) {
+      return script == "market:path" || script == "market:linger";
+    }
+
     bool at_garden (std::string_view script) {
       return script == "market:gate" || script == "market:door" ||
-             script == "market:flowers";
+             script == "market:flowers" || taking_lane (script) ||
+             script == "market:lookout";
     }
 
     const market::Neighbours* in_garden (const MarketDay& day) {
@@ -181,7 +186,19 @@ namespace moppe::game {
         if (!p)
           return;
         const auto bend = trading_place (s, *p);
-        if (camera == "flowers")
+        if (camera == "watch" && p->bench) {
+          const auto& b = *p->bench;
+          place (b,
+                 displacement (-.58f * m, 1.24f * m, .26f * m),
+                 displacement ({}, .99f * m, 3.55f * m),
+                 39.f * u::deg);
+        } else if (camera == "three" && p->bench) {
+          const auto& b = *p->bench;
+          place (b,
+                 displacement (-3.38f * m, 1.51f * m, -2.52f * m),
+                 displacement ({}, .952f * m, 1.63f * m),
+                 40.f * u::deg);
+        } else if (camera == "flowers")
           place (bend,
                  displacement (-4.2f * m, 1.33f * m, -.61f * m),
                  displacement ({}, .996f * m, {}),
@@ -496,6 +513,64 @@ namespace moppe::game {
         distance;
       look_yaw = turn_within (turn_toward (leftward, ahead), rate, interval);
       return { distance, ahead };
+    }
+
+    // Follow two ends of a real walk, reaching a little way out
+    // through the meadow. The result is a sequence of controls only.
+    // The survey gets the footsteps even if we stumble or turn early.
+    void garden_input (const ScriptStage& s,
+                       const market::Neighbours& pair,
+                       bool linger,
+                       seconds_t t,
+                       seconds_t interval,
+                       InputFrame& input) {
+      constexpr auto m = u::m;
+      constexpr auto sec = u::s;
+      const auto period = s.ground.period ();
+      const auto feet = s.session.walker ().position ();
+      const auto& ink = s.session.logic ().m_hospitality.footsteps;
+      const market::company::Track line { pair.walk, pair.stations, {} };
+      const auto gate = pair.walk.points.front ();
+      const auto door = pair.walk.points.back ();
+      const auto side = spatial::left_of (direction_of (door - gate));
+      const auto bend = std::min (pair.walk.distance * .085f, 7.3f * m);
+      const auto via = [&] (int i) {
+        const auto d = pair.walk.distance * i / 32;
+        // Taper to nothing within the two yards.
+        const auto arc = std::max (0.f, 1.f - std::abs (16 - i) / 13.f);
+        return line.at (d) + along (side, bend * arc * arc * (3.f - 2.f * arc));
+      };
+      const bool back = ink.reverse;
+      const auto gap =
+        length (terrain::torus_offset (plan (feet), via (16), period));
+      const auto home =
+        length (terrain::torus_offset (plan (feet), gate, period));
+      if (environment ("MOPPE_MARKET_TRACE") &&
+          std::fmod (seconds_value (t), 2.f) < seconds_value (interval))
+        std::cerr << "moppe: between houses " << seconds_value (t) << " s, "
+                  << meters_value (home) << " m from the gate, "
+                  << meters_value (gap) << " m from the bend, "
+                  << seconds_value (ink.longest) << " s pause, "
+                  << (back ? "in" : "out") << ", " << int (ink.notice) << '\n';
+      if (t < 1.14f * sec || (t > 12.f * sec && home < 1.63f * m))
+        return;
+      if (linger && gap < .81f * m && ink.longest < 3.63f * sec)
+        return;
+      SiteTrail walk;
+      walk.distance = pair.walk.distance;
+      walk.points.reserve (33);
+      for (int i = 0; i <= 32; ++i)
+        walk.points.push_back (via (back ? 32 - i : i));
+      const auto q = along_trail (walk, plan (feet), period, 1.37f * m);
+      const auto target =
+        terrain::nearest_image (at_height (q, {}), feet, period);
+      const auto read = steer_toward (s.session.walker (),
+                                      target,
+                                      2.67f * u::rad / sec,
+                                      interval,
+                                      input.look_yaw);
+      if (read.ahead > .84f)
+        input.drive = 1.f * control_signal[one];
     }
 
     // The operator has the same hands and buttons as any hiker. One
@@ -1098,16 +1173,29 @@ namespace moppe::game {
     } else if (at_garden (script)) {
       const auto& day = s.places.layout.market;
       const auto* pair = day ? in_garden (*day) : nullptr;
-      if (!pair) {
+      if (!pair || (script == "market:lookout" && !pair->bench)) {
         std::cerr << "moppe: no garden walk here\n";
         return;
       }
       const auto base = script == "market:flowers" ? trading_place (s, *pair)
                         : script == "market:door"  ? pair->door
                                                    : pair->gate;
-      const auto on_road = base.ground ().world (-4.3f * u::m, 4.27f * u::m);
-      stand = { s.ground.on_ground (on_road),
-                s.ground.on_ground (plan (base.at)) };
+      if (taking_lane (script)) {
+        const auto& points = pair->walk.points;
+        // Stand alongside the gardener, clear of the basket hook.
+        const auto side =
+          spatial::left_of (direction_of (points[1] - points[0]));
+        const auto start = points[0] - along (side, .744f * u::m);
+        stand = { s.ground.on_ground (start), s.ground.on_ground (points[1]) };
+      } else if (script == "market:lookout") {
+        const auto& seat = *pair->bench;
+        const auto step = seat.ground ().world (.21f * u::m, .95f * u::m);
+        stand = { s.ground.on_ground (step), trading_place (s, *pair).at };
+      } else {
+        const auto on_road = base.ground ().world (-4.3f * u::m, 4.27f * u::m);
+        stand = { s.ground.on_ground (on_road),
+                  s.ground.on_ground (plan (base.at)) };
+      }
       if (const auto* start = environment ("MOPPE_MARKET_START")) {
         const auto dt = std::strtod (start, nullptr);
         if (std::isfinite (dt) && dt > 0.)
@@ -1774,6 +1862,13 @@ namespace moppe::game {
     }
     if (script.starts_with ("market")) {
       market_camera (s, script);
+      if (taking_lane (script) && s.places.layout.market) {
+        log_shore_walk (s, t, interval);
+        if (const auto* pair = in_garden (*s.places.layout.market))
+          garden_input (
+            s, *pair, script == "market:linger", t, interval, input);
+        return input;
+      }
       if (from_counter (script) && s.places.layout.market) {
         log_shore_walk (s, t, interval);
         if (const auto* trip = supper_walk (*s.places.layout.market))
@@ -1812,18 +1907,19 @@ namespace moppe::game {
                     << seconds_value (market::phase (bus_time (logic))) << '\n';
         }
       }
-      if (script != "market:guest" && script != "market:wait")
+      if (script != "market:guest" && script != "market:wait" &&
+          script != "market:lookout")
         return input;
     }
     if (script == "shore:guest" || script == "market:guest" ||
-        script == "market:wait") {
+        script == "market:wait" || script == "market:lookout") {
       const auto tap = [&] (seconds_t at) {
         return t < at && t + interval >= at;
       };
       const auto seated = s.session.logic ().m_camp.resting;
       if (tap (1.1f * u::s))
         input.use = bench_at_hand (s.session, s.around).has_value ();
-      const bool watch = script == "market:wait";
+      const bool watch = script == "market:wait" || script == "market:lookout";
       if (seated && watch && tap (4.38f * u::s)) {
         const auto list =
           affordances (s.session, s.ground.surface (), &s.around);

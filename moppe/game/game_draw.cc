@@ -1034,6 +1034,14 @@ namespace moppe {
                       .7f * u::m,
                       j.length / 2);
         }
+        for (const auto& pair : day->neighbours)
+          if (const auto& seat = pair.bench)
+            floors.add (seat->at,
+                        seat->forward,
+                        1.18f * u::m,
+                        .731f * u::m,
+                        .41f * u::m,
+                        .21f * u::m);
         for (const auto& h : day->halls) {
           const auto& b = h.bay;
           const auto floor =

@@ -1253,7 +1253,8 @@ namespace moppe::game {
   // that a path, road or bridge can still be read underneath.
   void MapPen::footway (render::CurveList& curves,
                         const MapViewTransform& view,
-                        std::span<const plan_position_t> line) {
+                        std::span<const plan_position_t> line,
+                        DisplayColor ink) {
     using namespace map_vec;
     if (line.size () < 2 || view.span_x > 6500.f * u::m)
       return;
@@ -1275,7 +1276,7 @@ namespace moppe::game {
         emit_spline_curves (curves,
                             thread,
                             false,
-                            DisplayColor (.77f, .165f, .064f),
+                            ink,
                             view.alpha,
                             view.clip,
                             {},

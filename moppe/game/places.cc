@@ -1,6 +1,7 @@
 #include <moppe/game/places.hh>
 
 #include <moppe/carpentry/brygga.hh>
+#include <moppe/game/basket_render.hh>
 #include <moppe/game/boatyard.hh>
 #include <moppe/game/boatyard_render.hh>
 #include <moppe/game/brygga_render.hh>
@@ -1257,6 +1258,20 @@ namespace moppe::game {
         if (auto h = sample (plan.farms[i]))
           return h;
     }
+    if (plan.market) {
+      using N = market::Neighbours;
+      for (const auto& pair : plan.market->neighbours) {
+        if (!pair.bench)
+          continue;
+        const auto& f = *pair.bench;
+        const auto d =
+          terrain::torus_offset (moppe::plan (f.at), at, plan.period);
+        const auto p = f.ground ().local_offset (d);
+        if (abs (x_of (p)) < N::half_board &&
+            abs (z_of (p) - N::tread) < N::half_depth)
+          return elevation_of (f.at);
+      }
+    }
     if (plan.footbridges)
       return plan.footbridges->floor (at);
     return std::nullopt;
@@ -2381,6 +2396,42 @@ namespace moppe::game {
              jetty.out,
              spatial_extent_in_metres (Vec3 (0.18f, 0.6f, 0.18f)));
       });
+    }
+    if (plan.market) {
+      using N = market::Neighbours;
+      for (const auto& pair : plan.market->neighbours) {
+        for (const auto& home : { pair.gate, pair.door }) {
+          const auto q = home.ground ().world (N::hook_side + .228f * u::m, {});
+          m_colliders.push_back (
+            { .root = terrain::at_elevation (q, ground.ground (q)),
+              .axis = up,
+              .height = 1.21f * u::m,
+              .radius = .083f * u::m });
+        }
+        if (!pair.bench)
+          continue;
+        const auto& f = *pair.bench;
+        render::DrawList dl;
+        market::draw_footboard (dl);
+        m_pieces.push_back (
+          { .mesh = renderer.create_mesh (dl),
+            .origin = f.at,
+            .reach = 138.f * u::m,
+            .frame = Mat4::basis (direction_value (f.across ()),
+                                  direction_value (up),
+                                  direction_value (f.forward),
+                                  position_value (f.at)) });
+        m_floors.push_back (
+          { .center = f.world (displacement ({}, -.023f * u::m, N::tread)),
+            .x_axis = f.across (),
+            .y_axis = up,
+            .z_axis = f.forward,
+            .half_extents =
+              spatial_extent_in_metres (Vec3 (meters_value (N::half_board),
+                                              .023f,
+                                              meters_value (N::half_depth))),
+            .walkable_floor = true });
+      }
     }
     const bool markets = plan.market && !plan.market->halls.empty ();
     if (!plan.farms.empty () || markets)

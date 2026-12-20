@@ -4,6 +4,7 @@
 #include <moppe/render/draw.hh>
 
 namespace moppe::game::market {
+  void draw_footboard (render::DrawList&);
   void draw_gifts (render::DrawList&,
                    const Exchange&,
                    position_t eye,

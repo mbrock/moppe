@@ -52,6 +52,27 @@ namespace moppe::game {
                                  w.places.period);
     }
 
+    const market::Neighbours* lane_here (const HudWorld& w) {
+      return market::lane_by (
+        w.places.market.get (), w.session.subject_position (), w.places.period);
+    }
+
+    void footways (const HudWorld& w,
+                   MapPen& pen,
+                   render::CurveList& curves,
+                   const MapViewTransform& view) {
+      if (const auto* visit = supper_way (w))
+        pen.footway (curves, view, visit->walk.points);
+      if (view.span_x > 975.f * u::m)
+        return;
+      if (const auto* pair = lane_here (w)) {
+        pen.footway (curves, view, pair->walk.points, { .055f, .31f, .17f });
+        const auto& ink = w.session.logic ().m_hospitality.footsteps;
+        if (!ink.points.empty ())
+          pen.footway (curves, view, ink.points, { .68f, .083f, .109f });
+      }
+    }
+
     bool sharing_ride_with (const GameLogicState& logic,
                             std::uint64_t my_id,
                             const RemotePeer& peer,
@@ -349,6 +370,8 @@ namespace moppe::game {
             return "the supper parcel";
           case Kind::both:
             return "both orders";
+          case Kind::neighbours:
+            return "the neighbours";
           }
           return "the market";
         };
@@ -1969,6 +1992,19 @@ namespace moppe::game {
           site (p.cupboard->shelf.at, "Wayside cupboard", false);
       if (visit)
         site (visit->fire.at, "Supper", true);
+      if (const auto* pair = lane_here (w)) {
+        const auto here = [&] (position_t p, const char* name) {
+          marks.push_back ({ .kind = Mark::Kind::Place,
+                             .position = on_map (p),
+                             .colour = DisplayColor (.055f, .31f, .17f),
+                             .name = name,
+                             .max_span = 975.f * u::m });
+        };
+        here (pair->gate.at, "Garden gate");
+        here (pair->door.at, "Kitchen");
+        if (pair->bench)
+          here (pair->bench->at, "Wayside seat");
+      }
     }
     if (skating_lake)
       marks.push_back ({ .kind = Mark::Kind::Place,
@@ -2432,8 +2468,7 @@ namespace moppe::game {
     curves.append (ink.curves);
     if (const auto& yard = w.places.boatyard)
       m_pen.waterway (curves, *view, yard->crossing.points);
-    if (const auto* visit = supper_way (w))
-      m_pen.footway (curves, *view, visit->walk.points);
+    footways (w, m_pen, curves, *view);
     const auto route = navigator.draft && navigator.draft->vehicle
                          ? navigator.draft->plan.route
                          : map.route ();
@@ -2791,8 +2826,7 @@ namespace moppe::game {
                       m_curve_bounds);
       if (const auto& yard = w.places.boatyard)
         m_pen.waterway (curves, view, yard->crossing.points);
-      if (const auto* visit = supper_way (w))
-        m_pen.footway (curves, view, visit->walk.points);
+      footways (w, m_pen, curves, view);
       navigator.ink (curves, map, guide, m_pen);
       curves.translate (in_points (safe_insets.left),
                         in_points (safe_insets.top));
@@ -2876,6 +2910,13 @@ namespace moppe::game {
       add_fishing_readings (hud_state, w);
       add_prompt (hud_state, w);
       w.company.add_readings (hud_state, w.session);
+      const auto& steps = w.session.logic ().m_hospitality.footsteps;
+      if (steps.remaining > seconds_t {} && hud_state.notice_age > 6.f * u::s) {
+        hud_state.notice_age = 6.42f * u::s - steps.remaining;
+        hud_state.notice = steps.notice == market::Traces::Change::first
+                             ? "One walk. Try the same way back."
+                             : "Path remembered. Look here on your next visit.";
+      }
       std::string race;
       if (downhill.phase != DownhillClock::Phase::Idle &&
           downhill.course < w.world.trails ().downhills.size () &&
@@ -2942,8 +2983,7 @@ namespace moppe::game {
                           m_curve_bounds);
           if (const auto& yard = w.places.boatyard)
             m_pen.waterway (curves, *chart_view, yard->crossing.points);
-          if (const auto* visit = supper_way (w))
-            m_pen.footway (curves, *chart_view, visit->walk.points);
+          footways (w, m_pen, curves, *chart_view);
           if (const auto& route = map.route ())
             m_pen.route (curves, *chart_view, *route);
           curves.translate (in_points (safe_insets.left),

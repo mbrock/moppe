@@ -1,5 +1,6 @@
 #pragma once
 
+#include <moppe/game/footfall.hh>
 #include <moppe/game/market_hall.hh>
 #include <moppe/game/provisions.hh>
 #include <moppe/terrain/world_recipe.hh>
@@ -28,6 +29,8 @@ namespace moppe::game::market {
     static GuestBook open (const terrain::WorldRecipe&, int, plan_extent_t);
     std::optional<Recollection> recall (const Provisions&) const;
     bool record (const Provisions&, const Welcome&) const;
+    Traces traces (const Neighbours&) const;
+    Traces::Change pass (const Neighbours&, Crossing) const;
   };
 
   std::optional<Cupboard> fit_cupboard (const Provisions&,
