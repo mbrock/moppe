@@ -1,9 +1,5 @@
 // tvOS platform layer: UIKit + MTKView + GameController input.
 
-#import <GameController/GameController.h>
-#import <MetalKit/MetalKit.h>
-#import <UIKit/UIKit.h>
-
 #include <moppe/nhal/metal/metal_device.hh>
 #include <moppe/platform/apple/game_controller.hh>
 #include <moppe/platform/platform.hh>
@@ -12,6 +8,10 @@
 
 #include <iostream>
 #include <memory>
+
+#import <GameController/GameController.h>
+#import <MetalKit/MetalKit.h>
+#import <UIKit/UIKit.h>
 
 using moppe::platform::AppleGameController;
 using moppe::platform::Config;
