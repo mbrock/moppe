@@ -206,9 +206,10 @@
                     (:y :quantity :distance :unit :metre)
                     (:z :quantity :distance :unit :metre)
                     (:w :quantity :proportion :unit :one)))
-      (cut-planes :vec4            ; near and far planes
+      (cut-planes :vec4            ; near and far planes, display headroom
        :components ((:x :quantity :distance :unit :metre)
-                    (:y :quantity :distance :unit :metre))))))
+                    (:y :quantity :distance :unit :metre)
+                    (:z :quantity :dimensionless :unit :one))))))
 
 ;;; Auto-exposure, on the GPU alone: 256 wide taps of the resolved image,
 ;;; log-averaged, ease the stored exposure toward mid-grey -- clamped to
@@ -1367,8 +1368,20 @@
          (vignette (- 1.0 (* 0.08 (smoothstep 0.24 0.74
                                               (dot centred centred)))))
          (final (clamp (* grained vignette) (vec3 0.0 0.0 0.0)
-                       (vec3 1.0 1.0 1.0))))
-    (set-output color (vec4 (mix (srgb final) final (swizzle grade :y)) 1.0))))
+                       (vec3 1.0 1.0 1.0)))
+         (base (mix (srgb final) final (swizzle grade :y)))
+         (room (- (representation (swizzle cut-planes :z)) 1.0))
+         ;; Recover highlight detail from before AgX flattens it. Scale the
+         ;; graded linear colour together so the shoulder preserves hue.
+         (mapped (only-where (> room 0.0) base
+                   (let* ((peak (max (swizzle glowing :x)
+                                     (max (swizzle glowing :y)
+                                          (swizzle glowing :z))))
+                          (excess (max 0.0 (- peak 1.0)))
+                          (half-peak (* 2.0 room))
+                          (lift (/ (* room excess) (+ half-peak excess))))
+                     (* base (+ 1.0 (* lift (- 1.0 outside))))))))
+    (set-output color (vec4 mapped 1.0))))
 
 (define-shader-program present
   :vertex present-vertex

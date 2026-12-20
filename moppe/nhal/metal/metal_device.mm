@@ -6,6 +6,9 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 #import <QuartzCore/QuartzCore.h>
+#if TARGET_OS_OSX
+#import <AppKit/AppKit.h>
+#endif
 
 #include <moppe/environment.hh>
 #include <moppe/nhal/metal/metal_device.hh>
@@ -574,6 +577,23 @@ namespace moppe::nhal {
       Format surface_format () const override {
         return m_surface_format;
       }
+#if TARGET_OS_OSX
+      float surface_headroom () const override {
+        // SDL presents on the main thread. Follow the backing view across
+        // screens and sample the current limit as brightness changes.
+        if (m_surface_format != Format::rgba16_float ||
+            ![NSThread isMainThread])
+          return 1.f;
+        id view = m_layer.delegate;
+        if (![view isKindOfClass:[NSView class]])
+          return 1.f;
+        NSScreen* screen = ((NSView*)view).window.screen;
+        return std::max (
+          1.f,
+          static_cast<float> (
+            screen.maximumExtendedDynamicRangeColorComponentValue));
+      }
+#endif
       std::uint32_t surface_width () const override {
         return m_layer ? static_cast<std::uint32_t> (m_layer.drawableSize.width)
                        : 0;

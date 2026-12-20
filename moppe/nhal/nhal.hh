@@ -453,6 +453,10 @@ namespace moppe::nhal {
 
     // -- the drawable -------------------------------------------------
     virtual Format surface_format () const = 0;
+    // Current linear peak relative to SDR white.
+    virtual float surface_headroom () const {
+      return 1.f;
+    }
     virtual std::uint32_t surface_width () const = 0;
     virtual std::uint32_t surface_height () const = 0;
     virtual void resize_surface (std::uint32_t width, std::uint32_t height) = 0;

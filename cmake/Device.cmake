@@ -18,6 +18,9 @@ if(APPLE)
     "-framework Metal"
     "-weak_framework MetalFX"
     "-framework QuartzCore")
+  if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    target_link_libraries(moppe-nhal-device PUBLIC "-framework AppKit")
+  endif()
   list(APPEND MOPPE_LOCAL_EVOLUTION_SOURCES
     moppe/terrain/gpu_evolution.cc
     moppe/terrain/orogeny_metal.mm)
