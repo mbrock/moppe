@@ -14,6 +14,8 @@ from scipy import ndimage as ndi
 from shore_centers.approach import Bank, shared_bank
 from shore_centers.fields import (Shore, branches, partition, periodic_field,
                                   reach)
+from shore_centers.journey import (Walk, episodes, lattice, pacing, read_walk,
+                                   sightlines, water_in_view)
 from shore_centers.shelf import Shelf, keeps_neighbors, raise_bank
 from shore_centers.survey import Survey, lake_window
 from shore_centers.unfold import Trial, full_field, trials
@@ -280,6 +282,100 @@ class Approach(unittest.TestCase):
     height = bank.bed(after.path[-1:])
     self.assertGreaterEqual(height[0], bank.level + 0.18)
     self.assertLess(height[0], bank.level + 0.25)
+
+
+class Journey(unittest.TestCase):
+  def test_a_window_centered_across_a_seam(self):
+    p = np.array([[14., 6.], [2., 6.], [8., 7.]])
+    q = lattice(p, np.array([16., 16.]), np.array([13, 5]), 1, (4, 13))
+    np.testing.assert_array_equal(q, [[1, 1], [5, 1], [11, 2]])
+
+  def test_sight_targets_are_weighted_by_cove_mass(self):
+    class Basin:
+      cell = 1.
+      shape = (16, 16)
+      height = np.zeros(shape)
+      water = np.ones(shape)
+
+      def read(self, table, column):
+        return (np.zeros(self.shape),)
+
+    eye = np.array([[0., 2., 5.]])
+    walk = Walk(np.zeros(1), eye, eye, np.array([[1., 0, 0]]),
+                np.zeros(1, bool), None)
+    cove = np.zeros((3, 10))
+    with self.assertRaisesRegex(ValueError, "no support"):
+      water_in_view(Basin(), walk, cove, np.array([-4, 4]))
+    cove[1, 0] = 3  # Behind the camera.
+    cove[1, 8] = 1
+    score = water_in_view(Basin(), walk, cove, np.array([-4, 4]))
+    np.testing.assert_allclose(score, [.25])
+
+  def test_a_low_saddle_splits_one_walk_into_two_centers(self):
+    time = np.arange(6.)
+    ridge = np.array([0., 4, 3, 5, 2, 0])
+    events = episodes(time, ridge, .5)
+    self.assertEqual([(e["time"], e["strength"]) for e in events],
+                     [(3, 5), (1, 1)])
+    self.assertEqual(len(episodes(time, ridge, 2)), 1)
+    self.assertFalse(episodes(time, -ridge, .5))
+
+  def test_hills_screen_the_cove_even_at_the_world_seam(self):
+    # The walker looks east across x=16 to a patch of open water.
+    bed = np.zeros((16, 16))
+    trees = np.zeros_like(bed)
+    eye = np.array([[14., 3., 6.], [14., 3., 6.]])
+    look = np.array([[1., 0, 0], [-1., 0, 0]])
+    targets = np.array([[4., 6.], [5., 6.]])
+
+    def scores():
+      return sightlines(bed, trees, 1., 1., eye, look, targets,
+                        np.array([.75, .25]))
+
+    np.testing.assert_allclose(scores(), [1., 0.])
+    bed[:, :2] = 1.1
+    trees[:, :2] = 1
+    self.assertTrue(0 < scores()[0] < 1)
+    bed[:, 0] = 5
+    np.testing.assert_allclose(scores(), [0., 0.])
+
+  def test_a_detour_to_an_actual_tree_keeps_its_own_time(self):
+    t = np.arange(90.) / 2
+    feet = np.stack((t, t * 0, t * 0), axis=1)
+    walk = Walk(t, feet, feet, feet, t >= 43, np.array([118., 0, 0]))
+    woods = np.maximum(0, 24 - 3 * np.abs(t - 19))
+    events, hold = pacing(walk, woods, t * 0, 10, np.array([100., 100.]))
+    self.assertEqual([(e["kind"], e["time"]) for e in events],
+                     [("fork", 0), ("tree", 18), ("seat", 43)])
+    self.assertTrue(np.all(hold[(t >= 16) & (t <= 20)] == 1))
+    self.assertTrue(np.all(hold[t >= 43] == 1))
+    self.assertEqual(hold[t == 32], 0)
+    # No tree was built, so let the stand determine the moment.
+    walk.pine = None
+    events, _ = pacing(walk, woods, t * 0, 10, np.array([100., 100.]))
+    self.assertEqual(events[1]["kind"], "wood")
+
+  def test_a_trace_must_reach_the_seat_in_one_take(self):
+    text = "moppe: world: seed=17 play\n"
+    text += "".join(f"moppe: shore trace {t} 1 2 3 1 3 3 0 0 1 0\n"
+                    for t in (0, .25, .5))
+    with self.assertRaisesRegex(ValueError, "sits down"):
+      read_walk(text, 17)
+    text += "moppe: shore trace .75 1 2 3 1 3 3 0 0 1 1\n"
+    self.assertAlmostEqual(read_walk(text, 17).time[-1], .75)
+    for wrong, seed in [(text * 2, 17), (text, 18),
+                        (text.replace(".75", "nan"), 17)]:
+      with self.assertRaises(ValueError):
+        read_walk(wrong, seed)
+
+  def test_the_final_panorama_does_not_hide_an_earlier_glimpse(self):
+    t = np.arange(60.) / 2
+    p = np.zeros((len(t), 3))
+    walk = Walk(t, p, p, p, t >= 25, None)
+    view = np.where(t >= 25, 1., np.where((t >= 9) & (t < 12), .2, 0.))
+    events, _ = pacing(walk, t * 0, view, 1, np.array([16, 16]))
+    self.assertEqual([(e["kind"], e["time"]) for e in events],
+                     [("fork", 0), ("cove", 9), ("seat", 25)])
 
 
 if __name__ == "__main__":

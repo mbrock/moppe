@@ -367,8 +367,10 @@ build, test, and change the code; read this when working on a feature.
   Compare `MOPPE_SHORE_CARE=tended` with `MOPPE_SHORE_CARE=remote`.
   On the latter, `shore:mend` leaves a spare at the foot of the pier.
   Press `E` to pick it up and `E` at the far end to fit the last board.
-  The [rock material
-  study](rock-relief.md) can be tried with `MOPPE_ROCK=relief`.
+  Try `MOPPE_WALK_CAMERA=mooring` for the view from the water.
+  Add `MOPPE_SHORE_TRACE=1` to a recording of `shore:trail` for the
+  [journey player](shore-centers.md#from-fork-to-water).
+  Try the [rock material study](rock-relief.md) with `MOPPE_ROCK=relief`.
 - Wood-fired sauna (`moppe/game/sauna*.cc`). Look for the wooden **Bastu**
   sign beside the bike at camp. Click it and choose **Walk to Sauna**.
   You can also press `M` near camp or along the path and select **Sauna**

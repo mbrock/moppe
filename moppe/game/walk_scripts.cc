@@ -14,8 +14,11 @@
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
+#include <iomanip>
 #include <iostream>
+#include <sstream>
 #include <string>
 
 namespace moppe::game {
@@ -42,6 +45,27 @@ namespace moppe::game {
     using spatial::left_of;
 
     using spatial::moved;
+
+    // Sample the journey that actually happened. A bend, a collision
+    // or the last few steps at walking pace move the edit in time.
+    void log_shore_walk (const ScriptStage& s, seconds_t t, seconds_t dt) {
+      static const bool trace = environment ("MOPPE_SHORE_TRACE");
+      if (!trace ||
+          (t > seconds_t {} && std::floor (4 * seconds_value (t)) ==
+                                 std::floor (4 * seconds_value (t - dt))))
+        return;
+      const auto& camera = s.session.camera ();
+      const auto feet = position_value (s.session.walker ().position ());
+      const auto eye = position_value (camera.position ());
+      const auto look = direction_value (camera.forward ());
+      std::ostringstream line;
+      line << std::fixed << std::setprecision (4) << "moppe: shore trace "
+           << seconds_value (t);
+      for (auto v : { feet, eye, look })
+        line << ' ' << v[0] << ' ' << v[1] << ' ' << v[2];
+      line << ' ' << int (s.session.logic ().m_camp.resting) << '\n';
+      std::cerr << line.str ();
+    }
 
     // Aim a few metres beyond the walker's perpendicular foot on the
     // trail. An open-loop list of turn times drifts on the first slope.
@@ -780,6 +804,20 @@ namespace moppe::game {
       using Place = ShoreRepair::Place;
       const auto& pier = *s.places.shore->jetty;
       const auto& board = s.session.logic ().m_shore_repair;
+      if (const auto* camera = environment ("MOPPE_WALK_CAMERA");
+          camera && std::string_view (camera) == "mooring") {
+        const auto tip = moved (pier.root, pier.out, pier.length);
+        const auto up = unit_direction (Vec3 (0, 1, 0));
+        s.cameras.insert ({
+          .pivot = terrain::nearest_image (
+            tip, s.session.walker ().position (), s.ground.period ()),
+          .eye = along (pier.out, 3.1f * u::m) +
+                 along (left_of (pier.out), -1.02f * u::m) +
+                 along (up, .87f * u::m),
+          .target = along (pier.out, -.43f * u::m) + along (up, .57f * u::m),
+          .lens = { 44.f * u::deg },
+        });
+      }
       if (board.place == Place::loose) {
         input.use = t < 1.3f * u::s && t + interval >= 1.3f * u::s;
       } else if (board.place == Place::carried && t > 2.45f * u::s) {
@@ -831,6 +869,8 @@ namespace moppe::game {
     }
     if (script == "shore" || script == "shore:trail" ||
         script == "shore:seat") {
+      if (script == "shore:trail" && s.places.shore)
+        log_shore_walk (s, t, interval);
       if (!s.places.shore || s.session.logic ().m_camp.resting)
         return input;
       const auto& seat = s.places.convivial.props[s.places.shore->seat];

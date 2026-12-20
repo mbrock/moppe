@@ -1,0 +1,55 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["numpy", "scipy", "scikit-image", "pyarrow"]
+# ///
+"""Pace a continuous shore:trail recording by what the walker passes."""
+import argparse
+import os
+from pathlib import Path
+from urllib.parse import quote
+
+from shore_centers.journey import study, write_journey
+from shore_centers.survey import Survey
+
+
+def main():
+  parser = argparse.ArgumentParser(description=__doc__)
+  parser.add_argument("world", type=Path, help="the matching Moppe cache")
+  parser.add_argument("study", type=Path, help="output of tools/shore-centers")
+  parser.add_argument("log", type=Path, help="stderr with MOPPE_SHORE_TRACE=1")
+  parser.add_argument("film", type=Path, help="continuous movie starting at 0")
+  parser.add_argument("--pine", type=Path, help="tree seat film")
+  parser.add_argument("--mend", type=Path, help="repair film")
+  parser.add_argument("--boat", type=Path, help="launch film")
+  parser.add_argument("-o", "--output", type=Path, help="new .html file")
+  args = parser.parse_args()
+  out = args.output or args.study / "journey.html"
+  if out.exists() or out.suffix.lower() != ".html":
+    parser.error("choose a new .html file")
+  clips = {"atlas": quote(os.path.relpath(args.study / "index.html",
+                                          out.parent))}
+  for name in ("film", "pine", "mend", "boat"):
+    path = getattr(args, name)
+    if path:
+      if not path.is_file():
+        parser.error(f"missing movie {path}")
+      clips[name] = quote(os.path.relpath(path, out.parent))
+  log = args.log.read_text()
+  data = study(Survey(args.world), args.study, log)
+  if not any(e["kind"] == "tree" for e in data["events"]):
+    clips.pop("pine", None)
+  if "moppe: shore jetty " not in log:
+    clips.pop("mend", None)
+    clips.pop("boat", None)
+  write_journey(out, data, clips)
+  for e in data["events"]:
+    print(f'{e["time"]:6.1f} s   {e["kind"]}')
+  print(out)
+
+
+if __name__ == "__main__":
+  try:
+    main()
+  except (OSError, KeyError, ValueError) as error:
+    raise SystemExit(f"shore-journey: {error}") from None

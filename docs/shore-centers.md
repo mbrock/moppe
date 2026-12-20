@@ -5,7 +5,7 @@ place can grow out of the land around it. Here the generator starts with
 a finished world. It looks for a cove with a headland, follows both back
 to the same stretch of shore and tries to reach it from an existing way.
 The result is a footpath, a sign, a bench facing the cove and, where the
-bed allows, a jetty with a rowboat. On the way down, a living tree at the
+bed allows, a jetty, sometimes with a tied boat. A living tree at the
 edge of a glade can give the walk another place to stop. A second plan
 tests a small change to the shape of the bank. Both run in the ordinary game.
 [Where the wood meets the ground](ground-contacts.md) follows the same
@@ -79,7 +79,8 @@ Press **E** to lift the spare, walk out to the gap and press **E** to
 fit it. The same key puts it down on the way. Leave the deck and the
 plank stays at the last place you could have put it down. For a film
 use `tools/record` with the scene `shore-mend` and 16 seconds. Set
-`MOPPE_WALK_CAMERA=quarter` to see the hands.
+`MOPPE_WALK_CAMERA=quarter` to see the hands. With
+`MOPPE_WALK_CAMERA=mooring` you can watch the gap close from the water.
 
 ```sh
 MOPPE_SEED=126 MOPPE_SHORE_PLAN="$study/shore.plan" MOPPE_DAY=0 \
@@ -92,6 +93,48 @@ MOPPE_SEED=126 MOPPE_SHORE_PLAN="$study/shore.plan" MOPPE_DAY=0 \
 fork, approach and pier on this particular bake. A [second sequence
 of shots](../tools/shore-pine.shots) follows the tree bench. The
 [rock material study](rock-relief.md) has its own switch and cameras.
+
+## From fork to water
+
+The [journey player](../tools/shore-journey) is a first experiment with
+the pace of travel in *Road-Trip Cinema*. Make one continuous
+recording, starting at the fork. The time below includes a few seconds
+at the seat on this particular walk. Allow more for a longer approach.
+
+```sh
+MOPPE_SEED=126 MOPPE_SHORE_PLAN="$study/shore.plan" MOPPE_DAY=0 \
+  MOPPE_WALK=shore:trail MOPPE_SHORE_TRACE=1 MOPPE_WEATHER=clear \
+  MOPPE_HUD=none MOPPE_VIDEO_HEIGHT=1080 MOPPE_CONTACT=soil \
+  MOPPE_ROCK=relief tools/record "$study/trail.mp4" shore --audio \
+  --clock 12.4 --size 960x540 --seconds 207 -- --world-size 80 \
+  --terrain-resolution 4096 --graphics-disable motion-blur,depth-of-field \
+  >"$study/walk.log" 2>&1
+tools/shore-journey ~/Library/Caches/Moppe/world-default*play-4096-126-* \
+  "$study" "$study/walk.log" "$study/trail.mp4"
+open "$study/journey.html"
+```
+
+Keep the movies beside the page. Optionally add `--pine pine.mp4`,
+`--mend mend.mp4` or `--boat launch.mp4` when generating it, using
+separate takes at the same site. The player remembers the point of
+departure and whether the walk was playing. Changes to time, side trips
+and seeking all happen in the browser. The simulation runs at its usual
+pace throughout the recording.
+
+The [analysis](../tools/shore_centers/journey.py) samples the forest
+distance along the recorded footsteps. Run the same branch finder on
+each sign of this single row to pick out stretches of shade and open
+ground. For the view, aim 128 rays from the recorded camera, distributed
+according to the mass of the water center. Count targets within 40° of
+the view axis. The hillside can hide them and eight metres of estimated
+canopy can screen them. This is a rough prediction from the original
+terrain. It misses individual tree trunks, small ridges and buildings.
+
+The film slows near the stronger moments and the seats actually found
+on this walk. At each point we blend the time taken per recorded second
+between one and the reciprocal of the chosen cruising speed. Integrating
+that curve gives the estimated running time. The entire walk is still
+there at 1×.
 
 ## What survives a change?
 

@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From fork to water · Moppe</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#1f382f;--light:#56685e;--sand:#f8f4e7;--wash:#efecda;
+ --line:#c9cbbb;--red:#963b1b;--green:#597a58;--blue:#297087;
+ font:16px/1.4 -apple-system,system-ui,sans-serif;color:var(--ink);
+ background:var(--sand)}
+body{margin:0 auto;padding:0 clamp(16px,4vw,70px) 2em;max-width:1530px}
+header,.row,.keys,.readout,.links{display:flex;align-items:center;
+ flex-wrap:wrap;gap:8px 18px}
+header,.readout,.row{justify-content:space-between}
+header{padding:1.6em 0;border-bottom:1px solid var(--line)}
+header span{font-size:.77rem;letter-spacing:.13em;text-transform:uppercase;
+ color:var(--red);font-weight:620}
+header a{font-size:.88rem}
+a{color:inherit;text-underline-offset:.2em}
+button,select{font:inherit;color:inherit;cursor:pointer;background:none;
+ border:1px solid var(--line);border-radius:4px;padding:.56em .8em;
+ min-height:44px;text-align:left}
+button:focus-visible,select:focus-visible,input:focus-visible{
+ outline:3px solid var(--red);outline-offset:3px}
+button:hover,a:hover{color:var(--red)}
+button[aria-pressed=true],button.dark{color:var(--sand);background:var(--ink);
+ border-color:var(--ink)}
+button.dark:hover{background:#345942}
+small,.small,.sub,figcaption{color:var(--light);font-size:.865rem}
+.intro{gap:.65em 2em;padding:1.7em 0 1.3em;align-items:end}
+h1,h2{font:400 clamp(36px,4.7vw,72px)/1 Georgia,serif;
+ letter-spacing:-.043em;margin:0;text-wrap:balance}
+h2{font-size:clamp(25px,2.4vw,34px);line-height:1.1}
+p{margin:.65em 0;max-width:65ch;text-wrap:pretty}
+.intro p{margin:0 0 .23em;max-width:48ch}
+.layout{display:grid;grid-template-columns:minmax(0,2.6fr) minmax(0,1fr);
+ gap:clamp(18px,2vw,36px)}
+figure{margin:0;min-width:0}
+video{display:block;width:100%;aspect-ratio:16/9;background:#15241d;
+ object-fit:contain}
+.readout{padding-block:.62em;font-variant-numeric:tabular-nums;
+ border-bottom:1px solid var(--line);font-size:.92em}
+#meters{font-weight:600}
+#pace{color:var(--red);font-weight:650}
+.controls{display:flex;gap:.45em 1em;align-items:center;flex-wrap:wrap;
+ margin:.8em 0}
+#run{min-width:6.25em;text-align:center}
+select{font-size:.96em;padding:.35em}
+label{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:.95em}
+small{display:block}
+.map{position:relative;background:var(--wash);overflow:hidden}
+#map{display:block;width:100%}
+#map path{fill-rule:evenodd;stroke-linejoin:round;stroke-linecap:round}
+#map .wood{fill:#acb991;stroke:#849b76;stroke-width:.12}
+#map .water{fill:#94bdc0;stroke:#598e94;stroke-width:.16}
+.legend{display:flex;flex-wrap:wrap;gap:.42em 1em;font-size:.8rem;
+ color:var(--light);margin:.65rem 0 1.1rem}
+.legend span:before{content:'';display:inline-block;width:11px;height:11px;
+ border-radius:2px;margin-right:.32em;vertical-align:-1px;background:var(--marker)}
+#profile{display:block;width:100%;height:64px}
+#progress{width:100%;height:34px;margin:0;padding:0;accent-color:var(--red);
+ cursor:ew-resize}
+.profile{position:relative}
+#cursor{position:absolute;top:0;bottom:0;left:0;background:var(--red);
+ width:2px;pointer-events:none}
+.stops{margin-top:1.05rem;border-top:1px solid var(--line);padding-top:1.05em}
+.stops h2{margin-bottom:.55em}
+#stops{display:grid;grid-template-columns:repeat(auto-fit,minmax(126px,1fr));
+ gap:6px}
+#stops button{padding:.52em .72em;font-size:.9em}
+#stops span,#stops small{display:block}
+#stops small{font-size:.87em;margin-top:.18em;font-variant-numeric:tabular-nums}
+#stops [aria-pressed=true] small{color:#d6e0d1}
+#stops b{font-size:.82em;letter-spacing:.04em}
+aside{min-width:0}
+aside .status{font:1.12em/1.42 Georgia,serif}
+.choices{margin:1em 0;padding-top:.85em;border-top:1px solid var(--line)}
+.choices h2{margin-bottom:.4em}
+.links{gap:7px;margin-top:.65em}
+.links button{font-size:.9rem}
+#back{color:var(--red);border-color:var(--red)}
+#problem{color:var(--red)}
+#note{margin:1em 0}
+details{border-block:1px solid var(--line);margin-top:1.45em;padding:1.1em 0}
+summary{cursor:pointer;font-weight:600}
+details p{max-width:85ch;font-size:.93em}
+[hidden]{display:none!important}
+@media(max-width:910px){
+ .layout{grid-template-columns:minmax(0,1fr)}
+ .intro{padding-block:1.12em}header{padding-block:1em}
+ aside{display:grid;gap:1em;grid-template-columns:1fr 1fr}
+ .choices{border:0;padding:0;margin:0}
+ #stops{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:565px){
+ body{font-size:15px}.readout{font-size:.86em;gap:.42em}
+ header span{font-size:11px;letter-spacing:.08em}header{gap:6px}
+ aside{display:block}
+ #stops{grid-template-columns:1fr 1fr}
+ .controls{gap:8px;font-size:.9rem}.controls label{gap:4px}
+ .keys{gap:.3em .6em}.intro p{font-size:.95em}
+ .choices{margin-top:1em}}
+</style>
+</head>
+<body>
+<header>
+  <span>Moppe &nbsp; / &nbsp; Viken &nbsp; · &nbsp; <span id="seed"></span></span>
+  <a id="atlas" href="index.html">Explore the shore ↗</a>
+</header>
+<div class="row intro">
+  <h1>From fork to water</h1>
+  <p>One continuous walk. Let the quiet stretches pass quickly, or
+  take your time. You can stop for a closer look and come back here.</p>
+</div>
+<main>
+<div class="layout">
+<figure>
+  <video id="film" aria-label="Continuous walk to Viken" controls
+    playsinline preload="metadata"></video>
+  <div class="readout">
+    <span id="meters"></span><span id="place"></span>
+    <span id="pace"></span>
+  </div>
+  <div class="controls">
+    <button id="run" class="dark" type="button">Play</button>
+    <label for="limit">Cruise
+      <select id="limit">
+        <option value="1">Real time</option>
+        <option value="2">Up to 2×</option>
+        <option value="4" selected>Up to 4×</option>
+        <option value="8">Up to 8×</option>
+      </select>
+    </label>
+    <small id="runtime"></small>
+    <button id="back" type="button" hidden>Return to the walk</button>
+  </div>
+  <p id="problem" role="alert" hidden></p>
+  <div class="profile">
+    <svg id="profile" role="img"
+      aria-label="Forest depth and estimated view of the cove over time"
+      viewBox="0 0 1000 64" preserveAspectRatio="none"></svg>
+    <div id="cursor"></div>
+  </div>
+  <input id="progress" type="range" min="0" step=".1" value="0"
+    aria-label="Seek along the full walk">
+  <figcaption class="legend">
+    <span style="--marker:#597a58">Inside the woods</span>
+    <span style="--marker:#c4aa69">Open ground</span>
+    <span style="--marker:#297087">Cove in sight</span>
+  </figcaption>
+</figure>
+<aside>
+  <div>
+    <div class="map">
+      <svg id="map" role="img" aria-label="The route and your position"></svg>
+    </div>
+    <div class="legend">
+      <span style="--marker:#963b1b">Walked</span>
+      <span style="--marker:#56685e">Ahead</span>
+      <span style="--marker:#397883">Cove</span>
+    </div>
+  </div>
+  <div>
+    <h2 id="story"></h2>
+    <p id="reading" class="status"></p>
+    <div id="choices" class="choices" hidden>
+      <h2>Pull over</h2>
+      <small>Watch a separate visit. The walk will wait here.</small>
+      <div id="detours" class="links"></div>
+    </div>
+  </div>
+</aside>
+</div>
+<section class="stops">
+  <h2>Along the path</h2>
+  <nav id="stops" aria-label="Jump to a place in the recording"></nav>
+</section>
+<details>
+  <summary>What sets the pace?</summary>
+  <p>The moving point follows the recorded feet. The green and ochre
+  shapes measure the distance to the edge of a forest stand on either side
+  of that edge. Run the cove finder along this one line and it picks out
+  separate stretches of shade and open ground.</p>
+  <p>The blue line estimates how much of the cove is visible from the
+  moving camera. Hills can hide the water. Forest cover softens the view.
+  The survey can miss gaps between trunks and foreground objects.</p>
+  <p>At a strong change, a seat beside the path or the final shore,
+  the film returns to ordinary time. Cruise changes playback alone.
+  Choose real time to hear the walk at its recorded pitch and pace.</p>
+  <a id="raw" href="">Open the continuous recording</a>
+</details>
+</main>
+<script>
+const data=/*WALK*/null;
+const el=id=>document.getElementById(id);
+const film=el('film'), bar=el('progress'), limit=el('limit');
+const map=el('map'), rows=data.rows, events=data.events;
+const total=rows.at(-1)[0], distance=rows.at(-1)[3];
+const names={fork:'The fork',wood:'In the woods',open:'Open ground',
+  cove:'A view of water',tree:'The pine seat',seat:'The shore'};
+function nameAt(i){
+  const kind=events[i].kind;
+  const n=events.slice(0,i).filter(e=>e.kind===kind).length;
+  if(kind==='wood' && n===1) return 'Back in the trees';
+  return names[kind];
+}
+const labels={pine:'Sit at the pine',mend:'Carry a plank',boat:'Take the skiff'};
+el('seed').textContent='Seed '+data.seed;
+el('atlas').href=data.clips.atlas;
+function time(t){
+  const n=Math.round(t);
+  return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
+}
+function sample(t){
+  let a=0,b=rows.length-1;
+  while (b-a>1){
+    const c=(a+b)>>1;
+    if (rows[c][0]<t) a=c; else b=c;
+  }
+  const u=Math.min(1,Math.max(0,(t-rows[a][0])/(rows[b][0]-rows[a][0])));
+  return rows[a].map((v,i)=>v+(rows[b][i]-v)*u);
+}
+function svg(parent,tag,attrs){
+  const n=document.createElementNS('http://www.w3.org/2000/svg',tag);
+  for (const [k,v] of Object.entries(attrs)) n.setAttribute(k,v);
+  parent.append(n);
+  return n;
+}
+const [x0,z0,w,h]=data.box;
+map.setAttribute('viewBox',data.box.join(' '));
+map.style.aspectRatio=w+'/'+h;
+const size=Math.min(w,h)/64;
+svg(map,'path',{d:data.wood,class:'wood'});
+svg(map,'path',{d:data.water,class:'water'});
+for(const d of data.cove)
+  svg(map,'path',{d,fill:'#24586c','fill-opacity':'.15',
+    stroke:'#397883','stroke-width':.1*size});
+if(data.glade)
+  svg(map,'path',{d:data.glade.levels[0],fill:'#ead197',
+    stroke:'#a38f52','stroke-width':.1*size});
+const route='M'+rows.map(r=>r[1]+','+r[2]).join(' ');
+for(const [stroke,width] of [['#fff9e6',1.14],['#56685e',.50]])
+  svg(map,'path',{d:route,fill:'none',stroke,'stroke-width':size*width});
+const path=svg(map,'path',{d:route,fill:'none',stroke:'#963b1b',
+  'stroke-width':size*.66,pathLength:1000});
+const ms=[50,100,200,500,1000,2000].filter(n=>n<w*data.cell*.27).at(-1)||20;
+const mx=x0+size*3,my=z0+h-size*2.7;
+svg(map,'path',{d:'M'+mx+','+my+'h'+ms/data.cell,stroke:'#203e34',
+  'stroke-width':size*.45});
+svg(map,'text',{x:mx,y:my-size,fill:'#203e34','font-size':size*2.6,
+  stroke:'#f8f4e7','stroke-width':size*.7,'paint-order':'stroke'}
+).textContent=ms+' m';
+const graph=el('profile');
+const x=t=>(t*1000/total).toFixed(2);
+const peak=Math.max(1,...rows.map(r=>Math.abs(r[4])));
+for(const [sign,fill] of [[1,'#597a58'],[-1,'#c4aa69']]){
+  const d=rows.map(r=>x(r[0])+','+(46-43*Math.max(0,r[4]*sign)/peak).toFixed(2));
+  svg(graph,'path',{d:'M0,46 L'+d.join(' ')+' L1000,46Z',fill});
+}
+const curve=rows.map(r=>x(r[0])+','+(62-r[5]*53).toFixed(2));
+svg(graph,'path',{d:'M'+curve.join(' '),fill:'none',stroke:'#297087',
+  'stroke-width':2,'vector-effect':'non-scaling-stroke'});
+let away=null, here=0, playing=false, current=-1, nextTick=0, tick=0;
+const buttons=events.map((stop,i)=>{
+  const [,cx,cy,m]=sample(stop.time);
+  svg(map,'circle',{cx,cy,r:1.14*size,fill:'#fff8e4',
+    stroke:'#37473e','stroke-width':size*.31});
+  svg(graph,'line',{x1:x(stop.time),x2:x(stop.time),y1:2,y2:60,
+    stroke:'#273a30','stroke-opacity':.36,'stroke-dasharray':'3 3'});
+  const b=document.createElement('button');
+  b.type='button';
+  const label=document.createElement('span');
+  label.textContent=nameAt(i);
+  const mark=document.createElement('small');
+  mark.textContent=time(stop.time)+' · '+Math.round(m)+' m';
+  b.append(label,mark);
+  b.addEventListener('click',()=>{seek(stop.time); reveal()});
+  el('stops').append(b);
+  return b;
+});
+const pin=svg(map,'circle',{r:size*1.78,fill:'#b04119',stroke:'#fff8e4',
+  'stroke-width':size*.6});
+const run=el('run'), problem=el('problem'), back=el('back');
+function duration(){
+  let d=0;
+  for(let i=1;i<rows.length;i++){
+    const a=rows[i-1],b=rows[i],u=(a[6]+b[6])*.5;
+    d+=(u+(1-u)/+limit.value)*(b[0]-a[0]);
+  }
+  el('runtime').textContent='About '+time(d)+' · '+time(total)+' uncut';
+}
+function rate(hold){
+  if(away) return 1;
+  return Math.round(8/(hold+(1-hold)/+limit.value))/8;
+}
+function draw(t){
+  const [stamp,x,y,m,woods,water,hold]=sample(t);
+  const fraction=stamp/total;
+  const speed=rate(hold);
+  if(!film.seeking && Math.abs(film.playbackRate-speed)>.05)
+    film.playbackRate=speed;
+  const i=events.reduce((a,e,j)=>stamp>=e.time-.05?j:a,0);
+  if(current!==i){
+    buttons.forEach((b,j)=>b.setAttribute('aria-pressed',j===i));
+    current=i;
+  }
+  pin.setAttribute('cx',x);
+  pin.setAttribute('cy',y);
+  path.setAttribute('stroke-dasharray',(m/distance*1000)+' 1000');
+  el('meters').textContent=Math.round(m)+' / '+Math.round(distance)+' m';
+  const next=events[i+1], closing=next && stamp-events[i].time>4;
+  el('place').textContent=away?labels[away]:time(stamp)+' / '+time(total);
+  el('story').textContent=nameAt(closing?i+1:i);
+  el('pace').textContent=away?'Side trip':(+speed.toFixed(1))+'×';
+  const land=Math.round(Math.abs(woods))+' m '+
+    (woods>=0?'inside the stand':'beyond the forest edge');
+  const ahead=closing?Math.round(sample(next.time)[3]-m)+' m ahead. ':'';
+  el('reading').textContent=ahead+land+'. '+(water<.005?'No clear view predicted.':
+    'Estimated view of the cove field, '+Math.round(water*100)+'%.');
+  bar.value=stamp;
+  bar.setAttribute('aria-valuetext',time(stamp)+', '+Math.round(m)+' metres');
+  el('cursor').style.left='calc('+100*fraction+'% - '+2*fraction+'px)';
+}
+function play(){
+  film.play().catch(e=>{
+    if(e.name!=='AbortError'){
+      problem.textContent='Press play in the film to continue.';
+      problem.hidden=false;
+    }
+  });
+}
+function frame(now){
+  if(film.paused||film.ended) return;
+  if(now>=nextTick){
+    if(!away) draw(film.currentTime);
+    nextTick=now+80;
+  }
+  tick=requestAnimationFrame(frame);
+}
+function seek(t){
+  if(away) return restore(t,false);
+  film.currentTime=t;
+  draw(t);
+}
+function reveal(){
+  const box=film.getBoundingClientRect();
+  if(box.top<0 || box.bottom>innerHeight)
+    film.scrollIntoView({block:'start'});
+}
+function load(key,at,autoplay){
+  film.pause();
+  run.textContent='Play';
+  film.playbackRate=1;
+  problem.hidden=true;
+  film.src=data.clips[key];
+  film.setAttribute('aria-label',labels[key]||'Continuous walk to Viken');
+  film.currentTime=at;
+  if(autoplay) play();
+}
+function detour(key){
+  if(!away){
+    here=film.currentTime;
+    playing=!film.paused;
+  }
+  away=key;
+  back.hidden=false;
+  limit.disabled=true;
+  load(key,0,true);
+  draw(here);
+  reveal();
+}
+function restore(t,resume){
+  away=null;
+  back.hidden=true;
+  limit.disabled=false;
+  load('film',t,resume);
+  draw(t);
+}
+for(const key of Object.keys(labels)){
+  if(!data.clips[key]) continue;
+  const b=document.createElement('button');
+  b.type='button'; b.textContent=labels[key];
+  b.onclick=()=>detour(key);
+  el('detours').append(b);
+  el('choices').hidden=false;
+}
+film.addEventListener('play',()=>{
+  run.textContent='Pause'; problem.hidden=true; nextTick=0;
+  cancelAnimationFrame(tick);
+  tick=requestAnimationFrame(frame);
+});
+film.addEventListener('pause',()=>{run.textContent='Play'});
+film.addEventListener('timeupdate',()=>{if(!away) draw(film.currentTime)});
+film.addEventListener('loadedmetadata',()=>{
+  if(!away&&Math.abs(film.duration-total)>1){
+    problem.textContent='The duration of this film differs from its trace.';
+    problem.hidden=false;
+  }
+});
+film.addEventListener('error',()=>{
+  problem.textContent='Could not load this film. Keep the movies with the study.';
+  problem.hidden=false;
+});
+film.addEventListener('ended',()=>{
+  if(away) restore(here,playing); else draw(total);
+});
+el('raw').href=data.clips.film;
+run.onclick=()=>film.paused?play():film.pause();
+back.onclick=()=>{restore(here,playing); reveal()};
+bar.oninput=()=>seek(+bar.value);
+limit.onchange=()=>{duration(); draw(film.currentTime)};
+load('film',0,false);
+bar.max=total;
+duration();
+draw(0);
+</script>
+</body>
+</html>
