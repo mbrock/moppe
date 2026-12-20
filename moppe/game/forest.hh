@@ -125,6 +125,10 @@ namespace moppe::game {
                       const mov::TrunkField& field,
                       const position_t& eye) const;
 
+    void root_contacts (std::vector<render::GroundContact>& contacts,
+                        const mov::TrunkField& field,
+                        const position_t& eye) const;
+
     // Query trunks within `reach` of `centre` anywhere on the torus,
     // generating uncached tiles on demand without retaining them.
     [[nodiscard]] std::vector<mov::Trunk>
@@ -159,6 +163,10 @@ namespace moppe::game {
     proportion_t litter_at (const plan_position_t& at) const;
 
   private:
+    void visit_standing (const mov::TrunkField& field,
+                         const position_t& eye,
+                         auto visit) const;
+
     bool m_streaming = false;
     ForestStreamContext m_ctx {};
     AutumnBand m_autumn {};

@@ -8,6 +8,7 @@
 #include <moppe/renderer/core/shadow_pass.hh>
 #include <moppe/renderer/world/forest_grid.hh>
 #include <moppe/renderer/world/forest_slots.hh>
+#include <moppe/renderer/world/root_field.hh>
 #include <moppe/renderer/world/terrain_pass.hh>
 
 #include <tree_steps.hh>
@@ -64,6 +65,8 @@ namespace moppe::nhal::world {
   class ForestPass {
   public:
     ForestPass (core::FrameContext& frame, core::ShadowPass& shadow);
+
+    std::span<const RootField> root_fields ();
 
     // Returns true when stand rasters changed and terrain GI/cache should
     // re-bake.
@@ -169,6 +172,8 @@ namespace moppe::nhal::world {
     core::ShadowPass& m_shadow;
     const bool m_all_tiles;
 
+    std::vector<render::TreeRoots> m_roots;
+    std::vector<RootField> m_root_fields;
     detail::ForestGrid m_grid;
     Buffer m_classified;
     std::size_t m_scratch_capacity = 0;

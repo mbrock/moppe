@@ -962,27 +962,49 @@
          (roughness (swizzle relief-grain :xyz))
          (bump (- roughness (* n-macro (dot roughness n-macro))))
          (n (normalize (- n-macro (* bump bark-fade))))
-         (moss-side (clamp (+ 0.55 (* -0.45 (dot n-macro light))) 0.0 1.0))
+         ;; Moss grows on the sheltered side. A turn of the sun
+         ;; changes its illumination without moving the colony.
+         (moss-side (clamp (+ 0.55 (* -0.45 (dot n-macro
+                                                   (vec3 0.27 0.31 0.91))))
+                           0.0 1.0))
          (root-zone (- 1.0 (smoothstep -0.05 0.90 (swizzle bark :y))))
          (root-top (smoothstep 0.05 0.62 (swizzle n-macro :y)))
          (need-moss (and (> bark-fade 0.01) (or (> root-zone 0.01)
                                                 (> (* furrowed base) 0.01))))
+         (pillow (only-where need-moss (vec4 0.0 0.0 0.0 0.5)
+                   (grain-slice (+ (* (swizzle local-pos :xz) 7.7)
+                                   (* (vec2 14.0 8.0) (swizzle bark :x)))
+                                (* (swizzle local-pos :y) 9.1))))
+         ;; An entire cushion winds around the collar. Sample this
+         ;; volume in tree-local metres to retain the grain at 80 km.
          (moss-patch (only-where need-moss 0.5
-                       (smoothstep 0.33 0.64
-                         (+ (value-noise (* (swizzle world-position :xz) 2.4))
-                            (* 1.18 plates)))))
-         (freckle (only-where (and (> bark-fade 0.001) (< foot 0.024))
-                     0.5
-                     (swizzle (grain-slice (* (swizzle local-pos :xz) 72.0)
-                                            (* (swizzle local-pos :y) 62.0))
-                              :w)))
-         (moss-grain (+ 0.58 (* 0.84 freckle)))
+                       (swizzle (grain-slice
+                                  (+ (* (swizzle local-pos :xz) 3.8)
+                                     (* (vec2 1.0 11.0) (swizzle bark :x)))
+                                  (* (swizzle local-pos :y) 4.7)) :w)))
+         (pore (only-where (and (> bark-fade 0.001) (< foot 0.024))
+                 (vec4 0.0 0.0 0.0 0.5)
+                 (grain-slice (* (swizzle local-pos :xz) 72.0)
+                              (* (swizzle local-pos :y) 62.0))))
+         (freckle (swizzle pore :w))
+         (fine (- 1.0 (smoothstep 0.004 0.024 foot)))
+         (tuft (swizzle pillow :w))
+         (moss-grain (clamp (+ 0.90 (* 1.2 fine (- freckle 0.50))
+                                 (* 0.89 (- tuft 0.5))) 0.28 1.52))
          (trunk-moss (* furrowed base (+ 0.45 (* 0.55 moss-side))))
          (root-moss (* root-zone
-                       (max (* root-top 0.96) (* 0.48 moss-side))
-                       (+ 0.22 (* 0.78 moss-patch))))
-         (moss-amt (clamp (max (* 0.74 trunk-moss) (* 0.90 root-moss))
-                          0.0 0.92))
+                       (max (* root-top 0.96) (* 0.48 moss-side))))
+         (supply (max (* 0.74 trunk-moss) (* 0.95 root-moss)))
+         (gap (+ (* 0.53 supply) (* 0.61 moss-patch) (* 0.46 tuft)
+                 (* 0.19 plates) (* 0.27 fine (- freckle 0.5))))
+         (aa (+ 0.057 (* 0.21 (smoothstep 0.006 0.056 foot))))
+         (moss-amt (* (smoothstep 0.05 0.49 supply) bark-fade
+                      (smoothstep (- 0.914 aa) (+ 0.914 aa) gap)))
+         (moss-dn (+ (* 0.34 (swizzle pillow :xyz))
+                     (* 0.26 fine (swizzle pore :xyz))))
+         (soft-n (normalize (- n-macro
+                               (- moss-dn (* n-macro (dot n-macro moss-dn))))))
+         (n (normalize (mix n soft-n moss-amt)))
          (birch-base (* (- 1.0 furrowed)
                         (smoothstep 0.16 0.93
                           (- (max base root-zone)
@@ -990,9 +1012,11 @@
                              (* 0.34 (- freckle 0.5))))))
          (soil-contact (- 1.0 (smoothstep -0.05 0.22 (swizzle bark :y))))
          (root-skirt (- 1.0 (smoothstep -0.04 0.72 (swizzle bark :y))))
-         (moss-col (* (mix (srgb (vec3 0.30 0.36 0.17))
-                           (srgb (vec3 0.58 0.65 0.23))
-                           (* root-top moss-patch))
+         (moss-col (* (mix (srgb (vec3 0.229 0.264 0.146))
+                           (srgb (vec3 0.46 0.505 0.291))
+                           (smoothstep 0.28 1.04
+                             (+ (* 0.58 moss-patch) (* 0.31 root-top)
+                                (* 0.49 (- tuft 0.5)))))
                       moss-grain))
          ;; Small patches of pale grey-green lichen break up the
          ;; weather side of rough plates, well above the root moss.

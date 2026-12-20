@@ -577,6 +577,17 @@ namespace moppe::nhal::world {
     m_next_block = 0;
   }
 
+  std::span<const RootField> ForestPass::root_fields () {
+    if (m_frame.params ().contact_view == render::ContactView::off)
+      return {};
+    if (m_root_fields.empty ()) {
+      m_root_fields.reserve (m_roots.size ());
+      for (const auto& root : m_roots)
+        m_root_fields.emplace_back (root);
+    }
+    return m_root_fields;
+  }
+
   void ForestPass::ensure_draw_resources () {
     Device& device = m_frame.device ();
     if (!m_candidates)
@@ -602,8 +613,8 @@ namespace moppe::nhal::world {
     }
     if (!m_indices) {
       static_assert (forest_species == render::forest_species_count);
-      const render::TreeArchetypeLibrary lib =
-        render::build_tree_archetypes (forest_variants, forest_tiers);
+      auto lib = render::build_tree_archetypes (forest_variants, forest_tiers);
+      m_roots = std::move (lib.roots);
       for (std::uint32_t s = 0; s < forest_shadow_classes; ++s) {
         for (std::uint32_t dt = 0; dt < forest_draw_tiers; ++dt) {
           const std::uint32_t c = s * forest_draw_tiers + dt;

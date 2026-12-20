@@ -139,7 +139,7 @@ namespace moppe::nhal::world {
                                         const TerrainPass& terrain,
                                         const ForestPass& forest) {
     m_culled = false;
-    if (!m_wanted || !terrain.have () || !terrain.landscape () ||
+    if (!params.undergrowth || !terrain.have () || !terrain.landscape () ||
         !terrain.ground ())
       return {};
     Device& device = m_frame.device ();
@@ -150,8 +150,9 @@ namespace moppe::nhal::world {
     };
     const pixels_t focal = m_frame.scene_lod ().focal ();
     constexpr meters_t minimum = 1.0f * u::m;
-    const meters_t reach = (std::isfinite (meters_value (m_params.reach))
-                              ? std::max (m_params.reach, minimum)
+    const auto& sward_params = *params.undergrowth;
+    const meters_t reach = (std::isfinite (meters_value (sward_params.reach))
+                              ? std::max (sward_params.reach, minimum)
                               : minimum) *
                            1.7f;
     // Match fern-detail and shoot-detail. The last fern fans reach
@@ -245,7 +246,6 @@ namespace moppe::nhal::world {
                           float (side),
                           meters_value (cell) };
     };
-    const render::UndergrowthParams& sward_params = m_params;
     shaders::grass::Grass grass {};
     grass.window = window (radius, tile_m, side);
     grass.lattice = {
@@ -405,8 +405,9 @@ namespace moppe::nhal::world {
     };
     // Soil and canopy are permanent until the world changes. Fill the
     // entering strips before either the flowers or shrubs read them.
+    const auto& frame = m_frame.params ();
     for (const auto& strip :
-         m_shrub_window.move (m_frame.params ().camera_pos, m_params.density)) {
+         m_shrub_window.move (frame.camera_pos, frame.undergrowth->density)) {
       if (!strip.cells ())
         continue;
       auto seeds = m_shrub_block;
@@ -516,16 +517,12 @@ namespace moppe::nhal::world {
     device.dispatch (job.shrub_groups);
   }
 
-  void GrassPass::draw_undergrowth (const render::UndergrowthParams& params,
-                                    TerrainPass& terrain,
+  void GrassPass::draw_undergrowth (TerrainPass& terrain,
                                     const TerrainStandInfo& stand,
                                     const TerrainWaterInfo& water) {
-    // This frame draws the tiles begin_frame chose with the last
-    // parameters; the next frame's cull takes these.
-    m_params = params;
-    m_wanted = true;
     if (!m_culled)
       return;
+    const auto& params = *m_frame.params ().undergrowth;
     m_frame.open_scene ();
     // The canopy first: translucent, it blends over the ground it sits on,
     // and the blades it hands over to stand in it.

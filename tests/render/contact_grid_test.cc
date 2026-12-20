@@ -4,6 +4,7 @@
 #include <tests/test.hh>
 
 #include <array>
+#include <cmath>
 #include <stdexcept>
 #include <vector>
 
@@ -118,6 +119,85 @@ namespace moppe::nhal::world {
     MOPPE_CHECK (touched >= 4);
     params.contact_view = render::ContactView::off;
     contact_grid (arena, params, window.stones ());
+    MOPPE_CHECK (arena.rows.size () == 1 && arena.rows[0] == ContactRow {});
+  }
+
+  MOPPE_TEST (root_section_preserves_the_taper_and_the_buried_tip) {
+    // At x = 5.25 the crown of the branch goes underground.
+    // Including its buried continuation would push the field further.
+    render::TreeRoots tree {
+      .radius = 1.f * u::m,
+      .segments = {
+        { position (Vec3 (1.5f, .5f, 0.f)),
+          position (Vec3 (6.f, -.4f, 0.f)),
+          .75f * u::m,
+          .15f * u::m },
+      },
+    };
+    const RootField field (tree);
+    MOPPE_CHECK (field.rows.size () == 96 * 96 / 2);
+    MOPPE_CHECK (std::abs (field.extent.numerical_value_in (one) - 8.f) <
+                 .0001f);
+    const auto sample = [&] (int x, int z, int dx, int dz) {
+      auto pair =
+        unsigned (field.rows.at (z * 48 + x / 2).at (2 * (x % 2) + dz));
+      return float ((pair >> (dx * 12)) & 4095) / 256.f - 2.f;
+    };
+    MOPPE_CHECK (std::abs (sample (48, 48, 0, 0) + 1.32f) < .002f);
+    MOPPE_CHECK (std::abs (sample (72, 48, 0, 0) + 5.f / 12) < .002f);
+    MOPPE_CHECK (std::abs (sample (23, 47, 1, 1) - 2.68f) < .002f);
+    MOPPE_CHECK (std::abs (sample (83, 47, 1, 1) - .5f) < .002f);
+    for (int i = 1; i < field.side; ++i)
+      for (int j = 1; j < field.side; ++j) {
+        const auto d = sample (i, j, 0, 0);
+        MOPPE_CHECK (d == sample (i - 1, j, 1, 0));
+        MOPPE_CHECK (d == sample (i, j - 1, 0, 1));
+      }
+  }
+
+  MOPPE_TEST (planted_trees_share_their_rotated_variant_only_once) {
+    const auto library = render::build_tree_archetypes (3, 3);
+    std::vector<RootField> roots;
+    for (const auto& specimen : library.roots)
+      roots.emplace_back (specimen);
+    MOPPE_CHECK (roots.size () == 3 * render::forest_species_count);
+    using Foot = render::GroundContact;
+    const auto axis = unit_direction (Vec3 (.6f, 0, .8f));
+    const auto planted = [&] (unsigned seed, float x) {
+      return Foot {
+        .kind = Foot::Kind::bark,
+        .at = position (Vec3 (x, 0, .1f)),
+        .radius = .23f * u::m,
+        .along = axis,
+        .tree = Foot::Tree { render::ForestSpecies::Conifer, seed },
+      };
+    };
+    std::array feet { planted (5, .2f), planted (8, .9f), planted (4, 66.f) };
+    render::FrameParams params;
+    params.contact_view = render::ContactView::material;
+    params.contacts = feet;
+    ContactArena arena;
+    contact_grid (arena, params, {}, roots);
+    const auto& rows = arena.rows;
+    const auto& variant = roots.at (5);
+    MOPPE_CHECK (!variant.rows.empty ());
+    const int side = int (rows.at (0)[1]);
+    const auto last = rows.at (side * side);
+    const auto table = std::size_t (last[0] + 2 * last[1]);
+    MOPPE_CHECK (rows.size () == table + variant.rows.size ());
+    MOPPE_CHECK (std::equal (
+      variant.rows.begin (), variant.rows.end (), rows.begin () + table));
+    const auto cell = rows.at (1 + (side + 1) * (side / 2));
+    MOPPE_CHECK (cell[1] == 2.f);
+    for (int i = 0; i < 2; ++i) {
+      const auto turn = rows.at (std::size_t (cell[0]) + 2 * i + 1);
+      MOPPE_CHECK ((
+        turn ==
+        ContactRow {
+          .6f, .8f, -float (table), variant.extent.numerical_value_in (one) }));
+    }
+    params.contact_view = render::ContactView::off;
+    contact_grid (arena, params, {}, roots);
     MOPPE_CHECK (arena.rows.size () == 1 && arena.rows[0] == ContactRow {});
   }
 }

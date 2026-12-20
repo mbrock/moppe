@@ -27,6 +27,9 @@ namespace moppe {
       // tree (`no_tree` for boulders, walls, and posts), plus its species id.
       std::uint32_t tree_index = no_tree;
       std::uint8_t species = 0;
+      // Preserve the individual's identity through the two windows.
+      // Its seed selects the same variant and turn as the visible tree.
+      std::uint32_t tree_seed = 0;
 
       // The point `up` along the axis from the root.
       position_t point (meters_t up) const {

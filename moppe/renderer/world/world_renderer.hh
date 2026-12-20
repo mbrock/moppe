@@ -119,7 +119,7 @@ namespace moppe::nhal::world {
 
     void draw_terrain (const render::ChunkDraw* chunks, int count) override;
     void draw_forest () override;
-    void draw_undergrowth (const render::UndergrowthParams& params) override;
+    void draw_undergrowth () override;
     void draw_boulders () override;
     void draw_sky (const render::SkyParams& params) override;
     void draw_ocean (const render::OceanParams& params) override;

@@ -796,8 +796,12 @@ namespace moppe {
       // Undergrowth (blended sward canopy + grass blades) after all opaque
       // blockers so sward neither flushes TBDR HSR for trees/actors nor
       // shades pixels behind them.
-      if (!visibility.undergrowth)
-        return;
+      if (visibility.undergrowth)
+        r.draw_undergrowth ();
+    }
+
+    render::UndergrowthParams
+    MoppeGame::undergrowth_for (const FrameView& frame) {
       meters_t interaction_radius = 0.0f * u::m;
       if (frame.scene == FrameSceneMode::Gameplay) {
         switch (frame.actors.active_mode.way) {
@@ -1070,7 +1074,7 @@ namespace moppe {
       for (const auto& peer : m_company.snapshots ())
         if (peer.hearth_laid)
           clear_fire (peer.hearth);
-      r.draw_undergrowth (undergrowth);
+      return undergrowth;
     }
 
     namespace {

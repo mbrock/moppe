@@ -249,7 +249,8 @@ namespace moppe::nhal::world {
     m_shadow.clear_casters ();
     m_forest.begin_frame ();
     m_boulders.begin_frame ();
-    m_terrain.prepare_contacts (params, m_boulders.stones ());
+    m_terrain.prepare_contacts (
+      params, m_boulders.stones (), m_forest.root_fields ());
     m_terrain.update_gi (m_forest.closure ());
     m_frame.set_world_lighting (m_terrain.world_lighting (m_forest.closure ()));
     m_terrain.update_cache (m_forest.stand_info (), m_water.water_info ());
@@ -423,11 +424,10 @@ namespace moppe::nhal::world {
     m_frame.split_scene_pass ("scene: other");
   }
 
-  void
-  WorldRenderer::draw_undergrowth (const render::UndergrowthParams& params) {
+  void WorldRenderer::draw_undergrowth () {
     m_frame.split_scene_pass ("scene: undergrowth");
     m_grass.draw_undergrowth (
-      params, m_terrain, m_forest.stand_info (), m_water.water_info ());
+      m_terrain, m_forest.stand_info (), m_water.water_info ());
     m_frame.split_scene_pass ("scene: other");
   }
 

@@ -31,8 +31,7 @@ done
 
 * The forest hands the camera its nearby standing trunks. The builder
   records each bench foot, bearing stone and pile as it makes the mesh.
-  Each has a
-  [section](../moppe/render/ground_contact.hh), circular or rectangular,
+  Each has a [section](../moppe/render/ground_contact.hh)
   at the nearest periodic image of the object. Nearby boulders come from
   the resident drawing tiles, including the ones behind the eye.
   When the camera lands outside that window the first frame brings in
@@ -53,6 +52,36 @@ done
   screen derivatives of the same distance and water position give the
   outward direction in the water plane. A few centimetres of curved
   reflection and broken foam follow the corners of the pile.
+
+## A shoot between two roots
+
+[These four views](../tools/root-flare.shots) follow a spruce, a pine, a
+silver birch and a fire snag. Watch the gaps between the arms. The same
+seed chooses the tree's shape and turn for the wood, the ground and the
+grass. The field ends at the buried tips. The blades in the pockets are
+free to open. A shoot within reach of the wood checks the far end of
+its arc as well as its foot. When blocked it turns and grows upwards.
+The same check works on a pile or the lip of a stone.
+
+The [tree blueprint](../moppe/render/tree_archetypes.cc) passes each
+tapering segment of the root system to the
+[field builder](../moppe/renderer/world/root_field.cc). Project it onto
+the soil, trimming where its upper surface goes underground. Along that
+segment the closest point on the axis and the closest disc can differ.
+The wider end can be nearer. Take the smaller signed gap across all the
+branches and the flared collar, in units of trunk radius.
+
+Each rooted variant has a 96 × 96 grid of cells. One float holds two
+12-bit distances in steps of 1/256 of a radius. A single float4 read
+gives all four corners for either of two adjacent cells. Every tree of
+one kind and variant shares a 72 KiB table. Only variants within the
+window travel with the frame. A tree with no spreading roots keeps the
+circular section.
+
+This estimates the footprint on a local ground plane. It omits the lean,
+the fine ridges of the bark and the changing heights of the soil across
+the root fan. The field helps the grass and the closing seam. The wood
+still casts its own shadow.
 
 ## Different outlines at the surface and on the bed
 

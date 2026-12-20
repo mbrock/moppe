@@ -66,6 +66,17 @@ namespace moppe::render {
     std::uint32_t wood_index_count = 0;
   };
 
+  // Centre lines shared by the hero mesh and the soil. All lengths
+  // are those of the original specimen, before instance scaling.
+  struct TreeRoots {
+    struct Segment {
+      position_t start, end;
+      meters_t base, tip;
+    };
+    meters_t radius {};
+    std::vector<Segment> segments;
+  };
+
   struct TreeArchetypeLibrary {
     std::vector<TreeArchetypeVertex> vertices;
     std::vector<std::uint32_t> indices;
@@ -78,6 +89,7 @@ namespace moppe::render {
     // folded silhouette of the close sprays for the middle distance
     // and near shadows. No extra vertices or impostor textures.
     std::vector<TreeArchetypeSlice> boughs;
+    std::vector<TreeRoots> roots;
     // One or two triangles per distant tuft, using only corners of
     // that tuft's folded bough. Like boughs, these are two-sided.
     std::vector<TreeArchetypeSlice> crowns;

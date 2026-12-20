@@ -3479,10 +3479,20 @@ namespace moppe::render {
     lib.vertices.reserve (36000);
     lib.indices.reserve (190000);
     lib.slices.resize (std::size_t (forest_species_count) * variants * tiers);
+    lib.roots.resize (std::size_t (forest_species_count) * variants);
 
     for (const ForestSpecies species : all_species) {
       for (std::uint32_t v = 0; v < variants; ++v) {
         const TreeBlueprint blueprint = plan_species (species, v);
+        auto& root = lib.roots[std::size_t (species) * variants + v];
+        root.radius = blueprint.trunk_radius;
+        for (const auto& stem : blueprint.stems)
+          if (stem.is_root)
+            for (std::size_t i = 1; i < stem.nodes.size (); ++i) {
+              const auto& a = stem.nodes[i - 1];
+              const auto& b = stem.nodes[i];
+              root.segments.push_back ({ a.pos, b.pos, a.radius, b.radius });
+            }
         for (std::uint32_t t = 0; t < tiers; ++t) {
           const std::size_t cls =
             (std::size_t (species) * variants + v) * tiers + t;

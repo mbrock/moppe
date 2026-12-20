@@ -579,8 +579,9 @@ namespace moppe::nhal::world {
   }
 
   void TerrainPass::prepare_contacts (const render::FrameParams& params,
-                                      std::span<const LocalStone> stones) {
-    m_contacts = contact_grid (m_frame.device (), params, stones);
+                                      std::span<const LocalStone> stones,
+                                      std::span<const RootField> roots) {
+    m_contacts = contact_grid (m_frame.device (), params, stones, roots);
     // The scree pass may not run this frame. Keep an empty header
     // valid even after turning away from a bank or unloading a tile.
     m_scree_counts = m_scree_chips = {};

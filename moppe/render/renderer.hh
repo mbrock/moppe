@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -76,6 +77,35 @@ namespace moppe {
       direction_t forward = unit_direction (Vec3 (0, 0, 1));
       meters_t half_x {}, half_z {}, height {};
       proportion_t amount {};
+    };
+
+    // Grass and occasional ferns on the forest floor. There is no plant list
+    // and no mesh: the backend walks ground tiles around the camera and grows
+    // whatever the terrain's own canopy, moisture, and trail fields say
+    // stands there. The optional interaction footprint lets the current mover
+    // part those generated blades without turning them into retained objects.
+    struct UndergrowthParams {
+      seconds_t time = 0.0f * u::s;
+      proportion_t cloud_cover = 0.0f * proportion[one];
+      meters_t reach = 52.0f * u::m; // from the camera
+      // Art-directed scale over the field's own answer.
+      scale_factor_t density = 1.0f * scale_factor[one];
+      position_t interaction_position {};
+      meters_t interaction_radius = 0.0f * u::m;
+      // Independent building footprints. No vegetation under a floor,
+      // shorter sparser grass in its optional trodden margin.
+      struct Floor {
+        position_t centre {};
+        direction_t along = unit_direction (Vec3 (1, 0, 0));
+        meters_t half_x {};
+        meters_t half_z {};
+        meters_t margin {};
+      };
+      static constexpr std::size_t floor_count = 3;
+      std::array<Floor, floor_count> floors {};
+      // The trodden circle of the nearest player's fire ring.
+      position_t hearth {};
+      meters_t hearth_radius {};
     };
 
     // Per-frame environment.  The view matrix already includes the
@@ -148,6 +178,9 @@ namespace moppe {
       Cutaway cutaway {};
       // Distance to a subject followed by the lens, when known.
       meters_t subject_distance {};
+      // Cull with this frame's ground masks, including on the first
+      // view of the world. The grass draws after the opaque blockers.
+      std::optional<UndergrowthParams> undergrowth {};
       // Borrowed only for begin_frame, like the lights.
       ContactView contact_view = ContactView::off;
       std::span<const GroundContact> contacts {};
@@ -321,35 +354,6 @@ namespace moppe {
       DisplayColor fog_color;
       attenuation_t fog_scale;
       displacement_t world_offset;
-    };
-
-    // Grass and occasional ferns on the forest floor. There is no plant list
-    // and no mesh: the backend walks ground tiles around the camera and grows
-    // whatever the terrain's own canopy, moisture, and trail fields say
-    // stands there. The optional interaction footprint lets the current mover
-    // part those generated blades without turning them into retained objects.
-    struct UndergrowthParams {
-      seconds_t time = 0.0f * u::s;
-      proportion_t cloud_cover = 0.0f * proportion[one];
-      meters_t reach = 52.0f * u::m; // from the camera
-      // Art-directed scale over the field's own answer.
-      scale_factor_t density = 1.0f * scale_factor[one];
-      position_t interaction_position {};
-      meters_t interaction_radius = 0.0f * u::m;
-      // Independent building footprints. No vegetation under a floor,
-      // shorter sparser grass in its optional trodden margin.
-      struct Floor {
-        position_t centre {};
-        direction_t along = unit_direction (Vec3 (1, 0, 0));
-        meters_t half_x {};
-        meters_t half_z {};
-        meters_t margin {};
-      };
-      static constexpr std::size_t floor_count = 3;
-      std::array<Floor, floor_count> floors {};
-      // The trodden circle of the nearest player's fire ring.
-      position_t hearth {};
-      meters_t hearth_radius {};
     };
 
     // One stable individual, still expressed in physical and bounded domain
@@ -708,9 +712,7 @@ namespace moppe {
       virtual void draw_sky (const SkyParams& params) = 0;
       virtual void draw_ocean (const OceanParams& params) = 0;
       // Optional: backends without a mesh pipeline simply grow nothing.
-      virtual void draw_undergrowth (const UndergrowthParams& params) {
-        (void)params;
-      }
+      virtual void draw_undergrowth () {}
       virtual void draw_forest () {}
       // Leaves drifting down where the forest's crowns have turned.
       virtual void draw_falling_leaves () {}
