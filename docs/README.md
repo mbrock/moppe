@@ -20,9 +20,11 @@
 - `refactoring-seams.md` — characterization contracts for surface,
   replay, completed-world loading, and target ownership.
 - `terrain-expressions.md` — direct terrain generation and analysis design.
-- `signed-distance-fields.md` — campaign brief for shared boundary/proximity
-  SDFs, tactile rock PBR and relief, crisp 2D surface fields, sparse
-  Dual-Contoured 3D cliffs/earthworks/tunnels, and Second Author inhabitation.
+- `signed-distance-fields.md` — campaign brief for SDFs as the latent structure
+  of space (Alexandrian center discovery, component trees, boundary interlock,
+  and unfolding) paired with shared boundary/proximity fields, tactile rock PBR
+  and relief, crisp 2D surface fields, and sparse Dual-Contoured 3D cliffs,
+  earthworks, and tunnels.
 - `large-world.md` — roadmap and experiment plan for growing the world from
   10 km to ~40 km via coarse global geology, local tile refinement, and
   streaming.
@@ -51,10 +53,10 @@ ranks where more of them would help. `behavioral-composition.md` argues
 for writing more of the game as rules that request and forbid, with what
 that costs, what NXT's scheduler lacks, and how a rule could be saved.
 
-The Atelier charters (`atelier-earth.md` and `atelier-tree.md`) describe the
-architectural line that the current engine may adopt organ by organ. They are
-proposals and proofs, not a claim that Moppe has already been rewritten.
-The [Flight Atelier](flight-atelier.md) exercises the same NXT frame
+The Atelier charters (`atelier-earth.md`, `atelier-tree.md`, and the proposed
+`atelier-timber.md`) describe the architectural line that the current engine
+may adopt organ by organ. They are proposals and proofs, not a claim that Moppe
+has already been rewritten. The [Flight Atelier](flight-atelier.md) exercises the same NXT frame
 rules, walker and survey renderer in a small streaming heightfield demo.
 See the [engine atlas](engine-atlas.md) for the playable game.
 

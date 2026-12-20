@@ -13,6 +13,25 @@ committed roadmap.
   terrain and water.
 - `second-author.md` imagines a future layer of centers, paths, roads, and
   settlements above the geological world.
+- `a-small-cosmos.md` is a generative manifesto for Moppe as a Wales-sized
+  wrapped civilization of timber-framing ontologies, 15 mm Baltic birch and
+  glulam craft, Fukušima/Kalna-style building complexes, Townscaper-like
+  contextual emergence, and curving arcades grown as site-responsive activities.
+- `solarpunk-bruk.md` is the locked art-direction bible and compression
+  manifesto: the Amalfi–Morrowind Compression Principle (98% vast wilds, 2%
+  vertically compressed settlements), six material strata (granite, heavy
+  timber, 15 mm Baltic birch, forged iron, living mycelium, quiet solarpunk
+  energy), six mythic settlement archetypes, and the vertical-slice demo slate.
+- `road-trip-cinema.md` is a companion manifesto for travel, time, and
+  navigation: episodic spacetime centers, elastic indie road-trip cinema
+  ("beautiful, not realistic"), a living affordance mind-map atlas replacing
+  A-to-B GPS lines, and co-op road trips that travel and pull over together.
+- `art-direction-board.md` maps Moppe's live renderer straight to all twelve
+  north-star visual plates, naming the six concrete visual gaps to close and a
+  production checklist for `tools/record` reels.
+- `imagery-brief.md` collects shared visual invariants, all twelve embedded
+  north-star concept plates, and open visual study requests for agents working
+  on the world.
 - `tending-the-world.md` proposes that riding, reading, and changing the
   landscape become one continuous form of play rather than a game/editor
   split.
