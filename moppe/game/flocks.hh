@@ -26,6 +26,7 @@ namespace moppe::game {
       eagle
     };
     enum class Site {
+      wire,
       fence,
       roof,
       sign,
@@ -38,7 +39,7 @@ namespace moppe::game {
       roost,
       passage
     };
-    enum class Voice { whistle, trumpet, silent, tsi_litt, pipe };
+    enum class Voice { whistle, trumpet, silent, tsi_litt, pipe, twitter };
     struct Species {
       meters_t span;
       frequency_t beat;
@@ -62,6 +63,7 @@ namespace moppe::game {
       bool returning = false;
       // A solitary wagtail has several alternative seats.
       int perch = 0, destination = 0;
+      radians_t outward {};
     };
     struct Pose {
       position_t feet;
@@ -82,11 +84,15 @@ namespace moppe::game {
                play_time_t now,
                clock_time_t day,
                seconds_t dt);
-    Pose pose (const Flock&, int member, play_time_t now);
+    Pose pose (const Flock&,
+               int member,
+               play_time_t now,
+               const WorldGround* land = nullptr);
     void draw (render::DrawList&,
                std::span<const Flock>,
                const FrameCamera&,
                plan_extent_t period,
-               play_time_t now);
+               play_time_t now,
+               const WorldGround* land = nullptr);
   }
 }

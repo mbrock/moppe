@@ -144,6 +144,25 @@ MOPPE_TEST (oystercatchers_warn_then_leave_in_file_toward_the_water) {
   MOPPE_CHECK (x_of (sky::pose (pair, 1, now).feet) > x_of (seat));
 }
 
+MOPPE_TEST (a_swallow_drops_before_opening_its_wings) {
+  const auto seat = position (Vec3 (0, 103.25f, 0));
+  sky::Flock f { .kind = sky::Kind::swallow,
+                 .site = sky::Site::wire,
+                 .seats = { seat },
+                 .count = 1,
+                 .centre = seat };
+  const Presence walker { .position = position (Vec3 (0, 100, 4)) };
+  const auto ground = animals_test_country ();
+  for (int i = 1; i <= 4; ++i) {
+    const auto now = play_time (100 + .1 * i);
+    sky::step (
+      { &f, 1 }, ground, { &walker, 1 }, now, clock_time (15), .1f * u::s);
+    const auto p = sky::pose (f, 0, now);
+    MOPPE_CHECK (y_of (p.feet) < y_of (seat));
+    MOPPE_CHECK ((p.spread > proportion_t {}) == (i > 1));
+  }
+}
+
 MOPPE_TEST (the_evening_flock_fits_in_one_distant_draw) {
   sky::Flock flock { .site = sky::Site::roost,
                      .centre = position (Vec3 (0, 0, 110)) };

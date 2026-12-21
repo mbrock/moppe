@@ -60,6 +60,8 @@ namespace moppe::game {
     Sound pipe;
     seconds_t pipe_age {};
     bool pipe_answer = false;
+    Sound twitter;
+    bool vit = false;
     proportion_t farewell {}, throttle {}, downshift {};
     SaunaSound sauna;
     Sound fire, stones;
@@ -91,6 +93,8 @@ namespace moppe::game {
     radians_t m_reed {}, m_fifth {}, m_motor {}, m_gust {}, m_swell {};
     radians_t m_song {}, m_whistle {}, m_trumpet {};
     radians_t m_pipe {};
+    radians_t m_twitter {};
+    seconds_t m_chirp {};
     seconds_t m_phrase = -1.6f * u::s;
     frequency_t m_pitch = 2650.f * u::Hz;
     std::array<Stereo::value_type, rate / 2> m_echo {};

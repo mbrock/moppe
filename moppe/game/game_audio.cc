@@ -87,6 +87,7 @@ namespace moppe::game {
     };
 
     const auto now = bus_time (logic ());
+    const auto land = world_ground ();
     for (const auto& flock : logic ().m_flocks) {
       if (!flock.count)
         continue;
@@ -98,7 +99,7 @@ namespace moppe::game {
       if ((terrain::nearest_image (flock.centre, ear, period) - ear)
             .magnitude () > reach + 32.f * u::m)
         continue;
-      const auto leader = sky::pose (flock, 0, now);
+      const auto leader = sky::pose (flock, 0, now, &land);
       auto wings = source (leader.feet, 18.f * u::m);
       wings.gain *= leader.spread.numerical_value_in (one) *
                     (.5f + .5f * libm::sin (leader.stroke));
@@ -130,6 +131,21 @@ namespace moppe::game {
               scene.pipe_age = age;
               scene.pipe_answer = answer;
             }
+          }
+        }
+        continue;
+      }
+      if (voice == sky::Voice::twitter) {
+        const bool flying = flock.lift > seconds_t {};
+        const auto age = std::fmod (seconds_into_play (now) + flock.seed % 7,
+                                    flying ? 3.7 : 7.);
+        const bool launch =
+          flying && !flock.returning && flock.lift < .12f * u::s;
+        if (launch || age < (flying ? .11 : .83)) {
+          auto sound = source (leader.feet, flying ? 17.f * u::m : 32.f * u::m);
+          if (sound.gain > scene.twitter.gain) {
+            scene.twitter = sound;
+            scene.vit = flying;
           }
         }
         continue;

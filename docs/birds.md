@@ -11,6 +11,14 @@ near bus stops and on open shores, watch for short runs and a peck
 before the tail pumps. Each bird uses three seats in turn, with `lift`
 timing the run-up and flight and `safe` timing the stay since touchdown.
 
+`tools/record OUT.mp4 swallows` follows a barn swallow off a wire.
+In worlds without working barns, a colony uses the trailhead cottage.
+Listen for the twitter before the walk starts
+and a short *vit* as the bird drops. Look under the eaves for mud cups.
+Daytime hunting groups also skim open fields and water. `pose` takes
+the same `WorldGround` for drawing, sound and the tracking camera so
+the flight follows the higher of the water and the land.
+
 ## Add an encounter
 
 1. In `flocks.cc`, check the species row in `traits`: span, complete beats

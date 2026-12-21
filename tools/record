@@ -90,6 +90,7 @@
 #                                                 (MOPPE_WALK=boat-fish)
 #   birds     approach starlings on the cottage fence and follow the flush
 #   wagtail   follow a white wagtail from gatepost to stone, with sound
+#   swallows  drop from a barn wire into a low hunting turn
 #   cranes    fly alongside the V crossing the water
 #   murmuration  a fold of starlings above the water at dusk
 #   oystercatchers  a piping pair leaving the wrack line
@@ -512,6 +513,10 @@ case $scene in
     set -- --world-size 10 "$@"
     if [[ -z $sound ]]; then audio=1; fi
     : "${seconds:=7}" ;;
+  swallows)
+    stage MOPPE_WALK=swallows MOPPE_HUD=none MOPPE_WEATHER=clear MOPPE_CLOCK=15
+    if [[ -z $web && -z $sound ]]; then audio=1; fi
+    : "${seconds:=8}" ;;
   birds|cranes|murmuration)
     stage MOPPE_WALK="$scene" MOPPE_HUD=none MOPPE_WEATHER=clear
     if [[ $scene == murmuration ]]; then

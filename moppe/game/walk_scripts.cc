@@ -1630,6 +1630,22 @@ namespace moppe::game {
         s.cameras.watch_flock (i, inland);
         break;
       }
+    } else if (script == "swallows") {
+      const auto& flocks = s.session.logic ().m_flocks;
+      for (std::size_t i = 0; i < flocks.size (); ++i) {
+        const auto& f = flocks[i];
+        if (f.kind != sky::Kind::swallow || f.site != sky::Site::wire)
+          continue;
+        // Join a resting flock just as its wire song starts.
+        auto lead = (217 - f.seed % 127) % 127;
+        lead += (7 - (lead + f.seed % 7) % 7) % 7;
+        s.session.logic ().m_bus_lead = double (lead) * si::second;
+        const auto front = unit_direction (
+          Vec3 (libm::sin (f.outward), 0, libm::cos (f.outward)));
+        stand = { moved (f.centre, along (front, 7.f * u::m)), f.centre };
+        s.cameras.watch_flock (i, front);
+        break;
+      }
     } else if (script == "birds" || script == "cranes" ||
                script == "murmuration") {
       const auto& flocks = s.session.logic ().m_flocks;
@@ -2017,6 +2033,11 @@ namespace moppe::game {
     }
     if (script == "oystercatchers") {
       if (t > 1.6f * u::s && t < 5.f * u::s)
+        input.drive = ahead;
+      return input;
+    }
+    if (script == "swallows") {
+      if (t > .85f * u::s && t < 2.1f * u::s)
         input.drive = ahead;
       return input;
     }

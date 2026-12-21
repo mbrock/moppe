@@ -26,7 +26,12 @@ namespace moppe::game::sky {
         1.f * u::m,
         Voice::tsi_litt },
       { .24f * u::m, 16.f * u::Hz, 5.f * u::m, 7.f * pace, 6.f * u::m },
-      { .34f * u::m, 8.f * u::Hz, 6.f * u::m, 12.f * pace, 4.f * u::m },
+      { .34f * u::m,
+        8.f * u::Hz,
+        6.f * u::m,
+        12.f * pace,
+        3.f * u::m,
+        Voice::twitter },
       { .39f * u::m,
         8.f * u::Hz,
         13.f * u::m,
@@ -160,6 +165,7 @@ namespace moppe::game::sky {
         }
       }
     }
+    const auto swallow_rng = rng;
     // One bird per run, with three successive refuges. Leave the
     // starlings the other half of the gate.
     if (house.valid) {
@@ -211,6 +217,51 @@ namespace moppe::game::sky {
       feeding_run (Site::bank, std::move (strand));
     }
     oystercatcher::settle (land, ground, home, seed, add);
+    rng = swallow_rng;
+    // Keep the earlier draws stable. Hunt out the back of the barn,
+    // away from the door and the other buildings around the yard.
+    const auto colony = [&] (const Building& b, bool roof) {
+      const auto front = direction_value (b.forward);
+      const auto frame = building_frame (b);
+      const bool cottage = b.kind == Building::Kind::house;
+      const meters_t wire = (cottage ? 2.42f : 3.25f) * u::m;
+      const meters_t wall = (cottage ? -2.5f : -4.f) * u::m;
+      std::vector<position_t> line;
+      const int count = 2 + rng () % 4;
+      for (int j = 0; j < count; ++j)
+        line.push_back (position (
+          frame.transform_point (roof ? Vec3 (-6.14f + .26f * j, 7.56f, 0)
+                                      : Vec3 (-.65f + .26f * j,
+                                              meters_value (wire),
+                                              meters_value (wall) - .65f))));
+      // One parent on the lip of the mud cup under the eave.
+      if (!roof)
+        line.push_back (position (frame.transform_point (Vec3 (
+          .72f, meters_value (wire) + .44f, meters_value (wall) - .11f))));
+      add (roof ? Site::roof : Site::wire, std::move (line), Kind::swallow);
+      out.back ().outward = libm::atan2 (-front[0], -front[2]);
+    };
+    int barns = 0;
+    for (const auto& farm : places.layout.farms)
+      if (farm.kept && !farm.ruined)
+        for (const auto& b : farm.buildings)
+          if (b.kind == Building::Kind::barn)
+            colony (b, barns++ % 3 == 2);
+    if (!barns && house.valid)
+      colony (house.building, false);
+    const auto sites = out.size ();
+    for (std::size_t j = 0; j < sites; ++j) {
+      const auto& site = out[j];
+      if (site.kind != Kind::starling ||
+          (site.site != Site::field && site.site != Site::roost))
+        continue;
+      const auto at = site.centre;
+      const bool water = site.site == Site::roost;
+      if (water && land.frozen_water (plan (at)))
+        continue;
+      add (water ? Site::water : Site::field, { at }, Kind::swallow);
+      out.back ().outward = fraction () * 2.f * PI * u::rad;
+    }
     return out;
   }
 
@@ -294,7 +345,15 @@ namespace moppe::game::sky {
       }
       const auto cycle =
         std::fmod (seconds_into_play (now) + f.seed % 127, 127.);
-      const bool outing = awake && cycle < (hour < 7 || hour > 18 ? 39 : 14);
+      const bool swallow = f.kind == Kind::swallow;
+      if (swallow && (f.site == Site::field || f.site == Site::water)) {
+        f.count = awake ? 2 + int (f.seed % 5) : 0;
+        f.lift = climb;
+        continue;
+      }
+      const bool outing =
+        awake &&
+        (swallow ? cycle < 86 : cycle < (hour < 7 || hour > 18 ? 39 : 14));
       auto nearest = meters_t::max ();
       for (const auto& v : visitors) {
         const auto reach = bird.wary * (v.machine ? 2.4f : 1.f);
@@ -330,12 +389,86 @@ namespace moppe::game::sky {
     }
   }
 
-  Pose pose (const Flock& f, int i, play_time_t now) {
+  static Pose swallow_flight (const Flock& f,
+                              int i,
+                              seconds_t t,
+                              radians_t phase,
+                              const WorldGround* land) {
+    const auto& bird = traits (Kind::swallow);
+    const bool open = f.site == Site::field || f.site == Site::water;
+    const auto seat = open ? f.centre : f.seats[i];
+    const auto age = f.lift - i * .084f * u::s;
+    if (age <= seconds_t {})
+      return { seat, f.outward, .16f * u::rad, {}, {}, {} };
+
+    // Stretch the beat along the field, climb at each narrow end.
+    // Sample the same curve on either side of now so heading and pitch
+    // also follow the dive off the wire and the flare on the way in.
+    const auto radius = (13.f + 2.f * libm::sin (phase)) * u::m;
+    const auto rate = bird.cruise / radius * u::rad;
+    const auto turn = phase + t * rate;
+    const auto cx = libm::cos (f.outward), sx = libm::sin (f.outward);
+    const auto path = [&] (seconds_t dt) {
+      const auto a = turn + dt * rate;
+      const auto sweep = libm::sin (a);
+      const auto s = std::clamp (
+        seconds_value (age + (f.returning ? -.65f : 1.f) * dt), 0.f, 2.5f);
+      const auto join = smoothstep (0.f, 2.5f, s);
+      const auto x = radius * sweep * join;
+      const auto z = ((open ? 0.f : 15.f) - 7.f * libm::cos (a) +
+                      1.4f * libm::sin (a * 3.f + phase)) *
+                       u::m * join +
+                     8.f * u::m * s * (1.f - join);
+      const auto p =
+        plan (seat) + plan_displacement (cx * x + sx * z, cx * z - sx * x);
+      const auto floor =
+        land ? y_of (terrain::at_elevation (
+                 p, std::max (land->elevation (p), land->still_water (p))))
+             : y_of (seat) - (open ? 0.f : 3.25f) * u::m;
+      const auto skim = (f.site == Site::water ? .28f : .68f) * u::m;
+      const auto h = floor + skim +
+                     bird.height * (sweep * sweep * sweep * sweep) +
+                     .34f * u::m * (1.f + libm::sin (a * 5.f + phase));
+      const auto dip = smoothstep (0.f, .43f, s);
+      const auto start = y_of (seat) - dip * .71f * u::m;
+      return at_height (p, std::max (floor + skim, start + (h - start) * join));
+    };
+    const auto travel = path (.025f * u::s) - path (-.025f * u::s);
+    const auto yaw = libm::atan2 (x_of (travel), z_of (travel));
+    const auto pitch = libm::atan2 (y_of (travel), length (plan (travel)));
+    const auto sweep = libm::sin (turn);
+    const auto bank = (.2f + .96f * sweep * sweep) * u::rad *
+                      smoothstep (.3f, 2.f, seconds_value (age));
+    // Two bursts on each long leg. Count from the turn rather than the
+    // global beat so neighbours don't flap in unison. Glide at the apex.
+    const auto leg = std::fmod (radians_value (turn) + .5f * PI, PI);
+    const bool second = leg > .5f * PI;
+    const auto elapsed = (leg - (second ? .5f : .2f) * PI) * u::rad / rate;
+    const auto beats = 2 + (f.seed + i + 2 * int (second)) % 4;
+    const auto cycle = scalar_value (elapsed * bird.beat);
+    const auto spread =
+      smoothstep (f.returning ? 0.f : .18f, .32f, seconds_value (age));
+    const auto launch = scalar_value ((age - .18f * u::s) * bird.beat);
+    const auto stroke =
+      !f.returning && launch < 5.f    ? libm::sin (launch * 2.f * PI * u::rad)
+      : cycle >= 0.f && cycle < beats ? libm::sin (cycle * 2.f * PI * u::rad)
+                                      : 0.f;
+    return { path ({}),
+             yaw,
+             pitch,
+             bank,
+             .77f * stroke * spread * u::rad,
+             spread * proportion[one] };
+  }
+
+  Pose pose (const Flock& f, int i, play_time_t now, const WorldGround* land) {
     if (f.kind == Kind::wagtail)
       return wagtail::pose (f);
     const auto& bird = traits (f.kind);
     const auto t = seconds_between (now, play_time (0));
     const auto phase = (f.seed % 101 * .13f + i * 2.4f) * u::rad;
+    if (f.kind == Kind::swallow)
+      return swallow_flight (f, i, t, phase, land);
     const auto wave = libm::sin (phase + t * 1.2f * u::rad / u::s);
     const auto beat = phase + (2.f * PI * u::rad) *
                                 scalar_value (t * bird.beat) *

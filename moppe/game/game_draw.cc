@@ -749,7 +749,8 @@ namespace moppe {
                  logic ().m_flocks,
                  frame.camera,
                  places_period (),
-                 bus_time (logic ()));
+                 bus_time (logic ()),
+                 &ground);
       render_animals (r,
                       session ().animals ().animals (),
                       m_places.animal_floor (ground),

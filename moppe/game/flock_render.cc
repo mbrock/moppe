@@ -6,6 +6,155 @@
 
 namespace moppe::game::sky {
   namespace {
+    void barn_wire (render::DrawList& dl, position_t at, radians_t yaw) {
+      dl.push ();
+      dl.translate (at);
+      dl.rotate (yaw, 0, 1, 0);
+      dl.translate (-.65f, -.005f, 0);
+      dl.color (.18f, .17f, .16f);
+      dl.push ();
+      dl.scale (4.8f, .007f, .007f);
+      dl.cube (1.f);
+      dl.pop ();
+      for (auto side : { -1.f, 1.f }) {
+        dl.push ();
+        dl.translate (side * 2.4f, -.014f, -.33f);
+        dl.scale (.027f, .028f, .7f);
+        dl.cube (1.f);
+        dl.pop ();
+      }
+      // Mud cups against the boards under the shelter of the eave.
+      for (auto x : { -.72f, .22f }) {
+        dl.push ();
+        dl.translate (x, .38f, -.63f);
+        dl.scale (.12f, .087f, .106f);
+        dl.color (.42f, .31f, .21f);
+        dl.sphere (1.f, 10, 6);
+        dl.translate (0, .63f, 0);
+        dl.rotate (PI * .5f * u::rad, 1, 0, 0);
+        dl.color (.56f, .42f, .27f);
+        dl.torus (.16f, .82f, 5, 11);
+        dl.pop ();
+      }
+      dl.pop ();
+    }
+
+    void swallow (render::DrawList& dl,
+                  const Pose& p,
+                  bool close,
+                  radians_t glance) {
+      const DisplayColor blue (.065f, .119f, .204f), ink (.045f, .054f, .086f);
+      const DisplayColor cream (.96f, .84f, .68f), rust (.76f, .258f, .105f);
+      const auto open = p.spread.numerical_value_in (one);
+      const auto fan =
+        .047f + open * (.038f + .079f * std::abs (libm::sin (p.bank)));
+      dl.normal (Vec3 (0, 1, 0));
+      dl.begin (render::Prim::Triangles);
+      for (auto side : { -1.f, 1.f }) {
+        dl.color (ink);
+        dl.vertex (0, .01f, -.06f);
+        dl.vertex (side * .043f, .01f, -.075f);
+        dl.vertex (side * fan, -.042f, -.423f);
+        dl.vertex (0, .01f, -.06f);
+        dl.vertex (0, -.004f, -.2f);
+        dl.vertex (side * fan * .77f, -.019f, -.31f);
+        if (close) {
+          dl.color (cream);
+          dl.vertex (side * fan * .37f, -.01f, -.218f);
+          dl.vertex (side * fan * .56f, -.012f, -.226f);
+          dl.vertex (side * fan * .59f, -.015f, -.258f);
+        }
+        // A high advancing wrist and one long, swept-back point.
+        const auto arm = p.stroke * .74f + .14f * u::rad;
+        const auto hand = p.stroke * 1.17f - .11f * u::rad;
+        const auto x = side * (.066f + open * (.21f * libm::cos (arm) - .066f));
+        const auto y = .02f + open * .21f * libm::sin (arm);
+        const displacement_t wrist =
+          displacement (x * u::m, y * u::m, (.045f + open * .087f) * u::m);
+        const displacement_t elbow = displacement (
+          x * u::m, (y - .064f * (1.f - open)) * u::m, -.066f * u::m);
+        const displacement_t tip = displacement (
+          (x + side * (.29f * open * libm::cos (hand) - .033f * (1.f - open))) *
+            u::m,
+          (y + .29f * open * libm::sin (hand)) * u::m,
+          (-.26f + .16f * open) * u::m);
+        dl.color (blue);
+        dl.vertex (0, .035f, .084f);
+        dl.vertex (0, .01f, -.12f);
+        dl.vertex (wrist);
+        dl.vertex (0, .01f, -.12f);
+        dl.vertex (elbow);
+        dl.vertex (wrist);
+        dl.color (ink);
+        dl.vertex (wrist);
+        dl.vertex (elbow);
+        dl.vertex (tip);
+      }
+      if (!close) {
+        dl.vertex (0, .084f, .156f);
+        dl.vertex (0, -.064f, .094f);
+        dl.vertex (0, 0, -.2f);
+        dl.color (cream);
+        dl.vertex (-.057f, -.03f, .125f);
+        dl.vertex (.057f, -.03f, .125f);
+        dl.vertex (0, -.03f, -.14f);
+      }
+      dl.end ();
+      if (!close)
+        return;
+      const auto oval =
+        [&] (displacement_t at, displacement_t r, DisplayColor c) {
+          dl.push ();
+          dl.translate (at);
+          dl.scale (displacement_value (r));
+          dl.color (c);
+          dl.sphere (1.f, 10, 7);
+          dl.pop ();
+        };
+      oval ({}, displacement (Vec3 (.057f, .061f, .146f)), blue);
+      oval (displacement (Vec3 (0, -.025f, -.012f)),
+            displacement (Vec3 (.054f, .05f, .119f)),
+            cream);
+      if (open < 1.f)
+        for (auto side : { -1.f, 1.f }) {
+          oval (displacement (Vec3 (side * .05f, 0, -.022f)),
+                displacement (Vec3 (.019f, .046f, .101f)),
+                blue);
+          oval (displacement (Vec3 (side * .021f, -.095f, .014f)),
+                displacement (Vec3 (.005f, .047f, .006f)),
+                ink);
+          oval (displacement (Vec3 (side * .021f, -.137f, .026f)),
+                displacement (Vec3 (.009f, .007f, .025f)),
+                ink);
+        }
+      dl.push ();
+      dl.translate (0, .068f - .035f * open, .104f);
+      dl.rotate (glance * (1.f - open), 0, 1, 0);
+      oval (displacement (Vec3 (0, -.034f, -.015f)),
+            displacement (Vec3 (.056f, .062f, .057f)),
+            blue);
+      oval ({}, displacement (Vec3 (.052f, .055f, .059f)), blue);
+      oval (displacement (Vec3 (0, -.034f, .03f)),
+            displacement (Vec3 (.047f, .039f, .033f)),
+            rust);
+      oval (displacement (Vec3 (0, .019f, .044f)),
+            displacement (Vec3 (.036f, .024f, .017f)),
+            rust);
+      for (auto side : { -1.f, 1.f }) {
+        oval (displacement (Vec3 (side * .046f, .005f, .026f)),
+              displacement (Vec3 (.009f, .011f, .011f)),
+              ink);
+        oval (displacement (Vec3 (side * .054f, .009f, .03f)),
+              displacement (Vec3 (.0035f, .0035f, .0035f)),
+              cream);
+      }
+      dl.translate (0, -.005f, .051f);
+      dl.scale (1, .45f, 1);
+      dl.color (ink);
+      dl.cone (.025f, .04f, 8, 1);
+      dl.pop ();
+    }
+
     // Model coordinates in wingspans, looking along +Z. Keep the elbow
     // high as the hand comes down, splay the outer primaries like fingers.
     void wings (render::DrawList& dl, const Pose& p, bool close, Kind kind) {
@@ -305,7 +454,8 @@ namespace moppe::game::sky {
              std::span<const Flock> flocks,
              const FrameCamera& camera,
              plan_extent_t period,
-             play_time_t now) {
+             play_time_t now,
+             const WorldGround* land) {
     // A single untextured run shared by all flocks. Reject the whole
     // formation before evaluating individual poses or touching vertices.
     dl.lit (true);
@@ -325,8 +475,10 @@ namespace moppe::game::sky {
           dot (displacement_value (ray),
                direction_value (camera.frame_forward)) < -55.f)
         continue;
+      if (f.site == Site::wire && distance < 42.f * u::m)
+        barn_wire (dl, centre, f.outward);
       for (int i = 0; i < f.count; ++i) {
-        const auto p = pose (f, i, now);
+        const auto p = pose (f, i, now, land);
         const auto at =
           terrain::nearest_image (p.feet, camera.position, period);
         const bool pied = f.kind == Kind::wagtail;
@@ -350,6 +502,11 @@ namespace moppe::game::sky {
         dl.rotate (p.bank, 0, 0, 1);
         const auto look =
           libm::sin ((seconds_into_play (now) * 2.5f + i * 4.f) * u::rad);
+        if (f.kind == Kind::swallow) {
+          swallow (dl, p, close, .91f * look * u::rad);
+          dl.pop ();
+          continue;
+        }
         if (pied)
           wagtail_body (dl, p, close, .56f * look * u::rad);
         else if (oyster)

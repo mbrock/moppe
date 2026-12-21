@@ -585,6 +585,8 @@ namespace moppe::game {
         follow (s.pipe_age, target.pipe_age, .012f * u::s);
         s.pipe_answer = target.pipe_answer;
       }
+      follow (s.twitter.gain, target.twitter.gain, .008f * u::s);
+      follow (s.twitter.pan, target.twitter.pan, .024f * u::s);
       move (s.wings, target.wings, .045f * u::s);
       move (s.horn, target.horn, .37f * u::s);
       move (s.diesel, target.diesel, .16f * u::s);
@@ -662,6 +664,29 @@ namespace moppe::game {
         kleep = .079f * (std::sin (a) + .34f * std::sin (2 * a) +
                          .11f * std::sin (3 * a));
       }
+      // Shape the short sweeps at sample rate, independent of frame rate.
+      auto twitter = 0.f;
+      if (target.twitter.gain == proportion_t {} || target.vit != s.vit) {
+        m_chirp = {};
+        s.vit = target.vit;
+      }
+      if (target.twitter.gain > proportion_t {}) {
+        constexpr int notes[] = { 2250, 2860, 2510, 0, 3180, 2760, 2420, 2610 };
+        const auto beat = scalar_value (m_chirp / (.101f * u::s));
+        const int n = int (beat);
+        if (n < (s.vit ? 1 : 8)) {
+          const auto t = beat - n;
+          const auto arc = std::sin (PI * t);
+          const auto hz = s.vit ? 2400.f + 1950.f * t - 820.f * t * t
+                                : notes[n] + 720.f * arc - 520.f * t;
+          if (notes[n]) {
+            const auto tone = cycle (m_twitter, hz * u::Hz);
+            twitter = .038f * arc * arc *
+                      (std::sin (tone) + .21f * std::sin (2 * tone));
+          }
+        }
+        m_chirp += sample;
+      }
       // Two slightly beating ranks, with more brass under pressure.
       const auto a = cycle (m_reed, (146.f + .35f * gust) * u::Hz);
       const auto b = cycle (m_fifth, (219.7f + .29f * swell) * u::Hz);
@@ -719,6 +744,7 @@ namespace moppe::game {
         const auto environment =
           level (s.whistle) * calls + level (s.trumpet) * brass +
           level (s.wagtail) * pied + level (s.pipe) * kleep +
+          level (s.twitter) * twitter +
           level (s.wings) * .28f * (ear.air - ear.bass) +
           bed * (wash + song * (i ? .54f : 1.f)) + level (s.horn) * horn +
           echo + level (s.diesel) * engine + level (s.bike.pipe) * bike +

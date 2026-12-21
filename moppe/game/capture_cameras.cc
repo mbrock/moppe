@@ -404,7 +404,8 @@ namespace moppe::game {
     const auto& flocks = session.logic ().m_flocks;
     if (watched_flock && *watched_flock < flocks.size ()) {
       const auto& flock = flocks[*watched_flock];
-      const auto bird = sky::pose (flock, 0, bus_time (session.logic ()));
+      const auto bird =
+        sky::pose (flock, 0, bus_time (session.logic ()), &ground);
       const auto up = unit_direction (Vec3 (0, 1, 0));
       if (flock.kind == sky::Kind::wagtail) {
         const auto side = direction_of (flock.seats[1] - flock.seats[0]);
@@ -427,6 +428,15 @@ namespace moppe::game {
                                        along (up, .13f * u::m) -
                                          along (forward, .72f * rise * u::m));
         m_lens = Lens { (22.f + 13.f * rise) * u::deg };
+      } else if (flock.kind == sky::Kind::swallow) {
+        const auto rise = scalar_value (flock.lift / (3.f * u::s));
+        const auto side = direction_of (flock.seats[1] - flock.seats.front ());
+        const auto eye = along (watch_side, (.53f + rise) * u::m) +
+                         along (side, (.86f + .98f * rise) * u::m) +
+                         along (up, (.11f + rise * .23f) * u::m);
+        session.camera ().place_about (
+          bird.feet, eye, along (up, .054f * u::m));
+        m_lens = Lens { (17.f + rise * 9.f) * u::deg };
       } else if (flock.site == sky::Site::passage) {
         session.camera ().place_about (bird.feet,
                                        displacement (Vec3 (4, -3, 9)),
