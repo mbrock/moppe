@@ -1914,6 +1914,16 @@ namespace moppe::game {
                           .position = on_map (site->arrival),
                           .colour = DisplayColor (.08f, .34f, .20f),
                           .name = "Kalna garden" });
+    if (const auto& bay = sites.base.garage; bay.valid)
+      places.push_back (
+        { .kind = Mark::Kind::Place,
+          .position =
+            on_map (bay.driveway.empty ()
+                      ? bay.at
+                      : at_height (bay.driveway.back (), y_of (bay.at))),
+          .colour = DisplayColor (.68f, .09f, .04f),
+          .name = "Fire station",
+          .max_span = 8500.f * u::m });
     // The road network's places, by name; last, so drawn under the
     // rest.
     const terrain::RoadNetwork& roads = world.roads ();

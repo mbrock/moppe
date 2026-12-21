@@ -33,6 +33,7 @@ namespace moppe::game {
       bool gap;
       bool paved;
       meters_t end {}; // distance along the traced line to its far end
+      bool driveway = false;
     };
     enum class Turn { left, right, straight };
     struct Exit {

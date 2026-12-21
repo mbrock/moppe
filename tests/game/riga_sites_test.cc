@@ -1,5 +1,8 @@
 #include <moppe/game/places.hh>
 #include <moppe/game/riga_sites.hh>
+#include <moppe/mov/box3d_vec.hh>
+#include <moppe/mov/vehicle.hh>
+#include <moppe/shared/riga_walk.hh>
 #include <moppe/terrain/drainage.hh>
 
 #include <tests/test.hh>
@@ -209,6 +212,7 @@ MOPPE_TEST (riga_dry_world_keeps_both_sites_and_skips_the_raft) {
   MOPPE_CHECK (std::abs (riga_bearing (sites.fukusima->sauna) - 282.36f) <
                .02f);
   MOPPE_CHECK (sites.kalna && !sites.kalna->roadside);
+  MOPPE_CHECK (sites.kalna->driveway.empty ());
   MOPPE_CHECK (std::abs (riga_bearing (sites.kalna->plot) - 180.12f) < .02f);
 }
 
@@ -353,4 +357,133 @@ MOPPE_TEST (riga_does_not_claim_road_access_across_a_steep_cut) {
   };
   const auto sites = v.build ();
   MOPPE_CHECK (sites.kalna && !sites.kalna->roadside);
+  MOPPE_CHECK (sites.kalna->driveway.empty ());
+}
+
+MOPPE_TEST (riga_kalna_leaves_the_gate_and_well_to_walkers) {
+  RigaValley v;
+  auto sites = v.build ();
+  MOPPE_CHECK (sites.kalna && sites.kalna->roadside);
+  auto& k = *sites.kalna;
+  const auto& d = k.driveway;
+  MOPPE_CHECK (d.size () >= 11);
+  const auto lane = v.pavement.nearest (d.front ());
+  MOPPE_CHECK (v.pavement.link (lane).has_value ());
+  MOPPE_CHECK (abs (lane.across) < .03f * u::m);
+  const auto stop = v.pavement.nearest (d.back ());
+  MOPPE_CHECK (abs (stop.across) >
+               stop.half_width + stop.shoulder + 2.5f * u::m);
+  const auto h = [&] (plan_position_t p) {
+    return meters_t (v.works.ground (p, v.land.ground (p)).delta_from_zero ());
+  };
+  k.water = waterworks (k, h);
+  MOPPE_CHECK (k.water.installed ());
+  v.places.index_footprints ();
+  // With a 4.8 by 2.1 m car parked, sweep the walk through the
+  // fence and on to a kneeling spot just east of the water cover.
+  RigaWalkways kit;
+  kit.build (sites, v.land);
+  mov::TrunkField field;
+  field.set_trunks ({}, v.land.period);
+  const RigaFrame car {
+    at_height (d.back (), h (d.back ()) + 1.f * u::m),
+    unit_direction (lift (plan_value (direction_of (d.back () - d.front ()))))
+  };
+  kit.boxes.push_back ({
+    .center = car.at,
+    .x_axis = car.across (),
+    .z_axis = car.forward,
+    .half_extents = spatial_extent_in_metres (Vec3 (1.05f, 1.f, 2.4f)),
+  });
+  field.append_boxes (kit.boxes);
+  field.focus (k.gate.at);
+  auto from = car.world (displacement (1.6f * u::m, {}, {}));
+  const auto walk = [&] (position_t to) {
+    for (int i = 0; i <= 20; ++i) {
+      const auto p = plan (from) + (plan (to) - plan (from)) * i / 20;
+      MOPPE_CHECK (!field
+                      .collide (at_height (p, h (p) + .36f * u::m),
+                                at_height (p, h (p) + 1.5f * u::m),
+                                .3f * u::m)
+                      .hit);
+    }
+    from = to;
+  };
+  walk (k.arrival);
+  walk (k.gate.at);
+  walk (k.water.well.world (displacement (.85f * u::m, {}, {})));
+
+  const auto side = k.gate.across ();
+  for (const auto p : d) {
+    const auto at = at_height (p, h (p));
+    MOPPE_CHECK (cleared (v.places, at));
+    MOPPE_CHECK (length (plan (k.water.well.at) - p) > 5.f * u::m);
+    MOPPE_CHECK (length (plan (k.gate.at) - p) > 4.f * u::m);
+    for (const auto step : k.approach)
+      MOPPE_CHECK (dot (at - step, side) > 3.f * u::m);
+  }
+  for (std::size_t i = 1; i < d.size (); ++i) {
+    const auto run = length (d[i] - d[i - 1]);
+    MOPPE_CHECK (run < .51f * u::m);
+    MOPPE_CHECK (abs (h (d[i]) - h (d[i - 1])) < .14f * run);
+  }
+}
+
+MOPPE_TEST (riga_ride_the_kalna_pull_in_both_ways_between_actual_fences) {
+  RigaValley v;
+  // A three percent climb inland from the oblique lane.
+  v.land.ground = [] (plan_position_t p) {
+    const auto inland =
+      692.f * u::m - z_of (p) - (x_of (p) - 460.f * u::m) * (54.f / 410.f);
+    return terrain::surface_elevation_point (11.7f * u::m + .03f * inland);
+  };
+  const auto sites = v.build ();
+  MOPPE_CHECK (sites.kalna && !sites.kalna->driveway.empty ());
+  const auto& path = sites.kalna->driveway;
+  v.pavement.add_driveway (path);
+  RigaWalkways kit;
+  kit.build (sites, v.land);
+  mov::TrunkField field;
+  field.set_trunks ({}, v.land.period);
+  field.append_boxes (kit.boxes);
+  kit.sync (field, 73, sites, {}, v.land.period);
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    256, 256, spatial_extent_in_metres (Vec3 (1024, 0, 1024))));
+  auto& elevation = spatial::get<terrain::surface_elevation> (surface);
+  for (int z = 0; z < 256; ++z)
+    for (int x = 0; x < 256; ++x) {
+      const auto p = plan_position (4.f * x, 4.f * z);
+      elevation[z * 256 + x] = v.works.ground (p, v.land.ground (p));
+    }
+  map::rebuild_geometry (surface);
+  mov::attach_roads (surface, &v.pavement);
+  const auto ride = [&] (plan_position_t from, plan_position_t to) {
+    const auto start = terrain::at_elevation (from, v.land.ground (from));
+    field.focus (start);
+    mov::Vehicle bike (
+      start, 0.f * u::deg, surface, 1800.f * u::N, 5.2f * u::kW, 175.f * u::kg);
+    bike.set_heading (lift (plan_value (direction_of (to - from))));
+    bike.set_trunks (&field);
+    bike.set_thrust (.45f * control_signal[one]);
+    for (int i = 0; i < 480; ++i) {
+      bike.update (seconds (1.f / 120.f));
+      if (length (plan (bike.position ()) - to) < .5f * u::m)
+        return bike.grounded () && direction_value (bike.up ())[1] > .95f;
+    }
+    return false;
+  };
+  const bool in = ride (path.front (), path.back ());
+  const bool out = ride (path.back (), path.front ());
+  mov::attach_roads (surface, nullptr);
+  MOPPE_CHECK (in && out);
+}
+
+MOPPE_TEST (riga_kalna_refuses_an_embankment_above_a_flat_verge) {
+  RigaValley v;
+  for (auto& h : v.roads.roads.front ().heights)
+    h = h + 4.f * u::m;
+  v.pavement = terrain::RoadSurface (v.roads, v.land.period);
+  const auto sites = v.build ();
+  MOPPE_CHECK (sites.kalna && !sites.kalna->roadside);
+  MOPPE_CHECK (sites.kalna->driveway.empty ());
 }

@@ -1,6 +1,7 @@
 #include <moppe/game/riga_sites.hh>
 
 #include <moppe/game/places.hh>
+#include <moppe/game/trail_drive.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_contact.hh>
@@ -771,6 +772,87 @@ namespace moppe::game {
         return { frontage (), -3.5f * m, 58.6f * m, 25.5f * m, 7.9f * m };
       }
 
+      std::vector<plan_position_t> driveway {};
+
+      plan_position_t arrival () const {
+        return plot.point (.18f * m, road_z - verge);
+      }
+
+      // Leave the opening in the fence to the walker. On its east side
+      // the fence recedes towards the oak. A car pointing in can stop
+      // here with room to open the door and walk across to the gate.
+      bool pull_in (const Survey& s) {
+        const auto* roads = s.land.roads;
+        if (!roads)
+          return false;
+        const auto at = plot.point (4.7f * m, 36.3f * m);
+        const auto edge = roads->nearest (at);
+        if (!edge.found ||
+            abs (edge.across) < edge.half_width + edge.shoulder + 2.6f * m)
+          return false;
+
+        // Project to the actual oblique lane. Near an end cap the
+        // signed distance can include a longitudinal component.
+        const auto joint = at + along (side (edge.direction), edge.across);
+        const auto lane = roads->nearest (joint);
+        const auto link = roads->link (lane);
+        const auto street =
+          roads->link (roads->nearest (plot.point ({}, road_z)));
+        if (!link || !street || street->road != link->road ||
+            !RoadRide::selectable (lane) || lane.bridge || lane.tunnel ||
+            abs (lane.across) > .03f * m)
+          return false;
+        const auto run = length (at - joint);
+        if (run < 5.f * m || run > 14.f * m)
+          return false;
+        const auto dir = direction_of (at - joint);
+        RideBarriers walls;
+        walls.gather (*roads, s.land.period, joint);
+        if (!walls.clear (joint, at, 2.2f * m) ||
+            !walls.clear (at, arrival (), .65f * m) ||
+            !walls.clear (plot.point ({}, road_z), arrival (), .65f * m))
+          return false;
+
+        // Read both wheel tracks and the margins down to a half metre.
+        // Include the nose beyond the stop, where the road batter
+        // can still hide a wet ditch or a raised lip.
+        const auto height = [&] (plan_position_t p) {
+          return roads->ground (p, s.works.ground (p, s.land.ground (p)));
+        };
+        const auto count = int (std::ceil (2.f * meters_value (run)));
+        const auto step = run / count;
+        std::array<SurfaceElevation, 5> prev {};
+        for (int i = 0; i <= count + 5; ++i) {
+          const auto centre = i == count ? at : joint + along (dir, i * step);
+          const auto h = height (centre);
+          for (int j = -2; j <= 2; ++j) {
+            const auto p = centre + along (side (dir), j * 1.f * m);
+            const auto y = height (p);
+            if (s.land.water (p) >= y || abs (y - h) > .1f * m * std::abs (j) ||
+                (i && abs (prev[j + 2] - y) > .21f * step) ||
+                (!s.places.track.empty () &&
+                 s.places.track[s.places.track_cell (at_height (p, {}))]))
+              return false;
+            prev[j + 2] = y;
+          }
+          if (i <= count)
+            driveway.push_back (centre);
+        }
+        // Keep a dry crossing from the parking spot to the footpath.
+        auto last = height (at);
+        const auto walk = arrival () - at;
+        const auto steps = int (std::ceil (2.f * meters_value (length (walk))));
+        for (int i = 1; i <= steps; ++i) {
+          const auto p = at + walk * i / steps;
+          const auto y = height (p);
+          if (y <= s.land.water (p) ||
+              abs (y - last) > .2f * length (walk) / steps)
+            return false;
+          last = y;
+        }
+        return true;
+      }
+
       KalnaSite build (const Survey& s) const {
         for (const auto& p : plots ())
           p.clear (s.places);
@@ -814,14 +896,13 @@ namespace moppe::game {
         site.bench = at (displacement (k_bench_origin));
         site.house = at (displacement (k_house_origin));
         site.streetfront = at (displacement (k_streetfront_origin));
+        site.driveway = driveway;
+        for (const auto p : site.driveway)
+          s.places.clearings.push_back ({ at_height (p, {}), 3.4f * m });
         site.roadside = roadside;
         site.across_road = across_road;
         const auto gate = plan (site.gate.at);
-        s.trail (site.approach,
-                 {
-                   plot.point (.18f * m, road_z - verge),
-                   gate,
-                 });
+        s.trail (site.approach, { arrival (), gate });
         // The last few metres to the lane can extend beyond the
         // surveyed fence plots. Reserve the walk all the way out.
         for (const auto p : site.approach)
@@ -953,6 +1034,8 @@ namespace moppe::game {
             last = y;
           }
         }
+        if (g.roadside && !g.pull_in (s))
+          return;
         if (g.roadside && s.room (g.opposite ())) {
           auto y = s.land.ground (g.opposite ().centre ());
           g.across_road = g.opposite ().grid (9.f * m, [&] (plan_position_t p) {
@@ -998,7 +1081,7 @@ namespace moppe::game {
               if (sample.bridge || sample.tunnel)
                 continue;
               const auto width = sample.half_width + sample.shoulder;
-              const auto z = std::max (42.074f * m, 38.f * m + width);
+              const auto z = std::max (42.074f * m, 40.f * m + width);
               const auto cost =
                 (1.f - alignment) * 18.f * m +
                 (road.loop || sample.paved ? .8f * m : meters_t {});

@@ -100,11 +100,20 @@ namespace moppe::game {
     }
     m_left = left_of (m_dir);
 
-    m_fire_origin = grounded (ground, moved (m_garage_at, m_dir, 49.0f * u::m));
+    // When the station has a road, stage the blaze beyond its far
+    // shoulder. Leave the engine and fallen tree on the forecourt.
+    const auto fire =
+      base.garage.driveway.empty ()
+        ? 49.f * u::m
+        : length (base.garage.driveway.front () - plan (m_garage_at)) +
+            18.f * u::m;
+    m_fire_origin = grounded (ground, moved (m_garage_at, m_dir, fire));
     m_fall_center = grounded (ground, moved (m_garage_at, m_dir, 29.0f * u::m));
     m_fall_root = grounded (ground, moved (m_fall_center, m_left, 5.6f * u::m));
     m_truck_stop = grounded (ground, moved (m_garage_at, m_dir, 21.0f * u::m));
-    m_truck_fight = grounded (ground, moved (m_garage_at, m_dir, 34.5f * u::m));
+    const auto stop =
+      base.garage.driveway.empty () ? 34.5f * u::m : 32.f * u::m;
+    m_truck_fight = grounded (ground, moved (m_garage_at, m_dir, stop));
 
     if (base.has_harvester_spot)
       m_harvester_start = grounded (ground, base.harvester_spot);
@@ -213,6 +222,16 @@ namespace moppe::game {
 
     // Park the harvester cleanly off to the side and leave the player in the
     // fire truck with lights on and water cannon ready!
+    // A skip during the lift, or a harvester caught in a rut while
+    // backing out, must not leave the engine hemmed in.
+    const auto across =
+      plan (session.harvester ().position ()) - plan (m_garage_at);
+    if (abs (dot (across,
+                  direction_of (plan (m_fall_root) - plan (m_fall_center)))) <
+        8.f * u::m)
+      session.harvester ().place (
+        m_harvester_start,
+        level_dir (displacement_t (m_harvester_work - m_harvester_start)));
     session.harvester ().set_drive (0.0f * control_signal[one]);
     session.harvester ().set_turn (0.0f * control_signal[one]);
     session.harvester ().set_brake (true);

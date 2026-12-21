@@ -686,3 +686,118 @@ MOPPE_TEST (a_pin_keeps_its_name_but_the_ride_belongs_to_the_current_vehicle) {
   map.clear_waypoint ();
   MOPPE_CHECK (!look ());
 }
+
+MOPPE_TEST (driveways_extend_an_atlas_ride_but_the_walk_ends_at_the_door) {
+  using namespace game;
+  const auto period = plan_extent (2000.f * u::m, 2000.f * u::m);
+  const auto roads = tee ();
+  RoadSigns signs;
+  signs.plan (roads, period);
+  // A farmhouse approach too long for a local merge, a bend before
+  // the yard, and a short walk to the sauna from where the bike stops.
+  const std::array home { plan_position (265, 500),
+                          plan_position (265, 660),
+                          plan_position (305, 660) };
+  const auto door = plan_position (322, 660);
+  const std::array path { at_height (home.back (), {}), at_height (door, {}) };
+  signs.add_driveway (plan_position (262, 507), 0, "Home", home, path);
+  const std::array garden { plan_position (735, 500),
+                            plan_position (735, 489) };
+  signs.add_driveway (plan_position (738, 493), 1, "Garden", garden);
+  const auto& graph = signs.graph ();
+  const auto walk = signs.path_to (door, period);
+  MOPPE_CHECK (walk && walk->walkable () && !walk->rideable ());
+  MOPPE_CHECK_NEAR (meters_value (walk->distance), 217.f, .01f);
+  for (const bool returning : { false, true }) {
+    const auto from = returning ? garden.back () : home.back ();
+    const auto pin = returning ? door : garden.back ();
+    const auto stop = returning ? home.back () : garden.back ();
+    TripPlanner trip;
+    trip.update (graph,
+                 roads,
+                 period,
+                 from,
+                 Doing::driving (Machine::bike),
+                 pin,
+                 returning ? "Home" : "Garden",
+                 true,
+                 signs.path_to (pin, period));
+    const auto ride = trip.current ()->plan.route;
+    MOPPE_CHECK (ride && ride->rideable () && !ride->walkable ());
+    MOPPE_CHECK (ride->line.points.front () == from);
+    MOPPE_CHECK (ride->line.points.back () == stop && ride->place == pin);
+    MOPPE_CHECK_NEAR (meters_value (ride->walk), returning ? 17.f : 0.f, .01f);
+    MOPPE_CHECK_NEAR (meters_value (ride->distance), 681.f, .01f);
+    MOPPE_CHECK (ride->sections.front ().driveway &&
+                 ride->sections.back ().driveway);
+    MOPPE_CHECK (ride->sections.size () + 1 == ride->line.points.size ());
+    MOPPE_CHECK (ride->junctions.size () >= 2);
+    MOPPE_CHECK_NEAR (meters_value (ride->junctions.front ().distance),
+                      returning ? 11.f : 200.f,
+                      .01f);
+    MOPPE_CHECK_NEAR (meters_value (ride->junctions.back ().distance),
+                      returning ? 481.f : 670.f,
+                      .01f);
+    MOPPE_CHECK (RoadRide::from_post (ride, period).has_value ());
+    MOPPE_CHECK (trip.reply (trip.current (), TripPlanner::Answer::ride));
+  }
+  const auto& board = signs.posts ()[signs.posts ().size () - 2];
+  const auto guide = read_post (
+    board, roads, {}, period, true, &graph, plan_position (250, 500));
+  MOPPE_CHECK (guide->ways.size () == 1 && guide->ways.front ()->rideable ());
+  MOPPE_CHECK (guide->ways.front ()->line.points.back () == home.back ());
+  // An errand up the same drive should not go out to the road first.
+  const auto partial =
+    plan_drive (graph, roads, period, plan_position (266, 620), door, "Home");
+  MOPPE_CHECK (partial.route && partial.route->rideable ());
+  MOPPE_CHECK_NEAR (meters_value (partial.route->distance), 80.f, .01f);
+  MOPPE_CHECK (partial.route->surface () == "Driveway");
+  signs.plan (roads, period);
+  MOPPE_CHECK (signs.graph ().driveways.empty ());
+}
+
+MOPPE_TEST (passing_an_oblique_driveway_stays_on_the_public_road) {
+  using namespace game;
+  const auto period = plan_extent (2000.f * u::m, 2000.f * u::m);
+  const auto roads = tee ();
+  RoadSigns signs;
+  signs.plan (roads, period);
+  const std::array drive { plan_position (600, 500), plan_position (680, 560) };
+  signs.add_driveway (plan_position (600, 507), 0, "Home", drive);
+  const auto pin = plan_position (750, 500);
+  for (const auto from :
+       { plan_position (608, 500), plan_position (606, 501) }) {
+    const auto trip = plan_drive (signs.graph (), roads, period, from, pin, "");
+    MOPPE_CHECK (trip.route && !trip.route->sections.front ().driveway);
+    MOPPE_CHECK (x_of (trip.route->line.points.front ()) == x_of (from));
+    MOPPE_CHECK (trip.route->junctions.empty ());
+  }
+}
+
+MOPPE_TEST (a_private_drive_wraps_but_cannot_jump_to_a_different_road) {
+  using namespace game;
+  const auto period = plan_extent (1000.f * u::m, 1000.f * u::m);
+  auto roads = tee ();
+  const std::array drive { plan_position (240, 500),
+                           plan_position (190, 500),
+                           plan_position (-10, 510),
+                           plan_position (-70, 510) };
+  // No road at the other end of the drive. The arrival remains in
+  // the continuous image of its mouth, across the world seam.
+  RoadSigns signs;
+  signs.plan (roads, period);
+  signs.add_driveway (plan_position (233, 497), 0, "Camp", drive);
+  const auto from = plan_position (330, 500);
+  const auto pin = plan_position (930, 510);
+  const auto way =
+    plan_drive (signs.graph (), roads, period, from, pin, "Camp");
+  MOPPE_CHECK (way.route && way.route->line.points.back () == drive.back ());
+  MOPPE_CHECK (way.route->distance < 401.f * u::m);
+  // A second road could lie within the ordinary last-walk radius.
+  // Never claim access to the private turn from that other road.
+  const std::array far { plan_position (500, 350), plan_position (500, 150) };
+  signs.add_driveway (plan_position (502, 345), 1, "Loft", far);
+  const auto missing =
+    plan_drive (signs.graph (), roads, period, from, far.back (), "Loft");
+  MOPPE_CHECK (!missing.route && missing.status == DrivePlan::disconnected);
+}

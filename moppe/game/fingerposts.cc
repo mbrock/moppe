@@ -1062,6 +1062,25 @@ namespace moppe::game {
                          .guide = std::move (guide) });
   }
 
+  void RoadSigns::add_driveway (plan_position_t post,
+                                std::size_t board,
+                                std::string destination,
+                                std::span<const plan_position_t> drive,
+                                std::span<const position_t> walk) {
+    if (drive.size () < 2)
+      return;
+    std::vector<plan_position_t> path (drive.begin (), drive.end ());
+    for (const auto& step : walk)
+      if (length (moppe::plan (step) - path.back ()) > .035f * u::m)
+        path.push_back (moppe::plan (step));
+    m_graph.driveways.push_back (
+      { { drive.begin (), drive.end () }, path.back () });
+    add_path (post, board, std::move (destination), path);
+    auto& arm = m_posts.back ().arms.front ();
+    arm.kind = terrain::Road::Kind::Road;
+    arm.tier = terrain::WayTier::ForestTrack;
+  }
+
   Directions::Way RoadSigns::path_to (plan_position_t place,
                                       plan_extent_t period) const {
     // The local posts follow all the junctions. A named map target

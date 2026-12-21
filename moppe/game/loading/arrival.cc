@@ -248,35 +248,37 @@ namespace moppe {
           m_sign_names.emplace_back (name);
         }
       };
-      if (const auto& drive = m_places.base.garage.driveway; !drive.empty ())
-        m_generated_world->add_driveway (drive);
-      if (const auto& site = m_places.riga.fukusima) {
-        if (!site->driveway.empty ()) {
-          // A rider sees the sign at the turn. Keep the route through
-          // to the door so map directions can find the complete walk.
-          auto path = site->driveway;
-          const auto dir = direction_of (path.back () - path.front ());
-          const auto d = plan_value (dir);
-          const auto side = plan_unit_direction (Vec2 (-d[1], d[0]));
-          for (const auto p : site->driveway) {
-            const auto post = p + along (side, 2.85f * u::m);
-            const auto lane = m_generated_world->road_surface ().nearest (post);
-            if (lane.found && abs (lane.across) <
-                                lane.half_width + lane.shoulder + .6f * u::m)
-              continue;
-            for (const auto q : site->approach)
-              if (plan (q) != path.back ())
-                path.push_back (plan (q));
-            m_signs.add_path (post, m_sign_names.size (), "Fukušima", path);
-            m_sign_names.emplace_back ("Fukušima");
+      // Survey the public edge before adding the private tread.
+      // Keep the post on the right as seen from the road, clear of
+      // both the turning rider and the passing lane.
+      const auto driveway = [&] (const char* name,
+                                 std::span<const plan_position_t> drive,
+                                 std::span<const position_t> walk = {}) {
+        if (drive.size () < 2)
+          return;
+        const auto d = plan_value (direction_of (drive[1] - drive[0]));
+        const auto side = plan_unit_direction (Vec2 (-d.z (), d.x ()));
+        auto post = drive.back () + along (side, 2.85f * u::m);
+        for (const auto p : drive) {
+          const auto at = p + along (side, 2.85f * u::m);
+          const auto lane = m_generated_world->road_surface ().nearest (at);
+          if (!lane.found || abs (lane.across) >=
+                               lane.half_width + lane.shoulder + .6f * u::m) {
+            post = at;
             break;
           }
-          m_generated_world->add_driveway (site->driveway);
-          std::cerr << "moppe: Fukušima driveway "
-                    << meters_value (length (site->driveway.back () -
-                                             site->driveway.front ()))
-                    << " m\n";
         }
+        m_signs.add_driveway (post, m_sign_names.size (), name, drive, walk);
+        m_sign_names.emplace_back (name);
+        m_generated_world->add_driveway (drive);
+        std::cerr << "moppe: " << name << " driveway "
+                  << meters_value (length (drive.back () - drive.front ()))
+                  << " m from " << plan_value (drive.front ()) << " to "
+                  << plan_value (drive.back ()) << '\n';
+      };
+      driveway ("Fire station", m_places.base.garage.driveway);
+      if (const auto& site = m_places.riga.fukusima) {
+        driveway ("Fukušima", site->driveway, site->approach);
         const auto& house = site->sauna;
         add_path (site->approach,
                   site->driveway.empty () ? "Fukušima" : nullptr,
@@ -286,6 +288,7 @@ namespace moppe {
                   house.world (displacement (Vec3 (10.37f, 0, 4.03f))));
       }
       if (const auto& site = m_places.riga.kalna) {
+        driveway ("Kalna garden", site->driveway, { &site->arrival, 1 });
         add_path (site->approach, nullptr, {});
         add_path (site->path,
                   "Kalna",

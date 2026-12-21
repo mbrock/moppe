@@ -1,8 +1,10 @@
 #include <moppe/environment.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/home_start.hh>
 #include <moppe/game/launch_options.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/game/traffic.hh>
+#include <moppe/terrain/site_earthworks.hh>
 
 #include <tests/game/road_fixture.hh>
 #include <tests/recording_renderer.hh>
@@ -171,6 +173,116 @@ namespace moppe::test {
     }
     const TrafficSample collision (buffers, s, places, period, peers, false);
     MOPPE_CHECK (collision.all ().size () == drive.visitors ().size ());
+  }
+
+  MOPPE_TEST (atlas_bike_rides_down_the_drive_and_home_again) {
+    using namespace game;
+    // Two drives meet a through road at an angle. Home is uphill of the
+    // road, the garden below it. The public T is between the entrances.
+    constexpr auto height = 10.f * u::m;
+    constexpr auto span = 512.f * u::m;
+    const auto period = plan_extent (span, span);
+    terrain::RoadNetwork net;
+    const auto middle = plan_position (160, 160);
+    for (const auto& points :
+         { std::vector {
+             plan_position (40, 160), middle, plan_position (280, 160) },
+           std::vector { middle, plan_position (160, 260) } }) {
+      auto& road = net.roads.emplace_back ();
+      road.points = points;
+      road.heights.assign (points.size (),
+                           terrain::surface_elevation_point (height));
+    }
+    const std::array home { plan_position (100, 160),
+                            plan_position (84, 176),
+                            plan_position (68, 200) };
+    const std::array garden { plan_position (220, 160),
+                              plan_position (236, 144),
+                              plan_position (252, 120) };
+    auto world = RoadFixture::level_world (height, span, 128, std::move (net));
+    terrain::SiteEarthworks works (period);
+    works.add ({ .center = middle,
+                 .half_x = 140.f * u::m,
+                 .half_z = 60.f * u::m,
+                 .elevation = terrain::surface_elevation_point (height),
+                 .along_grade = .04f * grade[one] });
+    world->apply_earthworks (works);
+    world->add_driveway (home);
+    world->add_driveway (garden);
+    LaunchOptions options;
+    options.point_controls = true;
+    options.world = world->params ();
+    auto app = std::make_unique<MoppeGame> (options, world->recipe ());
+    app->activate_completed_world (std::move (world));
+    const auto ground = app->world_ground ();
+    const auto& roads = ground.generated.roads ();
+    RoadSigns signs;
+    signs.plan (roads, period);
+    signs.add_driveway (plan_position (95, 164), 0, "Home", home);
+    signs.add_driveway (plan_position (225, 156), 1, "Garden", garden);
+    MOPPE_CHECK (y_of (ground.on_ground (home.back ())) >
+                 y_of (ground.on_ground (garden.back ())) + 2.f * u::m);
+
+    auto& s = app->session ();
+    const auto spawn = home_start (ground, home);
+    MOPPE_CHECK (spawn.has_value ());
+    s.bike ().reset (position_value (
+      ground.on_ground (spawn->bike, WorldGround::bike_spawn_height)));
+    s.bike ().set_heading (lift (plan_value (spawn->out)));
+    s.settle_bike ();
+    s.walker ().spawn (ground.on_ground (spawn->feet),
+                       unit_direction (lift (-plan_value (spawn->out))));
+    s.start_on_foot ();
+    constexpr auto dt = 1.f * u::s / 60.f;
+    auto elapsed = seconds_t {};
+    const auto step = [&] (InputFrame input = {}) {
+      elapsed += dt;
+      s.logic ().m_total_time += dt;
+      app->step_field (app->play_plan (), input, dt, elapsed, false);
+    };
+    const auto here = [&] { return plan (s.subject_position ()); };
+    step ({ .toggle_mount = true });
+    const auto riding = Doing::driving (Machine::bike);
+    MOPPE_CHECK (s.logic ().m_doing == riding);
+
+    // Replan at the actual stop. The rider has to turn the bike round
+    // under power, without resetting it or supplying a new heading.
+    for (bool back : { false, true }) {
+      const auto goal = back ? home.back () : garden.back ();
+      TripPlanner atlas;
+      atlas.update (signs.graph (),
+                    roads,
+                    period,
+                    here (),
+                    riding,
+                    goal,
+                    back ? "Home" : "Garden",
+                    true,
+                    signs.path_to (goal, period));
+      const auto preview = atlas.current ();
+      MOPPE_CHECK (preview && preview->plan.route);
+      const auto route = preview->plan.route;
+      MOPPE_CHECK (route->sections.front ().driveway &&
+                   route->sections.back ().driveway);
+      MOPPE_CHECK (atlas.reply (preview, TripPlanner::Answer::ride));
+      MOPPE_CHECK (app->ride_to (route));
+      bool passed_junction = false;
+      int stopped = 0;
+      for (int i = 0; i < 60 * 60 && stopped < 30; ++i) {
+        const auto before = here ();
+        step ();
+        MOPPE_CHECK (s.logic ().m_doing == riding);
+        MOPPE_CHECK (length (here () - before) < 1.f * u::m);
+        passed_junction |= length (here () - middle) < 4.f * u::m;
+        if (length (here () - goal) < 2.5f * u::m &&
+            s.subject_speed_kmh () < 1.f * u::km / u::h)
+          ++stopped;
+        else
+          stopped = 0;
+      }
+      MOPPE_CHECK (passed_junction);
+      MOPPE_CHECK (stopped == 30);
+    }
   }
 
   MOPPE_TEST (the_jeep_takes_its_turn_while_the_atlas_is_open) {

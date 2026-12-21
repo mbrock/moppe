@@ -31,6 +31,8 @@ namespace moppe::game {
     }
 
     std::string_view tread (const PostedRoute::Section& section) {
+      if (section.driveway)
+        return "driveway";
       if (section.abandoned)
         return "old way";
       if (section.gap)
@@ -83,11 +85,14 @@ namespace moppe::game {
       return "Footpath";
     if (broken)
       return "Unmarked gap";
+    if (!sections.empty () &&
+        std::ranges::all_of (sections, &Section::driveway))
+      return "Driveway";
     for (const auto& section : sections)
-      if (section.tier == terrain::WayTier::ForestTrack)
+      if (!section.driveway && section.tier == terrain::WayTier::ForestTrack)
         return "Forest track";
     for (const auto& section : sections)
-      if (!section.paved)
+      if (!section.driveway && !section.paved)
         return "Country road";
     return "Paved road";
   }
@@ -181,6 +186,8 @@ namespace moppe::game {
                                    reverse ? link.from_b : link.from_a };
       };
       std::size_t begin = 0;
+      bool leaving_drive =
+        !route.sections.empty () && route.sections.back ().driveway;
       auto along =
         route.sections.empty () ? meters_t {} : route.sections.back ().end;
       std::optional<std::pair<std::size_t, std::uint32_t>> previous;
@@ -227,7 +234,12 @@ namespace moppe::game {
             append (road.points.at (j));
         }
         append (leg.to);
-        if (leg.reverse ? leg.fork_at_b : leg.fork_at_a)
+        if (leaving_drive) {
+          if (route.sections.size () > out) {
+            note_turn (route, begin, in, out);
+            leaving_drive = false;
+          }
+        } else if (leg.reverse ? leg.fork_at_b : leg.fork_at_a)
           note_turn (route, begin, in, out, exit (leg.edge, leg.reverse), back);
         back = exit (leg.edge, !leg.reverse);
         begin = out;
@@ -371,6 +383,42 @@ namespace moppe::game {
       }
     };
 
+    struct DriveAccess {
+      const PostGraph::Driveway* drive;
+      Station stop;
+    };
+
+    void trace_drive (PostedRoute& route,
+                      const PostGraph::Driveway& drive,
+                      Station from,
+                      Station to,
+                      plan_extent_t period) {
+      auto& points = route.line.points;
+      const auto append = [&] (plan_position_t p) {
+        if (!points.empty ()) {
+          p = terrain::nearest_image (p, points.back (), period);
+          const auto step = length (p - points.back ());
+          if (step < .035f * u::m)
+            return;
+          const auto start =
+            route.sections.empty () ? meters_t {} : route.sections.back ().end;
+          route.sections.push_back ({ .tier = terrain::WayTier::ForestTrack,
+                                      .end = start + step,
+                                      .driveway = true });
+        }
+        points.push_back (p);
+      };
+      append (from.at);
+      if (from.along < to.along) {
+        for (auto i = from.next; i < to.next; ++i)
+          append (drive.points[i]);
+      } else {
+        for (auto i = from.next; i > to.next; --i)
+          append (drive.points[i - 1]);
+      }
+      append (to.at);
+    }
+
     Fingerpost::Leg backwards (Fingerpost::Leg leg) {
       std::swap (leg.from, leg.to);
       leg.reverse = !leg.reverse;
@@ -431,6 +479,52 @@ namespace moppe::game {
           along += len;
         }
       }
+      return best;
+    }
+
+    // Recognize a front door or a point on the private lane. In
+    // particular, a rider halfway home need not return to the turnoff.
+    std::optional<DriveAccess> access_at (const PostGraph& graph,
+                                          const terrain::RoadNetwork& roads,
+                                          plan_extent_t period,
+                                          plan_position_t at,
+                                          bool arriving) {
+      std::optional<DriveAccess> best;
+      for (const auto& drive : graph.driveways) {
+        const auto& line = drive.points;
+        if (line.size () < 2)
+          continue;
+        const bool door = arriving && length (terrain::torus_offset (
+                                        drive.marker, at, period)) < 2.f * u::m;
+        auto station = meters_t {};
+        for (std::size_t i = 1; i < line.size (); ++i) {
+          const auto v = line[i] - line[i - 1];
+          const auto len = length (v);
+          if (len < .01f * u::m)
+            continue;
+          const auto d = terrain::torus_offset (line[i - 1], at, period);
+          const auto t =
+            std::clamp (scalar_value (dot (d, v) / dot (v, v)), 0.f, 1.f);
+          const auto miss = length (d - v * t);
+          const auto along = station + len * t;
+          station += len;
+          if (door && i + 1 == line.size ())
+            return DriveAccess {
+              &drive, { 0, i, line.back (), station, length (d - v) }
+            };
+          // At the mouth the public road owns the through movement.
+          if (along < 3.f * u::m || miss > (arriving ? 3.f : 8.f) * u::m ||
+              (best && best->stop.miss <= miss))
+            continue;
+          best =
+            DriveAccess { &drive, { 0, i, line[i - 1] + v * t, along, miss } };
+        }
+      }
+      // Passing a slanted entrance puts a rider beside the first
+      // few metres of its drive. Keep the through lane in that case.
+      if (best && closest (graph, roads, period, at, best->stop.miss).miss <
+                    best->stop.miss)
+        return {};
       return best;
     }
 
@@ -600,52 +694,78 @@ namespace moppe::game {
       note_turn (*ride, 0, turn, turn);
       return { DrivePlan::found, std::move (ride) };
     }
-    constexpr auto access = 115.f * u::m;
-    const auto from = closest (graph, roads, period, rider, access);
-    // Let the same bounded local search that merges onto a road handle
-    // a garage yard or a nearby path. Never jump to an arbitrary road.
-    if (from.miss > access)
-      return { DrivePlan::off_network, {} };
-    const auto& first = graph.edges[from.edge];
-    const std::array start {
-      PostGraph::Start { first.a, from.along },
-      PostGraph::Start { first.b,
-                         std::max (meters_t {}, first.length - from.along) }
-    };
-    const auto paths = graph.paths (start, &roads);
-    const auto radius = std::clamp (.52f * gap, 35.f * u::m, 1200.f * u::m);
-    const auto to = closest (graph, roads, period, destination, radius, &paths);
-    if (to.miss > radius) {
-      const auto near =
-        closest (graph, roads, period, destination, 30.f * u::m);
-      return { near.miss <= 30.f * u::m ? DrivePlan::disconnected
-                                        : DrivePlan::no_road,
-               {} };
-    }
-    const auto& last = graph.edges[to.edge];
-    const auto via_a = paths.metres[last.a] + to.along;
-    const auto via_b =
-      paths.metres[last.b] + std::max (meters_t {}, last.length - to.along);
-    std::vector<Fingerpost::Leg> legs;
-    // Directly along one stretch, or round the other side of a loop.
-    if (from.edge == to.edge &&
-        abs (from.along - to.along) <= std::min (via_a, via_b)) {
-      legs.push_back (from.to (to, first.leg.road));
-    } else {
-      const auto node = trace_back (legs, graph, paths, to, via_b < via_a);
-      const bool toward_b = first.a == first.b
-                              ? start[1].metres < start[0].metres
-                              : node == first.b;
-      legs.push_back (from.to_end (first, toward_b));
-      std::ranges::reverse (legs);
-    }
-
     auto route = std::make_shared<PostedRoute> ();
     route->place = destination;
     route->name = std::move (name);
-    route->walk = to.miss;
     route->detour = detour;
-    trace (*route, legs, roads, terrain::paved_roads (roads), period, &graph);
+    const auto departure = access_at (graph, roads, period, rider, false);
+    const auto arrival = access_at (graph, roads, period, destination, true);
+    if (departure && arrival && departure->drive == arrival->drive) {
+      trace_drive (
+        *route, *departure->drive, departure->stop, arrival->stop, period);
+      route->walk = arrival->stop.miss;
+    } else {
+      // Project each mouth onto its own road. Never snap to a
+      // reachable but unrelated lane across a gap in the network.
+      const auto start_at =
+        departure ? departure->drive->points.front () : rider;
+      const auto end = arrival ? arrival->drive->points.front () : destination;
+      const auto access = (departure ? 2.f : 115.f) * u::m;
+      const auto from = closest (graph, roads, period, start_at, access);
+      if (from.miss > access)
+        return { DrivePlan::off_network, {} };
+      const auto& first = graph.edges[from.edge];
+      const std::array start {
+        PostGraph::Start { first.a, from.along },
+        PostGraph::Start { first.b,
+                           std::max (meters_t {}, first.length - from.along) }
+      };
+      const auto paths = graph.paths (start, &roads);
+      const auto radius = std::clamp (.52f * gap, 35.f * u::m, 1200.f * u::m);
+      const auto to = closest (graph, roads, period, end, radius, &paths);
+      if (arrival && to.miss > 2.f * u::m)
+        return { DrivePlan::disconnected, {} };
+      if (to.miss > radius) {
+        const auto near =
+          closest (graph, roads, period, destination, 30.f * u::m);
+        return { near.miss <= 30.f * u::m ? DrivePlan::disconnected
+                                          : DrivePlan::no_road,
+                 {} };
+      }
+      const auto& last = graph.edges[to.edge];
+      const auto via_a = paths.metres[last.a] + to.along;
+      const auto via_b =
+        paths.metres[last.b] + std::max (meters_t {}, last.length - to.along);
+      std::vector<Fingerpost::Leg> legs;
+      // Directly along one stretch, or round the other side of a loop.
+      if (from.edge == to.edge &&
+          abs (from.along - to.along) <= std::min (via_a, via_b)) {
+        legs.push_back (from.to (to, first.leg.road));
+      } else {
+        const auto node = trace_back (legs, graph, paths, to, via_b < via_a);
+        const bool toward_b = first.a == first.b
+                                ? start[1].metres < start[0].metres
+                                : node == first.b;
+        legs.push_back (from.to_end (first, toward_b));
+        std::ranges::reverse (legs);
+      }
+
+      if (departure)
+        trace_drive (*route,
+                     *departure->drive,
+                     departure->stop,
+                     { 0, 1, from.at },
+                     period);
+      trace (*route, legs, roads, terrain::paved_roads (roads), period, &graph);
+      route->walk = to.miss;
+      if (arrival) {
+        const auto turn = route->sections.size ();
+        trace_drive (
+          *route, *arrival->drive, { 0, 1, to.at }, arrival->stop, period);
+        note_turn (*route, 0, turn, turn);
+        route->walk = arrival->stop.miss;
+      }
+    }
     if (route->broken)
       return { DrivePlan::disconnected, {} };
     const auto& points = route->line.points;
@@ -672,6 +792,16 @@ namespace moppe::game {
     auto book = std::make_shared<Directions> ();
     book->riding = riding;
     if (post.guide) {
+      const auto path = post.guide->path ();
+      if (riding && graph && path && !post.arms.empty () &&
+          post.arms.front ().kind == terrain::Road::Kind::Road) {
+        auto trip =
+          plan_drive (*graph, roads, period, rider, path->place, path->name);
+        if (trip.route) {
+          book->ways.push_back (std::move (trip.route));
+          return book;
+        }
+      }
       book->ways = post.guide->ways;
       return book;
     }

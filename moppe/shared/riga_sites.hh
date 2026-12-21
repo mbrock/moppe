@@ -38,6 +38,9 @@ namespace moppe::game {
     direction_t facing = unit_direction (Vec3 (0, 0, 1));
     std::vector<position_t> path;
     std::vector<position_t> approach;
+    // Road centre to the parking spot east of the pedestrian gate.
+    // The short walk to arrival stays outside the fence.
+    std::vector<plan_position_t> driveway;
     bool roadside = false;
     bool across_road = false;
     Waterworks water;

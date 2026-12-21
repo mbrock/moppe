@@ -367,9 +367,13 @@ build, test, and change the code; read this when working on a feature.
   default graphics preset for both. The low preset skips vehicle effects.
 - Play begins behind the hiker, on foot beside the bike and facing the
   yard at Fukušima when a driveway fits. The bike points toward the road.
-  The drive uses a 4 m terrain-following path. The public route graph
-  ends at its mouth. Search the map for Home. Worlds without a suitable
-  drive and explicit `MOPPE_HOME=trailhead` starts use the old yard.
+  The drive uses a 4 m terrain-following path. The atlas can start or
+  finish a ride along a private drive at Fukušima, Kalna garden or the
+  fire station. Each joins the public network at its own turnoff. Search
+  for **Kalna garden**, ride to the gate, then search for **Fukušima**
+  to come back. A walker can follow the path beyond the parking spot.
+  Worlds without a suitable drive and explicit `MOPPE_HOME=trailhead`
+  starts use the old yard.
   In direct control, look around
   with the mouse or hold
   the arrow keys to turn and tilt the view. The arrows also work while

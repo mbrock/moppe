@@ -91,6 +91,15 @@ namespace moppe::game {
     std::vector<Edge> edges;
     std::vector<std::vector<std::size_t>> touching;
 
+    // A site adds a last stretch to a journey, never a shortcut for
+    // through traffic. The first point is on a public carriageway.
+    // The marker can be a short walk beyond the end of the tread.
+    struct Driveway {
+      std::vector<plan_position_t> points;
+      plan_position_t marker;
+    };
+    std::vector<Driveway> driveways;
+
     struct Paths {
       // First edge leaving a post, last edge before a destination.
       std::vector<std::size_t> by, previous;
@@ -180,6 +189,11 @@ namespace moppe::game {
                    std::string destination,
                    std::span<const plan_position_t> points,
                    bool club_trail = false);
+    void add_driveway (plan_position_t post,
+                       std::size_t board,
+                       std::string destination,
+                       std::span<const plan_position_t> drive,
+                       std::span<const position_t> walk = {});
     std::shared_ptr<const PostedRoute> path_to (plan_position_t place,
                                                 plan_extent_t period) const;
 

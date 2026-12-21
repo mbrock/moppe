@@ -1,14 +1,17 @@
 # Fukušima and Kalna garden
 
-Both places belong to the normal map. From the travel wheel (the key
-labelled § or backtick), press **J** for the sauna or **G** for the garden.
-The keyboard strip below the wheel names each available place on all three
-vehicle pages. On a controller, change groups to **Travel** to see the pins.
+Both places belong to the normal map. From the wheel (the key labelled
+§ or backtick), press **J** for the sauna or **G** for the garden.
+On a controller, change groups to **Places** to see the pins. Press
+**Q** or gamepad **X** for **Keep ride** to take a vehicle with you.
 On the map, look for the pair of notes and the seedling. From the small
 corner map, press **M** to expand, **Enter** to open the atlas and
 **Enter** again to search. Type **Kalna** or **Fukushima**, then press
-**Tab** for a waypoint or **Enter** for a preview. The fingerpost near
-the sauna points past the DJ bus and fire pit to the treehouse.
+**Tab** for a waypoint or **Enter** for a preview. When the land allows,
+both drives join public roads. Take the bike and choose **Ride**.
+The garden stop is beside the gate, leaving the walk to the well open.
+At Fukušima leave the bike where the drive narrows, then walk to the
+sauna. Its fingerpost points past the DJ bus and fire pit to the treehouse.
 See [Features](features.md) for controls and the optional Riga sun.
 
 ## Arrive on foot

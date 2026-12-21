@@ -495,6 +495,111 @@ MOPPE_TEST (fire_station_faces_a_built_road_and_leaves_the_yard) {
   MOPPE_CHECK (lane.found && abs (lane.across) < 1.f * u::m);
 }
 
+MOPPE_TEST (fire_station_skips_an_embankment_and_a_ditch_inside_one_turn) {
+  auto ground = rescue_test_place_ground ();
+  terrain::RouteGraph routes;
+  terrain::RoadNetwork network;
+  // Three practically identical roads. The nearest has a raised deck
+  // without a driveway ramp. The middle one has a rut beside the left
+  // turn that the old 5 m centreline survey missed. Only the far one
+  // admits the engine from both directions.
+  for (const int z : { 700, 800, 900 }) {
+    terrain::Road road { .kind = terrain::Road::Kind::Road };
+    for (int i = 0; i <= 20; ++i) {
+      const auto p = plan_position ((375.f + 5.f * i) * u::m, z * u::m);
+      road.points.push_back (p);
+      road.heights.push_back (ground.ground (p) +
+                              (z == 700 ? 1.f : 0.f) * u::m);
+    }
+    routes.ways.push_back (
+      { .points = { road.points[0], road.points[5], road.points.back () } });
+    network.roads.push_back (std::move (road));
+  }
+  ground.ground = [] (plan_position_t p) {
+    const auto x = x_of (p) - 400.f * u::m;
+    const auto z = abs (z_of (p) - 800.f * u::m);
+    const bool rut =
+      x > .5f * u::m && x < 2.f * u::m && z > 5.3f * u::m && z < 7.f * u::m;
+    return terrain::surface_elevation_point ((rut ? 79.f : 80.f) * u::m);
+  };
+  const terrain::RoadSurface surface (network, ground.period);
+  ground.roads = &surface;
+  const auto base = plan_trailhead_base (ground,
+                                         position (Vec3 (400, 80, 400)),
+                                         unit_direction (Vec3 (0, 0, 1)),
+                                         {},
+                                         nullptr,
+                                         &routes);
+  MOPPE_CHECK (!base.garage.driveway.empty ());
+  MOPPE_CHECK (z_of (base.garage.driveway.front ()) == 900.f * u::m);
+}
+
+MOPPE_TEST (fire_station_truck_clears_the_solid_doorway_both_ways) {
+  RescueBaseFixture fx;
+  auto ground = fx.ground ().place_ground ();
+  terrain::RouteGraph routes;
+  terrain::RoadNetwork network;
+  terrain::Road road { .kind = terrain::Road::Kind::Road };
+  for (int i = 0; i <= 24; ++i) {
+    const auto p = plan_position ((240.f + 5.f * i) * u::m, 390.f * u::m);
+    road.points.push_back (p);
+    road.heights.push_back (ground.ground (p));
+  }
+  routes.ways.push_back ({ .points = road.points });
+  network.roads.push_back (std::move (road));
+  const terrain::RoadSurface surface (network, ground.period);
+  ground.roads = &surface;
+  const auto base = plan_trailhead_base (ground,
+                                         position (Vec3 (300, 80, 100)),
+                                         unit_direction (Vec3 (0, 0, 1)),
+                                         {},
+                                         nullptr,
+                                         &routes);
+  const auto& bay = base.garage;
+  MOPPE_CHECK (!bay.driveway.empty ());
+  const auto near = plan (bay.at);
+  const auto road_end = bay.driveway.front ();
+  const auto out = direction_of (road_end - near);
+  PlacesPlan places;
+  places.period = ground.period;
+  append_base_clearings (base, places);
+  for (auto p : bay.driveway)
+    MOPPE_CHECK (cleared (places, at_height (p, 80.f * u::m)));
+  test::RecordingRenderer rr;
+  TrailheadBaseLandscape landscape;
+  landscape.rebuild (rr, base, ground);
+  fx.trunks.append_trunks (landscape.colliders ());
+  fx.trunks.append_boxes (landscape.box_colliders ());
+  fx.trunks.focus (bay.at);
+  mov::Car engine (fx.generated.surface (), mov::fire_truck_rig);
+  engine.set_trunks (&fx.trunks);
+  for (bool leaving : { true, false }) {
+    engine.place (leaving ? bay.bay_spot : at_height (road_end, 80.f * u::m),
+                  leaving ? bay.forward : -bay.forward);
+    engine.set_parked (false);
+    engine.set_drive (.45f * control_signal[one]);
+    const auto goal = leaving ? road_end : near;
+    for (int tick = 0;
+         tick < 1200 && length (plan (engine.position ()) - goal) > 1.f * u::m;
+         ++tick)
+      engine.update (seconds (1.f / 120.f), fx.params.water_level);
+    MOPPE_CHECK (length (plan (engine.position ()) - goal) <= 1.f * u::m);
+    MOPPE_CHECK (direction_value (engine.up ())[1] > .96f);
+  }
+  // Skipping during tree removal must leave both the engine and the
+  // crew's crane clear of the main road, even before a physics tick.
+  GameSession session (fx.params, fx.generated.surface ());
+  RescueCutscene cutscene;
+  cutscene.start (session, base, fx.ground (), fx.trunks);
+  session.harvester ().place (
+    at_height (near + along (out, 26.f * u::m), 80.f * u::m), bay.forward);
+  cutscene.finish (session, fx.ground (), fx.trunks);
+  MOPPE_CHECK (length (plan (session.harvester ().position ()) -
+                       plan (base.harvester_spot)) < .5f * u::m);
+  MOPPE_CHECK (length (plan (session.fire_truck ().position ()) - near) <
+               1.f * u::m);
+}
+
 MOPPE_TEST (garage_keeps_the_apron_corner_clear_of_the_road_shoulder) {
   auto ground = rescue_test_place_ground ();
   const auto spawn = position (Vec3 (400, 80, 400));
