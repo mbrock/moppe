@@ -146,6 +146,81 @@ MOPPE_TEST (the_jeep_crosses_rough_ground_upright) {
   MOPPE_CHECK (position_value (jeep.position ())[2] > 90.0f);
 }
 
+MOPPE_TEST (a_jeep_lifts_a_wheel_over_a_one_sided_bump_and_lands) {
+  // Approach at about 19 m/s. Only the left wheels climb the crest.
+  const auto surface = jeep_test_ground ([] (auto x, auto z) {
+    return 10.f + .55f * std::max (0.f, 1.f - std::abs (z - 110.f) * .5f) *
+                    std::max (0.f, 1.f - std::abs (x - 101.f) * .8f);
+  });
+  mov::Car jeep (surface, mov::jeep_rig);
+  jeep.place (position (Vec3 (100.5f, 0, 50)), unit_direction (Vec3 (0, 0, 1)));
+  jeep.set_parked (false);
+  jeep.set_drive (1.f * control_signal[one]);
+  bool airborne = false;
+  bool leaned = false;
+  for (int step = 0; step < 120 * 8; ++step) {
+    jeep.update (seconds (1.f / 120.f), -100.f * u::m);
+    if (z_of (jeep.position ()) > 105.f * u::m)
+      airborne |= !jeep.grounded ();
+    leaned |= std::abs (direction_value (jeep.left ())[1]) > .25f;
+    MOPPE_CHECK (direction_value (jeep.up ())[1] > .60f);
+    if (z_of (jeep.position ()) > 162.f * u::m)
+      break;
+  }
+  MOPPE_CHECK (leaned && airborne);
+  MOPPE_CHECK (jeep.grounded ());
+  MOPPE_CHECK (z_of (jeep.position ()) > 160.f * u::m);
+  MOPPE_CHECK (direction_value (jeep.up ())[1] > .95f);
+}
+
+MOPPE_TEST (a_tall_truck_still_turns_at_speed_without_tripping_over_its_tyres) {
+  const auto surface = jeep_test_ground ([] (auto, auto) { return 10.f; });
+  for (const auto* rig :
+       { &mov::pickup_rig, &mov::fire_truck_rig, &mov::harvester_rig }) {
+    mov::Car truck (surface, *rig);
+    truck.place (position (Vec3 (100, 0, 50)), unit_direction (Vec3 (0, 0, 1)));
+    truck.set_parked (false);
+    truck.set_drive (1.f * control_signal[one]);
+    for (int step = 0;
+         step < 120 * 10 && z_of (truck.position ()) < 96.f * u::m;
+         ++step)
+      truck.update (seconds (1.f / 120.f), -100.f * u::m);
+    MOPPE_CHECK (z_of (truck.velocity ()) > 10.f * u::m / u::s);
+    truck.set_turn (1.f * control_signal[one]);
+    bool turned = false;
+    for (int step = 0; step < 120 * 5; ++step) {
+      truck.update (seconds (1.f / 120.f), -100.f * u::m);
+      MOPPE_CHECK (direction_value (truck.up ())[1] > .85f);
+      turned |= direction_value (truck.forward ())[0] < -.70f;
+    }
+    MOPPE_CHECK (turned);
+  }
+}
+
+MOPPE_TEST (a_free_flying_jeep_keeps_its_spin_until_contact) {
+  const auto surface = jeep_test_ground ([] (auto, auto) { return 10.f; });
+  mov::Car jeep (surface, mov::jeep_rig);
+  jeep.place (position (Vec3 (100, 0, 100)), unit_direction (Vec3 (0, 0, 1)));
+  jeep.set_parked (false);
+  auto jump = jeep.state ();
+  const auto lift = Vec3 (0, 8, 0);
+  const auto spin = Vec3 (0, 0, 3.5f);
+  jump.chassis.position = jump.chassis.position + lift;
+  jump.chassis.angular_velocity = spin;
+  for (auto& wheel : jump.wheels) {
+    wheel.position = wheel.position + lift;
+    wheel.angular_velocity = spin;
+    wheel.linear_velocity =
+      cross (spin,
+             wheel.position - jump.chassis.position -
+               displacement_value (jeep.rig ().mass_centre));
+  }
+  jeep.restore (jump);
+  jeep.update (seconds (1.f / 120.f), -100.f * u::m);
+  MOPPE_CHECK (!jeep.grounded ());
+  MOPPE_CHECK (jeep.state ().chassis.angular_velocity[2] > 3.f);
+}
+
 MOPPE_TEST (a_tree_stops_the_jeep) {
   const map::SurfaceGeometry ground =
     jeep_test_ground ([] (float, float) { return 10.0f; });

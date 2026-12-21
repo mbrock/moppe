@@ -18,27 +18,10 @@ namespace moppe::mov {
     // A broadside landing can catch one gunwale before the crew can
     // shift their weight. Allow less outward roll as it nears the water.
     // Leave pitch, steering, the return swing and full capsizes alone.
-    const auto rotation = b3Body_GetRotation (body);
-    const direction_t bow = turned (rotation, unit_direction (Vec3 (0, 0, 1)));
-    const radians_per_second_t rate =
-      quantity_cast<isq::angular_velocity> (dot (angular_velocity (body), bow));
-    const auto port = turned (rotation, unit_direction (Vec3 (1, 0, 0)));
-    const proportion_t heel = direction_value (port)[1] * proportion[one];
-    const auto up = turned (rotation, unit_direction (Vec3 (0, 1, 0)));
-    if (direction_value (up)[1] * proportion[one] < capsize_up ||
-        heel * rate < radians_per_second_t {})
-      return;
-    const auto margin = std::max (0.12f * proportion[one],
-                                  1.0f * proportion[one] - 1.6f * abs (heel));
-    const radians_per_second_t limit =
-      1.5f * u::rad / u::s * margin.numerical_value_in (one);
-    if (abs (rate) > limit) {
-      const auto excess = rate - std::clamp (rate, -limit, limit);
-      const auto spin =
-        from_b3 (b3Body_GetAngularVelocity (body)) -
-        direction_value (bow) * excess.numerical_value_in (u::rad / u::s);
-      b3Body_SetAngularVelocity (body, to_b3 (spin));
-    }
+    const auto up = b3RotateVector (b3Body_GetRotation (body), { 0, 1, 0 });
+    if (up.y * proportion[one] >= capsize_up)
+      limit_outward_roll (
+        body, 1.5f * u::rad / u::s, proportion_t {}, 1.6f * scale_factor[one]);
   }
 
   void resume_drift (b3BodyId body, velocity_t moving) {

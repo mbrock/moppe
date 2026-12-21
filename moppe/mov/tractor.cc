@@ -709,17 +709,21 @@ namespace moppe::mov {
         for (int wheel = 0; wheel < wheel_count; ++wheel)
           kept.touching[wheel] =
             wheel_touches_ground (wheels[wheel], dt, kept.load[wheel]);
+        if (!kept.parked)
+          steady_chassis (chassis, kept.touching);
         kept.front_spin = rolled (kept.front_spin, joints[0], dt);
         kept.rear_spin = rolled (kept.rear_spin, joints[2], dt);
         kept.trailer_spin = rolled (kept.trailer_spin, trailer_joints[0], dt);
       }
 
       // Left on its side or back, it is set on its wheels again.
-      const Vec3 moving = from_b3 (b3Body_GetLinearVelocity (chassis));
-      const bool resting = length2 (moving) < 2.0f * 2.0f;
-      const float upright = axis (Vec3 (0, 1, 0))[1];
-      kept.overturned =
-        upright < 0.25f && resting ? kept.overturned + dt : seconds_t {};
+      const velocity_t moving = linear_velocity (chassis);
+      constexpr speed_t rest = 2.f * u::m / u::s;
+      const bool resting = dot (moving, moving) < rest * rest;
+      const proportion_t upright = axis (Vec3 (0, 1, 0))[1] * proportion[one];
+      kept.overturned = upright < .25f * proportion[one] && resting
+                          ? kept.overturned + dt
+                          : seconds_t {};
       if (kept.overturned > 2.5f * u::s)
         place (point (Vec3 ()), axis (Vec3 (0, 0, 1)));
     }

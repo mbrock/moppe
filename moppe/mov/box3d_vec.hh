@@ -430,6 +430,52 @@ namespace moppe::mov {
     return false;
   }
 
+  // Reduce only spin about the long axis that carries the high side
+  // higher. A wheel or gunwale coming back down must be free to settle.
+  // The vertical component of the local left axis is the sine of heel
+  // when level in pitch.
+  inline void limit_outward_roll (b3BodyId body,
+                                  radians_per_second_t level,
+                                  proportion_t free_heel,
+                                  scale_factor_t falloff) {
+    const auto rotation = b3Body_GetRotation (body);
+    const auto forward = turned (rotation, unit_direction (Vec3 (0, 0, 1)));
+    const radians_per_second_t rate = quantity_cast<isq::angular_velocity> (
+      dot (angular_velocity (body), forward));
+    const auto left = turned (rotation, unit_direction (Vec3 (1, 0, 0)));
+    const proportion_t heel = direction_value (left)[1] * proportion[one];
+    if (heel * rate < radians_per_second_t {})
+      return;
+    const auto bank = std::max (abs (heel) - free_heel, proportion_t {});
+    const auto margin = std::max (0.12f * proportion[one],
+                                  1.0f * proportion[one] -
+                                    falloff.numerical_value_in (one) * bank);
+    const auto limit = level * margin.numerical_value_in (one);
+    if (abs (rate) > limit) {
+      const auto excess = rate - std::clamp (rate, -limit, limit);
+      const auto spin = from_b3 (b3Body_GetAngularVelocity (body)) -
+                        direction_value (forward) *
+                          excess.numerical_value_in (si::radian / si::second);
+      b3Body_SetAngularVelocity (body, to_b3 (spin));
+    }
+  }
+
+  // Check a tripped chassis while a wheel or the frame is supported.
+  // No change to a jump in progress, an overturned rig, or a yaw skid.
+  inline void steady_chassis (b3BodyId body,
+                              const std::array<bool, 4>& touching) {
+    const auto up = b3RotateVector (b3Body_GetRotation (body), { 0, 1, 0 });
+    const bool on_wheels =
+      std::ranges::find (touching, true) != touching.end ();
+    if (up.y <= .25f || (!on_wheels && !hull_touches_ground (body)))
+      return;
+    limit_tumble (body, 2.f * si::radian / si::second);
+    limit_outward_roll (body,
+                        1.4f * si::radian / si::second,
+                        .10f * proportion[one],
+                        1.9f * scale_factor[one]);
+  }
+
   // Whether a wheel touched the ground in the last step, and the mean
   // normal force the ground pressed it with.
   inline bool

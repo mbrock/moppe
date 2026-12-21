@@ -135,15 +135,15 @@
       "typed": 2880,
       "raw_float": 940,
       "raw_vector": 262,
-      "escapes": 2637
+      "escapes": 2643
     },
     "Vehicles & on-foot body": {
-      "share": 91.8,
+      "share": 91.9,
       "files": 63,
-      "typed": 4352,
-      "raw_float": 88,
-      "raw_vector": 300,
-      "escapes": 1595
+      "typed": 4355,
+      "raw_float": 86,
+      "raw_vector": 298,
+      "escapes": 1592
     }
   }
 }
