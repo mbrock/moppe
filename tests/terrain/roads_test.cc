@@ -1901,6 +1901,34 @@ MOPPE_TEST (a_major_road_bores_a_tunnel_through_a_steep_ridge) {
   MOPPE_CHECK (track_net.roads.front ().tunnels.empty ());
 }
 
+MOPPE_TEST (a_gentle_hilltop_downhill_slope_does_not_build_a_sky_portal) {
+  const TerrainDomain domain (side, side, spacing * u::m, spacing * u::m);
+  ElevationMap terrain (domain);
+  auto& ground = spatial::get<surface_elevation> (terrain);
+  for (std::size_t z = 0; z < side; ++z) {
+    for (std::size_t x = 0; x < side; ++x) {
+      const meters_t fx = static_cast<float> (x) * spacing * u::m;
+      // Gentle downhill slope with a shallow 6 m dome on top (like a hilltop
+      // crest rather than a mountain massif): must never build a tunnel.
+      const meters_t slope = -0.05f * (fx - 500.f * u::m);
+      const meters_t bump =
+        std::max (0.f * u::m, 6.f * u::m - 0.04f * abs (fx - 500.f * u::m));
+      ground[z * side + x] = elevation (180.f) + slope + bump;
+    }
+  }
+  const FloodField flood { .surface = FloodSurface (domain) };
+  const DrainageGraph drainage { .readings = DrainageReadings (domain) };
+  RoadNetwork network;
+  Road highway { .kind = Road::Kind::Road, .tier = WayTier::Highway };
+  for (meters_t x = 100.f * u::m; x <= 900.f * u::m; x += 12.f * u::m)
+    highway.points.push_back (plan_position (x, 500.f * u::m));
+  network.roads.push_back (highway);
+  const auto built = form_roads (
+    domain, elevations (terrain), network, flood, drainage, RoadFormation {});
+  MOPPE_CHECK (built.tunnels == 0);
+  MOPPE_CHECK (network.roads.front ().tunnels.empty ());
+}
+
 MOPPE_TEST (external_railway_tunnel_bore_shares_cutouts_with_custom_vault) {
   RoadNetwork empty;
   RoadSurface surface (empty, square (1000.f));

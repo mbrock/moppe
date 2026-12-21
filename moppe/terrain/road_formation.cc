@@ -844,21 +844,22 @@ namespace moppe::terrain {
     // The ends that will be turning places, whose last few metres are
     // made level.
     // Civil-engineering tunnel planning: major roads (highways and country
-    // roads) may bore straight through steep granite ridges or coastal
-    // headlands when the saved detour and eliminated climb outweigh the high
-    // fixed mobilization and per-metre rock-boring cost.
+    // roads) may bore straight through steep granite mountain spurs or coastal
+    // headlands when a true mountain mass rises well above both portals and the
+    // saved detour plus eliminated wasted climb outweigh rock-boring cost.
     {
-      constexpr meters_t min_bore = 55.0f * u::m;
-      constexpr meters_t max_bore = 280.0f * u::m;
-      constexpr meters_t portal_mobilization = 140.0f * u::m;
-      constexpr scale_factor_t bore_multiplier = 2.15f * scale_factor[one];
-      constexpr scale_factor_t climb_factor = 11.0f * scale_factor[one];
-      constexpr scale_factor_t ridge_factor = 18.0f * scale_factor[one];
-      constexpr meters_t min_peak_cover = 7.5f * u::m;
-      constexpr meters_t min_mid_cover = 4.0f * u::m;
-      constexpr meters_t min_shoulder_cover = 2.0f * u::m;
+      constexpr meters_t min_bore = 70.0f * u::m;
+      constexpr meters_t max_bore = 950.0f * u::m;
+      constexpr meters_t max_surface_detour = 3400.0f * u::m;
+      constexpr meters_t portal_mobilization = 220.0f * u::m;
+      constexpr scale_factor_t bore_multiplier = 1.25f * scale_factor[one];
+      constexpr scale_factor_t climb_factor = 10.0f * scale_factor[one];
+      constexpr scale_factor_t ridge_factor = 14.0f * scale_factor[one];
+      constexpr meters_t min_peak_cover = 16.0f * u::m;
+      constexpr meters_t min_peak_above_portals = 14.0f * u::m;
+      constexpr meters_t min_mid_cover = 8.5f * u::m;
       constexpr meters_t bore_station_step = 14.0f * u::m;
-      constexpr meters_t min_tunnel_spacing = 600.0f * u::m;
+      constexpr meters_t min_tunnel_spacing = 750.0f * u::m;
       constexpr meters_t junction_margin = 36.0f * u::m;
       constexpr grade_t max_bore_grade = 0.068f * grade[one];
 
@@ -954,7 +955,7 @@ namespace moppe::terrain {
             if (blocked[b])
               break;
             const meters_t surf_len = along[b] - along[a];
-            if (surf_len > 950.0f * u::m)
+            if (surf_len > max_surface_detour)
               break;
             if ((b - a) % 2 != 0 && b + 4 < n)
               continue;
@@ -963,32 +964,42 @@ namespace moppe::terrain {
             if (bore_len < min_bore || bore_len > max_bore)
               continue;
             const SurfaceElevation hb = nat[b];
+            const meters_t end_diff =
+              quantity_cast<isq::length> (abs (hb - ha));
             const grade_t bore_grade =
-              (quantity_cast<isq::length> (abs (hb - ha)) / bore_len)
-                .numerical_value_in (one) *
-              grade[one];
+              (end_diff / bore_len).numerical_value_in (one) * grade[one];
             if (bore_grade > max_bore_grade)
               continue;
-            // Quick economic bound before sampling terrain overburden.
-            const meters_t ridge_excess =
+            // Honest civil-engineering bound: only count *wasted* climb
+            // eliminated (subtracting the net portal-to-portal elevation
+            // change) and real detour saved, before probing overburden.
+            const meters_t climb_saved =
+              std::max (0.0f * u::m, climb - end_diff);
+            const meters_t detour_saved =
+              std::max (0.0f * u::m, surf_len - bore_len);
+            const meters_t route_ridge =
               std::max (0.0f * u::m,
                         meters_t (quantity_cast<isq::length> (
                           max_surf - std::max (ha, hb))));
-            const meters_t surf_cost =
-              surf_len + climb_factor.numerical_value_in (one) * climb +
-              ridge_factor.numerical_value_in (one) * ridge_excess;
             const meters_t bore_cost =
               portal_mobilization +
               bore_multiplier.numerical_value_in (one) * bore_len;
-            if (surf_cost <= bore_cost)
+            // Quick lower-bound filter: even if the straight chord cuts under a
+            // taller mountain peak than the detouring road climbed, require at
+            // least some meaningful climb or detour saving on the surface.
+            if (detour_saved +
+                  climb_factor.numerical_value_in (one) * climb_saved +
+                  ridge_factor.numerical_value_in (one) *
+                    std::max (route_ridge, 40.0f * u::m) <=
+                bore_cost)
               continue;
             // Sample natural mountain overburden and water along the chord.
             const int probes = std::max (
-              8, static_cast<int> (std::ceil (meters_value (bore_len) / 8.0f)));
+              10,
+              static_cast<int> (std::ceil (meters_value (bore_len) / 8.0f)));
             meters_t peak_cover = 0.0f * u::m;
+            SurfaceElevation peak_chord_surf = std::max (ha, hb);
             meters_t mid_min = 1e6f * u::m;
-            meters_t cover_a = 0.0f * u::m;
-            meters_t cover_b = 0.0f * u::m;
             bool ok = true;
             for (int p = 1; p < probes; ++p) {
               const blend_weight_t u_w =
@@ -1002,13 +1013,13 @@ namespace moppe::terrain {
               const std::size_t cell = ground.nearest_cell (pt);
               const meters_t cover =
                 quantity_cast<isq::length> (surf_h - bore_h);
-              if (standing (cell) > 0.1f * u::m && cover < 6.0f * u::m) {
+              if (standing (cell) > 0.1f * u::m && cover < 8.0f * u::m) {
                 ok = false;
                 break;
               }
               if (drainage.contributing_area_at (cell) >=
                     parameters.bridge_area &&
-                  cover < 8.0f * u::m) {
+                  cover < 9.0f * u::m) {
                 ok = false;
                 break;
               }
@@ -1017,21 +1028,76 @@ namespace moppe::terrain {
                 break;
               }
               peak_cover = std::max (peak_cover, cover);
+              peak_chord_surf = std::max (peak_chord_surf, surf_h);
               if (u_w >= 0.22f * blend_weight[one] &&
                   u_w <= 0.78f * blend_weight[one])
                 mid_min = std::min (mid_min, cover);
-              if (u_w >= 0.12f * blend_weight[one] &&
-                  u_w <= 0.22f * blend_weight[one])
-                cover_a = std::max (cover_a, cover);
-              if (u_w >= 0.78f * blend_weight[one] &&
-                  u_w <= 0.88f * blend_weight[one])
-                cover_b = std::max (cover_b, cover);
             }
-            if (!ok || peak_cover < min_peak_cover || mid_min < min_mid_cover ||
-                cover_a < min_shoulder_cover || cover_b < min_shoulder_cover)
+            const meters_t peak_above_portals =
+              std::max (0.0f * u::m,
+                        meters_t (quantity_cast<isq::length> (
+                          peak_chord_surf - std::max (ha, hb))));
+            if (!ok || peak_cover < min_peak_cover ||
+                peak_above_portals < min_peak_above_portals ||
+                mid_min < min_mid_cover)
               continue;
-            // Ensure portals do not enter a flat shelf or duplicate another
-            // road close to the chord interior.
+            const meters_t surf_cost =
+              detour_saved +
+              climb_factor.numerical_value_in (one) * climb_saved +
+              ridge_factor.numerical_value_in (one) *
+                std::max (route_ridge, peak_above_portals);
+            if (surf_cost <= bore_cost)
+              continue;
+            // Anti-sky-portal check: right behind BOTH concrete headwalls,
+            // solid mountainside must rise above the portal cornice on the
+            // centreline AND on both lateral flanks so a tunnel never sticks
+            // up out of a flat hilltop or open cliff edge.
+            const plan_displacement_t chord_vec = pb - pa;
+            const plan_displacement_t flank_vec = plan_displacement (
+              -z_of (chord_vec) *
+                (10.0f * u::m / bore_len).numerical_value_in (one),
+              x_of (chord_vec) *
+                (10.0f * u::m / bore_len).numerical_value_in (one));
+            const auto portal_embedded = [&] (bool end_b,
+                                              meters_t& face_out) -> bool {
+              const meters_t d1 = std::min (18.0f * u::m, 0.22f * bore_len);
+              const meters_t d2 = std::min (34.0f * u::m, 0.36f * bore_len);
+              const auto check_at = [&] (meters_t dist,
+                                         meters_t min_center,
+                                         meters_t min_flank) -> meters_t {
+                const blend_weight_t w =
+                  (end_b ? (1.0f - (dist / bore_len).numerical_value_in (one))
+                         : (dist / bore_len).numerical_value_in (one)) *
+                  blend_weight[one];
+                const plan_position_t pt =
+                  pa + plan_displacement (plan_value (chord_vec) *
+                                          w.numerical_value_in (one));
+                const SurfaceElevation bh = lerp (ha, hb, w);
+                const meters_t c =
+                  quantity_cast<isq::length> (ground.at (pt) - bh);
+                const meters_t cl =
+                  quantity_cast<isq::length> (ground.at (pt + flank_vec) - bh);
+                const meters_t cr =
+                  quantity_cast<isq::length> (ground.at (pt - flank_vec) - bh);
+                if (c < min_center || std::min (cl, cr) < min_flank)
+                  return -1.0f * u::m;
+                return c;
+              };
+              const meters_t c1 = check_at (d1, 4.0f * u::m, 2.8f * u::m);
+              if (c1 < 0.0f * u::m)
+                return false;
+              const meters_t c2 = check_at (d2, 6.8f * u::m, 4.8f * u::m);
+              if (c2 < 0.0f * u::m)
+                return false;
+              face_out = c2;
+              return true;
+            };
+            meters_t face_a = 0.0f * u::m;
+            meters_t face_b = 0.0f * u::m;
+            if (!portal_embedded (false, face_a) ||
+                !portal_embedded (true, face_b))
+              continue;
+            // Ensure portals do not duplicate another road close to the bore.
             const plan_position_t mid_pt =
               pa + plan_displacement (plan_value (pb - pa) * 0.5f);
             bool crosses_other = false;
@@ -1046,10 +1112,13 @@ namespace moppe::terrain {
             }
             if (crosses_other)
               continue;
-            // Alexandrian drama score: civil-engineering savings + solid
-            // mountain overburden + dramatic coastal/water reveal at a portal.
-            meters_t score = (surf_cost - bore_cost) +
-                             6.0f * std::min (peak_cover, 28.0f * u::m);
+            // Alexandrian drama score: genuine civil-engineering savings +
+            // towering mountain overburden above both portals + steep rock
+            // portal faces + coastal/lake reveal at a portal.
+            meters_t score =
+              (surf_cost - bore_cost) +
+              10.0f * std::min (peak_above_portals, 55.0f * u::m) +
+              6.0f * std::min (std::min (face_a, face_b), 20.0f * u::m);
             if (road.tier == WayTier::Highway || road.loop)
               score += 120.0f * u::m;
             if (water_near (pa, 130.0f * u::m) ||
@@ -1366,11 +1435,9 @@ namespace moppe::terrain {
         for (const RoadBridge& bridge : road.bridges)
           for (std::size_t k = bridge.first; k <= bridge.last; ++k)
             spanned[k] = true;
-        for (const RoadTunnel& tunnel : road.tunnels) {
+        for (const RoadTunnel& tunnel : road.tunnels)
           for (std::size_t k = tunnel.first; k <= tunnel.last && k < n; ++k)
             spanned[k] = true;
-          ++result.tunnels;
-        }
         const auto pond = [&] (std::size_t k) {
           return standing (ground.nearest_cell (road.points[k]));
         };
@@ -1569,9 +1636,15 @@ namespace moppe::terrain {
                                       parameters,
                                       spanned,
                                       road.loop);
-        // Set each rock tunnel bore to a smooth drained grade between its two
-        // portals, independent of the mountain ridge sitting above it.
-        for (const RoadTunnel& tunnel : road.tunnels) {
+        // Set each rock tunnel bore to a smooth drained grade between its
+        // approach entries, then trim both portals inward until the natural
+        // mountainside already rises >= 6.8 m above the road. The untunneled
+        // approach stations keep the bore grade so the earthworks pass
+        // automatically carves an open-air rock-cut trench into the slope right
+        // up to a mountain-buried portal headwall.
+        std::vector<RoadTunnel> buried_tunnels;
+        buried_tunnels.reserve (road.tunnels.size ());
+        for (RoadTunnel tunnel : road.tunnels) {
           if (tunnel.first >= tunnel.last || tunnel.last >= n)
             continue;
           const meters_t span = along[tunnel.last] - along[tunnel.first];
@@ -1588,7 +1661,23 @@ namespace moppe::terrain {
               cr::sin (3.14159265f * u_w.numerical_value_in (one));
             road.heights[k] = lerp (from, to, u_w) + drain_crown;
           }
+          constexpr meters_t portal_face_cover = 6.8f * u::m;
+          while (tunnel.first + 2 < tunnel.last &&
+                 quantity_cast<isq::length> (natural[tunnel.first] -
+                                             road.heights[tunnel.first]) <
+                   portal_face_cover)
+            ++tunnel.first;
+          while (tunnel.last > tunnel.first + 2 &&
+                 quantity_cast<isq::length> (natural[tunnel.last] -
+                                             road.heights[tunnel.last]) <
+                   portal_face_cover)
+            --tunnel.last;
+          if (along[tunnel.last] - along[tunnel.first] >= 48.0f * u::m) {
+            buried_tunnels.push_back (tunnel);
+            ++result.tunnels;
+          }
         }
+        road.tunnels = std::move (buried_tunnels);
         // Promote deep stream/ravine crossings (too tall for a pipe culvert,
         // or sailing > 3.5 m over a gorge) to real timber bridges so the road
         // spans the canyon cleanly instead of erecting a sheer grass dam wall

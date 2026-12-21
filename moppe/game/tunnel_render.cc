@@ -880,6 +880,21 @@ namespace moppe::game {
         const position_t p_last = anchor + quantity_cast<isq::position_vector> (
                                              stations.back ().centre);
         const direction_t p_fwd = stations.front ().forward;
+        const auto& elev = spatial::get<terrain::surface_elevation> (surface);
+        const plan_position_t mid_p = plan (poly[poly.size () / 2]);
+        const auto& dom = surface.domain ();
+        const int mx = terrain::wrap_index (
+          static_cast<int> (std::lround (
+            (x_of (mid_p) / dom.spacing_x ()).numerical_value_in (one))),
+          static_cast<int> (dom.width ()));
+        const int mz = terrain::wrap_index (
+          static_cast<int> (std::lround (
+            (z_of (mid_p) / dom.spacing_z ()).numerical_value_in (one))),
+          static_cast<int> (dom.height ()));
+        const meters_t mid_cover = quantity_cast<isq::length> (
+          elev[static_cast<std::size_t> (mz) * dom.width () +
+               static_cast<std::size_t> (mx)] -
+          terrain::surface_elevation_point (y_of (poly[poly.size () / 2])));
         std::cerr << "moppe: tunnels: a rock tunnel at "
                   << meters_value (x_of (p_first)) << ' '
                   << meters_value (y_of (p_first)) << ' '
@@ -889,7 +904,8 @@ namespace moppe::game {
                   << meters_value (z_of (p_last)) << " dir "
                   << direction_value (p_fwd)[0] << ' '
                   << direction_value (p_fwd)[2] << " (length "
-                  << meters_value (total_len) << " m, " << bore.lamps.size ()
+                  << meters_value (total_len) << " m, mid cover "
+                  << meters_value (mid_cover) << " m, " << bore.lamps.size ()
                   << " lamps)\n";
         m_tunnels.push_back (std::move (bore));
       }
@@ -933,7 +949,7 @@ namespace moppe::game {
     for (const Bore& bore : m_tunnels) {
       const plan_position_t nearest =
         terrain::nearest_image (bore.centre, cam_p, m_period);
-      if (hypot (nearest - cam_p) > 480.0f * m)
+      if (hypot (nearest - cam_p) > bore.reach)
         continue;
       const plan_displacement_t shift = nearest - bore.centre;
       for (const Lamp& lamp : bore.lamps) {
@@ -987,7 +1003,7 @@ namespace moppe::game {
     for (const Bore& bore : m_tunnels) {
       const plan_position_t nearest =
         terrain::nearest_image (bore.centre, cam_p, period);
-      if (hypot (nearest - cam_p) > 340.0f * m)
+      if (hypot (nearest - cam_p) > bore.reach)
         continue;
       const plan_displacement_t shift = nearest - bore.centre;
       for (const Lamp& lamp : bore.lamps) {

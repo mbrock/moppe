@@ -247,12 +247,13 @@ namespace moppe::game {
         std::vector<terrain::RoadTunnel> planned_tunnels;
         {
           constexpr meters_t min_bore = 90.0f * u::m;
-          constexpr meters_t max_bore = 640.0f * u::m;
+          constexpr meters_t max_bore = 1100.0f * u::m;
           constexpr meters_t anchor_guard = 150.0f * u::m;
           constexpr meters_t min_spacing = 800.0f * u::m;
-          constexpr meters_t min_peak_cover = 9.0f * u::m;
-          constexpr meters_t min_mid_cover = 5.0f * u::m;
-          constexpr meters_t min_shoulder_cover = 2.5f * u::m;
+          constexpr meters_t min_peak_cover = 11.0f * u::m;
+          constexpr meters_t min_peak_above_portals = 8.5f * u::m;
+          constexpr meters_t min_mid_cover = 6.0f * u::m;
+          constexpr meters_t min_shoulder_cover = 3.5f * u::m;
           constexpr grade_t max_rail_grade = 0.024f * grade[one];
           struct RailCand {
             int a = 0;
@@ -339,11 +340,12 @@ namespace moppe::game {
                   cov_b = std::max (cov_b, cover);
               }
               if (!ok || peak_cover < min_peak_cover ||
+                  ridge_excess < min_peak_above_portals ||
                   mid_min < min_mid_cover || cov_a < min_shoulder_cover ||
                   cov_b < min_shoulder_cover)
                 continue;
-              const meters_t score =
-                (surf_cost - bore_cost) + 3.0f * peak_cover;
+              const meters_t score = (surf_cost - bore_cost) +
+                                     6.0f * ridge_excess + 3.0f * peak_cover;
               cands.push_back ({ a, b, score });
             }
           }
