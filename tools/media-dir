@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Print a checked production directory, or resolve a recorder destination."""
+import argparse
+from datetime import date
+from pathlib import Path
+import shutil
+import sys
+
+
+def check_space(directory, internal):
+  free = shutil.disk_usage(directory).free / 1e9
+  if free < 20:
+    sys.exit(f"media-dir: only {free:.1f} GB free on {directory}, need 20 GB to start")
+  if internal and free < 100:
+    print(f"media-dir: {free:.1f} GB free internally, use tools/media-dir for bulk output",
+          file=sys.stderr)
+
+
+def main():
+  parser = argparse.ArgumentParser(description=__doc__)
+  parser.add_argument("project", nargs="?", default="Recordings")
+  parser.add_argument("--output", type=Path, help="explicit output to check and preserve")
+  args = parser.parse_args()
+  config = Path.home() / ".config/moppe/media-root"
+  if args.output is not None:
+    target = args.output.resolve()
+    parent = target.parent
+    while not parent.exists():
+      parent = parent.parent
+    if str(parent) == "/Volumes" or (str(target).startswith("/Volumes/") and parent == Path("/")):
+      sys.exit(f"media-dir: volume missing for {target}")
+    if config.exists():
+      check_space(parent, parent.stat().st_dev == Path.home().stat().st_dev)
+    print(args.output)
+    return
+
+  if not config.exists():
+    sys.exit(f"media-dir: set {config} to an existing external directory")
+  root = Path(config.read_text().strip())
+  if not root.is_absolute() or not root.is_dir() or root.stat().st_dev == Path.home().stat().st_dev:
+    sys.exit(f"media-dir: external directory unavailable: {root}. Connect the drive.")
+  if not args.project or Path(args.project).name != args.project or args.project == "..":
+    parser.error("use one project name without slashes")
+  check_space(root, False)
+  dest = root / date.today().isoformat() / args.project
+  for directory in (dest.parent, dest):
+    if directory.is_symlink():
+      sys.exit(f"media-dir: refusing symlink {directory}")
+    directory.mkdir(exist_ok=True)
+  print(dest)
+
+
+if __name__ == "__main__":
+  main()

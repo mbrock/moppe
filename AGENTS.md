@@ -1,5 +1,34 @@
 # Moppe Development Guidelines
 
+## Disk budget for recordings and experiments
+
+- On a Mac with `~/.config/moppe/media-root`, keep the main checkout,
+  normal incremental build and player saves local. Put films, comparison
+  runs, frame dumps, generated worlds for experiments, temporary builds
+  and their caches on the external drive. This applies to subagents too.
+  Start each batch with `out=$(tools/media-dir road-study) || exit 1`
+  then use e.g. `tools/record "$out/ride.mp4" play --seconds 10`.
+  Put the whole working directory there, including intermediate files.
+  Quote paths. If the drive is absent, stop bulk work and report it.
+- `tools/record ride.mp4` and `tools/play-record` default to dated external
+  Recordings on configured machines. Explicit paths still win. Reserve local
+  paths for small checks or requested destinations. Avoid bulk writes to
+  build/, ~/Movies, /tmp and agent attachment stores. Link to the full
+  external outputs and attach only small previews.
+- Check `df -h "$HOME" "$out"` before a batch. Below 100 GB free internally,
+  defer large local jobs and report the largest contributors with
+  `wtfs -x -q -n 12 build`. Budget for intermediates and keep at least
+  20 GB free on the output disk throughout. Recorder checks are at startup.
+- Reuse the primary build where safe. For isolated parallel jobs use
+  external worktrees and build directories. At handoff report retained
+  paths and sizes. Remove only your own disposable scratch after checking
+  results. Retire your temporary worktrees with git worktree remove after
+  checking ignored assets, changes and branch retention. Never force removal,
+  prune other workers' trees, or delete saves, recordings or agent history.
+- Setup on another machine is optional. Create a dedicated directory on
+  a mounted external drive, then put its absolute path alone in
+  `~/.config/moppe/media-root`. Without that file recorder defaults stay local.
+
 ## If master diverged on 2026-12-19
 - We rewrote master after `76094451` to remove 37 generated wiki MP4s. The old tip `6c645329` and its replacement `7e013d7d` have identical files. Fetch with `git fetch origin` and **do not merge the old history back**.
 - Save uncommitted work first. If your branch includes the old history, identify the last old upstream commit before your local work (`git merge-base HEAD 6c645329` if available). Check `git log <old-base>..HEAD` shows only your work, then run `git rebase --onto origin/master <old-base>`.

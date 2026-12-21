@@ -2,7 +2,7 @@
 """Launch (or attach to) Moppe and record its window + microphone commentary.
 
 Uses macOS `screencapture -v` with the window bounds in display points.
-Saves to /tmp/moppe-play-<timestamp>.mov and updates /tmp/moppe-play-latest.mov.
+Uses configured external media storage (otherwise /tmp) and updates /tmp/moppe-play-latest.mov.
 """
 
 from __future__ import annotations
@@ -141,9 +141,9 @@ def parse_args(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
   else:
     own, extra = argv, []
   parser = argparse.ArgumentParser(
-      description="Record Moppe gameplay and microphone commentary to a temporary MOV."
+      description="Record Moppe gameplay and microphone commentary to a MOV."
   )
-  parser.add_argument("--out", help="Output MOV path (default: /tmp/moppe-play-<timestamp>.mov)")
+  parser.add_argument("--out", help="Output MOV path (default: configured external Recordings or /tmp)")
   parser.add_argument("--mic", help="Substring of microphone name (default: DJI / Wireless Microphone)")
   parser.add_argument("--attach", action="store_true", help="Record an already-running Moppe window")
   parser.add_argument("--seconds", type=float, default=0.0, help="Optional maximum recording duration in seconds")
@@ -156,17 +156,24 @@ def parse_args(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
 def main() -> int:
   args, moppe_args = parse_args(sys.argv[1:])
 
+  directory = Path("/tmp")
+  if (Path.home() / ".config/moppe/media-root").is_file():
+    command = [str(ROOT / "tools/media-dir")]
+    if args.out:
+      command.append("--output=" + args.out)
+    result = subprocess.run(command, text=True, stdout=subprocess.PIPE)
+    if result.returncode:
+      return result.returncode
+    directory = Path(result.stdout.strip())
+  name = f"moppe-play-{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}.mov"
+  out_path = Path(args.out).absolute() if args.out else directory / name
+  out_path.parent.mkdir(parents=True, exist_ok=True)
+
   mic: tuple[str, str] | None = None
   if not args.no_audio:
     mic = choose_mic(args.mic)
     if not mic:
       print("play-record: warning: no microphone found, recording video only", file=sys.stderr)
-
-  out_path = Path(
-      args.out or f"/tmp/moppe-play-{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}.mov"
-  )
-  out_path = out_path.absolute()
-  out_path.parent.mkdir(parents=True, exist_ok=True)
 
   moppe_proc: subprocess.Popen[bytes] | None = None
   if not args.attach:

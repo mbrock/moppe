@@ -2,6 +2,8 @@
 # Record a video of the game, to show a feature or to judge one in motion.
 #
 #   tools/record OUTPUT.mp4 [SCENE] [OPTIONS] [-- MOPPE ARGS...]
+# With ~/.config/moppe/media-root, bare names go to dated external Recordings.
+# Use ./name.mp4 for an explicit local file.
 #
 # The game records itself (MOPPE_VIDEO, moppe/shared/video.hh): it steps the
 # world a sixtieth of a second per rendered frame and pipes the frames to
@@ -207,6 +209,14 @@ fi
 [[ $# -ge 1 ]] || usage
 output=$1
 shift
+if [[ -f "$HOME/.config/moppe/media-root" ]]; then
+  if [[ $output == */* ]]; then
+    output=$("$root/tools/media-dir" --output="$output")
+  else
+    media=$("$root/tools/media-dir")
+    output="$media/$output"
+  fi
+fi
 mkdir -p "$(dirname "$output")"
 output=$(cd "$(dirname "$output")" && pwd)/$(basename "$output")
 
@@ -640,7 +650,7 @@ if [[ -n $sound && ($sound != full && $sound != body || -n $web) ]]; then
 fi
 
 if [[ ${#control[@]} -gt 0 || -n $sound || -n $audio ]]; then
-  scratch=$(mktemp -d "${TMPDIR:-/tmp}/moppe-record.XXXXXX")
+  scratch=$(mktemp -d "$(dirname "$output")/.moppe-record.XXXXXX")
   trap 'rm -rf "$scratch"' EXIT
 fi
 if [[ ${#control[@]} -gt 0 ]]; then
