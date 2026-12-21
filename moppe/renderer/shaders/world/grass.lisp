@@ -441,6 +441,31 @@
      (vec3 (+ (swizzle h :x) (dot phase delta))
            (swizzle slope :x) (swizzle slope :y))))
 
+(define-shader-function soil-on-face (up)
+  (smoothstep 0.63 0.78 up))
+
+(define-shader-function soil-on-grade (grade)
+  (soil-on-face (/ 1.0 (sqrt (+ 1.0 (dot grade grade))))))
+
+;;; On the built tread, root at the crowned road surface.
+(define-shader-abstraction shoot-plane (point track route)
+  `(let* ((centre ,point)
+          (strip ,track)
+          (road ,route))
+     (only-where (> strip 0.5) (sward-plane centre)
+       (let* ((ac (road-point-across road))
+              (hw (road-point-half-width road))
+              (along (road-point-along road))
+              (bed (road-tread-height
+                    (road-point-centre road) ac
+                    (vec4 hw 0.0 (swizzle road-shape :z)
+                          0.0)))
+              (top (road-relief along ac hw
+                                (road-point-shoulder road)
+                                0.0 1.0)))
+         (vec3 (- (+ bed top) 0.013)
+               (road-point-slope road))))))
+
 ;;; The coarse shore lane is a habitat estimate. A fine depression
 ;;; flooded by an actual sheet must not sprout daisies under water.
 (define-shader-abstraction dry-shoots (xz y)
@@ -595,10 +620,22 @@
                  (heather (* (- 1.0 strip) (grass-medium-heather medium)))
                  (wanted (* area (shoot-detail pixels heather) fade 64.0))
                  (identity (cell-identity cell))
-                 (shoots (lod-shoots wanted identity (uint 64)))
                  ;; The leaflets can still cover pixels after the grass
                  ;; thins out. Retire a complete fan, never half a frond.
                  (fans (* 2.15 site fade fronds clear))
+                 ;; The habitat normal is interpolated over many metres.
+                 ;; Check the actual triangle once per surviving patch,
+                 ;; before the LOD counts and their vertex ramps diverge.
+                 (possible (> (lod-presence (max wanted fans)
+                                            (lod-phase identity))
+                              0.0008))
+                 (plane (only-where possible (vec3 0.0 0.0 0.0)
+                          (shoot-plane centre strip road)))
+                 (hold (if possible
+                           (soil-on-grade (swizzle plane :yz)) 0.0))
+                 (wanted (* wanted hold))
+                 (fans (* fans hold))
+                 (shoots (lod-shoots wanted identity (uint 64)))
                  (fan-count (lod-shoots fans identity (uint 3))))
             (when (or (> fan-count (uint 0)) (> shoots (uint 0)))
               (let* ((pool (atomic-add arguments (uint 80) (uint 1))))
@@ -623,22 +660,6 @@
                          (fringe (mix 0.112 0.44 (* mound mound mound)))
                          (tuft-height (mix fringe (max lift fringe)
                                            (smoothstep 0.02 0.42 turf)))
-                         ;; On the built tread, root at the crowned road
-                         ;; surface, not the triangle under the earthwork.
-                         (plane
-                           (only-where (> strip 0.5) (sward-plane centre)
-                             (let* ((ac (road-point-across road))
-                                    (hw (road-point-half-width road))
-                                    (along (road-point-along road))
-                                    (bed (road-tread-height
-                                          (road-point-centre road) ac
-                                          (vec4 hw 0.0 (swizzle road-shape :z)
-                                                0.0)))
-                                    (top (road-relief along ac hw
-                                                      (road-point-shoulder road)
-                                                      0.0 1.0)))
-                               (vec3 (- (+ bed top) 0.013)
-                                     (road-point-slope road)))))
                          (tint (mix tint (vec3 0.58 0.525 0.231) (* 0.71 strip)))
                          (tuft-height (mix tuft-height (+ 0.105 (* 0.102 crop))
                                            strip))
@@ -1837,6 +1858,14 @@
                  (shadow-compare :sampler :binding 3)))
   (let* ((dx (derivative-x grain-xz))
          (dy (derivative-y grain-xz))
+         ;; Rebased plan coordinates retain their derivatives far
+         ;; from the origin. Read them before any fragment rejects.
+         (dh-x (derivative-x (swizzle ground-position :y)))
+         (dh-y (derivative-y (swizzle ground-position :y)))
+         (face (cross3 (vec3 (swizzle dx :x) dh-x (swizzle dx :y))
+                       (vec3 (swizzle dy :x) dh-y (swizzle dy :y))))
+         (up (/ (abs (swizzle face :y))
+                (sqrt (max 1e-20 (dot face face)))))
          (field-xz (swizzle ground-position :xz))
          (turf (swizzle medium :x))
          (bank (swizzle cover :w))
@@ -1865,7 +1894,10 @@
                                 road-found))
            (faces (swizzle road :xy))
            (verge (swizzle road :zw))
-           (room (* (contact-cover (contact-at (- ground-position eye)))
+           (room (* (soil-on-face
+                      (mix (+ up (* 0.16 (- clump 0.5))) 1.0
+                           (smoothstep 10.0 34.0 distance)))
+                    (contact-cover (contact-at (- ground-position eye)))
                     (flag-cover (- ground-position eye))))
            (open (* room (yard-cover field-xz floor-a size-a floor-b size-b
                                 floor-c size-c hearth)
@@ -2353,8 +2385,14 @@
                                              (shoot-bend pxz g-norm)))
                                    (hue (plant-hash fid (uint 6)))
                                    (hit (contact-at (- root eye)))
-                                   (free (> (* (contact-cover hit)
-                                              (flag-cover (- root eye))) 0.5)))
+                                   (hold (soil-on-grade (swizzle plane :yz)))
+                                   (grows (or fallen
+                                              (> hold (plant-hash fid
+                                                                  (uint 29)))))
+                                   (free (and grows
+                                              (> (* (contact-cover hit)
+                                                    (flag-cover (- root eye)))
+                                                 0.5))))
                               (when (and free (< fold 1.0))
                                 (write-shoot slice
                                   (if fallen 1.0 (* share (- 1.0 fold)))))

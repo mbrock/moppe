@@ -84,6 +84,21 @@ the fine ridges of the bark and the changing heights of the soil across
 the root fan. The field helps the grass and the closing seam. The wood
 still casts its own shadow.
 
+## Where the meadow meets a cut
+
+A broad habitat sample can cover both a meadow and the cliff below
+it. At the [limestone face](../tools/cleavage.shots) look along the
+top edge. The blades, ferns and flowers withdraw as the actual ground
+turns down. The local test uses the same three terrain vertices as the
+rooting plane, or the crown of the road on a track. The upright part
+of the normal controls how many shoots survive, from all at 0.78 to
+none at 0.63. Fallen litter can still rest against a steep face.
+
+The low sheet of grass between patches measures the normal across
+neighbouring pixels. Read its horizontal derivatives relative to the
+camera to keep the fine gradient in the last kilometres of the map.
+Between 10 and 34 metres, let the broader habitat take over again.
+
 ## Different outlines at the surface and on the bed
 
 See the [four close views](../tools/rock-contacts.shots) with no shore plan.
