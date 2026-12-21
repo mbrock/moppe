@@ -33,6 +33,44 @@ namespace moppe::nhal::world {
     closed (std::span (mesh.indices).subspan (60), 162);
   }
 
+  MOPPE_TEST (water_rays_have_the_same_320_faces_and_no_missing_tips) {
+    const auto& patches = BoulderField::reflection_patches ();
+    const auto faces = std::span (boulder_topology ().indices).subspan (60);
+    render::BoulderInstance stone {};
+    stone.radius = 1.18f * u::m;
+    for (const auto seed : { 0u, 57u, 0x7fc08000u }) {
+      stone.seed = seed;
+      const BoulderHull hull (stone);
+      const BoulderField field (hull, BoulderField::cells (stone.radius));
+      const auto& rows = field.mirror;
+      MOPPE_CHECK (rows.size () == 263);
+      for (std::size_t k = 0; k < patches.size (); ++k) {
+        const auto& ids = patches[k];
+        const auto unpack = [&] (int i) {
+          return std::pair { int (ids[i]) % 256, int (ids[i]) / 256 };
+        };
+        const auto [a, ab] = unpack (0);
+        const auto [b, bc] = unpack (1);
+        const auto [c, ca] = unpack (2);
+        const std::array indices {
+          a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca
+        };
+        for (std::size_t j = 0; j < indices.size (); ++j) {
+          const auto i = indices[j];
+          MOPPE_CHECK (i == faces[k * 12 + j]);
+          const auto& p = rows.at (100 + i);
+          const auto vertex = displacement (Vec3 (p[0], p[1], p[2]));
+          MOPPE_CHECK (vertex == hull.offsets.at (i));
+          for (const auto& bound : { rows.at (k / 4), rows.at (20 + k) }) {
+            const auto centre =
+              displacement (Vec3 (bound[0], bound[1], bound[2]));
+            MOPPE_CHECK ((vertex - centre).magnitude () <= bound[3] * u::m);
+          }
+        }
+      }
+    }
+  }
+
   MOPPE_TEST (cleaved_stone_ray_mesh_keeps_its_buried_side_and_full_crown) {
     render::BoulderInstance stone {};
     stone.radius = 1.25f * u::m;

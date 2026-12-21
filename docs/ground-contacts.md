@@ -166,8 +166,37 @@ vanishes, and on frozen water.
 Close to the boundary the reflected ray probes the opaque depth at
 distances down to 2.5 cm, then rejoins the usual sequence from 40 cm
 out. This catches the underside of a leaning stone without shrinking
-the search for the opposite bank. The query still needs the reflected
-object on screen.
+the search for the opposite bank.
+
+Tilt down in [the four mirror shots](../tools/water-mirror.shots).
+A reflection can show the crown after it leaves the picture. Where
+screen depth loses the surface, follow the reflected ray through the
+nearby boulders. Split 2.32 m into two equal segments. Every object
+within 60 cm of a cell appears in its list. Therefore each midpoint
+supplies all candidates for its entire segment. A hit in the first
+segment finishes the search.
+
+The distance samples themselves can miss a tip. The ray intersects
+the 320 triangles before moss and snow lift the crown. Each of the 20
+original faces has four children with four triangles apiece. Bound each
+group by a sphere around its sculpted corners, then test only surviving
+triangles. All stones share one 80-row index. Per stone, 100 spheres,
+162 vertices and one tint take 4,208 bytes. With all 96 tables active,
+the additional grid data stays under 396 KiB.
+
+At the hit use the actual opaque colour if its depth agrees. Otherwise
+light the facet with the local sky and sun, darken its wet foot and
+allow snow on the upper faces in winter. This fallback approximates
+the surface colour. It leaves out fine mineral detail and vegetation.
+The last 70 cm fade into the distant reflection. This short trace
+covers stone within 14 m of the eye. Distant banks, trees, boats and
+people still depend on the picture and the horizon.
+
+A Metal check sent 2,097,152 rays through two arrangements of stones
+on a corner of the 80 km map. The shader found the same 723,976 hits as
+a double-precision triangle search. The largest distance difference
+was below 0.01 mm. These measurements cover the bare mesh, before
+the surface shading and the blend at the screen boundary.
 
 ## Where ice closes around rock
 

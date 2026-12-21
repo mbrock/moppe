@@ -171,6 +171,24 @@ namespace moppe::nhal::world {
     }
   }
 
+  const BoulderField::Patches& BoulderField::reflection_patches () {
+    // Pack the corners A, B, C with their succeeding midpoints AB,
+    // BC, CA. Each number is two unsigned bytes, exact in a float.
+    static const auto table = [] {
+      const auto fine = std::span (boulder_topology ().indices).subspan (60);
+      Patches result {};
+      for (int k = 0; k < patches; ++k) {
+        const auto f = fine.subspan (12 * k, 12);
+        result[k] = { float (f[0] + 256 * f[1]),
+                      float (f[4] + 256 * f[5]),
+                      float (f[8] + 256 * f[2]),
+                      0.f };
+      }
+      return result;
+    }();
+    return table;
+  }
+
   int BoulderField::cells (meters_t radius) {
     // Angular interpolation error grows with radius and decreases roughly
     // quadratically with resolution. Keep the table fixed as the eye moves.
@@ -187,6 +205,30 @@ namespace moppe::nhal::world {
     const int pitch = side + 1;
     std::vector<meters_t> image (rows.size ()), next (rows.size ());
     const auto faces = std::span (boulder_topology ().indices).subspan (60);
+    // Bound a group after sculpting. A sharply cut face can leave
+    // the cone of its original patch. The sphere contains every corner
+    // and therefore all the triangles between them.
+    const auto sphere = [&] (std::span<const std::uint16_t> group) {
+      displacement_t centre {};
+      for (const auto i : group)
+        centre += hull.offsets[i];
+      centre /= float (group.size ());
+      meters_t r {};
+      for (const auto i : group)
+        r = std::max (r, (hull.offsets[i] - centre).magnitude ());
+      const auto p = displacement_value (centre);
+      return Lane { p[0], p[1], p[2], meters_value (r + .00002f * u::m) };
+    };
+    for (int k = 0; k < parents; ++k)
+      mirror[k] = sphere (faces.subspan (48 * k, 48));
+    for (int k = 0; k < patches; ++k)
+      mirror[parents + k] = sphere (faces.subspan (12 * k, 12));
+    for (int k = 0; k < vertices; ++k) {
+      const auto p = displacement_value (hull.offsets[k]);
+      mirror[parents + patches + k] = { p[0], p[1], p[2], 0.f };
+    }
+    const auto tint = hull.tint;
+    mirror.back () = { tint.r / 255.f, tint.g / 255.f, tint.b / 255.f, 1.f };
     for (std::size_t k = 0; k < faces.size (); k += 3)
       project_triangle (hull.offsets[faces[k]],
                         hull.offsets[faces[k + 1]],

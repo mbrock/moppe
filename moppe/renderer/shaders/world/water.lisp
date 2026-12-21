@@ -26,9 +26,125 @@
 ;;; dimmed channel by channel over the distance the view travels under
 ;;; water, which also scatters its own green.  The reflection marches the
 ;;; mirrored ray across the copied depth to find the banks, trees, and hills
-;;; on screen, and falls back on the sky.  Foam is lit like the ground.  The
+;;; on screen. Nearby boulders also reflect beyond the border. More distant
+;;; misses see the horizon and sky. Foam is lit like the ground. The
 ;;; water's motion is the current's, so the temporal resolve follows the
 ;;; streaming pattern.
+
+;;; A piece of granite can fill the reflection after the last visible
+;;; pixel of the stone itself has passed the edge of the screen. Trace
+;;; the portion that left the picture against the actual 320 faces.
+;;; All positions are relative to the start of the mirrored ray.
+(define-shader-function mirror-sphere (delta ray r limit)
+  (let* ((d (- delta (* ray (clamp (dot delta ray) 0.0 limit)))))
+    (<= (dot d d) (* r r))))
+
+(define-shader-function mirror-triangle (a b c ray best)
+  (let* ((e (- b a))
+         (f (- c a))
+         (n (cross3 e f))
+         (det (dot n ray))
+         (q (cross3 a ray))
+         (u (dot f q))
+         (v (- 0.0 (dot e q)))
+         (flip (if (> det 0.0) 1.0 -1.0))
+         (den (abs det))
+         (t0 (/ (* flip (dot a n)) (max den 1e-10)))
+         (inside (and (>= (* flip u) 0.0) (>= (* flip v) 0.0)
+                      (<= (* flip (+ u v)) den))))
+    (if (and inside (> den 1e-10) (> t0 0.001) (< t0 (swizzle best :w)))
+        (vec4 (* (- 0.0 flip) n) t0) best)))
+
+;;; Each patch comprises four little triangles sharing six vertices.
+(define-shader-abstraction mirror-corner (base shift index)
+  `(+ ,shift (swizzle (buffer-element contacts (+ ,base (uint ,index))) :xyz)))
+
+(define-shader-abstraction mirror-patch (base shift ray indices last)
+  `(let* ((mid (floor (* (swizzle ,indices :xyz) 0.00390625)))
+          (v (- (swizzle ,indices :xyz) (* 256.0 mid)))
+          (a (mirror-corner ,base ,shift (swizzle v :x)))
+          (b (mirror-corner ,base ,shift (swizzle v :y)))
+          (c (mirror-corner ,base ,shift (swizzle v :z)))
+          (ab (mirror-corner ,base ,shift (swizzle mid :x)))
+          (bc (mirror-corner ,base ,shift (swizzle mid :y)))
+          (ca (mirror-corner ,base ,shift (swizzle mid :z)))
+          (hit-a (mirror-triangle a ab ca ,ray ,last))
+          (hit-b (mirror-triangle ab b bc ,ray hit-a))
+          (hit-c (mirror-triangle ca bc c ,ray hit-b)))
+     (mirror-triangle ab bc ca ,ray hit-c)))
+
+;;; The mirror rows immediately precede the stone's distance field.
+;;; Bounds on the 20 parents and 80 patches enclose the deformed
+;;; corners. A plane from the distance field cannot bound a ray here.
+(define-shader-abstraction mirror-hull (first topology shift ray limit)
+  `(let* ((base ,first)
+          (corners (+ base (uint 100))))
+     (counted-fold (i (uint 20) old (vec4 0.0 0.0 0.0 ,limit))
+       (let* ((parent (buffer-element contacts (+ base i)))
+              (d (+ ,shift (swizzle parent :xyz))))
+         (only-where (mirror-sphere d ,ray (swizzle parent :w) (swizzle old :w))
+             old
+           (counted-fold (j (uint 4) best old)
+             (let* ((k (+ (* i (uint 4)) j))
+                    (bound (buffer-element contacts (+ base (uint 20) k)))
+                    (p (+ ,shift (swizzle bound :xyz))))
+               (only-where (mirror-sphere p ,ray (swizzle bound :w)
+                                           (swizzle best :w))
+                   best
+                 (let* ((ids (buffer-element contacts (+ ,topology k))))
+                   (mirror-patch corners ,shift ,ray ids best))))))))))
+
+(define-shader-function mirror-granite (hit tint ray sun sky light frozen)
+  (let* ((n (normalize (swizzle hit :xyz)))
+         (height (* (swizzle ray :y) (swizzle hit :w)))
+         (dry (smoothstep 0.02 0.18 height))
+         (snow (* frozen dry (smoothstep 0.02 0.61 (swizzle n :y))))
+         (base (mix (* (srgb tint) (mix 0.28 0.79 dry))
+                    (vec3 0.87 0.93 1.0) snow))
+         (open (clamp (+ 0.48 (* 0.38 (swizzle n :y)) (* 0.17 dry)) 0.12 1.0)))
+    (* base (+ (* open sky) (* sun (max 0.0 (dot n light)))))))
+
+;;; The existing index includes shapes out to 60 cm beyond each cell.
+;;; The cell at a segment's midpoint therefore covers every possible
+;;; hit in 1.16 m. A second midpoint covers the next segment if needed.
+(define-shader-abstraction mirror-bank (origin ray sky sun light frozen distant)
+  `(let* ((header (buffer-element contacts (uint 0)))
+          (side (swizzle header :y))
+          (start ,origin)
+          (dir ,ray))
+     (counted-fold (part (uint 2) prior (vec4 ,distant 2.32)
+                         :until (<= (swizzle prior :w) 1.16))
+       (let* ((middle (+ start (* dir (+ 0.58 (* 1.16 (float part))))))
+              (at (+ (* (swizzle middle :xz) (swizzle header :z))
+                     (* (vec2 0.5 0.5) side)))
+              (cell (floor at))
+              (row (+ 1.0 (swizzle cell :x) (* side (swizzle cell :y))))
+              (span (buffer-element contacts (uint row)))
+              (table (uint (swizzle span :z)))
+              (count (uint (swizzle span :w)))
+              (first (uint (+ (swizzle span :x)
+                              (* 2.0 (- (swizzle span :y) (swizzle span :w)))))))
+         (counted-fold (k count nearest prior)
+           (let* ((addr (+ first (* k (uint 2))))
+                  (shape (buffer-element contacts addr))
+                  (axes (buffer-element contacts (+ addr (uint 1))))
+                  (centre (vec3 (swizzle shape :x) (swizzle axes :w)
+                                (swizzle shape :y)))
+                  (shift (- centre start))
+                  (limit (swizzle nearest :w)))
+             (only-where (mirror-sphere shift dir (swizzle shape :z) limit)
+                 nearest
+               (let* ((base-row (- (uint (swizzle axes :x)) (uint 263)))
+                      (hit (mirror-hull base-row table shift dir limit)))
+                 (only-where (< (swizzle hit :w) limit)
+                     nearest
+                   (let* ((tint (buffer-element contacts
+                                   (+ base-row (uint 262))))
+                          (lit (mirror-granite hit (swizzle tint :xyz) dir
+                                               ,sun ,sky ,light ,frozen)))
+                     (vec4 (mix ,distant lit (swizzle axes :z))
+                           (swizzle hit :w))))))))))))
+
 
 ;;; The water level's rise across a sample, x and z, in the heights' units.
 (define-shader-abstraction sheet-rise (sheet cell size)
@@ -1203,7 +1319,39 @@
                                          scene-uv-scale)
                                       0.0)
                         :xyz))
-         (reflection (mix beyond seen trust))
+         ;; Keep the screen sample where it has both colour and
+         ;; depth. A stone outside the picture may still cover the sky.
+         (trace (and front (> (swizzle foot :z) 0.0) (< distance 14.0)
+                     (< trust 0.999) (> worth 0.0)))
+         (bank-ray (only-where trace (vec4 beyond 2.32)
+                     (mirror-bank world-rel mirrored sky-light sun-light
+                                  light frozen beyond)))
+         (smooth-edge (* worth (- 1.0 (smoothstep 10.0 14.0 distance))
+                         (- 1.0 (smoothstep 1.62 2.32 (swizzle bank-ray :w)))))
+         ;; A ray can also skip a thin part of an on-screen silhouette.
+         ;; If the face projects to matching opaque depth, recover the
+         ;; actual minerals, moss and lighting of that point. A nearer
+         ;; occluder or the sky cannot lend it their colour.
+         (face
+           (only-where (> smooth-edge 0.0) (swizzle bank-ray :xyz)
+             (let* ((hit (+ world-rel (* mirrored (swizzle bank-ray :w))))
+                    (c (* view-proj (vec4 hit 1.0)))
+                    (uv0 (scene-uv c (swizzle temporal :zw)))
+                    (uv (* (clamp uv0 (vec2 0.0 0.0) scene-uv-max)
+                           scene-uv-scale))
+                    (extent (abs (- uv0 (vec2 0.5 0.5))))
+                    (edge (max (swizzle extent :x) (swizzle extent :y)))
+                    (z (swizzle (sample-level beneath-depth nearest-clamp
+                                               uv 0.0) :x))
+                    (gap (abs (- (swizzle c :w)
+                                 (/ (swizzle c :z) (max z 1e-7)))))
+                    (w (* (step 0.0 (swizzle c :w))
+                          (- 1.0 (smoothstep 0.025 0.11 gap))
+                          (- 1.0 (smoothstep 0.464 0.496 edge))))
+                    (color (sample-level beneath linear-clamp uv 0.0)))
+               (mix (swizzle bank-ray :xyz) (swizzle color :xyz) w))))
+         (behind (mix beyond face smooth-edge))
+         (reflection (mix behind seen trust))
          ;; Through the water: the bed a little displaced by the ripples
          ;; (unless that would show something standing in front of the
          ;; water), and the distance the view travels down to it, from the

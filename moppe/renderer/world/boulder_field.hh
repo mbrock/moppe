@@ -33,5 +33,14 @@ namespace moppe::nhal::world {
       0.f * u::m, .06f * u::m, .22f * u::m, .60f * u::m
     };
     std::vector<Lane> rows;
+
+    // Water rays intersect triangles, not the interpolated distance.
+    // The 20 first faces each have four children, each of those four
+    // triangles. Store bounding spheres, vertices and display tint here.
+    // Topology is shared by all stones in the grid.
+    static constexpr int parents = 20, patches = 80, vertices = 162;
+    using Patches = std::array<Lane, patches>;
+    static const Patches& reflection_patches ();
+    std::array<Lane, parents + patches + vertices + 1> mirror;
   };
 }

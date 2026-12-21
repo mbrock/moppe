@@ -44,6 +44,7 @@ namespace moppe::nhal::world {
       };
 
     std::array<std::uint32_t, side * side> cursor {};
+    std::array<std::uint32_t, side * side> rock_count {};
     std::uint32_t count = 0;
     std::uint32_t fields = 0;
     const auto reserve = [&] (int cell, displacement_t) {
@@ -78,8 +79,14 @@ namespace moppe::nhal::world {
       }
       for (const auto& s : stones)
         if (s.field && s.coverage > proportion_t {}) {
-          visit (s.instance.centre, s.field->bound, reserve);
-          fields += std::uint32_t (s.field->rows.size ());
+          visit (s.instance.centre,
+                 s.field->bound,
+                 [&] (int cell, displacement_t d) {
+                   reserve (cell, d);
+                   ++rock_count[cell];
+                 });
+          fields +=
+            std::uint32_t (s.field->rows.size () + s.field->mirror.size ());
         }
     }
     if (!count) {
@@ -90,6 +97,14 @@ namespace moppe::nhal::world {
 
     // One write-only slice. Shared root and cube tables follow the cell spans.
     std::uint32_t start = 1 + side * side;
+    // The last entries of each span are 3-D stones. A reflected ray
+    // reads only these. All use one table of triangle indices.
+    const auto topology =
+      std::ranges::any_of (rock_count, [] (auto n) { return n != 0; })
+        ? start + 2 * count
+        : 0u;
+    if (topology)
+      fields += BoulderField::patches;
     const auto slice =
       arena.allocate ((start + 2 * count + fields) * sizeof (ContactLane));
     const auto put = [&] (std::uint32_t i, const ContactLane& value) {
@@ -104,7 +119,9 @@ namespace moppe::nhal::world {
            meters_value (band) });
     for (unsigned i = 0; i < cursor.size (); ++i) {
       const auto n = cursor[i];
-      put (1 + i, { float (start), float (n), 0, 0 });
+      put (
+        1 + i,
+        { float (start), float (n), float (topology), float (rock_count[i]) });
       cursor[i] = start;
       start += 2 * n;
     }
@@ -114,6 +131,8 @@ namespace moppe::nhal::world {
         out + sizeof (ContactLane) * start, rows.data (), rows.size_bytes ());
       start += std::uint32_t (rows.size ());
     };
+    if (topology)
+      append (BoulderField::reflection_patches ());
     for (std::size_t i = 0; i < roots.size (); ++i) {
       if (!tables[i])
         continue;
@@ -144,6 +163,7 @@ namespace moppe::nhal::world {
       if (!s.field || s.coverage <= proportion_t {})
         continue;
       const auto& f = *s.field;
+      append (f.mirror);
       // Kind 4 selects a sculpted volume. Keep its absolute
       // lane index, resolution, coverage and vertical offset in row two.
       visit (s.instance.centre, f.bound, [&] (int cell, displacement_t delta) {

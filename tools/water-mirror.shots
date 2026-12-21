@@ -1,0 +1,12 @@
+# Look down until the crown leaves the picture. The stone still
+# interrupts the band of sky in the water beneath it.
+# MOPPE_HUD=none MOPPE_DAY=0 MOPPE_WEATHER=clear \
+#   MOPPE_OPENING="$PWD/tools/water-mirror.shots" MOPPE_VIDEO_HEIGHT=1080 \
+#   tools/record /tmp/mirror.mp4 opening --audio --size 960x540 \
+#   --clock 14.45 --seconds 16 -- --world-size 80 --terrain-resolution 4096 \
+#   --graphics-quality cinematic --render-scale 1
+world seed 123 resolution 4096 profile play km 80
+shot moss eye 55183.644 80.678 19507.142 heading -120 pitch -13 fov 42 hold 4 truck .55 tilt -14 sway 0
+shot pool eye 36544.8 122.32 33196.18 heading 60 pitch -16 fov 43 hold 4 truck .4 tilt -15 sway 0
+shot square eye 36210.153 128.577 32662.416 heading 90 pitch -12.72 fov 39 hold 4 truck .70 tilt -19 sway 0
+shot lily eye 38467.330 68.176 29905.614 heading -15 pitch -14 fov 40 hold 4 truck .65 tilt -12 sway 0
