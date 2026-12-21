@@ -138,6 +138,25 @@ namespace moppe::game {
       return true;
     }
 
+    std::optional<Jetty>
+    village_pier (const VillageVisit& village,
+                  const WorldGround& ground,
+                  const WorldPlaces::TrunkGatherer& gather) {
+      const auto site = ground.place_ground ();
+      for (const auto& [bank, water] : village.berths) {
+        auto pier = shore_pier_between (bank, water, site.water (water), site);
+        if (!pier)
+          continue;
+        const auto reach = pier->length + 4.f * u::m;
+        const auto trees = gather ? gather (pier->root, reach)
+                                  : ground.trunks.gather (pier->root, reach);
+        pier = fit_shore_trees (*pier, site, trees, {});
+        if (pier && fit_bearings (*pier, ground, .9f * proportion[one]))
+          return pier;
+      }
+      return {};
+    }
+
     // Start at the wet lip of the outlet. Follow its connected sheet,
     // including across a world seam, rather than the nearest bank of
     // any water at roughly the right height.
@@ -351,6 +370,29 @@ namespace moppe::game {
       &layout,
       &ground.generated.route_graph ());
     append_base_clearings (base, layout);
+    if (const char* file = environment ("MOPPE_VILLAGE_PLAN"); file && *file) {
+      std::ifstream in (file);
+      if (!in)
+        throw std::runtime_error ("cannot open MOPPE_VILLAGE_PLAN");
+      village = read_village_plan (in,
+                                   ground.place_ground (),
+                                   world_seed,
+                                   ground.world.resolution,
+                                   ground.generated.route_graph ());
+      village->claim (layout, ground.place_ground ());
+      std::cerr << "moppe: village "
+                << (village->place < route_names.size ()
+                      ? route_names[village->place]
+                      : std::string ("without a name"))
+                << ": " << village->farms.size () << " farms\n";
+      for (const auto& farm : village->farms)
+        for (const auto& b : farm.buildings)
+          std::cerr << "moppe: village "
+                    << (b.kind == Building::Kind::house ? "house" : "barn")
+                    << " at " << meters_value (x_of (b.at)) << ' '
+                    << meters_value (y_of (b.at)) << ' '
+                    << meters_value (z_of (b.at)) << '\n';
+    }
     // Convivial nested centers and wayside terraces along the route graph.
     convivial = plan_convivial_places (ground.generated.route_graph (),
                                        ground.place_ground (),
@@ -358,6 +400,9 @@ namespace moppe::game {
                                        &layout,
                                        &base.earthworks,
                                        route_names);
+    if (village)
+      convivial.props.insert (
+        convivial.props.end (), village->props.begin (), village->props.end ());
     if (const char* file = environment ("MOPPE_SHORE_PLAN"); file && *file) {
       std::ifstream in (file);
       if (!in)
@@ -394,6 +439,9 @@ namespace moppe::game {
       earthworks.add (pad);
     for (const terrain::GradingPad& pad : convivial.earthworks.pads ())
       earthworks.add (pad);
+    if (village)
+      for (const auto& pad : village->gardens.pads ())
+        earthworks.add (pad);
     // The bus's stops, kept clear of trees and rocks.
     bus = plan_bus_line (ground.generated.roads (),
                          names,
@@ -759,6 +807,19 @@ namespace moppe::game {
                   << meters_value (pier->fitted->step) << " m\n";
       } else {
         std::cerr << "moppe: no room for a jetty among the trees\n";
+      }
+    }
+    if (village && !village->berths.empty ()) {
+      const auto pier = village_pier (*village, ground, gather_trunks);
+      if (pier) {
+        layout.stages.push_back (*pier);
+        std::cerr << "moppe: village pier at "
+                  << meters_value (x_of (pier->root)) << ' '
+                  << meters_value (y_of (pier->root)) << ' '
+                  << meters_value (z_of (pier->root)) << ", "
+                  << meters_value (pier->length) << " m\n";
+      } else {
+        std::cerr << "moppe: the village's bank takes no pier\n";
       }
     }
     if (shore)

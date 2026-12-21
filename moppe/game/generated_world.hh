@@ -210,6 +210,12 @@ namespace moppe::game {
         spatial::get<terrain::surface_elevation> (build.water));
     }
 
+    // The ground cover, open to changes until play begins. The cache is
+    // already written, so nothing done here outlives this visit.
+    map::SurfaceReadings& arriving_readings () {
+      return m_build.value ().readings;
+    }
+
     // Drop generation-only fields (hydrology grids, earthwork, sediment, and
     // unused readings) after saving the cache and before play activation.
     void trim_for_play ();

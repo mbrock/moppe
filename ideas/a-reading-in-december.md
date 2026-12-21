@@ -153,4 +153,5 @@ on another piece of land, what about it would be different, and could you
 say why?**
 
 [One village, step by step](one-village/index.html) is a first try at an
-answer, on paper.
+answer. Two of its villages can be [visited in the game](../docs/village-plan.md):
+Lillbyn, where people live, and Hällhem, which they left 22 years ago.

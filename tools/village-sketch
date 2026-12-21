@@ -20,6 +20,7 @@ import numpy as np
 from skimage.measure import approximate_polygon, find_contours
 
 from shore_centers.survey import Survey
+from village_sketch.plan import write
 from village_sketch.routes import graph
 from village_sketch.village import CELL, HALF, WIND, Land, unfold
 
@@ -56,6 +57,8 @@ def record(land, village):
     r = {"kind": t.kind, "farm": t.farm, "note": t.note}
     if t.at:
       r["at"], r["turn"] = metres(t.at), round(t.turn, 3)
+    if t.room:
+      r["room"], r["held"] = round(float(t.room), 1), round(t.held, 2)
     if t.path:
       r["path"] = [metres(p) for p in t.path[::2] + [t.path[-1]]]
     if t.mask is not None:
@@ -91,9 +94,22 @@ def main():
   ap.add_argument("world", type=Path)
   ap.add_argument("sites", type=int, nargs="*")
   ap.add_argument("--page", type=Path, help="replace the data in this page")
+  ap.add_argument("--plan", type=Path,
+                  help="write one site for the game's MOPPE_VILLAGE_PLAN")
   args = ap.parse_args()
-  _, PLACES, _, WAYS = graph(args.world)
+  period, PLACES, _, WAYS = graph(args.world)
   SURVEY = Survey(args.world)
+  if args.plan:
+    if len(args.sites) != 1:
+      ap.error("--plan takes one site")
+    at = PLACES[args.sites[0]]["at"]
+    land = Land(SURVEY, WAYS, at)
+    village = unfold(land)
+    if village.refused and not village.homes:
+      ap.error(village.refused)
+    args.plan.write_text(write(land, village, at, SURVEY.seed,
+                               SURVEY.shape[0], period[0]))
+    return
   read, kept = SURVEY.read, {}
   def once(*names):
     if names not in kept:

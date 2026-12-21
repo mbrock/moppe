@@ -953,6 +953,13 @@ namespace moppe {
           else
             floors.add (b.at, b.forward, 3.75f * u::m, 2.75f * u::m);
         }
+      // Short grass on the green, worn bare only in the middle.
+      if (const auto& v = m_places.village; v && v->green)
+        floors.add (v->green->centre,
+                    unit_direction (Vec3 (0, 0, 1)),
+                    1.f * u::m,
+                    1.f * u::m,
+                    v->green->radius);
       if (m_places.base.garage.valid)
         floors.add (m_places.base.garage.at,
                     m_places.base.garage.forward,

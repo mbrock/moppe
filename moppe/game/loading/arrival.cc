@@ -219,6 +219,14 @@ namespace moppe {
           trail.post, m_sign_names.size (), "Viken", trail.points);
         m_sign_names.emplace_back ("Viken");
       }
+      if (const auto& village = m_places.village) {
+        village->tend (m_generated_world->arriving_readings (),
+                       m_places.layout.period);
+        for (const auto& lane : village->lanes)
+          m_generated_world->add_driveway (lane.points);
+        for (const auto& path : village->paths)
+          m_generated_world->add_footpath (path.points);
+      }
       if (const auto& yard = m_places.layout.boatyard) {
         const auto& trail = yard->path;
         m_generated_world->add_footpath (trail.points);

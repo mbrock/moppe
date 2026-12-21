@@ -26,6 +26,7 @@
 #include <moppe/game/sauna_site.hh>
 #include <moppe/game/shore_plan.hh>
 #include <moppe/game/trailhead_base.hh>
+#include <moppe/game/village_plan.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/shared/riga_walk.hh>
 
@@ -55,6 +56,7 @@ namespace moppe::game {
     std::optional<SaunaSite> sauna;
     SiteTrail sauna_trail;
     std::optional<ShoreVisit> shore;
+    std::optional<VillageVisit> village;
     struct LakeLanding {
       terrain::WaterBodyId lake;
       terrain::RiverReachId outlet;

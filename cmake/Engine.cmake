@@ -279,6 +279,7 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/loose_gear.cc
   moppe/game/site_trail.cc
   moppe/game/shore_plan.cc
+  moppe/game/village_plan.cc
   moppe/game/tree_bench.cc
   moppe/game/brygga_render.cc
   moppe/game/shore_repair.cc

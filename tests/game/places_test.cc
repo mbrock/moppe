@@ -12,6 +12,7 @@
 #include <moppe/game/sprites.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/game/trailhead_base.hh>
+#include <moppe/game/village_plan.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/character.hh>
@@ -672,6 +673,171 @@ MOPPE_TEST (shore_plan_rejects_mismatches_before_placing_anything) {
     MOPPE_CHECK (rejected && places.props.empty ());
     MOPPE_CHECK (places.center_clearings.empty ());
     MOPPE_CHECK (places.earthworks.empty ());
+  }
+}
+
+namespace {
+  // The level country round the lake, as a wrapped world with one village.
+  struct VillageCountry {
+    PlaceGround ground = places_test_country ();
+    terrain::RouteGraph routes;
+
+    explicit VillageCountry (float abandoned = 0.f) {
+      ground.period = plan_extent (10000.f * u::m, 10000.f * u::m);
+      terrain::RoutePlace village;
+      village.at = plan_position (1500.f, 6300.f);
+      village.abandoned = abandoned * age[astronomy::Julian_year];
+      routes.places.push_back (village);
+    }
+
+    VillageVisit read (const std::string& steps) const {
+      std::istringstream in ("village-v1 126 4096 10000 1500 6300 " + steps);
+      return read_village_plan (in, ground, 126, 4096, routes);
+    }
+  };
+}
+
+MOPPE_TEST (village_plan_claims_the_ground_it_stands_on) {
+  const VillageCountry country;
+  const auto visit = country.read (
+    "field 1 1500 6500 40 clearing 1 1500 6350 9 "
+    "house 1480 6350 1 0 barn 1520 6350 -1 0 garden 1470 6330 0 1 "
+    "lane 3 1480 6340 1490 6320 1500 6300 path 2 1480 6340 1480 6320 "
+    "green 1500 6320 11 tree 1510 6310 12 bench 1500 6312 0 1 "
+    "berth 1500 6095 1500 6090 berth 1500 6102 1500 6095 "
+    "berth 1500 6300 1500 6290");
+  MOPPE_CHECK (visit.place == 0);
+  MOPPE_CHECK (visit.farms.size () == 1);
+  MOPPE_CHECK (visit.farms[0].kept && !visit.farms[0].ruined);
+  MOPPE_CHECK (visit.farms[0].buildings.size () == 2);
+  MOPPE_CHECK (visit.props.size () == 2 && visit.gardens.size () == 1);
+  MOPPE_CHECK (visit.lanes.size () == 1 && visit.paths.size () == 1);
+  MOPPE_CHECK (visit.berths.size () == 1);
+  PlacesPlan layout;
+  layout.period = country.ground.period;
+  visit.claim (layout, country.ground);
+  MOPPE_CHECK (layout.farms.size () == 1);
+  MOPPE_CHECK (layout.plantings.size () == 1);
+  const auto open = [&] (float x, float z) {
+    return cleared (layout, position (Vec3 (x, 81.f, z)));
+  };
+  // The ploughland, the lane and the green lie open. The rest does not.
+  MOPPE_CHECK (open (1500, 6530) && open (1495, 6311) && open (1500, 6328));
+  MOPPE_CHECK (!open (1600, 6400) && !open (1440, 6300));
+}
+
+MOPPE_TEST (village_plan_keeps_the_record_of_who_left) {
+  const char* farm = "house 1480 6350 1 0";
+  const auto left = VillageCountry (22.f).read (farm).farms.at (0);
+  MOPPE_CHECK (!left.kept && !left.ruined);
+  const auto fallen = VillageCountry (180.f).read (farm).farms.at (0);
+  MOPPE_CHECK (!fallen.kept && fallen.ruined);
+  // The bench stands where it was put. The beds have gone to grass.
+  const auto after = VillageCountry (22.f).read (
+    "house 1480 6350 1 0 garden 1470 6330 0 1 bench 1500 6312 0 1");
+  MOPPE_CHECK (after.props.size () == 1 && after.gardens.empty ());
+}
+
+MOPPE_TEST (village_plan_ways_run_on_across_the_seam) {
+  const VillageCountry country;
+  const auto visit =
+    country.read ("house 1480 6350 1 0 lane 3 9990 6300 5 6300 20 6300");
+  const auto& lane = visit.lanes.at (0);
+  MOPPE_CHECK_NEAR (meters_value (lane.distance), 30.f, .01f);
+  MOPPE_CHECK_NEAR (meters_value (x_of (lane.points.back ())), 10020.f, .01f);
+}
+
+MOPPE_TEST (village_plan_lanes_run_on_to_the_built_road) {
+  VillageCountry country;
+  const auto level = terrain::surface_elevation_point (81.f * u::m);
+  terrain::RoadNetwork network;
+  network.roads.push_back ({ .points = { plan_position (1490.f, 6200.f),
+                                         plan_position (1490.f, 6500.f) },
+                             .heights = { level, level } });
+  const terrain::RoadSurface surface (network, country.ground.period);
+  country.ground.roads = &surface;
+  const auto lane = [&] (const char* points) {
+    return country.read (std::string ("house 1440 6350 1 0 lane 2 ") + points)
+      .lanes.at (0);
+  };
+  // Surveyed to seven metres short of the carriageway that was built.
+  const auto met = lane ("1455 6340 1483 6340");
+  MOPPE_CHECK (met.points.size () == 3);
+  MOPPE_CHECK_NEAR (meters_value (x_of (met.points.back ())), 1490.f, .1f);
+  MOPPE_CHECK_NEAR (meters_value (met.distance), 35.f, .1f);
+  // One that ends far from any road is left as it was drawn.
+  MOPPE_CHECK (lane ("1430 6340 1400 6340").points.size () == 2);
+}
+
+MOPPE_TEST (village_plan_keeps_the_heath_down_while_someone_lives_there) {
+  using spatial::get;
+  const auto heather = [] (float abandoned, plan_position_t at) {
+    const VillageCountry country (abandoned);
+    const auto visit = country.read (
+      "field 1 1500 6500 60 house 1480 6350 1 0 green 1500 6320 11");
+    const terrain::TerrainDomain domain (
+      512, 512, spatial_extent_in_metres (Vec3 (10000.f, 0.f, 10000.f)));
+    map::SurfaceReadings readings (domain);
+    std::ranges::fill (get<map::heather_abundance> (readings),
+                       .8f * map::heather_abundance[mp_units::one]);
+    visit.tend (readings, country.ground.period);
+    const auto cell = domain.shifted (
+      {},
+      int (std::lround (meters_value (x_of (at)) * 512.f / 10000.f)),
+      int (std::lround (meters_value (z_of (at)) * 512.f / 10000.f)));
+    const auto i = domain.offset (cell);
+    return std::pair {
+      get<map::heather_abundance> (readings)[i].numerical_value_in (
+        mp_units::one),
+      get<map::grazing_pressure> (readings)[i].numerical_value_in (
+        mp_units::one)
+    };
+  };
+  const auto field = plan_position (1500.f, 6500.f);
+  const auto [kept, grazed] = heather (0.f, field);
+  const auto [returning, ungrazed] = heather (22.f, field);
+  const auto [wild, untouched] = heather (0.f, plan_position (3000.f, 6500.f));
+  MOPPE_CHECK (kept < .05f && grazed > .5f);
+  // Nobody drives the animals out any more, and the heath is coming back.
+  MOPPE_CHECK (returning > .15f && returning < .4f && ungrazed == 0.f);
+  MOPPE_CHECK (heather (180.f, field).first > .7f);
+  MOPPE_CHECK (wild == .8f && untouched == 0.f);
+}
+
+MOPPE_TEST (village_plan_refuses_ground_that_has_changed) {
+  const VillageCountry country;
+  const auto refused = [&] (const std::string& steps) {
+    try {
+      country.read (steps);
+    } catch (const std::runtime_error&) {
+      return true;
+    }
+    return false;
+  };
+  MOPPE_CHECK (!refused ("house 1480 6350 1 0"));
+  for (const char* steps : { "",
+                             "barn 1480 6350 1 0",
+                             "house 1500 6000 1 0",
+                             "house 1480 6350 0 0",
+                             "house 1480 6350 1",
+                             "house 1480 6350 1 0 lane 1 1480 6340",
+                             "house 1480 6350 1 0 lane 2 1480 6340 1480 6500",
+                             "house 1480 6350 1 0 berth 1500 6300 1500",
+                             "house 1480 6350 1 0 tree 1480 6300 80",
+                             "house 1480 6350 1 0 castle 1480 6300" })
+    MOPPE_CHECK (refused (steps));
+  for (const char* header : { "village-v1 125 4096 10000 1500 6300 ",
+                              "village-v1 126 2048 10000 1500 6300 ",
+                              "village-v1 126 4096 80000 1500 6300 ",
+                              "village-v1 126 4096 10000 1600 6300 " }) {
+    std::istringstream in (std::string (header) + "house 1480 6350 1 0");
+    bool threw = false;
+    try {
+      read_village_plan (in, country.ground, 126, 4096, country.routes);
+    } catch (const std::runtime_error&) {
+      threw = true;
+    }
+    MOPPE_CHECK (threw);
   }
 }
 
