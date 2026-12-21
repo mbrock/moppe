@@ -790,6 +790,7 @@ namespace moppe::nhal::world {
     device.set_uniforms (1, terrain_block (stand, water));
     bind_ground_textures (stand);
     device.set_texture (2, fine_heights ());
+    device.set_texture (14, water.levels ? water.levels : m_frame.black ());
     bind_roads ();
     device.set_buffer (5, device.upload (strips));
     device.draw (6, std::uint32_t (strips.size () / 3));
@@ -1228,7 +1229,9 @@ namespace moppe::nhal::world {
     terrain.scale = { p.scale[0],
                       p.scale[1],
                       p.scale[2],
-                      water.flow_rows ? 1.0f / float (water.flow_rows) : 0.0f };
+                      !water.levels     ? -1.f
+                      : water.flow_rows ? 1.0f / float (water.flow_rows)
+                                        : 0.0f };
     terrain.fields = { m_landscape && m_ground ? 1.0f : 0.0f,
                        stand.closure ? 1.0f : 0.0f,
                        stand.inverse_period[0],

@@ -8,7 +8,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *terrain*
-    '((scale :vec4)                ; grid step x, height scale, step z, 1 / flow atlas height or 0
+    '((scale :vec4)                ; step x, height scale, step z, inverse flow rows (0 dense, -1 no sheet)
       (fields :vec4)               ; have materials, have stand, 1 / period
       (size :vec4)                 ; terrain samples x,z; surf samples x,z
       (roads :vec4)                ; ribbon reach, buckets x, z, have roads
@@ -1325,6 +1325,36 @@
 ;;; The shore lane as metres from the waterline, negative under water.
 (define-shader-function shore-metres (lane)
   (* (- (* lane 2.0) 1.0) 8.0))
+
+;;; Shore distances are saturated at eight metres, often less than half
+;;; a grid interval. Interpolating their signs puts a wet shelf at the
+;;; midpoint of a narrow channel and paints the far bank black. Anchor
+;;; the contact to the same water sheet and detailed bed the player sees.
+;;; Estimate metres along the ground by dividing height above the sheet
+;;; by the relative slope. A river can be as steep as its banks.
+(define-shader-abstraction local-shore (lane grid y normal extent)
+  `(let* ((approx (shore-metres ,lane))
+          (gate (- 1.0 (smoothstep 5.0 8.0 approx))))
+     (only-where (and (> gate 0.001) (>= (swizzle scale :w) 0.0)) ,lane
+       (let* ((cell (floor ,grid))
+              (f (fract ,grid))
+              (x (swizzle f :x))
+              (z (swizzle f :y))
+              (a (swizzle (sheet-at water-levels cell ,extent) :x))
+              (b (swizzle (sheet-at water-levels (+ cell (vec2 1.0 0.0)) ,extent) :x))
+              (c (swizzle (sheet-at water-levels (+ cell (vec2 0.0 1.0)) ,extent) :x))
+              (d (swizzle (sheet-at water-levels (+ cell (vec2 1.0 1.0)) ,extent) :x))
+              (level-scale (swizzle scale :y))
+              (level (* level-scale (mix (mix a b x) (mix c d x) z)))
+              (sheet-slope (/ (* level-scale (vec2 (mix (- b a) (- d c) z)
+                                               (mix (- c a) (- d b) x)))
+                              (swizzle scale :xz)))
+              (delta (+ sheet-slope (/ (swizzle ,normal :xz)
+                                       (max 0.25 (swizzle ,normal :y)))))
+              (distance (/ (- ,y level) (sqrt (+ 0.018 (dot delta delta)))))
+              (wet (wet-cell heights water-levels ,grid ,extent))
+              (metres (if wet distance (max 1.4 approx))))
+         (mix ,lane (clamp (+ 0.5 (* 0.0625 metres)) 0.0 1.0) gate)))))
 
 (define-shader-function turf-colour (lush grazed)
   (mix (mix (vec3 0.49 0.43 0.27) (vec3 0.345 0.375 0.195) lush)
@@ -2644,7 +2674,9 @@
           (floor-sheet (mix (vec4 1.0 (swizzle normal :y) 0.0 0.0)
                             (sample ground linear-repeat field-at)
                             have-fields))
-          (floor-fields (vec4 (swizzle floor-sheet :xy)
+          (rim (local-shore (swizzle floor-sheet :x) (* ,field-uv extent)
+                            eval-y field-normal extent))
+          (floor-fields (vec4 rim (swizzle floor-sheet :y)
                               (* (swizzle floor-sheet :z) (- 1.0 road-owns))
                               (swizzle floor-sheet :w)))
           (plants-here (* (sample plants linear-repeat field-at) have-fields))
@@ -4091,6 +4123,7 @@
                  (litter :texture-2d :binding 10)
                  (scars :texture-2d :binding 11)
                  (bedrock :texture-2d :binding 12)
+                 (water-levels :texture-2d :binding 14)
                  (road-segments :storage-buffer :binding 3 :element :vec4)
                  (road-index :storage-buffer :binding 4 :element :uint)
                  (linear-repeat :sampler :binding 1)))
@@ -4231,6 +4264,7 @@
                  (scree-shapes :storage-buffer :binding 14 :element :vec4)
                  (weather :uniform-block :binding 7 :members #.*rain*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
+                 (heights :texture-2d :binding 0)
                  (normals :texture-2d :binding 1)
                  (sky-gi :texture-2d :binding 2)
                  (detail :texture-2d :binding 3)
@@ -4609,6 +4643,7 @@
                  (scree-shapes :storage-buffer :binding 14 :element :vec4)
                  (weather :uniform-block :binding 7 :members #.*rain*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
+                 (heights :texture-2d :binding 0)
                  (normals :texture-2d :binding 1)
                  (sky-gi :texture-2d :binding 2)
                  (detail :texture-2d :binding 3)

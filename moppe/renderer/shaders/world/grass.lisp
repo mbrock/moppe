@@ -566,10 +566,14 @@
                  (verge (road-margins road centre))
                  (strip (* (road-point-track road) (swizzle verge :x)))
                  (land-sample (sample-level landscape linear-repeat uv 0.0))
+                 (soil (sample-level ground linear-repeat uv 0.0))
+                 (rim (local-shore (swizzle soil :x)
+                                   (* detail-uv (swizzle size :xy))
+                                   height normal (swizzle size :xy)))
                  (medium (read-grass-medium
                           centre land-sample
                           ;; The coarse trail lane does not clear a verge.
-                          (* (sample-level ground linear-repeat uv 0.0)
+                          (* (vec4 rim (swizzle soil :yzw))
                              (vec4 1.0 1.0 (- 1.0 (swizzle verge :y)) 1.0))
                           (swizzle normal :y)
                           (/ (- height (swizzle relief :x))
@@ -1627,9 +1631,12 @@
          (height (bit-cast :float
                            (buffer-element tiles
                                            (+ at (uint 2) vertex-index))))
+         (soil (sample-level ground linear-repeat uv 0.0))
+         (rim (local-shore (swizzle soil :x) (* detail-uv (swizzle size :xy))
+                           height normal (swizzle size :xy)))
          (grass-here (read-grass-medium
                       xz (sample-level landscape linear-repeat uv 0.0)
-                      (sample-level ground linear-repeat uv 0.0)
+                      (vec4 rim (swizzle soil :yzw))
                       (swizzle normal :y)
                       (/ (- height (swizzle relief :x))
                          (max (swizzle relief :y) 1.0))
@@ -1857,6 +1864,8 @@
                  (terrain :uniform-block :binding 4 :members #.*terrain*)
                  (road-segments :storage-buffer :binding 5 :element :vec4)
                  (road-index :storage-buffer :binding 6 :element :uint)
+                 (heights :texture-2d :binding 0)
+                 (water-levels :texture-2d :binding 2)
                  (detail :texture-2d :binding 3)
                  (ground :texture-2d :binding 7)
                  (shadow-map :depth-texture-2d :binding 8)
@@ -1897,7 +1906,10 @@
          (soil-uv (+ (field-uv field-xz lattice)
                      (/ (vec2 0.5 0.5) (swizzle lattice :w))))
          (shore (shore-metres
-                  (swizzle (sample-level ground linear-repeat soil-uv 0.0) :x)))
+                  (local-shore (swizzle (sample-level ground linear-repeat soil-uv 0.0) :x)
+                               (* (field-uv field-xz lattice) (swizzle size :xy))
+                               (swizzle ground-position :y) ground-normal
+                               (swizzle size :xy))))
          (margin (smoothstep 0.52 3.1 (+ shore (* 1.6 (- clump 0.5)))))
          (density-fraction
            (* margin (swizzle cover :x)
