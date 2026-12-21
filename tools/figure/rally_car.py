@@ -863,16 +863,9 @@ def dashboard(shell, body):
                               (0.91 - R, Z_COWL - 0.03),
                               (0.60 - R, Z_COWL - 0.03)], -0.72, 0.72),
          M["dash"], levels=0, bevel=0.008)
-    part(body, "binnacle", slab(P(SEAT, 0.925, 0.56), (0.17, 0.03, 0.06)),
-         M["dash"], bevel=0.02)
-    for dx in (-0.075, 0.075):
-        c = P(SEAT + dx, 0.865, zf - 0.002)
-        part(body, f"dial{dx}", loft([(c + FORWARD * 0.004, 0.046, 0.046),
-                                      (c, 0.044, 0.044)], UP, sides=16),
-             M["gauge"], levels=0)
-        part(body, f"dial_ring{dx}", torus(c - FORWARD * 0.002, FORWARD, UP,
-                                           0.046, (0.004, 0.004), 20, 4),
-             M["chrome"], levels=0)
+    part(body, "binnacle", slab(P(SEAT, 0.952, 0.55), (0.156, 0.020, 0.085)),
+         M["dash"], bevel=0.012)
+    bodywork.patrol_instruments(body, P(SEAT, 0.881, zf - 0.012))
     part(body, "console", slab(P(0, 0.62, 0.46), (0.12, 0.24, 0.05)),
          M["dash"], bevel=0.02)
     # The co-driver's trip meter on the dash before the passenger.
@@ -882,9 +875,7 @@ def dashboard(shell, body):
                                       (0.075, 0.02, 0.003)), M["gauge"],
          levels=0)
     for x in (-0.55, -0.16, 0.16, 0.58):
-        part(body, f"vent{x}", slab(P(x, 0.84, zf - 0.004),
-                                    (0.05, 0.022, 0.005)), M["black"],
-             levels=0)
+        bodywork.dash_vent(body, P(x, 0.84, zf - 0.004))
     part(body, "rear_view", slab(P(0, 1.29, zws(1.29) - 0.06),
                                  (0.11, 0.03, 0.012)), M["black"],
          bevel=0.01)

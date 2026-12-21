@@ -251,21 +251,34 @@ namespace moppe::game {
                    Mat4::translation (displacement_value (*meshes.spare)) *
                    Mat4::rotation (-0.5f * about, direction_value (y_axis)));
     }
-    // The scale in bodywork.speedometer runs from -120 to +120 degrees.
-    // The parked fleet needs no moving pointer in an empty cab.
-    if (meshes.speedometer && (riders.driver || riders.passenger)) {
-      const auto& hand = *meshes.speedometer;
-      const speed_t speed = std::abs (dot (velocity_value (car.velocity),
-                                           direction_value (car.forward))) *
-                            (u::m / u::s);
-      constexpr speed_t limit = (160.0f * (u::km / u::h)).in (u::m / u::s);
-      const proportion_t reading = std::min (speed, limit) / limit;
-      const radians_t sweep ((240.0f * u::deg).in (u::rad)*reading);
-      draw_part (*hand.needle,
-                 frame * Mat4::translation (displacement_value (hand.spindle)) *
-                   Mat4::rotation (sweep, Vec3 (0, 0, 1)));
-    } else if (meshes.speedometer) {
-      ++motion_part; // Keep the glass on the same motion IDs.
+    const auto turn = [&] (const CarMeshes::Gauge& gauge, radians_t angle) {
+      draw_part (*gauge.moving,
+                 frame *
+                   Mat4::translation (displacement_value (gauge.spindle)) *
+                   Mat4::rotation (angle, Vec3 (0, 0, 1)));
+    };
+    // The parked fleet needs no moving pointers in an empty cab.
+    // Keep the glass on the same motion IDs when the driver gets in.
+    if (!riders.driver && !riders.passenger) {
+      motion_part +=
+        meshes.speedometer.has_value () + meshes.compass.has_value ();
+    } else {
+      // The scale in bodywork.speedometer runs from -120 to +120 degrees.
+      if (meshes.speedometer) {
+        const speed_t speed = std::abs (dot (velocity_value (car.velocity),
+                                             direction_value (car.forward))) *
+                              (u::m / u::s);
+        constexpr speed_t limit = (160.0f * (u::km / u::h)).in (u::m / u::s);
+        const proportion_t reading = std::min (speed, limit) / limit;
+        const radians_t sweep ((240.0f * u::deg).in (u::rad) * reading);
+        turn (*meshes.speedometer, sweep);
+      }
+      if (meshes.compass) {
+        // Map north is -Z. Rotate the card against the heading to bring
+        // the direction of travel under the fixed index at twelve.
+        const auto& f = direction_value (car.forward);
+        turn (*meshes.compass, -libm::atan2 (f[0], -f[2]));
+      }
     }
     draw_parts (meshes.glass);
   }

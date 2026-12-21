@@ -18,7 +18,7 @@ import bpy
 from mathutils import Vector
 
 from shapes import (V, RIGHT, UP, FORWARD, Cage, assembly, blender, loft,
-                    part, to_linear, torus, tube)
+                    part, slab, to_linear, torus, tube)
 
 # The materials a script makes, by name; faces of a Shell name them.
 M = {}
@@ -469,6 +469,54 @@ def speedometer(body, centre, radius, rim="steel"):
          loft([(FORWARD * 0.002, 0.007, 0.007),
                (-FORWARD * 0.002, 0.006, 0.006)], UP, sides=12),
          M[rim], levels=0)
+
+
+def patrol_instruments(body, centre):
+    """Matched driving and navigation dials. The compass card turns
+    behind a fixed index, so the marks at twelve read the road heading."""
+    speedometer(body, centre + RIGHT * 0.071, 0.054, rim="chrome")
+    face = centre - RIGHT * 0.071
+    part(body, "compass_back", loft([(face + FORWARD * 0.03, 0.054, 0.054),
+                                     (face, 0.054, 0.054)], UP, sides=32),
+         M["gauge"], levels=0)
+    part(body, "compass_bezel", torus(face, FORWARD, UP, 0.054,
+                                       (0.0045, 0.005), 32, 6),
+         M["chrome"], levels=0)
+    card = assembly("compass", body.users_collection[0],
+                    face - FORWARD * 0.002, mesh="compass", point="card")
+    rose = Shell()
+    for k in range(36):
+        a = math.radians(k * 10)
+        d = UP * math.cos(a) - RIGHT * math.sin(a)
+        side = d.cross(FORWARD)
+        across = side * (0.0016 if k % 3 == 0 else 0.00072)
+        outer = d * 0.047
+        inner = d * (0.040 if k % 3 == 0 else 0.043)
+        ink = "pointer" if k == 0 else "graduations"
+        rose.polygon([outer - across, outer + across, inner + across,
+                      inner - across], ink)
+        if k % 9 == 0:
+            verts, faces = text("NESW"[k // 9], 0.017, 0, resolution=2)
+            rose.mesh([d * (0.029 + v.y) - side * v.x for v in verts],
+                      faces, ink)
+            rose.polygon([d * 0.021, side * 0.004, -side * 0.004], ink)
+    rose.orient(0, lambda c: -FORWARD)
+    rose.build(card, "rose")
+    mark = Shell()
+    tip = face - FORWARD * 0.006
+    mark.polygon([tip + UP * 0.052 + RIGHT * 0.005,
+                  tip + UP * 0.052 - RIGHT * 0.005,
+                  tip + UP * 0.041], "pointer")
+    mark.orient(0, lambda c: -FORWARD)
+    mark.build(body, "index")
+
+
+def dash_vent(body, centre):
+    part(body, "vent", slab(centre, (0.05, 0.022, 0.005)), M["black"],
+         levels=0)
+    for i in range(-2, 3):
+        part(body, "slat", slab(centre + UP * (0.007 * i) - FORWARD * 0.006,
+                                (0.046, 0.0014, 0.003)), M["dash"], levels=0)
 
 
 def sealed_beam(shell, centre, radius, axis, up=UP, bulb="lens"):

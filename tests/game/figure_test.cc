@@ -10,6 +10,10 @@
 #include <moppe/game/mountain_bike_model.hh>
 #include <moppe/game/pickup_model.hh>
 #include <moppe/game/pickup_render.hh>
+#include <moppe/game/police_car_model.hh>
+#include <moppe/game/police_car_render.hh>
+#include <moppe/game/rally_car_model.hh>
+#include <moppe/game/rally_car_render.hh>
 #include <moppe/game/vehicle_render.hh>
 #include <moppe/game/walker_render.hh>
 #include <moppe/gfx/mat4.hh>
@@ -1086,6 +1090,56 @@ MOPPE_TEST (the_caddy_speedometer_sweeps_the_dial_with_ground_speed) {
       MOPPE_CHECK_NEAR (direction_value (r.m_tip)[1], 1.f, .001f);
     else
       MOPPE_CHECK_NEAR (direction_value (r.m_tip)[0], -.8660254f, .001f);
+  }
+}
+
+MOPPE_TEST (the_cab_instruments_read_map_heading_and_ground_speed) {
+  using namespace game;
+  struct Dials : test::RecordingRenderer {
+    displacement_t m_needle {}, m_card {};
+    direction_t m_mark {};
+    bool m_heading {}, m_speed {};
+    void draw_mesh_at (const render::Mesh&,
+                       const render::MeshTransform& transform,
+                       std::uint64_t) override {
+      const auto& at = transform.local;
+      const auto hub = displacement (at.transform_point (Vec3 ()));
+      // The cardinal letter facing forward and the speed hand at
+      // 80 km/h both stand upright, directly under the top index.
+      if ((hub - m_card).magnitude () < .0001f * u::m)
+        m_heading = at.transform_vector (direction_value (m_mark))[1] > .999f;
+      if ((hub - m_needle).magnitude () < .0001f * u::m)
+        m_speed = at.transform_vector (Vec3 (.8660254f, -.5f, 0))[1] > .999f;
+    }
+  } r;
+  render::DrawList out;
+  const FleetScene scene { .r = r, .dl = out };
+  CarPose car;
+  car.position = position (Vec3 (72113, 30, 69015));
+  out.clear (car.position);
+  for (const auto& forward :
+       { Vec3 (0, 0, -1), Vec3 (1, 0, 0), Vec3 (0, 0, 1), Vec3 (-1, 0, 0) }) {
+    car.forward = unit_direction (forward);
+    car.velocity = velocity (forward * (80.f / 3.6f));
+    const auto frame = model_mesh::body_frame ({}, car.forward, car.up);
+    r.m_mark = unit_direction (Vec3 (-forward[0], -forward[2], 0));
+    const auto check =
+      [&] (auto draw, displacement_t needle, displacement_t card) {
+        r.m_needle =
+          displacement (frame.transform_point (displacement_value (needle)));
+        r.m_card =
+          displacement (frame.transform_point (displacement_value (card)));
+        r.m_heading = r.m_speed = false;
+        draw (scene, car, Riders { .driver = Outfit::blue_jacket }, 0);
+        MOPPE_CHECK (r.m_heading);
+        MOPPE_CHECK (r.m_speed);
+      };
+    check (render_police_car,
+           displacement (police_car_model::spindle),
+           displacement (police_car_model::card));
+    check (render_rally_car,
+           displacement (rally_car_model::spindle),
+           displacement (rally_car_model::card));
   }
 }
 

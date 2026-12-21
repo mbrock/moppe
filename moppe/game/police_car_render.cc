@@ -64,6 +64,10 @@ namespace moppe::game {
           .steering_wheel = model_mesh::bake (r, m::steering_wheel),
           .wheel = model_mesh::bake_wheel (r, m::wheel, style),
           .glass = { { model_mesh::bake (r, m::glass) } },
+          .speedometer = CarMeshes::Gauge { model_mesh::bake (r, m::needle),
+                                            displacement (m::spindle) },
+          .compass = CarMeshes::Gauge { model_mesh::bake (r, m::compass),
+                                        displacement (m::card) },
         };
       });
     const JeepRiders riders {

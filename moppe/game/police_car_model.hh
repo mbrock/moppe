@@ -8,23 +8,28 @@
 
 namespace moppe::game::police_car_model {
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh body { "police_car", 0u,     50440u,
-                                           0u,           61052u, false };
-  inline constexpr model_mesh::Mesh column { "police_car", 50440u, 66u,
-                                             61052u,       124u,   false };
-  inline constexpr model_mesh::Mesh glass { "police_car", 50506u, 142u,
-                                            61176u,       204u,   false };
-  inline constexpr model_mesh::Mesh seats { "police_car", 50648u, 1692u,
-                                            61380u,       3300u,  false };
-  inline constexpr model_mesh::Mesh steering_wheel { "police_car", 52340u,
-                                                     1170u,        64680u,
+  inline constexpr model_mesh::Mesh body { "police_car", 0u,     51341u,
+                                           0u,           62243u, false };
+  inline constexpr model_mesh::Mesh column { "police_car", 51341u, 66u,
+                                             62243u,       124u,   false };
+  inline constexpr model_mesh::Mesh compass { "police_car", 51407u, 213u,
+                                              62367u,       125u,   false };
+  inline constexpr model_mesh::Mesh glass { "police_car", 51620u, 142u,
+                                            62492u,       204u,   false };
+  inline constexpr model_mesh::Mesh needle { "police_car", 51762u, 28u,
+                                             62696u,       46u,    false };
+  inline constexpr model_mesh::Mesh seats { "police_car", 51790u, 1756u,
+                                            62742u,       3412u,  false };
+  inline constexpr model_mesh::Mesh steering_wheel { "police_car", 53546u,
+                                                     1170u,        66154u,
                                                      2320u,        false };
-  inline constexpr model_mesh::Mesh wheel { "police_car", 53510u, 7516u,
-                                            67000u,       7412u,  false };
+  inline constexpr model_mesh::Mesh wheel { "police_car", 54716u, 7516u,
+                                            68474u,       7412u,  false };
 
   // Points in model space.
   inline const Vec3 beacon_l (0.46f, 1.2575f, -0.3f);
   inline const Vec3 beacon_r (-0.46f, 1.2575f, -0.3f);
+  inline const Vec3 card (0.299f, 0.5735f, 0.486f);
   inline const Vec3 footrest_left (-0.275f, 0.1025f, 0.64f);
   inline const Vec3 footrest_right (-0.465f, 0.1025f, 0.64f);
   inline const Vec3 grip_left (0.56f, 0.6525f, 0.25f);
@@ -35,6 +40,7 @@ namespace moppe::game::police_car_model {
   inline const Vec3 pedal_right (0.275f, 0.1025f, 0.62f);
   inline const Vec3 seat_driver (0.37f, 0.2525f, -0.15f);
   inline const Vec3 seat_passenger (-0.37f, 0.2525f, -0.15f);
+  inline const Vec3 spindle (0.441f, 0.5735f, 0.484f);
   inline const Vec3 steering_column (0.37f, 0.2334f, 1.158f);
   inline const Vec3 steering_hub (0.37f, 0.6525f, 0.25f);
   inline const Vec3 taillight_l (0.67f, 0.4925f, -2.27f);

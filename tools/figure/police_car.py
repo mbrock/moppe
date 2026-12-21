@@ -896,16 +896,9 @@ def dashboard(shell, body):
                               (0.91 - R, Z_COWL - 0.03),
                               (0.60 - R, Z_COWL - 0.03)], -0.72, 0.72),
          M["dash"], levels=0, bevel=0.008)
-    part(body, "binnacle", slab(P(SEAT, 0.925, 0.56), (0.17, 0.03, 0.06)),
-         M["dash"], bevel=0.02)
-    for dx in (-0.075, 0.075):
-        c = P(SEAT + dx, 0.865, zf - 0.002)
-        part(body, f"dial{dx}", loft([(c + FORWARD * 0.004, 0.046, 0.046),
-                                      (c, 0.044, 0.044)], UP, sides=16),
-             M["gauge"], levels=0)
-        part(body, f"dial_ring{dx}", torus(c - FORWARD * 0.002, FORWARD, UP,
-                                           0.046, (0.004, 0.004), 20, 4),
-             M["chrome"], levels=0)
+    part(body, "binnacle", slab(P(SEAT, 0.952, 0.55), (0.156, 0.020, 0.085)),
+         M["dash"], bevel=0.012)
+    bodywork.patrol_instruments(body, P(SEAT, 0.881, zf - 0.012))
     part(body, "console", slab(P(0, 0.62, 0.46), (0.12, 0.24, 0.05)),
          M["dash"], bevel=0.02)
     # The police radio under the dash.
@@ -914,9 +907,7 @@ def dashboard(shell, body):
     part(body, "radio_face", slab(P(0, 0.76, 0.348), (0.085, 0.02, 0.003)),
          M["gauge"], levels=0)
     for x in (-0.55, -0.16, 0.16, 0.58):
-        part(body, f"vent{x}", slab(P(x, 0.84, zf - 0.004),
-                                    (0.05, 0.022, 0.005)), M["black"],
-             levels=0)
+        bodywork.dash_vent(body, P(x, 0.84, zf - 0.004))
     part(body, "rear_view", slab(P(0, 1.29, zws(1.29) - 0.06),
                                  (0.11, 0.03, 0.012)), M["black"],
          bevel=0.01)
@@ -1118,6 +1109,10 @@ def seats(coll):
                                          (0.13, 0.075, 0.05),
                                          axes=(RIGHT, back, out)),
              M["seat"], bevel=0.03)
+        for dx in (-0.066, 0.066):
+            part(s_asm, "headrest_post",
+                 tube([P(x + dx, 1.13, -0.33), P(x + dx, 1.24, -0.345)],
+                      0.006, sides=8), M["chrome"], levels=0)
         part(s_asm, f"seat_base{s}", slab(P(x, 0.41, -0.12),
                                           (0.19, 0.045, 0.20)), M["black"],
              levels=0)
