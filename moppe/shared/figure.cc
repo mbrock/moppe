@@ -1632,6 +1632,11 @@ namespace moppe::game::figure {
     ++avatar_depth;
   }
 
+  const AvatarCustomization& ScopedAvatar::wearer () noexcept {
+    static const AvatarCustomization standard {};
+    return active_avatar ? *active_avatar : standard;
+  }
+
   bool ScopedAvatar::has_backpack () noexcept {
     return !active_avatar || !active_avatar->gardener;
   }

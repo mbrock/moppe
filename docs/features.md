@@ -152,6 +152,12 @@ build, test, and change the code; read this when working on a feature.
   and compatible MFi controllers use this layout.
 - Press `Y` in play to open **Avatar & Ride**. Select **Character** with
   the arrow buttons or press `G` to switch between Hiker and Gardener.
+  Just below Character, **Size** steps through Tiny (1/8), Small (1/2),
+  Normal, Big (2x) and Giant (5x). Both characters can use it. The
+  camera, figure and personal fleet change together. Shared transport
+  and the school bus stay full size. This is a visual mode. Collision
+  shapes, vehicle handling and speed keep their usual world units.
+  Use `MOPPE_AVATAR_SIZE=tiny` or `MOPPE_AVATAR_SIZE=giant` for captures.
   Gardener wears a wide felt hat, round blue shades, a belted black dress
   and a waist bag. Her **View** row and `R` cycle between a full-length
   view, portrait and back. Drag the picture to orbit. Press Enter to

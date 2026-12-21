@@ -74,8 +74,11 @@ namespace moppe::game {
     // Only the preview turns its back to show the pack. The simulated
     // walker and peers keep their normal heading.
     void stage_preview (FrameView& frame,
-                        const AvatarCustomization& avatar) const noexcept;
-    FrameDepthOfField focus (const FrameCameraReading& camera) const noexcept;
+                        const AvatarCustomization& avatar,
+                        const WorldGround& ground) const noexcept;
+    FrameDepthOfField
+    focus (const FrameCameraReading& camera,
+           scale_factor_t size = 1.f * scale_factor[one]) const noexcept;
 
     // The world clock pauses in the workshop. Keep the model breathing.
     seconds_t preview_time () const noexcept {

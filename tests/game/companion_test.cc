@@ -409,6 +409,15 @@ MOPPE_TEST (
   a.jacket = customization_palettes::jackets ().size () - 1;
   a.trousers = customization_palettes::trousers ().size () - 1;
   a.pack = customization_palettes::packs ().size () - 1;
+  for (auto size : { AvatarSize::Tiny,
+                     AvatarSize::Small,
+                     AvatarSize::Big,
+                     AvatarSize::Giant }) {
+    a.size = size;
+    const auto got = decode (encode (sent));
+    MOPPE_CHECK (got && got->customization && got->customization->avatar == a);
+  }
+  a.size = AvatarSize::Normal;
   sent.walker->cloth_pitch = -.311f * u::rad;
   sent.walker->cloth_sway = .512f * u::rad;
   sent.walker->adjusting_pack = .85f * proportion[one];

@@ -554,6 +554,12 @@ namespace moppe {
         else if (std::string_view (hair) == "yule")
           customization.avatar.hairstyle = HairStyle::Yule;
       }
+      if (const char* size = moppe::environment ("MOPPE_AVATAR_SIZE")) {
+        if (std::string_view (size) == "tiny")
+          customization.avatar.size = AvatarSize::Tiny;
+        else if (std::string_view (size) == "giant")
+          customization.avatar.size = AvatarSize::Giant;
+      }
       if (const char* who = moppe::environment ("MOPPE_AVATAR")) {
         if (std::string_view (who) == "gardener")
           customization.avatar.gardener = true;

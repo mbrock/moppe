@@ -1,4 +1,5 @@
 #include <moppe/game/boarding.hh>
+#include <moppe/game/fleet_scale.hh>
 #include <moppe/shared/boarding_gesture.hh>
 
 #include <moppe/game/bike_model.hh>
@@ -315,6 +316,7 @@ namespace moppe::game {
                           : visit (fleet, machine, [] (Machine, const auto& p) {
                               return p.position;
                             });
+    const FleetScale scale (machine, origin);
     const figure::ScopedGarments clothing (slot,
                                            time,
                                            origin,

@@ -1,5 +1,6 @@
 #include <moppe/game/customizer.hh>
 
+#include <moppe/game/fleet_scale.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/hud.hh>
 #include <moppe/gfx/mat4.hh>
@@ -18,7 +19,8 @@ namespace moppe::game {
     constexpr int avatar_rows = 13;
     // Keep the existing outfit and swatch rows stable. The character
     // selector has its own row above the hiker wardrobe.
-    constexpr int character_row = -1;
+    constexpr int character_row = -2;
+    constexpr int size_row = -1;
 
     struct PanelLayout {
       Rect panel;
@@ -51,7 +53,7 @@ namespace moppe::game {
       const points_t max_h = std::max (280.0f * u::pt, height - 2.4f * margin);
       const auto full_h = std::min (ideal_h, max_h);
       const bool tailored = gardener && tab == CustomizerScreen::Tab::Avatar;
-      const auto panel_h = tailored ? std::min (full_h, 268.f * u::pt) : full_h;
+      const auto panel_h = tailored ? std::min (full_h, 320.f * u::pt) : full_h;
       const points_t panel_y = std::max (margin, 0.5f * (height - full_h));
 
       l.panel = { margin, panel_y, panel_w, panel_h };
@@ -79,13 +81,13 @@ namespace moppe::game {
       l.rows_top = tab_y + tab_h + (compact ? 7.0f : 16.0f) * u::pt;
       const points_t rows_avail = std::max (
         120.0f * u::pt, btn_y - l.rows_top - (compact ? 6.0f : 12.0f) * u::pt);
-      const int count = tailored ? 2
+      const int count = tailored ? 3
                         : (tab == CustomizerScreen::Tab::Avatar)
-                          ? avatar_rows + 1
+                          ? avatar_rows + 2
                           : 4;
       l.row_step = rows_avail / static_cast<float> (count);
       if (tab == CustomizerScreen::Tab::Avatar)
-        l.rows_top += l.row_step;
+        l.rows_top += 2.f * l.row_step;
       if (compact && tab == CustomizerScreen::Tab::Avatar) {
         l.label_width = 88.0f * u::pt;
         l.control_top =
@@ -557,9 +559,25 @@ namespace moppe::game {
       m_tab_blend + (target - m_tab_blend) * k.numerical_value_in (one);
   }
 
-  void CustomizerScreen::stage_preview (
-    FrameView& frame, const AvatarCustomization& style) const noexcept {
+  void
+  CustomizerScreen::stage_preview (FrameView& frame,
+                                   const AvatarCustomization& style,
+                                   const WorldGround& ground) const noexcept {
     frame.actors.preview_time = m_preview_time;
+    if (m_staged_machine && style.size != AvatarSize::Normal) {
+      const auto size =
+        style.vehicle_scale (*m_staged_machine).numerical_value_in (one);
+      visit (frame.actors.fleet, *m_staged_machine, [&] (Machine, auto& pose) {
+        // The borrowed vehicle was parked on a different patch of ground.
+        const auto site =
+          plan (m_hiker_pos + (m_vehicle_pos - m_hiker_pos) * size);
+        const auto shift = ground.on_ground (site) -
+                           fleet_pivot (*m_staged_machine, pose.position);
+        pose.position += shift;
+        if constexpr (requires { pose.trailer_position; })
+          pose.trailer_position += shift;
+      });
+    }
     if (!frame.actors.walker)
       return;
     frame.actors.walker->adjusting_pack =
@@ -598,10 +616,13 @@ namespace moppe::game {
   }
 
   FrameDepthOfField
-  CustomizerScreen::focus (const FrameCameraReading& camera) const noexcept {
+  CustomizerScreen::focus (const FrameCameraReading& camera,
+                           scale_factor_t size) const noexcept {
     // The lens stays sharp out to 1.85 times its focus distance.
     // Leave room for a hat brim, ears and the far side of the pack.
-    const auto subject = portrait_target (m_hiker_pos);
+    const auto subject =
+      m_hiker_pos + (portrait_target (m_hiker_pos) - m_hiker_pos) *
+                      size.numerical_value_in (one);
     const meters_t depth = quantity_cast<isq::length> (
       dot (subject - camera.position, camera.forward));
     return {
@@ -618,6 +639,15 @@ namespace moppe::game {
       AvatarCustomization& a = customization.avatar;
       if (m_row == character_row) {
         choose_character (customization, act);
+        return;
+      }
+      if (m_row == size_row) {
+        a.size = static_cast<AvatarSize> (
+          wrap_step (static_cast<std::size_t> (a.size),
+                     delta,
+                     static_cast<std::size_t> (AvatarSize::Count)));
+        m_look = Look::Outfit;
+        act.avatar_changed = true;
         return;
       }
       if (a.gardener) {
@@ -764,8 +794,8 @@ namespace moppe::game {
     if (up || key == Key::S || key == Key::Down) {
       const int first = m_tab == Tab::Avatar ? character_row : 0;
       const int count = m_tab == Tab::Vehicle           ? 4
-                        : customization.avatar.gardener ? 2
-                                                        : avatar_rows + 1;
+                        : customization.avatar.gardener ? 3
+                                                        : avatar_rows + 2;
       m_row = first + (m_row - first + (up ? count - 1 : 1)) % count;
       return act;
     }
@@ -855,7 +885,7 @@ namespace moppe::game {
     }
 
     if (m_tab == Tab::Avatar) {
-      for (int row : { character_row, 0, 7, 8, 9, 10, 11, 12 }) {
+      for (int row : { character_row, size_row, 0, 7, 8, 9, 10, 11, 12 }) {
         if (row > 0 && customization.avatar.gardener)
           return act;
         const bool left = stepper_left_rect (l, row).contains (x, y);
@@ -971,9 +1001,15 @@ namespace moppe::game {
       avatar_focus = at_height (
         plan (hiker_at),
         y_of (avatar_focus) + .13f * u::m * m_detail.numerical_value_in (one));
-    const position_t vehicle_focus =
+    const auto size = customization.avatar.scale ().numerical_value_in (one);
+    avatar_focus = hiker_at + (avatar_focus - hiker_at) * size;
+    const auto ride = customization.avatar
+                        .vehicle_scale (customization.vehicle.starting_vehicle)
+                        .numerical_value_in (one);
+    const position_t normal_focus =
       position (position_value (m_vehicle_pos) * 0.78f +
                 position_value (hiker_at) * 0.22f + Vec3 (0.0f, 1.15f, 0.0f));
+    const auto vehicle_focus = hiker_at + (normal_focus - hiker_at) * ride;
     const position_t subject = position (
       position_value (avatar_focus) * inv_blend.numerical_value_in (one) +
       position_value (vehicle_focus) * blend.numerical_value_in (one));
@@ -990,8 +1026,9 @@ namespace moppe::game {
     const meters_t veh_dist =
       vehicle_showcase_distance (customization.vehicle.starting_vehicle) *
       std::clamp (1.43f * fit, 1.14f, 1.55f);
-    const meters_t dist = avatar_dist * inv_blend.numerical_value_in (one) +
-                          veh_dist * blend.numerical_value_in (one);
+    const meters_t dist =
+      avatar_dist * size * inv_blend.numerical_value_in (one) +
+      veh_dist * ride * blend.numerical_value_in (one);
 
     const direction_t orbit_dir = rotate_y (m_showcase_fwd, m_orbit_yaw);
     const direction_t away =
@@ -1016,7 +1053,7 @@ namespace moppe::game {
       terrain::surface_elevation_value (ground.elevation (plan (eye))) * u::m;
     const meters_t eye_y =
       std::max (static_cast<float> (position_value (eye)[1]) * u::m,
-                ground_eye + 0.55f * u::m);
+                ground_eye + 0.55f * std::min (1.f, size) * u::m);
     eye = at_height (plan (eye), eye_y);
 
     const displacement_t look = quantity_cast<isq::displacement> (target - eye);
@@ -1257,6 +1294,10 @@ namespace moppe::game {
       const AvatarCustomization& a = customization.avatar;
       draw_stepper (
         character_row, "CHARACTER", tailored ? "Gardener" : "Hiker", "G");
+      constexpr const char* sizes[] = {
+        "Tiny  1/8", "Small  1/2", "Normal", "Big  2x", "Giant  5x"
+      };
+      draw_stepper (size_row, "SIZE", sizes[static_cast<int> (a.size)], "");
       if (tailored) {
         draw_stepper (0,
                       "VIEW",

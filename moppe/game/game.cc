@@ -2,6 +2,7 @@
 // the scene selected by the play director live in game_step.cc.
 
 #include <moppe/environment.hh>
+#include <moppe/game/fleet_scale.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/sand_controls.hh>
 #include <moppe/game/traffic.hh>
@@ -1851,8 +1852,8 @@ namespace moppe {
           insets.bottom;
         input.selected_camera = m_customizer.camera (
           session (), world_ground (), logic ().m_customization, width, height);
-        input.override_depth_of_field =
-          m_customizer.focus (input.selected_camera);
+        input.override_depth_of_field = m_customizer.focus (
+          input.selected_camera, logic ().m_customization.avatar.scale ());
         input.scene = FrameSceneMode::Gameplay;
         input.reveal_player = true;
         input.capture_field_of_view = input.selected_camera.field_of_view;
@@ -1877,6 +1878,29 @@ namespace moppe {
         frame_sauna (input);
       if (scene == FrameSceneMode::Gameplay && !logic ().m_on_moon)
         yard_camera (input, aspect * aspect_ratio[one]);
+      const auto& avatar = logic ().m_customization.avatar;
+      const auto driven = driven_machine (logic ().m_doing);
+      if (avatar.size != AvatarSize::Normal && selected == PlayScene::field &&
+          (driven || logic ().m_doing == Doing::on_foot ()) &&
+          !input.capture_field_of_view && !input.hide_player &&
+          !input.reveal_player) {
+        const auto size =
+          (driven ? avatar.vehicle_scale (*driven) : avatar.scale ())
+            .numerical_value_in (one);
+        const auto at = session ().subject_position ();
+        const auto pivot = driven ? fleet_pivot (*driven, at) : at;
+        auto& eye = input.selected_camera;
+        const auto before = eye.position;
+        eye.position = pivot + (before - pivot) * size;
+        const auto floor =
+          y_of (world_ground ().on_ground (plan (eye.position)));
+        eye.position =
+          at_height (plan (eye.position),
+                     std::max (y_of (eye.position), floor + .1f * u::m));
+        eye.eye_residual *= size;
+        eye.view = eye.view * Mat4::translation (position_value (before) -
+                                                 position_value (eye.position));
+      }
       m_studio.apply_view (input);
       return input;
     }

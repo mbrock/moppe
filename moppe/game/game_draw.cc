@@ -279,12 +279,15 @@ namespace moppe {
       }
       m_signs.cast_shadow (r);
       const FrameActors& actors = frame.actors;
-      cast_fleet (r,
-                  m_caster_dl,
-                  actors.fleet,
-                  &logic ().m_equip,
-                  &cascade,
-                  actors.preview_time.has_value ());
+      {
+        const figure::ScopedAvatar owner (&logic ().m_customization.avatar);
+        cast_fleet (r,
+                    m_caster_dl,
+                    actors.fleet,
+                    &logic ().m_equip,
+                    &cascade,
+                    actors.preview_time.has_value ());
+      }
       m_places.bus_view.cast_shadows (
         r, m_places.bus, bus_time (logic ()), frame.camera.position);
       if (frame.scene != FrameSceneMode::Gameplay) {

@@ -354,6 +354,11 @@ MOPPE_TEST (a_chase_camera_pushed_into_the_pack_keeps_the_shadow_pose) {
   input.selected_camera.position = position (Vec3 (59.6f, 11.4f, 60));
   const auto close = game::compose_frame_view (input);
   MOPPE_CHECK (close.actors.walker && close.actors.helmet_camera);
+  session.logic ().m_customization.avatar.size = game::AvatarSize::Tiny;
+  input.selected_camera.position = position (Vec3 (59.6f, 10.2f, 60));
+  MOPPE_CHECK (!game::compose_frame_view (input).actors.helmet_camera);
+  session.logic ().m_customization.avatar.size = game::AvatarSize::Normal;
+  input.selected_camera.position = position (Vec3 (59.6f, 11.4f, 60));
   input.reveal_player = true;
   MOPPE_CHECK (!game::compose_frame_view (input).actors.helmet_camera);
   input.reveal_player = false;

@@ -3,6 +3,7 @@
 #include <moppe/game/caddy_render.hh>
 #include <moppe/game/fire_truck_render.hh>
 #include <moppe/game/fleet_render.hh>
+#include <moppe/game/fleet_scale.hh>
 #include <moppe/game/harvester_render.hh>
 #include <moppe/game/helicopter_render.hh>
 #include <moppe/game/jeep_render.hh>
@@ -283,6 +284,8 @@ namespace moppe::game {
       if (!seen && !(m == Machine::boat && scene.rod))
         return;
       const render::DrawList::Object machine (scene.dl);
+      const FleetScale scale (m, pose.position);
+      scale.apply (scene.dl);
       const std::size_t i = static_cast<std::size_t> (m);
       if (scene.blob) {
         const auto& kind = machine_kind (m);
@@ -378,8 +381,10 @@ namespace moppe::game {
         }
         ready |= seen;
       }
-      if (seen)
+      if (seen) {
+        const FleetScale scale (m, pose.position);
         draw (scene, m, pose, Riders {}, 0);
+      }
     });
   }
 

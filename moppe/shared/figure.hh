@@ -144,6 +144,7 @@ namespace moppe::game::figure {
     // Query the wearer for this local or companion draw. The gardener's
     // belt bag stays on through a transfer, without a pack to put down.
     static bool has_backpack () noexcept;
+    static const AvatarCustomization& wearer () noexcept;
 
   private:
     const AvatarCustomization* m_previous;

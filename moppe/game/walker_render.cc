@@ -1,4 +1,5 @@
 #include <moppe/game/walker_render.hh>
+#include <moppe/shared/customization.hh>
 
 #include <moppe/game/blob_shadow.hh>
 #include <moppe/game/rescue_equipment_render.hh>
@@ -666,6 +667,7 @@ namespace moppe::game {
         draw, *footing.surface, k, walker.position, footing.snow);
     draw.push ();
     draw.translate (walker.position);
+    draw.scale (figure::ScopedAvatar::wearer ().scale ());
     figure::draw (draw, k, outfit);
     if (k.skis)
       draw_poles (draw, k);

@@ -3,6 +3,7 @@
 
 #include <moppe/nhal/shader_units.hh>
 #include <moppe/parallel.hh>
+#include <moppe/render/model_scale.hh>
 #include <moppe/renderer/core/scene_pass.hh>
 
 #include <algorithm>
@@ -472,8 +473,9 @@ namespace moppe::nhal::core {
   }
 
   void ScenePass::draw_mesh (const render::Mesh& mesh,
-                             const render::MeshTransform& model,
+                             const render::MeshTransform& placement,
                              std::uint64_t motion_id) {
+    const auto model = render::ModelScale::placed (placement);
     const auto& m = static_cast<const NhalMesh&> (mesh);
     if (!m.vertices)
       return;

@@ -59,6 +59,15 @@ namespace moppe::game {
   enum class Neckerchief : std::uint8_t { Ember, Spruce, Honey, None, Count };
   enum class Eyewear : std::uint8_t { None, Glasses, Shades, Count };
 
+  enum class AvatarSize : std::uint8_t {
+    Tiny,
+    Small,
+    Normal,
+    Big,
+    Giant,
+    Count
+  };
+
   // Custom look for the player's hiker avatar. Each slot indexes into a
   // curated Nordic swatch list; `apply_preset` loads one of the 8 named
   // Moppe outfits while individual slots can be mixed freely afterwards.
@@ -79,6 +88,27 @@ namespace moppe::game {
     // The gardener has a tailored outfit. Remember the hiker's entire
     // wardrobe underneath, so switching back does not discard edits.
     bool gardener = false;
+    AvatarSize size = AvatarSize::Normal;
+
+    scale_factor_t scale () const noexcept {
+      switch (size) {
+      case AvatarSize::Tiny:
+        return .125f * scale_factor[one];
+      case AvatarSize::Small:
+        return .5f * scale_factor[one];
+      case AvatarSize::Big:
+        return 2.f * scale_factor[one];
+      case AvatarSize::Giant:
+        return 5.f * scale_factor[one];
+      default:
+        return 1.f * scale_factor[one];
+      }
+    }
+
+    scale_factor_t vehicle_scale (Machine machine) const noexcept {
+      return machine == Machine::school_bus ? 1.f * scale_factor[one]
+                                            : scale ();
+    }
 
     static AvatarCustomization from_outfit (Outfit outfit) noexcept;
 

@@ -73,6 +73,7 @@ namespace moppe {
         (static_cast<float> (r.width_pts ()) / std::max (1, r.height_pts ())) *
         aspect_ratio[one];
       auto input = frame_view_input (aspect.numerical_value_in (one));
+      const auto& avatar = logic ().m_customization.avatar;
       FrameView frame = compose_frame_view (input);
       // The second camera never drives input. Keep projecting each
       // click through the play view, even when the edit cuts away.
@@ -114,8 +115,8 @@ namespace moppe {
         m_places.sauna, logic ().m_sauna, places_period ());
       const bool teleport_cut = std::exchange (m_teleport_cut, false);
       const bool story_cut = m_letters.cut ();
-      if (on_moon || teleport_cut || story_cut ||
-          frame.scene != FrameSceneMode::Gameplay ||
+      if (avatar.size != AvatarSize::Normal || on_moon || teleport_cut ||
+          story_cut || frame.scene != FrameSceneMode::Gameplay ||
           selected.scene == PlayScene::customizer) {
         m_boarding = {};
       } else {
@@ -208,7 +209,7 @@ namespace moppe {
         frame.lighting.lights = m_scene_lights.view ();
       }
       if (selected.scene == PlayScene::customizer)
-        m_customizer.stage_preview (frame, logic ().m_customization.avatar);
+        m_customizer.stage_preview (frame, avatar, world_ground ());
       // A cut is a new view: the temporal history of the last one would
       // only smear into it.
       FrameWorkers::Batch batch (m_stream_workers);

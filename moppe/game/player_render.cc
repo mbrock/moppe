@@ -1,3 +1,4 @@
+#include <moppe/game/fleet_scale.hh>
 #include <moppe/game/player_render.hh>
 
 #include <moppe/game/caddy_render.hh>
@@ -224,7 +225,13 @@ namespace moppe::game {
           pose.wearing_pack = false;
           pose.loose_pack = hook;
         }
-      figure::cast_shadow (r, pose, walker.position, time);
+      const auto size = figure::ScopedAvatar::wearer ().scale ();
+      figure::cast_shadow (
+        r,
+        pose,
+        walker.position,
+        time,
+        Mat4::scaling (Vec3 (1, 1, 1) * size.numerical_value_in (one)));
     }
   }
 

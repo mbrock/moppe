@@ -349,7 +349,10 @@ namespace moppe::game {
         // A fleet has fewer than 32 machines. The remaining three bits
         // carry the long hairstyle and cloak. Ordinary packets stay
         // byte-for-byte identical and a full fleet still fits.
-        static_assert (machine_count < 32);
+        // Reserve count 31 for a size extension. Normal players still
+        // send the original five bytes, even with a full paint list.
+        static_assert (machine_count < 31);
+        static_assert (static_cast<unsigned> (AvatarSize::Count) <= 8);
         if constexpr (io.is_writer) {
           std::uint8_t count = 0;
           for (int i = 0; i < machine_count; ++i)
@@ -357,6 +360,10 @@ namespace moppe::game {
               ++count;
           count |= (static_cast<unsigned> (a.hairstyle) >> 2) << 5;
           count |= static_cast<unsigned> (a.cloak) << 6;
+          if (a.size != AvatarSize::Normal) {
+            io.field (static_cast<std::uint8_t> (count | 31));
+            count = (count & 31) | (static_cast<unsigned> (a.size) << 5);
+          }
           io.field (count);
           for (int i = 0; i < machine_count; ++i) {
             const VehiclePaint& vp = custom.vehicle.paints[i];
@@ -372,8 +379,14 @@ namespace moppe::game {
           a.hairstyle = static_cast<HairStyle> (
             static_cast<unsigned> (a.hairstyle) | ((count >> 5 & 1) << 2));
           count &= 31;
+          if (count == 31) {
+            io.field (count);
+            a.size = static_cast<AvatarSize> (count >> 5);
+            count &= 31;
+          }
           if (!io.good () || count > machine_count ||
-              a.hairstyle >= HairStyle::Count || a.cloak >= Cloak::Count) {
+              a.size >= AvatarSize::Count || a.hairstyle >= HairStyle::Count ||
+              a.cloak >= Cloak::Count) {
             io.spoil ();
             return;
           }

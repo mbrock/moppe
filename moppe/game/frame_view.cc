@@ -497,6 +497,9 @@ namespace moppe::game {
     // depth lets us bring it inside the eye's clearance in first person.
     if (!cinematic && logic.m_cam_mode == CAM_HELMET && !input.reveal_player)
       result.camera.near_plane = .04f * u::m;
+    if (!cinematic)
+      result.camera.near_plane *= std::min (
+        1.f, logic.m_customization.avatar.scale ().numerical_value_in (one));
     result.camera.projection =
       Mat4::perspective_reversed (result.camera.field_of_view,
                                   result.camera.aspect.numerical_value_in (one),
@@ -653,11 +656,13 @@ namespace moppe::game {
     if (!cinematic && result.actors.walker && !logic.m_camp.resting) {
       const auto& feet = result.actors.walker->position;
       const auto& eye = result.camera.position;
-      const meters_t y =
-        std::clamp (y_of (eye) - y_of (feet), .35f * u::m, 1.76f * u::m);
+      const auto size =
+        logic.m_customization.avatar.scale ().numerical_value_in (one);
+      const meters_t y = std::clamp (
+        y_of (eye) - y_of (feet), .35f * size * u::m, 1.76f * size * u::m);
       const displacement_t offset =
         eye - at_height (plan (feet), y_of (feet) + y);
-      inside_body = dot (offset, offset) < pow<2> (.70f * u::m);
+      inside_body = dot (offset, offset) < pow<2> (.70f * size * u::m);
     }
     result.actors.over_pan = cooking > .94f * proportion[one];
     result.actors.helmet_camera =
