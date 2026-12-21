@@ -82,7 +82,7 @@ namespace moppe::game {
       radians_t yaw, pitch, bank, stroke;
       proportion_t spread;
       radians_t tail {}, stride {}, pick {};
-      proportion_t fan {};
+      proportion_t fan {}, retract {};
     };
 
     std::vector<Flock> settle (const WorldPlaces&,

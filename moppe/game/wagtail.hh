@@ -81,9 +81,9 @@ namespace moppe::game::sky::wagtail {
     const auto age = f.lift - run_up (f);
     const auto along_lane = f.seats[1] - f.seats[0];
     const auto heading = libm::atan2 (x_of (along_lane), z_of (along_lane));
-    Pose p { f.centre, f.perch == 2 ? heading + PI * u::rad : heading,
-             {},       {},
-             {},       {} };
+    Pose p {};
+    p.feet = f.centre;
+    p.yaw = heading;
     if (f.destination == f.perch) {
       const auto t = std::fmod (seconds_value (f.safe), 2.4f);
       const auto pulse = [t] (seconds_t peak) {
@@ -93,6 +93,10 @@ namespace moppe::game::sky::wagtail {
       p.tail =
         (.09f - .39f * pulse (1.13f * u::s) - .26f * pulse (1.52f * u::s)) *
         u::rad;
+      // Land facing forward, then pivot to watch the approach.
+      if (f.perch == 2)
+        p.yaw = f.escape +
+                PI * smoothstep (.1f, .32f, seconds_value (f.safe)) * u::rad;
       if (f.site != Site::fence) {
         const auto back = std::fmod (seconds_value (f.safe), 4.8f) >= 2.4f;
         const auto run = smoothstep (.08f, .64f, t);
@@ -131,6 +135,7 @@ namespace moppe::game::sky::wagtail {
     p.feet +=
       as_move (run + (gap - run) * (t + t * t * (1.f - t)) +
                displacement ({}, arc * height * (1.f - .23f * tuck), {}));
+    p.retract = smoothstep (0.f, .12f, t) * (1.f - brake) * proportion[one];
     p.spread = open * (1.f - tuck * (1.f - brake)) * proportion[one];
     p.stroke =
       open * (.16f + .94f * libm::sin (beats * 2.f * PI * u::rad)) * u::rad;

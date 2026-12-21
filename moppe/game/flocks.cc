@@ -496,10 +496,16 @@ namespace moppe::game::sky {
   }
 
   Pose pose (const Flock& f, int i, play_time_t now, const WorldGround* land) {
-    if (f.kind == Kind::wagtail)
-      return wagtail::pose (f);
     if (f.kind == Kind::eagle)
       return eagle::pose (f, i, now);
+    if (f.kind == Kind::wagtail) {
+      auto p = wagtail::pose (f);
+      if (land && f.site != Site::fence && f.lift <= wagtail::run_up (f)) {
+        const auto at = plan (p.feet);
+        p.feet = terrain::at_elevation (at, land->elevation (at));
+      }
+      return p;
+    }
     const auto& bird = traits (f.kind);
     const auto t = seconds_between (now, play_time (0));
     const auto phase = (f.seed % 101 * .13f + i * 2.4f) * u::rad;

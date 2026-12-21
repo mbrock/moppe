@@ -278,6 +278,7 @@ namespace moppe::game::sky {
         snow (.97f, .965f, .92f);
       const Oval oval { dl };
       const auto folded = 1.f - p.spread.numerical_value_in (one);
+      const auto standing = 1.f - p.retract.numerical_value_in (one);
       // The white outer rectrices open like scissors just before touchdown.
       dl.push ();
       dl.translate (0, .016f, -.1f);
@@ -333,9 +334,12 @@ namespace moppe::game::sky {
                   { .005f, .034f, .007f },
                   snow);
           dl.pop ();
+        }
+        if (standing > .05f) {
           dl.push ();
-          dl.translate (side * .025f, -.04f, 0);
-          dl.rotate (p.stride * side + (1.f - folded) * 1.5f * u::rad, 1, 0, 0);
+          dl.translate (side * .025f, -.04f, .008f * side);
+          dl.rotate (
+            p.stride * side + (1.f - standing) * 1.5f * u::rad, 1, 0, 0);
           oval (displacement ({}, -.048f * u::m, {}),
                 { .004f, .051f, .004f },
                 soot);
@@ -350,8 +354,8 @@ namespace moppe::game::sky {
       oval (displacement ({}, .04f * u::m, .097f * u::m),
             { .054f, .067f, .057f },
             soot);
-      dl.translate (0, .056f + .043f * folded, .117f);
-      dl.rotate (glance * folded, 0, 1, 0);
+      dl.translate (0, .056f + .043f * standing, .117f);
+      dl.rotate (glance * standing, 0, 1, 0);
       oval ({}, { .053f, .055f, .061f }, soot);
       oval (displacement ({}, -.003f * u::m, .022f * u::m),
             { .054f, .045f, .05f },
