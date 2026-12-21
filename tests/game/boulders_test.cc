@@ -1,4 +1,5 @@
 #include <moppe/game/boulders.hh>
+#include <moppe/game/generated_world.hh>
 #include <moppe/map/surface.hh>
 
 #include <tests/recording_renderer.hh>
@@ -288,6 +289,98 @@ MOPPE_TEST (thin_woodland_soil_exposes_glacial_blocks) {
   std::ranges::fill (spatial::get<map::surface_moisture> (readings),
                      1.0f * map::surface_moisture[mp_units::one]);
   MOPPE_CHECK (blocks () == soil);
+}
+
+MOPPE_TEST (streamed_rocks_distinguish_a_dry_hollow_from_a_lake) {
+  // The stored sheet equals the coarse ground in the west. In the east
+  // a real lake stands above the very same plateau. Lower the refined
+  // ground by two metres under both, without changing either water texel.
+  constexpr auto span = 640.f * u::m;
+  constexpr auto sea = 50.f * u::m;
+  const auto period = plan_extent (span, span);
+  const auto extent = spatial_extent_in_metres (Vec3 (640, 200, 640));
+  const terrain::TerrainDomain domain (64, 64, extent);
+  map::SurfaceGeometry surface (domain);
+  const auto field = terrain::surface_elevation_point (80.f * u::m);
+  std::ranges::fill (spatial::get<terrain::surface_elevation> (surface), field);
+  map::rebuild_geometry (surface);
+  terrain::WaterSheets water (domain);
+  map::SurfaceReadings readings (domain);
+  for (std::size_t i = 0; i < domain.size (); ++i) {
+    const bool wet = domain.index (i).column >= 32;
+    spatial::get<terrain::surface_elevation> (water)[i] =
+      wet ? field + 3.f * u::m : field;
+    spatial::get<map::waterline_distance> (readings)[i] =
+      8.f * map::waterline_distance[u::m];
+    spatial::get<map::bedrock_exposure> (readings)[i] =
+      1.f * map::bedrock_exposure[one];
+  }
+  game::WorldParams params;
+  params.map_size = extent;
+  params.resolution = 64;
+  params.water_level = sea;
+  const auto recipe =
+    terrain::make_world_recipe (extent,
+                                64,
+                                terrain::Seed { 91 },
+                                sea,
+                                terrain::TerrainGenerationProfile::Smoke);
+  game::Hydrology hydro {
+    terrain::FloodField { .surface = terrain::FloodSurface (domain) },
+    terrain::LakeCensus {},
+    terrain::DrainageGraph { .readings = terrain::DrainageReadings (domain) },
+    terrain::RiverNetwork {}
+  };
+  game::GeneratedWorld world (
+    params,
+    recipe,
+    std::move (surface),
+    std::move (hydro),
+    std::move (water),
+    { .domain = domain, .use = terrain::TrailUseMap (domain) },
+    std::move (readings),
+    {},
+    {});
+  world.enter_play_fields ();
+  terrain::FineTerrainCache fine (
+    domain, spatial::get<terrain::surface_elevation> (world.surface ()), {});
+  terrain::SiteEarthworks cut (period);
+  const auto middle = plan_position (320.f * u::m, 320.f * u::m);
+  cut.add ({ .center = middle,
+             .half_x = 230.f * u::m,
+             .elevation = field - 2.f * u::m });
+  fine.set_earthworks (cut);
+  fine.prime_around (middle, 0);
+  struct Rocks : test::RecordingRenderer {
+    void set_boulder_tile (
+      int, int, std::span<const render::BoulderInstance> rocks) override {
+      boulder_instances.insert (
+        boulder_instances.end (), rocks.begin (), rocks.end ());
+    }
+  } renderer;
+  mov::TrunkField trunks;
+  trunks.set_trunks ({}, period);
+  game::BoulderLandscape landscape;
+  landscape.begin_streaming (
+    renderer,
+    { .generated = &world,
+      .fine_terrain = &fine,
+      .seed = 0x9652u,
+      .sea_level = terrain::surface_elevation_point (sea),
+      .land_relief = 300.f * u::m },
+    at_height (middle, 80.f * u::m),
+    trunks);
+  std::size_t in_hollow = 0;
+  for (const auto& rock : renderer.boulder_instances) {
+    if (length (plan_value (plan (rock.centre) - middle)) > 200.f)
+      continue;
+    MOPPE_CHECK (x_of (rock.centre) < 320.f * u::m);
+    if (rock.bed != render::RockBed {}) {
+      MOPPE_CHECK (y_of (rock.centre) < 78.f * u::m);
+      ++in_hollow;
+    }
+  }
+  MOPPE_CHECK (in_hollow > 10);
 }
 
 MOPPE_TEST (buried_ledge_collider_runs_along_the_visible_face) {

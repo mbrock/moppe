@@ -9,6 +9,7 @@
 #include <moppe/mov/ground_contact.hh>
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
+#include <moppe/shared/water_column.hh>
 #include <moppe/terrain/fine_terrain_cache.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -166,6 +167,7 @@ namespace moppe::game {
       proportion_t stream;   // share owed to running or standing water nearby
       proportion_t outcrop;  // rock still in place
       proportion_t pavement; // blocks stranded on open, scoured ground
+      proportion_t granite;  // an exposed whaleback can carry larger erratics
     };
 
     // The ground's steepness as one less the normal's upward lane.
@@ -239,13 +241,14 @@ namespace moppe::game {
       // Ice also left boulders on the low, open limestone and granite
       // ridges. Keep long rides between the trains of blocks. At their
       // hearts stand occasional house-sized erratics, even on level rock.
+      const proportion_t basement = band (0.12f * map::bedrock_exposure[one],
+                                          0.52f * map::bedrock_exposure[one],
+                                          ground.basement);
       const proportion_t exposed =
         std::max (band (0.18f * map::alvar_abundance[one],
                         0.62f * map::alvar_abundance[one],
                         ground.alvar),
-                  band (0.12f * map::bedrock_exposure[one],
-                        0.52f * map::bedrock_exposure[one],
-                        ground.basement));
+                  basement);
       const proportion_t outcrop = quantity_cast<proportion> (
         exposed * (whole - ground.forest) * (whole - lush) *
         (whole - band (0.085f, 0.25f, steepness)) *
@@ -254,8 +257,9 @@ namespace moppe::game {
       const proportion_t pavement = quantity_cast<proportion> (
         outcrop *
         band (0.34f * noise_signal[one], 0.71f * noise_signal[one], grouping));
+      const proportion_t granite = portion (outcrop, basement);
       const proportion_t total =
-        std::max (std::max (blocks, 0.147f * pavement),
+        std::max (std::max (blocks, 0.147f * pavement + 0.074f * granite),
                   quantity_cast<proportion> ((rock + 0.015f * proportion[one]) *
                                              (whole - 0.85f * ground.forest)));
       const proportion_t sum = std::max (
@@ -266,7 +270,8 @@ namespace moppe::game {
                .scree = quantity_cast<proportion> (scree / sum),
                .stream = quantity_cast<proportion> (stream / sum),
                .outcrop = outcrop,
-               .pavement = pavement };
+               .pavement = pavement,
+               .granite = granite };
     }
 
     // How much steeper the ground is a little way uphill: a cliff above
@@ -315,11 +320,11 @@ namespace moppe::game {
       const probability_t large_odds =
         quantity_cast<probability> (quantity_cast<dimensionless> (
           0.03f * proportion[one] + 0.15f * rock.erratic + 0.08f * rock.scree +
-          0.32f * rock.pavement));
+          0.32f * rock.pavement + 0.17f * rock.granite));
       if (hash_lane (identity, 5) * probability[one] < large_odds) {
         const meters_t ceiling =
           std::lerp (2.0f, 3.0f, rock.erratic.numerical_value_in (one)) * u::m +
-          portion (3.4f * u::m, rock.pavement);
+          portion (3.4f * u::m, std::max (rock.pavement, 0.61f * rock.granite));
         radius = 1.2f * u::m + (ceiling - 1.2f * u::m) *
                                  cr::pow (hash_lane (identity, 6), 1.6f);
       }
@@ -429,6 +434,7 @@ namespace moppe::game {
       // The more broken parts have trains of standing rock and rubble.
       const probability_t standing =
         portion (0.012f * probability[one], rock.outcrop) +
+        portion (0.013f * probability[one], rock.granite) +
         portion (0.015f * probability[one], rock.pavement);
       const bool ledge = odds < standing;
       if (!ledge && odds >= quantity_cast<probability> (
@@ -974,12 +980,19 @@ namespace moppe::game {
       return near_running[static_cast<std::size_t> (lz) * span_x + lx] != 0;
     };
 
+    // On dry land the sheet stores the coarse terrain height. As for
+    // walking, establish that water is present on that lattice before
+    // testing it against the finer surface under the centre or rim.
+    const meters_t sea =
+      terrain::surface_elevation_value (m_ctx.sea_level) * u::m;
+    const auto water_level = [&] (const position_t& where) {
+      return terrain::surface_elevation_point (
+        WaterColumn (surface, water, where).still (sea));
+    };
     const auto read_ground = [&] (const plan_position_t& at) -> StoneGround {
       const position_t where = stone_probe (at);
       const terrain::SurfaceElevation elev =
         stream_boulder_elevation (surface, fine, at);
-      const terrain::SurfaceElevation wl =
-        water.sample<terrain::surface_elevation> (where);
       return {
         .elevation = elev,
         .normal = stream_boulder_normal (surface, fine, at),
@@ -992,7 +1005,7 @@ namespace moppe::game {
         .trail = generated.reading<map::trail_influence> (where),
         .home = generated.reading<map::home_base_influence> (where),
         .waterline = sample_waterline (generated, at),
-        .water_depth = wl - elev,
+        .water_depth = water_level (where) - elev,
         .by_running_water = by_running (at),
       };
     };
@@ -1033,9 +1046,8 @@ namespace moppe::game {
         const terrain::ElevationChange height = rim_elev.delta_from_zero ();
         lowest = std::min (lowest, height);
         sum += height;
-        const terrain::SurfaceElevation rim_wl =
-          water.sample<terrain::surface_elevation> (stone_probe (rim));
-        deepest = std::max (deepest, rim_wl - rim_elev);
+        deepest =
+          std::max (deepest, water_level (stone_probe (rim)) - rim_elev);
       }
       // Site selection samples the bilinear field. The drawn triangle
       // includes road cuts and can be metres lower. Retain the downhill

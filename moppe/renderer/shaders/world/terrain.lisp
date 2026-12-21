@@ -1266,8 +1266,8 @@
 ;;; Granite holds less soil than the limestone pavement. Keep a few
 ;;; deep, sheltered pockets in the flats and scour the steep faces bare.
 (define-shader-function exposed-granite (rock pocket up)
-  (* rock (- 1.0 (* 0.79 (smoothstep 0.86 0.99 up)
-                   (smoothstep 0.65 0.91 pocket)))))
+  (* rock (- 1.0 (* 0.92 (smoothstep 0.80 0.958 up)
+                   (smoothstep 0.46 0.81 pocket)))))
 
 ;;; -- the ground's surface --------------------------------------------------
 ;;;
@@ -1633,8 +1633,15 @@
          ;; stay thin while their shoulders catch the raking sun.
          (joint-moss (* joint-halo (smoothstep 0.56 0.75
                                                (+ fleck (* 0.26 grain)))))
-         (lip-rock (mix granite (vec3 0.30 0.315 0.15) (* 0.30 joint-moss)))
-         (jointed (mix (* lip-rock (- 1.0 (* 0.12 joint-halo)))
+         ;; A film of dark lichen around collecting pockets, fading
+         ;; into the pale grey stone scraped clean by the ice.
+         (crust (smoothstep 0.47 0.70
+                   (+ pocket (* 0.25 (- fleck 0.5)) (* 0.13 (- grain 0.5)))))
+         (tarnish (mix (vec3 0.374 0.353 0.263) (vec3 0.497 0.517 0.395)
+                       (smoothstep 0.33 0.72 fleck)))
+         (weathered (mix granite tarnish (* 0.59 crust)))
+         (lip-rock (mix weathered (vec3 0.30 0.315 0.15) (* 0.45 joint-moss)))
+         (jointed (mix (* lip-rock (- 1.0 (* 0.20 joint-halo)))
                        (vec3 0.21 0.195 0.15) (* 0.48 opened-joint)))
          (bare-rock (band (+ (exposed-granite rock-share pocket up) (* 0.50 edge)
                              (* -0.12 (- mat 0.50))) 0.45))
