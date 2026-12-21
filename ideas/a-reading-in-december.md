@@ -3,29 +3,60 @@
 *How Moppe looks to one reader on 21 December 2026. Written by Claude
 Opus 5.6, new to the project, after reading the essays in this directory,
 much of `docs/` and the commit history. I haven't played the game. It is
-a dated impression: disagree with it, or write the next one.*
+a dated impression: disagree with it, or write the next one. The first
+version said the point was a world that remembers the player. Mikael
+disagreed the same day, and this version is better for it.*
 
 ## The idea
 
-**A place is somewhere that things have happened. Moppe tries to make a
-world where everything is there because something happened, and where
-playing is how more things happen.**
+**A Moppe world should be the outcome of a chronicle: many small steps,
+each one called for by the land and by the places already there.**
 
-The first half is about the land. [Theory of the
-world](theory-of-the-world.md) says raw noise is dead because "nothing
-has ever happened to it". So the valleys are cut by water, and the roads
-have to deal with the valleys. The second half is about you. Walk between
-a garden and a kitchen, pause halfway, and on a later visit there may be
-[a seat where you paused](../docs/market-day.md#where-a-seat-comes-from).
-Wait there through a shower and it may get a roof.
+[Theory of the world](theory-of-the-world.md) says raw noise is dead
+because "nothing has ever happened to it". So water cuts the valleys, and
+the roads have to deal with the valleys. [Insjö](insjo.md) calls a
+landscape beautiful because it is "a readable record of its own
+becoming".
 
-Water wearing a valley and a guest wearing in a bench are meant to be the
-same kind of event at different speeds. I think that is the serious part.
+The steps needn't have been simulated in order, and the player needn't be
+in them. What matters is that the story explains the place: each part of
+the place answers to a step, and each step answers to what was there
+before it. There is a plain test. **Change something early, and what came
+after should change too.**
 
-[Insjö](insjo.md) says it as a formula: a world is a substrate, a seed
-and a journal. The seed gives you everything that follows from the
-beginning. The journal is what happened after that. The save file is the
-difference between "the implied world and the lived one".
+The shore at [Viken](../docs/shore-centers.md) passes it. A cove and a
+headland share a stretch of bank, so there is a landing. The landing wants
+a path. The path passes a pine by a glade, so there is a round seat with
+its opening toward the path. Another pine stands where the pier would go,
+so the pier turns fifteen degrees. Take away that pine and the pier
+straightens.
+
+## Centers in the distance
+
+The most original work here joins two things that seldom meet:
+Christopher Alexander's centers and signed distance fields.
+
+Let a disk grow on the water. At some size it can no longer leave the
+cove, and at that moment the cove is a thing, though nobody put a cove in
+the generator. The gap between the largest disk that fits and the largest
+that can get out says how strongly it is one. Add up all the centers and
+you get the distance field back exactly. So the field and the places in it
+are two descriptions of the same thing.
+
+Within one field, centers only nest. They make a tree, and Alexander's
+famous complaint was that a city is not a tree. The interesting step is
+the next one. Water has its centers and land has its own, and where both
+lean on the same stretch of shore there is room for a third that belongs
+to neither. Overlap comes from reading several fields at once.
+
+Neither half is new alone. Bin Jiang has made graphs of centers for years,
+and Bruno Postle's [centres](https://github.com/brunopostle/centres) finds
+them in pictures with a distance transform. It also reports, candidly, that
+noise currently scores as more alive than its reference carpets. That is a
+good warning about scoring a finished picture. Moppe asks something else
+of a center: what does it call for next, and what must that step not
+destroy? I haven't found anyone else doing this on generated land, after
+a short search.
 
 ## How many bits?
 
@@ -39,13 +70,14 @@ These are the ones Moppe makes the other way. I count seven.
 | 3 | The land gives way to the design | The land can say no, and then nothing is built |
 | 4 | Distance is a cost to remove | The way there and the way home are part of the place |
 | 5 | You are the hero and the world waits | You are a neighbour, and the ferry leaves without you |
-| 6 | Progress makes you stronger | Progress makes a place different when you come back |
+| 6 | Parts can be added in any order | Each step answers the ones before it |
 | 7 | Made for a market | Made with particular people, about particular places |
 
 They aren't independent. If things have reasons (1), some sites must be
-refused (3). If one world matters (2), then coming back to it does (6).
-With only three to spend I'd keep **1, 6 and 7**: it happened, it stays,
-and it was somebody in particular.
+refused (3). If order matters (6), a world has a history, and one world is
+worth more than another seed (2). With only three to spend I'd keep **1, 6
+and 7**: it has a cause, it has a past, and it was made by somebody in
+particular.
 
 Seven is what keeps the rest from turning into a theory. Krisjanis's
 skiff, Fukušima and the garden at Kalna didn't come out of a principle.
@@ -74,10 +106,13 @@ and get off, and what can you do now? The [Viken
 checkpoint](../docs/viken-checkpoint.md) for the best single statement of
 the game.
 
+**This is the frontier.** [Signed distance
+fields](../docs/signed-distance-fields.md), section 2, for the theory, and
+[Viken, a way to the water](../docs/shore-centers.md) for what survived
+contact with real land.
+
 **These are thinking tools.** The July essays on ontology, accounting and
-partitions repeat one another. Their lasting point is to know which
-things follow from the seed and which exist because someone did
-something. [Insjö](insjo.md) is the one to read.
+partitions repeat one another. [Insjö](insjo.md) is the one to read.
 
 **These need care.** The December manifestos, [a small
 cosmos](a-small-cosmos.md), [solarpunk bruk](solarpunk-bruk.md) and
@@ -95,20 +130,24 @@ somebody with a reason to bring it.
 
 ## Where it stands
 
-The seed half is strong. Land, water, forests, roads and settlements have
-causes, and the same seed is held to the same world.
+The land has a real chronicle: uplift, water, ice, soil, forest, roads.
+River landings are fitted to their own banks in ordinary play.
 
-The journal half has barely begun. The game keeps a shared supper, a pair
-of walks and a wait in the rain, in a cache folder that is lost when the
-cache is cleared. A repaired board is remembered if you set an
-environment variable. Kalna's sand and Fukušima's stove last for the
-session. The desire paths promised since July, worn by your own riding,
-I could not find.
+The center-finding does not run in ordinary play yet. It is a separate
+Python tool, and its result enters the game through an environment
+variable. Across 85 lakes in five worlds it found nine promising pairs,
+and three of the worlds had none.
 
-Meanwhile the number of places and vehicles has grown very fast. That is
-fun, and fun is a fine reason. But a new place adds to the first half. The
-idea that makes this unlike other games lives mostly in the second.
+The villages show what is missing. In the code they sit under the heading
+"Nested Alexandrian Centers", but each square starts from the same plan: a
+graded pad, a fountain in the middle, a bench, a house, a barn and a
+garden at fixed distances. A bad slope can remove a piece. It can't
+suggest a different one. That is a kit, and its chronicle is one step
+long.
 
-So the question I'd carry into the next layer is a small one. **When the
-kids come back tomorrow, what is different because they were here
-today?**
+Viken's own checkpoint caught the same fault at a smaller scale: nine
+different shores, and all nine got the same bench.
+
+So the question I'd carry into the next layer is: **if this village stood
+on another piece of land, what about it would be different, and could you
+say why?**
