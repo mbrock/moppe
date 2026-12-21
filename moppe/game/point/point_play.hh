@@ -98,8 +98,11 @@ namespace moppe::game {
       meters_t station, reach;
       position_t mark;
       std::optional<seconds_t> crossed {};
+      std::optional<std::size_t> pier {};
     };
     std::optional<Finish> finish;
+    // A line stays fast after dismounting, independently for each hull.
+    std::optional<std::size_t> boat_line, ski_line;
     // The completed pin outlives steering, until the rider steps off.
     Directions::Way completed;
     struct Choice {

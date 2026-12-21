@@ -40,6 +40,21 @@ namespace test_waterway {
   }
 }
 
+MOPPE_TEST (lake_arrival_needs_the_channel_to_open) {
+  auto chart = test_waterway::lake ();
+  const std::array line { plan_position (900, 1000),
+                          plan_position (1100, 1000) };
+  const auto outlet = plan_position (1000, 1000);
+  MOPPE_CHECK (!lake_opening (line, outlet, chart));
+  chart.ground = [] (plan_position_t p) {
+    const bool bank =
+      x_of (p) < 1000.f * u::m && abs (z_of (p) - 1000.f * u::m) > 9.f * u::m;
+    return terrain::surface_elevation_point ((bank ? 52.f : 48.f) * u::m);
+  };
+  const auto station = lake_opening (line, outlet, chart);
+  MOPPE_CHECK (station && *station >= 100.f * u::m && *station < 140.f * u::m);
+}
+
 MOPPE_TEST (lake_route_sails_the_short_way_across_a_seam) {
   using namespace test_waterway;
   const auto left = jetty (1900, 1000, 1);

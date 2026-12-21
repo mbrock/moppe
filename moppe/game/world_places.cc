@@ -240,7 +240,8 @@ namespace moppe::game {
                                               places.layout.stages.size (),
                                               *berth,
                                               *approach,
-                                              ice });
+                                              ice,
+                                              std::move (queue) });
             places.layout.stages.push_back (*pier);
             std::cerr << "moppe: lake " << id.value << " pier "
                       << meters_value (x_of (pier->root)) << ' '

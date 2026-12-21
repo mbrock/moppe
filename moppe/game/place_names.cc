@@ -268,6 +268,15 @@ namespace moppe::game {
     return names;
   }
 
+  std::string lake_name (std::uint32_t seed, std::size_t body) {
+    constexpr std::array<std::string_view, 4> endings {
+      "sjön", "tjärnen", "vattnet", "träsket"
+    };
+    const auto roll = name_mix (name_mix (seed) + body);
+    return std::string (name_pick (name_country, roll)) +
+           std::string (name_pick (endings, name_mix (roll)));
+  }
+
   void name_downhills (std::span<terrain::DownhillRun> runs,
                        std::uint32_t seed) {
     constexpr std::array<std::string_view, 4> slopes {

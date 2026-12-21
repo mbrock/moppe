@@ -18,6 +18,11 @@ namespace moppe::game {
   river_lake_outlets (std::span<const terrain::WaterBody> bodies,
                       const terrain::RiverNetwork& rivers);
 
+  // Station on an unwrapped upstream course where both banks fall away.
+  std::optional<meters_t> lake_opening (std::span<const plan_position_t> line,
+                                        plan_position_t outlet,
+                                        const PlaceGround& ground);
+
   // In sailing order, alongside to alongside. Keep the line continuous
   // even where the boat goes through the seam of the periodic world.
   struct LakeRoute {

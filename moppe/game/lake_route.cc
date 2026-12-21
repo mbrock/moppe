@@ -50,6 +50,61 @@ namespace moppe::game {
     return outlets;
   }
 
+  std::optional<meters_t> lake_opening (std::span<const plan_position_t> line,
+                                        plan_position_t outlet,
+                                        const PlaceGround& ground) {
+    // Approximate the shore survey's clearance disk on the finished
+    // water sheet. Looking only abeam mistakes a bend for open water.
+    constexpr auto stride = 4.f * u::m;
+    const auto clearance = [&] (plan_position_t at) {
+      auto radius = 64.f * u::m;
+      for (int i = 0; i < 12; ++i) {
+        const auto angle = (PI2 * i / 12) * u::rad;
+        const auto ray = plan_unit_direction (Vec2 (cos (angle), sin (angle)));
+        for (auto r = stride; r < radius; r += stride) {
+          const auto p = terrain::wrap (at + along (ray, r), ground.period);
+          if (ground.ground (p) >= ground.water (p)) {
+            radius = r;
+            break;
+          }
+        }
+      }
+      return radius;
+    };
+    // Compare disks 24 m apart near this outlet only. Keep the first
+    // equally strong widening so a bay on the approach can't retitle it.
+    std::array<meters_t, 6> widths {};
+    std::size_t count = 0;
+    meters_t station {}, sample {}, gain = 4.f * u::m;
+    std::optional<meters_t> opening;
+    for (std::size_t i = 1; i < line.size (); ++i) {
+      const auto leg = line[i] - line[i - 1];
+      const auto run = length (leg);
+      const auto miss =
+        length (terrain::torus_offset (line[i], outlet, ground.period));
+      if (miss > run + 240.f * u::m) {
+        count = 0;
+        sample = station += run;
+        continue;
+      }
+      for (; sample < station + run; sample += stride) {
+        const auto p =
+          line[i - 1] + leg * scalar_value ((sample - station) / run);
+        const auto room = clearance (p);
+        auto& before = widths[count % widths.size ()];
+        if (count >= widths.size () && room - before > gain &&
+            room >= 1.5f * before) {
+          gain = room - before;
+          opening = sample - 3 * stride;
+        }
+        before = room;
+        ++count;
+      }
+      station += run;
+    }
+    return opening;
+  }
+
   namespace pilotage {
     constexpr auto lead = 18.f * u::m;
     constexpr auto step = 16.f * u::m;

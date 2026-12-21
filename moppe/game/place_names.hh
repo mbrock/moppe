@@ -23,6 +23,8 @@ namespace moppe::game {
   [[nodiscard]] std::vector<std::string>
   name_places (const terrain::RoadNetwork& network, std::uint32_t seed);
 
+  std::string lake_name (std::uint32_t seed, std::size_t body);
+
   void name_downhills (std::span<terrain::DownhillRun> runs,
                        std::uint32_t seed);
 

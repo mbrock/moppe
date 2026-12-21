@@ -1,3 +1,4 @@
+#include <moppe/carpentry/brygga.hh>
 #include <moppe/environment.hh>
 #include <moppe/game/equipment_step.hh>
 #include <moppe/game/game.hh>
@@ -9,6 +10,7 @@
 #include <moppe/game/yard.hh>
 #include <moppe/game/yard_view.hh>
 #include <moppe/profile.hh>
+#include <moppe/shared/site_frame.hh>
 
 #include <algorithm>
 #include <iostream>
@@ -565,6 +567,43 @@ namespace moppe::game {
     }
     observe_letter (looking);
     handle_session_result (advance);
+    // A short spring line takes out the last bit of way without
+    // snapping the boat to a pose or holding it down against the waves.
+    const auto moor = [&] (auto& line, Machine machine, auto& hull) {
+      if (!line)
+        return;
+      const auto aboard = logic ().m_doing == Doing::driving (machine);
+      const auto& berth = m_places.lake_landings[*line];
+      const auto at = hull.position ();
+      const auto d = terrain::torus_offset (
+        moppe::plan (at), moppe::plan (berth.berth), places_period ());
+      if ((aboard && (!m_point.finish || m_point.road)) ||
+          length (d) > 4.f * u::m || session ().hauling ()) {
+        line.reset ();
+        return;
+      }
+      if (!hull.asleep ()) {
+        const auto settle = 1.2f * u::s;
+        auto slip = hull.velocity () -
+                    velocity (x_of (d) / settle, {}, z_of (d) / settle);
+        velocity_value (slip)[1] = 0.f;
+        const auto brake = std::min (1.f, scalar_value (dt / (.24f * u::s)));
+        hull.push (at,
+                   quantity_cast<isq::impulse> (-slip * hull.mass () * brake));
+      }
+      if (aboard && length (d) < 1.f * u::m) {
+        const auto& pier = m_places.layout.stages[berth.stage];
+        const SiteFrame site { pier.root, pier.out };
+        const auto step = site.world (
+          displacement (pier.half_width - .32f * u::m,
+                        .025f * u::m,
+                        pier.fitted->floor_length () - .62f * u::m));
+        session ().set_boat_landing (
+          terrain::nearest_image (step, at, places_period ()));
+      }
+    };
+    moor (m_point.ski_line, Machine::jet_ski, session ().jet_ski ());
+    moor (m_point.boat_line, Machine::boat, session ().boat ());
     update_destination ();
     step_equipment (input, dt, was_holding_hose);
     tick_falling_tree (dt);

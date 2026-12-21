@@ -62,6 +62,9 @@ namespace moppe::game {
       position_t berth;
       LakeApproach approach;
       bool ice_on_approach;
+      // The connected sheet sampled while fitting the pier. The full
+      // flood census is released before the player opens the chart.
+      std::vector<terrain::TerrainIndex> sheet;
     };
     std::vector<LakeLanding> lake_landings;
     RigaSites riga;
