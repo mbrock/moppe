@@ -45,33 +45,69 @@ namespace moppe::game {
                           const GroundCover& ground) {
       GameLogicState& logic = session.logic ();
       const std::optional<Machine> driven = driven_machine (logic.m_doing);
-      for (int i = 0; i < machine_count; ++i) {
-        const Machine machine = static_cast<Machine> (i);
-        if (logic.m_jeep_in_pickup && machine == Machine::jeep)
-          continue;
-        const MachineBody body = session.machine_body (machine);
-        Trouble& trouble = session_detail::trouble_of (logic, machine);
-        // Flying machines lift out of any hole on their own.
-        const control_signal_t throttle =
-          driven == machine && machine_kind (machine).medium != Medium::air
-            ? logic.m_controls.go
-            : 0.0f * control_signal[one];
-        if (!strain (trouble, body.position, throttle, dt))
-          continue;
-        const velocity_t kick = heave (trouble, body.forward, throttle);
-        ++trouble.heaves;
-        session.push_machine (machine,
-                              body.point (machine_kind (machine).centre),
-                              quantity_cast<isq::impulse> (kick * body.mass));
-        puff (session,
-              moppe::position (position_value (body.position) -
-                               direction_value (body.up) * 0.3f),
-              kick,
-              10.0f * scale_factor[one],
-              ground);
-        logic.m_shake = std::max (logic.m_shake, 0.05f * u::deg);
-        logic.m_shake_time = 0.0f * u::s;
-      }
+      for_each_machine (
+        session.fleet (), [&]<class Body> (Machine machine, Body& body) {
+          if (logic.m_jeep_in_pickup && machine == Machine::jeep)
+            return;
+          Trouble& trouble = session_detail::trouble_of (logic, machine);
+          constexpr bool hull =
+            std::same_as<Body, mov::Boat> || std::same_as<Body, mov::JetSki>;
+          if constexpr (hull) {
+            // Holding station against the current isn't being stuck. The
+            // kill cord and the righting timer also take priority over a shove.
+            if ((body.afloat () && !body.grounded ()) ||
+                direction_value (body.up ())[1] * proportion[one] <
+                  mov::capsize_up) {
+              trouble = { .anchor = body.position () };
+              return;
+            }
+          }
+          // Flying machines lift out of any hole on their own.
+          const control_signal_t throttle =
+            driven == machine && machine_kind (machine).medium != Medium::air
+              ? logic.m_controls.go
+              : 0.0f * control_signal[one];
+          if (!strain (trouble, body.position (), throttle, dt))
+            return;
+          velocity_t kick;
+          bool dry = true;
+          if constexpr (hull) {
+            if (!body.grounded ())
+              return;
+            dry = !body.afloat ();
+            // Let the helm choose which side of a rock to slip past.
+            // In water, stop at the second shove. A fully beached boat
+            // can still work up to the full heave on dry ground.
+            const direction_t bow = body.forward ();
+            const control_signal_t turn =
+              std::clamp (logic.m_controls.turn,
+                          -1.f * control_signal[one],
+                          1.f * control_signal[one]);
+            const direction_t course = unit_direction (
+              normalized (direction_value (bow) +
+                          cross (direction_value (bow), Vec3 (0, 1, 0)) *
+                            turn.numerical_value_in (one)));
+            Trouble effort = trouble;
+            if (!dry)
+              effort.heaves = std::min (effort.heaves, 1);
+            kick = heave (effort, course, throttle);
+            body.push_off (quantity_cast<isq::impulse> (kick * body.mass ()));
+          } else {
+            kick = heave (trouble, body.forward (), throttle);
+            body.push (body.point (machine_kind (machine).centre),
+                       quantity_cast<isq::impulse> (kick * body.mass ()));
+          }
+          ++trouble.heaves;
+          if (dry)
+            puff (session,
+                  moppe::position (position_value (body.position ()) -
+                                   direction_value (body.up ()) * 0.3f),
+                  kick,
+                  10.0f * scale_factor[one],
+                  ground);
+          logic.m_shake = std::max (logic.m_shake, 0.05f * u::deg);
+          logic.m_shake_time = 0.0f * u::s;
+        });
     }
 
     // Box3D has already exchanged momentum. Take one effect per impact,
@@ -138,18 +174,20 @@ namespace moppe::game {
         mov::Boat::pivot + displacement (Vec3 (-0.26f, 0.27f, 0.0f)),
         boat.swing (),
         boat.tilt ()));
-      if (chance (logic.m_fx_rng) <
-          0.10f + 0.45f * boat.rpm ().numerical_value_in (one)) {
+      if (direction_value (boat.up ())[1] * proportion[one] >=
+            mov::capsize_up &&
+          chance (logic.m_fx_rng) <
+            0.04f + 0.13f * boat.rpm ().numerical_value_in (one)) {
         const proportion_t shade =
           (0.55f + 0.2f * chance (logic.m_fx_rng)) * proportion[one];
         const scale_factor_t s =
           shade.numerical_value_in (one) * scale_factor[one];
         Dust::Style smoke;
-        smoke.size = 0.28f * u::m;
-        smoke.lifetime = 1.2f * u::s;
+        smoke.size = 0.13f * u::m;
+        smoke.lifetime = 0.62f * u::s;
         smoke.downward_acceleration =
           -1.2f * isq::acceleration[u::m / pow<2> (u::s)];
-        smoke.spread = 0.3f * one;
+        smoke.spread = 0.22f * one;
         session.dust ().emit (
           exhaust,
           velocity (velocity_value (boat.velocity ()) * 0.5f +
@@ -196,16 +234,17 @@ namespace moppe::game {
           drops,
           spray_color,
           plume);
-        if (chance (logic.m_fx_rng) < 0.5f * scalar_value (power_m)) {
+        if (chance (logic.m_fx_rng) < 0.25f * scalar_value (power_m)) {
           Dust::Style mist;
-          mist.size = 0.6f * u::m;
-          mist.lifetime = 1.1f * u::s;
+          mist.size = 0.25f * u::m;
+          mist.lifetime = 0.64f * u::s;
           mist.downward_acceleration =
             1.0f * isq::acceleration[u::m / pow<2> (u::s)];
           mist.spread = 0.9f * one;
           session.dust ().emit (
             moppe::position (position_value (prop) +
-                             direction_value (back) * 0.8f + Vec3 (0, 0.6f, 0)),
+                             direction_value (back) * 0.8f +
+                             Vec3 (0, 0.32f, 0)),
             velocity (velocity_value (boat.velocity ()) * 0.5f +
                       Vec3 (0, 0.8f, 0)),
             1,
@@ -216,10 +255,7 @@ namespace moppe::game {
 
       // The bow throws the water aside, a sheet either side of the stem
       // that runs aft as the boat lifts onto the plane.
-      const velocity_t boat_vel = boat.velocity ();
-      const speed_t speed = std::hypot (velocity_value (boat_vel)[0],
-                                        velocity_value (boat_vel)[2]) *
-                            (u::m / u::s);
+      const speed_t speed = boat.speed_through_water ();
       if (boat.afloat () && speed > 2.5f * (u::m / u::s)) {
         const proportion_t planing =
           planing_fraction (speed, 4.f * (u::m / u::s), 9.f * (u::m / u::s));
@@ -253,11 +289,12 @@ namespace moppe::game {
         }
       }
       // Run up on the shore, the hull grinds over what is there.
-      if (boat.grounded () && speed > 1.0f * (u::m / u::s) &&
+      if (boat.grounded () && !boat.afloat () &&
+          boat.velocity ().magnitude () > 1.0f * (u::m / u::s) &&
           chance (logic.m_fx_rng) < 0.3f) {
         position_t under = boat.point (displacement (Vec3 (0, 0, 1.5f)));
         position_value (under)[1] =
-          meters_value (session_detail::ground_at (surface, under)) + 0.1f;
+          meters_value (mov::ground_under (surface, under)) + 0.1f;
         session.dust ().emit (
           under,
           velocity (velocity_value (boat.velocity ()) * 0.2f),
@@ -308,16 +345,17 @@ namespace moppe::game {
           static_cast<int> (std::round (5.0f * scalar_value (power_m) + 0.5f)),
           spray_color,
           plume);
-        if (chance (logic.m_fx_rng) < 0.6f * scalar_value (power_m)) {
+        if (chance (logic.m_fx_rng) < 0.30f * scalar_value (power_m)) {
           Dust::Style mist;
-          mist.size = 0.55f * u::m;
-          mist.lifetime = 1.0f * u::s;
+          mist.size = 0.25f * u::m;
+          mist.lifetime = 0.64f * u::s;
           mist.downward_acceleration =
             1.0f * isq::acceleration[u::m / pow<2> (u::s)];
           mist.spread = 0.9f * one;
           session.dust ().emit (
             moppe::position (position_value (ski.jet ()) +
-                             direction_value (back) * 0.9f + Vec3 (0, 0.5f, 0)),
+                             direction_value (back) * 0.9f +
+                             Vec3 (0, 0.32f, 0)),
             velocity (velocity_value (ski.velocity ()) * 0.5f +
                       Vec3 (0, 0.8f, 0)),
             1,
@@ -326,10 +364,7 @@ namespace moppe::game {
         }
       }
 
-      const velocity_t ski_vel = ski.velocity ();
-      const speed_t speed =
-        std::hypot (velocity_value (ski_vel)[0], velocity_value (ski_vel)[2]) *
-        (u::m / u::s);
+      const speed_t speed = ski.speed_through_water ();
       if (ski.afloat () && speed > 3.0f * (u::m / u::s)) {
         const proportion_t planing =
           planing_fraction (speed, 5.f * (u::m / u::s), 12.f * (u::m / u::s));
@@ -363,11 +398,12 @@ namespace moppe::game {
         }
       }
       // Run up on the shore, the hull grinds over what is there.
-      if (ski.grounded () && speed > 1.0f * (u::m / u::s) &&
+      if (ski.grounded () && !ski.afloat () &&
+          ski.velocity ().magnitude () > 1.0f * (u::m / u::s) &&
           chance (logic.m_fx_rng) < 0.3f) {
         position_t under = ski.point (displacement (Vec3 (0, 0, 0.6f)));
         position_value (under)[1] =
-          meters_value (session_detail::ground_at (surface, under)) + 0.1f;
+          meters_value (mov::ground_under (surface, under)) + 0.1f;
         session.dust ().emit (
           under,
           velocity (velocity_value (ski.velocity ()) * 0.2f),
@@ -523,7 +559,7 @@ namespace moppe::game {
              displacement (0.0f * u::m, 0.3f * u::m, bow) }) {
         position_t at = skiff ? session.boat ().point (side)
                               : session.jet_ski ().point (side);
-        const meters_t ground = ground_at (surface, at);
+        const meters_t ground = mov::ground_under (surface, at);
         const meters_t depth =
           water_at (world, surface, water, logic, at) - ground;
         if (depth < shallowest) {

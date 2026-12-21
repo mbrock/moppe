@@ -174,6 +174,32 @@ MOPPE_TEST (the_long_tail_drives_the_boat_up_onto_the_plane_and_steers_it) {
   MOPPE_CHECK (length (level (velocity_value (boat.velocity ()))) < 0.6f);
 }
 
+MOPPE_TEST (a_coasting_skiff_can_steer_only_with_flow_past_the_skeg) {
+  const auto lake = boat_test_ground ([] (auto, auto) { return -8.f; });
+  const auto coast = [&] (float helm, bool drifting) {
+    mov::Boat boat (lake);
+    boat.place (
+      position (Vec3 (80, 0, 80)), unit_direction (Vec3 (0, 0, 1)), 0.f * u::m);
+    boat.set_parked (false);
+    boat.set_drive (boat_signal (1.f));
+    boat_test_run (boat, 12.f);
+    boat.set_drive (boat_signal (0.f));
+    boat.set_turn (boat_signal (helm));
+    // Same speed over the bottom. Only the first run has way on.
+    const auto stream =
+      drifting ? level (velocity_value (boat.velocity ())) : Vec3 ();
+    boat_test_run (boat, 2.f, still_water (stream));
+    MOPPE_CHECK (boat.thrust () == newtons_t {});
+    MOPPE_CHECK (direction_value (boat.up ())[1] > .94f);
+    return direction_value (boat.forward ())[0];
+  };
+  const float port = coast (-1.f, false);
+  const float starboard = coast (1.f, false);
+  MOPPE_CHECK (port > .25f && port < .75f);
+  MOPPE_CHECK_NEAR (starboard, -port, .02f);
+  MOPPE_CHECK (std::abs (coast (1.f, true)) < .05f);
+}
+
 MOPPE_TEST (a_river_carries_a_boat_left_on_it) {
   const map::SurfaceGeometry river =
     boat_test_ground ([] (float, float) { return -3.0f; });
@@ -306,7 +332,7 @@ MOPPE_TEST (skiff_approaches_the_berth_under_power_and_backs_out_again) {
 
 namespace {
   template <class Hull>
-  void glance_off_rock (Hull& hull, meters_t cap) {
+  proportion_t glance_off_rock (Hull& hull, meters_t cap) {
     // At 9 m/s in a 2 m/s current the rock catches the port chine, just
     // over half a metre from the centreline. Let the solver turn the boat.
     mov::TrunkField rocks;
@@ -325,18 +351,20 @@ namespace {
     hull.restore (state);
     hull.set_drive (boat_signal (1.f));
     bool touched = false;
-    bool heeled = false;
+    proportion_t heel {};
     for (int step = 0; step < 240; ++step) {
       hull.update (seconds (1.f / 60.f), still_water (Vec3 (0, 0, 2)));
       touched |= hull.grounded ();
-      heeled |= std::abs (direction_value (hull.left ())[1]) > .12f;
+      heel = std::max (
+        heel, std::abs (direction_value (hull.left ())[1]) * proportion[one]);
       MOPPE_CHECK (direction_value (hull.up ())[1] > .65f);
       MOPPE_CHECK (direction_value (hull.forward ())[2] > .40f);
     }
-    MOPPE_CHECK (touched && heeled);
+    MOPPE_CHECK (touched);
     MOPPE_CHECK (x_of (hull.position ()) < 78.f * u::m);
     MOPPE_CHECK (z_of (hull.position ()) > 98.f * u::m);
     hull.set_trunks (nullptr);
+    return heel;
   }
 
   template <class Hull>
@@ -371,11 +399,16 @@ namespace {
 MOPPE_TEST (the_skiff_and_jet_ski_glance_off_a_rock_under_power) {
   const auto lake = boat_test_ground ([] (auto, auto) { return -18.f; });
   mov::Boat boat (lake);
-  glance_off_rock (boat, .32f * u::m);
+  const auto solo = glance_off_rock (boat, .32f * u::m);
+  MOPPE_CHECK (solo > .12f * proportion[one]);
+  // The fore passenger braces the boat on the same strike. A taller
+  // rock should still make the loaded hull heel appreciably.
   boat.set_passenger (true);
-  glance_off_rock (boat, .32f * u::m);
+  const auto laden = glance_off_rock (boat, .32f * u::m);
+  MOPPE_CHECK (laden > .04f * proportion[one] && laden < solo);
+  MOPPE_CHECK (glance_off_rock (boat, .44f * u::m) > .12f * proportion[one]);
   mov::JetSki ski (lake);
-  glance_off_rock (ski, .58f * u::m);
+  MOPPE_CHECK (glance_off_rock (ski, .58f * u::m) > .12f * proportion[one]);
 }
 
 MOPPE_TEST (a_capsized_hull_cuts_power_floats_and_rights_in_a_fast_current) {
@@ -387,4 +420,37 @@ MOPPE_TEST (a_capsized_hull_cuts_power_floats_and_rights_in_a_fast_current) {
   MOPPE_CHECK (boat.state ().passenger);
   mov::JetSki ski (lake);
   drift_inverted (ski, 2.f * u::s);
+}
+
+MOPPE_TEST (
+  watercraft_shove_through_the_loaded_centre_and_spray_by_water_speed) {
+  const auto lake = boat_test_ground ([] (auto, auto) { return -18.f; });
+  const auto check = [] (auto& hull) {
+    hull.place (
+      position (Vec3 (80, 0, 80)), unit_direction (Vec3 (0, 0, 1)), 0.f * u::m);
+    hull.set_parked (false);
+    auto state = hull.state ();
+    state.body.linear_velocity = Vec3 (3, 0, 4);
+    hull.restore (state);
+    hull.update (seconds (1.f / 60.f), still_water (Vec3 (3, 0, 4)));
+    // A craft drifting at 5 m/s in the stream hardly cuts the surface.
+    MOPPE_CHECK (hull.speed_through_water () < .15f * u::m / u::s);
+    const auto before = hull.state ().body;
+    const auto kick = velocity (Vec3 (-1.2f, 2.2f, 1.8f));
+    hull.push_off (quantity_cast<isq::impulse> (kick * hull.mass ()));
+    const auto after = hull.state ().body;
+    MOPPE_CHECK (length (after.linear_velocity - before.linear_velocity -
+                         velocity_value (kick)) < .001f);
+    MOPPE_CHECK (length (after.angular_velocity - before.angular_velocity) <
+                 .001f);
+    MOPPE_CHECK_NEAR (
+      speed_value (hull.speed_through_water ()), std::hypot (1.2f, 1.8f), .15f);
+  };
+  mov::Boat boat (lake);
+  check (boat);
+  boat.set_passenger (true);
+  check (boat);
+  MOPPE_CHECK (boat.state ().passenger);
+  mov::JetSki ski (lake);
+  check (ski);
 }

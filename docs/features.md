@@ -1405,7 +1405,13 @@ build, test, and change the code; read this when working on a feature.
   panel by panel (pressure at depth, ram and suction, skin friction, all
   relative to the current, so rivers carry it), which floats, heels,
   trims, and planes it; the propeller drives only while in the water,
-  in the stern wave that rises round it at speed. The helmsman's 80 kg
+  in the stern wave that rises round it at speed. The skeg below the
+  propeller steers even while coasting. It responds to water crossing
+  it, so drifting at the speed of the river gives little steerage.
+  The crew shifts weight into a roll and the hull can glance off a rock
+  while pitching and turning. Capsizing cuts the motor. The boat floats
+  and rights itself after three seconds, the jet ski after two. In open
+  water they keep drifting downstream. The helmsman's 80 kg
   comes aboard and steps off with them. The sea heaves under waves
   (`moppe/terrain/sea_waves.hh`: six Gerstner trains before the wind,
   a metre or so trough to crest) that move the water program's surface
@@ -1601,7 +1607,10 @@ build, test, and change the code; read this when working on a feature.
   driver holds the throttle three seconds without its getting three
   metres on is stuck (`Trouble`, in `GameLogicState::m_trouble`);
   driven and stuck, it heaves itself the way the driver wants every
-  second and a half, harder each time. Left stuck, `F` beside it takes
+  second and a half, harder each time. A skiff or jet ski can only
+  push off against something solid. Hold `A` or `D` with the throttle to
+  choose a side. While the hull still floats, the shoves stop growing
+  after the second one. Left stuck, `F` beside it takes
   up a rope to its nearer end instead of getting in: walking away hauls
   it out after the walker, slowly, walking at it pushes it, and `F` lets
   go; moved three metres it is free and `F` gets in again. `tools/record

@@ -548,8 +548,9 @@ namespace moppe::mov {
       const meters_t rise = quantity_cast<isq::length> (
         stern_wave *
         smoothstep (1.5f * u::m / u::s, 6.0f * u::m / u::s, speed));
+      const auto under_tail = water (prop);
       const meters_t propeller_depth =
-        water (prop).level + rise - height_of (prop);
+        under_tail.level + rise - height_of (prop);
       kept.propeller_depth = propeller_depth;
       const proportion_t bite =
         smoothstep (-0.04f * u::m, 0.12f * u::m, propeller_depth);
@@ -593,6 +594,27 @@ namespace moppe::mov {
       kept.thrust = thrust;
       if (thrust != 0.0f * u::N)
         apply_force (body, shaft, thrust, hub_local);
+
+      // Even at closed throttle, water crossing the skeg below the
+      // propeller turns the stern. Use the flow at the tail and include
+      // the yaw of the boat so it resists slipping sideways in a turn.
+      if (at_helm && propeller_depth > -skeg) {
+        const direction_t across =
+          facing (swing_tilt (unit_direction (Vec3 (1, 0, 0)), swing, tilt));
+        const velocity_t stream =
+          point_velocity (body, hub_local) - under_tail.current;
+        const speed_t slip_side =
+          quantity_cast<isq::speed> (dot (stream, across));
+        const proportion_t wet =
+          smoothstep (-skeg, meters_t {}, propeller_depth);
+        constexpr square_meters_t blade = .009f * u::m2;
+        const newtons_t side_force = quantity_cast<isq::force> (
+          -.5f * rho * blade * wet * stream.magnitude () * slip_side);
+        apply_force (body,
+                     across,
+                     std::clamp (side_force, -200.f * u::N, 200.f * u::N),
+                     hub_local);
+      }
 
       // The air's drag on what stands out of the water.
       apply_drag (
@@ -785,6 +807,11 @@ namespace moppe::mov {
     return moppe::velocity (from_b3 (b3Body_GetLinearVelocity (m_impl->body)));
   }
 
+  speed_t Boat::speed_through_water () const {
+    const velocity_t way = velocity () - m_impl->current;
+    return libm::hypot (x_of (way), z_of (way));
+  }
+
   position_t Boat::point (const displacement_t& local) const {
     return m_impl->where (local);
   }
@@ -800,6 +827,12 @@ namespace moppe::mov {
     m.kept.still = seconds_t {};
     b3Body_ApplyLinearImpulse (
       m.body, to_b3 (impulse_value (impulse)), world_point (at), true);
+  }
+
+  void Boat::push_off (const impulse_t& impulse) {
+    m_impl->kept.still = seconds_t {};
+    b3Body_ApplyLinearImpulseToCenter (
+      m_impl->body, to_b3 (impulse_value (impulse)), true);
   }
 
   bool Boat::asleep () const {

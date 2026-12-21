@@ -112,12 +112,16 @@ namespace moppe::mov {
     direction_t up () const;
     direction_t left () const;
     velocity_t velocity () const;
+    // Horizontal speed relative to the current at the last hull solve.
+    speed_t speed_through_water () const;
     position_t point (const displacement_t& local) const;
     // Its whole weight, kilograms: the rider's too while someone is on
     // it (not parked).
     kilograms_t mass () const;
     // A blow at `at` in the world, newton-seconds. It wakes one asleep.
     void push (position_t at, const impulse_t& impulse);
+    // Shove off a rock through the loaded centre of mass, without spin.
+    void push_off (const impulse_t& impulse);
     bool asleep () const;
     bool afloat () const;
     bool grounded () const;

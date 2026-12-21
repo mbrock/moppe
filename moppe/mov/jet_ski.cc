@@ -657,6 +657,11 @@ namespace moppe::mov {
     return moppe::velocity (from_b3 (b3Body_GetLinearVelocity (m_impl->body)));
   }
 
+  speed_t JetSki::speed_through_water () const {
+    const velocity_t way = velocity () - m_impl->current;
+    return libm::hypot (x_of (way), z_of (way));
+  }
+
   position_t JetSki::point (const displacement_t& local) const {
     return m_impl->where (local);
   }
@@ -671,6 +676,12 @@ namespace moppe::mov {
     m.kept.still = seconds_t {};
     b3Body_ApplyLinearImpulse (
       m.body, to_b3 (impulse_value (impulse)), world_point (at), true);
+  }
+
+  void JetSki::push_off (const impulse_t& impulse) {
+    m_impl->kept.still = seconds_t {};
+    b3Body_ApplyLinearImpulseToCenter (
+      m_impl->body, to_b3 (impulse_value (impulse)), true);
   }
 
   bool JetSki::asleep () const {

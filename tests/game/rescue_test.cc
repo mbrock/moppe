@@ -222,6 +222,45 @@ MOPPE_TEST (a_tractor_driven_into_a_wall_gets_stuck_and_heaves) {
   MOPPE_CHECK (session.stuck ());
 }
 
+MOPPE_TEST (
+  the_helm_can_steer_a_beached_hull_free_but_never_heave_in_open_water) {
+  using namespace moppe;
+  for (const bool shore : { false, true }) {
+    const auto ground =
+      rescue_ground ([shore] (float, float) { return shore ? 10.f : -18.f; });
+    game::GameSession session (ground.world, ground.surface);
+    Runner run { ground, session };
+    auto& hull = session.boat ();
+    session.set_mode (game::Doing::driving (game::Machine::boat));
+    hull.place (position (Vec3 (60, 0, 180)),
+                unit_direction (Vec3 (0, 0, 1)),
+                0.f * u::m);
+    run ({}, 2.f);
+    MOPPE_CHECK (hull.grounded () == shore);
+    MOPPE_CHECK (hull.afloat () != shore);
+
+    // Reproduce the last tick of trying to make headway. A hull that
+    // has just slipped off a stone must cancel the pending heave.
+    auto& trouble =
+      session.logic ()
+        .m_trouble[static_cast<std::size_t> (game::Machine::boat)];
+    trouble = { .anchor = hull.position (), .strain = 2.99f * u::s };
+    run (
+      { .turn = 1.f * control_signal[one], .drive = 1.f * control_signal[one] },
+      1.f / 60.f);
+    MOPPE_CHECK (session.stuck () == shore);
+    MOPPE_CHECK (trouble.heaves == (shore ? 1 : 0));
+    const auto v = velocity_value (hull.velocity ());
+    if (shore) {
+      // Starboard, up and ahead, with the bow still level.
+      MOPPE_CHECK (v[0] < -.8f && v[1] > 1.5f && v[2] > 1.4f);
+      MOPPE_CHECK (length (hull.state ().body.angular_velocity) < .1f);
+    } else {
+      MOPPE_CHECK (length (v) < .5f);
+    }
+  }
+}
+
 MOPPE_TEST (a_stuck_tractor_is_hauled_out_on_a_rope) {
   using namespace moppe;
 
