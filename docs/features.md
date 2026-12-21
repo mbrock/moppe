@@ -306,12 +306,12 @@ build, test, and change the code; read this when working on a feature.
   [Editing a gameplay reel](reels.md) shows how to film the sign,
   take over the steering and pull over in one shot, with separate
   recordings for landscape and portrait.
-- **Motocross downhills.** The Motorcycle Association builds banked
-  descents off its old circuit wherever the survey and local dues allow.
+- **Motocross circuits.** The Motorcycle Association builds race loops
+  off its old trail wherever the survey and local dues allow.
   Look for orange checkered flags on the map. On the motocross bike,
   click a flag or its name and choose **Ride to**. Follow the road to
   the named fingerpost, then the dashed circuit to the turnoff. The
-  solid orange line is the timed descent. On foot, click the post to
+  solid orange loop is the timed course. On foot, click the post to
   walk the same trail. You can also search by name or `downhill 1`.
   To launch at a gate instead:
 
@@ -322,12 +322,15 @@ build, test, and change the code; read this when working on a feature.
   Hold `W` to follow the racing line at about 60 km/h. Steer to take
   over. The jets are optional. Cross the checkers to start the clock,
   take off between the orange pennants and aim for the short blue posts.
-  The next checkerboards stop the clock. Leaving the course cancels the
-  attempt. Each line keeps its best time for this world session.
+  Roll the tabletop, doubles and triples or carry speed to clear them.
+  Follow the banked turn into the whoops and shorter uphill jumps.
+  Crossing the same gate finishes the lap and starts the next one.
+  Leaving the course cancels the attempt. Each rider has a separate
+  lap counter and personal best for each track in this world session.
 
   ```sh
   tools/record /tmp/approach.mp4 downhill-approach --seconds 12
-  tools/record /tmp/descent.mp4 downhill --seconds 18 --sound full
+  tools/record /tmp/lap.mp4 downhill --seconds 115 --sound full
   MOPPE_RIDE_CAMERA=lip tools/record /tmp/air.mp4 downhill --start 4 --seconds 3
   MOPPE_DOWNHILL=2 tools/record /tmp/long.mp4 downhill --seconds 28
   ```

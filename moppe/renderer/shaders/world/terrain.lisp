@@ -690,10 +690,13 @@
 ;;; This second pass is only for vertices on a nearby surveyed bench.
 (define-shader-abstraction bench-level (xz road)
   `(let* ((sum (road-search road-segments road-index ,xz
-                            (< (abs (road-point-across ,road)) 3.75) :bench)))
-     (if (> (swizzle sum :y) 0.0001)
-         (/ (swizzle sum :x) (swizzle sum :y))
-         (road-point-bench-height ,road))))
+                            (< (abs (road-point-across ,road)) 3.75) :bench))
+          (rut (abs (- (abs (road-point-across ,road)) 1.1))))
+     (- (if (> (swizzle sum :y) 0.0001)
+            (/ (swizzle sum :x) (swizzle sum :y))
+            (road-point-bench-height ,road))
+        (if (> (road-point-half-width ,road) 2.0)
+            (* 0.065 (- 1.0 (smoothstep 0.0 0.6 rut))) 0.0))))
 
 ;;; The crowned tread's height at a road point.
 (define-shader-function road-tread-height (centre across shape)
@@ -2373,15 +2376,15 @@
 ;;; narrow dark cuts once the pixel footprint is wider than a tyre.
 (define-shader-function racing-loam (earth across along fleck grain pixel)
   (let* ((drift (wheel-drift along))
-         (line (+ (* 0.42 (sin (* along 0.047))) (* 1.4 drift)))
+         (line (+ 1.1 (* 0.14 (sin (* along 0.047))) drift))
          (loose (+ (* 0.11 fleck) (* 0.05 grain)))
          (rut (abs (+ (- across line) loose)))
-         (pass (abs (+ across (* 0.96 (sin (+ 1.2 (* along 0.067))))
+         (pass (abs (+ across 1.1 (* 0.16 (sin (+ 1.2 (* along 0.067))))
                        (* -1.0 drift) loose)))
          (sweep (- 1.0 (smoothstep 0.25 1.1 rut)))
          (scuff (max (line-cover rut 0.115 pixel)
                      (* 0.56 (line-cover pass 0.095 pixel))))
-         (bank (smoothstep 1.45 2.38 (+ (abs across) (* 0.34 fleck))))
+         (bank (smoothstep 2.15 3.38 (+ (abs across) (* 0.34 fleck))))
          (clay (mix (* earth (vec3 1.08 0.92 0.78))
                     (vec3 0.53 0.345 0.194) (* 0.38 sweep))))
     (* clay (+ 1.0 (* 0.19 sweep) (* -0.37 scuff) (* -0.22 bank)))))

@@ -20,35 +20,58 @@ namespace moppe::terrain {
       meters_t merit {};
     };
 
-    // A compacted tabletop can be rolled at walking speed. The rising
-    // parabola feeds the suspension progressively. Round off the lip,
-    // hold the deck, then descend into the natural grade.
-    meters_t mound (meters_t s, meters_t height) {
-      if (s < -12.f * u::m || s >= 26.f * u::m)
+    struct Shape {
+      meters_t deck;
+      meters_t toe;
+      meters_t dip {};
+      int scoops = 1;
+      meters_t step {};
+    };
+
+    // Tabletop, double and triple. Shorten the gaps on the slower
+    // uphill traverse and lead with a raised landing.
+    constexpr Shape descent[] = {
+      { 10.f * u::m, 26.f * u::m },
+      { 10.f * u::m, 26.f * u::m, .85f * u::m },
+      { 12.f * u::m, 26.f * u::m, .46f * u::m, 2 }
+    };
+    constexpr Shape climb[] = {
+      { 6.f * u::m, 20.f * u::m, .46f * u::m, 1, .28f * u::m },
+      { 6.f * u::m, 20.f * u::m },
+      { 6.f * u::m, 20.f * u::m, .46f * u::m }
+    };
+
+    // Keep a rollable spine between the crests. A faster rider can
+    // clear the scoops and meet the long downslope on the last crest.
+    meters_t mound (meters_t s, meters_t height, Shape shape) {
+      if (s < -12.f * u::m || s >= shape.toe)
         return {};
       if (s <= meters_t {}) {
         const auto t = (s + 12.f * u::m) / (12.f * u::m);
         return height * t * t;
       }
-      if (s < 9.f * u::m)
-        return height;
-      const auto t = (s - 9.f * u::m) / (17.f * u::m);
-      return height * (1.f - t * t * (3.f - 2.f * t));
+      if (s < shape.deck) {
+        const auto t = float (s / shape.deck);
+        const auto wave = cr::sin (shape.scoops * PI * t);
+        return height + shape.step * t - shape.dip * wave * wave;
+      }
+      const auto t = (s - shape.deck) / (shape.toe - shape.deck);
+      return (height + shape.step) * (1.f - t * t * (3.f - 2.f * t));
     }
 
     // Test the launch against this particular hillside. A ballistic
     // point rider must clear the deck and find the back slope before
     // the next bend. The actual rider still has two sprung wheels.
-    std::optional<DownhillRun::Jump>
-    flight (const DownhillRun& run, std::size_t lip, meters_t height) {
-      // Allow for the speed lost climbing the face. The first
-      // approach is shorter, from rest at the start gate.
-      const speed_t entry = (run.jumps.empty () ? 16.f : 17.f) * u::m / u::s;
+    std::optional<DownhillRun::Jump> flight (const DownhillRun& run,
+                                             std::size_t lip,
+                                             meters_t height,
+                                             Shape shape,
+                                             speed_t entry) {
       const auto speed =
         mp_units::sqrt (entry * entry - 2.f * standard_gravity * height);
       const auto at = [&] (std::size_t i) {
         return level (run.heights[i]) +
-               mound ((float (i) - float (lip)) * pitch, height);
+               mound ((float (i) - float (lip)) * pitch, height, shape);
       };
       const auto& p = run.points;
       const auto chord = p[lip] - p[lip - 2];
@@ -63,7 +86,7 @@ namespace moppe::terrain {
         if (y > at (k))
           continue;
         // The airborne bike keeps its tangent through a banked turn.
-        if (k < lip + 6 || k > lip + 12 ||
+        if (k < lip + 4 || k > lip + 12 ||
             hypot (travel - along (tangent, speed * t)) > 1.65f * u::m)
           return {};
         const auto slope = (at (k) - at (k - 1)) / hypot (p[k] - p[k - 1]);
@@ -75,16 +98,28 @@ namespace moppe::terrain {
       return {};
     }
 
-    void shape_jumps (DownhillRun& run) {
-      // Leave space to gather speed, settle after each landing and
-      // stop before joining the public way. Seek a natural knuckle.
-      const auto n = run.points.size ();
-      for (std::size_t i = 32; i + 34 < n;) {
+    void shape_jumps (DownhillRun& run, int start, int steps, bool uphill) {
+      // Leave both hairpins clear. Put a rhythm section on the way
+      // out of each, followed by a succession of bigger flights.
+      for (int i = 0; i < (uphill ? 24 : 18); ++i) {
+        const auto wave = cr::sin (PI * i / (uphill ? 4.f : 6.f));
+        run.heights[start + (uphill ? 5 : 13) + i] +=
+          (uphill ? .32f : .58f) * u::m * wave * wave;
+      }
+      const auto& sequence = uphill ? climb : descent;
+      const auto n = start + steps;
+      for (int i = start + 36, index = 0; i + 21 < n; ++index) {
+        const auto shape = sequence[index % std::size (sequence)];
+        // The bike loses speed on the climb and coming out of the grid.
+        const speed_t entry = (uphill               ? 14.f
+                               : run.jumps.empty () ? 16.f
+                                                    : 17.f) *
+                              u::m / u::s;
         std::optional<DownhillRun::Jump> best;
         meters_t lift {};
         for (auto h : { 2.3f * u::m, 2.05f * u::m, 1.8f * u::m }) {
-          for (auto k = i; k < i + 15 && k + 34 < n; ++k) {
-            const auto jump = flight (run, k, h);
+          for (auto k = i; k < i + 7 && k + 21 < n; ++k) {
+            const auto jump = flight (run, k, h, shape, entry);
             if (!jump)
               continue;
             if (!best || jump->landing - k > best->landing - best->lip) {
@@ -96,19 +131,20 @@ namespace moppe::terrain {
             break;
         }
         if (!best) {
-          i += 15;
+          i += 7;
           continue;
         }
         const auto lip = best->lip;
         for (auto k = lip - 6; k <= lip + 13; ++k)
-          run.heights[k] += mound ((float (k) - float (lip)) * pitch, lift);
+          run.heights[k] +=
+            mound ((float (k) - float (lip)) * pitch, lift, shape);
         run.jumps.push_back (*best);
-        i = lip + 46;
+        i = lip + 29;
       }
     }
 
-    // Try both sides of the old line. The chord and bow fix the
-    // endpoints on the club circuit, which supplies the climb back.
+    // A pair of winding traverses joined by tangent half circles.
+    // Only the upper fork needs to meet the club's approach trail.
     Bid bid (plan_position_t a,
              plan_position_t b,
              proportion_t bow,
@@ -116,20 +152,33 @@ namespace moppe::terrain {
              const Survey& survey) {
       const auto chord = b - a;
       const auto span = hypot (chord);
-      const auto cross = plan_displacement (-z_of (chord), x_of (chord));
-      const int steps = static_cast<int> (std::round (float (span / pitch)));
+      const auto side =
+        direction_of (plan_displacement (-z_of (chord), x_of (chord)));
+      const auto forward = direction_of (chord);
+      const auto radius = (bow > proportion_t {} ? 1.f : -1.f) * 43.f * u::m;
+      const int leg = int (std::round (float (span / pitch)));
+      const int turn = int (std::round (float (PI * abs (radius) / pitch)));
+      const int half = leg + turn;
+      const int steps = 2 * half;
       Bid offer;
       auto& run = offer.run;
       std::vector<meters_t> field;
-      for (int i = 0; i <= steps; ++i) {
-        const auto t = float (i) / steps;
-        // Reverse the bend between the two traverses. The shorter
-        // inside line trades speed against the cost of benching.
-        const auto bend = 4.f * t * (1.f - t) + .22f * cr::sin (3.f * PI * t);
-        const auto p =
-          i == steps
-            ? b
-            : a + chord * t + cross * (bow.numerical_value_in (one) * bend);
+      for (int i = 0; i < steps; ++i) {
+        const auto j = i % half;
+        const auto sign = i < half ? 1.f : -1.f;
+        auto p = i < half ? a : b + along (side, 2.f * radius);
+        if (j < leg) {
+          const auto t = float (j) / leg;
+          const auto wave = cr::sin (PI * t);
+          const auto bend = wave * wave * cr::sin (2.f * PI * t);
+          p += chord * (sign * t) +
+               along (side, span * bow.numerical_value_in (one) * bend);
+        } else {
+          const auto angle = PI * float (j - leg) / turn;
+          p += chord * sign +
+               along (forward, sign * abs (radius) * cr::sin (angle)) +
+               along (side, sign * radius * (1.f - cr::cos (angle)));
+        }
         const auto site = survey (p);
         if (site.water > site.ground + .01f * u::m)
           return {};
@@ -143,67 +192,63 @@ namespace moppe::terrain {
         run.points.push_back (p);
         field.push_back (level (site.ground));
       }
-      // Smooth over the wheelbase and across survey cell boundaries.
-      // Keep the merges flush. Reject rock steps and blind hollows.
+      run.length += hypot (a - run.points.back ());
+      // Smooth through the seam as well as over survey cell boundaries.
       auto profile = field;
-      for (int pass = 0; pass < 12; ++pass) {
-        auto previous = profile.front ();
-        for (int i = 1; i < steps; ++i) {
-          auto next = .25f * (previous + 2.f * profile[i] + profile[i + 1]);
-          previous = profile[i];
-          profile[i] = next;
-        }
+      for (int pass = 0; pass < 24; ++pass) {
+        const auto prev = profile;
+        for (int i = 0; i < steps; ++i)
+          profile[i] = .25f * (prev[(i + steps - 1) % steps] + 2.f * prev[i] +
+                               prev[(i + 1) % steps]);
       }
-      meters_t climb {};
-      for (int i = 0; i <= steps; ++i) {
-        if (abs (profile[i] - field[i]) > 1.f * u::m)
+      for (int i = 0; i < steps; ++i) {
+        if (abs (profile[i] - field[i]) > 1.5f * u::m ||
+            abs (profile[i] - profile[(i + 1) % steps]) > .24f * pitch)
           return {};
-        if (i) {
-          const auto dh = profile[i] - profile[i - 1];
-          if (dh < -.24f * pitch || dh > .095f * pitch)
-            return {};
-          climb += std::max (meters_t {}, dh);
-        }
         run.heights.push_back (surface_elevation_point (profile[i]));
       }
-      const auto drop = field.front () - field.back ();
-      if (climb > .12f * drop)
-        return {};
-      shape_jumps (run);
-      if (run.jumps.empty ())
+      const auto drop = field.front () - field[leg];
+      shape_jumps (run, 0, leg, false);
+      const auto down = run.jumps.size ();
+      shape_jumps (run, half, leg, true);
+      if (down < 3 || run.jumps.size () - down < 3)
         return {};
 
       // Source fill locally. Lower the bed by the mean thickness of
       // the proposed jumps, up to 25 cm of recoverable mineral soil.
       // Ease back to the untouched surface at each end.
       meters_t sum {};
-      for (int i = 0; i <= steps; ++i)
+      for (int i = 0; i < steps; ++i)
         sum += level (run.heights[i]) - field[i];
       const auto scrape =
         std::clamp (sum / float (steps - 12), meters_t {}, .25f * u::m);
-      for (int i = 0; i <= steps; ++i)
+      for (int i = 0; i < steps; ++i)
         run.heights[i] -= scrape * (std::min ({ i, steps - i, 12 }) / 12.f);
 
       // Price the full bench, including its high edge. Three strips
       // distinguish sidehill cut from fill even on a level centreline.
-      for (int i = 0; i <= steps; ++i) {
-        const auto d =
-          run.points[std::min (steps, i + 1)] - run.points[std::max (0, i - 1)];
+      for (int i = 0; i < steps; ++i) {
+        const auto point = [&] (int offset) {
+          return run.points[(i + steps + offset) % steps];
+        };
+        const auto d = point (1) - point (-1);
         const auto side = plan_displacement (-z_of (d), x_of (d)) *
                           float (run.half_width / hypot (d));
         // Bank for half the lateral acceleration of the turn at
         // riding speed. The tyres supply the rest. Read an arc, not
         // two short edges whose rounding would shake the suspension.
-        const auto k = std::clamp (i, 5, steps - 5);
-        const auto in = run.points[k] - run.points[k - 5];
-        const auto out = run.points[k + 5] - run.points[k];
+        const auto in = point (0) - point (-5);
+        const auto out = point (5) - point (0);
         const auto sine = (x_of (in) * z_of (out) - z_of (in) * x_of (out)) /
                           (hypot (in) * hypot (out));
         constexpr auto speed = 17.f * u::m / u::s;
         const auto lean = -sine * speed * speed /
                           (standard_gravity * (hypot (in) + hypot (out)));
+        // Reverse camber on the gentler return weave. Build up the
+        // outside wall on the two full-speed hairpins.
         const auto bank =
-          std::clamp (lean.numerical_value_in (one), -.17f, .17f);
+          std::clamp (lean.numerical_value_in (one), -.26f, .26f) *
+          (i > half + 5 && i < half + leg - 5 ? -.32f : 1.f);
         run.outslope.push_back (bank * grade[one]);
         const auto width = run.half_width * 2.f;
         const auto area = width * .5f * hypot (d);
@@ -214,25 +259,27 @@ namespace moppe::terrain {
           const auto delta = level (run.heights[i]) +
                              float (sign) * bank * run.half_width -
                              level (at.ground);
-          if (delta > 3.f * u::m || delta < -1.5f * u::m)
+          if (delta > 4.f * u::m || delta < -2.5f * u::m)
             return {};
           const auto volume = delta * area * (sign ? .25f : .5f);
           run.fill += std::max (volume, cubic_meters_t {});
           run.cut += std::max (-volume, cubic_meters_t {});
         }
       }
+      run.points.push_back (a);
+      run.heights.push_back (run.heights.front ());
+      run.outslope.push_back (run.outslope.front ());
       // Reuse excavated soil first. Trucking in borrow costs twice as
       // much as shifting local earth. Charge for clearing and upkeep.
       offer.work = run.cut + run.fill +
                    std::max (run.fill - run.cut, cubic_meters_t {}) +
                    run.length * (.35f * u::m * u::m);
-      offer.merit = drop - 2.f * climb +
-                    float (run.jumps.size ()) * 6.f * u::m -
-                    offer.work / (36.f * u::m * u::m);
+      offer.merit = drop + float (run.jumps.size ()) * 6.f * u::m -
+                    offer.work / (140.f * u::m * u::m);
       return offer;
     }
 
-    // Both ends of every bid lie on the formed loop. Walk it outwards
+    // The starting fork lies on the formed loop. Walk it outwards
     // from the high fork, keeping the shorter ride from a public road.
     // On a trail-only island start at the club's home instead.
     std::vector<plan_position_t>
@@ -313,7 +360,7 @@ namespace moppe::terrain {
           break;
         }
     }
-    club.budget = (1100.f + 100.f * std::min (traffic, 18u)) * cube;
+    club.budget = (14500.f + 1000.f * std::min (traffic, 18u)) * cube;
     std::vector<Bid> bids;
     meters_t next {};
     for (std::size_t i = 0; i + 1 < circuit.size (); ++i) {
@@ -327,7 +374,7 @@ namespace moppe::terrain {
       meters_t back {};
       for (auto j = i + 1; j < circuit.size (); ++j) {
         back += hypot (circuit[j] - circuit[j - 1]);
-        if (back > 790.f * u::m)
+        if (back > 650.f * u::m)
           break;
         const auto b = circuit[j];
         const auto span = hypot (b - a);
@@ -338,7 +385,7 @@ namespace moppe::terrain {
         if (abs (drop) < .045f * span || abs (drop) > .18f * span)
           continue;
         const bool forward = drop > meters_t {};
-        for (float bow : { -.11f, .11f, -.06f, .06f }) {
+        for (float bow : { -.055f, .055f, -.032f, .032f }) {
           auto offer = bid (forward ? a : b,
                             forward ? b : a,
                             bow * proportion[one],

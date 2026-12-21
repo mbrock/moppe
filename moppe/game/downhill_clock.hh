@@ -12,10 +12,12 @@ namespace moppe::game {
   // A local stopwatch. No course ownership or effect on the simulation.
   // Remember each personal best until the world is put away.
   struct DownhillClock {
-    enum class Phase { Idle, Ready, Riding, Finished };
+    enum class Phase { Idle, Ready, Riding };
     Phase phase = Phase::Idle;
     std::size_t course = 0;
     seconds_t elapsed {};
+    std::size_t laps = 0;
+    seconds_t last {};
     std::size_t clean = 0;
     std::vector<seconds_t> best;
 
@@ -28,7 +30,8 @@ namespace moppe::game {
 
   private:
     plan_position_t m_previous {};
-    seconds_t m_hold {};
+    std::ptrdiff_t m_station = 0;
+    std::ptrdiff_t m_progress = 0;
     std::size_t m_next_jump = 0;
     bool m_record = false;
   };

@@ -1887,7 +1887,7 @@ namespace moppe::game {
         },
         bounds.trail_blocks);
       curves.append (trail_cores);
-      // A solid orange descent leaves and rejoins the dashed circuit.
+      // Solid orange race loops meet the dashed approach trail.
       const std::array<points_t, 1> race_width { 1.5f * trail_hw };
       for (const auto& course : trails.downhills)
         for_each_visible_run (

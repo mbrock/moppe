@@ -47,7 +47,7 @@
       "typed": 10038,
       "raw_float": 50,
       "raw_vector": 77,
-      "escapes": 4226
+      "escapes": 4227
     },
     "Garden planner": {
       "share": 63.9,
@@ -116,7 +116,7 @@
     "Roads & trails": {
       "share": 95.9,
       "files": 15,
-      "typed": 2361,
+      "typed": 2362,
       "raw_float": 84,
       "raw_vector": 16,
       "escapes": 496
@@ -124,10 +124,10 @@
     "Terrain & world generation": {
       "share": 94.2,
       "files": 81,
-      "typed": 3036,
+      "typed": 3040,
       "raw_float": 142,
       "raw_vector": 45,
-      "escapes": 874
+      "escapes": 873
     },
     "Tests": {
       "share": 70.3,
@@ -140,10 +140,10 @@
     "Vehicles & on-foot body": {
       "share": 91.8,
       "files": 63,
-      "typed": 4327,
+      "typed": 4328,
       "raw_float": 88,
       "raw_vector": 300,
-      "escapes": 1587
+      "escapes": 1586
     }
   }
 }

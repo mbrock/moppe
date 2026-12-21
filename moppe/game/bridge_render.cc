@@ -1548,24 +1548,17 @@ namespace moppe::game {
       constexpr DisplayColor blue { .055f, .39f, .66f };
       constexpr DisplayColor cream { .99f, .95f, .8f };
       constexpr DisplayColor ink { .085f, .108f, .125f };
-      enum class Gate { Start, Lip, Landing, Finish };
+      enum class Gate { Start, Lip, Landing };
       const auto gate = [&] (std::size_t i, Gate kind) {
         const auto d = direction_of (line[i + 1] - line[i - 1]);
         const auto dir = unit_direction (lift (plan_value (d)));
         const auto across = plan_unit_direction (
           Vec2 (-plan_value (d).z (), plan_value (d).x ()));
         const auto side = unit_direction (lift (plan_value (across)));
-        const bool check = kind == Gate::Start || kind == Gate::Finish;
         const bool low = kind == Gate::Landing;
         const auto start = kind == Gate::Start;
-        const auto top = (start   ? 4.4f
-                          : check ? 2.6f
-                          : low   ? .85f
-                                  : 1.75f) *
-                         u::m;
-        const auto colour = low || kind == Gate::Finish ? blue : orange;
-        // The orange gantry spans the tread. Keep both uprights level
-        // across the camber and leave the finish open to tell them apart.
+        const auto top = (start ? 4.4f : low ? .85f : 1.75f) * u::m;
+        const auto colour = low ? blue : orange;
         const auto ground = road_ground (line[i]);
         if (start) {
           const auto head = displacement (
@@ -1621,10 +1614,10 @@ namespace moppe::game {
             continue;
           // Two broad orange bands on takeoff pennants. Start and
           // finish carry four rows of alternating squares instead.
-          const int columns = check ? 3 : 1;
-          const int rows = check ? 4 : 3;
-          const auto x = check ? .21f * u::m : .47f * u::m;
-          const auto y = check ? .21f * u::m : .15f * u::m;
+          const int columns = start ? 3 : 1;
+          const int rows = start ? 4 : 3;
+          const auto x = start ? .21f * u::m : .47f * u::m;
+          const auto y = start ? .21f * u::m : .15f * u::m;
           for (int r = 0; r < rows; ++r)
             for (int c = 0; c < columns; ++c) {
               const auto centre =
@@ -1639,7 +1632,7 @@ namespace moppe::game {
                    x * .5f,
                    y * .5f,
                    (r + c) % 2 ? cream
-                   : check     ? ink
+                   : start     ? ink
                                : colour);
             }
         }
@@ -1649,7 +1642,6 @@ namespace moppe::game {
         gate (jump.lip, Gate::Lip);
         gate (jump.landing, Gate::Landing);
       }
-      gate (terrain::downhill_finish_gate (run), Gate::Finish);
       dl.end ();
       out.m_bridges.push_back ({ renderer.create_mesh (dl),
                                  into_period (origin, out.m_period),

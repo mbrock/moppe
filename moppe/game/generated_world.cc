@@ -832,13 +832,10 @@ namespace moppe::game {
     for (const auto& run : m_trails.downhills) {
       m_road_surface.add_downhill (run);
       const auto top = run.points.front ();
-      std::cerr << "moppe: downhill at " << meters_value (x_of (top)) << ' '
-                << meters_value (z_of (top)) << ", "
-                << meters_value (run.length) << " m, "
-                << (run.heights.front () - run.heights.back ())
-                     .numerical_value_in (u::m)
-                << " m drop, " << run.jumps.size () << " jumps, "
-                << run.cut.numerical_value_in (cube) << " cut, "
+      std::cerr << "moppe: " << run.name << " at " << meters_value (x_of (top))
+                << ' ' << meters_value (z_of (top)) << ", "
+                << meters_value (run.length) << " m, " << run.jumps.size ()
+                << " jumps, " << run.cut.numerical_value_in (cube) << " cut, "
                 << run.fill.numerical_value_in (cube) << " filled\n";
       if (environment ("MOPPE_DOWNHILL_TRACE")) {
         for (std::size_t i = 0; i < run.points.size (); ++i) {

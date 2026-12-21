@@ -1,7 +1,7 @@
 # Trail system
 
-The Motorcycle Association plans a scenic circuit and commissions short
-downhill runs from its high ground. For the circuit, the system chooses a
+The Motorcycle Association plans a scenic circuit and commissions
+motocross loops from its high ground. For the circuit, the system chooses a
 plausible home base and a scenic reason for a loop, searches for two
 distinct rides around that feature, refines the route into a smooth
 alignment and reconciles it with the heightmap using bounded cut and fill.
@@ -289,16 +289,19 @@ sparkle and could leak through distant terrain.
 
 ## Club downhills
 
-The circuit supplies the climb back. The club looks for stretches it can
-shorten on the descent, in either direction. On a flat or wet circuit it may
-build nothing. [The planner](../moppe/terrain/downhill.cc) samples chords
-from 285 m upwards with at most 790 m of return trail. It tries shallow and
-wide S bends on each side, preferring sustained falls. It rejects conflicts
-with public ways, water, excessive cuts and steep or blind approaches.
+The club uses the scenic circuit for access. Each race has its own descent
+and climb joined by two banked 43 m radius turns. On flat or wet land the
+club may build nothing. [The planner](../moppe/terrain/downhill.cc) samples
+chords from 285 m upwards along up to 650 m of trail. It tries shallow and
+wide S bends on each side, rejecting conflicts with public ways, water,
+excessive cuts and steep approaches.
 
-Each bid includes a 4.8 m wide bench at roughly 2 m intervals. The designer
-balances part of the lateral acceleration at 17 m/s with bank, capped at
-17%. For each potential jump it tests several mound heights. A point mass
+The 6.8 m bench carries two shallow ruts. The banks rise at up to 26%,
+with a slight reverse camber through the uphill weave. The survey samples
+every 2 m and smooths through the starting fork. Rollers and whoops lead
+into at least three jumps each way. Downhill the club shapes tabletops,
+doubles and triples. It shortens the gaps on the climb and raises the
+landing on step-ups. For each jump it tests several heights. A point mass
 loses speed on the climb, leaves on the face tangent and must intersect the
 back slope at a tolerable impact speed without missing the bend. The deck
 is continuous so a slower bike can roll over. This is a feasibility test.
@@ -313,8 +316,8 @@ when the climb crosses the lip of a jump.
 ### How the club pays for it
 
 Work is priced in cubic metres of equivalent earthmoving. These are game
-design parameters. Dues cover 1,100 m³. The busiest maintained approach
-within 600 m of camp contributes 100 m³ per unit of road traffic, up to 18.
+design parameters. Dues cover 14,500 m³. The busiest maintained approach
+within 600 m of camp contributes 1,000 m³ per unit of road traffic, up to 18.
 Traffic counts journeys between places in the existing road simulation.
 A disused road contributes nothing. The club makes this decision when the
 world is assembled, with no recurring charge to the player.
@@ -322,8 +325,8 @@ world is assembled, with no recurring charge to the player.
 The crew can scrape up to 25 cm of local soil from the bed. The survey
 integrates cut and fill at the centre and each edge. The bill adds cut,
 fill, an extra charge for imported fill and 0.35 m³ per metre to clear and
-maintain the run. The club ranks bids by drop, deducts twice the climbing,
-adds six metres of value per jump and deducts a metre per 36 m³ of work.
+maintain the run. The club ranks bids by drop, adds six metres of value
+per jump and deducts a metre per 140 m³ of work.
 It accepts positive bids in that order while funds last and keeps competing
 lines at least about 35 m apart.
 
@@ -331,8 +334,9 @@ The game derives the runs from the finished terrain, water and roads on
 both fresh builds and cache loads. The same RoadSurface supplies ground
 heights for Box3D, the near terrain and surface clearance. The runs affect
 the multiplayer world tag. They add no through routes to road traffic.
-A local stopwatch times the bike between checkered gates with interpolated
-crossings. The existing landing score supplies the clean jump count.
+Each rider's stopwatch counts signed progress around the loop. A forward
+gate crossing after a full circuit splits the tick between the old and new
+laps. The existing landing score supplies the clean jump count.
 
 ## Runtime consumers
 
@@ -374,8 +378,8 @@ MOPPE_SEED=129 MOPPE_DOWNHILL=1 MOPPE_RIDE_CAMERA=lip MOPPE_WEATHER=fair \
   tools/record /tmp/crossing.mp4 downhill --clock 11 --start 3 --seconds 5
 ```
 
-The second recording looks across the first jump on Långslänten in the
-80 km Metal world. Check the crossing just past the red takeoff flags.
+The second recording looks across the first jump. Check the landing just
+past the orange takeoff flags.
 
 Trail tests cover deterministic bounded earthworks, connected graph and
 material footprints, dry-water behavior, control-site reachability, circuit
@@ -388,8 +392,8 @@ logs individual scored impacts and the time across the finish.
 
 ## Current boundaries
 
-- There is one planned leisure circuit. A funded descent always connects
-  two points on this circuit.
+- There is one planned leisure circuit. Each motocross loop starts and
+  finishes near a fork on this circuit.
 - Grade is longitudinal. Cross-slope is benched and given a drainage crossfall,
   but the resulting cross-slope is not yet separately constrained or reported.
 - Maximum grade can have reported exceptions when cut/fill limits cannot

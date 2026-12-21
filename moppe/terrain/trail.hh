@@ -96,9 +96,9 @@ namespace moppe::terrain {
     spatial::Bundle<TerrainDomain, TrailInfluence, HomeBaseInfluence>;
 
   // The club builds these short, one-way diversions after the public
-  // ways have settled. Stations go downhill in an unwrapped chart.
+  // ways have settled. The last station repeats the first in one chart.
   struct DownhillRun {
-    static constexpr meters_t half_width = 2.4f * u::m;
+    static constexpr meters_t half_width = 3.4f * u::m;
     // Keep the grid clear of the merge with the climbing trail.
     static constexpr std::size_t start = 6;
     static constexpr auto pitch = 2.f * u::m;

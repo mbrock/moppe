@@ -40,9 +40,11 @@ namespace moppe::terrain {
     const auto& run = a.runs.front ();
     MOPPE_CHECK (run.points == b.runs.front ().points);
     MOPPE_CHECK (run.heights == b.runs.front ().heights);
-    MOPPE_CHECK (run.heights.front () > run.heights.back ());
+    MOPPE_CHECK (run.points.front () == run.points.back ());
+    MOPPE_CHECK (run.heights.front () == run.heights.back ());
+    MOPPE_CHECK (run.outslope.front () == run.outslope.back ());
     MOPPE_CHECK (run.fill > cubic_meters_t {});
-    MOPPE_CHECK (run.jumps.size () >= 2);
+    MOPPE_CHECK (run.jumps.size () >= 6);
     roads.add_downhill (run);
     // Appending an informal garden path relocates the bucket index.
     // The packed slopes on previously built sections must survive.
@@ -79,15 +81,15 @@ namespace moppe::terrain {
     RoadSurface marked ({}, club_period);
     marked.add_downhill (run);
     const auto field = surface_elevation_point (50.f * u::m);
-    for (int i = -60; i <= 60; ++i) {
+    for (int i = -70; i <= 70; ++i) {
       const auto p = plan_position (0, 500.f + .1f * i);
       MOPPE_CHECK (marked.ground (p, field) == bare.ground (p, field));
       const auto hit = marked.nearest (p);
-      if (std::abs (i) <= 23) {
+      if (std::abs (i) <= 33) {
         MOPPE_CHECK (hit.benched && hit.half_width == run.half_width);
         MOPPE_CHECK (marked.downhill_aim (p, hit).has_value ());
       }
-      if (std::abs (i) >= 55) {
+      if (std::abs (i) >= 65) {
         MOPPE_CHECK (hit.found && !hit.benched);
         MOPPE_CHECK (!marked.downhill_aim (p, hit));
       }

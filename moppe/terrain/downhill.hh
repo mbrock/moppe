@@ -6,11 +6,8 @@
 
 namespace moppe::terrain {
   inline constexpr auto downhill_start_gate = DownhillRun::start + 5;
-  inline std::size_t downhill_finish_gate (const DownhillRun& run) {
-    return run.points.size () - 18;
-  }
 
-  // A club run leaves a maintained way and returns to it downhill.
+  // A club run leaves a maintained way and returns to the same fork.
   // Compute it from the finished survey on cache hits and fresh builds.
   struct RidingGround {
     SurfaceElevation ground;

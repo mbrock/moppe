@@ -660,7 +660,7 @@ namespace moppe::terrain {
       const std::size_t s = lane.segment;
       if (s < first || s >= end)
         continue;
-      const auto target = std::min (s + 5, end - 1);
+      const auto target = first + (s - first + 5) % (end - first);
       const auto& row = m_rows[rows_per_segment * target];
       return torus_offset (here, plan_position (row[2], row[3]), m_period);
     }
@@ -683,7 +683,7 @@ namespace moppe::terrain {
       half_width,
       .25f * u::m,
       WayTier::Trail,
-      false,
+      points.front () == points.back (),
       slopes);
 
     // The paver appended the new metadata. Slide it up next to the
@@ -1375,6 +1375,13 @@ namespace moppe::terrain {
             bench_weights > .0001f * scale_factor[one])
           best.bench_height = surface_elevation_point (
             bench_sum / bench_weights.numerical_value_in (one));
+        // Two worn lines, shallow enough to cross while overtaking.
+        // Cut after blending the stations, as in bench-level.
+        if (best.half_width > 2.f * u::m) {
+          const auto rut = abs (abs (best.across) - 1.1f * u::m);
+          best.bench_height -=
+            .065f * u::m * (1.f - road_smoothstep ({}, .6f * u::m, rut));
+        }
       }
     }
     return best;

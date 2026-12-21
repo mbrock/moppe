@@ -21,14 +21,6 @@ namespace moppe::game {
     }
     if (course >= runs.size ())
       phase = Phase::Idle;
-    if (phase == Phase::Finished) {
-      m_hold -= dt;
-      if (m_hold > seconds_t {} &&
-          hypot (terrain::torus_offset (m_previous, *rider, period)) <
-            150.f * u::m)
-        return;
-      phase = Phase::Idle;
-    }
     if (phase == Phase::Idle) {
       // Only a rider behind a start can arm the clock.
       for (std::size_t i = 0; i < runs.size (); ++i) {
@@ -44,6 +36,8 @@ namespace moppe::game {
         phase = Phase::Ready;
         course = i;
         elapsed = {};
+        laps = 0;
+        last = {};
         clean = m_next_jump = 0;
         m_previous = run.points[run.start] + offset;
         return;
@@ -74,15 +68,25 @@ namespace moppe::game {
         return {};
       return dt * t;
     };
+    const auto station = closest - line.begin ();
     if (phase == Phase::Ready) {
       if (const auto start = crossing (terrain::downhill_start_gate)) {
         phase = Phase::Riding;
         elapsed = dt - *start;
-      } else if (closest - line.begin () >
-                 std::ptrdiff_t (terrain::downhill_start_gate + 1)) {
+        m_station = station;
+        m_progress = 0;
+      } else if (station > std::ptrdiff_t (terrain::downhill_start_gate + 1)) {
         phase = Phase::Idle;
       }
     } else {
+      // Count signed travel through the seam. Backing up across the
+      // gantry and riding forward again earns no lap.
+      const auto count = std::ptrdiff_t (line.size () - 1);
+      const auto delta = station - m_station;
+      m_progress += delta > count / 2    ? delta - count
+                    : delta < -count / 2 ? delta + count
+                                         : delta;
+      m_station = station;
       if (landed_clean) {
         for (auto k = m_next_jump; k < run.jumps.size (); ++k) {
           if (hypot (line[run.jumps[k].landing] - p) < 17.f * u::m) {
@@ -92,15 +96,19 @@ namespace moppe::game {
           }
         }
       }
-      if (const auto finish = crossing (terrain::downhill_finish_gate (run))) {
+      if (const auto finish = crossing (terrain::downhill_start_gate);
+          finish && m_progress >= count - 5) {
         elapsed += *finish;
-        phase = Phase::Finished;
-        m_hold = 6.f * u::s;
+        ++laps;
+        last = elapsed;
         best.resize (runs.size ());
         auto& record = best[course];
         m_record = record == seconds_t {} || elapsed < record;
         if (m_record)
           record = elapsed;
+        elapsed = dt - *finish;
+        m_progress = 0;
+        clean = m_next_jump = 0;
         if (environment ("MOPPE_DOWNHILL_TRACE"))
           std::cerr << "moppe: " << reading (run) << '\n';
       } else {
@@ -120,17 +128,23 @@ namespace moppe::game {
                      meters_value (run.length),
                      run.jumps.size (),
                      run.jumps.size () == 1 ? "jump" : "jumps");
-    } else {
-      const bool done = phase == Phase::Finished;
+    } else if (laps && elapsed < 6.f * u::s) {
       std::snprintf (text,
                      sizeof text,
-                     "%s%s   ·   %.2f s   ·   %zu/%zu clean%s",
-                     done ? "Finish  ·  " : "",
+                     "%s   ·   Lap %zu   ·   %.2f s%s",
                      run.name.c_str (),
+                     laps,
+                     seconds_value (last),
+                     m_record ? "   ·   Best" : "");
+    } else {
+      std::snprintf (text,
+                     sizeof text,
+                     "%s   ·   Lap %zu   ·   %.2f s   ·   %zu/%zu clean",
+                     run.name.c_str (),
+                     laps + 1,
                      seconds_value (elapsed),
                      clean,
-                     run.jumps.size (),
-                     done && m_record ? "   ·   Best" : "");
+                     run.jumps.size ());
     }
     return text;
   }
