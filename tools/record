@@ -526,7 +526,7 @@ case $scene in
     stage MOPPE_WALK=mallards MOPPE_HUD=none MOPPE_WEATHER=clear MOPPE_CLOCK=7.5 \
           MOPPE_OROGENY=cpu MOPPE_SEED=123
     set -- --world-size 10 --terrain-resolution 1024 "$@"
-    : "${seconds:=9}" ;;
+    : "${seconds:=10}" ;;
   eagle) stage MOPPE_WALK=eagle MOPPE_HUD=none MOPPE_WEATHER=clear MOPPE_CLOCK=9.984 MOPPE_DAY=48
     : "${seconds:=16}" ;;
   great-tit)

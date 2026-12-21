@@ -148,26 +148,30 @@ namespace moppe::game::sky {
         dl.begin (render::Prim::Quads);
         for (auto side : { -1.f, 1.f }) {
           for (int j = 0; j < 14; ++j) {
-            const auto edge = [&] (int k, bool outside) {
+            // The trough stays visible against bright sky reflections,
+            // the crest against trees reflected in the same water.
+            const auto edge = [&] (int k, bool lit, bool rim) {
               const auto u = k / 14.f;
               const auto ripple =
                 libm::sin (k * 1.3f * u::rad - t * 6.f * u::rad / u::s);
               const auto x = .084f + .38f * u + .29f * elapsed + .012f * ripple;
               const auto hurry = scalar_value (f.paddle / paddle_time);
               const auto z = .065f - u * (.85f + .7f * hurry);
-              dl.color (.83f,
-                        .95f,
-                        1.f,
-                        outside ? 0.f
-                                : fade * (1.f - u) * (.72f + .21f * ripple));
-              dl.vertex (side * (x + (outside ? .055f : 0.f)),
-                         outside ? -.012f : 0.f,
-                         z);
+              const auto glint = fade * (1.f - u) * (.72f + .21f * ripple);
+              if (lit)
+                dl.color (.91f, .98f, 1.f, rim ? glint : 0.f);
+              else
+                dl.color (.06f, .14f, .2f, rim ? .72f * glint : 0.f);
+              const auto width = lit ? .055f : -.04f;
+              dl.vertex (
+                side * (x + (rim ? 0.f : width)), rim ? 0.f : -.012f, z);
             };
-            edge (j, false);
-            edge (j + 1, false);
-            edge (j + 1, true);
-            edge (j, true);
+            for (bool lit : { false, true }) {
+              edge (j, lit, true);
+              edge (j + 1, lit, true);
+              edge (j + 1, lit, false);
+              edge (j, lit, false);
+            }
           }
         }
         if (elapsed > 0 && elapsed < .6f) {
