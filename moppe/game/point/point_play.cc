@@ -60,7 +60,6 @@ namespace moppe::game {
 
     // Trace back from the selected water to its near bank. The walker
     // stands on the dry side and reaches into the same patch of water.
-    // Even a long click out on the lake can fill the canteen.
     std::optional<Scoop> fill_at_bank (const WorldGround& ground,
                                        position_t feet,
                                        position_t water) {
@@ -375,8 +374,12 @@ namespace moppe::game {
     };
     // Keep the close spacing at the player's feet. Farther out, sample
     // at roughly a pixel's footprint, all the way to the clip plane.
-    const auto far = lens.camera.far_plane /
-                     dot (direction_value (ray), direction_value (lens.ahead));
+    // Dragging steers a local leg. A skyline miss and a hill just
+    // beyond the steering horizon should give the same direction.
+    const auto far =
+      tracking ? interaction_range
+               : lens.camera.far_plane /
+                   dot (direction_value (ray), direction_value (lens.ahead));
     constexpr auto near_step = .4f * u::m;
     constexpr auto far_step = 8.f * u::m;
     for (meters_t lo {}; lo < far;) {
@@ -446,7 +449,11 @@ namespace moppe::game {
         if (depth_here >= fishing_depth)
           hit.reset ();
         const auto& walker = session ().walker ();
-        if (!line_out (line) && !camp.resting && !walker.swimming ()) {
+        // Don't trace a distant lake back to shore in half-metre steps.
+        // A panned camera can be close to water but far from the walker.
+        if (!line_out (line) && !camp.resting && !walker.swimming () &&
+            (aim - eye).magnitude () <= interaction_range &&
+            gap (walker.position (), aim) <= interaction_range) {
           const auto fill = state.m_canteen.state == Canteen::State::empty
                               ? fill_at_bank (ground, walker.position (), aim)
                               : std::nullopt;
@@ -856,20 +863,20 @@ namespace moppe::game {
       p.pull.walk (input, distance - .5f * u::m, angle, false);
   }
 
-  std::optional<direction_t> MoppeGame::point_hand_aim (points_t x,
-                                                        points_t y) const {
+  std::optional<direction_t>
+  MoppeGame::point_hand_aim (const std::optional<PointTarget>& hit) const {
     if (!m_point.view || !m_renderer)
       return {};
     const pointing_detail::Lens lens (*m_point.view, *m_renderer);
     const position_t shoulder = pointing_detail::offset (
       session ().walker ().position (),
       displacement (meters_t {}, 1.40f * u::m, meters_t {}));
-    if (const auto hit = point_target ()) {
+    if (hit) {
       const displacement_t delta = hit->at - shoulder;
       if (delta.magnitude () > .15f * u::m)
         return direction_of (delta);
     }
-    return lens.ray (x, y);
+    return lens.ray (m_point.x, m_point.y);
   }
 
   void MoppeGame::point_focus (FrameViewInput& input) const {
@@ -1573,6 +1580,7 @@ namespace moppe::game {
     p.fast = foot && moving && p.fast && hit && (hit->item || hit->fixture);
     // Even a sweep starting above the horizon is a new gesture. Don't
     // keep driving or complete the previous action while it finds land.
+    const auto turn = p.steering.turn;
     p.cancel_route ();
     p.target.reset ();
     p.last_click = -1.f * u::s;
@@ -1681,6 +1689,9 @@ namespace moppe::game {
     p.last_y = p.y;
     p.pull.press (p.x, p.y);
     if (!foot) {
+      // Redirect from the current lock instead of snapping straight.
+      if (moving)
+        p.steering.turn = turn;
       p.mode = logic ().m_doing;
       const auto& world = generated_world ();
       const auto ground = world_ground ();
@@ -2230,21 +2241,14 @@ namespace moppe::game {
   void MoppeGame::pull_target (bool final) {
     using namespace pointing_detail;
     auto& p = m_point;
-    if (!final) {
-      // The player can change direction before the next tracking tick.
-      // Give a pending detour some time, but let a clear road or a
-      // deliberate sweep react to this very input frame.
-      const auto shift =
-        hypot (p.pull.aim_x - p.pull.x, p.pull.aim_y - p.pull.y);
-      if (p.search.pending ()
-            ? p.pull.until_plan > -.075f * u::s && shift < 18.f * u::pt
-            : p.pull.until_plan > seconds_t {} && shift < 4.f * u::pt)
-        return;
-    }
+    if (!final && !p.pull.plan_due (p.search.pending ()))
+      return;
     p.road.reset ();
     p.lead.reset ();
     p.stopping.reset ();
     if (const auto hit = point_target (!final)) {
+      if (p.mode == Doing::on_foot ())
+        logic ().m_point_dir[1] = point_hand_aim (hit);
       // Tiny cursor shifts while stationary mustn't continually restart
       // an obstructed route which needs more than one planning interval.
       if (p.search.pending () && p.target &&
@@ -2262,11 +2266,6 @@ namespace moppe::game {
         point_route ();
       }
     }
-    // A clear chord is inexpensive. Bound the more involved search
-    // around trees, rocks, water and sharp changes of slope.
-    p.pull.x = p.pull.aim_x;
-    p.pull.y = p.pull.aim_y;
-    p.pull.until_plan = 1.f * u::s / 30;
   }
 
   void MoppeGame::stop_ride () {

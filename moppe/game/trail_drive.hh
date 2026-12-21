@@ -209,6 +209,7 @@ namespace moppe::game {
     void press (points_t px, points_t py);
     void release ();
     void update (points_t px, points_t py, bool road, seconds_t dt);
+    bool plan_due (bool searching);
     radians_t face (radians_t angle, seconds_t dt);
     void walk (InputFrame& input, meters_t range, radians_t angle, bool fast);
   };

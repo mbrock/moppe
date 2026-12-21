@@ -449,6 +449,12 @@ MOPPE_TEST (a_held_road_click_only_changes_its_mind_on_a_real_drag) {
   MOPPE_CHECK (pull.aim_x > p && pull.aim_x < p + 9.f * u::pt);
   pull.update (p + 9.f * u::pt, p, true, .4f * u::s);
   MOPPE_CHECK (pull.aim_x > p + 8.f * u::pt && pull.aim_y == p);
+  MOPPE_CHECK (pull.plan_due (false));
+  pull.update (p + 400.f * u::pt, p, false, .02f * u::s);
+  MOPPE_CHECK (!pull.plan_due (false));
+  pull.update (p + 400.f * u::pt, p, false, .04f * u::s);
+  MOPPE_CHECK (pull.plan_due (true));
+  MOPPE_CHECK (!pull.plan_due (true));
   pull.release ();
   MOPPE_CHECK (!pull.held && !pull.dragging);
   pull.press (p, p);

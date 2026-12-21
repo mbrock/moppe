@@ -6,6 +6,42 @@
 
 namespace moppe::game {
   namespace pointing_detail {
+    // Match points by distance along the string, not waypoint index:
+    // a replan can insert a bend or remove several in one tick.
+    void preview_route (PointPlay& p, plan_position_t start, position_t end) {
+      const auto count = std::max<std::size_t> (1, p.path.size ());
+      const auto vertex = [&] (std::size_t i) {
+        return i == 0 ? start : plan (i == count ? end : p.path[count - i]);
+      };
+      meters_t total {};
+      for (std::size_t i = 1; i <= count; ++i)
+        total += length (vertex (i) - vertex (i - 1));
+      const auto step =
+        std::min (total, LocalRoute::local_range) / p.preview.size ();
+      constexpr auto response = 22.f / u::s;
+      const auto alpha = p.preview_time
+                           ? smoothing_alpha (response, p.age - *p.preview_time)
+                               .numerical_value_in (one)
+                           : 1.f;
+      p.preview_time = p.age;
+      std::size_t i = 1;
+      meters_t along_path {};
+      for (auto& point : p.preview) {
+        along_path += step;
+        while (i < count && along_path > length (vertex (i) - vertex (i - 1))) {
+          along_path -= length (vertex (i) - vertex (i - 1));
+          ++i;
+        }
+        const auto d = vertex (i) - vertex (i - 1);
+        const auto at =
+          vertex (i - 1) +
+          d * std::min (1.f,
+                        scalar_value (along_path /
+                                      std::max (.001f * u::m, length (d))));
+        point = point + (at - point) * alpha;
+      }
+    }
+
     // Trace the driver's lane on the actual road crown or bridge deck.
     // Fit a continuous series of tapered strokes in display points.
     void lane_ribbon (render::CurveList& curves,
@@ -319,12 +355,12 @@ namespace moppe::game {
     const auto grab = cursor && !examining && !trees && !prompt && !held
                         ? grab_target ()
                         : Carry {};
-    auto hit =
-      examining                               ? p.target
-      : grab.load != Load::none || p.gripping ? std::nullopt
-      : cursor && !quiet && !trees && !prompt && (!parked_cursor || held)
-        ? point_target ()
-        : std::nullopt;
+    auto hit = examining                               ? p.target
+               : grab.load != Load::none || p.gripping ? std::nullopt
+               : held                                  ? p.target
+               : cursor && !quiet && !trees && !prompt && !parked_cursor
+                 ? point_target ()
+                 : std::nullopt;
     if (cursor && !held) {
       if ((hit && hit->in_hand && hit->in_hand->refused) ||
           (hit && hit->fixture && hit->fixture->refused) ||
@@ -889,37 +925,31 @@ namespace moppe::game {
         }
       }
     }
-    const auto tip = held && hit;
     const auto goal = p.destination ();
-    const auto confirmed = !p.path.empty () && !p.search.pending () &&
-                           (!tip || gap (*goal, hit->at) < 2.f * u::m);
-    if ((riding || held) &&
-        (!p.path.empty () || (tip && p.search.pending ()))) {
+    const auto confirmed = !p.path.empty () && !p.search.pending ();
+    const auto free_walk = p.target && !p.target->item && !p.target->fixture &&
+                           !p.look_ahead && !room.under_roof;
+    if ((riding || held || free_walk) && goal) {
       // The moving dots reveal the first bend of the planned route, so
       // sweeping past a tree lets the rider see which side was chosen.
       const auto start = plan (session ().subject_position ());
       auto from = start;
       const auto phase = fmod (p.age, .58f * u::s) / (.58f * u::s);
       meters_t carry = (.8f + scalar_value (phase)) * u::m;
-      // The last segment follows the live tip. A thin pale string
-      // denotes a provisional direction while the sweep is being tested.
-      const auto end = tip && !confirmed ? hit->at : p.path.front ();
+      const auto end = confirmed ? p.path.front () : *goal;
+      preview_route (p, start, end);
       const auto rest = footing (end) + .3f * u::m;
-      for (auto i = std::max<std::size_t> (1, p.path.size ()); i > 0; --i) {
-        const auto to = plan (i == 1 ? end : p.path[i - 1]);
-        const bool testing = i == 1 && tip && !confirmed;
+      const bool testing = !confirmed;
+      for (const auto to : p.preview) {
         const auto v = to - from;
-        // A provisional string to the horizon would draw thousands of
-        // overlapping dots. Only show the part inside the local search.
-        const auto length_on_ground =
-          std::min (length (v), LocalRoute::local_range);
+        const auto length_on_ground = length (v);
         if (length_on_ground < .01f * u::m)
           continue;
         const auto direction = direction_of (v);
         for (; carry < length_on_ground; carry += 1.f * u::m) {
           const auto pt = from + along (direction, carry);
           if (length (pt - start) < 1.8f * u::m ||
-              length (pt - plan (end)) < rest)
+              length (pt - p.preview.back ()) < rest)
             continue;
           if (const auto dot = lens.project (ground.on_ground (pt))) {
             const auto tail = pt - along (direction, .094f * u::m);
@@ -962,7 +992,8 @@ namespace moppe::game {
         carry -= length_on_ground;
         from = to;
       }
-    }
+    } else
+      p.preview_time.reset ();
     // A world-sized ring disappears on a distant hillside. Keep the
     // cursor and destination legible there, even between local legs.
     const auto mark_radius = [&] (position_t at, meters_t radius) {
@@ -970,10 +1001,11 @@ namespace moppe::game {
       return std::max (radius, scalar_value (6.f * u::pt / lens.focal) * range);
     };
     if (held && hit) {
-      // Keep the handle under the cursor between route updates. Pale
-      // means the ground is still being checked or cannot be reached.
-      ring (hit->at, mark_radius (hit->at, footing (hit->at)), confirmed);
-      pin (hit->at, confirmed);
+      const auto at = p.preview_time && !room.under_roof
+                        ? ground.on_ground (p.preview.back ())
+                        : hit->at;
+      ring (at, mark_radius (at, footing (at)), confirmed);
+      pin (at, confirmed);
     } else if (goal && p.search.pending ()) {
       ring (*goal, mark_radius (*goal, .36f * u::m), false);
     } else if (goal) {

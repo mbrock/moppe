@@ -680,6 +680,21 @@ namespace moppe::game {
     aim_y += (py - aim_y) * blend;
   }
 
+  bool RidePull::plan_due (bool searching) {
+    // Charge even a rejected pick. A fast sweep can interrupt a detour,
+    // but never spend more than one pick per tracking interval.
+    constexpr auto interval = 1.f * u::s / 20;
+    constexpr auto patience = .1f * u::s;
+    if (until_plan > seconds_t {} ||
+        (searching && until_plan > -patience &&
+         hypot (aim_x - x, aim_y - y) < 18.f * u::pt))
+      return false;
+    x = aim_x;
+    y = aim_y;
+    until_plan = interval;
+    return true;
+  }
+
   radians_t RidePull::face (radians_t angle, seconds_t dt) {
     constexpr auto rate = 4.6f * u::rad / u::s;
     const radians_t limit = rate * dt;
@@ -700,17 +715,11 @@ namespace moppe::game {
                        meters_t range,
                        radians_t angle,
                        bool fast) {
-    if (!dragging) {
-      if (abs (angle) < .65f * u::rad) {
-        input.drive = 1.f * control_signal[one];
-        input.run = input.run || fast;
-      }
-      return;
-    }
     // A long reach asks for a run. Bring the pointer close to walk
     // again. Keep the two thresholds apart so each stride and camera
     // adjustment cannot switch the gait back and forth.
-    running = age >= .32f * u::s && range > (running ? 3.f : 5.5f) * u::m;
+    running =
+      dragging && age >= .32f * u::s && range > (running ? 3.f : 5.5f) * u::m;
     input.run = input.run || fast || running;
     // Round a bend at a shorter stride. Turn on the spot only when
     // the cursor is well off to one side or behind us.

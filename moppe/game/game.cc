@@ -197,9 +197,6 @@ namespace moppe {
             logic ().m_point_hold[0] = seconds_t {};
         }
       }
-      if (m_ready && pointing () && m_point.pull.held &&
-          logic ().m_doing == Doing::on_foot () && !logic ().m_camp.resting)
-        logic ().m_point_dir[1] = point_hand_aim (x, y);
       if (m_ready && m_heads_up.multiplayer_open) {
         if (dx != points_t {} || dy != points_t {})
           multiplayer_point (x, y, false);
@@ -612,12 +609,11 @@ namespace moppe {
             m_point.clock_down = true;
             return;
           }
-          const auto aim = point_hand_aim (x, y);
           point_click ();
           if (!overlay_open () && !logic ().m_sand.active &&
               logic ().m_doing == Doing::on_foot () &&
               !logic ().m_camp.resting) {
-            logic ().m_point_dir[left_hand] = aim;
+            logic ().m_point_dir[left_hand] = point_hand_aim (m_point.target);
             m_live_input.point_hand (left_hand, true);
           }
         } else if (button == platform::PointerButton::Secondary ||
@@ -635,7 +631,7 @@ namespace moppe {
               !m_point.panning && !m_interaction.trees () &&
               logic ().m_doing == Doing::on_foot () &&
               !logic ().m_camp.resting) {
-            logic ().m_point_dir[right_hand] = point_hand_aim (x, y);
+            logic ().m_point_dir[right_hand] = point_hand_aim (point_target ());
             m_live_input.point_hand (right_hand, true);
           }
         }

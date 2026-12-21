@@ -107,6 +107,8 @@ are still solid ground. The casting check runs again at the bank.
 
 With an empty bottle, **Fill canteen** follows the near bank instead.
 Even water too shallow for the float may be deep enough to scoop from.
+Both offers require water within 55 m of the camera and the hiker.
+Pointing at a distant lake no longer selects its bank.
 The hiker stops on the bank, turns to the chosen patch and checks depth,
 ice and reach again. Open the pack to filter the water before drinking.
 
@@ -202,7 +204,11 @@ once stopped to get out on a clear side.
   climbs and tilts sideways costs more than following a contour or
   heading straight up or down. While dragging, the picking ray eases
   towards the cursor and close calls favour the previous heading.
-  Releasing picks the exact cursor location.
+  During a drag the hand, pin and planner share one pick up to 55 m
+  away, at most 20 times a second. The dots ease between points at
+  matching distances along successive paths, even when a bend disappears.
+  Steering follows the checked path. Clicks and releases still pick
+  the actual cursor location all the way to the far plane.
 * Each chord must pass a sweep against ground, water and resident
   collision shapes. If neither the preferred bend nor the direct line
   passes, `LocalRoute` can spend 16 expansions or six shortcut

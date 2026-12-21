@@ -11,6 +11,7 @@
 #include <moppe/render/screen.hh>
 #include <moppe/shared/local_route.hh>
 
+#include <array>
 #include <cstddef>
 #include <optional>
 
@@ -65,6 +66,9 @@ namespace moppe::game {
     RidePace pace = RidePace::cruise;
     std::optional<PointTarget> target;
     LocalRoute::Path path;
+    // Presentation only. Never steer along a blend of two safe paths.
+    std::array<plan_position_t, 32> preview {};
+    std::optional<seconds_t> preview_time;
     bool onward = false;
     bool doorway = false;
     // The next bend of a posted walk is last, like the follower's
@@ -124,6 +128,7 @@ namespace moppe::game {
       if (search.pending ())
         search.cancel ();
       path.clear ();
+      preview_time.reset ();
       doorway = false;
       bends.clear ();
       look_ahead = false;
