@@ -730,6 +730,14 @@ namespace moppe::game {
                             .distance = 10.5f * u::m,
                             .eye_lift = 0.9f * u::m }
       };
+      MachineKind school_bus = [&] {
+        auto bus = garbage_truck;
+        bus.name = "the school bus";
+        bus.take = "Drive the school bus";
+        bus.at_hand = "School bus within reach";
+        bus.map_colour = { 1.f, .65f, .02f };
+        return bus;
+      }();
       MachineKind timber_truck {
         .name = "the timber truck",
         .take = "Drive the timber truck",

@@ -1783,6 +1783,7 @@ MOPPE_TEST (companion_wire_roundtrips_all_special_vehicle_equipment) {
   CompanionSnapshot src = companion_test_walker (12.0f, 3.0);
   src.walker.reset ();
   const std::uint32_t special_mask =
+    (1u << static_cast<unsigned> (Machine::school_bus)) |
     (1u << static_cast<unsigned> (Machine::garbage_truck)) |
     (1u << static_cast<unsigned> (Machine::timber_truck)) |
     (1u << static_cast<unsigned> (Machine::plane)) |
@@ -1791,6 +1792,7 @@ MOPPE_TEST (companion_wire_roundtrips_all_special_vehicle_equipment) {
     (1u << static_cast<unsigned> (Machine::nasa_shuttle));
   src.fleet_mask = special_mask;
 
+  src.equip.school_bus_lights = false;
   src.equip.garbage_truck = {
     .lights_on = false,
     .compacting = true,
@@ -1828,6 +1830,7 @@ MOPPE_TEST (companion_wire_roundtrips_all_special_vehicle_equipment) {
   FleetEquip merged {};
   merge_fleet_equip (merged, decoded->equip, decoded->fleet_mask);
 
+  MOPPE_CHECK (!merged.school_bus_lights);
   MOPPE_CHECK (!merged.garbage_truck.lights_on);
   MOPPE_CHECK (merged.garbage_truck.compacting);
   MOPPE_CHECK_NEAR (
@@ -1924,6 +1927,8 @@ MOPPE_TEST (changed_equip_mask_detects_all_special_vehicles) {
              [] (FleetEquip& e) { e.rally_car.turbo = true; });
   check_bit (Machine::police_car,
              [] (FleetEquip& e) { e.police_car.beacons = true; });
+  check_bit (Machine::school_bus,
+             [] (FleetEquip& e) { e.school_bus_lights = false; });
   check_bit (Machine::garbage_truck,
              [] (FleetEquip& e) { e.garbage_truck.compacting = true; });
   check_bit (Machine::timber_truck,

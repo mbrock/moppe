@@ -915,6 +915,14 @@ namespace moppe {
           wheel (-7.6f, -2.8f, 3.1f, 1.7f);
           wheel (7.6f, -2.8f, 3.1f, 1.7f);
           break;
+        case Machine::school_bus:
+          stroke ({ -12, 0 }, { 12, 0 }, 4.f);
+          stroke ({ -12, 8 }, { 12, 8 }, 2.f);
+          for (int x = -12; x <= 12; x += 4)
+            stroke ({ x * 1.f, 2 }, { x * 1.f, 8 }, 1.5f);
+          wheel (-7.5f, -3.f, 3.4f, 1.8f);
+          wheel (7.5f, -3.f, 3.4f, 1.8f);
+          break;
         case Machine::garbage_truck:
           // Forward cab + tall compactor box + sloped rear hopper.
           polygon ({ { -12, -1 },

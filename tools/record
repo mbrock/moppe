@@ -22,6 +22,7 @@
 #   forest    the same from the forest floor           (MOPPE_DEMO=forest)
 #   glide     the ride, opening the wing on a leap     (MOPPE_DEMO=glide)
 #   jeep      the autopilot driving the jeep           (MOPPE_DEMO=jeep)
+#   school_bus the autopilot driving the school bus    (MOPPE_DEMO=school_bus)
 #   tunnel     drive through the short valley tunnel in the rally car
 #   tunnel-alpine  take the rally car through the higher mountain pass
 #   train-tunnel   follow the express into the railway tunnel
@@ -262,7 +263,7 @@ stage () {
 # Start ordinary driving shots on a clear stretch of the generated road.
 # Leave air, water, snow and authored obstacle courses where they are.
 case $scene in
-  ride|wheelie|glide|jeep|tractor|caddy|mountain_bike|long_john)
+  ride|wheelie|glide|jeep|school_bus|tractor|caddy|mountain_bike|long_john)
     stage MOPPE_DEMO_ROAD=auto ;;
 esac
 case $scene in
@@ -275,6 +276,9 @@ case $scene in
   forest) stage MOPPE_DEMO=forest; : "${seconds:=20}" ;;
   glide) stage MOPPE_DEMO=glide; : "${seconds:=30}" ;;
   jeep) stage MOPPE_DEMO=jeep; : "${seconds:=20}" ;;
+  school_bus) stage MOPPE_DEMO=school_bus MOPPE_RIDE_CAMERA=orbit \
+                MOPPE_RIDE_CAMERA_ANGLE=24 MOPPE_RIDE_CAMERA_DISTANCE=8.5 \
+                MOPPE_WEATHER=clear MOPPE_CLOCK=14; : "${seconds:=7}" ;;
   tunnel) stage MOPPE_DEMO=tunnel; : "${seconds:=23}" ;;
   tunnel-alpine) stage MOPPE_DEMO=tunnel_alpine; : "${seconds:=24}" ;;
   train-tunnel) stage MOPPE_DEMO=train_tunnel MOPPE_OPENING=none MOPPE_CUSTOMIZER=off MOPPE_CLOCK=15.0; : "${seconds:=20}" ;;

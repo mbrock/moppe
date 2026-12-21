@@ -213,6 +213,7 @@ namespace moppe::game {
     IceCreamTruckEquip ice_cream_truck {};
     NasaShuttleEquip nasa_shuttle {};
     PoliceCarEquip police_car {};
+    bool school_bus_lights = true;
   };
 }
 

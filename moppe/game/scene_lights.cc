@@ -14,6 +14,7 @@
 #include <moppe/game/monster_truck_model.hh>
 #include <moppe/game/police_car_model.hh>
 #include <moppe/game/rally_car_model.hh>
+#include <moppe/game/school_bus_model.hh>
 #include <moppe/game/timber_truck_model.hh>
 #include <moppe/game/tractor_model.hh>
 #include <moppe/game/vehicle_render.hh>
@@ -103,6 +104,10 @@ namespace moppe::game {
         return { ice_cream_truck_model::headlight_l,
                  ice_cream_truck_model::taillight_l,
                  e.ice_cream_truck.lights_on };
+      case Machine::school_bus:
+        return { school_bus_model::headlight_l,
+                 school_bus_model::taillight_l,
+                 e.school_bus_lights };
       case Machine::garbage_truck:
         return { garbage_truck_model::headlight_l,
                  garbage_truck_model::taillight_l,

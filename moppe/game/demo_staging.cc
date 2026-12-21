@@ -387,6 +387,9 @@ namespace moppe::game {
       logic.m_equip.police_car.lights_on = true;
       logic.m_equip.police_car.beacons = true;
       logic.m_cam_mode = CAM_CHASE;
+    } else if (demo == "school_bus") {
+      session.set_mode (Doing::driving (Machine::school_bus));
+      logic.m_cam_mode = CAM_CHASE;
     } else if (demo == "garbage_truck") {
       session.set_mode (Doing::driving (Machine::garbage_truck));
       logic.m_equip.garbage_truck.lights_on = true;

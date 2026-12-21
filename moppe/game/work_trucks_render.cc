@@ -8,6 +8,7 @@
 #include <moppe/game/car_render.hh>
 #include <moppe/game/garbage_truck_model.hh>
 #include <moppe/game/mesh_primitives.hh>
+#include <moppe/game/school_bus_model.hh>
 #include <moppe/game/timber_truck_model.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/shared/model_mesh.hh>
@@ -58,6 +59,17 @@ namespace moppe::game {
           .glass = { { model_mesh::bake (r, Model::glass) } },
         };
       }
+
+      struct SchoolBusModel {
+        static constexpr const auto& body = school_bus_model::body;
+        static constexpr const auto& seats = school_bus_model::seats;
+        static constexpr const auto& column = school_bus_model::column;
+        static constexpr const auto& steering_wheel =
+          school_bus_model::steering_wheel;
+        static constexpr const auto& wheel = school_bus_model::wheel;
+        static constexpr const auto& wheel_rear = school_bus_model::wheel_rear;
+        static constexpr const auto& glass = school_bus_model::glass;
+      };
 
       struct GarbageModel {
         static constexpr const auto& body = garbage_truck_model::body;
@@ -130,6 +142,21 @@ namespace moppe::game {
         batch.draw ();
       }
     }
+  }
+
+  void render_school_bus (const FleetScene& scene,
+                          const CarPose& pose,
+                          const Riders& who,
+                          std::uint64_t base) {
+    using namespace work_truck_parts;
+    static const CarModel model = MOPPE_LORRY_MODEL (school_bus_model);
+    const auto& meshes = model_mesh::styled_cache<CarMeshes> (
+      scene.r,
+      model_mesh::active_vehicle_style (),
+      [&] (const VehiclePaint* style) {
+        return bake_lorry<SchoolBusModel> (scene.r, style);
+      });
+    render_car (scene.r, scene.dl, pose, seated (who), base, model, meshes);
   }
 
   void render_garbage_truck (const FleetScene& scene,

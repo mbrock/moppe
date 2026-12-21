@@ -478,6 +478,8 @@ namespace moppe::game {
       target.nasa_shuttle = incoming.nasa_shuttle;
     if (mask & (1u << static_cast<unsigned> (Machine::police_car)))
       target.police_car = incoming.police_car;
+    if (mask & (1u << static_cast<unsigned> (Machine::school_bus)))
+      target.school_bus_lights = incoming.school_bus_lights;
   }
 
   std::uint32_t changed_equip_mask (const FleetEquip& a, const FleetEquip& b) {
@@ -544,6 +546,8 @@ namespace moppe::game {
     if (a.police_car.lights_on != b.police_car.lights_on ||
         a.police_car.beacons != b.police_car.beacons)
       mask |= bit (Machine::police_car);
+    if (a.school_bus_lights != b.school_bus_lights)
+      mask |= bit (Machine::school_bus);
     return mask;
   }
 

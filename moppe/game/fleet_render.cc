@@ -141,6 +141,7 @@ namespace moppe::game {
           e.fire_truck.lights_on = false;
           e.harvester.lights_on = false;
           e.garbage_truck.lights_on = false;
+          e.school_bus_lights = false;
           e.timber_truck.lights_on = false;
           e.monster_truck.lights_on = false;
           e.ice_cream_truck.lights_on = false;
@@ -180,6 +181,8 @@ namespace moppe::game {
           render_police_car (s, pose, who, base);
         else if (machine == Machine::garbage_truck)
           render_garbage_truck (s, pose, who, equip.garbage_truck, base);
+        else if (machine == Machine::school_bus)
+          render_school_bus (s, pose, who, base);
         else if (machine == Machine::timber_truck)
           render_timber_truck (s, pose, who, equip.timber_truck, base);
         else if (machine == Machine::monster_truck)

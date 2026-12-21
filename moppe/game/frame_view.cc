@@ -881,6 +881,7 @@ namespace moppe::game {
       case Machine::fire_truck:
       case Machine::pickup:
       case Machine::garbage_truck:
+      case Machine::school_bus:
       case Machine::timber_truck:
       case Machine::monster_truck:
       case Machine::ice_cream_truck:

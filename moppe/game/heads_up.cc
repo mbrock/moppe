@@ -301,6 +301,9 @@ namespace moppe::game {
         case Machine::garbage_truck:
           on = equip.garbage_truck.lights_on;
           break;
+        case Machine::school_bus:
+          on = equip.school_bus_lights;
+          break;
         case Machine::timber_truck:
           on = equip.timber_truck.lights_on;
           break;

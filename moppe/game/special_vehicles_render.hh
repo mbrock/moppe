@@ -11,6 +11,11 @@
 #include <cstdint>
 
 namespace moppe::game {
+  void render_school_bus (const FleetScene& scene,
+                          const CarPose& pose,
+                          const Riders& who,
+                          std::uint64_t base);
+
   void render_garbage_truck (const FleetScene& scene,
                              const CarPose& pose,
                              const Riders& who,

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <span>
 
 namespace moppe::game {
   namespace wheel_detail {
@@ -11,31 +12,22 @@ namespace moppe::game {
                                          WheelAction::quit,
                                          WheelAction::new_world };
     // Wheel order is spatial. Fleet order is part of the network protocol.
-    constexpr WheelAction pages[ActionWheel::page_count][8] {
-      { bike,
-        jeep,
-        caddy,
-        pickup,
-        rally_car,
-        monster_truck,
-        long_john,
-        mountain_bike },
-      { tractor,
-        harvester,
-        timber_truck,
-        garbage_truck,
-        fire_truck,
-        police_car,
-        ice_cream_truck,
-        snowmobile },
-      { helicopter,
-        plane,
-        spaceship,
-        nasa_shuttle,
-        jet_ski,
-        boat,
-        WheelAction::station,
-        WheelAction::ferry }
+    constexpr WheelAction road[] { bike,      jeep,         caddy,
+                                   pickup,    rally_car,    monster_truck,
+                                   long_john, mountain_bike };
+    constexpr WheelAction work[] { tractor,         harvester,  timber_truck,
+                                   garbage_truck,   fire_truck, police_car,
+                                   ice_cream_truck, snowmobile, school_bus };
+    constexpr WheelAction travel[] { helicopter,
+                                     plane,
+                                     spaceship,
+                                     nasa_shuttle,
+                                     jet_ski,
+                                     boat,
+                                     WheelAction::station,
+                                     WheelAction::ferry };
+    constexpr std::span<const WheelAction> pages[ActionWheel::page_count] {
+      road, work, travel
     };
 
     static_assert (
@@ -264,7 +256,7 @@ namespace moppe::game {
       return 7 + int (m_available.ferry) + int (m_available.lake) +
              int (m_available.ski_run) + int (m_available.sauna) +
              int (m_available.fukusima) + int (m_available.kalna);
-    return 8;
+    return int (wheel_detail::pages[m_page].size ());
   }
 
   WheelAction ActionWheel::action (int i) const {

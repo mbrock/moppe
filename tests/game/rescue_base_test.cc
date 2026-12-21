@@ -764,8 +764,9 @@ MOPPE_TEST (newcomers_park_beside_their_landmarks_across_the_world_seam) {
     parking.park_land_and_air (lot);
     if (player == 0) {
       const auto& van = session.ice_cream_truck ();
-      for (const auto* car :
-           { &session.police_car (), &session.garbage_truck () }) {
+      for (const auto* car : { &session.police_car (),
+                               &session.garbage_truck (),
+                               &session.school_bus () }) {
         MOPPE_CHECK (apart (van.position (), car->position ()) > 5.0f * u::m);
         const auto gap =
           position_value (car->position ()) - position_value (van.position ());

@@ -1306,7 +1306,7 @@ build, test, and change the code; read this when working on a feature.
   carries a load. The boat keeps its own wider orbit described below.
   Use `MOPPE_RIDE_CAMERA=helm` for the first-person view on any machine.
   `tools/record` starts `ride`, `wheelie`, `glide`, `jeep`, `tractor`, `caddy`,
-  `mountain_bike` and `long_john` on a clear run of generated road
+  `school_bus`, `mountain_bike` and `long_john` on a clear run of generated road
   (`MOPPE_DEMO_ROAD=auto`). The search shares the walking recorder's checks
   for tread width, slope, bridges and bends. It tries a 192 m run, then
   shorter ones, keeping each vehicle's usual stunts. A world with no such
@@ -1991,6 +1991,11 @@ build, test, and change the code; read this when working on a feature.
     `MOPPE_DEMO=heli_scoop` collects water at the lake instead. For
     example, run `MOPPE_DEMO=heli_water tools/record /tmp/drop.mp4 play
     --seconds 3 --sheet`.
+- The yellow school bus (`tools/figure/school_bus.py`) parks near a hamlet,
+  at a roadside pull-out or outside the trailhead. Pick **School Bus** on
+  the **Work** wheel or press `F` beside it. It shares the work trucks'
+  chassis, passenger seat and lights. `tools/record OUT.mp4 school_bus`
+  films the autopilot driving it.
 - Garbage truck and timber truck (`moppe/game/work_trucks_render.cc`,
   `tools/figure/garbage_truck.py` and `tools/figure/timber_truck.py`, both
   on the lofted forward-control lorry of `tools/figure/lorry.py`, riding

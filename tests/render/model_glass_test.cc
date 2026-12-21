@@ -25,6 +25,7 @@
 #include <moppe/game/reindeer_model.hh>
 #include <moppe/game/roe_deer_model.hh>
 #include <moppe/game/rooster_model.hh>
+#include <moppe/game/school_bus_model.hh>
 #include <moppe/game/sheep_model.hh>
 #include <moppe/game/snowmobile_model.hh>
 #include <moppe/game/structure_shading.hh>
@@ -398,7 +399,7 @@ MOPPE_TEST (boat_hull_loads_compressed_bundles_and_weathered_film) {
 }
 
 MOPPE_TEST (every_exported_model_loads_from_its_compressed_arrow_bundles) {
-  const std::array<const game::model_mesh::Mesh*, 34> samples {
+  const std::array<const game::model_mesh::Mesh*, 35> samples {
     &game::bike_model::chassis,       &game::boat_model::hull,
     &game::bus_model::body,           &game::caddy_model::body,
     &game::chick_model::body,         &game::cow_model::body,
@@ -416,6 +417,7 @@ MOPPE_TEST (every_exported_model_loads_from_its_compressed_arrow_bundles) {
     &game::rooster_model::body,       &game::sheep_model::body,
     &game::snowmobile_model::body,    &game::timber_truck_model::body,
     &game::tractor_model::body,       &game::trailer_model::body,
+    &game::school_bus_model::body,
   };
   // Request in a different order than the worker and compare the
   // consumed stock geometry with a fresh recording, then repaint it.

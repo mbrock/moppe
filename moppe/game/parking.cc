@@ -954,6 +954,7 @@ namespace moppe::game {
            lot.session.rally_car ().position (),
            lot.session.police_car ().position (),
            lot.session.garbage_truck ().position (),
+           lot.session.school_bus ().position (),
            lot.session.timber_truck ().position (),
            lot.session.plane ().position (),
            lot.session.monster_truck ().position (),
@@ -1207,12 +1208,12 @@ namespace moppe::game {
     park_timber_truck (lot);
     park_monster_truck (lot);
 
-    // The three service vehicles share a row outside the trailhead when
+    // The service vehicles share a row outside the trailhead when
     // there are too few village stops or safe pull-outs along the roads.
     std::vector<position_t> taken;
     for_each_machine (lot.session.fleet (), [&] (Machine m, const auto& body) {
       if (m != Machine::police_car && m != Machine::garbage_truck &&
-          m != Machine::ice_cream_truck)
+          m != Machine::ice_cream_truck && m != Machine::school_bus)
         taken.push_back (body.position ());
     });
     std::vector<std::pair<mov::Car*, Machine>> overflow;
@@ -1228,7 +1229,8 @@ namespace moppe::game {
                                       3600.0f * u::m,
                                       target,
                                       room,
-                                      machine != Machine::garbage_truck,
+                                      patrol ||
+                                        machine == Machine::ice_cream_truck,
                                       taken);
       };
       const auto village = [&] { return find_hamlet_spot (lot, room, taken); };
@@ -1250,6 +1252,7 @@ namespace moppe::game {
       lot.session.garbage_truck (), Machine::garbage_truck, 620.0f * u::m);
     park_service (
       lot.session.police_car (), Machine::police_car, 480.0f * u::m);
+    park_service (lot.session.school_bus (), Machine::school_bus, 920.f * u::m);
     if (!overflow.empty ()) {
       const auto [heading, side] = bike_frame (lot);
       const position_t yard = moved (lot.spawn, along (side, -42.0f * u::m));

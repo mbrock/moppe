@@ -409,6 +409,11 @@ namespace moppe::game {
                         .prompted = false,
                         .machine = Machine::harvester });
         }
+        if (doing == Doing::driving (Machine::school_bus))
+          list.offer ({ .verb = Verb::toggle_lights,
+                        .button = Button::hammock,
+                        .prompted = false,
+                        .machine = Machine::school_bus });
         struct EquipBinding {
           Machine machine;
           Verb use;
@@ -835,6 +840,10 @@ namespace moppe::game {
       return;
     case Verb::toggle_lights:
       switch (a.machine) {
+      case Machine::school_bus:
+        session.logic ().m_equip.school_bus_lights =
+          !session.logic ().m_equip.school_bus_lights;
+        return;
       case Machine::fire_truck:
         session.logic ().m_equip.fire_truck.lights_on =
           !session.logic ().m_equip.fire_truck.lights_on;

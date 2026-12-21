@@ -30,6 +30,7 @@
 #include <moppe/game/reindeer_model.hh>
 #include <moppe/game/roe_deer_model.hh>
 #include <moppe/game/rooster_model.hh>
+#include <moppe/game/school_bus_model.hh>
 #include <moppe/game/sheep_model.hh>
 #include <moppe/game/snowmobile_model.hh>
 #include <moppe/game/spaceship_model.hh>
@@ -56,7 +57,7 @@ namespace moppe::game::model_mesh {
     reindeer_model::body,      moose_model::body,
     roe_deer_model::body,      pig_model::body,
     hen_model::body,           rooster_model::body,
-    chick_model::head,
+    chick_model::head,         school_bus_model::body,
   };
 }
 
