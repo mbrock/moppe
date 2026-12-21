@@ -12,7 +12,15 @@ namespace moppe::render {
     // Matches the signed shape in local-fill. Keep spill at zero.
     // Tunnel fixtures aim down and store the horizontal wall normal
     // in axis so their light can stop at the edge of the bore.
-    enum class Shape { tunnel = -3, pendant, fire, spill, dipped, full } shape;
+    enum class Shape {
+      rail_tunnel = -4,
+      tunnel,
+      pendant,
+      fire,
+      spill,
+      dipped,
+      full
+    } shape;
     // Linear light reaching the ground and air, independent of how
     // bright the lamp face appears directly to the eye.
     scale_factor_t intensity = 1.f * scale_factor[one];

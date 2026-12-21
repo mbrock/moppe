@@ -360,13 +360,18 @@
          (bore (< (swizzle axis :w) -2.5))
          (alignment (if bore (- 0.0 (swizzle outward :y))
                         (dot outward (swizzle axis :xyz))))
-         ;; A tunnel lamp carries its wall normal instead of a beam
-         ;; direction. Keep the wash on the 4.2 m half-width rock,
-         ;; including its relief, but inside the concrete shell.
-         (inside (only-where bore 1.0
-                   (* (- 1.0 (smoothstep 4.32 4.65
-                              (abs (dot delta (swizzle axis :xyz)))))
-                      (- 1.0 (smoothstep 0.55 0.98 (swizzle delta :y))))))
+         ;; Tunnel lamps carry a wall normal. The road fixtures hang
+         ;; over the centre. Rail fixtures alternate between the two
+         ;; walls, each 2.91 m from the centre of a narrower vault.
+         (inside
+           (only-where bore 1.0
+             (let* ((rail (< (swizzle axis :w) -3.5))
+                    (across (+ (dot delta (swizzle axis :xyz))
+                               (if rail 2.91 0.0)))
+                    (wall (if rail 3.70 4.32))
+                    (roof (if rail 3.16 0.55)))
+               (* (- 1.0 (smoothstep wall (+ wall 0.19) (abs across)))
+                  (- 1.0 (smoothstep roof (+ roof 0.30) (swizzle delta :y)))))))
          (spill (smoothstep -0.36 0.56 alignment))
          ;; A pendant's lip cuts off the upper hemisphere. Let a little
          ;; warm reflected light reach the vaulted birch above it.

@@ -4,7 +4,9 @@
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/railway.hh>
 #include <moppe/game/scene_lights.hh>
+#include <moppe/game/tunnel_masonry.hh>
 #include <moppe/game/world_ground.hh>
+#include <moppe/shared/tiled_texture.hh>
 
 #include <iostream>
 
@@ -20,7 +22,7 @@ namespace moppe::game {
     render::DrawList dl;
     const DisplayColor iron (.34f, .23f, .17f), zinc (.71f, .74f, .75f);
     for (int j = -5; j <= 5; j += 2) {
-      const auto z = (j / 3.f) * m;
+      const meters_t z = (j / 3.f) * m;
       emit_box (dl,
                 -1.3f * m,
                 -.3f * m,
@@ -30,7 +32,7 @@ namespace moppe::game {
                 z + .115f * m,
                 DisplayColor (.57f, .54f, .49f));
       for (int side : { -1, 1 }) {
-        const auto x = side * .75f * m;
+        const meters_t x = side * .75f * m;
         emit_box (dl,
                   x - .15f * m,
                   -.16f * m,
@@ -40,7 +42,7 @@ namespace moppe::game {
                   z + .1f * m,
                   iron);
         for (int edge : { -1, 1 }) {
-          const auto clip = x + edge * .095f * m;
+          const meters_t clip = x + edge * .095f * m;
           emit_box (dl,
                     clip - .03f * m,
                     -.14f * m,
@@ -53,7 +55,7 @@ namespace moppe::game {
       }
     }
     for (int side : { -1, 1 }) {
-      const auto x = side * .75f * m;
+      const meters_t x = side * .75f * m;
       emit_box (dl,
                 x - .07f * m,
                 -.135f * m,
@@ -110,7 +112,7 @@ namespace moppe::game {
         }
       if (buried)
         continue;
-      const auto p = line.point (s);
+      const position_t p = line.point (s);
       for (int i = -2; i <= 2; ++i)
         for (int j = -2; j <= 2; ++j)
           layout.track[layout.track_cell (
@@ -137,6 +139,8 @@ namespace moppe::game {
     using u::m;
     m_track.clear ();
     m_tunnel_lamps.clear ();
+    m_rock.reset ();
+    m_shuttering.reset ();
     m_piers.clear ();
     m_platforms.clear ();
     if (line.empty ())
@@ -175,8 +179,8 @@ namespace moppe::game {
     emit_box (
       dl, -.08f * m, .8f * m, -.05f * m, 1.09f * m, .9f * m, .05f * m, steel);
     for (int i = 0; i < 60; ++i) {
-      const auto width = (i % 5 == 0 ? .019f : .007f) * m;
-      const auto low = (i % 5 == 0 ? .294f : .365f) * m;
+      const meters_t width = (i % 5 == 0 ? .019f : .007f) * m;
+      const meters_t low = (i % 5 == 0 ? .294f : .365f) * m;
       dl.push ();
       dl.rotate (tau * (i / 60.f), axis_z);
       emit_box (dl, -width, low, -.13f * m, width, .39f * m, .13f * m, ink);
@@ -212,18 +216,19 @@ namespace moppe::game {
     render::TextList names;
     // The boarding point is on the platform, above the town pavement.
     for (const auto& stop : line.stops ()) {
-      const auto door = position (terrain::torus_position_value (stop.sign));
+      const position_t door =
+        position (terrain::torus_position_value (stop.sign));
       dl.clear ();
       dl.mult (
         model_mesh::body_frame (position (Vec3 ()), stop.forward, world_up));
-      const auto left = unit_direction (
+      const direction_t left = unit_direction (
         cross (direction_value (world_up), direction_value (stop.forward)));
       // Double-sided enamel boards hang across the platform. The Slug
       // outlines are set in millimetres before placing them in the world.
       for (int end : { -1, 1 }) {
-        const auto z = end * 9.f * m;
+        const meters_t z = end * 9.f * m;
         for (int side : { -1, 1 }) {
-          const auto x = side * 1.45f * m;
+          const meters_t x = side * 1.45f * m;
           emit_box (dl,
                     x - .03f * m,
                     3.1f * m,
@@ -277,10 +282,11 @@ namespace moppe::game {
                               meters_t y,
                               meters_t width,
                               meters_t depth) {
-        const auto center = door + quantity_cast<isq::position_vector> (
-                                     along (left, x) + along (stop.forward, z) +
-                                     along (world_up, y - .2f * m));
-        const auto at = moppe::plan (center);
+        const position_t center =
+          door + quantity_cast<isq::position_vector> (
+                   along (left, x) + along (stop.forward, z) +
+                   along (world_up, y - .2f * m));
+        const plan_position_t at = moppe::plan (center);
         if (y_of (door) + y <
             y_of (terrain::at_elevation (at, ground.elevation (at))) - .3f * m)
           return false;
@@ -311,7 +317,7 @@ namespace moppe::game {
         bool landed = false;
         for (int i = 0; i < 18; ++i) {
           level -= .165f * m;
-          const auto offset = (i + .5f) * .3f * m;
+          const meters_t offset = (i + .5f) * .3f * m;
           if (!tread ((back ? 7.15f : 4.85f) * m,
                       back ? 6.5f * m - offset : 1.1f * m + offset,
                       level,
@@ -334,7 +340,7 @@ namespace moppe::game {
       };
       for (int z = -25; z < 25; ++z)
         for (int x = 3; x < 6; ++x) {
-          const auto p = site (x, z);
+          const plan_position_t p = site (x, z);
           if (ground.water_depth (p) > m0 || ground.on_road (p, 1.0f * m, true))
             continue;
           const bool band = x == 5 || z % 10 == 0;
@@ -350,70 +356,22 @@ namespace moppe::game {
     }
     // Railway rock tunnel geometry constants: horseshoe vault clearing the
     // 5.55 m overhead catenary wire with room for crown insulators.
-    constexpr int rail_arch_segs = 16;
-    constexpr meters_t rail_tun_hw = 3.6f * m;
-    constexpr meters_t rail_tun_wall = 3.4f * m;
-    constexpr meters_t rail_tun_arch = 3.4f * m;
-    constexpr meters_t rail_tun_crown = rail_tun_wall + rail_tun_arch;
-    const DisplayColor rail_granite (.25f, .25f, .245f),
-      rail_granite_pale (.34f, .335f, .32f), rail_dado (.31f, .31f, .30f),
-      rail_portal_conc (.43f, .425f, .41f), rail_portal_trim (.32f, .32f, .31f),
-      rail_lamp_amber (1.0f, .76f, .34f);
-    const auto rail_arch = [=] (int idx) -> std::pair<meters_t, meters_t> {
-      constexpr int ws = 4;
-      constexpr int vs = rail_arch_segs - 2 * ws;
-      if (idx <= ws) {
-        const blend_weight_t t =
-          (static_cast<float> (idx) / static_cast<float> (ws)) *
-          blend_weight[one];
-        return { -rail_tun_hw,
-                 -0.35f * m +
-                   (rail_tun_wall + 0.35f * m) * t.numerical_value_in (one) };
-      }
-      if (idx >= rail_arch_segs - ws) {
-        const blend_weight_t t = (static_cast<float> (rail_arch_segs - idx) /
-                                  static_cast<float> (ws)) *
-                                 blend_weight[one];
-        return { rail_tun_hw,
-                 -0.35f * m +
-                   (rail_tun_wall + 0.35f * m) * t.numerical_value_in (one) };
-      }
-      const blend_weight_t v =
-        (static_cast<float> (idx - ws) / static_cast<float> (vs)) *
-        blend_weight[one];
-      const scale_factor_t us =
-        (2.0f * v.numerical_value_in (one) - 1.0f) * scale_factor[one];
-      return { rail_tun_hw * us.numerical_value_in (one),
-               rail_tun_wall +
-                 rail_tun_arch * (1.0f - us.numerical_value_in (one) *
-                                           us.numerical_value_in (one)) };
-    };
-    const auto emit_rail_quad = [] (render::DrawList& out,
-                                    const displacement_t& p0,
-                                    const displacement_t& p1,
-                                    const displacement_t& p2,
-                                    const displacement_t& p3,
-                                    const direction_t& want_n,
-                                    DisplayColor col) {
-      const bool flip =
-        dot (cross (displacement_value (p1 - p0), displacement_value (p2 - p0)),
-             direction_value (want_n)) < 0.0f;
-      out.normal (want_n);
-      out.begin (render::Prim::Quads);
-      out.color (col);
-      if (!flip) {
-        out.vertex (p0);
-        out.vertex (p1);
-        out.vertex (p2);
-        out.vertex (p3);
-      } else {
-        out.vertex (p0);
-        out.vertex (p3);
-        out.vertex (p2);
-        out.vertex (p1);
-      }
-      out.end ();
-    };
+    if (!line.tunnels ().empty ()) {
+      m_rock = load_tiled_tga (r, "textures/blasted-rock.tga");
+      m_shuttering = load_tiled_tga (r, "textures/shuttering.tga");
+    }
+    constexpr TunnelProfile section { 3.6f * m, 3.4f * m, 3.4f * m, -.35f * m };
+    constexpr int segments = TunnelProfile::segments;
+    constexpr meters_t rail_tun_crown = section.spring + section.rise;
+    const DisplayColor rail_granite (.49f, .495f, .50f),
+      rail_granite_pale (.635f, .625f, .58f), rail_dado (.54f, .56f, .545f),
+      rail_portal_trim (.41f, .42f, .42f), rail_lamp_amber (1.f, .82f, .49f);
+    std::array<meters_t, segments + 1> arc {};
+    for (int k = 1; k <= segments; ++k) {
+      const auto [x0, y0] = section.point (k - 1);
+      const auto [x1, y1] = section.point (k);
+      arc[k] = arc[k - 1] + hypot (plan_displacement (x1 - x0, y1 - y0));
+    }
     const auto rail_hash = [] (std::uint32_t k) -> proportion_t {
       k ^= k >> 16;
       k *= 0x7feb352dU;
@@ -447,95 +405,16 @@ namespace moppe::game {
         const direction_t side_r = unit_direction (normalized (
           cross (direction_value (outward), direction_value (world_up))));
         dl.clear ();
-        const meters_t collar_depth = 4.4f * m;
-        const meters_t outer_w = rail_tun_hw + 2.8f * m;
-        const meters_t outer_h = rail_tun_crown + 2.15f * m;
-        const meters_t footing_y = -3.0f * m;
-        const displacement_t front_c = along (outward, 0.7f * m);
-        const displacement_t back_c = front_c - along (outward, collar_depth);
-        for (int k = 0; k < rail_arch_segs; ++k) {
-          auto [ix0, iy0] = rail_arch (k);
-          auto [ix1, iy1] = rail_arch (k + 1);
-          if (k == 0)
-            iy0 = footing_y;
-          if (k + 1 == rail_arch_segs)
-            iy1 = footing_y;
-          const auto outer_pt = [&] (meters_t ix, meters_t iy) {
-            if (iy < rail_tun_wall * 0.90f)
-              return std::pair { ix < 0.0f * m ? -outer_w : outer_w,
-                                 std::max (footing_y, iy) };
-            const scale_factor_t u =
-              std::clamp (
-                (ix / rail_tun_hw).numerical_value_in (one), -1.0f, 1.0f) *
-              scale_factor[one];
-            return std::pair { u.numerical_value_in (one) * outer_w, outer_h };
-          };
-          auto [ox0, oy0] = outer_pt (ix0, iy0);
-          auto [ox1, oy1] = outer_pt (ix1, iy1);
-          const displacement_t fi0 =
-            front_c + along (side_r, ix0) + displacement ({}, iy0, {});
-          const displacement_t fi1 =
-            front_c + along (side_r, ix1) + displacement ({}, iy1, {});
-          const displacement_t fo0 =
-            front_c + along (side_r, ox0) + displacement ({}, oy0, {});
-          const displacement_t fo1 =
-            front_c + along (side_r, ox1) + displacement ({}, oy1, {});
-          const displacement_t bi0 =
-            back_c + along (side_r, ix0) + displacement ({}, iy0, {});
-          const displacement_t bi1 =
-            back_c + along (side_r, ix1) + displacement ({}, iy1, {});
-          const displacement_t bo0 =
-            back_c + along (side_r, ox0) + displacement ({}, oy0, {});
-          const displacement_t bo1 =
-            back_c + along (side_r, ox1) + displacement ({}, oy1, {});
-          emit_rail_quad (dl, fi0, fi1, fo1, fo0, outward, rail_portal_conc);
-          emit_rail_quad (dl, bi0, bi1, bo1, bo0, -outward, rail_portal_trim);
-          const direction_t rim_n =
-            (oy0 >= outer_h - 0.05f * m && oy1 >= outer_h - 0.05f * m)
-              ? world_up
-              : (ox0 < 0.0f * m ? -side_r : side_r);
-          emit_rail_quad (dl, fo0, fo1, bo1, bo0, rim_n, rail_portal_trim);
-          const displacement_t soffit_mid = (fi0 + fi1 + bi0 + bi1) * 0.25f;
-          const displacement_t inward_v = (front_c + back_c) * 0.5f +
-                                          displacement ({}, 2.4f * m, {}) -
-                                          soffit_mid;
-          const direction_t soffit_n = inward_v.magnitude () > 1e-4f * m
-                                         ? direction_of (inward_v)
-                                         : world_up;
-          emit_rail_quad (dl, fi0, bi0, bi1, fi1, soffit_n, rail_portal_trim);
-        }
-        // Coping brow, wing-walls, and Swedish railway-teal & yellow signboard.
+        const displacement_t lens = section.build_portal (
+          dl,
+          along (outward, .7f * m),
+          outward,
+          m_shuttering.get (),
+          m_rock.get (),
+          std::uint32_t (std::lround (meters_value (s_portal))));
         dl.push ();
         dl.mult (
           model_mesh::body_frame (position (Vec3 ()), outward, world_up));
-        emit_box (dl,
-                  -(outer_w + 0.28f * m),
-                  outer_h,
-                  0.7f * m - collar_depth - 0.25f * m,
-                  outer_w + 0.28f * m,
-                  outer_h + 0.55f * m,
-                  0.98f * m,
-                  rail_portal_trim);
-        for (const int s : { -1, 1 }) {
-          const meters_t wx =
-            static_cast<float> (s) * (rail_tun_hw + 1.15f * m);
-          emit_box (dl,
-                    wx - 0.90f * m,
-                    footing_y,
-                    0.7f * m,
-                    wx + 0.90f * m,
-                    3.6f * m,
-                    5.2f * m,
-                    rail_granite);
-          emit_box (dl,
-                    wx + static_cast<float> (s) * 0.55f * m - 0.75f * m,
-                    footing_y,
-                    4.8f * m,
-                    wx + static_cast<float> (s) * 0.55f * m + 0.75f * m,
-                    1.9f * m,
-                    8.0f * m,
-                    rail_granite_pale);
-        }
         render::TextStyle sign_style;
         sign_style.size = 0.40f;
         sign_style.red = 0.97f;
@@ -547,7 +426,7 @@ namespace moppe::game {
                                     : 4.8f * m;
         const meters_t sign_hw =
           std::max (2.4f * m, 0.5f * measured + 0.45f * m);
-        const meters_t sign_y = rail_tun_crown + 1.05f * m;
+        const meters_t sign_y = rail_tun_crown + 1.23f * m;
         emit_box (dl,
                   -sign_hw - 0.08f * m,
                   sign_y - 0.45f * m,
@@ -588,36 +467,35 @@ namespace moppe::game {
                        true);
         }
         m_tunnel_lamps.push_back (
-          { p_at + quantity_cast<isq::position_vector> (
-                     along (outward, 0.95f * m) +
-                     displacement ({}, rail_tun_crown + 0.15f * m, {})),
-            true });
+          { p_at + quantity_cast<isq::position_vector> (lens), true });
+        dl.batch_static_materials ();
         m_track.push_back ({ p_at, r.create_mesh (dl) });
       }
     }
     m_names = names.empty () ? nullptr : r.create_world_text (names);
     // Start at the far abutment and finish at the near one. Only the
     // movable deck fills the intervening gap, even at the world seam.
-    const auto start = lift.active () ? lift.centre () + lift.half_span () : m0;
-    const auto run =
+    const meters_t start =
+      lift.active () ? lift.centre () + lift.half_span () : m0;
+    const meters_t run =
       line.length () - (lift.active () ? 2 * lift.half_span () : m0);
     const int count =
       static_cast<int> (std::ceil (run.numerical_value_in (m) / 4));
-    const auto stride = run / count;
+    const meters_t stride = run / count;
     meters_t last_pier = start - 24.0f * m;
     for (int first = 0; first < count; first += 48) {
       dl.clear ();
-      const auto origin = line.point (start + first * stride);
+      const position_t origin = line.point (start + first * stride);
       std::vector<Mat4> panels;
       panels.reserve (48);
       for (int i = first; i < std::min (first + 48, count); ++i) {
-        const auto s = start + i * stride;
-        const auto a = line.point (s), b = line.point (s + stride);
-        const auto mid =
+        const meters_t s = start + i * stride;
+        const position_t a = line.point (s), b = line.point (s + stride);
+        const position_t mid =
           position ((position_value (a) + position_value (b)) * 0.5f);
-        const auto forward =
+        const direction_t forward =
           direction_of (quantity_cast<isq::displacement> (b - a));
-        const auto half =
+        const meters_t half =
           length (position_value (b) - position_value (a)) * 0.5f * m;
         dl.push ();
         const auto frame = model_mesh::body_frame (
@@ -638,9 +516,10 @@ namespace moppe::game {
                       half + 0.035f * m,
                       c);
           };
-        const auto at = moppe::plan (mid);
-        const auto root = terrain::at_elevation (at, ground.elevation (at));
-        const auto rise = y_of (mid) - y_of (root);
+        const plan_position_t at = moppe::plan (mid);
+        const position_t root =
+          terrain::at_elevation (at, ground.elevation (at));
+        const meters_t rise = y_of (mid) - y_of (root);
         const bool in_tunnel = line.in_tunnel (s + stride * 0.5f);
         constexpr meters_t pier_cap_depth = 2.25f * m;
         const bool room_for_pier = !in_tunnel && rise > pier_cap_depth;
@@ -659,68 +538,71 @@ namespace moppe::game {
                   .52f * m,
                   rail_dado);
           }
-          // Vaulted blasted-granite rock bore + light-tight exterior shell.
-          const std::uint32_t ring_seed =
-            0x6c8e9cf5U ^ static_cast<std::uint32_t> (i * 2654435761U);
-          const meters_t z0 = -half - 0.04f * m;
-          const meters_t z1 = half + 0.04f * m;
-          for (int k = 0; k < rail_arch_segs; ++k) {
-            auto [x0, y0] = rail_arch (k);
-            auto [x1, y1] = rail_arch (k + 1);
-            const auto jitter_pt =
-              [&] (int ring_idx, int seg_idx, meters_t bx, meters_t by) {
-                const bool dado = seg_idx <= 2 || seg_idx >= rail_arch_segs - 2;
-                const meters_t rx = bx;
-                const meters_t ry = by - 2.6f * m;
-                const meters_t rlen = hypot (plan_displacement (rx, ry));
-                if (dado || seg_idx == 0 || seg_idx == rail_arch_segs ||
-                    rlen < 0.05f * m)
-                  return std::pair { bx, by };
-                const proportion_t h =
-                  rail_hash (0x517cc1b7U ^
-                             static_cast<std::uint32_t> (ring_idx * 73856093) ^
-                             static_cast<std::uint32_t> (seg_idx * 19349663));
-                const meters_t j =
-                  (h.numerical_value_in (one) - 0.5f) * 0.34f * m;
-                return std::pair {
-                  bx + (rx / rlen).numerical_value_in (one) * j,
-                  by + (ry / rlen).numerical_value_in (one) * j
-                };
-              };
-            auto [ax0, ay0] = jitter_pt (i, k, x0, y0);
-            auto [ax1, ay1] = jitter_pt (i, k + 1, x1, y1);
-            auto [bx0, by0] = jitter_pt (i + 1, k, x0, y0);
-            auto [bx1, by1] = jitter_pt (i + 1, k + 1, x1, y1);
-            const displacement_t p00 = displacement (ax0, ay0, z0);
-            const displacement_t p01 = displacement (ax1, ay1, z0);
-            const displacement_t p10 = displacement (bx0, by0, z1);
-            const displacement_t p11 = displacement (bx1, by1, z1);
-            const displacement_t mid_f = (p00 + p01 + p10 + p11) * 0.25f;
-            const displacement_t to_in =
-              displacement (m0, 2.6f * m, m0) - mid_f;
-            const direction_t in_n =
-              to_in.magnitude () > 1e-4f * m ? direction_of (to_in) : world_up;
-            const bool dado = k <= 1 || k >= rail_arch_segs - 2;
-            const proportion_t hv =
-              rail_hash (ring_seed ^ static_cast<std::uint32_t> (k * 37));
-            const scale_factor_t sh =
-              (0.86f + 0.22f * hv.numerical_value_in (one)) * scale_factor[one];
-            const DisplayColor base =
-              dado ? rail_dado
-                   : (hv > 0.62f * proportion[one] ? rail_granite_pale
-                                                   : rail_granite);
-            emit_rail_quad (
-              dl, p00, p10, p11, p01, in_n, scale_display (base, sh));
-            // Outward shadow-blocking shell 0.08 m outside the rock wall.
-            const displacement_t out_off = along (-in_n, 0.08f * m);
-            emit_rail_quad (dl,
-                            p00 + out_off,
-                            p10 + out_off,
-                            p11 + out_off,
-                            p01 + out_off,
-                            -in_n,
-                            rail_portal_trim);
+          // Unroll the same rock around the taller train vault. Use
+          // chainage for UVs so each track panel continues the last.
+          const auto ring = [&] (int row, int k, bool outer) {
+            auto [x, y] = section.point (k);
+            const meters_t across = x;
+            const meters_t high = y - 2.6f * m;
+            const meters_t radius = hypot (plan_displacement (across, high));
+            const proportion_t noise =
+              rail_hash (0x517cc1b7U ^ (std::uint32_t (row) * 73856093U) ^
+                         (std::uint32_t (k) * 19349663U));
+            const meters_t jitter =
+              std::min (k, segments - k) <= 2
+                ? m0
+                : (noise.numerical_value_in (one) - .5f) * .27f * m;
+            const meters_t relief = outer ? .31f * m : jitter;
+            x += scalar_value (across / radius) * relief;
+            y += scalar_value (high / radius) * relief;
+            return displacement (
+              x, y, (row == i ? -1.f : 1.f) * (half + .04f * m));
+          };
+          const auto vertex = [&] (int row, int k, bool outer, bool dado) {
+            const displacement_t point = ring (row, k, outer);
+            const auto tangent = displacement_value (
+              ring (row, std::min (segments, k + 1), outer) -
+              ring (row, std::max (0, k - 1), outer));
+            const auto inward = normalized (Vec3 (tangent[1], -tangent[0], 0));
+            dl.normal (outer ? -inward : inward);
+            const meters_t chain = s + (row - i) * stride;
+            const proportion_t wash =
+              rail_hash (std::uint32_t (row) * 97U + std::uint32_t (k) * 31U);
+            const auto tint =
+              mix_display (rail_granite,
+                           rail_granite_pale,
+                           wash.numerical_value_in (one) * blend_weight[one]);
+            dl.color (outer ? rail_portal_trim : dado ? rail_dado : tint);
+            if (dado)
+              dl.uv (meters_value (chain) / 2.4f,
+                     -meters_value (y_of (point)) / 2.4f);
+            else
+              dl.uv (meters_value (chain) / 6.f,
+                     meters_value (arc[k] + chain * .13f) / 6.f);
+            dl.vertex (point);
+          };
+          for (bool outer : { false, true }) {
+            dl.occlusion ((outer ? 1.f : .32f) * proportion[one]);
+            for (int k = 0; k < segments; ++k) {
+              const bool dado = !outer && (k < 2 || k >= segments - 2);
+              dl.set_texture (dado ? m_shuttering.get () : m_rock.get (), true);
+              dl.material (0.f, dado ? .72f : .8f, .12f);
+              dl.begin (render::Prim::Quads);
+              vertex (i, k, outer, dado);
+              if (outer)
+                vertex (i + 1, k, outer, dado);
+              else
+                vertex (i, k + 1, outer, dado);
+              vertex (i + 1, k + 1, outer, dado);
+              if (outer)
+                vertex (i, k + 1, outer, dado);
+              else
+                vertex (i + 1, k, outer, dado);
+              dl.end ();
+            }
           }
+          dl.set_texture (nullptr);
+          dl.plain ();
           // Overhead catenary crown hanger + warm amber tunnel wall lamp every
           // ~24 m.
           if (i % 6 == 0) {
@@ -771,7 +653,9 @@ namespace moppe::game {
                                                 0.24f * m),
                            meters_value (ly),
                            0.0f))));
-            m_tunnel_lamps.push_back ({ lamp_world, false });
+            const direction_t wall = unit_direction (
+              frame.transform_vector (Vec3 (float (lamp_side), 0, 0)));
+            m_tunnel_lamps.push_back ({ lamp_world, false, wall });
           }
         } else if (bridge) {
           beam (m0, -.68f * m, 4.5f * m, .35f * m, stone);
@@ -862,14 +746,14 @@ namespace moppe::game {
           m_piers.push_back ({ root, world_up, rise, 1.0f * m });
         }
         for (const auto& stop : line.stops ()) {
-          const auto d = terrain::minimum_image_delta (
+          const meters_t d = terrain::minimum_image_delta (
             s + stride / 2 - stop.along, line.length ());
           if (d < -37.0f * m || d > 25.0f * m)
             continue;
           beam (5.3f * m, -1.5f * m, 7.0f * m, 2.5f * m, stone);
-          const auto lateral = unit_direction (normalized (
+          const direction_t lateral = unit_direction (normalized (
             cross (direction_value (world_up), direction_value (forward))));
-          const auto up = unit_direction (
+          const direction_t up = unit_direction (
             cross (direction_value (forward), direction_value (lateral)));
           m_platforms.push_back (
             { mid + quantity_cast<isq::position_vector> (
@@ -898,7 +782,7 @@ namespace moppe::game {
                     .015f * m,
                     steel);
           for (int j : { -1, 1 }) {
-            const auto z = half * (.5f * j);
+            const meters_t z = half * (.5f * j);
             emit_box (dl,
                       4.6f * m,
                       4.85f * m,
@@ -979,6 +863,8 @@ namespace moppe::game {
         }
         dl.pop ();
       }
+      if (dl.runs ().size () > 1)
+        dl.batch_static_materials ();
       m_track.push_back ({ origin, r.create_mesh (dl), std::move (panels) });
       co_await std::suspend_always {};
     }
@@ -1056,19 +942,23 @@ namespace moppe::game {
     using u::m;
     if (m_tunnel_lamps.empty ())
       return;
-    const plan_position_t cam_p = moppe::plan (camera);
     const direction_t down = unit_direction (Vec3 (0.0f, -1.0f, 0.0f));
     for (const TunnelLamp& lamp : m_tunnel_lamps) {
       const position_t p = terrain::nearest_image (lamp.at, camera, period);
-      if (hypot (moppe::plan (p) - cam_p) > 140.0f * m)
+      const meters_t distance = (p - camera).magnitude ();
+      if (distance > 140.f * m)
         continue;
       lights.add (render::LocalLight {
         .source = p,
-        .axis = down,
-        .reach = (lamp.portal ? 18.0f : 26.0f) * m,
+        .axis = lamp.portal ? down : lamp.across,
+        .reach = (lamp.portal ? 12.f : 20.f) * m,
         .color = { 1.0f, 0.70f, 0.28f },
-        .shape = render::LocalLight::Shape::pendant,
-        .intensity = (lamp.portal ? 2.2f : 5.5f) * scale_factor[one],
+        .shape = lamp.portal ? render::LocalLight::Shape::pendant
+                             : render::LocalLight::Shape::rail_tunnel,
+        .intensity =
+          (lamp.portal ? 5.f : 12.f) *
+          (1.f - smoothstep (108.f, 140.f, meters_value (distance))) *
+          scale_factor[one],
         .lens = false,
       });
     }
@@ -1083,12 +973,12 @@ namespace moppe::game {
     using u::m;
     if (m_track.empty ())
       return;
-    const auto detail =
+    const meters_t detail =
       std::clamp (r.scene_focal_pixels () * .28f * m, 110.f * m, 320.f * m);
     for (const auto& section : m_track) {
-      const auto at =
+      const position_t at =
         terrain::nearest_image (section.origin, camera, line.period ());
-      const auto distance =
+      const meters_t distance =
         length (position_value (at) - position_value (camera)) * m;
       if (distance > 2300.f * m)
         continue;
@@ -1105,7 +995,7 @@ namespace moppe::game {
       r.draw_world_text (*m_names);
     using namespace mesh_primitives;
     for (const auto& stop : line.stops ()) {
-      const auto door =
+      const position_t door =
         stop.sign.point_for (terrain::world_origin, camera, line.period ());
       if (length (position_value (door) - position_value (camera)) * m > detail)
         continue;
@@ -1131,18 +1021,18 @@ namespace moppe::game {
     lift.draw (r, line, now, camera);
     for (std::size_t k = 0; k < line.buses (); ++k) {
       const auto train = *line.bus_at (k, now);
-      const auto centre =
+      const position_t centre =
         terrain::nearest_image (train.position, camera, line.period ());
-      const auto distance =
+      const meters_t distance =
         length (position_value (centre) - position_value (camera)) * m;
       if (distance > 1800.0f * m)
         continue;
       const auto& cars = distance < detail ? m_express : m_distant;
       for (int i = 0; i < 4; ++i) {
-        const auto s = train.along + (1 - i) * 14.0f * m;
-        const auto at =
+        const meters_t s = train.along + (1 - i) * 14.0f * m;
+        const position_t at =
           terrain::nearest_image (line.point (s), camera, line.period ());
-        const auto ahead = line.carriage_heading (s);
+        const direction_t ahead = line.carriage_heading (s);
         // Keep temporal history per car, even as other trains leave view.
         r.draw_mesh (i == 0   ? *cars.engine
                      : i == 3 ? *cars.tail

@@ -82,7 +82,7 @@ namespace moppe::nhal::core {
     for (bool beam : { true, false })
       for (const auto& lamp : params.lights) {
         const bool in_air = lamp.shape != render::LocalLight::Shape::spill &&
-                            lamp.shape != render::LocalLight::Shape::tunnel;
+                            lamp.shape > render::LocalLight::Shape::tunnel;
         if (in_air != beam)
           continue;
         beams += beam;

@@ -3,6 +3,7 @@
 #include <moppe/correct_math.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/scene_lights.hh>
+#include <moppe/game/tunnel_masonry.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/shared/building_render.hh>
@@ -185,54 +186,34 @@ namespace moppe::game {
       meters_t along {};
     };
 
-    // Horseshoe vaulted profile: 20 segments from left curb (-half_w) up the
-    // rock wall, across the parabolic arch crown, down the right rock wall
-    // (+half_w).
-    constexpr int arch_segments = 20;
+    constexpr int arch_segments = TunnelProfile::segments;
+  }
 
-    std::pair<meters_t, meters_t>
-    arch_profile (int idx, meters_t half_w, meters_t wall_h, meters_t arch_h) {
-      // Split into 4 lower wall steps on each side + 12 vault arch steps.
-      constexpr int wall_steps = 4;
-      constexpr int vault_steps = arch_segments - 2 * wall_steps;
-      if (idx <= wall_steps) {
-        const blend_weight_t t =
-          (static_cast<float> (idx) / static_cast<float> (wall_steps)) *
-          blend_weight[one];
-        return { -half_w, wall_h * t.numerical_value_in (one) };
-      }
-      if (idx >= arch_segments - wall_steps) {
-        const blend_weight_t t = (static_cast<float> (arch_segments - idx) /
-                                  static_cast<float> (wall_steps)) *
-                                 blend_weight[one];
-        return { half_w, wall_h * t.numerical_value_in (one) };
-      }
-      const blend_weight_t v = (static_cast<float> (idx - wall_steps) /
-                                static_cast<float> (vault_steps)) *
-                               blend_weight[one];
-      const scale_factor_t u_signed =
-        (2.0f * v.numerical_value_in (one) - 1.0f) * scale_factor[one];
-      const meters_t x = half_w * u_signed.numerical_value_in (one);
-      const meters_t y =
-        wall_h + arch_h * (1.0f - u_signed.numerical_value_in (one) *
-                                    u_signed.numerical_value_in (one));
-      return { x, y };
-    }
+  std::pair<meters_t, meters_t> TunnelProfile::point (int i) const {
+    // Four wall steps either side of the parabolic crown.
+    constexpr int steps = 4;
+    const int level = std::min (i, segments - i);
+    if (level <= steps)
+      return { i <= steps ? -half_width : half_width,
+               footing + (spring - footing) * (float (level) / steps) };
+    const scale_factor_t x =
+      (2.f * (i - steps) / (segments - 2 * steps) - 1.f) * scale_factor[one];
+    const auto offset = x.numerical_value_in (one);
+    return { half_width * offset, spring + rise * (1.f - offset * offset) };
+  }
 
+  namespace {
     // The arch is a separate course, with an inset bed of mortar, a
     // chamfer in the opening and a drip edge on the outside. Align every
     // joint with a sample of the same vault that cuts the hillside.
     void arch_stones (render::DrawList& dl,
+                      const TunnelProfile& section,
                       const displacement_t& front,
                       direction_t outward,
                       direction_t side,
                       std::uint32_t seed) {
-      constexpr auto half = terrain::RoadSurface::tunnel_half_width;
-      constexpr auto spring = terrain::RoadSurface::tunnel_wall_height;
-      constexpr auto rise = terrain::RoadSurface::tunnel_arch_rise;
       const auto profile = [&] (int i) {
-        return arch_profile (
-          std::clamp (i, 0, arch_segments), half, spring, rise);
+        return section.point (std::clamp (i, 0, arch_segments));
       };
       const auto pt = [&] (int i, meters_t radial, meters_t depth) {
         auto [x, y] = profile (i);
@@ -395,6 +376,190 @@ namespace moppe::game {
 
   }
 
+  displacement_t TunnelProfile::build_portal (render::DrawList& shell,
+                                              displacement_t front_c,
+                                              direction_t outward,
+                                              const render::Texture* shuttering,
+                                              const render::Texture* rock,
+                                              std::uint32_t seed,
+                                              scale_factor_t bend,
+                                              bool hazard_boards) const {
+    const auto world_up = unit_direction (Vec3 (0, 1, 0));
+    const auto side_r = unit_direction (normalized (
+      cross (direction_value (outward), direction_value (world_up))));
+    const meters_t crown_h = spring + rise;
+    // Heavy monumental arched portal headwall + deep collar (4.2 m into
+    // the hillside, buried 2.8 m below road level) sealing any slope.
+    shell.set_texture (shuttering, true);
+    shell.material (0.0f, 0.85f, 0.05f);
+    const meters_t collar_depth = 4.2f * m;
+    const meters_t outer_w = half_width + 3.0f * m;
+    const meters_t outer_h = crown_h + 2.35f * m;
+    const meters_t footing_y = -2.8f * m;
+    const displacement_t back_c = front_c - along (outward, collar_depth);
+
+    // Surround face bridging the inner arch profile to the massive
+    // concrete outer headwall rectangle (both front & back faces +
+    // soffit).
+    for (int k = 0; k < arch_segments; ++k) {
+      auto [ix0, iy0] = point (k);
+      auto [ix1, iy1] = point (k + 1);
+      if (k == 0)
+        iy0 = footing_y;
+      if (k + 1 == arch_segments)
+        iy1 = footing_y;
+      const auto outer_pt = [&] (meters_t ix, meters_t iy) {
+        if (iy < spring * 0.92f)
+          return std::pair { ix < 0.0f * m ? -outer_w : outer_w,
+                             std::max (footing_y, iy) };
+        const scale_factor_t u =
+          std::clamp ((ix / half_width).numerical_value_in (one), -1.0f, 1.0f) *
+          scale_factor[one];
+        return std::pair { u.numerical_value_in (one) * outer_w, outer_h };
+      };
+      auto [ox0, oy0] = outer_pt (ix0, iy0);
+      auto [ox1, oy1] = outer_pt (ix1, iy1);
+      const displacement_t fi0 =
+        front_c + along (side_r, ix0) + displacement ({}, iy0, {});
+      const displacement_t fi1 =
+        front_c + along (side_r, ix1) + displacement ({}, iy1, {});
+      const displacement_t fo0 =
+        front_c + along (side_r, ox0) + displacement ({}, oy0, {});
+      const displacement_t fo1 =
+        front_c + along (side_r, ox1) + displacement ({}, oy1, {});
+      const displacement_t bi0 =
+        back_c + along (side_r, ix0) + displacement ({}, iy0, {});
+      const displacement_t bi1 =
+        back_c + along (side_r, ix1) + displacement ({}, iy1, {});
+      const displacement_t bo0 =
+        back_c + along (side_r, ox0) + displacement ({}, oy0, {});
+      const displacement_t bo1 =
+        back_c + along (side_r, ox1) + displacement ({}, oy1, {});
+      const scale_factor_t shade =
+        (0.92f + 0.10f * hash_unit (seed ^ static_cast<std::uint32_t> (k * 53))
+                           .numerical_value_in (one)) *
+        scale_factor[one];
+      const DisplayColor face_col = scale_display (portal_concrete, shade);
+      // Front spandrel
+      emit_quad (shell,
+                 fi0,
+                 fi1,
+                 fo1,
+                 fo0,
+                 outward,
+                 face_col,
+                 face_col,
+                 portal_trim,
+                 portal_trim);
+      // Back portal face sealing into the mountain
+      emit_quad (shell,
+                 bi0,
+                 bi1,
+                 bo1,
+                 bo0,
+                 -outward,
+                 portal_trim,
+                 portal_trim,
+                 granite_damp,
+                 granite_damp);
+      // Outer perimeter rim (sides and top of concrete block)
+      const direction_t rim_n =
+        (oy0 >= outer_h - 0.05f * m && oy1 >= outer_h - 0.05f * m)
+          ? world_up
+          : (ox0 < 0.0f * m ? -side_r : side_r);
+      emit_quad (shell,
+                 fo0,
+                 fo1,
+                 bo1,
+                 bo0,
+                 rim_n,
+                 portal_trim,
+                 portal_trim,
+                 granite_base,
+                 granite_base);
+      // Inner chamfered arch soffit connecting front face into rock bore
+      const displacement_t ref =
+        (front_c + back_c) * 0.5f + displacement ({}, 2.0f * m, {});
+      emit_faceted_quad (
+        shell,
+        fi0,
+        bi0,
+        bi1,
+        fi1,
+        scale_display (portal_concrete, 0.74f * scale_factor[one]),
+        ref,
+        true);
+    }
+    // Heavy chamfered top granite coping / brow slab resting flush on the
+    // concrete headwall parapet.
+    emit_oriented_box (shell,
+                       front_c - along (outward, 0.5f * collar_depth) +
+                         displacement ({}, outer_h + 0.24f * m, {}),
+                       outward,
+                       world_up,
+                       side_r,
+                       0.5f * collar_depth + 0.28f * m,
+                       0.28f * m,
+                       outer_w + 0.28f * m,
+                       portal_trim);
+    // Subtle chamfered stringcourse molding directly under the coping.
+    emit_oriented_box (shell,
+                       front_c + along (outward, 0.06f * m) +
+                         displacement ({}, outer_h - 0.14f * m, {}),
+                       outward,
+                       world_up,
+                       side_r,
+                       0.14f * m,
+                       0.12f * m,
+                       outer_w + 0.12f * m,
+                       granite_pale);
+
+    shell.set_texture (rock, true);
+    arch_stones (shell, *this, front_c, outward, side_r, seed);
+    for (int side : { -1, 1 }) {
+      const direction_t away = side > 0 ? side_r : -side_r;
+      const auto base = front_c + along (away, half_width + .72f * m) -
+                        along (outward, .12f * m);
+      shell.set_texture (shuttering, true);
+      wing (shell, base, outward, away, world_up, side, bend);
+      shell.set_texture (nullptr);
+      if (hazard_boards)
+        hazard_board (shell,
+                      front_c + along (outward, .289f * m) +
+                        along (away, half_width + .28f * m) +
+                        along (world_up, 1.31f * m),
+                      outward,
+                      away,
+                      world_up);
+    }
+
+    // Portal clearance beacon lamp mounted right beneath the brow.
+    const displacement_t beacon_c = front_c + along (outward, .34f * m) +
+                                    displacement ({}, crown_h + .28f * m, {});
+    emit_oriented_box (shell,
+                       beacon_c,
+                       outward,
+                       world_up,
+                       side_r,
+                       .14f * m,
+                       .142f * m,
+                       .47f * m,
+                       lamp_hood);
+    const auto lens = beacon_c + along (outward, .15f * m);
+    shell.lit (false);
+    emit_oriented_box (shell,
+                       lens,
+                       outward,
+                       world_up,
+                       side_r,
+                       .03f * m,
+                       .067f * m,
+                       .36f * m,
+                       sodium_bulb);
+    shell.lit (true);
+    return lens + along (outward, .09f * m);
+  }
+
   void TunnelSurface::clear () {
     m_tunnels.clear ();
     m_rock.reset ();
@@ -415,6 +580,7 @@ namespace moppe::game {
     const meters_t arch_h = terrain::RoadSurface::tunnel_arch_rise;
     const meters_t crown_h = terrain::RoadSurface::tunnel_crown_height;
 
+    const TunnelProfile profile { half_w, wall_h, arch_h };
     std::uint32_t tunnel_id = 0;
     for (const terrain::Road& road : roads.roads) {
       if (road.tunnels.empty () || road.heights.size () != road.points.size ())
@@ -635,8 +801,7 @@ namespace moppe::game {
                      road_stripe);
         }
 
-        // Sample both skins of the vault from the same arch. At the
-        // portal the inner rock meets the concrete without a step.
+        // At the portal the rock meets the concrete without a step.
         dl.material (0.0f, 0.90f, 0.0f);
         std::vector<std::array<displacement_t, arch_segments + 1>> rings (
           stations.size ());
@@ -649,7 +814,7 @@ namespace moppe::game {
           const scale_factor_t relief_scale =
             (end_ring ? 0.f : 1.0f) * scale_factor[one];
           for (int k = 0; k <= arch_segments; ++k) {
-            auto [px, py] = arch_profile (k, half_w, wall_h, arch_h);
+            auto [px, py] = profile.point (k);
             const meters_t rx = px;
             const meters_t ry = py - 2.2f * m;
             const meters_t rlen = hypot (plan_displacement (rx, ry));
@@ -880,140 +1045,7 @@ namespace moppe::game {
           const direction_t outward = is_start ? -st.forward : st.forward;
           const direction_t side_r = unit_direction (normalized (
             cross (direction_value (outward), direction_value (world_up))));
-          // Heavy monumental arched portal headwall + deep collar (4.2 m into
-          // the hillside, buried 2.8 m below road level) sealing any slope.
-          shell.set_texture (m_shuttering.get (), true);
-          shell.material (0.0f, 0.85f, 0.05f);
-          const meters_t collar_depth = 4.2f * m;
-          const meters_t outer_w = half_w + 3.0f * m;
-          const meters_t outer_h = crown_h + 2.35f * m;
-          const meters_t footing_y = -2.8f * m;
-          const displacement_t front_c = st.centre + along (outward, 0.8f * m);
-          const displacement_t back_c = front_c - along (outward, collar_depth);
-
-          // Surround face bridging the inner arch profile to the massive
-          // concrete outer headwall rectangle (both front & back faces +
-          // soffit).
-          for (int k = 0; k < arch_segments; ++k) {
-            auto [ix0, iy0] = arch_profile (k, half_w, wall_h, arch_h);
-            auto [ix1, iy1] = arch_profile (k + 1, half_w, wall_h, arch_h);
-            if (k == 0)
-              iy0 = footing_y;
-            if (k + 1 == arch_segments)
-              iy1 = footing_y;
-            const auto outer_pt = [&] (meters_t ix, meters_t iy) {
-              if (iy < wall_h * 0.92f)
-                return std::pair { ix < 0.0f * m ? -outer_w : outer_w,
-                                   std::max (footing_y, iy) };
-              const scale_factor_t u =
-                std::clamp (
-                  (ix / half_w).numerical_value_in (one), -1.0f, 1.0f) *
-                scale_factor[one];
-              return std::pair { u.numerical_value_in (one) * outer_w,
-                                 outer_h };
-            };
-            auto [ox0, oy0] = outer_pt (ix0, iy0);
-            auto [ox1, oy1] = outer_pt (ix1, iy1);
-            const displacement_t fi0 =
-              front_c + along (side_r, ix0) + displacement ({}, iy0, {});
-            const displacement_t fi1 =
-              front_c + along (side_r, ix1) + displacement ({}, iy1, {});
-            const displacement_t fo0 =
-              front_c + along (side_r, ox0) + displacement ({}, oy0, {});
-            const displacement_t fo1 =
-              front_c + along (side_r, ox1) + displacement ({}, oy1, {});
-            const displacement_t bi0 =
-              back_c + along (side_r, ix0) + displacement ({}, iy0, {});
-            const displacement_t bi1 =
-              back_c + along (side_r, ix1) + displacement ({}, iy1, {});
-            const displacement_t bo0 =
-              back_c + along (side_r, ox0) + displacement ({}, oy0, {});
-            const displacement_t bo1 =
-              back_c + along (side_r, ox1) + displacement ({}, oy1, {});
-            const scale_factor_t shade =
-              (0.92f + 0.10f * hash_unit (seed ^ static_cast<std::uint32_t> (
-                                                   k * 53 + (is_start ? 1 : 9)))
-                                 .numerical_value_in (one)) *
-              scale_factor[one];
-            const DisplayColor face_col =
-              scale_display (portal_concrete, shade);
-            // Front portal spandrel face (always outward-facing!)
-            emit_quad (shell,
-                       fi0,
-                       fi1,
-                       fo1,
-                       fo0,
-                       outward,
-                       face_col,
-                       face_col,
-                       portal_trim,
-                       portal_trim);
-            // Back portal face sealing into the mountain
-            emit_quad (shell,
-                       bi0,
-                       bi1,
-                       bo1,
-                       bo0,
-                       -outward,
-                       portal_trim,
-                       portal_trim,
-                       granite_damp,
-                       granite_damp);
-            // Outer perimeter rim (sides and top of concrete block)
-            const direction_t rim_n =
-              (oy0 >= outer_h - 0.05f * m && oy1 >= outer_h - 0.05f * m)
-                ? world_up
-                : (ox0 < 0.0f * m ? -side_r : side_r);
-            emit_quad (shell,
-                       fo0,
-                       fo1,
-                       bo1,
-                       bo0,
-                       rim_n,
-                       portal_trim,
-                       portal_trim,
-                       granite_base,
-                       granite_base);
-            // Inner chamfered arch soffit connecting front face into rock bore
-            const displacement_t ref =
-              (front_c + back_c) * 0.5f + displacement ({}, 2.0f * m, {});
-            emit_faceted_quad (
-              shell,
-              fi0,
-              bi0,
-              bi1,
-              fi1,
-              scale_display (portal_concrete, 0.74f * scale_factor[one]),
-              ref,
-              true);
-          }
-          // Heavy chamfered top granite coping / brow slab resting flush on the
-          // concrete headwall parapet.
-          emit_oriented_box (shell,
-                             front_c - along (outward, 0.5f * collar_depth) +
-                               displacement ({}, outer_h + 0.24f * m, {}),
-                             outward,
-                             world_up,
-                             side_r,
-                             0.5f * collar_depth + 0.28f * m,
-                             0.28f * m,
-                             outer_w + 0.28f * m,
-                             portal_trim);
-          // Subtle chamfered stringcourse molding directly under the coping.
-          emit_oriented_box (shell,
-                             front_c + along (outward, 0.06f * m) +
-                               displacement ({}, outer_h - 0.14f * m, {}),
-                             outward,
-                             world_up,
-                             side_r,
-                             0.14f * m,
-                             0.12f * m,
-                             outer_w + 0.12f * m,
-                             granite_pale);
-
-          shell.set_texture (m_rock.get (), true);
-          arch_stones (
-            shell, front_c, outward, side_r, seed ^ (is_start ? 29U : 71U));
+          const displacement_t front_c = st.centre + along (outward, .8f * m);
           const std::size_t mouth = is_start ? tunnel.first : tunnel.last;
           const std::size_t next = is_start ? mouth - 1 : mouth + 1;
           scale_factor_t bend {};
@@ -1025,21 +1057,16 @@ namespace moppe::game {
               std::max (.25f, dot (leg, plan (direction_value (outward)))) *
               scale_factor[one];
           }
-          for (int side : { -1, 1 }) {
-            const direction_t away = side > 0 ? side_r : -side_r;
-            const auto base = front_c + along (away, half_w + .72f * m) -
-                              along (outward, .12f * m);
-            shell.set_texture (m_shuttering.get (), true);
-            wing (shell, base, outward, away, world_up, side, bend);
-            shell.set_texture (nullptr);
-            hazard_board (shell,
-                          front_c + along (outward, .289f * m) +
-                            along (away, half_w + .28f * m) +
-                            along (world_up, 1.31f * m),
-                          outward,
-                          away,
-                          world_up);
-          }
+          const auto lens = profile.build_portal (shell,
+                                                  front_c,
+                                                  outward,
+                                                  m_shuttering.get (),
+                                                  m_rock.get (),
+                                                  seed ^ (is_start ? 29U : 71U),
+                                                  bend,
+                                                  true);
+          bore.lamps.push_back (
+            { anchor + quantity_cast<isq::position_vector> (lens), true });
 
           // Swedish blue BERGTUNNEL signboard mounted flush on the concrete
           // spandrel directly above the arch crown, dynamically sized to fit.
@@ -1091,35 +1118,6 @@ namespace moppe::game {
                                 first_quad,
                                 true);
           }
-
-          // Portal clearance beacon lamp mounted right beneath the brow.
-          const displacement_t beacon_c =
-            front_c + along (outward, .34f * m) +
-            displacement ({}, crown_h + .28f * m, {});
-          emit_oriented_box (shell,
-                             beacon_c,
-                             outward,
-                             world_up,
-                             side_r,
-                             .14f * m,
-                             .142f * m,
-                             .47f * m,
-                             lamp_hood);
-          const auto lens = beacon_c + along (outward, .15f * m);
-          shell.lit (false);
-          emit_oriented_box (shell,
-                             lens,
-                             outward,
-                             world_up,
-                             side_r,
-                             .03f * m,
-                             .067f * m,
-                             .36f * m,
-                             sodium_bulb);
-          shell.lit (true);
-          bore.lamps.push_back ({ anchor + quantity_cast<isq::position_vector> (
-                                             lens + along (outward, .09f * m)),
-                                  true });
         };
 
         build_portal (stations.front (), true);

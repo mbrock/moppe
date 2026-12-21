@@ -52,7 +52,9 @@ namespace moppe::game {
     struct TunnelLamp {
       position_t at {};
       bool portal = false;
+      direction_t across {};
     };
+    render::TexturePtr m_rock, m_shuttering;
     std::vector<Section> m_track;
     std::vector<TunnelLamp> m_tunnel_lamps;
     std::vector<mov::Trunk> m_piers;
