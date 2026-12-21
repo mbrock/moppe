@@ -1,9 +1,6 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: CC0-1.0
 // Adapted from mbrock/wisp core/sexp-dump.zig at
 // 223535633179cdf2a49391820bdab16a5db5bf4e (2026-10-01).
-// Wisp is free software under the GNU Affero General Public License,
-// version 3 or later, without any warranty, including merchantability or
-// fitness for a particular purpose. See <https://www.gnu.org/licenses/>.
 #include "wisp/printer.hpp"
 
 #include <unordered_set>

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: CC0-1.0
 // Build-time bootstrap for the executable host, not the portable library.
 #include "wisp/load.hpp"
 #include "wisp/printer.hpp"

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: CC0-1.0
 // C++ port of mbrock/wisp's core/step.zig and core/jets-{ctl,fun}.zig.
 #pragma once
 

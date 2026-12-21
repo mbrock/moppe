@@ -1,4 +1,4 @@
-;; SPDX-License-Identifier: AGPL-3.0-or-later
+;; SPDX-License-Identifier: CC0-1.0
 ;; Run with: build/wisp run demo/wisp-http.wisp --dir demo
 ;; Loopback port 8080. Put a TLS-terminating reverse proxy in front.
 

@@ -114,5 +114,9 @@ Moppe, I give them up under [CC0 1.0 Universal](LICENSE). Where the law
 won’t let me do that, CC0 gives you a fallback license with no attribution
 requirement.
 
+That includes the [C++ port of Wisp](nxt/src/wisp/). As the sole author of
+the original [Zig Wisp](https://github.com/mbrock/wisp), I authorize
+relicensing the port under CC0. The original repository keeps its license.
+
 **Third-party code and assets keep their own terms.** Check the
 [third-party notices](THIRD_PARTY.md) before reusing them.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: CC0-1.0
 // Compiler tests that need native APIs. Most compiler tests and the
 // semantic corpus are Wisp files in test/wisp/, run by
 // wisp-script-test.cpp.

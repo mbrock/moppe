@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: CC0-1.0
 // Runs the Wisp test files in test/wisp/*-test.wisp as nested tests. The
 // test files and the guest compiler are read from the source tree when the
 // suite runs, so editing either needs no C++ rebuild. Each file is a group

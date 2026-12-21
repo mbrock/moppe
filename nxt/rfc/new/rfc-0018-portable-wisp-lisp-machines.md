@@ -359,7 +359,7 @@ The original reference is `core/word.zig`, `core/heap.zig`, `core/tidy.zig`, and
 has the same heap layout and copying rules; its evaluator also pre-expands
 lambda bodies and uses collectible effect sentinels. Those evaluator changes
 must be considered when selecting the evaluator compatibility baseline.
-The ported sources retain Wisp's AGPL-3.0-or-later license notice.
+The original author authorized [CC0 for the C++ port](../../../README.md#license).
 
 The first storage choices and contracts are:
 

@@ -1,4 +1,4 @@
-;; SPDX-License-Identifier: AGPL-3.0-or-later
+;; SPDX-License-Identifier: CC0-1.0
 ;; Optional executable-host policy. The portable base has no I/O authority.
 
 ;; A description selects a native task, which may await one wish or compose
@@ -45,7 +45,7 @@
 (defstruct http-response (status 200) headers body)
 
 ;; Adapted from mbrock/wisp web/http.wisp at
-;; 223535633179cdf2a49391820bdab16a5db5bf4e (AGPL-3.0-or-later).
+;; 223535633179cdf2a49391820bdab16a5db5bf4e.
 ;; The Deno/JS bridge is replaced by heap records and NXT socket operations.
 (defparameter *request* nil)
 (defparameter *response* nil)

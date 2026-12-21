@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: CC0-1.0
 // Semantic counters adapted from mbrock/wisp core/profile.zig at
 // a282b936867fcf7d5d2926ebee9afbaf3e153f5b.
 #pragma once

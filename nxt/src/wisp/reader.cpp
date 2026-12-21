@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: CC0-1.0
 // C++ port of mbrock/wisp's core/sexp-read.zig and core/sexp.zig,
 // revision 223535633179cdf2a49391820bdab16a5db5bf4e.
 #include "wisp/reader.hpp"

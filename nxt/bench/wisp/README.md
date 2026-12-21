@@ -8,8 +8,12 @@ not a newly invented workload suite. `benchmarks.wisp` and
 `core/benchmark.zig`; only whitespace and grouping into one file changed.
 `wisp-bench.cpp` ports that harness and its independently specified results.
 `cross-language/` preserves the original Python, JavaScript, C, Racket, and
-Common Lisp programs unchanged. Attribution and the upstream AGPL-3.0-or-later
-license are retained here and in `COPYING`. The Gabriel programs were adapted
+Common Lisp programs unchanged.
+
+The C++ port, including the benchmark harness, is [CC0](../../../README.md#license).
+The copied workloads (`benchmarks.wisp`, `repo-benchmarks.wisp`, `micro.wisp`
+and `cross-language/`) retain the upstream [AGPL-3.0-or-later](COPYING).
+The Gabriel programs were adapted
 upstream from [ecraven/r7rs-benchmarks](https://github.com/ecraven/r7rs-benchmarks).
 The intentionally incorrect, unexercised quotient derivative is preserved.
 

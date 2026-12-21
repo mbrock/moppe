@@ -18,8 +18,9 @@ you fetch at build time.
   [libvterm](nxt/vendor/libvterm/LICENSE), [mdspan](nxt/vendor/mdspan/LICENSE)
   and [utf8proc](nxt/subprojects/utf8proc-2.10.0/LICENSE.md)
   ([build files](nxt/subprojects/utf8proc-2.10.0/LICENSE.build)).
-  Wisp files marked `AGPL-3.0-or-later` retain those terms. See the
-  [source headers](nxt/src/wisp/) and [AGPL text](nxt/bench/wisp/COPYING).
+- The [C++ Wisp port](nxt/src/wisp/) is covered by Moppe’s CC0 dedication.
+  The [benchmark programs copied from upstream](nxt/bench/wisp/README.md)
+  retain their [original terms](nxt/bench/wisp/COPYING).
 
 ## Fonts, photographs and papers
 
