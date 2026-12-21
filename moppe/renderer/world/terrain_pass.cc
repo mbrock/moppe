@@ -842,18 +842,47 @@ namespace moppe::nhal::world {
              m_chunks[split].lod == render::TerrainLod::Subdivided)
         ++split;
       const std::span<const render::ChunkDraw> sorted (m_chunks);
-      // Preserve the front-to-back order. Only runs containing a bore
-      // require the road lookup and a fragment shader with discard.
+      // On an 80 km map even a single near patch is 625 m wide.
+      // Keep neighbouring slopes opaque so hidden-surface removal
+      // works all the way up to the narrow strip above the tunnel.
+      const core::PlanFrustum view (m_frame.scene_view_proj_rel ());
+      const auto cut = [&] (const render::ChunkDraw& c) {
+        constexpr meters_t reach = 1581.f * u::m;
+        return m_portal_patches.intersects (c) && chunk_d2 (c) < reach * reach;
+      };
       const auto draw = [&] (auto run, Pipeline solid, Pipeline portal) {
+        const auto submit = [&] (Pipeline pipeline,
+                                 std::span<const render::ChunkDraw> parts) {
+          if (!parts.empty ()) {
+            device.set_pipeline (pipeline);
+            bind_ground_cached (stand, water);
+            draw_chunks (parts);
+          }
+        };
         while (!run.empty ()) {
-          const bool cut = m_portal_patches.intersects (run.front ());
-          std::size_t n = 1;
-          while (n < run.size () && m_portal_patches.intersects (run[n]) == cut)
+          std::size_t n = 0;
+          while (n < run.size () && !cut (run[n]))
             ++n;
-          device.set_pipeline (cut ? portal : solid);
-          bind_ground_cached (stand, water);
-          draw_chunks (run.first (n));
+          submit (solid, run.first (n));
           run = run.subspan (n);
+          if (run.empty ())
+            break;
+          std::array<render::ChunkDraw, PortalPatches::max_parts> tiles;
+          std::size_t front = 0, back = tiles.size ();
+          m_portal_patches.split (run.front (), [&] (const auto& c, bool hole) {
+            const ChunkBounds box (t, c);
+            constexpr meters_t rim = .1f * u::m;
+            const meters_t rx = .5f * (box.x1 - box.x0);
+            const meters_t rz = .5f * (box.z1 - box.z0);
+            if (view.admits (box.x0 + rx - x_of (eye),
+                             box.z0 + rz - z_of (eye),
+                             rx + rim,
+                             rz + rim))
+              tiles[hole ? --back : front++] = c;
+          });
+          submit (solid, std::span (tiles).first (front));
+          submit (portal, std::span (tiles).subspan (back));
+          run = run.subspan (1);
         }
       };
       draw (sorted.first (split), m_draw, m_portal);

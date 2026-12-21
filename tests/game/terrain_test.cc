@@ -460,6 +460,25 @@ MOPPE_TEST (tunnel_apertures_survive_patch_splits_and_world_seams) {
         c.lod = render::TerrainLod (lod);
         c.offset_x = x ? -meters_value (period_x) : 0.f;
         MOPPE_CHECK (mask.intersects (c));
+        int parts = 0, cut = 0, cells = 0;
+        mask.split (c, [&] (const render::ChunkDraw& q, bool hole) {
+          ++parts;
+          cut += int (hole);
+          cells += q.cells * q.cells;
+          MOPPE_CHECK (q.lod == c.lod && q.offset_x == c.offset_x);
+          MOPPE_CHECK (q.x0 % q.cells == 0 && q.z0 % q.cells == 0);
+          MOPPE_CHECK (terrain_grid (q.cells, lod, 32).quads >= 4);
+          // All four sides of the wrapped cut include the shared
+          // corner, even at the finest spacing.
+          const bool edge_x = x ? q.x0 + q.cells == t.width : q.x0 == 0;
+          const bool edge_z = z == 96 ? q.z0 + q.cells == 128 : q.z0 == 128;
+          if (edge_x && edge_z)
+            MOPPE_CHECK (hole);
+        });
+        MOPPE_CHECK (parts <= PortalPatches::max_parts && cut > 0);
+        MOPPE_CHECK (cells == c.cells * c.cells);
+        if (lod == 0)
+          MOPPE_CHECK (cut < parts / 4);
       }
       c.cells = chunk_cells;
       c.x0 = x / chunk_cells * chunk_cells;
