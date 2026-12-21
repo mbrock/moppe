@@ -96,10 +96,12 @@ namespace moppe::terrain {
     TerrainDomain coarse_domain,
     std::span<const SurfaceElevation> coarse_heights,
     TileRefinementParameters parameters,
-    std::span<const std::uint8_t> coarse_drainage_log2)
+    std::span<const std::uint8_t> coarse_drainage_log2,
+    RockShelves shelves)
       : m_coarse_domain (coarse_domain), m_coarse_heights (coarse_heights),
         m_parameters (std::move (parameters)),
-        m_coarse_drainage_log2 (coarse_drainage_log2) {
+        m_coarse_drainage_log2 (coarse_drainage_log2),
+        m_shelves (std::move (shelves)) {
     m_parameters.factor = factor;
     m_parameters.pin_edges = true;
     const std::size_t w = m_coarse_domain.width ();
@@ -244,6 +246,26 @@ namespace moppe::terrain {
     return !s.valid || s.tx != tx || s.tz != tz;
   }
 
+  // Run on the host after either kind of worker, and for offline snapshots.
+  // Grading is last so buildings always have a level foundation.
+  void
+  FineTerrainCache::finish_ground (int tx,
+                                   int tz,
+                                   const SiteEarthworks* pads,
+                                   std::span<SurfaceElevation> heights) const {
+    m_shelves.shape (m_coarse_domain,
+                     m_coarse_heights,
+                     { static_cast<std::size_t> (tx) * tile_coarse,
+                       static_cast<std::size_t> (tz) * tile_coarse,
+                       tile_coarse,
+                       tile_coarse },
+                     factor,
+                     heights);
+    if (pads)
+      pads->apply_to_tile (
+        m_coarse_domain, tx, tz, tile_coarse, factor, heights);
+  }
+
   void FineTerrainCache::install_tile (
     int tx, int tz, std::vector<SurfaceElevation>&& heights) {
     // Don't block the frame's height and normal probes while grading
@@ -256,9 +278,7 @@ namespace moppe::terrain {
         return;
       pads = m_earthworks;
     }
-    if (pads)
-      pads->apply_to_tile (
-        m_coarse_domain, tx, tz, tile_coarse, factor, heights);
+    finish_ground (tx, tz, pads.get (), heights);
     std::unique_lock lock (m_slots_mutex);
     if (pads != m_earthworks || !needed_locked (tx, tz))
       return;
@@ -739,8 +759,7 @@ namespace moppe::terrain {
         if (slot.tx == x && slot.tz == z && slot.heights)
           continue;
         auto h = refine_one (x, z);
-        if (pads)
-          pads->apply_to_tile (m_coarse_domain, x, z, tile_coarse, factor, h);
+        finish_ground (x, z, pads.get (), h);
         slot = { x,
                  z,
                  std::make_shared<const std::vector<SurfaceElevation>> (

@@ -65,6 +65,7 @@ set(MOPPE_TERRAIN_SOURCES
   moppe/terrain/moisture.cc
   moppe/terrain/watercourse.cc
   moppe/terrain/downhill.cc
+  moppe/terrain/rock_shelves.cc
 )
 
 set(MOPPE_WORLD_SOURCES

@@ -552,6 +552,66 @@ MOPPE_TEST (refined_grading_stays_under_its_site_across_the_world_seam) {
   MOPPE_CHECK ((*first.heights)[256 + 1] == slab);
 }
 
+MOPPE_TEST (rock_shelves_preserve_ridges_and_leave_the_tread_alone) {
+  constexpr auto side = FineTerrainCache::tile_coarse;
+  constexpr auto fine = FineTerrainCache::tile_fine;
+  constexpr auto factor = FineTerrainCache::factor;
+  const TerrainDomain domain (side, side, 20.f * u::m, 20.f * u::m);
+  std::vector<SurfaceElevation> heights (domain.size ());
+  map::SurfaceReadings readings (domain);
+  for (std::size_t z = 0; z < side; ++z)
+    for (std::size_t x = 0; x < side; ++x) {
+      const auto i = z * side + x;
+      heights[i] = surface_elevation_point (
+        (90.f + 2.4f * static_cast<float> (std::min (x, side - x))) * u::m);
+      spatial::get<map::waterline_distance> (readings)[i] =
+        (x == 13 ? 3.f : 8.f) * map::waterline_distance[u::m];
+      spatial::get<map::trail_influence> (readings)[i] =
+        (x == 20 ? 1.f : 0.f) * map::trail_influence[one];
+      spatial::get<map::home_base_influence> (readings)[i] =
+        (x == 26 ? 1.f : 0.f) * map::home_base_influence[one];
+      spatial::get<map::surface_moisture> (readings)[i] =
+        (x == 43 ? 0.9f : 0.15f) * map::surface_moisture[one];
+      spatial::get<map::alvar_abundance> (readings)[i] =
+        (x < 32 ? 0.7f : 0.f) * map::alvar_abundance[one];
+      spatial::get<map::bedrock_exposure> (readings)[i] =
+        (x >= 36 ? 0.75f : 0.f) * map::bedrock_exposure[one];
+    }
+  TileRefinementParameters params;
+  params.steps = iteration_count (1);
+  const auto base =
+    FineTerrainCache::refine_tile_at (domain, heights, params, {}, 0, 0);
+  const auto at = plan_position (215.f * u::m, 134.f * u::m);
+  FineTerrainCache cache (
+    domain, heights, params, {}, RockShelves (readings, 123));
+  const auto offline = cache.snapshot_around (at, 10.f * u::m);
+  cache.prime_around (at, 0);
+  FineTerrainCache::ReadyTile gpu;
+  MOPPE_CHECK (cache.pop_ready_gpu_tile (gpu));
+  MOPPE_CHECK (cache.snapshot ()->slots[0].heights == gpu.heights);
+  MOPPE_CHECK (*offline->slots[0].heights == *gpu.heights);
+  const auto& shaped = *gpu.heights;
+  std::size_t ledges = 0, granite = 0;
+  for (std::size_t z = 0; z < side; ++z)
+    for (std::size_t x = 0; x < side; ++x) {
+      meters_t sum {};
+      for (std::size_t j = 0; j < factor; ++j)
+        for (std::size_t k = 0; k < factor; ++k) {
+          const auto fx = x * factor + k;
+          const auto fz = z * factor + j;
+          const auto i = fz * fine + fx;
+          sum += meters_t (shaped[i] - heights[z * side + x]);
+          if (!fx || !fz || fx == fine - 1 || fz == fine - 1 || x == 13 ||
+              x == 20 || x == 26 || x == 43 || (x >= 32 && x < 36))
+            MOPPE_CHECK (shaped[i] == base[i]);
+          if (shaped[i] > base[i] + 0.4f * u::m)
+            ++(x < 32 ? ledges : granite);
+        }
+      MOPPE_CHECK (abs (sum) < 0.001f * u::m);
+    }
+  MOPPE_CHECK (ledges > 100 && granite > 100);
+}
+
 MOPPE_TEST (fine_terrain_cache_streams_and_reloads) {
   // 1024 x 1024 coarse grid (16 x 16 tiles of 64x64 coarse -> 256x256 fine)
   // at 10 m spacing (~10.24 km torus), larger than the 8x8 toroidal window

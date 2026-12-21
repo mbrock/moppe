@@ -137,7 +137,9 @@ namespace moppe {
           surface ().domain (),
           spatial::get<terrain::surface_elevation> (surface ()),
           refine_params,
-          m_generated_world->coarse_drainage_log2 ());
+          m_generated_world->coarse_drainage_log2 (),
+          terrain::RockShelves (m_generated_world->readings (),
+                                m_recipe.seed ().value));
         if (m_fine_terrain->active ())
           mov::attach_refinement (surface (), m_fine_terrain.get ());
         else

@@ -5,6 +5,7 @@
 #ifndef MOPPE_TERRAIN_FINE_TERRAIN_CACHE_HH
 #define MOPPE_TERRAIN_FINE_TERRAIN_CACHE_HH
 
+#include <moppe/terrain/rock_shelves.hh>
 #include <moppe/terrain/site_earthworks.hh>
 #include <moppe/terrain/tile_refinement.hh>
 
@@ -105,7 +106,8 @@ namespace moppe::terrain {
     FineTerrainCache (TerrainDomain coarse_domain,
                       std::span<const SurfaceElevation> coarse_heights,
                       TileRefinementParameters parameters,
-                      std::span<const std::uint8_t> coarse_drainage_log2 = {});
+                      std::span<const std::uint8_t> coarse_drainage_log2 = {},
+                      RockShelves shelves = {});
     ~FineTerrainCache ();
 
     FineTerrainCache (const FineTerrainCache&) = delete;
@@ -199,6 +201,10 @@ namespace moppe::terrain {
     void move_window_locked (int origin_tx, int origin_tz);
     void publish_snapshot_locked (bool changed);
     std::vector<SurfaceElevation> refine_one (int tx, int tz) const;
+    void finish_ground (int tx,
+                        int tz,
+                        const SiteEarthworks* pads,
+                        std::span<SurfaceElevation> heights) const;
     bool needed_locked (int tx, int tz) const noexcept;
     void install_tile (int tx, int tz, std::vector<SurfaceElevation>&& heights);
     void rebuild_queue_locked (int cam_tx, int cam_tz);
@@ -208,6 +214,7 @@ namespace moppe::terrain {
     std::span<const SurfaceElevation> m_coarse_heights;
     TileRefinementParameters m_parameters;
     std::span<const std::uint8_t> m_coarse_drainage_log2;
+    RockShelves m_shelves;
 
     int m_tiles_x = 0;
     int m_tiles_z = 0;
