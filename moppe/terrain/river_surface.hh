@@ -11,7 +11,7 @@ namespace moppe::terrain {
 
   // Resolve a running channel's crossings on the final terrain lattice.
   // This is also applied when a game opens existing baked land. Returns
-  // true if a bank changed and surface normals need refreshing.
+  // true if a bank or channel bed changed and normals need refreshing.
   bool join_river_surface (WaterSheets& water,
                            std::span<SurfaceElevation> ground,
                            const RiverNetwork& rivers,

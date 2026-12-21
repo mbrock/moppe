@@ -1,3 +1,4 @@
+#include <moppe/terrain/channel_beds.hh>
 #include <moppe/terrain/river_surface.hh>
 #include <moppe/terrain/roads.hh>
 #include <moppe/terrain/sea_waves.hh>
@@ -365,6 +366,131 @@ MOPPE_TEST (a_navigable_outlet_clears_its_sill_and_lake_shelf_only_once) {
                       (i == 13 || i == 14) ? 9.2f : heights[i],
                       1e-5f);
   MOPPE_CHECK (!clear_river_bed (bed, water, drainage, rivers));
+}
+
+MOPPE_TEST (a_pooled_reach_spills_across_the_seam_into_its_successor) {
+  // The ten-metre descent in seed 126, translated across the world seam.
+  // The head pool ends at (6,2). The painter stored the lower lake's
+  // signed bank margin on both intervening river samples at (0,3),(1,3).
+  const TerrainDomain grid (7, 7, 19.53125f * u::m, 19.53125f * u::m);
+  const auto elevation = [] (float y) {
+    return surface_elevation_point (y * u::m);
+  };
+  std::vector<SurfaceElevation> bed (grid.size (), elevation (289));
+  WaterSheets water (grid);
+  auto& sheet = spatial::get<surface_elevation> (water);
+  auto& flow = spatial::get<water_velocity> (water);
+  std::ranges::fill (sheet, elevation (274.12f));
+  std::ranges::fill (flow, WaterVelocity::zero ());
+  bed[20] = elevation (281.25f);
+  bed[21] = elevation (284.12f);
+  bed[22] = elevation (276.12f);
+  bed[23] = elevation (270.87f);
+  bed[14] = elevation (285.38f);
+  bed[27] = elevation (286.f);
+  sheet[14] = sheet[20] = sheet[27] = elevation (284.12f);
+  flow[20] = flow[23] = Vec3 (.06f, 0, 0) * water_velocity[u::m / u::s];
+  RiverNetwork rivers {};
+  rivers.reaches.resize (2);
+  auto& up = rivers.reaches[0];
+  auto& down = rivers.reaches[1];
+  up.downstream_reach = RiverReachId { 1 };
+  down.downstream_reach = RiverReach::no_id;
+  up.cells = { CellIndex { 20 } };
+  down.cells = { CellIndex { 21 }, CellIndex { 22 } };
+  const auto point = [&] (std::size_t i, bool pool) {
+    const auto [x, z] = grid.index (i);
+    RiverAlignmentPoint p {};
+    p.place = plan_position (float (x) * grid.spacing_x (),
+                             float (z) * grid.spacing_z ());
+    p.water_level = pool ? sheet[i] : bed[i];
+    p.pooled = (pool ? 1.f : 0.f) * proportion[one];
+    p.contributing_area = 377000.f * u::m2;
+    return p;
+  };
+  up.alignment.points = { point (20, true), point (21, false) };
+  down.alignment.points = { point (21, false),
+                            point (22, false),
+                            point (23, true) };
+  const auto old = bed;
+  const auto banks = sheet;
+  const auto currents = flow;
+  // A road, two halves of one level lake, a lost receiving channel,
+  // and a diagonal over a cliff must all leave the whole sill dry.
+  RoadNetwork net;
+  auto& road = net.roads.emplace_back ();
+  road.points = { plan_position (0.f, 59.f), plan_position (60.f, 59.f) };
+  road.heights = { bed[21], bed[22] };
+  RoadSurface roads (net, plan_extent (grid.period_x (), grid.period_z ()));
+  MOPPE_CHECK (!join_river_surface (water, bed, rivers, &roads));
+  MOPPE_CHECK (bed == old && sheet == banks && flow == currents);
+  sheet[23] = sheet[20];
+  MOPPE_CHECK (!join_river_surface (water, bed, rivers));
+  // Low shoal between slightly different water levels. Make its
+  // profile otherwise eligible to check the flow-depth threshold.
+  sheet[23] = sheet[20] - .65f * u::m;
+  bed[22] = sheet[20] - .4f * u::m;
+  down.alignment.points[1] = point (22, false);
+  MOPPE_CHECK (!join_river_surface (water, bed, rivers));
+  bed[22] = old[22];
+  down.alignment.points[1] = point (22, false);
+  sheet[23] = banks[23];
+  down.alignment.points.pop_back ();
+  MOPPE_CHECK (!join_river_surface (water, bed, rivers));
+  down.alignment.points.push_back (point (23, true));
+  bed[14] = elevation (306);
+  MOPPE_CHECK (!join_river_surface (water, bed, rivers));
+  bed[14] = old[14];
+  MOPPE_CHECK (bed == old && sheet == banks && flow == currents);
+  MOPPE_CHECK (join_river_surface (water, bed, rivers));
+  MOPPE_CHECK (sheet[20] == banks[20] && sheet[23] == banks[23]);
+  MOPPE_CHECK (bed[20] == old[20] && bed[23] == old[23]);
+  MOPPE_CHECK (sheet[14] < bed[14] && sheet[27] < bed[27]);
+  for (auto i : { 21, 22 }) {
+    MOPPE_CHECK (sheet[i] > bed[i] + .7f * u::m);
+    MOPPE_CHECK (sheet[i - 1] >= sheet[i] && sheet[i] >= sheet[i + 1]);
+    MOPPE_CHECK (sheet_velocity (water, i)[0] > 0.f);
+    MOPPE_CHECK (sheet_velocity (water, i)[1] < 0.f);
+  }
+  for (int j = 0; j <= 64; ++j) {
+    const auto t = float (j) / 64.f;
+    const auto s = 1.f - t;
+    const auto depth = s * s * (sheet[20] - bed[20]) +
+                       t * t * (sheet[21] - bed[21]) +
+                       t * s * ((sheet[14] - bed[14]) + (sheet[27] - bed[27]));
+    MOPPE_CHECK (depth > .5f * u::m);
+  }
+  const auto solved = bed;
+  const auto surface = sheet;
+  const auto velocity = flow;
+  MOPPE_CHECK (!join_river_surface (water, bed, rivers));
+  MOPPE_CHECK (bed == solved && sheet == surface && flow == velocity);
+}
+
+MOPPE_TEST (a_refined_crest_cannot_dam_a_running_channel_at_a_tile_edge) {
+  const TerrainDomain grid (4, 4, 20.f * u::m, 20.f * u::m);
+  const auto base = surface_elevation_point (101.f * u::m);
+  std::vector<SurfaceElevation> bed (grid.size (), base);
+  RiverNetwork rivers {};
+  rivers.reaches.emplace_back ().cells = { CellIndex { 0 },
+                                           CellIndex { 2 },
+                                           CellIndex { 10 } };
+  WaterSheets water (grid);
+  auto& sheet = spatial::get<surface_elevation> (water);
+  auto& flow = spatial::get<water_velocity> (water);
+  std::ranges::fill (sheet, base);
+  std::ranges::fill (flow, WaterVelocity::zero ());
+  sheet[0] = sheet[2] = base + .7f * u::m;
+  flow[0] = flow[10] = Vec3 (1, 0, 0) * water_velocity[u::m / u::s];
+  const ChannelBeds beds (rivers, water, bed);
+  std::vector<SurfaceElevation> fine (256, base + 1.6f * u::m);
+  beds.shape (grid, bed, { 0, 0, 4, 4 }, 4, fine);
+  MOPPE_CHECK (fine[17] < sheet[0] && fine[18] < sheet[0]);
+  MOPPE_CHECK (fine[25] == base + 1.6f * u::m);
+  MOPPE_CHECK (fine[9 * 16 + 9] == base + 1.6f * u::m);
+  std::vector<SurfaceElevation> other (16, base + 1.6f * u::m);
+  beds.shape (grid, bed, { 3, 0, 1, 1 }, 4, other);
+  MOPPE_CHECK (other[7] == fine[31] && other[7] < sheet[0]);
 }
 
 MOPPE_TEST (a_diagonal_run_stays_wet_without_flooding_its_banks) {

@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 98.8,
       "files": 327,
-      "typed": 10061,
+      "typed": 10062,
       "raw_float": 50,
       "raw_vector": 77,
-      "escapes": 4235
+      "escapes": 4234
     },
     "Garden planner": {
       "share": 63.9,
@@ -66,12 +66,12 @@
       "escapes": 683
     },
     "NHAL renderer": {
-      "share": 70.4,
-      "files": 57,
-      "typed": 656,
+      "share": 71.5,
+      "files": 59,
+      "typed": 691,
       "raw_float": 246,
       "raw_vector": 30,
-      "escapes": 338
+      "escapes": 352
     },
     "Other game code": {
       "share": 100.0,
@@ -107,11 +107,11 @@
     },
     "Rivers, water & sediment": {
       "share": 99.1,
-      "files": 33,
-      "typed": 1569,
+      "files": 35,
+      "typed": 1587,
       "raw_float": 11,
       "raw_vector": 3,
-      "escapes": 339
+      "escapes": 344
     },
     "Roads & trails": {
       "share": 95.8,
@@ -130,17 +130,17 @@
       "escapes": 871
     },
     "Tests": {
-      "share": 70.4,
+      "share": 70.5,
       "files": 192,
-      "typed": 2853,
-      "raw_float": 938,
+      "typed": 2867,
+      "raw_float": 939,
       "raw_vector": 262,
-      "escapes": 2618
+      "escapes": 2626
     },
     "Vehicles & on-foot body": {
       "share": 91.8,
       "files": 63,
-      "typed": 4328,
+      "typed": 4332,
       "raw_float": 88,
       "raw_vector": 300,
       "escapes": 1586

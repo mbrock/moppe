@@ -5,6 +5,7 @@
 #ifndef MOPPE_TERRAIN_FINE_TERRAIN_CACHE_HH
 #define MOPPE_TERRAIN_FINE_TERRAIN_CACHE_HH
 
+#include <moppe/terrain/channel_beds.hh>
 #include <moppe/terrain/rock_shelves.hh>
 #include <moppe/terrain/site_earthworks.hh>
 #include <moppe/terrain/tile_refinement.hh>
@@ -107,7 +108,8 @@ namespace moppe::terrain {
                       std::span<const SurfaceElevation> coarse_heights,
                       TileRefinementParameters parameters,
                       std::span<const std::uint8_t> coarse_drainage_log2 = {},
-                      RockShelves shelves = {});
+                      RockShelves shelves = {},
+                      ChannelBeds beds = {});
     ~FineTerrainCache ();
 
     FineTerrainCache (const FineTerrainCache&) = delete;
@@ -215,6 +217,7 @@ namespace moppe::terrain {
     TileRefinementParameters m_parameters;
     std::span<const std::uint8_t> m_coarse_drainage_log2;
     RockShelves m_shelves;
+    ChannelBeds m_beds;
 
     int m_tiles_x = 0;
     int m_tiles_z = 0;

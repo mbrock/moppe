@@ -97,11 +97,12 @@ namespace moppe::terrain {
     std::span<const SurfaceElevation> coarse_heights,
     TileRefinementParameters parameters,
     std::span<const std::uint8_t> coarse_drainage_log2,
-    RockShelves shelves)
+    RockShelves shelves,
+    ChannelBeds beds)
       : m_coarse_domain (coarse_domain), m_coarse_heights (coarse_heights),
         m_parameters (std::move (parameters)),
         m_coarse_drainage_log2 (coarse_drainage_log2),
-        m_shelves (std::move (shelves)) {
+        m_shelves (std::move (shelves)), m_beds (std::move (beds)) {
     m_parameters.factor = factor;
     m_parameters.pin_edges = true;
     const std::size_t w = m_coarse_domain.width ();
@@ -253,14 +254,12 @@ namespace moppe::terrain {
                                    int tz,
                                    const SiteEarthworks* pads,
                                    std::span<SurfaceElevation> heights) const {
-    m_shelves.shape (m_coarse_domain,
-                     m_coarse_heights,
-                     { static_cast<std::size_t> (tx) * tile_coarse,
-                       static_cast<std::size_t> (tz) * tile_coarse,
-                       tile_coarse,
-                       tile_coarse },
-                     factor,
-                     heights);
+    const TileBounds tile { static_cast<std::size_t> (tx) * tile_coarse,
+                            static_cast<std::size_t> (tz) * tile_coarse,
+                            tile_coarse,
+                            tile_coarse };
+    m_shelves.shape (m_coarse_domain, m_coarse_heights, tile, factor, heights);
+    m_beds.shape (m_coarse_domain, m_coarse_heights, tile, factor, heights);
     if (pads)
       pads->apply_to_tile (
         m_coarse_domain, tx, tz, tile_coarse, factor, heights);
