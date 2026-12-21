@@ -108,7 +108,7 @@
     "Rivers, water & sediment": {
       "share": 99.1,
       "files": 35,
-      "typed": 1595,
+      "typed": 1599,
       "raw_float": 11,
       "raw_vector": 3,
       "escapes": 344
@@ -132,7 +132,7 @@
     "Tests": {
       "share": 70.5,
       "files": 192,
-      "typed": 2874,
+      "typed": 2877,
       "raw_float": 940,
       "raw_vector": 262,
       "escapes": 2630

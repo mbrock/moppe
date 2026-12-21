@@ -70,6 +70,8 @@ namespace moppe::game {
   //   - steep, competent headwaters keep the boulders they cannot shift,
   //     strewn over the bed and jammed in rows across it, the steps of a
   //     step-pool stream, spaced so each step drops about its own height;
+  //   - on larger rivers, a scoured notch follows the deeper part of
+  //     each cross-section through the steps and bars,
   //   - riffles of cobbles stand out of shallow, competent water;
   //   - cobble and gravel bars lie on the inside of bends, where the
   //     current slackens, and below confluences on the side the tributary
@@ -92,11 +94,12 @@ namespace moppe::game {
 
   // Plans river stones for only the listed river reaches using play-time
   // fields (surface elevation, runtime water view, and packed cover maps),
-  // enabling tile-local streaming without whole-continent stone pre-planning.
-  [[nodiscard]] RiverStones
-  plan_river_stones_for_reaches (const GeneratedWorld& generated,
-                                 std::uint32_t seed,
-                                 std::span<const std::uint32_t> reach_ids);
+  // and the same pinned terrain snapshot as the other rocks of this tile.
+  [[nodiscard]] RiverStones plan_river_stones_for_reaches (
+    const GeneratedWorld& generated,
+    std::uint32_t seed,
+    std::span<const std::uint32_t> reach_ids,
+    const terrain::FineTerrainSnapshot* fine = nullptr);
 }
 
 #endif

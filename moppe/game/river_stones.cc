@@ -106,14 +106,20 @@ namespace moppe::game {
             m_period (plan_extent (surface.domain ().period_x (),
                                    surface.domain ().period_z ())) {}
 
-      explicit RiverGround (const GeneratedWorld& generated)
+      RiverGround (const GeneratedWorld& generated,
+                   const terrain::FineTerrainSnapshot* fine)
           : m_surface (&generated.surface ()), m_generated (&generated),
-            m_water_view (generated.water_view ()),
+            m_fine (fine), m_water_view (generated.water_view ()),
             m_period (
               plan_extent (generated.surface ().domain ().period_x (),
                            generated.surface ().domain ().period_z ())) {}
 
+      // A scoured channel can be metres deeper and wider than its coarse
+      // survey. Take sections and seat stones on the same pinned bed.
       terrain::SurfaceElevation ground (const plan_position_t& at) const {
+        if (m_fine)
+          if (const auto bed = m_fine->sample_height (at))
+            return *bed;
         return spatial::sample<terrain::surface_elevation> (*m_surface,
                                                             river_probe (at));
       }
@@ -125,7 +131,13 @@ namespace moppe::game {
           river_probe (at));
       }
       terrain::ElevationChange depth (const plan_position_t& at) const {
-        return level (at) - ground (at);
+        const auto depth = level (at) - ground (at);
+        if (m_fine && depth > 0.f * u::m &&
+            !m_water_view->wet_support (
+              spatial::get<terrain::surface_elevation> (*m_surface),
+              river_probe (at)))
+          return {};
+        return depth;
       }
       speed_t speed (const plan_position_t& at) const {
         if (m_water)
@@ -135,6 +147,9 @@ namespace moppe::game {
           m_water_view->sample<terrain::water_velocity> (river_probe (at)));
       }
       terrain::TerrainNormal normal (const plan_position_t& at) const {
+        if (m_fine)
+          if (const auto normal = m_fine->sample_normal (at))
+            return *normal;
         if (m_water)
           return spatial::sample<terrain::terrain_normal> (*m_surface,
                                                            river_probe (at));
@@ -185,6 +200,7 @@ namespace moppe::game {
       const map::SurfaceReadings* m_readings = nullptr;
       const terrain::WaterSheets* m_water = nullptr;
       const GeneratedWorld* m_generated = nullptr;
+      const terrain::FineTerrainSnapshot* m_fine = nullptr;
       std::optional<terrain::WaterView> m_water_view;
       plan_extent_t m_period;
     };
@@ -274,7 +290,8 @@ namespace moppe::game {
       speed_t speed = 0.0f * (u::m / u::s); // of the current at the centreline
       // How far the water reaches along the normal, each way.
       meters_t bank[2] = { 0.0f * u::m, 0.0f * u::m };
-      bool bounded = false; // dry ground found on both sides
+      meters_t main_flow = 0.0f * u::m; // across, toward the deeper bank
+      bool bounded = false;             // dry ground found on both sides
       bool running = false;
       bool falling = false; // over a waterfall
       // Over the reach around it.
@@ -373,7 +390,7 @@ namespace moppe::game {
           section.downstream =
             plan_unit_direction (plan_value (chord) / meters_value (run));
         section.level = ground.level (section.centreline);
-        section.depth = section.level - ground.ground (section.centreline);
+        section.depth = ground.depth (section.centreline);
         section.speed = ground.speed (section.centreline);
         section.running = section.depth > 0.02f * u::m &&
                           section.speed > 0.03f * (u::m / u::s) && unpooled[k];
@@ -383,6 +400,10 @@ namespace moppe::game {
         const meters_t limit = 1.6f * section.regime_width + 6.0f * u::m;
         section.bounded = true;
         section.deepest = section.depth;
+        // A depth-squared centroid favours the fast, deep thread without
+        // jumping between individual pits in the bed at successive sections.
+        auto weight = section.depth * section.depth;
+        auto moment = weight * (0.0f * u::m);
         for (int side = 0; side < 2; ++side) {
           meters_t reached = limit;
           terrain::ElevationChange wet = section.depth;
@@ -398,6 +419,8 @@ namespace moppe::game {
                   std::min (d - wet, -1e-4f * terrain::surface_elevation[u::m]);
               break;
             }
+            weight += d * d;
+            moment += d * d * (side == 0 ? across : -across);
             wet = d;
             section.deepest = std::max (section.deepest, d);
           }
@@ -405,6 +428,7 @@ namespace moppe::game {
             section.bounded = false;
           section.bank[side] = std::max (0.0f * u::m, reached);
         }
+        section.main_flow = quantity_cast<isq::length> (moment / weight);
       }
 
       // The grade the water surface falls over a few widths, the depth that
@@ -684,6 +708,27 @@ namespace moppe::game {
       }
     }
 
+    // A wide gentle river keeps a broad fairway. Even where a large
+    // river narrows over a sill the current scours a smaller notch through
+    // the row of keystones. Keep the whole stone out of that thread, while
+    // leaving small brooks, falls and deliberate foot crossings intact.
+    bool in_navigable_fairway (const RiverSection& section,
+                               meters_t across,
+                               meters_t radius) {
+      if (section.wet_width () >= 14.0f * u::m &&
+          section.deepest >= 0.70f * u::m &&
+          section.slope < 0.035f * grade[one])
+        return abs (across) <
+               radius + 0.60f * std::min (section.bank[0], section.bank[1]);
+      if (!section.running || section.falling ||
+          section.regime_width < 10.0f * u::m ||
+          section.wet_width () < 3.0f * u::m || section.deepest < 0.35f * u::m)
+        return false;
+      const meters_t half_width =
+        std::clamp (0.24f * section.wet_width (), 1.15f * u::m, 1.70f * u::m);
+      return abs (across - section.main_flow) < half_width + radius;
+    }
+
     // Steps of keystones jammed across a steep, competent bed, each pool
     // below one stepping down about the step's own height: their spacing is
     // about one and a half times the step's height over the grade
@@ -704,11 +749,11 @@ namespace moppe::game {
         const meters_t s = static_cast<float> (k) * river_step;
         const meters_t keystone =
           std::clamp (2.5f * section.competence, 0.5f * u::m, 1.6f * u::m);
-        const meters_t spacing =
-          std::clamp (meters_t (quantity_cast<isq::length> (1.5f * keystone /
-                                                            section.slope)),
-                      3.0f * u::m + section.wet_width (),
-                      40.0f * u::m);
+        const meters_t spacing = std::clamp (
+          meters_t (
+            quantity_cast<isq::length> (1.5f * keystone / section.slope)),
+          std::min (3.0f * u::m + section.wet_width (), 40.f * u::m),
+          40.0f * u::m);
         if (s - last < 0.5f * spacing)
           continue;
         const auto reach = std::max<std::size_t> (
@@ -734,25 +779,14 @@ namespace moppe::game {
             0.5f * keystone * (0.75f + 0.5f * hash_lane (stone, 0));
           across += 0.9f * (previous + radius);
           previous = radius;
+          if (in_navigable_fairway (section, across, radius))
+            continue;
           const meters_t along =
             meters_t (0.2f * radius * river_gaussian (stone, 1));
           layer.loose (
             section.at (across, along), radius, stone, -0.08f * u::m);
         }
       }
-    }
-
-    // A wide, deep, gently graded river keeps a central navigable fairway
-    // swept of emergent lag boulders and erratics; cobbles and rocks line its
-    // margins and point bars instead of fouling boats in mid-channel.
-    bool in_navigable_fairway (const RiverSection& section, meters_t across) {
-      if (section.wet_width () < 14.0f * u::m ||
-          section.deepest < 0.70f * u::m ||
-          section.slope >= 0.035f * grade[one])
-        return false;
-      const meters_t fairway_half =
-        0.60f * std::min (section.bank[0], section.bank[1]);
-      return abs (across) < fairway_half;
     }
 
     // The bed's own stones where they show: coarse in competent water, with
@@ -782,8 +816,6 @@ namespace moppe::game {
             lattice_hash (metre, static_cast<std::uint32_t> (j), 0xc0bu);
           const meters_t across =
             -(section.bank[1] + 1.0f * u::m) + span * hash_lane (stone, 0);
-          if (in_navigable_fairway (section, across))
-            continue;
           const meters_t along = river_step * (hash_lane (stone, 1) - 0.5f);
           meters_t radius =
             0.5f * section.competence *
@@ -793,9 +825,9 @@ namespace moppe::game {
           const probability_t lag = hash_lane (stone, 2) * probability[one];
           if (lag < 0.15f * probability[one])
             radius *= 2.0f + 2.0f * hash_lane (stone, 3);
-          layer.loose (section.at (across, along),
-                       std::clamp (radius, 0.06f * u::m, 1.2f * u::m),
-                       stone);
+          radius = std::clamp (radius, 0.06f * u::m, 1.2f * u::m);
+          if (!in_navigable_fairway (section, across, radius))
+            layer.loose (section.at (across, along), radius, stone);
         }
       }
     }
@@ -833,10 +865,9 @@ namespace moppe::game {
         const meters_t radius =
           0.75f * grain *
           cr::exp ((0.5f * river_gaussian (stone, 4)).numerical_value_in (one));
-        layer.loose (at,
-                     std::clamp (radius, 0.05f * u::m, 0.3f * u::m),
-                     stone,
-                     -0.03f * u::m);
+        const meters_t size = std::clamp (radius, 0.05f * u::m, 0.3f * u::m);
+        if (!in_navigable_fairway (section, across, size))
+          layer.loose (at, size, stone, -0.03f * u::m);
       }
     }
 
@@ -988,7 +1019,7 @@ namespace moppe::game {
         const meters_t span = section.wet_width () + 5.0f * u::m;
         const meters_t across =
           -(section.bank[1] + 2.5f * u::m) + span * hash_lane (rock, 2);
-        if (in_navigable_fairway (section, across))
+        if (in_navigable_fairway (section, across, radius))
           continue;
         layer.loose (
           section.at (across, 0.0f * u::m), radius, rock, 0.15f * u::m);
@@ -1221,13 +1252,14 @@ namespace moppe::game {
   RiverStones
   plan_river_stones_for_reaches (const GeneratedWorld& generated,
                                  std::uint32_t seed,
-                                 std::span<const std::uint32_t> reach_ids) {
+                                 std::span<const std::uint32_t> reach_ids,
+                                 const terrain::FineTerrainSnapshot* fine) {
     RiverStones stones;
     if (reach_ids.empty ())
       return stones;
     const terrain::RiverNetwork& rivers = generated.rivers ();
     const std::size_t reach_count = rivers.reaches.size ();
-    const RiverGround ground (generated);
+    const RiverGround ground (generated, fine);
     const auto reach_identity = [seed] (std::size_t r) {
       return lattice_hash (static_cast<std::uint32_t> (r), 0x7e1u, seed);
     };

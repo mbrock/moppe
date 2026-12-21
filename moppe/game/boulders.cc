@@ -1226,7 +1226,7 @@ namespace moppe::game {
                  m_tile_reaches.find (tile_key (wx_tile, wz_tile));
                reaches_it != m_tile_reaches.end ()) {
       const RiverStones tile_river = plan_river_stones_for_reaches (
-        generated, m_ctx.seed ^ 0x51e7u, reaches_it->second);
+        generated, m_ctx.seed ^ 0x51e7u, reaches_it->second, fine);
       for (const BoulderSite& site : tile_river.sites)
         if (owns_point (plan (site.centre)))
           accept_site (site);

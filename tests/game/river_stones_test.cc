@@ -1,4 +1,5 @@
 #include <moppe/game/boulders.hh>
+#include <moppe/game/generated_world.hh>
 #include <moppe/game/river_stones.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/mov/trunk_field.hh>
@@ -207,6 +208,83 @@ MOPPE_TEST (steep_brooks_keep_their_stones_and_slow_rivers_lay_none) {
   for (const game::BoulderSite& site : slow.sites)
     if (in_channel (site, 20.0f))
       MOPPE_CHECK (site.radius >= 0.7f * u::m);
+}
+
+MOPPE_TEST (a_runnable_rapid_breaks_its_steps_around_the_deeper_water) {
+  // A steep run barely deeper than the steps. Move the bed two metres
+  // sideways from its mapped alignment. The notch should follow the water.
+  for (const meters_t offset : { -2.f * u::m, 0.f * u::m, 2.f * u::m }) {
+    auto channel = river_test_channel (0.09f, 0.65f, 14.f, 2.4f);
+    for (auto& point : channel.rivers.reaches.front ().alignment.points)
+      point.place = point.place + plan_displacement (0.f * u::m, offset);
+    const auto stones = river_test_stones (channel);
+    MOPPE_CHECK (stones.crossings.empty ());
+    int left = 0, right = 0;
+    for (const auto& site : stones.sites) {
+      if (!in_channel (site, 14.f))
+        continue;
+      const meters_t across = z_of (site.centre) - river_test_centre * u::m;
+      // Even the near edge of a large rock must leave room for the hull.
+      MOPPE_CHECK (abs (across) - site.radius > 1.4f * u::m);
+      if (site.solid)
+        ++(across < 0.f * u::m ? left : right);
+    }
+    MOPPE_CHECK (left > 10);
+    MOPPE_CHECK (right > 10);
+  }
+}
+
+MOPPE_TEST (streamed_river_stones_settle_on_the_refined_bed) {
+  auto channel = river_test_channel (0.08f, 0.4f, 6.f, 1.5f);
+  const auto domain = channel.surface.domain ();
+  const auto extent = spatial_extent_in_metres (Vec3 (256, 200, 256));
+  game::WorldParams params;
+  params.map_size = extent;
+  params.resolution = 256;
+  const auto recipe =
+    terrain::make_world_recipe (extent,
+                                256,
+                                terrain::Seed { 21 },
+                                params.water_level,
+                                terrain::TerrainGenerationProfile::Smoke);
+  game::Hydrology hydro {
+    terrain::FloodField { .surface = terrain::FloodSurface (domain) },
+    terrain::LakeCensus {},
+    terrain::DrainageGraph { .readings = terrain::DrainageReadings (domain) },
+    std::move (channel.rivers)
+  };
+  game::GeneratedWorld world (
+    params,
+    recipe,
+    std::move (channel.surface),
+    std::move (hydro),
+    std::move (channel.water),
+    { .domain = domain, .use = terrain::TrailUseMap (domain) },
+    std::move (channel.readings),
+    {},
+    {});
+  world.enter_play_fields ();
+  terrain::FineTerrainCache fine (
+    domain, spatial::get<terrain::surface_elevation> (world.surface ()), {});
+  const auto middle = plan_position (128.f * u::m, 128.f * u::m);
+  terrain::SiteEarthworks cut (plan_extent (256.f * u::m, 256.f * u::m));
+  cut.add ({ .center = middle,
+             .half_x = 28.f * u::m,
+             .elevation = terrain::surface_elevation_point (80.f * u::m) });
+  fine.set_earthworks (cut);
+  fine.prime_around (middle, 1);
+  const auto snapshot = fine.snapshot ();
+  const std::uint32_t reach[] = { 0 };
+  const auto in_cut = [] (const auto& site) {
+    return in_channel (site, 6.f) &&
+           abs (x_of (site.centre) - 128.f * u::m) < 20.f * u::m;
+  };
+  const auto coarse = game::plan_river_stones_for_reaches (world, 21, reach);
+  const auto scoured =
+    game::plan_river_stones_for_reaches (world, 21, reach, snapshot.get ());
+  MOPPE_CHECK (std::ranges::count_if (coarse.sites, in_cut) > 5);
+  MOPPE_CHECK (std::ranges::none_of (scoured.sites, in_cut));
+  MOPPE_CHECK (!scoured.sites.empty ());
 }
 
 MOPPE_TEST (stepping_stones_carry_a_walker_across_dry_shod) {
