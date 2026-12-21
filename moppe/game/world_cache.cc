@@ -108,7 +108,9 @@ namespace moppe::game {
     // Version 55 adds RoadTunnel bores on major roads.
     // Version 56 requires deep mountain overburden and steep hillside portals
     // on RoadTunnel bores.
-    constexpr std::uint32_t CACHE_VERSION = 56;
+    // Version 57 joins diagonal streams, traces sloping shorelines and
+    // grades road turnings in 24 segments instead of 12.
+    constexpr std::uint32_t CACHE_VERSION = 57;
     // A finished world is derived from its land, so a change to what land a
     // recipe makes (LAND_VERSION) retires the finished worlds made from the
     // old land as surely as a change to their own layout does.
