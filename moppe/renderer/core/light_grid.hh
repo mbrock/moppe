@@ -75,12 +75,15 @@ namespace moppe::nhal::core {
       index += count;
     }
 
-    // Projectors and open fires first so mist skips the small lamps.
+    // Only the prefix scatters light in open air. A tunnel fixture
+    // contributes to the local grid without glowing through the hill.
     auto row = first;
     unsigned beams = 0;
     for (bool beam : { true, false })
       for (const auto& lamp : params.lights) {
-        if ((lamp.shape != render::LocalLight::Shape::spill) != beam)
+        const bool in_air = lamp.shape != render::LocalLight::Shape::spill &&
+                            lamp.shape != render::LocalLight::Shape::tunnel;
+        if (in_air != beam)
           continue;
         beams += beam;
         const auto offset = relative (lamp);

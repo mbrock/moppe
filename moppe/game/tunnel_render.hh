@@ -25,7 +25,9 @@ namespace moppe::game {
                   const render::Font* sign_font = nullptr);
     void clear ();
 
-    void draw (render::Renderer& renderer, const position_t& camera) const;
+    void draw (render::Renderer& renderer,
+               const position_t& camera,
+               bool shadow = false) const;
     void draw_glows (render::Renderer& renderer,
                      const position_t& camera,
                      proportion_t daylight,
@@ -45,14 +47,19 @@ namespace moppe::game {
     };
 
     struct Bore {
+      render::MeshPtr shell;
       render::MeshPtr mesh;
       render::WorldTextPtr signs;
       plan_position_t centre {};
+      direction_t across {};
       meters_t reach = 2500.0f * u::m;
       std::vector<Lamp> lamps;
     };
 
     plan_extent_t m_period {};
+    render::TexturePtr m_rock;
+    render::TexturePtr m_shuttering;
+    render::TexturePtr m_asphalt;
     std::vector<Bore> m_tunnels;
   };
 }

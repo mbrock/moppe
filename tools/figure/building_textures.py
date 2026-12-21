@@ -1,4 +1,4 @@
-"""Bake the 2.4 metre repeating albedo and slope tiles used on built structures.
+"""Bake repeating albedo and slope tiles for built structures.
 
 Run with uv run --with numpy --with pillow tools/figure/building_textures.py.
 The red channel tints the material paint. Green and blue hold slopes.
@@ -15,7 +15,9 @@ v, u = (np.indices((SIZE, SIZE)) + 0.5) / SIZE
 rng = np.random.default_rng(8145)
 
 
-def noise(nx, ny, x=u, y=v):
+def noise(nx, ny, x=None, y=None):
+    x = u if x is None else x
+    y = v if y is None else y
     grid = rng.uniform(-1, 1, (ny, nx))
     ix, iy = np.floor(x * nx).astype(int), np.floor(y * ny).astype(int)
     fx, fy = (x * nx) % 1, (y * ny) % 1
@@ -26,12 +28,12 @@ def noise(nx, ny, x=u, y=v):
     return row(iy) * (1 - fy) + row(iy + 1) * fy
 
 
-def save(name, value, height):
+def save(name, value, height, period=2.4):
     # Green and blue carry signed slopes. Encode them through sRGB so
     # decoding and ordinary linear-light mip filtering average the slopes.
     def slope(axis):
         delta = np.roll(height, -1, axis) - np.roll(height, 1, axis)
-        linear = np.clip(0.5 + delta * SIZE / (2 * 2.4 * 3), 0, 1)
+        linear = np.clip(0.5 + delta * SIZE / (2 * period * 3), 0, 1)
         return 255 * np.where(linear < 0.0031308, 12.92 * linear,
                               1.055 * linear**(1 / 2.4) - 0.055)
     rgb = np.stack((value, slope(1), slope(0)), axis=-1)
@@ -158,3 +160,43 @@ for a in (-2.3, -.75, .8, 1.84):
 marks = noise(2, 99) + noise(113, 109)
 save("sauna-end", 222 - 51*late - 134*fracture + 12*marks -
      32*np.exp(-radius*7), .001*marks - .002*late - .008*fracture)
+
+# Cast in place against shutter boards. A pair of dark tie holes marks
+# each lift. Rain runs down from the joints and picks out the wood grain.
+rng = np.random.default_rng(591)
+lift = (2*v) % 1
+joint = np.exp(-(np.minimum(lift, 1-lift)/.014)**2)
+seam = np.exp(-(np.minimum(u, 1-u)/.006)**2)
+tie = np.hypot((u*2) % 1 - .5, lift - .45)
+hole = np.exp(-(tie/.024)**4)
+lip = np.exp(-((tie-.035)/.012)**2)
+board = rng.uniform(-5, 5, 16)[(v*16).astype(int)] + 5*noise(7, 113)
+grain = noise(112, 106) + .4*noise(32, 30)
+weeps = np.maximum(0, .7*noise(74, 3) + .6*noise(21, 4))
+wash = weeps*(24 + 74*np.exp(-lift*5)) + 11*noise(5, 6)
+save("shuttering", 223 + board + 17*grain - wash - 103*hole + 12*lip -
+     44*joint - 54*seam, .002*grain + .00019*board - .01*hole +
+     .002*lip - .004*joint - .006*seam)
+
+# Six metres of blasted rock. Two sets of discontinuous joints break
+# across the folded bands. The lip on one side catches the grazing light.
+SIZE = 512
+v, u = (np.indices((SIZE, SIZE)) + .5)/SIZE
+rng = np.random.default_rng(671)
+drift = .021*noise(4, 4) + .006*noise(12, 14) + .002*noise(64, 77)
+band = v + drift + .024*noise(3, 5)
+fold = noise(5, 46, u, band) + .5*noise(18, 88, u, band)
+quartz = np.maximum(0, fold-.53)
+grain = noise(170, 192) + .5*noise(257, 241)
+fault = np.zeros_like(u)
+height = np.zeros_like(u)
+for x, y in ((-1, 3), (4, 1), (2, 7)):
+    across = (x*u + y*v + drift*3 + .2*noise(4, 4) + .5) % 1 - .5
+    strength = np.clip(.41 + 1.12*noise(6, 6) + .26*noise(32, 29), 0, 1)
+    crack = np.exp(-(across/.027)**2)*strength
+    chip = np.exp(-((across+.062)/.035)**2)*strength
+    fault += 64*crack - 15*chip
+    height += .015*chip - .018*crack
+plates = noise(10, 14) + .44*noise(24, 21) + .24*noise(52, 48)
+save("blasted-rock", 182 + 29*plates + 21*fold + 45*quartz - fault +
+     29*grain, .053*plates + height + .012*fold + .006*grain, period=6)

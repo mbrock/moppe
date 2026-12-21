@@ -357,7 +357,16 @@
          (r (swizzle source :w))
          (fade (max 0.0 (- 1.0 (/ d2 (* r r)))))
          (outward (/ delta (sqrt (max d2 0.0001))))
-         (alignment (dot outward (swizzle axis :xyz)))
+         (bore (< (swizzle axis :w) -2.5))
+         (alignment (if bore (- 0.0 (swizzle outward :y))
+                        (dot outward (swizzle axis :xyz))))
+         ;; A tunnel lamp carries its wall normal instead of a beam
+         ;; direction. Keep the wash on the 4.2 m half-width rock,
+         ;; including its relief, but inside the concrete shell.
+         (inside (only-where bore 1.0
+                   (* (- 1.0 (smoothstep 4.32 4.65
+                              (abs (dot delta (swizzle axis :xyz)))))
+                      (- 1.0 (smoothstep 0.55 0.98 (swizzle delta :y))))))
          (spill (smoothstep -0.36 0.56 alignment))
          ;; A pendant's lip cuts off the upper hemisphere. Let a little
          ;; warm reflected light reach the vaulted birch above it.
@@ -367,7 +376,7 @@
                     (/ (if (< (swizzle axis :w) -1.5) shade
                            (if (< (swizzle axis :w) 0.0) 1.0 (* 3.0 spill)))
                        (+ 1.0 (* 0.65 d2))))))
-    (vec4 outward (* power fade fade))))
+    (vec4 outward (* power fade fade inside))))
 
 (define-shader-function beam-fill (beam normal view wet)
   (let* ((outward (swizzle beam :xyz))

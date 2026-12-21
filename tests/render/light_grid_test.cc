@@ -54,6 +54,30 @@ namespace moppe::nhal::core {
     MOPPE_CHECK ((arena.rows[1028] == LightLane { 0, -1, 0, -1 }));
   }
 
+  MOPPE_TEST (vault_lights_reach_the_road_but_not_open_air) {
+    using Lamp = render::LocalLight;
+    const auto wall = unit_direction (Vec3 (1, 0, 0));
+    std::array bulbs { Lamp { .source = position (Vec3 (8, 5, 8)),
+                              .axis = wall,
+                              .reach = 6.f * u::m,
+                              .color = { 1, .7f, .4f },
+                              .shape = Lamp::Shape::tunnel },
+                       Lamp { .source = position (Vec3 (8, 2, 8)),
+                              .axis = unit_direction (Vec3 (0, 0, 1)),
+                              .reach = 4.f * u::m,
+                              .color = { 1, 1, 1 },
+                              .shape = Lamp::Shape::dipped } };
+    render::FrameParams params {};
+    params.lights = bulbs;
+    LightArena arena;
+    LightLane grid;
+    light_grid (arena, params, grid);
+    MOPPE_CHECK (grid[2] == 1);
+    MOPPE_CHECK (arena.rows[16 * 32 + 16][1] == 2);
+    MOPPE_CHECK ((arena.rows[1025] == LightLane { 0, 0, 1, 1 }));
+    MOPPE_CHECK ((arena.rows[1028] == LightLane { 1, 0, 0, -3 }));
+  }
+
   MOPPE_TEST (light_cells_borrow_the_projector_first_table_at_world_scale) {
     using Lamp = render::LocalLight;
     const auto ahead = unit_direction (Vec3 (0, 0, 1));

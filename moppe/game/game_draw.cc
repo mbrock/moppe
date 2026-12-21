@@ -203,7 +203,7 @@ namespace moppe {
         m_forest.cast_trunks (*trunks, m_trunk_field, frame.camera.position);
       // The bridges shade the river and the banks under them.
       m_bridges.draw (r, frame.camera.position);
-      m_tunnels.draw (r, frame.camera.position);
+      m_tunnels.draw (r, frame.camera.position, true);
       m_places.city.draw (r, frame.camera.position);
       m_places.railway.draw (r,
                              m_places.rail,
@@ -392,12 +392,14 @@ namespace moppe {
       // Keep all opaque world geometry together before sky and blended
       // sward so hardware HSR and early-Z reject occluded terrain, sky,
       // and sward fragments behind boulders, forest crowns, and actors.
+      // Fill depth from nearby vaults before shading the hillside above
+      // them. Portal cutouts in that hillside need fragment tests.
+      m_tunnels.draw (r, frame.camera.position);
       m_terrain.render (r,
                         frame.camera.position,
                         frame.camera.projection * frame.camera.view,
                         frame.terrain_distance);
       m_bridges.draw (r, frame.camera.position);
-      m_tunnels.draw (r, frame.camera.position);
       m_places.city.draw (r, frame.camera.position);
       m_places.railway.draw (r,
                              m_places.rail,
