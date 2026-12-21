@@ -104,6 +104,41 @@ namespace moppe::game {
         return none;
       const auto here = plan (session.subject_position ());
       const auto road = roads->nearest (here);
+      // Look through the bend before committing the rear tyres to power.
+      // Compare successive chords so lateral error does not look like a turn.
+      if (road.benched && *driven == Machine::rally_car && drive > 0.f &&
+          turn == control_signal_t {} && !input.run && !input.use_held &&
+          input.boost == proportion_t {}) {
+        const auto f = plan (direction_value (session.subject_heading ()));
+        if (dot (f, plan_value (road.direction)) < .65f)
+          return none;
+        const auto aim = roads->downhill_aim (here, road, 6);
+        if (!aim)
+          return none;
+        auto pace = 24.f * u::m / u::s;
+        auto previous = *aim;
+        auto tangent = road.direction;
+        for (std::size_t k : { 12, 18, 24, 30 }) {
+          const auto next = roads->downhill_aim (here, road, k);
+          if (!next)
+            break;
+          const auto along_track = direction_of (*next - previous);
+          const auto alignment =
+            dot (plan_value (tangent), plan_value (along_track));
+          if (alignment < .985f)
+            pace = std::min (pace, (k <= 18 ? 15.f : 19.f) * u::m / u::s);
+          previous = *next;
+          tangent = along_track;
+        }
+        const auto speed = session.subject_speed_kmh ().in (u::m / u::s);
+        const auto cross = f.x () * z_of (*aim) - f.z () * x_of (*aim);
+        const auto steer =
+          std::clamp (1.35f * float (cross / hypot (*aim)), -.8f, .8f);
+        const auto gas =
+          std::clamp (.28f * speed_value (pace - speed), -.75f, .82f);
+        return { steer * control_signal[one],
+                 std::min (drive, gas * control_signal[one]) };
+      }
       // Like a cart road, the racing line can be ridden hands off.
       // Ease toward the design speed. Let go on a crossing, uphill,
       // in flight, or the moment the rider takes the bars or boosts.

@@ -31,7 +31,8 @@ namespace moppe::terrain {
                   const RoadNetwork& access,
                   const RoadSurface& roads,
                   plan_extent_t period,
-                  const std::function<RidingGround (plan_position_t)>& survey);
+                  const std::function<RidingGround (plan_position_t)>& survey,
+                  bool include_rally = false);
 }
 
 #endif

@@ -287,6 +287,8 @@ namespace moppe::game {
       const auto roll = name_mix (name_mix (seed) + taken.size ());
       auto name = std::string (name_pick (name_country, roll)) +
                   std::string (name_pick (slopes, name_mix (roll)));
+      if (run.rally)
+        name = "Rally " + name;
       run.name = disambiguate_name (std::move (name), taken);
       taken.push_back (run.name);
     }

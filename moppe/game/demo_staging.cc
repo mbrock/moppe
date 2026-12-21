@@ -377,10 +377,11 @@ namespace moppe::game {
                   << ' ' << meters_value (z_of (portal)) << '\n';
         return;
       }
-    } else if (demo == "rally_car") {
+    } else if (demo == "rally_car" || demo == "rally" ||
+               demo == "rally-start") {
       session.set_mode (Doing::driving (Machine::rally_car));
       logic.m_equip.rally_car.lights_on = true;
-      logic.m_equip.rally_car.turbo = true;
+      logic.m_equip.rally_car.turbo = demo == "rally_car";
       logic.m_cam_mode = CAM_CHASE;
     } else if (demo == "police_car") {
       session.set_mode (Doing::driving (Machine::police_car));

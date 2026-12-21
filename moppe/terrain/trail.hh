@@ -98,7 +98,8 @@ namespace moppe::terrain {
   // The club builds these short, one-way diversions after the public
   // ways have settled. The last station repeats the first in one chart.
   struct DownhillRun {
-    static constexpr meters_t half_width = 3.4f * u::m;
+    bool rally = false;
+    meters_t half_width = 3.4f * u::m;
     // Keep the grid clear of the merge with the climbing trail.
     static constexpr std::size_t start = 6;
     static constexpr auto pitch = 2.f * u::m;

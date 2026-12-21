@@ -1,5 +1,6 @@
 #include <moppe/game/downhill_clock.hh>
 #include <moppe/game/game_session.hh>
+#include <moppe/game/parking.hh>
 #include <moppe/game/way_back.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/terrain/downhill.hh>
@@ -117,4 +118,57 @@ MOPPE_TEST (downhill_clock_follows_gate_crossings_and_rejects_shortcuts) {
   MOPPE_CHECK (clock.laps == 2);
   MOPPE_CHECK_NEAR (seconds_value (clock.last), 14.95f, .001f);
   MOPPE_CHECK_NEAR (seconds_value (clock.best[0]), 10.4f, .001f);
+}
+
+MOPPE_TEST (rally_grid_and_two_laps_on_throttle_alone) {
+  using namespace moppe;
+  std::vector<plan_position_t> circuit;
+  for (int i = 0; i <= 420; ++i)
+    circuit.push_back (plan_position (90.f + 2.f * i, 500.f));
+  test::RoadFixture hill (
+    [] (float x, float) { return (160.f - .04f * x) * u::m; },
+    1024.f * u::m,
+    128,
+    0.f * u::m,
+    200.f * u::m,
+    {},
+    std::move (circuit));
+  const auto& runs = hill.generated.trails ().downhills;
+  MOPPE_CHECK (!runs.empty () && runs.back ().rally);
+  MOPPE_CHECK (runs.back ().jumps.empty ());
+  const auto& surface = hill.generated.surface ();
+  const auto& roads = hill.generated.road_surface ();
+  mov::attach_roads (surface, &roads);
+  game::GameSession session (hill.params, surface);
+  game::PlacesPlan places {};
+  game::Parking parking;
+  parking.park_rally_car ({ session, hill.ground (), places, hill.trunks, {} });
+  session.set_mode (game::Doing::driving (game::Machine::rally_car));
+  game::DownhillClock clock;
+  meters_t widest {};
+  const auto dt = seconds (1.f / 60.f);
+  for (int frame = 0; frame < 60 * 190 && clock.laps < 2; ++frame) {
+    game::advance_game_session (hill.params,
+                                surface,
+                                session,
+                                { .drive = 1.f * control_signal[one] },
+                                dt);
+    const auto p = plan (session.rally_car ().position ());
+    clock.step (runs, hill.ground ().period (), p, dt, false);
+    const auto lane = roads.nearest (p);
+    if (!lane.benched)
+      break;
+    widest = std::max (widest, abs (lane.across));
+  }
+  game::advance_game_session (
+    hill.params,
+    surface,
+    session,
+    { .turn = -.8f * control_signal[one], .drive = 1.f * control_signal[one] },
+    dt);
+  mov::attach_roads (surface, nullptr);
+  MOPPE_CHECK (session.logic ().m_controls.turn == -.8f * control_signal[one]);
+  MOPPE_CHECK (clock.laps == 2);
+  MOPPE_CHECK (widest < 1.5f * u::m);
+  MOPPE_CHECK (clock.last < 80.f * u::s);
 }

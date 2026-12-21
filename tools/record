@@ -15,6 +15,7 @@
 # Scenes set the stage; without one the game simply starts in play:
 #   website-*  source reels for the website film (see film/website)
 #   play      on foot at the trailhead, no opening (the default)
+#   rally     drive the gravel circuit with throttle alone
 #   downhill  ride the club run without jets (MOPPE_DOWNHILL=1, 2, ...)
 #   downhill-approach  follow the signed route from the road to the grid
 #   ride      the autopilot's ride                     (MOPPE_DEMO=1)
@@ -269,6 +270,7 @@ esac
 case $scene in
   website-*) exec bash "$root/film/website" "$output" "${scene#website-}" "$size" ;;
   play) stage MOPPE_OPENING=none; : "${seconds:=20}" ;;
+  rally) stage MOPPE_DEMO=rally; : "${seconds:=18}" ;;
   downhill) stage MOPPE_DEMO=downhill; : "${seconds:=18}" ;;
   downhill-approach) stage MOPPE_DEMO=downhill-approach; : "${seconds:=18}" ;;
   ride) stage MOPPE_DEMO=1; : "${seconds:=20}" ;;

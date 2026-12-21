@@ -1090,6 +1090,15 @@ namespace moppe::game {
 
   void Parking::park_rally_car (const ParkingLot& lot) const {
     lot.session.rally_car ().set_trunks (&lot.trunks);
+    for (const auto& run : lot.ground.generated.trails ().downhills) {
+      if (!run.rally)
+        continue;
+      const auto at = lot.ground.on_ground (run.points[run.start]);
+      lot.session.rally_car ().place (
+        at, unit_direction (lift (plan_value (run.heading ()))));
+      report_parked (lot, "rally car", at, "on the rally grid");
+      return;
+    }
     if (const auto bay = garage_bay_for (lot, Machine::rally_car)) {
       lot.session.rally_car ().place (bay->first, bay->second);
       report_parked (lot, "rally car", bay->first, "in the trailhead garage");

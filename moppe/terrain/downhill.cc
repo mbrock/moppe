@@ -149,7 +149,8 @@ namespace moppe::terrain {
              plan_position_t b,
              proportion_t bow,
              const RoadSurface& roads,
-             const Survey& survey) {
+             const Survey& survey,
+             bool rally = false) {
       const auto chord = b - a;
       const auto span = hypot (chord);
       const auto side =
@@ -162,6 +163,9 @@ namespace moppe::terrain {
       const int steps = 2 * half;
       Bid offer;
       auto& run = offer.run;
+      run.rally = rally;
+      if (rally)
+        run.half_width = 4.8f * u::m;
       std::vector<meters_t> field;
       for (int i = 0; i < steps; ++i) {
         const auto j = i % half;
@@ -208,11 +212,19 @@ namespace moppe::terrain {
         run.heights.push_back (surface_elevation_point (profile[i]));
       }
       const auto drop = field.front () - field[leg];
-      shape_jumps (run, 0, leg, false);
-      const auto down = run.jumps.size ();
-      shape_jumps (run, half, leg, true);
-      if (down < 3 || run.jumps.size () - down < 3)
-        return {};
+      if (rally) {
+        // A rolling crest on each straight, with level entries and exits.
+        for (int base : { 0, half })
+          for (int k = -12; k <= 12; ++k)
+            run.heights[base + leg / 3 + k] +=
+              .37f * (1.f + cr::cos (PI * k / 12.f)) * u::m;
+      } else {
+        shape_jumps (run, 0, leg, false);
+        const auto down = run.jumps.size ();
+        shape_jumps (run, half, leg, true);
+        if (down < 3 || run.jumps.size () - down < 3)
+          return {};
+      }
 
       // Source fill locally. Lower the bed by the mean thickness of
       // the proposed jumps, up to 25 cm of recoverable mineral soil.
@@ -247,8 +259,9 @@ namespace moppe::terrain {
         // Reverse camber on the gentler return weave. Build up the
         // outside wall on the two full-speed hairpins.
         const auto bank =
-          std::clamp (lean.numerical_value_in (one), -.26f, .26f) *
-          (i > half + 5 && i < half + leg - 5 ? -.32f : 1.f);
+          rally ? std::clamp (lean.numerical_value_in (one), -.12f, .12f)
+                : std::clamp (lean.numerical_value_in (one), -.26f, .26f) *
+                    (i > half + 5 && i < half + leg - 5 ? -.32f : 1.f);
         run.outslope.push_back (bank * grade[one]);
         const auto width = run.half_width * 2.f;
         const auto area = width * .5f * hypot (d);
@@ -276,6 +289,8 @@ namespace moppe::terrain {
                    run.length * (.35f * u::m * u::m);
       offer.merit = drop + float (run.jumps.size ()) * 6.f * u::m -
                     offer.work / (140.f * u::m * u::m);
+      if (rally)
+        offer.merit = span - offer.work / (100.f * u::m * u::m);
       return offer;
     }
 
@@ -343,7 +358,8 @@ namespace moppe::terrain {
                             const RoadNetwork& access,
                             const RoadSurface& roads,
                             plan_extent_t period,
-                            const downhill::Survey& survey) {
+                            const downhill::Survey& survey,
+                            bool include_rally) {
     using namespace downhill;
     ClubWorks club;
     if (circuit.size () < 2)
@@ -361,7 +377,7 @@ namespace moppe::terrain {
         }
     }
     club.budget = (14500.f + 1000.f * std::min (traffic, 18u)) * cube;
-    std::vector<Bid> bids;
+    std::vector<Bid> bids, stages;
     meters_t next {};
     for (std::size_t i = 0; i + 1 < circuit.size (); ++i) {
       next -= hypot (circuit[i + 1] - circuit[i]);
@@ -382,6 +398,14 @@ namespace moppe::terrain {
           continue;
         target += 135.f * u::m;
         const auto drop = h - level (survey (b).ground);
+        if (include_rally && abs (drop) < .14f * span) {
+          for (const auto bend :
+               { -.065f * proportion[one], .065f * proportion[one] }) {
+            auto stage = bid (a, b, bend, roads, survey, true);
+            if (stage.merit > meters_t {})
+              stages.push_back (std::move (stage));
+          }
+        }
         if (abs (drop) < .045f * span || abs (drop) > .18f * span)
           continue;
         const bool forward = drop > meters_t {};
@@ -400,8 +424,14 @@ namespace moppe::terrain {
       bids.begin (), bids.end (), [] (const Bid& a, const Bid& b) {
         return a.merit > b.merit;
       });
+    // Give the existing bike courses first choice of land.
+    std::stable_sort (stages.begin (), stages.end (), [] (auto& a, auto& b) {
+      return a.merit > b.merit;
+    });
+    for (auto& stage : stages)
+      bids.push_back (std::move (stage));
     for (auto& offer : bids) {
-      if (club.spent + offer.work > club.budget)
+      if (!offer.run.rally && club.spent + offer.work > club.budget)
         continue;
       const auto overlaps = [&] (const DownhillRun& built) {
         for (std::size_t i = 0; i < built.points.size (); i += 5)
@@ -420,8 +450,12 @@ namespace moppe::terrain {
                abs (lane.across) <= lane.half_width &&
                access.roads[link->road].abandoned <= age_t {};
       });
+      if (offer.run.rally)
+        club.budget += offer.work;
       club.spent += offer.work;
       club.runs.push_back (std::move (offer.run));
+      if (club.runs.back ().rally)
+        break;
     }
     return club;
   }

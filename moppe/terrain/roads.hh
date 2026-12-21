@@ -418,8 +418,8 @@ namespace moppe::terrain {
 
     // From here to the racing line six stations ahead, only on the
     // association's one-way runs. Ordinary footpaths have no such line.
-    std::optional<plan_displacement_t>
-    downhill_aim (plan_position_t here, const RoadSample& lane) const;
+    std::optional<plan_displacement_t> downhill_aim (
+      plan_position_t here, const RoadSample& lane, std::size_t lead = 5) const;
 
     bool empty () const noexcept {
       return m_segment_count == 0;

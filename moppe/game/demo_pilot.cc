@@ -219,6 +219,10 @@ namespace moppe::game {
         .following_path = true,
       };
     }
+    if (demo == "rally" && driven == Machine::rally_car)
+      return { .drive = 1.f * control_signal[one],
+               .look_yaw = look_yaw,
+               .look_pitch = look_pitch };
     if (demo == "downhill") {
       const auto& runs = ground.generated.trails ().downhills;
       if (driven != Machine::bike || m_options.downhill >= runs.size ())

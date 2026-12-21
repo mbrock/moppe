@@ -824,7 +824,8 @@ namespace moppe::game {
           spatial::sample<terrain::surface_elevation> (m_surface, at),
           spatial::sample<terrain::surface_elevation> (m_build->water, at)
         };
-      });
+      },
+      true);
     m_trails.downhills = std::move (club.runs);
     name_downhills (m_trails.downhills, m_recipe.seed ().value);
     constexpr auto cube = u::m * u::m * u::m;

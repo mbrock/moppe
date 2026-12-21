@@ -652,16 +652,15 @@ namespace moppe::terrain {
         {});
   }
 
-  std::optional<plan_displacement_t>
-  RoadSurface::downhill_aim (plan_position_t here,
-                             const RoadSample& lane) const {
+  std::optional<plan_displacement_t> RoadSurface::downhill_aim (
+    plan_position_t here, const RoadSample& lane, std::size_t lead) const {
     if (!lane.found || !lane.benched || abs (lane.across) > lane.half_width)
       return {};
     for (const auto& [first, end] : m_downhills) {
       const std::size_t s = lane.segment;
       if (s < first || s >= end)
         continue;
-      const auto target = first + (s - first + 5) % (end - first);
+      const auto target = first + (s - first + lead) % (end - first);
       const auto& row = m_rows[rows_per_segment * target];
       return torus_offset (here, plan_position (row[2], row[3]), m_period);
     }

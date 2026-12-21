@@ -56,7 +56,7 @@ build, test, and change the code; read this when working on a feature.
   She rides the swell, squats
   under way, and trails a wake. Beyond 450 m she is a dozen boxes.
 - At the trailhead spawn, a compact 5-bay Nordic timber garage houses the
-  everyday land vehicles (tractor, jeep, caddy, rally car, and pickup) on a
+  everyday land vehicles (tractor, jeep, caddy, and pickup) on a
   level concrete slab over cut-and-fill earthworks with solid walls, lintels,
   and pitched roof colliders, beside the Falu-red fire bay (fire truck),
   walkable Swedish cottage, and the parked motorbike. The rest of the fleet
@@ -313,6 +313,14 @@ build, test, and change the code; read this when working on a feature.
   [Editing a gameplay reel](reels.md) shows how to film the sign,
   take over the steering and pull over in one shot, with separate
   recordings for landscape and portrait.
+- **Rally.** Pick the rally car in the vehicle menu to start under the
+  checkers on a 9.6 m wide gravel loop. Hold `W` for automatic steering
+  and braking. Steer or use turbo to take over. Follow the blue posts
+  and watch for orange pennants at tight bends. Cross the gate again
+  for a lap time. Search the map for `Rally` to return to the start.
+  Worlds without a suitable site keep the car at the garage.
+  Launch directly at the grid with `MOPPE_DEMO=rally-start`.
+  `tools/record OUT.mp4 rally` drives with the same throttle assist.
 - **Motocross circuits.** The Motorcycle Association builds race loops
   off its old trail wherever the survey and local dues allow.
   Look for orange checkered flags on the map. On the motocross bike,

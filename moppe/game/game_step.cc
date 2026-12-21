@@ -532,11 +532,13 @@ namespace moppe::game {
       }
     }
     const bool riding = logic ().m_doing == Doing::driving (Machine::bike);
+    const bool rally = logic ().m_doing == Doing::driving (Machine::rally_car);
     m_heads_up.downhill.step (
       floor.generated.trails ().downhills,
       floor.period (),
-      riding ? std::optional (moppe::plan (session ().bike ().position ()))
-             : std::nullopt,
+      riding || rally
+        ? std::optional (moppe::plan (session ().subject_position ()))
+        : std::nullopt,
       dt,
       logic ().m_landed_clean && logic ().m_landed_age <= dt);
     if (!playing_sand && logic ().m_sand.active)

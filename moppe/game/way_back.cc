@@ -614,10 +614,11 @@ namespace moppe::game {
       displacement (direction_value (session.subject_heading ())),
       unit_direction (Vec3 (0.0f, 0.0f, 1.0f)));
 
-    // A map pick at a start gate faces the bike down the run. Keep
+    // A map pick at a start gate faces the vehicle down the run. Keep
     // the rider in the current copy of the world across a seam.
     if (logic.m_doing == Doing::driving (Machine::bike) ||
-        logic.m_doing == Doing::driving (Machine::mountain_bike)) {
+        logic.m_doing == Doing::driving (Machine::mountain_bike) ||
+        logic.m_doing == Doing::driving (Machine::rally_car)) {
       for (const auto& run : ground.generated.trails ().downhills) {
         const auto start = terrain::nearest_image (
           run.points[run.start], target, ground.period ());

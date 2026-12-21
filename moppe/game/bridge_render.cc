@@ -1572,7 +1572,7 @@ namespace moppe::game {
                run.half_width,
                .42f * u::m,
                orange);
-          constexpr int columns = 16;
+          const int columns = run.rally ? 24 : 16;
           const auto square = 2.f * run.half_width / float (columns);
           for (int col = 0; col < columns; ++col)
             for (int row = 0; row < 2; ++row) {
@@ -1638,6 +1638,15 @@ namespace moppe::game {
         }
       };
       gate (terrain::downhill_start_gate, Gate::Start);
+      if (run.rally) {
+        // Blue edge posts every 20 m. Orange pennants warn of tight bends.
+        for (std::size_t i = 21; i + 21 < line.size (); i += 10) {
+          const auto in = direction_of (line[i] - line[i - 10]);
+          const auto out = direction_of (line[i + 10] - line[i]);
+          const bool tight = dot (plan_value (in), plan_value (out)) < .93f;
+          gate (i, tight ? Gate::Lip : Gate::Landing);
+        }
+      }
       for (const auto& jump : run.jumps) {
         gate (jump.lip, Gate::Lip);
         gate (jump.landing, Gate::Landing);

@@ -120,7 +120,13 @@ namespace moppe::game {
 
   std::string DownhillClock::reading (const terrain::DownhillRun& run) const {
     char text[120];
-    if (phase == Phase::Ready) {
+    if (run.rally && phase == Phase::Ready) {
+      std::snprintf (text,
+                     sizeof text,
+                     "%s   ·   %.0f m   ·   Hold W",
+                     run.name.c_str (),
+                     meters_value (run.length));
+    } else if (phase == Phase::Ready) {
       std::snprintf (text,
                      sizeof text,
                      "%s   ·   %.0f m   ·   %zu %s",
@@ -136,6 +142,13 @@ namespace moppe::game {
                      laps,
                      seconds_value (last),
                      m_record ? "   ·   Best" : "");
+    } else if (run.rally) {
+      std::snprintf (text,
+                     sizeof text,
+                     "%s   ·   Lap %zu   ·   %.2f s",
+                     run.name.c_str (),
+                     laps + 1,
+                     seconds_value (elapsed));
     } else {
       std::snprintf (text,
                      sizeof text,
