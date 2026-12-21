@@ -751,7 +751,20 @@ namespace moppe::game {
                           terrain::surface_elevation_value (floor) * u::m -
                             y_of (base) + 1.2f * u::m);
     }
+    // A side lens may be on the bank or over an upstream drop. Clear
+    // both the water at the eye and the bank between it and the hull.
+    const bool watercraft =
+      driven && machine_kind (*driven).medium == Medium::water;
+    if (watercraft) {
+      const auto here = plan (base + as_move (eye));
+      const auto level = ground.still_water (here);
+      eye = camera_above (eye,
+                          terrain::surface_elevation_value (level) * u::m -
+                            y_of (base) + .55f * u::m);
+    }
     session.camera ().place_about (base, eye, at);
+    if (watercraft)
+      session.camera ().keep_above (ground.surface ());
   }
 
   bool CaptureCameras::film_boat (GameSession& session,

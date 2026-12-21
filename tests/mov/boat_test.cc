@@ -176,7 +176,7 @@ MOPPE_TEST (the_long_tail_drives_the_boat_up_onto_the_plane_and_steers_it) {
 
 MOPPE_TEST (a_coasting_skiff_can_steer_only_with_flow_past_the_skeg) {
   const auto lake = boat_test_ground ([] (auto, auto) { return -8.f; });
-  const auto coast = [&] (float helm, bool drifting) {
+  const auto coast = [&] (control_signal_t helm, bool drifting) {
     mov::Boat boat (lake);
     boat.place (
       position (Vec3 (80, 0, 80)), unit_direction (Vec3 (0, 0, 1)), 0.f * u::m);
@@ -184,20 +184,20 @@ MOPPE_TEST (a_coasting_skiff_can_steer_only_with_flow_past_the_skeg) {
     boat.set_drive (boat_signal (1.f));
     boat_test_run (boat, 12.f);
     boat.set_drive (boat_signal (0.f));
-    boat.set_turn (boat_signal (helm));
-    // Same speed over the bottom. Only the first run has way on.
+    boat.set_turn (helm);
+    // Same speed over the bottom. A drifting hull moves with the water.
     const auto stream =
       drifting ? level (velocity_value (boat.velocity ())) : Vec3 ();
     boat_test_run (boat, 2.f, still_water (stream));
     MOPPE_CHECK (boat.thrust () == newtons_t {});
     MOPPE_CHECK (direction_value (boat.up ())[1] > .94f);
-    return direction_value (boat.forward ())[0];
+    return direction_value (boat.forward ())[0] * proportion[one];
   };
-  const float port = coast (-1.f, false);
-  const float starboard = coast (1.f, false);
-  MOPPE_CHECK (port > .25f && port < .75f);
-  MOPPE_CHECK_NEAR (starboard, -port, .02f);
-  MOPPE_CHECK (std::abs (coast (1.f, true)) < .05f);
+  const proportion_t port = coast (boat_signal (-1.f), false);
+  const proportion_t starboard = coast (boat_signal (1.f), false);
+  MOPPE_CHECK (port > .25f * proportion[one] && port < .75f * proportion[one]);
+  MOPPE_CHECK (abs (starboard + port) < .02f * proportion[one]);
+  MOPPE_CHECK (abs (coast (boat_signal (1.f), true)) < .05f * proportion[one]);
 }
 
 MOPPE_TEST (a_river_carries_a_boat_left_on_it) {
