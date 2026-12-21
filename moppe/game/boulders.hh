@@ -34,6 +34,11 @@ namespace moppe::game {
     render::RockBed bed {};
   };
 
+  // Road cuts exclude rocks. A raised deck can leave room for the
+  // riverbed below it, including stones a walker can stand on.
+  bool boulder_clears_road (const BoulderSite& site,
+                            const terrain::RoadSurface& roads);
+
   // A row of stepping stones across running water, from the dry ground on
   // one bank to the other's.
   struct StoneCrossing {

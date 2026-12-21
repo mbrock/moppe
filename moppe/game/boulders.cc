@@ -754,6 +754,31 @@ namespace moppe::game {
     }
   }
 
+  bool boulder_clears_road (const BoulderSite& site,
+                            const terrain::RoadSurface& roads) {
+    // Use the outer rock envelope, including the lean of a split face.
+    // The deck query includes the shoulders and the last triangle at a
+    // mitre, even where an adjoining lane wins the centreline search.
+    const auto reach = 1.43f * site.radius;
+    terrain::RoadSurface::DeckClearance deck;
+    const auto road = roads.nearest (plan (site.centre), &deck);
+    const auto centre = terrain::surface_elevation_point (y_of (site.centre));
+    const auto clears_span = [&] (terrain::SurfaceElevation level) {
+      // Same underside clearance as the heightfield in ground_patch.cc.
+      // Keep the mountain above a deep bore intact.
+      return centre + reach < level - .26f * u::m ||
+             (road.tunnel &&
+              centre - reach >
+                level + terrain::RoadSurface::tunnel_crown_height);
+    };
+    if (deck.beyond < reach && !clears_span (deck.height))
+      return false;
+    if (!road.found ||
+        abs (road.across) >= road.half_width + road.shoulder + reach)
+      return true;
+    return (road.bridge || road.tunnel) && clears_span (road.centre);
+  }
+
   void BoulderLandscape::rebuild (render::Renderer& renderer,
                                   const BoulderPlan& plan) {
     MOPPE_PROFILE_ZONE ("BoulderLandscape::rebuild");
@@ -1061,18 +1086,12 @@ namespace moppe::game {
     };
 
     const auto accept_site = [&] (const BoulderSite& site) {
+      if (!boulder_clears_road (site, roads))
+        return false;
       if (!site.solid) {
         if (m_ctx.places && cleared (*m_ctx.places, site.centre))
           return false;
         const auto at = plan (site.centre);
-        const auto road = roads.nearest (at);
-        // A 1.7 m bench can pass between the trail-influence samples
-        // of a 20 m map. Keep both stone and collider out of the tread.
-        const auto reach =
-          site.radius > 1.2f * u::m ? 1.43f * site.radius : site.radius;
-        if (road.found && (!road.bridge || site.radius > 1.2f * u::m) &&
-            abs (road.across) < road.half_width + road.shoulder + reach)
-          return false;
         if (!stone_has_room (at, site.radius, [&] (const position_t& p) {
               return generated.reading<map::trail_influence> (p) <=
                        boulder_trail_tread &&

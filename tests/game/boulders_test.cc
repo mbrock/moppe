@@ -383,6 +383,50 @@ MOPPE_TEST (streamed_rocks_distinguish_a_dry_hollow_from_a_lake) {
   MOPPE_CHECK (in_hollow > 10);
 }
 
+MOPPE_TEST (a_rock_needs_clearance_below_the_deck_even_at_a_bridge_end) {
+  using u::m;
+  // A short highway span above a rising bank, as on the approach to
+  // the pass in seed 126. Its deck is almost flush at the bend.
+  terrain::Road road { .kind = terrain::Road::Kind::Road,
+                       .tier = terrain::WayTier::Highway };
+  for (int i = 0; i < 4; ++i) {
+    road.points.push_back (plan_position ((80.f + 20.f * i) * m, 100.f * m));
+    road.heights.push_back (terrain::surface_elevation_point ((427.f + i) * m));
+  }
+  road.bridges.push_back ({ .first = 1, .last = 2 });
+  terrain::RoadNetwork network;
+  network.roads.push_back (road);
+  const terrain::RoadSurface roads (network,
+                                    plan_extent (500.f * m, 500.f * m));
+  for (bool solid : { false, true }) {
+    const auto clear =
+      [&] (meters_t x, meters_t y, meters_t z, meters_t radius) {
+        return game::boulder_clears_road (
+          { .centre = at_height (plan_position (x, z), y),
+            .radius = radius,
+            .solid = solid },
+          roads);
+      };
+    MOPPE_CHECK (!clear (110.f * m, 428.475f * m, 99.55f * m, .589f * m));
+    MOPPE_CHECK (!clear (119.97f * m, 428.88f * m, 105.55f * m, .31f * m));
+    MOPPE_CHECK (!clear (90.f * m, 427.5f * m, 100.f * m, .18f * m));
+    MOPPE_CHECK (clear (110.f * m, 423.f * m, 100.f * m, .589f * m));
+    MOPPE_CHECK (clear (110.f * m, 420.f * m, 100.f * m, 2.f * m));
+    MOPPE_CHECK (clear (110.f * m, 428.f * m, 112.f * m, .589f * m));
+  }
+  network.roads.front ().bridges.clear ();
+  network.roads.front ().tunnels.push_back ({ .first = 1, .last = 2 });
+  const terrain::RoadSurface bore (network, plan_extent (500.f * m, 500.f * m));
+  const auto in_cut = [&] (meters_t height) {
+    return game::boulder_clears_road (
+      { .centre = at_height (plan_position (110.f * m, 100.f * m), height),
+        .radius = 1.f * m },
+      bore);
+  };
+  MOPPE_CHECK (!in_cut (429.f * m));
+  MOPPE_CHECK (in_cut (445.f * m));
+}
+
 MOPPE_TEST (buried_ledge_collider_runs_along_the_visible_face) {
   const game::BoulderSite site {
     .centre = position ({ 15.f, 73.8f, 20.f }),
