@@ -10,14 +10,6 @@
 #include <vector>
 
 namespace moppe::terrain {
-  // A jet keeps its own patch open. Limit its influence on the ice
-  // before interpolating, so it cannot clear four whole grid squares.
-  // The actual current is unchanged, including under the ice.
-  inline speed_t ice_current (const WaterVelocity& flow) {
-    const auto v = flow.numerical_value_in (u::m / u::s);
-    return std::min (length (plan (v)), .5f) * u::m / u::s;
-  }
-
   // Dry sites reconstruct from the retained physics heightfield. A signed
   // bank height, waves or any component of current makes a site explicit.
   // Each 64-bit occupancy word indexes one compact run by population count.
@@ -103,6 +95,10 @@ namespace moppe::terrain {
     explicit operator bool () const {
       return m_dense || m_compact;
     }
+    // Effective surface current for freezing, shared with the renderer.
+    // The full velocity remains available to boats under and around ice.
+    static constexpr speed_t ice_threshold = .15f * u::m / u::s;
+    speed_t ice_current (std::size_t cell) const;
     // See the matching four-sample interpolation in water.lisp.
     bool holds_ice (const plan_position_t& at) const;
     template <auto Field>

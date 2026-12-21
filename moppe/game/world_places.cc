@@ -218,18 +218,28 @@ namespace moppe::game {
               continue;
             const auto berth = shore_skiff_berth (*pier, site, clearance);
             if (!berth ||
-                abs (y_of (*berth) - level.delta_from_zero ()) > .05f * u::m ||
-                (run == 60.f * u::m && ground.frozen_water (plan (*berth))))
+                abs (y_of (*berth) - level.delta_from_zero ()) > .05f * u::m)
               continue;
+            // Keep the original preference for an inlet on high lakes.
+            // The submerged current still identifies the inlet when
+            // ice covers it. It does not certify a navigable surface.
+            bool ice = ground.frozen_water (plan (*berth));
+            if (run == 60.f * u::m && ice) {
+              const auto flow = water.sample<terrain::water_velocity> (*berth);
+              const speed_t speed =
+                length (plan (flow.numerical_value_in (u::m / u::s))) * u::m /
+                u::s;
+              if (speed < terrain::WaterView::ice_threshold)
+                continue;
+            }
             const auto approach =
               lake_approach (*berth, pier->out, site, run, clearance);
             if (!approach ||
                 !fit_bearings (
                   *pier, ground, .9f * proportion[one], nullptr, nullptr, &bed))
               continue;
-            // The current can keep the berth open beside a frozen lake.
+            // Ice at either the berth or its approach closes it to boats.
             const auto entry = approach->entry, turn = approach->turn;
-            bool ice = false;
             for (int j = 0; j <= 30 && !ice; ++j) {
               const auto t = float (j) / 30;
               ice = ground.frozen_water (turn + (entry - turn) * t) ||

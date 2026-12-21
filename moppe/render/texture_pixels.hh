@@ -335,7 +335,7 @@ namespace moppe::render {
             if constexpr (Fourth == nullptr)
               write_channel (at + 3 * lane, format, 0.0f);
             else
-              write_channel (at + 3 * lane, format, Fourth (column[pixel]));
+              write_channel (at + 3 * lane, format, Fourth (bundle, pixel));
           }
         });
     }
@@ -373,6 +373,7 @@ namespace moppe::render {
   // A whole vector-valued section, for the one consumer that wants the
   // vertical component too: the horizontal two first, as a planar section
   // has them, then the vertical, and an optional derived channel.
+  // Fourth(bundle, pixel) can inspect neighbours before filtering.
   template <auto QS, auto Fourth = nullptr, typename Bundle>
   TexturePixels spatial_texture_pixels (const Bundle& bundle,
                                         PixelFormat format) {

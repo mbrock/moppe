@@ -10,6 +10,40 @@
 #include <vector>
 
 namespace moppe::terrain {
+  speed_t WaterView::ice_current (std::size_t cell) const {
+    if (!*this)
+      return speed_t {};
+    const auto& grid = m_dense ? m_dense->domain () : m_compact->domain ();
+    const auto velocity = [&] (std::size_t i) {
+      const auto v = m_compact
+                       ? m_compact->read<water_velocity> (grid.index (i))
+                       : spatial::get<water_velocity> (*m_dense)[i];
+      return length (plan (v.numerical_value_in (u::m / u::s))) * u::m / u::s;
+    };
+    const speed_t current = velocity (cell);
+    if (current < ice_threshold)
+      return current;
+    // A river can deposit a single fast receiver on a lake's level
+    // sheet. Such a submerged jet has neither a free-surface gradient
+    // nor a neighbouring current. Keep the ice continuous above it.
+    const auto level = [&] (std::size_t i) {
+      return m_compact ? m_compact->read<surface_elevation> (grid.index (i))
+                       : spatial::get<surface_elevation> (*m_dense)[i];
+    };
+    const auto site = grid.index (cell);
+    const auto here = level (cell);
+    for (int dz = -1; dz <= 1; ++dz)
+      for (int dx = -1; dx <= 1; ++dx) {
+        if (dx == 0 && dz == 0)
+          continue;
+        const auto i = grid.offset (grid.shifted (site, dx, dz));
+        if (abs (level (i) - here) > .02f * u::m ||
+            velocity (i) >= ice_threshold)
+          return std::min (current, .5f * u::m / u::s);
+      }
+    return speed_t {};
+  }
+
   bool WaterView::holds_ice (const plan_position_t& at) const {
     if (!*this)
       return true;
@@ -26,11 +60,9 @@ namespace moppe::terrain {
                  0.f * u::m);
     const speed_t agitation =
       spatial::sample_field (grid, point, [&] (TerrainIndex index) {
-        return ice_current (m_compact ? m_compact->read<water_velocity> (index)
-                                      : spatial::get<water_velocity> (
-                                          *m_dense)[grid.offset (index)]);
+        return ice_current (grid.offset (index));
       });
-    return agitation < .15f * u::m / u::s;
+    return agitation < ice_threshold;
   }
 
   meters_t waterfall_depth (const Waterfall& fall) {

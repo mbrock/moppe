@@ -116,9 +116,12 @@ namespace moppe::game {
                                   const terrain::WaterSheets& water) const {
     MOPPE_PROFILE_ZONE ("startup.currents");
     using render::PixelFormat;
-    constexpr auto ice = +[] (const terrain::WaterVelocity& velocity) {
-      return terrain::ice_current (velocity).numerical_value_in (u::m / u::s);
-    };
+    constexpr auto ice =
+      +[] (const terrain::WaterSheets& sheets, std::size_t cell) {
+        return terrain::WaterView (&sheets)
+          .ice_current (cell)
+          .numerical_value_in (u::m / u::s);
+      };
     renderer.set_water_flow (
       render::spatial_texture_pixels<terrain::water_velocity, ice> (
         water, PixelFormat::rgba16f));

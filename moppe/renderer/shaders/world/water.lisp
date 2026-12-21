@@ -952,9 +952,9 @@
          (water-rise (/ (- (swizzle world :y) (swizzle relief :x))
                         (max 1.0 (swizzle relief :y))))
          (flat-basin (- 1.0 (smoothstep 0.018 0.055 sheet-slope)))
-         ;; Heat from an inlet is bounded at each sample before filtering.
-         ;; Ease the footprint through the cell so an isolated current
-         ;; opens a round lead. Same field as WaterView::holds_ice. Use
+         ;; A continuous inlet opens the ice. A lone current on a flat
+         ;; lake stays under it. Ease the footprint through the cell,
+         ;; using the same field as WaterView::holds_ice. Use
          ;; the spare lane in the sparse current pages, only on cold water.
          (cold (smoothstep 0.598 0.62 water-rise))
          (stir (only-where (and (> cold 0.0) (> (swizzle moving :w) 0.02))

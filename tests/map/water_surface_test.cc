@@ -111,7 +111,7 @@ MOPPE_TEST (water_presentation_writes_typed_sections_directly) {
   MOPPE_CHECK (std::ranges::equal (renderer.water_flow, flow));
 }
 
-MOPPE_TEST (a_fast_inlet_opens_a_local_lead_in_the_ice_across_a_seam) {
+MOPPE_TEST (ice_over_a_flat_lake_requires_a_continuous_inlet_to_open) {
   using namespace moppe;
   const terrain::TerrainDomain grid (4, 4, 20.f * u::m, 20.f * u::m);
   terrain::WaterSheets water (grid);
@@ -122,20 +122,6 @@ MOPPE_TEST (a_fast_inlet_opens_a_local_lead_in_the_ice_across_a_seam) {
   auto& flow = spatial::get<terrain::water_velocity> (water);
   std::ranges::fill (flow, terrain::WaterVelocity::zero ());
   flow[0] = Vec3 (4.f, -.25f, 0.f) * terrain::water_velocity[u::m / u::s];
-  const terrain::RuntimeWater compact (water, bed);
-  for (const auto view :
-       { terrain::WaterView (&water), terrain::WaterView (compact) }) {
-    // At 12 m it is open and at 14 m it is frozen on both the axis
-    // and the diagonal. The old bilinear threshold reached past 22 m
-    // on the diagonal, with four nearly straight edges.
-    for (const auto& axis :
-         { Vec2 (1, 0), Vec2 (0, -1), Vec2 (-.707107f, .707107f) }) {
-      MOPPE_CHECK (!view.holds_ice (
-        plan_position (axis.x () * 12.f * u::m, axis.z () * 12.f * u::m)));
-      MOPPE_CHECK (view.holds_ice (
-        plan_position (axis.x () * 14.f * u::m, axis.z () * 14.f * u::m)));
-    }
-  }
   struct Inlet : test::RecordingRenderer {
     speed_t inlet {}, quiet {};
     void set_water_flow (const render::TexturePixels& pixels) override {
@@ -145,16 +131,44 @@ MOPPE_TEST (a_fast_inlet_opens_a_local_lead_in_the_ice_across_a_seam) {
       quiet = lanes.at (3).at (1) * u::m / u::s;
     }
   } renderer;
-  game::upload_water (renderer,
-                      water,
-                      bed,
-                      10.f * u::m,
-                      spatial_extent_in_metres (Vec3 (80, 20, 80)));
-  MOPPE_CHECK_NEAR (renderer.water_flow.at (0), 4.f, .001f);
-  MOPPE_CHECK_NEAR (renderer.water_descent.at (0), -.25f, .001f);
-  MOPPE_CHECK_NEAR (
-    renderer.inlet.numerical_value_in (u::m / u::s), .5f, .001f);
-  MOPPE_CHECK (renderer.quiet == speed_t {});
+  const auto check = [&] (bool frozen) {
+    const terrain::RuntimeWater compact (water, bed);
+    for (const auto view :
+         { terrain::WaterView (&water), terrain::WaterView (compact) }) {
+      MOPPE_CHECK (view.holds_ice (plan_position (0.f * u::m, 0.f * u::m)) ==
+                   frozen);
+      for (const auto& axis :
+           { Vec2 (1, 0), Vec2 (0, -1), Vec2 (.707107f, -.707107f) }) {
+        MOPPE_CHECK (view.holds_ice (plan_position (axis.x () * 12.f * u::m,
+                                                    axis.z () * 12.f * u::m)) ==
+                     frozen);
+        MOPPE_CHECK (view.holds_ice (
+          plan_position (axis.x () * 14.f * u::m, axis.z () * 14.f * u::m)));
+      }
+    }
+    game::upload_water (renderer,
+                        water,
+                        bed,
+                        10.f * u::m,
+                        spatial_extent_in_metres (Vec3 (80, 20, 80)));
+    MOPPE_CHECK_NEAR (renderer.water_flow.at (0), 4.f, .001f);
+    MOPPE_CHECK_NEAR (renderer.water_descent.at (0), -.25f, .001f);
+    MOPPE_CHECK_NEAR (renderer.inlet.numerical_value_in (u::m / u::s),
+                      frozen ? 0.f : .5f,
+                      .001f);
+    MOPPE_CHECK (renderer.quiet == speed_t {});
+  };
+  // An isolated fast sample surrounded by quiet water, like the
+  // landing on the alpine lake. Preserve its actual submerged flow.
+  flow[4] = Vec3 (.01f, 0.f, 0.f) * terrain::water_velocity[u::m / u::s];
+  check (true);
+  // A second fast site across the western seam marks an actual channel.
+  flow[3] = flow[0];
+  check (false);
+  // A step in the water surface also identifies a real inlet.
+  flow[3] = terrain::WaterVelocity::zero ();
+  spatial::get<terrain::surface_elevation> (water)[15] += .2f * u::m;
+  check (false);
 }
 
 MOPPE_TEST (water_presentation_names_the_terrain_patches_that_hold_water) {

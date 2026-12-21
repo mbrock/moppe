@@ -84,10 +84,10 @@
     "Places & camp": {
       "share": 98.8,
       "files": 19,
-      "typed": 1848,
+      "typed": 1849,
       "raw_float": 15,
       "raw_vector": 8,
-      "escapes": 806
+      "escapes": 807
     },
     "Platform game interface": {
       "share": 93.9,
@@ -108,10 +108,10 @@
     "Rivers, water & sediment": {
       "share": 99.1,
       "files": 33,
-      "typed": 1568,
+      "typed": 1569,
       "raw_float": 11,
       "raw_vector": 3,
-      "escapes": 338
+      "escapes": 339
     },
     "Roads & trails": {
       "share": 95.9,
@@ -127,7 +127,7 @@
       "typed": 3041,
       "raw_float": 142,
       "raw_vector": 45,
-      "escapes": 872
+      "escapes": 871
     },
     "Tests": {
       "share": 70.4,
