@@ -4,6 +4,9 @@ This directory holds design essays and speculative directions for Moppe.
 They are useful context, not descriptions of implemented behavior or a
 committed roadmap.
 
+- [A reading in December](a-reading-in-december.md) condenses this
+  directory into one idea and seven choices, as seen on 21 December 2026,
+  and says which essays carry the weight.
 - [The second bowl](second-bowl/index.html) is an illustrated proposal.
   Spend an evening by the ferry and compare two ways to start a world.
 - `orientation.md` gives one interpretation of the project's character.
