@@ -14,6 +14,19 @@
 (define-shader-function rock-levels (pixels)
   (vec2 (smoothstep 3.75 7.5 pixels) (smoothstep 11.0 21.0 pixels)))
 
+;;; In the orthographic sun map the cost of dropping an edge depends on
+;;; its size in shadow texels. Keep large silhouettes even outside the
+;;; inset. Finish each split *before* the stone reaches the finer map, so
+;;; the two shadow projections always share a complete hull in the overlap.
+(define-shader-function rock-shadow-levels (clip radius cull window)
+  (let* ((centre (* (- (swizzle window :xy) (vec2 0.5 0.5)) (vec2 2.0 -2.0)))
+         (extent (/ (vec2 1.0 1.0) (swizzle window :zw)))
+         (d (/ (- (abs (- (swizzle clip :xy) centre)) extent) (swizzle cull :xy)))
+         (gap (- (max (swizzle d :x) (swizzle d :y)) (+ (* 2.1 radius) 0.1)))
+         (texels (* 0.5 radius (swizzle cull :z) (swizzle cull :w))))
+    (vec2 (if (> texels 3.75) 1.0 (- 1.0 (smoothstep 10.0 20.0 gap)))
+          (if (> texels 11.0) 1.0 (- 1.0 (smoothstep 0.0 10.0 gap))))))
+
 ;;; Stay inside the guaranteed resident ring on both approach and retreat.
 ;;; Smaller members disappear first. Chips already settle at their own
 ;;; range in the scatter pass. Static worlds have no streaming boundary.
@@ -61,7 +74,7 @@
              (centre-of (representation centre-of-p))
              (centre (tree-root (swizzle rock :xyz) (swizzle world :xy)
                                 centre-of-p))
-             (bound (* 1.45 radius))
+             (bound (+ (* 2.1 radius) 0.1))
              (clip (* view (vec4 centre 1.0)))
              (w (swizzle clip :w))
              (inside (and (> w (* -1.0 bound))
@@ -82,12 +95,11 @@
           ;; Classify in the light's view. Even an off-camera rock can
           ;; reach into the inset. Draw the same hull on both sides of
           ;; the shadow blend, allowing for rounding at a distant focus.
-          (let* ((levels (rock-levels pixels))
-                 (fine (if shadow
-                           (reaches-shadow-inset clip (+ (* radius 2.1) 0.1)
-                                                 cull tree-window)
-                           (> (swizzle levels :y) 0.0)))
-                 (middle (and (not shadow) (> (swizzle levels :x) 0.0)))
+          (let* ((levels (if shadow
+                             (rock-shadow-levels clip radius cull tree-window)
+                             (rock-levels pixels)))
+                 (fine (> (swizzle levels :y) 0.0))
+                 (middle (> (swizzle levels :x) 0.0))
                  (class (if fine (uint 2) (if middle (uint 1) (uint 0))))
                  (slot (atomic-add arguments (+ (* class (uint 5)) (uint 1))
                                    (uint 1)))
@@ -475,6 +487,28 @@
    :raised (mix (* 0.5 (+ (rock-corner-raised a) (rock-corner-raised b)))
                 (rock-corner-raised target) weight)))
 
+;;; Vertex IDs persist across subdivisions. Only the newest generation
+;;; needs its parent directions, and only while that edge is moving.
+(define-shader-abstraction rock-morph (b corner target levels snow)
+  `(let* ((fine (= (swizzle class :y) 1.0))
+          (middle (= (swizzle class :y) 0.5))
+          (new-edge (>= vertex-index (if fine (uint 42) (uint 12))))
+          (weight (if new-edge
+                      (if middle (swizzle ,levels :x)
+                          (if fine (swizzle ,levels :y) 1.0))
+                      1.0))
+          (edge (uint (swizzle ,corner :w)))
+          (a (only-where (< weight 1.0) (rock-corner-point ,target)
+               (let* ((i (mod edge (uint 256)))
+                      (dir (swizzle (buffer-element corners i) :xyz)))
+                 (boulder-sculpt ,b (normalize dir)))))
+          (c (only-where (< weight 1.0) (rock-corner-point ,target)
+               (let* ((j (/ edge (uint 256)))
+                      (dir (swizzle (buffer-element corners j) :xyz)))
+                 (boulder-sculpt ,b (normalize dir))))))
+     (rock-split (rock-endpoint ,b a ,snow) (rock-endpoint ,b c ,snow)
+                 ,target weight)))
+
 ;;; Powder carried by a coarse triangle must interpolate
 ;;; its three corners. Sampling a fresh drift directly at the foot
 ;;; can miss the snow surface by over ten centimetres.
@@ -568,11 +602,6 @@
          (levels (rock-levels pixels))
          (fine (= (swizzle class :y) 1.0))
          (detail (if fine (swizzle levels :y) 0.0))
-         (middle (= (swizzle class :y) 0.5))
-         (new-edge (>= vertex-index (if fine (uint 42) (uint 12))))
-         (weight (if new-edge
-                     (if middle (swizzle levels :x) (if fine detail 1.0))
-                     1.0))
          (corner (buffer-element corners vertex-index))
          (unit (normalize (swizzle corner :xyz)))
          (full (boulder-sculpt b unit))
@@ -587,17 +616,7 @@
                   :point full :radial n
                   :raised (boulder-top off n (swizzle rock :w) salt target-n
                                        detail moist snow)))
-         (edge (uint (swizzle corner :w)))
-         (a (only-where (< weight 1.0) full
-              (let* ((i (mod edge (uint 256))))
-                (boulder-sculpt b (normalize (swizzle (buffer-element corners i)
-                                                     :xyz))))))
-         (c (only-where (< weight 1.0) full
-              (let* ((j (/ edge (uint 256))))
-                (boulder-sculpt b (normalize (swizzle (buffer-element corners j)
-                                                     :xyz))))))
-         (split (rock-split (rock-endpoint b a snow) (rock-endpoint b c snow)
-                            target weight))
+         (split (rock-morph b corner target levels snow))
          (p (rock-corner-point split))
          (offset (boulder-offset b p))
          (radial (rock-corner-radial split))
@@ -1194,23 +1213,33 @@
                                        (swizzle focus :xyz)
                                        :quantity :world-position :unit :metre))
                            (> (swizzle class :y) 1.5))))
-    (let* ((unit (normalize (swizzle (buffer-element corners vertex-index) :xyz)))
-           (offset (boulder-offset b (boulder-sculpt b unit)))
+    (let* ((corner (buffer-element corners vertex-index))
+           (unit (normalize (swizzle corner :xyz)))
+           (p (boulder-sculpt b unit))
+           (offset (boulder-offset b p))
            (radial (normalize offset))
            (seed (boulder-shape-seed b))
            (salt (* (vec3 17.1 21.3 13.6) (tree-hash seed (uint 36))))
            (moist (swizzle ground :w))
            (snow (boulder-snow rock ground))
            (fine (= (swizzle class :y) 1.0))
+           (centre (boulder-shape-centre b))
+           (levels (rock-shadow-levels (* view (vec4 centre 1.0))
+                                       (swizzle rock :w) cull tree-window))
            (normal (only-where (and fine (> moist 0.15) (< snow 1.0))
                        radial
                      (rock-surface-normal b unit offset radial)))
-           (cap (boulder-top offset radial (swizzle rock :w) salt normal
-                             (if fine 1.0 0.0) moist snow))
-           (delta (- (boulder-shape-centre b) (swizzle camera-position :xyz)))
+           (target (make-rock-corner
+                    :point p :radial radial
+                    :raised (boulder-top offset radial (swizzle rock :w)
+                                         salt normal
+                                         (if fine (swizzle levels :y) 0.0)
+                                         moist snow)))
+           (split (rock-morph b corner target levels snow))
+           (delta (- centre (swizzle camera-position :xyz)))
            (keep (rock-presence delta (swizzle rock :w) (swizzle mode :w)))
-           (raised (settle-rock cap (swizzle rock :w) keep))
-           (rel (- (boulder-shape-centre b) (swizzle focus :xyz))))
+           (raised (settle-rock (rock-corner-raised split) (swizzle rock :w) keep))
+           (rel (- centre (swizzle focus :xyz))))
       (set-output clip-position
                   (clip (* light-view (vec4 (+ rel raised) 1.0))
                         (vec2 0.0 0.0))))))

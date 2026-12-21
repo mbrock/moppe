@@ -363,8 +363,10 @@ namespace moppe::nhal::world {
           cascade.light_view_proj, cascade.focus, 1.0f * u::px, true, c, crop);
     }
     const RockCullJob rock_job =
-      rocks ? m_boulders.prepare_cull (
-                near.light_view_proj, near.focus, 1.0f * u::px, &crop)
+      rocks ? m_boulders.prepare_cull (near.light_view_proj,
+                                       near.focus,
+                                       float (core::shadow_size) * u::px,
+                                       &crop)
             : RockCullJob {};
     if (tree_jobs[0].active || tree_jobs[1].active || rock_job.active) {
       Device& device = m_frame.device ();
