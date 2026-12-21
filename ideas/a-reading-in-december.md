@@ -151,3 +151,6 @@ different shores, and all nine got the same bench.
 So the question I'd carry into the next layer is: **if this village stood
 on another piece of land, what about it would be different, and could you
 say why?**
+
+[One village, step by step](one-village/index.html) is a first try at an
+answer, on paper.

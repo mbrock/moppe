@@ -8,6 +8,9 @@ committed roadmap.
   directory into one idea and seven choices, as seen on 21 December 2026,
   and says which essays carry the weight. The idea is a world as the
   outcome of a chronicle, with centers read from distance fields.
+- [One village, step by step](one-village/index.html) unfolds a village from
+  real ground, one reason at a time. Move it, or change the land first,
+  and see what follows.
 - [The second bowl](second-bowl/index.html) is an illustrated proposal.
   Spend an evening by the ferry and compare two ways to start a world.
 - `orientation.md` gives one interpretation of the project's character.

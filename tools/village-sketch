@@ -1,0 +1,127 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["numpy", "scipy", "scikit-image", "pyarrow"]
+# ///
+r"""Unfold villages from the land of a finished world. See ideas/one-village/.
+
+  tools/village-sketch WORLD.world.gpu-v2 24 18 21 27 \
+    --page ideas/one-village/index.html
+  tools/village-sketch WORLD.world.gpu-v2            # survey every village
+"""
+import argparse
+import json
+import math
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
+from pathlib import Path
+
+import numpy as np
+from skimage.measure import approximate_polygon, find_contours
+
+from shore_centers.survey import Survey
+from village_sketch.routes import graph
+from village_sketch.village import CELL, HALF, WIND, Land, unfold
+
+CHANGES = {"none": {}, "wood": {"wood": 0.}, "wind": {"wind": -WIND},
+           "water": {"rise": .5}}
+
+
+def lines(grid, level, tolerance=.35, least=8):
+  out = []
+  for c in find_contours(np.pad(grid.astype(float), 1, mode="edge"), level):
+    if len(c) >= least:
+      c = (approximate_polygon(c, tolerance) - 1) * CELL
+      out.append([[round(float(x), 1), round(float(z), 1)] for z, x in c])
+  return out
+
+
+def area(mask):
+  """Closed outlines, including where the area meets the edge."""
+  out = []
+  for c in find_contours(np.pad(mask.astype(float), 2), .5):
+    if len(c) >= 10:
+      c = np.clip((approximate_polygon(c, .35) - 2) * CELL, 0, 2 * HALF * CELL)
+      out.append([[round(float(x), 1), round(float(z), 1)] for z, x in c])
+  return out
+
+
+def metres(p):
+  return [round(p[1] * CELL, 1), round(p[0] * CELL, 1)]
+
+
+def record(land, village):
+  items = []
+  for t in village.items:
+    r = {"kind": t.kind, "farm": t.farm, "note": t.note}
+    if t.at:
+      r["at"], r["turn"] = metres(t.at), round(t.turn, 3)
+    if t.path:
+      r["path"] = [metres(p) for p in t.path[::2] + [t.path[-1]]]
+    if t.mask is not None:
+      r["area"] = area(t.mask)
+    if t.why:
+      r["why"] = [[k, round(m)] for k, m in t.why if m >= 10][:3]
+    items.append(r)
+  return {"items": items, "refused": village.refused,
+          "water": area(land.water), "wood": area(land.forest > .35)}
+
+
+def job(task):
+  number, name = task
+  land = Land(SURVEY, WAYS, PLACES[number]["at"], **CHANGES[name])
+  r = record(land, unfold(land))
+  if name == "none":
+    h = land.h
+    step = 2.5
+    p = PLACES[number]
+    r["contours"] = [l for v in np.arange(math.ceil(h.min() / step) * step,
+                                          h.max(), step)
+                     for l in lines(h, v, .5, 14)]
+    r["ways"] = [[t, [[round(float(x) + HALF * CELL, 1),
+                       round(float(z) + HALF * CELL, 1)] for x, z in pts]]
+                 for t, pts in land.lines]
+    r["founded"], r["abandoned"] = round(p["founded"]), round(p["abandoned"])
+  return number, name, r
+
+
+def main():
+  global SURVEY, WAYS, PLACES
+  ap = argparse.ArgumentParser(description=__doc__)
+  ap.add_argument("world", type=Path)
+  ap.add_argument("sites", type=int, nargs="*")
+  ap.add_argument("--page", type=Path, help="replace the data in this page")
+  args = ap.parse_args()
+  _, PLACES, _, WAYS = graph(args.world)
+  SURVEY = Survey(args.world)
+  read, kept = SURVEY.read, {}
+  def once(*names):
+    if names not in kept:
+      kept[names] = read(*names)
+    return kept[names]
+  SURVEY.read = once
+  SURVEY.read("readings", "forest_cover", "soil_wetness")
+  SURVEY.read("surface", "sediment_thickness")
+  sites = args.sites or [i for i, p in enumerate(PLACES)
+                         if p["kind"] == "Village"]
+  tasks = [(i, c) for i in sites for c in CHANGES]
+  out = {i: {} for i in sites}
+  with ProcessPoolExecutor(6, mp_context=get_context("fork")) as pool:
+    for i, name, r in pool.map(job, tasks):
+      out[i][name] = r
+  for i in sites:
+    homes = {c: [t["at"] for t in r["items"] if t["kind"] == "house"]
+             for c, r in out[i].items()}
+    moved = {c: [round(math.dist(a, b)) for a, b in zip(homes["none"], h)]
+             for c, h in homes.items() if c != "none"}
+    print(i, len(homes["none"]), "farms", out[i]["none"]["refused"],
+          {c: (len(homes[c]), m) for c, m in moved.items()})
+  if args.page:
+    data = json.dumps(out, separators=(",", ":"), ensure_ascii=False)
+    head, rest = args.page.read_text().split('<script id="data">', 1)
+    args.page.write_text(head + '<script id="data">window.VILLAGES = ' + data +
+                         ";</script>" + rest.split("</script>", 1)[1])
+
+
+if __name__ == "__main__":
+  main()
