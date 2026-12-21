@@ -2415,6 +2415,33 @@ namespace moppe::game {
         const auto& f = *pair.bench;
         render::DrawList dl;
         market::draw_footboard (dl);
+        if (const auto& roof = pair.roof) {
+          market::draw_seat_roof (dl, *roof);
+          for (int i = 0; i < 2; ++i) {
+            const auto x = (i ? 1 : -1) * roof->radius;
+            const auto h = roof->feet[i];
+            m_colliders.push_back (
+              { .root = f.world (displacement (x, h, roof->post)),
+                .axis = up,
+                .height = roof->top (x) - h,
+                .radius = .103f * u::m });
+          }
+          // Three shallow boxes follow the vault and leave the seat
+          // open below. Neither edge occupies the lane.
+          for (int i : { -1, 0, 1 }) {
+            const auto x = i * (2 * roof->half_width / 3);
+            m_floors.push_back (
+              { .center = f.world (displacement (
+                  x, roof->top (x) - .08f * u::m, roof->middle ())),
+                .x_axis = f.across (),
+                .y_axis = up,
+                .z_axis = f.forward,
+                .half_extents = spatial_extent_in_metres (
+                  Vec3 (meters_value (roof->half_width / 3),
+                        .087f,
+                        meters_value (roof->depth () / 2))) });
+          }
+        }
         m_pieces.push_back (
           { .mesh = renderer.create_mesh (dl),
             .origin = f.at,

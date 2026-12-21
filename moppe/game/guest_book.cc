@@ -246,6 +246,31 @@ namespace moppe::game::market {
     }
   }
 
+  namespace keepsakes {
+    Page rain_page (const GuestBook& book, const Neighbours& n) {
+      return tied (book, "SHOWER", "seat", ".rain", n.gate, n.door);
+    }
+
+    std::string where (const GuestBook& book, const Neighbours& n) {
+      const auto q = terrain::wrap (plan (n.bench->at), book.period);
+      return "seat " + std::to_string (cm (x_of (q))) + ' ' +
+             std::to_string (cm (z_of (q))) + '\n';
+    }
+  }
+
+  bool GuestBook::wet_seat (const Neighbours& n) const {
+    using namespace keepsakes;
+    return !directory.empty () && n.worn && n.bench &&
+           contents (rain_page (*this, n), 64) == where (*this, n);
+  }
+
+  bool GuestBook::record_rain (const Neighbours& n) const {
+    using namespace keepsakes;
+    if (directory.empty () || !n.worn || !n.bench || n.roof || wet_seat (n))
+      return false;
+    return write (rain_page (*this, n), where (*this, n));
+  }
+
   Traces GuestBook::traces (const Neighbours& n) const {
     if (directory.empty () || n.walk.points.size () < 2)
       return {};

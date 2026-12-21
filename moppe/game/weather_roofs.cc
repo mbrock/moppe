@@ -55,6 +55,16 @@ namespace moppe::game {
       bay (yard->waterline (), *yard->workshop);
     if (!sites.market)
       return roofs;
+    for (const auto& pair : sites.market->neighbours)
+      if (pair.bench && pair.roof) {
+        const auto& roof = *pair.roof;
+        const auto ridge =
+          pair.bench->world (displacement ({}, roof.height, roof.middle ()));
+        add ({ ridge, pair.bench->forward },
+             roof.half_width,
+             roof.depth () / 2,
+             roof.rise);
+      }
     for (const auto& hall : sites.market->halls) {
       bay (hall.frame, hall.bay);
       if (!hall.arcade)

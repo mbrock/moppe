@@ -42,6 +42,18 @@ namespace moppe::game::market {
     Traces::Change notice {};
     seconds_t remaining {};
 
+    // A guest has to be present in the rain for the exchange. A wait
+    // that advances the timetable contributes only its actual duration.
+    std::optional<std::size_t> watching;
+    seconds_t exposed {};
+    bool wet_notice = false;
+    std::optional<std::size_t> witness (const MarketDay&,
+                                        plan_extent_t period,
+                                        std::optional<position_t> seat,
+                                        seconds_t now,
+                                        scale_factor_t rain,
+                                        seconds_t dt);
+
     std::optional<Crossing> step (const MarketDay& day,
                                   plan_extent_t period,
                                   std::optional<plan_position_t> foot,

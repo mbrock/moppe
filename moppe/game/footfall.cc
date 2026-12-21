@@ -7,6 +7,34 @@
 #include <cmath>
 
 namespace moppe::game::market {
+  std::optional<std::size_t> Footfall::witness (const MarketDay& day,
+                                                plan_extent_t period,
+                                                std::optional<position_t> seat,
+                                                seconds_t now,
+                                                scale_factor_t rain,
+                                                seconds_t dt) {
+    constexpr auto enough = 3.f * u::s;
+    std::optional<std::size_t> here;
+    if (seat && rain > scale_factor_t {})
+      for (std::size_t i = 0; i < day.neighbours.size (); ++i) {
+        const auto& n = day.neighbours[i];
+        if (!n.roof && n.worn && now >= n.join && now < n.separate &&
+            n.at_seat (*seat, period)) {
+          here = i;
+          break;
+        }
+      }
+    if (here != watching) {
+      watching = here;
+      exposed = {};
+    }
+    if (!here || exposed >= enough)
+      return {};
+    exposed += std::min (dt, .25f * u::s) *
+               std::min (1.f, rain.numerical_value_in (one));
+    return exposed >= enough ? here : std::nullopt;
+  }
+
   Crossing course (const std::vector<plan_position_t>& path,
                    std::optional<plan_position_t> pause) {
     constexpr auto m = u::m;

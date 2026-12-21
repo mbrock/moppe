@@ -29,6 +29,8 @@ namespace moppe::game::market {
     static GuestBook open (const terrain::WorldRecipe&, int, plan_extent_t);
     std::optional<Recollection> recall (const Provisions&) const;
     bool record (const Provisions&, const Welcome&) const;
+    bool record_rain (const Neighbours&) const;
+    bool wet_seat (const Neighbours&) const;
     Traces traces (const Neighbours&) const;
     Traces::Change pass (const Neighbours&, Crossing) const;
   };

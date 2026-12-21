@@ -23,6 +23,67 @@ namespace moppe::game::market {
     }
   }
 
+  bool Neighbours::at_seat (position_t at, plan_extent_t period) const {
+    return bench &&
+           length (terrain::torus_offset (
+             plan (bench->at), plan (at), period)) <= .47f * u::m &&
+           abs (y_of (at) - y_of (bench->at)) <= .74f * u::m;
+  }
+
+  meters_t SeatRoof::top (meters_t x) {
+    const auto t = scalar_value (x / half_width);
+    return height - rise * (t * t);
+  }
+
+  bool Neighbours::covered (position_t at, plan_extent_t period) const {
+    if (!bench || !roof)
+      return false;
+    const auto q = bench->local (at, period);
+    return abs (x_of (q)) < SeatRoof::half_width && z_of (q) > SeatRoof::rear &&
+           z_of (q) < roof->front && y_of (q) > -.42f * u::m &&
+           y_of (q) < SeatRoof::top (x_of (q)) - .117f * u::m;
+  }
+
+  std::optional<SeatRoof>
+  shelter (const Neighbours& n, plan_extent_t period, const GroundLevel& fine) {
+    using namespace visits;
+    if (!n.worn || !n.bench || !fine || n.walk.points.size () < 2)
+      return {};
+    const auto& seat = *n.bench;
+    const Track line { n.walk, n.stations, {} };
+    const auto offset =
+      terrain::torus_offset (plan (seat.at), line.at (n.meeting), period);
+    // Keep an open strip between the lip and both basket handles.
+    SeatRoof hood;
+    hood.front = std::min (1.71f * m, length (offset) - 1.46f * m);
+    if (hood.front < 1.07f * m)
+      return {};
+    const auto level = [&] (meters_t x, meters_t z) {
+      return fine (seat.ground ().world (x, z)) - y_of (seat.at);
+    };
+    for (int i = 0; i < 2; ++i) {
+      const auto x = (i ? 1 : -1) * SeatRoof::radius;
+      const auto foot = level (x, SeatRoof::post);
+      if (abs (foot) > .27f * m)
+        return {};
+      hood.feet[i] = foot;
+    }
+    // A tall bank can carry the seat but leave no standing room at
+    // the front. Pull back the overhang before losing it entirely.
+    for (; hood.front >= 1.07f * m; hood.front -= .12f * m) {
+      bool clear = true;
+      for (int a : { -1, 0, 1 }) {
+        const auto x = a * SeatRoof::half_width;
+        for (auto z : { .75f * m, hood.front })
+          if (SeatRoof::top (x) - level (x, z) < 2.08f * m)
+            clear = false;
+      }
+      if (clear)
+        return hood;
+    }
+    return {};
+  }
+
   const Neighbours*
   lane_by (const MarketDay* day, position_t feet, plan_extent_t period) {
     if (!day)

@@ -2,6 +2,7 @@
 
 #include <moppe/game/market_craft_render.hh>
 #include <moppe/render/tube.hh>
+#include <moppe/shared/building_render.hh>
 #include <moppe/terrain/torus.hh>
 
 namespace moppe::game::market {
@@ -136,6 +137,150 @@ namespace moppe::game::market {
       else
         loaf (dl);
     }
+  }
+
+  void draw_seat_roof (render::DrawList& dl, const SeatRoof& roof) {
+    using namespace grocer;
+    constexpr DisplayColor stone { .41f, .438f, .414f };
+    constexpr DisplayColor copper { .17f, .372f, .315f };
+    constexpr auto w = SeatRoof::half_width;
+    constexpr auto back = SeatRoof::rear;
+    constexpr auto z = SeatRoof::post;
+    const auto face = [&] (std::array<displacement_t, 4> corners,
+                           direction_t normal,
+                           DisplayColor material) {
+      dl.color (material);
+      building_face<4> (dl, corners, normal);
+    };
+
+    // The front stays entirely clear. Each knee grows out from a post
+    // behind the bench into the long cantilever over the boots.
+    for (int i = 0; i < 2; ++i) {
+      const auto x = (i ? 1 : -1) * SeatRoof::radius;
+      const auto foot = roof.feet[i];
+      const auto high = SeatRoof::top (x) - .081f * m;
+      const auto post =
+        [&] (meters_t a, meters_t b, meters_t r, DisplayColor tint) {
+          building_box (
+            dl, x - r, a, z - r, x + r, b, z + r, tint, nullptr, .008f * m);
+        };
+      post (foot - .162f * m, foot + .184f * m, .133f * m, stone);
+      post (foot + .184f * m, foot + .238f * m, .105f * m, tar);
+      post (foot + .238f * m, high, .078f * m, fir);
+      post (high - .252f * m, high - .201f * m, .089f * m, bottle);
+      post (high - .201f * m, high - .17f * m, .091f * m, brass);
+      block (dl,
+             x,
+             high - .092f * m,
+             roof.middle (),
+             .163f * m,
+             .184f * m,
+             roof.depth () - .054f * m,
+             fir);
+      // A concave knee cut from a stack of laminated boards.
+      for (int j = 0; j < 8; ++j) {
+        const auto corner = [&] (int k, int side, bool top) {
+          const auto t = k / 8.f;
+          const auto inset = 1.f - t;
+          const auto y =
+            high - (.16f + (top ? 0.f : .072f + .661f * inset * inset)) * m;
+          return displacement (
+            x + side * .054f * m, y, z + (.077f + .918f * t) * m);
+        };
+        for (int side : { -1, 1 }) {
+          face ({ corner (j, side, false),
+                  corner (j, side, true),
+                  corner (j + 1, side, true),
+                  corner (j + 1, side, false) },
+                side > 0 ? axis_x : -axis_x,
+                birch);
+        }
+        const auto low = corner (j, 1, false);
+        const auto slope = corner (j + 1, 1, false) - low;
+        const auto normal = unit_direction (
+          Vec3 (0, -meters_value (z_of (slope)), meters_value (y_of (slope))));
+        face ({ low,
+                corner (j, -1, false),
+                corner (j + 1, -1, false),
+                corner (j + 1, 1, false) },
+              normal,
+              fir);
+        if (j == 7)
+          face ({ corner (8, 1, false),
+                  corner (8, 1, true),
+                  corner (8, -1, true),
+                  corner (8, -1, false) },
+                axis_z,
+                fir);
+      }
+      for (int side : { -1, 1 })
+        for (const auto j : { .384f, .592f })
+          oval (dl,
+                x + side * .079f * m,
+                high - j * m,
+                z,
+                .014f * m,
+                .026f * m,
+                .026f * m,
+                brass);
+    }
+
+    // One segment of the market's vault, on a much smaller span.
+    // The same parabola catches rain and bounds a dry volume below it.
+    constexpr int boards = 18;
+    for (int j = 0; j < boards; ++j) {
+      const auto end = [&] (int k, meters_t depth, meters_t down) {
+        const auto x = w * (2 * k - boards) / boards;
+        return displacement (x, SeatRoof::top (x) - down, depth);
+      };
+      constexpr auto lining = .104f * m;
+      const auto a = end (j, back, {});
+      const auto b = end (j + 1, back, {});
+      const auto norm = unit_direction (
+        Vec3 (meters_value (y_of (a - b)), meters_value (x_of (b - a)), 0));
+      dl.material (.25f, .5f, 0);
+      face ({ a, b, end (j + 1, roof.front, {}), end (j, roof.front, {}) },
+            norm,
+            copper);
+      dl.material (0, 0, 0);
+      face ({ end (j, back, lining),
+              end (j + 1, back, lining),
+              end (j + 1, roof.front, lining),
+              end (j, roof.front, lining) },
+            -norm,
+            j % 3 == 1 ? fir : birch);
+      for (const auto edge : { back, roof.front }) {
+        const auto trim = [&] (meters_t lo, meters_t hi, DisplayColor tint) {
+          face ({ end (j, edge, lo),
+                  end (j + 1, edge, lo),
+                  end (j + 1, edge, hi),
+                  end (j, edge, hi) },
+                edge == back ? -axis_z : axis_z,
+                tint);
+        };
+        trim ({}, .039f * m, bottle);
+        trim (.039f * m, .081f * m, birch);
+        trim (.081f * m, lining, rust);
+      }
+      if (j % 3 == 0 && j)
+        block (dl,
+               x_of (a),
+               y_of (a),
+               roof.middle (),
+               .018f * m,
+               .042f * m,
+               roof.depth (),
+               bottle);
+    }
+    for (int i : { -1, 1 })
+      block (dl,
+             i * w,
+             SeatRoof::top (w) - .054f * m,
+             roof.middle (),
+             .045f * m,
+             .157f * m,
+             roof.depth () + .018f * m,
+             bottle);
   }
 
   void draw_footboard (render::DrawList& dl) {

@@ -35,12 +35,19 @@ namespace moppe {
       GroundCover ground;
       if (const auto& yard = m_places.layout.boatyard)
         ground.under_cover = yard->covered (at, m_places.layout.period);
-      if (const auto& day = m_places.layout.market)
+      if (const auto& day = m_places.layout.market) {
         for (const auto& h : day->halls)
           if (h.covered (at, m_places.layout.period)) {
             ground.under_cover = true;
             break;
           }
+        if (!ground.under_cover)
+          for (const auto& n : day->neighbours)
+            if (n.covered (at, m_places.layout.period)) {
+              ground.under_cover = true;
+              break;
+            }
+      }
       ground.snow = world_ground ().snow_cover (plan (at));
       ground.leaves = m_forest.litter_at (plan (at));
       const proportion_t loose = std::max (tread, bare);

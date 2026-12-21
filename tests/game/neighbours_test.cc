@@ -3,6 +3,7 @@
 #include <moppe/game/market.hh>
 #include <moppe/game/market_call.hh>
 #include <moppe/game/market_motion.hh>
+#include <moppe/game/weather_roofs.hh>
 #include <moppe/shared/avatar.hh>
 #include <moppe/shared/hand_over.hh>
 #include <moppe/spatial/geometry.hh>
@@ -305,4 +306,81 @@ MOPPE_TEST (
     MOPPE_CHECK (book.pass (n, out) == Traces::Change::none);
   }
   fs::remove_all (dir);
+}
+
+MOPPE_TEST (market_rain_only_matters_at_a_busy_seat) {
+  using namespace test_garden_lane;
+  namespace fs = std::filesystem;
+  Street a;
+  a.day.neighbours = a.walks ();
+  auto& n = a.day.neighbours.front ();
+  const auto period = a.land.period;
+  Footfall guest;
+  const auto out = walk_by (a, guest, false, 8.f * m, true);
+  const auto fine = [] (plan_position_t) { return 50.f * m; };
+  MOPPE_CHECK (!shelter (n, period, fine));
+  MOPPE_CHECK (follow (n, out, a.day, a.built, a.places, a.land, fine));
+  MOPPE_CHECK (n.bench && !n.roof);
+  const auto seat = n.bench->world (displacement ({}, .472f * m, {}));
+  const auto wet = 1.f * scale_factor[one];
+  const auto watch =
+    [&] (std::optional<position_t> chair, seconds_t now, scale_factor_t rain) {
+      return guest.witness (a.day, period, chair, now, rain, .125f * s);
+    };
+  for (int i = 0; i < 32; ++i) {
+    MOPPE_CHECK (!watch (seat, n.join - 7.f * s, wet));
+    MOPPE_CHECK (!watch (seat, n.join, {}));
+    MOPPE_CHECK (!watch (n.door.at, n.join, wet));
+    MOPPE_CHECK (!watch ({}, n.join, wet));
+    MOPPE_CHECK (!watch (seat, n.separate, wet));
+  }
+  MOPPE_CHECK (!guest.witness (a.day, period, seat, n.join, wet, 48.f * s));
+  MOPPE_CHECK (!watch ({}, n.join, wet));
+  for (int i = 0; i < 23; ++i)
+    MOPPE_CHECK (!watch (seat, n.join + i * .125f * s, wet));
+  MOPPE_CHECK (watch (seat, n.join + 2.875f * s, wet) == 0);
+  MOPPE_CHECK (!watch (seat, n.join + 3.f * s, wet));
+
+  const auto unique = std::chrono::steady_clock::now ().time_since_epoch ();
+  const auto dir = fs::temp_directory_path () /
+                   ("moppe-seat-" + std::to_string (unique.count ()));
+  GuestBook book { 58, 1024, period, "play", dir };
+  MOPPE_CHECK (!book.wet_seat (n) && book.record_rain (n));
+  MOPPE_CHECK (book.wet_seat (n) && !book.record_rain (n));
+  auto moved = n;
+  moved.bench->at = spatial::moved (n.bench->at, n.bench->forward, .818f * m);
+  MOPPE_CHECK (!book.wet_seat (moved));
+  book.seed = 13;
+  MOPPE_CHECK (!book.wet_seat (n));
+  book.seed = 58;
+  for (const auto& file : fs::directory_iterator (dir))
+    std::ofstream (file.path (), std::ios::app) << "extra";
+  MOPPE_CHECK (!book.wet_seat (n));
+  fs::remove_all (dir);
+
+  MOPPE_CHECK (!n.covered (seat, period));
+  MOPPE_CHECK (!shelter (n, period, [] (plan_position_t) { return 51.f * m; }));
+  n.roof = shelter (n, period, fine);
+  MOPPE_CHECK (n.roof && n.covered (seat, period));
+  const auto& roof = *n.roof;
+  MOPPE_CHECK (roof.depth () > 1.65f * m && roof.feet[0] == meters_t {});
+  const auto at = [&] (meters_t height, meters_t z) {
+    return n.bench->world (displacement ({}, height, z));
+  };
+  MOPPE_CHECK (n.covered (at (1.14f * m, .5f * m), period));
+  MOPPE_CHECK (!n.covered (at (3.f * m, {}), period));
+  MOPPE_CHECK (!n.covered (at ({}, roof.front + .1f * m), period));
+  MOPPE_CHECK (!n.covered (at ({}, roof.rear - .1f * m), period));
+  MOPPE_CHECK (!n.covered (at_height (*out.pause, 50.f * m), period));
+  a.places.period = period;
+  a.places.market = std::make_shared<MarketDay> (a.day);
+  const auto spans = weather_roofs (a.places, seat);
+  const auto& span = spans.front ();
+  MOPPE_CHECK (span.half_width == roof.half_width);
+  MOPPE_CHECK (span.half_length == roof.depth () / 2);
+  MOPPE_CHECK (span.fall == roof.rise && !span.paving);
+  MOPPE_CHECK (abs (y_of (span.ridge) - (roof.height - .472f * m)) < .001f * m);
+  guest = {};
+  for (int i = 0; i < 36; ++i)
+    MOPPE_CHECK (!watch (seat, n.join + i * .125f * s, wet));
 }

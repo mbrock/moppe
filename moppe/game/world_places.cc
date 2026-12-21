@@ -495,6 +495,8 @@ namespace moppe::game {
                         plan_position_t q) { return read (q).surface; };
           market::follow (
             pair, memory.worn, *day, world.convivial, layout, land, surface);
+          if (book->wet_seat (pair))
+            pair.roof = market::shelter (pair, land.period, surface);
         }
         pair.walk.clear_way (layout, land, 1.09f * u::m);
         if (const auto& seat = pair.bench) {

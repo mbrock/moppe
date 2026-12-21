@@ -6,6 +6,27 @@
 #include <span>
 
 namespace moppe::game::market {
+  // A little open front facing the lane. Both feet are behind the seat.
+  // Leave the exchange itself under the sky.
+  struct SeatRoof {
+    static constexpr auto half_width = 1.21f * u::m;
+    static constexpr auto radius = .976f * u::m;
+    static constexpr auto post = -.357f * u::m;
+    static constexpr auto rear = -.638f * u::m;
+    static constexpr auto height = 2.532f * u::m;
+    static constexpr auto rise = .317f * u::m;
+    meters_t front {};
+    std::array<meters_t, 2> feet {};
+
+    meters_t depth () const {
+      return front - rear;
+    }
+    meters_t middle () const {
+      return (rear + front) / 2;
+    }
+    static meters_t top (meters_t x);
+  };
+
   // A short walk between the gate of an uncommitted garden and
   // a lived-in kitchen. The first path station is always the gate.
   struct Neighbours {
@@ -21,6 +42,9 @@ namespace moppe::game::market {
     bool worn = false;
     std::optional<plan_position_t> pause;
     std::optional<SiteFrame> bench;
+    std::optional<SeatRoof> roof;
+    bool at_seat (position_t, plan_extent_t) const;
+    bool covered (position_t, plan_extent_t) const;
     // The seat slats and ankle stations are shared with wayside.py
     // and the seated pose. The three front boards carry the boots.
     static constexpr meters_t half_board = .826f * u::m;
@@ -55,6 +79,9 @@ namespace moppe::game::market {
                const PlacesPlan&,
                const PlaceGround&,
                const GroundLevel& fine = {});
+
+  std::optional<SeatRoof>
+  shelter (const Neighbours&, plan_extent_t, const GroundLevel&);
 
   enum class Gift { flowers, bread };
   struct Basket {

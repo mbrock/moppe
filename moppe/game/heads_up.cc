@@ -3046,7 +3046,9 @@ namespace moppe::game {
       const auto& steps = w.session.logic ().m_hospitality.footsteps;
       if (steps.remaining > seconds_t {} && hud_state.notice_age > 6.f * u::s) {
         hud_state.notice_age = 6.42f * u::s - steps.remaining;
-        hud_state.notice = steps.notice == market::Traces::Change::first
+        hud_state.notice = steps.wet_notice
+                             ? "The neighbours saw you sitting in the rain."
+                           : steps.notice == market::Traces::Change::first
                              ? "One walk. Try the same way back."
                              : "Path remembered. Look here on your next visit.";
       }

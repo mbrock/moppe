@@ -157,7 +157,7 @@ namespace moppe::game {
                 << seconds_value (n.separate + n.back[0]) << " and "
                 << seconds_value (n.separate + n.back[1]) << " s"
                 << (n.worn ? ", followed" : "") << (n.bench ? ", seat" : "")
-                << '\n';
+                << (n.roof ? ", shelter" : "") << '\n';
       if (const auto& b = n.bench)
         std::cerr << "moppe: garden seat " << n.garden << " at "
                   << meters_value (x_of (b->at)) << ' '

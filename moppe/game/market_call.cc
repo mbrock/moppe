@@ -64,12 +64,7 @@ namespace moppe::game::market {
     }
     for (const auto& pair : day.neighbours) {
       const auto slot = 2 * index++;
-      if (!pair.bench)
-        continue;
-      const auto p = pair.bench->at;
-      if (length (terrain::torus_offset (plan (p), plan (seat), period)) >
-            .47f * m ||
-          abs (y_of (p) - y_of (seat)) > .74f * m)
+      if (!pair.at_seat (seat, period))
         continue;
       auto left = pair.join - 7.f * s - now;
       const bool later = left < 1.f * s;

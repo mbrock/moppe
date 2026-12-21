@@ -197,7 +197,13 @@ namespace moppe::game {
         if (!p)
           return;
         const auto bend = trading_place (s, *p);
-        if (camera == "watch" && p->bench) {
+        if (camera == "shelter" && p->bench) {
+          const auto& b = *p->bench;
+          place (b,
+                 displacement (3.85f * m, 1.24f * m, 4.77f * m),
+                 displacement ({}, 1.203f * m, .41f * m),
+                 35.f * u::deg);
+        } else if (camera == "watch" && p->bench) {
           const auto& b = *p->bench;
           place (b,
                  displacement (-.58f * m, 1.24f * m, .26f * m),

@@ -467,12 +467,36 @@ namespace moppe::game {
         const auto& pair = day->neighbours[*feet.pair];
         const auto changed = book.pass (pair, std::move (*walk));
         if (changed != market::Traces::Change::none) {
+          feet.wet_notice = false;
           feet.notice = changed;
           feet.remaining = 6.42f * u::s;
           const bool worn = changed == market::Traces::Change::confirmed;
           std::cerr << "moppe: " << (worn ? "a return path" : "one walk")
                     << " between " << day->name (pair.garden) << " and farm "
                     << pair.farm << '\n';
+        }
+      }
+      const auto& camp = logic ().m_camp;
+      std::optional<position_t> sitting;
+      if (walking && camp.resting &&
+          camp.place_rest.kind == PlaceRest::Kind::bench &&
+          place_rest_load (camp, logic ().m_total_time) >
+            .97f * proportion[one])
+        sitting = camp.place_rest.seat;
+      if (auto guest = feet.witness (*day,
+                                     period,
+                                     sitting,
+                                     market::phase (bus_time (logic ())),
+                                     logic ().m_weather.rain,
+                                     dt)) {
+        const auto book =
+          market::GuestBook::open (recipe (), world ().resolution, period);
+        const auto& pair = day->neighbours[*guest];
+        if (book.record_rain (pair)) {
+          feet.wet_notice = true;
+          feet.remaining = 6.42f * u::s;
+          std::cerr << "moppe: remembered the rain at "
+                    << day->name (pair.garden) << " during the exchange\n";
         }
       }
     }
