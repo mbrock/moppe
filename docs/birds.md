@@ -19,6 +19,12 @@ Daytime hunting groups also skim open fields and water. `pose` takes
 the same `WorldGround` for drawing, sound and the tracking camera so
 the flight follows the higher of the water and the land.
 
+`tools/record OUT.mp4 eagle` follows a golden eagle from a mountain lookout
+just before 10:00. The planner looks for a windward ridge and a sun-facing
+slope at least 2.2 km apart. Each must have room for the drop, the climb
+and the approach. Outside the 10:00 to 16:00 soaring window, walking within
+140 m can start the same flight. Only a pair gives a contact whistle.
+
 ## Add an encounter
 
 1. In `flocks.cc`, check the species row in `traits`: span, complete beats

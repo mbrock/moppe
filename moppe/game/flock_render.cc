@@ -1,3 +1,4 @@
+#include <moppe/game/eagle.hh>
 #include <moppe/game/flocks.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/oystercatcher_render.hh>
@@ -582,8 +583,10 @@ namespace moppe::game::sky {
     // Bound transient geometry even if the camera flies into a flock.
     int portraits = 6;
     for (const auto& f : flocks) {
+      const auto anchor =
+        f.kind == Kind::eagle ? pose (f, 0, now).feet : f.centre;
       const auto centre =
-        terrain::nearest_image (f.centre, camera.position, period);
+        terrain::nearest_image (anchor, camera.position, period);
       const auto ray = centre - camera.position;
       const auto span = traits (f.kind).span;
       const auto distance = ray.magnitude ();
@@ -632,6 +635,11 @@ namespace moppe::game::sky {
           libm::sin ((seconds_into_play (now) * 2.5f + i * 4.f) * u::rad);
         if (f.kind == Kind::swallow) {
           swallow (dl, p, close, .91f * look * u::rad);
+          dl.pop ();
+          continue;
+        }
+        if (f.kind == Kind::eagle) {
+          eagle::draw (dl, p, close, .55f * look * u::rad);
           dl.pop ();
           continue;
         }

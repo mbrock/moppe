@@ -446,6 +446,16 @@ namespace moppe::game {
           displacement (Vec3 (-.45f, .64f - 1.8f * rise, 2.95f + 4.f * rise)),
           along (up, .055f * u::m));
         m_lens = Lens { (30.f + 12.f * rise) * u::deg };
+      } else if (flock.kind == sky::Kind::eagle) {
+        const auto sweep = smoothstep (1.f, 12.f, seconds_value (flock.lift));
+        const auto angle = bird.yaw - (.65f + 2.78f * sweep) * u::rad;
+        const auto r = (3.5f + 2.1f * sweep) * u::m;
+        const auto eye =
+          displacement (r * libm::sin (angle),
+                        (.68f + 2.6f * libm::sin (sweep * PI * u::rad)) * u::m,
+                        r * libm::cos (angle));
+        session.camera ().place_about (bird.feet, eye, along (up, .31f * u::m));
+        m_lens = Lens { 30.f * u::deg };
       } else if (flock.site == sky::Site::passage) {
         session.camera ().place_about (bird.feet,
                                        displacement (Vec3 (4, -3, 9)),

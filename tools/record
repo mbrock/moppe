@@ -93,6 +93,7 @@
 #   swallows  drop from a barn wire into a low hunting turn
 #   cranes    fly alongside the V crossing the water
 #   mallards  a skiff approaches a feeding pair
+#   eagle     follow a golden eagle out over the valley
 #   murmuration  a fold of starlings above the water at dusk
 #   oystercatchers  a piping pair leaving the wrack line
 #   animals   the stock grazing, seen from beside them, and walked up to
@@ -524,6 +525,8 @@ case $scene in
           MOPPE_OROGENY=cpu MOPPE_SEED=123
     set -- --world-size 10 --terrain-resolution 1024 "$@"
     : "${seconds:=9}" ;;
+  eagle) stage MOPPE_WALK=eagle MOPPE_HUD=none MOPPE_WEATHER=clear MOPPE_CLOCK=9.984 MOPPE_DAY=48
+    : "${seconds:=16}" ;;
   birds|cranes|murmuration)
     stage MOPPE_WALK="$scene" MOPPE_HUD=none MOPPE_WEATHER=clear
     if [[ $scene == murmuration ]]; then

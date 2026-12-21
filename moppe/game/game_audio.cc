@@ -91,6 +91,18 @@ namespace moppe::game {
     for (const auto& flock : logic ().m_flocks) {
       if (!flock.count)
         continue;
+      if (flock.kind == sky::Kind::eagle) {
+        // A single high contact note between mates, no looping wing rush.
+        const auto age = seconds_between (now, flock.departed);
+        if (flock.count == 2 && flock.lift > seconds_t {} && age > 8.f * u::s &&
+            age < 8.23f * u::s) {
+          const auto sound =
+            source (sky::pose (flock, 0, now).feet, 180.f * u::m);
+          if (sound.gain > scene.whistle.gain)
+            scene.whistle = sound;
+        }
+        continue;
+      }
       const auto voice = sky::traits (flock.kind).voice;
       const auto reach = (voice == sky::Voice::trumpet ? 390.f
                           : voice == sky::Voice::pipe  ? 165.f

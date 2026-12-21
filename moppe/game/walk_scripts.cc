@@ -1676,6 +1676,13 @@ namespace moppe::game {
           return;
         }
       }
+    } else if (script == "eagle") {
+      const auto& flocks = s.session.logic ().m_flocks;
+      for (std::size_t i = 0; i < flocks.size (); ++i)
+        if (flocks[i].kind == sky::Kind::eagle) {
+          s.cameras.watch_flock (i, unit_direction (Vec3 (1, 0, 0)));
+          break;
+        }
     } else if (script == "birds" || script == "cranes" ||
                script == "murmuration") {
       const auto& flocks = s.session.logic ().m_flocks;
@@ -2076,6 +2083,8 @@ namespace moppe::game {
         input.drive = ahead;
       return input;
     }
+    if (script == "eagle")
+      return input;
     if (script == "birds" || script == "cranes" || script == "murmuration") {
       if (script == "birds" && t > 1.4f * u::s && t < 3.4f * u::s)
         input.drive = ahead;

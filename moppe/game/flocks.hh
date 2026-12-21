@@ -75,6 +75,7 @@ namespace moppe::game {
       radians_t outward {};
       seconds_t paddle {};
       bool feeding = false, sleeping = false;
+      play_time_t departed {};
     };
     struct Pose {
       position_t feet;

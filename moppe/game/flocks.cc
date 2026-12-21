@@ -1,4 +1,5 @@
 #include <moppe/game/bird_shore.hh>
+#include <moppe/game/eagle.hh>
 #include <moppe/game/flocks.hh>
 #include <moppe/game/forest.hh>
 #include <moppe/game/oystercatcher.hh>
@@ -269,6 +270,7 @@ namespace moppe::game::sky {
       out.back ().outward = fraction () * 2.f * PI * u::rad;
     }
     settle_mallards (out, places, land, home, seed);
+    eagle::settle (out, land, ground, forest, seed);
     return out;
   }
 
@@ -360,8 +362,11 @@ namespace moppe::game::sky {
       }
       const bool water = f.site == Site::afloat;
       const bool outing =
-        !water && f.kind != Kind::mallard && awake &&
-        (swallow ? cycle < 86 : cycle < (hour < 7 || hour > 18 ? 39 : 14));
+        f.kind == Kind::eagle
+          ? hour >= 10 && hour < 16
+          : !water && f.kind != Kind::mallard && awake &&
+              (swallow ? cycle < 86
+                       : cycle < (hour < 7 || hour > 18 ? 39 : 14));
       f.feeding = awake && (hour < 9 || hour > 17);
       f.sleeping = (!awake || (hour >= 11 && hour < 15)) && !water;
       auto nearest = meters_t::max ();
@@ -404,6 +409,10 @@ namespace moppe::game::sky {
         decision.choose ({ f.safe > seconds_t {}, outing }) == Action::circle;
       if (f.kind == Kind::oystercatcher) {
         oystercatcher::step (f, fly, dt);
+        continue;
+      }
+      if (f.kind == Kind::eagle) {
+        eagle::step (f, fly, now, dt);
         continue;
       }
       f.returning = !fly;
@@ -489,6 +498,8 @@ namespace moppe::game::sky {
   Pose pose (const Flock& f, int i, play_time_t now, const WorldGround* land) {
     if (f.kind == Kind::wagtail)
       return wagtail::pose (f);
+    if (f.kind == Kind::eagle)
+      return eagle::pose (f, i, now);
     const auto& bird = traits (f.kind);
     const auto t = seconds_between (now, play_time (0));
     const auto phase = (f.seed % 101 * .13f + i * 2.4f) * u::rad;

@@ -193,6 +193,36 @@ MOPPE_TEST (mallards_paddle_before_a_pursuing_skiff_flushes_them) {
   MOPPE_CHECK (y_of (sky::pose (pair, 0, play_time (14)).feet) == y_of (at));
 }
 
+MOPPE_TEST (an_eagle_drops_off_the_lip_then_soars_back_to_its_seat) {
+  const auto ground = animals_test_country ();
+  const auto seat = position (Vec3 (0, 100, 0));
+  sky::Flock eagle { .kind = sky::Kind::eagle,
+                     .site = sky::Site::crag,
+                     .seats = { seat },
+                     .count = 1,
+                     .centre = seat };
+  const auto tick = [&] (int i, meters_t range) {
+    const Presence visitor { .position =
+                               seat + as_move (displacement ({}, {}, range)) };
+    const auto now = play_time (i * .25);
+    sky::step (
+      { &eagle, 1 }, ground, { &visitor, 1 }, now, clock_time (9), .25f * u::s);
+    return sky::pose (eagle, 0, now);
+  };
+  MOPPE_CHECK (tick (0, 141.f * u::m).feet == seat);
+  for (int i = 1; i < 8; ++i)
+    tick (i, 139.f * u::m);
+  const auto dive = tick (8, 139.f * u::m);
+  MOPPE_CHECK (z_of (dive.feet) > 10.f * u::m &&
+               y_of (dive.feet) < y_of (seat));
+  for (int i = 9; i <= 360; ++i)
+    tick (i, 200.f * u::m);
+  MOPPE_CHECK (y_of (sky::pose (eagle, 0, play_time (90)).feet) > 140.f * u::m);
+  for (int i = 361; i <= 432; ++i)
+    tick (i, 200.f * u::m);
+  MOPPE_CHECK (sky::pose (eagle, 0, play_time (108)).feet == seat);
+}
+
 MOPPE_TEST (the_evening_flock_fits_in_one_distant_draw) {
   sky::Flock flock { .site = sky::Site::roost,
                      .centre = position (Vec3 (0, 0, 110)) };
