@@ -48,8 +48,12 @@ namespace moppe::game {
                                  (.52f + .48f * smoothstep (1.3f, 6.f, pace));
           const auto& ground = world_ground ();
           const auto at = plan (feet);
+          const bool in_tunnel_foot = generated_world ()
+                                        .road_surface ()
+                                        .inside_tunnel (feet)
+                                        .has_value ();
           const bool hard = logic ().m_sauna.under_roof ||
-                            logic ().m_riga.in_hot_room ||
+                            logic ().m_riga.in_hot_room || in_tunnel_foot ||
                             ground.on_road (at, .08f * u::m, true);
           scene.boots.hardness =
             (hard ? .93f : .32f) * (full - ground.snow_cover (at));
@@ -182,6 +186,10 @@ namespace moppe::game {
     scene.wind = 1.f * proportion[one];
     const auto wind = WildfireSystem::wind_direction (frame.environment.time);
     scene.wind_shadow = shadow (along (-wind, 22.f * u::m));
+    if (generated_world ().road_surface ().inside_tunnel (ear).has_value ()) {
+      scene.wind_shadow = std::max (scene.wind_shadow, .96f * proportion[one]);
+      scene.birds = {};
+    }
 
     // Listen along spokes, taking the loudest stretch of moving water.
     // A broad lake on its own shouldn't sound like rapids.

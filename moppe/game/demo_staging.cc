@@ -311,6 +311,67 @@ namespace moppe::game {
       stage_pickup (stage, demo == "pickup_jeep");
     } else if (demo == "harvester") {
       stage_harvester (stage);
+    } else if (demo == "tunnel" || demo == "tunnel_alpine") {
+      const auto& roads = stage.ground.generated.roads ();
+      const plan_extent_t period = stage.ground.period ();
+      const bool alpine = demo == "tunnel_alpine";
+      const terrain::Road* best_road = nullptr;
+      terrain::RoadTunnel best_tunnel {};
+      meters_t best_metric = -1e6f * u::m;
+      for (const terrain::Road& road : roads.roads) {
+        if (road.tunnels.empty () ||
+            road.heights.size () != road.points.size ())
+          continue;
+        for (const terrain::RoadTunnel& t : road.tunnels) {
+          if (t.first < 2 || t.first >= t.last || t.last >= road.points.size ())
+            continue;
+          const meters_t len =
+            hypot (road.points[t.last] - road.points[t.first]);
+          const meters_t elev =
+            terrain::surface_elevation_value (road.heights[t.first]) * u::m;
+          const meters_t metric = alpine ? elev : len;
+          if (metric > best_metric) {
+            best_metric = metric;
+            best_road = &road;
+            best_tunnel = t;
+          }
+        }
+      }
+      session.set_mode (Doing::driving (Machine::rally_car));
+      logic.m_equip.rally_car.lights_on = true;
+      logic.m_equip.rally_car.turbo = false;
+      logic.m_cam_mode = CAM_CHASE;
+      if (best_road) {
+        // Walk ~42 m back from the portal along the approach road so the car
+        // accelerates cleanly into the BERGTUNNEL mouth.
+        std::size_t idx = best_tunnel.first;
+        meters_t backed = 0.0f * u::m;
+        while (idx > 0 && backed < 42.0f * u::m) {
+          backed += hypot (best_road->points[idx] - best_road->points[idx - 1]);
+          --idx;
+        }
+        const plan_position_t portal = best_road->points[best_tunnel.first];
+        const plan_position_t start_p = best_road->points[idx];
+        const plan_position_t aim_p = best_road->points[idx + 1];
+        const plan_displacement_t step = aim_p - start_p;
+        const meters_t step_len = hypot (step);
+        const direction_t heading =
+          step_len > 1e-3f * u::m
+            ? unit_direction (
+                lift (plan_value (step) / meters_value (step_len)))
+            : unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
+        const plan_position_t wrapped =
+          terrain::nearest_image (start_p, plan (stage.spawn_position), period);
+        const meters_t deck_y =
+          terrain::surface_elevation_value (best_road->heights[idx]) * u::m;
+        const position_t place = at_height (wrapped, deck_y + 0.12f * u::m);
+        set_down (session, { .machine = place, .heading = heading });
+        session.settle_camera (stage.ground.surface ());
+        std::cerr << "moppe: tunnel demo staged " << meters_value (backed)
+                  << " m before portal at " << meters_value (x_of (portal))
+                  << ' ' << meters_value (z_of (portal)) << '\n';
+        return;
+      }
     } else if (demo == "rally_car") {
       session.set_mode (Doing::driving (Machine::rally_car));
       logic.m_equip.rally_car.lights_on = true;

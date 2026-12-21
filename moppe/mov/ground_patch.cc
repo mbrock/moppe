@@ -560,51 +560,82 @@ namespace moppe::mov {
         highest = std::max (highest, h);
       }
     }
-    // Punch Box3D heightfield holes strictly at tunnel portal apertures so
-    // vehicles enter the rock bore without striking the hillside slope while
-    // keeping the mountain surface above the tunnel solid and skiable.
+    // Punch Box3D heightfield holes on every cell whose triangle volume
+    // intersects a tunnel bore or portal mouth, including steep cells that
+    // straddle the threshold from open approach road up onto the hillside,
+    // while keeping high mountain overburden cells solid and skiable.
     std::vector<std::uint8_t> holes;
     if (m_surface == roads_surface && the_roads && the_roads->has_tunnels ()) {
       const meters_t patch_reach =
         0.5f * static_cast<float> (n - 1) * std::max (m_dx, m_dz) +
         16.0f * u::m;
-      if (!the_roads->tunnel_segments_near (centre (), patch_reach).empty ()) {
+      std::vector<terrain::RoadSurface::TunnelPiece> tunnel_pieces;
+      for (const auto s :
+           the_roads->tunnel_segments_near (centre (), patch_reach))
+        the_roads->append_tunnel (tunnel_pieces, s, centre ());
+      if (!tunnel_pieces.empty ()) {
         const int cells_x = n - 1;
         const int cells_z = n - 1;
+        const meters_t cell_r = 0.75f * std::max (m_dx, m_dz);
+        const meters_t crown_h = terrain::RoadSurface::tunnel_crown_height;
         holes.assign (static_cast<std::size_t> (cells_x) * cells_z, 0u);
-        for (int z = 0; z < cells_z; ++z) {
-          for (int x = 0; x < cells_x; ++x) {
-            const auto h00 =
-              terrain::surface_elevation_point (m_samples[z * n + x] * u::m);
-            const auto h10 = terrain::surface_elevation_point (
-              m_samples[z * n + x + 1] * u::m);
-            const auto h01 = terrain::surface_elevation_point (
-              m_samples[(z + 1) * n + x] * u::m);
-            const auto h11 = terrain::surface_elevation_point (
-              m_samples[(z + 1) * n + x + 1] * u::m);
-            const auto mid_pt =
-              plan_position ((static_cast<float> (column + x) + 0.5f) * m_dx,
-                             (static_cast<float> (row + z) + 0.5f) * m_dz);
-            const auto mid_h = terrain::surface_elevation_point (
-              0.25f *
-              (m_samples[z * n + x] + m_samples[z * n + x + 1] +
-               m_samples[(z + 1) * n + x] + m_samples[(z + 1) * n + x + 1]) *
-              u::m);
-            const auto p00 =
-              plan_position ((column + x) * m_dx, (row + z) * m_dz);
-            const auto p10 =
-              plan_position ((column + x + 1) * m_dx, (row + z) * m_dz);
-            const auto p01 =
-              plan_position ((column + x) * m_dx, (row + z + 1) * m_dz);
-            const auto p11 =
-              plan_position ((column + x + 1) * m_dx, (row + z + 1) * m_dz);
-            if (the_roads->portal_hole (mid_pt, mid_h) ||
-                the_roads->portal_hole (p00, h00) ||
-                the_roads->portal_hole (p10, h10) ||
-                the_roads->portal_hole (p01, h01) ||
-                the_roads->portal_hole (p11, h11))
-              holes[static_cast<std::size_t> (z) * cells_x + x] =
-                B3_HEIGHT_FIELD_HOLE;
+        for (const auto& piece : tunnel_pieces) {
+          const auto& [a, b, half_w] = piece.deck;
+          const plan_displacement_t seg = plan (b) - plan (a);
+          const meters_t seg_len = hypot (seg);
+          if (seg_len < 1e-3f * u::m)
+            continue;
+          const plan_direction_t dir =
+            plan_unit_direction (plan_value (seg) / meters_value (seg_len));
+          const meters_t pad_a =
+            piece.start_portal ? 0.35f * u::m : 0.6f * u::m;
+          const meters_t pad_b = piece.end_portal ? 0.35f * u::m : 0.6f * u::m;
+          const meters_t reach_w = half_w + 0.55f * u::m + cell_r;
+          for (int z = 0; z < cells_z; ++z) {
+            for (int x = 0; x < cells_x; ++x) {
+              if (holes[static_cast<std::size_t> (z) * cells_x + x] ==
+                  B3_HEIGHT_FIELD_HOLE)
+                continue;
+              const auto mid_pt =
+                plan_position ((static_cast<float> (column + x) + 0.5f) * m_dx,
+                               (static_cast<float> (row + z) + 0.5f) * m_dz);
+              const plan_displacement_t rel = mid_pt - plan (a);
+              const meters_t along_m =
+                dot (plan_value (rel), plan_value (dir)) * u::m;
+              if (along_m < -pad_a - cell_r ||
+                  along_m > seg_len + pad_b + cell_r)
+                continue;
+              const meters_t across_m =
+                abs (plan_value (rel).x () * plan_value (dir).z () -
+                     plan_value (rel).z () * plan_value (dir).x ()) *
+                u::m;
+              if (across_m > reach_w)
+                continue;
+              const meters_t h00 = m_samples[z * n + x] * u::m;
+              const meters_t h10 = m_samples[z * n + x + 1] * u::m;
+              const meters_t h01 = m_samples[(z + 1) * n + x] * u::m;
+              const meters_t h11 = m_samples[(z + 1) * n + x + 1] * u::m;
+              const meters_t cell_min = std::min ({ h00, h10, h01, h11 });
+              const meters_t cell_max = std::max ({ h00, h10, h01, h11 });
+              const blend_weight_t t =
+                std::clamp (
+                  (along_m / seg_len).numerical_value_in (one), 0.0f, 1.0f) *
+                blend_weight[one];
+              const meters_t floor_y =
+                y_of (a) + (y_of (b) - y_of (a)) * t.numerical_value_in (one);
+              const meters_t ceil_y = floor_y + crown_h;
+              // Outside the exact portal line only punch cells that actually
+              // protrude above the roadway (steep portal-straddling triangles);
+              // keep the flat open approach road heightfield intact!
+              const bool outside_mouth =
+                (piece.start_portal && along_m < 0.0f * u::m) ||
+                (piece.end_portal && along_m > seg_len);
+              const meters_t min_obstruct =
+                outside_mouth ? floor_y + 0.25f * u::m : floor_y - 2.5f * u::m;
+              if (cell_min <= ceil_y + 1.5f * u::m && cell_max >= min_obstruct)
+                holes[static_cast<std::size_t> (z) * cells_x + x] =
+                  B3_HEIGHT_FIELD_HOLE;
+            }
           }
         }
       }
@@ -886,11 +917,12 @@ namespace moppe::mov {
         unit_direction (cross (direction_value (z), direction_value (x)));
       const b3Matrix3 frame { to_b3 (x), to_b3 (y), to_b3 (z) };
       const b3Quat turn = b3MakeQuatFromMatrix (&frame);
-      // Extend the walkable roadway slab 2.8 m past open portals so tyres
-      // transition across the Box3D heightfield hole with zero step or gap.
+      // Keep the tunnel floor flush at both portals (never projecting a
+      // downhill bore slope upward into an uphill approach road), plus add a
+      // gentle downward-tucked apron ramp bridging any punched portal cell.
       const meters_t ext_start =
-        piece.start_portal ? 2.8f * u::m : 0.45f * u::m;
-      const meters_t ext_end = piece.end_portal ? 2.8f * u::m : 0.45f * u::m;
+        piece.start_portal ? 0.35f * u::m : 0.65f * u::m;
+      const meters_t ext_end = piece.end_portal ? 0.35f * u::m : 0.65f * u::m;
       const position_t mid_world =
         position ((position_value (a) + position_value (b)) * 0.5f);
       const displacement_t mid =
@@ -903,6 +935,39 @@ namespace moppe::mov {
         meters_value (half_w + 0.55f * u::m),
         { to_b3 (mid - moppe::along (y, 0.35f * u::m)), turn });
       b3CreateHullShape (m_ground, &ground, &floor_hull.base);
+
+      // Downward-tucked transition aprons outside open portals so tyres never
+      // drop into a punched boundary cell or snag on an upward-projecting lip.
+      const auto emit_portal_apron = [&] (const position_t& portal_pt,
+                                          const direction_t& outward) {
+        const direction_t flat_out = unit_direction (normalized (Vec3 (
+          direction_value (outward)[0], 0.0f, direction_value (outward)[2])));
+        const direction_t ramp_x = unit_direction (
+          normalized (direction_value (flat_out) - Vec3 (0.0f, 0.14f, 0.0f)));
+        const direction_t ramp_z = direction_of (displacement (
+          cross (direction_value (ramp_x), direction_value (world_up))));
+        const direction_t ramp_y = unit_direction (
+          cross (direction_value (ramp_z), direction_value (ramp_x)));
+        const b3Matrix3 rframe { to_b3 (ramp_x),
+                                 to_b3 (ramp_y),
+                                 to_b3 (ramp_z) };
+        const b3Quat rturn = b3MakeQuatFromMatrix (&rframe);
+        const meters_t ramp_hl = 1.6f * u::m;
+        const displacement_t ramp_mid =
+          quantity_cast<isq::displacement> (portal_pt - origin) +
+          moppe::along (ramp_x, ramp_hl - 0.15f * u::m) -
+          moppe::along (ramp_y, 0.37f * u::m);
+        const b3BoxHull apron =
+          b3MakeTransformedBoxHull (meters_value (ramp_hl),
+                                    0.35f,
+                                    meters_value (half_w + 0.55f * u::m),
+                                    { to_b3 (ramp_mid), rturn });
+        b3CreateHullShape (m_ground, &ground, &apron.base);
+      };
+      if (piece.start_portal)
+        emit_portal_apron (a, -x);
+      if (piece.end_portal)
+        emit_portal_apron (b, x);
 
       // Blasted-rock side walls and vaulted ceiling along the bore.
       const displacement_t bore_mid =

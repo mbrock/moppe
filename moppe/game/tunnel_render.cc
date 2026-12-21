@@ -395,9 +395,9 @@ namespace moppe::game {
           }
         };
         for (std::size_t r = 0; r + 1 < stations.size (); ++r) {
-          const meters_t ext_a = r == 0 ? 2.4f * m : 0.0f * m;
+          const meters_t ext_a = r == 0 ? 0.55f * m : 0.0f * m;
           const meters_t ext_b =
-            r + 2 == stations.size () ? 2.4f * m : 0.0f * m;
+            r + 2 == stations.size () ? 0.55f * m : 0.0f * m;
           emit_road_strip (stations[r], stations[r + 1], ext_a, ext_b);
         }
 

@@ -259,6 +259,8 @@ case $scene in
   forest) stage MOPPE_DEMO=forest; : "${seconds:=20}" ;;
   glide) stage MOPPE_DEMO=glide; : "${seconds:=30}" ;;
   jeep) stage MOPPE_DEMO=jeep; : "${seconds:=20}" ;;
+  tunnel) stage MOPPE_DEMO=tunnel; : "${seconds:=16}" ;;
+  tunnel-alpine) stage MOPPE_DEMO=tunnel_alpine; : "${seconds:=14}" ;;
   helicopter) stage MOPPE_DEMO=helicopter; : "${seconds:=30}" ;;
   boat) stage MOPPE_DEMO=boat; : "${seconds:=25}" ;;
   jet_ski) stage MOPPE_DEMO=jet_ski; : "${seconds:=25}" ;;

@@ -144,6 +144,49 @@ namespace moppe::game {
     }
     const std::optional<Machine> driven =
       driven_machine (session.logic ().m_doing);
+    if (demo == "tunnel" || demo == "tunnel_alpine") {
+      if (driven != Machine::rally_car)
+        return input;
+      const mov::Car& car = session.rally_car ();
+      const position_t pos = car.position ();
+      const direction_t fwd = car.forward ();
+      const speed_t speed =
+        length (velocity_value (car.velocity ())) * (u::m / u::s);
+      const terrain::RoadSample road =
+        ground.generated.road_surface ().nearest (plan (pos));
+      control_signal_t turn = 0.0f * control_signal[one];
+      if (road.found) {
+        const plan_direction_t fwd_dir = plan_unit_direction (
+          Vec2 (direction_value (fwd)[0], direction_value (fwd)[2]));
+        const bool reversed =
+          dot (plan_value (road.direction), plan_value (fwd_dir)) < 0.0f;
+        const plan_direction_t lane_dir =
+          reversed ? -road.direction : road.direction;
+        // Positive `across` lies to the left of `road.direction`.
+        const meters_t signed_across = reversed ? -road.across : road.across;
+        const plan_direction_t left_dir = plan_unit_direction (
+          Vec2 (-plan_value (lane_dir).z (), plan_value (lane_dir).x ()));
+        const plan_direction_t aim = plan_unit_direction (
+          plan_value (lane_dir) * 14.0f -
+          plan_value (left_dir) * meters_value (signed_across) * 1.15f);
+        const plan_direction_t car_left = plan_unit_direction (
+          Vec2 (-plan_value (fwd_dir).z (), plan_value (fwd_dir).x ()));
+        const scale_factor_t err =
+          std::clamp (
+            dot (plan_value (aim), plan_value (car_left)) * 2.4f, -1.0f, 1.0f) *
+          scale_factor[one];
+        turn = err.numerical_value_in (one) * control_signal[one];
+      }
+      const speed_t target_speed = 23.0f * (u::m / u::s);
+      const control_signal_t drive =
+        (speed < target_speed ? 0.85f : 0.15f) * control_signal[one];
+      return {
+        .turn = turn,
+        .drive = drive,
+        .look_yaw = look_yaw,
+        .look_pitch = look_pitch,
+      };
+    }
     if (demo == "downhill") {
       const auto& runs = ground.generated.trails ().downhills;
       if (driven != Machine::bike || m_options.downhill >= runs.size ())

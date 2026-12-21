@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 98.7,
       "files": 312,
-      "typed": 9594,
+      "typed": 9609,
       "raw_float": 50,
       "raw_vector": 77,
-      "escapes": 4096
+      "escapes": 4103
     },
     "Garden planner": {
       "share": 63.9,
@@ -138,12 +138,12 @@
       "escapes": 2600
     },
     "Vehicles & on-foot body": {
-      "share": 91.6,
+      "share": 91.7,
       "files": 63,
-      "typed": 4278,
+      "typed": 4315,
       "raw_float": 89,
       "raw_vector": 302,
-      "escapes": 1554
+      "escapes": 1588
     }
   }
 }
