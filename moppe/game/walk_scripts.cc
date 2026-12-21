@@ -1605,6 +1605,22 @@ namespace moppe::game {
                                       along (left, 0.6f * u::m)),
                              door);
           }
+    } else if (script == "birds" || script == "cranes" ||
+               script == "murmuration") {
+      const auto& flocks = s.session.logic ().m_flocks;
+      const auto site = script == "birds"    ? sky::Site::fence
+                        : script == "cranes" ? sky::Site::passage
+                                             : sky::Site::roost;
+      for (std::size_t i = 0; i < flocks.size (); ++i) {
+        if (flocks[i].site != site)
+          continue;
+        const auto at = flocks[i].centre;
+        const auto front = s.places.base.house.building.forward;
+        if (site == sky::Site::fence)
+          stand = { moved (at, along (front, 16.f * u::m)), at };
+        s.cameras.watch_flock (i, front);
+        break;
+      }
     } else if (script.starts_with ("animals") &&
                !s.session.animals ().animals ().empty ()) {
       // MOPPE_WALK=animals[:SPECIES]: a little outside the wariness of
@@ -1967,6 +1983,11 @@ namespace moppe::game {
     // By the bus's door: on board.
     if (script == "bus-ride") {
       input.toggle_mount = press (0.5f * u::s) > 0.0f;
+      return input;
+    }
+    if (script == "birds" || script == "cranes" || script == "murmuration") {
+      if (script == "birds" && t > 1.4f * u::s && t < 3.4f * u::s)
+        input.drive = ahead;
       return input;
     }
     if (script.starts_with ("animals")) {

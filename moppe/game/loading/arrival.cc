@@ -509,6 +509,11 @@ namespace moppe {
         "At the trailhead", "Letting out the animals and parking the bikes");
       m_places.let_out_animals (
         world_ground (), session (), m_home_base_position, m_spawn_position);
+      logic ().m_flocks = sky::settle (m_places,
+                                       world_ground (),
+                                       m_forest,
+                                       m_home_base_position,
+                                       recipe ().seed ().value);
       co_await m_arrival->announce ("At the trailhead",
                                     "Finding a place to moor the boat");
       // MOPPE_DEMO=boat: the autopilot takes the boat out instead, and

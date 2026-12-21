@@ -9,6 +9,7 @@
 #include <moppe/game/dust.hh>
 #include <moppe/game/fire_hose.hh>
 #include <moppe/game/fleet.hh>
+#include <moppe/game/flocks.hh>
 #include <moppe/game/heli_bucket.hh>
 #include <moppe/game/hens.hh>
 #include <moppe/game/hospitality.hh>
@@ -190,6 +191,7 @@ namespace moppe::game {
     // Where the subject stood a step ago, for how fast the animals find
     // it going.
     std::optional<position_t> m_last_subject;
+    std::vector<sky::Flock> m_flocks;
     Fishing m_fishing;
     // The eggs in each barn's nest boxes, four boxes a barn in the order
     // of the places' farms.

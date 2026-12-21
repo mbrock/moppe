@@ -742,6 +742,11 @@ namespace moppe {
                               0xb05000,
                               m_bus_riders);
       const auto ground = world_ground ();
+      sky::draw (m_world_dl.next (),
+                 logic ().m_flocks,
+                 frame.camera,
+                 places_period (),
+                 bus_time (logic ()));
       render_animals (r,
                       session ().animals ().animals (),
                       m_places.animal_floor (ground),

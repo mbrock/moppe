@@ -1,0 +1,88 @@
+#pragma once
+
+#include <moppe/game/animals.hh>
+#include <moppe/shared/game_clock.hh>
+
+namespace moppe::render {
+  class DrawList;
+}
+
+namespace moppe::game {
+  struct WorldGround;
+  struct WorldPlaces;
+  class ForestLandscape;
+  struct FrameCamera;
+
+  namespace sky {
+    enum class Kind {
+      wagtail,
+      tit,
+      swallow,
+      starling,
+      mallard,
+      sandpiper,
+      oystercatcher,
+      crane,
+      eagle
+    };
+    enum class Site {
+      fence,
+      roof,
+      sign,
+      tree,
+      field,
+      water,
+      bank,
+      coast,
+      crag,
+      roost,
+      passage
+    };
+    enum class Voice { whistle, trumpet, silent };
+    struct Species {
+      meters_t span;
+      frequency_t beat;
+      meters_t wary;
+      speed_t cruise;
+      meters_t height;
+      Voice voice = Voice::silent;
+    };
+    const Species& traits (Kind);
+
+    // One seat per resident. On passage the leader is the only anchor.
+    struct Flock {
+      Kind kind = Kind::starling;
+      Site site = Site::field;
+      unsigned seed = 0;
+      std::vector<position_t> seats;
+      int count = 0;
+      position_t centre {};
+      seconds_t lift {}, safe {};
+      radians_t escape {};
+      bool returning = false;
+    };
+    struct Pose {
+      position_t feet;
+      radians_t yaw, pitch, bank, stroke;
+      proportion_t spread;
+    };
+
+    std::vector<Flock> settle (const WorldPlaces&,
+                               const WorldGround&,
+                               const ForestLandscape&,
+                               position_t home,
+                               unsigned seed);
+    void step (std::span<Flock>,
+               const AnimalGround&,
+               std::span<const Presence>,
+               play_time_t now,
+               clock_time_t day,
+               seconds_t dt);
+    Pose pose (const Flock&, int member, play_time_t now);
+    void draw (render::DrawList&,
+               std::span<const Flock>,
+               const FrameCamera&,
+               plan_extent_t period,
+               play_time_t now);
+  }
+}

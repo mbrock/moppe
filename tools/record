@@ -87,6 +87,9 @@
 #                                                      (MOPPE_WALK=fish)
 #   boat-fish out in the boat, drifting, landing two, and under way again
 #                                                 (MOPPE_WALK=boat-fish)
+#   birds     approach starlings on the cottage fence and follow the flush
+#   cranes    fly alongside the V crossing the water
+#   murmuration  a fold of starlings above the water at dusk
 #   animals   the stock grazing, seen from beside them, and walked up to
 #             so that they move off              (MOPPE_WALK=animals,
 #             MOPPE_ANIMAL_CAMERA=6; MOPPE_WALK=animals:moose and the
@@ -491,6 +494,13 @@ case $scene in
         'wait 1.8' "release $(sweep_point 478 138)"
         'wait 8' 'down W' 'wait .7' 'down A' 'wait .4' 'up A'
         'wait .6' 'up W')
+    fi ;;
+  birds|cranes|murmuration)
+    stage MOPPE_WALK="$scene" MOPPE_HUD=none MOPPE_WEATHER=clear
+    if [[ $scene == murmuration ]]; then
+      stage MOPPE_CLOCK=17; : "${seconds:=10}"
+    else
+      stage MOPPE_CLOCK=9; : "${seconds:=7}"
     fi ;;
   animals) stage MOPPE_WALK=animals MOPPE_ANIMAL_CAMERA=6; : "${seconds:=36}" ;;
   cork|pan|dawn)

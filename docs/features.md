@@ -1586,6 +1586,10 @@ build, test, and change the code; read this when working on a feature.
   it out after the walker, slowly, walking at it pushes it, and `F` lets
   go; moved three metres it is free and `F` gets in again. `tools/record
   OUT.mp4 haul` and `bump` show both.
+- [Wild birds](birds.md): `tools/record OUT.mp4 birds` walks up to the
+  starlings on the cottage fence. `cranes` follows migrating common cranes,
+  `murmuration` the starlings gathering over water at dusk. Add `--audio`
+  for the mix at the player's ears, even when the camera flies away.
 - Animals (`moppe/game/animals.*`, drawn by `game/animal_render.*`;
   models `models/<species>.blend` from `tools/figure/animals.py`, the
   poultry from `tools/figure/hens.py`, `make animals`): North Swedish

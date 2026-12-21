@@ -1458,10 +1458,10 @@ namespace moppe::game {
 
   void tend_animals (GameSession& session,
                      const Surroundings& around,
+                     std::span<const MachineBody> traffic,
                      seconds_t interval) {
     GameLogicState& logic = session.logic ();
-    if (!around.animal_ground || session.animals ().animals ().empty () ||
-        interval <= 0.0f * u::s)
+    if (!around.animal_ground || interval <= 0.0f * u::s)
       return;
     {
       const position_t subject = session.subject_position ();
@@ -1514,6 +1514,28 @@ namespace moppe::game {
                               hours_since_midnight (logic.m_day_hours), 24.0)) *
                               si::hour,
                             interval);
+      if (!logic.m_flocks.empty ()) {
+        const auto now = bus_time (logic);
+        const auto passing = [&] (position_t at) {
+          if (group.empty ())
+            group.push_back (self);
+          group.push_back ({ .position = at, .machine = true });
+        };
+        // Reuse the buses and market trucks sampled for this step. The
+        // companion fleet also contains parked vehicles, which stay quiet.
+        for (const auto& body : traffic)
+          if (body.velocity.magnitude () > .5f * u::m / u::s)
+            passing (body.position);
+        for (const auto* line : { around.rail, around.ferry })
+          if (line)
+            line->each_bus (now, [&] (std::size_t, const BusPose& bus) {
+              passing (bus.position);
+            });
+        if (!group.empty ())
+          presences = group;
+        sky::step (
+          logic.m_flocks, ground, presences, now, logic.m_day_hours, interval);
+      }
     }
     lay_eggs (logic.m_nests, logic.m_day_hours, around.egg_seed);
   }

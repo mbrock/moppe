@@ -1,6 +1,7 @@
 // The capture cameras and the rest camera (capture_scripts.hh).
 
 #include <moppe/environment.hh>
+#include <moppe/game/bus.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/capture_scripts.hh>
 #include <moppe/game/market.hh>
@@ -400,6 +401,34 @@ namespace moppe::game {
                                       const WorldGround& ground,
                                       seconds_t interval) {
     const seconds_t dt = interval;
+    const auto& flocks = session.logic ().m_flocks;
+    if (watched_flock && *watched_flock < flocks.size ()) {
+      const auto& flock = flocks[*watched_flock];
+      const auto bird = sky::pose (flock, 0, bus_time (session.logic ()));
+      const auto up = unit_direction (Vec3 (0, 1, 0));
+      if (flock.site == sky::Site::passage) {
+        session.camera ().place_about (bird.feet,
+                                       displacement (Vec3 (4, -3, 9)),
+                                       displacement (Vec3 (0, 0, -5)));
+        m_lens = Lens { 39.f * u::deg };
+      } else if (flock.site == sky::Site::roost) {
+        session.camera ().place_about (flock.centre,
+                                       displacement (Vec3 (0, 46, 51)),
+                                       displacement (Vec3 (0, 59, 0)));
+        m_lens = Lens { 35.f * u::deg };
+      } else {
+        const auto rise = scalar_value (flock.lift / (3.f * u::s));
+        const auto side =
+          direction_of (flock.seats.front () - flock.seats.back ());
+        const auto eye = along (watch_side, (.74f + 5.f * rise) * u::m) +
+                         along (side, .85f * u::m) +
+                         along (up, (.13f - rise * 1.5f) * u::m);
+        session.camera ().place_about (
+          bird.feet, eye, along (up, .065f * u::m));
+        m_lens = Lens { (21.f + 25.f * rise) * u::deg };
+      }
+      return;
+    }
     static const meters_t distance = [] {
       const char* value = moppe::environment ("MOPPE_ANIMAL_CAMERA");
       return (value ? static_cast<float> (::atof (value)) : 0.0f) * u::m;

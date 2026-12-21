@@ -803,7 +803,7 @@ namespace moppe::game {
       auto& host = session.logic ().m_hospitality;
       if (host.carrying)
         market::fresh_round (host, bus_time (session.logic ()));
-      tend_animals (session, *around, dt);
+      tend_animals (session, *around, strangers, dt);
       return result;
     }
 

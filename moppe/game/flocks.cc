@@ -1,0 +1,324 @@
+#include <moppe/game/flocks.hh>
+#include <moppe/game/forest.hh>
+#include <moppe/game/world_places.hh>
+#include <moppe/gfx/signal.hh>
+#include <moppe/runtime/decision.hh>
+#include <moppe/shared/building_render.hh>
+
+#include <algorithm>
+#include <cmath>
+#include <random>
+
+namespace moppe::game::sky {
+  const Species& traits (Kind kind) {
+    // In Kind order. Only settle() populates the world. The other rows
+    // are starting points from docs/landscapes/birds.md for new encounters.
+    static constexpr auto pace = u::m / u::s;
+    static constexpr Species profiles[] {
+      { .28f * u::m, 11.f * u::Hz, 7.f * u::m, 9.f * pace, 3.f * u::m },
+      { .24f * u::m, 16.f * u::Hz, 5.f * u::m, 7.f * pace, 6.f * u::m },
+      { .34f * u::m, 8.f * u::Hz, 6.f * u::m, 12.f * pace, 4.f * u::m },
+      { .39f * u::m,
+        8.f * u::Hz,
+        13.f * u::m,
+        11.f * pace,
+        16.f * u::m,
+        Voice::whistle },
+      { .91f * u::m, 8.f * u::Hz, 22.f * u::m, 17.f * pace, 12.f * u::m },
+      { .36f * u::m, 10.f * u::Hz, 16.f * u::m, 10.f * pace, .4f * u::m },
+      { .82f * u::m, 6.f * u::Hz, 35.f * u::m, 14.f * pace, 3.f * u::m },
+      { 2.22f * u::m,
+        2.45f * u::Hz,
+        120.f * u::m,
+        17.f * pace,
+        65.f * u::m,
+        Voice::trumpet },
+      { 2.1f * u::m, 2.5f * u::Hz, 140.f * u::m, 15.f * pace, 50.f * u::m }
+    };
+    return profiles[static_cast<unsigned> (kind)];
+  }
+
+  std::vector<Flock> settle (const WorldPlaces& places,
+                             const WorldGround& land,
+                             const ForestLandscape& forest,
+                             position_t home,
+                             unsigned seed) {
+    std::vector<Flock> out;
+    std::mt19937 rng (seed ^ 0xb17d5u);
+    const auto add = [&] (Site site,
+                          std::vector<position_t> seats,
+                          Kind kind = Kind::starling,
+                          int group = 0) {
+      const auto anchor = seats.front ();
+      const auto n = static_cast<int> (seats.size ());
+      out.push_back ({ .kind = kind,
+                       .site = site,
+                       .seed = unsigned (rng ()),
+                       .seats = std::move (seats),
+                       .count = group ? group : n,
+                       .centre = anchor });
+    };
+    const auto& house = places.base.house;
+    if (house.valid) {
+      // Post tops of record_house_yard, in the cottage's own frame.
+      const auto frame = building_frame (house.building);
+      std::vector<position_t> posts;
+      for (auto x : { .6f, 2.f, 3.4f, 4.8f })
+        posts.push_back (position (frame.transform_point (Vec3 (
+          x, meters_value (mesh_primitives::RailFence {}.height), 4.6f))));
+      add (Site::fence, std::move (posts));
+    }
+    for (const auto& farm : places.layout.farms)
+      if (farm.kept && !farm.ruined)
+        for (const auto& b : farm.buildings)
+          if (b.kind == Building::Kind::barn) {
+            const auto frame = building_frame (b);
+            std::vector<position_t> ridge;
+            // tools/figure/farm.py: BARN_RIDGE + ridge board.
+            for (int i = -4; i <= 4; ++i)
+              ridge.push_back (
+                position (frame.transform_point (Vec3 (i * 1.15f, 7.56f, 0))));
+            add (Site::roof, std::move (ridge));
+          }
+    for (const auto& stop : places.bus.stops ())
+      if (rng () % 3 == 0) {
+        const auto base =
+          stop.sign.point_for (terrain::world_origin, home, land.period ());
+        add (Site::sign,
+             { at_height (plan (base), y_of (base) + 2.55f * u::m) });
+      }
+
+    const auto ground = places.animal_ground (land);
+    const auto fraction = [&] { return (rng () >> 8) * 0x1p-24f; };
+    int trees = 0, fields = 0, flights = 0;
+    for (int i = 0; i < 600; ++i) {
+      const auto x = fraction ();
+      const auto z = fraction ();
+      const auto p =
+        i < 150
+          ? plan (home) + plan_displacement ((x - .5f) * 800.f * u::m,
+                                             (z - .5f) * 800.f * u::m)
+          : plan_position (x * x_of (ground.period), z * z_of (ground.period));
+      const auto at = terrain::at_elevation (p, land.elevation (p));
+      if (!ground.dry (p)) {
+        if (flights < 24 && (i >= 150 || flights < 2)) {
+          const auto water = terrain::at_elevation (p, land.still_water (p));
+          add (Site::passage, { water }, Kind::crane, 13 + rng () % 16);
+          if (flights % 6 == 0)
+            add (Site::roost, { water });
+          ++flights;
+        }
+        continue;
+      }
+      const auto cover = ground.pasture (p);
+      if (trees < 12 && cover.forest > .25f * proportion[one]) {
+        std::vector<position_t> crowns;
+        for (const auto& t : forest.gather_trunks (at, 14.f * u::m)) {
+          const auto species = static_cast<render::ForestSpecies> (t.species);
+          if (species == render::ForestSpecies::Conifer ||
+              species == render::ForestSpecies::Snag)
+            crowns.push_back (
+              t.point (t.height /
+                       (species == render::ForestSpecies::Snag ? .95f : .9f)));
+          if (crowns.size () == 5)
+            break;
+        }
+        if (!crowns.empty ()) {
+          add (Site::tree, std::move (crowns));
+          ++trees;
+        }
+      } else if (fields < 45 && cover.forest < .13f * proportion[one] &&
+                 (cover.grazed > .1f * proportion[one] ||
+                  cover.fell + cover.bog < .1f * proportion[one])) {
+        std::vector<position_t> seats;
+        for (int j = 0; j < 12; ++j) {
+          const auto east = (j % 4 + fraction () * .6f) * 1.4f * u::m;
+          const auto q = p + plan_displacement (
+                               east, (j / 4 + fraction () * .6f) * 1.6f * u::m);
+          if (ground.dry (q) && !land.on_road (q, 1.f * u::m, true) &&
+              ground.ground (q) == land.elevation (q))
+            seats.push_back (terrain::at_elevation (q, land.elevation (q)));
+        }
+        if (seats.size () == 12) {
+          add (Site::field, std::move (seats));
+          ++fields;
+        }
+      }
+    }
+    return out;
+  }
+
+  namespace {
+    struct Facts {
+      bool danger, outing;
+      bool operator== (const Facts&) const = default;
+    };
+    enum class Action { settle, circle };
+    using Turn = runtime::Decision<Facts, Action>;
+    Turn::Rule guard () {
+      for (;;) {
+        const auto facts = std::get<Facts> (co_yield Turn::begin ());
+        if (facts.danger)
+          co_yield Turn::veto (
+            [] (const Action& a) { return a == Action::settle; });
+      }
+    }
+    Turn::Rule routine () {
+      for (;;) {
+        const auto facts = std::get<Facts> (co_yield Turn::begin ());
+        co_yield Turn::offer (facts.outing ? Action::circle : Action::settle);
+      }
+    }
+    Turn::Rule refuge () {
+      for (;;) {
+        co_yield Turn::begin ();
+        co_yield Turn::offer (Action::circle);
+      }
+    }
+    Turn::Game rules () {
+      Turn::Game game;
+      game.add (routine ());
+      game.add (guard ());
+      game.add (refuge ());
+      return game;
+    }
+    constexpr auto climb = 3.f * u::s;
+    constexpr auto quiet = 5.f * u::s;
+  }
+
+  void step (std::span<Flock> flocks,
+             const AnimalGround& ground,
+             std::span<const Presence> visitors,
+             play_time_t now,
+             clock_time_t day,
+             seconds_t dt) {
+    static thread_local runtime::CachedDecision<Facts, Action> decision (
+      rules ());
+    const auto hour = std::fmod (hours_since_midnight (day), 24.);
+    const bool awake = hour >= 5 && hour < 21;
+    for (auto& f : flocks) {
+      const auto& bird = traits (f.kind);
+      if (f.site == Site::roost) {
+        const auto dusk = std::min ((hour - 16.5) * 4, (18. - hour) * 4);
+        f.count = int (320 * std::clamp (dusk, 0., 1.));
+        continue;
+      }
+      if (f.site == Site::passage) {
+        const auto start = f.seats.front ();
+        const auto distance =
+          bird.cruise * seconds_between (now, play_time (0));
+        const auto p = terrain::wrap (
+          plan (start) +
+            plan_displacement (9.f * u::m *
+                                 libm::sin (distance / (110.f * u::m) * u::rad),
+                               distance),
+          ground.period);
+        auto floor = y_of (start);
+        for (int k : { -1, 0, 1 })
+          floor = std::max (
+            floor,
+            y_of (terrain::at_elevation (
+              p, ground.ground (p + plan_displacement ({}, k * 30.f * u::m)))));
+        f.centre = at_height (p, floor + bird.height);
+        continue;
+      }
+      const auto cycle =
+        std::fmod (seconds_into_play (now) + f.seed % 127, 127.);
+      const bool outing = awake && cycle < (hour < 7 || hour > 18 ? 39 : 14);
+      auto nearest = meters_t::max ();
+      for (const auto& v : visitors) {
+        const auto reach = bird.wary * (v.machine ? 2.4f : 1.f);
+        const auto d =
+          terrain::nearest_image (f.centre, v.position, ground.period) -
+          v.position;
+        if (d.magnitude () >= reach + 30.f * u::m)
+          continue;
+        for (const auto& seat : f.seats) {
+          const auto away =
+            terrain::nearest_image (seat, v.position, ground.period) -
+            v.position;
+          const auto range = away.magnitude ();
+          if (range < reach && range < nearest) {
+            nearest = range;
+            if (f.lift == seconds_t {})
+              f.escape = libm::atan2 (x_of (away), z_of (away));
+          }
+        }
+      }
+      f.safe = nearest < meters_t::max ()
+                 ? quiet
+                 : std::max (seconds_t {}, f.safe - dt);
+      const bool fly =
+        decision.choose ({ f.safe > seconds_t {}, outing }) == Action::circle;
+      f.returning = !fly;
+      f.lift =
+        std::clamp (f.lift + (fly ? dt : -dt * .65f), seconds_t {}, climb);
+    }
+  }
+
+  Pose pose (const Flock& f, int i, play_time_t now) {
+    const auto& bird = traits (f.kind);
+    const auto t = seconds_between (now, play_time (0));
+    const auto phase = (f.seed % 101 * .13f + i * 2.4f) * u::rad;
+    const auto wave = libm::sin (phase + t * 1.2f * u::rad / u::s);
+    const auto beat = phase + (2.f * PI * u::rad) *
+                                scalar_value (t * bird.beat) *
+                                (1.f + .025f * libm::sin (phase));
+    const auto stroke = (.13f + .81f * libm::sin (beat)) * u::rad;
+    if (f.site == Site::roost) {
+      // A travelling fold: neighbours turn together, with a delay down
+      // the length of the stream. Keep the sky between the ribbons.
+      const auto turn = t * .61f * u::rad / u::s - (i % 80) * .018f * u::rad;
+      const auto bank = libm::sin (turn * 3.f);
+      const auto r = (16.f + 2.f * libm::cos (phase) + (i / 80) * 1.1f) * u::m;
+      const auto offset = displacement (
+        r * libm::sin (turn),
+        (59.f + 5.f * bank + 2.f * libm::sin (phase) + wave) * u::m,
+        r * libm::cos (turn));
+      return { f.centre + as_move (offset),
+               turn + .5f * PI * u::rad,
+               .3f * libm::cos (turn * 3.f) * u::rad,
+               bank * u::rad,
+               stroke,
+               1.f * proportion[one] };
+    }
+    if (f.site == Site::passage) {
+      const int rank = (i + 1) / 2;
+      const auto side = i % 2 ? 1.f : -1.f;
+      const auto offset =
+        displacement ((side * rank * 2.5f + wave * .34f) * u::m,
+                      (.28f * wave + .12f * rank) * u::m,
+                      (-rank * 2.35f + .55f * libm::cos (phase)) * u::m);
+      return { f.centre + as_move (offset),
+               {},
+               {},
+               .07f * wave * u::rad,
+               stroke * smoothstep (-1.f, -.6f, wave),
+               1.f * proportion[one] };
+    }
+    const auto age = f.lift - (i % 7) * .062f * u::s;
+    const auto seat = f.seats[i];
+    if (age <= seconds_t {})
+      return { seat, phase, {}, {}, {}, {} };
+    // Expand into staggered lanes around a shared turn. The escape vector
+    // washes out: peers need no packet for a bird or its wing phase.
+    const auto rise = std::min (1.f, scalar_value (age / (climb - .4f * u::s)));
+    const auto spread = smoothstep (0.f, .12f, rise);
+    const auto radius = 17.f * u::m;
+    const auto orbit = (f.seed % 43 * .15f - i * .105f) * u::rad +
+                       scalar_value (bird.cruise * t / radius) * u::rad;
+    const auto r = radius * rise + (i % 3 - 1) * 1.7f * u::m * rise;
+    const auto dart =
+      rise == 1.f ? meters_t {} : 7.f * u::m * libm::sin (rise * PI * u::rad);
+    const auto offset =
+      displacement (r * libm::sin (orbit) + dart * libm::sin (f.escape),
+                    rise * (bird.height + (wave + i % 4) * u::m),
+                    r * libm::cos (orbit) + dart * libm::cos (f.escape));
+    const auto radial = (f.returning ? -.65f : 1.f) * (1.f - rise);
+    const auto yaw =
+      libm::atan2 (rise * libm::cos (orbit) + radial * x_of (offset) / radius,
+                   -rise * libm::sin (orbit) + radial * z_of (offset) / radius);
+    return { seat + as_move (offset), yaw,    radial * .55f * u::rad,
+             -.44f * rise * u::rad,   stroke, spread * proportion[one] };
+  }
+}

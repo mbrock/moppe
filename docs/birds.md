@@ -1,0 +1,42 @@
+# Wild birds
+
+Common starlings and common cranes use `moppe::game::sky` in
+`moppe/game/flocks.hh`. The [field guide](landscapes/birds.md) covers all
+nine `Kind`s. The other seven have initial measurements in `traits`, not
+live populations. Barn poultry still use `hens.hh`.
+
+## Add an encounter
+
+1. In `flocks.cc`, check the species row in `traits`: span, complete beats
+   per second, flush radius on foot, cruise speed, height above the site
+   and voice. `silent` is the default. Game time supplies hours, not a
+   calendar. Don't infer the season from the player's computer.
+2. In `settle`, select a site from the world plan. For example, to place a
+   pair on two dry stones, call `add (Site::bank, { a, b }, Kind::sandpiper)`
+   with two `position_t` foot points. Each seat belongs to one member.
+   Keep them within 30 m of the first, in the same torus image. Use the
+   seeded generator in a fixed order, never the local camera or resident
+   tiles. `Site::passage` takes one origin and a fourth argument for the
+   formation size. `Site::roost` takes one anchor and sets its count at dusk.
+3. `step` owns the flock decision, `pose` the member's flight. Ordinary
+   perches inherit the daytime outings, NXT danger veto and return. Put a
+   different flight path alongside the V and the dusk fold in `pose`.
+   It must work at an arbitrary shared bus time without stepping individual
+   birds. A `Pose` gives feet, yaw from +Z toward +X, nose-up pitch, bank,
+   stroke angle and wing spread. Keep it independent of visibility.
+4. For a distinct silhouette, adapt `body` and `wings` in `flock_render.cc`.
+   One model metre represents one span. The distant mesh uses 11 triangles
+   in flight and three at rest. Keep the same draw state so the entire
+   flock shares a run. Use `Voice::whistle` or `Voice::trumpet`, or add a
+   call to `game_audio.cc` and `shared/atmosphere.*`. The mixer already
+   pans the lead bird and follows wing strokes.
+
+`GameLogicState` checkpoints the flock. Players share the world seed,
+day and bus clocks and see each other's presence through the same snapshots
+as the herds. A remote approach can start a flush a packet later. Once the
+birds climb, their orbit no longer depends on the approach. No bird poses
+travel over the network.
+
+Record `birds`, `cranes` or `murmuration` with `tools/record`. The walk
+scripts select real flocks in the plan; a world without the corresponding
+habitat won't stage that shot.

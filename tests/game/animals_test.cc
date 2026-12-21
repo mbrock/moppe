@@ -1,5 +1,7 @@
 #include <moppe/game/animal_render.hh>
 #include <moppe/game/animals.hh>
+#include <moppe/game/flocks.hh>
+#include <moppe/game/frame_view.hh>
 
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>
@@ -57,6 +59,50 @@ namespace {
       7));
     return animals;
   }
+}
+
+MOPPE_TEST (a_machine_across_the_seam_flushes_the_same_birds_for_both_players) {
+  const auto ground = animals_test_country ();
+  const auto seat = position (Vec3 (2, 100, 50));
+  sky::Flock flock { .seats = { seat }, .count = 1, .centre = seat };
+  Presence people[] { { .position = position (Vec3 (1980, 100, 50)) },
+                      { .position = position (Vec3 (900, 100, 50)) } };
+  const auto advance = [&] (sky::Flock& f, int steps) {
+    for (int i = 0; i < steps; ++i)
+      sky::step ({ &f, 1 },
+                 ground,
+                 people,
+                 play_time (40 + i / 30.),
+                 clock_time (9),
+                 (1.f / 30) * u::s);
+  };
+  advance (flock, 30);
+  MOPPE_CHECK (flock.lift == seconds_t {});
+  auto peer = flock;
+  people[0].machine = true;
+  advance (flock, 120);
+  std::swap (people[0], people[1]);
+  advance (peer, 115);
+  const auto flying = sky::pose (flock, 0, play_time (44));
+  MOPPE_CHECK (y_of (flying.feet) > 114.f * u::m);
+  MOPPE_CHECK (flying.feet == sky::pose (peer, 0, play_time (44)).feet);
+  people[1].machine = false;
+  advance (flock, 330);
+  MOPPE_CHECK (sky::pose (flock, 0, play_time (55)).feet == seat);
+}
+
+MOPPE_TEST (the_evening_flock_fits_in_one_distant_draw) {
+  sky::Flock flock { .site = sky::Site::roost,
+                     .centre = position (Vec3 (0, 0, 110)) };
+  const auto ground = animals_test_country ();
+  const auto now = play_time (24);
+  render::DrawList dl;
+  sky::step ({ &flock, 1 }, ground, {}, now, clock_time (17), .02f * u::s);
+  sky::draw (dl, { &flock, 1 }, {}, ground.period, now);
+  MOPPE_CHECK (flock.count >= 200 && dl.runs ().size () == 1);
+  MOPPE_CHECK (dl.vertices ().size () <= 36u * flock.count);
+  sky::step ({ &flock, 1 }, ground, {}, now, clock_time (12), .02f * u::s);
+  MOPPE_CHECK (flock.count == 0);
 }
 
 MOPPE_TEST (the_stock_grazes_round_its_farm_and_keeps_out_of_the_water) {

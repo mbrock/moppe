@@ -556,6 +556,9 @@ namespace moppe::game {
         follow (sound.pan, goal.pan, .05f * u::s);
       };
       move (s.river, target.river, .22f * u::s);
+      move (s.whistle, target.whistle, .04f * u::s);
+      move (s.trumpet, target.trumpet, .09f * u::s);
+      move (s.wings, target.wings, .045f * u::s);
       move (s.horn, target.horn, .37f * u::s);
       move (s.diesel, target.diesel, .16f * u::s);
       move (s.bike.pipe, target.bike.pipe, .13f * u::s);
@@ -611,6 +614,16 @@ namespace moppe::game {
         song = .024f * s.birds.numerical_value_in (one) * shape * shape *
                std::sin (cycle (m_song, note));
       }
+      const auto whistle = cycle (
+        m_whistle,
+        (1960.f + 490.f * s.whistle.gain.numerical_value_in (one)) * u::Hz);
+      const auto trumpet = cycle (
+        m_trumpet,
+        (590.f + 86.f * s.trumpet.gain.numerical_value_in (one)) * u::Hz);
+      const auto calls =
+        .026f * std::sin (whistle + .2f * std::sin (2 * whistle));
+      const auto brass =
+        .045f * (std::sin (trumpet) + .66f * std::sin (3 * trumpet));
       // Two slightly beating ranks, with more brass under pressure.
       const auto a = cycle (m_reed, (146.f + .35f * gust) * u::Hz);
       const auto b = cycle (m_fifth, (219.7f + .29f * swell) * u::Hz);
@@ -666,6 +679,8 @@ namespace moppe::game {
           ear.pop = .13f + .10f * noise ();
         const auto pan = (.064f + ear.pop) * noise ();
         const auto environment =
+          level (s.whistle) * calls + level (s.trumpet) * brass +
+          level (s.wings) * .28f * (ear.air - ear.bass) +
           bed * (wash + song * (i ? .54f : 1.f)) + level (s.horn) * horn +
           echo + level (s.diesel) * engine + level (s.bike.pipe) * bike +
           level (s.sizzle) * pan + level (s.fire) * fire[i] +

@@ -29,6 +29,7 @@
 
 namespace moppe::game {
   class BusLine;
+  struct MachineBody;
   struct ConvivialPlacesPlan;
   class GameSession;
   struct GameLogicState;
@@ -215,8 +216,10 @@ namespace moppe::game {
                      seconds_t dt);
   // And after: the animals and the hens mind everyone about, and the
   // hens lay.
-  void
-  tend_animals (GameSession& session, const Surroundings& around, seconds_t dt);
+  void tend_animals (GameSession& session,
+                     const Surroundings& around,
+                     std::span<const MachineBody> traffic,
+                     seconds_t dt);
 }
 
 #endif

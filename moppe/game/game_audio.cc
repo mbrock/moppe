@@ -85,6 +85,35 @@ namespace moppe::game {
       };
     };
 
+    const auto now = bus_time (logic ());
+    for (const auto& flock : logic ().m_flocks) {
+      if (!flock.count)
+        continue;
+      const auto voice = sky::traits (flock.kind).voice;
+      const auto reach = (voice == sky::Voice::trumpet ? 390.f : 48.f) * u::m;
+      if ((terrain::nearest_image (flock.centre, ear, period) - ear)
+            .magnitude () > reach + 32.f * u::m)
+        continue;
+      const auto leader = sky::pose (flock, 0, now);
+      auto wings = source (leader.feet, 18.f * u::m);
+      wings.gain *= leader.spread.numerical_value_in (one) *
+                    (.5f + .5f * libm::sin (leader.stroke));
+      if (wings.gain > scene.wings.gain)
+        scene.wings = wings;
+      const auto phrase =
+        std::fmod (seconds_into_play (now) + flock.seed % 13, 13.);
+      if (phrase < .21 || (phrase > .37 && phrase < .54) ||
+          (flock.safe > seconds_t {} && flock.lift < .22f * u::s)) {
+        if (voice == sky::Voice::silent)
+          continue;
+        auto& call =
+          voice == sky::Voice::trumpet ? scene.trumpet : scene.whistle;
+        const auto sound = source (leader.feet, reach);
+        if (sound.gain > call.gain)
+          call = sound;
+      }
+    }
+
     if (const auto& k = m_places.riga.kalna) {
       auto& cue = scene.yard;
       const auto& play = logic ().m_riga.yard;
@@ -226,7 +255,6 @@ namespace moppe::game {
         scene.river_shadow = shadow (bank - ear);
     }
 
-    const auto now = bus_time (logic ());
     const auto& ferry = m_places.lift.ferry ();
     // The first two seconds under way, in either direction. Looking back
     // on the timetable also works after a checkpoint or a wait at the dock.

@@ -103,6 +103,10 @@ namespace moppe::game {
 
     // MOPPE_WALK=animals: the animal the walk began by, to film from the
     // side `side` of it (or the side last filmed from).
+    void watch_flock (std::size_t flock, direction_t side) {
+      watched_flock = flock;
+      watch_side = side;
+    }
     void watch (std::size_t animal, std::optional<direction_t> side) {
       watched = animal;
       if (side)
@@ -203,6 +207,7 @@ namespace moppe::game {
     };
     // The animal camera's subject, its side of it, and its eased aim.
     std::optional<std::size_t> watched;
+    std::optional<std::size_t> watched_flock;
     direction_t watch_side = unit_direction (Vec3 (1, 0, 0));
     std::optional<TrackingPoint> watch_target;
     // Elapsed orbit time. For the boat, also the subject and its
