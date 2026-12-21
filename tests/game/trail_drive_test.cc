@@ -87,6 +87,20 @@ MOPPE_TEST (a_click_follows_the_chosen_road_through_a_crossing) {
   MOPPE_CHECK (!surface.link (RoadSample {}));
 }
 
+MOPPE_TEST (a_sounded_leg_crosses_the_seam_and_slows_at_the_landing) {
+  using namespace moppe::tests::ride;
+  auto route =
+    water_path (std::array { place (240), place (24) }, "Bay", period);
+  MOPPE_CHECK (route && route->water && route->distance == 40.f * u::m);
+  auto ride = RoadRide::from_post (route, period);
+  MOPPE_CHECK (ride.has_value ());
+  const auto lead = ride->follow ({}, period, place (14), pace);
+  MOPPE_CHECK (lead && ride->readout ()->remaining == 10.f * u::m);
+  InputFrame input {};
+  MOPPE_CHECK (lead->helm (input, {}, pace));
+  MOPPE_CHECK (input.following_path && input.drive < 0.f * control_signal[one]);
+}
+
 MOPPE_TEST (a_clicked_loop_crosses_the_world_seam_either_way) {
   using namespace moppe::tests::ride;
   RoadNetwork roads;

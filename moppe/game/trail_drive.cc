@@ -597,13 +597,18 @@ namespace moppe::game {
       return false;
     // A jet needs thrust to turn. Keep the pump running through a bend
     // and take power off early enough to coast up to the landing.
-    const auto pace = std::min (cruise, end / (2.f * u::s));
-    input.turn = std::clamp (2.2f * radians_value (angle), -1.f, 1.f) *
-                 control_signal[one];
+    const auto pace = std::min (cruise, end / (3.5f * u::s));
+    input.turn =
+      std::clamp (4.f * radians_value (angle), -1.f, 1.f) * control_signal[one];
+    const bool turning = end > 12.f * u::m && abs (angle) > .35f * u::rad;
     input.drive = std::clamp (.6f + .09f * speed_value (pace - speed),
-                              abs (angle) > .35f * u::rad ? .9f : .32f,
+                              turning ? .9f : .32f,
                               1.f) *
                   control_signal[one];
+    if (!turning && end < 40.f * u::m && speed > pace + 1.f * u::m / u::s) {
+      input.turn = {};
+      input.drive = -1.f * control_signal[one];
+    }
     input.following_path = true;
     return true;
   }

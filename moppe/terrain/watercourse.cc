@@ -1778,6 +1778,7 @@ namespace moppe::terrain {
     const auto stage = flood.water_levels ();
     const auto& grid = water.domain ();
     std::vector<bool> visited (bed.size ());
+    std::vector<bool> connected (lakes.water_bodies ().size ());
     std::vector<CellIndex> channel;
     constexpr auto depth = 1.2f * u::m;
     bool changed = false;
@@ -1787,10 +1788,19 @@ namespace moppe::terrain {
         changed = true;
       }
     };
-    // A shallow delta can run well past the last flowing sample. Clear
-    // the submerged apron on this body only, never the beach above it.
+    // A cliff one sample away can close the inside of a bend within a
+    // metre of the centre. Leave a dry lip beside the wet shoulder.
+    const auto bank = [&] (std::size_t i) {
+      grid.visit_neighbourhood (grid.index (i), [&] (TerrainIndex at, auto) {
+        const auto j = grid.offset (at);
+        if (level[j] <= bed[j] && bed[j] > level[i] + .5f * u::m) {
+          level[j] = level[i];
+          cut (j, -.5f * u::m);
+        }
+      });
+    };
+    // A shallow delta can run well past the last flowing sample.
     const auto apron = [&] (CellIndex centre) {
-      const auto body = lakes.body_at (centre);
       const auto radius = std::min (
         12, int (std::ceil (scalar_value (150.f * u::m / grid.spacing_x ()))));
       for (int z = -radius; z <= radius; ++z)
@@ -1799,11 +1809,12 @@ namespace moppe::terrain {
             continue;
           const CellIndex j { static_cast<std::uint32_t> (
             grid.offset (grid.shifted (grid.index (centre), x, z))) };
-          if (flood.ocean[centre] ? !flood.ocean[j] : lakes.body_at (j) != body)
+          if (!flood.ocean[j])
             continue;
           if (stage[j] >= bed[j]) {
             level[j] = std::max (level[j], stage[j]);
             cut (j, .85f * u::m);
+            bank (j.value);
           }
         }
     };
@@ -1816,7 +1827,8 @@ namespace moppe::terrain {
       auto i = lake.outlet_cell;
       if (i == no_cell)
         continue;
-      apron (i);
+      connected[lake.id.value] = true;
+      const auto first = channel.size ();
       while (i != no_cell && !visited[i]) {
         visited[i] = true;
         channel.push_back (i);
@@ -1824,26 +1836,70 @@ namespace moppe::terrain {
         // painted thread use the flood's spill elevation instead.
         if (level[i] <= bed[i])
           level[i] = stage[i];
-        cut (i, depth);
-        if (flood.ocean[i]) {
-          apron (i);
+        if (flood.ocean[i])
           break;
-        }
         i = drainage.receiver[i];
       }
+      // Spread abrupt drops over the approach. Work back from the
+      // mouth or the already graded trunk. Keep lake levels fixed.
+      const auto rise = .14f * grid.spacing_x ();
+      for (auto n = channel.size (); n > first; --n) {
+        const auto cell = channel[n - 1], down = drainage.receiver[cell];
+        const auto body = lakes.body_at (cell);
+        if (!flood.ocean[cell] && down != no_cell &&
+            (body == no_water_body ||
+             lakes.water_body (body).classification != WaterBodyClass::Lake))
+          level[cell] = std::min (level[cell], level[down] + rise);
+        cut (cell, depth);
+      }
     }
-    // Bilinear sampling can pinch two diagonally adjacent wet cells
-    // shut. Give the hull room to turn, without cutting through cliffs.
-    constexpr auto bank = 2.f * u::m;
-    for (auto i : channel)
+    // A sill can separate the landing from the outlet even inside a
+    // single lake. Keep the census shoreline and the deep bed intact.
+    for (std::size_t i = 0; i < bed.size (); ++i) {
+      const auto body = lakes.body_at (CellIndex { std::uint32_t (i) });
+      if (body != no_water_body && connected[body.value] &&
+          stage[i] >= bed[i]) {
+        level[i] = std::max (level[i], stage[i]);
+        cut (i, .85f * u::m);
+      }
+    }
+    // At a diagonal crossing the sampler gives half the weight to the
+    // two banks. Cut those corners at the halfway stage, even on a
+    // steep reach. Otherwise two deep soundings can hide a dry sill.
+    for (auto i : channel) {
+      const auto j = drainage.receiver[i];
+      if (flood.ocean[i] || j == no_cell)
+        continue;
+      const auto [x, z] = grid.index (i);
+      const auto [a, b] = grid.index (j);
+      if (x == a || z == b)
+        continue;
+      for (auto k : { grid.offset ({ x, b }), grid.offset ({ a, z }) }) {
+        if (visited[k])
+          continue;
+        if (level[k] <= bed[k])
+          level[k] = level[i] + .5f * (level[j] - level[i]);
+        cut (k, .85f * u::m);
+      }
+    }
+    // Widen low banks for the hull's swing on bends.
+    for (auto i : channel) {
+      if (flood.ocean[i])
+        apron (i);
+      bank (i.value);
       grid.visit_neighbourhood (grid.index (i), [&] (TerrainIndex at, auto) {
         const auto j = grid.offset (at);
-        if (visited[j] || abs (stage[j] - stage[i]) > bank)
+        if (visited[j])
           return;
-        if (level[j] <= bed[j])
-          level[j] = std::min (bed[j], level[i]);
-        cut (j, .7f * u::m);
+        if (abs (stage[j] - stage[i]) <= 2.f * u::m) {
+          if (level[j] <= bed[j])
+            level[j] = std::min (bed[j], level[i]);
+          cut (j, .7f * u::m);
+        }
+        if (level[j] > bed[j])
+          bank (j);
       });
+    }
     return changed;
   }
 

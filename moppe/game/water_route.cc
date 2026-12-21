@@ -73,6 +73,17 @@ namespace moppe::game {
             return false;
         return true;
       };
+    // A nearby tap may share the hull's grid cell. Don't double back
+    // to its centre before heading for the tap.
+    const auto direct = terrain::nearest_image (pin, from, period);
+    if (length (direct - from) < 3.f * u::m)
+      return { DrivePlan::already_here, {} };
+    if (length (direct - from) <= 2.f * step && wet (direct, draft) &&
+        clear (from, direct, draft))
+      return { DrivePlan::found,
+               water_path (
+                 std::array { from, direct }, std::move (name), period) };
+
     // A bank or pier pin ends in the nearest water. Never snap the
     // starting hull across a spit just because another channel is near.
     const auto anchor = [&] (plan_position_t p, bool start) {
@@ -161,6 +172,15 @@ namespace moppe::game {
     line.push_back (from);
     std::vector<std::size_t> junctions;
     for (auto id = start;; id = visits.at (id).next) {
+      // Don't steer past an offshore pin and turn back to it from
+      // the last sounding. Keep the sounding for a dry landing.
+      if (id == end) {
+        const auto target = terrain::nearest_image (pin, line.back (), period);
+        if (wet (target, draft) && clear (line.back (), target, draft)) {
+          append_water_leg (*path, target);
+          break;
+        }
+      }
       append_water_leg (
         *path, terrain::nearest_image (site (id), line.back (), period));
       if (id == end)
@@ -168,12 +188,11 @@ namespace moppe::game {
       if (line.size () > 1 && incoming[id] > 1)
         junctions.push_back (line.size () - 1);
     }
-    const auto target = terrain::nearest_image (pin, line.back (), period);
-    if (wet (target, draft) && clear (line.back (), target, draft))
-      append_water_leg (*path, target);
-    if (path->distance < 2.f * u::m)
+    if (path->distance < 3.f * u::m)
       return { DrivePlan::already_here, {} };
     for (auto i : junctions) {
+      if (i + 1 == line.size ())
+        break;
       const auto a = plan_value (direction_of (line[i] - line[i - 1]));
       const auto b = plan_value (direction_of (line[i + 1] - line[i]));
       using Turn = PostedRoute::Turn;

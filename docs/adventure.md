@@ -421,6 +421,15 @@ chevrons light up. `exits` excludes the incoming arm and walking trails.
 routes from its far end to the road nearest the signed place. Unsigned
 arms read “Road” and end at the next graph node.
 
+On a jet ski or boat, tap the water or choose a pin in the atlas.
+`plan_water` checks depth and ice between samples and prefers deep water.
+A shore pin can end up to 60 m offshore. `water_path` takes an already
+sounded line, starting with the hull. Both feed `ride_to` a water
+`PostedRoute`. The same card announces confluences, including straight
+ones, without offering road exits. The helm slows on approach and gives
+back control at the end. Run `tools/record out.mp4 upstream` for the
+80 km world's sea-to-lake trip at 30×.
+
 On the published 80 km play world (seed 123, 4096 samples), **112 of
 130 drivable forks** have a board name or a derivable name for every
 drivable exit. Counting both directions of a loop, 375 of 393 exits
