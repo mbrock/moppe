@@ -1,5 +1,8 @@
 # Landscape references
 
+Follow [nine birds along a Nordic road](birds.md) from a fence post to
+the first ridge. Compare their silhouettes, calls and escape routes.
+
 See [which plants grow together](vegetation.md) for seasonal silhouettes,
 site selection and the forest and shrub placement rules.
 

@@ -138,7 +138,7 @@ for path in files:
             ('docs', 'landscapes'), ('docs', 'light'), ('ideas', 'second-bowl')):
         copy(path)
 for gallery in (out / 'docs/landscapes/index.html', out / 'docs/light/index.html'):
-    gallery.write_text(gallery.read_text().replace('README.md', 'README.html'))
+    gallery.write_text(gallery.read_text().replace('.md"', '.html"'))
 for name in ('site.css', 'site.js', 'demo.js'):
     shutil.copy(source / name, out)
 
