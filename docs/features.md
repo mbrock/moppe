@@ -954,6 +954,11 @@ build, test, and change the code; read this when working on a feature.
   time, weather, player and camera positions, view directions, vertical field
   of view and viewport. Positions are in metres in X, Y, Z order with Y up.
   Add the camera's eye residual for the sub-millimetre render offset.
+  Use `Shift+P` to capture a glitch and add a short note. The frame and its
+  metadata are saved before the prompt opens. Type or paste a line and
+  press Enter to store it as `message` in the PNG and JSON. Escape keeps
+  the screenshot without the note. Solo play pauses while you type.
+  Reports stay on your machine.
   Start the game, walk around, press `P` at each view worth
   discussing, then point at the latest run directory. Each press also
   logs the camera as a pasteable `shot` line for the opening (`moppe:

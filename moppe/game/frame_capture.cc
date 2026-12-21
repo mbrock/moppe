@@ -1,12 +1,12 @@
 #include "snapshot_build.hh"
 #include <moppe/environment.hh>
-#include <moppe/file_output.hh>
 #include <moppe/game/frame_capture.hh>
 #include <moppe/game/land.hh>
 #include <moppe/game/opening.hh>
 #include <moppe/game/sky_clock.hh>
 #include <moppe/game/world_cache.hh>
 #include <moppe/platform/platform.hh>
+#include <moppe/render/panels.hh>
 #include <moppe/shared/soundtrack.hh>
 
 #include <algorithm>
@@ -90,8 +90,13 @@ namespace moppe::game {
     if (m_snapshot_requested) {
       m_snapshot_requested = false;
       const std::string path = next_snapshot_path ();
-      r.request_screenshot (
-        path, record_shot_pose (frame, path, context, r.viewport_pixels ()));
+      const auto json =
+        record_shot_pose (frame, path, context, r.viewport_pixels ());
+      r.request_screenshot (path, json);
+      if (m_annotate) {
+        m_note.emplace (SnapshotNote { path, json, {} });
+        m_save_error = false;
+      }
     }
     record_frame (r, opening_active, audio);
     return captured;
@@ -397,16 +402,101 @@ namespace moppe::game {
          << meters_value (frame.terrain_distance)
          << "},\n  \"shot\": " << std::quoted (line) << "\n}\n";
     const auto json = data.str ();
-    auto sidecar = fs::path (path).replace_extension (".json");
-    try {
-      files::AtomicOutput file (sidecar, std::ios::binary);
-      file.stream () << json;
-      file.publish ();
-    } catch (const std::exception& e) {
-      // The PNG still carries the same metadata on its own.
-      std::cerr << "moppe: failed to write " << sidecar << ": " << e.what ()
-                << '\n';
-    }
+    save_shot_sidecar (path, json);
     return json;
+  }
+
+  bool FrameCapture::note_key (platform::Key key) {
+    using platform::Key;
+    if (key == Key::Backspace)
+      m_note->backspace ();
+    if (key != Key::Enter && key != Key::Escape)
+      return false;
+    if (key == Key::Enter && !m_note->save ()) {
+      m_save_error = true;
+      return false;
+    }
+    m_note.reset ();
+    return true;
+  }
+
+  void FrameCapture::draw_note (render::Renderer& r,
+                                const render::Font& font) const {
+    using namespace render;
+    const auto width = display_points (r.width_pts ());
+    const auto height = display_points (r.height_pts ());
+    const auto w = std::min (width - 24.f * u::pt, 530.f * u::pt);
+    const auto x = (width - w) * .5f;
+    const auto y =
+      height - 122.f * u::pt - std::min (44.f * u::pt, height * .08f);
+    const auto left = x + 17.f * u::pt;
+    const auto right = x + w - 17.f * u::pt;
+    const DisplayColor paper (.99f, .966f, .89f), amber (1.f, .75f, .37f),
+      subdued (.69f, .75f, .76f);
+    const auto full = 1.f * opacity[one];
+    DrawList dl;
+    TextList text;
+    ui::fill_rounded_rect (dl,
+                           { x, y, w, 122.f * u::pt },
+                           10.f * u::pt,
+                           DisplayColor (.053f, .098f, .116f),
+                           .993f * opacity[one]);
+    ui::fill_rounded_rect (
+      dl,
+      { x + 11.f * u::pt, y + 39.f * u::pt, w - 22.f * u::pt, 42.f * u::pt },
+      5.f * u::pt,
+      DisplayColor (.014f, .045f, .06f),
+      full);
+    const auto label = [&] (points_t px,
+                            points_t dy,
+                            std::string_view s,
+                            points_t size,
+                            DisplayColor color,
+                            TextAlign align = TextAlign::Left) {
+      font.draw (text,
+                 points_value (px),
+                 points_value (y + dy),
+                 s,
+                 ui::make_style (size, color),
+                 align);
+    };
+    label (left, 26.f * u::pt, "Bug report", 17.f * u::pt, amber);
+    label (right,
+           25.f * u::pt,
+           m_note->image.filename ().string (),
+           13.f * u::pt,
+           subdued,
+           TextAlign::Right);
+    const auto style = ui::make_style (16.f * u::pt, paper);
+    const auto start = left + 6.f * u::pt;
+    const auto line =
+      font.visible_tail (m_note->message, style, right - start - 8.f * u::pt);
+    if (m_note->message.empty ())
+      label (start + 5.f * u::pt,
+             66.f * u::pt,
+             "What did you notice?",
+             16.f * u::pt,
+             subdued);
+    else
+      label (start, 66.f * u::pt, line, 16.f * u::pt, paper);
+    const auto caret = start + font.measure (line, style) * u::pt;
+    ui::fill_rect (
+      dl,
+      { caret + 1.f * u::pt, y + 50.f * u::pt, 1.5f * u::pt, 20.f * u::pt },
+      amber,
+      full);
+    label (left,
+           106.f * u::pt,
+           m_save_error ? "Save failed  ·  Enter to retry" : "Enter  Save note",
+           13.f * u::pt,
+           m_save_error ? amber : paper);
+    label (right,
+           106.f * u::pt,
+           "Esc  Skip note",
+           13.f * u::pt,
+           subdued,
+           TextAlign::Right);
+    r.draw_hud_text (text);
+    r.draw_hud (dl);
   }
 }

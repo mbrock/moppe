@@ -127,13 +127,20 @@ namespace moppe::game {
   }
 
   bool MoppeGame::dialog_open () const {
-    return m_heads_up.wheel.open () || m_customizer.open () ||
-           m_heads_up.multiplayer_open || m_phone.open () || m_terminal.open ();
+    return m_capture.editing_note () || m_heads_up.wheel.open () ||
+           m_customizer.open () || m_heads_up.multiplayer_open ||
+           m_phone.open () || m_terminal.open ();
   }
 
   void MoppeGame::tick (seconds_t interval) {
     m_studio.poll (*this);
     if (!m_ready) {
+      m_simulation_clock.reset ();
+      return;
+    }
+    // Stop the bike where the report was made. An online world keeps
+    // stepping with neutral controls while the player writes.
+    if (m_capture.editing_note () && !m_company.link) {
       m_simulation_clock.reset ();
       return;
     }

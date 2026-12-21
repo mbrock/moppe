@@ -162,6 +162,8 @@ namespace moppe {
 
     void
     MoppeGame::pointer_move (points_t x, points_t y, points_t dx, points_t dy) {
+      if (m_capture.editing_note ())
+        return;
       if (m_point.pad && (dx != points_t {} || dy != points_t {}))
         leave_pad ();
       move_pointer (x, y, dx, dy);
@@ -263,6 +265,8 @@ namespace moppe {
     void MoppeGame::pointer_scroll (points_t x,
                                     points_t y,
                                     platform::wheel_travel_t delta) {
+      if (m_capture.editing_note ())
+        return;
       m_point.mouse_time = m_point.age;
       if (m_ready && logic ().m_sand.active) {
         sand_pointer (x, y);
@@ -334,6 +338,8 @@ namespace moppe {
                                     bool down,
                                     points_t x,
                                     points_t y) {
+      if (m_capture.editing_note ())
+        return;
       // In the right-handed world frame, AvatarSkeleton arm 1 (+cross(up, fwd))
       // is the hiker's left arm and arm 0 is the right arm.
       constexpr int left_hand = 1;
@@ -1105,6 +1111,10 @@ namespace moppe {
     }
 
     void MoppeGame::gamepad_key (platform::Key k, bool down) {
+      if (m_capture.editing_note ()) {
+        handle_key (k, down, true);
+        return;
+      }
       using platform::Key;
       auto& p = m_point;
       if (k == Key::L) {
@@ -1173,7 +1183,7 @@ namespace moppe {
     }
 
     void MoppeGame::controls (const platform::ControlState& state) {
-      if (!m_ready || logic ().m_game_over)
+      if (!m_ready || logic ().m_game_over || m_capture.editing_note ())
         return;
       if (state.steer != control_signal_t {} ||
           state.drive != control_signal_t {} ||
@@ -1221,6 +1231,13 @@ namespace moppe {
 
     void MoppeGame::handle_key (platform::Key k, bool down, bool pad) {
       using platform::Key;
+      if (m_capture.editing_note ()) {
+        if (down && m_capture.note_key (k)) {
+          platform::set_text_input (false);
+          sync_pointer_capture ();
+        }
+        return;
+      }
       if (down && k != Key::Screenshot && k != Key::Record) {
         if (!pad && m_point.pad)
           leave_pad ();
@@ -1418,7 +1435,8 @@ namespace moppe {
       }
 
       if (k == Key::Screenshot && down) {
-        m_capture.request_snapshot ();
+        m_capture.request_snapshot (m_live_input.shift_held () &&
+                                    m_heads_up.hud.font ());
         return;
       }
 
@@ -1675,6 +1693,10 @@ namespace moppe {
     void MoppeGame::text_input (const char* utf8) {
       if (!utf8)
         return;
+      if (m_capture.editing_note ()) {
+        m_capture.note_text (utf8);
+        return;
+      }
       if (m_heads_up.map.search) {
         m_heads_up.map.search->append (utf8);
         return;

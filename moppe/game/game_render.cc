@@ -272,6 +272,8 @@ namespace moppe {
         }
       }
 
+      // Start text input only after the clean frame reaches the recorder.
+      const bool editing_note = m_capture.editing_note ();
       const bool captured =
         m_capture.before_frame (r,
                                 frame,
@@ -570,6 +572,8 @@ namespace moppe {
             r.draw_hud_curves (cursors);
         }
       }
+      if (editing_note && m_heads_up.hud.font ())
+        m_capture.draw_note (r, *m_heads_up.hud.font ());
       {
         MOPPE_PROFILE_ZONE ("frame.end");
         r.end_frame ();
@@ -577,6 +581,12 @@ namespace moppe {
       finish_streaming ();
       m_studio.on_frame_presented (*this);
       m_capture.after_frame (captured, m_atmosphere);
+      if (!editing_note && m_capture.editing_note ()) {
+        m_live_input.clear ();
+        session ().clear_controls ();
+        platform::set_text_input (true);
+        sync_pointer_capture ();
+      }
     }
 
     void MoppeGame::render_loading (render::Renderer& r) {

@@ -2,6 +2,7 @@
 // uncompressed PNGs, and frames handed to a sink (the video recorder).
 
 #include <moppe/parallel.hh>
+#include <moppe/render/png_chunk.hh>
 #include <moppe/renderer/core/capture_pass.hh>
 
 #include <algorithm>
@@ -15,24 +16,6 @@
 
 namespace moppe::nhal::core {
   namespace {
-    inline std::uint32_t crc (const std::uint8_t* data,
-                              std::size_t size,
-                              std::uint32_t c = 0xffffffffu) {
-      static const std::array<std::uint32_t, 256> table = [] {
-        std::array<std::uint32_t, 256> t {};
-        for (std::uint32_t n = 0; n < 256; ++n) {
-          std::uint32_t v = n;
-          for (int k = 0; k < 8; ++k)
-            v = v & 1 ? 0xedb88320u ^ (v >> 1) : v >> 1;
-          t[n] = v;
-        }
-        return t;
-      }();
-      for (std::size_t i = 0; i < size; ++i)
-        c = table[(c ^ data[i]) & 255] ^ (c >> 8);
-      return c;
-    }
-
     inline bool write_png (const std::string& path,
                            std::uint32_t width,
                            std::uint32_t height,
@@ -77,20 +60,9 @@ namespace moppe::nhal::core {
         return false;
       bool ok = true;
       int write_errno = 0;
-      auto u32 = [] (std::vector<std::uint8_t>& v, std::uint32_t x) {
-        for (int s = 24; s >= 0; s -= 8)
-          v.push_back ((x >> s) & 255);
-      };
-      auto chunk = [&] (const char* type, const std::vector<std::uint8_t>& d) {
-        if (!ok)
-          return;
-        std::vector<std::uint8_t> out;
-        out.reserve (d.size () + 12);
-        u32 (out, std::uint32_t (d.size ()));
-        out.insert (out.end (), type, type + 4);
-        out.insert (out.end (), d.begin (), d.end ());
-        u32 (out, ~crc (out.data () + 4, out.size () - 4));
-        if (std::fwrite (out.data (), 1, out.size (), file) != out.size ()) {
+      auto write = [&] (const std::vector<std::uint8_t>& out) {
+        if (ok &&
+            std::fwrite (out.data (), 1, out.size (), file) != out.size ()) {
           write_errno = errno;
           ok = false;
         }
@@ -101,21 +73,15 @@ namespace moppe::nhal::core {
         ok = false;
       }
       std::vector<std::uint8_t> header;
+      using namespace render::png;
       u32 (header, width);
       u32 (header, height);
       header.insert (header.end (), { 8, 2, 0, 0, 0 });
-      chunk ("IHDR", header);
-      if (!metadata.empty ()) {
-        // Uncompressed iTXt. NUL after the keyword, then zero compression
-        // flag and method, empty language and translated keyword.
-        std::vector<std::uint8_t> text {
-          'M', 'o', 'p', 'p', 'e', 0, 0, 0, 0, 0
-        };
-        text.insert (text.end (), metadata.begin (), metadata.end ());
-        chunk ("iTXt", text);
-      }
-      chunk ("IDAT", z);
-      chunk ("IEND", {});
+      write (chunk ("IHDR", header));
+      if (!metadata.empty ())
+        write (shot_chunk (metadata));
+      write (chunk ("IDAT", z));
+      write (chunk ("IEND", {}));
       if (std::fclose (file) != 0) {
         if (ok)
           write_errno = errno;

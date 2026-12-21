@@ -43,7 +43,7 @@
     },
     "Game logic": {
       "share": 98.7,
-      "files": 319,
+      "files": 321,
       "typed": 9889,
       "raw_float": 50,
       "raw_vector": 77,
@@ -99,11 +99,11 @@
     },
     "Renderer & render glue": {
       "share": 93.1,
-      "files": 149,
-      "typed": 5075,
+      "files": 150,
+      "typed": 5087,
       "raw_float": 259,
       "raw_vector": 119,
-      "escapes": 2489
+      "escapes": 2491
     },
     "Rivers, water & sediment": {
       "share": 99.1,
@@ -131,7 +131,7 @@
     },
     "Tests": {
       "share": 70.2,
-      "files": 191,
+      "files": 192,
       "typed": 2821,
       "raw_float": 935,
       "raw_vector": 262,

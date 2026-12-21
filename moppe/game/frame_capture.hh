@@ -6,8 +6,10 @@
 #define MOPPE_GAME_FRAME_CAPTURE_HH
 
 #include <moppe/game/frame_view.hh>
+#include <moppe/game/snapshot_note.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/render/text.hh>
 #include <moppe/shared/atmosphere.hh>
 #include <moppe/shared/video.hh>
 
@@ -98,9 +100,21 @@ namespace moppe::game {
     std::optional<platform::host_time_t> script_seconds (bool playing) const;
 
     // The screenshot key: the next frame drawn is kept.
-    void request_snapshot () noexcept {
+    void request_snapshot (bool annotate = false) noexcept {
       m_snapshot_requested = true;
+      m_annotate = annotate;
     }
+
+    bool editing_note () const noexcept {
+      return m_note.has_value ();
+    }
+
+    void note_text (std::string_view input) {
+      m_note->append (input);
+    }
+    // True when the editor closed.
+    bool note_key (platform::Key key);
+    void draw_note (render::Renderer& r, const render::Font& font) const;
 
     // The video key: a clip starts, or the one recording ends.
     void toggle_clip ();
@@ -151,6 +165,9 @@ namespace moppe::game {
     std::string m_screenshot_path;
     int m_screenshot_frames = 0;
     bool m_snapshot_requested = false;
+    bool m_annotate = false;
+    bool m_save_error = false;
+    std::optional<SnapshotNote> m_note;
     std::string m_snapshot_directory;
     int m_snapshot_count = 0;
     VideoRecorder m_video;
