@@ -387,6 +387,16 @@ build, test, and change the code; read this when working on a feature.
   Add `MOPPE_SHORE_TRACE=1` to a recording of `shore:trail` for the
   [journey player](shore-centers.md#from-fork-to-water).
   Try the [rock material study](rock-relief.md) with `MOPPE_ROCK=relief`.
+- [Market day](market-day.md) follows herring and greens from water
+  and garden to a scale, a pickup and a fire. **M**, then **Enter**
+  on the atlas, finds `supper`, `flowers`, `bread`, `arcade` or
+  `pickup to` if a place offers them. **E** takes or hands over a
+  parcel, sits, waits or shares a meal. **F** rises or boards a pickup.
+  **T** can ask a keeper still at home to cook the first delivery now.
+  Try walking the same garden path twice, pausing near the middle.
+  The neighbours may follow your line when you come back.
+  `MOPPE_MARKET_TRACE=1` prints the survey. `MOPPE_WALK=market:round`
+  follows a complete visit on a route with a ride home.
 - Wood-fired sauna (`moppe/game/sauna*.cc`). Look for the wooden **Bastu**
   sign beside the bike at camp. Click it and choose **Walk to Sauna**.
   You can also press `M` near camp or along the path and select **Sauna**
