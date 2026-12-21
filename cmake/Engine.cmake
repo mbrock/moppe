@@ -510,3 +510,13 @@ endif()
 # Host-specific defaults stay in main.cc.
 moppe_component(moppe-game ${MOPPE_APPLICATION_SOURCES})
 target_link_libraries(moppe-game PUBLIC moppe-engine PRIVATE moppe-nxt)
+
+# The PNG identifies the exact game revision even in an incremental build.
+set(snapshot_header "${CMAKE_CURRENT_BINARY_DIR}/capture/snapshot_build.hh")
+add_custom_target(moppe-snapshot-build
+  COMMAND "${CMAKE_COMMAND}" "-DHEADER=${snapshot_header}" "-DVERSION=${MOPPE_VERSION}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/SnapshotBuild.cmake"
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+  BYPRODUCTS "${snapshot_header}" VERBATIM)
+add_dependencies(moppe-game moppe-snapshot-build)
+target_include_directories(moppe-game PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/capture")

@@ -16,7 +16,8 @@ namespace moppe::nhal::core {
   public:
     explicit CapturePass (FrameContext& frame);
 
-    void request_screenshot (const std::string& path);
+    void request_screenshot (const std::string& path,
+                             std::string metadata = {});
     void request_frame (std::function<void (const render::FramePixels&)> sink);
 
     // Ends the device's frame, first handing any screenshot or frame asked
@@ -34,6 +35,7 @@ namespace moppe::nhal::core {
   private:
     FrameContext& m_frame;
     std::string m_screenshot;
+    std::string m_metadata;
     std::function<void (const render::FramePixels&)> m_frame_sink;
   };
 }

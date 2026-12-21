@@ -17,6 +17,20 @@
 #include <string>
 
 namespace moppe::game {
+  class GeneratedWorld;
+  class SkyClock;
+
+  // References are read only while queuing this frame. The GPU callback
+  // owns the resulting text, even when the player has changed worlds.
+  struct SnapshotContext {
+    const GeneratedWorld& world;
+    const SkyClock& sky;
+    clock_time_t clock;
+    play_time_t played;
+    position_t player;
+    bool moon;
+  };
+
   class FrameCapture {
   public:
     explicit FrameCapture (std::string screenshot_path);
@@ -101,8 +115,7 @@ namespace moppe::game {
     // whether the still was asked for this frame.
     bool before_frame (render::Renderer& r,
                        const FrameView& frame,
-                       seconds_t play_time,
-                       proportion_t sun_height,
+                       const SnapshotContext& context,
                        bool opening_active,
                        const Soundscape& audio = {});
     // After the frame: a launch whose still is taken quits.
@@ -130,10 +143,10 @@ namespace moppe::game {
     // Beside each screenshot, the camera that took it as a `shot` line for
     // data/opening.txt: printed to the log (on the Xbox, LocalState's
     // log.txt) and gathered in the run directory's shots.txt.
-    void record_shot_pose (const FrameView& frame,
-                           const std::string& path,
-                           seconds_t play_time,
-                           proportion_t sun_height);
+    std::string record_shot_pose (const FrameView& frame,
+                                  const std::string& path,
+                                  const SnapshotContext& context,
+                                  render::Viewport viewport);
 
     std::string m_screenshot_path;
     int m_screenshot_frames = 0;

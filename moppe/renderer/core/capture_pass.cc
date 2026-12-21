@@ -36,7 +36,8 @@ namespace moppe::nhal::core {
     inline bool write_png (const std::string& path,
                            std::uint32_t width,
                            std::uint32_t height,
-                           const std::vector<std::uint8_t>& rgb) {
+                           const std::vector<std::uint8_t>& rgb,
+                           const std::string& metadata) {
       if (width == 0 || height == 0 ||
           rgb.size () < std::size_t (width) * std::size_t (height) * 3u) {
         errno = EINVAL;
@@ -104,6 +105,15 @@ namespace moppe::nhal::core {
       u32 (header, height);
       header.insert (header.end (), { 8, 2, 0, 0, 0 });
       chunk ("IHDR", header);
+      if (!metadata.empty ()) {
+        // Uncompressed iTXt. NUL after the keyword, then zero compression
+        // flag and method, empty language and translated keyword.
+        std::vector<std::uint8_t> text {
+          'M', 'o', 'p', 'p', 'e', 0, 0, 0, 0, 0
+        };
+        text.insert (text.end (), metadata.begin (), metadata.end ());
+        chunk ("iTXt", text);
+      }
       chunk ("IDAT", z);
       chunk ("IEND", {});
       if (std::fclose (file) != 0) {
@@ -127,8 +137,10 @@ namespace moppe::nhal::core {
 
   CapturePass::CapturePass (FrameContext& frame) : m_frame (frame) {}
 
-  void CapturePass::request_screenshot (const std::string& path) {
+  void CapturePass::request_screenshot (const std::string& path,
+                                        std::string metadata) {
     m_screenshot = path;
+    m_metadata = std::move (metadata);
   }
 
   void CapturePass::request_frame (
@@ -206,6 +218,7 @@ namespace moppe::nhal::core {
       device.capture_region (
         region,
         [path = std::move (m_screenshot),
+         metadata = std::move (m_metadata),
          sink = std::move (m_frame_sink),
          region] (const Capture& capture) {
           // Devices that slice the GPU copy already return `region`'s pixels
@@ -223,7 +236,7 @@ namespace moppe::nhal::core {
           if (sink)
             sink ({ int (out_w), int (out_h), rgb });
           if (!path.empty ()) {
-            if (write_png (path, out_w, out_h, rgb))
+            if (write_png (path, out_w, out_h, rgb, metadata))
               std::cerr << "moppe: wrote " << path << std::endl;
             else
               std::cerr << "moppe: failed to write " << path << ": "

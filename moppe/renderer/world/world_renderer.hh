@@ -152,7 +152,8 @@ namespace moppe::nhal::world {
     void draw_hud_dial (const render::Dial& dial) override;
     void draw_hud_curves (const render::CurveList& curves) override;
     void draw_hud (const render::DrawList& list) override;
-    void request_screenshot (const std::string& path) override;
+    void request_screenshot (const std::string& path,
+                             std::string metadata = {}) override;
     void request_frame (
       std::function<void (const render::FramePixels&)> sink) override;
     void end_frame () override;

@@ -275,9 +275,12 @@ namespace moppe {
       const bool captured =
         m_capture.before_frame (r,
                                 frame,
-                                seconds (static_cast<float> (
-                                  seconds_into_play (logic ().m_total_time))),
-                                m_sky.sky ().sun_height,
+                                { generated_world (),
+                                  m_sky,
+                                  logic ().m_day_hours,
+                                  logic ().m_total_time,
+                                  subject_position (),
+                                  logic ().m_on_moon },
                                 selected.scene == PlayScene::opening,
                                 audio);
       // One row per recorded frame. The study can follow skipped time

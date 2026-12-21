@@ -814,8 +814,11 @@ namespace moppe {
       // 2D overlay in point coordinates, y-down, origin top-left.
       virtual void draw_hud (const DrawList& list) = 0;
       // Development capture: the backend writes the next completed frame.
-      // Unsupported platforms may leave this as a no-op.
-      virtual void request_screenshot (const std::string& path) {
+      // Optional UTF-8 metadata travels in the PNG. Unsupported platforms
+      // may leave this as a no-op.
+      virtual void request_screenshot (const std::string& path,
+                                       std::string metadata = {}) {
+        (void)metadata;
         (void)path;
       }
       // Development capture: the backend hands the frame being drawn to

@@ -100,10 +100,10 @@
     "Renderer & render glue": {
       "share": 93.1,
       "files": 149,
-      "typed": 5080,
+      "typed": 5075,
       "raw_float": 259,
-      "raw_vector": 118,
-      "escapes": 2470
+      "raw_vector": 119,
+      "escapes": 2489
     },
     "Rivers, water & sediment": {
       "share": 99.1,

@@ -1,6 +1,11 @@
+#include "snapshot_build.hh"
 #include <moppe/environment.hh>
+#include <moppe/file_output.hh>
 #include <moppe/game/frame_capture.hh>
+#include <moppe/game/land.hh>
 #include <moppe/game/opening.hh>
+#include <moppe/game/sky_clock.hh>
+#include <moppe/game/world_cache.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/shared/soundtrack.hh>
 
@@ -13,6 +18,8 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
+#include <locale>
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
@@ -67,8 +74,7 @@ namespace moppe::game {
 
   bool FrameCapture::before_frame (render::Renderer& r,
                                    const FrameView& frame,
-                                   seconds_t play_time,
-                                   proportion_t sun_height,
+                                   const SnapshotContext& context,
                                    bool opening_active,
                                    const Soundscape& audio) {
     m_took_video_frame = false;
@@ -84,8 +90,8 @@ namespace moppe::game {
     if (m_snapshot_requested) {
       m_snapshot_requested = false;
       const std::string path = next_snapshot_path ();
-      r.request_screenshot (path);
-      record_shot_pose (frame, path, play_time, sun_height);
+      r.request_screenshot (
+        path, record_shot_pose (frame, path, context, r.viewport_pixels ()));
     }
     record_frame (r, opening_active, audio);
     return captured;
@@ -270,21 +276,137 @@ namespace moppe::game {
     return path.str ();
   }
 
-  void FrameCapture::record_shot_pose (const FrameView& frame,
-                                       const std::string& path,
-                                       seconds_t play_time,
-                                       proportion_t sun_height) {
-    const std::string name = std::filesystem::path (path).stem ().string ();
-    const std::string line = format_opening_shot (name,
-                                                  frame.camera.position,
-                                                  frame.camera.forward,
-                                                  frame.camera.field_of_view,
-                                                  play_time,
-                                                  sun_height);
+  std::string FrameCapture::record_shot_pose (const FrameView& frame,
+                                              const std::string& path,
+                                              const SnapshotContext& context,
+                                              render::Viewport viewport) {
+    namespace fs = std::filesystem;
+    const auto name = fs::path (path).stem ().string ();
+    const auto& camera = frame.camera;
+    const auto& light = frame.lighting;
+    const auto& recipe = context.world.recipe ();
+    const auto played = seconds_into_play (context.played);
+    const auto sun_height = context.sky.sky ().sun_height;
+    const auto line =
+      format_opening_shot (name,
+                           camera.position,
+                           camera.forward,
+                           camera.field_of_view,
+                           seconds (static_cast<float> (played)),
+                           sun_height);
     std::cerr << "moppe: pose: " << line << '\n';
-    std::ofstream shots (std::filesystem::path (m_snapshot_directory) /
-                           "shots.txt",
+    std::ofstream shots (fs::path (m_snapshot_directory) / "shots.txt",
                          std::ios::app);
-    shots << line << '\n';
+    if (!(shots << line << '\n'))
+      std::cerr << "moppe: cannot append the shot to shots.txt\n";
+
+    // Capture full precision separately from the compact, pasteable
+    // pose. Clock hours are independent of seconds into play.
+    const std::time_t now = std::time (nullptr);
+    char stamp[32] {};
+    if (const auto* utc = std::gmtime (&now))
+      std::strftime (stamp, sizeof stamp, "%Y-%m-%dT%H:%M:%SZ", utc);
+    const auto weather = context.sky.forecast (context.clock);
+    const auto hours = hours_since_midnight (context.clock);
+    const auto time_of_day = hours - 24.0 * std::floor (hours / 24.0);
+    const int second =
+      static_cast<int> (std::floor (time_of_day * 3600.0)) % 86400;
+    const auto machine = driven_machine (frame.actors.active_mode);
+    const auto driver =
+      machine ? machine : passenger_in (frame.actors.active_mode);
+    const auto mode = frame.actors.camera_mode;
+    const auto& graphics = frame.graphics;
+    std::ostringstream data;
+    data.imbue (std::locale::classic ());
+    data << std::setprecision (std::numeric_limits<float>::max_digits10);
+    const auto vector = [&] (const Vec3& v) {
+      data << '[' << v[0] << ", " << v[1] << ", " << v[2] << ']';
+    };
+    data << "{\n  \"schema\": \"moppe.shot.v1\","
+         << "\n  \"image\": \"" << name << ".png\","
+         << "\n  \"captured_utc\": \"" << stamp << "\","
+         << "\n  \"build\": {\"version\": " << std::quoted (MOPPE_SHOT_VERSION)
+         << ", \"revision\": " << std::quoted (MOPPE_SHOT_REVISION) << "},"
+         << "\n  \"world\": {\"seed\": " << recipe.seed ().value
+         << ", \"profile\": \""
+         << terrain::profile_id (recipe.generation_profile ())
+         << "\", \"resolution\": " << recipe.resolution () << ", \"size_m\": ";
+    vector (extent_value (recipe.extent ()));
+    data << ", \"sea_level_m\": " << meters_value (recipe.water_datum ())
+         << ", \"backend\": \""
+         << terrain::backend_name (context.world.evolution_backend ())
+         << "\", \"tag\": \"0x" << std::hex << std::setfill ('0')
+         << std::setw (8) << context.world.world_tag () << std::dec
+         << "\", \"land_version\": " << LAND_VERSION
+         << ", \"cache_version\": " << world_cache_version ()
+         << ", \"recipe\": " << std::quoted (recipe_cache_identity (recipe))
+         << ", \"realm\": \"" << (context.moon ? "moon" : "earth") << "\"},"
+         << "\n  \"time\": {\"local\": \"" << std::setw (2) << second / 3600
+         << ':' << std::setw (2) << second / 60 % 60 << ':' << std::setw (2)
+         << second % 60 << "\", \"hours_since_midnight\": "
+         << std::setprecision (std::numeric_limits<double>::max_digits10)
+         << time_of_day << ", \"world_hours\": " << hours
+         << ", \"play_seconds\": " << played
+         << ", \"frame_seconds\": " << seconds_into_play (frame.at) << "},"
+         << std::setprecision (std::numeric_limits<float>::max_digits10)
+         << "\n  \"weather\": {\"kind\": ";
+    if (weather)
+      data << std::quoted (sky_kind_name (*weather));
+    else
+      data << "null";
+    data << ", \"cloud_cover\": " << light.cloudiness.numerical_value_in (one)
+         << ", \"rain\": " << light.rain.numerical_value_in (one)
+         << ", \"mist\": " << light.mist.numerical_value_in (one)
+         << ", \"sun_height\": " << light.sun_height.numerical_value_in (one)
+         << ", \"sun_direction\": ";
+    vector (direction_value (light.sky_sun));
+    data << "},\n  \"player\": {\"position_m\": ";
+    vector (position_value (context.player));
+    data << ", \"vehicle\": ";
+    if (driver)
+      data << std::quoted (machine_kind (*driver).name);
+    else
+      data << "null";
+    data << "},\n  \"camera\": {\"position_m\": ";
+    vector (position_value (camera.position));
+    data << ", \"eye_residual_m\": ";
+    vector (displacement_value (camera.eye_residual));
+    data << ", \"forward\": ";
+    vector (direction_value (camera.forward));
+    data << ", \"frame_forward\": ";
+    vector (direction_value (camera.frame_forward));
+    data << ", \"up\": ";
+    vector (direction_value (camera.up));
+    data << ", \"heading_deg\": "
+         << heading_degrees (camera.forward).numerical_value_in (u::deg)
+         << ", \"pitch_deg\": "
+         << pitch_degrees (camera.forward).numerical_value_in (u::deg)
+         << ", \"fov_deg\": "
+         << camera.field_of_view.numerical_value_in (u::deg) << ", \"mode\": \""
+         << (frame.scene == FrameSceneMode::Cinematic ? "cinematic"
+             : mode == CAM_CHASE                      ? "chase"
+             : mode == CAM_FRONT                      ? "front"
+                                                      : "helmet")
+         << "\"},"
+         << "\n  \"render\": {\"width_px\": " << viewport.width
+         << ", \"height_px\": " << viewport.height << ", \"scene_scale\": "
+         << graphics.scene_scale.numerical_value_in (one)
+         << ", \"scale_override\": "
+         << graphics.render_scale_override.numerical_value_in (one)
+         << ", \"terrain_distance_m\": "
+         << meters_value (frame.terrain_distance)
+         << "},\n  \"shot\": " << std::quoted (line) << "\n}\n";
+    const auto json = data.str ();
+    auto sidecar = fs::path (path).replace_extension (".json");
+    try {
+      files::AtomicOutput file (sidecar, std::ios::binary);
+      file.stream () << json;
+      file.publish ();
+    } catch (const std::exception& e) {
+      // The PNG still carries the same metadata on its own.
+      std::cerr << "moppe: failed to write " << sidecar << ": " << e.what ()
+                << '\n';
+    }
+    return json;
   }
 }

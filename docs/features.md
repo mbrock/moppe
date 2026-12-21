@@ -947,7 +947,14 @@ build, test, and change the code; read this when working on a feature.
   trail map); `MOPPE_HUD=debug` starts with it on, and `MOPPE_HUD=none`
   draws nothing over the picture (film/record's footage).
 - `P` captures the current frame to `screenshots/run-<timestamp>/shot-NNN.png`
-  (gitignored, one directory per run). Start the game, walk around, press `P` at each view worth
+  and saves `shot-NNN.json` beside it (gitignored, one directory per run).
+  The PNG also carries the same JSON as an uncompressed `Moppe` iTXt chunk,
+  so the original image can travel alone. The metadata includes the build,
+  seed, generation profile, world dimensions and tag, in-game clock, elapsed
+  time, weather, player and camera positions, view directions, vertical field
+  of view and viewport. Positions are in metres in X, Y, Z order with Y up.
+  Add the camera's eye residual for the sub-millimetre render offset.
+  Start the game, walk around, press `P` at each view worth
   discussing, then point at the latest run directory. Each press also
   logs the camera as a pasteable `shot` line for the opening (`moppe:
   pose: shot shot-NNN eye X Y Z heading H pitch P fov F clock T sun S`),

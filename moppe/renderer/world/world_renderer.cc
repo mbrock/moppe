@@ -588,9 +588,10 @@ namespace moppe::nhal::world {
     m_scene.draw_hud (list, [this] { open_present (); });
   }
 
-  void WorldRenderer::request_screenshot (const std::string& path) {
+  void WorldRenderer::request_screenshot (const std::string& path,
+                                          std::string metadata) {
     m_forest.log_cull_lanes ();
-    m_capture.request_screenshot (path);
+    m_capture.request_screenshot (path, std::move (metadata));
   }
 
   void WorldRenderer::request_frame (
