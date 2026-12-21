@@ -504,7 +504,8 @@ namespace moppe::game {
             { .kind = ConvivialPropKind::ViewBench,
               .at = seat->at,
               .forward = seat->forward,
-              .clearing_radius = 2.67f * u::m });
+              .clearing_radius = 2.67f * u::m,
+              .has_footboard = true });
           layout.clearings.push_back ({ seat->at, 2.67f * u::m });
         }
       }

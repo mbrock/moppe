@@ -1244,6 +1244,21 @@ MOPPE_TEST (convivial_bench_shelter_kiosk_interactions_and_dusk_lanterns) {
     return false;
   };
 
+  // The footboard carries the boots, even when the terrain reading
+  // under the middle of the bench differs by a whole step.
+  {
+    auto& seat = convivial.props.front ();
+    seat.at = position (Vec3 (50, 10.15f, 50));
+    session.walker ().spawn (position (Vec3 (50, 10, 51)), north);
+    const auto bare = bench_at_hand (session, around);
+    MOPPE_CHECK (bare && y_of (bare->seat) == 10.f * u::m);
+    seat.has_footboard = true;
+    const auto level = bench_at_hand (session, around);
+    MOPPE_CHECK (level && level->seat == seat.at);
+    seat.at = bare->seat;
+    seat.has_footboard = false;
+  }
+
   // On a curved bench the same action can lead to different views.
   // The seat stays level across the slope.
   PlacesPlan grove;

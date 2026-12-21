@@ -71,6 +71,9 @@ namespace moppe::game {
     // True on standalone modal-seam Trailhead kiosks to frame the trail entry
     // with a rustic Nordic timber gateway arch (vandringsportal).
     bool has_trail_arch = false;
+    // The neighbours' seat, treads and rain posts share the surveyed
+    // level in at. Refining the hillside must move none of these alone.
+    bool has_footboard = false;
   };
 
   struct ConvivialPlacesPlan {

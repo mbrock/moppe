@@ -598,7 +598,8 @@ namespace moppe::game {
     if (around.convivial) {
       for (const ConvivialProp& prop : around.convivial->props) {
         if (prop.kind == ConvivialPropKind::ViewBench) {
-          consider (prop.at, prop.forward, 2.6f * u::m);
+          consider (
+            prop.at, prop.forward, 2.6f * u::m, false, prop.has_footboard);
         } else if (prop.kind == ConvivialPropKind::Campsite) {
           // Fireside bench stands 1.75 m in front of the fire ring, facing it.
           const position_t seat =

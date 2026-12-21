@@ -3342,7 +3342,7 @@ namespace moppe::game {
         return terrain::surface_elevation_value (h) * u::m;
       };
       const meters_t hearth = height (0 * u::m, 0 * u::m);
-      meters_t main = hearth;
+      meters_t main = prop.has_footboard ? y_of (prop.at) : hearth;
       meters_t seat = main;
       if (prop.kind == ConvivialPropKind::Campsite) {
         // Level sleeping platform clears the high corner. Its piers and
