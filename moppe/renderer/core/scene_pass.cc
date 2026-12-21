@@ -808,10 +808,12 @@ namespace moppe::nhal::core {
 
   Pipeline
   ScenePass::uber (const render::DrawState& state, bool mask, bool opaque) {
+    const bool enclosed = opaque && state.enclosed;
     const int key = (state.blend ? 1 : 0) | (state.additive ? 2 : 0) |
                     (state.depth_test ? 4 : 0) | (state.depth_write ? 8 : 0) |
                     (state.cull ? 16 : 0) | (mask ? 32 : 0) |
-                    (state.raster ? 64 : 0) | (opaque ? 128 : 0);
+                    (state.raster ? 64 : 0) | (opaque ? 128 : 0) |
+                    (enclosed ? 256 : 0);
     Pipeline& pipeline = m_uber[key];
     if (pipeline)
       return pipeline;
@@ -821,6 +823,10 @@ namespace moppe::nhal::core {
       desc.program = &shaders::raster::program;
       desc.vertex = s.raster[0];
       desc.fragment = s.raster[1];
+    } else if (enclosed) {
+      desc.program = &shaders::enclosed::program;
+      desc.vertex = s.enclosed[0];
+      desc.fragment = s.enclosed[1];
     } else if (opaque) {
       desc.program = &shaders::opaque_mesh::program;
       desc.vertex = s.opaque_mesh[0];

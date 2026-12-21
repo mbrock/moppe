@@ -27,7 +27,8 @@ namespace moppe::game {
                const LiftBridge&,
                play_time_t,
                hours_t,
-               const position_t&) const;
+               const position_t&,
+               bool shadow = false) const;
     void draw_glows (render::Renderer&,
                      const position_t& camera,
                      plan_extent_t period,
@@ -48,13 +49,14 @@ namespace moppe::game {
       position_t origin;
       render::MeshPtr mesh;
       std::vector<Mat4> panels {};
+      bool interior = false;
     };
     struct TunnelLamp {
       position_t at {};
       bool portal = false;
       direction_t across {};
     };
-    render::TexturePtr m_rock, m_shuttering;
+    render::TexturePtr m_rock, m_shuttering, m_ballast;
     std::vector<Section> m_track;
     std::vector<TunnelLamp> m_tunnel_lamps;
     std::vector<mov::Trunk> m_piers;

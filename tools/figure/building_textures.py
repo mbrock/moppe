@@ -163,6 +163,8 @@ save("sauna-end", 222 - 51*late - 134*fracture + 12*marks -
 
 # Cast in place against shutter boards. A pair of dark tie holes marks
 # each lift. Rain runs down from the joints and picks out the wood grain.
+SIZE = 512
+v, u = (np.indices((SIZE, SIZE)) + .5)/SIZE
 rng = np.random.default_rng(591)
 lift = (2*v) % 1
 joint = np.exp(-(np.minimum(lift, 1-lift)/.014)**2)
@@ -171,32 +173,108 @@ tie = np.hypot((u*2) % 1 - .5, lift - .45)
 hole = np.exp(-(tie/.024)**4)
 lip = np.exp(-((tie-.035)/.012)**2)
 board = rng.uniform(-5, 5, 16)[(v*16).astype(int)] + 5*noise(7, 113)
-grain = noise(112, 106) + .4*noise(32, 30)
+grain = noise(212, 203) + .53*noise(92, 83) + .4*noise(32, 30)
+pores = np.maximum(0, noise(126, 181) + .5*noise(250, 244) - .70)
+stain = np.clip(1.35*noise(31, 2) + .46*noise(139, 6), 0, 1)
+stain *= .38 + .62*np.exp(-lift*2.7)
 weeps = np.maximum(0, .7*noise(74, 3) + .6*noise(21, 4))
 wash = weeps*(24 + 74*np.exp(-lift*5)) + 11*noise(5, 6)
-save("shuttering", 223 + board + 17*grain - wash - 103*hole + 12*lip -
-     44*joint - 54*seam, .002*grain + .00019*board - .01*hole +
+save("shuttering", 219 + board + 21*grain - 1.24*wash - 103*hole + 12*lip -
+     91*pores - 34*stain -
+     44*joint - 54*seam, .0011*grain + .00014*board - .01*hole - .004*pores +
      .002*lip - .004*joint - .006*seam)
 
-# Six metres of blasted rock. Two sets of discontinuous joints break
-# across the folded bands. The lip on one side catches the grazing light.
+# Keep sharp broken faces in gravel and rock. Measure the first and
+# second nearest centres on a jittered, repeating lattice. Their distance
+# difference vanishes at a joint. The face slopes and tints are independent.
+def fracture(nx, ny, x, y):
+    px, py = x*nx, y*ny
+    i, j = np.floor(px).astype(int), np.floor(py).astype(int)
+    centres = rng.uniform(.14, .86, (ny, nx, 2))
+    shades = rng.uniform(-1, 1, (ny, nx, 3))
+    near, far = np.full_like(u, 20.), np.full_like(u, 20.)
+    tone, plane = np.zeros_like(u), np.zeros_like(u)
+    for ox in (-1, 0, 1):
+        for oy in (-1, 0, 1):
+            idx = ((j + oy) % ny, (i + ox) % nx)
+            tx, ty = centres[idx].transpose(2, 0, 1)
+            dx, dy = px - i - ox - tx, py - j - oy - ty
+            d = dx*dx + dy*dy
+            shade, sx, sy = shades[idx].transpose(2, 0, 1)
+            tone = np.where(d < near, shade, tone)
+            plane = np.where(d < near, sx*dx + sy*dy, plane)
+            far = np.minimum(far, np.maximum(near, d))
+            near = np.minimum(near, d)
+    return np.sqrt(far) - np.sqrt(near), tone, plane
+
+
+# Drainage gravel. Fine, angular granite sits dark below the sleeper.
+SIZE = 256
+v, u = (np.indices((SIZE, SIZE)) + .5)/SIZE
+rng = np.random.default_rng(601)
+edge, chip, face = fracture(31, 39, u+.002*noise(81, 69), v)
+dip = np.exp(-(edge/.16)**2)
+grit = noise(117, 124) + .36*rng.uniform(-1, 1, u.shape)
+save("rail-ballast", 194 + 39*chip - 70*dip + 23*grit + 22*face,
+     .008*chip + .012*face - .007*dip + .0013*grit, period=1.65)
+
+# A longer repeat for the polished road deck. Crushed pale aggregate
+# breaks through the binder in the wheel paths and small ragged repairs.
 SIZE = 512
 v, u = (np.indices((SIZE, SIZE)) + .5)/SIZE
-rng = np.random.default_rng(671)
-drift = .021*noise(4, 4) + .006*noise(12, 14) + .002*noise(64, 77)
-band = v + drift + .024*noise(3, 5)
-fold = noise(5, 46, u, band) + .5*noise(18, 88, u, band)
-quartz = np.maximum(0, fold-.53)
-grain = noise(170, 192) + .5*noise(257, 241)
-fault = np.zeros_like(u)
-height = np.zeros_like(u)
-for x, y in ((-1, 3), (4, 1), (2, 7)):
-    across = (x*u + y*v + drift*3 + .2*noise(4, 4) + .5) % 1 - .5
-    strength = np.clip(.41 + 1.12*noise(6, 6) + .26*noise(32, 29), 0, 1)
-    crack = np.exp(-(across/.027)**2)*strength
-    chip = np.exp(-((across+.062)/.035)**2)*strength
-    fault += 64*crack - 15*chip
-    height += .015*chip - .018*crack
-plates = noise(10, 14) + .44*noise(24, 21) + .24*noise(52, 48)
-save("blasted-rock", 182 + 29*plates + 21*fold + 45*quartz - fault +
-     29*grain, .053*plates + height + .012*fold + .006*grain, period=6)
+rng = np.random.default_rng(332)
+grain = noise(182, 199) + .56*rng.uniform(-1, 1, u.shape)
+chips = np.clip((grain - .14)*2.1, 0, 1)
+pits = np.maximum(0, -grain - .34)
+rut = noise(17, 3) + .44*noise(39, 5) + .64*noise(89, 11)
+tar = np.clip(3.2*(noise(5, 6) + .27*noise(12, 9) +
+                  .14*noise(74, 81) - .70), 0, 1)
+save("tunnel-road", 193 + 16*noise(8, 8) + 32*chips - 67*pits -
+     32*tar + 13*rut + 11*noise(37, 44),
+     .00068*grain + .00028*chips - .00092*pits + .0004*rut -
+     .0011*tar + .00046*noise(50, 59), period=2.4)
+
+# Eight metres of split gneiss. Oblique planes of weakness divide the
+# large plates, sharp flakes lie across them. Displaced bands break at
+# the split, pale feldspar intrusions continue across smaller fractures.
+SIZE = 1024
+v, u = (np.indices((SIZE, SIZE)) + .5)/SIZE
+rng = np.random.default_rng(9140)
+def warp():
+    return (.017*noise(5, 5) + .007*noise(13, 14) + .003*noise(25, 30) +
+            .0017*noise(54, 53) + .0009*noise(140, 136))
+
+x, y = u + warp(), v + warp()
+gap, slab, face = fracture(7, 11, x, y + x)
+small_gap, shard, rake = fracture(23, 36, x-y, y)
+seam = np.exp(-(gap/.041)**1.65)
+flake = np.exp(-(small_gap/.115)**2)
+breakup = .5 + .5*noise(10, 11)
+veins = np.clip(.24 + noise(4, 5) + .28*noise(63, 54), 0, 1)
+split = seam*veins
+fissure = flake*np.clip(2*breakup - .75, 0, 1)
+band = y + .037*noise(6, 3) + .014*slab
+fold = noise(7, 67, x, band) + .52*noise(20, 162, x, band)
+vein = np.exp(-((fold - .64)/.095)**2)*np.clip(fold, 0, 1)
+mica = noise(348, 360) + .43*rng.uniform(-1, 1, u.shape)
+plate = noise(9, 14, x, y) + .47*noise(24, 21, x, y) + .18*noise(69, 72)
+# Fracture planes run out in the stone. The grain and chiselled
+# ledges continue through them so the joints never form a tile grid.
+cut = noise(9, 22, x+y, y) + .35*noise(28, 63, x+y, y)
+rim = np.clip(1 - 4.2*np.abs(cut), 0, 1)**2
+cut = np.clip(cut*4, -1, 1)*(.46 + .54*noise(4, 7))
+height = (.042*plate + (.010*slab + .026*face)*veins + .026*cut
+          - .022*split + breakup*(.009*shard + .014*rake)
+          - .006*fissure + .008*fold + .0028*mica + .004*noise(115, 92))
+# Ambient visibility at three scales. This is most pronounced along
+# sheltered cuts and survives a grazing view when the normals filter out.
+cavity = np.zeros_like(u)
+for step in (2, 7, 22):
+    for axis in (0, 1):
+        ridge = (np.roll(height, step, axis) + np.roll(height, -step, axis)
+                 - 2*height)
+        cavity += np.clip(ridge*SIZE/(16*step), 0, 1)
+save("blasted-rock", 193 + 26*plate + 14*slab*veins + 18*shard*breakup +
+     25*fold + 65*vein - 69*split - 30*fissure + 35*mica - 29*cavity -
+     15*rim + 17*cut,
+     height, period=8)

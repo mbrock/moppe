@@ -25,7 +25,7 @@ namespace moppe::game {
     constexpr DisplayColor asphalt_track { .215f, .217f, .22f };
     constexpr DisplayColor curb_concrete { .48f, .46f, .42f };
     constexpr DisplayColor dado_concrete { .61f, .60f, .56f };
-    constexpr DisplayColor road_stripe { .93f, .78f, .39f };
+    constexpr DisplayColor road_stripe { .90f, .89f, .85f };
     constexpr DisplayColor edge_stripe { 0.86f, 0.86f, 0.84f };
     constexpr DisplayColor granite_base { .50f, .49f, .47f };
     constexpr DisplayColor granite_pale { .65f, .64f, .60f };
@@ -178,15 +178,14 @@ namespace moppe::game {
       face (pt (1, -1, -1), pt (-1, -1, -1), pt (-1, 1, -1), pt (1, 1, -1), -w);
     }
 
-    struct Station {
-      displacement_t centre {};
-      direction_t forward = unit_direction (Vec3 (1, 0, 0));
-      direction_t left = unit_direction (Vec3 (0, 0, 1));
-      direction_t up = unit_direction (Vec3 (0, 1, 0));
-      meters_t along {};
-    };
-
     constexpr int arch_segments = TunnelProfile::segments;
+  }
+
+  // Approximate solid angle of the portal as seen from each station.
+  // Fades continuously into the dark, including across adjacent strips.
+  proportion_t TunnelProfile::portal_light (meters_t depth) {
+    const auto d = scalar_value (depth / (6.2f * m));
+    return (.93f / (1.f + d * d)) * proportion[one];
   }
 
   std::pair<meters_t, meters_t> TunnelProfile::point (int i) const {
@@ -200,6 +199,272 @@ namespace moppe::game {
       (2.f * (i - steps) / (segments - 2 * steps) - 1.f) * scale_factor[one];
     const auto offset = x.numerical_value_in (one);
     return { half_width * offset, spring + rise * (1.f - offset * offset) };
+  }
+
+  void TunnelProfile::build_lining (render::DrawList& dl,
+                                    std::span<const TunnelStation> stations,
+                                    const render::Texture* shuttering,
+                                    const render::Texture* rock,
+                                    std::uint32_t seed) const {
+    if (stations.size () < 2)
+      return;
+    const auto length = stations.back ().along;
+    const auto depth = [&] (std::size_t row) {
+      return std::min (stations[row].along, length - stations[row].along);
+    };
+    // A continuous strip follows the surveyed grade. The first and last
+    // few rings are cast against the portal and end on an actual joint.
+    // No coincident rock behind the concrete, even on a steep descent.
+    const std::size_t last = stations.size () - 1;
+    const auto collar = [&] (std::size_t row) {
+      return depth (row) < 3.3f * m;
+    };
+    std::array<meters_t, segments + 1> arc {};
+    for (int k = 1; k <= segments; ++k) {
+      const auto [x0, y0] = point (k - 1);
+      const auto [x1, y1] = point (k);
+      arc[k] = arc[k - 1] + hypot (plan_displacement (x1 - x0, y1 - y0));
+    }
+    struct Sample {
+      displacement_t at {};
+      scale_factor_t lift {};
+      proportion_t seep {};
+    };
+    std::vector<std::array<Sample, segments + 1>> rings (stations.size ());
+    for (std::size_t r = 0; r <= last; ++r) {
+      const auto& st = stations[r];
+      const auto exposure = smoothstep (3.4f, 6.f, meters_value (depth (r)));
+      for (int k = 0; k <= segments; ++k) {
+        auto [x, y] = point (k);
+        const int level = std::min (k, segments - k);
+        const auto rise_dir = y - spring;
+        const auto radius = hypot (plan_displacement (x, rise_dir));
+        const auto dx = scalar_value (x / radius);
+        const auto dy = scalar_value (rise_dir / radius);
+        auto& sample = rings[r][k];
+        // Successive drill cuts break out along oblique joint sets.
+        // Couple broad splits across stations, leave the plinth straight.
+        const int i = int (r);
+        const auto patch = rock_relief (seed, (i + k / 4) / 3, k / 3);
+        const auto chip = rock_relief (seed + 97U, i, k);
+        const auto damp =
+          hash_unit (seed ^ (std::uint32_t ((i + k / 5) / 2) * 51749U));
+        sample.seep = smoothstep (.52f, .97f, damp.numerical_value_in (one)) *
+                      proportion[one];
+        sample.lift = .61f * patch + .39f * chip;
+        const auto relief =
+          level <= 2
+            ? meters_t {}
+            : exposure *
+                (.064f + .225f * sample.lift.numerical_value_in (one)) * m;
+        if (level == 0)
+          y -= .25f * m;
+        sample.at = st.centre + along (st.left, x + dx * relief) +
+                    displacement ({}, y + dy * relief, {});
+      }
+    }
+
+    dl.push ();
+    dl.state ().enclosed = true;
+    const auto vertex = [&] (std::size_t r, int k, bool cast) {
+      const auto& st = stations[r];
+      const auto& row = rings[r];
+      const auto& v = row[k];
+      const int level = std::min (k, segments - k);
+      const auto across = displacement_value (
+        row[std::min (segments, k + 1)].at - row[std::max (0, k - 1)].at);
+      const auto run = displacement_value (rings[std::min (r + 1, last)][k].at -
+                                           rings[r ? r - 1 : r][k].at);
+      dl.normal (normalized (cross (across, run)));
+      dl.occlusion (portal_light (depth (r)));
+      const auto wash = v.seep.numerical_value_in (one);
+      if (cast) {
+        const auto colour = level == 0   ? granite_damp
+                            : level <= 2 ? dado_concrete
+                                         : portal_concrete;
+        const auto staining = (1.f - (.13f * wash)) * scale_factor[one];
+        dl.material (0.f, .77f, .055f + .09f * wash);
+        dl.uv (meters_value (st.along) / 2.4f, -meters_value (arc[k]) / 2.4f);
+        dl.color (scale_display (colour, staining));
+      } else {
+        const auto lift = v.lift.numerical_value_in (one);
+        const auto variation =
+          (.49f - .42f * lift - .25f * wash) * blend_weight[one];
+        const auto tint = mix_display (granite_base, granite_pale, variation);
+        const auto drift = st.along * .107f + .18f * m * lift;
+        dl.material (0.f, .81f, .08f + .34f * wash);
+        dl.uv (meters_value (st.along + .13f * m * lift) / 8.f,
+               meters_value (arc[k] + drift) / 8.f);
+        dl.color (level == 2 ? granite_damp : tint);
+      }
+      dl.vertex (v.at);
+    };
+    for (bool cast : { false, true }) {
+      dl.set_texture (cast ? shuttering : rock, true);
+      dl.begin (render::Prim::Quads);
+      for (std::size_t r = 0; r < last; ++r) {
+        const bool concrete = collar (r) || collar (r + 1);
+        for (int k = 0; k < segments; ++k) {
+          if ((concrete || k < 2 || k >= segments - 2) != cast)
+            continue;
+          vertex (r, k, cast);
+          vertex (r, k + 1, cast);
+          vertex (r + 1, k + 1, cast);
+          vertex (r + 1, k, cast);
+        }
+      }
+      dl.end ();
+    }
+    dl.pop ();
+  }
+
+  // The railway portal cuts a round hole past the end of the last
+  // track panel. Carry the shoulders all the way through that cut.
+  // The crown sits at the underside of the sleepers, between two
+  // channels and raised walks. Share every edge as the grade changes.
+  void TunnelProfile::build_track_bed (render::DrawList& dl,
+                                       std::span<const TunnelStation> stations,
+                                       const render::Texture* ballast,
+                                       const render::Texture* shuttering) {
+    if (stations.size () < 2)
+      return;
+    constexpr DisplayColor stones { .43f, .405f, .375f };
+    constexpr DisplayColor walk { .56f, .55f, .515f };
+    constexpr DisplayColor drain { .19f, .18f, .16f };
+    constexpr DisplayColor faded { .81f, .75f, .57f };
+    const auto length = stations.back ().along;
+    const auto place = [] (const TunnelStation& at, meters_t x, meters_t y) {
+      return at.centre + along (at.left, x) + displacement ({}, y, {});
+    };
+    dl.push ();
+    dl.state ().enclosed = true;
+    for (bool paving : { false, true }) {
+      dl.set_texture (paving ? shuttering : ballast, true);
+      dl.material (0.f, paving ? .82f : .91f, .045f);
+      dl.begin (render::Prim::Quads);
+      const auto between = [&] (const TunnelStation& a,
+                                const TunnelStation& b,
+                                bool outside) {
+        const auto strip = [&] (int side,
+                                meters_t x0,
+                                meters_t y0,
+                                meters_t x1,
+                                meters_t y1,
+                                DisplayColor c0,
+                                DisplayColor c1) {
+          const auto across = displacement_value (place (a, side * x1, y1) -
+                                                  place (a, side * x0, y0));
+          const auto run = displacement_value (b.centre - a.centre);
+          const auto normal = normalized (cross (run, across));
+          dl.normal (side > 0 ? normal : -normal);
+          const auto put = [&] (const TunnelStation& at, bool end) {
+            const auto x = end ? x1 : x0;
+            const auto y = end ? y1 : y0;
+            const auto depth = std::min (at.along, length - at.along);
+            dl.occlusion (
+              TunnelProfile::portal_light (std::max (depth, 0.f * m)));
+            dl.color (end ? c1 : c0);
+            const auto tile = paving ? 2.4f : 1.65f;
+            dl.uv (meters_value (at.along) / tile,
+                   meters_value (side * (x - y)) / tile);
+            dl.vertex (place (at, side * x, y));
+          };
+          put (a, side < 0);
+          put (b, side < 0);
+          put (b, side > 0);
+          put (a, side > 0);
+        };
+        for (int side : { -1, 1 }) {
+          if (!paving) {
+            strip (side, {}, -.286f * m, 1.44f * m, -.286f * m, stones, stones);
+            strip (
+              side, 1.44f * m, -.286f * m, 1.91f * m, -.45f * m, stones, drain);
+            if (outside)
+              strip (side,
+                     1.91f * m,
+                     -.45f * m,
+                     4.55f * m,
+                     -.66f * m,
+                     stones,
+                     granite_damp);
+          } else {
+            strip (
+              side, 1.91f * m, -.45f * m, 2.08f * m, -.45f * m, drain, drain);
+            strip (side,
+                   2.08f * m,
+                   -.45f * m,
+                   2.08f * m,
+                   .055f * m,
+                   granite_damp,
+                   walk);
+            strip (side,
+                   2.08f * m,
+                   .055f * m,
+                   2.125f * m,
+                   .10f * m,
+                   walk,
+                   granite_pale);
+            strip (
+              side, 2.125f * m, .10f * m, 2.21f * m, .10f * m, faded, faded);
+            strip (side, 2.21f * m, .10f * m, 2.86f * m, .10f * m, walk, walk);
+            strip (side,
+                   2.86f * m,
+                   .10f * m,
+                   3.78f * m,
+                   .10f * m,
+                   walk,
+                   granite_damp);
+          }
+        }
+      };
+      for (std::size_t i = 1; i < stations.size (); ++i)
+        between (stations[i - 1], stations[i], false);
+      if (!paving) {
+        for (const bool start : { true, false }) {
+          const auto& at = start ? stations.front () : stations.back ();
+          const auto& next =
+            start ? stations[1] : stations[stations.size () - 2];
+          const auto run = at.centre - next.centre;
+          const auto direction = direction_of (run);
+          TunnelStation apron = at;
+          apron.centre += along (direction, 6.4f * m);
+          apron.along += (start ? -6.4f : 6.4f) * m;
+          between (start ? apron : at, start ? at : apron, true);
+        }
+      }
+      dl.end ();
+    }
+    // Close the vertical risers into the ballast. The apron sits below
+    // the walk, so its horizontal triangles cannot seal the end faces.
+    dl.occlusion (portal_light ({}));
+    for (const bool start : { true, false }) {
+      const auto& at = start ? stations.front () : stations.back ();
+      for (int side : { -1, 1 }) {
+        const auto inner = side * 2.08f * m;
+        const auto outer = side * 3.78f * m;
+        emit_quad (dl,
+                   place (at, inner, -.74f * m),
+                   place (at, outer, -.74f * m),
+                   place (at, outer, .10f * m),
+                   place (at, inner, .10f * m),
+                   start ? -at.forward : at.forward,
+                   drain,
+                   drain,
+                   walk,
+                   walk);
+        emit_quad (dl,
+                   place (at, side * 1.91f * m, -.61f * m),
+                   place (at, inner, -.61f * m),
+                   place (at, inner, -.45f * m),
+                   place (at, side * 1.91f * m, -.45f * m),
+                   start ? -at.forward : at.forward,
+                   drain,
+                   drain,
+                   drain,
+                   drain);
+      }
+    }
+    dl.pop ();
   }
 
   namespace {
@@ -435,11 +700,7 @@ namespace moppe::game {
         back_c + along (side_r, ox0) + displacement ({}, oy0, {});
       const displacement_t bo1 =
         back_c + along (side_r, ox1) + displacement ({}, oy1, {});
-      const scale_factor_t shade =
-        (0.92f + 0.10f * hash_unit (seed ^ static_cast<std::uint32_t> (k * 53))
-                           .numerical_value_in (one)) *
-        scale_factor[one];
-      const DisplayColor face_col = scale_display (portal_concrete, shade);
+      const DisplayColor face_col = portal_concrete;
       // Front spandrel
       emit_quad (shell,
                  fi0,
@@ -477,18 +738,18 @@ namespace moppe::game {
                  portal_trim,
                  granite_base,
                  granite_base);
-      // Inner chamfered arch soffit connecting front face into rock bore
-      const displacement_t ref =
-        (front_c + back_c) * 0.5f + displacement ({}, 2.0f * m, {});
+      // Stop at the surveyed start of the bore. From here the cast
+      // lining continues on the grade, sharing this exact end ring.
+      const auto throat = along (outward, lip);
+      const auto ref = front_c - throat * .5f + displacement ({}, 2.f * m, {});
       emit_faceted_quad (
         shell,
         fi0,
-        bi0,
-        bi1,
+        fi0 - throat,
+        fi1 - throat,
         fi1,
-        scale_display (portal_concrete, 0.74f * scale_factor[one]),
-        ref,
-        true);
+        scale_display (portal_concrete, .79f * scale_factor[one]),
+        ref);
     }
     // Heavy chamfered top granite coping / brow slab resting flush on the
     // concrete headwall parapet.
@@ -589,12 +850,12 @@ namespace moppe::game {
         if (tunnel.first >= tunnel.last || tunnel.last >= road.points.size ())
           continue;
         if (++tunnel_id == 1) {
-          m_asphalt = load_tiled_tga (renderer, "textures/airstrip.tga");
+          m_asphalt = load_tiled_tga (renderer, "textures/tunnel-road.tga");
           m_rock = load_tiled_tga (renderer, "textures/blasted-rock.tga");
           m_shuttering = load_tiled_tga (renderer, "textures/shuttering.tga");
         }
         // Gather the unwrapped polyline along [first..last] and resample at
-        // ~2.8 m intervals along the grade.
+        // ~1.2 m intervals along the grade.
         std::vector<position_t> poly;
         std::vector<meters_t> cum;
         poly.reserve (tunnel.last - tunnel.first + 1);
@@ -636,8 +897,8 @@ namespace moppe::game {
         };
 
         const int ring_count = std::max (
-          8, static_cast<int> (std::ceil (meters_value (total_len) / 2.8f)));
-        std::vector<Station> stations;
+          8, static_cast<int> (std::ceil (meters_value (total_len) / 1.2f)));
+        std::vector<TunnelStation> stations;
         stations.reserve (static_cast<std::size_t> (ring_count) + 1);
         for (int r = 0; r <= ring_count; ++r) {
           const meters_t s = total_len * (static_cast<float> (r) /
@@ -655,14 +916,12 @@ namespace moppe::game {
                                     : unit_direction (Vec3 (1, 0, 0));
           const direction_t left = unit_direction (normalized (
             cross (direction_value (world_up), direction_value (fwd))));
-          stations.push_back ({ quantity_cast<isq::displacement> (p - anchor),
-                                fwd,
-                                left,
-                                world_up,
-                                s });
+          stations.push_back (
+            { quantity_cast<isq::displacement> (p - anchor), fwd, left, s });
         }
 
         render::DrawList dl;
+        dl.state ().enclosed = true;
         dl.lit (true);
         dl.fogged (true);
 
@@ -670,8 +929,8 @@ namespace moppe::game {
         // the cross section, so the white edges never fight the asphalt.
         const meters_t road_hw = half_w - .55f * m;
         dl.set_texture (m_asphalt.get (), true);
-        const auto emit_road_strip = [&] (const Station& a,
-                                          const Station& b,
+        const auto emit_road_strip = [&] (const TunnelStation& a,
+                                          const TunnelStation& b,
                                           meters_t ext_a,
                                           meters_t ext_b) {
           const meters_t depth = std::min (a.along, total_len - b.along);
@@ -696,7 +955,7 @@ namespace moppe::game {
                                   DisplayColor col0,
                                   DisplayColor col1) {
             const auto corner = [&] (const displacement_t& centre,
-                                     const Station& st,
+                                     const TunnelStation& st,
                                      meters_t x) {
               return deck_pt (centre, st.left, side * x, .04f * m - .01f * x);
             };
@@ -714,7 +973,7 @@ namespace moppe::game {
           const auto gutter =
             scale_display (asphalt_track, .8f * scale_factor[one]);
           for (int side : { -1, 1 }) {
-            dl.material (0.f, .62f, .22f);
+            dl.material (0.f, .67f, .22f);
             strip (side, 0.f * m, 1.42f * m, asphalt_dark, asphalt_track);
             strip (side, 1.42f * m, 2.4f * m, asphalt_track, asphalt_track);
             strip (
@@ -725,7 +984,7 @@ namespace moppe::game {
                    road_hw - .30f * m,
                    edge_stripe,
                    edge_stripe);
-            dl.material (0.f, .50f, .47f);
+            dl.material (0.f, .51f, .73f);
             strip (side, road_hw - .30f * m, road_hw, asphalt_dark, gutter);
           }
           dl.material (0.f, .77f, .13f);
@@ -768,11 +1027,12 @@ namespace moppe::game {
           emit_road_strip (stations[r], stations[r + 1], ext_a, ext_b);
         }
 
-        dl.occlusion (.52f * proportion[one]);
+        dl.occlusion (proportion_t {});
         // Dashed reflective centerline stripes through the bore.
         dl.set_texture (nullptr);
         dl.material (0.0f, 0.45f, 0.0f);
         for (meters_t s = 2.0f * m; s + 3.0f * m < total_len; s += 8.0f * m) {
+          dl.occlusion (profile.portal_light (std::min (s, total_len - s)));
           const position_t pa = sample_poly (s);
           const position_t pb = sample_poly (s + 3.0f * m);
           const displacement_t da =
@@ -801,111 +1061,13 @@ namespace moppe::game {
                      road_stripe);
         }
 
-        // At the portal the rock meets the concrete without a step.
-        dl.material (0.0f, 0.90f, 0.0f);
-        std::vector<std::array<displacement_t, arch_segments + 1>> rings (
-          stations.size ());
         const std::uint32_t seed = 0x9e3779b9U ^ (tunnel_id * 0x85ebca6bU) ^
                                    static_cast<std::uint32_t> (std::lround (
                                      meters_value (x_of (anchor_plan))));
-        for (std::size_t r = 0; r < stations.size (); ++r) {
-          const Station& st = stations[r];
-          const bool end_ring = r == 0 || r + 1 == stations.size ();
-          const scale_factor_t relief_scale =
-            (end_ring ? 0.f : 1.0f) * scale_factor[one];
-          for (int k = 0; k <= arch_segments; ++k) {
-            auto [px, py] = profile.point (k);
-            const meters_t rx = px;
-            const meters_t ry = py - 2.2f * m;
-            const meters_t rlen = hypot (plan_displacement (rx, ry));
-            const scale_factor_t nx =
-              (rlen > 0.05f * m ? (rx / rlen).numerical_value_in (one) : 0.0f) *
-              scale_factor[one];
-            const scale_factor_t ny =
-              (rlen > 0.05f * m ? (ry / rlen).numerical_value_in (one) : 1.0f) *
-              scale_factor[one];
-            // Lower concrete safety dado stays clean; upper rock face gets
-            // tactile blasted-granite relief.
-            const bool dado = k <= 2 || k >= arch_segments - 2;
-            const meters_t jitter_r =
-              (dado ? 0.f : .155f) *
-              rock_relief (seed, static_cast<int> (r), k)
-                .numerical_value_in (one) *
-              relief_scale.numerical_value_in (one) * m;
-            meters_t ix = px;
-            meters_t iy = py;
-            if (rlen > 0.05f * m && k > 0 && k < arch_segments) {
-              ix += nx.numerical_value_in (one) * jitter_r;
-              iy += ny.numerical_value_in (one) * jitter_r;
-            }
-            if (k == 0 || k == arch_segments)
-              iy -= 0.25f * m;
-            rings[r][static_cast<std::size_t> (k)] =
-              st.centre + along (st.left, ix) + displacement ({}, iy, {});
-          }
-        }
-        // Unroll a common chart around the arch and smooth only the
-        // shared rock vertices. The kerb and the cast plinth keep a sharp
-        // edge. Under grazing light the joints describe smaller planes.
-        std::array<meters_t, arch_segments + 1> arc {};
-        for (int k = 1; k <= arch_segments; ++k)
-          arc[k] = arc[k - 1] + (rings[0][k] - rings[0][k - 1]).magnitude ();
-        const auto lining = [&] (std::size_t r, int k, bool cast) {
-          const auto& row = rings[r];
-          const auto& st = stations[r];
-          const auto& pt = row[k];
-          const bool left = k < arch_segments / 2;
-          const meters_t depth = std::min (st.along, total_len - st.along);
-          const proportion_t open =
-            (1.f - smoothstep (0.f, 24.f, meters_value (depth))) *
-            proportion[one];
-          dl.occlusion (.26f * proportion[one] + .74f * open);
-          if (cast) {
-            dl.normal (left ? st.left : -st.left);
-            dl.uv (meters_value (st.along) / 2.4f,
-                   -meters_value (y_of (pt - st.centre)) / 2.4f);
-            const auto step = std::min (k, arch_segments - k);
-            dl.color (step == 0 ? granite_damp : dado_concrete);
-          } else {
-            const auto across = displacement_value (row[k + 1] - row[k - 1]);
-            const auto along = displacement_value (
-              rings[std::min (r + 1, rings.size () - 1)][k] -
-              rings[r == 0 ? 0 : r - 1][k]);
-            dl.normal (normalized (cross (across, along)));
-            const meters_t drift =
-              st.along * .133f +
-              .17f * m *
-                rock_relief (seed, int (r), k).numerical_value_in (one);
-            dl.uv (meters_value (st.along) / 6.f,
-                   meters_value (arc[k] + drift) / 6.f);
-            const auto wash =
-              hash_unit (seed ^ std::uint32_t (r * 97 + k * 31));
-            const auto stone = mix_display (
-              granite_base,
-              granite_pale,
-              .68f * wash.numerical_value_in (one) * blend_weight[one]);
-            dl.color (std::min (k, arch_segments - k) == 2 ? granite_damp
-                                                           : stone);
-          }
-          dl.vertex (pt);
-        };
-        for (bool cast : { false, true }) {
-          dl.set_texture (cast ? m_shuttering.get () : m_rock.get (), true);
-          dl.material (0.f, cast ? .72f : .79f, cast ? .07f : .19f);
-          dl.begin (render::Prim::Quads);
-          for (std::size_t r = 0; r + 1 < stations.size (); ++r)
-            for (int k = 0; k < arch_segments; ++k) {
-              if ((k < 2 || k >= arch_segments - 2) != cast)
-                continue;
-              lining (r, k, cast);
-              lining (r, k + 1, cast);
-              lining (r + 1, k + 1, cast);
-              lining (r + 1, k, cast);
-            }
-          dl.end ();
-        }
-        dl.occlusion (1.f * proportion[one]);
+        profile.build_lining (
+          dl, stations, m_shuttering.get (), m_rock.get (), seed);
         dl.set_texture (nullptr);
+        dl.occlusion (proportion_t {});
 
         // Subtle retroreflective roadside delineators along both curbs every 18
         // m.
@@ -955,7 +1117,7 @@ namespace moppe::game {
         shell.material (0.f, .8f, .04f);
         const meters_t cap = crown_h + .75f * m;
         const meters_t edge = half_w + .65f * m;
-        const auto top = [&] (const Station& st, meters_t x, meters_t h) {
+        const auto top = [&] (const TunnelStation& st, meters_t x, meters_t h) {
           return st.centre + along (st.left, x) + displacement ({}, h, {});
         };
         // Bores are straight, uniformly graded chords. The box needs no
@@ -1040,12 +1202,13 @@ namespace moppe::game {
         bore.across = stations.front ().left;
         bore.reach = std::max (2200.0f * m, total_len + 1600.0f * m);
 
-        const auto build_portal = [&] (const Station& st, bool is_start) {
+        const auto build_portal = [&] (const TunnelStation& st, bool is_start) {
           // Outward points away from the mountain, toward the open road.
           const direction_t outward = is_start ? -st.forward : st.forward;
           const direction_t side_r = unit_direction (normalized (
             cross (direction_value (outward), direction_value (world_up))));
-          const displacement_t front_c = st.centre + along (outward, .8f * m);
+          const displacement_t front_c =
+            st.centre + along (outward, TunnelProfile::lip);
           const std::size_t mouth = is_start ? tunnel.first : tunnel.last;
           const std::size_t next = is_start ? mouth - 1 : mouth + 1;
           scale_factor_t bend {};
@@ -1324,10 +1487,10 @@ namespace moppe::game {
           .source = p,
           .axis = lamp.portal ? down : bore.across,
           .reach = (lamp.portal ? 12.f : 18.f) * m,
-          .color = { 1.f, .63f, .28f },
+          .color = { 1.f, .799f, .567f },
           .shape = lamp.portal ? render::LocalLight::Shape::pendant
                                : render::LocalLight::Shape::tunnel,
-          .intensity = (lamp.portal ? 5.f : 14.f) * fade,
+          .intensity = (lamp.portal ? 5.f : 16.8f) * fade,
           .lens = false,
         });
       }

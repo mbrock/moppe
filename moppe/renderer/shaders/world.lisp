@@ -17,6 +17,7 @@
         (append
          (modules "core" :all "core/quantities.lisp" "core/shared.lisp"
                   "core/sky.lisp" "core/scene.lisp" "core/hzb.lisp")
+         (modules "core" nil "core/enclosed.lisp")
          (modules "hud" nil "core/text.lisp" "core/dial.lisp")
          (modules "post" '("terrain" "forest" "ground" "water") "core/post.lisp")
          (modules "post" nil "core/material_guides.lisp" "core/ground_rays.lisp"

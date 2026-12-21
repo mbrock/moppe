@@ -140,6 +140,7 @@ namespace moppe::game {
     m_track.clear ();
     m_tunnel_lamps.clear ();
     m_rock.reset ();
+    m_ballast.reset ();
     m_shuttering.reset ();
     m_piers.clear ();
     m_platforms.clear ();
@@ -357,29 +358,15 @@ namespace moppe::game {
     // Railway rock tunnel geometry constants: horseshoe vault clearing the
     // 5.55 m overhead catenary wire with room for crown insulators.
     if (!line.tunnels ().empty ()) {
+      m_ballast = load_tiled_tga (r, "textures/rail-ballast.tga");
       m_rock = load_tiled_tga (r, "textures/blasted-rock.tga");
       m_shuttering = load_tiled_tga (r, "textures/shuttering.tga");
     }
     constexpr TunnelProfile section { 3.6f * m, 3.4f * m, 3.4f * m, -.35f * m };
     constexpr int segments = TunnelProfile::segments;
     constexpr meters_t rail_tun_crown = section.spring + section.rise;
-    const DisplayColor rail_granite (.49f, .495f, .50f),
-      rail_granite_pale (.635f, .625f, .58f), rail_dado (.54f, .56f, .545f),
-      rail_portal_trim (.41f, .42f, .42f), rail_lamp_amber (1.f, .82f, .49f);
-    std::array<meters_t, segments + 1> arc {};
-    for (int k = 1; k <= segments; ++k) {
-      const auto [x0, y0] = section.point (k - 1);
-      const auto [x1, y1] = section.point (k);
-      arc[k] = arc[k - 1] + hypot (plan_displacement (x1 - x0, y1 - y0));
-    }
-    const auto rail_hash = [] (std::uint32_t k) -> proportion_t {
-      k ^= k >> 16;
-      k *= 0x7feb352dU;
-      k ^= k >> 15;
-      k *= 0x846ca68bU;
-      k ^= k >> 16;
-      return (static_cast<float> (k & 0xffffU) / 65535.0f) * proportion[one];
-    };
+    const DisplayColor rail_portal_trim (.41f, .42f, .42f),
+      rail_lamp_amber (1.f, .82f, .49f);
     // Build monumental railway tunnel portals & JÄRNVÄGSTUNNEL signboards.
     for (const BusLine::Tunnel& tun : line.tunnels ()) {
       const meters_t tun_len = tun.end - tun.start;
@@ -393,6 +380,67 @@ namespace moppe::game {
                 << meters_value (x_of (pb)) << ' ' << meters_value (y_of (pb))
                 << ' ' << meters_value (z_of (pb)) << " (length "
                 << meters_value (tun_len) << " m)\n";
+      // Fit a single ring at each station, including the exact ends.
+      // Independently rotated four-metre track panels leave wedges of
+      // daylight between their ceilings at each change of grade.
+      const int count =
+        static_cast<int> (std::ceil (meters_value (tun_len) / 1.2f));
+      std::vector<TunnelStation> stations;
+      stations.reserve (count + 1);
+      for (int j = 0; j <= count; ++j) {
+        const auto d = tun_len * (float (j) / count);
+        const auto at = tun.start + d;
+        const auto forward = line.direction (at);
+        const auto left = unit_direction (normalized (
+          cross (direction_value (world_up), direction_value (forward))));
+        stations.push_back (
+          { quantity_cast<isq::displacement> (line.point (at) - pa),
+            forward,
+            left,
+            d });
+      }
+      dl.clear ();
+      section.build_lining (
+        dl,
+        stations,
+        m_shuttering.get (),
+        m_rock.get (),
+        std::uint32_t (std::lround (meters_value (tun.start))));
+      section.build_track_bed (
+        dl, stations, m_ballast.get (), m_shuttering.get ());
+      dl.batch_static_materials ();
+      m_track.push_back ({ pa, r.create_mesh (dl), {}, true });
+      co_await std::suspend_always {};
+
+      // A coarse, continuous outer skin closes the cut where the ridge
+      // runs low. Only this skin and the headwalls cast a vault shadow.
+      dl.clear ();
+      dl.set_texture (m_rock.get (), true);
+      dl.material (0.f, .83f, .02f);
+      dl.color (rail_portal_trim);
+      const auto outside = [&] (int row, int k) {
+        const auto& st = stations[row];
+        const auto [x, y] = section.point (k);
+        const auto normal = direction_of (
+          along (st.left, x) + displacement ({}, y - section.spring, {}));
+        dl.normal (normal);
+        dl.uv (meters_value (st.along) / 8.f, float (k) / 12.f);
+        dl.vertex (st.centre + along (st.left, x) + displacement ({}, y, {}) +
+                   along (normal, .44f * m));
+      };
+      dl.begin (render::Prim::Quads);
+      for (int j = 0; j < count; j += 4) {
+        const int next = std::min (j + 4, count);
+        for (int k = 0; k < segments; k += 2) {
+          outside (j, k);
+          outside (next, k);
+          outside (next, k + 2);
+          outside (j, k + 2);
+        }
+      }
+      dl.end ();
+      m_track.push_back ({ pa, r.create_mesh (dl) });
+
       const int rounded =
         static_cast<int> (std::lround (meters_value (tun_len) / 5.0f) * 5);
       const std::string label =
@@ -407,7 +455,7 @@ namespace moppe::game {
         dl.clear ();
         const displacement_t lens = section.build_portal (
           dl,
-          along (outward, .7f * m),
+          along (outward, section.lip),
           outward,
           m_shuttering.get (),
           m_rock.get (),
@@ -430,18 +478,18 @@ namespace moppe::game {
         emit_box (dl,
                   -sign_hw - 0.08f * m,
                   sign_y - 0.45f * m,
-                  0.70f * m,
+                  section.lip,
                   sign_hw + 0.08f * m,
                   sign_y + 0.45f * m,
-                  0.84f * m,
+                  section.lip + .14f * m,
                   yellow);
         emit_box (dl,
                   -sign_hw,
                   sign_y - 0.39f * m,
-                  0.74f * m,
+                  section.lip + .04f * m,
                   sign_hw,
                   sign_y + 0.39f * m,
-                  0.88f * m,
+                  section.lip + .18f * m,
                   DisplayColor (.025f, .14f, .21f));
         dl.pop ();
         if (m_font && m_font->ok ()) {
@@ -454,9 +502,9 @@ namespace moppe::game {
                         sign_style,
                         render::TextAlign::Center);
           const position_t text_pos =
-            p_at +
-            quantity_cast<isq::position_vector> (along (outward, 0.92f * m) +
-                                                 displacement ({}, sign_y, {}));
+            p_at + quantity_cast<isq::position_vector> (
+                     along (outward, section.lip + .22f * m) +
+                     displacement ({}, sign_y, {}));
           const position_t text_wrapped =
             position (terrain::torus_position_value (
               text_pos.point_for (terrain::torus_origin, line.period ())));
@@ -527,82 +575,17 @@ namespace moppe::game {
           !in_tunnel && (room_for_pier || ground.water_depth (at) > m0 ||
                          ground.on_road (at, 5.0f * m, true));
         if (in_tunnel) {
-          // Crushed ballast bed + raised concrete service walkways inside the
-          // blasted-granite railway rock tunnel bore.
-          beam (
-            m0, -.42f * m, 4.2f * m, .16f * m, DisplayColor (.30f, .28f, .26f));
-          for (const int side : { -1, 1 }) {
-            beam (static_cast<float> (side) * 2.85f * m,
-                  -.42f * m,
-                  1.55f * m,
-                  .52f * m,
-                  rail_dado);
-          }
-          // Unroll the same rock around the taller train vault. Use
-          // chainage for UVs so each track panel continues the last.
-          const auto ring = [&] (int row, int k, bool outer) {
-            auto [x, y] = section.point (k);
-            const meters_t across = x;
-            const meters_t high = y - 2.6f * m;
-            const meters_t radius = hypot (plan_displacement (across, high));
-            const proportion_t noise =
-              rail_hash (0x517cc1b7U ^ (std::uint32_t (row) * 73856093U) ^
-                         (std::uint32_t (k) * 19349663U));
-            const meters_t jitter =
-              std::min (k, segments - k) <= 2
-                ? m0
-                : (noise.numerical_value_in (one) - .5f) * .27f * m;
-            const meters_t relief = outer ? .31f * m : jitter;
-            x += scalar_value (across / radius) * relief;
-            y += scalar_value (high / radius) * relief;
-            return displacement (
-              x, y, (row == i ? -1.f : 1.f) * (half + .04f * m));
-          };
-          const auto vertex = [&] (int row, int k, bool outer, bool dado) {
-            const displacement_t point = ring (row, k, outer);
-            const auto tangent = displacement_value (
-              ring (row, std::min (segments, k + 1), outer) -
-              ring (row, std::max (0, k - 1), outer));
-            const auto inward = normalized (Vec3 (tangent[1], -tangent[0], 0));
-            dl.normal (outer ? -inward : inward);
-            const meters_t chain = s + (row - i) * stride;
-            const proportion_t wash =
-              rail_hash (std::uint32_t (row) * 97U + std::uint32_t (k) * 31U);
-            const auto tint =
-              mix_display (rail_granite,
-                           rail_granite_pale,
-                           wash.numerical_value_in (one) * blend_weight[one]);
-            dl.color (outer ? rail_portal_trim : dado ? rail_dado : tint);
-            if (dado)
-              dl.uv (meters_value (chain) / 2.4f,
-                     -meters_value (y_of (point)) / 2.4f);
-            else
-              dl.uv (meters_value (chain) / 6.f,
-                     meters_value (arc[k] + chain * .13f) / 6.f);
-            dl.vertex (point);
-          };
-          for (bool outer : { false, true }) {
-            dl.occlusion ((outer ? 1.f : .32f) * proportion[one]);
-            for (int k = 0; k < segments; ++k) {
-              const bool dado = !outer && (k < 2 || k >= segments - 2);
-              dl.set_texture (dado ? m_shuttering.get () : m_rock.get (), true);
-              dl.material (0.f, dado ? .72f : .8f, .12f);
-              dl.begin (render::Prim::Quads);
-              vertex (i, k, outer, dado);
-              if (outer)
-                vertex (i + 1, k, outer, dado);
-              else
-                vertex (i, k + 1, outer, dado);
-              vertex (i + 1, k + 1, outer, dado);
-              if (outer)
-                vertex (i, k + 1, outer, dado);
-              else
-                vertex (i + 1, k, outer, dado);
-              dl.end ();
+          dl.push ();
+          dl.state ().enclosed = true;
+          dl.material (0.f, .75f, .12f);
+          const auto centre = s + .5f * stride;
+          for (const auto& tunnel : line.tunnels ()) {
+            if (centre >= tunnel.start && centre <= tunnel.end) {
+              dl.occlusion (section.portal_light (
+                std::min (centre - tunnel.start, tunnel.end - centre)));
+              break;
             }
           }
-          dl.set_texture (nullptr);
-          dl.plain ();
           // Overhead catenary crown hanger + warm amber tunnel wall lamp every
           // ~24 m.
           if (i % 6 == 0) {
@@ -657,6 +640,7 @@ namespace moppe::game {
               frame.transform_vector (Vec3 (float (lamp_side), 0, 0)));
             m_tunnel_lamps.push_back ({ lamp_world, false, wall });
           }
+          dl.pop ();
         } else if (bridge) {
           beam (m0, -.68f * m, 4.5f * m, .35f * m, stone);
           for (int side : { -1, 1 }) {
@@ -952,11 +936,11 @@ namespace moppe::game {
         .source = p,
         .axis = lamp.portal ? down : lamp.across,
         .reach = (lamp.portal ? 12.f : 20.f) * m,
-        .color = { 1.0f, 0.70f, 0.28f },
+        .color = { 1.f, .82f, .61f },
         .shape = lamp.portal ? render::LocalLight::Shape::pendant
                              : render::LocalLight::Shape::rail_tunnel,
         .intensity =
-          (lamp.portal ? 5.f : 12.f) *
+          (lamp.portal ? 5.f : 16.f) *
           (1.f - smoothstep (108.f, 140.f, meters_value (distance))) *
           scale_factor[one],
         .lens = false,
@@ -969,13 +953,16 @@ namespace moppe::game {
                       const LiftBridge& lift,
                       play_time_t now,
                       hours_t clock,
-                      const position_t& camera) const {
+                      const position_t& camera,
+                      bool shadow) const {
     using u::m;
     if (m_track.empty ())
       return;
     const meters_t detail =
       std::clamp (r.scene_focal_pixels () * .28f * m, 110.f * m, 320.f * m);
     for (const auto& section : m_track) {
+      if (shadow && section.interior)
+        continue;
       const position_t at =
         terrain::nearest_image (section.origin, camera, line.period ());
       const meters_t distance =

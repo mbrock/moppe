@@ -86,8 +86,8 @@ namespace moppe::nhal::core {
     Pipeline m_flight_clouds;
     bool m_in_clouds = false;
     Texture m_cloud_shape, m_cloud_weather;
-    // Draw state plus the depth-only mask for a cutaway.
-    std::array<Pipeline, 256> m_uber {};
+    // Draw state plus the depth-only mask and the solid mesh variants.
+    std::array<Pipeline, 512> m_uber {};
 
     std::vector<GlassRun> m_glass, m_covers;
     std::vector<render::GlyphQuad> m_faint_labels;

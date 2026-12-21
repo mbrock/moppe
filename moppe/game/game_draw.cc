@@ -210,7 +210,8 @@ namespace moppe {
                              m_places.lift,
                              rail_frame_time (),
                              m_sky.sky ().clock,
-                             frame.camera.position);
+                             frame.camera.position,
+                             true);
       m_places.convivial_landscape.cast_shadows (r, frame.camera.position);
       m_places.landscape.cast_shadows (r, frame.camera.position);
       if (const auto& day = m_places.layout.market;

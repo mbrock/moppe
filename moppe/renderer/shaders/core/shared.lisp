@@ -402,7 +402,8 @@
   `(+ (fire-light ,lamp ,tint ,point ,normal)
       (lamp-grid (- (swizzle camera-position :xyz) ,point) ,normal ,wet nil)))
 
-(define-shader-abstraction lamp-grid (to-eye normal wet finish)
+(define-shader-abstraction lamp-grid (to-eye normal wet finish
+                                      &optional (response 'ground-beam))
   `(let* ((lg-side (swizzle light-grid :x))
           (lg-eye ,to-eye)
           (lg-half (* 0.5 lg-side))
@@ -423,9 +424,9 @@
                   (delta (- (* -1.0 lg-eye) (swizzle source :xyz))))
              (+ fill (* (swizzle rgb :xyz)
                         ,(if finish
-                             `(ground-beam (local-beam delta source axis)
-                                           axis ,normal (normalize lg-eye)
-                                           ,wet ,finish)
+                             `(,response (local-beam delta source axis)
+                                         axis ,normal (normalize lg-eye)
+                                         ,wet ,finish)
                              `(local-fill delta source axis ,normal
                                           (normalize lg-eye) ,wet))))))))))
 
