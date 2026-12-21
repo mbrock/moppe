@@ -955,7 +955,8 @@
          (coast-mask (sqrt (dot (swizzle coast :zw) (swizzle coast :zw))))
          (coast-gate (* coast-mask (smoothstep 0.8 0.97 swell)
                         (- 1.0 running)))
-         (coast-wave (shore-cycle (swizzle coast :x) time))
+         (arrival (shore-time xz coast coast-mask))
+         (coast-wave (shore-cycle arrival time))
          (runup (* (swizzle coast :zw) (- 1.0 running)
                    (smoothstep 0.8 0.97 swell)
                    (- 1.0 (smoothstep 0.8 3.2 depth))))
@@ -1128,12 +1129,17 @@
          ;; Long fronts follow the depth-timed coast, not one wind bearing
          ;; through every bay. This is a small normal ripple and a foam
          ;; source, never a second displacement/buoyancy model.
+         ;; A trough in the swell opens the same gap in the
+         ;; reflected sky as in the band of white water.
+         (lift (smoothstep -0.10 0.44
+                 (+ crest (* 0.41 (- stagger 0.5)))))
          (roll (+ 1.0 (* 0.74 (swizzle coast-wave :x))))
          (coast-slope (* (swizzle coast :zw)
-                         (* 0.135 roll (smoothstep 0.8 0.97 swell)
+                         (* 0.135 roll (+ 0.27 (* 0.73 lift))
+                            (smoothstep 0.8 0.97 swell)
                             (- 1.0 running)
                             (- 1.0 (smoothstep 1.5 8.0 depth))
-                            (sin (* 1.208305 (+ time (swizzle coast :x)))))))
+                            (sin (* 1.208305 (+ time arrival))))))
          ;; A frozen sheet stays still, even in strong wind. A slight
          ;; buckle breaks the reflection at the edges of the plates.
          (ice-tilt (only-where (> frozen 0.005) (vec2 0.0 0.0)
@@ -1520,12 +1526,14 @@
          (lap (* (- 1.0 (smoothstep 0.008 (max 0.02 reach)
                                     (+ wash-depth lacy-edge))) (- 1.0 running)
                  (+ 0.23 (* 0.48 swell))))
-         ;; Keep a dense, broken lip on the crest, a thinner film
-         ;; following it and clear water in the trough.
-         (surf (* open-sea (- 1.0 running)
+         ;; The travel field supplies a front, the physical swell
+         ;; supplies the water to break. Only a section lifting
+         ;; into a crest can throw a thick white lip.
+         (breaker (mix 1.0 (+ 0.19 (* 0.81 lift)) coast-gate))
+         (surf (* open-sea (- 1.0 running) breaker
                   (- 1.0 (smoothstep 0.4 3.0 depth))
-                  (+ (* 0.63 (smoothstep 0.44 0.92 shore-crest))
-                     (* 0.22 coast-gate (swizzle coast-wave :y)))))
+                  (+ (* 0.63 (smoothstep 0.51 0.98 shore-crest))
+                     (* 0.16 coast-gate (swizzle coast-wave :y)))))
          (whitecap (* open-sea (smoothstep 0.6 0.95 crest) 0.35))
          (post (swizzle lip :z))
          (source (* (clamp (max (max (max (churn descent) trail)

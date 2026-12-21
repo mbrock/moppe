@@ -309,6 +309,22 @@ water sheet and ground height gate the coarse field so it cannot put surf
 on a lake or wet a cliff. This is material wetting, not geometric run-up:
 the shared CPU/GPU Gerstner waves, buoyancy, and world cache are unchanged.
 
+At the [jetty](../tools/shoals.shots) one travel sample spans 156 m.
+Two periodic variations in the arrival time at about 18 and 5 m scales
+bend the fronts between those samples. They extend across the waterline
+so a delayed crest leaves its wet print later too. The offset is bounded
+by 0.875 seconds. The actual Gerstner crest decides how much of a front
+breaks into foam. A trough opens a gap for the reflected sky. This
+approximates small variations in the shoals. It does not measure fetch
+or the shelter of a breakwater.
+
+Wrap through the middle of a cell before looking up its random delay.
+On the 80 km map the finer grid has 15,385 cells along each axis.
+With approximate division, the final column could choose its own
+random value instead of the first column's. The resulting time jump
+reached 376 ms. In a Metal check over 10 and 80 km periods, 262,144
+pairs on each axis agreed at the seam after centring the lookup.
+
 Underwater is a scene-resolution HDR pass before temporal resolve. The
 final camera samples its local water sheet and the shared waves; a dry
 cell never falls back to the world's sea level. Near the interface, each

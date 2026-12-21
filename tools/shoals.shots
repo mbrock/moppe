@@ -1,0 +1,12 @@
+# The same inlet from both sides of the jetty and from above it.
+# The wave front and the wash on the sand should move together. Look
+# for a break in the foam where the lantern shines on the trough.
+# MOPPE_HUD=none MOPPE_DAY=0 MOPPE_OPENING="$PWD/tools/shoals.shots" \
+#   MOPPE_WEATHER=clear MOPPE_VIDEO_HEIGHT=1080 \
+#   tools/record /tmp/shoals.mp4 opening --size 960x540 --clock 18.41 \
+#   --seconds 18 -- --world-size 80 --terrain-resolution 4096 \
+#   --graphics-quality cinematic --render-scale 1
+world seed 123 resolution 4096 profile play km 80
+shot lookout eye 30965.731 53.0 18906.719 heading -66.759 pitch -1.7 fov 42 hold 6 push 6 rise .38 pan 2 sway 0
+shot fringe eye 30910.855 54.0 18901.663 heading 51.250 pitch -6.0 fov 51 hold 6 truck 3.25 tilt -2 sway 0
+shot tide eye 30880.096 74 18868.816 heading 44.54 pitch -14 fov 57 hold 6 push 9 pan 4 sway 0

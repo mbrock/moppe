@@ -2370,6 +2370,42 @@
                  (swizzle f :x))
             (swizzle f :y)))))
 
+;;; Wrap the address through the middle of its cell. An approximate
+;;; reciprocal can put the last edge of a 15385-cell grid just short
+;;; of one turn, changing the hash on the two sides of the seam.
+(define-shader-function shoal-cell (address count)
+  (- address (* count (floor (/ (+ address (vec2 0.5 0.5)) count)))))
+
+;;; Small shoals between the travel-time samples. Close both
+;;; lattices over the map, including the last pair of columns.
+(define-shader-function shoal-delay (xz period step lane)
+  (let* ((count (max (vec2 1.0 1.0) (floor (+ (/ period step)
+                                              (vec2 0.5 0.5)))))
+         (p (* xz (/ count period)))
+         (f (fract p))
+         (u (* f f (- (vec2 3.0 3.0) (* 2.0 f))))
+         (i (shoal-cell (floor p) count))
+         (j (shoal-cell (+ i (vec2 1.0 1.0)) count))
+         (a (plant-hash (cell-identity i) lane))
+         (b (plant-hash (cell-identity (vec2 (swizzle j :x) (swizzle i :y)))
+                        lane))
+         (c (plant-hash (cell-identity (vec2 (swizzle i :x) (swizzle j :y)))
+                        lane))
+         (d (plant-hash (cell-identity j) lane)))
+    (- (mix (mix a b (swizzle u :x)) (mix c d (swizzle u :x))
+            (swizzle u :y)) 0.5)))
+
+;;; The slow part of a front should stay behind its neighbours
+;;; on both sides of the waterline. The signed travel field still
+;;; governs the period and direction of the incoming waves.
+(define-shader-abstraction shore-time (xz coast mask)
+  `(+ (swizzle ,coast :x)
+      (only-where (> ,mask 0.001) 0.0
+        (let* ((period (* (swizzle size :xy) (swizzle scale :xz))))
+          (* (smoothstep 0.0 0.27 ,mask)
+             (+ (* 1.37 (shoal-delay ,xz period 18.0 (uint 109)))
+                (* 0.38 (shoal-delay ,xz period 5.2 (uint 110)))))))))
+
 ;;; Positive travel time offshore, negative on land: time + travel sends
 ;;; the fronts toward the shore, slowing with sqrt(g * depth). The second
 ;;; lane is the film left just after a crest, drying during the trough.
@@ -3254,8 +3290,8 @@
               (let* ((coast (shore-field xz))
                      (coast-mask (sqrt (dot (swizzle coast :zw)
                                             (swizzle coast :zw))))
-                     (wash (swizzle (shore-cycle
-                                      (swizzle coast :x)
+                     (arrival (shore-time xz coast coast-mask))
+                     (wash (swizzle (shore-cycle arrival
                                       (swizzle camera-position :w)) :y))
                      (water-here (swizzle (sample-level water-levels
                                                          linear-repeat
