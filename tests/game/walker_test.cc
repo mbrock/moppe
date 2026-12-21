@@ -8,6 +8,7 @@
 #include <moppe/shared/avatar.hh>
 #include <moppe/shared/walker.hh>
 #include <moppe/terrain/fine_terrain_cache.hh>
+#include <moppe/terrain/roads.hh>
 
 #include <tests/test.hh>
 
@@ -94,6 +95,53 @@ MOPPE_TEST (a_shallow_diagonal_walk_keeps_its_heading_at_the_far_shore) {
   const plan_displacement_t far = walk (position (Vec3 (55610, 0, 77352)));
   MOPPE_CHECK (z_of (near) > 1.f * u::m);
   MOPPE_CHECK (length (near - far) < .006f * u::m);
+}
+
+MOPPE_TEST (a_walker_can_cross_both_tunnel_mouths_below_a_hiker) {
+  const auto surface = walker_test_ground ([] (float, float) { return 32.f; });
+  const auto world = walker_test_world ();
+  terrain::RoadNetwork network;
+  auto& road = network.roads.emplace_back ();
+  road.points = { plan_position (64.f, 8.f),
+                  plan_position (64.f, 44.f),
+                  plan_position (64.f, 84.f),
+                  plan_position (64.f, 120.f) };
+  road.heights.assign (4, terrain::surface_elevation_point (10.f * u::m));
+  road.tunnels.push_back ({ .first = 1, .last = 2 });
+  const terrain::RoadSurface roads (network,
+                                    plan_extent (128.f * u::m, 128.f * u::m));
+  mov::attach_roads (surface, &roads);
+  for (const int sign : { -1, 1 }) {
+    game::Walker walker;
+    walker.spawn (position (Vec3 (65, 10.02f, 64 - sign * 24)),
+                  aim (0, 0, sign));
+    walker.set_walk (sig (1.f));
+    walker.set_run (true);
+    walk_for (walker, 4.f, surface, world);
+    MOPPE_CHECK (walker.grounded ());
+    MOPPE_CHECK_NEAR (meters_value (y_of (walker.position ())), 10.f, .04f);
+    MOPPE_CHECK (abs (z_of (walker.position ()) - 64.f * u::m) < 8.f * u::m);
+    walk_for (walker, 5.f, surface, world);
+    MOPPE_CHECK (walker.grounded ());
+    MOPPE_CHECK (sign * (z_of (walker.position ()) - 64.f * u::m) >
+                 21.f * u::m);
+    MOPPE_CHECK_NEAR (meters_value (y_of (walker.position ())), 10.f, .05f);
+  }
+  game::Walker sideways;
+  sideways.spawn (position (Vec3 (64, 10, 64)), aim (1, 0, 0));
+  sideways.set_walk (sig (1.f));
+  walk_for (sideways, 3.f, surface, world);
+  const meters_t across = x_of (sideways.position ()) - 64.f * u::m;
+  MOPPE_CHECK (across > 3.f * u::m &&
+               across < terrain::RoadSurface::tunnel_half_width);
+  MOPPE_CHECK_NEAR (meters_value (y_of (sideways.position ())), 10.f, .05f);
+  game::Walker hiker;
+  hiker.spawn (position (Vec3 (65, 32, 64)), aim (1, 0, 0));
+  hiker.set_walk (sig (1.f));
+  walk_for (hiker, 1.f, surface, world);
+  mov::attach_roads (surface, nullptr);
+  MOPPE_CHECK (hiker.grounded ());
+  MOPPE_CHECK_NEAR (meters_value (y_of (hiker.position ())), 32.f, .01f);
 }
 
 MOPPE_TEST (walker_walks_and_runs_on_the_ground_deterministically) {

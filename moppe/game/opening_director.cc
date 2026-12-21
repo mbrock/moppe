@@ -158,9 +158,12 @@ namespace moppe::game {
       return std::nullopt;
     }
     for (const OpeningShot& shot : reel->shots) {
-      const meters_t floor = terrain::surface_elevation_value (
-                               ground.elevation (moppe::plan (shot.eye))) *
-                             u::m;
+      // Replaying an eye track across a portal starts on the approach
+      // cut. The ungraded hillside can be metres above the road here.
+      const auto at = moppe::plan (shot.eye);
+      const auto grade =
+        world.road_surface ().ground (at, ground.elevation (at));
+      const meters_t floor (grade.delta_from_zero ());
       if (y_of (shot.eye) < floor + 0.2f * u::m &&
           !world.road_surface ().inside_tunnel (shot.eye)) {
         std::cerr << "moppe: opening: shot " << shot.name

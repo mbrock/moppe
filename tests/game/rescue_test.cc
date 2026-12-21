@@ -545,6 +545,41 @@ MOPPE_TEST (the_jeep_bumps_the_trailer_aside) {
   MOPPE_CHECK (direction_value (session.tractor ().trailer_up ())[1] > 0.99f);
 }
 
+MOPPE_TEST (rider_steps_onto_the_tunnel_road_below_the_ridge) {
+  terrain::RoadNetwork roads;
+  const auto h = terrain::surface_elevation_point (80.f * u::m);
+  roads.roads.push_back ({ .points = { plan_position (160.f, 60.f),
+                                       plan_position (160.f, 100.f),
+                                       plan_position (160.f, 220.f),
+                                       plan_position (160.f, 260.f) },
+                           .heights = { h, h, h, h },
+                           .tunnels = { { .first = 1, .last = 2 } },
+                           .tier = terrain::WayTier::Highway });
+  test::RoadFixture fix ([] (float, float) { return 110.f * u::m; },
+                         320.f * u::m,
+                         32,
+                         50.f * u::m,
+                         140.f * u::m,
+                         std::move (roads));
+  const auto ground = fix.ground ();
+  const auto& surface = fix.generated.surface ();
+  mov::attach_roads (surface, &fix.generated.road_surface ());
+  game::GameSession session (fix.params, surface);
+  constexpr auto bike = game::Machine::bike;
+  session.set_mode (game::Doing::driving (bike));
+  session.bike ().reset (Vec3 (160.f, 80.4f, 160.f));
+  session.bike ().set_heading (Vec3 (0, 0, 1));
+  const bool safe = game::step_out_safely (session, bike, ground);
+  if (safe)
+    for (int i = 0; i < 120; ++i)
+      session.walker ().update (seconds (1.f / 120.f), surface, fix.params);
+  mov::attach_roads (surface, nullptr);
+  MOPPE_CHECK (safe);
+  MOPPE_CHECK (session.walker ().grounded ());
+  MOPPE_CHECK_NEAR (
+    meters_value (y_of (session.subject_position ())), 80.f, .05f);
+}
+
 MOPPE_TEST (stopped_rider_steps_onto_the_verge_and_stays_there) {
   terrain::RoadNetwork roads;
   const auto h = terrain::surface_elevation_point (80.f * u::m);

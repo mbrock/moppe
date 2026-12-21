@@ -363,11 +363,19 @@ namespace moppe::game {
       return {};
     const auto body = session.machine_body (machine);
     const auto here = plan (body.position);
-    const auto floor = ground.on_ground (here);
+    const auto& roads = ground.generated.road_surface ();
+    // Check both doors and the path between them at the vehicle's
+    // level. A height field alone would put the driver on the roof.
+    const auto landing_at = [&] (plan_position_t at) {
+      if (const auto bore =
+            roads.inside_tunnel (at_height (at, y_of (body.position))))
+        return at_height (at, meters_t (bore->floor.delta_from_zero ()));
+      return ground.on_ground (at);
+    };
+    const auto floor = landing_at (here);
     using mov::Character;
     if (abs (y_of (body.position) - y_of (floor)) > Character::height)
       return {};
-    const auto& roads = ground.generated.road_surface ();
     RideBarriers walls;
     walls.gather (roads, ground.period (), here);
     // Include the actual hull and wheels at the destination so the first
@@ -389,9 +397,10 @@ namespace moppe::game {
       const auto steps = std::max (1, int (std::ceil (count)));
       for (int i = 1; i <= steps; ++i) {
         const auto p = here + (to - here) * (float (i) / steps);
-        const auto next = ground.on_ground (p);
+        const auto next = landing_at (p);
         if (abs (y_of (next) - y_of (last)) > stride ||
-            (ground.still_water (p) >
+            (!roads.inside_tunnel (next) &&
+             ground.still_water (p) >
                terrain::surface_elevation_point (y_of (next) + .1f * u::m) &&
              !mov::on_frozen_ice (ground.surface (), next)) ||
             ground.trunks.cast_mover (last, low, high, radius, next - last) <
@@ -401,7 +410,10 @@ namespace moppe::game {
       }
       const auto normal = mov::ground_normal (
         ground.surface (), meters_value (x_of (to)), meters_value (z_of (to)));
-      if (Character::too_steep (unit_direction (normal)))
+      if (const auto bore = roads.inside_tunnel (feet)) {
+        if (abs (bore->across) + radius > bore->half_width)
+          return false;
+      } else if (Character::too_steep (unit_direction (normal)))
         return false;
       planes.clear ();
       scene.collide_mover (feet, low, high, radius, planes);
@@ -416,7 +428,7 @@ namespace moppe::game {
     meters_t room {};
     for (const auto side : { x_of (offset), -x_of (offset) }) {
       const auto door = displacement (side, y_of (offset), z_of (offset));
-      const auto feet = ground.on_ground (plan (body.point (door)));
+      const auto feet = landing_at (plan (body.point (door)));
       const auto road = roads.nearest (plan (feet));
       const auto gap = road.found && road.kind == terrain::Road::Kind::Road
                          ? abs (road.across) - road.half_width
