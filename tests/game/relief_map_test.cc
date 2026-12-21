@@ -458,6 +458,19 @@ MOPPE_TEST (map_contour_cache_extracts_analytic_beziers_on_hill) {
   MOPPE_CHECK (labels_cached.size () == labels.size ());
 }
 
+MOPPE_TEST (map_search_for_flowers_keeps_the_garden_as_the_destination) {
+  using Mark = game::MapSheet::Mark;
+  const Mark marks[] = {
+    { .kind = Mark::Kind::Companion, .name = "Flowers", .in_transit = true },
+    { .kind = Mark::Kind::Place, .name = "Flowers from Sörtäppan" },
+  };
+  game::MapSheet::Search search;
+  search.append ("flowers");
+  const auto match = search.find (marks);
+  MOPPE_CHECK (match && match->count == 1);
+  MOPPE_CHECK (match->mark.kind == Mark::Kind::Place);
+}
+
 MOPPE_TEST (map_search_finds_the_two_gardens_with_plain_keys) {
   using Mark = game::MapSheet::Mark;
   const Mark marks[] = {

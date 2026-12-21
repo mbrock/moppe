@@ -81,6 +81,9 @@ namespace moppe::game {
       bool at_depot = false;
       // Keep a bearing on the small chart's rim even when off the chart.
       bool keep_bearing = false;
+      // Name a passing load on the sheet. The index leads to its
+      // source, which stays put when the load changes hands.
+      bool in_transit = false;
 
       // A place on the map rather than a thing, named in the sheet's
       // own lettering.

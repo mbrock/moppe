@@ -93,6 +93,12 @@ namespace moppe::game {
       if (view.span_x > 975.f * u::m)
         return;
       if (const auto* pair = lane_here (w)) {
+        if (pair->roof)
+          pen.footway (curves,
+                       view,
+                       pair->roof->through.points,
+                       { .29f, .23f, .15f },
+                       245.f * u::m);
         pen.footway (curves, view, pair->walk.points, { .055f, .31f, .17f });
         const auto& ink = w.session.logic ().m_hospitality.footsteps;
         if (!ink.points.empty ())
@@ -2161,7 +2167,22 @@ namespace moppe::game {
         here (pair->gate.at, "Garden gate");
         here (pair->door.at, "Kitchen");
         if (pair->bench)
-          here (pair->bench->at, "Wayside seat");
+          here (pair->bench->at,
+                pair->roof ? "Sheltered seat" : "Wayside seat");
+        const auto t = market::phase (now);
+        for (auto gift : { market::Gift::flowers, market::Gift::bread })
+          if (auto hand = market::passing_basket (*pair, gift, t)) {
+            const bool flowers = gift == market::Gift::flowers;
+            marks.push_back ({ .kind = Mark::Kind::Companion,
+                               .position = on_map (hand->at),
+                               .heading = hand->forward,
+                               .colour = flowers
+                                           ? DisplayColor (.48f, .09f, .39f)
+                                           : DisplayColor (.62f, .27f, .037f),
+                               .name = flowers ? "Flowers" : "Bread",
+                               .max_span = 975.f * u::m,
+                               .in_transit = true });
+          }
       }
     }
     if (skating_lake)

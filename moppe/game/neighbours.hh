@@ -98,6 +98,11 @@ namespace moppe::game::market {
   shelter (const Neighbours&, plan_extent_t, const GroundLevel&);
 
   enum class Gift { flowers, bread };
+  // Map bearing of a moving basket. Leave both arrows off the paper
+  // while all four hands share the same spot.
+  std::optional<SiteFrame>
+  passing_basket (const Neighbours&, Gift, seconds_t time);
+
   struct Basket {
     Gift gift {};
     SiteFrame handle;

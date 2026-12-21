@@ -350,6 +350,21 @@ namespace moppe::game::market {
     }
   }
 
+  std::optional<SiteFrame>
+  passing_basket (const Neighbours& n, Gift gift, seconds_t now) {
+    if (now <= n.leave || (now >= n.join && now <= n.separate))
+      return {};
+    // Each basket continues towards the other door after the exchange.
+    const int who = (gift == Gift::bread) != (now > n.separate);
+    if (now >= n.separate + n.back[who])
+      return {};
+    const auto flat = [] (plan_position_t) { return meters_t {}; };
+    const auto w = visits::neighbour (n, who, now, flat).walker;
+    if (w.stride_speed <= speed_t {})
+      return {};
+    return SiteFrame { w.position, w.heading };
+  }
+
   Exchange
   exchange (const Neighbours& n, seconds_t now, const GroundLevel& ground) {
     using namespace visits;

@@ -794,7 +794,8 @@ namespace moppe::game {
     int count = 0;
     int course = 0;
     for (const auto& mark : marks) {
-      if (!mark.name || !*mark.name || mark.kind == Mark::Kind::Walker)
+      if (!mark.name || !*mark.name || mark.kind == Mark::Kind::Walker ||
+          mark.in_transit)
         continue;
       auto name = destination_key (mark.name);
       if (mark.kind == Mark::Kind::Downhill) {
@@ -1872,7 +1873,7 @@ namespace moppe::game {
             (f.priority >= 5) != utility)
           continue;
         if (!f.found &&
-            (mark.kind == K::Companion || mark.at_depot ||
+            ((mark.kind == K::Companion && !mark.in_transit) || mark.at_depot ||
              ((mark.kind == K::Bike || mark.kind == K::Jeep) && !local) ||
              (mark.kind == K::Bus && span > 2600.f * u::m)))
           continue;

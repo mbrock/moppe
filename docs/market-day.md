@@ -92,6 +92,11 @@ kitchen than on the sixteen-minute drive out of Älgvik.
    roof, a steep approach or a long detour leaves just the guest under
    cover.
 
+Near either end of the lane, open **M** while both neighbours are out.
+The purple arrow travels with the flowers and the ochre one with the bread.
+They disappear during the handover. As the neighbours part, each arrow
+carries on towards the other door with its new owner.
+
 The seat faces the hands. Use the mouse to look around or **Tab** to
 change camera. The offer to wait for the following round returns a
 few seconds after the neighbours part. For a filmed view use
@@ -103,7 +108,8 @@ roof moved the exchange 1.42 m uphill on the map. The neighbours walk
 122.53 m between the same two gates and meet 1.67 s later. There is
 room for the guest's boots on the boards even though the other two
 are standing on ground 44 cm lower. The map follows the walk to the
-seat. The old twelve metres of path remain on the ground.
+seat. The old twelve metres of path remain on the ground and appear
+in brown beside the green walk when you zoom close enough.
 
 There is a specific limit on this memory. It applies to the walks the
 survey found between an available garden and an occupied kitchen.

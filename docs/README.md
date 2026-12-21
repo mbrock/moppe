@@ -12,6 +12,10 @@
   2026-07-17; its old present-tense subsystem descriptions are historical.
 - `generated-world.md` — completed-world construction, ownership, and
   activation lifetime.
+- [Market day](market-day.md) follows the food from the pier and the
+  garden. Take a ride, meet the keeper or wear a path between neighbours.
+- [Across the lake](across-the-lake.md) follows a plank from the yard to a
+  distant pier and describes the shoreline experiment behind the crossing.
 - `game-state.md` — session checkpoint, frame reading, and replay boundary.
 - `renderer-design.md` — Metal/backend implementation detail and retained
   port-design record.

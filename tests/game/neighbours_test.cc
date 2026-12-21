@@ -142,6 +142,18 @@ MOPPE_TEST (market_baskets_change_hands_and_end_at_opposite_doors) {
     for (int i = 0; i < 2; ++i) {
       const auto& person = e.people[i];
       const auto& other = e.people[1 - i];
+      // The ink belongs to the goods, even on the way home with
+      // someone else. The carrier is at ground level in the drawing.
+      const auto& load = e.baskets[now < n.join ? i : 1 - i];
+      const auto arrow = passing_basket (n, load.gift, now);
+      MOPPE_CHECK (arrow.has_value () ==
+                   (person.walker.stride_speed > speed_t {}));
+      if (arrow) {
+        MOPPE_CHECK (plan (arrow->at) == plan (person.walker.position));
+        MOPPE_CHECK (arrow->forward == person.walker.heading);
+        MOPPE_CHECK (length (plan (arrow->at) - plan (load.handle.at)) <
+                     .94f * m);
+      }
       MOPPE_CHECK (apart (person.walker.position, other.walker.position) >
                    .96f * m);
       MOPPE_CHECK (apart (e.baskets[i].handle.at, prev.baskets[i].handle.at) <
