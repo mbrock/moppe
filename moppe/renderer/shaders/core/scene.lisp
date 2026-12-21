@@ -357,7 +357,8 @@
          (set-output motion ,motion))
       `(set-output motion ,motion)))
 
-(define-scene-fragment uber-fragment (:surface :overlay)
+(defmacro define-mesh-fragment (name roles cutout-p)
+  `(define-scene-fragment ,name ,roles
     (:stage :fragment
      :inputs #.*mesh-varyings*
      :outputs ((color :vec4 :location 0)
@@ -606,39 +607,52 @@
                       (hazed shaded world camera fog-color
                              (swizzle sky-sun :xyz) relief)
                       (swizzle shading :y))))
-    ;; Section the roof and camera-facing walls in the colour pass only.
-    ;; The roof can overhang a balcony. Keep a low sill on the near side.
-    (when (> (swizzle view-up :w) 0.0)
-      (let* ((centre (representation room-centre))
-             (basis (representation room-plan))
-             (f (swizzle basis :xy))
-             (bounds (swizzle basis :zw))
-             (at (- relative (swizzle centre :xyz)))
-             (height (swizzle at :y))
-             (p (room-local (swizzle at :xz) f))
-             (eye-at (room-local (* -1.0 (swizzle centre :xz)) f))
-             (edge (- (abs p) bounds))
-             (outside (max (swizzle edge :x) (swizzle edge :y)))
-             (near-side (- (max (min eye-at p) (* -1.0 (max eye-at p))) bounds)))
-        (when (and (< outside 1.8) (> height 0.48)
-                   (or (> height (swizzle centre :w))
-                       (and (< outside 0.28)
-                            (> (max (swizzle near-side :x)
-                                    (swizzle near-side :y)) -0.24))))
-          (discard))))
-    (when (> stippled 0.5)
-      ;; The botanical atlas preserves leaf area across mip levels at
-      ;; alpha 0.42. Stipple only the independent per-vertex fade.
-      (when (or (< (swizzle texel :w) 0.42)
-                (< (swizzle tint :w) threshold))
-        (discard)))
+    ,@(when cutout-p
+        '(
+          ;; Section the roof and camera-facing walls in the colour pass only.
+          ;; The roof can overhang a balcony. Keep a low sill on the near side.
+          (when (> (swizzle view-up :w) 0.0)
+            (let* ((centre (representation room-centre))
+                   (basis (representation room-plan))
+                   (f (swizzle basis :xy))
+                   (bounds (swizzle basis :zw))
+                   (at (- relative (swizzle centre :xyz)))
+                   (height (swizzle at :y))
+                   (p (room-local (swizzle at :xz) f))
+                   (eye-at (room-local (* -1.0 (swizzle centre :xz)) f))
+                   (edge (- (abs p) bounds))
+                   (outside (max (swizzle edge :x) (swizzle edge :y)))
+                   (near-side (- (max (min eye-at p) (* -1.0 (max eye-at p))) bounds)))
+              (when (and (< outside 1.8) (> height 0.48)
+                         (or (> height (swizzle centre :w))
+                             (and (< outside 0.28)
+                                  (> (max (swizzle near-side :x)
+                                          (swizzle near-side :y)) -0.24))))
+                (discard))))
+          (when (> stippled 0.5)
+            ;; The botanical atlas preserves leaf area across mip levels at
+            ;; alpha 0.42. Stipple only the independent per-vertex fade.
+            (when (or (< (swizzle texel :w) 0.42)
+                      (< (swizzle tint :w) threshold))
+              (discard)))))
     (set-output color
                 (vec4 fogged (* (swizzle finish-extra :z)
                                 (max (mix (swizzle base :w) opacity
                                           is-material) stippled))))
     (surface-motion (- (clip-uv then) (clip-uv here))
                     albedo n (mix 0.71 (swizzle finish :y) is-material)
-                    (* is-material (swizzle finish :x)))))
+                    (* is-material (swizzle finish :x))))))
+
+(define-mesh-fragment uber-fragment (:surface :overlay) t)
+;; A discarded pixel needs the surface behind it. Keep retained solid
+;; meshes eligible for hidden surface removal on tile renderers.
+(define-mesh-fragment opaque-mesh-fragment (:surface) nil)
+(define-shader-program opaque-mesh
+  :vertex uber-vertex
+  :fragment opaque-mesh-fragment)
+(define-shader-program opaque-mesh-guided
+  :vertex uber-vertex
+  :fragment opaque-mesh-fragment-guided)
 
 (define-shader-program uber
   :vertex uber-vertex

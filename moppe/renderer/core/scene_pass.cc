@@ -102,6 +102,8 @@ namespace moppe::nhal::core {
       state.depth_write = (key & 8) != 0;
       state.cull = (key & 16) != 0;
       uber (state);
+      if (state.depth_write)
+        uber (state, false, true);
     }
   }
 
@@ -804,11 +806,12 @@ namespace moppe::nhal::core {
            std::abs (m_frame.params ().proj.at (1, 1));
   }
 
-  Pipeline ScenePass::uber (const render::DrawState& state, bool mask) {
+  Pipeline
+  ScenePass::uber (const render::DrawState& state, bool mask, bool opaque) {
     const int key = (state.blend ? 1 : 0) | (state.additive ? 2 : 0) |
                     (state.depth_test ? 4 : 0) | (state.depth_write ? 8 : 0) |
                     (state.cull ? 16 : 0) | (mask ? 32 : 0) |
-                    (state.raster ? 64 : 0);
+                    (state.raster ? 64 : 0) | (opaque ? 128 : 0);
     Pipeline& pipeline = m_uber[key];
     if (pipeline)
       return pipeline;
@@ -818,6 +821,10 @@ namespace moppe::nhal::core {
       desc.program = &shaders::raster::program;
       desc.vertex = s.raster[0];
       desc.fragment = s.raster[1];
+    } else if (opaque) {
+      desc.program = &shaders::opaque_mesh::program;
+      desc.vertex = s.opaque_mesh[0];
+      desc.fragment = s.opaque_mesh[1];
     } else {
       desc.program = &shaders::uber::program;
       desc.vertex = s.uber[0];
@@ -904,7 +911,14 @@ namespace moppe::nhal::core {
         continue;
       }
       if (first || run.state != current) {
-        device.set_pipeline (program ? program : uber (run.state));
+        // Wind includes all non-material flutter (stippled leaves).
+        // A live room section can clip even rigid geometry.
+        const bool opaque = mesh && !mesh->wind && run.state.depth_write &&
+                            !run.state.blend && !run.state.additive &&
+                            !run.state.raster &&
+                            m_frame.params ().cutaway.amount <= proportion_t {};
+        device.set_pipeline (program ? program
+                                     : uber (run.state, false, opaque));
         current = run.state;
         first = false;
       }
