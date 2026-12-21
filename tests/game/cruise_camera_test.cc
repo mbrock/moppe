@@ -10,7 +10,7 @@ namespace {
   using namespace moppe;
 
   struct CruiseRun {
-    enum Landscape { water, plain, valley };
+    enum Landscape { water, plain, valley, inlet };
 
     static terrain::RoadNetwork road (Landscape land) {
       terrain::RoadNetwork roads;
@@ -40,7 +40,16 @@ namespace {
 
     explicit CruiseRun (Landscape land)
         : world (
-            [land] (float, float z) {
+            [land] (float x, float z) {
+              if (land == inlet) {
+                constexpr auto mouth = 300.f * u::m;
+                constexpr auto centre = 160.f * u::m;
+                constexpr auto bank = 10.f * u::m;
+                return (x * u::m > mouth || abs (z * u::m - centre) < bank
+                          ? 48.f
+                          : 52.f) *
+                       u::m;
+              }
               if (land == water)
                 return 40.f * u::m;
               return (land == valley && z > 190.f ? 59.f : 80.f) * u::m;
@@ -128,7 +137,7 @@ MOPPE_TEST (cruise_camera_yields_to_orbit_zoom_and_navigation) {
   CruiseRun run (CruiseRun::water);
   MOPPE_CHECK (abs (run.tick (320).yaw) > 1.f * u::rad);
   run.frame.manual = true;
-  run.tick ();
+  MOPPE_CHECK (run.tick ().yaw == radians_t {});
   run.frame.manual = false;
   MOPPE_CHECK (run.tick (300).yaw == radians_t {});
   MOPPE_CHECK (abs (run.tick (190).yaw) > 1.f * u::rad);
@@ -146,4 +155,17 @@ MOPPE_TEST (cruise_camera_yields_to_orbit_zoom_and_navigation) {
   run.frame.turn = {};
   run.frame.enabled = false;
   MOPPE_CHECK (run.tick (300).yaw == radians_t {});
+}
+
+MOPPE_TEST (cruise_opens_for_the_lake_and_yields_on_the_same_tick) {
+  CruiseRun run (CruiseRun::inlet);
+  const std::array line { plan_position (60.f, 160.f),
+                          plan_position (370.f, 160.f) };
+  run.ride.route =
+    game::water_path (line, "Lake", run.world.ground ().period ());
+  MOPPE_CHECK (run.tick (60).reveal == proportion_t {});
+  run.ride.offset = 200.f * u::m;
+  MOPPE_CHECK (run.tick (120).reveal > .6f * proportion[one]);
+  run.frame.manual = true;
+  MOPPE_CHECK (run.tick ().reveal == proportion_t {});
 }

@@ -69,6 +69,7 @@
 #   junction  choose the other board on approach
 #   pull-over  stop at a view bench and rejoin the same ride
 #   arrival   ride into the village and park
+#   reveal    watch the river open into the lake (reveal-plain for comparison)
 #   lake-arrival   follow the last reach upstream to the lake pier
 #   sweep     leave cruise, drag a target across the heath, take the bars
 #   cork      Signe's letters I. Let the first fish go
@@ -434,8 +435,14 @@ case $scene in
     stage MOPPE_POINT=cruise MOPPE_OPENING=none MOPPE_CUSTOMIZER=off \
           MOPPE_DEMO_GUIDANCE=0 MOPPE_DEMO_ARRIVAL=1 MOPPE_CLOCK=16 MOPPE_OROGENY=cpu
     : "${seconds:=16}" ;;
-  lake-arrival)
-    if [[ -z $sound ]]; then audio=1; fi
+  lake-arrival|reveal|reveal-plain)
+    if [[ $scene == lake-arrival ]]; then
+      if [[ -z $sound ]]; then audio=1; fi
+    else
+      stage MOPPE_DEMO_REVEAL=1
+      if [[ $scene == reveal-plain ]]; then stage MOPPE_DEMO_PLAIN=1; fi
+      : "${seconds:=20}"
+    fi
     stage MOPPE_POINT=cruise MOPPE_OPENING=none MOPPE_CUSTOMIZER=off \
           MOPPE_DEMO_LAKE_ARRIVAL=1 MOPPE_CLOCK=16 MOPPE_OROGENY=cpu \
           MOPPE_CRUISE_UPSTREAM=1 MOPPE_SEED=123

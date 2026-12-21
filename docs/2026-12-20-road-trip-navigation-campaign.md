@@ -134,7 +134,7 @@ The shared prompt component is the one real coordination point. A turn card, a j
 - [ ] **Do water routes exist as routes?** Road following runs on the road network. Check whether rivers have an equivalent the navigator can follow, or whether the jet ski trip needs its own path through the channel data.
 - [ ] **Which lakes are reachable by river from the sea?** Arrivals for the expedition case need this list, and the trip that prompted this brief got stuck partway.
 - [ ] **Does the Viken site finder hold up elsewhere?** It is proven on one cove. Run it on a few dozen lakes and look at where it puts the pier.
-- [ ] **Is the route score worth the camera’s attention?** Record the same ride with and without workstream E and compare them by eye.
+- [x] **Is the route score worth the camera’s attention?** Yes, on the turn into Fagersjön. Compare `tools/record` scenes `reveal` and `reveal-plain`. The first ten seconds look much the same. At 14–18 s the wider shot holds more of the wake and the far shore together as the ski swings left. The pilot comes out of the turn at 36 rather than 38 km/h. Keep the move brief and the view ahead.
 - [ ] **Can time be compressed in a live world?** A cut is a teleport. The clock, weather, bus timetable and a second player must all agree on the skipped minutes. Decide whether this is wanted at all once waves 1 to 4 are playable.
 
 ## Acceptance tests

@@ -30,6 +30,7 @@ namespace moppe::game {
   struct CruiseView {
     radians_t yaw {};
     degrees_t lower {};
+    proportion_t reveal {};
   };
 
   class CruiseCamera {

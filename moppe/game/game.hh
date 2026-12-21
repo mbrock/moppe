@@ -582,7 +582,10 @@ namespace moppe {
       TrafficSample traffic (bool include_parked);
       void stop_ride ();
       void slow_ride (InputFrame&, seconds_t, std::span<const MachineBody>);
-      void steer_ride (InputFrame&, seconds_t, std::span<const MachineBody>);
+      void steer_ride (InputFrame&,
+                       seconds_t,
+                       std::span<const MachineBody>,
+                       proportion_t reveal);
       void pull_target (bool final);
       void release_ride (points_t x, points_t y);
       void stage_point_reel ();

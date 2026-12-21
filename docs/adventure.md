@@ -243,7 +243,22 @@ once stopped to get out on a clear side.
   traffic and terrain, even when the pin is in the other direction.
   A blocked sweep stops the car. A stick or WASD overrides every phase.
 
-After three seconds of steady cruising,
+On a planned ride, the camera keeps looking along the road or channel.
+[`RouteMoments`](../moppe/game/route_moments.cc) reads the finished world
+every 8 m, up to 160 m either side of the rider. It measures distance to
+the forest edge and how much water a rider will see. As in the
+[Viken walk](shore-centers.md#from-fork-to-water), terrain blocks a ray
+and canopy weakens it. Instead of aiming at a single surveyed cove, the
+rider looks at 128 points spread across the next 112 m of the view.
+
+The camera starts pulling back before a strong stretch reaches half its
+prominence. The rider eases off by up to 12% and returns to the selected
+pace even if the lake stays in sight. Steering or lifting the front wheel
+cancels both effects immediately. Orbit or zoom takes the view back
+without giving up the route. Compare `tools/record lake.mp4 reveal` with
+`tools/record plain.mp4 reveal-plain`.
+
+On a road tap without a destination, after three seconds of steady cruising,
 [`CruiseCamera`](../moppe/game/cruise_camera.cc) looks down the lane
 four times a second. It samples both sides for
 visible water and changes in elevation, testing the space behind the

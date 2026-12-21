@@ -1,4 +1,6 @@
+#include <moppe/environment.hh>
 #include <moppe/game/cruise_camera.hh>
+#include <moppe/game/route_moments.hh>
 #include <moppe/game/trail_drive.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/runtime/decision.hh>
@@ -266,6 +268,7 @@ namespace moppe::game {
     scale_factor_t zoom {};
     Shot shot;
     CruiseView start, view;
+    RouteMoments moments;
   };
 
   CruiseCamera::CruiseCamera () : m_rules (std::make_unique<Rules> ()) {}
@@ -286,7 +289,11 @@ namespace moppe::game {
       r.quiet = manual ? -3.f * u::s : std::min (seconds_t {}, r.quiet + dt);
     else
       r.quiet += dt;
-    const bool settled = r.quiet >= 3.f * u::s;
+    // A planned trip keeps the road or channel in frame. Reserve the
+    // old side glances for free cruising without an itinerary.
+    static const bool plain = environment ("MOPPE_DEMO_PLAIN");
+    const bool planned = !plain && frame.road && frame.road->route;
+    const bool settled = !planned && r.quiet >= 3.f * u::s;
     // No world queries unless the rider has settled into a cruise.
     // Check interruptions every tick, scenery only four times a second.
     if ((settled && r.now >= r.next) || (!settled && r.shot.side)) {
@@ -302,6 +309,23 @@ namespace moppe::game {
         r.duration = (s.settled ? 1.8f : 1.05f) * u::s;
       }
     }
+    if (manual) {
+      r.start = r.view = {};
+      return {};
+    }
+    if (planned && frame.enabled && frame.road->joined && frame.lead) {
+      proportion_t goal {};
+      if (!frame.busy && r.quiet >= seconds_t {} && frame.road->forward) {
+        if (const auto read = frame.road->readout ())
+          goal = r.moments.at (ground, frame.road->route, read->station) *
+                 band (1.f * u::m / u::s, 5.f * u::m / u::s, frame.speed)
+                   .numerical_value_in (one);
+      }
+      r.view.reveal +=
+        (goal - r.view.reveal) *
+        smoothing_alpha (2.f / u::s, dt).numerical_value_in (one);
+    } else
+      r.view.reveal = {};
     const auto target = pose (r.shot, r.zoom);
     const auto t =
       std::clamp (scalar_value ((r.now - r.changed) / r.duration), 0.f, 1.f);

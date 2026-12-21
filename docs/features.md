@@ -295,6 +295,8 @@ build, test, and change the code; read this when working on a feature.
   to the parking spot. Step off to see the next nearby place on the map.
   `tools/record OUT.mp4 lake-arrival` rides the last reach upriver. As the
   banks open out, the lake gets its name and the pilot ties up at the pier.
+  `tools/record OUT.mp4 reveal` starts farther upstream. Compare `reveal-plain`
+  to see the same pilot without the wider view and gentler throttle.
   Carry **A name on a sign** and stop at a place you chose on a
   fingerpost to write a postcard. The `postcard` film follows the
   same journey as `post` with a travelling camera.

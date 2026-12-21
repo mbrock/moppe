@@ -261,7 +261,12 @@ namespace moppe::game {
         lead *= scalar_value (.19f * a.distance / span);
       r.lead += (lead - r.lead) * smooth (3.f / u::s);
       r.anchor = a.pivot;
-      return { offset (a.pivot, r.lead), a.velocity, r.width };
+      // The cruise camera already eases this move. Keep it out of the
+      // zoom spring so the player's framing takes over in one tick.
+      constexpr auto pullback = .42f * scale_factor[one];
+      const auto extra =
+        glance ? scale_factor_t {} : portion (pullback, intent.reveal);
+      return { offset (a.pivot, r.lead), a.velocity, r.width + extra };
     }
     if (action == Shot::still) {
       r.pickup = {};

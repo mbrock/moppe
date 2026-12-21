@@ -2108,7 +2108,8 @@ namespace moppe::game {
           .framing = p.orbiting && p.panning,
           .busy = examining || p.focusing > seconds_t {} ||
                   p.from_dial.has_value () || camp.resting || at_fire,
-          .vista = abs (vista.yaw) > .01f * u::rad
+          .vista = abs (vista.yaw) > .01f * u::rad,
+          .reveal = vista.reveal
         };
       }
       s.orbit_zoom +=
@@ -2211,7 +2212,7 @@ namespace moppe::game {
       if (p.stopping)
         slow_ride (input, dt, traffic);
       else if (p.pull.held || p.road || p.search.pending () || !p.path.empty ())
-        steer_ride (input, dt, traffic);
+        steer_ride (input, dt, traffic, vista.reveal);
       if (p.braking || p.waiting) {
         // Below walking pace S selects reverse. Hold the machine's
         // actual brake instead, until a fresh gesture or manual input.
@@ -2494,7 +2495,8 @@ namespace moppe::game {
 
   void MoppeGame::steer_ride (InputFrame& input,
                               seconds_t dt,
-                              std::span<const MachineBody> traffic) {
+                              std::span<const MachineBody> traffic,
+                              proportion_t reveal) {
     MOPPE_PROFILE_ZONE ("point.ride");
     using namespace pointing_detail;
     auto& p = m_point;
@@ -2571,6 +2573,10 @@ namespace moppe::game {
                                speed,
                                p.pace,
                                p.walls);
+      if (p.lead) {
+        constexpr auto ease = .12f * proportion[one];
+        p.lead->cruise -= portion (p.lead->cruise, portion (ease, reveal));
+      }
       if (p.lead && p.road->joined && p.finish && !p.finish->crossed &&
           !p.road->off_course (*p.lead) &&
           p.invitation (m_director, *p.road->readout ()) ==

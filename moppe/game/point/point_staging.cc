@@ -175,7 +175,8 @@ namespace moppe::game {
         if (!p.finish || !p.finish->pier)
           throw std::runtime_error ("No open passage to the lake pier");
         const auto& path = *p.road->route;
-        const auto begin = p.finish->station - p.finish->reach - 45.f * u::m;
+        const auto run = environment ("MOPPE_DEMO_REVEAL") ? 145.f : 45.f;
+        const auto begin = p.finish->station - p.finish->reach - run * u::m;
         const auto i = std::ranges::lower_bound (
                          path.sections, begin, {}, &PostedRoute::Section::end) -
                        path.sections.begin ();
@@ -540,6 +541,9 @@ namespace moppe::game {
       const auto& style = ride_style (p.pace);
       std::cerr << ' ' << style.name << ' ' << speed_value (style.road) << ' '
                 << p.road->road << ':' << p.road->first;
+      if (session ().adventure)
+        std::cerr << " reveal "
+                  << session ().adventure->reveal.numerical_value_in (one);
     }
     if (p.finish)
       std::cerr << (p.finish->crossed ? " arrived " : " approaching ")

@@ -24,6 +24,7 @@ namespace moppe::game {
     bool framing = false;
     bool busy = false;
     bool vista = false;
+    proportion_t reveal {};
   };
 
   struct AdventureFrame {

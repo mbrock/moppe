@@ -211,6 +211,24 @@ between one and the reciprocal of the chosen cruising speed. Integrating
 that curve gives the estimated running time. The entire walk is still
 there at 1×.
 
+### Comparing the live scorer
+
+For a like-for-like check of [the game](../moppe/game/route_moments.cc),
+give `woods` the recorded feet and `sightline` the recorded eye, look and
+same 128 cove targets as `water_in_view`. Count repeated targets. Compare
+`episodes` on both signs of the forest distance and on the water vote up
+to four seconds before sitting. Allow one trace sample (0.25 s) at either
+edge, 1 cm in forest depth and 0.01 in water vote. On flat tops compare
+peak heights: rounding the recorded positions can move the maximum along
+the plateau. The live ride has no surveyed cove and uses a forward fan.
+
+On a new `shore:trail` recording on CPU seed 126 (80 km, 4096 samples,
+cache v55), the bench at 79275, 42090 gave one glimpse. Both found
+10.00–19.02 s, peaking at 15.77 s (Python 0.874, game 0.875). On a
+second approach from 31504, 61211 all three wooded and two open intervals
+matched to the sample. One flat peak differed by 3.25 s over less than
+0.1 mm of depth. These are different banks from the GPU v51 study below.
+
 ### Cutting time between photographs
 
 The second film keeps the moving body at recorded speed. On this walk
