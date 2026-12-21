@@ -835,6 +835,23 @@
                         (* 0.28 patch resolved (swizzle fine :z)))))
          (* power (vec4 patch crush crease shade))))))
 
+;;; Wet-cell protects dry hollows in the finer terrain. At a bank fine
+;;; ground can dip under the sheet all the way to a cell edge. Carry
+;;; the wet corners' bilinear weights to zero there, rather than chopping
+;;; the water off in a straight line. The four tests are the same.
+(define-shader-abstraction wet-support (grid size)
+  `(let* ((site (floor ,grid))
+          (local (fract ,grid))
+          (a (if (sheet-wet heights water-levels site ,size) 1.0 0.0))
+          (b (if (sheet-wet heights water-levels (+ site (vec2 1.0 0.0)) ,size)
+                 1.0 0.0))
+          (c (if (sheet-wet heights water-levels (+ site (vec2 0.0 1.0)) ,size)
+                 1.0 0.0))
+          (d (if (sheet-wet heights water-levels (+ site (vec2 1.0 1.0)) ,size)
+                 1.0 0.0)))
+     (mix (mix a b (swizzle local :x)) (mix c d (swizzle local :x))
+          (swizzle local :y))))
+
 (define-overlay-fragment water-fragment
     (:stage :fragment
      :inputs ((world-rel :vec3 :location 0)
@@ -935,10 +952,30 @@
          (water-rise (/ (- (swizzle world :y) (swizzle relief :x))
                         (max 1.0 (swizzle relief :y))))
          (flat-basin (- 1.0 (smoothstep 0.018 0.055 sheet-slope)))
-         ;; A sheet firm enough to skate on at 0.62 relief must already
-         ;; look solid. Thin out at the flowing margin, as the mover does.
-         (frozen (* (smoothstep 0.598 0.622 water-rise)
-                    (- 1.0 (smoothstep 0.08 0.15 speed))
+         ;; Heat from an inlet is bounded at each sample before filtering.
+         ;; Ease the footprint through the cell so an isolated current
+         ;; opens a round lead. Same field as WaterView::holds_ice. Use
+         ;; the spare lane in the sparse current pages, only on cold water.
+         (cold (smoothstep 0.598 0.62 water-rise))
+         (stir (only-where (and (> cold 0.0) (> (swizzle moving :w) 0.02))
+                  0.0
+                  (let* ((site (/ xz cell))
+                         (part (fract site))
+                         (blend (* part part (- (vec2 3.0 3.0) (* 2.0 part))))
+                         (ice-uv (/ (+ (floor site) blend (vec2 0.5 0.5)) extent)))
+                    (swizzle (water-current ice-uv extent) :w))))
+         ;; A stationary fringe of fractured plates, confined to the
+         ;; transition. Keep the centre of the edge at the skating limit.
+         (splits
+           (only-where (and (> stir 0.08) (< stir 0.22)) 0.0
+             (let* ((mass (wave-noise (* xz 0.72) (uint 109)))
+                    (chips (wave-noise (+ (* xz 3.8) (* 0.6 (swizzle mass :yz)))
+                                       (uint 110))))
+               (+ (* 0.066 (- (swizzle mass :x) 0.5))
+                  (* 0.032 (- (swizzle chips :x) 0.5))))))
+         (ice-margin (+ stir splits))
+         (frozen (* cold
+                    (- 1.0 (smoothstep 0.136 0.164 ice-margin))
                     flat-basin
                     (smoothstep 0.018 0.15 depth)))
          ;; The pace the eye is shown.  A pool creeps at centimetres a
@@ -1161,12 +1198,13 @@
          ;; has rejoined, never inside a divergent flow or reflection loop.
          (normal-dx (derivative-x n))
          (normal-dy (derivative-y n))
+         (support (wet-support rest-grid extent))
          (sheet-limit (mix 0.28 1.6 running)))
     ;; The derivatives above need the entire quad. After them a dry
     ;; bank, perched sheet or distant back face can retire before the
     ;; shadow, reflection and refraction searches.
     (when (or (< depth 0.004) (> above-sheet sheet-limit)
-              (not (wet-cell heights water-levels rest-grid extent))
+              (<= support 0.0)
               (and (not front)
                    (or (> (- (swizzle eye :y) (swizzle world :y)) 2.0)
                        (> distance 120.0))))
@@ -1519,7 +1557,8 @@
          ;; metres. Let the moving fringe follow the actual contact.
          (wash-depth (min depth (* below (max 0.08 (abs (swizzle view :y))))))
          (rim (- 1.0 (smoothstep 0.0 0.16 wash-depth)))
-         (shore-grain (only-where (and (> rim 0.0) (< footprint 0.2))
+         (shore-grain (only-where (and (or (> rim 0.0) (< support 0.15))
+                                        (< footprint 0.2))
                          0.5
                         (swizzle (wave-noise (* xz 2.1) (uint 73)) :x)))
          (lacy-edge (* 0.025 rim (- 1.0 frozen) (- 1.0 shore-grain)))
@@ -1811,7 +1850,10 @@
                     (snow-patch-lit (* (srgb (vec3 0.95 0.98 1.0))
                                        (+ (* sky-light (vec3 0.72 0.90 1.24) 1.12)
                                           (* sun-light (* 1.72 snow-wrap)))))
-                    (patch (mix bare-ice-lit snow-patch-lit snow-on-ice))
+                    (rim-frost (* (smoothstep 0.112 0.148 ice-margin)
+                                  (+ 0.28 (* 0.59 grain))))
+                    (patch (mix bare-ice-lit snow-patch-lit
+                                (max rim-frost snow-on-ice)))
                     (bruise (clamp (+ (* 0.74 shade)
                                        (* 0.52 (swizzle joint :z))) 0.0 0.90))
                     (ice-surface (* patch (mix (vec3 1.0 1.0 1.0)
@@ -1877,7 +1919,9 @@
          (damp-rim (mix 1.0
                         (smoothstep 0.0 (+ 0.035 (* 2.5 lacy-edge)) wash-depth)
                         (* open-sea (- 1.0 running))))
-         (alpha (* depth-alpha scene-soft damp-rim perched-cull))
+         (bank (smoothstep (* 0.023 shore-grain)
+                           (+ 0.047 (* 0.048 shore-grain)) support))
+         (alpha (* depth-alpha scene-soft damp-rim perched-cull bank))
          ;; The pattern last frame lay upstream by the current's drift.
          (interval (clamp (- time (swizzle relief :z)) 0.0 0.1))
          (before (+ world (* (- 1.0 frozen)

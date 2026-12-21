@@ -316,7 +316,7 @@ namespace moppe::render {
         });
     }
 
-    template <typename Bundle, auto QS>
+    template <typename Bundle, auto QS, auto Fourth>
     void write_xzy_channels (const void* source,
                              PixelFormat format,
                              std::byte* destination) {
@@ -332,7 +332,10 @@ namespace moppe::render {
             write_channel (at, format, value[0]);
             write_channel (at + lane, format, value[2]);
             write_channel (at + 2 * lane, format, value[1]);
-            write_channel (at + 3 * lane, format, 0.0f);
+            if constexpr (Fourth == nullptr)
+              write_channel (at + 3 * lane, format, 0.0f);
+            else
+              write_channel (at + 3 * lane, format, Fourth (column[pixel]));
           }
         });
     }
@@ -369,8 +372,8 @@ namespace moppe::render {
 
   // A whole vector-valued section, for the one consumer that wants the
   // vertical component too: the horizontal two first, as a planar section
-  // has them, then the vertical, and a spare lane of zeros.
-  template <auto QS, typename Bundle>
+  // has them, then the vertical, and an optional derived channel.
+  template <auto QS, auto Fourth = nullptr, typename Bundle>
   TexturePixels spatial_texture_pixels (const Bundle& bundle,
                                         PixelFormat format) {
     if (channels_in (format) != 4)
@@ -379,7 +382,7 @@ namespace moppe::render {
                           bundle.domain ().height (),
                           format,
                           &bundle,
-                          &detail::write_xzy_channels<Bundle, QS>);
+                          &detail::write_xzy_channels<Bundle, QS, Fourth>);
   }
 }
 

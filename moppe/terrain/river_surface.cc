@@ -1,11 +1,35 @@
 #include <moppe/terrain/river_surface.hh>
 
 #include <moppe/terrain/river.hh>
+#include <moppe/terrain/water_view.hh>
 
 #include <algorithm>
 #include <cmath>
 
 namespace moppe::terrain {
+  bool WaterView::holds_ice (const plan_position_t& at) const {
+    if (!*this)
+      return true;
+    const auto& grid = m_dense ? m_dense->domain () : m_compact->domain ();
+    const auto eased = [] (meters_t distance, meters_t spacing) {
+      const auto x = (distance / spacing).numerical_value_in (one);
+      const auto i = std::floor (x);
+      const auto t = x - i;
+      return (i + t * t * (3.f - 2.f * t)) * spacing;
+    };
+    const auto point =
+      at_height (plan_position (eased (x_of (at), grid.spacing_x ()),
+                                eased (z_of (at), grid.spacing_z ())),
+                 0.f * u::m);
+    const speed_t agitation =
+      spatial::sample_field (grid, point, [&] (TerrainIndex index) {
+        return ice_current (m_compact ? m_compact->read<water_velocity> (index)
+                                      : spatial::get<water_velocity> (
+                                          *m_dense)[grid.offset (index)]);
+      });
+    return agitation < .15f * u::m / u::s;
+  }
+
   meters_t waterfall_depth (const Waterfall& fall) {
     return std::clamp (
       .45f * river_depth (fall.contributing_area), .10f * u::m, .45f * u::m);

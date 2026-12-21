@@ -101,7 +101,7 @@
   `(let* ((flow-uv ,uv)
           (dy (swizzle scale :w)))
      (if (<= dy 0.0)
-         (swizzle (sample-level flow linear-repeat flow-uv 0.0) :xyz)
+         (sample-level flow linear-repeat flow-uv 0.0)
          (let* ((grid (- (* flow-uv ,extent) (vec2 0.5 0.5)))
                 (cell (wrap (floor grid) ,extent))
                 (bx (/ (uint (swizzle cell :x)) (uint 3)))
@@ -113,7 +113,7 @@
                                               (shift-right group (uint 11)))))
                 (mask (uint (swizzle info :z)))
                 (bit (shift-left (uint 1) (logand page (uint 7)))))
-           (only-where (> (logand mask bit) (uint 0)) (vec3 0.0 0.0 0.0)
+           (only-where (> (logand mask bit) (uint 0)) (vec4 0.0 0.0 0.0 0.0)
              (let* ((rank (flow-rank (logand mask (- bit (uint 1)))))
                     (slot (+ (uint (swizzle info :x)) rank))
                     (tile (vec2 (float (logand slot (uint 511)))
@@ -121,9 +121,8 @@
                                    (float (shift-right slot (uint 9))))))
                     (local (- cell (* 3.0 (vec2 (float bx) (float by)))))
                     (at (+ (* 4.0 tile) local (fract grid) (vec2 0.5 0.5))))
-               (swizzle (sample-level flow linear-repeat
-                                      (* at (vec2 (/ 1.0 2048.0) dy)) 0.0)
-                        :xyz)))))))
+               (sample-level flow linear-repeat
+                             (* at (vec2 (/ 1.0 2048.0) dy)) 0.0)))))))
 
 ;;; Whether the sheet stands over the coarse ground at a sample.  Dry
 ;;; samples carry the coarse ground's own height, so where the fine terrain

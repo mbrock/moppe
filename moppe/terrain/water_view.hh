@@ -10,6 +10,14 @@
 #include <vector>
 
 namespace moppe::terrain {
+  // A jet keeps its own patch open. Limit its influence on the ice
+  // before interpolating, so it cannot clear four whole grid squares.
+  // The actual current is unchanged, including under the ice.
+  inline speed_t ice_current (const WaterVelocity& flow) {
+    const auto v = flow.numerical_value_in (u::m / u::s);
+    return std::min (length (plan (v)), .5f) * u::m / u::s;
+  }
+
   // Dry sites reconstruct from the retained physics heightfield. A signed
   // bank height, waves or any component of current makes a site explicit.
   // Each 64-bit occupancy word indexes one compact run by population count.
@@ -39,27 +47,35 @@ namespace moppe::terrain {
       m_sites.shrink_to_fit ();
     }
 
+    const TerrainDomain& domain () const {
+      return m_domain;
+    }
+
+    template <auto Field>
+    auto read (TerrainIndex index) const {
+      const size_t i = m_domain.offset (index);
+      const Block& block = m_blocks[i / 64];
+      const uint64_t bit = uint64_t (1) << (i % 64);
+      const Site* site =
+        (block.mask & bit)
+          ? &m_sites[block.first + std::popcount (block.mask & (bit - 1))]
+          : nullptr;
+      if constexpr (Field == surface_elevation)
+        return site ? site->level : m_ground[i];
+      else if constexpr (Field == wave_amplitude)
+        return site ? site->wave : WaveAmplitude::zero ();
+      else {
+        static_assert (Field == water_velocity);
+        return site ? Vec3 (site->flow[0], site->flow[1], site->flow[2]) *
+                        water_velocity[u::m / u::s]
+                    : WaterVelocity::zero ();
+      }
+    }
+
     template <auto Field>
     auto sample (const position_t& at) const {
-      return spatial::sample_field (m_domain, at, [&] (TerrainIndex index) {
-        const size_t i = m_domain.offset (index);
-        const Block& block = m_blocks[i / 64];
-        const uint64_t bit = uint64_t (1) << (i % 64);
-        const Site* site =
-          (block.mask & bit)
-            ? &m_sites[block.first + std::popcount (block.mask & (bit - 1))]
-            : nullptr;
-        if constexpr (Field == surface_elevation)
-          return site ? site->level : m_ground[i];
-        else if constexpr (Field == wave_amplitude)
-          return site ? site->wave : WaveAmplitude::zero ();
-        else {
-          static_assert (Field == water_velocity);
-          return site ? Vec3 (site->flow[0], site->flow[1], site->flow[2]) *
-                          water_velocity[u::m / u::s]
-                      : WaterVelocity::zero ();
-        }
-      });
+      return spatial::sample_field (
+        m_domain, at, [&] (TerrainIndex index) { return read<Field> (index); });
     }
 
   private:
@@ -87,6 +103,8 @@ namespace moppe::terrain {
     explicit operator bool () const {
       return m_dense || m_compact;
     }
+    // See the matching four-sample interpolation in water.lisp.
+    bool holds_ice (const plan_position_t& at) const;
     template <auto Field>
     auto sample (const position_t& at) const {
       return m_compact ? m_compact->sample<Field> (at)

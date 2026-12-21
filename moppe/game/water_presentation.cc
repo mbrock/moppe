@@ -3,6 +3,7 @@
 #include <moppe/game/shore_surf.hh>
 #include <moppe/profile.hh>
 #include <moppe/render/texture_pixels.hh>
+#include <moppe/terrain/water_view.hh>
 
 #include <cstdint>
 #include <utility>
@@ -115,8 +116,11 @@ namespace moppe::game {
                                   const terrain::WaterSheets& water) const {
     MOPPE_PROFILE_ZONE ("startup.currents");
     using render::PixelFormat;
+    constexpr auto ice = +[] (const terrain::WaterVelocity& velocity) {
+      return terrain::ice_current (velocity).numerical_value_in (u::m / u::s);
+    };
     renderer.set_water_flow (
-      render::spatial_texture_pixels<terrain::water_velocity> (
+      render::spatial_texture_pixels<terrain::water_velocity, ice> (
         water, PixelFormat::rgba16f));
     renderer.set_shore_surf ({ surf.width,
                                surf.height,

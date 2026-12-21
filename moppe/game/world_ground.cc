@@ -44,15 +44,7 @@ namespace moppe::game {
         world.water_level + 0.62f * std::max (1.0f * u::m, land_relief));
     if (level < freeze_y)
       return false;
-    const terrain::WaterView water = generated.water_view ();
-    if (!water)
-      return true;
-    const speed_t flow_speed =
-      length (plan (
-        water.sample<terrain::water_velocity> (at_height (at, 0.0f * u::m))
-          .numerical_value_in (u::m / u::s))) *
-      u::m / u::s;
-    return flow_speed < 0.15f * u::m / u::s;
+    return generated.water_view ().holds_ice (at);
   }
 
   std::optional<position_t> WorldGround::skating_lake () const {
