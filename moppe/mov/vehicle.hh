@@ -71,6 +71,9 @@ namespace moppe {
       void join (b3WorldId id, int slot) {
         m_rigid->join (id, slot);
       }
+      void set_scale (scale_factor_t size) {
+        m_rigid->set_scale (size);
+      }
       void prepare (seconds_t h);
       void finish (seconds_t h);
 

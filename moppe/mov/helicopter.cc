@@ -1,6 +1,7 @@
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_patch.hh>
 #include <moppe/mov/helicopter.hh>
+#include <moppe/mov/rig_scale.hh>
 #include <moppe/mov/rig_world.hh>
 
 #include <algorithm>
@@ -129,6 +130,7 @@ namespace moppe::mov {
   }
 
   struct Helicopter::Impl {
+    RigScale units;
     const map::SurfaceGeometry* surface;
     FlightProfile profile = FlightProfile::helicopter;
     scale_factor_t gravity_scale = 1.0f * scale_factor[one];
@@ -176,11 +178,11 @@ namespace moppe::mov {
       shape.filter.maskBits = heli_rig::ground_bit | heli_rig::trunk_bit;
       world.filter (shape);
       if (profile == FlightProfile::nasa_shuttle) {
-        const b3BoxHull hull =
-          b3MakeOffsetBoxHull (1.50f, 1.35f, 6.20f, { 0.0f, 2.25f, 0.15f });
+        const b3BoxHull hull = units.box (
+          1.50f * u::m, 1.35f * u::m, 6.20f * u::m, { 0.0f, 2.25f, 0.15f });
         b3CreateHullShape (body, &shape, &hull.base);
-        const b3BoxHull wing =
-          b3MakeOffsetBoxHull (5.00f, 0.32f, 2.65f, { 0.0f, 1.55f, -2.10f });
+        const b3BoxHull wing = units.box (
+          5.00f * u::m, 0.32f * u::m, 2.65f * u::m, { 0.0f, 1.55f, -2.10f });
         b3CreateHullShape (body, &shape, &wing.base);
         shape.baseMaterial.friction = 0.72f;
         for (const displacement_t& gp : heli_rig::shuttle::gear_points) {
@@ -188,37 +190,37 @@ namespace moppe::mov {
           const b3Capsule wheel { { p[0], 0.08f, p[2] - 0.35f },
                                   { p[0], 0.08f, p[2] + 0.35f },
                                   0.08f };
-          b3CreateCapsuleShape (body, &shape, &wheel);
+          units.capsule (body, &shape, wheel);
         }
-        b3Body_SetMassData (body,
-                            body_mass (heli_rig::shuttle::mass,
-                                       heli_rig::shuttle::mass_centre,
-                                       { heli_rig::shuttle::inertia[0],
-                                         heli_rig::shuttle::inertia[1],
-                                         heli_rig::shuttle::inertia[2] }));
+        units.mass (body,
+                    body_mass (heli_rig::shuttle::mass,
+                               heli_rig::shuttle::mass_centre,
+                               { heli_rig::shuttle::inertia[0],
+                                 heli_rig::shuttle::inertia[1],
+                                 heli_rig::shuttle::inertia[2] }));
         b3Body_SetLinearVelocity (body, to_b3 (s.linear_velocity));
         return;
       }
 
-      const b3BoxHull cabin =
-        b3MakeOffsetBoxHull (0.75f, 0.70f, 1.30f, { 0.0f, 1.38f, 0.30f });
+      const b3BoxHull cabin = units.box (
+        0.75f * u::m, 0.70f * u::m, 1.30f * u::m, { 0.0f, 1.38f, 0.30f });
       b3CreateHullShape (body, &shape, &cabin.base);
-      const b3BoxHull boom =
-        b3MakeOffsetBoxHull (0.20f, 0.22f, 2.30f, { 0.0f, 1.75f, -3.60f });
+      const b3BoxHull boom = units.box (
+        0.20f * u::m, 0.22f * u::m, 2.30f * u::m, { 0.0f, 1.75f, -3.60f });
       b3CreateHullShape (body, &shape, &boom.base);
       shape.baseMaterial.friction = 0.7f;
       for (const float x : { heli_rig::skid_x, -heli_rig::skid_x }) {
         const b3Capsule runner { { x, 0.05f, -1.40f },
                                  { x, 0.05f, 1.45f },
                                  0.05f };
-        b3CreateCapsuleShape (body, &shape, &runner);
+        units.capsule (body, &shape, runner);
       }
-      b3Body_SetMassData (body,
-                          body_mass (heli_rig::mass,
-                                     heli_rig::mass_centre,
-                                     { heli_rig::inertia[0],
-                                       heli_rig::inertia[1],
-                                       heli_rig::inertia[2] }));
+      units.mass (body,
+                  body_mass (heli_rig::mass,
+                             heli_rig::mass_centre,
+                             { heli_rig::inertia[0],
+                               heli_rig::inertia[1],
+                               heli_rig::inertia[2] }));
       b3Body_SetLinearVelocity (body, to_b3 (s.linear_velocity));
     }
 
@@ -929,6 +931,14 @@ namespace moppe::mov {
 
   b3WorldId Helicopter::collision_world () const {
     return m_impl->world;
+  }
+
+  void Helicopter::set_scale (scale_factor_t size) {
+    auto& m = *m_impl;
+    if (m.units.factor == size)
+      return;
+    m.units.factor = size;
+    m.build (m.snapshot ());
   }
 
   void Helicopter::set_trunks (const TrunkField* trunks) {

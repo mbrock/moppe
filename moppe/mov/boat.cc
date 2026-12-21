@@ -2,6 +2,7 @@
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_patch.hh>
 #include <moppe/mov/hull_water.hh>
+#include <moppe/mov/rig_scale.hh>
 #include <moppe/mov/rig_world.hh>
 
 #include <algorithm>
@@ -39,8 +40,8 @@ namespace moppe::mov {
       // Pitch, yaw, and roll about the centre of mass: a 4 m plank with
       // the engine's weight out at one end, and narrow.
       constexpr kilogram_square_metres_t inertia[3] = { 110.0f * u::kg * u::m2,
-                                                        120.0f * u::kg * u::m2,
-                                                        9.0f * u::kg * u::m2 };
+                                                        120.0f * u::kg* u::m2,
+                                                        9.0f * u::kg* u::m2 };
       // The seated helmsman about their own middle, much as a 0.4 by
       // 0.9 m column, per kilogram of them.
       constexpr square_meters_t seated[3] = { 0.07f * u::m2,
@@ -287,6 +288,7 @@ namespace moppe::mov {
   }
 
   struct Boat::Impl {
+    RigScale units;
     const map::SurfaceGeometry& surface;
     GroundPatch patch;
     const TrunkField* trunks = nullptr;
@@ -335,6 +337,8 @@ namespace moppe::mov {
           points.push_back (to_b3 (sheer (s, side)));
         }
       }
+      for (auto& point : points)
+        point = b3MulSV (units.value (), point);
       b3HullData* hull =
         b3CreateHull (points.data (), static_cast<int> (points.size ()), 64);
       b3ShapeDef shape = b3DefaultShapeDef ();
@@ -348,8 +352,8 @@ namespace moppe::mov {
         b3CreateHullShape (body, &shape, hull);
         b3DestroyHull (hull);
       } else {
-        const b3BoxHull box =
-          b3MakeOffsetBoxHull (0.42f, 0.17f, 1.95f, { 0.0f, 0.17f, 1.0f });
+        const b3BoxHull box = units.box (
+          0.42f * u::m, 0.17f * u::m, 1.95f * u::m, { 0.0f, 0.17f, 1.0f });
         b3CreateHullShape (body, &shape, &box.base);
       }
       b3Body_SetMassData (body, mass_data (!kept.parked, kept.passenger));
@@ -719,6 +723,14 @@ namespace moppe::mov {
 
   b3WorldId Boat::collision_world () const {
     return m_impl->world;
+  }
+
+  void Boat::set_scale (scale_factor_t size) {
+    auto& m = *m_impl;
+    if (m.units.factor == size)
+      return;
+    m.units.factor = size;
+    m.build (m.snapshot ());
   }
 
   void Boat::set_trunks (const TrunkField* trunks) {

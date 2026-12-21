@@ -374,17 +374,20 @@ namespace moppe::game {
     };
     const auto floor = landing_at (here);
     using mov::Character;
-    if (abs (y_of (body.position) - y_of (floor)) > Character::height)
+    const auto& avatar = session.logic ().m_customization.avatar;
+    const auto size = avatar.scale ().numerical_value_in (one);
+    const auto ride = avatar.vehicle_scale (machine).numerical_value_in (one);
+    if (abs (y_of (body.position) - y_of (floor)) > Character::height * ride)
       return {};
     RideBarriers walls;
     walls.gather (roads, ground.period (), here);
     // Include the actual hull and wheels at the destination so the first
     // walking tick cannot push the hiker back into passing traffic.
     const mov::MoverScene scene (&ground.trunks, session.physics ().id ());
-    constexpr auto radius = Character::radius + .06f * u::m;
+    const auto radius = (Character::radius + .06f * u::m) * size;
     const auto low = displacement (meters_t {}, radius, meters_t {});
-    const auto high =
-      displacement (meters_t {}, Character::height - radius, meters_t {});
+    const auto high = displacement (
+      meters_t {}, Character::height * size - radius, meters_t {});
     std::vector<mov::MoverPlane> planes;
     const auto clear = [&] (position_t feet) {
       const auto to = plan (feet);
@@ -392,7 +395,7 @@ namespace moppe::game {
           exit_occupied (feet, ground.period (), traffic))
         return false;
       auto last = floor;
-      const auto stride = Character::step_height;
+      const auto stride = Character::step_height * size;
       const auto count = (length (to - here) / stride).numerical_value_in (one);
       const auto steps = std::max (1, int (std::ceil (count)));
       for (int i = 1; i <= steps; ++i) {
@@ -423,7 +426,7 @@ namespace moppe::game {
 
     // Local +X is left. Keep the driver's usual side away from roads.
     // When pulled over, prefer the verge on our side of the centre line.
-    const auto offset = *kind.step_out;
+    const auto offset = *kind.step_out * ride;
     std::optional<position_t> best;
     meters_t room {};
     for (const auto side : { x_of (offset), -x_of (offset) }) {
@@ -681,7 +684,9 @@ namespace moppe::game {
         length2 (position_value (feet) -
                  position_value (b.point (kind.reach_from))) *
         u::m2;
-      if (d < reach * reach && d < best) {
+      const auto size = m_logic.m_customization.avatar.vehicle_scale (m);
+      const auto range = reach * size.numerical_value_in (one);
+      if (d < range * range && d < best) {
         best = d;
         nearest = m;
       }

@@ -444,6 +444,7 @@ namespace moppe {
 
       // Trunk colliders come from the field around the ground patch.
       void set_trunks (const TrunkField* trunks);
+      void set_scale (scale_factor_t size);
       void join (b3WorldId id, int slot);
       b3WorldId collision_world () const;
 

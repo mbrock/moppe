@@ -3,6 +3,7 @@
 
 #include <moppe/environment.hh>
 #include <moppe/game/cinematic_flight.hh>
+#include <moppe/game/oversize_parking.hh>
 #include <moppe/game/parking.hh>
 #include <moppe/game/trailhead_start.hh>
 #include <moppe/mov/box3d_vec.hh>
@@ -1720,5 +1721,82 @@ namespace moppe::game {
     std::cerr << "moppe: helicopter parked "
               << meters_value (from_spawn (centre, at)) << " m from the spawn"
               << (best ? "" : " (no clear site found)") << std::endl;
+  }
+}
+
+namespace moppe::game {
+  void clear_small_bays (const ParkingLot& lot) {
+    auto& session = lot.session;
+    const auto& logic = session.logic ();
+    const auto& style = logic.m_customization.avatar;
+    const auto k = style.scale ().numerical_value_in (one);
+    if (k <= 1.f || logic.m_on_moon)
+      return;
+    const auto start = plan (lot.spawn);
+    const auto& g = lot.ground;
+    const auto distance = [&] (plan_position_t a, plan_position_t b) {
+      return hypot (terrain::torus_offset (a, b, g.period ()));
+    };
+    // A row of life-size bays cannot hold even two double-width cars.
+    // Find separate clearings outside the buildings before the first
+    // contact solve. Keep machines already out on the road in place.
+    std::vector<std::pair<plan_position_t, meters_t>> occupied;
+    const auto driver = driven_machine (logic.m_doing);
+    if (driver)
+      occupied.emplace_back (plan (session.subject_position ()),
+                             Parking::bay_radius (*driver) * k);
+    const auto feet = plan (session.walker ().position ());
+    occupied.emplace_back (feet, 1.2f * k * u::m);
+    for_each_machine (session.fleet (), [&] (Machine m, auto& body) {
+      if constexpr (requires { body.place (lot.spawn, body.forward ()); }) {
+        if (m == Machine::school_bus ||
+            machine_kind (m).medium != Medium::land ||
+            distance (plan (body.position ()), start) > 40.f * u::m ||
+            (m == Machine::jeep && logic.m_jeep_in_pickup))
+          return;
+        const auto room = std::max (Parking::bay_radius (m), 3.f * u::m) * k;
+        for (int i = 0; i < 180; ++i) {
+          const auto angle = 2.4f * i * u::rad;
+          const auto heading =
+            plan_unit_direction (Vec2 (std::cos (radians_value (angle)),
+                                       std::sin (radians_value (angle))));
+          const auto at =
+            start + along (heading, 42.f * u::m + room + i * 1.5f * u::m);
+          if (std::ranges::any_of (occupied,
+                                   [&] (const auto& other) {
+                                     return distance (other.first, at) <
+                                            room + other.second;
+                                   }) ||
+              !g.open (at, std::min (room, 7.f * u::m), 4.f * u::m))
+            continue;
+          occupied.emplace_back (at, room);
+          body.set_scale (style.vehicle_scale (m));
+          body.place (g.on_ground (at), level_dir (body.forward ()));
+          break;
+        }
+      }
+    });
+    if (!driver && logic.m_doing == Doing::on_foot () &&
+        (distance (feet, start) < 3.f * k * u::m ||
+         distance (feet, plan (session.bike ().position ())) <
+           1.6f * k * u::m)) {
+      auto& walker = session.walker ();
+      const auto away = plan (session.bike ().position ()) - feet;
+      const auto dir = hypot (away) > .01f * u::m
+                         ? direction_of (away)
+                         : plan_unit_direction (Vec2 (0, 1));
+      const auto want = feet - along (dir, 4.5f * k * u::m);
+      const auto spot = g.open_near (
+        want, .4f * k * u::m, 2.f * u::m, 24.f * u::m, [&] (auto p) {
+          return distance (p, start) > 3.f * k * u::m &&
+                 std::ranges::none_of (occupied, [&] (const auto& other) {
+                   return distance (other.first, p) <
+                          other.second + .5f * k * u::m;
+                 });
+        });
+      walker.spawn (g.on_ground (spot),
+                    unit_direction (lift (plan_value (dir))));
+      session.settle_camera (g.surface ());
+    }
   }
 }

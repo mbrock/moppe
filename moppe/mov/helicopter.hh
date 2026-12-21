@@ -80,6 +80,7 @@ namespace moppe::mov {
     // Moves it rigidly in the plane without disturbing its motion or sleep.
     void shift (plan_displacement_t delta);
     void set_trunks (const TrunkField* trunks);
+    void set_scale (scale_factor_t size);
     void join (b3WorldId id, int slot);
     b3WorldId collision_world () const;
 

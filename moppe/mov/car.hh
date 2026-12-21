@@ -520,6 +520,7 @@ namespace moppe::mov {
     // The obstacles its chassis meets; rebuilt into its world when the
     // field changes.
     void set_trunks (const TrunkField* trunks);
+    void set_scale (scale_factor_t size);
     b3WorldId collision_world () const;
     void join (b3WorldId id, int slot);
     void set_enabled (bool enabled);

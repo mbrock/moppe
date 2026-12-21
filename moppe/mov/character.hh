@@ -66,6 +66,9 @@ namespace moppe::mov {
     // at this horizontal velocity. Also used for the in-flight pose.
     static speed_t slope_speed (velocity_t v, direction_t n);
 
+    void set_scale (scale_factor_t size) {
+      m_size = size;
+    }
     void spawn (position_t feet);
     // Arrives in the air and already moving -- off a bike, out of a
     // glider's harness -- and lands and runs it out like any other fall.
@@ -106,7 +109,8 @@ namespace moppe::mov {
                           meters_t reach_down,
                           const WalkingGround& surface,
                           const MoverScene* obstacles,
-                          meters_t foot = 0.18f * u::m);
+                          meters_t foot = 0.18f * u::m,
+                          meters_t step = step_height);
 
     // Resolve a foot on a known surface against nearby solid objects.
     // Animation can supply its own triangle in place of the height field.
@@ -114,7 +118,8 @@ namespace moppe::mov {
                                   meters_t reach_down,
                                   const MoverScene* obstacles,
                                   meters_t foot,
-                                  Support support);
+                                  Support support,
+                                  meters_t step = step_height);
 
   private:
     void slide (position_t& feet,
@@ -123,6 +128,7 @@ namespace moppe::mov {
                 const WalkingGround& surface,
                 const MoverScene* obstacles);
 
+    scale_factor_t m_size = 1.f * scale_factor[one];
     State m_state;
     // Scratch for the planes of the current step; never part of the state.
     std::vector<MoverPlane> m_planes;

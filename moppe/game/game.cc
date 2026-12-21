@@ -2,8 +2,8 @@
 // the scene selected by the play director live in game_step.cc.
 
 #include <moppe/environment.hh>
-#include <moppe/game/fleet_scale.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/oversize_parking.hh>
 #include <moppe/game/sand_controls.hh>
 #include <moppe/game/traffic.hh>
 #include <moppe/mov/box3d_vec.hh>
@@ -128,6 +128,7 @@ namespace moppe {
       if (action.finished) {
         m_customizer.finish (
           session (), world_ground (), logic ().m_customization);
+        clear_small_bays (parking_lot ());
         sync_pointer_capture ();
         m_live_input.clear ();
         m_teleport_cut = true;
@@ -1888,7 +1889,7 @@ namespace moppe {
           (driven ? avatar.vehicle_scale (*driven) : avatar.scale ())
             .numerical_value_in (one);
         const auto at = session ().subject_position ();
-        const auto pivot = driven ? fleet_pivot (*driven, at) : at;
+        const auto pivot = at;
         auto& eye = input.selected_camera;
         const auto before = eye.position;
         eye.position = pivot + (before - pivot) * size;

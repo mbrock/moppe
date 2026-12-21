@@ -65,6 +65,7 @@ namespace moppe::game {
     Normal,
     Big,
     Giant,
+    Colossal,
     Count
   };
 
@@ -100,6 +101,8 @@ namespace moppe::game {
         return 2.f * scale_factor[one];
       case AvatarSize::Giant:
         return 5.f * scale_factor[one];
+      case AvatarSize::Colossal:
+        return 10.f * scale_factor[one];
       default:
         return 1.f * scale_factor[one];
       }

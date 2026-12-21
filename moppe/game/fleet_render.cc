@@ -225,10 +225,17 @@ namespace moppe::game {
       }
 
       void draw (const FleetScene& s,
-                 Machine,
-                 const TractorPose& pose,
+                 Machine m,
+                 TractorPose pose,
                  const Riders& who,
                  std::uint64_t base) {
+        // The hitch separation already includes the physics scale.
+        const auto k =
+          figure::ScopedAvatar::wearer ().vehicle_scale (m).numerical_value_in (
+            one);
+        if (k != 1.f)
+          pose.trailer_position =
+            pose.position + (pose.trailer_position - pose.position) / k;
         render_tractor (s.r, s.dl, pose, who.driver, base);
       }
 

@@ -949,7 +949,9 @@ namespace moppe {
           swimming ()
             ? swim::tread_rate + per_second_t (swim::tread_rate * amount)
             : gait.rate + (step_speed - m_stride_speed) / gait.distance;
-        m_phase += (dt * rate).numerical_value_in (one) * proportion[one];
+        m_phase += (dt * rate).numerical_value_in (one) /
+                   std::sqrt (m_size.numerical_value_in (one)) *
+                   proportion[one];
       } else {
         const auto age = m_body.state ().airborne_time;
         if (age < stride::push_duration) {

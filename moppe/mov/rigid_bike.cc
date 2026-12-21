@@ -207,6 +207,8 @@ namespace moppe {
 
     struct RigidBike::Impl {
       const map::SurfaceGeometry& surface;
+      const Params stock;
+      scale_factor_t size = 1.f * scale_factor[one];
       Params params;
       const BikeRig& rig;
       kilograms_t chassis_mass;
@@ -237,7 +239,8 @@ namespace moppe {
       bool attempting_wheelie = false;
 
       Impl (const map::SurfaceGeometry& surface, Params params)
-          : surface (surface), params (params), rig (this->params.rig),
+          : surface (surface), stock (params), params (params),
+            rig (this->params.rig),
             chassis_mass (
               std::max (kilograms_t (bike_rig::min_chassis_share * params.mass),
                         params.mass - 2.0f * rig.wheel_mass)),
@@ -253,6 +256,10 @@ namespace moppe {
                      .samples = bike_rig::patch_samples,
                      .recentre_distance = bike_rig::patch_recentre_distance,
                      .trunk_reach = bike_rig::trunk_reach }) {
+        retune ();
+      }
+
+      void retune () {
         // A box of frame and rider.
         const kilograms_t k = chassis_mass / 12.0f;
         const Vec3& box = extent_value (rig.inertia_box);
@@ -463,7 +470,8 @@ namespace moppe {
       meters_t extension (b3BodyId wheel, const displacement_t& axle) const {
         const auto at =
           b3Body_GetLocalPoint (chassis, b3Body_GetPosition (wheel));
-        return (displacement_value (axle)[1] - at.y) * u::m;
+        return (displacement_value (axle)[1] - at.y) * u::m /
+               size.numerical_value_in (one);
       }
 
       // The chassis' pitch above the ground plane under it, nose up.
@@ -1287,6 +1295,53 @@ namespace moppe {
 
     b3WorldId RigidBike::collision_world () const {
       return m_impl->world;
+    }
+
+    void RigidBike::set_scale (scale_factor_t size) {
+      auto& m = *m_impl;
+      if (m.size == size)
+        return;
+      auto ref = reference_position ();
+      const auto heading = forward ();
+      const auto v = velocity ();
+      const auto height = m.rig.ride_height ();
+      m.size = size;
+      m.params = m.stock;
+      auto& r = m.params.rig;
+      const auto k = size.numerical_value_in (one);
+      const auto pace = std::sqrt (k);
+      r.wheel_radius *= k;
+      r.front_wheel_radius *= k;
+      r.wheel_inertia *= k * k;
+      r.half_wheelbase *= k;
+      r.reference_height *= k;
+      r.axle_height *= k;
+      r.inertia_box *= k;
+      r.frame_a *= k;
+      r.frame_b *= k;
+      r.frame_radius *= k;
+      r.rider_a *= k;
+      r.rider_b *= k;
+      r.rider_radius *= k;
+      r.front_travel *= k;
+      r.rear_travel *= k;
+      r.front_sag *= k;
+      r.rear_sag *= k;
+      r.wheelie_lean *= k;
+      r.wheelie_torque *= k;
+      r.engine_brake_torque *= k;
+      r.parking_torque *= k;
+      r.skid_torque *= k;
+      r.free_rev_torque *= k;
+      r.steering_rate /= pace;
+      r.steering_fade_speed *= pace;
+      r.reverse_speed *= pace;
+      r.air_drag /= k;
+      m.params.power *= pace;
+      m.retune ();
+      ref[1] += meters_value (r.ride_height () - height);
+      m.chassis = b3_nullBodyId;
+      place (ref, heading, Vec3 (0, 1, 0), v);
     }
 
     void RigidBike::set_trunks (const TrunkField* trunks) {

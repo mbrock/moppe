@@ -128,23 +128,25 @@ namespace moppe::mov {
                                        meters_t reach_down,
                                        const WalkingGround& surface,
                                        const MoverScene* obstacles,
-                                       meters_t foot) {
+                                       meters_t foot,
+                                       meters_t step) {
     Support support;
     const meters_t ground = surface.height (plan (feet));
-    if (ground <= height_of (feet) + step_height &&
+    if (ground <= height_of (feet) + step &&
         ground >= height_of (feet) - reach_down) {
       support.found = true;
       support.height = ground;
       support.normal = terrain_slope_normal (surface, plan (feet));
     }
-    return probe_objects (feet, reach_down, obstacles, foot, support);
+    return probe_objects (feet, reach_down, obstacles, foot, support, step);
   }
 
   Character::Support Character::probe_objects (const position_t& feet,
                                                meters_t reach_down,
                                                const MoverScene* obstacles,
                                                meters_t foot,
-                                               Support support) {
+                                               Support support,
+                                               meters_t step) {
     if (!obstacles)
       return support;
 
@@ -152,10 +154,9 @@ namespace moppe::mov {
     // narrower than the capsule, so a body is not held up by a flank it is
     // merely brushing.
     const position_t from =
-      feet + quantity_cast<isq::position_vector> (displacement (
-               Vec3 (0.0f, meters_value (step_height + foot), 0.0f)));
-    const GroundHit hit =
-      obstacles->cast_down (from, foot, step_height + reach_down);
+      feet + quantity_cast<isq::position_vector> (
+               displacement (Vec3 (0.0f, meters_value (step + foot), 0.0f)));
+    const GroundHit hit = obstacles->cast_down (from, foot, step + reach_down);
     if (hit.hit && walkable (hit.normal) &&
         (!support.found || height_of (hit.point) > support.height)) {
       support.found = true;
@@ -170,6 +171,10 @@ namespace moppe::mov {
                          bool grounded,
                          const WalkingGround& surface,
                          const MoverScene* obstacles) {
+    const auto size = m_size.numerical_value_in (one);
+    const auto width = radius * size;
+    const auto low_end = capsule_low * size;
+    const auto high_end = capsule_high * size;
     // Box3D's mover loop: gather the planes the capsule touches, solve the
     // displacement that honours them, sweep it so nothing tunnels, repeat
     // from where it stopped.
@@ -187,15 +192,14 @@ namespace moppe::mov {
     for (int iteration = 0; iteration < 4; ++iteration) {
       m_planes.clear ();
       if (obstacles)
-        obstacles->collide_mover (
-          feet, capsule_low, capsule_high, radius, m_planes);
+        obstacles->collide_mover (feet, low_end, high_end, width, m_planes);
 
       // The heightfield is not a Box3D shape; its planes come from the
       // ground under and around the capsule's lower hemisphere. On ground
       // that can be walked the hemisphere floats clear of them, so only a
       // bank too steep to climb ever pushes back.
       const position_t low =
-        feet + quantity_cast<isq::position_vector> (capsule_low);
+        feet + quantity_cast<isq::position_vector> (low_end);
       for (int k = 0; k < 7; ++k) {
         position_t at = low;
         if (k > 0) {
@@ -203,15 +207,15 @@ namespace moppe::mov {
             static_cast<float> (k - 1) * (PI2 / 6.0f) * u::rad;
           const direction_t way =
             unit_direction (Vec3 (libm::cos (angle), 0.0f, libm::sin (angle)));
-          at += quantity_cast<isq::position_vector> (along (way, radius));
+          at += quantity_cast<isq::position_vector> (along (way, width));
         }
         const direction_t normal = terrain_slope_normal (surface, plan (at));
         const position_t ground =
           at_height (plan (at), surface.height (plan (at)));
         const meters_t depth =
-          radius - dot (direction_value (normal),
-                        (low - ground).numerical_value_in (si::metre)) *
-                     u::m;
+          width - dot (direction_value (normal),
+                       (low - ground).numerical_value_in (si::metre)) *
+                    u::m;
         if (depth > -reach)
           m_planes.push_back ({ normal, depth });
       }
@@ -248,8 +252,7 @@ namespace moppe::mov {
       if (grounded)
         move = horizontal (move);
       const proportion_t fraction =
-        obstacles ? obstacles->cast_mover (
-                      feet, capsule_low, capsule_high, radius, move)
+        obstacles ? obstacles->cast_mover (feet, low_end, high_end, width, move)
                   : 1.0f * proportion[one];
       const displacement_t moved = move * fraction.numerical_value_in (one);
       feet += quantity_cast<isq::position_vector> (moved);
@@ -297,7 +300,12 @@ namespace moppe::mov {
     const velocity_t safe_wish = spatial::finite (intent.wish_velocity)
                                    ? intent.wish_velocity
                                    : moppe::velocity (Vec3 ());
+    const auto size = m_size.numerical_value_in (one);
+    // Similar jumps under the same gravity take sqrt(size) as long.
+    const auto pace = std::sqrt (size);
     velocity_t wish = horizontal (safe_wish);
+    if (!intent.sliding)
+      wish *= pace;
     if (intent.swimming) {
       // The water carries the body in all three axes. Keep the same
       // sweep and support probe below, including contact with the bed.
@@ -362,7 +370,7 @@ namespace moppe::mov {
       const speed_t takeoff =
         intent.sliding ? slope_speed (v, s.ground_normal) : speed_t {};
       velocity_value (v)[1] = speed_value (
-        takeoff + jump_speed * jump_scale.numerical_value_in (one));
+        takeoff + jump_speed * pace * jump_scale.numerical_value_in (one));
       s.grounded = false;
       s.coyote = 0.0f * u::s;
       s.jump_buffer = 0.0f * u::s;
@@ -379,14 +387,21 @@ namespace moppe::mov {
       // onto a shallow bank's horizontal normal can throw the walker metres
       // sideways. Only recover at the old footprint, never ahead of a step.
       const meters_t floor = surface.height (plan (feet));
-      if (floor > height_of (feet) + step_height)
+      if (floor > height_of (feet) + step_height * size)
         position_value (feet)[1] = meters_value (floor);
     }
     const position_t before = feet;
     slide (feet, v * dt, was_grounded, surface, obstacles);
 
-    Support support =
-      probe (feet, was_grounded ? snap_reach : 0.0f * u::m, surface, obstacles);
+    const auto support_at = [&] (meters_t reach) {
+      return probe (feet,
+                    reach * size,
+                    surface,
+                    obstacles,
+                    .18f * size * u::m,
+                    step_height * size);
+    };
+    Support support = support_at (was_grounded ? snap_reach : meters_t {});
     if (was_grounded && support.found && too_steep (support.normal) &&
         support.height > height_of (before) + steep_rise_tolerance) {
       // Walking into a bank too steep to stand on: it acts as a wall, so
@@ -405,12 +420,12 @@ namespace moppe::mov {
                                  start[2] + displacement_value (moved)[2]));
         v -= moppe::velocity (wall *
                               std::min (0.0f, dot (velocity_value (v), wall)));
-        support = probe (feet, snap_reach, surface, obstacles);
+        support = support_at (snap_reach);
         if (support.found && too_steep (support.normal) &&
             support.height > height_of (before) + steep_rise_tolerance) {
           feet = before;
           v = moppe::velocity (Vec3 ());
-          support = probe (feet, snap_reach, surface, obstacles);
+          support = support_at (snap_reach);
         }
       }
     }

@@ -571,8 +571,9 @@ namespace moppe::game {
         // The borrowed vehicle was parked on a different patch of ground.
         const auto site =
           plan (m_hiker_pos + (m_vehicle_pos - m_hiker_pos) * size);
-        const auto shift = ground.on_ground (site) -
-                           fleet_pivot (*m_staged_machine, pose.position);
+        const auto& tyres = machine_kind (*m_staged_machine).tyres;
+        const auto height = (tyres.rear_radius - y_of (tyres.rear)) * size;
+        const auto shift = ground.on_ground (site, height) - pose.position;
         pose.position += shift;
         if constexpr (requires { pose.trailer_position; })
           pose.trailer_position += shift;
@@ -1295,7 +1296,8 @@ namespace moppe::game {
       draw_stepper (
         character_row, "CHARACTER", tailored ? "Gardener" : "Hiker", "G");
       constexpr const char* sizes[] = {
-        "Tiny  1/8", "Small  1/2", "Normal", "Big  2x", "Giant  5x"
+        "Tiny  1/8", "Small  1/2", "Normal",
+        "Big  2x",   "Giant  5x",  "Giant  10x"
       };
       draw_stepper (size_row, "SIZE", sizes[static_cast<int> (a.size)], "");
       if (tailored) {

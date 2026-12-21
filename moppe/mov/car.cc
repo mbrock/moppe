@@ -41,7 +41,9 @@ namespace moppe::mov {
 
   struct Car::Impl {
     const map::SurfaceGeometry& surface;
-    const CarRig& rig;
+    const CarRig stock;
+    CarRig rig;
+    scale_factor_t size = 1.f * scale_factor[one];
     GroundPatch patch;
     frequency_t hertz {};
     damping_ratio_t damping {};
@@ -57,7 +59,7 @@ namespace moppe::mov {
     State kept;
 
     Impl (const map::SurfaceGeometry& surface, const CarRig& rig)
-        : surface (surface), rig (rig),
+        : surface (surface), stock (rig), rig (rig),
           patch (surface,
                  { .ground_friction = car_rig::ground_friction,
                    .obstacle_friction = 0.3f,
@@ -71,6 +73,10 @@ namespace moppe::mov {
                    .trunk_reach = car_rig::trunk_reach }) {
       wheels.fill (b3_nullBodyId);
       joints.fill (b3_nullJointId);
+      tune ();
+    }
+
+    void tune () {
       // The joint springs are soft constraints tuned in hertz against
       // the joint's effective mass, which the light wheel dominates.
       // Convert the rate and damping wanted for the sprung chassis into
@@ -187,7 +193,7 @@ namespace moppe::mov {
         def.enableSteering = true;
         def.steeringHertz = 6.0f;
         def.steeringDampingRatio = 1.0f;
-        def.maxSteeringTorque = 6000.0f;
+        def.maxSteeringTorque = 6000.0f * size.numerical_value_in (one);
         def.enableSteeringLimit = true;
         def.lowerSteeringLimit = -(radians_value (rig.full_lock) + 0.1f);
         def.upperSteeringLimit = radians_value (rig.full_lock) + 0.1f;
@@ -508,6 +514,54 @@ namespace moppe::mov {
     m_impl->world.set_enabled (enabled);
   }
 
+  void Car::set_scale (scale_factor_t size) {
+    auto& m = *m_impl;
+    if (size == m.size)
+      return;
+    auto s = m.snapshot ();
+    const auto old_radius = m.rig.wheel_radius;
+    m.size = size;
+    const auto k = size.numerical_value_in (one);
+    const auto pace = std::sqrt (k);
+    // Keep the driver's mass and available acceleration. Lever arms
+    // grow linearly, inertia quadratically and road speed as sqrt(k).
+    auto& r = m.rig;
+    r = m.stock;
+    r.wheel_radius *= k;
+    r.axle *= k;
+    r.front_track *= k;
+    r.rear_track *= k;
+    r.mass_centre *= k;
+    for (auto& i : r.inertia)
+      i *= k * k;
+    r.wheel_inertia *= k * k;
+    for (auto& box : r.boxes) {
+      box.half *= k;
+      box.centre *= k;
+    }
+    r.ski_half_length *= k;
+    r.sag *= k;
+    r.bump *= k;
+    r.engine_power *= pace;
+    r.engine_brake_torque *= k;
+    r.parking_torque *= k;
+    r.free_rev_torque *= k;
+    r.lock_fade_speed *= pace;
+    r.reverse_speed *= pace;
+    r.air_drag /= k;
+    m.tune ();
+    // Keep the ground contact and rebuild every joint together.
+    s.chassis.position.metres[1] += meters_value (r.wheel_radius - old_radius);
+    for (int i = 0; i < wheel_count; ++i) {
+      s.wheels[i] = s.chassis;
+      s.wheels[i].position =
+        s.chassis.position +
+        rotated (s.chassis.rotation, car_rig::axle_of (r, i));
+    }
+    s.asleep = false;
+    m.build (s);
+  }
+
   void Car::set_trunks (const TrunkField* trunks) {
     Impl& m = *m_impl;
     if (trunks == m.trunks)
@@ -610,7 +664,8 @@ namespace moppe::mov {
   }
 
   position_t Car::point (const displacement_t& local) const {
-    return moppe::position (m_impl->point (displacement_value (local)));
+    return moppe::position (m_impl->point (
+      displacement_value (local) * m_impl->size.numerical_value_in (one)));
   }
 
   position_t Car::driver_seat () const {
@@ -627,7 +682,8 @@ namespace moppe::mov {
     const Impl& m = *m_impl;
     const auto at =
       b3Body_GetLocalPoint (m.chassis, b3Body_GetPosition (m.wheels[wheel]));
-    return (car_rig::axle_of (m.rig, wheel)[1] - at.y) * u::m;
+    return (car_rig::axle_of (m.rig, wheel)[1] - at.y) * u::m /
+           m.size.numerical_value_in (one);
   }
 
   radians_t Car::steer () const {

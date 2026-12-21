@@ -432,6 +432,7 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
   tap (Key::Down);
   for (auto size : { AvatarSize::Big,
                      AvatarSize::Giant,
+                     AvatarSize::Colossal,
                      AvatarSize::Tiny,
                      AvatarSize::Small,
                      AvatarSize::Normal }) {

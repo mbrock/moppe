@@ -412,7 +412,8 @@ MOPPE_TEST (
   for (auto size : { AvatarSize::Tiny,
                      AvatarSize::Small,
                      AvatarSize::Big,
-                     AvatarSize::Giant }) {
+                     AvatarSize::Giant,
+                     AvatarSize::Colossal }) {
     a.size = size;
     const auto got = decode (encode (sent));
     MOPPE_CHECK (got && got->customization && got->customization->avatar == a);

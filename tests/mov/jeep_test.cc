@@ -788,3 +788,25 @@ MOPPE_TEST (the_bank_is_cut_only_under_triangles_that_reach_the_deck) {
   MOPPE_CHECK (mesh (plan_position (175.f, 150.f)) == 12.f * u::m);
   mov::attach_roads (surface, nullptr);
 }
+
+MOPPE_TEST (avatar_size_rebuilds_suspension_and_scales_drive) {
+  const auto ground = jeep_test_ground ([] (float, float) { return 0.f; });
+  mov::Car car (ground, mov::rally_car_rig);
+  for (const auto size : { .125f * scale_factor[one],
+                           10.f * scale_factor[one],
+                           1.f * scale_factor[one] }) {
+    const auto k = size.numerical_value_in (one);
+    car.set_parked (true);
+    car.place (position (Vec3 (100, 0, 100)), unit_direction (Vec3 (0, 0, 1)));
+    car.set_scale (size);
+    jeep_test_run (car, 3.f);
+    MOPPE_CHECK_NEAR (
+      meters_value (y_of (car.position ())), .34f * k, .04f * k + .01f);
+    MOPPE_CHECK (car.grounded ());
+    car.set_parked (false);
+    car.set_drive (.7f * control_signal[one]);
+    jeep_test_run (car, 2.f);
+    MOPPE_CHECK (z_of (car.position ()) > 103.f * u::m);
+    MOPPE_CHECK (direction_value (car.up ())[1] > .8f);
+  }
+}

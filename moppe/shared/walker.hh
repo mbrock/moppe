@@ -165,6 +165,10 @@ namespace moppe {
       State state () const;
       void restore (const State& state);
 
+      void set_scale (scale_factor_t size) {
+        m_body.set_scale (size);
+        m_size = size;
+      }
       void spawn (position_t pos, const direction_t& heading);
       // Let go of something moving: the body keeps that motion until its
       // feet have braked it.
@@ -302,6 +306,7 @@ namespace moppe {
 
       struct Locomotion;
       std::unique_ptr<Locomotion> m_locomotion;
+      scale_factor_t m_size = 1.f * scale_factor[one];
       mov::Character m_body;
       direction_t m_heading;
       control_signal_t m_turn, m_walk, m_strafe;

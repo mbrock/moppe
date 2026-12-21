@@ -1,5 +1,6 @@
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_patch.hh>
+#include <moppe/mov/rig_scale.hh>
 #include <moppe/mov/rig_world.hh>
 #include <moppe/mov/tractor.hh>
 
@@ -156,6 +157,7 @@ namespace moppe::mov {
   }
 
   struct Tractor::Impl {
+    RigScale units;
     const map::SurfaceGeometry& surface;
     GroundPatch patch;
     std::array<frequency_t, wheel_count> hertz {};
@@ -278,10 +280,11 @@ namespace moppe::mov {
       shape.filter.categoryBits = tractor_rig::wheel_bit;
       shape.filter.maskBits = tractor_rig::ground_bit;
       world.filter (shape);
-      const b3Sphere sphere { { 0.0f, 0.0f, 0.0f }, meters_value (radius) };
+      const b3Sphere sphere { { 0.0f, 0.0f, 0.0f },
+                              meters_value (radius) * units.value () };
       b3CreateSphereShape (wheel, &shape, &sphere);
-      b3Body_SetMassData (
-        wheel, body_mass (weight, Vec3 (), { inertia, inertia, inertia }));
+      units.mass (wheel,
+                  body_mass (weight, Vec3 (), { inertia, inertia, inertia }));
       return wheel;
     }
 
@@ -308,24 +311,24 @@ namespace moppe::mov {
       shape.filter.categoryBits = tractor_rig::chassis_bit;
       shape.filter.maskBits = tractor_rig::ground_bit | tractor_rig::trunk_bit;
       world.filter (shape);
-      const b3BoxHull nose =
-        b3MakeOffsetBoxHull (0.76f, 0.34f, 0.55f, { 0.0f, 0.82f, 0.95f });
+      const b3BoxHull nose = units.box (
+        0.76f * u::m, 0.34f * u::m, 0.55f * u::m, { 0.0f, 0.82f, 0.95f });
       b3CreateHullShape (chassis, &shape, &nose.base);
-      const b3BoxHull middle =
-        b3MakeOffsetBoxHull (0.32f, 0.42f, 0.70f, { 0.0f, 0.95f, -0.25f });
+      const b3BoxHull middle = units.box (
+        0.32f * u::m, 0.42f * u::m, 0.70f * u::m, { 0.0f, 0.95f, -0.25f });
       b3CreateHullShape (chassis, &shape, &middle.base);
-      const b3BoxHull rear = b3MakeOffsetBoxHull (
-        0.96f,
-        0.36f,
-        0.62f,
+      const b3BoxHull rear = units.box (
+        0.96f * u::m,
+        0.36f * u::m,
+        0.62f * u::m,
         { 0.0f, 1.02f, meters_value (Tractor::rear_axle - 0.05f * u::m) });
       b3CreateHullShape (chassis, &shape, &rear.base);
-      b3Body_SetMassData (chassis,
-                          body_mass (tractor_rig::chassis_mass,
-                                     tractor_rig::mass_centre,
-                                     { tractor_rig::inertia[0],
-                                       tractor_rig::inertia[1],
-                                       tractor_rig::inertia[2] }));
+      units.mass (chassis,
+                  body_mass (tractor_rig::chassis_mass,
+                             tractor_rig::mass_centre,
+                             { tractor_rig::inertia[0],
+                               tractor_rig::inertia[1],
+                               tractor_rig::inertia[2] }));
       b3Body_SetLinearVelocity (chassis, to_b3 (s.linear_velocity));
     }
 
@@ -339,15 +342,15 @@ namespace moppe::mov {
       shape.filter.categoryBits = tractor_rig::chassis_bit;
       shape.filter.maskBits = tractor_rig::ground_bit | tractor_rig::trunk_bit;
       world.filter (shape);
-      const b3BoxHull bed =
-        b3MakeOffsetBoxHull (0.80f, 0.30f, 1.30f, { 0.0f, 1.12f, 0.15f });
+      const b3BoxHull bed = units.box (
+        0.80f * u::m, 0.30f * u::m, 1.30f * u::m, { 0.0f, 1.12f, 0.15f });
       b3CreateHullShape (trailer, &shape, &bed.base);
-      b3Body_SetMassData (trailer,
-                          body_mass (tractor_rig::trailer_mass,
-                                     tractor_rig::trailer_centre,
-                                     { tractor_rig::trailer_inertia[0],
-                                       tractor_rig::trailer_inertia[1],
-                                       tractor_rig::trailer_inertia[2] }));
+      units.mass (trailer,
+                  body_mass (tractor_rig::trailer_mass,
+                             tractor_rig::trailer_centre,
+                             { tractor_rig::trailer_inertia[0],
+                               tractor_rig::trailer_inertia[1],
+                               tractor_rig::trailer_inertia[2] }));
       b3Body_SetLinearVelocity (trailer, to_b3 (s.linear_velocity));
     }
 
@@ -373,6 +376,7 @@ namespace moppe::mov {
       def.enableSpinMotor = true;
       def.maxSpinTorque = 0.0f;
       def.spinSpeed = 0.0f;
+      units.suspend (def);
       return b3CreateWheelJoint (world, &def);
     }
 
@@ -392,6 +396,8 @@ namespace moppe::mov {
       def.enableTwistLimit = true;
       def.lowerTwistAngle = -radians_value (tractor_rig::hitch_roll);
       def.upperTwistAngle = radians_value (tractor_rig::hitch_roll);
+      def.base.localFrameA.p = b3MulSV (units.value (), def.base.localFrameA.p);
+      def.base.localFrameB.p = b3MulSV (units.value (), def.base.localFrameB.p);
       b3CreateSphericalJoint (world, &def);
     }
 
@@ -429,6 +435,7 @@ namespace moppe::mov {
         def.upperSteeringLimit =
           radians_value (tractor_rig::full_lock + 0.1f * u::rad);
       }
+      units.suspend (def);
       return b3CreateWheelJoint (world, &def);
     }
 
@@ -503,7 +510,8 @@ namespace moppe::mov {
       meters_t highest = -1e30f * u::m;
       for (int wheel = 0; wheel < wheel_count; ++wheel) {
         const Vec3 under =
-          at + rotated (rotation, tractor_rig::axle_of (wheel));
+          at +
+          rotated (rotation, (tractor_rig::axle_of (wheel) * units.value ()));
         highest = std::max (
           highest, surface_elevation_at (surface, under[0], under[2]) * u::m);
       }
@@ -511,22 +519,26 @@ namespace moppe::mov {
       State s = kept;
       s.chassis = { centre, rotation, Vec3 (), Vec3 () };
       for (int wheel = 0; wheel < wheel_count; ++wheel)
-        s.wheels[wheel] = { s.chassis.position +
-                              rotated (rotation, tractor_rig::axle_of (wheel)),
-                            rotation,
-                            Vec3 (),
-                            Vec3 () };
+        s.wheels[wheel] = {
+          s.chassis.position +
+            rotated (rotation, (tractor_rig::axle_of (wheel) * units.value ())),
+          rotation,
+          Vec3 (),
+          Vec3 ()
+        };
       // The trailer straight behind, its eye on the pin and its axle
       // over the ground there, pitched to reach both.
-      const Vec3 pin = centre + rotated (rotation, tractor_rig::hitch_pin ());
+      const Vec3 pin =
+        centre +
+        rotated (rotation, (tractor_rig::hitch_pin () * units.value ()));
       const Vec3 ahead = rotated (rotation, Vec3 (0, 0, 1));
       const Vec3 left = rotated (rotation, Vec3 (1, 0, 0));
-      const Vec3 eye = tractor_rig::trailer_eye ();
+      const Vec3 eye = (tractor_rig::trailer_eye () * units.value ());
       const Vec3 axle = pin - ahead * eye[2];
       meters_t ground = -1e30f * u::m;
       for (int wheel = 0; wheel < trailer_wheel_count; ++wheel) {
-        const Vec3 under =
-          axle + left * tractor_rig::trailer_axle_of (wheel)[0];
+        const Vec3 under = axle + left * (tractor_rig::trailer_axle_of (wheel) *
+                                          units.value ())[0];
         ground = std::max (
           ground, surface_elevation_at (surface, under[0], under[2]) * u::m);
       }
@@ -546,7 +558,8 @@ namespace moppe::mov {
       for (int wheel = 0; wheel < trailer_wheel_count; ++wheel)
         s.trailer_wheels[wheel] = {
           s.trailer.position +
-            rotated (tilt, tractor_rig::trailer_axle_of (wheel)),
+            rotated (tilt,
+                     (tractor_rig::trailer_axle_of (wheel) * units.value ())),
           tilt,
           Vec3 (),
           Vec3 ()
@@ -653,8 +666,8 @@ namespace moppe::mov {
         }
         b3WheelJoint_SetSpinMotorSpeed (
           joints[wheel], spin.numerical_value_in (u::rad / u::s));
-        b3WheelJoint_SetMaxSpinTorque (joints[wheel],
-                                       newton_metres_value (torque));
+        b3WheelJoint_SetMaxSpinTorque (
+          joints[wheel], newton_metres_value (torque) * units.value ());
       }
       // The trailer's roll free while the tractor pulls, but for its
       // brakes.
@@ -669,8 +682,8 @@ namespace moppe::mov {
           : newton_metres_t {};
       for (const b3JointId joint : trailer_joints) {
         b3WheelJoint_SetSpinMotorSpeed (joint, 0.0f);
-        b3WheelJoint_SetMaxSpinTorque (joint,
-                                       newton_metres_value (trailer_torque));
+        b3WheelJoint_SetMaxSpinTorque (
+          joint, newton_metres_value (trailer_torque) * units.value ());
       }
 
       // The air's drag, and water's up to the axles, on the whole
@@ -771,6 +784,26 @@ namespace moppe::mov {
     Impl& m = *m_impl;
     const State s = m.snapshot ();
     m.world.join (id, slot, m.patch);
+    m.build (s);
+  }
+
+  void Tractor::set_scale (scale_factor_t size) {
+    auto& m = *m_impl;
+    if (m.units.factor == size)
+      return;
+    const auto old = m.units.value ();
+    m.units.factor = size;
+    auto s = m.snapshot ();
+    const auto resize = [&] (RigidBodyState& body) {
+      body.position =
+        s.chassis.position +
+        (body.position - s.chassis.position) * (m.units.value () / old);
+    };
+    for (auto& wheel : s.wheels)
+      resize (wheel);
+    resize (s.trailer);
+    for (auto& wheel : s.trailer_wheels)
+      resize (wheel);
     m.build (s);
   }
 
@@ -890,7 +923,7 @@ namespace moppe::mov {
     const Impl& m = *m_impl;
     const auto at =
       b3Body_GetLocalPoint (m.chassis, b3Body_GetPosition (m.wheels[wheel]));
-    return (tractor_rig::axle_of (wheel)[1] - at.y) * u::m;
+    return (tractor_rig::axle_of (wheel)[1] - at.y / m.units.value ()) * u::m;
   }
 
   radians_t Tractor::steer () const {
@@ -927,7 +960,8 @@ namespace moppe::mov {
     const Impl& m = *m_impl;
     const auto at = b3Body_GetLocalPoint (
       m.trailer, b3Body_GetPosition (m.trailer_wheels[wheel]));
-    return (tractor_rig::trailer_axle_of (wheel)[1] - at.y) * u::m;
+    return (tractor_rig::trailer_axle_of (wheel)[1] - at.y / m.units.value ()) *
+           u::m;
   }
 
   radians_t Tractor::trailer_spin () const {

@@ -1701,3 +1701,28 @@ MOPPE_TEST (bracing_survives_a_stop_then_leaves_the_standing_leg_long) {
                  y_of (ready.shoulder[i] - ready.pelvis));
   }
 }
+
+MOPPE_TEST (avatar_size_changes_jump_height_and_running_speed) {
+  const auto surface = walker_test_ground ([] (float, float) { return 0.f; });
+  for (const auto size :
+       { .125f * scale_factor[one], 10.f * scale_factor[one] }) {
+    mov::Character body;
+    body.set_scale (size);
+    body.spawn (position (Vec3 (30, 0, 40)));
+    const auto dt = seconds (walker_test_step);
+    const auto k = size.numerical_value_in (one);
+    const mov::CharacterIntent run { .wish_velocity =
+                                       velocity (Vec3 (2, 0, 0)) };
+    for (int i = 0; i < 120; ++i)
+      body.step (dt, run, surface, nullptr);
+    MOPPE_CHECK_NEAR (
+      velocity_value (body.velocity ())[0], 2.f * std::sqrt (k), .03f);
+    meters_t apex {};
+    for (int i = 0; i < 360; ++i) {
+      body.step (dt, { .jump = i == 0 }, surface, nullptr);
+      apex = std::max (apex, y_of (body.position ()));
+    }
+    MOPPE_CHECK_NEAR (meters_value (apex) / k, .972f, .09f);
+    MOPPE_CHECK (body.grounded ());
+  }
+}

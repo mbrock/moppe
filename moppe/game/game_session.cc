@@ -843,6 +843,11 @@ namespace moppe::game {
     }
 
     GameLogicState& logic = session.logic ();
+    const auto& avatar = logic.m_customization.avatar;
+    session.walker ().set_scale (avatar.scale ());
+    for_each_machine (session.fleet (), [&] (Machine m, auto& body) {
+      body.set_scale (avatar.vehicle_scale (m));
+    });
     // The Moon has its own surface and clock. Earth stays frozen while
     // the shuttle flies there, including across checkpoint restores.
     auto& shuttle = session.nasa_shuttle ();

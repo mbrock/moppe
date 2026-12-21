@@ -2,6 +2,7 @@
 #include <moppe/mov/ground_patch.hh>
 #include <moppe/mov/hull_water.hh>
 #include <moppe/mov/jet_ski.hh>
+#include <moppe/mov/rig_scale.hh>
 #include <moppe/mov/rig_world.hh>
 
 #include <algorithm>
@@ -38,8 +39,8 @@ namespace moppe::mov {
         displacement (Vec3 (0.0f, 0.24f, -0.12f));
       // Pitch, yaw, and roll about the centre of mass.
       constexpr kilogram_square_metres_t inertia[3] = { 100.0f * u::kg * u::m2,
-                                                        110.0f * u::kg * u::m2,
-                                                        18.0f * u::kg * u::m2 };
+                                                        110.0f * u::kg* u::m2,
+                                                        18.0f * u::kg* u::m2 };
       // The seated rider about their own middle, per kilogram of them.
       constexpr square_meters_t seated[3] = { 0.07f * u::m2,
                                               0.03f * u::m2,
@@ -254,6 +255,7 @@ namespace moppe::mov {
   }
 
   struct JetSki::Impl {
+    RigScale units;
     const map::SurfaceGeometry& surface;
     GroundPatch patch;
     const TrunkField* trunks = nullptr;
@@ -304,6 +306,8 @@ namespace moppe::mov {
           points.push_back (to_b3 (bond (s, side)));
         }
       }
+      for (auto& point : points)
+        point = b3MulSV (units.value (), point);
       b3HullData* hull =
         b3CreateHull (points.data (), static_cast<int> (points.size ()), 64);
       b3ShapeDef shape = b3DefaultShapeDef ();
@@ -316,8 +320,8 @@ namespace moppe::mov {
         b3CreateHullShape (body, &shape, hull);
         b3DestroyHull (hull);
       } else {
-        const b3BoxHull box =
-          b3MakeOffsetBoxHull (0.45f, 0.25f, 1.4f, { 0.0f, 0.25f, 0.4f });
+        const b3BoxHull box = units.box (
+          0.45f * u::m, 0.25f * u::m, 1.4f * u::m, { 0.0f, 0.25f, 0.4f });
         b3CreateHullShape (body, &shape, &box.base);
       }
       b3Body_SetMassData (body, mass_data (!kept.parked));
@@ -584,6 +588,14 @@ namespace moppe::mov {
 
   b3WorldId JetSki::collision_world () const {
     return m_impl->world;
+  }
+
+  void JetSki::set_scale (scale_factor_t size) {
+    auto& m = *m_impl;
+    if (m.units.factor == size)
+      return;
+    m.units.factor = size;
+    m.build (m.snapshot ());
   }
 
   void JetSki::set_trunks (const TrunkField* trunks) {
