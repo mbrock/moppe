@@ -452,6 +452,14 @@ MOPPE_TEST (a_pooled_reach_spills_across_the_seam_into_its_successor) {
     MOPPE_CHECK (sheet_velocity (water, i)[0] > 0.f);
     MOPPE_CHECK (sheet_velocity (water, i)[1] < 0.f);
   }
+  // Stress the exact place where the refined surface grew back across
+  // the outlet. A fourfold tile stores subcell centres, displaced by
+  // 1.5 fine texels from the coarse nodes. Check the reconstructed bed
+  // along the entire crossing, including the wrap at its downstream end.
+  const TerrainDomain fine (
+    28, 28, grid.spacing_x () / 4.f, grid.spacing_z () / 4.f);
+  std::vector<SurfaceElevation> crest (fine.size (), elevation (286.f));
+  ChannelBeds (rivers, water, bed).shape (grid, bed, { 0, 0, 7, 7 }, 4, crest);
   for (int j = 0; j <= 64; ++j) {
     const auto t = float (j) / 64.f;
     const auto s = 1.f - t;
@@ -459,6 +467,15 @@ MOPPE_TEST (a_pooled_reach_spills_across_the_seam_into_its_successor) {
                        t * t * (sheet[21] - bed[21]) +
                        t * s * ((sheet[14] - bed[14]) + (sheet[27] - bed[27]));
     MOPPE_CHECK (depth > .5f * u::m);
+    const auto at =
+      at_height (plan_position ((25.5f + 4.f * t) * fine.spacing_x (),
+                                (9.5f + 4.f * t) * fine.spacing_z ()),
+                 0.f * u::m);
+    const auto refined =
+      spatial::sample_field (fine, at, [&] (TerrainIndex index) {
+        return crest[fine.offset (index)];
+      });
+    MOPPE_CHECK (sheet[20] - refined > .3f * u::m);
   }
   const auto solved = bed;
   const auto surface = sheet;
