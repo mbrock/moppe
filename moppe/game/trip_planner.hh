@@ -35,7 +35,8 @@ namespace moppe::game {
                  const std::optional<plan_position_t>& pin,
                  const std::optional<std::string>& name,
                  bool refresh = false,
-                 Directions::Way path = {});
+                 Directions::Way path = {},
+                 const WorldGround* water = nullptr);
 
     RoutePreview current () const;
     enum class Answer { ride, walk, remove };

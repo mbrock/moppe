@@ -340,11 +340,12 @@ namespace moppe::game {
     const auto& [standing_water, lakes, drainage, rivers] = hydrology;
     terrain::WaterSheets sheets = terrain::paint_watercourses (
       geometry, standing_water, lakes, drainage, rivers);
-    if (terrain::clear_river_bed (
-          spatial::get<terrain::surface_elevation> (geometry),
-          sheets,
-          drainage,
-          rivers))
+    auto& bed = spatial::get<terrain::surface_elevation> (geometry);
+    const bool cleared =
+      terrain::clear_river_bed (bed, sheets, drainage, rivers);
+    if (terrain::clear_lake_outlets (
+          bed, sheets, standing_water, lakes, drainage, rivers) ||
+        cleared)
       map::rebuild_geometry (geometry);
     const terrain::Waterline waterline =
       terrain::extract_waterline (geometry, sheets, lakes.membership ());

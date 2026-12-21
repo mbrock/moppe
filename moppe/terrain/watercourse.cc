@@ -1763,6 +1763,90 @@ namespace moppe::terrain {
     return changed;
   }
 
+  bool clear_lake_outlets (std::span<SurfaceElevation> bed,
+                           WaterSheets& water,
+                           const FloodField& flood,
+                           const LakeCensus& lakes,
+                           const DrainageGraph& drainage,
+                           const RiverNetwork& rivers) {
+    // Reach cells stop at pools. Follow the actual spill route across
+    // them, including the first shelf in the sea. Leave closed basins
+    // and lakes with no river alone.
+    if (!flood.has_ocean)
+      return false;
+    auto& level = spatial::get<surface_elevation> (water);
+    const auto stage = flood.water_levels ();
+    const auto& grid = water.domain ();
+    std::vector<bool> visited (bed.size ());
+    std::vector<CellIndex> channel;
+    constexpr auto depth = 1.2f * u::m;
+    bool changed = false;
+    const auto cut = [&] (std::size_t i, meters_t clearance) {
+      if (bed[i] > level[i] - clearance) {
+        bed[i] = level[i] - clearance;
+        changed = true;
+      }
+    };
+    // A shallow delta can run well past the last flowing sample. Clear
+    // the submerged apron on this body only, never the beach above it.
+    const auto apron = [&] (CellIndex centre) {
+      const auto body = lakes.body_at (centre);
+      const auto radius = std::min (
+        12, int (std::ceil (scalar_value (150.f * u::m / grid.spacing_x ()))));
+      for (int z = -radius; z <= radius; ++z)
+        for (int x = -radius; x <= radius; ++x) {
+          if (x * x + z * z > radius * radius)
+            continue;
+          const CellIndex j { static_cast<std::uint32_t> (
+            grid.offset (grid.shifted (grid.index (centre), x, z))) };
+          if (flood.ocean[centre] ? !flood.ocean[j] : lakes.body_at (j) != body)
+            continue;
+          if (stage[j] >= bed[j]) {
+            level[j] = std::max (level[j], stage[j]);
+            cut (j, .85f * u::m);
+          }
+        }
+    };
+    for (const auto& reach : rivers.reaches) {
+      if (reach.upstream_body == no_water_body)
+        continue;
+      const auto& lake = lakes.water_body (reach.upstream_body);
+      if (lake.channel_like || lake.classification != WaterBodyClass::Lake)
+        continue;
+      auto i = lake.outlet_cell;
+      if (i == no_cell)
+        continue;
+      apron (i);
+      while (i != no_cell && !visited[i]) {
+        visited[i] = true;
+        channel.push_back (i);
+        // A signed dry bank is not a water level. At a break in the
+        // painted thread use the flood's spill elevation instead.
+        if (level[i] <= bed[i])
+          level[i] = stage[i];
+        cut (i, depth);
+        if (flood.ocean[i]) {
+          apron (i);
+          break;
+        }
+        i = drainage.receiver[i];
+      }
+    }
+    // Bilinear sampling can pinch two diagonally adjacent wet cells
+    // shut. Give the hull room to turn, without cutting through cliffs.
+    constexpr auto bank = 2.f * u::m;
+    for (auto i : channel)
+      grid.visit_neighbourhood (grid.index (i), [&] (TerrainIndex at, auto) {
+        const auto j = grid.offset (at);
+        if (visited[j] || abs (stage[j] - stage[i]) > bank)
+          return;
+        if (level[j] <= bed[j])
+          level[j] = std::min (bed[j], level[i]);
+        cut (j, .7f * u::m);
+      });
+    return changed;
+  }
+
   WaterSheets
   detail::paint_watercourses (const TerrainDomain& terrain_domain,
                               std::span<const SurfaceElevation> elevations,

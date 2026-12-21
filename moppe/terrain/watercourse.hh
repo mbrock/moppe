@@ -86,6 +86,13 @@ namespace moppe::terrain {
                         const DrainageGraph& drainage,
                         const RiverNetwork& rivers);
 
+  bool clear_lake_outlets (std::span<SurfaceElevation> bed,
+                           WaterSheets& water,
+                           const FloodField& flood,
+                           const LakeCensus& lakes,
+                           const DrainageGraph& drainage,
+                           const RiverNetwork& rivers);
+
   namespace detail {
     WaterSheets
     paint_watercourses (const TerrainDomain& domain,

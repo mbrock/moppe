@@ -153,6 +153,28 @@ namespace moppe::game {
   void MoppeGame::stage_cruise () {
     auto& p = m_point;
     auto& s = session ();
+    if (environment ("MOPPE_CRUISE_UPSTREAM")) {
+      const auto ground = world_ground ();
+      const auto mouth = plan_position (11777.34375f, 42558.59375f);
+      const auto lake = plan_position (12334.9f, 47411.8f);
+      const auto trip = plan_water (ground, mouth, lake, "Lake landing");
+      if (!trip.route)
+        throw std::runtime_error (trip.explanation ());
+      const auto at = terrain::at_elevation (mouth, ground.still_water (mouth));
+      const auto way = plan_value (trip.route->bearing);
+      const auto heading = unit_direction (Vec3 (way.x (), 0, way.z ()));
+      s.orbit = heading;
+      s.jet_ski ().place (at, heading, y_of (at));
+      s.jet_ski ().set_parked (false);
+      s.bike ().set_parked (true);
+      s.set_mode (Doing::driving (Machine::jet_ski));
+      ++p.cue;
+      if (!ride_to (trip.route))
+        throw std::runtime_error ("Unable to start upstream ride");
+      s.orbit_zoom = p.zoom = 1.36f * scale_factor[one];
+      s.settle_camera (surface ());
+      return;
+    }
     if (const auto* intro = environment ("MOPPE_CRUISE_INTRO")) {
       char* end;
       const auto seconds = std::strtof (intro, &end);

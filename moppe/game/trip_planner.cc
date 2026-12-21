@@ -67,13 +67,17 @@ namespace moppe::game {
                             const std::optional<plan_position_t>& pin,
                             const std::optional<std::string>& name,
                             bool refresh,
-                            Directions::Way path) {
+                            Directions::Way path,
+                            const WorldGround* water) {
     if (!pin || !name) {
       withdraw ();
       return;
     }
     auto vehicle = driven_machine (mode);
-    if (vehicle && machine_kind (*vehicle).medium != Medium::land)
+    const bool afloat =
+      vehicle && machine_kind (*vehicle).medium == Medium::water;
+    if (vehicle && machine_kind (*vehicle).medium != Medium::land &&
+        !(afloat && water))
       vehicle.reset ();
     // Offer a walk around the sign or beside the trail. Someone who
     // paused to pick berries can rejoin it from the map.
@@ -99,7 +103,9 @@ namespace moppe::game {
       return;
     withdraw ();
     Destination trip { *pin, here, *name, vehicle, {}, std::move (path) };
-    if (vehicle)
+    if (vehicle && afloat)
+      trip.plan = plan_water (*water, here, *pin, *name);
+    else if (vehicle)
       trip.plan = plan_drive (
         graph, roads, period, here, *pin, *name, false, approach.get ());
     m_play = std::make_unique<Play> (std::move (trip));

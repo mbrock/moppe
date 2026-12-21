@@ -34,6 +34,7 @@ namespace moppe::game {
       nav.draft.reset ();
       return;
     }
+    const auto ground = world_ground ();
     m_trips.update (m_signs.graph (),
                     generated_world ().roads (),
                     map.period (),
@@ -42,14 +43,16 @@ namespace moppe::game {
                     map.waypoint (),
                     map.waypoint_name (),
                     refresh,
-                    map.route ());
+                    map.route (),
+                    &ground);
     nav.draft = m_trips.current ();
   }
 
   bool MoppeGame::ride_to (Directions::Way route) {
     const auto mode = logic ().m_doing;
-    if (mode.way != Doing::Way::driving ||
-        machine_kind (mode.machine).medium != Medium::land)
+    if (!route || mode.way != Doing::Way::driving ||
+        machine_kind (mode.machine).medium !=
+          (route->water ? Medium::water : Medium::land))
       return false;
     const auto ground = world_ground ();
     auto ride = RoadRide::from_post (route, ground.period ());
@@ -76,7 +79,10 @@ namespace moppe::game {
     m_heads_up.map_pointer.reset ();
     m_heads_up.map_dragging = false;
     m_letters.address (route);
-    point_route ();
+    if (route->water)
+      p.mode = mode;
+    else
+      point_route ();
     sync_pointer_capture ();
     return true;
   }
@@ -106,17 +112,19 @@ namespace moppe::game {
         3.f * u::m) {
       // A junction can pass while the player studies the map. Refresh
       // at the real position before replacing that driver.
-      route = plan_drive (m_signs.graph (),
-                          generated_world ().roads (),
-                          period,
-                          from,
-                          seen->at,
-                          seen->name,
-                          false,
-                          seen->vehicle == Machine::bike
-                            ? m_heads_up.map.route ().get ()
-                            : nullptr)
-                .route;
+      route = route->water
+                ? plan_water (world_ground (), from, seen->at, seen->name).route
+                : plan_drive (m_signs.graph (),
+                              generated_world ().roads (),
+                              period,
+                              from,
+                              seen->at,
+                              seen->name,
+                              false,
+                              seen->vehicle == Machine::bike
+                                ? m_heads_up.map.route ().get ()
+                                : nullptr)
+                    .route;
     }
     if (!route || !ride_to (std::move (route)))
       update_destination (true);
@@ -192,7 +200,8 @@ namespace moppe::game {
         // or a deliberate pin further into the woods.
         if (ui.map_press && ui.map_press->name.empty () &&
             !ui.map_press->remove &&
-            logic ().m_doing.way == Doing::Way::driving) {
+            logic ().m_doing.way == Doing::Way::driving &&
+            machine_kind (logic ().m_doing.machine).medium == Medium::land) {
           const auto& view = nav.view ();
           const auto radius =
             std::clamp (12.f * u::pt / view.scale, 2.f * u::m, 600.f * u::m);

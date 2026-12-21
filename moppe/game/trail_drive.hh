@@ -59,6 +59,7 @@ namespace moppe::game {
 
     // At a distance along this lane, clamped to the preview's limits.
     plan_position_t ahead (meters_t distance) const;
+    bool helm (InputFrame& input, radians_t angle, speed_t speed) const;
   };
 
   enum class Machine : std::uint8_t;

@@ -188,6 +188,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/action_wheel.cc
   moppe/game/interaction.cc
   moppe/game/trip_planner.cc
+  moppe/game/water_route.cc
   moppe/game/letters.cc
   moppe/game/letter_camera.cc
   moppe/game/letter_hud.cc

@@ -2938,7 +2938,7 @@ namespace moppe::game {
     // with scenery-only capture switches enabled.
     const auto& mode = w.session.logic ().m_doing;
     const bool driving = mode.way == Doing::Way::driving &&
-                         machine_kind (mode.machine).medium == Medium::land;
+                         machine_kind (mode.machine).medium != Medium::air;
     const auto reading = wheel.reading () && visibility.game_hud;
     const Navigator::Frame guide {
       .width = width,

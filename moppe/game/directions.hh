@@ -69,6 +69,7 @@ namespace moppe::game {
                                     plan_extent_t period) const;
     bool trail = false, abandoned = false, broken = false;
     bool club_trail = false;
+    bool water = false;
     std::size_t bridges = 0;
 
     bool rideable () const {
@@ -126,7 +127,14 @@ namespace moppe::game {
   // A pin can be useful on foot, on a mountain or across a lake even
   // when the road network has no route there.
   struct DrivePlan {
-    enum Status { found, already_here, off_network, no_road, disconnected };
+    enum Status {
+      found,
+      already_here,
+      off_network,
+      no_road,
+      disconnected,
+      no_water
+    };
     Status status = no_road;
     Directions::Way route;
     const char* explanation () const;
@@ -143,6 +151,15 @@ namespace moppe::game {
                              PostedRoute::Exit,
                              plan_position_t destination,
                              std::string name);
+
+  struct WorldGround;
+  DrivePlan plan_water (const WorldGround& ground,
+                        plan_position_t from,
+                        plan_position_t pin,
+                        std::string name);
+  Directions::Way water_path (std::span<const plan_position_t> points,
+                              std::string name,
+                              plan_extent_t period);
 
   // A map tap hits a drivable road within the given radius, in the
   // same image as the tap. Connectivity still belongs to plan_drive.

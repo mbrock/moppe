@@ -73,6 +73,8 @@ namespace moppe::game {
   }
 
   std::string PostedRoute::surface () const {
+    if (water)
+      return "By water";
     if (club_trail)
       return "Motocross trail";
     if (abandoned)
@@ -97,6 +99,8 @@ namespace moppe::game {
                                               "west",  "northwest" };
     if (sections.empty ())
       return {};
+    if (water)
+      return std::string ("Head ") + points[octant (bearing)] + " by water.";
     const auto first = tread (sections.front ());
     std::string out = "Head ";
     out += points[octant (bearing)];
@@ -326,6 +330,8 @@ namespace moppe::game {
       return "Get closer to a road to ride";
     case disconnected:
       return "No road connects these places";
+    case no_water:
+      return "No clear water route";
     case no_road:
       return "No road near this pin";
     }

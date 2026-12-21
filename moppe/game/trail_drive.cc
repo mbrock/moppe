@@ -160,6 +160,8 @@ namespace moppe::game {
                                                  std::size_t edge) {
       if (!ride.route)
         return { ride.half_width, ride.lane };
+      if (ride.route->water)
+        return { 13.f * u::m, {} };
       const auto& road = ride.route->sections[edge];
       const auto width = road.tier == terrain::WayTier::Count
                            ? terrain::RoadFormation {}.half_width
@@ -570,7 +572,11 @@ namespace moppe::game {
     bend_limit (c, forward, style, lead);
     preview (c, *this, lead);
     const auto look =
-      std::clamp (speed * .68f * u::s + 1.8f * u::m, 4.25f * u::m, 12.f * u::m);
+      route && route->water
+        ? std::clamp (
+            speed * 1.6f * u::s + 8.f * u::m, 16.f * u::m, 25.f * u::m)
+        : std::clamp (
+            speed * .68f * u::s + 1.8f * u::m, 4.25f * u::m, 12.f * u::m);
     c.move (look, forward);
     lead.aim = c.near (here);
     if (lane > meters_t {}) {
@@ -583,6 +589,23 @@ namespace moppe::game {
       lead.aim += shift;
     }
     return lead;
+  }
+
+  bool
+  RoadLead::helm (InputFrame& input, radians_t angle, speed_t speed) const {
+    if (end < 3.f * u::m)
+      return false;
+    // A jet needs thrust to turn. Keep the pump running through a bend
+    // and take power off early enough to coast up to the landing.
+    const auto pace = std::min (cruise, end / (2.f * u::s));
+    input.turn = std::clamp (2.2f * radians_value (angle), -1.f, 1.f) *
+                 control_signal[one];
+    input.drive = std::clamp (.6f + .09f * speed_value (pace - speed),
+                              abs (angle) > .35f * u::rad ? .9f : .32f,
+                              1.f) *
+                  control_signal[one];
+    input.following_path = true;
+    return true;
   }
 
   grade_t riding_grade (Machine machine) {

@@ -59,6 +59,7 @@
 #   point     click to walk, gather a mushroom and ride off-road
 #   scan      sweep the trailhead, aim and click to walk
 #   cruise    click from the grass onto the highway and follow the bends
+#   upstream  ride the jet ski from sea to lake at 30x on the 80 km land
 #   pace      settle into Cruise, ride Brisk, then slow to an Amble
 #   post      read a fingerpost and follow the paved road to Aspkrog
 #   guidance  ride from the trailhead by the names on the boards
@@ -390,6 +391,12 @@ case $scene in
           }
         }')
     fi ;;
+  upstream)
+    stage MOPPE_POINT=cruise MOPPE_OPENING=none MOPPE_CUSTOMIZER=off \
+          MOPPE_CRUISE_UPSTREAM=1 MOPPE_CLOCK=14 MOPPE_OROGENY=cpu MOPPE_SEED=123
+    set -- --world-size 80 --terrain-resolution 4096 "$@"
+    speed=30
+    : "${seconds:=30}" ;;
   cruise|pace)
     stage MOPPE_POINT=cruise MOPPE_OPENING=none MOPPE_CUSTOMIZER=off \
           MOPPE_DEMO_ROAD=1015 MOPPE_CLOCK=16

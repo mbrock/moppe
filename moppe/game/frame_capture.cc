@@ -34,6 +34,12 @@ namespace moppe::game {
       return 1;
     const int first = static_cast<int> (
       std::lround (seconds_value (m_video_plan->start) * 60.0f));
+    // Silent time-lapses still simulate every tick, but only need to
+    // draw the frames the encoder samples.
+    if (m_video_render_frame > first && m_video_plan->speed > 1) {
+      const int stride = 60 / m_video_plan->fps * m_video_plan->speed;
+      return stride - (m_video_render_frame - first - 1) % stride;
+    }
     return std::clamp (first - 120 - m_video_render_frame, 1, 20);
   }
 

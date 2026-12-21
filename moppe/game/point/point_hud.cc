@@ -42,6 +42,14 @@ namespace moppe::game {
       }
     }
 
+    position_t guide_point (const WorldGround& ground,
+                            bool water,
+                            plan_position_t at,
+                            meters_t lift = {}) {
+      return water ? terrain::at_elevation (at, ground.still_water (at) + lift)
+                   : ground.on_ground (at, lift);
+    }
+
     // Trace the driver's lane on the actual road crown or bridge deck.
     // Fit a continuous series of tapered strokes in display points.
     void lane_ribbon (render::CurveList& curves,
@@ -76,7 +84,11 @@ namespace moppe::game {
         if (hover && distance > 32.f * u::m)
           break;
         const auto p = guide.at[i];
-        const auto at = ground.on_ground (p, .06f * u::m);
+        const auto at =
+          guide_point (ground,
+                       machine_kind (body.machine).medium == Medium::water,
+                       p,
+                       .06f * u::m);
         const auto pt = lens.project (at);
         if (!pt || abs (pt->first - lens.cx) > 1.2f * lens.cx ||
             abs (pt->second - lens.cy) > 1.2f * lens.cy)
@@ -346,6 +358,8 @@ namespace moppe::game {
       return;
     const Lens lens (camera, r);
     const bool riding = logic ().m_doing.way == Doing::Way::driving;
+    const bool water =
+      riding && machine_kind (logic ().m_doing.machine).medium == Medium::water;
     const bool held = p.pull.dragging;
     const bool parked_cursor =
       riding && !p.stopping && (p.road || !p.path.empty ()) &&
@@ -626,7 +640,7 @@ namespace moppe::game {
         for (int i = 0; i < 2; ++i) {
           const auto apex = tip - along (way, i * .87f * u::m);
           const auto centre = apex - along (way, .65f * u::m);
-          const auto top = ground.on_ground (apex, .063f * u::m);
+          const auto top = guide_point (ground, water, apex, .063f * u::m);
           const auto point = lens.project (top);
           if (!point ||
               ground.trunks.cast_mover (
@@ -646,7 +660,8 @@ namespace moppe::game {
           for (int layer = 0; layer < 2; ++layer) {
             for (float side : { -1.f, 1.f }) {
               const auto end = centre + along (wing, side * .69f * u::m);
-              const auto a = lens.project (ground.on_ground (end, .06f * u::m));
+              const auto a =
+                lens.project (guide_point (ground, water, end, .06f * u::m));
               if (!a)
                 continue;
               const auto pad = layer ? 0.f : .68f;
@@ -806,7 +821,19 @@ namespace moppe::game {
         const auto read = p.road->readout ();
         const auto ask =
           read ? p.invitation (m_director, *read) : Invitation::none;
-        if (ask == Invitation::junction) {
+        if (water && read && read->fork) {
+          const auto& fork = *read->fork;
+          if (const auto cue =
+                read->offer (fork.at, fork.distance, 48.f * u::m)) {
+            const auto at =
+              terrain::nearest_image (cue->at, lane.centre, ground.period ());
+            ring (guide_point (ground, true, at),
+                  1.6f * u::m,
+                  true,
+                  true,
+                  .85f * strength);
+          }
+        } else if (ask == Invitation::junction) {
           const auto& fork = *read->fork;
           const auto& graph = m_signs.graph ();
           auto arms = exits (graph, generated_world ().roads (), fork);
@@ -1114,8 +1141,9 @@ namespace moppe::game {
           caption (pt->first, pt->second, 2.f * lens.cx, name_of (item), amber);
     } else if (hit && !held && !bite) {
       const auto road =
-        riding ? ground.generated.road_surface ().nearest (plan (hit->at))
-               : terrain::RoadSample {};
+        riding && !water
+          ? ground.generated.road_surface ().nearest (plan (hit->at))
+          : terrain::RoadSample {};
       if (p.paused && p.braking && RoadRide::selectable (road)) {
         m_cursor_cue = CursorCue::choose;
         if (const auto pt = lens.project (hit->at))

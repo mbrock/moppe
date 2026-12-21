@@ -236,7 +236,7 @@ namespace moppe::game {
     const auto doing = logic ().m_doing;
     return doing == Doing::on_foot () ||
            (doing.way == Doing::Way::driving &&
-            machine_kind (doing.machine).medium == Medium::land);
+            machine_kind (doing.machine).medium != Medium::air);
   }
 
   bool MoppeGame::point_view () const {
@@ -292,6 +292,8 @@ namespace moppe::game {
       return {};
     const auto& state = logic ();
     const bool foot = state.m_doing == Doing::on_foot ();
+    const bool afloat =
+      !foot && machine_kind (state.m_doing.machine).medium == Medium::water;
     const auto& camp = state.m_camp;
     const auto& line = state.m_fishing.line;
     if (foot && !state.m_sauna.under_roof && !camp.resting &&
@@ -362,7 +364,7 @@ namespace moppe::game {
       const auto xz = plan (p);
       const auto height = terrain::surface_elevation_point (y_of (p));
       const auto water = ground.still_water (xz);
-      if (foot && height <= water)
+      if ((foot || afloat) && height <= water)
         return true;
       if (!refine && d > interaction_range && height > water) {
         constexpr auto headroom = 1.f * u::m;
@@ -495,7 +497,7 @@ namespace moppe::game {
         hit = target;
       }
     };
-    if (!camp.resting) {
+    if (!camp.resting && !afloat) {
       // Each plank points out sideways from the post. Test the actual
       // dimensions of the wood, always in the player's current image.
       const auto timber = m_signs.timber ();
@@ -1334,7 +1336,7 @@ namespace moppe::game {
   std::vector<PointPlay::Landing>
   MoppeGame::survey_stops (const PostedRoute& route, Machine machine) const {
     std::vector<PointPlay::Landing> stops;
-    if (route.club_trail)
+    if (route.club_trail || route.water)
       return {};
     const auto ground = world_ground ();
     const auto& places = generated_world ().route_graph ().places;
@@ -1576,6 +1578,18 @@ namespace moppe::game {
     // trip without changing the pace.
     const PointTap last { p.last_click, p.last_x, p.last_y };
     const auto foot = logic ().m_doing == Doing::on_foot ();
+    if (!foot &&
+        machine_kind (logic ().m_doing.machine).medium == Medium::water) {
+      if (hit) {
+        const auto trip = plan_water (world_ground (),
+                                      plan (session ().subject_position ()),
+                                      plan (hit->at),
+                                      {});
+        if (!ride_to (trip.route))
+          p.route_blocked_until = p.age + 2.f * u::s;
+      }
+      return;
+    }
     const bool moving = p.en_route (logic ().m_doing);
     if (foot && moving && p.target && !p.target->item &&
         last.repeated ({ p.age, p.x, p.y }, platform::touch_controls ())) {
@@ -2300,6 +2314,8 @@ namespace moppe::game {
     p.target.reset ();
     p.last_click = -1.f * u::s;
     p.fast = false;
+    if (machine_kind (p.mode.machine).medium == Medium::water)
+      return;
     p.stopping = RideStop { .initial = s.subject_speed_kmh () };
     p.road = RoadRide::choose (world.roads (),
                                world.road_surface (),
@@ -2465,6 +2481,13 @@ namespace moppe::game {
                                speed,
                                p.pace,
                                p.walls);
+      if (p.road->route && p.road->route->water) {
+        if (!p.lead || p.road->off_course (*p.lead) ||
+            !p.lead->helm (
+              input, aim_at (at_height (p.lead->aim, y_of (here))), speed))
+          p.cancel_route ();
+        return;
+      }
       if (p.lead) {
         if (p.search.pending ())
           p.search.cancel ();
