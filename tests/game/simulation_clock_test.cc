@@ -151,6 +151,58 @@ MOPPE_TEST (frame_clock_does_not_double_count_delayed_feedback) {
   MOPPE_CHECK (consume_frame (simulation, resumed) == 1);
 }
 
+MOPPE_TEST (frame_clock_keeps_playing_when_presentations_disappear) {
+  using namespace moppe;
+  constexpr double h =
+    game::FIXED_SIMULATION_STEP.numerical_value_in (si::second);
+  // A 20 Hz loading screen, then twenty seconds of 60 Hz gameplay
+  // with no more visible drawables. Continuing to predict at the old
+  // cadence would spend sixty seconds and then freeze on recovery.
+  nhal::PresentationClock presentation;
+  presentation.set_refresh (2 * h);
+  for (std::uint64_t i = 1; i <= 32; ++i)
+    presentation.presented (i, 4.0 - (32 - i) * 6 * h);
+  platform::FrameClock frame;
+  game::SimulationClock simulation;
+  const double start = 4.0 + 2.25 * h;
+  const auto anchor = presentation.predict (36, start);
+  MOPPE_CHECK (anchor.predicted);
+  frame.select (0.0 * u::s, anchor);
+  for (std::uint64_t i = 1; i <= 1200; ++i) {
+    const auto timing = presentation.predict (36 + i, start + i * 2 * h);
+    MOPPE_CHECK (!timing.predicted && timing.refresh_seconds == 2 * h);
+    const auto step = frame.select ((2 * h) * u::s, timing);
+    MOPPE_CHECK (!step.by_display);
+    MOPPE_CHECK (consume_frame (simulation, step) == 2);
+  }
+  // The host re-anchors on the first new report, then follows
+  // the display. The pre-gap median must not return for sixteen frames.
+  for (std::uint64_t i = 1; i <= 20; ++i) {
+    const auto now = start + (1200 + i) * 2 * h;
+    presentation.presented (1233 + i, now - 0.25 * h);
+    const auto timing = presentation.predict (1236 + i, now);
+    MOPPE_CHECK (timing.predicted);
+    const auto step = frame.select ((2 * h) * u::s, timing);
+    MOPPE_CHECK (step.by_display == (i > 1));
+    MOPPE_CHECK (consume_frame (simulation, step) == 2);
+  }
+  MOPPE_CHECK (presentation.observed (32) == 4.0);
+  MOPPE_CHECK (!presentation.observed (1233));
+}
+
+MOPPE_TEST (frame_clock_rejects_stale_reports_and_distant_forecasts) {
+  moppe::nhal::PresentationClock presentation;
+  presentation.set_refresh (1.0 / 60.0);
+  for (std::uint64_t i = 1; i <= 8; ++i)
+    presentation.presented (i, 1.0 + i / 10.0);
+  // The report itself is fresh, but four slow frames would predict
+  // nearly half a second ahead. A short queue is still usable.
+  MOPPE_CHECK (!presentation.predict (12, 1.81).predicted);
+  MOPPE_CHECK (presentation.predict (9, 1.81).predicted);
+  // After a stall the old serial can be close, but its time is stale.
+  MOPPE_CHECK (!presentation.predict (9, 2.81).predicted);
+}
+
 MOPPE_TEST (frame_clock_consumes_cadence_corrections_once) {
   using namespace moppe;
   constexpr double h =

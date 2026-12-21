@@ -72,17 +72,24 @@ namespace moppe::nhal {
       if (!m_count || !std::isfinite (now))
         return { 0, m_refresh, false };
       const Seen& last = m_seen[(m_next + size - 1) % size];
+      // Drawables can keep arriving while an obscured window never
+      // presents. Extrapolating the last cadence then puts the host
+      // seconds ahead of the display when feedback resumes.
+      if (serial <= last.serial || expired (last, { serial, now }))
+        return { 0, m_refresh, false };
       double period = observed_period ();
       if (m_refresh > 0)
         period = period > 0
                    ? std::max (1.0, std::round (period / m_refresh)) * m_refresh
                    : m_refresh;
-      if (!(period > 0) || serial <= last.serial)
+      if (!(period > 0))
         return { 0, m_refresh, false };
       double at = last.seconds + double (serial - last.serial) * period;
       const double soonest = now + period;
       if (at < soonest)
         at += std::ceil ((soonest - at) / period) * period;
+      if (!std::isfinite (at) || at > now + horizon)
+        return { 0, m_refresh, false };
       return { at, m_refresh, true };
     }
 
@@ -94,6 +101,14 @@ namespace moppe::nhal {
       double seconds = 0;
     };
 
+    // Three frames in flight and one late notification. Bound both
+    // age and lead in seconds too, even at loading-screen cadences.
+    static constexpr double horizon = 0.2;
+    static bool expired (Seen before, Seen after) {
+      return after.serial - before.serial > 4 ||
+             after.seconds - before.seconds > horizon;
+    }
+
     // The median interval between consecutive observed frames.
     double observed_period () const {
       std::array<double, size> intervals {};
@@ -101,6 +116,10 @@ namespace moppe::nhal {
       for (std::size_t i = 1; i < m_count; ++i) {
         const Seen& a = m_seen[(m_next + size - i - 1) % size];
         const Seen& b = m_seen[(m_next + size - i) % size];
+        // Keep the measurements for observed(), but learn the cadence
+        // afresh after a break in feedback.
+        if (expired (a, b))
+          break;
         if (b.serial == a.serial + 1 && b.seconds > a.seconds)
           intervals[n++] = b.seconds - a.seconds;
       }
