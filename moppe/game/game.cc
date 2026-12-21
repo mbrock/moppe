@@ -1860,7 +1860,7 @@ namespace moppe {
         input.capture_field_of_view = input.selected_camera.field_of_view;
       } else if (selected == PlayScene::return_trip) {
         camera.field_of_view = gameplay_field_of_view (input);
-        input.selected_camera = m_way_back.camera (camera, world_ground ());
+        input.selected_camera = camera;
         input.scene = FrameSceneMode::Cinematic;
         input.cinematic_motion_blur = m_way_back.motion_blur ();
         input.reveal_player = true;
@@ -1881,16 +1881,17 @@ namespace moppe {
         yard_camera (input, aspect * aspect_ratio[one]);
       const auto& avatar = logic ().m_customization.avatar;
       const auto driven = driven_machine (logic ().m_doing);
+      const bool play_view =
+        (selected == PlayScene::field || selected == PlayScene::point) &&
+        !input.capture_field_of_view && !input.hide_player &&
+        !input.reveal_player;
       if (avatar.size != AvatarSize::Normal &&
-          (selected == PlayScene::field || selected == PlayScene::point) &&
-          (driven || logic ().m_doing == Doing::on_foot ()) &&
-          !input.capture_field_of_view && !input.hide_player &&
-          !input.reveal_player) {
+          (play_view || selected == PlayScene::return_trip) &&
+          (driven || logic ().m_doing == Doing::on_foot ())) {
         const auto size =
           (driven ? avatar.vehicle_scale (*driven) : avatar.scale ())
             .numerical_value_in (one);
-        const auto at = session ().subject_position ();
-        const auto pivot = at;
+        const auto pivot = session ().subject_position ();
         auto& eye = input.selected_camera;
         const auto before = eye.position;
         eye.position = pivot + (before - pivot) * size;
@@ -1903,6 +1904,10 @@ namespace moppe {
         eye.view = eye.view * Mat4::translation (position_value (before) -
                                                  position_value (eye.position));
       }
+      // Scale the landing view, not the flight path across the world.
+      if (selected == PlayScene::return_trip)
+        input.selected_camera =
+          m_way_back.camera (input.selected_camera, world_ground ());
       m_studio.apply_view (input);
       return input;
     }
