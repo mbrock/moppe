@@ -167,7 +167,7 @@ namespace moppe {
 
       void activate_completed_world (std::unique_ptr<GeneratedWorld> completed);
 
-      BuildSteps prepare_world_water ();
+      BuildSteps prepare_world_water (std::vector<TrailBlaze>&);
       void lay_boardwalks ();
 
       void prepare_world_surface ();

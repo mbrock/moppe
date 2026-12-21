@@ -778,6 +778,15 @@ MOPPE_TEST (market_arcade_grows_on_shared_steps_only) {
         y);
     };
     const auto head = point ({}, 52.75f * m);
+    const auto mark =
+      a->waypost (point (b.half_span * .7f, 51.f * m), land.period);
+    MOPPE_CHECK (mark.has_value ());
+    MOPPE_CHECK (length (terrain::torus_offset (plan (mark->at),
+                                                plan (b.foot (1)),
+                                                land.period)) < 2.7f * m);
+    MOPPE_CHECK (
+      !a->waypost (point (b.half_span + 1.7f * m, 51.f * m), land.period));
+    MOPPE_CHECK (!a->waypost (point ({}, 46.f * m), land.period));
     across |= z_of (head) < 100.f * m;
     MOPPE_CHECK (hall.covered (head, land.period));
     MOPPE_CHECK (

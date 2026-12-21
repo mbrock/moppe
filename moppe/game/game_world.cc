@@ -216,7 +216,8 @@ namespace moppe {
       }
     }
 
-    BuildSteps MoppeGame::prepare_world_water () {
+    BuildSteps
+    MoppeGame::prepare_world_water (std::vector<TrailBlaze>& blazes) {
       MOPPE_PROFILE_ZONE ("startup.prepare_world_water");
       render::Renderer& r = *m_renderer;
       // Horizontal water was prepared with the world on the loading worker.
@@ -248,7 +249,8 @@ namespace moppe {
             return terrain::surface_elevation_value (std::max (wh, gh)) * u::m;
           return std::nullopt;
         },
-        generated_world ().trails ().downhills);
+        generated_world ().trails ().downhills,
+        &blazes);
     }
 
     void MoppeGame::lay_boardwalks () {

@@ -55,6 +55,36 @@ namespace moppe::game::market {
     return false;
   }
 
+  std::optional<SiteFrame> Arcade::waypost (position_t stake,
+                                            plan_extent_t period) const {
+    constexpr auto m = u::m;
+    // The survey height is sampled on the original verge, before
+    // the path receives its final tread. Test at the painted band.
+    if (bents.empty ())
+      return {};
+    const auto q0 = bents.front ().frame.local (stake, period);
+    if (abs (x_of (q0)) + abs (z_of (q0)) > length * 1.5f + 6.f * m)
+      return {};
+    const auto paint = at_height (plan (stake), y_of (stake) + 1.28f * m);
+    const bool inside = covered (paint, period);
+    auto best = inside ? 4.f * m : .47f * m;
+    std::optional<SiteFrame> chosen;
+    for (const auto& b : bents) {
+      const auto q = b.frame.local (paint, period);
+      for (int i = 0; i < 2; ++i) {
+        if (abs (y_of (q) - b.feet[i] - 1.28f * m) > 1.17f * m)
+          continue;
+        const auto side = i ? b.half_span : -b.half_span;
+        const auto gap = hypot (x_of (q) - side, z_of (q));
+        if (gap < best) {
+          best = gap;
+          chosen = SiteFrame { b.foot (i), b.frame.forward };
+        }
+      }
+    }
+    return chosen;
+  }
+
   namespace passages {
     constexpr auto m = u::m;
     using Point = plan_position_t;

@@ -6,6 +6,7 @@
 #include <moppe/gfx/math.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/shared/site_frame.hh>
 #include <moppe/terrain/roads.hh>
 
 #include <cstddef>
@@ -16,6 +17,16 @@
 #include <vector>
 
 namespace moppe::game {
+  struct MarketDay;
+
+  // Read against the original verge, in the same order as the other
+  // roadside craft. Paint after we know what has grown over the walk.
+  struct TrailBlaze {
+    SiteFrame stake;
+    scale_factor_t shade;
+    bool kept;
+  };
+
   // Tiered road & trail crossings (terrain::RoadBridge), bog duckboard
   // boardwalks (spänger) on wet trails, galvanized guardrails, and Swedish
   // roadside craft (highway snow-marker poles, carved granite kilometer
@@ -40,7 +51,11 @@ namespace moppe::game {
                               const terrain::RoadNetwork& roads,
                               const terrain::RoadSurface& road_surface,
                               StreamWaterQuery stream_water = {},
-                              std::span<const terrain::DownhillRun> runs = {});
+                              std::span<const terrain::DownhillRun> runs = {},
+                              std::vector<TrailBlaze>* later = nullptr);
+    BuildSteps paint_trails (render::Renderer&,
+                             std::span<const TrailBlaze>,
+                             const MarketDay* = nullptr);
     void rebuild (render::Renderer& renderer,
                   const map::SurfaceGeometry& surface,
                   const terrain::RoadNetwork& roads,

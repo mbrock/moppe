@@ -3,6 +3,7 @@
 #include <moppe/shared/site_frame.hh>
 
 #include <array>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -29,6 +30,10 @@ namespace moppe::game::market {
     static constexpr meters_t eaves = .35f * u::m;
 
     bool covered (position_t, plan_extent_t) const;
+
+    // In a covered passage the original footpath keeps its painted
+    // trail mark. Return the nearest column on which to paint it.
+    std::optional<SiteFrame> waypost (position_t, plan_extent_t) const;
     static constexpr meters_t drop = .383f * u::m;
     // Leave the two mouths open. At an odd bay count light the
     // last short stretch too, enough to see the next pool of light.

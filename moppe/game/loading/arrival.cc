@@ -191,8 +191,9 @@ namespace moppe {
 #if !MOPPE_THREADLESS
       auto layout_job = std::async (std::launch::async, lay_out);
 #endif
+      std::vector<TrailBlaze> blazes;
       {
-        auto bridges = prepare_world_water ();
+        auto bridges = prepare_world_water (blazes);
         while (!bridges.advance ())
           co_await m_arrival->announce ("Marking out the villages",
                                         "Crossing the rivers and bogs");
@@ -275,6 +276,14 @@ namespace moppe {
       const auto book = market::GuestBook::open (
         recipe (), world ().resolution, m_places.layout.period);
       fit_markets (m_places, world_ground (), &book);
+      {
+        auto paint =
+          m_bridges.paint_trails (r, blazes, m_places.layout.market.get ());
+        while (!paint.advance ())
+          co_await m_arrival->announce ("Setting the foundations",
+                                        "Painting the trails");
+      }
+      blazes.clear ();
       if (const auto& day = m_places.layout.market) {
         const auto& roads = m_generated_world->road_surface ();
         for (const auto& port : day->ports) {

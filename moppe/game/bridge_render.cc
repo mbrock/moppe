@@ -1,4 +1,7 @@
 #include <moppe/game/bridge_render.hh>
+
+#include <moppe/environment.hh>
+#include <moppe/game/market.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/shared/tiled_texture.hh>
 #include <moppe/shared/walker.hh>
@@ -218,6 +221,7 @@ namespace moppe::game {
     const map::SurfaceGeometry& surface;
     const terrain::RoadSurface& road_surface;
     StreamWaterQuery stream_water;
+    std::vector<TrailBlaze>* blazes = nullptr;
     const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
     std::uint32_t seed = 0;
     std::size_t hw_bridges = 0, cr_bridges = 0, ft_bridges = 0, tr_bridges = 0;
@@ -1154,8 +1158,8 @@ namespace moppe::game {
               0.0f,
               1.0f);
             const plan_position_t pt = road.points[k - 1] + d * frac;
-            ensure_chunk (pt);
             if (is_highway) {
+              ensure_chunk (pt);
               // Swedish highway snow-marker reflector poles on both verges.
               for (const int sgn : { -1, 1 }) {
                 const plan_position_t at_p =
@@ -1209,39 +1213,9 @@ namespace moppe::game {
               const plan_position_t at_p =
                 left >= right ? pt + verge : pt - verge;
               const meters_t gy = std::max (left, right);
-              const plan_displacement_t off = at_p - chunk_origin;
-              const displacement_t base =
-                displacement (Vec3 (meters_value (x_of (off)),
-                                    meters_value (gy),
-                                    meters_value (z_of (off))));
-              box (dl,
-                   base + along (up, 0.45f * u::m),
-                   dir,
-                   side,
-                   up,
-                   0.075f * u::m,
-                   0.075f * u::m,
-                   0.75f * u::m,
-                   rail,
-                   shade_of (0.85f, 0.16f, jitter (++seed)));
-              box (dl,
-                   base + along (up, 1.30f * u::m),
-                   dir,
-                   side,
-                   up,
-                   0.075f * u::m,
-                   0.075f * u::m,
-                   0.10f * u::m,
-                   kept ? snow_pole_white : rail);
-              box (dl,
-                   base + along (up, 1.60f * u::m),
-                   dir,
-                   side,
-                   up,
-                   0.075f * u::m,
-                   0.075f * u::m,
-                   0.20f * u::m,
-                   kept ? trail_blaze_red : heartwood);
+              blazes->push_back ({ { at_height (at_p, gy), dir },
+                                   shade_of (0.85f, 0.16f, jitter (++seed)),
+                                   kept });
             }
             next_mark += post_interval;
           }
@@ -1727,7 +1701,8 @@ namespace moppe::game {
                                 const terrain::RoadNetwork& roads,
                                 const terrain::RoadSurface& road_surface,
                                 StreamWaterQuery stream_water,
-                                std::span<const terrain::DownhillRun> runs) {
+                                std::span<const terrain::DownhillRun> runs,
+                                std::vector<TrailBlaze>* later) {
     m_bridges.clear ();
     m_lanterns.clear ();
     m_bridge_count = 0;
@@ -1739,15 +1714,99 @@ namespace moppe::game {
     if (!m_timber && !roads.roads.empty ())
       m_timber = load_tiled_tga (renderer, "textures/weathered-timber.tga");
     m_trails = std::make_shared<TrailBridges> (m_period);
-    Builder builder { *this, renderer, surface, road_surface, stream_water };
+    std::vector<TrailBlaze> standalone;
+    Builder builder { *this,        renderer,     surface,
+                      road_surface, stream_water, later ? later : &standalone };
     for (std::size_t i = 0; i < roads.roads.size (); ++i) {
       builder.add_road (i, roads.roads[i]);
       co_await std::suspend_always {};
     }
     for (const auto& run : runs)
       builder.add_course (run);
+    if (!later)
+      paint_trails (renderer, standalone).finish ();
     builder.report ();
     add_guardrails (road_surface);
+  }
+
+  BuildSteps BridgeSurface::paint_trails (render::Renderer& renderer,
+                                          std::span<const TrailBlaze> marks,
+                                          const MarketDay* day) {
+    constexpr auto m = u::m;
+    constexpr auto reach = 260.f * m;
+    render::DrawList dl;
+    const auto up = unit_direction (Vec3 (0, 1, 0));
+    std::optional<plan_position_t> origin;
+    meters_t radius {};
+    const auto flush = [&] {
+      if (!origin)
+        return;
+      dl.end ();
+      m_bridges.push_back ({ renderer.create_mesh (dl),
+                             into_period (*origin, m_period),
+                             reach + radius });
+      ++m_furniture_count;
+      dl.clear ();
+      origin.reset ();
+      radius = {};
+    };
+    int batch = 0;
+    for (const auto& mark : marks) {
+      if (++batch == 128) {
+        batch = 0;
+        co_await std::suspend_always {};
+      }
+      std::optional<SiteFrame> post;
+      if (day)
+        for (const auto& h : day->halls)
+          if (h.arcade && (post = h.arcade->waypost (mark.stake.at, m_period)))
+            break;
+      // Retired markers have no paint. Leave the old wood at the
+      // verge, but do not plant a dead stake inside a new building.
+      if (post && !mark.kept)
+        continue;
+      const auto& base = post ? *post : mark.stake;
+      if (origin && length (plan (base.at) - *origin) > reach)
+        flush ();
+      if (!origin) {
+        origin = plan (base.at);
+        dl.lit (true);
+        dl.fogged (true);
+        dl.material (0, .85f, 0);
+        dl.begin (render::Prim::Triangles);
+      }
+      const auto foot = base.at - at_height (*origin, {});
+      radius = std::max (radius, length (plan (foot)));
+      const auto band = [&] (meters_t bottom,
+                             meters_t top,
+                             DisplayColor colour,
+                             scale_factor_t shade = 1.f * scale_factor[one]) {
+        const auto r = (post ? .108f : .075f) * m;
+        box (dl,
+             foot + along (up, (top + bottom) / 2),
+             base.forward,
+             base.across (),
+             up,
+             r,
+             r,
+             (top - bottom) / 2,
+             colour,
+             shade);
+      };
+      if (post) {
+        if (environment ("MOPPE_MARKET_TRACE"))
+          std::cerr << "moppe: trail blaze on a column at "
+                    << meters_value (x_of (base.at)) << " "
+                    << meters_value (z_of (base.at)) << '\n';
+        band (1.10f * m, 1.19f * m, snow_pole_white);
+        band (1.19f * m, 1.39f * m, trail_blaze_red);
+      } else {
+        band (-.30f * m, 1.20f * m, rail, mark.shade);
+        band (1.20f * m, 1.40f * m, mark.kept ? snow_pole_white : rail);
+        band (1.40f * m, 1.80f * m, mark.kept ? trail_blaze_red : heartwood);
+      }
+    }
+    flush ();
   }
 
   void BridgeSurface::lay_boardwalks (render::Renderer& renderer,
