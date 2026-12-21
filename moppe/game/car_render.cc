@@ -270,7 +270,7 @@ namespace moppe::game {
                               (u::m / u::s);
         constexpr speed_t limit = (160.0f * (u::km / u::h)).in (u::m / u::s);
         const proportion_t reading = std::min (speed, limit) / limit;
-        const radians_t sweep ((240.0f * u::deg).in (u::rad) * reading);
+        const radians_t sweep ((240.0f * u::deg).in (u::rad)*reading);
         turn (*meshes.speedometer, sweep);
       }
       if (meshes.compass) {

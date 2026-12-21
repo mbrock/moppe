@@ -211,7 +211,8 @@ namespace moppe::game {
     return (elapsed / length).numerical_value_in (one) * proportion[one];
   }
 
-  std::optional<meters_t> BusLine::tunnel_depth (meters_t along) const noexcept {
+  std::optional<meters_t>
+  BusLine::tunnel_depth (meters_t along) const noexcept {
     if (m_tunnels.empty () || empty ())
       return {};
     const meters_t s = bus_parts::wrap_along (along, length ());
