@@ -467,6 +467,13 @@ namespace moppe::game {
         session.camera ().place_about (
           focus, eye, displacement (.038f * u::m, .008f * u::m, {}));
         m_lens = Lens { (22.f + rise * 3.f) * u::deg };
+      } else if (flock.kind == sky::Kind::sandpiper) {
+        const auto open = bird.spread.numerical_value_in (one);
+        const auto eye = along (watch_side, (1.f + .6f * open) * u::m) +
+                         along (up, (.16f + .26f * open) * u::m);
+        session.camera ().place_about (
+          bird.feet, eye, along (up, .055f * u::m));
+        m_lens = Lens { 18.f * u::deg };
       } else if (flock.site == sky::Site::passage) {
         session.camera ().place_about (bird.feet,
                                        displacement (Vec3 (4, -3, 9)),

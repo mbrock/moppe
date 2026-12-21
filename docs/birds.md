@@ -31,15 +31,20 @@ into the next crown. Listen for four *tea-cher* phrases between 05:00 and
 no calendar, so snow cover brings up to four pairs together, and mornings
 stand in for spring mornings.
 
+`tools/record OUT.mp4 sandpiper` follows one feeding bird as a walker
+approaches. Listen for three falling whistles at takeoff. `bird_shore.hh`
+finds dry banks from the world seed. Sandpipers take even indices, leaving
+odd ones for oystercatchers. A sandpiper has two seats to itself: it
+flies through the midpoint over water, then swaps banks on landing.
+
 ## Add an encounter
 
 1. In `flocks.cc`, check the species row in `traits`: span, complete beats
    per second, flush radius on foot, cruise speed, height above the site
    and voice. `silent` is the default. Game time supplies hours, not a
    calendar. Don't infer the season from the player's computer.
-2. In `settle`, select a site from the world plan. For example, to place a
-   pair on two dry stones, call `add (Site::bank, { a, b }, Kind::sandpiper)`
-   with two `position_t` foot points. Each seat belongs to one member.
+2. In `settle`, select a site from the world plan. Ordinary flocks take
+   one `position_t` foot point per member in `add`.
    Keep them within 30 m of the first, in the same torus image. Use the
    seeded generator in a fixed order, never the local camera or resident
    tiles. `Site::passage` takes one origin and a fourth argument for the

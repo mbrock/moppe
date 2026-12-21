@@ -1609,7 +1609,8 @@ build, test, and change the code; read this when working on a feature.
 - [Wild birds](birds.md): `tools/record OUT.mp4 birds` walks up to the
   starlings on the cottage fence. `cranes` follows migrating common cranes,
   `murmuration` the starlings gathering over water at dusk. `mallards`
-  follows a feeding pair as a skiff approaches, with sound. Add `--audio`
+  follows a feeding pair as a skiff approaches, with sound. `sandpiper`
+  follows a common sandpiper across the shallows with sound. Add `--audio`
   for the mix at the player's ears, even when the camera flies away.
 - Animals (`moppe/game/animals.*`, drawn by `game/animal_render.*`;
   models `models/<species>.blend` from `tools/figure/animals.py`, the

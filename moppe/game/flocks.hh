@@ -48,7 +48,8 @@ namespace moppe::game {
       pipe,
       twitter,
       quack,
-      teacher
+      teacher,
+      wee
     };
     struct Species {
       meters_t span;
@@ -63,6 +64,7 @@ namespace moppe::game {
     inline constexpr meters_t tit_twig_reach = .76f * u::m;
 
     // One seat per resident. On passage the leader is the only anchor.
+    // A solitary sandpiper keeps its alternate landing in the second seat.
     struct Flock {
       Kind kind = Kind::starling;
       Site site = Site::field;

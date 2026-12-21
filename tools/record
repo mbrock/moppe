@@ -95,6 +95,7 @@
 #   cranes    fly alongside the V crossing the water
 #   mallards  a skiff approaches a feeding pair
 #   eagle     follow a golden eagle out over the valley
+#   sandpiper  follow a common sandpiper to the next spit
 #   murmuration  a fold of starlings above the water at dusk
 #   oystercatchers  a piping pair leaving the wrack line
 #   animals   the stock grazing, seen from beside them, and walked up to
@@ -532,6 +533,10 @@ case $scene in
     stage MOPPE_WALK="$scene" MOPPE_HUD=none MOPPE_WEATHER=clear MOPPE_CLOCK=9
     if [[ -z $web && -z $sound ]]; then audio=1; fi
     : "${seconds:=8}" ;;
+  sandpiper)
+    if [[ -z $web && -z $sound ]]; then audio=1; fi
+    stage MOPPE_WALK="$scene" MOPPE_HUD=none MOPPE_WEATHER=clear MOPPE_CLOCK=7
+    : "${seconds:=7}" ;;
   birds|cranes|murmuration)
     stage MOPPE_WALK="$scene" MOPPE_HUD=none MOPPE_WEATHER=clear
     if [[ $scene == murmuration ]]; then

@@ -181,6 +181,14 @@ namespace moppe::game {
         }
         continue;
       }
+      if (voice == sky::Voice::wee) {
+        if (flock.lift > seconds_t {} && flock.lift < .65f * u::s) {
+          const auto sound = source (leader.feet, reach);
+          if (sound.gain > scene.sandpiper.gain)
+            scene.sandpiper = sound;
+        }
+        continue;
+      }
       const auto phrase =
         std::fmod (seconds_into_play (now) + flock.seed % 13, 13.);
       if (voice == sky::Voice::quack) {

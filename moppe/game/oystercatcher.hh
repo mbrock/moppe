@@ -34,10 +34,8 @@ namespace moppe::game::sky::oystercatcher {
   // Line up behind the lookout. The water is to the file's right.
   inline void settle (const WorldGround& land,
                       const AnimalGround& ground,
-                      position_t home,
-                      unsigned seed,
+                      std::span<const BirdShore> shores,
                       const auto& add) {
-    const auto shores = bird_shores (land, home, seed);
     for (size_t i = 1; i < shores.size (); i += 2) {
       const auto& bank = shores[i];
       const auto out = direction_value (bank.out);

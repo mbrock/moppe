@@ -1695,6 +1695,22 @@ namespace moppe::game {
         if (pair.seed % 7 == 0 && pair.seed % 127 < 110)
           break;
       }
+    } else if (script == "sandpiper") {
+      const auto& flocks = s.session.logic ().m_flocks;
+      for (std::size_t i = 0; i < flocks.size (); ++i) {
+        const auto& f = flocks[i];
+        if (f.kind != sky::Kind::sandpiper)
+          continue;
+        const auto out =
+          unit_direction ({ libm::sin (f.escape), 0, libm::cos (f.escape) });
+        const auto at = f.seats.front ();
+        const auto start = moved (at, along (out, -18.f * u::m));
+        if (s.ground.water_depth (plan (start)) > terrain::ElevationChange {})
+          continue;
+        stand = { start, at };
+        s.cameras.watch_flock (i, out);
+        break;
+      }
     } else if (script == "birds" || script == "cranes" ||
                script == "murmuration") {
       const auto& flocks = s.session.logic ().m_flocks;
@@ -2099,6 +2115,11 @@ namespace moppe::game {
       return input;
     if (script == "great-tit") {
       if (t > 4.6f * u::s && t < 6.1f * u::s)
+        input.drive = ahead;
+      return input;
+    }
+    if (script == "sandpiper") {
+      if (t > 2.f * u::s && t < 4.f * u::s)
         input.drive = ahead;
       return input;
     }

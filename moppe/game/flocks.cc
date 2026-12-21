@@ -3,6 +3,7 @@
 #include <moppe/game/flocks.hh>
 #include <moppe/game/forest.hh>
 #include <moppe/game/oystercatcher.hh>
+#include <moppe/game/sandpiper.hh>
 #include <moppe/game/wagtail.hh>
 #include <moppe/game/waterfowl.hh>
 #include <moppe/game/world_places.hh>
@@ -51,7 +52,12 @@ namespace moppe::game::sky {
         17.f * pace,
         12.f * u::m,
         Voice::quack },
-      { .36f * u::m, 10.f * u::Hz, 16.f * u::m, 10.f * pace, .4f * u::m },
+      { .36f * u::m,
+        10.f * u::Hz,
+        16.f * u::m,
+        10.f * pace,
+        .18f * u::m,
+        Voice::wee },
       { .82f * u::m,
         6.f * u::Hz,
         35.f * u::m,
@@ -228,7 +234,9 @@ namespace moppe::game::sky {
       }
       feeding_run (Site::bank, std::move (strand));
     }
-    oystercatcher::settle (land, ground, home, seed, add);
+    const auto shores = bird_shores (land, home, seed);
+    oystercatcher::settle (land, ground, shores, add);
+    sandpiper::settle (out, land, shores, seed);
     rng = resident_rng;
     // Keep the earlier draws stable. Hunt out the back of the barn,
     // away from the door and the other buildings around the yard.
@@ -396,6 +404,10 @@ namespace moppe::game::sky {
       const auto& bird = traits (f.kind);
       if (f.kind == Kind::wagtail) {
         wagtail::step (f, ground, visitors, awake, dt);
+        continue;
+      }
+      if (f.kind == Kind::sandpiper) {
+        sandpiper::step (f, ground.period, visitors, dt);
         continue;
       }
       if (f.site == Site::roost) {
@@ -625,6 +637,8 @@ namespace moppe::game::sky {
       }
       return p;
     }
+    if (f.kind == Kind::sandpiper)
+      return sandpiper::pose (f, now);
     const auto& bird = traits (f.kind);
     const auto t = seconds_between (now, play_time (0));
     const auto phase = (f.seed % 101 * .13f + i * 2.4f) * u::rad;

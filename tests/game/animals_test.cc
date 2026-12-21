@@ -251,6 +251,37 @@ MOPPE_TEST (great_tits_bound_to_a_higher_twig_when_approached) {
   MOPPE_CHECK (tick (26).feet == position (Vec3 (2, 104, 44)));
 }
 
+MOPPE_TEST (a_sandpiper_skims_to_the_other_bank_and_stays_there) {
+  const auto ground = animals_test_country ();
+  const auto a = position (Vec3 (0, 100, 0));
+  const auto b = position (Vec3 (24, 100, 0));
+  sky::Flock f { .kind = sky::Kind::sandpiper,
+                 .site = sky::Site::bank,
+                 .seats = { a, b },
+                 .count = 1,
+                 .centre = position (Vec3 (12, 99.9f, 5)) };
+  Presence walker { .position = position (Vec3 (0, 100, -17)) };
+  const auto tick = [&] {
+    sky::step ({ &f, 1 },
+               ground,
+               { &walker, 1 },
+               play_time (0),
+               clock_time (6),
+               .1f * u::s);
+  };
+  tick ();
+  MOPPE_CHECK (f.lift == seconds_t {});
+  walker.position = position (Vec3 (0, 100, -15));
+  for (int i = 0; i < 12; ++i)
+    tick ();
+  const auto flight = sky::pose (f, 0, play_time (1.2));
+  MOPPE_CHECK ((flight.feet - position (Vec3 (12, 100.08f, 5))).magnitude () <
+               .01f * u::m);
+  for (int i = 0; i < 30; ++i)
+    tick ();
+  MOPPE_CHECK (f.lift == seconds_t {} && f.seats.front () == b);
+}
+
 MOPPE_TEST (the_evening_flock_fits_in_one_distant_draw) {
   sky::Flock flock { .site = sky::Site::roost,
                      .centre = position (Vec3 (0, 0, 110)) };

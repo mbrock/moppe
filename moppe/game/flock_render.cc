@@ -2,6 +2,7 @@
 #include <moppe/game/flocks.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/oystercatcher_render.hh>
+#include <moppe/game/sandpiper_render.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -716,6 +717,19 @@ namespace moppe::game::sky {
         twig (dl, centre);
         twig (dl, centre + as_move (f.refuge));
       }
+      if (f.kind == Kind::sandpiper)
+        for (const auto& seat : f.seats) {
+          // Flat, partly buried cobbles stay behind when the bird lifts.
+          dl.push ();
+          dl.translate (terrain::nearest_image (seat, camera.position, period));
+          dl.rotate (f.escape, 0, 1, 0);
+          const meters_t depth = .13f * u::m;
+          dl.translate (displacement ({}, -depth, {}));
+          dl.scale (.31f, .132f, .21f);
+          dl.color (.43f, .405f, .365f);
+          dl.sphere (1.f, 11, 7);
+          dl.pop ();
+        }
       for (int i = 0; i < f.count; ++i) {
         const auto p = pose (f, i, now, land);
         auto at = terrain::nearest_image (p.feet, camera.position, period);
@@ -727,12 +741,13 @@ namespace moppe::game::sky {
           at = at_height (plan (at),
                           y_of (at) +
                             (level (at) - y_of (f.seats[i])) * (1.f - air));
+        const bool small = pied || tit || f.kind == Kind::sandpiper;
         const auto close =
           portraits && f.site != Site::roost &&
-          (at - camera.position).magnitude () < span * (oyster        ? 52.f
-                                                        : pied || tit ? 36.f
-                                                        : duck        ? 24.f
-                                                                      : 9.f);
+          (at - camera.position).magnitude () < span * (oyster  ? 52.f
+                                                        : small ? 36.f
+                                                        : duck  ? 24.f
+                                                                : 9.f);
         if (close)
           --portraits;
         dl.push ();
@@ -768,6 +783,8 @@ namespace moppe::game::sky {
           u::rad;
         if (pied)
           wagtail_body (dl, p, close, .56f * look * u::rad);
+        else if (f.kind == Kind::sandpiper)
+          sandpiper::draw (dl, p, close, .35f * look * u::rad, Oval { dl });
         else if (oyster)
           oystercatcher::body (dl,
                                p,
@@ -785,7 +802,8 @@ namespace moppe::game::sky {
                    .46f * look * u::rad);
         else
           body (dl, p, f.kind, close, glance);
-        wings (dl, p, close, f.kind);
+        if (f.kind != Kind::sandpiper)
+          wings (dl, p, close, f.kind);
         dl.pop ();
       }
     }

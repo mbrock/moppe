@@ -595,6 +595,7 @@ namespace moppe::game {
       move (s.spray, target.spray, .045f * u::s);
       follow (s.quack_pitch, target.quack_pitch, .012f * u::s);
       move (s.wings, target.wings, .045f * u::s);
+      move (s.sandpiper, target.sandpiper, .035f * u::s);
       move (s.horn, target.horn, .37f * u::s);
       move (s.diesel, target.diesel, .16f * u::s);
       move (s.bike.pipe, target.bike.pipe, .13f * u::s);
@@ -710,6 +711,23 @@ namespace moppe::game {
       const auto scold =
         .017f * (1.f + std::sin (rattle)) *
         std::sin (chatter + .86f * std::sin (2.f * chatter + rattle));
+      // Three falling whistles, each starting lower. Keep the pitch
+      // independent of distance as the bird crosses the stereo field.
+      Sample piping {};
+      if (target.sandpiper.gain > proportion_t {}) {
+        constexpr auto spacing = .18f * u::s;
+        if (m_piping < 3 * spacing) {
+          const auto note = int (scalar_value (m_piping / spacing));
+          const auto t = std::min (
+            1.f, scalar_value ((m_piping - note * spacing) / (.128f * u::s)));
+          const auto envelope = std::sin (PI * t);
+          const auto pitch = (4080.f - 235.f * note - 940.f * t * t) * u::Hz;
+          piping =
+            .058f * envelope * envelope * std::sin (cycle (m_wee, pitch));
+          m_piping += sample;
+        }
+      } else
+        m_piping = {};
       // Two slightly beating ranks, with more brass under pressure.
       const auto a = cycle (m_reed, (146.f + .35f * gust) * u::Hz);
       const auto b = cycle (m_fifth, (219.7f + .29f * swell) * u::Hz);
@@ -774,7 +792,7 @@ namespace moppe::game {
           level (s.tea) * .034f * (std::sin (tea) + .14f * std::sin (2 * tea)) +
           level (s.cher) * .039f *
             (std::sin (cher) + .21f * std::sin (2 * cher)) +
-          level (s.scold) * scold +
+          level (s.scold) * scold + level (s.sandpiper) * piping +
           level (s.wings) * .28f * (ear.air - ear.bass) +
           bed * (wash + song * (i ? .54f : 1.f)) + level (s.horn) * horn +
           echo + level (s.diesel) * engine + level (s.bike.pipe) * bike +
