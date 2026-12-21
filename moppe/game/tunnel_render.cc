@@ -1233,7 +1233,7 @@ namespace moppe::game {
       if (shadow)
         continue;
       renderer.draw_mesh (*bore.mesh, model);
-      if (bore.signs && hypot (nearest - bore.centre) < 1.0f * m)
+      if (bore.signs)
         renderer.draw_world_text (*bore.signs);
     }
   }

@@ -213,7 +213,17 @@
          (remainder (if (> standing 0.5) (vec3 0.0 0.0 0.0)
                         (vec3 (swizzle axis-x-row :w) 0.0
                               (swizzle axis-y-row :w))))
-         (base (- origin eye))
+         ;; A backlit sign rides with the nearest copy of its structure.
+         ;; Use the same image for both clips so the map seam imparts no
+         ;; motion. Screen labels and unlit paint keep their own anchors.
+         (inv-period (swizzle world-gi :xy))
+         (laps (floor (+ (* (swizzle (- origin eye) :xz) inv-period)
+                         (vec2 0.5 0.5))))
+         (shift (if (> placement 1.5)
+                    (/ laps (max inv-period (vec2 1.0e-8 1.0e-8)))
+                    (vec2 0.0 0.0)))
+         (anchor (- origin (vec3 (swizzle shift :x) 0.0 (swizzle shift :y))))
+         (base (- anchor eye))
          (corner-rel (+ base remainder (* axis-x (swizzle low :x))
                         (* axis-y (swizzle low :y))))
          (low-clip (* view-proj (vec4 corner-rel 1.0)))
@@ -252,7 +262,7 @@
                                      1.0))))
          (point-clip (* view-proj (vec4 rel 1.0)))
          (point-then (* previous-view-proj
-                        (vec4 (+ (- origin
+                        (vec4 (+ (- anchor
                                     (swizzle previous-camera-position :xyz))
                                  offset)
                               1.0)))
