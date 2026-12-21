@@ -1,6 +1,7 @@
 #include <moppe/game/convivial_places.hh>
 #include <moppe/game/keeper.hh>
 #include <moppe/game/market.hh>
+#include <moppe/game/market_arcade_render.hh>
 #include <moppe/game/market_company.hh>
 #include <moppe/game/market_driver.hh>
 #include <moppe/game/market_routes.hh>
@@ -12,6 +13,7 @@
 #include <tests/test.hh>
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace test_market {
@@ -831,6 +833,43 @@ MOPPE_TEST (market_arcade_grows_on_shared_steps_only) {
   MOPPE_CHECK (weather_roofs (places, position (Vec3 (201, 52, 200)))
                  .front ()
                  .half_width == meters_t {});
+  // The cut seat follows each surveyed foot, including on the
+  // crossfall. The straight post starts where the top of the stone ends.
+  render::DrawList street;
+  std::vector<render::GroundContact> contacts;
+  std::vector<mov::SolidBox> shapes;
+  std::vector<position_t> bulbs;
+  draw_arcade (street, *a, {}, contacts, shapes, bulbs);
+  MOPPE_CHECK (contacts.size () == 2 * a->bents.size ());
+  MOPPE_CHECK (shapes.size () == 2 * contacts.size ());
+  MOPPE_CHECK (!street.vertices ().empty ());
+  for (const auto& v : street.vertices ()) {
+    MOPPE_CHECK (std::isfinite (v.px + v.py + v.pz + v.u + v.v));
+    MOPPE_CHECK (std::abs (v.nx * v.nx + v.ny * v.ny + v.nz * v.nz - 1.f) <
+                 .001f);
+  }
+  for (std::size_t k = 0; k < contacts.size (); ++k) {
+    const auto foot = a->bents[k / 2].foot (int (k % 2));
+    const auto& base = shapes[2 * k];
+    const auto& post = shapes[2 * k + 1];
+    const auto height =
+      y_of (base.center) + extent_value (base.half_extents)[1] * m;
+    MOPPE_CHECK (contacts[k].kind == render::GroundContact::Kind::stone);
+    MOPPE_CHECK (length (plan (contacts[k].at - foot)) < .001f * m &&
+                 abs (y_of (contacts[k].at - foot)) < .001f * m);
+    MOPPE_CHECK (abs (y_of (post.center) -
+                      extent_value (post.half_extents)[1] * m - height) <
+                 .001f * m);
+    const auto origin = a->bents.front ().frame.at;
+    const auto limit = contacts[k].radius;
+    const auto seat = [&] (const auto& v) {
+      const auto p = origin + quantity_cast<isq::position_vector> (
+                                displacement (Vec3 (v.px, v.py, v.pz)));
+      return v.ny > .999f && abs (y_of (p) - height) < .001f * m &&
+             length (plan (p - foot)) < limit;
+    };
+    MOPPE_CHECK (std::ranges::count_if (street.vertices (), seat) >= 3);
+  }
   // A fork can keep the earlier bays. It cannot carry an arcade
   // on down a single, private branch.
   day.errands[1].walk.points.back () = seam (532.f * m, 1012 * m);
