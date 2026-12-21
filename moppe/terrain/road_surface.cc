@@ -198,21 +198,19 @@ namespace moppe::terrain {
 
   std::vector<RoadTurning> road_turnings (const RoadNetwork& network,
                                           plan_extent_t period) {
-    // Once round, a twelfth of a turn at a time: the cosine and sine.
+    // The outside highway stripe lies almost six metres from the
+    // centre. Fifteen degree steps keep its chord error below 6 cm.
     constexpr float half = 0.5f, root = 0.8660254f;
+    constexpr float c15 = .96592583f, s15 = .25881905f, diagonal = .70710678f;
     constexpr std::array<std::array<float, 2>, RoadTurning::segments> round { {
-      { 1.0f, 0.0f },
-      { root, half },
-      { half, root },
-      { 0.0f, 1.0f },
-      { -half, root },
-      { -root, half },
-      { -1.0f, 0.0f },
-      { -root, -half },
-      { -half, -root },
-      { 0.0f, -1.0f },
-      { half, -root },
-      { root, -half },
+      { 1.0f, 0.0f },           { c15, s15 },     { root, half },
+      { diagonal, diagonal },   { half, root },   { s15, c15 },
+      { 0.0f, 1.0f },           { -s15, c15 },    { -half, root },
+      { -diagonal, diagonal },  { -root, half },  { -c15, s15 },
+      { -1.0f, 0.0f },          { -c15, -s15 },   { -root, -half },
+      { -diagonal, -diagonal }, { -half, -root }, { -s15, -c15 },
+      { 0.0f, -1.0f },          { s15, -c15 },    { half, -root },
+      { diagonal, -diagonal },  { root, -half },  { c15, -s15 },
     } };
     // Another way within the tread of an end makes it a junction.
     constexpr meters_t junction_reach = 6.0f * u::m;
@@ -309,7 +307,8 @@ namespace moppe::terrain {
              meters_t seg_shoulder,
              WayTier tier,
              bool closed,
-             std::span<const grade_t> outslope = {}) mutable {
+             std::span<const grade_t> outslope = {},
+             bool turning = false) mutable {
       const std::size_t n = points.size ();
       if (n < 2)
         return;
@@ -424,7 +423,7 @@ namespace moppe::terrain {
         const auto b = edge < last ? joint (edge + 1)
                        : wraps     ? joint (0)
                                    : here;
-        m_index.push_back (centimetres);
+        m_index.push_back (turning ? turning_code : centimetres);
         m_index.push_back (pack_slopes (a, b));
         m_index.push_back (
           outslope.empty () || kind_of (edge + 1) == deck_row
@@ -540,6 +539,8 @@ namespace moppe::terrain {
           hw,
           sh,
           road.tier,
+          true,
+          {},
           true);
       }
     m_segment_count = m_rows.size () / rows_per_segment;
@@ -1359,7 +1360,7 @@ namespace moppe::terrain {
     if (best.found) {
       const auto data =
         2 * m_buckets_x * m_buckets_z + words_per_segment * best.segment;
-      if (m_index[data]) {
+      if (m_index[data] && m_index[data] != turning_code) {
         const auto run = .01f * float (m_index[data]) * u::m;
         best.to_end = std::min (best.along, run - best.along);
       }

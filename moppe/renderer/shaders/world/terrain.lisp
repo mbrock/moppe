@@ -584,9 +584,11 @@
   `(+ (* (uint 2) (uint (swizzle roads :y)) (uint (swizzle roads :z)))
       (* (uint 3) (uint ,segment))))
 
-;;; The ground, cache and ribbon share stationing. A circuit has no ends.
+;;; Circuits and turning places both have continuous treads. Negative
+;;; length marks the turning place for the paint pass alone.
 (define-shader-abstraction road-run (index segment)
-  `(* 0.01 (float (buffer-element ,index (road-data ,segment)))))
+  `(let* ((encoded (buffer-element ,index (road-data ,segment))))
+     (if (= encoded (uint 2147483647)) -1.0 (* 0.01 (float encoded)))))
 
 ;;; Round the normal over a few metres at a change of grade. Keep the
 ;;; contact plane in between and never blend past the segment midpoint.
@@ -2084,7 +2086,10 @@
          (dash (abs (- (* 9.0 (fract (/ paint-on 9.0))) 1.75)))
          (ends (mix (road-cover dash 1.50 along-px) 0.33333
                     (smoothstep 0.75 2.6 along-px)))
-         (center-stripe (* ends (road-cover d 0.075 across-px)))
+         ;; A turning head has an outside edge, but the little circle
+         ;; used to form it is not itself a lane.
+         (center-stripe (if (< run 0.0) 0.0
+                          (* ends (road-cover d 0.075 across-px))))
          (edge-stripe (road-cover (abs (- d (- half-width 0.32)))
                                   0.060 across-px))
          ;; Flakes break away where the mineral aggregate shows through.

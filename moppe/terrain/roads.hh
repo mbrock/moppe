@@ -282,7 +282,7 @@ namespace moppe::terrain {
   // the road it ends without a step.
   struct RoadTurning {
     static constexpr meters_t radius = 2.0f * u::m;
-    static constexpr std::size_t segments = 12;
+    static constexpr std::size_t segments = 24;
 
     // Into RoadNetwork::roads, and which end: its last point or its first.
     std::size_t road = 0;
@@ -577,7 +577,8 @@ namespace moppe::terrain {
     // at a and at b, positive turning left, road or deck half-width, segment
     // shoulder); and per bucket, row by row, the offset into the entries
     // and their count. Three words per segment follow the directory.
-    // The first gives the road's length in centimetres, zero for rings.
+    // The first gives length in centimetres, zero for continuous
+    // circuits and turning_code for a turning place without lanes.
     // The second packs the lighting grades at its ends (low half first,
     // biased by 32768 and scaled by 32767). The third flags an approach
     // to a deck at the start (bit 30) or end (bit 31). On the deck those
@@ -587,6 +588,7 @@ namespace moppe::terrain {
     // Paths use this word for two packed outslopes, or zero if ungraded.
     static constexpr std::size_t rows_per_segment = 3;
     static constexpr std::size_t words_per_segment = 3;
+    static constexpr std::uint32_t turning_code = 0x7fffffffu;
 
     std::span<const std::array<float, 4>> segment_rows () const noexcept {
       return m_rows;

@@ -1041,7 +1041,7 @@ MOPPE_TEST (closed_loop_road_surface_mitres_smoothly_across_seam) {
     surface.ground (plan_position (998.636f, 501.464f), elevation (40.0f));
   MOPPE_CHECK (abs (h_after - h_before) < 0.02f * u::m);
 
-  // A 12-segment RoadTurning ring also closes its mitres cleanly across 0/11.
+  // A turning place closes its mitres cleanly at the seam.
   RoadNetwork open_network;
   Road spur { .kind = Road::Kind::Road };
   for (int i = 0; i <= 10; ++i) {
@@ -1067,11 +1067,12 @@ MOPPE_TEST (closed_loop_road_surface_mitres_smoothly_across_seam) {
   const std::size_t ring_first = spur_segs;
   const std::size_t ring_last = spur_segs + RoadTurning::segments - 1;
   MOPPE_CHECK (open_rows.size () >= (ring_last + 1) * stride);
-  MOPPE_CHECK (run (open_surface, ring_first) == 0);
+  for (auto i = ring_first; i <= ring_last; ++i)
+    MOPPE_CHECK (run (open_surface, i) == RoadSurface::turning_code);
   const float ring_bend_a = open_rows[ring_first * stride + 2][0];
   const float ring_bend_b = open_rows[ring_last * stride + 2][1];
-  // 360 / 12 = 30 deg turn => tan(15 deg) = 2 - sqrt(3) ~= 0.267949.
-  MOPPE_CHECK (std::fabs (ring_bend_a - 0.267949f) < 1e-3f);
+  // 15 degree turn, so the mitre tangent is tan(7.5 degrees).
+  MOPPE_CHECK (std::fabs (ring_bend_a - 0.1316525f) < 1e-3f);
   MOPPE_CHECK (std::fabs (ring_bend_b - ring_bend_a) < 1e-5f);
 }
 
