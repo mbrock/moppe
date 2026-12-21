@@ -5,6 +5,7 @@
 #include <moppe/game/sprite_geometry.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/gfx/mat4.hh>
+#include <moppe/gfx/signal.hh>
 #include <moppe/shared/model_mesh.hh>
 
 #include <cmath>
@@ -88,25 +89,36 @@ namespace moppe::game {
 
     const Mat4 frame = car_frame (pose);
     if (equip.lights_on) {
-      // Quad bonnet rally spotlight pods (warm high-intensity halogen glints).
+      // The four halogens sit in opaque buckets. A camera-facing halo
+      // used to shine out of their backs into the driver's eyes.
       for (const displacement_t& pod : { displacement (m::pod_ll),
                                          displacement (m::pod_l),
                                          displacement (m::pod_r),
                                          displacement (m::pod_rr) }) {
         const position_t at =
           position (frame.transform_point (displacement_value (pod)));
-        emit_halo (dl,
-                   camera,
-                   at,
-                   0.34f * u::m,
-                   DisplayColor (1.0f, 0.97f, 0.82f),
-                   0.55f * proportion[one]);
-        emit_halo (dl,
-                   camera,
-                   at,
-                   0.82f * u::m,
-                   DisplayColor (1.0f, 0.88f, 0.56f),
-                   0.18f * proportion[one]);
+        const displacement_t delta = camera - at;
+        const auto distance = delta.magnitude ();
+        if (distance < .1f * u::m)
+          continue;
+        const auto facing = dot (direction_value (direction_of (delta)),
+                                 direction_value (pose.forward));
+        if (facing <= 0.f)
+          continue;
+        const auto weight = smoothstep (0.f, .68f, facing) * proportion[one];
+        const auto radius = .084f * u::m + .0025f * distance;
+        mesh_primitives::emit_disc (dl,
+                                    pose.forward,
+                                    at,
+                                    radius,
+                                    DisplayColor (1.0f, 0.97f, 0.82f),
+                                    .89f * weight);
+        mesh_primitives::emit_disc (dl,
+                                    pose.forward,
+                                    at,
+                                    3.2f * radius,
+                                    DisplayColor (1.0f, 0.88f, 0.56f),
+                                    .16f * weight);
       }
     }
 

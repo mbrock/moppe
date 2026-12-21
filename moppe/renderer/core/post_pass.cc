@@ -125,8 +125,8 @@ namespace moppe::nhal::core {
     post.ray_up = scene.view_up;
     post.occlusion = m_block.occlusion;
     if (post.occlusion[2] <= 0.0f || post.occlusion[3] <= 0.0f) {
-      post.occlusion[2] = render::camera_near_m;
-      post.occlusion[3] = render::camera_far_m;
+      post.occlusion[2] = meters_value (m_frame.params ().near_plane);
+      post.occlusion[3] = meters_value (m_frame.params ().far_plane);
     }
     post.scene_extent = scene.scene_extent;
     return post;

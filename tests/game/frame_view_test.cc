@@ -2,8 +2,11 @@
 #include <moppe/game/camp.hh>
 #include <moppe/game/companion.hh>
 #include <moppe/game/frame_view.hh>
+#include <moppe/game/police_car_render.hh>
+#include <moppe/game/rally_car_render.hh>
 #include <moppe/game/scene_lights.hh>
 #include <moppe/map/surface.hh>
+#include <moppe/mov/box3d_vec.hh>
 #include <moppe/shared/walker.hh>
 #include <moppe/shared/water_column.hh>
 
@@ -257,6 +260,87 @@ MOPPE_TEST (frame_view_snapshots_hud_and_overlay_readings) {
     prompt.overlay.cinematic_prompt_alpha.numerical_value_in (one),
     0.5f,
     1e-6f);
+}
+
+MOPPE_TEST (a_driver_starts_inside_the_cab_with_a_close_near_plane) {
+  FrameFixture fixture;
+  auto& session = fixture.running ();
+  auto& logic = session.logic ();
+  logic.m_doing = game::Doing::driving (game::Machine::police_car);
+  logic.m_cam_mode = game::CAM_HELMET;
+  auto& car = session.police_car ();
+  car.place (position (Vec3 (48, 10, 48)), unit_direction (Vec3 (0, 0, 1)));
+  logic.m_fp_eye = position (Vec3 (22, 3, 5));
+  session.follow_camera (fixture.surface, seconds (1.f / 120.f));
+  const position_t driver = session.camera ().position ();
+  MOPPE_CHECK ((driver - session.camera_rig ().eye).magnitude () <
+               .001f * u::m);
+  const displacement_t offset = driver - car.driver_seat ();
+  MOPPE_CHECK (y_of (offset) > .67f * u::m && y_of (offset) < .75f * u::m);
+  MOPPE_CHECK (z_of (offset) > .09f * u::m);
+  auto input = gameplay_input (fixture);
+  const auto lens = game::compose_frame_view (input).camera;
+  MOPPE_CHECK (lens.near_plane < .06f * u::m);
+  MOPPE_CHECK_NEAR (lens.projection.element (14) /
+                      (1.f + lens.projection.element (10)),
+                    meters_value (lens.near_plane),
+                    1e-6f);
+  input.scene = game::FrameSceneMode::Cinematic;
+  MOPPE_CHECK (game::compose_frame_view (input).camera.near_plane ==
+               render::camera_near_m * u::m);
+  logic.m_cam_mode = game::CAM_CHASE;
+  MOPPE_CHECK (
+    game::compose_frame_view (gameplay_input (fixture)).camera.near_plane ==
+    render::camera_near_m * u::m);
+}
+
+MOPPE_TEST (the_snowmobile_eye_stays_above_the_snow_when_upside_down) {
+  FrameFixture fixture;
+  auto& session = fixture.running ();
+  session.logic ().m_doing = game::Doing::driving (game::Machine::snowmobile);
+  session.logic ().m_cam_mode = game::CAM_HELMET;
+  auto& sled = session.snowmobile ();
+  sled.place (position (Vec3 (48, 10, 48)), unit_direction (Vec3 (0, 0, 1)));
+  const displacement_t offset = session.camera_rig ().eye - sled.driver_seat ();
+  MOPPE_CHECK (y_of (offset) < .86f * u::m && y_of (offset) > .70f * u::m);
+  MOPPE_CHECK (z_of (offset) > .05f * u::m && z_of (offset) < .20f * u::m);
+  auto state = sled.state ();
+  const auto centre = state.chassis.position + Vec3 (0, .3f, 0);
+  const std::array<float, 4> flipped { 0, 0, 1, 0 };
+  for (auto& wheel : state.wheels) {
+    const auto arm = wheel.position - state.chassis.position;
+    wheel.position = centre + Vec3 (-arm[0], -arm[1], arm[2]);
+    wheel.rotation = flipped;
+  }
+  state.chassis.position = centre;
+  state.chassis.rotation = flipped;
+  sled.restore (state);
+  MOPPE_CHECK (y_of (session.camera_rig ().eye) < 10.f * u::m);
+  session.settle_camera (fixture.surface);
+  MOPPE_CHECK_NEAR (
+    meters_value (y_of (session.camera ().position ())), 10.2f, .001f);
+
+  // Repeat below eight metres of rock. Neither the hilltop nor the
+  // underside of the road is an acceptable place for the camera.
+  terrain::RoadNetwork network;
+  auto& road = network.roads.emplace_back ();
+  road.points = { plan_position (48.f, 8.f),
+                  plan_position (48.f, 22.f),
+                  plan_position (48.f, 75.f),
+                  plan_position (48.f, 96.f) };
+  road.heights.assign (4, terrain::surface_elevation_point (2.f * u::m));
+  road.tunnels.push_back ({ .first = 1, .last = 2 });
+  const terrain::RoadSurface roads (network,
+                                    plan_extent (160.f * u::m, 160.f * u::m));
+  state.chassis.position = centre + Vec3 (0, -8, 0);
+  for (auto& wheel : state.wheels)
+    wheel.position = wheel.position + Vec3 (0, -8, 0);
+  sled.restore (state);
+  mov::attach_roads (fixture.surface, &roads);
+  session.settle_camera (fixture.surface);
+  mov::attach_roads (fixture.surface, nullptr);
+  MOPPE_CHECK_NEAR (
+    meters_value (y_of (session.camera ().position ())), 2.2f, .001f);
 }
 
 MOPPE_TEST (a_chase_camera_pushed_into_the_pack_keeps_the_shadow_pose) {
@@ -827,6 +911,28 @@ MOPPE_TEST (nearby_fires_share_the_grid_without_vehicle_lenses) {
     MOPPE_CHECK (light.shape == render::LocalLight::Shape::fire);
     MOPPE_CHECK (!light.lens);
   }
+}
+
+MOPPE_TEST (bonnet_and_roof_lamps_never_shine_back_into_the_drivers_eyes) {
+  struct Glints : test::RecordingRenderer {
+    std::size_t count = 0;
+    void draw_list (const render::DrawList& dl, std::uint64_t) override {
+      count += dl.vertices ().size ();
+    }
+  } renderer;
+  const game::CarPose car {};
+  const position_t seat = position (Vec3 (.36f, .9f, -.1f));
+  const position_t ahead = position (Vec3 (.3f, .9f, 4.f));
+  game::render_rally_car_lights (renderer, car, {}, seat, {}, 1);
+  MOPPE_CHECK (renderer.count == 0);
+  game::render_rally_car_lights (renderer, car, {}, ahead, {}, 1);
+  MOPPE_CHECK (renderer.count > 0);
+  renderer.count = 0;
+  const game::PoliceCarEquip police { .beacons = true };
+  game::render_police_car_lights (renderer, car, police, seat, {}, 2);
+  MOPPE_CHECK (renderer.count == 0);
+  game::render_police_car_lights (renderer, car, police, ahead, {}, 2);
+  MOPPE_CHECK (renderer.count > 0);
 }
 
 MOPPE_TEST (lamp_glow_stays_on_the_lens_as_the_camera_orbits) {

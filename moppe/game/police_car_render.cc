@@ -90,6 +90,17 @@ namespace moppe::game {
     if (!equip.beacons)
       return;
 
+    // Inside the cabin the roof occludes both beacons. Keep their light
+    // in the world without a metre-wide blue disc crossing the windows.
+    const displacement_t eye = camera - pose.position;
+    if (abs (dot (eye, pose.forward)) < 1.15f * u::m &&
+        dot (eye, pose.up) < 1.10f * u::m &&
+        abs (dot (eye,
+                  unit_direction (cross (direction_value (pose.up),
+                                         direction_value (pose.forward))))) <
+          .79f * u::m)
+      return;
+
     SpriteBatch batch (renderer);
     auto& dl = batch.list ();
 

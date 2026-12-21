@@ -4,6 +4,8 @@
 #include <moppe/game/bus.hh>
 #include <moppe/game/game_session_internal.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/mov/ground_contact.hh>
+#include <moppe/shared/camera_reading.hh>
 #include <moppe/shared/indoor_view.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -15,9 +17,6 @@ namespace moppe::game {
     // reference point.
     position_t seat_of (const mov::Vehicle& bike) {
       return bike.position ();
-    }
-    position_t seat_of (const mov::Car& car) {
-      return car.driver_seat ();
     }
     position_t seat_of (const mov::Tractor& tractor) {
       return tractor.driver_seat ();
@@ -207,11 +206,29 @@ namespace moppe::game {
       const SeatView& view = machine_kind (machine).view;
       const displacement_t eye = view.eye;
       visit (m_fleet, machine, [&] (Machine, const Drivable auto& b) {
-        rig.eye =
-          seat_of (b) +
-          quantity_cast<isq::position_vector> (along (b.up (), y_of (eye))) +
-          quantity_cast<isq::position_vector> (
-            along (b.forward (), z_of (eye)));
+        // Locate the eye once in the same frame as the seat mesh. A
+        // separately rounded seat, eye and aim shake by several mm on
+        // distant roads. Include a small turn around the driver's neck.
+        auto anchor = b.position ();
+        displacement_t offset;
+        if constexpr (std::same_as<std::remove_cvref_t<decltype (b)>,
+                                   mov::Car>) {
+          auto local = b.rig ().seat + eye;
+          if (m_logic.m_cam_mode == CAM_HELMET) {
+            const auto glance = libm::sin (m_logic.m_look_yaw);
+            local += displacement (
+              -.075f * glance * u::m, {}, .035f * glance * glance * u::m);
+          }
+          offset = along (b.left (), x_of (local)) +
+                   along (b.up (), y_of (local)) +
+                   along (b.forward (), z_of (local));
+        } else {
+          anchor = seat_of (b);
+          offset =
+            along (b.up (), y_of (eye)) + along (b.forward (), z_of (eye));
+        }
+        rig.eye = anchor + quantity_cast<isq::position_vector> (offset);
+        rig.eye_residual = eye_residual (anchor, offset, rig.eye);
         rig.ahead = b.forward ();
         rig.pivot =
           b.position () + quantity_cast<isq::position_vector> (displacement (
@@ -483,40 +500,53 @@ namespace moppe::game {
         displacement (cross (direction_value (look), direction_value (up)));
       if (right_raw.magnitude () > 1e-3f * u::m) {
         const direction_t right = direction_of (right_raw);
-        look = unit_direction (
-          Quaternion::rotate (direction_value (look),
-                              direction_value (right),
-                              radians_t (m_logic.m_look_pitch)));
+        // A relaxed gaze takes in a little of the road and controls.
+        // Let deliberate upward or downward looks use their whole range.
+        auto pitch = radians_t (m_logic.m_look_pitch);
+        if (m_logic.m_doing.way == Doing::Way::driving &&
+            machine_kind (m_logic.m_doing.machine).medium == Medium::land) {
+          const auto machine = m_logic.m_doing.machine;
+          const bool saddle =
+            machine == Machine::bike || machine == Machine::snowmobile ||
+            machine == Machine::mountain_bike || machine == Machine::long_john;
+          const auto rest = (saddle ? .135f : .087f) * u::rad;
+          pitch -=
+            rest *
+            (1.f - smoothstep (.05f, 1.25f, std::abs (radians_value (pitch))));
+        }
+        look = unit_direction (Quaternion::rotate (
+          direction_value (look), direction_value (right), pitch));
       }
-      // Carry the eye with the machine's travel so speed does not drag it
-      // behind the rider's head; absorb vertical suspension chatter more
-      // softly than horizontal motion.
-      if (m_logic.m_doing == Doing::driving (Machine::helicopter)) {
-        // Keep the eye on the seat through the bank. Chasing it when
-        // flying fast can put the instrument panel behind the camera.
-        m_logic.m_fp_eye = rig.eye;
-      } else if (m_logic.m_doing.way == Doing::Way::driving) {
-        m_logic.m_fp_eye +=
-          quantity_cast<isq::position_vector> (rig.velocity * dt);
-        const blend_weight_t horiz = smoothing_alpha (30.0f / u::s, dt);
-        const blend_weight_t vert = smoothing_alpha (10.0f / u::s, dt);
-        const displacement_t delta = rig.eye - m_logic.m_fp_eye;
-        m_logic.m_fp_eye += quantity_cast<isq::position_vector> (
-          displacement (x_of (delta) * horiz.numerical_value_in (one),
-                        y_of (delta) * vert.numerical_value_in (one),
-                        z_of (delta) * horiz.numerical_value_in (one)));
-      } else if (m_logic.m_doing == Doing::on_the_train () ||
-                 m_logic.m_doing == Doing::on_market_run ()) {
-        // A spring trails the seat by over a metre at express speed.
-        m_logic.m_fp_eye = rig.eye;
-      } else {
-        const displacement_t delta = rig.eye - m_logic.m_fp_eye;
+      // Never spring from an exterior camera through a vehicle's shell,
+      // or trail a turning seat into its headrest. Suspension chatter is
+      // absorbed by the gaze above. Walkers still get a soft footfall.
+      const auto way = m_logic.m_doing.way;
+      const auto delta = rig.eye - m_logic.m_fp_eye;
+      displacement_t remainder = rig.eye_residual;
+      if ((way == Doing::Way::foot || way == Doing::Way::glider ||
+           way == Doing::Way::pogo || way == Doing::Way::parachute) &&
+          delta.magnitude () < .45f * u::m) {
         m_logic.m_fp_eye += quantity_cast<isq::position_vector> (
           delta * smoothing_alpha (25.0f / u::s, dt).numerical_value_in (one));
+      } else {
+        m_logic.m_fp_eye = rig.eye;
       }
-      m_camera.place (m_logic.m_fp_eye,
-                      m_logic.m_fp_eye + quantity_cast<isq::position_vector> (
-                                           along (look, 10.0f * u::m)));
+      if (way == Doing::Way::driving || way == Doing::Way::passenger) {
+        // The vehicle can land on its side. Resolve the triangle, deck
+        // or tunnel floor on the subject's level, never the mountain
+        // above the bore. Leave clearance for the near plane's corners.
+        const position_t body = subject_position ();
+        const auto floor =
+          mov::terrain_floor (surface, plan (rig.eye), y_of (body));
+        const auto lift =
+          floor + .20f * u::m - y_of (rig.eye) - y_of (remainder);
+        if (lift > meters_t {} && floor < y_of (body) + 2.5f * u::m) {
+          m_logic.m_fp_eye = at_height (plan (rig.eye), floor + .20f * u::m);
+          remainder = displacement (x_of (remainder), {}, z_of (remainder));
+        }
+      }
+      m_camera.place_about (
+        m_logic.m_fp_eye, remainder, remainder + along (look, 10.0f * u::m));
       return;
     }
     // Looking up swings the camera down behind the subject, below its

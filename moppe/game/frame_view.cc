@@ -491,10 +491,15 @@ namespace moppe::game {
         : default_far;
     result.camera.far_plane =
       std::min (65000.0f * u::m, std::max (terrain_far, altitude_far));
+    // At a driver's eye a 15 cm near plane cuts through the headliner,
+    // shoulders and side window on a glance across the cabin. Reversed
+    // depth lets us bring it inside the eye's clearance in first person.
+    if (!cinematic && logic.m_cam_mode == CAM_HELMET && !input.reveal_player)
+      result.camera.near_plane = .04f * u::m;
     result.camera.projection =
       Mat4::perspective_reversed (result.camera.field_of_view,
                                   result.camera.aspect.numerical_value_in (one),
-                                  render::camera_near_m,
+                                  meters_value (result.camera.near_plane),
                                   meters_value (result.camera.far_plane));
 
     const Weather& weather = logic.m_weather;

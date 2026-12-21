@@ -746,8 +746,7 @@ namespace moppe::nhal::core {
     }
     const scale_factor_t headroom =
       m_device->surface_headroom () * moppe::scale_factor[one];
-    present.set_cut_planes (
-      render::camera_near_m * u::m, render::camera_far_m * u::m, headroom);
+    present.set_cut_planes (m_params.near_plane, m_params.far_plane, headroom);
     const Texture bloom_tex =
       m_params.bloom && run_bloom ? run_bloom (present) : bloom_fallback;
     open_display (Load::clear);

@@ -30,6 +30,9 @@ namespace moppe::game {
   // how it moves, and how far behind and how high above it they stand.
   struct CameraRig {
     position_t eye = position (Vec3 ());
+    // A seat in motion keeps the fractional part of its offset, even
+    // close to the far edge of the map.
+    displacement_t eye_residual {};
     direction_t ahead = unit_direction (Vec3 (0, 0, 1));
     position_t pivot = position (Vec3 ());
     velocity_t velocity = moppe::velocity (Vec3 ());

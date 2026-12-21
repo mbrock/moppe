@@ -142,6 +142,8 @@ namespace moppe {
       return {
         .view = frame.camera.view,
         .proj = frame.camera.projection,
+        .near_plane = frame.camera.near_plane,
+        .far_plane = frame.camera.far_plane,
         .camera_pos = frame.camera.position,
         .cam_right = frame.camera.right,
         .cam_up = frame.camera.up,
@@ -1153,6 +1155,7 @@ namespace moppe {
       if (frame.visibility.underwater)
         return;
       render::OpaqueLighting lighting {
+        .near_plane = frame.camera.near_plane,
         .far_plane = frame.camera.far_plane,
         .use_terrain = !logic ().m_on_moon,
       };
@@ -1421,6 +1424,7 @@ namespace moppe {
         r.apply_underwater ({
           .water_level =
             terrain::surface_elevation_value (*frame.camera_water_level) * u::m,
+          .near_plane = frame.camera.near_plane,
           .far_plane = frame.camera.far_plane,
         });
 
@@ -1436,6 +1440,7 @@ namespace moppe {
           .max_blur = frame.depth_of_field.max_blur,
           .near_strength = frame.depth_of_field.near_strength,
           .far_strength = frame.depth_of_field.far_strength,
+          .near_plane = frame.camera.near_plane,
           .far_plane = frame.camera.far_plane,
         });
       if (visibility.motion_blur)

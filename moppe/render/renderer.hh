@@ -109,6 +109,10 @@ namespace moppe {
       meters_t hearth_radius {};
     };
 
+    // Default clip distances in metres for the reversed-Z projection.
+    inline constexpr float camera_near_m = 0.15f;
+    inline constexpr float camera_far_m = 9000.0f;
+
     // Per-frame environment.  The view matrix already includes the
     // camera-shake rotation; the right/up/forward basis is derived
     // from it and replaces the old GL_MODELVIEW_MATRIX readback for
@@ -116,6 +120,10 @@ namespace moppe {
     struct FrameParams {
       Mat4 view;
       Mat4 proj; // reversed-Z perspective
+      // Depth reconstruction follows the active lens, including the
+      // short near plane inside a cab and long views from altitude.
+      meters_t near_plane = camera_near_m * u::m;
+      meters_t far_plane = camera_far_m * u::m;
       position_t camera_pos;
       direction_t cam_right, cam_up, cam_forward;
       // In an overhead view, part foreground branches along the line
@@ -216,13 +224,6 @@ namespace moppe {
       position_t focus;
       meters_t radius = 160.0f * u::m;
     };
-
-    // The scene camera's near and far planes, metres. The near one is
-    // close enough that a rider's eye a hand's breadth from a cab's wall
-    // (the bus's front seat) still sees the wall; the depth is reversed,
-    // so this costs the distance nothing.
-    inline constexpr float camera_near_m = 0.15f;
-    inline constexpr float camera_far_m = 9000.0f;
 
     // Two cascades share the sun's map: a sharp one over the camera's
     // neighbourhood and a coarse one reaching out to the haze, so shadows
