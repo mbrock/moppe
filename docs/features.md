@@ -952,7 +952,10 @@ build, test, and change the code; read this when working on a feature.
   so the original image can travel alone. The metadata includes the build,
   seed, generation profile, world dimensions and tag, in-game clock, elapsed
   time, weather, player and camera positions, view directions, vertical field
-  of view and viewport. Positions are in metres in X, Y, Z order with Y up.
+  of view, clipping distances and viewport. When driving, the report also
+  records the vehicle's position and orientation independently of the camera,
+  so a glance sideways or a rollover can be reconstructed. Positions are in
+  metres in X, Y, Z order with Y up.
   Add the camera's eye residual for the sub-millimetre render offset.
   Use `Shift+P` to capture a glitch and add a short note. The frame and its
   metadata are saved before the prompt opens. Type or paste a line and

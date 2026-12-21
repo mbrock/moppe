@@ -372,6 +372,33 @@ namespace moppe::game {
       data << std::quoted (machine_kind (*driver).name);
     else
       data << "null";
+    data << ", \"speed_kmh\": "
+         << frame.hud.speed.numerical_value_in (si::kilo<si::metre> / si::hour);
+    // The lens can look sideways or remain level in a rollover. Preserve
+    // the rendered body independently, including a bike's additional lean.
+    // A guest's machine belongs to the host, not to this player's fleet.
+    if (machine) {
+      visit (frame.actors.fleet, *machine, [&] (Machine, const auto& pose) {
+        data << ", \"vehicle_pose\": {\"position_m\": ";
+        vector (position_value (pose.position));
+        data << ", \"forward\": ";
+        if constexpr (requires { pose.render_orientation; }) {
+          vector (direction_value (pose.render_orientation));
+          data << ", \"up\": ";
+          vector (direction_value (pose.render_normal));
+          data << ", \"fork_rad\": " << radians_value (pose.fork);
+        } else {
+          vector (direction_value (pose.forward));
+          data << ", \"up\": ";
+          vector (direction_value (pose.up));
+        }
+        if constexpr (requires { pose.lean; })
+          data << ", \"lean_rad\": " << radians_value (pose.lean);
+        if constexpr (requires { pose.steer; })
+          data << ", \"steer_rad\": " << radians_value (pose.steer);
+        data << '}';
+      });
+    }
     data << "},\n  \"camera\": {\"position_m\": ";
     vector (position_value (camera.position));
     data << ", \"eye_residual_m\": ";
@@ -387,7 +414,10 @@ namespace moppe::game {
          << ", \"pitch_deg\": "
          << pitch_degrees (camera.forward).numerical_value_in (u::deg)
          << ", \"fov_deg\": "
-         << camera.field_of_view.numerical_value_in (u::deg) << ", \"mode\": \""
+         << camera.field_of_view.numerical_value_in (u::deg)
+         << ", \"near_m\": " << meters_value (camera.near_plane)
+         << ", \"far_m\": " << meters_value (camera.far_plane)
+         << ", \"mode\": \""
          << (frame.scene == FrameSceneMode::Cinematic ? "cinematic"
              : mode == CAM_CHASE                      ? "chase"
              : mode == CAM_FRONT                      ? "front"
