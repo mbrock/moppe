@@ -105,8 +105,16 @@ namespace moppe::terrain {
     struct RoadBend {
       grade_t start, finish;
 
-      bool rounded (meters_t length) const {
+      bool rounded (meters_t length, bool path) const {
         const auto bend = std::max (abs (start), abs (finish));
+        // A club lap is surveyed every two metres and a walk more
+        // closely still. Their shorter spans can turn further with a
+        // smaller displacement. Keep the bow within 35 cm of the chord.
+        // See road-can-bow in terrain.lisp.
+        if (path)
+          return bend > .0005f * grade[one] && bend < .36f * grade[one] &&
+                 length >= .25f * u::m &&
+                 length * bend.numerical_value_in (one) < 1.4f * u::m;
         return bend > .0005f * grade[one] && bend < .18f * grade[one] &&
                length >= 2.25f * u::m &&
                length * bend.numerical_value_in (one) < 2.f * u::m;
@@ -673,6 +681,34 @@ namespace moppe::terrain {
                               std::span<const grade_t> slopes) {
     if (points.size () < 2 || m_index.empty ())
       return;
+    // A yard can fill a search cell with metre-by-metre ground checks
+    // on a handful of straight walks. Keep the two spans meeting each
+    // bend and omit redundant samples between them. Graded runs need
+    // every station for their heights, banks and steering look-ahead.
+    std::vector<plan_position_t> line;
+    if (heights.empty () && slopes.empty () && points.size () > 4) {
+      line.push_back (points.front ());
+      for (std::size_t i = 1; i + 1 < points.size (); ++i) {
+        line.push_back (points[i]);
+        const auto step = points[i] - points[i - 1];
+        if (hypot (step) < .01f * u::m)
+          continue;
+        const auto way = direction_of (step);
+        const auto a = points[i];
+        auto last = meters_t {};
+        for (auto j = i + 1; j < points.size (); ++j) {
+          const auto delta = points[j] - a;
+          const auto along = meters_t (dot (delta, way));
+          if (along <= last || along > 8.f * u::m ||
+              hypot (delta - moppe::along (way, along)) > .012f * u::m)
+            break;
+          last = along;
+          i = j - 1;
+        }
+      }
+      line.push_back (points.back ());
+      points = line;
+    }
     std::map<std::size_t, std::vector<std::uint32_t>> additions;
     std::vector<std::pair<std::uint32_t, std::uint32_t>> ramps;
     const auto tail = m_index.size ();
@@ -791,7 +827,7 @@ namespace moppe::terrain {
       return;
     const auto& row = m_rows[rows_per_segment * segment + 2];
     const RoadBend bend { row[0] * grade[one], row[1] * grade[one] };
-    const auto rounded = bend.rounded (len);
+    const auto rounded = bend.rounded (len, false);
     const auto way = plan_value (run) / meters_value (len);
     const auto left = Vec2 (-way.z (), way.x ());
     const auto side = [&] (grade_t slope) {
@@ -1293,7 +1329,7 @@ namespace moppe::terrain {
       if (road)
         nearest_road = std::min (nearest_road, rank);
       const bool wins = rank < best_rank;
-      if (!wins && (road || distance >= junction))
+      if (!wins && (road || !slopes || seg_hw > 2.f || distance >= junction))
         continue;
       RoadSample sample;
       const float length = std::sqrt (length2.numerical_value_in (u::m * u::m));
@@ -1328,7 +1364,7 @@ namespace moppe::terrain {
       const auto run = length * u::m;
       const RoadBend bend { bend_a * grade[one], bend_b * grade[one] };
       const auto share =
-        road && bend.rounded (run)
+        bend.rounded (run, !road)
           ? bend.station (sample, on, side, run).numerical_value_in (one)
           : mitred (on, side, run, bend_a, bend_b);
       sample.along = (along_a + share * length) * u::m;
@@ -1345,7 +1381,12 @@ namespace moppe::terrain {
                                              -sample.half_width,
                                              sample.half_width);
       }
-      if (sample.benched && distance < junction) {
+      // Only walking paths share a junction profile. A racing
+      // bend is one bank. Measuring tilt from adjacent segment
+      // endpoints would tilt the tread twice, most of all near its
+      // centre, where the endpoint distance can change sign.
+      if (sample.benched && sample.half_width <= 2.f * u::m &&
+          distance < junction) {
         const auto fall = 1.f - road_smoothstep ({}, junction, distance);
         const auto w = fall * fall;
         bench_sum += meters_t (sample.bench_height.delta_from_zero ()) * w;
@@ -1371,7 +1412,7 @@ namespace moppe::terrain {
           apply_apron (best, here, link);
       } else if (best.benched) {
         best.bench_clearance = std::min (best.to_end, nearest_road - best_rank);
-        if (abs (best.across) < junction &&
+        if (best.half_width <= 2.f * u::m && abs (best.across) < junction &&
             bench_weights > .0001f * scale_factor[one])
           best.bench_height = surface_elevation_point (
             bench_sum / bench_weights.numerical_value_in (one));

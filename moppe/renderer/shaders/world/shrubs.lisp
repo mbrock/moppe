@@ -166,7 +166,7 @@
                  (span (* reach (+ 0.87 (* 0.13 lod))))
                  (visible (* (smoothstep 0.68 2.30 px)
                              (- 1.0 (smoothstep (* span 0.69) span dist))))
-                 (found (road-nearest road-segments road-index centre t))
+                 (found (road-search road-segments road-index centre t :paint))
                  (road (planting-road centre h found))
                  (faces (swizzle road :xy))
                  (verge (swizzle road :zw))

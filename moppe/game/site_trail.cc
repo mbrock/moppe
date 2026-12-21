@@ -10,6 +10,55 @@
 #include <cmath>
 
 namespace moppe::game {
+  std::vector<plan_position_t> round_site_walk (
+    std::span<const plan_position_t> knots,
+    nxt::function_ref<bool (plan_position_t, plan_position_t)> clear) {
+    std::vector<plan_position_t> walk;
+    walk.reserve (knots.size ());
+    for (std::size_t i = 0; i < knots.size (); ++i) {
+      const auto p = knots[i];
+      if (i == 0 || i + 1 == knots.size ()) {
+        walk.push_back (p);
+        continue;
+      }
+      const auto in = p - knots[i - 1], out = knots[i + 1] - p;
+      const auto leg = std::min (length (in), length (out));
+      if (leg < .85f * u::m) {
+        walk.push_back (p);
+        continue;
+      }
+
+      // Trim less than half of either leg. A quadratic through the two
+      // cuts, controlled by the original corner, departs furthest at its
+      // midpoint by trim * |outgoing - incoming| / 4. Leave at least
+      // 32 cm of the original 57 cm tread on the inside of a bend.
+      const auto a = direction_of (in), b = direction_of (out);
+      const auto spread = length (plan_value (b) - plan_value (a));
+      if (spread < .08f || spread > 1.65f) {
+        walk.push_back (p);
+        continue;
+      }
+      const auto trim =
+        std::min<meters_t> ({ .4f * leg, 2.4f * u::m, (1.f / spread) * u::m });
+      const auto from = along (a, -trim), to = along (b, trim);
+      const int steps = std::max (int (std::ceil (spread * 5.f)),
+                                  int (std::ceil (meters_value (trim) * 3.f)));
+      const auto before = walk.size ();
+      walk.push_back (p + from);
+      for (int j = 1; j <= steps; ++j) {
+        const auto t = float (j) / steps;
+        const auto q = p + (from * ((1.f - t) * (1.f - t)) + to * (t * t));
+        if (!clear (walk.back (), q)) {
+          walk.resize (before);
+          walk.push_back (p);
+          break;
+        }
+        walk.push_back (q);
+      }
+    }
+    return walk;
+  }
+
   std::vector<std::vector<plan_position_t>>
   SiteTrail::treads (const terrain::RoadSurface& roads,
                      std::size_t first) const {

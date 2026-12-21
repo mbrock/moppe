@@ -287,6 +287,22 @@ the path entirely in the terrain material also gives it the terrain's exact
 depth and sampling behavior; a separate translucent ribbon produced subpixel
 sparkle and could leak through distant terrain.
 
+## From road to doorstep
+
+At Fukušima, Kalna and the sauna, keep the points where people actually
+need to arrive. Between them a walker can cut a corner by up to 25 cm
+where the survey allows it. Check each chord of the rounded bend before
+sampling the ground for the walk. Give the painted path the same line.
+The renderer can skip redundant stations on a straight, level stretch.
+Keep the stations on either side of a bend and every graded sample.
+
+A road and a footpath make two different choices about the verge. The
+road has to hold the ground out to the foot of its earthworks. Grass
+and exposed soil meet at the edge of the tread. Carry the dirt right
+up to the shoulder, especially at a short pull-in. On an 80 km map one
+lookup cell can contain most of a garden. Check every arm in that cell
+even if the driveway went in last.
+
 ## Club downhills
 
 The club uses the scenic circuit for access. Each race has its own descent
@@ -312,6 +328,14 @@ Where the climb crosses a descent, its dirt track meets the edge of the
 racing line. The terrain and both tyres follow the surveyed cross section
 all the way to the foot of the bank. This keeps the takeoff intact even
 when the climb crosses the lip of a jump.
+
+The two-metre stations set the heights and the race clock. Between them
+[RoadSurface](../moppe/terrain/road_surface.cc) and the
+[terrain shaders](../moppe/renderer/shaders/world/terrain.lisp) use the
+same cubic bend and its normal. The bank takes its tilt from that section
+alone. Blending the height of every nearby arm is useful where two steep
+walking paths cross. On the inside of a hairpin that would measure a
+wheel's distance from several different endpoints and twist the track.
 
 ### How the club pays for it
 

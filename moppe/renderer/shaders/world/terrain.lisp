@@ -371,8 +371,11 @@
 ;;; RoadSurface::nearest, the near ribbon, field, grass and shadow.
 (define-shader-function road-can-bow (len bends kind)
   (let* ((bend (max (abs (swizzle bends :x)) (abs (swizzle bends :y)))))
-    (and (or (= kind 0.0) (= kind 2.0) (= kind 3.0) (= kind 4.0))
-         (> bend 0.0005) (< bend 0.18) (>= len 2.25) (< (* bend len) 2.0))))
+    (and (> bend 0.0005)
+         (if (or (= kind 1.0) (= kind 5.0))
+             (and (< bend 0.36) (>= len 0.25) (< (* bend len) 1.4))
+             (and (< kind 6.0) (< bend 0.18) (>= len 2.25)
+                  (< (* bend len) 2.0))))))
 
 (define-shader-function road-arc (len bends fraction)
   (let* ((a (swizzle bends :x))
@@ -429,9 +432,11 @@
           (road-offset (if road-looking
                            (buffer-element ,index road-slot)
                            (uint 0)))
+          ;; On the large map a single bucket can contain a whole
+          ;; garden. Dropping later arms leaves a square cut at its
+          ;; edge. As on the CPU, visit the full list for this cell.
           (road-count (if road-looking
-                          (min (buffer-element ,index (+ road-slot (uint 1)))
-                               (uint 64))
+                          (buffer-element ,index (+ road-slot (uint 1)))
                           (uint 0))))
      (counted-fold (k road-count best ,(if (eq mode :bench)
                                           '(vec2 0.0 0.0)
@@ -486,8 +491,20 @@
                     (if (and (>= lon lo) (<= lon hi)
                              (<= dist (+ (swizzle span :z) (swizzle span :w))))
                         (if (or (= kind 2.0) (= kind 6.0)) 24.0 12.0) 0.0))))
+              ;; The carriageway owns the formation through its batter.
+              ;; Dirt and grass meet at its actual shoulder. Compare the
+              ;; two treads there by distance to their respective edges
+              ;; so a narrow path cannot bite a slot out of a wide drive.
               (rank (if (> dist 11.5) 1.0e6
-                        (- (+ dist (* 7.0 is-path)) priority))))
+                        ,(if (eq mode :paint)
+                           `(let* ((widths (buffer-element ,segments
+                                              (+ (* s (uint 3)) (uint 2))))
+                                   (edge (- dist (swizzle widths :z)))
+                                   (lip (- edge (* 0.75 (swizzle widths :w)))))
+                              (if (> is-path 0.5)
+                                  (- edge bank)
+                                  (- lip priority (if (<= lip 0.0) 8.0 0.0))))
+                           '(- (+ dist (* 7.0 is-path)) priority)))))
          ,(cond
             ((eq mode :bench)
              ;; Accumulate the profiles of all arms of a walking junction,
@@ -498,14 +515,17 @@
                          (len (sqrt (max len2 1.0e-6)))
                          (side (/ (- (* (swizzle dir :x) (swizzle pa :y))
                                      (* (swizzle dir :y) (swizzle pa :x))) len))
-                         (t0 (road-mitred (/ lon len) side len (swizzle shape :xy)))
+                         (frame (road-coordinates (/ lon len) side len
+                                                  (swizzle shape :xy) kind))
+                         (t0 (swizzle frame :x))
+                         (half (swizzle shape :z))
                          (tilt (apron-pair slopes))
                          (fall (- 1.0 (smoothstep 0.0 3.75 dist)))
-                         (w (if (> slopes (uint 0)) (* fall fall) 0.0))
+                         (w (if (and (> slopes (uint 0)) (<= half 2.0))
+                                (* fall fall) 0.0))
                          (h (+ (mix (swizzle more :x) (swizzle more :y) t0)
                                (* (mix (swizzle tilt :x) (swizzle tilt :y) t0)
-                                  (min dist (swizzle shape :z))
-                                  (- (* 2.0 (step 0.0 side)) 1.0)))))
+                                  (clamp (swizzle frame :y) (- 0.0 half) half)))))
                     (+ best (* w (vec2 h 1.0))))
                   best))
             ((eq mode :deck)
@@ -688,15 +708,18 @@
 ;;; A footpath is narrower than one terrain triangle on large maps. Two
 ;;; separately sloped benches may differ by metres at the boundary between
 ;;; them. Both ribbons must choose exactly the same height at the same XZ.
-;;; This second pass is only for vertices on a nearby surveyed bench.
+;;; A racing bend is a single bank. The distance to the ends of its
+;;; neighbours is not a cross slope. Use the normal of its own curve.
 (define-shader-abstraction bench-level (xz road)
-  `(let* ((sum (road-search road-segments road-index ,xz
-                            (< (abs (road-point-across ,road)) 3.75) :bench))
+  `(let* ((lap (> (road-point-half-width ,road) 2.0))
+          (sum (road-search road-segments road-index ,xz
+                            (and (not lap) (< (abs (road-point-across ,road))
+                                             3.75)) :bench))
           (rut (abs (- (abs (road-point-across ,road)) 1.1))))
      (- (if (> (swizzle sum :y) 0.0001)
             (/ (swizzle sum :x) (swizzle sum :y))
             (road-point-bench-height ,road))
-        (if (> (road-point-half-width ,road) 2.0)
+        (if lap
             (* 0.065 (- 1.0 (smoothstep 0.0 0.6 rut))) 0.0))))
 
 ;;; The crowned tread's height at a road point.
@@ -2357,6 +2380,14 @@
                                (- rf-across rf-formation) road-batter))
            (road-point-along rf-road) rf-across)))
 
+;;; Walkers and wheels take slightly different lines on successive
+;;; outings. Vary the width over several strides, then fray both edges
+;;; in world space with the same flecks as the grass and exposed soil.
+(define-shader-function path-width (half along)
+  (+ half (* (min 0.14 (* half 0.17))
+             (+ (* 0.68 (sin (* along 0.83)))
+                (* 0.32 (sin (+ 1.8 (* along 1.94))))))))
+
 ;;; X covers the tread and the ground under a bridge deck, where
 ;;; nothing grows up through the planks. Y covers the mown verge for
 ;;; a couple of metres past the shoulder, frayed at its outer edge.
@@ -2371,10 +2402,12 @@
           ;; A broad competition bench also clears the shoulders:
           ;; leave room for the course flags and the rider's bars.
           (rv-half (road-point-half-width rv-road))
-          (rv-edge (mix (- rv-tread 0.05)
-                        (+ (* 0.94 rv-half) (* 0.95 (step 2.0 rv-half)))
-                        (road-point-footpath rv-road)))
           (rv-fray (* 0.9 (- (value-noise (* xz 0.7)) 0.5)))
+          (rv-edge (mix (- rv-tread 0.05)
+                        (+ (* 0.93 (path-width rv-half
+                                               (road-point-along rv-road)))
+                           (* 0.40 rv-fray) (* 0.95 (step 2.01 rv-half)))
+                        (road-point-footpath rv-road)))
           (rv-mow-scale (- 1.0 (* 0.55 (road-point-track rv-road)))))
      (vec2 (* (max (road-point-found rv-road) (road-point-deck rv-road))
               (- 1.0 (road-point-faint rv-road))
@@ -2430,21 +2463,38 @@
                                          micro meso edge-width)
   (let* ((fleck (- (swizzle meso :x) 0.5))
          (grain (- (swizzle micro :x) 0.5))
-         (d (+ (abs across) (* 0.37 fleck) (* 0.13 grain)))
-         (rim (smoothstep (* 0.50 half-width) half-width d))
-         (wear (- 1.0 (smoothstep 0.06 (* 0.78 half-width)
-                                  (abs (+ across (* 0.32 fleck))))))
+         (half (path-width half-width along))
+         (fray (+ (* 0.51 fleck) (* 0.17 grain)))
+         (d (+ (abs across) fray))
+         (rim (smoothstep (* 0.43 half) half d))
+         (wear (- 1.0 (smoothstep 0.06 (* 0.78 half)
+                         (abs (+ across (* 0.34 fleck)
+                                 (* 0.46 (wheel-drift along)))))))
          (soil (mix (vec3 0.35 0.255 0.17) (vec3 0.51 0.405 0.285) wear))
          (humus (mix soil (vec3 0.30 0.225 0.15) rim))
          (stone (* (smoothstep 0.54 0.80 (swizzle micro :w))
                    (+ 0.15 (* 0.75 rim))))
          (earth (* (mix humus (vec3 0.56 0.50 0.41) stone)
                    (+ 1.0 (* 0.7 grain) (* 0.38 fleck))))
-         (cover (line-cover d (+ half-width 0.08) (max 0.15 edge-width))))
-    (mix ground (only-where (> half-width 2.0) earth
-                  (racing-loam earth across along fleck grain
-                               (max 0.025 edge-width)))
-         (* (mix 0.98 0.68 is-faint) cover))))
+         ;; A four-metre drive has two wheel lines with tufts coming
+         ;; back between them. The broad club runs have a racing line.
+         (loam (only-where (> half-width 2.0) earth
+                 (racing-loam earth across along fleck grain
+                              (max 0.025 edge-width))))
+         (tread (only-where (= half-width 2.0) loam
+                  (let* ((off (- across (wheel-drift along)))
+                         (rut (abs (- (abs off) 0.78)))
+                         (track (- 1.0 (smoothstep 0.12 0.53
+                                         (+ rut (* 0.66 fray)))))
+                         (crown (- 1.0 (smoothstep 0.02 0.55
+                                         (+ (abs off) fray))))
+                         (grit (gravel-grains micro (swizzle meso :x)
+                                              along across 1.0)))
+                    (mix (mix earth grit (+ 0.12 (* 0.69 track)))
+                         ground (* crown (+ 0.40 (* 0.65 fleck)))))))
+         (soft (* 0.20 (min half-width 1.6)))
+         (cover (line-cover d (+ half 0.075) (max soft edge-width))))
+    (mix ground tread (* (mix 0.98 0.68 is-faint) cover))))
 
 ;;; The direction's length carries the coastal/coherence mask, not a unit
 ;;; vector across a headland's conflicting arrivals. This shapes materials

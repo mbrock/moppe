@@ -1,5 +1,6 @@
 #include <moppe/terrain/bilinear_ground.hh>
 #include <moppe/terrain/roads.hh>
+#include <moppe/terrain/trail.hh>
 
 #include <tests/test.hh>
 
@@ -1587,6 +1588,73 @@ MOPPE_TEST (the_whole_road_follows_the_arc_between_survey_stations) {
       last = at;
     }
   }
+}
+
+// A club lap has much shorter chords than the highway above. Use
+// the same curve for a signed bank, a walking path and a faint path.
+MOPPE_TEST (short_survey_spans_keep_the_path_and_its_bank_together) {
+  const auto point = [] (float angle, float aside) {
+    const auto a = angle * .01745329252f;
+    return plan_position (1000.f + (10.f - aside) * std::sin (a),
+                          550.f - (10.f - aside) * std::cos (a));
+  };
+  DownhillRun lap;
+  for (int i = -4; i <= 4; ++i) {
+    lap.points.push_back (point (i * 11.f, 0.f));
+    lap.heights.push_back (elevation (100.f));
+    lap.outslope.push_back (.05f * grade[one]);
+  }
+  enum Kind { banked, walk, faint };
+  for (const auto kind : { banked, walk, faint }) {
+    RoadNetwork network;
+    if (kind == faint)
+      network.roads.push_back ({ .kind = Road::Kind::Footpath,
+                                 .points = lap.points,
+                                 .heights = lap.heights,
+                                 .tier = WayTier::FaintPath });
+    RoadSurface trail (network, square (1000.f));
+    if (kind == banked)
+      trail.add_downhill (lap);
+    if (kind == walk)
+      trail.add_footpath (lap.points);
+    for (const auto across : { -.32f, 0.f, .32f }) {
+      auto last = trail.nearest (point (-27.75f, across));
+      for (int i = -110; i <= 110; ++i) {
+        const auto here = point (i * .25f, across);
+        const auto at = trail.nearest (here);
+        MOPPE_CHECK (at.found && at.kind == Road::Kind::Footpath);
+        MOPPE_CHECK (at.benched == (kind == banked));
+        MOPPE_CHECK_NEAR (meters_value (at.across), across, .002f);
+        MOPPE_CHECK (at.along > last.along);
+        MOPPE_CHECK (length (plan_value (at.direction) -
+                             plan_value (last.direction)) < .007f);
+        if (at.benched)
+          MOPPE_CHECK_NEAR (surface_elevation_value (at.bench_height),
+                            100.f + .05f * across,
+                            .002f);
+        last = at;
+      }
+    }
+  }
+}
+
+MOPPE_TEST (site_treads_keep_corners_and_endpoints_when_packed) {
+  std::vector<plan_position_t> line;
+  for (int i = 0; i <= 100; ++i)
+    line.push_back (plan_position (980.f + i, 110.f));
+  line.push_back (plan_position (1080, 112));
+  RoadSurface surface (RoadNetwork {}, square (1000.f));
+  surface.add_driveway (line);
+  MOPPE_CHECK (surface.segment_rows ().size () <
+               25 * RoadSurface::rows_per_segment);
+  for (auto p : line) {
+    const auto lane = surface.nearest (p);
+    MOPPE_CHECK (lane.found && !lane.benched);
+    MOPPE_CHECK_NEAR (meters_value (lane.across), 0.f, .001f);
+  }
+  const auto cap = surface.nearest (plan_position (80, 113));
+  MOPPE_CHECK_NEAR (meters_value (cap.along), 102.f, .001f);
+  MOPPE_CHECK_NEAR (meters_value (abs (cap.across)), 1.f, .001f);
 }
 
 MOPPE_TEST (a_bent_bridge_carries_the_road_arc_across_the_map_seam) {

@@ -560,8 +560,8 @@
                           (unpack-normal
                            (swizzle (sample-level normals linear-repeat uv 0.0)
                                     :xy))))
-                 (near-road (road-nearest road-segments road-index centre
-                                          (< horizontal 300.0)))
+                 (near-road (road-search road-segments road-index centre
+                                          (< horizontal 300.0) :paint))
                  (road (road-point road-segments road-index centre near-road))
                  (verge (road-margins road centre))
                  (strip (* (road-point-track road) (swizzle verge :x)))
@@ -1929,8 +1929,8 @@
            ;; Nothing grows on a road's tread or its bared batters: the
            ;; canopy's vertices are metres apart, wider than the tread, so
            ;; each fragment asks for itself, as the blades' cull does.
-           (road-found (road-nearest road-segments road-index field-xz
-                                     (< distance 400.0)))
+           (road-found (road-search road-segments road-index field-xz
+                                     (< distance 400.0) :paint))
            (road (planting-road field-xz (swizzle ground-position :y)
                                 road-found))
            (faces (swizzle road :xy))
@@ -2279,8 +2279,8 @@
                                         (swizzle land :w)))
                      (medium (plant-medium centre land flr g-norm rise
                                            stand uv))
-                     (road-found (road-nearest road-segments road-index
-                                               centre (< horiz-dist 400.0)))
+                     (road-found (road-search road-segments road-index
+                                               centre (< horiz-dist 400.0) :paint))
                      (road (planting-road centre h road-found))
                      (faces (swizzle road :xy))
                      (verge (swizzle road :zw))

@@ -205,6 +205,11 @@ namespace moppe::game {
           for (auto i = path->rbegin (); i != path->rend (); ++i)
             follow (plan (*i));
         }
+        // Keep the porch turn fixed. The same survey that cleared the
+        // route must also admit every shortcut around a bend.
+        walk.points = round_site_walk (walk.points, [&] (auto a, auto b) {
+          return clear (sample (a), sample (b), {});
+        });
         // The last step crosses the graded pad onto the free end of the
         // porch. The two car seats occupy the other end.
         walk.points.push_back (point (entry_x));

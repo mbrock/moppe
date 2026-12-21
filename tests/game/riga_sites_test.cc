@@ -1,5 +1,6 @@
 #include <moppe/game/places.hh>
 #include <moppe/game/riga_sites.hh>
+#include <moppe/game/site_trail.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/vehicle.hh>
 #include <moppe/shared/riga_walk.hh>
@@ -486,4 +487,60 @@ MOPPE_TEST (riga_kalna_refuses_an_embankment_above_a_flat_verge) {
   const auto sites = v.build ();
   MOPPE_CHECK (sites.kalna && !sites.kalna->roadside);
   MOPPE_CHECK (sites.kalna->driveway.empty ());
+}
+
+MOPPE_TEST (riga_rounds_the_turn_into_the_yard_before_laying_the_tread) {
+  RigaValley v;
+  const auto sites = v.build ();
+  MOPPE_CHECK (sites.fukusima && sites.kalna);
+  const auto& f = *sites.fukusima;
+  MOPPE_CHECK (f.approach.back () == f.arrival);
+  MOPPE_CHECK (sites.kalna->path.front () == sites.kalna->gate.at);
+  std::vector<plan_position_t> line;
+  for (const auto p : f.approach) {
+    const auto at = plan (p);
+    MOPPE_CHECK (
+      p == terrain::at_elevation (at, v.works.ground (at, v.land.ground (at))));
+    line.push_back (at);
+  }
+  v.pavement.add_footpath (line);
+  // A single abrupt turn of almost 70 degrees used to remain at the
+  // end of the lounge. The same curved stations now guide feet and soil.
+  meters_t walked {};
+  for (std::size_t i = 1; i < line.size (); ++i) {
+    const auto in = line[i] - line[i - 1];
+    MOPPE_CHECK (length (in) > .05f * u::m);
+    walked += length (in);
+    const auto tread = v.pavement.nearest (line[i]);
+    MOPPE_CHECK (tread.found && tread.kind == terrain::Road::Kind::Footpath);
+    MOPPE_CHECK (abs (tread.along - walked) < .02f * u::m);
+    if (i + 1 < line.size ()) {
+      const auto out = line[i + 1] - line[i];
+      MOPPE_CHECK (dot (plan_value (direction_of (in)),
+                        plan_value (direction_of (out))) > .94f);
+    }
+  }
+}
+
+MOPPE_TEST (site_walk_preserves_clearance_and_rejects_a_blocked_fillet) {
+  // A right turn over a periodic seam, still in one continuous image.
+  const std::array knots { plan_position (1020, 40),
+                           plan_position (1024, 40),
+                           plan_position (1024, 44) };
+  const auto path = round_site_walk (knots, [] (auto, auto) { return true; });
+  MOPPE_CHECK (path.size () > knots.size ());
+  MOPPE_CHECK (path.front () == knots.front () &&
+               path.back () == knots.back ());
+  for (auto p : path) {
+    const auto left = x_of (knots[1]) - x_of (p);
+    const auto rise = z_of (p) - z_of (knots[1]);
+    MOPPE_CHECK (std::min (left, rise) <= .25f * u::m);
+    MOPPE_CHECK (left >= meters_t {} && rise >= meters_t {});
+  }
+  // An obstacle just inside the bend vetoes the shortcut part way
+  // through. Leave no trace of even its initial, safe chords.
+  const auto blocked = round_site_walk (knots, [&] (auto, auto b) {
+    return z_of (b) < 40.1f * u::m || x_of (b) > 1023.9f * u::m;
+  });
+  MOPPE_CHECK (std::ranges::equal (blocked, knots));
 }

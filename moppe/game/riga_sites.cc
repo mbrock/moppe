@@ -1,6 +1,7 @@
 #include <moppe/game/riga_sites.hh>
 
 #include <moppe/game/places.hh>
+#include <moppe/game/site_trail.hh>
 #include <moppe/game/trail_drive.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/mov/box3d_vec.hh>
@@ -194,7 +195,23 @@ namespace moppe::game {
       // renderer and for adding a tread to the road surface.
       void trail (std::vector<position_t>& path,
                   std::initializer_list<plan_position_t> line) const {
-        for (const auto p : line) {
+        // Fit the turns between the authored landmarks before dividing
+        // long straights into footsteps. Check the finished pads as well
+        // as the natural bank, through the whole width of the tread.
+        const auto dry = [&] (plan_position_t a, plan_position_t b) {
+          const auto right = side (direction_of (b - a));
+          for (int j = -1; j <= 1; ++j) {
+            const auto across = along (right, j * .57f * m);
+            const auto p = a + across, q = b + across;
+            const auto y = works.ground (p, land.ground (p));
+            const auto z = works.ground (q, land.ground (q));
+            if (abs (z - y) > .5f * length (b - a) || y <= land.water (p) ||
+                z <= land.water (q))
+              return false;
+          }
+          return true;
+        };
+        for (const auto p : round_site_walk (line, dry)) {
           if (!path.empty ()) {
             const auto from = plan (path.back ());
             const auto d = p - from;
