@@ -104,6 +104,8 @@ namespace moppe::game {
 
     Prompt::Game invitations () {
       Prompt::Game game;
+      // At the destination there is no longer an exit to choose.
+      game.add (claim (Invitation::arrival, &PromptWindow::arrival));
       // The exit question owns the approach. An unanswered stop can
       // still win beyond the fork, but only inside its own window.
       game.add (claim (Invitation::junction, &PromptWindow::junction));

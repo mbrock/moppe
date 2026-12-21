@@ -10,6 +10,7 @@
 #include <moppe/platform/platform.hh>
 #include <moppe/render/screen.hh>
 #include <moppe/shared/local_route.hh>
+#include <moppe/terrain/route_graph.hh>
 
 #include <array>
 #include <cstddef>
@@ -91,6 +92,16 @@ namespace moppe::game {
     std::vector<Landing> stops;
     std::optional<Landing> landing;
     std::optional<RoadRide> paused;
+    struct Finish {
+      terrain::PlaceKind kind;
+      std::string name;
+      meters_t station, reach;
+      position_t mark;
+      std::optional<seconds_t> crossed {};
+    };
+    std::optional<Finish> finish;
+    // The completed pin outlives steering, until the rider steps off.
+    Directions::Way completed;
     struct Choice {
       render::ScreenBounds label, mark;
       meters_t station;
@@ -138,6 +149,7 @@ namespace moppe::game {
       stops.clear ();
       landing.reset ();
       paused.reset ();
+      finish.reset ();
       choices.clear ();
       lead.reset ();
       stopping.reset ();

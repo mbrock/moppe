@@ -26,9 +26,29 @@ namespace moppe::game {
 
   void MoppeGame::update_destination (bool refresh) {
     auto& nav = m_heads_up.navigator;
-    const auto& map = m_heads_up.map;
+    auto& map = m_heads_up.map;
+    if (m_point.completed && map.route () != m_point.completed)
+      m_point.completed.reset ();
+    if (m_point.completed && logic ().m_doing == Doing::on_foot ()) {
+      const auto here = plan (session ().subject_position ());
+      map.clear_waypoint ();
+      auto best = 600.f * u::m;
+      for (const auto& prop : m_places.convivial.props) {
+        if (!prop.route_place)
+          continue;
+        const auto& name = m_route_place_names[*prop.route_place];
+        const auto distance =
+          length (terrain::torus_offset (here, plan (prop.at), map.period ()));
+        if (distance > 12.f * u::m && distance < best && !name.empty () &&
+            name != m_point.completed->name) {
+          map.set_waypoint (plan (prop.at), name);
+          best = distance;
+        }
+      }
+      m_point.completed.reset ();
+    }
     const auto& road = m_point.paused ? m_point.paused : m_point.road;
-    if (!map.waypoint () || !map.waypoint_name () ||
+    if (m_point.completed || !map.waypoint () || !map.waypoint_name () ||
         (road && road->route && road->route == map.route ())) {
       m_trips.withdraw ();
       nav.draft.reset ();
@@ -66,6 +86,7 @@ namespace moppe::game {
     p.cancel_route ();
     p.road = std::move (ride);
     p.stops = survey_stops (*route, mode.machine);
+    prepare_finish (*route, mode.machine);
     const auto first = route->line.points.front ();
     p.target = PointTarget { ground.on_ground (first), {} };
     p.last_click = -1.f * u::s;

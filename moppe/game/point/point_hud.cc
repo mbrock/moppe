@@ -354,7 +354,7 @@ namespace moppe::game {
       !examining && line.phase == Line::Phase::biting && !line.from_boat;
     if (!examining && !going &&
         (!pointing () || (!cursor && !trees && !bite && p.path.empty () &&
-                          !p.lead && !p.paused)))
+                          !p.lead && !p.paused && !p.finish)))
       return;
     const Lens lens (camera, r);
     const bool riding = logic ().m_doing.way == Doing::Way::driving;
@@ -790,6 +790,69 @@ namespace moppe::game {
                           style,
                           render::TextAlign::Center);
     };
+    if (p.finish && p.finish->crossed) {
+      const auto& finish = *p.finish;
+      const auto elapsed = seconds_value (p.age - *finish.crossed);
+      const auto at =
+        terrain::nearest_image (finish.mark, camera.position, ground.period ());
+      const auto wave = std::fmod (elapsed, 1.2f) / 1.2f;
+      const auto light = (1.f - smoothstep (3.f, 4.f, elapsed)) * opacity[one];
+      const bool water = machine_kind (p.mode.machine).medium == Medium::water;
+      if (!p.braking || elapsed < 4.f) {
+        if (!p.destination ())
+          ring (at, 1.6f * u::m, true, water);
+        ring (at,
+              (1.6f + wave * 2.f) * u::m,
+              true,
+              water,
+              (1.f - wave) * opacity[one]);
+      }
+      if (const auto* font = ui.hud.font (); font && elapsed < 4.f) {
+        const auto unit =
+          std::clamp (lens.cy / 280.f, .74f * u::pt, 1.5f * u::pt);
+        const auto show = smoothstep (0.f, .22f, elapsed);
+        const auto alpha = show * light;
+        const auto y = std::max (margin + 36.f * unit, .38f * lens.cy) -
+                       (1.f - show) * 10.f * unit;
+        render::TextStyle style { .size = points_value (24.f * unit),
+                                  .alpha = opacity_value (alpha) };
+        const auto name = font->ellipsize (
+          finish.name,
+          style,
+          std::max (points_t {}, 1.8f * lens.cx - 100.f * unit));
+        const auto half =
+          .5f * font->measure (name, style) * u::pt + 25.f * unit;
+        const auto left = std::pair { lens.cx - half, y };
+        const auto right = std::pair { lens.cx + half, y };
+        constexpr DisplayColor pine (.025f, .16f, .15f);
+        stroke (left, right, amber, 48.f * unit, alpha);
+        stroke (left, right, pine, 44.f * unit, alpha);
+        // The gold route dot opens into a tick on the second note.
+        const auto beat = smoothstep (.1f, .31f, elapsed);
+        const auto dot = [&] (int x, int z) {
+          return std::pair { left.first + x * unit * beat,
+                             y + z * unit * beat };
+        };
+        stroke (
+          dot (-1, 0), dot (1, 0), amber, (9.f + 23.f * beat) * unit, alpha);
+        stroke (dot (-8, 0), dot (-2, 6), pine, 4.f * unit, beat * alpha);
+        stroke (dot (-2, 6), dot (9, -6), pine, 4.f * unit, beat * alpha);
+        ui.hud.draw_shaded (ui.text,
+                            lens.cx,
+                            y + 8.f * unit,
+                            name,
+                            style,
+                            render::TextAlign::Center);
+        render::DrawList::Object icon (ui.dl);
+        ui.dl.translate (points_value (right.first), points_value (y), 0.f);
+        ui.dl.scale (points_value (unit) * 3.f * scale_factor[one]);
+        draw_place_symbol (ui.dl,
+                           water ? terrain::PlaceKind::Harbor : finish.kind,
+                           {},
+                           {},
+                           alpha);
+      }
+    }
     if (p.paused && p.braking) {
       const auto& route = *p.paused->route;
       const auto at = p.paused->preview_lane (

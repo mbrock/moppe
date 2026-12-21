@@ -59,9 +59,9 @@ namespace moppe::game {
 
   enum class Guidance { keep, cancel };
 
-  enum class Invitation { none, junction, stop };
+  enum class Invitation { none, junction, stop, arrival };
   struct PromptWindow {
-    bool junction = false, stop = false, beyond_fork = false;
+    bool junction = false, stop = false, beyond_fork = false, arrival = false;
     bool operator== (const PromptWindow&) const = default;
   };
 

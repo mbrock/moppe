@@ -266,7 +266,13 @@ namespace moppe::game {
                   trip->sections.begin ();
         break;
       }
-      if (pull_over) {
+      if (environment ("MOPPE_DEMO_ARRIVAL")) {
+        section = std::ranges::lower_bound (trip->sections,
+                                            trip->distance - 102.f * u::m,
+                                            {},
+                                            &PostedRoute::Section::end) -
+                  trip->sections.begin ();
+      } else if (pull_over) {
         std::cerr << "pull-over " << m_route_place_names[pull_over->place]
                   << '\n';
         section = std::ranges::lower_bound (trip->sections,

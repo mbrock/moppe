@@ -52,6 +52,7 @@ namespace moppe::game {
   };
 
   struct Soundscape {
+    bool arrival = false;
     proportion_t wind {}, canopy {}, wind_shadow {}, river_shadow {}, birds {};
     Sound river, horn, diesel, sizzle;
     proportion_t farewell {}, throttle {}, downshift {};
@@ -77,6 +78,7 @@ namespace moppe::game {
   private:
     std::mutex m_mutex;
     Soundscape m_target, m_now;
+    int m_chime = rate;
     proportion_t m_duck {}, m_immersed {};
     std::uint32_t m_seed = 73491;
     radians_t m_reed {}, m_fifth {}, m_motor {}, m_gust {}, m_swell {};

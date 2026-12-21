@@ -528,9 +528,28 @@ namespace moppe::game {
       return radians_value (phase);
     };
     auto& s = m_now;
+    if (target.arrival && !s.arrival)
+      m_chime = 0;
+    s.arrival = target.arrival;
     m_voice.follow (target.body);
     m_soles.follow (target.boots);
     for (auto& frame : frames) {
+      // Two strikes a fifth apart. Let the second ring out across
+      // audio buffers, independently of the simulation's frame rate.
+      Sample chime {};
+      if (m_chime < rate) {
+        const auto age = m_chime++ * sample;
+        const auto bell = [] (frequency_t pitch, seconds_t t) -> Sample {
+          if (t < seconds_t {})
+            return {};
+          const auto phase = PI2 * (pitch * t).numerical_value_in (one);
+          const auto x = seconds_value (t);
+          return .13f * std::min (1.f, 180.f * x) * std::exp (-8.f * x) *
+                 (std::sin (phase) + .24f * std::sin (2.01f * phase));
+        };
+        chime =
+          bell (660.f * u::Hz, age) + bell (990.f * u::Hz, age - .15f * u::s);
+      }
       const auto move = [&] (Sound& sound, Sound goal, seconds_t tail) {
         follow (
           sound.gain, goal.gain, goal.gain > sound.gain ? .055f * u::s : tail);
@@ -655,7 +674,8 @@ namespace moppe::game {
         const auto bed_level = std::lerp (environment,
                                           .38f * ear.submerged,
                                           m_immersed.numerical_value_in (one));
-        frame[i] = std::clamp (bed_level + level (s.wearer) * body, -1.f, 1.f);
+        frame[i] =
+          std::clamp (bed_level + level (s.wearer) * body + chime, -1.f, 1.f);
       }
     }
     m_decks.mix (frames, s.decks, target);

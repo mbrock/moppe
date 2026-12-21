@@ -565,6 +565,9 @@ namespace moppe {
       void point_click ();
       std::vector<PointPlay::Landing> survey_stops (const PostedRoute&,
                                                     Machine) const;
+      std::optional<plan_position_t>
+      verge_at (const PostedRoute&, const PostedRoute::Turnoff&, Machine) const;
+      void prepare_finish (const PostedRoute&, Machine);
       void park_at_landing (plan_position_t);
       void resume_trip ();
       void answer_choice (PointPlay::Choice);

@@ -14,6 +14,8 @@
 namespace moppe::game {
   Soundscape MoppeGame::soundscape (const FrameView& frame) const {
     Soundscape scene;
+    scene.arrival = m_point.finish && m_point.finish->crossed &&
+                    m_point.age - *m_point.finish->crossed < .8f * u::s;
     // The camera turns the stereo image, but pulling back to see the
     // whole valley doesn't take the listener out from under the eaves.
     const auto feet = session ().subject_position ();
