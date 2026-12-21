@@ -5,6 +5,7 @@
 
 #include <moppe/nhal/shader_units.hh>
 #include <moppe/renderer/core/frustum.hh>
+#include <moppe/renderer/world/boulders_pass.hh>
 #include <moppe/renderer/world/field_texture.hh>
 #include <moppe/renderer/world/water_flow.hh>
 #include <moppe/renderer/world/water_pass.hh>
@@ -360,7 +361,8 @@ namespace moppe::nhal::world {
 
   void WaterPass::draw_ocean (const render::OceanParams& params,
                               const TerrainPass& terrain,
-                              const TerrainStandInfo& stand) {
+                              const TerrainStandInfo& stand,
+                              BouldersPass& boulders) {
     if (!terrain.have () || !m_levels || !m_beneath || !m_beneath_depth ||
         m_frame.scene_closed ())
       return;
@@ -377,6 +379,10 @@ namespace moppe::nhal::world {
     device.set_buffer (0, m_frame.frame_block ());
     device.set_uniforms (1, terrain.terrain_block (stand, water_info ()));
     device.set_uniforms (3, sea_block (m_frame.params ().elapsed));
+    const Lanes empty {};
+    const auto rocks =
+      m_flow ? boulders.river_rocks () : std::span<const Lanes> (&empty, 1);
+    device.set_buffer (7, device.upload (rocks));
     terrain.bind_contacts ();
     device.set_texture (0, terrain.heights ());
     device.set_texture (2, terrain.fine_heights ());

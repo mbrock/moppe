@@ -1,5 +1,6 @@
 #include <moppe/gfx/signal.hh>
 #include <moppe/renderer/world/boulder_hull.hh>
+#include <moppe/renderer/world/river_rocks.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -190,6 +191,157 @@ namespace moppe::nhal::world {
 
   void BoulderWindow::begin () {
     m_next.clear ();
+  }
+
+  RiverRock::RiverRock (const BoulderHull& hull) {
+    // Fit the azimuth from the second moments, then measure all six
+    // supports. A tilted block's centre need not be the seed position.
+    square_meters_t xx {}, xz {}, zz {};
+    for (const auto& p : hull.offsets) {
+      xx += x_of (p) * x_of (p);
+      xz += x_of (p) * z_of (p);
+      zz += z_of (p) * z_of (p);
+    }
+    const auto turn = .5f * std::atan2 ((2.f * xz).numerical_value_in (u::m2),
+                                        (xx - zz).numerical_value_in (u::m2));
+    const auto c = std::cos (turn), s = std::sin (turn);
+    axis = plan_unit_direction (Vec2 (c, s));
+    meters_t left {}, right {}, low {}, high {}, back {}, front {};
+    for (const auto& p : hull.offsets) {
+      const auto a = c * x_of (p) + s * z_of (p);
+      const auto b = c * z_of (p) - s * x_of (p);
+      left = std::min (left, a);
+      right = std::max (right, a);
+      back = std::min (back, b);
+      front = std::max (front, b);
+      low = std::min (low, y_of (p));
+      high = std::max (high, y_of (p));
+    }
+    const auto a = .5f * (left + right), b = .5f * (back + front);
+    centre = displacement (c * a - s * b, .5f * (low + high), s * a + c * b);
+    major = .5f * (right - left);
+    minor = .5f * (front - back);
+    height = .5f * (high - low);
+  }
+
+  void RiverRocks::begin () {
+    m_near.clear ();
+  }
+
+  void RiverRocks::include (std::span<const BoulderSeed> records,
+                            const position_t& eye,
+                            const plan_extent_t& period) {
+    for (const auto& seed : records) {
+      const auto& p = seed.centre_radius;
+      const auto radius = p[3] * u::m;
+      if (!(radius >= .18f * u::m))
+        continue;
+      const auto at =
+        terrain::nearest_image (position ({ p[0], p[1], p[2] }), eye, period);
+      const displacement_t delta = at - eye;
+      const meters_t range = delta.magnitude () - radius;
+      if (range < reach)
+        m_near.push_back ({ seed, delta, range });
+    }
+  }
+
+  std::span<const RiverRocks::RockLanes> RiverRocks::finish () {
+    m_next.clear ();
+    m_rows.assign (1, RockLanes {});
+    if (m_near.empty ()) {
+      m_shapes.clear ();
+      return m_rows;
+    }
+    const auto n = std::min (m_near.size (), capacity);
+    std::partial_sort (m_near.begin (),
+                       m_near.begin () + n,
+                       m_near.end (),
+                       [] (const Nearby& a, const Nearby& b) {
+                         if (a.range != b.range)
+                           return a.range < b.range;
+                         return a.seed.seed < b.seed.seed;
+                       });
+    const meters_t limit = n < m_near.size () ? m_near[n - 1].range : reach;
+    m_near.resize (n);
+    const auto by_seed = [] (const Shape& a, std::uint32_t id) {
+      return a.seed.seed < id;
+    };
+    // The working set survives between frames. A tile replacement may
+    // settle the same seed differently, so compare all shape inputs.
+    for (const auto& entry : m_near) {
+      const auto& key = entry.seed;
+      const auto cached = std::lower_bound (
+        m_shapes.begin (), m_shapes.end (), key.seed, by_seed);
+      if (cached != m_shapes.end () && cached->seed.seed == key.seed &&
+          cached->seed.normal == key.normal &&
+          cached->seed.centre_radius[3] == key.centre_radius[3] &&
+          cached->seed.bed == key.bed) {
+        m_next.push_back (*cached);
+        continue;
+      }
+      const auto& v = key.normal;
+      const BoulderHull hull (render::BoulderInstance {
+        .ground_normal = Vec3 (v[0], v[1], v[2]) * terrain::terrain_normal[one],
+        .radius = key.centre_radius[3] * u::m,
+        .seed = key.seed,
+        .bed = key.bed });
+      m_next.push_back ({ key, RiverRock (hull) });
+    }
+    // Cells share shapes. Each reference is two lanes, with the
+    // direction, transverse spans, centre and vertical span in metres.
+    std::array<std::uint32_t, side * side> cursor {};
+    const auto visit = [&] (std::size_t i, auto emit) {
+      const auto& rock = m_next[i].rock;
+      const auto p = m_near[i].offset + rock.centre;
+      const auto radius = std::max (rock.major, rock.minor);
+      const auto band = std::min (5.f * radius, radius + 4.f * u::m);
+      const auto cell = [] (meters_t d) {
+        return int (std::floor ((d / pitch).numerical_value_in (one))) +
+               side / 2;
+      };
+      for (int z = std::max (0, cell (z_of (p) - band));
+           z <= std::min (side - 1, cell (z_of (p) + band));
+           ++z)
+        for (int x = std::max (0, cell (x_of (p) - band));
+             x <= std::min (side - 1, cell (x_of (p) + band));
+             ++x)
+          emit (z * side + x, p);
+    };
+    for (std::size_t i = 0; i < n; ++i)
+      visit (i, [&] (int cell, displacement_t) { ++cursor[cell]; });
+    m_rows.resize (1 + side * side);
+    m_rows[0] = { float (side),
+                  1.f / meters_value (pitch),
+                  meters_value (limit),
+                  meters_value (reach) };
+    std::uint32_t start = 1 + side * side;
+    for (int i = 0; i < side * side; ++i) {
+      const auto size = cursor[i];
+      m_rows[1 + i] = { float (start), float (size), 0.f, 0.f };
+      cursor[i] = start;
+      start += 2 * size;
+    }
+    m_rows.resize (start);
+    for (std::size_t i = 0; i < n; ++i) {
+      const auto& rock = m_next[i].rock;
+      const auto& axis = plan_value (rock.axis);
+      visit (i, [&] (int cell, displacement_t p) {
+        m_rows[cursor[cell]++] = { meters_value (x_of (p)),
+                                   meters_value (z_of (p)),
+                                   meters_value (y_of (p)),
+                                   meters_value (rock.height) };
+        m_rows[cursor[cell]++] = { axis.x (),
+                                   axis.z (),
+                                   meters_value (rock.major),
+                                   meters_value (rock.minor) };
+      });
+    }
+    std::sort (
+      m_next.begin (), m_next.end (), [] (const Shape& a, const Shape& b) {
+        return a.seed.seed < b.seed.seed;
+      });
+    m_shapes.swap (m_next);
+    return m_rows;
   }
 
   void BoulderWindow::include (std::span<const BoulderSeed> records,

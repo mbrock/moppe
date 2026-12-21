@@ -5,6 +5,7 @@
 
 #include <moppe/renderer/core/shadow_pass.hh>
 #include <moppe/renderer/world/boulder_hull.hh>
+#include <moppe/renderer/world/river_rocks.hh>
 #include <moppe/renderer/world/terrain_pass.hh>
 
 #include <array>
@@ -40,6 +41,7 @@ namespace moppe::nhal::world {
                            std::span<const render::BoulderInstance> instances);
     void evict_boulder_tile (int tx, int tz);
     void begin_frame ();
+    std::span<const RiverRocks::RockLanes> river_rocks ();
     void record_ray_casters () const;
     std::span<const LocalStone> stones () const {
       return m_window.stones ();
@@ -77,7 +79,9 @@ namespace moppe::nhal::world {
     void allocate_cull_buffers ();
     void upload_tiles ();
     void draw_chips ();
-    bool near_tile (std::uint64_t key, const position_t& eye) const;
+    bool near_tile (std::uint64_t key,
+                    const position_t& eye,
+                    meters_t reach = 49.f * u::m) const;
 
     struct TileAllocation {
       std::uint32_t count = 0;
@@ -112,6 +116,7 @@ namespace moppe::nhal::world {
     std::array<int, 2> m_dimensions {};
     Transient m_block, m_shadow_block;
     BoulderWindow m_window;
+    RiverRocks m_river;
     std::vector<BoulderSeed> m_static_seeds;
     bool m_streaming = false;
     bool m_pool_full_logged = false;

@@ -1,4 +1,5 @@
 #include <moppe/renderer/world/boulder_hull.hh>
+#include <moppe/renderer/world/river_rocks.hh>
 
 #include <tests/test.hh>
 
@@ -137,6 +138,70 @@ namespace moppe::nhal::world {
     check (35, displacement ({ 1.453930f, -.539662f, -.947919f }));
     check (62, displacement ({ -1.427708f, .318873f, 1.344385f }));
     check (143, displacement ({ -1.340274f, -1.137962f, -.582252f }));
+  }
+
+  MOPPE_TEST (current_uses_a_section_of_the_rendered_rock) {
+    for (unsigned i = 0; i < 32; ++i) {
+      const BoulderHull hull (render::BoulderInstance {
+        .ground_normal = Vec3 (.6f, .8f, 0.f) * terrain::terrain_normal[one],
+        .radius = 2.4f * u::m,
+        .seed = i });
+      const RiverRock rock (hull);
+      const auto axis = plan_value (rock.axis);
+      MOPPE_CHECK (abs (length (axis) - 1.f) < .0001f);
+      const auto eps = .00001f * u::m;
+      meters_t high {}, low {};
+      for (const auto& p : hull.offsets) {
+        const auto d = p - rock.centre;
+        const auto a = x_of (d) * axis.x () + z_of (d) * axis.z ();
+        const auto b = z_of (d) * axis.x () - x_of (d) * axis.z ();
+        MOPPE_CHECK (abs (a) <= rock.major + eps);
+        MOPPE_CHECK (abs (b) <= rock.minor + eps);
+        high = std::max (high, y_of (d));
+        low = std::min (low, y_of (d));
+      }
+      MOPPE_CHECK (abs (high - rock.height) < eps);
+      MOPPE_CHECK (abs (low + rock.height) < eps);
+    }
+  }
+
+  MOPPE_TEST (current_bins_follow_loaded_tiles_across_world_and_cell_seams) {
+    RiverRocks grid;
+    const auto period = plan_extent (80000.f * u::m, 80000.f * u::m);
+    std::array<BoulderSeed, 3> rocks { {
+      { { 1, 150, 79999, 1.2f }, { 0, 1, 0 }, 123u },
+      { { .5f, 150, .25f, .03f }, { 0, 1, 0 }, 42u },
+      { { 1, 250, 79999, 1.f }, { 0, 1, 0 }, 3u },
+    } };
+    auto sample = [&] (position_t eye) {
+      grid.begin ();
+      grid.include (rocks, eye, period);
+      const auto table = grid.finish ();
+      MOPPE_CHECK (table[0][0] == RiverRocks::side);
+      const int s = RiverRocks::side;
+      const int centre = 1 + s * (s / 2) + s / 2;
+      const auto shape = table[std::size_t (table[centre][0])];
+      MOPPE_CHECK (shape[3] > 0.f);
+      for (int i = 1; i <= s * s; ++i) {
+        const auto first = std::size_t (table[i][0]);
+        const auto count = std::size_t (table[i][1]);
+        MOPPE_CHECK (first >= 1 + s * s && first + 2 * count <= table.size ());
+        MOPPE_CHECK (count <= 1);
+        if (count)
+          MOPPE_CHECK (table[first] == shape);
+      }
+      for (int cell : { centre, centre - 1, centre - s, centre - s - 1 })
+        MOPPE_CHECK (table[cell][1] == 1.f);
+      return shape;
+    };
+    const auto a = sample (position ({ 1, 151, -1 }));
+    MOPPE_CHECK (a == sample (position ({ 80001, 151, 79999 })));
+    rocks[0].centre_radius[3] *= 2.f;
+    const auto b = sample (position ({ 1, 151, -1 }));
+    MOPPE_CHECK (b[3] > a[3]);
+    grid.begin ();
+    const auto empty = grid.finish ();
+    MOPPE_CHECK (empty.size () == 1 && empty[0][0] == 0.f);
   }
 
   MOPPE_TEST (stones_follow_the_eye_across_a_seam_without_rebuilding) {

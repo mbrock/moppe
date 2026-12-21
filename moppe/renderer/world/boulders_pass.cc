@@ -265,13 +265,14 @@ namespace moppe::nhal::world {
 
   // Include chips and satellites just outside their parent's tile.
   bool BouldersPass::near_tile (std::uint64_t key,
-                                const position_t& eye) const {
+                                const position_t& eye,
+                                meters_t reach) const {
     const auto near_axis =
-      [] (meters_t at, meters_t period, int n, std::uint32_t tile) {
+      [reach] (meters_t at, meters_t period, int n, std::uint32_t tile) {
         const meters_t step = period / float (n);
         const meters_t centre = (float (tile) + .5f) * step;
         return abs (terrain::minimum_image_delta (centre - at, period)) <
-               step * .5f + 49.f * u::m;
+               step * .5f + reach;
       };
     return near_axis (x_of (eye),
                       x_of (m_period),
@@ -279,6 +280,16 @@ namespace moppe::nhal::world {
                       std::uint32_t (key >> 32)) &&
            near_axis (
              z_of (eye), z_of (m_period), m_dimensions[1], std::uint32_t (key));
+  }
+
+  std::span<const RiverRocks::RockLanes> BouldersPass::river_rocks () {
+    const auto& eye = m_frame.params ().camera_pos;
+    m_river.begin ();
+    m_river.include (m_static_seeds, eye, m_period);
+    for (const auto& [key, tile] : m_tile_allocations)
+      if (near_tile (key, eye, RiverRocks::reach + 24.f * u::m))
+        m_river.include (tile.seeds, eye, m_period);
+    return m_river.finish ();
   }
 
   void BouldersPass::begin_frame () {

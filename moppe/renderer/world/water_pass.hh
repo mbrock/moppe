@@ -15,6 +15,8 @@
 #include <vector>
 
 namespace moppe::nhal::world {
+  class BouldersPass;
+
   class WaterPass {
   public:
     WaterPass (core::FrameContext& frame, core::ShadowPass& shadow);
@@ -28,7 +30,8 @@ namespace moppe::nhal::world {
 
     void draw_ocean (const render::OceanParams& params,
                      const TerrainPass& terrain,
-                     const TerrainStandInfo& stand);
+                     const TerrainStandInfo& stand,
+                     BouldersPass& boulders);
 
     void draw_waterfalls (const render::Mesh& mesh,
                           const Mat4& model,

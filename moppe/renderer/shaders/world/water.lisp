@@ -852,6 +852,93 @@
      (mix (mix a b (swizzle local :x)) (mix c d (swizzle local :x))
           (swizzle local :y))))
 
+;;; Intersect an oriented hull approximation with the local water plane.
+;;; Estimate the level at the *rock*, so a sloping rapid does not cut a
+;;; different section at every fragment downstream. The ellipse gradient
+;;; gives the outward normal even for an oblique, flattened slab.
+(define-shader-function rock-stream (point down grade time a b)
+  (let* ((d (- (swizzle point :xz) (swizzle a :xy)))
+         (dy (+ (- (swizzle point :y) (swizzle a :z)) (dot d grade)))
+         (h (/ dy (max 0.05 (swizzle a :w))))
+         (slice (sqrt (max 0.10 (- 1.0 (* 0.82 h h)))))
+         (axis (swizzle b :xy))
+         (perp (vec2 (- 0.0 (swizzle axis :y)) (swizzle axis :x)))
+         (radii (max (vec2 0.04 0.04) (* slice (swizzle b :zw))))
+         (q (/ (vec2 (dot axis d) (dot perp d)) radii))
+         (ell (/ q radii))
+         (g (+ (* axis (swizzle ell :x)) (* perp (swizzle ell :y))))
+         (n (/ g (sqrt (max 0.00001 (dot g g)))))
+         (inc (dot down n))
+         (r2 (max 1.0 (dot q q)))
+         ;; Match the CPU bin extent, going to zero before a bin can
+         ;; drop this rock. Deep, drowned stones have no surface wake.
+         (size (max (swizzle b :z) (swizzle b :w)))
+         (band (min (* 5.0 size) (+ 4.0 size)))
+         (fade (* (- 1.0 (smoothstep 0.76 1.08 (abs h)))
+                  (- 1.0 (smoothstep (* 0.74 band) band (sqrt (dot d d))))))
+         ;; Zero normal current at the skin. Accelerate past the two
+         ;; shoulders, then recover with inverse square distance.
+         (turn (/ (- (* 0.55 down) (* 1.55 inc n)) r2))
+         (across (vec2 (- 0.0 (swizzle down :y)) (swizzle down :x)))
+         (radius (max 0.16 (* size slice)))
+         (along (/ (dot d down) radius))
+         (crossing (/ (dot d across) radius))
+         (eddy (sin (- (* 3.4 along) (* 4.3 time))))
+         (lane (abs (- crossing (* 0.13 eddy))))
+         (lee (* (smoothstep 0.26 0.95 along)
+                 (- 1.0 (smoothstep 1.3 4.9 along))))
+         (wake (* lee (- 1.0 (smoothstep 0.22 0.96 lane))))
+         (bow (+ (* (- 1.0 (smoothstep 0.0 0.6 inc))
+                    (- 1.0 (smoothstep 1.0 1.62 (sqrt r2))))
+                 (* lee 0.60 (- 1.0 (smoothstep 0.0 0.46 (abs (- lane 0.8))))))))
+    (* fade (vec4 (+ turn (* wake (- (* 0.17 eddy across) (* 0.31 down))))
+                  bow wake))))
+
+;;; One spatial lookup shared by foam, normals and motion vectors on
+;;; all quality settings. Leave standing water and distant pixels alone.
+(define-shader-abstraction river-obstruction (point flow dx dy time footprint running)
+  `(let* ((header (buffer-element river-rocks (uint 0)))
+          (side (swizzle header :x))
+          (p (swizzle ,point :xz))
+          (reach (swizzle header :w))
+          (limit (swizzle header :z))
+          (range (sqrt (dot ,point ,point)))
+          (weight (* ,running (- 1.0 (smoothstep 0.10 0.36 ,footprint))
+                     (- 1.0 (smoothstep (* 0.77 limit) (max 0.01 limit) range))))
+          (on (and (> side 0.0) (and (< (dot p p) (* reach reach))
+                                     (> weight 0.001))))
+          (empty (vec4 0.0 0.0 0.0 0.0)))
+     (only-where on empty
+       (let* ((cell (+ (* p (swizzle header :y)) (* side (vec2 0.5 0.5))))
+              (ix (clamp (floor (swizzle cell :x)) 0.0 (- side 1.0)))
+              (iz (clamp (floor (swizzle cell :y)) 0.0 (- side 1.0)))
+              (row (if on (uint (+ 1.0 ix (* iz side))) (uint 0)))
+              (span (buffer-element river-rocks row))
+              (plane (cross3 ,dx ,dy))
+              (ny (swizzle plane :y))
+              (grade (* (swizzle plane :xz) (/ ny (max 1.0e-20 (* ny ny)))))
+              (sum
+                (counted-fold (k (uint (swizzle span :y)) acc empty)
+                  (let* ((j (+ (uint (swizzle span :x)) (* k (uint 2))))
+                         (a (buffer-element river-rocks j))
+                         (b (buffer-element river-rocks (+ j (uint 1))))
+                         (effect (rock-stream ,point ,flow grade ,time a b)))
+                    (vec4 (+ (swizzle acc :xy) (swizzle effect :xy))
+                          (max (swizzle acc :zw) (swizzle effect :zw))))))
+              (correction (swizzle sum :xy)))
+         (* weight (vec4 (/ correction (sqrt (max 1.0 (dot correction correction))))
+                         (swizzle sum :zw)))))))
+
+;;; A bubble only follows the strongly deflected current while it
+;;; passes the stone. Integrate the local perturbation over a short
+;;; distance, preserving its instantaneous speed at peak visibility.
+;;; Extrapolating it through a full 3.7 s cycle stretches a tiny eddy
+;;; into a many-metre smear across the river.
+(define-shader-function past-rock (base local speed dt)
+  (let* ((d (* speed dt 1.65))
+         (nearby (/ dt (sqrt (+ 1.0 (* d d))))))
+    (+ (* base dt) (* local nearby))))
+
 (define-overlay-fragment water-fragment
     (:stage :fragment
      :inputs ((world-rel :vec3 :location 0)
@@ -867,6 +954,7 @@
                (motion :vec2 :location 1))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (contacts :storage-buffer :binding 12 :element :vec4)
+                 (river-rocks :storage-buffer :binding 7 :element :vec4)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (sea :uniform-block :binding 3 :members #.*sea*)
                  (heights :texture-2d :binding 0)
@@ -1003,17 +1091,20 @@
                                    (derivative-y gap-to-bank) footprint))
          (away (swizzle obstacle :xy))
          (incident (dot downstream away))
-         ;; Turn the moving pattern around the stone. Lose normal
-         ;; velocity, gain a little speed around each shoulder. The
-         ;; shorter displacement keeps the two flow phases coherent.
+         (deflection (river-obstruction world-rel downstream w-dx w-dy
+                                        time footprint lively))
+         (pace (* (max speed 0.3) (mix 0.6 1.0 (smoothstep 0.02 0.25 depth))))
+         (velocity (* (+ downstream (swizzle deflection :xy)) pace))
+         ;; At close range the sculpted contact field can further
+         ;; project the residual flow onto individual facets.
          (hold (* (swizzle obstacle :z) running
                   (exp (* -8.0 (max 0.0 gap-to-bank)))))
-         (diversion (* hold (min 0.62 (max speed 0.3))
-                       (- (* 0.34 downstream) (* 1.34 incident away))))
-         (current (+ (* downstream (max speed 0.3)
-                        (mix 0.6 1.0 (smoothstep 0.02 0.25 depth)))
-                     diversion
-                     (* runup (+ 0.22 (* 0.61 (swizzle coast-wave :x))))))
+         (diversion (* hold (- (* 0.18 velocity)
+                               (* 1.18 (dot velocity away) away))))
+         (background (+ (* downstream pace)
+                        (* runup (+ 0.22 (* 0.61 (swizzle coast-wave :x))))))
+         (turned (+ (* pace (swizzle deflection :xy)) diversion))
+         (current (+ background turned))
          ;; Any genuinely flowing stream descending a noticeable grade breaks
          ;; into directional riffles and aerated rapids rather than looking
          ;; like a tilted sheet of flat lake glass.
@@ -1031,10 +1122,9 @@
          (weight-b (- 1.0 weight-a))
          (contrast (/ 1.0 (sqrt (+ (* weight-a weight-a)
                                    (* weight-b weight-b)))))
-         (drift (* current cycle))
-         (at-a (+ (- xz (* drift (- phase-a 0.5)))
+         (at-a (+ (- xz (past-rock background turned speed (* cycle (- phase-a 0.5))))
                   (* (vec2 7.31 3.17) (floor age))))
-         (at-b (+ (- xz (* drift (- phase-b 0.5)))
+         (at-b (+ (- xz (past-rock background turned speed (* cycle (- phase-b 0.5))))
                   (* (vec2 4.13 8.29) (floor (+ age 0.5)))))
          (flowing (only-where (> running 0.0) (vec3 0.0 0.0 0.0)
                     (ripple-weight
@@ -1578,11 +1668,13 @@
                      (* 0.16 coast-gate (swizzle coast-wave :y)))))
          (whitecap (* open-sea (smoothstep 0.6 0.95 crest) 0.35))
          (post (swizzle lip :z))
-         (source (* (clamp (max (max (max (churn descent) trail)
-                                     (max fringe (max post lap)))
-                                (max surf whitecap))
-                           0.0 0.82)
-                    (- 1.0 frozen)))
+         (aerated (clamp (max (max (max (churn descent) trail)
+                                    (max fringe (max post lap)))
+                               (max surf whitecap))
+                          0.0 0.82))
+         (source (* (- 1.0 frozen)
+                    (min 0.96 (+ (* aerated (- 1.0 (* 0.84 (swizzle deflection :w))))
+                                 (* 0.5 (swizzle deflection :z))))))
          ;; Fast water draws its foam out into streaks along the current.
          (heading (heading-of current))
          ;; A steep run tumbles. Keep holes in the froth even at full
@@ -1621,17 +1713,18 @@
                     (speck-phase-b (fract (+ speck-age 0.5)))
                     (speck-weight-a (- 1.0 (abs (- (* 2.0 speck-phase-a)
                                                    1.0))))
-                    (carried (* current 3.7))
                     ;; At 70 km one float step is wider than a bubble.
                     (base (even-metres (swizzle eye :xz)))
                     (local (+ (swizzle world-rel :xz)
                               (- (swizzle eye :xz) base)))
                     (speck-a (foam-raft base
-                                (- local (* carried (- speck-phase-a 0.5)))
+                                (- local (past-rock background turned speed
+                                           (* 3.7 (- speck-phase-a 0.5))))
                                 (* (vec2 5.17 2.93) (floor speck-age))
                                 footprint))
                     (speck-b (foam-raft base
-                                (- local (* carried (- speck-phase-b 0.5)))
+                                (- local (past-rock background turned speed
+                                           (* 3.7 (- speck-phase-b 0.5))))
                                 (* (vec2 3.71 6.43) (floor (+ speck-age 0.5)))
                                 footprint)))
                (* (+ (* speck-weight-a speck-a)
