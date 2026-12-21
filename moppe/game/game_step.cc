@@ -578,12 +578,13 @@ namespace moppe::game {
       const auto d = terrain::torus_offset (
         moppe::plan (at), moppe::plan (berth.berth), places_period ());
       if ((aboard && (!m_point.finish || m_point.road)) ||
-          length (d) > 4.f * u::m || session ().hauling ()) {
+          length (d) > PointPlay::line_length || session ().hauling ()) {
         line.reset ();
         return;
       }
       if (!hull.asleep ()) {
-        const auto settle = 1.2f * u::s;
+        const auto settle =
+          std::max (1.2f * u::s, length (d) / (1.6f * u::m / u::s));
         auto slip = hull.velocity () -
                     velocity (x_of (d) / settle, {}, z_of (d) / settle);
         velocity_value (slip)[1] = 0.f;

@@ -2587,10 +2587,12 @@ namespace moppe::game {
         if (p.lead->helm (
               input, aim_at (at_height (p.lead->aim, y_of (here))), speed))
           return;
+        // The helm measures progress along the lane. Allow for the
+        // hull drifting abeam of the final sounding as it loses way.
         if (p.finish && p.finish->crossed &&
-            length (terrain::torus_offset (plan (here),
-                                           plan (p.finish->mark),
-                                           ground.period ())) < 4.f * u::m) {
+            length (terrain::torus_offset (
+              plan (here), plan (p.finish->mark), ground.period ())) <
+              PointPlay::line_length) {
           auto& line =
             p.mode.machine == Machine::boat ? p.boat_line : p.ski_line;
           line = p.finish->pier;

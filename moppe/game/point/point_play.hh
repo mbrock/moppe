@@ -102,6 +102,7 @@ namespace moppe::game {
     };
     std::optional<Finish> finish;
     // A line stays fast after dismounting, independently for each hull.
+    static constexpr auto line_length = 8.f * u::m;
     std::optional<std::size_t> boat_line, ski_line;
     // The completed pin outlives steering, until the rider steps off.
     Directions::Way completed;
