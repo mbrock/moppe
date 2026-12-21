@@ -318,6 +318,7 @@ namespace moppe::game {
       const terrain::Road* best_road = nullptr;
       terrain::RoadTunnel best_tunnel {};
       meters_t best_metric = -1e6f * u::m;
+      meters_t best_length {};
       for (const terrain::Road& road : roads.roads) {
         if (road.tunnels.empty () ||
             road.heights.size () != road.points.size ())
@@ -325,15 +326,17 @@ namespace moppe::game {
         for (const terrain::RoadTunnel& t : road.tunnels) {
           if (t.first < 2 || t.first >= t.last || t.last >= road.points.size ())
             continue;
-          const meters_t len =
-            hypot (road.points[t.last] - road.points[t.first]);
           const meters_t elev =
             terrain::surface_elevation_value (road.heights[t.first]) * u::m;
-          // Favour a long valley crossing in the standard shot. A pure
-          // length sort often shows the alpine pass twice.
-          const meters_t metric = alpine ? elev : len - .15f * elev;
-          if (metric > best_metric) {
+          // Opposite ends of the altitude range, even when the pass
+          // is also the longest bore in the world.
+          const meters_t metric = alpine ? elev : -elev;
+          const meters_t span =
+            hypot (road.points[t.last] - road.points[t.first]);
+          if (metric > best_metric ||
+              (metric == best_metric && span > best_length)) {
             best_metric = metric;
+            best_length = span;
             best_road = &road;
             best_tunnel = t;
           }

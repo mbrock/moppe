@@ -511,7 +511,8 @@
                   best))
             ((eq mode :deck)
               `(let* ((deck
-                        (only-where (and (= kind 2.0) (<= dist 11.5))
+                        (only-where (and (or (= kind 2.0) (= kind 6.0))
+                                         (<= dist 11.5))
                             (swizzle best :yz)
                           (let* ((span (buffer-element ,segments
                                            (+ (* s (uint 3)) (uint 2))))
@@ -521,11 +522,24 @@
                                  ;; and the (+x,-z) diagonal. Project one cell
                                  ;; along and across the span.
                                  (span-xy (max (max (abs dx) (abs dz)) 1.0e-6))
-                                 (past (max 0.0 (max (- 0.0 lon) (- lon len2))))
+                                 ;; A portal needs the same cut at its
+                                 ;; threshold only, never along the bore.
+                                 (past
+                                   (only-where (= kind 6.0)
+                                     (max 0.0 (max (- 0.0 lon) (- lon len2)))
+                                     (let* ((flags (shift-right
+                                                     (buffer-element ,index
+                                                       (+ (road-data s) (uint 2)))
+                                                     (uint 30))))
+                                       (min (if (> (logand flags (uint 1)) (uint 0))
+                                                (abs lon) 1.0e6)
+                                            (if (> flags (uint 1))
+                                                (abs (- lon len2)) 1.0e6)))))
                                  (side (- (abs (- (* dx (swizzle pa :y))
                                                   (* dz (swizzle pa :x))))
                                           (* (sqrt len2) (+ (swizzle span :z)
-                                                            (swizzle span :w)))))
+                                                            (if (= kind 6.0) 0.0
+                                                                (swizzle span :w))))))
                                  (beyond
                                    (max (/ past (max span-xy (abs (- dx dz))))
                                         (/ side (max span-xy (abs (+ dx dz)))))))
@@ -609,7 +623,8 @@
           (rp-half (if (> (swizzle rp-bends :z) 0.0)
                        (swizzle rp-bends :z)
                        (swizzle road-shape :x)))
-          (rp-shoulder (if (or (= rp-kind 2.0) (> (swizzle rp-bends :w) 0.0))
+          (rp-shoulder (if (or (= rp-kind 2.0) (= rp-kind 6.0)
+                              (> (swizzle rp-bends :w) 0.0))
                            (swizzle rp-bends :w)
                            (swizzle road-shape :y)))
           (rp-pa (vec2 (road-seam (- (swizzle rp-p :x) (swizzle rp-ends :x))
@@ -2328,22 +2343,24 @@
               (- 1.0 (smoothstep (+ rv-tread 1.6) (+ rv-tread 3.0)
                                  (+ rv-d rv-fray)))))))
 
+;;; Keep the short grass and every larger plant clear of the same vault.
+;;; The shoulder lane carries additional headroom for the contact wire.
+(define-shader-function tunnel-clearing (road height)
+  (let* ((ac (abs (road-point-across road)))
+         (hw (max (road-point-half-width road) 3.2))
+         (u (clamp (/ ac hw) 0.0 1.0))
+         (vault (+ 2.7 (* 2.7 (- 1.0 (* u u))) (road-point-shoulder road)))
+         (y (road-point-centre road)))
+    (and (> (road-point-tunnel road) 0.5)
+         (< ac (+ hw 1.2)) (> height (- y 2.8)) (< height (+ y vault 1.4)))))
+
 ;;; A plant needs both the cut or fill below it and the mown verge.
 ;;; Resolve the road only once. An empty bucket has neither and need
 ;;; not read segment zero or evaluate its grade, batter and edge noise.
 (define-shader-abstraction planting-road (xz height found)
   `(only-where (>= (swizzle ,found :w) 0.0) (vec4 0.0 0.0 0.0 0.0)
      (let* ((pr-road (road-point road-segments road-index ,xz ,found))
-            (pr-tun-ac (abs (road-point-across pr-road)))
-            (pr-tun-hw (max (road-point-half-width pr-road) 3.2))
-            (pr-tun-u (clamp (/ pr-tun-ac pr-tun-hw) 0.0 1.0))
-            (pr-tun-v (+ 2.7 (* 2.7 (- 1.0 (* pr-tun-u pr-tun-u)))
-                         (road-point-shoulder pr-road)))
-            (pr-tun-y (road-point-centre pr-road))
-            (pr-in-portal (and (> (road-point-tunnel pr-road) 0.5)
-                               (< pr-tun-ac (+ pr-tun-hw 1.1))
-                               (> ,height (- pr-tun-y 2.8))
-                               (< ,height (+ pr-tun-y pr-tun-v 1.4))))
+            (pr-in-portal (tunnel-clearing pr-road ,height))
             (pr-faces (road-earthwork pr-road ,xz ,height)))
        (if pr-in-portal
            (vec4 1.0 1.0 1.0 0.0)
@@ -4414,7 +4431,8 @@
          ;; Its zero 'built' would otherwise discard almost the entire
          ;; last row of the approach. Keep that row, level with the deck.
          ;; A separate road passing under the span must still disappear.
-         (abutting (and (> (road-point-deck road) 0.5)
+         (abutting (and (or (> (road-point-deck road) 0.5)
+                            (> (road-point-tunnel road) 0.5))
                         (or (= along-t 0.0) (= along-t 1.0))
                         (<= (abs across) inst-span)
                         (< (abs (- (road-point-centre road)

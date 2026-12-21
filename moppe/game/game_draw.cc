@@ -395,18 +395,18 @@ namespace moppe {
       // Fill depth from nearby vaults before shading the hillside above
       // them. Portal cutouts in that hillside need fragment tests.
       m_tunnels.draw (r, frame.camera.position);
-      m_terrain.render (r,
-                        frame.camera.position,
-                        frame.camera.projection * frame.camera.view,
-                        frame.terrain_distance);
-      m_bridges.draw (r, frame.camera.position);
-      m_places.city.draw (r, frame.camera.position);
       m_places.railway.draw (r,
                              m_places.rail,
                              m_places.lift,
                              rail_frame_time (),
                              m_sky.sky ().clock,
                              frame.camera.position);
+      m_terrain.render (r,
+                        frame.camera.position,
+                        frame.camera.projection * frame.camera.view,
+                        frame.terrain_distance);
+      m_bridges.draw (r, frame.camera.position);
+      m_places.city.draw (r, frame.camera.position);
       m_boulders.draw (r);
       m_mushrooms.follow (logic ().m_basket);
       m_mushrooms.draw (r, frame.camera.position);

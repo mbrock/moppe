@@ -223,10 +223,8 @@ namespace moppe::mov {
         return bank + (std::min (bank, under) - bank) *
                         (1.f - fade.numerical_value_in (one));
       };
-      if (road.bridge)
+      if (road.bridge || road.tunnel)
         return under_deck (field);
-      if (road.tunnel)
-        return field;
       const auto toe =
         terrain::RoadSurface::blend * (road.benched ? 1.6f : 1.f);
       const auto weight = hold (tread, tread + std::max (toe, 1.45f * cell));

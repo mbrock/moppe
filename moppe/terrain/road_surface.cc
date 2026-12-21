@@ -1233,17 +1233,29 @@ namespace moppe::terrain {
       if (distance > reach)
         continue;
       const square_meters_t lateral = (dx * pz - dz * px) * u::m * u::m;
-      if (deck && kind == 2.0f && length2 > zero) {
+      if (deck && (kind == deck_row || kind == tunnel_row) && length2 > zero) {
         // A terrain vertex is shared by six triangles. Its neighbours
         // are one step away along x, z and the (+x,-z) diagonal.
         // Project those three steps onto each axis of the span.
         const meters_t span = std::max (std::abs (dx), std::abs (dz)) * u::m;
-        const square_meters_t past =
+        square_meters_t past =
           std::max ({ -longitudinal, longitudinal - length2, zero });
+        if (kind == tunnel_row) {
+          // A single triangle can otherwise drag the last stretch of
+          // pavement up the mountain face. Clear only the cross section
+          // at either portal. Leave the roof between them intact.
+          const auto flags =
+            m_index[2 * m_buckets_x * m_buckets_z + words_per_segment * s + 2];
+          past = std::min (flags & deck_start ? abs (longitudinal)
+                                              : 1.e6f * u::m * u::m,
+                           flags & deck_end ? abs (longitudinal - length2)
+                                            : 1.e6f * u::m * u::m);
+        }
         const meters_t length =
           std::sqrt (length2.numerical_value_in (u::m * u::m)) * u::m;
         const square_meters_t side =
-          abs (lateral) - length * ((seg_hw + seg_sh) * u::m);
+          abs (lateral) -
+          length * ((kind == tunnel_row ? seg_hw : seg_hw + seg_sh) * u::m);
         const meters_t beyond =
           std::max (past / std::max (span, std::abs (dx - dz) * u::m),
                     side / std::max (span, std::abs (dx + dz) * u::m));

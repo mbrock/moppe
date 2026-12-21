@@ -1969,4 +1969,19 @@ MOPPE_TEST (external_railway_tunnel_bore_shares_cutouts_with_custom_vault) {
   MOPPE_CHECK (
     surface.portal_hole (plan_position (200.f, 500.f), elevation (65.5f)));
   MOPPE_CHECK (!surface.portal_hole (mid, elevation (90.f)));
+
+  // The near grid in an 80 km world can span almost five metres.
+  // Clear a triangle across each mitre, never the length of the bore.
+  const auto gap = [&] (meters_t x, meters_t z) {
+    RoadSurface::DeckClearance limit;
+    surface.nearest (plan_position (x, z), &limit);
+    return limit.beyond;
+  };
+  for (const auto x : { 200.f, 400.f, 1200.f }) {
+    MOPPE_CHECK (gap (x * u::m, 500.f * u::m) == meters_t {});
+    MOPPE_CHECK (gap ((x - 3.f) * u::m, 500.f * u::m) == 3.f * u::m);
+    MOPPE_CHECK (gap ((x + 3.f) * u::m, 500.f * u::m) == 3.f * u::m);
+    MOPPE_CHECK (gap (x * u::m, 510.f * u::m) > 5.f * u::m);
+  }
+  MOPPE_CHECK (gap (300.f * u::m, 500.f * u::m) > 5.f * u::m);
 }
