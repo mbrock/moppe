@@ -16,6 +16,23 @@ def output(*args, **kwargs):
     return subprocess.check_output(args, **kwargs)
 
 
+def recording_base(ref, inventory):
+    if not ref and inventory.exists():
+        warm = json.loads(inventory.read_text()).get("base", "")
+        # The worker evaluates the public base, never a patched flake.
+        inputs = ["flake.nix", "flake.lock", "moppe/platform/sdl/shell.nix"]
+        if (
+            re.fullmatch("[a-f0-9]{40}", warm)
+            and not subprocess.call(
+                ["git", "merge-base", "--is-ancestor", warm, "HEAD"],
+                stderr=subprocess.DEVNULL,
+            )
+            and not subprocess.call(["git", "diff", "--quiet", warm, "--", *inputs])
+        ):
+            return warm
+    return output("git", "merge-base", "HEAD", ref or "origin/master").decode().strip()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", choices=["chapel", "temple", "yawl"])
@@ -101,15 +118,7 @@ def main():
     elif args.action == "record":
         if not 1 <= args.seconds <= 120:
             parser.error("choose between 1 and 120 seconds")
-        ref = args.base or "origin/master"
-        if not args.base and path.exists():
-            warm = json.loads(path.read_text()).get("base", "")
-            if re.fullmatch("[a-f0-9]{40}", warm) and not subprocess.call(
-                ["git", "merge-base", "--is-ancestor", warm, "HEAD"],
-                stderr=subprocess.DEVNULL,
-            ):
-                ref = warm
-        base = output("git", "merge-base", "HEAD", ref).decode().strip()
+        base = recording_base(args.base, path)
         patch = output(
             "git", "diff", "--binary", "--no-ext-diff", "--no-textconv", base, "--"
         )

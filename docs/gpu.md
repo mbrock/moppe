@@ -67,8 +67,9 @@ local renderer. Never send code to a different runner as a fallback.
    the service before submitting work.
 2. Run `tools/gpu record ride --seconds 2 --size 640x360` from the repo root.
    Choose a scene from `tools/record`, 1–120 seconds and 640x360, 1280x720
-   or 1920x1080. The client uses chapel's prebuilt commit if it is an ancestor,
-   otherwise the merge base with `origin/master`. It sends a binary diff of
+   or 1920x1080. The client uses chapel's prebuilt commit if it is an ancestor
+   with the same flake, lock and Linux shell. Otherwise it uses the merge
+   base with `origin/master`. It sends a binary diff of
    tracked files against that commit, including local commits and unstaged
    changes. Stage new sources first. Review the printed diffstat before
    uploading. Keep credentials out. If the encoded patch exceeds Amp's 4 MiB
@@ -199,15 +200,21 @@ The unit runs `python3 -B tools/gpu-worker` from the checkout. It needs
 `GPU_USER` and `GPU_PROJECT` from the trusted Amp identity, `GPU_DEVICE` from
 the Vulkan log and `SSL_CERT_FILE` for Amp's public signing keys. Its Nix
 profile provides Python with PyJWT and cryptography, OpenSSL, Bubblewrap,
-Git, Bash, coreutils and tar. `.amp/in/gpu/{in,out}` are private, ignored
+Git, Nix, Bash, coreutils and tar. `.amp/in/gpu/{in,out}` are private, ignored
 directories. `worker.pem` is the public certificate for `key.pem` below.
 
-`~/.local/state/moppe-gpu/` holds the private key, jobs, tools, a seeded
-Moppe world cache in `cache/` and `devenv.sh` from `nix print-dev-env` with
-a persistent profile. To refresh the warm build, stop the unit, update the
-checkout and dev profile together, regenerate `devenv.sh`, rebuild `moppe`
-in `build/` and verify a headless hardware capture before restarting.
-Changing the flake in a ticket does **not** update this toolchain.
+`~/.local/state/moppe-gpu/` holds the private key, jobs, tools and a seeded
+Moppe world cache in `cache/`. Each job runs `nix print-dev-env` at its
+exact base revision and roots the shell in the job directory until expiry.
+Only the installed revision and commits on master can supply a flake.
+The worker rejects patches to the toolchain inputs inside the sandbox.
+Publish those changes to master before recording with them.
+
+To refresh the warm build, stop the idle unit, update the checkout and
+run `nix develop --profile ~/.local/state/moppe-gpu/devprofile`. Configure
+a clean `build/` with Ninja and RelWithDebInfo, build `moppe` and verify
+a headless hardware capture before restarting. A new toolchain on master
+works without this step. Refreshing saves later tickets a cold build.
 
 The host fetches missing public commits. Bubblewrap unpacks a Git archive
 in memory, applies changes and runs the build and capture without networking

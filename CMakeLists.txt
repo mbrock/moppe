@@ -65,7 +65,7 @@ option(MOPPE_WINDOWS_DESKTOP
   "On Windows, build the desktop game (SDL3 and Vulkan) rather than for Xbox"
   OFF)
 option(MOPPE_NHAL_RENDERER
-  "Build the NHAL renderer into the macOS game (needs luv-shaderc or nix)" ON)
+  "Build the NHAL renderer into the macOS game (needs Nix)" ON)
 option(MOPPE_BUILD_DEVELOPER_TOOLS
   "Build demos, experiments, testbeds, and command-line tools" OFF)
 option(MOPPE_UNITY_BUILD

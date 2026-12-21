@@ -31,7 +31,7 @@ Open <http://127.0.0.1:8080/>. A remote host should use HTTPS for WebGPU.
 ## Build and run
 
 Emscripten and Bun, once (`brew install emscripten bun` on the Mac), and
-luv-shaderc on `PATH` or Nix to fetch the pinned one. Then:
+Nix to fetch the flake's pinned luv-shaderc. Then:
 
 ```sh
 make web-serve

@@ -57,7 +57,7 @@ comparison, remove the `y` control above and add a top-level
 fixes its own unused lanes. Controls drive both. The canvas is 2:1, so
 each half is square. Reset restores the Markdown values.
 
-With [Emscripten and luv-shaderc](web.md) on PATH and the reader installed
+With [Emscripten and Nix](web.md) on PATH and the reader installed
 as above, run:
 
 ```sh

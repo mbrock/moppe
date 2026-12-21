@@ -18,9 +18,8 @@
 # sandbox however the job ends: when the base is HEAD the checkout's build
 # seeds it and only what the patch touches recompiles.
 #
-# Toolchain and state come from MOPPE_GPU_STATE (~/.local/state/moppe-gpu):
-# devenv.sh (`nix print-dev-env` of the checkout) and cache/ (a world
-# cache). bwrap and git come from PATH.
+# Nix resolves the public base's locked shell before entering the sandbox.
+# MOPPE_GPU_STATE (~/.local/state/moppe-gpu) holds the world cache.
 set -euo pipefail
 
 if [[ $# -ne 5 ]]; then
@@ -39,18 +38,23 @@ patch=$job/changes.patch
 
 repo=$(pwd -P)
 state=${MOPPE_GPU_STATE:-$HOME/.local/state/moppe-gpu}
-[[ -f $state/devenv.sh && -d $state/cache ]] ||
-  { echo "gpu-capture: no devenv.sh or cache/ in $state" >&2; exit 1; }
+[[ -d $state/cache ]] ||
+  { echo "gpu-capture: no cache/ in $state" >&2; exit 1; }
 result=$job/result
 rm -rf -- "$result"
 mkdir -m 700 -- "$result"
 
-# A base the checkout lacks comes anonymously from the public repository.
-if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-  git fetch --quiet --no-write-fetch-head https://github.com/mbrock/moppe \
-    "$base"
-fi
 head=$(git rev-parse HEAD)
+# Only evaluate trusted commits on the host, never a ticket's patch or
+# an arbitrary object that happens to be in the shared Git store.
+if [[ $base != "$head" ]] &&
+   ! git merge-base --is-ancestor "$base" origin/master 2>/dev/null; then
+  git fetch --quiet https://github.com/mbrock/moppe refs/heads/master
+  git merge-base --is-ancestor "$base" FETCH_HEAD ||
+    { echo "gpu-capture: base must be on master" >&2; exit 1; }
+fi
+nix print-dev-env --no-update-lock-file --profile "$job/devprofile" \
+  "git+file://$repo?rev=$base&allRefs=1" > "$job/devenv.sh"
 
 sandbox=(
   bwrap --unshare-all --die-with-parent --new-session --clearenv
@@ -62,7 +66,7 @@ sandbox=(
   --proc /proc --ro-bind /sys /sys
   --size $((1 << 30)) --tmpfs /tmp
   --overlay-src "$state/cache" --tmp-overlay /cache
-  --ro-bind "$state/devenv.sh" /env/devenv.sh
+  --ro-bind "$job/devenv.sh" /env/devenv.sh
   --ro-bind "$patch" /env/changes.patch
   --bind "$result" /out
   --setenv HOME /tmp/home
@@ -81,6 +85,7 @@ prelude='set -euo pipefail
 source /env/devenv.sh
 PATH=$(tr : "\n" <<<"$PATH" | grep -v -- -gamescope- | paste -sd:)
 export PATH
+command -v luv-shaderc
 unset VK_DRIVER_FILES VK_ICD_FILENAMES
 record () {
   tools/record /out/capture.mp4 "$GPU_SCENE" --seconds "$GPU_SECONDS" \
@@ -109,7 +114,12 @@ else
     build=(--ro-bind "$repo/build/_deps/mp-units-src" /env/mp-units)
   fi
   steps='if [[ -s /env/changes.patch ]]; then
+  inputs=$(sha256sum flake.nix flake.lock moppe/platform/sdl/shell.nix)
   "$GIT" apply --whitespace=nowarn /env/changes.patch
+  sha256sum --check --quiet <<<"$inputs" || {
+    echo "gpu-capture: use a master base with the requested Nix inputs" >&2
+    exit 1
+  }
 fi
 if [[ -d /env/build ]]; then
   cp -a /env/build build

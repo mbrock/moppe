@@ -1,4 +1,7 @@
+import contextlib
+import json
 import os
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -27,6 +30,35 @@ for name in ('capture.mp4', 'capture.png'):
     (path / 'result' / name).write_bytes(b'data')
 print('NHAL renderer on Vulkan (' + sys.argv[3] + ')')
 """
+
+
+class RecordingBaseTest(unittest.TestCase):
+    def test_warm_build_requires_matching_shell(self):
+        client = runpy.run_path(str(Path(__file__).with_name("gpu")))
+        with tempfile.TemporaryDirectory() as root, contextlib.chdir(root):
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", *args], text=True
+                ).strip()
+
+            git("init", "-q")
+            git("config", "user.name", "test")
+            git("config", "user.email", "test@example.org")
+            lock = Path("flake.lock")
+            lock.write_text("old")
+            git("add", "flake.lock")
+            git("commit", "-qm", "warm")
+            warm = git("rev-parse", "HEAD")
+            inventory = Path("queue.json")
+            inventory.write_text(json.dumps({"base": warm}))
+            git("commit", "--allow-empty", "-qm", "same tools")
+            git("update-ref", "refs/remotes/origin/master", "HEAD")
+            self.assertEqual(client["recording_base"](None, inventory), warm)
+            lock.write_text("new")
+            git("commit", "-qam", "new compiler")
+            git("update-ref", "refs/remotes/origin/master", "HEAD")
+            self.assertEqual(client["recording_base"](None, inventory),
+                             git("rev-parse", "HEAD"))
 
 
 class RecordSlotTest(unittest.TestCase):

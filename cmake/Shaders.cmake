@@ -1,15 +1,28 @@
-# Luv's Lisp shader compiler (luv-shaderc): from PATH, or else the version
-# this repository's flake pins. The lowered shaders depend on the compiler
-# too, so a new luv-shaderc relowers them.
-find_program(MOPPE_LUV_SHADERC luv-shaderc NO_CACHE)
+# Resolve once per configure, even if an older shell put another compiler
+# on PATH. Nix derivations and the offline GPU sandbox already have the
+# flake's native build inputs, but cannot call Nix themselves.
+find_program(moppe_nix nix NO_CACHE NO_CMAKE_FIND_ROOT_PATH)
+if(moppe_nix AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/flake.lock")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    flake.nix flake.lock)
+  execute_process(
+    COMMAND "${moppe_nix}" build --no-update-lock-file --print-out-paths
+      --out-link "${CMAKE_CURRENT_BINARY_DIR}/luv-shaderc"
+      "${CMAKE_CURRENT_SOURCE_DIR}#luv-shaderc"
+    OUTPUT_VARIABLE shaderc_package OUTPUT_STRIP_TRAILING_WHITESPACE
+    COMMAND_ERROR_IS_FATAL ANY)
+  set(MOPPE_LUV_SHADERC "${shaderc_package}/bin/luv-shaderc")
+elseif(DEFINED ENV{NIX_STORE} OR DEFINED ENV{NIX_BUILD_TOP})
+  find_program(MOPPE_LUV_SHADERC luv-shaderc NO_CACHE NO_CMAKE_FIND_ROOT_PATH)
+endif()
 if(MOPPE_LUV_SHADERC)
-  set(MOPPE_LUV_SHADERC_COMMAND ${MOPPE_LUV_SHADERC})
+  set(MOPPE_LUV_SHADERC_COMMAND ${MOPPE_LUV_SHADERC} --compact)
 else()
+  # Shader-free targets (e.g. the Windows fingerprint) need no Nix.
   set(MOPPE_LUV_SHADERC "${CMAKE_CURRENT_SOURCE_DIR}/flake.lock")
   set(MOPPE_LUV_SHADERC_COMMAND
-    nix run "${CMAKE_CURRENT_SOURCE_DIR}#luv-shaderc" --)
+    nix run "${CMAKE_CURRENT_SOURCE_DIR}#luv-shaderc" -- --compact)
 endif()
-list(APPEND MOPPE_LUV_SHADERC_COMMAND --compact)
 
 # Portable GPU terrain orogeny (moppe/terrain/shaders/orogeny.lisp), lowered
 # by luv-shaderc to MSL (Apple), SPIR-V (Linux/Windows Vulkan), or HLSL/DXIL
