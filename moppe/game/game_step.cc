@@ -414,8 +414,10 @@ namespace moppe::game {
     const Surroundings around = surroundings (&animals);
     if (m_point.nozzle_down)
       nozzle_pointer (dt);
+    assist_road (plan, input);
     const bool steering =
-      m_point.enabled && logic ().m_doing.way == Doing::Way::driving &&
+      (m_point.enabled || m_point.assisting) &&
+      logic ().m_doing.way == Doing::Way::driving &&
       (m_point.road || m_point.stopping || m_point.pull.held ||
        !m_point.path.empty () || m_point.search.pending ());
     const auto nearby = traffic (steering);
@@ -425,7 +427,8 @@ namespace moppe::game {
       m_point.cancel_route ();
       m_point.target.reset ();
       session ().adventure.reset ();
-    } else if (m_point.enabled && !logic ().m_sand.active) {
+    } else if ((m_point.enabled || m_point.assisting) &&
+               !logic ().m_sand.active) {
       follow_point (input, dt, around, nearby.all ());
     }
     // Route a clock hold through the bench's ordinary wait input. Sliding

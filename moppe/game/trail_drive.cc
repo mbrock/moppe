@@ -342,6 +342,32 @@ namespace moppe::game {
            abs (sample.across) <= sample.half_width + .25f * sample.shoulder;
   }
 
+  std::optional<RoadRide>
+  RoadRide::along_road (const terrain::RoadNetwork& network,
+                        const terrain::RoadSurface& surface,
+                        plan_extent_t period,
+                        plan_position_t here,
+                        direction_t heading,
+                        plan_position_t target) {
+    auto ride = choose (network, surface, period, here, heading, here);
+    if (!ride)
+      return {};
+    const riding::Cursor c {
+      network.roads[ride->road], ride->first, ride->offset, period
+    };
+    const auto axis = plan_value (c.tangent (ride->forward));
+    if (dot (axis, plan (direction_value (heading))) < .92f)
+      return {};
+    if (target != here) {
+      const auto to = choose (network, surface, period, here, heading, target);
+      if (!to || to->road != ride->road || to->forward != ride->forward ||
+          dot (axis,
+               plan_value (terrain::torus_offset (here, target, period))) < 1.f)
+        return {};
+    }
+    return ride;
+  }
+
   std::optional<RoadRide> RoadRide::choose (const terrain::RoadNetwork& network,
                                             const terrain::RoadSurface& surface,
                                             plan_extent_t period,
@@ -894,10 +920,17 @@ namespace moppe::game {
     // Limit the angle into either lane. Once abreast, stay out until
     // our rear bumper has cleared the other vehicle by a useful gap.
     const auto target = pass == Pass::out ? -left : lane;
-    const auto shift = .19f * length (lead.aim - lead.centre);
-    const auto aim =
-      lead.lateral + std::clamp (target - lead.lateral, -shift, shift);
-    lead.aim += keep_right (lead.way, aim - lane);
+    const auto shift = [&] (meters_t distance) {
+      const auto reach = .19f * distance;
+      const auto lateral =
+        lead.lateral + std::clamp (target - lead.lateral, -reach, reach);
+      return keep_right (lead.way, lateral - lane);
+    };
+    lead.aim += shift (length (lead.aim - lead.centre));
+    // Carry the same steering slope onto the road and the corner map.
+    // Don't promise a return to the lane until the rear bumper clears.
+    for (std::size_t i = 0; i < lead.guide.count; ++i)
+      lead.guide.at[i] += shift (float (i) * RoadGuide::stride);
   }
 
   std::optional<speed_t> traffic_limit (std::span<const MachineBody> others,

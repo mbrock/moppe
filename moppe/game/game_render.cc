@@ -524,7 +524,7 @@ namespace moppe {
         m_cursor_cue = drag     ? CursorCue::drag
                        : action ? CursorCue::choose
                                 : CursorCue::point;
-        if (m_point.enabled) {
+        if (m_point.enabled || m_point.assisting) {
           m_point.view = frame.camera;
           if (frame.visibility.game_hud &&
               (!m_heads_up.hud.hidden () || m_heads_up.wheel.open ()))

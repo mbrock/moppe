@@ -56,6 +56,13 @@ MOPPE_TEST (a_click_follows_the_chosen_road_through_a_crossing) {
                   lane ({ place (30), place (48), place (65), place (100) }),
                   lane ({ place (65, 36), place (65, 95) }) };
   const RoadSurface surface (roads, period);
+  const auto hold = [&] (plan_position_t target) {
+    return RoadRide::along_road (
+      roads, surface, period, place (44), east, target);
+  };
+  MOPPE_CHECK (hold (place (44)) && hold (place (78)));
+  MOPPE_CHECK (!hold (place (35)) && !hold (place (65, 78)) &&
+               !hold (place (75, 80)));
   auto ride = RoadRide::choose (
     roads, surface, period, place (37, 71), east, place (48, 65));
   MOPPE_CHECK (ride && ride->road == 1 && ride->forward);
@@ -1166,8 +1173,11 @@ MOPPE_TEST (school_bus_waits_then_clears_a_slow_bus_before_returning) {
       MOPPE_CHECK (lead->lateral > 1.f * u::m && gap > 11.f * u::m);
     if (abs (gap) < 9.f * u::m) {
       MOPPE_CHECK (lead->lateral < -1.f * u::m);
+      MOPPE_CHECK (z_of (lead->ahead (12.f * u::m)) < 63.f * u::m);
       passed = true;
     }
+    if (ride.pass == RoadRide::Pass::returning)
+      MOPPE_CHECK (z_of (lead->ahead (20.f * u::m)) > 65.f * u::m);
   }
   MOPPE_CHECK_NEAR (meters_value (z_of (car.position ())), 65.65f, .35f);
   MOPPE_CHECK (passed && ride.pass == RoadRide::Pass::home);

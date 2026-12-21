@@ -235,9 +235,16 @@ build, test, and change the code; read this when working on a feature.
   the gold chevrons at the bottom of the corner map to cycle through
   the same paces. Each rider keeps their choice across stops, new road
   clicks and trips from a fingerpost or the atlas.
+  Hold full throttle with the steering centred above 10 km/h to use
+  the same road guidance without a click. Release the throttle, steer,
+  brake or boost to take over. The gold line and chevrons move into
+  the passing lane and back with the rider. Watch the corner map for
+  **Following traffic**, **Passing** and **Merging back**.
   Click away from the road for a finite destination. Hold and sweep
   over the ground to keep riding toward a moving target. Pull farther
-  away to accelerate. A brass pin marks the target. Gold dots show
+  away to accelerate. Drag ahead along the road you're on to follow
+  its bends and pass slower traffic. Sweep off the road to steer freely
+  again. A brass pin marks the target. Gold dots show
   the checked route and pale dots trace a turn still being tested.
   The local rider looks for slopes the machine can climb without jets.
   The corner map reports **Finding a way**, **No clear route** or

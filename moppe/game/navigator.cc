@@ -1246,6 +1246,13 @@ namespace moppe::game {
         caption = "No clear route";
       else if (f.ride_state == RideState::searching)
         caption = "Finding a way";
+      else if (!f.expanded && f.ride && f.ride->pass == RoadRide::Pass::out)
+        caption = "Passing";
+      else if (!f.expanded && f.ride &&
+               f.ride->pass == RoadRide::Pass::returning)
+        caption = "Merging back";
+      else if (!f.expanded && f.lead && f.lead->following)
+        caption = "Following traffic";
       else if (active) {
         caption = active->name.empty () ? pin_title : active->name;
         if (const auto read = f.ride->readout ()) {

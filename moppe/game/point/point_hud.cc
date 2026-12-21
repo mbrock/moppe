@@ -352,7 +352,7 @@ namespace moppe::game {
     const auto& line = logic ().m_fishing.line;
     const bool bite =
       !examining && line.phase == Line::Phase::biting && !line.from_boat;
-    if (!examining && !going &&
+    if (!examining && !going && !p.assisting &&
         (!pointing () || (!cursor && !trees && !bite && p.path.empty () &&
                           !p.lead && !p.paused && !p.finish)))
       return;
@@ -1015,6 +1015,8 @@ namespace moppe::game {
         }
       }
     }
+    if (held && p.lead && p.target)
+      ring (p.target->at, .43f * u::m, true);
     const auto goal = p.destination ();
     const auto confirmed = !p.path.empty () && !p.search.pending ();
     const auto free_walk = p.target && !p.target->item && !p.target->fixture &&

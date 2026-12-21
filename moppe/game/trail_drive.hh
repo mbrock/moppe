@@ -56,6 +56,7 @@ namespace moppe::game {
     meters_t end {};
     speed_t cruise {};
     RoadGuide guide;
+    bool following = false;
 
     // At a distance along this lane, clamped to the preview's limits.
     plan_position_t ahead (meters_t distance) const;
@@ -141,7 +142,7 @@ namespace moppe::game {
     ThreePointTurn turn {};
     enum class Pass { home, out, returning } pass = Pass::home;
 
-    // Adjust only the steering target. The selected route and its right
+    // Adjust the steering target and guide. The route and its right
     // lane remain the reference for measuring progress and clearance.
     void overtake (RoadLead& lead,
                    const terrain::RoadNetwork& roads,
@@ -160,6 +161,14 @@ namespace moppe::game {
     [[nodiscard]] bool off_course (const RoadLead& lead) const;
 
     static bool selectable (const terrain::RoadSample& sample);
+    // A held control can take the lane under the wheels, never a U-turn
+    // or a different road under the pointer at a junction.
+    static std::optional<RoadRide> along_road (const terrain::RoadNetwork&,
+                                               const terrain::RoadSurface&,
+                                               plan_extent_t period,
+                                               plan_position_t here,
+                                               direction_t heading,
+                                               plan_position_t target);
     static std::optional<RoadRide> choose (const terrain::RoadNetwork&,
                                            const terrain::RoadSurface&,
                                            plan_extent_t period,

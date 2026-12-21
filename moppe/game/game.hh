@@ -580,6 +580,7 @@ namespace moppe {
       void walk_to (const PostedRoute& path);
       void advance_route ();
       TrafficSample traffic (bool include_parked);
+      void assist_road (const PlayPlan&, const InputFrame&);
       void stop_ride ();
       void slow_ride (InputFrame&, seconds_t, std::span<const MachineBody>);
       void steer_ride (InputFrame&,

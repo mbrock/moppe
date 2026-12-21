@@ -2032,13 +2032,13 @@ namespace moppe::game {
     const auto heading = s.subject_heading ();
     const bool postcard =
       m_letters.filming () && m_letters.carried () == Letter::postcard;
-    const auto guidance =
-      m_director.guidance ({ .manual = manual,
-                             .mode_changed = p.mode != logic ().m_doing,
-                             .cycle_camera = input.cycle_camera,
-                             .hang_on_foot = foot && input.hang_hammock,
-                             .postcard = postcard,
-                             .guiding = play_plan ().guiding () });
+    const auto guidance = m_director.guidance (
+      { .manual = manual && !p.assisting,
+        .mode_changed = p.mode != logic ().m_doing,
+        .cycle_camera = input.cycle_camera,
+        .hang_on_foot = foot && input.hang_hammock,
+        .postcard = postcard,
+        .guiding = p.assisting || play_plan ().guiding () });
     if (guidance == Guidance::cancel) {
       if (m_interaction.trees ())
         m_interaction.withdraw ();
@@ -2362,10 +2362,37 @@ namespace moppe::game {
     auto& p = m_point;
     if (!final && !p.pull.plan_due (p.search.pending ()))
       return;
-    p.road.reset ();
-    p.lead.reset ();
     p.stopping.reset ();
     if (const auto hit = point_target (!final)) {
+      // A moving pin on our own road steers by the lane, not by a chord
+      // across the next bend. Keep the cursor (and any pass) between picks.
+      if (!final && p.mode.way == Doing::Way::driving &&
+          machine_kind (p.mode.machine).medium == Medium::land) {
+        const auto ground = world_ground ();
+        const auto& world = ground.generated;
+        const auto here = plan (session ().subject_position ());
+        const auto heading = session ().subject_heading ();
+        const auto lane = RoadRide::along_road (world.roads (),
+                                                world.road_surface (),
+                                                ground.period (),
+                                                here,
+                                                heading,
+                                                plan (hit->at));
+        if (lane) {
+          if (!p.road || p.road->road != lane->road ||
+              p.road->forward != lane->forward) {
+            p.road = lane;
+            p.steering.parking = {};
+            p.progress = {};
+          }
+          p.target = hit;
+          p.path.clear ();
+          p.search.cancel ();
+          return;
+        }
+      }
+      p.road.reset ();
+      p.lead.reset ();
       if (p.mode == Doing::on_foot ())
         logic ().m_point_dir[1] = point_hand_aim (hit);
       // Tiny cursor shifts while stationary mustn't continually restart
@@ -2384,7 +2411,53 @@ namespace moppe::game {
         p.target = hit;
         point_route ();
       }
+    } else {
+      p.road.reset ();
+      p.lead.reset ();
     }
+  }
+
+  void MoppeGame::assist_road (const PlayPlan& plan, const InputFrame& input) {
+    auto& p = m_point;
+    const auto mode = logic ().m_doing;
+    const auto& demo = m_demo.options ();
+    const bool tracking = plan.pilot == Pilot::demo &&
+                          (demo.automatic_road || demo.road_mark) &&
+                          demo.name != "wheelie" && demo.name != "glide";
+    const bool hands_off =
+      (plan.pilot == Pilot::player || tracking) && plan.hands == Hands::world &&
+      !input.following_path && input.drive >= .95f * control_signal[one] &&
+      input.turn == control_signal_t {} && !input.run && !input.lean_back &&
+      !input.use && !input.toggle_mount && !input.cycle_camera &&
+      input.boost == proportion_t {} && !logic ().m_sand.active &&
+      !logic ().m_riga.yard.sliding && mode.way == Doing::Way::driving &&
+      mode.machine != Machine::snowmobile &&
+      machine_kind (mode.machine).medium == Medium::land &&
+      (!(mode.machine == Machine::bike || pedalled (mode)) ||
+       session ().ridden_bike ().grounded ());
+    if (p.assisting) {
+      if (!hands_off || p.mode != mode || !p.lead || p.lead->end < 5.f * u::m ||
+          p.lead->across > p.road->half_width + .5f * u::m)
+        p.cancel_route ();
+      return;
+    }
+    if (!hands_off || session ().subject_speed_kmh () < 10.f * u::km / u::h)
+      return;
+    const auto ground = world_ground ();
+    const auto here = moppe::plan (session ().subject_position ());
+    auto road = RoadRide::along_road (ground.generated.roads (),
+                                      ground.generated.road_surface (),
+                                      ground.period (),
+                                      here,
+                                      session ().subject_heading (),
+                                      here);
+    if (!road)
+      return;
+    p.cancel_route ();
+    p.target.reset ();
+    p.mode = mode;
+    p.road = road;
+    p.assisting = true;
   }
 
   void MoppeGame::stop_ride () {
@@ -2576,6 +2649,13 @@ namespace moppe::game {
       if (p.lead) {
         constexpr auto ease = .12f * proportion[one];
         p.lead->cruise -= portion (p.lead->cruise, portion (ease, reveal));
+        if (p.pull.dragging && p.target) {
+          const auto pull = gap (here, p.target->at);
+          const auto pace = ride_style (p.pace).drag *
+                            smoothstep (1.2f, 19.f, meters_value (pull));
+          p.lead->cruise = std::min (p.lead->cruise, pace);
+          p.pull.pace = p.lead->cruise;
+        }
       }
       if (p.lead && p.road->joined && p.finish && !p.finish->crossed &&
           !p.road->off_course (*p.lead) &&
@@ -2632,6 +2712,10 @@ namespace moppe::game {
         const auto turn = p.road->turn.advance (
           p.mode.machine, lane, s.subject_heading (), speed);
         if (!turn) {
+          if (!traffic.empty () && !p.road->route)
+            p.walls.gather (ground.generated.road_surface (),
+                            ground.period (),
+                            moppe::plan (here));
           p.road->overtake (lane,
                             ground.generated.roads (),
                             ground.period (),
@@ -2643,6 +2727,7 @@ namespace moppe::game {
                     lane.aim,
                     TrafficLane {
                       *p.road, ground.generated.roads (), ground.period () });
+          lane.following = plan.cruise < lane.cruise;
         }
         plan.angle = aim_at (at_height (lane.aim, y_of (here)));
         // A collision or a jump far off the lane gives control back.

@@ -85,6 +85,8 @@ namespace moppe::game {
     RideSteering steering;
     CruiseCamera vistas;
     std::optional<RoadRide> road;
+    // Holding forward borrows the lane controller until the rider lets go.
+    bool assisting = false;
     struct Landing {
       PostedRoute::Turnoff turnoff;
       plan_position_t park;
@@ -150,6 +152,7 @@ namespace moppe::game {
       look_ahead = false;
       pull.release ();
       road.reset ();
+      assisting = false;
       stops.clear ();
       landing.reset ();
       paused.reset ();
