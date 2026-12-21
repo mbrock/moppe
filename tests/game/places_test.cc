@@ -5,6 +5,7 @@
 #include <moppe/game/camp.hh>
 #include <moppe/game/convivial_places.hh>
 #include <moppe/game/game_session.hh>
+#include <moppe/game/market.hh>
 #include <moppe/game/parking.hh>
 #include <moppe/game/places.hh>
 #include <moppe/game/shore_plan.hh>
@@ -1255,6 +1256,19 @@ MOPPE_TEST (convivial_bench_shelter_kiosk_interactions_and_dusk_lanterns) {
     seat.has_footboard = true;
     const auto level = bench_at_hand (session, around);
     MOPPE_CHECK (level && level->seat == seat.at);
+    PlacesPlan lane;
+    lane.period = convivial.period;
+    auto day = std::make_shared<MarketDay> ();
+    day->neighbours.emplace_back ().bench = SiteFrame { seat.at, north };
+    lane.market = day;
+    around.places = &lane;
+    InputFrame sit;
+    sit.use = true;
+    press_buttons (session, surface, &around, sit);
+    MOPPE_CHECK (session.logic ().m_camp.resting);
+    MOPPE_CHECK (session.logic ().m_camp.gaze_pitch < inclination_t {});
+    session.logic ().m_camp = {};
+    around.places = nullptr;
     seat.at = bare->seat;
     seat.has_footboard = false;
   }
@@ -1293,6 +1307,7 @@ MOPPE_TEST (convivial_bench_shelter_kiosk_interactions_and_dusk_lanterns) {
   MOPPE_CHECK (session.logic ().m_camp.resting);
   MOPPE_CHECK (session.logic ().m_camp.place_rest.kind ==
                PlaceRest::Kind::bench);
+  MOPPE_CHECK (session.logic ().m_camp.gaze_pitch > inclination_t {});
   for (int i = 0; i < 60; ++i) {
     InputFrame hold;
     hold.drive = 1.0f * control_signal[one];

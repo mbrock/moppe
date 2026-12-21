@@ -66,7 +66,12 @@ namespace moppe::game::market {
       const auto slot = 2 * index++;
       if (!pair.at_seat (seat, period))
         continue;
-      auto left = pair.join - 7.f * s - now;
+      // Once the approach is in sight, let the visit play out. A
+      // second press must not skip the exchange and the entire round.
+      const auto lead = pair.join - 7.f * s;
+      if (now > lead - 1.f * s && now < pair.separate + 3.f * s)
+        continue;
+      auto left = lead - now;
       const bool later = left < 1.f * s;
       if (later)
         left += round_time;

@@ -92,6 +92,12 @@ kitchen than on the sixteen-minute drive out of Älgvik.
    roof, a steep approach or a long detour leaves just the guest under
    cover.
 
+The seat faces the hands. Use the mouse to look around or **Tab** to
+change camera. The offer to wait for the following round returns a
+few seconds after the neighbours part. For a filmed view use
+`MOPPE_WALK_CAMERA=welcome` from across the path, `shelter` from the
+side or `passing` to see the fork from above.
+
 At Sörtäppan the path before the roof was 121.93 m long. Sharing the
 roof moved the exchange 1.42 m uphill on the map. The neighbours walk
 122.53 m between the same two gates and meet 1.67 s later. There is

@@ -207,6 +207,16 @@ namespace moppe::game {
                  displacement (3.85f * m, 1.24f * m, 4.77f * m),
                  displacement ({}, 1.203f * m, .41f * m),
                  35.f * u::deg);
+        } else if (camera == "welcome" && p->bench) {
+          place (*p->bench,
+                 displacement (-.16f * m, .89f * m, 4.81f * m),
+                 displacement ({}, .83f * m, .79f * m),
+                 34.f * u::deg);
+        } else if (camera == "passing" && p->bench) {
+          place (*p->bench,
+                 displacement (.68f * m, 8.63f * m, 6.92f * m),
+                 displacement ({}, -.18f * m, 1.65f * m),
+                 46.f * u::deg);
         } else if (camera == "watch" && p->bench) {
           const auto& b = *p->bench;
           place (b,

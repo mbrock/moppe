@@ -3,6 +3,7 @@
 #include <moppe/game/affordances.hh>
 #include <moppe/game/keeper.hh>
 #include <moppe/game/lunar_realm.hh>
+#include <moppe/game/market.hh>
 #include <moppe/game/market_ride.hh>
 
 #include <moppe/game/bus.hh>
@@ -693,12 +694,25 @@ namespace moppe::game {
     case Verb::lie_down:
       lie_down (session);
       return;
-    case Verb::sit_bench:
-      if (around)
-        if (const std::optional<PlaceRest> spot =
-              bench_at_hand (session, *around))
-          sit_bench (session, *spot);
+    case Verb::sit_bench: {
+      if (!around)
+        return;
+      const auto spot = bench_at_hand (session, *around);
+      if (!spot)
+        return;
+      sit_bench (session, *spot);
+      // A seat beside a garden walk faces the baskets. Start with
+      // the hands in view and leave subsequent looks to the guest.
+      auto& camp = session.logic ().m_camp;
+      const auto* places = around->places;
+      if (camp.rest_progress == proportion_t {} && places && places->market)
+        for (const auto& pair : places->market->neighbours)
+          if (pair.at_seat (spot->seat, places->period)) {
+            camp.gaze_pitch = -.19f * inclination[u::rad];
+            break;
+          }
       return;
+    }
     case Verb::rest_shelter:
       if (around)
         if (const std::optional<PlaceRest> spot =

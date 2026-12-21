@@ -437,6 +437,13 @@ MOPPE_TEST (market_the_guest_leaves_room_for_both_baskets_and_the_old_path) {
   MOPPE_CHECK (offer.has_value ());
   MOPPE_CHECK_NEAR (
     seconds_value (offer->wait), seconds_value (n.join) - 7.f, .01f);
+  const auto during = [&] (seconds_t t) {
+    return next_call (a.day, seat.at, period, play_time (seconds_value (t)));
+  };
+  MOPPE_CHECK (!during (offer->wait));
+  MOPPE_CHECK (!during (n.join + 1.f * s));
+  const auto next = during (n.separate + 4.f * s);
+  MOPPE_CHECK (next && next->next_round && next->slot != offer->slot);
   for (int i = 0; i <= 94; ++i) {
     const auto trade = exchange (n, n.join + (i * .1f) * s, surface);
     for (const auto& person : trade.people) {
