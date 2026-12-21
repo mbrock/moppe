@@ -1,5 +1,6 @@
 #include <moppe/game/flocks.hh>
 #include <moppe/game/frame_view.hh>
+#include <moppe/game/oystercatcher_render.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -7,7 +8,7 @@ namespace moppe::game::sky {
   namespace {
     // Model coordinates in wingspans, looking along +Z. Keep the elbow
     // high as the hand comes down, splay the outer primaries like fingers.
-    void wings (render::DrawList& dl, const Pose& p, bool close, bool crane) {
+    void wings (render::DrawList& dl, const Pose& p, bool close, Kind kind) {
       const auto open = p.spread.numerical_value_in (one);
       if (open == 0)
         return;
@@ -29,8 +30,32 @@ namespace moppe::game::sky {
         const displacement_t tail = displacement ({}, {}, -.104f * u::m);
         const displacement_t wrist =
           elbow - displacement ({}, {}, .165f * u::m);
-        dl.color (crane ? DisplayColor (.61f, .61f, .59f)
-                        : DisplayColor (.14f, .17f, .21f));
+        dl.color (kind == Kind::crane ? DisplayColor (.61f, .61f, .59f)
+                                      : DisplayColor (.14f, .17f, .21f));
+        if (kind == Kind::oystercatcher) {
+          const auto bar = wrist + displacement ({}, {}, .066f * u::m);
+          const auto inner = tail + displacement ({}, {}, .068f * u::m);
+          const auto edge = wrist + (tip - wrist) * .52f;
+          const auto point =
+            tip - displacement (x * .07f * u::m, {}, .092f * u::m);
+          const auto triangle = [&] (auto a, auto b, auto c) {
+            dl.vertex (a);
+            dl.vertex (b);
+            dl.vertex (c);
+          };
+          dl.color (.055f, .06f, .078f);
+          triangle (root, inner, elbow);
+          triangle (inner, bar, elbow);
+          triangle (elbow, bar, tip);
+          triangle (tip, point, edge);
+          triangle (point, wrist, edge);
+          dl.color (.99f, .98f, .95f);
+          triangle (inner, tail, bar);
+          triangle (tail, wrist, bar);
+          triangle (bar, wrist, edge);
+          triangle (bar, edge, tip);
+          continue;
+        }
         dl.vertex (root);
         dl.vertex (tail);
         dl.vertex (elbow);
@@ -305,9 +330,12 @@ namespace moppe::game::sky {
         const auto at =
           terrain::nearest_image (p.feet, camera.position, period);
         const bool pied = f.kind == Kind::wagtail;
+        const bool oyster = f.kind == Kind::oystercatcher;
         const auto close =
           portraits && f.site != Site::roost &&
-          (at - camera.position).magnitude () < span * (pied ? 36.f : 9.f);
+          (at - camera.position).magnitude () < span * (oyster ? 52.f
+                                                        : pied ? 36.f
+                                                               : 9.f);
         if (close)
           --portraits;
         const bool crane = f.kind == Kind::crane;
@@ -317,15 +345,23 @@ namespace moppe::game::sky {
         dl.scale (
           meters_value (span), meters_value (span), meters_value (span));
         dl.translate (0, .14f, 0);
-        dl.rotate (-p.pitch, 1, 0, 0);
+        if (!oyster)
+          dl.rotate (-p.pitch, 1, 0, 0);
         dl.rotate (p.bank, 0, 0, 1);
         const auto look =
           libm::sin ((seconds_into_play (now) * 2.5f + i * 4.f) * u::rad);
         if (pied)
           wagtail_body (dl, p, close, .56f * look * u::rad);
+        else if (oyster)
+          oystercatcher::body (dl,
+                               p,
+                               close,
+                               i > 0 && f.count > 2 && f.lift == seconds_t {},
+                               .29f * look * u::rad,
+                               Oval { dl });
         else
           body (dl, p, crane, close, .91f * look * u::rad);
-        wings (dl, p, close, crane);
+        wings (dl, p, close, f.kind);
         dl.pop ();
       }
     }

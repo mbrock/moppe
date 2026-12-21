@@ -57,6 +57,9 @@ namespace moppe::game {
     Sound river, horn, diesel, sizzle;
     Sound whistle, trumpet, wings;
     Sound wagtail;
+    Sound pipe;
+    seconds_t pipe_age {};
+    bool pipe_answer = false;
     proportion_t farewell {}, throttle {}, downshift {};
     SaunaSound sauna;
     Sound fire, stones;
@@ -87,6 +90,7 @@ namespace moppe::game {
     std::uint32_t m_seed = 73491;
     radians_t m_reed {}, m_fifth {}, m_motor {}, m_gust {}, m_swell {};
     radians_t m_song {}, m_whistle {}, m_trumpet {};
+    radians_t m_pipe {};
     seconds_t m_phrase = -1.6f * u::s;
     frequency_t m_pitch = 2650.f * u::Hz;
     std::array<Stereo::value_type, rate / 2> m_echo {};

@@ -1,6 +1,7 @@
 #include <moppe/game/bird_shore.hh>
 #include <moppe/game/flocks.hh>
 #include <moppe/game/forest.hh>
+#include <moppe/game/oystercatcher.hh>
 #include <moppe/game/wagtail.hh>
 #include <moppe/game/world_places.hh>
 #include <moppe/gfx/signal.hh>
@@ -34,7 +35,12 @@ namespace moppe::game::sky {
         Voice::whistle },
       { .91f * u::m, 8.f * u::Hz, 22.f * u::m, 17.f * pace, 12.f * u::m },
       { .36f * u::m, 10.f * u::Hz, 16.f * u::m, 10.f * pace, .4f * u::m },
-      { .82f * u::m, 6.f * u::Hz, 35.f * u::m, 14.f * pace, 3.f * u::m },
+      { .82f * u::m,
+        6.f * u::Hz,
+        35.f * u::m,
+        14.f * pace,
+        3.f * u::m,
+        Voice::pipe },
       { 2.22f * u::m,
         2.45f * u::Hz,
         120.f * u::m,
@@ -56,7 +62,7 @@ namespace moppe::game::sky {
     const auto add = [&] (Site site,
                           std::vector<position_t> seats,
                           Kind kind = Kind::starling,
-                          int group = 0) {
+                          int group = 0) -> Flock& {
       const auto anchor = seats.front ();
       const auto n = static_cast<int> (seats.size ());
       out.push_back ({ .kind = kind,
@@ -65,6 +71,7 @@ namespace moppe::game::sky {
                        .seats = std::move (seats),
                        .count = group ? group : n,
                        .centre = anchor });
+      return out.back ();
     };
     const auto& house = places.base.house;
     if (house.valid) {
@@ -203,6 +210,7 @@ namespace moppe::game::sky {
       }
       feeding_run (Site::bank, std::move (strand));
     }
+    oystercatcher::settle (land, ground, home, seed, add);
     return out;
   }
 
@@ -302,7 +310,7 @@ namespace moppe::game::sky {
           const auto range = away.magnitude ();
           if (range < reach && range < nearest) {
             nearest = range;
-            if (f.lift == seconds_t {})
+            if (f.lift == seconds_t {} && f.kind != Kind::oystercatcher)
               f.escape = libm::atan2 (x_of (away), z_of (away));
           }
         }
@@ -312,6 +320,10 @@ namespace moppe::game::sky {
                  : std::max (seconds_t {}, f.safe - dt);
       const bool fly =
         decision.choose ({ f.safe > seconds_t {}, outing }) == Action::circle;
+      if (f.kind == Kind::oystercatcher) {
+        oystercatcher::step (f, fly, dt);
+        continue;
+      }
       f.returning = !fly;
       f.lift =
         std::clamp (f.lift + (fly ? dt : -dt * .65f), seconds_t {}, climb);
@@ -329,6 +341,8 @@ namespace moppe::game::sky {
                                 scalar_value (t * bird.beat) *
                                 (1.f + .025f * libm::sin (phase));
     const auto stroke = (.13f + .81f * libm::sin (beat)) * u::rad;
+    if (f.kind == Kind::oystercatcher)
+      return oystercatcher::pose (f, i, t, stroke);
     if (f.site == Site::roost) {
       // A travelling fold: neighbours turn together, with a delay down
       // the length of the stream. Keep the sky between the ribbons.

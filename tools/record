@@ -92,6 +92,7 @@
 #   wagtail   follow a white wagtail from gatepost to stone, with sound
 #   cranes    fly alongside the V crossing the water
 #   murmuration  a fold of starlings above the water at dusk
+#   oystercatchers  a piping pair leaving the wrack line
 #   animals   the stock grazing, seen from beside them, and walked up to
 #             so that they move off              (MOPPE_WALK=animals,
 #             MOPPE_ANIMAL_CAMERA=6; MOPPE_WALK=animals:moose and the
@@ -506,6 +507,11 @@ case $scene in
   wagtail) stage MOPPE_WALK=wagtail MOPPE_HUD=none MOPPE_WEATHER=clear MOPPE_CLOCK=9
     if [[ -z $sound ]]; then audio=1; fi
     : "${seconds:=6}" ;;
+  oystercatchers)
+    stage MOPPE_WALK="$scene" MOPPE_HUD=none MOPPE_WEATHER=clear MOPPE_CLOCK=9
+    set -- --world-size 10 "$@"
+    if [[ -z $sound ]]; then audio=1; fi
+    : "${seconds:=7}" ;;
   birds|cranes|murmuration)
     stage MOPPE_WALK="$scene" MOPPE_HUD=none MOPPE_WEATHER=clear
     if [[ $scene == murmuration ]]; then

@@ -43,6 +43,11 @@ as the herds. A remote approach can start a flush a packet later. Once the
 birds climb, their orbit no longer depends on the approach. No bird poses
 travel over the network.
 
+Record `oystercatchers` with `tools/record` to approach a feeding pair.
+Listen for the lookout at 35 m and the lower answer as the file takes off.
+They use odd entries from `bird_shores` and nearby open fields. The
+escape heading follows the bank, with open water to the right.
+
 Record `birds`, `cranes` or `murmuration` with `tools/record`. The walk
 scripts select real flocks in the plan; a world without the corresponding
 habitat won't stage that shot.

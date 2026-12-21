@@ -1617,6 +1617,19 @@ namespace moppe::game {
         s.cameras.watch_flock (i, front);
         break;
       }
+    } else if (script == "oystercatchers") {
+      const auto& flocks = s.session.logic ().m_flocks;
+      for (std::size_t i = 0; i < flocks.size (); ++i) {
+        const auto& f = flocks[i];
+        if (f.kind != sky::Kind::oystercatcher || f.site != sky::Site::coast ||
+            f.count != 2 || f.seed % 127 < 20 || f.seed % 127 > 118)
+          continue;
+        const auto inland =
+          unit_direction ({ -libm::cos (f.escape), 0, libm::sin (f.escape) });
+        stand = { moved (f.centre, along (inland, 37.f * u::m)), f.centre };
+        s.cameras.watch_flock (i, inland);
+        break;
+      }
     } else if (script == "birds" || script == "cranes" ||
                script == "murmuration") {
       const auto& flocks = s.session.logic ().m_flocks;
@@ -1999,6 +2012,11 @@ namespace moppe::game {
     }
     if (script == "wagtail") {
       if (t > 1.65f * u::s && t < 3.15f * u::s)
+        input.drive = ahead;
+      return input;
+    }
+    if (script == "oystercatchers") {
+      if (t > 1.6f * u::s && t < 5.f * u::s)
         input.drive = ahead;
       return input;
     }

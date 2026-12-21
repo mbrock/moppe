@@ -91,7 +91,10 @@ namespace moppe::game {
       if (!flock.count)
         continue;
       const auto voice = sky::traits (flock.kind).voice;
-      const auto reach = (voice == sky::Voice::trumpet ? 390.f : 48.f) * u::m;
+      const auto reach = (voice == sky::Voice::trumpet ? 390.f
+                          : voice == sky::Voice::pipe  ? 165.f
+                                                       : 48.f) *
+                         u::m;
       if ((terrain::nearest_image (flock.centre, ear, period) - ear)
             .magnitude () > reach + 32.f * u::m)
         continue;
@@ -107,6 +110,27 @@ namespace moppe::game {
           const auto sound = source (leader.feet, 28.f * u::m);
           if (sound.gain > scene.wagtail.gain)
             scene.wagtail = sound;
+        }
+        continue;
+      }
+      if (voice == sky::Voice::pipe) {
+        // The guard calls on the ground. The far end of the file
+        // answers, then the two trade shorter notes over the water.
+        if (flock.lift > seconds_t {} && flock.safe > seconds_t {}) {
+          for (auto start : { 0.f, .39f, .93f, 1.22f, 1.48f }) {
+            const auto age = flock.lift - start * u::s;
+            if (age < seconds_t {} || age >= .20f * u::s)
+              continue;
+            const bool answer = start == .39f || start == 1.22f;
+            const auto at =
+              answer ? sky::pose (flock, flock.count - 1, now) : leader;
+            const auto sound = source (at.feet, reach);
+            if (sound.gain > scene.pipe.gain) {
+              scene.pipe = sound;
+              scene.pipe_age = age;
+              scene.pipe_answer = answer;
+            }
+          }
         }
         continue;
       }

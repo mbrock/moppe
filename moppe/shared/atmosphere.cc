@@ -577,6 +577,14 @@ namespace moppe::game {
       move (s.river, target.river, .22f * u::s);
       move (s.whistle, target.whistle, .04f * u::s);
       move (s.trumpet, target.trumpet, .09f * u::s);
+      follow (s.pipe.gain,
+              target.pipe.gain,
+              target.pipe.gain > s.pipe.gain ? .009f * u::s : .021f * u::s);
+      follow (s.pipe.pan, target.pipe.pan, .025f * u::s);
+      if (target.pipe.gain > proportion_t {}) {
+        follow (s.pipe_age, target.pipe_age, .012f * u::s);
+        s.pipe_answer = target.pipe_answer;
+      }
       move (s.wings, target.wings, .045f * u::s);
       move (s.horn, target.horn, .37f * u::s);
       move (s.diesel, target.diesel, .16f * u::s);
@@ -643,6 +651,17 @@ namespace moppe::game {
         .026f * std::sin (whistle + .2f * std::sin (2 * whistle));
       const auto brass =
         .045f * (std::sin (trumpet) + .66f * std::sin (3 * trumpet));
+      // A hard consonant, a fast upsweep and a hooked, ringing vowel.
+      auto kleep = 0.f;
+      if (s.pipe.gain > .0001f * proportion[one]) {
+        const auto x = seconds_value (s.pipe_age);
+        const auto pitch = (1450.f + 990.f * smoothstep (0.f, .045f, x) -
+                            580.f * smoothstep (.105f, .2f, x)) *
+                           u::Hz;
+        const auto a = cycle (m_pipe, pitch * (s.pipe_answer ? .91f : 1.f));
+        kleep = .079f * (std::sin (a) + .34f * std::sin (2 * a) +
+                         .11f * std::sin (3 * a));
+      }
       // Two slightly beating ranks, with more brass under pressure.
       const auto a = cycle (m_reed, (146.f + .35f * gust) * u::Hz);
       const auto b = cycle (m_fifth, (219.7f + .29f * swell) * u::Hz);
@@ -699,7 +718,7 @@ namespace moppe::game {
         const auto pan = (.064f + ear.pop) * noise ();
         const auto environment =
           level (s.whistle) * calls + level (s.trumpet) * brass +
-          level (s.wagtail) * pied +
+          level (s.wagtail) * pied + level (s.pipe) * kleep +
           level (s.wings) * .28f * (ear.air - ear.bass) +
           bed * (wash + song * (i ? .54f : 1.f)) + level (s.horn) * horn +
           echo + level (s.diesel) * engine + level (s.bike.pipe) * bike +

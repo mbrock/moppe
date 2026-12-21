@@ -413,6 +413,20 @@ namespace moppe::game {
         session.camera ().place_about (
           bird.feet, eye, along (up, .045f * u::m));
         m_lens = Lens { 17.f * u::deg };
+      } else if (flock.kind == sky::Kind::oystercatcher) {
+        const auto rise = smoothstep (.28f, 1.8f, seconds_value (flock.lift));
+        const auto forward =
+          unit_direction ({ libm::sin (bird.yaw), 0, libm::cos (bird.yaw) });
+        const auto side =
+          unit_direction ({ -libm::cos (bird.yaw), 0, libm::sin (bird.yaw) });
+        const auto eye = along (side, (1.24f + 2.2f * rise) * u::m) +
+                         along (forward, (.38f - 2.3f * rise) * u::m) +
+                         along (up, (.42f + .55f * rise) * u::m);
+        session.camera ().place_about (bird.feet,
+                                       eye,
+                                       along (up, .13f * u::m) -
+                                         along (forward, .72f * rise * u::m));
+        m_lens = Lens { (22.f + 13.f * rise) * u::deg };
       } else if (flock.site == sky::Site::passage) {
         session.camera ().place_about (bird.feet,
                                        displacement (Vec3 (4, -3, 9)),

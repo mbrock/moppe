@@ -119,6 +119,31 @@ MOPPE_TEST (wagtail_waits_on_the_next_post_until_a_second_approach) {
   MOPPE_CHECK (approach (5.f * u::m) == stone);
 }
 
+MOPPE_TEST (oystercatchers_warn_then_leave_in_file_toward_the_water) {
+  const auto ground = animals_test_country ();
+  const auto seat = position (Vec3 (100, 103, 50));
+  sky::Flock pair { .kind = sky::Kind::oystercatcher,
+                    .site = sky::Site::coast,
+                    .seats = { seat, position (Vec3 (100, 103, 49)) },
+                    .count = 2,
+                    .centre = seat };
+  const Presence walker { .position = position (Vec3 (66, 103, 50)) };
+  const auto now = play_time (44);
+  const auto tick = [&] (int n) {
+    while (n--)
+      sky::step (
+        { &pair, 1 }, ground, { &walker, 1 }, now, clock_time (9), .02f * u::s);
+  };
+  tick (10);
+  MOPPE_CHECK (pair.safe > seconds_t {} &&
+               sky::pose (pair, 0, now).feet == seat);
+  tick (10);
+  MOPPE_CHECK (z_of (sky::pose (pair, 0, now).feet) > z_of (seat));
+  MOPPE_CHECK (sky::pose (pair, 1, now).feet == pair.seats.back ());
+  tick (100);
+  MOPPE_CHECK (x_of (sky::pose (pair, 1, now).feet) > x_of (seat));
+}
+
 MOPPE_TEST (the_evening_flock_fits_in_one_distant_draw) {
   sky::Flock flock { .site = sky::Site::roost,
                      .centre = position (Vec3 (0, 0, 110)) };

@@ -38,7 +38,7 @@ namespace moppe::game {
       roost,
       passage
     };
-    enum class Voice { whistle, trumpet, silent, tsi_litt };
+    enum class Voice { whistle, trumpet, silent, tsi_litt, pipe };
     struct Species {
       meters_t span;
       frequency_t beat;
