@@ -329,7 +329,9 @@ namespace moppe::game {
             hypot (road.points[t.last] - road.points[t.first]);
           const meters_t elev =
             terrain::surface_elevation_value (road.heights[t.first]) * u::m;
-          const meters_t metric = alpine ? elev : len;
+          // Favour a long valley crossing in the standard shot. A pure
+          // length sort often shows the alpine pass twice.
+          const meters_t metric = alpine ? elev : len - .15f * elev;
           if (metric > best_metric) {
             best_metric = metric;
             best_road = &road;

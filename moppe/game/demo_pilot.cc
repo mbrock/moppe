@@ -148,43 +148,56 @@ namespace moppe::game {
       if (driven != Machine::rally_car)
         return input;
       const mov::Car& car = session.rally_car ();
-      const position_t pos = car.position ();
-      const direction_t fwd = car.forward ();
+      const plan_position_t here = plan (car.position ());
+      const plan_direction_t ahead = plan_unit_direction (
+        plan (direction_value (spatial::level_dir (car.forward ()))));
       const speed_t speed =
         length (velocity_value (car.velocity ())) * (u::m / u::s);
-      const terrain::RoadSample road =
-        ground.generated.road_surface ().nearest (plan (pos));
-      control_signal_t turn = 0.0f * control_signal[one];
+      // Aim along the lane through the portal. Two controllers correcting
+      // the same lateral error could send the car into a growing weave.
+      const auto& roads = ground.generated.road_surface ();
+      const meters_t lead = std::max (5.f * u::m, .82f * u::s * speed);
+      const plan_position_t probe = here + along (ahead, lead);
+      const auto road = roads.nearest (probe);
+      speed_t cruise = 21.f * u::m / u::s;
+      control_signal_t turn {};
       if (road.found) {
-        const plan_direction_t fwd_dir = plan_unit_direction (
-          Vec2 (direction_value (fwd)[0], direction_value (fwd)[2]));
-        const bool reversed =
-          dot (plan_value (road.direction), plan_value (fwd_dir)) < 0.0f;
-        const plan_direction_t lane_dir =
-          reversed ? -road.direction : road.direction;
-        // Positive `across` lies to the left of `road.direction`.
-        const meters_t signed_across = reversed ? -road.across : road.across;
-        const plan_direction_t left_dir = plan_unit_direction (
-          Vec2 (-plan_value (lane_dir).z (), plan_value (lane_dir).x ()));
-        const plan_direction_t aim = plan_unit_direction (
-          plan_value (lane_dir) * 14.0f -
-          plan_value (left_dir) * meters_value (signed_across) * 1.15f);
-        const plan_direction_t car_left = plan_unit_direction (
-          Vec2 (-plan_value (fwd_dir).z (), plan_value (fwd_dir).x ()));
-        const scale_factor_t err =
-          std::clamp (
-            dot (plan_value (aim), plan_value (car_left)) * 2.4f, -1.0f, 1.0f) *
+        const plan_direction_t right = spatial::right_of (road.direction);
+        const plan_direction_t side = spatial::right_of (ahead);
+        const bool reversed = dot (plan_value (right), plan_value (side)) < 0.f;
+        const meters_t lane = (reversed ? -.92f : .92f) * u::m;
+        const plan_position_t target =
+          probe + along (right, lane - road.across);
+        const plan_displacement_t aim = target - here;
+        const scale_factor_t error =
+          dot (plan_value (aim), plan_value (side)) /
+          std::max (1.f, meters_value (hypot (aim))) * scale_factor[one];
+        const scale_factor_t gain =
+          (1.65f - .55f * smoothstep (10.f, 19.f, speed_value (speed))) *
           scale_factor[one];
-        turn = err.numerical_value_in (one) * control_signal[one];
+        turn = std::clamp (gain.numerical_value_in (one) *
+                             error.numerical_value_in (one),
+                           -.85f,
+                           .85f) *
+               control_signal[one];
+        // The continuation can hook sharply out of the rock. Start
+        // braking while there is still straight road under the wheels.
+        const auto far = roads.nearest (here + along (ahead, 38.f * u::m));
+        const auto straight = [&] (const terrain::RoadSample& sample) {
+          return sample.found && sample.kind == terrain::Road::Kind::Road &&
+                 std::abs (dot (plan_value (sample.direction),
+                                plan_value (ahead))) > .96f;
+        };
+        if (!straight (far) || !straight (road))
+          cruise = 10.f * u::m / u::s;
       }
-      const speed_t target_speed = 23.0f * (u::m / u::s);
-      const control_signal_t drive =
-        (speed < target_speed ? 0.85f : 0.15f) * control_signal[one];
       return {
         .turn = turn,
-        .drive = drive,
+        .drive = std::clamp (.24f * speed_value (cruise - speed), -.86f, .9f) *
+                 control_signal[one],
         .look_yaw = look_yaw,
         .look_pitch = look_pitch,
+        .following_path = true,
       };
     }
     if (demo == "downhill") {
