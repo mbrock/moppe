@@ -4,12 +4,14 @@ The seat around the [pine at Viken](shore-centers.md) has feet only
 10 cm across. One terrain sample here spans 19.53 m. Even a detailed map
 of forest cover cannot tell a fern which side of a particular leg it is on.
 
-Try `MOPPE_CONTACT=soil` for litter, grass, contact shadows and the waterline
-around piles. Switch to `MOPPE_CONTACT=field` to see the same distance at
+Select `--graphics-quality cinematic` for litter, grass, contact shadows
+and the waterline around piles. Use `MOPPE_CONTACT=soil` to try them on
+a lighter preset, or `MOPPE_CONTACT=off` to remove them on cinematic.
+Switch to `MOPPE_CONTACT=field` to see the same distance at
 work. Teal follows bark, orange follows built sections and blue follows
 loose stone. The white lines mark 10 cm increments of estimated distance,
-through the shallows as well as on land. Leave it unset for normal
-play. Both views work without a shore plan.
+through the shallows as well as on land. Both views work without a shore
+plan. The game resolves this choice before it streams the first tree.
 
 For matched views on the original seed 126 bank, first follow the
 [survey instructions](shore-centers.md#try-it). With that same `study`
@@ -22,8 +24,7 @@ do
   MOPPE_CONTACT=$view MOPPE_OPENING="$PWD/tools/shore-contacts.shots" \
   MOPPE_VIDEO_HEIGHT=1080 MOPPE_WEATHER=clear MOPPE_HUD=none MOPPE_DAY=0 \
     tools/record "/tmp/feet-$view.mp4" opening --audio --size 960x540 \
-    --clock 12.4 --seconds 13.4 -- --world-size 80 --terrain-resolution 4096 \
-    --graphics-disable motion-blur,depth-of-field
+    --clock 12.4 --seconds 13.4 -- --world-size 80 --terrain-resolution 4096
 done
 ```
 
@@ -92,7 +93,7 @@ MOPPE_OPENING="$PWD/tools/rock-contacts.shots" MOPPE_SEED=123 \
 MOPPE_CONTACT=field MOPPE_ROCK=relief MOPPE_HUD=none MOPPE_DAY=0 \
 MOPPE_WEATHER=clear MOPPE_VIDEO_HEIGHT=1080 tools/record /tmp/rock-feet.mp4 \
   opening --size 960x540 --clock 14.45 --seconds 12 -- --world-size 80 \
-  --terrain-resolution 4096 --graphics-disable motion-blur,depth-of-field
+  --terrain-resolution 4096
 ```
 
 The [boulder field](../moppe/renderer/world/boulder_field.cc) starts
@@ -234,6 +235,12 @@ the cutter makes each split once for both neighbours. Grass, heather,
 sward and flowers withdraw from the same strip. A shallow footpath lip
 at a crossing settles by at most 91 mm towards the rendered terrain.
 The original grade, foot traffic and collision surface stay intact.
+
+Every iron shoe sits on a level cut through an irregular granite block.
+Its twelve faces broaden towards the surveyed foot and dip into the
+ground. Three repeats of the grain close around that perimeter. The
+contact section, the sun caster and the rendered stone use the same
+surveyed height on either side of the street.
 
 The signed distance to a rounded rectangle sets the roll of a flag.
 The top is 1.1 to 5.5 mm below the reference plane. A 24 mm bevel

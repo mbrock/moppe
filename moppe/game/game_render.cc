@@ -5,7 +5,6 @@
 #include <moppe/environment.hh>
 #include <moppe/game/brygga_render.hh>
 #include <moppe/game/bus.hh>
-#include <moppe/game/contact_view.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/keeper.hh>
 #include <moppe/game/market.hh>
@@ -387,7 +386,7 @@ namespace moppe {
         params.undergrowth = undergrowth_for (frame);
       }
       std::vector<render::GroundContact> feet;
-      if (static const auto view = contact_view ();
+      if (const auto view = frame.graphics.contact_view;
           !on_moon && view != render::ContactView::off) {
         MOPPE_PROFILE_ZONE ("frame.contact");
         const auto eye = params.camera_pos;

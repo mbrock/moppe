@@ -1,6 +1,5 @@
 #include <moppe/correct_math.hh>
 #include <moppe/game/apple_placement.hh>
-#include <moppe/game/contact_view.hh>
 #include <moppe/game/forest.hh>
 #include <moppe/game/forest_recruitment.hh>
 #include <moppe/game/generated_world.hh>
@@ -1742,7 +1741,8 @@ namespace moppe::game {
                                          const ForestStreamContext& ctx,
                                          const position_t& focus,
                                          mov::TrunkField& trunk_field,
-                                         const RasterFiles& files) {
+                                         const RasterFiles& files,
+                                         render::ContactView contacts) {
     MOPPE_PROFILE_ZONE ("ForestLandscape::begin_streaming");
     m_streaming = true;
     m_ctx = ctx;
@@ -1792,8 +1792,8 @@ namespace moppe::game {
       .camera_jump = 288.0f * u::m,
       // A detached camera may have no physics tiles anywhere nearby.
       // Keep its roots even on lighting paths without trunk casters.
-      .camera_trunks = renderer.needs_trunk_casters () ||
-                       contact_view () != render::ContactView::off,
+      .camera_trunks =
+        renderer.needs_trunk_casters () || contacts != render::ContactView::off,
     });
     update_streaming (renderer, focus, focus, trunk_field, true);
     std::cerr << "moppe: streaming forest: primed " << m_tiles.visible ()

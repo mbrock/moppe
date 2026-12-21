@@ -83,7 +83,112 @@ namespace moppe::game::market {
         lights.push_back (bulb);
       }
 
-      void pier (const Bent& b, int i) const {
+      // The old stone is broadest where it meets the soil. Split a
+      // level seat for the iron shoe, retaining the uneven shoulders.
+      // Three repeats of the grain around the girth close at the seam.
+      void bearing (meters_t x,
+                    meters_t floor,
+                    meters_t top,
+                    std::size_t stone) const {
+        constexpr int sides = 12;
+        struct Point {
+          displacement_t at;
+          DisplayColor color;
+          proportion_t light;
+        };
+        using Ring = std::array<Point, sides>;
+        Ring root, skirt, flank, cap;
+        const auto phase = tau * (float (stone) * .38197f);
+        const displacement_t centre = displacement (x, top, {});
+        for (int i = 0; i < sides; ++i) {
+          const auto a = i * tau / sides;
+          const auto scale = 1.f + .055f * moppe::sin (3 * a + phase) +
+                             .035f * moppe::cos (5 * a - phase);
+          const auto chip = moppe::sin (4 * a + 3 * phase);
+          const auto wet = .5f + .5f * moppe::cos (2 * a + phase);
+          const auto point = [&] (meters_t y,
+                                  meters_t r,
+                                  DisplayColor tone,
+                                  proportion_t light) {
+            return Point { displacement (
+                             x + r * moppe::cos (a), y, r * moppe::sin (a)),
+                           tone,
+                           light };
+          };
+          const meters_t foot = .246f * m * scale;
+          root[i] = point (floor - .259f * m,
+                           foot,
+                           { .18f, .20f, .12f },
+                           .24f * proportion[one]);
+          skirt[i] = point (floor + (.028f + .047f * wet) * m,
+                            foot,
+                            { .37f - .083f * wet, .36f, .31f - .12f * wet },
+                            .72f * proportion[one]);
+          flank[i] = point (top - (.052f + chip * .028f) * m,
+                            (.229f - .01f * chip) * m * scale,
+                            granite,
+                            .94f * proportion[one]);
+          cap[i] = point (top,
+                          .194f * m * scale,
+                          { .555f, .519f, .46f },
+                          1.f * proportion[one]);
+        }
+        dl.material (0, .79f, 0);
+        dl.set_texture (mat.stone, true);
+        dl.begin (render::Prim::Triangles);
+        constexpr meters_t repeat = .52f * m;
+        const auto vertex = [&] (const Point& point, meters_t s, meters_t t) {
+          dl.color (point.color);
+          dl.occlusion (point.light);
+          dl.uv (scalar_value (s / repeat), scalar_value (t / repeat));
+          dl.vertex (point.at);
+        };
+        const auto band = [&] (const Ring& low, const Ring& high) {
+          for (int i = 0; i < sides; ++i) {
+            const int j = (i + 1) % sides;
+            const auto corner = [&] (const Point& point, int k) {
+              vertex (point,
+                      (.25f * k + .17f * float (stone)) * repeat,
+                      y_of (point.at) - floor);
+            };
+            const auto& a = low[i];
+            const auto& b = high[i];
+            const auto& c = high[j];
+            const auto& d = low[j];
+            const auto normal = [&] (const Point& u, const Point& v) {
+              dl.normal (unit_direction (
+                normalized (cross (displacement_value (u.at - a.at),
+                                   displacement_value (v.at - a.at)))));
+            };
+            normal (b, c);
+            corner (a, i);
+            corner (b, i);
+            corner (c, i + 1);
+            normal (c, d);
+            corner (a, i);
+            corner (c, i + 1);
+            corner (d, i + 1);
+          }
+        };
+        band (root, skirt);
+        band (skirt, flank);
+        band (flank, cap);
+        dl.normal (world_up);
+        const auto seat = [&] (const Point& p) {
+          vertex (p, x_of (p.at), z_of (p.at));
+        };
+        for (int i = 0; i < sides; ++i) {
+          seat (cap[(i + 1) % sides]);
+          seat (cap[i]);
+          seat ({ centre, { .311f, .294f, .26f }, .32f * proportion[one] });
+        }
+        dl.end ();
+        dl.set_texture (nullptr);
+        dl.occlusion (1.f * proportion[one]);
+        dl.material (0, .82f, 0);
+      }
+
+      void pier (const Bent& b, int i, std::size_t n) const {
         const auto x = i ? b.half_span : -b.half_span;
         const auto g = b.feet[i], base = g + .209f * m;
         const auto h = b.spring;
@@ -91,8 +196,7 @@ namespace moppe::game::market {
                                 meters_t y1,
                                 meters_t half,
                                 DisplayColor color,
-                                meters_t bevel,
-                                bool stone = false) {
+                                meters_t bevel) {
           building_box (dl,
                         x - half,
                         y0,
@@ -101,13 +205,15 @@ namespace moppe::game::market {
                         y1,
                         half,
                         color,
-                        stone ? mat.stone : mat.timber,
+                        mat.timber,
                         bevel);
         };
-        block (g - .259f * m, base, .228f * m, granite, .047f * m, true);
+        bearing (x, g, base, 2 * n + i);
         block (base, h + .09f * m, .105f * m, chestnut, .008f * m);
         block (base - .007f * m, base + .217f * m, .113f * m, tar, .006f * m);
+        dl.material (.73f, .43f, .13f);
         block (base + .207f * m, base + .245f * m, .12f * m, brass, .004f * m);
+        dl.material (0, .82f, 0);
         block (h - .208f * m, h - .108f * m, .122f * m, green, .007f * m);
         block (h - .121f * m, h, .152f * m, honey, .012f * m);
         // Paired knees receive the arch and leave the centre open.
@@ -165,8 +271,8 @@ namespace moppe::game::market {
                               direction_value (b.frame.forward),
                               displacement_value (b.frame.at - origin)));
         dl.material (0, .82f, 0);
-        pier (b, 0);
-        pier (b, 1);
+        pier (b, 0, n);
+        pier (b, 1, n);
         // The ends expose the laminations. A dark inner strip
         // follows the grain around the underside of each arch.
         dl.set_texture (mat.timber);

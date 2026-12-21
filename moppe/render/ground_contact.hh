@@ -7,6 +7,8 @@
 #include <optional>
 
 namespace moppe::render {
+  // The rock material selector occupies sky_pole.w on the GPU.
+  enum class RockView { off = 0, pbr = 1, relief = 2, field = 3, flat = 4 };
   enum class ContactView { off, material, field };
 
   // Where a solid meets the earth. The centre is the nearest periodic

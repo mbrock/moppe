@@ -2,11 +2,15 @@
 
 This is the material experiment from
 [Signed distance fields for a lived-in world](signed-distance-fields.md).
-It runs in the ordinary terrain and boulder passes. The switch is read at
-startup. Unset it for the ordinary stone without the extra relief pass.
+It runs in the ordinary terrain and boulder passes. Select
+`--graphics-quality cinematic` for relief together with
+[ground contacts](ground-contacts.md) and reflected light. The other
+presets start with ordinary stone. Override the material at launch to
+compare two treatments at the same lighting and scene resolution.
 
 | `MOPPE_ROCK` | What changes |
 | --- | --- |
+| `off` | Use ordinary stone, including on cinematic. |
 | `pbr` | Use the scene's material lighting on loose stone. |
 | `flat` | Add the mineral colour, micro-normal, recess and roughness fields at the mesh surface. |
 | `relief` | Find the visible point down the view ray and test the sun ray for occlusion. |
@@ -23,8 +27,7 @@ for mode in off pbr flat relief field; do
   MOPPE_ROCK=$mode MOPPE_OPENING="$PWD/tools/stone.shots" \
     MOPPE_WEATHER=clear MOPPE_HUD=none MOPPE_DAY=0 MOPPE_VIDEO_HEIGHT=1080 \
     tools/record "/tmp/stone-$mode.mp4" opening --size 960x540 --clock 11.8 \
-    --seconds 10 -- --world-size 80 --terrain-resolution 4096 \
-    --graphics-disable motion-blur,depth-of-field
+    --seconds 10 -- --world-size 80 --terrain-resolution 4096
 done
 ```
 
@@ -144,7 +147,7 @@ by more than 10 mm fell from 586 to 53. These are sample counts, not a
 guarantee. Halving the reference step itself changed seven answers that
 much.
 
-Keep this opt-in. On an M2 Pro, one 12 s lateral pass over the second
+Close relief is optional on the lighter presets. On an M2 Pro, one 12 s lateral pass over the second
 crag with a 960 × 540 scene and 1920 × 1080 output gave 4.8 ms versus
 5.4 ms median GPU scene time for the middle four timing windows
 (`MOPPE_NHAL_TIMINGS=1`, original and relief). Startup and the final
