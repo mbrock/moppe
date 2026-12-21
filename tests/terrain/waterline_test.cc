@@ -58,6 +58,48 @@ MOPPE_TEST (waterline_finds_the_exact_bilinear_crossing) {
   MOPPE_CHECK_NEAR (shorelines[1], 5.75f, 1e-6f);
 }
 
+MOPPE_TEST (waterline_follows_the_signed_bank_across_a_sloping_sheet) {
+  const auto terrain =
+    elevation_map (3, 3, { 0.f, 4.f, 4.f, 0.f, 4.f, 4.f, 0.f, 4.f, 4.f });
+  const auto surface =
+    elevation_map (3, 3, { 1.f, 3.f, 3.f, 1.f, 3.f, 3.f, 1.f, 3.f, 3.f });
+  const auto shore = extract_waterline (terrain,
+                                        surface,
+                                        uniform_membership (9, no_water_body),
+                                        0.f * surface_elevation[u::m]);
+  MOPPE_CHECK (shore.contours.size () == 2);
+  for (const auto& loop : shore.contours)
+    for (const auto& p : loop.points)
+      MOPPE_CHECK_NEAR (std::abs (meters_value (x_of (p)) - 1.5f), 1.f, 1e-6f);
+}
+
+MOPPE_TEST (waterline_resolves_offset_saddles_on_either_diagonal_and_seam) {
+  const auto terrain = elevation_map (4, 4, std::vector<float> (16, 10.f));
+  for (const auto x : { 1u, 3u })
+    for (const auto z : { 1u, 3u })
+      for (const auto flip : { false, true }) {
+        const auto loops = [&] (std::array<meters_t, 4> depths) {
+          const auto [a, b, c, d] = depths;
+          std::vector<float> level (16, 9.f);
+          const auto left = flip ? (x + 1) % 4 : x;
+          const auto right = flip ? x : (x + 1) % 4;
+          level[z * 4 + left] = 10.f + meters_value (a);
+          level[((z + 1) % 4) * 4 + right] = 10.f + meters_value (b);
+          level[z * 4 + right] = 10.f - meters_value (c);
+          level[((z + 1) % 4) * 4 + left] = 10.f - meters_value (d);
+          return extract_waterline (terrain,
+                                    elevation_map (4, 4, level),
+                                    uniform_membership (16, no_water_body),
+                                    0.f * surface_elevation[u::m])
+            .contours.size ();
+        };
+        const meters_t m = 1.f * u::m;
+        MOPPE_CHECK (loops ({ 3.f * m, .2f * m, m, m }) == 2);
+        MOPPE_CHECK (loops ({ m, m, 3.f * m, .2f * m }) == 1);
+        MOPPE_CHECK (loops ({ m, m, m, m }) == 2);
+      }
+}
+
 MOPPE_TEST (waterline_closes_a_loop_around_a_pond) {
   // A pond in a pit: ground dips to -2 at the center of a flat plain,
   // holding water at level -1.  The level crosses the pit's walls

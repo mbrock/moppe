@@ -11,13 +11,10 @@ namespace moppe::terrain {
   // The waterline as geometry: ordered polylines along the zero set of
   // water-minus-ground, extracted once per world by marching squares
   // over the terrain lattice.  Within a cell the zero set of the
-  // bilinear difference is a hyperbola branch; one or two straight
-  // segments per boundary cell approximate it to well under a
-  // centimetre at metre-scale cells.  This is the one true wet/dry
-  // curve that the water discard, the tile probe, and the terrain wet
-  // band each rediscover per fragment -- extracted as a reusable
-  // reading for conforming geometry, shore ribbons, audio, and
-  // gameplay.  Deterministic: cells scan in index order and chains
+  // bilinear difference is a hyperbola branch. We join edge crossings
+  // with straight segments, choosing connectivity at the saddle. The
+  // result approximates the same depth field used by the tile probe
+  // and terrain wet band. Deterministic: cells scan in index order and chains
   // start from the smallest lattice edge.
   struct WaterlineContour {
     // The wet body this stretch of shoreline belongs to.
@@ -42,7 +39,7 @@ namespace moppe::terrain {
   using WaterlineProximity = spatial::Bundle<TerrainDomain, WaterlineDistance>;
 
   // surface is the painted water sheet (or the flood's water level):
-  // ground elevation in dry cells, water elevation in wet ones, in metres
+  // at or below ground in dry cells, water elevation in wet ones, in metres
   // in the terrain's vertical frame. wet_epsilon matches the
   // census convention: a cell is wet where surface - ground exceeds it.
   namespace detail {

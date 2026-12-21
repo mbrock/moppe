@@ -53,11 +53,7 @@ namespace moppe::terrain {
       throw std::invalid_argument ("water surface does not match terrain");
     if (water_bodies.size () != count)
       throw std::invalid_argument ("lake census does not match terrain");
-    // Signed wetness at each lattice node; positive is wet.  The
-    // painted sheet holds ground height in dry cells, so this field is
-    // clamped on the dry side: it decides topology (which corners are
-    // wet), while crossing positions come from extending the wet
-    // side's level across the edge below.
+    // Signed depth at each lattice node, positive on the wet side.
     const auto ground = [&] (std::size_t x, std::size_t y) {
       return elevations[y * width + x];
     };
@@ -78,13 +74,9 @@ namespace moppe::terrain {
       return 2 * static_cast<std::uint64_t> (y * width + x) +
              (vertical ? 1 : 0);
     };
-    // The crossing along a mixed edge: water is locally flat, so the
-    // wet corner's level extends across the edge and meets the ground
-    // slope where the shoreline actually sits.  A clamped dry-side
-    // sheet (ground height in dry cells) carries no gradient of its
-    // own, so interpolating the raw difference would pin every
-    // crossing onto the dry lattice node -- the staircase this
-    // extraction exists to remove.
+    // Interpolate signed depth, as in the surface sampler. Only a
+    // sheet clamped to ground at a dry node lacks a bank gradient.
+    // There extend the wet corner's level to meet the ground slope.
     const auto make_crossing = [&] (std::size_t ax,
                                     std::size_t ay,
                                     std::size_t bx,
@@ -100,8 +92,11 @@ namespace moppe::terrain {
       // Extended field at the dry end; a dry corner sitting below the
       // wet level (a steep undercut) keeps a token negative value so
       // the crossing stays on the edge.
-      const ElevationChange dry_extended = std::min (
-        level_wet - dry_z - wet_epsilon, -1e-9f * surface_elevation[u::m]);
+      const auto dry_level = a_wet ? sheet (bx, by) : sheet (ax, ay);
+      const ElevationChange dry_extended =
+        dry_level < dry_z ? (a_wet ? fb : fa)
+                          : std::min (level_wet - dry_z - wet_epsilon,
+                                      -1e-9f * surface_elevation[u::m]);
       const ElevationChange fa_extended = a_wet ? fa : dry_extended;
       const ElevationChange fb_extended = a_wet ? dry_extended : fb;
       // How far along the edge from a to b.
@@ -218,15 +213,12 @@ namespace moppe::terrain {
                 break;
               case 6u:
               case 9u: {
-                // Saddle: resolve by the bilinear center, matching the sign
-                // convention of the corners it joins.
-                const ElevationChange center = 0.25f * (f00 + f10 + f01 + f11);
-                const bool center_wet = center > dry;
-                const bool corners_00_11_wet = mask == 9u;
-                // The boundary isolates whichever corner pair disagrees with
-                // the center: dry corners when the middle is wet, wet
-                // corners when it is dry.
-                if (center_wet != corners_00_11_wet) {
+                // Asymptotic decider. The diagonal with the larger
+                // product connects across the bilinear saddle, which
+                // need not be at the centre. Exact contact has no
+                // water depth, so leave the two wet corners apart.
+                const auto main = f00 * f11, other = f10 * f01;
+                if (main < other || (main == other && mask == 9u)) {
                   emit (left, bottom);
                   emit (top, right);
                 } else {
