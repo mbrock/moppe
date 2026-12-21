@@ -16,8 +16,11 @@ tools/village-sketch ~/Library/Caches/Moppe/world-default-*-4096-123-*.gpu-v2 21
 Then start the game in the same world:
 
 ```bash
-MOPPE_VILLAGE_PLAN=lillbyn.txt ./build/moppe.app/Contents/MacOS/moppe --world-size 80 --seed 123 --terrain-resolution 4096
+MOPPE_VILLAGE_PLAN=lillbyn.txt MOPPE_WALK=village MOPPE_WALK_START_ONLY=1 ./build/moppe.app/Contents/MacOS/moppe --world-size 80 --seed 123 --terrain-resolution 4096
 ```
+
+`MOPPE_WALK=village` starts where the first lane leaves the road. Leave the
+two `MOPPE_WALK` switches out to start at the usual place.
 
 The argument is the village's number in the world's route graph. Without a
 number the tool surveys every village. In world 123:

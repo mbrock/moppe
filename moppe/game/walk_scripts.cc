@@ -1437,6 +1437,16 @@ namespace moppe::game {
                     {}, chosen->bay.tie - .7f * u::m, chosen->bay.bench_z)) };
       }
       std::cerr << "moppe: at market in " << chosen->name << '\n';
+    } else if (script == "village" && s.places.village) {
+      // Where the first lane leaves the road, looking in towards the green.
+      const auto& village = *s.places.village;
+      const auto& house = village.farms.front ().buildings.front ();
+      const auto middle = village.green ? village.green->centre : house.at;
+      stand = { village.lanes.empty ()
+                  ? moved (house.at, house.forward, 14.f * u::m)
+                  : s.ground.on_ground (
+                      *std::prev (village.lanes.front ().points.end (), 2)),
+                middle };
     } else if (script == "harbor" || script == "harbor:road") {
       const auto* port = visit_harbor (s.places.layout);
       if (!port) {
