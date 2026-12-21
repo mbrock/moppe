@@ -14,6 +14,19 @@
 (define-shader-function rock-levels (pixels)
   (vec2 (smoothstep 3.75 7.5 pixels) (smoothstep 11.0 21.0 pixels)))
 
+;;; Stay inside the guaranteed resident ring on both approach and retreat.
+;;; Smaller members disappear first. Chips already settle at their own
+;;; range in the scatter pass. Static worlds have no streaming boundary.
+(define-shader-function rock-presence (delta radius reach)
+  (let* ((d2 (dot delta delta))
+         (end (* reach (mix 0.69 1.0 (smoothstep 0.6 3.8 radius)))))
+    (if (> reach 0.0) (- 1.0 (smoothstep (* 0.55 end end) (* end end) d2))
+        1.0)))
+
+(define-shader-function settle-rock (raised radius amount)
+  (- (* raised amount)
+     (vec3 0.0 (* 0.40 radius (- 1.0 amount)) 0.0)))
+
 ;;; One-based rock number, or zero in the padded tail of a tile.
 (define-shader-abstraction rock-address (item-index)
   `(let* ((lane ,item-index)
@@ -61,7 +74,8 @@
              (shadow (> (swizzle mode :x) 0.5)))
         (when (and inside
                    (or shadow
-                       (and (>= pixels 0.75)
+                       (and (> pixels 0.65)
+                            (> (rock-presence offset radius (swizzle mode :w)) 0.0)
                             (not (hzb-occluded centre (* 1.15 bound)
                                                hzb-view hzb-eye
                                                hzb-cull hzb)))))
@@ -550,7 +564,8 @@
                                        :quantity :world-position :unit :metre))
                            (> (swizzle class :y) 1.5)))
          (origin (- (boulder-shape-centre b) (swizzle camera-position :xyz)))
-         (levels (rock-levels (rock-pixels (swizzle rock :w) origin cull)))
+         (pixels (rock-pixels (swizzle rock :w) origin cull))
+         (levels (rock-levels pixels))
          (fine (= (swizzle class :y) 1.0))
          (detail (if fine (swizzle levels :y) 0.0))
          (middle (= (swizzle class :y) 0.5))
@@ -586,7 +601,10 @@
          (p (rock-corner-point split))
          (offset (boulder-offset b p))
          (radial (rock-corner-radial split))
-         (raised (rock-corner-raised split))
+         (keep (if (> (swizzle class :y) 1.5) 1.0
+                   (* (rock-presence origin (swizzle rock :w) (swizzle mode :w))
+                      (smoothstep 0.65 1.28 pixels))))
+         (raised (settle-rock (rock-corner-raised split) (swizzle rock :w) keep))
          (sculpt-n (mix radial target-n detail))
          (rel (+ origin raised))
          (fixed (> (boulder-shape-bedded b) 0.5))
@@ -1187,8 +1205,11 @@
            (normal (only-where (and fine (> moist 0.15) (< snow 1.0))
                        radial
                      (rock-surface-normal b unit offset radial)))
-           (raised (boulder-top offset radial (swizzle rock :w) salt normal
-                                (if fine 1.0 0.0) moist snow))
+           (cap (boulder-top offset radial (swizzle rock :w) salt normal
+                             (if fine 1.0 0.0) moist snow))
+           (delta (- (boulder-shape-centre b) (swizzle camera-position :xyz)))
+           (keep (rock-presence delta (swizzle rock :w) (swizzle mode :w)))
+           (raised (settle-rock cap (swizzle rock :w) keep))
            (rel (- (boulder-shape-centre b) (swizzle focus :xyz))))
       (set-output clip-position
                   (clip (* light-view (vec4 (+ rel raised) 1.0))

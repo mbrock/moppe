@@ -2,6 +2,7 @@
 // the cull that counts each into its class's indirect draw.
 
 #include <moppe/nhal/shader_units.hh>
+#include <moppe/render/boulder_lod.hh>
 #include <moppe/renderer/core/frustum.hh>
 #include <moppe/renderer/world/boulders_pass.hh>
 #include <moppe/terrain/torus.hh>
@@ -426,9 +427,10 @@ namespace moppe::nhal::world {
         0,
         device.upload (std::span<const std::uint32_t> (init)));
     }
-    block.mode = {
-      shadow ? 1.0f : 0.0f, m_streaming ? 1.0f : 0.0f, float (chip_limit), 0
-    };
+    block.mode = { shadow ? 1.0f : 0.0f,
+                   m_streaming ? 1.0f : 0.0f,
+                   float (chip_limit),
+                   m_streaming ? meters_value (render::boulder_reach) : 0.f };
     Transient& uniforms = shadow ? m_shadow_block : m_block;
     uniforms = device.allocate (sizeof block);
     std::memcpy (uniforms.data, &block, sizeof block);

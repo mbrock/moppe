@@ -9,6 +9,7 @@
 #include <moppe/mov/ground_contact.hh>
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
+#include <moppe/render/boulder_lod.hh>
 #include <moppe/shared/water_column.hh>
 #include <moppe/terrain/fine_terrain_cache.hh>
 #include <moppe/terrain/torus.hh>
@@ -450,7 +451,8 @@ namespace moppe::game {
       const radians_t turn = boulder_tau * hash_lane (identity, 3);
       render::RockBed bed;
       if (ledge) {
-        const auto angle = (1.76f + 0.60f * hash_lane (identity, 10)) * u::rad;
+        const radians_t angle =
+          (1.76f + 0.60f * hash_lane (identity, 10)) * u::rad;
         const auto axis = plan_unit_direction (Vec2 (
           cr::cos (radians_value (angle)), cr::sin (radians_value (angle))));
         const auto& n = ground.normal.numerical_value_ref_in (one);
@@ -532,9 +534,9 @@ namespace moppe::game {
           offset = plan_displacement (reach * cr::cos (radians_value (angle)),
                                       reach * cr::sin (radians_value (angle)));
         }
-        const auto other = at + offset;
-        const auto target = plan_position (wrapped (x_of (other), width),
-                                           wrapped (z_of (other), depth));
+        const plan_position_t other = at + offset;
+        const plan_position_t target = plan_position (
+          wrapped (x_of (other), width), wrapped (z_of (other), depth));
         const StoneGround beside = read_ground (target);
         if (beside.elevation < sea_level ||
             beside.home > 0.02f * proportion[one] ||
@@ -780,9 +782,7 @@ namespace moppe::game {
   }
 
   namespace {
-    constexpr meters_t boulder_tile_target = 128.0f * u::m;
-    constexpr meters_t boulder_visual_load_radius = 768.0f * u::m;
-    constexpr meters_t boulder_visual_evict_radius = 1024.0f * u::m;
+    constexpr meters_t boulder_tile_target = render::boulder_tile_pitch;
     constexpr meters_t boulder_physics_load_radius = 384.0f * u::m;
     constexpr meters_t boulder_physics_evict_radius = 512.0f * u::m;
     constexpr meters_t boulder_teleport_prime_radius = 512.0f * u::m;
@@ -1285,8 +1285,8 @@ namespace moppe::game {
       .rows = m_tiles_z,
       .width = width,
       .depth = depth,
-      .visual_load = boulder_visual_load_radius,
-      .visual_evict = boulder_visual_evict_radius,
+      .visual_load = render::boulder_prefetch,
+      .visual_evict = render::boulder_retire,
       .collision_load = boulder_physics_load_radius,
       .collision_evict = boulder_physics_evict_radius,
       .spawn_collision = boulder_physics_load_radius,

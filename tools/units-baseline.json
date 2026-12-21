@@ -71,7 +71,7 @@
       "typed": 647,
       "raw_float": 245,
       "raw_vector": 30,
-      "escapes": 334
+      "escapes": 335
     },
     "Other game code": {
       "share": 100.0,
@@ -98,9 +98,9 @@
       "escapes": 13
     },
     "Renderer & render glue": {
-      "share": 93.0,
-      "files": 147,
-      "typed": 5033,
+      "share": 93.1,
+      "files": 148,
+      "typed": 5037,
       "raw_float": 259,
       "raw_vector": 117,
       "escapes": 2439
