@@ -33,7 +33,7 @@ namespace moppe::game {
     GraphicsSettings settings;
     settings.scene_scale = 0.5f * scale_factor[one];
     settings.terrain_shadows = false;
-    settings.ocean = false;
+    // Keep ocean enabled. It also draws inland water and the ice we ride on.
     settings.vehicle_effects = false;
     settings.star_effects = false;
     settings.depth_of_field = false;

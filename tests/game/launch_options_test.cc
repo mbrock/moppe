@@ -241,6 +241,8 @@ MOPPE_TEST (launch_multiplayer_pins_the_shared_world) {
 }
 
 MOPPE_TEST (launch_quality_flags_select_settings) {
+  for (const char* preset : { "low", "deck", "balanced", "high", "cinematic" })
+    MOPPE_CHECK (parsed ({ "--graphics-quality", preset }).graphics.ocean);
   MOPPE_CHECK (!parsed ({ "--graphics-quality", "low" }).graphics.bloom);
   MOPPE_CHECK (parsed ({ "--graphics-quality", "high" }).graphics.bloom);
   const game::LaunchOptions high = parsed ({ "--graphics-quality", "high" });
