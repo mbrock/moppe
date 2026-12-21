@@ -307,12 +307,17 @@ namespace moppe::game::sky {
     const auto radius = 17.f * u::m;
     const auto orbit = (f.seed % 43 * .15f - i * .105f) * u::rad +
                        scalar_value (bird.cruise * t / radius) * u::rad;
-    const auto r = radius * rise + (i % 3 - 1) * 1.7f * u::m * rise;
+    // Clear the cottage eaves before turning across the roof, also on
+    // approach. The nearest threat can be directly opposite the house.
+    const bool yard = f.site == Site::fence;
+    const auto turn = yard ? smoothstep (.24f, 1.f, rise) : rise;
+    const auto altitude = yard ? rise * (2.f - rise) : rise;
+    const auto r = (radius + (i % 3 - 1) * 1.7f * u::m) * turn;
     const auto dart =
-      rise == 1.f ? meters_t {} : 7.f * u::m * libm::sin (rise * PI * u::rad);
+      turn == 1.f ? meters_t {} : 7.f * u::m * libm::sin (turn * PI * u::rad);
     const auto offset =
       displacement (r * libm::sin (orbit) + dart * libm::sin (f.escape),
-                    rise * (bird.height + (wave + i % 4) * u::m),
+                    altitude * (bird.height + (wave + i % 4) * u::m),
                     r * libm::cos (orbit) + dart * libm::cos (f.escape));
     const auto radial = (f.returning ? -.65f : 1.f) * (1.f - rise);
     const auto yaw =
