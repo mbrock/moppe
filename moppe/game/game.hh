@@ -249,7 +249,9 @@ namespace moppe {
       // Players begin beside vehicles parked on the same spots. Latecomers
       // shift theirs laterally by seniority rank and avoid peers' pads and
       // berths.
-      void make_room (std::span<const CompanionSnapshot> newly_met);
+      void make_room (std::span<const CompanionSnapshot> newly_met = {},
+                      bool placing = false);
+      bool clear_return (RoadsidePlace& spot);
 
       // Once a frame: hears other players (companionship.hh), making room
       // when newly met, and tells them how this one looks.

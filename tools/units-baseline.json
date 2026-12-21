@@ -12,10 +12,10 @@
     "Companion / multiplayer": {
       "share": 98.4,
       "files": 12,
-      "typed": 307,
+      "typed": 308,
       "raw_float": 5,
       "raw_vector": 0,
-      "escapes": 125
+      "escapes": 126
     },
     "Developer tools & site": {
       "share": 73.5,
@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 98.8,
       "files": 327,
-      "typed": 10063,
+      "typed": 10100,
       "raw_float": 50,
       "raw_vector": 77,
-      "escapes": 4236
+      "escapes": 4273
     },
     "Garden planner": {
       "share": 63.9,
@@ -99,11 +99,11 @@
     },
     "Renderer & render glue": {
       "share": 93.2,
-      "files": 153,
-      "typed": 5153,
+      "files": 154,
+      "typed": 5157,
       "raw_float": 259,
       "raw_vector": 119,
-      "escapes": 2521
+      "escapes": 2530
     },
     "Rivers, water & sediment": {
       "share": 99.1,
@@ -127,23 +127,23 @@
       "typed": 3043,
       "raw_float": 142,
       "raw_vector": 45,
-      "escapes": 871
+      "escapes": 872
     },
     "Tests": {
       "share": 70.6,
       "files": 192,
-      "typed": 2887,
-      "raw_float": 940,
+      "typed": 2894,
+      "raw_float": 941,
       "raw_vector": 262,
-      "escapes": 2649
+      "escapes": 2661
     },
     "Vehicles & on-foot body": {
-      "share": 91.9,
-      "files": 63,
-      "typed": 4369,
-      "raw_float": 86,
+      "share": 92.0,
+      "files": 65,
+      "typed": 4427,
+      "raw_float": 87,
       "raw_vector": 298,
-      "escapes": 1594
+      "escapes": 1618
     }
   }
 }

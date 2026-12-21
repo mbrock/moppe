@@ -5,7 +5,6 @@
 #include <moppe/game/game.hh>
 #include <moppe/game/keeper.hh>
 #include <moppe/game/neighbours.hh>
-#include <moppe/game/oversize_parking.hh>
 
 #include <algorithm>
 #include <filesystem>
@@ -563,7 +562,6 @@ namespace moppe {
         else if (std::string_view (size) == "10x")
           customization.avatar.size = AvatarSize::Colossal;
       }
-      clear_small_bays (parking_lot ());
       if (const char* who = moppe::environment ("MOPPE_AVATAR")) {
         if (std::string_view (who) == "gardener")
           customization.avatar.gardener = true;
@@ -571,6 +569,7 @@ namespace moppe {
           customization.avatar.gardener = false;
       }
 
+      make_room ({}, true);
       const char* cutscene_env = moppe::environment ("MOPPE_CUTSCENE");
       const bool forced_cutscene =
         cutscene_env && (std::string_view (cutscene_env) == "fire" ||

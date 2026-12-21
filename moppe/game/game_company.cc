@@ -37,12 +37,14 @@ namespace moppe {
       };
     }
 
-    void MoppeGame::make_room (std::span<const CompanionSnapshot> newly_met) {
-      if (!m_company.link)
+    void MoppeGame::make_room (std::span<const CompanionSnapshot> newly_met,
+                               bool placing) {
+      if (logic ().m_on_moon || m_customizer.open ())
         return;
 
       const play_time_t my_play = logic ().m_total_time;
-      const std::uint64_t my_id = m_company.link->player ();
+      const std::uint64_t my_id =
+        m_company.link ? m_company.link->player () : 0;
       constexpr duration_t seniority_margin = 5.0 * si::second;
 
       // Symmetric seniority: a player who has been in the world clearly
@@ -50,7 +52,8 @@ namespace moppe {
       // so simultaneous newcomers prefer different spaces.
       int senior_count = 0;
       std::vector<Parking::Neighbour> neighbours;
-      const auto consider_peer = [&] (const CompanionSnapshot& peer) {
+      const auto consider_peer = [&] (const CompanionSnapshot& peer,
+                                      const AvatarCustomization& style) {
         const bool they_are_senior =
           peer.play_time > my_play + seniority_margin ||
           (abs (peer.play_time - my_play) <= seniority_margin &&
@@ -64,29 +67,31 @@ namespace moppe {
               { m,
                 pose.position,
                 they_are_senior || driven_machine (peer.mode) == m ||
-                  (peer.sling_hooked && peer.sling_load == m) });
+                  (peer.sling_hooked && peer.sling_load == m),
+                style.vehicle_scale (m),
+                they_are_senior && driven_machine (peer.mode) == m });
         });
       };
 
       for (const RemotePeer& peer : m_company.peers)
         if (peer.snapshot)
-          consider_peer (*peer.snapshot);
+          consider_peer (*peer.snapshot, peer.dressed);
       for (const CompanionSnapshot& arrived : newly_met) {
         const bool already_counted =
           std::ranges::any_of (m_company.peers, [&] (const RemotePeer& p) {
             return p.player == arrived.player && p.snapshot.has_value ();
           });
         if (!already_counted)
-          consider_peer (arrived);
+          consider_peer (arrived,
+                         arrived.customization ? arrived.customization->avatar
+                                               : AvatarCustomization {});
       }
 
-      if (std::ranges::none_of (neighbours, &Parking::Neighbour::senior))
-        return;
       const position_t before = session ().bike ().position ();
       m_company.parking_marks ^= m_parking.make_room (
-        parking_lot (), neighbours, std::max (1, senior_count));
+        parking_lot (), neighbours, std::max (1, senior_count), placing);
       const position_t place = session ().bike ().position ();
-      if (place == before)
+      if (place == before || newly_met.empty ())
         return;
       m_spawn_position = place;
       if (logic ().m_doing != Doing::on_foot () ||
@@ -95,8 +100,10 @@ namespace moppe {
       const direction_t heading = session ().bike ().forward ();
       const direction_t side =
         unit_direction (cross (Vec3 (0, 1, 0), direction_value (heading)));
-      const auto at = plan (place + quantity_cast<isq::position_vector> (
-                                      along (side, 1.8f * u::m)));
+      const auto size = logic ().m_customization.avatar.scale ();
+      const meters_t beside = 1.8f * u::m * size.numerical_value_in (one);
+      const auto at = plan (
+        place + quantity_cast<isq::position_vector> (along (side, beside)));
       session ().walker ().spawn (world_ground ().on_ground (at), heading);
       logic ().m_fp_eye = session ().walker ().eye_position ();
       m_opening.reaim (session (), surface ());

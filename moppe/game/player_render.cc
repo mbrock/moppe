@@ -188,7 +188,8 @@ namespace moppe::game {
       return { .immersion =
                  terrain::surface_elevation_value (ground.still_water (at)) *
                    u::m -
-                 y_of (pose.position) };
+                 y_of (pose.position),
+               .scale = figure::ScopedAvatar::wearer ().scale () };
     proportion_t snow {};
     if (!pose.runners.skating () &&
         y_of (pose.position) >
@@ -197,7 +198,8 @@ namespace moppe::game {
       snow = ground.snow_cover (at);
     return { .surface = &ground.surface (),
              .obstacles = &ground.trunks,
-             .snow = snow };
+             .snow = snow,
+             .scale = figure::ScopedAvatar::wearer ().scale () };
   }
 
   void cast_player_shadow (render::Renderer& r,

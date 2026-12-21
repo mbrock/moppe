@@ -669,6 +669,9 @@ namespace moppe {
                           control_signal_t swim_lift,
                           scale_factor_t gravity_scale,
                           proportion_t snow) {
+      const auto scale = m_size.numerical_value_in (one);
+      const auto cycle = std::sqrt (scale);
+      depth /= scale;
       if (abs (m_turn) > pivot::dead_zone) {
         const radians_per_second_t rate =
           -m_turn.numerical_value_in (one) * pivot::view_rate;
@@ -793,7 +796,8 @@ namespace moppe {
       // The stride counts only ground the feet actually covered: pressed
       // against a trunk the legs stop rather than run on the spot.
       const meters_t covered = length (plan (position () - feet));
-      const speed_t step_speed = covered / dt;
+      // Keep pose and network gait speeds in ordinary hiker units.
+      const speed_t step_speed = covered / dt / cycle;
 
       // The body comes round after the heading. Under way it turns
       // toward it briskly but no faster than a body can, so a quick
@@ -941,7 +945,7 @@ namespace moppe {
             (step_speed - m_stride_speed) * follow.numerical_value_in (one);
         }
         const GaitTiming gait = gait_timing (m_stride_speed,
-                                             m_turn_speed,
+                                             m_turn_speed * cycle,
                                              m_facing,
                                              m_body.velocity (),
                                              m_body.state ().ground_normal);
@@ -949,9 +953,8 @@ namespace moppe {
           swimming ()
             ? swim::tread_rate + per_second_t (swim::tread_rate * amount)
             : gait.rate + (step_speed - m_stride_speed) / gait.distance;
-        m_phase += (dt * rate).numerical_value_in (one) /
-                   std::sqrt (m_size.numerical_value_in (one)) *
-                   proportion[one];
+        m_phase +=
+          (dt * rate / cycle).numerical_value_in (one) * proportion[one];
       } else {
         const auto age = m_body.state ().airborne_time;
         if (age < stride::push_duration) {
@@ -961,7 +964,7 @@ namespace moppe {
                                          m_facing,
                                          m_body.velocity (),
                                          m_body.state ().ground_normal);
-          m_phase += (dt * gait.rate).numerical_value_in (one) *
+          m_phase += (dt * gait.rate / cycle).numerical_value_in (one) *
                      std::exp (-scalar_value (stride::push_decay * age)) *
                      proportion[one];
         } else {

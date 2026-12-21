@@ -35,13 +35,24 @@ namespace moppe::game {
       Machine machine;
       position_t at;
       bool senior;
+      scale_factor_t scale = 1.f * scale_factor[one];
+      bool priority_driver = false;
     };
     // Includes room for trailers, rotors and moored watercraft.
     static meters_t bay_radius (Machine machine);
+    static meters_t clearance (Machine machine, scale_factor_t size);
+    static std::optional<position_t>
+    landing (const ParkingLot& lot,
+             Machine machine,
+             position_t at,
+             direction_t heading,
+             std::span<const Neighbour> neighbours,
+             int rank = 0);
     // Returns a bit per machine moved to a new bay.
     std::uint32_t make_room (const ParkingLot& lot,
                              std::span<const Neighbour> neighbours,
-                             int rank);
+                             int rank,
+                             bool placing = false);
 
     // The boat lies at the water's edge of the sea, the nearest open
     // shore of it to the spawn (or, with no sea in reach or with
@@ -146,7 +157,6 @@ namespace moppe::game {
     std::optional<position_t> m_mooring;
     // The way out to open water from there.
     std::optional<direction_t> m_mooring_out;
-    std::array<position_t, machine_count> m_parked {};
     // MOPPE_BOAT=river: the river's course down to the sea, which the
     // boat autopilot follows, and the next point of it ahead.
     std::vector<position_t> m_boat_route;

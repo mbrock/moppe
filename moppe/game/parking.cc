@@ -3,7 +3,6 @@
 
 #include <moppe/environment.hh>
 #include <moppe/game/cinematic_flight.hh>
-#include <moppe/game/oversize_parking.hh>
 #include <moppe/game/parking.hh>
 #include <moppe/game/trailhead_start.hh>
 #include <moppe/mov/box3d_vec.hh>
@@ -170,7 +169,7 @@ namespace moppe::game {
       const auto side = left_of (heading);
       const meters_t pitch = 2 * room + 1.0f * u::m;
       std::optional<position_t> first;
-      for (int ring = 0; ring <= 16; ++ring) {
+      for (int ring = 0; ring <= (afloat ? 16 : 32); ++ring) {
         for (int i = 0; i <= 2 * ring; ++i) {
           const int row = i % 2 ? -(i + 1) / 2 : i / 2;
           for (int col = -ring; col <= ring; ++col) {
@@ -184,11 +183,11 @@ namespace moppe::game {
                 continue;
             } else if (!parking_ground (lot, at, room))
               continue;
-            if (!clear (at))
-              continue;
             const auto spot = afloat
                                 ? at_height (p, afloat_level (lot.ground, p))
                                 : lot.ground.trail_point (p);
+            if (!clear (spot))
+              continue;
             if (skip-- <= 0)
               return spot;
             if (!first)
@@ -1295,9 +1294,6 @@ namespace moppe::game {
         bay = moved (bay, spacing);
       }
     }
-    for_each_machine (lot.session.fleet (), [&] (Machine m, const auto& body) {
-      m_parked[static_cast<int> (m)] = body.position ();
-    });
   }
 
   plan_position_t trailhead_bike_spot (const WorldGround& ground,
@@ -1336,61 +1332,236 @@ namespace moppe::game {
     }
   }
 
+  meters_t Parking::clearance (Machine m, scale_factor_t size) {
+    return bay_radius (m) * size.numerical_value_in (one);
+  }
+
+  namespace {
+    bool blocked (const ParkingLot& lot, position_t at, meters_t room) {
+      for (const auto& trunk : lot.trunks.gather (at, room + 2.f * u::m)) {
+        const meters_t along_axis = quantity_cast<isq::length> (
+          dot (displacement_t (at - trunk.root), trunk.axis));
+        const auto near =
+          trunk.point (std::clamp (along_axis, meters_t {}, trunk.height));
+        if ((at - near).magnitude () < room + trunk.radius)
+          return true;
+      }
+      for (const auto& box : lot.trunks.gather_boxes (at, room + 32.f * u::m)) {
+        if (box.walkable_floor)
+          continue;
+        const displacement_t delta = at - box.center;
+        const auto gap = [&] (direction_t axis, int i) {
+          const meters_t projection =
+            quantity_cast<isq::length> (dot (delta, axis));
+          return std::max (meters_t {},
+                           abs (projection) -
+                             extent_value (box.half_extents)[i] * u::m);
+        };
+        const auto x = gap (box.x_axis, 0), y = gap (box.y_axis, 1),
+                   z = gap (box.z_axis, 2);
+        if (x * x + y * y + z * z < room * room)
+          return true;
+      }
+      return false;
+    }
+
+    // Trailer and tractor each have their own scaled physics frame.
+    bool
+    touches (const MachineBody& body, scale_factor_t size, const auto& test) {
+      const auto& kind = machine_kind (body.machine);
+      const auto scale = size.numerical_value_in (one);
+      const auto hits = [&] (const MachineBody& frame,
+                             std::span<const Bumper> bumpers) {
+        for (const auto& b : bumpers) {
+          if (test (frame.point (b.centre * scale), b.radius * scale))
+            return true;
+        }
+        return false;
+      };
+      return hits (body, kind.bumpers) ||
+             (body.towing && hits ({ .position = body.towed_position,
+                                     .forward = body.towed_forward,
+                                     .up = body.towed_up },
+                                   kind.towed_bumpers));
+    }
+  }
+
+  std::optional<position_t>
+  Parking::landing (const ParkingLot& lot,
+                    Machine m,
+                    position_t origin,
+                    direction_t heading,
+                    std::span<const Neighbour> neighbours,
+                    int rank) {
+    const auto& session = lot.session;
+    const auto& avatar = session.logic ().m_customization.avatar;
+    const auto room = clearance (m, avatar.vehicle_scale (m));
+    // A bike needs space beside it for the rider, but its wheels only
+    // need a short patch of level ground, even on a giant's bike.
+    const auto footprint = m == Machine::bike ? .4f * room : room;
+    const auto clear = [&] (position_t at) {
+      const auto overlaps = [&] (position_t other, meters_t radius) {
+        return length (terrain::torus_offset (
+                 plan (at), plan (other), lot.ground.period ())) <
+               room + radius;
+      };
+      for (const auto& n : neighbours)
+        if (overlaps (n.at, clearance (n.machine, n.scale)))
+          return false;
+      for (int i = 0; i < machine_count; ++i) {
+        const auto other = static_cast<Machine> (i);
+        if (other != m &&
+            !(other == Machine::jeep && session.jeep_in_pickup ()) &&
+            overlaps (session.machine_body (other).position,
+                      clearance (other, avatar.vehicle_scale (other))))
+          return false;
+      }
+      if (session.logic ().m_doing == Doing::on_foot () &&
+          overlaps (session.walker ().position (),
+                    mov::Character::radius *
+                      avatar.scale ().numerical_value_in (one)))
+        return false;
+      return !blocked (lot, at, footprint);
+    };
+    const bool afloat = machine_kind (m).medium == Medium::water;
+    if (!rank && clear (origin) &&
+        (afloat || avatar.vehicle_scale (m) <= 1.f * scale_factor[one] ||
+         parking_ground (lot, origin, footprint)))
+      return origin;
+    const auto bay = free_space (
+      lot, origin, heading, footprint, rank - 1, afloat, [&] (position_t at) {
+        return clear (at) &&
+               (m != Machine::bike ||
+                dry_bike_space (
+                  lot.ground,
+                  lot.ground.structure_ground (),
+                  plan (at),
+                  plan (along (
+                    left_of (heading),
+                    x_of (*machine_kind (m).step_out) *
+                      avatar.vehicle_scale (m).numerical_value_in (one)))));
+      });
+    // A crowded pond can leave no second berth. Draw a parked craft
+    // up on shore, but never send a driver there on a water rescue.
+    if (!bay && afloat && rank &&
+        driven_machine (session.logic ().m_doing) != m)
+      return free_space (lot, origin, heading, room, 0, false, clear);
+    return bay;
+  }
+
   std::uint32_t Parking::make_room (const ParkingLot& lot,
                                     std::span<const Neighbour> neighbours,
-                                    int rank) {
+                                    int rank,
+                                    bool placing) {
     std::uint32_t moved_bays = 0;
     const auto period = lot.ground.period ();
     const auto distance = [&] (position_t a, position_t b) {
       return length (terrain::torus_offset (plan (a), plan (b), period));
     };
     auto& session = lot.session;
-    const auto& logic = session.logic ();
+    auto& logic = session.logic ();
+    const auto& avatar = logic.m_customization.avatar;
+    const auto driven = driven_machine (logic.m_doing);
+    if (placing)
+      session.apply_avatar_scale ();
+    std::array<MachineBody, machine_count> bodies;
+    for (int i = 0; i < machine_count; ++i)
+      bodies[i] = session.machine_body (static_cast<Machine> (i));
     for_each_machine (session.fleet (), [&] (Machine m, auto& body) {
-      const position_t origin = m_parked[static_cast<int> (m)];
-      if (driven_machine (logic.m_doing) == m ||
-          (m == Machine::jeep && session.jeep_in_pickup ()) ||
+      if ((m == Machine::jeep && session.jeep_in_pickup ()) ||
           (logic.m_haul.active && logic.m_haul.machine == m) ||
-          (logic.m_sling.hooked && logic.m_sling.load == m) ||
-          distance (body.position (), origin) > 1.5f * u::m)
+          (logic.m_sling.hooked && logic.m_sling.load == m))
         return;
-      const meters_t room = bay_radius (m);
-      const auto overlaps =
-        [&] (position_t at, Machine other, position_t there) {
-          return distance (at, there) < room + bay_radius (other);
-        };
-      if (std::ranges::none_of (neighbours, [&] (const Neighbour& n) {
-            return n.senior && overlaps (body.position (), n.machine, n.at);
-          }))
-        return;
-      const auto heading = level_dir (body.forward ());
-      const auto spot = free_space (
-        lot,
-        origin,
-        heading,
-        room,
-        rank - 1,
-        machine_kind (m).medium == Medium::water,
-        [&] (position_t at) {
-          if (m == Machine::bike &&
-              !dry_bike_space (
-                lot.ground,
-                lot.ground.structure_ground (),
-                plan (at),
-                plan (along (left_of (heading),
-                             x_of (*machine_kind (m).step_out)))))
+      const auto size = avatar.vehicle_scale (m);
+      const auto room = clearance (m, size);
+      const bool large = size > 1.f * scale_factor[one];
+      auto& current = bodies[static_cast<int> (m)];
+      // A large model can meet a wall before its chassis does. Slide
+      // the whole rig, preserving wheel joints, speed and heading.
+      if (!placing) {
+        touches (current, size, [&] (position_t at, meters_t radius) {
+          const auto hit = lot.trunks.collide (at, at, radius);
+          if (!hit.hit ||
+              length (plan (hit.push)) < (large ? .01f * u::m : .4f * radius))
             return false;
-          for (const auto& n : neighbours)
-            if (overlaps (at, n.machine, n.at))
-              return false;
-          for (int i = 0; i < machine_count; ++i) {
-            const auto other = static_cast<Machine> (i);
-            if (other != m &&
-                overlaps (at, other, session.machine_body (other).position))
-              return false;
-          }
+          body.shift (plan (hit.push));
+          current = session.machine_body (m);
           return true;
         });
+      }
+      // Two drivers keep steering. Only the junior rig yields if their
+      // centres coincide, even before the first shared physics tick.
+      if (driven == m) {
+        const auto core = [] (Machine machine, scale_factor_t scale) {
+          meters_t radius {};
+          for (const auto& b : machine_kind (machine).bumpers)
+            radius = std::max (radius, b.radius);
+          return radius * scale.numerical_value_in (one);
+        };
+        for (const auto& n : neighbours) {
+          if (!n.priority_driver)
+            continue;
+          const auto limit = core (m, size) + core (n.machine, n.scale);
+          const auto away = terrain::torus_offset (
+            plan (n.at), plan (current.position), period);
+          const auto gap = length (away);
+          if (gap >= limit ||
+              abs (y_of (current.position) - y_of (n.at)) >= limit)
+            continue;
+          const auto out = gap > .01f * u::m
+                             ? heading_along (away)
+                             : left_of (level_dir (body.forward ()));
+          body.shift (plan (along (out, limit - gap)));
+          current = session.machine_body (m);
+        }
+      }
+      const position_t origin = current.position;
+      const auto conflict = [&] {
+        if (placing && large &&
+            (blocked (lot, origin, room) ||
+             (logic.m_doing == Doing::on_foot () &&
+              distance (origin, session.walker ().position ()) < room)))
+          return true;
+        if (placing && !large &&
+            touches (current, size, [&] (position_t p, meters_t r) {
+              return blocked (lot, p, .85f * r);
+            }))
+          return true;
+        if (driven == m)
+          return false;
+        for (const auto& n : neighbours)
+          if (n.senior &&
+              distance (origin, n.at) < room + clearance (n.machine, n.scale))
+            return true;
+        for (const auto& b : bodies) {
+          if (b.machine == m ||
+              (b.machine == Machine::jeep && session.jeep_in_pickup ()))
+            continue;
+          const auto other = avatar.vehicle_scale (b.machine);
+          const auto limit = room + clearance (b.machine, other);
+          if (distance (origin, b.position) >= limit ||
+              abs (y_of (origin) - y_of (b.position)) >= limit)
+            continue;
+          const bool enlarged = large || other > 1.f * scale_factor[one];
+          if (placing && enlarged)
+            return true;
+          // Leave ordinary glancing contacts to the shared physics world.
+          if (touches (current, size, [&] (position_t p, meters_t r) {
+                return touches (b, other, [&] (position_t q, meters_t s) {
+                  return (p - terrain::nearest_image (q, p, period))
+                           .magnitude () <
+                         (r + s) * (enlarged || placing ? 1.f : .8f);
+                });
+              }))
+            return true;
+        }
+        return false;
+      };
+      if (!conflict ())
+        return;
+      const auto heading = level_dir (body.forward ());
+      const auto spot =
+        landing (lot, m, origin, heading, neighbours, std::max (1, rank));
       if (!spot) {
         std::cerr << "moppe: no free space near " << machine_kind (m).name
                   << '\n';
@@ -1403,16 +1574,19 @@ namespace moppe::game {
                                                       : mov::trail90_rig;
         body.set_heading (direction_value (heading));
         body.reset (position_value (
-          on_wheels (lot.ground, plan (*spot), rig.ride_height ())));
+          on_wheels (lot.ground,
+                     plan (*spot),
+                     rig.ride_height () * size.numerical_value_in (one))));
       } else if constexpr (requires { body.place (*spot, heading); }) {
         body.place (*spot, heading);
       } else {
         body.place (*spot, heading, y_of (*spot));
       }
-      m_parked[static_cast<int> (m)] = body.position ();
+      current = session.machine_body (m);
+      logic.m_trouble[static_cast<int> (m)] = { .anchor = body.position () };
       moved_bays |= 1u << static_cast<unsigned> (m);
       report_parked (
-        lot, machine_kind (m).name, body.position (), "beside a companion");
+        lot, machine_kind (m).name, body.position (), "in a free bay");
     });
     return moved_bays;
   }
@@ -1721,82 +1895,5 @@ namespace moppe::game {
     std::cerr << "moppe: helicopter parked "
               << meters_value (from_spawn (centre, at)) << " m from the spawn"
               << (best ? "" : " (no clear site found)") << std::endl;
-  }
-}
-
-namespace moppe::game {
-  void clear_small_bays (const ParkingLot& lot) {
-    auto& session = lot.session;
-    const auto& logic = session.logic ();
-    const auto& style = logic.m_customization.avatar;
-    const auto k = style.scale ().numerical_value_in (one);
-    if (k <= 1.f || logic.m_on_moon)
-      return;
-    const auto start = plan (lot.spawn);
-    const auto& g = lot.ground;
-    const auto distance = [&] (plan_position_t a, plan_position_t b) {
-      return hypot (terrain::torus_offset (a, b, g.period ()));
-    };
-    // A row of life-size bays cannot hold even two double-width cars.
-    // Find separate clearings outside the buildings before the first
-    // contact solve. Keep machines already out on the road in place.
-    std::vector<std::pair<plan_position_t, meters_t>> occupied;
-    const auto driver = driven_machine (logic.m_doing);
-    if (driver)
-      occupied.emplace_back (plan (session.subject_position ()),
-                             Parking::bay_radius (*driver) * k);
-    const auto feet = plan (session.walker ().position ());
-    occupied.emplace_back (feet, 1.2f * k * u::m);
-    for_each_machine (session.fleet (), [&] (Machine m, auto& body) {
-      if constexpr (requires { body.place (lot.spawn, body.forward ()); }) {
-        if (m == Machine::school_bus ||
-            machine_kind (m).medium != Medium::land ||
-            distance (plan (body.position ()), start) > 40.f * u::m ||
-            (m == Machine::jeep && logic.m_jeep_in_pickup))
-          return;
-        const auto room = std::max (Parking::bay_radius (m), 3.f * u::m) * k;
-        for (int i = 0; i < 180; ++i) {
-          const auto angle = 2.4f * i * u::rad;
-          const auto heading =
-            plan_unit_direction (Vec2 (std::cos (radians_value (angle)),
-                                       std::sin (radians_value (angle))));
-          const auto at =
-            start + along (heading, 42.f * u::m + room + i * 1.5f * u::m);
-          if (std::ranges::any_of (occupied,
-                                   [&] (const auto& other) {
-                                     return distance (other.first, at) <
-                                            room + other.second;
-                                   }) ||
-              !g.open (at, std::min (room, 7.f * u::m), 4.f * u::m))
-            continue;
-          occupied.emplace_back (at, room);
-          body.set_scale (style.vehicle_scale (m));
-          body.place (g.on_ground (at), level_dir (body.forward ()));
-          break;
-        }
-      }
-    });
-    if (!driver && logic.m_doing == Doing::on_foot () &&
-        (distance (feet, start) < 3.f * k * u::m ||
-         distance (feet, plan (session.bike ().position ())) <
-           1.6f * k * u::m)) {
-      auto& walker = session.walker ();
-      const auto away = plan (session.bike ().position ()) - feet;
-      const auto dir = hypot (away) > .01f * u::m
-                         ? direction_of (away)
-                         : plan_unit_direction (Vec2 (0, 1));
-      const auto want = feet - along (dir, 4.5f * k * u::m);
-      const auto spot = g.open_near (
-        want, .4f * k * u::m, 2.f * u::m, 24.f * u::m, [&] (auto p) {
-          return distance (p, start) > 3.f * k * u::m &&
-                 std::ranges::none_of (occupied, [&] (const auto& other) {
-                   return distance (other.first, p) <
-                          other.second + .5f * k * u::m;
-                 });
-        });
-      walker.spawn (g.on_ground (spot),
-                    unit_direction (lift (plan_value (dir))));
-      session.settle_camera (g.surface ());
-    }
   }
 }

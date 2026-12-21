@@ -65,6 +65,42 @@ namespace {
   }
 }
 
+MOPPE_TEST (stride_covers_the_same_number_of_leg_lengths_at_every_size) {
+  const auto surface = walker_test_ground ([] (float, float) { return 0.f; });
+  const mov::WalkingGround ground (surface);
+  for (bool run : { false, true }) {
+    for (auto size : { .125f, .5f, 1.f, 2.f, 5.f, 10.f }) {
+      game::Walker walker;
+      walker.set_scale (size * scale_factor[one]);
+      walker.spawn (position (Vec3 (10, 0, 10)), aim (0, 0, 1));
+      walker.set_walk (sig (1));
+      walker.set_run (run);
+      const auto step = [&] {
+        walker.advance (seconds (walker_test_step), ground, {}, nullptr);
+      };
+      for (int i = 0; i < 180; ++i)
+        step ();
+      const auto start = walker.position ();
+      const auto phase = walker.stride_phase ();
+      const auto speed =
+        run ? game::Walker::run_speed : game::Walker::walk_speed;
+      const auto gait = game::gait_timing (
+        speed, {}, walker.heading (), walker.velocity (), aim (0, 1, 0));
+      for (int i = 0; i < 10; ++i)
+        step ();
+      const auto travel = (walker.position () - start).magnitude ();
+      MOPPE_CHECK_NEAR (meters_value (travel),
+                        speed_value (speed) * std::sqrt (size) / 12.f,
+                        .001f);
+      const auto turns =
+        (walker.stride_phase () - phase).numerical_value_in (one);
+      MOPPE_CHECK_NEAR (turns - std::floor (turns),
+                        scalar_value (travel / gait.distance) / size,
+                        .005f);
+    }
+  }
+}
+
 MOPPE_TEST (a_raised_bank_lifts_the_walker_in_place) {
   const meters_t centre = 30.f * u::m;
   const grade_t incline = .19f * grade[one];

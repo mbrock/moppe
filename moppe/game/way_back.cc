@@ -575,9 +575,13 @@ namespace moppe::game {
                                   : m == Machine::long_john ? mov::long_john_rig
                                                             : mov::trail90_rig;
         body.set_heading (direction_value (place.heading));
-        body.reset (position_value (wb::moved (
-          place.machine,
-          along (wb::upward (), rig.ride_height () + 0.02f * u::m))));
+        body.reset (position_value (
+          wb::moved (place.machine,
+                     along (wb::upward (),
+                            rig.ride_height () *
+                                logic.m_customization.avatar.vehicle_scale (m)
+                                  .numerical_value_in (one) +
+                              0.02f * u::m))));
       } else if constexpr (requires {
                              body.place (place.machine,
                                          place.heading,

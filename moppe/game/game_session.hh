@@ -243,6 +243,7 @@ namespace moppe::game {
     // takes up the view last used for riding (from behind, unless Tab
     // chose another) and stepping off the one last used on foot.
     void set_mode (Doing mode);
+    void apply_avatar_scale ();
 
     State state () const;
     void restore (const State& state);

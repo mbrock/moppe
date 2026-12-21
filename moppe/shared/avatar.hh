@@ -231,6 +231,7 @@ namespace moppe::game {
     proportion_t snow {};
     // Depth of the swimmer's feet below still water, before localising.
     meters_t immersion {};
+    scale_factor_t scale = 1.f * scale_factor[one];
   };
 
   // Procedural animation: idle breathing, a walk that becomes a run with
@@ -244,7 +245,9 @@ namespace moppe::game {
                                  const mov::WalkingGround* terrain,
                                  position_t origin = {},
                                  const mov::TrunkField* obstacles = nullptr,
-                                 meters_t immersion = {});
+                                 meters_t immersion = {},
+                                 scale_factor_t stature = 1.f *
+                                                          scale_factor[one]);
 
   AvatarSkeleton pose_avatar (const WalkerPose& walker,
                               seconds_t time,

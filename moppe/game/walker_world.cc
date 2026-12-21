@@ -59,8 +59,14 @@ namespace moppe::game {
                               bool carrying_basket,
                               Footing footing) {
     if (!footing.surface || source.swimming)
-      return pose_on_ground (
-        source, time, carrying_basket, nullptr, {}, nullptr, footing.immersion);
+      return pose_on_ground (source,
+                             time,
+                             carrying_basket,
+                             nullptr,
+                             {},
+                             nullptr,
+                             footing.immersion,
+                             footing.scale);
     mov::WalkingGround ground (*footing.surface);
     const auto mantle = powder_layer (footing.snow);
     const auto tunnel =
@@ -77,6 +83,8 @@ namespace moppe::game {
                            carrying_basket,
                            &ground,
                            footing.origin,
-                           footing.obstacles);
+                           footing.obstacles,
+                           {},
+                           footing.scale);
   }
 }

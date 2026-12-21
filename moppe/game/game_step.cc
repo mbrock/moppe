@@ -620,6 +620,7 @@ namespace moppe::game {
     update_destination ();
     step_equipment (input, dt, was_holding_hose);
     tick_falling_tree (dt);
+    make_room ();
     finish_camera (dt);
   }
 
@@ -636,6 +637,10 @@ namespace moppe::game {
           const auto at = plan (spot.machine);
           spot.machine = destination_ground (at).on_ground (at);
         }
+      }
+      if (!clear_return (spot)) {
+        m_way_back = {};
+        return;
       }
       set_down (session (), spot);
       session ().settle_camera (surface ());

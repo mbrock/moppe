@@ -742,6 +742,49 @@ MOPPE_TEST (programming_house_above_garage_is_walkable_with_three_radars) {
   landscape.draw_glows (rr, vg.at, 0.25f * proportion[one], 2.5f * u::s, false);
 }
 
+MOPPE_TEST (giant_parking_clears_an_occupied_return_and_a_wall) {
+  RescueBaseFixture fx;
+  GameSession s (fx.params, fx.generated.surface ());
+  const auto at = position (Vec3 (250, 80, 250));
+  const auto way = unit_direction (Vec3 (0, 0, 1));
+  PlacesPlan places;
+  const ParkingLot lot { s, fx.ground (), places, fx.trunks, at };
+  s.logic ().m_customization.avatar.size = AvatarSize::Giant;
+  s.jeep ().place (at, way);
+  s.caddy ().place (at, way);
+  s.set_mode (Doing::driving (Machine::jeep));
+  Parking parking;
+  parking.make_room (lot, {}, 1);
+  MOPPE_CHECK (length (plan (s.caddy ().position () - at)) >= 35.f * u::m);
+  const auto wall = position (Vec3 (250, 81, 296));
+  fx.trunks.append_boxes (std::array { mov::SolidBox {
+    .center = wall,
+    .half_extents = spatial_extent_in_metres (Vec3 (1, 2, 1)) } });
+  const auto bay = Parking::landing (lot, Machine::jeep, wall, way, {});
+  MOPPE_CHECK (bay && length (plan (*bay - wall)) >= 18.f * u::m);
+  MOPPE_CHECK (length (plan (*bay - s.caddy ().position ())) >= 35.f * u::m);
+  const Parking::Neighbour peer {
+    Machine::jeep, *bay, true, 5.f * scale_factor[one]
+  };
+  for (int i = 0; i < static_cast<int> (AvatarSize::Count); ++i) {
+    s.logic ().m_customization.avatar.size = static_cast<AvatarSize> (i);
+    s.apply_avatar_scale ();
+    s.set_mode (Doing::driving (Machine::jeep));
+    const auto next =
+      Parking::landing (lot, Machine::jeep, *bay, way, { &peer, 1 });
+    MOPPE_CHECK (next && length (plan (*next - *bay)) >= 17.f * u::m);
+    step_out (s, Machine::jeep);
+    MOPPE_CHECK (s.mount_within_reach () == Machine::jeep);
+  }
+  s.set_mode (Doing::driving (Machine::jeep));
+  const Parking::Neighbour driver {
+    Machine::jeep, s.jeep ().position (), true, 5.f * scale_factor[one], true
+  };
+  parking.make_room (lot, { &driver, 1 }, 1);
+  MOPPE_CHECK (length (plan (s.jeep ().position () - driver.at)) >=
+               8.9f * u::m);
+}
+
 MOPPE_TEST (newcomers_park_beside_their_landmarks_across_the_world_seam) {
   RescueBaseFixture fx;
   const auto ground = fx.ground ();

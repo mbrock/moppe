@@ -460,8 +460,11 @@ namespace moppe::game {
         session.walker ().spawn (*landing, b.forward ());
         return;
       }
+      const auto size = logic.m_customization.avatar.vehicle_scale (machine);
       const position_t at =
-        kind.step_out ? b.point (*kind.step_out) : session.boat_landing ();
+        kind.step_out ? session.machine_body (machine).point (
+                          *kind.step_out * size.numerical_value_in (one))
+                      : session.boat_landing ();
       // Off the water's machines one steps with half their way on.
       const proportion_t keep =
         (kind.medium == Medium::water ? 0.5f : 1.0f) * proportion[one];
@@ -672,7 +675,7 @@ namespace moppe::game {
     const position_t feet = m_walker.position ();
     std::optional<Machine> nearest;
     square_meters_t best = 1e30f * u::m2;
-    for_each_machine (m_fleet, [&] (Machine m, const Drivable auto& b) {
+    for_each_machine (m_fleet, [&] (Machine m, const Drivable auto&) {
       if (m_logic.m_on_moon && m != Machine::nasa_shuttle)
         return;
       if (m_logic.m_jeep_in_pickup && m == Machine::jeep)
@@ -680,11 +683,11 @@ namespace moppe::game {
       const MachineKind& kind = machine_kind (m);
       const meters_t reach =
         m_logic.m_on_moon ? std::max (kind.reach, 11.5f * u::m) : kind.reach;
-      const square_meters_t d =
-        length2 (position_value (feet) -
-                 position_value (b.point (kind.reach_from))) *
-        u::m2;
       const auto size = m_logic.m_customization.avatar.vehicle_scale (m);
+      const auto door = machine_body (m).point (kind.reach_from *
+                                                size.numerical_value_in (one));
+      const square_meters_t d =
+        length2 (position_value (feet) - position_value (door)) * u::m2;
       const auto range = reach * size.numerical_value_in (one);
       if (d < range * range && d < best) {
         best = d;

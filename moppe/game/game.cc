@@ -3,7 +3,6 @@
 
 #include <moppe/environment.hh>
 #include <moppe/game/game.hh>
-#include <moppe/game/oversize_parking.hh>
 #include <moppe/game/sand_controls.hh>
 #include <moppe/game/traffic.hh>
 #include <moppe/mov/box3d_vec.hh>
@@ -128,7 +127,8 @@ namespace moppe {
       if (action.finished) {
         m_customizer.finish (
           session (), world_ground (), logic ().m_customization);
-        clear_small_bays (parking_lot ());
+        make_room ({}, true);
+        session ().settle_camera (active_surface ());
         sync_pointer_capture ();
         m_live_input.clear ();
         m_teleport_cut = true;
@@ -1881,7 +1881,8 @@ namespace moppe {
         yard_camera (input, aspect * aspect_ratio[one]);
       const auto& avatar = logic ().m_customization.avatar;
       const auto driven = driven_machine (logic ().m_doing);
-      if (avatar.size != AvatarSize::Normal && selected == PlayScene::field &&
+      if (avatar.size != AvatarSize::Normal &&
+          (selected == PlayScene::field || selected == PlayScene::point) &&
           (driven || logic ().m_doing == Doing::on_foot ()) &&
           !input.capture_field_of_view && !input.hide_player &&
           !input.reveal_player) {
@@ -1979,6 +1980,31 @@ namespace moppe {
       m_teleport_cut = true;
     }
 
+    bool MoppeGame::clear_return (RoadsidePlace& spot) {
+      if (arrives_on_foot (session (), spot))
+        return true;
+      const auto m = driven_machine (logic ().m_doing).value_or (Machine::bike);
+      std::vector<Parking::Neighbour> others;
+      for (const auto& peer : m_company.peers)
+        if (peer.snapshot)
+          for_each_machine (
+            peer.snapshot->fleet, [&] (Machine other, const auto& pose) {
+              if (other != Machine::jeep || !peer.snapshot->jeep_in_pickup)
+                others.push_back ({ other,
+                                    pose.position,
+                                    true,
+                                    peer.dressed.vehicle_scale (other) });
+            });
+      const auto bay = Parking::landing (
+        parking_lot (), m, spot.machine, spot.heading, others);
+      if (!bay)
+        return false;
+      spot.machine = *bay;
+      if (spot.water_level)
+        spot.water_level = y_of (*bay);
+      return true;
+    }
+
     void MoppeGame::take_way_back () {
       if (!m_ready || m_way_back.active () || !can_take_way_back (session ()))
         return;
@@ -2000,6 +2026,11 @@ namespace moppe {
       // Keep clear of companions and their vehicles when choosing a rescue
       // spot.
       std::vector<position_t> avoid;
+      for_each_machine (session ().fleet (), [&] (Machine m, const auto& body) {
+        if (driven_machine (logic ().m_doing) != m &&
+            !(m == Machine::jeep && session ().jeep_in_pickup ()))
+          avoid.push_back (body.position ());
+      });
       for (const RemotePeer& peer : m_company.peers) {
         if (!peer.snapshot)
           continue;
@@ -2012,9 +2043,9 @@ namespace moppe {
           avoid.push_back (pose.position);
         });
       }
-      const std::optional<RoadsidePlace> place = rescue_place_for (
+      auto place = rescue_place_for (
         session (), m_places.bus, ground, subject_position (), avoid);
-      if (!place)
+      if (!place || !clear_return (*place))
         return;
       const FrameViewInput view = frame_view_input (1.0f);
       FrameCameraReading from = view.selected_camera;

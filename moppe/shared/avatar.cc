@@ -1306,12 +1306,19 @@ namespace moppe::game {
                                  const mov::WalkingGround* terrain,
                                  position_t origin,
                                  const mov::TrunkField* obstacles,
-                                 meters_t immersion) {
+                                 meters_t immersion,
+                                 scale_factor_t stature) {
     using namespace avatar_pose;
     namespace size = avatar_size;
     AvatarSkeleton k;
     k.body = source.body;
     auto walker = source;
+    const auto scale = stature.numerical_value_in (one);
+    const auto cycle = std::sqrt (scale);
+    walker.velocity /= cycle;
+    walker.vertical_speed /= cycle;
+    walker.airborne /= cycle;
+    walker.turn_speed *= cycle;
 
     const direction_t up = unit_direction (Vec3 (0, 1, 0));
     const direction_t forward =
@@ -1342,7 +1349,7 @@ namespace moppe::game {
     const direction_t right = cross_dir (up, forward);
 
     if (walker.swimming)
-      return swim (walker, up, forward, right, immersion);
+      return swim (walker, up, forward, right, immersion / scale);
     if (walker.runners.skating ())
       return skating (walker, time, carrying_basket);
 
@@ -1352,7 +1359,7 @@ namespace moppe::game {
     // Preserve step easing, let go smoothly in flight and never pull
     // someone standing on a rock down into the rock.
     if (terrain) {
-      const auto world = origin + walker.position.delta_from_zero ();
+      const auto world = origin + walker.position.delta_from_zero () * scale;
       const meters_t land = terrain->height (plan (world));
       const meters_t gap = y_of (world) - land;
       const auto contact = terrain->contact (plan (world));
@@ -1381,7 +1388,7 @@ namespace moppe::game {
                             : ease (1.5f * u::m, .05f * u::m, gap);
       const meters_t lift =
         std::max (scaled (rise, follow), rise - std::max (gap, meters_t {}));
-      walker.position = moved (walker.position, up, lift);
+      walker.position = moved (walker.position, up, lift / scale);
     }
 
     if (walker.runners.skiing ())
@@ -1757,22 +1764,22 @@ namespace moppe::game {
       if (terrain && walker.grounded) {
         // Probe the neutral sole centre, not the rolling ankle. Its
         // contact plane stays put through heel strike and toe-off.
-        const auto world = origin + base_plan.delta_from_zero ();
+        const auto world = origin + base_plan.delta_from_zero () * scale;
         const auto mesh = terrain->contact (plan (world));
-        constexpr meters_t reach = .34f * u::m;
+        const meters_t reach = .34f * u::m * scale;
+        const auto step = mov::Character::step_height * scale;
         const meters_t gap = y_of (world) - mesh.height;
         const auto support = mov::Character::probe_objects (
           world,
           reach,
           obstacles,
-          .09f * u::m,
-          { gap <= reach && gap >= -mov::Character::step_height,
-            mesh.height,
-            mesh.normal });
+          .09f * u::m * scale,
+          { gap <= reach && gap >= -step, mesh.height, mesh.normal },
+          step);
         if (support.found && mov::Character::walkable (support.normal)) {
           // Follow the step with the planted boot while the pelvis
           // eases up. A swinging boot only needs to clear the lip.
-          const meters_t contact = support.height - y_of (origin);
+          const meters_t contact = (support.height - y_of (origin)) / scale;
           floor += scaled (contact - floor, complement (free_foot[i]));
           floor = std::max (floor, contact - raise);
           sole_up[i] = blend_dir (support.normal, ground_normal, free_foot[i]);

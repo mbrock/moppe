@@ -647,21 +647,26 @@ namespace moppe::game {
            ++i)
         hearth (sites[i].hearth, state.m_beacon_burn[i], i);
     }
+    const auto& avatar = logic ().m_customization.avatar;
+    const auto stature = avatar.scale ().numerical_value_in (one);
     const auto self = offset (session ().walker ().position (),
-                              displacement (Vec3 (0, 1.15f, 0)));
-    offer ({ self, Backpack {} }, .37f * u::m);
+                              displacement (Vec3 (0, 1.15f * stature, 0)));
+    offer ({ self, Backpack {} }, .37f * u::m * stature);
     for_each_machine (
-      session ().fleet (), [&] (Machine m, const Drivable auto& body) {
+      session ().fleet (), [&] (Machine m, const Drivable auto&) {
         if (m == Machine::jeep && logic ().m_jeep_in_pickup)
           return;
         const auto& kind = machine_kind (m);
-        const auto near = [&] (position_t p) {
-          return terrain::nearest_image (p, eye, ground.period ());
+        const auto scale = avatar.vehicle_scale (m).numerical_value_in (one);
+        const auto body = session ().machine_body (m);
+        const auto near = [&] (displacement_t p) {
+          return terrain::nearest_image (
+            body.point (p * scale), eye, ground.period ());
         };
-        const PointTarget door { near (body.point (kind.reach_from)), m };
-        offer (door, 1.f * u::m);
+        const PointTarget door { near (kind.reach_from), m };
+        offer (door, scale * u::m);
         for (const auto& bumper : kind.bumpers)
-          offer (door, bumper.radius, near (body.point (bumper.centre)));
+          offer (door, bumper.radius * scale, near (bumper.centre));
       });
     // A cap behind the hiker, under the cloth or behind a pan can be
     // closer to the centre of this ray than the visible object. Keep
@@ -2324,7 +2329,9 @@ namespace moppe::game {
         }
       }
     }
-    constexpr auto arrive = .27f * u::m;
+    const auto size =
+      logic ().m_customization.avatar.scale ().numerical_value_in (one);
+    const auto arrive = .27f * u::m * std::min (1.f, size);
     if (dist <= arrive) {
       if (!last || !action) {
         p.path.pop_back ();
@@ -2335,7 +2342,10 @@ namespace moppe::game {
     } else {
       if (p.orbiting && p.panning)
         input.run = false;
-      p.pull.walk (input, gap (here, p.path.front ()), angle, p.fast);
+      p.pull.walk (input, gap (here, p.path.front ()) / size, angle, p.fast);
+      // Braking distance grows with the square of running speed.
+      if (size > 1.f && dist < 1.f * u::m * size)
+        input.run = false;
     }
   }
 

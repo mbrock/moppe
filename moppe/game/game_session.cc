@@ -720,6 +720,14 @@ namespace moppe::game {
     std::unreachable ();
   }
 
+  void GameSession::apply_avatar_scale () {
+    const auto& avatar = m_logic.m_customization.avatar;
+    m_walker.set_scale (avatar.scale ());
+    for_each_machine (m_fleet, [&] (Machine m, auto& body) {
+      body.set_scale (avatar.vehicle_scale (m));
+    });
+  }
+
   void GameSession::set_mode (Doing mode) {
     const bool was_on_foot = m_logic.m_doing == Doing::on_foot ();
     const bool on_foot = mode == Doing::on_foot ();
@@ -843,11 +851,7 @@ namespace moppe::game {
     }
 
     GameLogicState& logic = session.logic ();
-    const auto& avatar = logic.m_customization.avatar;
-    session.walker ().set_scale (avatar.scale ());
-    for_each_machine (session.fleet (), [&] (Machine m, auto& body) {
-      body.set_scale (avatar.vehicle_scale (m));
-    });
+    session.apply_avatar_scale ();
     // The Moon has its own surface and clock. Earth stays frozen while
     // the shuttle flies there, including across checkpoint restores.
     auto& shuttle = session.nasa_shuttle ();
