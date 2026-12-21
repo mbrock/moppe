@@ -203,6 +203,7 @@ namespace moppe {
         m_forest.cast_trunks (*trunks, m_trunk_field, frame.camera.position);
       // The bridges shade the river and the banks under them.
       m_bridges.draw (r, frame.camera.position);
+      m_tunnels.draw (r, frame.camera.position);
       m_places.city.draw (r, frame.camera.position);
       m_places.railway.draw (r,
                              m_places.rail,
@@ -396,6 +397,7 @@ namespace moppe {
                         frame.camera.projection * frame.camera.view,
                         frame.terrain_distance);
       m_bridges.draw (r, frame.camera.position);
+      m_tunnels.draw (r, frame.camera.position);
       m_places.city.draw (r, frame.camera.position);
       m_places.railway.draw (r,
                              m_places.rail,
@@ -1188,6 +1190,10 @@ namespace moppe {
                                     frame.lighting.daylight,
                                     frame.environment.time);
       m_bridges.draw_glows (r,
+                            frame.camera.position,
+                            frame.lighting.daylight,
+                            frame.environment.time);
+      m_tunnels.draw_glows (r,
                             frame.camera.position,
                             frame.lighting.daylight,
                             frame.environment.time);

@@ -57,6 +57,16 @@ namespace moppe::terrain {
     friend bool operator== (const RoadBridge&, const RoadBridge&) = default;
   };
 
+  // A tunnel's bore along a road: the points (indices into Road::points)
+  // its two portals stand at. Between them the tread runs smoothly from
+  // one portal's height to the other's while the mountain above stays intact.
+  struct RoadTunnel {
+    std::uint32_t first = 0;
+    std::uint32_t last = 0;
+
+    friend bool operator== (const RoadTunnel&, const RoadTunnel&) = default;
+  };
+
   // Where a cart road crosses a stream or a pond on an embankment, the pipe
   // that lets the water through under it: at point `at` of the road, its
   // floor (invert) at `invert` and `diameter` across.
@@ -116,6 +126,9 @@ namespace moppe::terrain {
     // Where it crosses a river on a bridge, in order along it; set by
     // form_roads.
     std::vector<RoadBridge> bridges;
+    // Where it bores through a ridge or coastal headland in a rock tunnel;
+    // set by form_roads.
+    std::vector<RoadTunnel> tunnels;
     // Where it crosses smaller water on an embankment; set by form_roads.
     std::vector<RoadCulvert> culverts;
     // How many of the journeys between every pair of places go this way
@@ -230,6 +243,7 @@ namespace moppe::terrain {
     std::size_t steep_points = 0;
     std::size_t points = 0;
     std::size_t bridges = 0;
+    std::size_t tunnels = 0;
   };
 
   // Solves each road's profile into network.roads[i].heights and builds
@@ -291,6 +305,8 @@ namespace moppe::terrain {
     Road::Kind kind = Road::Kind::Road;
     // On a bridge's span: the deck, not the ground.
     bool bridge = false;
+    // Inside a rock tunnel's bore: the mountain roof sits overhead.
+    bool tunnel = false;
     // A paved lane (paved_roads), whose asphalt lies on the tread.
     bool paved = false;
     WayTier tier = WayTier::CountryRoad;
@@ -361,6 +377,25 @@ namespace moppe::terrain {
     static constexpr meters_t asphalt = 0.065f * u::m;
     static constexpr meters_t pavement_base = 0.080f * u::m;
     static constexpr meters_t gravel = 0.03f * u::m;
+    // Blasted granite tunnel cross-section: flat springline walls plus a
+    // parabolic vault crown, matching terrain.lisp and Box3D portal holes.
+    static constexpr meters_t tunnel_half_width = 4.2f * u::m;
+    static constexpr meters_t tunnel_wall_height = 2.7f * u::m;
+    static constexpr meters_t tunnel_arch_rise = 2.7f * u::m;
+    static constexpr meters_t tunnel_crown_height =
+      tunnel_wall_height + tunnel_arch_rise;
+
+    static meters_t
+    tunnel_vault_height (meters_t across,
+                         meters_t half_width = tunnel_half_width) noexcept {
+      const proportion_t u_norm =
+        std::clamp (
+          abs (across / half_width).numerical_value_in (one), 0.0f, 1.0f) *
+        proportion[one];
+      return tunnel_wall_height +
+             tunnel_arch_rise * (1.0f - u_norm.numerical_value_in (one) *
+                                          u_norm.numerical_value_in (one));
+    }
 
     RoadSurface () = default;
     RoadSurface (const RoadNetwork& network,
@@ -446,9 +481,6 @@ namespace moppe::terrain {
     // Indices of bridge-deck segments (into segment_rows() / rows_per_segment)
     // in buckets overlapping the square `half_extent` around `centre`,
     // deduplicated and in ascending order.
-    std::vector<std::uint32_t>
-    bridge_segments_near (plan_position_t centre, meters_t half_extent) const;
-
     // The span nearest the caller, including the half-width used by
     // the bridge mesh. The index comes from bridge_segments_near.
     struct Deck {
@@ -456,6 +488,46 @@ namespace moppe::terrain {
       meters_t half_width;
     };
     Deck deck (std::uint32_t segment, plan_position_t here) const;
+
+    std::vector<std::uint32_t>
+    bridge_segments_near (plan_position_t centre, meters_t half_extent) const;
+
+    bool has_tunnels () const noexcept {
+      return m_has_tunnels;
+    }
+
+    // Indices of tunnel-bore segments (into segment_rows() / rows_per_segment)
+    // in buckets overlapping the square `half_extent` around `centre`.
+    std::vector<std::uint32_t>
+    tunnel_segments_near (plan_position_t centre, meters_t half_extent) const;
+
+    struct TunnelPiece {
+      Deck deck;
+      meters_t along {};
+      bool start_portal = false;
+      bool end_portal = false;
+    };
+    void append_tunnel (std::vector<TunnelPiece>& pieces,
+                        std::uint32_t segment,
+                        plan_position_t here) const;
+
+    // 3D query for bodies, walkers, and cameras: returns the local floor and
+    // vault ceiling when `at` lies inside a tunnel bore envelope (below the
+    // rock crown, never triggered when hiking or skiing on the mountain above).
+    struct TunnelInterior {
+      SurfaceElevation floor {};
+      SurfaceElevation ceiling {};
+      meters_t across {};
+      meters_t half_width {};
+      plan_direction_t direction = Vec2 (1.0f, 0.0f) * moppe::direction[one];
+      meters_t portal_clearance {};
+    };
+    std::optional<TunnelInterior> inside_tunnel (position_t at) const;
+
+    // True where the heightfield at `at` (with surface elevation `field`)
+    // passes through a tunnel portal aperture and must be opened in Box3D
+    // and terrain shaders while leaving higher mountain overburden intact.
+    bool portal_hole (plan_position_t at, SurfaceElevation field) const;
 
     // Uninterrupted pieces of each parapet, with the same openings
     // for the timber, steering and collision at a bridge junction.
@@ -551,6 +623,7 @@ namespace moppe::terrain {
     std::vector<RunSegments> m_downhills;
     std::size_t m_segment_count = 0;
     bool m_has_bridges = false;
+    bool m_has_tunnels = false;
     std::vector<std::array<float, 4>> m_rows;
     std::vector<std::uint32_t> m_index;
     struct Run {

@@ -161,7 +161,8 @@ namespace moppe::game {
       const meters_t floor = terrain::surface_elevation_value (
                                ground.elevation (moppe::plan (shot.eye))) *
                              u::m;
-      if (y_of (shot.eye) < floor + 0.2f * u::m) {
+      if (y_of (shot.eye) < floor + 0.2f * u::m &&
+          !world.road_surface ().inside_tunnel (shot.eye)) {
         std::cerr << "moppe: opening: shot " << shot.name
                   << " stands underground in this world (the ground is at "
                   << meters_value (floor) << " m)\n";

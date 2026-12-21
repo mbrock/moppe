@@ -691,3 +691,78 @@ MOPPE_TEST (world_cache_play_load_trim_and_take_forest_plan) {
 
   std::filesystem::remove_all (dir);
 }
+
+MOPPE_TEST (finished_world_cache_round_trips_road_tunnels) {
+  using namespace moppe;
+  using namespace moppe::terrain;
+
+  const std::filesystem::path cache =
+    std::filesystem::temp_directory_path () / "moppe-world-cache-tunnels.world";
+  std::filesystem::remove_all (cache);
+  const spatial_extent_t extent =
+    spatial_extent_in_metres (Vec3 (640, 650, 640));
+  const WorldRecipe recipe = test_world_recipe (extent, 17, Seed { 97 });
+  map::SurfaceGeometry surface (
+    TerrainDomain (recipe.resolution (), recipe.resolution (), extent));
+  fill_test_terrain (surface);
+  map::rebuild_geometry (surface);
+  TrailNetwork trails {
+    .domain = surface.domain (),
+    .use = TrailUseMap (surface.domain ()),
+  };
+  trails.earthwork_delta.resize (surface.domain ().size (),
+                                 0.0f * terrain::surface_elevation[u::m]);
+  auto [roads, use] = game::form_world_roads (surface, recipe, trails);
+  Road bore {
+    .kind = Road::Kind::Road,
+    .points = { plan_position (60.f, 200.f),
+                plan_position (120.f, 200.f),
+                plan_position (240.f, 200.f),
+                plan_position (300.f, 200.f) },
+    .heights = { surface_elevation_point (170.f * u::m),
+                 surface_elevation_point (170.f * u::m),
+                 surface_elevation_point (170.f * u::m),
+                 surface_elevation_point (170.f * u::m) },
+    .tunnels = { RoadTunnel { .first = 1, .last = 2 } },
+    .tier = WayTier::Highway,
+  };
+  roads.roads.push_back (bore);
+  game::Hydrology hydrology = game::analyze_hydrology (surface, recipe, {});
+  auto [water, readings] =
+    game::analyze_surface (surface, recipe, hydrology, use);
+  const auto& [flood_f, lakes_c, drainage_g, rivers_n] = hydrology;
+  RouteGraph route_graph = enrich_convivial_route_graph (
+    surface.domain (),
+    spatial::get<surface_elevation> (surface),
+    flood_f,
+    drainage_g,
+    rivers_n,
+    { .forest_cover = spatial::get<map::forest_cover> (readings),
+      .mire = spatial::get<map::sphagnum_abundance> (readings),
+      .wetness = spatial::get<soil_wetness> (readings) },
+    roads,
+    visible_river_minimum_area (),
+    surface_elevation_point (recipe.water_datum ()),
+    recipe.seed ().value ^ 0x5d1c0a7bU);
+  game::ForestPlan forest = game::plan_global_forest (
+    surface, readings, water, recipe.seed ().value ^ 0xa34c91e5U);
+  game::GeneratedWorld written (game::WorldParams {},
+                                recipe,
+                                std::move (surface),
+                                std::move (hydrology),
+                                std::move (water),
+                                std::move (trails),
+                                std::move (readings),
+                                std::move (roads),
+                                std::move (forest),
+                                std::move (route_graph));
+  game::save_world_cache (written, cache.string ());
+  const auto restored =
+    game::try_load_world_cache (game::WorldParams {}, recipe, cache.string ());
+  MOPPE_CHECK (restored != nullptr);
+  MOPPE_CHECK (restored->roads () == written.roads ());
+  MOPPE_CHECK (!restored->roads ().roads.empty ());
+  MOPPE_CHECK (restored->roads ().roads.back ().tunnels == bore.tunnels);
+  MOPPE_CHECK (restored->road_surface ().has_tunnels ());
+  std::filesystem::remove_all (cache);
+}

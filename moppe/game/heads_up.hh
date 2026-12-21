@@ -170,6 +170,7 @@ namespace moppe::game {
     // Rebuild only the moving part of the legend at each reading.
     struct Legend {
       std::vector<MapSheet::Mark> places, stops, marks;
+      std::vector<std::string> tunnel_names;
       void survey (const GeneratedWorld& world,
                    const WorldLayout& sites,
                    std::span<const std::string> names,

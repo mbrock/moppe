@@ -477,7 +477,7 @@
                                                           (uint 2))) (uint 0)))
                         extent 0.0))))
               (priority
-                (only-where (or (= kind 2.0) (= kind 3.0)) bank
+                (only-where (or (= kind 2.0) (= kind 3.0) (= kind 6.0)) bank
                   (let* ((span (buffer-element ,segments (+ (* s (uint 3))
                                                             (uint 2))))
                          (lat (- (* (swizzle dir :x) (swizzle pa :y))
@@ -486,7 +486,7 @@
                          (hi (- len2 (min 0.0 (* lat (swizzle span :y))))))
                     (if (and (>= lon lo) (<= lon hi)
                              (<= dist (+ (swizzle span :z) (swizzle span :w))))
-                        (if (= kind 2.0) 24.0 12.0) 0.0))))
+                        (if (or (= kind 2.0) (= kind 6.0)) 24.0 12.0) 0.0))))
               (rank (if (> dist 11.5) 1.0e6
                         (- (+ dist (* 7.0 is-path)) priority))))
          ,(cond
@@ -552,6 +552,7 @@
   (bench :float)                   ; path has a surveyed cross section
   (bench-height :float)            ; outsloped mineral surface here
   (deck :float)                    ; 1 over a bridge's span
+  (tunnel :float)                  ; 1 over a rock tunnel bore
   (paved :float)                   ; 1 a paved road/highway, 0 gravel or path
   (track :float)                   ; 1 a narrow forest track, else 0
   (faint :float)                   ; 1 a faint desire/garden path, else 0
@@ -636,7 +637,8 @@
                         (- 1.0 (* 2.0 (step 0.0 rp-across)))
                         (- 1.0 (step rp-half (abs rp-across)))))
           (rp-is-trail (- 1.0 (min (abs (- rp-kind 1.0)) 1.0)))
-          (rp-is-faint (step 4.5 rp-kind))
+          (rp-is-tunnel (step 5.5 rp-kind))
+          (rp-is-faint (* (step 4.5 rp-kind) (- 1.0 rp-is-tunnel)))
           (rp-path (max rp-is-trail rp-is-faint))
           (rp-banks (only-where (and rp-have (> rp-path 0.5)) (uint 0)
                       (buffer-element ,index (+ (road-data rp-s) (uint 2)))))
@@ -647,11 +649,12 @@
           (rp-is-paved (* (step 2.5 rp-kind) (- 1.0 (step 3.5 rp-kind))))
           (rp-is-track (* (step 3.5 rp-kind) (- 1.0 (step 4.5 rp-kind)))))
      (make-road-point
-      :found (if rp-have (- 1.0 rp-is-deck) 0.0)
+      :found (if rp-have (- 1.0 (max rp-is-deck rp-is-tunnel)) 0.0)
       :footpath rp-path
       :bench (if (> rp-banks (uint 0)) 1.0 0.0)
       :bench-height (+ rp-centre (* rp-tilt (clamp rp-across (- 0.0 rp-half) rp-half)))
       :deck (if rp-have rp-is-deck 0.0)
+      :tunnel (if rp-have rp-is-tunnel 0.0)
       :paved rp-is-paved
       :track rp-is-track
       :faint rp-is-faint
@@ -2335,8 +2338,19 @@
 (define-shader-abstraction planting-road (xz height found)
   `(only-where (>= (swizzle ,found :w) 0.0) (vec4 0.0 0.0 0.0 0.0)
      (let* ((pr-road (road-point road-segments road-index ,xz ,found))
+            (pr-tun-ac (abs (road-point-across pr-road)))
+            (pr-tun-hw (max (road-point-half-width pr-road) 4.2))
+            (pr-tun-u (clamp (/ pr-tun-ac pr-tun-hw) 0.0 1.0))
+            (pr-tun-v (+ 2.7 (* 2.7 (- 1.0 (* pr-tun-u pr-tun-u)))))
+            (pr-tun-y (road-point-centre pr-road))
+            (pr-in-portal (and (> (road-point-tunnel pr-road) 0.5)
+                               (< pr-tun-ac (+ pr-tun-hw 1.1))
+                               (> ,height (- pr-tun-y 2.8))
+                               (< ,height (+ pr-tun-y pr-tun-v 1.4))))
             (pr-faces (road-earthwork pr-road ,xz ,height)))
-       (vec4 (swizzle pr-faces :xy) (road-margins pr-road ,xz)))))
+       (if pr-in-portal
+           (vec4 1.0 1.0 1.0 0.0)
+           (vec4 (swizzle pr-faces :xy) (road-margins pr-road ,xz))))))
 
 ;;; Wheels polish a narrow line through the mineral tread. Dark humus
 ;;; and the loose stones pushed out of the line collect at its edges.
@@ -3920,6 +3934,24 @@
                                        edge run pixel)))))
              (+ ,ground (* weight (- lane soil)))))))))
 
+;;; Discard terrain fragments that cross the arched aperture of a rock tunnel
+;;; portal while leaving higher mountain overburden completely intact.
+(define-shader-abstraction tunnel-portal-cut (xz y enabled)
+  `(when ,enabled
+     (let* ((tp-found (road-nearest road-segments road-index ,xz t)))
+       (when (>= (swizzle tp-found :w) 0.0)
+         (let* ((tp-road (road-point road-segments road-index ,xz tp-found)))
+           (when (> (road-point-tunnel tp-road) 0.5)
+             (let* ((tp-half (max (road-point-half-width tp-road) 4.2))
+                    (tp-ac (abs (road-point-across tp-road)))
+                    (tp-u (clamp (/ tp-ac tp-half) 0.0 1.0))
+                    (tp-vault (+ 2.7 (* 2.7 (- 1.0 (* tp-u tp-u)))))
+                    (tp-floor (road-point-centre tp-road)))
+               (when (and (< tp-ac (+ tp-half 0.18))
+                          (> ,y (- tp-floor 2.6))
+                          (< ,y (+ tp-floor tp-vault 0.12)))
+                 (discard)))))))))
+
 ;;; Shade ground or road ribbon from the four-attachment 1024x3072 world-space
 ;;; material cache.
 (define-shader-abstraction shade-ground-cached (ribbon-p)
@@ -4008,6 +4040,8 @@
                 :closure (swizzle m3 :y)
                 :canopy-density (swizzle m3 :z)
                 :canopy-warmth (swizzle m3 :w))))
+     ,@(unless ribbon-p
+         '((tunnel-portal-cut xz (swizzle world :y) t)))
      (shade-ground-dynamic dry footprint ,ribbon-p period
                            (cached-ground-missing cached))))
 
@@ -4022,6 +4056,9 @@
                                 footprint
                                 (- 1.0 (smoothstep 450.0 650.0 distance))
                                 nil)))
+     ,@(unless ribbon-p
+         '((tunnel-portal-cut (swizzle world :xz) (swizzle world :y)
+                              (< distance 450.0))))
      (shade-ground-dynamic dry footprint ,ribbon-p nil 0.0)))
 
 ;;; Instanced strip quads into the 1024x3072 ground material cache atlas.
@@ -4354,6 +4391,7 @@
                                                (smoothstep 0.15 0.5 rough)))
                                        1.0 0.0)
                        :xyz)))
+    (tunnel-portal-cut xz (swizzle world :y) (< distance 450.0))
     (set-output color (vec4 (hazed lit world eye fog-color
                                    (swizzle sky-sun :xyz) relief)
                             1.0))

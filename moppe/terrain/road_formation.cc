@@ -674,6 +674,8 @@ namespace moppe::terrain {
       bool built = false;
       // Under a bridge's span, which leaves the ground as it is.
       bool bridge = false;
+      // Under a tunnel's bore, which leaves the mountain overburden untouched.
+      bool tunnel = false;
       // How far along the road from its nearest culvert's line.
       meters_t culvert = far;
     };
@@ -841,6 +843,309 @@ namespace moppe::terrain {
     }
     // The ends that will be turning places, whose last few metres are
     // made level.
+    // Civil-engineering tunnel planning: major roads (highways and country
+    // roads) may bore straight through steep granite ridges or coastal
+    // headlands when the saved detour and eliminated climb outweigh the high
+    // fixed mobilization and per-metre rock-boring cost.
+    {
+      constexpr meters_t min_bore = 55.0f * u::m;
+      constexpr meters_t max_bore = 280.0f * u::m;
+      constexpr meters_t portal_mobilization = 140.0f * u::m;
+      constexpr scale_factor_t bore_multiplier = 2.15f * scale_factor[one];
+      constexpr scale_factor_t climb_factor = 11.0f * scale_factor[one];
+      constexpr scale_factor_t ridge_factor = 18.0f * scale_factor[one];
+      constexpr meters_t min_peak_cover = 7.5f * u::m;
+      constexpr meters_t min_mid_cover = 4.0f * u::m;
+      constexpr meters_t min_shoulder_cover = 2.0f * u::m;
+      constexpr meters_t bore_station_step = 14.0f * u::m;
+      constexpr meters_t min_tunnel_spacing = 600.0f * u::m;
+      constexpr meters_t junction_margin = 36.0f * u::m;
+      constexpr grade_t max_bore_grade = 0.068f * grade[one];
+
+      struct Candidate {
+        std::size_t road = 0;
+        std::size_t a = 0;
+        std::size_t b = 0;
+        meters_t length {};
+        meters_t peak_cover {};
+        meters_t score {};
+      };
+
+      const auto water_near = [&] (plan_position_t at, meters_t radius) {
+        const int rx =
+          static_cast<int> (std::ceil (scalar_value (ground.steps_x (radius))));
+        const int rz =
+          static_cast<int> (std::ceil (scalar_value (ground.steps_z (radius))));
+        const int cx = static_cast<int> (
+          std::floor (scalar_value (ground.steps_x (x_of (at)))));
+        const int cz = static_cast<int> (
+          std::floor (scalar_value (ground.steps_z (z_of (at)))));
+        for (int dz = -rz; dz <= rz; dz += std::max (1, rz / 3))
+          for (int dx = -rx; dx <= rx; dx += std::max (1, rx / 3)) {
+            const std::size_t cell =
+              static_cast<std::size_t> (wrap_index (cz + dz, ground.height)) *
+                ground.width +
+              static_cast<std::size_t> (wrap_index (cx + dx, ground.width));
+            if (standing (cell) > 0.25f * u::m ||
+                drainage.contributing_area_at (cell) >= parameters.bridge_area)
+              return true;
+          }
+        return false;
+      };
+
+      std::vector<Candidate> candidates;
+      meters_t major_road_length = 0.0f * u::m;
+      for (std::size_t r = 0; r < network.roads.size (); ++r) {
+        Road& road = network.roads[r];
+        road.tunnels.clear ();
+        if (road.kind != Road::Kind::Road || road.points.size () < 12)
+          continue;
+        const bool major = road.loop || road.tier == WayTier::Highway ||
+                           road.tier == WayTier::CountryRoad;
+        if (!major)
+          continue;
+        const std::size_t n = road.points.size ();
+        std::vector<meters_t> along (n, 0.0f * u::m);
+        std::vector<SurfaceElevation> nat (n);
+        std::vector<bool> blocked (n, false);
+        for (std::size_t i = 0; i < n; ++i) {
+          if (i > 0)
+            along[i] =
+              along[i - 1] + hypot (road.points[i] - road.points[i - 1]);
+          nat[i] = ground.at (road.points[i]);
+          if (crosses_water (ground.nearest_cell (road.points[i])))
+            blocked[i] = true;
+        }
+        major_road_length += along.back ();
+        // Protect endpoints and any station near another road junction so a
+        // tunnel never swallows an intersection or a turning pad.
+        for (std::size_t i = 0; i < n; ++i) {
+          if (!road.loop && (along[i] < 50.0f * u::m ||
+                             along.back () - along[i] < 50.0f * u::m)) {
+            blocked[i] = true;
+            continue;
+          }
+          if (road.loop && (along[i] < 30.0f * u::m ||
+                            along.back () - along[i] < 30.0f * u::m)) {
+            blocked[i] = true;
+            continue;
+          }
+          for (std::size_t q = 0; q < network.roads.size (); ++q) {
+            if (q == r)
+              continue;
+            if (offset_from (network.roads[q], road.points[i], period) <
+                junction_margin) {
+              blocked[i] = true;
+              break;
+            }
+          }
+        }
+        // Scan chords on a coarse stride (every 2 stations) to keep O(N) fast.
+        for (std::size_t a = 3; a + 6 < n; a += 2) {
+          if (blocked[a])
+            continue;
+          const plan_position_t pa = road.points[a];
+          const SurfaceElevation ha = nat[a];
+          meters_t climb = 0.0f * u::m;
+          SurfaceElevation max_surf = ha;
+          for (std::size_t b = a + 3; b + 3 < n; ++b) {
+            climb += quantity_cast<isq::length> (abs (nat[b] - nat[b - 1]));
+            max_surf = std::max (max_surf, nat[b]);
+            if (blocked[b])
+              break;
+            const meters_t surf_len = along[b] - along[a];
+            if (surf_len > 950.0f * u::m)
+              break;
+            if ((b - a) % 2 != 0 && b + 4 < n)
+              continue;
+            const plan_position_t pb = road.points[b];
+            const meters_t bore_len = hypot (pb - pa);
+            if (bore_len < min_bore || bore_len > max_bore)
+              continue;
+            const SurfaceElevation hb = nat[b];
+            const grade_t bore_grade =
+              (quantity_cast<isq::length> (abs (hb - ha)) / bore_len)
+                .numerical_value_in (one) *
+              grade[one];
+            if (bore_grade > max_bore_grade)
+              continue;
+            // Quick economic bound before sampling terrain overburden.
+            const meters_t ridge_excess =
+              std::max (0.0f * u::m,
+                        meters_t (quantity_cast<isq::length> (
+                          max_surf - std::max (ha, hb))));
+            const meters_t surf_cost =
+              surf_len + climb_factor.numerical_value_in (one) * climb +
+              ridge_factor.numerical_value_in (one) * ridge_excess;
+            const meters_t bore_cost =
+              portal_mobilization +
+              bore_multiplier.numerical_value_in (one) * bore_len;
+            if (surf_cost <= bore_cost)
+              continue;
+            // Sample natural mountain overburden and water along the chord.
+            const int probes = std::max (
+              8, static_cast<int> (std::ceil (meters_value (bore_len) / 8.0f)));
+            meters_t peak_cover = 0.0f * u::m;
+            meters_t mid_min = 1e6f * u::m;
+            meters_t cover_a = 0.0f * u::m;
+            meters_t cover_b = 0.0f * u::m;
+            bool ok = true;
+            for (int p = 1; p < probes; ++p) {
+              const blend_weight_t u_w =
+                (static_cast<float> (p) / static_cast<float> (probes)) *
+                blend_weight[one];
+              const plan_position_t pt =
+                pa + plan_displacement (plan_value (pb - pa) *
+                                        u_w.numerical_value_in (one));
+              const SurfaceElevation bore_h = lerp (ha, hb, u_w);
+              const SurfaceElevation surf_h = ground.at (pt);
+              const std::size_t cell = ground.nearest_cell (pt);
+              const meters_t cover =
+                quantity_cast<isq::length> (surf_h - bore_h);
+              if (standing (cell) > 0.1f * u::m && cover < 6.0f * u::m) {
+                ok = false;
+                break;
+              }
+              if (drainage.contributing_area_at (cell) >=
+                    parameters.bridge_area &&
+                  cover < 8.0f * u::m) {
+                ok = false;
+                break;
+              }
+              if (cover < -0.5f * u::m) {
+                ok = false;
+                break;
+              }
+              peak_cover = std::max (peak_cover, cover);
+              if (u_w >= 0.22f * blend_weight[one] &&
+                  u_w <= 0.78f * blend_weight[one])
+                mid_min = std::min (mid_min, cover);
+              if (u_w >= 0.12f * blend_weight[one] &&
+                  u_w <= 0.22f * blend_weight[one])
+                cover_a = std::max (cover_a, cover);
+              if (u_w >= 0.78f * blend_weight[one] &&
+                  u_w <= 0.88f * blend_weight[one])
+                cover_b = std::max (cover_b, cover);
+            }
+            if (!ok || peak_cover < min_peak_cover || mid_min < min_mid_cover ||
+                cover_a < min_shoulder_cover || cover_b < min_shoulder_cover)
+              continue;
+            // Ensure portals do not enter a flat shelf or duplicate another
+            // road close to the chord interior.
+            const plan_position_t mid_pt =
+              pa + plan_displacement (plan_value (pb - pa) * 0.5f);
+            bool crosses_other = false;
+            for (std::size_t q = 0; q < network.roads.size (); ++q) {
+              if (q == r)
+                continue;
+              if (offset_from (network.roads[q], mid_pt, period) <
+                  18.0f * u::m) {
+                crosses_other = true;
+                break;
+              }
+            }
+            if (crosses_other)
+              continue;
+            // Alexandrian drama score: civil-engineering savings + solid
+            // mountain overburden + dramatic coastal/water reveal at a portal.
+            meters_t score = (surf_cost - bore_cost) +
+                             6.0f * std::min (peak_cover, 28.0f * u::m);
+            if (road.tier == WayTier::Highway || road.loop)
+              score += 120.0f * u::m;
+            if (water_near (pa, 130.0f * u::m) ||
+                water_near (pb, 130.0f * u::m))
+              score += 160.0f * u::m;
+            candidates.push_back ({ r, a, b, bore_len, peak_cover, score });
+          }
+        }
+      }
+      // Pick the most dramatic, economically justified non-overlapping bores.
+      std::ranges::sort (candidates,
+                         [] (const Candidate& x, const Candidate& y) {
+                           if (x.score != y.score)
+                             return x.score > y.score;
+                           if (x.road != y.road)
+                             return x.road < y.road;
+                           return x.a < y.a;
+                         });
+      const std::size_t budget = std::clamp<std::size_t> (
+        static_cast<std::size_t> (
+          std::ceil (meters_value (major_road_length) / 14000.0f)),
+        2,
+        10);
+      std::vector<Candidate> chosen;
+      for (const Candidate& c : candidates) {
+        if (chosen.size () >= budget)
+          break;
+        const plan_position_t ca = network.roads[c.road].points[c.a];
+        const plan_position_t cb = network.roads[c.road].points[c.b];
+        const plan_position_t mid =
+          ca + plan_displacement (plan_value (cb - ca) * 0.5f);
+        bool clash = false;
+        for (const Candidate& kept : chosen) {
+          if (kept.road == c.road && !(c.b + 6 < kept.a || kept.b + 6 < c.a)) {
+            clash = true;
+            break;
+          }
+          const plan_position_t ka = network.roads[kept.road].points[kept.a];
+          const plan_position_t kb = network.roads[kept.road].points[kept.b];
+          const plan_position_t kmid =
+            ka + plan_displacement (plan_value (kb - ka) * 0.5f);
+          if (hypot (torus_offset (mid, kmid, period)) < min_tunnel_spacing) {
+            clash = true;
+            break;
+          }
+        }
+        if (!clash)
+          chosen.push_back (c);
+      }
+      // Rewrite each affected road in descending index order so earlier
+      // indices stay valid while resampling the straight bore chord.
+      std::vector<std::vector<Candidate>> by_road (network.roads.size ());
+      for (const Candidate& c : chosen)
+        by_road[c.road].push_back (c);
+      for (std::size_t r = 0; r < network.roads.size (); ++r) {
+        auto& list = by_road[r];
+        if (list.empty ())
+          continue;
+        std::ranges::sort (list, {}, &Candidate::a);
+        Road& road = network.roads[r];
+        std::vector<plan_position_t> rebuilt;
+        rebuilt.reserve (road.points.size ());
+        std::size_t cursor = 0;
+        for (const Candidate& c : list) {
+          while (cursor <= c.a)
+            rebuilt.push_back (road.points[cursor++]);
+          const std::uint32_t first =
+            static_cast<std::uint32_t> (rebuilt.size () - 1);
+          const plan_position_t pa = road.points[c.a];
+          const plan_position_t pb = road.points[c.b];
+          const std::size_t steps = std::max<std::size_t> (
+            4,
+            static_cast<std::size_t> (std::ceil (
+              (c.length / bore_station_step).numerical_value_in (one))));
+          for (std::size_t s = 1; s < steps; ++s) {
+            const blend_weight_t u_w =
+              (static_cast<float> (s) / static_cast<float> (steps)) *
+              blend_weight[one];
+            rebuilt.push_back (
+              pa + plan_displacement (plan_value (pb - pa) *
+                                      u_w.numerical_value_in (one)));
+          }
+          rebuilt.push_back (pb);
+          const std::uint32_t last =
+            static_cast<std::uint32_t> (rebuilt.size () - 1);
+          road.tunnels.push_back ({ first, last });
+          cursor = c.b + 1;
+        }
+        while (cursor < road.points.size ())
+          rebuilt.push_back (road.points[cursor++]);
+        road.points = std::move (rebuilt);
+      }
+    }
+
+    // The ends that will be turning places, whose last few metres are
+    // made level.
     std::vector<std::array<bool, 2>> turns (network.roads.size (),
                                             { false, false });
     for (const RoadTurning& turning : road_turnings (network, period))
@@ -919,8 +1224,12 @@ namespace moppe::terrain {
           tread,
           std::min (parameters.culvert_area, parameters.bridge_area));
         road.bridges.clear ();
+        std::vector<bool> in_tunnel (n, false);
+        for (const RoadTunnel& tunnel : road.tunnels)
+          for (std::size_t k = tunnel.first; k <= tunnel.last && k < n; ++k)
+            in_tunnel[k] = true;
         for (std::size_t i = 0; i < n;) {
-          if (drains[i] < parameters.bridge_area) {
+          if (in_tunnel[i] || drains[i] < parameters.bridge_area) {
             ++i;
             continue;
           }
@@ -1057,6 +1366,11 @@ namespace moppe::terrain {
         for (const RoadBridge& bridge : road.bridges)
           for (std::size_t k = bridge.first; k <= bridge.last; ++k)
             spanned[k] = true;
+        for (const RoadTunnel& tunnel : road.tunnels) {
+          for (std::size_t k = tunnel.first; k <= tunnel.last && k < n; ++k)
+            spanned[k] = true;
+          ++result.tunnels;
+        }
         const auto pond = [&] (std::size_t k) {
           return standing (ground.nearest_cell (road.points[k]));
         };
@@ -1255,6 +1569,26 @@ namespace moppe::terrain {
                                       parameters,
                                       spanned,
                                       road.loop);
+        // Set each rock tunnel bore to a smooth drained grade between its two
+        // portals, independent of the mountain ridge sitting above it.
+        for (const RoadTunnel& tunnel : road.tunnels) {
+          if (tunnel.first >= tunnel.last || tunnel.last >= n)
+            continue;
+          const meters_t span = along[tunnel.last] - along[tunnel.first];
+          const SurfaceElevation from = road.heights[tunnel.first];
+          const SurfaceElevation to = road.heights[tunnel.last];
+          for (std::size_t k = tunnel.first; k <= tunnel.last; ++k) {
+            const blend_weight_t u_w =
+              (span > 0.0f * u::m ? ((along[k] - along[tunnel.first]) / span)
+                                      .numerical_value_in (one)
+                                  : 0.0f) *
+              blend_weight[one];
+            const meters_t drain_crown =
+              0.30f * u::m *
+              cr::sin (3.14159265f * u_w.numerical_value_in (one));
+            road.heights[k] = lerp (from, to, u_w) + drain_crown;
+          }
+        }
         // Promote deep stream/ravine crossings (too tall for a pipe culvert,
         // or sailing > 3.5 m over a gorge) to real timber bridges so the road
         // spans the canyon cleanly instead of erecting a sheer grass dam wall
@@ -1266,6 +1600,9 @@ namespace moppe::terrain {
           std::vector<bool> already_bridged (n, false);
           for (const RoadBridge& b : road.bridges)
             for (std::size_t k = b.first; k <= b.last && k < n; ++k)
+              already_bridged[k] = true;
+          for (const RoadTunnel& t : road.tunnels)
+            for (std::size_t k = t.first; k <= t.last && k < n; ++k)
               already_bridged[k] = true;
           const auto near_junction = [&] (std::size_t k) {
             if (finite (junction_pins[k]))
@@ -1390,6 +1727,7 @@ namespace moppe::terrain {
                                    std::span<const meters_t> along,
                                    bool built,
                                    const std::vector<bool>& spans,
+                                   const std::vector<bool>& tunnels,
                                    std::span<const meters_t> culverts) {
         const meters_t reach = built ? formation + batter_reach : path_reach;
         const meters_t reach_guard = reach + 1e-3f * u::m;
@@ -1462,6 +1800,7 @@ namespace moppe::terrain {
                                     lerp (heights[i - 1], heights[i], t),
                                     built,
                                     spans[i],
+                                    tunnels[i],
                                     culvert });
                 claim_index[cell] = static_cast<std::uint32_t> (claims.size ());
               } else {
@@ -1474,8 +1813,9 @@ namespace moppe::terrain {
                   for (const meters_t at : culverts)
                     culvert = std::min (culvert, abs (here - at));
                   claim = {
-                    cell,  distance, lerp (heights[i - 1], heights[i], t),
-                    built, spans[i], culvert
+                    cell,   distance, lerp (heights[i - 1], heights[i], t),
+                    built,  spans[i], tunnels[i],
+                    culvert
                   };
                 }
               }
@@ -1488,9 +1828,15 @@ namespace moppe::terrain {
       for (std::size_t r = 0; r < network.roads.size (); ++r) {
         const Road& road = network.roads[r];
         std::vector<bool> spans (road.points.size (), false);
+        std::vector<bool> tunnels (road.points.size (), false);
         for (const RoadBridge& bridge : road.bridges)
           for (std::size_t k = bridge.first + 1; k <= bridge.last; ++k)
             spans[k] = true;
+        for (const RoadTunnel& tunnel : road.tunnels)
+          for (std::size_t k = tunnel.first + 1;
+               k <= tunnel.last && k < tunnels.size ();
+               ++k)
+            tunnels[k] = true;
         const std::vector<meters_t>& along = road_along[r];
         std::vector<meters_t> culverts;
         for (const RoadCulvert& c : road.culverts)
@@ -1500,6 +1846,7 @@ namespace moppe::terrain {
                     along,
                     road.kind == Road::Kind::Road,
                     spans,
+                    tunnels,
                     culverts);
       }
       // The turning places at the roads' ends, built as the roads are.
@@ -1509,12 +1856,9 @@ namespace moppe::terrain {
           for (std::size_t i = 1; i < turning.points.size (); ++i)
             along[i] =
               along[i - 1] + hypot (turning.points[i] - turning.points[i - 1]);
-          claim_line (turning.points,
-                      turning.heights,
-                      along,
-                      true,
-                      std::vector<bool> (turning.points.size (), false),
-                      {});
+          const std::vector<bool> none (turning.points.size (), false);
+          claim_line (
+            turning.points, turning.heights, along, true, none, none, {});
         }
 
       const std::span<const SurfaceElevation> original = elevations;
@@ -1549,6 +1893,10 @@ namespace moppe::terrain {
             const FormationClaim& claim = claims[idx];
             const std::size_t cell = claim.cell;
             const meters_t d = claim.distance;
+            // Inside a rock tunnel the mountain overburden stays completely
+            // untouched, keeping its ridge, forest, boulders, and snow intact.
+            if (claim.tunnel)
+              continue;
             // Under a bridge's span the ground is left as it is, but for a
             // knoll of the floodplain that would stand up through the planks:
             // out to a lattice step past the tread it is cut down clear of the
@@ -1644,6 +1992,11 @@ namespace moppe::terrain {
                k <= bridge.last && k < bridged.size ();
                ++k)
             bridged[k] = true;
+        for (const RoadTunnel& tunnel : road.tunnels)
+          for (std::size_t k = tunnel.first;
+               k <= tunnel.last && k < bridged.size ();
+               ++k)
+            bridged[k] = true;
         for (std::size_t i = 0; i < road.points.size (); ++i) {
           if (bridged[i])
             continue;
@@ -1702,6 +2055,10 @@ namespace moppe::terrain {
       for (const RoadBridge& b : road.bridges)
         for (std::size_t k = b.first; k <= b.last && k < n; ++k)
           bridged[k] = true;
+      std::vector<bool> tunneled (n, false);
+      for (const RoadTunnel& t : road.tunnels)
+        for (std::size_t k = t.first; k <= t.last && k < n; ++k)
+          tunneled[k] = true;
 
       std::vector<bool> wet (n, false);
       std::vector<SurfaceElevation> wet_level (n, below_all);
@@ -1714,6 +2071,8 @@ namespace moppe::terrain {
       // verify existing bridges clear the final painted water sheet.
       constexpr meters_t wet_probe_step = 4.0f * u::m;
       auto mark_wet = [&] (std::size_t idx, SurfaceElevation w) {
+        if (tunneled[idx])
+          return;
         wet_level[idx] = std::max (wet_level[idx], w);
         if (!bridged[idx] && w > road.heights[idx] - 0.10f * u::m) {
           wet[idx] = true;

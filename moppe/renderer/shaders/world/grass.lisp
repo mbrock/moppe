@@ -606,9 +606,16 @@
                  (faces (road-earthwork road centre height))
                  (yard-share (yard-cover centre floor-a size-a floor-b size-b
                                          floor-c size-c hearth))
+                 (tunnel-mouth
+                   (if (and (> (road-point-tunnel road) 0.5)
+                            (< (abs (road-point-across road))
+                               (+ (road-point-half-width road) 1.2))
+                            (> height (- (road-point-centre road) 2.5))
+                            (< height (+ (road-point-centre road) 6.4)))
+                       0.0 1.0))
                  (clear (* (dry-shoots centre height)
                            (- 1.0 (max (swizzle faces :x) (swizzle faces :y)))
-                           (- 1.0 (swizzle verge :x)) yard-share))
+                           (- 1.0 (swizzle verge :x)) yard-share tunnel-mouth))
                  (crop
                    (only-where (> strip 0.5) 0.0
                      (* (track-cover (road-point-along road)

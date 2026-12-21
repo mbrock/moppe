@@ -14,7 +14,8 @@ namespace moppe::terrain {
   namespace {
     // Segment kinds as segment_rows () gives them.
     constexpr float road_row = 0.0f, footpath_row = 1.0f, deck_row = 2.0f,
-                    paved_row = 3.0f, track_row = 4.0f, faint_row = 5.0f;
+                    paved_row = 3.0f, track_row = 4.0f, faint_row = 5.0f,
+                    tunnel_row = 6.0f;
 
     // A segment can meet the level deck at either end or both.
     constexpr auto deck_start = 1u << 30, deck_end = 1u << 31;
@@ -347,16 +348,19 @@ namespace moppe::terrain {
         const float kind = kind_of (i);
         if (kind == deck_row)
           m_has_bridges = true;
+        if (kind == tunnel_row)
+          m_has_tunnels = true;
         m_rows.push_back ({ plan_value (a).x (),
                             plan_value (a).z (),
                             plan_value (b).x (),
                             plan_value (b).z () });
         // Bed the approach into the bank so the finished surface meets
-        // the deck at its existing elevation. Both render and wheel queries
-        // interpolate these same formation heights between the mitres.
+        // the deck or tunnel portal at its existing elevation. Both render
+        // and wheel queries interpolate these same formation heights.
         const auto deck_at = [&] (std::size_t next) {
           return (kind == paved_row || kind == road_row || kind == track_row) &&
-                 next > 0 && next < n && kind_of (next) == deck_row;
+                 next > 0 && next < n &&
+                 (kind_of (next) == deck_row || kind_of (next) == tunnel_row);
         };
         const auto depth =
           meters_value (kind == paved_row   ? asphalt + pavement_base
@@ -378,8 +382,11 @@ namespace moppe::terrain {
           kind == deck_row &&
           (tier == WayTier::Trail || tier == WayTier::FaintPath);
         constexpr meters_t footbridge_half = .78f * u::m;
-        const meters_t half = footbridge ? footbridge_half : seg_half_width;
-        const auto shoulder = footbridge ? meters_t {} : seg_shoulder;
+        const meters_t half = kind == tunnel_row ? tunnel_half_width
+                              : footbridge       ? footbridge_half
+                                                 : seg_half_width;
+        const auto shoulder =
+          (footbridge || kind == tunnel_row) ? meters_t {} : seg_shoulder;
         m_rows.push_back ({ i > 1   ? bend (step_vec (i - 1), cur)
                             : wraps ? bend (step_vec (n - 1), cur)
                                     : 0.0f,
@@ -465,6 +472,7 @@ namespace moppe::terrain {
       const bool heights = road.heights.size () == road.points.size ();
       const auto [hw, sh] = width_for (road);
       std::vector<bool> spans (road.points.size (), false);
+      std::vector<bool> tunnels (road.points.size (), false);
       const auto finish = road.tier == WayTier::ForestTrack ? deck_track
                           : paved[r]                        ? deck_paved
                                                             : deck_gravel;
@@ -477,11 +485,27 @@ namespace moppe::terrain {
             ramps.emplace_back (m_rows.size () / rows_per_segment + k - 1,
                                 finish);
         }
+      for (const RoadTunnel& tunnel : road.tunnels)
+        for (std::size_t k = tunnel.first + 1;
+             k <= tunnel.last && k < tunnels.size ();
+             ++k) {
+          tunnels[k] = true;
+          std::uint32_t pflags = 0u;
+          if (k == tunnel.first + 1)
+            pflags |= deck_start;
+          if (k == tunnel.last)
+            pflags |= deck_end;
+          if (heights && pflags != 0u)
+            ramps.emplace_back (m_rows.size () / rows_per_segment + k - 1,
+                                pflags);
+        }
       lay (
         road.points,
         heights ? std::span<const SurfaceElevation> (road.heights)
                 : std::span<const SurfaceElevation> (),
         [&] (std::size_t i) {
+          if (heights && tunnels[i])
+            return tunnel_row;
           if (heights && spans[i])
             return deck_row;
           if (road.tier == WayTier::FaintPath)
@@ -1179,10 +1203,10 @@ namespace moppe::terrain {
         road
           ? 0u
           : m_index[2 * m_buckets_x * m_buckets_z + words_per_segment * s + 2];
-      meters_t priority = (!inside        ? 0.0f
-                           : kind == 2.0f ? 24.0f
-                           : kind == 3.0f ? 12.0f
-                                          : 0.0f) *
+      meters_t priority = (!inside                          ? 0.0f
+                           : (kind == 2.0f || kind == 6.0f) ? 24.0f
+                           : kind == 3.0f                   ? 12.0f
+                                                            : 0.0f) *
                           u::m;
       // The circuit's paint has no height. At a crossing it must not
       // replace half a jump with the raw hillside. Keep the whole bank
@@ -1208,15 +1232,18 @@ namespace moppe::terrain {
       sample.segment = s;
       sample.kind = road ? Road::Kind::Road : Road::Kind::Footpath;
       sample.bridge = kind == 2.0f;
-      sample.paved = kind == 3.0f;
+      sample.tunnel = kind == 6.0f;
+      sample.paved = kind == 3.0f || kind == 6.0f;
       sample.half_width =
         seg_hw > 0.0f ? seg_hw * u::m : m_formation.half_width;
-      sample.shoulder =
-        seg_sh > 0.0f || sample.bridge ? seg_sh * u::m : m_formation.shoulder;
+      sample.shoulder = seg_sh > 0.0f || sample.bridge || sample.tunnel
+                          ? seg_sh * u::m
+                          : m_formation.shoulder;
       sample.tier = kind == 5.0f                      ? WayTier::FaintPath
                     : kind == 1.0f                    ? WayTier::Trail
                     : kind == 4.0f                    ? WayTier::ForestTrack
                     : kind == 2.0f                    ? deck_tier (s)
+                    : kind == 6.0f                    ? WayTier::Highway
                     : (kind == 3.0f && seg_hw > 3.5f) ? WayTier::Highway
                                                       : WayTier::CountryRoad;
       sample.direction = plan_unit_direction (Vec2 (way_x, way_z));
@@ -1269,7 +1296,7 @@ namespace moppe::terrain {
         const auto link = m_index[data + 2];
         if (best.bridge)
           best.paved = link == deck_paved;
-        else if (link)
+        else if (!best.tunnel && link)
           apply_apron (best, here, link);
       } else if (best.benched) {
         best.bench_clearance = std::min (best.to_end, nearest_road - best_rank);
@@ -1316,6 +1343,8 @@ namespace moppe::terrain {
     // raise the field at the abutments. The mesh cuts it back under the
     // planks, so never ride that field through the deck.
     const meters_t tread = sample.half_width + sample.shoulder;
+    if (sample.tunnel)
+      return field;
     if (sample.bridge)
       return d <= tread ? centre : field;
     if (sample.kind != Road::Kind::Road && !sample.benched)
@@ -1360,6 +1389,11 @@ namespace moppe::terrain {
       for (const RoadBridge& bridge : road.bridges)
         for (std::size_t k = bridge.first;
              k <= bridge.last && k < spans.size ();
+             ++k)
+          spans[k] = true;
+      for (const RoadTunnel& tunnel : road.tunnels)
+        for (std::size_t k = tunnel.first;
+             k <= tunnel.last && k < spans.size ();
              ++k)
           spans[k] = true;
       // A post's place every few metres along the road, on either side.
@@ -1603,5 +1637,121 @@ namespace moppe::terrain {
     for (const std::uint32_t id : ids)
       result.push_back (m_guardrail_spans[id]);
     return result;
+  }
+
+  std::vector<std::uint32_t>
+  RoadSurface::tunnel_segments_near (plan_position_t centre,
+                                     meters_t half_extent) const {
+    std::vector<std::uint32_t> result;
+    if (!m_has_tunnels || empty () || m_buckets_x <= 0 || m_buckets_z <= 0 ||
+        !std::isfinite (meters_value (x_of (centre))) ||
+        !std::isfinite (meters_value (z_of (centre))) ||
+        std::isnan (meters_value (half_extent)))
+      return result;
+    const meters_t extent = std::max (half_extent, 0.0f * u::m);
+    const plan_position_t wrapped = into_period (centre, m_period);
+    const meters_t cell_x = bucket_x ();
+    const meters_t cell_z = bucket_z ();
+    int x0 = 0, x1 = m_buckets_x - 1;
+    if (extent < 0.5f * x_of (m_period)) {
+      x0 = static_cast<int> (std::floor (
+        ((x_of (wrapped) - extent) / cell_x).numerical_value_in (one)));
+      x1 = static_cast<int> (std::floor (
+        ((x_of (wrapped) + extent) / cell_x).numerical_value_in (one)));
+      if (x1 - x0 + 1 >= m_buckets_x) {
+        x0 = 0;
+        x1 = m_buckets_x - 1;
+      }
+    }
+    int z0 = 0, z1 = m_buckets_z - 1;
+    if (extent < 0.5f * z_of (m_period)) {
+      z0 = static_cast<int> (std::floor (
+        ((z_of (wrapped) - extent) / cell_z).numerical_value_in (one)));
+      z1 = static_cast<int> (std::floor (
+        ((z_of (wrapped) + extent) / cell_z).numerical_value_in (one)));
+      if (z1 - z0 + 1 >= m_buckets_z) {
+        z0 = 0;
+        z1 = m_buckets_z - 1;
+      }
+    }
+    for (int z = z0; z <= z1; ++z) {
+      const std::size_t row =
+        static_cast<std::size_t> (wrap_index (z, m_buckets_z)) * m_buckets_x;
+      for (int x = x0; x <= x1; ++x) {
+        const std::size_t slot =
+          row + static_cast<std::size_t> (wrap_index (x, m_buckets_x));
+        const std::uint32_t offset = m_index[2 * slot];
+        const std::uint32_t count = m_index[2 * slot + 1];
+        for (std::uint32_t k = 0; k < count; ++k) {
+          const std::uint32_t s = m_index[offset + k];
+          if (m_rows[rows_per_segment * s + 1][3] == tunnel_row)
+            result.push_back (s);
+        }
+      }
+    }
+    std::sort (result.begin (), result.end ());
+    result.erase (std::unique (result.begin (), result.end ()), result.end ());
+    return result;
+  }
+
+  void RoadSurface::append_tunnel (std::vector<TunnelPiece>& pieces,
+                                   std::uint32_t segment,
+                                   plan_position_t here) const {
+    if (segment >= m_segment_count)
+      return;
+    const auto& [ha, hb, along_a, kind] =
+      m_rows[rows_per_segment * segment + 1];
+    (void)ha;
+    (void)hb;
+    if (kind != tunnel_row)
+      return;
+    const std::size_t directory =
+      2u * static_cast<std::size_t> (m_buckets_x) * m_buckets_z;
+    const std::uint32_t flags =
+      m_index[directory + words_per_segment * segment + 2];
+    pieces.push_back ({ deck (segment, here),
+                        along_a * u::m,
+                        (flags & deck_start) != 0u,
+                        (flags & deck_end) != 0u });
+  }
+
+  std::optional<RoadSurface::TunnelInterior>
+  RoadSurface::inside_tunnel (position_t at) const {
+    if (!m_has_tunnels || empty ())
+      return std::nullopt;
+    const RoadSample s = nearest (plan (at));
+    if (!s.found || !s.tunnel)
+      return std::nullopt;
+    const meters_t half =
+      s.half_width > 0.0f * u::m ? s.half_width : tunnel_half_width;
+    if (abs (s.across) > half + 0.8f * u::m)
+      return std::nullopt;
+    const SurfaceElevation floor = s.centre;
+    const SurfaceElevation ceiling =
+      floor + tunnel_vault_height (s.across, half);
+    const SurfaceElevation py = surface_elevation_point (y_of (at));
+    // Trigger only when inside the bore envelope (well below the intact
+    // mountain roof overhead).
+    if (py < floor - 2.5f * u::m || py > ceiling + 1.2f * u::m)
+      return std::nullopt;
+    return TunnelInterior { floor, ceiling,     s.across,
+                            half,  s.direction, s.to_end };
+  }
+
+  bool RoadSurface::portal_hole (plan_position_t at,
+                                 SurfaceElevation field) const {
+    if (!m_has_tunnels || empty ())
+      return false;
+    const RoadSample s = nearest (at);
+    if (!s.found || !s.tunnel)
+      return false;
+    const meters_t half =
+      s.half_width > 0.0f * u::m ? s.half_width : tunnel_half_width;
+    if (abs (s.across) > half + 0.45f * u::m)
+      return false;
+    const SurfaceElevation floor = s.centre;
+    const SurfaceElevation ceiling =
+      floor + tunnel_vault_height (s.across, half);
+    return field >= floor - 2.2f * u::m && field <= ceiling + 0.65f * u::m;
   }
 }

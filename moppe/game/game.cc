@@ -2010,6 +2010,7 @@ namespace moppe {
       m_opening.forget ();
       m_waterfall_surface.clear ();
       m_bridges.clear ();
+      m_tunnels.clear ();
       m_wakes.clear ();
       m_lunar_realm.clear_gpu ();
       if (logic ().m_on_moon)

@@ -89,6 +89,10 @@ namespace moppe::mov {
     // body, made on first use.
     void add_bridges (const b3ShapeDef& ground,
                       const std::function<b3BodyId ()>& obstacles);
+    // Rock tunnel roadways into the ground, and blasted rock walls/vault
+    // onto obstacles.
+    void add_tunnels (const b3ShapeDef& ground,
+                      const std::function<b3BodyId ()>& obstacles);
 
     const map::SurfaceGeometry* m_surface;
     Params m_params;

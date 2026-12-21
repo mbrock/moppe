@@ -124,6 +124,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/shore_surf.cc
   moppe/game/waterfall_surface.cc
   moppe/game/bridge_render.cc
+  moppe/game/tunnel_render.cc
   moppe/game/cinematic_flight.cc
   moppe/game/opening.cc
   moppe/game/cairn.cc

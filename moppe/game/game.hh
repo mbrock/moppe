@@ -42,6 +42,7 @@
 #include <moppe/game/studio_control.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/game/terrain.hh>
+#include <moppe/game/tunnel_render.hh>
 #include <moppe/game/waterfall_surface.hh>
 #include <moppe/game/way_back.hh>
 #include <moppe/game/wildfire.hh>
@@ -450,6 +451,7 @@ namespace moppe {
       PlayDirector m_director;
       WaterfallSurface m_waterfall_surface;
       BridgeSurface m_bridges;
+      TunnelSurface m_tunnels;
       Terrain m_terrain;
       std::unique_ptr<terrain::FineTerrainCache> m_fine_terrain;
       meters_t m_land_relief = 1.0f * u::m;

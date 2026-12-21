@@ -1838,14 +1838,48 @@ namespace moppe::game {
     places.clear ();
     stops.clear ();
     marks.clear ();
+    tunnel_names.clear ();
     const auto& runs = world.trails ().downhills;
-    places.reserve (names.size () + routes.size () + runs.size ());
+    places.reserve (names.size () + routes.size () + runs.size () + 16);
     for (const auto& run : runs) {
       places.push_back ({ .kind = Mark::Kind::Downhill,
                           .position = on_map (terrain::at_elevation (
                             run.points[run.start], run.heights[run.start])),
                           .colour = DisplayColor (.92f, .29f, .04f),
                           .name = run.name.c_str () });
+    }
+    // Mark every rock tunnel on the atlas with its length so players can spot
+    // headland and mountain bores from the whole map and route straight to
+    // them.
+    {
+      std::size_t tunnel_count = 0;
+      for (const terrain::Road& road : world.roads ().roads)
+        tunnel_count += road.tunnels.size ();
+      tunnel_names.reserve (tunnel_count);
+      for (const terrain::Road& road : world.roads ().roads) {
+        if (road.tunnels.empty () ||
+            road.heights.size () != road.points.size ())
+          continue;
+        for (const terrain::RoadTunnel& t : road.tunnels) {
+          if (t.first >= t.last || t.last >= road.points.size ())
+            continue;
+          meters_t len = 0.0f * u::m;
+          for (std::size_t k = t.first + 1; k <= t.last; ++k)
+            len += hypot (road.points[k] - road.points[k - 1]);
+          const std::size_t mid = (t.first + t.last) / 2;
+          const int rounded =
+            static_cast<int> (std::lround (meters_value (len) / 5.0f) * 5);
+          tunnel_names.push_back ("Bergtunnel " + std::to_string (rounded) +
+                                  " m");
+          places.push_back ({ .kind = Mark::Kind::Place,
+                              .position = on_map (terrain::at_elevation (
+                                road.points[mid], road.heights[mid])),
+                              .colour = DisplayColor (0.06f, 0.28f, 0.58f),
+                              .name = tunnel_names.back ().c_str (),
+                              .place = terrain::RoadPlace::Kind::Landing,
+                              .max_span = 18000.0f * u::m });
+        }
+      }
     }
     stops.reserve (sites.bus.stops ().size ());
     // Drop the pin in the clear entrance so that following the marker

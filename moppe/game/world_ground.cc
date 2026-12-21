@@ -252,6 +252,8 @@ namespace moppe::game {
     const terrain::RoadSurface& roads = generated.road_surface ();
     const terrain::RoadSample road = roads.nearest (at);
     const terrain::RoadFormation& formation = roads.formation ();
+    if (road.tunnel && !decks && road.to_end >= 12.0f * u::m)
+      return false;
     return road.found && road.kind == terrain::Road::Kind::Road &&
            (decks || !road.bridge) &&
            abs (road.across) <

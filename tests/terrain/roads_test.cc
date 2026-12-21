@@ -1830,3 +1830,73 @@ MOPPE_TEST (ruts_and_crossfall_unwind_before_both_ends_of_a_bridge) {
     MOPPE_CHECK (top (x, meters_t {}) > top (x, .78f * u::m) + 10.f * mm);
   MOPPE_CHECK (top (23.f * u::m, 2.26f * u::m) == elevation (7));
 }
+
+// A major highway facing a steep rock ridge bores a tunnel underneath
+// when civil-engineering cost favours boring over climbing, keeping the
+// mountain ridge above intact and punching only the portal mouths.
+MOPPE_TEST (a_major_road_bores_a_tunnel_through_a_steep_ridge) {
+  const TerrainDomain domain (side, side, spacing * u::m, spacing * u::m);
+  ElevationMap terrain (domain);
+  auto& ground = spatial::get<surface_elevation> (terrain);
+  for (std::size_t z = 0; z < side; ++z) {
+    for (std::size_t x = 0; x < side; ++x) {
+      const meters_t fx = static_cast<float> (x) * spacing * u::m;
+      const meters_t ridge =
+        std::max (0.f * u::m, 28.f * u::m - 0.35f * abs (fx - 500.f * u::m));
+      ground[z * side + x] = elevation (80.f) + ridge;
+    }
+  }
+  const FloodField flood { .surface = FloodSurface (domain) };
+  const DrainageGraph drainage { .readings = DrainageReadings (domain) };
+  RoadNetwork network;
+  Road highway { .kind = Road::Kind::Road, .tier = WayTier::Highway };
+  for (meters_t x = 100.f * u::m; x <= 900.f * u::m; x += 12.f * u::m)
+    highway.points.push_back (plan_position (x, 500.f * u::m));
+  network.roads.push_back (highway);
+  const RoadFormation parameters;
+  const auto built = form_roads (
+    domain, elevations (terrain), network, flood, drainage, parameters);
+  MOPPE_CHECK (built.tunnels == 1);
+  const Road& formed = network.roads.front ();
+  MOPPE_CHECK (formed.tunnels.size () == 1);
+  const RoadTunnel tun = formed.tunnels.front ();
+  MOPPE_CHECK (tun.first > 0 && tun.last > tun.first + 1 &&
+               tun.last < formed.points.size () - 1);
+
+  // The mountain peak directly over the tunnel remains intact.
+  const std::size_t peak_x = static_cast<std::size_t> (500.f / spacing);
+  const std::size_t peak_z = static_cast<std::size_t> (500.f / spacing);
+  MOPPE_CHECK_NEAR (
+    surface_elevation_value (built.heights[peak_z * side + peak_x]),
+    108.f,
+    0.5f);
+
+  const RoadSurface surface (network, square (side * spacing), parameters);
+  MOPPE_CHECK (surface.has_tunnels ());
+  const plan_position_t mid = plan_position (500.f, 500.f);
+  const RoadSample sample = surface.nearest (mid);
+  MOPPE_CHECK (sample.found && sample.tunnel && sample.paved);
+  MOPPE_CHECK (surface.ground (mid, elevation (108.f)) == elevation (108.f));
+
+  const auto inside = surface.inside_tunnel (at_height (
+    mid, surface_elevation_value (sample.centre) * u::m + 1.5f * u::m));
+  MOPPE_CHECK (inside.has_value ());
+  MOPPE_CHECK (inside->ceiling > inside->floor + 4.5f * u::m);
+  MOPPE_CHECK (
+    !surface.inside_tunnel (at_height (mid, 109.f * u::m)).has_value ());
+
+  const plan_position_t portal = formed.points[tun.first];
+  const SurfaceElevation portal_y = formed.heights[tun.first];
+  MOPPE_CHECK (surface.portal_hole (portal, portal_y + 1.5f * u::m));
+  MOPPE_CHECK (!surface.portal_hole (mid, elevation (108.f)));
+
+  // A forest track over the exact same ridge does not justify a rock bore.
+  RoadNetwork track_net;
+  Road track { .kind = Road::Kind::Road, .tier = WayTier::ForestTrack };
+  track.points = highway.points;
+  track_net.roads.push_back (track);
+  const auto built_track = form_roads (
+    domain, elevations (terrain), track_net, flood, drainage, parameters);
+  MOPPE_CHECK (built_track.tunnels == 0);
+  MOPPE_CHECK (track_net.roads.front ().tunnels.empty ());
+}

@@ -18,6 +18,11 @@ namespace moppe::mov {
     if (!road.found ||
         (road.kind != terrain::Road::Kind::Road && !road.benched))
       return bank;
+    if (subject && road.tunnel) {
+      if (const auto bore = roads->inside_tunnel (at_height (at, *subject)))
+        return meters_t (bore->floor.delta_from_zero ());
+      return bank;
+    }
     const auto ribbon =
       roads->section (road, terrain::surface_elevation_point (bank));
     const meters_t top (ribbon.delta_from_zero ());

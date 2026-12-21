@@ -237,6 +237,11 @@ namespace moppe {
         m_waterfall_surface.rebuild (
           r, surface (), generated_world ().rivers ());
       }
+      {
+        MOPPE_PROFILE_ZONE ("startup.tunnels");
+        m_tunnels.rebuild (
+          r, surface (), generated_world ().roads (), m_heads_up.hud.font ());
+      }
       const terrain::WaterView water = generated_world ().water_view ();
       return m_bridges.begin_rebuild (
         r,

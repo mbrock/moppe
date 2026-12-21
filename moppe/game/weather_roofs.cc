@@ -3,13 +3,16 @@
 #include <moppe/game/boatyard.hh>
 #include <moppe/game/market.hh>
 #include <moppe/spatial/geometry.hh>
+#include <moppe/terrain/roads.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
 #include <array>
 
 namespace moppe::game {
-  render::RainRoofs weather_roofs (const PlacesPlan& sites, position_t eye) {
+  render::RainRoofs weather_roofs (const PlacesPlan& sites,
+                                   position_t eye,
+                                   const terrain::RoadSurface* roads) {
     constexpr auto m = u::m;
     render::RainRoofs roofs;
     std::array<meters_t, roofs.size ()> nearest;
@@ -53,6 +56,27 @@ namespace moppe::game {
     };
     if (const auto& yard = sites.boatyard; yard && yard->workshop)
       bay (yard->waterline (), *yard->workshop);
+    // Rock tunnels shelter their entire bore from rain and snow too.
+    if (roads && roads->has_tunnels ()) {
+      std::vector<terrain::RoadSurface::TunnelPiece> pieces;
+      for (const auto s : roads->tunnel_segments_near (plan (eye), 48.0f * m))
+        roads->append_tunnel (pieces, s, plan (eye));
+      for (const auto& piece : pieces) {
+        const auto d = piece.deck.b - piece.deck.a;
+        const auto along = length (plan (d));
+        if (along < 0.1f * m)
+          continue;
+        const auto centre = piece.deck.a + d * 0.5f;
+        const auto ridge =
+          at_height (plan (centre),
+                     y_of (centre) + terrain::RoadSurface::tunnel_crown_height +
+                       0.35f * m);
+        add ({ ridge, spatial::level_dir (d) },
+             piece.deck.half_width + 0.5f * m,
+             0.5f * along + 0.6f * m,
+             terrain::RoadSurface::tunnel_arch_rise);
+      }
+    }
     if (!sites.market)
       return roofs;
     for (const auto& pair : sites.market->neighbours)

@@ -365,6 +365,42 @@ namespace moppe {
         y_of (m_pivot);
       if (y_of (m_view) < floor)
         m_view = displacement (x_of (m_view), floor, z_of (m_view));
+
+      // Inside a rock tunnel bore, keep the chase camera cleanly beneath the
+      // blasted granite vault and clear of both side walls.
+      if (const auto* roads = mov::attached_roads (surface);
+          roads && roads->has_tunnels ()) {
+        const position_t cam_pos = position ();
+        const auto bore = roads->inside_tunnel (cam_pos)
+                            ? roads->inside_tunnel (cam_pos)
+                            : roads->inside_tunnel (m_pivot);
+        if (bore) {
+          const meters_t ceil_rel =
+            meters_t (bore->ceiling.delta_from_zero ()) - 0.65f * u::m -
+            y_of (m_pivot);
+          const meters_t floor_rel = meters_t (bore->floor.delta_from_zero ()) +
+                                     0.55f * u::m - y_of (m_pivot);
+          meters_t vy = y_of (m_view);
+          if (vy > ceil_rel)
+            vy = std::max (floor_rel, ceil_rel);
+          if (vy < floor_rel)
+            vy = floor_rel;
+          m_view = displacement (x_of (m_view), vy, z_of (m_view));
+          const meters_t max_side =
+            std::max (0.5f * u::m, bore->half_width - 0.75f * u::m);
+          if (const auto cam_bore = roads->inside_tunnel (position ());
+              cam_bore && abs (cam_bore->across) > max_side) {
+            const meters_t pull = abs (cam_bore->across) - max_side;
+            const float sign = cam_bore->across > 0.0f * u::m ? 1.0f : -1.0f;
+            const Vec2 dir = plan_value (cam_bore->direction);
+            // Left of direction is (-dir.z, dir.x); push back toward centre.
+            const Vec2 inward (-sign * (-dir.z ()), -sign * dir.x ());
+            m_view = displacement (x_of (m_view) + inward.x () * pull,
+                                   y_of (m_view),
+                                   z_of (m_view) + inward.z () * pull);
+          }
+        }
+      }
     }
 
     void ChaseCamera::keep_clear (const mov::TrunkField& obstacles) {

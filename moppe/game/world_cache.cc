@@ -105,7 +105,8 @@ namespace moppe::game {
     // Version 52 clears shallow sills under the finished river surface.
     // Version 53 connects lake spills through pools to the sea.
     // Version 54 clears the banks between diagonal soundings.
-    constexpr std::uint32_t CACHE_VERSION = 54;
+    // Version 55 adds RoadTunnel bores on major roads.
+    constexpr std::uint32_t CACHE_VERSION = 55;
     // A finished world is derived from its land, so a change to what land a
     // recipe makes (LAND_VERSION) retires the finished worlds made from the
     // old land as surely as a change to their own layout does.
@@ -724,6 +725,7 @@ namespace moppe::game {
         output.vector<terrain::SurfaceElevation> (road.heights);
         output.vector<grade_t> (road.outslope);
         output.vector<terrain::RoadBridge> (road.bridges);
+        output.vector<terrain::RoadTunnel> (road.tunnels);
         output.vector<terrain::RoadCulvert> (road.culverts);
       }
       output.scalar (static_cast<std::uint64_t> (roads.sightlines.size ()));
@@ -769,6 +771,7 @@ namespace moppe::game {
             (!road.outslope.empty () &&
              road.outslope.size () != road.heights.size ()) ||
             !input.vector (road.bridges, cells) ||
+            !input.vector (road.tunnels, cells) ||
             !input.vector (road.culverts, cells))
           return false;
         for (const terrain::RoadCulvert& culvert : road.culverts)
@@ -776,6 +779,9 @@ namespace moppe::game {
             return false;
         for (const terrain::RoadBridge& bridge : road.bridges)
           if (bridge.first > bridge.last || bridge.last >= road.points.size ())
+            return false;
+        for (const terrain::RoadTunnel& tunnel : road.tunnels)
+          if (tunnel.first >= tunnel.last || tunnel.last >= road.points.size ())
             return false;
         road.kind = static_cast<terrain::Road::Kind> (kind);
         road.tier = static_cast<terrain::WayTier> (tier);

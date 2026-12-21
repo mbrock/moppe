@@ -1697,6 +1697,92 @@ namespace moppe::game {
     curves.append (m_highway_casings);
     curves.append (m_highway_fills);
 
+    // 4b. Rock tunnel symbols: dashed Scandinavian cartographic tunnel lines
+    //     plus outward-flaring portal chevron brackets at both mouths.
+    {
+      const DisplayColor tunnel_ink (0.07f, 0.24f, 0.48f);
+      const DisplayColor tunnel_halo (0.96f, 0.94f, 0.89f);
+      const points_t bore_hw = (1.15f + 0.65f * zoom_t) * u::pt;
+      const points_t tick_len = (4.2f + 2.4f * zoom_t) * u::pt;
+      const points_t tick_hw = (0.72f + 0.35f * zoom_t) * u::pt;
+      const std::array<points_t, 1> thw { bore_hw };
+      const std::array<points_t, 1> bhw { tick_hw };
+      std::vector<plan_position_t> seg;
+      for (const auto& road : roads.roads) {
+        if (road.tunnels.empty ())
+          continue;
+        for (const terrain::RoadTunnel& t : road.tunnels) {
+          if (t.first >= t.last || t.last >= road.points.size ())
+            continue;
+          seg.assign (road.points.begin () + t.first,
+                      road.points.begin () + t.last + 1);
+          for_each_visible_run (
+            m_path, view, seg, thw, false, [&] (std::span<ScreenPt> run, bool) {
+              emit_spline_curves (curves,
+                                  run,
+                                  false,
+                                  tunnel_halo,
+                                  0.92f * view.alpha,
+                                  view.clip,
+                                  0.55f * u::pt);
+              emit_spline_curves (curves,
+                                  run,
+                                  false,
+                                  tunnel_ink,
+                                  0.98f * view.alpha,
+                                  view.clip,
+                                  0.0f * u::pt,
+                                  (6.5f + 2.5f * zoom_t) * u::pt,
+                                  (3.4f + 1.3f * zoom_t) * u::pt);
+              if (run.size () >= 2) {
+                const auto bracket = [&] (ScreenPt mouth, ScreenPt inside) {
+                  const points_t dx = mouth.x - inside.x;
+                  const points_t dy = mouth.y - inside.y;
+                  const points_t len =
+                    std::hypot (points_value (dx), points_value (dy)) * u::pt;
+                  if (len < 1e-3f * u::pt)
+                    return;
+                  const scale_factor_t ux =
+                    (dx / len).numerical_value_in (one) * scale_factor[one];
+                  const scale_factor_t uy =
+                    (dy / len).numerical_value_in (one) * scale_factor[one];
+                  const scale_factor_t lx = -uy;
+                  const scale_factor_t ly = ux;
+                  const std::array<ScreenPt, 3> chev {
+                    ScreenPt {
+                      mouth.x +
+                        (0.65f * ux + 0.85f * lx).numerical_value_in (one) *
+                          tick_len,
+                      mouth.y +
+                        (0.65f * uy + 0.85f * ly).numerical_value_in (one) *
+                          tick_len,
+                      tick_hw },
+                    ScreenPt { mouth.x, mouth.y, tick_hw },
+                    ScreenPt {
+                      mouth.x +
+                        (0.65f * ux - 0.85f * lx).numerical_value_in (one) *
+                          tick_len,
+                      mouth.y +
+                        (0.65f * uy - 0.85f * ly).numerical_value_in (one) *
+                          tick_len,
+                      tick_hw },
+                  };
+                  emit_spline_curves (curves,
+                                      chev,
+                                      false,
+                                      tunnel_ink,
+                                      0.98f * view.alpha,
+                                      view.clip);
+                };
+                bracket (run.front (), run[1]);
+                bracket (run.back (), run[run.size () - 2]);
+              }
+            });
+        }
+      }
+      (void)bhw;
+    }
+
     // 5. Walking trail circuit: two-pass parchment halo + crisp Swiss crimson
     // dashes so adjacent Bézier joints never notch the red dashes.
     if (trails.alignment.points.size () >= 2) {

@@ -275,6 +275,21 @@ namespace moppe {
           map.show (MapSheet::View::Whole);
           map.search = MapSheet::Search {};
           map.search->append (which.substr (5));
+        } else if (which == "tunnel") {
+          bool focused = false;
+          for (const terrain::Road& road : generated_world ().roads ().roads) {
+            if (road.tunnels.empty () || road.points.empty ())
+              continue;
+            const terrain::RoadTunnel& t = road.tunnels.front ();
+            if (t.first >= t.last || t.last >= road.points.size ())
+              continue;
+            const plan_position_t mid = road.points[(t.first + t.last) / 2];
+            map.focus (mid, 1400.0f * u::m);
+            focused = true;
+            break;
+          }
+          if (!focused)
+            map.show (MapSheet::View::Whole);
         } else if (which == "market") {
           if (!m_heads_up.market_map (hud_world ()))
             map.show (MapSheet::View::Near);
