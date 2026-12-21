@@ -596,8 +596,25 @@ namespace moppe::game {
        << ",\"player\":{\"pos\":[" << sub_p[0] << "," << sub_p[1] << ","
        << sub_p[2]
        << "],\"speed_kmh\":" << fv.hud.speed.numerical_value_in (u::km / u::h)
-       << ",\"on_foot\":" << (fv.hud.on_foot ? "true" : "false") << "}"
-       << ",\"sky\":{\"clock_hour\":"
+       << ",\"on_foot\":" << (fv.hud.on_foot ? "true" : "false") << "}";
+    const auto& p = game.m_point;
+    const auto& ride = p.paused ? p.paused : p.road;
+    if (ride && ride->route) {
+      os << ",\"ride\":{\"name\":" << json_escape (ride->route->name)
+         << ",\"paused\":" << (p.paused ? "true" : "false")
+         << ",\"joined\":" << (ride->joined ? "true" : "false")
+         << ",\"turning\":" << (ride->turn.manoeuvring () ? "true" : "false")
+         << ",\"distance_m\":" << meters_value (ride->route->distance);
+      if (const auto progress = ride->readout ())
+        os << ",\"remaining_m\":" << meters_value (progress->remaining);
+      if (p.lead)
+        os << ",\"across_m\":" << meters_value (p.lead->across)
+           << ",\"cruise_kmh\":"
+           << p.lead->cruise.numerical_value_in (u::km / u::h);
+      os << "}";
+    } else if (p.completed)
+      os << ",\"arrived\":" << json_escape (p.completed->name);
+    os << ",\"sky\":{\"clock_hour\":"
        << clock_hour.numerical_value_in (si::hour) << ",\"sun_direction\":["
        << std::setprecision (4) << sun_d[0] << "," << sun_d[1] << ","
        << sun_d[2] << "]" << std::setprecision (2)
@@ -717,6 +734,47 @@ namespace moppe::game {
 
     if (cmd == "state")
       return build_state_json (game);
+
+    if (cmd == "ride") {
+      MapSheet::Search search;
+      search.append (get_str (req, "place").value_or (""));
+      if (search.query.empty ())
+        return "{\"ok\":false,\"error\":\"ride needs a place\"}";
+      const auto match =
+        search.find (game.m_heads_up.map_marks (game.hud_world (), {}));
+      if (!match)
+        return "{\"ok\":false,\"error\":\"no atlas match\"}";
+      const auto target =
+        terrain::plan (match->mark.position)
+          .point_for (terrain::world_plan_origin,
+                      plan (game.session ().subject_position ()),
+                      game.m_heads_up.map.period ());
+      game.mark_destination (target, match->mark.name);
+      const auto trip = game.m_trips.current ();
+      if (!trip || !trip->vehicle)
+        return "{\"ok\":false,\"error\":\"take a seat first\"}";
+      const auto& route = trip->plan.route;
+      if (!route)
+        return "{\"ok\":false,\"error\":" +
+               json_escape (trip->plan.explanation ()) + "}";
+      if (!get_bool (req, "preview").value_or (false) &&
+          (!game.m_trips.reply (trip, TripPlanner::Answer::ride) ||
+           !game.ride_to (route)))
+        return "{\"ok\":false,\"error\":\"cannot start this ride\"}";
+      std::ostringstream os;
+      os << std::fixed << std::setprecision (2)
+         << "{\"ok\":true,\"name\":" << json_escape (trip->name)
+         << ",\"distance_m\":" << meters_value (route->distance)
+         << ",\"walk_m\":" << meters_value (route->walk) << ",\"turns_m\":[";
+      bool first = true;
+      for (const auto& junction : route->junctions) {
+        os << (first ? "" : ",") << meters_value (junction.distance);
+        first = false;
+      }
+      const auto stop = plan_value (route->line.points.back ());
+      os << "],\"stop\":[" << stop[0] << "," << stop[1] << "]}";
+      return os.str ();
+    }
 
     if (cmd == "sample") {
       const auto x = get_num (req, "x");

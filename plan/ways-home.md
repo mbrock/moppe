@@ -95,3 +95,22 @@ the ski jump is a perfectly good reason to travel.
   after a swap, and leave the other player's machines alone.
 - Record what fell short in the next change. These are playtests to
   grow into. A successful teleport says nothing about the ride home.
+
+## Ride the same road twice
+
+Start a normal game with `MOPPE_STUDIO=1`, mount the bike with **F** and
+leave the controls alone. Search in the atlas, or use these commands
+from the checkout. The preview places a pin. The ride uses the current
+seat, the atlas search and the usual driver. It never relocates the bike.
+
+```sh
+tools/moppe-studio ride "Kalna garden" --preview
+tools/moppe-studio ride "Kalna garden"
+tools/moppe-studio state
+```
+
+Look at the metres to each turn and the parking point. Compare it with
+the player's position after the driver stops. On the way, `ride` in
+the live state gives distance remaining, lateral error and target pace.
+Wait at the gate and then try `tools/moppe-studio ride Fukušima`.
+The interesting part of the second ride is often its first five metres.
