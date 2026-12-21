@@ -91,6 +91,7 @@
 #   birds     approach starlings on the cottage fence and follow the flush
 #   wagtail   follow a white wagtail from gatepost to stone, with sound
 #   swallows  drop from a barn wire into a low hunting turn
+#   great-tit  watch a pair forage, then follow them into the next crown
 #   cranes    fly alongside the V crossing the water
 #   mallards  a skiff approaches a feeding pair
 #   eagle     follow a golden eagle out over the valley
@@ -527,6 +528,10 @@ case $scene in
     : "${seconds:=9}" ;;
   eagle) stage MOPPE_WALK=eagle MOPPE_HUD=none MOPPE_WEATHER=clear MOPPE_CLOCK=9.984 MOPPE_DAY=48
     : "${seconds:=16}" ;;
+  great-tit)
+    stage MOPPE_WALK="$scene" MOPPE_HUD=none MOPPE_WEATHER=clear MOPPE_CLOCK=9
+    if [[ -z $web && -z $sound ]]; then audio=1; fi
+    : "${seconds:=8}" ;;
   birds|cranes|murmuration)
     stage MOPPE_WALK="$scene" MOPPE_HUD=none MOPPE_WEATHER=clear
     if [[ $scene == murmuration ]]; then

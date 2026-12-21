@@ -25,6 +25,12 @@ slope at least 2.2 km apart. Each must have room for the drop, the climb
 and the approach. Outside the 10:00 to 16:00 soaring window, walking within
 140 m can start the same flight. Only a pair gives a contact whistle.
 
+`tools/record OUT.mp4 great-tit` follows a pair from the low feeding twig
+into the next crown. Listen for four *tea-cher* phrases between 05:00 and
+11:00, then a short rattle when you come within five metres. The game has
+no calendar, so snow cover brings up to four pairs together, and mornings
+stand in for spring mornings.
+
 ## Add an encounter
 
 1. In `flocks.cc`, check the species row in `traits`: span, complete beats

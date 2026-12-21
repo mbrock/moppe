@@ -47,7 +47,8 @@ namespace moppe::game {
       tsi_litt,
       pipe,
       twitter,
-      quack
+      quack,
+      teacher
     };
     struct Species {
       meters_t span;
@@ -58,6 +59,8 @@ namespace moppe::game {
       Voice voice = Voice::silent;
     };
     const Species& traits (Kind);
+
+    inline constexpr meters_t tit_twig_reach = .76f * u::m;
 
     // One seat per resident. On passage the leader is the only anchor.
     struct Flock {
@@ -76,6 +79,7 @@ namespace moppe::game {
       seconds_t paddle {};
       bool feeding = false, sleeping = false;
       play_time_t departed {};
+      displacement_t refuge {}; // From the feeding twig to the next tree.
     };
     struct Pose {
       position_t feet;

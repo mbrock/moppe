@@ -223,6 +223,34 @@ MOPPE_TEST (an_eagle_drops_off_the_lip_then_soars_back_to_its_seat) {
   MOPPE_CHECK (sky::pose (eagle, 0, play_time (108)).feet == seat);
 }
 
+MOPPE_TEST (great_tits_bound_to_a_higher_twig_when_approached) {
+  const auto ground = animals_test_country ();
+  const auto seat = position (Vec3 (2, 102, 50));
+  sky::Flock pair { .kind = sky::Kind::tit,
+                    .site = sky::Site::tree,
+                    .seats = { seat, position (Vec3 (2.4f, 102, 50)) },
+                    .count = 2,
+                    .centre = seat,
+                    .refuge = displacement (Vec3 (0, 2, -6)) };
+  Presence walker { .position = position (Vec3 (2, 102, 55)) };
+  const auto tick = [&] (int n) {
+    for (int i = 0; i < n; ++i)
+      sky::step ({ &pair, 1 },
+                 ground,
+                 { &walker, 1 },
+                 play_time (1),
+                 clock_time (9),
+                 .03125f * u::s);
+    return sky::pose (pair, 0, play_time (1));
+  };
+  MOPPE_CHECK (tick (1).feet == seat);
+  walker.position = position (Vec3 (2, 102, 54));
+  MOPPE_CHECK (tick (2).spread == 1.f * proportion[one]);
+  MOPPE_CHECK (sky::pose (pair, 1, play_time (1)).spread == proportion_t {});
+  MOPPE_CHECK (tick (8).spread == proportion_t {});
+  MOPPE_CHECK (tick (26).feet == position (Vec3 (2, 104, 44)));
+}
+
 MOPPE_TEST (the_evening_flock_fits_in_one_distant_draw) {
   sky::Flock flock { .site = sky::Site::roost,
                      .centre = position (Vec3 (0, 0, 110)) };

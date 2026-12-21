@@ -456,6 +456,17 @@ namespace moppe::game {
                         r * libm::cos (angle));
         session.camera ().place_about (bird.feet, eye, along (up, .31f * u::m));
         m_lens = Lens { 30.f * u::deg };
+      } else if (flock.kind == sky::Kind::tit) {
+        const auto rise = smoothstep (0, .6f, seconds_value (flock.lift));
+        const auto eye = displacement ((-.32f - rise * .42f) * u::m,
+                                       (.08f - rise * .24f) * u::m,
+                                       (.53f + rise * .84f) * u::m);
+        // Let it hop across the frame before tracking the flight.
+        const auto focus =
+          flock.lift == seconds_t {} ? flock.centre : bird.feet;
+        session.camera ().place_about (
+          focus, eye, displacement (.038f * u::m, .008f * u::m, {}));
+        m_lens = Lens { (22.f + rise * 3.f) * u::deg };
       } else if (flock.site == sky::Site::passage) {
         session.camera ().place_about (bird.feet,
                                        displacement (Vec3 (4, -3, 9)),

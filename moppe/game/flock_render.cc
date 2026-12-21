@@ -160,14 +160,17 @@ namespace moppe::game::sky {
     // high as the hand comes down, splay the outer primaries like fingers.
     void wings (render::DrawList& dl, const Pose& p, bool close, Kind kind) {
       const bool duck = kind == Kind::mallard;
+      const bool crane = kind == Kind::crane;
+      const bool tit = kind == Kind::tit;
       const auto open = p.spread.numerical_value_in (one);
       if (open == 0)
         return;
       dl.normal (Vec3 (0, 1, 0));
       dl.begin (render::Prim::Triangles);
       for (auto side : { -1.f, 1.f }) {
-        const auto arm = p.stroke * .72f + .16f * u::rad;
-        const auto hand = p.stroke * 1.16f - .12f * u::rad;
+        const auto extension = tit ? open : 1.f;
+        const auto arm = (p.stroke * .72f + .16f * u::rad) * extension;
+        const auto hand = (p.stroke * 1.16f - .12f * u::rad) * extension;
         const auto x = side * open;
         const displacement_t elbow =
           displacement (x * .24f * libm::cos (arm) * u::m,
@@ -205,9 +208,10 @@ namespace moppe::game::sky {
           triangle (bar, edge, tip);
           continue;
         }
-        dl.color (duck                  ? DisplayColor (.42f, .36f, .31f)
-                  : kind == Kind::crane ? DisplayColor (.61f, .61f, .59f)
-                                        : DisplayColor (.14f, .17f, .21f));
+        dl.color (duck    ? DisplayColor (.42f, .36f, .31f)
+                  : tit   ? DisplayColor (.32f, .39f, .48f)
+                  : crane ? DisplayColor (.61f, .61f, .59f)
+                          : DisplayColor (.14f, .17f, .21f));
         dl.vertex (root);
         dl.vertex (tail);
         dl.vertex (elbow);
@@ -243,7 +247,8 @@ namespace moppe::game::sky {
               elbow - displacement ({}, {}, i * .026f * u::m);
             dl.vertex (base);
             dl.vertex (base - displacement ({}, {}, .052f * u::m));
-            dl.vertex (tip - displacement (x * i * i * .004f * u::m,
+            const auto inset = tit ? (i - 2) * (i - 2) * .009f : i * i * .004f;
+            dl.vertex (tip - displacement (x * inset * u::m,
                                            .003f * i * u::m,
                                            i * .035f * u::m));
           }
@@ -470,11 +475,113 @@ namespace moppe::game::sky {
       dl.pop ();
     }
 
+    // The forest mesh doesn't expose twig endpoints. Grow a fine shoot
+    // out of the planned trunk, in metres, with a bare run for hopping.
+    void twig (render::DrawList& dl, position_t seat) {
+      dl.push ();
+      dl.translate (seat);
+      dl.translate (displacement (-tit_twig_reach, -.006f * u::m, {}));
+      dl.rotate (.5f * PI * u::rad, 0, 1, 0);
+      dl.color (.32f, .23f, .16f);
+      dl.cone (.013f, 1.47f, 7, 1);
+      for (int i = 0; i < 7; ++i) {
+        dl.push ();
+        dl.translate (0, 0, i < 4 ? .17f + .084f * i : .98f + .075f * i);
+        dl.rotate ((i % 2 ? .72f : -.84f) * u::rad, 0, 0, 1);
+        dl.rotate ((-.52f - .17f * (i % 3)) * u::rad, 1, 0, 0);
+        dl.color (.39f, .31f, .16f);
+        dl.cone (.004f, .21f, 5, 1);
+        for (int j = 0; j < 5; ++j) {
+          dl.translate (0, 0, .04f);
+          dl.rotate (2.4f * u::rad, 0, 0, 1);
+          dl.push ();
+          dl.rotate (.83f * u::rad, 0, 1, 0);
+          dl.translate (0, 0, .036f);
+          dl.scale (.017f, .003f, .031f);
+          dl.color (.26f + .036f * j, .37f + .044f * j, .15f);
+          dl.sphere (1.f, 5, 3);
+          dl.pop ();
+        }
+        dl.pop ();
+      }
+      dl.pop ();
+    }
+
+    void great_tit_body (render::DrawList& dl,
+                         const Pose& p,
+                         radians_t look,
+                         const Oval& oval) {
+      const DisplayColor hood (.045f, .058f, .083f);
+      const DisplayColor slate (.29f, .34f, .39f);
+      const DisplayColor white (.99f, .98f, .91f);
+      const auto fold = 1.f - p.spread.numerical_value_in (one);
+      oval (displacement ({}, .021f * u::m, -.026f * u::m),
+            { .089f, .086f, .156f },
+            { .46f, .52f, .19f });
+      oval (displacement ({}, -.018f * u::m, .019f * u::m),
+            { .094f, .088f, .137f },
+            { 1.f, .84f, .13f });
+      // The bib continues down the keel as a black tie.
+      oval (displacement ({}, -.019f * u::m, .027f * u::m),
+            { .022f, .093f, .134f },
+            hood);
+      oval (displacement ({}, .025f * u::m, -.221f * u::m),
+            { .048f, .012f, .131f },
+            slate);
+      for (auto side : { -1.f, 1.f }) {
+        oval (displacement (side * .042f * u::m, .026f * u::m, -.223f * u::m),
+              { .008f, .009f, .12f },
+              white);
+        if (fold > .05f) {
+          oval (displacement (side * .08f * u::m, .015f * u::m, -.063f * u::m),
+                { .025f * fold, .062f, .15f },
+                slate);
+          for (int k = -2; k <= 2; ++k) {
+            const meters_t edge = side * (.1f - .003f * k * k) * u::m;
+            oval (displacement (edge,
+                                (.015f + .017f * k) * u::m,
+                                (-.128f + .008f * k) * u::m),
+                  { .004f * fold, .006f, .065f },
+                  { .47f, .52f, .56f });
+          }
+          oval (displacement (side * .102f * u::m, .016f * u::m, -.066f * u::m),
+                { .005f * fold, .045f, .009f },
+                white);
+          oval (displacement (side * .03f * u::m, -.105f * u::m, {}),
+                { .007f, .04f, .007f },
+                slate);
+          oval (displacement (side * .03f * u::m, -.14f * u::m, .006f * u::m),
+                { .009f, .008f, .028f },
+                hood);
+        }
+      }
+      dl.push ();
+      dl.translate (0, .052f + .049f * fold, .115f);
+      dl.rotate (look * fold, 0, 1, 0);
+      oval ({}, { .081f, .085f, .088f }, hood);
+      for (auto side : { -1.f, 1.f }) {
+        oval (displacement (side * .058f * u::m, -.018f * u::m, .013f * u::m),
+              { .026f, .041f, .062f },
+              white);
+        oval (displacement (side * .066f * u::m, .024f * u::m, .04f * u::m),
+              { .013f, .015f, .015f },
+              hood);
+        oval (displacement (side * .077f * u::m, .029f * u::m, .044f * u::m),
+              { .004f, .004f, .004f },
+              white);
+      }
+      dl.color (hood);
+      dl.translate (0, .002f, .074f);
+      dl.cone (.022f, .062f, 8, 1);
+      dl.pop ();
+    }
+
     void body (render::DrawList& dl,
                const Pose& p,
-               bool crane,
+               Kind kind,
                bool close,
                radians_t glance) {
+      const bool crane = kind == Kind::crane;
       const DisplayColor ink (.08f, .085f, .11f);
       const DisplayColor mantle = crane ? DisplayColor (.62f, .61f, .59f)
                                         : DisplayColor (.105f, .165f, .16f);
@@ -495,6 +602,8 @@ namespace moppe::game::sky {
         return;
       }
       const Oval oval { dl };
+      if (kind == Kind::tit)
+        return great_tit_body (dl, p, glance, oval);
       const auto folded = 1.f - p.spread.numerical_value_in (one);
       oval ({}, { .071f, .075f, .143f }, mantle);
       oval (displacement ({}, .012f * u::m, -.14f * u::m),
@@ -602,6 +711,11 @@ namespace moppe::game::sky {
         continue;
       if (f.site == Site::wire && distance < 42.f * u::m)
         barn_wire (dl, centre, f.outward);
+      const bool tit = f.kind == Kind::tit;
+      if (tit && distance < 30.f * u::m) {
+        twig (dl, centre);
+        twig (dl, centre + as_move (f.refuge));
+      }
       for (int i = 0; i < f.count; ++i) {
         const auto p = pose (f, i, now, land);
         auto at = terrain::nearest_image (p.feet, camera.position, period);
@@ -615,23 +729,23 @@ namespace moppe::game::sky {
                             (level (at) - y_of (f.seats[i])) * (1.f - air));
         const auto close =
           portraits && f.site != Site::roost &&
-          (at - camera.position).magnitude () < span * (oyster ? 52.f
-                                                        : pied ? 36.f
-                                                        : duck ? 24.f
-                                                               : 9.f);
+          (at - camera.position).magnitude () < span * (oyster        ? 52.f
+                                                        : pied || tit ? 36.f
+                                                        : duck        ? 24.f
+                                                                      : 9.f);
         if (close)
           --portraits;
-        const bool crane = f.kind == Kind::crane;
         dl.push ();
         dl.translate (at);
         dl.rotate (p.yaw, 0, 1, 0);
         dl.scale (
           meters_value (span), meters_value (span), meters_value (span));
-        dl.translate (0,
-                      f.site == Site::afloat ? .036f + .122f * air
-                      : duck                 ? .163f
-                                             : .14f,
-                      0);
+        if (!tit)
+          dl.translate (0,
+                        f.site == Site::afloat ? .036f + .122f * air
+                        : duck                 ? .163f
+                                               : .14f,
+                        0);
         if (!oyster)
           dl.rotate (-p.pitch, 1, 0, 0);
         dl.rotate (p.bank, 0, 0, 1);
@@ -647,6 +761,11 @@ namespace moppe::game::sky {
           dl.pop ();
           continue;
         }
+        if (tit)
+          dl.translate (0, .14f, 0);
+        const radians_t glance =
+          (tit ? .73f * std::clamp (look * 3.f, -1.f, 1.f) : .91f * look) *
+          u::rad;
         if (pied)
           wagtail_body (dl, p, close, .56f * look * u::rad);
         else if (oyster)
@@ -665,7 +784,7 @@ namespace moppe::game::sky {
                    f.returning && f.lift < .8f * u::s,
                    .46f * look * u::rad);
         else
-          body (dl, p, crane, close, .91f * look * u::rad);
+          body (dl, p, f.kind, close, glance);
         wings (dl, p, close, f.kind);
         dl.pop ();
       }

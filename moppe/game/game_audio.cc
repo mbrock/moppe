@@ -162,6 +162,25 @@ namespace moppe::game {
         }
         continue;
       }
+      if (voice == sky::Voice::teacher) {
+        const auto hour =
+          std::fmod (hours_since_midnight (logic ().m_day_hours), 24.);
+        const auto phrase =
+          std::fmod (seconds_into_play (now) + flock.seed % 7, 7.);
+        const auto sound = source (leader.feet, reach);
+        if (flock.safe > seconds_t {} && flock.lift < .36f * u::s) {
+          if (sound.gain > scene.scold.gain)
+            scene.scold = sound;
+        } else if (hour >= 5 && hour < 11 && flock.lift == seconds_t {} &&
+                   phrase < 1.92) {
+          const auto note = std::fmod (phrase, .48);
+          auto& call = note < .13 ? scene.tea : scene.cher;
+          if ((note < .13 || (note > .19 && note < .37)) &&
+              sound.gain > call.gain)
+            call = sound;
+        }
+        continue;
+      }
       const auto phrase =
         std::fmod (seconds_into_play (now) + flock.seed % 13, 13.);
       if (voice == sky::Voice::quack) {

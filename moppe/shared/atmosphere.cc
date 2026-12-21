@@ -576,6 +576,9 @@ namespace moppe::game {
       };
       move (s.river, target.river, .22f * u::s);
       move (s.whistle, target.whistle, .04f * u::s);
+      move (s.tea, target.tea, .012f * u::s);
+      move (s.cher, target.cher, .016f * u::s);
+      move (s.scold, target.scold, .009f * u::s);
       move (s.trumpet, target.trumpet, .09f * u::s);
       follow (s.pipe.gain,
               target.pipe.gain,
@@ -697,6 +700,16 @@ namespace moppe::game {
       const auto quack = .047f * (std::sin (q) + 1.2f * std::sin (2 * q) +
                                   .9f * std::sin (3 * q + .65f * std::sin (q)) +
                                   .55f * std::sin (6 * q));
+      // Two clear pitches with a bright overtone. The alarm is a train
+      // of rasping, down-swept pulses rather than another pure whistle.
+      const auto tea = cycle (m_tea, 3740.f * u::Hz);
+      const auto cher = cycle (m_cher, 2630.f * u::Hz);
+      const auto rattle = cycle (m_rattle, 34.f * u::Hz);
+      const auto chatter =
+        cycle (m_scold, (3430.f + 940.f * std::cos (rattle)) * u::Hz);
+      const auto scold =
+        .017f * (1.f + std::sin (rattle)) *
+        std::sin (chatter + .86f * std::sin (2.f * chatter + rattle));
       // Two slightly beating ranks, with more brass under pressure.
       const auto a = cycle (m_reed, (146.f + .35f * gust) * u::Hz);
       const auto b = cycle (m_fifth, (219.7f + .29f * swell) * u::Hz);
@@ -758,6 +771,10 @@ namespace moppe::game {
           level (s.quack) * quack * (1.f + .65f * ear.air) +
           level (s.rasp) * .034f * (std::sin (rasp) + 3.f * ear.air) +
           level (s.spray) * .4f * (ear.foam - ear.water) +
+          level (s.tea) * .034f * (std::sin (tea) + .14f * std::sin (2 * tea)) +
+          level (s.cher) * .039f *
+            (std::sin (cher) + .21f * std::sin (2 * cher)) +
+          level (s.scold) * scold +
           level (s.wings) * .28f * (ear.air - ear.bass) +
           bed * (wash + song * (i ? .54f : 1.f)) + level (s.horn) * horn +
           echo + level (s.diesel) * engine + level (s.bike.pipe) * bike +

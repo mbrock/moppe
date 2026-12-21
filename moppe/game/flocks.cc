@@ -27,7 +27,12 @@ namespace moppe::game::sky {
         9.f * pace,
         1.f * u::m,
         Voice::tsi_litt },
-      { .24f * u::m, 16.f * u::Hz, 5.f * u::m, 7.f * pace, 6.f * u::m },
+      { .24f * u::m,
+        16.f * u::Hz,
+        5.f * u::m,
+        7.f * pace,
+        4.f * u::m,
+        Voice::teacher },
       { .34f * u::m,
         8.f * u::Hz,
         6.f * u::m,
@@ -172,7 +177,7 @@ namespace moppe::game::sky {
         }
       }
     }
-    const auto swallow_rng = rng;
+    const auto resident_rng = rng;
     // One bird per run, with three successive refuges. Leave the
     // starlings the other half of the gate.
     if (house.valid) {
@@ -224,7 +229,7 @@ namespace moppe::game::sky {
       feeding_run (Site::bank, std::move (strand));
     }
     oystercatcher::settle (land, ground, home, seed, add);
-    rng = swallow_rng;
+    rng = resident_rng;
     // Keep the earlier draws stable. Hunt out the back of the barn,
     // away from the door and the other buildings around the yard.
     const auto colony = [&] (const Building& b, bool roof) {
@@ -271,6 +276,71 @@ namespace moppe::game::sky {
     }
     settle_mallards (out, places, land, home, seed);
     eagle::settle (out, land, ground, forest, seed);
+    rng = resident_rng;
+    // Work from the clearing inwards. gather_trunks gives whole tiles,
+    // including the trees on the other side of a wrap seam.
+    const auto tit_territory = [&] (position_t edge) {
+      using Tree = render::ForestSpecies;
+      constexpr meters_t reach = 38.f * u::m;
+      constexpr meters_t feeding_height = 1.65f * u::m;
+      const auto stand = forest.gather_trunks (edge, reach + 8.f * u::m);
+      std::vector<const mov::Trunk*> candidates;
+      for (const auto& tree : stand) {
+        const auto species = static_cast<Tree> (tree.species);
+        if ((species == Tree::Broadleaf || species == Tree::Apple ||
+             species == Tree::Oak || species == Tree::FellBirch) &&
+            tree.height > feeding_height &&
+            (tree.root - edge).magnitude () < reach)
+          candidates.push_back (&tree);
+      }
+      std::ranges::stable_sort (candidates, {}, [edge] (const auto* tree) {
+        return (tree->root - edge).magnitude ();
+      });
+      const auto first = out.size ();
+      for (const auto* low : candidates) {
+        const auto base = low->point (feeding_height);
+        const auto at = base + as_move (displacement (tit_twig_reach, {}, {}));
+        if (out.size () > first &&
+            (at - out[first].centre).magnitude () > 16.f * u::m)
+          continue;
+        for (std::size_t j = 0; j < first; ++j)
+          if (out[j].kind == Kind::tit &&
+              length (terrain::torus_offset (
+                plan (out[j].centre), plan (at), ground.period)) < 28.f * u::m)
+            return;
+        for (const auto& tree : stand) {
+          const auto height = traits (Kind::tit).height;
+          if (tree.height < height || (tree.root - edge).magnitude () <=
+                                        (low->root - edge).magnitude ())
+            continue;
+          const auto to = tree.point (height) - base;
+          if (y_of (to) < 1.3f * u::m || to.magnitude () < 4.f * u::m ||
+              to.magnitude () > 8.f * u::m || length (plan (to)) < 3.f * u::m)
+            continue;
+          add (Site::tree,
+               { at, at + as_move (displacement (.39f * u::m, {}, {})) },
+               Kind::tit);
+          out.back ().refuge = to;
+          // Without a calendar, only snow on the ground brings pairs
+          // together in neighbouring crowns. Each keeps its own alarm.
+          if (out.size () - first == 4 ||
+              land.snow_cover (plan (at)) < .42f * proportion[one])
+            return;
+          break;
+        }
+      }
+    };
+    const auto residents = out.size ();
+    tit_territory (home);
+    for (const auto& farm : places.layout.farms)
+      if (farm.kept && !farm.buildings.empty ())
+        tit_territory (farm.buildings.front ().at);
+    for (const auto& stop : places.bus.stops ())
+      tit_territory (
+        stop.sign.point_for (terrain::world_origin, home, land.period ()));
+    for (std::size_t i = 0; i < residents; ++i)
+      if (out[i].site == Site::tree)
+        tit_territory (out[i].centre);
     return out;
   }
 
@@ -361,12 +431,13 @@ namespace moppe::game::sky {
         continue;
       }
       const bool water = f.site == Site::afloat;
-      const bool outing =
-        f.kind == Kind::eagle
-          ? hour >= 10 && hour < 16
-          : !water && f.kind != Kind::mallard && awake &&
-              (swallow ? cycle < 86
-                       : cycle < (hour < 7 || hour > 18 ? 39 : 14));
+      const bool outing = f.kind == Kind::eagle
+                            ? hour >= 10 && hour < 16
+                            : !water && f.kind != Kind::mallard && awake &&
+                                (swallow ? cycle < 86
+                                 : f.kind == Kind::tit
+                                   ? cycle > 118
+                                   : cycle < (hour < 7 || hour > 18 ? 39 : 14));
       f.feeding = awake && (hour < 9 || hour > 17);
       f.sleeping = (!awake || (hour >= 11 && hour < 15)) && !water;
       auto nearest = meters_t::max ();
@@ -495,6 +566,54 @@ namespace moppe::game::sky {
              spread * proportion[one] };
   }
 
+  namespace {
+    Pose great_tit (const Flock& f, int i, play_time_t now, radians_t stroke) {
+      const auto& bird = traits (f.kind);
+      const auto age = f.lift - i * .086f * u::s;
+      const auto travel = f.refuge.magnitude () / bird.cruise;
+      if (age > seconds_t {} && age < travel) {
+        const auto t = scalar_value (age / travel);
+        const auto arc = libm::sin (t * PI * u::rad);
+        const auto along_path =
+          f.refuge * t +
+          displacement ((i ? .42f : -.32f) * arc * u::m, .38f * arc * u::m, {});
+        const auto heading = libm::atan2 (x_of (f.refuge), z_of (f.refuge));
+        // Four strokes, tuck tight for two, flare to catch the twig.
+        const auto flight = f.returning ? (travel - age) / .65f : age;
+        const auto beat = std::fmod (scalar_value (flight * bird.beat), 6.f);
+        const auto fold =
+          smoothstep (3.6f, 4.3f, beat) * (1.f - smoothstep (5.5f, 6.f, beat));
+        const auto flare = smoothstep (.79f, 1.f, f.returning ? 1.f - t : t);
+        return { f.seats[i] + as_move (along_path),
+                 heading + (f.returning ? PI : 0.f) * u::rad,
+                 ((f.returning ? -.32f : .37f) + flare * .52f) * u::rad,
+                 (i ? .32f : -.42f) * arc * u::rad,
+                 stroke,
+                 (1.f - fold * (1.f - flare)) * proportion[one] };
+      }
+      const auto seat =
+        age >= travel ? f.seats[i] + as_move (f.refuge) : f.seats[i];
+      const auto t =
+        std::fmod (seconds_into_play (now) + f.seed % 7 + i * 3.4, 7.);
+      // Plant both feet, roll under the twig, then spring upright and
+      // take two short hops along it. The mate works the opposite way.
+      const auto ramp = [t] (auto start, auto end) {
+        return smoothstep (start, end, t);
+      };
+      const auto cling = ramp (2.1f, 2.38f) - ramp (2.93f, 3.18f);
+      const auto hop = ramp (3.18f, 3.34f) - ramp (4.45f, 4.62f);
+      const auto side = i ? -1.f : 1.f;
+      const auto offset = displacement (
+        side * hop * .105f * u::m, .19f * hop * (1.f - hop) * u::m, {});
+      return { seat + as_move (offset),
+               side * (.6f - hop * 1.25f) * u::rad,
+               (.12f - .52f * hop) * u::rad,
+               side * cling * 2.85f * u::rad,
+               {},
+               {} };
+    }
+  }
+
   Pose pose (const Flock& f, int i, play_time_t now, const WorldGround* land) {
     if (f.kind == Kind::eagle)
       return eagle::pose (f, i, now);
@@ -520,6 +639,8 @@ namespace moppe::game::sky {
       u::rad;
     if (f.kind == Kind::oystercatcher)
       return oystercatcher::pose (f, i, t, stroke);
+    if (f.kind == Kind::tit)
+      return great_tit (f, i, now, stroke);
     if (f.site == Site::roost) {
       // A travelling fold: neighbours turn together, with a delay down
       // the length of the stream. Keep the sky between the ribbons.
