@@ -186,11 +186,12 @@
 ;;; sky still visible from inside a boot print or a cleated belt mark.
 (define-shader-abstraction snow-relief (xz footprint share powder packed
                                        hit sun normal)
-  `(only-where (> ,share 0.01) (vec4 0.0 0.0 1.0 1.0)
+  `(only-where (and (> ,share 0.01) (< ,footprint 4.4)) (vec4 0.0 0.0 1.0 1.0)
      (let* ((bed (wind-bed ,xz ,footprint))
             (drifts (+ (swizzle bed :yz) (snow-crust ,xz ,footprint)))
             (cut (snow-cut ,hit ,sun ,normal ,footprint))
-            (slope (+ (swizzle (drift-profile ,xz) :yz)
+            (slope (+ (* (swizzle (drift-profile ,xz) :yz)
+                         (- 1.0 (smoothstep 1.6 4.4 ,footprint)))
                       (* drifts (- 1.0 (* 0.78 ,packed)))
                       (* (vec2 1.0 0.36) (swizzle ,powder :y)
                          (- 1.0 (smoothstep 0.15 1.0 ,footprint))

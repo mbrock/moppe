@@ -970,6 +970,24 @@
                  road-weight))
          (vec2 field-height 0.0))))
 
+;;; Interpolate the displaced parent triangle. Snow evaluated anew at a
+;;; child midpoint can differ from the straight snowy edge by 14 cm.
+;;; After the first refinement no parent uses the fine atlas or road cuts.
+(define-shader-abstraction parent-elevation (at)
+  `(let* ((site ,at)
+          (height (* (height-at heights site extent) (swizzle scale :y)))
+          (rise (/ (- height (swizzle relief :x))
+                   (max 1.0 (swizzle relief :y)))))
+     (+ height
+        (only-where (> rise 0.50) 0.0
+          (let* ((normal (normal-at normals linear-repeat site extent))
+                 (floor (sample-level ground linear-repeat
+                                     (/ (+ site (vec2 0.5 0.5)) extent) 0.0))
+                 (xz (+ (* site (vec2 (swizzle scale :x) (swizzle scale :z)))
+                        (swizzle origin :zw))))
+            (* (settled-powder rise normal floor)
+               (swizzle (drift-profile xz) :x)))))))
+
 (define-shader-abstraction terrain-vertex-body (level)
   `(let* ((row-length (uint (swizzle placement :w)))
           (stride (swizzle placement :z))
@@ -1008,45 +1026,22 @@
           (blend (* morphing
                     (smoothstep (swizzle morph :x) (swizzle morph :y)
                                 (sqrt (dot from-cam-3d from-cam-3d)))))
-          ;; Parent samples only contribute inside the geomorph band.
-          (h-parent (if (> blend 0.0)
-                        (on-lattice
-                          (height-at heights cell extent)
-                          (height-at heights (+ cell (vec2 parent 0.0)) extent)
-                          (height-at heights (+ cell (vec2 0.0 parent)) extent)
-                          (height-at heights (+ cell (vec2 parent parent)) extent)
-                          f)
-                        own-height))
-          (height (mix own-height h-parent blend))
-          (elevation (* height (swizzle scale :y)))
-          (rise (/ (- elevation (swizzle relief :x)) (max 1.0 (swizzle relief :y))))
-          (mantle (only-where (> rise 0.50) 0.0
-                    ;; No normal varying leaves this vertex. Only the
-                    ;; snow mantle needs the four-point fine stencil
-                    ;; and parent normals, even in the morph band.
-                    (let* ((own-normal
+          (parent-y (only-where (> blend 0.0) own-y
+                      (on-lattice
+                        (parent-elevation cell)
+                        (parent-elevation (+ cell (vec2 parent 0.0)))
+                        (parent-elevation (+ cell (vec2 0.0 parent)))
+                        (parent-elevation (+ cell (vec2 parent parent)))
+                        f)))
+          (rise (/ (- own-y (swizzle relief :x)) (max 1.0 (swizzle relief :y))))
+          (mantle (only-where (and (< blend 1.0) (> rise 0.50)) 0.0
+                    (let* ((normal
                              ,(if (eq level :near)
                                   `(ground-normal-at heights fine-heights
                                                      normals linear-repeat
                                                      grid extent)
                                   `(normal-at normals linear-repeat
                                               grid extent)))
-                           (n-parent (if (> blend 0.0)
-                                         (on-lattice
-                                           (normal-at normals linear-repeat
-                                                      cell extent)
-                                           (normal-at normals linear-repeat
-                                             (+ cell (vec2 parent 0.0))
-                                             extent)
-                                           (normal-at normals linear-repeat
-                                             (+ cell (vec2 0.0 parent))
-                                             extent)
-                                           (normal-at normals linear-repeat
-                                             (+ cell (vec2 parent parent))
-                                             extent)
-                                           f)
-                                         own-normal))
-                           (normal (mix own-normal n-parent blend))
                            (floor (sample-level ground linear-repeat
                                     (/ (+ grid (vec2 0.5 0.5)) extent)
                                     0.0)))
@@ -1061,7 +1056,8 @@
                    (* (powder-height ground-xz)
                       (- 1.0 (smoothstep 0.06 0.26 pitch)))))
           (position (vec3 (swizzle ground-xz :x)
-                          (+ elevation (* (+ mantle press) (- 1.0 road-weight)))
+                          (mix (+ own-y (* (+ mantle press) (- 1.0 road-weight)))
+                               parent-y blend)
                           (swizzle ground-xz :y)))
           (current (* view-proj
                       (vec4 (- position (swizzle camera-position :xyz)) 1.0))))
@@ -2917,52 +2913,6 @@
                        0.0 1.0)))
     (make-rock-detail :dn dn :tone tone :ao ao :ledge ledge)))
 
-;;; Lean 2-octave macro rock wall plane for distant chunks (>= 150 m) where
-;;; fine sub-metre rock octaves have already faded out.
-(define-shader-function wall-rock-plane-far (u y footprint)
-  (let* ((fm (- 1.0 (smoothstep 45.0 240.0 footprint)))
-         (gm (only-where (> fm 0.01) (vec3 0.5 0.0 0.0)
-               (value-noise-gradient (vec2 (* u 0.012) (* y 0.009)))))
-         (rm (smooth-ridge gm))
-         (f0 (- 1.0 (smoothstep 14.0 70.0 footprint)))
-         (g0 (only-where (> f0 0.01) (vec3 0.5 0.0 0.0)
-               (value-noise-gradient (vec2 (* u 0.035) (* y 0.042)))))
-         (r0 (smooth-ridge g0))
-         (dh-u (+ (* (swizzle rm :y) 0.38 fm) (* (swizzle r0 :y) 0.42 f0)))
-         (dh-y (+ (* (swizzle rm :z) 0.34 fm) (* (swizzle r0 :z) 0.44 f0)))
-         (tone (clamp (+ 0.50
-                         (* 0.28 (- (swizzle gm :x) 0.5) fm)
-                         (* 0.28 (- (swizzle g0 :x) 0.5) f0))
-                      0.0 1.0))
-         (cleftm (mix 1.0 (smoothstep 0.04 0.58 (swizzle rm :x)) fm))
-         (cleft0 (mix 1.0 (smoothstep 0.05 0.55 (swizzle r0 :x)) f0))
-         (ao (clamp (* (mix 0.56 1.0 cleftm) (mix 0.54 1.0 cleft0)) 0.28 1.0)))
-    (vec4 dh-u dh-y tone ao)))
-
-(define-shader-function triplanar-rock-detail-far (world normal footprint)
-  (let* ((nx (swizzle normal :x))
-         (nz (swizzle normal :z))
-         (wx (* nx nx))
-         (wz (* nz nz))
-         (wsum (max (+ wx wz) 0.0001))
-         (bx (/ wx wsum))
-         (bz (/ wz wsum))
-         (px (only-where (> bx 0.05) (vec4 0.0 0.0 0.5 1.0)
-               (wall-rock-plane-far (swizzle world :z) (swizzle world :y)
-                                    footprint)))
-         (pz (only-where (> bz 0.05) (vec4 0.0 0.0 0.5 1.0)
-               (wall-rock-plane-far (+ (swizzle world :x) 17.3)
-                                    (+ (swizzle world :y) 3.7) footprint)))
-         (dn (vec3 (* -1.0 bz (swizzle pz :x))
-                   (* -1.0 (+ (* bx (swizzle px :y)) (* bz (swizzle pz :y))))
-                   (* -1.0 bx (swizzle px :x))))
-         (tone (+ (* bx (swizzle px :z)) (* bz (swizzle pz :z))))
-         (ao (+ (* bx (swizzle px :w)) (* bz (swizzle pz :w))))
-         (ledge (clamp (+ (* 0.56 (smoothstep -0.14 0.44 (swizzle dn :y)))
-                          (* 0.44 (smoothstep 0.84 0.40 ao)))
-                       0.0 1.0)))
-    (make-rock-detail :dn dn :tone tone :ao ao :ledge ledge)))
-
 ;;; Shelves trap the powder that the adjacent buttresses shed.
 ;;; At normal.y >= 0.95 the slope term is zero at every altitude.
 (define-shader-function ledge-snow (snow-raw rise-here normal rock-hit)
@@ -3755,9 +3705,8 @@
 ;;; MaterialCache snaps its resident window in eight-texel steps.
 ;;; A level has 255 texels either side of its centre. At radius 244
 ;;; the filter has three spare texels even just before a scroll.
-;;; Choose by distance to the actual camera. The two nearest rings are
-;;; omitted from the far pass, as only the near meshes need them.
-(define-shader-abstraction cache-tier (radius far coarse)
+;;; Choose by distance to the actual camera, independently of mesh LOD.
+(define-shader-abstraction cache-tier (radius coarse)
   (let ((global '(vec4 0.0 0.0 0.0 4.0)))
     (labels ((pick (levels)
                (if levels
@@ -3765,8 +3714,7 @@
                         ,(if coarse (or (second levels) global) (car levels))
                         ,(pick (cdr levels)))
                    global)))
-      (pick (if far '(level2 level3 level4 level5 level6 level7)
-                '(level0 level1 level2 level3 level4 level5 level6 level7))))))
+      (pick '(level0 level1 level2 level3 level4 level5 level6 level7)))))
 
 ;;; One bilinear tap of a tile at T, in its texels unwrapped (texel centres
 ;;; at half-integers), wrapped onto the tile before atlas addressing.
@@ -3858,14 +3806,14 @@
 
 ;;; Terrain, road ribbons and distant ground share one selection and
 ;;; interpolation. Sample the neighbouring ring only in the overlap.
-(define-shader-abstraction read-ground-cache (far xz period footprint)
+(define-shader-abstraction read-ground-cache (xz period footprint)
   `(let* ((local (swizzle local-position :xz))
           (radius (sqrt (dot local local)))
-          (level (cache-tier radius ,far nil))
+          (level (cache-tier radius nil))
           (fine (read-cache-tile level local ,xz ,period ,footprint))
           (blend (smoothstep 167.0 244.0 (* radius (swizzle level :z)))))
      (counted-fold (once (if (> blend 0.0) (uint 1) (uint 0)) unused fine)
-       (let* ((next (cache-tier radius ,far t))
+       (let* ((next (cache-tier radius t))
               (coarse (read-cache-tile next local ,xz ,period ,footprint)))
          (make-cached-ground
            :albedo (mix (cached-ground-albedo fine)
@@ -3961,7 +3909,7 @@
           (xz (swizzle world :xz))
           (period (* (swizzle size :xy)
                      (vec2 (swizzle scale :x) (swizzle scale :z))))
-          (cached (read-ground-cache nil xz period footprint))
+          (cached (read-ground-cache xz period footprint))
           (m0 (cached-ground-albedo cached))
           (m1 (cached-ground-slope cached))
           (m2 (cached-ground-normal cached))
@@ -4040,8 +3988,11 @@
                 :closure (swizzle m3 :y)
                 :canopy-density (swizzle m3 :z)
                 :canopy-warmth (swizzle m3 :w))))
+     ;; Both meshes see the same portals. Stop cutting outside the
+     ;; guaranteed bore draw radius in TunnelSurface.
      ,@(unless ribbon-p
-         '((tunnel-portal-cut xz (swizzle world :y) t)))
+         '((tunnel-portal-cut xz (swizzle world :y)
+             (< (dot local-position local-position) (* 2200.0 2200.0)))))
      (shade-ground-dynamic dry footprint ,ribbon-p period
                            (cached-ground-missing cached))))
 
@@ -4208,202 +4159,15 @@
   :vertex terrain-vertex
   :fragment terrain-fragment-guided)
 
-;;; High-occupancy distant terrain fragment shader for chunks >= 150 m away.
-;;; Omits close-range grit, fallen leaves, snow tracks, micro self-shadowing,
-;;; quartz glint, snow sparkle, and fine rock octaves that have already faded
-;;; to zero at this distance, cutting register pressure and stack spill so
-;;; distant hills and flight vistas shade at full M5 SIMD occupancy.
-(define-surface-fragment terrain-far-fragment
-    (:stage :fragment
-     :inputs ((world :vec3 :location 0)
-              (local-position :vec3 :location 1)
-              (field-uv :vec2 :location 2)
-              (here :vec4 :location 3)
-              (then :vec4 :location 4))
-     :outputs ((color :vec4 :location 0)
-               (motion :vec2 :location 1))
-     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
-                 (terrain :uniform-block :binding 1 :members #.*terrain*)
-                 (cache :uniform-block :binding 5 :members #.*ground-cache*)
-                 (road-segments :storage-buffer :binding 3 :element :vec4)
-                 (road-index :storage-buffer :binding 4 :element :uint)
-                 (detail :texture-2d :binding 3)
-                 (cache-albedo :texture-2d :binding 4)
-                 (cache-slope :texture-2d :binding 5)
-                 (cache-normal :texture-2d :binding 6)
-                 (shadow-map :depth-texture-2d :binding 8)
-                 (cloud-shade :storage-buffer :binding 10 :element :float)
-                 (light-data :storage-buffer :binding 11 :element :vec4)
-                 (cache-grain :texture-2d :binding 9)
-                 (sky-gi :texture-2d :binding 10)
-                 (horizon-a :texture-2d :binding 11)
-                 (horizon-b :texture-2d :binding 12)
-                 (linear-clamp :sampler :binding 0)
-                 (linear-repeat :sampler :binding 1)
-                 (shadow-compare :sampler :binding 3)))
-  (let* ((across (derivative-x local-position))
-         (along (derivative-y local-position))
-         (footprint (expt (* (dot across across) (dot along along)) 0.25))
-         (eye (swizzle camera-position :xyz))
-         (distance (sqrt (dot (- world eye) (- world eye))))
-         (xz (swizzle world :xz))
-         (period (* (swizzle size :xy)
-                    (vec2 (swizzle scale :x) (swizzle scale :z))))
-         (cached (read-ground-cache t xz period footprint))
-         (m0 (cached-ground-albedo cached))
-         (m1 (cached-ground-slope cached))
-         (m2 (cached-ground-normal cached))
-         (m3 (cached-ground-grain cached))
-         (nxz (vec2 (decode-signed-byte (swizzle m2 :x))
-                    (decode-signed-byte (swizzle m2 :y))))
-         (normal (normalize
-                  (vec3 (swizzle nxz :x)
-                        (sqrt (max 0.0 (- 1.0 (dot nxz nxz))))
-                        (swizzle nxz :y))))
-         (above-sea (- (swizzle world :y) (swizzle relief :x)))
-         (rise-here (/ above-sea (max (swizzle relief :y) 1.0)))
-         (sun (swizzle sun-direction :xyz))
-         (rain (clamp (swizzle sun-direction :w) 0.0 1.0))
-         (wet-dark (wet-surface-darkening (swizzle m0 :w) (swizzle m2 :z)))
-         (puddle (* (max 0.0 (decode-signed-byte (swizzle m2 :w)))
-                    (smoothstep 0.35 0.90 rain)))
-         (snow-raw (swizzle m1 :z))
-         (steep (smoothstep 0.84 0.50 (swizzle normal :y)))
-         (alpine-rock (* (smoothstep 0.30 0.62 rise-here)
-                         (smoothstep 0.90 0.66 (swizzle normal :y))))
-         (rock-env (max steep (* 0.90 alpine-rock)))
-         (rock-hit
-           (counted-fold (once (if (> rock-env 0.02) (uint 1) (uint 0)) unused
-             (make-rock-detail :dn (vec3 0.0 0.0 0.0) :tone 0.5
-                               :ao 1.0 :ledge 0.5))
-             (triplanar-rock-detail-far world normal footprint)))
-         (snow-share (ledge-snow snow-raw rise-here normal rock-hit))
-         (raw-albedo (resolve-road (swizzle m0 :xyz)
-                                   (cached-ground-unpainted cached)
-                                   across along xz (swizzle period :x)
-                                   footprint))
-         (snow-added (max (- snow-share snow-raw) 0.0))
-         (albedo-ledge (ledge-albedo raw-albedo normal rock-hit
-                                     snow-raw snow-share snow-added))
-         (albedo-base (* (srgb albedo-ledge)
-                         (- 1.0 (* rain wet-dark))
-                         (- 1.0 (* 0.45 puddle))))
-         (rock-expose (* rock-env (- 1.0 (* 0.92 snow-share))))
-         (rock-ao (mix 1.0 (rock-detail-ao rock-hit) rock-expose))
-         (rock-band (mix (vec3 0.78 0.82 0.88) (vec3 1.24 1.18 1.08)
-                         (rock-detail-tone rock-hit)))
-         (albedo-rock (* albedo-base
-                         (mix (vec3 1.0 1.0 1.0)
-                              (* rock-band (mix 0.46 1.08
-                                                (rock-detail-ao rock-hit)))
-                              (* rock-expose 0.92))))
-         (canopy-density (swizzle m3 :z))
-         (albedo (* albedo-rock
-                    (ground-colour-variation (swizzle period :x) footprint
-                        (swizzle m0 :w) (swizzle m2 :z) canopy-density)))
-         (planar-w (- 1.0 (* 0.88 (smoothstep 0.76 0.46 (swizzle normal :y)))))
-         (slope (* (decode-slope (swizzle m1 :xy)) planar-w (- 1.0 puddle)))
-         (rock-dn (* (rock-detail-dn rock-hit)
-                     (* rock-env (- 1.0 (* 0.70 snow-share)))
-                     (- 1.0 puddle)))
-         (tilt (+ (vec3 (swizzle slope :x) 0.0 (swizzle slope :y))
-                  (* -1.0 rock-dn)))
-         (shaded (normalize (- normal (- tilt (* normal (dot tilt normal))))))
-         (facing (clamp (/ (+ (dot normal sun) 0.08) 1.08) 0.0 1.0))
-         (lambert-base (* facing
-                          (+ 1.0 (clamp (/ (- (dot shaded sun)
-                                              (dot normal sun))
-                                           (+ facing 0.35))
-                                        -0.75 0.90))))
-         (lighting (read-ground-lighting xz sun period))
-         (gi-sample (ground-lighting-sky lighting))
-         (h-lit (ground-lighting-sun lighting))
-         (opp-h (ground-lighting-opposite lighting))
-         (wall-warmth (ground-lighting-warmth lighting))
-         (bounce-albedo (ground-lighting-bounce lighting))
-         (ndotl-sun (max (dot normal sun) 0.0))
-         (shadow-rel (+ local-position (* normal (ground-shadow-bias distance
-                                      (+ 0.12 (* 0.45 (- 1.0 ndotl-sun)))))))
-         (shadow-sample (sun-lit-once-with-trust
-                          shadow-map shadow-compare shadow-rel world
-                          (ground-shadow-bias distance (+ 0.75 (* 3.1 (- 1.0 ndotl-sun))))))
-         (taps (swizzle shadow-sample :x))
-         (shadow-trust (swizzle shadow-sample :y))
-         (canopy-far (mix 1.0 (- 1.0 (* 0.62 (swizzle m3 :y)))
-                          (* (- 1.0 shadow-trust) (swizzle world-gi :w))))
-         (fog (relief-haze (distance-fog distance (swizzle fog-color :w))
-                           (swizzle world :y) (swizzle relief :x)
-                           (swizzle relief :y)))
-         (direct (* (mix 1.0 (expt taps 1.3)
-                         (clamp (* 2.5 (- 1.0 fog)) 0.0 1.0))
-                    h-lit canopy-far (mix 0.64 1.0 rock-ao)))
-         (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
-         (to-eye (/ (- eye world) (max distance 0.0001)))
-         (dry-rough-base (mix (swizzle m0 :w) 0.60
-                              (clamp (* snow-added 1.6) 0.0 1.0)))
-         (dry-rough (mix dry-rough-base
-                         (mix 0.93 0.68
-                              (* (rock-detail-ao rock-hit)
-                                 (mix 0.85 1.15 (rock-detail-tone rock-hit))))
-                         (* rock-expose 0.65)))
-         (rough (mix (* dry-rough
-                        (- 1.0 (* 0.38 rain (smoothstep 0.95 0.62 dry-rough))))
-                     0.03 puddle))
-         (mirror-rise (- (* 2.0 (max (dot shaded to-eye) 0.0)
-                            (swizzle shaded :y))
-                         (swizzle to-eye :y)))
-         (response (ground-snow-light snow-share 0.0 0.0 shaded sun
-                                      to-eye lambert-base direct overcast))
-         (indirect (* (world-sky-indirect (swizzle ambient :xyz)
-                                          (swizzle sun-diffuse :xyz) sun
-                                          (swizzle sky-sun :xyz) overcast shaded
-                                          gi-sample canopy-density
-                                          (max (swizzle m3 :w) wall-warmth)
-                                          (swizzle world-gi :z)
-                                          (swizzle world-gi :w)
-                                          h-lit opp-h bounce-albedo direct 0.0)
-                      (mix 0.42 1.0 rock-ao)))
-         (sky-open (* (world-sky-open gi-sample canopy-density
-                                      (swizzle world-gi :z)
-                                      (swizzle world-gi :w) overcast 0.0)
-                      (mix 0.45 1.0 rock-ao)))
-         (fill (ground-fill indirect (swizzle sun-diffuse :xyz)
-                            (swizzle sky-sun :y) direct h-lit (swizzle m0 :w)
-                            (swizzle normal :y) snow-share rock-ao
-                            (swizzle m2 :z)))
-         (diffuse-light (+ (* fill (swizzle response :xyz))
-                           (* (swizzle sun-diffuse :xyz)
-                              (swizzle response :w))))
-         (lit (swizzle (material-light albedo (vec4 0.0 rough 0.0 0.0)
-                                       shaded to-eye sun diffuse-light
-                                       (* (swizzle sun-specular :xyz) direct)
-                                       (swizzle ambient :xyz)
-                                       (swizzle sky-sun :xyz)
-                                       (swizzle fog-color :xyz)
-                                       (swizzle sun-direction :w)
-                                       (swizzle relief :w)
-                                       (* (mix 0.4 1.0 direct)
-                                          (mix 0.30 1.0 sky-open)
-                                          (- 1.0 (* 0.75 (smoothstep
-                                                          0.35 0.9 rough)))
-                                          (mix 1.0 (smoothstep 0.0 0.3
-                                                               mirror-rise)
-                                               (smoothstep 0.15 0.5 rough)))
-                                       1.0 0.0)
-                       :xyz)))
-    (tunnel-portal-cut xz (swizzle world :y) (< distance 450.0))
-    (set-output color (vec4 (hazed lit world eye fog-color
-                                   (swizzle sky-sun :xyz) relief)
-                            1.0))
-    (surface-motion (- (clip-uv then) (clip-uv here))
-                    albedo shaded rough)))
-
+;;; Coarser geometry saves the fine atlas and road queries. The material
+;;; still belongs to the ground. A distant grid can fill a long lens, and
+;;; even a small change of roughness lights up a whole rectangular patch.
 (define-shader-program terrain-far
   :vertex terrain-far-vertex
-  :fragment terrain-far-fragment)
+  :fragment terrain-fragment)
 (define-shader-program terrain-far-guided
   :vertex terrain-far-vertex
-  :fragment terrain-far-fragment-guided)
+  :fragment terrain-fragment-guided)
 
 (define-surface-fragment terrain-live-fragment
     (:stage :fragment
