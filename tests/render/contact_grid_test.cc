@@ -117,6 +117,32 @@ namespace moppe::nhal::world {
          ContactRow { float (start), float (field.side), 1.f, -1.f }));
     }
     MOPPE_CHECK (touched >= 4);
+    // Wood and bearing stones occupy the front of a cell's span.
+    // The mirror starts on its last entry and reaches the very same
+    // mesh from any side of the world seam.
+    std::array posts { render::GroundContact {
+      .kind = render::GroundContact::Kind::timber,
+      .at = eye,
+      .radius = .31f * u::m } };
+    params.contacts = posts;
+    contact_grid (arena, params, window.stones ());
+    const auto& patches = BoulderField::reflection_patches ();
+    const auto mirror =
+      rows.size () - field.rows.size () - field.mirror.size ();
+    MOPPE_CHECK (std::equal (
+      field.mirror.begin (), field.mirror.end (), rows.begin () + mirror));
+    for (int j : { -1, 0 })
+      for (int i : { -1, 0 }) {
+        const auto& cell = rows.at (1 + (side / 2 + j) * side + side / 2 + i);
+        MOPPE_CHECK (cell[1] == 2 && cell[3] == 1);
+        const auto first = std::size_t (cell[0] + 2 * (cell[1] - cell[3]));
+        MOPPE_CHECK (rows.at (first)[3] == 4.f);
+        MOPPE_CHECK (std::size_t (rows.at (first + 1)[0]) == mirror + 263);
+        MOPPE_CHECK (std::size_t (cell[2]) + patches.size () == mirror);
+        MOPPE_CHECK (std::equal (patches.begin (),
+                                 patches.end (),
+                                 rows.begin () + std::size_t (cell[2])));
+      }
     params.contact_view = render::ContactView::off;
     contact_grid (arena, params, window.stones ());
     MOPPE_CHECK (arena.rows.size () == 1 && arena.rows[0] == ContactRow {});
