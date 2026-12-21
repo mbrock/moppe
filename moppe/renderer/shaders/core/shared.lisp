@@ -352,7 +352,7 @@
                   (- 1.0 (smoothstep 0.004 0.089 wide)))))
     (* (smoothstep 0.0 0.4 z) (+ low (* 1.65 high)))))
 
-(define-shader-function local-fill (delta source axis normal view wet)
+(define-shader-function local-beam (delta source axis)
   (let* ((d2 (dot delta delta))
          (r (swizzle source :w))
          (fade (max 0.0 (- 1.0 (/ d2 (* r r)))))
@@ -366,11 +366,18 @@
                     (/ (* 6.0 (beam-profile delta axis)) (+ 1.0 (* 0.006 d2)))
                     (/ (if (< (swizzle axis :w) -1.5) shade
                            (if (< (swizzle axis :w) 0.0) 1.0 (* 3.0 spill)))
-                       (+ 1.0 (* 0.65 d2)))))
+                       (+ 1.0 (* 0.65 d2))))))
+    (vec4 outward (* power fade fade))))
+
+(define-shader-function beam-fill (beam normal view wet)
+  (let* ((outward (swizzle beam :xyz))
          (cosine (dot normal outward))
          (bounce (- outward (* normal (* 2.0 cosine))))
          (sheen (* wet 1.7 (expt (max 0.0 (dot view bounce)) 32.0))))
-    (* power fade fade (+ (max 0.0 (- 0.25 cosine)) sheen))))
+    (* (swizzle beam :w) (+ (max 0.0 (- 0.25 cosine)) sheen))))
+
+(define-shader-function local-fill (delta source axis normal view wet)
+  (beam-fill (local-beam delta source axis) normal view wet))
 
 (define-shader-abstraction lamp-light (lamp tint point normal)
   `(lamp-light-on ,lamp ,tint ,point ,normal (swizzle light-grid :w)))
@@ -379,27 +386,34 @@
 ;;; Reuse the same grid walk for terrain, foliage and finished timber.
 (define-shader-abstraction lamp-light-on (lamp tint point normal wet)
   `(+ (fire-light ,lamp ,tint ,point ,normal)
-      (let* ((lg-side (swizzle light-grid :x))
-             (lg-eye (- (swizzle camera-position :xyz) ,point))
-             (lg-half (* 0.5 lg-side))
-             (lg-cell (floor (- (vec2 lg-half lg-half)
-                                (* (swizzle lg-eye :xz) (swizzle light-grid :y)))))
-             (lg-x (swizzle lg-cell :x)) (lg-z (swizzle lg-cell :y)))
-        (only-where (and (>= (min lg-x lg-z) 0.0) (< (max lg-x lg-z) lg-side))
-            (vec3 0.0 0.0 0.0)
-          (let* ((lg-span (buffer-element light-data (uint (+ lg-x (* lg-side lg-z))))))
-            (counted-fold (li (uint (swizzle lg-span :y)) fill (vec3 0.0 0.0 0.0))
-              (let* ((entry (buffer-element light-data (+ li (uint (swizzle lg-span :x)))))
-                     (base (uint (swizzle entry :x)))
-                     (source (buffer-element light-data base))
-                     (axis (buffer-element light-data (+ base (uint 1))))
-                     (rgb (buffer-element light-data (+ base (uint 2))))
-                     ;; The grid stores source minus eye. The point is
-                     ;; already relative to the same eye with opposite sign.
-                     (delta (- (* -1.0 lg-eye) (swizzle source :xyz))))
-                (+ fill (* (swizzle rgb :xyz)
-                           (local-fill delta source axis ,normal (normalize lg-eye)
-                                       ,wet))))))))))
+      (lamp-grid (- (swizzle camera-position :xyz) ,point) ,normal ,wet nil)))
+
+(define-shader-abstraction lamp-grid (to-eye normal wet finish)
+  `(let* ((lg-side (swizzle light-grid :x))
+          (lg-eye ,to-eye)
+          (lg-half (* 0.5 lg-side))
+          (lg-cell (floor (- (vec2 lg-half lg-half)
+                             (* (swizzle lg-eye :xz) (swizzle light-grid :y)))))
+          (lg-x (swizzle lg-cell :x)) (lg-z (swizzle lg-cell :y)))
+     (only-where (and (>= (min lg-x lg-z) 0.0) (< (max lg-x lg-z) lg-side))
+         (vec3 0.0 0.0 0.0)
+       (let* ((lg-span (buffer-element light-data (uint (+ lg-x (* lg-side lg-z))))))
+         (counted-fold (li (uint (swizzle lg-span :y)) fill (vec3 0.0 0.0 0.0))
+           (let* ((entry (buffer-element light-data (+ li (uint (swizzle lg-span :x)))))
+                  (base (uint (swizzle entry :x)))
+                  (source (buffer-element light-data base))
+                  (axis (buffer-element light-data (+ base (uint 1))))
+                  (rgb (buffer-element light-data (+ base (uint 2))))
+                  ;; The grid stores source minus eye. The point is
+                  ;; already relative to the same eye with opposite sign.
+                  (delta (- (* -1.0 lg-eye) (swizzle source :xyz))))
+             (+ fill (* (swizzle rgb :xyz)
+                        ,(if finish
+                             `(ground-beam (local-beam delta source axis)
+                                           axis ,normal (normalize lg-eye)
+                                           ,wet ,finish)
+                             `(local-fill delta source axis ,normal
+                                          (normalize lg-eye) ,wet))))))))))
 
 ;;; Haze warmed toward the sun and faintly blue away from it.
 (define-shader-function warmed-fog (fog-color view sun)

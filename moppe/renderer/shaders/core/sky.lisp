@@ -831,10 +831,12 @@
   ;; across the street. Its span is the two half extents, the crown above
   ;; the eye and the fall from the crown to the eave.
   (defparameter *rain*
-    (let ((dims '((:x :quantity :distance :unit :metre)
+    (let ((bond '((:xy :quantity :plan-displacement :unit :metre)))
+          (dims '((:x :quantity :distance :unit :metre)
                   (:y :quantity :distance :unit :metre)
                   (:z :quantity :distance :unit :metre)
                   (:w :quantity :distance :unit :metre))))
+      ;; Rain strength, any paved spans, spare, spare.
       `((rain :vec4
          :components ((:x :quantity :proportion :unit :one)))
       (roof-a :vec4) (span-a :vec4 :components ,dims)
@@ -844,7 +846,15 @@
       (roof-e :vec4) (span-e :vec4 :components ,dims)
       (roof-f :vec4) (span-f :vec4 :components ,dims)
       (roof-g :vec4) (span-g :vec4 :components ,dims)
-      (roof-h :vec4) (span-h :vec4 :components ,dims)))))
+      (roof-h :vec4) (span-h :vec4 :components ,dims)
+      (course-a :vec4 :components ,bond)
+      (course-b :vec4 :components ,bond)
+      (course-c :vec4 :components ,bond)
+      (course-d :vec4 :components ,bond)
+      (course-e :vec4 :components ,bond)
+      (course-f :vec4 :components ,bond)
+      (course-g :vec4 :components ,bond)
+      (course-h :vec4 :components ,bond)))))
 
 ;;; Signed gap to the space beneath a roof. Each pair of bays has a
 ;;; short overhang so their union stays closed at the bend. An absent

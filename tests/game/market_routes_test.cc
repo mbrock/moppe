@@ -809,6 +809,23 @@ MOPPE_TEST (market_arcade_grows_on_shared_steps_only) {
     MOPPE_CHECK (r.half_width > 1.8f * m && r.half_length > 1.2f * m);
     MOPPE_CHECK (y_of (r.ridge) > 1.3f * m && r.fall > .85f * m);
     MOPPE_CHECK (abs (dot (r.ridge, r.across)) < r.half_width);
+    // The survey can reorder the spans or cross a map seam. Neither
+    // should move a joint in the paving by even a millimetre.
+    const auto& start = a->bents.front ().frame;
+    MOPPE_CHECK (r.paving.has_value ());
+    for (const auto& span : roofs) {
+      if (span.half_width == meters_t {}) {
+        MOPPE_CHECK (!span.paving);
+        continue;
+      }
+      MOPPE_CHECK (span.paving.has_value ());
+      const auto origin = plan (eye) + span.paving->origin;
+      MOPPE_CHECK (length (terrain::torus_offset (
+                     plan (start.at), origin, land.period)) < .001f * m);
+      MOPPE_CHECK (
+        dot (span.paving->across, start.across ()).numerical_value_in (one) >
+        .99999f);
+    }
     MOPPE_CHECK (roofs.back ().half_width == meters_t {});
   }
   MOPPE_CHECK (weather_roofs (places, position (Vec3 (201, 52, 200)))

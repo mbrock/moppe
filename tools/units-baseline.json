@@ -71,7 +71,7 @@
       "typed": 642,
       "raw_float": 245,
       "raw_vector": 30,
-      "escapes": 326
+      "escapes": 327
     },
     "Other game code": {
       "share": 100.0,
@@ -100,7 +100,7 @@
     "Renderer & render glue": {
       "share": 92.7,
       "files": 145,
-      "typed": 4796,
+      "typed": 4798,
       "raw_float": 259,
       "raw_vector": 117,
       "escapes": 2357
@@ -135,7 +135,7 @@
       "typed": 2749,
       "raw_float": 932,
       "raw_vector": 261,
-      "escapes": 2583
+      "escapes": 2584
     },
     "Vehicles & on-foot body": {
       "share": 91.6,

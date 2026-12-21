@@ -307,7 +307,8 @@ namespace moppe {
       }
       m_studio.before_frame (r);
       render::FrameParams params = frame_params_for (frame);
-      if (params.rain > scale_factor_t {})
+      // Paving and reflected light use the eaves in fair weather too.
+      if (!on_moon)
         params.rain_roofs =
           weather_roofs (m_places.layout, frame.camera.position);
       if (!on_moon && m_places.sauna && logic ().m_sauna.revealed ()) {
