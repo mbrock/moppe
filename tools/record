@@ -531,6 +531,8 @@ case $scene in
     : "${seconds:=16}" ;;
   great-tit)
     stage MOPPE_WALK="$scene" MOPPE_HUD=none MOPPE_WEATHER=clear MOPPE_CLOCK=9
+    # The 80 km stand puts a trunk between the lens and the singer.
+    set -- --world-size 10 "$@"
     if [[ -z $web && -z $sound ]]; then audio=1; fi
     : "${seconds:=8}" ;;
   sandpiper)
