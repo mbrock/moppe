@@ -2,6 +2,7 @@
 
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/river.hh>
+#include <moppe/terrain/river_surface.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -165,7 +166,7 @@ namespace moppe::game {
       const displacement_t level_fall =
         displacement (x_of (fall), {}, z_of (fall));
       const meters_t run = level_fall.magnitude ();
-      if (run < 1e-4f * u::m)
+      if (run < 1e-4f * u::m || y_of (fall) >= 0.f * u::m)
         continue;
       const direction_t downstream = direction_of (level_fall);
       const direction_t across = -spatial::left_of (downstream);
@@ -175,15 +176,21 @@ namespace moppe::game {
       const meters_t width =
         std::min (terrain::river_width (waterfall.contributing_area),
                   std::max (1.5f * u::m, 2.4f * run));
-      const meters_t depth =
-        0.72f * terrain::river_depth (waterfall.contributing_area);
-      position_value (lip)[1] += meters_value (std::max (0.08f * u::m, depth));
-      position_value (foot)[1] +=
-        meters_value (std::max (0.08f * u::m, 1.15f * depth));
+      const meters_t depth = terrain::waterfall_depth (waterfall);
+      position_value (lip)[1] += meters_value (depth);
+      position_value (foot)[1] += meters_value (depth);
       const meters_t lip_y =
         static_cast<float> (position_value (lip)[1]) * u::m;
       const meters_t foot_y =
         static_cast<float> (position_value (foot)[1]) * u::m;
+      // These are usually rapids on a sloping bed. Only a sheer drop
+      // can carry a detached arc. Limit the air beneath the foam even
+      // on long runs, where a full parabola floats metres off the rock.
+      const meters_t drop = lip_y - foot_y;
+      const meters_t lift = std::min (
+        .25f * drop,
+        .14f * u::m +
+          std::clamp (.24f * (drop - .8f * run), 0.f * u::m, 1.1f * u::m));
 
       std::array<std::array<CurtainVertex, cross_positions.size ()>,
                  vertical_sections>
@@ -192,21 +199,20 @@ namespace moppe::game {
         const blend_weight_t t = static_cast<float> (row) /
                                  static_cast<float> (vertical_sections - 1) *
                                  blend_weight[one];
-        // Ballistic fall: horizontal motion is even while gravity makes most
-        // of the vertical drop happen late. The widening sheet lands as a
-        // broad veil instead of a rigid rectangular board.
-        const blend_weight_t fall_t = quantity_cast<blend_weight> (t * t);
+        const blend_weight_t crest =
+          quantity_cast<blend_weight> (4.f * t * (1.f * blend_weight[one] - t));
         position_t center = lip + quantity_cast<isq::position_vector> (
                                     along (downstream, meters_t (run * t)));
         position_value (center)[1] =
-          std::lerp (meters_value (lip_y),
-                     meters_value (foot_y),
-                     fall_t.numerical_value_in (one));
+          meters_value (lip_y - meters_t (drop * t) + meters_t (lift * crest));
         const meters_t local_width =
           width * std::lerp (1.0f, 1.22f, t.numerical_value_in (one));
         const displacement_t along_fall =
           along (downstream, run) +
-          displacement ({}, meters_t (2.f * t * (foot_y - lip_y)), {});
+          displacement ({},
+                        4.f * (1.f - 2.f * t.numerical_value_in (one)) * lift -
+                          drop,
+                        {});
         const direction_t normal = unit_direction (normalized (
           cross (direction_value (across), displacement_value (along_fall))));
         for (std::size_t column = 0; column < cross_positions.size ();
@@ -224,7 +230,8 @@ namespace moppe::game {
             .depth = std::clamp (proportion_t (depth / (2.5f * u::m)),
                                  0.06f * proportion[one],
                                  1.0f * proportion[one]),
-            .opacity = cross_opacity[column]
+            .opacity = std::min (1.f, 1.2f * crest.numerical_value_in (one)) *
+                       cross_opacity[column]
           };
         }
       }
@@ -247,8 +254,38 @@ namespace moppe::game {
   void WaterfallSurface::rebuild (render::Renderer& renderer,
                                   const map::SurfaceGeometry& surface,
                                   const terrain::RiverNetwork& rivers) {
-    const render::DrawList draw = build_waterfall_curtains (surface, rivers);
-    m_mesh = draw.empty () ? nullptr : renderer.create_mesh (draw);
+    // The renderer tests each mesh's bounds against the frustum, including
+    // across a world seam. One mesh for the entire island defeats that
+    // test, even when the player is in a tunnel or far from any river.
+    clear ();
+    const auto& grid = surface.domain ();
+    const auto count = [] (meters_t period) {
+      // Roughly a view distance on foot. Bound the number of draws
+      // over all nine images even on very large maps.
+      return std::clamp (
+        std::size_t (std::ceil (meters_value (period) / 10000.f)),
+        std::size_t (1),
+        std::size_t (8));
+    };
+    const auto nx = count (grid.period_x ());
+    const auto nz = count (grid.period_z ());
+    std::vector<terrain::RiverNetwork> groups (nx * nz);
+    for (const auto& fall : rivers.waterfalls) {
+      if (fall.lip_cell.value >= surface.size () ||
+          fall.foot_cell.value >= surface.size ())
+        continue;
+      const auto [x, z] = grid.index (fall.lip_cell.value);
+      groups[(z * nz / grid.height ()) * nx + x * nx / grid.width ()]
+        .waterfalls.push_back (fall);
+    }
+    for (const auto& group : groups) {
+      if (group.waterfalls.empty ())
+        continue;
+      const auto draw = build_waterfall_curtains (surface, group);
+      if (!draw.empty ())
+        if (auto mesh = renderer.create_mesh (draw))
+          m_groups.push_back (std::move (mesh));
+    }
     // Where the tallest falls are, to aim a shot at (docs/features.md).
     std::vector<const terrain::Waterfall*> tallest;
     for (const terrain::Waterfall& waterfall : rivers.waterfalls)
@@ -270,12 +307,12 @@ namespace moppe::game {
   }
 
   void WaterfallSurface::clear () {
-    m_mesh.reset ();
+    m_groups.clear ();
   }
 
   void WaterfallSurface::draw (render::Renderer& renderer,
                                const position_t& camera) const {
-    if (!m_mesh)
+    if (empty ())
       return;
     const plan_position_t eye = plan (camera);
     const meters_t period_x = plan_value (m_period).x () * u::m;
@@ -285,12 +322,13 @@ namespace moppe::game {
     const meters_t base_z =
       std::floor ((z_of (eye) / period_z).numerical_value_in (one)) * period_z;
     for (int z = -1; z <= 1; ++z)
-      for (int x = -1; x <= 1; ++x)
-        renderer.draw_waterfalls (
-          *m_mesh,
-          Mat4::translation (
-            Vec3 (meters_value (base_x + static_cast<float> (x) * period_x),
-                  0.0f,
-                  meters_value (base_z + static_cast<float> (z) * period_z))));
+      for (int x = -1; x <= 1; ++x) {
+        const auto model = Mat4::translation (
+          Vec3 (meters_value (base_x + static_cast<float> (x) * period_x),
+                0.0f,
+                meters_value (base_z + static_cast<float> (z) * period_z)));
+        for (const auto& group : m_groups)
+          renderer.draw_waterfalls (*group, model);
+      }
   }
 }

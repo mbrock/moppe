@@ -1,3 +1,4 @@
+#include <moppe/terrain/river_surface.hh>
 #include <moppe/terrain/sea_waves.hh>
 #include <moppe/terrain/watercourse.hh>
 
@@ -363,6 +364,64 @@ MOPPE_TEST (a_navigable_outlet_clears_its_sill_and_lake_shelf_only_once) {
                       (i == 13 || i == 14) ? 9.2f : heights[i],
                       1e-5f);
   MOPPE_CHECK (!clear_river_bed (bed, water, drainage, rivers));
+}
+
+MOPPE_TEST (a_diagonal_run_stays_wet_without_flooding_its_banks) {
+  const TerrainDomain grid (5, 5, 20.f * u::m, 20.f * u::m);
+  WaterSheets water (grid);
+  auto& sheet = spatial::get<surface_elevation> (water);
+  auto& flow = spatial::get<water_velocity> (water);
+  std::ranges::fill (sheet, surface_elevation_point (5.f * u::m));
+  std::ranges::fill (flow, WaterVelocity::zero ());
+  std::vector<SurfaceElevation> bed (25, surface_elevation_point (11.f * u::m));
+  // A diagonal tributary across the east seam, then a second cell
+  // between unrelated pools with no hydraulic connection.
+  for (auto i : { 9u, 10u, 16u }) {
+    bed[i] = surface_elevation_point (9.f * u::m);
+    sheet[i] = surface_elevation_point (9.5f * u::m);
+  }
+  bed[9] = surface_elevation_point (12.f * u::m);
+  sheet[9] = surface_elevation_point (12.36f * u::m);
+  RiverNetwork rivers {};
+  rivers.reaches.emplace_back ().cells = { CellIndex { 9 }, CellIndex { 10 } };
+  join_river_surface (water, bed, rivers);
+  MOPPE_CHECK_NEAR (sheet_level_m (water, 5), 5.f, 1.e-5f);
+  flow[9] = flow[10] = Vec3 (1.f, 0.f, 1.f) * water_velocity[u::m / u::s];
+  bed[14] = surface_elevation_point (28.f * u::m);
+  join_river_surface (water, bed, rivers);
+  MOPPE_CHECK_NEAR (sheet_level_m (water, 5), 5.f, 1.e-5f);
+  bed[14] = bed[5];
+  join_river_surface (water, bed, rivers);
+  const auto bank = sheet[5];
+  MOPPE_CHECK (bank < bed[5] && sheet[14] < bed[14]);
+  // Bilinear reconstruction at the centre, where it used to run dry.
+  MOPPE_CHECK ((sheet[5] - bed[5]) + (sheet[14] - bed[14]) +
+                 (sheet[9] - bed[9]) + (sheet[10] - bed[10]) >
+               0.f * u::m);
+  MOPPE_CHECK_NEAR (sheet_level_m (water, 11), 5.f, 1.e-5f);
+  MOPPE_CHECK_NEAR (sheet_level_m (water, 15), 5.f, 1.e-5f);
+  join_river_surface (water, bed, rivers);
+  MOPPE_CHECK (sheet[5] == bank);
+}
+
+MOPPE_TEST (the_lip_of_a_fall_runs_into_its_existing_pool_only_once) {
+  const TerrainDomain grid (5, 5, 20.f * u::m, 20.f * u::m);
+  WaterSheets water (grid);
+  auto& sheet = spatial::get<surface_elevation> (water);
+  std::vector<SurfaceElevation> bed (25, surface_elevation_point (20.f * u::m));
+  std::ranges::fill (sheet, surface_elevation_point (8.f * u::m));
+  bed[12] = surface_elevation_point (7.f * u::m);
+  RiverNetwork rivers {};
+  auto& fall = rivers.waterfalls.emplace_back ();
+  fall.lip_cell = CellIndex { 7 };
+  fall.foot_cell = CellIndex { 12 };
+  fall.contributing_area = 400000.f * u::m2;
+  join_river_surface (water, bed, rivers);
+  const auto lip = sheet[7];
+  MOPPE_CHECK (lip > bed[7] && lip <= bed[7] + .45f * u::m);
+  MOPPE_CHECK_NEAR (sheet_level_m (water, 12), 8.f, 1.e-5f);
+  join_river_surface (water, bed, rivers);
+  MOPPE_CHECK (sheet[7] == lip);
 }
 
 MOPPE_TEST (cliff_rimmed_pond_does_not_perch_over_a_dry_drop) {

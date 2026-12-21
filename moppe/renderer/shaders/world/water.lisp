@@ -718,12 +718,12 @@
          (along (+ (* c (swizzle xz :x)) (* s (swizzle xz :y))))
          (across (- (* c (swizzle xz :y)) (* s (swizzle xz :x))))
          (lane (+ (uint 51) (mod (uint bin) (uint 8)))))
-    (+ (* 0.5 (swizzle (wave-noise (vec2 (* along 0.22) (* across 2.2)) lane)
+    (+ (* 0.5 (swizzle (wave-noise (vec2 (* along 0.49) (* across 2.2)) lane)
                        :x))
-       (* 0.3 (swizzle (wave-noise (vec2 (* along 0.6) (* across 5.5))
+       (* 0.3 (swizzle (wave-noise (vec2 (* along 1.37) (* across 5.5))
                                    (+ lane (uint 8)))
                        :x))
-       (* 0.2 (swizzle (wave-noise (vec2 (* along 1.7) (* across 13.0))
+       (* 0.2 (swizzle (wave-noise (vec2 (* along 3.49) (* across 13.0))
                                    (+ lane (uint 16)))
                        :x)))))
 
@@ -1543,7 +1543,9 @@
                     (- 1.0 frozen)))
          ;; Fast water draws its foam out into streaks along the current.
          (heading (heading-of current))
-         (drawn (smoothstep 0.8 2.4 speed))
+         ;; A steep run tumbles. Keep holes in the froth even at full
+         ;; speed, and bend each streak around the billow that carries it.
+         (drawn (* (smoothstep 0.8 2.4 speed) (mix 0.95 0.53 rapids)))
          (crisp (- 1.0 (smoothstep 0.3 1.2 footprint)))
          ;; Erode each flow copy before blending coverage, so its lace
          ;; opens rather than merely dimming.  Keep the billow belonging to
@@ -1553,10 +1555,10 @@
                (vec4 0.0 0.5 0.0 0.0)
              (let* ((a (foam-pattern at-a footprint))
                     (b (foam-pattern at-b footprint))
-                    (pattern-a (mix (swizzle a :x) (streaks at-a heading)
-                                    drawn))
-                    (pattern-b (mix (swizzle b :x) (streaks at-b heading)
-                                    drawn))
+                    (p-a (+ at-a (* 0.045 (swizzle a :zw))))
+                    (p-b (+ at-b (* 0.045 (swizzle b :zw))))
+                    (pattern-a (mix (swizzle a :x) (streaks p-a heading) drawn))
+                    (pattern-b (mix (swizzle b :x) (streaks p-b heading) drawn))
                     (cover-a (* weight-a
                                 (foam-cover source pattern-a phase-a)))
                     (cover-b (* weight-b
@@ -1958,23 +1960,27 @@
          (across (swizzle uv :x))
          (down (swizzle uv :y))
          (falling (fall-time down 2.0))
-         ;; Columns a few tens of centimetres wide, long in time.
-         (column (* across 26.0))
-         (streak (+ (* 0.6 (swizzle (wave-noise (vec2 column
-                                                      (* (- falling time) 2.2))
-                                                (uint 61))
-                                    :x))
-                    (* 0.4 (swizzle (wave-noise (vec2 (* column 2.7)
-                                                      (* (- falling time) 5.0))
-                                                (uint 62))
-                                    :x))))
+         ;; A few fast chutes carry most of the foam. Let the narrower
+         ;; threads split and wander as they accelerate over the rocks.
+         (travel (- falling time))
+         (chute (wave-noise (vec2 (* 6.0 across)
+                                  (+ (* travel 3.8) (* across 1.7))) (uint 60)))
+         (column (+ (* across 17.0) (* 2.1 (swizzle chute :x))
+                    (* 0.56 (swizzle chute :z))))
+         (crossing (vec2 column (+ (* travel 8.0) (* across 2.6))))
+         (braid (wave-noise crossing (uint 61)))
+         (lace (wave-noise (+ (* crossing (vec2 3.4 2.1))
+                              (* 0.42 (swizzle braid :yz))) (uint 62)))
+         (streak (+ (* 0.56 (swizzle braid :x)) (* 0.44 (swizzle lace :x))))
          ;; Lower down the sheet tears and thins into spray.
          (torn (smoothstep 0.6 2.4 falling))
          (body (mix (smoothstep 0.25 0.7 streak)
                     (* 0.7 (smoothstep 0.4 0.8 streak))
                     torn))
          (edge (swizzle tint :w))
-         (cover (* edge (mix 0.45 0.92 body)))
+         (foam (smoothstep 0.22 0.75 (+ (* 0.66 body)
+                                        (* 0.34 (swizzle chute :x)))))
+         (cover (* edge (mix 0.04 0.84 foam)))
          (lit (sun-lit-once shadow-map shadow-compare world 1.0))
          (visibility (mix 0.25 1.0 lit))
          ;; Aerated water scatters nearly white; light through the sheet
@@ -1982,7 +1988,7 @@
          (front (max (dot facing light) 0.0))
          (behind (* (max (- 0.0 (dot facing light)) 0.0) (- 1.0 body)))
          (sun-light (* (swizzle sun-diffuse :xyz) visibility))
-         (white (srgb (vec3 0.88 0.91 0.92)))
+         (white (srgb (mix (vec3 0.36 0.59 0.60) (vec3 0.89 0.93 0.94) foam)))
          (shaded (* white (+ (* (swizzle ambient :xyz) 1.15)
                              (* sun-light (+ (* 0.75 front) (* 0.35 behind)
                                              0.15)))

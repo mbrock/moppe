@@ -11,6 +11,7 @@
 #include <moppe/terrain/moisture.hh>
 #include <moppe/terrain/readings.hh>
 #include <moppe/terrain/river.hh>
+#include <moppe/terrain/river_surface.hh>
 #include <moppe/terrain/tile_refinement.hh>
 #include <moppe/terrain/waterline.hh>
 
@@ -804,6 +805,10 @@ namespace moppe::game {
                         plan_extent (m_surface.domain ().period_x (),
                                      m_surface.domain ().period_z ())),
         m_forest (std::move (forest)) {
+    terrain::join_river_surface (
+      m_build->water,
+      spatial::get<terrain::surface_elevation> (m_surface),
+      rivers ());
     const auto period = plan_extent (m_surface.domain ().period_x (),
                                      m_surface.domain ().period_z ());
     auto club = terrain::plan_downhills (

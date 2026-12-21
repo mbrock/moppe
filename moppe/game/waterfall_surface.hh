@@ -5,6 +5,8 @@
 #include <moppe/render/renderer.hh>
 #include <moppe/terrain/drainage.hh>
 
+#include <vector>
+
 namespace moppe::game {
   enum class Fountain { City, Village };
   render::MeshPtr fountain_water (render::Renderer& renderer, Fountain kind);
@@ -24,11 +26,11 @@ namespace moppe::game {
     void clear ();
     void draw (render::Renderer& renderer, const position_t& camera) const;
     bool empty () const {
-      return !m_mesh;
+      return m_groups.empty ();
     }
 
   private:
-    render::MeshPtr m_mesh;
+    std::vector<render::MeshPtr> m_groups;
     plan_extent_t m_period;
   };
 }

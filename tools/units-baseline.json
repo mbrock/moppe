@@ -107,11 +107,11 @@
     },
     "Rivers, water & sediment": {
       "share": 99.1,
-      "files": 31,
-      "typed": 1548,
+      "files": 33,
+      "typed": 1561,
       "raw_float": 11,
       "raw_vector": 3,
-      "escapes": 336
+      "escapes": 337
     },
     "Roads & trails": {
       "share": 95.9,
@@ -132,8 +132,8 @@
     "Tests": {
       "share": 70.3,
       "files": 192,
-      "typed": 2830,
-      "raw_float": 936,
+      "typed": 2835,
+      "raw_float": 937,
       "raw_vector": 262,
       "escapes": 2609
     },

@@ -1,5 +1,6 @@
 #include <moppe/game/waterfall_surface.hh>
 
+#include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
 #include <algorithm>
@@ -63,6 +64,12 @@ MOPPE_TEST (waterfall_curtain_is_small_vertical_and_flow_encoded) {
       widest_bottom = std::max (widest_bottom, std::abs (vertex.px - 10.0f));
     MOPPE_CHECK (vertex.color.r == 255);
     MOPPE_CHECK (vertex.color.b == 255);
+    // At this slope the breaking water stays with the rock. A free
+    // parabola put its middle more than two metres above the bed.
+    const float bed = 12.f - .9f * (vertex.pz - 10.f);
+    MOPPE_CHECK (vertex.py > bed && vertex.py < bed + 1.f);
+    if (vertex.pz == 10.f || vertex.pz == 20.f)
+      MOPPE_CHECK (vertex.color.a == 0);
     has_opaque_center = has_opaque_center || vertex.color.a == 255;
   }
   MOPPE_CHECK (highest - lowest > 8.0f);
@@ -82,4 +89,28 @@ MOPPE_TEST (waterfall_mesh_cost_depends_on_falls_not_reach_length) {
   const render::DrawList draw =
     game::build_waterfall_curtains (surface, rivers);
   MOPPE_CHECK (draw.vertices ().size () == 6 * 6 * 6);
+}
+
+MOPPE_TEST (distant_falls_can_be_culled_apart_on_a_large_island) {
+  map::SurfaceGeometry surface (
+    terrain::TerrainDomain (10, 5, 4000.f * u::m, 20.f * u::m));
+  auto& bed = spatial::get<terrain::surface_elevation> (surface);
+  std::ranges::fill (bed, terrain::surface_elevation_point (0.f * u::m));
+  terrain::RiverNetwork rivers {};
+  for (auto i : { 10u, 11u, 17u }) {
+    bed[i] = terrain::surface_elevation_point (12.f * u::m);
+    auto& fall = rivers.waterfalls.emplace_back (test_waterfall ());
+    fall.lip_cell = terrain::CellIndex { i };
+    fall.foot_cell = terrain::CellIndex { i + 10 };
+  }
+  map::rebuild_geometry (surface);
+  test::RecordingRenderer renderer;
+  game::WaterfallSurface falls;
+  falls.rebuild (renderer, surface, rivers);
+  MOPPE_CHECK (!falls.empty ());
+  MOPPE_CHECK (renderer.baked_vertex_counts.size () == 2);
+  MOPPE_CHECK (renderer.baked_vertex_counts[0] == 2 * 6 * 6 * 6);
+  MOPPE_CHECK (renderer.baked_vertex_counts[1] == 6 * 6 * 6);
+  falls.rebuild (renderer, surface, {});
+  MOPPE_CHECK (falls.empty ());
 }
