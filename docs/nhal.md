@@ -1064,9 +1064,12 @@ M5's timings vary with its clocks.
 
 ## Cinematic lighting
 
-Select `--graphics-quality cinematic` to add diffuse reflection and
-local shadows to the high preset. Choose a cheaper path for comparison
-with `MOPPE_GI=off`, `screen`, `terrain` or `trace`. The console reports
+Select `--graphics-quality cinematic` to add diffuse reflection, local
+shadows, [rock relief](rock-relief.md) and
+[ground contacts](ground-contacts.md) to the high preset. For a lighting
+comparison use `MOPPE_GI=off`, `screen`, `terrain` or `trace`. This keeps
+the same material at the hit. To isolate the lighting on ordinary stone,
+set `MOPPE_ROCK=off MOPPE_CONTACT=off` in both runs. The console reports
 which path started. A machine without ray queries can still see the
 ground beyond the edge of the screen.
 

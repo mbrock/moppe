@@ -441,7 +441,8 @@ namespace moppe {
                                 ctx,
                                 script_origin (),
                                 m_trunk_field,
-                                world_raster_files ("stand.bin"));
+                                world_raster_files ("stand.bin"),
+                                m_graphics.contact_view);
       std::cerr << "streaming forest: " << m_forest.tree_count ()
                 << " resident trees, "
                 << m_forest.resident_bytes () / (1024 * 1024)

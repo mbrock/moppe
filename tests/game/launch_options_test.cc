@@ -103,6 +103,64 @@ MOPPE_TEST (cinematic_adds_light_to_the_high_preset) {
   moppe::set_environment ("MOPPE_GI", had_override ? saved.c_str () : nullptr);
 }
 
+MOPPE_TEST (cinematic_brings_the_contact_and_relief_fields_together) {
+  using Stone = render::RockView;
+  using Feet = render::ContactView;
+  struct Restore {
+    const char* key;
+    std::optional<std::string> saved;
+    explicit Restore (const char* name) : key (name) {
+      if (const char* value = environment (key))
+        saved = value;
+      set_environment (key, nullptr);
+    }
+    ~Restore () {
+      set_environment (key, saved ? saved->c_str () : nullptr);
+    }
+  } contact ("MOPPE_CONTACT"), rock ("MOPPE_ROCK"), gi ("MOPPE_GI");
+
+  const auto ordinary = parsed ({}).graphics;
+  MOPPE_CHECK (ordinary.rock_view == Stone::off &&
+               ordinary.contact_view == Feet::off);
+  for (const char* name : { "deck", "low", "balanced", "high" }) {
+    const auto preset =
+      parsed ({ "--graphics-quality", "cinematic", "--graphics-quality", name })
+        .graphics;
+    MOPPE_CHECK (preset.rock_view == Stone::off &&
+                 preset.contact_view == Feet::off);
+  }
+
+  const auto cinema = [] {
+    return parsed ({ "--graphics-quality", "cinematic" }).graphics;
+  };
+  auto shot = cinema ();
+  MOPPE_CHECK (shot.rock_view == Stone::relief &&
+               shot.contact_view == Feet::material);
+  set_environment ("MOPPE_GI", "off");
+  set_environment ("MOPPE_CONTACT", "field");
+  shot = cinema ();
+  MOPPE_CHECK (shot.rock_view == Stone::relief &&
+               shot.contact_view == Feet::field);
+  set_environment ("MOPPE_ROCK", "flat");
+  set_environment ("MOPPE_CONTACT", "soil");
+  shot = parsed ({}).graphics;
+  MOPPE_CHECK (shot.rock_view == Stone::flat &&
+               shot.contact_view == Feet::material);
+  set_environment ("MOPPE_ROCK", "pbr");
+  MOPPE_CHECK (cinema ().rock_view == Stone::pbr);
+  set_environment ("MOPPE_ROCK", "field");
+  MOPPE_CHECK (cinema ().rock_view == Stone::field);
+  set_environment ("MOPPE_ROCK", "off");
+  set_environment ("MOPPE_CONTACT", "off");
+  shot = cinema ();
+  MOPPE_CHECK (shot.rock_view == Stone::off && shot.contact_view == Feet::off);
+  set_environment ("MOPPE_ROCK", "");
+  set_environment ("MOPPE_CONTACT", "");
+  shot = cinema ();
+  MOPPE_CHECK (shot.rock_view == Stone::relief &&
+               shot.contact_view == Feet::material);
+}
+
 MOPPE_TEST (launch_defaults_to_an_activated_play_window) {
   const game::LaunchOptions options = parsed ({});
   MOPPE_CHECK (options.generation_profile ==

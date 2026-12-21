@@ -1,11 +1,11 @@
 # Follow the taper at a spruce, a pine, a birch and a fire snag.
-# Switch soil to field to see the same contours in 10 cm steps.
-# MOPPE_ROCK=relief MOPPE_CONTACT=soil MOPPE_HUD=none MOPPE_DAY=0 \
+# Add MOPPE_CONTACT=field for the same contours in 10 cm steps.
+# MOPPE_HUD=none MOPPE_DAY=0 \
 #   MOPPE_OPENING="$PWD/tools/root-flare.shots" MOPPE_WEATHER=clear \
 #   MOPPE_VIDEO_HEIGHT=1080 tools/record /tmp/roots.mp4 opening \
 #   --size 960x540 --clock 11.77 --seconds 14 -- --world-size 80 \
 #   --terrain-resolution 4096 --graphics-quality cinematic \
-#   --render-scale 1 --graphics-disable motion-blur,depth-of-field
+#   --render-scale 1
 world seed 123 resolution 4096 profile play km 80
 shot spruce eye 35703.184 174.956 36134.534 heading -154 pitch -27.1 fov 58 hold 3.5 truck .52 rise .09 tilt -4 pan 4 sway 0
 shot pine eye 35864.217 166.084 35926.625 heading -154 pitch -22.22 fov 55 hold 3.5 truck -.56 rise .16 tilt -4 pan -6 sway 0

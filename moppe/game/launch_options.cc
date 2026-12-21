@@ -141,7 +141,7 @@ namespace moppe::game {
         "",
         1,
         "<low|balanced|high|cinematic|deck>",
-        "Select a preset. Cinematic adds reflected light and local shadows.",
+        "Cinematic adds reflected light, local shadows and stone relief.",
         [] (LaunchOptions& options,
             const char* const* values,
             std::string& error) {
@@ -156,6 +156,10 @@ namespace moppe::game {
             options.graphics = high_graphics_settings ();
           else
             return unknown ("graphics quality", values[0], error);
+          if (quality == "cinematic") {
+            options.graphics.rock_view = render::RockView::relief;
+            options.graphics.contact_view = render::ContactView::material;
+          }
           options.config.frame_limit = quality == "deck"
                                          ? options.graphics.target_frame_rate
                                          : 0.f * u::Hz;
@@ -346,6 +350,34 @@ namespace moppe::game {
       }
       if (options.terrain_resolution)
         options.world.resolution = *options.terrain_resolution;
+      // Resolve both before streaming starts. A detached camera needs
+      // the same roots for the very first frame as for every other one.
+      if (const char* value = moppe::environment ("MOPPE_CONTACT")) {
+        using View = render::ContactView;
+        const std::string_view mode (value);
+        auto& contacts = options.graphics.contact_view;
+        if (mode == "off")
+          contacts = View::off;
+        else if (mode == "soil")
+          contacts = View::material;
+        else if (mode == "field")
+          contacts = View::field;
+      }
+      if (const char* value = moppe::environment ("MOPPE_ROCK")) {
+        using View = render::RockView;
+        const std::string_view mode (value);
+        auto& rock = options.graphics.rock_view;
+        if (mode == "off")
+          rock = View::off;
+        else if (mode == "pbr")
+          rock = View::pbr;
+        else if (mode == "relief")
+          rock = View::relief;
+        else if (mode == "field")
+          rock = View::field;
+        else if (mode == "flat")
+          rock = View::flat;
+      }
       // The diagnostic switch can also choose a particular fallback.
       // Mesh tracing reuses the shadow-caster stream. A low preset never
       // creates that stream, so avoid building unused proxies for it.

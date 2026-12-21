@@ -173,6 +173,7 @@ namespace moppe {
       bool bloom = true;
       bool auto_exposure = true;
       bool lens_flare = true;
+      RockView rock_view = RockView::off;
       // Development profiling and GPU capture should ignore loading/UI-only
       // frames and measure the complete world render.
       bool profile = false;

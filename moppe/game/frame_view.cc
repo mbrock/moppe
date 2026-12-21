@@ -604,6 +604,8 @@ namespace moppe::game {
       .bloom = input.graphics.bloom,
       .auto_exposure = input.graphics.auto_exposure,
       .lens_flare = input.graphics.lens_flare,
+      .rock_view = input.graphics.rock_view,
+      .contact_view = input.graphics.contact_view,
     };
 
     result.actors.fleet = poses (input.session.fleet ());

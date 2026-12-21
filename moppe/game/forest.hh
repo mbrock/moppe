@@ -90,11 +90,13 @@ namespace moppe::game {
 
     // Initialize streaming mode: synthesizes global stand rasters once, sets
     // up the fixed-budget GPU block pool, and primes tiles around `focus`.
-    void begin_streaming (render::Renderer& renderer,
-                          const ForestStreamContext& ctx,
-                          const position_t& focus,
-                          mov::TrunkField& trunk_field,
-                          const RasterFiles& files = {});
+    void
+    begin_streaming (render::Renderer& renderer,
+                     const ForestStreamContext& ctx,
+                     const position_t& focus,
+                     mov::TrunkField& trunk_field,
+                     const RasterFiles& files = {},
+                     render::ContactView contacts = render::ContactView::off);
 
     // Advance tile streaming around `visual_focus` (camera) and
     // `physics_focus` (player/vehicle), evicting far tiles, loading near tiles

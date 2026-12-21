@@ -2,6 +2,7 @@
 #define MOPPE_GAME_GRAPHICS_SETTINGS_HH
 
 #include <moppe/gfx/math.hh>
+#include <moppe/render/ground_contact.hh>
 #include <moppe/render/types.hh>
 
 namespace moppe::game {
@@ -37,6 +38,8 @@ namespace moppe::game {
     bool bloom = true;
     bool auto_exposure = true;
     bool lens_flare = true;
+    render::RockView rock_view = render::RockView::off;
+    render::ContactView contact_view = render::ContactView::off;
     bool undergrowth = true;
   };
 

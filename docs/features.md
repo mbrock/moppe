@@ -1120,7 +1120,8 @@ build, test, and change the code; read this when working on a feature.
   generated and saved. `tools/fetch-land 4096 play 123 80` downloads the
   published desktop land (`lands.json`), and `tools/publish-land` shares one.
   - [Cinematic lighting](nhal.md#cinematic-lighting) adds reflected
-    colour and local shadows. Try a bike headlamp on a forest verge
+    colour, local shadows, [stone relief](rock-relief.md) and
+    [ground contacts](ground-contacts.md). Try a bike headlamp on a forest verge
     after sunset, or watch the light from the fire on the pan.
     On a Mac or PC with hardware ray queries, trees and parked cars
     can cast shadows into the beam. The WebGPU version uses the ground

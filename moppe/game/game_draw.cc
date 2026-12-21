@@ -176,6 +176,7 @@ namespace moppe {
         .bloom = frame.graphics.bloom,
         .auto_exposure = frame.graphics.auto_exposure,
         .lens_flare = frame.graphics.lens_flare,
+        .rock_view = frame.graphics.rock_view,
         .profile = true,
         .eye_residual = frame.camera.eye_residual,
       };
