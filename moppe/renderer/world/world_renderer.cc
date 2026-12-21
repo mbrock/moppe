@@ -258,7 +258,6 @@ namespace moppe::nhal::world {
 
     const Mat4& view_proj = m_frame.scene_view_proj ();
     const position_t& camera = params.camera_pos;
-    const pixels_t scene_h = float (m_frame.scene_height ()) * u::px;
     const ForestCullJob trees = m_forest.prepare_cull (
       view_proj, camera, m_frame.scene_lod ().height (), false);
     const StandCullJob stand_bricks =
@@ -266,8 +265,10 @@ namespace moppe::nhal::world {
                         : StandCullJob {};
     const GrassCullJob grass =
       m_grass.prepare_cull (view_proj, params, m_terrain, m_forest);
+    const auto silhouette = m_frame.scene_lod ().silhouette_height (
+      float (m_frame.height ()) * u::px);
     const RockCullJob rocks =
-      m_boulders.prepare_cull (view_proj, camera, scene_h);
+      m_boulders.prepare_cull (view_proj, camera, silhouette);
     if (trees.active || stand_bricks.active || grass.active || rocks.active) {
       Device& device = m_frame.device ();
       device.begin_compute_pass ("visibility culling");

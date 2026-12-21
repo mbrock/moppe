@@ -33,6 +33,33 @@ namespace moppe::nhal::world {
     closed (std::span (mesh.indices).subspan (60), 162);
   }
 
+  MOPPE_TEST (boulder_refinements_start_on_their_own_parent_edges) {
+    const auto& mesh = boulder_topology ();
+    const auto check_split = [&] (std::span<const std::uint16_t> parent,
+                                  std::span<const std::uint16_t> child,
+                                  unsigned old_count) {
+      MOPPE_CHECK (child.size () == 4 * parent.size ());
+      for (std::size_t t = 0; t < parent.size (); t += 3) {
+        const auto face = parent.subspan (t, 3);
+        const auto patch = child.subspan (4 * t, 12);
+        for (unsigned j = 0; j < 3; ++j) {
+          const auto a = face[j], b = face[(j + 1) % 3];
+          MOPPE_CHECK (patch[4 * j] == a);
+          const auto mid = patch[9 + j];
+          MOPPE_CHECK (mid >= old_count);
+          MOPPE_CHECK (patch[3 * j + (j + 1) % 3] == mid);
+          MOPPE_CHECK (patch[3 * ((j + 1) % 3) + j] == mid);
+          const auto packed = unsigned (mesh.corners.at (mid)[3]);
+          const auto u = packed % 256, v = packed / 256;
+          MOPPE_CHECK ((u == a && v == b) || (u == b && v == a));
+        }
+      }
+    };
+    const auto draws = std::span (mesh.indices);
+    check_split (draws.first (60), mesh.medium, 12);
+    check_split (mesh.medium, draws.subspan (60), 42);
+  }
+
   MOPPE_TEST (water_rays_have_the_same_320_faces_and_no_missing_tips) {
     const auto& patches = BoulderField::reflection_patches ();
     const auto faces = std::span (boulder_topology ().indices).subspan (60);

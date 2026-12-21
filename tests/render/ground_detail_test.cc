@@ -27,7 +27,7 @@ namespace {
   }
 }
 
-MOPPE_TEST (vegetation_density_eases_resolution_steps_but_follows_the_lens) {
+MOPPE_TEST (scene_detail_eases_resolution_steps_but_follows_the_lens) {
   render::SceneLod lod;
   const auto step = seconds (1.f / 60.f);
   const auto lens = 2.f * scale_factor[one];
@@ -39,6 +39,7 @@ MOPPE_TEST (vegetation_density_eases_resolution_steps_but_follows_the_lens) {
   MOPPE_CHECK (lod.height () == 900.f * u::px);
   lod.update (750.f * u::px, lens, step, false);
   MOPPE_CHECK (lod.focal () < initial && lod.focal () > 875.f * u::px);
+  MOPPE_CHECK (lod.silhouette_height (900.f * u::px) == lod.height ());
   for (int i = 0; i < 40; ++i) {
     const auto previous = lod.focal ();
     lod.update (750.f * u::px, lens, step, false);
@@ -47,6 +48,7 @@ MOPPE_TEST (vegetation_density_eases_resolution_steps_but_follows_the_lens) {
   MOPPE_CHECK_NEAR (pixels_value (lod.focal ()), 750.f, 1.f);
   lod.update (360.f * u::px, lens, step, true);
   MOPPE_CHECK (lod.focal () == 360.f * u::px);
+  MOPPE_CHECK (lod.silhouette_height (900.f * u::px) == 630.f * u::px);
   MOPPE_CHECK (lod.silhouette_focal (900.f * u::px) == 630.f * u::px);
   lod.update (360.f * u::px, 2.f * lens, step, false);
   MOPPE_CHECK (lod.silhouette_focal (900.f * u::px) == 1260.f * u::px);

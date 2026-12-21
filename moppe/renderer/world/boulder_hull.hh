@@ -12,8 +12,9 @@
 
 namespace moppe::nhal::world {
   // Subdivision keeps the old vertex numbers. The coarse and fine meshes
-  // are contiguous in the GPU index buffer. Keep the intermediate faces
-  // for closed, less expensive secondary-ray geometry.
+  // are contiguous in the GPU index buffer. The middle level doubles as
+  // secondary-ray geometry. Each new corner stores a + 256*b in w for
+  // its parent edge (a,b). The twelve original corners have w = 0.
   struct BoulderTopology {
     BoulderTopology ();
     std::vector<std::array<float, 4>> corners;

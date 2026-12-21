@@ -17,6 +17,11 @@
 
 namespace moppe::nhal::world {
   namespace {
+    // The eye draws all three nested hulls. The inset only draws the
+    // fine hull. A separate draw of small chips reuses the middle hull.
+    constexpr std::uint32_t hull_levels = 3;
+    constexpr std::uint32_t fine_hull = hull_levels - 1;
+
     // The eye and sun share the first 192 KiB. Each visible chip can
     // leave a short sky occluder in the four nearby cells in the tail.
     constexpr std::uint32_t chip_limit = 4096;
@@ -149,17 +154,17 @@ namespace moppe::nhal::world {
 
   void BouldersPass::allocate_cull_buffers () {
     Device& device = m_frame.device ();
-    // One uint index per rock per class. The sun uses the same two
-    // partitions and indirect draw layout as the eye.
+    // One uint index per rock per class. The sun and eye share a layout.
     auto candidates = [&] (const char* label) {
       return device.create_buffer (
-        { .size = std::uint64_t (m_class_capacity) * 2 * sizeof (std::uint32_t),
+        { .size = std::uint64_t (m_class_capacity) * hull_levels *
+                  sizeof (std::uint32_t),
           .usage = buffer_storage_write,
           .label = label });
     };
     auto arguments = [&] (const char* label) {
       return device.create_buffer (
-        { .size = 2 * sizeof (DrawIndexedIndirectArgs),
+        { .size = hull_levels * sizeof (DrawIndexedIndirectArgs),
           .usage = buffer_storage_write | buffer_indirect,
           .label = label });
     };
@@ -427,8 +432,9 @@ namespace moppe::nhal::world {
     Transient& uniforms = shadow ? m_shadow_block : m_block;
     uniforms = device.allocate (sizeof block);
     std::memcpy (uniforms.data, &block, sizeof block);
-    const DrawIndexedIndirectArgs reset[2] = { { 60, 0, 0, 0, 0 },
-                                               { 960, 0, 60, 0, 0 } };
+    const DrawIndexedIndirectArgs reset[hull_levels] = { { 60, 0, 0, 0, 0 },
+                                                         { 240, 0, 1020, 0, 0 },
+                                                         { 960, 0, 60, 0, 0 } };
     const Buffer arguments = shadow ? m_shadow_arguments : m_arguments;
     device.copy_to_buffer (
       arguments,
@@ -550,17 +556,17 @@ namespace moppe::nhal::world {
     device.set_texture (8, m_shadow.map ());
     m_frame.bind_cloud_shade (10);
     m_frame.bind_world_gi (10, 11, 12, 9);
-    for (std::uint32_t fine = 0; fine < 2; ++fine) {
+    for (std::uint32_t level = 0; level < hull_levels; ++level) {
       shaders::boulders::Draw draw {};
-      draw.class_ = { float (fine * m_class_capacity),
-                      float (fine),
-                      contacts && fine ? 1.f : 0.f,
+      draw.class_ = { float (level * m_class_capacity),
+                      0.5f * float (level),
+                      contacts && level ? 1.f : 0.f,
                       water.levels ? 1.f : 0.f };
       device.set_uniforms (2, draw);
       device.draw_indexed_indirect (m_indices,
                                     IndexType::uint16,
                                     m_arguments,
-                                    fine * sizeof (DrawIndexedIndirectArgs));
+                                    level * sizeof (DrawIndexedIndirectArgs));
     }
     draw_chips ();
   }
@@ -593,15 +599,16 @@ namespace moppe::nhal::world {
     device.set_buffer (5, m_corners);
     device.set_buffer (6, m_frame.frame_block ());
     device.set_texture (7, ground ? ground : m_frame.white ());
-    for (std::uint32_t fine = inset ? 1u : 0u; fine < 2; ++fine) {
+    for (std::uint32_t level = inset ? fine_hull : 0; level < hull_levels;
+         ++level) {
       shaders::boulders_shadow::Draw draw {};
-      draw.class_[0] = float (fine * m_class_capacity);
-      draw.class_[1] = float (fine);
+      draw.class_[0] = float (level * m_class_capacity);
+      draw.class_[1] = 0.5f * float (level);
       device.set_uniforms (2, draw);
       device.draw_indexed_indirect (m_indices,
                                     IndexType::uint16,
                                     m_shadow_arguments,
-                                    fine * sizeof (DrawIndexedIndirectArgs));
+                                    level * sizeof (DrawIndexedIndirectArgs));
     }
     draw_chips ();
   }

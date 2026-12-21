@@ -1,9 +1,18 @@
 ;;; -- boulders ---------------------------------------------------------------
 ;;;
-;;; Two icospheres share a continuous sculpt in the rock's local frame.
-;;; The 162-vertex mesh casts into the sun's fine inset and replaces
-;;; the coarse mesh at 14 px in the eye. Record rows are centre and radius,
+;;; Three nested icospheres share a sculpt in the rock's local frame.
+;;; Each refinement begins on the previous hull, including its snow cap.
+;;; Record rows are centre and radius,
 ;;; ground normal and moisture, then seed bits, bed strike and limestone.
+
+(define-shader-function rock-pixels (radius delta cull)
+  (/ (* radius 0.5 (swizzle cull :z) (swizzle cull :w))
+     (max (sqrt (dot delta delta)) 0.6)))
+
+;;; Non-overlapping bands. At most one generation of edges moves at once.
+;;; The cull and the vertex pass use the same lens and the same centre.
+(define-shader-function rock-levels (pixels)
+  (vec2 (smoothstep 3.75 7.5 pixels) (smoothstep 11.0 21.0 pixels)))
 
 ;;; One-based rock number, or zero in the padded tail of a tile.
 (define-shader-abstraction rock-address (item-index)
@@ -48,8 +57,7 @@
                           (< (abs (swizzle clip :y))
                              (+ w (* bound (swizzle cull :y))))))
              (offset (- centre centre-of))
-             (pixels (/ (* radius 0.5 (swizzle cull :z) (swizzle cull :w))
-                        (max (sqrt (dot offset offset)) 0.6)))
+             (pixels (rock-pixels radius offset cull))
              (shadow (> (swizzle mode :x) 0.5)))
         (when (and inside
                    (or shadow
@@ -60,11 +68,13 @@
           ;; Classify in the light's view. Even an off-camera rock can
           ;; reach into the inset. Draw the same hull on both sides of
           ;; the shadow blend, allowing for rounding at a distant focus.
-          (let* ((fine (if shadow
+          (let* ((levels (rock-levels pixels))
+                 (fine (if shadow
                            (reaches-shadow-inset clip (+ (* radius 2.1) 0.1)
                                                  cull tree-window)
-                           (> pixels 14.0)))
-                 (class (if fine (uint 1) (uint 0)))
+                           (> (swizzle levels :y) 0.0)))
+                 (middle (and (not shadow) (> (swizzle levels :x) 0.0)))
+                 (class (if fine (uint 2) (if middle (uint 1) (uint 0))))
                  (slot (atomic-add arguments (+ (* class (uint 5)) (uint 1))
                                    (uint 1)))
                  (capacity (uint (swizzle (representation world) :w)))
@@ -326,7 +336,7 @@
     (cleave-by e (boulder-shape-cleave-4 b))))
 
 ;;; A rounded block before breaking. At the edges a fourth-power
-;;; surface holds more material than the original sphere. Both meshes
+;;; surface holds more material than the original sphere. All meshes
 ;;; and the shadow evaluate this same field on their shared directions.
 (define-shader-function boulder-sculpt (b unit)
   (let* ((turned (+ (* (boulder-shape-turn-x b) (swizzle unit :x))
@@ -415,17 +425,41 @@
                           (representation (swizzle world :xy))) 0.0)))))
 
 (define-shader-function boulder-top
-    (offset radial radius salt normal fine moist snow)
+    (offset radial radius salt normal detail moist snow)
   (let* ((cap (* snow (smoothstep -0.05 0.64 (swizzle radial :y))
                  (min 0.15 (* 0.20 radius))))
-         (moss (only-where (and fine (> moist 0.15) (< snow 1.0)
+         (moss (only-where (and (> detail 0.0) (> moist 0.15) (< snow 1.0)
                                 (> (swizzle normal :y) 0.46)) 0.0
-                 (* (smoothstep 0.46 0.94 (swizzle normal :y))
+                 (* detail (smoothstep 0.46 0.94 (swizzle normal :y))
                     (smoothstep 0.55 0.84 (stone-noise (* (+ offset salt) 2.7)))
                     (smoothstep 0.15 0.66 moist)
                     (- 1.0 snow)
                     (min 0.048 (* 0.048 radius))))))
     (+ offset (* (+ cap moss) (+ (vec3 0.0 0.82 0.0) (* 0.18 radial))))))
+
+;;; The midpoint of two sculpted endpoints is generally well inside the
+;;; surface at the bisecting direction. Carry the actual endpoints through
+;;; the split, including their interpolated normals and settled powder.
+(define-shader-struct rock-corner
+  (point :vec3)
+  (radial :vec3)
+  (raised :vec3))
+
+(define-shader-function rock-endpoint (b p snow)
+  (let* ((off (boulder-offset b p))
+         (n (normalize off)))
+    (make-rock-corner
+     :point p :radial n
+     :raised (boulder-top off n (boulder-shape-radius b) n n 0.0 0.0 snow))))
+
+(define-shader-function rock-split (a b target weight)
+  (make-rock-corner
+   :point (mix (* 0.5 (+ (rock-corner-point a) (rock-corner-point b)))
+               (rock-corner-point target) weight)
+   :radial (mix (* 0.5 (+ (rock-corner-radial a) (rock-corner-radial b)))
+                (rock-corner-radial target) weight)
+   :raised (mix (* 0.5 (+ (rock-corner-raised a) (rock-corner-raised b)))
+                (rock-corner-raised target) weight)))
 
 ;;; Powder carried by a coarse triangle must interpolate
 ;;; its three corners. Sampling a fresh drift directly at the foot
@@ -515,21 +549,45 @@
                                        (swizzle camera-position :xyz)
                                        :quantity :world-position :unit :metre))
                            (> (swizzle class :y) 1.5)))
-         ;; Shared 2-level icosphere (162 vertices, 320 triangles) for fine
-         ;; boulders; vertices 0..11 are the coarse icosahedron corners.
-         (unit (normalize (swizzle (buffer-element corners vertex-index) :xyz)))
-         (p (boulder-sculpt b unit))
-         (offset (boulder-offset b p))
+         (origin (- (boulder-shape-centre b) (swizzle camera-position :xyz)))
+         (levels (rock-levels (rock-pixels (swizzle rock :w) origin cull)))
+         (fine (= (swizzle class :y) 1.0))
+         (detail (if fine (swizzle levels :y) 0.0))
+         (middle (= (swizzle class :y) 0.5))
+         (new-edge (>= vertex-index (if fine (uint 42) (uint 12))))
+         (weight (if new-edge
+                     (if middle (swizzle levels :x) (if fine detail 1.0))
+                     1.0))
+         (corner (buffer-element corners vertex-index))
+         (unit (normalize (swizzle corner :xyz)))
+         (full (boulder-sculpt b unit))
+         (off (boulder-offset b full))
          (seed (boulder-shape-seed b))
          (salt (* (vec3 17.1 21.3 13.6) (tree-hash seed (uint 36))))
-         (radial (normalize offset))
-         (sculpt-n (only-where (= (swizzle class :y) 1.0) radial
-                     (rock-surface-normal b unit offset radial)))
+         (n (normalize off))
+         (target-n (only-where fine n (rock-surface-normal b unit off n)))
          (snow (boulder-snow rock ground))
          (moist (swizzle ground :w))
-         (raised (boulder-top offset radial (swizzle rock :w) salt sculpt-n
-                              (= (swizzle class :y) 1.0) moist snow))
-         (origin (- (boulder-shape-centre b) (swizzle camera-position :xyz)))
+         (target (make-rock-corner
+                  :point full :radial n
+                  :raised (boulder-top off n (swizzle rock :w) salt target-n
+                                       detail moist snow)))
+         (edge (uint (swizzle corner :w)))
+         (a (only-where (< weight 1.0) full
+              (let* ((i (mod edge (uint 256))))
+                (boulder-sculpt b (normalize (swizzle (buffer-element corners i)
+                                                     :xyz))))))
+         (c (only-where (< weight 1.0) full
+              (let* ((j (/ edge (uint 256))))
+                (boulder-sculpt b (normalize (swizzle (buffer-element corners j)
+                                                     :xyz))))))
+         (split (rock-split (rock-endpoint b a snow) (rock-endpoint b c snow)
+                            target weight))
+         (p (rock-corner-point split))
+         (offset (boulder-offset b p))
+         (radial (rock-corner-radial split))
+         (raised (rock-corner-raised split))
+         (sculpt-n (mix radial target-n detail))
          (rel (+ origin raised))
          (fixed (> (boulder-shape-bedded b) 0.5))
          (hue (* (if fixed 0.32 1.0) (- (tree-hash seed (uint 30)) 0.5)))
@@ -1130,7 +1188,7 @@
                        radial
                      (rock-surface-normal b unit offset radial)))
            (raised (boulder-top offset radial (swizzle rock :w) salt normal
-                                fine moist snow))
+                                (if fine 1.0 0.0) moist snow))
            (rel (- (boulder-shape-centre b) (swizzle focus :xyz))))
       (set-output clip-position
                   (clip (* light-view (vec4 (+ rel raised) 1.0))

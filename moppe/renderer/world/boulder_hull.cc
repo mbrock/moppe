@@ -48,7 +48,9 @@ namespace moppe::nhal::world {
           normalized (Vec3 (pa[0] + pb[0], pa[1] + pb[1], pa[2] + pb[2])));
         const Vec3 m = direction_value (dir);
         const std::uint16_t idx = std::uint16_t (corners.size ());
-        corners.push_back ({ m[0], m[1], m[2], 0.0f });
+        // The straight edge on the *sculpted* parent is the start of
+        // the morph. Keep its two indices in the unused fourth lane.
+        corners.push_back ({ m[0], m[1], m[2], float (a + 256u * b) });
         mids.emplace (key, idx);
         return idx;
       };

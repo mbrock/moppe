@@ -34,9 +34,11 @@ namespace moppe::render {
 
     // Reconstruction can still resolve a silhouette after fine surface
     // detail has gone. Give it at least 70% of the output sampling rate.
+    pixels_t silhouette_height (pixels_t output) const {
+      return std::max (m_height, 0.70f * output);
+    }
     pixels_t silhouette_focal (pixels_t output) const {
-      return std::max (m_height, 0.70f * output) *
-             m_lens.numerical_value_in (one);
+      return silhouette_height (output) * m_lens.numerical_value_in (one);
     }
 
   private:
