@@ -48,6 +48,7 @@ namespace moppe {
         meters_t fall_drop {};
         RigidBikeState rigid {};
         bool parked {};
+        bool hill_hold {};
         control_signal_t skid {};
         control_signal_t wheelie {};
         radians_t crank {};
@@ -176,6 +177,7 @@ namespace moppe {
       // A blow at `at`: another machine bumping into it, or someone
       // hauling on it.
       void push (position_t at, const impulse_t& impulse) {
+        m_hill_hold = false;
         m_rigid->push (position_value (at), impulse);
       }
 
@@ -338,6 +340,7 @@ namespace moppe {
 
       std::unique_ptr<RigidBike> m_rigid;
       bool m_parked = false;
+      bool m_hill_hold = false;
       control_signal_t m_skid {};
       control_signal_t m_wheelie {};
       radians_t m_crank {};

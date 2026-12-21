@@ -114,6 +114,7 @@ namespace moppe {
       state.fall_top = m_fall_top;
       state.fall_drop = m_fall_drop;
       state.parked = m_parked;
+      state.hill_hold = m_hill_hold;
       state.skid = m_skid;
       state.wheelie = m_wheelie;
       state.crank = m_crank;
@@ -140,6 +141,7 @@ namespace moppe {
       m_fall_top = state.fall_top;
       m_fall_drop = state.fall_drop;
       m_parked = state.parked;
+      m_hill_hold = state.hill_hold;
       m_skid = state.skid;
       m_wheelie = state.wheelie;
       m_crank = state.crank;
@@ -162,6 +164,7 @@ namespace moppe {
       if (!std::isfinite (position[0]) || !std::isfinite (position[1]) ||
           !std::isfinite (position[2]))
         return;
+      m_hill_hold = false;
       m_boost_input = {};
       m_boost_drive = {};
       m_boost_level = {};
@@ -275,7 +278,6 @@ namespace moppe {
       controls.boost_acceleration = quantity_cast<isq::acceleration> (
         boost_direction * (vehicle_rig::boost_acceleration *
                            m_boost_level.numerical_value_in (one)));
-      controls.parked = m_parked;
       controls.skid = m_skid;
       controls.wheelie = m_wheelie;
       if (m_parked || m_hung) {
@@ -305,7 +307,20 @@ namespace moppe {
         m_water_level,
         m_rigid->rig ().ride_height ());
 
+      // Keep a foot down while the newly mounted rider reads the map.
+      // Only a parked bike can arm this. Coasting through zero speed
+      // on a climb must never apply the brake.
       m_before_step = velocity ();
+      if (m_parked || m_hill_hold) {
+        const auto speed =
+          length (velocity_value (m_before_step)) * u::m / u::s;
+        m_hill_hold =
+          grounded () && speed < .25f * u::m / u::s && !m_hung &&
+          m_thrust == control_signal_t {} && m_yaw_target == radians_t {} &&
+          m_skid == control_signal_t {} && m_wheelie == control_signal_t {} &&
+          controls.hop == speed_t {} && m_boost_level == proportion_t {};
+      }
+      controls.parked = m_parked || m_hill_hold;
       m_rigid->prepare (controls, h);
     }
 

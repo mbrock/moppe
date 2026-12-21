@@ -314,6 +314,32 @@ MOPPE_TEST (rigid_bike_replays_and_restores_deterministically) {
   MOPPE_CHECK (direction_value (third.forward ())[0] > 0.9f);
 }
 
+MOPPE_TEST (a_rider_can_read_the_map_on_a_four_percent_drive) {
+  const auto surface = rigid_test_surface (
+    [] (float, float z) { return 10.f + .04f * (z - 100.f); });
+  auto bike = rigid_bike (surface, Vec3 (100, 10, 100));
+  bike.set_parked (true);
+  bike.update (1.f * u::s);
+  const auto start = bike.position ();
+  bike.set_parked (false);
+  bike.update (1.f * u::s);
+  MOPPE_CHECK (!bike.parked () && bike.grounded ());
+  bike.restore (bike.state ());
+  bike.update (12.f * u::s);
+  MOPPE_CHECK (length (plan (bike.position () - start)) < .1f * u::m);
+
+  // The first input releases the brake. Lifting off leaves the bike
+  // free to coast up the rest of the hill and roll back down it.
+  bike.set_thrust (sig (.5f));
+  bike.update (.6f * u::s);
+  const auto moving = z_of (bike.position ());
+  MOPPE_CHECK (moving > z_of (start) + .25f * u::m);
+  bike.set_thrust ({});
+  bike.update (.5f * u::s);
+  MOPPE_CHECK (z_of (bike.position ()) > moving + .25f * u::m);
+  MOPPE_CHECK (!bike.state ().hill_hold);
+}
+
 MOPPE_TEST (an_unridden_bike_stays_parked_on_a_slope) {
   // A ten-degree hillside, periodic over the 300 m world.
   const map::SurfaceGeometry surface = rigid_test_surface ([] (float x, float) {
