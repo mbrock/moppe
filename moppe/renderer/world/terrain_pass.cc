@@ -420,6 +420,7 @@ namespace moppe::nhal::world {
             mark_fine_tile_dirty (sx, sz);
         }
     }
+    retain_fine_tiles (m_pending_fine_tiles, window);
     m_fine_window = window;
   }
 
@@ -445,27 +446,7 @@ namespace moppe::nhal::world {
     int slot_z,
     int tile_side,
     std::span<const terrain::SurfaceElevation> heights) {
-    if (slot_x < 0 || slot_z < 0 || tile_side <= 0 ||
-        heights.size () < std::size_t (tile_side) * std::size_t (tile_side))
-      return;
-    static_assert (sizeof (terrain::SurfaceElevation) == sizeof (float));
-    PendingFineTile* target = nullptr;
-    for (PendingFineTile& queued : m_pending_fine_tiles) {
-      if (queued.slot_x == slot_x && queued.slot_z == slot_z) {
-        target = &queued;
-        break;
-      }
-    }
-    if (!target) {
-      m_pending_fine_tiles.emplace_back ();
-      target = &m_pending_fine_tiles.back ();
-      target->slot_x = slot_x;
-      target->slot_z = slot_z;
-    }
-    target->tile_side = tile_side;
-    target->heights.resize (heights.size ());
-    for (std::size_t i = 0; i < heights.size (); ++i)
-      target->heights[i] = terrain::surface_elevation_value (heights[i]);
+    queue_fine_tile (m_pending_fine_tiles, slot_x, slot_z, tile_side, heights);
   }
 
   void TerrainPass::flush_fine_tiles () {
@@ -1232,15 +1213,8 @@ namespace moppe::nhal::world {
                     float (m_fine_window.tile_coarse_cells),
                     fine_ready ? float (m_fine_window.window_side) : 0.0f };
     auto valid_mask = m_fine_window.valid_mask;
-    for (const PendingFineTile& pending : m_pending_fine_tiles) {
-      if (pending.slot_x >= 0 && pending.slot_x < 8 && pending.slot_z >= 0 &&
-          pending.slot_z < 8) {
-        const std::size_t word = static_cast<std::size_t> (pending.slot_z / 2);
-        const unsigned bit =
-          static_cast<unsigned> ((pending.slot_z % 2) * 8 + pending.slot_x);
-        valid_mask[word] &= static_cast<std::uint16_t> (~(1u << bit));
-      }
-    }
+    for (const PendingFineTile& tile : m_pending_fine_tiles)
+      valid_mask[tile.word ()] &= static_cast<std::uint16_t> (~tile.bit ());
     fine.mask = { float (valid_mask[0]),
                   float (valid_mask[1]),
                   float (valid_mask[2]),

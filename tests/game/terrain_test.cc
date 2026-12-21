@@ -1,6 +1,7 @@
 #include <moppe/environment.hh>
 #include <moppe/game/terrain.hh>
 #include <moppe/renderer/core/shadow_inset.hh>
+#include <moppe/renderer/world/fine_uploads.hh>
 #include <moppe/renderer/world/terrain_grid.hh>
 #include <moppe/renderer/world/terrain_shadow.hh>
 
@@ -12,8 +13,42 @@
 #include <cmath>
 #include <optional>
 #include <string>
+#include <vector>
 
 using namespace moppe;
+
+MOPPE_TEST (opening_keeps_the_fine_neighbours_in_the_first_upload) {
+  using namespace nhal::world;
+  std::vector<PendingFineTile> pending;
+  const std::array old_tile { terrain::surface_elevation_point (6.f * u::m) };
+  const std::array new_tile { terrain::surface_elevation_point (8.f * u::m) };
+  // The actual slot pattern at spawn and on the limestone cut.
+  for (int z : { 3, 4, 5 })
+    for (int x : { 4, 5, 6 })
+      queue_fine_tile (pending, x, z, 1, old_tile);
+  for (int z : { 2, 1, 3 })
+    for (int x : { 0, 1, 7 })
+      queue_fine_tile (pending, x, z, 1, new_tile);
+  MOPPE_CHECK (pending.size () == 18);
+  render::Renderer::FineTerrainWindow window {
+    .window_side = 8, .valid_mask = { 0x8300, 0x8383, 0, 0 }
+  };
+  retain_fine_tiles (pending, window);
+  MOPPE_CHECK (pending.size () == 9);
+  for (const auto& tile : pending)
+    MOPPE_CHECK (tile.heights[0] == 8.f);
+  MOPPE_CHECK (pending.front ().slot_x == 0 && pending.front ().slot_z == 2);
+  // A second move retains the last column but replaces one slot.
+  queue_fine_tile (pending, 7, 3, 1, old_tile);
+  queue_fine_tile (pending, 7, 7, 1, new_tile);
+  window.valid_mask = { 0x8000, 0x8080, 0, 0x8000 };
+  retain_fine_tiles (pending, window);
+  MOPPE_CHECK (pending.size () == 4);
+  MOPPE_CHECK (pending[2].heights[0] == 6.f);
+  MOPPE_CHECK (pending.back ().slot_z == 7);
+  retain_fine_tiles (pending, {});
+  MOPPE_CHECK (pending.empty ());
+}
 
 MOPPE_TEST (terrain_local_shadow_keeps_a_typed_bounded_focus) {
   game::Terrain terrain;

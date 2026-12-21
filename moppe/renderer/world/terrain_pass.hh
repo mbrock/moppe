@@ -6,6 +6,7 @@
 
 #include <moppe/renderer/core/indirect_pass.hh>
 #include <moppe/renderer/core/shadow_pass.hh>
+#include <moppe/renderer/world/fine_uploads.hh>
 #include <moppe/renderer/world/material_cache.hh>
 #include <moppe/renderer/world/terrain_grid.hh>
 
@@ -199,12 +200,6 @@ namespace moppe::nhal::world {
     Texture m_heights, m_normals, m_detail, m_fine_heights;
     bool m_fine_initialized = false;
     render::Renderer::FineTerrainWindow m_fine_window {};
-    struct PendingFineTile {
-      int slot_x = 0;
-      int slot_z = 0;
-      int tile_side = 0;
-      std::vector<float> heights;
-    };
     std::vector<PendingFineTile> m_pending_fine_tiles;
     // Periodic 1024x1024 GPU-baked terrain + porous-canopy GI:
     // sky_gi: RG bent normal xz (signed byte), B total sky visibility
