@@ -213,6 +213,38 @@ follow a timetable with local responses to the player. There is no
 general simulation of a household budget, building labour or years
 of settlement growth.
 
+## Four readings of the same rules
+
+The [small cosmos](../ideas/a-small-cosmos.md) asks for distinct places
+that depend on each other. In this experiment a useful question is
+which parts can disappear. Here are four readings from
+`MOPPE_MARKET_TRACE=1` on local GPU bakes. The small landscape has 1024
+samples across it, the others 4096. The counts can change with the
+terrain recipe and backend.
+
+| Seed | Width | Garden walks | Halls | Arcades | Supper walks | Loads | Unfilled |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 126 | 10 km | 1 | 0 | 0 | 0 | 0 | 0 |
+| 123 | 80 km | 6 | 9 | 3 | 4 | 55 | 21 |
+| 124 | 80 km | 3 | 8 | 1 | 5 | 58 | 15 |
+| 126 | 80 km | 2 | 11 | 4 | 5 | 62 | 6 |
+
+The most intimate meeting came from the first row. No port could
+supply a market there. A kitchen and a garden were close enough to
+make the walk worth taking. The gifts, their handling and the idea of
+sharing a shelter are authored. The pairing, route, time of meeting
+and fit of the shelter depend on the ground, the other orders and
+what someone did on earlier visits.
+
+### A test from the seat
+
+Try the same exchange from the bank and from the seat. The camera
+on the bank can make a fine picture even if the guest sees only the
+back of their own head. From the seat, check that both faces and the
+two handles stay in view. Let them part. Follow the flowers on the
+map. Then leave along the water without going under the roof. If the
+path has become impassable, the shelter took something away.
+
 For focused checks build `moppe-tests` and run
 
 ```sh
