@@ -25,6 +25,7 @@ namespace moppe::render {
 
 namespace moppe::game {
   struct WorldPlaces;
+  struct MarketDay;
 
   struct WalkScriptState {
     seconds_t time = 0.0f * u::s;
@@ -97,7 +98,8 @@ namespace moppe::game {
     // views applies.
     void override_camera (GameSession& session,
                           const WorldGround& ground,
-                          seconds_t interval);
+                          seconds_t interval,
+                          const MarketDay* day = nullptr);
 
     // MOPPE_WALK=animals: the animal the walk began by, to film from the
     // side `side` of it (or the side last filmed from).
@@ -134,7 +136,7 @@ namespace moppe::game {
     // Someone in the hammock sees through eyes that lie back in it; any
     // other camera stands off and can be walked round with the look.
     // Both ease from and to where the walker stood.
-    void rest (GameSession& session, const WorldGround& ground);
+    void rest (GameSession&, const WorldGround&, const MarketDay*);
     // The camera is placed back into the chase spring on each tick.
     // Keep an independent starting point for the reversible turn.
     struct Approach {

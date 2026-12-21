@@ -749,7 +749,8 @@ namespace moppe::game {
     // The hammock draws the eye from the original shot each tick.
     if (m_point.from_dial && logic ().m_camp.resting)
       use_dial_eye ();
-    m_capture_camera.override_camera (session (), world_ground (), dt);
+    m_capture_camera.override_camera (
+      session (), world_ground (), dt, m_places.layout.market.get ());
     // Whichever camera is in use keeps to the subject's side of the
     // water, under it with a diver and over it otherwise.
     const position_t eye = session ().camera ().position ();

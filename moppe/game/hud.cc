@@ -2152,7 +2152,9 @@ namespace moppe {
         reading, sizeof reading, "%02d:%02d", minutes / 60, minutes % 60);
       const bool wait = st.bench_clock && !st.phone_open;
       const auto cx = .5f * width - (wait ? 56.f : 0.f) * u::pt;
-      const auto cy = height - 96.f * u::pt;
+      // Leave both baskets visible as they change hands. Keep the
+      // touch target on the clock, even on a narrow phone.
+      const auto cy = st.garden_seat ? 32.f * u::pt : height - 96.f * u::pt;
       if (m_shape) {
         const auto day = std::clamp (
           (st.chart.daylight.numerical_value_in (one) - .07f) * 2.2f, 0.f, 1.f);

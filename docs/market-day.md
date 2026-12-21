@@ -97,8 +97,10 @@ The purple arrow travels with the flowers and the ochre one with the bread.
 They disappear during the handover. As the neighbours part, each arrow
 carries on towards the other door with its new owner.
 
-The seat faces the hands. Use the mouse to look around or **Tab** to
-change camera. The offer to wait for the following round returns a
+As you sit down, the camera comes over one shoulder. The hour moves
+to the top of the screen so you can see both baskets pass between
+the neighbours. Use the mouse to look around or **Tab** to change
+camera. The offer to wait for the following round returns a
 few seconds after the neighbours part. For a filmed view use
 `MOPPE_WALK_CAMERA=welcome` from across the path, `shelter` from the
 side or `passing` to see the fork from above.
@@ -214,7 +216,8 @@ of settlement growth.
 For focused checks build `moppe-tests` and run
 
 ```sh
-./build/moppe-tests harbor_ market_ supper_ shore_ trail_bridge_
+./build/moppe-tests harbor_ market_ supper_ shore_ trail_bridge_ \
+  rest_camera_ place_rest_ a_bench_clock map_search_
 ```
 
 For a harder check, follow one whole round with

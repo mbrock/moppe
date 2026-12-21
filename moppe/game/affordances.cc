@@ -705,12 +705,9 @@ namespace moppe::game {
       // the hands in view and leave subsequent looks to the guest.
       auto& camp = session.logic ().m_camp;
       const auto* places = around->places;
-      if (camp.rest_progress == proportion_t {} && places && places->market)
-        for (const auto& pair : places->market->neighbours)
-          if (pair.at_seat (spot->seat, places->period)) {
-            camp.gaze_pitch = -.19f * inclination[u::rad];
-            break;
-          }
+      if (camp.rest_progress == proportion_t {} && places && places->market &&
+          places->market->garden_seat (spot->seat, places->period))
+        camp.gaze_pitch = -.19f * inclination[u::rad];
       return;
     }
     case Verb::rest_shelter:

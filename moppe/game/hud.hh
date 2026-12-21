@@ -173,6 +173,7 @@ namespace moppe {
       bool resting = false;
       bool bench_clock = false;
       bool fast_clock = false;
+      bool garden_seat = false;
       hours_t clock = 0.0f * u::h;
       // Something worth finding that is out of the way -- the other
       // player, the nearest named place, or a parked machine -- over it

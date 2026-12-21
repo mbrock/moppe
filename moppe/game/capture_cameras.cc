@@ -3,6 +3,7 @@
 #include <moppe/environment.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/capture_scripts.hh>
+#include <moppe/game/market.hh>
 #include <moppe/spatial/geometry.hh>
 
 #include <algorithm>
@@ -13,7 +14,8 @@
 namespace moppe::game {
   void CaptureCameras::override_camera (GameSession& session,
                                         const WorldGround& ground,
-                                        seconds_t interval) {
+                                        seconds_t interval,
+                                        const MarketDay* day) {
     if (m_insert) {
       const auto& shot = *m_insert;
       session.camera ().place_about (shot.pivot, shot.eye, shot.target);
@@ -25,7 +27,7 @@ namespace moppe::game {
     // a later one wins where two do: lying in the hammock gives way to
     // the walk's side view, then the ride, boarding and wildlife cameras.
     m_lens.reset ();
-    rest (session, ground);
+    rest (session, ground, day);
     walk_side (session, ground, interval);
     ride (session, ground, interval);
     board (session, ground);
@@ -79,7 +81,9 @@ namespace moppe::game {
     return offset;
   }
 
-  void CaptureCameras::rest (GameSession& session, const WorldGround& ground) {
+  void CaptureCameras::rest (GameSession& session,
+                             const WorldGround& ground,
+                             const MarketDay* day) {
     const Camp& camp = session.logic ().m_camp;
     const auto& logic = session.logic ();
     const auto now = logic.m_total_time;
@@ -122,10 +126,24 @@ namespace moppe::game {
                                       seconds_between (now, play_time (0))));
       auto local = camp;
       local.place_rest.seat = {};
-      const auto [eye, gaze] =
-        place_view (local, start, load_here, first, breath);
+      auto [eye, gaze] = place_view (local, start, load_here, first, breath);
       displacement_t offset = eye - position_t {};
       if (bench && !first) {
+        // The usual view from behind the seat puts the guest between
+        // us and the two pairs of hands. Come just over one shoulder
+        // at a garden seat, following the guest as they look around.
+        if (day && day->garden_seat (seat, ground.period ())) {
+          const auto level = spatial::level_dir (gaze);
+          const auto side = spatial::left_of (level);
+          const auto t = load_here.numerical_value_in (one);
+          const auto shoulder = along (level, -.21f * u::m) +
+                                along (side, .626f * u::m) +
+                                displacement ({}, 1.422f * u::m + breath, {});
+          offset += (shoulder - offset) * t;
+          gaze = unit_direction (normalized (
+            direction_value (gaze) - direction_value (side) * (.366f * t) -
+            Vec3 (0, .149f * t, 0)));
+        }
         const auto under = ground.on_ground (plan (seat + as_move (offset)));
         offset =
           camera_above (offset, y_of (under) - y_of (seat) + .45f * u::m);

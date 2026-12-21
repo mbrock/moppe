@@ -1141,6 +1141,10 @@ namespace moppe::game {
   void HeadsUp::add_camp_readings (HudState& state, const HudWorld& w) {
     const Camp& camp = w.session.logic ().m_camp;
     state.resting = camp.resting;
+    state.garden_seat =
+      camp.resting && camp.place_rest.kind == PlaceRest::Kind::bench &&
+      w.places.market &&
+      w.places.market->garden_seat (camp.place_rest.seat, w.places.period);
     state.bench_clock = camp.resting && w.session.orbit &&
                         camp.place_rest.kind == PlaceRest::Kind::bench &&
                         w.around.day_pace > day_pace_t {};

@@ -23,6 +23,12 @@ namespace moppe::game {
     return "Vägskäl";
   }
 
+  bool MarketDay::garden_seat (position_t seat, plan_extent_t period) const {
+    return std::ranges::any_of (neighbours, [&] (const auto& pair) {
+      return pair.at_seat (seat, period);
+    });
+  }
+
   void MarketDay::index_visits (const PlacesPlan& places) {
     visits.clear ();
     for (const auto& h : halls)

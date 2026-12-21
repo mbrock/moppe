@@ -642,6 +642,12 @@ MOPPE_TEST (a_bench_clock_only_accepts_holds_while_shown) {
     state.fast_clock = true;
     draw ();
     MOPPE_CHECK (hit (points_t {}));
+    state.garden_seat = true;
+    draw ();
+    MOPPE_CHECK (!hit (points_t {}));
+    const auto at_top = hud.prompt_hit (w / 2, 32.f * u::pt);
+    MOPPE_CHECK (at_top && at_top->bench_clock);
+    state.garden_seat = false;
     state.phone_open = true;
     draw ();
     MOPPE_CHECK (!hit (points_t {}));

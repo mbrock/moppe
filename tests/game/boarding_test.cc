@@ -4,6 +4,7 @@
 #include <moppe/game/caddy_render.hh>
 #include <moppe/game/capture_scripts.hh>
 #include <moppe/game/long_john_render.hh>
+#include <moppe/game/market.hh>
 #include <moppe/game/mountain_bike_render.hh>
 #include <moppe/game/player_render.hh>
 #include <moppe/game/vehicle_render.hh>
@@ -852,6 +853,60 @@ MOPPE_TEST (gait_road_starts_on_the_tread_without_an_initial_step) {
   MOPPE_CHECK (pose.tension > .31f * blend_weight[one]);
   MOPPE_CHECK (pose.fatigue > .31f * blend_weight[one]);
   MOPPE_CHECK (pose.sauna_need > .73f * blend_weight[one]);
+}
+
+MOPPE_TEST (rest_camera_leaves_both_neighbours_in_view_across_the_seat) {
+  using namespace game;
+  test::RoadFixture flat ([] (float, float) { return 80.f * u::m; },
+                          640.f * u::m,
+                          64,
+                          50.f * u::m,
+                          100.f * u::m);
+  GameSession session (flat.params, flat.generated.surface ());
+  session.set_mode (Doing::on_foot ());
+  auto& logic = session.logic ();
+  const auto pivot = position (Vec3 (128, 80, 192));
+  auto& camp = logic.m_camp;
+  camp.place_rest = { .kind = PlaceRest::Kind::bench, .seat = pivot };
+  camp.gaze_pitch = -.19f * inclination[u::rad];
+  camp.resting = true;
+  camp.rest_time = play_time (0);
+  logic.m_total_time = play_time (4);
+  session.walker ().spawn (pivot, camp.place_rest.forward);
+  MarketDay day;
+  auto& pair = day.neighbours.emplace_back ();
+  pair.bench = SiteFrame { .at = pivot };
+  const auto view = [&] (const MarketDay* visits, CamMode mode) {
+    CaptureCameras shots;
+    logic.m_cam_mode = mode;
+    auto& camera = session.camera ();
+    camera.place_about (pivot, displacement (Vec3 (0, 1.8f, -3)), {});
+    shots.override_camera (
+      session, flat.ground (), seconds (1.f / 60.f), visits);
+    return std::pair { (camera.position () - pivot) + camera.view_remainder (),
+                       camera.forward () };
+  };
+  const auto [eye, gaze] = view (&day, CAM_CHASE);
+  // Two faces and two grips on the lower side of the Sörtäppan seat.
+  // Leave them inside a 25 degree cone and clear of the guest's head.
+  for (const int side : { -1, 1 }) {
+    for (auto target :
+         { displacement (side * market::Neighbours::reach,
+                         1.16f * u::m,
+                         market::SeatRoof::row),
+           displacement (
+             side * .302f * u::m, .738f * u::m, market::SeatRoof::row) }) {
+      const auto ray = direction_of (target - eye);
+      MOPPE_CHECK (dot (direction_value (ray), direction_value (gaze)) >
+                   .9064f);
+      const auto head = displacement ({}, 1.29f * u::m, .13f * u::m);
+      const auto d = quantity_cast<isq::length> (dot (head - eye, ray));
+      MOPPE_CHECK ((head - eye - along (ray, d)).magnitude () > .19f * u::m);
+    }
+  }
+  MOPPE_CHECK (view (&day, CAM_HELMET) == view (nullptr, CAM_HELMET));
+  pair.bench.reset ();
+  MOPPE_CHECK (view (&day, CAM_CHASE) == view (nullptr, CAM_CHASE));
 }
 
 MOPPE_TEST (rest_camera_keeps_its_submillimetre_approach_at_71km) {

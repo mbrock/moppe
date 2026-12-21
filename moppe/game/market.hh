@@ -40,6 +40,7 @@ namespace moppe::game {
     };
     std::vector<Visit> visits;
     void index_visits (const PlacesPlan&);
+    bool garden_seat (position_t, plan_extent_t) const;
 
     bool has_visitors () const {
       return !errands.empty () || !suppers.empty () || !neighbours.empty ();
