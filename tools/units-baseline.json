@@ -26,12 +26,12 @@
       "escapes": 537
     },
     "Forest & flora": {
-      "share": 96.2,
+      "share": 96.3,
       "files": 14,
-      "typed": 1064,
+      "typed": 1097,
       "raw_float": 31,
       "raw_vector": 11,
-      "escapes": 414
+      "escapes": 419
     },
     "Foundations (math & units)": {
       "share": 68.2,
@@ -71,7 +71,7 @@
       "typed": 647,
       "raw_float": 245,
       "raw_vector": 30,
-      "escapes": 330
+      "escapes": 334
     },
     "Other game code": {
       "share": 100.0,
@@ -100,7 +100,7 @@
     "Renderer & render glue": {
       "share": 92.8,
       "files": 145,
-      "typed": 4820,
+      "typed": 4822,
       "raw_float": 259,
       "raw_vector": 117,
       "escapes": 2365
@@ -123,19 +123,19 @@
     },
     "Terrain & world generation": {
       "share": 94.1,
-      "files": 79,
-      "typed": 2979,
+      "files": 81,
+      "typed": 3002,
       "raw_float": 142,
       "raw_vector": 45,
-      "escapes": 862
+      "escapes": 864
     },
     "Tests": {
-      "share": 69.9,
+      "share": 70.0,
       "files": 190,
-      "typed": 2771,
+      "typed": 2783,
       "raw_float": 933,
-      "raw_vector": 261,
-      "escapes": 2592
+      "raw_vector": 262,
+      "escapes": 2598
     },
     "Vehicles & on-foot body": {
       "share": 91.6,

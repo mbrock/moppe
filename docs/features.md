@@ -1738,8 +1738,8 @@ build, test, and change the code; read this when working on a feature.
   (`ling-colour`, `ling-bloom` in world.lisp). Two readings come from the rock
   itself (`bedrock_exposure`, `spring_fen_abundance`, a sheet at slot
   12): granite whalebacks where the ice scoured the basement bare on
-  knolls and ridges with no soil left (pink-grey, polished, jointed,
-  lichen-crusted; only pine roots there), and the spring fen, bright
+  knolls and ridges, pink-grey and jointed, with crusts of lichen
+  and short turf in sheltered pockets, and the spring fen, bright
   green with ochre runnels, below the limestone's foot on a hillside,
   where the water that sank through the sheet comes out over the
   basement in a line of seeps. The log line `moppe: vegetation:` says
@@ -1773,6 +1773,16 @@ build, test, and change the code; read this when working on a feature.
   pastures; in the default world the youngest fire, ten years old, is
   at about (2760, 1925), and a living sanctuary's pasture lies some 1.3 km
   north of the trailhead.
+- West of the garage, limestone breaks through strips of green and
+  straw-coloured turf. On the granite southwest of it, look for larger
+  glacial blocks and low outcrops with a common fracture running across
+  the faces. Ride between them or take the track over the crest.
+  `tools/rock-ridges.shots` visits both hills, from the track down to
+  the lichen on the rock. Its header gives the recording command.
+  `terrain::RockShelves` shapes the ground the wheels and the camera
+  share. The steps follow the exposed stone, preserve the mean height
+  of each survey cell and meet neighbouring tiles at their pinned edges.
+  Wet ground, the home site and the tread stay clear of new steps.
 - Boulders (`moppe/game/boulders.cc`, the `boulders` program)
   follow the terrain. Look for talus, scree, shore cobbles, upland
   erratics and occasional glacial blocks in the thin soil on a wooded

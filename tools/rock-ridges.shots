@@ -1,0 +1,14 @@
+# From the alvar above the garage to the granite southwest of it.
+# MOPPE_OPENING="$PWD/tools/rock-ridges.shots" MOPPE_HUD=none \
+#   MOPPE_WEATHER=clear MOPPE_DAY=0 MOPPE_VIDEO_HEIGHT=1080 \
+#   tools/record /tmp/ridges.mp4 opening --audio --size 960x540 \
+#   --clock 15.1 --seconds 24 -- --world-size 80 --terrain-resolution 4096 \
+#   --graphics-quality cinematic --render-scale 1 \
+#   --graphics-disable motion-blur,depth-of-field
+world seed 123 resolution 4096 profile play km 80
+shot high-trail eye 36026 206.74 35410 heading 86 pitch -14 fov 64 hold 4 push 10 truck -3 pan 6 sway 0
+shot shoulder eye 36441.5 156.61 35350.7 heading -125 pitch 5 fov 60 hold 4 push 3.5 rise 1.8 truck -2 pan -5 sway 0
+shot joints eye 36436 159.53 35347 heading -128 pitch 7 fov 66 hold 4 truck 1.1 pan 5 tilt -5 sway 0
+shot rib eye 34308 326.34 37172 heading 86 pitch -9 fov 62 hold 4 push 9 truck 2 tilt -3 sway 0
+shot scarp eye 34614 320.46 36993 heading -54 pitch -6 fov 64 hold 4 push 7 truck 2.5 pan 4 sway 0
+shot valley eye 36013 227.15 35448 heading 133 pitch -24 fov 66 hold 4 push 21 truck 5 rise 14 pan -6 tilt 6 sway 0
