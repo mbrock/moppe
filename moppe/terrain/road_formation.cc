@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <set>
 #include <span>
 #include <tuple>
 #include <utility>
@@ -141,6 +142,103 @@ namespace moppe::terrain {
         result[i] = values[i] + 0.5f * shift;
       }
       return result;
+    }
+
+    // The survey says which side of a hill to go round. Set out a turn
+    // between its legs before cutting a bench or solving the grade.
+    // A cart road already has a fitted centre line. A footbridge has
+    // fixed abutments and its spans refer to the original stations.
+    void set_out_trails (RoadNetwork& network,
+                         const BilinearGround& bed,
+                         const FloodField& flood,
+                         plan_extent_t period) {
+      const auto key = [period] (plan_position_t p) {
+        p = wrap (p, period);
+        return std::pair { x_of (p), z_of (p) };
+      };
+      std::set<std::pair<meters_t, meters_t>> fixed;
+      for (const auto& road : network.roads)
+        if (road.points.size () > 1) {
+          fixed.insert (key (road.points.front ()));
+          fixed.insert (key (road.points.back ()));
+        }
+      for (const auto& place : network.places)
+        fixed.insert (key (place.at));
+
+      for (auto& path : network.roads) {
+        if (path.kind != Road::Kind::Footpath || path.points.size () < 3 ||
+            !path.bridges.empty () || !path.culverts.empty () ||
+            !path.tunnels.empty ())
+          continue;
+        const auto& spec =
+          tier_spec (path.tier == WayTier::FaintPath ? WayTier::FaintPath
+                                                     : WayTier::Trail);
+        const auto& knots = path.points;
+        std::vector<plan_position_t> line { knots.front () };
+        line.reserve (knots.size ());
+        const auto turn = [&] (std::size_t i) {
+          const auto p = knots[i];
+          const auto in = p - knots[i - 1], out = knots[i + 1] - p;
+          const auto leg = std::min (hypot (in), hypot (out));
+          if (leg < 2.f * u::m || fixed.contains (key (p)))
+            return false;
+          const auto a = direction_of (in), b = direction_of (out);
+          const auto sine = .5f * hypot (plan_value (b) - plan_value (a));
+          if (sine < .095f)
+            return false;
+          const auto cosine = .5f * hypot (plan_value (b) + plan_value (a));
+          if (cosine < .16f)
+            return false;
+
+          // A rational quadratic of weight cos(turn / 2) is a circle.
+          // Trim at most 44 percent of each leg so even the two noses
+          // of a switchback have a common tangent between them. The
+          // tip moves by trim * tan(turn / 4) at most.
+          const auto quarter = sine / (1.f + cosine);
+          const auto radius = 6.f * u::m + 2.f * spec.min_turn_radius;
+          const auto trim = std::min<meters_t> (
+            { .44f * leg, radius * (sine / cosine), 5.f * u::m / quarter });
+          for (const auto scale : { 1.f, .65f, .4f, .30f, .23f }) {
+            // A steep rock face may leave room only for a very tight
+            // turn. Both edges need to fit inside its radius. Don't
+            // bunch stations together where the arc is shortest.
+            const auto r = trim * scale * (cosine / sine);
+            if (r < spec.half_width + spec.shoulder ||
+                trim * scale < .8f * u::m)
+              break;
+            const auto steps = std::min (16.f, 8.f + 4.f * meters_value (r));
+            const int count = std::max (2, int (std::ceil (steps * quarter)));
+            const auto back = along (a, -trim * scale);
+            const auto ahead = along (b, trim * scale);
+            // Read the new ground against the nearest part of the old
+            // survey. Don't spend more than the bench cut on the turn,
+            // or shortcut the bank of a pond. Try a tighter radius.
+            const auto first = line.size ();
+            for (int j = 0; j <= count; ++j) {
+              const auto t = float (j) / count, u = 1.f - t;
+              const auto offset = (back * (u * u) + ahead * (t * t)) /
+                                  (u * u + 2.f * cosine * t * u + t * t);
+              const auto q = p + offset;
+              const auto leg_dir = 2 * j < count ? a : b;
+              const auto old =
+                p + along (leg_dir, meters_t (dot (offset, leg_dir)));
+              if (flood.water_depths ()[bed.nearest_cell (q)] > .01f * u::m ||
+                  abs (bed.at (q) - bed.at (old)) > spec.half_width * .75f)
+                break;
+              line.push_back (q);
+            }
+            if (line.size () == first + count + 1)
+              return true;
+            line.resize (first);
+          }
+          return false;
+        };
+        for (std::size_t i = 1; i + 1 < knots.size (); ++i)
+          if (!turn (i))
+            line.push_back (knots[i]);
+        line.push_back (knots.back ());
+        path.points = std::move (line);
+      }
     }
 
     // Work in metres along the trail, not in terrain cells. A single
@@ -2115,6 +2213,7 @@ namespace moppe::terrain {
     // across a drainage channel.
     auto bed = ground;
     bed.elevations = result.heights;
+    set_out_trails (network, bed, flood, period);
     for (auto& road : network.roads)
       if (road.kind == Road::Kind::Footpath && road.points.size () >= 2 &&
           road.bridges.empty ())

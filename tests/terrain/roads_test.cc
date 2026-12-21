@@ -401,6 +401,57 @@ namespace {
   }
 }
 
+MOPPE_TEST (a_trail_rounds_the_hillside_before_cutting_its_bench) {
+  const TerrainDomain domain (128, 128, 2.f * u::m, 2.f * u::m);
+  const std::vector<SurfaceElevation> ground (domain.size (), elevation (80));
+  const DrainageGraph drainage { .readings = DrainageReadings (domain) };
+  FloodField flood { .surface = FloodSurface (domain) };
+  const auto nose = plan_position (256.f, 100.f);
+  const auto start = plan_position (223.f, 100.f);
+  const auto end = plan_position (256.f, 137.f);
+  const auto bend = [&] (WayTier tier, bool fork) {
+    RoadNetwork network;
+    network.roads.push_back ({ .kind = Road::Kind::Footpath,
+                               .points = { start, nose, end },
+                               .tier = tier });
+    if (fork)
+      network.roads.push_back (
+        { .kind = Road::Kind::Footpath,
+          .points = { plan_position (0, 100), plan_position (35, 100) },
+          .tier = WayTier::FaintPath });
+    (void)form_roads (domain, ground, network, flood, drainage);
+    return network.roads.front ();
+  };
+  for (const auto tier : { WayTier::Trail, WayTier::FaintPath }) {
+    const auto trail = bend (tier, false);
+    const auto& p = trail.points;
+    MOPPE_CHECK (p.front () == start && p.back () == end);
+    MOPPE_CHECK (p.size () == trail.heights.size () &&
+                 p.size () == trail.outslope.size ());
+    for (std::size_t i = 1; i + 1 < p.size (); ++i) {
+      // The square corner has become a rideable arc with a tangent
+      // at each end. No chattering extra stations or shortcuts.
+      MOPPE_CHECK (length (p[i] - nose) > 2.f * u::m);
+      MOPPE_CHECK (length (p[i] - p[i - 1]) > .2f * u::m);
+      const auto a = direction_of (p[i] - p[i - 1]);
+      const auto b = direction_of (p[i + 1] - p[i]);
+      MOPPE_CHECK (dot (plan_value (a), plan_value (b)) > .96f);
+    }
+    // A branch arriving on the other side of the seam fixes the fork.
+    const auto pinned = bend (tier, true);
+    MOPPE_CHECK (std::ranges::contains (pinned.points, nose));
+  }
+  // An oxbow in the inside corner leaves both old legs dry.
+  auto& pond = spatial::get<standing_water_depth> (flood.surface);
+  for (int z = 51; z <= 55; ++z)
+    for (int x = 123; x <= 127; ++x)
+      pond[z * 128 + x] = .4f * standing_water_depth[u::m];
+  const auto dry = bend (WayTier::Trail, false);
+  const BilinearGround bed { domain, ground };
+  for (const auto p : dry.points)
+    MOPPE_CHECK (flood.water_depth_m (bed.nearest_cell (p)) == 0.f);
+}
+
 MOPPE_TEST (a_trail_benches_the_valley_side_and_sheds_water_downhill) {
   const auto land = valley_country ();
   RoadNetwork net;
