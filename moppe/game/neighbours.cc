@@ -13,7 +13,7 @@
 namespace moppe::game::market {
   namespace visits {
     using namespace company;
-    constexpr auto reach = .513f * m;
+    constexpr auto reach = Neighbours::reach;
     constexpr auto flowers = 1.32f * m / s;
     constexpr auto bread = 1.12f * m / s;
     constexpr auto climb = 5.3f * s / m;
@@ -40,7 +40,7 @@ namespace moppe::game::market {
       return false;
     const auto q = bench->local (at, period);
     return abs (x_of (q)) < SeatRoof::half_width && z_of (q) > SeatRoof::rear &&
-           z_of (q) < roof->front && y_of (q) > -.42f * u::m &&
+           z_of (q) < roof->front && y_of (q) > roof->lowest - .42f * u::m &&
            y_of (q) < SeatRoof::top (x_of (q)) - .117f * u::m;
   }
 
@@ -53,9 +53,10 @@ namespace moppe::game::market {
     const Track line { n.walk, n.stations, {} };
     const auto offset =
       terrain::torus_offset (plan (seat.at), line.at (n.meeting), period);
-    // Keep an open strip between the lip and both basket handles.
+    // One 2.5 m sheet from rear to drip. Keep an open strip between
+    // the lip and the passing feet even with the longest projection.
     SeatRoof hood;
-    hood.front = std::min (1.71f * m, length (offset) - 1.46f * m);
+    hood.front = std::min (1.81f * m, length (offset) - .88f * m);
     if (hood.front < 1.07f * m)
       return {};
     const auto level = [&] (meters_t x, meters_t z) {
@@ -72,11 +73,18 @@ namespace moppe::game::market {
     // the front. Pull back the overhang before losing it entirely.
     for (; hood.front >= 1.07f * m; hood.front -= .12f * m) {
       bool clear = true;
+      // The passing feet can be a step or two below the floorboard.
+      // Measure the lower end of the dry space on this slope too.
+      hood.lowest = std::min (hood.feet[0], hood.feet[1]);
       for (int a : { -1, 0, 1 }) {
         const auto x = a * SeatRoof::half_width;
-        for (auto z : { .75f * m, hood.front })
-          if (SeatRoof::top (x) - level (x, z) < 2.08f * m)
+        for (auto z :
+             { .75f * m, std::min (SeatRoof::row, hood.front), hood.front }) {
+          const auto y = level (x, z);
+          hood.lowest = std::min (hood.lowest, y);
+          if (SeatRoof::top (x) - y < 2.08f * m)
             clear = false;
+        }
       }
       if (clear)
         return hood;
@@ -103,7 +111,9 @@ namespace moppe::game::market {
     return found;
   }
 
-  bool arrange (Neighbours& n, const PlaceGround& land) {
+  bool arrange (Neighbours& n,
+                const PlaceGround& land,
+                std::optional<meters_t> meeting) {
     using namespace visits;
     auto& walk = n.walk;
     const auto& path = walk.points;
@@ -127,17 +137,29 @@ namespace moppe::game::market {
     Track line { walk, n.stations, {} };
     const int count = int (std::ceil (meters_value (total)));
     const auto pitch = total / count;
+    // A fitted pair of standing places may be halfway between the
+    // metre samples. Include that exact station in the ascent integral.
+    if (meeting && !(*meeting >= 5 * pitch && *meeting <= total - 5 * pitch))
+      return false;
+    const int fixed =
+      meeting ? int (std::lround (scalar_value (*meeting / pitch))) : -1;
+
+    const auto station = [&] (int i) {
+      return i == fixed ? *meeting : pitch * i;
+    };
     std::vector<meters_t> up (count + 1), down (count + 1);
     auto previous = height (land, path.front ());
     for (int i = 1; i <= count; ++i) {
-      const auto h = height (land, line.at (pitch * i));
+      const auto h = height (land, line.at (station (i)));
       up[i] = up[i - 1] + std::max (h - previous, meters_t {});
       down[i] = down[i - 1] + std::max (previous - h, meters_t {});
       previous = h;
     }
     auto best = 10000.f * s;
     for (int i = 5; i + 5 <= count; ++i) {
-      const auto at = pitch * i;
+      if (meeting && i != fixed)
+        continue;
+      const auto at = station (i);
       const auto a = at - reach;
       const auto b = total - at - reach;
       const auto t = a / flowers + climb * up[i] + .93f * s;

@@ -837,8 +837,14 @@ namespace moppe::game::market {
         const auto slot =
           0x87000000u + 2 * static_cast<std::uint32_t> (pair.garden) + i;
         const auto& fellow = scene.people[i];
-        person (
-          fellow.walker, slot, coat, style, false, false, nullptr, &fellow);
+        person (fellow.walker,
+                slot,
+                coat,
+                style,
+                pair.covered (fellow.walker.position, period),
+                false,
+                nullptr,
+                &fellow);
       }
       draw_gifts (dl, scene, eye, period, casting);
     }

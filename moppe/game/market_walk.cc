@@ -848,6 +848,94 @@ namespace moppe::game::market {
     }
   }
 
+  bool share_roof (Neighbours& n,
+                   const MarketDay& day,
+                   const ConvivialPlacesPlan& built,
+                   const PlacesPlan& places,
+                   const PlaceGround& land,
+                   const GroundLevel& fine) {
+    using namespace lanes;
+    // Keep knee room for the guest and shelter for both hands as
+    // they pass the baskets. Many seats have room for just the guest.
+    constexpr auto row = SeatRoof::row;
+    if (!n.bench || !n.worn || !n.roof || !fine ||
+        n.roof->front < row + .431f * m || !n.roof->through.points.empty ())
+      return false;
+    const auto period = land.period;
+    const company::Track walk { n.walk, n.stations, {} };
+    const auto mid = walk.at (n.meeting);
+    auto seat = n.bench->ground ();
+    seat.at = terrain::nearest_image (seat.at, mid, period);
+    const auto h = [&] (Point p) { return fine (terrain::wrap (p, period)); };
+    if (abs (h (seat.world (-Neighbours::reach, row)) -
+             h (seat.world (Neighbours::reach, row))) > .106f * m)
+      return false;
+    Court court { land, n.walk.points, {}, places.footbridges.get () };
+    court.protect (built, places, day);
+    court.claims.push_back (
+      { seat, 1.06f * m, Neighbours::tread + Neighbours::half_depth });
+
+    // Ease away from the through path, straighten for the last
+    // stride, then rejoin it. Survey both approaches before asking
+    // either neighbour to change their habit.
+    const auto side = x_of (seat.local (walk.at (n.meeting + 1.f * m))) >
+                          x_of (seat.local (walk.at (n.meeting - 1.f * m)))
+                        ? 1
+                        : -1;
+    for (int steps : { 12, 16, 20 }) {
+      constexpr auto pitch = .5f * m;
+      const auto span = steps * pitch;
+      const auto begin = n.meeting - span;
+      const auto end = n.meeting + span;
+      if (begin < 3.f * m || end > n.walk.distance - 3.f * m)
+        continue;
+      auto trial = n;
+      auto& path = trial.walk.points;
+      path.clear ();
+      auto& through = trial.roof->through;
+      push (through.points, walk.at (begin), period);
+      for (std::size_t k = 0; k < n.stations.size (); ++k)
+        if (n.stations[k] < begin)
+          push (path, n.walk.points[k], period);
+        else if (n.stations[k] < end)
+          push (through.points, n.walk.points[k], period);
+      push (through.points, walk.at (end), period);
+      through.distance = end - begin;
+      bool clear = true;
+      for (int i = -steps; i <= steps; ++i) {
+        const auto d = i * pitch;
+        const auto a = walk.at (n.meeting + d);
+        const auto b = seat.world (side * d, row);
+        const auto at = a + (b - a) * company::ease (span, 1.21f * m, abs (d));
+        if (i > -steps) {
+          const auto prev = path.back ();
+          const auto gap = length (at - prev);
+          if (gap < .2f * m || !passable (court, prev, at) ||
+              abs (h (at) - h (prev)) > .315f * gap + .014f * m) {
+            clear = false;
+            break;
+          }
+        }
+        push (path, at, period);
+      }
+      if (!clear)
+        continue;
+      const auto centre = path.size () - 1 - steps;
+      meters_t station {};
+      for (std::size_t i = 1; i <= centre; ++i)
+        station += length (path[i] - path[i - 1]);
+      for (std::size_t k = 0; k < n.stations.size (); ++k)
+        if (n.stations[k] > end)
+          push (path, n.walk.points[k], period);
+      if (!arrange (trial, land, station) || trial.join > n.join + 5.f * u::s ||
+          !course (path).follows (course (n.walk.points)))
+        continue;
+      n = std::move (trial);
+      return true;
+    }
+    return false;
+  }
+
   bool follow (Neighbours& n,
                const Crossing& hint,
                const MarketDay& day,
@@ -858,6 +946,8 @@ namespace moppe::game::market {
     if (hint.line.size () != Crossing::intervals + 1)
       return false;
     Neighbours trial = n;
+    trial.bench.reset ();
+    trial.roof.reset ();
     trial.pause = hint.pause;
     if (!find_lane (trial, day, built, places, land, hint.line) ||
         trial.walk.distance > 1.24f * n.walk.distance + 4.f * u::m ||

@@ -85,8 +85,19 @@ kitchen than on the sixteen-minute drive out of Älgvik.
    different walking speeds and each goes home with the other's basket.
    If you stay in the rain through their exchange, look again on a later
    visit. A seat with suitable ground behind it and standing room in
-   front can gain a little birch vault. The front is open to the path.
-   The hands, the flower basket and the loaf stay in view.
+   front can gain a little birch vault.
+4. Watch where they meet this time. If both approaches fit, the two
+   neighbours turn in under the eave. They can trade there in fair
+   weather too. Someone in a hurry can still pass straight by. A short
+   roof, a steep approach or a long detour leaves just the guest under
+   cover.
+
+At Sörtäppan the path before the roof was 121.93 m long. Sharing the
+roof moved the exchange 1.42 m uphill on the map. The neighbours walk
+122.53 m between the same two gates and meet 1.67 s later. There is
+room for the guest's boots on the boards even though the other two
+are standing on ground 44 cm lower. The map follows the walk to the
+seat. The old twelve metres of path remain on the ground.
 
 There is a specific limit on this memory. It applies to the walks the
 survey found between an available garden and an occupied kitchen.

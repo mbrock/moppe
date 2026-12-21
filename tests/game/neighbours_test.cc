@@ -386,6 +386,71 @@ MOPPE_TEST (market_rain_only_matters_at_a_busy_seat) {
     MOPPE_CHECK (!watch (seat, n.join + i * .125f * s, wet));
 }
 
+MOPPE_TEST (market_the_guest_leaves_room_for_both_baskets_and_the_old_path) {
+  using namespace test_garden_lane;
+  Street a;
+  a.day.neighbours = a.walks ();
+  auto& n = a.day.neighbours.front ();
+  const auto period = a.land.period;
+  Footfall guest;
+  const auto out = walk_by (a, guest, false, 8.f * m, true);
+  MOPPE_CHECK (follow (n, out, a.day, a.built, a.places, a.land, surface));
+  MOPPE_CHECK (n.bench.has_value ());
+  const auto try_sharing = [&] (const GroundLevel& h) {
+    return share_roof (n, a.day, a.built, a.places, a.land, h);
+  };
+  MOPPE_CHECK (!try_sharing (surface));
+  n.roof = shelter (n, period, surface);
+  MOPPE_CHECK (n.roof && n.roof->depth () < 2.5f * m);
+  const auto old = n;
+  const auto seat = *n.bench;
+  const auto high = [&] (plan_position_t q) {
+    return 50.f * m + x_of (seat.ground ().local_offset (
+                        terrain::torus_offset (plan (seat.at), q, period))) *
+                        .3f;
+  };
+  MOPPE_CHECK (!try_sharing (high));
+  const auto falling = [&] (plan_position_t q) {
+    const auto at = terrain::torus_offset (plan (seat.at), q, period);
+    return 50.f * m - z_of (seat.ground ().local_offset (at)) * .34f;
+  };
+  n.roof = shelter (n, period, falling);
+  const auto toe = seat.ground ().world ({}, SeatRoof::row);
+  MOPPE_CHECK (n.covered (at_height (toe, falling (toe)), period));
+  MOPPE_CHECK (!n.covered (at_height (toe, 48.f * m), period));
+  n.roof = old.roof;
+  n.roof->front = 1.53f * m;
+  MOPPE_CHECK (!try_sharing (surface));
+  n.roof = old.roof;
+  MOPPE_CHECK (n.walk.points == old.walk.points && n.join == old.join);
+
+  MOPPE_CHECK (try_sharing (surface));
+  MOPPE_CHECK (!try_sharing (surface));
+  MOPPE_CHECK (n.walk.points.front () == old.walk.points.front ());
+  MOPPE_CHECK (n.walk.points.back () == old.walk.points.back ());
+  MOPPE_CHECK (n.join != old.join);
+  const auto& straight = n.roof->through;
+  MOPPE_CHECK (straight.points.size () >= 2 && straight.distance >= 12.f * m);
+  for (auto p : { straight.points.front (), straight.points.back () })
+    MOPPE_CHECK (std::ranges::find (n.walk.points, p) != n.walk.points.end ());
+  const auto offer = next_call (a.day, seat.at, period, {});
+  MOPPE_CHECK (offer.has_value ());
+  MOPPE_CHECK_NEAR (
+    seconds_value (offer->wait), seconds_value (n.join) - 7.f, .01f);
+  for (int i = 0; i <= 94; ++i) {
+    const auto trade = exchange (n, n.join + (i * .1f) * s, surface);
+    for (const auto& person : trade.people) {
+      const auto at = person.walker.position;
+      MOPPE_CHECK (n.covered (at, period));
+      const auto q = seat.local (at, period);
+      MOPPE_CHECK (z_of (q) >
+                   Neighbours::tread + Neighbours::half_depth + .47f * m);
+    }
+    for (const auto& basket : trade.baskets)
+      MOPPE_CHECK (n.covered (basket.handle.at, period));
+  }
+}
+
 MOPPE_TEST (market_the_atlas_can_find_a_walk_before_you_get_there) {
   using namespace test_garden_lane;
   Street a;

@@ -7,7 +7,8 @@
 
 namespace moppe::game::market {
   // A little open front facing the lane. Both feet are behind the seat.
-  // Leave the exchange itself under the sky.
+  // If both approaches fit, neighbours step under the lip to trade.
+  // Leave the older path open to everyone going straight past.
   struct SeatRoof {
     static constexpr auto half_width = 1.21f * u::m;
     static constexpr auto radius = .976f * u::m;
@@ -15,8 +16,11 @@ namespace moppe::game::market {
     static constexpr auto rear = -.638f * u::m;
     static constexpr auto height = 2.532f * u::m;
     static constexpr auto rise = .317f * u::m;
-    meters_t front {};
+    // Two people stand shoulder to the lane, either side of the guest.
+    static constexpr auto row = 1.294f * u::m;
+    meters_t front {}, lowest {};
     std::array<meters_t, 2> feet {};
+    SiteTrail through;
 
     meters_t depth () const {
       return front - rear;
@@ -32,6 +36,7 @@ namespace moppe::game::market {
   struct Neighbours {
     std::size_t garden {}, farm {};
     SiteFrame gate, door;
+    static constexpr auto reach = .513f * u::m;
     static constexpr meters_t hook_side = .545f * u::m;
     static constexpr meters_t hook_height = 1.124f * u::m;
     SiteTrail walk;
@@ -67,7 +72,16 @@ namespace moppe::game::market {
                   const PlaceGround&,
                   std::span<const plan_position_t> footsteps = {});
 
-  bool arrange (Neighbours&, const PlaceGround&);
+  bool arrange (Neighbours&,
+                const PlaceGround&,
+                std::optional<meters_t> meeting = {});
+
+  bool share_roof (Neighbours&,
+                   const MarketDay&,
+                   const ConvivialPlacesPlan&,
+                   const PlacesPlan&,
+                   const PlaceGround&,
+                   const GroundLevel&);
 
   const Neighbours* lane_by (const MarketDay*, position_t, plan_extent_t);
 
