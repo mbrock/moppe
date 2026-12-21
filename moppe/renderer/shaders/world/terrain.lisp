@@ -1241,9 +1241,33 @@
                      :x)))
     `(let* ((span (/ (swizzle ,lattice :w) (swizzle ,lattice :x)))
             (heath-uv (* ,uv (detail-world-scale span)))
-            (heath-drift ,(grain *detail-region*)))
-       (vec2 (heath-plant ,(grain *detail-macro*) heath-drift 0.5 0.5)
-             heath-drift))))
+            (heath-drift ,(grain *detail-region*))
+            (heath-patch ,(grain *detail-macro*)))
+       (vec3 (heath-plant heath-patch heath-drift 0.5 0.5)
+             heath-drift heath-patch))))
+
+;;; Across an open ridge soil stays in long pockets between the rock
+;;; ribs. Wind-scoured ground and deeper turf alternate over tens of
+;;; metres. The same edge decides where grass takes root, right out to
+;;; the distant sward. Whole cycles over the 5 km reference period.
+(define-shader-function pavement-soil (xz moisture patch drift up)
+  (let* ((course (+ (dot xz (vec2 0.025 0.0124))
+                    (* 0.57 drift) (* 0.13 patch)))
+         (seam (abs (- (fract course) 0.5))))
+    (+ 0.595 (* 0.85 (- drift 0.5)) (* 0.62 (- patch 0.5))
+       (* -0.15 (- 1.0 (smoothstep 0.81 0.975 up)))
+       (* 0.42 (- moisture 0.18))
+       (* 0.16 (- 0.5 (smoothstep 0.055 0.33 seam))))))
+
+(define-shader-function pavement-sward (soil moisture)
+  (let* ((depth (smoothstep 0.51 0.90 (+ soil (* 0.43 (- moisture 0.24))))))
+    (mix (vec3 0.565 0.465 0.254) (vec3 0.295 0.36 0.147) depth)))
+
+;;; Granite holds less soil than the limestone pavement. Keep a few
+;;; deep, sheltered pockets in the flats and scour the steep faces bare.
+(define-shader-function exposed-granite (rock pocket up)
+  (* rock (- 1.0 (* 0.79 (smoothstep 0.86 0.99 up)
+                   (smoothstep 0.65 0.91 pocket)))))
 
 ;;; -- the ground's surface --------------------------------------------------
 ;;;
@@ -1472,7 +1496,8 @@
          ;; Soil gathers at the seams. The thin green rim holds water
          ;; below dry, straw-coloured cushions. Leave a few joints open
          ;; among the slabs, with a dark line at the toe of the turf.
-         (alvar-bed (+ patch (* 0.54 (- fleck 0.5)) (* 0.22 (- grain 0.5))
+         (pocket (pavement-soil (swizzle world :xz) moisture patch drift up))
+         (alvar-bed (+ pocket (* 0.36 (- fleck 0.5)) (* 0.19 (- grain 0.5))
                        (* 0.095 alvar-grike-halo) (* -0.06 alvar-grike)))
          (alvar-turf (band alvar-bed 0.50))
          (alvar-fringe (* (smoothstep 0.34 0.48 alvar-bed)
@@ -1480,15 +1505,15 @@
          (dry-sward (smoothstep 0.38 0.76
                                 (+ (* 0.62 fleck) (* 0.38 grain)
                                    (* -0.24 alvar-grike-halo))))
-         (alvar-turf-col (* (mix (vec3 0.32 0.36 0.14)
-                                 (vec3 0.56 0.49 0.246) dry-sward)
+         (alvar-turf-col (* (pavement-sward pocket moisture)
+                            (mix 0.87 1.14 dry-sward)
                             (- 1.0 (* 0.18 sprig))))
          (grike-fill (mix (vec3 0.245 0.218 0.16) alvar-turf-col
                           (smoothstep 0.35 0.70 patch)))
          (pavement (mix (* alvar-lichen (- 1.0 (* 0.21 alvar-grike-halo)))
                         grike-fill (* 0.94 alvar-grike)))
          (alvar (* (mix pavement alvar-turf-col alvar-turf)
-                   (- 1.0 (* 0.137 alvar-fringe))))
+                   (- 1.0 (* 0.20 alvar-fringe))))
          ;; The spring fen: brown moss gone vivid green in the hard water,
          ;; sedge, the glossy leaves of marsh marigold, and the seep's
          ;; runnels, stained ochre where the spring's iron settles out.
@@ -1611,7 +1636,7 @@
          (lip-rock (mix granite (vec3 0.30 0.315 0.15) (* 0.30 joint-moss)))
          (jointed (mix (* lip-rock (- 1.0 (* 0.12 joint-halo)))
                        (vec3 0.21 0.195 0.15) (* 0.48 opened-joint)))
-         (bare-rock (band (+ rock-share (* 0.50 edge)
+         (bare-rock (band (+ (exposed-granite rock-share pocket up) (* 0.50 edge)
                              (* -0.12 (- mat 0.50))) 0.45))
          (scoured (mix soil jointed bare-rock))
          (channel (- 1.0 (smoothstep 2.0 6.0 (abs shore))))

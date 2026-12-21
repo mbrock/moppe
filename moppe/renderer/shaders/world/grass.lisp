@@ -106,7 +106,10 @@
                       (* 0.88 riparian)))
          ;; Apply the same exclusions to woodland flowers, ferns, grass
          ;; and the shrubs. Leave the sheltered margins for colonisation.
-         (soil (* (- 1.0 (smoothstep 0.30 0.48 (swizzle bedrock :x)))
+         (pocket (pavement-soil xz moisture (swizzle heath :z)
+                                (swizzle heath :y) up))
+         (exposure (exposed-granite (swizzle bedrock :x) pocket up))
+         (soil (* (- 1.0 (smoothstep 0.30 0.48 exposure))
                   (- 1.0 (smoothstep 0.39 0.57 (swizzle scars :z)))))
          (rooted (* smothered light damp standable cleared variation alpine
                     (- 1.0 snow) ashore))
@@ -120,10 +123,12 @@
          ;; floor that still reads as a sward.
          ;; Lichen, sphagnum, and the alvar's pavement hold their ground
          ;; against it; grass keeps to their hollows.
+         (alvar (smoothstep 0.15 0.45 (swizzle more :z)))
+         (sward (smoothstep 0.49 0.68 pocket))
          (holds (* standable cleared alpine (- 1.0 snow) ashore
                    (- 1.0 (* 0.85 (smoothstep 0.15 0.45 (swizzle plants :x))))
                    (- 1.0 (* 0.60 (smoothstep 0.15 0.45 (swizzle plants :w))))
-                   (- 1.0 (* 0.70 (smoothstep 0.15 0.45 (swizzle more :z))))))
+                   (mix 1.0 sward alvar)))
          ;; The spring fen's sedge stands lush and green.
          (fen (smoothstep 0.12 0.45 (swizzle bedrock :y)))
          ;; Fireweed stands tall among the blades; grazing crops them.
@@ -217,7 +222,7 @@
      :blade-tint (mix (mix
                   (mix (mix (mix (mix tint (vec3 0.56 0.58 0.26)
                                      (smoothstep 0.1 0.4 (swizzle more :y)))
-                                (vec3 0.58 0.55 0.30)
+                                (* (pavement-sward pocket moisture) 1.12)
                                 (smoothstep 0.1 0.4 (swizzle more :z)))
                            (mix (mix (* (heath-colour (swizzle heath :x)
                                                             moisture 0.04)
@@ -2100,7 +2105,7 @@
 
 (define-shader-abstraction plant-medium (point land flr g rise stand uv)
   `(read-grass-medium ,point ,land ,flr (swizzle ,g :y) ,rise
-                      (swizzle habitat :y) ,stand (vec2 0.5 0.5)
+                      (swizzle habitat :y) ,stand (vec3 0.5 0.5 0.5)
                       (sample-level plants linear-repeat ,uv 0.0)
                       (sample-level more-plants linear-repeat ,uv 0.0)
                       (sample-level scars linear-repeat ,uv 0.0)
