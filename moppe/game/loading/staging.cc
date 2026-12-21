@@ -273,7 +273,8 @@ namespace moppe {
                              : nullptr;
         if (which.starts_with ("find:")) {
           map.show (MapSheet::View::Whole);
-          map.search.emplace ().append (which.substr (5));
+          map.search = MapSheet::Search {};
+          map.search->append (which.substr (5));
         } else if (which == "market") {
           if (!m_heads_up.market_map (hud_world ()))
             map.show (MapSheet::View::Near);
