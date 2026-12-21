@@ -531,6 +531,10 @@ namespace moppe::game {
     if (target.arrival && !s.arrival)
       m_chime = 0;
     s.arrival = target.arrival;
+    if (target.wagtail.gain > proportion_t {} &&
+        s.wagtail.gain == proportion_t {})
+      m_tsi_litt = 0;
+    s.wagtail = target.wagtail;
     m_voice.follow (target.body);
     m_soles.follow (target.boots);
     for (auto& frame : frames) {
@@ -549,6 +553,21 @@ namespace moppe::game {
         };
         chime =
           bell (660.f * u::Hz, age) + bell (990.f * u::Hz, age - .15f * u::s);
+      }
+      // Tsi-litt: a thin rising pickup, a gap, then a falling slur.
+      Sample pied {};
+      if (m_tsi_litt < rate / 4) {
+        const auto age = m_tsi_litt++ * sample;
+        const bool second = age >= .092f * u::s;
+        const auto t =
+          second ? (age - .092f * u::s) / (.135f * u::s) : age / (.064f * u::s);
+        const auto x = scalar_value (t);
+        if (x < 1.f) {
+          const auto hz = second ? 6280.f - 2640.f * x : 4330.f + 1430.f * x;
+          const auto phase = cycle (m_wagtail, hz * u::Hz);
+          pied = .041f * std::sin (PI * x) *
+                 (std::sin (phase) + .15f * std::sin (2 * phase));
+        }
       }
       const auto move = [&] (Sound& sound, Sound goal, seconds_t tail) {
         follow (
@@ -680,6 +699,7 @@ namespace moppe::game {
         const auto pan = (.064f + ear.pop) * noise ();
         const auto environment =
           level (s.whistle) * calls + level (s.trumpet) * brass +
+          level (s.wagtail) * pied +
           level (s.wings) * .28f * (ear.air - ear.bass) +
           bed * (wash + song * (i ? .54f : 1.f)) + level (s.horn) * horn +
           echo + level (s.diesel) * engine + level (s.bike.pipe) * bike +

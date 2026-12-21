@@ -38,7 +38,7 @@ namespace moppe::game {
       roost,
       passage
     };
-    enum class Voice { whistle, trumpet, silent };
+    enum class Voice { whistle, trumpet, silent, tsi_litt };
     struct Species {
       meters_t span;
       frequency_t beat;
@@ -60,11 +60,15 @@ namespace moppe::game {
       seconds_t lift {}, safe {};
       radians_t escape {};
       bool returning = false;
+      // A solitary wagtail has several alternative seats.
+      int perch = 0, destination = 0;
     };
     struct Pose {
       position_t feet;
       radians_t yaw, pitch, bank, stroke;
       proportion_t spread;
+      radians_t tail {}, stride {}, pick {};
+      proportion_t fan {};
     };
 
     std::vector<Flock> settle (const WorldPlaces&,

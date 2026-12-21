@@ -1,9 +1,15 @@
 # Wild birds
 
-Common starlings and common cranes use `moppe::game::sky` in
-`moppe/game/flocks.hh`. The [field guide](landscapes/birds.md) covers all
-nine `Kind`s. The other seven have initial measurements in `traits`, not
-live populations. Barn poultry still use `hens.hh`.
+Wild birds use `moppe::game::sky` in `moppe/game/flocks.hh`. The
+[field guide](landscapes/birds.md) covers all nine `Kind`s. `settle`
+determines which ones live in the world. Barn poultry still use `hens.hh`.
+
+`tools/record OUT.mp4 wagtail` follows the white wagtail on the cottage
+gate. Approach from outside the left post. Stop just inside 7 m and it
+waits on the next post. Come closer and it crosses to the stone. On roads
+near bus stops and on open shores, watch for short runs and a peck
+before the tail pumps. Each bird uses three seats in turn, with `lift`
+timing the run-up and flight and `safe` timing the stay since touchdown.
 
 ## Add an encounter
 

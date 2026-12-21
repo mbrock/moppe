@@ -89,6 +89,7 @@
 #   boat-fish out in the boat, drifting, landing two, and under way again
 #                                                 (MOPPE_WALK=boat-fish)
 #   birds     approach starlings on the cottage fence and follow the flush
+#   wagtail   follow a white wagtail from gatepost to stone, with sound
 #   cranes    fly alongside the V crossing the water
 #   murmuration  a fold of starlings above the water at dusk
 #   animals   the stock grazing, seen from beside them, and walked up to
@@ -502,6 +503,9 @@ case $scene in
         'wait 8' 'down W' 'wait .7' 'down A' 'wait .4' 'up A'
         'wait .6' 'up W')
     fi ;;
+  wagtail) stage MOPPE_WALK=wagtail MOPPE_HUD=none MOPPE_WEATHER=clear MOPPE_CLOCK=9
+    if [[ -z $sound ]]; then audio=1; fi
+    : "${seconds:=6}" ;;
   birds|cranes|murmuration)
     stage MOPPE_WALK="$scene" MOPPE_HUD=none MOPPE_WEATHER=clear
     if [[ $scene == murmuration ]]; then

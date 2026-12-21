@@ -56,6 +56,7 @@ namespace moppe::game {
     proportion_t wind {}, canopy {}, wind_shadow {}, river_shadow {}, birds {};
     Sound river, horn, diesel, sizzle;
     Sound whistle, trumpet, wings;
+    Sound wagtail;
     proportion_t farewell {}, throttle {}, downshift {};
     SaunaSound sauna;
     Sound fire, stones;
@@ -80,6 +81,8 @@ namespace moppe::game {
     std::mutex m_mutex;
     Soundscape m_target, m_now;
     int m_chime = rate;
+    int m_tsi_litt = rate;
+    radians_t m_wagtail {};
     proportion_t m_duck {}, m_immersed {};
     std::uint32_t m_seed = 73491;
     radians_t m_reed {}, m_fifth {}, m_motor {}, m_gust {}, m_swell {};

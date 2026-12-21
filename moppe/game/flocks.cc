@@ -1,9 +1,12 @@
+#include <moppe/game/bird_shore.hh>
 #include <moppe/game/flocks.hh>
 #include <moppe/game/forest.hh>
+#include <moppe/game/wagtail.hh>
 #include <moppe/game/world_places.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/runtime/decision.hh>
 #include <moppe/shared/building_render.hh>
+#include <moppe/spatial/geometry.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -15,7 +18,12 @@ namespace moppe::game::sky {
     // are starting points from docs/landscapes/birds.md for new encounters.
     static constexpr auto pace = u::m / u::s;
     static constexpr Species profiles[] {
-      { .28f * u::m, 11.f * u::Hz, 7.f * u::m, 9.f * pace, 3.f * u::m },
+      { .28f * u::m,
+        11.f * u::Hz,
+        7.f * u::m,
+        9.f * pace,
+        1.f * u::m,
+        Voice::tsi_litt },
       { .24f * u::m, 16.f * u::Hz, 5.f * u::m, 7.f * pace, 6.f * u::m },
       { .34f * u::m, 8.f * u::Hz, 6.f * u::m, 12.f * pace, 4.f * u::m },
       { .39f * u::m,
@@ -145,6 +153,56 @@ namespace moppe::game::sky {
         }
       }
     }
+    // One bird per run, with three successive refuges. Leave the
+    // starlings the other half of the gate.
+    if (house.valid) {
+      const auto frame = building_frame (house.building);
+      const auto post = [&] (meters_t x) {
+        return position (frame.transform_point (
+          Vec3 (meters_value (x),
+                meters_value (mesh_primitives::RailFence {}.height),
+                4.6f)));
+      };
+      add (Site::fence,
+           { post (-4.8f * u::m),
+             post (-2.2f * u::m),
+             position (frame.transform_point (
+               displacement_value (LittleHousePlan::gate_stone))) },
+           Kind::wagtail,
+           1);
+    }
+    // Forage in the middle so either approach leaves somewhere to go.
+    const auto feeding_run = [&] (Site site, std::vector<position_t> lane) {
+      if (lane.size () != 3)
+        return;
+      add (site, std::move (lane), Kind::wagtail, 1);
+      auto& bird = out.back ();
+      bird.perch = bird.destination = 1;
+      bird.centre = bird.seats[1];
+      bird.safe = fraction () * 4.8f * u::s;
+    };
+    for (const auto& stop : places.bus.stops ()) {
+      std::vector<position_t> lane;
+      for (int i : { -1, 0, 1 }) {
+        const auto p = plan (places.bus.point (stop.along + i * 10.f * u::m));
+        if (ground.dry (p) && land.on_road (p, 1.f * u::m, false))
+          lane.push_back (terrain::at_elevation (p, ground.ground (p)));
+      }
+      feeding_run (Site::field, std::move (lane));
+    }
+    for (const auto& bank : bird_shores (land, home, seed ^ 0xabaU)) {
+      std::vector<position_t> strand;
+      const auto side = spatial::left_of (bank.out);
+      for (int i : { -1, 0, 1 }) {
+        const auto p = plan (bank.feet) + plan (along (side, i * 6.f * u::m));
+        const auto at = terrain::at_elevation (p, land.elevation (p));
+        if (ground.dry (p) && y_of (at) > bank.level &&
+            y_of (at) < bank.level + .45f * u::m &&
+            ground.pasture (p).forest < .15f * proportion[one])
+          strand.push_back (at);
+      }
+      feeding_run (Site::bank, std::move (strand));
+    }
     return out;
   }
 
@@ -198,6 +256,10 @@ namespace moppe::game::sky {
     const bool awake = hour >= 5 && hour < 21;
     for (auto& f : flocks) {
       const auto& bird = traits (f.kind);
+      if (f.kind == Kind::wagtail) {
+        wagtail::step (f, ground, visitors, awake, dt);
+        continue;
+      }
       if (f.site == Site::roost) {
         const auto dusk = std::min ((hour - 16.5) * 4, (18. - hour) * 4);
         f.count = int (320 * std::clamp (dusk, 0., 1.));
@@ -257,6 +319,8 @@ namespace moppe::game::sky {
   }
 
   Pose pose (const Flock& f, int i, play_time_t now) {
+    if (f.kind == Kind::wagtail)
+      return wagtail::pose (f);
     const auto& bird = traits (f.kind);
     const auto t = seconds_between (now, play_time (0));
     const auto phase = (f.seed % 101 * .13f + i * 2.4f) * u::rad;

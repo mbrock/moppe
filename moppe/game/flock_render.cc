@@ -60,6 +60,120 @@ namespace moppe::game::sky {
       dl.end ();
     }
 
+    struct Oval {
+      render::DrawList& dl;
+      void
+      operator() (displacement_t at, Vec3 radii, DisplayColor color) const {
+        dl.push ();
+        dl.translate (at);
+        dl.scale (radii);
+        dl.color (color);
+        dl.sphere (1.f, 9, 6);
+        dl.pop ();
+      }
+    };
+
+    void wagtail_body (render::DrawList& dl,
+                       const Pose& p,
+                       bool close,
+                       radians_t glance) {
+      const DisplayColor soot (.055f, .06f, .073f), silver (.49f, .52f, .55f),
+        snow (.97f, .965f, .92f);
+      const Oval oval { dl };
+      const auto folded = 1.f - p.spread.numerical_value_in (one);
+      // The white outer rectrices open like scissors just before touchdown.
+      dl.push ();
+      dl.translate (0, .016f, -.1f);
+      dl.rotate (p.tail, 1, 0, 0);
+      const auto width = .037f + .085f * p.fan.numerical_value_in (one);
+      dl.normal (Vec3 (0, 1, 0));
+      dl.begin (render::Prim::Triangles);
+      for (auto side : { -1.f, 1.f }) {
+        const auto edge = width * side;
+        dl.color (soot);
+        dl.vertex (0, 0, 0);
+        dl.vertex (0, 0, -.32f);
+        dl.vertex (.76f * edge, .01f, -.31f);
+        dl.vertex (0, 0, 0);
+        dl.vertex (.76f * edge, .01f, -.31f);
+        dl.vertex (.024f * side, .01f, 0);
+        dl.color (snow);
+        dl.vertex (.024f * side, .01f, 0);
+        dl.vertex (.76f * edge, .01f, -.31f);
+        dl.vertex (edge, .019f, -.295f);
+      }
+      dl.end ();
+      dl.pop ();
+      if (!close) {
+        dl.begin (render::Prim::Triangles);
+        dl.color (silver);
+        dl.vertex (0, .11f, .15f);
+        dl.vertex (0, -.064f, .08f);
+        dl.vertex (0, .02f, -.18f);
+        dl.color (snow);
+        dl.vertex (-.065f, 0, .11f);
+        dl.vertex (.065f, 0, .11f);
+        dl.vertex (0, 0, -.17f);
+        dl.end ();
+        return;
+      }
+      oval (displacement ({}, -.01f * u::m, .012f * u::m),
+            { .063f, .064f, .132f },
+            snow);
+      oval (displacement ({}, .023f * u::m, -.016f * u::m),
+            { .062f, .05f, .134f },
+            silver);
+      for (auto side : { -1.f, 1.f }) {
+        if (folded > .05f) {
+          dl.push ();
+          dl.translate (side * .049f, .009f, -.064f);
+          dl.rotate (-.13f * side * u::rad, 0, 1, 0);
+          dl.scale (folded, 1, 1);
+          oval ({}, { .022f, .044f, .132f }, soot);
+          for (auto row : { 0, 1 })
+            oval (displacement (
+                    .019f * side * u::m, .004f * u::m, -.039f * row * u::m),
+                  { .005f, .034f, .007f },
+                  snow);
+          dl.pop ();
+          dl.push ();
+          dl.translate (side * .025f, -.04f, 0);
+          dl.rotate (p.stride * side + (1.f - folded) * 1.5f * u::rad, 1, 0, 0);
+          oval (displacement ({}, -.048f * u::m, {}),
+                { .004f, .051f, .004f },
+                soot);
+          oval (displacement ({}, -.095f * u::m, .011f * u::m),
+                { .007f, .005f, .038f },
+                soot);
+          dl.pop ();
+        }
+      }
+      dl.push ();
+      dl.rotate (p.pick, 1, 0, 0);
+      oval (displacement ({}, .04f * u::m, .097f * u::m),
+            { .054f, .067f, .057f },
+            soot);
+      dl.translate (0, .056f + .043f * folded, .117f);
+      dl.rotate (glance * folded, 0, 1, 0);
+      oval ({}, { .053f, .055f, .061f }, soot);
+      oval (displacement ({}, -.003f * u::m, .022f * u::m),
+            { .054f, .045f, .05f },
+            snow);
+      for (auto side : { -1.f, 1.f }) {
+        oval (displacement (side * .052f * u::m, .008f * u::m, .03f * u::m),
+              { .006f, .01f, .01f },
+              soot);
+        oval (displacement (side * .057f * u::m, .011f * u::m, .033f * u::m),
+              { .002f, .002f, .002f },
+              snow);
+      }
+      dl.color (soot);
+      dl.translate (0, -.008f, .06f);
+      dl.scale (1, .7f, 1);
+      dl.cone (.015f, .066f, 8, 1);
+      dl.pop ();
+    }
+
     void body (render::DrawList& dl,
                const Pose& p,
                bool crane,
@@ -84,15 +198,7 @@ namespace moppe::game::sky {
         dl.end ();
         return;
       }
-      const auto oval =
-        [&] (displacement_t at, Vec3 radii, DisplayColor color) {
-          dl.push ();
-          dl.translate (at);
-          dl.scale (radii);
-          dl.color (color);
-          dl.sphere (1.f, 9, 6);
-          dl.pop ();
-        };
+      const Oval oval { dl };
       const auto folded = 1.f - p.spread.numerical_value_in (one);
       oval ({}, { .071f, .075f, .143f }, mantle);
       oval (displacement ({}, .012f * u::m, -.14f * u::m),
@@ -198,8 +304,10 @@ namespace moppe::game::sky {
         const auto p = pose (f, i, now);
         const auto at =
           terrain::nearest_image (p.feet, camera.position, period);
-        const auto close = portraits && f.site != Site::roost &&
-                           (at - camera.position).magnitude () < span * 9.f;
+        const bool pied = f.kind == Kind::wagtail;
+        const auto close =
+          portraits && f.site != Site::roost &&
+          (at - camera.position).magnitude () < span * (pied ? 36.f : 9.f);
         if (close)
           --portraits;
         const bool crane = f.kind == Kind::crane;
@@ -213,7 +321,10 @@ namespace moppe::game::sky {
         dl.rotate (p.bank, 0, 0, 1);
         const auto look =
           libm::sin ((seconds_into_play (now) * 2.5f + i * 4.f) * u::rad);
-        body (dl, p, crane, close, .91f * look * u::rad);
+        if (pied)
+          wagtail_body (dl, p, close, .56f * look * u::rad);
+        else
+          body (dl, p, crane, close, .91f * look * u::rad);
         wings (dl, p, close, crane);
         dl.pop ();
       }

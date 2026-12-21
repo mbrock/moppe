@@ -5,6 +5,7 @@
 #include <moppe/game/market_company.hh>
 #include <moppe/game/riga_play.hh>
 #include <moppe/game/sauna_ladder.hh>
+#include <moppe/game/wagtail.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/shared/irrigation_audio.hh>
 #include <moppe/shared/riga_sites.hh>
@@ -100,6 +101,15 @@ namespace moppe::game {
                     (.5f + .5f * libm::sin (leader.stroke));
       if (wings.gain > scene.wings.gain)
         scene.wings = wings;
+      if (voice == sky::Voice::tsi_litt) {
+        const auto age = flock.lift - sky::wagtail::run_up (flock);
+        if (age > seconds_t {} && age < .25f * u::s) {
+          const auto sound = source (leader.feet, 28.f * u::m);
+          if (sound.gain > scene.wagtail.gain)
+            scene.wagtail = sound;
+        }
+        continue;
+      }
       const auto phrase =
         std::fmod (seconds_into_play (now) + flock.seed % 13, 13.);
       if (phrase < .21 || (phrase > .37 && phrase < .54) ||

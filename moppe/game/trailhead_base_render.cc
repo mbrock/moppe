@@ -3946,6 +3946,15 @@ namespace moppe::game {
         emit_fence (dl, -4.8f * u::m, -2.2f * u::m, 4.6f * u::m);
         emit_fence (dl, 0.6f * u::m, 4.8f * u::m, 4.6f * u::m);
 
+        // Low granite shoulder across the driveway from the gate.
+        dl.push ();
+        dl.translate (LittleHousePlan::gate_stone);
+        dl.translate (0, -.35f, 0);
+        dl.scale (.57f, .35f, .41f);
+        dl.color (.44f, .425f, .39f);
+        dl.sphere (1.f, 9, 6);
+        dl.pop ();
+
         // Stacked birch firewood pile beside the right side wall (+X).
         for (int row = 0; row < 4; ++row) {
           const meters_t y =

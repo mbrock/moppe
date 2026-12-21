@@ -91,6 +91,34 @@ MOPPE_TEST (a_machine_across_the_seam_flushes_the_same_birds_for_both_players) {
   MOPPE_CHECK (sky::pose (flock, 0, play_time (55)).feet == seat);
 }
 
+MOPPE_TEST (wagtail_waits_on_the_next_post_until_a_second_approach) {
+  const auto ground = animals_test_country ();
+  const auto gate = position (Vec3 (0, 101, 0));
+  const auto post = position (Vec3 (2.6f, 101, 0));
+  const auto stone = position (Vec3 (9, 100, 1));
+  sky::Flock f { .kind = sky::Kind::wagtail,
+                 .site = sky::Site::fence,
+                 .seats = { gate, post, stone },
+                 .count = 1,
+                 .centre = gate };
+  const auto approach = [&] (meters_t gap) {
+    const Presence walker[] {
+      { .position = gate + as_move (displacement ({}, {}, gap)) }
+    };
+    for (int i = 0; i < 60; ++i)
+      sky::step ({ &f, 1 },
+                 ground,
+                 walker,
+                 play_time (i / 30.),
+                 clock_time (9),
+                 (1.f / 30) * u::s);
+    return sky::pose (f, 0, play_time (2)).feet;
+  };
+  MOPPE_CHECK (approach (8.f * u::m) == gate);
+  MOPPE_CHECK (approach (6.8f * u::m) == post);
+  MOPPE_CHECK (approach (5.f * u::m) == stone);
+}
+
 MOPPE_TEST (the_evening_flock_fits_in_one_distant_draw) {
   sky::Flock flock { .site = sky::Site::roost,
                      .centre = position (Vec3 (0, 0, 110)) };
