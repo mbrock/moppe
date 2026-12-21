@@ -1952,6 +1952,19 @@ MOPPE_TEST (external_railway_tunnel_bore_shares_cutouts_with_custom_vault) {
   MOPPE_CHECK (
     !surface.inside_tunnel (at_height (mid, 82.0f * u::m)).has_value ());
 
+  // The lens reaches the rounded end of the spatial query before the
+  // portal. Approaching head on, it still sees the full height at centre.
+  for (const auto x : { 197.f, 403.f, 1197.f }) {
+    const auto head =
+      surface.inside_tunnel (at_height (plan_position (x, 500.f), 65.f * u::m));
+    MOPPE_CHECK (head && head->across == meters_t {});
+    MOPPE_CHECK (head->ceiling == inside->ceiling);
+    const auto off =
+      surface.inside_tunnel (at_height (plan_position (x, 501.f), 65.f * u::m));
+    MOPPE_CHECK (off && off->across == 1.f * u::m);
+    MOPPE_CHECK (off->ceiling < head->ceiling);
+  }
+
   // Portal hole opens cleanly at the bore entrance up to the elevated vault.
   MOPPE_CHECK (
     surface.portal_hole (plan_position (200.f, 500.f), elevation (65.5f)));

@@ -1785,16 +1785,24 @@ namespace moppe::terrain {
       s.half_width > 0.0f * u::m ? s.half_width : tunnel_half_width;
     if (abs (s.across) > half + 0.8f * u::m)
       return std::nullopt;
+    // The nearest-road test has round end caps. In front of a portal
+    // its signed distance includes the approach along the track. Only
+    // the transverse component sets headroom under the arch.
+    const Deck segment = deck (s.segment, plan (at));
+    const plan_displacement_t offset = plan (at) - plan (segment.a);
+    const auto& way = plan_value (s.direction);
+    const meters_t across = way.x () * z_of (offset) - way.z () * x_of (offset);
     const SurfaceElevation floor = s.centre;
     const SurfaceElevation ceiling =
-      floor + tunnel_vault_height (s.across, half) + s.shoulder;
+      floor + tunnel_vault_height (across, half) + s.shoulder;
     const SurfaceElevation py = surface_elevation_point (y_of (at));
     // Trigger only when inside the bore envelope (well below the intact
     // mountain roof overhead).
     if (py < floor - 2.5f * u::m || py > ceiling + 1.2f * u::m)
       return std::nullopt;
-    return TunnelInterior { floor, ceiling,     s.across,
-                            half,  s.direction, s.to_end };
+    return TunnelInterior {
+      floor, ceiling, across, half, s.direction, s.to_end
+    };
   }
 
   bool RoadSurface::portal_hole (plan_position_t at,

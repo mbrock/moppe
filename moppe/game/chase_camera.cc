@@ -373,6 +373,7 @@ namespace moppe {
           roads && roads->has_tunnels ()) {
         const position_t cam_pos = position ();
         auto bore = roads->inside_tunnel (cam_pos);
+        const displacement_t measured_at = bore ? m_view : displacement_t {};
         if (!bore)
           bore = roads->inside_tunnel (m_pivot);
         if (bore) {
@@ -393,12 +394,15 @@ namespace moppe {
           // so the camera sits inside the curved ribs of the vault.
           const meters_t max_side =
             std::clamp (bore->half_width * 0.38f, 0.45f * u::m, 1.30f * u::m);
-          const terrain::RoadSample ns = roads->nearest (plan (position ()));
-          if (ns.found && ns.tunnel && abs (ns.across) > max_side) {
-            // RoadSurface::nearest defines +across along (-dir.z, dir.x).
+          // Project from the point inside the bore. When only the pivot
+          // has entered, the eye can be a whole carriage outside the door.
+          const auto& dir = plan_value (bore->direction);
+          const displacement_t delta = m_view - measured_at;
+          const meters_t across =
+            bore->across + dir.x () * z_of (delta) - dir.z () * x_of (delta);
+          if (abs (across) > max_side) {
             const meters_t pull =
-              ns.across - std::clamp (ns.across, -max_side, max_side);
-            const auto& dir = plan_value (ns.direction);
+              across - std::clamp (across, -max_side, max_side);
             m_view = displacement (x_of (m_view) + dir.z () * pull,
                                    y_of (m_view),
                                    z_of (m_view) - dir.x () * pull);

@@ -170,7 +170,7 @@ namespace moppe::game {
       const auto low = m_logic.m_train_enclosure.numerical_value_in (one);
       rig.pivot = m_logic.m_seat_position +
                   quantity_cast<isq::position_vector> (
-                    along (m_logic.m_seat_up, 1.68f * low * u::m));
+                    along (m_logic.m_seat_up, 2.45f * low * u::m));
       rig.velocity = m_logic.m_seat_velocity;
       if (m_logic.m_cam_mode == CAM_HELMET)
         rig.ahead = left;
@@ -181,7 +181,7 @@ namespace moppe::game {
                                               .25f * (1.f - low) * u::rad));
       rig.distance = (42.f - 32.f * low) * u::m;
       rig.nearest = (12.f - 6.f * low) * u::m;
-      rig.elevation = (38.f - 34.8f * low) * u::deg;
+      rig.elevation = (38.f - 37.5f * low) * u::deg;
       break;
     }
     case Doing::Way::bus: {
