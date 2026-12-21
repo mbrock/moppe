@@ -805,10 +805,12 @@ namespace moppe::game {
                         plan_extent (m_surface.domain ().period_x (),
                                      m_surface.domain ().period_z ())),
         m_forest (std::move (forest)) {
-    terrain::join_river_surface (
-      m_build->water,
-      spatial::get<terrain::surface_elevation> (m_surface),
-      rivers ());
+    if (terrain::join_river_surface (
+          m_build->water,
+          spatial::get<terrain::surface_elevation> (m_surface),
+          rivers (),
+          &m_road_surface))
+      map::rebuild_geometry (m_surface);
     const auto period = plan_extent (m_surface.domain ().period_x (),
                                      m_surface.domain ().period_z ());
     auto club = terrain::plan_downhills (
