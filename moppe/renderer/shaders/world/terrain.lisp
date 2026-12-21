@@ -3884,8 +3884,11 @@
 
 ;;; Discard terrain fragments that cross the arched aperture of a rock tunnel
 ;;; portal while leaving higher mountain overburden completely intact.
-(define-shader-abstraction tunnel-portal-cut (xz y enabled)
-  `(when ,enabled
+;;; TunnelSurface draws to at least the bore length plus 1600 m from
+;;; its anchor. A fragment can sit 11.5 m past either end. Keep the
+;;; aperture inside that guarantee on both grids and the live path.
+(define-shader-abstraction tunnel-portal-cut (xz y)
+  `(when (< (dot local-position local-position) (* 1580.0 1580.0))
      (let* ((tp-found (road-nearest road-segments road-index ,xz t)))
        (when (>= (swizzle tp-found :w) 0.0)
          (let* ((tp-road (road-point road-segments road-index ,xz tp-found)))
@@ -3902,7 +3905,7 @@
 
 ;;; Shade ground or road ribbon from the four-attachment 1024x3072 world-space
 ;;; material cache.
-(define-shader-abstraction shade-ground-cached (ribbon-p)
+(define-shader-abstraction shade-ground-cached (ribbon-p portal-p)
   `(let* ((across (derivative-x local-position))
           (along (derivative-y local-position))
           (footprint (expt (* (dot across across) (dot along along)) 0.25))
@@ -3988,11 +3991,8 @@
                 :closure (swizzle m3 :y)
                 :canopy-density (swizzle m3 :z)
                 :canopy-warmth (swizzle m3 :w))))
-     ;; Both meshes see the same portals. Stop cutting outside the
-     ;; guaranteed bore draw radius in TunnelSurface.
-     ,@(unless ribbon-p
-         '((tunnel-portal-cut xz (swizzle world :y)
-             (< (dot local-position local-position) (* 2200.0 2200.0)))))
+     ,@(when portal-p
+         '((tunnel-portal-cut xz (swizzle world :y))))
      (shade-ground-dynamic dry footprint ,ribbon-p period
                            (cached-ground-missing cached))))
 
@@ -4008,8 +4008,7 @@
                                 (- 1.0 (smoothstep 450.0 650.0 distance))
                                 nil)))
      ,@(unless ribbon-p
-         '((tunnel-portal-cut (swizzle world :xz) (swizzle world :y)
-                              (< distance 450.0))))
+         '((tunnel-portal-cut (swizzle world :xz) (swizzle world :y))))
      (shade-ground-dynamic dry footprint ,ribbon-p nil 0.0)))
 
 ;;; Instanced strip quads into the 1024x3072 ground material cache atlas.
@@ -4115,7 +4114,8 @@
   :vertex terrain-bake-vertex
   :fragment terrain-bake-fragment)
 
-(define-surface-fragment terrain-fragment
+(defmacro define-terrain-fragment (name portal-p)
+  `(define-surface-fragment ,name
     (:stage :fragment
      :inputs ((world :vec3 :location 0)
               (local-position :vec3 :location 1)
@@ -4150,7 +4150,12 @@
                  (linear-clamp :sampler :binding 0)
                  (linear-repeat :sampler :binding 1)
                  (shadow-compare :sampler :binding 3)))
-  (shade-ground-cached nil))
+    (shade-ground-cached nil ,portal-p)))
+
+;;; Keep ordinary hills opaque. Even a conditional discard costs the
+;;; hidden-surface pass on tile renderers, including behind a whole ridge.
+(define-terrain-fragment terrain-fragment nil)
+(define-terrain-fragment terrain-portal-fragment t)
 
 (define-shader-program terrain
   :vertex terrain-vertex
@@ -4168,6 +4173,19 @@
 (define-shader-program terrain-far-guided
   :vertex terrain-far-vertex
   :fragment terrain-fragment-guided)
+
+(define-shader-program terrain-portal
+  :vertex terrain-vertex
+  :fragment terrain-portal-fragment)
+(define-shader-program terrain-portal-guided
+  :vertex terrain-vertex
+  :fragment terrain-portal-fragment-guided)
+(define-shader-program terrain-far-portal
+  :vertex terrain-far-vertex
+  :fragment terrain-portal-fragment)
+(define-shader-program terrain-far-portal-guided
+  :vertex terrain-far-vertex
+  :fragment terrain-portal-fragment-guided)
 
 (define-surface-fragment terrain-live-fragment
     (:stage :fragment
@@ -4534,7 +4552,7 @@
                  (linear-clamp :sampler :binding 0)
                  (linear-repeat :sampler :binding 1)
                  (shadow-compare :sampler :binding 3)))
-  (shade-ground-cached t))
+  (shade-ground-cached t nil))
 
 (define-shader-program road-ribbon
   :vertex road-ribbon-vertex

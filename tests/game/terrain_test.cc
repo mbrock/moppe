@@ -2,6 +2,7 @@
 #include <moppe/game/terrain.hh>
 #include <moppe/renderer/core/shadow_inset.hh>
 #include <moppe/renderer/world/fine_uploads.hh>
+#include <moppe/renderer/world/portal_patches.hh>
 #include <moppe/renderer/world/terrain_grid.hh>
 #include <moppe/renderer/world/terrain_shadow.hh>
 
@@ -428,6 +429,48 @@ MOPPE_TEST (terrain_keeps_wet_sheets_in_the_culled_chunk_draws) {
   terrain.setup (renderer, surface, world, graphics, &lake);
   draw_from (edge_eye, edge_view);
   MOPPE_CHECK (has_patch (96, 64));
+}
+
+MOPPE_TEST (tunnel_apertures_survive_patch_splits_and_world_seams) {
+  using namespace nhal::world;
+  PortalPatches mask;
+  constexpr meters_t step_x = 2.f * u::m;
+  constexpr meters_t step_z = 4.f * u::m;
+  const render::TerrainParams t {
+    .width = 512,
+    .height = 256,
+    .scale = Vec3 (meters_value (step_x), 1, meters_value (step_z))
+  };
+  const meters_t period_x = t.width * step_x;
+  // The cut touches a patch across x=0 and straddles the z=512 m
+  // boundary. A paved road elsewhere must never require discard.
+  std::array<std::array<float, 4>, 6> rows {};
+  rows[0] = { 9, 504, 24, 510 };
+  rows[1][3] = 6;
+  rows[3] = { 300, 240, 304, 255 };
+  rows[4][3] = 3;
+  mask.rebuild (t, rows);
+  for (const int z : { 96, 128 }) {
+    for (const int x : { 0, 480 }) {
+      render::ChunkDraw c {};
+      c.x0 = x;
+      c.z0 = z;
+      c.cells = render::terrain_patch_cells;
+      for (int lod = 0; lod < lod_count; ++lod) {
+        c.lod = render::TerrainLod (lod);
+        c.offset_x = x ? -meters_value (period_x) : 0.f;
+        MOPPE_CHECK (mask.intersects (c));
+      }
+      c.cells = chunk_cells;
+      c.x0 = x / chunk_cells * chunk_cells;
+      c.z0 = z / chunk_cells * chunk_cells;
+      MOPPE_CHECK (mask.intersects (c));
+    }
+  }
+  MOPPE_CHECK (!mask.intersects ({ .x0 = 128, .z0 = 0 }));
+  MOPPE_CHECK (!mask.intersects ({ .x0 = 32, .z0 = 96, .cells = 32 }));
+  mask.rebuild (t, {});
+  MOPPE_CHECK (!mask.intersects ({ .x0 = 0, .z0 = 0 }));
 }
 
 MOPPE_TEST (terrain_strips_cover_the_original_sample_lattice) {

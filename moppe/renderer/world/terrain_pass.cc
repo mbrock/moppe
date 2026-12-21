@@ -96,6 +96,18 @@ namespace moppe::nhal::world {
       terrain_far.label = "terrain far";
       m_draw_far = m_frame.scene_pipeline (terrain_far);
 
+      terrain.program = &shaders::terrain_portal::program;
+      terrain.vertex = s.terrain_portal[0];
+      terrain.fragment = s.terrain_portal[1];
+      terrain.label = "terrain portal";
+      m_portal = m_frame.scene_pipeline (terrain);
+
+      terrain_far.program = &shaders::terrain_far_portal::program;
+      terrain_far.vertex = s.terrain_far_portal[0];
+      terrain_far.fragment = s.terrain_far_portal[1];
+      terrain_far.label = "terrain far portal";
+      m_portal_far = m_frame.scene_pipeline (terrain_far);
+
       ribbon.program = &shaders::road_ribbon::program;
       ribbon.vertex = s.road_ribbon[0];
       ribbon.fragment = s.road_ribbon[1];
@@ -190,6 +202,7 @@ namespace moppe::nhal::world {
       return;
     Device& device = m_frame.device ();
     m_params = params;
+    m_portal_patches.rebuild (m_params, m_road_segments);
     m_snow_window = {};
     m_fine_window = {};
     m_pending_fine_tiles.clear ();
@@ -522,6 +535,7 @@ namespace moppe::nhal::world {
     m_road_setup.index = {};
     m_road_segments.assign (setup.segment_rows.begin (),
                             setup.segment_rows.end ());
+    m_portal_patches.rebuild (m_params, m_road_segments);
     m_road_buckets.assign (setup.index.begin (), setup.index.end ());
     m_ribbon_seen.assign (setup.segment_rows.size () /
                             render::Renderer::RoadSetup::rows_per_segment,
@@ -828,16 +842,22 @@ namespace moppe::nhal::world {
              m_chunks[split].lod == render::TerrainLod::Subdivided)
         ++split;
       const std::span<const render::ChunkDraw> sorted (m_chunks);
-      if (split > 0) {
-        device.set_pipeline (m_draw);
-        bind_ground_cached (stand, water);
-        draw_chunks (sorted.first (split));
-      }
-      if (split < m_chunks.size ()) {
-        device.set_pipeline (m_draw_far);
-        bind_ground_cached (stand, water);
-        draw_chunks (sorted.subspan (split));
-      }
+      // Preserve the front-to-back order. Only runs containing a bore
+      // require the road lookup and a fragment shader with discard.
+      const auto draw = [&] (auto run, Pipeline solid, Pipeline portal) {
+        while (!run.empty ()) {
+          const bool cut = m_portal_patches.intersects (run.front ());
+          std::size_t n = 1;
+          while (n < run.size () && m_portal_patches.intersects (run[n]) == cut)
+            ++n;
+          device.set_pipeline (cut ? portal : solid);
+          bind_ground_cached (stand, water);
+          draw_chunks (run.first (n));
+          run = run.subspan (n);
+        }
+      };
+      draw (sorted.first (split), m_draw, m_portal);
+      draw (sorted.subspan (split), m_draw_far, m_portal_far);
     } else {
       device.set_pipeline (m_draw);
       bind_ground (stand, water);

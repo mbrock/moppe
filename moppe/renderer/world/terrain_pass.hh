@@ -8,6 +8,7 @@
 #include <moppe/renderer/core/shadow_pass.hh>
 #include <moppe/renderer/world/fine_uploads.hh>
 #include <moppe/renderer/world/material_cache.hh>
+#include <moppe/renderer/world/portal_patches.hh>
 #include <moppe/renderer/world/terrain_grid.hh>
 
 #include <array>
@@ -195,6 +196,8 @@ namespace moppe::nhal::world {
 
     Pipeline m_draw, m_draw_far, m_ribbon, m_cache_bake, m_gi_bake,
       m_shadow_pipeline, m_fine_blit;
+    Pipeline m_portal, m_portal_far;
+    PortalPatches m_portal_patches;
     render::TerrainParams m_params {};
     bool m_have = false;
     Texture m_heights, m_normals, m_detail, m_fine_heights;
