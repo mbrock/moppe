@@ -3,6 +3,7 @@
 #include <moppe/game/animals.hh>
 #include <moppe/game/rescue.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -756,6 +757,149 @@ namespace moppe::game {
                   control_signal[one];
   }
 
+  namespace riding {
+    struct Footprint {
+      meters_t reach = .8f * u::m, width = .45f * u::m;
+      explicit Footprint (std::span<const Bumper> bumpers) {
+        for (const auto& b : bumpers) {
+          reach = std::max (reach, abs (z_of (b.centre)) + b.radius);
+          width = std::max (width, abs (x_of (b.centre)) + b.radius);
+        }
+      }
+    };
+  }
+
+  void RoadRide::overtake (RoadLead& lead,
+                           const terrain::RoadNetwork& roads,
+                           plan_extent_t period,
+                           const MachineBody& self,
+                           speed_t speed,
+                           std::span<const MachineBody> traffic,
+                           const RideBarriers& walls) {
+    using namespace riding;
+    const auto here = plan (self.position);
+    const auto axis = plan_value (lead.way);
+    const auto right = plan_value (spatial::right_of (lead.way));
+    const Footprint own (machine_kind (self.machine).bumpers);
+    const auto settled = abs (lead.lateral - lane) < .35f * u::m;
+    if (pass == Pass::returning && settled)
+      pass = Pass::home;
+    if (pass == Pass::home &&
+        (traffic.empty () || !settled || self.towing || lane <= meters_t {} ||
+         speed < 3.f * u::m / u::s ||
+         dot (axis, plan (direction_value (self.forward))) < .98f))
+      return;
+
+    // Reserve the whole manoeuvre, including space to pull back in. Never
+    // promote an apparent gap between two vehicles into a passing lane.
+    constexpr auto clearance = .45f * u::m;
+    const auto left = std::min (lane, half_width - own.width - .12f * u::m);
+    const auto reserve = 4.f * u::m + .55f * u::s * speed;
+    bool alongside = false;
+    const MachineBody* leader = nullptr;
+    meters_t run {};
+    for (const auto& other : traffic) {
+      if (abs (y_of (other.position) - y_of (self.position)) > 4.f * u::m ||
+          length (plan (other.position) - here) > 60.f * u::m)
+        continue;
+      const auto delta = plan_value (plan (other.position) - lead.centre);
+      const auto ahead = dot (axis, delta) * u::m;
+      const auto across = dot (right, delta) * u::m;
+      const auto motion = plan (velocity_value (other.velocity));
+      const auto pace = dot (axis, motion) * u::m / u::s;
+      const auto drift = dot (right, motion) * u::m / u::s;
+      const Footprint body (other.bumpers.empty ()
+                              ? machine_kind (other.machine).bumpers
+                              : other.bumpers);
+      const auto ends = own.reach + body.reach;
+      const auto room = own.width + body.width + clearance;
+      const auto in_lane = abs (across) < room;
+      if (in_lane && ahead > -ends - reserve && ahead < ends + 2.f * u::m)
+        alongside = true;
+      if (!in_lane || ahead < ends + 2.f * u::m ||
+          ahead > ends + 6.f * u::m + speed * 2.f * u::s || other.towing ||
+          across + lane + left < room ||
+          dot (axis, plan (direction_value (other.forward))) < .97f ||
+          abs (drift) > .6f * u::m / u::s || pace < speed_t {})
+        continue;
+      // A downhill burst isn't a sustainable advantage. Equally, allow a
+      // car already following to accelerate once the other lane opens.
+      const auto passing = std::min (lead.cruise, speed + 5.f * u::m / u::s);
+      if (passing - pace < 3.f * u::m / u::s)
+        continue;
+      const auto time = (ahead + ends + reserve) / (passing - pace);
+      if (time > 9.f * u::s)
+        continue;
+      leader = &other;
+      run = passing * (time + 1.6f * u::s) + 6.f * u::m;
+    }
+    const auto clear_run = [&] {
+      if (!leader || left <= meters_t {})
+        return false;
+      // Look beyond our own run for opposing traffic, and behind for a
+      // faster vehicle already overtaking us. Include crossing paths.
+      const auto duration = run / std::max (speed, 3.f * u::m / u::s);
+      for (const auto& body : traffic) {
+        if (&body == leader)
+          continue;
+        const auto delta = plan_value (plan (body.position) - lead.centre);
+        const auto motion = plan (velocity_value (body.velocity));
+        const auto ahead = dot (axis, delta) * u::m;
+        const auto across = dot (right, delta) * u::m;
+        const auto end = ahead + dot (axis, motion) * u::m / u::s * duration;
+        const auto side = across + dot (right, motion) * u::m / u::s * duration;
+        const auto buffer = (body.towing ? 12.f : 7.f) * u::m;
+        if (std::min (ahead, end) < run + buffer &&
+            std::max (ahead, end - run) > -buffer &&
+            std::min (across, side) < half_width - lane + 2.f * u::m &&
+            std::max (across, side) > -half_width - lane - 2.f * u::m)
+          return false;
+      }
+      if (const auto post = readout ();
+          post && post->fork &&
+          abs (post->fork->distance - post->station) < run)
+        return false;
+      Cursor c {
+        route ? route->line : roads.roads[road], first, offset, period
+      };
+      const auto crossing = [&] (const auto& span) {
+        return span.first <= c.edge && c.edge < span.last;
+      };
+      auto prev = here;
+      for (meters_t d {}; d < run; d += RoadGuide::stride) {
+        if (c.move (RoadGuide::stride, forward) < RoadGuide::stride ||
+            cross_section (*this, c.edge).second < lane ||
+            std::ranges::any_of (c.line.bridges, crossing) ||
+            std::ranges::any_of (c.line.tunnels, crossing))
+          return false;
+        const auto centre = c.near (here);
+        const auto tangent = c.tangent (forward);
+        const auto next = centre + keep_right (tangent, -left);
+        if (dot (axis, plan_value (tangent)) < .985f ||
+            abs (dot (right, plan_value (centre - lead.centre)) * u::m + lane) >
+              1.5f * u::m ||
+            !walls.clear (prev, next, own.width))
+          return false;
+        prev = next;
+      }
+      return true;
+    };
+    if (pass == Pass::home) {
+      if (alongside || !clear_run ())
+        return;
+      pass = Pass::out;
+    } else if (pass == Pass::out && !alongside && !clear_run ()) {
+      pass = Pass::returning;
+    }
+    // Limit the angle into either lane. Once abreast, stay out until
+    // our rear bumper has cleared the other vehicle by a useful gap.
+    const auto target = pass == Pass::out ? -left : lane;
+    const auto shift = .19f * length (lead.aim - lead.centre);
+    const auto aim =
+      lead.lateral + std::clamp (target - lead.lateral, -shift, shift);
+    lead.aim += keep_right (lead.way, aim - lane);
+  }
+
   std::optional<speed_t> traffic_limit (std::span<const MachineBody> others,
                                         Machine machine,
                                         position_t here,
@@ -769,11 +913,8 @@ namespace moppe::game {
       return {};
     const auto axis = plan_value (direction_of (target));
     const auto side = Vec2 (-axis.z (), axis.x ());
-    meters_t nose = .8f * u::m, width = .45f * u::m;
-    for (const auto& b : machine_kind (machine).bumpers) {
-      nose = std::max (nose, abs (z_of (b.centre)) + b.radius);
-      width = std::max (width, abs (x_of (b.centre)) + b.radius);
-    }
+    const auto [nose, width] =
+      riding::Footprint (machine_kind (machine).bumpers);
     const auto horizon = std::clamp (speed * speed / (2.f * braking) +
                                        speed * .42f * u::s + nose + 7.f * u::m,
                                      12.f * u::m,
@@ -803,8 +944,15 @@ namespace moppe::game {
       const auto same_way = abs (lateral) < .32f * abs (pace);
       const auto leader = same_way ? std::max (speed_t {}, pace) : speed_t {};
       const auto gap = dist - 2.15f * u::m - .42f * u::s * speed;
-      const speed_t safe =
+      speed_t safe =
         sqrt (leader * leader + 2.f * braking * std::max (meters_t {}, gap));
+      if (lane && leader > speed_t {}) {
+        // Match speed at a time gap, not bumper to bumper. If the gap
+        // has already closed, run slower than the leader to rebuild it.
+        const auto spare = dist - 2.5f * u::m - 1.35f * u::s * speed;
+        safe =
+          std::min (safe, std::max (speed_t {}, leader + spare / (2.f * u::s)));
+      }
       if (!limit || safe < *limit)
         limit = safe;
     };
@@ -838,12 +986,11 @@ namespace moppe::game {
       const auto motion = plan (velocity_value (body.velocity));
       speed_t pace = dot (axis, motion) * u::m / u::s;
       speed_t lateral = dot (side, motion) * u::m / u::s;
-      // A scheduled bus follows the road, not the straight extension of
-      // our steering aim. Measure its lane at the bus, even on a bend.
+      // Measure aligned traffic along the road, even on a bend.
       auto track = plan (here);
       auto right = side;
       auto margin = .37f * u::m;
-      if (lane && !body.bumpers.empty ()) {
+      if (lane) {
         const auto& [ride, roads, period] = *lane;
         riding::Cursor c { ride.route ? ride.route->line
                                       : roads.roads[ride.road],
@@ -861,8 +1008,9 @@ namespace moppe::game {
         // Keep the full sweep while merging or crossing. Once in lane,
         // allow for the part of our correction still to be made.
         const auto error = dot (side, plan_value (own - track)) * u::m;
-        if (abs (error) < .6f * u::m && distance < ride.half_width &&
-            std::abs (alignment) > .95f) {
+        if ((abs (error) < .6f * u::m || ride.pass != RoadRide::Pass::home) &&
+            distance < ride.half_width && std::abs (alignment) > .95f &&
+            std::abs (dot (motion, Vec2 (-heading.z (), heading.x ()))) < .6f) {
           // The bus spans several edges. Its heading smooths those edges
           // over its length, so a vertex cannot swing its nose into our lane.
           const auto tangent = plan_unit_direction (

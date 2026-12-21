@@ -2613,10 +2613,8 @@ namespace moppe::game {
         if (p.search.pending ())
           p.search.cancel ();
         p.path.clear ();
-        const auto& lane = *p.lead;
-        const auto aim = at_height (lane.aim, y_of (here));
-        RideAim plan { .angle = aim_at (aim),
-                       .range = lane.end,
+        auto& lane = *p.lead;
+        RideAim plan { .range = lane.end,
                        .cruise = lane.cruise,
                        .pace = p.pace,
                        .stopping = true,
@@ -2633,11 +2631,20 @@ namespace moppe::game {
         }
         const auto turn = p.road->turn.advance (
           p.mode.machine, lane, s.subject_heading (), speed);
-        if (!turn)
+        if (!turn) {
+          p.road->overtake (lane,
+                            ground.generated.roads (),
+                            ground.period (),
+                            s.machine_body (p.mode.machine),
+                            speed,
+                            traffic,
+                            p.walls);
           give_way (plan.cruise,
                     lane.aim,
                     TrafficLane {
                       *p.road, ground.generated.roads (), ground.period () });
+        }
+        plan.angle = aim_at (at_height (lane.aim, y_of (here)));
         // A collision or a jump far off the lane gives control back.
         if (p.road->off_course (lane) ||
             p.progress.road_stalled (dt, plan.angle, speed)) {

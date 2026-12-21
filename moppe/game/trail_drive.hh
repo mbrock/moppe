@@ -125,6 +125,8 @@ namespace moppe::game {
     std::optional<PostedRoute::Junction> next {};
   };
 
+  struct MachineBody;
+
   struct RoadRide {
     std::size_t road = 0;
     std::size_t first = 0;
@@ -137,6 +139,17 @@ namespace moppe::game {
     // stays on just the selected way, including around a closed loop.
     std::shared_ptr<const PostedRoute> route {};
     ThreePointTurn turn {};
+    enum class Pass { home, out, returning } pass = Pass::home;
+
+    // Adjust only the steering target. The selected route and its right
+    // lane remain the reference for measuring progress and clearance.
+    void overtake (RoadLead& lead,
+                   const terrain::RoadNetwork& roads,
+                   plan_extent_t period,
+                   const MachineBody& self,
+                   speed_t speed,
+                   std::span<const MachineBody> traffic,
+                   const RideBarriers& walls = {});
 
     static std::optional<RoadRide>
     from_post (std::shared_ptr<const PostedRoute> route, plan_extent_t period);
@@ -228,8 +241,6 @@ namespace moppe::game {
     bool arrived (speed_t speed) const;
     speed_t stopping_speed () const;
   };
-  struct MachineBody;
-
   struct TrafficLane {
     const RoadRide& ride;
     const terrain::RoadNetwork& roads;

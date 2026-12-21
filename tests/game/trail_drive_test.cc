@@ -1087,6 +1087,92 @@ MOPPE_TEST (a_deer_crossing_the_seam_holds_the_rider_until_the_lane_clears) {
   MOPPE_CHECK (!limit ({}));
 }
 
+MOPPE_TEST (road_rider_rebuilds_a_short_gap_instead_of_racing_a_peer) {
+  using namespace moppe::tests::ride;
+  RoadNetwork roads;
+  roads.roads = { lane ({ place (0), place (100), place (200) }) };
+  RoadRide ride { .half_width = 3.f * u::m, .lane = 1.65f * u::m };
+  const MachineBody self { .machine = Machine::jeep,
+                           .position = position (Vec3 (10, 10, 65.65f)),
+                           .forward = east };
+  auto peer = self;
+  peer.position = position (Vec3 (21, 10, 65.65f));
+  peer.velocity = velocity (Vec3 (12, 0, 0));
+  const auto speed = 13.f * u::m / u::s;
+  auto lead = ride.follow (roads, period, plan (self.position), speed);
+  const std::span traffic (&peer, 1);
+  ride.overtake (*lead, roads, period, self, speed, traffic);
+  MOPPE_CHECK (ride.pass == RoadRide::Pass::home);
+  const auto limit = traffic_limit (traffic,
+                                    self.machine,
+                                    self.position,
+                                    lead->aim,
+                                    speed,
+                                    TrafficLane { ride, roads, period });
+  MOPPE_CHECK (limit && *limit < 12.f * u::m / u::s);
+}
+
+MOPPE_TEST (school_bus_waits_then_clears_a_slow_bus_before_returning) {
+  using namespace moppe::tests::ride;
+  const auto surface = practice_ground ();
+  RoadNetwork roads;
+  roads.roads = { lane ({ place (0), place (120), place (240) }) };
+  RoadRide ride { .half_width = 3.f * u::m, .lane = 1.65f * u::m };
+  mov::Car car (surface, mov::fire_truck_rig);
+  car.place (position (Vec3 (10, 10, 65.65f)), east);
+  car.set_parked (false);
+  RideSteering wheel;
+  constexpr auto dt = 1.f * u::s / 60.f;
+  bool passed = false;
+  for (int i = 0; i < 22 * 60; ++i) {
+    const auto here = car.position ();
+    const auto speed = length (velocity_value (car.velocity ())) * u::m / u::s;
+    auto lead = ride.follow (roads, period, plan (here), speed);
+    MOPPE_CHECK (lead.has_value ());
+    const MachineBody self { .machine = Machine::school_bus,
+                             .position = here,
+                             .forward = car.forward () };
+    const auto leader =
+      bus_body ({ .position = position (Vec3 (43 + i / 15.f, 10, 65.65f)),
+                  .forward = east,
+                  .speed = 4.f * u::m / u::s },
+                here,
+                period);
+    const MachineBody cars[] { leader,
+                               { .machine = Machine::jeep,
+                                 .position =
+                                   position (Vec3 (125 - i / 5.f, 10, 62.35f)),
+                                 .forward = -east,
+                                 .velocity = velocity (Vec3 (-12, 0, 0)) } };
+    ride.overtake (*lead, roads, period, self, speed, cars);
+    const auto limit = traffic_limit (cars,
+                                      self.machine,
+                                      here,
+                                      lead->aim,
+                                      speed,
+                                      TrafficLane { ride, roads, period });
+    const auto to = at_height (lead->aim, y_of (here)) - here;
+    RideAim aim { .angle = -yaw_between (car.forward (), direction_of (to)),
+                  .range = lead->end,
+                  .cruise =
+                    std::min (lead->cruise, limit.value_or (lead->cruise)),
+                  .road = true };
+    InputFrame input;
+    MOPPE_CHECK (wheel.drive (input, aim, speed, dt, self.machine));
+    drive (car, { .turn = input.turn, .go = input.drive });
+    car.update (dt, -20.f * u::m);
+    const auto gap = x_of (leader.position) - x_of (here);
+    if (x_of (cars[1].position) > x_of (here))
+      MOPPE_CHECK (lead->lateral > 1.f * u::m && gap > 11.f * u::m);
+    if (abs (gap) < 9.f * u::m) {
+      MOPPE_CHECK (lead->lateral < -1.f * u::m);
+      passed = true;
+    }
+  }
+  MOPPE_CHECK_NEAR (meters_value (z_of (car.position ())), 65.65f, .35f);
+  MOPPE_CHECK (passed && ride.pass == RoadRide::Pass::home);
+}
+
 MOPPE_TEST (a_steering_correction_does_not_put_the_next_lane_in_our_way) {
   using namespace moppe::tests::ride;
   RoadNetwork roads;

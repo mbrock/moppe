@@ -151,6 +151,12 @@ brakes for the radius of the turn they take, not for every side road.
 Amble starts braking earlier. Brisk carries more speed into the turn
 and opens the throttle sooner on the way out. All three yield to traffic.
 
+The rider leaves about 1.35 seconds plus 2.5 metres behind moving
+traffic. On a wide, straight paved road the rider can pass on the left
+if the selected pace gives at least 3 m/s of speed advantage and there's
+room to get back in before a bend or oncoming traffic. When towing,
+the rider stays in line.
+
 The reference is the first sweeping bend after the merge in `pace`
 (CPU, seed 129, 30 km, 1024 samples, bus loop at 1015 m). The goal is
 at least 85% of the open-road target **on average through that bend**.
