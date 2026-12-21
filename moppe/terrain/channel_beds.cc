@@ -24,8 +24,10 @@ namespace moppe::terrain {
 
   // The water sheet is bilinear. A bicubic crest or a locally conservative
   // erosion correction can rise right through it, even with exact block
-  // averages. Taper the extra relief down to gravel scale in a running
-  // channel. Read across tile boundaries from the same immutable field so
+  // averages. Limit uplift to gravel scale in a running channel. The
+  // erosion pass may already have cut a deeper bed. Never fill it in:
+  // centre taps straddle the thalweg and average its banks into it.
+  // Read across tile boundaries from the same immutable field so
   // installing another tile cannot change an already visible river.
   void ChannelBeds::shape (const TerrainDomain& domain,
                            std::span<const SurfaceElevation> coarse,
@@ -76,8 +78,7 @@ namespace moppe::terrain {
             const auto level = blend ([&] (auto k) { return coarse[k]; });
             auto& fine = heights[(z * factor + j) * width + x * factor + i];
             const auto t = std::min (1.f, (influence - .06f) / .31f);
-            const auto bed =
-              std::clamp (fine, level - .04f * u::m, level + .04f * u::m);
+            const auto bed = std::min (fine, level + .04f * u::m);
             fine = fine + (t * t * (3.f - 2.f * t)) * (bed - fine);
           }
       }

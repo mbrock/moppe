@@ -484,7 +484,9 @@ MOPPE_TEST (a_refined_crest_cannot_dam_a_running_channel_at_a_tile_edge) {
   flow[0] = flow[10] = Vec3 (1, 0, 0) * water_velocity[u::m / u::s];
   const ChannelBeds beds (rivers, water, bed);
   std::vector<SurfaceElevation> fine (256, base + 1.6f * u::m);
+  fine[33] = base - 1.2f * u::m;
   beds.shape (grid, bed, { 0, 0, 4, 4 }, 4, fine);
+  MOPPE_CHECK (fine[33] == base - 1.2f * u::m);
   MOPPE_CHECK (fine[17] < sheet[0] && fine[18] < sheet[0]);
   MOPPE_CHECK (fine[25] == base + 1.6f * u::m);
   MOPPE_CHECK (fine[9 * 16 + 9] == base + 1.6f * u::m);
