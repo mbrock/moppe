@@ -140,10 +140,10 @@
     "Vehicles & on-foot body": {
       "share": 91.8,
       "files": 63,
-      "typed": 4323,
+      "typed": 4327,
       "raw_float": 88,
       "raw_vector": 300,
-      "escapes": 1589
+      "escapes": 1587
     }
   }
 }

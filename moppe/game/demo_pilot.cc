@@ -156,44 +156,63 @@ namespace moppe::game {
       // Aim along the lane through the portal. Two controllers correcting
       // the same lateral error could send the car into a growing weave.
       const auto& roads = ground.generated.road_surface ();
-      const meters_t lead = std::max (5.f * u::m, .82f * u::s * speed);
-      const plan_position_t probe = here + along (ahead, lead);
-      const auto road = roads.nearest (probe);
-      speed_t cruise = 21.f * u::m / u::s;
+      const meters_t lead = std::max (6.6f * u::m, .82f * u::s * speed);
+      const auto road = roads.nearest (here);
+      // On a narrow deck allow the chassis to settle before applying
+      // throttle out of a bend. The rally car can spin its rear tyres.
+      speed_t cruise = (road.bridge ? 10.f : 21.f) * u::m / u::s;
       control_signal_t turn {};
-      if (road.found) {
+      const auto link = roads.link (road);
+      const auto& network = ground.generated.roads ().roads;
+      if (link && link->road < network.size ()) {
+        const auto& points = network[link->road].points;
         const plan_direction_t right = spatial::right_of (road.direction);
         const plan_direction_t side = spatial::right_of (ahead);
-        const bool reversed = dot (plan_value (right), plan_value (side)) < 0.f;
-        const meters_t lane = (reversed ? -.92f : .92f) * u::m;
-        const plan_position_t target =
-          probe + along (right, lane - road.across);
+        // The shot starts in survey order. Walk the continuation along
+        // that same road, including its bridges. A probe straight ahead
+        // can miss an entire right-angle bend beyond the portal.
+        plan_position_t cursor = here - along (right, road.across);
+        plan_position_t target = cursor + along (road.direction, lead);
+        meters_t distance {};
+        for (std::size_t i = link->first + 1;
+             i < points.size () && distance < 44.f * u::m;
+             ++i) {
+          const plan_position_t next =
+            terrain::nearest_image (points[i], cursor, ground.period ());
+          const plan_displacement_t step = next - cursor;
+          const meters_t span = hypot (step);
+          if (span < .02f * u::m)
+            continue;
+          const plan_direction_t tangent = direction_of (step);
+          const auto alignment = dot (plan_value (tangent), plan_value (ahead));
+          if (alignment < .96f)
+            cruise =
+              std::min (cruise, (alignment < .72f ? 5.5f : 10.f) * u::m / u::s);
+          if (distance < lead)
+            target = cursor + along (tangent, std::min (span, lead - distance));
+          cursor = next;
+          distance += span;
+        }
+        const meters_t lane = road.bridge ? .18f * u::m : .92f * u::m;
+        target = target + along (right, lane);
         const plan_displacement_t aim = target - here;
         const scale_factor_t error =
           dot (plan_value (aim), plan_value (side)) /
           std::max (1.f, meters_value (hypot (aim))) * scale_factor[one];
         const scale_factor_t gain =
-          (1.65f - .55f * smoothstep (10.f, 19.f, speed_value (speed))) *
+          (1.65f - .55f * smoothstep (6.f, 12.f, speed_value (speed))) *
           scale_factor[one];
         turn = std::clamp (gain.numerical_value_in (one) *
                              error.numerical_value_in (one),
                            -.85f,
                            .85f) *
                control_signal[one];
-        // The continuation can hook sharply out of the rock. Start
-        // braking while there is still straight road under the wheels.
-        const auto far = roads.nearest (here + along (ahead, 38.f * u::m));
-        const auto straight = [&] (const terrain::RoadSample& sample) {
-          return sample.found && sample.kind == terrain::Road::Kind::Road &&
-                 std::abs (dot (plan_value (sample.direction),
-                                plan_value (ahead))) > .96f;
-        };
-        if (!straight (far) || !straight (road))
-          cruise = 10.f * u::m / u::s;
       }
       return {
         .turn = turn,
-        .drive = std::clamp (.24f * speed_value (cruise - speed), -.86f, .9f) *
+        .drive = std::clamp (.24f * speed_value (cruise - speed),
+                             -.86f,
+                             road.bridge ? .68f : .9f) *
                  control_signal[one],
         .look_yaw = look_yaw,
         .look_pitch = look_pitch,
