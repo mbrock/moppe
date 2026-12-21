@@ -886,6 +886,7 @@ namespace moppe {
     }
 
     void MoppeGame::sandbox_visit (WheelAction action, bool swap) {
+      m_way_back.stop ();
       if (logic ().m_on_moon)
         return_to_earth ();
       const auto from = driven_machine (logic ().m_doing);
@@ -929,6 +930,7 @@ namespace moppe {
           RoadsidePlace parked { .machine = spot, .heading = heading };
           if (water)
             parked.water_level = y_of (spot);
+          clear_return (parked);
           set_down (session (), parked);
         }
         take_over (session (), action.machine);
@@ -1004,8 +1006,12 @@ namespace moppe {
       m_point.target.reset ();
       m_point.pan = {};
       session ().clear_controls ();
-      sandbox_arrival (
+      auto place = sandbox_arrival (
         session (), destination_ground (target), target, heading);
+      // A sandbox choice still lands on the requested patch if there
+      // is no conventional bay, e.g. a boat on the rally course.
+      clear_return (place);
+      set_down (session (), place);
       session ().settle_camera (surface ());
       m_teleport_cut = true;
     }

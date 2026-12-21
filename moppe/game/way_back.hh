@@ -97,10 +97,10 @@ namespace moppe::game {
                     const plan_position_t& target);
 
   // Wheel experiments retain the selected machine, even a beached boat.
-  void sandbox_arrival (GameSession&,
-                        const WorldGround&,
-                        plan_position_t,
-                        direction_t);
+  RoadsidePlace sandbox_arrival (const GameSession&,
+                                 const WorldGround&,
+                                 plan_position_t,
+                                 direction_t);
 
   class WayBack {
   public:

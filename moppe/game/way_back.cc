@@ -598,10 +598,10 @@ namespace moppe::game {
     });
   }
 
-  void sandbox_arrival (GameSession& session,
-                        const WorldGround& ground,
-                        plan_position_t target,
-                        direction_t heading) {
+  RoadsidePlace sandbox_arrival (const GameSession& session,
+                                 const WorldGround& ground,
+                                 plan_position_t target,
+                                 direction_t heading) {
     const auto machine = driven_machine (session.logic ().m_doing);
     const auto room = machine ? 3.2f * u::m : 1.f * u::m;
     const bool boat =
@@ -616,7 +616,7 @@ namespace moppe::game {
     RoadsidePlace place { .machine = at, .feet = at, .heading = heading };
     if (boat)
       place.water_level = y_of (at);
-    set_down (session, place);
+    return place;
   }
 
   void teleport_to (GameSession& session,

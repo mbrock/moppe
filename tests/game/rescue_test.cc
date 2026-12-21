@@ -939,10 +939,11 @@ MOPPE_TEST (sandbox_arrival_keeps_the_ride_and_the_chosen_bearing) {
   game::GameSession session (fix.params, fix.generated.surface ());
   for (auto machine : { game::Machine::pickup, game::Machine::boat }) {
     session.set_mode (game::Doing::driving (machine));
-    game::sandbox_arrival (session,
-                           fix.ground (),
-                           plan_position (80.f, 140.f),
-                           unit_direction (Vec3 (1, 0, 0)));
+    game::set_down (session,
+                    game::sandbox_arrival (session,
+                                           fix.ground (),
+                                           plan_position (80.f, 140.f),
+                                           unit_direction (Vec3 (1, 0, 0))));
     MOPPE_CHECK (session.logic ().m_doing == game::Doing::driving (machine));
     MOPPE_CHECK_NEAR (
       position_value (session.subject_position ())[0], 80.f, 2.f);
