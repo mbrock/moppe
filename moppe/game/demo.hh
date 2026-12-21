@@ -18,9 +18,10 @@ namespace moppe::game {
     std::size_t downhill = 0;
 
     bool pilot () const {
-      return !name.empty () && name != "train" && name != "farewell" &&
-             name != "ferry" && name != "downhill-start" &&
-             name != "downhill-approach";
+      return !name.empty () && name != "train" && name != "train_tunnel" &&
+             name != "rail_tunnel_portal" && name != "rail_tunnel_inside" &&
+             name != "farewell" && name != "ferry" &&
+             name != "downhill-start" && name != "downhill-approach";
     }
 
     static DemoOptions

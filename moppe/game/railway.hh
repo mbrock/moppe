@@ -9,6 +9,7 @@
 
 namespace moppe::game {
   class LiftBridge;
+  class SceneLights;
   struct WorldGround;
   class Railway {
   public:
@@ -27,6 +28,14 @@ namespace moppe::game {
                play_time_t,
                hours_t,
                const position_t&) const;
+    void draw_glows (render::Renderer&,
+                     const position_t& camera,
+                     plan_extent_t period,
+                     proportion_t daylight,
+                     seconds_t time) const;
+    void illuminate (SceneLights&,
+                     const position_t& camera,
+                     plan_extent_t period) const;
     const auto& piers () const {
       return m_piers;
     }
@@ -40,7 +49,12 @@ namespace moppe::game {
       render::MeshPtr mesh;
       std::vector<Mat4> panels {};
     };
+    struct TunnelLamp {
+      position_t at {};
+      bool portal = false;
+    };
     std::vector<Section> m_track;
+    std::vector<TunnelLamp> m_tunnel_lamps;
     std::vector<mov::Trunk> m_piers;
     std::vector<mov::SolidBox> m_platforms;
     struct Consist {

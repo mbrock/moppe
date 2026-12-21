@@ -406,6 +406,14 @@ namespace moppe::terrain {
     // continuous across seams. No new links in the driving network.
     void add_footpath (std::span<const plan_position_t> points);
 
+    // Register an auxiliary rock tunnel bore (e.g. a railway tunnel planned
+    // after road formation) so terrain/foliage portal cutouts, Box3D portal
+    // holes, rain shelter, and tunnel audio share one spatial index.
+    void add_tunnel_bore (std::span<const plan_position_t> points,
+                          std::span<const SurfaceElevation> heights,
+                          meters_t half_width,
+                          meters_t extra_vault = 0.0f * u::m);
+
     void add_downhill (const DownhillRun& run);
 
     // From here to the racing line six stations ahead, only on the

@@ -1777,9 +1777,12 @@ namespace moppe::game {
           .material = lot.material,
         });
       if (!rail.empty ()) {
-        for (meters_t s {}; s < rail.length (); s += MapStructures::rail_step)
+        for (meters_t s {}; s < rail.length (); s += MapStructures::rail_step) {
           out.railway.push_back (plan (rail.point (s)));
+          out.railway_tunnel.push_back (rail.in_tunnel (s) ? 1 : 0);
+        }
         out.railway.push_back (plan (rail.point (rail.length ())));
+        out.railway_tunnel.push_back (rail.in_tunnel (rail.length ()) ? 1 : 0);
         // The boarding platform in railway.cc runs from -37 m to +25 m
         // along the line. Its centre sits 5.3 m left of the track.
         for (const auto& stop : rail.stops ()) {
@@ -1852,7 +1855,7 @@ namespace moppe::game {
     // headland and mountain bores from the whole map and route straight to
     // them.
     {
-      std::size_t tunnel_count = 0;
+      std::size_t tunnel_count = sites.rail.tunnels ().size ();
       for (const terrain::Road& road : world.roads ().roads)
         tunnel_count += road.tunnels.size ();
       tunnel_names.reserve (tunnel_count);
@@ -1879,6 +1882,20 @@ namespace moppe::game {
                               .place = terrain::RoadPlace::Kind::Landing,
                               .max_span = 18000.0f * u::m });
         }
+      }
+      for (const BusLine::Tunnel& rt : sites.rail.tunnels ()) {
+        const meters_t len = rt.end - rt.start;
+        const meters_t mid_along = 0.5f * (rt.start + rt.end);
+        const int rounded =
+          static_cast<int> (std::lround (meters_value (len) / 5.0f) * 5);
+        tunnel_names.push_back ("Järnvägstunnel " + std::to_string (rounded) +
+                                " m");
+        places.push_back ({ .kind = Mark::Kind::Place,
+                            .position = on_map (sites.rail.point (mid_along)),
+                            .colour = DisplayColor (0.06f, 0.36f, 0.42f),
+                            .name = tunnel_names.back ().c_str (),
+                            .place = terrain::RoadPlace::Kind::Landing,
+                            .max_span = 18000.0f * u::m });
       }
     }
     stops.reserve (sites.bus.stops ().size ());

@@ -1197,6 +1197,11 @@ namespace moppe {
                             frame.camera.position,
                             frame.lighting.daylight,
                             frame.environment.time);
+      m_places.railway.draw_glows (r,
+                                   frame.camera.position,
+                                   places_period (),
+                                   frame.lighting.daylight,
+                                   frame.environment.time);
       const FrameVisibility& visibility = frame.visibility;
       if (frame.scene != FrameSceneMode::Gameplay)
         return;

@@ -263,6 +263,7 @@ case $scene in
   jeep) stage MOPPE_DEMO=jeep; : "${seconds:=20}" ;;
   tunnel) stage MOPPE_DEMO=tunnel; : "${seconds:=16}" ;;
   tunnel-alpine) stage MOPPE_DEMO=tunnel_alpine; : "${seconds:=14}" ;;
+  train-tunnel) stage MOPPE_DEMO=train_tunnel MOPPE_OPENING=none MOPPE_CUSTOMIZER=off MOPPE_CLOCK=15.0; : "${seconds:=20}" ;;
   helicopter) stage MOPPE_DEMO=helicopter; : "${seconds:=30}" ;;
   boat) stage MOPPE_DEMO=boat; : "${seconds:=25}" ;;
   jet_ski) stage MOPPE_DEMO=jet_ski; : "${seconds:=25}" ;;

@@ -199,7 +199,9 @@ namespace moppe::game {
         const int pieces = std::ceil (meters_value (step) / 2.0f);
         const meters_t dx = step / pieces;
         const int count = n * pieces;
-        std::vector<SurfaceElevation> floor (count), surface (count);
+        std::vector<SurfaceElevation> floor (count), surface (count),
+          land_only (count);
+        std::vector<bool> wet_or_road (count, false);
         const auto& roads = ground.generated.road_surface ();
         for (int k = 0; k < count; ++k) {
           const int i = k / pieces;
@@ -218,19 +220,163 @@ namespace moppe::game {
                                 plan_position_t {});
             const auto land = ground.elevation (q);
             const auto water = ground.still_water (q);
-            if (side == 0)
+            if (side == 0) {
               surface[k] = std::max (land, water);
+              land_only[k] = land;
+            }
             h = std::max (h, land + track_bed);
             // The movable span needs at least 8 m above the ferry.
-            if (water >= land)
+            if (water >= land) {
               h = std::max (h, water + 8.5f * u::m);
+              wet_or_road[k] = true;
+            }
             const auto road = roads.nearest (q);
             if (road.found && road.kind == terrain::Road::Kind::Road &&
                 abs (road.across) <
-                  road.half_width + road.shoulder + 2.0f * u::m)
+                  road.half_width + road.shoulder + 2.0f * u::m) {
               h = std::max (h, road.centre + 7.5f * u::m);
+              wet_or_road[k] = true;
+            }
           }
           floor[k] = h;
+        }
+        // Civil-engineering railway tunnel pass: bore cleanly through steep
+        // ridges when climbing over them would force heavy grades or flanking
+        // viaducts, keeping stations, bridges, and road crossings clear.
+        std::vector<bool> tunneled (count, false);
+        std::vector<terrain::RoadTunnel> planned_tunnels;
+        {
+          constexpr meters_t min_bore = 90.0f * u::m;
+          constexpr meters_t max_bore = 640.0f * u::m;
+          constexpr meters_t anchor_guard = 150.0f * u::m;
+          constexpr meters_t min_spacing = 800.0f * u::m;
+          constexpr meters_t min_peak_cover = 9.0f * u::m;
+          constexpr meters_t min_mid_cover = 5.0f * u::m;
+          constexpr meters_t min_shoulder_cover = 2.5f * u::m;
+          constexpr grade_t max_rail_grade = 0.024f * grade[one];
+          struct RailCand {
+            int a = 0;
+            int b = 0;
+            meters_t score {};
+          };
+          const int anchor_k = std::max (
+            4, int (std::ceil ((anchor_guard / dx).numerical_value_in (one))));
+          const int step_k =
+            std::max (1, int (std::lround (20.0f / meters_value (dx))));
+          const int min_dk = std::max (
+            4, int (std::ceil ((min_bore / dx).numerical_value_in (one))));
+          const int max_dk = std::min (
+            count / 6,
+            int (std::floor ((max_bore / dx).numerical_value_in (one))));
+          const int spacing_k = std::max (
+            1, int (std::ceil ((min_spacing / dx).numerical_value_in (one))));
+          std::vector<RailCand> cands;
+          for (int a = anchor_k; a + min_dk < count - anchor_k; a += step_k) {
+            if (wet_or_road[a])
+              continue;
+            const SurfaceElevation ha = floor[a];
+            meters_t surf_climb = 0.0f * u::m;
+            SurfaceElevation max_surf = ha;
+            for (int b = a + 1; b <= std::min (a + max_dk, count - anchor_k);
+                 ++b) {
+              surf_climb +=
+                quantity_cast<isq::length> (abs (floor[b] - floor[b - 1]));
+              max_surf = std::max (max_surf, floor[b]);
+              if (b - a < min_dk || (b - a) % step_k != 0)
+                continue;
+              if (wet_or_road[b])
+                continue;
+              const meters_t bore_len = static_cast<float> (b - a) * dx;
+              const SurfaceElevation hb = floor[b];
+              const meters_t end_diff =
+                quantity_cast<isq::length> (abs (hb - ha));
+              const grade_t bore_grade =
+                (end_diff / bore_len).numerical_value_in (one) * grade[one];
+              if (bore_grade > max_rail_grade)
+                continue;
+              const meters_t ridge_excess =
+                std::max (0.0f * u::m,
+                          meters_t (quantity_cast<isq::length> (
+                            max_surf - std::max (ha, hb))));
+              const meters_t climb_saved =
+                std::max (0.0f * u::m, surf_climb - end_diff);
+              const meters_t surf_cost =
+                16.0f * ridge_excess + 10.0f * climb_saved;
+              const meters_t bore_cost = 170.0f * u::m + 0.55f * bore_len;
+              if (surf_cost <= bore_cost)
+                continue;
+              const int probe_step =
+                std::max (1, int (std::lround (10.0f / meters_value (dx))));
+              meters_t peak_cover = 0.0f * u::m;
+              meters_t mid_min = 1e6f * u::m;
+              meters_t cov_a = 0.0f * u::m;
+              meters_t cov_b = 0.0f * u::m;
+              bool ok = true;
+              for (int k = a + probe_step; k < b; k += probe_step) {
+                const blend_weight_t u_w =
+                  (static_cast<float> (k - a) / static_cast<float> (b - a)) *
+                  blend_weight[one];
+                const SurfaceElevation bore_h = lerp (ha, hb, u_w);
+                const meters_t cover =
+                  quantity_cast<isq::length> (land_only[k] - bore_h);
+                if (cover < -0.5f * u::m) {
+                  ok = false;
+                  break;
+                }
+                if (wet_or_road[k] && cover < 10.0f * u::m) {
+                  ok = false;
+                  break;
+                }
+                peak_cover = std::max (peak_cover, cover);
+                if (u_w >= 0.22f * blend_weight[one] &&
+                    u_w <= 0.78f * blend_weight[one])
+                  mid_min = std::min (mid_min, cover);
+                if (u_w >= 0.10f * blend_weight[one] &&
+                    u_w <= 0.22f * blend_weight[one])
+                  cov_a = std::max (cov_a, cover);
+                if (u_w >= 0.78f * blend_weight[one] &&
+                    u_w <= 0.90f * blend_weight[one])
+                  cov_b = std::max (cov_b, cover);
+              }
+              if (!ok || peak_cover < min_peak_cover ||
+                  mid_min < min_mid_cover || cov_a < min_shoulder_cover ||
+                  cov_b < min_shoulder_cover)
+                continue;
+              const meters_t score =
+                (surf_cost - bore_cost) + 3.0f * peak_cover;
+              cands.push_back ({ a, b, score });
+            }
+          }
+          std::ranges::sort (cands, [] (const RailCand& x, const RailCand& y) {
+            if (x.score != y.score)
+              return x.score > y.score;
+            return x.a < y.a;
+          });
+          std::vector<RailCand> chosen;
+          for (const RailCand& c : cands) {
+            if (chosen.size () >= 8)
+              break;
+            bool overlaps = false;
+            for (const RailCand& k : chosen)
+              if (c.a <= k.b + spacing_k && k.a <= c.b + spacing_k) {
+                overlaps = true;
+                break;
+              }
+            if (overlaps)
+              continue;
+            chosen.push_back (c);
+            const SurfaceElevation ha = floor[c.a];
+            const SurfaceElevation hb = floor[c.b];
+            for (int k = c.a + 1; k < c.b; ++k) {
+              const blend_weight_t u_w = (static_cast<float> (k - c.a) /
+                                          static_cast<float> (c.b - c.a)) *
+                                         blend_weight[one];
+              floor[k] = lerp (ha, hb, u_w);
+              tunneled[k] = true;
+            }
+            planned_tunnels.push_back ({ static_cast<std::uint32_t> (c.a),
+                                         static_cast<std::uint32_t> (c.b) });
+          }
         }
         // Two laps in each direction carry the 4% grade through the seam.
         for (int sign : { -1, 1 })
@@ -260,6 +406,38 @@ namespace moppe::game {
             }
           }
         }
+        // Trim each tunnel inward so both portals meet the hillside right at
+        // track level (>= 0.25 m cover, avoiding both floating viaduct portals
+        // and buried open-air approach track), then keep substantial bores.
+        for (terrain::RoadTunnel t : planned_tunnels) {
+          constexpr meters_t portal_embed = 0.25f * u::m;
+          while (t.first + 2 < t.last &&
+                 quantity_cast<isq::length> (
+                   land_only[t.first] - line.heights[t.first]) < portal_embed)
+            ++t.first;
+          while (t.last > t.first + 2 &&
+                 quantity_cast<isq::length> (
+                   land_only[t.last] - line.heights[t.last]) < portal_embed)
+            --t.last;
+          if (static_cast<float> (t.last - t.first) * dx < 75.0f * u::m)
+            continue;
+          meters_t peak_c = 0.0f * u::m;
+          meters_t mid_c = 1e6f * u::m;
+          for (std::uint32_t k = t.first + 1; k < t.last; ++k) {
+            const meters_t cov =
+              quantity_cast<isq::length> (land_only[k] - line.heights[k]);
+            peak_c = std::max (peak_c, cov);
+            const blend_weight_t u_w = (static_cast<float> (k - t.first) /
+                                        static_cast<float> (t.last - t.first)) *
+                                       blend_weight[one];
+            if (u_w >= 0.25f * blend_weight[one] &&
+                u_w <= 0.75f * blend_weight[one])
+              mid_c = std::min (mid_c, cov);
+          }
+          if (peak_c >= 7.5f * u::m && mid_c >= 4.0f * u::m)
+            line.tunnels.push_back (t);
+        }
+        std::ranges::sort (line.tunnels, {}, &terrain::RoadTunnel::first);
         return line;
       }
     };
@@ -279,8 +457,23 @@ namespace moppe::game {
       const auto period = ground.period ();
       const auto lap =
         survey.point (survey.span, 0.0f * u::m) - plan_position_t {};
+      // Keep railway stations well clear of rock tunnel bores and portals.
+      std::vector<bool> near_tunnel (count, false);
+      const int station_guard = std::max (
+        16,
+        int (std::ceil (130.0f /
+                        std::max (1.0f, meters_value (survey.step) / 40.0f))));
+      for (const terrain::RoadTunnel& t : line.tunnels) {
+        const int lo = std::max (0, static_cast<int> (t.first) - station_guard);
+        const int hi =
+          std::min (count - 1, static_cast<int> (t.last) + station_guard);
+        for (int k = lo; k <= hi; ++k)
+          near_tunnel[k] = true;
+      }
       std::vector<Site> sites;
       for (int i = 1; i < count - 1; i += 4) {
+        if (near_tunnel[i])
+          continue;
         const auto p = line.points[i];
         const auto f = direction_of (line.points[i + 1] - line.points[i - 1]);
         const auto& v = f.numerical_value_ref_in (one);
@@ -378,6 +571,18 @@ namespace moppe::game {
         line.points[i] += lap;
       line.points.push_back (line.points.front () + lap);
       line.heights.push_back (line.heights.front ());
+      // Remap tunnel station indices into the rotated loop frame (since
+      // `first` is kept >= 130 m clear of every tunnel, no bore wraps index 0).
+      std::vector<terrain::RoadTunnel> rotated_tunnels;
+      for (const terrain::RoadTunnel& t : line.tunnels) {
+        const int a = (static_cast<int> (t.first) - first + count) % count;
+        const int b = (static_cast<int> (t.last) - first + count) % count;
+        if (a < b)
+          rotated_tunnels.push_back (
+            { static_cast<std::uint32_t> (a), static_cast<std::uint32_t> (b) });
+      }
+      std::ranges::sort (rotated_tunnels, {}, &terrain::RoadTunnel::first);
+      line.tunnels = std::move (rotated_tunnels);
       constexpr const char* names[] = {
         "Sundköping Central", "Björkheden", "Ålstad Central", "Lindås"
       };

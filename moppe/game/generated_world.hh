@@ -189,6 +189,13 @@ namespace moppe::game {
       m_road_surface.add_footpath (points);
     }
 
+    void add_tunnel_bore (std::span<const plan_position_t> points,
+                          std::span<const terrain::SurfaceElevation> heights,
+                          meters_t half_width,
+                          meters_t extra_vault = 0.0f * u::m) {
+      m_road_surface.add_tunnel_bore (points, heights, half_width, extra_vault);
+    }
+
     // Grades the in-memory terrain surface (and build-time soil exposure
     // readings, while present) with engineered cut-and-fill site pads.
     void apply_earthworks (const terrain::SiteEarthworks& earthworks) {

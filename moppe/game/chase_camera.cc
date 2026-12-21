@@ -367,7 +367,8 @@ namespace moppe {
         m_view = displacement (x_of (m_view), floor, z_of (m_view));
 
       // Inside a rock tunnel bore, keep the chase camera cleanly beneath the
-      // blasted granite vault and clear of both side walls.
+      // curved granite arch and tucked inside the narrow crown profile so long
+      // trains and curved bores never clip the vault wall.
       if (const auto* roads = mov::attached_roads (surface);
           roads && roads->has_tunnels ()) {
         const position_t cam_pos = position ();
@@ -375,30 +376,49 @@ namespace moppe {
                             ? roads->inside_tunnel (cam_pos)
                             : roads->inside_tunnel (m_pivot);
         if (bore) {
+          // Pull long vehicle booms (such as a 4-car express train) in close
+          // enough to follow the bore smoothly around bends.
+          const plan_displacement_t h = plan (m_view);
+          const meters_t hlen = hypot (x_of (h), z_of (h));
+          if (hlen > 14.0f * u::m) {
+            const scale_factor_t shrink =
+              (14.0f * u::m / hlen).numerical_value_in (one) *
+              scale_factor[one];
+            m_view =
+              displacement (x_of (m_view) * shrink.numerical_value_in (one),
+                            y_of (m_view),
+                            z_of (m_view) * shrink.numerical_value_in (one));
+          }
+          // Pull laterally inside the arch crown clearance before clamping y
+          // so the camera sits inside the curved ribs of the vault.
+          const meters_t max_side =
+            std::clamp (bore->half_width * 0.38f, 0.45f * u::m, 1.30f * u::m);
+          const terrain::RoadSample ns = roads->nearest (plan (position ()));
+          if (ns.found && ns.tunnel && abs (ns.across) > max_side) {
+            const meters_t pull = abs (ns.across) - max_side;
+            const float sign = ns.across > 0.0f * u::m ? 1.0f : -1.0f;
+            const Vec2 dir = plan_value (ns.direction);
+            // RoadSurface::nearest defines +across along (-dir.z, dir.x).
+            const Vec2 inward (-sign * (-dir.z ()), -sign * dir.x ());
+            m_view = displacement (x_of (m_view) + inward.x () * pull,
+                                   y_of (m_view),
+                                   z_of (m_view) + inward.z () * pull);
+          }
+          const auto final_bore = roads->inside_tunnel (position ())
+                                    ? roads->inside_tunnel (position ())
+                                    : bore;
           const meters_t ceil_rel =
-            meters_t (bore->ceiling.delta_from_zero ()) - 0.65f * u::m -
+            meters_t (final_bore->ceiling.delta_from_zero ()) - 1.25f * u::m -
             y_of (m_pivot);
-          const meters_t floor_rel = meters_t (bore->floor.delta_from_zero ()) +
-                                     0.55f * u::m - y_of (m_pivot);
+          const meters_t floor_rel =
+            meters_t (final_bore->floor.delta_from_zero ()) + 0.55f * u::m -
+            y_of (m_pivot);
           meters_t vy = y_of (m_view);
           if (vy > ceil_rel)
             vy = std::max (floor_rel, ceil_rel);
           if (vy < floor_rel)
             vy = floor_rel;
           m_view = displacement (x_of (m_view), vy, z_of (m_view));
-          const meters_t max_side =
-            std::max (0.5f * u::m, bore->half_width - 0.75f * u::m);
-          if (const auto cam_bore = roads->inside_tunnel (position ());
-              cam_bore && abs (cam_bore->across) > max_side) {
-            const meters_t pull = abs (cam_bore->across) - max_side;
-            const float sign = cam_bore->across > 0.0f * u::m ? 1.0f : -1.0f;
-            const Vec2 dir = plan_value (cam_bore->direction);
-            // Left of direction is (-dir.z, dir.x); push back toward centre.
-            const Vec2 inward (-sign * (-dir.z ()), -sign * dir.x ());
-            m_view = displacement (x_of (m_view) + inward.x () * pull,
-                                   y_of (m_view),
-                                   z_of (m_view) + inward.z () * pull);
-          }
         }
       }
     }

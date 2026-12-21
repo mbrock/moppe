@@ -74,6 +74,8 @@ namespace moppe::game {
     // Uniform arc length spacing, except for a shorter final segment.
     static constexpr meters_t rail_step = 12.f * u::m;
     std::vector<plan_position_t> railway;
+    // Non-zero when the corresponding railway sample lies inside a rock tunnel.
+    std::vector<std::uint8_t> railway_tunnel;
   };
 
   // What layers are baked into the relief raster. Offline exports and tests

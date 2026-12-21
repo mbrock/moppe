@@ -188,6 +188,8 @@ namespace moppe {
         m_places.light_sauna (frame, logic ().m_sauna, m_scene_lights);
         m_tunnels.illuminate (
           m_scene_lights, frame.camera.position, places_period ());
+        m_places.railway.illuminate (
+          m_scene_lights, frame.camera.position, places_period ());
         riga::illuminate (
           m_scene_lights, frame, logic (), m_places.riga, places_period ());
         m_places.riga_landscape.illuminate (m_scene_lights, frame);

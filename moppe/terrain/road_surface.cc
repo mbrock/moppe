@@ -572,6 +572,65 @@ namespace moppe::terrain {
       points, std::min (m_formation.footpath_half_width, .57f * u::m), {}, {});
   }
 
+  void RoadSurface::add_tunnel_bore (std::span<const plan_position_t> points,
+                                     std::span<const SurfaceElevation> heights,
+                                     meters_t half_width,
+                                     meters_t extra_vault) {
+    if (points.size () < 2 || heights.size () != points.size () ||
+        m_index.empty ())
+      return;
+    std::map<std::size_t, std::vector<std::uint32_t>> additions;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> ramps;
+    const auto first_seg =
+      static_cast<std::uint32_t> (m_rows.size () / rows_per_segment);
+    const auto tail = m_index.size ();
+    paver (additions, ramps) (points,
+                              heights,
+                              [] (std::size_t) { return tunnel_row; },
+                              half_width,
+                              extra_vault,
+                              WayTier::Highway,
+                              false,
+                              {});
+    const auto end_seg =
+      static_cast<std::uint32_t> (m_rows.size () / rows_per_segment);
+    if (end_seg <= first_seg)
+      return;
+    for (std::uint32_t s = first_seg; s < end_seg; ++s) {
+      m_rows[rows_per_segment * s + 2][2] = meters_value (half_width);
+      m_rows[rows_per_segment * s + 2][3] = meters_value (extra_vault);
+    }
+    m_has_tunnels = true;
+    const std::size_t directory = 2 * m_buckets_x * m_buckets_z;
+    const auto entries = directory + words_per_segment * m_segment_count;
+    const auto shift = static_cast<std::uint32_t> (m_index.size () - tail);
+    std::rotate (
+      m_index.begin () + entries, m_index.begin () + tail, m_index.end ());
+    for (std::size_t i = 0; i < directory; i += 2)
+      m_index[i] += shift;
+    for (auto i = directory + 2; i < entries; i += words_per_segment) {
+      const auto s = (i - directory) / words_per_segment;
+      const auto kind = m_rows[rows_per_segment * s + 1][3];
+      if (kind != footpath_row && kind != faint_row &&
+          (m_index[i] & ~(deck_start | deck_end)))
+        m_index[i] += shift;
+    }
+    m_segment_count = m_rows.size () / rows_per_segment;
+    m_index[directory + words_per_segment * first_seg + 2] |= deck_start;
+    m_index[directory + words_per_segment * (end_seg - 1) + 2] |= deck_end;
+    for (const auto& [bucket, extra] : additions) {
+      auto& start = m_index[2 * bucket];
+      auto& count = m_index[2 * bucket + 1];
+      const auto from = start;
+      start = static_cast<std::uint32_t> (m_index.size ());
+      const auto old = count;
+      count += static_cast<std::uint32_t> (extra.size ());
+      for (std::uint32_t i = 0; i < old; ++i)
+        m_index.push_back (m_index[from + i]);
+      m_index.insert (m_index.end (), extra.begin (), extra.end ());
+    }
+  }
+
   void RoadSurface::add_downhill (const DownhillRun& run) {
     if (run.points.size () != run.heights.size () ||
         run.points.size () != run.outslope.size ())
@@ -1728,7 +1787,7 @@ namespace moppe::terrain {
       return std::nullopt;
     const SurfaceElevation floor = s.centre;
     const SurfaceElevation ceiling =
-      floor + tunnel_vault_height (s.across, half);
+      floor + tunnel_vault_height (s.across, half) + s.shoulder;
     const SurfaceElevation py = surface_elevation_point (y_of (at));
     // Trigger only when inside the bore envelope (well below the intact
     // mountain roof overhead).
@@ -1751,7 +1810,7 @@ namespace moppe::terrain {
       return false;
     const SurfaceElevation floor = s.centre;
     const SurfaceElevation ceiling =
-      floor + tunnel_vault_height (s.across, half);
+      floor + tunnel_vault_height (s.across, half) + s.shoulder;
     return field >= floor - 2.2f * u::m && field <= ceiling + 0.65f * u::m;
   }
 }

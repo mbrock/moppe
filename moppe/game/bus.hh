@@ -139,9 +139,20 @@ namespace moppe::game {
       return empty () ? 0.0f * u::m : m_along.back ();
     }
 
+    struct Tunnel {
+      meters_t start {};
+      meters_t end {};
+    };
+
     std::span<const BusStop> stops () const noexcept {
       return m_stops;
     }
+
+    std::span<const Tunnel> tunnels () const noexcept {
+      return m_tunnels;
+    }
+
+    bool in_tunnel (meters_t along) const noexcept;
 
     // How many buses run, and how long one takes round.
     std::size_t buses () const noexcept {
@@ -189,6 +200,7 @@ namespace moppe::game {
     plan_displacement_t m_lap {};
     plan_extent_t m_period {};
     std::vector<BusStop> m_stops;
+    std::vector<Tunnel> m_tunnels;
     // How far into a round a bus reaches each stop, and leaves it.
     std::vector<seconds_t> m_arrive, m_leave;
     seconds_t m_round {};

@@ -502,6 +502,7 @@ namespace moppe::game {
       }
 
       void railway (std::span<const plan_position_t> line,
+                    std::span<const std::uint8_t> tunnels,
                     meters_t reach) const {
         if (line.empty ())
           return;
@@ -516,6 +517,10 @@ namespace moppe::game {
           std::clamp (stride * .6f, .95f * u::pt, 2.4f * u::pt);
         const auto beat =
           std::max (1, int (std::ceil (ratio (3.f * u::pt / stride))));
+        const bool has_tunnels = tunnels.size () == line.size ();
+        const auto is_tun = [&] (std::size_t idx) {
+          return has_tunnels && tunnels[idx] != 0;
+        };
         auto prev = wrap_delta (line.front () - view.center, view.period);
         for (std::size_t i = 0; i + 1 < line.size ();) {
           const auto from = i;
@@ -535,9 +540,19 @@ namespace moppe::game {
             continue;
           // Use physical intervals. Projected gaps grow with lens tilt.
           const auto step = wrap_delta (line[i] - line[from], view.period);
+          const bool under = is_tun (from) && is_tun (i);
           const auto draw = [&] (const plan_displacement_t& d) {
             const auto a = project_at (d);
             const auto b = project_at (d + step);
+            if (under) {
+              // Dashed dark-teal railway tunnel line matching Scandinavian
+              // topo convention so mountain bores read cleanly on the sheet.
+              if ((i / std::max (1, beat)) % 2 == 0) {
+                fill ({ .08f, .34f, .40f }, .92f);
+                stroke (a, b, weight * .88f);
+              }
+              return;
+            }
             fill ({ .41f, .14f, .12f });
             stroke (a, b, weight);
             if (weight > 1.3f * u::pt && (i / beat) % 2) {
@@ -549,6 +564,54 @@ namespace moppe::game {
           // Both ends of a crossing are visible on the country sheet.
           if (view.whole_world && length (prev - start) > step_limit)
             draw (prev - step);
+        }
+        // Outward-flaring portal chevron brackets `>---<` at each bore mouth.
+        if (has_tunnels && weight > .85f * u::pt) {
+          const auto bracket = [&] (std::size_t idx, int out_sign) {
+            const std::size_t nb = out_sign > 0
+                                     ? std::min (idx + 1, line.size () - 1)
+                                     : (idx > 0 ? idx - 1 : 0);
+            if (nb == idx)
+              return;
+            const auto d = wrap_delta (line[idx] - view.center, view.period);
+            if (std::max (abs (x_of (d)), abs (z_of (d))) > reach)
+              return;
+            const auto a = project_at (d);
+            const auto b =
+              project_at (d + wrap_delta (line[nb] - line[idx], view.period));
+            const points_t dx = (b.x - a.x) * u::pt;
+            const points_t dy = (b.y - a.y) * u::pt;
+            const points_t len = hypot (dx, dy);
+            if (len < .001f * u::pt)
+              return;
+            const auto tx = (dx / len).numerical_value_in (one);
+            const auto ty = (dy / len).numerical_value_in (one);
+            const auto nx = -ty;
+            const auto ny = tx;
+            const points_t wing =
+              std::clamp (weight * 2.1f, 2.8f * u::pt, 5.5f * u::pt);
+            const Vertex l {
+              a.x + points_value ((tx * .75f + nx * .85f) * wing),
+              a.y + points_value ((ty * .75f + ny * .85f) * wing),
+              0.f,
+              0.f
+            };
+            const Vertex r {
+              a.x + points_value ((tx * .75f - nx * .85f) * wing),
+              a.y + points_value ((ty * .75f - ny * .85f) * wing),
+              0.f,
+              0.f
+            };
+            fill ({ .06f, .28f, .34f }, .96f);
+            stroke (a, l, weight * .72f);
+            stroke (a, r, weight * .72f);
+          };
+          for (std::size_t k = 1; k < line.size (); ++k) {
+            if (!tunnels[k - 1] && tunnels[k])
+              bracket (k, -1);
+            else if (tunnels[k - 1] && !tunnels[k])
+              bracket (k - 1, 1);
+          }
         }
       }
 
@@ -1874,7 +1937,7 @@ namespace moppe::game {
     const auto reach = view.reach () + 10.f * u::pt / view.scale;
     const StructureInk ink { dl, view };
     dl.begin (render::Prim::Triangles);
-    ink.railway (sites.railway, reach);
+    ink.railway (sites.railway, sites.railway_tunnel, reach);
     for (const auto& fp : sites.footprints)
       if (fp.kind != MapStructures::Footprint::Kind::Paving)
         ink.footprint (fp, reach);

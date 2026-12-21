@@ -1900,3 +1900,32 @@ MOPPE_TEST (a_major_road_bores_a_tunnel_through_a_steep_ridge) {
   MOPPE_CHECK (built_track.tunnels == 0);
   MOPPE_CHECK (track_net.roads.front ().tunnels.empty ());
 }
+
+MOPPE_TEST (external_railway_tunnel_bore_shares_cutouts_with_custom_vault) {
+  RoadNetwork empty;
+  RoadSurface surface (empty, square (1000.f));
+  MOPPE_CHECK (!surface.has_tunnels ());
+
+  std::vector<plan_position_t> pts;
+  std::vector<SurfaceElevation> hs;
+  for (meters_t x = 200.f * u::m; x <= 400.f * u::m; x += 20.f * u::m) {
+    pts.push_back (plan_position (x, 500.f * u::m));
+    hs.push_back (elevation (60.f));
+  }
+  surface.add_tunnel_bore (pts, hs, 3.6f * u::m, 1.4f * u::m);
+  MOPPE_CHECK (surface.has_tunnels ());
+
+  const plan_position_t mid = plan_position (300.f, 500.f);
+  const auto inside = surface.inside_tunnel (at_height (mid, 66.2f * u::m));
+  MOPPE_CHECK (inside.has_value ());
+  // 5.4 m road crown + 1.4 m extra railway catenary clearance = 6.8 m.
+  MOPPE_CHECK_NEAR (
+    (inside->ceiling - inside->floor).numerical_value_in (u::m), 6.8f, 0.1f);
+  MOPPE_CHECK (
+    !surface.inside_tunnel (at_height (mid, 82.0f * u::m)).has_value ());
+
+  // Portal hole opens cleanly at the bore entrance up to the elevated vault.
+  MOPPE_CHECK (
+    surface.portal_hole (plan_position (200.f, 500.f), elevation (65.5f)));
+  MOPPE_CHECK (!surface.portal_hole (mid, elevation (90.f)));
+}

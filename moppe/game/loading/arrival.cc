@@ -310,6 +310,31 @@ namespace moppe {
             for (const auto& strip : detour.treads (roads))
               m_generated_world->add_footpath (strip);
       }
+      // Register railway rock tunnel bores in RoadSurface before uploading the
+      // GPU road SSBO so terrain/foliage portal cutouts, Box3D holes, rain
+      // shelter, and audio shelter all cover railway tunnels too.
+      for (const BusLine::Tunnel& t : m_places.rail.tunnels ()) {
+        const meters_t span = t.end - t.start;
+        if (span < 16.0f * u::m)
+          continue;
+        const int steps = std::max (
+          4, static_cast<int> (std::ceil (meters_value (span) / 14.0f)));
+        std::vector<plan_position_t> pts;
+        std::vector<terrain::SurfaceElevation> hs;
+        pts.reserve (static_cast<std::size_t> (steps) + 1);
+        hs.reserve (static_cast<std::size_t> (steps) + 1);
+        for (int s = 0; s <= steps; ++s) {
+          const blend_weight_t u_w =
+            (static_cast<float> (s) / static_cast<float> (steps)) *
+            blend_weight[one];
+          const position_t p =
+            m_places.rail.point (t.start + span * u_w.numerical_value_in (one));
+          pts.push_back (plan (p));
+          hs.push_back (
+            terrain::surface_elevation_point (y_of (p) - 0.35f * u::m));
+        }
+        m_generated_world->add_tunnel_bore (pts, hs, 3.6f * u::m, 1.4f * u::m);
+      }
       mov::attach_floors (
         surface (),
         [this] (

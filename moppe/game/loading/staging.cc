@@ -69,6 +69,106 @@ namespace moppe {
           m_places.rail.round_trip () / double (m_places.rail.buses ()) -
           5.0 * si::second;
       }
+      if ((demo_name == "train_tunnel" || demo_name == "rail_tunnel_portal" ||
+           demo_name == "rail_tunnel_inside") &&
+          !m_places.rail.tunnels ().empty ()) {
+        // Pick the longest railway rock tunnel for dramatic staging.
+        BusLine::Tunnel best = m_places.rail.tunnels ().front ();
+        for (const BusLine::Tunnel& rt : m_places.rail.tunnels ())
+          if (rt.end - rt.start > best.end - best.start)
+            best = rt;
+        const meters_t len = best.end - best.start;
+        if (demo_name == "train_tunnel" && m_places.rail.buses ()) {
+          // Place express train 0 ~130 m before the tunnel portal (~3.2 s at
+          // 144 km/h) so the chase camera watches the train dive into the
+          // mountain portal, streak through the amber-lit rock bore, and burst
+          // back into daylight.
+          const meters_t target =
+            std::max (0.0f * u::m, best.start - 130.0f * u::m);
+          const duration_t period_s = duration_t (m_places.rail.round_trip ());
+          const meters_t loop_len = m_places.rail.length ();
+          const auto wrap_err = [&] (meters_t a, meters_t b) -> meters_t {
+            meters_t d =
+              std::fmod (meters_value (a - b), meters_value (loop_len)) * u::m;
+            if (d > 0.5f * loop_len)
+              d -= loop_len;
+            if (d < -0.5f * loop_len)
+              d += loop_len;
+            return abs (d);
+          };
+          // Coarse scan then local refine so stops and wraparounds never fool
+          // the search.
+          const play_time_t base_time = logic ().m_total_time;
+          duration_t best_t = duration_t::zero ();
+          meters_t best_d = 1e9f * u::m;
+          constexpr int samples = 360;
+          for (int i = 0; i < samples; ++i) {
+            const duration_t ts =
+              period_s * (static_cast<double> (i) / samples);
+            if (const auto pose = m_places.rail.bus_at (0, base_time + ts)) {
+              const meters_t err = wrap_err (pose->along, target);
+              if (err < best_d) {
+                best_d = err;
+                best_t = ts;
+              }
+            }
+          }
+          duration_t lo = best_t - period_s / static_cast<double> (samples);
+          duration_t hi = best_t + period_s / static_cast<double> (samples);
+          for (int it = 0; it < 20; ++it) {
+            const duration_t m1 = lo + (hi - lo) / 3.0;
+            const duration_t m2 = hi - (hi - lo) / 3.0;
+            const auto p1 = m_places.rail.bus_at (0, base_time + m1);
+            const auto p2 = m_places.rail.bus_at (0, base_time + m2);
+            const meters_t e1 = p1 ? wrap_err (p1->along, target) : 1e9f * u::m;
+            const meters_t e2 = p2 ? wrap_err (p2->along, target) : 1e9f * u::m;
+            if (e1 < e2)
+              hi = m2;
+            else
+              lo = m1;
+          }
+          logic ().m_bus_lead = 0.5 * (lo + hi);
+          if (const auto pose = m_places.rail.bus_at (0, bus_time (logic ()))) {
+            const position_t wrapped = terrain::nearest_image (
+              pose->position, m_spawn_position, m_places.layout.period);
+            session ().walker ().spawn (wrapped, pose->forward);
+            board_bus (session (), m_places.rail, 0, 0);
+            logic ().m_cam_mode = CAM_CHASE;
+            logic ().m_look_yaw = 0.0f * u::rad;
+            logic ().m_look_pitch = -0.04f * inclination[u::rad];
+            session ().settle_camera (surface ());
+            std::cerr << "moppe: railway tunnel ride staged ("
+                      << std::lround (meters_value (len)) << " m bore)"
+                      << std::endl;
+          }
+        } else {
+          const meters_t stand_along =
+            demo_name == "rail_tunnel_portal"
+              ? std::max (0.0f * u::m, best.start - 22.0f * u::m)
+              : best.start + std::min (42.0f * u::m, 0.35f * len);
+          const position_t pt =
+            terrain::nearest_image (m_places.rail.point (stand_along),
+                                    m_spawn_position,
+                                    m_places.layout.period);
+          const direction_t fwd = m_places.rail.direction (stand_along);
+          const position_t feet =
+            position (position_value (pt) + Vec3 (0.0f, 0.45f, 0.0f));
+          session ().set_mode (Doing::on_foot ());
+          session ().walker ().spawn (feet, fwd);
+          logic ().m_cam_mode = CAM_HELMET;
+          logic ().m_look_yaw = 0.0f * u::rad;
+          logic ().m_look_pitch =
+            (demo_name == "rail_tunnel_portal" ? 0.06f : 0.01f) *
+            inclination[u::rad];
+          logic ().m_fp_eye = session ().walker ().eye_position ();
+          session ().settle_camera (surface ());
+          std::cerr << "moppe: railway tunnel stage (" << demo_name << ", "
+                    << std::lround (meters_value (len)) << " m bore) at "
+                    << meters_value (x_of (feet)) << ' '
+                    << meters_value (y_of (feet)) << ' '
+                    << meters_value (z_of (feet)) << std::endl;
+        }
+      }
       if (demo_name == "ferry")
         visit_station (m_places.lift.ferry ());
       if (demo_name == "farewell" && !m_places.lift.ferry ().empty ()) {
@@ -275,6 +375,15 @@ namespace moppe {
           map.show (MapSheet::View::Whole);
           map.search = MapSheet::Search {};
           map.search->append (which.substr (5));
+        } else if (which == "rail_tunnel") {
+          if (!m_places.rail.tunnels ().empty ()) {
+            const BusLine::Tunnel& rt = m_places.rail.tunnels ().front ();
+            const plan_position_t mid =
+              plan (m_places.rail.point (0.5f * (rt.start + rt.end)));
+            map.focus (mid, 1800.0f * u::m);
+          } else {
+            map.show (MapSheet::View::Whole);
+          }
         } else if (which == "tunnel") {
           bool focused = false;
           for (const terrain::Road& road : generated_world ().roads ().roads) {

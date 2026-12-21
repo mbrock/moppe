@@ -121,6 +121,11 @@ namespace moppe::game {
       return;
     }
     const meters_t length = along;
+    for (const terrain::RoadTunnel& t : loop.tunnels) {
+      if (t.first < t.last && t.last < m_along.size () &&
+          m_along[t.last] > m_along[t.first] + 10.0f * u::m)
+        m_tunnels.push_back ({ m_along[t.first], m_along[t.last] });
+    }
     std::erase_if (m_stops, [] (const BusStop& stop) {
       return !std::isfinite (meters_value (stop.along));
     });
@@ -204,6 +209,16 @@ namespace moppe::game {
     if (elapsed <= seconds_t {} || elapsed >= length)
       return {};
     return (elapsed / length).numerical_value_in (one) * proportion[one];
+  }
+
+  bool BusLine::in_tunnel (meters_t along) const noexcept {
+    if (m_tunnels.empty () || empty ())
+      return false;
+    const meters_t s = bus_parts::wrap_along (along, length ());
+    for (const Tunnel& t : m_tunnels)
+      if (s >= t.start && s <= t.end)
+        return true;
+    return false;
   }
 
   position_t BusLine::point (meters_t along) const {
