@@ -19,10 +19,9 @@ namespace moppe::game {
   class GeneratedWorld;
   struct PlacesPlan;
   struct RiverStones;
-  // One loose stone lying on the ground. The body is a faceted lump of
-  // horizontal radius `radius` and vertical half-height
-  // boulder_squash * radius, already settled into the ground: `centre` is
-  // the body's centre, sunk so its underside sits below the soil.
+  // One stone, already settled into the ground. Loose stones have their
+  // centre above ground. A bedded block exposes only its upper part, with
+  // the long axis and mineral colour shared by its adjoining faces.
   struct BoulderSite {
     position_t centre {};
     terrain::TerrainNormal normal {};
@@ -32,6 +31,7 @@ namespace moppe::game {
     // Collides whatever its size: a stone standing out of the water that a
     // walker may step onto.
     bool solid = false;
+    render::RockBed bed {};
   };
 
   // A row of stepping stones across running water, from the dry ground on
@@ -52,9 +52,9 @@ namespace moppe::game {
   inline constexpr proportion_t boulder_squash = 0.7f * proportion[one];
   inline constexpr proportion_t boulder_burial = 0.3f * proportion[one];
 
-  // Where the world's history would have left loose rock: talus on steep
-  // eroded slopes, scree below cliffs, cobbles along the shores of still
-  // water, and erratics on the high open ground. Rocks are scarce on the
+  // Where the world's history would have left rock: talus on steep eroded
+  // slopes, scree below cliffs, cobbles along still water, erratics on the
+  // fells and jointed outcrops on dry rock ridges. Rocks are scarce on the
   // forest floor and in lush meadows and absent from the trail tread, the
   // home base, and deep water. A jittered lattice of candidates is thinned
   // by that rockiness and by low-frequency clustering, so rocks come in

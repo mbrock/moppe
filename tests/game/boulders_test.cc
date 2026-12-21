@@ -134,6 +134,71 @@ MOPPE_TEST (boulder_plan_is_deterministic_for_a_seed) {
   MOPPE_CHECK (different ());
 }
 
+MOPPE_TEST (low_ridges_break_into_blocks_only_on_exposed_dry_stone) {
+  const auto surface = boulder_test_plateau ();
+  auto readings = boulder_test_readings (surface);
+  const auto water = boulder_test_water (surface);
+  const auto& domain = surface.domain ();
+  auto& moisture = spatial::get<map::surface_moisture> (readings);
+  auto& alvar = spatial::get<map::alvar_abundance> (readings);
+  auto& basement = spatial::get<map::bedrock_exposure> (readings);
+  for (std::size_t i = 0; i < domain.size (); ++i) {
+    const auto x = boulder_test_x (domain, i);
+    alvar[i] = (x < 330.f ? 0.84f : 0.f) * map::alvar_abundance[one];
+    basement[i] = (x > 330.f ? 0.78f : 0.f) * map::bedrock_exposure[one];
+    moisture[i] = 0.13f * map::surface_moisture[one];
+    spatial::get<map::forest_cover> (readings)[i] =
+      0.f * map::forest_cover[one];
+    spatial::get<map::home_base_influence> (readings)[i] =
+      (x > 80.f && x < 105.f ? 1.f : 0.f) * map::home_base_influence[one];
+  }
+  const auto plan = [&] {
+    return boulder_test_plan (surface, readings, water, 0x9652u, 300.f);
+  };
+  const auto first = plan ();
+  const auto again = plan ();
+  MOPPE_CHECK (first.sites.size () == again.sites.size ());
+  std::size_t pale = 0, dark = 0, broad = 0, adjacent = 0;
+  for (std::size_t i = 0; i < first.sites.size (); ++i) {
+    const auto& site = first.sites[i];
+    MOPPE_CHECK (site.bed == again.sites[i].bed);
+    MOPPE_CHECK (site.centre == again.sites[i].centre);
+    const auto x = x_of (site.centre);
+    if (site.radius > 1.2f * u::m) {
+      MOPPE_CHECK (abs (x - 320.f * u::m) > 3.3f * u::m + 1.3f * site.radius);
+      MOPPE_CHECK (x + site.radius < 81.f * u::m ||
+                   x - site.radius > 104.f * u::m);
+    }
+    if (site.bed == render::RockBed {})
+      continue;
+    MOPPE_CHECK (y_of (site.centre) < boulder_test_ground * u::m);
+    MOPPE_CHECK (site.radius < 6.f * u::m);
+    MOPPE_CHECK_NEAR (length (plan_value (site.bed.strike)), 1.f, 1.e-5f);
+    MOPPE_CHECK (!boulder_test_deep_lake (meters_value (x)));
+    if (site.radius > 4.f * u::m)
+      ++broad;
+    if (site.bed.limestone > 0.8f * proportion[one])
+      ++pale;
+    else if (site.bed.limestone < 0.2f * proportion[one])
+      ++dark;
+    if (i && site.bed == first.sites[i - 1].bed)
+      ++adjacent;
+  }
+  MOPPE_CHECK (broad > 8 && adjacent > 20);
+  MOPPE_CHECK (pale > 30 && dark > 30);
+  std::ranges::fill (alvar, 0.f * map::alvar_abundance[one]);
+  std::ranges::fill (basement, 0.f * map::bedrock_exposure[one]);
+  const auto no_ledge = [] (const game::BoulderSite& s) {
+    return s.bed == render::RockBed {};
+  };
+  MOPPE_CHECK (std::ranges::all_of (plan ().sites, no_ledge));
+  std::ranges::fill (alvar, 0.84f * map::alvar_abundance[one]);
+  std::ranges::fill (moisture, 1.f * map::surface_moisture[one]);
+  std::ranges::fill (spatial::get<map::erosion_exposure> (readings),
+                     0.f * map::erosion_exposure[one]);
+  MOPPE_CHECK (std::ranges::all_of (plan ().sites, no_ledge));
+}
+
 MOPPE_TEST (boulders_keep_off_the_trail_tread_and_out_of_deep_water) {
   const map::SurfaceGeometry surface = boulder_test_plateau ();
   const map::SurfaceReadings readings = boulder_test_readings (surface);
@@ -223,6 +288,31 @@ MOPPE_TEST (thin_woodland_soil_exposes_glacial_blocks) {
   std::ranges::fill (spatial::get<map::surface_moisture> (readings),
                      1.0f * map::surface_moisture[mp_units::one]);
   MOPPE_CHECK (blocks () == soil);
+}
+
+MOPPE_TEST (buried_ledge_collider_runs_along_the_visible_face) {
+  const game::BoulderSite site {
+    .centre = position ({ 15.f, 73.8f, 20.f }),
+    .normal = Vec3 (0, 1, 0) * terrain::terrain_normal[one],
+    .radius = 4.f * u::m,
+    .seed = 0x84a6u,
+    .bed = { plan_unit_direction (Vec2 (-0.6f, 0.8f)), 1.f * proportion[one] }
+  };
+  game::BoulderPlan plan;
+  plan.sites.push_back (site);
+  test::RecordingRenderer renderer;
+  game::BoulderLandscape landscape;
+  landscape.rebuild (renderer, plan);
+  MOPPE_CHECK (renderer.boulder_instances.size () == 1);
+  MOPPE_CHECK (renderer.boulder_instances.front ().bed == site.bed);
+  MOPPE_CHECK (landscape.colliders ().size () == 1);
+  const auto& capsule = landscape.colliders ().front ();
+  const auto axis = direction_value (capsule.axis);
+  MOPPE_CHECK_NEAR (dot (axis, Vec3 (-0.6f, 0, 0.8f)), 1.f, 1.e-5f);
+  const auto middle = capsule.point (0.5f * (capsule.height + capsule.radius));
+  MOPPE_CHECK ((middle - site.centre).magnitude () < 0.001f * u::m);
+  MOPPE_CHECK (capsule.height + capsule.radius > 1.8f * site.radius);
+  MOPPE_CHECK (y_of (middle) + capsule.radius > boulder_test_ground * u::m);
 }
 
 MOPPE_TEST (boulder_landscape_uploads_rocks_and_solid_colliders) {

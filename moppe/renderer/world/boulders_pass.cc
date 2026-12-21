@@ -49,7 +49,11 @@ namespace moppe::nhal::world {
         rows.push_back (
           core::lanes (rock.ground_normal.numerical_value_in (one),
                        rock.moisture.numerical_value_in (one)));
-        rows.push_back ({ std::bit_cast<float> (rock.seed), 0, 0, 0 });
+        const auto& strike = plan_value (rock.bed.strike);
+        rows.push_back ({ std::bit_cast<float> (rock.seed),
+                          strike[0],
+                          strike[1],
+                          rock.bed.limestone.numerical_value_in (one) });
       }
       return rows;
     }
@@ -62,9 +66,12 @@ namespace moppe::nhal::world {
         if (rows[i][3] * u::m < BoulderWindow::min_radius)
           continue;
         const auto& normal = rows[i + 1];
+        const auto& id = rows[i + 2];
         seeds.push_back ({ rows[i],
                            { normal[0], normal[1], normal[2] },
-                           std::bit_cast<std::uint32_t> (rows[i + 2][0]) });
+                           std::bit_cast<std::uint32_t> (id[0]),
+                           { plan_unit_direction (Vec2 (id[1], id[2])),
+                             id[3] * proportion[one] } });
       }
       return seeds;
     }
@@ -258,7 +265,7 @@ namespace moppe::nhal::world {
         const meters_t step = period / float (n);
         const meters_t centre = (float (tile) + .5f) * step;
         return abs (terrain::minimum_image_delta (centre - at, period)) <
-               step * .5f + 38.f * u::m;
+               step * .5f + 49.f * u::m;
       };
     return near_axis (x_of (eye),
                       x_of (m_period),

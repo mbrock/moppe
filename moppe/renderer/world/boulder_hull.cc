@@ -97,13 +97,17 @@ namespace moppe::nhal::world {
     const auto up = normalized (Vec3 (0, 1, 0) +
                                 stone.ground_normal.numerical_value_in (one));
     const auto yaw = PI2 * random (1);
-    const auto heading = Vec3 (std::cos (yaw), 0, std::sin (yaw));
+    const auto& strike = plan_value (stone.bed.strike);
+    const bool bedded = dot (strike, strike) > .5f;
+    const auto heading = bedded ? Vec3 (strike[0], 0, strike[1])
+                                : Vec3 (std::cos (yaw), 0, std::sin (yaw));
     const auto right = normalized (heading - up * dot (heading, up));
     const auto forward = cross (right, up);
     const auto elongation = .77f + .49f * random (2);
-    const auto stretch = Vec3 (elongation,
-                               .7f * (.85f + .39f * random (3)),
-                               1.f / std::sqrt (elongation));
+    const auto stretch = bedded ? Vec3 (1.06f + .19f * random (2), .81f, .85f)
+                                : Vec3 (elongation,
+                                        .7f * (.85f + .39f * random (3)),
+                                        1.f / std::sqrt (elongation));
     const auto axis = axis_for (4);
     const auto angle = PI2 * random (6);
     const auto c = std::cos (angle), s = std::sin (angle);
@@ -113,15 +117,21 @@ namespace moppe::nhal::world {
       magnitude_t distance;
     };
     std::array<Plane, 5> faces;
-    faces[0] = { unit_direction (normalized (Vec3 (0, 1, 0) + .65f * crown)),
-                 (.72f + .23f * random (19)) * one };
+    const auto dip = bedded ? .48f : .65f;
+    faces[0] = {
+      unit_direction (normalized (Vec3 (0, 1, 0) + dip * crown)),
+      (bedded ? .76f + .11f * random (19) : .72f + .23f * random (19)) * one
+    };
     for (unsigned k = 1; k < faces.size (); ++k) {
-      const auto bearing =
-        PI2 * random (10) + 1.5707963f * k + .67f * random (11 + k);
-      const auto tilt = .02f + .76f * random (14 + k);
+      const auto bearing = (bedded ? -.30f : PI2 * random (10)) +
+                           1.5707963f * k +
+                           (bedded ? .60f : .67f) * random (11 + k);
+      const auto tilt = .02f + (bedded ? .54f : .76f) * random (14 + k);
       const auto normal = Vec3 (std::cos (bearing), tilt, std::sin (bearing));
       faces[k] = { unit_direction (normalized (normal)),
-                   (.61f + .36f * random (20 + k)) * one };
+                   (bedded ? .64f + .30f * random (20 + k)
+                           : .61f + .36f * random (20 + k)) *
+                     one };
     }
 
     const auto& directions = boulder_topology ().corners;
@@ -134,28 +144,39 @@ namespace moppe::nhal::world {
       const auto y = t[1] * 2.7f + 6.28f * random (42);
       const auto z = t[2] * 2.1f + 6.28f * random (43);
       const auto block = 1.f / std::sqrt (length (scaled (t, t)));
-      const auto angular = .25f + .73f * random (32);
+      const auto angular = bedded ? .78f : .25f + .73f * random (32);
       const auto lobe = .12f * std::sin (x) * std::cos (y) +
                         .091f * std::cos (z) * std::sin (x + y);
       const auto crag = .078f * std::abs (std::sin (x * 1.4f + z * .9f)) *
                         std::cos (y * 2.4f + x * 1.3f);
       const auto r = std::lerp (.998f, block, angular) + lobe + crag;
-      const auto taper = 1.06f - .31f * smoothstep (-.36f, 1.f, t[1]);
+      const auto taper =
+        1.06f - (bedded ? .23f : .31f) * smoothstep (-.36f, 1.f, t[1]);
       const auto lean = Vec3 (random (44) - .5f, 0, random (45) - .5f);
-      auto p = (scaled (t, Vec3 (taper, 1, taper)) + lean * (.55f * t[1])) * r;
+      auto p = (scaled (t, Vec3 (taper, 1, taper)) +
+                lean * ((bedded ? .39f : .55f) * t[1])) *
+               r;
       for (const auto& face : faces) {
         const auto n = direction_value (face.normal);
         const auto over = dot (p, n) - scalar_value (face.distance);
         p -= n * (.963f * std::max (over, 0.f));
       }
+      if (bedded)
+        p *= 1.f + .62f * lobe + .75f * crag;
       if (p[1] < 0.f)
         p[1] *= 1.65f;
       const auto d = scaled (p, stretch) * meters_value (stone.radius);
       offsets[i] = displacement (right * d[0] + up * d[1] + forward * d[2]);
     }
-    const auto hue = .08f * (random (30) - .5f);
-    const auto value = .84f + .26f * random (31);
+    const auto hue = .08f * (bedded ? .32f : 1.f) * (random (30) - .5f);
+    const auto value = .97f + (bedded ? .08f : .26f) * (random (31) - .5f);
     tint = { (.54f + hue) * value, .52f * value, (.49f - hue) * value };
+    if (bedded) {
+      const auto lime = stone.bed.limestone.numerical_value_in (one);
+      tint = { (.51f + .14f * lime + hue) * value,
+               (.49f + .14f * lime) * value,
+               (.47f + .10f * lime - hue) * value };
+    }
   }
 
   core::RayProxy BoulderHull::proxy (bool fine) const {
@@ -191,7 +212,8 @@ namespace moppe::nhal::world {
                         .ground_normal = Vec3 (n[0], n[1], n[2]) *
                                          terrain::terrain_normal[one],
                         .radius = radius,
-                        .seed = record.seed };
+                        .seed = record.seed,
+                        .bed = record.bed };
       item.distance = mp_units::sqrt (d2);
     }
   }
@@ -218,7 +240,7 @@ namespace moppe::nhal::world {
       const auto same = [&] (const LocalStone& old) {
         const auto& prior = old.instance;
         return old.hull && prior.seed == rock.seed &&
-               prior.radius == rock.radius &&
+               prior.radius == rock.radius && prior.bed == rock.bed &&
                prior.ground_normal == rock.ground_normal;
       };
       const auto it = std::find_if (m_stones.begin (), m_stones.end (), same);

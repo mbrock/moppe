@@ -153,6 +153,32 @@ namespace moppe::nhal::world {
     MOPPE_CHECK (window.stones ().empty ());
   }
 
+  MOPPE_TEST (a_bedded_block_turns_its_ray_hull_and_field_along_strike) {
+    BoulderWindow window;
+    std::array<BoulderSeed, 1> rocks {
+      { { { 1, -1, 2, 4.5f }, { 0, 1, 0 }, 57u } }
+    };
+    const auto refresh = [&] (const Vec2& strike) {
+      rocks.front ().bed = { plan_unit_direction (strike),
+                             1.f * proportion[one] };
+      window.begin ();
+      window.include (rocks, {}, {});
+      window.finish (true, true);
+      MOPPE_CHECK (window.stones ().size () == 1);
+      const auto& local = window.stones ().front ();
+      MOPPE_CHECK (local.instance.bed == rocks.front ().bed);
+      MOPPE_CHECK (local.field && local.rays && local.rays->size () == 320);
+      return local.hull->offsets;
+    };
+    const auto east = refresh (Vec2 (1, 0));
+    const auto south = refresh (Vec2 (0, 1));
+    for (std::size_t i = 0; i < east.size (); ++i) {
+      const auto p = displacement_value (east[i]);
+      const auto q = displacement_value (south[i]);
+      MOPPE_CHECK (length (q - Vec3 (-p[2], p[1], p[0])) < 1.e-4f);
+    }
+  }
+
   MOPPE_TEST (a_dense_bank_retains_whole_stones_within_the_ray_budget) {
     BoulderWindow window;
     std::vector<BoulderSeed> bank;

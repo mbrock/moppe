@@ -32,13 +32,13 @@ namespace moppe::nhal::world {
     core::RayProxy proxy (bool fine) const;
   };
 
-  // The resident tile keeps just the two rows that determine the hull.
-  // Position/radius are in metres, the last three lanes are the unit
-  // ground normal. Keep identity bits intact even for NaN-shaped seeds.
+  // Keep the shape inputs. Position/radius are in metres. Keep identity
+  // bits intact even for NaN-shaped seeds.
   struct BoulderSeed {
     std::array<float, 4> centre_radius;
     std::array<float, 3> normal;
     std::uint32_t seed;
+    render::RockBed bed {};
   };
 
   struct LocalStone {

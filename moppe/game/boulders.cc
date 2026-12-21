@@ -42,6 +42,7 @@ namespace moppe::game {
       map::DepositionCover deposition;
       map::ForestCover forest;
       map::BedrockExposure basement;
+      map::AlvarAbundance alvar;
       map::SurfaceMoisture moisture;
       map::TrailInfluence trail;
       terrain::HomeBaseInfluence home;
@@ -147,6 +148,7 @@ namespace moppe::game {
         .deposition = read (map::deposition_cover),
         .forest = read (map::forest_cover),
         .basement = read (map::bedrock_exposure),
+        .alvar = read (map::alvar_abundance),
         .moisture = read (map::surface_moisture),
         .trail = read (map::trail_influence),
         .home = read (map::home_base_influence),
@@ -159,9 +161,11 @@ namespace moppe::game {
     // How much loose rock the ground holds, and which story put it there.
     struct Rockiness {
       proportion_t total;
-      proportion_t erratic; // ice-borne, on the fell or in thin woodland soil
-      proportion_t scree;   // share owed to a cliff above
-      proportion_t stream;  // share owed to running or standing water nearby
+      proportion_t erratic;  // ice-borne, on the fell or in thin woodland soil
+      proportion_t scree;    // share owed to a cliff above
+      proportion_t stream;   // share owed to running or standing water nearby
+      proportion_t outcrop;  // rock still in place
+      proportion_t pavement; // blocks stranded on open, scoured ground
     };
 
     // The ground's steepness as one less the normal's upward lane.
@@ -172,7 +176,8 @@ namespace moppe::game {
 
     Rockiness stone_rockiness (const StoneGround& ground,
                                terrain::slope_t steepness_above,
-                               proportion_t altitude) {
+                               proportion_t altitude,
+                               noise_signal_t grouping) {
       const terrain::slope_t steepness = steepness_of (ground.normal);
       constexpr proportion_t whole = 1.0f * proportion[one];
       // Talus: frost and erosion break rock out of steep slopes, but it
@@ -231,8 +236,26 @@ namespace moppe::game {
         (whole -
          band (0.36f * proportion[one], 0.55f * proportion[one], altitude)) *
         band (2.f * u::m, 7.f * u::m, ground.waterline));
+      // Ice also left boulders on the low, open limestone and granite
+      // ridges. Keep long rides between the trains of blocks. At their
+      // hearts stand occasional house-sized erratics, even on level rock.
+      const proportion_t exposed =
+        std::max (band (0.18f * map::alvar_abundance[one],
+                        0.62f * map::alvar_abundance[one],
+                        ground.alvar),
+                  band (0.12f * map::bedrock_exposure[one],
+                        0.52f * map::bedrock_exposure[one],
+                        ground.basement));
+      const proportion_t outcrop = quantity_cast<proportion> (
+        exposed * (whole - ground.forest) * (whole - lush) *
+        (whole - band (0.085f, 0.25f, steepness)) *
+        (whole - band (0.38f * whole, 0.58f * whole, altitude)) *
+        band (4.f * u::m, 8.f * u::m, ground.waterline));
+      const proportion_t pavement = quantity_cast<proportion> (
+        outcrop *
+        band (0.34f * noise_signal[one], 0.71f * noise_signal[one], grouping));
       const proportion_t total =
-        std::max (blocks,
+        std::max (std::max (blocks, 0.147f * pavement),
                   quantity_cast<proportion> ((rock + 0.015f * proportion[one]) *
                                              (whole - 0.85f * ground.forest)));
       const proportion_t sum = std::max (
@@ -241,7 +264,9 @@ namespace moppe::game {
                  total, 0.0f * proportion[one], 1.0f * proportion[one]),
                .erratic = quantity_cast<proportion> ((erratic + blocks) / sum),
                .scree = quantity_cast<proportion> (scree / sum),
-               .stream = quantity_cast<proportion> (stream / sum) };
+               .stream = quantity_cast<proportion> (stream / sum),
+               .outcrop = outcrop,
+               .pavement = pavement };
     }
 
     // How much steeper the ground is a little way uphill: a cliff above
@@ -289,10 +314,12 @@ namespace moppe::game {
         meters_t (size * (1.0f * proportion[one] - 0.25f * rock.stream) * u::m);
       const probability_t large_odds =
         quantity_cast<probability> (quantity_cast<dimensionless> (
-          0.03f * proportion[one] + 0.15f * rock.erratic + 0.08f * rock.scree));
+          0.03f * proportion[one] + 0.15f * rock.erratic + 0.08f * rock.scree +
+          0.32f * rock.pavement));
       if (hash_lane (identity, 5) * probability[one] < large_odds) {
         const meters_t ceiling =
-          std::lerp (2.0f, 3.0f, rock.erratic.numerical_value_in (one)) * u::m;
+          std::lerp (2.0f, 3.0f, rock.erratic.numerical_value_in (one)) * u::m +
+          portion (3.4f * u::m, rock.pavement);
         radius = 1.2f * u::m + (ceiling - 1.2f * u::m) *
                                  cr::pow (hash_lane (identity, 6), 1.6f);
       }
@@ -353,6 +380,169 @@ namespace moppe::game {
         .seed = identity,
       };
     }
+
+    // The samples for settling lie inside the belly. A broad crown can
+    // reach well beyond them. Keep an outer ring clear of the tread,
+    // buildings and landings too, even where the centre is in the wild.
+    bool stone_has_room (const plan_position_t& at,
+                         meters_t radius,
+                         const auto& clear_at) {
+      if (radius <= 1.2f * u::m)
+        return true;
+      const meters_t reach = 1.43f * radius;
+      const meters_t diagonal = 0.70710678f * reach;
+      const meters_t zero {};
+      const std::array<plan_displacement_t, 8> ring {
+        plan_displacement (reach, zero),
+        plan_displacement (diagonal, diagonal),
+        plan_displacement (zero, reach),
+        plan_displacement (-diagonal, diagonal),
+        plan_displacement (-reach, zero),
+        plan_displacement (-diagonal, -diagonal),
+        plan_displacement (zero, -reach),
+        plan_displacement (diagonal, -diagonal)
+      };
+      for (const auto& step : ring) {
+        if (!clear_at (stone_probe (at + step)))
+          return false;
+      }
+      return true;
+    }
+
+    // Keep the whole-world planner and the streaming one on the same
+    // drawing of lots. The latter also checks the actual road and pads,
+    // and beds each stone against the refined triangle under its centre.
+    void stone_group (const StoneGround& ground,
+                      const plan_position_t& at,
+                      const Rockiness& rock,
+                      scale_factor_t cluster,
+                      std::uint32_t identity,
+                      std::uint32_t seed,
+                      terrain::SurfaceElevation sea_level,
+                      meters_t width,
+                      meters_t depth,
+                      const auto& read_ground,
+                      const auto& footprint_at,
+                      const auto& accept) {
+      const auto odds = hash_lane (identity, 2) * probability[one];
+      // Some low ridges only show the odd shoulder through the turf.
+      // The more broken parts have trains of standing rock and rubble.
+      const probability_t standing =
+        portion (0.012f * probability[one], rock.outcrop) +
+        portion (0.015f * probability[one], rock.pavement);
+      const bool ledge = odds < standing;
+      if (!ledge && odds >= quantity_cast<probability> (
+                              boulder_cell_odds *
+                              std::min (1.f * scale_factor[one],
+                                        quantity_cast<scale_factor> (
+                                          quantity_cast<dimensionless> (
+                                            rock.total * cluster)))))
+        return;
+
+      // Where the rock is still in place, the long faces run along a
+      // common joint. Turn it towards the contour on a steeper hillside.
+      const radians_t turn = boulder_tau * hash_lane (identity, 3);
+      render::RockBed bed;
+      if (ledge) {
+        const auto angle = (1.76f + 0.60f * hash_lane (identity, 10)) * u::rad;
+        const auto axis = plan_unit_direction (Vec2 (
+          cr::cos (radians_value (angle)), cr::sin (radians_value (angle))));
+        const auto& n = ground.normal.numerical_value_ref_in (one);
+        const plan_direction_t contour = Vec2 (-n[2], n[0]) * direction[one];
+        const auto sign =
+          dot (plan_value (axis), plan_value (contour)) < 0.f ? -1.f : 1.f;
+        bed.strike = plan_unit_direction (
+          normalized (plan_value (axis + sign * 2.5f * contour)));
+        bed.limestone =
+          band (0.08f * proportion[one], 0.44f * proportion[one], ground.alvar);
+      }
+
+      const meters_t radius =
+        ledge ? (2.3f + 3.35f * hash_lane (identity, 4)) * u::m
+              : stone_radius (identity, rock);
+      const auto place = [&] (const StoneGround& here,
+                              plan_position_t centre,
+                              meters_t r,
+                              radians_t yaw,
+                              std::uint32_t id,
+                              bool attached) {
+        const StoneFootprint under = footprint_at (here, centre, r, yaw);
+        if (!under.clear)
+          return false;
+        // Only the cap emerges. The shorter jointed blocks at each end
+        // rise and dip with the parent bed rather than balancing atop it.
+        // Same lane as the shader's estimate of soil height at distance.
+        const meters_t burial =
+          (0.09f + 0.34f * unit_hash (lattice_hash (46, 0, id))) * r;
+        const auto height = attached ? under.settled - burial
+                                     : stone_centre_height (under.settled, r);
+        auto site = stone_site (centre, height, here, r, id);
+        if (attached)
+          site.bed = bed;
+        return accept (site);
+      };
+      if (!place (ground, at, radius, turn, identity, ledge) ||
+          radius < 0.6f * u::m)
+        return;
+
+      // A loose stone gathers rubble at its foot. A shelf breaks along
+      // strike first, then sheds loose blocks around the exposed edge.
+      const int satellites =
+        ledge ? 5 + static_cast<int> (hash_lane (identity, 7) * 4.f)
+              : static_cast<int> (
+                  hash_lane (identity, 7) * 3.99f *
+                  std::min (1.0f,
+                            (radius / (1.2f * u::m)).numerical_value_in (one)));
+      const auto wrapped = [] (meters_t along, meters_t period) {
+        return std::fmod (meters_value (along + period),
+                          meters_value (period)) *
+               u::m;
+      };
+      for (int k = 0; k < satellites; ++k) {
+        const auto child = lattice_hash (
+          identity, static_cast<std::uint32_t> (k + 1), seed ^ 0x5a7e111u);
+        const bool attached =
+          ledge && (k == 0 || (k < 3 && hash_lane (child, 6) < 0.68f));
+        const auto draw = hash_lane (child, 0);
+        const meters_t small = radius * (attached ? 0.35f + 0.44f * draw
+                                         : ledge  ? 0.09f + 0.24f * draw
+                                                  : 0.18f + 0.27f * draw);
+        plan_displacement_t offset;
+        if (attached) {
+          const auto& dir = plan_value (bed.strike);
+          const auto along_bed = k == 2
+                                   ? (hash_lane (child, 5) - 0.5f) * radius
+                                   : (k == 0 ? 1.f : -1.f) *
+                                       (0.80f + 0.40f * hash_lane (child, 5)) *
+                                       (radius + 0.61f * small);
+          const auto stagger =
+            k == 2 ? (hash_lane (child, 1) < 0.5f ? -1.f : 1.f) * radius
+                   : (hash_lane (child, 1) - 0.5f) * 1.49f * radius;
+          offset = along (bed.strike, along_bed) +
+                   plan_displacement (-dir[1] * stagger, dir[0] * stagger);
+        } else {
+          const radians_t angle = boulder_tau * hash_lane (child, 1);
+          const meters_t reach = 0.95f * radius + 0.6f * small;
+          offset = plan_displacement (reach * cr::cos (radians_value (angle)),
+                                      reach * cr::sin (radians_value (angle)));
+        }
+        const auto other = at + offset;
+        const auto target = plan_position (wrapped (x_of (other), width),
+                                           wrapped (z_of (other), depth));
+        const StoneGround beside = read_ground (target);
+        if (beside.elevation < sea_level ||
+            beside.home > 0.02f * proportion[one] ||
+            beside.trail > boulder_trail_tread ||
+            (ledge && beside.waterline < 4.f * u::m))
+          continue;
+        place (beside,
+               target,
+               small,
+               boulder_tau * hash_lane (child, 2),
+               child,
+               attached);
+      }
+    }
   }
 
   BoulderPlan plan_boulders (const map::SurfaceGeometry& surface,
@@ -399,10 +589,15 @@ namespace moppe::game {
     };
     const std::uint32_t broad_laps = laps (width, 180.0f * u::m);
     const std::uint32_t fine_laps = laps (width, 45.0f * u::m);
-    // A satellite's place, wrapped back onto the torus as the planner
-    // always has: one lap added, then the remainder.
-    const auto wrapped = [] (meters_t along, meters_t period) {
-      return std::fmod (meters_value (along), meters_value (period)) * u::m;
+    const auto read_ground = [&] (const plan_position_t& at) {
+      return read_stone_ground (surface, readings, water, running, at);
+    };
+    const auto footprint_at = [&] (const StoneGround& ground,
+                                   const plan_position_t& at,
+                                   meters_t radius,
+                                   radians_t turn) {
+      return stone_footprint (
+        surface, readings, water, ground, at, radius, turn);
     };
 
     // Rows are independent, so bands of them plan in parallel and join in
@@ -437,8 +632,7 @@ namespace moppe::game {
                                                 std::min (whole, cluster)))
           continue;
 
-        const StoneGround ground =
-          read_stone_ground (surface, readings, water, running, at);
+        const StoneGround ground = read_ground (at);
         if (ground.elevation < sea_level ||
             ground.home > 0.02f * proportion[one] ||
             ground.trail > boulder_trail_tread ||
@@ -448,77 +642,34 @@ namespace moppe::game {
           ground,
           steepness_uphill (surface, ground, at),
           quantity_cast<proportion> (meters_t (ground.elevation - sea_level) /
-                                     land_relief));
-        if (odds >=
-            quantity_cast<probability> (
-              boulder_cell_odds * std::min (whole,
-                                            quantity_cast<scale_factor> (
-                                              quantity_cast<dimensionless> (
-                                                rock.total * cluster)))))
-          continue;
-
-        const meters_t radius = stone_radius (identity, rock);
-        const StoneFootprint footprint =
-          stone_footprint (surface,
-                           readings,
-                           water,
-                           ground,
-                           at,
-                           radius,
-                           boulder_tau * hash_lane (identity, 3));
-        if (!footprint.clear)
-          continue;
-        sites.push_back (
-          stone_site (at,
-                      stone_centre_height (footprint.settled, radius),
-                      ground,
-                      radius,
-                      identity));
-
-        // A large rock gathers a few smaller ones that broke from it or
-        // lodged against it, nestled close around its foot.
-        if (radius < 0.6f * u::m)
-          continue;
-        const int satellites = static_cast<int> (
-          hash_lane (identity, 7) * 3.99f *
-          std::min (1.0f, (radius / (1.2f * u::m)).numerical_value_in (one)));
-        for (int k = 0; k < satellites; ++k) {
-          const std::uint32_t child = lattice_hash (
-            identity, static_cast<std::uint32_t> (k + 1), seed ^ 0x5a7e111u);
-          const meters_t small =
-            radius * (0.18f + 0.27f * hash_lane (child, 0));
-          const radians_t angle = boulder_tau * hash_lane (child, 1);
-          const meters_t reach = 0.95f * radius + 0.6f * small;
-          const plan_position_t beside_at = plan_position (
-            wrapped (x_of (at) + reach * cr::cos (radians_value (angle)) +
-                       width,
-                     width),
-            wrapped (z_of (at) + reach * cr::sin (radians_value (angle)) +
-                       depth,
-                     depth));
-          const StoneGround beside =
-            read_stone_ground (surface, readings, water, running, beside_at);
-          if (beside.elevation < sea_level ||
-              beside.home > 0.02f * proportion[one] ||
-              beside.trail > boulder_trail_tread)
-            continue;
-          const StoneFootprint under =
-            stone_footprint (surface,
-                             readings,
-                             water,
-                             beside,
-                             beside_at,
-                             small,
-                             boulder_tau * hash_lane (child, 2));
-          if (!under.clear)
-            continue;
-          sites.push_back (
-            stone_site (beside_at,
-                        stone_centre_height (under.settled, small),
-                        beside,
-                        small,
-                        child));
-        }
+                                     land_relief),
+          grouping);
+        stone_group (
+          ground,
+          at,
+          rock,
+          cluster,
+          identity,
+          seed,
+          sea_level,
+          width,
+          depth,
+          read_ground,
+          footprint_at,
+          [&] (const BoulderSite& site) {
+            if (!stone_has_room (
+                  moppe::plan (site.centre),
+                  site.radius,
+                  [&] (const position_t& p) {
+                    return spatial::sample<map::trail_influence> (
+                             readings, p) <= boulder_trail_tread &&
+                           spatial::sample<map::home_base_influence> (
+                             readings, p) <= 0.02f * proportion[one];
+                  }))
+              return false;
+            sites.push_back (site);
+            return true;
+          });
       }
     };
     const std::size_t hardware_threads =
@@ -561,6 +712,28 @@ namespace moppe::game {
     // follows its flattened top more closely, so that feet passing from one
     // stepping stone to the next find a footing in the crease between them.
     mov::Trunk boulder_collider (const BoulderSite& site) {
+      // Only a long cap shows above a bedded slab. Run one capsule
+      // along its ridge, including the tilt of the local bed, so the
+      // rider can meet the ends of the slab as well as its middle.
+      const auto& strike = plan_value (site.bed.strike);
+      if (dot (strike, strike) > 0.5f) {
+        const auto up =
+          normalized (Vec3 (0, 1, 0) + site.normal.numerical_value_in (one));
+        const auto heading = Vec3 (strike[0], 0, strike[1]);
+        const direction_t axis =
+          unit_direction (normalized (heading - up * dot (heading, up)));
+        // The visible face is cut back from the full long axis by its
+        // two end planes. Follow the same elongation lane as the mesh.
+        const meters_t half =
+          (0.27f + 0.15f * unit_hash (lattice_hash (2, 0, site.seed))) *
+          site.radius;
+        const meters_t girth = 0.68f * site.radius;
+        return { .root = site.centre - quantity_cast<isq::position_vector> (
+                                         along (axis, girth + half)),
+                 .axis = axis,
+                 .height = girth + 2.f * half,
+                 .radius = girth };
+      }
       const meters_t height = position_value (site.centre)[1] * u::m;
       const meters_t girth = (site.solid ? 0.95f : 0.8f) * site.radius;
       const meters_t upper =
@@ -589,6 +762,7 @@ namespace moppe::game {
         .radius = site.radius,
         .moisture = site.moisture,
         .seed = site.seed,
+        .bed = site.bed,
       });
       if (site.solid || site.radius >= boulder_collider_radius)
         m_colliders.push_back (boulder_collider (site));
@@ -813,6 +987,7 @@ namespace moppe::game {
         .deposition = generated.reading<map::deposition_cover> (where),
         .forest = generated.reading<map::forest_cover> (where),
         .basement = generated.reading<map::bedrock_exposure> (where),
+        .alvar = generated.reading<map::alvar_abundance> (where),
         .moisture = generated.reading<map::surface_moisture> (where),
         .trail = generated.reading<map::trail_influence> (where),
         .home = generated.reading<map::home_base_influence> (where),
@@ -876,14 +1051,24 @@ namespace moppe::game {
     const auto accept_site = [&] (const BoulderSite& site) {
       if (!site.solid) {
         if (m_ctx.places && cleared (*m_ctx.places, site.centre))
-          return;
+          return false;
         const auto at = plan (site.centre);
         const auto road = roads.nearest (at);
         // A 1.7 m bench can pass between the trail-influence samples
         // of a 20 m map. Keep both stone and collider out of the tread.
-        if (road.found && !road.bridge &&
-            abs (road.across) < road.half_width + road.shoulder + site.radius)
-          return;
+        const auto reach =
+          site.radius > 1.2f * u::m ? 1.43f * site.radius : site.radius;
+        if (road.found && (!road.bridge || site.radius > 1.2f * u::m) &&
+            abs (road.across) < road.half_width + road.shoulder + reach)
+          return false;
+        if (!stone_has_room (at, site.radius, [&] (const position_t& p) {
+              return generated.reading<map::trail_influence> (p) <=
+                       boulder_trail_tread &&
+                     generated.reading<map::home_base_influence> (p) <=
+                       0.02f * proportion[one] &&
+                     (!m_ctx.places || !cleared (*m_ctx.places, p));
+            }))
+          return false;
       }
       out_instances.push_back ({
         .centre = site.centre,
@@ -891,10 +1076,12 @@ namespace moppe::game {
         .radius = site.radius,
         .moisture = site.moisture,
         .seed = site.seed,
+        .bed = site.bed,
       });
       if (out_colliders &&
           (site.solid || site.radius >= boulder_collider_radius))
         out_colliders->push_back (boulder_collider (site));
+      return true;
     };
 
     // Full Nordic boulder spacing at every world extent.
@@ -916,9 +1103,6 @@ namespace moppe::game {
     };
     const std::uint32_t broad_laps = laps (width, 180.0f * u::m);
     const std::uint32_t fine_laps = laps (width, 45.0f * u::m);
-    const auto wrapped = [] (meters_t along, meters_t period) {
-      return std::fmod (meters_value (along), meters_value (period)) * u::m;
-    };
     const auto owns_point = [&] (const plan_position_t& at) {
       const auto axis_tile = [] (meters_t coord, meters_t period, int count) {
         if (count <= 1)
@@ -984,63 +1168,20 @@ namespace moppe::game {
           ground,
           uphill_steepness (ground, at),
           quantity_cast<proportion> (
-            meters_t (ground.elevation - m_ctx.sea_level) / m_ctx.land_relief));
-        if (odds >=
-            quantity_cast<probability> (
-              boulder_cell_odds * std::min (whole,
-                                            quantity_cast<scale_factor> (
-                                              quantity_cast<dimensionless> (
-                                                rock.total * cluster)))))
-          continue;
-
-        const meters_t radius = stone_radius (identity, rock);
-        const StoneFootprint footprint = footprint_at (
-          ground, at, radius, boulder_tau * hash_lane (identity, 3));
-        if (!footprint.clear)
-          continue;
-        accept_site (
-          stone_site (at,
-                      stone_centre_height (footprint.settled, radius),
-                      ground,
-                      radius,
-                      identity));
-
-        if (radius < 0.6f * u::m)
-          continue;
-        const int satellites = static_cast<int> (
-          hash_lane (identity, 7) * 3.99f *
-          std::min (1.0f, (radius / (1.2f * u::m)).numerical_value_in (one)));
-        for (int k = 0; k < satellites; ++k) {
-          const std::uint32_t child =
-            lattice_hash (identity,
-                          static_cast<std::uint32_t> (k + 1),
-                          m_ctx.seed ^ 0x5a7e111u);
-          const meters_t small =
-            radius * (0.18f + 0.27f * hash_lane (child, 0));
-          const radians_t angle = boulder_tau * hash_lane (child, 1);
-          const meters_t reach_sat = 0.95f * radius + 0.6f * small;
-          const plan_position_t beside_at = plan_position (
-            wrapped (x_of (at) + reach_sat * cr::cos (radians_value (angle)) +
-                       width,
-                     width),
-            wrapped (z_of (at) + reach_sat * cr::sin (radians_value (angle)) +
-                       depth,
-                     depth));
-          const StoneGround beside = read_ground (beside_at);
-          if (beside.elevation < m_ctx.sea_level ||
-              beside.home > 0.02f * proportion[one] ||
-              beside.trail > boulder_trail_tread)
-            continue;
-          const StoneFootprint under = footprint_at (
-            beside, beside_at, small, boulder_tau * hash_lane (child, 2));
-          if (!under.clear)
-            continue;
-          accept_site (stone_site (beside_at,
-                                   stone_centre_height (under.settled, small),
-                                   beside,
-                                   small,
-                                   child));
-        }
+            meters_t (ground.elevation - m_ctx.sea_level) / m_ctx.land_relief),
+          grouping);
+        stone_group (ground,
+                     at,
+                     rock,
+                     cluster,
+                     identity,
+                     m_ctx.seed,
+                     m_ctx.sea_level,
+                     width,
+                     depth,
+                     read_ground,
+                     footprint_at,
+                     accept_site);
       }
     }
 

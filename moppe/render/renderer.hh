@@ -441,7 +441,15 @@ namespace moppe {
       std::uint32_t litter_size = 0;
     };
 
-    // One loose rock, settled into the ground. The centre is the body's own
+    // Blocks still in the parent rock share a line of fracture and a
+    // lithology. A loose stone has no strike and can tumble freely.
+    struct RockBed {
+      plan_direction_t strike {};
+      proportion_t limestone {};
+      bool operator== (const RockBed&) const = default;
+    };
+
+    // One rock, settled into the ground. The centre is the body's own
     // centre; the backend shapes a faceted lump of this horizontal radius
     // from the seed, broader than it is tall.
     struct BoulderInstance {
@@ -450,6 +458,7 @@ namespace moppe {
       meters_t radius {};
       proportion_t moisture {};
       std::uint32_t seed = 0;
+      RockBed bed {};
     };
 
     struct BoulderSetup {

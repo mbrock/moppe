@@ -3,7 +3,7 @@
 ;;; Two icospheres share a continuous sculpt in the rock's local frame.
 ;;; The 162-vertex mesh casts into the sun's fine inset and replaces
 ;;; the coarse mesh at 14 px in the eye. Record rows are centre and radius,
-;;; ground normal and moisture, then the seed's bits.
+;;; ground normal and moisture, then seed bits, bed strike and limestone.
 
 ;;; One-based rock number, or zero in the padded tail of a tile.
 (define-shader-abstraction rock-address (item-index)
@@ -252,7 +252,7 @@
   (stretch :vec3) (turn-x :vec3) (turn-y :vec3) (turn-z :vec3)
   (cleave-0 :vec4) (cleave-1 :vec4) (cleave-2 :vec4) (cleave-3 :vec4)
   (cleave-4 :vec4)
-  (seed :uint))
+  (seed :uint) (bedded :float))
 
 (define-shader-function rock-direction (seed lane)
   (let* ((z (- (* 2.0 (tree-hash seed lane)) 1.0))
@@ -262,21 +262,27 @@
 
 ;;; Four widely spaced joints keep their broad faces even after
 ;;; tumbling. Leave room for a different bevel on each edge.
-(define-shader-function cleave-plane (seed k)
-  (let* ((yaw (* 6.2831853 (tree-hash seed (uint 10))))
+(define-shader-function cleave-plane (seed k fixed)
+  (let* ((yaw (if fixed -0.30 (* 6.2831853 (tree-hash seed (uint 10)))))
          (angle (+ yaw (* 1.5707963 (float k))
-                   (* 0.67 (tree-hash seed (+ (uint 11) k)))))
-         (tilt (+ 0.02 (* 0.76 (tree-hash seed (+ (uint 14) k)))))
-         (face (normalize (vec3 (cos angle) tilt (sin angle)))))
-    (vec4 face (+ 0.61 (* 0.36 (tree-hash seed (+ (uint 20) k)))))))
+                   (* (if fixed 0.60 0.67) (tree-hash seed (+ (uint 11) k)))))
+         (tilt (+ 0.02 (* (if fixed 0.54 0.76)
+                          (tree-hash seed (+ (uint 14) k)))))
+         (face (normalize (vec3 (cos angle) tilt (sin angle))))
+         (cut (tree-hash seed (+ (uint 20) k))))
+    (vec4 face (if fixed (+ 0.64 (* 0.30 cut)) (+ 0.61 (* 0.36 cut))))))
 
 ;;; The body: half-way between plumb and the ground normal, turned about its
 ;;; own axis, and split along a tilted crown and four flanks.
-(define-shader-function shape-boulder (rock ground identity centre)
+(define-shader-function shape-boulder (rock ground identity centre chip)
   (let* ((seed (bit-cast :uint (swizzle identity :x)))
+         ;; A chip reuses these lanes for distances to its support.
+         (strike (swizzle identity :yz))
+         (fixed (and (not chip) (> (dot strike strike) 0.5)))
          (up (normalize (+ (vec3 0.0 1.0 0.0) (swizzle ground :xyz))))
          (yaw (* 6.2831853 (tree-hash seed (uint 1))))
-         (heading (vec3 (cos yaw) 0.0 (sin yaw)))
+         (heading (if fixed (vec3 (swizzle strike :x) 0.0 (swizzle strike :y))
+                            (vec3 (cos yaw) 0.0 (sin yaw))))
          (right (normalize (- heading (* up (dot heading up)))))
          (elongation (+ 0.77 (* 0.49 (tree-hash seed (uint 2)))))
          (axis (rock-direction seed (uint 4)))
@@ -287,23 +293,26 @@
          (x (swizzle axis :x))
          (y (swizzle axis :y))
          (z (swizzle axis :z))
-         (crown (rock-direction seed (uint 8))))
+         (crown (rock-direction seed (uint 8)))
+         (cap (tree-hash seed (uint 19))))
     (make-boulder-shape
      :centre centre :up up :right right :forward (cross3 right up)
      :radius (swizzle rock :w)
-     :stretch (vec3 elongation
-                    (* 0.7 (+ 0.85 (* 0.39 (tree-hash seed (uint 3)))))
-                    (/ 1.0 (sqrt elongation)))
+     :stretch (if fixed (vec3 (+ 1.06 (* 0.19 (tree-hash seed (uint 2)))) 0.81 0.85)
+                  (vec3 elongation
+                        (* 0.7 (+ 0.85 (* 0.39 (tree-hash seed (uint 3)))))
+                        (/ 1.0 (sqrt elongation))))
      :turn-x (vec3 (+ (* k x x) c) (+ (* k x y) (* s z)) (- (* k x z) (* s y)))
      :turn-y (vec3 (- (* k x y) (* s z)) (+ (* k y y) c) (+ (* k y z) (* s x)))
      :turn-z (vec3 (+ (* k x z) (* s y)) (- (* k y z) (* s x)) (+ (* k z z) c))
-     :cleave-0 (vec4 (normalize (+ (vec3 0.0 1.0 0.0) (* crown 0.65)))
-                     (+ 0.72 (* 0.23 (tree-hash seed (uint 19)))))
-     :cleave-1 (cleave-plane seed (uint 1))
-     :cleave-2 (cleave-plane seed (uint 2))
-     :cleave-3 (cleave-plane seed (uint 3))
-     :cleave-4 (cleave-plane seed (uint 4))
-     :seed seed)))
+     :cleave-0 (vec4 (normalize (+ (vec3 0.0 1.0 0.0)
+                                   (* crown (if fixed 0.48 0.65))))
+                     (if fixed (+ 0.76 (* 0.11 cap)) (+ 0.72 (* 0.23 cap))))
+     :cleave-1 (cleave-plane seed (uint 1) fixed)
+     :cleave-2 (cleave-plane seed (uint 2) fixed)
+     :cleave-3 (cleave-plane seed (uint 3) fixed)
+     :cleave-4 (cleave-plane seed (uint 4) fixed)
+     :seed seed :bedded (if fixed 1.0 0.0))))
 
 (define-shader-function cleave-by (p plane)
   (let* ((reach (- (dot p (swizzle plane :xyz)) (swizzle plane :w))))
@@ -329,7 +338,8 @@
          (p2 (+ (* (swizzle turned :z) 2.1) (* 6.28 (tree-hash seed (uint 43)))))
          (square (* turned turned))
          (block (/ 1.0 (sqrt (sqrt (dot square square)))))
-         (angular (+ 0.25 (* 0.73 (tree-hash seed (uint 32)))))
+         (fixed (> (boulder-shape-bedded b) 0.5))
+         (angular (if fixed 0.78 (+ 0.25 (* 0.73 (tree-hash seed (uint 32))))))
          (lobe (+ (* 0.12 (sin p0) (cos p1))
                   (* 0.091 (cos p2) (sin (+ p0 p1)))))
          (crag (* 0.078 (abs (sin (+ (* p0 1.4) (* p2 0.9))))
@@ -337,11 +347,13 @@
          (rad (+ (mix 0.998 block angular) lobe crag))
          (lean (- (tree-hash seed (uint 44)) 0.5))
          (y (swizzle turned :y))
-         (taper (- 1.06 (* 0.31 (smoothstep -0.36 1.0 y))))
+         (taper (- 1.06 (* (if fixed 0.23 0.31) (smoothstep -0.36 1.0 y))))
          (block-p (* turned (vec3 taper 1.0 taper)))
          (shear (* (vec3 lean 0.0 (- (tree-hash seed (uint 45)) 0.5))
-                   (* 0.55 y)))
-         (p (boulder-cleave b (* (+ block-p shear) rad))))
+                   (* (if fixed 0.39 0.55) y)))
+         (p (boulder-cleave b (* (+ block-p shear) rad)))
+         ;; A weathered face also recedes across a cleavage plane.
+         (p (if fixed (* p (+ 1.0 (* 0.62 lobe) (* 0.75 crag))) p)))
     (if (< (swizzle p :y) 0.0)
         (vec3 (swizzle p :x) (* (swizzle p :y) 1.65) (swizzle p :z))
         p)))
@@ -478,7 +490,7 @@
                (slab :vec4 :location 8)
                (joint :vec4 :location 9 :interpolation :flat)
                (bed-gaps :vec4 :location 10)
-               (centre-rel :vec3 :location 11 :interpolation :flat))
+               (centre-rel :vec4 :location 11 :interpolation :flat))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (forest :uniform-block :binding 1 :members #.*forest*)
                  (draw :uniform-block :binding 2 :members #.*forest-class*)
@@ -501,7 +513,8 @@
                            (tree-root (swizzle rock :xyz) (swizzle world :xy)
                                       (assume-quantity
                                        (swizzle camera-position :xyz)
-                                       :quantity :world-position :unit :metre))))
+                                       :quantity :world-position :unit :metre))
+                           (> (swizzle class :y) 1.5)))
          ;; Shared 2-level icosphere (162 vertices, 320 triangles) for fine
          ;; boulders; vertices 0..11 are the coarse icosahedron corners.
          (unit (normalize (swizzle (buffer-element corners vertex-index) :xyz)))
@@ -518,15 +531,18 @@
                               (= (swizzle class :y) 1.0) moist snow))
          (origin (- (boulder-shape-centre b) (swizzle camera-position :xyz)))
          (rel (+ origin raised))
-         (hue (- (tree-hash seed (uint 30)) 0.5))
-         (value (+ 0.84 (* 0.26 (tree-hash seed (uint 31)))))
+         (fixed (> (boulder-shape-bedded b) 0.5))
+         (hue (* (if fixed 0.32 1.0) (- (tree-hash seed (uint 30)) 0.5)))
+         (value (+ 0.97 (* (if fixed 0.08 0.26)
+                           (- (tree-hash seed (uint 31)) 0.5))))
+         (stone (if fixed (+ (vec3 0.51 0.49 0.47)
+                             (* (vec3 0.14 0.14 0.10) (swizzle identity :w)))
+                          (vec3 0.54 0.52 0.49)))
          (here-clip (* view-proj
                        (vec4 rel 1.0))))
     (set-output clip-position (clip here-clip (swizzle temporal :zw)))
     (set-output relative rel)
-    (set-output albedo (srgb (* (vec3 (+ 0.54 (* 0.08 hue)) 0.52
-                                      (- 0.49 (* 0.08 hue)))
-                                value)))
+    (set-output albedo (srgb (* (+ stone (* hue (vec3 0.08 0.0 -0.08))) value)))
     (set-output moisture moist)
     ;; A chip carries both planes from the scatter. Its radius is small
     ;; enough to use that triangle across the whole stone.
@@ -537,14 +553,15 @@
               (swizzle identity :w)
               (* (swizzle class :z)
                  (- 1.0 (smoothstep 20.25 42.25 (dot rel rel)))))))
-    (set-output centre-rel origin)
+    (set-output centre-rel (vec4 origin (boulder-shape-bedded b)))
     (set-output slab (vec4 offset (swizzle rock :w)))
     (set-output joint (vec4 salt (tree-hash seed (uint 35))))
     (set-output crown (vec4 radial snow))
     (set-output support
       (vec4 (swizzle ground :xyz)
             (+ (* (swizzle p :y) (swizzle (boulder-shape-stretch b) :y))
-               (if (> (swizzle class :y) 1.5) 0.22 0.4))))
+               (if fixed (- -0.09 (* 0.34 (tree-hash seed (uint 46))))
+                         (if (> (swizzle class :y) 1.5) 0.22 0.4)))))
     (set-output smooth-normal sculpt-n)
     (set-output here here-clip)
     (set-output then
@@ -621,7 +638,7 @@
 ;;; Mica is dark and streaked along the beds. One seam of
 ;;; coarser quartz cuts across this grain and pinches out.
 (define-shader-function boulder-gneiss
-    (albedo radius seed area detail run down sheet patches moss-tuft
+    (albedo radius seed bedded area detail run down sheet patches moss-tuft
      grain speck chips crack)
   (let* ((fold-w (smoothstep 0.21 0.86 (fract (* seed 35.19))))
          (diagonal (+ (* 0.12 run) (* 0.071 down)))
@@ -647,8 +664,10 @@
                     (smoothstep 0.15 0.72 seed)))
          (feldspar-col (mix (srgb (vec3 0.75 0.72 0.65))
                             (srgb (vec3 0.76 0.49 0.36)) warmth))
-         (cool (mix (vec3 0.92 0.97 1.02) (vec3 1.27 1.01 0.83) warmth))
-         (smoke (mix 0.42 0.93 (smoothstep 0.02 0.97 (fract (* seed 10.83)))))
+         (cool (mix (vec3 0.92 0.97 1.02) (vec3 1.27 1.01 0.83)
+                    (* warmth (- 1.0 (* 0.77 bedded)))))
+         (smoke (mix (mix 0.42 0.93 (smoothstep 0.02 0.97
+                                      (fract (* seed 10.83)))) 0.77 bedded))
          (groundmass
            (* (mix (* albedo cool smoke) feldspar-col (* 0.41 feldspar))
               (- 1.0 (* 0.57 biotite))
@@ -663,6 +682,35 @@
     (make-gneiss :tint stone-base :quartz quartz-lens
                  :mica ink :feldspar feldspar)))
 
+;;; The same band cuts across adjoining faces. A cross-joint opens
+;;; where water has worked down through the stone. Bleached lips,
+;;; rusty streaks and a shaded recess share a single worn edge.
+;;; Register the metre-scale pattern on the formation, keeping small
+;;; displacements and all derivatives local even on an 80 km map.
+(define-shader-function bed-weather (origin local patches tuft grain area)
+  (let* ((incline (vec3 0.099 0.884 0.056))
+         (joint (vec3 0.507 -0.073 0.248))
+         (section (+ (fract (dot origin incline)) (dot local incline)))
+         (split (+ (fract (dot origin joint)) (dot local joint)))
+         (p (+ local (* 32.0 (fract (* origin 0.03125)))))
+         (rind (swizzle (stone-grain (* p (vec3 1.0 0.5 1.0)) (uint 15)) :w))
+         (warp (+ (* 0.26 (- rind 0.5)) (* 0.085 (- patches 0.5))
+                  (* 0.036 (- tuft 0.5)) (* 0.008 (- grain 0.5))))
+         (band (- (fract (+ section warp)) 0.5))
+         (crack (* 1.7 (abs (- (fract (- split (* 0.68 warp))) 0.5))))
+         (width (+ 0.020 (* 0.32 (min area 0.10))))
+         (lip (* (smoothstep 0.32 0.64 (+ rind (* 0.27 (- patches 0.5))))
+                 (- 1.0 (smoothstep width (+ width 0.044) (abs band)))))
+         (slit (* (- 1.0 (smoothstep 0.44 0.74 rind))
+                  (- 1.0 (smoothstep (* 0.29 width) (+ width 0.018) crack))))
+         (cut (* (max lip slit) (- 1.0 (smoothstep 0.008 0.101 area))))
+         (stain (smoothstep 0.47 0.73 (+ rind (* 0.19 (- patches 0.5)))))
+         (iron (mix (vec3 0.85 0.90 0.94) (vec3 1.20 1.02 0.84) stain))
+         (edge (* 0.37 cut (smoothstep 0.0 0.054 band)))
+         (tint (* iron (+ 1.0 (* 0.85 (- rind 0.5)) edge)
+                  (- 1.0 (* 0.60 cut)))))
+    (vec4 tint (+ (* -0.031 cut) (* 0.043 (- rind 0.5))))))
+
 (define-surface-fragment boulders-fragment
     (:stage :fragment
      :inputs ((relative :vec3 :location 0)
@@ -676,7 +724,7 @@
               (slab :vec4 :location 8)
               (joint :vec4 :location 9 :interpolation :flat)
               (bed-gaps :vec4 :location 10)
-              (centre-rel :vec3 :location 11 :interpolation :flat))
+              (centre-rel :vec4 :location 11 :interpolation :flat))
      :outputs ((color :vec4 :location 0)
                (motion :vec2 :location 1))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
@@ -780,9 +828,14 @@
          (moss-col (moss-hit-tint moss))
          (rim (moss-hit-rim moss))
          (moss-h (moss-hit-height moss))
-         (gneiss (boulder-gneiss albedo radius seed area detail run down sheet
-                                  patches moss-tuft grain speck chips crack))
-         (stone-base (gneiss-tint gneiss))
+         (bedded (swizzle centre-rel :w))
+         (gneiss (boulder-gneiss albedo radius seed bedded area detail
+                                  run down sheet patches moss-tuft grain
+                                  speck chips crack))
+         (weather (only-where (> bedded 0.5) (vec4 1.0 1.0 1.0 0.0)
+                    (bed-weather (+ eye (swizzle centre-rel :xyz)) local
+                                 patches moss-tuft grain area)))
+         (stone-base (* (gneiss-tint gneiss) (swizzle weather :xyz)))
          (quartz-lens (gneiss-quartz gneiss))
          (ink (gneiss-mica gneiss))
          (feldspar (gneiss-feldspar gneiss))
@@ -814,13 +867,13 @@
                      (- 1.0 (smoothstep 0.06 0.49 rise))))
          ;; Shade the walls of a joint on both sides. A chip on the
          ;; bank can sit in the shadow of a much larger neighbour.
-         (neighbour (contact-near relative centre-rel))
+         (neighbour (contact-near relative (swizzle centre-rel :xyz)))
          (joint-gap (swizzle neighbour :x))
          (pinch (- 1.0 (smoothstep -0.01 0.067 joint-gap)))
          (pool (clamp (- 1.0 (* 3.65 joint-gap)) 0.0 1.0))
          (side-shadow (* (swizzle neighbour :w)
                          (+ (* 0.31 pinch) (* 0.69 pool pool))))
-         (chips-ao (scree-occlusion relative centre-rel))
+         (chips-ao (scree-occlusion relative (swizzle centre-rel :xyz)))
          (depth (clamp (* radius 0.27) 0.015 0.39))
          (seat (smoothstep -0.014 depth soil-height))
          (contact (mix (smoothstep -0.03 0.41 rise) seat near-bed))
@@ -839,7 +892,7 @@
                       (* 0.0026 (- grain 0.5)) (* 0.00068 (- speck 0.5))
                       (* 0.00036 (- chips 0.5)) (* 0.0015 colony)
                       (* 0.67 moss-h) (* 0.0016 quartz-lens)
-                      (* -0.0014 ink)))
+                      (* -0.0014 ink) (swizzle weather :w)))
          (tangent-x (cross3 dy n-base))
          (tangent-y (cross3 n-base dx))
          (d (dot dx tangent-x))
@@ -1063,7 +1116,8 @@
                            (tree-root (swizzle rock :xyz) (swizzle world :xy)
                                       (assume-quantity
                                        (swizzle focus :xyz)
-                                       :quantity :world-position :unit :metre)))))
+                                       :quantity :world-position :unit :metre))
+                           (> (swizzle class :y) 1.5))))
     (let* ((unit (normalize (swizzle (buffer-element corners vertex-index) :xyz)))
            (offset (boulder-offset b (boulder-sculpt b unit)))
            (radial (normalize offset))
