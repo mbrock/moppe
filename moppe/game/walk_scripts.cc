@@ -110,6 +110,10 @@ namespace moppe::game {
       return market::Outing::find (day, name ? name : "");
     }
 
+    bool whole_round (std::string_view script) {
+      return script == "market:round" || script == "market:quick";
+    }
+
     bool from_counter (std::string_view script) {
       return script == "market:parcel" || script == "market:early" ||
              script == "market:meet" || script == "market:store";
@@ -1283,7 +1287,7 @@ namespace moppe::game {
       stand = { car.point (door + displacement (
                                     -.16f * u::m, meters_t {}, -.40f * u::m)),
                 car.point (displacement (caddy_model::seat_passenger)) };
-    } else if (script == "market:round") {
+    } else if (whole_round (script)) {
       const auto& day = s.places.layout.market;
       const auto trip = day ? outing (*day) : std::nullopt;
       if (!trip) {
@@ -1297,8 +1301,10 @@ namespace moppe::game {
                              trip->carrier.deck_height + .066f * u::m),
                   at_height (path[1], trip->carrier.deck_height) };
       } else {
-        stand = { s.ground.on_ground (path.front ()),
-                  s.ground.on_ground (path[1]) };
+        // A guest starts beside the grower, clear of the parcel.
+        const auto side = spatial::left_of (direction_of (path[1] - path[0]));
+        const auto beside = path.front () - along (side, .826f * u::m);
+        stand = { s.ground.on_ground (beside), s.ground.on_ground (path[1]) };
       }
       std::cerr << "moppe: visiting "
                 << day->name (
@@ -1745,7 +1751,7 @@ namespace moppe::game {
     // the body play a step up while the camera is already at full height.
     // A return visit starts out on the dry deck. Sampling the
     // terrain there would put both feet on the bottom of the lake.
-    const auto at = script == "shore:visit" || script == "market:round"
+    const auto at = script == "shore:visit" || whole_round (script)
                       ? stand->first
                       : s.ground.on_ground (plan (stand->first));
     const direction_t facing =
@@ -1999,7 +2005,7 @@ namespace moppe::game {
                   << meters_value (gap) << " m from the bank\n";
       return input;
     }
-    if (script == "market:round") {
+    if (whole_round (script)) {
       const auto& day = s.places.layout.market;
       const auto trip = day ? outing (*day) : std::nullopt;
       if (!trip)
@@ -2008,13 +2014,14 @@ namespace moppe::game {
       auto& state = m_state.outing;
       const auto intent = trip->guide (s, state, t, input);
       if (intent.supper) {
+        const auto early = script == "market:quick";
         supper_input (s,
                       trip->meal,
-                      "market:meet",
+                      early ? "market:early" : "market:meet",
                       t - state.since + 1.18f * u::s,
                       interval,
                       input);
-        if (s.session.logic ().m_hospitality.carrying)
+        if (!early && s.session.logic ().m_hospitality.carrying)
           input.drive = std::min (input.drive, trip->pace);
       } else if (intent.face || intent.walk) {
         const auto feet = s.session.walker ().position ();
