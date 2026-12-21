@@ -965,6 +965,7 @@ namespace moppe::game {
     case Verb::store_portion:
     case Verb::leave_portion:
     case Verb::wait_at_market:
+    case Verb::start_supper:
     case Verb::wait_at_fire:
     case Verb::share_supper:
       if (around)

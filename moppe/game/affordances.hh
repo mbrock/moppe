@@ -124,6 +124,7 @@ namespace moppe::game {
       wait_at_fire,
       wait_at_market,
       share_supper,
+      start_supper,
     };
     Verb verb = Verb::stuck;
     // The button that does it; none for what is only said.

@@ -24,6 +24,9 @@ namespace moppe::game::market {
     std::optional<play_time_t> shared;
     // At a cupboard the two people need not be there together.
     std::optional<SiteFrame> put_down;
+    // A fireside invitation to cook the first delivery while the keeper
+    // is still home. Deciding later leaves the original walk intact.
+    std::optional<play_time_t> started;
   };
 
   // A field of public schedules, changed locally by a pair of hands.

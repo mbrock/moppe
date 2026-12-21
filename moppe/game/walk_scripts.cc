@@ -111,8 +111,8 @@ namespace moppe::game {
     }
 
     bool from_counter (std::string_view script) {
-      return script == "market:parcel" || script == "market:meet" ||
-             script == "market:store";
+      return script == "market:parcel" || script == "market:early" ||
+             script == "market:meet" || script == "market:store";
     }
 
     const market::Provisions* supper_walk (const MarketDay& day) {
@@ -721,9 +721,23 @@ namespace moppe::game {
                   << seconds_value (who.home) << ", seated "
                   << logic.m_camp.resting << ", shared " << who.shared << '\n';
       if (logic.m_camp.resting) {
-        if (logic.m_total_time - logic.m_camp.rest_time > 5.3 * si::second)
-          if (!use (Verb::wait_at_fire, "wait") && !who.shared)
-            use (Verb::share_supper, "share");
+        if (logic.m_total_time - logic.m_camp.rest_time <= 5.3 * si::second)
+          return;
+        if (script == "market:early" && visit && !visit->started) {
+          const auto offer =
+            affordances (s.session, s.ground.surface (), &s.around)
+              .for_button (Button::fire);
+          if (offer && offer->verb == Verb::start_supper) {
+            input.light_fire = true;
+            if (environment ("MOPPE_MARKET_TRACE"))
+              std::cerr << "moppe: at supper " << seconds_value (t)
+                        << " s, T cook, clock "
+                        << seconds_value (market::phase (clock)) << '\n';
+            return;
+          }
+        }
+        if (!use (Verb::wait_at_fire, "wait") && !who.shared)
+          use (Verb::share_supper, "share");
         return;
       }
       if (t < 2.92f * sec) {
@@ -801,7 +815,8 @@ namespace moppe::game {
           use (Verb::leave_portion, "leave");
         return;
       }
-      if (script != "market:parcel" && help.carrying && apart < 1.69f * m &&
+      if (script != "market:parcel" && script != "market:early" &&
+          help.carrying && apart < 1.69f * m &&
           use (Verb::give_portion, "give"))
         return;
       if (read.ahead < .84f)

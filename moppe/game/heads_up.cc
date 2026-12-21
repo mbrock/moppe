@@ -434,6 +434,7 @@ namespace moppe::game {
       case Verb::give_portion:
       case Verb::store_portion:
       case Verb::leave_portion:
+      case Verb::start_supper:
       case Verb::wait_at_fire:
       case Verb::share_supper: {
         const auto* day =
@@ -463,8 +464,18 @@ namespace moppe::game {
           return { "Leave supper in the cupboard", "For " + where };
         if (a.verb == Verb::leave_portion)
           return same ("Leave supper by the fire");
-        if (a.verb == Verb::wait_at_fire)
+        if (a.verb == Verb::start_supper)
+          return same (food.goods == market::Goods::herring
+                         ? "Cook just the herring now"
+                         : "Cook just the greens now");
+        if (a.verb == Verb::wait_at_fire) {
+          if (trip.second &&
+              market::phase (bus_time (w.session.logic ())) < trip.leave_fire)
+            return same (food.goods == market::Goods::herring
+                           ? "Wait for the greens"
+                           : "Wait for the herring");
           return { "Wait for the keeper", "Get up with F" };
+        }
         const auto* gift =
           w.session.logic ().m_hospitality.last (trip.delivery);
         const bool mixed = gift && market::both_orders (trip, *gift);
@@ -878,6 +889,10 @@ namespace moppe::game {
     const bool fire = w.session.logic ().m_camp.fire;
     for (const Affordance& a : here)
       switch (a.verb) {
+      case Verb::start_supper:
+        if (state.prompt_key != Button::fire)
+          add_offer (Button::fire, worded (a, w).first, a);
+        break;
       case Verb::steam_stones:
         add_offer (Button::use, "Stand up");
         break;

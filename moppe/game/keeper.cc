@@ -32,6 +32,8 @@ namespace moppe::game::market {
                   p.home, nullptr,    outward (now) };
       if (!gift)
         return trip;
+      if (gift->started)
+        return Turn { .home = phase (*gift->started) };
       if (!gift->meeting) {
         // The keeper is still at home. If everything came down with
         // this visitor there is no reason to walk to town today.
@@ -222,7 +224,7 @@ namespace moppe::game::market {
   bool both_orders (const Provisions& p, const Welcome& gift) {
     // At the hearth, wait for the other person to finish the errand.
     // On the trail we turn back with just what the visitor collected.
-    return p.second &&
+    return p.second && !gift.started &&
            (!gift.meeting || phase (gift.collected) >= p.second_ready);
   }
 
@@ -436,7 +438,8 @@ namespace moppe::game::market {
     if (separate) {
       if (gift && !scene.laid)
         scene.parcel = scene.tray;
-      if (!p.second || scene.packed || now < p.second_ready)
+      if ((gift && gift->started) || !p.second || scene.packed ||
+          now < p.second_ready)
         return scene;
     }
     auto& travelling = separate ? scene.extra : scene.parcel;

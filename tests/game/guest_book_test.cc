@@ -343,3 +343,81 @@ MOPPE_TEST (market_a_complete_early_delivery_can_save_the_entire_walk) {
   fresh_round (h, play_time (4500));
   MOPPE_CHECK (!h.carrying && !h.book.empty ());
 }
+
+MOPPE_TEST (market_an_invitation_can_change_supper_before_the_keeper_leaves) {
+  using namespace test_verge;
+  using Verb = Affordance::Verb;
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    17, 17, spatial_extent_in_metres (Vec3 (2000, 0, 2000))));
+  map::rebuild_geometry (surface);
+  WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (2000, 60, 2000));
+  world.resolution = 17;
+  GameSession session (world, surface);
+  session.start_on_foot ();
+  auto& logic = session.logic ();
+  auto day = std::make_shared<MarketDay> ();
+  auto& p = day->suppers.emplace_back (path ());
+  p.leave_fire += 180.f * s;
+  p.at_table += 180.f * s;
+  p.leave_table += 180.f * s;
+  p.home += 180.f * s;
+  p.second = 1;
+  p.second_ready = 234.f * s;
+  PlacesPlan places;
+  places.period = period;
+  places.market = day;
+  Surroundings here { .world = &world, .surface = &surface, .places = &places };
+  auto& camp = logic.m_camp;
+  camp.resting = true;
+  camp.place_rest.kind = PlaceRest::Kind::bench;
+  camp.place_rest.seat = position (Vec3 (526.77f, .46f, 1951.75f));
+  camp.place_rest.fireside = true;
+  auto& help = logic.m_hospitality;
+  help.carrying = Portion { 0, play_time (21) };
+  help.give (play_time (106), {});
+  logic.m_total_time = play_time (114);
+  const auto press = [&] (const Affordance& a) {
+    perform (session, surface, &here, a);
+  };
+  const auto buttons = [&] { return affordances (session, surface, &here); };
+  const auto wait = buttons ().for_button (Button::use);
+  const auto cook = buttons ().for_button (Button::fire);
+  MOPPE_CHECK (wait && wait->verb == Verb::wait_at_fire);
+  MOPPE_CHECK (cook && cook->verb == Verb::start_supper);
+  MOPPE_CHECK (buttons ().prompt ()->verb == Verb::wait_at_fire);
+  MOPPE_CHECK (buttons ().for_button (Button::mount)->verb == Verb::get_up);
+
+  // The host will already be on the way if the guest lets time pass.
+  press (*wait);
+  MOPPE_CHECK (phase (bus_time (logic)) > p.leave_fire);
+  press (*cook);
+  MOPPE_CHECK (!help.book.front ().started);
+  const auto serve = [&] (play_time_t clock) {
+    return keeper (
+      p, help, clock, period, [] (plan_position_t) { return meters_t {}; });
+  };
+  MOPPE_CHECK (serve (play_time (435)).meal.mixed);
+
+  // The other choice, from the very same seat and delivery.
+  logic.m_bus_lead = {};
+  press (*cook);
+  press (*wait);
+  MOPPE_CHECK (help.book.front ().started == play_time (114));
+  MOPPE_CHECK (bus_time (logic) == play_time (114));
+  MOPPE_CHECK (!buttons ().for_button (Button::fire));
+  MOPPE_CHECK (!serve (play_time (119)).laid);
+  logic.m_total_time = play_time (121);
+  const auto share = buttons ().for_button (Button::use);
+  MOPPE_CHECK (share && share->verb == Verb::share_supper);
+  press (*share);
+  press (*share);
+  MOPPE_CHECK (help.meals == 1);
+  const auto later = serve (play_time (265));
+  MOPPE_CHECK (later.saved == 2 * p.walk.distance && later.laid);
+  MOPPE_CHECK (!later.meal.mixed && !later.extra && later.shared);
+  MOPPE_CHECK (!wayfarer (p, help, play_time (265)));
+  help.carrying = Portion { 0, play_time (4521) };
+  help.give (play_time (4606), {});
+  MOPPE_CHECK (!help.book.front ().started && !help.book.front ().shared);
+}

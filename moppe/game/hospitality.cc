@@ -33,6 +33,7 @@ namespace moppe::game::market {
     w.put_down = put_down;
     ++w.visits;
     w.shared.reset ();
+    w.started.reset ();
     carrying.reset ();
   }
 
@@ -147,13 +148,23 @@ namespace moppe::game::market {
                        .object = static_cast<std::uint32_t> (k) });
       };
       if (seated) {
-        if (!close (p.fire.at, 2.45f * m) || !helping.last (p.delivery))
+        const auto* visit = helping.last (p.delivery);
+        if (!close (p.fire.at, 2.45f * m) || !visit)
           continue;
         const auto who = scene (p, logic, here);
         if (!who.helped || who.shared)
           continue;
         if (who.laid)
           return offer (Verb::share_supper);
+        // Until the host gets up the guest may ask to cook what they
+        // brought. This takes real time, even with other players nearby.
+        if (p.second && !visit->meeting && !visit->started &&
+            phase (visit->collected) < p.second_ready &&
+            now < p.leave_fire - 3.37f * s &&
+            who.sitting > .97f * proportion[one])
+          list.offer ({ .verb = Verb::start_supper,
+                        .button = Button::fire,
+                        .object = static_cast<std::uint32_t> (k) });
         if (now < who.home - approach - 1.f * s && here.companions.empty () &&
             !here.companion_clock)
           return offer (Verb::wait_at_fire);
@@ -228,6 +239,12 @@ namespace moppe::game::market {
         help.give (clock, p.cupboard->shelf, from);
       else
         help.give (clock, from);
+    } else if (a.verb == Verb::start_supper) {
+      for (auto& visit : help.book)
+        if (visit.delivery == p.delivery) {
+          visit.started = clock;
+          break;
+        }
     } else if (a.verb == Verb::wait_at_fire) {
       const auto until = scene (p, logic, here).home - approach;
       logic.m_bus_lead += duration_t (until - phase (clock));
