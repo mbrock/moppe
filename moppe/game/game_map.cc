@@ -1,4 +1,6 @@
 #include <moppe/game/game.hh>
+#include <moppe/game/lake_route.hh>
+#include <moppe/game/place_names.hh>
 #include <moppe/terrain/downhill.hh>
 
 #include <algorithm>
@@ -68,6 +70,64 @@ namespace moppe::game {
     nav.draft = m_trips.current ();
   }
 
+  std::optional<PointPlay::Finish>
+  MoppeGame::lake_finish (Directions::Way& route, Machine machine) const {
+    const auto ground = world_ground ();
+    const auto& grid = ground.surface ().domain ();
+    const auto& line = route->line.points;
+    const auto on_sheet = [&] (const auto& lake, plan_position_t p) {
+      bool found = false;
+      grid.visit_interpolation_stencil (
+        at_height (p, {}), [&] (terrain::TerrainIndex cell, auto weight) {
+          if (weight > 0.f && std::ranges::contains (lake.sheet, cell))
+            found = true;
+        });
+      return found;
+    };
+    for (std::size_t i = 0; i < m_places.lake_landings.size (); ++i) {
+      const auto& lake = m_places.lake_landings[i];
+      if (lake.ice_on_approach ||
+          (machine == Machine::boat && lake.approach.clearance < .30f * u::m) ||
+          !on_sheet (lake, line.back ()) || on_sheet (lake, line.front ()))
+        continue;
+      // Keep taps within a lake literal. Coming upriver, ask the same
+      // pilot for a safe route to the outer end of the sounded lane.
+      const auto entry = lake.approach.entry;
+      const auto name = lake_name (recipe ().seed ().value, lake.lake.value);
+      auto inbound = route;
+      if (length (terrain::torus_offset (
+            line.back (), entry, ground.period ())) > 1.f * u::m)
+        inbound = plan_water (ground, line.front (), entry, name).route;
+      if (!inbound ||
+          length (terrain::torus_offset (inbound->line.points.back (),
+                                         entry,
+                                         ground.period ())) > 1.f * u::m)
+        continue;
+      const auto cell = lake.sheet.front ();
+      const auto mouth = plan_position (float (cell.column) * grid.spacing_x (),
+                                        float (cell.row) * grid.spacing_z ());
+      auto points = inbound->line.points;
+      points.push_back (lake.approach.turn);
+      points.push_back (plan (lake.berth));
+      auto full = std::make_shared<PostedRoute> (
+        *water_path (points, name, ground.period ()));
+      full->junctions = inbound->junctions;
+      const auto opening =
+        lake_opening (full->line.points, mouth, ground.place_ground ());
+      if (!opening)
+        continue;
+      route = full;
+      return PointPlay::Finish { terrain::PlaceKind::LakeOutlet,
+                                 name,
+                                 full->distance,
+                                 full->distance - *opening,
+                                 lake.berth,
+                                 {},
+                                 i };
+    }
+    return {};
+  }
+
   bool MoppeGame::ride_to (Directions::Way route) {
     const auto mode = logic ().m_doing;
     if (!route || mode.way != Doing::Way::driving ||
@@ -75,6 +135,8 @@ namespace moppe::game {
           (route->water ? Medium::water : Medium::land))
       return false;
     const auto ground = world_ground ();
+    auto finish =
+      route->water ? lake_finish (route, mode.machine) : std::nullopt;
     auto ride = RoadRide::from_post (route, ground.period ());
     if (!ride)
       return false;
@@ -86,7 +148,10 @@ namespace moppe::game {
     p.cancel_route ();
     p.road = std::move (ride);
     p.stops = survey_stops (*route, mode.machine);
-    prepare_finish (*route, mode.machine);
+    if (route->water)
+      p.finish = std::move (finish);
+    else
+      prepare_finish (*route, mode.machine);
     const auto first = route->line.points.front ();
     p.target = PointTarget { ground.on_ground (first), {} };
     p.last_click = -1.f * u::s;

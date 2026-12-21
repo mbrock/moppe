@@ -66,6 +66,7 @@
 #   junction  choose the other board on approach
 #   pull-over  stop at a view bench and rejoin the same ride
 #   arrival   ride into the village and park
+#   lake-arrival   follow the last reach upstream to the lake pier
 #   sweep     leave cruise, drag a target across the heath, take the bars
 #   cork      Signe's letters I. Let the first fish go
 #   pan       Signe's letters II. A dent in the ceiling
@@ -424,8 +425,15 @@ case $scene in
   arrival)
     if [[ -z $sound ]]; then audio=1; fi
     stage MOPPE_POINT=cruise MOPPE_OPENING=none MOPPE_CUSTOMIZER=off \
-          MOPPE_DEMO_GUIDANCE=0 MOPPE_DEMO_ARRIVAL=1 MOPPE_CLOCK=16
+          MOPPE_DEMO_GUIDANCE=0 MOPPE_DEMO_ARRIVAL=1 MOPPE_CLOCK=16 MOPPE_OROGENY=cpu
     : "${seconds:=16}" ;;
+  lake-arrival)
+    if [[ -z $sound ]]; then audio=1; fi
+    stage MOPPE_POINT=cruise MOPPE_OPENING=none MOPPE_CUSTOMIZER=off \
+          MOPPE_DEMO_LAKE_ARRIVAL=1 MOPPE_CLOCK=16 MOPPE_OROGENY=cpu \
+          MOPPE_CRUISE_UPSTREAM=1 MOPPE_SEED=123
+    set -- --world-size 80 --terrain-resolution 4096 "$@"
+    : "${seconds:=38}" ;;
   guidance)
     stage MOPPE_POINT=cruise MOPPE_OPENING=none MOPPE_CUSTOMIZER=off \
           MOPPE_DEMO_GUIDANCE=1 MOPPE_CLOCK=15.3

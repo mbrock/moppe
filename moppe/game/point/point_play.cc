@@ -2573,15 +2573,31 @@ namespace moppe::game {
                                p.walls);
       if (p.lead && p.road->joined && p.finish && !p.finish->crossed &&
           !p.road->off_course (*p.lead) &&
-          p.invitation (m_director, *p.road->readout ()) == Invitation::arrival) {
+          p.invitation (m_director, *p.road->readout ()) ==
+            Invitation::arrival) {
         p.finish->crossed = p.age;
         p.completed = p.road->route;
         p.choices.clear ();
       }
       if (p.road->route && p.road->route->water) {
-        if (!p.lead || p.road->off_course (*p.lead) ||
-            !p.lead->helm (
+        if (!p.lead || p.road->off_course (*p.lead)) {
+          p.cancel_route ();
+          return;
+        }
+        if (p.lead->helm (
               input, aim_at (at_height (p.lead->aim, y_of (here))), speed))
+          return;
+        if (p.finish && p.finish->crossed &&
+            length (terrain::torus_offset (plan (here),
+                                           plan (p.finish->mark),
+                                           ground.period ())) < 4.f * u::m) {
+          auto& line =
+            p.mode.machine == Machine::boat ? p.boat_line : p.ski_line;
+          line = p.finish->pier;
+          p.road.reset ();
+          p.lead.reset ();
+          p.target.reset ();
+        } else
           p.cancel_route ();
         return;
       }

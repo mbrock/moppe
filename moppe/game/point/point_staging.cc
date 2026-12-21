@@ -171,6 +171,24 @@ namespace moppe::game {
       ++p.cue;
       if (!ride_to (trip.route))
         throw std::runtime_error ("Unable to start upstream ride");
+      if (environment ("MOPPE_DEMO_LAKE_ARRIVAL")) {
+        if (!p.finish || !p.finish->pier)
+          throw std::runtime_error ("No open passage to the lake pier");
+        const auto& path = *p.road->route;
+        const auto begin = p.finish->station - p.finish->reach - 45.f * u::m;
+        const auto i = std::ranges::lower_bound (
+                         path.sections, begin, {}, &PostedRoute::Section::end) -
+                       path.sections.begin ();
+        p.road->first = i;
+        p.road->offset = {};
+        const auto start = path.line.points[i];
+        const auto pose =
+          terrain::at_elevation (start, ground.still_water (start));
+        s.orbit = unit_direction (
+          lift (plan_value (direction_of (path.line.points[i + 1] - start))));
+        s.jet_ski ().place (pose, *s.orbit, y_of (pose));
+        s.jet_ski ().set_parked (false);
+      }
       s.orbit_zoom = p.zoom = 1.36f * scale_factor[one];
       s.settle_camera (surface ());
       return;
@@ -523,6 +541,12 @@ namespace moppe::game {
       std::cerr << ' ' << style.name << ' ' << speed_value (style.road) << ' '
                 << p.road->road << ':' << p.road->first;
     }
+    if (p.finish)
+      std::cerr << (p.finish->crossed ? " arrived " : " approaching ")
+                << p.finish->name << ' '
+                << meters_value (length (terrain::torus_offset (
+                     plan (here), plan (p.finish->mark), places_period ())))
+                << (p.ski_line || p.boat_line ? " tied" : "");
     std::cerr << '\n';
   }
 

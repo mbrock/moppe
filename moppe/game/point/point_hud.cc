@@ -798,7 +798,7 @@ namespace moppe::game {
       const auto wave = std::fmod (elapsed, 1.2f) / 1.2f;
       const auto light = (1.f - smoothstep (3.f, 4.f, elapsed)) * opacity[one];
       const bool water = machine_kind (p.mode.machine).medium == Medium::water;
-      if (!p.braking || elapsed < 4.f) {
+      if ((water ? p.road.has_value () : !p.braking) || elapsed < 4.f) {
         if (!p.destination ())
           ring (at, 1.6f * u::m, true, water);
         ring (at,

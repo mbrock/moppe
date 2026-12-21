@@ -568,6 +568,8 @@ namespace moppe {
       std::optional<plan_position_t>
       verge_at (const PostedRoute&, const PostedRoute::Turnoff&, Machine) const;
       void prepare_finish (const PostedRoute&, Machine);
+      std::optional<PointPlay::Finish> lake_finish (Directions::Way&,
+                                                    Machine) const;
       void park_at_landing (plan_position_t);
       void resume_trip ();
       void answer_choice (PointPlay::Choice);
