@@ -193,7 +193,7 @@ namespace moppe::game {
     std::array<std::array<render::MeshPtr, 2>, 2> m_covers;
     render::MeshPtr m_dipper, m_water, m_needle;
     render::TextList m_scale;
-    render::MeshPtr m_landing, m_landing_far, m_ladder;
+    render::MeshPtr m_landing, m_landing_far, m_landing_first, m_ladder;
     std::array<render::MeshPtr, 4> m_rounds, m_rounds_far;
     std::array<render::MeshPtr, 2> m_charge, m_charge_far, m_held;
     std::array<render::MeshPtr, 2> m_splits, m_reversed, m_splits_far;

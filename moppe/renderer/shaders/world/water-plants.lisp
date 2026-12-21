@@ -20,15 +20,15 @@
 ;;; Both levels of detail share the same position, yaw, size and
 ;;; colour. Do not lose a flower or change its leaf pattern at the swap.
 (define-shader-abstraction grow-water-plant (id pos reed rush size)
-  `(let* ((bloom (< (plant-hash ,id (uint 36)) 0.27))
+  `(let* ((bloom (< (plant-hash ,id (uint 36)) 0.34))
           (kind (if ,reed (uint 0) (if bloom (uint 2) (uint 1))))
           (slice (+ kind (if ,size (uint 10) (uint 13))))
           (yaw (* 6.2831853 (plant-hash ,id (uint 37))))
           (vigor (plant-hash ,id (uint 38)))
           (hue (plant-hash ,id (uint 39)))
           (scale-v (if ,reed
-                       (+ 0.56 (* 0.44 vigor) (* 0.30 ,rush))
-                       (+ 0.65 (* 0.53 vigor))))
+                       (+ 0.48 (* 0.52 vigor) (* 0.37 ,rush))
+                       (+ 0.69 (* 0.59 vigor))))
           (point (swizzle ,pos :xz))
           (sway (shoot-wind point (swizzle camera-position :w) 0.0))
           (last (shoot-wind point (swizzle relief :z) 0.0)))
@@ -103,8 +103,8 @@
                                   (* 0.73 (value-noise
                                             (+ (* xz 0.36) (vec2 35.1 8.2))))))
                          (shallow (- 1.0 (smoothstep 0.018 0.195 depth)))
-                         (stems (* shallow (mix 0.32 1.0
-                                     (smoothstep 0.28 0.56 rush))
+                         (stems (* shallow (mix 0.18 1.0
+                                     (smoothstep 0.30 0.60 rush))
                                    (- 1.0 (smoothstep 0.13 0.85 speed))))
                          ;; Leaves stay on quiet, level water. A steep
                          ;; sheet is a rapid or the edge of a land cell.
@@ -112,7 +112,7 @@
                          (leaves (* (smoothstep 0.065 0.17 depth)
                                     (- 1.0 (smoothstep 0.78 1.55 depth))
                                     (- 1.0 (smoothstep 0.04 0.12 speed))
-                                    (smoothstep 0.47 0.73 raft)
+                                    (smoothstep 0.38 0.68 raft)
                                     (- 1.0 (smoothstep 0.0005 0.006 grade))))
                          (pick (plant-hash id (uint 33)))
                          (reed (< pick stems))

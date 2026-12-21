@@ -2625,6 +2625,65 @@ namespace moppe::game {
         }
 
         // The bank determines how many bays are needed to reach open water.
+        // A lifebuoy on the outer face of the porch post. It belongs to
+        // the first bay, so a woodland sauna gets neither buoy nor pier.
+        void lifebuoy () {
+          d.push ();
+          d.translate (displacement (
+            -4534 * mm - at::landing_x, 1330 * mm, 3495 * mm - at::deck_end));
+          d.rotate (-90.f * u::deg, mp::world_up);
+          d.material (.64f, .43f, .04f);
+          box (-36 * mm, 128 * mm, -94 * mm, 36 * mm, 223 * mm, -76 * mm, zinc);
+          mp::emit_cyl_z (d,
+                          0 * mm,
+                          174 * mm,
+                          -82 * mm,
+                          54 * mm,
+                          10 * mm,
+                          10 * mm,
+                          12,
+                          brass,
+                          brass);
+          box (-9 * mm, 166 * mm, 44 * mm, 9 * mm, 211 * mm, 59 * mm, brass);
+          constexpr DisplayColor orange { .99f, .264f, .071f };
+          constexpr DisplayColor flax { .87f, .76f, .55f };
+          constexpr int sectors = 64, sides = 12;
+          constexpr meters_t radius = 254 * mm, tube = 69 * mm;
+          d.material (0, .48f, .13f);
+          d.begin (Prim::Quads);
+          const auto point = [&] (int i, int j) {
+            const auto theta = mp::tau * i / sectors, phi = mp::tau * j / sides;
+            const auto r = radius + tube * libm::cos (phi);
+            const auto x = libm::cos (theta), y = libm::sin (theta);
+            d.normal (unit_direction (Vec3 (
+              x * libm::cos (phi), y * libm::cos (phi), libm::sin (phi))));
+            d.vertex (displacement (r * x, r * y, tube * libm::sin (phi)));
+          };
+          for (int i = 0; i < sectors; ++i) {
+            d.color (i % 16 >= 6 && i % 16 < 10 ? chalk : orange);
+            for (int j = 0; j < sides; ++j) {
+              point (i, j);
+              point (i + 1, j);
+              point (i + 1, j + 1);
+              point (i, j + 1);
+            }
+          }
+          d.end ();
+          // Four grab loops pass beneath the canvas bands.
+          d.material (0, .86f, 0);
+          const auto cord = [&] (int i) {
+            const auto theta = mp::tau * i / sectors;
+            const auto bow = libm::cos (2.f * theta);
+            const auto r = radius + tube - 6 * mm + 58 * mm * bow * bow;
+            return displacement (r * libm::cos (theta),
+                                 r * libm::sin (theta) - 10 * mm * bow * bow,
+                                 0 * mm);
+          };
+          for (int i = 0; i < sectors; ++i)
+            rod (cord (i), cord (i + 1), 8 * mm, 8 * mm, flax, 6);
+          d.pop ();
+        }
+
         // Keep the walk level with the deck, with piles below each pair of
         // stringers. The ladder can then sit on the side of the final bay.
         void landing (bool distant) {
@@ -2637,14 +2696,18 @@ namespace moppe::game {
             const auto pitch = end / 14;
             for (int i = 0; i < 14; i++) {
               const auto z = i * pitch;
-              board (-w,
-                     -49 * mm,
-                     z + 3 * mm,
-                     w,
-                     0 * mm,
-                     z + pitch - 3 * mm,
-                     silver,
-                     5 * mm);
+              board (
+                -w,
+                -49 * mm,
+                z + 3 * mm,
+                w,
+                0 * mm,
+                z + pitch - 3 * mm,
+                scale_display (
+                  silver,
+                  (.94f + .12f * sample (i + 81).numerical_value_in (one)) *
+                    scale_factor[one]),
+                5 * mm);
             }
             board (-729 * mm,
                    -262 * mm,
@@ -2665,11 +2728,28 @@ namespace moppe::game {
                      end,
                      heart);
               d.material (.62f, .32f, .03f);
-              for (int i : { 0, 6, 12, 13 }) {
+              for (int i = 0; i < 14; ++i) {
                 const auto z = (i + .5f) * end / 14;
                 mp::emit_cyl_y (
                   d, x, z, -2 * mm, 2 * mm, 9 * mm, 7 * mm, 6, tar);
               }
+              // Weather boards protect the end grain at the edge.
+              const auto outside = side * (w - 15 * mm);
+              board (outside - 12 * mm,
+                     -143 * mm,
+                     3 * mm,
+                     outside + 12 * mm,
+                     -52 * mm,
+                     end - 3 * mm,
+                     bark,
+                     4 * mm);
+              d.material (.5f, .5f, .04f);
+              for (int z : { 125, 1750 })
+                rod (displacement (outside, -91 * mm, z * mm),
+                     displacement (outside + side * 16 * mm, -91 * mm, z * mm),
+                     13 * mm,
+                     11 * mm,
+                     zinc);
             }
             d.material (0, .8f, 0);
             mp::emit_cyl_y (d,
@@ -3059,6 +3139,9 @@ namespace moppe::game {
     m_landing_far = retain ();
     shop.landing (false);
     m_landing = retain ();
+    shop.landing (false);
+    shop.lifebuoy ();
+    m_landing_first = retain ();
     shop.ladder ();
     m_ladder = retain ();
     shop.far = true;
@@ -3254,7 +3337,9 @@ namespace moppe::game {
     auto tip = at::deck_end;
     for (int i = 0; i < 4 && pose.landing >= (i + 1) * at::landing_step; i++) {
       const auto p = displacement (at::landing_x, 0 * mm, tip);
-      place (far ? m_landing_far : m_landing, shift (p), 16 + i);
+      place (far ? m_landing_far : (i == 0 ? m_landing_first : m_landing),
+             shift (p),
+             16 + i);
       tip += at::landing_step;
     }
     const bool detailed = !far && distance < 18.f * u::m;

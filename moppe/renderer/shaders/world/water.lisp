@@ -1156,9 +1156,12 @@
          ;; A protected bay carries fine wavelets with long quiet
          ;; stretches between them. The sea retains its full wind.
          (inland (* (- 1.0 (smoothstep 0.16 0.70 swell)) (- 1.0 running)))
-         (calm (* inland (mix 0.99 0.55 (smoothstep 0.6 4.5 depth))))
+         ;; A fringe of shelter in the shallows. Small ripples survive
+         ;; in the wind lanes, leaving quieter mirrors in between.
+         (calm (* inland (mix 1.0 0.48 (smoothstep 0.65 4.5 depth))
+                          (mix 1.0 0.83 (smoothstep 0.65 0.92 gusts))))
          (wind-strength (* (+ 0.015 (* 0.038 gusts) (* 0.079 swell))
-                           (- 1.0 (* 0.74 calm))))
+                           (- 1.0 (* 0.87 calm))))
          (flow-strength (+ (mix 0.072 0.165 lively) (* 0.30 rapids)))
          (ripples (+ (ripple-weight still (* wind-strength
                                              (- 1.0 (* 0.65 running))))

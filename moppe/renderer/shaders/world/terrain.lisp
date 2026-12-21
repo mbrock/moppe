@@ -1687,10 +1687,11 @@
          ;; living woodland banks rather than cold grey stone aprons.
          (bank-earth (mix (vec3 0.36 0.28 0.20) (vec3 0.22 0.29 0.13)
                           (smoothstep 0.38 0.72 (+ fleck (* 0.35 moisture)))))
+         (bank-height (+ shore (* 0.92 edge)))
          (bank-margin (* (- 1.0 sunk)
-                         (smoothstep -0.05 1.8 shore)
-                         (- 1.0 (smoothstep 1.8 3.6 shore))))
-         (beach (mix (mix cobbles bank-earth (* 0.52 bank-margin))
+                         (smoothstep -0.05 1.18 bank-height)
+                         (- 1.0 (smoothstep 2.3 3.6 bank-height))))
+         (beach (mix (mix cobbles bank-earth (* 0.78 bank-margin))
                      (mix sand pale-pebble (* 0.7 pebbled)) sand-bed))
          (bed (mix beach (vec3 0.33 0.30 0.23)
                    (smoothstep 2.0 7.0 (- (* 2.0 edge) shore))))
@@ -1773,7 +1774,9 @@
 
          ;; The swash darkens whatever liquid water laps; frozen alpine tarns
          ;; meet clean dry snowbanks instead of muddy wet gravel.
-         (swash (* (- 1.0 (smoothstep 0.3 2.0 (+ shore (* 1.5 edge))))
+         ;; A wet line at the contact, giving way quickly to rough,
+         ;; matte silt. A narrow islet must not look like open water.
+         (swash (* (- 1.0 (smoothstep -0.08 1.12 bank-height))
                    (max sunk (smoothstep 0.42 0.62 up))
                    (- 1.0 frozen-shore)))
          (stony (max cliff (* barren (- 1.0 snow))))
@@ -1822,7 +1825,7 @@
                                           0.84 alvar-exposed)
                                      granite-rough bare-rock)
                                 0.60 snow)
-                           0.22 swash)
+                           0.39 swash)
                       0.08 bog-pool)
                  0.12 (* runnel fen-cover))
      :extra-slope (+ alvar-joint-slope sand-ripple-slope mat-slope)

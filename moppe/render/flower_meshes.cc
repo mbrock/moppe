@@ -1211,20 +1211,21 @@ namespace moppe::render {
       void build_reeds () {
         m_flex_height = 1.18f * u::m;
         const auto up = unit_direction (Vec3 (0, 1, 0));
-        const auto straw = rgb (0.76f, 0.64f, 0.32f);
-        const auto shadow = rgb (0.23f, 0.29f, 0.085f);
-        const auto leaf = rgb (0.67f, 0.70f, 0.25f);
-        const auto gold = rgb (0.99f, 0.86f, 0.58f);
+        const auto straw = rgb (0.76f, 0.60f, 0.31f);
+        const auto shadow = rgb (0.16f, 0.23f, 0.105f);
+        const auto leaf = rgb (0.54f, 0.64f, 0.29f);
+        const auto gold = rgb (0.94f, 0.77f, 0.54f);
         for (int i = 0; i < 6; ++i) {
           const auto a = float (i) * 2.40f * u::rad;
           const auto dir = horiz_dir (a);
           const auto base =
             shift_pt (make_pt (0.0f * u::m, 0.0f * u::m, 0.0f * u::m),
                       along (dir, (0.054f + 0.047f * i) * u::m));
-          const auto height = (1.0f + 0.21f * cos (a * 1.8f)) * u::m;
+          const auto height = (0.94f + 0.24f * cos (a * 1.8f)) * u::m;
+          const auto lean = .13f + .087f * sin (a * 1.54f);
           const auto at = [&] (float t) {
             return shift_pt (
-              base, along (up, height * t) + along (dir, height * 0.145f * t));
+              base, along (up, height * t) + along (dir, height * lean * t));
           };
           const auto top = at (1.0f);
           // Keep the stalk below water until it intersects the bed.
@@ -1239,15 +1240,55 @@ namespace moppe::render {
             const auto b = a + j * 2.95f * u::rad;
             reed_blade (at (j * 0.23f - 0.04f),
                         b,
-                        (0.30f - 0.018f * j) * u::m,
+                        (0.34f - 0.028f * j + .065f * cos (b * 1.4f)) * u::m,
                         height * 0.77f,
                         (0.66f + 0.14f * cos (b)) * u::m,
                         0.015f * u::m,
-                        rgb (0.40f, 0.45f, 0.10f),
+                        rgb (0.29f, 0.40f, 0.14f),
                         j == 3 && i % 2 == 0 ? straw : leaf,
                         false);
           }
-          if (i % 2 == 0) {
+          // A pair of russet cattails among the loose seed plumes.
+          // Use the stem outlines so they lean with the same plant and
+          // keep their silhouette through the detail transition.
+          if (i == 0 || i == 3) {
+            const auto brown = rgb (.34f, .15f, .065f);
+            const auto copper = rgb (.56f, .29f, .115f);
+            const auto crown = i == 0 ? 1.16f : 1.11f;
+            // Only the sausage-shaped body survives at distance.
+            // The two bevels and the fine spike are subpixel there.
+            add_stem ({ at (.986f), top },
+                      .006f * u::m,
+                      .016f * u::m,
+                      7,
+                      shadow,
+                      brown,
+                      one_p,
+                      true);
+            add_stem ({ top, at (crown) },
+                      .016f * u::m,
+                      .014f * u::m,
+                      7,
+                      brown,
+                      copper,
+                      one_p);
+            add_stem ({ at (crown), at (crown + .011f) },
+                      .014f * u::m,
+                      .002f * u::m,
+                      7,
+                      copper,
+                      straw,
+                      one_p,
+                      true);
+            add_stem ({ at (crown + .011f), at (crown + .075f) },
+                      .002f * u::m,
+                      .0006f * u::m,
+                      4,
+                      straw,
+                      gold,
+                      one_p,
+                      true);
+          } else if (i % 2 == 0) {
             for (int k = 0; k < 9; ++k)
               reed_blade (at (0.934f + k * 0.009f),
                           a + 1.96f * cos (float (k) * 2.4f * u::rad) * u::rad,
