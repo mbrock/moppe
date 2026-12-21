@@ -60,8 +60,9 @@ namespace moppe::game {
   };
 
   struct LittleHousePlan {
+    // Inside the level apron: outside it, the bank can bury the stone.
     static inline const displacement_t gate_stone =
-      displacement (4.85f * u::m, .22f * u::m, 5.45f * u::m);
+      displacement (2.55f * u::m, .28f * u::m, 5.55f * u::m);
     Building building { .kind = Building::Kind::house };
     position_t chimney_top {};
     bool valid = false;
