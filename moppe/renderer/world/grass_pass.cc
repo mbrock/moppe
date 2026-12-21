@@ -4,6 +4,7 @@
 #include <moppe/nhal/shader_units.hh>
 #include <moppe/renderer/core/frustum.hh>
 #include <moppe/renderer/world/grass_pass.hh>
+#include <moppe/renderer/world/sward_window.hh>
 
 #include <algorithm>
 #include <array>
@@ -281,13 +282,14 @@ namespace moppe::nhal::world {
     // The canopy's reach follows the projected height of the whole sward,
     // so looking down from the glider asks the same image-space question
     // as riding.
-    constexpr meters_t patch = 16.0f * u::m;
-    const meters_t canopy_reach =
-      std::clamp (0.42f * u::m * pixels_value (focal) / 0.28f,
-                  180.0f * u::m,
-                  1200.0f * u::m);
+    // Cover the frustum with aligned patches. In the 80 km world
+    // this puts every corner on the same 4.8828125 m triangle lattice as
+    // a blade's sward-plane. An unrelated 4 m grid cuts through the hill.
+    const meters_t patch = sward_patch_size (t.scale[0] * u::m);
+    const meters_t canopy_reach = std::clamp (
+      0.42f * u::m * pixels_value (focal) / 0.28f, 180.0f * u::m, sward_reach);
     const std::uint32_t patches =
-      std::min (cell_count (canopy_reach, patch), sward_window_side);
+      std::min (1u + cell_count (canopy_reach, patch), sward_window_side);
     shaders::grass::Grass sward = grass;
     sward.window = window (canopy_reach, patch, patches);
     sward.habitat[0] = meters_value (canopy_reach);
@@ -548,6 +550,7 @@ namespace moppe::nhal::world {
     terrain.bind_roads (5);
     terrain.bind_contacts ();
     terrain.bind_ground_textures (stand);
+    device.set_texture (2, water.levels ? water.levels : m_frame.black ());
     m_frame.bind_world_gi (13, 14, 15);
     device.draw_indexed_indirect (
       m_sward_indices, IndexType::uint16, m_sward_arguments);

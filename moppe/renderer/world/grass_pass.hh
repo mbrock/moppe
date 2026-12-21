@@ -25,8 +25,6 @@ namespace moppe::nhal::world {
   // Max live tiles whose material & wind payload is cached in m_tile_data
   // (5 vec4s = 80 bytes per visible tile).
   constexpr std::uint32_t grass_max_live_tiles = 131072;
-  // The canopy's 16-metre patches over twice its farthest reach.
-  constexpr std::uint32_t sward_window_side = 160;
   // A listed sward patch's words: its cell, then the ground under its 5x5
   // vertices (grass.lisp's sward-patch-words).
   constexpr std::uint32_t sward_patch_words = 27;

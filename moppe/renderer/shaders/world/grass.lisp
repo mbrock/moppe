@@ -1461,7 +1461,7 @@
 
 ;;; -- the sward canopy -------------------------------------------------------
 ;;;
-;;; Lift a 4x4 grid over each visible 16-metre patch. As the shoots
+;;; Lift a 4x4 grid over each terrain-aligned patch. As the shoots
 ;;; shrink, march a short ray through the sward and integrate extinction
 ;;; front to back. Once the whole meadow is subpixel the soil remains.
 
@@ -1599,6 +1599,8 @@
                  (grass :uniform-block :binding 1 :members #.*grass*)
                  (tiles :storage-buffer :binding 2 :element :uint)
                  (heights :texture-2d :binding 0)
+                 (terrain :uniform-block :binding 4 :members #.*terrain*)
+                 (water-levels :texture-2d :binding 2)
                  (normals :texture-2d :binding 1)
                  (detail :texture-2d :binding 3)
                  (landscape :texture-2d :binding 6)
@@ -1654,12 +1656,10 @@
          (distance (sqrt (dot offset offset)))
          (focal (swizzle habitat :w))
          (across (- xz (swizzle eye :xz)))
-         (reach (swizzle habitat :x))
          (horizontal (sqrt (dot across across)))
          (budget (blade-budget horizontal (swizzle habitat :z)))
-         (weight (* (canopy-fraction focal distance budget)
-                    (- 1.0 (smoothstep (* 0.90 reach) (* 0.995 reach)
-                                       horizontal))))
+         (dry (dry-shoots xz height))
+         (weight (* dry (canopy-fraction focal distance budget)))
          (ling (grass-medium-heather grass-here))
          (bank (grass-medium-bank grass-here))
          (age (only-where (> ling 0.001) 0.5 (ling-age xz)))
@@ -1667,10 +1667,15 @@
                     (mix 0.19 0.29 (smoothstep 0.25 0.40 age)) ling))
          (axis (ensemble-axis xz normal (swizzle camera-position :w)))
          (previous-axis (ensemble-axis xz normal (swizzle relief :z)))
-         (current (vec3 (* (swizzle axis :x) lift 0.24) lift
-                        (* (swizzle axis :z) lift 0.24)))
-         (previous (vec3 (* (swizzle previous-axis :x) lift 0.24) lift
-                         (* (swizzle previous-axis :z) lift 0.24)))
+         ;; A whole canopy is represented at its optical centroid. The
+         ;; first few unresolved blades should never lift a solid roof
+         ;; through the skyline. Keep the roots registered to the soil.
+         (centre (* lift weight (mix 0.23 0.48
+                                  (grass-medium-leaf-area grass-here))))
+         (current (vec3 (* (swizzle axis :x) centre 0.24) centre
+                        (* (swizzle axis :z) centre 0.24)))
+         (previous (vec3 (* (swizzle previous-axis :x) centre 0.24) centre
+                         (* (swizzle previous-axis :z) centre 0.24)))
          (here-clip (* view-proj (vec4 (+ offset current) 1.0))))
     (set-output clip-position (clip here-clip (swizzle temporal :zw)))
     (set-output to-fragment (+ offset current))
@@ -1691,7 +1696,7 @@
     (set-output medium (vec4 (grass-medium-leaf-area grass-here)
                              (grass-medium-clump grass-here)
                              (grass-medium-fern grass-here) lift))
-    (set-output cover (vec4 weight ling age bank))
+    (set-output cover (vec4 dry ling age bank))
     (set-output here here-clip)
     (set-output then
                 (* previous-view-proj
@@ -1853,6 +1858,7 @@
                  (road-segments :storage-buffer :binding 5 :element :vec4)
                  (road-index :storage-buffer :binding 6 :element :uint)
                  (detail :texture-2d :binding 3)
+                 (ground :texture-2d :binding 7)
                  (shadow-map :depth-texture-2d :binding 8)
                  (cloud-shade :storage-buffer :binding 10 :element :float)
                  (light-data :storage-buffer :binding 11 :element :vec4)
@@ -1878,7 +1884,25 @@
          (clump (swizzle medium :y))
          (fern (swizzle medium :z))
          (lift (swizzle medium :w))
-         (density-fraction (swizzle cover :x))
+         ;; Decide what the lens resolves at the pixel. Interpolating
+         ;; the decision across a whole patch paints its diagonals.
+         (across (- field-xz (swizzle camera-position :xz)))
+         (horizontal (sqrt (dot across across)))
+         (budget (blade-budget horizontal (swizzle habitat :z)))
+         (distance (sqrt (dot to-fragment to-fragment)))
+         (reach (swizzle habitat :x))
+         ;; A dry corner can face a submerged one across several
+         ;; metres of open beach. Interpolate the signed shore distance
+         ;; before applying a growth threshold, as the real stems do.
+         (soil-uv (+ (field-uv field-xz lattice)
+                     (/ (vec2 0.5 0.5) (swizzle lattice :w))))
+         (shore (shore-metres
+                  (swizzle (sample-level ground linear-repeat soil-uv 0.0) :x)))
+         (margin (smoothstep 0.52 3.1 (+ shore (* 1.6 (- clump 0.5)))))
+         (density-fraction
+           (* margin (swizzle cover :x)
+              (canopy-fraction (swizzle habitat :w) distance budget)
+              (- 1.0 (smoothstep (* 0.90 reach) (* 0.995 reach) horizontal))))
          (ling (swizzle cover :y))
          (age (swizzle cover :z)))
     ;; Reject empty, bare, or blade-owned pixels before road search,
@@ -1888,7 +1912,6 @@
       (discard))
     (let* ((eye (swizzle camera-position :xyz))
            (world-position (+ eye to-fragment))
-           (distance (sqrt (dot to-fragment to-fragment)))
            (view (/ to-fragment (max distance 0.0001)))
            (axis (normalize sway-axis))
            ;; Nothing grows on a road's tread or its bared batters: the
@@ -1901,8 +1924,9 @@
            (faces (swizzle road :xy))
            (verge (swizzle road :zw))
            (room (* (soil-on-face
-                      (mix (+ up (* 0.16 (- clump 0.5))) 1.0
-                           (smoothstep 10.0 34.0 distance)))
+                      (mix (+ up (* 0.16 (- clump 0.5)))
+                           (swizzle ground-normal :y)
+                           (smoothstep 32.0 75.0 distance)))
                     (contact-cover (contact-at (- ground-position eye)))
                     (flag-cover (- ground-position eye))))
            (open (* room (yard-cover field-xz floor-a size-a floor-b size-b
@@ -1910,21 +1934,27 @@
                     (- 1.0 (max (swizzle faces :x) (swizzle faces :y)))
                     (- 1.0 (swizzle verge :x))))
            ;; Beer-Lambert coverage of the upper leaves this rung owns.
-           (fraction (* (clamp density-fraction 0.0 1.0) open))
            (site (only-where (> bank 0.01) 0.0
                    (tussock-field field-xz)))
            (mound (* bank (tussock-cover site)))
            ;; Keep the same pockets of bracken as whole fans retire.
-           (across (- field-xz (swizzle eye :xz)))
-           (budget (blade-budget (sqrt (dot across across)) (swizzle habitat :z)))
            (fronds (* fern (- 1.0 (* budget (fern-detail (swizzle habitat :w)
                                                           distance)))
                       (only-where (> fern 0.01) 0.0 (fern-patch field-xz))
                       (- 1.0 (* 0.79 mound))))
            (leaf (max turf (* 0.44 (max mound fronds))))
            (extinction (sward-extinction leaf clump))
-           (depth (* extinction fraction (sward-path axis view clump)))
-           (coverage-limit (- 1.0 (exp (* -1.0 depth)))))
+           ;; The retiring shoots surrender a fraction of projected
+           ;; coverage. Scaling optical depth before exponentiation
+           ;; made even a small share nearly opaque at grazing angles.
+           ;; A missing shoot is a hole in the meadow, even when the
+           ;; remaining leaves are dense within each clump.
+           (occupied-area (smoothstep 0.0 0.85
+                             (+ leaf (* bank (- site 0.5) 0.37))))
+           (fraction (* (clamp density-fraction 0.0 1.0) open
+                        (mix 0.32 1.0 occupied-area)))
+           (depth (* extinction (sward-path axis view clump)))
+           (coverage-limit (* fraction (- 1.0 (exp (* -1.0 depth))))))
       (when (or (< fraction 0.001) (< coverage-limit 0.002))
         (discard))
       (let* ((l (swizzle sun-direction :xyz))
@@ -2023,7 +2053,8 @@
                                 (* r2 c2))
                              (* (sward-source radiance s3 axis l ling)
                                 (* r3 c3))))
-             (coverage (- 1.0 (* r3 (- 1.0 c3))))
+             (occupied (- 1.0 (* r3 (- 1.0 c3))))
+             (coverage (* occupied fraction))
              ;; Use the projected patch, including zoom and grazing
              ;; stretch. Bound the mean footprint at a silhouette.
              (foot (clamp (sqrt (sqrt (* (dot dx dx) (dot dy dy))))
@@ -2038,7 +2069,7 @@
              (paint (vec3 (+ 1.0 (* 0.14 sheaf))
                           (+ 1.0 (* 0.06 sheaf))
                           (- 1.0 (* 0.14 sheaf))))
-             (shaded (* (/ accumulated (max coverage 0.001)) grain paint
+             (shaded (* (/ accumulated (max occupied 0.001)) grain paint
                         (+ 1.0 (* 0.46 stain) (* 0.24 sheaf)))))
         (set-output color (vec4 (hazed shaded world-position eye fog-color
                                        (swizzle sky-sun :xyz) relief)

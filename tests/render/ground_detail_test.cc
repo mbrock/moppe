@@ -3,6 +3,7 @@
 #include <moppe/render/shrub_window.hh>
 #include <moppe/render/texture_mips.hh>
 #include <moppe/renderer/world/material_cache.hh>
+#include <moppe/renderer/world/sward_window.hh>
 
 #include <tests/test.hh>
 
@@ -100,6 +101,27 @@ MOPPE_TEST (shrub_window_keeps_entering_strips_disjoint_across_wraps) {
   window.invalidate ();
   MOPPE_CHECK (move (123064, -4350) == side * side);
   MOPPE_CHECK (move (123064, -4350, density * .5f) == side * side);
+}
+
+MOPPE_TEST (meadow_patches_follow_the_ground_grid_and_cover_the_view) {
+  using namespace nhal::world;
+  for (const auto size : { 10000.f * u::m, 40000.f * u::m, 80000.f * u::m }) {
+    for (const int side : { 256, 1024, 4096 }) {
+      const auto step = size / side;
+      const auto patch = sward_patch_size (step);
+      const auto count = (size / patch).numerical_value_in (one);
+      MOPPE_CHECK (std::floor (count) == count);
+      MOPPE_CHECK ((sward_window_side - 1) * patch >= 2.f * sward_reach);
+      for (int i = 0; i <= 4; ++i) {
+        // The near strip and the plant grid share subdivision corners.
+        const auto corner = i * .25f * patch;
+        const auto finest = .25f * std::min (step, patch);
+        const auto index = (corner / finest).numerical_value_in (one);
+        MOPPE_CHECK (std::round (index) * finest == corner);
+      }
+    }
+  }
+  MOPPE_CHECK (sward_patch_size (80000.f * u::m / 4096.f) == 19.53125f * u::m);
 }
 
 MOPPE_TEST (material_cache_fills_atlas_with_one_slot_per_ring) {
