@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <optional>
 #include <vector>
 
 #include <box3d/box3d.h>
@@ -390,6 +391,29 @@ namespace moppe::mov {
     return b3Body_GetType (b3Shape_GetBody (contact.shapeIdA)) ==
              b3_staticBody ||
            b3Body_GetType (b3Shape_GetBody (contact.shapeIdB)) == b3_staticBody;
+  }
+
+  // Preserve translation and the turn about world up when a glancing
+  // impact tips a rig. Watercraft also limit the spin off a rock.
+  inline void
+  limit_tumble (b3BodyId body,
+                radians_per_second_t limit,
+                std::optional<radians_per_second_t> yaw_limit = {}) {
+    b3Vec3 spin = b3Body_GetAngularVelocity (body);
+    const radians_per_second_t tilt =
+      std::sqrt (spin.x * spin.x + spin.z * spin.z) * si::radian / si::second;
+    if (tilt > limit) {
+      const auto fraction = (limit / tilt).numerical_value_in (one);
+      spin.x *= fraction;
+      spin.z *= fraction;
+    }
+    const auto yaw = spin.y * si::radian / si::second;
+    if (yaw_limit && abs (yaw) > *yaw_limit)
+      spin.y = std::clamp (yaw, -*yaw_limit, *yaw_limit)
+                 .numerical_value_in (si::radian / si::second);
+    else if (tilt <= limit)
+      return;
+    b3Body_SetAngularVelocity (body, spin);
   }
 
   inline bool hull_touches_ground (b3BodyId body) {

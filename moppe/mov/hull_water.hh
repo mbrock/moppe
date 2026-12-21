@@ -20,6 +20,16 @@ namespace moppe::mov {
   // Only borrowed during a solve. The point's height is immaterial.
   using BoatWater = nxt::function_ref<HullSample (position_t)>;
 
+  // Below this projection of the hull's up axis the lanyard cuts the
+  // engine, and a sustained capsize starts the righting timer.
+  inline constexpr proportion_t capsize_up = 0.25f * proportion[one];
+
+  // A crewed hull glances off a rock and checks a roll in the water.
+  void steady_hull (b3BodyId body, bool grounded, bool afloat);
+
+  // Keep drifting with the river after righting, without the sinking speed.
+  void resume_drift (b3BodyId body, velocity_t moving);
+
   // A small piece of a hull's skin, in the hull's frame: its middle, its
   // outward normal and area, and half its two edges, by which its depth
   // across it is reckoned.

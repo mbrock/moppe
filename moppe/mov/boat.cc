@@ -39,8 +39,8 @@ namespace moppe::mov {
       // Pitch, yaw, and roll about the centre of mass: a 4 m plank with
       // the engine's weight out at one end, and narrow.
       constexpr kilogram_square_metres_t inertia[3] = { 110.0f * u::kg * u::m2,
-                                                        120.0f * u::kg* u::m2,
-                                                        9.0f * u::kg* u::m2 };
+                                                        120.0f * u::kg * u::m2,
+                                                        9.0f * u::kg * u::m2 };
       // The seated helmsman about their own middle, much as a 0.4 by
       // 0.9 m column, per kilogram of them.
       constexpr square_meters_t seated[3] = { 0.07f * u::m2,
@@ -301,8 +301,8 @@ namespace moppe::mov {
           patch (
             surface,
             { .ground_friction = 0.6f,
-              .obstacle_friction = 0.3f,
-              .obstacle_restitution = 0.2f,
+              .obstacle_friction = 0.12f,
+              .obstacle_restitution = 0.04f,
               .ground_bit = boat_rig::ground_bit,
               .ground_mask = boat_rig::body_bit,
               .obstacle_bit = boat_rig::trunk_bit,
@@ -339,7 +339,8 @@ namespace moppe::mov {
         b3CreateHull (points.data (), static_cast<int> (points.size ()), 64);
       b3ShapeDef shape = b3DefaultShapeDef ();
       shape.updateBodyMass = false;
-      shape.baseMaterial.friction = 0.45f;
+      // A wet, painted bottom slides over a sill.
+      shape.baseMaterial.friction = 0.19f;
       shape.filter.categoryBits = body_bit;
       shape.filter.maskBits = ground_bit | trunk_bit;
       world.filter (shape);
@@ -428,8 +429,7 @@ namespace moppe::mov {
       const position_t at = where (displacement (Vec3 ()));
       const HullSample here = water (at);
       current = here.current;
-      if (kept.overturned > seconds_t {})
-        righting_level = here.level;
+      righting_level = here.level;
       velocity_t way = v - current;
       velocity_value (way)[1] = 0.0f;
       const speed_t speed = length (velocity_value (way)) * u::m / u::s;
@@ -439,20 +439,62 @@ namespace moppe::mov {
         press_hull (body, panels (), water, water_traits);
       kept.afloat = wetted > 0.5f * u::m2;
 
+      const proportion_t upright =
+        direction_value (facing (local_up))[1] * proportion[one];
+      const kilograms_t laden = boat_rig::mass +
+                                (kept.parked ? kilograms_t {} : crew) +
+                                (kept.passenger ? crew : kilograms_t {});
+      // Upside down the open panels have no buoyant head. The pocket of
+      // air under the bottom and the crew's own displacement support the
+      // boat near the surface. Bound the reserve even in very deep water.
+      if (upright < none && kept.afloat) {
+        const auto immersed =
+          smoothstep (-.30f * u::m, .08f * u::m, here.level - height_of (at));
+        const newtons_t lift = quantity_cast<isq::force> (
+          1.18f * laden * g * immersed *
+          smoothstep (none, .65f * proportion[one], -upright));
+        apply_force_to_centre (body,
+                               quantity_cast<isq::force> (local_up * lift));
+      }
+
+      // Seated crew brace toward the high gunwale before a roll develops.
+      // Predict the heel a fraction of a second ahead. The available
+      // righting moment is limited by the distance they can shift, and
+      // needs either water or a contact under the hull.
+      if (!kept.parked && (wetted > .05f * u::m2 || kept.grounded) &&
+          upright > none) {
+        const direction_t bow = facing (unit_direction (Vec3 (0, 0, 1)));
+        const direction_t port = facing (unit_direction (Vec3 (1, 0, 0)));
+        const radians_t heel =
+          libm::asin (std::clamp (direction_value (port)[1], -1.f, 1.f));
+        const auto rolling = quantity_cast<isq::angular_velocity> (
+          dot (angular_velocity (body), bow));
+        const radians_t ahead = heel + radians_t (rolling * .18f * u::s);
+        const meters_t shift = std::clamp (
+          meters_t (ahead * (.84f * u::m / u::rad)), -.28f * u::m, .28f * u::m);
+        const auto crew_mass = kept.passenger ? 2.f * crew : crew;
+        const newton_metres_t brace = quantity_cast<isq::moment_of_force> (
+          -crew_mass * g * shift *
+          smoothstep (none, .36f * proportion[one], upright));
+        apply_torque (body, bow, brace);
+      }
+
+      // The kill cord cuts the motor if the crew are thrown overboard.
+      const bool at_helm = !kept.parked && upright >= capsize_up;
       // The long-tail.
       constexpr control_signal_t let_go = 0.0f * control_signal[one];
       const control_signal_t drive =
-        kept.parked ? let_go : clamp_control (kept.drive);
+        !at_helm ? let_go : clamp_control (kept.drive);
       const control_signal_t turn =
-        kept.parked ? let_go : clamp_control (kept.turn);
+        !at_helm ? let_go : clamp_control (kept.turn);
       const proportion_t boost =
-        kept.parked || drive <= let_go ? none : clamp_proportion (kept.boost);
+        !at_helm || drive <= let_go ? none : clamp_proportion (kept.boost);
       const scale_factor_t revving =
         unity + quantity_cast<scale_factor> ((boosted_pitch - unity) * boost);
       const proportion_t wanted_rpm =
-        kept.parked ? none
-                    : quantity_cast<proportion> (
-                        std::max (idle, boat_share (drive)) * revving);
+        !at_helm ? none
+                 : quantity_cast<proportion> (
+                     std::max (idle, boat_share (drive)) * revving);
       proportion_t rpm = kept.rpm;
       rpm += quantity_cast<proportion> (
         (wanted_rpm - rpm) *
@@ -470,12 +512,12 @@ namespace moppe::mov {
       const radians_per_second_t yaw = quantity_cast<isq::angular_velocity> (
         dot (angular_velocity (body), facing (local_up)));
       const radians_t hold =
-        kept.parked ? radians_t {}
-                    : radians_t (quantity_cast<isq::angular_measure> (
-                        (whole - std::min (whole, boat_share (turn) * 8.0f)) *
-                        std::clamp (radians_t (2.5f * u::s * yaw),
-                                    -0.15f * u::rad,
-                                    0.15f * u::rad)));
+        !at_helm ? radians_t {}
+                 : radians_t (quantity_cast<isq::angular_measure> (
+                     (whole - std::min (whole, boat_share (turn) * 8.0f)) *
+                     std::clamp (radians_t (2.5f * u::s * yaw),
+                                 -0.15f * u::rad,
+                                 0.15f * u::rad)));
       const radians_t swing_to =
         quantity_cast<isq::angular_measure> (turn * most_swing) + hold;
       const radians_t swing_step = swing_rate * dt;
@@ -486,7 +528,7 @@ namespace moppe::mov {
       // Down into the water while someone holds it, but lifted over the
       // bottom where it would strike; tipped up out of it when left.
       radians_t tilt_to = stowed_tilt;
-      if (!kept.parked) {
+      if (at_helm) {
         const position_t low =
           where (tail_point (Boat::hub, kept.swing, radians_t {}));
         const meters_t floor =
@@ -565,10 +607,6 @@ namespace moppe::mov {
       // gets over it, and 16 two-up, who do not, without the governor
       // tied back.
       if (kept.afloat && speed > 0.3f * u::m / u::s) {
-        const kilograms_t nobody = 0.0f * u::kg;
-        const kilograms_t laden = boat_rig::mass +
-                                  (kept.parked ? nobody : crew) +
-                                  (kept.passenger ? crew : nobody);
         // The displaced volume's side, and the speed of a wave that long.
         const meters_t side =
           std::cbrt ((laden / rho).numerical_value_in (pow<3> (u::m))) * u::m;
@@ -589,23 +627,25 @@ namespace moppe::mov {
         return;
       kept.grounded = hull_touches_ground (body);
       const direction_t local_up = unit_direction (Vec3 (0, 1, 0));
+      if (!kept.parked)
+        steady_hull (body, kept.grounded, kept.afloat);
 
-      // Capsized and drifting: righted where it floats.
+      // A capsized hull can keep drifting with the current indefinitely.
+      // Let the crew right it once it has stayed in the water or on the
+      // bank for long enough, even while the river is carrying it along.
       const velocity_t moving = linear_velocity (body);
       const angular_velocity_t turning = angular_velocity (body);
       const auto squared = [] (auto q) { return q * q; };
-      kept.overturned = direction_value (facing (local_up))[1] < 0.25f &&
-                            dot (moving, moving) < squared (2.0f * u::m / u::s)
-                          ? kept.overturned + dt
-                          : seconds_t {};
+      kept.overturned =
+        direction_value (facing (local_up))[1] * proportion[one] < capsize_up &&
+            (kept.afloat || kept.grounded)
+          ? kept.overturned + dt
+          : seconds_t {};
       if (kept.overturned > 3.0f * u::s) {
         const position_t here = where (displacement (Vec3 ()));
-        const bool parked = kept.parked;
-        const bool passenger = kept.passenger;
         place (here, axis (Vec3 (0, 0, 1)), righting_level);
-        kept.parked = parked;
-        kept.passenger = passenger;
-        b3Body_SetMassData (body, mass_data (!parked, passenger));
+        if (kept.afloat && !kept.grounded)
+          resume_drift (body, moving);
         return;
       }
 

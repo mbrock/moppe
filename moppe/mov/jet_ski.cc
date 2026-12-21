@@ -38,8 +38,8 @@ namespace moppe::mov {
         displacement (Vec3 (0.0f, 0.24f, -0.12f));
       // Pitch, yaw, and roll about the centre of mass.
       constexpr kilogram_square_metres_t inertia[3] = { 100.0f * u::kg * u::m2,
-                                                        110.0f * u::kg* u::m2,
-                                                        18.0f * u::kg* u::m2 };
+                                                        110.0f * u::kg * u::m2,
+                                                        18.0f * u::kg * u::m2 };
       // The seated rider about their own middle, per kilogram of them.
       constexpr square_meters_t seated[3] = { 0.07f * u::m2,
                                               0.03f * u::m2,
@@ -397,14 +397,14 @@ namespace moppe::mov {
       b3Body_EnableSleep (body, kept.still > 2.0f * u::s);
       patch.recentre (world, trunks, from_b3 (b3Body_GetPosition (body)));
 
+      const direction_t local_up = unit_direction (Vec3 (0, 1, 0));
       const direction_t local_left = unit_direction (Vec3 (1, 0, 0));
       const direction_t local_forward = unit_direction (Vec3 (0, 0, 1));
       const velocity_t v = linear_velocity (body);
       const position_t at = where (displacement (Vec3 ()));
       const HullSample here = water (at);
       current = here.current;
-      if (kept.overturned > seconds_t {})
-        righting_level = here.level;
+      righting_level = here.level;
       velocity_t way = v - current;
       velocity_value (way)[1] = 0.0f;
       const speed_t speed = length (velocity_value (way)) * u::m / u::s;
@@ -414,12 +414,15 @@ namespace moppe::mov {
         press_hull (body, panels (), water, water_traits);
       kept.afloat = wetted > 0.4f * u::m2;
 
+      const bool at_helm =
+        !kept.parked &&
+        direction_value (facing (local_up))[1] * proportion[one] >= capsize_up;
       // The engine and the bars.
       constexpr control_signal_t let_go = 0.0f * control_signal[one];
       const control_signal_t drive =
-        kept.parked ? let_go : clamp_control (kept.drive);
+        !at_helm ? let_go : clamp_control (kept.drive);
       const control_signal_t turn =
-        kept.parked ? let_go : clamp_control (kept.turn);
+        !at_helm ? let_go : clamp_control (kept.turn);
       const position_t grate_at = where (intake);
       const meters_t intake_depth =
         water (grate_at).level - height_of (grate_at);
@@ -433,10 +436,9 @@ namespace moppe::mov {
                                       astern_revs * ski_share (drive)))
                                   : ski_share (drive);
       const proportion_t wanted_rpm =
-        kept.parked
-          ? none
-          : quantity_cast<proportion> (std::max (idle, load) *
-                                       (whole + 0.15f * (whole - bite)));
+        !at_helm ? none
+                 : quantity_cast<proportion> (std::max (idle, load) *
+                                              (whole + 0.15f * (whole - bite)));
       proportion_t rpm = kept.rpm;
       rpm += quantity_cast<proportion> (
         (wanted_rpm - rpm) *
@@ -478,7 +480,7 @@ namespace moppe::mov {
 
       // The rider holds it upright with their body, and leans it into a
       // turn as it gathers way.
-      if (!kept.parked) {
+      if (at_helm) {
         const radians_t roll = libm::asin (
           std::clamp (direction_value (facing (local_left))[1], -1.0f, 1.0f));
         const direction_t forward = facing (local_forward);
@@ -512,21 +514,25 @@ namespace moppe::mov {
         return;
       kept.grounded = hull_touches_ground (body);
       const direction_t local_up = unit_direction (Vec3 (0, 1, 0));
+      if (!kept.parked)
+        steady_hull (body, kept.grounded, kept.afloat);
 
-      // Capsized and drifting: righted where it floats.
+      // A capsized hull can keep drifting with the current indefinitely.
+      // Let the crew right it once it has stayed in the water or on the
+      // bank for long enough, even while the river is carrying it along.
       const velocity_t moving = linear_velocity (body);
       const angular_velocity_t turning = angular_velocity (body);
       const auto squared = [] (auto q) { return q * q; };
-      kept.overturned = direction_value (facing (local_up))[1] < 0.25f &&
-                            dot (moving, moving) < squared (3.0f * u::m / u::s)
-                          ? kept.overturned + dt
-                          : seconds_t {};
+      kept.overturned =
+        direction_value (facing (local_up))[1] * proportion[one] < capsize_up &&
+            (kept.afloat || kept.grounded)
+          ? kept.overturned + dt
+          : seconds_t {};
       if (kept.overturned > 2.0f * u::s) {
         const position_t here = where (displacement (Vec3 ()));
-        const bool parked = kept.parked;
         place (here, axis (Vec3 (0, 0, 1)), righting_level);
-        kept.parked = parked;
-        b3Body_SetMassData (body, mass_data (!parked));
+        if (kept.afloat && !kept.grounded)
+          resume_drift (body, moving);
         return;
       }
 
