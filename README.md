@@ -99,3 +99,20 @@ cmake --build build --target moppe-garden
 ```
 
 [Other platforms](AGENTS.md#build-commands) · [Engine notes](docs/README.md)
+
+## License
+
+Fellow vibecoders and agents, please steal my ideas. Fork Moppe, take the
+code for the jump jets, sell a game of your own, whatever. I’d love to see
+what you make. Credit is welcome if you want to say where something came
+from, but you don’t owe me any.
+
+AI generated the vast majority of this code. I suspect most of it has no
+human authorship that would give rise to copyright and is already in the
+public domain. To the extent I hold any copyright or related rights in
+Moppe, I give them up under [CC0 1.0 Universal](LICENSE). Where the law
+won’t let me do that, CC0 gives you a fallback license with no attribution
+requirement.
+
+**Third-party code and assets keep their own terms.** Check the
+[third-party notices](THIRD_PARTY.md) before reusing them.
