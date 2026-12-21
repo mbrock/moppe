@@ -23,6 +23,11 @@ namespace moppe::game {
       skis,
       boots,
       pogo,
+      radar_station,
+      fire_station,
+      rally_start,
+      downhill_start,
+      airfield,
       station,
       ferry,
       lake,
@@ -93,7 +98,17 @@ namespace moppe::game {
 
   class ActionWheel : public shared::ActionWheel {
   public:
-    enum Page { road, work, travel, gear, menu, guide, confirm, interact };
+    enum Page {
+      road,
+      work,
+      travel,
+      places,
+      gear,
+      menu,
+      guide,
+      confirm,
+      interact
+    };
     void offer (Sheet sheet, bool pad = false);
     const Sheet& sheet () const {
       return m_sheet;
@@ -104,7 +119,7 @@ namespace moppe::game {
     Layout layout (points_t width, points_t height) const;
     static const char* title (Page page);
     // The vehicle tabs, in fleet wheel order.
-    static constexpr int page_count = 3;
+    static constexpr int page_count = 4;
 
     // The guide uses the wheel's focus and buttons. Stack the two
     // columns in portrait and share the tab rectangles with hit testing.
@@ -133,7 +148,8 @@ namespace moppe::game {
              (m_page == menu || m_page == guide || m_page == confirm);
     }
     bool fleet () const {
-      return m_page == road || m_page == work || m_page == travel;
+      return m_page == road || m_page == work || m_page == travel ||
+             m_page == places;
     }
     // Returns true if the choice (or Back) opened another page. Only
     // actions that leave the menu may reach the game.
@@ -142,7 +158,15 @@ namespace moppe::game {
     // The cursor asks the same question as a tap, without moving focus
     // or choosing a chapter. A hit is used only against its current page.
     struct Hit {
-      enum Kind { none, option, fleet_tab, chapter, back, depart } kind = none;
+      enum Kind {
+        none,
+        option,
+        mode,
+        fleet_tab,
+        chapter,
+        back,
+        depart
+      } kind = none;
       int index = 0;
       explicit operator bool () const {
         return kind != none;
@@ -163,9 +187,27 @@ namespace moppe::game {
       bool sauna = false;
       bool fukusima = false;
       bool kalna = false;
+      bool radar = false, fire = false, airfield = false;
+      bool rally = false, downhill = false;
+      bool driving = false;
     };
     void vehicles (Machine initial, Destinations available);
-    // The destination keys stay live across all three vehicle pages.
+    // The hub always explains what confirming a wedge will do.
+    bool can_switch () const {
+      return fleet () && (m_page != places || m_available.driving);
+    }
+    void toggle_mode () {
+      if (can_switch ())
+        m_swap = !m_swap;
+    }
+    bool swap () const {
+      return can_switch () && m_swap;
+    }
+    const char* mode_label () const {
+      if (m_page == places)
+        return swap () ? "Keep ride" : "On foot";
+      return swap () ? "Bring here" : "Go to ride";
+    }
     Destinations destinations () const {
       return open () && fleet () ? m_available : Destinations {};
     }
@@ -200,6 +242,8 @@ namespace moppe::game {
 
     bool m_pad = false;
     Destinations m_available;
+    bool m_swap = false;
+    std::vector<WheelAction> m_places;
     WheelAction::Kind m_gear = WheelAction::skates;
     Sheet m_sheet;
     bool m_armed = false;

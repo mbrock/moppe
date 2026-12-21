@@ -930,6 +930,29 @@ MOPPE_TEST (map_travel_uses_the_deck_at_a_crossing_and_water_beyond_it) {
   mov::attach_roads (surface, nullptr);
 }
 
+MOPPE_TEST (sandbox_arrival_keeps_the_ride_and_the_chosen_bearing) {
+  test::RoadFixture fix ([] (float, float) { return 80.f * u::m; },
+                         320.f * u::m,
+                         32,
+                         50.f * u::m,
+                         100.f * u::m);
+  game::GameSession session (fix.params, fix.generated.surface ());
+  for (auto machine : { game::Machine::pickup, game::Machine::boat }) {
+    session.set_mode (game::Doing::driving (machine));
+    game::sandbox_arrival (session,
+                           fix.ground (),
+                           plan_position (80.f, 140.f),
+                           unit_direction (Vec3 (1, 0, 0)));
+    MOPPE_CHECK (session.logic ().m_doing == game::Doing::driving (machine));
+    MOPPE_CHECK_NEAR (
+      position_value (session.subject_position ())[0], 80.f, 2.f);
+    MOPPE_CHECK_NEAR (
+      position_value (session.subject_position ())[2], 140.f, 2.f);
+    MOPPE_CHECK_NEAR (
+      direction_value (session.subject_heading ())[0], 1.f, .02f);
+  }
+}
+
 MOPPE_TEST (map_teleport_moves_walker_pickup_helicopter_and_boat_cleanly) {
   // West half dry land (80 m), east half open 10 m deep lake (water at 50 m).
   test::RoadFixture fix (

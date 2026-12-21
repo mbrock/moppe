@@ -30,7 +30,7 @@ namespace moppe::shared {
         return divisions == 2 && boss == proportion_t {};
       }
       points_t tab_x (int i) const {
-        return x + (i - 1) * 0.73f * radius;
+        return x + (i - 1.5f) * .54f * radius;
       }
       points_t tab_y () const {
         return y - radius * 1.17f;

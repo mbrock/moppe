@@ -561,7 +561,7 @@ namespace moppe::game {
       pin += "Near " + ctx.nearest_place + " (" +
              format_distance_short (ctx.place_distance) + ")";
     } else {
-      pin += format_distance_short (ctx.dist_from_home) + " from trailhead";
+      pin += format_distance_short (ctx.dist_from_home) + " from home";
     }
     pin += " · " + travel_label (ctx.doing);
     const int kmh = rounded_kmh (ctx.speed);
@@ -800,7 +800,7 @@ namespace moppe::game {
           ? "You're about " + format_distance_short (ctx.place_distance) +
               " from " + ctx.nearest_place
           : "You're " + format_distance_short (ctx.dist_from_home) +
-              " from the trailhead";
+              " from home";
       if (ctx.altitude_agl > 35.0f * u::m)
         spot +=
           ", " + format_distance_short (ctx.altitude_agl) + " up in the sky";

@@ -302,7 +302,8 @@ namespace moppe::game {
     std::optional<std::pair<position_t, direction_t>>
     find_hamlet_spot (const ParkingLot& lot,
                       meters_t room,
-                      std::span<const position_t> avoid_pts) {
+                      std::span<const position_t> avoid_pts,
+                      bool farms_only = false) {
       std::vector<std::pair<meters_t, position_t>> candidates;
       for (const Farm& farm : lot.places.farms) {
         if (!farm.kept || farm.ruined)
@@ -314,9 +315,10 @@ namespace moppe::game {
             near_spawn (lot.ground,
                         lot.spawn,
                         moppe::position (position_value (b.at) +
-                                         direction_value (b.forward) * 11.0f));
+                                         direction_value (b.forward) *
+                                           (farms_only ? 23.f : 11.f)));
           const meters_t r = from_spawn (lot.spawn, yard);
-          if (r > 3200.0f * u::m)
+          if (!farms_only && r > 3200.0f * u::m)
             continue;
           candidates.emplace_back (r, yard);
           break;
@@ -328,6 +330,8 @@ namespace moppe::game {
         [] (const auto& a, const auto& b) { return a.first < b.first; });
       for (const terrain::RoadPlace& place :
            lot.ground.generated.roads ().places) {
+        if (farms_only)
+          break;
         using Kind = terrain::RoadPlace::Kind;
         if (place.kind != Kind::LakeOutlet && place.kind != Kind::Landing)
           continue;
@@ -988,6 +992,19 @@ namespace moppe::game {
 
   void Parking::park_jeep (const ParkingLot& lot) const {
     lot.session.jeep ().set_trunks (&lot.trunks);
+    const std::array taken { lot.session.tractor ().position (),
+                             lot.session.long_john ().position () };
+    if (const auto turn = find_roadside_pullout (lot,
+                                                 180.f * u::m,
+                                                 3600.f * u::m,
+                                                 950.f * u::m,
+                                                 3.f * u::m,
+                                                 true,
+                                                 taken)) {
+      lot.session.jeep ().place (turn->first, turn->second);
+      report_parked (lot, "jeep", turn->first, "ready for the road loop");
+      return;
+    }
     if (const auto bay = garage_bay_for (lot, Machine::jeep)) {
       lot.session.jeep ().place (bay->first, bay->second);
       report_parked (lot, "jeep", bay->first, "in the trailhead garage");
@@ -1007,6 +1024,14 @@ namespace moppe::game {
 
   void Parking::park_tractor (const ParkingLot& lot) const {
     lot.session.tractor ().set_trunks (&lot.trunks);
+    // Give the trailer room behind the cab. The cargo bike gets first
+    // choice of the doorstep, so the two can share a working farm.
+    const std::array taken { lot.session.long_john ().position () };
+    if (const auto yard = find_hamlet_spot (lot, 6.f * u::m, taken, true)) {
+      lot.session.tractor ().place (yard->first, yard->second);
+      report_parked (lot, "tractor", yard->first, "in a farmyard");
+      return;
+    }
     if (const auto bay = garage_bay_for (lot, Machine::tractor)) {
       lot.session.tractor ().place (bay->first, bay->second);
       report_parked (
@@ -1202,6 +1227,7 @@ namespace moppe::game {
   }
 
   void Parking::park_land_and_air (const ParkingLot& lot) {
+    park_long_john (lot);
     park_tractor (lot);
     park_jeep (lot);
     park_caddy (lot);
@@ -1209,7 +1235,6 @@ namespace moppe::game {
     park_pickup (lot);
     park_fire_truck (lot);
     park_mountain_bike (lot);
-    park_long_john (lot);
     park_helicopter (lot);
     park_plane (lot);
     park_snowmobile (lot);
@@ -1595,11 +1620,6 @@ namespace moppe::game {
     // Off the helicopter's line.
     lot.session.logic ().m_sling = {};
     lot.session.caddy ().set_trunks (&lot.trunks);
-    if (const auto bay = garage_bay_for (lot, Machine::caddy)) {
-      lot.session.caddy ().place (bay->first, bay->second);
-      report_parked (lot, "Caddy", bay->first, "in the trailhead garage");
-      return;
-    }
     const terrain::SurfaceElevation water =
       terrain::surface_elevation_point (lot.ground.world.water_level);
     if (m_mooring) {
@@ -1628,6 +1648,11 @@ namespace moppe::game {
             return;
           }
         }
+    }
+    if (const auto bay = garage_bay_for (lot, Machine::caddy)) {
+      lot.session.caddy ().place (bay->first, bay->second);
+      report_parked (lot, "Caddy", bay->first, "in the trailhead garage");
+      return;
     }
     const auto [heading, side] = bike_frame (lot);
     const position_t at =

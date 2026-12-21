@@ -24,6 +24,7 @@
 #include <moppe/game/frame_capture.hh>
 #include <moppe/game/harvester_render.hh>
 #include <moppe/game/heads_up.hh>
+#include <moppe/game/home_start.hh>
 #include <moppe/game/input_frame_adapter.hh>
 #include <moppe/game/interaction.hh>
 #include <moppe/game/lunar_realm.hh>
@@ -406,6 +407,7 @@ namespace moppe {
       void sync_pointer_capture () const;
       ActionWheel::Hit wheel_hit (points_t x, points_t y) const;
       void handle_key (platform::Key k, bool down, bool pad);
+      void sandbox_visit (WheelAction action, bool swap);
       void wheel_key (platform::Key key, bool pad);
       void finish_wheel (std::optional<WheelAction> action = {});
       bool m_release_stick = false;
@@ -430,6 +432,8 @@ namespace moppe {
       std::optional<position_t> m_script_origin;
       // Where the machines were parked, and the boat moored.
       Parking m_parking;
+      // A rider can live away from the original trailhead cairn.
+      std::optional<HomeStart> m_rider_home;
       position_t m_home_base_position;
       render::DrawList m_home_base_marker;
       // Each road place's name and RouteGraph place's name (place_names.hh),

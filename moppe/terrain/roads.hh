@@ -406,6 +406,10 @@ namespace moppe::terrain {
     // continuous across seams. No new links in the driving network.
     void add_footpath (std::span<const plan_position_t> points);
 
+    void add_driveway (std::span<const plan_position_t> points) {
+      add_path (points, 2.f * u::m, {}, {});
+    }
+
     // Register an auxiliary rock tunnel bore (e.g. a railway tunnel planned
     // after road formation) so terrain/foliage portal cutouts, Box3D portal
     // holes, rain shelter, and tunnel audio share one spatial index.

@@ -18,14 +18,8 @@ namespace moppe::game {
     constexpr WheelAction work[] { tractor,         harvester,  timber_truck,
                                    garbage_truck,   fire_truck, police_car,
                                    ice_cream_truck, snowmobile, school_bus };
-    constexpr WheelAction travel[] { helicopter,
-                                     plane,
-                                     spaceship,
-                                     nasa_shuttle,
-                                     jet_ski,
-                                     boat,
-                                     WheelAction::station,
-                                     WheelAction::ferry };
+    constexpr WheelAction travel[] { helicopter,   plane,   spaceship,
+                                     nasa_shuttle, jet_ski, boat };
     constexpr std::span<const WheelAction> pages[ActionWheel::page_count] {
       road, work, travel
     };
@@ -105,6 +99,16 @@ namespace moppe::game {
       return "Air vent";
     case ladle:
       return "Pour water";
+    case radar_station:
+      return "Radar";
+    case fire_station:
+      return "Fire station";
+    case rally_start:
+      return "Rally";
+    case downhill_start:
+      return "Downhill";
+    case airfield:
+      return "Airfield";
     case station:
       return "Central station";
     case ferry:
@@ -132,7 +136,9 @@ namespace moppe::game {
     case work:
       return "Work";
     case travel:
-      return "Travel";
+      return "Air & sea";
+    case places:
+      return "Places";
     case gear:
       return "Equipment";
     case interact:
@@ -228,6 +234,22 @@ namespace moppe::game {
   void ActionWheel::vehicles (Machine initial, Destinations available) {
     *this = {};
     m_available = available;
+    auto add = [&] (bool exists, WheelAction::Kind place) {
+      if (exists)
+        m_places.emplace_back (place);
+    };
+    add (available.fukusima, WheelAction::fukusima);
+    add (available.kalna, WheelAction::kalna);
+    add (available.sauna, WheelAction::sauna);
+    add (available.rally, WheelAction::rally_start);
+    add (available.downhill, WheelAction::downhill_start);
+    add (available.fire, WheelAction::fire_station);
+    add (available.radar, WheelAction::radar_station);
+    add (available.airfield, WheelAction::airfield);
+    add (true, WheelAction::station);
+    add (available.ferry, WheelAction::ferry);
+    add (available.lake, WheelAction::lake);
+    add (available.ski_run, WheelAction::ski_run);
     for (int p = 0; p < page_count; ++p) {
       set_page (static_cast<Page> (p));
       for (int i = 0; i < count (); ++i) {
@@ -252,10 +274,8 @@ namespace moppe::game {
       return chapter_count;
     if (m_page == gear || m_page == confirm)
       return 2;
-    if (m_page == travel)
-      return 7 + int (m_available.ferry) + int (m_available.lake) +
-             int (m_available.ski_run) + int (m_available.sauna) +
-             int (m_available.fukusima) + int (m_available.kalna);
+    if (m_page == places)
+      return int (m_places.size ());
     return int (wheel_detail::pages[m_page].size ());
   }
 
@@ -269,21 +289,8 @@ namespace moppe::game {
     if (m_page == confirm)
       return i == 0 ? WheelAction (WheelAction::back)
                     : wheel_detail::main_items[m_parent];
-    // Pack optional destinations directly after the station.
-    if (m_page == travel && i >= 7) {
-      auto choice = i - 7;
-      if (m_available.ferry && choice-- == 0)
-        return WheelAction::ferry;
-      if (m_available.lake && choice-- == 0)
-        return WheelAction::lake;
-      if (m_available.ski_run && choice-- == 0)
-        return WheelAction::ski_run;
-      if (m_available.sauna && choice-- == 0)
-        return WheelAction::sauna;
-      if (m_available.fukusima && choice-- == 0)
-        return WheelAction::fukusima;
-      return WheelAction::kalna;
-    }
+    if (m_page == places)
+      return m_places.at (i);
     if (m_page != gear)
       return wheel_detail::pages[m_page][i];
     if (i == 1)
@@ -347,10 +354,13 @@ namespace moppe::game {
       return {};
     if (fleet () && abs (y - layout.tab_y ()) < .101f * r) {
       for (int p = 0; p < page_count; ++p)
-        if (abs (x - layout.tab_x (p)) < .35f * r)
+        if (abs (x - layout.tab_x (p)) < .256f * r)
           return { Hit::fleet_tab, p };
       return {};
     }
+    if (can_switch () && abs (x - layout.x) < .32f * r &&
+        abs (y - layout.y - .152f * r) < .087f * r)
+      return { Hit::mode };
     if (auto i = option (layout, x, y, m_page == confirm))
       return { Hit::option, *i };
     return {};
@@ -362,6 +372,12 @@ namespace moppe::game {
       m_pad = false;
       focus (target.index);
       return tap;
+    case Hit::mode:
+      if (tap) {
+        toggle_mode ();
+        m_pad = false;
+      }
+      return false;
     case Hit::fleet_tab:
       if (tap) {
         change_page (target.index - int (m_page));

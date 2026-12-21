@@ -3,9 +3,9 @@
 
 // The trailhead homestead and engineered world landmarks:
 // - At the trailhead spawn: a compact 5-bay Nordic timber garage for everyday
-//   land vehicles (tractor, jeep, caddy, rally car, pickup), a Falu-red fire
-//   station garage with an animated roll-up door (fire truck), and a walkable
+//   land vehicles (tractor, jeep, caddy, rally car, pickup), and a walkable
 //   little Swedish cottage across the yard.
+// - Country road: the fire bay and its rescue lane (fallback at trailhead).
 // - Out in the world: a bush airfield (graded asphalt runway + helipad for the
 //   propeller plane and helicopter), remote Survey Shuttle and NASA LC-39A
 //   launch complexes, and cleared thematic natural glades (logging landing,
@@ -41,6 +41,8 @@ namespace moppe::game {
     position_t bay_spot {};
     // Bright red alarm box mounted beside the bay doorway.
     position_t alarm_box {};
+    // Road centre to the lip of the forecourt, empty at a fallback bay.
+    std::vector<plan_position_t> driveway;
     bool valid = false;
   };
 

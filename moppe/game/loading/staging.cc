@@ -3,6 +3,7 @@
 #include <moppe/game/boatyard.hh>
 #include <moppe/game/directions.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/home_start.hh>
 #include <moppe/game/keeper.hh>
 #include <moppe/game/neighbours.hh>
 
@@ -28,6 +29,34 @@ namespace moppe {
       m_heads_up.skating_lake = world_ground ().skating_lake ();
       m_heads_up.ski_run =
         world_ground ().ski_run (session ().snowmobile ().position ());
+      // Keep the trailhead as the layout anchor for the workshop and
+      // scripted walks. Move only the rider and bike to the family yard.
+      m_rider_home.reset ();
+      const char* home = environment ("MOPPE_HOME");
+      const char* size = environment ("MOPPE_AVATAR_SIZE");
+      const bool oversized = size && (std::string_view (size) == "10x" ||
+                                      std::string_view (size) == "giant");
+      if (const auto& yard = m_places.riga.fukusima;
+          yard && !walk_name && demo_name.empty () && !show_opening &&
+          !m_point.reel && !m_point.cruise && !environment ("MOPPE_TERMINAL") &&
+          !oversized && !(home && std::string_view (home) == "trailhead")) {
+        const auto ground = world_ground ();
+        m_rider_home = home_start (ground, yard->driveway);
+        if (const auto& start = m_rider_home) {
+          auto& bike = session ().bike ();
+          bike.reset (position_value (
+            ground.on_ground (start->bike, WorldGround::bike_spawn_height)));
+          bike.set_heading (lift (plan_value (start->out)));
+          session ().settle_bike ();
+          session ().walker ().spawn (
+            ground.on_ground (start->feet),
+            unit_direction (lift (-plan_value (start->out))));
+          session ().start_on_foot ();
+          session ().settle_camera (surface ());
+          std::cerr << "moppe: home on the Fukušima drive at "
+                    << position_value (bike.position ()) << '\n';
+        }
+      }
       if (walk_name && std::string_view (walk_name) == "ski") {
         if (const auto& run = m_heads_up.ski_run) {
           session ().walker ().spawn (run->start, run->downhill);

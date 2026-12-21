@@ -90,8 +90,9 @@ namespace moppe {
       ctx.multiplayer_online = m_company.link != nullptr;
       ctx.self_jacket = figure::jacket_colour (m_company.outfit);
       const plan_extent_t period = m_places.layout.period;
-      ctx.dist_from_home = length (
-        terrain::torus_offset (here, plan (m_home_base_position), period));
+      const auto home =
+        m_rider_home ? m_rider_home->feet : plan (m_home_base_position);
+      ctx.dist_from_home = length (terrain::torus_offset (here, home, period));
 
       // Nearest named place across the road network.
       const terrain::RoadNetwork& roads = generated_world ().roads ();
@@ -157,6 +158,8 @@ namespace moppe {
                .place_names = m_sign_names,
                .home_base = m_home_base_position,
                .sky = m_sky.sky (),
+               .rider_home = m_rider_home ? std::optional (m_rider_home->feet)
+                                          : std::nullopt,
                .sauna = m_places.sauna ? &*m_places.sauna : nullptr,
                .scan = scan_visible () ? &m_scan.current () : nullptr,
                .point_scan = point_view () ? &m_scan : nullptr,

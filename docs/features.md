@@ -55,11 +55,12 @@ build, test, and change the code; read this when working on a feature.
   frames the bench half a second before the wave on the same seed.
   She rides the swell, squats
   under way, and trails a wake. Beyond 450 m she is a dozen boxes.
-- At the trailhead spawn, a compact 5-bay Nordic timber garage houses the
-  everyday land vehicles (tractor, jeep, caddy, and pickup) on a
-  level concrete slab over cut-and-fill earthworks with solid walls, lintels,
-  and pitched roof colliders, beside the Falu-red fire bay (fire truck),
-  walkable Swedish cottage, and the parked motorbike. The rest of the fleet
+- [Ways home](../plan/ways-home.md) tracks the trips behind these choices.
+  The trailhead's five-bay timber workshop houses the pickup and takes
+  overflow when the tractor cannot find a farmyard, the jeep a pull-out,
+  the Caddy a camping spot by the mooring or the rally car a grid.
+  The Falu-red fire station looks for a clear run onto a country road
+  and falls back to the old yard. The rest of the fleet
   is distributed across thematic places in the world (and always reachable
   instantly from the `` ` `` vehicle menu): boat and jet ski moored at the
   landing jetty, snowmobile on the broadest high snowfield, mountain bike at
@@ -365,7 +366,11 @@ build, test, and change the code; read this when working on a feature.
   jet. `snowmobile` shows the lit powder kicked up by the track. Use the
   default graphics preset for both. The low preset skips vehicle effects.
 - Play begins behind the hiker, on foot beside the bike and facing the
-  open bays of the trailhead garage. In direct control, look around
+  yard at Fukušima when a driveway fits. The bike points toward the road.
+  The drive uses a 4 m terrain-following path. The public route graph
+  ends at its mouth. Search the map for Home. Worlds without a suitable
+  drive and explicit `MOPPE_HOME=trailhead` starts use the old yard.
+  In direct control, look around
   with the mouse or hold
   the arrow keys to turn and tilt the view. The arrows also work while
   riding and when `L` releases the mouse. `W`/`S` walk, `A`/`D` strafe,
@@ -933,9 +938,14 @@ build, test, and change the code; read this when working on a feature.
     Right-clicking the atlas still teleports the player.
 - Press `§` or `` ` `` (the key under Esc) for the vehicle wheel on foot, on a
   pogo stick or in a vehicle. `A` and `D` switch between Road & trail,
-  Work and Travel. Use `W` and `S` or the arrow keys to pick a silhouette.
+  Work, Air & sea and Places. Use `W` and `S` or the arrow keys to pick a silhouette.
   `Space`, `Enter`, `E` or `F` takes you to the highlighted machine.
   Click a wedge to go straight there, or scroll to change groups.
+  Press `Q`, gamepad X or click the hub for **Bring here** to change
+  vehicle near your current spot. On **Places**, use **Keep ride** while
+  driving to take your machine along. Try a tractor at Rally or a bus at
+  the airfield. Visit Radar for the workshop computers or Fire station
+  for the engine bay. The hub resets when you reopen the wheel.
   `T` goes to the station and `B` to the ferry where available.
   `Esc`, right-click or the wheel key cancels. The same control handles
   equipment (`ActionWheel` and `Hud::draw_action_wheel`). A pair of
@@ -1116,7 +1126,7 @@ build, test, and change the code; read this when working on a feature.
   speed and meets trunks on the way; a pilot alone lands running.
 - To skate, stand on a frozen lake, press `B` and select the ice skate.
   In a world with a large enough lake, choose the skate icon under
-  Travel on the vehicle wheel to arrive on foot. Alternatively, press
+  Places on the vehicle wheel to arrive on foot. Alternatively, press
   `M`, then `Enter` twice. Type `skating`, press `Enter` and
   right-click the spot on the atlas. `MOPPE_WALK=ice` starts there with
   normal player controls. `tools/record OUT.mp4 skate` films
@@ -1143,7 +1153,7 @@ build, test, and change the code; read this when working on a feature.
     underneath. Compare the chase view with `MOPPE_WALK_CAMERA=blades`
     and `MOPPE_WALK_CAMERA=side` on the `skate` recording.
 - To ski, open the vehicle wheel (`§` or the backtick) and select **Ski
-  run** on the Travel tab. This finds a natural downhill line in the
+  run** on the Places tab. This finds a natural downhill line in the
   snowfield near the snowmobile, if the world has one. On any snowfield,
   press `B` (left stick click on a controller) and choose Touring skis.
   Open the same wheel to step back into boots or take out the pogo stick.
@@ -1287,8 +1297,8 @@ build, test, and change the code; read this when working on a feature.
 - The Caddy (`mov::Car` on `caddy_rig`, `moppe/mov/car.*`,
   `models/caddy.blend` from
   `tools/figure/caddy.py`, drawn by `game/caddy_render.*`) is a
-  first-series VW Caddy pickup on Swedish plates, in the trailhead
-  garage between the jeep and the rally car. The fibreglass camper has
+  first-series VW Caddy pickup on Swedish plates, usually parked
+  up from the boat’s shore. The fibreglass camper has
   three glazed openings, tied curtains, a roof vent and a mountain stripe.
   The rear sling legs pick up the eyes on its roof rails. The compressed
   front seats and raised headliner give the driver and passenger room
@@ -1344,8 +1354,8 @@ build, test, and change the code; read this when working on a feature.
   players' vehicles. They fade as the tyres lift off and beyond 26 m.
 - The jeep (`mov::Car` on `jeep_rig`, `moppe/mov/car.*`,
   `models/jeep.blend` from
-  `tools/figure/jeep.py`, drawn by `game/jeep_render.*`) waits in the
-  trailhead garage between the tractor and the Caddy. Its speedometer
+  `tools/figure/jeep.py`, drawn by `game/jeep_render.*`) looks for a
+  pull-out along the road loop. Its speedometer
   follows the wheels' forward speed, the spare on the tail shares their
   rim paint, and the four orange eyes on the cage take the sling.
   The winch and rolled canvas are decorative. Find any of the

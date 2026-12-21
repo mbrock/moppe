@@ -248,10 +248,38 @@ namespace moppe {
           m_sign_names.emplace_back (name);
         }
       };
+      if (const auto& drive = m_places.base.garage.driveway; !drive.empty ())
+        m_generated_world->add_driveway (drive);
       if (const auto& site = m_places.riga.fukusima) {
+        if (!site->driveway.empty ()) {
+          // A rider sees the sign at the turn. Keep the route through
+          // to the door so map directions can find the complete walk.
+          auto path = site->driveway;
+          const auto dir = direction_of (path.back () - path.front ());
+          const auto d = plan_value (dir);
+          const auto side = plan_unit_direction (Vec2 (-d[1], d[0]));
+          for (const auto p : site->driveway) {
+            const auto post = p + along (side, 2.85f * u::m);
+            const auto lane = m_generated_world->road_surface ().nearest (post);
+            if (lane.found && abs (lane.across) <
+                                lane.half_width + lane.shoulder + .6f * u::m)
+              continue;
+            for (const auto q : site->approach)
+              if (plan (q) != path.back ())
+                path.push_back (plan (q));
+            m_signs.add_path (post, m_sign_names.size (), "Fukušima", path);
+            m_sign_names.emplace_back ("Fukušima");
+            break;
+          }
+          m_generated_world->add_driveway (site->driveway);
+          std::cerr << "moppe: Fukušima driveway "
+                    << meters_value (length (site->driveway.back () -
+                                             site->driveway.front ()))
+                    << " m\n";
+        }
         const auto& house = site->sauna;
         add_path (site->approach,
-                  "Fukušima",
+                  site->driveway.empty () ? "Fukušima" : nullptr,
                   house.world (displacement (Vec3 (-8.15f, 0, -13.6f))));
         add_path (site->path,
                   "Treehouse",

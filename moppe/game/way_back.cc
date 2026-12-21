@@ -598,6 +598,27 @@ namespace moppe::game {
     });
   }
 
+  void sandbox_arrival (GameSession& session,
+                        const WorldGround& ground,
+                        plan_position_t target,
+                        direction_t heading) {
+    const auto machine = driven_machine (session.logic ().m_doing);
+    const auto room = machine ? 3.2f * u::m : 1.f * u::m;
+    const bool boat =
+      machine && machine_kind (*machine).medium == Medium::water;
+    const auto level =
+      terrain::surface_elevation_value (ground.still_water (target)) * u::m;
+    const bool afloat = boat && level > y_of (ground.on_ground (target)) &&
+                        !ground.frozen_water (target);
+    const auto at = afloat ? at_height (target, level)
+                           : ground.on_ground (ground.open_near (
+                               target, room, 2.f * u::m, 18.f * u::m));
+    RoadsidePlace place { .machine = at, .feet = at, .heading = heading };
+    if (boat)
+      place.water_level = y_of (at);
+    set_down (session, place);
+  }
+
   void teleport_to (GameSession& session,
                     const WorldGround& ground,
                     const plan_position_t& target) {

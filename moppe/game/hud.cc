@@ -664,6 +664,63 @@ namespace moppe {
           outlines.push_back (drop.close ());
           break;
         }
+        case WheelAction::radar_station:
+          add ({ { -10, 7 }, { 7, -3 }, { 2, -5 }, { -4, -4 }, { -9, 1 } });
+          add ({ { -3, -4 }, { -1, -4 }, { -1, -8 }, { -6, -8 } });
+          add ({ { -2, 1 }, { 2, 8 }, { 4, 7 }, { 0, 0 } });
+          break;
+        case WheelAction::fire_station:
+          add ({ { -11, 4 },
+                 { 0, 9 },
+                 { 11, 4 },
+                 { 11, 1 },
+                 { 0, 6 },
+                 { -11, 1 } });
+          add ({ { -10, 0 }, { -6, 0 }, { -6, -8 }, { -10, -8 } });
+          add ({ { 6, 0 }, { 10, 0 }, { 10, -8 }, { 6, -8 } });
+          add ({ { -2, 2 },
+                 { 2, 2 },
+                 { 2, -1 },
+                 { 5, -1 },
+                 { 5, -5 },
+                 { 2, -5 },
+                 { 2, -8 },
+                 { -2, -8 },
+                 { -2, -5 },
+                 { -5, -5 },
+                 { -5, -1 },
+                 { -2, -1 } });
+          break;
+        case WheelAction::rally_start:
+          add ({ { -9, 9 }, { -7, 9 }, { -7, -9 }, { -9, -9 } });
+          add ({ { -7, 9 }, { -3, 9 }, { -3, 5 }, { -7, 5 } });
+          add ({ { -3, 5 }, { 1, 5 }, { 1, 1 }, { -3, 1 } });
+          add ({ { 1, 9 }, { 5, 9 }, { 5, 5 }, { 1, 5 } });
+          add ({ { 5, 5 }, { 9, 5 }, { 9, 1 }, { 5, 1 } });
+          break;
+        case WheelAction::downhill_start:
+          add ({ { -12, -8 }, { -3, 8 }, { 3, -1 }, { 7, 4 }, { 13, -8 } });
+          break;
+        case WheelAction::airfield:
+          add ({ { -2, 7 },
+                 { 0, 10 },
+                 { 2, 7 },
+                 { 2, 3 },
+                 { 12, -1 },
+                 { 12, -3 },
+                 { 2, -1 },
+                 { 2, -6 },
+                 { 5, -8 },
+                 { 5, -9 },
+                 { 0, -8 },
+                 { -5, -9 },
+                 { -5, -8 },
+                 { -2, -6 },
+                 { -2, -1 },
+                 { -12, -3 },
+                 { -12, -1 },
+                 { -2, 3 } });
+          break;
         case WheelAction::station:
           add ({ { -10, 5 }, { 4, 5 }, { 9, 1 }, { -10, 1 } });
           add ({ { -10, -.5f },
@@ -3994,25 +4051,25 @@ namespace moppe {
           const bool on = group == wheel.page ();
           const auto x = layout.tab_x (i);
           const auto y = layout.tab_y ();
-          place_shape (
-            text, m_shape->tab, x, y, r, {}, on ? paper : dark, .89f * opaque);
+          place_shape (text,
+                       m_shape->tab,
+                       x,
+                       y,
+                       .75f * r,
+                       {},
+                       on ? paper : dark,
+                       .89f * opaque);
           menu_label (text,
                       x,
                       y,
                       wheel.title (group),
                       .090f * r,
-                      .598f * r,
+                      .46f * r,
                       on ? dark : paper);
         }
       }
       const auto selected = wheel.selected ();
-      const bool transit = selected.kind == WheelAction::station ||
-                           selected.kind == WheelAction::ferry ||
-                           selected.kind == WheelAction::lake ||
-                           selected.kind == WheelAction::sauna ||
-                           selected.kind == WheelAction::fukusima ||
-                           selected.kind == WheelAction::kalna ||
-                           selected.kind == WheelAction::ski_run;
+      const bool transit = wheel.page () == ActionWheel::places;
       if (confirm) {
         const bool quit = wheel.action (1).kind == WheelAction::quit;
         menu_label (text,
@@ -4061,6 +4118,30 @@ namespace moppe {
                     .57f * r,
                     sun,
                     .185f * one);
+      } else if (tabs) {
+        menu_label (text,
+                    cx,
+                    cy - .076f * r,
+                    selected.name (),
+                    std::min (22.f * u::pt, .128f * r),
+                    .71f * r,
+                    paper);
+        if (wheel.can_switch ())
+          place_shape (text,
+                       m_shape->tab,
+                       cx,
+                       cy + .152f * r,
+                       .95f * r,
+                       {},
+                       wheel.swap () ? sun : paper,
+                       opaque);
+        menu_label (text,
+                    cx,
+                    cy + .152f * r,
+                    wheel.mode_label (),
+                    .092f * r,
+                    .57f * r,
+                    wheel.can_switch () ? dark : sun);
       } else if (!paired && interact) {
         const auto& verb = wheel.sheet ()->options.at (wheel.index ()).label;
         face.centre (verb, std::min (21.f * u::pt, .166f * r), .795f * r);
@@ -4074,7 +4155,7 @@ namespace moppe {
       const bool pad = wheel.controller ();
       const bool main = wheel.page () == ActionWheel::menu;
       using Hint = std::pair<std::string, std::string>;
-      std::array<Hint, 6> hints;
+      std::array<Hint, 7> hints;
       size_t count = 0;
       const auto hint = [&] (const char* key, const char* verb) {
         hints[count++] = { key, verb };
@@ -4084,6 +4165,10 @@ namespace moppe {
         hint (pad ? "X" : "J", "Multiplayer");
       else if (tabs)
         hint (pad ? "LB/RB" : "A/D", "Group");
+      if (wheel.can_switch ())
+        hint (pad ? "X" : "Q",
+              transit ? (wheel.swap () ? "On foot" : "Keep ride")
+                      : (wheel.swap () ? "Go to ride" : "Bring here"));
       hint (pad ? "A" : "Space",
             menu || interact ? "Select"
             : gear           ? "Equip"

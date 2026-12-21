@@ -16,6 +16,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <memory>
 
 namespace moppe::game {
@@ -361,8 +362,139 @@ namespace moppe::game {
       }
     };
 
+    // Look out from the back of the yard for a short, dry line to a
+    // working road. This is a private gravel drive. It follows the
+    // existing ground and confers no through traffic on the house.
+    struct Frontages {
+      using Cell = std::pair<int, int>;
+      std::map<Cell, std::vector<plan_position_t>> roads;
+      static constexpr auto reach = 400.f * m;
+      int nx, nz;
+      plan_extent_t period;
+
+      Cell cell (plan_position_t p) const {
+        const auto q = terrain::wrap (p, period);
+        return {
+          int ((x_of (q) * nx / x_of (period)).numerical_value_in (one)) % nx,
+          int ((z_of (q) * nz / z_of (period)).numerical_value_in (one)) % nz
+        };
+      }
+
+      Frontages (const terrain::RoadNetwork& network, plan_extent_t size)
+          : nx (std::max (
+              1, int ((x_of (size) / reach).numerical_value_in (one)))),
+            nz (std::max (
+              1, int ((z_of (size) / reach).numerical_value_in (one)))),
+            period (size) {
+        for (const auto& road : network.roads) {
+          if (road.kind != terrain::Road::Kind::Road ||
+              road.tier == terrain::WayTier::Highway ||
+              road.abandoned > age_t::zero ())
+            continue;
+          meters_t next {};
+          for (std::size_t i = 1; i < road.points.size (); ++i) {
+            const auto a = road.points[i - 1];
+            const auto d = road.points[i] - a;
+            const auto run = length (d);
+            for (; next < run; next += 18.f * m) {
+              const auto p = a + along (direction_of (d), next);
+              roads[cell (p)].push_back (p);
+            }
+            next -= run;
+          }
+        }
+      }
+
+      bool nearby (plan_position_t at) const {
+        const auto [x, z] = cell (at);
+        for (int i = 0; i < std::min (3, nx); ++i)
+          for (int j = 0; j < std::min (3, nz); ++j) {
+            const auto it =
+              roads.find ({ (x + nx + i - 1) % nx, (z + nz + j - 1) % nz });
+            if (it == roads.end ())
+              continue;
+            for (const auto p : it->second)
+              if (length (terrain::torus_offset (at, p, period)) < reach)
+                return true;
+          }
+        return false;
+      }
+
+      std::vector<plan_position_t> driveway (const Survey& s,
+                                             const Basis& yard) const {
+        if (!s.land.roads || roads.empty ())
+          return {};
+        const auto gate = yard.point (-11.f * m, -15.f * m);
+        const auto [x, z] = cell (gate);
+        std::vector<std::pair<meters_t, plan_position_t>> options;
+        for (int i = 0; i < std::min (3, nx); ++i)
+          for (int j = 0; j < std::min (3, nz); ++j) {
+            const auto it =
+              roads.find ({ (x + nx + i - 1) % nx, (z + nz + j - 1) % nz });
+            if (it == roads.end ())
+              continue;
+            for (const auto p : it->second) {
+              const auto d = terrain::torus_offset (gate, p, period);
+              const auto run = length (d);
+              if (run >= 14.f * m && run < reach &&
+                  dot (d, yard.f) < -.32f * run)
+                options.emplace_back (run, gate + d);
+            }
+          }
+        std::ranges::stable_sort (
+          options, {}, &decltype (options)::value_type::first);
+        for (const auto& [run, start] : options) {
+          const auto lane = s.land.roads->nearest (start);
+          const auto dir = direction_of (gate - start);
+          if (!lane.found || lane.bridge || lane.tunnel ||
+              lane.kind != terrain::Road::Kind::Road ||
+              lane.tier == terrain::WayTier::Highway ||
+              std::abs (dot (plan_value (dir), plan_value (lane.direction))) >
+                .88f)
+            continue;
+          const auto n = int (std::ceil (meters_value (run) / 2.f));
+          const auto step = run / n;
+          const auto across = along (side (dir), 2.f * m);
+          auto last = s.land.ground (start);
+          std::vector<plan_position_t> path;
+          for (int j = 0; j <= n; ++j) {
+            const auto p = j == n ? gate : start + along (dir, j * step);
+            const auto h = s.land.ground (p);
+            if (abs (h - last) > step * .16f || h <= s.land.water (p) ||
+                (!s.places.track.empty () &&
+                 s.places.track[s.places.track_cell (at_height (p, {}))]))
+              break;
+            const auto dry = [&] (plan_position_t q) {
+              const auto y = s.land.ground (q);
+              return y > s.land.water (q) && abs (y - h) < .35f * m;
+            };
+            if (!dry (p + across) || !dry (p - across))
+              break;
+            path.push_back (p);
+            last = h;
+          }
+          if (path.size () != std::size_t (n + 1))
+            continue;
+          const auto obstructed = [&] (const auto& clearing) {
+            const auto d =
+              terrain::torus_offset (start, plan (clearing.centre), period);
+            return length (d - along (dir,
+                                      std::clamp (meters_t (dot (d, dir)),
+                                                  meters_t {},
+                                                  run))) <
+                   clearing.radius + 2.5f * m;
+          };
+          if (!std::ranges::any_of (s.places.clearings, obstructed))
+            return path;
+        }
+        return {};
+      }
+    };
+
     struct BankSearch {
       const Survey& s;
+      const Frontages& frontages;
+      std::vector<plan_position_t> drive;
       meters_t best = infinity;
       std::optional<Bank> chosen;
 
@@ -455,11 +587,16 @@ namespace moppe::game {
                 bank.plots (), [&] (const Plot& p) { return s.room (p); }) ||
               (water && !s.room (bank.approach (), false)))
             continue;
+          auto driveway = frontages.driveway (s, yard);
+          score += driveway.empty () ? 15.f * m : driveway.size () * .01f * m;
+          if (score >= best)
+            continue;
           const auto walk = bank.walk_cost (s);
           if (walk >= best - score)
             continue;
           score += walk;
           best = score;
+          drive = std::move (driveway);
           chosen = bank;
         }
       }
@@ -528,6 +665,8 @@ namespace moppe::game {
         for (auto limit : { radius, infinity }) {
           int tested = 0;
           for (std::size_t j = 0; j < n; ++j) {
+            if (chosen && (tested >= 840 || (!drive.empty () && tested >= 120)))
+              break;
             const auto& points =
               network.reaches[(seed + j) % n].alignment.points;
             if (points.size () < 2)
@@ -543,6 +682,9 @@ namespace moppe::game {
               if (distance > limit || (limit != radius && distance <= radius))
                 continue;
               next = p.distance + 17.f * m;
+              if (limit != radius && chosen &&
+                  (distance > 18000.f * m || !frontages.nearby (p.place)))
+                continue;
               if (s.depth (p.place) < .24f * m)
                 continue;
               const auto axis =
@@ -568,11 +710,13 @@ namespace moppe::game {
                 for (auto out : western_banks ())
                   if (std::abs (dot (plan_value (f), plan_value (out))) > .60f)
                     riverbank (p.place, out);
-              if (++tested >= 480 && chosen)
-                return;
+              ++tested;
+              if (chosen &&
+                  (tested >= 840 || (!drive.empty () && tested >= 120)))
+                break;
             }
           }
-          if (chosen)
+          if (!drive.empty () || (chosen && frontages.roads.empty ()))
             return;
         }
       }
@@ -678,6 +822,10 @@ namespace moppe::game {
                    plot.point (.18f * m, road_z - verge),
                    gate,
                  });
+        // The last few metres to the lane can extend beyond the
+        // surveyed fence plots. Reserve the walk all the way out.
+        for (const auto p : site.approach)
+          s.places.clearings.push_back ({ p, 1.8f * m });
         site.arrival = site.approach.front ();
         site.facing = level (-plot.f);
         // Follow the mown track. Skirt the picnic table on the west
@@ -790,6 +938,21 @@ namespace moppe::game {
             !std::ranges::all_of (g.plots (),
                                   [&] (const Plot& p) { return s.room (p); }))
           return;
+        if (g.roadside) {
+          // A flat garden can still be separated from its road by an
+          // impassable cutting or a wet strip on the verge.
+          const auto road = b.point ({}, g.road_z);
+          const auto run = length (road - gate);
+          const auto count = int (std::ceil (meters_value (run)));
+          auto last = front;
+          for (int i = 1; i <= count; ++i) {
+            const auto p = gate + (road - gate) * i / count;
+            const auto y = s.land.ground (p);
+            if (y <= s.land.water (p) || abs (y - last) > .25f * run / count)
+              return;
+            last = y;
+          }
+        }
         if (g.roadside && s.room (g.opposite ())) {
           auto y = s.land.ground (g.opposite ().centre ());
           g.across_road = g.opposite ().grid (9.f * m, [&] (plan_position_t p) {
@@ -812,7 +975,8 @@ namespace moppe::game {
         for (std::size_t j = 0; j < n; ++j) {
           const auto& road = network.roads[(seed + j) % n];
           if (road.kind != terrain::Road::Kind::Road ||
-              road.tier == terrain::WayTier::Highway)
+              road.tier == terrain::WayTier::Highway ||
+              road.abandoned > age_t::zero ())
             continue;
           meters_t next {};
           for (std::size_t i = 1; i < road.points.size (); ++i) {
@@ -831,7 +995,7 @@ namespace moppe::game {
                 road.points[i - 1] + along (tangent, next), s.land.period);
               const auto sample = s.land.roads ? s.land.roads->nearest (p)
                                                : terrain::RoadSample {};
-              if (sample.bridge)
+              if (sample.bridge || sample.tunnel)
                 continue;
               const auto width = sample.half_width + sample.shoulder;
               const auto z = std::max (42.074f * m, 38.f * m + width);
@@ -861,7 +1025,8 @@ namespace moppe::game {
     if (std::min (x_of (ground.period), z_of (ground.period)) < 100.f * m)
       return sites;
     Survey s { ground, places, works, plan (spawn) };
-    BankSearch bank { s };
+    Frontages frontages (roads, ground.period);
+    BankSearch bank { s, frontages, {} };
     bank.rivers (rivers, seed, true);
     if (!bank.chosen)
       bank.rivers (rivers, seed, false);
@@ -880,8 +1045,12 @@ namespace moppe::game {
                     s.distance (p) * .001f,
                     false);
       });
-    if (bank.chosen)
+    if (bank.chosen) {
       sites.fukusima = bank.chosen->build (s);
+      sites.fukusima->driveway = std::move (bank.drive);
+      for (const auto p : sites.fukusima->driveway)
+        places.clearings.push_back ({ at_height (p, {}), 3.4f * m });
+    }
     GardenSearch garden { s };
     garden.roads (roads, seed);
     if (!garden.chosen)

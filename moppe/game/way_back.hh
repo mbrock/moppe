@@ -96,6 +96,12 @@ namespace moppe::game {
                     const WorldGround& ground,
                     const plan_position_t& target);
 
+  // Wheel experiments retain the selected machine, even a beached boat.
+  void sandbox_arrival (GameSession&,
+                        const WorldGround&,
+                        plan_position_t,
+                        direction_t);
+
   class WayBack {
   public:
     // Begins the flight from play's view `from`, which looks at `subject`,

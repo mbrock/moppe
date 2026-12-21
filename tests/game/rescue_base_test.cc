@@ -4,6 +4,7 @@
 #include <moppe/game/game_session.hh>
 #include <moppe/game/garage_slab.hh>
 #include <moppe/game/grass_floors.hh>
+#include <moppe/game/home_start.hh>
 #include <moppe/game/lift_bridge.hh>
 #include <moppe/game/parking.hh>
 #include <moppe/game/player_render.hh>
@@ -184,6 +185,27 @@ namespace {
                              ForestPlan {});
     }
   };
+}
+
+MOPPE_TEST (home_start_faces_the_road_and_keeps_the_rider_in_reach) {
+  RescueBaseFixture fx;
+  const auto road = plan_position (10.f * u::m, 30.f * u::m);
+  const auto yard = plan_position (30.f * u::m, 30.f * u::m);
+  const std::array drive { road, yard, yard };
+  const auto start = home_start (fx.ground (), drive);
+  MOPPE_CHECK (start.has_value ());
+  MOPPE_CHECK (length (start->bike - yard) == 2.f * u::m);
+  MOPPE_CHECK (plan_value (start->out)[0] < -.99f);
+  MOPPE_CHECK (length (start->feet - start->bike) < 1.8f * u::m);
+  MOPPE_CHECK (!home_start (fx.ground (), {}));
+  MOPPE_CHECK (!home_start (fx.ground (), std::array { yard, yard }));
+}
+
+MOPPE_TEST (home_start_rejects_a_flooded_drive) {
+  RescueBaseFixture fx (true);
+  const std::array drive { plan_position (310.f * u::m, 320.f * u::m),
+                           plan_position (330.f * u::m, 320.f * u::m) };
+  MOPPE_CHECK (!home_start (fx.ground (), drive));
 }
 
 MOPPE_TEST (trailhead_start_keeps_both_wheels_and_walker_out_of_reeds) {
@@ -447,6 +469,30 @@ MOPPE_TEST (the_camp_path_can_cross_the_apron_but_not_the_staircase) {
   };
   MOPPE_CHECK (front (meters_t {}));
   MOPPE_CHECK (!front (vehicle_garage_half_width + .9f * u::m));
+}
+
+MOPPE_TEST (fire_station_faces_a_built_road_and_leaves_the_yard) {
+  auto ground = rescue_test_place_ground ();
+  terrain::RouteGraph routes;
+  terrain::Road road { .kind = terrain::Road::Kind::Road };
+  for (int i = 0; i <= 80; ++i) {
+    const auto p = plan_position ((200.f + 5.f * i) * u::m, 900.f * u::m);
+    road.points.push_back (p);
+    road.heights.push_back (ground.ground (p));
+  }
+  routes.ways.push_back ({ .points = road.points });
+  terrain::RoadNetwork network;
+  network.roads.push_back (std::move (road));
+  const terrain::RoadSurface surface (network, ground.period);
+  ground.roads = &surface;
+  const auto spawn = position (Vec3 (400, 80, 400));
+  const auto base = plan_trailhead_base (
+    ground, spawn, unit_direction (Vec3 (0, 0, 1)), {}, nullptr, &routes);
+  const auto& bay = base.garage;
+  MOPPE_CHECK (!bay.driveway.empty ());
+  MOPPE_CHECK (length (plan (bay.at) - plan (spawn)) > 400.f * u::m);
+  const auto lane = surface.nearest (bay.driveway.front ());
+  MOPPE_CHECK (lane.found && abs (lane.across) < 1.f * u::m);
 }
 
 MOPPE_TEST (garage_keeps_the_apron_corner_clear_of_the_road_shoulder) {

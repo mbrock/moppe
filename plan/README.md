@@ -8,6 +8,12 @@ date when its acceptance path lands.  Current architecture stays documented in
 `docs/`; speculative essays stay in `ideas/` -- this directory is the
 bridge between them: concrete enough to start, honest about cost.
 
+## Active campaign
+
+[Ways home](ways-home.md) follows the ride from a household to the road
+network and back, and the freedoms of the § wheel. Use its trips to
+review changes to placement, roads, parking and travel.
+
 ## Landscape process (simulation)
 
 - [RFC-001](done/rfc-001-uplift-stream-power.md) — Uplift fields + implicit

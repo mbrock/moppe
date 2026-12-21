@@ -22,6 +22,8 @@ namespace moppe::game {
     direction_t facing = unit_direction (Vec3 (0, 0, 1));
     std::vector<position_t> path;
     std::vector<position_t> approach;
+    // Road centre to the foot of the approach. Empty on isolated banks.
+    std::vector<plan_position_t> driveway;
     bool river = false;
     // On a dry map omit the dock, boardwalk and river steps.
     bool waterfront = true;

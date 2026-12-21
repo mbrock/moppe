@@ -299,3 +299,58 @@ MOPPE_TEST (riga_frame_round_trips_at_the_world_seam) {
   MOPPE_CHECK (abs (z_of (local) - z_of (d)) < .001f * u::m);
   MOPPE_CHECK (y_of (local) == y_of (d));
 }
+
+MOPPE_TEST (riga_driveway_reaches_a_working_road_on_dry_clear_ground) {
+  RigaValley v;
+  const auto sites = v.build ();
+  MOPPE_CHECK (sites.fukusima.has_value ());
+  const auto& path = sites.fukusima->driveway;
+  MOPPE_CHECK (path.size () > 6);
+  MOPPE_CHECK (path.back () == plan (sites.fukusima->approach.front ()));
+  const auto road = v.pavement.nearest (path.front ());
+  MOPPE_CHECK (road.found && !road.bridge && !road.tunnel);
+  MOPPE_CHECK (abs (road.across) < .02f * u::m);
+  v.places.index_footprints ();
+  v.pavement.add_driveway (path);
+  for (size_t i = 1; i < path.size (); ++i) {
+    const auto p = path[i];
+    const auto q = path[i - 1];
+    const auto way = v.pavement.nearest (p);
+    MOPPE_CHECK (way.found);
+    if (way.kind == terrain::Road::Kind::Footpath)
+      MOPPE_CHECK (way.half_width >= 2.f * u::m);
+    else
+      // An informal tread yields to the main road through its batter.
+      MOPPE_CHECK (abs (way.across) <= 7.01f * u::m);
+    MOPPE_CHECK (cleared (v.places, at_height (p, {})));
+    const auto high = v.works.ground (p, v.land.ground (p));
+    const auto low = v.works.ground (q, v.land.ground (q));
+    MOPPE_CHECK (high > v.land.water (p));
+    MOPPE_CHECK (abs (high - low) <= length (p - q) * .16f);
+  }
+}
+
+MOPPE_TEST (riga_driveway_wont_cross_a_flooded_meadow) {
+  RigaValley v;
+  const auto water = v.land.water;
+  v.land.water = [water] (plan_position_t p) {
+    if (abs (x_of (p) - 388.f * u::m) < 6.f * u::m)
+      return terrain::surface_elevation_point (16.f * u::m);
+    return water (p);
+  };
+  const auto sites = v.build ();
+  MOPPE_CHECK (sites.fukusima.has_value ());
+  MOPPE_CHECK (sites.fukusima->driveway.empty ());
+}
+
+MOPPE_TEST (riga_does_not_claim_road_access_across_a_steep_cut) {
+  RigaValley v;
+  const auto ground = v.land.ground;
+  v.land.ground = [ground] (plan_position_t p) {
+    const auto offset =
+      z_of (p) - 692.f * u::m + (x_of (p) - 460.f * u::m) * (54.f / 410.f);
+    return ground (p) + (abs (offset) < 3.f * u::m ? 4.f * u::m : meters_t {});
+  };
+  const auto sites = v.build ();
+  MOPPE_CHECK (sites.kalna && !sites.kalna->roadside);
+}

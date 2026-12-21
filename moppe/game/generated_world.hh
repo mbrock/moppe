@@ -189,6 +189,10 @@ namespace moppe::game {
       m_road_surface.add_footpath (points);
     }
 
+    void add_driveway (std::span<const plan_position_t> points) {
+      m_road_surface.add_driveway (points);
+    }
+
     void add_tunnel_bore (std::span<const plan_position_t> points,
                           std::span<const terrain::SurfaceElevation> heights,
                           meters_t half_width,

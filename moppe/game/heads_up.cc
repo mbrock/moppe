@@ -2024,7 +2024,7 @@ namespace moppe::game {
       return false;
     };
     // Walker, pin, camp, sauna, base, lake, ski run and three airfields.
-    constexpr auto landmarks = 10;
+    constexpr auto landmarks = 11;
     auto& marks = m_legend.marks;
     marks.clear ();
     auto capacity = landmarks + max_companions + machine_count + fires.size () +
@@ -2121,6 +2121,12 @@ namespace moppe::game {
                          .name = "bus" });
     });
     using Place = terrain::RoadPlace::Kind;
+    if (w.rider_home)
+      marks.push_back ({ .kind = Mark::Kind::Place,
+                         .position = on_map (at_height (*w.rider_home, {})),
+                         .colour = place_kind (Place::Trailhead).ink,
+                         .name = "Home",
+                         .max_span = 600.f * u::m });
     marks.push_back ({ .kind = Mark::Kind::Place,
                        .position = on_map (w.home_base),
                        .colour = place_kind (Place::Trailhead).ink,

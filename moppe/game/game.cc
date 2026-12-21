@@ -8,6 +8,7 @@
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/profile.hh>
 #include <moppe/shared/model_mesh.hh>
+#include <moppe/spatial/geometry.hh>
 
 #include <chrono>
 #include <cstdlib>
@@ -884,6 +885,131 @@ namespace moppe {
       return wheel.hit (wheel.layout (w, h), x, y);
     }
 
+    void MoppeGame::sandbox_visit (WheelAction action, bool swap) {
+      if (logic ().m_on_moon)
+        return_to_earth ();
+      const auto from = driven_machine (logic ().m_doing);
+      auto heading = spatial::level_dir (session ().subject_heading ());
+      auto target = plan (session ().subject_position ());
+      const auto& base = m_places.base;
+      const auto stop = [&] (const BusLine& line) {
+        const auto& s = line.stops ().front ();
+        target = plan (position (terrain::torus_position_value (s.sign)));
+        heading = s.forward;
+      };
+      switch (action.kind) {
+      case WheelAction::vehicle:
+        m_heads_up.last_machine = action.machine;
+        if (from && *from != action.machine) {
+          // Keep the rider on the road. Move the old machine to a
+          // shoulder instead of dropping the incoming one in a ditch.
+          const auto& avatar = logic ().m_customization.avatar;
+          const auto scale = std::max (avatar.vehicle_scale (*from),
+                                       avatar.vehicle_scale (action.machine));
+          const auto separation = 5.f * u::m * scale.numerical_value_in (one);
+          const auto side = spatial::left_of (heading);
+          const auto shoulder = plan (
+            spatial::moved (session ().subject_position (), side, separation));
+          const auto ground = world_ground ();
+          const auto water = machine_kind (*from).medium == Medium::water;
+          const auto away =
+            water
+              ? shoulder
+              : ground.open_near (
+                  shoulder, 3.f * u::m, 2.f * u::m, 14.f * u::m, [&] (auto at) {
+                    return length (at - target) >= separation;
+                  });
+          auto spot = ground.on_ground (away);
+          if (water)
+            spot = at_height (away,
+                              std::max (y_of (spot),
+                                        terrain::surface_elevation_value (
+                                          ground.still_water (away)) *
+                                          u::m));
+          RoadsidePlace parked { .machine = spot, .heading = heading };
+          if (water)
+            parked.water_level = y_of (spot);
+          set_down (session (), parked);
+        }
+        take_over (session (), action.machine);
+        break;
+      case WheelAction::rally_start:
+      case WheelAction::downhill_start:
+        for (const auto& run : generated_world ().trails ().downhills) {
+          if (run.rally != (action.kind == WheelAction::rally_start))
+            continue;
+          heading = unit_direction (lift (plan_value (run.heading ())));
+          target = run.points[run.start];
+          // Leave the parked rally car a grid slot.
+          if (run.rally && from != Machine::rally_car)
+            target = target + along (run.heading (), 7.f * u::m);
+          break;
+        }
+        break;
+      case WheelAction::fire_station:
+        target = plan (
+          spatial::moved (base.garage.at, base.garage.forward, 17.f * u::m));
+        heading = -base.garage.forward;
+        break;
+      case WheelAction::radar_station:
+        target = plan (spatial::moved (
+          base.vehicle_garage.at, base.vehicle_garage.forward, 16.f * u::m));
+        heading = -base.vehicle_garage.forward;
+        break;
+      case WheelAction::airfield:
+        heading = base.runway.forward;
+        target =
+          plan (spatial::moved (base.runway.start, heading, 28.f * u::m));
+        break;
+      case WheelAction::sauna:
+        heading = m_places.sauna->forward;
+        target =
+          plan (spatial::moved (m_places.sauna->at, heading, -11.f * u::m));
+        break;
+      case WheelAction::fukusima: {
+        const auto& site = *m_places.riga.fukusima;
+        target = plan (site.arrival);
+        heading = site.facing;
+        if (m_rider_home) {
+          target = m_rider_home->feet;
+          heading = unit_direction (lift (plan_value (m_rider_home->out)));
+        }
+        break;
+      }
+      case WheelAction::kalna:
+        target = plan (m_places.riga.kalna->arrival);
+        heading = m_places.riga.kalna->facing;
+        break;
+      case WheelAction::station:
+        if (m_places.rail.stops ().empty ())
+          return;
+        stop (m_places.rail);
+        break;
+      case WheelAction::ferry:
+        stop (m_places.lift.ferry ());
+        break;
+      case WheelAction::lake:
+        target = plan (*m_heads_up.skating_lake);
+        break;
+      case WheelAction::ski_run:
+        target = plan (m_heads_up.ski_run->start);
+        heading = m_heads_up.ski_run->downhill;
+        break;
+      default:
+        return;
+      }
+      if (!swap)
+        session ().set_mode (Doing::on_foot ());
+      m_point.cancel_route ();
+      m_point.target.reset ();
+      m_point.pan = {};
+      session ().clear_controls ();
+      sandbox_arrival (
+        session (), destination_ground (target), target, heading);
+      session ().settle_camera (surface ());
+      m_teleport_cut = true;
+    }
+
     void MoppeGame::finish_wheel (std::optional<WheelAction> action) {
       if (m_heads_up.wheel.sheet ()) {
         finish_interaction (action.has_value ());
@@ -891,12 +1017,22 @@ namespace moppe {
       }
       if (m_heads_up.wheel.navigate (action))
         return;
+      const bool swap = m_heads_up.wheel.swap ();
       m_heads_up.wheel.close ();
       m_live_input.clear ();
       sync_pointer_capture ();
       if (!action)
         return;
+      if (swap && (action->kind == WheelAction::vehicle ||
+                   driven_machine (logic ().m_doing)))
+        return sandbox_visit (*action, true);
       switch (action->kind) {
+      case WheelAction::fire_station:
+      case WheelAction::radar_station:
+      case WheelAction::airfield:
+      case WheelAction::rally_start:
+      case WheelAction::downhill_start:
+        return sandbox_visit (*action, false);
       case WheelAction::mushroom:
       case WheelAction::egg:
       case WheelAction::inspect:
@@ -1039,6 +1175,8 @@ namespace moppe {
       if (k == Key::Escape || k == Key::Cheat || (pad && k == Key::Mount) ||
           ((gear || pad) && k == Key::B)) {
         finish_wheel ();
+      } else if (!gear && (k == Key::Q || (pad && k == Key::Tab))) {
+        wheel.toggle_mode ();
       } else if (k == Key::Enter || k == Key::Space || k == Key::Mount ||
                  k == Key::E) {
         finish_wheel (wheel.selected ());
@@ -1594,7 +1732,17 @@ namespace moppe {
               .ski_run = m_heads_up.ski_run.has_value (),
               .sauna = m_places.sauna.has_value (),
               .fukusima = m_places.riga.fukusima.has_value (),
-              .kalna = m_places.riga.kalna.has_value () });
+              .kalna = m_places.riga.kalna.has_value (),
+              .radar = m_places.base.vehicle_garage.valid,
+              .fire = m_places.base.garage.valid,
+              .airfield = m_places.base.runway.valid,
+              .rally =
+                std::ranges::any_of (generated_world ().trails ().downhills,
+                                     [] (const auto& r) { return r.rally; }),
+              .downhill =
+                std::ranges::any_of (generated_world ().trails ().downhills,
+                                     [] (const auto& r) { return !r.rally; }),
+              .driving = way == Doing::Way::driving });
         m_heads_up.wheel.controller (pad);
         m_live_input.clear ();
         sync_pointer_capture ();
@@ -2133,16 +2281,12 @@ namespace moppe {
       logic ().m_landed_age = 10.0f * u::s;
       logic ().m_wheelie_m = 0.0f * u::m;
       session ().set_mode (Doing::driving (Machine::bike));
-      // Back to the start, but ON the ground rather than 600 m
-      // over it.
-      const meters_t ground =
-        spatial::sample<terrain::surface_elevation> (
-          surface (), at_height (plan (m_spawn_position), 0.0f * u::m))
-          .delta_from_zero ()
-          .numerical_value_in (u::m) *
-        u::m;
-      session ().bike ().reset (position_value (
-        at_height (plan (m_spawn_position), ground + 1.2f * u::m)));
+      auto& bike = session ().bike ();
+      const auto at =
+        m_rider_home ? m_rider_home->bike : plan (m_spawn_position);
+      bike.reset (position_value (world_ground ().on_ground (at, 1.2f * u::m)));
+      if (m_rider_home)
+        bike.set_heading (lift (plan_value (m_rider_home->out)));
       // Key releases were swallowed during the game-over screen;
       // don't resume with the throttle stuck open.
       m_live_input.clear ();

@@ -354,6 +354,8 @@ MOPPE_TEST (travel_wheel_only_offers_regions_that_were_built) {
                         .fukusima = river,
                         .kalna = garden });
       MOPPE_CHECK (wheel.page () == game::ActionWheel::travel);
+      wheel.change_page (1);
+      MOPPE_CHECK (wheel.page () == game::ActionWheel::places);
       int f = 0, k = 0;
       const auto layout = wheel.layout (416.f * u::pt, 720.f * u::pt);
       for (int i = 0; i < wheel.count (); ++i) {
@@ -380,6 +382,26 @@ MOPPE_TEST (travel_wheel_only_offers_regions_that_were_built) {
       MOPPE_CHECK (!wheel.destinations ().fukusima);
       MOPPE_CHECK (!wheel.destinations ().kalna);
     }
+}
+
+MOPPE_TEST (sandbox_wheel_switches_one_thing_at_a_time) {
+  game::ActionWheel wheel;
+  wheel.vehicles (game::Machine::jeep, { .rally = true, .driving = true });
+  MOPPE_CHECK (!wheel.swap ());
+  const auto l = wheel.layout (416.f * u::pt, 720.f * u::pt);
+  MOPPE_CHECK (!wheel.point (l, l.x, l.y + .152f * l.radius, true));
+  MOPPE_CHECK (wheel.swap ());
+  MOPPE_CHECK (wheel.selected ().machine == game::Machine::jeep);
+  wheel.change_page (-1);
+  MOPPE_CHECK (wheel.page () == game::ActionWheel::places);
+  MOPPE_CHECK (wheel.swap ());
+  wheel.advance (-wheel.index ());
+  MOPPE_CHECK (wheel.selected ().kind == game::WheelAction::rally_start);
+  wheel.close ();
+  wheel.vehicles (game::Machine::jeep, {});
+  MOPPE_CHECK (!wheel.swap ());
+  wheel.change_page (-1);
+  MOPPE_CHECK (!wheel.can_switch ());
 }
 
 MOPPE_TEST (action_wheel_has_one_wedge_per_machine_and_respects_the_ferry) {

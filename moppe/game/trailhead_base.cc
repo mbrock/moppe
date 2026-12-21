@@ -513,7 +513,7 @@ namespace moppe::game {
     const terrain::SurfaceElevation min_dry = ground.sea_level + 1.25f * u::m;
     const meters_t span = world_span (ground.period);
 
-    // 1. Fire Station Garage at the trailhead, with a clean 55 m drive lane
+    // 1. Fire station with a clean 55 m drive lane
     // toward woodland for the Fire Rescue cutscene and its own cut-and-fill
     // foundation terrace.
     terrain::GradingPad fire_terrace;
@@ -522,53 +522,105 @@ namespace moppe::game {
       position_t best_at =
         moved (moved (spawn, left, 22.0f * u::m), fwd, 14.0f * u::m);
       direction_t best_dir = fwd;
-      bool found = false;
-
-      const position_t anchor = best_at;
-      for (int ring = 0; ring <= 4; ++ring) {
-        const meters_t r = static_cast<float> (ring) * 5.0f * u::m;
-        const int steps = ring == 0 ? 1 : 12;
-        for (int k = 0; k < steps; ++k) {
-          const radians_t a = tau * (static_cast<float> (k) / steps);
-          const direction_t off =
-            unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
-          const position_t cand_raw = moved (anchor, off, r);
-          const meters_t from_spawn = flat_dist (cand_raw, spawn, plan.period);
-          if (from_spawn < 15.0f * u::m || from_spawn > 48.0f * u::m)
+      // Face the doors across a short forecourt onto a working road.
+      // Only accept a way where the built tread agrees with the graph.
+      // The rescue scene continues into the trees on the far side.
+      if (routes && ground.roads) {
+        for (const auto& way : routes->ways) {
+          if (way.tier != terrain::WayTier::CountryRoad ||
+              way.abandoned > age_t {})
             continue;
-          if (!clear_of_roads (ground, cand_raw, 6.5f * u::m))
-            continue;
-          const position_t cand = terrain::at_elevation (
-            moppe::plan (cand_raw), ground.ground (moppe::plan (cand_raw)));
-          if (!dry_footprint (
-                ground, water_sheet, cand, 6.0f * u::m, 1.2f * u::m))
-            continue;
-          const meters_t rel = footprint_relief (ground, cand, 5.5f * u::m);
-          if (rel > 2.4f * u::m)
-            continue;
-
-          for (int b = 0; b < 12; ++b) {
-            const radians_t ba = tau * (static_cast<float> (b) / 12.0f);
-            const direction_t dir =
-              unit_direction (Vec3 (libm::cos (ba), 0.0f, libm::sin (ba)));
-            const position_t drive_end = moved (cand, dir, 50.0f * u::m);
-            if (point_to_segment_dist (spawn, cand, drive_end, plan.period) <
-                9.5f * u::m)
+          for (std::size_t i = 1; i + 1 < way.points.size (); i += 5) {
+            const auto p = way.points[i];
+            const auto mid =
+              terrain::nearest_image (at_height (p, m0), spawn, plan.period);
+            const auto range = flat_dist (mid, spawn, plan.period);
+            if (range < 200.f * u::m || range > 5000.f * u::m)
               continue;
-            const meters_t cc = corridor_cost (ground, water_sheet, cand, dir);
-            if (cc > 5e5f * u::m)
+            const auto lane = ground.roads->nearest (p);
+            if (!lane.found || lane.bridge || lane.tunnel ||
+                lane.kind != terrain::Road::Kind::Road ||
+                abs (lane.across) > 1.f * u::m || lane.to_end < 20.f * u::m)
               continue;
-            const meters_t score = rel * 6.0f + cc * 0.45f + from_spawn * 0.15f;
-            if (score < best_score) {
+            const auto across =
+              left_of (unit_direction (lift (plan_value (lane.direction))));
+            for (const auto dir : { across, -across }) {
+              const auto raw = moved (mid, -dir, 30.f * u::m);
+              const auto at = terrain::at_elevation (
+                moppe::plan (raw), ground.ground (moppe::plan (raw)));
+              if (!clear_of_roads (ground, at, 10.f * u::m) ||
+                  !dry_footprint (
+                    ground, water_sheet, at, 10.f * u::m, 1.2f * u::m))
+                continue;
+              const auto relief = footprint_relief (ground, at, 10.f * u::m);
+              if (relief > 1.5f * u::m)
+                continue;
+              const auto cost = corridor_cost (ground, water_sheet, at, dir);
+              const auto score = relief * 6.f + cost + range * .002f;
+              if (cost > 12.f * u::m || score >= best_score ||
+                  !clear_of_places (
+                    places, routes, mid, 34.f * u::m, plan.period))
+                continue;
               best_score = score;
-              best_at = cand;
+              best_at = at;
               best_dir = dir;
-              found = true;
+              plan.garage.driveway.clear ();
+              for (int d = 30; d >= 6; d -= 2)
+                plan.garage.driveway.push_back (
+                  moppe::plan (moved (at, dir, d * u::m)));
             }
           }
         }
       }
+      // Small or roadless worlds retain the trailhead rescue scene.
+      const position_t anchor = best_at;
+      if (plan.garage.driveway.empty ()) {
+        for (int ring = 0; ring <= 4; ++ring) {
+          const meters_t r = static_cast<float> (ring) * 5.0f * u::m;
+          const int steps = ring == 0 ? 1 : 12;
+          for (int k = 0; k < steps; ++k) {
+            const radians_t a = tau * (static_cast<float> (k) / steps);
+            const direction_t off =
+              unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
+            const position_t cand_raw = moved (anchor, off, r);
+            const meters_t from_spawn =
+              flat_dist (cand_raw, spawn, plan.period);
+            if (from_spawn < 15.0f * u::m || from_spawn > 48.0f * u::m)
+              continue;
+            if (!clear_of_roads (ground, cand_raw, 6.5f * u::m))
+              continue;
+            const position_t cand = terrain::at_elevation (
+              moppe::plan (cand_raw), ground.ground (moppe::plan (cand_raw)));
+            if (!dry_footprint (
+                  ground, water_sheet, cand, 6.0f * u::m, 1.2f * u::m))
+              continue;
+            const meters_t rel = footprint_relief (ground, cand, 5.5f * u::m);
+            if (rel > 2.4f * u::m)
+              continue;
 
+            for (int b = 0; b < 12; ++b) {
+              const radians_t ba = tau * (static_cast<float> (b) / 12.0f);
+              const direction_t dir =
+                unit_direction (Vec3 (libm::cos (ba), 0.0f, libm::sin (ba)));
+              const position_t drive_end = moved (cand, dir, 50.0f * u::m);
+              if (point_to_segment_dist (spawn, cand, drive_end, plan.period) <
+                  9.5f * u::m)
+                continue;
+              const meters_t cc =
+                corridor_cost (ground, water_sheet, cand, dir);
+              if (cc > 5e5f * u::m)
+                continue;
+              const meters_t score =
+                rel * 6.0f + cc * 0.45f + from_spawn * 0.15f;
+              if (score < best_score) {
+                best_score = score;
+                best_at = cand;
+                best_dir = dir;
+              }
+            }
+          }
+        }
+      }
       const terrain::SurfaceElevation pad_y =
         terrain::SiteEarthworks::balanced_elevation (
           ground.ground,
@@ -601,7 +653,6 @@ namespace moppe::game {
         .apron_forward = 4.0f * u::m,
         .apron_half_x = 7.6f * u::m,
       };
-      (void)found;
     }
 
     const position_t drive_start = plan.garage.at;

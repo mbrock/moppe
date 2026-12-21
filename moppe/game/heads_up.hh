@@ -59,6 +59,7 @@ namespace moppe::game {
     const std::vector<std::string>& place_names;
     position_t home_base;
     const SkyReading& sky;
+    std::optional<plan_position_t> rider_home;
     const SaunaSite* sauna = nullptr;
     const Scan* scan = nullptr;
     const Scanner* point_scan = nullptr;
