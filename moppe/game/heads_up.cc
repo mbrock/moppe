@@ -464,25 +464,45 @@ namespace moppe::game {
           return { "Leave supper in the cupboard", "For " + where };
         if (a.verb == Verb::leave_portion)
           return same ("Leave supper by the fire");
-        if (a.verb == Verb::start_supper)
-          return same (food.goods == market::Goods::herring
-                         ? "Cook just the herring now"
-                         : "Cook just the greens now");
+        const auto now = market::phase (bus_time (logic));
+        const auto* pickup = market::last_pickup (*day, trip.hall);
+        const auto remaining =
+          pickup ? pickup->homeward->depart - now : seconds_t {};
+        const auto ride = [&] () -> std::string {
+          if (!pickup)
+            return {};
+          if (remaining <= seconds_t {})
+            return " · pickup gone";
+          if (remaining < 60.f * u::s)
+            return " · pickup in under 1 min";
+          return " · pickup in " +
+                 std::to_string (int (seconds_value (remaining) / 60.f)) +
+                 " min";
+        };
+        if (a.verb == Verb::start_supper) {
+          const std::string cook = food.goods == market::Goods::herring
+                                     ? "Cook herring now"
+                                     : "Cook greens now";
+          return same (cook + ride ());
+        }
         if (a.verb == Verb::wait_at_fire) {
-          if (trip.second &&
-              market::phase (bus_time (w.session.logic ())) < trip.leave_fire)
-            return same (food.goods == market::Goods::herring
-                           ? "Wait for the greens"
-                           : "Wait for the herring");
+          if (trip.second && now < trip.leave_fire) {
+            const auto time = std::to_string (
+              int (std::ceil (seconds_value (trip.home - now) / 60.f)));
+            return same (
+              "Wait " + time + " min for " +
+              (food.goods == market::Goods::herring ? "greens" : "herring"));
+          }
           return { "Wait for the keeper", "Get up with F" };
         }
         const auto* gift =
           w.session.logic ().m_hospitality.last (trip.delivery);
         const bool mixed = gift && market::both_orders (trip, *gift);
-        return { mixed ? "Share herring and greens"
-                 : food.goods == market::Goods::herring ? "Share the herring"
-                                                        : "Share the greens",
-                 "There's a bowl for you" };
+        const std::string share = mixed ? "Share herring and greens"
+                                  : food.goods == market::Goods::herring
+                                    ? "Share the herring"
+                                    : "Share the greens";
+        return { share + ride (), "There's a bowl for you" };
       }
       case Verb::board_pickup:
       case Verb::await_driver:

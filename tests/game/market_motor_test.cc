@@ -557,6 +557,19 @@ MOPPE_TEST (market_bench_separates_loading_and_departure_on_the_same_road) {
   MOPPE_CHECK (!meal ().service);
   logic.m_total_time = play_time (5520);
   MOPPE_CHECK (!meal ().trail);
+
+  // The map and the fireside prompt must agree even if the haul
+  // with the latest departure is the first in the survey.
+  MOPPE_CHECK (!last_pickup (day, 0));
+  auto early = job;
+  early.homeward->depart = 1260.f * s;
+  day.hauls.push_back (early);
+  day.hauls.emplace_back ().unload.hall = 1;
+  logic.m_total_time = play_time (1200);
+  MOPPE_CHECK (last_pickup (day, 1) == &day.hauls.front ());
+  MOPPE_CHECK (meal ().service == last_pickup (day, 1));
+  day.hauls[1].homeward->depart = 2110.f * s;
+  MOPPE_CHECK (meal ().service == &day.hauls[1]);
 }
 
 MOPPE_TEST (market_outing_needs_the_same_box_and_a_ride_home_after_supper) {

@@ -26,6 +26,10 @@ namespace moppe::game::market {
     bool after_supper = false;
   };
 
+  // The return departure you can weigh against waiting for supper.
+  // Keep the offer at the fire and the line on the map in agreement.
+  const Haul* last_pickup (const MarketDay&, std::size_t hall);
+
   Reading chart (const MarketDay& day,
                  const GameLogicState& logic,
                  position_t here,

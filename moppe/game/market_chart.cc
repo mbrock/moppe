@@ -11,6 +11,15 @@
 #include <cmath>
 
 namespace moppe::game::market {
+  const Haul* last_pickup (const MarketDay& day, std::size_t hall) {
+    const Haul* last = nullptr;
+    for (const auto& job : day.hauls)
+      if (job.unload.hall == hall && job.homeward &&
+          (!last || job.homeward->depart > last->homeward->depart))
+        last = &job;
+    return last;
+  }
+
   Reading chart (const MarketDay& day,
                  const GameLogicState& logic,
                  position_t here,
@@ -64,16 +73,15 @@ namespace moppe::game::market {
         if (gap > p.walk.distance + 38.f * m ||
             (out.hall && *out.hall != p.hall))
           continue;
-        for (const auto& job : day.hauls)
-          if (job.unload.hall == p.hall && job.homeward &&
-              now < job.homeward->depart) {
-            latest = *note->shared;
-            out = { .hall = p.hall,
-                    .service = &job,
-                    .trail = &p,
-                    .back = true,
-                    .after_supper = true };
-          }
+        if (const auto* job = last_pickup (day, p.hall);
+            job && now < job->homeward->depart) {
+          latest = *note->shared;
+          out = { .hall = p.hall,
+                  .service = job,
+                  .trail = &p,
+                  .back = true,
+                  .after_supper = true };
+        }
       }
     }
     if (out.hall && !out.service)
