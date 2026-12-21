@@ -213,6 +213,26 @@ a double-precision triangle search. The largest distance difference
 was below 0.01 mm. These measurements cover the bare mesh, before
 the surface shading and the blend at the screen boundary.
 
+## Reading a current
+
+Follow the scraps of foam beside the block in
+[the pool](../tools/water-mirror.shots). The slow current carries
+a loose cluster for 3.7 seconds. A second cluster, half a cycle out
+of phase, lets the first disappear without reversing the flow.
+Each cluster has two layers of bubbles. The centres drift within
+their cells. Their bright rims leave dark water showing in between.
+
+Use the wave gradient to bend both layers together. Add the integer
+cell address only after computing the local offset. At 70 km one
+single-precision step is nearly 8 mm. Adding the world position first
+would move a small bubble its whole width.
+
+A point needs only four nearby centres in each layer. The nearest
+omitted centre is at least 0.63 cells away. The largest radius and
+the filter together reach 0.626. Blend to the measured mean of each
+layer as its bubbles fall below a pixel. Over 1,048,576 positions
+on Metal, a 36-centre search changed coverage by less than 0.0003.
+
 ## Where ice closes around rock
 
 The wind vector that combs the snow bed scours the exposed face and

@@ -572,24 +572,96 @@
 ;;; Isotropic little pores. The three nearest vertices of the triangle
 ;;; each carry a smooth, compact disc that goes to zero at the opposite
 ;;; edge. There is no horizontal or vertical ledge in a line of bubbles.
-(define-shader-function foam-disc (corner p lane)
+(define-shader-function foam-disc (corner p origin lane)
   (let* ((d (- p corner))
          (r (vec2 (- (swizzle d :x) (* 0.5 (swizzle d :y)))
                   (* 0.8660254 (swizzle d :y))))
          (k (max 0.0 (- 0.75 (dot r r))))
-         (v (- (plant-hash (cell-identity corner) lane) 0.5)))
+         (v (- (plant-hash (cell-identity (+ corner origin)) lane) 0.5)))
     (* v k k k)))
 
-(define-shader-function foam-froth (point lane)
-  (let* ((p (vec2 (+ (swizzle point :x) (* 0.5773503 (swizzle point :y)))
-                  (* 1.1547005 (swizzle point :y))))
-         (a (floor p))
+(define-shader-function froth-at (p origin lane)
+  (let* ((a (floor p))
          (ab (+ a (vec2 1.0 1.0)))
          (split (fract p))
          (c (+ a (if (> (swizzle split :x) (swizzle split :y))
                      (vec2 1.0 0.0) (vec2 0.0 1.0)))))
-    (* 2.85 (+ (foam-disc a p lane) (foam-disc ab p lane)
-               (foam-disc c p lane)))))
+    (* 2.85 (+ (foam-disc a p origin lane)
+               (foam-disc ab p origin lane)
+               (foam-disc c p origin lane)))))
+
+(define-shader-function foam-froth (point lane)
+  (froth-at (vec2 (+ (swizzle point :x) (* 0.5773503 (swizzle point :y)))
+                  (* 1.1547005 (swizzle point :y)))
+            (vec2 0.0 0.0) lane))
+
+;;; For drifting rafts, use the closest integer basis at 12 pores
+;;; per metre. The two coefficients in Z give equilateral triangles
+;;; to within one percent and keep whole cells exact across a rebase.
+(define-shader-function pore-grid (p)
+  (vec2 (dot p (vec2 12.0 7.0)) (* 14.0 (swizzle p :y))))
+
+(define-shader-function bubble-grid (p frequency)
+  (vec2 (dot p frequency)
+        (- (* (swizzle p :x) (swizzle frequency :y))
+           (* (swizzle p :y) (swizzle frequency :x)))))
+
+;;; One displaced disc, glassy at its centre with a brighter rim.
+;;; One hash contains two seven-bit offsets and a ten-bit radius.
+(define-shader-function bubble-at (cell q width lane)
+  (let* ((seed (plant-hash (cell-identity cell) lane))
+         (offset (- (fract (* seed (vec2 1.0 128.0))) (vec2 0.5 0.5)))
+         (size (fract (* seed 16384.0)))
+         (d0 (- q (* 0.74 offset)))
+         (d (sqrt (dot d0 d0)))
+         (r (+ 0.068 (* size size 0.298)))
+         (glass (- 1.0 (smoothstep (- r width) (+ r width) d)))
+         (rim (smoothstep (- (* 0.70 r) width) (+ (* 0.70 r) width) d)))
+    (* glass (+ 0.57 (* 0.43 rim)))))
+
+;;; The closest omitted centre is at least 0.63 cells away. The
+;;; largest bubble plus its filter reaches 0.626. Blend to mean
+;;; coverage before a pixel outgrows this neighbourhood.
+(define-shader-function bubble-film (p origin frequency pixel lane)
+  (let* ((width (* 0.56 pixel (sqrt (dot frequency frequency)))))
+    (only-where (< width 0.26) 0.089
+      (let* ((site (bubble-grid p frequency))
+             (cell (+ (floor site) (bubble-grid origin frequency)))
+             (f (fract site))
+             (x (vec2 1.0 0.0))
+             (y (vec2 0.0 1.0))
+             (xy (vec2 1.0 1.0))
+             (w (max 0.011 width))
+             (a (bubble-at cell f w lane))
+             (b (bubble-at (+ cell x) (- f x) w lane))
+             (c (bubble-at (+ cell y) (- f y) w lane))
+             (d (bubble-at (+ cell xy) (- f xy) w lane)))
+        (mix (max (max a b) (max c d)) 0.089
+             (smoothstep 0.14 0.26 width))))))
+
+(define-shader-function even-metres (xz)
+  (* 2.0 (floor (* 0.5 xz))))
+
+;;; Work in whole pairs of metres for the 3.5 cycles/m envelope.
+;;; Apply the same shift to the pores, gradient and two sets of
+;;; bubbles. Only at the last step add the integer cell addresses.
+(define-shader-function foam-raft (base local shift pixel)
+  (let* ((jump (even-metres shift))
+         (origin (+ base jump))
+         (xz (+ local (- shift jump)))
+         (coast (swizzle (wave-noise (* (+ origin xz) 0.09) (uint 81)) :x))
+         (raft (wave-noise-at (* xz 3.5) (* origin 3.5) (uint 82)))
+         (centre (* (smoothstep 0.61 0.80 coast)
+                    (smoothstep 0.60 0.925 (swizzle raft :x)))))
+    (only-where (> centre 0.001) 0.0
+      (let* ((fringe (froth-at (pore-grid xz) (pore-grid origin) (uint 83)))
+             (patch (clamp (+ centre (* 1.20 fringe)) 0.0 1.0))
+             (p (+ xz (* 0.023 (swizzle raft :yz))))
+             (big (bubble-film p origin (vec2 26.0 7.0) pixel (uint 84)))
+             (small (bubble-film p origin (vec2 -19.0 56.0) pixel (uint 87)))
+             (fizz (+ big (* (- 1.0 big) 0.86 small))))
+        (* (smoothstep 0.0 0.37 centre) (+ 0.13 (* 0.87 patch))
+           (+ (* 0.125 patch) (* 0.98 fizz)))))))
 
 ;;; The broken white of the foam: noise, 0 to 1, whose middle contours are
 ;;; the lace that foam first gathers along (X).  The broad noise also makes
@@ -1498,34 +1570,21 @@
                     (speck-weight-a (- 1.0 (abs (- (* 2.0 speck-phase-a)
                                                    1.0))))
                     (carried (* current 3.7))
-                    (speck-at-a (+ (- xz (* carried (- speck-phase-a 0.5)))
-                                   (* (vec2 5.17 2.93) (floor speck-age))))
-                    (speck-at-b (+ (- xz (* carried (- speck-phase-b 0.5)))
-                                   (* (vec2 3.71 6.43)
-                                      (floor (+ speck-age 0.5)))))
-                    (speck-a (* (smoothstep 0.62 0.80
-                                            (swizzle (wave-noise
-                                                      (* speck-at-a 0.09)
-                                                      (uint 81))
-                                                     :x))
-                                (smoothstep 0.84 0.88
-                                            (swizzle (wave-noise
-                                                      (* speck-at-a 3.5)
-                                                      (uint 82))
-                                                     :x))))
-                    (speck-b (* (smoothstep 0.62 0.80
-                                            (swizzle (wave-noise
-                                                      (* speck-at-b 0.09)
-                                                      (uint 81))
-                                                     :x))
-                                (smoothstep 0.84 0.88
-                                            (swizzle (wave-noise
-                                                      (* speck-at-b 3.5)
-                                                      (uint 82))
-                                                     :x)))))
+                    ;; At 70 km one float step is wider than a bubble.
+                    (base (even-metres (swizzle eye :xz)))
+                    (local (+ (swizzle world-rel :xz)
+                              (- (swizzle eye :xz) base)))
+                    (speck-a (foam-raft base
+                                (- local (* carried (- speck-phase-a 0.5)))
+                                (* (vec2 5.17 2.93) (floor speck-age))
+                                footprint))
+                    (speck-b (foam-raft base
+                                (- local (* carried (- speck-phase-b 0.5)))
+                                (* (vec2 3.71 6.43) (floor (+ speck-age 0.5)))
+                                footprint)))
                (* (+ (* speck-weight-a speck-a)
                      (* (- 1.0 speck-weight-a) speck-b))
-                  0.45 running crisp))))
+                  0.78 running crisp))))
          ;; Coverage says where the bubbles are; optical thickness says
          ;; how much water still shows through them.  The two phase ages
          ;; average to 1/2 under their weights, leaving 0.85 of the source.
