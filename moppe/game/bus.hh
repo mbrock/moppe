@@ -153,6 +153,8 @@ namespace moppe::game {
     }
 
     bool in_tunnel (meters_t along) const noexcept;
+    // How far to bring the exterior camera down to carriage height.
+    blend_weight_t tunnel_framing (meters_t along) const noexcept;
 
     // How many buses run, and how long one takes round.
     std::size_t buses () const noexcept {

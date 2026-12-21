@@ -372,9 +372,9 @@ namespace moppe {
       if (const auto* roads = mov::attached_roads (surface);
           roads && roads->has_tunnels ()) {
         const position_t cam_pos = position ();
-        const auto bore = roads->inside_tunnel (cam_pos)
-                            ? roads->inside_tunnel (cam_pos)
-                            : roads->inside_tunnel (m_pivot);
+        auto bore = roads->inside_tunnel (cam_pos);
+        if (!bore)
+          bore = roads->inside_tunnel (m_pivot);
         if (bore) {
           // Pull long vehicle booms (such as a 4-car express train) in close
           // enough to follow the bore smoothly around bends.
@@ -395,24 +395,23 @@ namespace moppe {
             std::clamp (bore->half_width * 0.38f, 0.45f * u::m, 1.30f * u::m);
           const terrain::RoadSample ns = roads->nearest (plan (position ()));
           if (ns.found && ns.tunnel && abs (ns.across) > max_side) {
-            const meters_t pull = abs (ns.across) - max_side;
-            const float sign = ns.across > 0.0f * u::m ? 1.0f : -1.0f;
-            const Vec2 dir = plan_value (ns.direction);
             // RoadSurface::nearest defines +across along (-dir.z, dir.x).
-            const Vec2 inward (-sign * (-dir.z ()), -sign * dir.x ());
-            m_view = displacement (x_of (m_view) + inward.x () * pull,
+            const meters_t pull =
+              ns.across - std::clamp (ns.across, -max_side, max_side);
+            const auto& dir = plan_value (ns.direction);
+            m_view = displacement (x_of (m_view) + dir.z () * pull,
                                    y_of (m_view),
-                                   z_of (m_view) + inward.z () * pull);
+                                   z_of (m_view) - dir.x () * pull);
           }
-          const auto final_bore = roads->inside_tunnel (position ())
-                                    ? roads->inside_tunnel (position ())
-                                    : bore;
+          if (position () != cam_pos) {
+            if (const auto adjusted = roads->inside_tunnel (position ()))
+              bore = adjusted;
+          }
           const meters_t ceil_rel =
-            meters_t (final_bore->ceiling.delta_from_zero ()) - 1.25f * u::m -
+            meters_t (bore->ceiling.delta_from_zero ()) - 1.25f * u::m -
             y_of (m_pivot);
-          const meters_t floor_rel =
-            meters_t (final_bore->floor.delta_from_zero ()) + 0.55f * u::m -
-            y_of (m_pivot);
+          const meters_t floor_rel = meters_t (bore->floor.delta_from_zero ()) +
+                                     0.55f * u::m - y_of (m_pivot);
           meters_t vy = y_of (m_view);
           if (vy > ceil_rel)
             vy = std::max (floor_rel, ceil_rel);

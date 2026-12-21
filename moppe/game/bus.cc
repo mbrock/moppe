@@ -221,6 +221,24 @@ namespace moppe::game {
     return false;
   }
 
+  blend_weight_t BusLine::tunnel_framing (meters_t along) const noexcept {
+    // Leave a second at express speed for the boom to settle before the
+    // arch reaches it. Follow the track round the seam, including on exit.
+    constexpr meters_t settled = express * (1.f * u::s);
+    constexpr meters_t open = express * (3.5f * u::s);
+    meters_t gap = open;
+    for (const Tunnel& t : m_tunnels) {
+      const meters_t half = (t.end - t.start) * .5f;
+      const meters_t mid = t.start + half;
+      gap =
+        std::min (gap, bus_parts::apart_along (along, mid, length ()) - half);
+    }
+    return (1.f - smoothstep (meters_value (settled),
+                              meters_value (open),
+                              meters_value (gap))) *
+           blend_weight[one];
+  }
+
   position_t BusLine::point (meters_t along) const {
     if (empty () || !std::isfinite (meters_value (along)))
       return position (Vec3 ());
@@ -1097,7 +1115,12 @@ namespace moppe::game {
         return pose;
       }
 
-      void take_seat (GameLogicState& logic, const BusPose& pose) {
+      void take_seat (GameLogicState& logic,
+                      const BusLine& line,
+                      const BusPose& pose) {
+        logic.m_train_enclosure = line.railway ()
+                                    ? line.tunnel_framing (pose.along)
+                                    : blend_weight_t {};
         logic.m_seat_position =
           logic.m_doing == Doing::on_the_ferry ()
             // In the middle of the bench at the end she was heading for
@@ -1187,6 +1210,7 @@ namespace moppe::game {
     session.set_mode (passenger_mode (line));
     bus_parts::take_seat (
       logic,
+      line,
       bus_parts::ferry_end (bus_parts::near_copy (*pose,
                                                   session.walker ().position (),
                                                   line.period ()),
@@ -1224,7 +1248,7 @@ namespace moppe::game {
       bus_parts::near_copy (*pose, logic.m_seat_position, line.period ()),
       line,
       logic.m_bus_seat);
-    bus_parts::take_seat (logic, here);
+    bus_parts::take_seat (logic, line, here);
     if (logic.m_bus_alight && here.at_stop)
       bus_parts::step_down (session, here, line);
   }

@@ -159,22 +159,29 @@ namespace moppe::game {
     case Doing::Way::train: {
       // Window seat in the first coach, looking towards the platform.
       rig.ahead = m_logic.m_seat_heading;
-      const auto left = unit_direction (normalized (cross (
+      const direction_t left = unit_direction (normalized (cross (
         direction_value (m_logic.m_seat_up), direction_value (rig.ahead))));
       rig.eye =
         m_logic.m_seat_position +
         quantity_cast<isq::position_vector> (
           along (left, 0.84f * u::m) - along (m_logic.m_seat_up, 0.13f * u::m));
-      rig.pivot = m_logic.m_seat_position;
+      // Fly down over the centre of the roof before the portal. The
+      // collision limit remains a guard for orbiting under the arch.
+      const auto low = m_logic.m_train_enclosure.numerical_value_in (one);
+      rig.pivot = m_logic.m_seat_position +
+                  quantity_cast<isq::position_vector> (
+                    along (m_logic.m_seat_up, 1.68f * low * u::m));
       rig.velocity = m_logic.m_seat_velocity;
       if (m_logic.m_cam_mode == CAM_HELMET)
         rig.ahead = left;
       else
-        rig.ahead = unit_direction (Quaternion::rotate (
-          direction_value (rig.ahead), Vec3 (0, 1, 0), 0.25f * u::rad));
-      rig.distance = 42.0f * u::m;
-      rig.nearest = 12.0f * u::m;
-      rig.elevation = 38.0f * u::deg;
+        rig.ahead =
+          unit_direction (Quaternion::rotate (direction_value (rig.ahead),
+                                              Vec3 (0, 1, 0),
+                                              .25f * (1.f - low) * u::rad));
+      rig.distance = (42.f - 32.f * low) * u::m;
+      rig.nearest = (12.f - 6.f * low) * u::m;
+      rig.elevation = (38.f - 34.8f * low) * u::deg;
       break;
     }
     case Doing::Way::bus: {

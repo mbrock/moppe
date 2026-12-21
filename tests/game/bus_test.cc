@@ -100,6 +100,24 @@ MOPPE_TEST (express_cruises_through_the_world_seam) {
   }
 }
 
+MOPPE_TEST (express_camera_settles_before_the_arch_and_releases_after_it) {
+  const plan_extent_t period = plan_extent (1000.f * u::m, 1000.f * u::m);
+  terrain::Road loop = bus_test_loop ();
+  const BusLine open (loop, {}, period, BusLine::Service::rail);
+  MOPPE_CHECK (open.tunnel_framing (100.f * u::m) == blend_weight_t {});
+  // From 20 m to 220 m. The entire approach lies on the previous lap.
+  loop.tunnels.push_back ({ 5, 55 });
+  const BusLine line (loop, {}, period, BusLine::Service::rail);
+  const auto low = [&] (meters_t s) { return line.tunnel_framing (s); };
+  MOPPE_CHECK (low (880.f * u::m) == blend_weight_t {});
+  MOPPE_CHECK (low (930.f * u::m) == .5f * blend_weight[one]);
+  MOPPE_CHECK (low (-70.f * u::m) == low (930.f * u::m));
+  for (int i = 980; i <= 1260; ++i)
+    MOPPE_CHECK (low (i * u::m) == 1.f * blend_weight[one]);
+  MOPPE_CHECK (low (310.f * u::m) == .5f * blend_weight[one]);
+  MOPPE_CHECK (low (360.f * u::m) == blend_weight_t {});
+}
+
 MOPPE_TEST (train_boarding_requires_a_stopped_train_at_your_platform) {
   const auto period = plan_extent (1000.0f * u::m, 1000.0f * u::m);
   const auto entrance = position (Vec3 (0, 0, 494));

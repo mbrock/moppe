@@ -135,6 +135,8 @@ namespace moppe::game {
     direction_t m_seat_heading = unit_direction (Vec3 (0, 0, 1));
     direction_t m_seat_up = unit_direction (Vec3 (0, 1, 0));
     velocity_t m_seat_velocity = velocity (Vec3 ());
+    // Derived with the seat pose. One where the express needs a low camera.
+    blend_weight_t m_train_enclosure {};
     // On the bus: which of them (BusLine::where), which seat (0 the
     // front row's by the door, 1 beside it), and whether the rider has
     // asked to get off at the next stop.
