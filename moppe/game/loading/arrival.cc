@@ -5,6 +5,7 @@
 #include <moppe/game/boatyard.hh>
 #include <moppe/game/demo_staging.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/garage_slab.hh>
 #include <moppe/game/guest_book.hh>
 #include <moppe/game/market.hh>
 #include <moppe/game/memory_report.hh>
@@ -22,6 +23,7 @@
 #include <moppe/profile.hh>
 #include <moppe/shared/model_mesh.hh>
 
+#include <array>
 #include <chrono>
 #include <future>
 #include <iomanip>
@@ -253,7 +255,8 @@ namespace moppe {
       // both the turning rider and the passing lane.
       const auto driveway = [&] (const char* name,
                                  std::span<const plan_position_t> drive,
-                                 std::span<const position_t> walk = {}) {
+                                 std::span<const position_t> walk = {},
+                                 std::optional<plan_position_t> apron = {}) {
         if (drive.size () < 2)
           return;
         const auto d = plan_value (direction_of (drive[1] - drive[0]));
@@ -270,13 +273,36 @@ namespace moppe {
         }
         m_signs.add_driveway (post, m_sign_names.size (), name, drive, walk);
         m_sign_names.emplace_back (name);
-        m_generated_world->add_driveway (drive);
-        std::cerr << "moppe: " << name << " driveway "
-                  << meters_value (length (drive.back () - drive.front ()))
+        // Park short of the working bays. The gravel continues all
+        // the way to the concrete, even where nobody should stop.
+        if (apron) {
+          std::vector tread (drive.begin (), drive.end ());
+          tread.push_back (*apron);
+          m_generated_world->add_driveway (tread);
+        } else
+          m_generated_world->add_driveway (drive);
+        // The stopping point can sit beside a gate. Wear in the same
+        // short walk from the car door that the site survey checked.
+        if (!walk.empty () &&
+            length (plan (walk.front ()) - drive.back ()) > .1f * u::m)
+          m_generated_world->add_footpath (
+            std::array { drive.back (), plan (walk.front ()) });
+        meters_t run {};
+        for (std::size_t i = 1; i < drive.size (); ++i)
+          run += length (drive[i] - drive[i - 1]);
+        std::cerr << "moppe: " << name << " driveway " << meters_value (run)
                   << " m from " << plan_value (drive.front ()) << " to "
                   << plan_value (drive.back ()) << '\n';
       };
       driveway ("Fire station", m_places.base.garage.driveway);
+      if (const auto& yard = m_places.base.vehicle_garage;
+          !yard.driveway.empty ())
+        driveway ("Radar",
+                  yard.driveway,
+                  {},
+                  plan (yard.at) + along (direction_of (yard.driveway.back () -
+                                                        plan (yard.at)),
+                                          garage_slab::front));
       if (const auto& site = m_places.riga.fukusima) {
         driveway ("Fukušima", site->driveway, site->approach);
         const auto& house = site->sauna;
@@ -316,30 +342,24 @@ namespace moppe {
       }
       blazes.clear ();
       if (const auto& day = m_places.layout.market) {
-        const auto& roads = m_generated_world->road_surface ();
         for (const auto& port : day->ports) {
           const auto& trail = port.walk;
-          for (const auto& strip : port.treads (roads))
-            m_generated_world->add_footpath (strip);
+          m_generated_world->add_footpath (port.tread ());
           const auto sign = port.name + "  ·  Hamn";
           m_signs.add_path (
             trail.post, m_sign_names.size (), sign, trail.points);
           m_sign_names.push_back (sign);
         }
         for (const auto& e : day->errands)
-          for (const auto& strip : e.walk.treads (roads, e.fork))
-            m_generated_world->add_footpath (strip);
+          m_generated_world->add_footpath (e.walk.tread (e.fork));
         for (const auto& pair : day->neighbours) {
-          for (const auto& strip : pair.walk.treads (roads, 1))
-            m_generated_world->add_footpath (strip);
+          m_generated_world->add_footpath (pair.walk.tread (1));
           if (pair.roof)
-            for (const auto& strip : pair.roof->through.treads (roads))
-              m_generated_world->add_footpath (strip);
+            m_generated_world->add_footpath (pair.roof->through.tread ());
         }
         for (const auto& trip : day->suppers)
           for (const auto& detour : trip.detours)
-            for (const auto& strip : detour.treads (roads))
-              m_generated_world->add_footpath (strip);
+            m_generated_world->add_footpath (detour.tread ());
       }
       // Register railway rock tunnel bores in RoadSurface before uploading the
       // GPU road SSBO so terrain/foliage portal cutouts, Box3D holes, rain
@@ -629,7 +649,7 @@ namespace moppe {
             // settle before the first frame without advancing play.
             session ().settle_bike ();
             const auto& garage = m_places.base.vehicle_garage;
-            if (garage.valid) {
+            if (garage.valid && garage.driveway.empty ()) {
               const auto across = plan (garage.at) - spot;
               if (length (across) > 1.f * u::m)
                 heading =

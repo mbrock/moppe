@@ -267,7 +267,7 @@ namespace moppe::game {
 
       // The scripted truck stops 32 m from the bay. Keep its tail and
       // nose on the forecourt, including the last metre of braking.
-      constexpr auto fire_setback = 42.f * u::m;
+      constexpr auto bay_setback = 42.f * u::m;
 
       terrain::GradingPad
       fire_pad (const PlaceGround& g, position_t at, direction_t out) {
@@ -291,11 +291,43 @@ namespace moppe::game {
         };
       }
 
+      terrain::GradingPad
+      workshop_pad (const PlaceGround& g, position_t at, direction_t out) {
+        // One continuous terrace under the whole asymmetric slab. Cover
+        // the vertices of the terrain triangles that cross its edges too.
+        // A separate strip leaves notches at the corners of the apron.
+        constexpr auto margin = 6.5f * u::m;
+        const auto centre =
+          moved (moved (at, left_of (out), garage_slab::centre_x),
+                 out,
+                 garage_slab::centre_z);
+        return {
+          .center = plan (centre),
+          .forward = plan_dir (out),
+          .half_x = garage_slab::half_x + margin,
+          .half_z = garage_slab::half_z + margin,
+          .corner_radius = 1.6f * u::m,
+          .elevation = terrain::SiteEarthworks::balanced_elevation (
+            g.ground,
+            plan (at),
+            plan_dir (out),
+            vehicle_garage_half_width + 2.f * u::m,
+            vehicle_garage_half_depth + 2.f * u::m,
+            g.sea_level + 1.25f * u::m),
+          .min_batter = 4.5f * u::m,
+          .max_batter = 14.f * u::m,
+        };
+      }
+
       // Survey the same tracks coming and going. A good centreline on
       // the raw field can still have a ditch or a lip on the formed road.
-      bool fire_access (const PlaceGround& g, position_t at, direction_t out) {
+      bool road_access (const PlaceGround& g,
+                        position_t at,
+                        direction_t out,
+                        const terrain::GradingPad& terrace,
+                        const terrain::ElevationField& sheet = {}) {
         const auto& roads = *g.roads;
-        const auto join = plan (moved (at, out, fire_setback));
+        const auto join = plan (moved (at, out, bay_setback));
         const auto main = roads.link (roads.nearest (join));
         if (!main)
           return false;
@@ -307,7 +339,7 @@ namespace moppe::game {
         }
 
         terrain::SiteEarthworks pad (g.period);
-        pad.add (fire_pad (g, at, out));
+        pad.add (terrace);
         const auto f = plan_dir (out);
         const auto l = left_of (f);
         const auto wheel = [&] (plan_position_t p) {
@@ -318,7 +350,7 @@ namespace moppe::game {
         for (const int turn : { -1, 1 }) {
           const auto side = turn > 0 ? l : -l;
           const auto bend = join - along (f, 8.f * u::m);
-          auto prev = pad.pads ().front ().elevation;
+          auto prev = terrace.elevation;
           auto other = prev;
           for (int i = -26; i <= 21; ++i) {
             const auto theta = tau * (std::clamp (i, 0, 13) / 52.f);
@@ -332,6 +364,10 @@ namespace moppe::game {
             if (abs (a - prev) > .21f * u::m || abs (b - other) > .21f * u::m ||
                 abs (a - b) > .25f * u::m || g.water (p) >= std::min (a, b))
               return false;
+            if (sheet)
+              for (const auto q : { p - axle, p, p + axle })
+                if (!dry_at_point (g, sheet, at_height (q, m0), m0))
+                  return false;
             prev = a;
             other = b;
             const auto road = roads.nearest (p);
@@ -357,6 +393,181 @@ namespace moppe::game {
         if (px > 100.0f * u::m && pz > 100.0f * u::m)
           return std::min (px, pz);
         return 2000.0f * u::m;
+      }
+
+      // Check the whole terrace including the stair end, room for the
+      // outer bays to turn in, and the toe of the batter. Keep the fill
+      // shallow enough to run out within the 4.5 m we survey here.
+      bool workshop_ground (const PlaceGround& g,
+                            const terrain::ElevationField& sheet,
+                            const terrain::GradingPad& pad) {
+        const auto left = left_of (pad.forward);
+        const auto clear = [&] (meters_t x, meters_t z) {
+          const auto p = pad.center + along (left, x) + along (pad.forward, z);
+          const auto h = g.ground (p);
+          if (abs (h - pad.elevation) > 2.f * u::m ||
+              g.water (p) + .8f * u::m > std::min (pad.elevation, h) ||
+              (sheet && sheet (p) > h + .01f * u::m))
+            return false;
+          const auto road = g.roads->nearest (p);
+          return !road.found || abs (road.across) >=
+                                  road.half_width + road.shoulder + 4.f * u::m;
+        };
+        // Hit the slab corners and the foot of the stairs exactly.
+        for (const auto x : { -garage_slab::half_x, garage_slab::half_x })
+          for (const auto z : { -garage_slab::half_z, garage_slab::half_z })
+            if (!clear (x, z))
+              return false;
+        if (!clear (vehicle_garage_half_width + .9f * u::m -
+                      garage_slab::centre_x,
+                    garage_slab::front - garage_slab::centre_z))
+          return false;
+        for (int i = -5; i <= 5; ++i)
+          for (int j = -4; j <= 4; ++j)
+            if (!clear ((pad.half_x + pad.min_batter) * (i / 5.f),
+                        (pad.half_z + pad.min_batter) * (j / 4.f)))
+              return false;
+        return true;
+      }
+
+      // The centre dish disappears at 650 m. Look from a driver's seat
+      // to its swivelling hub, counting the metres of low ray in canopy
+      // as in route_moments. Favour an open valley under that same ray.
+      std::optional<meters_t> radar_view (const PlaceGround& g,
+                                          const position_t& eye,
+                                          const position_t& at,
+                                          const direction_t& out) {
+        const auto dish = moved (at, out, programming_house_radar_z);
+        const auto ray =
+          terrain::torus_offset (plan (eye), plan (dish), g.period);
+        const auto range = length (ray);
+        if (range < 150.f * u::m || range > 600.f * u::m)
+          return {};
+        const auto hub =
+          y_of (at) + programming_house_roof_deck_y + 2.79f * u::m;
+        const auto rise = hub - y_of (eye);
+        // A steep line from below goes into the edge of the roof.
+        if (rise > range * .18f)
+          return {};
+        const auto steps =
+          int (std::ceil (scalar_value (range / (5.f * u::m))));
+        meters_t leaves {}, hollow {};
+        for (int i = 1; i < steps; ++i) {
+          const auto share = float (i) / steps;
+          const auto p = plan (eye) + ray * share;
+          const auto bed =
+            terrain::surface_elevation_value (g.ground (p)) * u::m;
+          const auto gap = y_of (eye) + rise * share - bed;
+          if (gap < .60f * u::m)
+            return {};
+          if (gap < 8.f * u::m && g.forest && range * share > 6.f * u::m) {
+            leaves += range / steps * g.forest (p).numerical_value_in (one);
+            if (leaves > 20.f * u::m)
+              return {};
+          }
+          hollow += std::min (40.f * u::m, gap) / steps;
+        }
+        const auto facing =
+          dot (plan_value (direction_of (ray)), plan_value (plan_dir (out)));
+        return hollow - leaves - 6.f * u::m * facing +
+               std::min (rise, 30.f * u::m) * .25f;
+      }
+
+      struct WorkshopSite {
+        position_t at;
+        direction_t out;
+        plan_position_t viewpoint;
+      };
+
+      std::optional<WorkshopSite>
+      workshop_site (const PlaceGround& g,
+                     const terrain::ElevationField& sheet,
+                     const PlacesPlan* places,
+                     const terrain::RouteGraph* routes,
+                     position_t spawn,
+                     position_t station) {
+        if (!routes || !g.roads || world_span (g.period) < 5000.f * u::m)
+          return {};
+        // One sparse set of road readings supplies both the mouths of
+        // drives and the views from other bends, including across a seam.
+        struct Stop {
+          position_t at;
+          direction_t across;
+          bool approach;
+          bool track;
+        };
+        std::vector<Stop> stops;
+        using Tier = terrain::WayTier;
+        for (const auto& way : routes->ways) {
+          if (way.abandoned > age_t {} || way.tier > Tier::ForestTrack)
+            continue;
+          std::optional<plan_position_t> last;
+          for (const auto p : way.points) {
+            if (last && length (p - *last) < 32.f * u::m)
+              continue;
+            last = p;
+            const auto range =
+              length (terrain::torus_offset (plan (spawn), p, g.period));
+            if (range < 1800.f * u::m || range > 6000.f * u::m)
+              continue;
+            const auto lane = g.roads->nearest (p);
+            if (!lane.found || lane.kind != terrain::Road::Kind::Road ||
+                lane.tunnel || abs (lane.across) > 1.f * u::m ||
+                !g.roads->link (lane))
+              continue;
+            const auto across =
+              left_of (unit_direction (lift (plan_value (lane.direction))));
+            const auto mid = moved (
+              terrain::at_elevation (p, lane.centre), across, lane.across);
+            stops.push_back ({ terrain::nearest_image (mid, spawn, g.period),
+                               across,
+                               way.tier != Tier::Highway &&
+                                 lane.tier != Tier::Highway && !lane.bridge &&
+                                 lane.to_end >= 20.f * u::m,
+                               way.tier == Tier::ForestTrack });
+          }
+        }
+
+        std::optional<WorkshopSite> best;
+        meters_t score {};
+        for (const auto& stop : stops) {
+          if (!stop.approach)
+            continue;
+          for (const auto out : { stop.across, -stop.across }) {
+            const auto site = moved (stop.at, -out, bay_setback);
+            // Even the outermost runway (1.5 * 1450 m) and its flying
+            // field, and both launch complexes, stay inside 2.5 km.
+            if (flat_dist (site, spawn, g.period) < 2500.f * u::m ||
+                flat_dist (site, station, g.period) < 130.f * u::m ||
+                !dry_at_point (g, sheet, site, 1.2f * u::m))
+              continue;
+            const auto relief = footprint_relief (g, site, 14.f * u::m);
+            if (relief > 2.8f * u::m || !clear_apron (g, site, out))
+              continue;
+            const auto pad = workshop_pad (g, site, out);
+            if (!workshop_ground (g, sheet, pad) ||
+                !clear_of_places (
+                  places, routes, site, 36.f * u::m, g.period) ||
+                !clear_of_places (
+                  places, routes, stop.at, 20.f * u::m, g.period) ||
+                !road_access (g, site, out, pad, sheet))
+              continue;
+            const auto at = terrain::at_elevation (plan (site), pad.elevation);
+            for (const auto& other : stops) {
+              const auto eye = moved (other.at, world_up, 1.6f * u::m);
+              const auto view = radar_view (g, eye, at, out);
+              if (!view)
+                continue;
+              const auto merit =
+                *view - 3.f * relief + (stop.track ? 3.f * u::m : m0);
+              if (!best || merit > score) {
+                best = WorkshopSite { at, out, plan (eye) };
+                score = merit;
+              }
+            }
+          }
+        }
+        return best;
       }
 
       // Searches concentric rings around `origin` for a dry, flat, road-free
@@ -541,10 +752,19 @@ namespace moppe::game {
     const auto seg_dist = [&] (const position_t& a, const position_t& b) {
       return point_to_segment_dist (at, a, b, base.period);
     };
-    if (base.vehicle_garage.valid &&
-        dist_to (base.vehicle_garage.at) <
-          vehicle_garage_half_width + 4.5f * u::m + margin)
-      return false;
+    const auto& vg = base.vehicle_garage;
+    if (vg.valid) {
+      if (dist_to (vg.at) < vehicle_garage_half_width + 4.5f * u::m + margin)
+        return false;
+      if (!vg.driveway.empty ()) {
+        const auto mouth = at_height (vg.driveway.front (), m0);
+        const auto yard = at_height (vg.driveway.back (), m0);
+        if (dist_to (yard) < 14.f * u::m + margin ||
+            dist_to (mouth) < 11.f * u::m + margin ||
+            seg_dist (yard, mouth) < 6.f * u::m + margin)
+          return false;
+      }
+    }
     if (base.garage.valid) {
       if (dist_to (base.garage.at) < 9.5f * u::m + margin)
         return false;
@@ -630,7 +850,7 @@ namespace moppe::game {
               left_of (unit_direction (lift (plan_value (lane.direction))));
             for (const auto dir : { across, -across }) {
               const auto centre = moved (mid, across, lane.across);
-              const auto raw = moved (centre, -dir, fire_setback);
+              const auto raw = moved (centre, -dir, bay_setback);
               const auto at = terrain::at_elevation (
                 moppe::plan (raw), ground.ground (moppe::plan (raw)));
               if (!clear_of_roads (ground, at, 10.f * u::m) ||
@@ -654,13 +874,13 @@ namespace moppe::game {
                                   .8f * u::m) ||
                   !clear_of_roads (
                     ground, moved (centre, dir, 18.f * u::m), 4.f * u::m) ||
-                  !fire_access (ground, at, dir))
+                  !road_access (ground, at, dir, fire_pad (ground, at, dir)))
                 continue;
               best_score = score;
               best_at = at;
               best_dir = dir;
               plan.garage.driveway.clear ();
-              for (auto d = fire_setback; d >= 8.f * u::m; d -= 2.f * u::m)
+              for (auto d = bay_setback; d >= 8.f * u::m; d -= 2.f * u::m)
                 plan.garage.driveway.push_back (
                   moppe::plan (moved (at, dir, d)));
             }
@@ -735,70 +955,73 @@ namespace moppe::game {
     const position_t drive_end =
       moved (plan.garage.at, plan.garage.forward, 56.0f * u::m);
 
-    // 2. Compact 5-Bay Trailhead Garage across the trailhead yard from spawn,
-    // facing inward toward the spawn yard, on its own balanced cut-and-fill
-    // foundation terrace + concrete apron.
+    // 2. Keep the workshop, Programming House and all three dishes on
+    // one terrace. Only bring them back to the yard if the land says no.
     {
+      auto& vg = plan.vehicle_garage;
       meters_t best_score = 1e9f * u::m;
       position_t best_at =
         moved (moved (spawn, -left, 18.0f * u::m), -fwd, 12.0f * u::m);
       direction_t best_dir = level_dir (displacement_t (spawn - best_at));
       bool best_clear = false;
 
-      for (meters_t r = 18.0f * u::m; r <= 48.0f * u::m; r += 5.0f * u::m) {
-        const int steps = 16;
-        for (int k = 0; k < steps; ++k) {
-          const radians_t a = tau * (static_cast<float> (k) / steps);
-          const direction_t off =
-            unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
-          const position_t cand_raw = moved (spawn, off, r);
-          if (flat_dist (cand_raw, plan.garage.at, plan.period) < 22.0f * u::m)
-            continue;
-          if (point_to_segment_dist (
-                cand_raw, drive_start, drive_end, plan.period) < 17.0f * u::m)
-            continue;
-          if (!clear_of_roads (ground, cand_raw, 13.0f * u::m))
-            continue;
-          const position_t cand = terrain::at_elevation (
-            moppe::plan (cand_raw), ground.ground (moppe::plan (cand_raw)));
-          if (!dry_footprint (
-                ground, water_sheet, cand, 13.0f * u::m, 1.2f * u::m))
-            continue;
-          const meters_t rel = footprint_relief (ground, cand, 12.0f * u::m);
-          if (rel > 2.8f * u::m)
-            continue;
-          const direction_t dir = level_dir (displacement_t (spawn - cand));
-          // Make sure the front apron stays clear of the fire lane & road.
-          const position_t apron_mid = moved (cand, dir, 9.0f * u::m);
-          if (point_to_segment_dist (
-                apron_mid, drive_start, drive_end, plan.period) < 13.0f * u::m)
-            continue;
-          // Prefer a free apron but keep the best viable fallback in a
-          // constrained yard, rather than reverting to an untested site.
-          const bool clear =
-            clear_apron (ground, cand, dir) &&
-            slab_clear_of (
-              cand, dir, plan.garage.at, fire_terrace, plan.period);
-          const meters_t score = rel * 9.0f + abs (r - 24.0f * u::m) * 0.25f;
-          if (clear != best_clear ? clear : score < best_score) {
-            best_score = score;
-            best_at = cand;
-            best_dir = dir;
-            best_clear = clear;
+      if (const auto site = workshop_site (
+            ground, water_sheet, places, routes, spawn, plan.garage.at)) {
+        best_at = site->at;
+        best_dir = site->out;
+        vg.viewpoint = site->viewpoint;
+        for (auto d = bay_setback; d >= 16.f * u::m; d -= 2.f * u::m)
+          vg.driveway.push_back (moppe::plan (moved (best_at, best_dir, d)));
+      } else {
+        for (meters_t r = 18.0f * u::m; r <= 48.0f * u::m; r += 5.0f * u::m) {
+          const int steps = 16;
+          for (int k = 0; k < steps; ++k) {
+            const radians_t a = tau * (static_cast<float> (k) / steps);
+            const direction_t off =
+              unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
+            const position_t cand_raw = moved (spawn, off, r);
+            if (flat_dist (cand_raw, plan.garage.at, plan.period) <
+                22.0f * u::m)
+              continue;
+            if (point_to_segment_dist (
+                  cand_raw, drive_start, drive_end, plan.period) < 17.0f * u::m)
+              continue;
+            if (!clear_of_roads (ground, cand_raw, 13.0f * u::m))
+              continue;
+            const position_t cand = terrain::at_elevation (
+              moppe::plan (cand_raw), ground.ground (moppe::plan (cand_raw)));
+            if (!dry_footprint (
+                  ground, water_sheet, cand, 13.0f * u::m, 1.2f * u::m))
+              continue;
+            const meters_t rel = footprint_relief (ground, cand, 12.0f * u::m);
+            if (rel > 2.8f * u::m)
+              continue;
+            const direction_t dir = level_dir (displacement_t (spawn - cand));
+            // Make sure the front apron stays clear of the fire lane & road.
+            const position_t apron_mid = moved (cand, dir, 9.0f * u::m);
+            if (point_to_segment_dist (
+                  apron_mid, drive_start, drive_end, plan.period) <
+                13.0f * u::m)
+              continue;
+            // Prefer a free apron but keep the best viable fallback in a
+            // constrained yard, rather than reverting to an untested site.
+            const bool clear =
+              clear_apron (ground, cand, dir) &&
+              slab_clear_of (
+                cand, dir, plan.garage.at, fire_terrace, plan.period);
+            const meters_t score = rel * 9.0f + abs (r - 24.0f * u::m) * 0.25f;
+            if (clear != best_clear ? clear : score < best_score) {
+              best_score = score;
+              best_at = cand;
+              best_dir = dir;
+              best_clear = clear;
+            }
           }
         }
       }
 
-      const terrain::SurfaceElevation pad_y =
-        terrain::SiteEarthworks::balanced_elevation (
-          ground.ground,
-          moppe::plan (best_at),
-          plan_dir (best_dir),
-          vehicle_garage_half_width + 2.0f * u::m,
-          vehicle_garage_half_depth + 2.0f * u::m,
-          min_dry);
-      auto& vg = plan.vehicle_garage;
-      vg.at = terrain::at_elevation (moppe::plan (best_at), pad_y);
+      const auto terrace = workshop_pad (ground, best_at, best_dir);
+      vg.at = terrain::at_elevation (moppe::plan (best_at), terrace.elevation);
       vg.forward = best_dir;
       vg.floor_height = 0.06f * u::m;
       const Mat4 vgf = structure_frame (vg.at, vg.forward);
@@ -817,25 +1040,7 @@ namespace moppe::game {
       }
       vg.valid = true;
 
-      // One continuous terrace under the whole slab. Cover the vertices
-      // of the terrain triangles that cross its edges too. A separate
-      // drive strip leaves two notches where its rounded corners meet
-      // the main building.
-      constexpr meters_t margin = 6.5f * u::m;
-      const auto centre =
-        moved (moved (vg.at, left_of (vg.forward), garage_slab::centre_x),
-               vg.forward,
-               garage_slab::centre_z);
-      plan.earthworks.add ({
-        .center = moppe::plan (centre),
-        .forward = plan_dir (vg.forward),
-        .half_x = garage_slab::half_x + margin,
-        .half_z = garage_slab::half_z + margin,
-        .corner_radius = 1.6f * u::m,
-        .elevation = pad_y,
-        .min_batter = 4.5f * u::m,
-        .max_batter = 14.0f * u::m,
-      });
+      plan.earthworks.add (terrace);
       // Resolve overlapping slopes in favour of the narrower fire bay.
       plan.earthworks.add (fire_terrace);
     }
@@ -885,12 +1090,13 @@ namespace moppe::game {
                 ground, water_sheet, cand, 4.5f * u::m, 1.0f * u::m))
             continue;
           const meters_t rel = footprint_relief (ground, cand, 4.5f * u::m);
-          // Keep the walk and the sightline to the bays open.
+          // Keep the walk to the bays open only when they share this yard.
           const auto& vg = plan.vehicle_garage;
           const bool clear =
-            point_to_segment_dist (cand, spawn, vg.at, plan.period) >=
-              10.f * u::m &&
-            slab_clear_of (vg.at, vg.forward, cand, terrace, plan.period);
+            !vg.driveway.empty () ||
+            (point_to_segment_dist (cand, spawn, vg.at, plan.period) >=
+               10.f * u::m &&
+             slab_clear_of (vg.at, vg.forward, cand, terrace, plan.period));
           const meters_t score =
             rel * 8.0f + abs (from_spawn - 20.0f * u::m) * 0.25f;
           if (clear != best_clear ? clear : score < best_score) {
@@ -901,8 +1107,10 @@ namespace moppe::game {
         }
       }
       const direction_t h_fwd =
-        level_dir (displacement_t (spawn - best_at) * .5f +
-                   displacement_t (plan.garage.at - best_at) * .5f);
+        plan.garage.driveway.empty ()
+          ? level_dir (displacement_t (spawn - best_at) * .5f +
+                       displacement_t (plan.garage.at - best_at) * .5f)
+          : level_dir (displacement_t (spawn - best_at));
       const terrain::SurfaceElevation pad_y =
         terrain::SiteEarthworks::balanced_elevation (ground.ground,
                                                      moppe::plan (best_at),
@@ -1488,6 +1696,10 @@ namespace moppe::game {
       }
     }
 
+    if (const auto view = plan.vehicle_garage.viewpoint)
+      std::cerr << "moppe: radar seen from road at "
+                << meters_value (x_of (*view)) << ", "
+                << meters_value (z_of (*view)) << '\n';
     std::cerr << "moppe: base: vehicle garage at "
               << std::lround (position_value (plan.vehicle_garage.at)[0])
               << ", "
@@ -1535,6 +1747,21 @@ namespace moppe::game {
           { moved (moved (base.vehicle_garage.at, l, x), f, 7.5f * u::m),
             9.0f * u::m,
             true });
+        if (!base.vehicle_garage.driveway.empty ())
+          places.clearings.push_back (
+            { moved (moved (base.vehicle_garage.at, l, x), f, 16.f * u::m),
+              8.f * u::m,
+              true });
+      }
+      if (!base.vehicle_garage.driveway.empty ()) {
+        const auto& vg = base.vehicle_garage;
+        for (auto d = 22.f * u::m; d <= bay_setback; d += 6.f * u::m)
+          places.clearings.push_back (
+            { moved (vg.at, f, d), 6.f * u::m, true });
+        const auto mouth = moved (vg.at, f, bay_setback - 4.f * u::m);
+        for (auto side : { -6.f * u::m, 6.f * u::m })
+          places.clearings.push_back (
+            { moved (mouth, l, side), 5.f * u::m, true });
       }
     }
     if (base.garage.valid) {
@@ -1562,8 +1789,8 @@ namespace moppe::game {
       else {
         // Clear the inside of both turns for the rear axle, overhang
         // and a view up the road before the cab enters traffic.
-        const auto mouth = moved (
-          base.garage.at, base.garage.forward, fire_setback - 4.f * u::m);
+        const auto mouth =
+          moved (base.garage.at, base.garage.forward, bay_setback - 4.f * u::m);
         for (auto side : { -6.f * u::m, 6.f * u::m })
           places.clearings.push_back (
             { moved (mouth, left_of (base.garage.forward), side),

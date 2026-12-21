@@ -476,10 +476,13 @@
                          (extent ,(if (eq mode :paint) 'half
                                       '(+ half (swizzle shape :w)
                                           (* 1.6 (swizzle road-shape :w))))))
-                    (if (and (> half 2.0) (<= dist extent)
-                             (> (buffer-element ,index (+ (road-data s)
-                                                          (uint 2))) (uint 0)))
-                        extent 0.0))))
+                    (if (> (buffer-element ,index (+ (road-data s)
+                                                      (uint 2))) (uint 0))
+                        (if (and (> half 2.0) (<= dist extent)) extent 0.0)
+                        ;; A worn walk crossing a formed trail leaves all
+                        ;; of its bank intact. Only the paint can win.
+                        ,(if (eq mode :paint) 0.0
+                             '(if (< half 1.0) -6.0 0.0))))))
               (priority
                 (only-where (or (= kind 2.0) (= kind 3.0) (= kind 6.0)) bank
                   (let* ((span (buffer-element ,segments (+ (* s (uint 3))

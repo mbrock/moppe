@@ -2,9 +2,9 @@
 #define MOPPE_GAME_TRAILHEAD_BASE_HH
 
 // The trailhead homestead and engineered world landmarks:
-// - At the trailhead spawn: a compact 5-bay Nordic timber garage for everyday
-//   land vehicles (tractor, jeep, caddy, rally car, pickup), and a walkable
-//   little Swedish cottage across the yard.
+// - At the trailhead spawn: a walkable little Swedish cottage.
+// - On a roadside shoulder: the five-bay timber workshop and Programming
+//   House with its three radars (fallback at the trailhead).
 // - Country road: the fire bay and its rescue lane (fallback at trailhead).
 // - Out in the world: a bush airfield (graded asphalt runway + helipad for the
 //   propeller plane and helicopter), remote Survey Shuttle and NASA LC-39A
@@ -46,7 +46,7 @@ namespace moppe::game {
     bool valid = false;
   };
 
-  // Compact 5-bay trailhead garage for everyday land vehicles.
+  // The workshop, offices, staircase and radars share one terrace.
   struct VehicleGaragePlan {
     static constexpr std::size_t bay_count = 5;
     position_t at {};
@@ -58,6 +58,10 @@ namespace moppe::game {
                                                   Machine::rally_car,
                                                   Machine::pickup };
     std::array<position_t, bay_count> bay_spots {};
+    // Road first, then the forecourt. The sighting is from a public
+    // road within range of the centre dish. Both empty at the trailhead.
+    std::vector<plan_position_t> driveway;
+    std::optional<plan_position_t> viewpoint;
     bool valid = false;
   };
 
@@ -107,7 +111,7 @@ namespace moppe::game {
   };
 
   struct TrailheadBasePlan {
-    // Trailhead compound: fire bay, 5-bay vehicle garage, and little house.
+    // Fire station, radar workshop and little house.
     GaragePlan garage;
     VehicleGaragePlan vehicle_garage;
     LittleHousePlan house;
@@ -138,7 +142,7 @@ namespace moppe::game {
   };
 
   // True when `at` stays clear of the trailhead structures, airfield, launch
-  // pads, and fire-truck driveway by at least `margin`.
+  // pads, and driveways by at least `margin`.
   [[nodiscard]] bool clear_of_trailhead_base (const TrailheadBasePlan& base,
                                               const position_t& at,
                                               meters_t margin = 6.0f * u::m);
@@ -151,7 +155,7 @@ namespace moppe::game {
   inline constexpr meters_t garage_bay_half_width = 2.25f * u::m;
   inline constexpr meters_t garage_bay_height = 3.65f * u::m;
 
-  // Compact 5-bay trailhead garage dimensions in its local frame.
+  // Compact 5-bay workshop dimensions in its local frame.
   inline constexpr meters_t vehicle_garage_bay_width = 4.6f * u::m;
   inline constexpr meters_t vehicle_garage_half_width =
     0.5f * static_cast<float> (VehicleGaragePlan::bay_count) *
@@ -162,7 +166,7 @@ namespace moppe::game {
   inline constexpr meters_t vehicle_garage_apron_depth = 5.5f * u::m;
 
   // Second-story Programming House (coding & mission-control loft) perched
-  // directly above the 5-bay trailhead garage, topped with 3 rotating radars.
+  // directly above the workshop, topped with 3 rotating radars.
   inline constexpr meters_t programming_house_floor_y = 3.88f * u::m;
   inline constexpr meters_t programming_house_wall_height = 3.12f * u::m;
   inline constexpr meters_t programming_house_roof_y =
@@ -179,7 +183,7 @@ namespace moppe::game {
   };
   inline constexpr meters_t programming_house_radar_z = -0.35f * u::m;
 
-  // Local x centre of bay `col` (0..4) in the 5-bay trailhead garage.
+  // Local x centre of bay `col` (0..4) in the workshop.
   [[nodiscard]] inline meters_t vehicle_garage_bay_x (std::size_t col) {
     return -vehicle_garage_half_width +
            (0.5f + static_cast<float> (col)) * vehicle_garage_bay_width;

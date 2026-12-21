@@ -430,15 +430,17 @@ namespace moppe::game {
     sauna = plan_sauna (
       ground.place_ground (), layout, earthworks, spawn, sauna_trail);
     if (sauna) {
-      // The first view looks past the bike toward the vehicle bays.
-      // Stand the sign to one side of that view, off the tread.
+      // Leave the view along the trail clear. The vehicle bays can
+      // now be on a different hill, far beyond the first bend.
       const auto from = sauna_trail.points.front ();
       const auto yard = terrain::torus_offset (
         from, plan (base.vehicle_garage.at), ground.period ());
-      const auto ahead = base.vehicle_garage.valid && length (yard) > 1.f * u::m
-                           ? direction_of (yard)
-                           : plan_unit_direction (plan (
-                               direction_value (ground.trail_heading ())));
+      const auto ahead =
+        base.vehicle_garage.valid && base.vehicle_garage.driveway.empty () &&
+            length (yard) > 1.f * u::m
+          ? direction_of (yard)
+          : plan_unit_direction (
+              plan (direction_value (ground.trail_heading ())));
       sauna_trail.place_post (ground.place_ground (), ahead);
       sauna_trail.post = terrain::wrap (sauna_trail.post, ground.period ());
       layout.clearings.push_back (

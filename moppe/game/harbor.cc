@@ -217,11 +217,6 @@ namespace moppe::game {
     return std::nullopt;
   }
 
-  std::vector<std::vector<plan_position_t>>
-  Harbor::treads (const terrain::RoadSurface& roads) const {
-    return walk.treads (roads, fork);
-  }
-
   void follow_existing_path (Harbor& port,
                              const terrain::RouteGraph& graph,
                              const PlaceGround& land,

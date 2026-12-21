@@ -56,7 +56,10 @@ build, test, and change the code; read this when working on a feature.
   She rides the swell, squats
   under way, and trails a wake. Beyond 450 m she is a dozen boxes.
 - [Ways home](../plan/ways-home.md) tracks the trips behind these choices.
-  The trailhead's five-bay timber workshop houses the pickup and takes
+  Look across the valley from a public road for the radar dishes.
+  The workshop seeks a dry hillside with a view from another bend and
+  a clear drive to a forest track or country road. Where none fits,
+  it stays by the old trailhead. Its five bays house the pickup and take
   overflow when the tractor cannot find a farmyard, the jeep a pull-out,
   the Caddy a camping spot by the mooring or the rally car a grid.
   The Falu-red fire station looks for a clear run onto a country road
@@ -367,9 +370,10 @@ build, test, and change the code; read this when working on a feature.
   default graphics preset for both. The low preset skips vehicle effects.
 - Play begins behind the hiker, on foot beside the bike and facing the
   yard at Fukušima when a driveway fits. The bike points toward the road.
-  The drive uses a 4 m terrain-following path. The atlas can start or
-  finish a ride along a private drive at Fukušima, Kalna garden or the
-  fire station. Each joins the public network at its own turnoff. Search
+  The 4 m drive turns from the lane to face the yard where the banks
+  allow. The atlas can start or finish a ride along a private drive at
+  Fukušima, Kalna garden, **Radar** or the fire station. Each joins
+  the public network at its own turnoff. Search
   for **Kalna garden**, ride to the gate, then search for **Fukušima**
   to come back. A walker can follow the path beyond the parking spot.
   Worlds without a suitable drive and explicit `MOPPE_HOME=trailhead`

@@ -59,54 +59,6 @@ namespace moppe::game {
     return walk;
   }
 
-  std::vector<std::vector<plan_position_t>>
-  SiteTrail::treads (const terrain::RoadSurface& roads,
-                     std::size_t first) const {
-    // At the fork a painted path must not win the nearest-segment
-    // test over the cut of an old path. Leave twice the batter clear
-    // so even the bisector lies beyond the foot of the old slope.
-    using Roads = terrain::RoadSurface;
-    const auto free = [&] (plan_position_t p) {
-      const auto lane = roads.nearest (p);
-      if (!lane.found ||
-          (!lane.benched && lane.kind != terrain::Road::Kind::Road))
-        return true;
-      const auto toe = lane.half_width + lane.shoulder + 1.6f * Roads::blend;
-      return abs (lane.across) >= 2 * toe + .25f * u::m;
-    };
-    std::vector<std::vector<plan_position_t>> strips;
-    std::vector<plan_position_t> line;
-    const auto finish = [&] {
-      if (line.size () > 1)
-        strips.push_back (std::move (line));
-      line.clear ();
-    };
-    const auto& path = points;
-    if (first >= path.size ())
-      return {};
-    for (std::size_t i = first + 1; i < path.size (); ++i) {
-      const auto a = path[i - 1];
-      const auto step = path[i] - a;
-      const int n = int (std::ceil (meters_value (length (step)) / .45f));
-      if (n == 0)
-        continue;
-      auto last = a;
-      for (int j = 0; j <= n; ++j) {
-        const auto p = a + step * j / n;
-        if (!free (p)) {
-          if (!line.empty () && line.back () != last)
-            line.push_back (last);
-          finish ();
-        } else if (line.empty () || j == n) {
-          line.push_back (p);
-        }
-        last = p;
-      }
-    }
-    finish ();
-    return strips;
-  }
-
   void SiteTrail::clear_way (PlacesPlan& places,
                              const PlaceGround& land,
                              meters_t radius,

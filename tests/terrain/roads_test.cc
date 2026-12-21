@@ -1354,6 +1354,28 @@ MOPPE_TEST (shared_hikes_leave_one_bench_and_keep_real_forks) {
   MOPPE_CHECK (consolidate_trails (network, square (500.f)) == network);
 }
 
+MOPPE_TEST (site_treads_leave_the_whole_cut_of_a_crossing_trail) {
+  Road trail { .kind = Road::Kind::Footpath,
+               .points = { plan_position (470.f, 80.f),
+                           plan_position (530.f, 80.f) },
+               .heights = { elevation (20.f), elevation (21.f) },
+               .tier = WayTier::Trail };
+  trail.outslope.assign (2, .06f * grade[one]);
+  RoadNetwork network;
+  network.roads = { trail };
+  const RoadSurface before (network, square (500.f));
+  auto after = before;
+  after.add_footpath (
+    std::array { plan_position (-4.f, 70.f), plan_position (4.f, 90.f) });
+  for (int i = -36; i <= 36; ++i) {
+    const auto p = plan_position (i * .1f, 80.f + i * .25f);
+    for (const auto raw : { elevation (18.f), elevation (23.f) })
+      MOPPE_CHECK (after.ground (p, raw) == before.ground (p, raw));
+  }
+  const auto far = after.nearest (plan_position (4.f, 90.f));
+  MOPPE_CHECK (far.found && !far.benched && abs (far.across) < .01f * u::m);
+}
+
 MOPPE_TEST (two_benches_cross_without_a_step_along_their_bisector) {
   const auto bench = [] (plan_position_t a, plan_position_t b, float h) {
     Road road { .kind = Road::Kind::Footpath,

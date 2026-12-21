@@ -507,6 +507,101 @@ namespace moppe::game {
         }
         return {};
       }
+
+      // On the chosen bank there is room to do a second survey. Enter
+      // square to the lane where the rider needs to see both ways, then
+      // swing into line with the yard. Keep the two thresholds fixed.
+      void turn_in (const Survey& s,
+                    std::span<const PlacesPlan::Clearing> neighbours,
+                    plan_direction_t inward,
+                    std::vector<plan_position_t>& drive) const {
+        if (drive.size () < 2)
+          return;
+        const auto a = drive.front (), b = drive.back ();
+        const auto run = length (b - a);
+        if (run < 40.f * m)
+          return;
+        const auto& surface = *s.land.roads;
+        const auto lane = surface.nearest (a);
+        const auto dir = direction_of (b - a);
+        auto off = side (lane.direction);
+        if (dot (b - a, off) < meters_t {})
+          off = -off;
+        const auto handle = std::min (55.f * m, run * .32f);
+        // The two control points stay within one handle of the old line.
+        // Only a few of the world's clearings can touch that corridor.
+        std::vector<std::pair<plan_position_t, meters_t>> near;
+        for (const auto& plot : neighbours) {
+          const auto d = terrain::torus_offset (a, plan (plot.centre), period);
+          const auto radius = plot.radius + 2.5f * m;
+          if (length (d - along (dir,
+                                 std::clamp (meters_t (dot (d, dir)),
+                                             meters_t {},
+                                             run))) < radius + handle)
+            near.emplace_back (a + d, radius);
+        }
+
+        const auto height = [&] (plan_position_t p) {
+          return surface.ground (p, s.works.ground (p, s.land.ground (p)));
+        };
+        // At a ditch or a neighbour's fence try less deflection, then
+        // retain the original crossing if the curve never fits.
+        const int n = int (std::ceil (meters_value (run)));
+        for (const auto pull : { 1.f, .65f, .35f }) {
+          const auto tangent = [&] (plan_direction_t heading) {
+            return along (dir, (1.f - pull) * handle) +
+                   along (heading, pull * handle);
+          };
+          const auto from = tangent (off), to = tangent (inward);
+          std::vector<plan_position_t> line;
+          line.reserve (n + 1);
+          for (int i = 0; i <= n; ++i) {
+            const auto t = float (i) / n, u = 1.f - t;
+            line.push_back (i == n ? b
+                                   : a + ((b - a) * (t * t * (3 - 2 * t)) +
+                                          (from * u - to * t) * (3 * t * u)));
+          }
+          RideBarriers barriers;
+          auto focus = a;
+          barriers.gather (surface, period, focus);
+          std::array<SurfaceElevation, 5> prev {};
+          const auto clear = [&] (int i) {
+            const auto p = line[i], q = line[std::max (0, i - 1)];
+            if (length (p - focus) > 50.f * m) {
+              focus = p;
+              barriers.gather (surface, period, p);
+            }
+            if (i && !barriers.clear (q, p, 2.25f * m))
+              return false;
+            for (const auto& [c, radius] : near)
+              if (length (p - c) < radius)
+                return false;
+            const auto right =
+              side (direction_of (line[std::min (n, i + 1)] - q));
+            const auto h = height (p);
+            for (int j = -2; j <= 2; ++j) {
+              const auto at = p + along (right, j * 1.f * m);
+              const auto y = j ? height (at) : h;
+              if (y <= s.land.water (at) ||
+                  abs (y - h) > .175f * m * std::abs (j) ||
+                  (i && abs (prev[j + 2] - y) >
+                          (j ? .21f : .16f) * length (p - q)) ||
+                  (!s.places.track.empty () &&
+                   s.places.track[s.places.track_cell (at_height (at, {}))]))
+                return false;
+              prev[j + 2] = y;
+            }
+            return true;
+          };
+          int i = 0;
+          while (i <= n && clear (i))
+            ++i;
+          if (i > n) {
+            drive = std::move (line);
+            return;
+          }
+        }
+      }
     };
 
     struct BankSearch {
@@ -1146,7 +1241,12 @@ namespace moppe::game {
                     false);
       });
     if (bank.chosen) {
+      const auto count = places.clearings.size ();
       sites.fukusima = bank.chosen->build (s);
+      frontages.turn_in (s,
+                         std::span (places.clearings).first (count),
+                         bank.chosen->yard.f,
+                         bank.drive);
       sites.fukusima->driveway = std::move (bank.drive);
       for (const auto p : sites.fukusima->driveway)
         places.clearings.push_back ({ at_height (p, {}), 3.4f * m });

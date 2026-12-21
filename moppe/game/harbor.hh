@@ -6,6 +6,7 @@
 #include <moppe/terrain/route_graph.hh>
 
 #include <optional>
+#include <span>
 #include <string>
 
 namespace moppe::game {
@@ -21,10 +22,9 @@ namespace moppe::game {
     meters_t depth {};
     seconds_t carry {};
 
-    // Segments to add to the road surface, excluding the existing
-    // trail and its sloping shoulders. Directions use the full walk.
-    std::vector<std::vector<plan_position_t>>
-    treads (const terrain::RoadSurface&) const;
+    std::span<const plan_position_t> tread () const {
+      return walk.tread (fork);
+    }
   };
 
   std::optional<Harbor> survey_harbor (const terrain::RoutePlace& hub,

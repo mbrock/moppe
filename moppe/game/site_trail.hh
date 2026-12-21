@@ -8,10 +8,6 @@
 
 #include <nxt/function-ref.hpp>
 
-namespace moppe::terrain {
-  class RoadSurface;
-}
-
 namespace moppe::game {
   struct PlaceGround;
   struct PlacesPlan;
@@ -29,10 +25,14 @@ namespace moppe::game {
     meters_t distance {};
     plan_position_t post {};
 
-    // Where to wear in the new way without cutting across the
-    // shoulder or approach slope of an existing road or path.
-    std::vector<std::vector<plan_position_t>>
-    treads (const terrain::RoadSurface&, std::size_t first = 0) const;
+    // Skip the shared approach but include the fork itself. RoadSurface
+    // protects the older earthworks and lets the paint reach the verge.
+    std::span<const plan_position_t> tread (std::size_t first = 0) const {
+      if (first >= points.size () || points.size () - first < 2)
+        return {};
+      return std::span (points).subspan (first);
+    }
+
     void clear_way (PlacesPlan&,
                     const PlaceGround&,
                     meters_t radius,

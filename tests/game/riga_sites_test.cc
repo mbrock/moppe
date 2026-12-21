@@ -335,6 +335,43 @@ MOPPE_TEST (riga_driveway_reaches_a_working_road_on_dry_clear_ground) {
   }
 }
 
+MOPPE_TEST (riga_driveway_leaves_the_lane_square_and_turns_into_the_yard) {
+  RigaValley v;
+  const auto ground = v.land.ground;
+  // Level meadow inland, with a lane passing the house obliquely.
+  v.land.ground = [ground] (plan_position_t p) {
+    return ground (plan_position (std::min (x_of (p), 398.f * u::m), z_of (p)));
+  };
+  v.roads.roads.front ().points = { plan_position (400.f, 170.f),
+                                    plan_position (560.f, 820.f) };
+  v.pavement = terrain::RoadSurface (v.roads, v.land.period);
+  const auto sites = v.build ();
+  MOPPE_CHECK (sites.fukusima.has_value ());
+  const auto& home = *sites.fukusima;
+  const auto& path = home.driveway;
+  MOPPE_CHECK (path.size () > 40);
+  const auto lane = v.pavement.nearest (path.front ());
+  const auto start = direction_of (path[1] - path.front ());
+  const auto stop = direction_of (path.back () - path[path.size () - 2]);
+  MOPPE_CHECK (
+    std::abs (dot (plan_value (start), plan_value (lane.direction))) < .04f);
+  MOPPE_CHECK (dot (plan_value (stop),
+                    plan (direction_value (home.yard.forward))) > .999f);
+  const auto chord = direction_of (path.back () - path.front ());
+  meters_t bow {};
+  for (std::size_t i = 1; i < path.size (); ++i) {
+    const auto d = path[i] - path.front ();
+    bow = std::max (bow, length (d - along (chord, meters_t (dot (d, chord)))));
+    const auto step = path[i] - path[i - 1];
+    MOPPE_CHECK (length (step) < 2.f * u::m);
+    if (i > 1)
+      MOPPE_CHECK (dot (plan_value (direction_of (step)),
+                        plan_value (direction_of (path[i - 1] - path[i - 2]))) >
+                   .995f);
+  }
+  MOPPE_CHECK (bow > 2.f * u::m);
+}
+
 MOPPE_TEST (riga_driveway_wont_cross_a_flooded_meadow) {
   RigaValley v;
   const auto water = v.land.water;

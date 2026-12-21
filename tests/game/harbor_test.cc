@@ -113,6 +113,8 @@ MOPPE_TEST (harbor_shares_a_trail_across_a_seam_and_leaves_it_at_a_fork) {
   follow_existing_path (*h, roads, sea, {});
   MOPPE_CHECK (h->fork == 2);
   MOPPE_CHECK (h->walk.points[2] == plan_position (1633, 755));
+  MOPPE_CHECK (!h->tread ().empty ());
+  MOPPE_CHECK (h->tread ().front () == h->walk.points[2]);
   MOPPE_CHECK (h->walk.points.back () == prior.walk.points.back ());
   MOPPE_CHECK (h->walk.distance > prior.walk.distance);
   MOPPE_CHECK (h->carry >= prior.carry && h->carry <= prior.carry * 1.12f);
@@ -141,14 +143,53 @@ MOPPE_TEST (harbor_path_leaves_the_existing_trail_cut_alone) {
                        plan_position (130, 165),
                        plan_position (144, 164) };
   port.fork = 1;
-  const auto strips = port.treads (road);
-  MOPPE_CHECK (strips.size () == 1 && strips[0].size () == 3);
-  MOPPE_CHECK (strips[0].back () == port.walk.points.back ());
+  const auto tread = port.tread ();
+  MOPPE_CHECK (tread.size () == 3);
+  MOPPE_CHECK (tread.front () == port.walk.points[port.fork]);
+  MOPPE_CHECK (tread.back () == port.walk.points.back ());
   auto built = road;
-  built.add_footpath (strips[0]);
+  built.add_footpath (tread);
+  // The paint begins precisely at the fork, even though the older
+  // bench still carries the walker all the way down its sloping edge.
+  MOPPE_CHECK (built.segment_rows ().size () > road.segment_rows ().size ());
+  const auto& fork = built.segment_rows ()[road.segment_rows ().size ()];
+  MOPPE_CHECK (plan_position (fork[0], fork[1]) == tread.front ());
   for (int i = 0; i <= 160; ++i) {
     const auto x = (100.f + .10f * i) * u::m;
     const auto q = plan_position (x, 150.f * u::m + .05f * i * u::m);
+    MOPPE_CHECK (built.ground (q, field) == road.ground (q, field));
+  }
+}
+
+MOPPE_TEST (site_treads_reach_across_the_verge_of_a_forest_track) {
+  using namespace terrain;
+  const auto cut = surface_elevation_point (14.f * u::m);
+  RoadNetwork net;
+  net.roads.push_back (
+    { .points = { plan_position (100, 100), plan_position (100, 200) },
+      .heights = { cut, cut },
+      .tier = WayTier::ForestTrack });
+  const RoadSurface road (net, plan_extent (400.f * u::m, 400.f * u::m));
+  auto built = road;
+  // Even the whole walk to a nearby door can fit inside the old
+  // exclusion around a road. Preserve the bend beside the door.
+  SiteTrail walk { .points = { plan_position (100, 150),
+                               plan_position (104, 151),
+                               plan_position (105, 153) } };
+  MOPPE_CHECK (walk.tread (2).empty ());
+  MOPPE_CHECK (walk.tread (3).empty ());
+  built.add_footpath (walk.tread ());
+  const auto rows = built.segment_rows ();
+  const auto old = road.segment_rows ().size ();
+  MOPPE_CHECK (rows.size () == old + 2 * RoadSurface::rows_per_segment);
+  for (std::size_t i = 0; i < 2; ++i) {
+    const auto& span = rows[old + i * RoadSurface::rows_per_segment];
+    MOPPE_CHECK (plan_position (span[0], span[1]) == walk.points[i]);
+    MOPPE_CHECK (plan_position (span[2], span[3]) == walk.points[i + 1]);
+  }
+  const auto field = cut + .5f * u::m;
+  for (int i = 0; i <= 60; ++i) {
+    const auto q = plan_position (100.f + .10f * i, 151.f);
     MOPPE_CHECK (built.ground (q, field) == road.ground (q, field));
   }
 }

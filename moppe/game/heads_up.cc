@@ -1924,6 +1924,16 @@ namespace moppe::game {
           .colour = DisplayColor (.68f, .09f, .04f),
           .name = "Fire station",
           .max_span = 8500.f * u::m });
+    if (const auto& dish = sites.base.vehicle_garage; dish.valid)
+      places.push_back (
+        { .kind = Mark::Kind::Place,
+          .position =
+            on_map (dish.driveway.empty ()
+                      ? dish.at
+                      : at_height (dish.driveway.back (), y_of (dish.at))),
+          .colour = DisplayColor (.21f, .22f, .45f),
+          .name = "Radar",
+          .max_span = 8500.f * u::m });
     // The road network's places, by name; last, so drawn under the
     // rest.
     const terrain::RoadNetwork& roads = world.roads ();

@@ -1323,8 +1323,11 @@ namespace moppe::terrain {
         if (distance <= toe)
           priority = toe;
       }
-      // Yield through the widest shoulder and its batter, not the whole
-      // search bucket: the footpath must reach the road's verge.
+      // A walk worn into an existing hillside can meet another tread
+      // anywhere on its cut or fill. Leave all of that bank in place,
+      // including its narrow ends. Paint has its own edge test.
+      if (kind == footpath_row && !slopes && seg_hw < 1.f)
+        priority = -6.f * u::m;
       const meters_t rank = distance + (road ? 0.0f : 7.0f) * u::m - priority;
       if (road)
         nearest_road = std::min (nearest_road, rank);

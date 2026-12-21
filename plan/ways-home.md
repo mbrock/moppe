@@ -50,9 +50,10 @@ constraints on the same few metres of ground.
    cargo bicycle and tractor different ways out of the same yard.
 4. **Follow the dish.** See it across a valley before knowing what it
    is. Find a forest service road, a gate, stairs, then a warm computer
-   room. Use the radar to find the next thing to go and see. Today the
-   workshop roof carries the dish. Look for an exposed shoulder with a
-   good approach and a long view before moving the observatory again.
+   room. Use the radar to find the next thing to go and see. The workshop
+   now looks for a shoulder where someone on the road can see the dish.
+   Try it from the ordinary seat, then with binoculars. Would you turn
+   off to investigate? Can you find that same bend from the balcony?
 5. **Leave a trace.** In the spirit of
    [Tending the world](../ideas/tending-the-world.md), let repeated
    trips teach us where to improve a crossing, put a bench or name

@@ -471,6 +471,92 @@ MOPPE_TEST (the_camp_path_can_cross_the_apron_but_not_the_staircase) {
   MOPPE_CHECK (!front (vehicle_garage_half_width + .9f * u::m));
 }
 
+MOPPE_TEST (radar_faces_the_road_across_a_valley_and_a_seam) {
+  auto ground = rescue_test_place_ground ();
+  ground.period = plan_extent (8000.f * u::m, 8000.f * u::m);
+  ground.forest = {};
+  const auto spawn = position (Vec3 (400, 80, 400));
+  const auto heading = unit_direction (Vec3 (0, 0, 1));
+  terrain::RouteGraph routes;
+  terrain::RoadNetwork network;
+  using Tier = terrain::WayTier;
+  // The short service road has two flat shoulders. The highway is the
+  // only road far enough away for a first sight of the dish.
+  for (const auto tier : { Tier::ForestTrack, Tier::Highway }) {
+    terrain::Road road { .tier = tier };
+    const auto z = (tier == Tier::Highway ? 350.f : 16.f) * u::m;
+    for (int i = 0; i <= 20; ++i) {
+      const auto p = plan_position ((3100.f + 5.f * i) * u::m, z);
+      road.points.push_back (p);
+      road.heights.push_back (ground.ground (p));
+    }
+    routes.ways.push_back ({ .tier = tier, .points = road.points });
+    network.roads.push_back (std::move (road));
+  }
+  const terrain::RoadSurface surface (network, ground.period);
+  ground.roads = &surface;
+  bool ridge = false;
+  ground.ground = [&] (plan_position_t p) {
+    const auto z = z_of (terrain::wrap (p, ground.period));
+    const auto bed = ridge ? 110.f * u::m : 65.f * u::m;
+    return terrain::surface_elevation_point (
+      z > 120.f * u::m && z < 250.f * u::m ? bed : 80.f * u::m);
+  };
+  const auto survey = [&] (const terrain::ElevationField& sheet = {}) {
+    return plan_trailhead_base (
+      ground, spawn, heading, sheet, nullptr, &routes);
+  };
+  const auto base = survey ();
+  const auto& vg = base.vehicle_garage;
+  MOPPE_CHECK (vg.valid && vg.viewpoint && !vg.driveway.empty ());
+  MOPPE_CHECK (z_of (*vg.viewpoint) == 350.f * u::m);
+  MOPPE_CHECK (z_of (vg.at) < 0.f * u::m);
+  MOPPE_CHECK (z_of (vg.driveway.back ()) < 0.f * u::m);
+  MOPPE_CHECK (length (vg.driveway.back () - plan (vg.at)) == 16.f * u::m);
+  const auto lane = surface.nearest (vg.driveway.front ());
+  MOPPE_CHECK (lane.found && lane.tier == Tier::ForestTrack &&
+               abs (lane.across) < .01f * u::m);
+  PlacesPlan layout;
+  layout.period = ground.period;
+  append_base_clearings (base, layout);
+  for (const auto p : vg.driveway) {
+    const auto q = at_height (terrain::wrap (p, base.period), 80.f * u::m);
+    MOPPE_CHECK (cleared (layout, q));
+    MOPPE_CHECK (!clear_of_trailhead_base (base, q, meters_t {}));
+    MOPPE_CHECK (length (p - vg.driveway.front ()) <= 26.f * u::m);
+  }
+  for (const auto place : { spawn,
+                            base.garage.at,
+                            base.runway.start,
+                            base.helipad.at,
+                            base.nasa_site.at,
+                            base.launch_site.at })
+    MOPPE_CHECK (length (terrain::torus_offset (
+                   plan (vg.at), plan (place), base.period)) > 100.f * u::m);
+  for (const auto bay : vg.bay_spots)
+    MOPPE_CHECK (base_floor_at (base, plan (bay)).has_value ());
+
+  // Flood the crossing of the ditch on the preferred side, then both.
+  // The terrace itself stays dry. The other shoulder must win first.
+  bool both = false;
+  const auto ditch = [&] (plan_position_t p) {
+    const auto z = z_of (p);
+    const bool wet = abs (z - 2.f * u::m) < 1.f * u::m ||
+                     (both && abs (z - 30.f * u::m) < 1.f * u::m);
+    return ground.ground (p) + (wet ? .4f : 0.f) * u::m;
+  };
+  const auto alternate = survey (ditch).vehicle_garage;
+  MOPPE_CHECK (alternate.viewpoint && z_of (alternate.at) > 16.f * u::m);
+  both = true;
+  const auto wet = survey (ditch).vehicle_garage;
+  MOPPE_CHECK (!wet.viewpoint && wet.driveway.empty ());
+  MOPPE_CHECK (length (plan (wet.at) - plan (spawn)) < 50.f * u::m);
+  // Dry ground either side again, but the valley is now a ridge.
+  ridge = true;
+  const auto hidden = survey ().vehicle_garage;
+  MOPPE_CHECK (!hidden.viewpoint && hidden.driveway.empty ());
+}
+
 MOPPE_TEST (fire_station_faces_a_built_road_and_leaves_the_yard) {
   auto ground = rescue_test_place_ground ();
   terrain::RouteGraph routes;
