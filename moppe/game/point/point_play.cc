@@ -1258,7 +1258,8 @@ namespace moppe::game {
       affordances (session (), surface (), &around).matching (offered);
     if (!action)
       return;
-    if (action->verb == Affordance::Verb::step_out) {
+    if (action->verb == Affordance::Verb::step_out &&
+        machine_kind (action->machine).medium == Medium::land) {
       const auto nearby = traffic (true);
       if (!step_out_safely (
             session (), action->machine, world_ground (), nearby.all ())) {
@@ -1448,7 +1449,8 @@ namespace moppe::game {
         kind = Kind::Sanctuary;
         break;
       }
-    }
+    } else
+      return; // A personal pin promises the exact point, not a verge.
     // A village begins at its outskirts. A bench should be in sight.
     const auto reach = [kind] {
       switch (kind) {
@@ -2569,6 +2571,13 @@ namespace moppe::game {
                                speed,
                                p.pace,
                                p.walls);
+      if (p.lead && p.road->joined && p.finish && !p.finish->crossed &&
+          !p.road->off_course (*p.lead) &&
+          p.invitation (m_director, *p.road->readout ()) == Invitation::arrival) {
+        p.finish->crossed = p.age;
+        p.completed = p.road->route;
+        p.choices.clear ();
+      }
       if (p.road->route && p.road->route->water) {
         if (!p.lead || p.road->off_course (*p.lead) ||
             !p.lead->helm (
@@ -2593,19 +2602,10 @@ namespace moppe::game {
           park_at_landing (*stop);
           return;
         }
-        if (p.finish && p.road->joined &&
-            p.invitation (m_director, *p.road->readout ()) ==
-              Invitation::arrival) {
-          if (!p.finish->crossed) {
-            p.finish->crossed = p.age;
-            p.completed = p.road->route;
-            p.choices.clear ();
-          }
-          if (plan.range <= peel_off) {
-            park_at_landing (moppe::plan (p.finish->mark));
-            p.paused.reset ();
-            return;
-          }
+        if (p.finish && p.finish->crossed && plan.range <= peel_off) {
+          park_at_landing (moppe::plan (p.finish->mark));
+          p.paused.reset ();
+          return;
         }
         const auto turn = p.road->turn.advance (
           p.mode.machine, lane, s.subject_heading (), speed);

@@ -422,6 +422,7 @@ case $scene in
           MOPPE_DEMO_GUIDANCE=0 MOPPE_DEMO_CHOICE=bench MOPPE_CLOCK=16
     : "${seconds:=24}" ;;
   arrival)
+    if [[ -z $sound ]]; then audio=1; fi
     stage MOPPE_POINT=cruise MOPPE_OPENING=none MOPPE_CUSTOMIZER=off \
           MOPPE_DEMO_GUIDANCE=0 MOPPE_DEMO_ARRIVAL=1 MOPPE_CLOCK=16
     : "${seconds:=16}" ;;

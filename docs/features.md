@@ -290,6 +290,9 @@ build, test, and change the code; read this when working on a feature.
   gold route alone to continue.
   `tools/record OUT.mp4 pull-over` takes the mint bench offer. Once
   parked, click the road or the gold **Resume** chip to rejoin the trip.
+  `tools/record OUT.mp4 arrival` follows the last bend into the village.
+  Two notes and a gold tick announce the name. Follow the widening rings
+  to the parking spot. Step off to see the next nearby place on the map.
   Carry **A name on a sign** and stop at a place you chose on a
   fingerpost to write a postcard. The `postcard` film follows the
   same journey as `post` with a travelling camera.

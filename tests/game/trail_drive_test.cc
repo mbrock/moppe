@@ -361,6 +361,9 @@ MOPPE_TEST (a_fork_has_first_call_on_a_shared_turnoff) {
   MOPPE_CHECK (p.invitation (director, read) == Invitation::stop);
   read.station = 136.f * u::m;
   MOPPE_CHECK (p.invitation (director, read) == Invitation::junction);
+  read.station = 200.f * u::m;
+  MOPPE_CHECK (p.invitation (director, read) == Invitation::none);
+  read.station = 136.f * u::m;
   p.finish = PointPlay::Finish {
     terrain::PlaceKind::Village, "Altorp", 210.f * u::m, 62.f * u::m, {}
   };
@@ -368,8 +371,8 @@ MOPPE_TEST (a_fork_has_first_call_on_a_shared_turnoff) {
   read.station = 148.f * u::m;
   MOPPE_CHECK (p.invitation (director, read) == Invitation::arrival);
   p.cancel_route ();
-  read.station = 200.f * u::m;
-  MOPPE_CHECK (p.invitation (director, read) == Invitation::none);
+  MOPPE_CHECK (!p.finish);
+  MOPPE_CHECK (p.invitation (director, {}) == Invitation::none);
 }
 
 MOPPE_TEST (the_far_side_waits_for_the_turn_and_manual_control_withdraws_it) {
