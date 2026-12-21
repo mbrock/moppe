@@ -86,6 +86,9 @@
   (`moppe/terrain/shaders/orogeny.lisp` over NHAL compute) is validated by
   geomorphology, material balance, and pinned deterministic hashes. Use CPU
   bakes for shared assets.
+- Before pushing changes to world generation or cache serialization (including roads, rivers and cover), rebase onto `origin/master` and run `make check-world`. Repeat after another rebase.
+  - Fix differences between thread counts or platforms. Trace any change to the pinned world to the calculation that caused it.
+  - For an intentional finished-world change, bump `CACHE_VERSION` in `moppe/game/world_cache.cc` from the rebased value and rerun `make check-world`. Once the two runs agree and you have reviewed the diff, `cp build/world-one tests/terrain/world-fingerprint-257.txt`, rerun the check and commit the version and fixture with the change.
 - Linux package and Steam Deck: `nix build .#moppe` (x86_64-linux) builds
   the game with its own Mesa Vulkan driver for hosts without NixOS's;
   docs/steam-deck.md installs it on a Deck (`nix profile install

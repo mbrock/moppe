@@ -110,7 +110,8 @@ namespace moppe::game {
     // on RoadTunnel bores.
     // Version 57 joins diagonal streams, traces sloping shorelines and
     // grades road turnings in 24 segments instead of 12.
-    constexpr std::uint32_t CACHE_VERSION = 57;
+    // Version 58 reconnects surveyed pool outlets through the channel bed.
+    constexpr std::uint32_t CACHE_VERSION = 58;
     // A finished world is derived from its land, so a change to what land a
     // recipe makes (LAND_VERSION) retires the finished worlds made from the
     // old land as surely as a change to their own layout does.

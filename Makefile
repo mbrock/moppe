@@ -1,7 +1,7 @@
 
 .PHONY: all lavoir moppe run archive atelier flight etalon etalon-test etalon-watch \
 	callgraph callgraph-analyze callgraph-cache callgraph-diff \
-	check-format \
+	check-format check-world \
 	animals complexity figure figure-model format models hooks plan plan-graph phone profile \
 	test \
 	testflight tracy tv \
@@ -76,6 +76,15 @@ test:
 	@[ -f build/build.ninja ] || cmake -B build -G Ninja
 	cmake --build build --target moppe-tests
 	ctest --test-dir build --output-on-failure
+
+# Check thread determinism before comparing with the pinned world.
+check-world:
+	cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMOPPE_BUILD_DEVELOPER_TOOLS=ON
+	cmake --build build --target world-fingerprint
+	MOPPE_THREADS=1 ./build/world-fingerprint 257 play 123 > build/world-one
+	MOPPE_THREADS=4 ./build/world-fingerprint 257 play 123 > build/world-four
+	diff -u build/world-one build/world-four
+	diff -u tests/terrain/world-fingerprint-257.txt build/world-one
 
 # Build and open the standalone Metal graphics workshop.
 atelier:
