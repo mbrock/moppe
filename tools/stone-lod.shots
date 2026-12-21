@@ -1,0 +1,16 @@
+# Moving checks for detail transitions on granite and high snowfields.
+# The centre of each frame tracks the feature under test. Watch the outline
+# of a single block, then the whole hillside, then the grain of the snow.
+# MOPPE_OPENING="$PWD/tools/stone-lod.shots" MOPPE_HUD=none \
+#   MOPPE_WEATHER=clear MOPPE_DAY=0 MOPPE_VIDEO_HEIGHT=720 \
+#   tools/record /tmp/stone-lod.mp4 opening --size 640x360 --fps 30 \
+#   --clock 13.7 --seconds 32 -- --world-size 80 --terrain-resolution 4096 \
+#   --graphics-quality high --render-scale 1 \
+#   --graphics-disable motion-blur,depth-of-field
+world seed 123 resolution 4096 profile play km 80
+shot joint eye 34433.815 402.964 37339.526 heading 182 pitch -16 fov 60 hold 4 push 92.281 sway 0
+shot recede eye 34540.317 413.782 36916.860 heading -40 pitch -27 fov 60 hold 4 push -92.281 sway 0
+shot tele eye 35464.425 523.758 37055.600 heading -90 pitch -11 fov 20 hold 6 push 670 sway 0
+shot out eye 34806.735 395.916 37055.600 heading -90 pitch -11 fov 20 hold 6 push -785 sway 0
+shot snow-cap eye 53748 1158.161 76986.390 heading 0 pitch -13 fov 12 hold 6 push 870 sway 0
+shot snow-rim eye 53748 962.454 77834.092 heading 0 pitch -13 fov 12 hold 6 push -870 sway 0

@@ -1788,6 +1788,15 @@ build, test, and change the code; read this when working on a feature.
   share. The steps follow the exposed stone, preserve the mean height
   of each survey cell and meet neighbouring tiles at their pinned edges.
   Wet ground, the home site and the tread stay clear of new steps.
+- Follow a block as you ride towards it. Its edges gain detail with
+  their size on screen. New vertices start on the existing edges,
+  carrying the stone's normals and any snow with them. On the way out,
+  the smaller stones settle first and the largest hold the skyline
+  for about a kilometre. The terrain grids share the same shading and
+  carry the snow relief down to the coarser triangle surface.
+  [Six moving views](../tools/stone-lod.shots) cross these boundaries
+  in both directions. The last two use a long lens to reveal seams
+  in the wind marks on snow.
 - Boulders (`moppe/game/boulders.cc`, the `boulders` program)
   follow the terrain. Look for talus, scree, shore cobbles, upland
   erratics and occasional glacial blocks in the thin soil on a wooded
