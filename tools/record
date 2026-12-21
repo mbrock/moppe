@@ -22,6 +22,9 @@
 #   forest    the same from the forest floor           (MOPPE_DEMO=forest)
 #   glide     the ride, opening the wing on a leap     (MOPPE_DEMO=glide)
 #   jeep      the autopilot driving the jeep           (MOPPE_DEMO=jeep)
+#   tunnel     drive through the short valley tunnel in the rally car
+#   tunnel-alpine  take the rally car through the higher mountain pass
+#   train-tunnel   follow the express into the railway tunnel
 #   helicopter the autopilot flying the helicopter     (MOPPE_DEMO=helicopter)
 #   boat      the autopilot taking the boat out        (MOPPE_DEMO=boat)
 #   jet_ski   the autopilot riding the jet ski         (MOPPE_DEMO=jet_ski)

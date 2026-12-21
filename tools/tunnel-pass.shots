@@ -1,0 +1,26 @@
+# Seed 123, 80 km, local Metal terrain. Check both ends of each tunnel,
+# road continuity, light spill and vegetation against the vault.
+# MOPPE_OPENING="$PWD/tools/tunnel-pass.shots" MOPPE_HUD=none MOPPE_DAY=0 \
+#   MOPPE_WEATHER=clear MOPPE_VIDEO_HEIGHT=720 MOPPE_SEED=123 \
+#   tools/record /tmp/passages.mp4 opening --clock 14.75 --size 640x360 \
+#   --seconds 11.7 --fps 30 -- --world-size 80 --terrain-resolution 4096 \
+#   --render-scale 1 --graphics-quality high --graphics-disable motion-blur,depth-of-field
+world seed 123 resolution 4096 profile play km 80
+shot fell-road eye 45685.686 518.058 42528.073 heading -114.603 pitch -3.03 fov 43 hold 0.65 push 5 sway 0
+shot fell-side eye 45670.387 517.217 42528.683 heading -137.603 pitch -3.03 fov 59 hold 0.65 truck 1.8 sway 0
+shot fell-rock eye 45653.191 514.152 42512.355 heading -111.603 pitch -1.03 fov 74 hold 0.65 push 12 sway 0
+shot fell-bore eye 45552.127 508.385 42473.691 heading -111.603 pitch -4.03 fov 70 hold 0.65 push 8 sway 0
+shot fell-exit eye 45444.381 502.590 42431.026 heading -111.603 pitch -2.03 fov 60 hold 0.65 push 11 sway 0
+shot fell-reverse eye 45407.011 501.222 42416.755 heading 69.397 pitch 4.03 fov 49 hold 0.65 push 4 sway 0
+shot valley-road eye 78483.467 314.492 13504.566 heading 19.339 pitch 2.20 fov 43 hold 0.65 push 5 sway 0
+shot valley-side eye 78494.523 314.930 13515.159 heading -3.661 pitch 2.20 fov 59 hold 0.65 truck 1.8 sway 0
+shot valley-rock eye 78494.699 313.876 13538.872 heading 22.339 pitch 4.20 fov 74 hold 0.65 push 12 sway 0
+shot valley-bore eye 78503.302 314.589 13556.492 heading 22.339 pitch 1.20 fov 70 hold 0.65 push 8 sway 0
+shot valley-exit eye 78507.803 315.384 13567.444 heading 22.339 pitch 3.20 fov 60 hold 0.65 push 11 sway 0
+shot valley-reverse eye 78523.460 317.673 13604.256 heading -156.661 pitch -1.20 fov 49 hold 0.65 push 4 sway 0
+shot express-road eye 69170.497 157.860 34636.463 heading 41.992 pitch -0.36 fov 43 hold 0.65 push 5 sway 0
+shot express-side eye 69184.780 157.673 34641.980 heading 18.992 pitch -0.36 fov 59 hold 0.65 truck 1.8 sway 0
+shot express-rock eye 69194.075 156.186 34663.796 heading 44.992 pitch 1.64 fov 74 hold 0.65 push 12 sway 0
+shot express-bore eye 69351.511 154.766 34819.495 heading 44.992 pitch -1.36 fov 70 hold 0.65 push 8 sway 0
+shot express-exit eye 69527.412 153.555 34995.446 heading 44.992 pitch 0.64 fov 60 hold 0.65 push 11 sway 0
+shot express-reverse eye 69556.039 153.506 35023.388 heading -134.008 pitch 1.36 fov 49 hold 0.65 push 4 sway 0
