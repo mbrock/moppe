@@ -1,5 +1,6 @@
 #include <moppe/game/convivial_places.hh>
 #include <moppe/game/guest_book.hh>
+#include <moppe/game/map_sheet.hh>
 #include <moppe/game/market.hh>
 #include <moppe/game/market_call.hh>
 #include <moppe/game/market_motion.hh>
@@ -383,4 +384,42 @@ MOPPE_TEST (market_rain_only_matters_at_a_busy_seat) {
   guest = {};
   for (int i = 0; i < 36; ++i)
     MOPPE_CHECK (!watch (seat, n.join + i * .125f * s, wet));
+}
+
+MOPPE_TEST (market_the_atlas_can_find_a_walk_before_you_get_there) {
+  using namespace test_garden_lane;
+  Street a;
+  a.day.neighbours = a.walks ();
+  auto& pair = a.day.neighbours.front ();
+  a.day.names[0] = "Sörtäppan";
+  a.day.names.push_back ("Fageros");
+  a.places.farms[pair.farm].place = 1;
+  a.day.index_visits (a.places);
+  MOPPE_CHECK (a.day.visits.size () == 2);
+  MOPPE_CHECK (a.day.visits[0].label == "Flowers from Sörtäppan");
+  MOPPE_CHECK (a.day.visits[0].at == pair.gate.at);
+  MOPPE_CHECK (a.day.visits[1].label == "Bread from Fageros");
+  MOPPE_CHECK (a.day.visits[1].at == pair.door.at);
+  a.day.halls.emplace_back ().name = "Viken";
+  a.day.traffic.deliveries.emplace_back ().destination = 1;
+  auto& p = a.day.suppers.emplace_back ();
+  p.table.at = position (Vec3 (28, 17, 26));
+  pair.bench = SiteFrame { position (Vec3 (21, 12, 39)) };
+  a.day.index_visits (a.places);
+  MOPPE_CHECK (a.day.visits.size () == 4);
+  MOPPE_CHECK (a.day.visits.front ().at == p.table.at);
+  std::vector<MapSheet::Mark> marks;
+  for (const auto& visit : a.day.visits)
+    marks.push_back (
+      { .kind = MapSheet::Mark::Kind::Place, .name = visit.label.c_str () });
+  const auto find = [&] (std::string_view word) {
+    MapSheet::Search search;
+    search.append (word);
+    const auto match = search.find (marks);
+    return match ? std::string (match->mark.name) : std::string {};
+  };
+  MOPPE_CHECK (find ("flowers from sortappan") == "Flowers from Sörtäppan");
+  MOPPE_CHECK (find ("supper") == "Supper for Fageros from Viken");
+  MOPPE_CHECK (find ("bench") == "Bench near Sörtäppan");
+  MOPPE_CHECK (find ("arcade").empty ());
 }

@@ -545,6 +545,7 @@ namespace moppe::game {
               { b.frame.at, b.half_span + 1.48f * u::m });
       }
       layout.index_footprints ();
+      day->index_visits (layout);
       day->fitted = true;
       day->report ();
       layout.market = std::move (day);

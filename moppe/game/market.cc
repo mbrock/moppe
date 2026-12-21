@@ -23,6 +23,37 @@ namespace moppe::game {
     return "Vägskäl";
   }
 
+  void MarketDay::index_visits (const PlacesPlan& places) {
+    visits.clear ();
+    for (const auto& h : halls)
+      if (h.arcade && !h.arcade->bents.empty ()) {
+        const auto& ribs = h.arcade->bents;
+        visits.push_back (
+          { ribs[ribs.size () / 2].frame.at, "Arcade at " + h.name });
+      }
+    for (const auto& p : suppers) {
+      const auto& order = traffic.deliveries[p.delivery];
+      visits.push_back ({ p.table.at,
+                          "Supper for " +
+                            std::string (name (order.destination)) + " from " +
+                            halls[p.hall].name });
+    }
+    for (const auto& n : neighbours) {
+      const auto garden = std::string (name (n.garden));
+      visits.push_back ({ n.gate.at, "Flowers from " + garden });
+      const auto& farm = places.farms[n.farm];
+      const bool named = !farm.homestead && farm.place < names.size () &&
+                         !names[farm.place].empty () && farm.place != n.garden;
+      visits.push_back (
+        { n.door.at,
+          named ? "Bread from " + names[farm.place] : "Bread for " + garden });
+      if (n.bench)
+        visits.push_back (
+          { n.bench->at,
+            (n.roof ? "Sheltered seat near " : "Bench near ") + garden });
+    }
+  }
+
   void MarketDay::dispatch (const PlacesPlan& places,
                             const ConvivialPlacesPlan& built,
                             const terrain::RouteGraph& graph) {

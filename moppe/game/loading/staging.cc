@@ -254,7 +254,7 @@ namespace moppe {
         upload_fine_terrain (r, true);
       }
       // MOPPE_MAP=whole|near|crossing|supper|lane|market starts with the map
-      // open for a capture of it.
+      // open for a capture of it. find:TEXT pre-fills the atlas search.
       if (const char* mode = moppe::environment ("MOPPE_MAP")) {
         const auto& yard = m_places.layout.boatyard;
         auto& map = m_heads_up.map;
@@ -272,7 +272,10 @@ namespace moppe {
                                                 session ().subject_position (),
                                                 m_places.layout.period)
                              : nullptr;
-        if (which == "market") {
+        if (which.starts_with ("find:")) {
+          map.show (MapSheet::View::Whole);
+          map.search.emplace ().append (which.substr (5));
+        } else if (which == "market") {
           if (!m_heads_up.market_map (hud_world ()))
             map.show (MapSheet::View::Near);
         } else if ((which == "crossing" && yard &&

@@ -32,6 +32,15 @@ namespace moppe::game {
     std::vector<market::Neighbours> neighbours;
     bool fitted = false;
 
+    // Actions worth making a journey for. Keep the names stable for
+    // the atlas and point at the beginning of each small journey.
+    struct Visit {
+      position_t at;
+      std::string label;
+    };
+    std::vector<Visit> visits;
+    void index_visits (const PlacesPlan&);
+
     bool has_visitors () const {
       return !errands.empty () || !suppers.empty () || !neighbours.empty ();
     }

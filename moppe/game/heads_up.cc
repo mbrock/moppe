@@ -2066,6 +2066,11 @@ namespace moppe::game {
                            .max_span = (chosen ? 6500.f : 2250.f) * u::m,
                            .keep_bearing = chosen });
       };
+      // Keep the invitations in the index, off the ink of the local
+      // lane. Searching for supper points at the parcel in town.
+      if (map.search)
+        for (const auto& v : day.visits)
+          site (v.at, v.label.c_str (), false);
       // Every pickup stop can be found by name in the whole atlas.
       // Keep the seat and the passenger door distinct on local paper.
       for (const auto& job : day.hauls) {
