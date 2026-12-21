@@ -3,6 +3,7 @@
 #include <moppe/game/forest.hh>
 #include <moppe/game/oystercatcher.hh>
 #include <moppe/game/wagtail.hh>
+#include <moppe/game/waterfowl.hh>
 #include <moppe/game/world_places.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/runtime/decision.hh>
@@ -38,7 +39,12 @@ namespace moppe::game::sky {
         11.f * pace,
         16.f * u::m,
         Voice::whistle },
-      { .91f * u::m, 8.f * u::Hz, 22.f * u::m, 17.f * pace, 12.f * u::m },
+      { .91f * u::m,
+        8.f * u::Hz,
+        22.f * u::m,
+        17.f * pace,
+        12.f * u::m,
+        Voice::quack },
       { .36f * u::m, 10.f * u::Hz, 16.f * u::m, 10.f * pace, .4f * u::m },
       { .82f * u::m,
         6.f * u::Hz,
@@ -262,6 +268,7 @@ namespace moppe::game::sky {
       add (water ? Site::water : Site::field, { at }, Kind::swallow);
       out.back ().outward = fraction () * 2.f * PI * u::rad;
     }
+    settle_mallards (out, places, land, home, seed);
     return out;
   }
 
@@ -351,12 +358,18 @@ namespace moppe::game::sky {
         f.lift = climb;
         continue;
       }
+      const bool water = f.site == Site::afloat;
       const bool outing =
-        awake &&
+        !water && f.kind != Kind::mallard && awake &&
         (swallow ? cycle < 86 : cycle < (hour < 7 || hour > 18 ? 39 : 14));
+      f.feeding = awake && (hour < 9 || hour > 17);
+      f.sleeping = (!awake || (hour >= 11 && hour < 15)) && !water;
       auto nearest = meters_t::max ();
+      bool pursued = false;
       for (const auto& v : visitors) {
-        const auto reach = bird.wary * (v.machine ? 2.4f : 1.f);
+        const auto reach = v.machine && f.kind == Kind::mallard
+                             ? 30.f * u::m
+                             : bird.wary * (v.machine ? 2.4f : 1.f);
         const auto d =
           terrain::nearest_image (f.centre, v.position, ground.period) -
           v.position;
@@ -367,16 +380,26 @@ namespace moppe::game::sky {
             terrain::nearest_image (seat, v.position, ground.period) -
             v.position;
           const auto range = away.magnitude ();
+          pursued |= range < reach * .69f;
           if (range < reach && range < nearest) {
             nearest = range;
-            if (f.lift == seconds_t {} && f.kind != Kind::oystercatcher)
+            if (f.lift == seconds_t {} && f.kind != Kind::oystercatcher &&
+                f.paddle == seconds_t {})
               f.escape = libm::atan2 (x_of (away), z_of (away));
           }
         }
       }
-      f.safe = nearest < meters_t::max ()
-                 ? quiet
-                 : std::max (seconds_t {}, f.safe - dt);
+      const bool alarm = nearest < meters_t::max ();
+      if (water && f.lift == seconds_t {}) {
+        f.returning = false;
+        f.paddle =
+          std::clamp (f.paddle + (alarm ? dt : -dt), seconds_t {}, paddle_time);
+        if (!pursued || f.paddle < .28f * u::s) {
+          f.safe = {};
+          continue;
+        }
+      }
+      f.safe = alarm ? quiet : std::max (seconds_t {}, f.safe - dt);
       const bool fly =
         decision.choose ({ f.safe > seconds_t {}, outing }) == Action::circle;
       if (f.kind == Kind::oystercatcher) {
@@ -386,6 +409,8 @@ namespace moppe::game::sky {
       f.returning = !fly;
       f.lift =
         std::clamp (f.lift + (fly ? dt : -dt * .65f), seconds_t {}, climb);
+      if (water && f.lift == climb)
+        f.paddle = {};
     }
   }
 
@@ -473,7 +498,9 @@ namespace moppe::game::sky {
     const auto beat = phase + (2.f * PI * u::rad) *
                                 scalar_value (t * bird.beat) *
                                 (1.f + .025f * libm::sin (phase));
-    const auto stroke = (.13f + .81f * libm::sin (beat)) * u::rad;
+    const auto stroke =
+      (.13f + (f.kind == Kind::mallard ? .52f : .81f) * libm::sin (beat)) *
+      u::rad;
     if (f.kind == Kind::oystercatcher)
       return oystercatcher::pose (f, i, t, stroke);
     if (f.site == Site::roost) {
@@ -508,9 +535,11 @@ namespace moppe::game::sky {
                1.f * proportion[one] };
     }
     const auto age = f.lift - (i % 7) * .062f * u::s;
-    const auto seat = f.seats[i];
+    const bool water = f.site == Site::afloat;
+    const auto start =
+      water ? swim (f, i, t, age) : Pose { f.seats[i], phase, {}, {}, {}, {} };
     if (age <= seconds_t {})
-      return { seat, phase, {}, {}, {}, {} };
+      return start;
     // Expand into staggered lanes around a shared turn. The escape vector
     // washes out: peers need no packet for a bird or its wing phase.
     const auto rise = std::min (1.f, scalar_value (age / (climb - .4f * u::s)));
@@ -521,20 +550,44 @@ namespace moppe::game::sky {
     // Clear the cottage eaves before turning across the roof, also on
     // approach. The nearest threat can be directly opposite the house.
     const bool yard = f.site == Site::fence;
-    const auto turn = yard ? smoothstep (.24f, 1.f, rise) : rise;
-    const auto altitude = yard ? rise * (2.f - rise) : rise;
+    const auto turn = water  ? smoothstep (0.f, 1.f, rise)
+                      : yard ? smoothstep (.24f, 1.f, rise)
+                             : rise;
+    const auto altitude = water && f.returning ? smoothstep (.09f, 1.f, rise)
+                          : (yard || water)    ? rise * (2.f - rise)
+                                               : rise;
     const auto r = (radius + (i % 3 - 1) * 1.7f * u::m) * turn;
     const auto dart =
-      turn == 1.f ? meters_t {} : 7.f * u::m * libm::sin (turn * PI * u::rad);
+      turn == 1.f
+        ? meters_t {}
+        : 7.f * u::m * libm::sin ((water ? rise : turn) * PI * u::rad);
     const auto offset =
       displacement (r * libm::sin (orbit) + dart * libm::sin (f.escape),
                     altitude * (bird.height + (wave + i % 4) * u::m),
                     r * libm::cos (orbit) + dart * libm::cos (f.escape));
     const auto radial = (f.returning ? -.65f : 1.f) * (1.f - rise);
-    const auto yaw =
+    auto yaw =
       libm::atan2 (rise * libm::cos (orbit) + radial * x_of (offset) / radius,
                    -rise * libm::sin (orbit) + radial * z_of (offset) / radius);
-    return { seat + as_move (offset), yaw,    radial * .55f * u::rad,
+    auto pitch = radial * .55f * u::rad;
+    if (water) {
+      // Face down the launch lane before banking into the orbit. Flare
+      // in the opposite direction and turn back onto the swimming course.
+      const auto lane = f.escape + (f.returning ? PI : 0.f) * u::rad;
+      const auto approach =
+        libm::atan2 (libm::sin (yaw - lane), libm::cos (yaw - lane));
+      yaw = lane + approach * smoothstep (0.f, .36f, rise);
+      const auto settle = f.returning ? spread : smoothstep (0.f, .045f, rise);
+      yaw = start.yaw + libm::atan2 (libm::sin (yaw - start.yaw),
+                                     libm::cos (yaw - start.yaw)) *
+                          settle;
+      pitch = start.pitch * (1.f - settle) +
+              (f.returning ? .28f : .88f) * (1.f - rise) * settle * u::rad;
+    }
+    const auto seat =
+      water ? start.feet + as_move ((f.seats[i] - start.feet) * turn)
+            : start.feet;
+    return { seat + as_move (offset), yaw,    pitch,
              -.44f * rise * u::rad,   stroke, spread * proportion[one] };
   }
 }

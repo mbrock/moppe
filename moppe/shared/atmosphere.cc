@@ -587,6 +587,10 @@ namespace moppe::game {
       }
       follow (s.twitter.gain, target.twitter.gain, .008f * u::s);
       follow (s.twitter.pan, target.twitter.pan, .024f * u::s);
+      move (s.quack, target.quack, .012f * u::s);
+      move (s.rasp, target.rasp, .032f * u::s);
+      move (s.spray, target.spray, .045f * u::s);
+      follow (s.quack_pitch, target.quack_pitch, .012f * u::s);
       move (s.wings, target.wings, .045f * u::s);
       move (s.horn, target.horn, .37f * u::s);
       move (s.diesel, target.diesel, .16f * u::s);
@@ -687,6 +691,12 @@ namespace moppe::game {
         }
         m_chirp += sample;
       }
+      // A reedy buzz through two nasal formants. The reply is breathier.
+      const auto q = cycle (m_quack, s.quack_pitch);
+      const auto rasp = cycle (m_rasp, 197.f * u::Hz);
+      const auto quack = .047f * (std::sin (q) + 1.2f * std::sin (2 * q) +
+                                  .9f * std::sin (3 * q + .65f * std::sin (q)) +
+                                  .55f * std::sin (6 * q));
       // Two slightly beating ranks, with more brass under pressure.
       const auto a = cycle (m_reed, (146.f + .35f * gust) * u::Hz);
       const auto b = cycle (m_fifth, (219.7f + .29f * swell) * u::Hz);
@@ -745,6 +755,9 @@ namespace moppe::game {
           level (s.whistle) * calls + level (s.trumpet) * brass +
           level (s.wagtail) * pied + level (s.pipe) * kleep +
           level (s.twitter) * twitter +
+          level (s.quack) * quack * (1.f + .65f * ear.air) +
+          level (s.rasp) * .034f * (std::sin (rasp) + 3.f * ear.air) +
+          level (s.spray) * .4f * (ear.foam - ear.water) +
           level (s.wings) * .28f * (ear.air - ear.bass) +
           bed * (wash + song * (i ? .54f : 1.f)) + level (s.horn) * horn +
           echo + level (s.diesel) * engine + level (s.bike.pipe) * bike +

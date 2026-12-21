@@ -437,6 +437,15 @@ namespace moppe::game {
         session.camera ().place_about (
           bird.feet, eye, along (up, .054f * u::m));
         m_lens = Lens { (17.f + rise * 9.f) * u::deg };
+      } else if (flock.site == sky::Site::afloat && flock.count >= 2) {
+        const auto mate = sky::pose (flock, 1, bus_time (session.logic ()));
+        const auto rise = scalar_value (flock.lift / (3.f * u::s));
+        const auto mid = bird.feet + as_move ((mate.feet - bird.feet) * .5f);
+        session.camera ().place_about (
+          mid,
+          displacement (Vec3 (-.45f, .64f - 1.8f * rise, 2.95f + 4.f * rise)),
+          along (up, .055f * u::m));
+        m_lens = Lens { (30.f + 12.f * rise) * u::deg };
       } else if (flock.site == sky::Site::passage) {
         session.camera ().place_about (bird.feet,
                                        displacement (Vec3 (4, -3, 9)),

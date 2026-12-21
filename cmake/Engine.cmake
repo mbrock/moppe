@@ -208,6 +208,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/animals.cc
   moppe/game/flocks.cc
   moppe/game/flock_render.cc
+  moppe/game/waterfowl.cc
   moppe/game/camp.cc
   moppe/game/scan.cc
   moppe/game/affordances.cc
@@ -395,6 +396,7 @@ if(MOPPE_PROFILE_ALLOCATIONS)
 endif()
 set_source_files_properties(moppe/game/interaction.cc moppe/game/letters.cc
   moppe/game/flocks.cc moppe/game/flock_render.cc
+  moppe/game/waterfowl.cc
   moppe/game/game.cc moppe/game/game_step.cc moppe/game/point/point_play.cc
   moppe/game/trip_planner.cc moppe/game/companionship.cc
   moppe/shared/walker.cc moppe/game/play_director.cc moppe/game/cruise_camera.cc

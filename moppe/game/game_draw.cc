@@ -22,6 +22,7 @@
 #include <moppe/game/special_vehicles_render.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/game/walker_render.hh>
+#include <moppe/game/waterfowl.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/profile.hh>
 #include <moppe/shared/figure.hh>
@@ -750,7 +751,14 @@ namespace moppe {
                  frame.camera,
                  places_period (),
                  bus_time (logic ()),
-                 &ground);
+                 &ground,
+                 [&] (position_t at) {
+                   return water_surface_at (world (),
+                                            surface (),
+                                            generated_world ().water_view (),
+                                            at,
+                                            frame.at);
+                 });
       render_animals (r,
                       session ().animals ().animals (),
                       m_places.animal_floor (ground),
@@ -1358,23 +1366,25 @@ namespace moppe {
       const auto level = [&] (const position_t& at) {
         return water_surface_at (world (), surface (), sheets, at, frame.at);
       };
-      bool fishing = false;
+      m_world_dl.clear (frame.camera.position);
+      sky::draw_wakes (m_world_dl.next (),
+                       logic ().m_flocks,
+                       frame.camera.position,
+                       places_period (),
+                       bus_time (logic ()),
+                       level);
       const auto float_rings = [&] (const auto& actor) {
         const auto& rod = actor.walker ? actor.walker->rod : actor.helm_rod;
         if (!rod || !r.in_scene (rod->water, 1.f * u::m) ||
             (rod->water - frame.camera.position).magnitude () > 28.f * u::m)
           return;
-        if (!fishing) {
-          m_world_dl.clear (frame.camera.position);
-          fishing = true;
-        }
         draw_fishing_rings (m_world_dl.next (), *rod, level (rod->water), time);
       };
       float_rings (frame.actors);
       for (const auto& peer : m_company.peers)
         if (peer.snapshot)
           float_rings (*peer.snapshot);
-      if (fishing && !m_world_dl.list ().empty ())
+      if (!m_world_dl.list ().empty ())
         r.draw_list (m_world_dl.list ());
       m_wakes.draw (
         r,

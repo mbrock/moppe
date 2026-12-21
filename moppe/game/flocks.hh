@@ -33,13 +33,22 @@ namespace moppe::game {
       tree,
       field,
       water,
+      afloat,
       bank,
       coast,
       crag,
       roost,
       passage
     };
-    enum class Voice { whistle, trumpet, silent, tsi_litt, pipe, twitter };
+    enum class Voice {
+      whistle,
+      trumpet,
+      silent,
+      tsi_litt,
+      pipe,
+      twitter,
+      quack
+    };
     struct Species {
       meters_t span;
       frequency_t beat;
@@ -64,6 +73,8 @@ namespace moppe::game {
       // A solitary wagtail has several alternative seats.
       int perch = 0, destination = 0;
       radians_t outward {};
+      seconds_t paddle {};
+      bool feeding = false, sleeping = false;
     };
     struct Pose {
       position_t feet;
@@ -93,6 +104,7 @@ namespace moppe::game {
                const FrameCamera&,
                plan_extent_t period,
                play_time_t now,
-               const WorldGround* land = nullptr);
+               const WorldGround* land = nullptr,
+               const std::function<meters_t (position_t)>& level = {});
   }
 }

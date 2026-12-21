@@ -92,6 +92,7 @@
 #   wagtail   follow a white wagtail from gatepost to stone, with sound
 #   swallows  drop from a barn wire into a low hunting turn
 #   cranes    fly alongside the V crossing the water
+#   mallards  a skiff approaches a feeding pair
 #   murmuration  a fold of starlings above the water at dusk
 #   oystercatchers  a piping pair leaving the wrack line
 #   animals   the stock grazing, seen from beside them, and walked up to
@@ -517,6 +518,12 @@ case $scene in
     stage MOPPE_WALK=swallows MOPPE_HUD=none MOPPE_WEATHER=clear MOPPE_CLOCK=15
     if [[ -z $web && -z $sound ]]; then audio=1; fi
     : "${seconds:=8}" ;;
+  mallards)
+    if [[ -z $sound ]]; then audio=1; fi
+    stage MOPPE_WALK=mallards MOPPE_HUD=none MOPPE_WEATHER=clear MOPPE_CLOCK=7.5 \
+          MOPPE_OROGENY=cpu MOPPE_SEED=123
+    set -- --world-size 10 --terrain-resolution 1024 "$@"
+    : "${seconds:=9}" ;;
   birds|cranes|murmuration)
     stage MOPPE_WALK="$scene" MOPPE_HUD=none MOPPE_WEATHER=clear
     if [[ $scene == murmuration ]]; then

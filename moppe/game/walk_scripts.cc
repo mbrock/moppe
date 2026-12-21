@@ -1646,6 +1646,36 @@ namespace moppe::game {
         s.cameras.watch_flock (i, front);
         break;
       }
+    } else if (script == "mallards") {
+      const auto& flocks = s.session.logic ().m_flocks;
+      // Prefer a wild bank. Passing traffic near the landing can flush
+      // the pair before the skiff even gets under way.
+      for (std::size_t i = flocks.size (); i-- > 0;) {
+        const auto& f = flocks[i];
+        if (f.kind != sky::Kind::mallard || f.site != sky::Site::afloat ||
+            f.count != 2 ||
+            s.ground.on_road (plan (f.centre), 40.f * u::m, true))
+          continue;
+        for (int j = 0; j < 12; ++j) {
+          const auto a = (j + 3) * PI / 6 * u::rad;
+          const auto way =
+            unit_direction (Vec3 (libm::sin (a), 0, libm::cos (a)));
+          const auto back = [&] (int k) {
+            return plan (f.centre) - plan (along (way, k * u::m));
+          };
+          int k = 1;
+          while (k <= 36 && s.ground.water_depth (back (k)) > .85f * u::m)
+            ++k;
+          if (k <= 36)
+            continue;
+          const auto start =
+            terrain::at_elevation (back (32), s.ground.still_water (back (32)));
+          s.session.boat ().place (start, way, y_of (start));
+          s.session.set_mode (Doing::driving (Machine::boat));
+          s.cameras.watch_flock (i, way);
+          return;
+        }
+      }
     } else if (script == "birds" || script == "cranes" ||
                script == "murmuration") {
       const auto& flocks = s.session.logic ().m_flocks;
@@ -2038,6 +2068,11 @@ namespace moppe::game {
     }
     if (script == "swallows") {
       if (t > .85f * u::s && t < 2.1f * u::s)
+        input.drive = ahead;
+      return input;
+    }
+    if (script == "mallards") {
+      if (t > 2.4f * u::s)
         input.drive = ahead;
       return input;
     }

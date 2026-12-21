@@ -163,6 +163,36 @@ MOPPE_TEST (a_swallow_drops_before_opening_its_wings) {
   }
 }
 
+MOPPE_TEST (mallards_paddle_before_a_pursuing_skiff_flushes_them) {
+  const auto ground = animals_test_country ();
+  const auto at = position (Vec3 (1150, 140, 1000));
+  sky::Flock pair { .kind = sky::Kind::mallard,
+                    .site = sky::Site::afloat,
+                    .seats = { at, position (Vec3 (1152, 140, 1000)) },
+                    .count = 2,
+                    .centre = at };
+  const auto approach = [&] (meters_t distance, int ticks) {
+    const Presence skiff { .position =
+                             at - as_move (displacement ({}, {}, distance)),
+                           .machine = true };
+    for (int i = 0; i < ticks; ++i)
+      sky::step ({ &pair, 1 },
+                 ground,
+                 { &skiff, 1 },
+                 play_time (i / 30.),
+                 clock_time (7),
+                 (1.f / 30) * u::s);
+  };
+  approach (27.f * u::m, 60);
+  const auto afloat = sky::pose (pair, 0, play_time (2));
+  MOPPE_CHECK (z_of (afloat.feet) > z_of (at) + .8f * u::m);
+  MOPPE_CHECK (y_of (afloat.feet) == y_of (at));
+  approach (18.f * u::m, 15);
+  MOPPE_CHECK (y_of (sky::pose (pair, 0, play_time (2.5)).feet) > 143.f * u::m);
+  approach (45.f * u::m, 360);
+  MOPPE_CHECK (y_of (sky::pose (pair, 0, play_time (14)).feet) == y_of (at));
+}
+
 MOPPE_TEST (the_evening_flock_fits_in_one_distant_draw) {
   sky::Flock flock { .site = sky::Site::roost,
                      .centre = position (Vec3 (0, 0, 110)) };

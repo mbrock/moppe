@@ -158,6 +158,7 @@ namespace moppe::game::sky {
     // Model coordinates in wingspans, looking along +Z. Keep the elbow
     // high as the hand comes down, splay the outer primaries like fingers.
     void wings (render::DrawList& dl, const Pose& p, bool close, Kind kind) {
+      const bool duck = kind == Kind::mallard;
       const auto open = p.spread.numerical_value_in (one);
       if (open == 0)
         return;
@@ -179,8 +180,6 @@ namespace moppe::game::sky {
         const displacement_t tail = displacement ({}, {}, -.104f * u::m);
         const displacement_t wrist =
           elbow - displacement ({}, {}, .165f * u::m);
-        dl.color (kind == Kind::crane ? DisplayColor (.61f, .61f, .59f)
-                                      : DisplayColor (.14f, .17f, .21f));
         if (kind == Kind::oystercatcher) {
           const auto bar = wrist + displacement ({}, {}, .066f * u::m);
           const auto inner = tail + displacement ({}, {}, .068f * u::m);
@@ -205,12 +204,34 @@ namespace moppe::game::sky {
           triangle (bar, edge, tip);
           continue;
         }
+        dl.color (duck                  ? DisplayColor (.42f, .36f, .31f)
+                  : kind == Kind::crane ? DisplayColor (.61f, .61f, .59f)
+                                        : DisplayColor (.14f, .17f, .21f));
         dl.vertex (root);
         dl.vertex (tail);
         dl.vertex (elbow);
         dl.vertex (tail);
         dl.vertex (wrist);
         dl.vertex (elbow);
+        if (duck) {
+          // White bars either side of the violet secondaries.
+          for (int j = 0; j < 3; ++j) {
+            constexpr meters_t edges[] {
+              {}, .012f * u::m, .068f * u::m, .08f * u::m
+            };
+            dl.color (j == 1 ? DisplayColor (.18f, .24f, .64f)
+                             : DisplayColor (.95f, .93f, .86f));
+            const auto a = displacement ({}, .002f * u::m, edges[j]);
+            const auto b = displacement ({}, .002f * u::m, edges[j + 1]);
+            const auto l = tail + (wrist - tail) * .29f;
+            dl.vertex (l + a);
+            dl.vertex (wrist + a);
+            dl.vertex (l + b);
+            dl.vertex (l + b);
+            dl.vertex (wrist + a);
+            dl.vertex (wrist + b);
+          }
+        }
         dl.color (.085f, .09f, .115f);
         dl.vertex (elbow);
         dl.vertex (wrist);
@@ -236,13 +257,14 @@ namespace moppe::game::sky {
 
     struct Oval {
       render::DrawList& dl;
+      bool close = true;
       void
       operator() (displacement_t at, Vec3 radii, DisplayColor color) const {
         dl.push ();
         dl.translate (at);
         dl.scale (radii);
         dl.color (color);
-        dl.sphere (1.f, 9, 6);
+        dl.sphere (1.f, close ? 9 : 5, close ? 6 : 3);
         dl.pop ();
       }
     };
@@ -345,6 +367,101 @@ namespace moppe::game::sky {
       dl.translate (0, -.008f, .06f);
       dl.scale (1, .7f, 1);
       dl.cone (.015f, .066f, 8, 1);
+      dl.pop ();
+    }
+
+    void mallard (render::DrawList& dl,
+                  const Pose& p,
+                  bool drake,
+                  bool close,
+                  bool sleep,
+                  bool landing,
+                  radians_t glance) {
+      constexpr DisplayColor dark (.105f, .079f, .065f),
+        buff (.71f, .53f, .32f), green (.035f, .325f, .215f),
+        white (.96f, .94f, .86f), foot (.95f, .36f, .06f);
+      const auto head = drake ? green : buff;
+      const auto flank = drake ? DisplayColor (.72f, .71f, .66f) : buff;
+      const Oval oval { dl, close };
+      using u::m;
+      const auto open = p.spread.numerical_value_in (one);
+      oval (displacement ({}, {}, -.015f * m), { .112f, .106f, .226f }, flank);
+      oval (displacement ({}, .018f * m, .117f * m),
+            { .092f, .106f, .105f },
+            drake ? DisplayColor (.42f, .19f, .12f) : buff);
+      oval (displacement ({}, .04f * m, -.2f * m),
+            { .083f, .031f, .099f },
+            drake ? white : dark);
+      oval (
+        displacement ({}, .062f * m, -.17f * m), { .08f, .045f, .081f }, dark);
+      if (open < .95f) {
+        for (auto side : { -1.f, 1.f }) {
+          oval (displacement (side * .064f * m, .057f * m, -.057f * m),
+                { .049f, .055f, .159f },
+                drake ? DisplayColor (.39f, .37f, .33f)
+                      : DisplayColor (.43f, .29f, .17f));
+          if (!close)
+            continue;
+          oval (displacement (side * .102f * m, .052f * m, -.103f * m),
+                { .009f, .026f, .066f },
+                white);
+          oval (displacement (side * .107f * m, .054f * m, -.103f * m),
+                { .009f, .019f, .058f },
+                { .19f, .22f, .59f });
+          if (!drake)
+            for (int j = 0; j < 10; ++j)
+              oval (displacement (
+                      side * (.111f - .003f * (j % 5 - 2) * (j % 5 - 2)) * m,
+                      (.027f + .044f * (j / 5)) * m,
+                      (.061f - .034f * (j % 5)) * m),
+                    { .006f, .01f, .018f },
+                    dark);
+        }
+      }
+      if (close) {
+        for (auto side : { -1.f, 1.f }) {
+          dl.push ();
+          dl.translate (side * .04f, -.055f, -.049f);
+          dl.rotate ((landing ? -.9f : 1.37f) * open * u::rad, 1, 0, 0);
+          oval (
+            displacement ({}, -.047f * m, {}), { .009f, .062f, .009f }, foot);
+          oval (displacement ({}, -.105f * m, .021f * m),
+                { .027f, .009f, .046f },
+                foot);
+          dl.pop ();
+        }
+      }
+      dl.push ();
+      dl.translate (0, .085f, .127f);
+      dl.rotate ((sleep ? -.99f : open * 1.35f) * u::rad, 1, 0, 0);
+      oval (displacement ({}, .042f * m, {}), { .053f, .078f, .053f }, head);
+      if (drake)
+        oval (displacement ({}, .037f * m, {}), { .056f, .012f, .056f }, white);
+      dl.translate (0, .102f, 0);
+      dl.rotate ((sleep ? .99f : -open * 1.35f) * u::rad, 1, 0, 0);
+      dl.rotate (sleep ? 2.66f * u::rad : glance * (1.f - open), 0, 1, 0);
+      oval (displacement ({}, {}, .014f * m), { .065f, .073f, .079f }, head);
+      if (close)
+        for (auto side : { -1.f, 1.f }) {
+          if (!drake)
+            oval (displacement (side * .062f * m, .009f * m, .009f * m),
+                  { .007f, .011f, .056f },
+                  dark);
+          oval (displacement (side * .061f * m, .012f * m, .039f * m),
+                { .006f, .009f, .009f },
+                dark);
+          oval (displacement (side * .066f * m, .015f * m, .041f * m),
+                { .002f, .002f, .002f },
+                white);
+        }
+      dl.rotate (.16f * u::rad, 1, 0, 0);
+      oval (displacement ({}, -.009f * m, .111f * m),
+            { .038f, .015f, .063f },
+            drake ? DisplayColor (1.f, .78f, .13f) : foot);
+      if (close)
+        oval (displacement ({}, -.006f * m, .168f * m),
+              { .014f, .008f, .009f },
+              dark);
       dl.pop ();
     }
 
@@ -455,7 +572,8 @@ namespace moppe::game::sky {
              const FrameCamera& camera,
              plan_extent_t period,
              play_time_t now,
-             const WorldGround* land) {
+             const WorldGround* land,
+             const std::function<meters_t (position_t)>& level) {
     // A single untextured run shared by all flocks. Reject the whole
     // formation before evaluating individual poses or touching vertices.
     dl.lit (true);
@@ -479,14 +597,20 @@ namespace moppe::game::sky {
         barn_wire (dl, centre, f.outward);
       for (int i = 0; i < f.count; ++i) {
         const auto p = pose (f, i, now, land);
-        const auto at =
-          terrain::nearest_image (p.feet, camera.position, period);
+        auto at = terrain::nearest_image (p.feet, camera.position, period);
         const bool pied = f.kind == Kind::wagtail;
         const bool oyster = f.kind == Kind::oystercatcher;
+        const bool duck = f.kind == Kind::mallard;
+        const auto air = p.spread.numerical_value_in (one);
+        if (f.site == Site::afloat && level && air < 1.f)
+          at = at_height (plan (at),
+                          y_of (at) +
+                            (level (at) - y_of (f.seats[i])) * (1.f - air));
         const auto close =
           portraits && f.site != Site::roost &&
           (at - camera.position).magnitude () < span * (oyster ? 52.f
                                                         : pied ? 36.f
+                                                        : duck ? 24.f
                                                                : 9.f);
         if (close)
           --portraits;
@@ -496,7 +620,11 @@ namespace moppe::game::sky {
         dl.rotate (p.yaw, 0, 1, 0);
         dl.scale (
           meters_value (span), meters_value (span), meters_value (span));
-        dl.translate (0, .14f, 0);
+        dl.translate (0,
+                      f.site == Site::afloat ? .036f + .122f * air
+                      : duck                 ? .163f
+                                             : .14f,
+                      0);
         if (!oyster)
           dl.rotate (-p.pitch, 1, 0, 0);
         dl.rotate (p.bank, 0, 0, 1);
@@ -516,6 +644,14 @@ namespace moppe::game::sky {
                                i > 0 && f.count > 2 && f.lift == seconds_t {},
                                .29f * look * u::rad,
                                Oval { dl });
+        else if (duck && distance < 60.f * u::m)
+          mallard (dl,
+                   p,
+                   i % 2 == 1,
+                   close,
+                   f.sleeping && air == 0,
+                   f.returning && f.lift < .8f * u::s,
+                   .46f * look * u::rad);
         else
           body (dl, p, crane, close, .91f * look * u::rad);
         wings (dl, p, close, f.kind);

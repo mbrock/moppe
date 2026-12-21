@@ -62,6 +62,8 @@ namespace moppe::game {
     bool pipe_answer = false;
     Sound twitter;
     bool vit = false;
+    Sound quack, rasp, spray;
+    frequency_t quack_pitch = 310.f * u::Hz;
     proportion_t farewell {}, throttle {}, downshift {};
     SaunaSound sauna;
     Sound fire, stones;
@@ -95,6 +97,7 @@ namespace moppe::game {
     radians_t m_pipe {};
     radians_t m_twitter {};
     seconds_t m_chirp {};
+    radians_t m_quack {}, m_rasp {};
     seconds_t m_phrase = -1.6f * u::s;
     frequency_t m_pitch = 2650.f * u::Hz;
     std::array<Stereo::value_type, rate / 2> m_echo {};

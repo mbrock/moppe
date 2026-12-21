@@ -56,6 +56,13 @@ Listen for the lookout at 35 m and the lower answer as the file takes off.
 They use odd entries from `bird_shores` and nearby open fields. The
 escape heading follows the bank, with open water to the right.
 
-Record `birds`, `cranes` or `murmuration` with `tools/record`. The walk
+`Site::afloat` seats are still-water positions, with clearance for drift
+and escape (see `waterfowl.cc`). The flock paddles away before flushing.
+`swim` reconstructs the launch point for the wake, so the diverging arms
+keep moving after takeoff. The renderer samples the same waves as the
+boats. Mallards gather in pairs or larger rafts on open water year round,
+feed at dawn and dusk, and tuck their bills on the bank or pier at noon.
+
+Record `birds`, `cranes`, `mallards` or `murmuration` with `tools/record`. The walk
 scripts select real flocks in the plan; a world without the corresponding
 habitat won't stage that shot.

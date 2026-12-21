@@ -152,6 +152,34 @@ namespace moppe::game {
       }
       const auto phrase =
         std::fmod (seconds_into_play (now) + flock.seed % 13, 13.);
+      if (voice == sky::Voice::quack) {
+        if (flock.sleeping && flock.lift == seconds_t {})
+          continue;
+        const auto elapsed =
+          flock.safe > seconds_t {} ? seconds_value (flock.lift) : phrase;
+        if (elapsed < 1.3) {
+          const int note = int (elapsed / .26);
+          const auto part = (elapsed - note * .26) / (.2 - .016 * note);
+          auto sound = source (leader.feet, reach);
+          sound.gain *= (1.f - .14f * note) * smoothstep (0.f, .12f, part) *
+                        (1.f - smoothstep (.55f, 1.f, part));
+          if (sound.gain > scene.quack.gain) {
+            scene.quack = sound;
+            scene.quack_pitch = (378.f - 21.f * note - 82.f * part) * u::Hz;
+          }
+        } else if (elapsed > 1.42 && elapsed < 1.68 && flock.count > 1) {
+          const auto reply = source (sky::pose (flock, 1, now).feet, reach);
+          if (reply.gain > scene.rasp.gain)
+            scene.rasp = reply;
+        }
+        if (flock.site == sky::Site::afloat && flock.lift > seconds_t {} &&
+            flock.lift < .34f * u::s) {
+          const auto splash = source (flock.centre, reach);
+          if (splash.gain > scene.spray.gain)
+            scene.spray = splash;
+        }
+        continue;
+      }
       if (phrase < .21 || (phrase > .37 && phrase < .54) ||
           (flock.safe > seconds_t {} && flock.lift < .22f * u::s)) {
         if (voice == sky::Voice::silent)
