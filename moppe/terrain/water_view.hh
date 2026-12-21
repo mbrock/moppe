@@ -95,6 +95,11 @@ namespace moppe::terrain {
     explicit operator bool () const {
       return m_dense || m_compact;
     }
+    // A positive weight from a wet corner, as in wet-support in water.lisp.
+    // Fine terrain alone must never turn a dry hollow into a pond.
+    bool wet_support (std::span<const SurfaceElevation> ground,
+                      const position_t& at) const;
+
     // Effective surface current for freezing, shared with the renderer.
     // The full velocity remains available to boats under and around ice.
     static constexpr speed_t ice_threshold = .15f * u::m / u::s;

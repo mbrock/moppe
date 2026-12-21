@@ -793,6 +793,70 @@ MOPPE_TEST (a_hull_reads_wave_motion_and_horizontal_river_drift_together) {
     velocity_value (bank.current (low, bank.waves (time))), Vec3 ());
 }
 
+MOPPE_TEST (the_hull_and_lens_follow_the_refined_bank_only_beside_water) {
+  FrameFixture fixture;
+  const auto& ground = fixture.surface;
+  const auto& domain = ground.domain ();
+  const auto sea = 4.f * u::m;
+  const auto when = game::play_time (100.);
+  terrain::WaterSheets water (domain);
+  auto& levels = spatial::get<terrain::surface_elevation> (water);
+  // A 10 m bank, a single 12 m wet sample and the signed margin on
+  // either side. At 3/4 of a cell the sheet is 9 m, dry on the coarse
+  // grid but over 1 m of water where the local riverbed cuts through.
+  std::ranges::fill (levels, terrain::surface_elevation_point (8.f * u::m));
+  levels[0] = terrain::surface_elevation_point (12.f * u::m);
+  std::ranges::fill (spatial::get<terrain::water_velocity> (water),
+                     Vec3 (0, -.3f, 2) * terrain::water_velocity[u::m / u::s]);
+  const terrain::RuntimeWater compact (
+    water, spatial::get<terrain::surface_elevation> (ground));
+  const auto at = [&] (float cells) {
+    return at_height (plan_position (cells * domain.spacing_x (), 0.f * u::m),
+                      0.f * u::m);
+  };
+  const auto low = terrain::surface_elevation_point (7.5f * u::m);
+  const auto high = terrain::surface_elevation_point (13.f * u::m);
+  for (const terrain::WaterView source :
+       { terrain::WaterView (&water), terrain::WaterView (compact) }) {
+    for (const auto side : { -.75f, .75f }) {
+      const auto where = at (side);
+      const game::WaterColumn coarse (ground, source, where, std::nullopt);
+      MOPPE_CHECK (coarse.still (sea) == sea);
+      const game::WaterColumn river (ground, source, where, low);
+      MOPPE_CHECK_NEAR (meters_value (river.still (sea)), 9.f, .0001f);
+      MOPPE_CHECK (river.visible_level (sea, when).has_value ());
+      frame_view_check_vector (
+        velocity_value (river.current (sea, river.waves (when))),
+        Vec3 (0, -.3f, 2));
+    }
+    // A wet corner with zero weight cannot flood a dry patch, even
+    // when the camera is inside a basin below the sea datum.
+    for (const auto cell : { -1.f, 1.f, 2.5f }) {
+      const game::WaterColumn dry (ground, source, at (cell), low);
+      MOPPE_CHECK (dry.still (sea) == sea);
+      MOPPE_CHECK (!dry.visible_level (14.f * u::m, when));
+      frame_view_check_vector (
+        velocity_value (dry.current (sea, dry.waves (when))), Vec3 ());
+    }
+    const game::WaterColumn bar (ground, source, at (0.f), high);
+    MOPPE_CHECK (bar.still (sea) == sea);
+    MOPPE_CHECK (!bar.visible_level (sea, when));
+  }
+}
+
+MOPPE_TEST (a_falling_jet_cannot_pull_the_boat_down_at_free_fall_speed) {
+  FrameFixture fixture;
+  terrain::WaterSheets water (fixture.surface.domain ());
+  std::ranges::fill (spatial::get<terrain::surface_elevation> (water),
+                     terrain::surface_elevation_point (12.f * u::m));
+  std::ranges::fill (spatial::get<terrain::water_velocity> (water),
+                     Vec3 (1.2f, -23, 1.6f) *
+                       terrain::water_velocity[u::m / u::s]);
+  const game::WaterColumn lip (fixture.surface, &water, position (Vec3 ()));
+  frame_view_check_vector (velocity_value (lip.current (4.f * u::m, {})),
+                           Vec3 (1.2f, -2, 1.6f));
+}
+
 MOPPE_TEST (frame_view_follows_the_rendered_sea_wave_phase) {
   FrameFixture fixture;
   fixture.world.water_level = 18.0f * u::m;

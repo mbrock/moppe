@@ -1005,14 +1005,16 @@ namespace moppe::game {
       return near_running[static_cast<std::size_t> (lz) * span_x + lx] != 0;
     };
 
-    // On dry land the sheet stores the coarse terrain height. As for
-    // walking, establish that water is present on that lattice before
-    // testing it against the finer surface under the centre or rim.
+    // Use this tile job's pinned bed even if the fine window has moved.
     const meters_t sea =
       terrain::surface_elevation_value (m_ctx.sea_level) * u::m;
     const auto water_level = [&] (const position_t& where) {
       return terrain::surface_elevation_point (
-        WaterColumn (surface, water, where).still (sea));
+        WaterColumn (surface,
+                     water,
+                     where,
+                     fine ? fine->sample_height (plan (where)) : std::nullopt)
+          .still (sea));
     };
     const auto read_ground = [&] (const plan_position_t& at) -> StoneGround {
       const position_t where = stone_probe (at);

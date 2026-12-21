@@ -11,6 +11,25 @@
 #include <vector>
 
 namespace moppe::terrain {
+  bool WaterView::wet_support (std::span<const SurfaceElevation> ground,
+                               const position_t& at) const {
+    if (!*this)
+      return false;
+    const auto& grid = m_dense ? m_dense->domain () : m_compact->domain ();
+    bool wet = false;
+    grid.visit_interpolation_stencil (
+      at, [&] (TerrainIndex index, auto weight) {
+        if (wet || weight <= 0.f)
+          return;
+        const auto i = grid.offset (index);
+        const auto level = m_compact
+                             ? m_compact->read<surface_elevation> (index)
+                             : spatial::get<surface_elevation> (*m_dense)[i];
+        wet = level > ground[i];
+      });
+    return wet;
+  }
+
   speed_t WaterView::ice_current (std::size_t cell) const {
     if (!*this)
       return speed_t {};

@@ -546,8 +546,15 @@ namespace moppe::game {
       // Every panel gets level and current from one wave inversion.
       const play_time_t when = logic.m_total_time;
       const meters_t sea = world.water_level;
+      // All of both hulls' panels see the same version of the riverbed.
+      const auto* cache = mov::attached_refinement (surface);
+      const auto fine = cache ? cache->snapshot () : nullptr;
       const auto floating = [&] (position_t at) {
-        const WaterColumn column (surface, water, at);
+        const WaterColumn column (surface,
+                                  water,
+                                  at,
+                                  fine ? fine->sample_height (plan (at))
+                                       : std::nullopt);
         const auto waves = column.waves (when);
         const meters_t level = column.still (sea) + waves.height;
         const velocity_t current = column.current (sea, waves);

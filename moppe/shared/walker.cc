@@ -169,6 +169,14 @@ namespace moppe {
       }
     }
 
+    WaterColumn::WaterColumn (const map::SurfaceGeometry& ground,
+                              terrain::WaterView water,
+                              position_t at)
+        : WaterColumn (ground, water, at, [&] {
+            const auto* cache = mov::attached_refinement (ground);
+            return cache ? cache->sample_height (plan (at)) : std::nullopt;
+          }()) {}
+
     meters_t still_water_at (const WorldParams& world,
                              const map::SurfaceGeometry& surface,
                              terrain::WaterView water,

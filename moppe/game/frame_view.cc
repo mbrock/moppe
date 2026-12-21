@@ -5,6 +5,7 @@
 #include <moppe/game/weather.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/shared/fishing.hh>
+#include <moppe/shared/water_column.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -579,24 +580,11 @@ namespace moppe::game {
     result.environment.cam_forward = result.camera.frame_forward;
     result.environment.time = time;
 
-    // Dry sheet cells sit at or below the ground; they must not fall back
-    // to the sea. Waves use the same time as the frame being drawn.
     if (!logic.m_on_moon) {
-      const position_t where =
-        at_height (plan (result.camera.position), 0.0f * u::m);
-      const terrain::SurfaceElevation ground =
-        spatial::sample<terrain::surface_elevation> (input.surface, where);
-      const terrain::SurfaceElevation still_water =
-        input.water
-          ? input.water.sample<terrain::surface_elevation> (where)
-          : terrain::surface_elevation_point (input.world.water_level);
-      const terrain::SurfaceElevation local_water =
-        still_water +
-        water_waves_at (
-          input.surface, input.water, result.camera.position, result.at)
-          .height;
-      if (local_water > ground)
-        result.camera_water_level = local_water;
+      const WaterColumn column (
+        input.surface, input.water, result.camera.position);
+      result.camera_water_level =
+        column.visible_level (input.world.water_level, result.at);
     }
 
     result.graphics = {
@@ -732,8 +720,9 @@ namespace moppe::game {
     hud.frame_time = logic.m_frame_time;
     hud.subject_position = input.session.subject_position ();
     hud.subject_heading = input.session.subject_heading ();
-    const Vec3& facing = direction_value (hud.subject_heading);
-    hud.heading = std::atan2 (facing[0], facing[2]) * moppe::heading[u::rad];
+    hud.heading = std::atan2 (direction_value (hud.subject_heading)[0],
+                              direction_value (hud.subject_heading)[2]) *
+                  moppe::heading[u::rad];
 
     const meters_t subject_distance =
       length (position_value (result.camera.position) -
