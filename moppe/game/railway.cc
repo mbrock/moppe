@@ -4,6 +4,7 @@
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/railway.hh>
 #include <moppe/game/scene_lights.hh>
+#include <moppe/game/tunnel_fittings.hh>
 #include <moppe/game/tunnel_masonry.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/shared/tiled_texture.hh>
@@ -16,13 +17,20 @@ namespace moppe::game {
 
   // One reusable four-metre panel. A full lap has over 130,000 sleepers;
   // only the formation and the supports need their own survey geometry.
-  static render::MeshPtr track_panel (render::Renderer& renderer) {
+  static render::MeshPtr track_panel (render::Renderer& renderer,
+                                      std::optional<proportion_t> sky) {
     using namespace mesh_primitives;
     using u::m;
     render::DrawList dl;
+    if (sky) {
+      dl.state ().enclosed = true;
+      dl.occlusion (*sky);
+    }
     const DisplayColor iron (.34f, .23f, .17f), zinc (.71f, .74f, .75f);
     for (int j = -5; j <= 5; j += 2) {
       const meters_t z = (j / 3.f) * m;
+      if (sky)
+        dl.material (0.f, .82f, .05f);
       emit_box (dl,
                 -1.3f * m,
                 -.3f * m,
@@ -30,7 +38,10 @@ namespace moppe::game {
                 1.3f * m,
                 -.16f * m,
                 z + .115f * m,
-                DisplayColor (.57f, .54f, .49f));
+                sky ? DisplayColor (.43f, .415f, .38f)
+                    : DisplayColor (.57f, .54f, .49f));
+      if (sky)
+        dl.material (.57f, .62f, .035f);
       for (int side : { -1, 1 }) {
         const meters_t x = side * .75f * m;
         emit_box (dl,
@@ -56,6 +67,8 @@ namespace moppe::game {
     }
     for (int side : { -1, 1 }) {
       const meters_t x = side * .75f * m;
+      if (sky)
+        dl.material (.51f, .62f, .06f);
       emit_box (dl,
                 x - .07f * m,
                 -.135f * m,
@@ -72,6 +85,8 @@ namespace moppe::game {
                 -.05f * m,
                 2.02f * m,
                 iron);
+      if (sky)
+        dl.material (.77f, .35f, .36f);
       emit_box (dl,
                 x - .045f * m,
                 -.05f * m,
@@ -81,6 +96,8 @@ namespace moppe::game {
                 2.02f * m,
                 zinc);
     }
+    if (sky)
+      dl.material (.6f, .47f, .12f);
     emit_box (dl,
               -.014f * m,
               5.53f * m,
@@ -138,6 +155,7 @@ namespace moppe::game {
     using namespace mesh_primitives;
     using u::m;
     m_track.clear ();
+    m_panels = {};
     m_tunnel_lamps.clear ();
     m_rock.reset ();
     m_ballast.reset ();
@@ -158,7 +176,7 @@ namespace moppe::game {
       train.coach = car (false, false);
       train.tail = car (true, true);
     }
-    m_panel = track_panel (r);
+    m_panels[open_line] = track_panel (r, std::nullopt);
     const DisplayColor stone (.64f, .61f, .55f), steel (.23f, .26f, .28f),
       teal (.06f, .29f, .31f), yellow (1, .74f, .12f);
     // A clock alongside each station name, facing both approaches. Keep
@@ -355,7 +373,7 @@ namespace moppe::game {
       m_track.push_back ({ door, r.create_mesh (dl) });
       co_await std::suspend_always {};
     }
-    // Railway rock tunnel geometry constants: horseshoe vault clearing the
+    // A taller vault clears the
     // 5.55 m overhead catenary wire with room for crown insulators.
     if (!line.tunnels ().empty ()) {
       m_ballast = load_tiled_tga (r, "textures/rail-ballast.tga");
@@ -364,10 +382,8 @@ namespace moppe::game {
     }
     constexpr TunnelProfile section { 3.6f * m, 3.4f * m, 3.4f * m, -.35f * m };
     constexpr int segments = TunnelProfile::segments;
-    constexpr meters_t rail_tun_crown = section.spring + section.rise;
-    const DisplayColor rail_portal_trim (.41f, .42f, .42f),
-      rail_lamp_amber (1.f, .82f, .49f);
-    // Build monumental railway tunnel portals & JÄRNVÄGSTUNNEL signboards.
+    const DisplayColor rail_portal_trim (.41f, .42f, .42f);
+    // The survey follows the track through both portals.
     for (const BusLine::Tunnel& tun : line.tunnels ()) {
       const meters_t tun_len = tun.end - tun.start;
       if (tun_len < 16.0f * m)
@@ -408,6 +424,12 @@ namespace moppe::game {
         std::uint32_t (std::lround (meters_value (tun.start))));
       section.build_track_bed (
         dl, stations, m_ballast.get (), m_shuttering.get ());
+      for (const auto& fixture :
+           build_tunnel_fittings (dl, section, stations, TunnelUse::railway))
+        m_tunnel_lamps.push_back (
+          { pa + quantity_cast<isq::position_vector> (fixture.source),
+            false,
+            fixture.across });
       dl.batch_static_materials ();
       m_track.push_back ({ pa, r.create_mesh (dl), {}, true });
       co_await std::suspend_always {};
@@ -474,7 +496,7 @@ namespace moppe::game {
                                     : 4.8f * m;
         const meters_t sign_hw =
           std::max (2.4f * m, 0.5f * measured + 0.45f * m);
-        const meters_t sign_y = rail_tun_crown + 1.23f * m;
+        const meters_t sign_y = section.spring + section.rise + 1.23f * m;
         emit_box (dl,
                   -sign_hw - 0.08f * m,
                   sign_y - 0.45f * m,
@@ -534,7 +556,7 @@ namespace moppe::game {
     for (int first = 0; first < count; first += 48) {
       dl.clear ();
       const position_t origin = line.point (start + first * stride);
-      std::vector<Mat4> panels;
+      std::vector<Panel> panels;
       panels.reserve (48);
       for (int i = first; i < std::min (first + 48, count); ++i) {
         const meters_t s = start + i * stride;
@@ -551,8 +573,20 @@ namespace moppe::game {
           forward,
           world_up);
         dl.mult (frame);
-        panels.push_back (frame *
-                          Mat4::scaling (Vec3 (1, 1, meters_value (half) / 2)));
+        const auto depth = line.tunnel_depth (s + stride * .5f);
+        const bool in_tunnel = depth.has_value ();
+        unsigned aperture = open_line;
+        if (depth) {
+          const auto sky = TunnelProfile::portal_light (*depth);
+          aperture = static_cast<unsigned> (
+            std::lround (sky.numerical_value_in (one) * (open_line - 1)));
+          if (!m_panels[aperture])
+            m_panels[aperture] = track_panel (
+              r, (float (aperture) / (open_line - 1)) * proportion[one]);
+        }
+        panels.push_back (
+          { frame * Mat4::scaling (Vec3 (1, 1, meters_value (half) / 2)),
+            aperture });
         auto beam =
           [&] (meters_t x, meters_t y, meters_t w, meters_t h, DisplayColor c) {
             emit_box (dl,
@@ -568,80 +602,12 @@ namespace moppe::game {
         const position_t root =
           terrain::at_elevation (at, ground.elevation (at));
         const meters_t rise = y_of (mid) - y_of (root);
-        const bool in_tunnel = line.in_tunnel (s + stride * 0.5f);
         constexpr meters_t pier_cap_depth = 2.25f * m;
         const bool room_for_pier = !in_tunnel && rise > pier_cap_depth;
         const bool bridge =
           !in_tunnel && (room_for_pier || ground.water_depth (at) > m0 ||
                          ground.on_road (at, 5.0f * m, true));
-        if (in_tunnel) {
-          dl.push ();
-          dl.state ().enclosed = true;
-          dl.material (0.f, .75f, .12f);
-          const auto centre = s + .5f * stride;
-          for (const auto& tunnel : line.tunnels ()) {
-            if (centre >= tunnel.start && centre <= tunnel.end) {
-              dl.occlusion (section.portal_light (
-                std::min (centre - tunnel.start, tunnel.end - centre)));
-              break;
-            }
-          }
-          // Overhead catenary crown hanger + warm amber tunnel wall lamp every
-          // ~24 m.
-          if (i % 6 == 0) {
-            emit_box (dl,
-                      -.05f * m,
-                      5.54f * m,
-                      -.05f * m,
-                      .05f * m,
-                      rail_tun_crown - 0.05f * m,
-                      .05f * m,
-                      steel);
-            for (int j = 0; j < 4; ++j)
-              emit_cyl_y (dl,
-                          m0,
-                          m0,
-                          (5.88f + j * .08f) * m,
-                          (5.92f + j * .08f) * m,
-                          .09f * m,
-                          .09f * m,
-                          8,
-                          teal);
-            const int lamp_side = ((i / 6) % 2 == 0) ? 1 : -1;
-            const meters_t lx = static_cast<float> (lamp_side) * 3.15f * m;
-            const meters_t ly = 3.85f * m;
-            emit_box (dl,
-                      lx - 0.14f * m,
-                      ly - 0.10f * m,
-                      -0.30f * m,
-                      lx + 0.14f * m,
-                      ly + 0.10f * m,
-                      0.30f * m,
-                      steel);
-            dl.lit (false);
-            emit_box (
-              dl,
-              lx - static_cast<float> (lamp_side) * 0.14f * m - 0.06f * m,
-              ly - 0.08f * m,
-              -0.24f * m,
-              lx - static_cast<float> (lamp_side) * 0.14f * m + 0.06f * m,
-              ly + 0.08f * m,
-              0.24f * m,
-              rail_lamp_amber);
-            dl.lit (true);
-            const position_t lamp_world =
-              origin + quantity_cast<isq::position_vector> (
-                         displacement (frame.transform_point (Vec3 (
-                           meters_value (lx - static_cast<float> (lamp_side) *
-                                                0.24f * m),
-                           meters_value (ly),
-                           0.0f))));
-            const direction_t wall = unit_direction (
-              frame.transform_vector (Vec3 (float (lamp_side), 0, 0)));
-            m_tunnel_lamps.push_back ({ lamp_world, false, wall });
-          }
-          dl.pop ();
-        } else if (bridge) {
+        if (bridge) {
           beam (m0, -.68f * m, 4.5f * m, .35f * m, stone);
           for (int side : { -1, 1 }) {
             beam (side * 1.45f * m, -1.5f * m, .28f * m, .83f * m, steel);
@@ -657,7 +623,7 @@ namespace moppe::game {
                       .04f * m,
                       steel);
           }
-        } else {
+        } else if (!in_tunnel) {
           // Keep the low bed within the ballast footprint. The terrain
           // can fall away on either side or give way to a street.
           beam (m0,
@@ -849,7 +815,9 @@ namespace moppe::game {
       }
       if (dl.runs ().size () > 1)
         dl.batch_static_materials ();
-      m_track.push_back ({ origin, r.create_mesh (dl), std::move (panels) });
+      m_track.push_back ({ origin,
+                           dl.runs ().empty () ? nullptr : r.create_mesh (dl),
+                           std::move (panels) });
       co_await std::suspend_always {};
     }
     // The survey crosses the seam. TrunkField places periodic copies of
@@ -970,12 +938,14 @@ namespace moppe::game {
       if (distance > 2300.f * m)
         continue;
       const auto model = Mat4::translation (position_value (at));
-      r.draw_mesh (*section.mesh, model);
+      if (section.mesh)
+        r.draw_mesh (*section.mesh, model);
       if (distance < detail + 200.f * m) {
         const auto eye = position_value (camera) - position_value (at);
         for (const auto& panel : section.panels)
-          if (length (panel.transform_point (Vec3 ()) - eye) * m < detail)
-            r.draw_mesh (*m_panel, model * panel);
+          if ((!shadow || panel.aperture == open_line) &&
+              length (panel.model.transform_point (Vec3 ()) - eye) * m < detail)
+            r.draw_mesh (*m_panels[panel.aperture], model * panel.model);
       }
     }
     if (m_names)

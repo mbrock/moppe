@@ -307,6 +307,7 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/weather_roofs.cc
   moppe/game/market_turn.cc
   moppe/game/market_chart.cc
+  moppe/game/tunnel_fittings.cc
 )
 
 set(MOPPE_APPLICATION_SOURCES

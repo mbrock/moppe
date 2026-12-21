@@ -100,6 +100,20 @@ MOPPE_TEST (express_cruises_through_the_world_seam) {
   }
 }
 
+MOPPE_TEST (track_lighting_measures_cover_from_either_end_and_wraps) {
+  const auto period = plan_extent (1000.f * u::m, 1000.f * u::m);
+  terrain::Road loop = bus_test_loop ();
+  loop.tunnels.push_back ({ 5, 55 });
+  const BusLine line (loop, {}, period, BusLine::Service::rail);
+  MOPPE_CHECK (!line.tunnel_depth (19.f * u::m));
+  MOPPE_CHECK (line.tunnel_depth (20.f * u::m) == meters_t {});
+  MOPPE_CHECK (line.tunnel_depth (120.f * u::m) == 100.f * u::m);
+  MOPPE_CHECK (line.tunnel_depth (1212.f * u::m) == 8.f * u::m);
+  MOPPE_CHECK (line.tunnel_depth (-972.f * u::m) == 8.f * u::m);
+  MOPPE_CHECK (line.in_tunnel (220.f * u::m));
+  MOPPE_CHECK (!line.in_tunnel (221.f * u::m));
+}
+
 MOPPE_TEST (express_camera_settles_before_the_arch_and_releases_after_it) {
   const plan_extent_t period = plan_extent (1000.f * u::m, 1000.f * u::m);
   terrain::Road loop = bus_test_loop ();

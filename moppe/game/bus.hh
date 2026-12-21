@@ -152,7 +152,11 @@ namespace moppe::game {
       return m_tunnels;
     }
 
-    bool in_tunnel (meters_t along) const noexcept;
+    // Distance to the nearer portal along the line, zero at the ring.
+    std::optional<meters_t> tunnel_depth (meters_t along) const noexcept;
+    bool in_tunnel (meters_t along) const noexcept {
+      return tunnel_depth (along).has_value ();
+    }
     // How far to bring the exterior camera down to carriage height.
     blend_weight_t tunnel_framing (meters_t along) const noexcept;
 

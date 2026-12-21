@@ -211,14 +211,14 @@ namespace moppe::game {
     return (elapsed / length).numerical_value_in (one) * proportion[one];
   }
 
-  bool BusLine::in_tunnel (meters_t along) const noexcept {
+  std::optional<meters_t> BusLine::tunnel_depth (meters_t along) const noexcept {
     if (m_tunnels.empty () || empty ())
-      return false;
+      return {};
     const meters_t s = bus_parts::wrap_along (along, length ());
     for (const Tunnel& t : m_tunnels)
       if (s >= t.start && s <= t.end)
-        return true;
-    return false;
+        return std::min (s - t.start, t.end - s);
+    return {};
   }
 
   blend_weight_t BusLine::tunnel_framing (meters_t along) const noexcept {

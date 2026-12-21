@@ -7,6 +7,8 @@
 #include <moppe/render/renderer.hh>
 #include <moppe/render/text.hh>
 
+#include <array>
+
 namespace moppe::game {
   class LiftBridge;
   class SceneLights;
@@ -45,10 +47,17 @@ namespace moppe::game {
     }
 
   private:
+    // Reuse a single four-metre mesh at each aperture. The final slot
+    // uses the ordinary outdoor shader along the open line.
+    static constexpr unsigned open_line = 16;
+    struct Panel {
+      Mat4 model;
+      unsigned aperture;
+    };
     struct Section {
       position_t origin;
       render::MeshPtr mesh;
-      std::vector<Mat4> panels {};
+      std::vector<Panel> panels {};
       bool interior = false;
     };
     struct TunnelLamp {
@@ -65,7 +74,7 @@ namespace moppe::game {
       render::MeshPtr engine, coach, tail;
     };
     Consist m_express, m_distant;
-    render::MeshPtr m_panel;
+    std::array<render::MeshPtr, open_line + 1> m_panels;
     render::MeshPtr m_clock, m_hour, m_minute;
     std::unique_ptr<render::Font> m_font;
     render::WorldTextPtr m_names;

@@ -3,6 +3,7 @@
 #include <moppe/correct_math.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/scene_lights.hh>
+#include <moppe/game/tunnel_fittings.hh>
 #include <moppe/game/tunnel_masonry.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/render/draw.hh>
@@ -38,7 +39,6 @@ namespace moppe::game {
     constexpr DisplayColor sodium_bulb { 1.0f, 0.76f, 0.34f };
     constexpr DisplayColor chevron_yellow { 0.92f, 0.72f, 0.12f };
     constexpr DisplayColor chevron_black { 0.08f, 0.08f, 0.09f };
-    constexpr DisplayColor reflector_red { 0.95f, 0.22f, 0.14f };
 
     proportion_t hash_unit (std::uint32_t k) {
       k ^= k >> 16;
@@ -1069,44 +1069,6 @@ namespace moppe::game {
         dl.set_texture (nullptr);
         dl.occlusion (proportion_t {});
 
-        // Subtle retroreflective roadside delineators along both curbs every 18
-        // m.
-        dl.lit (false);
-        for (meters_t s = 10.0f * m; s < total_len - 8.0f * m; s += 18.0f * m) {
-          const position_t dp = sample_poly (s);
-          const position_t dp0 =
-            sample_poly (std::max (0.0f * m, s - 1.5f * m));
-          const position_t dp1 =
-            sample_poly (std::min (total_len, s + 1.5f * m));
-          const displacement_t dt =
-            quantity_cast<isq::displacement> (dp1 - dp0);
-          const displacement_t flat =
-            displacement (x_of (dt), 0.0f * m, z_of (dt));
-          if (flat.magnitude () < 1e-4f * m)
-            continue;
-          const direction_t fwd = direction_of (flat);
-          const direction_t left = unit_direction (normalized (
-            cross (direction_value (world_up), direction_value (fwd))));
-          const displacement_t dc =
-            quantity_cast<isq::displacement> (dp - anchor);
-          for (const int side : { -1, 1 }) {
-            const displacement_t at =
-              dc +
-              along (left, static_cast<float> (side) * (half_w - 0.14f * m)) +
-              displacement ({}, 0.85f * m, {});
-            emit_oriented_box (dl,
-                               at,
-                               fwd,
-                               world_up,
-                               left,
-                               0.05f * m,
-                               0.14f * m,
-                               0.04f * m,
-                               side > 0 ? edge_stripe : reflector_red);
-          }
-        }
-        dl.lit (true);
-
         // A cut-and-cover box around the rock follows the actual roof
         // collider. Where shallow cover breaks the mountainside the
         // sloping shoulders and coping remain visible. Only this shell
@@ -1286,52 +1248,11 @@ namespace moppe::game {
         build_portal (stations.front (), true);
         build_portal (stations.back (), false);
 
-        // 4. Rhythmic warm sodium/amber ceiling lamps spaced ~18 m along crown.
-        const meters_t lamp_step = 18.0f * m;
-        for (meters_t s = 9.0f * m; s <= total_len - 7.0f * m; s += lamp_step) {
-          const position_t lp = sample_poly (s);
-          const position_t lp0 =
-            sample_poly (std::max (0.0f * m, s - 1.5f * m));
-          const position_t lp1 =
-            sample_poly (std::min (total_len, s + 1.5f * m));
-          const displacement_t dt =
-            quantity_cast<isq::displacement> (lp1 - lp0);
-          const displacement_t flat =
-            displacement (x_of (dt), 0.0f * m, z_of (dt));
-          const direction_t fwd = flat.magnitude () > 1e-4f * m
-                                    ? direction_of (flat)
-                                    : unit_direction (Vec3 (1, 0, 0));
-          const direction_t left = unit_direction (normalized (
-            cross (direction_value (world_up), direction_value (fwd))));
-          const displacement_t lc =
-            quantity_cast<isq::displacement> (lp - anchor) +
-            displacement ({}, crown_h - 0.18f * m, {});
-          dl.material (0.0f, 0.55f, 0.0f);
-          emit_oriented_box (dl,
-                             lc + displacement ({}, 0.12f * m, {}),
-                             fwd,
-                             world_up,
-                             left,
-                             0.55f * m,
-                             0.08f * m,
-                             0.20f * m,
-                             lamp_hood);
-          dl.lit (false);
-          emit_oriented_box (dl,
-                             lc,
-                             fwd,
-                             world_up,
-                             left,
-                             0.48f * m,
-                             0.05f * m,
-                             0.14f * m,
-                             sodium_bulb);
-          dl.lit (true);
+        for (const auto& fixture :
+             build_tunnel_fittings (dl, profile, stations, TunnelUse::road))
           bore.lamps.push_back (
-            { anchor + quantity_cast<isq::position_vector> (
-                         lc - displacement ({}, 0.12f * m, {})),
+            { anchor + quantity_cast<isq::position_vector> (fixture.source),
               false });
-        }
 
         shell.batch_static_materials ();
         bore.shell = renderer.create_mesh (shell);
