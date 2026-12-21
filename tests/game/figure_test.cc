@@ -972,8 +972,12 @@ namespace {
     const auto radius = length (displacement_value (left - right)) * .5f * u::m;
     const auto& legs = game::hiker_model::legs;
     meters_t closest = 10.f * u::m;
-    for (const auto& v :
-         mesh.vertices.subspan (legs.first_vertex, legs.vertex_count)) {
+    // The cockpit compacts the visible parts. Triangle ranges stay
+    // fixed, while the vertex offset can refer to an earlier draw.
+    for (const auto i : mesh.indices.subspan (3 * legs.first_triangle,
+                                              3 * legs.triangle_count)) {
+      MOPPE_CHECK (i < mesh.vertices.size ());
+      const auto& v = mesh.vertices[i];
       const auto p = displacement (Vec3 (v.px, v.py, v.pz)) - hub;
       const auto depth =
         dot (displacement_value (p), direction_value (axis)) * u::m;
