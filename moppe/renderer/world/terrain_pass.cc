@@ -12,6 +12,7 @@
 #include <moppe/renderer/world/field_texture.hh>
 #include <moppe/renderer/world/terrain_pass.hh>
 #include <moppe/renderer/world/terrain_shadow.hh>
+#include <moppe/terrain/roads.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -24,6 +25,7 @@ namespace moppe::nhal::world {
 
   namespace {
     constexpr std::uint32_t terrain_gi_size = 1024;
+    constexpr auto road_words = terrain::RoadSurface::words_per_segment;
 
     // A row carries the sample origin and the translation of this
     // periodic copy. Only a full batch or the end of a run submits a
@@ -551,7 +553,7 @@ namespace moppe::nhal::world {
     const auto directory = 2 * setup.buckets_x * setup.buckets_z;
     for (std::uint32_t s = 0; s < m_ribbon_seen.size (); ++s)
       if (setup.segment_rows[3 * s + 1][3] == 2.f &&
-          (setup.index[directory + 3 * s + 2] >> 30))
+          (setup.index[directory + road_words * s + 2] >> 30))
         m_deck_segments.push_back (s);
     m_road_rows = device.create_buffer (
       { .size = setup.segment_rows.size_bytes (), .label = "road segments" },
@@ -576,7 +578,8 @@ namespace moppe::nhal::world {
   void TerrainPass::prepare_contacts (const render::FrameParams& params,
                                       std::span<const LocalStone> stones,
                                       std::span<const RootField> roots) {
-    m_contacts = contact_grid (m_frame.device (), params, stones, roots);
+    m_contacts =
+      contact_grid (m_frame.device (), params, stones, roots, &m_tyre_index);
     // The scree pass may not run this frame. Keep an empty header
     // valid even after turning away from a bank or unloading a tile.
     m_scree_counts = m_scree_chips = {};
@@ -1107,7 +1110,7 @@ namespace moppe::nhal::world {
     };
     for (const auto s : m_deck_segments) {
       const auto finish =
-        m_road_buckets[2 * bx_count * bz_count + 3 * s + 2] >> 30;
+        m_road_buckets[2 * bx_count * bz_count + road_words * s + 2] >> 30;
       add (s, 2500.f * u::m, finish == 1 ? 0 : finish == 2 ? 3 : 4);
     }
     for (int bz = z0; bz <= z1; ++bz) {
@@ -1127,7 +1130,7 @@ namespace moppe::nhal::world {
             continue;
           m_ribbon_seen[s] = stamp;
           const auto kind = unsigned (m_road_segments[stride * s + 1][3]);
-          const auto profile = 2 * bx_count * bz_count + 3 * s + 2;
+          const auto profile = 2 * bx_count * bz_count + road_words * s + 2;
           if (kind == 0 || kind == 3 || kind == 4 ||
               ((kind == 1 || kind == 5) && m_road_buckets[profile]))
             add (s, reach, kind);
@@ -1249,7 +1252,7 @@ namespace moppe::nhal::world {
                            m_road_setup.crown,
                            m_road_setup.blend };
     terrain.road_batter = {
-      m_road_setup.cut_slope, m_road_setup.fill_slope, 0, 0
+      m_road_setup.cut_slope, m_road_setup.fill_slope, float (m_tyre_index), 0
     };
     const FineLookup fine = fine_lookup ();
     terrain.fine_window = fine.window;

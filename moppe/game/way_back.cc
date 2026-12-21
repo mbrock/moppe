@@ -540,6 +540,7 @@ namespace moppe::game {
 
   void set_down (GameSession& session, const RoadsidePlace& place) {
     GameLogicState& logic = session.logic ();
+    logic.m_tyre_trace.lift ();
     leave_visit (session);
     if (logic.m_haul.active)
       let_go_rope (session);
@@ -626,6 +627,7 @@ namespace moppe::game {
         !std::isfinite (meters_value (z_of (target))))
       return;
     GameLogicState& logic = session.logic ();
+    logic.m_tyre_trace.lift ();
     leave_visit (session);
     if (logic.m_haul.active)
       let_go_rope (session);

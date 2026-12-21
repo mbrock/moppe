@@ -3,6 +3,7 @@
 
 #include <tests/test.hh>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <stdexcept>
@@ -37,6 +38,57 @@ namespace moppe::nhal::world {
       if (i)
         params.contacts = {};
     }
+  }
+
+  MOPPE_TEST (tyre_cells_keep_the_latest_passes_without_touching_solids) {
+    ContactArena arena;
+    render::FrameParams params;
+    params.camera_pos =
+      at_height (plan_position (79999.75f, 79999.75f), 93.f * u::m);
+    const auto period = plan_extent (80000.f * u::m, 80000.f * u::m);
+    const auto end = terrain::nearest_image (
+      plan_position (.25f, 0), plan (params.camera_pos), period);
+    std::array<render::TyreMark, 8> marks;
+    for (unsigned i = 0; i < marks.size (); ++i) {
+      marks[i] = { end - plan_displacement (.75f * u::m, meters_t {}),
+                   end,
+                   float (i) * u::m,
+                   .065f * u::m,
+                   .25f * proportion[one] };
+    }
+    params.tyre_marks = marks;
+    std::uint32_t header = 0;
+    contact_grid (arena, params, {}, {}, &header);
+    const auto& rows = arena.rows;
+    MOPPE_CHECK (header == 1 && rows[0] == ContactRow {});
+    MOPPE_CHECK ((rows.at (header) == ContactRow { -1, 0, 2, 1 }));
+    for (unsigned i = 1; i <= 2; ++i) {
+      const auto cell = rows.at (header + i);
+      MOPPE_CHECK (cell[1] == 6.f);
+      for (unsigned k = 0; k < 6; ++k) {
+        const auto j = unsigned (cell[0]) + 2 * k;
+        MOPPE_CHECK ((rows.at (j) == ContactRow { -.25f, .25f, 1, 0 }));
+        MOPPE_CHECK (
+          (rows.at (j + 1) == ContactRow { .75f, float (7 - k), .065f, .25f }));
+      }
+    }
+    std::array feet { render::GroundContact { .at = params.camera_pos,
+                                              .radius = .1f * u::m } };
+    params.contact_view = render::ContactView::material;
+    params.contacts = feet;
+    params.tyre_marks = {};
+    contact_grid (arena, params, {}, {}, &header);
+    MOPPE_CHECK (!header);
+    const auto solid = rows;
+    params.tyre_marks = marks;
+    contact_grid (arena, params, {}, {}, &header);
+    MOPPE_CHECK (header == solid.size ());
+    MOPPE_CHECK (std::equal (solid.begin (), solid.end (), rows.begin ()));
+    MOPPE_CHECK (rows.at (header + 1)[0] == float (header + 3));
+    params.camera_pos =
+      at_height (plan_position (79999.f, 79900.f), 93.f * u::m);
+    contact_grid (arena, params, {}, {}, &header);
+    MOPPE_CHECK (!header && rows.size () == 1);
   }
 
   MOPPE_TEST (contact_sections_overlap_across_both_seams_and_bins) {

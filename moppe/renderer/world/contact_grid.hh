@@ -4,6 +4,7 @@
 #include <moppe/render/renderer.hh>
 #include <moppe/renderer/world/boulder_hull.hh>
 #include <moppe/renderer/world/root_field.hh>
+#include <moppe/renderer/world/tyre_grid.hh>
 
 #include <algorithm>
 #include <array>
@@ -20,7 +21,8 @@ namespace moppe::nhal::world {
   inline Transient contact_grid (auto& arena,
                                  const render::FrameParams& frame,
                                  std::span<const LocalStone> stones = {},
-                                 std::span<const RootField> roots = {}) {
+                                 std::span<const RootField> roots = {},
+                                 std::uint32_t* tyre_index = nullptr) {
     using ContactLane = std::array<float, 4>;
     constexpr int side = 24;
     constexpr meters_t pitch = 2.f * u::m;
@@ -89,12 +91,6 @@ namespace moppe::nhal::world {
             std::uint32_t (s.field->rows.size () + s.field->mirror.size ());
         }
     }
-    if (!count) {
-      const auto empty = arena.allocate (sizeof (ContactLane));
-      std::memset (empty.data, 0, sizeof (ContactLane));
-      return empty;
-    }
-
     // One write-only slice. Shared root and cube tables follow the cell spans.
     std::uint32_t start = 1 + side * side;
     // The last entries of each span are 3-D stones. A reflected ray
@@ -105,8 +101,22 @@ namespace moppe::nhal::world {
         : 0u;
     if (topology)
       fields += BoulderField::patches;
+    const auto tail = count ? start + 2 * count + fields : 1u;
+    const auto tyres =
+      tyre_grid (frame.tyre_marks, plan (frame.camera_pos), tail);
+    if (tyre_index)
+      *tyre_index = tyres.empty () ? 0u : tail;
     const auto slice =
-      arena.allocate ((start + 2 * count + fields) * sizeof (ContactLane));
+      arena.allocate ((tail + tyres.size ()) * sizeof (ContactLane));
+    if (!tyres.empty ())
+      std::memcpy (static_cast<std::byte*> (slice.data) +
+                     sizeof (ContactLane) * tail,
+                   tyres.data (),
+                   sizeof (ContactLane) * tyres.size ());
+    if (!count) {
+      std::memset (slice.data, 0, sizeof (ContactLane));
+      return slice;
+    }
     const auto put = [&] (std::uint32_t i, const ContactLane& value) {
       auto* out = static_cast<std::byte*> (slice.data);
       std::memcpy (

@@ -832,6 +832,7 @@ namespace moppe::game {
     std::cerr << "moppe: club: " << m_trails.downhills.size () << " runs, "
               << club.spent.numerical_value_in (cube) << " of "
               << club.budget.numerical_value_in (cube) << " m3 of work\n";
+    m_road_surface.add_circuit (m_trails.alignment.points);
     for (const auto& run : m_trails.downhills) {
       m_road_surface.add_downhill (run);
       const auto top = run.points.front ();

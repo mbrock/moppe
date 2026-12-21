@@ -233,6 +233,7 @@ namespace moppe::nhal::world {
     std::vector<render::ChunkDraw> m_chunks;
     render::Renderer::RoadSetup m_road_setup {};
     Transient m_contacts {}, m_empty_scree {};
+    std::uint32_t m_tyre_index = 0;
     Buffer m_scree_counts, m_scree_chips;
     Buffer m_road_rows, m_road_index, m_no_roads;
     // The segments' rows and bucket index on the CPU too, to gather only

@@ -271,21 +271,30 @@ These fields are stored together as the typed `TrailUseMap` on
 `map::SurfaceReadings` over the same seam-free torus domain. Presentation
 writes them into the R and G channels of one `RG16Float` terrain texture.
 
-The terrain fragment shader interprets trail influence as a formed
-cross-section and applies one warm crushed-stone material. The influence field
-owns its width and falloff; the fragment stage does not add aggregate, wear
-bands, or detail normals.
+On the 80 km map one terrain cell is almost 20 m across. The formation
+can clear that much ground. Tyres leave a much narrower mark.
+`RoadSurface::add_circuit` follows the complete loop, including the
+closing leg across a map seam. It gives the terrain shader a tangent,
+distance along the trail and signed distance across a 2.8 m tread.
+At this scale the coarse field still describes the clearing. The
+inscribed trail supplies the dirt, wear and ragged edge. At a race
+crossing the graded bench keeps its height through the full cut and fill.
 
-Snow and standing water suppress the trail material. They do not delete the
-underlying circuit or influence field; the path can remain part of gameplay
-while being visually covered.
+## Rounding a hillside
 
-The shader has only a scalar distance-like influence, not a tangent or signed
-cross-track coordinate. Its paired wear bands are therefore contours within
-the mask, not simulated wheel tracks with independent direction data. Keeping
-the path entirely in the terrain material also gives it the terrain's exact
-depth and sampling behavior; a separate translucent ribbon produced subpixel
-sparkle and could leak through distant terrain.
+The route planner chooses which way round the hill. Before benching a
+trail or a faint path, fit a circular arc tangent to each pair of legs.
+Keep both ends, meeting places and forks fixed. A switchback needs
+enough of the common leg left for the next turn. Try a tighter radius
+if the arc cuts too deeply into the hillside or touches standing water.
+Where even that fails, keep the survey. Leave structures with surveyed
+abutments alone.
+
+At wheel scale the terrain shader and the ground probe bend the short
+chords through their shared tangents. The maximum sideways shift on a
+path is 37 cm. Check both ends of a chord, including the case where
+only one end bends. A bend which ends at a fork should ease into it
+without moving the fork.
 
 ## From road to doorstep
 
@@ -323,6 +332,10 @@ back slope at a tolerable impact speed without missing the bend. The deck
 is continuous so a slower bike can roll over. This is a feasibility test.
 During play both tyres meet the same profile the renderer draws, and the
 bike's springs, traction, speed and rider input determine the actual flight.
+
+Use the slope of that same bank and its two ruts for the light on the
+racing surface. Ease back to the terrain normals at the edges. Read the
+width from the survey so the wider rally stage gets its whole bank.
 
 Where the climb crosses a descent, its dirt track meets the edge of the
 racing line. The terrain and both tyres follow the surveyed cross section

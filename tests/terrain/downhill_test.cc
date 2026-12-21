@@ -62,6 +62,29 @@ namespace moppe::terrain {
     }
   }
 
+  MOPPE_TEST (the_club_circuit_survives_without_a_downhill_or_a_road) {
+    RoadSurface roads ({}, club_period);
+    // The last side is implicit and crosses the X seam.
+    const std::vector loop { plan_position (1580, 488),
+                             plan_position (1580, 512),
+                             plan_position (1620, 512),
+                             plan_position (1620, 488) };
+    roads.add_circuit (loop);
+    const auto field = surface_elevation_point (50.f * u::m);
+    for (const auto p : { plan_position (0, 488),
+                          plan_position (0, 512),
+                          plan_position (1580, 500),
+                          plan_position (20, 500) }) {
+      const auto tread = roads.nearest (p);
+      MOPPE_CHECK (tread.found && tread.kind == Road::Kind::Footpath);
+      MOPPE_CHECK (abs (tread.across) < .01f * u::m && !tread.benched);
+      MOPPE_CHECK (tread.half_width == 1.4f * u::m);
+      MOPPE_CHECK (!roads.downhill_aim (p, tread) && !roads.link (tread));
+      MOPPE_CHECK (roads.ground (p, field) == field);
+    }
+    MOPPE_CHECK (!roads.nearest (plan_position (800, 488)).found);
+  }
+
   MOPPE_TEST (a_club_approach_cannot_cut_a_slot_through_a_jump) {
     // The circuit crosses the raised line on the world seam. Compare
     // every wheel position to the same jump before marking the circuit.
@@ -74,11 +97,12 @@ namespace moppe::terrain {
     }
     RoadSurface bare ({}, club_period);
     bare.add_downhill (run);
-    run.approach = { plan_position (1600, 488), plan_position (1600, 512) };
-    run.approach.insert (run.approach.end (),
-                         run.points.begin (),
-                         run.points.begin () + run.start + 1);
+    const std::vector loop { plan_position (1600, 488),
+                             plan_position (1600, 512),
+                             plan_position (1550, 512),
+                             plan_position (1550, 488) };
     RoadSurface marked ({}, club_period);
+    marked.add_circuit (loop);
     marked.add_downhill (run);
     const auto field = surface_elevation_point (50.f * u::m);
     for (int i = -70; i <= 70; ++i) {

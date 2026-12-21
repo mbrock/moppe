@@ -4,13 +4,119 @@
 
 #include <moppe/environment.hh>
 #include <moppe/game/game_session_internal.hh>
+#include <moppe/mov/ground_contact.hh>
+#include <moppe/spatial/finite.hh>
+#include <moppe/terrain/roads.hh>
+#include <moppe/terrain/torus.hh>
 
 #include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <random>
 
+namespace moppe::game {
+  namespace {
+    constexpr meters_t motocross_half_width = .065f * u::m;
+  }
+
+  void TyreTrace::roll (Machine machine,
+                        plan_position_t at,
+                        meters_t half_width,
+                        proportion_t skid) {
+    if (!spatial::finite (at) || !(half_width > meters_t {}) ||
+        !(half_width <= 1.f * u::m) ||
+        !std::isfinite (skid.numerical_value_in (one))) {
+      lift ();
+      return;
+    }
+    const auto step = m_last ? length (at - *m_last) : meters_t {};
+    if (!m_last || machine != m_machine || step > 3.f * u::m ||
+        (m_open && half_width != m_marks.back ().half_width)) {
+      m_last = at;
+      m_machine = machine;
+      m_open = false;
+      return;
+    }
+    // Let slow motion accumulate. A parked suspension settling in place
+    // should neither disturb more soil nor push a good stroke out of view.
+    if (step < .024f * u::m)
+      return;
+    skid = std::clamp (skid, proportion_t {}, 1.f * proportion[one]);
+    meters_t station {};
+    if (m_open) {
+      auto& previous = m_marks.back ();
+      const auto run = previous.to - previous.from;
+      // Extend the current chord while the wheel rolls straight. Keep a
+      // corner or a change in slip, even when travelling at walking pace.
+      if (length (at - previous.from) <= .65f * u::m &&
+          abs (skid - previous.skid) < .15f * proportion[one] &&
+          dot (plan_value (direction_of (run)),
+               plan_value (direction_of (at - previous.to))) > .99f) {
+        previous.to = at;
+        m_last = at;
+        return;
+      }
+      // tyre-face in tread.lisp fits whole pairs of alternating blocks
+      // into nine metres at normal size. Wrap only at that boundary.
+      const auto size =
+        (half_width / motocross_half_width).numerical_value_in (one);
+      station = terrain::wrap_coordinate (previous.station + length (run),
+                                          9.f * size * u::m);
+    }
+    m_marks.push_back ({ *m_last, at, station, half_width, skid });
+    m_last = at;
+    m_open = true;
+    meters_t covered {};
+    unsigned keep = 0;
+    for (auto it = m_marks.rbegin (); it != m_marks.rend (); ++it) {
+      covered += length (it->to - it->from);
+      if (covered > 20.f * u::m || keep == limit)
+        break;
+      ++keep;
+    }
+    m_marks.erase (m_marks.begin (), m_marks.end () - keep);
+  }
+}
+
 namespace moppe::game::session_detail {
+  namespace {
+    bool press_tyre (const WorldParams& world,
+                     const map::SurfaceGeometry& surface,
+                     GameLogicState& logic,
+                     const mov::Vehicle& bike,
+                     terrain::WaterView water) {
+      const auto* roads = mov::attached_roads (surface);
+      if (!roads || !bike.grounded ())
+        return false;
+      // The rear is an independently suspended sphere. Its patch of dirt
+      // on a bank lies down the ground normal from the hub.
+      const auto state = bike.state ().rigid;
+      const auto hub = position (state.rear_wheel.position.rounded ());
+      if (!state.rear_contact || !spatial::finite (hub))
+        return false;
+      const auto speed =
+        length (plan (state.rear_wheel.linear_velocity)) * u::m / u::s;
+      if (speed < .06f * u::m / u::s)
+        return false;
+      const auto m = logic.m_doing.machine;
+      const auto scale =
+        logic.m_customization.avatar.vehicle_scale (m).numerical_value_in (one);
+      const auto radius = machine_kind (m).tyres.rear_radius * scale;
+      const auto soil = mov::mesh_contact (surface, plan (hub));
+      const auto patch = plan (hub) - plan (along (soil.normal, radius));
+      const auto lane = roads->nearest (patch);
+      if (!lane.found || lane.bridge || lane.tunnel || lane.paved ||
+          abs (lane.across) > lane.half_width ||
+          mov::on_frozen_ice (surface, hub) ||
+          soil.height <= water_at (world, surface, water, logic, hub))
+        return false;
+      const auto width =
+        m == Machine::bike ? motocross_half_width : .033f * u::m;
+      logic.m_tyre_trace.roll (m, patch, width * scale, state.skid);
+      return true;
+    }
+  }
+
   GameSessionAdvanceResult
   advance_ridden_bike (const WorldParams& world,
                        const map::SurfaceGeometry& surface,
@@ -42,6 +148,9 @@ namespace moppe::game::session_detail {
       water_at (world, surface, water, logic, subject) + 0.3f * u::m;
     const bool driving =
       logic.m_doing == Doing::driving (Machine::bike) || pedalled;
+    if (!driving || !(ground.snow < .05f * proportion[one]) ||
+        !press_tyre (world, surface, logic, vehicle, water))
+      logic.m_tyre_trace.lift ();
     const speed_t impact =
       driving ? vehicle.pop_impact () : 0.0f * (u::m / u::s);
 

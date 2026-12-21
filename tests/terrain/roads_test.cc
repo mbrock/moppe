@@ -1007,6 +1007,117 @@ namespace {
   }
 }
 
+MOPPE_TEST (journeys_leave_wear_after_the_last_keeper_is_gone) {
+  constexpr auto year = age[astronomy::Julian_year];
+  RoadNetwork network;
+  const auto way =
+    [&] (float z, WayTier tier, unsigned traffic, age_t disused = {}) {
+      const bool path = tier == WayTier::Trail || tier == WayTier::FaintPath;
+      Road road { .kind = path ? Road::Kind::Footpath : Road::Kind::Road,
+                  .points = { plan_position (100.f, z),
+                              plan_position (160.f, z) },
+                  .heights = { elevation (20.f), elevation (20.f) },
+                  .traffic = traffic,
+                  .age = 150.f * year + disused,
+                  .abandoned = disused,
+                  .tier = tier };
+      if (path)
+        road.outslope.resize (2);
+      network.roads.push_back (std::move (road));
+    };
+  way (40, WayTier::Trail, 5);
+  way (80, WayTier::Trail, 5, 120.f * year);
+  way (120, WayTier::FaintPath, 2);
+  way (160, WayTier::ForestTrack, 32);
+  way (200, WayTier::CountryRoad, 256);
+  RoadSurface surface (network, square (512));
+  const auto use = [&] (float z) {
+    const auto sample = surface.nearest (plan_position (130.f, z));
+    MOPPE_CHECK (sample.found);
+    const auto value = surface.tread_use (sample);
+    // Shader layout. An outsloped path already uses all of word two.
+    const auto offset = 2 * surface.buckets_x () * surface.buckets_z () +
+                        RoadSurface::words_per_segment * sample.segment;
+    const auto word = surface.index ()[offset + 3];
+    MOPPE_CHECK (word < 65536u);
+    MOPPE_CHECK (number (value.wear) == float (word & 255) / 255.f);
+    MOPPE_CHECK (number (value.upkeep) == float (word >> 8) / 255.f);
+    return value;
+  };
+  const auto kept = use (40), lost = use (80), faint = use (120);
+  MOPPE_CHECK (kept.wear == lost.wear && kept.wear > faint.wear);
+  MOPPE_CHECK (lost.upkeep == proportion_t {} && faint.upkeep > lost.upkeep);
+  MOPPE_CHECK (kept.upkeep > faint.upkeep);
+  MOPPE_CHECK_NEAR (number (kept.wear), .575f, .002f);
+  MOPPE_CHECK_NEAR (number (kept.upkeep), .775f, .002f);
+  const auto track = use (160), road = use (200);
+  MOPPE_CHECK (road.upkeep > track.upkeep && road.wear > track.wear);
+  MOPPE_CHECK (surface.tread_use ({}) == TreadUse {});
+
+  // Adding a walk, drive, circuit and graded run moves the metadata
+  // directory. Each must still have its own reading and contact.
+  const auto line = [] (float z) {
+    return std::array { plan_position (100.f, z), plan_position (160.f, z) };
+  };
+  surface.add_footpath (line (240));
+  surface.add_driveway (line (280));
+  surface.add_circuit (std::array { plan_position (100, 320),
+                                    plan_position (160, 320),
+                                    plan_position (130, 350) });
+  DownhillRun lap;
+  lap.points = { plan_position (100, 400), plan_position (160, 400) };
+  lap.heights.assign (2, elevation (20));
+  lap.outslope.resize (2);
+  surface.add_downhill (lap);
+  surface.add_tunnel_bore (line (440), lap.heights, 4.f * u::m);
+  MOPPE_CHECK (kept == use (40) && lost == use (80));
+  MOPPE_CHECK (track == use (160) && road == use (200));
+  const auto walk = use (240), drive = use (280), circuit = use (320);
+  MOPPE_CHECK (walk.wear < drive.wear && drive.wear < circuit.wear);
+  MOPPE_CHECK (walk.upkeep < drive.upkeep && drive.upkeep < circuit.upkeep);
+  MOPPE_CHECK (number (use (400).wear) == 1.f);
+  MOPPE_CHECK (number (use (400).upkeep) == 1.f);
+  MOPPE_CHECK (ground_at (surface, 130, 240, 16) == 16.f);
+  MOPPE_CHECK (ground_at (surface, 130, 280, 16) == 16.f);
+  MOPPE_CHECK_NEAR (ground_at (surface, 130, 401.1f, 16), 19.935f, .0001f);
+}
+
+MOPPE_TEST (a_worn_bench_keeps_its_grade_and_drains_over_the_lower_edge) {
+  for (const auto tier : { WayTier::Trail, WayTier::FaintPath })
+    for (const auto tilt : { -.05f, .05f }) {
+      // The path climbs east across the seam. Reverse its crossfall
+      // without changing its longitudinal grade or the direction of travel.
+      RoadNetwork network;
+      network.roads.push_back (
+        { .kind = Road::Kind::Footpath,
+          .points = { plan_position (470, 80), plan_position (530, 80) },
+          .heights = { elevation (18), elevation (22) },
+          .traffic = 8,
+          .age = 400.f * age[astronomy::Julian_year],
+          .tier = tier,
+          .outslope = { tilt * grade[one], tilt * grade[one] } });
+      const RoadSurface surface (network, square (500));
+      const auto half = meters_value (tier_spec (tier).half_width);
+      const auto crest = std::min (half * .095f, .075f);
+      const auto section = [&] (float q) {
+        const auto across = q * half * (tilt < 0.f ? -1.f : 1.f);
+        const auto hit = surface.nearest (plan_position (0, 80.f + across));
+        MOPPE_CHECK (hit.benched && hit.grade > grade_t {});
+        const auto datum = 20.f + tilt * std::clamp (across, -half, half);
+        return surface_elevation_value (hit.bench_height) - datum;
+      };
+      MOPPE_CHECK_NEAR (section (0.f), 0.f, .00003f);
+      MOPPE_CHECK_NEAR (section (.62f), 0.f, .00003f);
+      MOPPE_CHECK_NEAR (section (.85f), crest * .5f, .00003f);
+      MOPPE_CHECK_NEAR (section (1.08f), crest, .00003f);
+      MOPPE_CHECK_NEAR (section (1.28f), crest * .5f, .00003f);
+      MOPPE_CHECK_NEAR (section (1.48f), 0.f, .00003f);
+      // A 5% tilt is packed to the nearest 1/32767.
+      for (int i = 0; i <= 30; ++i)
+        MOPPE_CHECK_NEAR (section (-i * .05f), 0.f, .00003f);
+    }
+}
+
 MOPPE_TEST (the_lighting_normal_crosses_a_road_crest_and_stops_at_a_deck) {
   Road road { .kind = Road::Kind::Road, .tier = WayTier::CountryRoad };
   for (int i = 0; i < 5; ++i)
@@ -1661,6 +1772,22 @@ MOPPE_TEST (the_whole_road_follows_the_arc_between_survey_stations) {
       last = at;
     }
   }
+}
+
+MOPPE_TEST (a_trail_eases_a_single_turn_up_to_a_fixed_fork) {
+  // Two nearly six metre legs meet at 45 degrees. Only one end
+  // of each span turns. Both reach the same tangent at the fork.
+  const auto fork = plan_position (128.f, 72.f);
+  RoadSurface path ({}, square (256.f));
+  path.add_footpath (std::array {
+    plan_position (122.14f, 72.f), fork, plan_position (132.14f, 76.14f) });
+  const auto before = path.nearest (plan_position (127.98f, 71.992f));
+  const auto after = path.nearest (plan_position (128.02f, 72.008f));
+  MOPPE_CHECK (length (plan_value (before.direction) -
+                       plan_value (after.direction)) < .03f);
+  MOPPE_CHECK (abs (path.nearest (fork).across) < .001f * u::m);
+  const auto bow = path.nearest (plan_position (126.04667f, 71.64f));
+  MOPPE_CHECK (abs (bow.across) < .003f * u::m);
 }
 
 // A club lap has much shorter chords than the highway above. Use

@@ -11,6 +11,17 @@ namespace moppe::render {
   enum class RockView { off = 0, pbr = 1, relief = 2, field = 3, flat = 4 };
   enum class ContactView { off, material, field };
 
+  // The portion of a wheel's passage still visible in loose soil.
+  // The two endpoints share one periodic image near this frame's eye.
+  struct TyreMark {
+    plan_position_t from, to;
+    meters_t station {};
+    meters_t half_width {};
+    proportion_t skid {};
+
+    friend bool operator== (const TyreMark&, const TyreMark&) = default;
+  };
+
   // Where a solid meets the earth. The centre is the nearest periodic
   // image to the eye. A zero half-length specifies a circular section.
   struct GroundContact {

@@ -1190,6 +1190,119 @@ MOPPE_TEST (an_edged_ski_pushes_a_broken_bank_outside_the_cut) {
   stamp (-1);
 }
 
+MOPPE_TEST (tyre_stations_follow_the_wheel_through_bends_and_stops) {
+  using namespace moppe;
+  using namespace moppe::game;
+  TyreTrace trace;
+  const auto wheel = [&] (plan_position_t at, proportion_t skid = {}) {
+    trace.roll (Machine::bike, at, .065f * u::m, skid);
+  };
+  wheel (plan_position (79999.75f, 20));
+  wheel (plan_position (80000, 20));
+  wheel (plan_position (80000.25f, 20));
+  wheel (plan_position (80000.25f, 20.25f), 1.f * proportion[one]);
+  MOPPE_CHECK (trace.marks ().size () == 2);
+  MOPPE_CHECK (trace.marks ()[1].station == .5f * u::m);
+  MOPPE_CHECK (trace.marks ()[1].skid == 1.f * proportion[one]);
+  const auto parked = trace;
+  for (int i = 0; i < 80; ++i)
+    wheel (plan_position (80000.25f, 20.25f + .01f * float (i % 2)));
+  MOPPE_CHECK (trace == parked);
+  trace.lift ();
+  wheel (plan_position (80000.25f, 21));
+  wheel (plan_position (80000.25f, 21.5f));
+  MOPPE_CHECK (trace.marks ().back ().station == meters_t {});
+  MOPPE_CHECK (z_of (trace.marks ().back ().from) == 21.f * u::m);
+  wheel (plan_position (5, 5));
+  MOPPE_CHECK (trace.marks ().size () == 3);
+  for (int i = 1; i <= 63; ++i)
+    wheel (plan_position (5, 5 + float (i) * .5f));
+  const auto tail = trace.marks ();
+  MOPPE_CHECK (tail.size () == 40);
+  MOPPE_CHECK (tail.back ().station == 4.f * u::m);
+  MOPPE_CHECK (length (tail.back ().to - tail.front ().from) == 20.f * u::m);
+  for (int i = 0; i <= 19; ++i)
+    trace.roll (Machine::bike, plan_position (10, float (i)), .13f * u::m, {});
+  MOPPE_CHECK (trace.marks ().back ().station == meters_t {});
+}
+
+MOPPE_TEST (tyre_marks_only_follow_the_grounded_bike_on_loose_ways) {
+  using namespace moppe;
+  using namespace moppe::game;
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    65, 65, spatial_extent_in_metres (Vec3 (256, 0, 256))));
+  const auto h = terrain::surface_elevation_point (10.f * u::m);
+  std::ranges::fill (spatial::get<terrain::surface_elevation> (surface), h);
+  map::rebuild_geometry (surface);
+  terrain::RoadNetwork network;
+  for (int i = 1; i <= 3; ++i) {
+    auto& way = network.roads.emplace_back ();
+    if (i == 1)
+      way.kind = terrain::Road::Kind::Footpath;
+    if (i == 2)
+      way.tier = terrain::WayTier::Highway;
+    for (int z = 10; z <= 210; z += 5) {
+      way.points.push_back (plan_position (50.f * i, float (z)));
+      way.heights.push_back (h);
+    }
+    if (i == 3)
+      way.bridges.push_back ({ 0, 40 });
+  }
+  const terrain::RoadSurface ways (network,
+                                   plan_extent (256.f * u::m, 256.f * u::m));
+  mov::attach_roads (surface, &ways);
+  WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (256, 20, 256));
+  world.resolution = 65;
+  world.water_level = meters_t {};
+  GameSession session (world, surface);
+  auto& bike = session.bike ();
+  auto& trace = session.logic ().m_tyre_trace;
+  const auto ride = [&] (int ticks, GroundCover ground = {}) {
+    for (int i = 0; i < ticks; ++i)
+      advance_game_session (world,
+                            surface,
+                            session,
+                            { .drive = 1.f * control_signal[one] },
+                            seconds (1.f / 60.f),
+                            nullptr,
+                            ground);
+  };
+  const auto start = [&] (meters_t x, meters_t y) {
+    const auto at = at_height (plan_position (x, 35.f * u::m), y);
+    bike.reset (position_value (at));
+    bike.set_heading (Vec3 (0, 0, 1));
+  };
+  start (50.f * u::m, 11.f * u::m);
+  ride (100);
+  MOPPE_CHECK (!trace.marks ().empty ());
+  const auto hub = bike.state ().rigid.rear_wheel.position.rounded ();
+  MOPPE_CHECK_NEAR (
+    meters_value (z_of (trace.marks ().back ().to)), hub[2], .08f);
+  MOPPE_CHECK (session.logic ().m_snow.revision () == 0);
+  const auto saved = session.state ();
+  const auto kept = saved.logic.m_tyre_trace.marks ();
+  ride (15, { .snow = 1.f * proportion[one] });
+  MOPPE_CHECK (std::ranges::equal (trace.marks (), kept));
+  MOPPE_CHECK (session.logic ().m_snow.revision () > 0);
+  session.restore (saved);
+  MOPPE_CHECK (trace == saved.logic.m_tyre_trace);
+  session.set_mode (Doing::on_foot ());
+  session.set_mode (Doing::driving (Machine::bike));
+  trace.roll (
+    Machine::bike, plan_position (50, hub[2] + .5f), .065f * u::m, {});
+  MOPPE_CHECK (std::ranges::equal (trace.marks (), kept));
+  start (50.f * u::m, 30.f * u::m);
+  ride (15);
+  MOPPE_CHECK (std::ranges::equal (trace.marks (), kept));
+  for (auto x : { 100.f, 150.f, 200.f }) {
+    start (x * u::m, 11.f * u::m);
+    ride (70);
+    MOPPE_CHECK (std::ranges::equal (trace.marks (), kept));
+  }
+  mov::attach_roads (surface, nullptr);
+}
+
 MOPPE_TEST (a_snowmobile_packs_two_runners_and_a_belt_only_in_snow) {
   using namespace moppe;
   using namespace moppe::game;

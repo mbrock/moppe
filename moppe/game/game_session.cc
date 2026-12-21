@@ -731,6 +731,8 @@ namespace moppe::game {
   void GameSession::set_mode (Doing mode) {
     const bool was_on_foot = m_logic.m_doing == Doing::on_foot ();
     const bool on_foot = mode == Doing::on_foot ();
+    if (mode != m_logic.m_doing)
+      m_logic.m_tyre_trace.lift ();
     m_logic.m_doing = mode;
     if (!on_foot) {
       carry = {};

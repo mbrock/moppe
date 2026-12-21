@@ -297,6 +297,15 @@ namespace moppe::terrain {
   [[nodiscard]] std::vector<RoadTurning>
   road_turnings (const RoadNetwork& network, plan_extent_t period);
 
+  // Two readings of the same tread. Old journeys leave a mark even
+  // after the last people keeping the way open have gone.
+  struct TreadUse {
+    proportion_t wear {};
+    proportion_t upkeep {};
+
+    friend bool operator== (const TreadUse&, const TreadUse&) = default;
+  };
+
   // What the nearest road makes of a point: how far it lies from the line
   // (signed, positive to the left going along), how far along the road,
   // the height of the line there, and the line's rise per metre along.
@@ -406,9 +415,7 @@ namespace moppe::terrain {
     // continuous across seams. No new links in the driving network.
     void add_footpath (std::span<const plan_position_t> points);
 
-    void add_driveway (std::span<const plan_position_t> points) {
-      add_path (points, 2.f * u::m, {}, {});
-    }
+    void add_driveway (std::span<const plan_position_t> points);
 
     // Register an auxiliary rock tunnel bore (e.g. a railway tunnel planned
     // after road formation) so terrain/foliage portal cutouts, Box3D portal
@@ -418,6 +425,9 @@ namespace moppe::terrain {
                           meters_t half_width,
                           meters_t extra_vault = 0.0f * u::m);
 
+    // The association's old circuit closes across the map seam. It
+    // can serve many starts, or remain the only trail in a quiet year.
+    void add_circuit (std::span<const plan_position_t> line);
     void add_downhill (const DownhillRun& run);
 
     // From here to the racing line six stations ahead, only on the
@@ -444,6 +454,8 @@ namespace moppe::terrain {
     };
     RoadSample nearest (plan_position_t at,
                         DeckClearance* deck = nullptr) const;
+    // Read back the same quantized values used for turf and wheel contact.
+    [[nodiscard]] TreadUse tread_use (const RoadSample& lane) const noexcept;
 
     // Original polyline and the indices [first, first+1] on it.
     // Turning circles have no through route.
@@ -580,7 +592,7 @@ namespace moppe::terrain {
     // 4 forest track, or 5 faint path), and (the tangents of half the bends
     // at a and at b, positive turning left, road or deck half-width, segment
     // shoulder); and per bucket, row by row, the offset into the entries
-    // and their count. Three words per segment follow the directory.
+    // and their count. Four words per segment follow the directory.
     // The first gives length in centimetres, zero for continuous
     // circuits and turning_code for a turning place without lanes.
     // The second packs the lighting grades at its ends (low half first,
@@ -590,8 +602,10 @@ namespace moppe::terrain {
     // Low bits are zero or an offset to a list of junctions (count, five words
     // each) after the bucket entries. See fit_aprons and road-apron.
     // Paths use this word for two packed outslopes, or zero if ungraded.
+    // The fourth holds historical wear and present upkeep in its first
+    // and second bytes respectively, each normalized over 0..255.
     static constexpr std::size_t rows_per_segment = 3;
-    static constexpr std::size_t words_per_segment = 3;
+    static constexpr std::size_t words_per_segment = 4;
     static constexpr std::uint32_t turning_code = 0x7fffffffu;
 
     std::span<const std::array<float, 4>> segment_rows () const noexcept {
@@ -625,7 +639,8 @@ namespace moppe::terrain {
     void add_path (std::span<const plan_position_t> points,
                    meters_t half_width,
                    std::span<const SurfaceElevation> heights,
-                   std::span<const grade_t> slopes);
+                   std::span<const grade_t> slopes,
+                   TreadUse use);
     auto paver (auto& buckets, auto& ramps);
     RoadFormation m_formation;
     plan_extent_t m_period {};

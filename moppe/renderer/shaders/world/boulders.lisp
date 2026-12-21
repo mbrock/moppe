@@ -112,7 +112,7 @@
 
 (defparameter *scree-fan*
   '((fan-grid :vec4)      ; side, slots per cell, first shape, first count
-    (fan-options :vec4))) ; contacts, water sheet
+    (fan-options :vec4))) ; contacts, water sheet, rows of boulder fans
 
 ;;; The level sheet cuts a horizontal line across a sloping bed.
 (define-shader-abstraction stone-water-depth (xz bed live)
@@ -160,6 +160,132 @@
      (scree-stamp (+ cell (uint side)) shape (* d (vec2 1.0 -1.0)) reach2)
      (scree-stamp (+ cell (uint side) (uint 1)) shape (* -1.0 d) reach2)))
 
+;;; Fans and roadside chips share a single hull draw, contact grid and
+;;; capacity. Put a chip on its support before measuring its two gaps.
+(define-shader-abstraction drop-chip (point fit radius rise salt damp)
+  `(let* ((slot (atomic-add arguments (uint 5) (uint 1))))
+     (when (< slot (uint (swizzle mode :z)))
+       (let* ((dst (* slot (uint 3)))
+              (xz ,point)
+              (p ,fit)
+              (r ,radius)
+              (normal (normalize (vec3 (- 0.0 (swizzle p :y))
+                                        1.0 (- 0.0 (swizzle p :z)))))
+              (bed (swizzle p :x))
+              (lift ,rise)
+              (y (+ bed lift))
+              (pos (vec3 (swizzle xz :x) y (swizzle xz :y)))
+              (rel (- pos (swizzle camera-position :xyz)))
+              (live (and (> (swizzle fan-options :x) 0.5)
+                         (< (dot rel rel) 49.0)))
+              (wet (stone-water-depth xz bed
+                     (and live (> (swizzle fan-options :y) 0.5)))))
+         (when live
+           (scree-occupy rel r))
+         (atomic-add arguments (uint 1) (uint 1))
+         (set-buffer-element chips dst (vec4 pos r))
+         (set-buffer-element chips (+ dst (uint 1)) (vec4 normal ,damp))
+         (set-buffer-element chips (+ dst (uint 2))
+                             (vec4 (bit-cast :float ,salt)
+                                   (* lift (swizzle normal :y)) (- lift wet)
+                                   (smoothstep 0.0 0.055 wet)))))))
+
+;;; Repeated passage moves stones out of the worn strip. The rough lip
+;;; catches them in pockets. A maintained way has less loose material.
+(define-shader-function wayside-density (way spot radius)
+  (let* ((ac (road-point-across way))
+         (hw (road-point-half-width way))
+         (passage (road-point-passage way))
+         (shoulder (road-point-shoulder way))
+         (path (> (road-point-footpath way) 0.5))
+         (edge (if path
+                   (path-margin spot ac (road-point-along way) hw
+                                (road-point-faint way) passage)
+                   (- (abs ac) hw (* 0.40 shoulder))))
+         (span (if path (min 0.33 (* 0.42 hw)) (* 0.52 shoulder)))
+         (band (- 1.0 (smoothstep (* 0.36 span) span (abs edge))))
+         ;; A narrow walk can be almost all roots. Keep a clean line down
+         ;; its centre and the whole stone inside a formed shoulder.
+         (clear (smoothstep (* 0.50 hw) (* 0.70 hw) (abs ac)))
+         (held (if (and path (< (road-point-bench way) 0.5)) 1.0
+                   (smoothstep radius (* 2.0 radius)
+                               (- (+ hw shoulder) (abs ac)))))
+         (disturbed (mix (if path 0.20 0.52) 1.0 (swizzle passage :x)))
+         (loose (- 1.0 (* 0.32 (swizzle passage :y)))))
+    (* band clear held disturbed loose)))
+
+;;; An unformed walk is paint on the terrain triangles. On a bank or a
+;;; built shoulder it is the ribbon that carries the stone. Leave the
+;;; short transition between two supporting surfaces free of fragments.
+(define-shader-abstraction wayside-plane (spot way hit)
+  `(if (> (road-point-footpath ,way) 0.5)
+       (if (> (road-point-bench ,way) 0.5)
+           (vec3 (bench-level ,spot ,way) (road-point-slope ,way))
+           (sward-plane ,spot))
+       (let* ((shape (vec4 (road-point-half-width ,way)
+                           (road-point-shoulder ,way)
+                           (swizzle road-shape :zw)))
+              (bed (road-section ,way shape))
+              (apron (road-apron ,spot ,hit ,way bed t)))
+         (vec3 (+ bed (swizzle apron :x)) (swizzle apron :yz)))))
+
+;;; Use a toroidal half-metre lattice. Only the small disc near the
+;;; camera looks into the road buckets. An empty bucket does no searches.
+(define-shader-abstraction wayside-chips (lane)
+  `(let* ((period (* (swizzle size :xy)
+                     (vec2 (swizzle scale :x) (swizzle scale :z))))
+          (steps (max (floor (+ (* period 2.0) (vec2 0.5 0.5)))
+                      (vec2 1.0 1.0)))
+          (pitch (/ period steps))
+          (eye-xz (swizzle camera-position :xz))
+          (base (- (floor (/ eye-xz pitch)) (vec2 24.0 24.0)))
+          (cell (+ base (vec2 (float (mod ,lane (uint 48)))
+                              (float (/ ,lane (uint 48))))))
+          (local (- cell (* steps (floor (/ cell steps)))))
+          (id (cell-identity local))
+          (seed (tree-mix (logxor (* (swizzle id :x) (uint #x9e3779b9))
+                                  (* (swizzle id :y) (uint #x85ebca6b))
+                                  (uint #x2fa73c91))))
+          (jitter (vec2 (tree-hash seed (uint 51))
+                        (tree-hash seed (uint 52))))
+          (spot (* pitch (+ cell jitter)))
+          (delta (- spot eye-xz))
+          (pick (tree-hash seed (uint 53)))
+          (radius (+ 0.023 (* 0.041 pick pick)))
+          (end (+ 5.0 (* 100.0 radius)))
+          (chance (tree-hash seed (uint 54)))
+          (patch (value-noise (* local 0.26)))
+          (pocket (mix 0.20 1.32 (smoothstep 0.26 0.71 patch))))
+     (when (and (< (dot delta delta) (* end end)) (< chance pocket))
+       (let* ((hit (road-search road-segments road-index spot t :paint)))
+         (when (>= (swizzle hit :w) 0.0)
+           (let* ((way (road-point road-segments road-index spot hit)))
+             (when (and (> (road-point-found way) 0.5)
+                        (< (road-point-paved way) 0.5)
+                        (< (road-point-faint way) 0.5)
+                        (< chance (* pocket (wayside-density way spot radius))))
+               (let* ((bench (> (road-point-bench way) 0.5))
+                      (support (road-nearest road-segments road-index
+                                             spot bench))
+                      (run (only-where bench -1.0
+                             (road-run road-index (swizzle hit :w))))
+                      (along (road-point-along way))
+                      (blend (swizzle road-shape :w)))
+                 (when (or (not bench)
+                           (and (= (swizzle support :w) (swizzle hit :w))
+                                (> (- (swizzle support :y)
+                                      (swizzle support :x)) blend)
+                                (or (<= run 0.0)
+                                    (> (min along (- run along)) blend))))
+                   (let* ((plane (wayside-plane spot way hit))
+                          (dy (- (swizzle plane :x)
+                                 (swizzle camera-position :y)))
+                          (d (sqrt (+ (dot delta delta) (* dy dy))))
+                          (fade (smoothstep (* 0.67 end) end d))
+                          (lift (* radius (- 0.04 (* 0.89 fade)))))
+                     (when (< d end)
+                       (drop-chip spot plane radius lift seed 0.26))))))))))))
+
 ;;; Scatter fans of broken stone at the base of larger rocks. A parent
 ;;; outside the frustum can still contribute fragments. A stable hash
 ;;; places them on the actual drawn triangle, even on a steep face.
@@ -189,8 +315,12 @@
   ;; serially in the only active lane of a distant tile.
   (let* ((x (swizzle invocation :x))
          (i (mod x (uint 64)))
-         (parent (+ (* (swizzle invocation :y) (uint 64)) (/ x (uint 64))))
-         (stone (rock-address parent)))
+         (row-id (swizzle invocation :y))
+         (verge (= row-id (uint (swizzle fan-options :z))))
+         (parent (+ (* row-id (uint 64)) (/ x (uint 64))))
+         (stone (only-where (not verge) (uint 0) (rock-address parent))))
+    (when (and verge (< x (uint 2304)))
+      (wayside-chips x))
     (when (> stone (uint 0))
       (let* ((row (* (- stone (uint 1)) (uint 3)))
              (rock (buffer-element rocks row))
@@ -245,40 +375,11 @@
                          (keep (* buried (- 1.0 (smoothstep (* end 0.60)
                                                             end dist)))))
                     (when (> (* r keep) 0.011)
-                      (let* ((slot (atomic-add arguments (uint 5) (uint 1))))
-                        (when (< slot (uint (swizzle mode :z)))
-                          (let* ((dst (* slot (uint 3)))
-                                 (xz (+ (swizzle centre :xz)
-                                        (* offset (vec2 (cos phi)
-                                                        (sin phi)))))
-                                 (p (sward-plane xz))
-                                 (normal (normalize
-                                          (vec3 (- 0.0 (swizzle p :y))
-                                                1.0 (- 0.0 (swizzle p :z)))))
-                                 (bed (swizzle p :x))
-                                 (lift (* r (- (* 0.98 keep) 0.76)))
-                                 (y (+ bed lift))
-                                 (rel (- (vec3 (swizzle xz :x) y
-                                               (swizzle xz :y))
-                                         (swizzle camera-position :xyz)))
-                                 (live (and (> (swizzle fan-options :x) 0.5)
-                                            (< (dot rel rel) 49.0)))
-                                 (wet (stone-water-depth xz bed
-                                        (and live (> (swizzle fan-options :y)
-                                                     0.5)))))
-                            (when live
-                              (scree-occupy rel r))
-                            (atomic-add arguments (uint 1) (uint 1))
-                            (set-buffer-element
-                              chips dst (vec4 (swizzle xz :x) y
-                                              (swizzle xz :y) r))
-                            (set-buffer-element
-                              chips (+ dst (uint 1)) (vec4 normal moist))
-                            (set-buffer-element
-                              chips (+ dst (uint 2))
-                              (vec4 (bit-cast :float child)
-                                    (* lift (swizzle normal :y)) (- lift wet)
-                                    (smoothstep 0.0 0.055 wet)))))))))))))))))
+                      (drop-chip (+ (swizzle centre :xz)
+                                    (* offset (vec2 (cos phi) (sin phi))))
+                                 (sward-plane xz) r
+                                 (* r (- (* 0.98 keep) 0.76))
+                                 child moist))))))))))))
 
 (define-shader-program scree
   :compute scree-compute)

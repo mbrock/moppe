@@ -514,7 +514,11 @@ namespace moppe::nhal::world {
                                      TerrainPass& terrain,
                                      const TerrainStandInfo& stand,
                                      const TerrainWaterInfo& water) {
-    if (!job.scree_groups)
+    const auto ground = terrain.terrain_block (stand, water);
+    // The last row scatters the loose stones at the rider's feet. A
+    // cut through a meadow may have no parent boulder in its near tiles.
+    const auto rows = job.scree_groups + (ground.roads[3] > .5f ? 1u : 0u);
+    if (!rows)
       return;
     Device& device = m_frame.device ();
     device.set_pipeline (m_scree);
@@ -523,14 +527,17 @@ namespace moppe::nhal::world {
     device.set_buffer (2, m_records);
     device.set_buffer (3, m_chips);
     device.set_buffer (4, m_chip_arguments);
-    device.set_buffer (5, job.scree_ranges);
-    device.set_uniforms (6, terrain.terrain_block (stand, water));
+    device.set_buffer (5, job.scree_groups ? job.scree_ranges : job.ranges);
+    device.set_uniforms (6, ground);
     terrain.bind_roads (7);
     const bool contacts =
       m_frame.params ().contact_view != render::ContactView::off;
     shaders::scree::Fan fan {};
     std::copy (chip_layout.begin (), chip_layout.end (), fan.fan_grid.begin ());
-    fan.fan_options = { contacts ? 1.f : 0.f, water.levels ? 1.f : 0.f, 0, 0 };
+    fan.fan_options = { contacts ? 1.f : 0.f,
+                        water.levels ? 1.f : 0.f,
+                        float (job.scree_groups),
+                        0 };
     device.set_buffer (9, m_chip_counts);
     device.set_uniforms (10, fan);
     if (contacts)
@@ -538,7 +545,7 @@ namespace moppe::nhal::world {
     device.set_texture (13, water.levels ? water.levels : m_frame.black ());
     device.set_texture (0, terrain.heights ());
     device.set_texture (2, terrain.fine_heights ());
-    device.dispatch (64, job.scree_groups);
+    device.dispatch (64, rows);
     m_chips_visible = true;
   }
 

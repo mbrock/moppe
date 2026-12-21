@@ -15,6 +15,7 @@
 #include <moppe/shared/indoor_view.hh>
 #include <moppe/terrain/torus.hh>
 
+#include <array>
 #include <cstdio>
 #include <iomanip>
 #include <iostream>
@@ -396,6 +397,19 @@ namespace moppe {
       if (frame.visibility.undergrowth) {
         MOPPE_PROFILE_ZONE ("frame.undergrowth.masks");
         params.undergrowth = undergrowth_for (frame);
+      }
+      std::array<render::TyreMark, TyreTrace::limit> marks;
+      if (!on_moon) {
+        const auto eye = plan (params.camera_pos);
+        const auto trail = logic ().m_tyre_trace.marks ();
+        for (std::size_t i = 0; i < trail.size (); ++i) {
+          auto& mark = marks[i];
+          mark = trail[i];
+          const auto run = mark.to - mark.from;
+          mark.from = terrain::nearest_image (mark.from, eye, places_period ());
+          mark.to = mark.from + run;
+        }
+        params.tyre_marks = std::span (marks).first (trail.size ());
       }
       std::vector<render::GroundContact> feet;
       if (const auto view = frame.graphics.contact_view;

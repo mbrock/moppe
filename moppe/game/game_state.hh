@@ -22,6 +22,7 @@
 #include <moppe/game/sling.hh>
 #include <moppe/game/snow.hh>
 #include <moppe/game/stars.hh>
+#include <moppe/game/tyre_trace.hh>
 #include <moppe/game/vehicle_equip.hh>
 #include <moppe/game/water_cannon.hh>
 #include <moppe/game/weather.hh>
@@ -105,6 +106,7 @@ namespace moppe::game {
       return lit;
     }
     SnowPack m_snow;
+    TyreTrace m_tyre_trace;
     IceTrail m_ice_trail;
     SkiTrail m_ski_trail;
     std::optional<position_t> m_snow_last;

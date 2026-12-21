@@ -195,6 +195,7 @@ namespace moppe {
       // Borrowed only for begin_frame, like the lights.
       ContactView contact_view = ContactView::off;
       std::span<const GroundContact> contacts {};
+      std::span<const TyreMark> tyre_marks {};
 
       // Narrow only for shader clocks. Wave phase and differences
       // between frames still need every step after a long ride.
