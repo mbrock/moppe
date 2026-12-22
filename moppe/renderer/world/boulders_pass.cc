@@ -23,22 +23,27 @@ namespace moppe::nhal::world {
     constexpr std::uint32_t hull_levels = 3;
     constexpr std::uint32_t fine_hull = hull_levels - 1;
 
-    // The eye and sun share the first 192 KiB. Each visible chip can
-    // leave a short sky occluder in the four nearby cells in the tail.
+    // The eye and sun share the first 192 KiB. In the tail each
+    // bin holds the short sky and sun occluders that can reach it.
     constexpr std::uint32_t chip_limit = 4096;
-    constexpr std::uint32_t chip_side = 20;
-    constexpr std::uint32_t chip_slots = 32;
+    constexpr std::uint32_t chip_side = 40;
+    constexpr std::uint32_t chip_slots = 16;
     constexpr std::uint32_t chip_cells = chip_side * chip_side;
     constexpr std::uint32_t chip_offset = 3 * chip_limit;
-    // One count for the shared overflow, then one per cell. A chip
-    // writes at most four records, even with every bin already full.
     constexpr std::uint32_t chip_header = 5;
     constexpr auto chip_counts = chip_header + chip_cells;
     constexpr auto chip_tail = chip_offset + chip_cells * chip_slots;
-    // A fallen leaf can leave one small shadow in the same four
-    // bins as a stone. Reserve for a leaf in every fibre cell.
+    // 15 m across. Only scatter inside 7 m and shade inside 6.5 m.
+    // Even the largest chip (247 mm radius) reaches less than a
+    // cell. Leaf shadows reach less than half that. Reserve every
+    // write to the overflow as if all those bins were already full.
+    constexpr meters_t pitch = 15.f * u::m / float (chip_side);
+    static_assert (pitch > .247f * u::m * 1.5f);
+    static_assert (pitch > .125f * u::m * 2.8f);
+    static_assert (pitch > .223f * .108f * u::m * 2.8f * 2.f);
     constexpr auto fibre_cells = 64u * 64u;
-    constexpr auto fibre_offset = chip_tail + 4u * (chip_limit + fibre_cells);
+    constexpr auto fibre_offset =
+      chip_tail + 9u * chip_limit + 4u * fibre_cells;
     static_assert (fibre_offset * 16u % 256u == 0u);
     // gather-roots reserves one tuft at most in each of 64 x 64
     // cells. Keep the two indirect draws in the same argument block.

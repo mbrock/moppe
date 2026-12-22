@@ -114,7 +114,16 @@ namespace moppe::nhal::world {
                    tyres.data (),
                    sizeof (ContactLane) * tyres.size ());
     if (!count) {
-      std::memset (slice.data, 0, sizeof (ContactLane));
+      // A meadow can have GPU-scattered chips with no big rock,
+      // root or building in reach. Keep the inspection flag available
+      // while side == 0 still suppresses all cell reads.
+      const ContactLane empty { frame.contact_view == render::ContactView::field
+                                  ? float (render::ContactView::field)
+                                  : 0.f,
+                                0.f,
+                                0.f,
+                                0.f };
+      std::memcpy (slice.data, &empty, sizeof empty);
       return slice;
     }
     const auto put = [&] (std::uint32_t i, const ContactLane& value) {

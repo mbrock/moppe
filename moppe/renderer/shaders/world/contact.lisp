@@ -109,7 +109,7 @@
           (radius2 (dot p p))
           (side (swizzle at :y))
           (on (and (> side 0.0) (< radius2 576.0))))
-     (only-where on (vec4 1.0 0.0 0.0 0.0)
+     (only-where on (vec4 1.0 0.0 (swizzle at :x) 0.0)
        (let* ((cell (+ (* p (swizzle at :z)) (* side (vec2 0.5 0.5))))
               (last (max 0.0 (- side 1.0)))
               (ix (clamp (floor (swizzle cell :x)) 0.0 last))
@@ -213,10 +213,10 @@
 
 ;;; Smaller than the sculpted tables. The GPU already placed every
 ;;; loose chip on a triangle. Read its short-range sky obstruction from
-;;; the same frame's scatter. Each cell covers 75 cm and a chip restores
-;;; full visibility within half a cell, so only one bin is needed.
+;;; the same frame's scatter. Query one bin of the 15 m square around
+;;; the eye. The scatter has visited every bin touched by each shadow.
 (define-shader-function scree-cell (p side)
-  (+ (* p 1.33333333) (* 0.5 (vec2 side side))))
+  (+ (* p (/ side 15.0)) (* 0.5 (vec2 side side))))
 
 ;;; The second channel looks along the sunlight ray. A chip is flatter
 ;;; than a ball. Test the nearest approach to its ellipsoidal hull in

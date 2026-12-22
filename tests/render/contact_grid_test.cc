@@ -40,6 +40,16 @@ namespace moppe::nhal::world {
     }
   }
 
+  MOPPE_TEST (contact_field_reaches_loose_chips_without_a_parent) {
+    ContactArena arena;
+    render::FrameParams params;
+    params.contact_view = render::ContactView::field;
+    const auto slice = contact_grid (arena, params);
+    MOPPE_CHECK (slice.size == sizeof (ContactRow));
+    MOPPE_CHECK ((arena.rows[0] ==
+                  ContactRow { float (render::ContactView::field), 0, 0, 0 }));
+  }
+
   MOPPE_TEST (tyre_cells_keep_the_latest_passes_without_touching_solids) {
     ContactArena arena;
     render::FrameParams params;

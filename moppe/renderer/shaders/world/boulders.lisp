@@ -126,10 +126,7 @@
          (- (* (swizzle (sheet-between water-levels grid extent) :x)
                (swizzle scale :y)) ,bed)))))
 
-;;; The largest chip is 24.7 cm in radius. Its sky shadow reaches
-;;; 1.5 radii, just under half the pitch. Only the four bins touching
-;;; the nearest grid corner can see it. Drop even those if the disc
-;;; misses the bin. The maximum in scree-occlusion ignores write order.
+;;; The maximum in scree-occlusion ignores write order.
 (define-shader-abstraction scree-stamp (cell shape delta reach2)
   `(let* ((q (max ,delta (vec2 0.0 0.0))))
      (when (< (dot q q) ,reach2)
@@ -146,23 +143,29 @@
              (set-buffer-element chips (+ base (* side side limit) extra)
                                  ,shape)))))))
 
+;;; A chip can dim the sky for 1.5 radii. Its hull can intercept
+;;; sunlight for 2.8 radii when smaller than 125 mm. Both are less
+;;; than the 375 mm pitch, so at most three rows by three columns.
+;;; Reject even the corners when the disc misses the cell.
 (define-shader-abstraction scree-occupy (point radius)
   `(let* ((side (swizzle fan-grid :x))
           (rel ,point)
           (p (scree-cell (swizzle rel :xz) side))
-          (base (floor (- p (vec2 0.5 0.5))))
-          (cell (+ (uint (swizzle base :x))
-                   (* (uint side) (uint (swizzle base :y)))))
-          (r2 (* ,radius ,radius))
-          ;; A low sun can see under the outer edge of the small
-          ;; chips. Even 2.8 radii stay inside the four cells.
-          (reach2 (* (if (< ,radius 0.125) 13.94 4.0) r2))
-          (shape (vec4 rel (/ 1.0 r2)))
-          (d (- p (+ base (vec2 1.0 1.0)))))
-     (scree-stamp cell shape d reach2)
-     (scree-stamp (+ cell (uint 1)) shape (* d (vec2 -1.0 1.0)) reach2)
-     (scree-stamp (+ cell (uint side)) shape (* d (vec2 1.0 -1.0)) reach2)
-     (scree-stamp (+ cell (uint side) (uint 1)) shape (* -1.0 d) reach2)))
+          (reach (* (if (< ,radius 0.125) 2.8 1.5)
+                    ,radius (/ side 15.0)))
+          (span (vec2 reach reach))
+          (lo (floor (- p span)))
+          (hi (floor (+ p span)))
+          (shape (vec4 rel (/ 1.0 (* ,radius ,radius)))))
+     (let-vars ((y (swizzle lo :y)))
+       (while (<= y (swizzle hi :y))
+         (let-vars ((x (swizzle lo :x)))
+           (while (<= x (swizzle hi :x))
+             (let* ((gap (- (abs (- p (vec2 (+ x 0.5) (+ y 0.5))))
+                            (vec2 0.5 0.5))))
+               (scree-stamp (uint (+ x (* side y))) shape gap (* reach reach)))
+             (set-var x (+ x 1.0))))
+         (set-var y (+ y 1.0))))))
 
 ;;; Fans and roadside chips share a single hull draw, contact grid and
 ;;; capacity. Put a chip on its support before measuring its two gaps.

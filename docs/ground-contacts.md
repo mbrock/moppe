@@ -159,14 +159,20 @@ real 80-face sun shadows. Their diffuse occlusion uses a slightly
 flattened ellipsoid and fades away from the camera between 4.5 and 6.5 m.
 A chip skips its own centre when it looks for neighbours.
 
-With a 24.7 cm maximum radius the occlusion reaches less than half of
-a 75 cm cell. A chip therefore touches at most four cells of the 20 × 20
-index. Each cell has room for 32 shapes. A crowded cell also reads the
-shared overflow. Taking the maximum leaves duplicate shapes harmless
-and the distance test rejects irrelevant ones. The worst case fits
-even if all 4096 chips need all four writes in the overflow. The shape
-records take 456 KiB after the original 192 KiB draw list. Only the
-405-word header and counts need clearing between frames.
+Split a 15 m square round the camera into 40 × 40 cells. A small chip
+can intercept the direct beam out to 2.8 radii, a larger one out to
+1.5 radii. With the change at 125 mm and maximum radius of 247 mm
+both distances are under the 375 mm pitch. Scatter to the cells in
+reach, dropping corners the disc misses. Each pixel then needs only
+one short list. In a field without trees or buildings the empty
+contact header still carries the inspection flag for loose material.
+
+Each cell holds 16 shapes. When it fills, read the shared overflow
+too. Taking the maximum ignores duplicate entries. Reserve the full
+nine writes for each of 4,096 chips and four for each possible leaf
+in the 64 × 64 bank survey. The shape records take 1,232 KiB between
+the 192 KiB chip draw list and 192 KiB root list. Only the 1,605 words
+of header and counts need clearing between frames.
 
 ## Water moving around a solid
 
