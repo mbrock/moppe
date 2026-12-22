@@ -1858,6 +1858,9 @@ namespace moppe::game {
         stand = { moved (door, along (forward, -1.5f * u::m)),
                   moved (door, along (forward, 2.0f * u::m)) };
       }
+    } else if (script == "hola" && s.places.riga.hola) {
+      const auto& site = *s.places.riga.hola;
+      stand = { site.arrival, site.plot.at };
     } else if (script == "treehouse" && s.places.riga.fukusima) {
       const auto door = treehouse_frame (*s.places.riga.fukusima);
       stand = { door.world (displacement (Vec3 (7.94f, 0, .117f))),
@@ -2072,6 +2075,69 @@ namespace moppe::game {
     const auto press = [t, interval] (seconds_t at) {
       return t >= at && t < at + 0.1f * u::s + interval ? held : let_go;
     };
+    if (script == "hola" && s.places.riga.hola) {
+      // Past reception, around the lantern, along the showers to Sauna 01.
+      constexpr int route[][2] { { 0, 9500 },
+                                 { -1200, 2300 },
+                                 { -10600, 1400 },
+                                 { -10300, -5000 },
+                                 { -15000, -8000 } };
+      auto& leg = m_state.hola_leg;
+      const auto& plot = s.places.riga.hola->plot;
+      const auto& walker = s.session.walker ();
+      const auto shot = [&] (displacement_t eye,
+                             displacement_t target,
+                             degrees_t lens) {
+        s.cameras.insert ({ terrain::nearest_image (
+                              plot.at, walker.position (), s.ground.period ()),
+                            plot.world (eye) - plot.at,
+                            plot.world (target) - plot.at,
+                            { lens } });
+      };
+      constexpr auto m = u::m;
+      if (t < 2.5f * u::s)
+        shot (
+          displacement (-16.f * m + t * (2.f * m / u::s), 37.f * m, 31.f * m),
+          displacement ({}, {}, 1.f * m),
+          49.f * u::deg);
+      else if (leg == 0)
+        shot (displacement (3.6f * m, 2.3f * m, 20.5f * m),
+              displacement (-2.4f * m, 1.4f * m, 15.f * m),
+              52.f * u::deg);
+      else if (leg == 1)
+        shot (displacement (-2.f * m, 3.2f * m, 10.f * m),
+              displacement (4.f * m, 1.f * m, 2.f * m),
+              56.f * u::deg);
+      else if (leg == 2)
+        shot (displacement (-5.f * m, 6.4f * m, 9.f * m),
+              displacement (-5.f * m, 1.f * m, -3.f * m),
+              56.f * u::deg);
+      else if (leg == 3)
+        shot (displacement (-11.f * m, 4.f * m, {}),
+              displacement (-7.f * m, 1.f * m, -7.f * m),
+              60.f * u::deg);
+      else if (leg >= 4)
+        shot (displacement (-16.f * m, 1.8f * m, -5.6f * m),
+              displacement (-15.f * m, 1.2f * m, -8.f * m),
+              68.f * u::deg);
+      if (leg < std::size (route)) {
+        constexpr auto mm = .001f * u::m;
+        const auto aim = plot.world (
+          displacement (route[leg][0] * mm, {}, route[leg][1] * mm));
+        const auto target =
+          terrain::nearest_image (aim, walker.position (), s.ground.period ());
+        const auto read = steer_toward (
+          walker, target, 1.7f * u::rad / u::s, interval, input.look_yaw);
+        if (read.distance < 550 * mm) {
+          ++leg;
+          input.use = leg == std::size (route);
+          std::cerr << "moppe: Hola stop " << leg << " at " << seconds_value (t)
+                    << " s\n";
+        } else if (read.ahead > .9f && t > .5f * u::s)
+          input.drive = ahead;
+      }
+      return input;
+    }
     // At a place (stage_place_script), the walker stands and looks.
     if (script == "landing" || script == "sanctuary" || script == "farm" ||
         script == "indoors" || script == "hens" || script == "byre" ||

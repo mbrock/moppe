@@ -7,6 +7,7 @@
 #include <moppe/game/sauna_ladder.hh>
 #include <moppe/game/wagtail.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/shared/hola.hh>
 #include <moppe/shared/irrigation_audio.hh>
 #include <moppe/shared/riga_sites.hh>
 #include <moppe/shared/sand_play.hh>
@@ -486,6 +487,23 @@ namespace moppe::game {
           .split_age = age (play.split),
           .load_age = age (play.loaded),
         };
+      }
+    }
+    if (const auto& ranch = m_places.riga.hola) {
+      const auto& baths = logic ().m_riga.baths;
+      for (unsigned i = 0; i < baths.size (); ++i) {
+        const auto& bath = baths[i];
+        if (bath.poured < play_time (0.))
+          continue;
+        const auto room = hola::tents[i].frame (ranch->plot);
+        const auto stove = source (room.world (hola::stones), 9.f * u::m);
+        if (stove.gain > scene.sauna.stove.gain)
+          scene.sauna = { .stove = stove,
+                          .fire = bath.heater.flame,
+                          .embers = bath.heater.embers,
+                          .steam = bath.heater.hiss,
+                          .water_age = seconds_between (logic ().m_total_time,
+                                                        bath.poured) };
       }
     }
     if (camp.steam_contact) {

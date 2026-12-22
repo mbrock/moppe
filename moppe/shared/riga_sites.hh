@@ -47,8 +47,17 @@ namespace moppe::game {
     Waterworks water;
   };
 
+  struct HolaSite {
+    RigaFrame plot;
+    position_t arrival;
+    direction_t facing;
+    std::vector<plan_position_t> driveway;
+    std::vector<position_t> approach;
+  };
+
   struct RigaSites {
     std::optional<FukusimaSite> fukusima;
     std::optional<KalnaSite> kalna;
+    std::optional<HolaSite> hola;
   };
 }

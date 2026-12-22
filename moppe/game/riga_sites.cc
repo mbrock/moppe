@@ -899,10 +899,25 @@ namespace moppe::game {
       // the fence recedes towards the oak. A car pointing in can stop
       // here with room to open the door and walk across to the gate.
       bool pull_in (const Survey& s) {
+        return parking (s,
+                        plot,
+                        road_z,
+                        plot.point (4.7f * m, 36.3f * m),
+                        arrival (),
+                        driveway,
+                        door_walk);
+      }
+
+      static bool parking (const Survey& s,
+                           Basis plot,
+                           meters_t road_z,
+                           plan_position_t at,
+                           plan_position_t join,
+                           std::vector<plan_position_t>& driveway,
+                           std::vector<plan_position_t>& door_walk) {
         const auto* roads = s.land.roads;
         if (!roads)
           return false;
-        const auto at = plot.point (4.7f * m, 36.3f * m);
         const auto edge = roads->nearest (at);
         if (!edge.found ||
             abs (edge.across) < edge.half_width + edge.shoulder + 2.6f * m)
@@ -926,7 +941,7 @@ namespace moppe::game {
         RideBarriers walls;
         walls.gather (*roads, s.land.period, joint);
         if (!walls.clear (joint, at, 2.2f * m) ||
-            !walls.clear (plot.point ({}, road_z), arrival (), .65f * m))
+            !walls.clear (plot.point ({}, road_z), join, .65f * m))
           return false;
 
         // Read both wheel tracks and the margins down to a half metre.
@@ -958,7 +973,6 @@ namespace moppe::game {
         // then turns in through the gate. Round that turn with a
         // quadratic ending tangent to the public walk. Sweep the
         // full width over the same soil we inspected for the wheels.
-        const auto join = arrival ();
         const auto bend =
           join + along (plot.f, meters_t (dot (at - join, plot.f)));
         door_walk.push_back (at);
@@ -1123,6 +1137,95 @@ namespace moppe::game {
         tree (p, -7.28f * m, -33.713f * m, 9.32f * m, 3.413f * m);
         tree (p, .224f * m, -33.723f * m, 12.62f * m, 4.392f * m);
       }
+    }
+
+    // The plan on holasauna.com is a 50 by 40 metre prototype, without
+    // a geographic address. Turn its south gate towards the local road.
+    std::optional<HolaSite> ranch (const Survey& s,
+                                   const terrain::RoadNetwork& roads,
+                                   std::uint32_t seed) {
+      std::optional<HolaSite> site;
+      std::optional<Plot> chosen;
+      auto best = infinity;
+      const auto consider = [&] (Basis b, meters_t road_z) {
+        const Plot pad { b, {}, {}, 27.f * m, 22.f * m };
+        // Match the gate rather than the centre so the graded pad never
+        // ends in a step on the walk from the parking bay.
+        const auto gate = b.point ({}, 23.f * m);
+        const auto h = s.land.ground (gate);
+        auto cost = s.distance (b.origin) * .0005f;
+        if (cost >= best ||
+            !pad.grid (9.f * m,
+                       [&] (plan_position_t p) {
+                         const auto rise =
+                           abs (meters_t (s.land.ground (p) - h));
+                         cost += rise * .08f;
+                         return cost < best && rise < 4.f * m &&
+                                s.land.water (p) < h - .3f * m;
+                       }) ||
+            !s.room (pad))
+          return;
+        if (s.depth (gate) >= meters_t {})
+          return;
+        HolaSite candidate {
+          b.frame ({}, h), s.ground (gate), -level (b.f), {}, {}
+        };
+        if (road_z > meters_t {}) {
+          std::vector<plan_position_t> walk;
+          if (!Garden::parking (s,
+                                b,
+                                road_z,
+                                b.point (4.f * m, 26.f * m),
+                                gate,
+                                candidate.driveway,
+                                walk))
+            return;
+          for (const auto p : walk)
+            candidate.approach.push_back (s.ground (p));
+        }
+        best = cost;
+        chosen = pad;
+        site = std::move (candidate);
+      };
+      for (const auto& road : roads.roads) {
+        if (!s.land.roads || road.kind != terrain::Road::Kind::Road ||
+            road.tier == terrain::WayTier::Highway || road.abandoned > age_t {})
+          continue;
+        meters_t next {};
+        for (std::size_t i = 1; i < road.points.size (); ++i) {
+          const auto d = road.points[i] - road.points[i - 1];
+          const auto run = length (d);
+          for (; next < run; next += 14.f * m) {
+            const auto p = terrain::wrap (road.points[i - 1] +
+                                            along (direction_of (d), next),
+                                          s.land.period);
+            const auto lane = s.land.roads->nearest (p);
+            if (!lane.found || lane.bridge || lane.tunnel)
+              continue;
+            const auto z = 31.f * m + lane.half_width + lane.shoulder;
+            const auto normal = side (lane.direction);
+            for (auto f : { normal, -normal })
+              consider ({ p - along (f, z), f }, z);
+          }
+          next -= run;
+        }
+      }
+      if (!site)
+        s.inland (seed, [&] (plan_position_t p) {
+          consider ({ p, garden_view () }, {});
+        });
+      if (site) {
+        const auto& pad = *chosen;
+        const auto& b = pad.basis;
+        pad.pad (s.works, s.land.ground (plan (site->arrival)));
+        pad.clear (s.places);
+        for (const auto p : site->driveway)
+          s.places.clearings.push_back ({ at_height (p, {}), 3.4f * m });
+        if (site->driveway.empty ())
+          s.trail (site->approach,
+                   { plan (site->arrival), b.point ({}, 18.f * m) });
+      }
+      return site;
     }
 
     struct GardenSearch {
@@ -1293,6 +1396,7 @@ namespace moppe::game {
       });
     if (garden.chosen)
       sites.kalna = garden.chosen->build (s);
+    sites.hola = ranch (s, roads, seed);
     keep_trees (places, ground.period, sites);
     return sites;
   }

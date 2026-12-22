@@ -1,6 +1,7 @@
 #include <moppe/game/riga_landscape.hh>
 
 #include <moppe/game/frame_view.hh>
+#include <moppe/game/hola_model.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/places.hh>
 #include <moppe/game/riga_play.hh>
@@ -292,15 +293,12 @@ namespace moppe::game {
     if (m_lamps.empty () || strength < .01f * proportion[one])
       return;
     const auto eye = view.camera.position;
-    const auto yard =
-      terrain::nearest_image (m_lamps.front ().at, eye, m_period);
-    if ((yard - eye).magnitude () > 154.f * u::m)
-      return;
     SpriteBatch batch (renderer);
     auto& dl = batch.list ();
     for (const auto& lamp : m_lamps) {
       const auto at = terrain::nearest_image (lamp.at, eye, m_period);
-      if ((at - eye).magnitude () < .1f * u::m)
+      const auto range = (at - eye).magnitude ();
+      if (range < .1f * u::m || range > 154.f * u::m)
         continue;
       const auto face = at + quantity_cast<isq::position_vector> (
                                along (direction_of (eye - at), .069f * u::m));
@@ -406,6 +404,42 @@ namespace moppe::game {
         Part part { .frame = { s->steps.at }, .reach = large };
         part.shape[0] = riga_view::boardwalk (renderer, walk, part.frame);
         m_parts.push_back (std::move (part));
+      }
+    }
+    if (const auto& site = sites.hola) {
+      co_await std::suspend_always {};
+      const auto bake = [&] (SiteFrame frame, Layer layer, auto draw) {
+        render::DrawList dl;
+        dl.lit (true);
+        dl.fogged (true);
+        dl.material (0, .78f, .035f);
+        draw (hola::Model { dl });
+        Part part { .frame = frame, .reach = yard, .layer = layer };
+        part.shape[0] = renderer.create_mesh (dl);
+        m_parts.push_back (std::move (part));
+      };
+      bake (site->plot, Layer::ordinary, [] (hola::Model model) {
+        model.garden ();
+        model.baths ();
+        model.pavilion ();
+        model.terrace ();
+      });
+      const auto lamp = [&] (SiteFrame f, int x, int y, int z) {
+        m_lamps.push_back (
+          { f.world (displacement (x * hola::mm, y * hola::mm, z * hola::mm)),
+            hola::honey,
+            4600 * hola::mm });
+      };
+      lamp (site->plot, 1900, 1280, 4100);
+      lamp (site->plot, -3000, 1900, 16700);
+      for (const auto tent : hola::tents) {
+        co_await std::suspend_always {};
+        const auto f = tent.frame (site->plot);
+        lamp (f, 0, 2210, 0);
+        for (bool roof : { false, true })
+          bake (f,
+                roof ? Layer::yurt_roof : Layer::ordinary,
+                [=] (hola::Model model) { model.tent (tent, roof); });
       }
     }
     if (const auto& k = sites.kalna) {
@@ -563,7 +597,8 @@ namespace moppe::game {
           continue;
       }
       if (!shadows && view.visibility.cutaway &&
-          (part.layer == Layer::sauna_roof || part.layer == Layer::tree_roof)) {
+          (part.layer == Layer::sauna_roof || part.layer == Layer::tree_roof ||
+           part.layer == Layer::yurt_roof)) {
         const auto p = part.frame.local (view.hud.subject_position, m_period);
         const auto reach =
           part.layer == Layer::sauna_roof ? 17.f * u::m : 5.f * u::m;

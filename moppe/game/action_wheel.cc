@@ -89,6 +89,8 @@ namespace moppe::game {
       return "Fukušima";
     case kalna:
       return "Kalna garden";
+    case hola:
+      return "Hola Sauna";
     case door:
       return "Door";
     case flame:
@@ -240,6 +242,7 @@ namespace moppe::game {
     };
     add (available.fukusima, WheelAction::fukusima);
     add (available.kalna, WheelAction::kalna);
+    add (available.hola, WheelAction::hola);
     add (available.sauna, WheelAction::sauna);
     add (available.rally, WheelAction::rally_start);
     add (available.downhill, WheelAction::downhill_start);

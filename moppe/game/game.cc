@@ -749,6 +749,8 @@ namespace moppe {
         arrive (m_places.riga.fukusima);
       if (place == WheelAction::kalna)
         arrive (m_places.riga.kalna);
+      if (place == WheelAction::hola)
+        arrive (m_places.riga.hola);
     }
 
     void MoppeGame::travel_to_moon (bool landed_on_pad) {
@@ -978,6 +980,16 @@ namespace moppe {
         }
         break;
       }
+      case WheelAction::hola: {
+        const auto& site = *m_places.riga.hola;
+        target = plan (site.arrival);
+        heading = site.facing;
+        if (swap && from && !site.driveway.empty ()) {
+          target = site.driveway.back ();
+          heading = site.plot.forward;
+        }
+        break;
+      }
       case WheelAction::kalna: {
         const auto& site = *m_places.riga.kalna;
         target = plan (site.arrival);
@@ -1095,6 +1107,7 @@ namespace moppe {
         break;
       case WheelAction::fukusima:
       case WheelAction::kalna:
+      case WheelAction::hola:
         visit_riga (action->kind);
         break;
       case WheelAction::station:
@@ -1221,6 +1234,8 @@ namespace moppe {
         finish_wheel (WheelAction::fukusima);
       } else if (k == Key::G && wheel.destinations ().kalna) {
         finish_wheel (WheelAction::kalna);
+      } else if (!gear && k == Key::L && wheel.destinations ().hola) {
+        finish_wheel (WheelAction::hola);
       } else if (!gear && k == Key::T) {
         finish_wheel (WheelAction::station);
       } else if (!gear && k == Key::B && !m_places.lift.ferry ().empty ()) {
@@ -1751,6 +1766,7 @@ namespace moppe {
               .sauna = m_places.sauna.has_value (),
               .fukusima = m_places.riga.fukusima.has_value (),
               .kalna = m_places.riga.kalna.has_value (),
+              .hola = m_places.riga.hola.has_value (),
               .radar = m_places.base.vehicle_garage.valid,
               .fire = m_places.base.garage.valid,
               .airfield = m_places.base.runway.valid,

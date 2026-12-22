@@ -102,6 +102,11 @@ MOPPE_TEST (riga_follows_the_river_and_keeps_the_garden_facing_south) {
   const auto again = replay.build ();
   MOPPE_CHECK (sites.fukusima && sites.kalna);
   MOPPE_CHECK (again.fukusima && again.kalna);
+  MOPPE_CHECK (sites.hola && again.hola);
+  MOPPE_CHECK (sites.hola->driveway.size () > 1);
+  MOPPE_CHECK (sites.hola->driveway == again.hola->driveway);
+  valley.check_path (sites.hola->approach);
+  MOPPE_CHECK (sites.hola->approach.back () == sites.hola->arrival);
   const auto& f = *sites.fukusima;
   const auto& k = *sites.kalna;
   MOPPE_CHECK (f.river && f.waterfront && k.roadside);

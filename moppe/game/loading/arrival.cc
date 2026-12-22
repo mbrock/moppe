@@ -307,6 +307,12 @@ namespace moppe {
                   "Treehouse",
                   house.world (displacement (Vec3 (10.37f, 0, 4.03f))));
       }
+      if (const auto& site = m_places.riga.hola) {
+        driveway ("Hola Sauna", site->driveway, site->approach);
+        add_path (site->approach,
+                  site->driveway.empty () ? "Hola Sauna" : nullptr,
+                  site->plot.world (displacement (Vec3 (1.6f, 0, 21))));
+      }
       if (const auto& site = m_places.riga.kalna) {
         driveway ("Kalna garden", site->driveway, site->door_walk);
         add_path (site->door_walk, nullptr, {});

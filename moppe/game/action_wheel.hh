@@ -54,6 +54,7 @@ namespace moppe::game {
       sauna,
       fukusima,
       kalna,
+      hola,
       door,
       flame,
       log,
@@ -187,6 +188,7 @@ namespace moppe::game {
       bool sauna = false;
       bool fukusima = false;
       bool kalna = false;
+      bool hola = false;
       bool radar = false, fire = false, airfield = false;
       bool rally = false, downhill = false;
       bool driving = false;

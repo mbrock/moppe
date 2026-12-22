@@ -1764,6 +1764,13 @@ namespace moppe::game {
                        .half_width = 1.f * u::m });
         }
       }
+      if (const auto& site = sites.riga.hola) {
+        footprint (site->plot, -15000, -8000, 7700, 7700);
+        footprint (site->plot, 5000, -8000, 7700, 7700);
+        footprint (site->plot, -17000, 2600, 9000, 9000);
+        footprint (site->plot, -7150, 13875, 11400, 6250);
+        footprint (site->plot, 17000, 14000, 9000, 3500);
+      }
       if (const auto& site = sites.riga.kalna) {
         footprint (site->house, 0, 0, 7020, 11740);
         footprint (site->container, 0, 0, 2991, 2438);
@@ -1909,6 +1916,11 @@ namespace moppe::game {
                           .position = on_map (site->arrival),
                           .colour = DisplayColor (.51f, .08f, .24f),
                           .name = "Fukušima" });
+    if (const auto& site = sites.riga.hola)
+      places.push_back ({ .kind = Mark::Kind::Sauna,
+                          .position = on_map (site->arrival),
+                          .colour = DisplayColor (.64f, .17f, .08f),
+                          .name = "Hola Sauna" });
     if (const auto& site = sites.riga.kalna)
       places.push_back ({ .kind = Mark::Kind::Garden,
                           .position = on_map (site->arrival),

@@ -519,6 +519,11 @@ build, test, and change the code; read this when working on a feature.
   game camera. Only the recorded view cuts to the second camera, with
   the HUD hidden, for the exact interval between each pair of marks.
   Gaps return to gameplay. See [Sommarkväll](../film/README.md).
+- **[Hola Sauna](https://holasauna.com)**. Open the travel wheel with
+  `§` or backtick and press `L`, search the map for `Hola Sauna`, or
+  follow the driveway sign where a road fits. Press `E` by either stove
+  to throw water on the stones. `tools/record OUT.mp4 hola` walks from
+  reception past the plunges into the quiet sauna.
 - **Fukušima and Kalna on foot** (`moppe/game/riga_play.cc`). Open the
   travel wheel with `§` or the backtick key, then press `J` for Fukušima
   or `G` for Kalna garden. Both have map pins. Search for `Fukusima`,

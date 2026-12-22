@@ -12,6 +12,7 @@
 #include <moppe/game/wildfire.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/render/tube.hh>
+#include <moppe/shared/hola.hh>
 #include <moppe/shared/model_mesh.hh>
 #include <moppe/shared/riga_sites.hh>
 #include <moppe/terrain/torus.hh>
@@ -635,6 +636,23 @@ namespace moppe::game::riga {
                 const GameLogicState& logic,
                 const RigaSites& sites,
                 plan_extent_t period) {
+    if (sites.hola) {
+      const auto& baths = logic.m_riga.baths;
+      for (unsigned i = 0; i < baths.size (); ++i) {
+        if (baths[i].heater.steam <= .005f * proportion[one])
+          continue;
+        const auto room = hola::tents[i].frame (sites.hola->plot);
+        const auto eye = frame.camera.position;
+        draw_vapour (
+          renderer,
+          Vapour::steam,
+          terrain::nearest_image (room.world (hola::stones), eye, period),
+          eye,
+          room.across (),
+          frame.lighting.daylight,
+          seconds_between (logic.m_total_time, baths[i].poured));
+      }
+    }
     if (!sites.fukusima)
       return;
     const auto& f = *sites.fukusima;

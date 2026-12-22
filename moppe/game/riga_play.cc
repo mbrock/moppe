@@ -8,6 +8,7 @@
 #include <moppe/game/rest_visits.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/shared/fishing.hh>
+#include <moppe/shared/hola.hh>
 #include <moppe/shared/riga_sites.hh>
 #include <moppe/shared/riga_walk.hh>
 #include <moppe/shared/sand_digger.hh>
@@ -255,6 +256,17 @@ namespace moppe::game::riga {
       const auto to = terrain::nearest_image (p, feet, period) - feet;
       return (to - displacement (Vec3 (0, .72f, 0))).magnitude ();
     };
+    if (sites.hola) {
+      for (unsigned i = 0; i < play.baths.size (); ++i) {
+        const auto f = hola::tents[i].frame (sites.hola->plot);
+        if (gap (f.world (hola::stones)) < 2.05f * u::m) {
+          const auto& heat = play.baths[i].heater;
+          list.offer (
+            visit (heat.ladles () ? A::pour : A::refill, Button::use, i + 1));
+          return true;
+        }
+      }
+    }
     const auto crop = [&] (unsigned i) {
       const auto& plot = play.beds[i];
       return visit (plot.ripe >= full ? A::harvest
@@ -474,6 +486,14 @@ namespace moppe::game::riga {
       }
       pick (target, stance, radius, here.front ());
     };
+    if (sites.hola) {
+      for (unsigned i = 0; i < play.baths.size (); ++i) {
+        const auto f = hola::tents[i].frame (sites.hola->plot);
+        if (f.local (session.walker ().position (), period).magnitude () <
+            3.6f * u::m)
+          add (f.world (hola::stones), f.at, .54f * u::m);
+      }
+    }
     const auto fabric = [&] (const RigaFrame& posts, bool kalna) {
       if ((near (posts.at) - eye).magnitude () > range + 4.f * u::m)
         return;
@@ -706,6 +726,20 @@ namespace moppe::game::riga {
       play.split = now;
       break;
     case A::pour:
+      if (a.object) {
+        auto& bath = play.baths[a.object - 1];
+        auto& heat = bath.heater;
+        // On the first visit or after the fire dies, start with a
+        // fresh charge. Rapid ladles still cool the stones normally.
+        if (!heat.burning () && heat.stones <= sauna_celsius (100.f)) {
+          heat = Sauna {};
+          heat.apply (SaunaAction::light);
+          heat.advance (60.f * u::s);
+        }
+        if (heat.apply (SaunaAction::pour))
+          bath.poured = now;
+        break;
+      }
       // Reuse the fireside arm and stream, but the water belongs to
       // the bucket. Standing up before release saves the ladle.
       camp.steam_contact.reset ();
@@ -713,7 +747,8 @@ namespace moppe::game::riga {
       play.pouring = true;
       break;
     case A::refill:
-      stove.apply (SaunaAction::refill);
+      (a.object ? play.baths[a.object - 1].heater : stove)
+        .apply (SaunaAction::refill);
       break;
     case A::start_record:
     case A::stop_record:
@@ -756,6 +791,9 @@ namespace moppe::game::riga {
     if (!around.riga || logic.m_on_moon)
       return;
     const auto elapsed = dt * logic.m_day_haste.numerical_value_in (one);
+    if (around.riga->hola)
+      for (auto& bath : play.baths)
+        bath.heater.advance (elapsed);
     if (const auto& f = around.riga->fukusima) {
       const auto& camp = logic.m_camp;
       play.in_hot_room = logic.m_doing == Doing::on_foot () &&
@@ -830,6 +868,8 @@ namespace moppe::game::riga {
     case A::bathe:
       return "Sit on the sauna bench" + temperature ();
     case A::pour:
+      if (a.object)
+        return "Throw water on stones";
       return (play.stove.stones <= sauna_celsius (100.f)
                 ? "Pour on cold stones"
                 : "Throw water on stones") +

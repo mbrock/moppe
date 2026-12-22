@@ -67,6 +67,13 @@ namespace moppe::game {
     bool trigger_ready = false;
     std::array<cubic_meters_t, 2> soil_water {};
     Sauna stove;
+    // The ranch hosts keep both rooms hot. Slot zero in the pour and
+    // refill offers is the wood-fired bathhouse, 1 and 2 are the yurts.
+    struct HostedBath {
+      Sauna heater;
+      play_time_t poured = play_time (-100.);
+    };
+    std::array<HostedBath, 2> baths;
     bool in_hot_room = false;
     bool pouring = false;
     play_time_t poured = play_time (-100.);

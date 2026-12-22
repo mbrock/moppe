@@ -1,5 +1,6 @@
 #include <moppe/shared/riga_walk.hh>
 
+#include <moppe/shared/hola.hh>
 #include <moppe/shared/place_ground.hh>
 #include <moppe/shared/yard.hh>
 #include <moppe/terrain/torus.hh>
@@ -68,6 +69,59 @@ namespace moppe::game {
                thick * mm,
                depth * mm,
                true);
+      }
+
+      void ranch (const SiteFrame& plot) {
+        for (const auto& tent : hola::tents) {
+          const auto f = tent.frame (plot);
+          const int r = tent.radius;
+          slab (f, 0, 0, 160, 2 * r, 2 * r);
+          for (int i = 1; i < hola::panels - 1; ++i) {
+            const auto wall = turned (f, (i + .5f) * hola::turn);
+            solid (wall, 0, r, r * 27 / 100, 110, 2550);
+            if (i >= 6 && i < 18)
+              solid (wall, 0, r - 480, r / 4, 750, 655);
+          }
+          if (tent.z < 0)
+            solid (f, 0, -1350, 860, 860, 1080);
+          else
+            solid (f, 0, 0, 1250, 1250, 530);
+        }
+        for (auto [x, z] : hola::palms)
+          solid (plot, x, z, 400, 400, 4350);
+        solid (plot, 0, -14200, 46000, 1150, 1350);
+        solid (plot, -5000, -3890, 1290, 640, 955);
+        slab (plot, -5000, -6175, 95, 11700, 9600);
+        slab (plot, -7150, 13875, 100, 11400, 6250);
+        const SiteFrame circle {
+          plot.world (displacement (8700 * mm, {}, 3800 * mm)), plot.forward
+        };
+        for (int i = -5; i <= 5; ++i)
+          solid (turned (circle, i * hola::turn), 0, -3020, 810, 850, 900);
+        solid (plot, -9200, 15950, 6800, 2100, 2460);
+        solid (plot, -9900, 12000, 5600, 2200, 2460);
+        solid (plot, -3000, 16500, 2500, 750, 1060);
+        solid (plot, -5400, 11900, 3000, 600, 2100);
+        solid (plot, 1900, 4100, 1400, 1400, 1230);
+        solid (plot, 7200, 17000, 4900, 1600, 2060);
+        solid (plot, 17100, 4450, 6000, 2350, 820);
+        solid (plot, 15000, 1250, 2000, 870, 1000);
+        for (int i : { -1, 0, 1 }) {
+          solid (plot, 17000 + 2400 * i, -8000, 900, 4000, 780);
+          solid (plot, 17000 + 3000 * i, 14000, 2150, 2800, 490);
+          solid (plot, -18000 + 2300 * i, 14000, 1300, 3100, 460);
+        }
+        for (int x : hola::pools) {
+          for (int side : { -1, 1 }) {
+            solid (plot, x + side * 1170, -8200, 140, 4800, 1010);
+            solid (plot, x, -8200 + side * 2310, 2200, 180, 1010);
+          }
+          for (int i = 0; i < 4; ++i) {
+            slab (plot, x, -4480 - i * 320, 240 + i * 190, 1450, 320);
+            slab (plot, x, -6300 - i * 320, 810 - i * 190, 1450, 320);
+          }
+          slab (plot, x, -5840, 1010, 1450, 480);
+        }
       }
 
       void bath (const RigaFrame& f) {
@@ -452,6 +506,8 @@ namespace moppe::game {
       builder.riverbank (*sites.fukusima);
     if (sites.kalna)
       builder.garden (*sites.kalna, beds, survey);
+    if (sites.hola)
+      builder.ranch (sites.hola->plot);
   }
 
   std::optional<meters_t> RigaWalkways::hit (const RigaSites& sites,
@@ -467,7 +523,8 @@ namespace moppe::game {
              range + 90.f * u::m;
     };
     if ((!sites.fukusima || distant (sites.fukusima->sauna)) &&
-        (!sites.kalna || distant (sites.kalna->plot)))
+        (!sites.kalna || distant (sites.kalna->plot)) &&
+        (!sites.hola || distant (sites.hola->plot)))
       return {};
     std::optional<meters_t> result;
     for (const auto& box : boxes) {
@@ -664,6 +721,17 @@ namespace moppe::game {
 
   void add_riga_rooms (const RigaSites& sites, std::vector<IndoorRoom>& rooms) {
     using namespace riga_walk;
+    if (sites.hola) {
+      for (const auto& tent : hola::tents) {
+        const auto f = tent.frame (sites.hola->plot);
+        rooms.push_back ({ .centre = f.world (displacement ({}, 160 * mm, {})),
+                           .x = f.across (),
+                           .half_x = tent.radius * mm,
+                           .half_z = tent.radius * mm,
+                           .ceiling = 2410 * mm,
+                           .cutaway = true });
+      }
+    }
     if (const auto& k = sites.kalna) {
       const auto add = [&] (yard::Door door, int x, int z, int y) {
         const auto f = yard::room (*k, door);

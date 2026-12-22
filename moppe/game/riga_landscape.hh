@@ -39,6 +39,7 @@ namespace moppe::game {
       ordinary,
       sauna_roof,
       tree_roof,
+      yurt_roof,
       canopy,
       follow_ground,
       store_roof,

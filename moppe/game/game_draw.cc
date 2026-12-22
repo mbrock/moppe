@@ -914,6 +914,8 @@ namespace moppe {
                       1.f * u::m);
         }
       }
+      if (const auto& s = m_places.riga.hola)
+        tend (s->plot, 0, 0, 50000, 40000, 2500);
       if (const auto& s = m_places.riga.kalna) {
         tend (s->house, 0, 0, 7240, 11900, 15000);
         tend (yard::room (*s, yard::store), 0, 674, 6210, 4900, 12600);

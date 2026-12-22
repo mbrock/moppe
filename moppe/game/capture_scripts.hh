@@ -37,6 +37,7 @@ namespace moppe::game {
     // the way out of it the egg gatherer has come.
     std::optional<Mat4> barn;
     int egg_leg = 0;
+    std::size_t hola_leg = 0;
     // MOPPE_WALK=fish: when the line last came in.
     seconds_t fish_rest = 1.0f * u::s;
     // MOPPE_WALK=boat-fish: when it got under way again.

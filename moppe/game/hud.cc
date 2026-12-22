@@ -597,6 +597,7 @@ namespace moppe {
           add ({ { -10, -7 }, { 10, -7 }, { 10, -10 }, { -10, -10 } });
           break;
         }
+        case WheelAction::hola:
         case WheelAction::sauna: {
           // A pitched roof, two cedar planks and rising steam.
           add ({ { -12, .5f },
@@ -4155,7 +4156,7 @@ namespace moppe {
       const bool pad = wheel.controller ();
       const bool main = wheel.page () == ActionWheel::menu;
       using Hint = std::pair<std::string, std::string>;
-      std::array<Hint, 7> hints;
+      std::array<Hint, 8> hints;
       size_t count = 0;
       const auto hint = [&] (const char* key, const char* verb) {
         hints[count++] = { key, verb };
@@ -4180,6 +4181,8 @@ namespace moppe {
           hint ("J", WheelAction (WheelAction::fukusima).name ());
         if (places.kalna)
           hint ("G", WheelAction (WheelAction::kalna).name ());
+        if (places.hola)
+          hint ("L", WheelAction (WheelAction::hola).name ());
       }
       hint (pad ? "B" : "Esc", "Back");
       const auto shown = std::span { hints }.first (count);

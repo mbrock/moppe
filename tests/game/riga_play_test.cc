@@ -170,6 +170,17 @@ namespace moppe::test {
     }
   }
 
+  MOPPE_TEST (hola_pour_heats_only_the_visited_yurt) {
+    RigaVisit v;
+    auto& plot = v.sites.hola.emplace ().plot;
+    plot.at = position (Vec3 (200, 10, 200));
+    v.stand (plot, { 5, .16f, -8 });
+    v.press ();
+    MOPPE_CHECK (v.play.baths[1].heater.steam > proportion_t {});
+    MOPPE_CHECK (v.play.baths[0].heater.ladles () == Sauna::bucket_capacity);
+    MOPPE_CHECK (!v.play.stove.burning ());
+  }
+
   MOPPE_TEST (riga_river_bathhouse_has_its_own_stove_bench_and_bucket) {
     RigaVisit v;
     const auto& hut = v.sites.fukusima->sauna;
