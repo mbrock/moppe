@@ -228,6 +228,7 @@ namespace moppe::nhal::world {
 
   bool WorldRenderer::begin_frame (const render::FrameParams& params) {
     m_survey.reset ();
+    m_terrain.follow_canopy (m_forest.near_canopy (), params.camera_pos);
     const core::WorldLighting lighting =
       m_terrain.world_lighting (m_forest.closure ());
     if (!m_frame.begin_frame (

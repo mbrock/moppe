@@ -86,6 +86,8 @@ namespace moppe::nhal::core {
     terrain::SurfaceElevation sea_level {};
     terrain::ElevationChange land_relief {};
     std::array<float, 4> world_gi {};
+    // Corner of the near canopy in world metres, and 1 when it is there.
+    std::array<float, 3> near_canopy {};
     Texture sky_gi {};
     Texture horizon_a {};
     Texture horizon_b {};

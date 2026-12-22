@@ -41,6 +41,7 @@
       (lamp-color :vec4)           ; its colour at full strength
       (light-grid :vec4)           ; cells, cells/m, air light count, wetness
       (world-gi :vec4)             ; inv period xz; have gi; have closure
+      (near-canopy :vec4)          ; corner xz, metres; there; crown floor
       ;; Where the clouds' shadow grid lies: the x and z of its corner on
       ;; the cloud base, metres; its cells per metre; and how much of the
       ;; shadow to show, 0 for none (see CLOUD-LIT).
@@ -304,6 +305,38 @@
                            (* canopy-share tree-sun horizon-lit daylight
                               clear 0.62))))
     (+ sky-fill valley-bounce ground-bounce canopy-bounce)))
+
+;;; The skylight left inside a crown. LEAST is what its darkest leaf gets.
+(define-shader-function crown-shade (least ao near-canopy)
+  (mix (* least (swizzle near-canopy :w)) 1.0 ao))
+
+;;; The sky each place can see. Around the eye the forest's own crowns
+;;; shade it at two metres a cell (NEAR-CANOPY-BAKE). That map lies under
+;;; the world's in one sheet, so no shader needs another texture. Without
+;;; it the sheet is the world's alone.
+(define-shader-abstraction read-sky-gi (sky sampler uv)
+  `(if (<= (swizzle near-canopy :z) 0.0)
+       (sample-level ,sky ,sampler ,uv 0.0)
+       (let* ((sg-inv (swizzle world-gi :xy))
+              (sg-lap (- ,uv (floor ,uv)))
+              (sg-far (sample-level ,sky ,sampler
+                        (vec2 (swizzle sg-lap :x)
+                              (/ (clamp (* 1024.0 (swizzle sg-lap :y))
+                                        0.5 1023.5)
+                                 1280.0))
+                        0.0))
+              (sg-off (- ,uv (* (swizzle near-canopy :xy) sg-inv)))
+              (sg-at (/ (- sg-off (floor sg-off)) (* 512.0 sg-inv)))
+              (sg-out (* 512.0 (max (abs (- (swizzle sg-at :x) 0.5))
+                                    (abs (- (swizzle sg-at :y) 0.5)))))
+              (sg-px (clamp (* 256.0 sg-at) (vec2 0.5 0.5)
+                            (vec2 255.5 255.5))))
+         (if (>= sg-out 240.0)
+             sg-far
+             (mix (sample-level ,sky ,sampler
+                    (/ (+ sg-px (vec2 0.0 1024.0)) (vec2 1024.0 1280.0))
+                    0.0)
+                  sg-far (smoothstep 170.0 240.0 sg-out))))))
 
 ;;; Samples the RGBA8 canopy sheet at UV and 20 m into the blocking forest
 ;;; wall (-BENT), returning (closure, optical-density, autumn-warmth).

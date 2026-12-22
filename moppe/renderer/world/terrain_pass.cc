@@ -164,6 +164,15 @@ namespace moppe::nhal::world {
     gi.depth_write = false;
     gi.label = "terrain gi bake";
     m_gi_bake = device.create_render_pipeline (gi);
+    if (NearCanopy::wanted ()) {
+      RenderPipelineDesc near = gi;
+      near.program = &shaders::near_canopy_bake::program;
+      near.vertex = s.near_canopy_bake[0];
+      near.fragment = s.near_canopy_bake[1];
+      near.color_count = 1;
+      near.label = "near canopy bake";
+      m_near_bake = device.create_render_pipeline (near);
+    }
 
     RenderPipelineDesc terrain_caster = caster;
     terrain_caster.program = &shaders::terrain_shadow::program;
@@ -681,8 +690,10 @@ namespace moppe::nhal::world {
   }
 
   void TerrainPass::update_gi (Texture canopy_closure) {
-    if (!m_have || !m_gi_dirty)
+    if (!m_have || !m_gi_dirty) {
+      bake_near_canopy ();
       return;
+    }
     ensure_terrain_gi ();
     m_frame.pause_dynamic_resolution ();
     Device& device = m_frame.device ();
@@ -720,6 +731,63 @@ namespace moppe::nhal::world {
     device.draw (3);
     device.end_render_pass ();
     m_gi_dirty = false;
+    m_near_dirty = m_near_canopy != nullptr;
+    bake_near_canopy ();
+  }
+
+  void TerrainPass::follow_canopy (NearCanopy* canopy, const position_t& eye) {
+    m_near_canopy = m_have ? canopy : nullptr;
+    if (m_near_canopy && m_near_canopy->follow (eye, terrain_period (m_params)))
+      m_near_dirty = true;
+  }
+
+  void TerrainPass::bake_near_canopy () {
+    if (!m_near_canopy || !m_near_dirty || !m_sky_gi)
+      return;
+    Device& device = m_frame.device ();
+    constexpr auto side = std::uint32_t (NearCanopy::side);
+    if (!m_near_sky) {
+      m_near_sky = device.create_texture ({ terrain_gi_size,
+                                            terrain_gi_size + side,
+                                            Format::rgba8_unorm,
+                                            usage_render_target | usage_sampled,
+                                            1,
+                                            "near canopy sky" });
+      for (auto& foliage : m_foliage)
+        foliage = device.create_texture ({ side,
+                                           side,
+                                           Format::rgba8_unorm,
+                                           usage_sampled,
+                                           1,
+                                           "near canopy foliage" });
+    }
+    m_foliage_turn = (m_foliage_turn + 1) % m_foliage.size ();
+    const Texture foliage = m_foliage[m_foliage_turn];
+    device.write_texture (foliage, std::as_bytes (m_near_canopy->cells ()));
+
+    const plan_extent_t period = terrain_period (m_params);
+    const plan_position_t corner = m_near_canopy->corner ();
+    shaders::near_canopy_bake::NearBake bake {};
+    bake.region = { meters_value (x_of (corner)),
+                    meters_value (z_of (corner)),
+                    1.0f / meters_value (x_of (period)),
+                    1.0f / meters_value (z_of (period)) };
+    RenderPassDesc pass;
+    pass.label = "near canopy bake";
+    pass.color_count = 1;
+    pass.colors[0] = { m_near_sky, Load::discard, Store::store };
+    device.begin_render_pass (pass);
+    device.set_viewport (
+      0.0f, 0.0f, float (terrain_gi_size), float (terrain_gi_size + side));
+    device.set_pipeline (m_near_bake);
+    device.set_uniforms (0, bake);
+    device.set_texture (0, m_sky_gi);
+    device.set_texture (1, m_horizon_a);
+    device.set_texture (2, m_horizon_b);
+    device.set_texture (3, foliage);
+    device.draw (3);
+    device.end_render_pass ();
+    m_near_dirty = false;
   }
 
   core::GroundLight TerrainPass::bounce_ground () {
@@ -1502,6 +1570,13 @@ namespace moppe::nhal::world {
       canopy_closure ? 1.0f : 0.0f,
     };
     lighting.sky_gi = m_sky_gi;
+    if (m_near_canopy) {
+      const plan_position_t corner = m_near_canopy->corner ();
+      lighting.near_canopy = { meters_value (x_of (corner)),
+                               meters_value (z_of (corner)),
+                               1.0f };
+      lighting.sky_gi = m_near_sky;
+    }
     lighting.horizon_a = m_horizon_a;
     lighting.horizon_b = m_horizon_b;
     lighting.canopy_closure = canopy_closure;

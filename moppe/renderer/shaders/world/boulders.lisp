@@ -1346,7 +1346,7 @@
          (n (if (> rock-mode 1.5)
                 (boulder-normal (+ n (stone-hit-tilt skin)) sn) n))
          (gi-uv (* (swizzle world-position :xz) (swizzle world-gi :xy)))
-         (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
+         (gi-sample (read-sky-gi sky-gi linear-repeat gi-uv))
          (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
          (hb (sample-level horizon-b linear-repeat gi-uv 0.0))
          (h-lit (horizon-sun-visibility ha hb light (swizzle world-gi :z) 0.0))

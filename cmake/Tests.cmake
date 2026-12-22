@@ -184,6 +184,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
   target_sources(moppe-tests PRIVATE tests/terrain/local_evolution_test.cc
     tests/render/light_grid_test.cc
     tests/render/contact_grid_test.cc moppe/renderer/world/root_field.cc
+    tests/render/near_canopy_test.cc moppe/renderer/world/near_canopy.cc
     tests/render/boulder_hull_test.cc moppe/renderer/world/boulder_hull.cc
     moppe/renderer/world/boulder_field.cc
     tests/render/motion_history_test.cc
@@ -191,6 +192,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/render/ray_geometry_test.cc moppe/renderer/core/ray_geometry.cc)
   set_source_files_properties(tests/render/boulder_hull_test.cc
     moppe/renderer/world/root_field.cc
+    tests/render/near_canopy_test.cc moppe/renderer/world/near_canopy.cc
     moppe/renderer/world/boulder_hull.cc moppe/renderer/world/boulder_field.cc
     tests/render/ray_geometry_test.cc
     moppe/renderer/core/ray_geometry.cc PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)

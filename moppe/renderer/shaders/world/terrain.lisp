@@ -3273,7 +3273,7 @@
 ;;; Only the cached paths have the horizon maps and the global tile.
 (define-shader-abstraction read-ground-lighting (xz sun period)
   `(let* ((uv (* ,xz (swizzle world-gi :xy)))
-          (sky (sample-level sky-gi linear-repeat uv 0.0))
+          (sky (read-sky-gi sky-gi linear-repeat uv))
           (bent (* (vec2 (decode-signed-byte (swizzle sky :x))
                          (decode-signed-byte (swizzle sky :y)))
                    (swizzle world-gi :z))))

@@ -8,6 +8,7 @@
 #include <moppe/renderer/core/shadow_pass.hh>
 #include <moppe/renderer/world/fine_uploads.hh>
 #include <moppe/renderer/world/material_cache.hh>
+#include <moppe/renderer/world/near_canopy.hh>
 #include <moppe/renderer/world/portal_patches.hh>
 #include <moppe/renderer/world/terrain_grid.hh>
 #include <moppe/renderer/world/tread_tiles.hh>
@@ -90,6 +91,9 @@ namespace moppe::nhal::world {
     void mark_cache_dirty ();
 
     void update_gi (Texture canopy_closure);
+    // Follows the eye before the frame's uniforms are written. The sweep
+    // itself waits for UPDATE_GI, once the frame is open.
+    void follow_canopy (NearCanopy* canopy, const position_t& eye);
     core::GroundLight bounce_ground ();
     void update_cache (const TerrainStandInfo& stand,
                        const TerrainWaterInfo& water);
@@ -228,6 +232,15 @@ namespace moppe::nhal::world {
     Texture m_ground_light;
     Texture m_sky_gi, m_horizon_a, m_horizon_b;
     bool m_gi_dirty = false;
+    // The world's sky map with the near canopy's below it, and the
+    // foliage it is swept from. Frames in flight keep theirs.
+    Pipeline m_near_bake;
+    Texture m_near_sky;
+    std::array<Texture, 4> m_foliage {};
+    std::size_t m_foliage_turn = 0;
+    NearCanopy* m_near_canopy = nullptr;
+    bool m_near_dirty = false;
+    void bake_near_canopy ();
     // Four-attachment world-space dry ground and road material cache:
     // [0] RGBA8 albedo+rough, [1] RGBA8 dry slope+snow/flute,
     // [2] RGBA8 macro normal+compaction/puddle, [3] RGBA8 grain+canopy.

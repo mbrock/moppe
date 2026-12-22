@@ -1249,6 +1249,16 @@ build, test, and change the code; read this when working on a feature.
   An explicit render scale, a capture, and a recording keep a fixed size
   independent of the machine's speed. `MOPPE_NHAL_TIMINGS=1` reports the
   scene's size with the passes.
+- Two forest-light prototypes are off by default. `MOPPE_NEAR_CANOPY=1`
+  sweeps the crowns within about 240 m for skylight at 2 m a cell
+  (`moppe/renderer/world/near_canopy.hh`). The world's own map is 78 m a
+  cell in an 80 km world. `MOPPE_CROWN_FLOOR=0` removes the shader's
+  minimum skylight inside crowns (1 is the default). In an overcast grove
+  the map darkens the floor by 23 % in display luma and the crown change
+  darkens spruce and oak by 8 to 9 %. Still open: the map holds only the
+  light at the ground, so trunks take that value all the way up. The land
+  counts as level within a ray's reach. In clear weather the canopy bounce
+  grows with the added shade and turns heather from violet to pink.
 - The forest is the trunk forest (`moppe/renderer/shaders/world/forest.lisp`):
   tiered spruce and birch with leaf clumps on branches, at mature-stand
   heights with long clear trunks in closed stands. Autumn reaches the

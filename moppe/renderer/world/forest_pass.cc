@@ -912,6 +912,7 @@ namespace moppe::nhal::world {
                                        int tiles_z) {
     destroy_forest_buffers ();
     m_first_upload = true;
+    m_near_canopy.clear ();
     const plan_extent_t p = core::world_period (period);
     m_grid.init_streaming (p, tiles_x, tiles_z);
     m_streaming = x_of (p) > 0.f * u::m && z_of (p) > 0.f * u::m;
@@ -932,6 +933,8 @@ namespace moppe::nhal::world {
     // ground, and leave the initial view fully populated.
     const bool fade_in = !m_first_upload && !m_grid.loaded (wx, wz);
     evict_forest_tile (wx, wz);
+    if (NearCanopy::wanted ())
+      m_near_canopy.plant (tile_key (wx, wz), instances);
     if (instances.empty ()) {
       m_grid.set_tile (wx, wz, {}, 0, {}, fade_in ? m_frame_serial + 1 : 0);
       return;
@@ -976,6 +979,7 @@ namespace moppe::nhal::world {
     const int wx = terrain::wrap_index (tx, dims[0]);
     const int wz = terrain::wrap_index (tz, dims[1]);
     const std::uint64_t key = tile_key (wx, wz);
+    m_near_canopy.uproot (key);
     for (auto it = m_pending_uploads.begin (); it != m_pending_uploads.end ();
          ++it) {
       if (it->key == key) {
@@ -1147,6 +1151,7 @@ namespace moppe::nhal::world {
   bool ForestPass::remove_forest_tree (std::uint32_t tree_id) {
     if (m_streaming) {
       bool removed = false;
+      m_near_canopy.fell (tree_id);
       for (auto& [key, tile] : m_tile_allocations)
         removed |= ForestBlock::fell (tile, tree_id, [&] (auto at) {
           m_pending_removals.push_back (at.slot);

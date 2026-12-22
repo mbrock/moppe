@@ -316,7 +316,7 @@
          (n (* face (- (* 2.0 (step 0.0 (dot face eye))) 1.0)))
          (sun (swizzle sun-direction :xyz))
          (gi-uv (* (swizzle world :xz) (swizzle world-gi :xy)))
-         (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
+         (gi-sample (read-sky-gi sky-gi linear-repeat gi-uv))
          (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
          (hb (sample-level horizon-b linear-repeat gi-uv 0.0))
          (h-lit (horizon-sun-visibility ha hb sun (swizzle world-gi :z) 0.015))

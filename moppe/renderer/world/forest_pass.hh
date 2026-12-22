@@ -8,6 +8,7 @@
 #include <moppe/renderer/core/shadow_pass.hh>
 #include <moppe/renderer/world/forest_grid.hh>
 #include <moppe/renderer/world/forest_slots.hh>
+#include <moppe/renderer/world/near_canopy.hh>
 #include <moppe/renderer/world/root_field.hh>
 #include <moppe/renderer/world/terrain_pass.hh>
 
@@ -123,6 +124,10 @@ namespace moppe::nhal::world {
     bool has_trees () const {
       return m_count > 0;
     }
+    // Null until the prototype is switched on (see near_canopy.hh).
+    NearCanopy* near_canopy () {
+      return NearCanopy::wanted () && m_streaming ? &m_near_canopy : nullptr;
+    }
     Texture closure () const {
       return m_closure;
     }
@@ -177,6 +182,7 @@ namespace moppe::nhal::world {
     std::vector<render::TreeRoots> m_roots;
     std::vector<RootField> m_root_fields;
     detail::ForestGrid m_grid;
+    NearCanopy m_near_canopy;
     Buffer m_classified;
     std::size_t m_scratch_capacity = 0;
     std::array<std::size_t, 3> m_capacity {}, m_lanes {};

@@ -145,6 +145,83 @@
   :vertex terrain-gi-bake-vertex
   :fragment terrain-gi-bake-fragment)
 
+;;; -- the sky under nearby crowns ------------------------------------------
+;;;
+;;; The upper 1024 rows copy the world's map. Below them 256 x 256 cells of
+;;; two metres follow the eye. From the ground of each, 32 rays spread evenly
+;;; over the cosine-weighted sky climb through four 7 m storeys of foliage.
+;;; The land counts as level within a ray's 70 m. The world's horizons cut
+;;; off the rays that end in a hill.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *near-bake*
+    '((region :vec4))))            ; corner xz, metres; inverse period xz
+
+(define-shader near-canopy-bake-fragment
+    (:stage :fragment
+     :inputs ((pixel :vec4 :built-in :frag-coord))
+     :outputs ((sky :vec4 :location 0))
+     :resources ((near-bake :uniform-block :binding 0 :members #.*near-bake*)
+                 (sky-gi :texture-2d :binding 0)
+                 (horizon-a :texture-2d :binding 1)
+                 (horizon-b :texture-2d :binding 2)
+                 (foliage :texture-2d :binding 3)
+                 (linear-clamp :sampler :binding 0)
+                 (linear-repeat :sampler :binding 1)))
+  (let* ((px (swizzle pixel :xy))
+         (cell (- px (vec2 0.0 1024.0))))
+    (if (< (swizzle cell :y) 0.0)
+        (set-output sky (sample-level sky-gi linear-repeat (/ px 1024.0) 0.0))
+        (when (< (swizzle cell :x) 256.0)
+          (let* ((xz (+ (swizzle region :xy) (* 2.0 cell)))
+                 (uv (* xz (swizzle region :zw)))
+                 (far (sample-level sky-gi linear-repeat uv 0.0))
+                 (ha (sample-level horizon-a linear-repeat uv 0.0))
+                 (hb (sample-level horizon-b linear-repeat uv 0.0))
+                 (seen
+                   (counted-fold (ray (uint 32) sum (vec4 0.0 0.0 0.0 0.0))
+                     (let* ((k (float ray))
+                            (tier (floor (/ k 8.0)))
+                            (turn (* 0.7853982 (+ k (* 0.25 tier))))
+                            (rise2 (* 0.25 (+ tier 0.5)))
+                            (rise (sqrt rise2))
+                            (run (sqrt (- 1.0 rise2)))
+                            (dir (vec3 (* run (cos turn)) rise
+                                       (* run (sin turn))))
+                            (hill (horizon-at ha hb dir))
+                            (clear (clamp (- (+ tier 1.0) (* 4.0 hill hill))
+                                          0.0 1.0))
+                            (stride (* (/ 1.0 rise)
+                                       (vec2 (swizzle dir :x)
+                                             (swizzle dir :z))))
+                            (leaves
+                              (counted-fold (step (uint 14) depth 0.0)
+                                (let* ((h (* 2.0 (+ (float step) 0.5)))
+                                       (tap (sample-level foliage linear-clamp
+                                              (/ (+ cell (* 0.5 h stride))
+                                                 256.0)
+                                              0.0)))
+                                  (+ depth
+                                     (if (< h 7.0) (swizzle tap :x)
+                                         (if (< h 14.0) (swizzle tap :y)
+                                             (if (< h 21.0) (swizzle tap :z)
+                                                 (swizzle tap :w))))))))
+                            ;; Two metres of height a step, half a leaf
+                            ;; area per metre at full scale.
+                            (through (* clear
+                                        (exp (/ (* -1.0 leaves) rise)))))
+                       (+ sum (vec4 (* dir through) through)))))
+                 (bent (normalize (+ (swizzle seen :xyz)
+                                     (vec3 0.0 0.001 0.0)))))
+            (set-output sky
+              (vec4 (encode-signed-byte (swizzle bent :x))
+                    (encode-signed-byte (swizzle bent :z))
+                    (/ (swizzle seen :w) 32.0)
+                    (swizzle far :w))))))))
+
+(define-shader-program near-canopy-bake
+  :vertex terrain-gi-bake-vertex
+  :fragment near-canopy-bake-fragment)
+
 ;;; A local radiance field for secondary rays. Match the toroidal ground
 ;;; cache, including roads, snow and canopy. The grid moves in whole texels
 ;;; so a surface keeps its light as the eye moves. Use camera-relative

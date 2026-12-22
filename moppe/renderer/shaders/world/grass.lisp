@@ -1553,7 +1553,7 @@
             ;; The sun's shadow, four taps up close and single tap past 12 m,
             ;; combined with terrain horizons and canopy closure outside cascades.
             (gi-uv (* (swizzle world-position :xz) (swizzle world-gi :xy)))
-            (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
+            (gi-sample (read-sky-gi sky-gi linear-repeat gi-uv))
             (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
             (hb (sample-level horizon-b linear-repeat gi-uv 0.0))
             (h-lit (horizon-sun-visibility ha hb l (swizzle world-gi :z) 0.0))
@@ -2234,7 +2234,7 @@
                                (swizzle world-position :y) (swizzle relief :x)
                                (swizzle relief :y)))
              (gi-uv (* (swizzle world-position :xz) (swizzle world-gi :xy)))
-             (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
+             (gi-sample (read-sky-gi sky-gi linear-repeat gi-uv))
              (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
              (hb (sample-level horizon-b linear-repeat gi-uv 0.0))
              (h-lit (horizon-sun-visibility ha hb l (swizzle world-gi :z) 0.0))
@@ -3002,7 +3002,7 @@
            (base-col (* (if silver (mix leaf-col (vec3 0.61 0.67 0.60) 0.48)
                             spray) disc-grain))
            (gi-uv (* (swizzle world-position :xz) (swizzle world-gi :xy)))
-           (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
+           (gi-sample (read-sky-gi sky-gi linear-repeat gi-uv))
            (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
            (hb (sample-level horizon-b linear-repeat gi-uv 0.0))
            (h-lit (horizon-sun-visibility ha hb l (swizzle world-gi :z) 0.0))
