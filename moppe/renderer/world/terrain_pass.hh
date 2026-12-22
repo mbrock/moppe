@@ -269,6 +269,8 @@ namespace moppe::nhal::world {
     std::array<Strip, TreadTiles::levels> m_tile_mesh {};
     std::array<Transient, TreadTiles::levels> m_tiles {}, m_floor_tiles {};
     meters_t m_floor_radius {};
+    plan_displacement_t m_floor_offset {};
+    meters_t m_floor_pitch {};
     Buffer m_nodes;
     unsigned m_widest = 0;
   };

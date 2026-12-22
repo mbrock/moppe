@@ -11,6 +11,21 @@
            (float (mod (/ word (uint 256)) (uint 256))))
      255.0))
 
+;;; Byte two of the survey is terrain::TreadPrint. A negative lane
+;;; tag distinguishes paths from carriageways through interpolation.
+;;; Keep the three prints in order for either class of path.
+(define-shader-function tread-print (word)
+  (float (logand (shift-right word (uint 16)) (uint 255))))
+
+(define-shader-function path-tag (print-style faint)
+  (- -1.0 print-style (* 3.0 faint)))
+
+(define-shader-function path-faint (code)
+  (step 3.5 (- 0.0 code)))
+
+(define-shader-function path-print (code)
+  (max 0.0 (floor (- -0.5 code (* 3.0 (path-faint code))))))
+
 ;;; Height and derivative across the little bank, in metres and m/m.
 ;;; Keep the survey at the centre, including its drainage plane. On a
 ;;; sidehill leave the lower side open. See RoadSurface::nearest.
@@ -178,11 +193,8 @@
 ;;; sections retain an impression. On hard or abandoned ground only
 ;;; the shallower, broadened line remains. The weathering is tied to
 ;;; the soil under the wheel so positions stay fixed as the eye moves.
-(define-shader-function old-rut (xz along across half-width station faint
-                                 passage pixel)
-  (let* ((line (wheel-line along across half-width))
-         (car (or (> half-width 4.0) (= half-width 2.0)))
-         (half (if car 0.101 0.065))
+(define-shader-function old-wheel (xz line across car station passage pixel)
+  (let* ((half (if car 0.101 0.065))
          (d (abs line)))
     (only-where (< d (* 2.0 half)) (vec4 0.0 0.0 0.0 0.0)
       (let* ((wear (swizzle passage :x))
@@ -190,7 +202,7 @@
              (crumb (value-noise (* xz 5.0)))
              (left (if (and car (< across 0.0)) -1.0 1.0))
              (soft (smoothstep 0.30 0.74 (+ (* 0.86 moist) (* 0.38 crumb))))
-             (lay (* (- 1.0 faint) (smoothstep 0.075 0.48 wear)))
+             (lay (smoothstep 0.075 0.48 wear))
              (depth (* lay (+ 0.0036 (* 0.0092 soft))))
              ;; A wheel skids on the stony patches. The lost rotation
              ;; shifts following blocks along the track by up to 2 cm.
@@ -201,6 +213,68 @@
                                (+ pixel (* 0.003 (- 1.0 crumb))))))
         (vec4 (swizzle rut :x) (* left (swizzle rut :y))
               (swizzle rut :z) (* (swizzle rut :w) lay))))))
+
+;;; A boot leaves two rounded rectangles. The outer cup has 1.69
+;;; times the area, so it returns two fifths of the inner volume.
+;;; The rest went into pores. Transverse bars move soil from one
+;;; side of each lug to the other. The ripple is odd about the pad
+;;; centre, so it adds nothing to either integral.
+(define-shader-function sole-pressure (point radius depth bars)
+  (let* ((p (/ point radius))
+         (q (* p p))
+         (r (dot q q))
+         (cup (max 0.0 (- 1.0 r)))
+         (rim (max 0.0 (- 1.0 (/ r 2.8561))))
+         (rise (/ 0.40 1.69))
+         (slope (* 8.0 depth (- cup (* (/ rise 2.8561) rim))))
+         (height (* depth (- (* rise rim rim) (* cup cup))))
+         (phase (* 179.52 (swizzle point :x)))
+         (pressure (+ 1.0 (* bars (sin phase))))
+         (rib (* height bars 179.52 (cos phase))))
+    (vec3 (+ (* slope pressure (/ (* p q) radius)) (vec2 rib 0.0))
+          (* height pressure))))
+
+;;; Fourteen steps fit in the nine metres of local station. Keep the
+;;; alternating feet in phase where that short odometer turns over.
+;;; Small changes of gait follow the full distance, drying follows
+;;; the soil so the feet disappear first from the hard patches.
+(define-shader-function old-step (xz line along station passage faint pixel)
+  (let* ((steps (* station (/ 14.0 9.0)))
+         (foot (if (< (fract (* steps 0.5)) 0.5) -1.0 1.0))
+         (phase (* (- (fract steps) 0.5) (/ 9.0 14.0)))
+         (index (floor (* along (/ 14.0 9.0))))
+         (pace (sin (* index 2.198)))
+         (splay (* foot (+ 0.091 (* 0.036 pace))))
+         (x (- phase (* 0.035 pace)))
+         (y (- line (* foot (+ 0.090 (* 0.027 (sin (* index 1.392))))))))
+    (only-where (and (< (abs x) 0.20) (< (abs y) 0.11))
+        (vec4 0.0 0.0 0.0 0.0)
+      (let* ((damp (value-noise (* xz 1.375)))
+             (crumb (value-noise (* xz 5.0)))
+             (soft (smoothstep 0.31 0.84 (+ damp (* 0.32 crumb))))
+             (lay (smoothstep 0.035 0.42 (swizzle passage :x)))
+             (clear (- 1.0 (smoothstep 0.013 0.032 pixel)))
+             (depth (* lay clear (- 1.0 (* 0.36 faint))
+                       (+ 0.0026 (* 0.008 soft))))
+             (p (vec2 (+ x (* splay y)) (- y (* splay x))))
+             (bars (* 0.24 (- 1.0 (smoothstep 0.004 0.018 pixel))))
+             (heel (sole-pressure (- p (vec2 -0.085 0.0))
+                                  (vec2 0.055 0.047) depth bars))
+             (toe (sole-pressure (- p (vec2 0.052 (* -0.006 foot)))
+                                 (vec2 0.091 0.058) (* 0.82 depth) bars))
+             (pad (+ heel toe)))
+        (vec4 (- (swizzle pad :x) (* splay (swizzle pad :y)))
+              (+ (swizzle pad :y) (* splay (swizzle pad :x)))
+              (swizzle pad :z)
+              (clamp (* -180.0 (swizzle pad :z)) 0.0 1.0))))))
+
+(define-shader-function old-rut (xz along across half-width station code
+                                 passage pixel)
+  (let* ((print-style (path-print code))
+         (line (wheel-line along across half-width print-style)))
+    (only-where (= print-style 1.0)
+        (old-wheel xz line across (> print-style 1.5) station passage pixel)
+      (old-step xz line along station passage (path-faint code) pixel))))
 
 ;;; The third column of GroundAtlas is a pair of sediment samples.
 ;;; Its channels are signed height, both grades, and mineral response.
@@ -295,11 +369,12 @@
 ;;; composition, compaction, and any grass left on a drive's crown.
 ;;; Keep that mean over the coarser bed as the grains become visible.
 (define-shader-abstraction close-trail (base phase foot grain travel normal-axis
-                                      stamp pos half-width faint care)
+                                      stamp pos half-width code care)
   `(let* ((on (swizzle ,travel :x))
           (side (swizzle ,travel :y))
-          (line (wheel-line on side ,half-width))
-          (margin (path-margin ,pos side on ,half-width ,faint ,care))
+          (line (wheel-line on side ,half-width (path-print ,code)))
+          (margin (path-margin ,pos side on ,half-width
+                               (path-faint ,code) ,care))
           (wear (swizzle ,care :x))
           (press (- 1.0 (smoothstep 0.08 0.5 (abs line))))
           (bank (smoothstep -0.31 0.04 margin))
@@ -313,7 +388,6 @@
           (matrix (sand-at ,phase (+ scale-lod 2.0)))
           (pore (swizzle matrix :z))
           (loose (grit-share (abs line) margin wear))
-          (fine (- 1.0 (* 0.25 press)))
           (stone (swizzle clast :z))
           (fresh (* loose (smoothstep 0.0004 0.0039 stone)))
           (level (* 55.0 loose stone))
@@ -321,8 +395,11 @@
           (sand (swizzle matrix :w))
           (px (max 0.0003 (max (swizzle ,stamp :y) (swizzle ,stamp :z))))
           (mark (old-rut ,pos on side ,half-width (swizzle ,stamp :x)
-                         ,faint ,care px))
+                         ,code ,care px))
           (height (swizzle mark :z))
+          ;; The compressed clay between stones is darker and smoother.
+          (packed (swizzle mark :w))
+          (fine (- 1.0 (* 0.25 press) (* 0.26 packed)))
           (hole (* (max 0.0 (- 0.0 height)) 54.0))
           (bead (* (max 0.0 height) 113.0))
           (along ,normal-axis)
@@ -351,7 +428,7 @@
           (light (clamp (+ 1.03 (* 0.26 pocket)
                               (* loose (+ (* 0.86 grit) (* 0.63 level)))
                               (* fine (+ (* 0.78 sand) (* 205.0 pore)))
-                              (* 0.22 bead) (* -0.14 hole)
+                              (* 0.22 bead) (* -0.14 hole) (* -0.22 packed)
                               (* 1.85 sod lump)) 0.36 1.87))
           (clay (* ,base (vec3 1.023 1.036 1.058)))
           (earth (mix clay (vec3 0.089 0.059 0.035) (* bank bed 0.37)))

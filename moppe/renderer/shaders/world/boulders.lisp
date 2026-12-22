@@ -211,7 +211,8 @@
          (band (- 1.0 (smoothstep (* 0.36 span) span (abs edge))))
          ;; A narrow walk can be almost all roots. Keep a clean line down
          ;; its centre and the whole stone inside a formed shoulder.
-         (line (abs (wheel-line (road-point-along way) ac hw)))
+         (line (abs (wheel-line (road-point-along way) ac hw
+                                (road-point-print-style way))))
          (clear (if path (smoothstep 0.12 0.45 line)
                     (smoothstep (* 0.39 hw) (* 0.65 hw) (abs ac))))
          ;; A few larger fragments remain just beneath the fines.

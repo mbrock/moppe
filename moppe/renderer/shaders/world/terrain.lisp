@@ -14,6 +14,9 @@
       (roads :vec4)                ; ribbon reach, buckets x, z, have roads
       (road-shape :vec4)           ; half width, shoulder, crown, blend
       (road-batter :vec4)          ; cut, fill, tyre grid row, local tile reach
+      (tread-window :vec4          ; offset from eye, nodes/metre, first node
+       :components ((:xy :quantity :plan-displacement :unit :metre)
+                    (:z :quantity :inverse-length :unit ((:metre -1)))))
       (snow-window :vec4           ; origin x,z, inverse span, relief metres
        :components ((:xy :quantity :plan-position :unit :metre)
                     (:z :quantity :inverse-length :unit ((:metre -1)))
@@ -591,6 +594,7 @@
   (bench-height :float)            ; outsloped mineral surface here
   (lip :float)                     ; loose fill at the bank
   (passage :vec2)                  ; past use and present upkeep
+  (print-style :float)             ; terrain::TreadPrint in the survey
   (deck :float)                    ; 1 over a bridge's span
   (tunnel :float)                  ; 1 over a rock tunnel bore
   (paved :float)                   ; 1 a paved road/highway, 0 gravel or path
@@ -697,9 +701,9 @@
                       (buffer-element ,index (+ (road-data rp-s) (uint 2)))))
           (rp-tilts (apron-pair rp-banks))
           (rp-tilt (mix (swizzle rp-tilts :x) (swizzle rp-tilts :y) rp-share))
-          (rp-use (only-where rp-have (vec2 0.0 0.0)
-                    (tread-passage
-                      (buffer-element ,index (+ (road-data rp-s) (uint 3))))))
+          (rp-record (only-where rp-have (uint 0)
+                       (buffer-element ,index (+ (road-data rp-s) (uint 3)))))
+          (rp-use (tread-passage rp-record))
           (rp-rut (only-where (> rp-banks (uint 0)) (vec2 0.0 0.0)
                     (if (> rp-half 2.0) (racing-ruts rp-across)
                         (trail-bank rp-across rp-half rp-tilt
@@ -713,6 +717,7 @@
       :footpath rp-path
       :bench (if (> rp-banks (uint 0)) 1.0 0.0)
       :passage rp-use
+      :print-style (tread-print rp-record)
       :lip (swizzle rp-rut :x)
       :bench-height (+ rp-centre (* rp-tilt (clamp rp-across (- 0.0 rp-half) rp-half)))
       :deck (if rp-have rp-is-deck 0.0)
@@ -2282,22 +2287,21 @@
 ;;; Follow the same wheel line in the material cache, the near survey,
 ;;; and the deposits between the tread blocks. The two sides of a
 ;;; rally car keep their spacing, even when it slides on the bank.
-(define-shader-function wheel-line (along across half-width)
+(define-shader-function wheel-line (along across half-width print-style)
   (let* ((drift (wheel-drift along))
          (single (+ (* 0.60 drift) (* 0.045 (sin (* along 0.79)))))
          (stage (+ (* 1.15 drift) (* 0.21 (sin (* along 0.047)))))
          (line (if (> half-width 2.0) stage single))
          (off (- across line)))
-    (if (< half-width 1.99) off
-        (if (and (> half-width 2.0) (< half-width 4.0))
-            (- off 1.10)
-            (- (abs off) 0.80)))))
+    (if (> print-style 1.5) (- (abs off) 0.80)
+        (if (> half-width 2.0) (- off 1.10) off))))
 
 ;;; Humus on the broken face of the sod, fines on the compressed bed,
 ;;; angular stones pushed out of it. Let tongues of turf enter from
 ;;; the same side as the roots. Keep a hard boundary up to one pixel.
 (define-shader-function footpath-albedo (ground xz across along half-width
-                                         is-faint passage micro meso edge-width)
+                                        print-style is-faint passage
+                                        micro meso edge-width)
   (let* ((fleck (- (swizzle meso :x) 0.5))
          (grain (- (swizzle micro :x) 0.5))
          (wear (swizzle passage :x))
@@ -2307,7 +2311,7 @@
          (face (+ margin rag))
          (half (min half-width 1.5))
          (rim (smoothstep (* -0.55 half) 0.02 face))
-         (line (wheel-line along across half-width))
+         (line (wheel-line along across half-width print-style))
          (rut (abs (+ line (* 0.13 fleck) (* 0.087 grain))))
          (press (- 1.0 (smoothstep 0.05 (min 0.84 (* 0.90 half)) rut)))
          (kept (* press (+ 0.5 (* 0.5 wear))))
@@ -2326,7 +2330,8 @@
          (earth (* dust (- 1.0 (* 0.088 scuff))))
          ;; Grass returns along a cart track's crown and through
          ;; neglected tread. Where there is traffic it dies back.
-         (crown (only-where (= half-width 2.0) 0.0
+         (crown (only-where (and (> print-style 1.5) (<= half-width 2.0))
+                           0.0
                   (* 0.64 (- 1.0 (smoothstep 0.07 0.55
                     (+ (abs (- across (wheel-drift along))) rag))))))
          (keep (max (* 0.30 wear) care))
@@ -2645,6 +2650,7 @@
                              (> (road-point-footpath road) 0.0)) road-ground
               (footpath-albedo road-ground ,world-xz road-across
                                (road-point-along road) (swizzle seg-shape :x)
+                               (road-point-print-style road)
                                (road-point-faint road) (road-point-passage road)
                                micro meso road-edge)))
           (tread-share (road-hold road-built 0.0 road-across seg-shape))
@@ -3064,25 +3070,35 @@
 (define-shader-struct tread-frame
   (location :vec4)                ; station, side, half-width, short phase
   (history :vec4)                 ; direction, past use, upkeep
-  (faint :float))
+  (code :float)                    ; signed path-tag of the way
+  (support :float))                ; agreement of a crossing with the field
 
 (define-shader-abstraction worn-way (position possible)
   `(let* ((away (make-tread-frame :location (vec4 0.0 0.0 0.0 0.0)
-                                   :history (vec4 1.0 0.0 0.0 0.0) :faint 0.0))
+                                   :history (vec4 1.0 0.0 0.0 0.0)
+                                   :code 0.0 :support 1.0))
           (found (road-search road-segments road-index ,position ,possible
                               :paint)))
      (counted-fold (once (if (>= (swizzle found :w) 0.0) (uint 1) (uint 0))
                          unused away)
        (let* ((r (road-point road-segments road-index ,position found))
-              (on (road-point-along r)))
+              (on (road-point-along r))
+              ;; Beyond a free end the transverse distance is radial.
+              ;; Dirt spreads here, but wheels never turn on the spot.
+              (run (road-run road-index (swizzle found :w)))
+              (end (if (> run 0.0) (min on (- run on)) 1.0))
+              (past (road-point-passage r))
+              (use (* (swizzle past :x) (smoothstep 0.01 0.64 end))))
          (make-tread-frame
            :location (vec4 on (road-point-across r)
                            (if (and (> (road-point-footpath r) 0.5)
                                     (< (road-point-bench r) 0.5))
                                (road-point-half-width r) 0.0)
                            (* 9.0 (fract (/ on 9.0))))
-           :history (vec4 (road-point-dir r) (road-point-passage r))
-           :faint (road-point-faint r))))))
+           :history (vec4 (road-point-dir r) use (swizzle past :y))
+           :support 1.0
+           :code (path-tag (road-point-print-style r)
+                           (road-point-faint r)))))))
 
 ;;; A survey triangle can span the last station or two directions
 ;;; of a fork. A shortened interpolated tangent gives the latter
@@ -3090,7 +3106,74 @@
 (define-shader-function field-agreement (measure history)
   (let* ((d (swizzle history :xy)))
     (* (smoothstep 0.78 0.99 (swizzle measure :x))
-       (smoothstep 0.87 0.992 (dot d d)))))
+       (smoothstep 0.65 0.96 (dot d d)))))
+
+;;; The diagonal runs from top-right to bottom-left, as in the
+;;; triangle strip of the ribbon. Interpolate from just three corners.
+(define-shader-abstraction tile-value (first second third weights channel)
+  `(let* ((p (buffer-element nodes (+ ,first (uint ,channel))))
+          (q (buffer-element nodes (+ ,second (uint ,channel))))
+          (s (buffer-element nodes (+ ,third (uint ,channel)))))
+     (+ (* p (swizzle ,weights :x))
+        (* q (swizzle ,weights :y))
+        (* s (swizzle ,weights :z)))))
+
+(define-shader-function tile-weights (u v)
+  (if (> (+ u v) 1.0)
+      (vec3 (- (+ u v) 1.0) (- 1.0 v) (- 1.0 u))
+      (vec3 (- 1.0 u v) u v)))
+
+;;; A private drive often crosses the graded skirt of a road. Keep
+;;; the road's elevation, yet read the tread that actually runs over
+;;; it. The field survey uses the parent's diagonal on both sides.
+;;; Sample its exact triangle here too. This avoids another search of
+;;; road buckets and keeps marks continuous across the grade break.
+(define-shader-abstraction carried-tread (relative paving run way possible)
+  `(let* ((lane ,paving)
+          (code (swizzle ,run :w))
+          (apron (swizzle ,run :z))
+          (half (swizzle lane :z))
+          (edge (- (abs (swizzle lane :y)) half))
+          (old (make-tread-frame
+                 :location (vec4 (swizzle lane :xy)
+                                 (if (< code 0.0) half 0.0)
+                                 (swizzle ,run :y))
+                 :history ,way :code code
+                 :support (if (< apron 0.0)
+                              (field-agreement ,run ,way) 1.0)))
+          (area (representation tread-window))
+          (pitch (swizzle area :z))
+          (cells (floor (+ 0.5 (* 2.0 pitch (swizzle road-batter :w)))))
+          (p (* (- (swizzle ,relative :xz) (swizzle area :xy)) pitch))
+          (hi (max (swizzle p :x) (swizzle p :y)))
+          (lo (min (swizzle p :x) (swizzle p :y)))
+          (crossing (and (> cells 0.0) ,possible
+                         (>= code 0.0) (> apron 0.0)
+                         (> edge (* 0.70 apron)) (>= lo 0.0) (< hi cells))))
+     (counted-fold (once (if crossing (uint 1) (uint 0)) unused old)
+       (let* ((u (fract (swizzle p :x)))
+              (v (fract (swizzle p :y)))
+              (tail (> (+ u v) 1.0))
+              (span (+ (uint cells) (uint 1)))
+              (a (+ (uint (swizzle area :w)) (uint (swizzle p :x))
+                    (* span (uint (swizzle p :y)))))
+              (b (+ a (uint 1)))
+              (c (+ a span))
+              (d (+ c (uint 1)))
+              (first (* (uint 4) (if tail d a)))
+              (second (* (uint 4) b))
+              (third (* (uint 4) c))
+              (weights (tile-weights u v))
+              (where (tile-value first second third weights 1))
+              (sample (tile-value first second third weights 2))
+              (history (tile-value first second third weights 3))
+              (fade (smoothstep 0.0 0.50
+                      (/ (min lo (- cells hi)) (max pitch 0.01))))
+              (agree (* fade (field-agreement sample history)
+                        (smoothstep (* 0.75 apron) (+ apron 0.27) edge))))
+         (make-tread-frame
+           :location (vec4 (swizzle where :xyz) (swizzle sample :y))
+           :history history :code (swizzle sample :w) :support agree)))))
 
 ;;; A drop disturbs a few centimetres of standing water. Each
 ;;; packet expires before reaching the edge of its cell. Two sizes
@@ -3240,9 +3323,10 @@
                         (mix granules precise share)
                       (let* ((meso (read-detail detail linear-repeat field-uv
                                                 *detail-meso* metres ,footprint))
-                             (faint (step 1.5 (- 0.0 (swizzle run-info :w))))
+                             (code (swizzle run-info :w))
                              (soil (footpath-albedo field-albedo xz road-side
-                                     road-on road-half faint (swizzle way :zw)
+                                     road-on road-half (path-print code)
+                                     (path-faint code) (swizzle way :zw)
                                      micro meso (swizzle pixel :y))))
                         (mix field-albedo soil reach))))
                  'field-albedo))
@@ -3385,7 +3469,9 @@
           (soil-w (smoothstep 0.33 0.61 (dry-ground-base-rough ,dry)))
           (gravel-w
             ,(if ribbon-p
-                 `(* (max (max 0.0 (- 0.0 (swizzle paving :w)))
+                 `(* (max (* (max 0.0 (- 0.0 (swizzle paving :w)))
+                             (- 1.0 (smoothstep (* 0.73 apron)
+                                                (+ apron 0.11) edge)))
                           (* sealed (- 1.0 (swizzle (asphalt-look tar) :x))
                              (- 1.0 (smoothstep (* 0.67 apron) apron edge))))
                      (- 1.0 (smoothstep 0.015 0.054 ,footprint))
@@ -3394,23 +3480,16 @@
                  0.0))
           (tread-reading
             ,(if ribbon-p
-                 `(make-tread-frame
-                    :location (vec4 road-on road-side
-                                    (if (< (swizzle run-info :w) 0.0)
-                                        road-half 0.0)
-                                    (swizzle run-info :y))
-                    :history way
-                    :faint (step 1.5 (- 0.0 (swizzle run-info :w))))
+                 `(carried-tread local-position paving run-info way
+                    (and (< lift 0.5) (> compaction 0.001)
+                         (< ,footprint 0.068) (< distance 20.0)))
                  `(worn-way xz (and (> compaction 0.001)
                                     (< ,footprint 0.068) (< distance 32.0)))))
           (tread-at (tread-frame-location tread-reading))
           (history (tread-frame-history tread-reading))
           (rim (- (abs (swizzle tread-at :y)) (swizzle tread-at :z)))
           (trail-w (* (step 0.01 (swizzle tread-at :z))
-                      ,(if ribbon-p
-                           '(if field
-                                (field-agreement run-info way) 1.0)
-                           1.0)
+                      (tread-frame-support tread-reading)
                       (- 1.0 (smoothstep 0.024 0.068 ,footprint))
                       (- 1.0 (smoothstep 0.33 0.88 rim))
                       (- 1.0 snow-share) (- 1.0 puddle)))
@@ -3476,7 +3555,8 @@
                                  ,(if ribbon-p 'pixel
                                       `(vec2 ,footprint ,footprint)))
                            xz (swizzle tread-at :z)
-                           (tread-frame-faint tread-reading) (swizzle history :zw))))
+                           (tread-frame-code tread-reading)
+                           (swizzle history :zw))))
           ,@(when ribbon-p
                `((grit
                    (counted-fold (once (if (and (> gravel-w 0.002)
@@ -3958,6 +4038,7 @@
                   (lane
                     (if (> (road-point-footpath road) 0.5)
                         (footpath-albedo soil ,xz side station half
+                                         (road-point-print-style road)
                                          (road-point-faint road)
                                          (road-point-passage road)
                                          micro meso edge)
@@ -4548,6 +4629,8 @@
                                   (swizzle segment-info :y) along-t)
                      (if abutting (road-point-centre road) seated)))
          (position (vec3 (swizzle xz :x) height (swizzle xz :y)))
+         (passage (only-where (> bench 0.5) (uint 0)
+                    (buffer-element road-index (+ (road-data seg) (uint 3)))))
          ;; Deck and unbuilt portions clip out just as on the coarse
          ;; grid. Keep the deck flag available to the material.
          (lift (if on-deck 1.0
@@ -4577,15 +4660,14 @@
       :measure (vec4 (road-run road-index seg)
                      (+ (* 9.0 (fract (/ station-m 9.0))) (* along-t len))
                      inst-shoulder (if (> bench 0.5)
-                                       (- -1.0 (road-point-faint road))
+                                       (path-tag (tread-print passage)
+                                                 (road-point-faint road))
                                        (if (= road-kind 4.0) 1.0 0.0)))
       ;; Store the paved displacement in units of 8 mm. Interpolating
       ;; through a path end then mixes bounded quantities in both uses.
       :history (vec4 (road-point-dir road)
                      (if (> bench 0.5)
-                         (tread-passage
-                           (buffer-element road-index
-                                           (+ (road-data seg) (uint 3))))
+                         (tread-passage passage)
                          (vec2 (* 125.0 kept (swizzle surface :y)) kept))))))
 
 (define-shader-abstraction project-ribbon (node)
@@ -4671,6 +4753,7 @@
      :outputs ((color :vec4 :location 0)
                (motion :vec2 :location 1))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (nodes :storage-buffer :binding 8 :element :vec4)
                  (contacts :storage-buffer :binding 12 :element :vec4)
                  (scree-counts :storage-buffer :binding 13 :element :uint)
                  (scree-shapes :storage-buffer :binding 14 :element :vec4)
@@ -4719,6 +4802,7 @@
      :outputs ((color :vec4 :location 0)
                (motion :vec2 :location 1))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (nodes :storage-buffer :binding 8 :element :vec4)
                  (contacts :storage-buffer :binding 12 :element :vec4)
                  (scree-counts :storage-buffer :binding 13 :element :uint)
                  (scree-shapes :storage-buffer :binding 14 :element :vec4)

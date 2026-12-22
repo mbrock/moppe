@@ -28,7 +28,7 @@
        ;; Negative shoulder distinguishes the ungraded patch. The
        ;; first lane records how much of a triangle belongs to a path.
        :measure (vec4 (step 0.01 half) on -1.0
-                     (if (> half 0.0) (- -1.0 (tread-frame-faint sample))
+                     (if (> half 0.0) (tread-frame-code sample)
                          0.0))
        :history (tread-frame-history sample))))
 
@@ -120,16 +120,6 @@
 (define-shader-program field-survey
   :compute field-survey-compute)
 
-;;; The diagonal runs from top-right to bottom-left, as in the
-;;; triangle strip of the ribbon. Interpolate from just three corners.
-(define-shader-abstraction tile-value (first second third weights channel)
-  `(let* ((p (buffer-element nodes (+ ,first (uint ,channel))))
-          (q (buffer-element nodes (+ ,second (uint ,channel))))
-          (s (buffer-element nodes (+ ,third (uint ,channel)))))
-     (+ (* p (swizzle ,weights :x))
-        (* q (swizzle ,weights :y))
-        (* s (swizzle ,weights :z)))))
-
 ;;; Each edge packs two step sizes in base 128. A 64-interval
 ;;; tile meeting a 16-interval tile retains every fourth edge vertex.
 ;;; Repeated indices describe degenerate triangles on the fine side.
@@ -163,8 +153,7 @@
           (first (* (uint 4) (if tail d a)))
           (second (* (uint 4) b))
           (third (* (uint 4) c))
-          (weights (if tail (vec3 (- (+ u v) 1.0) (- 1.0 v) (- 1.0 u))
-                           (vec3 (- 1.0 u v) u v)))
+          (weights (tile-weights u v))
           (site (tile-value first second third weights 0))
           (lane (tile-value first second third weights 1))
           (measure (tile-value first second third weights 2))
@@ -173,27 +162,34 @@
           (r2 (dot relative relative))
           (here (+ (swizzle camera-position :xz) (swizzle relative :xz)))
           (field (> (swizzle grid :z) 0.5))
-          (trail (and (< (swizzle measure :w) -0.5)
-                      (> (swizzle lane :z) 0.01)))
-          (along (swizzle lane :x))
-          (side (swizzle lane :y))
-          (half (swizzle lane :z))
-          (passage (swizzle history :zw))
-          (faint (step 1.5 (- 0.0 (swizzle measure :w))))
           (solid (and (> (swizzle site :w) 0.003)
                       (< (swizzle site :w) 0.5)))
+          (survey (carried-tread relative lane measure history
+                                  (and solid (< r2 36.0))))
+          (reading (tread-frame-location survey))
+          (along (swizzle reading :x))
+          (side (swizzle reading :y))
+          (half (swizzle reading :z))
+          (trail (> half 0.01))
+          (along (if trail along (swizzle lane :x)))
+          (side (if trail side (swizzle lane :y)))
+          (half (if trail half (swizzle lane :z)))
+          (passage (swizzle (tread-frame-history survey) :zw))
+          (code (tread-frame-code survey))
+          (faint (path-faint code))
           (loose (or trail field (< (swizzle lane :w) 0.0)))
           (pavement
-            (only-where (and solid (> (swizzle lane :w) 0.0) (< r2 64.0))
+            (only-where (and solid (not trail)
+                             (> (swizzle lane :w) 0.0) (< r2 64.0))
               0.0 (* (swizzle lane :w)
                      (wearing-relief relative along side half measure
-                                     r2 passage))))
+                                     r2 (swizzle history :zw)))))
           (height
             (only-where (and solid loose (< r2 81.0)) 0.0
               (let* ((trace (tyre-contact relative 0.0 0.0 1.0))
                      (rut (only-where trail 0.0
                             (swizzle (old-rut here along side half
-                                              (swizzle measure :y) faint
+                                              (swizzle reading :w) code
                                               passage 0.0) :z)))
                      (rim (only-where trail (- (abs side) half
                                                 (swizzle measure :z))
@@ -213,7 +209,8 @@
                                 (fines (sand-at phase (+ lod 2.0)))
                                 (mixing (if trail
                                            (grit-share
-                                             (abs (wheel-line along side half))
+                                             (abs (wheel-line along side half
+                                                    (path-print code)))
                                              rim (swizzle passage :x))
                                            (road-grit along side half
                                              (swizzle measure :w))))
@@ -226,9 +223,9 @@
                               (* sod tuft)
                               (* 0.86 cover (swizzle fines :z))))))
                      (contact (+ grains rut (swizzle trace :w))))
-                (if field
+                (if (or field (and trail (>= (swizzle measure :w) 0.0)))
                     (* (- 1.0 (smoothstep 6.25 20.25 r2))
-                       (+ (* (field-agreement measure history)
+                       (+ (* (tread-frame-support survey)
                              (+ bed grains rut))
                           (swizzle trace :w)))
                     (+ (* (- 1.0 (smoothstep 25.0 81.0 r2)) bed)

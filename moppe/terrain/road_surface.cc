@@ -51,7 +51,11 @@ namespace moppe::terrain {
                           ? .10f * proportion[one] + .30f * pressure
                           : .40f * proportion[one] + .60f * pressure;
       return { .wear = .80f * pressure + .20f * history,
-               .upkeep = road.abandoned > age_t {} ? proportion_t {} : care };
+               .upkeep = road.abandoned > age_t {} ? proportion_t {} : care,
+               .print = road.tier == WayTier::FaintPath ? TreadPrint::Sole
+                        : road.kind == Road::Kind::Footpath
+                          ? TreadPrint::Bike
+                          : TreadPrint::Pair };
     }
 
     std::uint32_t pack_tread_use (TreadUse use) {
@@ -59,7 +63,8 @@ namespace moppe::terrain {
         return std::uint32_t (std::lround (
           255.f * std::clamp (share.numerical_value_in (one), 0.f, 1.f)));
       };
-      return byte (use.wear) | (byte (use.upkeep) << 8);
+      return byte (use.wear) | (byte (use.upkeep) << 8) |
+             (std::uint32_t (use.print) << 16);
     }
 
     float road_smoothstep (meters_t low, meters_t high, meters_t value) {
@@ -701,19 +706,21 @@ namespace moppe::terrain {
     // Late site paths have no entry in the public traffic survey.
     // A household walk, a working drive and a club course each have
     // their own assumptions about passage and maintenance.
-    add_path (points,
-              std::min (m_formation.footpath_half_width, .57f * u::m),
-              {},
-              {},
-              { .42f * proportion[one], .50f * proportion[one] });
+    add_path (
+      points,
+      std::min (m_formation.footpath_half_width, .57f * u::m),
+      {},
+      {},
+      { .42f * proportion[one], .50f * proportion[one], TreadPrint::Sole });
   }
 
   void RoadSurface::add_driveway (std::span<const plan_position_t> points) {
-    add_path (points,
-              2.f * u::m,
-              {},
-              {},
-              { .80f * proportion[one], .85f * proportion[one] });
+    add_path (
+      points,
+      2.f * u::m,
+      {},
+      {},
+      { .80f * proportion[one], .85f * proportion[one], TreadPrint::Pair });
   }
 
   void RoadSurface::add_tunnel_bore (std::span<const plan_position_t> points,
@@ -785,11 +792,12 @@ namespace moppe::terrain {
     const auto end = nearest_image (line.front (), line.back (), m_period);
     if (hypot (end - line.back ()) > .01f * u::m)
       path.push_back (end);
-    add_path (path,
-              1.4f * u::m,
-              {},
-              {},
-              { .90f * proportion[one], .90f * proportion[one] });
+    add_path (
+      path,
+      1.4f * u::m,
+      {},
+      {},
+      { .90f * proportion[one], .90f * proportion[one], TreadPrint::Bike });
   }
 
   void RoadSurface::add_downhill (const DownhillRun& run) {
@@ -801,7 +809,9 @@ namespace moppe::terrain {
               run.half_width,
               run.heights,
               run.outslope,
-              { 1.f * proportion[one], 1.f * proportion[one] });
+              { 1.f * proportion[one],
+                1.f * proportion[one],
+                run.rally ? TreadPrint::Pair : TreadPrint::Bike });
     if (m_segment_count > first)
       m_downhills.push_back ({ first, m_segment_count });
   }
@@ -919,7 +929,8 @@ namespace moppe::terrain {
       2 * m_buckets_x * m_buckets_z + words_per_segment * lane.segment;
     const auto word = m_index[offset + 3];
     return { float (word & 255u) / 255.f * proportion[one],
-             float ((word >> 8) & 255u) / 255.f * proportion[one] };
+             float ((word >> 8) & 255u) / 255.f * proportion[one],
+             TreadPrint ((word >> 16) & 255u) };
   }
 
   std::optional<RoadSurface::Link>

@@ -44,7 +44,7 @@
     "Game logic": {
       "share": 98.8,
       "files": 329,
-      "typed": 10215,
+      "typed": 10218,
       "raw_float": 50,
       "raw_vector": 77,
       "escapes": 4316
@@ -66,9 +66,9 @@
       "escapes": 683
     },
     "NHAL renderer": {
-      "share": 72.2,
+      "share": 72.3,
       "files": 61,
-      "typed": 720,
+      "typed": 723,
       "raw_float": 247,
       "raw_vector": 30,
       "escapes": 376
@@ -135,7 +135,7 @@
       "typed": 3001,
       "raw_float": 950,
       "raw_vector": 262,
-      "escapes": 2709
+      "escapes": 2711
     },
     "Vehicles & on-foot body": {
       "share": 92.0,

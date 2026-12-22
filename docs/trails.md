@@ -308,6 +308,18 @@ remain clear even after people stop tending it. The two numbers in
   signed distance from the fluctuating edge. A pair of lobes takes
   a bite out of the bank and builds a lip outside it. Stones, the
   roots exposed in the cut and last year's leaves use that margin.
+- The survey also records the passage that made the line. A bike
+  leaves one track, a drive or rally stage a pair. A faint desire
+  path or the walk from parking to a gate holds alternating heel and
+  forefoot impressions. Each presses a rounded rectangle into the
+  soil. Spread 40% of its volume over 1.69 times the area and compact
+  the rest. The transverse bars shift pressure from front to back.
+  Their odd profile leaves both volumes unchanged. The signed height
+  and its derivative include those bars. Local moisture and use govern
+  which prints survive. On a private drive, wheel impressions fade
+  before the survey ends and the distance field turns radial.
+  The public and private routes can share widths and keep different
+  histories. Check the packed record with `journeys_leave`.
 - [The material samples](../moppe/render/ground_detail.cc) cover a
   metre of gravel and a quarter metre of fines. Each chip has an
   exposed and a buried volume. The matrix gives up the volume proud
@@ -321,7 +333,10 @@ remain clear even after people stop tending it. The two numbers in
   eight by eight control points share the elevations at its corners.
   Survey the path once there. Use the same triangle to place both
   grain and light. Where the directions disagree at a fork, ease back
-  into the surface the material cache saw.
+  into the surface the material cache saw. The earthwork below the
+  road shoulder carries both the drive and the walk. Read those same
+  three field controls across the break of slope and keep the road's
+  support underneath. Near the edge let the shoulder gravel take over.
   Start with four corners per quad and allow an extra *h*²/32 vertices.
   Here *h* is the scene height before temporal upsampling, clamped to
   384–2,048 rows. Halving both dimensions leaves a quarter as many

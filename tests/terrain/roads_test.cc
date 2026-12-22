@@ -1131,9 +1131,10 @@ MOPPE_TEST (journeys_leave_wear_after_the_last_keeper_is_gone) {
     const auto offset = 2 * surface.buckets_x () * surface.buckets_z () +
                         RoadSurface::words_per_segment * sample.segment;
     const auto word = surface.index ()[offset + 3];
-    MOPPE_CHECK (word < 65536u);
+    MOPPE_CHECK ((word >> 16) == std::uint32_t (value.print));
+    MOPPE_CHECK ((word >> 16) <= 2u);
     MOPPE_CHECK (number (value.wear) == float (word & 255) / 255.f);
-    MOPPE_CHECK (number (value.upkeep) == float (word >> 8) / 255.f);
+    MOPPE_CHECK (number (value.upkeep) == float ((word >> 8) & 255) / 255.f);
     return value;
   };
   const auto kept = use (40), lost = use (80), faint = use (120);
@@ -1144,6 +1145,9 @@ MOPPE_TEST (journeys_leave_wear_after_the_last_keeper_is_gone) {
   MOPPE_CHECK_NEAR (number (kept.upkeep), .775f, .002f);
   const auto track = use (160), road = use (200);
   MOPPE_CHECK (road.upkeep > track.upkeep && road.wear > track.wear);
+  MOPPE_CHECK (kept.print == TreadPrint::Bike && lost.print == kept.print);
+  MOPPE_CHECK (faint.print == TreadPrint::Sole);
+  MOPPE_CHECK (track.print == TreadPrint::Pair && road.print == track.print);
   MOPPE_CHECK (surface.tread_use ({}) == TreadUse {});
 
   // Adding a walk, drive, circuit and graded run moves the metadata
@@ -1162,9 +1166,18 @@ MOPPE_TEST (journeys_leave_wear_after_the_last_keeper_is_gone) {
   lap.outslope.resize (2);
   surface.add_downhill (lap);
   surface.add_tunnel_bore (line (440), lap.heights, 4.f * u::m);
+  // Same width and upkeep, but the second course is a rally stage.
+  lap.points = { plan_position (100, 480), plan_position (160, 480) };
+  lap.rally = true;
+  surface.add_downhill (lap);
+  MOPPE_CHECK (use (400).print == TreadPrint::Bike);
+  MOPPE_CHECK (use (480).print == TreadPrint::Pair);
   MOPPE_CHECK (kept == use (40) && lost == use (80));
   MOPPE_CHECK (track == use (160) && road == use (200));
   const auto walk = use (240), drive = use (280), circuit = use (320);
+  MOPPE_CHECK (walk.print == TreadPrint::Sole);
+  MOPPE_CHECK (drive.print == TreadPrint::Pair);
+  MOPPE_CHECK (circuit.print == TreadPrint::Bike);
   MOPPE_CHECK (walk.wear < drive.wear && drive.wear < circuit.wear);
   MOPPE_CHECK (walk.upkeep < drive.upkeep && drive.upkeep < circuit.upkeep);
   MOPPE_CHECK (number (use (400).wear) == 1.f);

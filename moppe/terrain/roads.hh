@@ -297,11 +297,16 @@ namespace moppe::terrain {
   [[nodiscard]] std::vector<RoadTurning>
   road_turnings (const RoadNetwork& network, plan_extent_t period);
 
-  // Two readings of the same tread. Old journeys leave a mark even
-  // after the last people keeping the way open have gone.
+  // A quiet drive can be the width of a club course. Read the kind of
+  // passage from the survey independently of its dimensions.
+  enum class TreadPrint : std::uint8_t { Bike, Sole, Pair };
+
+  // Old journeys leave a mark even after the last people keeping
+  // the way open have gone.
   struct TreadUse {
     proportion_t wear {};
     proportion_t upkeep {};
+    TreadPrint print = TreadPrint::Bike;
 
     friend bool operator== (const TreadUse&, const TreadUse&) = default;
   };
@@ -604,6 +609,7 @@ namespace moppe::terrain {
     // Paths use this word for two packed outslopes, or zero if ungraded.
     // The fourth holds historical wear and present upkeep in its first
     // and second bytes respectively, each normalized over 0..255.
+    // Its third byte gives the TreadPrint left by this passage.
     static constexpr std::size_t rows_per_segment = 3;
     static constexpr std::size_t words_per_segment = 4;
     static constexpr std::uint32_t turning_code = 0x7fffffffu;

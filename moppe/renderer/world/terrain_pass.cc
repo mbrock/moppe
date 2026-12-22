@@ -1237,6 +1237,8 @@ namespace moppe::nhal::world {
                                  m_tyre_index != 0,
                                  &view)) {
         m_floor_radius = w->radius;
+        m_floor_offset = w->origin - plan (m_frame.params ().camera_pos);
+        m_floor_pitch = w->step;
         m_pages.push_back ({ meters_value (x_of (w->origin)),
                              meters_value (z_of (w->origin)),
                              meters_value (w->step),
@@ -1351,6 +1353,7 @@ namespace moppe::nhal::world {
     m_frame.split_scene_pass ("terrain: ribbons");
     device.set_pipeline (m_ribbon);
     bind ();
+    device.set_buffer (8, m_nodes);
     for (const auto* grid : { &m_roads, &m_paths, &m_short_paths }) {
       if (grid->instances.empty ())
         continue;
@@ -1434,6 +1437,11 @@ namespace moppe::nhal::world {
                               const TerrainWaterInfo& water) const {
     shaders::terrain::Terrain terrain {};
     terrain.snow_window = m_snow_window;
+    // The pasture grid is always the last survey job. Its third
+    // slot is the index of the first control node in the buffer.
+    if (m_floor_radius > meters_t {})
+      terrain.set_tread_window (
+        m_floor_offset, 1.f / m_floor_pitch, m_pages.back ()[2]);
     const auto& p = m_params;
     terrain.scale = { p.scale[0],
                       p.scale[1],
