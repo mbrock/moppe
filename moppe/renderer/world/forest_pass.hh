@@ -30,7 +30,7 @@ namespace moppe::nhal::world {
   constexpr std::uint32_t forest_species = tree_steps::species;
   constexpr std::uint32_t forest_variants = tree_steps::variants;
   constexpr std::uint32_t forest_tiers = tree_steps::tiers;
-  constexpr std::uint32_t forest_draw_tiers = forest_tiers + 1;
+  constexpr std::uint32_t forest_draw_tiers = forest_tiers + 2;
   constexpr std::uint32_t forest_shadow_classes =
     forest_species * forest_variants;
   constexpr std::uint32_t forest_classes =
@@ -197,8 +197,9 @@ namespace moppe::nhal::world {
     std::uint32_t m_count = 0;
     std::uint32_t m_class_first[forest_classes] {};
     std::uint32_t m_class_count[forest_classes] {};
-    std::uint32_t m_hero_card_first[forest_shadow_classes] {};
-    std::uint32_t m_hero_card_count[forest_shadow_classes] {};
+    // The leaf cards of tier 3, then those of the close tier.
+    std::uint32_t m_hero_card_first[2 * forest_shadow_classes] {};
+    std::uint32_t m_hero_card_count[2 * forest_shadow_classes] {};
     Transient m_block;
     Transient m_tile_coverage;
     bool m_first_upload = true;
@@ -208,6 +209,7 @@ namespace moppe::nhal::world {
     Texture m_closure, m_canopy_species, m_litter, m_live_stand;
     Texture m_crown_relief, m_crown_profiles;
     Texture m_foliage_atlas, m_foliage_normal;
+    Texture m_shoot_atlas, m_shoot_normal;
     std::vector<std::uint8_t> m_closure_r;
     std::uint32_t m_closure_size = 0;
     static constexpr std::uint32_t stand_grid_side = 64;

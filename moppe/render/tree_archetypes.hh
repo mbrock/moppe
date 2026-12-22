@@ -93,6 +93,10 @@ namespace moppe::render {
     // One or two triangles per distant tuft, using only corners of
     // that tuft's folded bough. Like boughs, these are two-sided.
     std::vector<TreeArchetypeSlice> crowns;
+    // One per species and variant, for trees within a few steps. A
+    // spruce bough is then a woody axis with a spray on every side
+    // shoot. Other species repeat their finest tier.
+    std::vector<TreeArchetypeSlice> close;
 
     TreeArchetypeSlice slice_for (ForestSpecies species,
                                   std::uint32_t variant,

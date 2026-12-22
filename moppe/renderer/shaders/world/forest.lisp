@@ -46,11 +46,11 @@
 (define-shader-abstraction tree-tiers ()
   `(uint ,(first (tree-step :tree-tiers))))
 
-;;; Camera tiers, fine to coarse: 3 wood + botanical cards, 2 folded
-;;; boughs, 1 reduced branch fans, 0 the same fans dissolving into
-;;; the distant stand.
+;;; Camera tiers, fine to coarse: 4 spruces near enough to show their
+;;; twigs, 3 wood + botanical cards, 2 folded boughs, 1 reduced branch
+;;; fans, 0 the same fans dissolving into the distant stand.
 (define-shader-abstraction forest-draw-tiers ()
-  `(uint ,(+ (first (tree-step :tree-tiers)) 1)))
+  `(uint ,(+ (first (tree-step :tree-tiers)) 2)))
 
 ;;; The world is periodic: each individual wraps toward the view.
 (define-shader-function tree-root (root period eye)
@@ -242,17 +242,17 @@
 (define-shader-abstraction forest-class-count ()
   `(uint ,(* (first (tree-step :tree-species))
              (first (tree-step :tree-variants))
-             (+ (first (tree-step :tree-tiers)) 1))))
+             (+ (first (tree-step :tree-tiers)) 2))))
 
 ;;; One spare command follows the mesh, root and hero card draws.
 (define-shader-abstraction forest-partners ()
   `(* (uint 5) (+ (* (uint 2) (forest-class-count))
-                  (* (tree-species) (tree-variants)))))
+                  (* (uint 2) (tree-species) (tree-variants)))))
 
 (define-shader-abstraction forest-class-start (class)
   (loop with count = (* (first (tree-step :tree-species))
                         (first (tree-step :tree-variants))
-                        (+ (first (tree-step :tree-tiers)) 1))
+                        (+ (first (tree-step :tree-tiers)) 2))
         with start = '(uint 0)
         for i below (1- count)
         do (setf start `(+ ,start
@@ -264,9 +264,9 @@
 ;;; Keep needle colour on the warm side of deep green in both the
 ;;; individual tree and the mixed stand. Hue varies by crown.
 (define-shader-function spruce-needles (hue moisture)
-  (vec3 (+ 0.246 (* 0.101 hue))
-        (+ 0.364 (* 0.052 moisture) (* 0.074 hue))
-        (+ 0.233 (* 0.032 hue))))
+  (vec3 (+ 0.282 (* 0.104 hue))
+        (+ 0.359 (* 0.046 moisture) (* 0.072 hue))
+        (+ 0.212 (* 0.032 hue))))
 
 (define-shader-function pine-needles (hue moisture)
   (vec3 (+ 0.234 (* 0.115 hue))
@@ -289,6 +289,14 @@
                  (max (- 1.0 (smoothstep 39.0 56.0 px))
                       (smoothstep 0.72 1.0 band)))))
     (vec2 w32 w21)))
+
+;;; Swap a spruce's whole-bough cards for separate twigs once a texel of
+;;; the bough would cover more than a pixel. Always done before the
+;;; first of TREE-TRANSITIONS begins.
+(define-shader-function close-transition (distance focal id)
+  (let* ((stagger (+ 0.90 (* 0.20 (tree-hash id (uint 64)))))
+         (start (* stagger (clamp (* 0.0125 focal) 13.0 30.0))))
+    (smoothstep start (* 1.32 start) distance)))
 
 ;;; Match ForestGrid::update_coverage. Mask the unwrapped tile coordinates
 ;;; so cells on opposite sides of the world seam address their own
@@ -407,6 +415,10 @@
                    (w32 (swizzle weights :x))
                    (w21 (swizzle weights :y))
                    (is-far (> w-far 0.004))
+                   (w43 (if (= species (uint 1))
+                            (close-transition distance focal-scale identity)
+                            1.0))
+                   (xfade-43 (and (not shadow) (> w43 0.004) (< w43 0.996)))
                    (xfade-32 (and (not shadow) (not is-far)
                                   (> w32 0.004) (< w32 0.996)))
                    (xfade-21 (and (not shadow) (not is-far)
@@ -416,7 +428,7 @@
                    ;; without punching a hole in the forest.
                    (tile-scale (swizzle (representation world) :zw))
                    (tile (forest-tile-slot (swizzle root :xz) tile-scale))
-                   (pair (and (or xfade-32 xfade-21)
+                   (pair (and (or xfade-43 xfade-32 xfade-21)
                               (> (buffer-element loaded tile) 0.996))))
               (let-vars ((accepted (uint 0)))
                 (when pair
@@ -426,12 +438,14 @@
                       (set-var accepted (uint 1)))))
                 (let* ((paired (> accepted (uint 0)))
                        (tier1 (if is-far (uint 0)
+                                  (if (or (< w43 0.5) (and xfade-43 paired))
+                                      (uint 4)
                                   (if (or (< w32 0.5) (and xfade-32 paired))
                                       (uint 3)
                                       (if (or (< w21 0.5) (and xfade-21 paired)
                                               xfade-32)
                                           (uint 2)
-                                          (uint 1)))))
+                                          (uint 1))))))
                        (slot-base (+ (* species (tree-variants)) variant))
                        (class1 (if shadow
                                    (shadow-tree-slot slot-base mode clip radius
@@ -443,7 +457,8 @@
                        (rank1 (+ (uint 1) (+ class1 (* slot1 n)))))
                   (set-buffer-element classified (* lane (uint 2)) rank1)
                   (when paired
-                    (let* ((tier2 (if xfade-32 (uint 2) (uint 1)))
+                    (let* ((tier2 (if xfade-43 (uint 3)
+                                      (if xfade-32 (uint 2) (uint 1))))
                            (class2 (+ (* slot-base (forest-draw-tiers)) tier2))
                            (arg2 (+ (* class2 (uint 5)) (uint 1)))
                            (slot2 (atomic-add arguments arg2 (uint 1)))
@@ -458,8 +473,10 @@
                (ao-slot (+ (forest-class-count) lane)))
           (set-buffer-element arguments (+ (* ao-slot (uint 5)) (uint 1))
                               count)
-          (when (= (mod lane (forest-draw-tiers)) (uint 3))
-            (let* ((card-slot (+ (* (uint 2) (forest-class-count))
+          (when (>= (mod lane (forest-draw-tiers)) (uint 3))
+            (let* ((close (- (mod lane (forest-draw-tiers)) (uint 3)))
+                   (card-slot (+ (* (uint 2) (forest-class-count))
+                                 (* close (tree-species) (tree-variants))
                                  (/ lane (forest-draw-tiers)))))
               (set-buffer-element arguments (+ (* card-slot (uint 5)) (uint 1))
                                   count))))))
@@ -541,9 +558,11 @@
                               (weights (tree-transitions c-dist focal-scale
                                                          height identity))
                               (tier1 (mod class1 (forest-draw-tiers))))
-                         (if (= tier1 (uint 3))
-                             (swizzle weights :x)
-                             (swizzle weights :y)))
+                         (if (= tier1 (uint 4))
+                             (close-transition c-dist focal-scale identity)
+                             (if (= tier1 (uint 3))
+                                 (swizzle weights :x)
+                                 (swizzle weights :y))))
                        (if shadow 0.0
                            (- 1.0 (min ready (smoothstep 1.35 2.67 px))))))
                  (cl1 (if (> w-xfade 0.004)
@@ -690,7 +709,8 @@
           (if snag snag-wood
             (if branch
                 (if pine (vec3 0.62 0.38 0.24)
-                    (if fell fell-bark (vec3 0.34 0.31 0.29)))
+                    (if fell fell-bark (if conifer (vec3 0.39 0.30 0.22)
+                                 (vec3 0.34 0.31 0.29))))
                 (if conifer (vec3 0.38 0.30 0.24)
                     (if pine pine-bark
                         (if fell fell-bark (vec3 0.80 0.78 0.72)))))))))))
@@ -1032,10 +1052,10 @@
          ;; weather side of rough plates, well above the root moss.
          (lichen (* (max birch-base furrowed) bark-fade
                     (- 1.0 (smoothstep 0.009 0.024 foot))
-                    (smoothstep 0.696 0.84 (+ freckle (* 0.31 plates)))))
+                    (smoothstep 0.66 0.92 (+ freckle (* 0.31 plates)))))
          (peeled (mix albedo (srgb (vec3 0.318 0.277 0.236))
                       (* 0.89 birch-base)))
-         (weathered (mix peeled (srgb (vec3 0.70 0.71 0.52)) (* 0.53 lichen)))
+         (weathered (mix peeled (srgb (vec3 0.61 0.62 0.47)) (* 0.42 lichen)))
          (rooted (mix weathered moss-col moss-amt))
          (earth (mix rooted (srgb (vec3 0.12 0.10 0.07)) (* 0.42 soil-contact)))
          ;; Past the reach of its bark detail a birch was one flat cream
@@ -1178,10 +1198,14 @@
          ;; until after alpha cutout rejects empty card pixels.
          (duv-dx (derivative-x bark))
          (duv-dy (derivative-y bark))
-         (card-lod (spray-mip duv-dx duv-dy))
          (eye (swizzle camera-position :xyz))
          (to-eye (- eye world-position))
          (dist (max (sqrt (dot to-eye to-eye)) 0.001))
+         ;; Needles by the road are worth a finer mip than the footprint
+         ;; asks for. The temporal resolve settles what that leaves.
+         (card-lod (max 0.0 (- (spray-mip duv-dx duv-dy)
+                               (* 0.55 is-spruce
+                                  (- 1.0 (smoothstep 9.0 26.0 dist))))))
          (lod-fade (swizzle kind :z))
          (lens-keep (smoothstep 0.55 2.1 dist))
          (lens-px (floor (swizzle fragment :xy)))
@@ -1221,9 +1245,12 @@
            (hue-t (swizzle card-alb :y))
            (leaf-tint
              (if (> furrowed 0.5)
-                 (mix (vec3 0.66 0.76 1.05) (vec3 1.76 1.37 0.73) hue-t)
+                 (if (> is-spruce 0.5)
+                     (mix (vec3 1.10 0.88 1.02) (vec3 1.98 1.42 0.84) hue-t)
+                     (mix (vec3 0.66 0.76 1.05) (vec3 1.76 1.37 0.73) hue-t))
                  (mix (vec3 0.79 1.18 0.86) (vec3 1.30 0.71 0.44) hue-t)))
-           (blade-shade (mix 1.0 (+ 0.15 (* 1.14 (swizzle card-alb :x)))
+           (blade-shade (mix 1.0 (+ 0.15 (* 0.13 is-spruce)
+                                  (* 1.14 (swizzle card-alb :x)))
                              near-fade))
            (twig-col
              (srgb (if (> is-pine 0.5) (vec3 0.46 0.28 0.17)

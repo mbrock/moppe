@@ -2074,6 +2074,8 @@ namespace moppe::render {
       std::vector<position_t> positions;
       std::vector<std::uint32_t> boughs;
       std::vector<std::uint32_t> crowns;
+      // Sprays to a side of the atlas these cards are cut from.
+      std::uint32_t tiles = foliage_grid;
 
       // Collapse only sprays on one bough. All the surviving vertices
       // retain the close mesh's colour, exposure and normal. The absolute
@@ -2918,20 +2920,21 @@ namespace moppe::render {
                              proportion_t clump_seed,
                              proportion_t flutter,
                              std::size_t owner_tag,
-                             blend_weight_t env_weight) {
-        constexpr proportion_t inset =
-          (2.0f / (foliage_tile * foliage_grid)) * proportion[one];
+                             blend_weight_t env_weight,
+                             proportion_t exposure = whole_share) {
+        const proportion_t inset =
+          (2.0f / float (foliage_tile * foliage_grid)) * proportion[one];
         const proportion_t u0_raw =
-          (float (tile_x) / foliage_grid) * proportion[one] + inset;
+          (float (tile_x) / float (tiles)) * proportion[one] + inset;
         const proportion_t u1_raw =
-          (float (tile_x + 1u) / foliage_grid) * proportion[one] - inset;
+          (float (tile_x + 1u) / float (tiles)) * proportion[one] - inset;
         const proportion_t u0 = flip_u ? u1_raw : u0_raw;
         const proportion_t u1 = flip_u ? u0_raw : u1_raw;
         const proportion_t um = (u0 + u1) * 0.5f;
         const proportion_t v0 =
-          (float (tile_y) / foliage_grid) * proportion[one] + inset;
+          (float (tile_y) / float (tiles)) * proportion[one] + inset;
         const proportion_t v1 =
-          (float (tile_y + 1u) / foliage_grid) * proportion[one] - inset;
+          (float (tile_y + 1u) / float (tiles)) * proportion[one] - inset;
 
         const direction_t up_dir = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
         const meters_t half_w = width * 0.5f;
@@ -2958,7 +2961,10 @@ namespace moppe::render {
             direction_value (across_dir) * (sf * 0.36f) +
             direction_value (along_dir) * ((tf - 0.35f) * 0.24f));
           const direction_t n = blend_directions (wing_n, env_n, env_weight);
-          const proportion_t ao = volumetric_ao (p, n, bp, owner_tag, true);
+          const proportion_t ao =
+            std::max (0.34f * proportion[one],
+                      volumetric_ao (p, n, bp, owner_tag, true) *
+                        exposure.numerical_value_in (one));
           const proportion_t flut =
             (flutter.numerical_value_in (one) * (0.45f + 0.55f * tf)) *
             proportion[one];
@@ -3009,7 +3015,8 @@ namespace moppe::render {
         const meters_t rx = pf.rx * boost;
         const meters_t ry = pf.ry * boost;
         const meters_t rz = pf.rz * boost;
-        const std::uint32_t tile_y = foliage_atlas_row (bp.species);
+        const std::uint32_t tile_y =
+          tiles == foliage_grid ? foliage_atlas_row (bp.species) : 0u;
         const bool is_pine = bp.species == ForestSpecies::Pine;
         const bool is_spruce = bp.species == ForestSpecies::Conifer;
         const bool is_fell = bp.species == ForestSpecies::FellBirch;
@@ -3118,7 +3125,7 @@ namespace moppe::render {
             zero_share,
             whole_share);
           const std::uint32_t tile_x =
-            std::uint32_t ((puff_index + std::size_t (k)) % foliage_grid);
+            std::uint32_t ((puff_index + std::size_t (k)) % tiles);
           const bool flip_u = (((puff_index ^ std::size_t (k)) & 1u) != 0u);
           emit_curved_card (base,
                             along_dir,
@@ -3332,6 +3339,194 @@ namespace moppe::render {
         }
       }
 
+      position_t bough_spine (const SpruceFrondSpec& fr, proportion_t t) {
+        const auto f = std::clamp (t.numerical_value_in (one), 0.0f, 1.0f);
+        const meters_t dip = -fr.droop * sin (cr::pow (f, 0.82f) * half_turn);
+        const meters_t lift = fr.upturn * cr::pow (f, 2.3f);
+        return offset_point (
+          fr.attach,
+          along (horizontal_direction (fr.azimuth),
+                 fr.length * t.numerical_value_in (one)) +
+            make_displacement (0.0f * u::m, dip + lift, 0.0f * u::m));
+      }
+
+      // The bare axis of a bough, as thick as a wrist at the trunk of an
+      // old tree and a pencil at the tip.
+      void emit_bough_axis (const SpruceFrondSpec& fr) {
+        StemSpec axis {};
+        axis.part = TreePart::branch;
+        axis.radial = RadialFrame::crown_radius;
+        const bool on_trunk =
+          length_of (make_displacement (position_value (fr.attach)[0] * u::m,
+                                        0.0f * u::m,
+                                        position_value (fr.attach)[2] * u::m)) <
+          0.01f * u::m;
+        axis.has_collar =
+          on_trunk && height_of (fr.attach) < 0.34f * bp.crown_y1;
+        axis.parent_axis_pt = fr.attach;
+        axis.parent_radius = bp.trunk_radius * 0.78f;
+        axis.collar_flare = 0.84f * scale_factor[one];
+        axis.ring_phase = fr.clump_seed.numerical_value_in (one) * tau;
+        const meters_t base = 0.004f * u::m + fr.length * 0.0125f;
+        for (const auto t : { 0.0f, 0.16f, 0.36f, 0.58f, 0.80f, 0.97f })
+          axis.nodes.push_back ({ bough_spine (fr, t * proportion[one]),
+                                  base * (1.0f - 0.86f * t),
+                                  fr.flutter * (0.10f + 0.80f * t) });
+        emit_stem (axis, 2);
+      }
+
+      // A side shoot every couple of hand widths, alternating left and
+      // right and shortening to the tip, each with its own needles. Older
+      // twigs hang in a curtain below, in the shade of the rest.
+      void emit_close_bough (const SpruceFrondSpec& fr,
+                             std::size_t frond_index,
+                             std::size_t owner_tag) {
+        const auto up = Vec3 (0.0f, 1.0f, 0.0f);
+        const auto ahead = direction_value (horizontal_direction (fr.azimuth));
+        const auto side = Vec3 (-ahead[2], 0.0f, ahead[0]);
+        const auto age = 1.0f - fr.clump_seed.numerical_value_in (one);
+        Rng rng (0x5b1du ^ std::uint32_t (frond_index * 2654435761u) ^
+                 std::uint32_t (age * 65535.0f) * 40503u);
+        const auto vary = [&] (auto lo, auto hi) {
+          return rng.range (lo * scale_factor[one], hi * scale_factor[one])
+            .numerical_value_in (one);
+        };
+        const auto heading_at = [&] (proportion_t t) {
+          return direction_value (direction_of (displacement_between (
+            bough_spine (fr, t - 0.05f * proportion[one]),
+            bough_spine (fr, t + 0.05f * proportion[one]))));
+        };
+        const auto spray = [&] (const position_t& base,
+                                const auto& out,
+                                const auto& across,
+                                meters_t length,
+                                scale_factor_t breadth,
+                                meters_t droop,
+                                proportion_t station,
+                                proportion_t exposure,
+                                bool comb = false) {
+          const auto t = station.numerical_value_in (one);
+          const direction_t along_d = safe_direction (out);
+          const direction_t across_d =
+            safe_direction (across - direction_value (along_d) *
+                                       dot (across, direction_value (along_d)));
+          auto cup =
+            cross (direction_value (across_d), direction_value (along_d));
+          if (cup[1] < 0.0f)
+            cup = cup * -1.0f;
+          const meters_t width = length * breadth.numerical_value_in (one);
+          const auto tile = rng.next_u32 () % tiles;
+          const auto row = comb ? comb_row : rng.next_u32 () % comb_row;
+          emit_curved_card (base,
+                            along_d,
+                            across_d,
+                            safe_direction (cup),
+                            width,
+                            length,
+                            width * 0.13f,
+                            droop,
+                            tile,
+                            row,
+                            (rng.next_u32 () & 1u) != 0u,
+                            clamp_share ((0.62f * (1.0f - age) + 0.42f * t +
+                                          vary (-0.10f, 0.16f)) *
+                                           proportion[one],
+                                         zero_share,
+                                         whole_share),
+                            fr.flutter * (0.30f + 0.70f * t),
+                            owner_tag,
+                            0.42f * blend_weight[one],
+                            exposure);
+        };
+
+        const int nodes =
+          std::clamp (int (meters_value (fr.length) / 0.20f), 4, 14);
+        for (int i = 0; i < nodes; ++i) {
+          for (const int hand : { -1, 1 }) {
+            const auto t = 0.11f + 0.85f *
+                                     (float (i) + (hand > 0 ? 0.5f : 0.0f) +
+                                      vary (-0.18f, 0.18f)) /
+                                     float (nodes);
+            const auto taper =
+              std::min (1.0f, 0.50f + 2.1f * t) * cr::pow (1.07f - t, 0.62f);
+            const meters_t length =
+              fr.width * (1.58f * taper * vary (0.76f, 1.16f));
+            const radians_t splay =
+              (1.02f - 0.40f * t + vary (-0.12f, 0.12f)) * u::rad;
+            const auto way = heading_at (t * proportion[one]);
+            // Flat sprays would be edge-on to anyone below them. The side
+            // twigs of an old bough hang from it and turn a face.
+            const auto hang_down = age * (1.0f - 0.72f * t);
+            const auto roll = (rng.next_u32 () & 1u ? 1.0f : -1.0f) *
+                              vary (0.24f, 0.62f + 0.55f * hang_down);
+            const auto out =
+              way * cos (splay) + side * (float (hand) * sin (splay)) +
+              up *
+                (0.20f * t - 0.08f - 0.72f * hang_down + vary (-0.14f, 0.12f));
+            const auto across = cross (up, out) + up * roll;
+            const position_t base = bough_spine (fr, t * proportion[one]);
+            spray (base,
+                   out,
+                   across,
+                   length,
+                   0.60f * scale_factor[one],
+                   length * (0.10f + 0.26f * age * (1.0f - 0.6f * t)),
+                   t * proportion[one],
+                   (0.80f + 0.20f * t) * proportion[one]);
+
+            // Combs of older twigs under the axis and under its arms.
+            const bool arm = ((i + (hand > 0 ? 1 : 0)) & 1) == 0;
+            const auto swing = vary (-0.5f, 0.5f);
+            const position_t hook =
+              arm ? offset_point (base,
+                                  along (safe_direction (out),
+                                         length * vary (0.24f, 0.52f)))
+                  : base;
+            const meters_t hang =
+              std::min (0.60f * u::m, fr.length * 0.24f) *
+              (vary (0.62f, 1.18f) * (1.0f - 0.45f * t) * (0.70f + 0.5f * age));
+            spray (hook,
+                   up * -0.90f + way * 0.38f + side * (0.42f * swing),
+                   way * 0.80f + side * (swing + 0.3f * float (hand)),
+                   hang,
+                   0.72f * scale_factor[one],
+                   0.0f * u::m,
+                   0.6f * t * proportion[one],
+                   0.70f * proportion[one],
+                   true);
+          }
+        }
+        // The leader carries on in two crossed sprays.
+        for (const radians_t roll : { 0.45f * u::rad, -0.95f * u::rad }) {
+          const auto way = heading_at (0.95f * proportion[one]);
+          spray (bough_spine (fr, 0.90f * proportion[one]),
+                 way,
+                 side * cos (roll) + up * sin (roll),
+                 std::min (0.62f * u::m, fr.length * 0.27f),
+                 0.62f * scale_factor[one],
+                 0.0f * u::m,
+                 whole_share,
+                 whole_share);
+        }
+      }
+
+      // Returns the number of wood indices, like emit_tier.
+      std::uint32_t emit_close_spruce () {
+        const std::uint32_t start = std::uint32_t (lib.indices.size ());
+        for (const StemSpec& stem : bp.stems)
+          if (stem.is_root || stem.part == TreePart::trunk)
+            emit_stem (stem, 2);
+        for (const SpruceFrondSpec& fr : bp.fronds)
+          emit_bough_axis (fr);
+        const std::uint32_t wood_count =
+          std::uint32_t (lib.indices.size ()) - start;
+        for (std::size_t i = 0; i < bp.puffs.size (); ++i)
+          emit_puff_cards (bp.puffs[i], i, unit_scale);
+        for (std::size_t i = 0; i < bp.fronds.size (); ++i)
+          emit_close_bough (bp.fronds[i], i, bp.puffs.size () + i);
+        return wood_count;
+      }
+
       // A narrow base and broad shoulders around a recessed stalk. The
       // opaque pass lights the skin with smooth normals, without a card.
       void emit_apple (const Apple& fruit) {
@@ -3476,8 +3671,8 @@ namespace moppe::render {
     TreeArchetypeLibrary lib;
     lib.variants = variants;
     lib.tiers = tiers;
-    lib.vertices.reserve (36000);
-    lib.indices.reserve (190000);
+    lib.vertices.reserve (170000);
+    lib.indices.reserve (560000);
     lib.slices.resize (std::size_t (forest_species_count) * variants * tiers);
     lib.roots.resize (std::size_t (forest_species_count) * variants);
 
@@ -3518,6 +3713,15 @@ namespace moppe::render {
             };
             add_slice (lib.boughs, emitter.boughs);
             add_slice (lib.crowns, emitter.crowns);
+            if (species == ForestSpecies::Conifer) {
+              const auto near = std::uint32_t (lib.indices.size ());
+              MeshEmitter close { lib, blueprint, {}, {}, {}, shoot_grid };
+              close.positions.resize (lib.vertices.size (), origin_point ());
+              const auto wood = close.emit_close_spruce ();
+              lib.close.push_back (
+                { near, std::uint32_t (lib.indices.size ()) - near, wood });
+            } else
+              lib.close.push_back (lib.slices[cls]);
           }
         }
       }

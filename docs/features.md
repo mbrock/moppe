@@ -1308,6 +1308,11 @@ build, test, and change the code; read this when working on a feature.
   A compute pass culls individual trees and counts the indirect draws by
   species, variant and [detail tier](nhal.md#forest-detail-and-shadows).
   All share one index buffer.
+  Within some 13 to 30 m, by lens, a spruce gets a mesh of its own
+  (`TreeArchetypeLibrary::close`): each bough is a tapering limb with
+  side twigs and hanging combs, cut from a finer needle atlas
+  (`build_shoot_atlas`). Hazel leaves by the road are life size, 9 cm or
+  so, with teeth cut by `leaf-margin` in grass.lisp.
 - The woods come up to the road. Trees are no longer cleared from a wide
   strip on either side. Each way keeps its own verge (`verge_of` in
   `moppe/game/forest.cc`), and young spruce, birch and pine fill the light

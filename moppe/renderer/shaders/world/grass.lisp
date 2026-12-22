@@ -2905,6 +2905,18 @@
                             then-offset)
                          1.0)))))
 
+;;; How far a broad leaf reaches either side of its midrib, in half
+;;; widths: two round lobes at the stalk, a double row of teeth, and a
+;;; short drip tip. The teeth close up before they are finer than a pixel.
+(define-shader-function leaf-margin (v distance2)
+  (let* ((round-v (expt (clamp v 0.0 1.0) 0.72))
+         (blade (* 0.97 (expt (max 0.0001 (sin (* 3.14159265 round-v))) 0.62)))
+         (coarse (- 1.0 (fract (- (* 8.0 v) 0.2))))
+         (small (- 1.0 (fract (* 24.0 v))))
+         (near (- 1.0 (smoothstep 6.0 42.0 distance2))))
+    (- blade (* near (+ (* 0.10 coarse) (* 0.05 small)))
+       (* (- 1.0 near) 0.07))))
+
 (define-surface-fragment flower-fragment
     (:stage :fragment
      :inputs ((to-fragment :vec3 :location 0)
@@ -2934,8 +2946,12 @@
          (axis (- (* 26.0 (swizzle part-ao :w))
                   (* 6.8 (abs (swizzle part-ao :z)))))
          (span (+ (abs (derivative-x axis)) (abs (derivative-y axis)))))
-    (when (if (< coverage 0.0) (< rank (abs coverage))
-              (>= rank coverage))
+    (when (or (if (< coverage 0.0) (< rank (abs coverage))
+                  (>= rank coverage))
+              (and (> (swizzle part-ao :x) 6.5) (< (swizzle part-ao :x) 7.1)
+                   (> (abs (swizzle part-ao :z))
+                      (leaf-margin (swizzle part-ao :w)
+                                   (dot to-fragment to-fragment)))))
       (discard))
     (let* ((eye (swizzle camera-position :xyz))
            (world-position (+ eye to-fragment))
@@ -2983,7 +2999,7 @@
            ;; Raised midrib and arching side veins. A leaf rather than
            ;; a world-space texture is the unit of variation. Ease out
            ;; the small ribs before either side fits in one pixel.
-           (leaf-col (only-where (and leaf (< dist 3.9)) pad-col
+           (leaf-col (only-where (and leaf (< dist 7.0)) pad-col
                        (let* ((x (swizzle part-ao :z))
                               (u (abs x))
                               (v (swizzle part-ao :w))
@@ -2994,13 +3010,16 @@
                               (mottle (value-noise (* (vec2 x v)
                                                       (vec2 6.0 24.0))))
                               (vein (+ (* 0.51 rib (- 1.0 v))
-                                       (* 0.18 lines (- 1.0 u))))
+                                       (* 0.24 lines (- 1.0 u))))
+                              ;; The blade swells between its side veins.
+                              (quilt (+ 0.80 (* 0.42 (smoothstep 0.02 0.44 p))
+                                        (* -0.16 u u)))
                               (glow (vec3 (+ 0.93 (* 0.23 mottle))
                                           (+ 0.82 (* 0.27 mottle))
                                           (+ 0.75 (* 0.36 mottle))))
-                              (detail (- 1.0 (smoothstep 0.49 3.9 dist))))
+                              (detail (- 1.0 (smoothstep 1.1 7.0 dist))))
                          (mix albedo
-                              (+ (* albedo glow)
+                              (+ (* albedo glow quilt)
                                  (* (vec3 0.47 0.44 0.156) vein))
                               detail))))
            (silver (and leaf (> part 7.125) (> (dot n0 view) 0.0)))

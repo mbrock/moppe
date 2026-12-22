@@ -26,7 +26,7 @@ namespace moppe::nhal::world {
     // The camera uses its first word for cross-fade partners, the
     // stand uses one word per ring. Neither is issued as a draw.
     constexpr auto camera_arg_slots =
-      2 * forest_classes + forest_shadow_classes + 1;
+      2 * forest_classes + 2 * forest_shadow_classes + 1;
     constexpr auto stand_arg_slots = stand_brick_rings + 1;
     static_assert (sizeof (DrawIndexedIndirectArgs) ==
                    5 * sizeof (std::uint32_t));
@@ -231,34 +231,33 @@ namespace moppe::nhal::world {
     if (m_foliage_atlas && m_foliage_normal)
       return;
     Device& device = m_frame.device ();
-    const render::FoliageAtlas atlas = render::build_foliage_atlas ();
-    const std::uint32_t mips = std::uint32_t (atlas.albedo_mips.size ());
-    m_foliage_atlas = device.create_texture ({ atlas.size,
-                                               atlas.size,
-                                               Format::rgba8_unorm,
-                                               usage_sampled,
-                                               1,
-                                               "foliage spray atlas",
-                                               mips });
-    m_foliage_normal = device.create_texture ({ atlas.size,
-                                                atlas.size,
-                                                Format::rgba8_unorm,
-                                                usage_sampled,
-                                                1,
-                                                "foliage spray normals",
-                                                mips });
-    std::uint32_t side = atlas.size;
-    for (std::uint32_t lvl = 0; lvl < mips; ++lvl) {
-      device.write_texture (m_foliage_atlas,
-                            std::as_bytes (std::span (atlas.albedo_mips[lvl])),
-                            side * 4u,
-                            lvl);
-      device.write_texture (m_foliage_normal,
-                            std::as_bytes (std::span (atlas.normal_mips[lvl])),
-                            side * 4u,
-                            lvl);
-      side = std::max (1u, side >> 1u);
-    }
+    const auto load = [&] (const std::vector<std::vector<std::uint8_t>>& mips,
+                           std::uint32_t size,
+                           const char* label) {
+      const Texture texture =
+        device.create_texture ({ size,
+                                 size,
+                                 Format::rgba8_unorm,
+                                 usage_sampled,
+                                 1,
+                                 label,
+                                 std::uint32_t (mips.size ()) });
+      for (std::uint32_t lvl = 0; lvl < mips.size (); ++lvl)
+        device.write_texture (texture,
+                              std::as_bytes (std::span (mips[lvl])),
+                              std::max (1u, size >> lvl) * 4u,
+                              lvl);
+      return texture;
+    };
+    const auto sprays = render::build_foliage_atlas ();
+    m_foliage_atlas =
+      load (sprays.albedo_mips, sprays.size, "foliage spray atlas");
+    m_foliage_normal =
+      load (sprays.normal_mips, sprays.size, "foliage spray normals");
+    const auto shoots = render::build_shoot_atlas ();
+    m_shoot_atlas = load (shoots.albedo_mips, shoots.size, "spruce shoots");
+    m_shoot_normal =
+      load (shoots.normal_mips, shoots.size, "spruce shoot normals");
   }
 
   void ForestPass::build_crown_relief () {
@@ -620,12 +619,14 @@ namespace moppe::nhal::world {
           const std::uint32_t c = s * forest_draw_tiers + dt;
           const auto& sl = dt < 2    ? lib.crowns[s]
                            : dt == 2 ? lib.boughs[s]
-                                     : lib.slices[(s + 1) * forest_tiers - 1];
+                           : dt == 3 ? lib.slices[(s + 1) * forest_tiers - 1]
+                                     : lib.close[s];
           m_class_first[c] = sl.first_index;
-          if (dt == 3) {
+          if (dt >= 3) {
+            const auto k = s + (dt - 3) * forest_shadow_classes;
             m_class_count[c] = sl.wood_index_count;
-            m_hero_card_first[s] = sl.first_index + sl.wood_index_count;
-            m_hero_card_count[s] = sl.index_count - sl.wood_index_count;
+            m_hero_card_first[k] = sl.first_index + sl.wood_index_count;
+            m_hero_card_count[k] = sl.index_count - sl.wood_index_count;
           } else {
             m_class_count[c] = sl.index_count;
           }
@@ -1597,7 +1598,7 @@ namespace moppe::nhal::world {
       reset[c] = { m_class_count[c], 0, m_class_first[c], 0, 0 };
       reset[forest_classes + c] = { root_ao_indices, 0, 0, 0, 0 };
     }
-    for (std::uint32_t s = 0; s < forest_shadow_classes; ++s)
+    for (std::uint32_t s = 0; s < 2 * forest_shadow_classes; ++s)
       reset[2 * forest_classes + s] = {
         m_hero_card_count[s], 0, m_hero_card_first[s], 0, 0
       };
@@ -1773,7 +1774,8 @@ namespace moppe::nhal::world {
       return;
     m_frame.open_scene ();
     Device& device = m_frame.device ();
-    // Tier 3 splits wood from botanical cutouts. Tier 2 normally
+    // Tier 4 is a spruce close enough to show its twigs. It and tier 3
+    // split wood from botanical cutouts. Tier 2 normally
     // uses two-sided folded boughs. Tiers 1 and 0 share the same
     // reduced crown, with a dissolve into the stand in 0.
     auto bind_forest_common = [&] () {
@@ -1804,6 +1806,7 @@ namespace moppe::nhal::world {
     m_frame.split_scene_pass ("forest: tier 3 wood");
     device.set_pipeline (m_draw_wood);
     bind_forest_common ();
+    draw_tier (4);
     draw_tier (3);
 
     // Draw hero botanical foliage spray cards in their own lean card-only
@@ -1811,20 +1814,23 @@ namespace moppe::nhal::world {
     m_frame.split_scene_pass ("forest: tier 3 cards");
     device.set_pipeline (m_draw);
     bind_forest_common ();
-    device.set_texture (6, m_foliage_atlas);
-    device.set_texture (7, m_foliage_normal);
-    for (std::uint32_t s = 0; s < forest_shadow_classes; ++s) {
-      if (m_hero_card_count[s] == 0)
-        continue;
-      const std::uint32_t c = s * forest_draw_tiers + 3u;
-      shaders::forest::Draw draw {};
-      draw.class_ = { float (c), 0, 0, 0 };
-      device.set_uniforms (2, draw);
-      device.draw_indexed_indirect (m_indices,
-                                    IndexType::uint32,
-                                    m_arguments,
-                                    (2 * forest_classes + s) *
-                                      sizeof (DrawIndexedIndirectArgs));
+    for (const std::uint32_t close : { 1u, 0u }) {
+      device.set_texture (6, close ? m_shoot_atlas : m_foliage_atlas);
+      device.set_texture (7, close ? m_shoot_normal : m_foliage_normal);
+      for (std::uint32_t s = 0; s < forest_shadow_classes; ++s) {
+        const auto k = s + close * forest_shadow_classes;
+        if (m_hero_card_count[k] == 0)
+          continue;
+        const std::uint32_t c = s * forest_draw_tiers + 3u + close;
+        shaders::forest::Draw draw {};
+        draw.class_ = { float (c), 0, 0, 0 };
+        device.set_uniforms (2, draw);
+        device.draw_indexed_indirect (m_indices,
+                                      IndexType::uint32,
+                                      m_arguments,
+                                      (2 * forest_classes + k) *
+                                        sizeof (DrawIndexedIndirectArgs));
+      }
     }
 
     m_frame.split_scene_pass ("forest: tier 2 boughs");
@@ -1858,7 +1864,7 @@ namespace moppe::nhal::world {
       device.set_buffer (4, m_candidates);
       device.set_texture (0, terrain.heights ());
       device.set_texture (2, terrain.fine_heights ());
-      for (int t : { 3, 2 }) {
+      for (int t : { 4, 3, 2 }) {
         for (std::uint32_t s = 0; s < forest_shadow_classes; ++s) {
           const std::uint32_t c = s * forest_draw_tiers + std::uint32_t (t);
           shaders::forest_root_ao::Draw draw {};

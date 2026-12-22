@@ -32,13 +32,16 @@ plants.
 ## Individual trees share geometry
 
 `forest-cull` groups visible trees into indirect draws by species (7),
-variant (3) and camera tier (4). The projected size of the tree and a
+variant (3) and camera tier (5). The projected size of the tree and a
 stable variation from its ID stagger the transitions. Two adjacent
 tiers can draw the same tree with complementary pixel coverage. The
 first instance always fits. Extra instances reserve space in the
 remaining capacity of the visible buffer. If that space runs out,
 each remaining tree draws once at its nearer match.
 
+* Tier 4 is a spruce within some 13 to 30 m, by lens. Each bough is a
+  limb with side twigs and hanging combs of its own, cut from
+  the finer needles of `build_shoot_atlas`. Other species have no tier 4.
 * Tier 3 draws trunks and branches followed by cutout leaf and needle
   sprays. The wind settles before the handoff so the shapes line up.
 * Tier 2 folds the same sprays into two-sided triangles, reusing their

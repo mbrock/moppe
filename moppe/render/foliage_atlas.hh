@@ -10,6 +10,12 @@ namespace moppe::render {
   // One row per living species, as in forest.lisp's spray-grid.
   inline constexpr auto foliage_grid = forest_species_count - 1u;
   inline constexpr auto foliage_tile = 256u;
+  // Single spruce shoots at twice that detail, for trees close enough to
+  // show their needles. Both atlases are equally wide, since the shader
+  // picks a mip from the width. The last row hangs in combs.
+  inline constexpr auto shoot_grid = foliage_grid / 2u;
+  inline constexpr auto shoot_tile = foliage_tile * 2u;
+  inline constexpr auto comb_row = shoot_grid - 1u;
 
   // Deterministic botanical foliage clusters:
   //   Row 0: Silver birch (Betula pendula) weeping serrated leaf sprays
@@ -38,6 +44,7 @@ namespace moppe::render {
   // Builds the deterministic botanical foliage atlas and its full
   // coverage-preserving mipmap pyramid once at startup.
   FoliageAtlas build_foliage_atlas ();
+  FoliageAtlas build_shoot_atlas ();
 }
 
 #endif

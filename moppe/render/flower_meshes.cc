@@ -1339,11 +1339,16 @@ namespace moppe::render {
         const Vec3 side = direction_value (across);
         const Vec3 up (0, 1, 0);
         const auto rise = lift.numerical_value_in (one);
-        const auto width = span * (hazel ? 0.46f : (red ? 0.32f : 0.275f));
-        const auto base = rusty ? rgb (0.282f, 0.144f, 0.086f)
+        // A thin hazel leaf hangs from its stalk by the last third.
+        const auto drip = hazel ? 0.30f : 0.0f;
+        const auto width = span * (hazel ? 0.47f : (red ? 0.32f : 0.275f));
+        // Hazel yellows. It never goes copper like the berry bushes.
+        const auto base = rusty ? (hazel ? rgb (0.330f, 0.240f, 0.095f)
+                                         : rgb (0.282f, 0.144f, 0.086f))
                                 : (red ? rgb (0.105f, 0.226f, 0.083f)
                                        : rgb (0.137f, 0.25f, 0.086f));
-        const auto top = rusty ? rgb (0.751f, 0.364f, 0.143f)
+        const auto top = rusty ? (hazel ? rgb (0.700f, 0.575f, 0.170f)
+                                        : rgb (0.751f, 0.364f, 0.143f))
                                : (red ? rgb (0.46f, 0.62f, 0.223f)
                                       : rgb (0.61f, 0.694f, 0.238f));
         const auto vertex =
@@ -1355,11 +1360,14 @@ namespace moppe::render {
               root,
               along (axis, span * f) + along (across, width * u) +
                 along (unit_direction (up),
-                       span * (rise * f + bend - 0.056f * std::abs (u)) +
+                       span * (rise * f + bend - drip * f * f -
+                               (hazel ? -0.085f : 0.056f) * std::abs (u)) +
                          width * roll.numerical_value_in (one) * u));
-            const auto n =
-              safe_dir (up - forward * (rise + 0.49f * cos (f * half_turn)) +
-                        side * (0.52f * u - roll.numerical_value_in (one)));
+            const auto n = safe_dir (
+              up -
+              forward * (rise - 2.0f * drip * f + 0.49f * cos (f * half_turn)) +
+              side *
+                ((hazel ? -0.30f : 0.52f) * u - roll.numerical_value_in (one)));
             const auto l = light.numerical_value_in (one);
             const auto vein = 1.0f - std::abs (u);
             const auto tint = mix_rgb (base,
@@ -1378,8 +1386,10 @@ namespace moppe::render {
           constexpr std::array hazel_nodes { 0.07f, 0.41f, 0.76f };
           const auto t =
             (hazel ? hazel_nodes[j] : 0.22f + j * 0.285f) * proportion[one];
-          const auto w = j == 0 ? (red ? 0.58f : 0.79f)
-                                : (j == 1 ? 1.f : (red ? 0.83f : 0.67f));
+          // The shader cuts hazel's teeth out of a slightly wider blade.
+          const auto w = j == 0   ? (red ? 0.58f : (hazel ? 0.86f : 0.79f))
+                         : j == 1 ? 1.f
+                                  : (red ? 0.83f : (hazel ? 0.80f : 0.67f));
           for (int k = -1; k <= 1; ++k)
             rows[j][k + 1] =
               vertex (t, float (k) * w * scale_factor[one], roll);
@@ -2006,8 +2016,8 @@ namespace moppe::render {
                     bark,
                     young,
                     one_p);
-          for (int j = 0; j < 7; ++j) {
-            const auto node = shift_pt (fork, diff_pt (fork, head) * (j / 6.f));
+          for (int j = 0; j < 8; ++j) {
+            const auto node = shift_pt (fork, diff_pt (fork, head) * (j / 7.f));
             const auto az = yaw + (j * 2.4f + 0.9f) * u::rad;
             const auto branch =
               along (horiz_dir (az), (0.37f - j * 0.031f) * u::m) +
@@ -2021,18 +2031,50 @@ namespace moppe::render {
                       young,
                       one_p,
                       true);
-            for (int k = 0; k < 8; ++k) {
-              const auto angle =
-                az + (k % 2 ? 1.f : -1.f) * (1.85f - k * 0.19f) * u::rad;
-              const auto span = (0.154f + 0.037f * cos (angle * 3.71f)) * u::m;
-              const auto at = shift_pt (node, branch * (0.16f + 0.12f * k));
-              broad_leaf (at,
-                          angle,
-                          span,
-                          (0.05f + 0.68f * sin (angle * 2.7f)) * grade[one],
-                          (0.29f + j * 0.081f) * proportion[one],
-                          Shrub::Hazel,
-                          i == 6 && j < 3);
+            // Leaves stand in two ranks along a shoot and its twiglets,
+            // each a hand's breadth at most, smaller towards the tip.
+            const auto rank = [&] (const position_t& from,
+                                   const displacement_t& along_shoot,
+                                   radians_t way,
+                                   int leaves,
+                                   int salt) {
+              for (int k = 0; k < leaves; ++k) {
+                const auto wild = [&] (auto rate) {
+                  return sin ((rate * float (salt * 31 + k * 7 + i * 3 + j)) *
+                              u::rad);
+                };
+                const auto t = (float (k) + 0.8f) / float (leaves);
+                const auto angle =
+                  way + ((k % 2 ? 1.f : -1.f) * (1.42f - 0.95f * t) +
+                         0.24f * wild (1.93f)) *
+                          u::rad;
+                broad_leaf (
+                  shift_pt (from, along_shoot * t),
+                  angle,
+                  (0.090f + 0.017f * wild (2.71f) - 0.018f * t * t) * u::m,
+                  (-0.10f + 0.36f * wild (3.37f)) * grade[one],
+                  (0.29f + j * 0.066f + 0.20f * wild (5.1f)) * proportion[one],
+                  Shrub::Hazel,
+                  (i == 6 && j < 3) || wild (7.7f) > 0.985f);
+              }
+            };
+            rank (node, branch, az, 8, 1);
+            for (int twig = 0; twig < 2; ++twig) {
+              const auto way = az + (twig ? 0.92f : -0.86f) * u::rad;
+              const auto fork_at =
+                shift_pt (node, branch * (0.30f + 0.27f * twig));
+              const auto sprig =
+                along (horiz_dir (way), (0.21f - j * 0.012f) * u::m) +
+                along (up, (0.035f + 0.07f * cos (way * 2.3f)) * u::m);
+              add_stem ({ fork_at, shift_pt (fork_at, sprig) },
+                        0.0038f * u::m,
+                        0.0014f * u::m,
+                        3,
+                        bark,
+                        young,
+                        one_p,
+                        true);
+              rank (fork_at, sprig, way, 6, 2 + twig);
             }
           }
         }

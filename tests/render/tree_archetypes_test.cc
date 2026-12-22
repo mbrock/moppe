@@ -41,6 +41,25 @@ MOPPE_TEST (tree_archetypes_are_bit_identical_across_calls) {
                  a.vertices.size () * sizeof (TreeArchetypeVertex)) == 0);
 }
 
+MOPPE_TEST (close_spruces_part_their_boughs_into_twigs) {
+  const TreeArchetypeLibrary lib = render::build_tree_archetypes (3, 3);
+  MOPPE_CHECK (lib.close.size () * 3u == lib.slices.size ());
+  const auto cards = [] (const TreeArchetypeSlice& slice) {
+    return slice.index_count - slice.wood_index_count;
+  };
+  for (std::size_t i = 0; i < lib.close.size (); ++i) {
+    const TreeArchetypeSlice& close = lib.close[i];
+    const TreeArchetypeSlice& finest = lib.slices[i * 3u + 2u];
+    MOPPE_CHECK (close.wood_index_count <= close.index_count);
+    MOPPE_CHECK (close.first_index + close.index_count <= lib.indices.size ());
+    if (all_species[i / 3u] == ForestSpecies::Conifer) {
+      MOPPE_CHECK (cards (close) > 4u * cards (finest));
+      MOPPE_CHECK (close.wood_index_count > finest.wood_index_count);
+    } else
+      MOPPE_CHECK (close.first_index == finest.first_index);
+  }
+}
+
 MOPPE_TEST (tree_archetypes_fit_uint32_with_valid_normals_and_bounds) {
   const TreeArchetypeLibrary lib = render::build_tree_archetypes (3, 3);
   MOPPE_CHECK (!lib.vertices.empty ());
