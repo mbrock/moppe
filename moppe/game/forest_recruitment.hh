@@ -333,36 +333,50 @@ namespace moppe::game::woodland {
     static constexpr meters_t thicket = 19.0f * u::m;
 
     static proportion_t roadside (meters_t margin) {
-      return (band (0.7f * u::m, 2.2f * u::m, margin) -
-              0.55f * band (6.0f * u::m, 10.5f * u::m, margin))
-               .numerical_value_in (one) *
-             proportion[one];
+      return band (0.7f * u::m, 2.2f * u::m, margin) -
+             0.55f * band (6.0f * u::m, 10.5f * u::m, margin);
     }
 
     static proportion_t population (map::ForestCover cover,
                                     proportion_t substrate,
                                     proportion_t roadside,
                                     noise_signal_t thickets) {
-      const auto stand = band (0.05f * map::forest_cover[one],
-                               0.34f * map::forest_cover[one],
-                               cover)
-                           .numerical_value_in (one);
-      const auto shade = band (0.34f * map::forest_cover[one],
-                               0.62f * map::forest_cover[one],
-                               cover)
-                           .numerical_value_in (one);
-      const float gaps = std::lerp (0.40f, 0.17f, shade);
-      const float light =
-        std::max (gaps, 0.62f * roadside.numerical_value_in (one));
-      const float clump = std::lerp (
-        0.30f,
-        1.55f,
-        band (0.36f * noise_signal[one], 0.62f * noise_signal[one], thickets)
-          .numerical_value_in (one));
-      return std::min (1.0f,
-                       stand * light * clump *
-                         substrate.numerical_value_in (one)) *
-             proportion[one];
+      constexpr proportion_t whole = 1.0f * proportion[one];
+      const proportion_t stand = band (
+        0.05f * map::forest_cover[one], 0.34f * map::forest_cover[one], cover);
+      const proportion_t shade = band (
+        0.34f * map::forest_cover[one], 0.62f * map::forest_cover[one], cover);
+      const proportion_t light =
+        std::max (0.40f * whole - 0.23f * shade, 0.62f * roadside);
+      const proportion_t clump =
+        0.30f * whole + 1.25f * band (0.36f * noise_signal[one],
+                                      0.62f * noise_signal[one],
+                                      thickets);
+      return std::min (
+        whole, quantity_cast<proportion> (stand * light * clump * substrate));
+    }
+  };
+
+  // Trees the wind has taken, lying where they fell. One storm lays its
+  // trees the same way, more or less, and a trunk that snapped leaves its
+  // stump standing at the foot.
+  struct Deadwood {
+    static constexpr meters_t storm = 260.0f * u::m;
+    static constexpr meters_t collider = 1.6f * u::m;
+
+    static proportion_t population (map::ForestCover cover,
+                                    proportion_t substrate) {
+      return quantity_cast<proportion> (0.24f * substrate *
+                                        band (0.16f * map::forest_cover[one],
+                                              0.46f * map::forest_cover[one],
+                                              cover));
+    }
+
+    static heading_t fall (noise_signal_t storm, std::uint32_t identity) {
+      return (12.0f * storm.numerical_value_in (one) +
+              1.5f * (draw (identity, 6) - draw (identity, 7))
+                       .numerical_value_in (one)) *
+             heading[u::rad];
     }
   };
 

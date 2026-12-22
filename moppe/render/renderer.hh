@@ -381,6 +381,14 @@ namespace moppe {
       std::uint32_t id = 0;
       ForestSpecies species = ForestSpecies::Broadleaf;
       ForestAge age = ForestAge::Mature;
+
+      // Dead wood keeps its own axis and girth where a living tree has
+      // the ground's normal. The shader tells them apart by the length.
+      void fell (const direction_t& axis, meters_t girth) {
+        species = ForestSpecies::Snag;
+        ground_normal = direction_value (axis) * (2.0f + meters_value (girth)) *
+                        terrain::terrain_normal[one];
+      }
     };
 
     // Optional sink for the solid stems of nearby streamed trees. Borrowed

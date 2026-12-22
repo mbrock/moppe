@@ -185,6 +185,12 @@
          (pine (= kind (uint 2)))
          (fell (= kind (uint 3)))
          (snag (= kind (uint 4)))
+         ;; Dead wood is given its own axis, longer than any normal by
+         ;; one and its girth: a log lies along the ground, and the stump
+         ;; it broke from stands beside it.
+         (given (swizzle up-radius :xyz))
+         (span (sqrt (dot given given)))
+         (felled (> span 1.5))
          (lean-turn (* 6.2831853 (tree-hash seed (uint 3))))
          (lean (* (if pine 0.09 (if fell 0.14 (if snag 0.11 0.055)))
                   (tree-hash seed (uint 4))))
@@ -193,7 +199,10 @@
                                          (swizzle up-radius :z)))
                            (* lean (vec3 (cos lean-turn) 0.0
                                          (sin lean-turn))))))
-         (right0 (normalize (cross3 up (vec3 0.0 0.0 1.0))))
+         (up (if felled (/ given span) up))
+         (right0 (normalize (cross3 up (if (> (abs (swizzle up :z)) 0.8)
+                                           (vec3 0.0 1.0 0.0)
+                                           (vec3 0.0 0.0 1.0)))))
          (fwd0 (cross3 right0 up))
          (yaw (* 6.2831853 (tree-hash seed (uint 7))))
          (cy (cos yaw))
@@ -205,7 +214,8 @@
          (tilt (- (/ (swizzle up :xz) (swizzle up :y))
                   (/ (swizzle up-radius :xz)
                      (max 0.6 (swizzle up-radius :y)))))
-         (shear (vec3 (swizzle tilt :x) 0.0 (swizzle tilt :y)))
+         (shear (if felled (vec3 0.0 0.0 0.0)
+                    (vec3 (swizzle tilt :x) 0.0 (swizzle tilt :y))))
          (height (swizzle root-height :w))
          (closure (smoothstep 0.12 0.42 (swizzle ecology :z))))
     (make-tree-frame
@@ -213,11 +223,12 @@
      :height height
      :crown-radius (* (swizzle up-radius :w) crown-scale
                       (if pine 1.22 (if snag 0.78 1.0)))
-     :trunk-radius (* height (if (or conifer snag) 0.0078
-                                 (if (= kind (uint 5)) 0.026
-                                     (if (= kind (uint 6)) 0.038
-                                         (if fell 0.014 0.0085))))
-                      (+ 0.85 (* 0.30 (tree-hash seed (uint 6)))))
+     :trunk-radius (if felled (- span 2.0)
+                       (* height (if (or conifer snag) 0.0078
+                                     (if (= kind (uint 5)) 0.026
+                                         (if (= kind (uint 6)) 0.038
+                                             (if fell 0.014 0.0085))))
+                          (+ 0.85 (* 0.30 (tree-hash seed (uint 6))))))
      :closure closure
      :seed seed :kind kind)))
 
@@ -350,8 +361,10 @@
                (centre-of (representation centre-of-p))
                (root (tree-root (swizzle root-height :xyz) (swizzle world :xy)
                                 centre-of-p))
-               (centre (+ root (vec3 0.0 (* 0.52 height) 0.0)))
-               (radius (+ (* 0.55 height) (* 1.4 crown)))
+               ;; A log lies to any side of its root.
+               (snag (= kind (uint 4)))
+               (centre (+ root (vec3 0.0 (if snag 0.0 (* 0.52 height)) 0.0)))
+               (radius (+ (* (if snag 1.05 0.55) height) (* 1.4 crown)))
                (clip (* view (vec4 centre 1.0)))
                (w (swizzle clip :w))
                (inside (and (> w (* -1.0 radius))
@@ -381,7 +394,8 @@
                          (and (not shadow) (< w-far 0.996)
                               (> crown-pixels 1.35)
                               (not (hzb-occluded centre
-                                                 (max (* 0.58 height)
+                                                 (max (* (if snag 1.05 0.58)
+                                                         height)
                                                       (* 1.35 crown))
                                                  hzb-view hzb-eye
                                                  hzb-cull hzb)))))
@@ -565,7 +579,8 @@
                                    (if pine pine-needle
                                        (if (= kind (uint 5)) oak-green green))))
                  ;; Both near projections reuse this one weight per tree.
-                 (sway (if near-shadow
+                 (sway (if (and near-shadow
+                                (> (swizzle (tree-frame-up tf) :y) 0.6))
                            (wind-weight root (representation
                                                (swizzle wind-eye :xyz)))
                            0.0))
@@ -760,8 +775,12 @@
          (bend (* 0.28 (* rise rise)))
          (flutter (* (swizzle v2 :z) 0.28))
          ;; Motion includes the camera crossing the settling band.
-         (wind-fade (wind-weight root (swizzle camera-position :xyz)))
-         (prev-fade (wind-weight root (swizzle previous-camera-position :xyz)))
+         (lying (< (swizzle up :y) 0.6))
+         (wind-fade (if lying 0.0
+                        (wind-weight root (swizzle camera-position :xyz))))
+         (prev-fade (if lying 0.0
+                        (wind-weight root
+                                     (swizzle previous-camera-position :xyz))))
          (sway-now (if (> wind-fade 0.001)
                        (* (wind-offset root point bend flutter
                                        (swizzle camera-position :w))
@@ -801,7 +820,7 @@
                                         (= tree-kind (uint 6)))) 3.0
                                (if (or (= tree-kind (uint 1))
                                        (= tree-kind (uint 4)))
-                                   1.0
+                                   (if lying 1.25 1.0)
                                    (if (= tree-kind (uint 2)) 2.0 0.0)))
                            lod-fade))
     (set-output here here-clip)
@@ -956,7 +975,11 @@
                            0.0 1.0))
          (root-zone (- 1.0 (smoothstep -0.05 0.90 (swizzle bark :y))))
          (root-top (smoothstep 0.05 0.62 (swizzle n-macro :y)))
+         ;; A log lies long enough for moss to run its whole back.
+         (log-moss (* (step 1.1 species-id) (step species-id 1.5)
+                      (smoothstep -0.15 0.75 (swizzle n-macro :y))))
          (need-moss (and (> bark-fade 0.01) (or (> root-zone 0.01)
+                                                (> log-moss 0.01)
                                                 (> (* furrowed base) 0.01))))
          (pillow (only-where need-moss (vec4 0.0 0.0 0.0 0.5)
                    (grain-slice (+ (* (swizzle local-pos :xz) 7.7)
@@ -981,7 +1004,7 @@
          (trunk-moss (* furrowed base (+ 0.45 (* 0.55 moss-side))))
          (root-moss (* root-zone
                        (max (* root-top 0.96) (* 0.48 moss-side))))
-         (supply (max (* 0.74 trunk-moss) (* 0.95 root-moss)))
+         (supply (max log-moss (max (* 0.74 trunk-moss) (* 0.95 root-moss))))
          (gap (+ (* 0.53 supply) (* 0.61 moss-patch) (* 0.46 tuft)
                  (* 0.19 plates) (* 0.27 fine (- freckle 0.5))))
          (aa (+ 0.057 (* 0.21 (smoothstep 0.006 0.056 foot))))
@@ -1032,6 +1055,8 @@
                                (smoothstep 0.16 0.60 stain))
                           (mix 0.58 1.0 (smoothstep 0.20 0.44 scars)))
                        weather)))
+         (aged (mix aged (srgb (vec3 0.35 0.39 0.21))
+                    (* 0.72 log-moss (- 1.0 bark-fade))))
          (surface (* aged
                      (mix 1.0 (swizzle relief-grain :w)
                           (* bark-fade (- 1.0 (* 0.67 moss-amt))))
@@ -1335,6 +1360,7 @@
          ;; Skip terrain reads beyond the 128 m fade plus the skirt.
          (to-root (- (swizzle eye :xz) (swizzle root :xz)))
          (draw-root (and (>= (swizzle i3 :w) 0.0)
+                         (> (swizzle i2 :y) 0.6)
                          (< (dot to-root to-root) (* 134.0 134.0))))
          (ground-y (only-where draw-root plane
                      (mix plane

@@ -263,7 +263,10 @@
   (smoothstep 0.25 0.735 field))
 
 (define-shader-function fern-patch (xz)
-  (smoothstep 0.45 0.77 (value-noise (+ (* xz 0.46) (vec2 9.2 -4.7)))))
+  (max (smoothstep 0.45 0.77 (value-noise (+ (* xz 0.46) (vec2 9.2 -4.7))))
+       ;; Bracken holds whole glades between the smaller clumps.
+       (* 0.92 (smoothstep 0.50 0.66
+                 (value-noise (+ (* xz 0.075) (vec2 -3.1 21.7)))))))
 
 ;;; Meadow flowers arrive in single-species colonies, never as confetti:
 ;;; an 11-metre lattice, warped so no border runs straight, decides where a
@@ -1100,7 +1103,7 @@
                                       (vec3 (swizzle outside :x) 0.0
                                             (swizzle outside :y))))))
                  (spread (+ 0.78 (* 0.46 (plant-hash identity (uint 11)))))
-                 (fern-size (* (+ 0.75 (* 0.50 (plant-hash clump-id (uint 6))))
+                 (fern-size (* (+ 0.78 (* 0.72 (plant-hash clump-id (uint 6))))
                                (+ 0.85 (* 0.30 (plant-hash identity (uint 12))))
                                (sqrt presence)))
                  (blade-reach (if fern (* 0.45 fern-size)
@@ -1347,11 +1350,19 @@
                                (* (smoothstep 0.0 0.083 (* climb rise))
                                   (+ 0.36 (* 0.64 t0)))
                                resolved)))
+                 (fern-age (plant-hash clump-id (uint 7)))
                  (fern-tint (mix (vec3 0.271 0.34 0.145)
                                  (vec3 0.557 0.543 0.218)
-                                 (clamp (+ (* 0.65 t0)
-                                           (* 0.35 (plant-hash clump-id (uint 7))))
+                                 (clamp (+ (* 0.65 t0) (* 0.35 fern-age))
                                         0.0 1.0)))
+                 ;; The first frosts take the bracken a clump at a time,
+                 ;; through straw gold to rust.
+                 (fern-tint (mix fern-tint
+                                 (mix (vec3 0.72 0.56 0.20)
+                                      (vec3 0.58 0.32 0.13)
+                                      (smoothstep 0.66 1.0 fern-age))
+                                 (* (smoothstep 0.42 0.62 fern-age)
+                                    (+ 0.62 (* 0.38 t0)))))
                  (sedge-tint (mix (vec3 0.20 0.33 0.12) (vec3 0.46 0.45 0.18)
                                   (smoothstep 0.55 1.0 t0)))
                  (grass-tint (if lawny

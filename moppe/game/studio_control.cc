@@ -317,6 +317,8 @@ namespace moppe::game {
         }
       for (const mov::Trunk& tree :
            forest.gather_trunks (at_height (at, 0.0f * u::m), reach)) {
+        if (tree.tree_index == mov::Trunk::no_tree)
+          continue;
         const plan_displacement_t off = plan (tree.root) - at;
         if (x_of (off) * x_of (off) + z_of (off) * z_of (off) > reach * reach)
           continue;

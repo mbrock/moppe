@@ -1493,6 +1493,7 @@ namespace moppe::game {
 
     // The upper half of the numbers belongs to the understorey.
     constexpr std::uint32_t understorey_ids = 0x80000000u;
+    constexpr std::uint32_t deadwood_ids = 0xc0000000u;
     const auto append = [&] (render::ForestInstance tree, std::uint32_t id) {
       tree.id = id;
       if (tree.species == render::ForestSpecies::Broadleaf ||
@@ -1529,25 +1530,25 @@ namespace moppe::game {
       constexpr terrain::ElevationChange shore_margin =
         0.40f * terrain::surface_elevation[u::m];
       constexpr meters_t root_check = 4.0f * u::m;
-      for (const auto& [ox, oz] :
-           std::array<std::pair<float, float>, 5> { { { 0.0f, 0.0f },
-                                                      { 1.0f, 0.0f },
-                                                      { -1.0f, 0.0f },
-                                                      { 0.0f, 1.0f },
-                                                      { 0.0f, -1.0f } } }) {
-        const meters_t px = x + root_check * ox;
-        const meters_t pz = z + root_check * oz;
+      constexpr meters_t here {};
+      constexpr std::array<std::pair<meters_t, meters_t>, 5> probes {
+        { { here, here },
+          { root_check, here },
+          { -root_check, here },
+          { here, root_check },
+          { here, -root_check } }
+      };
+      for (const auto& [ox, oz] : probes) {
+        const meters_t px = x + ox;
+        const meters_t pz = z + oz;
         const terrain::SurfaceElevation coarse_e =
           PlayStencil (domain, px, pz).sample_elevation (surface);
         terrain::SurfaceElevation fine_e = elevation;
-        if (ox != 0.0f || oz != 0.0f) {
-          const plan_position_t pspot = plan_position (px, pz);
-          if (fine) {
-            fine_e = fine->sample_height (pspot).value_or (coarse_e);
-          } else {
-            fine_e = coarse_e;
-          }
-        }
+        if (ox != here || oz != here)
+          fine_e =
+            fine
+              ? fine->sample_height (plan_position (px, pz)).value_or (coarse_e)
+              : coarse_e;
         const position_t ppos = position (Vec3 (
           px.numerical_value_in (u::m), 0.0f, pz.numerical_value_in (u::m)));
         const terrain::SurfaceElevation wlevel =
@@ -1729,6 +1730,116 @@ namespace moppe::game {
       }
     }
 
+    // A log rests on the ground at both ends and may bridge a dip, but
+    // never crosses a road, a yard or water.
+    const auto storm_laps =
+      woodland::grove_laps (width, woodland::Deadwood::storm);
+    const auto lay_deadwood = [&] (std::uint32_t wgx, std::uint32_t wgz) {
+      const std::uint32_t identity =
+        lattice_hash (wgx, wgz, ctx.seed ^ 0x1f83d9abu);
+      const meters_t x =
+        (static_cast<float> (wgx) + hash_lane (identity, 0)) * micro_w;
+      const meters_t z =
+        (static_cast<float> (wgz) + hash_lane (identity, 1)) * micro_d;
+      if (!owns_point (x, z))
+        return;
+      const PlayStencil stencil (domain, x, z);
+      const proportion_t substrate = woodland::soil_suitability (
+        stencil.sample<map::bedrock_exposure> (generated),
+        stencil.sample<map::alvar_abundance> (generated),
+        sample_coarse_normal (surface, x, z));
+      if (woodland::draw (identity, 2) >=
+          woodland::Deadwood::population (
+            stencil.sample<map::forest_cover> (generated), substrate))
+        return;
+      const heading_t fall = woodland::Deadwood::fall (
+        periodic_noise (
+          x / width, z / depth, storm_laps, ctx.seed ^ 0x5be0cd19u),
+        identity);
+      const proportion_t grown = woodland::draw (identity, 4);
+      const meters_t length = lerp (3.2f * u::m, 10.5f * u::m, grown);
+      const meters_t girth =
+        lerp (0.09f * u::m, 0.17f * u::m, grown) +
+        0.05f * u::m * woodland::draw (identity, 5).numerical_value_in (one);
+      const float across = cr::cos (radians_value (fall));
+      const float down = cr::sin (radians_value (fall));
+
+      // The ground at the root, the middle and the tip.
+      std::array<position_t, 3> bed {};
+      for (std::size_t i = 0; i < bed.size (); ++i) {
+        const meters_t reach = 0.5f * static_cast<float> (i) * length;
+        const plan_position_t spot =
+          plan_position (x + across * reach, z + down * reach);
+        const terrain::RoadSample road = roads.nearest (spot);
+        if (road.found && abs (road.across) - road.half_width - road.shoulder <
+                            verge_of (road) + 0.9f * u::m)
+          return;
+        const mov::GroundContact patch = mov::mesh_triangle (
+          surface, spot, fine, road.found ? &roads : nullptr);
+        bed[i] = at_height (spot, patch.height);
+        if (direction_value (patch.normal)[1] < 0.80f ||
+            wet_at (x_of (spot),
+                    z_of (spot),
+                    terrain::surface_elevation_point (patch.height),
+                    false) ||
+            (ctx.places && cleared (*ctx.places, bed[i])))
+          return;
+      }
+      const meters_t sag =
+        y_of (bed[1]) - 0.5f * (y_of (bed[0]) + y_of (bed[2]));
+      if (sag > 0.12f * u::m || sag < -0.45f * u::m)
+        return;
+
+      const direction_t lift = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
+      const auto raised = [&] (const position_t& at, meters_t by) {
+        return at + quantity_cast<isq::position_vector> (along (lift, by));
+      };
+      const position_t root = raised (bed[0], 0.55f * girth);
+      const direction_t axis = direction_of (quantity_cast<isq::displacement> (
+        raised (bed[2], 0.25f * girth) - root));
+      render::ForestInstance log {
+        .root = root,
+        .height = length,
+        .crown_radius = lerp (0.45f * u::m, 1.0f * u::m, grown),
+        .canopy_cover = 0.5f * proportion[one],
+        .moisture = stencil.sample<map::surface_moisture> (generated),
+        .seed = identity,
+        .age = ForestAge::Mature,
+      };
+      log.fell (axis, girth);
+      const std::uint32_t number =
+        deadwood_ids | (2u * (wgz * micro_nx + wgx) & 0x3fffffffu);
+      append (log, number);
+      if (out_trunks)
+        for (meters_t at = 0.5f * girth; at < length;
+             at += woodland::Deadwood::collider)
+          out_trunks->push_back ({
+            .root =
+              root + quantity_cast<isq::position_vector> (along (axis, at)),
+            .axis = axis,
+            .height = std::min (woodland::Deadwood::collider, length - at),
+            .radius = 0.8f * girth,
+          });
+
+      if (woodland::draw (identity, 8) > 0.55f * proportion[one])
+        return;
+      render::ForestInstance stump = log;
+      stump.root = bed[0] - quantity_cast<isq::position_vector> (
+                              along (axis, 0.75f * u::m));
+      const plan_position_t foot = plan (stump.root);
+      const terrain::RoadSample road = roads.nearest (foot);
+      stump.root = at_height (
+        foot,
+        mov::mesh_triangle (surface, foot, fine, road.found ? &roads : nullptr)
+          .height);
+      stump.height =
+        lerp (0.45f * u::m, 1.7f * u::m, woodland::draw (identity, 9));
+      stump.crown_radius = 0.16f * u::m;
+      stump.seed = identity ^ 0x9e3779b9u;
+      stump.fell (lift, 1.12f * girth);
+      append (stump, number | 1u);
+    };
+
     // The understorey only yields to the canopy: every tree above has
     // had its say, so nothing planted here can move one. Its stems are
     // thin enough to push through, and carry no collision or trade.
@@ -1826,6 +1937,8 @@ namespace moppe::game {
             understorey_ids |
               ((wgz * micro_nx + wgx) * woodland::Understorey::proposals + k));
         }
+
+        lay_deadwood (wgx, wgz);
       }
     }
   }

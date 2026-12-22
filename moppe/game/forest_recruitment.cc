@@ -42,26 +42,32 @@ namespace moppe::game::woodland {
                map::BirchAbundance birch,
                proportion_t roadside,
                std::uint32_t identity) {
-    const float light = roadside.numerical_value_in (one);
-    const float w_spruce = 0.30f + spruce.numerical_value_in (one);
-    const float w_pine = pine.numerical_value_in (one) * (0.2f + 0.8f * light);
-    const float w_birch =
-      (0.14f + birch.numerical_value_in (one)) * (0.25f + 0.75f * light);
-    const float pick = draw (identity, 9).numerical_value_in (one) *
-                       (w_spruce + w_pine + w_birch);
+    const auto share = [] (auto abundance) {
+      return proportion_t (abundance.numerical_value_in (one) *
+                           proportion[one]);
+    };
+    const auto of = [] (proportion_t a, proportion_t b) {
+      return quantity_cast<proportion> (a * b);
+    };
+    constexpr proportion_t whole = 1.0f * proportion[one];
+    const proportion_t w_spruce = 0.30f * whole + share (spruce);
+    const proportion_t w_pine =
+      of (share (pine), 0.2f * whole + 0.8f * roadside);
+    const proportion_t w_birch =
+      of (0.14f * whole + share (birch), 0.25f * whole + 0.75f * roadside);
+    const proportion_t pick =
+      of (draw (identity, 9), w_spruce + w_pine + w_birch);
     form = pick < w_spruce            ? ForestForm::Conifer
            : pick < w_spruce + w_pine ? ForestForm::Pine
                                       : ForestForm::Broadleaf;
+    const bool conifer = form == ForestForm::Conifer;
     // Most are waist to head high. A few got away early.
-    const float along = draw (identity, 4).numerical_value_in (one);
-    const float tall = along * along;
-    height = (form == ForestForm::Conifer ? std::lerp (1.1f, 6.2f, tall)
-                                          : std::lerp (1.5f, 7.0f, tall)) *
-             u::m;
-    const float spread =
-      std::lerp (0.85f, 1.15f, draw (identity, 5).numerical_value_in (one));
-    crown_radius = (form == ForestForm::Conifer ? 0.27f : 0.24f) * spread *
-                   height.numerical_value_in (u::m) * u::m;
+    const proportion_t along = draw (identity, 4);
+    height = lerp ((conifer ? 1.1f : 1.5f) * u::m,
+                   (conifer ? 6.2f : 7.0f) * u::m,
+                   of (along, along));
+    crown_radius = (conifer ? 0.27f : 0.24f) *
+                   lerp (0.85f * height, 1.15f * height, draw (identity, 5));
   }
 
   TreeSizeFactor size_for_age (ForestAge age, std::uint32_t identity) {
