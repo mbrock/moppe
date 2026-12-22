@@ -2866,13 +2866,17 @@
          ;; Fruit stays on the female wood after the leaves fall.
          (spent (and thorn shrub-leaf (> hue-v 0.93)))
          (male (and thorn (> part 7.5) (< (fract (* hue-v 7.13)) 0.16)))
+         ;; Hazels at the edge of a wood go butter yellow one by one.
+         (turning (only-where (and shrub-leaf (not juniper)) 0.0
+                    (smoothstep 0.48 0.88 (fract (* hue-v 4.31)))))
          (pigment (if (and thorn shrub-leaf)
                       (mix (vec3 0.90 1.0 1.02) (vec3 1.22 1.01 0.56)
                            (smoothstep 0.65 0.93 hue-v))
                     (if rust
                       (mix (vec3 0.72 1.63 1.12) (vec3 1.06 0.80 0.88)
                            (smoothstep 0.25 0.84 hue-v))
-                      tint-var)))
+                      (* tint-var (mix (vec3 1.0 1.0 1.0)
+                                       (vec3 1.42 1.10 0.62) turning)))))
          (here-clip (* view-proj (vec4 current 1.0))))
     (set-output clip-position (if (or spent male) (vec4 0.0 0.0 -1.0 1.0)
                                   (clip here-clip (swizzle temporal :zw))))
@@ -3051,8 +3055,10 @@
            (wax (only-where (or is-pad leaf fruit) (vec3 0.0 0.0 0.0)
                   (let* ((grazing (- 1.0 (clamp (dot n to-eye) 0.0 1.0)))
                          (flash (expt (max 0.0 (dot n half-v)) 86.0)))
-                    (+ (* (swizzle ambient :xyz) ao
-                          (+ 0.028 (* 0.22 grazing grazing grazing)))
+                    ;; Under a wood the film mirrors leaves, not open sky.
+                    ;; The raw ambient light turned shaded hazel blue-grey.
+                    (+ (* sky ao
+                          (+ 0.022 (* 0.15 grazing grazing grazing)))
                        (* (swizzle sun-specular :xyz) cast ao
                           (if fruit 0.72 (if leaf 0.22 0.39)) flash)))))
            (lit (+ (* base-col (+ (* sky ao)

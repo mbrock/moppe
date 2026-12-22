@@ -937,8 +937,8 @@ MOPPE_TEST (apply_disturbed_vegetation_is_bit_identical_to_full_recompute) {
   map::VegetationMap base_veg =
     map::evaluate_vegetation (context, base_disturbance);
   context.release_rock_columns ();
-  map::ForestCoverMap base_cover =
-    map::analyze_forest_cover (habitat, use, base_veg, cover_seed);
+  map::ForestCoverMap base_cover = map::analyze_forest_cover (
+    habitat, use, base_veg, cover_seed, map::RouteClearing::none);
   map::SurfaceReadings incremental = spatial::join (
     moisture,
     test::waterline_map (domain, std::vector<float> (count, 5.f)),
@@ -969,8 +969,8 @@ MOPPE_TEST (apply_disturbed_vegetation_is_bit_identical_to_full_recompute) {
   // Reference full recompute from scratch.
   const map::VegetationMap expected_veg = map::analyze_vegetation (
     surface, wetness, water_level, land_top, veg_seed, disturbed);
-  const map::ForestCoverMap expected_cover =
-    map::analyze_forest_cover (habitat, use, expected_veg, cover_seed);
+  const map::ForestCoverMap expected_cover = map::analyze_forest_cover (
+    habitat, use, expected_veg, cover_seed, map::RouteClearing::none);
 
   const auto check_col = [&] (const auto& actual, const auto& expected) {
     for (std::size_t i = 0; i < count; ++i)

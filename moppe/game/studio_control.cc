@@ -9,6 +9,7 @@
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -271,9 +272,76 @@ namespace moppe::game {
       proportion_t birch {};
       proportion_t moisture {};
       proportion_t snow {};
+      proportion_t bedrock {}, alvar {}, recovery {}, grazing {};
       bool sun_visible = true;
       meters_t sun_hit_distance {};
     };
+
+    std::string stand_beside_road (const GeneratedWorld& world,
+                                   const ForestLandscape& forest,
+                                   plan_position_t at,
+                                   meters_t reach) {
+      constexpr std::array<meters_t, 7> edges { 0.0f * u::m,  3.0f * u::m,
+                                                8.0f * u::m,  15.0f * u::m,
+                                                30.0f * u::m, 60.0f * u::m,
+                                                1e6f * u::m };
+      struct Band {
+        square_meters_t area {};
+        std::size_t stems = 0;
+        std::size_t tall = 0;
+        map::ForestCover cover {};
+        std::size_t samples = 0;
+      };
+      std::array<Band, edges.size ()> bands {};
+      const auto band_at = [&] (plan_position_t p) -> Band& {
+        const auto road = world.road_surface ().nearest (p);
+        const meters_t margin =
+          road.found ? abs (road.across) - road.half_width - road.shoulder
+                     : terrain::RoadSurface::reach;
+        std::size_t i = 0;
+        while (i + 1 < edges.size () && margin >= edges[i])
+          ++i;
+        return bands[i];
+      };
+      constexpr meters_t step = 2.0f * u::m;
+      for (meters_t z = -reach; z <= reach; z += step)
+        for (meters_t x = -reach; x <= reach; x += step) {
+          if (x * x + z * z > reach * reach)
+            continue;
+          const plan_position_t p = at + plan_displacement (x, z);
+          Band& band = band_at (p);
+          band.area += step * step;
+          band.cover +=
+            world.reading<map::forest_cover> (at_height (p, 0.0f * u::m));
+          ++band.samples;
+        }
+      for (const mov::Trunk& tree :
+           forest.gather_trunks (at_height (at, 0.0f * u::m), reach)) {
+        const plan_displacement_t off = plan (tree.root) - at;
+        if (x_of (off) * x_of (off) + z_of (off) * z_of (off) > reach * reach)
+          continue;
+        Band& band = band_at (plan (tree.root));
+        ++band.stems;
+        band.tall += tree.height > 8.0f * u::m;
+      }
+      std::ostringstream os;
+      os << std::fixed << std::setprecision (2) << "{\"ok\":true,\"bands\":[";
+      for (std::size_t i = 0; i < bands.size (); ++i) {
+        const Band& band = bands[i];
+        const double hectares = meters_value (band.area / u::m) / 1e4;
+        os << (i ? "," : "") << "{\"to_m\":" << meters_value (edges[i])
+           << ",\"hectares\":" << hectares << ",\"stems\":" << band.stems
+           << ",\"stems_per_ha\":" << (hectares > 0 ? band.stems / hectares : 0)
+           << ",\"tall_per_ha\":" << (hectares > 0 ? band.tall / hectares : 0)
+           << ",\"cover\":"
+           << (band.samples
+                 ? band.cover.numerical_value_in (one) / float (band.samples)
+                 : 0.0f)
+           << "}";
+      }
+      os << "]}";
+      return os.str ();
+    }
 
     SiteReading sample_site (const MoppeGame& game,
                              plan_position_t at,
@@ -324,6 +392,14 @@ namespace moppe::game {
       r.moisture =
         gw.reading<map::surface_moisture> (pos3).numerical_value_in (one) *
         proportion[one];
+      const auto share = [&]<typename Field> (Field) {
+        return gw.reading<Field {}> (pos3).numerical_value_in (one) *
+               proportion[one];
+      };
+      r.bedrock = share (map::bedrock_exposure);
+      r.alvar = share (map::alvar_abundance);
+      r.recovery = share (map::stand_recovery);
+      r.grazing = share (map::grazing_pressure);
       r.snow = gw.reading<map::snow_support> (pos3).numerical_value_in (one) *
                proportion[one];
 
@@ -374,6 +450,10 @@ namespace moppe::game {
          << ",\"pine\":" << s.pine.numerical_value_in (one)
          << ",\"birch\":" << s.birch.numerical_value_in (one)
          << ",\"moisture\":" << s.moisture.numerical_value_in (one)
+         << ",\"bedrock\":" << s.bedrock.numerical_value_in (one)
+         << ",\"alvar\":" << s.alvar.numerical_value_in (one)
+         << ",\"recovery\":" << s.recovery.numerical_value_in (one)
+         << ",\"grazing\":" << s.grazing.numerical_value_in (one)
          << ",\"snow\":" << s.snow.numerical_value_in (one)
          << ",\"sun_visible\":" << (s.sun_visible ? "true" : "false")
          << std::setprecision (1)
@@ -815,6 +895,27 @@ namespace moppe::game {
       write_site_fields (os, s);
       os << "}";
       return os.str ();
+    }
+
+    // How thick the wood stands beside the nearest road: stems a hectare in
+    // bands of distance from the shoulder's edge.
+    if (cmd == "stand") {
+      const position_t here = game.session ().subject_position ();
+      const plan_position_t at = plan_position (
+        static_cast<float> (
+          get_num (req, "x").value_or (meters_value (x_of (here)))) *
+          u::m,
+        static_cast<float> (
+          get_num (req, "z").value_or (meters_value (z_of (here)))) *
+          u::m);
+      const meters_t reach =
+        std::clamp (
+          static_cast<float> (get_num (req, "reach").value_or (100.0)),
+          20.0f,
+          300.0f) *
+        u::m;
+      return stand_beside_road (
+        game.generated_world (), game.m_forest, at, reach);
     }
 
     if (cmd == "grid") {

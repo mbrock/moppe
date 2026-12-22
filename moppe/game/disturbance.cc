@@ -272,6 +272,15 @@ namespace moppe::game {
       else if (road.tier == terrain::WayTier::FaintPath)
         half = 1.2f * u::m;
       const meters_t edge = 1.7f * half;
+      // A verge narrower than the cells would smear over both of its
+      // neighbours and stand the road in a forty-metre lawn. Leave it to
+      // the plants, which measure the way from the shoulder themselves.
+      const blend_weight_t resolved =
+        smoothstep (1.5f,
+                    3.0f,
+                    (2.0f * half / std::max (lattice.dx, lattice.dz))
+                      .numerical_value_in (one)) *
+        blend_weight[one];
       const age_t abandoned = road.abandoned;
       const bool living = abandoned <= 0.0f * age[Julian_year];
       const map::StandRecovery then = living ? 0.22f * map::stand_recovery[one]
@@ -287,6 +296,8 @@ namespace moppe::game {
         const square_meters_t span2 =
           std::max<square_meters_t> (sx * sx + sz * sz, 1e-6f * u::m2);
         verge += sqrt (span2);
+        if (resolved <= 0.0f * blend_weight[one])
+          continue;
         const long c0 = static_cast<long> (std::floor (
           ((std::min (ax, bx) - edge) / lattice.dx).numerical_value_in (one)));
         const long c1 = static_cast<long> (std::ceil (
@@ -317,10 +328,9 @@ namespace moppe::game {
             const meters_t frayed =
               metres * (0.8f + 0.4f * ragged[i].numerical_value_in (one));
             const blend_weight_t weight =
-              (1.0f - smoothstep (half.numerical_value_in (u::m),
-                                  edge.numerical_value_in (u::m),
-                                  frayed.numerical_value_in (u::m))) *
-              blend_weight[one];
+              resolved * (1.0f - smoothstep (half.numerical_value_in (u::m),
+                                             edge.numerical_value_in (u::m),
+                                             frayed.numerical_value_in (u::m)));
             ledger.open (
               i, weight, then, grazing, 0.0f * map::burn_recency[one]);
           }

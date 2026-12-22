@@ -34,6 +34,36 @@ namespace moppe::game::woodland {
     }
   }
 
+  void sprout (ForestForm& form,
+               meters_t& height,
+               meters_t& crown_radius,
+               map::SpruceAbundance spruce,
+               map::PineAbundance pine,
+               map::BirchAbundance birch,
+               proportion_t roadside,
+               std::uint32_t identity) {
+    const float light = roadside.numerical_value_in (one);
+    const float w_spruce = 0.30f + spruce.numerical_value_in (one);
+    const float w_pine = pine.numerical_value_in (one) * (0.2f + 0.8f * light);
+    const float w_birch =
+      (0.14f + birch.numerical_value_in (one)) * (0.25f + 0.75f * light);
+    const float pick = draw (identity, 9).numerical_value_in (one) *
+                       (w_spruce + w_pine + w_birch);
+    form = pick < w_spruce            ? ForestForm::Conifer
+           : pick < w_spruce + w_pine ? ForestForm::Pine
+                                      : ForestForm::Broadleaf;
+    // Most are waist to head high. A few got away early.
+    const float along = draw (identity, 4).numerical_value_in (one);
+    const float tall = along * along;
+    height = (form == ForestForm::Conifer ? std::lerp (1.1f, 6.2f, tall)
+                                          : std::lerp (1.5f, 7.0f, tall)) *
+             u::m;
+    const float spread =
+      std::lerp (0.85f, 1.15f, draw (identity, 5).numerical_value_in (one));
+    crown_radius = (form == ForestForm::Conifer ? 0.27f : 0.24f) * spread *
+                   height.numerical_value_in (u::m) * u::m;
+  }
+
   TreeSizeFactor size_for_age (ForestAge age, std::uint32_t identity) {
     // Each age spans its own range of sizes; the draw says where in it.
     const proportion_t along = draw (identity, 4);

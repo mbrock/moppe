@@ -504,7 +504,7 @@ namespace moppe::game {
           const std::size_t begin = site_count * chunk / chunks;
           const std::size_t end = site_count * (chunk + 1) / chunks;
           auto& local = chunk_instances[chunk];
-          local.reserve ((end - begin) * 57 / 100);
+          local.reserve (end - begin);
           SpeciesTally tally;
           for (std::size_t i = begin; i < end; ++i) {
             const ForestSite& site = plan.sites[i];
@@ -526,10 +526,6 @@ namespace moppe::game {
             case ForestForm::Conifer:
               break;
             }
-            // Larger individuals need more room: the forest keeps a stable
-            // share of the plan rather than every planted site.
-            if ((site.seed * 2654435761u >> 8) % 1000u >= 550u)
-              continue;
             local.push_back (present (site));
           }
           chunk_tallies[chunk] = tally;
@@ -1457,7 +1453,46 @@ namespace moppe::game {
     };
 
     const terrain::RoadSurface& roads = generated.road_surface ();
+    // A driver on a country road can see round the bend. A forest track
+    // only keeps its own shoulder clear.
+    const auto verge_of = [] (const terrain::RoadSample& road) {
+      if (road.kind == terrain::Road::Kind::Footpath)
+        return 0.25f * u::m;
+      switch (road.tier) {
+      case terrain::WayTier::Highway:
+        return 4.5f * u::m;
+      case terrain::WayTier::CountryRoad:
+        return 2.2f * u::m;
+      default:
+        return 0.60f * u::m;
+      }
+    };
+    // A spruce carries live limbs almost to the ground. Grow
+    // smaller trees on the cleared shoulder. Let older ones
+    // stand a little taller, keeping the same low-branch limit.
+    const auto fit_verge = [] (render::ForestInstance& tree, meters_t margin) {
+      if (tree.species != ForestForm::Conifer)
+        return;
+      const meters_t room = 0.78f * (margin + 0.47f * u::m);
+      if (tree.crown_radius <= room)
+        return;
+      tree.height = std::min (
+        tree.height, room * (tree.age == ForestAge::Sapling ? 5.26f : 6.40f));
+      tree.crown_radius = room;
+    };
+    // Side light from the road keeps the lower branches alive, so the
+    // forest meets it as a wall of leaves instead of a row of poles.
+    const auto light_verge = [] (render::ForestInstance& tree,
+                                 meters_t margin) {
+      const auto deep = band (3.0f * u::m, 10.0f * u::m, margin);
+      tree.canopy_cover =
+        std::min (tree.canopy_cover.numerical_value_in (one),
+                  std::lerp (0.14f, 0.60f, deep.numerical_value_in (one))) *
+        proportion[one];
+    };
 
+    // The upper half of the numbers belongs to the understorey.
+    constexpr std::uint32_t understorey_ids = 0x80000000u;
     const auto append = [&] (render::ForestInstance tree, std::uint32_t id) {
       tree.id = id;
       if (tree.species == render::ForestSpecies::Broadleaf ||
@@ -1471,12 +1506,64 @@ namespace moppe::game {
                                         y_of (tree.root),
                                         tree.seed);
       out_instances.push_back (tree);
-      if (out_trunks) {
+      if (out_trunks && id < understorey_ids) {
         mov::Trunk trunk = trunk_of (tree);
         trunk.tree_index = id;
         trunk.species = static_cast<std::uint8_t> (tree.species);
         out_trunks->push_back (trunk);
       }
+    };
+
+    // In or beside an actual water body, where the water stands above the
+    // coarse ground, once the fine ground is known.
+    const auto wet_at = [&] (meters_t x,
+                             meters_t z,
+                             terrain::SurfaceElevation elevation,
+                             bool orchard) {
+      constexpr terrain::ElevationChange wet_eps =
+        0.02f * terrain::surface_elevation[u::m];
+      constexpr terrain::ElevationChange touch_eps =
+        0.005f * terrain::surface_elevation[u::m];
+      constexpr terrain::ElevationChange fine_wet_eps =
+        0.05f * terrain::surface_elevation[u::m];
+      constexpr terrain::ElevationChange shore_margin =
+        0.40f * terrain::surface_elevation[u::m];
+      constexpr meters_t root_check = 4.0f * u::m;
+      for (const auto& [ox, oz] :
+           std::array<std::pair<float, float>, 5> { { { 0.0f, 0.0f },
+                                                      { 1.0f, 0.0f },
+                                                      { -1.0f, 0.0f },
+                                                      { 0.0f, 1.0f },
+                                                      { 0.0f, -1.0f } } }) {
+        const meters_t px = x + root_check * ox;
+        const meters_t pz = z + root_check * oz;
+        const terrain::SurfaceElevation coarse_e =
+          PlayStencil (domain, px, pz).sample_elevation (surface);
+        terrain::SurfaceElevation fine_e = elevation;
+        if (ox != 0.0f || oz != 0.0f) {
+          const plan_position_t pspot = plan_position (px, pz);
+          if (fine) {
+            fine_e = fine->sample_height (pspot).value_or (coarse_e);
+          } else {
+            fine_e = coarse_e;
+          }
+        }
+        const position_t ppos = position (Vec3 (
+          px.numerical_value_in (u::m), 0.0f, pz.numerical_value_in (u::m)));
+        const terrain::SurfaceElevation wlevel =
+          water.sample<terrain::surface_elevation> (ppos);
+        const bool body_here = wlevel - coarse_e > wet_eps;
+        // Dry water texels store the coarse ground, so a hollow in the
+        // refined ground is not a pond unless its cell also touches water.
+        // Taking every five-centimetre dip for one felled most of the wood.
+        // Keep an orchard's whole plot clear of the real thing.
+        const bool shore_here = wlevel - coarse_e > touch_eps;
+        if (orchard ? body_here
+                    : (body_here && wlevel + shore_margin > fine_e) ||
+                        (shore_here && wlevel - fine_e > fine_wet_eps))
+          return true;
+      }
+      return false;
     };
 
     // Kept garden trees occupy clearings, outside wild thinning.
@@ -1542,9 +1629,6 @@ namespace moppe::game {
           }
           if (blocked)
             continue;
-          // Retain the stable 55% canopy share (matching ForestLandscape).
-          if (!orchard && (c.identity * 2654435761u >> 8) % 1000u >= 550u)
-            continue;
           if (!felled_ids.empty () && felled_ids.contains (tree_id))
             continue;
 
@@ -1558,9 +1642,7 @@ namespace moppe::game {
           if (road.found) {
             const meters_t tread = road.half_width + road.shoulder;
             margin = abs (road.across) - tread;
-            const bool path = road.kind == terrain::Road::Kind::Footpath;
-            const meters_t verge = (path ? 0.25f : 0.60f) * u::m;
-            if (margin < verge)
+            if (margin < verge_of (road))
               continue;
           }
 
@@ -1579,50 +1661,7 @@ namespace moppe::game {
           // coarse ground) after fine refinement.
           if (normal.numerical_value_in (one)[1] < 0.78f)
             continue;
-          constexpr terrain::ElevationChange wet_eps =
-            0.02f * terrain::surface_elevation[u::m];
-          constexpr terrain::ElevationChange fine_wet_eps =
-            0.05f * terrain::surface_elevation[u::m];
-          constexpr terrain::ElevationChange shore_margin =
-            0.40f * terrain::surface_elevation[u::m];
-          constexpr meters_t root_check = 4.0f * u::m;
-          bool wet_site = false;
-          for (const auto& [ox, oz] :
-               std::array<std::pair<float, float>, 5> { { { 0.0f, 0.0f },
-                                                          { 1.0f, 0.0f },
-                                                          { -1.0f, 0.0f },
-                                                          { 0.0f, 1.0f },
-                                                          { 0.0f, -1.0f } } }) {
-            const meters_t px = c.x + root_check * ox;
-            const meters_t pz = c.z + root_check * oz;
-            const terrain::SurfaceElevation coarse_e =
-              PlayStencil (domain, px, pz).sample_elevation (surface);
-            terrain::SurfaceElevation fine_e = elevation;
-            if (ox != 0.0f || oz != 0.0f) {
-              const plan_position_t pspot = plan_position (px, pz);
-              if (fine) {
-                fine_e = fine->sample_height (pspot).value_or (coarse_e);
-              } else {
-                fine_e = coarse_e;
-              }
-            }
-            const position_t ppos =
-              position (Vec3 (px.numerical_value_in (u::m),
-                              0.0f,
-                              pz.numerical_value_in (u::m)));
-            const terrain::SurfaceElevation wlevel =
-              water.sample<terrain::surface_elevation> (ppos);
-            const bool body_here = wlevel - coarse_e > wet_eps;
-            // Dry water texels store coarse ground. A hollow in a refined
-            // orchard is not a pond. Keep the whole plot clear of real water.
-            wet_site = orchard
-                         ? body_here
-                         : (body_here && wlevel + shore_margin > fine_e) ||
-                             wlevel - fine_e > fine_wet_eps;
-            if (wet_site)
-              break;
-          }
-          if (wet_site)
+          if (wet_at (c.x, c.z, elevation, orchard))
             continue;
           if (ctx.places && cleared (*ctx.places, pos))
             continue;
@@ -1680,20 +1719,112 @@ namespace moppe::game {
           }
 
           render::ForestInstance inst = present (site);
-          // A spruce carries live limbs almost to the ground. Grow
-          // smaller trees on the cleared shoulder. Let older ones
-          // stand a little taller, keeping the same low-branch limit.
-          if (road.found && road.tier == terrain::WayTier::ForestTrack &&
-              inst.species == ForestForm::Conifer) {
-            const meters_t room = 0.78f * (margin + 0.47f * u::m);
-            if (inst.crown_radius > room) {
-              inst.height = std::min (
-                inst.height,
-                room * (site.age == ForestAge::Sapling ? 5.26f : 6.40f));
-              inst.crown_radius = room;
-            }
+          if (road.found && !orchard) {
+            light_verge (inst, margin);
+            if (road.tier == terrain::WayTier::ForestTrack)
+              fit_verge (inst, margin);
           }
           append (inst, tree_id);
+        }
+      }
+    }
+
+    // The understorey only yields to the canopy: every tree above has
+    // had its say, so nothing planted here can move one. Its stems are
+    // thin enough to push through, and carry no collision or trade.
+    const auto thicket_laps =
+      woodland::grove_laps (width, woodland::Understorey::thicket);
+    for (int gz = gz_begin; gz < gz_end; ++gz) {
+      const auto wgz =
+        static_cast<std::uint32_t> (terrain::wrap_index (gz, int (micro_nz)));
+      for (int gx = gx_begin; gx < gx_end; ++gx) {
+        const auto wgx =
+          static_cast<std::uint32_t> (terrain::wrap_index (gx, int (micro_nx)));
+        for (std::uint32_t k = 0; k < woodland::Understorey::proposals; ++k) {
+          const std::uint32_t identity =
+            lattice_hash (wgx, wgz, ctx.seed ^ ((k + 7u) * 0x9e3779b9u));
+          const proportion_t plant_draw = woodland::draw (identity, 2);
+          const meters_t x =
+            (static_cast<float> (wgx) + hash_lane (identity, 0)) * micro_w;
+          const meters_t z =
+            (static_cast<float> (wgz) + hash_lane (identity, 1)) * micro_d;
+          if (!owns_point (x, z))
+            continue;
+          const PlayStencil stencil (domain, x, z);
+          const auto cover = stencil.sample<map::forest_cover> (generated);
+          if (cover < 0.05f * map::forest_cover[one])
+            continue;
+          const plan_position_t spot = plan_position (x, z);
+          const terrain::RoadSample road = roads.nearest (spot);
+          meters_t margin = terrain::RoadSurface::reach;
+          proportion_t roadside {};
+          if (road.found) {
+            margin = abs (road.across) - road.half_width - road.shoulder;
+            if (margin < verge_of (road))
+              continue;
+            if (road.kind != terrain::Road::Kind::Footpath)
+              roadside = woodland::Understorey::roadside (margin);
+          }
+          const auto thickets = periodic_noise (
+            x / width, z / depth, thicket_laps, ctx.seed ^ 0x3c6ef372u);
+          const proportion_t substrate = woodland::soil_suitability (
+            stencil.sample<map::bedrock_exposure> (generated),
+            stencil.sample<map::alvar_abundance> (generated),
+            sample_coarse_normal (surface, x, z));
+          if (plant_draw >= woodland::Understorey::population (
+                              cover, substrate, roadside, thickets))
+            continue;
+          bool shaded = false;
+          for (int dz = -1; !shaded && dz <= 1; ++dz)
+            for (int dx = -1; !shaded && dx <= 1; ++dx) {
+              const CellSlot& cell =
+                grid[static_cast<std::size_t> (gz + dz - gz0) * span_x +
+                     (gx + dx - gx0)];
+              for (std::uint8_t i = 0; i < cell.count; ++i) {
+                const auto& stem = cell.items[i].tree;
+                const meters_t ddx =
+                  terrain::minimum_image_delta (x - stem.x, width);
+                const meters_t ddz =
+                  terrain::minimum_image_delta (z - stem.z, depth);
+                shaded |=
+                  ddx * ddx + ddz * ddz < woodland::Understorey::stem_room *
+                                            woodland::Understorey::stem_room;
+              }
+            }
+          if (shaded || !stream_roots_dry (surface, water, x, z))
+            continue;
+          const mov::GroundContact patch = mov::mesh_triangle (
+            surface, spot, fine, road.found ? &roads : nullptr);
+          const terrain::TerrainNormal normal =
+            direction_value (patch.normal) * terrain::terrain_normal[one];
+          const position_t pos = at_height (spot, patch.height);
+          if (normal.numerical_value_in (one)[1] < 0.74f ||
+              wet_at (
+                x, z, terrain::surface_elevation_point (patch.height), false) ||
+              (ctx.places && cleared (*ctx.places, pos)))
+            continue;
+
+          render::ForestInstance tree {
+            .root = pos,
+            .ground_normal = normal,
+            .canopy_cover = 0.12f * proportion[one],
+            .moisture = stencil.sample<map::surface_moisture> (generated),
+            .seed = identity,
+            .age = ForestAge::Sapling,
+          };
+          woodland::sprout (tree.species,
+                            tree.height,
+                            tree.crown_radius,
+                            stencil.sample<map::spruce_abundance> (generated),
+                            stencil.sample<map::pine_abundance> (generated),
+                            stencil.sample<map::birch_abundance> (generated),
+                            roadside,
+                            identity);
+          fit_verge (tree, margin);
+          append (
+            tree,
+            understorey_ids |
+              ((wgz * micro_nx + wgx) * woodland::Understorey::proposals + k));
         }
       }
     }

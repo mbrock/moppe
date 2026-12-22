@@ -322,6 +322,61 @@ namespace moppe::game::woodland {
                        .identity = identity };
   }
 
+  // Young trees under and beside the canopy. They come up wherever light
+  // reaches the ground: thickest in the strip a road opens, along the
+  // margins of a stand, and here and there in the gaps inside one. They
+  // stand in thickets with room to see between, not as an even hedge.
+  struct Understorey {
+    static constexpr std::uint32_t proposals = 3;
+    // Nothing grows up into a mature stem.
+    static constexpr meters_t stem_room = 1.15f * u::m;
+    static constexpr meters_t thicket = 19.0f * u::m;
+
+    static proportion_t roadside (meters_t margin) {
+      return (band (0.7f * u::m, 2.2f * u::m, margin) -
+              0.55f * band (6.0f * u::m, 10.5f * u::m, margin))
+               .numerical_value_in (one) *
+             proportion[one];
+    }
+
+    static proportion_t population (map::ForestCover cover,
+                                    proportion_t substrate,
+                                    proportion_t roadside,
+                                    noise_signal_t thickets) {
+      const auto stand = band (0.05f * map::forest_cover[one],
+                               0.34f * map::forest_cover[one],
+                               cover)
+                           .numerical_value_in (one);
+      const auto shade = band (0.34f * map::forest_cover[one],
+                               0.62f * map::forest_cover[one],
+                               cover)
+                           .numerical_value_in (one);
+      const float gaps = std::lerp (0.40f, 0.17f, shade);
+      const float light =
+        std::max (gaps, 0.62f * roadside.numerical_value_in (one));
+      const float clump = std::lerp (
+        0.30f,
+        1.55f,
+        band (0.36f * noise_signal[one], 0.62f * noise_signal[one], thickets)
+          .numerical_value_in (one));
+      return std::min (1.0f,
+                       stand * light * clump *
+                         substrate.numerical_value_in (one)) *
+             proportion[one];
+    }
+  };
+
+  // What a young tree is and how tall it has grown. Spruce waits in the
+  // shade; birch and pine need the open strip by the road.
+  void sprout (ForestForm& form,
+               meters_t& height,
+               meters_t& crown_radius,
+               map::SpruceAbundance spruce,
+               map::PineAbundance pine,
+               map::BirchAbundance birch,
+               proportion_t roadside,
+               std::uint32_t identity);
+
   TreeSizeFactor size_for_age (ForestAge age, std::uint32_t identity);
 
   // Assign species, age and stature to a wild tree after the spacing test.

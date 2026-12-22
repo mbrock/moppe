@@ -85,6 +85,11 @@ def main():
   p_grid.add_argument("--span", type=float, default=400.0)
   p_grid.add_argument("--samples", type=int, default=11)
 
+  p_stand = sub.add_parser("stand", help="Trees per hectare by distance from the road")
+  p_stand.add_argument("x", type=float)
+  p_stand.add_argument("z", type=float)
+  p_stand.add_argument("--reach", type=float, default=100.0)
+
   p_find = sub.add_parser(
       "find", help="Find scenic spots, places, summits, waterfalls, or rivers"
   )
@@ -261,6 +266,8 @@ def main():
         "span": args.span,
         "samples": args.samples,
     }
+  elif args.subcmd == "stand":
+    payload = {"cmd": "stand", "x": args.x, "z": args.z, "reach": args.reach}
   elif args.subcmd == "find":
     payload = {"cmd": "find", "kind": args.kind, "limit": args.limit}
     if args.near:

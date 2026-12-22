@@ -285,10 +285,20 @@ namespace moppe::map {
   // A closed canopy stands where the trees that close one -- spruce, then
   // birch -- hold the ground; pine and fell birch stand open, and the
   // forest plan plants them sparse itself.
-  ForestCoverMap analyze_forest_cover (const TreeHabitatMap& habitat,
-                                       const terrain::TrailUseMap& use,
-                                       const VegetationMap& vegetation,
-                                       std::uint32_t seed);
+  //
+  // The road planner looks for ground already opened by the trails, so it
+  // reads a forest felled along them. The finished world keeps the stand
+  // whole: a cell can be twenty metres across, and a ride cut that wide
+  // leaves the road in a park. Each tree is checked against the actual
+  // deck and shoulder as it is planted.
+  enum class RouteClearing : std::uint8_t { felled, none };
+
+  ForestCoverMap
+  analyze_forest_cover (const TreeHabitatMap& habitat,
+                        const terrain::TrailUseMap& use,
+                        const VegetationMap& vegetation,
+                        std::uint32_t seed,
+                        RouteClearing clearing = RouteClearing::felled);
 
   // ---- Cache ----
   //

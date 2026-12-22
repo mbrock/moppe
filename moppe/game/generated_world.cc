@@ -276,6 +276,7 @@ namespace moppe::game {
                                const terrain::FloodField& standing_water,
                                const terrain::LakeCensus& lakes,
                                const terrain::DrainageGraph& drainage,
+                               map::RouteClearing clearing,
                                bool keep_context = false) {
     const meters_t water_level = recipe.water_datum ();
     terrain::MoistureMap moisture =
@@ -320,8 +321,8 @@ namespace moppe::game {
       context->release_rock_columns ();
       return map_values;
     }();
-    map::ForestCoverMap cover =
-      map::analyze_forest_cover (habitat, use, vegetation, cover_seed (recipe));
+    map::ForestCoverMap cover = map::analyze_forest_cover (
+      habitat, use, vegetation, cover_seed (recipe), clearing);
 
     return std::tuple (std::move (moisture),
                        std::move (habitat),
@@ -361,8 +362,12 @@ namespace moppe::game {
         cache->vegetation.reset ();
         map::DisturbanceMap fresh_disturbance =
           map::undisturbed (geometry.domain ());
-        map::ForestCoverMap fresh_cover = map::analyze_forest_cover (
-          cached_habitat, use, cached_vegetation, cover_seed (recipe));
+        map::ForestCoverMap fresh_cover =
+          map::analyze_forest_cover (cached_habitat,
+                                     use,
+                                     cached_vegetation,
+                                     cover_seed (recipe),
+                                     map::RouteClearing::none);
         return std::tuple (std::move (cached_moisture),
                            std::move (cached_habitat),
                            std::move (fresh_disturbance),
@@ -375,6 +380,7 @@ namespace moppe::game {
                                                    standing_water,
                                                    lakes,
                                                    drainage,
+                                                   map::RouteClearing::none,
                                                    cache != nullptr);
       if (cache)
         cache->vegetation_context = std::move (ctx);
@@ -445,8 +451,14 @@ namespace moppe::game {
     auto [standing_water, lakes, drainage] =
       drain_surface (geometry, recipe, {}, std::move (cache.standing_water));
     auto [moisture, habitat, disturbance, vegetation, cover, context] =
-      read_vegetation (
-        geometry, recipe, trails.use, standing_water, lakes, drainage, true);
+      read_vegetation (geometry,
+                       recipe,
+                       trails.use,
+                       standing_water,
+                       lakes,
+                       drainage,
+                       map::RouteClearing::felled,
+                       true);
     auto routes = plan_network (geometry,
                                 recipe,
                                 trails,
@@ -497,6 +509,7 @@ namespace moppe::game {
                          standing_water,
                          lakes,
                          drainage,
+                         map::RouteClearing::felled,
                          cache != nullptr);
       const auto road_ground = road_ground_from (cover, vegetation, moisture);
       terrain::RoadNetwork planned;
@@ -606,8 +619,8 @@ namespace moppe::game {
     log_vegetation (vegetation, water, geometry);
     map::TreeHabitatMap habitat = extract<map::TreeHabitatMap> (readings);
     terrain::TrailUseMap use = extract<terrain::TrailUseMap> (readings);
-    map::ForestCoverMap cover =
-      map::analyze_forest_cover (habitat, use, vegetation, cover_seed (recipe));
+    map::ForestCoverMap cover = map::analyze_forest_cover (
+      habitat, use, vegetation, cover_seed (recipe), map::RouteClearing::none);
     install (readings, std::move (habitat));
     install (readings, std::move (use));
     install (readings, std::move (vegetation));

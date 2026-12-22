@@ -1022,7 +1022,8 @@ namespace moppe::map {
                                            SpruceAbundance spruce_val,
                                            BirchAbundance birch_val,
                                            noise_signal_t stands,
-                                           noise_signal_t breaks) {
+                                           noise_signal_t breaks,
+                                           RouteClearing clearing) {
       constexpr auto signal = noise_signal[one];
       const noise_signal_t mosaic = 0.72f * stands + 0.28f * breaks;
       const proportion_t habitable =
@@ -1036,7 +1037,9 @@ namespace moppe::map {
         band (gate - 0.085f * signal, gate + 0.085f * signal, mosaic);
       constexpr auto trail = map::trail_influence[one];
       const proportion_t route_clearance =
-        whole - 0.96f * band (0.35f * trail, 0.65f * trail, trail_val);
+        clearing == RouteClearing::felled
+          ? whole - 0.96f * band (0.35f * trail, 0.65f * trail, trail_val)
+          : whole;
       const proportion_t settled_clearance = whole - home_val;
       const proportion_t thickness = 0.45f * part + 0.55f * habitable;
       const proportion_t closing = spruce_val + 0.8f * birch_val;
@@ -1539,7 +1542,8 @@ namespace moppe::map {
                                                         spruce_col[i],
                                                         birch_col[i],
                                                         stands[k],
-                                                        breaks[k]);
+                                                        breaks[k],
+                                                        RouteClearing::none);
             }
           }
         }
@@ -1582,7 +1586,8 @@ namespace moppe::map {
                                                       spruce_col[i],
                                                       birch_col[i],
                                                       stands,
-                                                      breaks);
+                                                      breaks,
+                                                      RouteClearing::none);
           }
         }
       }
@@ -1682,7 +1687,8 @@ namespace moppe::map {
   ForestCoverMap analyze_forest_cover (const TreeHabitatMap& habitat,
                                        const terrain::TrailUseMap& use,
                                        const VegetationMap& vegetation,
-                                       std::uint32_t seed) {
+                                       std::uint32_t seed,
+                                       RouteClearing clearing) {
     if (use.domain () != habitat.domain () ||
         vegetation.domain () != habitat.domain ())
       throw std::invalid_argument (
@@ -1748,7 +1754,8 @@ namespace moppe::map {
                                                       spruce_col[i],
                                                       birch_col[i],
                                                       stands[k],
-                                                      breaks[k]);
+                                                      breaks[k],
+                                                      clearing);
           }
         }
         for (; col < width; ++col) {
@@ -1769,7 +1776,8 @@ namespace moppe::map {
                                                     spruce_col[i],
                                                     birch_col[i],
                                                     stands,
-                                                    breaks);
+                                                    breaks,
+                                                    clearing);
         }
       }
     });

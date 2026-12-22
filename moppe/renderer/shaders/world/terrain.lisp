@@ -2168,13 +2168,68 @@
                            (+ d (* 1.95 edge)))))
     (max seam bank)))
 
+;;; Birch and aspen leaves lying on a road under trees. AT is in road
+;;; metres. X-Z hold the leaves' colour in display space, W how much of
+;;; the pixel they cover. Beyond the size of a leaf, use the mean.
+(define-shader-function fallen-leaves (at density footprint)
+  (let* ((pitch 0.105)
+         (far (smoothstep 0.022 0.070 footprint))
+         (mean (vec4 0.66 0.49 0.17 (* 0.30 density))))
+    (counted-fold (layer (uint 2) cover (* mean (vec4 1.0 1.0 1.0 far)))
+      (let* ((shift (* (float layer) 0.437))
+             (site (+ (/ at pitch) (vec2 shift (* 1.7 shift))))
+             (cell (floor site))
+             (id (+ (cell-identity cell)
+                    (uvec2 (* layer (uint 7919)) (uint 0))))
+             (lies (plant-hash id (uint 3)))
+             (turn (* 6.2831853 (plant-hash id (uint 4))))
+             (size (+ 0.72 (* 0.50 (plant-hash id (uint 5)))))
+             (centre (+ (vec2 0.5 0.5)
+                        (* 0.42 (- (vec2 (plant-hash id (uint 6))
+                                         (plant-hash id (uint 7)))
+                                   (vec2 0.5 0.5)))))
+             (p (- (- site cell) centre))
+             (c (cos turn))
+             (sn (sin turn))
+             (q (/ (vec2 (- (* c (swizzle p :x)) (* sn (swizzle p :y)))
+                         (+ (* sn (swizzle p :x)) (* c (swizzle p :y))))
+                   size))
+             ;; Broad at the stalk, drawn out to a point.
+             (wide (* 0.175 (- 1.0 (* 1.35 (swizzle q :x)))))
+             (r (sqrt (+ (* 17.0 (swizzle q :x) (swizzle q :x))
+                         (/ (* (swizzle q :y) (swizzle q :y))
+                            (max 0.004 (* wide wide))))))
+             (soft (clamp (/ footprint 0.021) 0.06 0.8))
+             (leaf (* (- 1.0 far) (step lies density)
+                      (- 1.0 (smoothstep (- 1.0 soft) (+ 1.0 soft) r))))
+             (rib (- 1.0 (* 0.22 (- 1.0 (smoothstep 0.0 0.030
+                                          (abs (swizzle q :y)))))))
+             (age (plant-hash id (uint 8)))
+             (tint (mix (mix (vec3 0.86 0.68 0.18) (vec3 0.79 0.47 0.12)
+                             (smoothstep 0.30 0.62 age))
+                        (vec3 0.40 0.265 0.15) (smoothstep 0.66 0.90 age)))
+             (kept (max (swizzle cover :w) 0.0)))
+        (vec4 (mix (swizzle cover :xyz) (* tint rib) leaf)
+              (+ kept (* leaf (- 1.0 kept))))))))
+
+;;; Traffic sweeps the wheel lanes. Leaves gather along the ridge
+;;; between them and drift thickest against the grass at either side.
+(define-shader-function leaf-drift (along across half-width canopy patch)
+  (let* ((wheel (abs (- (abs (- across (wheel-drift along))) 1.2)))
+         (swept (- 1.0 (smoothstep 0.16 0.62 wheel)))
+         (side (smoothstep (- half-width 1.5) (+ half-width 0.1)
+                           (abs across))))
+    (* (smoothstep 0.10 0.55 canopy)
+       (mix (+ 0.09 (* 0.62 side)) 0.022 swept)
+       (mix 0.45 1.45 patch))))
+
 ;;; Use the mean stone colour in the bed at every footprint. The
 ;;; two grain populations in close-gravel carry the actual facets.
 (define-shader-function gravel-grains (micro fleck along across is-track)
   (let* ((grain (swizzle micro :x))
          (pebble (swizzle micro :w))
          (tone (stone-tone pebble))
-         (stone (mix (vec3 0.34 0.31 0.28) (vec3 0.76 0.72 0.65) tone))
+         (stone (mix (vec3 0.38 0.33 0.27) (vec3 0.70 0.63 0.52) tone))
          ;; Compressed fines in the wheel paths, looser pale gravel
          ;; along the edges. Offset wear slightly from the deepest rut.
          (shifted (- across (wheel-drift along)))
@@ -2186,7 +2241,7 @@
          (rim (- 1.0 (smoothstep 0.035 0.18 (abs (- line 0.34)))))
          (chips (+ (mix 0.235 0.047 worn)
                    (* 0.17 rim (mix 0.3 1.5 grain))))
-         (fines (* (mix (vec3 0.43 0.373 0.316) (vec3 0.58 0.535 0.461) fleck)
+         (fines (* (mix (vec3 0.45 0.375 0.290) (vec3 0.61 0.535 0.425) fleck)
                    (mix 0.79 1.16 grain))))
     ;; Dust dries pale in the compressed tracks. A thin strip of
     ;; coarser grit gathers where the wheels push it aside.
@@ -2302,7 +2357,7 @@
          (fleck (swizzle meso :x))
          (far (smoothstep 0.3 1.5 edge-width))
          (gravel (gravel-grains micro fleck along across is-track))
-         (gravel (mix gravel (* (vec3 0.55 0.51 0.44) (mix 0.94 1.04 fleck))
+         (gravel (mix gravel (* (vec3 0.56 0.50 0.40) (mix 0.94 1.04 fleck))
                       far))
          (sod (only-where (> is-track 0.5) 0.0
                 (track-cover along across half-width)))
@@ -2421,9 +2476,13 @@
                            (mix 0.36 1.0 (swizzle rv-use :y)))))
      (vec2 (* (max (road-point-found rv-road) (road-point-deck rv-road))
               (step (* 0.13 (road-point-faint rv-road)) rv-inward))
+           ;; The county mows beside its asphalt. On a gravel road
+           ;; through the woods brush leans right in to the wheel tracks.
            (* rv-built rv-mow-scale
-              (- 1.0 (smoothstep (+ rv-tread 1.6) (+ rv-tread 3.0)
-                                 (+ rv-d rv-fray)))))))
+              (- 1.0 (smoothstep
+                      (+ rv-tread (mix 0.25 1.6 (road-point-paved rv-road)))
+                      (+ rv-tread (mix 1.30 3.0 (road-point-paved rv-road)))
+                      (+ rv-d rv-fray)))))))
 
 ;;; Keep the short grass and every larger plant clear of the same vault.
 ;;; The shoulder lane carries additional headroom for the contact wire.
@@ -3880,6 +3939,20 @@
           (albedo-peb
             (only-where (> (abs (swizzle trace :w)) 0.00012) albedo-peb
               (broken-turf albedo-peb trace micro)))
+          ,@(when ribbon-p
+               `((leaf-share
+                   (* (- 1.0 snow-share) (- 1.0 puddle) (- 1.0 flag-w)
+                      (leaf-drift road-on road-side road-half
+                                  (dry-ground-canopy-density ,dry)
+                                  (value-noise (* stripe 0.9)))))
+                 (albedo-peb
+                   (only-where (> leaf-share 0.004) albedo-peb
+                     (let* ((leaves (fallen-leaves stripe leaf-share
+                                                   ,footprint)))
+                       (mix albedo-peb
+                            (* (srgb (swizzle leaves :xyz))
+                               (- 1.0 (* 0.30 wet)))
+                            (swizzle leaves :w)))))))
           (albedo (* albedo-peb (- 1.0 (swizzle trace :z))
                      (ground-colour-variation metres ,footprint
                          (dry-ground-base-rough ,dry) compaction
