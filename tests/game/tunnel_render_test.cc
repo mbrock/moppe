@@ -58,8 +58,13 @@ MOPPE_TEST (road_lining_starts_at_the_physical_clearance_profile) {
   road.build_lining (dl, sections, nullptr, nullptr, 9921);
   check_faces (dl);
   MOPPE_CHECK (!dl.state ().enclosed);
-  MOPPE_CHECK (dl.vertices ().size () ==
-               (sections.size () - 1) * road.segments * 6);
+  const auto lining = (sections.size () - 1) * road.segments * 6;
+  const auto vertices = std::span (dl.vertices ());
+  MOPPE_CHECK (vertices.size () > lining);
+  for (const auto& bolt : vertices.subspan (lining)) {
+    const auto s = bolt.pz * m;
+    MOPPE_CHECK (std::min (s, sections.back ().along - s) > 6.f * m);
+  }
   for (int i = 0; i <= road.segments; ++i) {
     auto [x, y] = road.point (i);
     if (y >= road.spring)
@@ -75,7 +80,7 @@ MOPPE_TEST (road_lining_starts_at_the_physical_clearance_profile) {
                abs (v.pz * m - st.along) < .001f * m;
       }));
   }
-  for (const auto& v : dl.vertices ()) {
+  for (const auto& v : vertices.first (lining)) {
     const auto s = v.pz * m;
     const auto light =
       road.portal_light (std::min (s, sections.back ().along - s));

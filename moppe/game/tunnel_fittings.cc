@@ -233,6 +233,91 @@ namespace moppe::game {
               alloy);
     }
 
+    // A reversible jet fan: a galvanised casing between two silencers,
+    // flared bellmouths behind wire guards, slung from the vault on two
+    // strapped hangers whose rods run on into the drill holes.
+    void
+    jet_fan (render::DrawList& dl, const TunnelProfile& profile, meters_t x) {
+      const auto across = scalar_value (x / profile.half_width);
+      const auto vault =
+        profile.spring + profile.rise * (1.f - across * across);
+      const auto r = .4f * m;
+      const auto y = vault - .52f * m;
+      const auto anchor = vault + .45f * m;
+      dl.material (.62f, .42f, .05f);
+      emit_cyl_z (dl, x, y, -1.05f * m, 1.05f * m, r, r, 18, zinc, iron);
+      for (int end : { -1, 1 }) {
+        const auto sleeve = [&] (meters_t a,
+                                 meters_t b,
+                                 meters_t inner,
+                                 meters_t outer,
+                                 DisplayColor metal,
+                                 DisplayColor cap) {
+          if (end < 0) {
+            std::swap (a, b);
+            std::swap (inner, outer);
+          }
+          emit_cyl_z (dl, x, y, end * a, end * b, inner, outer, 18, metal, cap);
+        };
+        sleeve (1.05f * m, 1.84f * m, .43f * m, .43f * m, alloy, rubber);
+        sleeve (1.02f * m, 1.09f * m, .455f * m, .455f * m, iron, iron);
+        sleeve (1.84f * m, 1.9f * m, .43f * m, .49f * m, zinc, rubber);
+        for (int bar = -2; bar <= 2; ++bar) {
+          const auto h = bar * .16f;
+          const auto chord = 2.f * std::sqrt (.45f * .45f - h * h);
+          part (dl,
+                x,
+                y + h * m,
+                end * 1.915f * m,
+                chord * m,
+                .016f * m,
+                .014f * m,
+                iron);
+        }
+        part (dl, x, y, end * 1.922f * m, .016f * m, .88f * m, .012f * m, iron);
+        // The hanger, strapped round the casing.
+        const auto band = end * .72f * m;
+        emit_cyl_z (dl,
+                    x,
+                    y,
+                    band - .035f * m,
+                    band + .035f * m,
+                    .415f * m,
+                    .415f * m,
+                    18,
+                    iron,
+                    iron);
+        part (dl, x, y + .44f * m, band, .78f * m, .06f * m, .08f * m, iron);
+        for (int s : { -1, 1 })
+          part (dl,
+                x + s * .33f * m,
+                (y + .44f * m + anchor) * .5f,
+                band,
+                .035f * m,
+                anchor - y - .44f * m,
+                .035f * m,
+                alloy);
+      }
+      // Terminal box and its flexible conduit up to the crown cable.
+      const auto inward = x > meters_t {} ? -1.f : 1.f;
+      part (dl,
+            x + inward * .43f * m,
+            y + .12f * m,
+            m0,
+            .12f * m,
+            .2f * m,
+            .26f * m,
+            iron);
+      part (dl,
+            x + inward * .43f * m,
+            (y + .22f * m + vault) * .5f,
+            m0,
+            .03f * m,
+            vault - y - .22f * m,
+            .03f * m,
+            rubber);
+    }
+
     // Follow the grade between adjacent supports. The conduit and its
     // saddle are modelled once for each bay, with a continuous cap on
     // the cast wall. End bands conceal small changes in direction.
@@ -375,6 +460,26 @@ namespace moppe::game {
         dl.translate (displacement (m0, m0, 2.45f * m));
         fire_station (dl, i % 8 == 1 ? 1 : -1, width);
       }
+      dl.pop ();
+    }
+    // Longitudinal ventilation: a pair of jet fans in every 250 m of a
+    // road bore over 120 m, offset from the luminaires, clear of a
+    // 4 m load in either lane.
+    const int fans =
+      rail || length < 120.f * m
+        ? 0
+        : std::max (1, int (std::lround (meters_value (length) / 250.f)));
+    j = 0;
+    for (int f = 0; f < fans; ++f) {
+      const auto s = length * ((f + .5f) / fans) + 7.5f * m;
+      while (j + 2 < stations.size () && stations[j + 1].along < s)
+        ++j;
+      const auto& a = stations[j];
+      const auto& b = stations[j + 1];
+      const auto t = scalar_value ((s - a.along) / (b.along - a.along));
+      frame (a.centre + (b.centre - a.centre) * t, a.forward, s);
+      for (int side : { -1, 1 })
+        jet_fan (dl, profile, side * 1.25f * m);
       dl.pop ();
     }
     dl.pop ();

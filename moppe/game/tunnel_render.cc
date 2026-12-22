@@ -21,6 +21,7 @@
 namespace moppe::game {
   namespace {
     constexpr auto m = u::m;
+    using mesh_primitives::world_up;
 
     constexpr DisplayColor asphalt_dark { .255f, .255f, .25f };
     constexpr DisplayColor asphalt_track { .215f, .217f, .22f };
@@ -179,6 +180,72 @@ namespace moppe::game {
     }
 
     constexpr int arch_segments = TunnelProfile::segments;
+
+    // One sample of the drilled vault, shared by the lining and the
+    // bolts pinned into it.
+    struct RockSample {
+      displacement_t at {};
+      scale_factor_t lift {};
+      proportion_t seep {};
+    };
+    using RockRing = std::array<RockSample, arch_segments + 1>;
+
+    meters_t station_depth (std::span<const TunnelStation> stations,
+                            std::size_t row) {
+      const auto length = stations.back ().along;
+      return std::min (stations[row].along, length - stations[row].along);
+    }
+
+    std::vector<RockRing> rock_rings (const TunnelProfile& profile,
+                                      std::span<const TunnelStation> stations,
+                                      std::uint32_t seed) {
+      std::vector<RockRing> rings (stations.size ());
+      for (std::size_t r = 0; r < stations.size (); ++r) {
+        const auto& st = stations[r];
+        const auto exposure =
+          smoothstep (3.4f, 6.f, meters_value (station_depth (stations, r)));
+        for (int k = 0; k <= arch_segments; ++k) {
+          auto [x, y] = profile.point (k);
+          const int level = std::min (k, arch_segments - k);
+          const auto rise_dir = y - profile.spring;
+          const auto radius = hypot (plan_displacement (x, rise_dir));
+          const auto dx = scalar_value (x / radius);
+          const auto dy = scalar_value (rise_dir / radius);
+          auto& sample = rings[r][k];
+          // Successive drill cuts break out along oblique joint sets.
+          // Couple broad splits across stations, leave the plinth straight.
+          const int i = int (r);
+          const auto patch = rock_relief (seed, (i + k / 4) / 3, k / 3);
+          const auto chip = rock_relief (seed + 97U, i, k);
+          const auto damp =
+            hash_unit (seed ^ (std::uint32_t ((i + k / 5) / 2) * 51749U));
+          sample.seep = smoothstep (.52f, .97f, damp.numerical_value_in (one)) *
+                        proportion[one];
+          sample.lift = .61f * patch + .39f * chip;
+          const auto relief =
+            level <= 2
+              ? meters_t {}
+              : exposure *
+                  (.064f + .225f * sample.lift.numerical_value_in (one)) * m;
+          if (level == 0)
+            y -= .25f * m;
+          sample.at = st.centre + along (st.left, x + dx * relief) +
+                      displacement ({}, y + dy * relief, {});
+        }
+      }
+      return rings;
+    }
+
+    direction_t
+    rock_normal (const std::vector<RockRing>& rings, std::size_t r, int k) {
+      const auto last = rings.size () - 1;
+      const auto& row = rings[r];
+      const auto across = displacement_value (
+        row[std::min (arch_segments, k + 1)].at - row[std::max (0, k - 1)].at);
+      const auto run = displacement_value (rings[std::min (r + 1, last)][k].at -
+                                           rings[r ? r - 1 : r][k].at);
+      return unit_direction (normalized (cross (across, run)));
+    }
   }
 
   // Approximate solid angle of the portal as seen from each station.
@@ -208,9 +275,8 @@ namespace moppe::game {
                                     std::uint32_t seed) const {
     if (stations.size () < 2)
       return;
-    const auto length = stations.back ().along;
     const auto depth = [&] (std::size_t row) {
-      return std::min (stations[row].along, length - stations[row].along);
+      return station_depth (stations, row);
     };
     // A continuous strip follows the surveyed grade. The first and last
     // few rings are cast against the portal and end on an actual joint.
@@ -225,57 +291,15 @@ namespace moppe::game {
       const auto [x1, y1] = point (k);
       arc[k] = arc[k - 1] + hypot (plan_displacement (x1 - x0, y1 - y0));
     }
-    struct Sample {
-      displacement_t at {};
-      scale_factor_t lift {};
-      proportion_t seep {};
-    };
-    std::vector<std::array<Sample, segments + 1>> rings (stations.size ());
-    for (std::size_t r = 0; r <= last; ++r) {
-      const auto& st = stations[r];
-      const auto exposure = smoothstep (3.4f, 6.f, meters_value (depth (r)));
-      for (int k = 0; k <= segments; ++k) {
-        auto [x, y] = point (k);
-        const int level = std::min (k, segments - k);
-        const auto rise_dir = y - spring;
-        const auto radius = hypot (plan_displacement (x, rise_dir));
-        const auto dx = scalar_value (x / radius);
-        const auto dy = scalar_value (rise_dir / radius);
-        auto& sample = rings[r][k];
-        // Successive drill cuts break out along oblique joint sets.
-        // Couple broad splits across stations, leave the plinth straight.
-        const int i = int (r);
-        const auto patch = rock_relief (seed, (i + k / 4) / 3, k / 3);
-        const auto chip = rock_relief (seed + 97U, i, k);
-        const auto damp =
-          hash_unit (seed ^ (std::uint32_t ((i + k / 5) / 2) * 51749U));
-        sample.seep = smoothstep (.52f, .97f, damp.numerical_value_in (one)) *
-                      proportion[one];
-        sample.lift = .61f * patch + .39f * chip;
-        const auto relief =
-          level <= 2
-            ? meters_t {}
-            : exposure *
-                (.064f + .225f * sample.lift.numerical_value_in (one)) * m;
-        if (level == 0)
-          y -= .25f * m;
-        sample.at = st.centre + along (st.left, x + dx * relief) +
-                    displacement ({}, y + dy * relief, {});
-      }
-    }
+    const auto rings = rock_rings (*this, stations, seed);
 
     dl.push ();
     dl.state ().enclosed = true;
     const auto vertex = [&] (std::size_t r, int k, bool cast) {
       const auto& st = stations[r];
-      const auto& row = rings[r];
-      const auto& v = row[k];
+      const auto& v = rings[r][k];
       const int level = std::min (k, segments - k);
-      const auto across = displacement_value (
-        row[std::min (segments, k + 1)].at - row[std::max (0, k - 1)].at);
-      const auto run = displacement_value (rings[std::min (r + 1, last)][k].at -
-                                           rings[r ? r - 1 : r][k].at);
-      dl.normal (normalized (cross (across, run)));
+      dl.normal (rock_normal (rings, r, k));
       dl.occlusion (portal_light (depth (r)));
       const auto wash = v.seep.numerical_value_in (one);
       if (cast) {
@@ -314,6 +338,59 @@ namespace moppe::game {
         }
       }
       dl.end ();
+    }
+
+    // Stagger the bearing plates on the same drilled faces. Leave the
+    // cast collars free of bolts.
+    constexpr DisplayColor rust { .27f, .215f, .175f };
+    constexpr DisplayColor galvanised { .5f, .51f, .5f };
+    constexpr DisplayColor nut { .16f, .15f, .14f };
+    dl.set_texture (nullptr);
+    dl.material (.55f, .58f, .04f);
+    for (std::size_t r = 1; r + 1 < stations.size (); r += 2) {
+      if (depth (r) < 6.5f * m)
+        continue;
+      dl.occlusion (portal_light (depth (r)));
+      const auto& st = stations[r];
+      const int row = int (r / 2);
+      for (int k = 3 + 2 * (row % 2); k <= segments - 3; k += 4) {
+        const auto key = seed ^ (std::uint32_t (r) * 2654435761U) ^
+                         (std::uint32_t (k) * 40503U);
+        const auto roll = hash_unit (key).numerical_value_in (one);
+        if (roll < .12f)
+          continue;
+        const auto n = rock_normal (rings, r, k);
+        const auto& nv = direction_value (n);
+        const auto& f = direction_value (st.forward);
+        const auto t = unit_direction (normalized (f - nv * dot (f, nv)));
+        const auto w = unit_direction (cross (nv, direction_value (t)));
+        const auto at = rings[r][k].at;
+        const auto plate = roll < .34f ? rust : galvanised;
+        // Only the face of the 8 mm plate shows.
+        const auto corner = [&] (int a, int b) {
+          return at + along (n, .008f * m) + along (t, a * .075f * m) +
+                 along (w, b * .075f * m);
+        };
+        emit_quad (dl,
+                   corner (-1, -1),
+                   corner (1, -1),
+                   corner (1, 1),
+                   corner (-1, 1),
+                   n,
+                   plate,
+                   plate,
+                   plate,
+                   plate);
+        emit_oriented_box (dl,
+                           at + along (n, .04f * m),
+                           n,
+                           t,
+                           w,
+                           .028f * m,
+                           .021f * m,
+                           .021f * m,
+                           nut);
+      }
     }
     dl.pop ();
   }
@@ -639,6 +716,303 @@ namespace moppe::game {
       }
     }
 
+    // How the headwall was poured, and how it has weathered since. Each
+    // mark lies a few millimetres proud of the board-formed face and
+    // shares its texture projection, so its edges read as joints, cone
+    // plugs and runoff, never as separate panels.
+    struct Headwall {
+      const TunnelProfile& profile;
+      displacement_t front;
+      direction_t out;
+      direction_t side;
+      meters_t outer_w;
+      meters_t outer_h;
+
+      // Half the clear opening at a height, arch voussoirs included.
+      meters_t opening (meters_t y) const {
+        constexpr meters_t band = .62f * m;
+        const auto crown = profile.spring + profile.rise;
+        if (y >= crown + band)
+          return {};
+        if (y <= profile.spring)
+          return profile.half_width + band;
+        const auto t = std::clamp (
+          scalar_value ((y - profile.spring) / (profile.rise + band)),
+          0.f,
+          1.f);
+        return (profile.half_width + band) * std::sqrt (1.f - t);
+      }
+
+      displacement_t at (meters_t x, meters_t y, meters_t proud) const {
+        return front + along (side, x) + along (world_up, y) +
+               along (out, proud);
+      }
+
+      void patch (render::DrawList& dl,
+                  meters_t x0,
+                  meters_t x1,
+                  meters_t y0,
+                  meters_t y1,
+                  meters_t proud,
+                  DisplayColor low,
+                  DisplayColor high) const {
+        emit_quad (dl,
+                   at (x0, y0, proud),
+                   at (x1, y0, proud),
+                   at (x1, y1, proud),
+                   at (x0, y1, proud),
+                   out,
+                   low,
+                   low,
+                   high,
+                   high);
+      }
+
+      // A horizontal mark split around the opening.
+      void course (render::DrawList& dl,
+                   meters_t y,
+                   meters_t h,
+                   meters_t proud,
+                   DisplayColor c) const {
+        const auto gap = std::max (opening (y - h), opening (y + h));
+        if (gap <= meters_t {}) {
+          patch (dl, -outer_w, outer_w, y - h, y + h, proud, c, c);
+          return;
+        }
+        for (int s : { -1, 1 }) {
+          const auto a = s * gap;
+          const auto b = s * outer_w;
+          patch (
+            dl, std::min (a, b), std::max (a, b), y - h, y + h, proud, c, c);
+        }
+      }
+
+      void build (render::DrawList& dl, std::uint32_t seed) const {
+        const auto joint =
+          scale_display (portal_concrete, .58f * scale_factor[one]);
+        const auto plug =
+          scale_display (portal_concrete, .47f * scale_factor[one]);
+        // Lifts of 2.4 m with a rebate at each cold joint, and two
+        // full-height contraction joints clear of the voussoirs.
+        for (meters_t y = 2.4f * m; y < outer_h - .5f * m; y += 2.4f * m)
+          course (dl, y, .014f * m, .003f * m, joint);
+        for (int s : { -1, 1 }) {
+          const auto x = s * (profile.half_width + 1.62f * m);
+          patch (dl,
+                 x - .012f * m,
+                 x + .012f * m,
+                 -.3f * m,
+                 outer_h - .3f * m,
+                 .003f * m,
+                 joint,
+                 joint);
+        }
+        // Form-tie cones on the 0.9 by 0.6 m grid of the panels.
+        for (meters_t y = .45f * m; y < outer_h - .35f * m; y += .6f * m)
+          for (meters_t x = -outer_w + .45f * m; x < outer_w - .3f * m;
+               x += .9f * m) {
+            if (abs (x) < opening (y) + .2f * m)
+              continue;
+            if (abs (abs (x) - profile.half_width - 1.62f * m) < .2f * m)
+              continue;
+            patch (dl,
+                   x - .022f * m,
+                   x + .022f * m,
+                   y - .022f * m,
+                   y + .022f * m,
+                   .004f * m,
+                   plug,
+                   plug);
+          }
+        // Runoff from under the drip, darkest at the top, ending where
+        // the voussoirs throw it off. The lower end matches the face.
+        const auto top = outer_h - .27f * m;
+        int i = 0;
+        for (meters_t x = -outer_w + .18f * m; x < outer_w - .2f * m;
+             x += .42f * m, ++i) {
+          const auto a = hash_unit (seed ^ (std::uint32_t (i) * 2246822519U))
+                           .numerical_value_in (one);
+          const auto b = hash_unit (seed ^ (std::uint32_t (i) * 3266489917U))
+                           .numerical_value_in (one);
+          if (a < .3f)
+            continue;
+          const auto cx = x + (b - .5f) * .3f * m;
+          const auto half = (.035f + .11f * b * b) * m;
+          auto bottom = top - (.6f + 3.6f * a * a * a) * m;
+          while (bottom < top - .3f * m && abs (cx) - half < opening (bottom))
+            bottom += .1f * m;
+          if (bottom >= top - .3f * m)
+            continue;
+          const auto stain = scale_display (
+            portal_concrete, (.63f + .2f * b) * scale_factor[one]);
+          patch (dl,
+                 cx - half,
+                 cx + half,
+                 bottom,
+                 top,
+                 .002f * m,
+                 portal_concrete,
+                 stain);
+        }
+        // Scuppers drain the parapet at both ends, with long algae
+        // tracks down to the footing.
+        for (int s : { -1, 1 })
+          patch (dl,
+                 s * (outer_w - .55f * m) - .16f * m,
+                 s * (outer_w - .55f * m) + .16f * m,
+                 .25f * m,
+                 outer_h - .45f * m,
+                 .0025f * m,
+                 portal_concrete,
+                 DisplayColor (.29f, .31f, .27f));
+        dl.set_texture (nullptr);
+        dl.material (.5f, .5f, .05f);
+        for (int s : { -1, 1 })
+          emit_oriented_box (
+            dl,
+            at (s * (outer_w - .55f * m), outer_h - .38f * m, .2f * m),
+            out,
+            world_up,
+            side,
+            .2f * m,
+            .05f * m,
+            .08f * m,
+            DisplayColor (.36f, .37f, .37f));
+      }
+
+      // A galvanised guard on the coping, returned back over the collar.
+      void
+      parapet (render::DrawList& dl, meters_t coping, meters_t collar) const {
+        constexpr DisplayColor zinc { .52f, .54f, .54f };
+        dl.set_texture (nullptr);
+        dl.material (.62f, .46f, .04f);
+        const auto span = outer_w + .14f * m;
+        const auto setback = .1f * m;
+        const auto post = [&] (meters_t x, meters_t z) {
+          emit_oriented_box (dl,
+                             at (x, coping + .55f * m, z),
+                             out,
+                             world_up,
+                             side,
+                             .03f * m,
+                             .55f * m,
+                             .03f * m,
+                             zinc);
+          emit_oriented_box (dl,
+                             at (x, coping + .006f * m, z),
+                             out,
+                             world_up,
+                             side,
+                             .07f * m,
+                             .006f * m,
+                             .07f * m,
+                             zinc);
+        };
+        const int bays =
+          std::max (2, int (std::ceil (meters_value (span) / .8f)));
+        for (int b = 0; b <= bays; ++b)
+          post (-span + 2 * span * (float (b) / bays), setback);
+        for (int s : { -1, 1 })
+          for (meters_t z = setback - 1.5f * m; z > -collar; z -= 1.5f * m)
+            post (s * span, z);
+        for (const auto [h, r] : { std::pair { 1.1f * m, .03f * m },
+                                   std::pair { .58f * m, .02f * m },
+                                   std::pair { .12f * m, .01f * m } }) {
+          const auto plate = r <= .01f * m;
+          emit_oriented_box (dl,
+                             at ({}, coping + h, setback),
+                             out,
+                             world_up,
+                             side,
+                             plate ? .006f * m : r,
+                             plate ? .07f * m : r,
+                             span,
+                             zinc);
+          for (int s : { -1, 1 })
+            emit_oriented_box (
+              dl,
+              at (s * span, coping + h, (setback - collar) * .5f),
+              side,
+              world_up,
+              out,
+              plate ? .006f * m : r,
+              plate ? .07f * m : r,
+              (setback + collar) * .5f,
+              zinc);
+        }
+      }
+    };
+
+    // The closure signal and raised boom on the driver's side of an
+    // approach: red over amber on a backboard, both dark while open.
+    void closure_post (render::DrawList& dl,
+                       const displacement_t& base,
+                       direction_t out,
+                       direction_t right) {
+      constexpr DisplayColor mast { .48f, .5f, .5f };
+      constexpr DisplayColor housing { .82f, .8f, .74f };
+      constexpr DisplayColor boom_red { .62f, .07f, .05f };
+      constexpr DisplayColor boom_white { .86f, .86f, .83f };
+      const auto put = [&] (meters_t x, meters_t y, meters_t z) {
+        return base + along (right, x) + along (world_up, y) + along (out, z);
+      };
+      const auto box = [&] (displacement_t c,
+                            meters_t hx,
+                            meters_t hy,
+                            meters_t hz,
+                            DisplayColor colour) {
+        emit_oriented_box (dl, c, out, world_up, right, hz, hy, hx, colour);
+      };
+      dl.set_texture (nullptr);
+      dl.material (.55f, .5f, .05f);
+      box (put ({}, .02f * m, {}), .26f * m, .3f * m, .26f * m, portal_trim);
+      box (put ({}, 1.85f * m, {}), .055f * m, 1.55f * m, .055f * m, mast);
+      dl.material (0.f, .55f, .2f);
+      box (put ({}, 3.4f * m, .07f * m),
+           .28f * m,
+           .55f * m,
+           .02f * m,
+           chevron_black);
+      box (put ({}, 3.4f * m, .085f * m),
+           .25f * m,
+           .52f * m,
+           .012f * m,
+           chevron_yellow);
+      box (put ({}, 3.4f * m, .11f * m),
+           .17f * m,
+           .4f * m,
+           .04f * m,
+           chevron_black);
+      for (const auto [y, lens] :
+           { std::pair { 3.62f * m, DisplayColor (.24f, .035f, .03f) },
+             std::pair { 3.2f * m, DisplayColor (.26f, .16f, .03f) } }) {
+        box (put ({}, y, .16f * m), .11f * m, .11f * m, .012f * m, lens);
+        box (put ({}, y + .125f * m, .22f * m),
+             .13f * m,
+             .012f * m,
+             .07f * m,
+             chevron_black);
+      }
+      // Drive cabinet beside the mast, boom pivoted up beside it.
+      dl.material (.1f, .6f, .1f);
+      box (put (-.42f * m, .55f * m, -.05f * m),
+           .17f * m,
+           .5f * m,
+           .2f * m,
+           housing);
+      box (put (-.42f * m, 1.0f * m, .19f * m),
+           .07f * m,
+           .07f * m,
+           .07f * m,
+           portal_trim);
+      dl.material (0.f, .5f, .15f);
+      for (int i = 0; i < 9; ++i)
+        box (put (-.42f * m, (1.29f + .5f * i) * m, .19f * m),
+             .045f * m,
+             .25f * m,
+             .035f * m,
+             i % 2 ? boom_white : boom_red);
+    }
   }
 
   displacement_t TunnelProfile::build_portal (render::DrawList& shell,
@@ -710,8 +1084,8 @@ namespace moppe::game {
                  outward,
                  face_col,
                  face_col,
-                 portal_trim,
-                 portal_trim);
+                 face_col,
+                 face_col);
       // Back portal face sealing into the mountain
       emit_quad (shell,
                  bi0,
@@ -774,6 +1148,12 @@ namespace moppe::game {
                        0.12f * m,
                        outer_w + 0.12f * m,
                        granite_pale);
+    const Headwall headwall {
+      *this, front_c, outward, side_r, outer_w, outer_h
+    };
+    headwall.build (shell, seed);
+    headwall.parapet (shell, outer_h + .52f * m, collar_depth);
+    shell.material (0.0f, 0.85f, 0.05f);
 
     shell.set_texture (rock, true);
     arch_stones (shell, *this, front_c, outward, side_r, seed);
@@ -1192,6 +1572,41 @@ namespace moppe::game {
                                                   true);
           bore.lamps.push_back (
             { anchor + quantity_cast<isq::position_vector> (lens), true });
+
+          // Walk the open road out of the mouth so the closure post
+          // follows a bend, and stand it beyond the shoulder on the
+          // right of traffic heading in.
+          {
+            std::size_t k = mouth;
+            meters_t walked {};
+            bool open = true;
+            while (walked < 5.f * m && open) {
+              open = is_start ? k > 0 : k + 1 < road.points.size ();
+              if (!open)
+                break;
+              const std::size_t step = is_start ? k - 1 : k + 1;
+              walked += hypot (road.points[step] - road.points[k]);
+              k = step;
+            }
+            const std::size_t inner = is_start ? k + 1 : k - 1;
+            const auto local = [&] (std::size_t i) {
+              return quantity_cast<isq::displacement> (
+                at_height (road.points[i] + shift,
+                           terrain::surface_elevation_value (road.heights[i]) *
+                             m) -
+                anchor);
+            };
+            const auto heading = local (inner) - local (k);
+            const auto flat =
+              displacement (x_of (heading), 0.0f * m, z_of (heading));
+            if (open && flat.magnitude () > .1f * m) {
+              const direction_t in = direction_of (flat);
+              const direction_t right = unit_direction (normalized (
+                cross (direction_value (in), direction_value (world_up))));
+              closure_post (
+                shell, local (k) + along (right, 4.6f * m), -in, right);
+            }
+          }
 
           // Swedish blue BERGTUNNEL signboard mounted flush on the concrete
           // spandrel directly above the arch crown, dynamically sized to fit.
