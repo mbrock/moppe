@@ -10,6 +10,7 @@
 #include <moppe/gfx/signal.hh>
 #include <moppe/render/surface_detail.hh>
 #include <moppe/render/tube.hh>
+#include <moppe/shared/hola.hh>
 #include <moppe/shared/lawn.hh>
 #include <moppe/shared/riga_model.hh>
 #include <moppe/shared/riga_walk.hh>
@@ -407,39 +408,36 @@ namespace moppe::game {
       }
     }
     if (const auto& site = sites.hola) {
+      using namespace hola_model;
       co_await std::suspend_always {};
-      const auto bake = [&] (SiteFrame frame, Layer layer, auto draw) {
-        render::DrawList dl;
-        dl.lit (true);
-        dl.fogged (true);
-        dl.material (0, .78f, .035f);
-        draw (hola::Model { dl });
-        Part part { .frame = frame, .reach = yard, .layer = layer };
-        part.shape[0] = renderer.create_mesh (dl);
-        m_parts.push_back (std::move (part));
-      };
-      bake (site->plot, Layer::ordinary, [] (hola::Model model) {
-        model.garden ();
-        model.baths ();
-        model.pavilion ();
-        model.terrace ();
-      });
+      put (site->plot, { court, court_far }, yard);
+      put (site->plot, { planting, planting_far }, yard);
+      put (site->plot, { palms, palms_far }, yard);
+      co_await std::suspend_always {};
+      put (site->plot, { lodge, lodge_far }, yard);
+      put (site->plot, { plunge, plunge_far }, yard);
+      put (site->plot, { terrace, terrace_far }, yard);
       const auto lamp = [&] (SiteFrame f, int x, int y, int z) {
         m_lamps.push_back (
           { f.world (displacement (x * hola::mm, y * hola::mm, z * hola::mm)),
-            hola::honey,
+            { 1.f, .63f, .16f },
             4600 * hola::mm });
       };
       lamp (site->plot, 1900, 1280, 4100);
-      lamp (site->plot, -3000, 1900, 16700);
-      for (const auto tent : hola::tents) {
+      lamp (site->plot, -2060, 1240, 16530);
+      lamp (site->plot, -4530, 1190, -3880);
+      constexpr Set rooms[] { { yurt0, yurt0_far },
+                              { yurt1, yurt1_far },
+                              { yurt2, yurt2_far } };
+      constexpr Set roofs[] { { canopy0, canopy0_far },
+                              { canopy1, canopy1_far },
+                              { canopy2, canopy2_far } };
+      for (std::size_t i = 0; i < std::size (hola::tents); ++i) {
         co_await std::suspend_always {};
-        const auto f = tent.frame (site->plot);
-        lamp (f, 0, 2210, 0);
-        for (bool roof : { false, true })
-          bake (f,
-                roof ? Layer::yurt_roof : Layer::ordinary,
-                [=] (hola::Model model) { model.tent (tent, roof); });
+        const auto f = hola::tents[i].frame (site->plot);
+        lamp (f, 0, 1350, 260 - hola::tents[i].radius);
+        put (f, rooms[i], yard);
+        put (f, roofs[i], yard, Layer::yurt_roof);
       }
     }
     if (const auto& k = sites.kalna) {

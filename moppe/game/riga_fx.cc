@@ -599,13 +599,23 @@ namespace moppe::game::riga {
                    const GameLogicState& logic,
                    const RigaSites& sites,
                    plan_extent_t period) {
-    if (!sites.fukusima)
-      return;
-    const auto& f = *sites.fukusima;
     const auto& play = logic.m_riga;
     const auto near = [&] (position_t p) {
       return terrain::nearest_image (p, frame.camera.position, period);
     };
+    if (sites.hola) {
+      for (std::size_t i = 0; i < play.baths.size (); ++i) {
+        const auto& bath = play.baths[i].heater;
+        const auto room = hola::tents[i].frame (sites.hola->plot);
+        lights.add_fire (frame,
+                         near (room.world (hola::stones)),
+                         std::max (bath.flame, .33f * bath.embers),
+                         .53f * scale_factor[one]);
+      }
+    }
+    if (!sites.fukusima)
+      return;
+    const auto& f = *sites.fukusima;
     lights.add_fire (frame,
                      near (f.fire.world (hearth)),
                      pit_burn (play, logic.m_total_time),

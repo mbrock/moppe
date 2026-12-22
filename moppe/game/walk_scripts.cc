@@ -2077,11 +2077,9 @@ namespace moppe::game {
     };
     if (script == "hola" && s.places.riga.hola) {
       // Past reception, around the lantern, along the showers to Sauna 01.
-      constexpr int route[][2] { { 0, 9500 },
-                                 { -1200, 2300 },
-                                 { -10600, 1400 },
-                                 { -10300, -5000 },
-                                 { -15000, -8000 } };
+      constexpr int route[][2] { { 0, 9500 },       { -1200, 2300 },
+                                 { -9600, 1400 },   { -9260, -3350 },
+                                 { -10300, -5000 }, { -15000, -8000 } };
       auto& leg = m_state.hola_leg;
       const auto& plot = s.places.riga.hola->plot;
       const auto& walker = s.session.walker ();
@@ -2101,8 +2099,8 @@ namespace moppe::game {
           displacement ({}, {}, 1.f * m),
           49.f * u::deg);
       else if (leg == 0)
-        shot (displacement (3.6f * m, 2.3f * m, 20.5f * m),
-              displacement (-2.4f * m, 1.4f * m, 15.f * m),
+        shot (displacement (1.f * m, 1.9f * m, 20.6f * m),
+              displacement (-2.1f * m, 1.5f * m, 15.f * m),
               52.f * u::deg);
       else if (leg == 1)
         shot (displacement (-2.f * m, 3.2f * m, 10.f * m),
@@ -2112,11 +2110,11 @@ namespace moppe::game {
         shot (displacement (-5.f * m, 6.4f * m, 9.f * m),
               displacement (-5.f * m, 1.f * m, -3.f * m),
               56.f * u::deg);
-      else if (leg == 3)
-        shot (displacement (-11.f * m, 4.f * m, {}),
-              displacement (-7.f * m, 1.f * m, -7.f * m),
+      else if (leg <= 4)
+        shot (displacement (-7.4f * m, 3.25f * m, 1.2f * m),
+              displacement (-9.7f * m, 1.f * m, -5.f * m),
               60.f * u::deg);
-      else if (leg >= 4)
+      else
         shot (displacement (-16.f * m, 1.8f * m, -5.6f * m),
               displacement (-15.f * m, 1.2f * m, -8.f * m),
               68.f * u::deg);

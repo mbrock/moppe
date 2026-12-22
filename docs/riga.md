@@ -168,6 +168,25 @@ nix run .#blender -- -b models/riga.blend -P tools/figure/export_model.py -- rig
 clang-format -i moppe/shared/riga_model.hh
 ```
 
+## Edit Hola Sauna
+
+`models/hola.blend` is the editable source for the [Hola prototype](https://holasauna.com).
+The full site sits at the origin. The simpler `Horizon` copy sits 60 m
+to the right for comparison. Edit both silhouettes. The exporter measures
+each mesh from its parent empty, so the offset never reaches the game.
+
+Keep each `canopy` separate from its numbered `yurt` so the indoor camera
+can lift one roof. The doors face local −Y in Blender. Keep the thresholds,
+hearth centres and pool steps aligned with `moppe/shared/hola.hh` and
+`RigaWalkways`. Check the approach and pouring distance with the walk below.
+
+```sh
+nix run .#blender -- -b models/hola.blend -P tools/figure/export_model.py -- hola_model
+clang-format -i moppe/game/hola_model.hh
+cmake --build build --target moppe
+tools/record build/hola.mp4 hola
+```
+
 ## Reference credits
 
 The original site studies used the following survey sources under
