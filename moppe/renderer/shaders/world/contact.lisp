@@ -2,18 +2,26 @@
 ;;; contact_grid.hh. Relative coordinates keep the joints legible at 80 km.
 ;;; The grid only selects candidates. Measure at the actual surface point.
 
-(define-shader-function contact-distance (offset shape axes)
-  (let* ((d (- offset (swizzle shape :xy)))
+(define-shader-function contact-distance (position shape axes)
+  (let* ((d (- (swizzle position :xz) (swizzle shape :xy)))
          (w (swizzle shape :z))
-         (l (swizzle axes :z)))
-    (if (> l 0.0)
-        (let* ((axis (swizzle axes :xy))
-               (across (vec2 (- 0.0 (swizzle axis :y)) (swizzle axis :x)))
-               (q (- (abs (vec2 (dot axis d) (dot across d))) (vec2 l w)))
-               (outside (max q (vec2 0.0 0.0))))
-          (+ (sqrt (dot outside outside))
-             (min 0.0 (max (swizzle q :x) (swizzle q :y)))))
-        (- (sqrt (dot d d)) w))))
+         (l (swizzle axes :z))
+         (gap
+           (if (> l 0.0)
+               (let* ((axis (swizzle axes :xy))
+                      (across (vec2 (- 0.0 (swizzle axis :y))
+                                    (swizzle axis :x)))
+                      (uv (vec2 (dot axis d) (dot across d)))
+                      (q (- (abs uv) (vec2 l w)))
+                      (outside (max q (vec2 0.0 0.0))))
+                 (+ (sqrt (dot outside outside))
+                    (min 0.0 (max (swizzle q :x) (swizzle q :y)))))
+               (- (sqrt (dot d d)) w)))
+         ;; A bearing or a culvert can end below the road. Retire
+         ;; the section in 10 cm, before the wearing course begins.
+         (above (- (swizzle position :y) (swizzle axes :w))))
+    (if (= (swizzle shape :w) 0.0)
+        (mix gap 0.6 (smoothstep 0.0 0.10 above)) gap)))
 
 ;;; A single read from the specimen's root plate. Its two 12-bit
 ;;; distances per float are in units of trunk radius. The table extends
@@ -151,10 +159,12 @@
                                                    (swizzle best :x) ,self)
                                     (if (< (swizzle axes :z) 0.0)
                                         (root-contact p shape axes)
-                                        (contact-distance p shape axes))))
+                                        (contact-distance position
+                                                          shape axes))))
                              (fade (if rock (swizzle axes :z) 1.0))
                              (kind (if rock (+ 4.0 (min 1.0 (swizzle shape :z)))
-                                       (swizzle shape :w))))
+                                       (if (= (swizzle shape :w) 0.0)
+                                           3.0 (swizzle shape :w)))))
                         (if (< d (swizzle best :x))
                             (vec3 d kind fade) best)))))
          (vec4 (swizzle near :xy) (swizzle at :x)

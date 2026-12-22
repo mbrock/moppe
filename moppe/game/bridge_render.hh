@@ -70,6 +70,8 @@ namespace moppe::game {
                          const TrailTest& cleared);
     void clear ();
     void draw (render::Renderer& renderer, const position_t& camera) const;
+    void ground_contacts (std::vector<render::GroundContact>& contacts,
+                          position_t eye) const;
     // Warm amber twilight halos on major Highway & CountryRoad bridge ends.
     void draw_glows (render::Renderer& renderer,
                      const position_t& camera,
@@ -119,6 +121,8 @@ namespace moppe::game {
     std::vector<Bridge> m_boardwalks;
     std::vector<GuardrailChunk> m_guardrail_chunks;
     std::vector<position_t> m_lanterns;
+    std::vector<render::GroundContact> m_footings;
+    meters_t m_footing_reach {};
     std::size_t m_bridge_count = 0;
     std::size_t m_furniture_count = 0;
     std::size_t m_culvert_count = 0;

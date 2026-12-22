@@ -254,10 +254,13 @@
 ;;; coordinates count repeats. Derive the footprint BEFORE wrapping, then
 ;;; sample within each tile's gutter. See render/surface_detail.cc.
 (define-shader-function swatch-uv (uv index)
-  (let* ((row (floor (* index 0.25)))
-         (column (- index (* row 4.0))))
-    (+ (* 0.25 (vec2 column row)) (vec2 0.0078125 0.0078125)
-       (* 0.234375 (fract uv)))))
+  ;; Both sheets hold 480 useful texels and 16 of border per side.
+  (let* ((structure (>= index 8.0))
+         (row (floor (* index 0.25)))
+         (column (- index (* row 4.0)))
+         (origin (vec2 column (if structure 0.0 row))))
+    (* (if structure 0.5 0.25)
+       (+ origin (vec2 0.03125 0.03125) (* 0.9375 (fract uv))))))
 
 (define-shader-function swatch-lod (tx ty)
   (let* ((extent (max (dot tx tx) (dot ty ty))))
@@ -389,7 +392,7 @@
          (ny (derivative-y face-normal))
          (code (floor (+ 0.5 (* -255.0 (swizzle shading :z)))))
          (relief-tile (> code 254.5))
-         (mapped (and (>= code 16.0) (< code 24.0)))
+         (mapped (and (>= code 16.0) (< code 26.0)))
          (solid (and (> code 0.5) (< code 1.5)))
          (skin (and mapped (< code 16.5)))
          (hair (and mapped (> code 16.5) (< code 17.5)))
@@ -409,7 +412,8 @@
            (only-where (and mapped (< lod 1.8)) (vec2 0.0 0.0)
              (let* ((map-uv (+ below (swatch-uv wet-uv tile)))
                     (sampled (sample-level picture linear-repeat map-uv lod))
-                    (height (* 0.0008333333 (- (swizzle sampled :z) 0.5)
+                    (depth (if (= code 24.0) 0.006 0.0008333333))
+                    (height (* depth (- (swizzle sampled :z) 0.5)
                                (- 1.0 (smoothstep 0.5 1.8 lod)))))
                (relief-offset face-normal eye px py tx ty height))))
          (coord (swatch-uv (+ wet-uv offset) tile))

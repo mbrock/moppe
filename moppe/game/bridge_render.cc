@@ -3,6 +3,7 @@
 #include <moppe/environment.hh>
 #include <moppe/game/market.hh>
 #include <moppe/game/mesh_primitives.hh>
+#include <moppe/render/surface_detail.hh>
 #include <moppe/shared/tiled_texture.hh>
 #include <moppe/shared/walker.hh>
 
@@ -12,6 +13,7 @@
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <iostream>
@@ -20,6 +22,56 @@
 
 namespace moppe::game {
   namespace {
+    using Detail = render::SurfaceDetail;
+
+    struct SectionFinish {
+      Detail detail = Detail::Plain;
+      proportion_t metallic {};
+      proportion_t roughness = .81f * proportion[one];
+
+      void apply (render::DrawList& dl) const {
+        if (detail == Detail::Plain)
+          return;
+        dl.surface_detail (detail);
+        dl.material (metallic, roughness, proportion_t {}, proportion_t {});
+      }
+    };
+
+    // Both finishes share a run, including the painted parts and the
+    // interiors of pipes. A missing sheet still leaves the base BRDF.
+    struct CrossingMaterials {
+      SectionFinish concrete { Detail::Solid };
+      SectionFinish zinc { Detail::Solid,
+                           .61f * proportion[one],
+                           .48f * proportion[one] };
+      SectionFinish paint { Detail::Solid, {}, .57f * proportion[one] };
+
+      CrossingMaterials (render::Renderer& renderer, render::DrawList& dl) {
+        if (const auto* sheet = render::structural_detail (renderer)) {
+          dl.set_texture (sheet);
+          concrete.detail = Detail::Concrete;
+          zinc.detail = Detail::Zinc;
+        }
+        dl.surface_detail (Detail::Solid);
+      }
+    };
+
+    // A continuous chart in mesh metres. A cut through a long member
+    // keeps its grain. On a wall, runoff follows gravity.
+    void structure_uv (render::DrawList& dl,
+                       Detail detail,
+                       direction_t normal,
+                       displacement_t at) {
+      if (detail != Detail::Concrete && detail != Detail::Zinc)
+        return;
+      const auto period = render::surface_period (detail);
+      const auto& n = direction_value (normal);
+      const bool wall = std::abs (n[1]) < .7f;
+      const auto s = wall ? n[2] * x_of (at) - n[0] * z_of (at) : x_of (at);
+      const auto t = wall ? y_of (at) : z_of (at);
+      dl.uv (scalar_value (s / period), scalar_value (t / period));
+    }
+
     // Weathered timber, tarred stringers, and the abutments' granite.
     constexpr DisplayColor plank { 0.62f, 0.546f, 0.445f };
     constexpr DisplayColor heartwood { 0.535f, 0.45f, 0.35f };
@@ -29,7 +81,7 @@ namespace moppe::game {
     // Highway bridge concrete and steel girders.
     constexpr DisplayColor concrete { 0.58f, 0.57f, 0.54f };
     constexpr DisplayColor bridge_steel { 0.23f, 0.28f, 0.32f };
-    constexpr DisplayColor parapet_steel { 0.62f, 0.65f, 0.68f };
+    constexpr DisplayColor parapet_steel { 0.72f, 0.73f, 0.73f };
     // Bog duckboard (spänger) silver pine and dark sleepers.
     constexpr DisplayColor duckboard_pine { 0.58f, 0.52f, 0.43f };
     constexpr DisplayColor sleeper_wood { 0.27f, 0.22f, 0.16f };
@@ -89,7 +141,9 @@ namespace moppe::game {
               meters_t hw,
               DisplayColor colour,
               scale_factor_t shade = 1.0f * scale_factor[one],
-              bool grain = false) {
+              bool grain = false,
+              SectionFinish finish = {}) {
+      finish.apply (dl);
       dl.color (scale_display (colour, shade));
       // Each face is wound to face outward whichever hand the axes are:
       // the way across a deck is given to the left of the way along, a
@@ -100,7 +154,8 @@ namespace moppe::game {
                    displacement_value (n)) < 0.0f)
             std::swap (a, b);
           const displacement_t c = centre + n;
-          dl.normal (direction_of (n));
+          const auto normal = direction_of (n);
+          dl.normal (normal);
           // Growth rings run the length of the plank. Cut each
           // from a different part of the stock so knots don't line up.
           const auto ha = grain ? length (displacement_value (a)) : 0.0f;
@@ -111,7 +166,8 @@ namespace moppe::game {
               const auto x = i * ha, y = j * hb;
               dl.uv (7.0f * cut + (ha < hb ? x : y) / 1.14f,
                      13.0f * cut + (ha < hb ? y : x) / 2.45f);
-            }
+            } else
+              structure_uv (dl, finish.detail, normal, at);
             dl.vertex (at);
           };
           vertex (c - a - b, -1, -1);
@@ -149,7 +205,8 @@ namespace moppe::game {
                displacement_t p2,
                displacement_t p3,
                const direction_t& facing,
-               const scale_factor_t* stock = nullptr) {
+               const scale_factor_t* stock = nullptr,
+               SectionFinish finish = {}) {
       // The corners' cross product, square metres: its way is the normal.
       Vec3 n =
         cross (displacement_value (p1 - p0), displacement_value (p3 - p0));
@@ -159,7 +216,9 @@ namespace moppe::game {
       }
       if (length2 (n) < 1e-12f)
         return;
-      dl.normal (unit_direction (normalized (n)));
+      const auto normal = unit_direction (normalized (n));
+      dl.normal (normal);
+      finish.apply (dl);
       const auto a = stock ? length (displacement_value (p1 - p0)) : 0.f;
       const auto b = stock ? length (displacement_value (p3 - p0)) : 0.f;
       const auto vertex = [&] (displacement_t at, int i, int j) {
@@ -168,7 +227,8 @@ namespace moppe::game {
           const auto x = .5f * i * a, y = .5f * j * b;
           dl.uv (7.f * cut + (a < b ? x : y) / 1.14f,
                  13.f * cut + (a < b ? y : x) / 2.45f);
-        }
+        } else
+          structure_uv (dl, finish.detail, normal, at);
         dl.vertex (at);
       };
       vertex (p0, -1, -1);
@@ -227,6 +287,107 @@ namespace moppe::game {
     std::size_t hw_bridges = 0, cr_bridges = 0, ft_bridges = 0, tr_bridges = 0;
     bool logged_hw = false, logged_ft = false, logged_bw = false,
          logged_tr = false, logged_culvert = false;
+
+    // At is relative to the mesh origin, at the top of the solid.
+    // The local contact grid stores the eye's nearest periodic image.
+    void footing (plan_position_t origin,
+                  displacement_t at,
+                  direction_t axis,
+                  meters_t half_length,
+                  meters_t radius) {
+      const auto p = into_period (origin + plan (at), out.m_period);
+      out.m_footings.push_back ({ render::GroundContact::Kind::footing,
+                                  at_height (p, y_of (at)),
+                                  radius,
+                                  axis,
+                                  half_length });
+      out.m_footing_reach =
+        std::max (out.m_footing_reach, half_length + radius + 25.f * u::m);
+    }
+
+    // Cast the piers and abutments from the same horizontal section
+    // the ground will see. The narrow arris is knocked off in the mould.
+    // Sample the bank at each corner so the damp margin follows a slope.
+    void support (render::DrawList& dl,
+                  plan_position_t origin,
+                  displacement_t at,
+                  direction_t forward,
+                  direction_t side,
+                  meters_t half_length,
+                  meters_t radius,
+                  meters_t bottom,
+                  meters_t top,
+                  DisplayColor colour,
+                  SectionFinish finish) {
+      const auto& d = direction_value (forward);
+      const auto flat = unit_direction (normalized (Vec3 (d[0], 0, d[2])));
+      const auto base = displacement (x_of (at), meters_t {}, z_of (at));
+      footing (origin, base + along (up, top), flat, half_length, radius);
+      const auto x = along (flat, half_length), z = along (side, radius);
+      const auto dx = along (flat, .038f * u::m);
+      const auto dz = along (side, .038f * u::m);
+      const std::array corners { base - x - z + dx, base + x - z - dx,
+                                 base + x - z + dz, base + x + z - dz,
+                                 base + x + z - dx, base - x + z + dx,
+                                 base - x + z - dz, base - x - z + dz };
+      std::array<std::array<meters_t, 4>, 8> levels;
+      for (std::size_t i = 0; i < corners.size (); ++i) {
+        const auto p = into_period (origin + plan (corners[i]), out.m_period);
+        const auto bed =
+          mov::mesh_triangle (surface, p, nullptr, &road_surface).height;
+        const auto rise = std::min (.53f * u::m, .42f * (top - bottom));
+        const auto toe = std::clamp (bed, bottom, top - rise);
+        levels[i] = { bottom, toe, toe + rise, top };
+      }
+      finish.apply (dl);
+      for (std::size_t i = 0; i < corners.size (); ++i) {
+        const auto j = (i + 1) % corners.size ();
+        auto a = i, b = j;
+        auto n = cross (displacement_value (corners[b] - corners[a]),
+                        direction_value (up));
+        if (dot (n, displacement_value (corners[a] - base)) < 0.f) {
+          std::swap (a, b);
+          n = -n;
+        }
+        const auto normal = unit_direction (normalized (n));
+        dl.normal (normal);
+        const auto vertex = [&] (std::size_t k, int level) {
+          const auto p = corners[k] + along (up, levels[k][level]);
+          const bool wet = level < 2;
+          dl.color (wet ? mix_display (colour,
+                                       { .21f, .20f, .14f },
+                                       .39f * blend_weight[one])
+                        : colour);
+          dl.occlusion ((wet          ? .71f
+                         : level == 3 ? .78f
+                                      : .96f) *
+                        proportion[one]);
+          structure_uv (dl, finish.detail, normal, p);
+          dl.vertex (p);
+        };
+        for (int k = 0; k < 3; ++k) {
+          if (levels[a][k] != levels[a][k + 1]) {
+            vertex (a, k);
+            vertex (b, k);
+            vertex (a, k + 1);
+          }
+          if (levels[b][k] != levels[b][k + 1]) {
+            vertex (b, k);
+            vertex (b, k + 1);
+            vertex (a, k + 1);
+          }
+        }
+        // The base is buried. Close only the horizontal bearing face.
+        dl.color (colour);
+        dl.occlusion (1.f * proportion[one]);
+        dl.normal (up);
+        for (const auto& p : { base, corners[a], corners[b] }) {
+          const auto q = p + along (up, top);
+          structure_uv (dl, finish.detail, up, q);
+          dl.vertex (q);
+        }
+      }
+    }
 
     // The ground's elevation under a plan point, read modulo the period.
     meters_t ground (const plan_position_t& at) const {
@@ -317,6 +478,7 @@ namespace moppe::game {
                      (is_highway ? 0.82f : 0.9f) * proportion[one],
                      0.0f * proportion[one],
                      0.0f * proportion[one]);
+        const CrossingMaterials sheet (renderer, dl);
         render::DrawList deck;
         start_deck (deck, out.m_timber.get ());
         dl.begin (render::Prim::Triangles);
@@ -362,7 +524,8 @@ namespace moppe::game {
                                    DisplayColor colour,
                                    scale_factor_t shade,
                                    terrain::RoadSurface::Parapet part = {},
-                                   bool grain = false) {
+                                   bool grain = false,
+                                   SectionFinish finish = {}) {
             const auto corner = [&] (bool end, int x, int z) {
               const auto d = offset + float (x) * width;
               const auto t = end ? part.last : part.first;
@@ -383,14 +546,16 @@ namespace moppe::game {
                     corner (true, 1, sign),
                     corner (false, 1, sign),
                     sign > 0 ? up : -up,
-                    stock);
+                    stock,
+                    finish);
               quad (list,
                     corner (false, sign, -1),
                     corner (true, sign, -1),
                     corner (true, sign, 1),
                     corner (false, sign, 1),
                     sign > 0 ? side : -side,
-                    stock);
+                    stock,
+                    finish);
             }
             for (const bool end : { false, true }) {
               if (end ? &section != &sections.back () &&
@@ -404,7 +569,8 @@ namespace moppe::game {
                     corner (end, 1, 1),
                     corner (end, 1, -1),
                     end ? u : -u,
-                    stock);
+                    stock,
+                    finish);
             }
           };
 
@@ -415,15 +581,33 @@ namespace moppe::game {
                     half + 0.18f * u::m,
                     0.14f * u::m,
                     concrete,
-                    1.0f * scale_factor[one]);
-            // Concrete deck fascia, raised traffic kerbs, and steel I-girders.
+                    1.0f * scale_factor[one],
+                    {},
+                    false,
+                    sheet.concrete);
+            // The broad flanges seat the slab and spread the load at
+            // the bearings. Leave the web recessed between them.
             for (const int sign : { -1, 1 }) {
-              timber (static_cast<float> (sign) * (half * 0.58f),
-                      -0.68f * u::m,
-                      0.22f * u::m,
-                      0.44f * u::m,
+              const auto x = float (sign) * (half * .58f);
+              timber (x,
+                      -.685f * u::m,
+                      .037f * u::m,
+                      .32f * u::m,
                       bridge_steel,
-                      1.0f * scale_factor[one]);
+                      .86f * scale_factor[one],
+                      {},
+                      false,
+                      sheet.paint);
+              for (const auto y : { -.36f * u::m, -1.01f * u::m })
+                timber (x,
+                        y,
+                        .25f * u::m,
+                        .035f * u::m,
+                        bridge_steel,
+                        1.f * scale_factor[one],
+                        {},
+                        false,
+                        sheet.paint);
             }
             for (const auto& part : edges) {
               const auto sign = part.side;
@@ -433,7 +617,9 @@ namespace moppe::game {
                       0.24f * u::m,
                       concrete,
                       0.95f * scale_factor[one],
-                      part);
+                      part,
+                      false,
+                      sheet.concrete);
               const meters_t edge =
                 static_cast<float> (sign) * (half + 0.34f * u::m);
               timber (edge,
@@ -442,14 +628,18 @@ namespace moppe::game {
                       0.055f * u::m,
                       parapet_steel,
                       1.0f * scale_factor[one],
-                      part);
+                      part,
+                      false,
+                      sheet.zinc);
               timber (edge,
                       0.60f * u::m,
                       0.045f * u::m,
                       0.07f * u::m,
                       parapet_steel,
                       0.92f * scale_factor[one],
-                      part);
+                      part,
+                      false,
+                      sheet.zinc);
             }
           } else {
             // Only walkers tread directly on the timber.
@@ -552,7 +742,9 @@ namespace moppe::game {
                      (is_highway ? 0.05f : 0.06f) * u::m,
                      0.6f * u::m,
                      is_highway ? parapet_steel : rail,
-                     0.85f * scale_factor[one]);
+                     0.85f * scale_factor[one],
+                     false,
+                     is_highway ? sheet.zinc : SectionFinish {});
               }
               next_post +=
                 span / std::max (1.0f,
@@ -567,8 +759,8 @@ namespace moppe::game {
                                      meters_value (run) * blend_weight[one];
             const displacement_t c = between (a, b, t);
             if (is_highway) {
-              // Reinforced concrete pier cap + twin cylindrical/square columns.
-              const displacement_t cap = c - along (up, 1.30f * u::m);
+              // A bearing pad between each flange and the cap.
+              const displacement_t cap = c - along (up, 1.51f * u::m);
               box (dl,
                    cap,
                    u,
@@ -578,27 +770,40 @@ namespace moppe::game {
                    half + 0.15f * u::m,
                    0.38f * u::m,
                    concrete,
-                   0.94f * scale_factor[one]);
+                   0.94f * scale_factor[one],
+                   false,
+                   sheet.concrete);
               for (const int sign : { -1, 1 }) {
                 const displacement_t col_xy =
                   c + along (side, static_cast<float> (sign) * (half * 0.58f));
+                box (dl,
+                     col_xy - along (up, 1.086f * u::m),
+                     u,
+                     side,
+                     up,
+                     .32f * u::m,
+                     .28f * u::m,
+                     .047f * u::m,
+                     { .115f, .117f, .123f },
+                     1.f * scale_factor[one],
+                     false,
+                     sheet.paint);
                 const meters_t bed =
                   lowest (plan (origin) + plan (col_xy)) - 0.8f * u::m;
                 const meters_t top_y =
                   displacement_value (cap)[1] * u::m - 0.30f * u::m;
                 const meters_t bot_y = std::min (bed, top_y - 0.6f * u::m);
-                const Vec3& cv = displacement_value (col_xy);
-                box (dl,
-                     displacement (Vec3 (
-                       cv[0], meters_value (0.5f * (top_y + bot_y)), cv[2])),
-                     u,
-                     side,
-                     up,
-                     0.46f * u::m,
-                     0.46f * u::m,
-                     0.5f * (top_y - bot_y),
-                     concrete,
-                     0.90f * scale_factor[one]);
+                support (dl,
+                         centre,
+                         col_xy,
+                         u,
+                         side,
+                         .46f * u::m,
+                         .46f * u::m,
+                         bot_y,
+                         top_y,
+                         concrete,
+                         sheet.concrete);
               }
             } else {
               const displacement_t cap =
@@ -664,17 +869,20 @@ namespace moppe::game {
           const meters_t top =
             y_of (c) - .14f * u::m - drop * (reach / std::max (run, reach));
           const meters_t bottom = std::min (bank, top - 1.f * u::m);
-          const meters_t height = top - bottom;
-          box (dl,
-               displacement (x_of (c), bottom + .5f * height, z_of (c)) +
-                 along (flat, inset),
-               flat,
-               side,
-               up,
-               depth,
-               half + (is_highway ? 0.85f : (is_foot ? 0.35f : 0.6f)) * u::m,
-               0.5f * height,
-               is_highway ? concrete : stone);
+          const auto width =
+            half + (is_highway ? .85f : (is_foot ? .35f : .6f)) * u::m;
+          support (dl,
+                   centre,
+                   c + along (flat, inset),
+                   flat,
+                   side,
+                   depth,
+                   width,
+                   bottom,
+                   top,
+                   is_highway ? concrete : stone,
+                   sheet.concrete);
+          sheet.paint.apply (dl);
           // Warm dusk bridge-end approach lanterns on major Highway &
           // CountryRoad river crossings.
           if ((is_highway || eff_tier == terrain::WayTier::CountryRoad) &&
@@ -1070,6 +1278,73 @@ namespace moppe::game {
       }
     }
 
+    // A folded post with a pitched top and a bright insert facing
+    // each stream of traffic. Share the edge at each change of
+    // finish, so the collar meets the shell without overlapping boxes.
+    void marker (render::DrawList& dl,
+                 plan_position_t origin,
+                 displacement_t base,
+                 direction_t dir,
+                 direction_t side,
+                 int sign) {
+      const auto a = along (dir, .032f * u::m);
+      const auto b = along (side, .028f * u::m);
+      const auto c = along (side, .046f * u::m);
+      const std::array shell { a - b, a + b, c, b - a, -a - b, -c };
+      const auto top = base + along (up, 1.18f * u::m);
+      footing (origin, top, dir, .032f * u::m, .041f * u::m);
+      const auto facing = sign > 0 ? side : -side;
+      const auto point = [&] (std::size_t k, int row) {
+        const auto& p = shell[k % shell.size ()];
+        constexpr std::array heights {
+          -.40f * u::m, .806f * u::m, .96f * u::m, 1.18f * u::m
+        };
+        const meters_t tilt =
+          row == 3
+            ? -.52f * dot (direction_value (facing), displacement_value (p)) *
+                u::m
+            : meters_t {};
+        return base + p + along (up, heights[row] + tilt);
+      };
+      constexpr std::array bands { snow_pole_white,
+                                   snow_pole_collar,
+                                   snow_pole_orange };
+      const auto clear = proportion_t {};
+      dl.material (clear,
+                   .43f * proportion[one],
+                   .18f * proportion[one],
+                   clear,
+                   .17f * proportion[one]);
+      for (int j = 0; j < 3; ++j) {
+        dl.color (bands[j]);
+        for (std::size_t i = 0; i < shell.size (); ++i)
+          quad (dl,
+                point (i, j),
+                point (i + 1, j),
+                point (i + 1, j + 1),
+                point (i, j + 1),
+                direction_of (shell[i] + shell[(i + 1) % shell.size ()]));
+      }
+      quad (dl, point (0, 3), point (1, 3), point (2, 3), point (3, 3), up);
+      quad (dl, point (3, 3), point (4, 3), point (5, 3), point (0, 3), up);
+      dl.material (clear,
+                   .23f * proportion[one],
+                   .73f * proportion[one],
+                   clear,
+                   .09f * proportion[one]);
+      for (const int approach : { -1, 1 }) {
+        const auto outward = approach > 0 ? dir : -dir;
+        const auto p =
+          base + along (outward, .035f * u::m) + along (up, .883f * u::m);
+        const auto x = along (side, .020f * u::m);
+        const auto y = along (up, .049f * u::m);
+        dl.color (approach == sign ? DisplayColor { .99f, .98f, .88f }
+                                   : DisplayColor { .97f, .60f, .11f });
+        quad (dl, p - x - y, p + x - y, p + x + y, p - x + y, outward);
+      }
+      dl.material (clear, .85f * proportion[one], clear, clear);
+    }
+
     void add_markers (const terrain::Road& road, terrain::WayTier eff_tier) {
       const bool is_highway = eff_tier == terrain::WayTier::Highway;
       const bool hiking = eff_tier == terrain::WayTier::Trail;
@@ -1174,36 +1449,7 @@ namespace moppe::game {
                   displacement (Vec3 (meters_value (x_of (off)),
                                       meters_value (gy),
                                       meters_value (z_of (off))));
-                box (dl,
-                     base + along (up, 0.36f * u::m),
-                     dir,
-                     side,
-                     up,
-                     0.032f * u::m,
-                     0.032f * u::m,
-                     0.52f * u::m,
-                     snow_pole_white,
-                     0.98f * scale_factor[one]);
-                box (dl,
-                     base + along (up, 0.90f * u::m),
-                     dir,
-                     side,
-                     up,
-                     0.036f * u::m,
-                     0.036f * u::m,
-                     0.055f * u::m,
-                     snow_pole_collar,
-                     1.0f * scale_factor[one]);
-                box (dl,
-                     base + along (up, 1.06f * u::m),
-                     dir,
-                     side,
-                     up,
-                     0.034f * u::m,
-                     0.034f * u::m,
-                     0.12f * u::m,
-                     snow_pole_orange,
-                     1.0f * scale_factor[one]);
+                marker (dl, chunk_origin, base, dir, side, sgn);
               }
             } else {
               // Stand on the high verge, above the grass and ditch.
@@ -1311,10 +1557,7 @@ namespace moppe::game {
         render::DrawList dl;
         dl.lit (true);
         dl.fogged (true);
-        dl.material (0.0f * proportion[one],
-                     0.92f * proportion[one],
-                     0.0f * proportion[one],
-                     0.0f * proportion[one]);
+        const CrossingMaterials sheet (renderer, dl);
         dl.begin (render::Prim::Triangles);
         meters_t logged_toe = toe_min;
         int logged_sgn = 1;
@@ -1369,21 +1612,31 @@ namespace moppe::game {
           const auto wall_depth =
             std::min (.58f * diam + .22f * u::m, toe_off - tread - .12f * u::m);
           const meters_t wall_mid_off = toe_off - 0.5f * wall_depth;
+          const auto mid = along (side, fs * wall_mid_off);
+          footing (
+            centre, mid + along (up, wall_top), dir, wall_hw, .5f * wall_depth);
+          // The channel may dip well below the invert between stations.
+          // Sink only the bottom course so the rest keep their size.
+          const auto bed =
+            std::min (wall_bot, lowest (origin_p + plan (mid)) - .3f * u::m);
           const int courses = 4;
           const meters_t course_h = (wall_top - wall_bot) / courses;
           for (int c_idx = 0; c_idx < courses; ++c_idx) {
             const meters_t cy =
               wall_bot + (static_cast<float> (c_idx) + 0.5f) * course_h;
+            const auto sink = c_idx == 0 ? .5f * (wall_bot - bed) : meters_t {};
             box (dl,
-                 along (side, fs * wall_mid_off) + along (up, cy),
+                 mid + along (up, cy - sink),
                  dir,
                  side,
                  up,
                  wall_hw,
                  0.5f * wall_depth,
-                 0.485f * course_h,
+                 0.485f * course_h + sink,
                  stone,
-                 shade_of (0.82f, 0.16f, jitter (++seed)));
+                 shade_of (0.82f, 0.16f, jitter (++seed)),
+                 false,
+                 sheet.concrete);
           }
           // Separate capstones. The lip throws a narrow shadow on the
           // face. Use local variation so the other bridges keep their
@@ -1407,16 +1660,23 @@ namespace moppe::game {
                  .5f * wall_depth + lip,
                  .5f * thick,
                  { .535f, .458f, .37f },
-                 shade_of (.74f, .31f, variation));
+                 shade_of (.74f, .31f, variation),
+                 false,
+                 sheet.concrete);
           }
           // Low granite cheek wing-walls framing the stream mouth.
           const meters_t wing_top = local_inv + 0.68f * diam;
-          const meters_t wing_hh = 0.5f * (wing_top - wall_bot);
+          const meters_t wing_hh = 0.5f * (wing_top - bed);
           for (const auto ws : { -1.0f, 1.0f }) {
+            const auto wing = along (side, fs * (toe_off + .32f * u::m)) +
+                              along (dir, ws * (wall_hw - .1f * u::m));
+            footing (centre,
+                     wing + along (up, wing_top),
+                     side,
+                     .36f * u::m,
+                     .16f * u::m);
             box (dl,
-                 along (side, fs * (toe_off + 0.32f * u::m)) +
-                   along (dir, ws * (wall_hw - 0.10f * u::m)) +
-                   along (up, wall_bot + wing_hh),
+                 wing + along (up, bed + wing_hh),
                  dir,
                  side,
                  up,
@@ -1424,7 +1684,9 @@ namespace moppe::game {
                  0.36f * u::m,
                  wing_hh,
                  stone,
-                 shade_of (0.80f, 0.14f, jitter (++seed)));
+                 shade_of (0.80f, 0.14f, jitter (++seed)),
+                 false,
+                 sheet.concrete);
             box (dl,
                  along (side, fs * (toe_off + 0.33f * u::m)) +
                    along (dir, ws * (wall_hw - 0.10f * u::m)) +
@@ -1436,11 +1698,13 @@ namespace moppe::game {
                  0.39f * u::m,
                  0.04f * u::m,
                  stone,
-                 0.92f * scale_factor[one]);
+                 0.92f * scale_factor[one],
+                 false,
+                 sheet.concrete);
           }
-          // Cylindrical 10-sided concrete culvert pipe collar + recessed
-          // bore.
-          constexpr int sides = 10;
+          // A cast collar with an inner return. Put the dark closure
+          // just ahead of the headwall, 31 cm behind the mouth.
+          const int sides = diam < .85f * u::m ? 18 : 28;
           const displacement_t c_back =
             along (side, fs * (toe_off - 0.08f * u::m)) +
             along (up, pipe_mid_y);
@@ -1448,7 +1712,7 @@ namespace moppe::game {
             along (side, fs * (toe_off + 0.32f * u::m)) +
             along (up, pipe_mid_y);
           const displacement_t c_bore =
-            along (side, fs * (toe_off + 0.30f * u::m)) +
+            along (side, fs * (toe_off + 0.01f * u::m)) +
             along (up, pipe_mid_y);
           for (int k = 0; k < sides; ++k) {
             const radians_t a0 =
@@ -1470,26 +1734,36 @@ namespace moppe::game {
             const direction_t rn = unit_direction (
               normalized (direction_value (dir) * (0.5f * (ca0 + ca1)) +
                           direction_value (up) * (0.5f * (sa0 + sa1))));
-            dl.color (scale_display (concrete, 0.90f * scale_factor[one]));
-            if (sgn > 0) {
-              quad (
-                dl, c_back + r0, c_front + r0, c_front + r1, c_back + r1, rn);
-              quad (dl,
-                    c_front + r0,
-                    c_front + b0,
-                    c_front + b1,
-                    c_front + r1,
-                    out_n);
-            } else {
-              quad (
-                dl, c_back + r1, c_front + r1, c_front + r0, c_back + r0, rn);
-              quad (dl,
-                    c_front + r1,
-                    c_front + b1,
-                    c_front + b0,
-                    c_front + r0,
-                    out_n);
-            }
+            dl.color (scale_display (concrete, .9f * scale_factor[one]));
+            quad (dl,
+                  c_back + r0,
+                  c_front + r0,
+                  c_front + r1,
+                  c_back + r1,
+                  rn,
+                  nullptr,
+                  sheet.concrete);
+            dl.color (concrete);
+            quad (dl,
+                  c_front + r0,
+                  c_front + b0,
+                  c_front + b1,
+                  c_front + r1,
+                  out_n,
+                  nullptr,
+                  sheet.concrete);
+            dl.color ({ .32f, .315f, .29f });
+            dl.occlusion (.48f * proportion[one]);
+            quad (dl,
+                  c_front + b0,
+                  c_bore + b0,
+                  c_bore + b1,
+                  c_front + b1,
+                  -rn,
+                  nullptr,
+                  sheet.concrete);
+            dl.surface_detail (Detail::Solid);
+            dl.occlusion (.08f * proportion[one]);
             dl.color (culvert_bore);
             dl.normal (out_n);
             dl.vertex (displacement_value (c_bore));
@@ -1500,6 +1774,7 @@ namespace moppe::game {
               dl.vertex (displacement_value (c_bore + b1));
               dl.vertex (displacement_value (c_bore + b0));
             }
+            dl.occlusion (1.f * proportion[one]);
           }
         }
         dl.end ();
@@ -1705,6 +1980,8 @@ namespace moppe::game {
                                 std::span<const terrain::DownhillRun> runs,
                                 std::vector<TrailBlaze>* later) {
     m_bridges.clear ();
+    m_footings.clear ();
+    m_footing_reach = {};
     m_lanterns.clear ();
     m_bridge_count = 0;
     m_boardwalks.clear ();
@@ -1726,6 +2003,8 @@ namespace moppe::game {
       builder.add_course (run);
     if (!later)
       paint_trails (renderer, standalone).finish ();
+    std::ranges::sort (
+      m_footings, {}, [] (const auto& c) { return x_of (c.at); });
     builder.report ();
     add_guardrails (road_surface);
   }
@@ -1876,6 +2155,8 @@ namespace moppe::game {
       { 0.155f * u::m, 0.0f * u::m },
     };
     const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
+    render::DrawList dl;
+    const CrossingMaterials coating (renderer, dl);
     const auto beam_span = [&] (render::DrawList& dl,
                                 const displacement_t& a,
                                 const direction_t& oa,
@@ -1895,14 +2176,18 @@ namespace moppe::game {
               b - along (ob, d0) + along (up, h0),
               b - along (ob, d1) + along (up, h1),
               a - along (oa, d1) + along (up, h1),
-              facing);
+              facing,
+              nullptr,
+              coating.zinc);
         const meters_t sheet = 0.004f * u::m;
         quad (dl,
               a - along (oa, d0 - sheet) + along (up, h0),
               b - along (ob, d0 - sheet) + along (up, h0),
               b - along (ob, d1 - sheet) + along (up, h1),
               a - along (oa, d1 - sheet) + along (up, h1),
-              -facing);
+              -facing,
+              nullptr,
+              coating.zinc);
       }
     };
     const auto line = [&] (std::size_t i, const plan_position_t& origin) {
@@ -1918,13 +2203,8 @@ namespace moppe::game {
       return unit_direction (Vec3 (o.x (), 0.0f, o.z ()));
     };
     const plan_position_t origin = run.posts[first].at;
-    render::DrawList dl;
     dl.lit (true);
     dl.fogged (true);
-    dl.material (0.75f * proportion[one],
-                 0.45f * proportion[one],
-                 0.0f * proportion[one],
-                 0.0f * proportion[one]);
     dl.begin (render::Prim::Triangles);
     for (std::size_t i = first + 1; i <= last; ++i)
       beam_span (dl,
@@ -1983,7 +2263,9 @@ namespace moppe::game {
            0.06f * u::m,
            0.5f * (top - foot),
            post_steel,
-           shade_of (0.9f, 0.15f, jitter (++seed)));
+           shade_of (0.9f, 0.15f, jitter (++seed)),
+           false,
+           coating.zinc);
       box (dl,
            p + along (o, 0.065f * u::m),
            o,
@@ -1993,7 +2275,9 @@ namespace moppe::game {
            0.04f * u::m,
            0.1f * u::m,
            post_steel,
-           0.8f * scale_factor[one]);
+           0.8f * scale_factor[one],
+           false,
+           coating.zinc);
     }
     dl.end ();
     return renderer.create_mesh (dl);
@@ -2002,6 +2286,8 @@ namespace moppe::game {
   void BridgeSurface::clear () {
     m_trails.reset ();
     m_bridges.clear ();
+    m_footings.clear ();
+    m_footing_reach = {};
     m_boardwalks.clear ();
     m_guardrail_chunks.clear ();
     m_timber.reset ();
@@ -2010,6 +2296,39 @@ namespace moppe::game {
     m_furniture_count = 0;
     m_culvert_count = 0;
     m_road_surface = nullptr;
+  }
+
+  void
+  BridgeSurface::ground_contacts (std::vector<render::GroundContact>& contacts,
+                                  position_t eye) const {
+    // Several thousand culverts and piers in an 80 km world. Search
+    // just the intersecting strips, including when a strip wraps.
+    if (m_footings.empty ())
+      return;
+    const auto visit = [&] (meters_t lo, meters_t hi) {
+      const auto first = std::ranges::lower_bound (
+        m_footings, lo, {}, [] (const auto& c) { return x_of (c.at); });
+      for (auto i = first; i != m_footings.end () && x_of (i->at) <= hi; ++i) {
+        auto c = *i;
+        c.at = terrain::nearest_image (c.at, eye, m_period);
+        const auto limit = 25.f * u::m + c.half_length + c.radius;
+        if (abs (z_of (c.at) - z_of (eye)) < limit &&
+            abs (x_of (c.at) - x_of (eye)) < limit)
+          contacts.push_back (c);
+      }
+    };
+    const auto x = x_of (into_period (plan (eye), m_period));
+    const auto width = x_of (m_period);
+    const auto lo = x - m_footing_reach, hi = x + m_footing_reach;
+    if (hi - lo >= width) {
+      visit ({}, width);
+      return;
+    }
+    visit (lo, hi);
+    if (lo < meters_t {})
+      visit (lo + width, width);
+    if (hi >= width)
+      visit ({}, hi - width);
   }
 
   void BridgeSurface::draw (render::Renderer& renderer,

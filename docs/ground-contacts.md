@@ -56,6 +56,29 @@ done
   outward direction in the water plane. A few centimetres of curved
   reflection and broken foam follow the corners of the pile.
 
+## Foundations
+
+The [bridge builder](../moppe/game/bridge_render.cc) records the plan
+section and top elevation of each abutment, pier, culvert wall and
+verge post as it makes the mesh. The contact is a rectangle, ignoring
+the 38 mm chamfers on the corners of a pier. Above the bearing face
+the section fades out in 10 cm so it cannot reach through the road.
+The list is ordered by easting. On a seam the camera visits both strips
+and moves each footing to its nearest image.
+
+The concrete's damp margin follows the ground triangles at the corners.
+The [material sheet](../moppe/render/surface_detail.cc) has the same
+480 working texels and 16 texels of gutter per side as the clothing
+and bike materials. It carries two finishes. A 2.4 m repeat of cast
+concrete has 6 mm of available relief for its pores, aggregate and
+board marks. On the galvanized rails the zinc bloom chiefly affects
+roughness. `MOPPE_SURFACE_DETAIL=0` keeps the underlying materials.
+
+At a bridge the driving surface spans the full width of the shoulders.
+Only the fill outside that width turns back into the abutment. The
+last two metres use the approach segment's own end flags, including
+where the deck wins the road query at the common edge.
+
 ## Across the road and at your feet
 
 A five-metre block can fill a quarter of the picture from 35 m away.

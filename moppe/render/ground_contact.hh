@@ -34,7 +34,9 @@ namespace moppe::render {
   // Where a solid meets the earth. The centre is the nearest periodic
   // image to the eye. A zero half-length specifies a circular section.
   struct GroundContact {
-    enum class Kind : std::uint8_t { bark = 1, timber, stone };
+    // A footing ends at at.y. Unlike a pile it can sit entirely under
+    // a road. Its contour must disappear above the bearing surface.
+    enum class Kind : std::uint8_t { footing = 0, bark, timber, stone };
     Kind kind = Kind::bark;
     position_t at {};
     meters_t radius {};

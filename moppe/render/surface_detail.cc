@@ -32,6 +32,10 @@ namespace moppe::render {
       return .220f * u::m;
     case SurfaceDetail::Wood:
       return .600f * u::m;
+    case SurfaceDetail::Concrete:
+      return 2.4f * u::m;
+    case SurfaceDetail::Zinc:
+      return .56f * u::m;
     default:
       return 1.f * u::m;
     }
@@ -184,7 +188,13 @@ namespace moppe::render {
           locks (tile);
         else
           weave_tile (kind, tile, size);
-        const int x0 = index % 4 * square, y0 = index / 4 * square;
+        const bool structure = kind >= SurfaceDetail::Concrete;
+        const int columns = structure ? 2 : 4;
+        const int width = columns * square;
+        const int x0 = index % columns * square;
+        const int y0 = index / columns * square;
+        const auto depth =
+          kind == SurfaceDetail::Concrete ? .006f * u::m : relief;
         const auto step = surface_period (kind) / size;
         const auto at = [&] (int x, int y) -> const SurfaceTexel& {
           return tile[((y + size - border) % size) * size +
@@ -196,18 +206,18 @@ namespace moppe::render {
         };
         for (int j = 0; j < square; ++j)
           for (int i = 0; i < square; ++i) {
-            auto* p = &pixels[((y0 + j) * side + x0 + i) * 4];
+            auto* p = &pixels[((y0 + j) * width + x0 + i) * 4];
             const auto& t = at (i, j);
             p[0] = PackedRgba8::quantize (t.tint.red / 1.5f);
             p[1] = PackedRgba8::quantize (t.tint.green / 1.5f);
             p[2] = PackedRgba8::quantize (t.tint.blue / 1.5f);
             p[3] = PackedRgba8::quantize (
               .5f + 1.25f * t.roughness.numerical_value_in (one));
-            p += 2 * side * side;
+            p += pixels.size () / 2;
             p[0] = slope (at (i + 1, j).height - at (i - 1, j).height);
             p[1] = slope (at (i, j + 1).height - at (i, j - 1).height);
             p[2] =
-              PackedRgba8::quantize (.5f + scalar_value (t.height / relief));
+              PackedRgba8::quantize (.5f + scalar_value (t.height / depth));
             p[3] = PackedRgba8::quantize (t.cavity.numerical_value_in (one));
           }
       }
@@ -268,6 +278,23 @@ namespace moppe::render {
         pixels = swatches::bake ();
       TextureDesc desc;
       desc.width = desc.height = swatches::side;
+      desc.filter = TextureFilter::Mipmap;
+      return r.create_texture (desc, pixels.data ());
+    });
+  }
+
+  const Texture* structural_detail (Renderer& renderer) {
+    static constexpr int key = 0;
+    if (!surface_detail_enabled ())
+      return nullptr;
+    return renderer.cached_texture (&key, [] (Renderer& r) {
+      constexpr int side = 2 * swatches::square;
+      std::vector<std::uint8_t> pixels (4 * side * side);
+      std::vector<SurfaceTexel> tile (swatches::size * swatches::size);
+      swatches::pack (pixels, SurfaceDetail::Concrete, 0, tile);
+      swatches::pack (pixels, SurfaceDetail::Zinc, 1, tile);
+      TextureDesc desc;
+      desc.width = desc.height = side;
       desc.filter = TextureFilter::Mipmap;
       return r.create_texture (desc, pixels.data ());
     });

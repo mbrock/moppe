@@ -14,7 +14,9 @@ namespace moppe::test {
                     Kind::Canvas,
                     Kind::Leather,
                     Kind::Metal,
-                    Kind::Wood }) {
+                    Kind::Wood,
+                    Kind::Concrete,
+                    Kind::Zinc }) {
       render::weave_tile (k, tile, n);
       auto sum = 0. * u::m;
       auto tint = 0. * one;
@@ -25,10 +27,10 @@ namespace moppe::test {
           const auto& p = tile[j * n + i];
           for (int c = 0; c < 3; ++c)
             valid &= p.tint[c] > 0.f && p.tint[c] <= 1.42f;
-          valid &= abs (p.height) < (1.f / 2400) * u::m &&
-                   abs (p.roughness) <= .4f * one &&
-                   p.cavity > proportion_t {} &&
-                   p.cavity <= 1.f * proportion[one];
+          const auto relief = k == Kind::Concrete ? .003f : 1.f / 2400.f;
+          valid &=
+            abs (p.height) < relief * u::m && abs (p.roughness) <= .4f * one &&
+            p.cavity > proportion_t {} && p.cavity <= 1.f * proportion[one];
           sum += p.height;
           tint += p.tint.green * one;
           const auto dx = abs (p.height - tile[j * n + (i + 1) % n].height);
@@ -55,8 +57,10 @@ namespace moppe::test {
     // full atlas. Neither the thread pitch nor the dye should change.
     constexpr int n = 96, factor = 5, full = n * factor;
     std::vector<render::SurfaceTexel> small (n * n), large (full * full);
-    for (auto k :
-         { render::SurfaceDetail::Twill, render::SurfaceDetail::Metal }) {
+    for (auto k : { render::SurfaceDetail::Twill,
+                    render::SurfaceDetail::Metal,
+                    render::SurfaceDetail::Concrete,
+                    render::SurfaceDetail::Zinc }) {
       render::weave_tile (k, small, n);
       render::weave_tile (k, large, full);
       bool valid = true;

@@ -422,6 +422,7 @@ namespace moppe {
         // The forest handles periodic images, felled trees and the
         // detached camera just as it does for the shadow pass.
         m_forest.root_contacts (feet, m_trunk_field, eye);
+        m_bridges.ground_contacts (feet, eye);
         for (auto c : m_places.landscape.contacts ()) {
           c.at = terrain::nearest_image (c.at, eye, places_period ());
           if (abs (x_of (c.at) - x_of (eye)) < 26.f * u::m &&

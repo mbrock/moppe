@@ -1129,6 +1129,29 @@ MOPPE_TEST (tiered_bridges_bog_boardwalks_and_roadside_craft_build_meshes) {
   MOPPE_CHECK (bridges.bridge_count () == 4);
   MOPPE_CHECK (bridges.boardwalk_count () == 1);
   MOPPE_CHECK (bridges.culvert_count () == 1);
+  std::vector<render::GroundContact> foundations;
+  const auto nearby = [&] (position_t eye) {
+    foundations.clear ();
+    bridges.ground_contacts (foundations, eye);
+    for (const auto& c : foundations) {
+      MOPPE_CHECK (c.kind == render::GroundContact::Kind::footing);
+      MOPPE_CHECK (c.half_length > meters_t {} && c.radius > meters_t {});
+      MOPPE_CHECK (abs (x_of (eye) - x_of (c.at)) < 32.f * u::m);
+      MOPPE_CHECK (abs (z_of (eye) - z_of (c.at)) < 32.f * u::m);
+      if (c.radius > .1f * u::m)
+        MOPPE_CHECK (y_of (c.at) < 45.f * u::m);
+    }
+    return std::ranges::count_if (
+      foundations, [] (const auto& c) { return c.radius > .1f * u::m; });
+  };
+  // A wall across the full width of the approach and two piers.
+  const auto west = nearby (position ({ 200, 45, 300 }));
+  MOPPE_CHECK (west == 3);
+  MOPPE_CHECK (foundations.size () == 5); // plus both verge posts
+  MOPPE_CHECK (nearby (position ({ 2760, 45, -2260 })) == west);
+  // The head and both wings of each outlet stand on the same soil.
+  MOPPE_CHECK (nearby (position ({ 500, 42, 600 })) == 6);
+  MOPPE_CHECK (nearby (position ({ 800, 42, 600 })) == 0);
   // Highway snow poles + milestones, country road milestone, and trail blazes.
   MOPPE_CHECK (bridges.furniture_count () >= 3);
 
@@ -1139,6 +1162,8 @@ MOPPE_TEST (tiered_bridges_bog_boardwalks_and_roadside_craft_build_meshes) {
   const terrain::RoadSurface path (
     network, plan_extent (2560.f * u::m, 2560.f * u::m), {});
   bridges.rebuild (renderer, surface, network, path);
+  MOPPE_CHECK (nearby (position ({ 200, 45, 300 })) == 0);
+  MOPPE_CHECK (foundations.empty ());
   bridges.draw (renderer, position (Vec3 (450, 40, 1200)));
   MOPPE_CHECK (renderer.meshes_drawn > 0);
 }

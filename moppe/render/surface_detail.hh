@@ -10,8 +10,8 @@ namespace moppe::render {
   class Renderer;
   class Texture;
 
-  // Serialized on material vertices only. Keep the eight swatches in
-  // atlas order. A solid surface shares the same run without sampling
+  // Serialized on material vertices only. Keep each sheet's swatches
+  // in atlas order. A solid surface shares the same run without sampling
   // its neighbours' maps. Plain leaves the ordinary texture path alone.
   enum class SurfaceDetail : std::uint8_t {
     Plain = 0,
@@ -23,7 +23,10 @@ namespace moppe::render {
     Leather = 20,
     Canvas = 21,
     Metal = 22,
-    Wood = 23
+    Wood = 23,
+    // The structural sheet uses two columns and a deeper relief.
+    Concrete = 24,
+    Zinc = 25
   };
 
   struct SurfaceTexel {
@@ -39,6 +42,7 @@ namespace moppe::render {
   // relinquishes the bytes as soon as the first upload consumes them.
   void preload_surface_detail ();
   const Texture* surface_detail (Renderer& renderer);
+  const Texture* structural_detail (Renderer& renderer);
 }
 
 #endif

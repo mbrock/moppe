@@ -265,6 +265,56 @@ namespace moppe::render {
         }
       };
 
+      // Cast against boards. Rain darkens a few tracks in the cement
+      // skin. Broken air pockets expose rough, darker aggregate. The
+      // same cavities affect the normal and the diffuse light.
+      struct Concrete {
+        int n;
+        Grain lime { n, 5, 6, 51 }, wash { n, 21, 3, 52 };
+        Grain bleed { n, 83, 7, 53 }, sand { n, 433, 401, 54 };
+        Grain gravel { n, 163, 183, 55 }, holes { n, 244, 217, 56 };
+        Grain mortar { n, 44, 49, 57 };
+
+        SurfaceTexel operator() (Point uv) const {
+          const auto v = quantity_cast<moppe::dimensionless> (uv.v);
+          const auto air = ramp (.55f, .93f, holes (uv) + .13f * sand (uv));
+          const auto pore = ramp (.72f, .94f, mortar (uv));
+          const auto track = ramp (.12f, .83f, wash (uv) + .47f * bleed (uv));
+          const auto form = fraction (8.f * v + .005f * mortar (uv));
+          const auto seam = 1.f - ramp (.003f, .029f, abs (form - .5f));
+          const auto pit = .81f * air + .54f * pore;
+          const auto chips = .62f * gravel (uv) + .38f * sand (uv);
+          const auto stain = .18f * track + .082f * seam;
+          const auto tone = 1.03f + .116f * lime (uv) + .084f * mortar (uv) +
+                            .24f * chips - .47f * pit - stain;
+          return { dye (tone, .036f * lime (uv) + .11f * stain),
+                   .12f * pit + .095f * chips - .042f * track,
+                   (.71f * chips + .15f * mortar (uv) - 1.39f * pit -
+                    .41f * seam) *
+                     u::mm,
+                   (1.f - .39f * pit - .12f * seam) * proportion[one] };
+        }
+      };
+
+      // Uneven zinc bloom on a rolled section. Most of the variation
+      // is in the width of the reflection, with very little relief.
+      struct Zinc {
+        int n;
+        Grain frost { n, 106, 92, 61 }, grain { n, 383, 403, 62 };
+        Grain oxide { n, 9, 13, 63 }, roll { n, 13, 161, 64 };
+
+        SurfaceTexel operator() (Point uv) const {
+          const auto flake = ramp (-.22f, .22f, frost (uv)) - .5f;
+          const auto tooth =
+            .59f * flake + .26f * grain (uv) + .15f * roll (uv);
+          const auto film = oxide (uv);
+          return { dye (1.f + .14f * tooth + .075f * film, -.026f * film),
+                   .25f * tooth + .089f * film,
+                   (.051f * tooth + .016f * film) * u::mm,
+                   1.f * proportion[one] };
+        }
+      };
+
       struct Timber {
         int n;
         Grain wave { n, 4, 3, 40 }, grain { n, 17, 4, 41 };
@@ -357,6 +407,10 @@ namespace moppe::render {
       return weave::fill (tile, size, weave::Steel { n });
     case SurfaceDetail::Wood:
       return weave::fill (tile, size, weave::Timber { n });
+    case SurfaceDetail::Concrete:
+      return weave::fill (tile, size, weave::Concrete { n });
+    case SurfaceDetail::Zinc:
+      return weave::fill (tile, size, weave::Zinc { n });
     default:
       throw std::invalid_argument ("unknown weave_tile material");
     }

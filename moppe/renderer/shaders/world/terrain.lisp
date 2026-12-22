@@ -4847,7 +4847,23 @@
                  (smoothstep 0.0 blend (min gap to-end)))
                1.0))
          (toe (* blend (mix 1.0 1.6 bench)))
-         (hold (* support (- 1.0 (smoothstep 0.0 toe out))))
+         ;; A road has a sloping verge but a deck ends square. Bring
+         ;; the fill back to the width of the abutment over the last
+         ;; two metres. The shoulder itself stays at its surveyed grade.
+         ;; Use the approach's flags, even where the deck wins the tie.
+         (return-edge
+           (only-where (and (not path) (not on-deck) (> batter-t 0.0))
+               1.0
+             (let* ((data (buffer-element road-index
+                                          (+ (road-data seg) (uint 2))))
+                    (join (shift-right data (uint 30)))
+                    (start (if (= (logand join (uint 1)) (uint 1))
+                               along-t 1.0))
+                    (end (if (>= join (uint 2)) (- 1.0 along-t) 1.0))
+                    (span (max 0.001 (min len 2.0)))
+                    (away (smoothstep 0.0 span (* len (min start end)))))
+               (mix (- 1.0 (smoothstep 0.0 0.5 batter-out)) 1.0 away))))
+         (hold (* return-edge support (- 1.0 (smoothstep 0.0 toe out))))
          ;; A benched trail may end midway through the paving. Set
          ;; its last few centimetres into the same terrain triangles
          ;; as the flags on the other side. Leave deep cuts alone.
