@@ -167,7 +167,7 @@ namespace moppe::nhal::world {
     // triangle. Split just those parent triangles within reach of it.
     // Origin, subdivision and outer boundary line up with that lattice.
     struct Window {
-      unsigned side;
+      unsigned side, split;
       plan_position_t origin;
       meters_t step, radius;
     };
@@ -236,16 +236,22 @@ namespace moppe::nhal::world {
           m_cost += vertex_count (lod);
         }
       }
-      return Window { side, from, step, span };
+      return Window { side, split, from, step, span };
     }
 
     // Preserve every parent in a junction. Relax the sampling tolerance
     // uniformly, independent of page order. Removing a whole level when
     // one more tile enters view made the bank pulse at riding speed.
-    void finish () {
+    void finish (unsigned pixels_high = 2048) {
       clear_batches ();
-      if (m_cost > vertices)
-        fit ();
+      // The control lattice always survives. Spend the extra vertices
+      // on details the scene resolution can carry. A large junction
+      // entering view must pay for its own parent nodes separately.
+      const unsigned parents = 4 * unsigned (m_level.size ());
+      const unsigned refinement = 64 * std::clamp (pixels_high, 384u, 2048u);
+      const unsigned budget = std::min (vertices, parents + refinement);
+      if (m_cost > budget)
+        fit (budget);
 
       for (const auto& page : m_pages) {
         const auto cols = page.site.columns;
@@ -314,7 +320,7 @@ namespace moppe::nhal::world {
         std::clamp ((2.f * fraction - 1.f) * bins, 0.f, float (bins - 1)));
     }
 
-    void fit () {
+    void fit (unsigned budget) {
       std::array<unsigned, bins*(levels - 1)> savings {};
       for (unsigned i = 0; i < m_level.size (); ++i) {
         auto slot = m_excess[i];
@@ -322,7 +328,7 @@ namespace moppe::nhal::world {
           savings[slot] += vertex_count (k) - vertex_count (k - 1);
       }
       unsigned cutoff = 0;
-      while (m_cost > vertices)
+      while (m_cost > budget)
         m_cost -= savings[cutoff++];
       for (unsigned i = 0; i < m_level.size (); ++i) {
         const auto count = (cutoff + bins - 1 - m_excess[i]) / bins;

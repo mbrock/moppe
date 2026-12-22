@@ -51,9 +51,8 @@
 ;;; have the same integral across the way. The smaller relief comes
 ;;; from the soil matrix and tightens under traffic. Scatter and live
 ;;; plants sample this bed too, down to each individual stone.
-(define-shader-function path-section (xz across along half-width faint passage)
-  (let* ((d (path-margin xz across along half-width faint passage))
-         (wear (swizzle passage :x))
+(define-shader-function bank-section (xz across half-width passage d)
+  (let* ((wear (swizzle passage :x))
          (width (clamp (* half-width 0.185) 0.09 0.185))
          (u (/ d width))
          (cut (max 0.0 (- 1.0 (* (+ u 0.79) (+ u 0.79)))))
@@ -74,6 +73,10 @@
          (grade (* (if (< across 0.0) -4.0 4.0) rise
                    (- (* (+ u 0.79) cut) (* (- u 0.79) heap)))))
     (vec2 height grade)))
+
+(define-shader-function path-section (xz across along half-width faint passage)
+  (bank-section xz across half-width passage
+                (path-margin xz across along half-width faint passage)))
 
 (define-shader-function path-bed (xz across along half-width faint passage)
   (swizzle (path-section xz across along half-width faint passage) :x))
@@ -301,12 +304,13 @@
           (press (- 1.0 (smoothstep 0.08 0.5 (abs line))))
           (bank (smoothstep -0.31 0.04 margin))
           (bed (- 1.0 (smoothstep -0.08 0.084 margin)))
-          (lod (* 1.442695 (log (max 1.0 (* 516.0 ,foot)))))
+          (scale-lod (* 1.442695 (log (max 0.25 (* 516.0 ,foot)))))
+          (lod (max 0.0 scale-lod))
           (p (turn-uv ,phase 0.75 0.375))
           (soil (read-grain detail linear-repeat p lod))
           (pocket (- (swizzle soil :x) 0.5))
           (clast (grit-at ,phase lod))
-          (matrix (sand-at ,phase (+ lod 2.0)))
+          (matrix (sand-at ,phase (+ scale-lod 2.0)))
           (pore (swizzle matrix :z))
           (loose (grit-share (abs line) margin wear))
           (fine (- 1.0 (* 0.25 press)))
@@ -325,7 +329,7 @@
           (left (vec2 (- 0.0 (swizzle along :y)) (swizzle along :x)))
           (block-n (+ (* (swizzle mark :x) along)
                       (* (swizzle mark :y) left)))
-          (scarp (path-section ,pos side on ,half-width ,faint ,care))
+          (scarp (bank-section ,pos side ,half-width ,care margin))
           (bed-n (* left (swizzle scarp :y)))
           (grade (+ bed-n block-n))
           (sunlight (grit-sun ,phase lod sun normal grade loose stone))
@@ -372,6 +376,24 @@
        :sunlight (mix 1.0 sunlight near)
        :rough-change (* bed (+ (* -0.10 hole) (* -0.12 fresh) (* 0.046 bank)))
        :occlusion (mix 1.0 ao near))))
+
+;;; A shallow pass bends the grass, a deep block ruptures the root mat.
+;;; Torn clumps on either side expose loose subsoil too. Keep grit faces
+;;; by carrying the original fine variations into that soil.
+(define-shader-function broken-turf (base impression grain)
+  (let* ((relief (swizzle impression :w))
+         (cut (- 0.0 relief))
+         (fibre (- (swizzle grain :x) 0.5))
+         (leaf (- 1.0 (smoothstep 0.017 0.06
+                       (- (swizzle base :x) (swizzle base :y)))))
+         (depth (smoothstep 0.0014 0.0068 (+ cut (* fibre 0.0025))))
+         (grip (smoothstep 0.37 0.66 (swizzle grain :w)))
+         (bank (* grip (smoothstep 0.0013 0.0040 relief)))
+         (solid (+ (dot base (vec3 1.85 3.8 2.1)) (* 0.77 fibre)))
+         (clod (* (vec3 0.134 0.085 0.047)
+                  (clamp (+ 0.19 solid) 0.43 2.4))))
+    (mix base clod (* (+ 0.34 (* 0.64 leaf))
+                      (+ depth (* 0.46 bank))))))
 
 ;;; Recent passages. Only this small window changes with the rider.
 ;;; The grid lives at the tail of the shared contact buffer. Its

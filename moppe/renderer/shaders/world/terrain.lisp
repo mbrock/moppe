@@ -3143,9 +3143,10 @@
 ;;; Rolling and sorting the gravel leaves fewer high points. Chips
 ;;; sit in the fines between both channels and collect on the apron.
 (define-shader-abstraction close-gravel (base phase foot grain)
-  `(let* ((lod (* 1.442695 (log (max 1.0 (* 516.0 ,foot)))))
+  `(let* ((scale-lod (* 1.442695 (log (max 0.25 (* 516.0 ,foot)))))
+          (lod (max 0.0 scale-lod))
           (chips (grit-at ,phase lod))
-          (fines (sand-at ,phase (+ lod 2.0)))
+          (fines (sand-at ,phase (+ scale-lod 2.0)))
           (lifted (swizzle chips :z))
           (dust (swizzle fines :w))
           (tone (swizzle chips :w))
@@ -3361,7 +3362,9 @@
                                     (- 1.0 (smoothstep 0.095 0.22
                                                        ,footprint))))
                          (granules
-                           (only-where (> (+ loose edge-w) 0.01) field-albedo
+                           (only-where (and (>= (swizzle run-info :w) 0.0)
+                                            (> (+ loose edge-w) 0.01))
+                                     field-albedo
                              (let* ((fleck (swizzle
                                              (read-detail detail linear-repeat
                                                field-uv *detail-meso* metres
@@ -3650,6 +3653,9 @@
                               (ground-finish-tint wash) wash-w)
                          aggregate))
           (albedo-peb (mix albedo-peb (ground-finish-tint grit) gravel-w))
+          (albedo-peb
+            (only-where (> (abs (swizzle trace :w)) 0.00012) albedo-peb
+              (broken-turf albedo-peb trace micro)))
           (albedo (* albedo-peb (- 1.0 (swizzle trace :z))
                      (ground-colour-variation metres ,footprint
                          (dry-ground-base-rough ,dry) compaction
@@ -4466,6 +4472,29 @@
          (gravel (swizzle profile :x)))
     (mix gravel layer paved)))
 
+;;; The shared parent of a road bank and a pasture window. Grid
+;;; coordinates are in terrain texels, including the quarter steps.
+(define-shader-abstraction survey-height (point refined)
+  `(let* ((g ,point)
+          (spacing (vec2 (swizzle scale :x) (swizzle scale :z)))
+          (stride 0.25)
+          (extent (swizzle size :xy))
+          (field-height ,(if refined
+                             '(ground-height-between heights fine-heights g extent)
+                             '(height-between heights g extent)))
+          (ground-xz (* g spacing))
+          (from-camera (- ground-xz (swizzle camera-position :xz)))
+          (formed (terrain-road-height))
+          (own-y (* (swizzle formed :x) (swizzle scale :y)))
+          (top ,(if (eq refined :floor)
+                    '(let* ((blend 0.0)
+                            (grid g)
+                            (road-weight (swizzle formed :y))
+                            (pitch (* stride (swizzle scale :x))))
+                       (terrain-weather-height :near))
+                    'own-y)))
+     top))
+
 ;;; Height of the triangle the near terrain actually draws at the batter.
 ;;; A road cutting can be metres below the unformed field on a coarse map.
 (define-shader-abstraction ribbon-bank-height (xz refined)
@@ -4483,22 +4512,8 @@
                               (if upper (vec2 1.0 1.0) (vec2 0.0 0.0)))))
               (weight (if (= k (uint 0)) wx
                           (if (= k (uint 1)) wz (- 1.0 wx wz))))
-              (g (* (+ cell corner) stride))
-              (extent (swizzle size :xy))
-              (field-height ,(if refined
-                                 '(ground-height-between heights fine-heights g extent)
-                                 '(height-between heights g extent)))
-              (ground-xz (* g spacing))
-              (from-camera (- ground-xz (swizzle camera-position :xz)))
-              (formed (terrain-road-height))
-              (own-y (* (swizzle formed :x) (swizzle scale :y)))
-              (top ,(if (eq refined :floor)
-                        '(let* ((blend 0.0)
-                                (grid g)
-                                (road-weight (swizzle formed :y))
-                                (pitch (* stride (swizzle scale :x))))
-                           (terrain-weather-height :near))
-                        'own-y)))
+              (node (* (+ cell corner) stride))
+              (top (survey-height node ,refined)))
          (+ y (* weight top))))))
 
 ;;; One control vertex. The ordinary ribbon and the local subdivision

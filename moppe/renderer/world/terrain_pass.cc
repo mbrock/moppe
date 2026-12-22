@@ -157,6 +157,8 @@ namespace moppe::nhal::world {
     m_tread_floor = m_frame.scene_pipeline (ribbon);
     m_survey = device.create_compute_pipeline (
       { &shaders::tread_survey::program, s.tread_survey, "local survey" });
+    m_field_survey = device.create_compute_pipeline (
+      { &shaders::field_survey::program, s.field_survey, "pasture survey" });
     RenderPipelineDesc gi;
     gi.program = &shaders::terrain_gi_bake::program;
     gi.vertex = s.terrain_gi_bake[0];
@@ -1224,7 +1226,7 @@ namespace moppe::nhal::world {
       }
     }
     if (worn_field && t.scale[0] == t.scale[2] &&
-        abs (m_frame.params ().ground_clearance) < 14.f * u::m) {
+        abs (m_frame.params ().ground_clearance) < 6.5f * u::m) {
       const auto first = m_tread_tiles.size ();
       if (const auto w =
             m_tread_tiles.field (plan (m_frame.params ().camera_pos),
@@ -1235,15 +1237,14 @@ namespace moppe::nhal::world {
         m_pages.push_back ({ meters_value (x_of (w->origin)),
                              meters_value (z_of (w->origin)),
                              meters_value (w->step),
-                             0 });
+                             float (w->split) });
         m_pages.push_back (
           { float (w->side), float (w->side), float (first), 1 });
-        m_widest = std::max (m_widest, w->side * w->side);
       }
     }
     if (m_pages.empty ())
       return false;
-    m_tread_tiles.finish ();
+    m_tread_tiles.finish (m_frame.scene_height ());
     static const bool report = [] {
       const auto* v = moppe::environment ("MOPPE_TREAD_REPORT");
       return v && std::string_view (v) == "1";
@@ -1267,21 +1268,36 @@ namespace moppe::nhal::world {
   void TerrainPass::survey_ways (const TerrainStandInfo& stand,
                                  const TerrainWaterInfo& water) {
     auto& device = m_frame.device ();
-    device.set_pipeline (m_survey);
-    device.set_buffer (0, m_frame.frame_block ());
-    device.set_uniforms (1, terrain_block (stand, water));
-    bind_roads ();
-    device.set_buffer (
-      6, device.upload (std::span<const TreadTiles::TileWords> (m_pages)));
-    device.set_buffer (7, m_frame.weather_block ());
-    device.set_buffer (8, m_nodes);
-    device.set_texture (0, m_heights);
-    device.set_texture (1, m_normals);
-    device.set_texture (2, fine_heights ());
-    device.set_texture (7, m_ground ? m_ground : m_frame.white ());
-    device.set_texture (
-      13, m_snow.empty () ? m_frame.clear () : m_snow[m_snow_slot]);
-    device.dispatch ((m_widest + 63) / 64, unsigned (m_pages.size () / 2));
+    using Jobs = std::span<const TreadTiles::TileWords>;
+    const auto bind = [&] (Pipeline program, Jobs jobs) {
+      device.set_pipeline (program);
+      device.set_buffer (0, m_frame.frame_block ());
+      device.set_uniforms (1, terrain_block (stand, water));
+      bind_roads ();
+      device.set_buffer (6, device.upload (jobs));
+      device.set_buffer (7, m_frame.weather_block ());
+      device.set_buffer (8, m_nodes);
+      device.set_texture (0, m_heights);
+      device.set_texture (1, m_normals);
+      device.set_texture (2, fine_heights ());
+      device.set_texture (7, m_ground ? m_ground : m_frame.white ());
+      device.set_texture (
+        13, m_snow.empty () ? m_frame.clear () : m_snow[m_snow_slot]);
+    };
+    // A drive can meet a graded road within one field. Dispatch the
+    // square separately so its thousands of samples never set the
+    // width of every ribbon group.
+    Jobs pages (m_pages);
+    if (m_floor_radius > meters_t {}) {
+      const auto groups = (unsigned (pages.back ()[0]) + 7) / 8;
+      bind (m_field_survey, pages.last (2));
+      device.dispatch (groups, groups);
+      pages = pages.first (pages.size () - 2);
+    }
+    if (!pages.empty ()) {
+      bind (m_survey, pages);
+      device.dispatch ((m_widest + 63) / 64, unsigned (pages.size () / 2));
+    }
   }
 
   void TerrainPass::draw_tread_tiles (bool field) {

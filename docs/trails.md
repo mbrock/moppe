@@ -317,17 +317,21 @@ remain clear even after people stop tending it. The two numbers in
 - [Near the eye](../moppe/renderer/world/tread_tiles.hh), subdivide
   the survey quads and displace the resulting vertices. Shared edges
   collapse to the same samples. Each quad keeps its parent's diagonal.
-  On an ungraded drive the parent is the pasture itself. One frame
-  admits up to 24,576 survey controls and 131,072 fine vertices.
-  Increased demand relaxes the tolerance across the view. The distant
-  survey remains intact.
+  On an ungraded drive the parent is the pasture itself. Groups of
+  eight by eight control points share the elevations at its corners.
+  Start with four corners per quad, then allow an extra 64 vertices
+  per vertical scene pixel (clamped to 384–2,048 rows). Use the actual
+  render size before temporal upsampling. One frame admits up to 24,576
+  survey controls and 131,072 vertices in all. Increased demand relaxes
+  the tolerance across the view. The distant survey remains intact.
 - [A ridden bike](../moppe/game/game_session_bike.cc) leaves a fresh
   print from its rear wheel. Joint load, wheel size, slip, wear and the
   bearing material set the section. On a straight pass with half-width
   *w*, depth *D* and berm height *B*, the cross-sectional areas of the
   rut and both lips are 16*wD*/15 and 16*wB*/15. Pore volume accounts
   for the difference. Rubber blocks redistribute fines within a pitch.
-  The shape follows the blocks on the model.
+  The shape follows the blocks on the model. The deepest blocks tear
+  through the grass on a drive and reveal the earth below.
 
 The visible history of traffic is generated. The fresh contact record
 holds up to 64 short segments over roughly 20 m of the current ride.

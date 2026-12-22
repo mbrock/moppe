@@ -8,23 +8,21 @@
 ;;; and their grades. None of it needs repeating under each millimetre
 ;;; of a tread block.
 
-(define-shader-abstraction floor-control ()
-  `(let* ((window (buffer-element ribbon-instances instance-index))
-          (n (uint (swizzle grid :x)))
-          (r (float (/ vertex-index n)))
-          (c (float (mod vertex-index n)))
-          (origin (swizzle window :xy))
-          (offset (* (vec2 c r) (swizzle window :z)))
+(define-shader-abstraction floor-control (height)
+  `(let* ((origin (swizzle window :xy))
+          (offset (* coords (swizzle window :z)))
           (p (+ origin offset))
           (xz (+ (- origin (swizzle camera-position :xz)) offset))
-          (height (ribbon-bank-height p :floor))
-          (sample (worn-way p t))
+          ;; Beyond 4.5 m plus one diagonal of a control quad the
+          ;; signed section cannot reach any displaced vertex.
+          (reach (+ 4.51 (* 1.415 (swizzle window :z))))
+          (sample (worn-way p (< (dot xz xz) (* reach reach))))
           (lane (tread-frame-location sample))
           (on (swizzle lane :x))
           (half (swizzle lane :z)))
      (make-ribbon-node
        :location (vec4 (swizzle xz :x)
-                       (- height (swizzle camera-position :y))
+                       (- ,height (swizzle camera-position :y))
                        (swizzle xz :y) 0.01)
        :lane (vec4 (swizzle lane :xyz) 0.0)
        :measure (vec4 0.0 on 0.0
@@ -40,35 +38,85 @@
      (set-buffer-element nodes (+ out (uint 2)) (ribbon-node-measure node))
      (set-buffer-element nodes (+ out (uint 3)) (ribbon-node-history node))))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *survey-resources*
+    '((frame :uniform-block :binding 0 :members #.*frame*)
+      (terrain :uniform-block :binding 1 :members #.*terrain*)
+      (weather :uniform-block :binding 7 :members #.*rain*)
+      (heights :texture-2d :binding 0)
+      (normals :texture-2d :binding 1)
+      (fine-heights :texture-2d :binding 2)
+      (ground :texture-2d :binding 7)
+      (snow-pack :texture-2d :binding 13)
+      (linear-repeat :sampler :binding 1)
+      (road-segments :storage-buffer :binding 3 :element :vec4)
+      (road-index :storage-buffer :binding 4 :element :uint)
+      (ribbon-instances :storage-buffer :binding 6 :element :vec4)
+      (nodes :storage-buffer :binding 8 :element :vec4
+             :access :read-write))))
+
 (define-shader tread-survey-compute
     (:stage :compute
      :workgroup-size (64 1 1)
      :inputs ((invocation :uvec3 :built-in :global-invocation-id))
-     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
-                 (terrain :uniform-block :binding 1 :members #.*terrain*)
-                 (weather :uniform-block :binding 7 :members #.*rain*)
-                 (heights :texture-2d :binding 0)
-                 (normals :texture-2d :binding 1)
-                 (fine-heights :texture-2d :binding 2)
-                 (ground :texture-2d :binding 7)
-                 (snow-pack :texture-2d :binding 13)
-                 (linear-repeat :sampler :binding 1)
-                 (road-segments :storage-buffer :binding 3 :element :vec4)
-                 (road-index :storage-buffer :binding 4 :element :uint)
-                 (ribbon-instances :storage-buffer :binding 6 :element :vec4)
-                 (nodes :storage-buffer :binding 8 :element :vec4
-                        :access :read-write)))
+     :resources #.*survey-resources*)
   (let* ((vertex-index (swizzle invocation :x))
          (instance-index (* (swizzle invocation :y) (uint 2)))
          (grid (buffer-element ribbon-instances (+ instance-index (uint 1)))))
     (when (< vertex-index (uint (* (swizzle grid :x) (swizzle grid :y))))
-      (when (< (swizzle grid :w) 0.5)
-        (save-control (ribbon-control t)))
-      (when (>= (swizzle grid :w) 0.5)
-        (save-control (floor-control))))))
+      (save-control (ribbon-control t)))))
 
 (define-shader-program tread-survey
   :compute tread-survey-compute)
+
+;;; A group covers 8 x 8 control vertices. At a 4.88 m parent pitch
+;;; they all read the same four elevations. Sample those nodes once,
+;;; including cut, snow and tracks. One-to-one grids take a single
+;;; height per vertex. Other refinements need at most 5 x 5 parents.
+(define-shader field-survey-compute
+    (:stage :compute
+     :workgroup-size (8 8 1)
+     :inputs ((invocation :uvec3 :built-in :global-invocation-id)
+              (local :uint :built-in :local-invocation-index))
+     :shared ((levels :float 64))
+     :resources #.*survey-resources*)
+  (let* ((window (buffer-element ribbon-instances (uint 0)))
+         (grid (buffer-element ribbon-instances (uint 1)))
+         (division (swizzle window :w))
+         (single (= division 1.0))
+         (x (swizzle invocation :x))
+         (y (swizzle invocation :y))
+         (coords (vec2 (float x) (float y)))
+         (group (* 8.0 (floor (* 0.125 coords))))
+         (first (floor (/ group division)))
+         (span (if single (uint 8)
+                   (uint (+ 1.0 (max 1.0 (floor (/ 8.0 division)))))))
+         (pitch (* 0.25 (swizzle scale :x)))
+         (base (floor (+ (/ (swizzle window :xy) pitch) (vec2 0.5 0.5)))))
+    (when (< local (* span span))
+      (let* ((p (vec2 (float (mod local span)) (float (/ local span))))
+             (at (* 0.25 (+ base first p)))
+             (h (survey-height at :floor)))
+        (set-shared-element levels local h)))
+    (workgroup-barrier)
+    (when (and (< x (uint (swizzle grid :x)))
+               (< y (uint (swizzle grid :y))))
+      (let* ((vertex-index (+ x (* (uint (swizzle grid :x)) y)))
+             (q (- (/ coords division) first))
+             (u (uint (swizzle q :x)))
+             (v (uint (swizzle q :y)))
+             (a (+ u (* v span)))
+             (b (+ a span))
+             (level
+               (only-where (not single) (shared-element levels a)
+                 (on-lattice (shared-element levels a)
+                   (shared-element levels (+ a (uint 1)))
+                   (shared-element levels b)
+                   (shared-element levels (+ b (uint 1))) (fract q)))))
+        (save-control (floor-control level))))))
+
+(define-shader-program field-survey
+  :compute field-survey-compute)
 
 ;;; The diagonal runs from top-right to bottom-left, as in the
 ;;; triangle strip of the ribbon. Interpolate from just three corners.
@@ -140,8 +188,12 @@
                             (swizzle (old-rut here along side half
                                               (swizzle measure :y) faint
                                               passage 0.0) :z)))
+                     (rim (only-where trail (- (abs side) half
+                                                (swizzle measure :z))
+                            (path-margin here side along half faint passage)))
                      (bed (only-where trail 0.0
-                            (path-bed here side along half faint passage)))
+                            (swizzle (bank-section here side half passage rim)
+                                     :x)))
                      ;; One metre of shattered gravel over finer sand.
                      ;; Both casts keep their solid volume below grade.
                      (grains
@@ -152,11 +204,6 @@
                                 (lod (+ 0.8 (* 0.24 r2)))
                                 (chips (grit-at phase lod))
                                 (fines (sand-at phase (+ lod 2.0)))
-                                (edge (- (abs side) half))
-                                (rim (if trail
-                                         (path-margin here side along half
-                                                      faint passage)
-                                         (- edge (swizzle measure :z))))
                                 (mixing (if trail
                                            (grit-share
                                              (abs (wheel-line along side half))

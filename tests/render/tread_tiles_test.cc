@@ -236,6 +236,34 @@ namespace moppe::nhal::world::tread_test {
       }
   }
 
+  MOPPE_TEST (tread_tiles_field_groups_share_the_parent_lattice) {
+    // Match field-survey-compute for tiny previews through the 160 km
+    // map. Every 8 by 8 group reads only parents written before its
+    // barrier. The last partial group includes the window perimeter.
+    for (const auto pitch :
+         { .1f, .22f, .41f, .73f, 1.22f, 2.44f, 4.8828125f, 9.765625f }) {
+      TreadTiles tiles;
+      const auto step = pitch * u::m;
+      const auto w =
+        tiles.field (plan_position (-step, 8.f * step), step, false);
+      MOPPE_CHECK (w.has_value ());
+      const unsigned split = w->split;
+      MOPPE_CHECK (float (split) * w->step == step);
+      MOPPE_CHECK ((w->side - 1) % split == 0);
+      if (split == 1)
+        continue;
+      const unsigned span = std::max (2u, 1 + 8 / split);
+      MOPPE_CHECK (span * span <= 64);
+      for (unsigned x = 0; x < w->side; ++x) {
+        const auto first = (x / 8) * 8 / split;
+        const auto cell = x / split - first;
+        MOPPE_CHECK (cell + 1 < span);
+        const auto f = float (x) / split - float (first);
+        MOPPE_CHECK (f - float (cell) == float (x % split) / split);
+      }
+    }
+  }
+
   MOPPE_TEST (tread_tiles_field_window_follows_the_parent_lattice) {
     TreadTiles tiles;
     const auto page = path (-2.f * u::m, 4.f * u::m, 17);
@@ -305,6 +333,33 @@ namespace moppe::nhal::world::tread_test {
     const auto w = tiles.field (corner, step, false);
     MOPPE_CHECK (w && w->side == 97 && w->step == step);
     MOPPE_CHECK (w->radius - .5f * step >= 4.75f * u::m);
+  }
+
+  MOPPE_TEST (tread_tiles_resolution_scales_only_the_extra_detail) {
+    const auto bank = path (-2.f * u::m, 4.f * u::m, 33);
+    const auto eye = position (Vec3 (0, 100.6f, 0));
+    const auto quads = (columns - 1) * (bank.rows - 1);
+    unsigned last = 0;
+    for (unsigned pixels : { 384u, 730u, 1460u, 4096u }) {
+      TreadTiles tiles;
+      MOPPE_CHECK (tiles.add (bank, eye, true));
+      tiles.finish (pixels);
+      MOPPE_CHECK (tiles.cost () <= 4 * quads + 64 * pixels);
+      MOPPE_CHECK (tiles.cost () > last);
+      last = tiles.cost ();
+      const auto grid = decode (tiles, quads);
+      for (unsigned i = 0; i < columns; ++i)
+        for (unsigned r = 0; r + 1 < bank.rows; ++r) {
+          const auto index = r * columns + i;
+          const auto& here = grid.at (index);
+          if (i + 1 == columns)
+            continue;
+          if (i)
+            match (grid[index - 1], here, &Tile::along);
+          if (r)
+            match (grid[index - columns], here, &Tile::across);
+        }
+    }
   }
 
   MOPPE_TEST (tread_tiles_spend_the_budget_by_scale_in_either_order) {
