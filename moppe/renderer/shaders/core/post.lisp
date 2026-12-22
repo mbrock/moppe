@@ -747,15 +747,18 @@
          (near-ray (sun-map-direction sun-view ray))
          (far-eye (sun-map-coordinate sun-view-far cam-rel))
          (far-ray (sun-map-direction sun-view-far ray))
-         ;; The light gathered, whether the march has ended, and how much
-         ;; of the light at this step reaches the eye.
+         ;; The light gathered, whether the march has ended, how much of
+         ;; the light at this step reaches the eye, and the optical depth
+         ;; of the mist lying in shadow. HAZED lights the mist by the whole
+         ;; sky, as over an open field. Take that veil back under trees.
          (march
            (counted-fold (i (uint (if (> (swizzle shaft-color :w) 0.0) steps 0.0)) state
-                          (vec3 0.0 0.0
+                          (vec4 0.0 0.0
                                 (representation
                                  (exp (* -1.0 sigma
                                          (assume-quantity jitter :unit :one)
-                                         dt))))
+                                         dt)))
+                                0.0)
                           :until (> (swizzle state :y) 0.5))
              (let* ((distance (* (+ (float i) jitter) (representation dt)))
                     (c (+ clip-eye (* clip-ray distance)))
@@ -776,10 +779,20 @@
                                           (+ near-eye (* near-ray distance))
                                           (+ far-eye (* far-ray distance))
                                           sample-pos 1.86)))
-               (if beyond (vec3 (swizzle state :x) 1.0 (swizzle state :z))
-                   (vec3 (+ (swizzle state :x)
+               (if beyond (vec4 (swizzle state :x) 1.0 (swizzle state :zw))
+                   (vec4 (+ (swizzle state :x)
                             (* lit mist-density (swizzle state :z)))
-                         0.0 (* (swizzle state :z) fading))))))
+                         0.0 (* (swizzle state :z) fading)
+                         (+ (swizzle state :w)
+                            (* (- 1.0 lit) (representation dt)
+                               (exp (* -1.0 (min h-norm 18.0))))))))))
+         ;; Well under the 0.0095 per metre of VALLEY-MIST, so the colour
+         ;; left behind stays positive.
+         ;; Open sky keeps its mist only near the horizon (MIST-SKY-BLEND).
+         (veil (* 0.72 (smoothstep 0.02 0.17 (swizzle sun-direction :y))
+                  (if (> surface 0.0) 1.0
+                      (- 1.0 (smoothstep 0.02 0.20 (abs (swizzle ray :y)))))
+                  (- 1.0 (exp (* -0.0056 weather-mist (swizzle march :w))))))
          (scatter (representation
                    (* (assume-quantity (swizzle march :x) :unit :one)
                       sigma dt)))
@@ -801,7 +814,14 @@
                              (max golden (* 0.88 afternoon)))
                         (+ 1.0 (* 0.48 golden) (* 0.28 afternoon)))))
     (set-output color (vec4 (+ (* (swizzle shaft-color :xyz) shaft-tint
+                                  ;; Droplets scatter far more than haze.
+                                  (mix (vec3 1.0 1.0 1.0) (vec3 3.1 2.45 1.65)
+                                       weather-mist)
                                   (* phase scatter))
+                               ;; What light is left came through leaves:
+                               ;; take the blue of the open sky first.
+                               (* -1.0 veil (swizzle fog-color :xyz)
+                                  (vec3 0.82 0.90 1.0))
                                (* beams (+ 0.0025 (* 0.024 weather-mist)
                                            (* 0.006 (swizzle light-grid :w)))))
                             depth))))

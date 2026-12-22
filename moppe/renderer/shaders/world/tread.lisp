@@ -363,7 +363,7 @@
 ;;; smaller chips up to the waterline in the surrounding matrix.
 (define-shader-function fracture-tint (grit tint)
   (let* ((gneiss (vec3 0.084 0.074 0.066))
-         (silica (vec3 0.524 0.480 0.398))
+         (silica (vec3 0.400 0.335 0.245))
          (ore (mix gneiss silica (smoothstep -0.52 0.77 grit))))
     (mix tint ore 0.77)))
 

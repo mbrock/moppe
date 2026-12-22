@@ -2255,9 +2255,9 @@
   (let* ((grain (swizzle micro :x))
          (pebble (swizzle micro :w))
          (face (stone-face pebble))
-         (chip (mix (vec3 0.32 0.305 0.28) (vec3 0.69 0.67 0.63)
+         (chip (mix (vec3 0.36 0.32 0.27) (vec3 0.67 0.61 0.51)
                     (stone-tone pebble)))
-         (fill (mix (vec3 0.39 0.343 0.30) (vec3 0.57 0.51 0.436) fleck))
+         (fill (mix (vec3 0.42 0.355 0.28) (vec3 0.59 0.515 0.41) fleck))
          (stones (mix (* fill (mix 0.77 1.14 grain)) chip
                       (* (mix 0.12 0.31 fleck) face)))
          (lip (+ 0.04 (* 0.044 (- grain 0.5))))
