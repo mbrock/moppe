@@ -1331,14 +1331,18 @@ namespace moppe::game {
         eye_z = static_cast<float> (*ez) * u::m;
       if (const auto ey = get_num (req, "eye_y")) {
         eye_y = static_cast<float> (*ey) * u::m;
-      } else if (const auto ag = get_num (req, "above_ground")) {
-        const SiteReading s = sample_site (
-          game, plan_position (eye_x, eye_z), game.m_sky.sky ().sun);
-        eye_y = std::max (s.ground, s.water) + static_cast<float> (*ag) * u::m;
-      } else if (has_xz) {
-        const SiteReading s = sample_site (
-          game, plan_position (eye_x, eye_z), game.m_sky.sky ().sun);
-        eye_y = std::max (s.ground, s.water) + 1.75f * u::m;
+      } else if (const auto ag = get_num (req, "above_ground"); ag || has_xz) {
+        // A far cut can replace the coarse ground under a low camera
+        // before its very first frame. Land on the same refined tile
+        // and road section as a walker arriving here. An explicit
+        // eye height above still permits a look under a bridge.
+        const auto at = plan_position (eye_x, eye_z);
+        const auto ground = game.destination_ground (at);
+        const auto floor = y_of (ground.on_ground (at));
+        const auto water =
+          y_of (terrain::at_elevation (at, ground.still_water (at)));
+        eye_y = std::max (floor, water) +
+                static_cast<float> (ag.value_or (1.75)) * u::m;
       }
 
       direction_t fwd = next.reading.forward;

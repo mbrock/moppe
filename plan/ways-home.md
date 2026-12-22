@@ -131,6 +131,12 @@ read the turn and the safe line. At a hand's breadth, follow one stone
 into the ground. Check what holds it there, what moved it and where the
 rest of that material went. See [the trail section](../docs/trails.md#from-survey-to-grit).
 
+Try a cut from across the map to a plant on the drive. Move aside a
+metre and return. `tools/moppe-studio camera --at X Z --above 0.11`
+should find the same height both times. It primes the destination and
+rests the camera above what a walker would stand on or the surface of
+the water. Use `--eye X Y Z` to hold an absolute height through a cut.
+
 Match the seed, survey, weather, light and camera in a comparison. Ride
 the bend in both directions. Check what jumps as the eye moves, the
 slowest frames and the resolution actually drawn. Keep an artist's
