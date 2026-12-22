@@ -531,6 +531,27 @@ build, test, and change the code; read this when working on a feature.
   follow the driveway sign where a road fits. Press `E` by either stove
   to throw water on the stones. `tools/record OUT.mp4 hola` walks from
   reception past the plunges into Sauna 01. See the [Blender kit](riga.md#edit-hola-sauna).
+  - The garden is a playground (`moppe/game/hola_play.cc`). Click a
+    fixture to walk over and use it. When it does more than one thing,
+    a dial asks which. On foot, `E` and `T` do the same two things.
+  - Climb the steps of either cold plunge and slide in, or jump in with
+    a cannonball. Press `T` in the water to splash. The prompt counts
+    your seconds in the cold. Three can sit in each plunge.
+  - Each of the four showers runs warm and steaming or ice-cold. It
+    turns itself off after a while.
+  - Press `E` at the clock between the plunges to start its red hand,
+    and again to stop it and time a dare. `T` resets it.
+  - On the round stage, spin the arrow to pick someone on the sofa. The
+    chosen seat glows. You can also spin from your seat, or throw
+    confetti from the stage.
+  - Light the stone lantern, pour tea or iced lemonade at the tea bar,
+    and roll a pair of dice at the long table.
+  - Lie in a hanging lounger or on a daybed, or sit on a bench in any
+    yurt. A seat a companion is using isn't offered.
+  - `tools/record OUT.mp4 hola-play` stops at each game in turn.
+    `MOPPE_HOLA_STOP` selects the first stop (0–10). To click a shower
+    and choose the icy setting on its dial, run with
+    `MOPPE_HOLA_STOP=1 MOPPE_WALK_START_ONLY=1 MOPPE_POINT=reel`.
 - **Fukušima and Kalna on foot** (`moppe/game/riga_play.cc`). Open the
   travel wheel with `§` or the backtick key, then press `J` for Fukušima
   or `G` for Kalna garden. Both have map pins. Search for `Fukusima`,

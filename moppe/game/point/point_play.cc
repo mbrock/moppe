@@ -4,6 +4,7 @@
 #include <moppe/game/directions.hh>
 #include <moppe/game/focus.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/hola_play.hh>
 #include <moppe/game/irrigation_play.hh>
 #include <moppe/game/pointing.hh>
 #include <moppe/game/riga_play.hh>
@@ -596,17 +597,21 @@ namespace moppe::game {
       instant (line.bobber, .43f * u::m, Affordance::Verb::tend_line);
     if (hit && hit->in_hand)
       return hit;
-    riga::targets (session (),
-                   surroundings (),
-                   eye,
-                   depth,
-                   [&] (position_t centre,
-                        position_t stance,
-                        meters_t radius,
-                        const Affordance& action) {
-                     offer (
-                       { .at = stance, .fixture = action }, radius, centre);
-                   });
+    const auto around = surroundings ();
+    riga::targets (
+      session (),
+      around,
+      eye,
+      depth,
+      [&] (position_t centre,
+           position_t stance,
+           meters_t radius,
+           const Affordance& action) {
+        if (auto choice = fixture_choice (around, action, centre))
+          offer ({ .at = stance, .item = std::move (*choice) }, radius, centre);
+        else
+          offer ({ .at = stance, .fixture = action }, radius, centre);
+      });
     if (camp.hung &&
         gap (eye, hammock_middle (camp.hammock)) < interaction_range) {
       // Pick the actual sagging cloth, including the gathers at a
@@ -934,6 +939,25 @@ namespace moppe::game {
     return !p.target || target_present (*p.target);
   }
 
+  std::optional<FixtureChoice>
+  MoppeGame::fixture_choice (const Surroundings& around,
+                             const Affordance& action,
+                             position_t part) const {
+    const auto& site = m_places.riga.hola;
+    if (!site || action.verb != Affordance::Verb::visit_riga ||
+        !hola::owns (action.activity))
+      return std::nullopt;
+    auto options = hola::uses (logic (), around, *site, action);
+    if (options.size () < 2)
+      return std::nullopt;
+    FixtureChoice choice { hola::fixture_name (action), part, {}, {} };
+    for (const auto& a : options)
+      choice.labels.push_back (
+        riga::label (logic ().m_riga, a, logic ().m_total_time));
+    choice.options = std::move (options);
+    return choice;
+  }
+
   bool MoppeGame::target_present (const PointTarget& target) const {
     if (!target.item)
       return true;
@@ -948,6 +972,18 @@ namespace moppe::game {
         session ().walker ().position (), places_period ());
       return local.magnitude () <= 15.f * u::m && spot->count == live.count &&
              spot->options == live.options;
+    }
+    if (const auto* fixture = std::get_if<FixtureChoice> (&item)) {
+      if (fixture->options.empty () || logic ().m_camp.resting)
+        return false;
+      const auto live = fixture_choice (
+        surroundings (), fixture->options.front (), fixture->part);
+      return live &&
+             std::ranges::equal (live->options,
+                                 fixture->options,
+                                 [] (const Affordance& a, const Affordance& b) {
+                                   return a.same_offer (b);
+                                 });
     }
     if (const auto* sign = std::get_if<Signpost> (&item)) {
       if (sign->guide &&
@@ -1178,6 +1214,18 @@ namespace moppe::game {
           p.last_x = p.x;
           p.last_y = p.y;
         }
+      break;
+    case Decision::fixture:
+      // Continue as a click on that use alone: act here or walk over.
+      if (p.target && p.target->item &&
+          std::holds_alternative<FixtureChoice> (*p.target->item)) {
+        const auto around = surroundings ();
+        p.target = PointTarget { .at = p.target->at, .fixture = choice.act };
+        if (affordances (session (), surface (), &around).matching (choice.act))
+          take_offer (choice.act);
+        else
+          point_route ();
+      }
       break;
     case Decision::fill:
       if (p.target && p.target->item)

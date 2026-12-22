@@ -4,6 +4,7 @@
 #include <moppe/game/affordances.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/game_session.hh>
+#include <moppe/game/hola_play.hh>
 #include <moppe/game/irrigation_play.hh>
 #include <moppe/game/rest_visits.hh>
 #include <moppe/game/surroundings.hh>
@@ -74,15 +75,17 @@ namespace moppe::game::riga {
       return (terrain::nearest_image (there, here, period) - here)
                .magnitude () < .44f * u::m;
     }
+  }
 
-    bool occupied (const Surroundings& around, position_t at) {
-      for (const auto& peer : around.companions)
-        if (peer.place_rest.kind != PlaceRest::Kind::none &&
-            near_seat (at, peer.place_rest.seat, period_of (around)))
-          return true;
-      return false;
-    }
+  bool occupied (const Surroundings& around, position_t at) {
+    for (const auto& peer : around.companions)
+      if (peer.place_rest.kind != PlaceRest::Kind::none &&
+          near_seat (at, peer.place_rest.seat, period_of (around)))
+        return true;
+    return false;
+  }
 
+  namespace {
     constexpr std::array bench_slots { 0.f * u::m, -.65f * u::m, .65f * u::m };
     position_t bench_at (const RigaFrame& room, unsigned slot) {
       return room.world (footrest + displacement (bench_slots[slot], {}, {}));
@@ -248,6 +251,9 @@ namespace moppe::game::riga {
         sauna_offer (
           list, logic, around, sites.fukusima->sauna.local (feet, period)))
       return true;
+    if (sites.hola && logic.m_camp.resting &&
+        hola::resting_offer (list, logic, *sites.hola, period))
+      return true;
     if (logic.m_camp.resting || logic.m_sand.active || play.yard.sliding)
       return false;
     if (play.water.gesture)
@@ -257,15 +263,19 @@ namespace moppe::game::riga {
       return (to - displacement (Vec3 (0, .72f, 0))).magnitude ();
     };
     if (sites.hola) {
-      for (unsigned i = 0; i < play.baths.size (); ++i) {
+      bool stove = false;
+      for (unsigned i = 0; i < play.baths.size () && !stove; ++i) {
         const auto f = hola::tents[i].frame (sites.hola->plot);
         if (gap (f.world (hola::stones)) < 2.05f * u::m) {
           const auto& heat = play.baths[i].heater;
           list.offer (
             visit (heat.ladles () ? A::pour : A::refill, Button::use, i + 1));
-          return true;
+          stove = true;
         }
       }
+      // Beside the stones a bench is still in reach for a click.
+      if (hola::offer (list, logic, around, *sites.hola, feet, period) || stove)
+        return true;
     }
     const auto crop = [&] (unsigned i) {
       const auto& plot = play.beds[i];
@@ -493,6 +503,7 @@ namespace moppe::game::riga {
             3.6f * u::m)
           add (f.world (hola::stones), f.at, .54f * u::m);
       }
+      hola::targets (session, around, *sites.hola, eye, range, period, pick);
     }
     const auto fabric = [&] (const RigaFrame& posts, bool kalna) {
       if ((near (posts.at) - eye).magnitude () > range + 4.f * u::m)
@@ -658,6 +669,10 @@ namespace moppe::game::riga {
     const auto near = [&] (position_t p) {
       return terrain::nearest_image (p, feet, period);
     };
+    if (hola::owns (a.activity)) {
+      hola::perform (session, around, *sites.hola, a, feet, period);
+      return;
+    }
     switch (a.activity) {
     case A::sleep:
       lie_down (
@@ -780,6 +795,7 @@ namespace moppe::game::riga {
       logic.m_body.eat (.32f * full);
       break;
     case A::growing:
+    default:
       break;
     }
   }
@@ -791,9 +807,11 @@ namespace moppe::game::riga {
     if (!around.riga || logic.m_on_moon)
       return;
     const auto elapsed = dt * logic.m_day_haste.numerical_value_in (one);
-    if (around.riga->hola)
+    if (around.riga->hola) {
       for (auto& bath : play.baths)
         bath.heater.advance (elapsed);
+      hola::step (play, logic.m_total_time);
+    }
     if (const auto& f = around.riga->fukusima) {
       const auto& camp = logic.m_camp;
       play.in_hot_room = logic.m_doing == Doing::on_foot () &&
@@ -897,7 +915,8 @@ namespace moppe::game::riga {
              "%";
     case A::harvest:
       return "Pick and eat a tomato";
+    default:
+      return hola::label (play, a, now);
     }
-    return {};
   }
 }

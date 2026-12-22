@@ -50,6 +50,53 @@ namespace moppe::game {
     park,
     sand,
     irrigate,
+    // Hola Sauna's garden (hola_play.cc). The slot names the fixture.
+    dip,
+    cannonball,
+    splash,
+    warm_shower,
+    cold_shower,
+    shower_off,
+    lounge,
+    perch,
+    spin,
+    confetti,
+    lantern,
+    tea,
+    lemonade,
+    dice,
+    stopwatch,
+    reset_watch,
+  };
+
+  // What visitors have done to Hola's garden. Like the stoves, each
+  // player keeps their own; companions see only the poses.
+  struct HolaPlay {
+    struct Shower {
+      bool on = false, cold = false;
+      play_time_t since = play_time (-100.);
+    };
+    std::array<Shower, 4> showers {};
+    play_time_t splashed = play_time (-100.);
+    play_time_t dipped = play_time (-100.);
+    std::uint8_t pool = 0;
+    bool cannonball = false;
+    // The arrow on the stage stops at one of the circle's seats.
+    play_time_t spun = play_time (-100.);
+    std::uint8_t before = 5, chosen = 5;
+    play_time_t confetti = play_time (-100.);
+    bool lantern = false;
+    play_time_t lit = play_time (-100.);
+    play_time_t rolled = play_time (-100.);
+    std::array<std::uint8_t, 2> dice { 3, 5 };
+    std::uint8_t place = 0;
+    play_time_t poured = play_time (-100.);
+    bool iced = false;
+    bool timing = false;
+    play_time_t started = play_time (-100.);
+    seconds_t kept {};
+    std::uint32_t luck = 2463534242u;
+    unsigned roll (unsigned faces);
   };
 
   struct TomatoBed {
@@ -74,6 +121,7 @@ namespace moppe::game {
       play_time_t poured = play_time (-100.);
     };
     std::array<HostedBath, 2> baths;
+    HolaPlay hola;
     bool in_hot_room = false;
     bool pouring = false;
     play_time_t poured = play_time (-100.);
@@ -112,6 +160,8 @@ namespace moppe::game {
     proportion_t pit_burn (const RigaPlay& play, play_time_t now);
 
     bool offer (Affordances&, const GameSession&, const Surroundings&);
+    // A companion already sits or lies there.
+    bool occupied (const Surroundings&, position_t seat);
     // Visible part, free standing spot, pick radius and the offer at that
     // spot. Walking there must still pass the live reach and state checks.
     using Pick = nxt::function_ref<void (

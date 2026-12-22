@@ -32,6 +32,7 @@ namespace moppe::game {
   struct PointPlay {
     bool enabled = false, reel = false, cruise = false;
     bool sauna_reel = false;
+    bool hola_reel = false;
     bool grill_reel = false;
     bool grab_reel = false;
     bool pending_grab = false;

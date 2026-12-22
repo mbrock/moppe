@@ -1,6 +1,8 @@
 #include <moppe/game/affordances.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/game_session.hh>
+#include <moppe/game/hola_play.hh>
+#include <moppe/game/interaction.hh>
 #include <moppe/game/irrigation_play.hh>
 #include <moppe/game/mushrooms.hh>
 #include <moppe/game/rest_visits.hh>
@@ -14,6 +16,7 @@
 #include <moppe/map/surface.hh>
 #include <moppe/mov/ground_contact.hh>
 #include <moppe/shared/atmosphere.hh>
+#include <moppe/shared/hola.hh>
 #include <moppe/shared/riga_model.hh>
 #include <moppe/shared/riga_sites.hh>
 #include <moppe/shared/riga_walk.hh>
@@ -179,6 +182,59 @@ namespace moppe::test {
     MOPPE_CHECK (v.play.baths[1].heater.steam > proportion_t {});
     MOPPE_CHECK (v.play.baths[0].heater.ladles () == Sauna::bucket_capacity);
     MOPPE_CHECK (!v.play.stove.burning ());
+  }
+
+  MOPPE_TEST (hola_cannonball_seats_the_bather_in_that_plunge_below_water) {
+    RigaVisit v;
+    auto& plot = v.sites.hola.emplace ().plot;
+    plot.at = position (Vec3 (200, 10, 200));
+    const auto x = hola::pools[1] * hola::mm;
+    v.stand (plot, Vec3 (meters_value (x), 1.01f, -5.84f));
+    MOPPE_CHECK (v.offered () && v.offered ()->activity == RigaAction::dip);
+    MOPPE_CHECK (v.offered (Button::fire) &&
+                 v.offered (Button::fire)->activity == RigaAction::cannonball);
+    v.press (Button::fire);
+    MOPPE_CHECK (v.camp.resting && v.play.hola.cannonball &&
+                 v.play.hola.pool == 1);
+    const auto seat = plot.local (v.camp.place_rest.seat, v.places.period);
+    MOPPE_CHECK (abs (x_of (seat) - x) < .7f * u::m);
+    MOPPE_CHECK (abs (z_of (seat) - hola::plunge_z * hola::mm) < 1.f * u::m);
+    // The hips, .62 m above the seat, sit in the water.
+    MOPPE_CHECK (y_of (seat) + .62f * u::m < hola::water_line * hola::mm);
+    v.tick (40);
+    MOPPE_CHECK (v.offered (Button::fire) &&
+                 v.offered (Button::fire)->activity == RigaAction::splash);
+  }
+
+  MOPPE_TEST (hola_shower_dial_turns_on_the_chosen_shower_only) {
+    RigaVisit v;
+    auto& site = v.sites.hola.emplace ();
+    site.plot.at = position (Vec3 (200, 10, 200));
+    v.stand (site.plot,
+             Vec3 (hola::showers[1] * .001f, .1f, hola::shower_z * .001f));
+    const auto first = v.offered ();
+    MOPPE_CHECK (first && first->activity == RigaAction::warm_shower);
+    auto uses = hola::uses (v.logic, v.around, site, *first);
+    MOPPE_CHECK (uses.size () == 2 &&
+                 uses[1].activity == RigaAction::cold_shower);
+    Interaction dial;
+    dial.show (FixtureChoice {
+      hola::fixture_name (*first), site.plot.at, uses, { "Warm", "Icy" } });
+    const auto sheet = dial.current ();
+    MOPPE_CHECK (sheet && sheet->title == "Shower" &&
+                 sheet->options.size () == 3);
+    MOPPE_CHECK (dial.answer (sheet, 1));
+    const auto choice = dial.outcome ();
+    MOPPE_CHECK (choice && choice->kind == Decision::fixture &&
+                 choice->act.same_offer (uses[1]));
+    perform (v.session, v.surface, &v.around, choice->act);
+    const auto& showers = v.play.hola.showers;
+    MOPPE_CHECK (showers[1].on && showers[1].cold);
+    MOPPE_CHECK (!showers[0].on && !showers[2].on && !showers[3].on);
+    uses = hola::uses (v.logic, v.around, site, *v.offered ());
+    MOPPE_CHECK (uses.size () == 2 &&
+                 uses[0].activity == RigaAction::shower_off &&
+                 uses[1].activity == RigaAction::warm_shower);
   }
 
   MOPPE_TEST (riga_river_bathhouse_has_its_own_stove_bench_and_bucket) {

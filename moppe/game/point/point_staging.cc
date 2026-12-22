@@ -3,6 +3,8 @@
 #include <moppe/game/pointing.hh>
 #include <moppe/game/sauna_site.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/shared/hola.hh>
+#include <moppe/shared/riga_sites.hh>
 
 #include <algorithm>
 #include <charconv>
@@ -73,6 +75,15 @@ namespace moppe::game {
       s.walker ().spawn (ground.on_ground (plan (start)), -hut.forward);
       s.orbit = -hut.forward;
       s.orbit_zoom = m_point.zoom = .64f * scale_factor[one];
+      s.settle_camera (surface ());
+      return;
+    }
+    if (walk && std::string_view (walk) == "hola-play") {
+      if (!m_places.riga.hola)
+        throw std::runtime_error ("No Hola Sauna for the point reel");
+      // The tour's staging already stands the walker at the showers.
+      m_point.hola_reel = true;
+      s.orbit_zoom = m_point.zoom = .9f * scale_factor[one];
       s.settle_camera (surface ());
       return;
     }
@@ -778,6 +789,49 @@ namespace moppe::game {
         bath.mark = bath.visit;
         ++p.cue;
       }
+      return;
+    }
+    // At Hola, click the next shower along, then the icy use on its dial.
+    // The walker crosses over and turns that shower on.
+    if (p.hola_reel) {
+      const auto& wheel = m_heads_up.wheel;
+      if (p.cue >= 2 || p.age < (p.cue ? 3.f : 1.2f) * u::s)
+        return;
+      const auto& plot = m_places.riga.hola->plot;
+      auto x = p.x, y = p.y;
+      if (p.cue == 0) {
+        const auto rose = terrain::nearest_image (
+          plot.world (displacement (
+            hola::showers[1] * hola::mm, 1700 * hola::mm, -820 * hola::mm)),
+          lens.camera.position,
+          places_period ());
+        const auto aim = lens.project (rose);
+        if (!aim)
+          throw std::runtime_error ("Hola reel lost the shower");
+        std::tie (x, y) = *aim;
+      } else {
+        const auto* fixture = wheel.open () && p.target && p.target->item
+                                ? std::get_if<FixtureChoice> (&*p.target->item)
+                                : nullptr;
+        if (!fixture)
+          throw std::runtime_error ("Hola reel did not open the shower dial");
+        unsigned slice = 0;
+        while (slice < fixture->options.size () &&
+               fixture->options[slice].activity != RigaAction::cold_shower)
+          ++slice;
+        if (slice == fixture->options.size ())
+          throw std::runtime_error ("The shower dial has no icy use");
+        const auto layout = wheel.layout (2 * lens.cx, 2 * lens.cy);
+        std::tie (x, y) =
+          layout.project (wheel.angle (slice), .714f * layout.radius);
+      }
+      std::cerr << "hola cursor " << seconds_value (p.age) << "s cue " << p.cue
+                << " at " << points_value (x) << " " << points_value (y)
+                << '\n';
+      pointer_move (x, y, {}, {});
+      pointer_button (platform::PointerButton::Primary, true, x, y);
+      pointer_button (platform::PointerButton::Primary, false, x, y);
+      ++p.cue;
       return;
     }
     const auto& bike = session ().bike ();

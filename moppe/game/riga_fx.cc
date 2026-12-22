@@ -3,6 +3,7 @@
 #include <moppe/game/camp.hh>
 #include <moppe/game/companion.hh>
 #include <moppe/game/frame_view.hh>
+#include <moppe/game/hola_play.hh>
 #include <moppe/game/player_render.hh>
 #include <moppe/game/riga_play.hh>
 #include <moppe/game/sauna_performance.hh>
@@ -564,6 +565,8 @@ namespace moppe::game::riga {
         (hammock_middle (camp.hammock) - eye).magnitude () < 185.f * u::m)
       draw_hammock (dl, camp.hammock, {}, {});
     const auto& play = logic.m_riga;
+    if (sites.hola)
+      hola::furnishings (dl, logic, *sites.hola, period);
     if (const auto& f = sites.fukusima) {
       bed (near (f->hammock), false);
       const auto room = near (f->sauna);
@@ -612,6 +615,7 @@ namespace moppe::game::riga {
                          std::max (bath.flame, .33f * bath.embers),
                          .53f * scale_factor[one]);
       }
+      hola::illuminate (lights, frame, logic, *sites.hola, period);
     }
     if (!sites.fukusima)
       return;
@@ -662,6 +666,7 @@ namespace moppe::game::riga {
           frame.lighting.daylight,
           seconds_between (logic.m_total_time, baths[i].poured));
       }
+      hola::effects (renderer, frame, logic, *sites.hola, period);
     }
     if (!sites.fukusima)
       return;

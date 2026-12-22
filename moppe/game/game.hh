@@ -546,6 +546,10 @@ namespace moppe {
       points_t letter_margin (const render::Renderer& r) const;
       void draw_letter (render::Renderer& r, points_t top);
       bool target_present (const PointTarget&) const;
+      // Several uses of one Hola fixture, as a dial, or none.
+      std::optional<FixtureChoice> fixture_choice (const Surroundings&,
+                                                   const Affordance&,
+                                                   position_t part) const;
       bool interaction_present () const;
       void open_pack (bool pad);
       void dismiss_wheel ();

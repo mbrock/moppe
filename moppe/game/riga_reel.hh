@@ -4,6 +4,7 @@
 // buttons, clock and character animations do the work at each stop.
 #include <moppe/game/affordances.hh>
 #include <moppe/game/capture_scripts.hh>
+#include <moppe/game/hola_reel.hh>
 #include <moppe/game/irrigation_reel.hh>
 #include <moppe/game/riga_play.hh>
 #include <moppe/game/world_places.hh>
@@ -22,7 +23,7 @@ namespace moppe::game::riga::reel {
     return script == "fukusima-play" || script == "kalna-play" ||
            script == "kalna-yard" || script == "kalna-sand" ||
            script == "kalna-digger" || script == "kalna-water" ||
-           script == "kalna-hose";
+           script == "kalna-hose" || script == "hola-play";
   }
 
   inline void stand (const ScriptStage& s,
@@ -41,6 +42,10 @@ namespace moppe::game::riga::reel {
 
   inline void stage (const ScriptStage& s, std::string_view script) {
     const auto& sites = s.places.riga;
+    if (script == "hola-play") {
+      hola_stage (s, stand);
+      return;
+    }
     if (script == "fukusima-play") {
       if (!sites.fukusima)
         throw std::runtime_error ("This world has no Fukušima");
@@ -201,6 +206,10 @@ namespace moppe::game::riga::reel {
 
     if (script == "kalna-water") {
       water_visit (s, input, before, now, stand, press, shot);
+      return input;
+    }
+    if (script == "hola-play") {
+      hola_visit (s, input, before, now, stand, press, shot);
       return input;
     }
     if (script == "kalna-hose")

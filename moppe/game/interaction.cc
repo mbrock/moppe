@@ -351,6 +351,8 @@ namespace moppe::game {
         return "Upper bench" + temperature ();
       }
     }
+    if (const auto* fixture = std::get_if<FixtureChoice> (&subject))
+      return fixture->title;
     if (const auto* sign = std::get_if<Signpost> (&subject)) {
       if (const auto path = sign->guide ? sign->guide->path () : nullptr)
         return path->name + "  ·  " + path->length_label ();
@@ -371,6 +373,9 @@ namespace moppe::game {
         std::holds_alternative<CookingPan> (subject))
       return at + quantity_cast<isq::position_vector> (
                     displacement (Vec3 (0, .45f, 0)));
+    // `at` is where to stand. Frame the plunge or shower itself.
+    if (const auto* fixture = std::get_if<FixtureChoice> (&subject))
+      return fixture->part;
     return at;
   }
 
@@ -584,6 +589,64 @@ namespace moppe::game {
         return { W::back, "Back" };
       }
       return { W::back, "Back" };
+    }
+
+    WheelAction fixture_icon (RigaAction action) {
+      using A = RigaAction;
+      using W = WheelAction;
+      switch (action) {
+      case A::dip:
+      case A::splash:
+        return W::approach;
+      case A::warm_shower:
+        return W::sauna;
+      case A::cannonball:
+      case A::cold_shower:
+        return W::ladle;
+      case A::shower_off:
+        return W::quit;
+      case A::lounge:
+        return W::rest;
+      case A::perch:
+        return W::chair;
+      case A::spin:
+      case A::stopwatch:
+        return W::resume;
+      case A::reset_watch:
+        return W::back;
+      case A::confetti:
+        return W::fukusima;
+      case A::lantern:
+        return W::flame;
+      case A::tea:
+      case A::lemonade:
+        return W::canteen;
+      default:
+        return W::inspect;
+      }
+    }
+
+    // The same dial as the bathhouse, over the Affordances seen.
+    Thread uses (const FixtureChoice& fixture) {
+      ActionSheet sheet;
+      sheet.title = fixture.title;
+      for (std::size_t i = 0; i < fixture.options.size (); ++i)
+        sheet.options.push_back (
+          { fixture_icon (fixture.options[i].activity), fixture.labels[i] });
+      sheet.options.push_back (sauna_option (SaunaIntent::none));
+      auto question = menu.present (std::move (sheet));
+      const auto reply = co_yield Point { .wait = nxtrt::kinds (gone),
+                                          .exec = question.accept () };
+      decision = Decision {};
+      if (reply.event == choose && reply.index >= 0 &&
+          std::size_t (reply.index) < fixture.options.size ())
+        decision = Decision { .kind = Decision::fixture,
+                              .act = fixture.options[reply.index] };
+      if (reply.event != gone) {
+        Point finish;
+        finish.post.push_back ({ settled });
+        co_yield std::move (finish);
+      }
     }
 
     Thread tend (const SaunaOffer& room) {
@@ -983,6 +1046,8 @@ namespace moppe::game {
         game.add (roads_only ());
       if (const auto* room = std::get_if<SaunaOffer> (&subject))
         game.add (tend (*room));
+      else if (const auto* fixture = std::get_if<FixtureChoice> (&subject))
+        game.add (uses (*fixture));
       else
         game.add (consult ());
       return game.run ();

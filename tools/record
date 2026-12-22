@@ -122,6 +122,11 @@
 #             in metres relative to the cabin. See docs/features.md.
 #   fukusima-play  fire up the stove, steam, DJ set, fire pit and hammock
 #   hola           through reception to the plunges and the amber sauna
+#   hola-play      a stop at each Hola game: plunge, shower, stage, lantern,
+#                  lemonade, dice, lounger, daybed, stopwatch and yurt bench
+#                  MOPPE_HOLA_STOP=0..10 selects the first stop.
+#                  MOPPE_HOLA_STOP=1 MOPPE_WALK_START_ONLY=1 MOPPE_POINT=reel
+#                  opens a shower's dial and picks the icy one.
 #   kalna-play     water the garden, nap in the hammock and harvest tomatoes
 #   kalna-yard     wheelbarrow, greenhouse, playhouse slide and a picnic
 #   kalna-sand     two spoonfuls of sand and a bucket pour
@@ -309,6 +314,11 @@ case $scene in
           MOPPE_WALK_CAMERA=chase MOPPE_WEATHER=clear MOPPE_CLOCK=12.5
     set -- --world-size 10 "$@"
     : "${seconds:=22}" ;;
+  hola-play)
+    stage MOPPE_WALK=hola-play MOPPE_HUD=none MOPPE_OPENING=none \
+          MOPPE_WALK_CAMERA=chase MOPPE_WEATHER=clear MOPPE_CLOCK=12.5
+    set -- --world-size 10 "$@"
+    : "${seconds:=66}" ;;
   fukusima-play|kalna-play|kalna-yard|kalna-sand|kalna-digger|kalna-water|kalna-hose)
     stage MOPPE_WALK="$scene" MOPPE_HUD=none MOPPE_OPENING=none \
           MOPPE_WALK_CAMERA=chase MOPPE_WEATHER=clear

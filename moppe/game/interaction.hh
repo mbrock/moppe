@@ -59,6 +59,14 @@ namespace moppe::game {
     // Only expand the directions once the player stops to read.
     std::shared_ptr<const Directions> guide {};
   };
+  // A fixture with several uses, such as a plunge or a shower. Each
+  // option is the live offer at its stance, labelled as it was seen.
+  struct FixtureChoice {
+    std::string title;
+    position_t part;
+    std::vector<Affordance> options;
+    std::vector<std::string> labels;
+  };
   using Subject = std::variant<Machine,
                                Specimen,
                                NestBox,
@@ -71,7 +79,8 @@ namespace moppe::game {
                                HungBed,
                                Backpack,
                                Signpost,
-                               SaunaOffer>;
+                               SaunaOffer,
+                               FixtureChoice>;
 
   std::string name_of (const Subject& subject);
   // The actual clear distance from knot to knot, shared by Q, the
@@ -111,7 +120,8 @@ namespace moppe::game {
       file,
       pin,
       sauna,
-      ride
+      ride,
+      fixture
     } kind = cancel;
     Affordance act {};
     Letter letter = Letter::cork;

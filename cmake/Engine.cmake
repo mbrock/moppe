@@ -273,6 +273,7 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/riga_sites.cc
   moppe/game/riga_landscape.cc
   moppe/game/riga_play.cc
+  moppe/game/hola_play.cc
   moppe/game/yard.cc
   moppe/game/riga_fx.cc
   moppe/game/irrigation_play.cc
