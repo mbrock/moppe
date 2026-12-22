@@ -18,13 +18,17 @@ score = runpy.run_path(str(ROOT / 'film/adventure-score.py'))
 
 # Roll, in point in seconds, beats at 100 bpm, game sound gain in dB.
 CUT = [
-    ('sky', 1.7, 12, -8),       # sunrise across the water
-    ('sky', 13.35, 4, -6),      # sun through the garden
-    ('sky', 18.3, 11, -8),      # the shadows swing round
-    ('day', 10.7, 5, 0),        # through reception
+    ('road', 31.87, 4, -3),     # headlights in the mist
+    ('road', 22.1, 4, -3),      # behind the wheel
+    ('road', 3.85, 8, -3),      # follow the bend
+    ('arrival', .07, 4, 0),     # leave the Caddy
+    ('arrival', 2.7, 5, 0),     # through reception
     ('light', 12.05, 4, -6),    # shafts in the mist beside the yurt
     ('day', 35.4, 4, -6),       # yurt door
     ('day', 24.8, 8, -3),       # steam off the stones
+    ('sky', 1.7, 12, -8),       # sunrise across the water
+    ('sky', 13.35, 4, -6),      # sun through the garden
+    ('sky', 18.3, 11, -8),      # the shadows swing round
     ('day', .25, 12, 0),        # one continuous choice, walk and shower
     ('day', 45.83, 4, 0),       # cold plunge
     ('day', 50.0, 6, 0),        # hanging lounger
@@ -32,7 +36,8 @@ CUT = [
 ]
 
 # Thin the arrangement for the stove, then bring it back with the splash.
-BARS = [('DGBA', 0, None), ('DGBA', 0, 0), ('DG', 0, 2), ('AD', 0, None),
+BARS = [('BEGA', .25, 0), ('D', 0, None), ('DGBA', 0, 0), ('A', 0, None),
+        ('DGBA', 0, None), ('DGA', 0, 0),
         ('BEG', 0, 0), ('AD', .25, 2), ('DGD', 0, None)]
 
 
@@ -75,12 +80,12 @@ def main():
   length = sum(s[2] for s in shots) / reel['FPS']
   mix = score['Mix'](length)
   music(mix)
-  mix.birds(3.4)
+  mix.birds(28)
   # Leave the stove to the live sound. Answer the two clicks on strings.
-  mix.string(29.77, 83, .23, .064, -.38)
-  mix.string(31.57, 88, .38, .07, .26)
-  mix.water(36.14)
-  mix.crickets(42.5)
+  mix.string(41.77, 83, .23, .064, -.38)
+  mix.string(43.57, 88, .38, .07, .26)
+  mix.water(48.14)
+  mix.crickets(54.5)
   pcm = work / 'game.pcm'
   reel['cut_sound'](pcm, videos, shots, gains)
   mix.bus += np.fromfile(pcm, '<i2').reshape(-1, 2) / 32768
@@ -90,7 +95,7 @@ def main():
   args.titles = None
   # Follow the pointer into the dial, then pull back as the walk starts.
   # One output frame per input keeps the clicks and footsteps in sync.
-  dial = ("zoompan=z='1+.4*(1-cos(PI*clip(min(in_time-29.8,32-in_time)"
+  dial = ("zoompan=z='1+.4*(1-cos(PI*clip(min(in_time-41.8,44-in_time)"
           "/.42,0,1)))':x='(iw-iw/zoom)*.75':y='(ih-ih/zoom)*.38':"
           "d=1:s=1920x1080:fps=30")
   # Open up the backlit timber without bleaching the sun on the lake.

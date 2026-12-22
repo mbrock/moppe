@@ -1860,6 +1860,14 @@ namespace moppe::game {
       }
     } else if (script == "hola" && s.places.riga.hola) {
       const auto& site = *s.places.riga.hola;
+      if (const auto* camera = environment ("MOPPE_WALK_CAMERA");
+          camera && std::string_view (camera) == "arrival") {
+        const auto bay =
+          site.plot.world (displacement (2.2f * u::m, {}, 23.f * u::m));
+        s.session.caddy ().place (
+          s.ground.on_ground (plan (bay)),
+          flat_direction (bay, site.plot.at, site.facing));
+      }
       stand = { site.arrival, site.plot.at };
     } else if (script == "treehouse" && s.places.riga.fukusima) {
       const auto door = treehouse_frame (*s.places.riga.fukusima);
@@ -2093,7 +2101,13 @@ namespace moppe::game {
                             { lens } });
       };
       constexpr auto m = u::m;
-      if (t < 2.5f * u::s)
+      if (const auto* camera = environment ("MOPPE_WALK_CAMERA");
+          t < 2.5f * u::s && camera && std::string_view (camera) == "arrival")
+        shot (
+          displacement (-1.f * m, 1.6f * m, 28.f * m - t * (1.6f * m / u::s)),
+          displacement (.4f * m, 1.45f * m, 18.f * m),
+          52.f * u::deg);
+      else if (t < 2.5f * u::s)
         shot (
           displacement (-16.f * m + t * (2.f * m / u::s), 37.f * m, 31.f * m),
           displacement ({}, {}, 1.f * m),

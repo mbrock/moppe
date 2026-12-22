@@ -16,13 +16,28 @@ take() {
   local clip="$work/$(wc -l < "$work/list").mp4"
   tools/record "$clip" "$scene" --window --audio --size "$size" \
     --clock "$hour" --start "$start" --seconds "$duration" "$@" -- \
-    --seed 123 --world-size 10 --terrain-resolution 4096 \
+    --seed 123 --world-size "${km:-10}" --terrain-resolution 4096 \
     --graphics-quality cinematic --render-scale 1 \
     --graphics-disable motion-blur
   echo "file '$clip'" >> "$work/list"
 }
 touch "$work/list"
 case $roll in
+  arrival)
+    export MOPPE_WALK_CAMERA=arrival MOPPE_DAY=0
+    MOPPE_WEATHER=mist take hola 17.95 0 6
+    take hola 17.65 0 6
+    ;;
+  road)
+    km=80
+    export MOPPE_DAY=0 MOPPE_WEATHER=mist
+    MOPPE_CRUISE_MACHINE=caddy MOPPE_CRUISE_INTRO=6 take cruise 18.12 7 14
+    MOPPE_RIDE_CAMERA=detail MOPPE_RIDE_CAMERA_ANGLE=146 \
+      MOPPE_RIDE_CAMERA_DISTANCE=7 take caddy 18.3 3 7
+    MOPPE_RIDE_CAMERA=helm take caddy 18.25 7 6
+    MOPPE_RIDE_CAMERA=orbit MOPPE_RIDE_CAMERA_ANGLE=12 \
+      MOPPE_RIDE_CAMERA_DISTANCE=8 take caddy 18.16 2 9
+    ;;
   sky)
     export MOPPE_OPENING_TIME_LAPSE=1
     MOPPE_DAY=2 MOPPE_OPENING="$PWD/film/hola-dawn.shots" take opening 5.35 0 16

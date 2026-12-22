@@ -531,6 +531,8 @@ build, test, and change the code; read this when working on a feature.
   follow the driveway sign where a road fits. Press `E` by either stove
   to throw water on the stones. `tools/record OUT.mp4 hola` walks from
   reception past the plunges into Sauna 01. See the [Blender kit](riga.md#edit-hola-sauna).
+  - Set `MOPPE_WALK_CAMERA=arrival` for the [film](../film/README.md#hola-sauna)
+    entrance, walking from the parked Caddy instead of opening overhead.
   - The garden is a playground (`moppe/game/hola_play.cc`). Click a
     fixture to walk over and use it. When it does more than one thing,
     a dial asks which. On foot, `E` and `T` do the same two things.
