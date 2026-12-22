@@ -11,9 +11,9 @@
 namespace moppe::game {
   // Launch switches and saved camera reports use the same spelling.
   // Indexed by the shader selectors in ground_contact.hh.
-  inline constexpr std::array<std::string_view, 3> contact_names {
-    "off", "soil", "field"
-  };
+  inline constexpr std::array<std::string_view, 3> contact_names { "off",
+                                                                   "soil",
+                                                                   "field" };
   inline constexpr std::array<std::string_view, 5> rock_names {
     "off", "pbr", "relief", "field", "flat"
   };

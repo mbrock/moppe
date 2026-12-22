@@ -44,8 +44,8 @@ namespace moppe::nhal::world {
     MOPPE_CHECK (both[5] && both[6] == Grid::roots);
     MOPPE_CHECK (both[6] + 2 * both[5] * both[5] == both.size ());
     MOPPE_CHECK (both[7] == 650);
-    MOPPE_CHECK (std::ranges::all_of (
-      std::span (both).subspan (both[3]), [] (auto n) { return !n; }));
+    MOPPE_CHECK (std::ranges::all_of (std::span (both).subspan (both[3]),
+                                      [] (auto n) { return !n; }));
   }
 
   MOPPE_TEST (nearest_planting_vertex_covers_every_stool_in_reach) {
@@ -57,8 +57,8 @@ namespace moppe::nhal::world {
       const auto phase = pitch * (step / 100.f);
       for (int sign : { -1, 1 }) {
         const auto p = phase + sign * 24.f * u::m;
-        const int lo = half + int (std::floor (
-                                (p / pitch).numerical_value_in (one) - .5f));
+        const int lo =
+          half + int (std::floor ((p / pitch).numerical_value_in (one) - .5f));
         MOPPE_CHECK (lo >= 0 && lo + 1 < 2 * half);
         // The closest excluded root sits 10% inside the next cell.
         const auto left = (float (lo - half) - .1f) * pitch;
@@ -250,8 +250,8 @@ namespace moppe::nhal::world {
     const auto index = std::size_t (span[0]);
     MOPPE_CHECK (arena.rows.at (index)[3] > 4.f);
     const auto& axes = arena.rows.at (index + 1);
-    const auto next = std::size_t (axes[0]) +
-                      BoulderField::row_count (int (axes[1]));
+    const auto next =
+      std::size_t (axes[0]) + BoulderField::row_count (int (axes[1]));
     MOPPE_CHECK (arena.rows.at (next) == mid.coarse->rows.front ());
     MOPPE_CHECK (arena.rows.at (next + mid.coarse->rows.size () - 1) ==
                  mid.coarse->rows.back ());

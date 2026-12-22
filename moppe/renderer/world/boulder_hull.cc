@@ -449,9 +449,8 @@ namespace moppe::nhal::world {
     // gaps before testing for soil or cover, so there is just one edge.
     const auto fade = [] (meters_t range, meters_t limit, meters_t width) {
       const auto margin = std::clamp (.2f * limit, .5f * u::m, width);
-      return std::clamp (((limit - range) / margin).numerical_value_in (one),
-                         0.f,
-                         1.f) *
+      return std::clamp (
+               ((limit - range) / margin).numerical_value_in (one), 0.f, 1.f) *
              proportion[one];
     };
     for (auto& stone : m_next) {

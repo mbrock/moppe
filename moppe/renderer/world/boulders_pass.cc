@@ -331,8 +331,8 @@ namespace moppe::nhal::world {
     if (trace || fields) {
       const auto& eye = m_frame.params ().camera_pos;
       m_window.include (m_static_seeds, eye, m_period, fields);
-      const auto reach = fields ? BoulderWindow::outcrop_reach + 24.f * u::m
-                                : 49.f * u::m;
+      const auto reach =
+        fields ? BoulderWindow::outcrop_reach + 24.f * u::m : 49.f * u::m;
       for (const auto& [key, tile] : m_tile_allocations)
         if (near_tile (key, eye, reach))
           m_window.include (tile.seeds, eye, m_period, fields);

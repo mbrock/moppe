@@ -28,9 +28,11 @@ namespace moppe::nhal::world {
     constexpr int outer = 60;
     constexpr meters_t pitch = 2.f * u::m;
     static_assert (BoulderWindow::outcrop_reach == (outer / 2) * pitch);
-    const int side = std::ranges::any_of (stones, [] (const LocalStone& s) {
-                       return s.primary () && s.coverage > proportion_t {};
-                     })
+    const int side = std::ranges::any_of (stones,
+                                          [] (const LocalStone& s) {
+                                            return s.primary () &&
+                                                   s.coverage > proportion_t {};
+                                          })
                        ? outer
                        : local;
     constexpr meters_t band = .6f * u::m;

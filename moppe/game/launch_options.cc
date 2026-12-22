@@ -350,14 +350,13 @@ namespace moppe::game {
         options.world.resolution = *options.terrain_resolution;
       // Resolve both before streaming starts. A detached camera needs
       // the same roots for the very first frame as for every other one.
-      const auto select_view = []<class View> (const char* key,
-                                               const auto& names,
-                                               View& view) {
-        if (const char* value = moppe::environment (key))
-          for (std::size_t i = 0; i < names.size (); ++i)
-            if (names[i] == value)
-              view = static_cast<View> (i);
-      };
+      const auto select_view =
+        []<class View> (const char* key, const auto& names, View& view) {
+          if (const char* value = moppe::environment (key))
+            for (std::size_t i = 0; i < names.size (); ++i)
+              if (names[i] == value)
+                view = static_cast<View> (i);
+        };
       select_view (
         "MOPPE_CONTACT", contact_names, options.graphics.contact_view);
       select_view ("MOPPE_ROCK", rock_names, options.graphics.rock_view);

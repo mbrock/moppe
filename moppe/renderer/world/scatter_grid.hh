@@ -38,9 +38,8 @@ namespace moppe::nhal::world {
 
     // Initialise the upload slice directly. Even the full 80 x 80
     // window never needs a second copy on the host stack.
-    static void reset (std::span<std::uint32_t> data,
-                       bool enabled,
-                       bool shrubs) {
+    static void
+    reset (std::span<std::uint32_t> data, bool enabled, bool shrubs) {
       std::ranges::fill (data, 0u);
       if (enabled) {
         std::ranges::copy (layout, data.begin ());

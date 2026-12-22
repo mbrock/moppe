@@ -122,8 +122,8 @@ MOPPE_TEST (cinematic_brings_the_contact_and_relief_fields_together) {
   const auto ordinary = parsed ({}).graphics;
   MOPPE_CHECK (ordinary.rock_view == Stone::pbr &&
                ordinary.contact_view == Feet::material);
-  const auto high = parsed ({ "--graphics-quality", "cinematic",
-                              "--graphics-quality", "high" });
+  const auto high = parsed (
+    { "--graphics-quality", "cinematic", "--graphics-quality", "high" });
   MOPPE_CHECK (high.graphics.rock_view == Stone::pbr &&
                high.graphics.contact_view == Feet::material);
   MOPPE_CHECK (high.config.indirect == render::IndirectLight::off);
