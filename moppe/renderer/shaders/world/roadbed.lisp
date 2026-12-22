@@ -392,11 +392,15 @@
                              (* 0.22 (roadbed-litter bed)))))))
          ;; The slab is the same rock as beside the way. Boots and tyres
          ;; only wear away the lichen and the thin moss where they go.
-         ;; That pale line is all there is to follow.
-         (scour (* (vec3 0.565 0.53 0.50) (mix 0.80 1.16 grain)
-                   (mix 0.90 1.08 fleck)))
-         (stoneface (mix ground scour (* (mix 0.03 0.66 rut)
-                                         (mix 0.72 1.12 fleck))))
+         ;; That pale line is all there is to follow. Feet keep to it
+         ;; more closely than wheels, and rub it cleaner.
+         (scour (* (mix (vec3 0.565 0.53 0.50) (vec3 0.66 0.62 0.575) native)
+                   (mix 0.80 1.16 grain) (mix 0.90 1.08 fleck)))
+         (rubbed (mix rut (smoothstep 0.06 0.62 rut) native))
+         (stoneface (mix ground scour
+                         (min 0.92 (* (mix 0.03 (mix 0.66 0.90 native) rubbed)
+                                      (mix (mix 0.72 0.84 native) 1.12
+                                           fleck)))))
          (earth (mix earth stoneface (roadbed-slab bed)))
          ;; The back of a root is rubbed smooth and pale.
          (root (roadbed-root bed))
