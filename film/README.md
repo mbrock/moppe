@@ -31,16 +31,16 @@ names above and run the edit locally. See [publishing](../docs/site.md).
 
 ## Hola Sauna
 
-A 43-second trailer of [Hola Sauna](https://holasauna.com) at its lake
-on seed 123, 10 km. The [roll](hola) frames the spa on Chapel's GPU land
-at golden hour (17:36) and in the afterglow (18:27), then walks from
-reception to the steam in Sauna 01 at 17:24. Submit one GPU ticket and
-cut it with the [edit](hola.py), which scores plucked strings without
-drums from the day score and adds the HOLA SAUNA title.
+A 38-second visit to [Hola Sauna](https://holasauna.com) on Chapel's
+GPU land, seed 123, 10 km. The first [roll](hola) covers the lake at
+sunset and the walk into Sauna 01. The second moves in among the yurts
+and follows a bather through the garden. Save the two ticket results
+as `build/hola/trailer.mp4` and `build/hola/close.mp4`. The [edit](hola.py)
+times the hiss of the stove and the splash to the score at 100 bpm.
 
 ```sh
 tools/gpu record hola-trailer --seconds 60 --size 1920x1080 --base origin/master
-# save the returned MP4 as build/hola/trailer.mp4
+tools/gpu record hola-close --seconds 82 --size 1920x1080 --base origin/master
 uv run film/hola.py build/hola
 ```
 

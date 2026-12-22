@@ -17,23 +17,25 @@ reel = runpy.run_path(str(ROOT / 'tools/reel'))
 score = runpy.run_path(str(ROOT / 'film/adventure-score.py'))
 
 # Roll, in point in seconds, beats at 100 bpm, game sound gain in dB.
-# The trailer roll is the golden reel (0-26 s), the afterglow (26-38 s)
-# and the walk from reception (38-60 s).
+# The close roll changes from garden cameras to six-second activities at 40s.
 CUT = [
-    ('trailer', 0.4, 12, -8),    # the lake under the snowfield
-    ('trailer', 14.1, 8, -8),    # down onto the courtyard
-    ('trailer', 40.8, 10, 0),    # past the HOLA sign and the lanterns
-    ('trailer', 20.2, 8, -6),    # the plunge pools from the shore
-    ('trailer', 47.4, 8, 0),     # along the plunges to Sauna 01
-    ('trailer', 54.5, 9, 0),     # steam off the stones
-    ('trailer', 26.2, 9, -8),    # afterglow
-    ('trailer', 32.2, 8, -8),    # the snowfield at dusk, then the title
+    ('trailer', 1.0, 7, -8),     # the lake under the snowfield
+    ('trailer', 40.7, 5, 0),     # through reception
+    ('close', 5.6, 6, -6),       # garden lights
+    ('close', 58.2, 4, 0),       # light the lantern
+    ('close', 31.5, 4, -6),      # look over the plunges
+    ('close', 15.4, 4, -6),      # yurt door
+    ('trailer', 54.8, 8, 0),     # steam off the stones
+    ('close', 40.83, 4, 0),      # straight into the cold plunge
+    ('close', 25.7, 4, -6),      # hammocks by the lake
+    ('close', 77.5, 4, 0),       # a rest in the shade
+    ('close', 35.6, 6, -6),      # rise above the pools
+    ('trailer', 32.3, 8, -8),    # the snowfield at dusk
 ]
 
-# Plucked strings over the bowed bed, without drums: four bars to
-# open, the tune once the spa appears, and a long low close.
-BARS = [('DGBA', 0, None), ('DGBA', 0, 0), ('BEGA', .1, 2), ('DGBA', 0, 0),
-        ('GD', 0, None)]
+# Thin the arrangement for the stove, then bring it back with the splash.
+BARS = [('DGB', 0, None), ('ADGB', 0, 0), ('AD', 0, None),
+        ('BEGA', .25, 2), ('DGD', 0, None)]
 
 
 def music(mix):
@@ -75,6 +77,14 @@ def main():
   length = sum(s[2] for s in shots) / reel['FPS']
   mix = score['Mix'](length)
   music(mix)
+  mix.birds(1.3)
+  mix.camp(11.1, 2.1)
+  mix.camp(18, 4.8)
+  t = score['timebase'](2.6)
+  hiss = mix.air(t, 1700, 9100) * score['gate'](t, .11) * np.exp(-1.6 * t)
+  mix.put(19.6, hiss, .046, -.38)
+  mix.water(22.94)
+  mix.crickets(32.7)
   pcm = work / 'game.pcm'
   reel['cut_sound'](pcm, videos, shots, gains)
   mix.bus += np.fromfile(pcm, '<i2').reshape(-1, 2) / 32768
@@ -82,8 +92,10 @@ def main():
   mix.write(args.audio)
   args.cut = 'hola'
   args.titles = None
+  # Open up the backlit timber without bleaching the sun on the lake.
   reel['assemble'](work, videos, 'wide', shots, args, brand=True,
-                   caption='Hola Sauna')
+                   headline='Hola Sauna', caption='A place in Moppe',
+                   grade='eq=gamma=1.22:gamma_weight=0.88:saturation=0.95')
   reel['check_edit'](work / 'hola-wide.mp4', 'wide', shots)
 
 

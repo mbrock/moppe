@@ -1,0 +1,10 @@
+# A guest's view across the garden, then out past the pools to the lake.
+world seed 123 resolution 4096 profile play km 10
+shot court eye 9338 64 4418 heading -118 pitch -20 fov 45 hold 5 sway 0 push 7 rise -2
+shot lights eye 9322 55 4404 heading -98 pitch -3 fov 44 hold 5 sway 0 truck 2 pan 8
+shot deck eye 9310 55 4410 heading -85 pitch -7 fov 43 hold 5 sway 0 push 1.8
+shot canvas eye 9313 54.6 4410 heading -45 pitch 3 fov 40 hold 5 sway 0 truck 1.5 pan 8
+shot hearth eye 9308 55 4415.4 heading -122 pitch -17 fov 52 hold 5 sway 0 push 0.6
+shot shade eye 9312 55 4388 heading -113 pitch -5 fov 46 hold 5 sway 0 truck 1.5
+shot terrace eye 9318 59 4407 heading -90 pitch -16 fov 52 hold 5 sway 0 push 4 rise 1
+shot farewell eye 9328 62 4407 heading -90 pitch -13 fov 48 hold 5 sway 0 push 4 rise 6

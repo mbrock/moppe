@@ -431,7 +431,7 @@ def cut_sound(path, videos, shots, gain_db=None):
 
 
 def assemble(work, videos, layout, shots, options, brand, caption=None,
-             *, sound=False, gain_db=None):
+             *, sound=False, gain_db=None, headline="moppe", grade=None):
   # Feed one decoder at a time into a single encoder. No intermediate
   # generation loss and no need to have every HD source open at once.
   _, w, h = SIZES[layout]
@@ -445,11 +445,13 @@ def assemble(work, videos, layout, shots, options, brand, caption=None,
   else:
     music = ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
   filters = ["setsar=1"]
+  if grade:
+    filters.append(grade)
   if brand:
     start = seconds - min(3.2, shots[-1][2] / FPS)
     size = int(min(w * .208, h * .168))
     filters.append(
-      "drawtext=fontfile=title.ttf:text=moppe:"
+      "drawtext=fontfile=title.ttf:textfile=headline.txt:expansion=none:"
       f"fontsize={size}:fontcolor=0xfff4da:x=(w-text_w)/2:"
       f"y=(h-text_h)/2-{int(size*.29) if caption else 0}:"
       "shadowcolor=0x071720@0.52:shadowy=3:"
@@ -492,6 +494,7 @@ def assemble(work, videos, layout, shots, options, brand, caption=None,
       # No names or arbitrary paths in the filter language.
       shutil.copyfile(ROOT / "fonts/Geomini-SemiBold.ttf",
                       Path(tmp) / "title.ttf")
+      (Path(tmp) / "headline.txt").write_text(headline, encoding="utf-8")
       if caption:
         words = caption.upper().split()
         line = "    ".join("\u202f".join(word) for word in words)

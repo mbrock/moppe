@@ -23,6 +23,12 @@ take() {
 }
 touch "$work/list"
 case $roll in
+  close)
+    export MOPPE_DAY=0
+    MOPPE_OPENING="$PWD/film/hola-close.shots" take opening 17.25 0 40
+    unset MOPPE_DAY
+    take hola-play 16.7 0 42
+    ;;
   scout)
     export MOPPE_DAY=0
     MOPPE_OPENING="$PWD/film/hola-scout.shots" take opening 16.5 0 21.6
@@ -42,5 +48,5 @@ case $roll in
   *) exit 2 ;;
 esac
 ffmpeg -v error -y -f concat -safe 0 -i "$work/list" -c copy "$out"
-ffmpeg -v error -y -i "$out" -vf 'fps=1,scale=320:-2,tile=6x12' \
+ffmpeg -v error -y -i "$out" -vf 'fps=1,scale=320:-2,tile=6x14' \
   -frames:v 1 "${out%.*}.png"
