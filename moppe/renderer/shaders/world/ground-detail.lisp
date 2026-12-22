@@ -13,8 +13,8 @@
 ;;;   region   700 m          drifts from 11 m
 ;;;
 ;;; Read each scale at its own mip level. Smaller marks merge into their
-;;; surroundings while larger patterns keep their contrast. Five other tiles
-;;; hold soil, granite, loose scatter and the two grades of till.
+;;; surroundings while larger patterns keep their contrast. Seven other
+;;; tiles hold soil, granite, litter, two grades of till, asphalt and paint.
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   ;; Tiles across the world along x and along z; a scale's count is the
@@ -45,12 +45,74 @@
      (vec2 0.0138888889 0.0277777778)
      (* (vec2 0.25 0.5) tile)))
 
+;;; Width of an equal-area square on the actual surface. Two screen
+;;; directions need not stay orthogonal on a slope. Cap the aspect
+;;; ratio at grazing incidence so a sliver cannot select a close layer.
+(define-shader-function ground-width (dx dy)
+  (let* ((area (cross3 dx dy))
+         (bound (* 0.0625 (+ (dot dx dx) (dot dy dy)))))
+    (sqrt (max bound (sqrt (dot area area))))))
+
+;;; Project the screen pixel onto the plane of the deposit. Its area
+;;; governs transitions between representations, but a long narrow
+;;; footprint should not erase equally much detail in both directions.
+;;; Diagonalise J J^T in metres, independent of screen roll. The minor
+;;; width follows from the determinant without subtracting nearly equal
+;;; eigenvalues. Limit anisotropy to four (one square filter per tap).
+(define-shader-struct ground-print
+  (width :float)
+  (offset :vec2))
+
+(define-shader-function project-ground (dx dy)
+  (let* ((x (vec2 (swizzle dx :x) (swizzle dy :x)))
+         (z (vec2 (swizzle dx :y) (swizzle dy :y)))
+         (xx (dot x x))
+         (xz (dot x z))
+         (zz (dot z z))
+         (e (- xx zz))
+         (major (* 0.5 (+ xx zz (sqrt (+ (* e e) (* 4.0 xz xz))))))
+         (area (- (* (swizzle x :x) (swizzle z :y))
+                  (* (swizzle x :y) (swizzle z :x))))
+         (minor (/ (* area area) (max major 1.0e-16)))
+         (width (max minor (* 0.0625 major)))
+         (axis (if (>= xx zz) (vec2 (- major zz) xz)
+                   (vec2 xz (- major xx))))
+         ;; A box of length l has variance l^2/12. The four centres at
+         ;; -3, -1, 1, 3 have variance 5 in units of offset squared.
+         (span (/ (max 0.0 (- major width))
+                  (* 60.0 (max 1.0e-30 (dot axis axis))))))
+    (make-ground-print :width (sqrt width) :offset (* axis (sqrt span)))))
+
+;;; The coarse deposit turns by (7,4) in eight metres. The rolled
+;;; course and the finer bed use twice and four times its frequency.
+(define-shader-function deposit-level (patch)
+  (* 1.442695 (log (max 0.25 (* 516.0 (ground-print-width patch))))))
+
+;;; Wrap every tap in its own tile. Differentiating atlas coordinates
+;;; would read through a seam into a different material.
+(define-shader-abstraction sample-bed (uv tile lod &optional offset)
+  (flet ((fetch (at)
+           `(sample-level detail linear-repeat (ground-tile-uv ,at ,tile)
+                          bed-level)))
+    `(let* ((bed-uv ,uv)
+            (bed-level ,lod))
+       ,(if offset
+            `(let* ((inner ,offset)
+                    (outer (* 3.0 inner)))
+               (* 0.25 (+ ,(fetch '(- bed-uv outer))
+                          ,(fetch '(- bed-uv inner))
+                          ,(fetch '(+ bed-uv inner))
+                          ,(fetch '(+ bed-uv outer)))))
+            (fetch 'bed-uv)))))
+
+(define-shader-function grain-mean (tap level)
+  (mix tap (vec4 0.5 0.5 0.5 0.48) (smoothstep 5.0 8.0 level)))
+
 (define-shader-abstraction read-grain (sheet sampler uv lod)
   `(let* ((grain-level ,lod)
           (grain-tap (sample-level ,sheet ,sampler (ground-tile-uv ,uv (vec2 0.0 0.0))
                                    grain-level)))
-     (mix grain-tap (vec4 0.5 0.5 0.5 0.48)
-          (smoothstep 5.0 8.0 grain-level))))
+     (grain-mean grain-tap grain-level)))
 
 (define-shader-abstraction read-detail (sheet sampler uv lattice extent
                                         footprint)
@@ -168,32 +230,31 @@
 ;;; The direction of the feldspar grain runs through the granite instead.
 ;;; Interpolate coverage in the mip chain, including the contact shadows.
 (define-shader-abstraction close-ground (base phase foot view grain
-                                         stone burn canopy)
+                                         stone burn canopy patch)
   `(let* ((uv ,phase)
-          (lod (* 1.442695 (log (max 1.0 (* ,foot 143.1)))))
+          (width (ground-print-width ,patch))
+          (span (ground-print-offset ,patch))
+          (lod (* 1.442695 (log (max 0.25 (* width 143.1)))))
           (earth-uv (turn-uv uv 0.375 0.125))
-          (first-tap (sample-level detail linear-repeat
-                                   (ground-tile-uv earth-uv (vec2 1.0 0.0))
-                                   (+ lod 0.5)))
+          (first-tap (only-where (< ,foot 0.025) (vec4 0.388 0.5 0.5 0.191)
+                       (sample-bed earth-uv (vec2 1.0 0.0)
+                                   (max 0.0 (+ lod 0.5)))))
           (lift (* (- (swizzle first-tap :x) 0.388) 0.019842
                    (- 1.0 ,stone) (- 1.0 (smoothstep 0.006 0.025 ,foot))))
           (offset (* (swizzle ,view :xz)
                      (/ lift (max (abs (swizzle ,view :y)) 0.48))))
           (point (+ uv offset))
-          (soil (only-where (and (< ,foot 0.025) (< ,stone 0.99))
+          (soil (only-where (< ,stone 0.99)
                   first-tap
-                  (sample-level detail linear-repeat
-                                (ground-tile-uv (turn-uv point 0.375 0.125)
-                                 (vec2 1.0 0.0))
-                                (+ lod 0.5))))
+                  (sample-bed (turn-uv point 0.375 0.125) (vec2 1.0 0.0)
+                              (max 0.0 (+ lod 0.5))
+                              (turn-uv span 0.375 0.125))))
           (rock (only-where (> ,stone 0.002) (vec4 0.5 0.5 0.5 0.0)
-                  (sample-level detail linear-repeat
-                                (ground-tile-uv (turn-uv uv 0.125 0.125)
-                                 (vec2 0.0 1.0))
-                                (max 0.0 (- lod 0.66)))))
-          (bits (sample-level detail linear-repeat
-                              (ground-tile-uv (turn-uv point 0.25 -0.125)
-                               (vec2 1.0 1.0)) lod))
+                  (sample-bed (turn-uv uv 0.125 0.125) (vec2 0.0 1.0)
+                              (max 0.0 (- lod 0.66))
+                              (turn-uv span 0.125 0.125))))
+          (bits (sample-bed (turn-uv point 0.25 -0.125) (vec2 1.0 1.0)
+                            (max 0.0 lod) (turn-uv span 0.25 -0.125)))
           ;; Some clumps lie open, others keep last year's straw. Where
           ;; fire went through, only mineral chips and charred stems remain.
           (g (swizzle ,grain :x))
@@ -230,9 +291,9 @@
           ;; quartz and pink feldspar as the rocks that broke off it.
           (flecks (only-where (and (> ,stone 0.02) (< ,foot 0.031))
                     (vec4 0.5 0.5 0.5 0.0)
-                    (sample-level detail linear-repeat
-                                  (ground-tile-uv (turn-uv uv 0.5 -0.375)
-                                   (vec2 0.0 1.0)) (+ lod 0.88))))
+                    (sample-bed (turn-uv uv 0.5 -0.375) (vec2 0.0 1.0)
+                                (max 0.0 (+ lod 1.16))
+                                (turn-uv span 0.5 -0.375))))
           (fresh (- 1.0 (smoothstep 0.008 0.031 ,foot)))
           (mica (+ (swizzle flecks :x) (* 0.35 (- (swizzle rock :x) 0.5))))
           (spark (* (smoothstep 0.61 0.85 mica) fresh))

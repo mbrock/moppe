@@ -246,6 +246,15 @@ Granite joints use the same coordinates for broad staining in the cache
 and narrow bevels on screen. None of this changes the collision surface.
 Both meshes use the same filtered patches when the camera pulls back.
 
+The transition between layers uses the area of a pixel on the surface.
+For sampling the fine materials, `project-ground` also measures the long
+and short axes in the plane of the tile. Four trilinear taps span the long
+axis. The short axis selects the mip, limited to 4× anisotropy. Each tap
+wraps inside its own tile. All channels see the same patch, including the
+asphalt, its polished crowns and their registered paint. This preserves
+detail across a road seen at a shallow angle while reducing shimmer along
+it. Both the cache and live paths do this in the final fragment pass.
+
 `draw_ocean` copies the opaque scene's colour and depth out (`scene-copy`).
 During that same break in the scene pass, `prepare_opaque_depth` builds
 the reversed-Z depth pyramid once. Water can query it immediately. Forest

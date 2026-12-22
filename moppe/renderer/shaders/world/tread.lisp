@@ -291,16 +291,16 @@
           (* (swizzle d :x) (/ height-range 127.0))
           (/ (swizzle d :w) 74.0))))
 
-(define-shader-abstraction grit-at (phase lod)
+(define-shader-abstraction grit-at (phase lod &optional span)
   `(let* ((uv (turn-uv ,phase 0.875 0.5))
-          (tap (sample-level detail linear-repeat
-                             (ground-tile-uv uv (vec2 2.0 0.0)) ,lod)))
+          (tap (sample-bed uv (vec2 2.0 0.0) ,lod
+                           ,(when span `(turn-uv ,span 0.875 0.5)))))
      (grain-sample tap (vec2 0.875 0.5) 0.024)))
 
-(define-shader-abstraction sand-at (phase lod)
+(define-shader-abstraction sand-at (phase lod &optional span)
   `(let* ((uv (turn-uv ,phase 3.375 -2.125))
-          (tap (sample-level detail linear-repeat
-                             (ground-tile-uv uv (vec2 2.0 1.0)) ,lod)))
+          (tap (sample-bed uv (vec2 2.0 1.0) ,lod
+                           ,(when span `(turn-uv ,span 3.375 -2.125)))))
      (grain-sample tap (vec2 0.84375 -0.53125) 0.006)))
 
 ;;; A bare wheel line contains mostly fines. Towards the verge there
@@ -371,7 +371,7 @@
 ;;; composition, compaction, and any grass left on a drive's crown.
 ;;; Keep that mean over the coarser bed as the grains become visible.
 (define-shader-abstraction close-trail (base phase foot grain travel normal-axis
-                                      stamp pos half-width code care)
+                                      stamp pos half-width code care patch)
   `(let* ((on (swizzle ,travel :x))
           (side (swizzle ,travel :y))
           (line (wheel-line on side ,half-width (path-print ,code)))
@@ -386,8 +386,10 @@
           (p (turn-uv ,phase 0.75 0.375))
           (soil (read-grain detail linear-repeat p lod))
           (pocket (- (swizzle soil :x) 0.5))
-          (clast (grit-at ,phase lod))
-          (matrix (sand-at ,phase (+ scale-lod 2.0)))
+          (span (ground-print-offset ,patch))
+          (bed-lod (deposit-level ,patch))
+          (clast (grit-at ,phase (max 0.0 bed-lod) span))
+          (matrix (sand-at ,phase (+ bed-lod 2.0) span))
           (pore (swizzle matrix :z))
           (strip (cart-sod on side ,half-width (path-print ,code)))
           (median (swizzle strip :x))

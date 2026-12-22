@@ -2153,14 +2153,20 @@
          ;; along the edges. Offset wear slightly from the deepest rut.
          (shifted (- across (wheel-drift along)))
          (wheel (abs (- (abs shifted) (mix 1.2 0.78 is-track))))
-         (worn (- 1.0 (smoothstep 0.16 0.59 (+ wheel (* 0.34 (- fleck 0.5))))))
+         (line (+ wheel (* 0.34 (- fleck 0.5)) (* 0.13 (- grain 0.5))))
+         (worn (- 1.0 (smoothstep 0.12 0.51 line)))
+         ;; A pair of narrow ridges flanks the swept channel. Gravel
+         ;; litters the ridge, fines fill the polished strip between.
+         (rim (- 1.0 (smoothstep 0.035 0.18 (abs (- line 0.34)))))
+         (chips (+ (mix 0.235 0.047 worn)
+                   (* 0.17 rim (mix 0.3 1.5 grain))))
          (fines (* (mix (vec3 0.43 0.373 0.316) (vec3 0.58 0.535 0.461) fleck)
                    (mix 0.79 1.16 grain))))
     ;; Dust dries pale in the compressed tracks. A thin strip of
     ;; coarser grit gathers where the wheels push it aside.
-    (mix (* fines (+ 1.0 (* 0.084 worn)
-                     (* -0.39 worn (- 1.0 worn))))
-         stone (* (mix 0.18 0.03 worn) (stone-face pebble)))))
+    (mix (* fines (+ 1.0 (* 0.112 worn) (* -0.14 rim)
+                     (* 0.24 chips (- pebble 0.48))))
+         stone (* chips (stone-face pebble)))))
 
 ;;; Angular ballast, dark where it meets the cut face of the asphalt,
 ;;; lighter along the narrow ridge thrown up by passing wheels.
@@ -3163,11 +3169,13 @@
 ;;; A metalled road uses the same stones as the adjacent track.
 ;;; Rolling and sorting the gravel leaves fewer high points. Chips
 ;;; sit in the fines between both channels and collect on the apron.
-(define-shader-abstraction close-gravel (base phase foot grain)
+(define-shader-abstraction close-gravel (base phase foot patch)
   `(let* ((scale-lod (* 1.442695 (log (max 0.25 (* 516.0 ,foot)))))
           (lod (max 0.0 scale-lod))
-          (chips (grit-at ,phase lod))
-          (fines (sand-at ,phase (+ scale-lod 2.0)))
+          (span (ground-print-offset ,patch))
+          (bed-lod (deposit-level ,patch))
+          (chips (grit-at ,phase (max 0.0 bed-lod) span))
+          (fines (sand-at ,phase (+ bed-lod 2.0) span))
           (lifted (swizzle chips :z))
           (dust (swizzle fines :w))
           (tone (swizzle chips :w))
@@ -3437,13 +3445,21 @@
           (field-at (+ field-uv (/ (vec2 0.5 0.5) extent)))
           (metres (* (swizzle scale :x) (swizzle extent :x)))
           (rd-scale (detail-world-scale metres))
-          (micro-uv (* (turn-uv field-uv 1851.0 0.0) rd-scale))
-          (micro-lod (* 1.442695
-                        (log (max 1.0 (/ (* ,footprint (* 1851.0 512.0)
-                                            rd-scale)
-                                         metres)))))
-          (micro (read-grain detail linear-repeat micro-uv micro-lod))
+          (patch (project-ground (swizzle across :xz) (swizzle along :xz)))
           (tiles-per-m (/ (* 1851.0 rd-scale) (max metres 1.0)))
+          ;; Carry only the phase of the eye into the fragment. Adding
+          ;; a 3 mm offset to a 30,000-tile UV can lose a whole texel.
+          (period-m (/ metres rd-scale))
+          (key (- (swizzle eye :xz)
+                  (* period-m (floor (/ (swizzle eye :xz) period-m)))))
+          (micro-uv (+ (* (swizzle local-position :xz) tiles-per-m)
+                       (fract (* key tiles-per-m))))
+          (micro-lod (* 1.442695 (log (max 1.0
+                        (* (ground-print-width patch) 512.0 tiles-per-m)))))
+          (micro (grain-mean
+                   (sample-bed micro-uv (vec2 0.0 0.0) micro-lod
+                               (* tiles-per-m (ground-print-offset patch)))
+                   micro-lod))
           ;; A bridge deck and its live paint use the same asphalt.
           ;; Compute it once for pixels covered by either.
           ,@(when ribbon-p
@@ -3491,7 +3507,7 @@
           (field-albedo (max (dry-ground-path-ground ,dry) (vec3 0.0 0.0 0.0)))
           (phase (grain-phase local-position eye))
           ,@(when ribbon-p
-               `((course (read-pavement field-albedo phase ,footprint))))
+               `((course (read-pavement field-albedo phase ,footprint patch))))
           ;; Resolve bitumen and painted lines in metres at the camera pixel.
           ;; Fade into the terrain before the near geometry runs out.
           (raw-albedo
@@ -3775,7 +3791,7 @@
                                   :rough-change 0.0 :sunlight 1.0
                                   :occlusion 1.0))
               (close-ground albedo-rock phase ,footprint dir micro slab ash
-                            (dry-ground-canopy-density ,dry))))
+                            (dry-ground-canopy-density ,dry) patch)))
           (grit
             (counted-fold (once (if (and (> gravel-w 0.002) (> trail-w 0.0))
                                     (uint 1) (uint 0))
@@ -3790,14 +3806,14 @@
                                       `(vec2 ,footprint ,footprint)))
                            xz (swizzle tread-at :z)
                            (tread-frame-code tread-reading)
-                           (swizzle history :zw))))
+                           (swizzle history :zw) patch)))
           ,@(when ribbon-p
                `((grit
                    (counted-fold (once (if (and (> gravel-w 0.002)
                                                 (<= trail-w 0.0)
                                                 (<= tar-w 0.0))
                                            (uint 1) (uint 0)) unused grit)
-                     (close-gravel albedo-rock phase ,footprint micro)))
+                     (close-gravel albedo-rock phase ,footprint patch)))
                  (grit
                    (counted-fold (once (if (> tar-w 0.0) (uint 1) (uint 0))
                                        unused grit)
@@ -4002,7 +4018,14 @@
                                      overcast)
                          (- 1.0 snow-share)
                          (smoothstep 0.84 0.56 (dry-ground-base-rough ,dry))))
-          (dry-rough-base (mix (dry-ground-base-rough ,dry) 0.60
+          ;; The top course owns the polish wherever the ribbon owns
+          ;; the colour. Otherwise wheel wear changes abruptly where
+          ;; a bridge trades its live material for the approach cache.
+          (finish-rough ,(if ribbon-p
+                             `(mix (dry-ground-base-rough ,dry)
+                                   (asphalt-rough tar) share)
+                             `(dry-ground-base-rough ,dry)))
+          (dry-rough-base (mix finish-rough 0.60
                                (clamp (* snow-added 1.6) 0.0 1.0)))
           (dry-rough-cliff (mix dry-rough-base
                                 (mix 0.93 0.68
@@ -4326,7 +4349,7 @@
 (define-shader-abstraction shade-ground-cached (ribbon-p portal-p)
   `(let* ((across (derivative-x local-position))
           (along (derivative-y local-position))
-          (footprint (expt (* (dot across across) (dot along along)) 0.25))
+          (footprint (ground-width across along))
           (xz (swizzle world :xz))
           (period (* (swizzle size :xy)
                      (vec2 (swizzle scale :x) (swizzle scale :z))))
@@ -4420,7 +4443,7 @@
           (distance (sqrt (dot (- world eye) (- world eye))))
           (across (derivative-x local-position))
           (along (derivative-y local-position))
-          (footprint (expt (* (dot across across) (dot along along)) 0.25))
+          (footprint (ground-width across along))
           (dry (eval-dry-ground (swizzle world :xz) (swizzle world :y) field-uv
                                 footprint
                                 (- 1.0 (smoothstep 450.0 650.0 distance))

@@ -320,9 +320,14 @@
                       (mix 0.97 1.025 grain)
                       (+ 1.0 (* 0.074 wear)))
                    (vec3 0.269 0.251 0.228) (* 0.7 mended)))
-         (tar (mix tar (vec3 0.56 0.54 0.51)
-                   (* 0.12 (stone-face pebble)
-                      (smoothstep 0.75 0.90 (stone-tone pebble)))))
+         ;; Clusters of projecting aggregate wear pale together. Keep
+         ;; the ravel between individual chips and metre-wide repairs
+         ;; visible as the fine wearing course integrates to its mean.
+         ;; A fresh patch has bitumen over those crowns again.
+         (crown (- pebble 0.48))
+         (exposed (* (- 1.0 mended) (+ 0.052 (* 0.028 wear))))
+         (tar (* tar (+ 1.0 (* exposed crown)
+                        (* 0.108 (- grain 0.5)))))
          ;; Its cracks: open ones dark, sealed ones a band of black
          ;; bitumen; a pothole's floor the gravel under it.
          (tar (* tar (- 1.0 (* 0.22 (swizzle look :y)))))
@@ -354,14 +359,12 @@
 ;;; A single pair of periodic samples carries both surfaces. Align
 ;;; their axes with the coarse gravel and rotate the grades back into
 ;;; the horizontal plane. The film height is unsigned and additive.
-(define-shader-abstraction rolled-at (uv lod)
-  `(let* ((stone (sample-level detail linear-repeat
-                   (ground-tile-uv ,uv (vec2 3.0 0.0)) ,lod)))
+(define-shader-abstraction rolled-at (uv lod &optional span)
+  `(let* ((stone (sample-bed ,uv (vec2 3.0 0.0) ,lod ,span)))
      (grain-sample stone (vec2 0.875 0.5) 0.012)))
 
-(define-shader-abstraction marking-at (uv lod)
-  `(let* ((film (sample-level detail linear-repeat
-                  (ground-tile-uv ,uv (vec2 3.0 1.0)) ,lod))
+(define-shader-abstraction marking-at (uv lod &optional span)
+  `(let* ((film (sample-bed ,uv (vec2 3.0 1.0) ,lod ,span))
           (slope (grain-sample film (vec2 0.875 0.5) 0.002)))
      (vec4 (swizzle slope :xy) (* 0.002 (swizzle film :x))
            (swizzle film :w))))
@@ -370,12 +373,14 @@
 ;;; rough than the surrounding binder. Both surfaces slope with the
 ;;; actual facets. The paint catches on their crowns and pools between
 ;;; them. Fade the coupon to its mean before even a chip is subpixel.
-(define-shader-abstraction close-pavement (coat phase foot state wear)
+(define-shader-abstraction close-pavement (coat phase foot state wear patch)
   `(let* ((uv (turn-uv ,phase 1.75 1.0))
-          (level (* 1.442695 (log (max 0.5 (* 1032.0 ,foot)))))
+          (span (ground-print-offset ,patch))
+          (spread (turn-uv span 1.75 1.0))
+          (level (+ (deposit-level ,patch) 1.0))
           (lod (max 0.0 level))
-          (stone (rolled-at uv lod))
-          (fines (sand-at ,phase (+ level 1.0)))
+          (stone (rolled-at uv lod spread))
+          (fines (sand-at ,phase (+ level 1.0) span))
           (tone (swizzle stone :w))
           (rise (swizzle stone :z))
           (dust (swizzle fines :w))
@@ -384,7 +389,7 @@
           (tar (swizzle ,coat :xyz))
           (coat-w (swizzle ,coat :w))
           (film (only-where (> coat-w 0.001) (vec4 0.0 0.0 0.0 0.0)
-                  (marking-at uv lod)))
+                  (marking-at uv lod spread)))
           (paint (* coat-w (swizzle film :w)))
           (solid (* (- 1.0 (swizzle look :w))
                     (- 1.0 (swizzle look :z))))
@@ -412,7 +417,7 @@
        :rough-change (+ (* -0.14 fresh) (* -0.08 paint))
        :occlusion shading)))
 
-(define-shader-abstraction read-pavement (base phase foot)
+(define-shader-abstraction read-pavement (base phase foot patch)
   `(counted-fold (once (if (> share 0.01) (uint 1) (uint 0)) unused
        (make-ground-finish :tint ,base :slope (vec2 0.0 0.0)
                            :rough-change 0.0 :sunlight 1.0 :occlusion 1.0))
@@ -433,7 +438,7 @@
                                 :slope (vec2 0.0 0.0)
                                 :rough-change 0.0 :sunlight 1.0
                                 :occlusion 1.0))
-         (close-pavement coat ,phase ,foot tar (swizzle work :x))))))
+         (close-pavement coat ,phase ,foot tar (swizzle work :x) ,patch)))))
 
 ;;; Reconstruct the parent bevel. At reading distance replace it by
 ;;; a shorter broken face, including the coarse bedding below it.
