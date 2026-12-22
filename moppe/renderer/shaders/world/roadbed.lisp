@@ -112,12 +112,13 @@
 
 ;;; A tree root across the way, at most PACE of them a metre in each lane.
 ;;; It is thick on the side of its tree and dives under at the other.
-;;; X is its cover, Y how far its back stands up.
+;;; X is its cover, Y how far its back stands up, Z the cover that does.
+;;; The thin end lies flush with the soil.
 (define-shader-function bed-root (along x half chance pace lane)
   (let* ((turn (* pace along))
          (id (vec2 (floor turn) 0.0))
          (rows (vec2 0.0 1.0)))
-    (only-where (<= (bed-random id lane) chance) (vec2 0.0 0.0)
+    (only-where (<= (bed-random id lane) chance) (vec3 0.0 0.0 0.0)
       (let* ((part (fract turn))
              (on (- (/ (- part 0.32 (* 0.36 (bed-random (+ id rows) lane))) pace)
                     (* 1.7 (- (bed-random (+ id (* 2.0 rows)) lane) 0.5) x)
@@ -131,13 +132,14 @@
              (from (if (< (bed-random (+ id (* 4.0 rows)) lane) 0.5)
                        (- 0.0 x) x))
              (thick (bed-random (+ id (* 5.0 rows)) lane))
-             (girth (* (+ 0.017 (* 0.040 thick thick))
-                       (- 1.0 (* 0.8 (smoothstep (* -0.5 half) (* 1.1 half)
-                                                 from))))))
-        (vec2 (* (bed-heap (/ on (* 2.1 girth)))
+             (girth (* (+ 0.022 (* 0.038 thick thick))
+                       (- 1.0 (* 0.7 (smoothstep (* -0.5 half) (* 1.1 half)
+                                                 from)))))
+             (cover (* (bed-heap (/ on (* 2.1 girth)))
                  (smoothstep 0.0 0.16 rim)
-                 (- 1.0 (smoothstep 1.3 1.8 (abs x))))
-              (* 1.1 girth))))))
+                 (- 1.0 (smoothstep 1.3 1.8 (abs x))))))
+        (vec3 cover (* 1.1 girth)
+              (* cover (smoothstep 0.012 0.036 girth)))))))
 
 (define-shader-function roadbed-at (along across half-width shoulder land cover)
   (let* ((x (- across (bed-drift along half-width)))
@@ -258,8 +260,8 @@
          (root-b (bed-root along x half-width woods 0.43 (uint 62)))
          (stand (* 0.45 depth trough))
          (roots (* (- 1.0 slab)
-                   (max (* (swizzle root-a :x) (+ (swizzle root-a :y) stand))
-                        (* (swizzle root-b :x) (+ (swizzle root-b :y) stand)))))
+                   (max (* (swizzle root-a :z) (+ (swizzle root-a :y) stand))
+                        (* (swizzle root-b :z) (+ (swizzle root-b :y) stand)))))
          (bark (* (- 1.0 slab)
                   (max (swizzle root-a :x) (swizzle root-b :x))))
          (heaps (+ (* (mix 0.30 0.16 on-foot) depth berm) (* 0.036 median)
@@ -352,7 +354,8 @@
          (sand (* (roadbed-native bed)
                   (- 1.0 (smoothstep 0.05 0.35 (roadbed-damp bed)))
                   (- 1.0 (smoothstep 0.16 0.42 (roadbed-stone bed)))))
-         (dry (clamp (+ 0.10 (* 0.28 sand) (* (mix 0.55 0.30 sand) fleck) (* 0.34 loose)
+         (dry (clamp (+ 0.10 (* 0.28 sand) (* (mix 0.55 0.26 (roadbed-native bed)) fleck)
+                        (* 0.13 (roadbed-native bed)) (* 0.34 loose)
                         (* 0.42 (- grain 0.5)) (* -0.22 (roadbed-low bed))
                         (* -0.35 (- (roadbed-damp bed) 0.4)))
                      0.0 1.0))
@@ -383,7 +386,7 @@
                    (mix 0.86 1.14 fleck)))
          (earth (mix earth mould
                      (* 0.80 (roadbed-litter bed) (mix 0.45 1.0 native)
-                        (smoothstep 0.24 0.66
+                        (smoothstep (mix 0.24 0.04 native) (mix 0.66 1.0 native)
                           (+ (* 0.62 fleck) (* 0.30 grain)
                              (* 0.22 (roadbed-litter bed)))))))
          ;; The slab is the same rock as beside the way. Boots and tyres

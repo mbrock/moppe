@@ -132,12 +132,14 @@ namespace moppe::terrain {
       const bool left = draw (4.f) < .5f * one;
       const auto thick = draw (5.f);
       const meters_t girth =
-        (.017f + .040f * thick * thick) * u::m *
-        (1.f - .8f * step (-.5f * half, 1.1f * half, left ? -x : x));
+        (.022f + .038f * thick * thick) * u::m *
+        (1.f - .7f * step (-.5f * half, 1.1f * half, left ? -x : x));
+      // The thin end lies flush with the soil.
+      const auto proud = step (.012f * u::m, .036f * u::m, girth);
       const auto shape = heap (on, 2.1f * girth) *
                          step (0.f * one, .16f * one, rim) *
                          (1.f - step (1.3f * u::m, 1.8f * u::m, abs (x)));
-      return { shape, 1.1f * girth };
+      return { shape * proud, 1.1f * girth };
     }
   }
 

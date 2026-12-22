@@ -1065,12 +1065,29 @@
                            1.0))
                (far-uv (scene-uv clip-dir (swizzle temporal :zw)))
                ;; Past the top edge the picture folds back on itself, so
-               ;; the crowns go on instead of smearing into stripes.
-               (far-uv (vec2 (abs (swizzle far-uv :x))
-                             (abs (swizzle far-uv :y))))
-               (far-uv (clamp (vec2 (- 1.0 (abs (- 1.0 (swizzle far-uv :x))))
-                                    (min (swizzle far-uv :y) 0.5))
+               ;; the crowns go on instead of smearing into stripes. It
+               ;; folds again above the horizon: looking down at a pool,
+               ;; most of the picture is ground, which no water mirrors.
+               (level (* view-proj
+                         (vec4 (normalize (vec3 (swizzle dir :x) 0.0
+                                                (swizzle dir :z)))
+                               0.0)))
+               (skyline (only-where (<= (swizzle level :w) 0.001) 0.0
+                          (* 0.94 (swizzle (scene-uv level
+                                                     (swizzle temporal :zw))
+                                           :y))))
+               (fold (clamp skyline 0.03 0.5))
+               (past (/ (abs (swizzle far-uv :y)) fold))
+               (past (- past (* 2.0 (floor (* 0.5 past)))))
+               (sky-row (if (< (swizzle far-uv :y) 0.0)
+                            (* fold (- 1.0 (abs (- 1.0 past))))
+                            (min (swizzle far-uv :y) 0.5)))
+               (far-uv (clamp (vec2 (- 1.0 (abs (- 1.0 (abs (swizzle far-uv
+                                                                     :x)))))
+                                    sky-row)
                               (vec2 0.0 0.0) uv-max))
+               ;; With no sky in the picture there is only its light.
+               (open-sky (smoothstep 0.02 0.10 skyline))
                (near-seen (swizzle (sample-level scene linear-clamp
                                                  (* end-uv
                                                     (swizzle scene-extent :xy))
@@ -1089,7 +1106,7 @@
           (vec4 (* weight
                    (min (mix near-seen
                              (mix haze far-seen
-                                  (step 0.0 (swizzle clip-dir :w)))
+                                  (* open-sky (step 0.0 (swizzle clip-dir :w))))
                              grazed)
                         (vec3 6.0 6.0 6.0)))
                 weight))))))
