@@ -3,6 +3,7 @@
 #include <moppe/mov/car.hh>
 #include <moppe/mov/ground_contact.hh>
 #include <moppe/mov/ground_patch.hh>
+#include <moppe/mov/vehicle.hh>
 #include <moppe/terrain/roads.hh>
 
 #include <tests/test.hh>
@@ -815,4 +816,81 @@ MOPPE_TEST (avatar_size_rebuilds_suspension_and_scales_drive) {
     MOPPE_CHECK (z_of (car.position ()) > 103.f * u::m);
     MOPPE_CHECK (direction_value (car.up ())[1] > .8f);
   }
+}
+
+MOPPE_TEST (rutted_roads_jolt_the_machines_without_throwing_them_off) {
+  // Deep soft ruts, a stony bed, and an ordinary country road, down the
+  // middle at a fair pace. The wheels climb in and out of the ruts.
+  const auto field = terrain::surface_elevation_point (10.f * u::m);
+  const auto surface = jeep_test_ground ([] (float, float) { return 10.f; });
+  terrain::RoadNetwork network;
+  auto& road = network.roads.emplace_back ();
+  for (meters_t z = 8.f * u::m; z <= 248.f * u::m; z += 4.f * u::m) {
+    road.points.push_back (plan_position (128.f * u::m, z));
+    road.heights.push_back (field);
+  }
+  for (const auto tier :
+       { terrain::WayTier::CountryRoad, terrain::WayTier::ForestTrack })
+    for (const auto& ground :
+         { terrain::BedGround { .damp = 1.f * proportion[one],
+                                .stone = .1f * proportion[one],
+                                .care = .3f * proportion[one] },
+           terrain::BedGround { .damp = .1f * proportion[one],
+                                .stone = 1.f * proportion[one],
+                                .care = .3f * proportion[one] },
+           terrain::BedGround {} }) {
+      road.tier = tier;
+      terrain::RoadSurface roads (network,
+                                  plan_extent (256.f * u::m, 256.f * u::m));
+      roads.read_ground ([&] (plan_position_t) { return ground; });
+      mov::attach_roads (surface, &roads);
+      const auto ride = [&] (auto& machine, auto&& step) {
+        int planted = 0, steps = 0;
+        proportion_t upright = 1.f * proportion[one];
+        meters_t strayed {};
+        while (z_of (machine.position ()) < 200.f * u::m && steps < 30 * 120) {
+          step ();
+          ++steps;
+          planted += machine.grounded ();
+          upright = std::min (upright,
+                              float (direction_value (machine.up ())[1]) *
+                                proportion[one]);
+          strayed = std::max (
+            strayed,
+            meters_t (abs (x_of (machine.position ()) - 128.f * u::m)));
+        }
+        MOPPE_CHECK (steps < 30 * 120);
+        MOPPE_CHECK (float (planted) > .85f * float (steps));
+        MOPPE_CHECK (upright > .80f * proportion[one]);
+        MOPPE_CHECK (strayed < 1.8f * u::m);
+      };
+      const auto ahead = unit_direction (Vec3 (0, 0, 1));
+      mov::Car jeep (surface, mov::jeep_rig);
+      jeep.place (position (Vec3 (128, 0, 24)), ahead);
+      jeep.set_parked (false);
+      jeep.set_drive (.6f * control_signal[one]);
+      ride (jeep,
+            [&] { jeep.update (moppe::seconds (1.f / 120.f), -100.f * u::m); });
+      // Beside the ruts, in the left one, and on the middle.
+      for (const auto x : { 127.05f, 127.5f, 128.f }) {
+        mov::Vehicle bike (position (Vec3 (x, 0, 24)),
+                           0 * u::deg,
+                           surface,
+                           1800 * u::N,
+                           5.2f * u::kW,
+                           175 * u::kg);
+        bike.set_thrust (.6f * control_signal[one]);
+        ride (bike, [&] {
+          // A rider looks some way ahead and leans gently for the middle.
+          const auto off = (x_of (bike.position ()) - 128.f * u::m) / u::m;
+          const auto way = direction_value (bike.forward ())[0];
+          bike.set_yaw (
+            std::clamp (
+              .12f * off.numerical_value_in (one) + 1.6f * way, -1.f, 1.f) *
+            45.f * u::deg);
+          bike.update (moppe::seconds (1.f / 120.f));
+        });
+      }
+      mov::attach_roads (surface, nullptr);
+    }
 }

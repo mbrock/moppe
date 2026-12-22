@@ -832,9 +832,17 @@ build, test, and change the code; read this when working on a feature.
   The near terrain makes room for the ribbon according to its mesh
   spacing. The ribbon's outer rows
   follow the field under the guardrail feet. Up close, the asphalt grain,
-  patches and highway paint resolve in road coordinates. Gravel ruts share
-  a profile with their shading and roughness, and forest tracks keep
-  their grassy crowns. At a bridge, the nearest road and the deck
+  patches and highway paint resolve in road coordinates.
+  Unsealed roads take their character from the land. Every segment
+  records the soil's water, how stony it is, any limestone, and how well
+  the traffic pays for its upkeep (`RoadSurface::read_ground`). Wet
+  ground gives deep ruts that hold water after the rain. Rock gives a
+  shallow, stony bed with little turf. Limestone gravel is pale. A busy
+  road is graded smooth, and a quiet one grows a grassy middle. Slow
+  noise along the road varies each of these within a few dozen metres.
+  `roadbed.lisp` draws the relief and `roadbed.cc` repeats it for the
+  wheels, so change the two together. `MOPPE_ROAD_GROUND=1` prints the
+  record for every segment. At a bridge, the nearest road and the deck
   over each triangle can differ. The mesh checks both in one bucket
   lookup, keeping the bank below the planks without filling the river.
   Overlapping routes can share one bridge or meet through gaps in
