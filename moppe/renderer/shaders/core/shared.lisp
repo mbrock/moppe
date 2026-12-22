@@ -778,11 +778,15 @@
 ;;; toward the sun to isolate nearby occluders. Filter the light beyond
 ;;; them over a wider disk. Varying the split over the resolve cycle
 ;;; opens the penumbra gradually, with no separate blocker search.
-(define-shader-abstraction sun-filter (map compare place spread)
+(define-shader-abstraction sun-filter (map compare place spread &optional pixel)
   `(let* ((at (sun-place-at ,place)))
      (if (> (swizzle at :w) 0.5)
-         (let* ((grid (/ (* (swizzle at :xy) (vec2 10.0 4.0))
-                         (swizzle shadow :y)))
+         ;; A close receiver can span dozens of pixels per shadow texel.
+         ;; Give those pixels their own strata where the raster position
+         ;; is available. The inset grid otherwise prints across the dirt.
+         (let* ((grid ,(or pixel
+                        '(/ (* (swizzle at :xy) (vec2 10.0 4.0))
+                            (swizzle shadow :y))))
                 (phase (temporal-ign (floor grid) temporal))
                 (turn (* 3.14159265 phase))
                 (axis (vec2 (cos turn) (sin turn)))
@@ -902,12 +906,13 @@
 ;;; can hand off cleanly where the shadow cascades end. Interpolate
 ;;; camera-relative positions. The absolute position is for the cloud
 ;;; field and dither only, never for a millimetre receiver offset.
-(define-shader-abstraction sun-lit-with-trust (map compare rel world bias spread)
+(define-shader-abstraction sun-lit-with-trust (map compare rel world bias spread
+                                               &optional pixel)
   `(let* ((sun-place (sun-cascade-at (sun-map-coordinate sun-view ,rel)
                                      (sun-map-coordinate sun-view-far ,rel)
                                      ,world ,bias shadow sun-detail))
           (sun-taps (only-where (> (sun-place-trust sun-place) 0.0) 1.0
-                      (sun-filter ,map ,compare sun-place ,spread)))
+                      (sun-filter ,map ,compare sun-place ,spread ,pixel)))
           (sun-trust (sun-place-trust sun-place)))
      (vec2 (* (cloud-lit ,world) (mix 1.0 sun-taps sun-trust)) sun-trust)))
 

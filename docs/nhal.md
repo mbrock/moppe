@@ -379,7 +379,10 @@ On terrain within the inset, two close comparisons measure how much light is blo
 between the surface and a point a few metres toward the sun. Beyond that
 point four taps cover a wider disk. Varying this split over eight jittered
 frames keeps contact shadows tight and casts softer branch shadows on the
-ground. The single-tap path stays in use for distant and fine foliage.
+ground. On terrain and road surfaces the direction and split vary by
+scene pixel. Close to the ground, dozens of pixels can share a shadow
+texel. Giving all of them the same direction leaves a diagonal weave
+in dappled light. Distant and fine foliage still use a single tap.
 
 For models inside the inset a stationary filter follows both sides of
 a shadow edge. Four bilinear lookups per depth give a quadratic spline

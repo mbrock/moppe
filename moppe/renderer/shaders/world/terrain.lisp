@@ -3724,7 +3724,7 @@
           (shadow-sample (sun-lit-with-trust
                            shadow-map shadow-compare shadow-rel world
                            (ground-shadow-bias distance (+ 0.75 (* 3.1 (- 1.0 ndotl-sun))))
-                           1.0))
+                           1.0 (swizzle raster :xy)))
           (taps (swizzle shadow-sample :x))
           (shadow-trust (swizzle shadow-sample :y))
           (closure-here (dry-ground-closure ,dry))
@@ -4289,7 +4289,8 @@
 (defmacro define-terrain-fragment (name portal-p)
   `(define-surface-fragment ,name
     (:stage :fragment
-     :inputs ((world :vec3 :location 0)
+     :inputs ((raster :vec4 :built-in :frag-coord)
+              (world :vec3 :location 0)
               (local-position :vec3 :location 1)
               (field-uv :vec2 :location 2)
               (here :vec4 :location 3)
@@ -4361,7 +4362,8 @@
 
 (define-surface-fragment terrain-live-fragment
     (:stage :fragment
-     :inputs ((world :vec3 :location 0)
+     :inputs ((raster :vec4 :built-in :frag-coord)
+              (world :vec3 :location 0)
               (local-position :vec3 :location 1)
               (field-uv :vec2 :location 2)
               (here :vec4 :location 3)
@@ -4741,7 +4743,8 @@
 
 (define-surface-fragment road-ribbon-fragment
     (:stage :fragment
-     :inputs ((world :vec3 :location 0)
+     :inputs ((raster :vec4 :built-in :frag-coord)
+              (world :vec3 :location 0)
               (local-position :vec3 :location 1)
               (field-uv :vec2 :location 2)
               (here :vec4 :location 3)
@@ -4790,7 +4793,8 @@
 
 (define-surface-fragment road-ribbon-live-fragment
     (:stage :fragment
-     :inputs ((world :vec3 :location 0)
+     :inputs ((raster :vec4 :built-in :frag-coord)
+              (world :vec3 :location 0)
               (local-position :vec3 :location 1)
               (field-uv :vec2 :location 2)
               (here :vec4 :location 3)
