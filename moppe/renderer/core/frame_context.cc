@@ -438,15 +438,23 @@ namespace moppe::nhal::core {
     frame.lamp_color = linear (params.lamp_color);
     frame.world_gi = lighting.world_gi;
     // MOPPE_CROWN_FLOOR scales the least skylight a leaf deep in a crown
-    // still gets: 1 as designed, 0 for the baked crown shade alone.
+    // still gets: 1 for the old bright interiors, 0 for the baked crown
+    // shade alone.
     static const float crown_floor = [] {
       const char* v = moppe::environment ("MOPPE_CROWN_FLOOR");
-      return v ? std::clamp (std::strtof (v, nullptr), 0.0f, 1.0f) : 1.0f;
+      return v ? std::clamp (std::strtof (v, nullptr), 0.0f, 1.0f) : 0.4f;
     }();
+    // Nights are dark enough already, so they keep the lighter interiors.
+    const proportion_t day =
+      std::clamp (0.5f + 4.0f * float (direction_value (params.sky_sun_dir)[1]),
+                  0.0f,
+                  1.0f) *
+      proportion[one];
     frame.near_canopy = { lighting.near_canopy[0],
                           lighting.near_canopy[1],
                           lighting.near_canopy[2],
-                          crown_floor };
+                          std::lerp (
+                            1.0f, crown_floor, day.numerical_value_in (one)) };
     frame.cloud_shadow = cloud_shadow_grid (params);
     m_lights = light_grid (*m_device, params, frame.light_grid);
     const auto weather = weather_block_for (params);

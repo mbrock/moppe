@@ -27,7 +27,8 @@ namespace moppe::nhal::world {
     // The density a full byte stands for.
     static constexpr per_metre_t densest = 0.5f / u::m;
 
-    // MOPPE_NEAR_CANOPY=1 turns the prototype on.
+    // On for desktop hosts, and off in the browser until it is tried
+    // there. MOPPE_NEAR_CANOPY=0 or 1 chooses.
     static bool wanted ();
 
     void clear ();

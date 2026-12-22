@@ -536,8 +536,21 @@ namespace moppe::game {
     lighting.sun_specular =
       scale_display (sky.light_specular, 0.5f * weather.sunlight);
     lighting.sun_diffuse = scale_display (sky.light_diffuse, weather.sunlight);
+    // A blue sky lights the shade blue. Cloud and mist scatter every
+    // colour alike, so the light under them is nearly grey.
+    const blend_weight_t overcast =
+      0.85f *
+      smoothstep (0.35f, 0.85f, logic.m_cloudiness.numerical_value_in (one)) *
+      blend_weight[one];
+    const blend_weight_t misty =
+      0.70f * std::min (weather.mist.numerical_value_in (one), 1.0f) *
+      blend_weight[one];
+    const blend_weight_t veiled =
+      sky.daylight.numerical_value_in (one) * std::max (overcast, misty);
+    const DisplayColor skylight =
+      mix_display (sky.ambient, DisplayColor (0.425f, 0.44f, 0.455f), veiled);
     lighting.ambient =
-      mix_display (scale_display (sky.ambient, weather.skylight),
+      mix_display (scale_display (skylight, weather.skylight),
                    DisplayColor (0.85f, 0.88f, 1.05f),
                    0.7f * flash.numerical_value_in (one) * blend_weight[one]);
     lighting.sky_sun = sky.sun;

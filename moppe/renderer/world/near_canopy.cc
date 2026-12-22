@@ -48,7 +48,13 @@ namespace moppe::nhal::world {
   bool NearCanopy::wanted () {
     static const bool on = [] {
       const char* v = moppe::environment ("MOPPE_NEAR_CANOPY");
-      return v && std::string_view (v) == "1";
+      if (v)
+        return std::string_view (v) == "1";
+#ifdef __EMSCRIPTEN__
+      return false;
+#else
+      return true;
+#endif
     }();
     return on;
   }

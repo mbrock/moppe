@@ -252,7 +252,8 @@
          (vis-clear (clamp (* active-vis (- 1.0 (* 0.55 rms-sin))) 0.0 1.0))
          (sky-base (mix vis-clear active-vis overcast))
          (canopy (* canopy-density have-closure))
-         (local-canopy (mix 1.0 (- 1.0 (* 0.25 canopy)) (- 1.0 crown-lift)))
+         ;; The near map already counts the crowns overhead.
+         (local-canopy (mix 1.0 (- 1.0 (* 0.10 canopy)) (- 1.0 crown-lift)))
          (sky-open (* sky-base local-canopy))
          (sky-dir (normalize (mix world-normal bent
                                   (clamp (- 1.0 sky-open) 0.0 0.84))))
@@ -263,8 +264,14 @@
                         (vec3 1.0 1.0 1.0) overcast))
          (fill (mix (mix (vec3 0.88 0.95 1.07) (vec3 0.97 0.98 0.99) overcast)
                     (vec3 1.0 1.0 1.0) direct))
+         ;; Skylight that reaches the ground through leaves has their colour.
+         (leaf-share (* 0.62 (clamp (- terr-vis active-vis) 0.0 1.0)))
+         (leaf-tint (mix (vec3 1.0 1.0 1.0)
+                         (mix (vec3 1.00 1.04 0.80) (vec3 1.22 1.03 0.66)
+                              canopy-warmth)
+                         leaf-share))
          (sky-fill (* (hemisphere-lobes ambient sky-dir overcast)
-                      sky-tint fill (mix 0.18 1.0 sky-open)))
+                      sky-tint fill leaf-tint (mix 0.24 1.0 sky-open)))
          ;; Single-bounce sunlight off surrounding valley walls (pure terrain
          ;; occlusion plus opposite-ridge horizon).
          (daylight (smoothstep -0.04 0.14 (swizzle sun :y)))
@@ -293,7 +300,7 @@
          ;; deep pine-olive under spruce to warm amber-gold beside turned
          ;; birch groves.  Porous crowns transmit ~30% light even backlit.
          (canopy-occ (clamp (- terr-vis active-vis) 0.0 1.0))
-         (canopy-share (clamp (+ (* canopy-occ 1.45)
+         (canopy-share (clamp (+ (* canopy-occ 0.70)
                                  (* canopy (- 1.0 crown-lift) 0.32))
                               0.0 1.0))
          (tree-wall-n (normalize (vec3 (swizzle bent :x) 0.35

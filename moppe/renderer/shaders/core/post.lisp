@@ -1164,6 +1164,20 @@
   :vertex present-vertex
   :fragment depth-of-field-fragment)
 
+;;; Bring a colour too strong for the screen back inside it. The weakest
+;;; channel's distance below the luminance is 0 for a grey and 1 when it
+;;; reaches zero. Ordinary colours pass unchanged. Stronger ones ease
+;;; towards a limit, all three channels together, so the hue holds and a
+;;; shaded leaf keeps its shading. Clamping used to flatten one channel.
+(define-shader-function hold-gamut (c)
+  (let* ((luma (max (dot c (vec3 0.2126 0.7152 0.0722)) 1e-5))
+         (least (min (swizzle c :x) (min (swizzle c :y) (swizzle c :z))))
+         (reach (/ (- luma least) luma))
+         (over (max (/ (- reach 0.45) 0.43) 0.0))
+         (held (+ 0.45 (* 0.43 (/ over (+ 1.0 over)))))
+         (share (if (> over 0.0) (/ held reach) 1.0)))
+    (mix (vec3 luma luma luma) c share)))
+
 ;;; Cinematic AgX-inspired HDR filmic tonemap: insets bright primaries toward
 ;;; clean neutral white before an S-curve shoulder, then restores crisp cool
 ;;; blues, turquoises, and autumn golds without magenta highlight skew or
@@ -1212,16 +1226,17 @@
          (out-b (+ (* -0.05297163 (swizzle curved :x))
                    (* -0.09804345 (swizzle curved :y))
                    (* 1.15107367 (swizzle curved :z))))
-         (outset (clamp (vec3 out-r out-g out-b)
+         (outset (clamp (hold-gamut (vec3 out-r out-g out-b))
                         (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)))
-         ;; Blender AgX Punchy Look (power 1.34 + clean chroma 1.24): turns
+         ;; Blender AgX Punchy Look (power 1.34 + clean chroma 1.16): turns
          ;; flat AgX base film into crisp cinematic contrast with deep shadows,
          ;; vivid sky/ice hues, and pure bright white highlights.
          (punchy (vec3 (expt (swizzle outset :x) 1.34)
                        (expt (swizzle outset :y) 1.34)
                        (expt (swizzle outset :z) 1.34)))
          (p-luma (dot punchy (vec3 0.2126 0.7152 0.0722)))
-         (sat (clamp (mix (vec3 p-luma p-luma p-luma) punchy 1.24)
+         (sat (clamp (hold-gamut
+                      (mix (vec3 p-luma p-luma p-luma) punchy 1.16))
                      (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0))))
     ;; Already display-encoded from AgX Punchy, avoiding a redundant pow(2.2)
     ;; followed immediately by pow(1/2.2) on every output pixel.
