@@ -115,10 +115,29 @@ namespace moppe::nhal::world {
     }
     void
     dirty_tile (int tx, int tz, int cells, meters_t cell_x, meters_t cell_z) {
-      m_dirty.push_back ({ (tx - .5f) * cells * cell_x,
-                           (tz - .5f) * cells * cell_z,
-                           (tx + 1.5f) * cells * cell_x,
-                           (tz + 1.5f) * cells * cell_z });
+      // Include the window's .42-tile fade, the .35-tile neighbour
+      // taper and the fine normal stencil. A slot can be marked both at
+      // eviction and at upload. Fold adjacent tiles into strips and
+      // never charge the same tile twice.
+      const Rect r { (tx - .5f) * cells * cell_x,
+                     (tz - .5f) * cells * cell_z,
+                     (tx + 1.5f) * cells * cell_x,
+                     (tz + 1.5f) * cells * cell_z };
+      for (Rect& d : m_dirty) {
+        if (r.x0 >= d.x0 && r.x1 <= d.x1 && r.z0 >= d.z0 && r.z1 <= d.z1)
+          return;
+        if (r.x0 == d.x0 && r.x1 == d.x1 && r.z1 >= d.z0 && r.z0 <= d.z1) {
+          d.z0 = std::min (r.z0, d.z0);
+          d.z1 = std::max (r.z1, d.z1);
+          return;
+        }
+        if (r.z0 == d.z0 && r.z1 == d.z1 && r.x1 >= d.x0 && r.x0 <= d.x1) {
+          d.x0 = std::min (r.x0, d.x0);
+          d.x1 = std::max (r.x1, d.x1);
+          return;
+        }
+      }
+      m_dirty.push_back (r);
     }
     StripRow lookup (std::size_t i) const {
       // Keep fractional texels at the far end of an 80 km world.

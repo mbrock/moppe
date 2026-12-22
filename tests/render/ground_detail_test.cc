@@ -2,6 +2,7 @@
 #include <moppe/render/scene_lod.hh>
 #include <moppe/render/shrub_window.hh>
 #include <moppe/render/texture_mips.hh>
+#include <moppe/renderer/world/fine_uploads.hh>
 #include <moppe/renderer/world/material_cache.hh>
 #include <moppe/renderer/world/sward_window.hh>
 
@@ -243,6 +244,82 @@ MOPPE_TEST (material_cache_dirty_refill_mirrors_both_wrap_edges) {
   for (std::size_t i = 0; i < MaterialCache::rings; ++i)
     MOPPE_CHECK (corners.at (int (cache.lookup (i)[3])) == 15);
   MOPPE_CHECK (cache.update (eye).strips.empty ());
+}
+
+MOPPE_TEST (material_cache_follows_the_fine_window_across_the_world_seam) {
+  // Ride east across the same boundary on both sides of the world
+  // seam, then return. The incoming strip and the departing edge
+  // change despite an identical occupancy mask (even an empty one).
+  const auto step = 80000.f * u::m / 4096;
+  render::TerrainParams grid {};
+  grid.width = grid.height = 4096;
+  grid.scale = Vec3 (meters_value (step), 1.f, meters_value (step));
+  using Window = render::Renderer::FineTerrainWindow;
+  for (const int at : { 25, 0, 3, 63 })
+    for (const bool reverse : { false, true }) {
+      MaterialCache cache;
+      cache.set_period (plan_extent (80000.f * u::m, 80000.f * u::m));
+      const auto x = at * 64 * step;
+      const auto eye = plan_position (x, 26790.f * u::m);
+      cache.update (eye);
+      Window a { .origin_tx = (at + 64 - 4) % 64,
+                 .origin_tz = 18,
+                 .window_side = 8 };
+      if (reverse)
+        a.valid_mask.fill (0xffff);
+      Window b = a;
+      b.origin_tx = (at + 64 - 3) % 64;
+      if (reverse)
+        std::swap (a, b);
+      nhal::world::dirty_fine_window (cache, grid, a, b);
+      const auto [strips, cold] = cache.update (eye);
+      MOPPE_CHECK (!cold);
+      int pixels = 0;
+      const auto pitch = cache.lookup (MaterialCache::rings - 1)[2];
+      auto hit = [&] (meters_t dx) {
+        const auto texel = int (std::floor (meters_value (x + dx) * pitch));
+        const int col = 1 + (texel % 510 + 510) % 510;
+        for (std::size_t n = 0; n < strips.size (); n += 3) {
+          const auto& rect = strips[n];
+          const auto px = strips[n + 1][0] + col;
+          if (px >= rect[0] && px < rect[2])
+            return true;
+        }
+        return false;
+      };
+      for (std::size_t n = 0; n < strips.size (); n += 3) {
+        const auto& rect = strips[n];
+        const auto& slot = strips[n + 1];
+        MOPPE_CHECK (int (slot[0] + 2 * slot[1]) / 512 == 11);
+        pixels += int ((rect[2] - rect[0]) * (rect[3] - rect[1]));
+      }
+      MOPPE_CHECK (hit (-4200.f * u::m) && hit (-3300.f * u::m));
+      MOPPE_CHECK (hit (4550.f * u::m) && !hit (0.f * u::m));
+      MOPPE_CHECK (pixels < 84000);
+      nhal::world::dirty_fine_window (cache, grid, b, b);
+      MOPPE_CHECK (cache.update (eye).strips.empty ());
+    }
+}
+
+MOPPE_TEST (material_cache_fine_upload_and_mask_change_share_a_refill) {
+  render::TerrainParams grid {};
+  grid.width = grid.height = 4096;
+  grid.scale = Vec3 (1.f, 1.f, 1.f);
+  using Window = render::Renderer::FineTerrainWindow;
+  MaterialCache cache;
+  cache.set_period (plan_extent (4096.f * u::m, 4096.f * u::m));
+  const auto eye = plan_position (100.f * u::m, 65.f * u::m);
+  cache.update (eye);
+  Window a { .origin_tx = 62, .origin_tz = 62, .window_side = 8 };
+  Window b = a;
+  b.valid_mask[0] = 1 << 9; // Slot (1,1) beside the seam.
+  nhal::world::dirty_fine_window (cache, grid, a, b);
+  cache.dirty_tile (1, 1, 64, 1.f * u::m, 1.f * u::m);
+  const auto [strips, cold] = cache.update (eye);
+  MOPPE_CHECK (!cold && !strips.empty ());
+  const std::vector first (strips.begin (), strips.end ());
+  nhal::world::dirty_fine_window (cache, grid, b, a);
+  MOPPE_CHECK (std::ranges::equal (cache.update (eye).strips, first));
 }
 
 MOPPE_TEST (ground_detail_is_the_same_sheet_every_time) {

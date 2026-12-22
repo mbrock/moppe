@@ -441,42 +441,25 @@ namespace moppe::nhal::world {
 
   void TerrainPass::set_fine_terrain_window (
     const render::Renderer::FineTerrainWindow& window) {
-    const render::Renderer::FineTerrainWindow& was = m_fine_window;
-    if (window.origin_tx != was.origin_tx ||
-        window.origin_tz != was.origin_tz ||
-        window.tile_coarse_cells != was.tile_coarse_cells ||
-        window.window_side != was.window_side) {
-      // The window's edge, where the fine field fades into the coarse one,
-      // has moved: repaint every ring.
-      m_cache.invalidate_rings ();
-    } else {
-      // A tile that became refined, or stopped being, changes the ground
-      // over itself and the fringe its neighbours fade across.
-      const int side = std::min (window.window_side, 8);
-      for (int sz = 0; sz < side; ++sz)
-        for (int sx = 0; sx < side; ++sx) {
-          const int bit = (sz % 2) * 8 + sx;
-          if (((window.valid_mask[sz / 2] ^ was.valid_mask[sz / 2]) >> bit) & 1)
-            mark_fine_tile_dirty (sx, sz);
-        }
-    }
+    if (use_terrain_cache ())
+      dirty_fine_window (m_cache, m_params, m_fine_window, window);
     retain_fine_tiles (m_pending_fine_tiles, window);
     m_fine_window = window;
   }
 
   void TerrainPass::mark_fine_tile_dirty (int slot_x, int slot_z) {
     const int side = m_fine_window.window_side;
-    if (side <= 0 || !use_terrain_cache ())
+    const int cells = m_fine_window.tile_coarse_cells;
+    if (side <= 0 || cells <= 0 || !use_terrain_cache () ||
+        m_params.width < cells || m_params.height < cells)
       return;
-    auto wrap = [side] (int v) { return ((v % side) + side) % side; };
-    // The window's tile in this slot, in coarse cells.
-    const int tx =
-      m_fine_window.origin_tx + wrap (slot_x - m_fine_window.origin_tx);
-    const int tz =
-      m_fine_window.origin_tz + wrap (slot_z - m_fine_window.origin_tz);
+    const int tx = fine_slot_tile (
+      m_fine_window.origin_tx, slot_x, side, m_params.width / cells);
+    const int tz = fine_slot_tile (
+      m_fine_window.origin_tz, slot_z, side, m_params.height / cells);
     m_cache.dirty_tile (tx,
                         tz,
-                        m_fine_window.tile_coarse_cells,
+                        cells,
                         float (m_params.scale[0]) * u::m,
                         float (m_params.scale[2]) * u::m);
   }
