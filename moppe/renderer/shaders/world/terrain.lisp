@@ -874,6 +874,16 @@
 ;;; RoadSurface::section samples the same layer and wheel depressions.
 ;;; Y/Z hold the derivatives in road coordinates. Windrows of loose
 ;;; aggregate stand a little higher just before the shoulder falls away.
+;;; Where water gathers on a gravel road: along the wheel paths, in
+;;; stretches a few metres long, and here and there between them. The
+;;; deepest places are nearest one, and are the last to dry.
+(define-shader-function gravel-basin (along across rut)
+  (let* ((stretch (mist-noise2 (vec2 (* 0.19 along) (* 0.31 across))))
+         (shape (mist-noise2 (vec2 (* 0.83 along) (+ 17.0 (* 1.45 across)))))
+         (rim (mist-noise2 (vec2 (* 4.7 along) (+ 53.0 (* 5.3 across))))))
+    (clamp (+ (* 0.27 rut) (* 0.50 stretch) (* 0.25 shape) (* 0.07 rim))
+           0.0 1.0)))
+
 (define-shader-function gravel-profile (along across half-width shoulder
                                          is-track)
   (let* ((d (abs across))
@@ -2996,6 +3006,12 @@
                                      (swizzle seg-shape :y)
                                      (road-point-track road))))
           (rut (swizzle profile :w))
+          (puddle-pot
+            (only-where (> gravel-share 0.0) puddle-pot
+              (max puddle-pot
+                   (* gravel-share (smoothstep 0.985 0.997 (swizzle normal :y))
+                      (gravel-basin (road-point-along road) road-across
+                                    rut)))))
           (loose-stone (* gravel-share (- 1.0 (* 0.85 rut))))
           (grain-strength (mix (* 0.55 (ground-surface-relief surface)
                                   (- 1.0 (* 0.6 road-flat)))
@@ -3675,15 +3691,23 @@
                   (+ (roof-distance local-position)
                      (* 0.086 (- (swizzle micro :x) 0.5)))))
           (shelter (- 1.0 (smoothstep 16.0 22.0 distance)))
-          (rainfall (* storm (mix 1.0 (smoothstep -0.14 0.11 eave) shelter)))
+          (uncovered (mix 1.0 (smoothstep -0.14 0.11 eave) shelter))
+          (rainfall (* storm uncovered))
+          ;; The ground stays wet long after the rain.
+          (damp (max rainfall (* (representation (swizzle rain :z))
+                                 uncovered)))
           (runoff (* storm shelter (smoothstep -0.06 0.05 eave)
                      (- 1.0 (smoothstep 0.05 0.33 eave))
                      (smoothstep 0.935 0.989 (swizzle normal :y))))
-          (rain-pool (max (* (max rainfall 0.14) (dry-ground-puddle-pot ,dry))
+          ;; A basin fills from its deepest place outwards.
+          (brim (- 1.0 (* 0.50 damp)))
+          (rain-pool (max (* 0.14 (dry-ground-puddle-pot ,dry))
+                          (smoothstep brim (+ brim 0.055)
+                                      (dry-ground-puddle-pot ,dry))
                           (* runoff (+ 0.52 (* 0.36 (swizzle micro :x))))))
           ,@(when ribbon-p
                `((rain-pool
-                   (only-where (and (> rainfall 0.01) (> share 0.01)
+                   (only-where (and (> damp 0.01) (> share 0.01)
                                     (< lift 0.5)
                                     (< (abs (swizzle (asphalt-work tar) :z))
                                        0.138))
@@ -3698,7 +3722,7 @@
                                      (asphalt-work tar) (swizzle road-shape :z)
                                      grade grain)))
                        (max rain-pool
-                            (* rainfall share basin (swizzle way :w)
+                            (* damp share basin (swizzle way :w)
                                (resolved 4.0 ,footprint))))))))
           ;; The sea leaves a dark film on its low shore. Its footprint is
           ;; coarse, so actual elevation confines it to the last half metre
@@ -3735,8 +3759,13 @@
                      (- 1.0 (smoothstep 0.01 0.22 above-sea))
                      (smoothstep 0.94 0.997 (swizzle normal :y))
                      (smoothstep 0.32 0.94 swash)))
-          (puddle (max rain-pool polish))
-          (wet (max rainfall (* 0.9 swash)))
+          (puddle (max (* rain-pool
+                          ;; Up a rise, level water shows only its rim.
+                          (smoothstep 0.002 0.011
+                                      (/ (- (swizzle eye :y) (swizzle world :y))
+                                         (max distance 0.0001))))
+                       polish))
+          (wet (max rainfall (* 0.85 damp) (* 0.9 swash)))
           (powder (dry-ground-powder ,dry))
           (snow-raw (swizzle powder :x))
           ;; Live 3D triplanar cliff strata, vertical fractures, alpine crags,
@@ -4020,6 +4049,7 @@
                     planar-w (- 1.0 flag-w)
                     (- 1.0 puddle)))
           (film (* puddle rainfall (- 1.0 snow-share)))
+          (standing (* puddle damp (- 1.0 snow-share)))
           (rings (only-where (and (> film 0.015) (< ,footprint 0.012))
                      (vec2 0.0 0.0)
                    (* film (pool-storm phase (swizzle camera-position :w)
@@ -4039,7 +4069,7 @@
                    (* -1.0 rock-dn)))
           ;; Standing water reflects from a level surface. Retain the
           ;; bed normal in the thin film between individual stones.
-          (level (mix normal (vec3 0.0 1.0 0.0) (* film film)))
+          (level (mix normal (vec3 0.0 1.0 0.0) (* standing standing)))
           (shaded (normalize (- level (- tilt (* level (dot tilt level))))))
           ;; The relief brightens and dims the sun the ground itself
           ;; catches, more where that is little, and never puts it out:
@@ -4148,8 +4178,13 @@
                       (* gravel-w (ground-finish-rough-change grit)))
                    0.18 0.98))
           (dry-rough (mix (mix dry-rough-grit 0.91 collar-w) 0.28 packed))
-          (rough (mix (* dry-rough
-                         (- 1.0 (* 0.38 wet (smoothstep 0.95 0.62 dry-rough))))
+          ;; A film over packed grit shines towards a low sun.
+          (rough (mix (mix (* dry-rough
+                              (- 1.0 (* 0.38 wet
+                                        (smoothstep 0.95 0.62 dry-rough))))
+                           0.50
+                           (* 0.85 wet (smoothstep 0.36 0.60 compaction)
+                              (- 1.0 snow-share)))
                       (+ 0.03 (* 0.156 film)) puddle))
           (bend (+ (dot (derivative-x shaded) (derivative-x shaded))
                    (dot (derivative-y shaded) (derivative-y shaded))))
@@ -4199,6 +4234,9 @@
           (soffit (reflect-soffit local-position shaded dir
                                   rough-seen shelter))
           (wood (* (- 1.0 body) (swizzle soffit :xyz)))
+          (mirrored (* (representation (swizzle rain :w))
+                       (mirror-share rough-seen (swizzle shaded :y)
+                                     distance)))
           (lit (swizzle (material-light albedo (vec4 0.0 rough-seen 0.0 0.0)
                                         shaded to-eye sun diffuse-light
                                         (* (swizzle sun-specular :xyz) direct)
@@ -4208,6 +4246,7 @@
                                         (swizzle sun-direction :w)
                                         (swizzle relief :w)
                                         (* (- 1.0 (swizzle soffit :w))
+                                           (- 1.0 mirrored)
                                            (mix 0.4 1.0 direct)
                                            (mix 0.30 1.0 sky-open)
                                            (- 1.0 (* 0.75 (smoothstep
@@ -4227,7 +4266,7 @@
                       world eye fog-color (swizzle sky-sun :xyz) relief)
                skin rock-mode) ,footprint)
               (swizzle foot :z) scree)
-             1.0))
+             (+ 1.0 mirrored)))
      (surface-motion
        (stone-motion here
          (+ then (* previous-view-proj

@@ -836,9 +836,12 @@
                   (:y :quantity :distance :unit :metre)
                   (:z :quantity :distance :unit :metre)
                   (:w :quantity :distance :unit :metre))))
-      ;; Rain strength, any paved spans, spare, spare.
+      ;; Rain strength, any paved spans, how wet the ground lies, and
+      ;; whether PUDDLE-MIRROR follows and supplies what puddles reflect.
       `((rain :vec4
-         :components ((:x :quantity :proportion :unit :one)))
+         :components ((:x :quantity :proportion :unit :one)
+                      (:z :quantity :proportion :unit :one)
+                      (:w :quantity :proportion :unit :one)))
       (roof-a :vec4) (span-a :vec4 :components ,dims)
       (roof-b :vec4) (span-b :vec4 :components ,dims)
       (roof-c :vec4) (span-c :vec4 :components ,dims)
@@ -982,8 +985,8 @@
                                     :quantity :distance :unit :metre))
          (perp (cross3 (representation velocity) to-eye))
          (across (/ perp (max 0.0001 (sqrt (dot perp perp)))))
-         (width (max (quantity 0.004 :quantity :distance :unit :metre)
-                     (* distance 0.0011)))
+         (width (max (quantity 0.0011 :quantity :distance :unit :metre)
+                     (* distance 0.00046)))
          (point-p (+ (if at-tail tail head)
                      (assume-quantity (* across (* (representation width) side))
                                       :quantity :world-position

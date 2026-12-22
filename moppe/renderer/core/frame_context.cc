@@ -21,8 +21,8 @@
 namespace moppe::nhal::core {
   namespace {
     // The rain particles and the wet ground meet the same eaves.
-    shaders::rain::Weather
-    weather_block_for (const render::FrameParams& params) {
+    shaders::rain::Weather weather_block_for (const render::FrameParams& params,
+                                              bool mirrored) {
       shaders::rain::Weather weather {};
       const bool paved =
         std::ranges::any_of (params.rain_roofs, [] (const auto& roof) {
@@ -31,7 +31,10 @@ namespace moppe::nhal::core {
       weather.set_rain (
         std::clamp (params.rain.numerical_value_in (one), 0.0f, 1.0f) *
           proportion[one],
-        paved ? 1.f : 0.f);
+        paved ? 1.f : 0.f,
+        std::clamp (
+          params.wetness, 0.0f * proportion[one], 1.0f * proportion[one]),
+        (mirrored ? 1.f : 0.f) * proportion[one]);
       const auto course = [] (const render::RainRoof& r) {
         if (!r.paving)
           return std::array<float, 4> {};
@@ -457,7 +460,7 @@ namespace moppe::nhal::core {
                             1.0f, crown_floor, day.numerical_value_in (one)) };
     frame.cloud_shadow = cloud_shadow_grid (params);
     m_lights = light_grid (*m_device, params, frame.light_grid);
-    const auto weather = weather_block_for (params);
+    const auto weather = weather_block_for (params, puddles_mirror ());
     m_weather =
       m_device->upload<shaders::rain::Weather> (std::span (&weather, 1));
     m_cloud_slot = (m_cloud_slot + 1u) % std::uint32_t (m_cloud_shade.size ());

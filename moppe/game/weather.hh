@@ -39,6 +39,9 @@ namespace moppe::game {
     // 1 a drizzle, 2.5 a downpour.
     scale_factor_t rain = 0.0f * scale_factor[one];
     proportion_t lightning = 0.0f * proportion[one]; // how often it strikes
+    // How wet the ground lies, from dry to standing full of puddles. It
+    // outlasts the rain by some hours.
+    proportion_t wetness = 0.0f * proportion[one];
   };
 
   enum class SkyKind : std::uint8_t {

@@ -554,6 +554,7 @@ namespace moppe::nhal::world {
         m_frame.lighting_path ().indirect >= render::IndirectLight::terrain)
       ground = m_terrain.bounce_ground ();
     m_indirect.apply (params, ground);
+    m_post.mirror_puddles (params);
   }
 
   void

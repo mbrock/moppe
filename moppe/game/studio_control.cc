@@ -1344,9 +1344,14 @@ namespace moppe::game {
       if (const auto r = get_num (req, "rain"))
         rain_ov =
           std::clamp (static_cast<float> (*r), 0.0f, 2.5f) * scale_factor[one];
-      if (mist_ov || clouds_ov || rain_ov ||
+      std::optional<proportion_t> wetness_ov;
+      if (const auto w = get_num (req, "wetness"))
+        wetness_ov =
+          std::clamp (static_cast<float> (*w), 0.0f, 1.0f) * proportion[one];
+      if (mist_ov || clouds_ov || rain_ov || wetness_ov ||
           get_bool (req, "clear_overrides").value_or (false))
-        game.m_sky.set_atmosphere_override (mist_ov, clouds_ov, rain_ov);
+        game.m_sky.set_atmosphere_override (
+          mist_ov, clouds_ov, rain_ov, wetness_ov);
       const seconds_t total_time = seconds (
         static_cast<float> (seconds_into_play (game.logic ().m_total_time)));
       game.m_sky.update (game.logic (), total_time);

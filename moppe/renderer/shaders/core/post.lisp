@@ -402,7 +402,7 @@
       (shafts :vec4                ; reach m, extinction / m (mist's for AO), steps, 0
        :components ((:x :quantity :distance :unit :metre)
                     (:y :quantity :extinction :unit ((:metre -1)))))
-      (shaft-color :vec4)          ; linear sun colour times strength
+      (shaft-color :vec4)          ; sun colour times strength, rain for puddles
       (blur :vec4)                 ; AO scene size + jitter, else step + size
       (scene-extent :vec4))))      ; active/cap UV scale xy, inv cap size zw
 
@@ -817,16 +817,21 @@
                 (* 12.5663706 (expt (- (+ 1.0 (* g2 g2)) (* 2.0 g2 mu)) 1.5))))
          (phase (+ (* 0.70 p1) (* 0.30 p2)))
          (golden (- 1.0 (smoothstep 0.08 0.42 (swizzle sun-dir :y))))
+         ;; Mist is white: only around the sun does it take the sun's own
+         ;; colour. Further off the light in it is mostly the wood's.
+         (about-sun (mix 0.12 1.0 (smoothstep 0.45 0.96 mu)))
          ;; The strongest amber is in the forward-scattering cone.
          (afternoon (* (smoothstep 0.73 0.99 mu)
                        (- 1.0 (smoothstep 0.32 0.72 (swizzle sun-dir :y)))
                        (smoothstep 0.02 0.17 (swizzle sun-dir :y))))
          (shaft-tint (* (mix (vec3 1.0 0.99 0.96) (vec3 1.24 0.88 0.58)
-                             (max golden (* 0.88 afternoon)))
+                             (max (* golden about-sun) (* 0.88 afternoon)))
                         (+ 1.0 (* 0.48 golden) (* 0.28 afternoon)))))
     (set-output color (vec4 (+ (* (swizzle shaft-color :xyz) shaft-tint
                                   ;; Droplets scatter far more than haze.
-                                  (mix (vec3 1.0 1.0 1.0) (vec3 3.1 2.45 1.65)
+                                  (mix (vec3 1.0 1.0 1.0)
+                                       (mix (vec3 2.35 2.35 2.15)
+                                            (vec3 3.1 2.45 1.65) about-sun)
                                        weather-mist)
                                   (* phase scatter))
                                ;; What light is left came through leaves:
@@ -910,6 +915,172 @@
 (define-shader-program shafts-apply
   :vertex present-vertex
   :fragment shafts-apply-fragment)
+
+;;; -- puddles ----------------------------------------------------------------
+;;;
+;;; Standing water mirrors what is on screen, as the lakes do. The ground
+;;; marks its water in the scene's alpha. March the mirrored ray across the
+;;; depth in strides that grow, and halve the last one onto what it met. A
+;;; ray that meets nothing sees the picture where its bearing points, and one
+;;; that leaves the picture what stands at the edge there: in the woods, more
+;;; crowns. The result carries Fresnel's share, ready to lay over the scene.
+(define-shader puddle-mirror-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0)
+              (pixel :vec4 :built-in :frag-coord))
+     :outputs ((color :vec4 :location 0))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (post :uniform-block :binding 1 :members #.*post*)
+                 (scene :texture-2d :binding 0)
+                 (scene-depth :depth-texture-2d :binding 1)
+                 (linear-clamp :sampler :binding 0)
+                 (nearest-clamp :sampler :binding 2)))
+  (let* ((at (swizzle pixel :xy))
+         (texel (uvec2 at))
+         (surface (swizzle (texel-load scene-depth texel) :x))
+         (ray (view-ray (* at (swizzle blur :xy)) (swizzle ray-forward :xyz)
+                        (swizzle ray-right :xyz) (swizzle ray-up :xyz)))
+         (depth (representation
+                 (view-depth surface (swizzle occlusion :z)
+                             (swizzle occlusion :w))))
+         (away (/ depth (max 0.01 (dot ray (swizzle ray-forward :xyz)))))
+         (share (clamp (- (swizzle (texel-load scene texel) :w) 1.0) 0.0 1.0)))
+    (set-output color
+      (only-where (and (> surface 0.0) (> share 0.004)) (vec4 0.0 0.0 0.0 0.0)
+        (let* ((place (+ (swizzle eye :xz) (* (swizzle ray :xz) away)))
+               ;; Rain keeps the water trembling.
+               (drift (* 3.0 (swizzle camera-position :w)))
+               (tremble (* 0.09 (swizzle shaft-color :w)
+                           (- 1.0 (smoothstep 8.0 30.0 away))))
+               (n (normalize
+                   (vec3 (* tremble
+                            (- (mist-noise2 (+ (* 11.0 place)
+                                               (vec2 drift 0.0)))
+                               0.5))
+                         1.0
+                         (* tremble
+                            (- (mist-noise2 (+ (* 11.0 place)
+                                               (vec2 31.0 drift)))
+                               0.5)))))
+               (bounced (- ray (* 2.0 (dot ray n) n)))
+               (dir (normalize (vec3 (swizzle bounced :x)
+                                     (max 0.004 (swizzle bounced :y))
+                                     (swizzle bounced :z))))
+               (start (+ (- (swizzle eye :xyz) (swizzle camera-position :xyz))
+                         (* ray away)))
+               (clip-start (* view-proj (vec4 start 1.0)))
+               (clip-dir (* view-proj (vec4 dir 0.0)))
+               (uv-max (- (vec2 1.0 1.0) (* (swizzle blur :xy) 0.5)))
+               (noise (temporal-ign (floor (swizzle pixel :xy)) temporal))
+               ;; Clear the texels around the puddle itself, which cover
+               ;; more ground the further off it is.
+               (first (max 0.22 (* 0.03 away)))
+               ;; The last clear place, the first behind the scene, and
+               ;; whether the walk goes on, met something or left the screen.
+               (march
+                 (counted-fold (i (uint 26) state (vec3 0.0 0.0 0.0)
+                                :until (> (swizzle state :z) 0.5))
+                   (let* ((reach (* first (expt 1.36 (+ (float i) noise))))
+                          (c (+ clip-start (* clip-dir reach)))
+                          (w (max (swizzle c :w) 0.0001))
+                          (seen-at (scene-uv c (swizzle temporal :zw)))
+                          (out (or (<= (swizzle c :w) 0.0)
+                                   (> (max (abs (- (swizzle seen-at :x) 0.5))
+                                           (abs (- (swizzle seen-at :y) 0.5)))
+                                      0.5)))
+                          (ray-z (/ (swizzle c :z) w))
+                          (scene-z (swizzle
+                                    (sample-level scene-depth nearest-clamp
+                                                  (* (clamp seen-at
+                                                            (vec2 0.0 0.0)
+                                                            uv-max)
+                                                     (swizzle scene-extent :xy))
+                                                  0.0)
+                                    :x))
+                          (gap (* w (- 1.0 (/ ray-z (max scene-z 1e-7)))))
+                          (hit (and (> scene-z ray-z)
+                                    (< gap (max (* 0.42 reach) 0.35)))))
+                     (if out (vec3 (swizzle state :x) reach 2.0)
+                         (if hit (vec3 (swizzle state :x) reach 1.0)
+                             (vec3 reach reach 0.0))))))
+               (met (and (> (swizzle march :z) 0.5) (< (swizzle march :z) 1.5)))
+               (span
+                 (counted-fold (j (if met (uint 5) (uint 0)) span
+                                (swizzle march :xy))
+                   (let* ((middle (* 0.5 (+ (swizzle span :x)
+                                            (swizzle span :y))))
+                          (c (+ clip-start (* clip-dir middle)))
+                          (seen-at (scene-uv c (swizzle temporal :zw)))
+                          (scene-z (swizzle
+                                    (sample-level scene-depth nearest-clamp
+                                                  (* (clamp seen-at
+                                                            (vec2 0.0 0.0)
+                                                            uv-max)
+                                                     (swizzle scene-extent :xy))
+                                                  0.0)
+                                    :x)))
+                     (if (> scene-z (/ (swizzle c :z)
+                                       (max (swizzle c :w) 0.0001)))
+                         (vec2 (swizzle span :x) middle)
+                         (vec2 middle (swizzle span :y))))))
+               (end (+ clip-start (* clip-dir (swizzle span :y))))
+               (end-uv (clamp (scene-uv end (swizzle temporal :zw))
+                              (vec2 0.0 0.0) uv-max))
+               ;; A ray that has hardly risen has only grazed the road it
+               ;; left, so it goes on like one that met nothing: to what
+               ;; stands endlessly far along its bearing.
+               (grazed (if met (- 1.0 (smoothstep
+                                       0.10 0.30
+                                       (* (swizzle dir :y) (swizzle span :y))))
+                           1.0))
+               (far-uv (scene-uv clip-dir (swizzle temporal :zw)))
+               ;; Past the top edge the picture folds back on itself, so
+               ;; the crowns go on instead of smearing into stripes.
+               (far-uv (vec2 (abs (swizzle far-uv :x))
+                             (abs (swizzle far-uv :y))))
+               (far-uv (clamp (vec2 (- 1.0 (abs (- 1.0 (swizzle far-uv :x))))
+                                    (min (swizzle far-uv :y) 0.5))
+                              (vec2 0.0 0.0) uv-max))
+               (near-seen (swizzle (sample-level scene linear-clamp
+                                                 (* end-uv
+                                                    (swizzle scene-extent :xy))
+                                                 0.0)
+                                   :xyz))
+               (far-seen (swizzle (sample-level scene linear-clamp
+                                                (* far-uv
+                                                   (swizzle scene-extent :xy))
+                                                0.0)
+                                  :xyz))
+               (haze (warmed-fog (swizzle fog-color :xyz) dir
+                                 (swizzle sky-sun :xyz)))
+               (facing (clamp (* -1.0 (dot ray n)) 0.0 1.0))
+               (weight (* share (+ 0.02 (* 0.98 (expt (- 1.0 facing) 5.0))))))
+          ;; A spark behind a leaf would flash from frame to frame.
+          (vec4 (* weight
+                   (min (mix near-seen
+                             (mix haze far-seen
+                                  (step 0.0 (swizzle clip-dir :w)))
+                             grazed)
+                        (vec3 6.0 6.0 6.0)))
+                weight))))))
+
+(define-shader-program puddle-mirror
+  :vertex present-vertex
+  :fragment puddle-mirror-fragment)
+
+(define-shader puddle-apply-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0)
+              (pixel :vec4 :built-in :frag-coord))
+     :outputs ((color :vec4 :location 0))
+     :resources ((mirrored :texture-2d :binding 0)))
+  (let* ((held (texel-load mirrored (uvec2 (swizzle pixel :xy)))))
+    (when (<= (swizzle held :w) 0.0) (discard))
+    (set-output color held)))
+
+(define-shader-program puddle-apply
+  :vertex present-vertex
+  :fragment puddle-apply-fragment)
 
 ;;; -- motion blur -------------------------------------------------------------
 ;;;

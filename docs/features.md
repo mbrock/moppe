@@ -127,6 +127,13 @@ build, test, and change the code; read this when working on a feature.
 - `MOPPE_DEMO=plane` starts at the controls of the bush plane. It flies as
   `mov::Helicopter`. Its Blender model (`tools/figure/plane.py`) has a
   lofted fuselage and a separate propeller.
+- Rain leaves the ground wet for hours. Puddles gather in the wheel
+  ruts of gravel roads, halve every two hours once the rain is over
+  (`WeatherTimeline`), and lie on misty mornings too. They mirror
+  the trees and sky on screen (`PostPass::mirror_puddles`).
+  `MOPPE_WETNESS=1` keeps the road wet under any sky, as does `tools/moppe-studio sky --wetness 1`:
+  `MOPPE_WETNESS=1 MOPPE_WEATHER=clear` with
+  [the forest road's shots](../tools/forest-road.shots).
 - Bay stripes are cut into the 5-bay trailhead garage's level concrete slab
   and apron. Both trailhead garages have recessed glazed windows, folded sheet
   roofing, gutters, and solid wall/lintel/roof colliders. Their siding

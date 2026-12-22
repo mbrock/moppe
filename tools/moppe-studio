@@ -111,6 +111,7 @@ def main():
   p_sky.add_argument("--mist", type=float)
   p_sky.add_argument("--clouds", type=float)
   p_sky.add_argument("--rain", type=float)
+  p_sky.add_argument("--wetness", type=float, help="Puddles 0..1")
   p_sky.add_argument("--freeze", dest="freeze", action="store_true", default=True)
   p_sky.add_argument("--no-freeze", dest="freeze", action="store_false")
   p_sky.add_argument("--clear-overrides", action="store_true")
@@ -285,6 +286,8 @@ def main():
       payload["clouds"] = args.clouds
     if args.rain is not None:
       payload["rain"] = args.rain
+    if args.wetness is not None:
+      payload["wetness"] = args.wetness
     if args.clear_overrides:
       payload["clear_overrides"] = True
   elif args.subcmd == "camera":

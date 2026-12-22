@@ -100,6 +100,13 @@
   (ndc-uv (vec2 (/ (swizzle clip :x) (swizzle clip :w))
                 (/ (swizzle clip :y) (swizzle clip :w)))))
 
+;;; How much of a surface is standing water that PUDDLE-MIRROR gives its
+;;; reflection. The ground leaves out its own sky by this share, and leaves
+;;; it behind in the scene's alpha, above the one that all else has there.
+(define-shader-function mirror-share (rough up distance)
+  (* (- 1.0 (smoothstep 0.33 0.48 rough)) (smoothstep 0.965 0.992 up)
+     (- 1.0 (smoothstep 90.0 150.0 distance))))
+
 ;;; Where an unjittered clip position was drawn on this frame's jittered
 ;;; scene, for reading back what the scene drew there.
 (define-shader-function scene-uv (clip jitter)

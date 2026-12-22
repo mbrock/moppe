@@ -209,6 +209,12 @@ namespace moppe::nhal::core {
     std::uint32_t height () const {
       return m_height;
     }
+    // Puddles worth a pass of their own. The ground leaves its own sky out
+    // of them when one follows.
+    bool puddles_mirror () const {
+      return m_params.wetness > 0.01f * proportion[one] ||
+             m_params.rain > 0.01f * moppe::scale_factor[one];
+    }
     std::uint32_t scene_cap_w () const {
       return m_scene_cap_w;
     }

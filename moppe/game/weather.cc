@@ -166,7 +166,8 @@ namespace moppe::game {
                .fog_tint = { 0.72f, 0.75f, 0.78f },
                .fog_tint_amount = 0.5f * bw,
                .sunlight = 0.45f * sf,
-               .skylight = 1.6f * sf };
+               .skylight = 1.6f * sf,
+               .wetness = 0.2f * pr };
     case SkyKind::mist:
       return { .cloud_floor = 0.35f * cc,
                .cloud_ceiling = 0.72f * cc,
@@ -175,7 +176,8 @@ namespace moppe::game {
                .fog_tint_amount = 0.42f * bw,
                .sunlight = 0.78f * sf,
                .skylight = 1.45f * sf,
-               .mist = 1.0f * pr };
+               .mist = 1.0f * pr,
+               .wetness = 0.8f * pr };
     case SkyKind::drizzle:
       return { .cloud_floor = 0.94f * cc,
                .fog_density = 2.2f * sf,
@@ -184,7 +186,8 @@ namespace moppe::game {
                .sunlight = 0.25f * sf,
                .skylight = 1.9f * sf,
                .mist = 0.6f * pr,
-               .rain = 1.0f * sf };
+               .rain = 1.0f * sf,
+               .wetness = 0.75f * pr };
     case SkyKind::rain:
       return { .cloud_floor = 0.97f * cc,
                .fog_density = 2.7f * sf,
@@ -193,7 +196,8 @@ namespace moppe::game {
                .sunlight = 0.14f * sf,
                .skylight = 1.75f * sf,
                .mist = 0.5f * pr,
-               .rain = 1.8f * sf };
+               .rain = 1.8f * sf,
+               .wetness = 1.0f * pr };
     case SkyKind::storm:
       return { .cloud_floor = 1.0f * cc,
                .fog_density = 2.5f * sf,
@@ -203,7 +207,8 @@ namespace moppe::game {
                .skylight = 1.25f * sf,
                .mist = 0.3f * pr,
                .rain = 2.5f * sf,
-               .lightning = 1.0f * pr };
+               .lightning = 1.0f * pr,
+               .wetness = 1.0f * pr };
     }
     return {};
   }
@@ -232,7 +237,8 @@ namespace moppe::game {
       .skylight = lerp (a.skylight, b.skylight),
       .mist = lerp (a.mist, b.mist),
       .rain = lerp (a.rain, b.rain),
-      .lightning = lerp (a.lightning, b.lightning)
+      .lightning = lerp (a.lightning, b.lightning),
+      .wetness = lerp (a.wetness, b.wetness)
     };
   }
 
@@ -294,7 +300,22 @@ namespace moppe::game {
       smooth (float (((clamped - now.start) / change_hours (now.kind))
                        .numerical_value_in (one)) *
               proportion[one]);
-    return mix_weather (weather_of (m_spells[i - 1].kind), to, t);
+    Weather sky = mix_weather (weather_of (m_spells[i - 1].kind), to, t);
+    // Puddles halve every two hours once the rain that filled them is over.
+    // A day later even a storm's are gone, so a few spells back is enough.
+    constexpr clock_hours_t halving = 2.0 * si::hour;
+    for (std::size_t back = 1; back <= std::min<std::size_t> (i, 6); ++back) {
+      const std::size_t past = i - back;
+      const proportion_t left =
+        float (std::exp2 (-((clamped - m_spells[past + 1].start) / halving)
+                             .numerical_value_in (one))) *
+        proportion[one];
+      sky.wetness =
+        std::max (sky.wetness,
+                  quantity_cast<proportion> (
+                    left * weather_of (m_spells[past].kind).wetness));
+    }
+    return sky;
   }
 
   proportion_t lightning_flash (proportion_t lightning, play_time_t now) {

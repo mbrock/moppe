@@ -50,12 +50,13 @@ namespace moppe::game {
 
     // Live director overrides (studio_control.hh): jump the solar clock,
     // freeze or resume diurnal turning, and optionally pin weather or direct
-    // mist/cloud/rain values.
+    // mist/cloud/rain/wetness values.
     void set_clock_hour (GameLogicState& logic, hours_t hour, bool freeze);
     void set_weather_override (std::optional<SkyKind> kind);
     void set_atmosphere_override (std::optional<proportion_t> mist,
                                   std::optional<cloud_cover_t> clouds,
-                                  std::optional<scale_factor_t> rain);
+                                  std::optional<scale_factor_t> rain,
+                                  std::optional<proportion_t> wetness = {});
 
   private:
     // The weather at the logic's hour. Composed views, whose day does not
@@ -71,6 +72,7 @@ namespace moppe::game {
     std::optional<proportion_t> m_mist_override;
     std::optional<cloud_cover_t> m_clouds_override;
     std::optional<scale_factor_t> m_rain_override;
+    std::optional<proportion_t> m_wetness_override;
     // Looking ahead only extends the cache of deterministic spells.
     mutable std::optional<WeatherTimeline> m_weather_timeline;
     std::optional<SkyKind> m_logged_sky;

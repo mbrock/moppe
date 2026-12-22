@@ -65,6 +65,18 @@ namespace moppe::nhal::core {
     shafts_apply.fragment = s.shafts_apply[1];
     shafts_apply.blend[0] = Blend::additive;
     m_shafts_apply = device.create_render_pipeline (shafts_apply);
+
+    RenderPipelineDesc puddles;
+    puddles.program = &shaders::puddle_mirror::program;
+    puddles.vertex = s.puddle_mirror[0];
+    puddles.fragment = s.puddle_mirror[1];
+    puddles.color_formats[0] = Format::rgba16_float;
+    m_puddles = device.create_render_pipeline (puddles);
+    puddles.program = &shaders::puddle_apply::program;
+    puddles.vertex = s.puddle_apply[0];
+    puddles.fragment = s.puddle_apply[1];
+    puddles.blend[0] = Blend::premultiplied;
+    m_puddles_apply = device.create_render_pipeline (puddles);
   }
 
   void PostPass::on_drawable_resize () {
@@ -88,7 +100,7 @@ namespace moppe::nhal::core {
 
   void PostPass::on_scene_resize () {
     Device& device = m_frame.device ();
-    for (Texture t : { m_ao, m_shafts_half })
+    for (Texture t : { m_ao, m_shafts_half, m_mirrored })
       if (t)
         device.destroy (t);
     m_half_cap_w = std::max (1u, (m_frame.scene_cap_w () + 1u) / 2u);
@@ -108,6 +120,7 @@ namespace moppe::nhal::core {
                                usage_render_target | usage_sampled,
                                1,
                                "sun shafts" });
+    m_mirrored = {};
   }
 
   void PostPass::update_half_dimensions () {
@@ -220,6 +233,70 @@ namespace moppe::nhal::core {
     device.set_uniforms (0, applied);
     device.set_texture (0, m_ao);
     device.set_texture (1, m_frame.scene_depth ());
+    device.draw (3);
+    device.end_render_pass ();
+  }
+
+  void PostPass::mirror_puddles (const render::OpaqueLighting& params) {
+    if (m_frame.scene_closed () || m_frame.resolved () ||
+        !m_frame.puddles_mirror ())
+      return;
+    m_frame.pause_scene ();
+    Device& device = m_frame.device ();
+    // Many days never see a puddle.
+    if (!m_mirrored)
+      m_mirrored = device.create_texture ({ m_frame.scene_cap_w (),
+                                            m_frame.scene_cap_h (),
+                                            Format::rgba16_float,
+                                            usage_render_target | usage_sampled,
+                                            1,
+                                            "puddle reflections" });
+    auto post = post_block ();
+    post.set_occlusion (
+      params.radius, params.strength, params.near_plane, params.far_plane);
+    post.shaft_color[3] =
+      std::clamp (m_frame.params ().rain.numerical_value_in (one), 0.0f, 1.0f);
+    post.blur = { 1.0f / float (m_frame.scene_width ()),
+                  1.0f / float (m_frame.scene_height ()),
+                  0,
+                  0 };
+    const std::array<TextureUse, 2> scene { {
+      { m_frame.scene_color (), TextureAccess::sampled },
+      { m_frame.scene_depth (), TextureAccess::sampled },
+    } };
+    RenderPassDesc march;
+    march.label = "puddle mirror";
+    march.color_count = 1;
+    march.colors[0] = { m_mirrored, Load::discard, Store::store };
+    march.resources = { scene, {}, true };
+    device.begin_render_pass (march);
+    const auto whole_scene = [&] {
+      device.set_viewport (0.0f,
+                           0.0f,
+                           float (m_frame.scene_width ()),
+                           float (m_frame.scene_height ()));
+    };
+    whole_scene ();
+    device.set_pipeline (m_puddles);
+    device.set_buffer (0, m_frame.frame_block ());
+    device.set_uniforms (1, post);
+    device.set_texture (0, m_frame.scene_color ());
+    device.set_texture (1, m_frame.scene_depth ());
+    device.draw (3);
+    device.end_render_pass ();
+
+    const std::array<TextureUse, 1> water { {
+      { m_mirrored, TextureAccess::sampled },
+    } };
+    RenderPassDesc desc;
+    desc.label = "puddle mirror apply";
+    desc.color_count = 1;
+    desc.colors[0] = { m_frame.scene_color (), Load::load, Store::store };
+    desc.resources = { water, {}, true };
+    device.begin_render_pass (desc);
+    whole_scene ();
+    device.set_pipeline (m_puddles_apply);
+    device.set_texture (0, m_mirrored);
     device.draw (3);
     device.end_render_pass ();
   }

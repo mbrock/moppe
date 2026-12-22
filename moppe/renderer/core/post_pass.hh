@@ -25,6 +25,9 @@ namespace moppe::nhal::core {
     // jittered scene it was computed from.
     void apply_gtao (const render::OpaqueLighting& params);
 
+    // What standing water reflects of the scene, over the scene.
+    void mirror_puddles (const render::OpaqueLighting& params);
+
     // Sun shafts marched through the shadow map, added to the scene before
     // the resolve, as the occlusion is.
     void apply_light_shafts (const render::LightShaftParams& params,
@@ -59,10 +62,12 @@ namespace moppe::nhal::core {
     ShadowPass& m_shadow;
 
     Pipeline m_gtao, m_gtao_apply, m_shafts, m_shafts_apply;
+    Pipeline m_puddles, m_puddles_apply;
     Pipeline m_bloom_bright, m_bloom_blur, m_depth_of_field, m_motion_blur;
     shaders::gtao::Post m_block {};
     Texture m_ao;
     Texture m_shafts_half;
+    Texture m_mirrored;
     std::uint32_t m_half_width = 1, m_half_height = 1;
     std::uint32_t m_half_cap_w = 1, m_half_cap_h = 1;
     Texture m_bloom[2];

@@ -160,6 +160,7 @@ namespace moppe {
         .cloud_cover = quantity_cast<proportion> (lighting.cloudiness),
         .mist = lighting.mist,
         .rain = lighting.rain,
+        .wetness = lighting.wetness,
         .sun_visibility = lighting.sun_visibility,
         .sky_sun_dir = lighting.sky_sun,
         .sky_moon_dir = lighting.sky_moon,

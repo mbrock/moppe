@@ -28,6 +28,14 @@ MOPPE_TEST (the_weather_turns_gradually_and_rains_now_and_then) {
       // No kind of sky comes on all at once.
       MOPPE_CHECK (abs (now.rain - before.rain) < 0.15f * scale_factor[one]);
       MOPPE_CHECK (abs (now.mist - before.mist) < 0.1f * proportion[one]);
+      // The ground is wet while it rains, and dries slowly afterwards.
+      MOPPE_CHECK (abs (now.wetness - before.wetness) < 0.1f * proportion[one]);
+      MOPPE_CHECK (now.wetness >= 0.0f * proportion[one] &&
+                   now.wetness <= 1.0f * proportion[one]);
+      MOPPE_CHECK (now.rain < 1.0f * scale_factor[one] ||
+                   now.wetness > 0.5f * proportion[one]);
+      if (before.wetness > 0.2f * proportion[one])
+        MOPPE_CHECK (now.wetness > 0.85f * before.wetness);
       MOPPE_CHECK (abs (now.sunlight - before.sunlight) <
                    0.05f * scale_factor[one]);
       before = now;

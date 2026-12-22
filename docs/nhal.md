@@ -25,7 +25,7 @@ layered halves (`world/` → `core/` → `nhal/`):
   temporal resolve, exposure, present), `ShadowPass` (two-cascade shadow
   atlas and mesh casters), `ScenePass` (sky, rain, uber draw-list/mesh
   rendering, deferred glass, Slug world & HUD text), `PostPass` (GTAO,
-  light shafts, bloom, motion blur), and `CapturePass` (PNG screenshots
+  puddle reflections, light shafts, bloom, motion blur), and `CapturePass` (PNG screenshots
   and video frame readback).
 - **World (`moppe/renderer/world/`, `shaders/world/`)**: Moppe's Nordic
   landscape passes (`TerrainPass`, `ForestPass`, `GrassPass`,

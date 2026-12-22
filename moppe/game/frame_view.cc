@@ -530,6 +530,7 @@ namespace moppe::game {
         1.0f) *
       blend_weight[one];
     lighting.rain = weather.rain * fall.numerical_value_in (one);
+    lighting.wetness = weather.wetness;
     const SkyReading sky =
       input.sky ? *input.sky : Almanac ().held (input.graphics.sun_height);
     lighting.sun_direction = sky.light;
@@ -578,6 +579,7 @@ namespace moppe::game {
       lighting.fog_scale = 0.0f * isq::attenuation[one / u::m];
       lighting.mist = 0.0f * proportion[one];
       lighting.rain = 0.0f * scale_factor[one];
+      lighting.wetness = 0.0f * proportion[one];
       lighting.cloudiness = 0.0f * cloud_cover[one];
       lighting.daylight = 1.0f * proportion[one];
       lighting.sky_sun = unit_direction (Vec3 (0.0f, -0.5f, 0.0f));

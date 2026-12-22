@@ -52,6 +52,10 @@ namespace moppe::game {
         std::cerr << "moppe: weather: no kind named " << name
                   << "; the weather changes" << std::endl;
     }
+    // After the rain: puddles under whatever sky is held.
+    if (const char* wet = moppe::environment ("MOPPE_WETNESS"))
+      m_wetness_override =
+        std::clamp (std::strtof (wet, nullptr), 0.0f, 1.0f) * proportion[one];
   }
 
   void SkyClock::begin (GameLogicState& logic, std::uint32_t seed) {
@@ -89,6 +93,8 @@ namespace moppe::game {
       weather.mist = *m_mist_override;
     if (m_rain_override)
       weather.rain = *m_rain_override;
+    if (m_wetness_override)
+      weather.wetness = *m_wetness_override;
     logic.m_weather = weather;
     cloudiness =
       std::clamp (cloudiness, weather.cloud_floor, weather.cloud_ceiling);
@@ -154,10 +160,12 @@ namespace moppe::game {
 
   void SkyClock::set_atmosphere_override (std::optional<proportion_t> mist,
                                           std::optional<cloud_cover_t> clouds,
-                                          std::optional<scale_factor_t> rain) {
+                                          std::optional<scale_factor_t> rain,
+                                          std::optional<proportion_t> wetness) {
     m_mist_override = mist;
     m_clouds_override = clouds;
     m_rain_override = rain;
+    m_wetness_override = wetness;
   }
 
   void SkyClock::read_sky (const GameLogicState& logic) {

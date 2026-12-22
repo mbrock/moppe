@@ -337,6 +337,7 @@ namespace moppe::game {
     // 1 a drizzle and up to 2.5 a downpour.
     proportion_t mist = 0.0f * proportion[one];
     scale_factor_t rain = 0.0f * scale_factor[one];
+    proportion_t wetness = 0.0f * proportion[one];
     // `sun_direction` is the key light, which at night is the moon; these
     // are the sky itself (shared/daylight.hh).
     direction_t sky_sun = unit_direction (Vec3 (0, 1, 0));
