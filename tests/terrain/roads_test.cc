@@ -1943,6 +1943,43 @@ MOPPE_TEST (short_survey_spans_keep_the_path_and_its_bank_together) {
   }
 }
 
+MOPPE_TEST (driveway_turns_begin_at_the_actual_public_shoulder) {
+  // The passing road and its drive each cross a different seam.
+  for (const auto tier :
+       { WayTier::ForestTrack, WayTier::CountryRoad, WayTier::Highway }) {
+    RoadNetwork network;
+    network.roads.push_back (
+      { .points = { plan_position (468, 499), plan_position (532, 499) },
+        .heights = { elevation (20), elevation (20) },
+        .tier = tier });
+    for (const int sign : { -1, 1 }) {
+      RoadSurface surface (network, square (500));
+      const auto z = 499.f + sign * .625f;
+      const auto first =
+        surface.segment_rows ().size () / RoadSurface::rows_per_segment;
+      const std::array drive { plan_position (500, z),
+                               plan_position (503, z + sign * 4),
+                               plan_position (512, z + sign * 16) };
+      surface.add_driveway (drive);
+      // Relocating the directory for another path must retain the
+      // entrance, and only on the first segment of the drive.
+      surface.add_footpath (drive);
+      const auto start = 2 * surface.buckets_x () * surface.buckets_z () +
+                         first * RoadSurface::words_per_segment;
+      const auto word = surface.index ()[start + 3];
+      const auto& spec = tier_spec (tier);
+      const auto exit =
+        (spec.half_width + .75f * spec.shoulder - .625f * u::m) * 1.25f;
+      MOPPE_CHECK_NEAR (float (word >> 24) / 32.f, meters_value (exit), .016f);
+      MOPPE_CHECK (((word >> 16) & 255) == std::uint32_t (TreadPrint::Pair));
+      for (int i = 1; i < 4; ++i)
+        MOPPE_CHECK (
+          (surface.index ()[start + i * RoadSurface::words_per_segment + 3] >>
+           24) == 0);
+    }
+  }
+}
+
 MOPPE_TEST (site_treads_keep_corners_and_endpoints_when_packed) {
   std::vector<plan_position_t> line;
   for (int i = 0; i <= 100; ++i)

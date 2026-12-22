@@ -41,6 +41,7 @@ namespace moppe::nhal::world {
     static_assert (pitch > .247f * u::m * 1.5f);
     static_assert (pitch > .125f * u::m * 2.8f);
     static_assert (pitch > .223f * .108f * u::m * 2.8f * 2.f);
+    static_assert (pitch > .028f * u::m * 2.8f * 2.f);
     constexpr auto fibre_cells = 64u * 64u;
     constexpr auto fibre_offset =
       chip_tail + 9u * chip_limit + 4u * fibre_cells;
@@ -569,6 +570,7 @@ namespace moppe::nhal::world {
     device.set_buffer (5, job.scree_groups ? job.scree_ranges : job.ranges);
     device.set_uniforms (6, ground);
     terrain.bind_roads (7);
+    terrain.bind_contacts ();
     const bool contacts =
       m_frame.params ().contact_view != render::ContactView::off;
     shaders::scree::Fan fan {};

@@ -707,14 +707,16 @@
                            (mix 0.37 1.0 growth) (+ 0.73 (* 4.62 heap))
                            (- 1.0 (* 0.22 (swizzle passage :y))))))
                  (cropped (- 1.0 (smoothstep 0.33 0.96 margin)))
-                 (area (+ (* (mix leaf sod cropped) clear) crop))
+                 (turn (drive-sweep (swizzle near-road :yz)))
+                 (open (- 1.0 (smoothstep 0.06 0.72 (swizzle turn :x))))
+                 (area (* open (+ (* (mix leaf sod cropped) clear) crop)))
                  (heather (if path-edge 0.0
                               (* (- 1.0 strip) (grass-medium-heather medium))))
                  (wanted (* area (shoot-detail pixels heather) fade 64.0))
                  (identity (cell-identity cell))
                  ;; The leaflets can still cover pixels after the grass
                  ;; thins out. Retire a complete fan, never half a frond.
-                 (fans (if path-edge 0.0 (* 2.15 site fade fronds clear)))
+                 (fans (if path-edge 0.0 (* 2.15 site fade fronds clear open)))
                  ;; The habitat normal is interpolated over many metres.
                  ;; Check the actual triangle once per surviving patch,
                  ;; before the LOD counts and their vertex ramps diverge.

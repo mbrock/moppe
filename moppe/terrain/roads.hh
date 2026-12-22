@@ -610,6 +610,8 @@ namespace moppe::terrain {
     // The fourth holds historical wear and present upkeep in its first
     // and second bytes respectively, each normalized over 0..255.
     // Its third byte gives the TreadPrint left by this passage.
+    // On the first chord of a drive, the high byte locates the
+    // shoulder along that chord in 1/32 m steps. Zero means no turn.
     static constexpr std::size_t rows_per_segment = 3;
     static constexpr std::size_t words_per_segment = 4;
     static constexpr std::uint32_t turning_code = 0x7fffffffu;

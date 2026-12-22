@@ -1,6 +1,7 @@
 #include <moppe/terrain/roads.hh>
 
 #include <moppe/correct_math.hh>
+#include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/pavement.hh>
 #include <moppe/terrain/torus.hh>
 #include <moppe/terrain/trail.hh>
@@ -715,12 +716,37 @@ namespace moppe::terrain {
   }
 
   void RoadSurface::add_driveway (std::span<const plan_position_t> points) {
+    if (points.size () < 2)
+      return;
+    const auto first = m_segment_count;
+    const auto at = nearest (points.front ());
     add_path (
       points,
       2.f * u::m,
       {},
       {},
       { .80f * proportion[one], .85f * proportion[one], TreadPrint::Pair });
+
+    // A drive begins on the public way. Locate the outer edge along
+    // the first chord, allowing for an oblique exit or a start off
+    // centre. Never cut a turning across a bridge, a portal or a field.
+    if (first == m_segment_count || !at.found || at.bridge || at.tunnel ||
+        at.kind != Road::Kind::Road ||
+        abs (at.across) > at.half_width + at.shoulder)
+      return;
+    const auto step = points[1] - points[0];
+    const auto run = hypot (step);
+    const auto out = meters_t (dot (step, spatial::right_of (at.direction)));
+    if (run < .01f * u::m || abs (out) < .5f * run)
+      return;
+    const auto from_centre = out < meters_t {} ? -at.across : at.across;
+    const auto edge = at.half_width + .75f * at.shoulder - from_centre;
+    const auto offset = std::clamp (
+      meters_t (edge * (run / abs (out))), .03125f * u::m, 7.96875f * u::m);
+    const auto code = std::uint32_t (std::lround (32 * meters_value (offset)));
+    const auto start =
+      2 * m_buckets_x * m_buckets_z + first * words_per_segment;
+    m_index[start + 3] |= code << 24;
   }
 
   void RoadSurface::add_tunnel_bore (std::span<const plan_position_t> points,

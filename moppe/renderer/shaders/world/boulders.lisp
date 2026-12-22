@@ -225,7 +225,13 @@
                    (smoothstep radius (* 2.0 radius)
                                (- (+ hw shoulder) (abs ac)))))
          (disturbed (mix (if path 0.45 0.77) 1.0 (swizzle passage :x)))
-         (loose (- 1.0 (* 0.32 (swizzle passage :y)))))
+         (loose (- 1.0 (* 0.32 (swizzle passage :y))))
+         ;; The crown catches the smaller stones swept off either
+         ;; wheel track. Leave the hard-rolled band quiet.
+         (middle (if (and path (> (road-point-print-style way) 1.5)
+                          (< hw 2.01) (> hw 1.38) (< (abs ac) 0.70))
+                     (* 0.78 (smoothstep 0.19 0.40 line)
+                        (- 1.0 (smoothstep 0.025 0.060 radius))) 0.0)))
     (if (> (road-point-paved way) 0.5)
         ;; Traffic sweeps the sealed lane clean. Loose gravel stays
         ;; beyond the broken face. The largest pieces gather farther
@@ -234,7 +240,7 @@
                (in (+ 0.052 radius (* 21.0 radius radius)))
                (kept (smoothstep in (+ in 0.11) outer)))
           (* 0.82 kept band held loose))
-        (* (max peeking band) clear held disturbed loose))))
+        (* (max middle (max peeking band)) clear held disturbed loose))))
 
 ;;; An unformed walk follows the terrain triangles. On a bank or a
 ;;; built shoulder it is the ribbon that carries the stone. Leave the
@@ -261,7 +267,17 @@
                                (road-point-half-width ,way)
                                (road-point-faint ,way)
                                (road-point-passage ,way))))))
-             (vec4 (+ earth (vec3 skin 0.0 0.0)) 0.0)))
+             (let* ((ac (road-point-across ,way))
+                    (strip (cart-sod (road-point-along ,way) ac
+                                    (road-point-half-width ,way)
+                                    (road-point-print-style ,way)))
+                    (axis (road-point-dir ,way))
+                    (left (vec2 (- 0.0 (swizzle axis :y)) (swizzle axis :x)))
+                    (on (if (> (swizzle road-batter :w) 0.0)
+                            (- 1.0 (smoothstep 6.25 20.25 r2)) 0.0))
+                    (layer (vec3 (swizzle strip :y)
+                                 (* left (swizzle strip :z)))))
+               (vec4 (+ earth (vec3 skin 0.0 0.0) (* on layer)) 0.0))))
        (let* ((shape (vec4 (road-point-half-width ,way)
                            (road-point-shoulder ,way)
                            (swizzle road-shape :zw)))
@@ -373,10 +389,13 @@
      (when (and (< (dot delta delta) (* end end)) (< chance pocket))
        (let* ((hit (road-search road-segments road-index spot t :paint)))
          (when (>= (swizzle hit :w) 0.0)
-           (let* ((way (road-point road-segments road-index spot hit)))
+           (let* ((way (road-point road-segments road-index spot hit))
+                  (turn (drive-sweep (swizzle hit :yz)))
+                  (rolled (* (swizzle turn :x) (swizzle turn :y))))
              (when (and (> (road-point-found way) 0.5)
                         (< (road-point-faint way) 0.5)
-                        (< chance (* pocket (wayside-density way spot radius))))
+                        (< chance (* pocket (- 1.0 (* 0.96 rolled))
+                                     (wayside-density way spot radius))))
                (let* ((bench (> (road-point-bench way) 0.5))
                       (support (road-nearest road-segments road-index
                                              spot bench))
@@ -413,6 +432,7 @@
                  (counts :storage-buffer :binding 9 :element :uint
                          :access :read-write)
                  (fan :uniform-block :binding 10 :members #.*scree-fan*)
+                 (contacts :storage-buffer :binding 12 :element :vec4)
                  (heights :texture-2d :binding 0)
                  (fine-heights :texture-2d :binding 2)
                  (water-levels :texture-2d :binding 13)))

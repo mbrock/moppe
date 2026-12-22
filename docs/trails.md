@@ -326,6 +326,14 @@ remain clear even after people stop tending it. The two numbers in
   before the survey ends and the distance field turns radial.
   The public and private routes can share widths and keep different
   histories. Check the packed record with `journeys_leave`.
+- On a household drive, the two wheel tracks wander together. Between
+  them a broken crown of sod protects the roots. Give a surviving
+  clump 11–24 mm of height at the centre, falling away as
+  *(1 − (x/w)²)²* to meet the hard ground with a level tangent at
+  half-width *w*. The same section lifts the loose chips, shoots and
+  fallen leaves. A plantain uses the eight stems of one tuft for
+  eight broad folded leaves. A fresh tyre sinks the roots with the
+  soil and presses the leaves down.
 - [The material samples](../moppe/render/ground_detail.cc) cover a
   metre of gravel and a quarter metre of fines. Each chip has an
   exposed and a buried volume. The matrix gives up the volume proud
@@ -381,6 +389,16 @@ with `MOPPE_NHAL_SCENE_BREAKDOWN=1` separates the tread, pasture,
 near ground, distant ground and ordinary ribbons. Run again without
 pass breaks before quoting frame times. Splitting changes how much
 of the hidden ground the GPU must shade.
+
+Ride far enough to cross a fine terrain tile. With
+`MOPPE_NHAL_TIMINGS=frames MOPPE_METAL_FRAME_COSTS=1`, watch the
+`terrain material cache` pass and the worst whole frame together.
+A shift of the fine window changes two strips and the ground that
+blends into them. Even if their slots are empty, each strip changes
+the fade in its neighbour. Half a tile covers the 42% window fade,
+the 35% neighbour taper and the fine normal stencil. The near sheets
+should keep their samples under the bike across the boundary.
+Check both travel directions with `material_cache_follows`.
 
 ## Where the pavement ends
 
@@ -458,6 +476,20 @@ and exposed soil meet at the edge of the tread. Carry the dirt right
 up to the shoulder, especially at a short pull-in. On an 80 km map one
 lookup cell can contain most of a garden. Check every arm in that cell
 even if the driveway went in last.
+
+A drive starts on the public way. At the first station, project the
+distance to the near shoulder along the exit chord. On an oblique
+approach it can take several metres to cross that shoulder. Store
+the distance in the top byte of the passage record. Check it across
+the map seam with `driveway_turns_begin`.
+
+At a forest track look for two openings in the grass, one left and
+one right. The assumed turning radius is 4.2 m and the wheels are
+1.6 m apart. Measure from both pairs of arcs. Where they overlap,
+the grass gives way and the small stones collect outside the most
+travelled lines. On a wider road the opening moves towards the verge.
+The surface and vegetation use the first chord of the drive as their
+common tangent. The through road still supports the wheels.
 
 ## Club downhills
 

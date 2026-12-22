@@ -413,6 +413,23 @@
                    (sqrt (+ (* x x) (* y y))))
           (swizzle arc :y))))
 
+;;; A drive starts at the public way. Keep its threshold even where the
+;;; stronger through road wins. Use the first chord as the tangent frame
+;;; for both turns. A paired print also occurs on the graded rally loop.
+(define-shader-abstraction drive-start (index)
+  `(only-where (and (= kind 1.0) (= (swizzle more :z) 0.0)
+                    (< (dot pa pa) 121.0)) 0.0
+     (let* ((word (buffer-element ,index (+ (road-data s) (uint 3)))))
+       (* 0.03125 (float (shift-right word (uint 24)))))))
+
+;;; Bring the turning circle to the edge of a wider road. The
+;;; tangent in a cart track runs straight through its centre.
+(define-shader-function drive-frame (pa dir len2 start)
+  (let* ((unit (/ dir (sqrt (max len2 1.0e-6))))
+         (axis (vec2 (- 0.0 (swizzle unit :y)) (swizzle unit :x)))
+         (shift (clamp (- start 2.12) -1.75 4.0)))
+    (vec2 (dot axis pa) (- (dot unit pa) shift))))
+
 ;;; The nearest segment to XZ within the bucket's reach, a built road before
 ;;; any footpath. The index is negative when there's no match. Only the
 ;;; terrain mesh needs the distance beyond the nearest deck and its height
@@ -515,6 +532,19 @@
                                   (- lip priority (if (<= lip 0.0) 8.0 0.0))))
                            '(- (+ dist (* 7.0 is-path)) priority)))))
          ,(cond
+            ((eq mode :paint)
+             ;; Y/Z are free here. Keep the nearest private turn-in
+             ;; without making a second trip through the bucket.
+             `(let* ((start (drive-start ,index))
+                     (prev (swizzle best :yz))
+                     (frame
+                       (only-where (> start 0.0) prev
+                         (let* ((here (drive-frame pa dir len2 start)))
+                           (if (< (dot here here) (dot prev prev))
+                               here prev)))))
+                (vec4 (min rank (swizzle best :x)) frame
+                      (if (< rank (swizzle best :x)) (float s)
+                          (swizzle best :w)))))
             ((eq mode :partner)
              ;; Choose the other arm. The two adjoining segments of one
              ;; curve often lie in this bucket too.
@@ -588,10 +618,16 @@
             (t
               ;; The walking bench must fade into the bank where a
               ;; carriageway takes over. Keep its competing rank in Y.
-              '(vec4 (min rank (swizzle best :x))
+              `(vec4 (min rank (swizzle best :x))
                      (if (> is-path 0.5) (swizzle best :y)
                          (min rank (swizzle best :y)))
-                     0.0
+                     ,(if (eq mode :ribbon)
+                          `(let* ((start (drive-start ,index)))
+                             (only-where (> start 0.0) (swizzle best :z)
+                               (let* ((p (drive-frame pa dir len2 start))
+                                      (away (smoothstep 26.0 48.0 (dot p p))))
+                                 (max (swizzle best :z) (- 1.0 away)))))
+                          0.0)
                      (if (< rank (swizzle best :x)) (float s)
                          (swizzle best :w)))))))))
 
@@ -2360,14 +2396,80 @@
 ;;; Follow the same wheel line in the material cache, the near survey,
 ;;; and the deposits between the tread blocks. The two sides of a
 ;;; rally car keep their spacing, even when it slides on the bank.
+(define-shader-function track-axis (along half-width)
+  (let* ((drift (wheel-drift along)))
+    (if (> half-width 2.01)
+        (+ (* 1.15 drift) (* 0.21 (sin (* along 0.047))))
+        (+ (* 0.60 drift) (* 0.045 (sin (* along 0.79)))))))
+
 (define-shader-function wheel-line (along across half-width print-style)
-  (let* ((drift (wheel-drift along))
-         (single (+ (* 0.60 drift) (* 0.045 (sin (* along 0.79)))))
-         (stage (+ (* 1.15 drift) (* 0.21 (sin (* along 0.047)))))
-         (line (if (> half-width 2.0) stage single))
-         (off (- across line)))
+  (let* ((off (- across (track-axis along half-width))))
     (if (> print-style 1.5) (- (abs off) 0.80)
-        (if (> half-width 2.0) (- off 1.10) off))))
+        (if (> half-width 2.01) (- off 1.10) off))))
+
+;;; A pair of 4.2 m turns tangent to the drive and the passing track.
+;;; Each axle follows an inner and an outer arc 1.6 m apart. Measure
+;;; the outer wheel on the opposite lock too, across the centre line.
+;;; Return the spread of disturbed ground, rolling pressure and lip.
+(define-shader-function drive-sweep (gate)
+  (only-where (< (dot gate gate) 56.0) (vec3 0.0 0.0 0.0)
+    (let* ((x (abs (swizzle gate :x)))
+           (z (swizzle gate :y))
+           (p (max 0.0 (- 4.2 x)))
+           (q (max 0.0 (- 4.2 z)))
+           (near (- (sqrt (+ (* p p) (* q q))) 4.2))
+           (far (- (sqrt (+ (* (+ 4.2 x) (+ 4.2 x)) (* q q))) 4.2))
+           (rut (min (abs (- (abs near) 0.80)) (abs (- far 0.80))))
+           (tyre (- 1.0 (smoothstep 0.064 0.55 rut)))
+           (edge (smoothstep 1.38 1.96 (abs near)))
+           (wide (* (smoothstep -1.32 0.78 z)
+                    (- 1.0 (smoothstep 2.85 4.92 x))
+                    (- 1.0 (smoothstep 2.85 5.2 z)))))
+      (vec3 (* wide (- 1.0 edge)) tyre edge))))
+
+;;; The mixed till and loose stone occupy the same curved throat as
+;;; the missing shoots. Leave the bitumen and its stone course intact.
+(define-shader-function turn-in-soil (base fan road micro fleck)
+  (let* ((reach (swizzle fan :x))
+         (edge (- (abs (road-point-across road))
+                  (road-point-half-width road))))
+    (only-where (and (> reach 0.001) (> (road-point-found road) 0.5)) base
+      (let* ((keep (max (road-point-track road) (road-point-footpath road)))
+             (sealed (road-point-paved road))
+             (stone (mix (smoothstep -1.05 0.42 edge)
+                         (smoothstep 0.05 0.61 edge) sealed))
+             (bare (mix stone 1.0 keep))
+             (wear (swizzle fan :y))
+             (grit (smoothstep 0.49 0.78 (swizzle micro :w)))
+             (till (mix (vec3 0.465 0.396 0.318) (vec3 0.597 0.523 0.44) wear))
+             (stones (mix till (vec3 0.60 0.553 0.49) (* grit 0.30)))
+             (light (+ 1.0 (* 0.25 (- (swizzle micro :x) 0.5))
+                           (* 0.22 (- fleck 0.5))))
+             (spread (clamp (+ reach (* 0.61 (- fleck 0.5)
+                                         reach (- 1.0 reach))) 0.0 1.0)))
+        (mix base (* stones light) (* bare spread))))))
+
+;;; Between the wheel paths of a domestic drive the sod survives.
+;;; The shoots and the two wheels wander together. Return turf cover,
+;;; the thickness of the root mat and its transverse grade. Close the
+;;; layer with a horizontal tangent before the nearest tyre.
+(define-shader-function cart-sod (on ac half print-style)
+  (only-where (and (> print-style 1.5) (> half 1.38)
+                   (< half 2.01) (< (abs ac) 0.72))
+      (vec3 0.0 0.0 0.0)
+    (let* ((off (- ac (track-axis on half)))
+           ;; Where a wheel cuts across the centre it breaks the sod.
+           ;; Gravel takes the gaps. A little soil builds up at each
+           ;; surviving root ball. Width comes back more slowly.
+           (pass (value-noise (vec2 (* 0.47 on) 7.3)))
+           (clumps (value-noise (vec2 (* 2.26 on) 5.1)))
+           (growth (* (smoothstep 2.45 5.85 on)
+                      (smoothstep 0.21 0.67 (+ (* 0.64 pass) (* 0.46 clumps)))))
+           (width (+ 0.245 (* 0.21 pass) (* 0.12 clumps)))
+           (u (/ off width))
+           (h (max 0.0 (- 1.0 (* u u))))
+           (layer (* growth (+ 0.011 (* 0.013 clumps)))))
+      (vec3 (* h h growth) (* layer h h) (* -4.0 layer (/ u width) h)))))
 
 ;;; Humus on the broken face of the sod, fines on the compressed bed,
 ;;; angular stones pushed out of it. Let tongues of turf enter from
@@ -2389,6 +2491,8 @@
          (press (- 1.0 (smoothstep 0.05 (min 0.84 (* 0.90 half)) rut)))
          (kept (* press (+ 0.5 (* 0.5 wear))))
          (till (mix (vec3 0.428 0.361 0.286) (vec3 0.562 0.481 0.38) kept))
+         (till (if (> print-style 1.5)
+                   (mix till (vec3 0.632 0.547 0.436) (* 0.59 press)) till))
          (clay (mix till (* (vec3 0.94 0.74 0.54) till)
                     (step 2.01 half-width)))
          (soil (mix clay (vec3 0.312 0.239 0.169) (* 0.64 rim)))
@@ -2400,13 +2504,12 @@
          ;; Old marks broaden into a polished line at a distance.
          (scuff (* (line-cover rut 0.078 (max 0.026 edge-width))
                    (smoothstep 0.18 0.61 (+ wear (* 0.75 fleck)))))
-         (earth (* dust (- 1.0 (* 0.088 scuff))))
+         (pair (> print-style 1.5))
+         (earth (* dust (- 1.0 (* (if pair 0.051 0.088) scuff))))
          ;; Grass returns along a cart track's crown and through
          ;; neglected tread. Where there is traffic it dies back.
-         (crown (only-where (and (> print-style 1.5) (<= half-width 2.0))
-                           0.0
-                  (* 0.64 (- 1.0 (smoothstep 0.07 0.55
-                    (+ (abs (- across (wheel-drift along))) rag))))))
+         (strip (cart-sod along across half-width print-style))
+         (crown (* 0.52 (swizzle strip :x)))
          (keep (max (* 0.30 wear) care))
          (roots (* (- 1.0 (smoothstep 0.16 0.59 keep))
                    (smoothstep 0.15 0.57 (+ (* 0.24 loose) grain fleck))
@@ -2691,15 +2794,20 @@
                                    region))
           ;; An edge as sharp as a pixel's width on the ground allows.
           (road-edge (max (* 0.75 ,footprint) 0.04))
-          ;; Beside a built road, its batters.
+          ;; Carry the substrate through each conditional layer. The
+          ;; zero-trip fold evaluates it once before the branch, even
+          ;; on backends that inline a value into both arms of an if.
           (worked-ground
-            (only-where (> road-built 0.0) (ground-surface-albedo surface)
-              (earthwork-albedo (ground-surface-albedo surface)
+            (counted-fold (once (if (> road-built 0.0) (uint 1) (uint 0))
+                                bed (ground-surface-albedo surface))
+              (earthwork-albedo bed
                                 (road-earthwork road ,world-xz eval-y)
                                 micro meso)))
           (defer ,(if snap-height `(defer-road-colour ,footprint) nil))
           (road-ground
-            (only-where (and (> road-built 0.0) (not defer)) worked-ground
+            (counted-fold (once (if (and (> road-built 0.0) (not defer))
+                                    (uint 1) (uint 0))
+                                bank worked-ground)
               (let* ((run (road-run road-index (swizzle road-found :w)))
                      (along (road-point-along road))
                      (paved (road-point-paved road))
@@ -2714,21 +2822,30 @@
                                 (if (gravel-meets-track ,world-xz road run)
                                     corner 1.0)))
                      (base (junction-mouth ,world-xz road (swizzle junction :w)
-                                           worked-ground micro (swizzle meso :x)))
+                                           bank micro (swizzle meso :x)))
                      (lane (road-albedo
                              base road-across along top-width
                              (swizzle seg-shape :y) paved track look
                              (asphalt-work asphalt-here) micro meso road-edge
                              run (vec2 road-edge road-edge) retained)))
-                (mix worked-ground lane cover))))
+                (mix bank lane cover))))
           (path-ground
-            (only-where (and (not defer) (> (road-point-found road) 0.0)
-                             (> (road-point-footpath road) 0.0)) road-ground
-              (footpath-albedo road-ground ,world-xz road-across
+            (counted-fold (once (if (and (not defer)
+                                         (> (road-point-found road) 0.0)
+                                         (> (road-point-footpath road) 0.0))
+                                    (uint 1) (uint 0))
+                                soil road-ground)
+              (footpath-albedo soil ,world-xz road-across
                                (road-point-along road) (swizzle seg-shape :x)
                                (road-point-print-style road)
                                (road-point-faint road) (road-point-passage road)
                                micro meso road-edge)))
+          ;; Keep the whole soil column outside the branch. Both
+          ;; close and deferred draws share that evaluation.
+          (turn-in (only-where (not defer) (vec3 0.0 0.0 0.0)
+                     (drive-sweep (swizzle road-found :yz))))
+          (path-ground (turn-in-soil path-ground turn-in road micro
+                                     (swizzle meso :x)))
           (tread-share (road-hold road-built 0.0 road-across seg-shape))
           (powder (* (- 1.0 road-flat) (ground-surface-powder surface)))
           ;; Carry the compacted surface through the cache into live detail.
@@ -3358,10 +3475,12 @@
             ,(if ribbon-p
                  `(let* ((loose (* reach (max 0.0 (- 0.0 (swizzle paving :w)))
                                    (- 1.0 (smoothstep 0.12 0.24 ,footprint))
+                                   (- 1.0 (swizzle way :w))
                                    (mix (- 1.0 (smoothstep -0.42 0.05 edge))
                                         tread track)))
                          (paved (step 0.0 (swizzle paving :w)))
                          (edge-w (* built (- 1.0 track)
+                                    (mix (- 1.0 (swizzle way :w)) 1.0 paved)
                                     (mix (smoothstep -0.42 0.05 edge)
                                          (smoothstep -0.10 -0.047 edge) paved)
                                     (- 1.0 (smoothstep (* apron 0.75)
@@ -4133,7 +4252,9 @@
                                        (road-point-paved road)
                                        (road-point-track road) look
                                        (vec4 0.25 0.0 1.0 0.0) micro meso
-                                       edge run pixel 1.0)))))
+                                       edge run pixel 1.0))))
+                  (lane (turn-in-soil lane (drive-sweep (swizzle found :yz))
+                                      road micro (swizzle meso :x))))
              (+ ,ground (* weight (- lane soil)))))))))
 
 ;;; Discard terrain fragments that cross the arched aperture of a rock tunnel
@@ -4648,7 +4769,8 @@
          (local (+ (* dir along-t) (* left (swizzle arc :x))
                    (* normal across)))
          (xz (+ start local (swizzle inst :yz)))
-         (found (road-nearest road-segments road-index xz (not on-deck)))
+         (found (road-search road-segments road-index xz (not on-deck)
+                             :ribbon))
          (road (road-point road-segments road-index xz found))
          (seg-shape (vec4 (road-point-half-width road)
                           (road-point-shoulder road)
@@ -4768,7 +4890,12 @@
       :history (vec4 (road-point-dir road)
                      (if (> bench 0.5)
                          (tread-passage passage)
-                         (vec2 (* 125.0 kept (swizzle surface :y)) kept))))))
+                         (vec2 (* 125.0 kept (swizzle surface :y))
+                               ;; On loose roads defer to the mixed
+                               ;; soils of the turn, on tar preserve
+                               ;; the joint pavement at crossings.
+                               (if (and (< layer 0.0) (not on-deck))
+                                   (swizzle found :z) kept)))))))
 
 (define-shader-abstraction project-ribbon (node)
   `(let* ((site ,node)

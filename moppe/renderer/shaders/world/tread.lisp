@@ -202,8 +202,9 @@
              (crumb (value-noise (* xz 5.0)))
              (left (if (and car (< across 0.0)) -1.0 1.0))
              (soft (smoothstep 0.30 0.74 (+ (* 0.86 moist) (* 0.38 crumb))))
-             (lay (smoothstep 0.075 0.48 wear))
-             (depth (* lay (+ 0.0036 (* 0.0092 soft))))
+             (lay (* (smoothstep 0.075 0.48 wear)
+                     (if car (+ 0.12 (* 0.88 soft)) 1.0)))
+             (depth (* lay (+ (if car 0.0016 0.0036) (* 0.0092 soft))))
              ;; A wheel skids on the stony patches. The lost rotation
              ;; shifts following blocks along the track by up to 2 cm.
              (phase (+ station (* 0.020 (- moist 0.5))))
@@ -212,7 +213,8 @@
                                (vec2 depth (* 0.39 depth))
                                (+ pixel (* 0.003 (- 1.0 crumb))))))
         (vec4 (swizzle rut :x) (* left (swizzle rut :y))
-              (swizzle rut :z) (* (swizzle rut :w) lay))))))
+              (swizzle rut :z) (* (swizzle rut :w) lay
+                                  (if car 0.44 1.0)))))))
 
 ;;; A boot leaves two rounded rectangles. The outer cup has 1.69
 ;;; times the area, so it returns two fifths of the inner volume.
@@ -387,7 +389,10 @@
           (clast (grit-at ,phase lod))
           (matrix (sand-at ,phase (+ scale-lod 2.0)))
           (pore (swizzle matrix :z))
-          (loose (grit-share (abs line) margin wear))
+          (strip (cart-sod on side ,half-width (path-print ,code)))
+          (median (swizzle strip :x))
+          (loose (* (grit-share (abs line) margin wear)
+                    (- 1.0 (* 0.77 median))))
           (stone (swizzle clast :z))
           (fresh (* loose (smoothstep 0.0004 0.0039 stone)))
           (level (* 55.0 loose stone))
@@ -407,7 +412,7 @@
           (block-n (+ (* (swizzle mark :x) along)
                       (* (swizzle mark :y) left)))
           (scarp (bank-section ,pos side ,half-width ,care margin))
-          (bed-n (* left (swizzle scarp :y)))
+          (bed-n (* left (+ (swizzle scarp :y) (swizzle strip :z))))
           (grade (+ bed-n block-n))
           (sunlight (grit-sun ,phase lod sun normal grade loose stone))
           ;; The root mat above the cut is fibrous and rough. Broken
@@ -419,7 +424,7 @@
                    (* 2.7 pore)))
           (lip (* (smoothstep -0.098 0.068 edge)
                   (- 1.0 (smoothstep 0.19 0.51 edge))))
-          (sod (turf-layer edge))
+          (sod (max (turf-layer edge) median))
           (slope (+ grade (* loose (swizzle clast :xy))
                     (* fine (- 1.0 (* 0.7 fresh)) (swizzle matrix :xy))
                     (* (+ 0.05 (* 0.16 bank))
@@ -441,7 +446,10 @@
           (blade-tip (mix (vec3 0.128 0.136 0.032)
                           (vec3 0.56 0.389 0.136)
                           (smoothstep 0.21 0.87 blade)))
-          (pile (mix loam blade-tip (smoothstep 0.08 0.84 blade)))
+          (live (mix (vec3 0.106 0.091 0.034) (vec3 0.285 0.247 0.089)
+                     (smoothstep 0.16 0.94 blade)))
+          (pile (mix loam (mix blade-tip live median)
+                     (smoothstep 0.08 0.84 blade)))
           (plain (* (mix soil-tone pile sod) light))
           (ao (* (- 1.0 (* 0.26 hole))
                  (clamp (+ 0.98 level (* 0.27 loose grit)) 0.43 1.0)

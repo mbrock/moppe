@@ -207,6 +207,9 @@
                                 (lod (+ 0.8 (* 0.24 r2)))
                                 (chips (grit-at phase lod))
                                 (fines (sand-at phase (+ lod 2.0)))
+                                (strip (cart-sod along side half
+                                            (if trail (path-print code) 0.0)))
+                                (median (swizzle strip :x))
                                 (mixing (if trail
                                            (grit-share
                                              (abs (wheel-line along side half
@@ -215,10 +218,13 @@
                                            (road-grit along side half
                                              (swizzle measure :w))))
                                 (cover (- 1.0 (smoothstep 0.018 0.18 rim)))
-                                (sod (if trail (turf-layer rim) 0.0))
+                                (sod (if trail (max median (turf-layer rim))
+                                         0.0))
                                 (tuft (only-where (> sod 0.0) 0.0
                                         (turf-relief (turf-sample phase lod)))))
-                           (+ (* mixing (swizzle chips :z)
+                           (+ (swizzle strip :y)
+                              (* mixing (- 1.0 (* 0.77 median))
+                                 (swizzle chips :z)
                                  (if trail 1.0 cover))
                               (* sod tuft)
                               (* 0.86 cover (swizzle fines :z))))))
