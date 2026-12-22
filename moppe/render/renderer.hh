@@ -859,6 +859,10 @@ namespace moppe {
                  std::uint32_t (width_pts () * scale_factor ()),
                  std::uint32_t (height_pts () * scale_factor ()) };
       }
+      // Active scene before resolve, valid between begin and end_frame.
+      virtual Viewport scene_pixels () const {
+        return viewport_pixels ();
+      }
 
     protected:
       void clear_cached_textures () {

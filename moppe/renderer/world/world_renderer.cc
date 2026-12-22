@@ -624,6 +624,10 @@ namespace moppe::nhal::world {
     return m_frame.viewport_pixels ();
   }
 
+  render::Viewport WorldRenderer::scene_pixels () const {
+    return { 0, 0, m_frame.scene_width (), m_frame.scene_height () };
+  }
+
   int WorldRenderer::width_pts () const {
     return m_frame.width_pts ();
   }

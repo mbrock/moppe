@@ -161,6 +161,7 @@ namespace moppe::nhal::world {
     void reset_temporal_state () override;
     void set_aspect_limit (float maximum) override;
     render::Viewport viewport_pixels () const override;
+    render::Viewport scene_pixels () const override;
     int width_pts () const override;
     int height_pts () const override;
     float scale_factor () const override;

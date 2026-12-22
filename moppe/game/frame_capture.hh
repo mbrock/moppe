@@ -122,7 +122,7 @@ namespace moppe::game {
     // Ends any video being recorded, before quitting.
     void finish_video ();
 
-    // Before a frame of play is begun: asks the renderer for the still
+    // After begin_frame succeeds, asks the renderer for the still
     // when its delay is up, for a requested snapshot (with its pose, at
     // `play_time` under `sun_height`, daylight.hh's old reading of the
     // sun: a half at the horizon), and for a video's frame. Returns
@@ -160,7 +160,8 @@ namespace moppe::game {
     std::string record_shot_pose (const FrameView& frame,
                                   const std::string& path,
                                   const SnapshotContext& context,
-                                  render::Viewport viewport);
+                                  render::Viewport viewport,
+                                  render::Viewport scene);
 
     std::string m_screenshot_path;
     int m_screenshot_frames = 0;

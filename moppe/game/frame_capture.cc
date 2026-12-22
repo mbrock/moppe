@@ -90,8 +90,8 @@ namespace moppe::game {
     if (m_snapshot_requested) {
       m_snapshot_requested = false;
       const std::string path = next_snapshot_path ();
-      const auto json =
-        record_shot_pose (frame, path, context, r.viewport_pixels ());
+      const auto json = record_shot_pose (
+        frame, path, context, r.viewport_pixels (), r.scene_pixels ());
       r.request_screenshot (path, json);
       if (m_annotate) {
         m_note.emplace (SnapshotNote { path, json, {} });
@@ -284,7 +284,8 @@ namespace moppe::game {
   std::string FrameCapture::record_shot_pose (const FrameView& frame,
                                               const std::string& path,
                                               const SnapshotContext& context,
-                                              render::Viewport viewport) {
+                                              render::Viewport viewport,
+                                              render::Viewport scene) {
     namespace fs = std::filesystem;
     const auto name = fs::path (path).stem ().string ();
     const auto& camera = frame.camera;
@@ -424,7 +425,9 @@ namespace moppe::game {
                                                       : "helmet")
          << "\"},"
          << "\n  \"render\": {\"width_px\": " << viewport.width
-         << ", \"height_px\": " << viewport.height << ", \"scene_scale\": "
+         << ", \"height_px\": " << viewport.height
+         << ", \"scene_width_px\": " << scene.width
+         << ", \"scene_height_px\": " << scene.height << ", \"scene_scale\": "
          << graphics.scene_scale.numerical_value_in (one)
          << ", \"scale_override\": "
          << graphics.render_scale_override.numerical_value_in (one)

@@ -274,49 +274,6 @@ namespace moppe {
         }
       }
 
-      // Start text input only after the clean frame reaches the recorder.
-      const bool editing_note = m_capture.editing_note ();
-      const bool captured =
-        m_capture.before_frame (r,
-                                frame,
-                                { generated_world (),
-                                  m_sky,
-                                  logic ().m_day_hours,
-                                  logic ().m_total_time,
-                                  subject_position (),
-                                  logic ().m_on_moon },
-                                selected.scene == PlayScene::opening,
-                                audio);
-      // One row per recorded frame. The study can follow skipped time
-      // and cuts without advancing the simulation while drawing.
-      if (static const bool report = environment ("MOPPE_BODY_REPORT");
-          report && m_capture.took_video_frame ()) {
-        const auto b = logic ().m_body.pose ();
-        const auto value = [] (auto q) { return q.numerical_value_in (one); };
-        std::fprintf (stderr,
-                      "body %.6f %d %.5f %.3f %.5f %.5f %.5f %.5f %d "
-                      "%.5f %.3f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f\n",
-                      seconds_into_play (logic ().m_total_time),
-                      static_cast<int> (logic ().m_doing.way),
-                      value (b.breath_phase),
-                      60.f * b.breath_rate.numerical_value_in (one / u::s),
-                      value (b.breath),
-                      value (b.depth),
-                      value (b.inhale),
-                      value (b.exhale),
-                      b.held,
-                      value (b.heart_phase),
-                      60.f * b.heart_rate.numerical_value_in (one / u::s),
-                      value (b.pulse),
-                      value (b.tension),
-                      value (b.arousal),
-                      value (b.stamina),
-                      value (b.fatigue),
-                      value (b.hunger),
-                      value (b.sauna_need),
-                      value (logic ().m_fabric.saturation));
-      }
-      m_studio.before_frame (r);
       render::FrameParams params = frame_params_for (frame);
       // Paving and reflected light use the eaves in fair weather too.
       if (!on_moon) {
@@ -445,6 +402,51 @@ namespace moppe {
           throw std::runtime_error ("video: drawable lost during audio take");
         return;
       }
+      // Only a successful begin knows the current scene resolution.
+      // Keep requests pending through a missed drawable.
+      // Start text input only after the clean frame reaches the recorder.
+      const bool editing_note = m_capture.editing_note ();
+      const bool captured =
+        m_capture.before_frame (r,
+                                frame,
+                                { generated_world (),
+                                  m_sky,
+                                  logic ().m_day_hours,
+                                  logic ().m_total_time,
+                                  subject_position (),
+                                  logic ().m_on_moon },
+                                selected.scene == PlayScene::opening,
+                                audio);
+      // One row per recorded frame. The study can follow skipped time
+      // and cuts without advancing the simulation while drawing.
+      if (static const bool report = environment ("MOPPE_BODY_REPORT");
+          report && m_capture.took_video_frame ()) {
+        const auto b = logic ().m_body.pose ();
+        const auto value = [] (auto q) { return q.numerical_value_in (one); };
+        std::fprintf (stderr,
+                      "body %.6f %d %.5f %.3f %.5f %.5f %.5f %.5f %d "
+                      "%.5f %.3f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f\n",
+                      seconds_into_play (logic ().m_total_time),
+                      static_cast<int> (logic ().m_doing.way),
+                      value (b.breath_phase),
+                      60.f * b.breath_rate.numerical_value_in (one / u::s),
+                      value (b.breath),
+                      value (b.depth),
+                      value (b.inhale),
+                      value (b.exhale),
+                      b.held,
+                      value (b.heart_phase),
+                      60.f * b.heart_rate.numerical_value_in (one / u::s),
+                      value (b.pulse),
+                      value (b.tension),
+                      value (b.arousal),
+                      value (b.stamina),
+                      value (b.fatigue),
+                      value (b.hunger),
+                      value (b.sauna_need),
+                      value (logic ().m_fabric.saturation));
+      }
+      m_studio.before_frame (r);
       {
         // The sun may see the wearer first. Share one wardrobe frame
         // through caster collection and the subsequent colour pass.

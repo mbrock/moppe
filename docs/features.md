@@ -1005,7 +1005,10 @@ build, test, and change the code; read this when working on a feature.
   so the original image can travel alone. The metadata includes the build,
   seed, generation profile, world dimensions and tag, in-game clock, elapsed
   time, weather, player and camera positions, view directions, vertical field
-  of view, clipping distances and viewport. The render section records
+  of view, clipping distances and viewport. The render section gives the
+  active scene size before temporal resolve in `scene_width_px` and
+  `scene_height_px`. Compare these with the viewport's `width_px` and
+  `height_px` when reproducing a particular pixel footprint. It records
   `contact_view` and `rock_view` using the spellings accepted by
   `MOPPE_CONTACT` and `MOPPE_ROCK`. When driving, the report also
   records the vehicle's position and orientation independently of the camera,
