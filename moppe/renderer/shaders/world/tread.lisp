@@ -1,4 +1,6 @@
-;;; A way worn through the turf. The survey gives a centre line, a
+;;; A way worn through the turf where nobody surveyed one: a garden
+;;; walk, a drive or a race course. Planned ways, down to the narrowest
+;;; footpath, are in roadbed.lisp. The survey gives a centre line, a
 ;;; cut and a crossfall. Travel leaves compacted fines in the middle,
 ;;; pushes loose till to the sides and opens a face under the roots.
 ;;; The planted edge, the scatter and the material read one margin.
@@ -17,35 +19,16 @@
 (define-shader-function tread-print (word)
   (float (logand (shift-right word (uint 16)) (uint 255))))
 
-(define-shader-function path-tag (print-style faint)
-  (- -1.0 print-style (* 3.0 faint)))
-
-(define-shader-function path-faint (code)
-  (step 3.5 (- 0.0 code)))
+(define-shader-function path-tag (print-style)
+  (- -1.0 print-style))
 
 (define-shader-function path-print (code)
-  (max 0.0 (floor (- -0.5 code (* 3.0 (path-faint code))))))
-
-;;; Height and derivative across the little bank, in metres and m/m.
-;;; Keep the survey at the centre, including its drainage plane. On a
-;;; sidehill leave the lower side open. See RoadSurface::nearest.
-(define-shader-function trail-bank (across half tilt wear)
-  (let* ((d (/ (abs across) (max 0.01 half)))
-         (side (if (< across 0.0) -1.0 1.0))
-         (rise (clamp (/ (- d 0.62) 0.46) 0.0 1.0))
-         (fall (clamp (/ (- d 1.08) 0.40) 0.0 1.0))
-         (lip (* (min (* 0.095 half) 0.075) (+ 0.5 (* 0.5 wear))
-                 (clamp (+ 1.0 (* 20.0 side tilt)) 0.0 1.0))))
-    (* (if (> half 0.01) lip 0.0)
-       (vec2 (- (smoothstep 0.62 1.08 d) (smoothstep 1.08 1.48 d))
-                 (* (/ (* 6.0 side) (max 0.01 half))
-                    (- (/ (* rise (- 1.0 rise)) 0.46)
-                       (/ (* fall (- 1.0 fall)) 0.40)))))))
+  (max 0.0 (floor (- -0.5 code))))
 
 ;;; The walked width changes slowly with use. On either bank short
 ;;; tongues of roots hold together. Their phase belongs to the field,
 ;;; even at the junction of two independently surveyed paths.
-(define-shader-function path-margin (xz across along half-width faint passage)
+(define-shader-function path-margin (xz across along half-width passage)
   (let* ((care (swizzle passage :y))
          (wear (swizzle passage :x))
          (width (min 1.0 (* 1.5 half-width)))
@@ -54,7 +37,7 @@
          (reach (mix (+ 0.74 (* 0.15 wear) (* 0.10 care)) 1.0
                      (step 1.99 half-width)))
          (d (- (abs across) (* half-width reach) (* width sweep)))
-         (ragged (mix (+ 0.45 (* 0.09 faint)) 0.26 care))
+         (ragged (mix 0.45 0.26 care))
          (root (only-where (< (abs d) 0.47) 0.0
                  (+ (* 0.85 (- (value-noise (* xz 0.75)) 0.5))
                     (* 0.34 (- (value-noise (* xz 3.25)) 0.5))
@@ -89,12 +72,12 @@
                    (- (* (+ u 0.79) cut) (* (- u 0.79) heap)))))
     (vec2 height grade)))
 
-(define-shader-function path-section (xz across along half-width faint passage)
+(define-shader-function path-section (xz across along half-width passage)
   (bank-section xz across half-width passage
-                (path-margin xz across along half-width faint passage)))
+                (path-margin xz across along half-width passage)))
 
-(define-shader-function path-bed (xz across along half-width faint passage)
-  (swizzle (path-section xz across along half-width faint passage) :x))
+(define-shader-function path-bed (xz across along half-width passage)
+  (swizzle (path-section xz across along half-width passage) :x))
 
 ;;; One rubber block, rounded by wear. The returned distance and
 ;;; outward gradient are in the plane of the tyre, first along it,
@@ -240,7 +223,7 @@
 ;;; alternating feet in phase where that short odometer turns over.
 ;;; Small changes of gait follow the full distance, drying follows
 ;;; the soil so the feet disappear first from the hard patches.
-(define-shader-function old-step (xz line along station passage faint pixel)
+(define-shader-function old-step (xz line along station passage pixel)
   (let* ((steps (* station (/ 14.0 9.0)))
          (foot (if (< (fract (* steps 0.5)) 0.5) -1.0 1.0))
          (phase (* (- (fract steps) 0.5) (/ 9.0 14.0)))
@@ -256,7 +239,7 @@
              (soft (smoothstep 0.31 0.84 (+ damp (* 0.32 crumb))))
              (lay (smoothstep 0.035 0.42 (swizzle passage :x)))
              (clear (- 1.0 (smoothstep 0.013 0.032 pixel)))
-             (depth (* lay clear (- 1.0 (* 0.36 faint))
+             (depth (* lay clear
                        (+ 0.0026 (* 0.008 soft))))
              (p (vec2 (+ x (* splay y)) (- y (* splay x))))
              (bars (* 0.24 (- 1.0 (smoothstep 0.004 0.018 pixel))))
@@ -276,7 +259,7 @@
          (line (wheel-line along across half-width print-style)))
     (only-where (= print-style 1.0)
         (old-wheel xz line across (> print-style 1.5) station passage pixel)
-      (old-step xz line along station passage (path-faint code) pixel))))
+      (old-step xz line along station passage pixel))))
 
 ;;; The third column of GroundAtlas is a pair of sediment samples.
 ;;; Its channels are signed height, both grades, and mineral response.
@@ -365,8 +348,7 @@
   `(let* ((on (swizzle ,travel :x))
           (side (swizzle ,travel :y))
           (line (wheel-line on side ,half-width (path-print ,code)))
-          (margin (path-margin ,pos side on ,half-width
-                               (path-faint ,code) ,care))
+          (margin (path-margin ,pos side on ,half-width ,care))
           (wear (swizzle ,care :x))
           (press (- 1.0 (smoothstep 0.08 0.5 (abs line))))
           (bank (smoothstep -0.31 0.04 margin))

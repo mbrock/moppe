@@ -2,23 +2,25 @@
 
 #include <moppe/render/ground_contact.hh>
 #include <moppe/shared/machine_id.hh>
+#include <moppe/terrain/roadbed.hh>
 
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <vector>
 
-namespace moppe::terrain {
-  enum class WayTier : std::uint8_t;
-}
-
 namespace moppe::game {
+  // How far the top course of an unsealed way gives under a very heavy
+  // wheel.
+  meters_t top_course_yield (meters_t half_width,
+                             const terrain::BedGround& ground);
+
   // The normal load measured by the wheel joint's ground contacts.
   struct TyreLoad {
     meters_t half_width {}, radius {};
     newtons_t force {};
     proportion_t skid {};
-    terrain::WayTier tier {};
+    meters_t yield {};
     proportion_t wear {};
 
     pascals_t pressure () const;

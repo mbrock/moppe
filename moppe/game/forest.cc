@@ -1482,19 +1482,23 @@ namespace moppe::game {
     };
 
     const terrain::RoadSurface& roads = generated.road_surface ();
-    // A driver on a country road can see round the bend. A forest track
-    // only keeps its own shoulder clear.
-    const auto verge_of = [] (const terrain::RoadSample& road) {
-      if (road.kind == terrain::Road::Kind::Footpath)
-        return 0.25f * u::m;
-      switch (road.tier) {
-      case terrain::WayTier::Highway:
+    // Where two carts meet a driver must see round the bend. A track only
+    // keeps its own shoulder clear, a walk hardly that. The people who
+    // look after a way also cut it back a little farther.
+    const auto verge_of = [&roads] (const terrain::RoadSample& road) {
+      if (road.tier == terrain::WayTier::Highway)
         return 4.5f * u::m;
-      case terrain::WayTier::CountryRoad:
-        return 2.2f * u::m;
-      default:
-        return 0.60f * u::m;
-      }
+      const auto room = terrain::by_width<meters_t> (
+        road.half_width, 2.2f * u::m, 0.60f * u::m, 0.25f * u::m);
+      if (road.paved || road.bridge)
+        return room;
+      const auto care = roads.tread_use (road).upkeep.numerical_value_in (one);
+      return room * (1.0f + 0.15f * care);
+    };
+    // One pair of wheels at most: the forest stands right beside them.
+    const auto close_set = [] (const terrain::RoadSample& road) {
+      return road.found && !road.paved &&
+             terrain::single_track (road.half_width) > .5f * proportion[one];
     };
     // A spruce carries live limbs almost to the ground. Grow
     // smaller trees on the cleared shoulder. Let older ones
@@ -1717,8 +1721,10 @@ namespace moppe::game {
             site.size = woodland::size_for_age (site.age, c.identity);
           } else {
             const bool recent_cut =
-              road.found && road.tier == terrain::WayTier::ForestTrack &&
-              !road.bridge && margin < 2.10f * u::m;
+              close_set (road) && !road.bridge &&
+              margin <
+                terrain::by_width<meters_t> (
+                  road.half_width, 2.10f * u::m, 2.10f * u::m, 0.9f * u::m);
             woodland::mature (site, c, recent_cut);
           }
 
@@ -1752,7 +1758,7 @@ namespace moppe::game {
           if (road.found && !orchard) {
             light_verge (inst, margin);
             lean_to_light (inst, road, margin);
-            if (road.tier == terrain::WayTier::ForestTrack)
+            if (close_set (road))
               fit_verge (inst, margin);
           }
           append (inst, tree_id);

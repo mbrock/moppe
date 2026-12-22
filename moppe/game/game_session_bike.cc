@@ -30,26 +30,27 @@ namespace moppe::game {
     return std::isfinite (p.numerical_value_in (si::pascal)) ? p : pascals_t {};
   }
 
+  // These are tuning parameters for the top course. Rolled gravel yields
+  // less than a track or a path through loose soil. Mud and dry sand
+  // give, stones hold, and on bare rock a tyre leaves nothing.
+  meters_t top_course_yield (meters_t half_width,
+                             const terrain::BedGround& ground) {
+    const auto share = [] (proportion_t p) {
+      return p.numerical_value_in (one);
+    };
+    return terrain::by_width<meters_t> (
+             half_width, .006f * u::m, .013f * u::m, .017f * u::m) *
+           std::clamp ((.80f + .70f * share (ground.damp)) *
+                         (1.20f - .45f * share (ground.stone)),
+                       .5f,
+                       1.6f) *
+           (1.f - .95f * share (ground.rock));
+  }
+
   render::RutSection TyreLoad::imprint () const {
-    // These are tuning parameters for the top course. The packed road
-    // yields less than a forest track or a path through loose soil.
-    meters_t yield {};
-    switch (tier) {
-    case terrain::WayTier::Trail:
-    case terrain::WayTier::FaintPath:
-      yield = .017f * u::m;
-      break;
-    case terrain::WayTier::ForestTrack:
-      yield = .013f * u::m;
-      break;
-    case terrain::WayTier::CountryRoad:
-      yield = .006f * u::m;
-      break;
-    default:
-      return {};
-    }
     const auto p = pressure ();
-    if (!(p > pascals_t {}) || !std::isfinite (skid.numerical_value_in (one)) ||
+    if (!(yield > meters_t {}) || !(p > pascals_t {}) ||
+        !std::isfinite (skid.numerical_value_in (one)) ||
         !std::isfinite (wear.numerical_value_in (one)))
       return {};
     const auto slip = std::clamp (skid.numerical_value_in (one), 0.f, 1.f);
@@ -222,7 +223,8 @@ namespace moppe::game::session_detail {
                          .radius = radius,
                          .force = state.rear_load,
                          .skid = state.skid,
-                         .tier = lane.tier,
+                         .yield = top_course_yield (lane.half_width,
+                                                    roads->bed_ground (lane)),
                          .wear = roads->tread_use (lane).wear } };
   }
 

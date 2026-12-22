@@ -678,25 +678,33 @@ namespace moppe::game {
                              0.f,
                              1.f) *
                  proportion[one],
-        .lime = lime * proportion[one]
+        .lime = lime * proportion[one],
+        .rock = rock * proportion[one],
+        .wood = read.template operator()<map::forest_cover> () * proportion[one]
       };
       return ground;
     });
-    // One line a place: where, then damp, stone, care and lime.
+    // One line a place: where, damp, stone, care, lime, rock and wood,
+    // then the height, the half width and how the way lies.
     if (environment ("MOPPE_ROAD_GROUND"))
       for (const auto& road : m_roads.roads)
         for (const auto& p : road.points) {
           const auto lane = m_road_surface.nearest (terrain::wrap (p, period));
-          if (lane.kind != terrain::Road::Kind::Road || lane.paved)
+          if (!lane.found || lane.paved || lane.bridge || lane.tunnel)
             continue;
           const auto ground = m_road_surface.bed_ground (lane);
           std::cerr << "RG " << meters_value (x_of (p)) << ' '
                     << meters_value (z_of (p));
-          for (const auto share :
-               { ground.damp, ground.stone, ground.care, ground.lime })
+          for (const auto share : { ground.damp,
+                                    ground.stone,
+                                    ground.care,
+                                    ground.lime,
+                                    ground.rock,
+                                    ground.wood })
             std::cerr << ' ' << share.numerical_value_in (one);
           std::cerr << ' ' << terrain::surface_elevation_value (lane.centre)
-                    << ' ' << meters_value (lane.half_width) << '\n';
+                    << ' ' << meters_value (lane.half_width) << ' '
+                    << (lane.benched ? "benched" : "laid") << '\n';
         }
   }
 

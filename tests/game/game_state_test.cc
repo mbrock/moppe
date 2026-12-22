@@ -1196,7 +1196,7 @@ MOPPE_TEST (tyre_pressure_and_packing_control_how_far_the_track_yields) {
   TyreLoad wheel { .half_width = .065f * u::m,
                    .radius = .29f * u::m,
                    .force = 850.f * u::N,
-                   .tier = terrain::WayTier::Trail };
+                   .yield = .017f * u::m };
   const auto pressure = wheel.pressure ();
   MOPPE_CHECK (pressure > 81000.f * si::pascal &&
                pressure < 83000.f * si::pascal);
@@ -1205,12 +1205,12 @@ MOPPE_TEST (tyre_pressure_and_packing_control_how_far_the_track_yields) {
   wheel.wear = 1.f * proportion[one];
   MOPPE_CHECK (wheel.imprint ().depth < trail.depth);
   wheel.wear = {};
-  wheel.tier = terrain::WayTier::ForestTrack;
+  wheel.yield = .013f * u::m;
   const auto track = wheel.imprint ();
-  wheel.tier = terrain::WayTier::CountryRoad;
+  wheel.yield = .006f * u::m;
   const auto gravel = wheel.imprint ();
   MOPPE_CHECK (gravel.depth < track.depth && track.depth < trail.depth);
-  wheel.tier = terrain::WayTier::FaintPath;
+  wheel.yield = .017f * u::m;
   wheel.skid = 1.f * proportion[one];
   const auto slide = wheel.imprint ();
   MOPPE_CHECK (slide.depth > trail.depth && slide.berm > 2.f * trail.berm);
@@ -1228,25 +1228,44 @@ MOPPE_TEST (tyre_pressure_and_packing_control_how_far_the_track_yields) {
   MOPPE_CHECK (wheel.imprint () == render::RutSection {});
 }
 
+MOPPE_TEST (a_tyre_sinks_by_what_the_way_is_made_of) {
+  using namespace moppe;
+  using namespace moppe::game;
+  const terrain::BedGround plain;
+  const auto walk = top_course_yield (.85f * u::m, plain);
+  const auto track = top_course_yield (1.8f * u::m, plain);
+  const auto road = top_course_yield (3.f * u::m, plain);
+  MOPPE_CHECK (road < track && track < walk && walk < .02f * u::m);
+  const auto between = top_course_yield (2.4f * u::m, plain);
+  MOPPE_CHECK (road < between && between < track);
+  auto mire = plain, till = plain, slab = plain;
+  mire.damp = 1.f * proportion[one];
+  till.stone = 1.f * proportion[one];
+  slab.rock = 1.f * proportion[one];
+  MOPPE_CHECK (top_course_yield (1.8f * u::m, mire) > 1.2f * track);
+  MOPPE_CHECK (top_course_yield (1.8f * u::m, till) < .8f * track);
+  MOPPE_CHECK (top_course_yield (1.8f * u::m, slab) < .1f * track);
+}
+
 MOPPE_TEST (tyre_rolling_work_follows_the_soil_moved_per_metre) {
   using namespace moppe;
   using namespace moppe::game;
   TyreLoad wheel { .half_width = .065f * u::m,
                    .radius = .29f * u::m,
                    .force = 850.f * u::N,
-                   .tier = terrain::WayTier::Trail };
+                   .yield = .017f * u::m };
   const auto trail = wheel.resistance ();
   const newtons_t loss = trail * wheel.force;
   MOPPE_CHECK (loss > 20.f * u::N && loss < 21.f * u::N);
   wheel.wear = 1.f * proportion[one];
   MOPPE_CHECK (wheel.resistance () < trail);
   wheel.wear = {};
-  wheel.tier = terrain::WayTier::CountryRoad;
+  wheel.yield = .006f * u::m;
   const newtons_t gravel = wheel.resistance () * wheel.force;
   MOPPE_CHECK (gravel > 7.f * u::N && gravel < 8.f * u::N);
-  wheel.tier = terrain::WayTier::Highway;
+  wheel.yield = {};
   MOPPE_CHECK (wheel.resistance () == rolling_resistance_t {});
-  wheel.tier = terrain::WayTier::FaintPath;
+  wheel.yield = .017f * u::m;
   constexpr auto cap = .025f * isq::rolling_resistance_factor[one];
   for (const scale_factor_t scale : { .1f * scale_factor[one],
                                       1.f * scale_factor[one],
@@ -1270,7 +1289,7 @@ MOPPE_TEST (tyre_ruts_balance_the_mass_of_the_bed_and_both_berms) {
   TyreLoad wheel { .half_width = w,
                    .radius = .29f * u::m,
                    .force = 850.f * u::N,
-                   .tier = terrain::WayTier::Trail };
+                   .yield = .017f * u::m };
   const auto rolling = wheel.imprint ();
   wheel.skid = 1.f * proportion[one];
   const auto sliding = wheel.imprint ();
@@ -1351,7 +1370,7 @@ MOPPE_TEST (tyre_stations_follow_the_wheel_through_bends_and_stops) {
   TyreLoad tyre { .half_width = .065f * u::m,
                   .radius = .29f * u::m,
                   .force = 850.f * u::N,
-                  .tier = terrain::WayTier::Trail };
+                  .yield = .017f * u::m };
   const auto wheel = [&] (plan_position_t at, proportion_t skid = {}) {
     tyre.skid = skid;
     trace.roll (Machine::bike, at, tyre);
@@ -1459,7 +1478,7 @@ MOPPE_TEST (tyre_marks_only_follow_the_grounded_bike_on_loose_ways) {
               { .half_width = .065f * u::m,
                 .radius = .29f * u::m,
                 .force = 850.f * u::N,
-                .tier = terrain::WayTier::Trail });
+                .yield = .017f * u::m });
   MOPPE_CHECK (std::ranges::equal (trace.marks (), kept));
   start (50.f * u::m, 30.f * u::m);
   ride (15);

@@ -44,13 +44,13 @@
               (hw (road-point-half-width way))
               (on (road-point-along way))
               (passage (road-point-passage way))
-              (faint (road-point-faint way))
               (path (> (road-point-footpath way) 0.5))
-              (margin (if path (path-margin place ac on hw faint passage)
+              (margin (if path (path-margin place ac on hw passage)
                           (if (> (road-point-paved way) 0.5) (- (abs ac) hw)
                               (roadbed-edge
                                 (roadbed-at on ac hw (road-point-shoulder way)
-                                            (road-point-ground way))))))
+                                            (road-point-ground way)
+                                            (road-point-cover way))))))
               (worn (and (not path) (< (road-point-paved way) 0.5)))
               (strip (cart-sod on ac hw (if path (road-point-print-style way)
                                               0.0)))
@@ -88,12 +88,12 @@
                   (outward (* (if (< ac 0.0) -1.0 1.0)
                           (vec2 (- 0.0 (swizzle along :y)) (swizzle along :x))))
                   (level
-                    (if path
+                    (if (or path (> (road-point-bench way) 0.5))
                         (let* ((base (sward-plane place)))
                           (if (> (road-point-bench way) 0.5)
                               (bank-plane place way paint outward base)
-                              (+ base (vec3 (path-bed place ac on hw faint
-                                                      passage) 0.0 0.0))))
+                              (+ base (vec3 (path-bed place ac on hw passage)
+                                            0.0 0.0))))
                         (swizzle (wayside-plane place way paint) :xyz)))
                   (p (vec3 (swizzle place :x) (swizzle level :x)
                            (swizzle place :y)))

@@ -835,16 +835,25 @@ build, test, and change the code; read this when working on a feature.
   spacing. The ribbon's outer rows
   follow the field under the guardrail feet. Up close, the asphalt grain,
   patches and highway paint resolve in road coordinates.
-  Unsealed roads take their character from the land. Every segment
-  records the soil's water, how stony it is, any limestone, and how well
-  the traffic pays for its upkeep (`RoadSurface::read_ground`). Wet
-  ground gives deep ruts that hold water after the rain. Rock gives a
-  shallow, stony bed with little turf. Limestone gravel is pale. A busy
-  road is graded smooth, and a quiet one grows a grassy middle. Slow
-  noise along the road varies each of these within a few dozen metres.
+  Unsealed ways, from a gravel road to a footpath, are one surface.
+  Its shape follows the width of the way and the land it crosses, with
+  no switch between types. As a way narrows, the two ruts draw together
+  into the one hollow of a walk (`by_width` in `roadbed.hh`). Every
+  segment records the soil's water, how stony it is, any limestone,
+  bedrock at the surface, the trees around, and how well the traffic
+  pays for its upkeep (`RoadSurface::read_ground`). Wet ground gives
+  deep ruts that hold water after the rain, and a footpath there breaks
+  up into black pools and tussocks. Stony ground gives a shallow bed
+  with little turf. Bedrock breaks through a thin bed, and a path over
+  it is only a line where the lichen has worn thin. Roots cross under
+  trees, dry sand is pale and dug out, and limestone gravel is white. A
+  busy road is graded smooth, and a quiet one grows a grassy middle.
+  Slow noise along the way varies each of these within a few dozen
+  metres. Walks, drives and race courses that nobody surveyed keep
+  their own surface (`tread.lisp`).
   `roadbed.lisp` draws the relief and `roadbed.cc` repeats it for the
-  wheels, so change the two together. `MOPPE_ROAD_GROUND=1` prints the
-  record for every segment. At a bridge, the nearest road and the deck
+  wheels and feet, so change the two together. `MOPPE_ROAD_GROUND=1`
+  prints the record for every segment. At a bridge, the nearest road and the deck
   over each triangle can differ. The mesh checks both in one bucket
   lookup, keeping the bank below the planks without filling the river.
   Overlapping routes can share one bridge or meet through gaps in

@@ -101,20 +101,79 @@ namespace moppe::terrain {
       return depth *
              (1.f - step (.22f * one, 1.f * one, ratio_t (u * u + v * v)));
     }
+
+    // A tree root across the way, at most one every 1.6 m in each lane.
+    // It is thick on the side of its tree and dives under at the other.
+    struct Root {
+      ratio_t cover;
+      meters_t top;
+    };
+
+    Root root (meters_t along,
+               meters_t x,
+               meters_t half,
+               ratio_t chance,
+               ratio_t pace,
+               Lane lane) {
+      const ratio_t turn = pace * (along / u::m);
+      const ratio_t number = floor<one> (turn);
+      const auto draw = [number, lane] (float row) {
+        return share (random ({ number, row * one }, lane));
+      };
+      if (draw (0.f) > chance)
+        return {};
+      const ratio_t a = x / u::m;
+      const meters_t on =
+        (turn - number - .32f - .36f * draw (1.f)) / pace * u::m -
+        (1.7f * (draw (2.f) - .5f) * a +
+         .30f * (share (wander (1.7f * a + 31.f * draw (3.f), lane)) - .5f)) *
+          u::m;
+      const auto rim = std::min (turn - number, number + 1.f - turn);
+      const bool left = draw (4.f) < .5f * one;
+      const auto thick = draw (5.f);
+      const meters_t girth =
+        (.017f + .040f * thick * thick) * u::m *
+        (1.f - .8f * step (-.5f * half, 1.1f * half, left ? -x : x));
+      const auto shape = heap (on, 2.1f * girth) *
+                         step (0.f * one, .16f * one, rim) *
+                         (1.f - step (1.3f * u::m, 1.8f * u::m, abs (x)));
+      return { shape, 1.1f * girth };
+    }
+  }
+
+  proportion_t single_track (meters_t half_width) {
+    return (1.f - bed::step (2.f * u::m, 2.8f * u::m, half_width))
+             .numerical_value_in (one) *
+           proportion[one];
+  }
+
+  proportion_t on_foot (meters_t half_width) {
+    return (1.f - bed::step (.95f * u::m, 1.65f * u::m, half_width))
+             .numerical_value_in (one) *
+           proportion[one];
   }
 
   meters_t roadbed_height (const BedSite& site) {
     using namespace bed;
     constexpr auto m = u::m;
+    const meters_t half = site.half_width;
     const ratio_t s = site.along / m, a = site.across / m;
+    const ratio_t foot = on_foot (half).numerical_value_in (one) * one;
+    const ratio_t track = single_track (half).numerical_value_in (one) * one;
+    const auto between = [track] (ratio_t wide, ratio_t slim) {
+      return wide + (slim - wide) * track;
+    };
+    const auto walk = [foot] (auto wheels, auto feet) {
+      return wheels + (feet - wheels) * foot;
+    };
     const meters_t drift =
+      (1.f + .35f * foot) *
       (.13f * sway (s * .11f) + .058f * sway (1.7f * one + s * .27f)) * m;
     const meters_t x = site.across - drift;
-    const auto narrow = 1.f - step (2.f * m, 2.8f * m, site.half_width);
-    const auto between = [narrow] (ratio_t wide, ratio_t slim) {
-      return wide + (slim - wide) * narrow;
-    };
-    const meters_t wheel = between (.95f * one, .78f * one) * m;
+    // The edges of a walk wander with it.
+    const meters_t lateral = site.across - foot * drift;
+    const meters_t wheel =
+      walk (between (.95f * one, .78f * one), 0.f * one) * m;
     const auto here =
       [s] (proportion_t field, ratio_t reach, ratio_t pace, Lane n) {
         return std::clamp (
@@ -128,48 +187,76 @@ namespace moppe::terrain {
     const auto stone = here (ground.stone, .46f * one, .027f * one, 58);
     const ratio_t care = ground.care.numerical_value_in (one) * one;
     const auto graded =
-      (1.f - .5f * narrow) *
+      (1.f - .5f * track) * (1.f - .5f * foot) *
       step (.66f * one,
             .97f * one,
             ratio_t (care + .40f * (share (wander (.007f * s, 59)) - .5f)));
     const auto clod = share (noise ({ 2.3f * s, 2.9f * a }, 44)) - .5f;
     const auto crumb = share (noise ({ 5.3f * s, 6.1f * a }, 55)) - .5f;
     const auto crust = share (noise ({ 12.f * s, 13.f * a }, 56)) - .5f;
+    const auto broad = share (noise ({ .61f * s, .97f * a }, 43)) - .5f;
+    const ratio_t rock = ground.rock.numerical_value_in (one) * one *
+                         walk (between (.50f * one, .74f * one), 1.f * one) *
+                         (1.f - .6f * graded);
+    const auto slab = step (
+      .48f * one, .62f * one, ratio_t (rock + .70f * broad + .22f * clod));
+    const auto sandy =
+      (1.f - damp) * (1.f - step (.14f * one, .42f * one, stone));
     const meters_t d =
       abs (abs (x) - wheel) + (.09f * clod + .09f * crumb + .05f * crust) * m;
     const bool left = site.across < meters_t {};
-    const auto wear = wander (.13f * s, x < meters_t {} ? 41 : 42);
-    const auto give =
-      (.62f + 1.45f * damp) * (1.f - .62f * stone) * (1.f - .74f * graded);
+    // The two ruts wear on their own. A walk has only one hollow.
+    const auto wear =
+      walk (ratio_t (share (wander (.13f * s, x < meters_t {} ? 41 : 42))),
+            ratio_t (share (wander (.13f * s, 41))));
+    const auto give = (.62f + 1.45f * damp + .55f * sandy) *
+                      (1.f - .62f * stone) * (1.f - .74f * graded) *
+                      (1.f - .94f * slab);
     const meters_t depth =
-      std::min (.21f * one,
-                ratio_t (between (.115f * one, .098f * one) * give *
-                         (.18f + .95f * share (wear)))) *
+      std::min (
+        ratio_t (walk (.21f * one, .16f * one)),
+        ratio_t (walk (between (.115f * one, .098f * one), .088f * one) * give *
+                 (walk (.18f * one, .06f * one) + .95f * share (wear)))) *
       m;
-    const auto trough =
-      1.f - step ((.10f + .06f * damp) * m, (.28f + .09f * damp) * m, d);
-    const auto berm = heap (d - .45f * m, .21f * m);
-    const auto broad = share (noise ({ .61f * s, .97f * a }, 43)) - .5f;
-    const auto rough = (.72f + .80f * stone) * (1.f - .55f * graded);
-    const meters_t lumps = rough *
-                           (.044f * broad + .026f * clod + .017f * crumb) *
-                           (1.f - .65f * trough) * m;
+    const meters_t floor_edge = walk (meters_t ((.10f + .06f * damp) * m),
+                                      meters_t ((.24f + .10f * damp) * half));
+    const meters_t wall_edge = walk (meters_t ((.28f + .09f * damp) * m),
+                                     meters_t ((.74f + .14f * damp) * half));
+    const auto trough = 1.f - step (floor_edge, wall_edge, d);
+    const auto berm =
+      heap (d - walk (.45f * m, .98f * half), walk (.21f * m, .28f * half));
+    const auto rough = (.72f + .80f * stone) * (1.f - .55f * graded) *
+                       (1.f - .25f * foot) * (1.f - .7f * slab);
+    const meters_t lumps =
+      (rough * (.044f * broad + .026f * clod + .017f * crumb) *
+         (1.f - .65f * trough) +
+       slab * (.050f * broad + .010f * crumb)) *
+      m;
 
-    const meters_t crumbs = .011f * crust * (1.f - .4f * trough) * m;
+    const meters_t crumbs =
+      .011f * crust * (1.f - .4f * trough) * (1.f - .6f * slab) * m;
 
     const auto barren = step (.62f * one, 1.f * one, stone) * (1.f - damp);
-    const auto creep = share (wander (.17f * s, left ? 49 : 50));
+    const auto right = step (-.3f * m, .3f * m, site.across);
+    const auto creep = share (wander (.17f * s, 49)) * (1.f - right) +
+                       share (wander (.17f * s, 50)) * right;
     const auto ragged = share (noise ({ 1.25f * s, 1.7f * a }, 51)) - .5f;
-    const meters_t v =
-      abs (site.across) - site.half_width +
-      (between (.30f, 0.f) * (1.f - .8f * graded) +
-       between (.62f * one, .25f * one) * creep * (1.f - .75f * graded) +
-       .46f * ragged + .13f * crumb - .48f * barren) *
-        m;
+    // People step round a wet place, and the way grows wider there.
+    const meters_t skirt =
+      .34f * foot * step (.50f * one, .95f * one, damp) * half;
+    const meters_t v = abs (lateral) - half - skirt +
+                       (between (.30f, 0.f) * (1.f - .8f * graded) +
+                        walk (between (.62f * one, .25f * one), .12f * one) *
+                          creep * (1.f - .75f * graded) +
+                        walk (.46f * one, .28f * one) * ragged + .13f * crumb -
+                        walk (.48f * one, .20f * one) * barren) *
+                         m;
     const meters_t mat =
-      (.055f + .075f * share (wander (.41f * s, left ? 52 : 53))) * m;
-    const auto turf = step (-.045f * m, .085f * m, v);
+      (.055f + .075f * share (wander (.41f * s, left ? 52 : 53))) *
+      (1.f - .4f * foot) * m;
+    const auto turf = step (-.045f * m, .085f * m, v) * (1.f - slab);
     const meters_t windrow = heap (v + .36f * m, .30f * m) *
+                             (1.f - .75f * foot) *
                              (.022f + .026f * clod + .030f * graded) * m;
     const auto quiet =
       step (.36f * one,
@@ -178,13 +265,33 @@ namespace moppe::terrain {
                      .60f * (.72f - care) - .80f * graded - .40f * barren));
     const auto median =
       step (.22f * one, .52f * one, ratio_t (.80f * quiet + .62f * ragged)) *
-      (1.f - step (-.06f * m, .09f * m, abs (x) - (.37f + .26f * ragged) * m));
+      (1.f - step (-.06f * m, .09f * m, abs (x) - (.37f + .26f * ragged) * m)) *
+      (1.f - foot) * (1.f - slab);
+    // Tussocks stand in the mire, and one steps from one to the next.
+    const auto tussock =
+      foot * (1.f - slab) * step (.45f * one, .85f * one, damp) *
+      step (.13f * one,
+            .56f * one,
+            ratio_t (.55f * broad + clod + .30f * crumb + .10f * crust));
     const auto apron = 1.f - step (meters_t {},
                                    std::max (site.shoulder, .01f * m),
-                                   abs (site.across) - site.half_width);
-    const meters_t layer = between (.030f * one, .015f * one) * m;
+                                   abs (site.across) - half);
+    const meters_t layer =
+      between (.030f * one, .015f * one) * (1.f - foot) * m;
+    const ratio_t woods = ground.wood.numerical_value_in (one) * one *
+                          walk (between (0.f * one, .42f * one), .95f * one) *
+                          (1.f - .8f * graded) *
+                          (.25f + .85f * share (wander (.11f * s, 63)));
+    const auto first = root (site.along, x, half, woods, .625f * one, 61);
+    const auto second = root (site.along, x, half, woods, .43f * one, 62);
+    const auto raise = [&] (const Root& r) {
+      return r.cover * (r.top + .45f * depth * trough) * (1.f - slab);
+    };
     return apron * (layer + mat * turf + windrow + lumps + crumbs) +
-           .30f * depth * berm + .036f * median * m - depth * trough -
-           pothole (site.along, x, wheel, .14f + .66f * damp);
+           walk (.30f * one, .16f * one) * depth * berm + .036f * median * m +
+           tussock * (.060f * m + 1.05f * depth * trough) - depth * trough +
+           std::max (raise (first), raise (second)) -
+           (1.f - .45f * foot) * (1.f - slab) *
+             pothole (site.along, x, wheel, .14f + .66f * damp);
   }
 }

@@ -489,9 +489,18 @@ MOPPE_TEST (a_trail_benches_the_valley_side_and_sheds_water_downhill) {
   RoadSurface surface (net, square (500));
   // At z=200 the centre stands at 56 m. Across the tread the hillside
   // falls 20 cm per metre to the east; the bench falls just five.
-  MOPPE_CHECK_NEAR (ground_at (surface, 239.5f, 200, 56.1f), 56.025f, .001f);
-  MOPPE_CHECK_NEAR (ground_at (surface, 240.5f, 200, 55.9f), 55.975f, .001f);
-  MOPPE_CHECK_NEAR (ground_at (surface, 244, 200, 55.2f), 55.2f, .001f);
+  MOPPE_CHECK_NEAR (
+    formed_at (surface, plan_position (239.5f, 200), elevation (56.1f)),
+    56.025f,
+    .001f);
+  MOPPE_CHECK_NEAR (
+    formed_at (surface, plan_position (240.5f, 200), elevation (55.9f)),
+    55.975f,
+    .001f);
+  MOPPE_CHECK_NEAR (
+    formed_at (surface, plan_position (244, 200), elevation (55.2f)),
+    55.2f,
+    .001f);
 }
 
 // On a 20 m heightfield the old five-cell stencil bought a bridge
@@ -1210,7 +1219,7 @@ MOPPE_TEST (journeys_leave_wear_after_the_last_keeper_is_gone) {
   MOPPE_CHECK_NEAR (ground_at (surface, 130, 401.1f, 16), 19.935f, .0001f);
 }
 
-MOPPE_TEST (a_worn_bench_keeps_its_grade_and_drains_over_the_lower_edge) {
+MOPPE_TEST (a_walk_is_worn_into_its_surveyed_bench) {
   for (const auto tier : { WayTier::Trail, WayTier::FaintPath })
     for (const auto tilt : { -.05f, .05f }) {
       // The path climbs east across the seam. Reverse its crossfall
@@ -1226,23 +1235,29 @@ MOPPE_TEST (a_worn_bench_keeps_its_grade_and_drains_over_the_lower_edge) {
           .outslope = { tilt * grade[one], tilt * grade[one] } });
       const RoadSurface surface (network, square (500));
       const auto half = meters_value (tier_spec (tier).half_width);
-      const auto crest = std::min (half * .095f, .075f);
-      const auto section = [&] (float q) {
-        const auto across = q * half * (tilt < 0.f ? -1.f : 1.f);
-        const auto hit = surface.nearest (plan_position (0, 80.f + across));
-        MOPPE_CHECK (hit.benched && hit.grade > grade_t {});
+      // Wear is measured from the surveyed bench, tilt and all.
+      for (int i = -30; i <= 30; ++i) {
+        const auto across = float (i) * .05f * half;
+        const auto at = plan_position (0, 80.f + across);
+        const auto cut =
+          surface.nearest (at, nullptr, RoadSurface::Bed::Formed);
+        MOPPE_CHECK (cut.benched && cut.grade > grade_t {});
         const auto datum = 20.f + tilt * std::clamp (across, -half, half);
-        return surface_elevation_value (hit.bench_height) - datum;
-      };
-      MOPPE_CHECK_NEAR (section (0.f), 0.f, .00003f);
-      MOPPE_CHECK_NEAR (section (.62f), 0.f, .00003f);
-      MOPPE_CHECK_NEAR (section (.85f), crest * .5f, .00003f);
-      MOPPE_CHECK_NEAR (section (1.08f), crest, .00003f);
-      MOPPE_CHECK_NEAR (section (1.28f), crest * .5f, .00003f);
-      MOPPE_CHECK_NEAR (section (1.48f), 0.f, .00003f);
-      // A 5% tilt is packed to the nearest 1/32767.
-      for (int i = 0; i <= 30; ++i)
-        MOPPE_CHECK_NEAR (section (-i * .05f), 0.f, .00003f);
+        MOPPE_CHECK_NEAR (
+          surface_elevation_value (cut.bench_height), datum, .00003f);
+        const auto worn = surface.nearest (at);
+        const meters_t relief =
+          terrain::roadbed_height ({ .along = worn.along,
+                                     .across = worn.across,
+                                     .half_width = worn.half_width,
+                                     .shoulder = worn.shoulder,
+                                     .ground = surface.bed_ground (worn) });
+        MOPPE_CHECK_NEAR (surface_elevation_value (worn.bench_height),
+                          datum + meters_value (relief),
+                          .0001f);
+        if (std::abs (across) < .1f)
+          MOPPE_CHECK (relief < -.02f * u::m);
+      }
     }
 }
 
@@ -1684,9 +1699,18 @@ MOPPE_TEST (two_benches_cross_without_a_step_along_their_bisector) {
   };
   for (int order = 0; order < 2; ++order) {
     const RoadSurface surface (network, square (500.f));
-    MOPPE_CHECK_NEAR (ground_at (surface, 0.f, 80.f, 10.f), 20.f, .001f);
-    MOPPE_CHECK_NEAR (ground_at (surface, 5.f, 80.f, 10.f), 21.f, .001f);
-    MOPPE_CHECK_NEAR (ground_at (surface, 0.f, 75.f, 10.f), 19.f, .001f);
+    MOPPE_CHECK_NEAR (
+      formed_at (surface, plan_position (0.f, 80.f), elevation (10.f)),
+      20.f,
+      .001f);
+    MOPPE_CHECK_NEAR (
+      formed_at (surface, plan_position (5.f, 80.f), elevation (10.f)),
+      21.f,
+      .001f);
+    MOPPE_CHECK_NEAR (
+      formed_at (surface, plan_position (0.f, 75.f), elevation (10.f)),
+      19.f,
+      .001f);
     for (const float side : { 1.f, -1.f }) {
       auto last = ground_at (surface, 0.f, 81.f, 10.f);
       for (int i = 1; i <= 80; ++i) {
@@ -2126,26 +2150,96 @@ MOPPE_TEST (an_unsealed_road_is_rutted_and_edged_with_turf) {
   }
 }
 
+namespace {
+  constexpr proportion_t none {}, full = 1.f * proportion[one];
+  constexpr terrain::BedGround mire { .damp = full, .stone = none };
+  constexpr terrain::BedGround heath { .damp = none, .stone = none };
+  constexpr terrain::BedGround granite { .damp = none,
+                                         .stone = full,
+                                         .rock = full };
+  constexpr terrain::BedGround spruces { .stone = none, .wood = full };
+
+  // How deep the middle of a way lies on average, and how rough it is.
+  struct Hollow {
+    meters_t depth {}, spread {};
+  };
+  Hollow hollow (meters_t half_width, const terrain::BedGround& ground) {
+    meters_t sum {}, low = 1.f * u::m, high = -1.f * u::m;
+    constexpr int n = 1200;
+    for (int i = 0; i < n; ++i) {
+      const auto h =
+        terrain::roadbed_height ({ .along = float (i) * .31f * u::m,
+                                   .across = {},
+                                   .half_width = half_width,
+                                   .shoulder = .25f * u::m,
+                                   .ground = ground });
+      sum += h;
+      low = std::min (low, h);
+      high = std::max (high, h);
+    }
+    return { -sum / float (n), high - low };
+  }
+}
+
 MOPPE_TEST (a_worn_bed_has_no_cliffs_under_a_wheel) {
-  // The steepest thing in it is the crumbling edge of the turf, about
-  // as steep as earth stands. Step 1.6 cm at a time, at the start of a road and
-  // 90 km along it.
+  // The steepest things in it are the crumbling edge of the turf, about
+  // as steep as earth stands, and the round back of a root. Step 1.6 cm
+  // at a time, at the start of a way and 90 km along it.
   for (const auto start : { 0.f * u::m, 90000.f * u::m })
-    for (const bool track : { false, true })
-      for (meters_t across = -2.9f * u::m; across < 2.9f * u::m;
-           across += .173f * u::m) {
-        terrain::BedSite site { .along = start,
+    for (const auto half :
+         { .45f * u::m, .85f * u::m, 1.8f * u::m, 3.f * u::m })
+      for (const auto& ground :
+           { terrain::BedGround {}, mire, heath, granite, spruces })
+        for (meters_t across = -1.f * half; across < half;
+             across += .231f * half) {
+          terrain::BedSite site { .along = start,
+                                  .across = across,
+                                  .half_width = half,
+                                  .shoulder = .25f * half,
+                                  .ground = ground };
+          meters_t last = terrain::roadbed_height (site);
+          for (int i = 1; i < 400; ++i) {
+            site.along = start + float (i) * .015625f * u::m;
+            const meters_t next = terrain::roadbed_height (site);
+            MOPPE_CHECK (abs (next - last) < .034f * u::m);
+            MOPPE_CHECK (abs (next) < .42f * u::m);
+            last = next;
+          }
+        }
+}
+
+MOPPE_TEST (a_way_changes_little_by_little_as_it_narrows) {
+  // There is no width at which a road turns into a track or a track
+  // into a path. The steepest change is a turf edge passing by.
+  for (const auto& ground : { terrain::BedGround {}, mire, granite, spruces })
+    for (const auto along : { 3.7f * u::m, 41.3f * u::m, 977.f * u::m })
+      for (const auto across : { 0.f * u::m, .35f * u::m, -.8f * u::m }) {
+        terrain::BedSite site { .along = along,
                                 .across = across,
-                                .half_width = (track ? 1.8f : 3.f) * u::m,
-                                .shoulder = .75f * u::m };
+                                .half_width = .4f * u::m,
+                                .shoulder = .4f * u::m,
+                                .ground = ground };
         meters_t last = terrain::roadbed_height (site);
-        for (int i = 1; i < 400; ++i) {
-          site.along = start + float (i) * .015625f * u::m;
+        for (; site.half_width < 3.4f * u::m; site.half_width += .004f * u::m) {
           const meters_t next = terrain::roadbed_height (site);
-          MOPPE_CHECK (abs (next - last) < .028f * u::m);
+          MOPPE_CHECK (abs (next - last) < .010f * u::m);
           last = next;
         }
       }
+}
+
+MOPPE_TEST (a_walk_is_worn_by_what_it_crosses) {
+  constexpr auto half = .85f * u::m;
+  const auto bog = hollow (half, mire), sand = hollow (half, heath);
+  const auto rock = hollow (half, granite), roots = hollow (half, spruces);
+  // Peat gives way most, dry sand is dug out, bare rock is not.
+  MOPPE_CHECK (bog.depth > 1.2f * sand.depth);
+  MOPPE_CHECK (sand.depth > .03f * u::m);
+  MOPPE_CHECK (abs (rock.depth) < .015f * u::m);
+  // The same soil without the trees has nothing standing up in it.
+  auto open = spruces;
+  open.wood = {};
+  MOPPE_CHECK (roots.spread > hollow (half, open).spread + .02f * u::m);
 }
 
 MOPPE_TEST (a_late_footpath_preserves_road_links_ramps_and_junctions) {

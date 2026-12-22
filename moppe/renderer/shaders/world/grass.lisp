@@ -460,6 +460,15 @@
 (define-shader-function soil-on-grade (grade)
   (soil-on-face (/ 1.0 (sqrt (+ 1.0 (dot grade grade))))))
 
+;;; What traffic made of the surface at a point near WAY, in metres.
+(define-shader-function way-relief (spot across along way)
+  (if (> (road-point-footpath way) 0.5)
+      (path-bed spot across along (road-point-half-width way)
+                (road-point-passage way))
+      (roadbed-level along across (road-point-half-width way)
+                     (road-point-shoulder way) (road-point-ground way)
+                     (road-point-cover way))))
+
 ;;; The triangle under a trail can be a metre below the visible
 ;;; surface. Seat the tufts on the same ribbon as road-ribbon-body.
 ;;; Differentiate its fade into the hillside as well. A flat patch
@@ -483,8 +492,9 @@
               (out (- (abs ac) hw (road-point-shoulder way)))
               (f (clamp (/ out toe) 0.0 1.0))
               (hold (* support (- 1.0 (smoothstep 0.0 toe out))))
-              (skin (path-section xz ac along hw (road-point-faint way)
-                                  (road-point-passage way)))
+              (skin (if (> (road-point-footpath way) 0.5)
+                        (path-section xz ac along hw (road-point-passage way))
+                        (vec2 (way-relief xz ac along way) 0.0)))
               (tread (+ (bench-level xz way) (swizzle skin :x)))
               ;; A root can be 22 cm from the tile centre, beyond
               ;; the crest. Carry the mean slope over that distance
@@ -517,7 +527,10 @@
                     (vec4 hw 0.0 (swizzle road-shape :z)
                           0.0)))
               (top (roadbed-level along ac hw (road-point-shoulder road)
-                                  (road-point-ground road))))
+                                  (road-point-ground road)
+                                  (road-point-cover road)))
+              (bed (if (> (road-point-bench road) 0.5)
+                       (bench-level centre road) bed)))
          (vec3 (- (+ bed top) 0.013)
                (road-point-slope road))))))
 
@@ -626,9 +639,18 @@
                                             (* 1.6 (swizzle road-shape :w))))))
                  ;; Retain a tile crossing the edge. Cull individual
                  ;; roots against the tangent to the worn boundary.
+                 (surveyed (and (> (road-point-found road) 0.5)
+                                (< (max (road-point-paved road)
+                                        (road-point-footpath road)) 0.5)
+                                (< (abs ac) (+ hw (road-point-shoulder road)
+                                               1.0))))
+                 (bed (roadbed-where surveyed (road-point-along road) ac hw
+                        (road-point-shoulder road) (road-point-ground road)
+                        (road-point-cover road)))
                  (margin (only-where bench 2.0
-                           (path-margin centre ac (road-point-along road)
-                                        hw (road-point-faint road) passage)))
+                           (if surveyed (roadbed-edge bed)
+                               (path-margin centre ac (road-point-along road)
+                                            hw passage))))
                  (path-edge (and (> margin -0.22) (< margin 0.96)))
                  (verge (if bench (vec2 (step margin -0.22) 0.0)
                             (road-margins road centre)))
@@ -687,12 +709,7 @@
                            (- 1.0 (swizzle verge :x)) yard-share tunnel-mouth))
                  (crop
                    (only-where (> strip 0.5) 0.0
-                     (* (roadbed-sod
-                          (roadbed-at (road-point-along road)
-                                      (road-point-across road)
-                                      (road-point-half-width road)
-                                      (road-point-shoulder road)
-                                      (road-point-ground road)))
+                     (* (roadbed-sod bed)
                         (- 1.0 (snow-reach
                                 (/ (- height (swizzle relief :x))
                                    (max (swizzle relief :y) 1.0))
@@ -709,6 +726,10 @@
                  (sod (min 1.0
                         (* (grass-medium-sod medium)
                            (mix 0.37 1.0 growth) (+ 0.73 (* 4.62 heap))
+                           ;; No rim of turf on bare rock, a thin one in
+                           ;; the shade.
+                           (- 1.0 (roadbed-slab bed))
+                           (- 1.0 (* 0.72 (roadbed-litter bed)))
                            (- 1.0 (* 0.22 (swizzle passage :y))))))
                  (cropped (- 1.0 (smoothstep 0.33 0.96 margin)))
                  (turn (drive-sweep (swizzle near-road :yz)))

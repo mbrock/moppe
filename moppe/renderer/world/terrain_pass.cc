@@ -1206,7 +1206,7 @@ namespace moppe::nhal::world {
       const meters_t shoulder =
         (shape[3] > 0 ? shape[3] : m_road_setup.shoulder) * u::m;
       const meters_t batter =
-        (kind == 1 || kind == 5 ? 1.6f : 1.f) * m_road_setup.blend * u::m;
+        (kind == 1 ? 1.6f : 1.f) * m_road_setup.blend * u::m;
       const meters_t pad =
         2.f * (width + shoulder + batter + 0.30f * u::m) + 0.5f * u::m;
       if (view.admits (dx,
@@ -1215,9 +1215,9 @@ namespace moppe::nhal::world {
                        0.5f * std::abs (bz - az) * u::m + pad)) {
         // Use the surveyed length, never the moving eye. On short
         // hikes a sample every 40 cm already follows the bank closely.
-        auto& grid = kind != 1 && kind != 5 ? m_roads
-                     : half <= 3.2f * u::m  ? m_short_paths
-                                            : m_paths;
+        auto& grid = kind != 1             ? m_roads
+                     : half <= 3.2f * u::m ? m_short_paths
+                                           : m_paths;
         const TreadTiles::TileWords instance {
           float (s), meters_value (ox), meters_value (oz), float (kind)
         };
@@ -1232,7 +1232,7 @@ namespace moppe::nhal::world {
                                  level[1] * u::m,
                                  width,
                                  shoulder,
-                                 kind == 1 || kind == 5,
+                                 kind == 1,
                                  kind == 3,
                                  false,
                                  s,
@@ -1251,7 +1251,7 @@ namespace moppe::nhal::world {
     for (const auto s : m_deck_segments) {
       const auto finish =
         m_road_buckets[2 * bx_count * bz_count + road_words * s + 2] >> 30;
-      add (s, 2500.f * u::m, finish == 1 ? 0 : finish == 2 ? 3 : 4);
+      add (s, 2500.f * u::m, finish == 2 ? 3 : 0);
     }
     for (int bz = z0; bz <= z1; ++bz) {
       const std::size_t row =
@@ -1271,11 +1271,10 @@ namespace moppe::nhal::world {
           m_ribbon_seen[s] = stamp;
           const auto kind = unsigned (m_road_segments[stride * s + 1][3]);
           const auto profile = 2 * bx_count * bz_count + road_words * s + 2;
-          if (kind == 0 || kind == 3 || kind == 4 ||
-              ((kind == 1 || kind == 5) && m_road_buckets[profile]))
+          if (kind == 0 || kind == 3 || (kind == 1 && m_road_buckets[profile]))
             add (s, reach, kind);
           else if (detail && !over_bore &&
-                   (kind == 6 || (!worn_field && (kind == 1 || kind == 5)))) {
+                   (kind == 6 || (!worn_field && kind == 1))) {
             const auto& [x, z, u_end, v_end] = m_road_segments[stride * s];
             const auto a = plan_position (x, z);
             const auto b = plan_position (u_end, v_end);

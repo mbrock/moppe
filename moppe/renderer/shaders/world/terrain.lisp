@@ -375,7 +375,7 @@
 (define-shader-function road-can-bow (len bends kind)
   (let* ((bend (max (abs (swizzle bends :x)) (abs (swizzle bends :y)))))
     (and (> bend 0.0005)
-         (if (or (= kind 1.0) (= kind 5.0))
+         (if (= kind 1.0)
              (let* ((low (min (abs (swizzle bends :x)) (abs (swizzle bends :y))))
                     (bow (+ (* 0.25 low) (* (/ 4.0 27.0) (- bend low)))))
                (and (< bend 0.45) (>= len 0.25) (< (* bow len) 0.37)))
@@ -477,13 +477,12 @@
               (at-t (clamp (/ lon (max len2 1.0e-6)) 0.0 1.0))
               (off (- pa (* dir at-t)))
               (dist (sqrt (dot off off)))
-              ;; Kind: 0 country road, 1 trail/footpath, 2 bridge deck,
-              ;; 3 highway/paved, 4 forest track, 5 faint path.
+              ;; Kind: 0 a road on its own formation, 1 a path that
+              ;; follows the hill, 2 bridge deck, 3 paved, 6 tunnel.
               ;; Match RoadSurface::reach. Outside it even a solitary
               ;; candidate is invalid. The next bucket may not include
               ;; that road, leaving sharp wedges in the cut and fill.
-              (is-path (max (- 1.0 (min (abs (- (swizzle more :w) 1.0)) 1.0))
-                            (- 1.0 (min (abs (- (swizzle more :w) 5.0)) 1.0))))
+              (is-path (- 1.0 (min (abs (- (swizzle more :w) 1.0)) 1.0)))
               ;; Match RoadSurface::nearest at shared corridors. An
               ;; unpaved shortcut can run right along a bridge, often
               ;; in reverse. Its earthwork must stop at the abutments.
@@ -634,7 +633,8 @@
 (define-shader-struct road-point
   (found :float)                   ; 1 on a road or footpath's reach, else 0;
                                    ; 0 too over a bridge, whose deck is a mesh
-  (footpath :float)                ; 1 a trail or faint path, 0 a built road
+  (footpath :float)                ; 1 on a garden walk or a race course,
+                                   ; trodden or laid out on the raw field
   (bench :float)                   ; path has a surveyed cross section
   (bench-height :float)            ; outsloped mineral surface here
   (lip :float)                     ; loose fill at the bank
@@ -643,11 +643,11 @@
   (deck :float)                    ; 1 over a bridge's span
   (tunnel :float)                  ; 1 over a rock tunnel bore
   (paved :float)                   ; 1 a paved road/highway, 0 gravel or path
-  (track :float)                   ; 1 a narrow forest track, else 0
-  (faint :float)                   ; 1 a faint desire/garden path, else 0
   (half-width :float)              ; segment carriageway half-width, metres
   (shoulder :float)                ; segment shoulder width, metres
-  (ground :vec4)                   ; terrain::BedGround of an unsealed road
+  (ground :vec4)                   ; terrain::BedGround of an unsealed way:
+                                   ; damp, stone, care and lime,
+  (cover :vec2)                    ; bedrock and trees
   (across :float)                  ; metres from the line, signed
   (along :float)                   ; metres along the road
   (end-distance :vec2)             ; station from each end of this segment
@@ -655,17 +655,25 @@
   (centre :float)                  ; the line's height, metres
   (slope :vec2))                   ; the tread's rise per metre over xz
 
-;;; Six words after the directory per segment. Length, grades, apron
-;;; link or crossfall, the history of the way, and the ground at each end.
+;;; Eight words after the directory per segment. Length, grades, apron
+;;; link or crossfall, the history of the way, and two for the ground at
+;;; each end.
 (define-shader-abstraction road-data (segment)
   `(+ (* (uint 2) (uint (swizzle roads :y)) (uint (swizzle roads :z)))
-      (* (uint 6) (uint ,segment))))
+      (* (uint 8) (uint ,segment))))
 
 ;;; The ground under a road at SHARE of the way along SEGMENT.
 (define-shader-abstraction bed-ground (index segment share)
   `(let* ((bg-at (road-data ,segment)))
      (mix (bed-word (buffer-element ,index (+ bg-at (uint 4))))
-          (bed-word (buffer-element ,index (+ bg-at (uint 5)))) ,share)))
+          (bed-word (buffer-element ,index (+ bg-at (uint 6)))) ,share)))
+
+;;; The rock and the trees there.
+(define-shader-abstraction bed-cover (index segment share)
+  `(let* ((bc-at (road-data ,segment)))
+     (swizzle (mix (bed-word (buffer-element ,index (+ bc-at (uint 5))))
+                   (bed-word (buffer-element ,index (+ bc-at (uint 7)))) ,share)
+              :xy)))
 
 ;;; What people lay over the planks of a bridge: sorted gravel, and
 ;;; no turf. Callers widen the
@@ -674,15 +682,21 @@
   (vec4 0.22 0.50 1.0 0.0))
 
 ;;; The same from a mesh, which carries the segment and the station.
-(define-shader-abstraction carried-ground (segment along)
+(define-shader-abstraction carried-reading (reader segment along)
   `(let* ((cg-s (uint (max 0.0 (floor (+ 0.5 ,segment)))))
           (cg-ends (buffer-element road-segments (* cg-s (uint 3))))
           (cg-from (swizzle (buffer-element road-segments
                               (+ (* cg-s (uint 3)) (uint 1))) :z))
           (cg-dir (- (swizzle cg-ends :zw) (swizzle cg-ends :xy)))
           (cg-length (sqrt (max (dot cg-dir cg-dir) 1.0e-6))))
-     (bed-ground road-index cg-s
+     (,reader road-index cg-s
                  (clamp (/ (- ,along cg-from) cg-length) 0.0 1.0))))
+
+(define-shader-abstraction carried-ground (segment along)
+  `(carried-reading bed-ground ,segment ,along))
+
+(define-shader-abstraction carried-cover (segment along)
+  `(carried-reading bed-cover ,segment ,along))
 
 ;;; Circuits and turning places both have continuous treads. Negative
 ;;; length marks the turning place for the paint pass alone.
@@ -764,8 +778,7 @@
                         (- 1.0 (step rp-half (abs rp-across)))))
           (rp-is-trail (- 1.0 (min (abs (- rp-kind 1.0)) 1.0)))
           (rp-is-tunnel (step 5.5 rp-kind))
-          (rp-is-faint (* (step 4.5 rp-kind) (- 1.0 rp-is-tunnel)))
-          (rp-path (max rp-is-trail rp-is-faint))
+          (rp-path rp-is-trail)
           (rp-banks (only-where (and rp-have (> rp-path 0.5)) (uint 0)
                       (buffer-element ,index (+ (road-data rp-s) (uint 2)))))
           (rp-tilts (apron-pair rp-banks))
@@ -773,18 +786,18 @@
           (rp-record (only-where rp-have (uint 0)
                        (buffer-element ,index (+ (road-data rp-s) (uint 3)))))
           (rp-use (tread-passage rp-record))
-          (rp-rut (only-where (> rp-banks (uint 0)) (vec2 0.0 0.0)
-                    (if (> rp-half 2.0) (racing-ruts rp-across)
-                        (trail-bank rp-across rp-half rp-tilt
-                                    (swizzle rp-use :x)))))
+          (rp-bench (> rp-banks (uint 0)))
+          (rp-course (and rp-bench (> rp-half 2.0)))
+          (rp-rut (only-where rp-course (vec2 0.0 0.0)
+                    (racing-ruts rp-across)))
           (rp-centre (mix (swizzle rp-more :x) (swizzle rp-more :y) rp-share))
           (rp-is-deck (* (step 1.5 rp-kind) (- 1.0 (step 2.5 rp-kind))))
           (rp-is-paved (* (step 2.5 rp-kind) (- 1.0 (step 3.5 rp-kind))))
-          (rp-is-track (* (step 3.5 rp-kind) (- 1.0 (step 4.5 rp-kind)))))
+          (rp-raw (if (and rp-bench (not rp-course)) 0.0 rp-path)))
      (make-road-point
       :found (if rp-have (- 1.0 (max rp-is-deck rp-is-tunnel)) 0.0)
-      :footpath rp-path
-      :bench (if (> rp-banks (uint 0)) 1.0 0.0)
+      :footpath rp-raw
+      :bench (if rp-bench 1.0 0.0)
       :passage rp-use
       :print-style (tread-print rp-record)
       :lip (swizzle rp-rut :x)
@@ -792,14 +805,14 @@
       :deck (if rp-have rp-is-deck 0.0)
       :tunnel (if rp-have rp-is-tunnel 0.0)
       :paved rp-is-paved
-      :track rp-is-track
-      :faint rp-is-faint
       :half-width rp-half
       :shoulder rp-shoulder
-      :ground (only-where (and rp-have (< rp-path 0.5)
-                               (< rp-is-paved 0.5))
+      :ground (only-where (and rp-have (< rp-raw 0.5) (< rp-is-paved 0.5))
                   (vec4 0.0 0.0 0.0 0.0)
                 (bed-ground ,index rp-s rp-share))
+      :cover (only-where (and rp-have (< rp-raw 0.5) (< rp-is-paved 0.5))
+                 (vec2 0.0 0.0)
+               (bed-cover ,index rp-s rp-share))
       :across rp-across
       :along (+ (swizzle rp-more :z) (* rp-share rp-length))
       :end-distance (* (vec2 rp-share (- 1.0 rp-share)) rp-length)
@@ -808,7 +821,7 @@
       :slope (+ (* rp-unit (lit-grade ,index rp-s rp-have rp-share
                                     rp-length rp-grade))
                 (* rp-left
-                   (if (> rp-banks (uint 0))
+                   (if rp-bench
                        (+ rp-tilt (swizzle rp-rut :y))
                        rp-camber))))))
 
@@ -903,7 +916,7 @@
        (if (> (road-point-paved road) 0.5)
            (paved-section (road-point-along road) d half-width shoulder)
            (roadbed-level (road-point-along road) d half-width shoulder
-                          (road-point-ground road))))))
+                          (road-point-ground road) (road-point-cover road))))))
 
 ;;; The two slopes on each side meet with a common tangent at the
 ;;; crown. X is the height, Y its derivative in the same direction.
@@ -931,7 +944,8 @@
          (hold (- 1.0 (smoothstep 0.0 1.0 rim)))
          (w (* flat hold))
          (layer (if (> (road-point-paved road) 0.5) 0.145
-                    (if (> (road-point-track road) 0.5) 0.015 0.030)))
+                    (mix 0.030 0.015
+                         (bed-narrow (road-point-half-width road)))))
          (rise (- (+ (road-point-centre road) layer) raw))
          (dr (* dir (/ (if start -6.0 6.0) span) run (- 1.0 run) hold))
          (ds (* side (/ (if (> across 0.0) -6.0 6.0) width)
@@ -990,7 +1004,8 @@
           (outer-edge (+ (road-point-half-width ,road)
                           (road-point-shoulder ,road)))
           (data (only-where (and (> (road-point-found ,road) 0.5)
-                                 (< (road-point-footpath ,road) 0.5)
+                                 (< (max (road-point-footpath ,road)
+                                         (road-point-bench ,road)) 0.5)
                                  (< (abs across) (+ outer-edge 1.5)))
                     (uint 0)
                   (buffer-element road-index
@@ -1138,7 +1153,8 @@
                                                  (mix 1.0 1.6 (road-point-bench road)))
                                               (* 1.45 stride (swizzle scale :x)))))
                 (road-weight (road-hold (road-point-found road)
-                                        (- (road-point-footpath road) (road-point-bench road))
+                                        (max 0.0 (- (road-point-footpath road)
+                                                    (road-point-bench road)))
                                         (road-point-across road) vertex-road-shape))
                 ;; A coarse hillside triangle can span the whole pavement.
                 ;; Allow for its spacing when excavating the near roadbed.
@@ -2318,7 +2334,7 @@
                         cover))
               (loose (gravel-grains ,micro ,fleck
                                      (road-point-along branch) side
-                                     (road-point-track branch)))
+                                     (bed-narrow half-width)))
               (surface (mix loose (* loose (vec3 0.73 0.81 0.90))
                             (road-point-paved branch))))
          (mix ,earth surface mouth)))))
@@ -2411,7 +2427,9 @@
           (rf-formation (max (+ (road-point-half-width rf-road)
                                 (road-point-shoulder rf-road))
                              (* 1.01 (swizzle scale :x)))))
-     (vec4 (* (road-point-found rf-road) (- 1.0 (road-point-footpath rf-road))
+     (vec4 (* (road-point-found rf-road)
+              (- 1.0 (max (road-point-footpath rf-road)
+                          (road-point-bench rf-road)))
               (smoothstep 0.0 0.85 (- rf-across rf-formation))
               (- 1.0 (smoothstep 9.0 11.5 rf-across))
               (earthwork-faces ,xz
@@ -2444,11 +2462,13 @@
               (- (* 0.95 (step 2.01 rv-half))
                  (path-margin xz (road-point-across rv-road)
                               (road-point-along rv-road) rv-half
-                              (road-point-faint rv-road) rv-use))))
-          (rv-mow-scale (* (- 1.0 (* 0.55 (road-point-track rv-road)))
+                              rv-use))))
+          ;; Nobody mows beside a walk. The wider the way, the more.
+          (rv-mow-scale (* (- 1.0 (* 0.55 (bed-narrow rv-half)))
+                           (- 1.0 (* 0.93 (bed-foot rv-half)))
                            (mix 0.36 1.0 (swizzle rv-use :y)))))
      (vec2 (* (max (road-point-found rv-road) (road-point-deck rv-road))
-              (step (* 0.13 (road-point-faint rv-road)) rv-inward))
+              (step 0.0 rv-inward))
            ;; The county mows beside its asphalt. On a gravel road
            ;; through the woods brush leans right in to the wheel tracks.
            (* rv-built rv-mow-scale
@@ -2521,7 +2541,8 @@
          (edge (- (abs (road-point-across road))
                   (road-point-half-width road))))
     (only-where (and (> reach 0.001) (> (road-point-found road) 0.5)) base
-      (let* ((keep (max (road-point-track road) (road-point-footpath road)))
+      (let* ((keep (max (bed-narrow (road-point-half-width road))
+                        (road-point-footpath road)))
              (sealed (road-point-paved road))
              (stone (mix (smoothstep -1.05 0.42 edge)
                          (smoothstep 0.05 0.61 edge) sealed))
@@ -2562,13 +2583,13 @@
 ;;; angular stones pushed out of it. Let tongues of turf enter from
 ;;; the same side as the roots. Keep a hard boundary up to one pixel.
 (define-shader-function footpath-albedo (ground xz across along half-width
-                                        print-style is-faint passage
+                                        print-style passage
                                         micro meso edge-width)
   (let* ((fleck (- (swizzle meso :x) 0.5))
          (grain (- (swizzle micro :x) 0.5))
          (wear (swizzle passage :x))
          (care (swizzle passage :y))
-         (margin (path-margin xz across along half-width is-faint passage))
+         (margin (path-margin xz across along half-width passage))
          (rag (+ (* 0.13 grain) (* 0.058 (- (swizzle micro :w) 0.48))))
          (face (+ margin rag))
          (half (min half-width 1.5))
@@ -2896,7 +2917,8 @@
                          (< (abs road-across) (+ road-tread 1.0))))
           (worn (roadbed-where bed-near
                   (road-point-along road) road-across (swizzle seg-shape :x)
-                  (swizzle seg-shape :y) (road-point-ground road)))
+                  (swizzle seg-shape :y) (road-point-ground road)
+                  (road-point-cover road)))
           (road-ground
             (counted-fold (once (if (and (> road-built 0.0) (not defer))
                                     (uint 1) (uint 0))
@@ -2904,7 +2926,7 @@
               (let* ((run (road-run road-index (swizzle road-found :w)))
                      (along (road-point-along road))
                      (paved (road-point-paved road))
-                     (track (road-point-track road))
+                     (track (bed-narrow (road-point-half-width road)))
                      (half-width (swizzle seg-shape :x))
                      (corner (gravel-end-cover
                                along road-across half-width run paved track
@@ -2931,7 +2953,7 @@
               (footpath-albedo soil ,world-xz road-across
                                (road-point-along road) (swizzle seg-shape :x)
                                (road-point-print-style road)
-                               (road-point-faint road) (road-point-passage road)
+                               (road-point-passage road)
                                micro meso road-edge)))
           ;; Keep the whole soil column outside the branch. Both
           ;; close and deferred draws share that evaluation.
@@ -2939,6 +2961,10 @@
                      (drive-sweep (swizzle road-found :yz))))
           (path-ground (turn-in-soil path-ground turn-in road micro
                                      (swizzle meso :x)))
+          ;; Where the bed is bare rock, it is the rock around it and
+          ;; keeps its lichen, cracks and grain.
+          (bedded (- 1.0 (* 0.92 (roadbed-slab worn))))
+          (road-flat (* road-flat bedded))
           (tread-share (road-hold road-built 0.0 road-across seg-shape))
           (powder (* (- 1.0 road-flat) (ground-surface-powder surface)))
           ;; Carry the compacted surface through the cache into live detail.
@@ -2947,7 +2973,7 @@
                    (- 1.0 (road-point-bench road))
                    (- 1.0 (smoothstep (swizzle seg-shape :x)
                                       (+ road-tread 0.13) (abs road-across)))))
-          (compaction (+ (* 0.34 walk) (* 0.52 bench) (* road-built
+          (compaction (+ (* 0.34 walk) (* 0.52 bench (- 1.0 road-built)) (* road-built
                          (- 1.0 (smoothstep (swizzle seg-shape :x)
                                             (+ (swizzle seg-shape :x)
                                                (swizzle seg-shape :y) 0.02)
@@ -2975,10 +3001,11 @@
               (roadbed-grade (roadbed-height worn)
                              (road-point-along road) road-across
                              (swizzle seg-shape :x) (swizzle seg-shape :y)
-                             (road-point-ground road) (* 0.5 ,footprint))))
+                             (road-point-ground road) (road-point-cover road)
+                             (* 0.5 ,footprint))))
           (rut (roadbed-rut worn))
           (sod (* gravel-share (roadbed-sod worn)))
-          (compaction (* compaction (- 1.0 sod)))
+          (compaction (* compaction (- 1.0 sod) bedded))
           (puddle-pot
             (only-where (> gravel-share 0.0) puddle-pot
               (max puddle-pot
@@ -3046,8 +3073,9 @@
                                 rut)
                            (- (asphalt-rough asphalt-here) (* 0.17 buff))
                            (road-point-paved road)))
-          (base-rough (mix (mix (ground-surface-rough surface) 0.79 bench) road-rough
-                           tread-share)))
+          (base-rough (mix (mix (ground-surface-rough surface) 0.79
+                                (* bench bedded))
+                           road-rough (* tread-share bedded))))
      (make-dry-ground
       :path-ground path-ground
       :base-rough base-rough
@@ -3289,7 +3317,7 @@
               (paved (step 0.0 (swizzle paving :w)))
               (width (+ half-width (* 2.0 (- 1.0 paved))))
               (planked (roadbed-where (< paved 0.5) along side width
-                         (swizzle run-info :z) (deck-land)))
+                         (swizzle run-info :z) (deck-land) (vec2 0.0 0.0)))
               (meso (read-detail detail linear-repeat field-uv *detail-meso*
                                  ,metres ,footprint))
               (look (asphalt-look ,tar))
@@ -3405,8 +3433,7 @@
                            (* 9.0 (fract (/ on 9.0))))
            :history (vec4 (road-point-dir r) use (swizzle past :y))
            :support 1.0
-           :code (path-tag (road-point-print-style r)
-                           (road-point-faint r)))))))
+           :code (path-tag (road-point-print-style r)))))))
 
 ;;; A survey triangle can span the last station or two directions
 ;;; of a fork. A shortened interpolated tangent gives the latter
@@ -3633,7 +3660,7 @@
                              (code (swizzle run-info :w))
                              (soil (footpath-albedo field-albedo xz road-side
                                      road-on road-half (path-print code)
-                                     (path-faint code) (swizzle way :zw)
+                                     (swizzle way :zw)
                                      micro meso (swizzle pixel :y))))
                         (mix field-albedo soil reach))))
                  'field-albedo))
@@ -3896,7 +3923,11 @@
                      (if planked
                          (deck-land)
                          (carried-ground (swizzle run-info :w)
-                                         (swizzle paving :x)))))
+                                         (swizzle paving :x)))
+                     (if planked
+                         (vec2 0.0 0.0)
+                         (carried-cover (swizzle run-info :w)
+                                        (swizzle paving :x)))))
                  (grit
                    (counted-fold (once (if (and (> gravel-w 0.002)
                                                 (<= trail-w 0.0)
@@ -4434,7 +4465,6 @@
                     (if (> (road-point-footpath road) 0.5)
                         (footpath-albedo soil ,xz side station half
                                          (road-point-print-style road)
-                                         (road-point-faint road)
                                          (road-point-passage road)
                                          micro meso edge)
                         (let* ((run (road-run road-index (swizzle found :w)))
@@ -4445,7 +4475,8 @@
                                        (roadbed-where
                                          (< (road-point-paved road) 1.0)
                                          station side half shoulder
-                                         (road-point-ground road))
+                                         (road-point-ground road)
+                                         (road-point-cover road))
                                        look
                                        (vec4 0.25 0.0 1.0 0.0) micro meso
                                        edge run pixel 1.0))))
@@ -4824,7 +4855,7 @@
 ;;; exactly that part of their parent's plane. A tyre hollow is a bit
 ;;; narrower than one column of the survey.
 (define-shader-function road-relief
-    (along across half-width shoulder paved soil)
+    (along across half-width shoulder paved soil cover)
   (if (> paved 0.0)
       (let* ((on (vec2 along across))
              (level (paved-section along across half-width shoulder))
@@ -4835,7 +4866,7 @@
              (rut (if (<= (abs across) (- half-width 0.055))
                       (- level 0.145) 0.0)))
         (vec2 (+ level bump) rut))
-      (vec2 (roadbed-level along across half-width shoulder soil) 0.0)))
+      (vec2 (roadbed-level along across half-width shoulder soil cover) 0.0)))
 
 ;;; The shared parent of a road bank, a pasture window, individual
 ;;; blades and the middle-distance meadow. Grid coordinates are in
@@ -4924,7 +4955,7 @@
          (segment-info (buffer-element road-segments (+ base (uint 1))))
          (on-deck (= (swizzle segment-info :w) 2.0))
          (road-kind (swizzle inst :w))
-         (path (or (= road-kind 1.0) (= road-kind 5.0)))
+         (path (= road-kind 1.0))
          ;; Reserve one interval for the asphalt face, four for the
          ;; shoulder, and three to seat the batter through the field mesh.
          (bevel (clamp (- station top-end) 0.0 1.0))
@@ -4983,7 +5014,8 @@
          (built (* (road-point-found road) (- 1.0 (road-point-footpath road))))
          (surface (road-relief (road-point-along road) road-across
                                (swizzle seg-shape :x) (swizzle seg-shape :y)
-                               (road-point-paved road) (road-point-ground road)))
+                               (road-point-paved road) (road-point-ground road)
+                               (road-point-cover road)))
          (relief (swizzle surface :x))
          (tread-edge (+ (swizzle seg-shape :x) (swizzle seg-shape :y)))
          (section (+ (road-tread-height (road-point-centre road)
@@ -4991,7 +5023,10 @@
          (apron (road-apron xz found road section nil))
          (junction (graded-apron-section apron))
          (bench (road-point-bench road))
-         (tread (if (> bench 0.5) (bench-level xz road)
+         ;; A race course has no ground survey, only its own two lines.
+         (course (* bench (road-point-footpath road)))
+         (tread (if (> bench 0.5)
+                    (+ (bench-level xz road) (* relief (- 1.0 course)))
                     (+ section (swizzle junction :x))))
          ;; Use the winning section even where a path crosses a track.
          ;; Beyond the winning shoulder, blend into its actual triangle
@@ -5060,7 +5095,7 @@
                                   (swizzle segment-info :y) along-t)
                      (if abutting (road-point-centre road) seated)))
          (position (vec3 (swizzle xz :x) height (swizzle xz :y)))
-         (passage (only-where (> bench 0.5) (uint 0)
+         (passage (only-where (> course 0.5) (uint 0)
                     (buffer-element road-index (+ (road-data seg) (uint 3)))))
          ;; Deck and unbuilt portions clip out just as on the coarse
          ;; grid. Keep the deck flag available to the material.
@@ -5100,14 +5135,13 @@
       ;; Unwrap its phase along just this one survey chord.
       :measure (vec4 (road-run road-index seg)
                      (+ (* 9.0 (fract (/ station-m 9.0))) (* along-t len))
-                     inst-shoulder (if (> bench 0.5)
-                                       (path-tag (tread-print passage)
-                                                 (road-point-faint road))
+                     inst-shoulder (if (> course 0.5)
+                                       (path-tag (tread-print passage))
                                        (if (= road-kind 3.0) crossing seg)))
       ;; Store the paved displacement in units of 8 mm. Interpolating
       ;; through a path end then mixes bounded quantities in both uses.
       :history (vec4 (road-point-dir road)
-                     (if (> bench 0.5)
+                     (if (> course 0.5)
                          (tread-passage passage)
                          (vec2 (if (< layer 0.0)
                                    ;; A joined mouth, a deck or another
@@ -5116,7 +5150,7 @@
                                      (if (or on-deck abutting
                                              (not (= (swizzle found :w) seg)))
                                          0.0
-                                         (- 1.0 (swizzle junction :w))))
+                                         (* hold (- 1.0 (swizzle junction :w)))))
                                    (* 125.0 kept (swizzle surface :y)))
                                ;; On loose roads defer to the mixed
                                ;; soils of the turn, on tar preserve

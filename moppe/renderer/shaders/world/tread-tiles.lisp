@@ -176,7 +176,6 @@
           (half (if trail half (swizzle lane :z)))
           (passage (swizzle (tread-frame-history survey) :zw))
           (code (tread-frame-code survey))
-          (faint (path-faint code))
           (loose (or trail field (< (swizzle lane :w) 0.0)))
           (pavement
             (only-where (and solid (not trail)
@@ -193,7 +192,9 @@
             (roadbed-where carriage (swizzle lane :x) (swizzle lane :y)
               (swizzle lane :z) (max 0.01 (swizzle measure :z))
               (only-where carriage (vec4 0.0 0.0 0.0 0.0)
-                (carried-ground (swizzle measure :w) (swizzle lane :x)))))
+                (carried-ground (swizzle measure :w) (swizzle lane :x)))
+              (only-where carriage (vec2 0.0 0.0)
+                (carried-cover (swizzle measure :w) (swizzle lane :x)))))
           (shape
             (only-where carriage 0.0
               (let* ((known
@@ -220,7 +221,7 @@
                                               passage 0.0) :z)))
                      (rim (only-where trail (- (abs side) half
                                                 (swizzle measure :z))
-                            (path-margin here side along half faint passage)))
+                            (path-margin here side along half passage)))
                      (bank (only-where trail 0.0
                             (swizzle (bank-section here side half passage rim)
                                      :x)))

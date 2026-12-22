@@ -631,10 +631,10 @@ namespace moppe::terrain {
     // Its third byte gives the TreadPrint left by this passage.
     // On the first chord of a drive, the high byte locates the
     // shoulder along that chord in 1/32 m steps. Zero means no turn.
-    // The fifth and sixth hold the BedGround at the segment's two ends,
-    // a byte each for damp, stone, care and lime.
+    // The other four hold the BedGround at the segment's two ends: a
+    // byte each for damp, stone, care and lime, then rock and wood.
     static constexpr std::size_t rows_per_segment = 3;
-    static constexpr std::size_t words_per_segment = 6;
+    static constexpr std::size_t words_per_segment = 8;
     static constexpr std::uint32_t turning_code = 0x7fffffffu;
 
     std::span<const std::array<float, 4>> segment_rows () const noexcept {
@@ -704,7 +704,7 @@ namespace moppe::terrain {
     share_crossings (const RoadNetwork& network,
                      const std::vector<std::vector<std::uint32_t>>& buckets,
                      const std::vector<bool>& paved);
-    WayTier deck_tier (std::uint32_t segment) const;
+    WayTier way_tier (const RoadSample& lane) const;
     std::vector<Guardrail> m_guardrails;
     std::vector<GuardrailSpan> m_guardrail_spans;
     std::vector<std::uint32_t> m_guardrail_index;

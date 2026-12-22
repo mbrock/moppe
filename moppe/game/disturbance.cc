@@ -256,7 +256,8 @@ namespace moppe::game {
     meters_t verge = 0.0f * u::m;
     for (const terrain::Road& road : roads.roads) {
       const bool cart = road.kind == terrain::Road::Kind::Road;
-      // A busier road is kept clear wider, scaled by tier when present.
+      // A busier road is kept clear wider. On a track or a walk there is
+      // little more to clear than its own width.
       meters_t half =
         cart ? std::min ((4.0f + 1.5f * cr::log2 (1.0f + static_cast<float> (
                                                            road.traffic))) *
@@ -265,12 +266,11 @@ namespace moppe::game {
              : 2.5f * u::m;
       if (road.tier == terrain::WayTier::Highway)
         half = std::max (half, 9.5f * u::m);
-      else if (road.tier == terrain::WayTier::ForestTrack)
-        half = 4.2f * u::m;
-      else if (road.tier == terrain::WayTier::Trail)
-        half = 2.2f * u::m;
-      else if (road.tier == terrain::WayTier::FaintPath)
-        half = 1.2f * u::m;
+      else if (road.tier != terrain::WayTier::Count) {
+        const auto tread = terrain::tier_spec (road.tier).half_width;
+        half =
+          terrain::by_width<meters_t> (tread, half, 4.2f * u::m, 2.6f * tread);
+      }
       const meters_t edge = 1.7f * half;
       // A verge narrower than the cells would smear over both of its
       // neighbours and stand the road in a forty-metre lawn. Leave it to
