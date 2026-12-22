@@ -280,10 +280,19 @@ and up) carries the rivers' ripples and foam by flow mapping. It is the
 water's own pace (`terrain/watercourse.hh`), slow through a pool and quick
 over a sill, and its vertical lane is how fast the water descends: where
 that is fast the water roughens and whitens, and the foam drifts on
-downstream, drawn out into streaks along the current. Through the surface the copied bed is bent by
-the ripples and dimmed channel by channel over the view's path under
-water; the reflection marches the mirrored ray across the copied depth to
-find banks, trees, and hills, falling back on the sky. The fragment's
+downstream, drawn out into streaks along the current. On a sheltered
+lake two independent sets of crests rise and fall in place. Sine and
+cosine weights keep their expected slope variance constant. A smaller
+travelling component follows the wind. This breaks up the apparent
+downstream movement of the entire reflection even at zero current.
+
+The ripples bend the image of the bed. The path length under water
+determines the absorption in each colour channel. The reflection marches
+the mirrored ray across the copied depth to find banks, trees and hills,
+falling back on the sky. A nearby lake mirror uses up to eight extra
+probes, half an octave apart, with less screen-space jitter. This helps
+neighbouring pixels find the same narrow trunk. It preserves the first
+probes at the bank and the reach of the last one. The fragment's
 motion is the current's. Blending is premultiplied (`Blend::premultiplied`)
 so the waterline fades out. Cascades shade the sheet's own slope; the
 nickpoints' vertical curtains (`game/waterfall_surface.cc`) are drawn by

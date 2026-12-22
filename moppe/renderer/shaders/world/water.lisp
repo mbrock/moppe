@@ -554,6 +554,16 @@
 (define-shader-function ripple-weight (ripple weight)
   (* ripple (vec3 weight weight (* weight weight))))
 
+;;; In a sheltered basin the banks return part of the wave field.
+;;; Let two independent sets of crests rise and fall in place. The
+;;; quadrature weights keep their combined slope variance steady.
+;;; Only the travelling part follows the wind. Neither is a current.
+(define-shader-function sheltered-ripples (xz time footprint)
+  (let* ((a (ripple-octave xz 1.38 0.96 -0.28 (uint 81) footprint))
+         (b (ripple-octave xz 1.38 0.28 0.96 (uint 82) footprint))
+         (phase (* 2.73 time)))
+    (+ (ripple-weight a (cos phase)) (ripple-weight b (sin phase)))))
+
 ;;; A running surface: slow boils a few metres across under a finer chop
 ;;; that CHOP, the rapids, sharpens.
 (define-shader-function river-ripples (xz chop footprint)
@@ -1163,7 +1173,7 @@
                (ripple-octave (+ xz (* (vec2 -0.17 0.14) time))
                               14.7 0.67 -0.74 (uint 78) footprint)
                (* 0.29 swell (- 1.0 (smoothstep 0.025 0.045 footprint))))))
-         (still
+         (breeze
            (only-where (< running 1.0) (vec3 0.0 0.0 0.0)
              (+ catspaw (ripple-octave (- xz (* wind time)) 1.10 0.80 0.60
                                (uint 41) footprint)
@@ -1250,6 +1260,10 @@
          ;; in the wind lanes, leaving quieter mirrors in between.
          (calm (* inland (mix 1.0 0.48 (smoothstep 0.65 4.5 depth))
                           (mix 1.0 0.83 (smoothstep 0.65 0.92 gusts))))
+         (lee (only-where (> calm 0.001) (vec3 0.0 0.0 0.0)
+                (sheltered-ripples xz time footprint)))
+         (still (+ (ripple-weight breeze (- 1.0 (* 0.76 inland)))
+                   (ripple-weight lee (* 0.75 inland))))
          (wind-strength (* (+ 0.015 (* 0.038 gusts) (* 0.079 swell))
                            (- 1.0 (* 0.87 calm))))
          (flow-strength (+ (mix 0.072 0.165 lively) (* 0.30 rapids)))
@@ -1447,22 +1461,35 @@
                    (if (< gap-to-bank 0.055) (uint 4) (uint 3))
                    (if (< gap-to-bank 0.26) (uint 2) (uint 1)))
                (uint 0)))
-         (dither (interleaved-noise (swizzle fragment :xy)))
+         ;; A near lake can mirror a trunk only a few pixels wide.
+         ;; Staggering adjacent probes by a whole octave interleaves
+         ;; hits on the trunk and the sky in a fixed screen pattern.
+         ;; Step by half octaves through the first hundred metres of
+         ;; that mirror and reduce the phase difference there. Keep
+         ;; the probes at the waterline and the far end of the walk.
+         (mirror (* inland (- 1.0 frozen)
+                    (- 1.0 (smoothstep 35.0 85.0 distance))))
+         (extra (uint (+ 0.999 (* 8.0 mirror))))
+         (dither (mix (interleaved-noise (swizzle fragment :xy)) 0.5
+                      (* 0.88 mirror)))
          (scene-uv-scale (swizzle scene-extent :xy))
          (scene-uv-max (- (vec2 1.0 1.0) (/ (vec2 0.5 0.5) (swizzle temporal :xy))))
          (march
            (counted-fold (i (if (> worth 0.0)
-                                (if close-ice (uint 20) (+ (uint 14) local-steps))
+                                (if close-ice (uint 20)
+                                    (+ (uint 14) local-steps extra))
                                 (uint 0))
                           state (vec3 0.0 0.0 0.0)
                           :until (> (swizzle state :z) 0.5))
              (let* ((step-no (+ (float i) dither))
+                    (octave (- step-no (float local-steps)))
+                    (refine (* mirror (clamp (* 0.5 octave) 0.0 8.0)))
                     (reach (if close-ice
                                (if (< step-no 10.0)
                                    (* (+ 0.075 (* 0.023 step-no)) (+ step-no 0.65))
                                    (* 3.25 (expt 2.0 (- step-no 10.0))))
                                (* (max 0.4 (* 0.012 distance))
-                                  (expt 2.0 (- step-no (float local-steps))))))
+                                  (expt 2.0 (- octave refine)))))
                     (c (* view-proj
                           (vec4 (+ world-rel (* mirrored reach)) 1.0)))
                     (w (max (swizzle c :w) 0.0001))
