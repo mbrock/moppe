@@ -5,6 +5,7 @@
 #include <moppe/mov/box3d_vec.hh>
 
 #include <cstddef>
+#include <optional>
 
 namespace moppe::game::session_detail {
   // Sample motion after all contacts have resolved, once per tick.
@@ -77,6 +78,17 @@ namespace moppe::game::session_detail {
                       const GroundCover& ground,
                       terrain::WaterView water,
                       std::span<const MachineBody> strangers);
+
+  struct TyrePatch {
+    plan_position_t at {};
+    TyreLoad load {};
+  };
+
+  std::optional<TyrePatch> rear_tyre (const WorldParams& world,
+                                      const map::SurfaceGeometry& surface,
+                                      const GameSession& session,
+                                      const GroundCover& ground,
+                                      terrain::WaterView water);
 
   // Ridden bike stunts, wheelies, spray/roost/jet FX, crash/respawn, and
   // star pickups (game_session_bike.cc).

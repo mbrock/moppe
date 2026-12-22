@@ -597,6 +597,13 @@ namespace moppe::game {
         return mov::HullSample { level, current };
       };
 
+      // Read the bed at the start of the step. The wheel joint
+      // supplies a fresh normal load at each substep. The trace
+      // samples again at the exit, including a landing or departure.
+      const auto patch = rear_tyre (world, surface, session, ground, water);
+      const auto soil =
+        patch ? patch->load.resistance () : rolling_resistance_t {};
+
       // Every force sees the same instant. Solve all suspension, tow and
       // contact constraints together before reading back any machine.
       mov::in_substeps (dt, [&] (seconds_t h) {
@@ -605,7 +612,8 @@ namespace moppe::game {
             if (m == Machine::jeep && logic.m_jeep_in_pickup)
               return;
             if constexpr (std::same_as<Body, mov::Vehicle>)
-              body.prepare (h);
+              body.prepare (
+                h, m == logic.m_doing.machine ? soil : rolling_resistance_t {});
             else if constexpr (std::same_as<Body, mov::Boat> ||
                                std::same_as<Body, mov::JetSki>)
               body.prepare (h, floating);

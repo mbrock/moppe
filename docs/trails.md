@@ -357,6 +357,15 @@ remain clear even after people stop tending it. The two numbers in
   for the difference. Rubber blocks redistribute fines within a pitch.
   The shape follows the blocks on the model. The deepest blocks tear
   through the grass on a drive and reveal the earth below.
+  The rear wheel also pays for that work. Approximate the mean
+  pressure during compaction by half the final contact pressure and
+  use a quarter of that final pressure to push loose soil aside.
+  Multiply each by its area to get work per metre. Apply the result
+  against the rolling direction on the ground, scaling with each
+  substep's measured rear load. Both the 2.5% load limit and the
+  0.15 m/s² deceleration limit are tuning choices. Test the estimate
+  against an integrated section with `tyre_ruts` and compare forward,
+  reverse, stopped and airborne coasts with `rigid_bike_yielding`.
 
 The visible history of traffic is generated. The fresh contact record
 holds up to 64 short segments over roughly 20 m of the current ride.

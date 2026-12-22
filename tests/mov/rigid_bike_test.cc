@@ -142,6 +142,47 @@ MOPPE_TEST (rigid_bike_throttle_drives_it_forward_upright) {
                     direction_value (bike.forward ())) < -1.0f);
 }
 
+MOPPE_TEST (rigid_bike_yielding_soil_opposes_travel_on_the_ground) {
+  const auto surface = rigid_test_surface (flat);
+  const direction_t forward = unit_direction (Vec3 (0, 0, 1));
+  const auto coast =
+    [&] (speed_t speed, rolling_resistance_t soil, bool flying = false) {
+      const meters_t floor = 10.f * u::m;
+      const meters_t height =
+        flying ? 50.f * u::m : floor + mov::RigidBike::ride_height;
+      const position_t start =
+        at_height (plan_position (100.f * u::m, 50.f * u::m), height);
+      mov::RigidBike bike (
+        surface, {}, position_value (start), direction_value (forward));
+      bike.place (position_value (start),
+                  direction_value (forward),
+                  Vec3 (0, 1, 0),
+                  direction_value (forward) * speed_value (speed));
+      for (int i = 0; i < 120; ++i)
+        bike.step ({ .soil = soil }, tick);
+      MOPPE_CHECK (bike.grounded () == !flying);
+      return dot (bike.state ().chassis.linear_velocity,
+                  direction_value (forward)) *
+             u::m / u::s;
+    };
+  constexpr rolling_resistance_t soft =
+    .025f * isq::rolling_resistance_factor[one];
+  constexpr speed_t approach = 6.f * u::m / u::s;
+  // Below the reverse governor the only difference is the bed.
+  const speed_t backing = -.8f * mov::trail90_rig.reverse_speed;
+  for (const speed_t v : { approach, -backing, backing }) {
+    const speed_t hard = coast (v, {});
+    const speed_t dirt = coast (v, soft);
+    const speed_t slower = abs (hard) - abs (dirt);
+    MOPPE_CHECK (slower > .06f * u::m / u::s);
+    MOPPE_CHECK (slower < .17f * u::m / u::s);
+    MOPPE_CHECK (coast (v, soft, true) == coast (v, {}, true));
+  }
+  // Above the limit, both bikes brake back to walking speed.
+  MOPPE_CHECK (abs (coast (-approach, soft)) <= mov::trail90_rig.reverse_speed);
+  MOPPE_CHECK (abs (coast (speed_t {}, soft)) < .01f * u::m / u::s);
+}
+
 MOPPE_TEST (rigid_bike_can_brake_and_turn_without_pivoting_over_the_fork) {
   const auto surface = rigid_test_surface (flat);
   for (const int side : { -1, 1 }) {

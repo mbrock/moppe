@@ -120,6 +120,9 @@ namespace moppe {
       // the throttle lifts it further (too much loops it over) and the
       // rear brake, covered rather than stamped on, brings it down.
       control_signal_t wheelie {};
+      // Work per metre of deforming the bed, as a fraction of the
+      // rear tyre's normal load. Zero on a rigid surface.
+      rolling_resistance_t soil {};
     };
 
     // The shape and temperament of a bike: where its wheels are, how it is

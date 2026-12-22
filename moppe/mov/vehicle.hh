@@ -75,7 +75,7 @@ namespace moppe {
       void set_scale (scale_factor_t size) {
         m_rigid->set_scale (size);
       }
-      void prepare (seconds_t h);
+      void prepare (seconds_t h, rolling_resistance_t soil = {});
       void finish (seconds_t h);
 
       State state () const;

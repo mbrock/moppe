@@ -66,6 +66,21 @@ namespace moppe::game {
     return { depth, depth * (1.f - compaction) };
   }
 
+  rolling_resistance_t TyreLoad::resistance () const {
+    const auto [depth, berm] = imprint ();
+    if (!(depth > meters_t {}))
+      return {};
+    // The quartic trough has area 16wD/15. The berms take 16wB/15.
+    // Approximate a linear rise to the tyre pressure as the pores
+    // close. Moving loose grains into the lips takes half that mean
+    // pressure. Multiplying by the swept area gives work per metre.
+    const square_meters_t area =
+      (16.f / 15.f) * half_width * (.5f * (depth - berm) + .25f * berm);
+    const newtons_t work = pressure () * area;
+    return std::min (.025f, scalar_value (work / force)) *
+           isq::rolling_resistance_factor[one];
+  }
+
   TyreSoil sample_tyre_mark (const render::TyreMark& mark,
                              meters_t along,
                              meters_t side) {
@@ -163,51 +178,52 @@ namespace moppe::game {
 }
 
 namespace moppe::game::session_detail {
-  namespace {
-    bool press_tyre (const WorldParams& world,
-                     const map::SurfaceGeometry& surface,
-                     GameLogicState& logic,
-                     const mov::Vehicle& bike,
-                     terrain::WaterView water) {
-      const auto* roads = mov::attached_roads (surface);
-      if (!roads || !bike.grounded ())
-        return false;
-      // The rear is an independently suspended sphere. Its patch of dirt
-      // on a bank lies down the ground normal from the hub.
-      const auto state = bike.state ().rigid;
-      const auto hub = position (state.rear_wheel.position.rounded ());
-      if (!state.rear_contact || !spatial::finite (hub))
-        return false;
-      const auto speed =
-        length (plan (state.rear_wheel.linear_velocity)) * u::m / u::s;
-      if (speed < .06f * u::m / u::s)
-        return false;
-      const auto m = logic.m_doing.machine;
-      const auto scale =
-        logic.m_customization.avatar.vehicle_scale (m).numerical_value_in (one);
-      const auto radius = machine_kind (m).tyres.rear_radius * scale;
-      const auto soil = mov::mesh_contact (surface, plan (hub));
-      const auto patch = plan (hub) - plan (along (soil.normal, radius));
-      const auto lane = roads->nearest (patch);
-      if (!lane.found || lane.bridge || lane.tunnel || lane.paved ||
-          abs (lane.across) > lane.half_width ||
-          mov::on_frozen_ice (surface, hub) ||
-          soil.height <= water_at (world, surface, water, logic, hub))
-        return false;
-      const auto width =
-        m == Machine::bike ? motocross_half_width : .033f * u::m;
-      // The collision patch can have .85 m cells. Keep this much finer
-      // yielding layer below that support scale, driven by its impulses.
-      logic.m_tyre_trace.roll (m,
-                               patch,
-                               { .half_width = width * scale,
-                                 .radius = radius,
-                                 .force = state.rear_load,
-                                 .skid = state.skid,
-                                 .tier = lane.tier,
-                                 .wear = roads->tread_use (lane).wear });
-      return true;
-    }
+  std::optional<TyrePatch> rear_tyre (const WorldParams& world,
+                                      const map::SurfaceGeometry& surface,
+                                      const GameSession& session,
+                                      const GroundCover& ground,
+                                      terrain::WaterView water) {
+    const auto& logic = session.logic ();
+    if (!(ground.snow < .05f * proportion[one]) ||
+        !(logic.m_doing == Doing::driving (Machine::bike) ||
+          game::pedalled (logic.m_doing)))
+      return std::nullopt;
+    const auto& bike = session.ridden_bike ();
+    const auto* roads = mov::attached_roads (surface);
+    if (!roads || !bike.grounded ())
+      return std::nullopt;
+    // The rear is an independently suspended sphere. Its patch of dirt
+    // on a bank lies down the ground normal from the hub.
+    const auto state = bike.state ().rigid;
+    const auto hub = position (state.rear_wheel.position.rounded ());
+    if (!state.rear_contact || !spatial::finite (hub))
+      return std::nullopt;
+    const auto speed =
+      length (plan (state.rear_wheel.linear_velocity)) * u::m / u::s;
+    if (speed < .06f * u::m / u::s)
+      return std::nullopt;
+    const auto m = logic.m_doing.machine;
+    const auto scale =
+      logic.m_customization.avatar.vehicle_scale (m).numerical_value_in (one);
+    const auto radius = machine_kind (m).tyres.rear_radius * scale;
+    const auto soil = mov::mesh_contact (surface, plan (hub));
+    const auto patch = plan (hub) - plan (along (soil.normal, radius));
+    const auto lane = roads->nearest (patch);
+    if (!lane.found || lane.bridge || lane.tunnel || lane.paved ||
+        abs (lane.across) > lane.half_width ||
+        mov::on_frozen_ice (surface, hub) ||
+        soil.height <= water_at (world, surface, water, logic, hub))
+      return std::nullopt;
+    const auto width = m == Machine::bike ? motocross_half_width : .033f * u::m;
+    // The collision patch can have .85 m cells. Keep this much finer
+    // yielding layer below that support scale, driven by its impulses.
+    return TyrePatch { patch,
+                       { .half_width = width * scale,
+                         .radius = radius,
+                         .force = state.rear_load,
+                         .skid = state.skid,
+                         .tier = lane.tier,
+                         .wear = roads->tread_use (lane).wear } };
   }
 
   GameSessionAdvanceResult
@@ -241,8 +257,9 @@ namespace moppe::game::session_detail {
       water_at (world, surface, water, logic, subject) + 0.3f * u::m;
     const bool driving =
       logic.m_doing == Doing::driving (Machine::bike) || pedalled;
-    if (!driving || !(ground.snow < .05f * proportion[one]) ||
-        !press_tyre (world, surface, logic, vehicle, water))
+    if (const auto tyre = rear_tyre (world, surface, session, ground, water))
+      logic.m_tyre_trace.roll (logic.m_doing.machine, tyre->at, tyre->load);
+    else
       logic.m_tyre_trace.lift ();
     const speed_t impact =
       driving ? vehicle.pop_impact () : 0.0f * (u::m / u::s);

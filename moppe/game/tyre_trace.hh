@@ -23,6 +23,7 @@ namespace moppe::game {
 
     pascals_t pressure () const;
     render::RutSection imprint () const;
+    rolling_resistance_t resistance () const;
   };
 
   // Bulk soil under the rolling band. Individual rubber blocks move

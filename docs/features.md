@@ -1537,6 +1537,12 @@ build, test, and change the code; read this when working on a feature.
 - On the MX 17, tap `Space` to spring off the suspension and hold for
   jet thrust. Both bikes allow the same late and early jumps as skis.
   Holding the trigger through a landing never requests another hop.
+- To feel the yielding ground, coast from loose trail onto a stretch
+  of packed gravel. The rear wheel spends a little more energy making
+  a deep rut. Turn round and look from hub height to see the rubber
+  blocks, low lips and the break where the rear wheel came off the
+  ground. The latest 20 metres stay visible. A hard surface, snow
+  or water ends the trail of displaced soil.
 - Skids, on both bikes: riding, `Shift` (the controller's left trigger)
   stamps on the rear brake. The rear wheel locks, its tyre's grip drops
   to a sliding friction, and the bars swing the tail out about the

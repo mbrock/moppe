@@ -251,7 +251,7 @@ namespace moppe {
       }
     }
 
-    void Vehicle::prepare (seconds_t h) {
+    void Vehicle::prepare (seconds_t h, rolling_resistance_t soil) {
       m_yaw += radians_t ((m_yaw_target - m_yaw) *
                           smoothing_alpha (vehicle_rig::steering_smoothing, h));
       update_jets (h, m_rigid->grounded ());
@@ -280,6 +280,7 @@ namespace moppe {
                            m_boost_level.numerical_value_in (one)));
       controls.skid = m_skid;
       controls.wheelie = m_wheelie;
+      controls.soil = soil;
       if (m_parked || m_hung) {
         m_hop_buffer = m_coyote = {};
       } else {

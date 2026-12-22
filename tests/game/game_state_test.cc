@@ -1228,6 +1228,40 @@ MOPPE_TEST (tyre_pressure_and_packing_control_how_far_the_track_yields) {
   MOPPE_CHECK (wheel.imprint () == render::RutSection {});
 }
 
+MOPPE_TEST (tyre_rolling_work_follows_the_soil_moved_per_metre) {
+  using namespace moppe;
+  using namespace moppe::game;
+  TyreLoad wheel { .half_width = .065f * u::m,
+                   .radius = .29f * u::m,
+                   .force = 850.f * u::N,
+                   .tier = terrain::WayTier::Trail };
+  const auto trail = wheel.resistance ();
+  const newtons_t loss = trail * wheel.force;
+  MOPPE_CHECK (loss > 20.f * u::N && loss < 21.f * u::N);
+  wheel.wear = 1.f * proportion[one];
+  MOPPE_CHECK (wheel.resistance () < trail);
+  wheel.wear = {};
+  wheel.tier = terrain::WayTier::CountryRoad;
+  const newtons_t gravel = wheel.resistance () * wheel.force;
+  MOPPE_CHECK (gravel > 7.f * u::N && gravel < 8.f * u::N);
+  wheel.tier = terrain::WayTier::Highway;
+  MOPPE_CHECK (wheel.resistance () == rolling_resistance_t {});
+  wheel.tier = terrain::WayTier::FaintPath;
+  constexpr auto cap = .025f * isq::rolling_resistance_factor[one];
+  for (const scale_factor_t scale : { .1f * scale_factor[one],
+                                      1.f * scale_factor[one],
+                                      10.f * scale_factor[one] }) {
+    const auto size = scale.numerical_value_in (one);
+    wheel.half_width = size * .065f * u::m;
+    wheel.radius = size * .29f * u::m;
+    wheel.force = size * size * size * 850.f * u::N;
+    MOPPE_CHECK (wheel.resistance () > rolling_resistance_t {});
+    MOPPE_CHECK (wheel.resistance () <= cap);
+  }
+  wheel.force = {};
+  MOPPE_CHECK (wheel.resistance () == rolling_resistance_t {});
+}
+
 MOPPE_TEST (tyre_ruts_balance_the_mass_of_the_bed_and_both_berms) {
   using namespace moppe;
   using namespace moppe::game;
@@ -1288,6 +1322,16 @@ MOPPE_TEST (tyre_ruts_balance_the_mass_of_the_bed_and_both_berms) {
     MOPPE_CHECK (abs (left - ridge) < .00002f * ridge);
     MOPPE_CHECK (abs (right - ridge) < .00002f * ridge);
     MOPPE_CHECK (abs (mass_change) < .00001f * u::kg);
+    if (j == 0) {
+      wheel.skid = {};
+      // Integrate the compression and lateral work over a metre
+      // of the actual rut, independently of the closed form.
+      const auto volume =
+        .5f * (removed - left - right) + .25f * (left + right);
+      const auto work = volume * wheel.pressure ();
+      const auto applied = wheel.resistance () * wheel.force * run;
+      MOPPE_CHECK (abs (work - applied) < .00004f * work);
+    }
     const auto pore_loss = (removed - left - right) / removed;
     if (j == 0 || j == 4)
       MOPPE_CHECK (abs (pore_loss - (j ? .3f : .6f) * one) < .00002f * one);

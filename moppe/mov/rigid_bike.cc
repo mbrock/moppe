@@ -1114,6 +1114,27 @@ namespace moppe {
             moving * ((rig.rolling_drag + rig.air_drag * speed) * total_mass));
         force -= quantity_cast<isq::force> (
           moving * (bike_rig::water_drag * controls.wading * total_mass));
+        // The small volume closed by the rolling wheel costs work
+        // only along its path on the ground. Project out suspension
+        // motion and side slip. Fade into rest to avoid braking a
+        // stopped bike, and bound a landing spike at any rider size.
+        if (rear_contact && !controls.parked && !controls.hung &&
+            controls.soil > rolling_resistance_t {}) {
+          const auto tangent =
+            forward - ground_normal * dot (forward, ground_normal);
+          if (length2 (tangent) > 1e-6f) {
+            const auto travel = normalized (tangent);
+            const speed_t roll = dot (v, travel) * u::m / u::s;
+            constexpr auto walking = .35f * u::m / u::s;
+            constexpr auto limit = .15f * u::m / pow<2> (u::s);
+            const auto loss = std::min (newtons_t (total_mass * limit),
+                                        newtons_t (controls.soil * rear_load));
+            const auto part =
+              std::clamp (scalar_value (roll / walking), -1.f, 1.f);
+            force -= quantity_cast<isq::force> (unit_direction (travel) *
+                                                (loss * part));
+          }
+        }
         apply_force_to_centre (chassis, force);
 
         // A hop springs the whole bike up off its wheels, the nose lifting
