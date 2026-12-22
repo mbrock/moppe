@@ -14,9 +14,12 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <iostream>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -239,14 +242,13 @@ namespace moppe::game {
       vertex (p3, -1, 1);
     }
 
-    // A beam from `a` to `b`, `half` across and `depth` high.
-    void beam (render::DrawList& dl,
-               const displacement_t& a,
-               const displacement_t& b,
-               meters_t half,
-               meters_t depth,
-               DisplayColor colour,
-               scale_factor_t shade = 1.0f * scale_factor[one]) {
+    // The axes of a beam from `a` to `b`, about its middle.
+    struct BeamFrame {
+      displacement_t centre;
+      direction_t u, side, up;
+      meters_t half_length;
+    };
+    BeamFrame beam_frame (const displacement_t& a, const displacement_t& b) {
       const displacement_t run = b - a;
       const meters_t length = std::max (
         moppe::length (displacement_value (run)) * u::m, 1e-3f * u::m);
@@ -259,23 +261,301 @@ namespace moppe::game {
         normalized (cross (direction_value (ref), direction_value (u))));
       const direction_t up =
         unit_direction (cross (direction_value (u), direction_value (side)));
+      return { (a + b) * 0.5f, u, side, up, 0.5f * length };
+    }
+
+    // A beam from `a` to `b`, `half` across and `depth` high. Sawn
+    // stock carries the timber tile's grain along its length.
+    void beam (render::DrawList& dl,
+               const displacement_t& a,
+               const displacement_t& b,
+               meters_t half,
+               meters_t depth,
+               DisplayColor colour,
+               scale_factor_t shade = 1.0f * scale_factor[one],
+               bool grain = false) {
+      const auto f = beam_frame (a, b);
       box (dl,
-           (a + b) * 0.5f,
-           u,
-           side,
-           up,
-           0.5f * length,
+           f.centre,
+           f.u,
+           f.side,
+           f.up,
+           f.half_length,
            half,
            0.5f * depth,
            colour,
-           shade);
+           shade,
+           grain);
     }
+
+    // A cast solid between a lower and an upper ring of four corners,
+    // each ring in order round it: a tapered pier head or a wing wall
+    // whose coping falls with the bank. Each face looks away from the
+    // middle. The soffit and the faces near the ground lie in shadow.
+    void block (render::DrawList& dl,
+                const std::array<displacement_t, 4>& lo,
+                const std::array<displacement_t, 4>& hi,
+                DisplayColor colour,
+                SectionFinish finish) {
+      displacement_t mid {};
+      for (int i = 0; i < 4; ++i)
+        mid = mid + (lo[i] + hi[i]) * .125f;
+      const auto face = [&] (const displacement_t& a,
+                             const displacement_t& b,
+                             const displacement_t& c,
+                             const displacement_t& d,
+                             proportion_t light) {
+        dl.occlusion (light);
+        quad (dl,
+              a,
+              b,
+              c,
+              d,
+              direction_of ((a + b + c + d) * .25f - mid),
+              nullptr,
+              finish);
+      };
+      dl.color (colour);
+      for (int i = 0; i < 4; ++i) {
+        const int j = (i + 1) % 4;
+        face (lo[i], lo[j], hi[j], hi[i], .86f * proportion[one]);
+      }
+      face (hi[0], hi[1], hi[2], hi[3], 1.f * proportion[one]);
+      face (lo[0], lo[1], lo[2], lo[3], .55f * proportion[one]);
+      dl.occlusion (1.f * proportion[one]);
+    }
+
+    // One lump of blasted granite, its skirt sunk below `at` and its
+    // facets catching the light: 15 triangles, so a pier can have a ring.
+    void rubble (render::DrawList& dl,
+                 std::uint32_t& seed,
+                 const displacement_t& at,
+                 meters_t size) {
+      const auto up = unit_direction (Vec3 (0, 1, 0));
+      const auto random = [&] (float lo, float hi) {
+        return lo + (hi - lo) * jitter (++seed).numerical_value_in (one);
+      };
+      constexpr int sides = 5;
+      std::array<displacement_t, sides> rim, skirt;
+      const auto turn = random (0.f, 6.2831853f);
+      for (int i = 0; i < sides; ++i) {
+        const auto angle =
+          turn + 6.2831853f * (float (i) + random (-.2f, .2f)) / sides;
+        const auto r = size * random (.75f, 1.1f);
+        const auto out = displacement (
+          r * std::cos (angle), meters_t {}, r * std::sin (angle));
+        rim[i] = at + out + along (up, size * random (.18f, .42f));
+        skirt[i] = at + out * 1.08f - along (up, .2f * size);
+      }
+      const auto top = at + along (up, size * random (.5f, .75f)) +
+                       displacement (size * random (-.2f, .2f),
+                                     meters_t {},
+                                     size * random (-.2f, .2f));
+      dl.surface_detail (Detail::Solid);
+      dl.material (0.0f * proportion[one],
+                   .93f * proportion[one],
+                   0.0f * proportion[one],
+                   0.0f * proportion[one]);
+      const auto grey = random (.4f, .58f);
+      const auto moss = random (0.f, 1.f) < .3f ? random (.02f, .06f) : 0.f;
+      dl.color ({ grey * 1.03f, grey + moss, grey * .9f - .5f * moss });
+      const auto tri =
+        [&] (displacement_t p, displacement_t q, displacement_t r) {
+          const auto n =
+            cross (displacement_value (q - p), displacement_value (r - p));
+          if (length2 (n) < 1e-12f)
+            return;
+          dl.normal (unit_direction (normalized (n)));
+          dl.vertex (p);
+          dl.vertex (q);
+          dl.vertex (r);
+        };
+      // Wound counter-clockwise seen from outside.
+      for (int i = 0; i < sides; ++i) {
+        const int j = (i + 1) % sides;
+        tri (top, rim[j], rim[i]);
+        tri (rim[i], rim[j], skirt[j]);
+        tri (rim[i], skirt[j], skirt[i]);
+      }
+    }
+
+    // The ground under a stone, or nothing where water would hide it.
+    using Seat = std::function<std::optional<meters_t> (displacement_t)>;
   }
+
+  // The members too fine to read from afar: web stiffeners, cross
+  // frames, base plates, runoff, dressed masonry, braces and the stones
+  // about each foot. A bridge keeps them as a list of parts, far smaller
+  // than their mesh, and makes the mesh only when the camera comes near.
+  struct BridgeSurface::FineParts {
+    enum class Finish : std::uint8_t { plain, concrete, zinc, paint };
+    struct Box {
+      displacement_t centre;
+      direction_t u, v, w;
+      meters_t hu, hv, hw;
+      DisplayColor colour;
+      scale_factor_t shade;
+      bool grain;
+      Finish finish;
+    };
+    struct Stone {
+      displacement_t at;
+      meters_t size;
+      std::uint32_t seed;
+    };
+    struct Stain {
+      std::array<displacement_t, 4> corners;
+      std::array<DisplayColor, 4> tone;
+      direction_t normal;
+    };
+    std::vector<Box> boxes;
+    std::vector<Stone> stones;
+    std::vector<Stain> stains;
+
+    bool empty () const {
+      return boxes.empty () && stones.empty () && stains.empty ();
+    }
+    std::size_t bytes () const {
+      return boxes.size () * sizeof (Box) + stones.size () * sizeof (Stone) +
+             stains.size () * sizeof (Stain);
+    }
+
+    void box (displacement_t centre,
+              direction_t u,
+              direction_t v,
+              direction_t w,
+              meters_t hu,
+              meters_t hv,
+              meters_t hw,
+              DisplayColor colour,
+              scale_factor_t shade,
+              bool grain = false,
+              Finish finish = Finish::plain) {
+      boxes.push_back (
+        { centre, u, v, w, hu, hv, hw, colour, shade, grain, finish });
+    }
+    void beam (displacement_t a,
+               displacement_t b,
+               meters_t half,
+               meters_t depth,
+               DisplayColor colour,
+               scale_factor_t shade,
+               bool grain = false,
+               Finish finish = Finish::plain) {
+      const auto f = beam_frame (a, b);
+      box (f.centre,
+           f.u,
+           f.side,
+           f.up,
+           f.half_length,
+           half,
+           .5f * depth,
+           colour,
+           shade,
+           grain,
+           finish);
+    }
+
+    // Rubble dumped round a foot: scour protection that seats the
+    // structure in its bed.
+    void riprap (std::uint32_t& seed,
+                 const Seat& seat,
+                 const displacement_t& centre,
+                 const direction_t& forward,
+                 const direction_t& side,
+                 meters_t reach_forward,
+                 meters_t reach_side,
+                 int count,
+                 float arc = 1.f) {
+      for (int i = 0; i < count; ++i) {
+        const auto a = jitter (++seed).numerical_value_in (one);
+        const auto r = .82f + .3f * jitter (++seed).numerical_value_in (one);
+        // `arc` of the round, centred on `forward`.
+        const auto angle =
+          6.2831853f * arc * ((float (i) + .6f * a) / float (count) - .5f);
+        const auto at = centre +
+                        along (forward, r * reach_forward * std::cos (angle)) +
+                        along (side, r * reach_side * std::sin (angle));
+        const auto size =
+          (.16f + .2f * jitter (++seed).numerical_value_in (one)) * u::m;
+        if (const auto ground = seat (at))
+          stones.push_back (
+            { displacement (x_of (at), *ground - .12f * size, z_of (at)),
+              size,
+              ++seed });
+      }
+    }
+
+    render::MeshPtr bake (render::Renderer& renderer,
+                          const render::Texture* tile) const {
+      render::DrawList solid, timber;
+      solid.lit (true);
+      solid.fogged (true);
+      solid.material (0.0f * proportion[one],
+                      .86f * proportion[one],
+                      0.0f * proportion[one],
+                      0.0f * proportion[one]);
+      const CrossingMaterials sheet (renderer, solid);
+      start_deck (timber, tile);
+      solid.begin (render::Prim::Triangles);
+      const auto finish = [&] (Finish f) {
+        switch (f) {
+        case Finish::concrete:
+          return sheet.concrete;
+        case Finish::zinc:
+          return sheet.zinc;
+        case Finish::paint:
+          return sheet.paint;
+        case Finish::plain:
+          break;
+        }
+        return SectionFinish {};
+      };
+      for (const auto& b : boxes)
+        moppe::game::box (b.grain ? timber : solid,
+                          b.centre,
+                          b.u,
+                          b.v,
+                          b.w,
+                          b.hu,
+                          b.hv,
+                          b.hw,
+                          b.colour,
+                          b.shade,
+                          b.grain,
+                          finish (b.finish));
+      for (const auto& stain : stains) {
+        sheet.concrete.apply (solid);
+        solid.normal (stain.normal);
+        const auto& c = stain.corners;
+        const bool ahead = dot (cross (displacement_value (c[1] - c[0]),
+                                       displacement_value (c[2] - c[0])),
+                                direction_value (stain.normal)) > 0.f;
+        for (const int k : ahead ? std::array { 0, 1, 2, 0, 2, 3 }
+                                 : std::array { 0, 2, 1, 0, 3, 2 }) {
+          solid.color (stain.tone[k]);
+          structure_uv (solid, sheet.concrete.detail, stain.normal, c[k]);
+          solid.vertex (c[k]);
+        }
+      }
+      for (const auto& stone : stones) {
+        auto seed = stone.seed;
+        rubble (solid, seed, stone.at, stone.size);
+      }
+      solid.end ();
+      timber.end ();
+      solid.append (timber);
+      if (solid.empty ())
+        return {};
+      return renderer.create_indexed_mesh (render::index_mesh (solid));
+    }
+  };
 
   // One bake shares a variation seed and diagnostic counts. Keep the road
   // traversal order stable: each mesh consumes the seed left by its
   // predecessor.
   struct BridgeSurface::Builder {
+    using Finish = FineParts::Finish;
     BridgeSurface& out;
     render::Renderer& renderer;
     const map::SurfaceGeometry& surface;
@@ -284,23 +564,30 @@ namespace moppe::game {
     std::vector<TrailBlaze>* blazes = nullptr;
     const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
     std::uint32_t seed = 0;
+    // The finer members draw their own variation, so adding them leaves
+    // every plank, stake and post elsewhere as it was.
+    std::uint32_t detail_seed = 0x5eed;
     std::size_t hw_bridges = 0, cr_bridges = 0, ft_bridges = 0, tr_bridges = 0;
+    // What the crossings cost: bytes in the far and near meshes, and
+    // the time spent recording them.
+    std::size_t far_bytes = 0, near_bytes = 0;
+    std::chrono::steady_clock::duration spent {};
     bool logged_hw = false, logged_ft = false, logged_bw = false,
-         logged_tr = false, logged_culvert = false;
+         logged_tr = false, logged_cr = false, logged_trail = false,
+         logged_culvert = false;
 
     // At is relative to the mesh origin, at the top of the solid.
     // The local contact grid stores the eye's nearest periodic image.
-    void footing (plan_position_t origin,
-                  displacement_t at,
-                  direction_t axis,
-                  meters_t half_length,
-                  meters_t radius) {
+    void footing (
+      plan_position_t origin,
+      displacement_t at,
+      direction_t axis,
+      meters_t half_length,
+      meters_t radius,
+      render::GroundContact::Kind kind = render::GroundContact::Kind::footing) {
       const auto p = into_period (origin + plan (at), out.m_period);
-      out.m_footings.push_back ({ render::GroundContact::Kind::footing,
-                                  at_height (p, y_of (at)),
-                                  radius,
-                                  axis,
-                                  half_length });
+      out.m_footings.push_back (
+        { kind, at_height (p, y_of (at)), radius, axis, half_length });
       out.m_footing_reach =
         std::max (out.m_footing_reach, half_length + radius + 25.f * u::m);
     }
@@ -318,11 +605,13 @@ namespace moppe::game {
                   meters_t bottom,
                   meters_t top,
                   DisplayColor colour,
-                  SectionFinish finish) {
+                  SectionFinish finish,
+                  bool seat = true) {
       const auto& d = direction_value (forward);
       const auto flat = unit_direction (normalized (Vec3 (d[0], 0, d[2])));
       const auto base = displacement (x_of (at), meters_t {}, z_of (at));
-      footing (origin, base + along (up, top), flat, half_length, radius);
+      if (seat)
+        footing (origin, base + along (up, top), flat, half_length, radius);
       const auto x = along (flat, half_length), z = along (side, radius);
       const auto dx = along (flat, .038f * u::m);
       const auto dz = along (side, .038f * u::m);
@@ -435,6 +724,159 @@ namespace moppe::game {
       return false;
     }
 
+    // Share the corners of each face and upload, counting the bytes.
+    render::MeshPtr upload (render::DrawList& dl, std::size_t& bytes) {
+      if (dl.empty ())
+        return {};
+      const auto mesh = render::index_mesh (dl);
+      bytes += mesh.vertices.size () * sizeof (render::Vertex) +
+               mesh.indices.size () * (mesh.vertices.size () < 65536 ? 2 : 4);
+      return renderer.create_indexed_mesh (mesh);
+    }
+
+    std::shared_ptr<const FineParts> keep (FineParts&& fine) {
+      if (fine.empty ())
+        return {};
+      return std::make_shared<const FineParts> (std::move (fine));
+    }
+
+    // The height of the near ground under a point of a mesh about
+    // `origin`: where pads, stones and wing walls meet what is seen.
+    meters_t bed (plan_position_t origin, displacement_t at) const {
+      const auto p = into_period (origin + plan (at), out.m_period);
+      return mov::mesh_triangle (surface, p, nullptr, &road_surface).height;
+    }
+
+    // The near ground under a point, unless the stream covers it.
+    std::optional<meters_t> dry (plan_position_t origin,
+                                 displacement_t at) const {
+      const auto ground = bed (origin, at);
+      if (stream_water)
+        if (const auto water =
+              stream_water (into_period (origin + plan (at), out.m_period)))
+          if (*water > ground + .15f * u::m)
+            return std::nullopt;
+      return ground;
+    }
+
+    // Where the stream stands against a foot, a band of weed and silt.
+    // `probe` is where the water is read; the band wraps the block
+    // about `at`.
+    void tide_mark (FineParts& fine,
+                    plan_position_t origin,
+                    displacement_t probe,
+                    displacement_t at,
+                    direction_t forward,
+                    direction_t side,
+                    meters_t half_length,
+                    meters_t half_width,
+                    meters_t bottom,
+                    meters_t top) const {
+      if (!stream_water)
+        return;
+      const auto water =
+        stream_water (into_period (origin + plan (probe), out.m_period));
+      if (!water || *water < bottom || *water > top - .3f * u::m)
+        return;
+      const auto& d = direction_value (forward);
+      fine.box (at_y (at, *water + .1f * u::m),
+                unit_direction (normalized (Vec3 (d[0], 0, d[2]))),
+                side,
+                up,
+                half_length + .006f * u::m,
+                half_width + .006f * u::m,
+                .2f * u::m,
+                { .2f, .21f, .15f },
+                1.f * scale_factor[one],
+                false,
+                Finish::concrete);
+    }
+
+    // The lift joints between pours and the runoff from the bearing
+    // shelf down a cast face, from `top` to `foot`.
+    static void weather (FineParts& fine,
+                         std::uint32_t& seed,
+                         displacement_t face,
+                         direction_t normal,
+                         direction_t across,
+                         meters_t half_width,
+                         meters_t top,
+                         meters_t foot,
+                         DisplayColor base) {
+      const auto proud = along (normal, .004f * u::m);
+      const auto at = [&] (meters_t x, meters_t y) {
+        return at_y (face + proud + along (across, x), y);
+      };
+      const auto dark = scale_display (base, .62f * scale_factor[one]);
+      for (auto y = top - .9f * u::m; y > foot + .2f * u::m; y -= 1.25f * u::m)
+        fine.stains.push_back ({ { at (-half_width, y - .012f * u::m),
+                                   at (half_width, y - .012f * u::m),
+                                   at (half_width, y + .012f * u::m),
+                                   at (-half_width, y + .012f * u::m) },
+                                 { dark, dark, dark, dark },
+                                 normal });
+      const auto random = [&] (float lo, float hi) {
+        return lo + (hi - lo) * jitter (++seed).numerical_value_in (one);
+      };
+      const int streaks = 2 + int (half_width / (1.5f * u::m));
+      for (int i = 0; i < streaks; ++i) {
+        const auto x = random (-.85f, .85f) * half_width;
+        const auto w = random (.1f, .3f) * u::m;
+        const auto length =
+          std::min (random (.6f, 2.2f) * u::m, top - foot - .2f * u::m);
+        if (length <= meters_t {})
+          continue;
+        const auto high = top - .02f * u::m, low = high - length;
+        fine.stains.push_back ({ { at (x - w, high),
+                                   at (x + w, high),
+                                   at (x + .5f * w, low),
+                                   at (x - .5f * w, low) },
+                                 { dark, dark, base, base },
+                                 normal });
+      }
+    }
+
+    // `at` with its height replaced by `y`.
+    static displacement_t at_y (displacement_t at, meters_t y) {
+      return displacement (x_of (at), y, z_of (at));
+    }
+
+    // A wall that holds the approach's fill beside an abutment, flared
+    // back into the bank. Its coping falls from the seat to the ground.
+    void wing_wall (render::DrawList& dl,
+                    plan_position_t origin,
+                    displacement_t root,
+                    direction_t away,
+                    meters_t length,
+                    meters_t thick,
+                    meters_t top,
+                    DisplayColor colour,
+                    SectionFinish finish) {
+      const auto tip = root + along (away, length);
+      const auto& a = direction_value (away);
+      const auto across = unit_direction (normalized (Vec3 (-a[2], 0, a[0])));
+      const auto tip_top = std::min (top, bed (origin, tip) + .3f * u::m);
+      const auto root_bottom =
+        std::min (lowest (origin + plan (root)), top) - 1.2f * u::m;
+      const auto tip_bottom =
+        std::min (lowest (origin + plan (tip)), tip_top) - 1.2f * u::m;
+      const auto n = along (across, thick);
+      const std::array lo { at_y (root - n, root_bottom),
+                            at_y (tip - n, tip_bottom),
+                            at_y (tip + n, tip_bottom),
+                            at_y (root + n, root_bottom) };
+      const std::array hi { at_y (root - n, top),
+                            at_y (tip - n, tip_top),
+                            at_y (tip + n, tip_top),
+                            at_y (root + n, top) };
+      block (dl, lo, hi, colour, finish);
+      footing (origin,
+               at_y (root + along (away, .5f * length), tip_top),
+               away,
+               .5f * length,
+               thick);
+    }
+
     void add_spans (std::size_t index,
                     const terrain::Road& road,
                     terrain::WayTier eff_tier,
@@ -448,6 +890,7 @@ namespace moppe::game {
             last >= road.points.size () ||
             road.heights.size () != road.points.size ())
           continue;
+        const auto started = std::chrono::steady_clock::now ();
         // The road's points are raw storage (roads.hh): each becomes a
         // place here.
         const auto at = [&] (std::size_t k) {
@@ -464,6 +907,10 @@ namespace moppe::game {
           const auto offset = plan (p) - plan (origin);
           return displacement (x_of (offset), y_of (p), z_of (offset));
         };
+        const auto ground_at = [&] (displacement_t p) {
+          return bed (centre, p);
+        };
+        const Seat seat_at = [&] (displacement_t p) { return dry (centre, p); };
         std::vector<terrain::RoadSurface::DeckPiece> sections;
         for (std::size_t k = first; k < last; ++k)
           road_surface.append_deck (sections, index, k, plan (origin));
@@ -481,12 +928,15 @@ namespace moppe::game {
         const CrossingMaterials sheet (renderer, dl);
         render::DrawList deck;
         start_deck (deck, out.m_timber.get ());
+        FineParts fine;
         dl.begin (render::Prim::Triangles);
         meters_t walked = 0.0f * u::m;
         meters_t next_post = 0.0f * u::m;
         const meters_t pier_step =
           is_highway ? 18.0f * u::m : (is_track ? 9.5f * u::m : 12.0f * u::m);
         meters_t next_trestle = pier_step;
+        meters_t next_stiffener = 1.f * u::m, next_frame = 3.f * u::m,
+                 next_drain = 4.5f * u::m;
         meters_t span {};
         for (const auto& section : sections)
           span += length (position_value (section.deck.b) -
@@ -494,6 +944,16 @@ namespace moppe::game {
                   u::m;
         if (span < 1e-3f * u::m)
           continue;
+        // Sawn stringers under every road's planks, the outer pair at
+        // the deck's edges and the rest at most 85 cm apart.
+        const meters_t stringer_off =
+          is_foot ? 0.46f * u::m : half - .04f * u::m;
+        const int stringer_bays =
+          is_foot
+            ? 1
+            : std::max (1,
+                        int (std::ceil ((2.f * stringer_off / (.85f * u::m))
+                                          .numerical_value_in (one))));
 
         std::vector<terrain::RoadSurface::Parapet> edges;
         for (const auto& section : sections) {
@@ -511,6 +971,18 @@ namespace moppe::game {
               ? unit_direction (normalized (
                   cross (direction_value (u), direction_value (up))))
               : sa;
+          // `x` across the deck, `t` of the way along this piece, on
+          // the mitres the kerbs and rails follow round a bend.
+          const auto across = [&] (meters_t x, blend_weight_t t) {
+            return between (a + along (sa, x), b + along (sb, x), t);
+          };
+          // Lay something every `step` along the whole span.
+          const auto stations = [&] (meters_t& next, meters_t step, auto lay) {
+            while (next <= walked + run && next < span) {
+              lay ((next - walked) / run * blend_weight[one]);
+              next += step;
+            }
+          };
 
           edges.clear ();
           for (const auto& rail : section.edges)
@@ -611,10 +1083,12 @@ namespace moppe::game {
             }
             for (const auto& part : edges) {
               const auto sign = part.side;
+              // The kerb is cast with an edge beam that hangs below the
+              // slab: the span's deep, shadowed line from the bank.
               timber (static_cast<float> (sign) * (half + 0.24f * u::m),
-                      0.02f * u::m,
+                      -.2f * u::m,
                       0.22f * u::m,
-                      0.24f * u::m,
+                      .46f * u::m,
                       concrete,
                       0.95f * scale_factor[one],
                       part,
@@ -631,16 +1105,106 @@ namespace moppe::game {
                       part,
                       false,
                       sheet.zinc);
-              timber (edge,
-                      0.60f * u::m,
-                      0.045f * u::m,
-                      0.07f * u::m,
-                      parapet_steel,
-                      0.92f * scale_factor[one],
-                      part,
-                      false,
-                      sheet.zinc);
+              for (const auto y : { .60f * u::m, .30f * u::m })
+                timber (edge,
+                        y,
+                        0.045f * u::m,
+                        0.07f * u::m,
+                        parapet_steel,
+                        0.92f * scale_factor[one],
+                        part,
+                        false,
+                        sheet.zinc);
             }
+            const auto girder = half * .58f;
+            // Plate stiffeners on both faces of each web keep it from
+            // buckling. Read from the river, they give the steel scale.
+            stations (next_stiffener, 3.f * u::m, [&] (blend_weight_t t) {
+              const auto c = between (a, b, t) - along (up, .685f * u::m);
+              for (const int g : { -1, 1 })
+                for (const int s : { -1, 1 })
+                  fine.box (
+                    c + along (side,
+                               float (g) * girder + float (s) * .067f * u::m),
+                    u,
+                    side,
+                    up,
+                    .009f * u::m,
+                    .03f * u::m,
+                    .29f * u::m,
+                    bridge_steel,
+                    .8f * scale_factor[one],
+                    false,
+                    Finish::paint);
+            });
+            // Chevron cross frames hold the girders upright.
+            stations (next_frame, 6.f * u::m, [&] (blend_weight_t t) {
+              const auto c = between (a, b, t);
+              const auto at = [&] (meters_t x, meters_t y) {
+                return c + along (side, x) + along (up, y);
+              };
+              const auto inner = girder - .05f * u::m;
+              for (const auto y : { -.93f * u::m, -.45f * u::m })
+                fine.beam (at (-inner, y),
+                           at (inner, y),
+                           .035f * u::m,
+                           .07f * u::m,
+                           bridge_steel,
+                           .74f * scale_factor[one],
+                           false,
+                           Finish::paint);
+              for (const int g : { -1, 1 })
+                fine.beam (at (float (g) * inner, -.47f * u::m),
+                           at (0.f * u::m, -.9f * u::m),
+                           .03f * u::m,
+                           .06f * u::m,
+                           bridge_steel,
+                           .7f * scale_factor[one],
+                           false,
+                           Finish::paint);
+            });
+            // Deck drains, and the runoff each leaves down the edge beam
+            // below the kerb: years of water under the rail.
+            stations (next_drain, 9.f * u::m, [&] (blend_weight_t t) {
+              for (const int s : { -1, 1 }) {
+                fine.box (across (float (s) * (half - .1f * u::m), t) -
+                            along (up, .58f * u::m),
+                          u,
+                          side,
+                          up,
+                          .045f * u::m,
+                          .045f * u::m,
+                          .26f * u::m,
+                          { .16f, .17f, .18f },
+                          1.f * scale_factor[one],
+                          false,
+                          Finish::paint);
+                const auto face = across (float (s) * (half + .465f * u::m), t);
+                const auto w =
+                  (.12f +
+                   .3f * jitter (++detail_seed).numerical_value_in (one)) *
+                  u::m;
+                const auto drop =
+                  (.3f +
+                   .5f * jitter (++detail_seed).numerical_value_in (one)) *
+                  u::m;
+                const auto normal = s > 0 ? side : -side;
+                const auto lip = face + along (up, .2f * u::m);
+                const std::array corners {
+                  lip - along (u, w),
+                  lip + along (u, w),
+                  lip + along (u, .5f * w) - along (up, drop),
+                  lip - along (u, .5f * w) - along (up, drop)
+                };
+                const std::array<DisplayColor, 4> tone {
+                  scale_display (concrete, .62f * scale_factor[one]),
+                  scale_display (concrete, .62f * scale_factor[one]),
+                  scale_display (concrete, .9f * scale_factor[one]),
+                  scale_display (concrete, .9f * scale_factor[one])
+                };
+                fine.stains.push_back ({ corners, tone, normal });
+              }
+            });
           } else {
             // Only walkers tread directly on the timber.
             const auto drop = is_foot ? meters_t {} : .06f * u::m;
@@ -668,15 +1232,38 @@ namespace moppe::game {
                         .last = end * blend_weight[one] },
                       true);
             }
-            const meters_t stringer_off =
-              is_foot ? 0.46f * u::m : (is_track ? 1.15f * u::m : 1.5f * u::m);
-            for (const int sign : { -1, 1 }) {
-              timber (static_cast<float> (sign) * stringer_off,
-                      (is_foot ? -0.22f : -0.38f) * u::m,
-                      (is_foot ? 0.10f : 0.16f) * u::m,
-                      (is_foot ? 0.18f : 0.30f) * u::m,
-                      tarred,
-                      1.0f * scale_factor[one]);
+            // The outer pair carries the line of the span from afar;
+            // the rest only show from beneath it.
+            for (int k = 0; k <= stringer_bays; ++k) {
+              const bool outer = k == 0 || k == stringer_bays;
+              const auto x =
+                (2.f * float (k) / float (stringer_bays) - 1.f) * stringer_off;
+              const auto deep = (is_foot ? .18f : outer ? .30f : .24f) * u::m;
+              const auto y = -2.f * depth - drop - deep;
+              const auto shade = shade_of (.94f, .12f, jitter (++detail_seed));
+              // Unlike the tarred stringers within, the edge beams are
+              // left to weather silver: the span's line from the bank.
+              if (outer)
+                timber (x,
+                        y,
+                        (is_foot ? .10f : .16f) * u::m,
+                        deep,
+                        is_foot ? tarred : rail,
+                        shade,
+                        {},
+                        true);
+              else
+                fine.box (between (a, b, .5f * blend_weight[one]) +
+                            along (side, x) + along (up, y),
+                          u,
+                          side,
+                          up,
+                          .5f * run + .02f * u::m,
+                          .085f * u::m,
+                          deep,
+                          tarred,
+                          shade,
+                          true);
             }
             for (const auto& part : edges) {
               const auto sign = part.side;
@@ -687,7 +1274,8 @@ namespace moppe::game {
                         (is_track ? 0.14f : 0.10f) * u::m,
                         is_track ? tarred : rail,
                         0.9f * scale_factor[one],
-                        part);
+                        part,
+                        true);
               // CountryRoad gets dual railings; Trail gets a single rustic
               // handrail on +side; ForestTrack stays open with wheel kerbs.
               if (!is_track && (!is_foot || sign > 0)) {
@@ -699,14 +1287,16 @@ namespace moppe::game {
                         0.06f * u::m,
                         rail,
                         1.0f * scale_factor[one],
-                        part);
+                        part,
+                        true);
                 timber (edge,
                         0.55f * u::m,
                         0.04f * u::m,
                         0.045f * u::m,
                         rail,
                         0.92f * scale_factor[one],
-                        part);
+                        part,
+                        true);
               }
             }
           }
@@ -731,10 +1321,10 @@ namespace moppe::game {
                 const meters_t edge_off =
                   half +
                   (is_highway ? 0.34f : (is_foot ? 0.12f : 0.30f)) * u::m;
-                const auto d = static_cast<float> (sign) * edge_off;
-                box (dl,
-                     between (a + along (sa, d), b + along (sb, d), t) +
-                       along (up, 0.52f * u::m),
+                const auto s = static_cast<float> (sign);
+                const auto d = s * edge_off;
+                box (is_highway ? dl : deck,
+                     across (d, t) + along (up, 0.52f * u::m),
                      u,
                      side,
                      up,
@@ -742,9 +1332,47 @@ namespace moppe::game {
                      (is_highway ? 0.05f : 0.06f) * u::m,
                      0.6f * u::m,
                      is_highway ? parapet_steel : rail,
-                     0.85f * scale_factor[one],
-                     false,
+                     is_highway ? .85f * scale_factor[one]
+                                : shade_of (.8f, .14f, jitter (++detail_seed)),
+                     !is_highway,
                      is_highway ? sheet.zinc : SectionFinish {});
+                if (is_highway) {
+                  // A bolted base plate seats each post on the kerb.
+                  fine.box (across (d, t) + along (up, .272f * u::m),
+                            u,
+                            side,
+                            up,
+                            .11f * u::m,
+                            .1f * u::m,
+                            .012f * u::m,
+                            parapet_steel,
+                            .8f * scale_factor[one],
+                            false,
+                            Finish::zinc);
+                } else if (!is_foot) {
+                  // A needle beam under the planks and a knee brace up to
+                  // each post hold the rail against a sliding wheel.
+                  const auto shade =
+                    shade_of (.78f, .14f, jitter (++detail_seed));
+                  fine.beam (across (s * (half - .55f * u::m), t) -
+                               along (up, .3f * u::m),
+                             across (s * (edge_off + .42f * u::m), t) -
+                               along (up, .3f * u::m),
+                             .06f * u::m,
+                             .13f * u::m,
+                             tarred,
+                             shade,
+                             true);
+                  fine.beam (across (s * (edge_off + .36f * u::m), t) -
+                               along (up, .26f * u::m),
+                             across (s * (edge_off + .04f * u::m), t) +
+                               along (up, .5f * u::m),
+                             .045f * u::m,
+                             .09f * u::m,
+                             rail,
+                             shade,
+                             true);
+                }
               }
               next_post +=
                 span / std::max (1.0f,
@@ -759,20 +1387,29 @@ namespace moppe::game {
                                      meters_value (run) * blend_weight[one];
             const displacement_t c = between (a, b, t);
             if (is_highway) {
-              // A bearing pad between each flange and the cap.
-              const displacement_t cap = c - along (up, 1.51f * u::m);
-              box (dl,
-                   cap,
-                   u,
-                   side,
-                   up,
-                   0.55f * u::m,
-                   half + 0.15f * u::m,
-                   0.38f * u::m,
-                   concrete,
-                   0.94f * scale_factor[one],
-                   false,
-                   sheet.concrete);
+              // A hammerhead: a level band under the bearings, then
+              // soffits sloping in to the columns.
+              const displacement_t head = c - along (up, 1.13f * u::m);
+              const auto ring = [&] (meters_t below, meters_t l, meters_t w) {
+                const auto o = head - along (up, below);
+                return std::array { o - along (u, l) - along (side, w),
+                                    o + along (u, l) - along (side, w),
+                                    o + along (u, l) + along (side, w),
+                                    o - along (u, l) + along (side, w) };
+              };
+              const auto wide = half + .15f * u::m;
+              const auto narrow = half * .58f + .52f * u::m;
+              const auto band = ring (.34f * u::m, .55f * u::m, wide);
+              block (dl,
+                     band,
+                     ring ({}, .55f * u::m, wide),
+                     scale_display (concrete, .94f * scale_factor[one]),
+                     sheet.concrete);
+              block (dl,
+                     ring (.95f * u::m, .5f * u::m, narrow),
+                     band,
+                     scale_display (concrete, .9f * scale_factor[one]),
+                     sheet.concrete);
               for (const int sign : { -1, 1 }) {
                 const displacement_t col_xy =
                   c + along (side, static_cast<float> (sign) * (half * 0.58f));
@@ -788,11 +1425,28 @@ namespace moppe::game {
                      1.f * scale_factor[one],
                      false,
                      sheet.paint);
-                const meters_t bed =
+                const meters_t bank =
                   lowest (plan (origin) + plan (col_xy)) - 0.8f * u::m;
-                const meters_t top_y =
-                  displacement_value (cap)[1] * u::m - 0.30f * u::m;
-                const meters_t bot_y = std::min (bed, top_y - 0.6f * u::m);
+                const meters_t top_y = y_of (head) - .68f * u::m;
+                const meters_t bot_y = std::min (bank, top_y - 0.6f * u::m);
+                // A spread footing shows a hand's breadth above a dry
+                // bed. The soil meets its edge, not the column's.
+                const meters_t soil = ground_at (col_xy);
+                const meters_t plinth =
+                  std::min (soil + .22f * u::m, top_y - 1.2f * u::m);
+                const bool spread = plinth > bot_y + .3f * u::m;
+                if (spread)
+                  support (dl,
+                           centre,
+                           col_xy,
+                           u,
+                           side,
+                           .76f * u::m,
+                           .76f * u::m,
+                           bot_y,
+                           plinth,
+                           scale_display (concrete, .9f * scale_factor[one]),
+                           sheet.concrete);
                 support (dl,
                          centre,
                          col_xy,
@@ -800,20 +1454,42 @@ namespace moppe::game {
                          side,
                          .46f * u::m,
                          .46f * u::m,
-                         bot_y,
+                         spread ? plinth - .1f * u::m : bot_y,
                          top_y,
                          concrete,
-                         sheet.concrete);
+                         sheet.concrete,
+                         !spread);
+                fine.riprap (detail_seed,
+                             seat_at,
+                             at_y (col_xy, soil),
+                             u,
+                             side,
+                             1.05f * u::m,
+                             1.05f * u::m,
+                             7);
+                tide_mark (fine,
+                           centre,
+                           col_xy,
+                           col_xy,
+                           u,
+                           side,
+                           .46f * u::m,
+                           .46f * u::m,
+                           bot_y,
+                           top_y);
               }
             } else {
               const displacement_t cap =
                 c - along (up, (is_foot ? 0.55f : 0.85f) * u::m);
-              beam (dl,
+              beam (deck,
                     cap - along (side, half),
                     cap + along (side, half),
                     (is_foot ? 0.12f : 0.18f) * u::m,
                     (is_foot ? 0.20f : 0.30f) * u::m,
-                    tarred);
+                    tarred,
+                    shade_of (.9f, .12f, jitter (++detail_seed)),
+                    true);
+              std::array<displacement_t, 2> heads, feet;
               for (const int sign : { -1, 1 }) {
                 const auto s = static_cast<float> (sign);
                 const displacement_t top =
@@ -822,21 +1498,70 @@ namespace moppe::game {
                 const displacement_t foot_xz =
                   c +
                   along (side, s * std::max (0.35f * u::m, half - 0.1f * u::m));
-                const meters_t bed =
+                const meters_t bank =
                   lowest (plan (origin) + plan (foot_xz)) - 0.6f * u::m;
-                const meters_t top_y = displacement_value (top)[1] * u::m;
-                const Vec3& foot = displacement_value (foot_xz);
-                beam (dl,
+                const meters_t top_y = y_of (top);
+                // Road bents stand on cast pads clear of the wet; a
+                // walker's posts are driven straight into the bed.
+                const meters_t soil = ground_at (foot_xz);
+                const meters_t pad =
+                  std::min (soil + .3f * u::m, top_y - 1.f * u::m);
+                const bool padded = !is_foot && pad > soil - .2f * u::m;
+                const meters_t foot_y =
+                  padded ? pad : std::min (bank, top_y - 0.5f * u::m);
+                if (padded) {
+                  support (dl,
+                           centre,
+                           foot_xz,
+                           u,
+                           side,
+                           .34f * u::m,
+                           .34f * u::m,
+                           std::min (bank, pad - .6f * u::m),
+                           pad,
+                           concrete,
+                           sheet.concrete);
+                  fine.riprap (detail_seed,
+                               seat_at,
+                               at_y (foot_xz, soil),
+                               u,
+                               side,
+                               .62f * u::m,
+                               .62f * u::m,
+                               5);
+                }
+                const auto i = sign > 0 ? 1 : 0;
+                heads[i] = top;
+                feet[i] = at_y (foot_xz, foot_y);
+                beam (deck,
                       top,
-                      displacement (Vec3 (
-                        foot[0],
-                        meters_value (std::min (bed, top_y - 0.5f * u::m)),
-                        foot[2])),
+                      feet[i],
                       (is_foot ? 0.11f : 0.16f) * u::m,
                       (is_foot ? 0.20f : 0.32f) * u::m,
                       tarred,
-                      0.9f * scale_factor[one]);
+                      shade_of (.84f, .14f, jitter (++detail_seed)),
+                      true);
               }
+              // Cross the bent with a brace on each face once it stands
+              // taller than a man can step over.
+              const auto tall = y_of (heads[0]) - y_of (feet[0]);
+              if (tall > 1.4f * u::m)
+                for (const int f : { -1, 1 }) {
+                  const auto face =
+                    along (u, float (f) * (is_foot ? .15f : .21f) * u::m);
+                  const auto on = [&] (int i, float k) {
+                    return between (heads[i], feet[i], k * blend_weight[one]) +
+                           face;
+                  };
+                  beam (deck,
+                        on (f > 0 ? 0 : 1, .12f),
+                        on (f > 0 ? 1 : 0, .86f),
+                        .04f * u::m,
+                        (is_foot ? .08f : .11f) * u::m,
+                        tarred,
+                        shade_of (.8f, .16f, jitter (++detail_seed)),
+                        true);
+                }
             }
             next_trestle +=
               span / std::max (1.0f,
@@ -871,17 +1596,112 @@ namespace moppe::game {
           const meters_t bottom = std::min (bank, top - 1.f * u::m);
           const auto width =
             half + (is_highway ? .85f : (is_foot ? .35f : .6f)) * u::m;
+          const auto seat = c + along (flat, inset);
+          const auto colour = is_highway ? concrete : stone;
           support (dl,
                    centre,
-                   c + along (flat, inset),
+                   seat,
                    flat,
                    side,
                    depth,
                    width,
                    bottom,
                    top,
-                   is_highway ? concrete : stone,
+                   colour,
                    sheet.concrete);
+          if (!is_foot)
+            for (const int s : { -1, 1 })
+              wing_wall (dl,
+                         centre,
+                         seat +
+                           along (side, float (s) * (width - .25f * u::m)) -
+                           along (flat, .6f * depth),
+                         unit_direction (normalized (
+                           direction_value (side) * (.57f * float (s)) -
+                           direction_value (flat) * .82f)),
+                         (is_highway ? 5.f : 3.4f) * u::m,
+                         (is_highway ? .2f : .26f) * u::m,
+                         top,
+                         scale_display (colour, .93f * scale_factor[one]),
+                         sheet.concrete);
+          // The face toward the water, and the stones at its toe.
+          const auto face = seat + along (flat, depth);
+          // Dressed granite in courses on the water face and both
+          // flanks, every other course broken.
+          const auto courses = [&] (displacement_t at,
+                                    direction_t normal,
+                                    direction_t across,
+                                    meters_t half_width) {
+            const meters_t course = .42f * u::m;
+            int row = 0;
+            for (meters_t y = top - course; y + course > bottom;
+                 y -= course, ++row) {
+              meters_t x = -half_width + (row % 2 ? .45f : 0.f) * u::m;
+              while (x < half_width - .1f * u::m) {
+                const auto stride =
+                  (.62f +
+                   .5f * jitter (++detail_seed).numerical_value_in (one)) *
+                  u::m;
+                const auto x1 = std::min (x + stride, half_width);
+                const auto mid = .5f * (x + x1);
+                const auto centre_at =
+                  at_y (at + along (across, mid), y + .5f * course);
+                const auto soil = dry (centre, centre_at);
+                if (soil && y + course > *soil - .1f * u::m)
+                  fine.box (centre_at + along (normal, .02f * u::m),
+                            normal,
+                            across,
+                            up,
+                            .03f * u::m,
+                            .5f * (x1 - x) - .018f * u::m,
+                            .5f * course - .018f * u::m,
+                            stone,
+                            shade_of (.84f, .3f, jitter (++detail_seed)),
+                            false,
+                            Finish::concrete);
+                x = x1;
+              }
+            }
+          };
+          // The lift joints and runoff of a cast face.
+          const auto cast = [&] (displacement_t at,
+                                 direction_t normal,
+                                 direction_t across,
+                                 meters_t half_width) {
+            weather (fine,
+                     detail_seed,
+                     at,
+                     normal,
+                     across,
+                     half_width,
+                     top,
+                     ground_at (at),
+                     concrete);
+          };
+          if (!is_foot)
+            for (const int s : { 0, -1, 1 }) {
+              const auto at = s ? seat + along (side, float (s) * width) : face;
+              const auto normal = s > 0 ? side : s < 0 ? -side : flat;
+              const auto across = s ? flat : side;
+              const auto half_width = s ? depth : width;
+              if (is_highway)
+                cast (at, normal, across, half_width);
+              else
+                courses (at, normal, across, half_width);
+            }
+          if (!is_foot)
+            fine.riprap (
+              detail_seed,
+              seat_at,
+              at_y (face + along (flat, .35f * u::m), ground_at (face)),
+              flat,
+              side,
+              .8f * u::m,
+              width + .4f * u::m,
+              std::max (5, int (width / (.5f * u::m))),
+              .5f);
+          tide_mark (
+            fine, centre, face, seat, flat, side, depth, width, bottom, top);
           sheet.paint.apply (dl);
           // Warm dusk bridge-end approach lanterns on major Highway &
           // CountryRoad river crossings.
@@ -936,41 +1756,68 @@ namespace moppe::game {
         deck.end ();
         dl.end ();
         dl.append (deck);
-        out.m_bridges.push_back ({ renderer.create_mesh (dl), centre });
+        const auto mesh = upload (dl, far_bytes);
+        near_bytes += fine.bytes ();
+        out.m_bridges.push_back ({ mesh,
+                                   centre,
+                                   2500.f * u::m,
+                                   keep (std::move (fine)),
+                                   (is_highway ? 650.f : 420.f) * u::m });
+        spent += std::chrono::steady_clock::now () - started;
         ++out.m_bridge_count;
-        if (is_highway) {
-          if (!logged_hw) {
-            logged_hw = true;
-            std::cerr << "moppe: bridges: a highway bridge at "
-                      << meters_value (x_of (centre)) << " "
-                      << position_value (origin)[1] << " "
-                      << meters_value (z_of (centre)) << " (span "
-                      << meters_value (span) << " m)" << std::endl;
-          }
-          ++hw_bridges;
-        } else if (is_track) {
-          if (!logged_ft) {
-            logged_ft = true;
-            std::cerr << "moppe: bridges: a forest track bridge at "
-                      << meters_value (x_of (centre)) << " "
-                      << position_value (origin)[1] << " "
-                      << meters_value (z_of (centre)) << " (span "
-                      << meters_value (span) << " m)" << std::endl;
-          }
-          ++ft_bridges;
-        } else if (is_foot) {
-          ++tr_bridges;
-        } else {
-          ++cr_bridges;
+        // Name the first of each kind, or every one when traced, with
+        // the bearing of its span for aiming a camera at its side.
+        const auto& first_logged = is_highway ? logged_hw
+                                   : is_track ? logged_ft
+                                   : is_foot  ? logged_trail
+                                              : logged_cr;
+        if (!first_logged || environment ("MOPPE_BRIDGE_TRACE")) {
+          const auto way = plan (at (last)) - plan (origin);
+          const auto middle = at ((first + last) / 2);
+          std::cerr << "moppe: bridges: a "
+                    << (is_highway ? "highway"
+                        : is_track ? "forest track"
+                        : is_foot  ? "trail"
+                                   : "country road")
+                    << " bridge at " << meters_value (x_of (centre)) << " "
+                    << position_value (origin)[1] << " "
+                    << meters_value (z_of (centre)) << " (span "
+                    << meters_value (span) << " m, bearing "
+                    << std::atan2 (meters_value (x_of (way)),
+                                   meters_value (z_of (way))) *
+                         57.29578f
+                    << ", ground " << meters_value (lowest (plan (middle)));
+          if (stream_water)
+            if (const auto water =
+                  stream_water (into_period (plan (middle), out.m_period)))
+              std::cerr << ", water " << meters_value (*water);
+          std::cerr << ")" << std::endl;
         }
+        (is_highway ? logged_hw
+         : is_track ? logged_ft
+         : is_foot  ? logged_trail
+                    : logged_cr) = true;
+        if (is_highway)
+          ++hw_bridges;
+        else if (is_track)
+          ++ft_bridges;
+        else if (is_foot)
+          ++tr_bridges;
+        else
+          ++cr_bridges;
       }
     }
 
     void add_footbridges (const terrain::Road& road) {
       const auto bank = [&] (plan_position_t p) { return road_ground (p); };
       for (const auto& bridge : out.m_trails->lay (road, bank, stream_water)) {
+        const auto started = std::chrono::steady_clock::now ();
         const plan_position_t origin_p = bridge.bays.front ().from;
         const plan_position_t centre = into_period (origin_p, out.m_period);
+        const auto ground_at = [&] (displacement_t p) {
+          return bed (centre, p);
+        };
+        const Seat seat_at = [&] (displacement_t p) { return dry (centre, p); };
         render::DrawList dl;
         dl.lit (true);
         dl.fogged (true);
@@ -980,12 +1827,40 @@ namespace moppe::game {
                      0.0f * proportion[one]);
         render::DrawList deck;
         start_deck (deck, out.m_timber.get ());
+        FineParts fine;
         dl.begin (render::Prim::Triangles);
         constexpr meters_t fb_hw = TrailBridge::half_width;
         meters_t walked = 0.0f * u::m;
         meters_t next_plank = 0.0f * u::m;
         meters_t next_post = 0.0f * u::m;
         meters_t next_pier = 2.4f * u::m;
+        // A sill log bedded on two stones at each bank carries the
+        // stringers' ends.
+        const auto sill = [&] (displacement_t at, direction_t dir) {
+          const auto& d = direction_value (dir);
+          const auto side = unit_direction (Vec3 (-d[2], 0.0f, d[0]));
+          box (deck,
+               at - along (up, .33f * u::m),
+               dir,
+               side,
+               up,
+               .1f * u::m,
+               fb_hw + .12f * u::m,
+               .09f * u::m,
+               sleeper_wood,
+               shade_of (.8f, .14f, jitter (++detail_seed)),
+               true);
+          for (const auto s : { -1.f, 1.f })
+            fine.riprap (detail_seed,
+                         seat_at,
+                         at_y (at + along (side, s * .5f * u::m),
+                               ground_at (at + along (side, s * .5f * u::m))),
+                         dir,
+                         side,
+                         .14f * u::m,
+                         .14f * u::m,
+                         2);
+        };
         for (const auto& bay : bridge.bays) {
           const plan_position_t p0 = bay.from, p1 = bay.to;
           const plan_displacement_t d = p1 - p0;
@@ -999,6 +1874,10 @@ namespace moppe::game {
           const plan_displacement_t o1 = p1 - origin_p;
           const displacement_t a = displacement (x_of (o0), h0, z_of (o0));
           const displacement_t b = displacement (x_of (o1), h1, z_of (o1));
+          if (&bay == &bridge.bays.front ())
+            sill (a, dir);
+          if (&bay == &bridge.bays.back ())
+            sill (b, dir);
           const meters_t run3 = (b - a).magnitude ();
           if (run3 < 0.05f * u::m) {
             walked += sub_len;
@@ -1011,7 +1890,7 @@ namespace moppe::game {
           const displacement_t mid = between (a, b, 0.5f * blend_weight[one]);
           // Twin stout log stringers under the deck.
           for (const auto sg : { -1.0f, 1.0f })
-            box (dl,
+            box (deck,
                  mid + along (side, sg * 0.42f * u::m) -
                    along (d_up, 0.14f * u::m),
                  u_sub,
@@ -1021,9 +1900,10 @@ namespace moppe::game {
                  0.09f * u::m,
                  0.10f * u::m,
                  sleeper_wood,
-                 shade_of (0.86f, 0.14f, jitter (++seed)));
+                 shade_of (0.86f, 0.14f, jitter (++seed)),
+                 true);
           // Single rustic timber handrail + mid rail along +side.
-          box (dl,
+          box (deck,
                mid + along (side, fb_hw - 0.05f * u::m) +
                  along (d_up, 0.94f * u::m),
                u_sub,
@@ -1033,8 +1913,9 @@ namespace moppe::game {
                0.045f * u::m,
                0.045f * u::m,
                rail,
-               shade_of (0.88f, 0.14f, jitter (++seed)));
-          box (dl,
+               shade_of (0.88f, 0.14f, jitter (++seed)),
+               true);
+          box (deck,
                mid + along (side, fb_hw - 0.05f * u::m) +
                  along (d_up, 0.50f * u::m),
                u_sub,
@@ -1044,7 +1925,8 @@ namespace moppe::game {
                0.032f * u::m,
                0.032f * u::m,
                rail,
-               shade_of (0.84f, 0.14f, jitter (++seed)));
+               shade_of (0.84f, 0.14f, jitter (++seed)),
+               true);
           // Crosswise weathered silver-pine deck planks.
           while (next_plank <= walked + sub_len) {
             const auto f = std::clamp (
@@ -1065,14 +1947,15 @@ namespace moppe::game {
                  true);
             next_plank += 0.26f * u::m;
           }
-          // Handrail posts along +side every 1.8 m.
+          // Handrail posts along +side every 1.8 m, each held by a
+          // knee brace from a needle beam under the planks.
           while (next_post <= walked + sub_len) {
             const auto f = std::clamp (
               ((next_post - walked) / sub_len).numerical_value_in (one),
               0.0f,
               1.0f);
             const displacement_t pp = between (a, b, f * blend_weight[one]);
-            box (dl,
+            box (deck,
                  pp + along (side, fb_hw - 0.05f * u::m) +
                    along (up, 0.44f * u::m),
                  dir,
@@ -1082,10 +1965,30 @@ namespace moppe::game {
                  0.048f * u::m,
                  0.56f * u::m,
                  rail,
-                 shade_of (0.86f, 0.16f, jitter (++seed)));
+                 shade_of (0.86f, 0.16f, jitter (++seed)),
+                 true);
+            const auto shade = shade_of (.8f, .14f, jitter (++detail_seed));
+            const auto at = [&] (meters_t x, meters_t y) {
+              return pp + along (side, x) + along (up, y);
+            };
+            fine.beam (at (.2f * u::m, -.3f * u::m),
+                       at (fb_hw + .34f * u::m, -.3f * u::m),
+                       .045f * u::m,
+                       .1f * u::m,
+                       sleeper_wood,
+                       shade,
+                       true);
+            fine.beam (at (fb_hw + .29f * u::m, -.27f * u::m),
+                       at (fb_hw - .03f * u::m, .4f * u::m),
+                       .035f * u::m,
+                       .07f * u::m,
+                       rail,
+                       shade,
+                       true);
             next_post += 1.80f * u::m;
           }
-          // Timber trestle post pairs grounded deep into the streambed.
+          // Timber trestle post pairs grounded deep into the streambed,
+          // capped by a headstock under the stringers.
           while (next_pier <= walked + sub_len) {
             const auto f = std::clamp (
               ((next_pier - walked) / sub_len).numerical_value_in (one),
@@ -1096,19 +1999,66 @@ namespace moppe::game {
             const meters_t top_y = h0 + (h1 - h0) * f - 0.14f * u::m;
             const meters_t ph = std::max (0.6f * u::m, top_y - bed);
             const displacement_t base_p = between (a, b, f * blend_weight[one]);
-            for (const auto sg : { -1.0f, 1.0f })
-              box (
-                dl,
-                displacement (x_of (base_p), top_y - 0.5f * ph, z_of (base_p)) +
-                  along (side, sg * .42f * u::m),
-                dir,
-                side,
-                up,
-                0.075f * u::m,
-                0.075f * u::m,
-                0.5f * ph,
-                tarred,
-                shade_of (0.82f, 0.14f, jitter (++seed)));
+            for (const auto sg : { -1.0f, 1.0f }) {
+              const auto post = base_p + along (side, sg * .42f * u::m);
+              box (deck,
+                   at_y (post, top_y - 0.5f * ph),
+                   dir,
+                   side,
+                   up,
+                   0.075f * u::m,
+                   0.075f * u::m,
+                   0.5f * ph,
+                   tarred,
+                   shade_of (0.82f, 0.14f, jitter (++seed)),
+                   true);
+              // The soil, plants and water meet the pile where it
+              // leaves the bed. A few stones are piled round it.
+              const auto soil = ground_at (post);
+              if (soil < top_y && soil > bed) {
+                footing (centre,
+                         at_y (post, soil),
+                         dir,
+                         .075f * u::m,
+                         .075f * u::m,
+                         render::GroundContact::Kind::timber);
+                fine.riprap (detail_seed,
+                             seat_at,
+                             at_y (post, soil),
+                             dir,
+                             side,
+                             .26f * u::m,
+                             .26f * u::m,
+                             3);
+              }
+            }
+            box (deck,
+                 at_y (base_p, top_y - .17f * u::m),
+                 dir,
+                 side,
+                 up,
+                 .075f * u::m,
+                 .56f * u::m,
+                 .07f * u::m,
+                 tarred,
+                 shade_of (.86f, .12f, jitter (++detail_seed)),
+                 true);
+            // Brace a tall pair on both faces.
+            if (ph > 1.3f * u::m)
+              for (const auto sg : { -1.0f, 1.0f }) {
+                const auto face = along (dir, sg * .1f * u::m);
+                const auto high = top_y - .3f * u::m;
+                const auto low =
+                  top_y - std::min (ph - .2f * u::m, 1.6f * u::m);
+                fine.beam (
+                  at_y (base_p + along (side, sg * .42f * u::m), high) + face,
+                  at_y (base_p - along (side, sg * .42f * u::m), low) + face,
+                  .03f * u::m,
+                  .075f * u::m,
+                  tarred,
+                  shade_of (.8f, .14f, jitter (++detail_seed)),
+                  true);
+              }
             next_pier += 3.80f * u::m;
           }
           walked += sub_len;
@@ -1117,19 +2067,30 @@ namespace moppe::game {
         dl.end ();
         dl.append (deck);
         if (!dl.empty ()) {
-          if (!logged_tr) {
+          if (!logged_tr || environment ("MOPPE_BRIDGE_TRACE")) {
             logged_tr = true;
+            const auto way = bridge.bays.back ().to - origin_p;
             std::cerr << "moppe: bridges: a footbridge at "
                       << meters_value (x_of (centre)) << " "
                       << meters_value (bridge.crest) << " "
                       << meters_value (z_of (centre)) << " (span "
-                      << meters_value (bridge.length) << " m)" << std::endl;
+                      << meters_value (bridge.length) << " m, bearing "
+                      << std::atan2 (meters_value (x_of (way)),
+                                     meters_value (z_of (way))) *
+                           57.29578f
+                      << ")" << std::endl;
           }
-          out.m_bridges.push_back (
-            { renderer.create_mesh (dl), centre, 500.0f * u::m });
+          const auto mesh = upload (dl, far_bytes);
+          near_bytes += fine.bytes ();
+          out.m_bridges.push_back ({ mesh,
+                                     centre,
+                                     500.0f * u::m,
+                                     keep (std::move (fine)),
+                                     160.f * u::m });
           ++out.m_bridge_count;
           ++tr_bridges;
         }
+        spent += std::chrono::steady_clock::now () - started;
       }
     }
 
@@ -1958,6 +2919,29 @@ namespace moppe::game {
                   << out.m_culvert_count << " culverts; "
                   << out.m_furniture_count << " roadside craft chunks"
                   << std::endl;
+        std::cerr << "moppe: bridges: " << far_bytes / 1024 << " KiB far and "
+                  << near_bytes / 1024 << " KiB near, recorded in "
+                  << std::chrono::duration<double, std::milli> (spent).count ()
+                  << " ms" << std::endl;
+        if (environment ("MOPPE_BRIDGE_TRACE")) {
+          // What arriving at each bridge would cost, made all at once.
+          const auto begin = std::chrono::steady_clock::now ();
+          std::size_t made = 0, biggest = 0;
+          for (const auto& bridge : out.m_bridges)
+            if (bridge.fine) {
+              const auto mesh =
+                bridge.fine->bake (renderer, out.m_timber.get ());
+              ++made;
+              biggest = std::max (biggest,
+                                  bridge.fine->boxes.size () +
+                                    bridge.fine->stones.size ());
+            }
+          std::cerr << "moppe: bridges: made " << made << " fine meshes in "
+                    << std::chrono::duration<double, std::milli> (
+                         std::chrono::steady_clock::now () - begin)
+                         .count ()
+                    << " ms, at most " << biggest << " parts\n";
+        }
       }
     }
   };
@@ -2336,17 +3320,31 @@ namespace moppe::game {
     if (x_of (m_period) <= 0.0f * u::m || z_of (m_period) <= 0.0f * u::m)
       return;
     const plan_position_t eye = plan (camera);
+    // Make at most two fine meshes a frame as the camera arrives, and
+    // let them go a little beyond their reach.
+    int made = 0;
     const auto draw_near = [&] (const Bridge& bridge) {
       // The mesh's image nearest the camera.
       const plan_position_t image =
         terrain::nearest_image (bridge.centre, eye, m_period);
       const plan_displacement_t d = image - eye;
-      if (dot (d, d) > bridge.reach * bridge.reach)
+      const auto d2 = dot (d, d);
+      const auto near2 = bridge.detail_reach * bridge.detail_reach;
+      if (d2 > 1.4f * near2)
+        bridge.detail.reset ();
+      if (d2 > bridge.reach * bridge.reach)
         return;
-      renderer.draw_mesh (
-        *bridge.mesh,
-        Mat4::translation (position_value (at_height (image, 0.0f * u::m))),
-        0);
+      const auto place =
+        Mat4::translation (position_value (at_height (image, 0.0f * u::m)));
+      renderer.draw_mesh (*bridge.mesh, place, 0);
+      if (!bridge.fine || d2 > near2)
+        return;
+      if (!bridge.detail && made < 2) {
+        ++made;
+        bridge.detail = bridge.fine->bake (renderer, m_timber.get ());
+      }
+      if (bridge.detail)
+        renderer.draw_mesh (*bridge.detail, place, 0);
     };
     for (const Bridge& bridge : m_bridges)
       draw_near (bridge);

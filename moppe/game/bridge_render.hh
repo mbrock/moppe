@@ -96,12 +96,18 @@ namespace moppe::game {
 
   private:
     struct Builder;
+    struct FineParts;
     struct Bridge {
       render::MeshPtr mesh;
       // The mesh's origin, inside the period, at height zero.
       plan_position_t centre;
       // How far off it is still drawn.
       meters_t reach = 2500.0f * u::m;
+      // The members too fine to read from farther than `detail_reach`,
+      // made into `detail` only while the camera is about that close.
+      std::shared_ptr<const FineParts> fine {};
+      meters_t detail_reach {};
+      mutable render::MeshPtr detail {};
     };
     struct GuardrailChunk {
       std::size_t run_index = 0;

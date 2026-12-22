@@ -1144,10 +1144,11 @@ MOPPE_TEST (tiered_bridges_bog_boardwalks_and_roadside_craft_build_meshes) {
     return std::ranges::count_if (
       foundations, [] (const auto& c) { return c.radius > .1f * u::m; });
   };
-  // A wall across the full width of the approach and two piers.
+  // A wall across the full width of the approach, the wing walls that
+  // flare back from it into the bank, and two piers.
   const auto west = nearby (position ({ 200, 45, 300 }));
-  MOPPE_CHECK (west == 3);
-  MOPPE_CHECK (foundations.size () == 5); // plus both verge posts
+  MOPPE_CHECK (west == 5);
+  MOPPE_CHECK (foundations.size () == 7); // plus both verge posts
   MOPPE_CHECK (nearby (position ({ 2760, 45, -2260 })) == west);
   // The head and both wings of each outlet stand on the same soil.
   MOPPE_CHECK (nearby (position ({ 500, 42, 600 })) == 6);
