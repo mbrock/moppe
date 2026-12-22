@@ -281,12 +281,6 @@ namespace moppe {
           m_generated_world->add_driveway (tread);
         } else
           m_generated_world->add_driveway (drive);
-        // The stopping point can sit beside a gate. Wear in the same
-        // short walk from the car door that the site survey checked.
-        if (!walk.empty () &&
-            length (plan (walk.front ()) - drive.back ()) > .1f * u::m)
-          m_generated_world->add_footpath (
-            std::array { drive.back (), plan (walk.front ()) });
         meters_t run {};
         for (std::size_t i = 1; i < drive.size (); ++i)
           run += length (drive[i] - drive[i - 1]);
@@ -314,7 +308,8 @@ namespace moppe {
                   house.world (displacement (Vec3 (10.37f, 0, 4.03f))));
       }
       if (const auto& site = m_places.riga.kalna) {
-        driveway ("Kalna garden", site->driveway, { &site->arrival, 1 });
+        driveway ("Kalna garden", site->driveway, site->door_walk);
+        add_path (site->door_walk, nullptr, {});
         add_path (site->approach, nullptr, {});
         add_path (site->path,
                   "Kalna",

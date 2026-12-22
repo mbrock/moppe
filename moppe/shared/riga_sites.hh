@@ -39,8 +39,9 @@ namespace moppe::game {
     std::vector<position_t> path;
     std::vector<position_t> approach;
     // Road centre to the parking spot east of the pedestrian gate.
-    // The short walk to arrival stays outside the fence.
     std::vector<plan_position_t> driveway;
+    // From parking into the public approach, tangent towards the gate.
+    std::vector<position_t> door_walk;
     bool roadside = false;
     bool across_road = false;
     Waterworks water;

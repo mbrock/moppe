@@ -954,6 +954,10 @@ build, test, and change the code; read this when working on a feature.
   driving to take your machine along. Try a tractor at Rally or a bus at
   the airfield. Visit Radar for the workshop computers or Fire station
   for the engine bay. The hub resets when you reopen the wheel.
+  At a roadside Kalna, press § then Q then G while driving. Arrive in
+  the parking bay facing out. With § then G alone, arrive on foot at
+  the fork outside the gate. The short curve goes to the car door,
+  the straight path to the road.
   `T` goes to the station and `B` to the ferry where available.
   `Esc`, right-click or the wheel key cancels. The same control handles
   equipment (`ActionWheel` and `Hud::draw_action_wheel`). A pair of

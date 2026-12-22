@@ -886,8 +886,13 @@ namespace moppe::game {
 
       std::vector<plan_position_t> driveway {};
 
+      std::vector<plan_position_t> door_walk {};
+
       plan_position_t arrival () const {
-        return plot.point (.18f * m, road_z - verge);
+        if (!roadside)
+          return plot.point (.18f * m, road_z - verge);
+        return plot.point (displacement (k_gate_origin)) +
+               along (plot.f, 1.65f * m);
       }
 
       // Leave the opening in the fence to the walker. On its east side
@@ -921,7 +926,6 @@ namespace moppe::game {
         RideBarriers walls;
         walls.gather (*roads, s.land.period, joint);
         if (!walls.clear (joint, at, 2.2f * m) ||
-            !walls.clear (at, arrival (), .65f * m) ||
             !walls.clear (plot.point ({}, road_z), arrival (), .65f * m))
           return false;
 
@@ -950,17 +954,32 @@ namespace moppe::game {
           if (i <= count)
             driveway.push_back (centre);
         }
-        // Keep a dry crossing from the parking spot to the footpath.
-        auto last = height (at);
-        const auto walk = arrival () - at;
-        const auto steps = int (std::ceil (2.f * meters_value (length (walk))));
+        // A person leaving the car first walks across the bay,
+        // then turns in through the gate. Round that turn with a
+        // quadratic ending tangent to the public walk. Sweep the
+        // full width over the same soil we inspected for the wheels.
+        const auto join = arrival ();
+        const auto bend =
+          join + along (plot.f, meters_t (dot (at - join, plot.f)));
+        door_walk.push_back (at);
+        constexpr int steps = 20;
         for (int i = 1; i <= steps; ++i) {
-          const auto p = at + walk * i / steps;
-          const auto y = height (p);
-          if (y <= s.land.water (p) ||
-              abs (y - last) > .2f * length (walk) / steps)
+          const auto t = float (i) / steps;
+          const auto p = i == steps ? join
+                                    : at + t * (2.f - t) * (bend - at) +
+                                        (t * t) * (join - bend);
+          const auto q = door_walk.back ();
+          if (!walls.clear (q, p, .65f * m))
             return false;
-          last = y;
+          const auto right = side (direction_of (p - q));
+          for (int j = -1; j <= 1; ++j) {
+            const auto across = along (right, j * .57f * m);
+            const auto h = height (p + across);
+            if (h <= s.land.water (p + across) ||
+                abs (h - height (q + across)) > .2f * length (p - q))
+              return false;
+          }
+          door_walk.push_back (p);
         }
         return true;
       }
@@ -1014,12 +1033,26 @@ namespace moppe::game {
         site.roadside = roadside;
         site.across_road = across_road;
         const auto gate = plan (site.gate.at);
-        s.trail (site.approach, { arrival (), gate });
+        auto start = arrival ();
+        if (roadside) {
+          // Carry the historic walk right to the shoulder. Keep the
+          // meeting point outside the fence free of parked vehicles.
+          start = plot.point (.18f * m, road_z - verge);
+          const auto edge = s.land.roads->nearest (start);
+          const auto spare =
+            abs (edge.across) - edge.half_width - edge.shoulder;
+          if (edge.found && spare > .08f * m && spare < 2.f * m)
+            start = start + along (plot.f, spare - .08f * m);
+          for (const auto p : door_walk)
+            site.door_walk.push_back (s.ground (p));
+        }
+        s.trail (site.approach, { start, gate });
         // The last few metres to the lane can extend beyond the
-        // surveyed fence plots. Reserve the walk all the way out.
-        for (const auto p : site.approach)
-          s.places.clearings.push_back ({ p, 1.8f * m });
-        site.arrival = site.approach.front ();
+        // surveyed fence plots. Reserve both legs all the way out.
+        for (const auto* walk : { &site.approach, &site.door_walk })
+          for (const auto p : *walk)
+            s.places.clearings.push_back ({ p, 1.8f * m });
+        site.arrival = s.ground (arrival ());
         site.facing = level (-plot.f);
         // Follow the mown track. Skirt the picnic table on the west
         // before turning around the slide towards the raised beds.
@@ -1353,6 +1386,8 @@ namespace moppe::game {
     }
     if (auto& k = sites.kalna) {
       path (*k);
+      for (auto& p : k->door_walk)
+        fit (p);
       for (auto* part : { &k->gate,
                           &k->container,
                           &k->workbench,

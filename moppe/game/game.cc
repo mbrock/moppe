@@ -978,10 +978,18 @@ namespace moppe {
         }
         break;
       }
-      case WheelAction::kalna:
-        target = plan (m_places.riga.kalna->arrival);
-        heading = m_places.riga.kalna->facing;
+      case WheelAction::kalna: {
+        const auto& site = *m_places.riga.kalna;
+        target = plan (site.arrival);
+        heading = site.facing;
+        if (swap && from && site.driveway.size () >= 2) {
+          target = site.driveway.back ();
+          // A visitor who kept the vehicle can pull straight out.
+          heading = unit_direction (
+            lift (plan_value (direction_of (site.driveway.front () - target))));
+        }
         break;
+      }
       case WheelAction::station:
         if (m_places.rail.stops ().empty ())
           return;
@@ -1012,6 +1020,10 @@ namespace moppe {
       // is no conventional bay, e.g. a boat on the rally course.
       clear_return (place);
       set_down (session (), place);
+      // A new place has its own bearing. The old orbit can be looking
+      // back through a fence when the driver first pulls out of the bay.
+      if (session ().orbit)
+        session ().orbit = place.heading;
       session ().settle_camera (surface ());
       m_teleport_cut = true;
     }

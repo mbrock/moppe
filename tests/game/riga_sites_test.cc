@@ -447,7 +447,30 @@ MOPPE_TEST (riga_kalna_leaves_the_gate_and_well_to_walkers) {
     }
     from = to;
   };
-  walk (k.arrival);
+  // The driver steps out on the gate side. Sweep the actual curve
+  // from that door and check it keeps approaching the gate throughout.
+  v.check_path (k.door_walk);
+  MOPPE_CHECK (k.door_walk.size () >= 10);
+  MOPPE_CHECK (plan (k.door_walk.front ()) == d.back ());
+  MOPPE_CHECK (k.door_walk.back () == k.arrival);
+  auto previous = plan (k.door_walk.front ());
+  for (const auto step : k.door_walk) {
+    const auto p = plan (step);
+    MOPPE_CHECK (length (p - plan (k.gate.at)) <=
+                 length (previous - plan (k.gate.at)));
+    const auto distance = length (p - d.back ());
+    if (distance > 1.6f * u::m)
+      walk (step);
+    previous = p;
+  }
+  const auto merge = direction_of (plan (k.arrival) -
+                                   plan (k.door_walk[k.door_walk.size () - 2]));
+  const auto ahead = direction_of (plan (k.gate.at) - plan (k.arrival));
+  MOPPE_CHECK (dot (plan_value (merge), plan_value (ahead)) > .99f);
+  MOPPE_CHECK (length (plan (k.arrival) - plan (k.gate.at)) > 1.5f * u::m);
+  const auto edge = v.pavement.nearest (plan (k.approach.front ()));
+  MOPPE_CHECK (abs (edge.across) <
+               edge.half_width + edge.shoulder + .3f * u::m);
   walk (k.gate.at);
   walk (k.water.well.world (displacement (.85f * u::m, {}, {})));
 
