@@ -396,6 +396,7 @@ namespace moppe::nhal::world {
     const auto bind_habitat = [&] {
       device.set_texture (0, terrain.heights ());
       device.set_texture (1, terrain.normals ());
+      device.set_texture (3, terrain.detail ());
       device.set_texture (6, terrain.landscape ());
       device.set_texture (7, terrain.ground ());
       device.set_texture (
@@ -439,7 +440,6 @@ namespace moppe::nhal::world {
     device.set_buffer (7, m_tile_data);
     bind_habitat ();
     device.set_texture (2, terrain.fine_heights ());
-    device.set_texture (3, terrain.detail ());
     device.set_texture (14, water.levels ? water.levels : m_frame.black ());
     if (job.tile_groups > 0)
       device.dispatch (job.tile_groups);

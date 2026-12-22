@@ -1808,7 +1808,10 @@ build, test, and change the code; read this when working on a feature.
   two sheets at texture slots 5 and 4. In ruska the fjäll's dwarf birch
   goes gold and its bilberry crimson. In the woods the same bilberry
   field grows patches of low, fruiting canes with red lingonberries
-  on the drier rises. They displace the taller grass. The flower pass
+  on the drier rises. They displace the taller grass. Pale reindeer
+  lichen breaks into low mats on the heath. The grass, flower and
+  shrub passes sample the same patch and regional fields as the ground,
+  so short turf can take hold in the darker hollows. The flower pass
   keeps their leaves on the same stems as the fruit drops below a
   couple of pixels. Look for blue-green juniper mats and spires on dry
   open heath, hazel poles fanning from one stool in broken shade on

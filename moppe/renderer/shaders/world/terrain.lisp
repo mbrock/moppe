@@ -1520,6 +1520,12 @@
   (let* ((depth (smoothstep 0.51 0.90 (+ soil (* 0.43 (- moisture 0.24))))))
     (mix (vec3 0.565 0.465 0.254) (vec3 0.295 0.36 0.147) depth)))
 
+;;; Reindeer lichen holds the dry knolls. In the deepest pockets
+;;; low plants break through to the light. The turf, woody roots
+;;; and the ground material use this same field at their own scale.
+(define-shader-function heath-hollow (pocket)
+  (smoothstep 0.69 0.88 pocket))
+
 ;;; Granite holds less soil than the limestone pavement. Keep a few
 ;;; deep, sheltered pockets in the flats and scour the steep faces bare.
 (define-shader-function exposed-granite (rock pocket up)
@@ -1716,11 +1722,24 @@
                                 turned)
                            (vec3 0.66 0.30 0.12)
                            (* turned (smoothstep 0.55 0.85 patch))))
-         ;; Reindeer lichen: a pale crunching carpet, broken by crowberry
-         ;; and the brown of needles where it is worn.
-         (lichen (mix (mix (vec3 0.70 0.70 0.58) (vec3 0.82 0.81 0.68)
-                           (smoothstep 0.3 0.7 fleck))
-                      (vec3 0.45 0.38 0.26) (* 0.7 sprig)))
+         ;; A dry, pale mat. Separate the lit tops from their woody
+         ;; bases with a narrow darker rim, worn through to humus in
+         ;; the hollows. The fine grain only moves the fringe.
+         (pocket (pavement-soil (swizzle world :xz) moisture patch drift up))
+         (hollow (heath-hollow pocket))
+         (lichen-cover (band (+ lichen-share (* 0.5 edge)) 0.30))
+         (tuft (+ (* 0.64 fleck) (* 0.22 grain) (* 0.14 patch)
+                  (* -0.21 hollow)))
+         (tips (smoothstep 0.30 0.54 tuft))
+         (rim-lichen (* (smoothstep 0.27 0.38 tuft)
+                        (- 1.0 (smoothstep 0.39 0.51 tuft))))
+         (under (mix (vec3 0.48 0.405 0.292) (vec3 0.40 0.43 0.24)
+                     (smoothstep 0.32 0.74 (+ patch (* 0.32 (- grain 0.5))))))
+         (lichen (* (mix under
+                         (mix (vec3 0.60 0.63 0.47) (vec3 0.84 0.82 0.71)
+                              (smoothstep 0.30 0.70 (+ tuft (* 0.12 sprig))))
+                         tips)
+                    (- 1.0 (* 0.12 rim-lichen))))
          (sedge (mix (vec3 0.62 0.60 0.30) (vec3 0.48 0.50 0.24) grain))
          ;; Sphagnum: hummocks, ochre and green and rust red, and black water
          ;; standing in the hollows between them.
@@ -1783,7 +1802,6 @@
          ;; Soil gathers at the seams. The thin green rim holds water
          ;; below dry, straw-coloured cushions. Leave a few joints open
          ;; among the slabs, with a dark line at the toe of the turf.
-         (pocket (pavement-soil (swizzle world :xz) moisture patch drift up))
          (alvar-bed (+ pocket (* 0.36 (- fleck 0.5)) (* 0.19 (- grain 0.5))
                        (* 0.095 alvar-grike-halo) (* -0.06 alvar-grike)))
          (alvar-turf (band alvar-bed 0.50))
@@ -1816,6 +1834,7 @@
                    (mix (vec3 0.16 0.15 0.10) (vec3 0.56 0.32 0.11)
                         (smoothstep 0.55 0.85 patch))
                    (* 0.6 runnel)))
+         (bog-cover (band (+ sphagnum-share (* 0.5 edge)) 0.30))
          (alvar-cover (band (+ alvar-share (* 0.5 edge)) 0.30))
          (field-cover
            (mix (mix (mix (mix (mix (mix (mix turf sedge
@@ -1828,10 +1847,8 @@
                                     (band (+ dwarf-share (* 0.5 edge)) 0.30))
                                bilberry
                                (band (+ bilberry-share (* 0.5 edge)) 0.30))
-                          lichen
-                          (band (+ lichen-share (* 0.5 edge)) 0.30))
-                     bog
-                     (band (+ sphagnum-share (* 0.5 edge)) 0.30))
+                          lichen lichen-cover)
+                     bog bog-cover)
                 alvar alvar-cover))
          (fen-cover (band (+ fen-share (* 0.5 edge)) 0.26))
          (field-layer (mix field-cover fen fen-cover))
@@ -2069,7 +2086,7 @@
          ;; Only sandy shores and snow lie smooth; cobble beds stay tactile.
          (smooth (max snow sand-ripple-w))
          (cushion (* (max litter-cover
-                          (band (+ sphagnum-share (* 0.5 edge)) 0.30))
+                          bog-cover)
                      (- 1.0 leaves-cover) (- 1.0 burn) (- 1.0 bare-rock)
                      (- 1.0 bog-pool)))
          (cushion-edge (* (smoothstep 0.30 0.46 hummock)
@@ -2077,9 +2094,15 @@
          (granite-rough (mix 0.62 0.91 (max joint-moss opened-joint)))
          (exposed (* (- 1.0 trail-w) (- 1.0 cliff) (- 1.0 strand-band)
                      (- 1.0 channel-cobbles) (- 1.0 snow)))
+         (tuft-edge (* lichen-cover (- 1.0 litter-cover)
+                       (- 1.0 alvar-cover) (- 1.0 bare-rock)
+                       (- 1.0 leaves-cover) (- 1.0 burn) (- 1.0 barren)
+                       (- 1.0 fen-cover) (- 1.0 bog-cover)
+                       (smoothstep 0.32 0.43 tuft)
+                       (- 1.0 (smoothstep 0.45 0.56 tuft))))
          (mat-slope (* (+ (* 0.06 (detail-slope meso *detail-meso*))
                           (* 0.14 (detail-slope micro *detail-micro*)))
-                       cushion-edge exposed cushion)))
+                       exposed (max tuft-edge (* cushion-edge cushion)))))
 
     (make-ground-surface
      :substrate (* exposed (mix (- 0.0 burn) 1.0 bare-rock))

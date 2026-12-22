@@ -18,6 +18,7 @@
                         :access :read-write)
                  (heights :texture-2d :binding 0)
                  (normals :texture-2d :binding 1)
+                 (detail :texture-2d :binding 3)
                  (landscape :texture-2d :binding 6)
                  (ground :texture-2d :binding 7)
                  (plants :texture-2d :binding 5)

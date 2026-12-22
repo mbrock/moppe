@@ -126,8 +126,10 @@
          ;; against it; grass keeps to their hollows.
          (alvar (smoothstep 0.15 0.45 (swizzle more :z)))
          (sward (smoothstep 0.49 0.68 pocket))
+         (heath-mat (smoothstep 0.15 0.45 (swizzle plants :x)))
+         (lichen (* heath-mat (- 1.0 (* 0.65 (heath-hollow pocket)))))
          (holds (* standable cleared alpine (- 1.0 snow) ashore
-                   (- 1.0 (* 0.85 (smoothstep 0.15 0.45 (swizzle plants :x))))
+                   (- 1.0 (* 0.85 lichen))
                    (- 1.0 (* 0.60 (smoothstep 0.15 0.45 (swizzle plants :w))))
                    (mix 1.0 sward alvar)))
          ;; The spring fen's sedge stands lush and green.
@@ -174,7 +176,7 @@
                    (step 0.001 density)))
          (edge (mix 0.25 0.60 clump))
          (turf (* (smoothstep (- edge 0.05) (+ edge 0.05) holds)
-                  (mix 0.38 1.0 cover)))
+                  (mix 0.38 1.0 cover) (- 1.0 (* 0.36 heath-mat))))
          (haven (* turf soil cleared alpine (- 1.0 snow)
                    (- 1.0 (smoothstep 0.045 0.31 canopy))
                    (- 1.0 (smoothstep 0.13 0.46 (swizzle scars :y)))
@@ -197,7 +199,7 @@
                             (* standable cleared ashore
                                (- 1.0 (smoothstep 0.58 0.72 rise))
                                (- 1.0 (smoothstep 0.0 0.15 snow)))))))
-     :soil soil
+     :soil (* soil (- 1.0 (* 0.36 lichen)))
      :berry berry
      :osier osier
      :fireweed fireweed
@@ -217,6 +219,7 @@
      :riparian riparian
      :clump clump
      :canopy-height (* (- 1.0 (* 0.51 berry))
+                       (- 1.0 (* 0.57 heath-mat))
                        0.42 (+ 0.72 (* 0.22 moisture)) (+ 0.88 (* 0.12 clump))
                        (- 1.0 (* 0.55 (swizzle more :z)))
                        (- 1.0 (* 0.45 shrubs))
@@ -2406,7 +2409,9 @@
 
 (define-shader-abstraction plant-medium (point land flr g rise stand uv)
   `(read-grass-medium ,point ,land ,flr (swizzle ,g :y) ,rise
-                      (swizzle habitat :y) ,stand (vec3 0.5 0.5 0.5)
+                      (swizzle habitat :y) ,stand
+                      (read-heath detail linear-repeat
+                                  (field-uv ,point lattice) lattice)
                       (sample-level plants linear-repeat ,uv 0.0)
                       (sample-level more-plants linear-repeat ,uv 0.0)
                       (sample-level scars linear-repeat ,uv 0.0)
@@ -2490,6 +2495,7 @@
                  (heights :texture-2d :binding 0)
                  (normals :texture-2d :binding 1)
                  (fine-heights :texture-2d :binding 2)
+                 (detail :texture-2d :binding 3)
                  (landscape :texture-2d :binding 6)
                  (ground :texture-2d :binding 7)
                  (plants :texture-2d :binding 5)
