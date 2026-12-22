@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iostream>
 #include <ranges>
 #include <string_view>
 
@@ -140,6 +141,22 @@ namespace moppe::nhal::world {
       m_ribbon = m_frame.scene_pipeline (ribbon);
     }
 
+    ribbon.program = use_terrain_cache () ? &shaders::tread::program
+                                          : &shaders::tread_live::program;
+    ribbon.vertex = use_terrain_cache () ? s.tread[0] : s.tread_live[0];
+    ribbon.fragment = use_terrain_cache () ? s.tread[1] : s.tread_live[1];
+    ribbon.label = "subdivided tread";
+    m_tread = m_frame.scene_pipeline (ribbon);
+    ribbon.program = use_terrain_cache () ? &shaders::tread_floor::program
+                                          : &shaders::tread_floor_live::program;
+    ribbon.vertex =
+      use_terrain_cache () ? s.tread_floor[0] : s.tread_floor_live[0];
+    ribbon.fragment =
+      use_terrain_cache () ? s.tread_floor[1] : s.tread_floor_live[1];
+    ribbon.label = "subdivided field";
+    m_tread_floor = m_frame.scene_pipeline (ribbon);
+    m_survey = device.create_compute_pipeline (
+      { &shaders::tread_survey::program, s.tread_survey, "local survey" });
     RenderPipelineDesc gi;
     gi.program = &shaders::terrain_gi_bake::program;
     gi.vertex = s.terrain_gi_bake[0];
@@ -159,6 +176,11 @@ namespace moppe::nhal::world {
     terrain_caster.topology = Topology::triangle_strip;
     terrain_caster.label = "terrain shadow";
     m_shadow_pipeline = device.create_render_pipeline (terrain_caster);
+    terrain_caster.program = &shaders::tread_shadow::program;
+    terrain_caster.vertex = s.tread_shadow[0];
+    terrain_caster.fragment = s.tread_shadow[1];
+    terrain_caster.label = "tread shadow";
+    m_tread_caster = device.create_render_pipeline (terrain_caster);
 
     RenderPipelineDesc fine_blit;
     fine_blit.program = &shaders::fine_tile_blit::program;
@@ -172,9 +194,8 @@ namespace moppe::nhal::world {
     m_fine_blit = device.create_render_pipeline (fine_blit);
 
     const render::GroundAtlas detail = render::make_ground_atlas ();
-    constexpr auto side = render::GroundAtlas::size;
-    const TextureDesc sheet { side,
-                              side,
+    const TextureDesc sheet { render::GroundAtlas::width,
+                              render::GroundAtlas::height,
                               Format::rgba8_unorm,
                               usage_sampled,
                               1,
@@ -274,6 +295,16 @@ namespace moppe::nhal::world {
       for (auto* grid : { &m_roads, &m_paths, &m_short_paths })
         std::tie (grid->indices, grid->index_count) =
           strips (grid->rows, grid->columns, "road ribbon strips");
+      for (unsigned i = 0; i < m_tile_mesh.size (); ++i) {
+        const int edge = (1 << i) + 1;
+        auto& strip = m_tile_mesh[i];
+        std::tie (strip.indices, strip.count) =
+          strips (edge, edge, "tread tile");
+      }
+      m_nodes = device.create_buffer (
+        { .size = TreadTiles::controls * 4 * sizeof (TreadTiles::TileWords),
+          .usage = buffer_storage_write,
+          .label = "tread control vertices" });
     }
     m_have = true;
     m_gi_dirty = true;
@@ -890,6 +921,8 @@ namespace moppe::nhal::world {
         }
       };
       draw (sorted.first (split), m_draw, m_portal);
+      if (split < sorted.size ())
+        m_frame.split_scene_pass ("terrain: far");
       draw (sorted.subspan (split), m_draw_far, m_portal_far);
     } else {
       device.set_pipeline (m_draw);
@@ -955,6 +988,15 @@ namespace moppe::nhal::world {
                       meters_value ((z - iz) * depth) });
     });
     batch.flush ();
+    if (near && !m_pages.empty ()) {
+      device.set_pipeline (m_tread_caster);
+      device.set_buffer (0, m_frame.frame_block ());
+      device.set_uniforms (1, terrain_block (stand, water));
+      device.set_buffer (5, caster_block);
+      bind_contacts ();
+      draw_tread_tiles (false);
+      draw_tread_tiles (true);
+    }
   }
 
   void TerrainPass::bind_ground_cached (const TerrainStandInfo& stand,
@@ -1017,27 +1059,38 @@ namespace moppe::nhal::world {
     device.set_texture (10, stand.litter ? stand.litter : m_frame.black ());
   }
 
-  void TerrainPass::draw_road_ribbons (const TerrainStandInfo& stand,
-                                       const TerrainWaterInfo& water) {
+  bool TerrainPass::prepare_ways () {
+    m_tread_tiles.clear ();
+    m_pages.clear ();
+    m_widest = 0;
+    m_floor_radius = {};
+    bool worn_field = false;
+    for (auto* grid : { &m_roads, &m_paths, &m_short_paths })
+      grid->instances.clear ();
+    if (!m_have)
+      return false;
+    static const bool detail = [] {
+      const auto* v = moppe::environment ("MOPPE_TREAD_TILES");
+      return !v || std::string_view (v) != "0";
+    }();
     const int bx_count = m_road_setup.buckets_x;
     const int bz_count = m_road_setup.buckets_z;
     if (!m_road_rows || m_road_segments.empty () || bx_count <= 0 ||
         bz_count <= 0 ||
         m_road_buckets.size () <
           2 * std::size_t (bx_count) * std::size_t (bz_count))
-      return;
-    Device& device = m_frame.device ();
+      return false;
     const auto& t = m_params;
     const plan_extent_t period = terrain_period (t);
     const meters_t period_x = x_of (period), period_z = z_of (period);
     if (period_x <= 0.0f * u::m || period_z <= 0.0f * u::m)
-      return;
+      return false;
     // Well inside where the finest level begins to morph away.
     const meters_t reach = ribbon_reach (t.scale[0] * u::m);
     const meters_t eye_x = x_of (m_frame.params ().camera_pos);
     const meters_t eye_z = z_of (m_frame.params ().camera_pos);
     if (!isfinite (eye_x) || !isfinite (eye_z))
-      return;
+      return false;
     const meters_t cell_x = period_x / float (bx_count);
     const meters_t cell_z = period_z / float (bz_count);
     const meters_t cam_x =
@@ -1067,8 +1120,6 @@ namespace moppe::nhal::world {
     }
     const std::uint32_t stamp = m_ribbon_stamp;
     const core::PlanFrustum view (m_frame.scene_view_proj_rel ());
-    for (auto* grid : { &m_roads, &m_paths, &m_short_paths })
-      grid->instances.clear ();
     const auto add = [&] (std::uint32_t s, meters_t range, unsigned kind) {
       const auto& [ax, az, bx, bz] = m_road_segments[stride * s];
       const meters_t mx = 0.5f * (ax + bx) * u::m;
@@ -1084,7 +1135,7 @@ namespace moppe::nhal::world {
       if (hypot (dx, dz) > range + half)
         return;
 
-      // road-ribbon-body can extend a mitre by twice the cross
+      // ribbon-control can extend a mitre by twice the cross
       // section. The cubic bow is at most 2 m * t * (1 - t).
       const auto& shape = m_road_segments[stride * s + 2];
       const meters_t width =
@@ -1104,8 +1155,34 @@ namespace moppe::nhal::world {
         auto& grid = kind != 1 && kind != 5 ? m_roads
                      : half <= 3.2f * u::m  ? m_short_paths
                                             : m_paths;
-        grid.instances.push_back (
-          { float (s), meters_value (ox), meters_value (oz), float (kind) });
+        const TreadTiles::TileWords instance {
+          float (s), meters_value (ox), meters_value (oz), float (kind)
+        };
+        const auto& level = m_road_segments[stride * s + 1];
+        const auto first = m_tread_tiles.size ();
+        if (detail && kind != 3 && level[3] != 2.f &&
+            m_tread_tiles.add ({ unsigned (grid.rows),
+                                 unsigned (grid.columns),
+                                 plan_position (ax * u::m + ox, az * u::m + oz),
+                                 plan_position (bx * u::m + ox, bz * u::m + oz),
+                                 level[0] * u::m,
+                                 level[1] * u::m,
+                                 width,
+                                 shoulder,
+                                 kind == 1 || kind == 5,
+                                 kind == 3,
+                                 false,
+                                 s,
+                                 level[2] == 0.f },
+                               m_frame.params ().camera_pos,
+                               m_tyre_index != 0,
+                               &view)) {
+          m_pages.push_back (instance);
+          m_pages.push_back (
+            { float (grid.rows), float (grid.columns), float (first), 0 });
+          m_widest = std::max (m_widest, m_tread_tiles.size () - first);
+        } else
+          grid.instances.push_back (instance);
       }
     };
     for (const auto s : m_deck_segments) {
@@ -1134,17 +1211,127 @@ namespace moppe::nhal::world {
           if (kind == 0 || kind == 3 || kind == 4 ||
               ((kind == 1 || kind == 5) && m_road_buckets[profile]))
             add (s, reach, kind);
+          else if (detail && !worn_field && (kind == 1 || kind == 5)) {
+            const auto& [x, z, u_end, v_end] = m_road_segments[stride * s];
+            const auto a = plan_position (x, z);
+            const auto b = plan_position (u_end, v_end);
+            const auto centre = a + .5f * (b - a);
+            const auto eye = plan (m_frame.params ().camera_pos);
+            const auto d = terrain::nearest_image (centre, eye, period) - eye;
+            worn_field = length (d) < .5f * length (b - a) + 9.f * u::m;
+          }
         }
+      }
+    }
+    if (worn_field && t.scale[0] == t.scale[2] &&
+        abs (m_frame.params ().ground_clearance) < 14.f * u::m) {
+      const auto first = m_tread_tiles.size ();
+      if (const auto w =
+            m_tread_tiles.field (plan (m_frame.params ().camera_pos),
+                                 .25f * t.scale[0] * u::m,
+                                 m_tyre_index != 0,
+                                 &view)) {
+        m_floor_radius = w->radius;
+        m_pages.push_back ({ meters_value (x_of (w->origin)),
+                             meters_value (z_of (w->origin)),
+                             meters_value (w->step),
+                             0 });
+        m_pages.push_back (
+          { float (w->side), float (w->side), float (first), 1 });
+        m_widest = std::max (m_widest, w->side * w->side);
+      }
+    }
+    if (m_pages.empty ())
+      return false;
+    m_tread_tiles.finish ();
+    static const bool report = [] {
+      const auto* v = moppe::environment ("MOPPE_TREAD_REPORT");
+      return v && std::string_view (v) == "1";
+    }();
+    if (report && stamp % 30 == 1) {
+      std::cerr << "moppe: tread tiles: " << m_pages.size () / 2 << " pages, "
+                << m_tread_tiles.size () << " controls, "
+                << m_tread_tiles.cost () << " vertices, field "
+                << meters_value (m_floor_radius) << " m\n";
+    }
+    for (bool field : { false, true }) {
+      const auto& groups = m_tread_tiles.batches (field);
+      auto& tiles = field ? m_floor_tiles : m_tiles;
+      for (unsigned i = 0; i < groups.size (); ++i)
+        if (!groups[i].empty ())
+          tiles[i] = m_frame.device ().upload (std::span (groups[i]));
+    }
+    return true;
+  }
+
+  void TerrainPass::survey_ways (const TerrainStandInfo& stand,
+                                 const TerrainWaterInfo& water) {
+    auto& device = m_frame.device ();
+    device.set_pipeline (m_survey);
+    device.set_buffer (0, m_frame.frame_block ());
+    device.set_uniforms (1, terrain_block (stand, water));
+    bind_roads ();
+    device.set_buffer (
+      6, device.upload (std::span<const TreadTiles::TileWords> (m_pages)));
+    device.set_buffer (7, m_frame.weather_block ());
+    device.set_buffer (8, m_nodes);
+    device.set_texture (0, m_heights);
+    device.set_texture (1, m_normals);
+    device.set_texture (2, fine_heights ());
+    device.set_texture (7, m_ground ? m_ground : m_frame.white ());
+    device.set_texture (
+      13, m_snow.empty () ? m_frame.clear () : m_snow[m_snow_slot]);
+    device.dispatch ((m_widest + 63) / 64, unsigned (m_pages.size () / 2));
+  }
+
+  void TerrainPass::draw_tread_tiles (bool field) {
+    auto& device = m_frame.device ();
+    device.set_buffer (8, m_nodes);
+    device.set_texture (3, m_detail);
+    const auto& groups = m_tread_tiles.batches (field);
+    for (unsigned i = 0; i < groups.size (); ++i) {
+      if (groups[i].empty ())
+        continue;
+      const auto n = (1u << i) + 1;
+      shaders::tread::Ribbon ribbon {};
+      ribbon.grid = { float (n), float (n), field ? 1.f : 0.f, 0 };
+      device.set_uniforms (2, ribbon);
+      device.set_buffer (6, field ? m_floor_tiles[i] : m_tiles[i]);
+      const auto& strip = m_tile_mesh[i];
+      device.draw_indexed (strip.indices,
+                           IndexType::uint32,
+                           strip.count,
+                           std::uint32_t (groups[i].size ()));
+    }
+  }
+
+  void TerrainPass::draw_road_ribbons (const TerrainStandInfo& stand,
+                                       const TerrainWaterInfo& water) {
+    Device& device = m_frame.device ();
+    const auto bind = [&] {
+      if (use_terrain_cache ())
+        bind_ground_cached (stand, water);
+      else
+        bind_ground (stand, water);
+    };
+    if (!m_pages.empty ()) {
+      m_frame.split_scene_pass ("terrain: tread");
+      device.set_pipeline (m_tread);
+      bind ();
+      draw_tread_tiles (false);
+      if (m_floor_radius > meters_t {}) {
+        m_frame.split_scene_pass ("terrain: field");
+        device.set_pipeline (m_tread_floor);
+        bind ();
+        draw_tread_tiles (true);
       }
     }
     if (m_roads.instances.empty () && m_paths.instances.empty () &&
         m_short_paths.instances.empty ())
       return;
+    m_frame.split_scene_pass ("terrain: ribbons");
     device.set_pipeline (m_ribbon);
-    if (use_terrain_cache ())
-      bind_ground_cached (stand, water);
-    else
-      bind_ground (stand, water);
+    bind ();
     for (const auto* grid : { &m_roads, &m_paths, &m_short_paths }) {
       if (grid->instances.empty ())
         continue;
@@ -1251,9 +1438,10 @@ namespace moppe::nhal::world {
                            m_road_setup.shoulder,
                            m_road_setup.crown,
                            m_road_setup.blend };
-    terrain.road_batter = {
-      m_road_setup.cut_slope, m_road_setup.fill_slope, float (m_tyre_index), 0
-    };
+    terrain.road_batter = { m_road_setup.cut_slope,
+                            m_road_setup.fill_slope,
+                            float (m_tyre_index),
+                            meters_value (m_floor_radius) };
     const FineLookup fine = fine_lookup ();
     terrain.fine_window = fine.window;
     terrain.fine_mask = fine.mask;

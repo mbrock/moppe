@@ -565,6 +565,17 @@ gives Moppe's typography.
   (track distance + displaced rim height) so boot prints, ski grooves, and
   motorcycle ruts form crisp walls and raised berms instead of blurry troughs.
 
+**Field note from Ways home.** At the outside of a bend, measure the
+distance to the live edge again after the survey narrows with neglect.
+That one reading now places the cut, the exposed roots, the ridge of
+compacted gravel and the first standing grass. At hub height a change
+in material must also survive a change of viewpoint. Integrate the
+chip volumes, turn the sun across the bank, roll one loaded tyre over
+it and compare the profile behind the wheel. See
+[From survey to grit](trails.md#from-survey-to-grit). The visible track
+is still a short memory. A durable desire line will also need rules
+for recovery, drainage and who comes back to tend it.
+
 ---
 
 ### Pillar 5 — Hybrid 3D SDF terrain patches: cliffs, earthworks, and tunnels

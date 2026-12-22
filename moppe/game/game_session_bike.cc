@@ -19,13 +19,90 @@ namespace moppe::game {
     constexpr meters_t motocross_half_width = .065f * u::m;
   }
 
-  void TyreTrace::roll (Machine machine,
-                        plan_position_t at,
-                        meters_t half_width,
-                        proportion_t skid) {
-    if (!spatial::finite (at) || !(half_width > meters_t {}) ||
-        !(half_width <= 1.f * u::m) ||
-        !std::isfinite (skid.numerical_value_in (one))) {
+  pascals_t TyreLoad::pressure () const {
+    // Box3D represents the wheel as a sphere. Spread its measured force
+    // over an elliptical print one tyre wide and .35 radii long.
+    const square_meters_t area = .5f * PI * half_width * (.35f * radius);
+    if (!(half_width > meters_t {}) || !(area > square_meters_t {}) ||
+        !(force > newtons_t {}))
+      return {};
+    const pascals_t p = force / area;
+    return std::isfinite (p.numerical_value_in (si::pascal)) ? p : pascals_t {};
+  }
+
+  render::RutSection TyreLoad::imprint () const {
+    // These are tuning parameters for the top course. The packed road
+    // yields less than a forest track or a path through loose soil.
+    meters_t yield {};
+    switch (tier) {
+    case terrain::WayTier::Trail:
+    case terrain::WayTier::FaintPath:
+      yield = .017f * u::m;
+      break;
+    case terrain::WayTier::ForestTrack:
+      yield = .013f * u::m;
+      break;
+    case terrain::WayTier::CountryRoad:
+      yield = .006f * u::m;
+      break;
+    default:
+      return {};
+    }
+    const auto p = pressure ();
+    if (!(p > pascals_t {}) || !std::isfinite (skid.numerical_value_in (one)) ||
+        !std::isfinite (wear.numerical_value_in (one)))
+      return {};
+    const auto slip = std::clamp (skid.numerical_value_in (one), 0.f, 1.f);
+    const auto packed = std::clamp (wear.numerical_value_in (one), 0.f, 1.f);
+    constexpr pascals_t half_yield = 70000.f * si::pascal;
+    const auto sink = (p / (p + half_yield)).numerical_value_in (one);
+    // Bound the wall slope on a tiny wheel and leave a bearing layer
+    // under a hard landing. A locked tyre ploughs more soil sideways.
+    const auto depth =
+      std::min ({ .016f * u::m,
+                  .20f * half_width,
+                  yield * sink * (1.f + .35f * slip) * (1.f - .30f * packed) });
+    const auto compaction = .60f - .30f * slip;
+    return { depth, depth * (1.f - compaction) };
+  }
+
+  TyreSoil sample_tyre_mark (const render::TyreMark& mark,
+                             meters_t along,
+                             meters_t side) {
+    const auto w = mark.half_width;
+    const auto span = length (mark.to - mark.from);
+    if (!(abs (side) < 2.f * w) || !(span > meters_t {}) ||
+        !(along >= meters_t {} && along <= span))
+      return {};
+    const auto t = (along / span).numerical_value_in (one);
+    const auto depth =
+      mark.entry.depth + t * (mark.exit.depth - mark.entry.depth);
+    const auto berm = mark.entry.berm + t * (mark.exit.berm - mark.entry.berm);
+    // The quartic trough integrates to 16w/15. Each shoulder uses the
+    // same shape at half the width. Thus the volume raised per metre is
+    // exactly 16w/15 times the berm height, shared equally left and right.
+    const auto u = (abs (side) / w).numerical_value_in (one);
+    const auto v = 2.f * u - 3.f;
+    const auto bed = std::max (0.f, 1.f - u * u);
+    const auto rim = std::max (0.f, 1.f - v * v);
+    const auto slope = (4.f * depth * u * bed - 8.f * berm * v * rim) / w;
+    // A column loses the mass passed to the berms. Closing pores reduces
+    // its depth further without removing any more grains.
+    const auto remaining = TyreSoil::layer - berm * bed * bed;
+    const auto height = TyreSoil::layer - depth * bed * bed;
+    return { .offset = berm * rim * rim - depth * bed * bed,
+             .crossfall = (side < meters_t {} ? -1.f : 1.f) *
+                          slope.numerical_value_in (one) * grade[one],
+             .density = TyreSoil::loose *
+                        (remaining / height).numerical_value_in (one) };
+  }
+
+  void
+  TyreTrace::roll (Machine machine, plan_position_t at, const TyreLoad& tyre) {
+    const auto half_width = tyre.half_width;
+    const auto section = tyre.imprint ();
+    if (!spatial::finite (at) || !(section.depth > meters_t {}) ||
+        !(half_width <= 1.f * u::m)) {
       lift ();
       return;
     }
@@ -33,6 +110,7 @@ namespace moppe::game {
     if (!m_last || machine != m_machine || step > 3.f * u::m ||
         (m_open && half_width != m_marks.back ().half_width)) {
       m_last = at;
+      m_section = section;
       m_machine = machine;
       m_open = false;
       return;
@@ -41,7 +119,8 @@ namespace moppe::game {
     // should neither disturb more soil nor push a good stroke out of view.
     if (step < .024f * u::m)
       return;
-    skid = std::clamp (skid, proportion_t {}, 1.f * proportion[one]);
+    const auto skid =
+      std::clamp (tyre.skid, proportion_t {}, 1.f * proportion[one]);
     meters_t station {};
     if (m_open) {
       auto& previous = m_marks.back ();
@@ -49,10 +128,13 @@ namespace moppe::game {
       // Extend the current chord while the wheel rolls straight. Keep a
       // corner or a change in slip, even when travelling at walking pace.
       if (length (at - previous.from) <= .65f * u::m &&
+          abs (section.depth - previous.exit.depth) < .002f * u::m &&
           abs (skid - previous.skid) < .15f * proportion[one] &&
           dot (plan_value (direction_of (run)),
                plan_value (direction_of (at - previous.to))) > .99f) {
         previous.to = at;
+        previous.exit = section;
+        m_section = section;
         m_last = at;
         return;
       }
@@ -63,7 +145,9 @@ namespace moppe::game {
       station = terrain::wrap_coordinate (previous.station + length (run),
                                           9.f * size * u::m);
     }
-    m_marks.push_back ({ *m_last, at, station, half_width, skid });
+    m_marks.push_back (
+      { *m_last, at, station, half_width, skid, m_section, section });
+    m_section = section;
     m_last = at;
     m_open = true;
     meters_t covered {};
@@ -112,7 +196,16 @@ namespace moppe::game::session_detail {
         return false;
       const auto width =
         m == Machine::bike ? motocross_half_width : .033f * u::m;
-      logic.m_tyre_trace.roll (m, patch, width * scale, state.skid);
+      // The collision patch can have .85 m cells. Keep this much finer
+      // yielding layer below that support scale, driven by its impulses.
+      logic.m_tyre_trace.roll (m,
+                               patch,
+                               { .half_width = width * scale,
+                                 .radius = radius,
+                                 .force = state.rear_load,
+                                 .skid = state.skid,
+                                 .tier = lane.tier,
+                                 .wear = roads->tread_use (lane).wear });
       return true;
     }
   }

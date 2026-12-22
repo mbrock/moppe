@@ -330,9 +330,12 @@ MOPPE_TEST (ground_detail_stones_are_flat_faces_between_dark_seams) {
 
 MOPPE_TEST (ground_atlas_wraps_each_material_at_every_sampled_mip) {
   const auto atlas = render::make_ground_atlas ();
-  constexpr auto size = GroundAtlas::size;
-  MOPPE_CHECK (atlas.pixels.size () == size * size * 4);
-  const auto mips = render::build_rgba_mips (size, size, atlas.pixels, false);
+  constexpr auto width = GroundAtlas::width;
+  constexpr auto height = GroundAtlas::height;
+  static_assert (width == 1728 && height == 1152);
+  MOPPE_CHECK (atlas.pixels.size () == width * height * 4);
+  const auto mips =
+    render::build_rgba_mips (width, height, atlas.pixels, false);
   for (int level = 0; level < GroundAtlas::levels; ++level) {
     const auto& pixels = level == 0 ? atlas.pixels : mips[level - 1];
     const int stride = GroundAtlas::stride >> level;
@@ -341,11 +344,11 @@ MOPPE_TEST (ground_atlas_wraps_each_material_at_every_sampled_mip) {
     // texel centres. One more level would leak adjacent materials.
     MOPPE_CHECK (stride > period);
     const auto pixel = [&] (int x, int y) {
-      return pixels.data () + 4 * (y * (size >> level) + x);
+      return pixels.data () + 4 * (y * (width >> level) + x);
     };
-    for (int tile = 0; tile < 4; ++tile) {
-      const int x = (tile % 2) * stride;
-      const int y = (tile / 2) * stride;
+    for (int tile = 0; tile < 6; ++tile) {
+      const int x = (tile % 3) * stride;
+      const int y = (tile / 3) * stride;
       if (tile == 1) {
         // sward-grain fades each turf channel to its mean. A biased
         // reduction would brighten the grass as the camera rises.
@@ -378,10 +381,11 @@ MOPPE_TEST (ground_atlas_relief_matches_the_height_and_litter_is_sparse) {
   const auto pixel = [&] (int tile, int x, int y) {
     const int u = x + GroundAtlas::border + (tile % 2) * GroundAtlas::stride;
     const int v = y + GroundAtlas::border + (tile / 2) * GroundAtlas::stride;
-    return atlas.pixels.data () + 4 * (v * GroundAtlas::size + u);
+    return atlas.pixels.data () + 4 * (v * GroundAtlas::width + u);
   };
   std::array<int, 4> coverage {};
   int low_mat = 0, lichen = 0;
+  unsigned earth = 0;
   std::array<int, 2> relief {};
   for (int y = 0; y < detail_size; ++y)
     for (int x = 0; x < detail_size; ++x) {
@@ -393,6 +397,7 @@ MOPPE_TEST (ground_atlas_relief_matches_the_height_and_litter_is_sparse) {
         MOPPE_CHECK (p[2] == std::clamp (128 + dv, 0, 255));
         relief[tile - 1] += std::abs (du) + std::abs (dv);
       }
+      earth += pixel (1, x, y)[0];
       low_mat += pixel (1, x, y)[3] > 48;
       lichen += pixel (2, x, y)[3] > 48;
       for (int c = 0; c < 4; ++c)
@@ -403,9 +408,78 @@ MOPPE_TEST (ground_atlas_relief_matches_the_height_and_litter_is_sparse) {
     MOPPE_CHECK (mask > pixels / 1000);
     MOPPE_CHECK (mask < pixels / 3);
   }
+  // The dry mass and the relief must describe the same bed, even
+  // where several stems cross. Count the packed columns from scratch.
+  const auto& mat = atlas.mat;
+  const auto volume = float (earth) * mat.pitch * mat.pitch * mat.step;
+  MOPPE_CHECK_NEAR (
+    scalar_value (volume / (mat.leaves + mat.earth)), 1.f, .000001f);
+  MOPPE_CHECK (mat.leaves > mat.earth * .06f);
+  MOPPE_CHECK (mat.leaves < mat.earth * .55f);
+  MOPPE_CHECK (mat.dry_mass () > .35f * u::kg);
+  MOPPE_CHECK (mat.dry_mass () < 1.8f * u::kg);
   // A continuous mat broken by bare patches versus isolated colonies.
   MOPPE_CHECK (low_mat > pixels / 4 && low_mat < 2 * pixels / 3);
   MOPPE_CHECK (lichen > pixels / 100 && lichen < pixels / 6);
   MOPPE_CHECK (relief[0] > relief[1]);
   MOPPE_CHECK (relief[1] > 5 * pixels);
+}
+
+MOPPE_TEST (ground_gravel_conserves_volume_and_encodes_physical_slopes) {
+  const auto atlas = render::make_ground_atlas ();
+  const auto check = [&] (const render::GroundDeposit& bed, int row) {
+    const auto pixel = [&] (int x, int y) {
+      const int u = x + GroundAtlas::border + 2 * GroundAtlas::stride;
+      const int v = y + GroundAtlas::border + row * GroundAtlas::stride;
+      return atlas.pixels.data () + 4 * (v * GroundAtlas::width + u);
+    };
+    const meters_t pitch = bed.period / float (detail_size);
+    const meters_t quantum = bed.height_range / 127.f;
+    const auto slope_byte = [&] (int delta) {
+      const auto rise = float (delta) * quantum;
+      const auto slope = scalar_value (rise / (2.f * pitch));
+      // Check the physical derivative without allowing saturation.
+      return 128 + std::lround (63.f * slope);
+    };
+    int up = 0, down = 0, faces = 0, dark = 0, pale = 0;
+    int clear = 0, shaded = 0;
+    for (int y = 0; y < detail_size; ++y)
+      for (int x = 0; x < detail_size; ++x) {
+        const auto* p = pixel (x, y);
+        const int du = *pixel (x + 1, y) - *pixel (x - 1, y);
+        const int dv = *pixel (x, y + 1) - *pixel (x, y - 1);
+        MOPPE_CHECK (p[1] == slope_byte (du));
+        MOPPE_CHECK (p[2] == slope_byte (dv));
+        if (p[0] > 128) {
+          ++faces;
+          up += p[0] - 128;
+          dark += p[3] < 105;
+          pale += p[3] > 160;
+        } else {
+          down += 128 - p[0];
+          clear += p[3] == 128;
+          shaded += p[3] < 128;
+        }
+      }
+
+    constexpr int pixels = detail_size * detail_size;
+    MOPPE_CHECK (up == down);
+    MOPPE_CHECK (bed.exposed == float (up) * (pitch * pitch * quantum));
+    MOPPE_CHECK (bed.buried > .9f * bed.exposed);
+    MOPPE_CHECK (bed.buried < 1.2f * bed.exposed);
+    MOPPE_CHECK (bed.grains > 9000 && 2 * bed.grains <= unsigned (faces));
+    MOPPE_CHECK (faces > pixels / 3 && faces <= pixels / 2);
+    MOPPE_CHECK (dark > faces / 20 && pale > faces / 20);
+    MOPPE_CHECK (clear > pixels / 6 && shaded > pixels / 6);
+  };
+  MOPPE_CHECK (atlas.chips.period == 1.f * u::m);
+  MOPPE_CHECK (atlas.chips.height_range == .024f * u::m);
+  MOPPE_CHECK (atlas.fines.period == .25f * u::m);
+  MOPPE_CHECK (atlas.fines.height_range == .006f * u::m);
+  check (atlas.chips, 0);
+  check (atlas.fines, 1);
+  MOPPE_CHECK_NEAR (
+    atlas.chips.mass ().numerical_value_in (u::kg), 3.87f, .05f);
+  MOPPE_CHECK_NEAR (
+    atlas.fines.mass ().numerical_value_in (u::kg), .050f, .001f);
 }

@@ -13,8 +13,8 @@
 ;;;   region   700 m          drifts from 11 m
 ;;;
 ;;; Read each scale at its own mip level. Smaller marks merge into their
-;;; surroundings while larger patterns keep their contrast. Three other
-;;; tiles in the same texture hold the soil, granite and loose scatter.
+;;; surroundings while larger patterns keep their contrast. Five other tiles
+;;; hold soil, granite, loose scatter and the two grades of till.
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   ;; Tiles across the world along x and along z; a scale's count is the
@@ -37,15 +37,17 @@
   (vec2 (- (* a (swizzle uv :x)) (* b (swizzle uv :y)))
         (+ (* b (swizzle uv :x)) (* a (swizzle uv :y)))))
 
-;;; GroundAtlas has four periodic 512-square tiles with 32 texels
+;;; GroundAtlas has six periodic 512-square tiles with 32 texels
 ;;; of wrapping border. At the last mip the first and last half texel
 ;;; coincide. Beyond it the grain returns to the sheet's mean.
-(define-shader-function ground-tile-uv (uv)
-  (+ (* (fract uv) 0.4444444444) (vec2 0.0277777778 0.0277777778)))
+(define-shader-function ground-tile-uv (uv tile)
+  (+ (* (fract uv) (vec2 0.2962962963 0.4444444444))
+     (vec2 0.0185185185 0.0277777778)
+     (* (vec2 0.3333333333 0.5) tile)))
 
 (define-shader-abstraction read-grain (sheet sampler uv lod)
   `(let* ((grain-level ,lod)
-          (grain-tap (sample-level ,sheet ,sampler (ground-tile-uv ,uv)
+          (grain-tap (sample-level ,sheet ,sampler (ground-tile-uv ,uv (vec2 0.0 0.0))
                                    grain-level)))
      (mix grain-tap (vec4 0.5 0.5 0.5 0.48)
           (smoothstep 5.0 8.0 grain-level))))
@@ -128,7 +130,8 @@
   (tint :vec3)
   (slope :vec2)
   (rough-change :float)
-  (occlusion :float))
+  (occlusion :float)
+  (sunlight :float))
 
 ;;; The sheltered lip collects fine soil and moss. The two bevels
 ;;; have opposite normals. Coarse pixels average across the opening.
@@ -170,10 +173,9 @@
           (lod (* 1.442695 (log (max 1.0 (* ,foot 143.1)))))
           (earth-uv (turn-uv uv 0.375 0.125))
           (first-tap (sample-level detail linear-repeat
-                                   (+ (ground-tile-uv earth-uv)
-                                      (vec2 0.5 0.0))
+                                   (ground-tile-uv earth-uv (vec2 1.0 0.0))
                                    (+ lod 0.5)))
-          (lift (* (- (swizzle first-tap :x) 0.42) 0.019
+          (lift (* (- (swizzle first-tap :x) 0.388) 0.019842
                    (- 1.0 ,stone) (- 1.0 (smoothstep 0.006 0.025 ,foot))))
           (offset (* (swizzle ,view :xz)
                      (/ lift (max (abs (swizzle ,view :y)) 0.48))))
@@ -181,17 +183,17 @@
           (soil (only-where (and (< ,foot 0.025) (< ,stone 0.99))
                   first-tap
                   (sample-level detail linear-repeat
-                                (+ (ground-tile-uv (turn-uv point 0.375 0.125))
-                                   (vec2 0.5 0.0))
+                                (ground-tile-uv (turn-uv point 0.375 0.125)
+                                 (vec2 1.0 0.0))
                                 (+ lod 0.5))))
           (rock (only-where (> ,stone 0.002) (vec4 0.5 0.5 0.5 0.0)
                   (sample-level detail linear-repeat
-                                (+ (ground-tile-uv (turn-uv uv 0.125 0.125))
-                                   (vec2 0.0 0.5))
+                                (ground-tile-uv (turn-uv uv 0.125 0.125)
+                                 (vec2 0.0 1.0))
                                 (max 0.0 (- lod 0.66)))))
           (bits (sample-level detail linear-repeat
-                              (+ (ground-tile-uv (turn-uv point 0.25 -0.125))
-                                 (vec2 0.5 0.5)) lod))
+                              (ground-tile-uv (turn-uv point 0.25 -0.125)
+                               (vec2 1.0 1.0)) lod))
           ;; Some clumps lie open, others keep last year's straw. Where
           ;; fire went through, only mineral chips and charred stems remain.
           (g (swizzle ,grain :x))
@@ -220,7 +222,7 @@
                      (smoothstep 0.07 0.40 g)))
           (age (smoothstep 0.57 0.92 (swizzle rock :w)))
           (powdery (mix (vec3 0.239 0.194 0.109) (vec3 0.52 0.451 0.243) age))
-          (grit (- (swizzle soil :x) 0.425))
+          (grit (- (swizzle soil :x) 0.388))
           (stone-light (clamp (+ 1.0 (* 1.34 (- (swizzle rock :x) 0.51))
                                  (* 0.68 grit))
                               0.44 1.68))
@@ -229,8 +231,8 @@
           (flecks (only-where (and (> ,stone 0.02) (< ,foot 0.031))
                     (vec4 0.5 0.5 0.5 0.0)
                     (sample-level detail linear-repeat
-                                  (+ (ground-tile-uv (turn-uv uv 0.5 -0.375))
-                                     (vec2 0.0 0.5)) (+ lod 0.88))))
+                                  (ground-tile-uv (turn-uv uv 0.5 -0.375)
+                                   (vec2 0.0 1.0)) (+ lod 0.88))))
           (fresh (- 1.0 (smoothstep 0.008 0.031 ,foot)))
           (mica (+ (swizzle flecks :x) (* 0.35 (- (swizzle rock :x) 0.5))))
           (spark (* (smoothstep 0.61 0.85 mica) fresh))
@@ -251,18 +253,28 @@
           ;; colour across the ridge instead of multiplying the whole
           ;; transition by the same fine grain.
           (green (- (swizzle ,base :y) (* 0.83 (swizzle ,base :x))))
-          (moss (* (smoothstep 0.012 0.065 green) (- 1.0 ,burn)))
+          ;; Dry stalks remain part of the mat as chlorophyll recedes.
+          ;; Open mineral earth loses the fibres first.
+          (verdant (smoothstep 0.012 0.065 green))
+          (dry (smoothstep -0.035 0.018 green))
+          (mat (* (max dry verdant) (- 1.0 ,burn)))
+          (moss (* verdant (- 1.0 ,burn)))
           (tip (swizzle soil :w))
           (tuft (* moss (smoothstep 0.34 0.61
                                    (+ h (* 0.39 tip) (* 0.32 (- g 0.5))))))
-          (root (* ,base (- 1.0 (* 0.25 moss (- 1.0 tuft)))))
+          (root (* ,base (- 1.0 (* 0.34 mat (- 1.0 tuft)
+                                    (- 1.0 (smoothstep 0.22 0.55 h))))))
           (pile (mix root (vec3 0.227 0.245 0.062) (* 0.5 tuft)))
-          (blade (mix (vec3 0.155 0.185 0.032) (vec3 0.44 0.402 0.117) g))
+          (leaf-green (mix (vec3 0.155 0.185 0.032) (vec3 0.44 0.402 0.117) g))
+          (blade (mix (mix (vec3 0.146 0.095 0.030)
+                           (vec3 0.571 0.411 0.132)
+                           (smoothstep 0.16 0.78 tip)) leaf-green verdant))
           (humus (* duff (- 1.0 (smoothstep 0.13 0.64
                                 (+ h (* 0.32 (- g 0.5)) (* 0.26 tip))))))
           (litter-bed (mix pile (vec3 0.125 0.065 0.027) (* 0.78 humus)))
           (soil-colour (mix (* litter-bed grain-light)
-                            blade (* tuft tip (- 1.0 humus))))
+                            blade (* mat (smoothstep 0.03 0.85 tip)
+                                     (- 1.0 humus))))
           (mineral (mix (mix (vec3 0.178 0.152 0.119)
                              (vec3 0.467 0.384 0.274) chip-face)
                         (vec3 0.356 0.319 0.274) ,burn))
@@ -281,7 +293,8 @@
           (slab-slope (material-slope rock (vec2 0.707107 0.707107)))
           ;; The top faces of the larger flakes lie flatter than
           ;; the grit between them.
-          (slope (mix (* earth-slope 0.46 (- 1.0 (* 0.79 chip)))
+          (slope (mix (* earth-slope (mix 0.46 1.0 mat)
+                          (- 1.0 (* 0.79 chip)))
                       (+ (* slab-slope 0.29) (* 0.51 (swizzle crack :xy))
                          (* fresh 0.23
                             (material-slope flecks (vec2 0.80 -0.60))))
@@ -289,7 +302,7 @@
      (make-ground-finish
       :tint (* tint (mix 0.54 1.0 occlusion))
       :slope slope
-      :occlusion occlusion
+      :sunlight 1.0 :occlusion occlusion
       :rough-change (+ (* 0.24 lichen) (* -0.08 leaf)
                        (* -0.18 chip) (* -0.28 grit (- 1.0 ,stone))))))
 
@@ -313,8 +326,8 @@
           (fine (read-grain detail linear-repeat
                             (turn-uv ,phase 0.75 0.375) (+ lod 0.91)))
           (plate (sample-level detail linear-repeat
-                                (+ (ground-tile-uv (turn-uv ,phase 0.125 0.125))
-                                   (vec2 0.0 0.5)) (max 0.0 (- lod 0.81))))
+                                (ground-tile-uv (turn-uv ,phase 0.125 0.125)
+                                 (vec2 0.0 1.0)) (max 0.0 (- lod 0.81))))
           (pebble (swizzle c :w))
           (age (swizzle c :x))
           (quartz (swizzle fine :w))
@@ -346,7 +359,7 @@
        :slope (+ slope (* 0.16 (detail-slope fine *detail-micro*))
                  (* 0.34 (material-slope plate (vec2 0.707107 0.707107))))
        :rough-change (* 0.17 (- 1.0 face))
-       :occlusion (mix 0.81 1.0 face))))
+       :sunlight 1.0 :occlusion (mix 0.81 1.0 face))))
 
 ;;; Between metres and kilometres, retain the same patches as the material
 ;;; cache even where one of its outer rings spans many pixels. Anchor the

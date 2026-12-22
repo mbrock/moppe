@@ -35,7 +35,31 @@ namespace moppe::nhal::world {
     constexpr std::uint32_t chip_header = 5;
     constexpr auto chip_counts = chip_header + chip_cells;
     constexpr auto chip_tail = chip_offset + chip_cells * chip_slots;
-    constexpr auto chip_lanes = chip_tail + 4u * chip_limit;
+    constexpr auto fibre_offset = chip_tail + 4u * chip_limit;
+    static_assert (fibre_offset * 16u % 256u == 0u);
+    // gather-roots reserves one tuft at most in each of 64 x 64
+    // cells. Keep the two indirect draws in the same argument block.
+    constexpr auto chip_lanes = fibre_offset + 3u * 64u * 64u;
+    constexpr auto fibre_args = 6 * sizeof (std::uint32_t);
+
+    // Every fibre has eight triangular sections along a bending stem.
+    constexpr unsigned stems = 8, stations = 8;
+    constexpr auto fibres = [] {
+      std::array<std::uint16_t, stems*(stations - 1) * 3 * 6> out {};
+      unsigned index = 0;
+      for (unsigned stem = 0; stem != stems; ++stem)
+        for (unsigned ring = 0; ring + 1 != stations; ++ring)
+          for (unsigned side = 0; side != 3; ++side) {
+            const unsigned base = 3 * (stations * stem + ring);
+            const auto a = base + side;
+            const auto b = base + (side + 1) % 3;
+            for (const auto i : { a, b, a + 3, a + 3, b, b + 3 })
+              out[index++] = std::uint16_t (i);
+          }
+      return out;
+    }();
+
+    static_assert (std::ranges::max (fibres) == 3 * stations * stems - 1);
 
     // Both passes need the same offsets. The fragment reads the header
     // alongside the counts. The scatter pass writes the counts atomically.
@@ -105,6 +129,12 @@ namespace moppe::nhal::world {
     rock.label = "boulders";
     m_draw = m_frame.scene_pipeline (rock);
 
+    rock.program = &shaders::bank_fibres::program;
+    rock.vertex = s.bank_fibres[0];
+    rock.fragment = s.bank_fibres[1];
+    rock.label = "exposed roots and bent straw";
+    m_fibres = m_frame.scene_pipeline (rock);
+
     m_cull = device.create_compute_pipeline (
       { &shaders::boulder_cull::program, s.boulder_cull, "boulder culling" });
     m_scree = device.create_compute_pipeline (
@@ -145,6 +175,7 @@ namespace moppe::nhal::world {
     // Append the 80-face mesh also used by the local ray scene.
     auto indices = mesh.indices;
     indices.insert (indices.end (), mesh.medium.begin (), mesh.medium.end ());
+    indices.insert (indices.end (), fibres.begin (), fibres.end ());
     m_corners = device.create_buffer (
       { .size = corners.size () * 16, .label = "icosphere corners" },
       std::as_bytes (std::span (corners)));
@@ -403,15 +434,15 @@ namespace moppe::nhal::world {
                      float (m_class_capacity));
     block.cull = core::frustum_cull_lanes (view, height);
     if (!shadow) {
-      // The trailing word counts attempted reservations. The draw itself
-      // counts only successful ones.
+      // The chip draw has a reservation counter at word 5. The
+      // root draw starts at 6 and needs no overflow counter.
       const auto& mesh = boulder_topology ();
-      const std::uint32_t init[6] { std::uint32_t (mesh.medium.size ()),
-                                    0,
-                                    std::uint32_t (mesh.indices.size ()),
-                                    0,
-                                    0,
-                                    0 };
+      const auto first = std::uint32_t (mesh.indices.size ());
+      const auto count = std::uint32_t (mesh.medium.size ());
+      const std::uint32_t init[11] {
+        count,         0, first, 0, 0, 0, std::uint32_t (fibres.size ()), 0,
+        first + count, 0, 0
+      };
       if (!m_chips) {
         m_chip_counts =
           device.create_buffer ({ .size = chip_counts * sizeof (std::uint32_t),
@@ -537,7 +568,7 @@ namespace moppe::nhal::world {
     fan.fan_options = { contacts ? 1.f : 0.f,
                         water.levels ? 1.f : 0.f,
                         float (job.scree_groups),
-                        0 };
+                        terrain.near_ways () ? float (fibre_offset) : 0.f };
     device.set_buffer (9, m_chip_counts);
     device.set_uniforms (10, fan);
     if (contacts)
@@ -589,6 +620,15 @@ namespace moppe::nhal::world {
                                     level * sizeof (DrawIndexedIndirectArgs));
     }
     draw_chips ();
+    if (m_chips_visible && terrain.near_ways ()) {
+      device.set_pipeline (m_fibres);
+      device.set_buffer (0, m_frame.frame_block ());
+      device.set_buffer (3, m_chips, 16u * fibre_offset);
+      device.set_texture (8, m_shadow.map ());
+      m_frame.bind_cloud_shade (10);
+      device.draw_indexed_indirect (
+        m_indices, IndexType::uint16, m_chip_arguments, fibre_args);
+    }
   }
 
   void BouldersPass::draw_chips () {

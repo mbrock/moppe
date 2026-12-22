@@ -1190,12 +1190,127 @@ MOPPE_TEST (an_edged_ski_pushes_a_broken_bank_outside_the_cut) {
   stamp (-1);
 }
 
+MOPPE_TEST (tyre_pressure_and_packing_control_how_far_the_track_yields) {
+  using namespace moppe;
+  using namespace moppe::game;
+  TyreLoad wheel { .half_width = .065f * u::m,
+                   .radius = .29f * u::m,
+                   .force = 850.f * u::N,
+                   .tier = terrain::WayTier::Trail };
+  const auto pressure = wheel.pressure ();
+  MOPPE_CHECK (pressure > 81000.f * si::pascal &&
+               pressure < 83000.f * si::pascal);
+  const auto trail = wheel.imprint ();
+  MOPPE_CHECK (trail.depth > .009f * u::m && trail.depth < .010f * u::m);
+  wheel.wear = 1.f * proportion[one];
+  MOPPE_CHECK (wheel.imprint ().depth < trail.depth);
+  wheel.wear = {};
+  wheel.tier = terrain::WayTier::ForestTrack;
+  const auto track = wheel.imprint ();
+  wheel.tier = terrain::WayTier::CountryRoad;
+  const auto gravel = wheel.imprint ();
+  MOPPE_CHECK (gravel.depth < track.depth && track.depth < trail.depth);
+  wheel.tier = terrain::WayTier::FaintPath;
+  wheel.skid = 1.f * proportion[one];
+  const auto slide = wheel.imprint ();
+  MOPPE_CHECK (slide.depth > trail.depth && slide.berm > 2.f * trail.berm);
+  wheel.skid = {};
+  wheel.half_width *= 2.f;
+  MOPPE_CHECK (2.f * wheel.pressure () == pressure);
+  MOPPE_CHECK (wheel.imprint ().depth < trail.depth);
+  wheel.force *= 2.f;
+  MOPPE_CHECK (wheel.imprint () == trail);
+  wheel.force *= 100.f;
+  MOPPE_CHECK (wheel.imprint ().depth == .016f * u::m);
+  wheel.half_width = .004f * u::m;
+  MOPPE_CHECK (wheel.imprint ().depth <= .20f * wheel.half_width);
+  wheel.force = {};
+  MOPPE_CHECK (wheel.imprint () == render::RutSection {});
+}
+
+MOPPE_TEST (tyre_ruts_balance_the_mass_of_the_bed_and_both_berms) {
+  using namespace moppe;
+  using namespace moppe::game;
+  constexpr meters_t w = .065f * u::m;
+  constexpr meters_t run = 1.f * u::m;
+  TyreLoad wheel { .half_width = w,
+                   .radius = .29f * u::m,
+                   .force = 850.f * u::N,
+                   .tier = terrain::WayTier::Trail };
+  const auto rolling = wheel.imprint ();
+  wheel.skid = 1.f * proportion[one];
+  const auto sliding = wheel.imprint ();
+  const render::TyreMark pass { .from = plan_position (0, 0),
+                                .to = plan_position (meters_t {}, run),
+                                .half_width = w,
+                                .entry = rolling,
+                                .exit = sliding };
+  // Integrate a metre of each local section as slip changes. A loose
+  // volume equal to the ridge volumes leaves the trench. The remaining
+  // deficit is pore space, so the bed gets denser and total mass holds.
+  constexpr int bins = 512;
+  constexpr meters_t dx = 4.f * w / float (bins);
+  constexpr square_meters_t strip = run * dx;
+  for (int j = 0; j <= 4; ++j) {
+    const auto t = .25f * float (j);
+    const meters_t along = t * run;
+    const meters_t depth = (1.f - t) * rolling.depth + t * sliding.depth;
+    const meters_t berm = (1.f - t) * rolling.berm + t * sliding.berm;
+    const auto sample = [&] (meters_t side) {
+      return sample_tyre_mark (pass, along, side);
+    };
+    const auto bed = sample (meters_t {});
+    MOPPE_CHECK (abs (bed.offset + depth) < .000001f * u::m);
+    MOPPE_CHECK (bed.density > TyreSoil::loose);
+    MOPPE_CHECK (bed.density < 1.25f * TyreSoil::loose);
+    MOPPE_CHECK (sample (1.5f * w).density == TyreSoil::loose);
+    MOPPE_CHECK (abs (sample (-1.5f * w).offset - berm) < .000001f * u::m);
+    MOPPE_CHECK (sample (2.f * w).offset == meters_t {});
+    cubic_meters_t removed {}, left {}, right {};
+    kilograms_t mass_change {};
+    for (int i = 0; i < bins; ++i) {
+      const auto x = (float (i) + .5f) * dx - 2.f * w;
+      const auto soil = sample (x);
+      const cubic_meters_t change = strip * soil.offset;
+      if (change < cubic_meters_t {})
+        removed -= change;
+      else if (x > meters_t {})
+        left += change;
+      else
+        right += change;
+      const auto after = strip * (TyreSoil::layer + soil.offset);
+      mass_change +=
+        soil.density * after - TyreSoil::loose * (TyreSoil::layer * strip);
+    }
+    const auto cut = (16.f / 15.f) * w * depth * run;
+    const auto ridge = (8.f / 15.f) * w * berm * run;
+    MOPPE_CHECK (abs (removed - cut) < .00002f * cut);
+    MOPPE_CHECK (abs (left - ridge) < .00002f * ridge);
+    MOPPE_CHECK (abs (right - ridge) < .00002f * ridge);
+    MOPPE_CHECK (abs (mass_change) < .00001f * u::kg);
+    const auto pore_loss = (removed - left - right) / removed;
+    if (j == 0 || j == 4)
+      MOPPE_CHECK (abs (pore_loss - (j ? .3f : .6f) * one) < .00002f * one);
+    for (auto x : { -.5f * w, .4f * w, 1.2f * w, 1.75f * w }) {
+      constexpr auto h = .00002f * u::m;
+      const auto slope = quantity_cast<grade> (
+        (sample (x + h).offset - sample (x - h).offset) / (2.f * h));
+      MOPPE_CHECK (abs (sample (x).crossfall - slope) < .0002f * grade[one]);
+    }
+  }
+}
+
 MOPPE_TEST (tyre_stations_follow_the_wheel_through_bends_and_stops) {
   using namespace moppe;
   using namespace moppe::game;
   TyreTrace trace;
+  TyreLoad tyre { .half_width = .065f * u::m,
+                  .radius = .29f * u::m,
+                  .force = 850.f * u::N,
+                  .tier = terrain::WayTier::Trail };
   const auto wheel = [&] (plan_position_t at, proportion_t skid = {}) {
-    trace.roll (Machine::bike, at, .065f * u::m, skid);
+    tyre.skid = skid;
+    trace.roll (Machine::bike, at, tyre);
   };
   wheel (plan_position (79999.75f, 20));
   wheel (plan_position (80000, 20));
@@ -1204,6 +1319,8 @@ MOPPE_TEST (tyre_stations_follow_the_wheel_through_bends_and_stops) {
   MOPPE_CHECK (trace.marks ().size () == 2);
   MOPPE_CHECK (trace.marks ()[1].station == .5f * u::m);
   MOPPE_CHECK (trace.marks ()[1].skid == 1.f * proportion[one]);
+  MOPPE_CHECK (trace.marks ()[1].entry == trace.marks ()[0].exit);
+  MOPPE_CHECK (trace.marks ()[1].exit.berm > trace.marks ()[1].entry.berm);
   const auto parked = trace;
   for (int i = 0; i < 80; ++i)
     wheel (plan_position (80000.25f, 20.25f + .01f * float (i % 2)));
@@ -1221,8 +1338,10 @@ MOPPE_TEST (tyre_stations_follow_the_wheel_through_bends_and_stops) {
   MOPPE_CHECK (tail.size () == 40);
   MOPPE_CHECK (tail.back ().station == 4.f * u::m);
   MOPPE_CHECK (length (tail.back ().to - tail.front ().from) == 20.f * u::m);
+  tyre.half_width *= 2.f;
+  tyre.radius *= 2.f;
   for (int i = 0; i <= 19; ++i)
-    trace.roll (Machine::bike, plan_position (10, float (i)), .13f * u::m, {});
+    wheel (plan_position (10, float (i)));
   MOPPE_CHECK (trace.marks ().back ().station == meters_t {});
 }
 
@@ -1276,6 +1395,8 @@ MOPPE_TEST (tyre_marks_only_follow_the_grounded_bike_on_loose_ways) {
   start (50.f * u::m, 11.f * u::m);
   ride (100);
   MOPPE_CHECK (!trace.marks ().empty ());
+  MOPPE_CHECK (trace.marks ().back ().exit.depth > meters_t {});
+  MOPPE_CHECK (trace.marks ().back ().exit.berm > meters_t {});
   const auto hub = bike.state ().rigid.rear_wheel.position.rounded ();
   MOPPE_CHECK_NEAR (
     meters_value (z_of (trace.marks ().back ().to)), hub[2], .08f);
@@ -1289,8 +1410,12 @@ MOPPE_TEST (tyre_marks_only_follow_the_grounded_bike_on_loose_ways) {
   MOPPE_CHECK (trace == saved.logic.m_tyre_trace);
   session.set_mode (Doing::on_foot ());
   session.set_mode (Doing::driving (Machine::bike));
-  trace.roll (
-    Machine::bike, plan_position (50, hub[2] + .5f), .065f * u::m, {});
+  trace.roll (Machine::bike,
+              plan_position (50, hub[2] + .5f),
+              { .half_width = .065f * u::m,
+                .radius = .29f * u::m,
+                .force = 850.f * u::N,
+                .tier = terrain::WayTier::Trail });
   MOPPE_CHECK (std::ranges::equal (trace.marks (), kept));
   start (50.f * u::m, 30.f * u::m);
   ride (15);

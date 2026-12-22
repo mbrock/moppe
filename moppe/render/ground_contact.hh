@@ -11,6 +11,14 @@ namespace moppe::render {
   enum class RockView { off = 0, pbr = 1, relief = 2, field = 3, flat = 4 };
   enum class ContactView { off, material, field };
 
+  // The floor is this far below the old surface, the two shoulders
+  // this far above it. Interpolate both in metres along a wheel mark.
+  struct RutSection {
+    meters_t depth {};
+    meters_t berm {};
+    friend bool operator== (const RutSection&, const RutSection&) = default;
+  };
+
   // The portion of a wheel's passage still visible in loose soil.
   // The two endpoints share one periodic image near this frame's eye.
   struct TyreMark {
@@ -18,6 +26,7 @@ namespace moppe::render {
     meters_t station {};
     meters_t half_width {};
     proportion_t skid {};
+    RutSection entry {}, exit {};
 
     friend bool operator== (const TyreMark&, const TyreMark&) = default;
   };

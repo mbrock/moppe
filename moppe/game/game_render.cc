@@ -319,10 +319,13 @@ namespace moppe {
       m_studio.before_frame (r);
       render::FrameParams params = frame_params_for (frame);
       // Paving and reflected light use the eaves in fair weather too.
-      if (!on_moon)
-        params.rain_roofs = weather_roofs (m_places.layout,
-                                           frame.camera.position,
-                                           &generated_world ().road_surface ());
+      if (!on_moon) {
+        const auto eye = frame.camera.position;
+        params.ground_clearance =
+          y_of (eye) - y_of (world_ground ().on_ground (plan (eye)));
+        params.rain_roofs = weather_roofs (
+          m_places.layout, eye, &generated_world ().road_surface ());
+      }
       if (!on_moon && m_places.sauna && logic ().m_sauna.revealed ()) {
         const auto& bath = logic ().m_sauna;
         const auto dark = bath.inside.numerical_value_in (one) *

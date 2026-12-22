@@ -28,9 +28,11 @@
                   "world/stone.lisp" "world/shingle.lisp"
                   "world/flagstone.lisp" "world/contact.lisp"
                   "world/tread.lisp" "world/terrain.lisp" "world/gi.lisp")
+         (modules "terrain" nil "world/tread-tiles.lisp")
          (modules "forest" '("ground") "world/forest.lisp")
          (modules "forest" nil "world/far_canopy.lisp" "world/stand_bricks.lisp")
          (modules "ground" nil "world/shrub-beds.lisp" "world/sea-buckthorn.lisp"
-                  "world/grass.lisp" "world/shrubs.lisp" "world/boulders.lisp")
+                  "world/grass.lisp" "world/shrubs.lisp"
+                  "world/bank-fibres.lisp" "world/boulders.lisp")
          (modules "water" nil "world/water.lisp")
          (modules "ground" nil "world/water-plants.lisp"))))

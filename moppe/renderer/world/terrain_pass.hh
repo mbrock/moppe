@@ -10,6 +10,7 @@
 #include <moppe/renderer/world/material_cache.hh>
 #include <moppe/renderer/world/portal_patches.hh>
 #include <moppe/renderer/world/terrain_grid.hh>
+#include <moppe/renderer/world/tread_tiles.hh>
 
 #include <array>
 #include <cstdint>
@@ -103,6 +104,10 @@ namespace moppe::nhal::world {
                               const TerrainStandInfo& stand,
                               const TerrainWaterInfo& water);
 
+    bool prepare_ways ();
+    void survey_ways (const TerrainStandInfo& stand,
+                      const TerrainWaterInfo& water);
+
     void prepare_contacts (const render::FrameParams& params,
                            std::span<const LocalStone> stones,
                            std::span<const RootField> roots);
@@ -131,6 +136,9 @@ namespace moppe::nhal::world {
     }
     const render::TerrainParams& params () const {
       return m_params;
+    }
+    bool near_ways () const {
+      return !m_pages.empty ();
     }
     Texture heights () const {
       return m_heights;
@@ -188,6 +196,7 @@ namespace moppe::nhal::world {
                              const TerrainWaterInfo& water);
     shaders::terrain::Cache terrain_cache_block () const;
     void draw_chunks (const auto& chunks) const;
+    void draw_tread_tiles (bool field);
     void draw_road_ribbons (const TerrainStandInfo& stand,
                             const TerrainWaterInfo& water);
 
@@ -197,6 +206,7 @@ namespace moppe::nhal::world {
     Pipeline m_draw, m_draw_far, m_ribbon, m_cache_bake, m_gi_bake,
       m_shadow_pipeline, m_fine_blit;
     Pipeline m_portal, m_portal_far;
+    Pipeline m_tread, m_tread_floor, m_tread_caster, m_survey;
     PortalPatches m_portal_patches;
     render::TerrainParams m_params {};
     bool m_have = false;
@@ -253,6 +263,14 @@ namespace moppe::nhal::world {
     // bank intervals on each side, and identical end rows across all
     // trails so a change of longitudinal resolution cannot split a join.
     RibbonGrid m_roads { 33, 53 }, m_paths { 33, 29 }, m_short_paths { 17, 29 };
+
+    TreadTiles m_tread_tiles;
+    std::vector<TreadTiles::TileWords> m_pages;
+    std::array<Strip, TreadTiles::levels> m_tile_mesh {};
+    std::array<Transient, TreadTiles::levels> m_tiles {}, m_floor_tiles {};
+    meters_t m_floor_radius {};
+    Buffer m_nodes;
+    unsigned m_widest = 0;
   };
 }
 

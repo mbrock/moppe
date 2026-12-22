@@ -4,6 +4,8 @@
 ;;; Each refinement begins on the previous hull, including its snow cap.
 ;;; Record rows are centre and radius,
 ;;; ground normal and moisture, then seed bits, bed strike and limestone.
+;;; Dry chips worked out of a road carry a negative mineral source in
+;;; place of moisture. They have no moss. Water still stains them.
 
 (define-shader-function rock-pixels (radius delta cull)
   (/ (* radius 0.5 (swizzle cull :z) (swizzle cull :w))
@@ -112,7 +114,7 @@
 
 (defparameter *scree-fan*
   '((fan-grid :vec4)      ; side, slots per cell, first shape, first count
-    (fan-options :vec4))) ; contacts, water sheet, rows of boulder fans
+    (fan-options :vec4))) ; contacts, water sheet, rows of fans, fibre offset
 
 ;;; The level sheet cuts a horizontal line across a sloping bed.
 (define-shader-abstraction stone-water-depth (xz bed live)
@@ -152,7 +154,9 @@
           (cell (+ (uint (swizzle base :x))
                    (* (uint side) (uint (swizzle base :y)))))
           (r2 (* ,radius ,radius))
-          (reach2 (* 4.0 r2))
+          ;; A low sun can see under the outer edge of the small
+          ;; chips. Even 2.8 radii stay inside the four cells.
+          (reach2 (* (if (< ,radius 0.125) 13.94 4.0) r2))
           (shape (vec4 rel (/ 1.0 r2)))
           (d (- p (+ base (vec2 1.0 1.0)))))
      (scree-stamp cell shape d reach2)
@@ -199,29 +203,52 @@
          (shoulder (road-point-shoulder way))
          (path (> (road-point-footpath way) 0.5))
          (edge (if path
-                   (path-margin spot ac (road-point-along way) hw
-                                (road-point-faint way) passage)
-                   (- (abs ac) hw (* 0.40 shoulder))))
-         (span (if path (min 0.33 (* 0.42 hw)) (* 0.52 shoulder)))
+                   (+ (path-margin spot ac (road-point-along way) hw
+                                   (road-point-faint way) passage)
+                      (min 0.085 (* 0.12 hw)))
+                   (- (abs ac) hw (* 0.29 shoulder))))
+         (span (if path (min 0.55 (* 0.64 hw)) (* 0.71 shoulder)))
          (band (- 1.0 (smoothstep (* 0.36 span) span (abs edge))))
          ;; A narrow walk can be almost all roots. Keep a clean line down
          ;; its centre and the whole stone inside a formed shoulder.
-         (clear (smoothstep (* 0.50 hw) (* 0.70 hw) (abs ac)))
+         (line (abs (wheel-line (road-point-along way) ac hw)))
+         (clear (if path (smoothstep 0.12 0.45 line)
+                    (smoothstep (* 0.39 hw) (* 0.65 hw) (abs ac))))
+         ;; A few larger fragments remain just beneath the fines.
+         (peeking (if path (* 0.12 (smoothstep -0.75 -0.37 edge)
+                              (- 1.0 (smoothstep -0.36 -0.16 edge))) 0.0))
          (held (if (and path (< (road-point-bench way) 0.5)) 1.0
                    (smoothstep radius (* 2.0 radius)
                                (- (+ hw shoulder) (abs ac)))))
-         (disturbed (mix (if path 0.20 0.52) 1.0 (swizzle passage :x)))
+         (disturbed (mix (if path 0.45 0.77) 1.0 (swizzle passage :x)))
          (loose (- 1.0 (* 0.32 (swizzle passage :y)))))
-    (* band clear held disturbed loose)))
+    (* (max peeking band) clear held disturbed loose)))
 
-;;; An unformed walk is paint on the terrain triangles. On a bank or a
+;;; An unformed walk follows the terrain triangles. On a bank or a
 ;;; built shoulder it is the ribbon that carries the stone. Leave the
 ;;; short transition between two supporting surfaces free of fragments.
 (define-shader-abstraction wayside-plane (spot way hit)
   `(if (> (road-point-footpath ,way) 0.5)
        (if (> (road-point-bench ,way) 0.5)
-           (vec3 (bench-level ,spot ,way) (road-point-slope ,way))
-           (sward-plane ,spot))
+           (let* ((skin (path-bed ,spot (road-point-across ,way)
+                                  (road-point-along ,way)
+                                  (road-point-half-width ,way)
+                                  (road-point-faint ,way)
+                                  (road-point-passage ,way))))
+             (vec3 (+ (bench-level ,spot ,way) skin) (road-point-slope ,way)))
+           (let* ((earth (sward-plane ,spot))
+                  (d (- ,spot (swizzle camera-position :xz)))
+                  (y (- (swizzle earth :x) (swizzle camera-position :y)))
+                  (r2 (+ (dot d d) (* y y)))
+                  (skin (only-where (and (> (swizzle road-batter :w) 0.0)
+                                         (< r2 20.25)) 0.0
+                          (* (- 1.0 (smoothstep 6.25 20.25 r2))
+                             (path-bed ,spot (road-point-across ,way)
+                               (road-point-along ,way)
+                               (road-point-half-width ,way)
+                               (road-point-faint ,way)
+                               (road-point-passage ,way))))))
+             (+ earth (vec3 skin 0.0 0.0))))
        (let* ((shape (vec4 (road-point-half-width ,way)
                            (road-point-shoulder ,way)
                            (swizzle road-shape :zw)))
@@ -229,18 +256,85 @@
               (apron (road-apron ,spot ,hit ,way bed t)))
          (vec3 (+ bed (swizzle apron :x)) (swizzle apron :yz)))))
 
-;;; Use a toroidal half-metre lattice. Only the small disc near the
-;;; camera looks into the road buckets. An empty bucket does no searches.
+;;; Fit the flake to the notch under it. Sample across the diameter of
+;;; a cobble, or at least six float steps each way at 80 km. The bed
+;;; height itself stays at the centre, even on a narrow crown.
+(define-shader-function wayside-slope (spot way radius)
+  (let* ((dir (road-point-dir way))
+         (left (vec2 (- 0.0 (swizzle dir :y)) (swizzle dir :x)))
+         (span (max 0.046875 radius))
+         (change
+           (counted-fold (tap (uint 4) total (vec2 0.0 0.0))
+             (let* ((side (if (= (mod tap (uint 2)) (uint 0)) 1.0 -1.0))
+                    (axis (if (< tap (uint 2)) (vec2 side 0.0)
+                              (vec2 0.0 side)))
+                    (dx (* span axis))
+                    (h (path-bed (+ spot dx)
+                                 (+ (road-point-across way) (dot dx left))
+                                 (+ (road-point-along way) (dot dx dir))
+                                 (road-point-half-width way)
+                                 (road-point-faint way)
+                                 (road-point-passage way))))
+               (+ total (* axis h))))))
+    (/ change (* 2.0 span))))
+
+;;; A pocket of till breaks into a cobble and a spray of much finer
+;;; splinters. Keep the same survey segment across the pocket, but seat
+;;; every splinter on its own patch of the worn bed. The largest stones
+;;; are exposed caps. Little freshly broken flakes rest higher.
+(define-shader-abstraction wayside-pocket (spot hit seed radius end source)
+  `(let* ((number (uint (+ 1.0 (* 7.0 (tree-hash ,seed (uint 55))))))
+          (angle (* 6.2831853 (tree-hash ,seed (uint 56)))))
+     (let-vars ((piece (uint 0)))
+       (while (< piece number)
+         (let* ((first (= piece (uint 0)))
+                (key (if first ,seed
+                         (tree-mix (+ ,seed (* piece (uint 16777619))))))
+                (u (tree-hash key (uint 57)))
+                (v (tree-hash key (uint 58)))
+                (sz (if first ,radius (+ 0.009 (* 0.016 v v))))
+                (phi (+ angle (* 2.399963 (float piece)) (* 0.53 v)))
+                (reach (if first 0.0 (+ ,radius 0.025 (* 0.115 u))))
+                (place (+ ,spot (* reach (vec2 (cos phi) (sin phi)))))
+                (limit (if first ,end (min ,end (+ 3.8 (* 180.0 sz)))))
+                (offset (- place (swizzle camera-position :xz)))
+                (d2 (dot offset offset)))
+           (when (< d2 (* limit limit))
+             (let* ((chip-way (road-point road-segments road-index place ,hit)))
+               (when (or first (> (wayside-density chip-way place sz) 0.06))
+                 (let* ((fit (wayside-plane place chip-way ,hit))
+                        (dy (- (swizzle fit :x) (swizzle camera-position :y)))
+                        (d (sqrt (+ d2 (* dy dy))))
+                        (fade (smoothstep (* 0.72 limit) limit d))
+                        (inner (- (road-point-half-width chip-way)
+                                  (abs (road-point-across chip-way))))
+                        (bury (+ (* 0.16 (tree-hash key (uint 59)))
+                                 (* 0.20 (smoothstep 0.020 0.104 sz))
+                                 (* 0.15 (smoothstep 0.18 0.48 inner))))
+                        (rise (* sz (- 0.095 bury (* 0.89 fade)))))
+                   (when (< d limit)
+                     (let* ((bank (only-where
+                                    (> (road-point-bench chip-way) 0.5)
+                                    (vec2 0.0 0.0)
+                                    (wayside-slope place chip-way sz)))
+                            (seat (+ fit (vec3 0.0 bank))))
+                       (drop-chip place seat sz rise key
+                                  (- -1.0 ,source)))))))))
+         (set-var piece (+ piece (uint 1)))))))
+
+;;; One jittered pocket per 31 cm square, wrapping at the world seam.
+;;; Only the small disc near the camera looks into the road buckets.
+;;; An empty bucket does no searches.
 (define-shader-abstraction wayside-chips (lane)
   `(let* ((period (* (swizzle size :xy)
                      (vec2 (swizzle scale :x) (swizzle scale :z))))
-          (steps (max (floor (+ (* period 2.0) (vec2 0.5 0.5)))
+          (steps (max (floor (+ (* period 3.2) (vec2 0.5 0.5)))
                       (vec2 1.0 1.0)))
           (pitch (/ period steps))
           (eye-xz (swizzle camera-position :xz))
-          (base (- (floor (/ eye-xz pitch)) (vec2 24.0 24.0)))
-          (cell (+ base (vec2 (float (mod ,lane (uint 48)))
-                              (float (/ ,lane (uint 48))))))
+          (base (- (floor (/ eye-xz pitch)) (vec2 32.0 32.0)))
+          (cell (+ base (vec2 (float (mod ,lane (uint 64)))
+                              (float (/ ,lane (uint 64))))))
           (local (- cell (* steps (floor (/ cell steps)))))
           (id (cell-identity local))
           (seed (tree-mix (logxor (* (swizzle id :x) (uint #x9e3779b9))
@@ -251,11 +345,12 @@
           (spot (* pitch (+ cell jitter)))
           (delta (- spot eye-xz))
           (pick (tree-hash seed (uint 53)))
-          (radius (+ 0.023 (* 0.041 pick pick)))
-          (end (+ 5.0 (* 100.0 radius)))
+          (cobble (smoothstep 0.90 1.0 pick))
+          (radius (+ 0.014 (* 0.039 pick pick) (* 0.060 cobble cobble)))
+          (end (min 9.5 (+ 5.2 (* 125.0 radius))))
           (chance (tree-hash seed (uint 54)))
-          (patch (value-noise (* local 0.26)))
-          (pocket (mix 0.20 1.32 (smoothstep 0.26 0.71 patch))))
+          (patch (value-noise (* local 0.16)))
+          (pocket (mix 0.38 1.46 (smoothstep 0.26 0.71 patch))))
      (when (and (< (dot delta delta) (* end end)) (< chance pocket))
        (let* ((hit (road-search road-segments road-index spot t :paint)))
          (when (>= (swizzle hit :w) 0.0)
@@ -277,14 +372,7 @@
                                       (swizzle support :x)) blend)
                                 (or (<= run 0.0)
                                     (> (min along (- run along)) blend))))
-                   (let* ((plane (wayside-plane spot way hit))
-                          (dy (- (swizzle plane :x)
-                                 (swizzle camera-position :y)))
-                          (d (sqrt (+ (dot delta delta) (* dy dy))))
-                          (fade (smoothstep (* 0.67 end) end d))
-                          (lift (* radius (- 0.04 (* 0.89 fade)))))
-                     (when (< d end)
-                       (drop-chip spot plane radius lift seed 0.26))))))))))))
+                   (wayside-pocket spot hit seed radius end patch))))))))))
 
 ;;; Scatter fans of broken stone at the base of larger rocks. A parent
 ;;; outside the frustum can still contribute fragments. A stable hash
@@ -319,8 +407,10 @@
          (verge (= row-id (uint (swizzle fan-options :z))))
          (parent (+ (* row-id (uint 64)) (/ x (uint 64))))
          (stone (only-where (not verge) (uint 0) (rock-address parent))))
-    (when (and verge (< x (uint 2304)))
-      (wayside-chips x))
+    (when verge
+      (wayside-chips x)
+      (when (> (swizzle fan-options :w) 0.0)
+        (gather-roots x)))
     (when (> stone (uint 0))
       (let* ((row (* (- stone (uint 1)) (uint 3)))
              (rock (buffer-element rocks row))
@@ -416,12 +506,18 @@
          ;; A chip reuses these lanes for distances to its support.
          (strike (swizzle identity :yz))
          (fixed (and (not chip) (> (dot strike strike) 0.5)))
-         (up (normalize (+ (vec3 0.0 1.0 0.0) (swizzle ground :xyz))))
+         ;; A loose flake settles on its broad face. The larger stones
+         ;; sit deeper, with just their worn crown exposed.
+         (wayside (and chip (< (swizzle ground :w) 0.0)))
+         (up (if wayside (swizzle ground :xyz)
+                 (normalize (+ (vec3 0.0 1.0 0.0) (swizzle ground :xyz)))))
          (yaw (* 6.2831853 (tree-hash seed (uint 1))))
          (heading (if fixed (vec3 (swizzle strike :x) 0.0 (swizzle strike :y))
                             (vec3 (cos yaw) 0.0 (sin yaw))))
          (right (normalize (- heading (* up (dot heading up)))))
-         (elongation (+ 0.77 (* 0.49 (tree-hash seed (uint 2)))))
+         (elongation (if wayside (+ 0.87 (* 0.48 (tree-hash seed (uint 2))))
+                         (+ 0.77 (* 0.49 (tree-hash seed (uint 2))))))
+         (thickness (tree-hash seed (uint 3)))
          (axis (rock-direction seed (uint 4)))
          (angle (* 6.2831853 (tree-hash seed (uint 6))))
          (c (cos angle))
@@ -437,8 +533,9 @@
      :radius (swizzle rock :w)
      :stretch (if fixed (vec3 (+ 1.06 (* 0.19 (tree-hash seed (uint 2)))) 0.81 0.85)
                   (vec3 elongation
-                        (* 0.7 (+ 0.85 (* 0.39 (tree-hash seed (uint 3)))))
-                        (/ 1.0 (sqrt elongation))))
+                        (if wayside (+ 0.43 (* 0.35 thickness))
+                            (* 0.7 (+ 0.85 (* 0.39 thickness))))
+                        (/ (if wayside 0.91 1.0) (sqrt elongation))))
      :turn-x (vec3 (+ (* k x x) c) (+ (* k x y) (* s z)) (- (* k x z) (* s y)))
      :turn-y (vec3 (- (* k x y) (* s z)) (+ (* k y y) c) (+ (* k y z) (* s x)))
      :turn-z (vec3 (+ (* k x z) (* s y)) (- (* k y z) (* s x)) (+ (* k z z) c))
@@ -657,6 +754,20 @@
                    (buffer-element candidates at))))
      (* index (uint 3))))
 
+;;; Different fragments of the same gravel pocket tend to be related.
+;;; Dark mica-rich gneiss gives way to feldspar and pale quartz. Use a
+;;; common degree of iron staining, but a fresh fracture for each piece.
+(define-shader-function wayside-mineral (seed source)
+  (let* ((silica (mix source (tree-hash seed (uint 61)) 0.78))
+         (iron (* (smoothstep 0.19 0.87 source)
+                  (tree-hash seed (uint 62))))
+         (gneiss (vec3 0.466 0.433 0.392))
+         (spar (mix (vec3 0.631 0.588 0.515)
+                    (vec3 0.668 0.498 0.369) iron))
+         (quartz (vec3 0.807 0.767 0.693)))
+    (mix (mix gneiss spar (smoothstep 0.09 0.55 silica))
+         quartz (smoothstep 0.62 0.94 silica))))
+
 (define-shader boulders-vertex
     (:stage :vertex
      :inputs ((vertex-index :uint :built-in :vertex-index)
@@ -692,6 +803,7 @@
          (rock (buffer-element rocks row))
          (ground (buffer-element rocks (+ row (uint 1))))
          (identity (buffer-element rocks (+ row (uint 2))))
+         (wayside (and (> (swizzle class :y) 1.5) (< (swizzle ground :w) 0.0)))
          (b (shape-boulder rock ground identity
                            (tree-root (swizzle rock :xyz) (swizzle world :xy)
                                       (assume-quantity
@@ -709,7 +821,12 @@
          (off (boulder-offset b full))
          (seed (boulder-shape-seed b))
          (salt (* (vec3 17.1 21.3 13.6) (tree-hash seed (uint 36))))
-         (n (normalize off))
+         ;; A radius on a flattened flake lies almost tangent to its
+         ;; broad face. Transform the normal by the inverse stretch.
+         (n (normalize
+              (only-where wayside off
+                (let* ((stretch (boulder-shape-stretch b)))
+                  (boulder-offset b (/ full (* stretch stretch)))))))
          (target-n (only-where fine n (rock-surface-normal b unit off n)))
          (snow (boulder-snow rock ground))
          (moist (swizzle ground :w))
@@ -738,7 +855,9 @@
                        (vec4 rel 1.0))))
     (set-output clip-position (clip here-clip (swizzle temporal :zw)))
     (set-output relative rel)
-    (set-output albedo (srgb (* (+ stone (* hue (vec3 0.08 0.0 -0.08))) value)))
+    (set-output albedo
+      (srgb (if wayside (wayside-mineral seed (- -1.0 moist))
+                (* (+ stone (* hue (vec3 0.08 0.0 -0.08))) value))))
     (set-output moisture moist)
     ;; A chip carries both planes from the scatter. Its radius is small
     ;; enough to use that triangle across the whole stone.
@@ -942,6 +1061,7 @@
          (dist (max (sqrt (dot to-eye to-eye)) 0.001))
          (view (/ to-eye dist))
          (light (swizzle sun-direction :xyz))
+         (wayside (< moisture 0.0))
          (dx (derivative-x relative))
          (dy (derivative-y relative))
          (facet-raw (boulder-normal (cross3 dx dy) smooth-normal))
@@ -954,7 +1074,8 @@
                                 (smoothstep -0.02 0.23 (dot sn0 view)))
                              facet-n))
          (edge (- 1.0 (smoothstep 0.72 0.97 (dot sn facet-n))))
-         (n-base (boulder-normal (mix sn facet-n (mix 0.20 0.79 edge)) sn))
+         (n-base (boulder-normal
+                   (mix sn facet-n (mix (if wayside 0.48 0.20) 0.79 edge)) sn))
          (local (swizzle slab :xyz))
          (radius (swizzle slab :w))
          (rise (swizzle support :w))
@@ -1031,10 +1152,21 @@
          (weather (only-where (> bedded 0.5) (vec4 1.0 1.0 1.0 0.0)
                     (bed-weather (+ eye (swizzle centre-rel :xyz)) local
                                  patches moss-tuft grain area)))
-         (stone-base (* (gneiss-tint gneiss) (swizzle weather :xyz)))
          (quartz-lens (gneiss-quartz gneiss))
          (ink (gneiss-mica gneiss))
          (feldspar (gneiss-feldspar gneiss))
+         ;; A fracture through a small stone is fresh and pale. Retain
+         ;; the mineral grain, with ochre soil packed around the root.
+         (stone-base (* (gneiss-tint gneiss) (swizzle weather :xyz)))
+         (stone-base
+           (only-where wayside stone-base
+             (let* ((grains (+ 0.98 (* 0.22 (- grain 0.5))
+                               (* 0.39 (- speck 0.5)) (* 0.25 (- chips 0.5))
+                               (* 0.22 quartz-lens) (* -0.24 ink)))
+                    (fresh (mix stone-base (* grains albedo) 0.78))
+                    (h (/ soil-height radius))
+                    (dust (- 0.62 (* 0.52 (smoothstep 0.0 0.29 h)))))
+               (mix fresh (* grains (vec3 0.195 0.127 0.076)) dust))))
          ;; Pale growing tips surround a darker, pitted centre.
          ;; Keep the colonies separate from the water stain.
          (scab (stone-noise (+ (* wp 11.6) (vec3 2.3 13.2 49.0))))
@@ -1045,7 +1177,7 @@
          (outside (smoothstep (- 0.681 margin) (+ 0.681 margin) lichen))
          (mature (smoothstep 0.69 0.79 lichen))
          (pits (smoothstep 0.12 0.33 (+ chips (* 0.42 (- speck 0.5)))))
-         (colony (* outside (mix 1.0 pits mature)
+         (colony (* (if wayside 0.0 outside) (mix 1.0 pits mature)
                     (smoothstep -0.48 0.30 upward)
                     (mix (smoothstep 0.0 0.42 rise)
                          (smoothstep 0.003 0.15 soil-height) near-bed)
@@ -1069,10 +1201,13 @@
          (pool (clamp (- 1.0 (* 3.65 joint-gap)) 0.0 1.0))
          (side-shadow (* (swizzle neighbour :w)
                          (+ (* 0.31 pinch) (* 0.69 pool pool))))
-         (chips-ao (scree-occlusion relative (swizzle centre-rel :xyz)))
+         (chips-ao (swizzle (scree-occlusion relative
+                               (swizzle centre-rel :xyz)) :x))
          (depth (clamp (* radius 0.27) 0.015 0.39))
          (seat (smoothstep -0.014 depth soil-height))
-         (contact (mix (smoothstep -0.03 0.41 rise) seat near-bed))
+         (contact (if wayside
+                      (smoothstep (* -0.08 radius) (* 0.26 radius) soil-height)
+                      (mix (smoothstep -0.03 0.41 rise) seat near-bed)))
          (wicked (* damp 0.74 (- 1.0 contact)))
          (wet-collar (max wash (mix old-wet wicked near-bed)))
          (surface (* (mix rock-lichen moss-col moss-mask)
@@ -1096,7 +1231,9 @@
                         (* (derivative-y relief-h) tangent-y))
                      (/ d (max 1.0e-18 (* d d)))))
          (bump-fade (- 1.0 (smoothstep 0.03 0.12 area)))
-         (bump (* slope-n (/ bump-fade
+         (texture-scale (if wayside (mix 0.26 0.65
+                                       (smoothstep 0.009 0.092 radius)) 1.0))
+         (bump (* texture-scale slope-n (/ bump-fade
                              (sqrt (+ 1.0 (* 1.4 (dot slope-n slope-n)))))))
          (n (boulder-normal (- n-base bump) sn))
          ;; Snow follows the broad supporting face. A flake lodged in a
@@ -1222,19 +1359,32 @@
          (lambert (clamp (dot n light) 0.0 1.0))
          (response (snow-light cap 0.0 0.0 n light view
                                lambert visibility overcast))
-         (ao (* (mix (mix (mix 0.58 0.22 near-bed) 0.96 contact)
+         (foot-ao (if wayside (mix 0.67 1.0 contact)
+                      (mix (mix 0.58 0.22 near-bed) 0.96 contact)))
+         (ao (* (mix foot-ao
                        (mix 0.34 1.0 (smoothstep -0.012 0.065 bank-gap))
                        skirt) crevice-ao
                 (- 1.0 (* 0.67 side-shadow)) (- 1.0 (* 0.51 fissure))
                 (- 1.0 (* 0.78 chips-ao)) (- 1.0 (* 0.45 rim detail))))
+         ;; At a centimetre off the bed the lower hemisphere is mostly
+         ;; sunlit soil. Use the same diffuse return as the trail, with
+         ;; more of the warm scattered light on the flanks.
+         (fill (only-where wayside indirect
+                 (let* ((facing (max 0.0 (dot n bed-n)))
+                        (tint (mix (vec3 1.17 1.0 0.76)
+                                   (vec3 1.04 1.0 0.92) facing)))
+                   (ground-fill (* indirect tint) sun-light
+                                (swizzle sky-sun :y) (* facing lit) h-lit
+                                0.90 (swizzle bed-n :y) cap 1.0 0.0))))
          (diffuse (+ (* sun-light (swizzle response :w) crevice-ao)
-                     (* indirect ao (swizzle response :xyz))
+                     (* fill ao (swizzle response :xyz))
                      (lamp-light lamp lamp-color world-position n)))
          (tilt (stone-hit-tilt skin))
          (polish (max (max quartz-lens (stone-hit-polish skin))
                       (max (* 0.77 feldspar)
                            (smoothstep 0.04 0.34 (dot tilt tilt)))))
          (dry (mix (mix 0.74 0.42 polish) 0.95 (max colony fissure)))
+         (dry (if wayside (mix 0.87 0.68 polish) dry))
          (rough (mix (mix dry (mix 0.21 0.10 film) wet-collar)
                      0.92 (max moss-mask cap)))
          (nx (derivative-x n))
@@ -1256,7 +1406,8 @@
                                     (swizzle fog-color :xyz)
                                     (swizzle sun-direction :w)
                                     (swizzle relief :w)
-                                    (* sky-open ao (- 1.0 (* 0.75 rough)))
+                                    (* sky-open ao (- 1.0 (* 0.75 rough))
+                                       (if wayside (mix 0.34 0.8 lit) 1.0))
                                     1.0 0.0)
                     :xyz)
                   (+ (* surface diffuse) wet-spec mica-glint)))))

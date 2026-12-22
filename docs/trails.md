@@ -296,6 +296,54 @@ path is 37 cm. Check both ends of a chord, including the case where
 only one end bends. A bend which ends at a fork should ease into it
 without moving the fork.
 
+## From survey to grit
+
+Look at the same margin from down the hill, from the saddle and from
+the height of the hub. On the high side, soil collects behind the
+roots. Downhill the same path drains. A tread with years of use can
+remain clear even after people stop tending it. The two numbers in
+`RoadSurface` describe passage and upkeep separately.
+
+- [The section](../moppe/renderer/shaders/world/tread.lisp) measures
+  signed distance from the fluctuating edge. A pair of lobes takes
+  a bite out of the bank and builds a lip outside it. Stones, the
+  roots exposed in the cut and last year's leaves use that margin.
+- [The material samples](../moppe/render/ground_detail.cc) cover a
+  metre of gravel and a quarter metre of fines. Each chip has an
+  exposed and a buried volume. The matrix gives up the volume proud
+  of grade. In the turf, stems occupy part of the measured soil
+  column. The filtered height, slope and light response come from
+  those same columns. Check the integral before and after packing.
+- [Near the eye](../moppe/renderer/world/tread_tiles.hh), subdivide
+  the survey quads and displace the resulting vertices. Shared edges
+  collapse to the same samples. Each quad keeps its parent's diagonal.
+  On an ungraded drive the parent is the pasture itself. One frame
+  admits up to 24,576 survey controls and 131,072 fine vertices.
+  Increased demand relaxes the tolerance across the view. The distant
+  survey remains intact.
+- [A ridden bike](../moppe/game/game_session_bike.cc) leaves a fresh
+  print from its rear wheel. Joint load, wheel size, slip, wear and the
+  bearing material set the section. On a straight pass with half-width
+  *w*, depth *D* and berm height *B*, the cross-sectional areas of the
+  rut and both lips are 16*wD*/15 and 16*wB*/15. Pore volume accounts
+  for the difference. Rubber blocks redistribute fines within a pitch.
+  The shape follows the blocks on the model.
+
+The visible history of traffic is generated. The fresh contact record
+holds up to 64 short segments over roughly 20 m of the current ride.
+It ends at a jump, a change of machine or a teleport. The resulting
+microrelief casts shadows. Collisions still follow the load-bearing
+survey. This is a local surface model. It does not save topsoil edits
+to the world or simulate the motion of every grain.
+
+For a matched inspection set `MOPPE_TREAD_TILES=0` to render the
+ordinary survey with its surface shading. `MOPPE_TREAD_REPORT=1`
+prints the actual control and vertex counts. `MOPPE_NHAL_TIMINGS=1`
+with `MOPPE_NHAL_SCENE_BREAKDOWN=1` separates the tread, pasture,
+near ground, distant ground and ordinary ribbons. Run again without
+pass breaks before quoting frame times. Splitting changes how much
+of the hidden ground the GPU must shade.
+
 ## From road to doorstep
 
 At Fukušima, Kalna and the sauna, keep the points where people actually

@@ -42,8 +42,41 @@
          (ragged (mix (+ 0.45 (* 0.09 faint)) 0.26 care))
          (root (only-where (< (abs d) 0.47) 0.0
                  (+ (* 0.85 (- (value-noise (* xz 0.75)) 0.5))
-                    (* 0.34 (- (value-noise (* xz 3.25)) 0.5))))))
-    (+ d (* ragged width root))))
+                    (* 0.34 (- (value-noise (* xz 3.25)) 0.5))
+                    (* 0.17 (- (value-noise (* xz 9.125)) 0.5))))))
+    (+ d (* ragged width root (- 1.0 (smoothstep 0.27 0.47 (abs d)))))))
+
+;;; A broken sod edge. Strip a shallow notch just inside the roots
+;;; and gather that volume on the outside. Its two smooth profiles
+;;; have the same integral across the way. The smaller relief comes
+;;; from the soil matrix and tightens under traffic. Scatter and live
+;;; plants sample this bed too, down to each individual stone.
+(define-shader-function path-section (xz across along half-width faint passage)
+  (let* ((d (path-margin xz across along half-width faint passage))
+         (wear (swizzle passage :x))
+         (width (clamp (* half-width 0.185) 0.09 0.185))
+         (u (/ d width))
+         (cut (max 0.0 (- 1.0 (* (+ u 0.79) (+ u 0.79)))))
+         (heap (max 0.0 (- 1.0 (* (- u 0.79) (- u 0.79)))))
+         (knots (- (value-noise (* xz 3.75)) 0.5))
+         (lump (- (value-noise (* xz 10.25)) 0.5))
+         (edge (- 1.0 (smoothstep 0.0 0.39 (abs d))))
+         (turf (* (smoothstep -0.02 0.15 d)
+                  (- 1.0 (smoothstep 0.41 0.92 d))))
+         (rise (+ 0.137 (* 0.103 wear) (* 0.165 knots)
+                  (* 0.092 lump)))
+         (volume (* width rise))
+         (height (+ (* volume (- (* heap heap) (* cut cut)))
+                    (* (+ (* knots 0.016) (* lump 0.011))
+                       (+ (* (- 1.0 (smoothstep -0.22 0.05 d))
+                             (- 0.66 (* 0.41 wear))) (* 1.32 edge)
+                          (* 1.82 turf)))))
+         (grade (* (if (< across 0.0) -4.0 4.0) rise
+                   (- (* (+ u 0.79) cut) (* (- u 0.79) heap)))))
+    (vec2 height grade)))
+
+(define-shader-function path-bed (xz across along half-width faint passage)
+  (swizzle (path-section xz across along half-width faint passage) :x))
 
 ;;; One rubber block, rounded by wear. The returned distance and
 ;;; outward gradient are in the plane of the tyre, first along it,
@@ -89,163 +122,274 @@
              (if car (* 0.08 sign) b))))
     (if (< (swizzle centre :x) (swizzle block :x)) centre block)))
 
-;;; A shallow floor, a clean wall, and the crumb pushed out above it.
-;;; The derivative is taken from the same signed profile. Widen it by
-;;; a pixel for filtering without deepening a rut as it recedes.
-;;; Return the slope and the floor and rim coverage.
-(define-shader-function stamped-soil (along side car px crumb)
-  (let* ((field (tyre-face along side car))
-         (distance (+ (swizzle field :x) (* 0.003 crumb)))
-         (width (+ 0.0045 px))
-         (outer (+ width 0.0065))
-         (across (clamp (+ 0.5 (/ distance (* 2.0 width))) 0.0 1.0))
-         (back (clamp (/ (- distance width) (- outer width)) 0.0 1.0))
-         (depth (smoothstep (- 0.0 width) width distance))
-         (skirt (- 1.0 (smoothstep width outer distance)))
-         (tilt (- (* (/ 0.0234 width) across (- 1.0 across))
-                  (* 1.38 back (- 1.0 back)))))
-    (vec4 (* tilt (swizzle field :yz)) (- 1.0 depth) (* skirt depth))))
+;;; Footprint of one row. The rounded rectangle is the plan distance
+;;; to the rubber. Narrowing or widening the filter changes the optical
+;;; edge but never moves the location of that edge in the ground.
+(define-shader-function lug-print (station side car pixel)
+  (let* ((block (tyre-face station side car))
+         (width (+ 0.0058 (* 0.60 pixel)))
+         (u (clamp (- 0.5 (/ (swizzle block :x) (* 2.0 width))) 0.0 1.0)))
+    (vec3 (* (/ -3.0 width) u (- 1.0 u) (swizzle block :yz))
+          (* u u (- 3.0 (* 2.0 u))))))
 
-;;; Small angular clasts in the till. Each has a flat cleaved face,
-;;; an eroded arris and a pocket where it sits. Collisions and real
-;;; cast shadows belong to larger stones in the scatter pass. Work in
-;;; a local eight metre chart so the facets hold still on an 80 km map.
-(define-shader-function till-chip (phase frequency deposit foot)
-  (let* ((p (* phase frequency))
-         (span (* frequency 8.0))
-         (site (floor p))
-         (tile (- site (* span (floor (/ site span)))))
-         (seed (plant-hash (cell-identity tile) (uint 263)))
-         (chance (fract (* seed 41.0)))
-         (kept (* (smoothstep (- chance 0.07) (+ chance 0.07) deposit)
-                  (- 1.0 (smoothstep 0.10 0.43 (* frequency foot))))))
-    (only-where (> kept 0.001) (vec4 0.0 0.0 0.0 0.0)
-      (let* ((shift (- (fract (* seed (vec2 7.0 113.0))) (vec2 0.5 0.5)))
-             (q (/ (- (fract p) (vec2 0.5 0.5) (* shift 0.44)) frequency))
-             (length (+ 0.058 (* 0.146 (fract (* 17.0 seed)))))
-             (extent (/ (* (vec2 length length)
-                           (vec2 1.0 (+ 0.46 (* 0.39 seed)))) frequency))
-             (rake (- (* 5.3 (fract (* 71.9 seed))) 2.65))
-             (piece (tread-block q extent rake))
-             (width (max 0.002 (* 0.75 foot)))
-             (d (swizzle piece :x))
-             (face (- 1.0 (smoothstep (- 0.0 width) width d)))
-             (toe (- 1.0 (smoothstep 0.0 (+ 0.005 width) d)))
-             (lip (smoothstep (- 0.0 width 0.006) 0.0 d))
-             (ease (min 1.0 (/ 0.004 width)))
-             (slope (- (* shift face 0.39)
-                       (* 0.98 (swizzle piece :yz) toe lip ease)))
-             (tone (+ 0.36 (* 0.60 (fract (* 193.0 seed))))))
-        (* kept (vec4 slope (* face tone) (* (- toe face) ease)))))))
+;;; A section of a rolling wheel. D and B come from the normal load
+;;; on the rear contact and the material that supported it. See
+;;; sample_tyre_mark. The two flanks together have the area of the
+;;; centre, so only the compacted fraction D-B is lost to pore space.
+;;; A block presses some of that material into the gap half a pitch
+;;; ahead of it. The integral of the difference over a turn is zero.
+;;; Return along and across derivatives, signed height, and contact.
+(define-shader-function rut-section (station side car half skid section pixel)
+  (let* ((scale (max 0.02 (/ half (if car 0.101 0.065))))
+         (px (/ pixel scale))
+         (d (/ side scale))
+         (on (/ station scale))
+         (u (/ (abs side) half))
+         (v (- (* 2.0 u) 3.0))
+         (q (max 0.0 (- 1.0 (* u u))))
+         (r (max 0.0 (- 1.0 (* v v))))
+         (depth (swizzle section :x))
+         (bank (swizzle section :y))
+         (visible (* (- 1.0 skid) (- 1.0 (smoothstep 0.005 0.026 px))))
+         (block (only-where (and (< u 1.0) (> visible 0.001))
+                    (vec3 0.0 0.0 0.0)
+                  (* visible
+                     (- (lug-print (+ on (if car 0.019067795 0.02528090))
+                                   d car px)
+                        (lug-print on d car px)))))
+         ;; The casing distributes the load across the section. The
+         ;; outer blocks remain proud of it and still press into soil
+         ;; at the shoulders. Taper their disturbance at the sidewall.
+         (push (* 0.29 depth))
+         (shoulder (clamp (/ (- u 0.49) 0.51) 0.0 1.0))
+         (contact (- 1.0 (* shoulder shoulder (- 3.0 (* 2.0 shoulder)))))
+         (roll (* push (swizzle block :z)))
+         (height (+ (* -1.0 depth q q) (* bank r r) (* roll contact)))
+         (slope (* (if (< side 0.0) 1.0 -1.0)
+                   (/ (+ (* -4.0 depth u q) (* 8.0 bank v r)
+                         (* roll (/ 6.0 0.51) shoulder (- 1.0 shoulder))) half)))
+         (lug (* (/ push scale) contact (swizzle block :xy))))
+    (vec4 (+ (vec2 0.0 slope) lug) height (* q q))))
 
-;;; The loose part of the track has both the largest grains and the
-;;; deepest occlusion. Keep the line through it comparatively quiet.
+;;; The last legible wheel line through an older bed. Fine, damp
+;;; sections retain an impression. On hard or abandoned ground only
+;;; the shallower, broadened line remains. The weathering is tied to
+;;; the soil under the wheel so positions stay fixed as the eye moves.
+(define-shader-function old-rut (xz along across half-width station faint
+                                 passage pixel)
+  (let* ((line (wheel-line along across half-width))
+         (car (or (> half-width 4.0) (= half-width 2.0)))
+         (half (if car 0.101 0.065))
+         (d (abs line)))
+    (only-where (< d (* 2.0 half)) (vec4 0.0 0.0 0.0 0.0)
+      (let* ((wear (swizzle passage :x))
+             (moist (value-noise (* xz 1.375)))
+             (crumb (value-noise (* xz 5.0)))
+             (left (if (and car (< across 0.0)) -1.0 1.0))
+             (soft (smoothstep 0.30 0.74 (+ (* 0.86 moist) (* 0.38 crumb))))
+             (lay (* (- 1.0 faint) (smoothstep 0.075 0.48 wear)))
+             (depth (* lay (+ 0.0036 (* 0.0092 soft))))
+             ;; A wheel skids on the stony patches. The lost rotation
+             ;; shifts following blocks along the track by up to 2 cm.
+             (phase (+ station (* 0.020 (- moist 0.5))))
+             (rut (rut-section phase line car half
+                               (* 0.90 (- 1.0 soft))
+                               (vec2 depth (* 0.39 depth))
+                               (+ pixel (* 0.003 (- 1.0 crumb))))))
+        (vec4 (swizzle rut :x) (* left (swizzle rut :y))
+              (swizzle rut :z) (* (swizzle rut :w) lay))))))
+
+;;; The right column of GroundAtlas is a pair of sediment samples.
+;;; Its channels are signed height, both grades, and mineral response.
+;;; A rotation is periodic over eight metres. Work relative to the
+;;; camera so that millimetre grains survive the 80 km map.
+(define-shader-function grain-sample (texel axis height-range)
+  (let* ((d (- (* texel 255.0) (vec4 128.0 128.0 128.0 128.0)))
+         (uv (/ (swizzle d :yz) 63.0)))
+    (vec4 (dot uv axis)
+          (- (* (swizzle axis :x) (swizzle uv :y))
+             (* (swizzle axis :y) (swizzle uv :x)))
+          (* (swizzle d :x) (/ height-range 127.0))
+          (/ (swizzle d :w) 74.0))))
+
+(define-shader-abstraction grit-at (phase lod)
+  `(let* ((uv (turn-uv ,phase 0.875 0.5))
+          (tap (sample-level detail linear-repeat
+                             (ground-tile-uv uv (vec2 2.0 0.0)) ,lod)))
+     (grain-sample tap (vec2 0.875 0.5) 0.024)))
+
+(define-shader-abstraction sand-at (phase lod)
+  `(let* ((uv (turn-uv ,phase 3.375 -2.125))
+          (tap (sample-level detail linear-repeat
+                             (ground-tile-uv uv (vec2 2.0 1.0)) ,lod)))
+     (grain-sample tap (vec2 0.84375 -0.53125) 0.006)))
+
+;;; A bare wheel line contains mostly fines. Towards the verge there
+;;; is room for the entire crown of each chip to show. The stone
+;;; continues below grade. Its visible fraction sets the relief.
+(define-shader-function grit-share (distance margin wear)
+  (let* ((edge (smoothstep -0.38 -0.055 margin))
+         (travel (- 1.0 (smoothstep 0.09 0.51 distance)))
+         (packed (* travel (+ 0.62 (* 0.38 wear)))))
+    (* (mix (- 0.66 (* 0.46 packed)) 1.0 edge)
+       (- 1.0 (smoothstep 0.018 0.18 margin)))))
+
+;;; One mat of leaves embedded in soil. R spans 255 height steps
+;;; centred on the survey datum. See render::RootMat. Average heights
+;;; preserve that level at a coarse mip. The alpha lane identifies
+;;; the visible stem lying on each column.
+(define-shader-abstraction turf-sample (phase lod)
+  `(sample-level detail linear-repeat
+                 (ground-tile-uv (turn-uv ,phase 0.375 0.125)
+                                 (vec2 1.0 0.0))
+                 (max 0.0 (- ,lod 1.35))))
+
+(define-shader-function turf-layer (d)
+  (* (smoothstep -0.068 0.075 d)
+     (- 1.0 (smoothstep 0.51 0.92 d))))
+
+(define-shader-function turf-relief (tufts)
+  (* (- (swizzle tufts :x) 0.388) 0.019842))
+
+;;; A shoulder holds most of the coarse fraction. The repeat passage
+;;; down the road takes fines out of the crowns and packs the rest
+;;; down in two parallel channels. Match road-albedo's wheel spacing.
+(define-shader-function road-grit (on side half track)
+  (let* ((d (abs (- side (wheel-drift on))))
+         (rut (abs (- d (mix 1.20 0.78 track))))
+         (edge (- (abs side) half)))
+    (mix (mix 0.28 0.72 (smoothstep 0.08 0.46 rut))
+         0.95 (smoothstep -0.5 0.06 edge))))
+
+;;; March towards the sun in the plane of the bed. The near shadow
+;;; cascade cannot resolve the shadow of a 5 mm chip. Compare its
+;;; two neighbours against the height of the ray above the bed,
+;;; accounting for the grade of the underlying ground and cut bank.
+(define-shader-abstraction grit-sun (where lod light n grade coverage level)
+  `(only-where (and (< ,lod 2.45) (> (swizzle ,light :y) 0.01))
+     1.0
+     (let* ((h (swizzle ,light :xz))
+            (len (max 0.015 (sqrt (dot h h))))
+            (dir (/ h len))
+            (ray (- (/ (dot ,n ,light) (* (max 0.35 (swizzle ,n :y)) len))
+                    (dot dir ,grade)))
+            (a (grit-at (+ ,where (* dir 0.0048)) ,lod))
+            (b (grit-at (+ ,where (* dir 0.012)) (+ ,lod 0.6)))
+            (rise (max (/ (- (swizzle a :z) ,level) 0.0048)
+                       (/ (- (swizzle b :z) ,level) 0.012)))
+            (occ (smoothstep -0.06 0.28 (- (* ,coverage rise) ray))))
+       (- 1.0 (* 0.74 occ (- 1.0 (smoothstep 1.1 2.45 ,lod)))))))
+
+;;; Mineral faces in linear reflectance. Soil still coats the
+;;; smaller chips up to the waterline in the surrounding matrix.
+(define-shader-function fracture-tint (grit tint)
+  (let* ((gneiss (vec3 0.084 0.074 0.066))
+         (silica (vec3 0.524 0.480 0.398))
+         (ore (mix gneiss silica (smoothstep -0.52 0.77 grit))))
+    (mix tint ore 0.77)))
+
+;;; The caller supplies the actual soil, including its water, mineral
+;;; composition, compaction, and any grass left on a drive's crown.
+;;; Keep that mean over the coarser bed as the grains become visible.
 (define-shader-abstraction close-trail (base phase foot grain travel normal-axis
                                       stamp pos half-width faint care)
   `(let* ((on (swizzle ,travel :x))
           (side (swizzle ,travel :y))
           (line (wheel-line on side ,half-width))
-          (car (or (> ,half-width 4.0) (= ,half-width 2.0)))
-          (wheel (if car 0.097 0.061))
           (margin (path-margin ,pos side on ,half-width ,faint ,care))
           (wear (swizzle ,care :x))
-          (half (min 1.4 ,half-width))
-          (d (abs line))
-          (press (- 1.0 (smoothstep 0.055 (* 0.70 half) d)))
-          (bank (smoothstep (* -0.5 half) 0.0 margin))
-          (bed (- 1.0 (smoothstep -0.02 0.09 margin)))
-          (g (- (swizzle ,grain :x) 0.5))
-          (lod (* 1.442695 (log (max 1.0 (* 432.0 ,foot)))))
+          (press (- 1.0 (smoothstep 0.08 0.5 (abs line))))
+          (bank (smoothstep -0.31 0.04 margin))
+          (bed (- 1.0 (smoothstep -0.08 0.084 margin)))
+          (lod (* 1.442695 (log (max 1.0 (* 516.0 ,foot)))))
           (p (turn-uv ,phase 0.75 0.375))
           (soil (read-grain detail linear-repeat p lod))
-          (silt (read-grain detail linear-repeat (turn-uv ,phase 2.625 -1.375)
-                            (+ lod 1.8)))
           (pocket (- (swizzle soil :x) 0.5))
-          (fine (- (swizzle silt :x) 0.5))
-          (particles (- (swizzle soil :w) 0.46))
-          (spread (clamp (+ 0.08 (* 0.18 (- 1.0 press))
-                            (* 0.41 bank) (* 0.61 pocket) (* 0.53 g))
-                         0.016 0.93))
-          (fine-chips (till-chip (+ ,phase (vec2 0.4 0.7)) 22.0
-                                 (+ 0.14 spread) ,foot))
-          (chips (till-chip ,phase 9.0 spread ,foot))
-          (clasts (+ chips (* 0.73 fine-chips)))
-          (face (min (swizzle clasts :z) 1.0))
-          (soil-w (- 1.0 (* 0.70 face)))
-          (chip-ao (- 1.0 (* 0.89 (max 0.0 (swizzle clasts :w)))))
-          ;; In firm, dry soil a block leaves just a polished spot.
-          ;; Darker fines take a full impression. A break in the
-          ;; turf can obscure a whole row of the previous pass.
-          (px (max 0.001 (max (swizzle ,stamp :y) (swizzle ,stamp :z))))
-          (lay (* (- 1.0 (smoothstep 0.005 0.020 px))
-                  (- 1.0 ,faint) soil-w
-                  (smoothstep 0.11 0.56 wear)
-                  (smoothstep -0.26 0.13
-                              (+ (* -1.15 g) (* 0.81 pocket) (* 0.45 fine)
-                                 (* 0.16 wet)))))
-          (mark (only-where (and (< d (+ wheel 0.022)) (> lay 0.01))
-                    (vec4 0.0 0.0 0.0 0.0)
-                  (* lay (stamped-soil (swizzle ,stamp :x) line car
-                                       px (+ particles fine)))))
-          (hole (swizzle mark :z))
-          (bead (swizzle mark :w))
+          (clast (grit-at ,phase lod))
+          (matrix (sand-at ,phase (+ lod 2.0)))
+          (pore (swizzle matrix :z))
+          (loose (grit-share (abs line) margin wear))
+          (fine (- 1.0 (* 0.25 press)))
+          (stone (swizzle clast :z))
+          (fresh (* loose (smoothstep 0.0004 0.0039 stone)))
+          (level (* 55.0 loose stone))
+          (grit (swizzle clast :w))
+          (sand (swizzle matrix :w))
+          (px (max 0.0003 (max (swizzle ,stamp :y) (swizzle ,stamp :z))))
+          (mark (old-rut ,pos on side ,half-width (swizzle ,stamp :x)
+                         ,faint ,care px))
+          (height (swizzle mark :z))
+          (hole (* (max 0.0 (- 0.0 height)) 54.0))
+          (bead (* (max 0.0 height) 113.0))
           (along ,normal-axis)
           (left (vec2 (- 0.0 (swizzle along :y)) (swizzle along :x)))
           (block-n (+ (* (swizzle mark :x) along)
-                      (* (swizzle mark :y) left
-                         (if (and car (< side 0.0)) -1.0 1.0))))
-          ;; The compressed line makes a shallow trough. Fines
-          ;; pushed up on either side survive the loss of lug detail.
-          (groove (/ (- d wheel) 0.089))
-          (brink (* (max 0.0 (- 1.0 (abs groove)))
-                    (if (> groove 0.12) -0.059 0.14)
-                    (if (if car (< (abs side) 0.80) (< line 0.0)) -1.0 1.0)))
-          (erosion (+ (* 0.19 (material-slope soil (vec2 0.8944 0.4472)))
-                      (* 0.10 (material-slope silt (vec2 0.8858 -0.4640)))))
-          (slope (+ block-n (swizzle clasts :xy)
-                    (* soil-w (- 1.0 (* 0.67 hole))
-                       (+ (* (+ 0.76 (* 1.3 bank)) erosion)
-                          (* brink left)))))
-          (colour (* ,base
-                     (clamp (+ 1.0 (* 0.66 pocket) (* 0.71 fine)
-                               (* 0.37 particles) (* 0.14 bead)
-                               (* -0.38 hole)) 0.38 1.66)))
-          (ash (mix (vec3 0.311 0.289 0.269) (vec3 0.712 0.689 0.638)
-                    (clamp (+ 0.12 face pocket) 0.0 1.0)))
-          (ao (* (max 0.42 chip-ao) (- 1.0 (* 0.61 hole))
-                 (- 1.0 (* bank (smoothstep -0.24 0.30 pocket) 0.18))))
-          (tint (* (mix colour ash face) (+ 0.52 (* 0.48 ao)))))
+                      (* (swizzle mark :y) left)))
+          (scarp (path-section ,pos side on ,half-width ,faint ,care))
+          (bed-n (* left (swizzle scarp :y)))
+          (grade (+ bed-n block-n))
+          (sunlight (grit-sun ,phase lod sun normal grade loose stone))
+          ;; The root mat above the cut is fibrous and rough. Broken
+          ;; clods expose humus in the cavities under its tufts.
+          (tufts (turf-sample ,phase lod))
+          (lump (- (swizzle tufts :x) 0.388))
+          (blade (swizzle tufts :w))
+          (edge (+ margin (* 0.088 lump) (* 0.092 pocket)
+                   (* 2.7 pore)))
+          (lip (* (smoothstep -0.098 0.068 edge)
+                  (- 1.0 (smoothstep 0.19 0.51 edge))))
+          (sod (turf-layer edge))
+          (slope (+ grade (* loose (swizzle clast :xy))
+                    (* fine (- 1.0 (* 0.7 fresh)) (swizzle matrix :xy))
+                    (* (+ 0.05 (* 0.16 bank))
+                       (material-slope soil (vec2 0.8944 0.4472)))
+                    (* sod (material-slope tufts (vec2 0.94868 0.31623)))))
+          (light (clamp (+ 1.03 (* 0.26 pocket)
+                              (* loose (+ (* 0.86 grit) (* 0.63 level)))
+                              (* fine (+ (* 0.78 sand) (* 205.0 pore)))
+                              (* 0.22 bead) (* -0.14 hole)
+                              (* 1.85 sod lump)) 0.36 1.87))
+          (clay (* ,base (vec3 1.023 1.036 1.058)))
+          (earth (mix clay (vec3 0.089 0.059 0.035) (* bank bed 0.37)))
+          (humus (mix earth (vec3 0.078 0.045 0.022)
+                      (* lip (- 0.40 (* 0.44 lump)))))
+          (mineral (fracture-tint (- grit 0.13) humus))
+          (soil-tone (mix humus mineral (* 0.89 fresh)))
+          (bare (- 1.0 (smoothstep -0.12 0.08 lump)))
+          (loam (mix soil-tone (vec3 0.064 0.036 0.018) (* 0.49 bare)))
+          (blade-tip (mix (vec3 0.128 0.136 0.032)
+                          (vec3 0.56 0.389 0.136)
+                          (smoothstep 0.21 0.87 blade)))
+          (pile (mix loam blade-tip (smoothstep 0.08 0.84 blade)))
+          (plain (* (mix soil-tone pile sod) light))
+          (ao (* (- 1.0 (* 0.26 hole))
+                 (clamp (+ 0.98 level (* 0.27 loose grit)) 0.43 1.0)
+                 (- 1.0 (* lip (clamp (- 0.38 (* 1.5 lump)) 0.1 0.72)))))
+          (near (- 1.0 (smoothstep 0.009 0.031 ,foot))))
      (make-ground-finish
-       :tint (mix ,base tint bed)
-       :slope (* bed slope)
-       :rough-change (* bed (+ (* -0.16 face) (* -0.11 hole) (* 0.06 bank)))
-       :occlusion (mix 1.0 ao bed))))
+       :tint (mix ,base plain near)
+       :slope (* near slope)
+       :sunlight (mix 1.0 sunlight near)
+       :rough-change (* bed (+ (* -0.10 hole) (* -0.12 fresh) (* 0.046 bank)))
+       :occlusion (mix 1.0 ao near))))
 
 ;;; Recent passages. Only this small window changes with the rider.
 ;;; The grid lives at the tail of the shared contact buffer. Its
 ;;; capsule ends, like the ground under them, are relative to the eye.
 ;;; The phase winds around nine tyre-scaled metres. Preserve the lug
 ;;; spacing and alternating rake across that wrap, even for a giant bike.
-(define-shader-function rolled-soil (length side half skid px grain)
-  (let* ((scale (max 0.02 (/ half 0.065)))
-         (station (/ length scale))
-         (d (/ side scale))
-         (width (/ px scale))
-         (visible (- 1.0 (smoothstep 0.009 0.029 width)))
-         (churn (- 1.0 (smoothstep 0.058 (+ 0.069 width)
-                                    (+ (abs d) (* 0.011 grain)))))
-         (block (only-where (> visible 0.0) (vec4 0.0 0.0 0.0 0.0)
-                  (* visible (- 1.0 skid)
-                     (stamped-soil station d nil (max width 0.001) grain))))
-         (hole (swizzle block :z))
-         (ridge (swizzle block :w))
-         (lip (/ (- (abs d) 0.064) (+ 0.017 width)))
-         (wall (* (- 1.0 (smoothstep 0.0 1.0 (abs lip)))
-                  (if (< lip 0.30) 0.31 -0.16)
-                  (if (< d 0.0) -1.0 1.0)))
-         (tone (+ (* churn (+ 0.235 (* 0.19 skid) (* 0.10 grain)))
-                  (* 0.46 hole) (* -0.11 ridge))))
-    (vec4 (swizzle block :x) (+ wall (swizzle block :y)) tone churn)))
+(define-shader-function rolled-soil (length side half section px grain)
+  (let* ((d (swizzle section :x))
+         (b (swizzle section :y))
+         (slip (clamp (/ (- (/ b (max 0.000001 d)) 0.4) 0.3) 0.0 1.0))
+         (print (rut-section length side nil half slip section px))
+         (height (swizzle print :z))
+         (hold (smoothstep 0.0002 0.004 d))
+         (sink (clamp (- 0.0 (/ height (max 0.006 d))) -0.5 1.5))
+         (tone (* hold (+ (* (swizzle print :w)
+                             (+ 0.096 (* 0.19 slip) (* 0.12 grain)))
+                          (* 0.161 sink)))))
+    (vec4 (swizzle print :xy) tone height)))
 
 (define-shader-abstraction tyre-contact (relative pixel grain held)
   `(let* ((header (swizzle road-batter :z))
@@ -271,7 +415,7 @@
               (hit (counted-fold (k (if inside (uint (swizzle span :y))
                                          (uint 0))
                                    best (vec4 1.0 0.0 0.0 0.0))
-                     (let* ((i (+ (uint (swizzle span :x)) (* k (uint 2))))
+                     (let* ((i (+ (uint (swizzle span :x)) (* k (uint 3))))
                             (a (buffer-element contacts i))
                             (b (buffer-element contacts (+ i (uint 1))))
                             (d (- p (swizzle a :xy)))
@@ -281,19 +425,26 @@
                             (side (- (* (swizzle d :y) (swizzle axis :x))
                                      (* (swizzle d :x) (swizzle axis :y))))
                             (gap (- (sqrt (dot delta delta)) (swizzle b :z))))
-                       (if (< gap (swizzle best :x))
+                       (if (and (< gap (swizzle best :x)) (< gap (swizzle b :z)))
                            (vec4 gap (float i) s side) best))))
               (clear (swizzle hit :x)))
-         (only-where (< clear 0.079) away
+         (only-where (> (swizzle hit :y) 0.0) away
            (let* ((i (uint (swizzle hit :y)))
                   (axis (swizzle (buffer-element contacts i) :zw))
                   (left (vec2 (- 0.0 (swizzle axis :y)) (swizzle axis :x)))
                   (b (buffer-element contacts
                        (if (> i (uint 0)) (+ i (uint 1)) (uint 0))))
-                  (depth (rolled-soil (+ (swizzle hit :z) (swizzle b :y))
-                                      (swizzle hit :w) (swizzle b :z)
-                                      (swizzle b :w) ,pixel ,grain))
-                  (cover (* ,held (- 1.0 (smoothstep 0.0 0.078 clear))
+                  (c (buffer-element contacts
+                       (if (> i (uint 0)) (+ i (uint 2)) (uint 0))))
+                  (along (swizzle hit :z))
+                  (half (max 0.0001 (swizzle b :z)))
+                  (section (mix (swizzle c :xy) (swizzle c :zw)
+                                (/ along (max 0.0001 (swizzle b :x)))))
+                  (radius (+ clear half))
+                  (side (if (< (swizzle hit :w) 0.0) (- 0.0 radius) radius))
+                  (depth (rolled-soil (+ along (swizzle b :y)) side half
+                                      section ,pixel ,grain))
+                  (cover (* ,held
                             (- 1.0 (smoothstep 324.0 576.0 radius2))
                             (- 1.0 (smoothstep 0.03 0.14 ,pixel)))))
              (* cover (vec4 (+ (* axis (swizzle depth :x))

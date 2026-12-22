@@ -125,6 +125,9 @@ namespace moppe {
       meters_t near_plane = camera_near_m * u::m;
       meters_t far_plane = camera_far_m * u::m;
       position_t camera_pos;
+      // Use the surface below the actual eye, including a detached
+      // camera, when deciding what can resolve ground-scale detail.
+      meters_t ground_clearance {};
       direction_t cam_right, cam_up, cam_forward;
       // In an overhead view, part foreground branches along the line
       // of sight. Zero keeps the unmodified photographic view.

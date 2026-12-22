@@ -115,3 +115,24 @@ the player's position after the driver stops. On the way, `ride` in
 the live state gives distance remaining, lateral error and target pace.
 Wait at the gate and then try `tools/moppe-studio ride Fukušima`.
 The interesting part of the second ride is often its first five metres.
+
+## Follow the material all the way home
+
+Walk out through the gate, turn onto the road and come back on a bike.
+Come close enough to see the last tyre pass over the track of an older
+one. Look across the lip toward the sun. Stop at a fork and look down
+each branch. Which way does the bus go? Which way has a family kept open
+with a rake? Where would a child lift a front wheel over a stone?
+
+Use an old road below a working farm, a quiet path, an abandoned track
+and a busy junction. Keep three views of each place when changing it.
+At a distance, read the destination and who comes here. In the saddle,
+read the turn and the safe line. At a hand's breadth, follow one stone
+into the ground. Check what holds it there, what moved it and where the
+rest of that material went. See [the trail section](../docs/trails.md#from-survey-to-grit).
+
+Match the seed, survey, weather, light and camera in a comparison. Ride
+the bend in both directions. Check what jumps as the eye moves, the
+slowest frames and the resolution actually drawn. Keep an artist's
+study separate from the rendered evidence. A beautiful still earns
+its keep if the next metre of the ride makes sense too.

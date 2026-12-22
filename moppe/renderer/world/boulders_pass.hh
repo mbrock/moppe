@@ -105,7 +105,7 @@ namespace moppe::nhal::world {
     core::FrameContext& m_frame;
     core::ShadowPass& m_shadow;
 
-    Pipeline m_draw, m_shadow_pipeline, m_cull, m_scree;
+    Pipeline m_draw, m_shadow_pipeline, m_cull, m_scree, m_fibres;
     Buffer m_records, m_candidates, m_arguments, m_shadow_candidates,
       m_shadow_arguments, m_corners, m_indices;
     Buffer m_chips, m_chip_arguments, m_chip_counts;

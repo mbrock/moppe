@@ -597,6 +597,28 @@ namespace moppe::game {
        << sub_p[2]
        << "],\"speed_kmh\":" << fv.hud.speed.numerical_value_in (u::km / u::h)
        << ",\"on_foot\":" << (fv.hud.on_foot ? "true" : "false") << "}";
+    // Expose an actual pressure section for ground-level inspections.
+    // The camera can return to it after the rider has stepped off.
+    const auto marks = game.logic ().m_tyre_trace.marks ();
+    if (!marks.empty ()) {
+      const auto peak = [] (const auto& mark) {
+        return std::max (mark.entry.depth, mark.exit.depth);
+      };
+      const auto& deepest = *std::ranges::max_element (marks, {}, peak);
+      const auto& recent = marks.back ();
+      const auto& span = marks[marks.size () / 2];
+      os << ",\"tyre\":{\"segments\":" << marks.size ()
+         << ",\"width_mm\":" << meters_value (span.half_width) * 2000
+         << ",\"peak_mm\":" << meters_value (peak (deepest)) * 1000
+         << ",\"depth_mm\":" << meters_value (span.exit.depth) * 1000
+         << ",\"berm_mm\":" << meters_value (span.exit.berm) * 1000
+         << ",\"from\":[" << meters_value (x_of (span.from)) << ","
+         << meters_value (z_of (span.from)) << "],\"to\":["
+         << meters_value (x_of (span.to)) << ","
+         << meters_value (z_of (span.to)) << "],\"last\":["
+         << meters_value (x_of (recent.to)) << ","
+         << meters_value (z_of (recent.to)) << "]}";
+    }
     const auto& p = game.m_point;
     const auto& ride = p.paused ? p.paused : p.road;
     if (ride && ride->route) {

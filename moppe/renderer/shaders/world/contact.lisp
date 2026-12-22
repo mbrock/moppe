@@ -218,14 +218,22 @@
 (define-shader-function scree-cell (p side)
   (+ (* p 1.33333333) (* 0.5 (vec2 side side))))
 
+;;; The second channel looks along the sunlight ray. A chip is flatter
+;;; than a ball. Test the nearest approach to its ellipsoidal hull in
+;;; scaled space, then soften the penumbra before the end of the bin.
+;;; The boulder pass reads only sky exposure and excludes the stone
+;;; on which this shader is running.
 (define-shader-abstraction scree-occlusion (relative self)
   `(let* ((position ,relative)
           (xz (swizzle position :xz))
           (d2 (dot position position))
           (side (buffer-element scree-counts (uint 0)))
           (on (and (> side (uint 0)) (< d2 42.25))))
-     (only-where on 0.0
-       (let* ((p (floor (scree-cell xz (float side))))
+     (only-where on (vec2 0.0 0.0)
+       (let* ((axis (vec3 1.0 1.54 1.0))
+              (sun-ray (* axis (swizzle sun-direction :xyz)))
+              (ray (/ sun-ray (max 0.001 (sqrt (dot sun-ray sun-ray)))))
+              (p (floor (scree-cell xz (float side))))
               (cell (+ (uint (swizzle p :x))
                        (* side (uint (swizzle p :y)))))
               (limit (buffer-element scree-counts (uint 1)))
@@ -240,19 +248,26 @@
               (end (+ (min limit local) extra))
               (spill (+ base (* side side limit)))
               (shade
-                (counted-fold (i end largest 0.0)
+                (counted-fold (i end largest (vec2 0.0 0.0))
                   (let* ((row (if (< i limit) (+ start i)
                                   (+ spill (- i limit))))
                          (shape (buffer-element scree-shapes row))
                          (centre (swizzle shape :xyz))
                          ,@(when self `((delta (- centre ,self))))
-                         (d (* (- position centre) (vec3 1.0 1.16 1.0)))
-                         (q (* (dot d d) (swizzle shape :w)))
-                         (inside (- 1.0 (smoothstep 0.29 2.25 q))))
+                         (d (* (- position centre) axis))
+                         (inv (swizzle shape :w))
+                         (q (* (dot d d) inv))
+                         (inside (- 1.0 (smoothstep 0.29 2.25 q)))
+                         (along (max 0.0 (- 0.0 (dot d ray))))
+                         (miss (- q (* along along inv)))
+                         (end2 (if (> inv 64.0) 7.84 2.25))
+                         (umbra (* (- 1.0 (smoothstep 0.31 1.03 miss))
+                                   (- 1.0 (smoothstep 0.73 end2 q)))))
                     (max largest
                          ,(if self
-                              '(if (> (dot delta delta) 0.00006) inside 0.0)
-                              'inside))))))
+                              '(vec2 (if (> (dot delta delta) 0.00006)
+                                          inside 0.0) 0.0)
+                              '(vec2 inside umbra)))))))
          (* shade (- 1.0 (smoothstep 20.25 42.25 d2)))))))
 
 ;;; Magenta in the contact survey distinguishes loose chips from

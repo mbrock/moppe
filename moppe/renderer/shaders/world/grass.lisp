@@ -51,7 +51,8 @@
   (leaf-area :float) (moisture :float) (forest-cover :float)
   (riparian :float) (clump :float) (canopy-height :float)
   (blade-tint :vec3) (heather :float) (soil :float) (fern :float)
-  (bank :float) (fireweed :float) (berry :float) (osier :float))
+  (bank :float) (fireweed :float) (berry :float) (osier :float)
+  (sod :float))
 
 ;;; Open pasture and fen edges have isolated thickets. Vary the
 ;;; position and footprint of each stool within a 13 m patch. The
@@ -202,6 +203,15 @@
      :fireweed fireweed
      :fern ferns
      :bank bank
+     ;; A cut into stony ground leaves pockets of loose soil at the
+     ;; lip. The metre-scale trail lane cannot tell which side of a
+     ;; root is worn away. Test the actual tread under each blade.
+     :sod (* standable smothered ashore alpine (- 1.0 snow)
+             (mix 0.26 1.0 (* soil (mix 1.0 sward alvar)))
+             (- 1.0 (* 0.46 canopy))
+             (- 1.0 (smoothstep 0.17 0.69 (swizzle floor :w)))
+             (- 1.0 (smoothstep 0.39 0.57 (swizzle scars :z)))
+             (clamp density 0.0 1.0))
      :moisture moisture
      :forest-cover canopy
      :riparian riparian
@@ -452,12 +462,55 @@
 (define-shader-function soil-on-grade (grade)
   (soil-on-face (/ 1.0 (sqrt (+ 1.0 (dot grade grade))))))
 
+;;; The triangle under a trail can be a metre below the visible
+;;; surface. Seat the tufts on the same ribbon as road-ribbon-body.
+;;; Differentiate its fade into the hillside as well. A flat patch
+;;; over that join would hang clear of the ground at one end.
+(define-shader-abstraction bank-plane (point route paint outward bank)
+  `(let* ((xz ,point)
+          (way ,route)
+          (field ,bank)
+          (hit (road-nearest road-segments road-index xz t))
+          (span (swizzle road-shape :w))
+          (run (road-run road-index (swizzle ,paint :w)))
+          (along (road-point-along way))
+          (end (if (> run 0.0) (min along (- run along)) 1.0e6))
+          (gap (- (swizzle hit :y) (swizzle hit :x)))
+          (support (smoothstep 0.0 span (min gap end))))
+     (only-where (and (= (swizzle hit :w) (swizzle ,paint :w))
+                      (> support 0.0)) field
+       (let* ((ac (road-point-across way))
+              (hw (road-point-half-width way))
+              (toe (* 1.6 span))
+              (out (- (abs ac) hw (road-point-shoulder way)))
+              (f (clamp (/ out toe) 0.0 1.0))
+              (hold (* support (- 1.0 (smoothstep 0.0 toe out))))
+              (skin (path-section xz ac along hw (road-point-faint way)
+                                  (road-point-passage way)))
+              (tread (+ (bench-level xz way) (swizzle skin :x)))
+              ;; A root can be 22 cm from the tile centre, beyond
+              ;; the crest. Carry the mean slope over that distance
+              ;; instead of extrapolating the steep face of the cut.
+              (bank-slope (* (if (< ac 0.0) -0.55 0.55)
+                             (swizzle skin :y)))
+              (delta (- (+ tread 0.06) (swizzle field :x)))
+              (lift (- (* hold delta) 0.06))
+              (fall (/ (* -6.0 f (- 1.0 f) delta support) toe)))
+         (if (> lift 0.0)
+             (vec3 (+ (swizzle field :x) lift)
+                   (+ (mix (swizzle field :yz) (road-point-slope way) hold)
+                      (* ,outward (+ fall (* hold bank-slope)))))
+             field)))))
+
 ;;; On the built tread, root at the crowned road surface.
-(define-shader-abstraction shoot-plane (point track route)
+(define-shader-abstraction shoot-plane (point track route paint bank outward)
   `(let* ((centre ,point)
           (strip ,track)
           (road ,route))
-     (only-where (> strip 0.5) (sward-plane centre)
+     (only-where (> strip 0.5)
+       (let* ((field (sward-plane centre)))
+         (only-where ,bank field
+           (bank-plane centre road ,paint ,outward field)))
        (let* ((ac (road-point-across road))
               (hw (road-point-half-width road))
               (along (road-point-along road))
@@ -563,7 +616,25 @@
                  (near-road (road-search road-segments road-index centre
                                           (< horizontal 300.0) :paint))
                  (road (road-point road-segments road-index centre near-road))
-                 (verge (road-margins road centre))
+                 (ac (road-point-across road))
+                 (hw (road-point-half-width road))
+                 (direction (road-point-dir road))
+                 (outside (* (if (< ac 0.0) -1.0 1.0)
+                             (vec2 (- 0.0 (swizzle direction :y))
+                                   (swizzle direction :x))))
+                 (passage (road-point-passage road))
+                 (bench (and (> (road-point-bench road) 0.5)
+                             (<= hw 2.0)
+                             (< (abs ac) (+ hw (road-point-shoulder road)
+                                            (* 1.6 (swizzle road-shape :w))))))
+                 ;; Retain a tile crossing the edge. Cull individual
+                 ;; roots against the tangent to the worn boundary.
+                 (margin (only-where bench 2.0
+                           (path-margin centre ac (road-point-along road)
+                                        hw (road-point-faint road) passage)))
+                 (path-edge (and (> margin -0.22) (< margin 0.96)))
+                 (verge (if bench (vec2 (step margin -0.22) 0.0)
+                            (road-margins road centre)))
                  (strip (* (road-point-track road) (swizzle verge :x)))
                  (land-sample (sample-level landscape linear-repeat uv 0.0))
                  (soil (sample-level ground linear-repeat uv 0.0))
@@ -598,7 +669,7 @@
                                                (> fern-base 0.01))
                                          0.0 (fern-patch centre)))
                  (bank (grass-medium-bank medium))
-                 (patch (only-where (> bank 0.01) 0.0
+                 (patch (only-where (or path-edge (> bank 0.01)) 0.0
                           (tussock-field centre)))
                  (mound (* bank (tussock-cover patch)))
                  (site (* fern-base patch-fern (- 1.0 (* 0.79 mound))))
@@ -626,13 +697,25 @@
                                 (swizzle land-sample :z) 0.0))
                         (dry-shoots centre (road-point-centre road))
                         (clamp (swizzle habitat :y) 0.0 1.0) yard-share)))
-                 (area (+ (* leaf clear) crop))
-                 (heather (* (- 1.0 strip) (grass-medium-heather medium)))
+                 ;; Gaps and seed beds follow the adjacent tussocks.
+                 ;; Cut the growth nearer the ground on kept paths.
+                 (growth (smoothstep 0.24 0.69 patch))
+                 ;; The broken sod piles up along the lip, then thins
+                 ;; sharply where slabs of the old pavement show.
+                 (heap (- 1.0 (smoothstep 0.13 0.49 (abs margin))))
+                 (sod (min 1.0
+                        (* (grass-medium-sod medium)
+                           (mix 0.37 1.0 growth) (+ 0.73 (* 4.62 heap))
+                           (- 1.0 (* 0.22 (swizzle passage :y))))))
+                 (cropped (- 1.0 (smoothstep 0.33 0.96 margin)))
+                 (area (+ (* (mix leaf sod cropped) clear) crop))
+                 (heather (if path-edge 0.0
+                              (* (- 1.0 strip) (grass-medium-heather medium))))
                  (wanted (* area (shoot-detail pixels heather) fade 64.0))
                  (identity (cell-identity cell))
                  ;; The leaflets can still cover pixels after the grass
                  ;; thins out. Retire a complete fan, never half a frond.
-                 (fans (* 2.15 site fade fronds clear))
+                 (fans (if path-edge 0.0 (* 2.15 site fade fronds clear)))
                  ;; The habitat normal is interpolated over many metres.
                  ;; Check the actual triangle once per surviving patch,
                  ;; before the LOD counts and their vertex ramps diverge.
@@ -640,7 +723,8 @@
                                             (lod-phase identity))
                               0.0008))
                  (plane (only-where possible (vec3 0.0 0.0 0.0)
-                          (shoot-plane centre strip road)))
+                          (shoot-plane centre strip road near-road
+                                       bench outside)))
                  (hold (if possible
                            (soil-on-grade (swizzle plane :yz)) 0.0))
                  (wanted (* wanted hold))
@@ -658,8 +742,9 @@
                          (reeds (floor (+ 0.5 (* 255.0 (- 1.0 strip)
                                                 (grass-medium-riparian
                                                  medium)))))
-                         (willow-herb (* (- 1.0 strip)
-                                         (grass-medium-fireweed medium)))
+                         (willow-herb (if path-edge 0.0
+                                          (* (- 1.0 strip)
+                                             (grass-medium-fireweed medium))))
                          (g-now (wind-gust centre (swizzle camera-position :w)))
                          (g-prev (wind-gust centre (swizzle relief :z)))
                          (tint (mix (grass-medium-blade-tint medium)
@@ -673,6 +758,12 @@
                          (tint (mix tint (vec3 0.58 0.525 0.231) (* 0.71 strip)))
                          (tuft-height (mix tuft-height (+ 0.105 (* 0.102 crop))
                                            strip))
+                         ;; Sheltered clumps stand well above the crop.
+                         ;; Leave the short blades in their shade.
+                         (clipped (* (+ 0.154 (* 0.181 growth)
+                                        (* 0.042 heap))
+                                     (- 1.0 (* 0.25 (swizzle passage :y)))))
+                         (tuft-height (mix tuft-height clipped cropped))
                          ;; Occasional tufts of ripe seed heads.
                          ;; Ripe bands follow the sunny swells. Shoots
                          ;; in a damp hollow stay green longer.
@@ -682,8 +773,13 @@
                                                        medium)))))
                          (mound (mix (* mound (+ 0.80 (* 0.20 ripe)))
                                      (* 0.84 crop) strip))
+                         (mound (if path-edge (* 0.60 growth) mound))
+                         ;; Where only cropped turf grows there are no
+                         ;; reeds, fireweed, heather or fern fans. Reuse
+                         ;; their lanes for the signed edge and its normal.
                          (field (+ reeds
                                    (* 256.0 (floor (+ 0.5 (* 255.0 willow-herb))))))
+                         (field (if path-edge (- -2.0 margin) field))
                          ;; Keep the same five vec4s per tile. The count
                          ;; is integral, leaving its fraction for mound.
                          (count-mound (+ (float shoots) (* 0.5 mound)))
@@ -701,8 +797,11 @@
                                               (swizzle tint :z)
                                               tuft-height))
                     (set-buffer-element tile-data (+ base (uint 3))
-                                        (vec4 heather (swizzle plane :y)
-                                              (swizzle plane :z) fans))
+                                        (vec4 (if path-edge (swizzle outside :x)
+                                                  heather)
+                                              (swizzle plane :yz)
+                                              (if path-edge (swizzle outside :y)
+                                                  fans)))
                     (set-buffer-element tile-data (+ base (uint 4))
                                         (vec4 (swizzle g-now :x)
                                               (swizzle g-now :y)
@@ -781,6 +880,40 @@
          (eddy (* (- (* 64.0 (fract wind)) 31.0) 0.004)))
     (blade-sway-gust root (* 0.42 flex) (* 0.14 flex) time surge eddy)))
 
+;;; Tussocks caught on the loose rim grow in a narrow strip just
+;;; outside the tread. Move the leaves of a crown together.
+;;; Limit the shift to part of the tile that supplied the root plane.
+(define-shader-function bank-crown (site outward margin age tile)
+  (let* ((d (+ margin (* tile (dot (- site (vec2 0.5 0.5)) outward))))
+         (lip (mix 0.046 0.184 age))
+         (pull (* 0.78 (- 1.0 (smoothstep 0.10 0.36 d))))
+         (shift (clamp (* pull (- lip d)) -0.07 0.12)))
+    (+ site (* outward (/ shift tile)))))
+
+;;; Dry leaves persist as fine straw above this year's green blades.
+;;; The shaded sheath at the base is still wrapped in the old thatch.
+(define-shader-function bank-leaf-tint (grass dry vigour s)
+  (let* ((living (mix (vec3 0.371 0.406 0.18) grass
+                      (+ 0.26 (* 0.32 vigour))))
+         (bleached (smoothstep 0.15 0.92 s))
+         (tip (mix living (vec3 0.697 0.64 0.314) (* 0.52 bleached)))
+         (straw (mix (vec3 0.606 0.47 0.26) (vec3 0.947 0.849 0.645)
+                     (+ (* 0.71 bleached) (* 0.29 vigour))))
+         (leaf (mix tip straw dry)))
+    (mix (vec3 0.397 0.331 0.164) leaf (smoothstep 0.0 0.29 s))))
+
+;;; In each quarter of the blade, the middle of its quadratic
+;;; spine stands -A/64 away from the straight chord. Project that
+;;; distance across the strip in its own half widths. Fade the
+;;; correction when the blade turns edge on or stops resolving.
+(define-shader-function blade-bow (offset tangent edge a width detail)
+  (let* ((normal (cross3 tangent offset))
+         (side (dot edge normal))
+         (projection (/ (* side (dot a normal))
+                        (max 0.000001 (+ (* side side)
+                                        (* 0.06 (dot normal normal)))))))
+    (* detail (clamp (/ projection (* -64.0 (max width 0.001))) -1.3 1.3))))
+
 (define-shader grass-vertex
     (:stage :vertex
      :inputs ((vertex-index :uint :built-in :vertex-index)
@@ -790,7 +923,7 @@
                (blade-normal :vec3 :location 1)
                (albedo :vec3 :location 2)
                (exposure :float :location 3)
-               (shade :float :location 4 :interpolation :flat)
+               (dry-stem :float :location 4 :interpolation :flat)
                (here :vec4 :location 5)
                (then :vec4 :location 6)
                (petals :float :location 7)
@@ -819,7 +952,7 @@
     (set-output blade-normal (vec3 0.0 1.0 0.0))
     (set-output albedo (vec3 0.0 0.0 0.0))
     (set-output exposure 0.0)
-    (set-output shade 0.0)
+    (set-output dry-stem 0.0)
     (set-output petals 0.0)
     (set-output blade 1.0)
     (set-output frond-uv (vec2 0.0 -1.0))
@@ -835,12 +968,13 @@
              (wanted (swizzle d1 :x))
              (wet (swizzle d1 :y))
              (canopy (swizzle d1 :z))
-             (field (/ (swizzle d1 :w) 256.0))
+             (path-edge (< (swizzle d1 :w) 0.0))
+             (field (/ (max (swizzle d1 :w) 0.0) 256.0))
              (riparian (* (fract field) (/ 256.0 255.0)))
              (fireweed (/ (floor field) 255.0))
              (blade-tint (swizzle d2 :xyz))
              (canopy-height (swizzle d2 :w))
-             (heather (swizzle d3 :x))
+             (heather (if path-edge 0.0 (swizzle d3 :x)))
              (grade (swizzle d3 :yz))
              (ground-normal (normalize (vec3 (* -1.0 (swizzle grade :x)) 1.0
                                              (* -1.0 (swizzle grade :y)))))
@@ -856,16 +990,24 @@
              (identity (uvec2 (+ (* (swizzle id :x) (uint 73856093)) shoot)
                               (+ (* (swizzle id :y) (uint 19349663))
                                  (* shoot (uint 83492791)))))
-             (tuft-id (uvec2 (+ (* (swizzle id :x) (uint 2654435761))
-                                (/ shoot (uint 4)))
+             (tuft (if path-edge (/ shoot (uint 8)) (/ shoot (uint 4))))
+             (tuft-id (uvec2 (+ (* (swizzle id :x) (uint 2654435761)) tuft)
                              (+ (* (swizzle id :y) (uint 2246822519))
-                                (* (/ shoot (uint 4)) (uint 3266489917)))))
+                                (* tuft (uint 3266489917)))))
              (tuft-pos (vec2 (+ 0.14 (* 0.72 (plant-hash tuft-id (uint 1))))
                              (+ 0.14 (* 0.72 (plant-hash tuft-id (uint 2))))))
              (blade-jit (vec2 (- (plant-hash identity (uint 1)) 0.5)
                               (- (plant-hash identity (uint 2)) 0.5)))
+             ;; Cut sod breaks off in small tufts with a shared root.
+             (crop-age (plant-hash tuft-id (uint 6)))
+             (outside (swizzle d3 :xw))
+             (tile-margin (- -2.0 (swizzle d1 :w)))
+             (cluster (only-where path-edge tuft-pos
+                        (bank-crown (- (* tuft-pos 1.11) (vec2 0.055 0.055))
+                                    outside tile-margin crop-age tile)))
+             (scatter (if path-edge (mix 0.067 0.194 crop-age) 0.34))
              (root-xz (+ (* cell tile)
-                         (* (+ tuft-pos (* blade-jit 0.34)) tile)))
+                         (* (+ cluster (* blade-jit scatter)) tile)))
              (clump-xz (+ (* cell tile)
                           (* (vec2 (+ 0.18 (* 0.64
                                               (plant-hash clump-id (uint 3))))
@@ -876,7 +1018,11 @@
                            (+ clump-xz (* blade-jit 0.06))
                            root-xz))
              (centre (* (+ cell (vec2 0.5 0.5)) tile))
-             (plant-h (+ (swizzle d0 :w) (dot grade (- plant-xz centre))))
+             (local (- plant-xz centre))
+             (margin (if path-edge
+                         (+ tile-margin (dot local outside))
+                         1.0))
+             (plant-h (+ (swizzle d0 :w) (dot grade local)))
              (eye (swizzle camera-position :xyz))
              (root (vec3 (swizzle plant-xz :x) plant-h (swizzle plant-xz :y)))
              (offset (- root eye))
@@ -904,7 +1050,8 @@
              ;; shoots vanish while their vertex scale was still high.
              (patch (if ling (smoothstep 0.10 0.35 cushion) 1.0))
              (foot (contact-at offset))
-             (free (* (contact-cover foot) (flag-cover offset)))
+             (free (* (contact-cover foot) (flag-cover offset)
+                      (smoothstep -0.016 0.028 margin)))
              (presence (* free (lod-presence (if fern fans (* wanted patch))
                                              threshold))))
         ;; Every vertex of this shoot has the same presence. Leave the
@@ -912,12 +1059,14 @@
         (when (> presence 0.001)
           (let* ((vigour (plant-hash identity (uint 4)))
                  (layer-r (plant-hash identity (uint 14)))
+                 ;; A few torn fibres turn back over the bank. They
+                 ;; are shorter and stiffer than the living blades.
+                 (rootlet (and (< margin 0.093) (< layer-r 0.19)))
                  (is-grass (and (not fern) (not ling) (not sedge)))
                  (lawny (and is-grass (< layer-r (- 0.54 (* 0.29 mound)))))
                  (willow-herb (and is-grass (not lawny)
                               (< (plant-hash identity (uint 38))
                                  (* 0.49 fireweed))))
-                 (crop-age (plant-hash tuft-id (uint 6)))
                  (crest (* (smoothstep 0.64 0.97 mound)
                            (smoothstep 0.16 0.80 crop-age)))
                  (seed-stalk (and is-grass (not willow-herb)
@@ -935,6 +1084,11 @@
                               (* 0.34 (- (plant-hash identity (uint 6)) 0.5)))
                            (+ (* 6.2831853 (plant-hash identity (uint 5)))
                               (* 0.55 (- (plant-hash identity (uint 6)) 0.5)))))
+                 ;; Successive leaves open around a common crown.
+                 (turn (if path-edge
+                           (+ (* 6.2831853 crop-age) (* 0.21 turn)
+                              (* 2.399963 (float (mod shoot (uint 8)))))
+                           turn))
                  (sideways (normalize (+ (cross3 up (vec3 0.0 0.0 1.0))
                                          (vec3 0.001 0.0 0.0))))
                  (along (normalize (cross3 sideways up)))
@@ -948,6 +1102,10 @@
                                         (* (/ downhill (max fall 0.001)) 0.7
                                            (smoothstep 0.05 0.40 fall))))
                           any-way))
+                 (out (only-where rootlet out
+                        (normalize (- (* out 0.58)
+                                      (vec3 (swizzle outside :x) 0.0
+                                            (swizzle outside :y))))))
                  (spread (+ 0.78 (* 0.46 (plant-hash identity (uint 11)))))
                  (fern-size (* (+ 0.75 (* 0.50 (plant-hash clump-id (uint 6))))
                                (+ 0.85 (* 0.30 (plant-hash identity (uint 12))))
@@ -972,6 +1130,35 @@
                                        (if lawny 0.74
                                            (if seed-stalk (+ 1.71 (* 0.76 crop-age))
                                                    (if willow-herb 1.50 1.13))))))))
+                 ;; Some old blades lie almost flat across their
+                 ;; neighbours. A few new ones rise through the mat.
+                 (straw (plant-hash identity (uint 19)))
+                 (dry (only-where (and path-edge (not rootlet)) 0.0
+                        (smoothstep 0.32 0.91
+                          (- (+ (* 0.62 crop-age) (* 0.28 straw)
+                                (* 0.40 layer-r) (* 0.085 vigour))
+                             (* 0.46 wet) (* 0.31 canopy)))))
+                 (laid (if path-edge (smoothstep 0.19 0.95 straw) 0.0))
+                 ;; A blade aimed along the way has more room to
+                 ;; unroll than one caught under a passing wheel.
+                 (blade-reach
+                   (only-where path-edge blade-reach
+                     (let* ((toward (- 0.0 (dot outside (swizzle out :xz))))
+                            (room (/ (+ margin 0.071) (max 0.25 toward)))
+                            (length (* (sqrt presence) spread
+                                       (+ 0.095 (* 0.11 vigour)
+                                          (* 0.068 laid)))))
+                       (min room (if rootlet (* 0.60 length) length)))))
+                 ;; The low rosette fills out before any leaf stands
+                 ;; tall. Keep the highest straw in proportion to its
+                 ;; span so it can still turn down under its own weight.
+                 (climb
+                   (only-where path-edge climb
+                     (let* ((high (* (sqrt presence) canopy-height
+                                     (+ 0.21 (* 0.25 vigour) (* 0.19 dry))
+                                     (- 1.0 (* 0.40 laid)))))
+                       (if rootlet (* 0.082 scale)
+                           (min high (* blade-reach (+ 0.49 (* 0.39 dry))))))))
                  ;; Give each shoot the room to open. Only a shoot
                  ;; within its own reach of a solid tests the far end
                  ;; of its arc. Turn a blocked one aside, with some
@@ -999,6 +1186,10 @@
                                        (if sedge 0.017
                                            (if lawny 0.0092
                                                (if seed-stalk 0.0040 0.0105))))))))
+                 (width (if path-edge
+                            (* width (if rootlet 0.43
+                                         (mix 0.89 (mix 0.51 0.29 micro) dry)))
+                            width))
                  (lift (if fern 1.46
                            (if ling 1.0
                                (if sedge 1.38
@@ -1009,10 +1200,15 @@
                                (if sedge 0.52
                                    (if (or willow-herb seed-stalk) 0.47
                                        (if lawny 0.52 0.74))))))
+                 ;; A low arch catches the light on the bent part of
+                 ;; the blade. Some dry tips trail back to the ground.
+                 (turn-down (+ 1.56 (* 0.31 crop-age) (* 0.30 laid)))
+                 (lift (if path-edge (* 2.0 turn-down) lift))
+                 (arch (if path-edge (* turn-down turn-down) arch))
                  (olive (- (plant-hash identity (uint 17)) 0.5))
                  (own (* blade-tint
                          (vec3 (+ 1.0 (* 0.18 olive)) 1.0 (- 1.0 (* 0.16 olive)))
-                         (+ 0.96 (* 0.11 (plant-hash identity (uint 19))))))
+                         (+ 0.96 (* 0.11 straw))))
                  (tint (mix blade-tint own resolved))
                  (bloom (clamp (+ (ling-bloom bloom-rise 0.5) (* 0.5 ling-young))
                                0.0 1.0))
@@ -1051,8 +1247,15 @@
                              (+ 0.63 (* (- section 2.0) 0.185)))
                          (* (- section (* odd collapse)) 0.25)))
                  (rise (- (* lift t0) (* arch t0 t0)))
+                 ;; Bury the base through small differences between
+                 ;; the tile's tangent plane and the ribbon triangles.
+                 (seat (if path-edge (* 0.044 (max 0.0 (- 1.0 (* 4.0 t0))))
+                           0.0))
                  (upper (* (smoothstep 0.0 0.58 t0) response))
-                 (reach-t (if (or fern ling) t0 (expt (max t0 0.0001) 1.32)))
+                 (lean (mix 0.81 1.21 laid))
+                 (reach-t (if path-edge (* t0 (mix lean 1.0 t0))
+                              (if (or fern ling) t0
+                                  (expt (max t0 0.0001) 1.32))))
                  ;; Older stalks bow together downwind under the seed head.
                  (droop (if seed-stalk
                             (* (+ 0.087 (* 0.236 crop-age)) t0 t0 t0 climb)
@@ -1061,7 +1264,7 @@
                  ;; the stem. At 70 km float world positions advance 7.8 mm
                  ;; at a time, enough to collapse a narrow tip every gust.
                  (spine (- (+ (* out (* blade-reach reach-t))
-                              (* up (* climb rise))
+                              (* up (- (* climb rise) seat))
                               (* (vec3 0.83 -0.12 0.56) droop)
                               (* (vec3 (swizzle away :x) 0.0 (swizzle away :y))
                                  (* 0.42 upper)))
@@ -1084,14 +1287,34 @@
                  (side (normalize (cross3 out up)))
                  (twist (+ (* 6.2831853 (plant-hash identity (uint 23)))
                            (* 2.2 t0)))
-                 (face (normalize (+ up (* out (* 0.55 rise))
-                                     (* side (* 0.12 (sin twist))))))
-                 (edge (normalize (cross3 face out)))
+                 ;; Light follows the curl. Differentiate the three
+                 ;; offsets of the spine, including its sideways hook,
+                 ;; and roll the ribbon around that local tangent.
+                 (curl (if path-edge
+                           (* olive blade-reach t0 (- 2.51 (* 2.09 t0))) 0.0))
+                 (tangent
+                   (only-where path-edge out
+                     (normalize
+                       (+ (* out blade-reach (+ lean (* 2.0 (- 1.0 lean) t0)))
+                          (* up climb (- lift (* 2.0 arch t0)))
+                          (* side olive blade-reach (- 2.51 (* 4.18 t0)))))))
+                 (face (if path-edge
+                           (normalize (+ (cross3 side tangent)
+                                         (* side (* 0.49 (sin twist)))))
+                           (normalize (+ up (* out (* 0.55 rise))
+                                         (* side (* 0.12 (sin twist)))))))
+                 (edge (normalize (cross3 face tangent)))
+                 ;; The folded sides of a grass leaf collect skylight
+                 ;; even at the upright base. Roll its silhouette with
+                 ;; the tangent, but light the pair of faces together.
+                 (face (only-where path-edge face
+                         (normalize (+ up (* face (+ 0.38 (* 0.31 t0)))))))
                  ;; A receding shoot cannot carry a full-length wind bend
                  ;; after most of its height has gone away.
                  (stiff (* (smoothstep 0.0 0.32 climb)
-                           (if ling 0.28 (if lawny 0.62
-                                             (if seed-stalk 1.49 1.02)))))
+                           (if path-edge (if rootlet 0.0 (mix 0.58 0.81 dry))
+                               (if ling 0.28 (if lawny 0.62
+                                                 (if seed-stalk 1.49 1.02))))))
                  (t2 (* t0 t0))
                  (bend (* stiff 0.62 t2))
                  (flutter (* stiff 0.22 t2 t0 micro))
@@ -1102,8 +1325,15 @@
                             (+ 1.0 (min 1.25
                                         (/ (* 0.47 distance)
                                            (max 0.001 (* half-width focal)))))))
-                 (across (* right-edge skirt))
-                 (rest (+ spine (* edge (* half-width across))))
+                 (bow (only-where (and path-edge (> micro 0.0)) 0.0
+                        (blade-bow offset tangent edge
+                          (- (* out blade-reach (- 1.0 lean))
+                             (* up climb arch) (* side 2.09 olive blade-reach))
+                          half-width micro)))
+                 ;; Share the extra width between the two silhouettes.
+                 (across (+ (* right-edge (+ skirt (* 0.5 (abs bow))))
+                            (* 0.5 bow)))
+                 (rest (+ spine (* edge (* half-width across)) (* side curl)))
                  (sway-now (if (> t0 0.001)
                                (blade-sway-gust root bend flutter
                                                 (swizzle camera-position :w)
@@ -1119,6 +1349,13 @@
                  (light (mix 0.72 t0 (smoothstep 0.30 0.92
                                                    (if ling (* pixels 2.3)
                                                        pixels))))
+                 ;; A tip hanging back into the crown lies in the same
+                 ;; shadow as the bases around it.
+                 (light (only-where path-edge light
+                          (mix light
+                               (* (smoothstep 0.0 0.083 (* climb rise))
+                                  (+ 0.36 (* 0.64 t0)))
+                               resolved)))
                  (fern-tint (mix (vec3 0.271 0.34 0.145)
                                  (vec3 0.557 0.543 0.218)
                                  (clamp (+ (* 0.65 t0)
@@ -1137,6 +1374,12 @@
                                           (smoothstep 0.44 0.87 t0))
                                      (mix tint (vec3 0.60 0.53 0.225)
                                           (* mound vigour t0)))))
+                 (grass-tint
+                   (only-where path-edge grass-tint
+                     (if rootlet
+                         (mix (vec3 0.425 0.31 0.16) (vec3 0.78 0.66 0.39)
+                              vigour)
+                         (bank-leaf-tint grass-tint dry vigour t0))))
                  (willow-herb-tint
                    (mix (mix (vec3 0.35 0.294 0.125) blade-tint
                              (smoothstep 0.04 0.61 t0))
@@ -1156,15 +1399,18 @@
             (set-output blade-normal face)
             (set-output albedo (srgb section-tint))
             (set-output exposure light)
-            (set-output shade canopy)
+            (set-output dry-stem (if path-edge (mix 0.10 1.0 dry) 0.0))
             (set-output petals
-                        (if (or ling willow-herb) (smoothstep 0.45 0.86 t0) 0.0))
+                        (if path-edge (- bow 2.0)
+                            (if (or ling willow-herb)
+                                (smoothstep 0.45 0.86 t0) 0.0)))
             (set-output blade (if fern 0.0 1.0))
             ;; Vertex interpolation stays within one strip. The y ranges
             ;; distinguish an uncut blade, a sprig, and a grain head.
             (set-output frond-uv
                         (vec2 across (if (or fern ling willow-herb) t0
-                                             (if seed-stalk (+ 2.0 t0) -1.0))))
+                                         (if seed-stalk (+ 2.0 t0)
+                                             (if path-edge (- -1.0 t0) -1.0)))))
             (set-output here here-clip)
             (set-output then
                         (* previous-view-proj
@@ -1253,7 +1499,13 @@
           (span (/ 2.0 (sqrt (max 0.0001 (swizzle foot :x)))))
           (steady (smoothstep 0.25 1.25 span))
           ;; Length of the strip crossing a one-pixel footprint.
-          (edge (* 0.5 span (- 1.0 (abs (swizzle frond-uv :x)))))
+          ;; These blades have no petals. Their two spare lanes
+          ;; carry the bow of the chord and position along the leaf.
+          (inset (only-where (> dry-stem 0.0) (swizzle frond-uv :x)
+                   (let* ((q (fract (* -4.0 (swizzle frond-uv :y)))))
+                     (- (swizzle frond-uv :x)
+                        (* (+ petals 2.0) 4.0 q (- 1.0 q))))))
+          (edge (* 0.5 span (- 1.0 (abs inset))))
           (coverage (min (min 1.0 span) (max 0.0 (+ 0.5 edge))))
           ,@(when cutout
             `((size (blade-pixels (swizzle habitat :w)
@@ -1288,7 +1540,8 @@
             (facing (smoothstep 0.0 0.16 (abs (dot n0 view))))
             (direct (* resolved facing (mix 0.38 1.0 steady)))
             (exp-t (clamp exposure 0.0 1.0))
-            (root-ao (mix 0.50 1.20 (smoothstep 0.0 1.0 exp-t)))
+            (root-ao (mix (if (> dry-stem 0.0) 0.77 0.50) 1.20
+                          (smoothstep 0.0 1.0 exp-t)))
             (tip-warm (mix (vec3 0.90 0.97 0.94) (vec3 1.08 1.04 0.86)
                            (* (smoothstep 0.35 1.0 exp-t) blade)))
             (stroke-p (vec2 (* (+ (* 0.83 (swizzle world-position :x))
@@ -1371,7 +1624,7 @@
                            (sqrt (swizzle albedo-here :y))
                            (sqrt (swizzle albedo-here :z)))
                      sun-light (mix (vec3 0.92 1.0 0.24) (vec3 1.0 0.90 0.74)
-                                    petal)
+                                    (max petal dry-stem))
                      (* transmitted (+ 0.20 (* 0.80 toward toward toward))
                         (mix 3.2 2.1 petal))))
             (wobble (* 0.25 resolvable))
@@ -1387,7 +1640,19 @@
                          (* (mix 0.16 1.0 steady)
                             (mix 0.40 1.0 resolvable))
                          (+ 0.30 (* 0.70 exposure)) 2.4
-                         (- 1.0 (* 0.78 petal))))))
+                         (- 1.0 (* 0.78 petal)))))
+            ;; Light shines through the thin edges of dry straw.
+            ;; Below a pixel carry their mean, retiring the glint
+            ;; on the rolled face as its normal stops resolving.
+            (sheen
+              (only-where (> dry-stem 0.0) sheen
+                (let* ((rim (mix 0.39 (smoothstep 0.26 0.92 (abs inset))
+                                 steady))
+                       (flash (expt (abs (dot n half)) 12.0))
+                       (translucent (* rim (+ 0.034 (* 0.156 toward))))
+                       (shine (* dry-stem cast resolved exp-t
+                                 (+ translucent (* 0.19 resolvable flash)))))
+                  (+ sheen (* sun-light (vec3 1.0 0.817 0.51) shine))))))
        (set-output color (vec4 (hazed (+ lit glow sheen) world-position eye
                                       fog-color (swizzle sky-sun :xyz) relief)
                                coverage))
@@ -1401,7 +1666,7 @@
               (blade-normal :vec3 :location 1)
               (albedo :vec3 :location 2)
               (exposure :float :location 3)
-              (shade :float :location 4 :interpolation :flat)
+              (dry-stem :float :location 4 :interpolation :flat)
               (here :vec4 :location 5)
               (then :vec4 :location 6)
               (petals :float :location 7)
@@ -1428,7 +1693,7 @@
               (blade-normal :vec3 :location 1)
               (albedo :vec3 :location 2)
               (exposure :float :location 3)
-              (shade :float :location 4 :interpolation :flat)
+              (dry-stem :float :location 4 :interpolation :flat)
               (here :vec4 :location 5)
               (then :vec4 :location 6)
               (petals :float :location 7)
@@ -1828,10 +2093,10 @@
           (level (* 1.442695 (log (max 1.0 (* ,footprint 18.1)))))
           (fine-level (+ level 2.08))
           (fine (sample-level detail linear-repeat
-                              (+ (ground-tile-uv ridge) (vec2 0.5 0.0))
+                              (ground-tile-uv ridge (vec2 1.0 0.0))
                               fine-level))
           (mid (sample-level detail linear-repeat
-                             (+ (ground-tile-uv reach) (vec2 0.5 0.0))
+                             (ground-tile-uv reach (vec2 1.0 0.0))
                              level))
           (fine-w (- 1.0 (smoothstep 4.0 6.0 fine-level)))
           (mid-w (- 1.0 (smoothstep 4.0 6.0 level)))

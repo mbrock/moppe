@@ -54,7 +54,9 @@ namespace moppe::nhal::world {
                    end,
                    float (i) * u::m,
                    .065f * u::m,
-                   .25f * proportion[one] };
+                   .25f * proportion[one],
+                   { .009f * u::m, .0036f * u::m },
+                   { .011f * u::m, .0066f * u::m } };
     }
     params.tyre_marks = marks;
     std::uint32_t header = 0;
@@ -66,10 +68,12 @@ namespace moppe::nhal::world {
       const auto cell = rows.at (header + i);
       MOPPE_CHECK (cell[1] == 6.f);
       for (unsigned k = 0; k < 6; ++k) {
-        const auto j = unsigned (cell[0]) + 2 * k;
+        const auto j = unsigned (cell[0]) + 3 * k;
         MOPPE_CHECK ((rows.at (j) == ContactRow { -.25f, .25f, 1, 0 }));
         MOPPE_CHECK (
           (rows.at (j + 1) == ContactRow { .75f, float (7 - k), .065f, .25f }));
+        MOPPE_CHECK (
+          (rows.at (j + 2) == ContactRow { .009f, .0036f, .011f, .0066f }));
       }
     }
     std::array feet { render::GroundContact { .at = params.camera_pos,
@@ -89,6 +93,29 @@ namespace moppe::nhal::world {
       at_height (plan_position (79999.f, 79900.f), 93.f * u::m);
     contact_grid (arena, params, {}, {}, &header);
     MOPPE_CHECK (!header && rows.size () == 1);
+  }
+
+  MOPPE_TEST (tyre_grid_covers_both_berms_at_any_scale) {
+    const render::RutSection berm { .016f * u::m, .009f * u::m };
+    const std::array marks { render::TyreMark { .from = plan_position (0, 0),
+                                                .to = plan_position (0, .5f),
+                                                .half_width = .65f * u::m,
+                                                .entry = berm,
+                                                .exit = berm } };
+    const auto rows = tyre_grid (marks, plan_position (0, 0), 1);
+    MOPPE_CHECK ((rows.at (0) == ContactRow { -2, -2, 4, 4 }));
+    // Both cells at 1.1 m from the centreline see the outer toe.
+    for (unsigned cell : { 9u, 12u })
+      MOPPE_CHECK (rows.at (cell)[1] == 1.f);
+    const render::RutSection shallow { .001f * u::m, .0004f * u::m };
+    const std::array small { render::TyreMark { .from =
+                                                  plan_position (.1f, .05f),
+                                                .to = plan_position (.9f, .05f),
+                                                .half_width = .01f * u::m,
+                                                .entry = shallow,
+                                                .exit = shallow } };
+    const auto near = tyre_grid (small, plan_position (0, 0), 1);
+    MOPPE_CHECK ((near.at (0) == ContactRow { 0, 0, 1, 1 }));
   }
 
   MOPPE_TEST (contact_sections_overlap_across_both_seams_and_bins) {

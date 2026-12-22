@@ -269,9 +269,13 @@ namespace moppe::nhal::world {
       float (m_frame.height ()) * u::px);
     const RockCullJob rocks =
       m_boulders.prepare_cull (view_proj, camera, silhouette);
-    if (trees.active || stand_bricks.active || grass.active || rocks.active) {
+    const bool ways = m_terrain.prepare_ways ();
+    if (trees.active || stand_bricks.active || grass.active || rocks.active ||
+        ways) {
       Device& device = m_frame.device ();
       device.begin_compute_pass ("visibility culling");
+      if (ways)
+        m_terrain.survey_ways (m_forest.stand_info (), m_water.water_info ());
       if (trees.active)
         m_forest.dispatch_cull_pass (trees, 0);
       if (stand_bricks.active)
