@@ -150,7 +150,7 @@ tools/record build/garden.mp4 kalna-play --audio -- \
 tools/riga-tour build/visit.log -o build/tour.shots
 MOPPE_OPENING="$PWD/build/tour.shots" MOPPE_HUD=none MOPPE_DAY=0 \
 MOPPE_RIGA_DATE=2026-06-21 MOPPE_WEATHER=clear \
-tools/record build/tour.mp4 opening --clock 16.3 --seconds 37 -- \
+tools/record build/tour.mp4 opening --clock 16.3 --seconds 40 -- \
   --seed 123 --world-size 80 --terrain-resolution 4096
 ```
 

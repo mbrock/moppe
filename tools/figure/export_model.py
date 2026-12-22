@@ -47,6 +47,9 @@ from surface_detail import surface_detail  # noqa: E402
 # themselves so they never carry asymmetric or rotating shadows.
 STATIC_ASSEMBLIES = {
     "body", "chassis", "frame", "hull", "cage", "seats", "glider",
+    # The near bathhouse shares one frame. Its roof lifts only for the
+    # camera, so the rafters still shade the benches in the cutaway.
+    "f_sauna", "f_brickwork", "f_hot_room", "f_lounge", "f_roof",
 }
 
 AO_RAYS = 64
