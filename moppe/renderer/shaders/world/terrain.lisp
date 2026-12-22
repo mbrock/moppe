@@ -780,7 +780,8 @@
   (let* ((edge (- (abs across) half-width))
          (outer (max 0.055 shoulder)))
     (only-where (and (> edge -0.055) (< edge outer))
-      (vec2 (if (< edge 0.0) 0.145 0.0) 0.0)
+      (only-where (<= edge -0.055) (vec2 0.0 0.0)
+        (paved-lane along across half-width))
       (let* ((profile (shoulder-stone along across outer))
              (fill (swizzle profile :x))
              (borrow (swizzle profile :y))
@@ -2125,7 +2126,7 @@
 ;;; shoulders going over to grass, and the edge a hand's breadth wide.
 ;;; GROUND is what lies there otherwise, in display space.
 (define-shader-function road-albedo
-    (ground across along half-width shoulder paved is-track look micro meso
+    (ground across along half-width shoulder paved is-track look work micro meso
      edge-width run pixel)
   (let* ((d (abs across))
          (grain (swizzle micro :x))
@@ -2140,7 +2141,7 @@
          (gravel (mix gravel grass (* (mix 0.94 0.58 far) sod)))
          (tar (only-where (> paved 0.0) gravel
                 (marked-pavement
-                  (pavement-coat along across half-width look micro meso
+                  (pavement-coat along across half-width look work micro meso
                                  edge-width run along pixel))))
          (margin (- d half-width))
          (ballast (ballast-color micro fleck margin paved edge-width))
@@ -2636,8 +2637,8 @@
                      (lane (road-albedo
                              base road-across along half-width
                              (swizzle seg-shape :y) paved track look
-                             micro meso road-edge run
-                             (vec2 road-edge road-edge))))
+                             (asphalt-work asphalt-here) micro meso road-edge
+                             run (vec2 road-edge road-edge))))
                 (mix worked-ground lane cover))))
           (path-ground
             (only-where (and (not defer) (> (road-point-found road) 0.0)
@@ -2984,8 +2985,8 @@
               (base (ballast-color ,micro (swizzle meso :x) (- (abs side) half-width)
                                    paved edge))
               (lane (road-albedo base side along half-width (swizzle run-info :z)
-                                 paved track look ,micro meso edge
-                                 (swizzle run-info :x) ,px)))
+                                 paved track look (asphalt-work ,tar)
+                                 ,micro meso edge (swizzle run-info :x) ,px)))
          (make-dry-ground
            :path-ground lane :base-rough (mix 0.94 (asphalt-rough ,tar) paved)
            :dry-slope (vec2 0.0 0.0) :powder (vec2 0.0 0.0)
@@ -3082,6 +3083,33 @@
                            (* 9.0 (fract (/ on 9.0))))
            :history (vec4 (road-point-dir r) (road-point-passage r))
            :faint (road-point-faint r))))))
+
+;;; A drop disturbs a few centimetres of standing water. Each
+;;; packet expires before reaching the edge of its cell. Two sizes
+;;; of cell, with fresh positions each time, scatter the impacts.
+;;; The grid lives in grain-phase's 8 m window and wraps with it.
+(define-shader-function pool-ring (uv clock cells pace)
+  (let* ((site (* (fract (* uv 0.125)) cells))
+         (at (floor site))
+         (step (+ (* clock pace) (hash12 at)))
+         (key (+ at (* (floor step) (vec2 83.0 113.0))))
+         (x (hash12 key))
+         (z (hash12 (+ key (vec2 71.0 13.0))))
+         (delta (- (fract site) (vec2 0.5 0.5)
+                   (* 0.44 (- (vec2 x z) (vec2 0.5 0.5)))))
+         (radius (sqrt (max 0.000001 (dot delta delta))))
+         (age (fract step))
+         (gap (- radius (* 0.29 age)))
+         (window (* (smoothstep 0.0 0.075 age)
+                    (- 1.0 (smoothstep 0.11 0.94 age))
+                    (- 1.0 (smoothstep 0.0 0.086 (abs gap)))
+                    (- 1.0 (smoothstep 0.215 0.279 radius)))))
+    (* (/ delta radius) window (cos (* gap 93.0)))))
+
+(define-shader-function pool-storm (phase clock foot)
+  (+ (* 0.104 (resolved 50.0 foot) (pool-ring phase clock 32.0 2.67))
+     (* 0.084 (resolved 75.0 foot)
+        (pool-ring (+ phase (vec2 0.073 0.89)) clock 49.0 3.47))))
 
 ;;; Apply live fine grain, 3D triplanar rock strata, close organic grit relief,
 ;;; weather wetness, coastal swash, vehicle snow tracks, sun shadows, PBR
@@ -3224,6 +3252,25 @@
                      (smoothstep 0.935 0.989 (swizzle normal :y))))
           (rain-pool (max (* (max rainfall 0.14) (dry-ground-puddle-pot ,dry))
                           (* runoff (+ 0.52 (* 0.36 (swizzle micro :x))))))
+          ,@(when ribbon-p
+               `((rain-pool
+                   (only-where (and (> rainfall 0.01) (> share 0.01)
+                                    (< lift 0.5)
+                                    (< (abs (swizzle (asphalt-work tar) :z))
+                                       0.138))
+                       rain-pool
+                     (let* ((grade (dot (swizzle way :xy) (swizzle normal :xz)))
+                            (texels (max 1.0 (* 1032.0 ,footprint)))
+                            (lod (* 1.442695 (log texels)))
+                            (stone (rolled-at (turn-uv phase 1.75 1.0) lod))
+                            (grain (+ (swizzle stone :z)
+                                      (* 0.0021 (- (swizzle micro :x) 0.5))))
+                            (basin (paved-basin road-on road-side road-half
+                                     (asphalt-work tar) (swizzle road-shape :z)
+                                     grade grain)))
+                       (max rain-pool
+                            (* rainfall share basin (swizzle way :w)
+                               (resolved 4.0 ,footprint))))))))
           ;; The sea leaves a dark film on its low shore. Its footprint is
           ;; coarse, so actual elevation confines it to the last half metre
           ;; above water, and the original sheet excludes nearby freshwater.
@@ -3524,7 +3571,12 @@
                        grit-slope)
                     planar-w (- 1.0 flag-w)
                     (- 1.0 puddle)))
-          (near-slope (+ (swizzle snow-data :xy) (bank-hit-slope bank)))
+          (film (* puddle rainfall (- 1.0 snow-share)))
+          (rings (only-where (and (> film 0.015) (< ,footprint 0.012))
+                     (vec2 0.0 0.0)
+                   (* film (pool-storm phase (swizzle camera-position :w)
+                                      ,footprint))))
+          (near-slope (+ (swizzle snow-data :xy) (bank-hit-slope bank) rings))
           (rock-dn (* (rock-detail-dn rock-hit)
                       (* rock-env (- 1.0 (* 0.70 snow-share)))
                       (- 1.0 puddle)))
@@ -3532,7 +3584,10 @@
                    (vec3 (+ (swizzle slope :x) (swizzle near-slope :x)) 0.0
                          (+ (swizzle slope :y) (swizzle near-slope :y)))
                    (* -1.0 rock-dn)))
-          (shaded (normalize (- normal (- tilt (* normal (dot tilt normal))))))
+          ;; Standing water reflects from a level surface. Retain the
+          ;; bed normal in the thin film between individual stones.
+          (level (mix normal (vec3 0.0 1.0 0.0) (* film film)))
+          (shaded (normalize (- level (- tilt (* level (dot tilt level))))))
           ;; The relief brightens and dims the sun the ground itself
           ;; catches, more where that is little, and never puts it out:
           ;; one tilted normal stands for a pixel's worth of facets.
@@ -3634,7 +3689,7 @@
           (dry-rough (mix dry-rough-grit 0.28 packed))
           (rough (mix (* dry-rough
                          (- 1.0 (* 0.38 wet (smoothstep 0.95 0.62 dry-rough))))
-                      0.03 puddle))
+                      (+ 0.03 (* 0.156 film)) puddle))
           (bend (+ (dot (derivative-x shaded) (derivative-x shaded))
                    (dot (derivative-y shaded) (derivative-y shaded))))
           (alpha (* rough rough))
@@ -3896,7 +3951,8 @@
                                            0.0 0.0 0.0)))
                           (road-albedo soil side station half shoulder
                                        (road-point-paved road)
-                                       (road-point-track road) look micro meso
+                                       (road-point-track road) look
+                                       (vec4 0.25 0.0 1.0 0.0) micro meso
                                        edge run pixel)))))
              (+ ,ground (* weight (- lane soil)))))))))
 
@@ -4264,20 +4320,23 @@
   (defparameter *ribbon*
     '((grid :vec4))))              ; rows, columns, unused, unused
 
-;;; How far a road's surface stands above its formed tread, metres: the
-;;; asphalt layer where it is paved, a gravel crown where it is not.
-(define-shader-function road-relief (along across half-width shoulder paved is-track)
-  (let* ((d (abs across))
-         (on (vec2 along across))
-         (look (only-where (> paved 0.0) (vec4 0.0 0.0 0.0 0.0)
-                 (asphalt-look (asphalt along across half-width along 0.06))))
-         ;; Frost has heaved it a little, here and there.
-         (heave (* 0.006 (- (value-noise (* on (vec2 0.21 0.5))) 0.5)))
-         (profile (gravel-profile along across half-width shoulder is-track))
-         (layer (+ (paved-section along across half-width shoulder)
-                   (* (swizzle look :x) (+ heave (* -0.034 (swizzle look :w))))))
-         (gravel (swizzle profile :x)))
-    (mix gravel layer paved)))
+;;; X stands above the formation. Y records how much of that height
+;;; came from the wheels, so the small triangles underfoot can replace
+;;; exactly that part of their parent's plane. A tyre hollow is a bit
+;;; narrower than one column of the survey.
+(define-shader-function road-relief
+    (along across half-width shoulder paved is-track)
+  (if (> paved 0.0)
+      (let* ((on (vec2 along across))
+             (level (paved-section along across half-width shoulder))
+             (look (asphalt-look (asphalt along across half-width along 0.06)))
+             (heave (* 0.006 (- (value-noise (* on (vec2 0.21 0.5))) 0.5)))
+             (bump (* (swizzle look :x) (+ heave (* -0.034 (swizzle look :w)))))
+             (rut (if (<= (abs across) (- half-width 0.055))
+                      (- level 0.145) 0.0)))
+        (vec2 (+ level bump) rut))
+      (vec2 (swizzle (gravel-profile along across half-width shoulder
+                                     is-track) :x) 0.0)))
 
 ;;; The shared parent of a road bank and a pasture window. Grid
 ;;; coordinates are in terrain texels, including the quarter steps.
@@ -4412,9 +4471,10 @@
                           (swizzle road-shape :w)))
          (road-across (road-point-across road))
          (built (* (road-point-found road) (- 1.0 (road-point-footpath road))))
-         (relief (road-relief (road-point-along road) road-across
-                              (swizzle seg-shape :x) (swizzle seg-shape :y)
-                              (road-point-paved road) (road-point-track road)))
+         (surface (road-relief (road-point-along road) road-across
+                               (swizzle seg-shape :x) (swizzle seg-shape :y)
+                               (road-point-paved road) (road-point-track road)))
+         (relief (swizzle surface :x))
          (tread-edge (+ (swizzle seg-shape :x) (swizzle seg-shape :y)))
          (section (+ (road-tread-height (road-point-centre road)
                                         road-across seg-shape) relief))
@@ -4486,6 +4546,8 @@
                        (* built (road-point-paved road))
                        (* -1.0 built (- 1.0 (road-point-paved road))))
                    0.0)))
+         (kept (if (or abutting on-deck (<= layer 0.0)) 0.0
+                   (- 1.0 (swizzle junction :w))))
          (station-m (swizzle segment-info :z)))
     (make-ribbon-node
       :location (vec4 (- position (swizzle camera-position :xyz)) lift)
@@ -4502,10 +4564,14 @@
                      inst-shoulder (if (> bench 0.5)
                                        (- -1.0 (road-point-faint road))
                                        (if (= road-kind 4.0) 1.0 0.0)))
+      ;; Store the paved displacement in units of 8 mm. Interpolating
+      ;; through a path end then mixes bounded quantities in both uses.
       :history (vec4 (road-point-dir road)
-                     (tread-passage
-                       (buffer-element road-index
-                                       (+ (road-data seg) (uint 3))))))))
+                     (if (> bench 0.5)
+                         (tread-passage
+                           (buffer-element road-index
+                                           (+ (road-data seg) (uint 3))))
+                         (vec2 (* 125.0 kept (swizzle surface :y)) kept))))))
 
 (define-shader-abstraction project-ribbon (node)
   `(let* ((site ,node)

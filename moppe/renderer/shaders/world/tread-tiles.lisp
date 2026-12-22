@@ -184,7 +184,8 @@
           (pavement
             (only-where (and solid (> (swizzle lane :w) 0.0) (< r2 64.0))
               0.0 (* (swizzle lane :w)
-                     (wearing-relief relative along side half measure r2))))
+                     (wearing-relief relative along side half measure
+                                     r2 passage))))
           (height
             (only-where (and solid loose (< r2 81.0)) 0.0
               (let* ((trace (tyre-contact relative 0.0 0.0 1.0))

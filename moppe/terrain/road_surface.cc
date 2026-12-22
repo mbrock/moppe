@@ -1,6 +1,7 @@
 #include <moppe/terrain/roads.hh>
 
 #include <moppe/correct_math.hh>
+#include <moppe/terrain/pavement.hh>
 #include <moppe/terrain/torus.hh>
 #include <moppe/terrain/trail.hh>
 
@@ -87,6 +88,39 @@ namespace moppe::terrain {
              hold;
     }
 
+    // Slow plastic flow of the wearing course. What the contact
+    // patch squeezes aside remains in two low ridges. Subtracting
+    // twice the same profile at half the width conserves the section
+    // at every station, even where one wheel works harder than the
+    // other. See paved-wheel and paved-flow in pavement.lisp.
+    meters_t paved_flow (const RoadSample& lane) {
+      constexpr auto tyre = .76f * u::m;
+      constexpr auto width = .145f * u::m;
+      const auto offset = paved_lane_offset (lane.half_width);
+      const auto across =
+        offset > meters_t {} ? abs (lane.across) : lane.across;
+      if (lane.half_width < 1.32f * u::m ||
+          abs (abs (across - offset) - tyre) >= .428f * u::m)
+        return {};
+      const auto on = meters_value (lane.along);
+      const auto drift =
+        (.083f * cr::sin (.131f * on) + .055f * cr::sin (1.37f + .236f * on)) *
+        u::m;
+      const auto from_lane = across - (offset + drift);
+      const auto delta = abs (from_lane) - tyre;
+      if (abs (delta) >= 2.f * width)
+        return {};
+      const auto wheel = from_lane < meters_t {} ? -1.f : 1.f;
+      const auto side = lane.across < meters_t {} ? -1.f : 1.f;
+      const auto depth = (.0042f + .0021f * cr::sin (.405f * on + .73f * side) +
+                          .0013f * cr::sin (1.31f * on + 1.74f * wheel)) *
+                         u::m;
+      const auto x = (delta / width).numerical_value_in (one);
+      const auto pool = std::max (0.f, 1.f - x * x);
+      const auto ridge = 1.f - .25f * x * x;
+      return depth * (ridge * ridge - 2.f * pool * pool);
+    }
+
     // The grader brings some of the stone at the toe back against
     // the pavement. Restore the same amount at every station, even
     // when the width changes. A cubic fall from A to B has the area
@@ -98,7 +132,7 @@ namespace moppe::terrain {
       constexpr auto top = .050f * u::m;
       const auto edge = abs (lane.across) - lane.half_width;
       if (edge <= -lip)
-        return base + course;
+        return base + course + paved_flow (lane);
       const auto width = std::max (lane.shoulder, lip);
       if (edge >= width)
         return {};

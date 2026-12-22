@@ -10,6 +10,7 @@
   (look :vec4)                     ; asphalt's share of the pixel (the rest
                                    ; is the sand edge), open crack, sealed
                                    ; crack, pothole
+  (work :vec4)                     ; polish, repair, tyre distance, side
   (rough :float)                   ; roughness
   (grit :float))                   ; how rough its aggregate stands, 0..2
 
@@ -90,15 +91,54 @@
              (width (* half (+ 0.65 (* 0.63 jag)))))
         (* open (road-cover (- dist shift) width (* 0.5 pixel)))))))
 
-;;; Follow RoadGuide's lane and its two wheel paths. Slight wandering
-;;; keeps a long straight from polishing in a perfectly parallel pair.
-;;; A single-track road carries both directions down its middle.
-(define-shader-function paved-passage (along across half-width)
+;;; Mirror paved_lane_offset and paved_flow in terrain/. Both tyres
+;;; wander together. Below 5.7 metres, traffic shares the centre lane.
+;;; Return distance from the tyre's midline and which wheel it is.
+(define-shader-function paved-wheel (along across half-width)
   (let* ((lane (if (< half-width 2.85) 0.0 (min 2.1 (* 0.55 half-width))))
-         (drift (+ (* 0.083 (sin (* along 0.131)))
-                   (* 0.055 (sin (+ 1.37 (* along 0.236))))))
-         (wheel (abs (- (abs (- (abs across) (+ lane drift))) 0.76))))
-    (- 1.0 (smoothstep 0.062 0.41 wheel))))
+         (d (- (if (> lane 0.0) (abs across) across) lane)))
+    (only-where (and (>= half-width 1.32) (< (abs (- (abs d) 0.76)) 0.55))
+        (vec2 1.0 0.0)
+      (let* ((drift (+ (* 0.083 (sin (* along 0.131)))
+                       (* 0.055 (sin (+ 1.37 (* along 0.236))))))
+             (at (- d drift)))
+        (vec2 (- (abs at) 0.76) (if (< at 0.0) -1.0 1.0))))))
+
+;;; A quartic hollow and twice as broad a swell carry the same
+;;; volume. Return height, transverse slope and rut depth in metres.
+(define-shader-function paved-flow (along across wheel)
+  (let* ((u (/ (swizzle wheel :x) 0.145)))
+    (only-where (< (abs u) 2.0) (vec3 0.0 0.0 0.0)
+      (let* ((side (if (< across 0.0) -1.0 1.0))
+             (depth (+ 0.0042 (* 0.0021 (sin (+ (* along 0.405) (* 0.73 side))))
+                        (* 0.0013 (sin (+ (* along 1.31)
+                                          (* 1.74 (swizzle wheel :y)))))))
+             (h (max 0.0 (- 1.0 (* u u))))
+             (b (- 1.0 (* 0.25 u u))))
+        (* depth (vec3 (- (* b b) (* 2.0 h h))
+                       (/ (* u (- (* 8.0 h) b)) 0.145) 1.0))))))
+
+(define-shader-function paved-lane (along across half-width)
+  (let* ((wheel (paved-wheel along across half-width))
+         (flow (paved-flow along across wheel))
+         (out (if (< half-width 2.85) 1.0 (swizzle wheel :y))))
+    (vec2 (+ 0.145 (swizzle flow :x)) (* out (swizzle flow :y)))))
+
+;;; Compare the stone here to the spill point on the lower ridge,
+;;; 138 mm from the tyre centre and 0.58 times the rut depth above
+;;; grade. Account for camber and let water escape down steep runs.
+;;; Short stretches where the rut is shallow drain to the verge.
+(define-shader-function paved-basin
+    (along across half-width work crown grade grain)
+  (let* ((wheel (swizzle work :zw))
+         (flow (paved-flow along across wheel))
+         (out (if (< half-width 2.85) 1.0 (swizzle wheel :y)))
+         (spill (- (* 0.58 (swizzle flow :z))
+                   (* crown (- 0.138 (* out (swizzle wheel :x))))))
+         (head (- spill (swizzle flow :x) (* 0.103 (abs grade)) grain)))
+    (* (smoothstep 0.00006 0.0038 head)
+       (- 1.0 (swizzle work :y))
+       (- 1.0 (smoothstep 0.085 0.137 (abs (swizzle wheel :x)))))))
 
 ;;; The sawcut is gradually lost as chips come off the edge. Restrict
 ;;; the horizontal shift to 33 mm so the broken face remains inside
@@ -116,7 +156,8 @@
          ;; Where it is old, and the wheel paths.
          (old (smoothstep 0.35 0.55 (value-noise (+ (* on 0.08)
                                                     (vec2 3.7 9.1)))))
-         (wear (paved-passage along across half-width))
+         (wheel (paved-wheel along across half-width))
+         (wear (- 1.0 (smoothstep 0.062 0.41 (abs (swizzle wheel :x)))))
          ;; The edge, crumbling into the sand, and the ravelled strip
          ;; inside it where the stones have come loose.
          (crumble (+ half-width
@@ -168,7 +209,9 @@
                                (* 0.5 footprint))))
          (crack (* (- 1.0 hole) (- 1.0 patch) cover
                    (max (max blocks alligator) joint)))
-         (rough (mix (mix (mix (mix (mix 0.79 0.537 wear) 0.62 patch)
+         (polish (* wear (+ 0.29 (* 0.28 old) (* 0.31 (swizzle pn :x))
+                           (* 0.20 (value-noise (* on (vec2 1.28 5.2)))))))
+         (rough (mix (mix (mix (mix (mix 0.79 0.593 polish) 0.62 patch)
                                0.88 ravel)
                           0.32 (* crack seal))
                      0.92 hole)))
@@ -176,6 +219,7 @@
      :slope (* (+ patch-slope hole-slope) cover)
      :look (vec4 cover (* crack (- 1.0 seal)) (* crack seal) hole)
      :rough (mix 0.9 rough cover)
+     :work (vec4 wear patch wheel)
      :grit (* (+ 1.0 (* 1.5 ravel) (* -0.5 wear) (* -0.4 patch)
                  (* 1.0 hole))
               cover))))
@@ -187,6 +231,7 @@
   `(counted-fold (once (if ,test (uint 1) (uint 0)) unused
        (make-asphalt :slope (vec2 0.0 0.0)
                      :look (vec4 0.0 0.0 0.0 0.0)
+                     :work (vec4 0.0 0.0 1.0 0.0)
                      :rough 0.9 :grit 0.0))
      (asphalt ,along ,across ,half-width ,station ,footprint)))
 
@@ -218,22 +263,21 @@
 
 ;;; Return the unmarked surface and how much the paint crew laid down.
 ;;; The cache keeps the mean coverage. A close view resolves the film.
-(define-shader-function pavement-coat (along across half-width look micro meso
-                                       edge-width run paint-on paint-pixel)
+(define-shader-function pavement-coat
+    (along across half-width look work micro meso edge-width run
+     paint-on paint-pixel)
   (let* ((d (abs across))
          (grain (swizzle micro :x))
          (fleck (swizzle meso :x))
          (pebble (swizzle micro :w))
-         (wear (paved-passage along across half-width))
+         (wear (swizzle work :x))
          ;; A paved lane: old asphalt bleached pale by the sun, its stones
          ;; showing through, darker where it has been patched or lies damp,
          ;; worn lighter in the wheel paths, with fallen leaves drifted
          ;; toward its edges; the edge crumbles into a strip of sand.
          (on (vec2 along across))
          (tone (value-noise (* on 0.35)))
-         (mended (* 0.8 (smoothstep 0.68 0.74
-                                    (value-noise (+ (* on (vec2 0.07 0.3))
-                                                    (vec2 5.1 2.3))))))
+         (mended (* 0.8 (swizzle work :y)))
          (tar (mix (* (mix (vec3 0.367 0.326 0.272)
                            (vec3 0.436 0.396 0.334) tone)
                       (mix 0.97 1.025 grain)
@@ -279,7 +323,7 @@
 
 (define-shader-function marked-pavement (coat)
   (mix (swizzle coat :xyz) (vec3 0.945 0.898 0.799)
-       (* 0.868 (swizzle coat :w))))
+       (* 0.882 (swizzle coat :w))))
 
 ;;; A single pair of periodic samples carries both surfaces. Align
 ;;; their axes with the coarse gravel and rotate the grades back into
@@ -350,7 +394,8 @@
             (meso (only-where (> (swizzle look :w) 0.0) micro
                     (read-detail detail linear-repeat field-uv
                                  *detail-meso* metres ,foot)))
-            (coat (pavement-coat road-on road-side road-half look
+            (work (asphalt-work tar))
+            (coat (pavement-coat road-on road-side road-half look work
                                  micro meso (max (* 0.75 ,foot) 0.003)
                                  (swizzle run-info :x)
                                  (swizzle stripe :x) pixel)))
@@ -359,14 +404,13 @@
                                 :slope (vec2 0.0 0.0)
                                 :rough-change 0.0 :sunlight 1.0
                                 :occlusion 1.0))
-         (close-pavement coat ,phase ,foot tar
-           (paved-passage road-on road-side road-half))))))
+         (close-pavement coat ,phase ,foot tar (swizzle work :x))))))
 
 ;;; Reconstruct the parent bevel. At reading distance replace it by
 ;;; a shorter broken face, including the coarse bedding below it.
 ;;; Neither endpoint of the 110 mm interval moves. Keep the paint
 ;;; above the stones in the same places where it catches the light.
-(define-shader-abstraction wearing-relief (rel along side half run r2)
+(define-shader-abstraction wearing-relief (rel along side half run r2 parent)
   `(let* ((d (- (abs ,side) ,half))
           (shift (only-where (< (abs d) 0.060) 0.0
                    (wearing-edge ,along ,side)))
@@ -375,7 +419,12 @@
           (lip (only-where (< (abs d) 0.056) 0.0
                  (- 0.065 (swizzle (shoulder-stone ,along ,side
                                      (max 0.055 (swizzle ,run :z))) :x))))
-          (lift (* lip (- cover bevel)))
+          (rut (only-where (< d -0.055) 0.0
+                 (let* ((wheel (paved-wheel ,along ,side ,half))
+                        (flow (paved-flow ,along ,side wheel)))
+                   (- (* (swizzle ,parent :y) (swizzle flow :x))
+                      (* 0.008 (swizzle ,parent :x))))))
+          (lift (+ (* lip (- cover bevel)) rut))
           (phase (grain-phase ,rel (swizzle camera-position :xyz)))
           (uv (turn-uv phase 1.75 1.0))
           (lod (+ 1.7 (* 0.23 ,r2)))

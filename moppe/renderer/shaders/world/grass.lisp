@@ -518,9 +518,8 @@
                     (road-point-centre road) ac
                     (vec4 hw 0.0 (swizzle road-shape :z)
                           0.0)))
-              (top (road-relief along ac hw
-                                (road-point-shoulder road)
-                                0.0 1.0)))
+              (top (swizzle (gravel-profile along ac hw
+                               (road-point-shoulder road) 1.0) :x)))
          (vec3 (- (+ bed top) 0.013)
                (road-point-slope road))))))
 

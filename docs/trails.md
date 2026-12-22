@@ -357,7 +357,7 @@ side. There is a shortcut for keeping the accounts straight. A smooth
 cubic fall has the same area as a step at its midpoint. Subtract the
 borrowed thickness on the long fall, add it and the new fill on the
 short one and subtract the fill on the bevel. Balance those three
-areas at each station. The cross section still drains outwards.
+areas at each station. The shoulder still drains outwards.
 
 [RoadSurface](../moppe/terrain/road_surface.cc) gives this section to
 the tyres and to a walker. The [ribbon](../moppe/renderer/shaders/world/terrain.lisp)
@@ -365,6 +365,22 @@ uses one interval for the 110 mm bevel, four across the gravel and
 three where the bank meets the ground. Up close, the asphalt breaks
 within the bevel. The stones along its foot sit on the same section.
 Bridge decks span the whole width and stay flush.
+
+The [driving line](../moppe/terrain/pavement.hh) sets where repeated
+loads squeeze the bitumen aside. A road narrower than 5.7 m carries
+one pair of wheel paths. Wider roads have a pair each way. Both wheels
+wander together, 1.52 m apart. For each tyre, subtract a quartic hollow
+twice as deep as the same shape spread twice as wide. The area balances
+even when the two tyres leave different depths. The ridges fall away
+over 29 cm on either side. At close range the triangles replace just
+the interpolated wheel displacement. They keep the camber, frost heave
+and joins from the surveyed road.
+
+Rain can fill the low side of a wheel path. Measure the available head
+to the lower ridge, taking out the camber, the fall along the road and
+the local stone height. Drop rings live in that film and fade as their
+wavelength falls below the pixel footprint. This estimates drainage at
+the current rainfall. Water volume is not carried between frames.
 
 The [wearing course](../moppe/render/ground_detail.cc) has a physical
 sample of its upper 16 mm. Pack a half-metre square with angular stone.
@@ -378,7 +394,8 @@ transverse breaks use a short station within the survey chord so their
 edges hold still even after many kilometres.
 
 Check the packed volumes and grades with `wearing_course`, cross sections
-with `paved_surface` and near geometry with `tread_tiles`. When comparing
+with `paved_surface`, wheel paths with `paved_wheel_paths` and near
+geometry with `tread_tiles`. When comparing
 shots use both a view across the face from the shoulder and a view
 along it from the lane. Look for an even drop, repeating islands of
 paint or a gravel ridge that carries across a junction.

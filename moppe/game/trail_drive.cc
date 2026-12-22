@@ -4,6 +4,7 @@
 #include <moppe/game/rescue.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/spatial/geometry.hh>
+#include <moppe/terrain/pavement.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -150,11 +151,7 @@ namespace moppe::game {
     }
 
     meters_t lane_width (meters_t half_width, bool paved) {
-      // On a six-metre road leave room for the bus's overhang across
-      // the centre line without taking the wheels onto the shoulder.
-      return paved && half_width >= 2.85f * u::m
-               ? std::min (2.1f * u::m, .55f * half_width)
-               : meters_t {};
+      return paved ? terrain::paved_lane_offset (half_width) : meters_t {};
     }
 
     std::pair<meters_t, meters_t> cross_section (const RoadRide& ride,

@@ -1,4 +1,5 @@
 #include <moppe/terrain/bilinear_ground.hh>
+#include <moppe/terrain/pavement.hh>
 #include <moppe/terrain/roads.hh>
 #include <moppe/terrain/trail.hh>
 
@@ -620,7 +621,12 @@ MOPPE_TEST (
             check.centre -
             std::min (edge, d) * number (surface.formation ().crown);
           const meters_t rise (surface.section (check, elevation (8.f)) - base);
-          MOPPE_CHECK (rise >= -mm && rise <= prev + .01f * mm);
+          MOPPE_CHECK (rise >= -mm);
+          if (d >= edge - .055f * u::m)
+            MOPPE_CHECK (rise <= prev + .01f * mm);
+          else
+            MOPPE_CHECK (rise <= RoadSurface::pavement_base +
+                                   RoadSurface::asphalt + 4.f * mm);
           sum += rise;
           prev = rise;
         }
@@ -628,9 +634,64 @@ MOPPE_TEST (
       }
   }
   for (const auto end : { 44.0f * u::m, 56.0f * u::m })
-    for (const auto y : { 0.f * u::m, 1.8f * u::m, -1.8f * u::m, edge - mm })
+    for (const auto y : { 0.f * u::m,
+                          1.8f * u::m,
+                          -1.8f * u::m,
+                          1.3f * u::m,
+                          -2.9f * u::m,
+                          edge - mm })
       MOPPE_CHECK (abs (sample (end - 0.01f * u::m, y) -
                         sample (end + 0.01f * u::m, y)) < mm);
+}
+
+// Both tyres wander together. Only the wider lanes carry two lines
+// of traffic. Check volume within each wheel path independently, with
+// the camber removed. There is no excavation across the centre line.
+MOPPE_TEST (paved_wheel_paths_push_stone_aside_without_losing_it) {
+  const RoadSurface surface (RoadNetwork {}, square (100.f));
+  RoadSample lane {};
+  lane.found = true;
+  lane.paved = true;
+  lane.kind = Road::Kind::Road;
+  lane.centre = elevation (1.f);
+  lane.shoulder = .45f * u::m;
+  constexpr auto mm = .001f * u::m;
+  const auto flow = [&] (meters_t at) {
+    lane.across = at;
+    const auto unworn = lane.centre + RoadSurface::pavement_base +
+                        RoadSurface::asphalt -
+                        abs (at) * number (surface.formation ().crown);
+    return meters_t (surface.section (lane, elevation (0.f)) - unworn);
+  };
+  for (const auto half : { 1.32f, 2.8f, 2.85f, 4.f }) {
+    lane.half_width = half * u::m;
+    const auto offset = paved_lane_offset (lane.half_width);
+    MOPPE_CHECK ((offset > meters_t {}) == (half >= 2.85f));
+    for (const auto on : { 0.f, 9.5f, 24.7f, 22161.8f }) {
+      lane.along = on * u::m;
+      const auto drift =
+        (.083f * cr::sin (.131f * on) + .055f * cr::sin (1.37f + .236f * on)) *
+        u::m;
+      MOPPE_CHECK (abs (flow ({})) < .01f * mm);
+      MOPPE_CHECK (abs (flow (offset)) < .01f * mm);
+      for (const auto sign : { -1.f, 1.f })
+        for (const auto wheel : { -1.f, 1.f }) {
+          if (offset == meters_t {} && sign < 0.f)
+            continue;
+          const auto centre = sign * (offset + drift + wheel * .76f * u::m);
+          const auto depth = -flow (centre);
+          MOPPE_CHECK (depth > .79f * mm && depth < 7.61f * mm);
+          MOPPE_CHECK (flow (centre - 145 * mm) > depth * .55f);
+          MOPPE_CHECK (flow (centre + 145 * mm) > depth * .55f);
+          auto sum = meters_t {};
+          for (int i = -150; i < 150; ++i)
+            sum += flow (centre + (float (i) + .5f) * 2.f * mm);
+          MOPPE_CHECK (abs (sum * 2.f * mm) < .2f * mm * mm);
+        }
+    }
+  }
+  lane.half_width = 1.f * u::m;
+  MOPPE_CHECK (abs (flow (.76f * u::m)) < .01f * mm);
 }
 
 // A knoll of the floodplain under a bridge's span stands no higher than

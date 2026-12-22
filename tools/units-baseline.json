@@ -116,15 +116,15 @@
     "Roads & trails": {
       "share": 95.9,
       "files": 15,
-      "typed": 2400,
+      "typed": 2408,
       "raw_float": 87,
       "raw_vector": 16,
-      "escapes": 508
+      "escapes": 510
     },
     "Terrain & world generation": {
       "share": 94.2,
-      "files": 81,
-      "typed": 3050,
+      "files": 82,
+      "typed": 3052,
       "raw_float": 142,
       "raw_vector": 45,
       "escapes": 880
@@ -132,7 +132,7 @@
     "Tests": {
       "share": 71.2,
       "files": 193,
-      "typed": 2996,
+      "typed": 3001,
       "raw_float": 950,
       "raw_vector": 262,
       "escapes": 2709
