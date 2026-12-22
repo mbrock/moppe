@@ -817,6 +817,29 @@
          (fill (min stone (/ 0.056 factor))))
     (vec3 fill (* fill factor) knee)))
 
+;;; A point on the gravel sees a half-plane of asphalt above it.
+;;; Its projected solid angle covers (1 - cos elevation) / 2 of
+;;; diffuse light. Test the direct ray separately, widening the
+;;; horizon by the pixel footprint. Share the broken edge and stone
+;;; fill with wearing-relief, including the side of the road.
+(define-shader-function lip-light (along across edge apron axis sun pixel)
+  (let* ((d (- edge (wearing-edge along across)))
+         (span (max d 0.0))
+         (fill (shoulder-stone along across (max 0.055 apron)))
+         (h (- 0.065 (swizzle fill :x)))
+         (r (sqrt (+ (* span span) (* h h))))
+         (sky (+ 0.5 (* 0.5 (/ span r))))
+         (left (vec2 (- 0.0 (swizzle axis :y)) (swizzle axis :x)))
+         (toward (* (if (> across 0.0) -1.0 1.0)
+                    (dot left (swizzle sun :xz))))
+         (gap (- (* span (swizzle sun :y)) (* toward h)))
+         (blur (max 0.004 (* 0.75 pixel)))
+         (beam (smoothstep (- 0.0 blur) blur gap))
+         (weight (* (smoothstep -0.022 0.006 d)
+                    (- 1.0 (smoothstep 0.07 0.18 d))
+                    (- 1.0 (smoothstep 0.02 0.07 pixel)))))
+    (mix (vec2 1.0 1.0) (vec2 sky beam) weight)))
+
 ;;; Return the height and the transverse derivative together, in
 ;;; metres and metres per metre. Both signs point out from the crown.
 (define-shader-function road-fall (low high d thickness)
@@ -3157,11 +3180,11 @@
           (bare (* loose (- 1.0 (* 0.9 cover))))
           (fresh (* bare (smoothstep 0.0004 0.0039 lifted)))
           (sunlight (grit-sun ,phase lod sun normal (vec2 0.0 0.0) bare lifted))
-          (ao (clamp (+ 0.97 (* bare (+ (* 62.0 lifted) (* 0.31 tone))))
-                     0.30 1.0))
-          (light (clamp (+ 1.02 (* bare (+ (* 0.85 tone) (* 34.0 lifted)))
-                              (* 0.76 dust) (* 175.0 (swizzle fines :z)))
-                        0.43 1.86))
+          (ao (clamp (+ 0.97 (* bare (+ (* 71.0 lifted) (* 0.36 tone))))
+                     0.29 1.0))
+          (light (clamp (+ 1.015 (* bare (+ (* 1.08 tone) (* 45.0 lifted)))
+                              (* 0.94 dust) (* 212.0 (swizzle fines :z)))
+                        0.34 2.04))
           (mixing (mix ,base (fracture-tint tone ,base) fresh))
           (slope (+ (* bare (swizzle chips :xy))
                     (* 0.86 (- 1.0 (* 0.7 fresh)) (swizzle fines :xy)))))
@@ -3534,6 +3557,14 @@
                         (mix field-albedo soil reach))))
                  'field-albedo))
           (sun (swizzle sun-direction :xyz))
+          (lip ,(if ribbon-p
+                    `(only-where (and (> sealed 0.01) (< lift 0.5)
+                                      (> edge -0.056) (< edge 0.214)
+                                      (< ,footprint 0.07))
+                       (vec2 1.0 1.0)
+                       (lip-light road-on road-side edge apron
+                                  (swizzle way :xy) sun ,footprint))
+                    '(vec2 1.0 1.0)))
           ;; A broader, ragged fringe on the wet ground beneath the
           ;; same sharp eave that stops the drops. Pool a narrow runnel
           ;; just outside the lip. Fade both within the roof survey.
@@ -3945,7 +3976,7 @@
           (chips (scree-occlusion (+ local-position (stone-hit-shift skin))
                                   nil))
           (scree (swizzle chips :x))
-          (direct (* (- 1.0 (* 0.86 (swizzle chips :y)))
+          (direct (* (swizzle lip :y) (- 1.0 (* 0.86 (swizzle chips :y)))
                      (mix 1.0 (expt taps 1.3)
                           (clamp (* 2.5 (- 1.0 fog)) 0.0 1.0))
                      horizon-lit canopy-far sastrugi-lit
@@ -3999,7 +4030,8 @@
           (response (ground-snow-light snow-share packed press shaded sun
                                        to-eye lambert-base direct overcast))
           (albedo (* albedo (- 1.0 (* 0.21 scree))))
-          (surface-ao (* rock-ao micro-ao (swizzle snow-data :w)
+          (surface-ao (* rock-ao micro-ao (swizzle lip :x)
+                         (swizzle snow-data :w)
                          (contact-ao (vec4 (bank-hit-gap bank)
                                            (swizzle foot :yzw)))
                          (- 1.0 (* 0.79 scree))))

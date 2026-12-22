@@ -706,7 +706,7 @@ namespace moppe::render {
         const int pool = std::clamp (-2 * crown, -25, 30);
         const int load = 109 + pool + noise[i] / 11;
         const int scuff = 9 + 3 * std::max (0, crown) + speck;
-        const int peel = std::max (0, int (noise[i + 3]) - 172);
+        const int peel = std::max (0, int (noise[i + 3]) - 160);
         const int loss = std::min (load, scuff + 2 * peel);
         const int left = load - loss;
         laid += unsigned (load);

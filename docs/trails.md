@@ -418,6 +418,14 @@ three where the bank meets the ground. Up close, the asphalt breaks
 within the bevel. The stones along its foot sit on the same section.
 Bridge decks span the whole width and stay flush.
 
+Look along the gravel at the foot of the break. Take the thickness
+left above the fill as *h*, and the distance out from that broken edge
+as *d*. On a level shoulder the visible fraction of diffuse sky is
+*(1 + d / √(d² + h²)) / 2*. Check the sun separately. A ray can clear
+the face at noon and strike it as the sun drops across the road.
+Check both sides, the foot of a rising bridge and the two inner
+corners of a junction. The line of shade follows the face as it chips.
+
 The [driving line](../moppe/terrain/pavement.hh) sets where repeated
 loads squeeze the bitumen aside. A road narrower than 5.7 m carries
 one pair of wheel paths. Wider roads have a pair each way. Both wheels
