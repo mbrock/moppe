@@ -14,10 +14,12 @@
          (bend (* 0.28 rise rise))
          (time (swizzle knobs :x))
          (scale (* fade (/ 0.83 12.0) (swizzle knobs :z)))
-         (stem (- x (* scale (swizzle (wind-offset point bend 0.0 time) :x))))
+         (stem (- x (* scale (swizzle
+                              (wind-offset root point bend 0.0 time) :x))))
          (tip (smoothstep 0.01 0.16 (abs stem)))
          (flutter (* 0.28 tip (swizzle knobs :w)))
-         (bough (- x (* scale (swizzle (wind-offset point bend flutter time) :x))))
+         (bough (- x (* scale (swizzle
+                               (wind-offset root point bend flutter time) :x))))
          (row (* (- 1.0 h) 10.0))
          (layer (fract row))
          (width (+ 0.008 (* 0.035 (- 1.0 h))
