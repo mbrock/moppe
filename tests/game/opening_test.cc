@@ -175,3 +175,25 @@ MOPPE_TEST (opening_player_guards_zero_hold_negative_dt_and_zoom_fov) {
   MOPPE_CHECK (player.field_of_view () >= 5.0f * u::deg);
   MOPPE_CHECK (player.field_of_view () <= 170.0f * u::deg);
 }
+
+MOPPE_TEST (a_shot_with_a_height_to_keep_follows_the_ground) {
+  std::string error;
+  const std::optional<OpeningReel> reel =
+    parse ("shot road eye 0 500 0 heading 90 pitch 0 fov 60 hold 4 "
+           "push 40 above 2 sway 0\n",
+           error);
+  MOPPE_CHECK (reel.has_value ());
+  OpeningShot shot = reel->shots[0];
+  MOPPE_CHECK (shot.above && *shot.above == 2.0f * u::m);
+  // Up a rise and down the other side.
+  shot.track = { 100.0f * u::m, 110.0f * u::m, 104.0f * u::m };
+  OpeningPlayer player;
+  player.start ({ shot });
+  const auto height = [&] { return position_value (player.position ())[1]; };
+  MOPPE_CHECK_NEAR (height (), 102.0f, 1e-3f);
+  player.tick (1.0f * u::s);
+  MOPPE_CHECK_NEAR (height (), 107.0f, 1e-2f);
+  player.tick (1.0f * u::s);
+  MOPPE_CHECK_NEAR (height (), 112.0f, 1e-2f);
+  MOPPE_CHECK_NEAR (position_value (player.position ())[0], 20.0f, 1e-2f);
+}

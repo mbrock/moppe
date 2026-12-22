@@ -130,6 +130,65 @@ namespace moppe::game {
     std::cerr << '\n';
   }
 
+  namespace {
+    // Surveys the ground under a moving shot. One with a height to keep
+    // follows it, smoothed over a few metres like a camera on a car. Any
+    // other is flown as written, and says so when it dives into a hill.
+    void lay_track (OpeningShot& shot,
+                    const GeneratedWorld& world,
+                    const WorldGround& ground) {
+      const meters_t run = abs (shot.push) + abs (shot.truck);
+      if (!shot.above && run <= meters_t {})
+        return;
+      const auto& roads = world.road_surface ();
+      const auto* fine = mov::attached_refinement (ground.surface ());
+      constexpr meters_t pace = 0.5f * u::m;
+      constexpr int reach = 6;
+      const int steps =
+        std::max (1, int (std::ceil ((run / pace).numerical_value_in (one))));
+      const auto share = [&] (int i) {
+        return float (i) / float (steps) * proportion[one];
+      };
+      std::vector<meters_t> marks;
+      for (int i = 0; i <= steps; ++i) {
+        const auto at = shot_place (shot, share (i));
+        auto h = ground.elevation (at);
+        if (const auto tile =
+              fine ? fine->snapshot_around (at, meters_t {}) : nullptr)
+          if (const auto detail = tile->sample_height (at))
+            h = *detail;
+        marks.push_back (meters_t (roads.ground (at, h).delta_from_zero ()));
+      }
+      if (shot.above) {
+        for (int i = 0; i <= steps; ++i) {
+          const int lo = std::max (0, i - reach);
+          const int hi = std::min (steps, i + reach);
+          meters_t sum {};
+          for (int j = lo; j <= hi; ++j)
+            sum += marks[j];
+          shot.track.push_back (sum / float (hi - lo + 1));
+        }
+        return;
+      }
+      const proportion_t slope =
+        std::sin (radians_value (shot.pitch_deg)) * proportion[one];
+      for (int i = 0; i <= steps; ++i) {
+        const meters_t eye =
+          y_of (shot.eye) +
+          meters_t (share (i) * (meters_t (shot.push * slope) + shot.rise));
+        const auto at = terrain::at_elevation (
+          shot_place (shot, share (i)), terrain::SurfaceElevation {} + eye);
+        if (marks[i] > eye && !roads.inside_tunnel (at)) {
+          std::cerr << "moppe: opening: shot " << shot.name
+                    << " goes underground "
+                    << meters_value (share (i).numerical_value_in (one) * run)
+                    << " m along its move; give it a height to keep (above)\n";
+          return;
+        }
+      }
+    }
+  }
+
   std::optional<OpeningReel>
   OpeningDirector::authored (const char* choice,
                              const GeneratedWorld& world,
@@ -159,7 +218,8 @@ namespace moppe::game {
                 << " was composed for another world\n";
       return std::nullopt;
     }
-    for (const OpeningShot& shot : reel->shots) {
+    for (OpeningShot& shot : reel->shots) {
+      lay_track (shot, world, ground);
       // Replaying an eye track across a portal starts on the approach
       // cut. The ungraded hillside can be metres above the road here.
       const auto at = moppe::plan (shot.eye);
@@ -178,7 +238,7 @@ namespace moppe::game {
         if (const auto h = tile ? tile->sample_height (at) : std::nullopt)
           floor = graded (*h);
       }
-      if (floor > limit && !roads.inside_tunnel (shot.eye)) {
+      if (!shot.above && floor > limit && !roads.inside_tunnel (shot.eye)) {
         std::cerr << "moppe: opening: shot " << shot.name
                   << " stands underground in this world (the ground is at "
                   << meters_value (floor) << " m)\n";

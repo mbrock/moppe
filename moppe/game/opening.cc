@@ -1,5 +1,7 @@
 #include <moppe/game/opening.hh>
 
+#include <moppe/terrain/domain.hh>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -158,6 +160,8 @@ namespace moppe::game {
           shot.clock = value * u::s;
         else if (key == "sun")
           shot.sun = value * proportion[one];
+        else if (key == "above")
+          shot.above = value * u::m;
         else {
           error = "unknown shot setting: " + key;
           return false;
@@ -443,6 +447,37 @@ namespace moppe::game {
     pose ();
   }
 
+  namespace {
+    direction_t right_of (const direction_t& forward) {
+      const displacement_t raw =
+        displacement (cross (direction_value (forward), Vec3 (0, 1, 0)));
+      return raw.magnitude () > 1e-3f * u::m ? direction_of (raw)
+                                             : unit_direction (Vec3 (1, 0, 0));
+    }
+
+    // The ground under the camera, between two marks of its track.
+    meters_t ground_along (const OpeningShot& shot, proportion_t travel) {
+      const std::size_t last = shot.track.size () - 1;
+      const proportion_t at =
+        std::clamp (travel, 0.0f * proportion[one], 1.0f * proportion[one]) *
+        float (last);
+      const std::size_t i =
+        std::min (std::size_t (at.numerical_value_in (one)), last);
+      const std::size_t j = std::min (i + 1, last);
+      const proportion_t between = at - float (i) * proportion[one];
+      return shot.track[i] +
+             meters_t (between * (shot.track[j] - shot.track[i]));
+    }
+  }
+
+  plan_position_t shot_place (const OpeningShot& shot, proportion_t travel) {
+    const direction_t base = forward_from (shot.heading_deg, shot.pitch_deg);
+    return moppe::plan (
+      shot.eye + quantity_cast<isq::position_vector> (
+                   along (base, meters_t (shot.push * travel)) +
+                   along (right_of (base), meters_t (shot.truck * travel))));
+  }
+
   void OpeningPlayer::pose () {
     if (m_shots.empty () || m_shot >= m_shots.size ())
       return;
@@ -495,6 +530,11 @@ namespace moppe::game {
                    along (base, meters_t (shot.push * travel)) +
                    along (right, meters_t (shot.truck * travel) + aside) +
                    along (up, meters_t (shot.rise * travel) + lift));
+    if (shot.above && !shot.track.empty ())
+      m_position = terrain::at_elevation (
+        moppe::plan (m_position),
+        terrain::SurfaceElevation {} + ground_along (shot, travel) +
+          *shot.above + meters_t (shot.rise * travel) + lift);
     m_forward = forward_from (
       shot.heading_deg + degrees_t (shot.pan_deg * travel) + yaw,
       shot.pitch_deg + degrees_t (shot.tilt_deg * travel) + pitch);

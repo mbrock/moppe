@@ -22,7 +22,7 @@ namespace moppe::game {
   //   world seed 123 resolution 2048 profile play [km 10]
   //   shot NAME eye X Y Z heading DEG pitch DEG fov DEG [hold S]
   //        [push M] [truck M] [rise M] [pan DEG] [tilt DEG] [zoom DEG]
-  //        [sway K] [clock S] [fade S] [sun H]
+  //        [sway K] [clock S] [fade S] [sun H] [above M]
   //   caption title|credit "TEXT" [at S] [for S] [y FRACTION]
   //   arrival [hold S] [push M] [rise M] [fade S] [sway K]
   //
@@ -35,6 +35,8 @@ namespace moppe::game {
   // dips through black for that many seconds into the shot instead of a
   // hard cut (on the first shot it is the fade up from black).  sun records
   // the sun height the pose was taken under; the opening does not relight.
+  // above keeps the camera that far over the ground or the road as it
+  // moves, in place of the eye's own height.
   // A caption belongs to the shot before it.  arrival ends the opening in
   // the view play begins with (from behind the walker, or through their
   // eyes), approached from `push` metres behind and `rise` metres above.
@@ -73,6 +75,9 @@ namespace moppe::game {
     // Seconds into play at the cut.
     std::optional<seconds_t> clock;
     std::optional<proportion_t> sun;
+    std::optional<meters_t> above;
+    // The ground along the move, evenly spaced from its start to its end.
+    std::vector<meters_t> track;
     std::vector<OpeningCaption> captions;
     // Settles into its final pose with an ease instead of drifting through
     // it; the arrival lands this way in the player's eyes.
@@ -114,6 +119,9 @@ namespace moppe::game {
   degrees_t heading_degrees (const direction_t& forward);
   degrees_t pitch_degrees (const direction_t& forward);
   direction_t forward_from (degrees_t heading, degrees_t pitch);
+
+  // Where a shot's camera stands over the map, a share of the way along.
+  plan_position_t shot_place (const OpeningShot& shot, proportion_t travel);
 
   // One pasteable `shot` line for a camera pose.
   std::string format_opening_shot (const std::string& name,
