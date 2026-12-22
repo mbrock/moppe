@@ -734,7 +734,12 @@
                             (only-where (> (swizzle axis :w) 0.0) 0.0
                               (beam-air origin ray limit axis reach jitter))))))))
          (steps (swizzle (representation shafts) :z))
-         (dt (/ (swizzle shafts :x) (assume-quantity steps :unit :one)))
+         ;; Spend every step before the surface. With a fixed stride two
+         ;; neighbours could stop a whole step apart, hatching the road.
+         (dt (/ (min (swizzle shafts :x)
+                     (assume-quantity (max limit 0.05) :unit :metre
+                                      :quantity :distance))
+                (assume-quantity steps :unit :one)))
          (sigma (swizzle shafts :y))
          (sea (swizzle relief :x))
          (land-relief (max (swizzle relief :y) 1.0))
