@@ -819,7 +819,7 @@
          (golden (- 1.0 (smoothstep 0.08 0.42 (swizzle sun-dir :y))))
          ;; Mist is white: only around the sun does it take the sun's own
          ;; colour. Further off the light in it is mostly the wood's.
-         (about-sun (mix 0.12 1.0 (smoothstep 0.45 0.96 mu)))
+         (about-sun (mix 0.06 1.0 (smoothstep 0.80 0.985 mu)))
          ;; The strongest amber is in the forward-scattering cone.
          (afternoon (* (smoothstep 0.73 0.99 mu)
                        (- 1.0 (smoothstep 0.32 0.72 (swizzle sun-dir :y)))
@@ -827,17 +827,31 @@
          (shaft-tint (* (mix (vec3 1.0 0.99 0.96) (vec3 1.24 0.88 0.58)
                              (max (* golden about-sun) (* 0.88 afternoon)))
                         (+ 1.0 (* 0.48 golden) (* 0.28 afternoon)))))
-    (set-output color (vec4 (+ (* (swizzle shaft-color :xyz) shaft-tint
+    (set-output color (vec4 (+ (* (mix (swizzle shaft-color :xyz)
+                                       (* (vec3 0.97 1.0 0.99)
+                                          (dot (swizzle shaft-color :xyz)
+                                               (vec3 0.2126 0.7152 0.0722)))
+                                       (* 0.85 weather-mist
+                                          (- 1.0 about-sun)))
+                                  shaft-tint
                                   ;; Droplets scatter far more than haze.
                                   (mix (vec3 1.0 1.0 1.0)
-                                       (mix (vec3 2.35 2.35 2.15)
-                                            (vec3 3.1 2.45 1.65) about-sun)
+                                       (mix (vec3 2.3 2.36 2.26)
+                                            (vec3 3.0 2.48 1.75) about-sun)
                                        weather-mist)
                                   (* phase scatter))
-                               ;; What light is left came through leaves:
-                               ;; take the blue of the open sky first.
-                               (* -1.0 veil (swizzle fog-color :xyz)
-                                  (vec3 0.90 0.885 1.0))
+                               ;; Shade takes the sun's glow out of the haze.
+                               ;; What light is left came through leaves and
+                               ;; keeps a little of their green.
+                               (* -1.0 veil
+                                  (mix (warmed-fog (swizzle fog-color :xyz)
+                                                   ray (swizzle sky-sun :xyz))
+                                       (mist-inscatter (swizzle fog-color :xyz)
+                                                       ray
+                                                       (swizzle sky-sun :xyz)
+                                                       0.0)
+                                       weather-mist)
+                                  (vec3 0.94 0.895 0.925))
                                (* beams (+ 0.0025 (* 0.024 weather-mist)
                                            (* 0.006 (swizzle light-grid :w)))))
                             depth))))
@@ -971,16 +985,17 @@
                (clip-start (* view-proj (vec4 start 1.0)))
                (clip-dir (* view-proj (vec4 dir 0.0)))
                (uv-max (- (vec2 1.0 1.0) (* (swizzle blur :xy) 0.5)))
-               (noise (temporal-ign (floor (swizzle pixel :xy)) temporal))
+               ;; The strides are fixed: leaves that only some of a jittered
+               ;; pixel's rays met would speckle the still water.
                ;; Clear the texels around the puddle itself, which cover
                ;; more ground the further off it is.
                (first (max 0.22 (* 0.03 away)))
                ;; The last clear place, the first behind the scene, and
                ;; whether the walk goes on, met something or left the screen.
                (march
-                 (counted-fold (i (uint 26) state (vec3 0.0 0.0 0.0)
+                 (counted-fold (i (uint 38) state (vec3 0.0 0.0 0.0)
                                 :until (> (swizzle state :z) 0.5))
-                   (let* ((reach (* first (expt 1.36 (+ (float i) noise))))
+                   (let* ((reach (* first (expt 1.23 (float i))))
                           (c (+ clip-start (* clip-dir reach)))
                           (w (max (swizzle c :w) 0.0001))
                           (seen-at (scene-uv c (swizzle temporal :zw)))
@@ -1074,9 +1089,25 @@
               (pixel :vec4 :built-in :frag-coord))
      :outputs ((color :vec4 :location 0))
      :resources ((mirrored :texture-2d :binding 0)))
-  (let* ((held (texel-load mirrored (uvec2 (swizzle pixel :xy)))))
+  (let* ((texel (uvec2 (swizzle pixel :xy)))
+         (held (texel-load mirrored texel))
+         ;; Needles and leaves mirrored a pixel at a time would speckle:
+         ;; soften the picture, but never the water's edge.
+         (around
+           (counted-fold (i (uint 9) sum (vec4 0.0 0.0 0.0 0.0))
+             (let* ((n (float i))
+                    (row (floor (/ (+ n 0.5) 3.0))))
+               (+ sum
+                  (texel-load mirrored
+                              (uvec2 (max (vec2 0.0 0.0)
+                                          (+ (floor (swizzle pixel :xy))
+                                             (vec2 (- n (* 3.0 row) 1.0)
+                                                   (- row 1.0)))))))))))
     (when (<= (swizzle held :w) 0.0) (discard))
-    (set-output color held)))
+    (set-output color
+      (vec4 (* (swizzle around :xyz)
+               (/ (swizzle held :w) (max (swizzle around :w) 1e-5)))
+            (swizzle held :w)))))
 
 (define-shader-program puddle-apply
   :vertex present-vertex

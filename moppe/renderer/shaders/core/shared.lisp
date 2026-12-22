@@ -553,9 +553,15 @@
          (mie-tint (mix (srgb (vec3 1.0 0.97 0.90))
                         (srgb (vec3 1.0 0.60 0.28))
                         golden))
-         (mie (+ (* (expt toward 3.0) (+ 0.16 (* 0.44 golden)))
-                 (* (expt toward 16.0) (+ 0.16 (* 0.62 golden))))))
-    (+ base (* mie-tint (* daylight mie (+ 0.45 (* 0.55 crest)))))))
+         ;; Droplets are white. The low sun colours them only close around
+         ;; itself: amber mist over dark spruces would turn them brown.
+         (pale-tint (mix (srgb (vec3 1.0 0.97 0.90))
+                         (srgb (vec3 1.0 0.90 0.76))
+                         golden))
+         (mie (+ (* pale-tint (* (expt toward 3.0) (+ 0.16 (* 0.40 golden))))
+                 (* mie-tint (* (expt toward 16.0)
+                                (+ 0.16 (* 0.72 golden)))))))
+    (+ base (* mie (* daylight (+ 0.45 (* 0.55 crest)))))))
 
 ;;; Exponential valley mist anchored to the basin floor. Integrate the
 ;;; weather layers and naturally occurring vapour along the same ray.
