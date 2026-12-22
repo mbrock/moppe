@@ -21,7 +21,12 @@
          ;; the section in 10 cm, before the wearing course begins.
          (above (- (swizzle position :y) (swizzle axes :w))))
     (if (= (swizzle shape :w) 0.0)
-        (mix gap 0.6 (smoothstep 0.0 0.10 above)) gap)))
+        (mix gap 0.6 (smoothstep 0.0 0.10 above))
+        ;; A small stem ends within a few radii. Return the field to
+        ;; the other solids outside the tuft and above the cap.
+        (if (< (swizzle shape :w) 0.0)
+            (mix gap 0.6 (smoothstep (* 2.5 w) (* 6.0 w)
+                                     (max gap (abs above)))) gap))))
 
 ;;; A single read from the specimen's root plate. Its two 12-bit
 ;;; distances per float are in units of trunk radius. The table extends
@@ -162,9 +167,13 @@
                                         (contact-distance position
                                                           shape axes))))
                              (fade (if rock (swizzle axes :z) 1.0))
+                             ;; Small stems carry minus their radius,
+                             ;; so the receiver can scale the crease.
+                             (tag (swizzle shape :w))
                              (kind (if rock (+ 4.0 (min 1.0 (swizzle shape :z)))
-                                       (if (= (swizzle shape :w) 0.0)
-                                           3.0 (swizzle shape :w)))))
+                                       (if (< tag 0.0)
+                                           (- 0.0 (swizzle shape :z))
+                                           (if (= tag 0.0) 3.0 tag)))))
                         (if (< d (swizzle best :x))
                             (vec3 d kind fade) best)))))
          (vec4 (swizzle near :xy) (swizzle at :x)
@@ -272,7 +281,9 @@
            (fray (+ (* 0.19 (- h 0.5)) (* 0.27 (- grain 0.5))))
            (block (max 0.0 (- (swizzle hit :y) 4.0)))
            (width (if bark 0.157 (+ 0.082 (* 0.059 block))))
-           (signed (- d (+ width fray)))
+           (scale (if (< (swizzle hit :y) 0.0)
+                      (* -6.0 (swizzle hit :y)) 1.0))
+           (signed (- d (* scale (+ width fray))))
            (aa (clamp pixel 0.007 0.065))
            (soil (* (- 1.0 (smoothstep (- 0.0 aa) aa signed))
                     (- 1.0 snow) (swizzle hit :w)))
@@ -296,10 +307,12 @@
            (kind (swizzle hit :y))
            (block (max 0.0 (- kind 4.0)))
            (h (if (> block 0.0) (* 0.32 block)
-                  (if (< kind 1.5) 0.137 0.083)))
+                  (if (< kind 0.0) (* -2.7 kind)
+                      (if (< kind 1.5) 0.137 0.083))))
            (wall (- 1.0 (/ d (sqrt (+ (* d d) (* h h))))))
            (fade (* (swizzle hit :w) (- 1.0 (smoothstep 0.31 0.55 d))))
-           (crease (- 1.0 (smoothstep 0.0 0.087 d)))
+           (crease (- 1.0 (smoothstep 0.0 (if (< kind 0.0) (* -1.6 kind)
+                                               0.087) d)))
            (sky (* (- 1.0 (* 0.49 wall)) (- 1.0 (* 0.61 crease))))
            (into (- 0.0 (dot (swizzle edge :xy) (swizzle sun :xz))))
            (shade (* (smoothstep 0.0 0.38 into) (swizzle edge :z)

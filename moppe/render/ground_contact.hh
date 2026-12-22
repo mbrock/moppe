@@ -36,7 +36,7 @@ namespace moppe::render {
   struct GroundContact {
     // A footing ends at at.y. Unlike a pile it can sit entirely under
     // a road. Its contour must disappear above the bearing surface.
-    enum class Kind : std::uint8_t { footing = 0, bark, timber, stone };
+    enum class Kind : std::int8_t { stem = -1, footing, bark, timber, stone };
     Kind kind = Kind::bark;
     position_t at {};
     meters_t radius {};

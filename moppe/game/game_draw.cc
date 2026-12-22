@@ -204,6 +204,7 @@ namespace moppe {
       }
       if (trunks)
         m_forest.cast_trunks (*trunks, m_trunk_field, frame.camera.position);
+      m_mushrooms.draw (r, frame.camera.position, true);
       // The bridges shade the river and the banks under them.
       m_bridges.draw (r, frame.camera.position);
       m_tunnels.draw (r, frame.camera.position, true);
@@ -415,7 +416,6 @@ namespace moppe {
       m_bridges.draw (r, frame.camera.position);
       m_places.city.draw (r, frame.camera.position);
       m_boulders.draw (r);
-      m_mushrooms.follow (logic ().m_basket);
       m_mushrooms.draw (r, frame.camera.position);
       m_forest.draw (r);
     }

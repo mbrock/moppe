@@ -13,6 +13,14 @@ loose stone. The white lines mark 10 cm increments of estimated distance,
 through the shallows as well as on land. Both views work without a shore
 plan. The game resolves this choice before it streams the first tree.
 
+The smallest circular sections belong to unpicked mushrooms. Their
+negative material tag carries the stem radius in the shader. The
+litter fringe, crease and vertical limit scale with that radius. This
+keeps a chanterelle from clearing the same patch of ground as a pine.
+The basket is applied before collecting sections and casting shadows,
+so both disappear in the picking frame. The stem stands on the graded
+terrain triangle even where a bilinear habitat sample sits above it.
+
 For matched views on the original seed 126 bank, first follow the
 [survey instructions](shore-centers.md#try-it). With that same `study`
 directory, from the checkout run

@@ -267,10 +267,12 @@ namespace moppe {
         }
         {
           MOPPE_PROFILE_ZONE ("stream.mushrooms");
-          m_mushrooms.update_streaming (m_studio.camera_active ()
-                                          ? frame.camera.position
-                                          : session ().subject_position (),
-                                        prime);
+          const bool by_camera =
+            m_studio.camera_active () || selected.scene == PlayScene::opening;
+          m_mushrooms.update_streaming (
+            by_camera ? frame.camera.position : session ().subject_position (),
+            prime || opening_cut);
+          m_mushrooms.follow (logic ().m_basket);
         }
       }
 
@@ -379,6 +381,7 @@ namespace moppe {
         // The forest handles periodic images, felled trees and the
         // detached camera just as it does for the shadow pass.
         m_forest.root_contacts (feet, m_trunk_field, eye);
+        m_mushrooms.ground_contacts (feet, eye);
         m_bridges.ground_contacts (feet, eye);
         for (auto c : m_places.landscape.contacts ()) {
           c.at = terrain::nearest_image (c.at, eye, places_period ());

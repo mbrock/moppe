@@ -1773,7 +1773,10 @@ build, test, and change the code; read this when working on a feature.
   one at hand. The first pick brings out the basket in the left hand.
   It fills visibly. Fly agaric is poisonous and stays. The picked indices
   live in `GameLogicState::m_basket` (`game/basket.hh`), and the ground
-  follows them, meshed in 16 m tiles near the camera.
+  follows them, meshed in 16 m tiles near the camera. The two nearest
+  tile rings can cast the same caps into the sun map. The cap profile
+  supplies baked sky visibility along the stem. Studio and opening
+  shots stream the patch under the camera.
 - The scan (`moppe/game/scan.*`): on foot, `Q` sends a ring sweeping
   out 60 m over the ground, and what it passes lights up for twelve
   seconds. In the point view click a name or its diamond to examine

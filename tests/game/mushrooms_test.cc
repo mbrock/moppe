@@ -133,6 +133,49 @@ MOPPE_TEST (mushroom_tiles_mesh_near_the_camera_only) {
   MOPPE_CHECK (renderer.baked_vertex_counts.size () == 2 * baked);
 }
 
+MOPPE_TEST (mushroom_contact_follows_the_stem_and_the_basket) {
+  MushroomPatch patch = mushroom_test_patch ();
+  const auto eye = position (Vec3 (100, 12, 100));
+  std::vector<render::GroundContact> feet;
+  patch.ground_contacts (feet, eye);
+  MOPPE_CHECK (feet.size () == 2);
+  patch.take (0);
+  feet.clear ();
+  patch.ground_contacts (feet, eye);
+  MOPPE_CHECK (feet.size () == 1);
+  MOPPE_CHECK (feet.front ().kind == render::GroundContact::Kind::stem);
+  MOPPE_CHECK (feet.front ().at == patch.base_near (1, eye));
+  MOPPE_CHECK (feet.front ().radius > .02f * u::m);
+  MOPPE_CHECK (feet.front ().radius < .07f * u::m);
+}
+
+MOPPE_TEST (mushroom_caps_cast_from_the_same_occluded_mesh_as_the_view) {
+  MushroomPlan plan;
+  plan.sites.push_back (mushroom_at (8, 8, MushroomKind::chanterelle));
+  MushroomPatch patch;
+  patch.rebuild (std::move (plan));
+  struct Recorder : test::RecordingRenderer {
+    render::MeshPtr create_mesh (const render::DrawList& list) override {
+      const auto vertices = list.vertices ();
+      MOPPE_CHECK (!vertices.empty ());
+      MOPPE_CHECK ((vertices.front ().surface.a & 128) != 0);
+      // The first ring meets the soil. The broad rim sees the sky.
+      MOPPE_CHECK (vertices.front ().wind > 170);
+      MOPPE_CHECK (std::ranges::any_of (
+        vertices, [] (const auto& v) { return v.wind < 10; }));
+      return RecordingRenderer::create_mesh (list);
+    }
+  } renderer;
+  const auto eye = position (Vec3 (8, 12, 8));
+  patch.draw (renderer, eye, true);
+  patch.draw (renderer, eye);
+  MOPPE_CHECK (renderer.meshes_drawn == 2);
+  MOPPE_CHECK (renderer.baked_vertex_counts.size () == 1);
+  patch.take (0);
+  patch.draw (renderer, eye, true);
+  MOPPE_CHECK (renderer.meshes_drawn == 2);
+}
+
 MOPPE_TEST (a_cold_mushroom_patch_builds_nearest_first_over_several_frames) {
   MushroomPlan plan;
   for (int i = 0; i < 11; ++i)
@@ -699,6 +742,10 @@ MOPPE_TEST (streamed_vegetation_follows_late_fine_terrain) {
   for (const auto id : independent.within (start, 600.0f * u::m)) {
     MOPPE_CHECK (patch.has_site (id));
     MOPPE_CHECK (patch.site (id) == independent.site (id));
+    const auto at = patch.base_near (id, start);
+    const auto bed = mov::mesh_triangle (
+      generated.surface (), plan (at), snap.get (), &generated.road_surface ());
+    MOPPE_CHECK (abs (y_of (at) + .01f * u::m - bed.height) < .001f * u::m);
   }
 
   // Pick the mushrooms farthest along the way, on ground still coarse.

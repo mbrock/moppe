@@ -138,7 +138,12 @@ namespace moppe::game {
     position_t base_near (std::uint32_t index,
                           const position_t& reference) const;
 
-    void draw (render::Renderer& renderer, const position_t& camera);
+    void ground_contacts (std::vector<render::GroundContact>& contacts,
+                          position_t eye) const;
+
+    void draw (render::Renderer& renderer,
+               const position_t& camera,
+               bool shadows = false);
 
   private:
     struct TileMesh {

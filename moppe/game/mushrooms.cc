@@ -2,6 +2,7 @@
 #include <moppe/game/mushrooms.hh>
 
 #include <moppe/gfx/signal.hh>
+#include <moppe/mov/ground_contact.hh>
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
 #include <moppe/spatial/geometry.hh>
@@ -94,6 +95,7 @@ namespace moppe::game {
       MushroomKind kind;
       std::uint32_t seed;
       bool close = false;
+      bool growing = false;
     };
 
     // A colour as the pan leaves it: browned, then charred.
@@ -217,10 +219,29 @@ namespace moppe::game {
                       scale_factor[one];
       }
       std::array<DisplayColor, max_profile> colours {};
+      std::array<proportion_t, max_profile> light {};
       std::array<std::array<position_t, max_sides + 1>, max_profile> pts {};
       std::array<std::array<direction_t, max_sides + 1>, max_profile> nrms {};
       for (std::size_t i = 0; i < count; ++i) {
         colours[i] = seared (profile[i].colour, frame.cooked);
+        if (frame.growing) {
+          // In a radial section the cap hides sky out to the most
+          // oblique line from this ring to any higher ring. Its
+          // projected solid angle scales with sin² of that angle.
+          proportion_t cover {};
+          for (const auto& ring : profile) {
+            const auto dr = ring.radius - profile[i].radius;
+            const auto dh = ring.height - profile[i].height;
+            if (dr > scale_factor_t {} && dh > scale_factor_t {})
+              cover = std::max (
+                cover,
+                quantity_cast<proportion> (dr * dr / (dr * dr + dh * dh)));
+          }
+          const auto clearance = std::clamp (
+            4.f * profile[i].height.numerical_value_in (one), 0.f, 1.f);
+          light[i] =
+            (.23f + .77f * clearance) * (1.f * proportion[one] - .68f * cover);
+        }
         const meters_t h =
           quantity_cast<isq::length> (frame.height * profile[i].height);
         const proportion_t edge =
@@ -254,10 +275,28 @@ namespace moppe::game {
                             : frame.up;
         }
       }
+      // The rolled rim lifts and twists. Follow its actual tangents,
+      // leaving the axial limit at the centre of the funnel alone.
+      if (fluted) {
+        for (std::size_t i = 1; i + 1 < count; ++i) {
+          for (int j = 0; j < sides; ++j) {
+            const auto along = pts[i + 1][j] - pts[i - 1][j];
+            const auto round = pts[i][j + 1] - pts[i][j ? j - 1 : sides - 1];
+            const auto n = cross (along, round);
+            const auto& v = n.numerical_value_ref_in (n.unit);
+            if (length2 (v) > 1e-18f)
+              nrms[i][j] = unit_direction (normalized (v));
+          }
+          nrms[i][sides] = nrms[i][0];
+        }
+      }
       const auto emit = [&] (std::size_t i, int side) {
-        const bool gill = frame.close && side % 2 && fluted && i >= 2 && i <= 4;
-        list.color (
-          scale_display (colours[i], gill ? .73f * fleck[side] : fleck[side]));
+        const bool gill = side % 2 && fluted && i >= 2 && i <= 4;
+        if (frame.growing)
+          list.occlusion (light[i]);
+        list.color (scale_display (
+          colours[i],
+          gill ? (frame.close ? .73f : .85f) * fleck[side] : fleck[side]));
         list.normal (nrms[i][side]);
         list.vertex (pts[i][side]);
       };
@@ -310,11 +349,11 @@ namespace moppe::game {
       // Egg-yolk gold all over: a stem flaring into a shallow funnel
       // with a wavy, rolled rim, the ridges beneath a little paler.
       const DisplayColor gold (0.96f, 0.66f, 0.12f);
-      const DisplayColor pale (0.98f, 0.76f, 0.30f);
+      const DisplayColor pale (0.91f, 0.71f, 0.36f);
       const DisplayColor deep (0.90f, 0.56f, 0.08f);
       const ProfilePoint profile[] = {
         { 0.08f, -0.025f, { .62f, .34f, .065f } },
-        { 0.095f, 0.22f, pale },
+        { 0.095f, 0.22f, { .78f, .56f, .235f } },
         { 0.145f, 0.52f, pale },
         { 0.27f, 0.71f, pale },
         { 0.465f, 0.86f, gold },
@@ -329,11 +368,15 @@ namespace moppe::game {
       // Waves round the rim.
       const scale_factor_t lobes =
         (4.0f + std::floor (3.0f * hash_lane (seed, 12))) * scale_factor[one];
-      revolve (list, frame, profile, 14, [&] (std::size_t i, radians_t angle) {
+      // Young fruit bodies still have a tight rim. Keep the stalk and
+      // the foraging silhouette independent of the width of the fan.
+      const auto opening = .62f + .50f * hash_lane (seed, 8);
+      revolve (list, frame, profile, 20, [&] (std::size_t i, radians_t angle) {
         return (i >= 3
-                  ? 1.0f + 0.13f *
-                             libm::sin (lobes.numerical_value_in (one) * angle +
-                                        phase)
+                  ? opening *
+                      (1.0f + 0.13f * libm::sin (
+                                        lobes.numerical_value_in (one) * angle +
+                                        phase))
                   : 1.0f) *
                scale_factor[one];
       });
@@ -741,7 +784,9 @@ namespace moppe::game {
               site.lean = 0.18f * hash_lane (one_seed, 4) * inclination[u::rad];
               site.lean_toward =
                 quantity_cast<heading> (mushroom_tau * hash_lane (one_seed, 5));
-              site.base = terrain::at_elevation (spot, ground - 0.01f * u::m)
+              const auto bank =
+                mov::mesh_triangle (surface, spot, nullptr, nullptr);
+              site.base = at_height (spot, bank.height - 0.01f * u::m)
                             .point_for (terrain::torus_origin, period);
               local.push_back (site);
             }
@@ -772,8 +817,12 @@ namespace moppe::game {
   }
 
   void draw_mushroom (render::DrawList& list, const MushroomSite& site) {
-    draw_mushroom (
-      list, site, position (terrain::torus_position_value (site.base)));
+    list.push ();
+    list.translate (position (terrain::torus_position_value (site.base)));
+    auto frame = mushroom_frame (site, {});
+    frame.growing = true;
+    row (site.kind).draw (list, frame, site.seed);
+    list.pop ();
   }
 
   std::uint64_t MushroomPatch::tile_key (int x, int z) const {
@@ -1015,7 +1064,11 @@ namespace moppe::game {
         s.lean = 0.18f * hash_lane (one_seed, 4) * inclination[u::rad];
         s.lean_toward =
           quantity_cast<heading> (mushroom_tau * hash_lane (one_seed, 5));
-        s.base = terrain::at_elevation (spot, ground - 0.01f * u::m)
+        // Eligibility is a habitat query. The stem stands on the
+        // graded strip, which may be well below the bilinear sample.
+        const auto bank =
+          mov::mesh_triangle (surface, spot, fine, &generated.road_surface ());
+        s.base = at_height (spot, bank.height - 0.01f * u::m)
                    .point_for (terrain::torus_origin, period);
         ids.push_back (mid);
         if (previous.erase (mid)) {
@@ -1367,6 +1420,20 @@ namespace moppe::game {
       tile->dirty = true;
   }
 
+  void
+  MushroomPatch::ground_contacts (std::vector<render::GroundContact>& contacts,
+                                  position_t eye) const {
+    for (const auto id : within (eye, 25.f * u::m)) {
+      const auto& stem = site (id);
+      const auto girth = stem.kind == MushroomKind::funnel_chanterelle ? .052f
+                         : stem.kind == MushroomKind::porcini          ? .16f
+                                                                       : .087f;
+      contacts.push_back ({ .kind = render::GroundContact::Kind::stem,
+                            .at = base_near (id, eye),
+                            .radius = girth * mushroom_height (stem) });
+    }
+  }
+
   void MushroomPatch::follow (const Basket& basket) {
     const std::vector<std::uint32_t>& picked = basket.picked;
     if (picked.size () < m_followed.size () ||
@@ -1414,21 +1481,23 @@ namespace moppe::game {
   }
 
   void MushroomPatch::draw (render::Renderer& renderer,
-                            const position_t& camera) {
+                            const position_t& camera,
+                            bool shadows) {
     if (m_tiles.empty () || !(m_tile_x > 0.0f * u::m) ||
         !(m_tile_z > 0.0f * u::m))
       return;
     const plan_position_t eye = plan (camera);
     const int tx = tile_x (x_of (eye));
     const int tz = tile_z (z_of (eye));
+    const auto reach = shadows ? 30.f * u::m : draw_reach;
     const int span_x = static_cast<int> (
-      std::ceil (meters_value (draw_reach) / meters_value (m_tile_x)));
+      std::ceil (meters_value (reach) / meters_value (m_tile_x)));
     const int span_z = static_cast<int> (
-      std::ceil (meters_value (draw_reach) / meters_value (m_tile_z)));
+      std::ceil (meters_value (reach) / meters_value (m_tile_z)));
     const meters_t period_x = extent_value (m_plan.period)[0] * u::m;
     const meters_t period_z = extent_value (m_plan.period)[2] * u::m;
     const meters_t half_diag = 0.7072f * std::max (m_tile_x, m_tile_z);
-    const meters_t draw_limit = draw_reach + half_diag;
+    const meters_t draw_limit = reach + half_diag;
     const square_meters_t draw_limit2 = draw_limit * draw_limit;
     const meters_t keep_limit = keep_reach + half_diag;
     const square_meters_t keep_limit2 = keep_limit * keep_limit;
@@ -1505,8 +1574,8 @@ namespace moppe::game {
             }
           }
         }
-        if (!tile.heights || y_of (camera) > tile.heights->high + draw_reach ||
-            y_of (camera) < tile.heights->low - draw_reach)
+        if (!tile.heights || y_of (camera) > tile.heights->high + reach ||
+            y_of (camera) < tile.heights->low - reach)
           continue;
         if (tile.dirty)
           pending.push_back ({ d2, x, z, &tile, found->second });
@@ -1536,6 +1605,10 @@ namespace moppe::game {
           list.state (solid);
           list.lit (true);
           list.fogged (true);
+          list.material (proportion_t {},
+                         .74f * proportion[one],
+                         proportion_t {},
+                         proportion_t {});
           list.begin (render::Prim::Triangles);
           for (const std::uint32_t index : job.ids)
             if (!is_picked (index))
