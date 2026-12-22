@@ -3,19 +3,20 @@
 # requires-python = ">=3.10"
 # dependencies = ["numpy", "scipy", "scikit-image", "pyarrow", "pillow"]
 # ///
-"""Pair two development histories on one read-only Moppe survey."""
+"""Compare development histories on one read-only Moppe survey."""
 import argparse
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
+from scipy import ndimage as ndi
 from scipy.spatial import cKDTree
 
 from shore_centers.survey import Survey
 
 
-def rays(s, eyes, directions, distances):
-  angle = np.arange(directions) * (2 * np.pi / directions)
+def rays(s, eyes, directions, distances, phase=0):
+  angle = (np.arange(directions) + phase) * (2 * np.pi / directions)
   delta = np.stack((np.sin(angle), np.cos(angle)), axis=-1)
   offsets = np.rint(delta[:, None] * distances[:, None] / s.cell).astype(int)
   row, col = np.moveaxis((eyes[:, None, None] + offsets) % s.shape, -1, 0)
@@ -28,17 +29,105 @@ def rays(s, eyes, directions, distances):
   return visible, horizon, row, col
 
 
-def public_views(s, trail):
-  # Reserve these observations for evaluation. A line to the furthest
-  # visible water sample survives if no roof crosses it before the water.
+def public_views(s, trail, phase=0):
+  # A line to the furthest visible water sample survives if no roof
+  # crosses it before the water.
   d = np.arange(s.cell, 500, s.cell)
   for batch in np.array_split(trail, max(1, len(trail) // 100)):
-    wet, horizon, row, col = rays(s, batch, 48, d)
+    wet, horizon, row, col = rays(s, batch, 48, d, phase)
     i, j = np.where(wet.any(axis=2))
     end = len(d) - 1 - wet[i, j, ::-1].argmax(axis=1)
     eye = s.height[tuple(batch[i].T)] + 1.7
     line = eye[:, None] + horizon[i, j, end, None] * d
-    yield row[i, j], col[i, j], np.where(d < d[end, None], line, np.inf)
+    yield (row[i, j], col[i, j], np.where(d < d[end, None], line, np.inf),
+           batch[i], j)
+
+
+def forest_length(s, trees, row, col, line):
+  # Cover is not a tree census. Report the distance spent within a
+  # hypothetical 12 m canopy, so we can vary the screening threshold.
+  screened = (trees[row, col] >= .35) & (s.height[row, col] + 12 >= line)
+  return screened.sum(axis=1) * s.cell
+
+
+def safeguards(s, paths, trees, points, pad):
+  # Offset both the observer sample and the compass bearings. The
+  # original trail test remains unseen until all sites have been chosen.
+  ceiling = np.full(s.shape, np.inf, np.float32)
+  clear = ceiling.copy()
+  for row, col, line, _, _ in public_views(s, paths[4::8], .5):
+    np.minimum.at(ceiling, (row, col), line)
+    open_view = forest_length(s, trees, row, col, line) == 0
+    np.minimum.at(clear, (row[open_view], col[open_view]), line[open_view])
+
+  # Leave the middle of a meadow open: a 30 m disk fits here without
+  # touching forest or water. Wrap enough margin for the disk at seams.
+  radius = int(np.ceil(30 / s.cell))
+  meadow = (trees < .35) & (s.water <= s.height)
+  clearance = ndi.distance_transform_edt(np.pad(meadow, radius, mode='wrap'))
+  core = clearance[radius:-radius, radius:-radius] * s.cell >= 30
+  recovery, burn, grazing = s.read('readings', 'stand_recovery',
+                                   'burn_recency', 'grazing_pressure')
+  # Only count prior human openings, never fire scars or active pasture.
+  # Ignore faint traces of old openings on almost recovered stands.
+  opened = np.where((burn == 0) & (grazing == 0) & (recovery <= .9),
+                    1 - recovery, 0)
+  ceiling[core | (grazing > 0)] = -np.inf
+  clear[grazing > 0] = -np.inf
+
+  def measure(batch):
+    ix = pad(batch)
+    return (ceiling[ix].min(axis=0), clear[ix].min(axis=0),
+            opened[ix].sum(axis=0), core[ix].sum(axis=0))
+
+  return np.concatenate([measure(b) for b in np.array_split(points, 64)], axis=1)
+
+
+def reserve(s, points, shape, anchors, tree, level, earth, cover, limit, reuse,
+            original=None):
+  # Protect every original destination, including ones later in the brief.
+  # When no site fits, leave a gap in the record instead of quietly moving
+  # the commission to another district.
+  # When all commissions must be built, hold each original clearing in
+  # reserve until its turn. A substitute may overlap its own old pad.
+  occupied = np.zeros(len(points), int)
+
+  def mark(lot, change):
+    delta = abs(points - points[lot])
+    overlaps = (np.minimum(delta, s.shape - delta) < shape).all(axis=1)
+    occupied[overlaps] += change
+
+  for anchor in anchors:
+    mark(anchor, 1)
+  if original is not None:
+    for lot in original:
+      mark(lot, 1)
+  for i, anchor in enumerate(anchors):
+    if original is not None:
+      old = original[i]
+      if level[old] + 5 < limit[old]:
+        yield old, 'unchanged'
+        continue
+      mark(old, -1)
+    near = np.array(tree.query_ball_point(points[anchor], 300 / s.cell))
+    choices = near[(occupied[near] == 0) & (level[near] + 5 < limit[near])]
+    if original is None:
+      if not len(choices):
+        yield -1, 'protected'
+        continue
+      choices = choices[(earth[choices] <= earth[anchor]) &
+                        (cover[choices] <= cover[anchor])]
+      if not len(choices):
+        yield -1, 'budget'
+        continue
+    elif not len(choices):
+      mark(old, 1)
+      yield old, 'conflict'
+      continue
+    order = np.lexsort((choices, earth[choices], cover[choices], -reuse[choices]))
+    lot = choices[order[0]]
+    mark(lot, 1)
+    yield lot, 'built'
 
 
 def study(s, count, output):
@@ -76,7 +165,7 @@ def study(s, count, output):
   points = lots[:, :2].astype(int)
   level, earth, cover = lots[:, 2:].T
   # Rank by water glimpses and distant relief. This is a proxy, not the
-  # game's road search. Neither policy can see the public-view test.
+  # game's road search. No policy can see the public-view test.
   views = []
   for batch in np.array_split(points, 64):
     wet, horizon, _, _ = rays(s, batch, 24, np.geomspace(32, 1500, 30))
@@ -114,42 +203,87 @@ def study(s, count, output):
 
   if not anchors:
     raise ValueError('no paired building sites in this survey')
+  limit, clear_limit, reuse, core = safeguards(s, paths, trees, points, pad)
+  names = ('outlook', 'repair', 'reserve', 'relocate')
+  print(f'{len(anchors)} pairs, pad {shape[::-1] * s.cell} m, seed {s.seed}')
+  for name, original in [('reserve', None), ('relocate', built[1])]:
+    # With fixed demand, move only buildings that cross open lines
+    # or active pasture. Count meadow losses rather than vetoing.
+    ceiling = limit if original is None else clear_limit
+    decisions = reserve(s, points, shape, anchors, tree, level, earth,
+                        cover, ceiling, reuse, original)
+    accepted, reasons = zip(*decisions)
+    built.append(accepted)
+    print(name, {key: reasons.count(key) for key in sorted(set(reasons))})
+    np.savetxt(output / f'{name}-decisions.csv', reasons,
+               fmt='%s', header='decision')
+  built = np.array(built)
+  matched = built[2] >= 0
   # Store the round of construction so an obstructed ray counts just
   # once, even if it passes through several developments.
   vacant = len(anchors) + 1
-  rounds = np.full((2, *s.shape), vacant, np.int32)
-  print(f'{len(anchors)} pairs, pad {shape[::-1] * s.cell} m, seed {s.seed}')
-  for k, name in enumerate(('outlook', 'repair')):
-    ids = built[k]
-    rounds[k][pad(points[ids])] = np.arange(1, vacant)
-    print(name, 'cover m²', round(cover[ids].sum() * s.cell**2),
-          'cut + fill m³', round(earth[ids].sum() * s.cell**2))
+  rounds = np.full((len(names), *s.shape), vacant, np.int32)
+  roofs = np.full((len(names), vacant + 1), -np.inf)
+  for k, name in enumerate(names):
+    dates = np.flatnonzero(built[k] >= 0) + 1
+    ids = built[k, dates - 1]
+    rounds[k][pad(points[ids])] = dates
+    roofs[k, dates] = level[ids] + 5
+    for group, lots in [('all', ids), ('matched', built[k, matched])]:
+      print(name, group, len(lots),
+            'prior openings', np.count_nonzero(reuse[lots]),
+            'cover m²', round(cover[lots].sum() * s.cell**2),
+            'cut + fill m³', round(earth[lots].sum() * s.cell**2),
+            'meadow core m²', round(core[lots].sum() * s.cell**2))
+    locations = np.full((len(anchors), 3), np.nan)
+    locations[dates - 1, :2] = points[ids, ::-1] * s.cell
+    locations[dates - 1, 2] = level[ids]
     np.savetxt(output / (name + '.csv'),
-               np.column_stack((points[anchors, ::-1] * s.cell,
-                                points[ids, ::-1] * s.cell, level[ids])),
+               np.column_stack((points[anchors, ::-1] * s.cell, locations)),
                fmt='%.3f', delimiter=',', header='anchor_x,anchor_z,x,z,level')
-  roofs = np.column_stack((np.full(2, -np.inf), level[built] + 5,
-                           np.full(2, -np.inf)))
   losses = []
-  for row, col, line in public_views(s, paths[::8]):
+  witnesses = []
+  include = np.r_[False, matched, False]
+  for row, col, line, eyes, bearing in public_views(s, paths[::8]):
     dates = rounds[:, row, col]
-    blocked = roofs[np.arange(2)[:, None, None], dates] >= line
+    blocked = roofs[np.arange(len(names))[:, None, None], dates] >= line
     losses.append(np.where(blocked, dates, vacant).min(axis=2))
+    forest = forest_length(s, trees, row, col, line)
+    distance = (np.isfinite(line).sum(axis=1) + 1) * s.cell
+    witnesses.append(np.column_stack((eyes[:, ::-1] * s.cell, bearing * 7.5,
+                                      forest, distance,
+                                      (blocked & include[dates]).any(axis=2).T)))
   first = np.concatenate(losses, axis=1)
+  views = np.concatenate(witnesses)
+  header = ['x', 'z', 'degrees_from_east', 'forest_m', 'water_range_m']
+  header.extend('matched_' + name for name in names)
+  np.savetxt(output / 'views.csv', np.column_stack((views, (first < vacant).T)),
+             delimiter=',', fmt='%.3f', header=','.join([*header, *names]))
+  print('matched losses', *views[:, 5:].sum(axis=0).astype(int))
+  for metres in (0, 10, 30, 100):
+    clear = views[:, 3] <= metres
+    print('forest ≤', metres, 'm:', clear.sum(), 'rays, losses',
+          *(first[:, clear] < vacant).sum(axis=1), 'matched',
+          *views[clear, 5:].sum(axis=0).astype(int))
   print('trail rays to water', first.shape[1])
-  print('round,outlook,repair,only_outlook,only_repair')
+  print('round,outlook,repair,only_outlook,only_repair,reserve,relocate')
   for n in range(1, vacant):
-    a, b = first <= n
-    print(n, a.sum(), b.sum(), (a & ~b).sum(), (b & ~a).sum(), sep=',')
+    a, b, c, d = first <= n
+    print(n, a.sum(), b.sum(), (a & ~b).sum(), (b & ~a).sum(),
+          c.sum(), d.sum(), sep=',')
   base = np.uint8([221, 218, 178] - trees[:, :, None] *
                   np.array([148, 107, 96], np.float32))
   base[s.water > s.height] = (91, 158, 182)
   base[trail >= .35] = (86, 55, 26)
-  for k, name in enumerate(('outlook', 'repair', 'before')):
+  for k, name in enumerate((*names, 'before')):
     image = base.copy()
-    if k < 2:
+    if k < len(names):
       image[rounds[k] < vacant] = (211, 57, 29)
     Image.fromarray(image).save(output / f'{name}.png')
+    if k < len(names):
+      omitted = ~include[rounds[k]]
+      image[omitted] = base[omitted]
+      Image.fromarray(image).save(output / f'{name}-matched.png')
 
 
 if __name__ == '__main__':

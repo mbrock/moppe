@@ -14,6 +14,37 @@ idea down to the scale of a bench foot and a pile in the water.
 Read [The light across the water](viken-checkpoint.md) for what the
 first nine sites taught us and a proposal for the next visit.
 
+## Which clearing should stay empty?
+
+Run `tools/site-repair WORLD OUTPUT` with a finished fine-scale play cache
+(10 km at 4096 samples works). It reads the same survey without changing
+the game. Each row in the four plans represents the same commission.
+The first two plans establish the brief: build on a scenic outlook, or
+preserve it and choose the least wooded nearby lot. Both use a level
+Hola-sized rectangle, rounded to whole cells, with a 5 m roof.
+
+* `relocate` revisits the clearing plan before construction. Move a lot
+  only if it crosses a surveyed open view or active pasture. Keep the
+  original lot if no substitute fits within 300 m of the outlook. Each
+  new lot must leave every other project's reserved space intact.
+* `reserve` can decline. Protect all the outlooks, surveyed lines to
+  water, active pasture and the centres of open spaces where a 30 m
+  radius disk fits. Neither cut plus fill nor forest cover displaced
+  may exceed the corresponding outlook lot. A `nan` location means
+  no site passed. Compare `matched` maps for those commissions alone.
+
+Both prefer signs of prior human use (incomplete stand recovery with
+no recorded burn or current grazing). This does not establish damage.
+The decisions files distinguish refusals from unresolved conflicts.
+
+`views.csv` follows each test bearing from a trail sample at eye height
+to the furthest terrain-visible water within 500 m. The planners see
+different trail samples and compass bearings. A 1 means a roof crosses
+the line. `forest_m` estimates how far it passes through forest cover
+of at least 35% below an assumed 12 m canopy. Compare the open lines
+with the whole set: a building behind trees may never enter the view.
+These are correlated samples, not individual visitors or rendered frames.
+
 ## River lake landings
 
 The 80 km CPU play world (seed 123, 4096 samples, land v14) has **36
