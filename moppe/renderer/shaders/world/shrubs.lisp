@@ -268,7 +268,7 @@
                        (+ (* (swizzle p :x) sy) (* (swizzle p :z) cy))))
          (lean (botanical-lean (shoot-tilt (swizzle i1 :y))
                                (shoot-tilt (swizzle i1 :z)) hue (swizzle p :y)))
-         (wind (shoot-sway root flex (swizzle focus :w) (swizzle i1 :y)))
+         (wind (shoot-sway root flex (swizzle i1 :y)))
          (rel (+ (- root (swizzle focus :xyz)) offset lean wind)))
     (set-output clip-position
                 (clip (* light-view (vec4 rel 1.0)) (vec2 0.0 0.0)))))

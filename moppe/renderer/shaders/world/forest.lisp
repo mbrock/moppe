@@ -680,20 +680,6 @@
                     (if pine pine-bark
                         (if fell fell-bark (vec3 0.80 0.78 0.72)))))))))))
 
-;;; Wind sways the crown about its base; the trunk only bends near the top.
-(define-shader-function wind-offset (world bend flutter time)
-  (let* ((ph (+ (* (swizzle world :x) 0.043) (* (swizzle world :z) 0.051)))
-         (gust (+ (sin (+ (* time 1.13) ph))
-                  (* 0.45 (sin (+ (* time 2.63) (* ph 1.7) 1.3)))))
-         (bough (sin (+ (* time 3.90) (* ph 2.3) 0.7)))
-         (flick (sin (+ (* time 8.40) (* ph 13.0) (* (swizzle world :y) 1.9))))
-         (driven (+ 0.55 (* 0.45 (abs gust))))
-         (lean (* 0.26 bend))
-         (shake (* 0.11 (* flutter driven))))
-    (vec3 (+ (* 0.79 gust lean) (* (+ (* 0.62 bough) (* 0.44 flick)) shake))
-          (* -1.0 (+ (* 0.15 (abs gust) lean) (* 0.10 (abs bough) shake)))
-          (+ (* 0.53 gust lean) (* (- (* 0.47 bough) (* 0.38 flick)) shake)))))
-
 ;;; Fade the correction out before the boughs, keeping the tree's own
 ;;; lean above the buttress. Its inverse transpose fixes the bark normals.
 (define-shader-function root-shear (i3 trunk height)
@@ -777,12 +763,13 @@
          (wind-fade (wind-weight root (swizzle camera-position :xyz)))
          (prev-fade (wind-weight root (swizzle previous-camera-position :xyz)))
          (sway-now (if (> wind-fade 0.001)
-                       (* (wind-offset point bend flutter
+                       (* (wind-offset root point bend flutter
                                        (swizzle camera-position :w))
                           wind-fade)
                        (vec3 0.0 0.0 0.0)))
          (sway-prev (if (> prev-fade 0.001)
-                        (* (wind-offset point bend flutter (swizzle relief :z))
+                        (* (wind-offset root point bend flutter
+                                        (swizzle relief :z))
                            prev-fade)
                         (vec3 0.0 0.0 0.0)))
          (current (+ point sway-now))
@@ -1779,7 +1766,7 @@
          (rise (clamp y-frac 0.0 1.0))
          (fade (swizzle (buffer-element visible (+ inst (uint 4))) :x))
          (sway (if (> fade 0.001)
-                   (* (wind-offset point (* 0.28 (* rise rise))
+                   (* (wind-offset root point (* 0.28 (* rise rise))
                                    (* (swizzle v2 :z) 0.28)
                                    (swizzle focus :w))
                       fade)

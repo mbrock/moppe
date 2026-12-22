@@ -392,24 +392,23 @@
          (min (floor-cover xz a sizes-a)
               (min (floor-cover xz b sizes-b) (floor-cover xz c sizes-c)))))))
 
-;;; Coherent meadow wind field: broad directional gusts roll gracefully across
-;;; the field (always predominantly downwind with elastic relaxation) instead
-;;; of oscillating symmetrically or writhing along blade height.
+;;; The meadow takes the same broad pressure as the trees. Faster
+;;; fronts break up along the crosswind direction. The small eddies
+;;; turn the tips as they pass and die down in the lulls. Keep this
+;;; work in the tile or plant pass, once for each sample of time.
 (define-shader-function wind-gust (xz time)
-  (let* ((wdir (vec2 0.83 0.56))
-         (wperp (vec2 -0.56 0.83))
-         (p0 (- (* xz 0.036) (* wdir (* time 0.11))))
-         ;; Bands run across the wind. A rolling front overtakes the
-         ;; slower pressure field, flattening patches a few metres deep.
-         (broad (value-noise p0))
-         (p1 (vec2 (- (* (dot xz wdir) 0.212) (* time 0.696))
-                   (+ (* (dot xz wperp) 0.074) (* 0.65 broad))))
-         (wave (value-noise p1))
-         (front (smoothstep 0.35 0.74 (+ wave (* 0.20 (- broad 0.5)))))
-         (surge (+ 0.158 (* 0.414 broad) (* 0.424 front)))
-         (eddy (* (- (value-noise (+ (* xz 0.075) (* wperp (* time 0.10))))
-                     0.5)
-                  0.24)))
+  (let* ((down (dot xz (vec2 0.83 0.56)))
+         (across (dot xz (vec2 -0.56 0.83)))
+         (broad (wind-pressure xz time))
+         (p (vec2 (- (* down 0.212) (* time 0.69))
+                  (+ (* across 0.102) (* 0.65 broad))))
+         (front (smoothstep 0.34 0.84 (value-noise p)))
+         (q (vec2 (- (* down 0.56) (* time 1.17))
+                  (+ (* across 0.53) (* 0.38 front) (* time 0.19))))
+         (pulse (value-noise q))
+         (surge (+ 0.09 (* 0.42 broad) (* 0.34 front)
+                   (* 0.066 pulse)))
+         (eddy (* (- pulse 0.5) (+ 0.04 (* 0.15 surge)))))
     (vec2 surge eddy)))
 
 (define-shader-function fern-clump-id (id clump)
@@ -838,19 +837,16 @@
 (define-shader-program grass-tiles
   :compute grass-tiles-compute)
 
-;;; Calm coherent sway for a grass blade or flower vertex: pinned cleanly at
-;;; the root (bend=0), bowing gracefully with passing wind billows plus a
-;;; gentle individual tip breath.
-(define-shader-function blade-sway-gust (root bend flutter time surge eddy)
-  (let* ((rhash (+ (* (swizzle root :x) 1.73) (* (swizzle root :z) 2.31)))
-         (breath (sin (+ (* time 1.85) rhash)))
-         (lean (* 0.24 bend))
-         (drift (* 0.055 flutter (+ 0.45 (* 0.55 surge))))
-         (dx (+ (* 0.83 surge lean) (* -0.56 eddy lean)
-                (* 0.65 breath drift)))
-         (dz (+ (* 0.56 surge lean) (* 0.83 eddy lean)
-                (* -0.55 breath drift)))
-         ;; Arc-length preservation: bowing downwind lowers the tip naturally.
+;;; Individual stiffness stays with the root. All time dependence
+;;; comes from the two wind samples, including the flutter. There is
+;;; no shared tip oscillator to keep flowers swaying in a lull.
+(define-shader-function blade-sway-gust (root bend flutter surge eddy)
+  (let* ((phase (dot (swizzle root :xz) (vec2 8.21 13.41)))
+         (yielding (+ 0.91 (* 0.13 (sin phase))))
+         (lean (* 0.24 bend yielding))
+         (turn (* eddy (+ lean (* 0.22 flutter))))
+         (dx (- (* 0.83 surge lean) (* 0.56 turn)))
+         (dz (+ (* 0.56 surge lean) (* 0.83 turn)))
          (dy (* -0.26 surge surge lean)))
     (vec3 dx dy dz)))
 
@@ -868,11 +864,11 @@
 (define-shader-function shoot-tilt (packed)
   (- (/ (floor (/ packed 32768.0)) 255.0) 1.0))
 
-(define-shader-function shoot-sway (root flex time packed)
+(define-shader-function shoot-sway (root flex packed)
   (let* ((wind (* 512.0 (fract (/ packed 32768.0))))
          (surge (* (floor wind) 0.002))
          (eddy (* (- (* 64.0 (fract wind)) 31.0) 0.004)))
-    (blade-sway-gust root (* 0.42 flex) (* 0.14 flex) time surge eddy)))
+    (blade-sway-gust root (* 0.33 flex) (* 0.11 flex) surge eddy)))
 
 ;;; Tussocks caught on the loose rim grow in a narrow strip just
 ;;; outside the tread. Move the leaves of a crown together.
@@ -1330,12 +1326,10 @@
                  (rest (+ spine (* edge (* half-width across)) (* side curl)))
                  (sway-now (if (> t0 0.001)
                                (blade-sway-gust root bend flutter
-                                                (swizzle camera-position :w)
                                                 (swizzle d4 :x) (swizzle d4 :y))
                                (vec3 0.0 0.0 0.0)))
                  (sway-prev (if (> t0 0.001)
                                 (blade-sway-gust root bend flutter
-                                                 (swizzle relief :z)
                                                  (swizzle d4 :z) (swizzle d4 :w))
                                 (vec3 0.0 0.0 0.0)))
                  (current (+ rest sway-now))
@@ -2834,10 +2828,10 @@
          (last (swizzle relief :z))
          (now-offset (+ parted
                         (if floating (pad-bob hue-v now)
-                            (shoot-sway root flex now (swizzle i1 :y)))))
+                            (shoot-sway root flex (swizzle i1 :y)))))
          (then-offset (+ parted
                          (if floating (pad-bob hue-v last)
-                             (shoot-sway root flex last (swizzle i1 :z)))))
+                             (shoot-sway root flex (swizzle i1 :z)))))
          (current (+ (- root (swizzle camera-position :xyz)) now-offset))
          (slope (if fallen (swizzle i1 :yz) (vec2 0.0 0.0)))
          ;; A standing shoot shears horizontally with height. Apply

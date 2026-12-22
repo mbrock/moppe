@@ -430,6 +430,13 @@ checks through woodland and meadow, and
 [`tools/shrubs.shots`](../tools/shrubs.shots) for a pullback and long zoom
 on a riverbank in the 10 km world.
 
+One pressure field moves through the crowns and meadow at 3 m/s.
+The trunk samples it at the root and the boughs take up the motion
+with height. In the grass, small eddies turn the tips as gusts pass.
+The two wind samples packed in each plant drive both the bend and
+the flutter. The sun sees the same pose as the eye, and the previous
+sample drives the motion vectors. In a lull the flowers settle.
+
 * **Shoots.** `grass-tiles` culls a world lattice of 44 cm tiles. Each
   surviving tile caches habitat and wind once. Projected width and a
   stable rank thin its blades into seven indexed indirect draws, one to

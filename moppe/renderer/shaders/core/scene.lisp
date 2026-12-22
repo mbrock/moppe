@@ -36,22 +36,29 @@
 (define-shader-function byte-of (word shift)
   (/ (float (logand (shift-right word shift) (uint 255.0))) 255.0))
 
-;;; Plants lean with the gust and their boughs shake.
+;;; A field about twelve metres across, moving three metres a second.
+;;; A tree samples at its foot so the crown moves as a unit. The same
+;;; pressure passes through the meadow and small placed plants.
+(define-shader-function wind-pressure (xz time)
+  (let* ((air (- (* xz 0.083) (* (vec2 0.83 0.56) (* time 0.249)))))
+    (smoothstep 0.13 0.89 (value-noise air))))
+
+;;; Branches ring after a gust. Drive their amplitude and phase with
+;;; the local pressure rather than rocking every stem through vertical.
+(define-shader-function wind-offset (root world bend flutter time)
+  (let* ((pressure (wind-pressure (swizzle root :xz) time))
+         (phase (dot (swizzle world :xz) (vec2 0.24 0.37)))
+         (bough (sin (+ (* time 3.9) phase (* 2.6 pressure))))
+         (flick (sin (+ (* time 8.4) (* phase 4.1)
+                        (* (swizzle world :y) 1.9) bough)))
+         (lean (* 0.26 bend (+ 0.06 (* pressure (+ 0.87 (* 0.18 bough))))))
+         (shake (* 0.11 flutter (+ 0.13 (* 0.87 pressure)))))
+    (vec3 (+ (* 0.83 lean) (* (+ (* 0.62 bough) (* 0.44 flick)) shake))
+          (* -1.0 (+ (* 0.15 lean) (* 0.10 (abs bough) shake)))
+          (+ (* 0.56 lean) (* (- (* 0.47 bough) (* 0.38 flick)) shake)))))
+
 (define-shader-function in-wind (world bend flutter time)
-  (let* ((phase (+ (* (swizzle world :x) 0.043) (* (swizzle world :z) 0.051)))
-         (gust (+ (sin (+ (* time 1.13) phase))
-                  (* 0.45 (sin (+ (* time 2.63) (* phase 1.7) 1.3)))))
-         (bough (sin (+ (* time 3.9) (* phase 2.3) 0.7)))
-         (flick (sin (+ (* time 8.4) (* phase 13.0) (* (swizzle world :y) 1.9))))
-         (lean (* 0.26 bend))
-         (shake (* 0.11 (* flutter (+ 0.55 (* 0.45 (abs gust)))))))
-    (+ world
-       (vec3 (+ (* 0.79 (* gust lean))
-                (* (+ (* 0.62 bough) (* 0.44 flick)) shake))
-             (* -1.0 (+ (* 0.15 (* (abs gust) lean))
-                        (* 0.10 (* (abs bough) shake))))
-             (+ (* 0.53 (* gust lean))
-                (* (- (* 0.47 bough) (* 0.38 flick)) shake))))))
+  (+ world (wind-offset world world bend flutter time)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *mesh-varyings*
