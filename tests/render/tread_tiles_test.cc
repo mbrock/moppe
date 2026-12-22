@@ -390,7 +390,8 @@ namespace moppe::nhal::world::tread_test {
       TreadTiles tiles;
       MOPPE_CHECK (tiles.add (bank, eye, true));
       tiles.finish (pixels);
-      MOPPE_CHECK (tiles.cost () <= 4 * quads + 64 * pixels);
+      const auto h = std::min (2048u, pixels);
+      MOPPE_CHECK (tiles.cost () <= 4 * quads + h * h / 32u);
       MOPPE_CHECK (tiles.cost () > last);
       last = tiles.cost ();
       const auto grid = decode (tiles, quads);

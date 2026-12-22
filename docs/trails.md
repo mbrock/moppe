@@ -319,9 +319,13 @@ remain clear even after people stop tending it. The two numbers in
   collapse to the same samples. Each quad keeps its parent's diagonal.
   On an ungraded drive the parent is the pasture itself. Groups of
   eight by eight control points share the elevations at its corners.
-  Start with four corners per quad, then allow an extra 64 vertices
-  per vertical scene pixel (clamped to 384–2,048 rows). Use the actual
-  render size before temporal upsampling. One frame admits up to 24,576
+  Survey the path once there. Use the same triangle to place both
+  grain and light. Where the directions disagree at a fork, ease back
+  into the surface the material cache saw.
+  Start with four corners per quad and allow an extra *h*²/32 vertices.
+  Here *h* is the scene height before temporal upsampling, clamped to
+  384–2,048 rows. Halving both dimensions leaves a quarter as many
+  pixels for the fine triangles. One frame admits up to 24,576
   survey controls and 131,072 vertices in all. Increased demand relaxes
   the tolerance across the view. The distant survey remains intact.
 - [A ridden bike](../moppe/game/game_session_bike.cc) leaves a fresh

@@ -272,10 +272,13 @@ namespace moppe::nhal::world {
     void finish (unsigned pixels_high = 2048) {
       clear_batches ();
       // The control lattice always survives. Spend the extra vertices
-      // on details the scene resolution can carry. A large junction
-      // entering view must pay for its own parent nodes separately.
+      // in proportion to scene area. Two half-size edges cover a
+      // quarter as many pixels. Subpixel slivers can still launch a
+      // whole shading quad, even with no displacement to evaluate.
+      // Account for a large junction's parent nodes separately.
       const unsigned parents = 4 * unsigned (m_level.size ());
-      const unsigned refinement = 64 * std::clamp (pixels_high, 384u, 2048u);
+      const unsigned height = std::clamp (pixels_high, 384u, 2048u);
+      const unsigned refinement = height * height / 32u;
       const unsigned budget = std::min (vertices, parents + refinement);
       if (m_cost > budget)
         fit (budget);

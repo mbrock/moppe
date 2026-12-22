@@ -206,7 +206,7 @@ namespace moppe::nhal::world {
     Pipeline m_draw, m_draw_far, m_ribbon, m_cache_bake, m_gi_bake,
       m_shadow_pipeline, m_fine_blit;
     Pipeline m_portal, m_portal_far;
-    Pipeline m_tread, m_tread_floor, m_tread_caster, m_survey, m_field_survey;
+    Pipeline m_tread, m_tread_caster, m_survey, m_field_survey;
     PortalPatches m_portal_patches;
     render::TerrainParams m_params {};
     bool m_have = false;

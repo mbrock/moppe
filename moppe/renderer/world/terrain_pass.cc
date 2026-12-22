@@ -147,14 +147,6 @@ namespace moppe::nhal::world {
     ribbon.fragment = use_terrain_cache () ? s.tread[1] : s.tread_live[1];
     ribbon.label = "subdivided tread";
     m_tread = m_frame.scene_pipeline (ribbon);
-    ribbon.program = use_terrain_cache () ? &shaders::tread_floor::program
-                                          : &shaders::tread_floor_live::program;
-    ribbon.vertex =
-      use_terrain_cache () ? s.tread_floor[0] : s.tread_floor_live[0];
-    ribbon.fragment =
-      use_terrain_cache () ? s.tread_floor[1] : s.tread_floor_live[1];
-    ribbon.label = "subdivided field";
-    m_tread_floor = m_frame.scene_pipeline (ribbon);
     m_survey = device.create_compute_pipeline (
       { &shaders::tread_survey::program, s.tread_survey, "local survey" });
     m_field_survey = device.create_compute_pipeline (
@@ -1067,6 +1059,12 @@ namespace moppe::nhal::world {
     m_widest = 0;
     m_floor_radius = {};
     bool worn_field = false;
+    bool over_bore = false;
+    const auto pitch = .25f * m_params.scale[0] * u::m;
+    // Leave tunnel mouths to the terrain's portal pass. Window
+    // corners can be two parent cells beyond the displacement fade,
+    // and the aperture query reaches 11.5 m past either endpoint.
+    const auto aperture = 12.f * u::m + 1.415f * (4.75f * u::m + 2.f * pitch);
     for (auto* grid : { &m_roads, &m_paths, &m_short_paths })
       grid->instances.clear ();
     if (!m_have)
@@ -1213,24 +1211,29 @@ namespace moppe::nhal::world {
           if (kind == 0 || kind == 3 || kind == 4 ||
               ((kind == 1 || kind == 5) && m_road_buckets[profile]))
             add (s, reach, kind);
-          else if (detail && !worn_field && (kind == 1 || kind == 5)) {
+          else if (detail && !over_bore &&
+                   (kind == 6 || (!worn_field && (kind == 1 || kind == 5)))) {
             const auto& [x, z, u_end, v_end] = m_road_segments[stride * s];
             const auto a = plan_position (x, z);
             const auto b = plan_position (u_end, v_end);
             const auto centre = a + .5f * (b - a);
             const auto eye = plan (m_frame.params ().camera_pos);
             const auto d = terrain::nearest_image (centre, eye, period) - eye;
-            worn_field = length (d) < .5f * length (b - a) + 9.f * u::m;
+            const auto gap = length (d) - .5f * length (b - a);
+            if (kind == 6)
+              over_bore = gap < aperture;
+            else
+              worn_field = gap < 9.f * u::m;
           }
         }
       }
     }
-    if (worn_field && t.scale[0] == t.scale[2] &&
+    if (worn_field && !over_bore && t.scale[0] == t.scale[2] &&
         abs (m_frame.params ().ground_clearance) < 6.5f * u::m) {
       const auto first = m_tread_tiles.size ();
       if (const auto w =
             m_tread_tiles.field (plan (m_frame.params ().camera_pos),
-                                 .25f * t.scale[0] * u::m,
+                                 pitch,
                                  m_tyre_index != 0,
                                  &view)) {
         m_floor_radius = w->radius;
@@ -1337,7 +1340,7 @@ namespace moppe::nhal::world {
       draw_tread_tiles (false);
       if (m_floor_radius > meters_t {}) {
         m_frame.split_scene_pass ("terrain: field");
-        device.set_pipeline (m_tread_floor);
+        device.set_pipeline (m_tread);
         bind ();
         draw_tread_tiles (true);
       }

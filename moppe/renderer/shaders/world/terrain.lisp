@@ -3084,6 +3084,14 @@
            :history (vec4 (road-point-dir r) (road-point-passage r))
            :faint (road-point-faint r))))))
 
+;;; A survey triangle can span the last station or two directions
+;;; of a fork. A shortened interpolated tangent gives the latter
+;;; away. Let the cached surface carry the foot of those triangles.
+(define-shader-function field-agreement (measure history)
+  (let* ((d (swizzle history :xy)))
+    (* (smoothstep 0.78 0.99 (swizzle measure :x))
+       (smoothstep 0.87 0.992 (dot d d)))))
+
 ;;; A drop disturbs a few centimetres of standing water. Each
 ;;; packet expires before reaching the edge of its cell. Two sizes
 ;;; of cell, with fresh positions each time, scatter the impacts.
@@ -3145,7 +3153,10 @@
                                           (* 0.91 (swizzle roads :x))
                                           distance)))
                  (edge (- (abs road-side) road-half))
-                 (apron (swizzle run-info :z))
+                 ;; An ungraded patch carries a signed trail frame but
+                 ;; inherits the field's cover, lighting and camber.
+                 (field (< (swizzle run-info :z) 0.0))
+                 (apron (max 0.01 (swizzle run-info :z)))
                  (track (max 0.0 (swizzle run-info :w)))
                  (built (* reach (abs (swizzle paving :w))))
                  (tread (- 1.0 (smoothstep -0.10 -0.02 edge)))
@@ -3162,7 +3173,7 @@
           (normal ,(if ribbon-p
                        `(let* ((face (cross3 (derivative-x local-position)
                                              (derivative-y local-position))))
-                          (if (< (swizzle run-info :w) 0.0)
+                          (if (and (not field) (< (swizzle run-info :w) 0.0))
                               (normalize
                                 (mix (dry-ground-normal ,dry)
                                      (normalize (if (< (swizzle face :y) 0.0)
@@ -3225,7 +3236,7 @@
                                          (* loose corner))
                                     grit (* edge-w cover corner)))))
                          (precise (ground-finish-tint course)))
-                    (only-where (< (swizzle run-info :w) 0.0)
+                    (only-where (and (not field) (< (swizzle run-info :w) 0.0))
                         (mix granules precise share)
                       (let* ((meso (read-detail detail linear-repeat field-uv
                                                 *detail-meso* metres ,footprint))
@@ -3396,6 +3407,10 @@
           (history (tread-frame-history tread-reading))
           (rim (- (abs (swizzle tread-at :y)) (swizzle tread-at :z)))
           (trail-w (* (step 0.01 (swizzle tread-at :z))
+                      ,(if ribbon-p
+                           '(if field
+                                (field-agreement run-info way) 1.0)
+                           1.0)
                       (- 1.0 (smoothstep 0.024 0.068 ,footprint))
                       (- 1.0 (smoothstep 0.33 0.88 rim))
                       (- 1.0 snow-share) (- 1.0 puddle)))

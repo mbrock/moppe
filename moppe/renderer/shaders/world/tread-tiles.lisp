@@ -13,10 +13,10 @@
           (offset (* coords (swizzle window :z)))
           (p (+ origin offset))
           (xz (+ (- origin (swizzle camera-position :xz)) offset))
-          ;; Beyond 4.5 m plus one diagonal of a control quad the
-          ;; signed section cannot reach any displaced vertex.
-          (reach (+ 4.51 (* 1.415 (swizzle window :z))))
-          (sample (worn-way p (< (dot xz xz) (* reach reach))))
+          ;; Keep the survey to the mosaic's rim. The displaced mesh
+          ;; and its surface material read the same triangle, even
+          ;; beyond the 4.5 m reach of the actual relief.
+          (sample (worn-way p t))
           (lane (tread-frame-location sample))
           (on (swizzle lane :x))
           (half (swizzle lane :z)))
@@ -25,7 +25,9 @@
                        (- ,height (swizzle camera-position :y))
                        (swizzle xz :y) 0.01)
        :lane (vec4 (swizzle lane :xyz) 0.0)
-       :measure (vec4 0.0 on 0.0
+       ;; Negative shoulder distinguishes the ungraded patch. The
+       ;; first lane records how much of a triangle belongs to a path.
+       :measure (vec4 (step 0.01 half) on -1.0
                      (if (> half 0.0) (- -1.0 (tread-frame-faint sample))
                          0.0))
        :history (tread-frame-history sample))))
@@ -226,7 +228,9 @@
                      (contact (+ grains rut (swizzle trace :w))))
                 (if field
                     (* (- 1.0 (smoothstep 6.25 20.25 r2))
-                       (+ bed contact))
+                       (+ (* (field-agreement measure history)
+                             (+ bed grains rut))
+                          (swizzle trace :w)))
                     (+ (* (- 1.0 (smoothstep 25.0 81.0 r2)) bed)
                        (* (- 1.0 (smoothstep 8.0 36.0 r2))
                           contact)))))))
@@ -300,45 +304,3 @@
 (define-shader-program tread-shadow
   :vertex tread-shadow-vertex
   :fragment tread-shadow-fragment)
-
-;;; The ungraded section keeps all the ordinary ground material,
-;;; down to its cover and wetness. Only the sampled surface changes.
-(define-shader tread-floor-vertex
-    (:stage :vertex
-     :inputs ((vertex-index :uint :built-in :vertex-index)
-              (instance-index :uint :built-in :instance-index))
-     :outputs ((clip-position :vec4 :built-in :position)
-               (world :vec3 :location 0)
-               (local-position :vec3 :location 1)
-               (field-uv :vec2 :location 2)
-               (here :vec4 :location 3)
-               (then :vec4 :location 4))
-     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
-                 (terrain :uniform-block :binding 1 :members #.*terrain*)
-                 (ribbon :uniform-block :binding 2 :members #.*ribbon*)
-                 (tiles :storage-buffer :binding 6 :element :vec4)
-                 (nodes :storage-buffer :binding 8 :element :vec4)
-                 (detail :texture-2d :binding 3)
-                 (linear-repeat :sampler :binding 1)
-                 (contacts :storage-buffer :binding 12 :element :vec4)))
-  (let* ((rel (swizzle (ribbon-node-location (tile-surface)) :xyz))
-         (eye (swizzle camera-position :xyz))
-         (previous (swizzle previous-camera-position :xyz))
-         (position (+ rel eye))
-         (current (* view-proj (vec4 rel 1.0)))
-         (period (* (swizzle size :xy) (swizzle scale :xz))))
-    (set-output clip-position (clip current (swizzle temporal :zw)))
-    (set-output world position)
-    (set-output local-position rel)
-    (set-output field-uv (/ (swizzle position :xz) period))
-    (set-output here current)
-    (set-output then (* previous-view-proj (vec4 (+ rel (- eye previous)) 1.0)))))
-
-(define-shader-program tread-floor
-  :vertex tread-floor-vertex :fragment terrain-fragment)
-(define-shader-program tread-floor-guided
-  :vertex tread-floor-vertex :fragment terrain-fragment-guided)
-(define-shader-program tread-floor-live
-  :vertex tread-floor-vertex :fragment terrain-live-fragment)
-(define-shader-program tread-floor-live-guided
-  :vertex tread-floor-vertex :fragment terrain-live-fragment-guided)
