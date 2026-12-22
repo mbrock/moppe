@@ -205,11 +205,11 @@ namespace moppe::terrain {
           dirty_cells.emplace_back (static_cast<int> (wx),
                                     static_cast<int> (wz));
           // Keep engineered pad interiors free of snowpack mantle lift.
-          if (!pad.raise_bank && tread && idx < tread->size () &&
-              s.weight >= 0.75f * proportion[one]) {
+          if (!pad.raise_bank && !pad.landscaped && tread &&
+              idx < tread->size () && s.weight >= 0.75f * proportion[one]) {
             (*tread)[idx] = 1.0f * map::trail_influence[one];
           }
-          if (erosion && idx < erosion->size ()) {
+          if (!pad.landscaped && erosion && idx < erosion->size ()) {
             const meters_t cut_fill =
               abs (quantity_cast<isq::length> (s.delta));
             if (cut_fill > 0.12f * u::m) {

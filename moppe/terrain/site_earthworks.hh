@@ -43,6 +43,9 @@ namespace moppe::terrain {
     // A natural bank can rise to a shelf without cutting the hill
     // behind it or marking the whole shelf as a compacted tread.
     bool raise_bank = false;
+    // A landscaped garden keeps its turf: neither a compacted tread
+    // across the level interior nor a raw scar on the cut and fill.
+    bool landscaped = false;
   };
 
   struct EarthworkSample {

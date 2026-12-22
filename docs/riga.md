@@ -168,6 +168,24 @@ nix run .#blender -- -b models/riga.blend -P tools/figure/export_model.py -- rig
 clang-format -i moppe/shared/riga_model.hh
 ```
 
+## Where Hola Sauna stands
+
+Hola chooses its lot by the view from the plunge pools. From eye height
+on the deck it looks along 36 bearings, out to 4 km or a third of the
+map. It counts the open water it can see, how high the hills rise
+beyond 500 m and whether a bank closes in nearby. The gate side counts
+half because the lodge fills it. A quarter of the view in water already
+makes a lake setting. Water with hills scores more than either alone.
+Grading and the distance from the spawn still count against a lot.
+
+Where a road reaches, the gate faces it. The finest lot with room to
+park a car wins. Without a road, the search crosses the map in eight
+headings, then shifts and turns the six best places in finer steps. The
+pad is landscaped, so it keeps the ground cover instead of a compacted
+tread. On seed 123 at 10 km the spa stands on a peninsula in the lake
+under the Högsäter snowfield, at 7092 5004. The launch log prints
+`Hola Sauna at` with its frame, like the other sites.
+
 ## Edit Hola Sauna
 
 `models/hola.blend` is the editable source for the [Hola prototype](https://holasauna.com).

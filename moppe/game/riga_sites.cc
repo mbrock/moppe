@@ -114,7 +114,9 @@ namespace moppe::game {
         return true;
       }
 
-      void pad (SiteEarthworks& works, SurfaceElevation h) const {
+      void pad (SiteEarthworks& works,
+                SurfaceElevation h,
+                bool landscaped = false) const {
         works.add ({ .center = centre (),
                      .forward = basis.f,
                      .half_x = hx,
@@ -122,7 +124,8 @@ namespace moppe::game {
                      .corner_radius = 1.f * m,
                      .elevation = h,
                      .min_batter = 1.8f * m,
-                     .max_batter = 3.5f * m });
+                     .max_batter = 3.5f * m,
+                     .landscaped = landscaped });
       }
 
       void clear (PlacesPlan& places) const {
@@ -141,7 +144,11 @@ namespace moppe::game {
       plan_position_t home;
 
       meters_t distance (plan_position_t p) const {
-        return length (terrain::torus_offset (home, p, land.period));
+        return distance_between (home, p);
+      }
+
+      meters_t distance_between (plan_position_t a, plan_position_t b) const {
+        return length (terrain::torus_offset (a, b, land.period));
       }
 
       meters_t depth (plan_position_t p) const {
@@ -1139,14 +1146,80 @@ namespace moppe::game {
       }
     }
 
+    // What a guest sees from the plunge pools, in metres of grading it
+    // is worth: open water, a skyline of hills and a horizon that is
+    // not hemmed in. The gate side counts half; the lodge fills it.
+    meters_t outlook (const Survey& s,
+                      Basis b,
+                      SurfaceElevation floor,
+                      int azimuths,
+                      int samples) {
+      const auto eye = b.point ({}, -5.f * m);
+      const auto y = floor + 1.7f * m;
+      // Geometric steps from beyond the pad to four kilometres, so
+      // each step covers about the same angle of the view.
+      const auto reach = std::min (
+        4000.f * m, std::min (x_of (s.land.period), z_of (s.land.period)) / 3);
+      const auto ratio = cr::pow ((reach / (32.f * m)).numerical_value_in (one),
+                                  1.f / (samples - 1));
+      proportion_t water {}, skyline {}, closed {}, weights {};
+      auto shore = 900.f * m;
+      for (int a = 0; a < azimuths; ++a) {
+        const radians_t turn = 6.2831853f * u::rad * a / azimuths;
+        const auto dir = plan_unit_direction (
+          plan_value (b.f) * cos (turn) + plan_value (side (b.f)) * sin (turn));
+        const auto weight = (.75f - .25f * cos (turn)) * proportion[one];
+        auto horizon = -std::numeric_limits<float>::max () * grade[one];
+        int wet = 0;
+        grade_t far {};
+        auto d = 32.f * m;
+        for (int i = 0; i < samples; ++i, d *= ratio) {
+          const auto p = terrain::wrap (eye + along (dir, d), s.land.period);
+          const auto ground = s.land.ground (p);
+          const auto surface = s.land.water (p);
+          const auto pool = surface > ground + .3f * m;
+          const auto rise = (meters_t ((pool ? surface : ground) - y) / d)
+                              .numerical_value_in (one) *
+                            grade[one];
+          if (rise > horizon) {
+            if (pool) {
+              ++wet;
+              shore = std::min (shore, d);
+            }
+            if (d > 500.f * m)
+              far = std::max (far, rise);
+          }
+          horizon = std::max (horizon, rise);
+          if (d < 140.f * m && rise > .14f * grade[one])
+            closed = std::max (closed, weight);
+        }
+        water += weight * wet / samples;
+        skyline += weight * std::min (far.numerical_value_in (one) / .16f, 1.f);
+        weights += weight;
+      }
+      const auto sky = (skyline / weights).numerical_value_in (one);
+      // Water and hills together make the setting; either alone less.
+      // A quarter of the view in open water is a lake setting already.
+      const auto lake =
+        std::min (1.f, 4.f * (water / weights).numerical_value_in (one));
+      const auto view =
+        24.f * lake + 20.f * sky + 18.f * std::sqrt (lake * sky) +
+        10.f * (1.f - (shore / (900.f * m)).numerical_value_in (one)) -
+        8.f * closed.numerical_value_in (one);
+      return view * m;
+    }
+
     // The plan on holasauna.com is a 50 by 40 metre prototype, without
-    // a geographic address. Turn its south gate towards the local road.
+    // a geographic address. Turn its south gate towards the local road,
+    // and choose the lot with the finest outlook a car can still reach.
     std::optional<HolaSite> ranch (const Survey& s,
                                    const terrain::RoadNetwork& roads,
                                    std::uint32_t seed) {
-      std::optional<HolaSite> site;
-      std::optional<Plot> chosen;
-      auto best = infinity;
+      struct Lot {
+        Basis b;
+        meters_t road_z, cost;
+      };
+      std::vector<Lot> lots;
       const auto consider = [&] (Basis b, meters_t road_z) {
         const Plot pad { b, {}, {}, 27.f * m, 22.f * m };
         // Match the gate rather than the centre so the graded pad never
@@ -1154,38 +1227,57 @@ namespace moppe::game {
         const auto gate = b.point ({}, 23.f * m);
         const auto h = s.land.ground (gate);
         auto cost = s.distance (b.origin) * .0005f;
-        if (cost >= best ||
-            !pad.grid (9.f * m,
+        if (!pad.grid (9.f * m,
                        [&] (plan_position_t p) {
                          const auto rise =
                            abs (meters_t (s.land.ground (p) - h));
                          cost += rise * .08f;
-                         return cost < best && rise < 4.f * m &&
+                         return rise < 4.f * m &&
                                 s.land.water (p) < h - .3f * m;
                        }) ||
-            !s.room (pad))
+            s.depth (gate) >= meters_t {} || !s.room (pad))
           return;
-        if (s.depth (gate) >= meters_t {})
+        lots.push_back ({ b, road_z, cost - outlook (s, b, h, 12, 14) });
+      };
+      const auto height = [&] (const Lot& l) {
+        return s.land.ground (l.b.point ({}, 23.f * m));
+      };
+      std::optional<HolaSite> site;
+      std::optional<Plot> chosen;
+      const auto by_cost = [] (const Lot& a, const Lot& b) {
+        return a.cost < b.cost;
+      };
+      const auto settle = [&] {
+        // Every lot had a coarse look. Take a closer one at the best.
+        std::ranges::stable_sort (lots, by_cost);
+        const auto best =
+          std::span (lots).first (std::min<std::size_t> (lots.size (), 48));
+        for (auto& l : best)
+          l.cost += outlook (s, l.b, height (l), 12, 14) -
+                    outlook (s, l.b, height (l), 36, 40);
+        std::ranges::stable_sort (best, by_cost);
+        for (const auto& l : lots) {
+          const auto gate = l.b.point ({}, 23.f * m);
+          HolaSite candidate {
+            l.b.frame ({}, height (l)), s.ground (gate), -level (l.b.f), {}, {}
+          };
+          if (l.road_z > meters_t {}) {
+            std::vector<plan_position_t> walk;
+            if (!Garden::parking (s,
+                                  l.b,
+                                  l.road_z,
+                                  l.b.point (4.f * m, 26.f * m),
+                                  gate,
+                                  candidate.driveway,
+                                  walk))
+              continue;
+            for (const auto p : walk)
+              candidate.approach.push_back (s.ground (p));
+          }
+          chosen = Plot { l.b, {}, {}, 27.f * m, 22.f * m };
+          site = std::move (candidate);
           return;
-        HolaSite candidate {
-          b.frame ({}, h), s.ground (gate), -level (b.f), {}, {}
-        };
-        if (road_z > meters_t {}) {
-          std::vector<plan_position_t> walk;
-          if (!Garden::parking (s,
-                                b,
-                                road_z,
-                                b.point (4.f * m, 26.f * m),
-                                gate,
-                                candidate.driveway,
-                                walk))
-            return;
-          for (const auto p : walk)
-            candidate.approach.push_back (s.ground (p));
         }
-        best = cost;
-        chosen = pad;
-        site = std::move (candidate);
       };
       for (const auto& road : roads.roads) {
         if (!s.land.roads || road.kind != terrain::Road::Kind::Road ||
@@ -1210,14 +1302,48 @@ namespace moppe::game {
           next -= run;
         }
       }
-      if (!site)
+      settle ();
+      if (!site) {
+        // Without a road the gate may turn any way. Survey the whole map
+        // coarsely, then shift and turn the finest few until the pools
+        // face their view squarely.
+        const auto heading = [] (int k, int of) {
+          const radians_t a = 6.2831853f * u::rad * k / of;
+          return plan_unit_direction (Vec2 (cos (a), sin (a)));
+        };
+        lots.clear ();
         s.inland (seed, [&] (plan_position_t p) {
-          consider ({ p, garden_view () }, {});
+          for (int k = 0; k < 8; ++k)
+            consider ({ p, heading (k, 8) }, {});
         });
+        std::ranges::stable_sort (lots, by_cost);
+        const auto pitch = std::max (
+          22.f * m, std::max (x_of (s.land.period), z_of (s.land.period)) / 72);
+        std::vector<plan_position_t> spots;
+        for (const auto& l : lots) {
+          if (spots.size () == 6)
+            break;
+          if (std::ranges::none_of (spots, [&] (plan_position_t p) {
+                return s.distance_between (p, l.b.origin) < 2 * pitch;
+              }))
+            spots.push_back (l.b.origin);
+        }
+        for (const auto spot : spots)
+          for (int i = -3; i <= 3; ++i)
+            for (int j = -3; j <= 3; ++j)
+              for (int k = 0; k < 16; ++k)
+                consider (
+                  { terrain::wrap (
+                      spot + plan_displacement (i * pitch / 6, j * pitch / 6),
+                      s.land.period),
+                    heading (k, 16) },
+                  {});
+        settle ();
+      }
       if (site) {
         const auto& pad = *chosen;
         const auto& b = pad.basis;
-        pad.pad (s.works, s.land.ground (plan (site->arrival)));
+        pad.pad (s.works, s.land.ground (plan (site->arrival)), true);
         pad.clear (s.places);
         for (const auto p : site->driveway)
           s.places.clearings.push_back ({ at_height (p, {}), 3.4f * m });

@@ -818,6 +818,8 @@ namespace moppe::game {
       report ("Kalna", plot->plot);
       report ("garden gate", plot->gate);
     }
+    if (const auto& spa = riga.hola)
+      report ("Hola Sauna", spa->plot);
     {
       MOPPE_PROFILE_ZONE ("startup.build_riga_walk");
       riga_walk.build (riga, riga_ground);

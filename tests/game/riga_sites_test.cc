@@ -257,6 +257,39 @@ MOPPE_TEST (riga_never_builds_on_a_bridge_or_the_railway) {
   valley.check_path (next.kalna->path);
 }
 
+MOPPE_TEST (hola_leaves_the_plain_for_a_lake_and_faces_the_water) {
+  // Dry, level land round the spawn. Across the map a lake lies in a
+  // shallow bowl; the spa should be built on its shore, pools to it.
+  RigaValley valley;
+  valley.rivers.reaches.clear ();
+  valley.roads.roads.clear ();
+  valley.land.roads = nullptr;
+  const auto lake = plan_position (760.f * u::m, 700.f * u::m);
+  const auto period = valley.land.period;
+  valley.land.ground = [=] (plan_position_t p) {
+    const auto shore =
+      length (terrain::torus_offset (lake, p, period)) - 110.f * u::m;
+    return terrain::surface_elevation_point (
+      20.f * u::m + std::clamp (shore * .05f, -3.f * u::m, 1.f * u::m));
+  };
+  valley.land.water = [] (plan_position_t) {
+    return terrain::surface_elevation_point (19.5f * u::m);
+  };
+  const auto sites = valley.build ();
+  MOPPE_CHECK (sites.hola.has_value ());
+  const auto& h = *sites.hola;
+  const auto to_lake = terrain::torus_offset (plan (h.plot.at), lake, period);
+  MOPPE_CHECK (length (to_lake) < 220.f * u::m);
+  const auto& facing = direction_value (h.facing);
+  MOPPE_CHECK (dot (normalized (Vec2 (facing[0], facing[2])),
+                    plan_value (direction_of (to_lake))) > .5f);
+  for (const auto& p : h.approach) {
+    const auto at = plan (p);
+    MOPPE_CHECK (valley.works.ground (at, valley.land.ground (at)) >
+                 valley.land.water (at));
+  }
+}
+
 MOPPE_TEST (riga_finds_small_ponds_across_the_periodic_seam) {
   for (const auto seed : { 7u, 42u, 115u, 293u }) {
     RigaValley valley;
