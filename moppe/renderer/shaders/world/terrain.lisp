@@ -421,7 +421,8 @@
 (define-shader-abstraction road-nearest (segments index xz want)
   `(road-search ,segments ,index ,xz ,want nil))
 
-(define-shader-abstraction road-search (segments index xz want mode)
+(define-shader-abstraction road-search
+    (segments index xz want mode &optional axis)
   `(let* ((road-period (* (swizzle size :xy)
                           (vec2 (swizzle scale :x) (swizzle scale :z))))
           (road-p (- ,xz (* road-period (floor (/ ,xz road-period)))))
@@ -514,6 +515,14 @@
                                   (- lip priority (if (<= lip 0.0) 8.0 0.0))))
                            '(- (+ dist (* 7.0 is-path)) priority)))))
          ,(cond
+            ((eq mode :partner)
+             ;; Choose the other arm. The two adjoining segments of one
+             ;; curve often lie in this bucket too.
+             `(let* ((d (dot ,axis dir))
+                     (take (and (= kind 3.0) (< dist 11.5)
+                                (< (* d d) (* 0.96 len2))
+                                (< dist (swizzle best :x)))))
+                (if take (vec4 dist 0.0 0.0 (float s)) best)))
             ((eq mode :bench)
              ;; Accumulate the profiles of all arms of a walking junction,
              ;; regardless of which one won the paint or direction query.
@@ -879,6 +888,43 @@
           (+ (mix slope (* dir (dot dir slope)) w) (* rise (+ dr ds)))
           w)))
 
+;;; The crown of a paved apron continues under both arms. The edge
+;;; of its wearing course follows their smooth union. Evaluate the
+;;; actual bend of the companion segment here, at the same point,
+;;; even when the owner of the formation changes. The maximum fill
+;;; is one quarter of SPAN. Leave some of the stone shoulder exposed.
+(define-shader-abstraction paved-corner (spot arm)
+  `(let* ((main-dir (road-point-dir ,arm))
+          (mate (road-search road-segments road-index ,spot t :partner main-dir)))
+     (only-where (>= (swizzle mate :w) 0.0) 0.0
+       (let* ((other (road-point road-segments road-index ,spot mate))
+              (a (- (abs (road-point-across ,arm))
+                    (road-point-half-width ,arm)))
+              (b (- (abs (road-point-across other))
+                    (road-point-half-width other)))
+              (shoulder (min (road-point-shoulder ,arm)
+                             (road-point-shoulder other)))
+              (span (max 0.01 (min 3.8 (* 3.6 shoulder))))
+              ;; The round end of a spur reaches toward the opposite
+              ;; verge. Leave that side of a T exactly as it was.
+              (run (road-run road-index (swizzle mate :w)))
+              (along (road-point-along other))
+              (on (if (> run 0.0) (min along (- run along)) 3.0))
+              (dh (abs (- (road-point-centre ,arm)
+                          (road-point-centre other))))
+              (turn (* (smoothstep 0.05 2.2 on)
+                       (- 1.0 (smoothstep 1.6 3.2 dh))
+                       (- 1.0 (smoothstep 0.87 0.98
+                                (abs (dot main-dir (road-point-dir other)))))))
+              (ease (max 0.0 (- 1.0 (/ (abs (- a b)) span))))
+              (patch (+ (max 0.0 (- a b)) (* 0.25 span ease ease))))
+         (* turn (min (* 0.96 (road-point-shoulder ,arm)) patch))))))
+
+(define-shader-struct graded-apron
+  (section :vec4)
+  (flare :float)
+  (polish :float))
+
 ;;; See RoadSurface::apply_apron. The same packed patch belongs to
 ;;; every arm at a junction, even if a different ribbon won the pixel.
 ;;; X adjusts height. YZ is the lit gradient. W fades the old ruts.
@@ -898,7 +944,9 @@
                   (buffer-element road-index
                     (+ (road-data (max 0.0 (swizzle ,found :w)))
                        (uint 2))))))
-     (only-where (> data (uint 0)) empty-apron
+     (counted-fold (once (if (> data (uint 0)) (uint 1) (uint 0)) unused
+                       (make-graded-apron
+                         :section empty-apron :flare 0.0 :polish 0.0))
        (let* ((link (logand data (uint 1073741823)))
               (flags (shift-right data (uint 30)))
               (period (* (swizzle size :xy)
@@ -911,7 +959,9 @@
                       (bridge-approach ,road flags raw (swizzle road-shape :w))))
               (count (only-where (> link (uint 0)) (uint 0)
                        (buffer-element road-index link))))
-         (counted-fold (j count before ramp)
+         (counted-fold (j count previous
+                         (make-graded-apron
+                           :section ramp :flare 0.0 :polish 0.0))
            (let* ((at (+ link (uint 1) (* (uint 5) j)))
                   (ref (buffer-element road-index at))
                   (rear (= (mod ref (uint 2)) (uint 1)))
@@ -927,8 +977,10 @@
                   (inner (/ (float (logand (shift-right shape (uint 12))
                                            (uint 1023))) 32.0))
                   (outer (/ (float (shift-right shape (uint 22))) 16.0)))
-             (only-where (< r outer) before
-               (let* ((heights (buffer-element road-segments
+             (counted-fold (active (if (< r outer) (uint 1) (uint 0))
+                                      unused previous)
+               (let* ((before (graded-apron-section previous))
+                      (heights (buffer-element road-segments
                                                 (+ segment (uint 1))))
                       (h (if rear (swizzle heights :y) (swizzle heights :x)))
                       (axis (apron-pair (buffer-element road-index
@@ -961,6 +1013,14 @@
                                  (* crown fall)))
                       (amount (- 1.0 (smoothstep inner outer r)))
                       (w (* amount hold))
+                      (corner
+                        (only-where (and (= kind (uint 1))
+                                         (> (road-point-paved ,road) 0.5)
+                                         (< (abs (- (abs across)
+                                              (road-point-half-width ,road)))
+                                            1.8)
+                                         (> w 0.66))
+                            0.0 (paved-corner ,xz ,road)))
                       (change (- target (+ raw (swizzle before :x))))
                       (slope
                         ,(if lit
@@ -985,8 +1045,21 @@
                                (+ (mix (swizzle before :yz) fit w)
                                   (* change (+ dr ds))))
                             '(vec2 0.0 0.0))))
-                 (vec4 (+ (swizzle before :x) (* change w)) slope
-                       (mix (swizzle before :w) 1.0 w))))))))))
+                 (make-graded-apron
+                   :section (vec4 (+ (swizzle before :x) (* change w)) slope
+                                  (mix (swizzle before :w) 1.0 w))
+                   :polish
+                   ,(if lit
+                        `(let* ((arm (normalize (if rear
+                                                  (- (swizzle ends :xy) base)
+                                                  (- (swizzle ends :zw) base))))
+                                (sealed (= (swizzle heights :w) 3.0))
+                                (work (only-where (= kind (uint 1)) 0.0
+                                        (apron-polish p axis width arm sealed))))
+                           (mix (graded-apron-polish previous) work w))
+                        0.0)
+                   :flare (max (graded-apron-flare previous)
+                               (* corner (smoothstep 0.66 1.0 w))))))))))))
 
 ;;; How much of the ground's height a built road takes over: all of it to
 ;;; the shoulder's edge, blending back to the height field beyond.
@@ -1046,7 +1119,7 @@
                 (apron (road-apron ground-xz road-found road
                                     (road-section road seg-shape) nil))
                 (bed-height (mix field-height
-                                 (/ (+ (swizzle apron :x)
+                                 (/ (+ (swizzle (graded-apron-section apron) :x)
                                        (road-tread-height
                                          (road-point-centre road)
                                          (road-point-across road) seg-shape)
@@ -2132,7 +2205,7 @@
 ;;; GROUND is what lies there otherwise, in display space.
 (define-shader-function road-albedo
     (ground across along half-width shoulder paved is-track look work micro meso
-     edge-width run pixel)
+     edge-width run pixel retained)
   (let* ((d (abs across))
          (grain (swizzle micro :x))
          (fleck (swizzle meso :x))
@@ -2147,7 +2220,7 @@
          (tar (only-where (> paved 0.0) gravel
                 (marked-pavement
                   (pavement-coat along across half-width look work micro meso
-                                 edge-width run along pixel))))
+                                 edge-width run along pixel retained))))
          (margin (- d half-width))
          (ballast (ballast-color micro fleck margin paved edge-width))
          (lane-top (mix ballast tar (swizzle look :x)))
@@ -2505,13 +2578,18 @@
           (road-across (road-point-across road))
           (road-built (* (road-point-found road)
                          (- 1.0 (road-point-footpath road))))
+          (apron (road-apron ,world-xz road-found road
+                              (road-section road seg-shape) t))
+          (junction (graded-apron-section apron))
+          (top-width (+ (swizzle seg-shape :x) (graded-apron-flare apron)))
+          (retained (- 1.0 (swizzle junction :w)))
           ;; Finish the asphalt before opening the field layers. Its
           ;; crack and pothole gradients need room of their own.
           (asphalt-here
             (asphalt-where (> (* (road-point-paved road) road-built) 0.0)
                            (road-point-along road) road-across
-                           (swizzle seg-shape :x)
-                           (road-point-along road) ,footprint))
+                           top-width (road-point-along road)
+                           ,footprint retained))
           (paved-tread (* (road-point-paved road) road-built
                           (road-hold road-built 0.0 road-across seg-shape)))
           (look (asphalt-look asphalt-here))
@@ -2527,8 +2605,6 @@
                           (- 1.0 (smoothstep (+ road-tread 3.0)
                                              (+ road-tread 6.0)
                                              (abs road-across))))))
-          (junction (road-apron ,world-xz road-found road
-                                 (road-section road seg-shape) t))
           (road-slope (swizzle junction :yz))
           (road-normal (normalize (vec3 (* -1.0 (swizzle road-slope :x)) 1.0
                                         (* -1.0 (swizzle road-slope :y)))))
@@ -2640,10 +2716,10 @@
                      (base (junction-mouth ,world-xz road (swizzle junction :w)
                                            worked-ground micro (swizzle meso :x)))
                      (lane (road-albedo
-                             base road-across along half-width
+                             base road-across along top-width
                              (swizzle seg-shape :y) paved track look
                              (asphalt-work asphalt-here) micro meso road-edge
-                             run (vec2 road-edge road-edge))))
+                             run (vec2 road-edge road-edge) retained)))
                 (mix worked-ground lane cover))))
           (path-ground
             (only-where (and (not defer) (> (road-point-found road) 0.0)
@@ -2742,7 +2818,10 @@
                              (* gravel-share gravel-slope
                                 (- 1.0 (swizzle junction :w))))
                           asphalt-base-slope paved-tread))
-          (road-rough (mix (mix 0.94 0.76 rut) (asphalt-rough asphalt-here)
+          (buff (* (graded-apron-polish apron) (swizzle look :x)
+                   (+ 0.48 (* 0.69 (swizzle micro :x)))))
+          (road-rough (mix (mix 0.94 0.76 rut)
+                           (- (asphalt-rough asphalt-here) (* 0.17 buff))
                            (road-point-paved road)))
           (base-rough (mix (mix (ground-surface-rough surface) 0.79 bench) road-rough
                            tread-share)))
@@ -2952,7 +3031,8 @@
           (lifted (swizzle chips :z))
           (dust (swizzle fines :w))
           (tone (swizzle chips :w))
-          (track (swizzle run-info :w))
+          (track (if (> (swizzle paving :w) 0.0) 0.0
+                     (swizzle run-info :w)))
           (loose (road-grit (swizzle paving :x) (swizzle paving :y)
                             (swizzle paving :z) track))
           (cover (smoothstep 0.012 0.062
@@ -2992,7 +3072,8 @@
                                    paved edge))
               (lane (road-albedo base side along half-width (swizzle run-info :z)
                                  paved track look (asphalt-work ,tar)
-                                 ,micro meso edge (swizzle run-info :x) ,px)))
+                                 ,micro meso edge (swizzle run-info :x) ,px
+                                 1.0)))
          (make-dry-ground
            :path-ground lane :base-rough (mix 0.94 (asphalt-rough ,tar) paved)
            :dry-slope (vec2 0.0 0.0) :powder (vec2 0.0 0.0)
@@ -3240,14 +3321,17 @@
                  ;; inherits the field's cover, lighting and camber.
                  (field (< (swizzle run-info :z) 0.0))
                  (apron (max 0.01 (swizzle run-info :z)))
-                 (track (max 0.0 (swizzle run-info :w)))
+                 (track (if (> (swizzle paving :w) 0.0) 0.0
+                            (max 0.0 (swizzle run-info :w))))
                  (built (* reach (abs (swizzle paving :w))))
                  (tread (- 1.0 (smoothstep -0.10 -0.02 edge)))
                  (sealed (* reach (max 0.0 (swizzle paving :w))))
+                 (retained (if (> lift 0.5) 1.0 (swizzle way :w)))
                  (tar (asphalt-where (or (> lift 0.5)
                                          (and (> sealed 0.01) (< edge 0.10)))
                                      road-on road-side road-half
-                                     (swizzle run-info :y) ,footprint))
+                                     (swizzle run-info :y) ,footprint
+                                     retained))
                  (share (* sealed (swizzle (asphalt-look tar) :x)))
                  (,dry (ribbon-base ,dry ,footprint micro metres tar pixel))))
           ;; Carry the surveyed grade, bank and ruts right across the
@@ -4049,7 +4133,7 @@
                                        (road-point-paved road)
                                        (road-point-track road) look
                                        (vec4 0.25 0.0 1.0 0.0) micro meso
-                                       edge run pixel)))))
+                                       edge run pixel 1.0)))))
              (+ ,ground (* weight (- lane soil)))))))))
 
 ;;; Discard terrain fragments that cross the arched aperture of a rock tunnel
@@ -4427,7 +4511,8 @@
   (if (> paved 0.0)
       (let* ((on (vec2 along across))
              (level (paved-section along across half-width shoulder))
-             (look (asphalt-look (asphalt along across half-width along 0.06)))
+             (look (asphalt-look
+                     (asphalt along across half-width along 0.06 1.0)))
              (heave (* 0.006 (- (value-noise (* on (vec2 0.21 0.5))) 0.5)))
              (bump (* (swizzle look :x) (+ heave (* -0.034 (swizzle look :w)))))
              (rut (if (<= (abs across) (- half-width 0.055))
@@ -4485,6 +4570,8 @@
 (define-shader-struct ribbon-node
   (location :vec4)
   (lane :vec4)
+  ;; W records a path tag, the track flag on gravel, or the share
+  ;; carrying the neighbouring paint on a paved crossing.
   (measure :vec4)
   (history :vec4))
 
@@ -4576,7 +4663,8 @@
          (tread-edge (+ (swizzle seg-shape :x) (swizzle seg-shape :y)))
          (section (+ (road-tread-height (road-point-centre road)
                                         road-across seg-shape) relief))
-         (junction (road-apron xz found road section nil))
+         (apron (road-apron xz found road section nil))
+         (junction (graded-apron-section apron))
          (bench (road-point-bench road))
          (tread (if (> bench 0.5) (bench-level xz road)
                     (+ section (swizzle junction :x))))
@@ -4646,6 +4734,16 @@
                        (* built (road-point-paved road))
                        (* -1.0 built (- 1.0 (road-point-paved road))))
                    0.0)))
+         ;; At the overlap two meshes can alternate on the same grade.
+         ;; Give both the distance to the winning edge. A crossing
+         ;; carries the shared markings below, plus its own close stone.
+         (crossing (if (and (= road-kind 3.0) (= layer 0.0)
+                            (> built 0.5) (> (road-point-paved road) 0.5))
+                       (smoothstep 0.45 0.95 (swizzle junction :w)) 0.0))
+         (seal (- (abs road-across) (road-point-half-width road)))
+         (wider (max 0.0 (- (abs across) inst-half seal)))
+         (width (+ inst-half (graded-apron-flare apron)
+                   (* crossing wider)))
          (kept (if (or abutting on-deck (<= layer 0.0)) 0.0
                    (- 1.0 (swizzle junction :w))))
          (station-m (swizzle segment-info :z)))
@@ -4656,7 +4754,7 @@
       :lane (vec4 (if (= (swizzle found :w) seg)
                       (road-point-along road)
                       (+ station-m (* along-t len)))
-                  across inst-half layer)
+                  across width (+ layer crossing))
       ;; A 300 km odometer cannot measure a stripe's pixel footprint.
       ;; Unwrap its phase along just this one survey chord.
       :measure (vec4 (road-run road-index seg)
@@ -4664,7 +4762,7 @@
                      inst-shoulder (if (> bench 0.5)
                                        (path-tag (tread-print passage)
                                                  (road-point-faint road))
-                                       (if (= road-kind 4.0) 1.0 0.0)))
+                                       (if (= road-kind 4.0) 1.0 crossing)))
       ;; Store the paved displacement in units of 8 mm. Interpolating
       ;; through a path end then mixes bounded quantities in both uses.
       :history (vec4 (road-point-dir road)

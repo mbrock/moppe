@@ -6,6 +6,12 @@
 ;;; well as its wider gravel neighbourhood. One root ball at most per
 ;;; cell. There are exactly that many three-vector slots in the buffer.
 ;;; It shares the survey and contact plane used by the adjacent grass.
+(define-shader-function has-leaf (seed)
+  (>= (tree-hash seed (uint 19)) 0.51))
+
+(define-shader-function leaf-length (seed)
+  (+ 0.060 (* 0.048 (tree-hash seed (uint 17)))))
+
 (define-shader-abstraction gather-roots (lane)
   `(let* ((period (* (swizzle size :xy) (swizzle scale :xz)))
           (cells (max (floor (+ (* period 8.0) (vec2 0.5 0.5)))
@@ -32,24 +38,41 @@
               (on (road-point-along way))
               (passage (road-point-passage way))
               (faint (road-point-faint way))
-              (margin (path-margin place ac on hw faint passage))
+              (path (> (road-point-footpath way) 0.5))
+              (margin (if path (path-margin place ac on hw faint passage)
+                          (- (abs ac) hw)))
               (tuft (smoothstep -0.084 0.055 margin))
               (cluster (value-noise (* place 3.625)))
               (chance (* (mix 0.18 1.0 (smoothstep 0.21 0.72 cluster))
                          (smoothstep -0.098 0.034 margin)
-                         (- 1.0 (smoothstep 0.35 0.91 margin)))))
+                         (- 1.0 (smoothstep 0.35 0.91 margin))))
+              ;; A tideline just inside the seal and in the gravel.
+              ;; Air from passing traffic and the wheels themselves
+              ;; leave the middle bare. The cut also traps litter.
+              (paved (> (road-point-paved way) 0.5))
+              (drift (+ (* (if path 0.083 0.142)
+                           (smoothstep (if path -0.26 0.075) 0.21 margin)
+                           (- 1.0 (smoothstep 0.32 0.69 margin)))
+                        (if paved
+                            (* 0.137 (smoothstep -0.38 -0.19 margin)
+                               (- 1.0 (smoothstep -0.14 -0.06 margin)))
+                            0.0)))
+              (fallen (< (tree-hash seed (uint 53))
+                         (* drift (smoothstep 0.22 0.69 cluster)))))
          (when (and (> (road-point-found way) 0.5)
-                    (> (road-point-footpath way) 0.5)
-                    (< (tree-hash seed (uint 49)) chance))
+                    (or fallen
+                        (and path (< (tree-hash seed (uint 49)) chance))))
            (let* ((along (road-point-dir way))
                   (outward (* (if (< ac 0.0) -1.0 1.0)
                           (vec2 (- 0.0 (swizzle along :y)) (swizzle along :x))))
-                  (base (sward-plane place))
                   (level
-                    (if (> (road-point-bench way) 0.5)
-                        (bank-plane place way paint outward base)
-                        (+ base (vec3 (path-bed place ac on hw faint passage)
-                                      0.0 0.0))))
+                    (if path
+                        (let* ((base (sward-plane place)))
+                          (if (> (road-point-bench way) 0.5)
+                              (bank-plane place way paint outward base)
+                              (+ base (vec3 (path-bed place ac on hw faint
+                                                      passage) 0.0 0.0))))
+                        (swizzle (wayside-plane place way paint) :xyz)))
                   (p (vec3 (swizzle place :x) (swizzle level :x)
                            (swizzle place :y)))
                   (rel (- p eye))
@@ -62,12 +85,97 @@
                (let* ((slot (atomic-add arguments (uint 7) (uint 1)))
                       (dst (+ (uint (swizzle fan-options :w))
                               (* slot (uint 3)))))
+                 ;; One small occluder beneath the broadest fold of
+                 ;; the leaf. The tapered end and stem let light in.
+                 (when (and fallen (has-leaf seed)
+                            (> (swizzle fan-options :x) 0.5))
+                   (let* ((ax (vec2 (- 0.0 (swizzle outward :y))
+                                    (swizzle outward :x)))
+                          (rib (fallen-piece seed (uint 0) (uint 0) 0.42
+                                             ax outward (swizzle level :yz)))
+                          (fold (- (litter-piece-offset rib)
+                                   (vec3 0.0 0.005 0.0)))
+                          (centre (+ rel (* vigor fold)))
+                          (radius (* 0.223 vigor (leaf-length seed))))
+                     (scree-occupy centre radius)))
                  (set-buffer-element chips dst (vec4 rel (bit-cast :float seed)))
                  (set-buffer-element chips (+ dst (uint 1))
                                      (vec4 outward (swizzle level :yz)))
                  (set-buffer-element chips (+ dst (uint 2))
-                                     (vec4 vigor margin cluster tuft))))))))))
+                                     (vec4 vigor margin cluster
+                                           (if fallen -1.0 tuft)))))))))))
 
+
+;;; A fallen leaf keeps a folded midrib, two curled sides and its
+;;; petiole. The other stems are a scattering of broken twigs and
+;;; needles about the same snag. Each piece sits on the surveyed bed.
+(define-shader-struct litter-piece
+  (offset :vec3)
+  (normal :vec3)
+  (colour :vec3))
+
+(define-shader-function fallen-piece (ball stem side t0 along out tilt)
+  (let* ((bare (not (has-leaf ball)))
+         (vein (and (not bare) (= stem (uint 2))))
+         (piece (if vein (uint 0) stem))
+         (seed (tree-mix (+ ball (* (uint 1367131) piece))))
+         (u (tree-hash seed (uint 1)))
+         (w (tree-hash seed (uint 3)))
+         (v (tree-hash seed (uint 7)))
+         (hue (tree-hash ball (uint 17)))
+         (blade (and (not bare) (= piece (uint 0))))
+         (stalk (and (not bare) (= stem (uint 1))))
+         (twig (and bare (= stem (uint 0))))
+         (leaf (or blade stalk))
+         (base (* 6.283185 (tree-hash ball (uint 6))))
+         (angle (+ base (if leaf 0.0 (* 5.2 (- v 0.5)))))
+         (axis (+ (* along (cos angle)) (* out (sin angle))))
+         (right (vec2 (- 0.0 (swizzle axis :y)) (swizzle axis :x)))
+         (origin (if leaf (vec2 0.0 0.0)
+                     (+ (* along 0.225 (- u 0.5))
+                        (* out 0.105 (- w 0.5)))))
+         (span (if leaf (leaf-length ball)
+                   (* (if twig 0.17 0.091) (+ 0.46 (* 0.74 w)))))
+         (travel (* span (if stalk (* -0.37 t0) t0)))
+         (bow (* 4.0 t0 (- 1.0 t0)))
+         (arch (+ 0.035 (* 0.103 (tree-hash ball (uint 34)))))
+         (curl (* span bow (if blade arch (if twig 0.043 0.036))))
+         (sway (* span (if stalk 0.0 (* (- v 0.5) 0.19 bow))))
+         (rise (+ (if leaf 0.0026 0.001) curl))
+         (plan (+ origin (* axis travel) (* right sway)))
+         (up (normalize (vec3 (* -1.0 (swizzle tilt :x)) 1.0
+                              (* -1.0 (swizzle tilt :y)))))
+         (mid (= side (uint 0)))
+         (wing (if mid 0.0 (if (= side (uint 1)) -1.0 1.0)))
+         (fold (* t0 (+ 0.31 (* 1.08 hue))))
+         (blade-width (* span bow (+ 0.86 (* 0.39 w))
+                         (- 0.36 (* 0.216 t0))
+                         (+ 0.96 (* (if (< wing 0.0) -0.10 0.10)
+                                    (sin (* t0 17.0))))))
+         (r (* (if twig 0.0039 (if stalk 0.0011 0.00087))
+               (- 1.0 (* 0.81 t0))))
+         (dx (* wing (if vein (* r 1.24) (if blade blade-width r))))
+         (rib-height (* 0.0034 bow))
+         (dz (if blade
+                 (if vein (+ rib-height (if mid r (* -0.34 r)))
+                     (if mid rib-height
+                         (* dx (+ (* 0.145 (sin fold)) (* 0.14 (- u 0.5))))))
+                 (if mid r (* -0.65 r))))
+         (xz (+ plan (* right dx)))
+         (p (vec3 (swizzle xz :x) (+ (dot xz tilt) rise dz) (swizzle xz :y)))
+         (n (normalize (+ up
+                          (* (vec3 (swizzle right :x) 0.0 (swizzle right :y))
+                             (if blade (+ (* 0.27 wing) (* -0.15 (sin fold)))
+                                 (* 1.7 wing)))
+                          (* (vec3 (swizzle axis :x) 0.0 (swizzle axis :y))
+                             (if blade (* 1.12 (- t0 0.5)) 0.0)))))
+         (gold (mix (vec3 0.189 0.057 0.013) (vec3 0.615 0.328 0.042) hue))
+         (umber (mix (vec3 0.110 0.058 0.022) (vec3 0.413 0.222 0.098) w))
+         (lamina (* gold (if mid 1.03 0.76)
+                    (- 1.0 (* 0.38 (smoothstep 0.70 1.0 t0)))))
+         (tint (if blade (if vein (mix gold (vec3 0.87 0.62 0.18) 0.47)
+                              lamina) umber)))
+    (make-litter-piece :offset p :normal n :colour tint)))
 
 ;;; Eight tapered fibres in a crown. Each has a triangular section
 ;;; at eight stations on a curve. The section rotates with the tangent.
@@ -140,10 +248,6 @@
                       (* bend slender (sin angle)))))
          (shrink (swizzle soil :x))
          (local (+ (vec3 (swizzle plan :x) y (swizzle plan :y)) rad))
-         (rel (+ (swizzle centre :xyz) (* shrink local)))
-         (here-clip (* view-proj (vec4 rel 1.0)))
-         (previous (+ rel (- (swizzle camera-position :xyz)
-                             (swizzle previous-camera-position :xyz))))
          (green (vec3 0.109 0.127 0.028))
          (straw (mix (vec3 0.285 0.175 0.065)
                      (vec3 0.614 0.456 0.211) w))
@@ -151,12 +255,22 @@
          (husk (mix green straw dry))
          (root (mix (vec3 0.177 0.092 0.041)
                     (vec3 0.469 0.277 0.128) u))
-         (tint (if torn root husk)))
+         (tint (if torn root husk))
+         (fallen (< (swizzle soil :w) 0.0))
+         (part (counted-fold (once (if fallen (uint 1) (uint 0)) unused
+                      (make-litter-piece :offset local :normal normal
+                                         :colour tint))
+                 (fallen-piece ball stem side t0 along out tilt)))
+         (rel (+ (swizzle centre :xyz) (* shrink (litter-piece-offset part))))
+         (here-clip (* view-proj (vec4 rel 1.0)))
+         (previous (+ rel (- (swizzle camera-position :xyz)
+                             (swizzle previous-camera-position :xyz)))))
     (set-output clip-position (clip here-clip (swizzle temporal :zw)))
     (set-output relative rel)
-    (set-output reflectance (* tint (mix 0.51 1.1 (smoothstep 0.0 0.60 t0))))
-    (set-output radial normal)
-    (set-output transmission (if torn 0.11 (+ 0.06 (* 0.46 t0))))
+    (set-output reflectance
+      (* (litter-piece-colour part) (mix 0.51 1.1 (smoothstep 0.0 0.60 t0))))
+    (set-output radial (litter-piece-normal part))
+    (set-output transmission (if (or torn fallen) 0.11 (+ 0.06 (* 0.46 t0))))
     (set-output here here-clip)
     (set-output then (* previous-view-proj (vec4 previous 1.0)))))
 

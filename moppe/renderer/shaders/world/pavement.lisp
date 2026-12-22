@@ -104,6 +104,36 @@
              (at (- d drift)))
         (vec2 (- (abs at) 0.76) (if (< at 0.0) -1.0 1.0))))))
 
+;;; On the shared crown the wheels still burnish the exposed stone.
+;;; Offset both tracks from a turn tangent to the two outgoing rays.
+;;; The centre C on their bisector stands one radius from both lines.
+;;; Beyond either tangent point follow that straight lane. This signed
+;;; distance and its first derivative agree there.
+(define-shader-function turn-distance (p u v radius sine)
+  (let* ((c (* (+ u v) (/ radius sine)))
+         (q (- p c))
+         (ahead (max 0.0 (max (dot q u) (dot q v)))))
+    (- radius (sqrt (max 0.0 (- (dot q q) (* ahead ahead)))))))
+
+(define-shader-function axle-pass (dist lane)
+  (let* ((d (abs (- (abs (- (abs dist) lane)) 0.76))))
+    (- 1.0 (smoothstep 0.045 0.54 d))))
+
+(define-shader-function apron-polish (p axis half arm paved)
+  (let* ((lane (if (< half 2.85) 0.0 (min 2.1 (* 0.55 half))))
+         (cosine (dot axis arm))
+         (sine (sqrt (max 0.01 (- 1.0 (* cosine cosine)))))
+         (across (- (* (swizzle axis :x) (swizzle p :y))
+                    (* (swizzle axis :y) (swizzle p :x))))
+         (main (* 0.63 (axle-pass across lane)))
+         (turn (only-where (and paved (> sine 0.28)) 0.0
+                 (let* ((radius (max 5.2 (* 1.74 half)))
+                        (a (turn-distance p axis arm radius sine))
+                        (b (turn-distance p (* -1.0 axis) arm radius sine)))
+                   (* 0.36 (max (axle-pass a lane) (axle-pass b lane))
+                      (smoothstep 0.28 0.55 sine))))))
+    (max main turn)))
+
 ;;; A quartic hollow and twice as broad a swell carry the same
 ;;; volume. Return height, transverse slope and rut depth in metres.
 (define-shader-function paved-flow (along across wheel)
@@ -150,31 +180,35 @@
          (c (value-noise (vec2 (* 16.8 along) (* 0.52 across)))))
     (+ (* 0.036 (- a 0.5)) (* 0.020 (- b 0.5)) (* 0.010 (- c 0.5)))))
 
-(define-shader-function asphalt (along across half-width station footprint)
+;;; The grader cuts out the old lanes at a junction. Their weathering
+;;; goes with them, just as their wheel ruts do in the road section.
+(define-shader-function asphalt
+    (along across half-width station footprint retained)
   (let* ((on (vec2 along across))
          (d (abs across))
          ;; Where it is old, and the wheel paths.
          (old (smoothstep 0.35 0.55 (value-noise (+ (* on 0.08)
                                                     (vec2 3.7 9.1)))))
          (wheel (paved-wheel along across half-width))
-         (wear (- 1.0 (smoothstep 0.062 0.41 (abs (swizzle wheel :x)))))
+         (wear (* retained
+                  (- 1.0 (smoothstep 0.062 0.41 (abs (swizzle wheel :x))))))
          ;; The edge, crumbling into the sand, and the ravelled strip
          ;; inside it where the stones have come loose.
          (crumble (+ half-width
                      (only-where (< (abs (- d half-width)) 0.68) 0.0
                        (wearing-edge along across))))
          (cover (road-cover d crumble (max (* 0.5 footprint) 0.007)))
-         (ravel (* (- 1.0 (smoothstep 0.1 0.6 (- crumble d)))
+         (ravel (* retained (- 1.0 (smoothstep 0.1 0.6 (- crumble d)))
                    (+ 0.4 (* 0.6 old))))
          ;; Patches, cut in and laid newer, standing a little proud.
          (pn (value-noise-gradient (+ (* on (vec2 0.07 0.3)) (vec2 5.1 2.3))))
          (pn (vec3 (swizzle pn :x) (* (swizzle pn :yz) (vec2 0.07 0.3))))
-         (patch (smoothstep 0.68 0.74 (swizzle pn :x)))
-         (patch-slope (* 0.006 (step-slope pn 0.68 0.74)))
+         (patch (* retained (smoothstep 0.68 0.74 (swizzle pn :x))))
+         (patch-slope (* retained 0.006 (step-slope pn 0.68 0.74)))
          ;; Potholes in the wheel paths and by the edge, where it is old.
          (where (* (max wear (smoothstep (- half-width 1.0)
                                          (- half-width 0.3) d))
-                   old (- 1.0 patch)))
+                   retained old (- 1.0 patch)))
          ;; Both the hole and its slope carry WHERE. A new lane or
          ;; a mended patch needs none of the three noise octaves.
          (hn (only-where (> where 0.0) (vec3 0.0 0.0 0.0)
@@ -194,7 +228,7 @@
          ;; Sealing is poured by hand, wider and narrower as it goes.
          (half (mix 0.0025 (mix 0.008 0.016 (value-noise (* on 1.3))) seal))
          (blocks
-           (only-where (> old 0.0) 0.0
+           (only-where (> (* old retained) 0.0) 0.0
              (* old old (slab-break along across station half footprint)
                 (resolved 0.9 footprint))))
          (alligator
@@ -207,11 +241,12 @@
          (joint (* (swizzle split :z)
                    (road-cover (swizzle split :x) (swizzle split :y)
                                (* 0.5 footprint))))
-         (crack (* (- 1.0 hole) (- 1.0 patch) cover
+         (crack (* retained (- 1.0 hole) (- 1.0 patch) cover
                    (max (max blocks alligator) joint)))
          (polish (* wear (+ 0.29 (* 0.28 old) (* 0.31 (swizzle pn :x))
                            (* 0.20 (value-noise (* on (vec2 1.28 5.2)))))))
-         (rough (mix (mix (mix (mix (mix 0.79 0.593 polish) 0.62 patch)
+         (binder (mix 0.748 0.79 retained))
+         (rough (mix (mix (mix (mix (mix binder 0.593 polish) 0.62 patch)
                                0.88 ravel)
                           0.32 (* crack seal))
                      0.92 hole)))
@@ -227,22 +262,23 @@
 ;;; IF accepts scalar and vector results. Carry the whole finish through
 ;;; the conditional so each caller can use its colour, relief and grit.
 (define-shader-abstraction asphalt-where
-    (test along across half-width station footprint)
+    (test along across half-width station footprint retained)
   `(counted-fold (once (if ,test (uint 1) (uint 0)) unused
        (make-asphalt :slope (vec2 0.0 0.0)
                      :look (vec4 0.0 0.0 0.0 0.0)
                      :work (vec4 0.0 0.0 1.0 0.0)
                      :rough 0.9 :grit 0.0))
-     (asphalt ,along ,across ,half-width ,station ,footprint)))
+     (asphalt ,along ,across ,half-width ,station ,footprint ,retained)))
 
 (define-shader-function road-marking
-    (along across half-width run paint-on paint-pixel)
+    (along across half-width run paint-on paint-pixel retained)
   (let* ((d (abs across))
-         ;; Stop both stripes short of a junction. The through road
-         ;; keeps its markings. The joining road begins a dash later.
+         ;; The joining lane starts a dash later. The white edge can
+         ;; follow the full radius around a shared paved corner.
          (painted (if (> run 0.0)
                       (smoothstep 7.0 9.0 (min along (- run along))) 1.0))
-         (is-highway (* painted (smoothstep 3.5 3.9 half-width)))
+         (edge-paint (max painted (- 1.0 retained)))
+         (is-highway (smoothstep 3.5 3.9 half-width))
          ;; A pixel can cover a metre down a lane yet only centimetres
          ;; across it. Keep those filters separate.
          (across-px (max 0.0025 (swizzle paint-pixel :y)))
@@ -258,25 +294,26 @@
                                   0.060 across-px))
          ;; Flakes break away where the mineral aggregate shows through.
          ;; Retain broad weathering after individual chips stop resolving.
-         (stripe (max center-stripe (* 0.98 edge-stripe))))
+         (stripe (max (* painted center-stripe)
+                      (* 0.98 edge-paint edge-stripe))))
     (* is-highway stripe (- 1.0 (smoothstep 0.28 0.85 across-px)))))
 
 ;;; Return the unmarked surface and how much the paint crew laid down.
 ;;; The cache keeps the mean coverage. A close view resolves the film.
 (define-shader-function pavement-coat
     (along across half-width look work micro meso edge-width run
-     paint-on paint-pixel)
-  (let* ((d (abs across))
-         (grain (swizzle micro :x))
+     paint-on paint-pixel retained)
+  (let* ((grain (swizzle micro :x))
          (fleck (swizzle meso :x))
          (pebble (swizzle micro :w))
          (wear (swizzle work :x))
          ;; A paved lane: old asphalt bleached pale by the sun, its stones
          ;; showing through, darker where it has been patched or lies damp,
-         ;; worn lighter in the wheel paths, with fallen leaves drifted
-         ;; toward its edges; the edge crumbles into a strip of sand.
+         ;; worn lighter in the wheel paths. The edge crumbles into
+         ;; a strip of sand where gather-roots collects fallen leaves.
          (on (vec2 along across))
-         (tone (value-noise (* on 0.35)))
+         (tone (mix (+ 0.44 (* 0.31 (- grain 0.5)))
+                    (value-noise (* on 0.35)) retained))
          (mended (* 0.8 (swizzle work :y)))
          (tar (mix (* (mix (vec3 0.367 0.326 0.272)
                            (vec3 0.436 0.396 0.334) tone)
@@ -286,14 +323,6 @@
          (tar (mix tar (vec3 0.56 0.54 0.51)
                    (* 0.12 (stone-face pebble)
                       (smoothstep 0.75 0.90 (stone-tone pebble)))))
-         ;; Leaves a hand or two across, fewer where the wheels sweep the lane,
-         ;; given up where a pixel spans several.
-         (fallen
-           (only-where (< edge-width 0.05) 0.0
-             (* (smoothstep 0.80 0.84 (value-noise (* on 19.0)))
-                (+ 0.1 (* 0.9 (smoothstep 1.0 2.5 d)))
-                (smoothstep 0.3 0.8 (value-noise (* on 0.5)))
-                (- 1.0 (smoothstep 0.015 0.05 edge-width)))))
          ;; Its cracks: open ones dark, sealed ones a band of black
          ;; bitumen; a pothole's floor the gravel under it.
          (tar (* tar (- 1.0 (* 0.22 (swizzle look :y)))))
@@ -307,11 +336,8 @@
                                                             (swizzle look
                                                                      :w))))))
                    (swizzle look :w)))
-         (tar (mix tar (mix (vec3 0.34 0.21 0.12) (vec3 0.52 0.36 0.18)
-                            (value-noise (* on 5.3)))
-                   (* 0.38 fallen (- 1.0 (swizzle look :w)))))
          (stripe (road-marking along across half-width run
-                               paint-on paint-pixel))
+                               paint-on paint-pixel retained))
          (scuff (only-where (> stripe 0.0) 0.0
                   (mix 0.82 0.99 (value-noise (* on (vec2 0.42 2.8))))))
          (pit (* (smoothstep 0.60 0.87 (+ grain (* 0.16 fleck)))
@@ -395,10 +421,13 @@
                     (read-detail detail linear-repeat field-uv
                                  *detail-meso* metres ,foot)))
             (work (asphalt-work tar))
-            (coat (pavement-coat road-on road-side road-half look work
+            (laid (pavement-coat road-on road-side road-half look work
                                  micro meso (max (* 0.75 ,foot) 0.003)
                                  (swizzle run-info :x)
-                                 (swizzle stripe :x) pixel)))
+                                 (swizzle stripe :x) pixel retained))
+            (coat (mix laid (vec4 ,base 0.0)
+                       (* (max 0.0 (swizzle run-info :w))
+                          (- 1.0 (smoothstep -1.2 -0.56 edge))))))
        (counted-fold (once (if (< ,foot 0.037) (uint 1) (uint 0)) unused
             (make-ground-finish :tint (marked-pavement coat)
                                 :slope (vec2 0.0 0.0)
@@ -432,10 +461,13 @@
                  (let* ((stone (rolled-at uv lod))
                         (line (road-marking ,along ,side ,half
                                 (swizzle ,run :x) (swizzle ,run :y)
-                                (vec2 0.007 0.007)))
+                                (vec2 0.007 0.007) (swizzle ,parent :y)))
                         (coat (only-where (> line 0.0) 0.0
                                 (swizzle (marking-at uv lod) :z))))
-                   (+ (swizzle stone :z) (* line coat)))))
+                   (+ (swizzle stone :z)
+                      (* line coat
+                         (- 1.0 (* (max 0.0 (swizzle ,run :w))
+                                   (- 1.0 (smoothstep -1.2 -0.56 d)))))))))
           (bed (only-where (< cover 1.0) 0.0
                  (let* ((rock (grit-at phase (- lod 0.9)))
                         (sand (sand-at phase (+ lod 1.1)))

@@ -35,11 +35,14 @@ namespace moppe::nhal::world {
     constexpr std::uint32_t chip_header = 5;
     constexpr auto chip_counts = chip_header + chip_cells;
     constexpr auto chip_tail = chip_offset + chip_cells * chip_slots;
-    constexpr auto fibre_offset = chip_tail + 4u * chip_limit;
+    // A fallen leaf can leave one small shadow in the same four
+    // bins as a stone. Reserve for a leaf in every fibre cell.
+    constexpr auto fibre_cells = 64u * 64u;
+    constexpr auto fibre_offset = chip_tail + 4u * (chip_limit + fibre_cells);
     static_assert (fibre_offset * 16u % 256u == 0u);
     // gather-roots reserves one tuft at most in each of 64 x 64
     // cells. Keep the two indirect draws in the same argument block.
-    constexpr auto chip_lanes = fibre_offset + 3u * 64u * 64u;
+    constexpr auto chip_lanes = fibre_offset + 3u * fibre_cells;
     constexpr auto fibre_args = 6 * sizeof (std::uint32_t);
 
     // Every fibre has eight triangular sections along a bending stem.

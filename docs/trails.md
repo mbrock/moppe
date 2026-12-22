@@ -308,6 +308,12 @@ remain clear even after people stop tending it. The two numbers in
   signed distance from the fluctuating edge. A pair of lobes takes
   a bite out of the bank and builds a lip outside it. Stones, the
   roots exposed in the cut and last year's leaves use that margin.
+  [The bank](../moppe/renderer/shaders/world/bank-fibres.lisp) can
+  catch twigs, needles and folded leaves in the same 125 mm cells.
+  A leaf takes three of the eight stems, for the blade, stalk and
+  midrib. The contact grid carries one small occluder beneath the
+  broad fold. At the road, fit that litter to the crossfall and let
+  it collect on both sides of the broken seal.
 - The survey also records the passage that made the line. A bike
   leaves one track, a drive or rally stage a pair. A faint desire
   path or the walk from parking to a gate holds alternating heel and
@@ -394,6 +400,15 @@ even when the two tyres leave different depths. The ridges fall away
 over 29 cm on either side. At close range the triangles replace just
 the interpolated wheel displacement. They keep the camber, frost heave
 and joins from the surveyed road.
+
+At a paved junction, round the inside of the turn by taking a smooth
+minimum of the two signed distances to the sealed edges. Limit the
+extra width to the gravel already raised by the apron. Carry the line
+round that corner and stop the side road's dashes short of the through
+lane. The grader removes the old hollows. On the shared crown the
+next wheels polish the stone along arcs tangent to both roads. The
+turning traces describe wear in the finish. The height under the tyre
+still comes from the common surveyed apron.
 
 Rain can fill the low side of a wheel path. Measure the available head
 to the lower ridge, taking out the camber, the fall along the road and
