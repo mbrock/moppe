@@ -182,9 +182,11 @@ Where a road reaches, the gate faces it. The finest lot with room to
 park a car wins. Without a road, the search crosses the map in eight
 headings, then shifts and turns the six best places in finer steps. The
 pad is landscaped, so it keeps the ground cover instead of a compacted
-tread. On seed 123 at 10 km the spa stands on a peninsula in the lake
-under the Högsäter snowfield, at 7092 5004. The launch log prints
-`Hola Sauna at` with its frame, like the other sites.
+tread. On seed 123 at 10 km the CPU reference land puts the spa on a
+peninsula in the lake under the Högsäter snowfield, at 7092 5004.
+Chapel's GPU land puts it on a lakeshore facing a snowy massif, at
+9315 4402. The launch log prints `Hola Sauna at` with its frame, like
+the other sites.
 
 ## Edit Hola Sauna
 

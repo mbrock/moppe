@@ -1,0 +1,6 @@
+# Golden hour at the lake, 17:36. Run with MOPPE_DAY=0.
+world seed 123 resolution 4096 profile play km 10
+shot lake eye 9498.40 73.12 4218.30 heading -45.0 pitch -4.4 fov 38 hold 8 sway 0 fade 0 push 30 above 45
+shot water eye 8794.55 67.12 4402.15 heading 90.0 pitch -1.3 fov 28 hold 6 sway 0 fade 0 push 60 above 30
+shot descent eye 9314.55 75.12 4512.15 heading 180.0 pitch -10.3 fov 50 hold 6 sway 0 fade 0 push 25 rise -10 above 42
+shot pools eye 9254.55 60.12 4422.15 heading 111.0 pitch -6.1 fov 35 hold 6 sway 0 fade 0 truck 15

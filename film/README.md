@@ -29,6 +29,24 @@ Use `--size 1920x1080` and `--seconds` 29, 49, 29 and 64 respectively.
 The recipe fixes each roll's duration. Save the returned MP4s under the
 names above and run the edit locally. See [publishing](../docs/site.md).
 
+## Hola Sauna
+
+A 43-second trailer of [Hola Sauna](https://holasauna.com) at its lake
+on seed 123, 10 km. The [roll](hola) frames the spa on Chapel's GPU land
+at golden hour (17:36) and in the afterglow (18:27), then walks from
+reception to the steam in Sauna 01 at 17:24. Submit one GPU ticket and
+cut it with the [edit](hola.py), which scores plucked strings without
+drums from the day score and adds the HOLA SAUNA title.
+
+```sh
+tools/gpu record hola-trailer --seconds 60 --size 1920x1080 --base origin/master
+# save the returned MP4 as build/hola/trailer.mp4
+uv run film/hola.py build/hola
+```
+
+The `hola-scout` roll circles the spa at three distances and shows it
+at five hours. Use it to frame new shots after terrain changes.
+
 ## Sommarkväll
 
 The ride to the sauna is one continuous 144-second performance. It

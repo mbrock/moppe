@@ -1,0 +1,5 @@
+world seed 123 resolution 4096 profile play km 10
+shot h0 eye 9017.57 83.12 4105.17 heading 45.0 pitch -4.1 fov 30 hold 0.8 sway 0 fade 0 above 55
+shot h1 eye 9611.53 83.12 4699.13 heading -135.0 pitch -4.1 fov 30 hold 0.8 sway 0 fade 0 above 55
+shot h2 eye 9498.40 73.12 4218.30 heading -45.0 pitch -4.4 fov 38 hold 0.8 sway 0 fade 0 above 45
+shot h3 eye 9130.70 73.12 4586.00 heading 135.0 pitch -4.4 fov 38 hold 0.8 sway 0 fade 0 above 45
