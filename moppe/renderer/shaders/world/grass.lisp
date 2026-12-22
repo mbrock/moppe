@@ -2809,7 +2809,8 @@
          (rnz (+ (* (swizzle ln :x) sy) (* (swizzle ln :z) cy)))
          ;; Gentle lean with terrain slope + organic individual tilt.
          (ly (swizzle lp :y))
-         (lean (botanical-lean gx gz hue-v ly))
+         (shear (botanical-lean gx gz hue-v 1.0))
+         (lean (* shear ly))
          ;; Deadwood and the curled edges of leaves hug the actual
          ;; triangle. Their instance uses the wind lanes for its slope.
          (along-plane (dot (vec2 rx rz) (swizzle i1 :yz)))
@@ -2839,7 +2840,11 @@
                              (shoot-sway root flex last (swizzle i1 :z)))))
          (current (+ (- root (swizzle camera-position :xyz)) now-offset))
          (slope (if fallen (swizzle i1 :yz) (vec2 0.0 0.0)))
-         (n-world (normalize (- (vec3 rnx (swizzle ln :y) rnz)
+         ;; A standing shoot shears horizontally with height. Apply
+         ;; the inverse transpose after rotating the stretched normal.
+         (ny (if fallen (swizzle ln :y)
+                 (- (swizzle ln :y) (dot (vec2 rnx rnz) (swizzle shear :xz)))))
+         (n-world (normalize (- (vec3 rnx ny rnz)
                                 (* (swizzle ln :y)
                                    (vec3 (swizzle slope :x) 0.0
                                          (swizzle slope :y))))))
@@ -2875,7 +2880,9 @@
     (set-output to-fragment current)
     (set-output surface-normal n-world)
     (set-output albedo (srgb (* col0 pigment)))
-    (set-output part-ao (vec4 (if (and thorn shrub-leaf) 7.25 part) ao local))
+    (set-output part-ao (vec4 (if (and juniper shrub-leaf) 10.0
+                                  (if (and thorn shrub-leaf) 7.25 part))
+                              ao local))
     (set-output here here-clip)
     (set-output then
                 (* previous-view-proj
@@ -2906,7 +2913,12 @@
                  (horizon-b :texture-2d :binding 15)
                  (linear-repeat :sampler :binding 1)
                  (shadow-compare :sampler :binding 3)))
-  (let* ((rank (temporal-ign (floor (swizzle fragment :xy)) temporal)))
+  (let* ((rank (temporal-ign (floor (swizzle fragment :xy)) temporal))
+         ;; Measure the needle spacing before the coverage mask
+         ;; can retire another pixel in this quad.
+         (axis (- (* 26.0 (swizzle part-ao :w))
+                  (* 6.8 (abs (swizzle part-ao :z)))))
+         (span (+ (abs (derivative-x axis)) (abs (derivative-y axis)))))
     (when (if (< coverage 0.0) (< rank (abs coverage))
               (>= rank coverage))
       (discard))
@@ -2927,7 +2939,8 @@
            (reed (and (> part 4.5) (< part 6.5)))
            (leaf (and (> part 6.5) (< part 7.5)))
            (fruit (and (> part 7.5) (< part 8.5)))
-           (translucent (or is-petal reed leaf))
+           (needle (> part 9.5))
+           (translucent (or is-petal reed leaf needle))
            ;; Fine floret micro-grain on golden flower discs up close.
            (disc-grain (if is-disc
                            (mix 0.99
@@ -2976,8 +2989,18 @@
                                  (* (vec3 0.47 0.44 0.156) vein))
                               detail))))
            (silver (and leaf (> part 7.125) (> (dot n0 view) 0.0)))
+           ;; A folded juniper spray carries many narrow blue-green
+           ;; needles. Their pale upper bands follow the moving rib.
+           ;; Average them away when the spacing crosses a pixel.
+           (spray (only-where (and needle (< span 0.52)) leaf-col
+                    (let* ((stripe (- 1.0 (smoothstep 0.04 0.25
+                                       (abs (- (fract axis) 0.5)))))
+                           (band (* (- stripe 0.29)
+                                    (- 1.0 (smoothstep 0.16 0.52 span)))))
+                      (* leaf-col (+ (vec3 1.0 1.0 1.0)
+                                     (* (vec3 0.74 0.51 0.83) band))))))
            (base-col (* (if silver (mix leaf-col (vec3 0.61 0.67 0.60) 0.48)
-                            leaf-col) disc-grain))
+                            spray) disc-grain))
            (gi-uv (* (swizzle world-position :xz) (swizzle world-gi :xy)))
            (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
            (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
@@ -3011,7 +3034,8 @@
                              (sqrt (swizzle base-col :y))
                              (sqrt (swizzle base-col :z)))
                        sun-light
-                       (* cast ao (if leaf 0.45 (if reed 0.82 1.0))
+                       (* cast ao
+                          (if needle 0.19 (if leaf 0.45 (if reed 0.82 1.0)))
                                   (+ (* 0.58 (expt toward 2.4))
                                      (* 0.24 back-n))))
                     (vec3 0.0 0.0 0.0)))

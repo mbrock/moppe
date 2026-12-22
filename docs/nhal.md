@@ -457,6 +457,15 @@ on a riverbank in the 10 km world.
   current ground triangle. A woody root takes the first meadow slot
   in that cell.
 
+  [Canopy visibility](../moppe/render/canopy_visibility.hh) projects
+  the specimen's triangles into a 24³ grid from five sky directions.
+  Accumulated leaf area towards each light gives the optical depth
+  above a vertex. Bake that visibility into the existing vertex
+  channel before reducing the sprays, so a change of mesh keeps
+  the same light in the crown. Juniper needles carry a local
+  coordinate along the spray. Their pale bands follow the bending
+  shoot and fade as they become too fine for a pixel.
+
   All seven species have a third index range over the original
   vertices. The [same fitting code](../moppe/render/spray_lod.hh) as
   the trees matches the projected areas of nearby sprays on three

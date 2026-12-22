@@ -2,6 +2,7 @@
 
 #include <moppe/correct_math.hh>
 #include <moppe/gfx/math.hh>
+#include <moppe/render/canopy_visibility.hh>
 #include <moppe/render/spray_lod.hh>
 
 #include <algorithm>
@@ -1920,8 +1921,8 @@ namespace moppe::render {
                 0.009f * u::m,
                 Shrub::Juniper);
             const auto light =
-              mix_rgb (rgb (0.24f, 0.403f, 0.33f),
-                       rgb (0.59f, 0.68f, 0.36f),
+              mix_rgb (rgb (0.26f, 0.397f, 0.344f),
+                       rgb (0.545f, 0.627f, 0.424f),
                        (0.42f + 0.31f * sin (2.7f * az)) * blend_weight[one]);
             // Two folded combs around the shoot. Far away only the
             // shared point and the widest tooth of each comb survive.
@@ -1936,29 +1937,38 @@ namespace moppe::render {
                     shift_pt (node,
                               shoot * f + along (fan, offset) +
                                 along (n, 0.012f * u::m * sin (half_turn * f)));
-                  return emit (p,
-                               safe_dir (direction_value (n) + Vec3 (0, f, 0)),
-                               (0.49f + 0.5f * f) * proportion[one],
-                               c,
-                               one_p,
-                               0);
+                  const auto side = scalar_value (offset / (0.085f * u::m));
+                  const auto normal = direction_value (n) +
+                                      Vec3 (0, f * .56f, 0) +
+                                      direction_value (fan) * (side * .76f);
+                  return leaf_vertex (p,
+                                      safe_dir (normal),
+                                      (0.49f + 0.5f * f) * proportion[one],
+                                      c,
+                                      t,
+                                      side * scale_factor[one]);
                 };
               const auto a = vertex (zero_p, 0.f * u::m, shade);
               const auto b = vertex (one_p, 0.f * u::m, light);
-              std::array<std::uint32_t, 6> rib { a };
-              for (int r = 1; r < 5; ++r)
+              constexpr int teeth = 9;
+              std::array<std::uint32_t, teeth + 1> rib { a };
+              for (int r = 1; r <= teeth; ++r)
                 rib[r] =
-                  vertex (r * 0.16f * proportion[one], 0.f * u::m, shade);
-              rib.back () = b;
+                  vertex (r * 0.09f * proportion[one], 0.f * u::m, shade);
               for (int sign : { -1, 1 }) {
                 // Older needles fill the centre behind this year's tips.
                 const auto core =
-                  vertex (0.45f * proportion[one], sign * 0.038f * u::m, shade);
+                  vertex (0.45f * proportion[one], sign * 0.023f * u::m, shade);
                 tri (a, core, b);
-                for (int tooth = 0; tooth < 5; ++tooth) {
-                  const auto w = sign * (0.077f - tooth * 0.011f) * u::m;
-                  const auto point = vertex (
-                    (0.38f + 0.12f * tooth) * proportion[one], w, light);
+                for (int tooth = 0; tooth < teeth; ++tooth) {
+                  const auto angle = face + sign * (tooth + 1) * 2.4f * u::rad;
+                  const auto w =
+                    sign * (0.067f - tooth * 0.0058f + 0.011f * sin (angle)) *
+                    u::m;
+                  const auto t =
+                    (0.244f + 0.088f * tooth + 0.035f * cos (angle)) *
+                    proportion[one];
+                  const auto point = vertex (t, w, light);
                   tri (rib[tooth], point, rib[tooth + 1]);
                   if (tooth == 0)
                     outline (a, point, b);
@@ -2365,9 +2375,9 @@ namespace moppe::render {
           }
           return;
         }
-        // Juniper needles are folded along with the woody combs.
-        fold (wood, species == Shrub::Juniper ? 5 : 3);
-        fold (leaves, species == Shrub::Hazel ? 5 : 4);
+        fold (wood, 3);
+        fold (leaves,
+              species == Shrub::Hazel || species == Shrub::Juniper ? 5 : 4);
       }
     };
   }
@@ -2377,6 +2387,7 @@ namespace moppe::render {
     lib.vertices.reserve (6500);
     lib.indices.reserve (32000);
     flower_detail::FlowerBuilder b { lib };
+    CanopyVisibility canopy;
 
     auto record = [&] (auto sp, auto&& fn) {
       constexpr bool wet = std::is_same_v<decltype (sp), WaterPlant>;
@@ -2386,8 +2397,13 @@ namespace moppe::render {
       constexpr auto count =
         shrub ? shrub_count : (wet ? water_plant_count : flower_species_count);
       const std::uint32_t first = std::uint32_t (lib.indices.size ());
+      const auto base_vertex = std::uint32_t (lib.vertices.size ());
       b.m_outline.clear ();
       fn ();
+      if constexpr (shrub)
+        canopy.bake (std::span (lib.vertices).subspan (base_vertex),
+                     std::span (lib.indices).subspan (first),
+                     base_vertex);
       lib.slices[base + std::size_t (sp)] = {
         first, std::uint32_t (lib.indices.size ()) - first
       };

@@ -44,7 +44,7 @@
     "Game logic": {
       "share": 98.8,
       "files": 329,
-      "typed": 10226,
+      "typed": 10228,
       "raw_float": 50,
       "raw_vector": 77,
       "escapes": 4317
@@ -99,11 +99,11 @@
     },
     "Renderer & render glue": {
       "share": 93.3,
-      "files": 155,
-      "typed": 5266,
+      "files": 156,
+      "typed": 5281,
       "raw_float": 259,
       "raw_vector": 118,
-      "escapes": 2550
+      "escapes": 2560
     },
     "Rivers, water & sediment": {
       "share": 99.1,
@@ -132,10 +132,10 @@
     "Tests": {
       "share": 71.4,
       "files": 193,
-      "typed": 3027,
+      "typed": 3030,
       "raw_float": 950,
       "raw_vector": 262,
-      "escapes": 2724
+      "escapes": 2729
     },
     "Vehicles & on-foot body": {
       "share": 92.0,

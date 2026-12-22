@@ -1,4 +1,5 @@
 #include <moppe/render/apple.hh>
+#include <moppe/render/canopy_visibility.hh>
 #include <moppe/render/crown_atlas.hh>
 #include <moppe/render/flower_meshes.hh>
 #include <moppe/render/foliage_atlas.hh>
@@ -295,6 +296,49 @@ MOPPE_TEST (foliage_atlas_is_deterministic_and_preserves_mip_coverage) {
     MOPPE_CHECK (c0 > 0.20f * proportion[one] && c0 < 0.82f * proportion[one]);
     MOPPE_CHECK (std::abs ((c3 - c0).numerical_value_in (one)) < 0.15f);
   }
+}
+
+MOPPE_TEST (canopy_admits_less_sky_under_overlapping_sprays) {
+  // Two probes straddle a square of leaves. Start partway through
+  // the library as a shrub following the wildflowers would.
+  const auto bake = [] (int layers, meters_t size) {
+    constexpr std::uint32_t base = 17;
+    constexpr int side = 16;
+    std::vector<render::FlowerVertex> points;
+    std::vector<std::uint32_t> faces;
+    const auto add = [&] (int x, int y, int z) {
+      const auto step = size / side;
+      render::FlowerVertex v {};
+      v.pos_part = { meters_value (x * step),
+                     meters_value (y * step),
+                     meters_value (z * step),
+                     7.0f };
+      v.norm_ao[3] = 0.95f;
+      points.push_back (v);
+    };
+    add (8, -3, 8);
+    add (8, 3, 8);
+    for (int z = 0; z <= side; ++z)
+      for (int x = 0; x <= side; ++x) {
+        add (x, 0, z);
+        if (x == 0 || z == 0)
+          continue;
+        const auto d = base + std::uint32_t (points.size ()) - 1;
+        const auto b = d - side - 1;
+        for (int i = 0; i < layers; ++i)
+          faces.insert (faces.end (), { b - 1, b, d - 1, b, d, d - 1 });
+      }
+    render::CanopyVisibility {}.bake (points, faces, base);
+    MOPPE_CHECK_NEAR (points[1].norm_ao[3], 0.95f, 0.001f);
+    return points[0].norm_ao[3] * proportion[one];
+  };
+  const auto single = bake (1, 1.f * u::m);
+  const auto double_layer = bake (2, 1.f * u::m);
+  MOPPE_CHECK (double_layer < single && single < .85f * proportion[one]);
+  MOPPE_CHECK (double_layer >= .4f * proportion[one]);
+  MOPPE_CHECK_NEAR (single.numerical_value_in (one),
+                    bake (1, 0.25f * u::m).numerical_value_in (one),
+                    0.001f);
 }
 
 MOPPE_TEST (flower_meshes_are_deterministic_and_botanically_valid) {
