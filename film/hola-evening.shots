@@ -1,0 +1,4 @@
+world seed 123 resolution 4096 profile play km 10
+shot lights eye 9322 55 4404 heading -98 pitch -3 fov 44 hold 5 sway 0 truck 2 pan 8
+shot canvas eye 9313 54.6 4410 heading -45 pitch 3 fov 40 hold 5 sway 0 truck 1.5 pan 8
+shot farewell eye 9328 62 4407 heading -90 pitch -13 fov 48 hold 5 sway 0 push 4 rise 6

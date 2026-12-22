@@ -1,0 +1,5 @@
+world seed 123 resolution 4096 profile play km 10
+shot eaves eye 9334 54.6 4402 heading -101 pitch 5 fov 53 hold 5 sway 0 fade 0 truck 2.6
+shot palm eye 9319 54.25 4396 heading -105 pitch 7 fov 49 hold 5 sway 0 fade 0 truck -2.5
+shot door eye 9310 54.5 4412 heading -76 pitch 6 fov 48 hold 5 sway 0 fade 0 truck 1.7
+shot hammock eye 9314 54.1 4385 heading -111 pitch 6 fov 51 hold 5 sway 0 fade 0 push 3

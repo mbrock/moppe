@@ -31,16 +31,18 @@ names above and run the edit locally. See [publishing](../docs/site.md).
 
 ## Hola Sauna
 
-A 38-second visit to [Hola Sauna](https://holasauna.com) on Chapel's
-GPU land, seed 123, 10 km. The first [roll](hola) covers the lake at
-sunset and the walk into Sauna 01. The second moves in among the yurts
-and follows a bather through the garden. Save the two ticket results
-as `build/hola/trailer.mp4` and `build/hola/close.mp4`. The [edit](hola.py)
-times the hiss of the stove and the splash to the score at 100 bpm.
+A day at [Hola Sauna](https://holasauna.com) in 48 seconds on Chapel's
+GPU land, seed 123, 10 km. All three [rolls](hola) use Cinematic at native
+resolution. Only the sky clock speeds up for the time lapses. In the
+shower shot the Adventure cursor chooses the temperature, then the
+bather walks over and starts the water in real time. Save the ticket
+results in `build/hola` as `day.mp4`, `light.mp4` and `sky.mp4` before running
+the [edit](hola.py).
 
 ```sh
-tools/gpu record hola-trailer --seconds 60 --size 1920x1080 --base origin/master
-tools/gpu record hola-close --seconds 82 --size 1920x1080 --base origin/master
+tools/gpu record hola-day --seconds 54 --size 1920x1080 --base origin/master
+tools/gpu record hola-light --seconds 20 --size 1920x1080 --base origin/master
+tools/gpu record hola-sky --seconds 37 --size 1920x1080 --base origin/master
 uv run film/hola.py build/hola
 ```
 

@@ -17,12 +17,30 @@ take() {
   tools/record "$clip" "$scene" --window --audio --size "$size" \
     --clock "$hour" --start "$start" --seconds "$duration" "$@" -- \
     --seed 123 --world-size 10 --terrain-resolution 4096 \
-    --graphics-quality high --render-scale 1 \
+    --graphics-quality cinematic --render-scale 1 \
     --graphics-disable motion-blur
   echo "file '$clip'" >> "$work/list"
 }
 touch "$work/list"
 case $roll in
+  sky)
+    export MOPPE_OPENING_TIME_LAPSE=1
+    MOPPE_DAY=2 MOPPE_OPENING="$PWD/film/hola-dawn.shots" take opening 5.35 0 16
+    MOPPE_DAY=.41 MOPPE_OPENING="$PWD/film/hola-day.shots" take opening 7.9 0 11
+    MOPPE_DAY=2.7 MOPPE_OPENING="$PWD/film/hola-night.shots" take opening 17.3 0 10
+    ;;
+  light)
+    MOPPE_WEATHER=mist MOPPE_DAY=0 MOPPE_OPENING="$PWD/film/hola-light.shots" \
+      take opening 16.95 0 20
+    ;;
+  day)
+    MOPPE_HUD=play MOPPE_HOLA_STOP=1 MOPPE_WALK_START_ONLY=1 MOPPE_POINT=reel \
+      take hola-play 16.6 0 8
+    take hola 17.4 0 22
+    MOPPE_DAY=0 MOPPE_OPENING="$PWD/film/hola-evening.shots" take opening 17.25 0 15
+    take hola-play 16.7 0 4
+    MOPPE_HOLA_STOP=6 take hola-play 17.1 0 5
+    ;;
   close)
     export MOPPE_DAY=0
     MOPPE_OPENING="$PWD/film/hola-close.shots" take opening 17.25 0 40
