@@ -222,7 +222,15 @@
                                (- (+ hw shoulder) (abs ac)))))
          (disturbed (mix (if path 0.45 0.77) 1.0 (swizzle passage :x)))
          (loose (- 1.0 (* 0.32 (swizzle passage :y)))))
-    (* (max peeking band) clear held disturbed loose)))
+    (if (> (road-point-paved way) 0.5)
+        ;; Traffic sweeps the sealed lane clean. Loose gravel stays
+        ;; beyond the broken face. The largest pieces gather farther
+        ;; out and sit well clear of the wheel line.
+        (let* ((outer (- (abs ac) hw))
+               (in (+ 0.052 radius (* 21.0 radius radius)))
+               (kept (smoothstep in (+ in 0.11) outer)))
+          (* 0.82 kept band held loose))
+        (* (max peeking band) clear held disturbed loose))))
 
 ;;; An unformed walk follows the terrain triangles. On a bank or a
 ;;; built shoulder it is the ribbon that carries the stone. Leave the
@@ -356,7 +364,6 @@
          (when (>= (swizzle hit :w) 0.0)
            (let* ((way (road-point road-segments road-index spot hit)))
              (when (and (> (road-point-found way) 0.5)
-                        (< (road-point-paved way) 0.5)
                         (< (road-point-faint way) 0.5)
                         (< chance (* pocket (wayside-density way spot radius))))
                (let* ((bench (> (road-point-bench way) 0.5))

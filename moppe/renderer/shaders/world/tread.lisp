@@ -202,7 +202,7 @@
         (vec4 (swizzle rut :x) (* left (swizzle rut :y))
               (swizzle rut :z) (* (swizzle rut :w) lay))))))
 
-;;; The right column of GroundAtlas is a pair of sediment samples.
+;;; The third column of GroundAtlas is a pair of sediment samples.
 ;;; Its channels are signed height, both grades, and mineral response.
 ;;; A rotation is periodic over eight metres. Work relative to the
 ;;; camera so that millimetre grains survive the 80 km map.

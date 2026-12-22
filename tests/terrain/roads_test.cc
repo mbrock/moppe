@@ -593,9 +593,40 @@ MOPPE_TEST (
   constexpr auto mm = 0.001f * u::m;
   const auto stone_edge = sample (station, edge + 0.055f * u::m);
   MOPPE_CHECK (abs (sample (station, 0.0f * u::m) - elevation (10.145f)) < mm);
-  MOPPE_CHECK (abs (stone_edge - (formation + 0.080f * u::m)) < mm);
+  MOPPE_CHECK (stone_edge > formation + .100f * u::m);
+  MOPPE_CHECK (stone_edge < formation + .140f * u::m);
   MOPPE_CHECK (stone_edge > sample (station, edge + shoulder / 2));
   MOPPE_CHECK (abs (sample (station, edge + shoulder) - formation) < mm);
+  // A grader rolls a fillet back against the asphalt. The shoulder
+  // carries the original volume of crushed stone at every station.
+  // The average of each cubic fall is exactly half its height.
+  for (const auto width : { .24f * u::m, shoulder, 1.65f * u::m }) {
+    const auto stone =
+      RoadSurface::pavement_base * (edge + (width + .050f * u::m) / 2);
+    const auto course = RoadSurface::asphalt * edge;
+    for (const auto on : { 0.f, 3.75f, 60.f, 25110.7f })
+      for (const auto sign : { -1.f, 1.f }) {
+        auto check = lane;
+        check.along = on * u::m;
+        check.shoulder = width;
+        constexpr int slices = 768;
+        const auto dx = (edge + width) / float (slices);
+        auto sum = meters_t {};
+        auto prev = RoadSurface::pavement_base + RoadSurface::asphalt;
+        for (int i = 0; i < slices; ++i) {
+          const auto d = (float (i) + .5f) * dx;
+          check.across = sign * d;
+          const auto base =
+            check.centre -
+            std::min (edge, d) * number (surface.formation ().crown);
+          const meters_t rise (surface.section (check, elevation (8.f)) - base);
+          MOPPE_CHECK (rise >= -mm && rise <= prev + .01f * mm);
+          sum += rise;
+          prev = rise;
+        }
+        MOPPE_CHECK (abs (sum * dx - stone - course) < .02f * mm * u::m);
+      }
+  }
   for (const auto end : { 44.0f * u::m, 56.0f * u::m })
     for (const auto y : { 0.f * u::m, 1.8f * u::m, -1.8f * u::m, edge - mm })
       MOPPE_CHECK (abs (sample (end - 0.01f * u::m, y) -

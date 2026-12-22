@@ -583,7 +583,8 @@ namespace moppe::render {
 
     GroundTile deposit_gravel (const GroundTile& noise,
                                GroundDeposit& bed,
-                               unsigned salt) {
+                               unsigned salt,
+                               cubic_meters_t* rolled_in = nullptr) {
       const meters_t pitch = bed.period / float (ground_side);
       const meters_t quantum = bed.height_range / 127.f;
       const cubic_meters_t unit = pitch * pitch * quantum;
@@ -591,6 +592,7 @@ namespace moppe::render {
       std::vector<GrainColumn> columns;
       columns.reserve (768);
       GrainMeasure total;
+      unsigned settled = 0;
 
       // Random positions, largest first. The smaller fractions settle
       // into the gaps. A finite number of throws bounds startup work
@@ -601,7 +603,7 @@ namespace moppe::render {
           const int x = int (h & ground_mask);
           const int y = int ((h >> 9) & ground_mask);
           const auto at = 4 * ground_texel (x, y);
-          if (tile[at] || (h >> 24) > 48u + noise[at])
+          if (tile[at] || (!rolled_in && (h >> 24) > 48u + noise[at]))
             continue;
           const auto size = float ((h >> 18) & 63u) / 63.f;
           const auto g = grain_shape (columns,
@@ -620,7 +622,15 @@ namespace moppe::render {
             continue;
           for (const auto& c : columns) {
             if (c.rise) {
-              tile[c.at] = c.rise;
+              // A roller beds the upper faces into the mastic.
+              // Limit their exposure to about 2 mm. Keep the two
+              // fracture planes, including their different shades.
+              unsigned rise = c.rise;
+              if (rolled_in) {
+                rise = std::min (17u + (noise[c.at] >> 5), 1u + 2u * rise / 5u);
+                settled += c.rise - rise;
+              }
+              tile[c.at] = std::uint8_t (rise);
               tile[c.at + 3] = c.tone;
             } else {
               auto& shade = tile[c.at + 1];
@@ -633,11 +643,21 @@ namespace moppe::render {
           ++bed.grains;
         }
       };
-      const bool fine = bed.period < .5f * u::m;
-      scatter (fine ? 42 : 115, 1, 7.f * pitch, 11.5f * pitch);
-      scatter (fine ? 520 : 910, 2, 4.f * pitch, 7.f * pitch);
-      scatter (fine ? 5700 : 4900, 3, 2.f * pitch, 4.f * pitch);
-      scatter (fine ? 39000 : 28000, 4, 1.05f * pitch, 2.f * pitch);
+      if (rolled_in) {
+        scatter (320, 1, 4.7f * pitch, 8.2f * pitch);
+        scatter (2100, 2, 2.7f * pitch, 4.7f * pitch);
+        scatter (8500, 3, 1.8f * pitch, 3.2f * pitch);
+        scatter (51000, 4, .94f * pitch, 1.8f * pitch);
+        total.exposed -= settled;
+        total.buried += settled;
+        *rolled_in = float (settled) * unit;
+      } else {
+        const bool fine = bed.period < .5f * u::m;
+        scatter (fine ? 42 : 115, 1, 7.f * pitch, 11.5f * pitch);
+        scatter (fine ? 520 : 910, 2, 4.f * pitch, 7.f * pitch);
+        scatter (fine ? 5700 : 4900, 3, 2.f * pitch, 4.f * pitch);
+        scatter (fine ? 39000 : 28000, 4, 1.05f * pitch, 2.f * pitch);
+      }
       bed.exposed = float (total.exposed) * unit;
       bed.buried = float (total.buried) * unit;
 
@@ -666,6 +686,40 @@ namespace moppe::render {
                    63.f * scalar_value (quantum / (2.f * pitch)) *
                      scale_factor[one]);
       return tile;
+    }
+
+    // The paint is a second solid, registered to the stone underneath.
+    // It pools in depressions. A wheel first rubs it off the projecting
+    // faces. Where adhesion fails, flakes come away in whole islands.
+    // Count application and abrasion before filtering the remainder.
+    GroundTile line_paint (const GroundTile& course,
+                           const GroundTile& noise,
+                           WearingCourse& road) {
+      constexpr auto pitch = WearingCourse::period / float (ground_side);
+      constexpr auto quantum = WearingCourse::film_range / 255.f;
+      constexpr cubic_meters_t unit = pitch * pitch * quantum;
+      unsigned laid = 0, worn = 0;
+      GroundTile paint (4 * ground_pixels);
+      for (int i = 0; i < 4 * ground_pixels; i += 4) {
+        const int crown = int (course[i]) - 128;
+        const int speck = int (detail_hash (i, 8317, 63) >> 27);
+        const int pool = std::clamp (-2 * crown, -25, 30);
+        const int load = 109 + pool + noise[i] / 11;
+        const int scuff = 9 + 3 * std::max (0, crown) + speck;
+        const int peel = std::max (0, int (noise[i + 3]) - 172);
+        const int loss = std::min (load, scuff + 2 * peel);
+        const int left = load - loss;
+        laid += unsigned (load);
+        worn += unsigned (loss);
+        paint[i] = std::uint8_t (left);
+        paint[i + 3] = std::uint8_t (std::min (255, left * 12));
+      }
+      road.deposited = float (laid) * unit;
+      road.abraded = float (worn) * unit;
+      bake_slopes (paint,
+                   63.f * scalar_value (quantum / (2.f * pitch)) *
+                     scale_factor[one]);
+      return paint;
     }
 
     void
@@ -703,6 +757,11 @@ namespace moppe::render {
     atlas_tile (atlas, debris, 1, 1);
     atlas_tile (atlas, deposit_gravel (detail.pixels, atlas.chips, 239), 2, 0);
     atlas_tile (atlas, deposit_gravel (detail.pixels, atlas.fines, 887), 2, 1);
+    auto& road = atlas.wearing;
+    const auto course =
+      deposit_gravel (detail.pixels, road.stone, 947, &road.rolled_in);
+    atlas_tile (atlas, course, 3, 0);
+    atlas_tile (atlas, line_paint (course, detail.pixels, road), 3, 1);
     return atlas;
   }
 }

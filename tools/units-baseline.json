@@ -100,10 +100,10 @@
     "Renderer & render glue": {
       "share": 93.2,
       "files": 154,
-      "typed": 5208,
+      "typed": 5221,
       "raw_float": 259,
       "raw_vector": 119,
-      "escapes": 2542
+      "escapes": 2543
     },
     "Rivers, water & sediment": {
       "share": 99.1,
@@ -116,10 +116,10 @@
     "Roads & trails": {
       "share": 95.9,
       "files": 15,
-      "typed": 2395,
+      "typed": 2400,
       "raw_float": 87,
       "raw_vector": 16,
-      "escapes": 506
+      "escapes": 508
     },
     "Terrain & world generation": {
       "share": 94.2,
@@ -132,10 +132,10 @@
     "Tests": {
       "share": 71.2,
       "files": 193,
-      "typed": 2992,
+      "typed": 2996,
       "raw_float": 950,
       "raw_vector": 262,
-      "escapes": 2705
+      "escapes": 2709
     },
     "Vehicles & on-foot body": {
       "share": 92.0,

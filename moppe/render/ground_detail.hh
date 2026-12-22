@@ -64,24 +64,54 @@ namespace moppe::render {
     }
   };
 
+  // A half-metre coupon of wearing course. Roll the crowns of the
+  // crushed stone down into the mastic. The exposed and buried portions
+  // of each grain still add up to its original volume. The film is a
+  // matching coupon of weathered line paint on that exact aggregate.
+  struct WearingCourse {
+    static constexpr meters_t period = .5f * u::m;
+    static constexpr meters_t layer = .016f * u::m;
+    static constexpr meters_t film_range = .002f * u::m;
+    static constexpr kilograms_per_cubic_metre_t mastic_density =
+      2140.f * u::kg / pow<3> (u::m);
+    static constexpr kilograms_per_cubic_metre_t paint_density =
+      1640.f * u::kg / pow<3> (u::m);
+    GroundDeposit stone { period, .012f * u::m };
+    cubic_meters_t rolled_in {}, deposited {}, abraded {};
+
+    cubic_meters_t mastic () const {
+      return layer * period * period - stone.exposed - stone.buried;
+    }
+
+    kilograms_t mass () const {
+      return stone.mass () + mastic () * mastic_density;
+    }
+
+    kilograms_t paint_left () const {
+      return (deposited - abraded) * paint_density;
+    }
+  };
+
   // One binding for both the terrain and the plants. Each periodic tile
   // owns its border through mip 6, even under trilinear filtering.
   //
-  //   grain and mosaic   | soil and root mat | loose chips
-  //   granite and lichen | fallen litter     | fine grains
+  //   grain and mosaic   | soil and root mat | loose chips | asphalt
+  //   granite and lichen | fallen litter     | fine grains | line paint
   //
-  // The right column codes height as 128 + 127 * h / height_range.
+  // Each mineral bed codes height as 128 + 127 * h / height_range.
   // G and B are 128 + 63 * grade in u and v. A is 128 in the matrix,
-  // varying with the exposed mineral and the shade at its foot.
+  // varying with the exposed mineral and the shade at its foot. For
+  // paint, R holds the remaining film thickness, A its area coverage.
   struct GroundAtlas {
     static constexpr int border = 32;
     static constexpr int stride = GroundDetail::size + 2 * border;
-    static constexpr int width = 3 * stride;
+    static constexpr int width = 4 * stride;
     static constexpr int height = 2 * stride;
     static constexpr int levels = 7;
 
     std::vector<std::uint8_t> pixels;
     RootMat mat;
+    WearingCourse wearing;
     GroundDeposit chips { 1.f * u::m, .024f * u::m };
     GroundDeposit fines { .25f * u::m, .006f * u::m };
   };

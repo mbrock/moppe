@@ -76,6 +76,7 @@ namespace moppe::nhal::world {
           !spatial::finite (eye) || !isfinite (p.elevation_a) ||
           !isfinite (p.elevation_b) || !isfinite (p.half_width) ||
           !isfinite (p.shoulder) || p.shoulder < meters_t {} ||
+          (p.paved && (p.path || p.shoulder <= .055f * u::m)) ||
           p.half_width <= (p.paved ? .055f * u::m : meters_t {}))
         return false;
       const auto count = p.rows * p.columns;
@@ -120,8 +121,24 @@ namespace moppe::nhal::world {
         for (unsigned c = 0; c + 1 < p.columns; ++c) {
           const auto column = float (h) - float (c) - .5f;
           const auto x = std::abs (column);
-          const auto lateral =
+          auto lateral =
             std::min (x, flat) * pitch + std::max (0.f, x - flat) * apron;
+          auto breadth = x < flat ? pitch : apron;
+          if (p.paved && x > flat) {
+            // Mirror ribbon-control's single bevel, four shoulder
+            // intervals and three longer intervals into the batter.
+            const auto off = x - flat;
+            if (off < 1.f) {
+              lateral = p.half_width;
+              breadth = .11f * u::m;
+            } else if (off < 5.f) {
+              breadth = (p.shoulder - .055f * u::m) / 4.f;
+              lateral = p.half_width + .055f * u::m + (off - 1.f) * breadth;
+            } else {
+              breadth = .50f * u::m;
+              lateral = span + (off - 5.f) * breadth;
+            }
+          }
           const auto d = (column > 0 ? lateral : -lateral) - side;
           const auto d2 = d * d + ahead;
           unsigned lod = 0, priority = 0;
@@ -131,15 +148,25 @@ namespace moppe::nhal::world {
           if (d2 < 100.f * u::m * u::m &&
               (track || lateral < span + .53f * u::m)) {
             const bool edge_band = abs (lateral - p.half_width) < .44f * u::m;
-            const bool roll = track || (p.path && lateral < .45f * u::m) ||
+            const bool roll = (track && !p.paved) ||
+                              (p.path && lateral < .45f * u::m) ||
                               (!p.paved && p.half_width > 1.99f * u::m &&
                                lateral > .28f * u::m && lateral < 1.76f * u::m);
-            const auto tolerance = (roll        ? .0032f
-                                    : edge_band ? .006f
-                                                : .012f) *
-                                     u::m +
-                                   .0034f * d2 / u::m;
-            const auto gap = std::max (advance, x < flat ? pitch : apron);
+            // The roller leaves a nearly flat plane. Spend detail on
+            // the paint film, the broken face and the loose shoulder.
+            const bool flat_tar =
+              !edge_band && lateral > .16f * u::m && lateral < p.half_width;
+            const auto tolerance = p.paved ? (flat_tar    ? .072f
+                                              : edge_band ? .014f
+                                                          : .024f) *
+                                                 u::m +
+                                               .0135f * d2 / u::m
+                                           : (roll        ? .0032f
+                                              : edge_band ? .006f
+                                                          : .012f) *
+                                                 u::m +
+                                               .0034f * d2 / u::m;
+            const auto gap = std::max (advance, breadth);
             const auto pad = .4f * u::m + gap * .7f + .2f * lateral;
             const auto front =
               !frame || frame->admits (ds * right.x () - d * right.z (),

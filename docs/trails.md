@@ -348,6 +348,41 @@ near ground, distant ground and ordinary ribbons. Run again without
 pass breaks before quoting frame times. Splitting changes how much
 of the hidden ground the GPU must shade.
 
+## Where the pavement ends
+
+The road grader leaves 65 mm of asphalt over an 80 mm stone course.
+To keep that from ending in a kerb, it brings part of the outer
+shoulder back against the broken face. The height varies along each
+side. There is a shortcut for keeping the accounts straight. A smooth
+cubic fall has the same area as a step at its midpoint. Subtract the
+borrowed thickness on the long fall, add it and the new fill on the
+short one and subtract the fill on the bevel. Balance those three
+areas at each station. The cross section still drains outwards.
+
+[RoadSurface](../moppe/terrain/road_surface.cc) gives this section to
+the tyres and to a walker. The [ribbon](../moppe/renderer/shaders/world/terrain.lisp)
+uses one interval for the 110 mm bevel, four across the gravel and
+three where the bank meets the ground. Up close, the asphalt breaks
+within the bevel. The stones along its foot sit on the same section.
+Bridge decks span the whole width and stay flush.
+
+The [wearing course](../moppe/render/ground_detail.cc) has a physical
+sample of its upper 16 mm. Pack a half-metre square with angular stone.
+Rolling a crown down into the mastic changes the exposed volume by the
+amount added to its buried heel. Lay a second sample of paint over
+those same peaks and hollows. Keep the amount rubbed off separately.
+Thickness, grade and film coverage all survive filtering. The
+[pavement shader](../moppe/renderer/shaders/world/pavement.lisp)
+uses the two samples for both displacement and light. Its dashes and
+transverse breaks use a short station within the survey chord so their
+edges hold still even after many kilometres.
+
+Check the packed volumes and grades with `wearing_course`, cross sections
+with `paved_surface` and near geometry with `tread_tiles`. When comparing
+shots use both a view across the face from the shoulder and a view
+along it from the lane. Look for an even drop, repeating islands of
+paint or a gravel ridge that carries across a junction.
+
 ## From road to doorstep
 
 At Fukušima, Kalna and the sauna, keep the points where people actually

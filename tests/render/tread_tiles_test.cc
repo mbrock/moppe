@@ -52,13 +52,15 @@ namespace moppe::nhal::world::tread_test {
     }
   };
 
-  std::vector<Tile>
-  decode (const TreadTiles& tiles, unsigned ribbon_quads, unsigned side = 0) {
+  std::vector<Tile> decode (const TreadTiles& tiles,
+                            unsigned ribbon_quads,
+                            unsigned side = 0,
+                            unsigned stride_width = columns) {
     std::vector<Tile> result (tiles.size ());
     unsigned cost = 0;
     for (bool field : { false, true }) {
       unsigned count = 0;
-      const auto stride = field ? side : columns;
+      const auto stride = field ? side : stride_width;
       for (unsigned level = 0; level < TreadTiles::levels; ++level) {
         const auto n = 1 << level;
         for (const auto& words : tiles.batches (field)[level]) {
@@ -333,6 +335,50 @@ namespace moppe::nhal::world::tread_test {
     const auto w = tiles.field (corner, step, false);
     MOPPE_CHECK (w && w->side == 97 && w->step == step);
     MOPPE_CHECK (w->radius - .5f * step >= 4.75f * u::m);
+  }
+
+  MOPPE_TEST (tread_tiles_keep_the_paved_bevel_and_fund_both_shoulders) {
+    constexpr unsigned width = 53;
+    auto road = path (-8.f * u::m, 8.f * u::m, 33);
+    road.columns = width;
+    road.half_width = 4.f * u::m;
+    road.shoulder = .93f * u::m;
+    road.path = false;
+    road.paved = true;
+    const auto count = (width - 1) * (road.rows - 1);
+    // The survey runs north, with its first columns to the west.
+    for (const int side : { -1, 1 }) {
+      const auto eye = position (Vec3 (4.f * side, 100.71f, 0));
+      TreadTiles tiles;
+      MOPPE_CHECK (tiles.add (road, eye, false));
+      tiles.finish (730);
+      const auto grid = decode (tiles, count, 0, width);
+      const auto at = [&] (unsigned c) -> const Tile& {
+        return grid.at (16 * width + (side < 0 ? c : width - 2 - c));
+      };
+      // Three batter intervals, four of gravel, the bevel itself,
+      // two to the painted line, then bitumen.
+      MOPPE_CHECK (at (7).n >= 8);
+      MOPPE_CHECK (at (7).n > at (11).n);
+      MOPPE_CHECK (at (7).n > at (44).n);
+      MOPPE_CHECK (at (6).n > at (2).n);
+      MOPPE_CHECK (at (9).n > at (12).n);
+      for (unsigned r = 0; r + 1 < road.rows; ++r)
+        for (unsigned c = 0; c + 1 < width; ++c) {
+          const auto i = r * width + c;
+          if (c)
+            match (grid[i - 1], grid[i], &Tile::along);
+          if (r)
+            match (grid[i - width], grid[i], &Tile::across);
+        }
+      // A second road too narrow for the bevel must leave every
+      // previously admitted quad intact.
+      const auto before = tiles.cost ();
+      auto invalid = road;
+      invalid.shoulder = .054f * u::m;
+      MOPPE_CHECK (!tiles.add (invalid, eye, true));
+      MOPPE_CHECK (tiles.cost () == before);
+    }
   }
 
   MOPPE_TEST (tread_tiles_resolution_scales_only_the_extra_detail) {

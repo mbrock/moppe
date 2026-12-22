@@ -1,0 +1,398 @@
+;;; An old paved lane's surface, in the road's own frame: ALONG and ACROSS
+;;; metres.  Each feature's relief fades to its mean where a pixel
+;;; (FOOTPRINT metres) is too wide to resolve it, and what it shaded then is
+;;; left to the roughness: the potholes' and patches' walls, the edge where
+;;; the asphalt breaks off onto the sand.  Cracks are lines box filtered to
+;;; the pixel, so a crack far off thins to a faint tint, never a crawl.
+
+(define-shader-struct asphalt
+  (slope :vec2)                    ; rise per metre along and across
+  (look :vec4)                     ; asphalt's share of the pixel (the rest
+                                   ; is the sand edge), open crack, sealed
+                                   ; crack, pothole
+  (rough :float)                   ; roughness
+  (grit :float))                   ; how rough its aggregate stands, 0..2
+
+;;; How much of a feature FREQUENCY cycles a metre a pixel FOOTPRINT metres
+;;; wide still resolves.
+(define-shader-function resolved (frequency footprint)
+  (- 1.0 (smoothstep 0.25 0.6 (* frequency footprint))))
+
+;;; Noise for cracks: value noise at FREQ cycles a metre (along, across),
+;;; roughened by two finer octaves so its isolines wander and jag as
+;;; cracks do; (value, gradient per metre).  The finer octaves give way to
+;;; their mean where a pixel would not resolve them.
+(define-shader-function crack-noise (on freq offset footprint)
+  (let* ((a (value-noise-gradient (+ (* on freq) offset)))
+         (f2 (* freq 2.7))
+         (f3 (* freq 7.3))
+         (w2 (* 0.35 (resolved (swizzle f2 :y) footprint)))
+         (w3 (* 0.16 (resolved (swizzle f3 :y) footprint)))
+         (b (value-noise-gradient (+ (* on f2) (vec2 4.1 1.9) offset)))
+         (c (value-noise-gradient (+ (* on f3) (vec2 9.7 6.3) offset))))
+    (+ (vec3 (swizzle a :x) (* (swizzle a :yz) freq))
+       (* w2 (vec3 (- (swizzle b :x) 0.5) (* (swizzle b :yz) f2)))
+       (* w3 (vec3 (- (swizzle c :x) 0.5) (* (swizzle c :yz) f3))))))
+
+;;; A crack along the isoline 0.5 of noise N (value, gradient per metre),
+;;; HALF metres either side, filtered to FOOTPRINT.
+(define-shader-function crack-line (n half footprint)
+  (road-cover (/ (abs (- (swizzle n :x) 0.5))
+                 (max (sqrt (dot (swizzle n :yz) (swizzle n :yz))) 0.001))
+              half (* 0.5 footprint)))
+
+;;; The slope of SMOOTHSTEP (LOW, HIGH, N) for noise N (value, gradient).
+(define-shader-function step-slope (n low high)
+  (let* ((k (clamp (/ (- (swizzle n :x) low) (- high low)) 0.0 1.0)))
+    (* (/ (* 6.0 k (- 1.0 k)) (- high low)) (swizzle n :yz))))
+
+;;; A joint opens along a construction line. Once the tip catches
+;;; the edge of a chip it follows a different course for a few cm.
+;;; X is the signed gap, Y the half-opening and Z the surviving run.
+;;; Keep it in the road frame. A crossing road has its own joints.
+(define-shader-function road-split (along across half-width old half footprint)
+  (let* ((d (abs across))
+         (edge (- d (- half-width 0.456)))
+         (centre (< d 0.18))
+         (gap (if centre across edge))
+         (reach (+ 0.113 half (* 0.5 footprint))))
+    (only-where (and (< (abs gap) reach) (or centre (> old 0.0)))
+        (vec3 1.0 0.001 0.0)
+      (let* ((k (if centre 2.2 (if (< across 0.0) 4.7 5.5)))
+             (bow (- (value-noise (vec2 (* 0.351 along) k)) 0.5))
+             (n (- (value-noise (vec2 (* 2.21 along) k)) 0.5))
+             (chip (- (value-noise (vec2 (* 13.5 along) k)) 0.5))
+             (age (value-noise (vec2 (* along 0.206) (+ k 1.37))))
+             (end (if centre (smoothstep 0.63 0.79 age)
+                      (* old (smoothstep 0.205 0.55 (+ age (* n 0.33))))))
+             (shift (+ (* 0.155 bow) (* 0.041 n)
+                       (* 0.016 chip (resolved 13.5 footprint))))
+             (width (* half (+ 0.84 (* 0.74 chip) (* 0.50 n)))))
+        (vec3 (- gap shift) width end)))))
+
+;;; A transverse break can stop at the construction joint. Successive
+;;; slabs vary in length and the ends veer around the harder aggregate.
+;;; Use the same short station as the centre dashes so a crack a few mm
+;;; wide still resolves after hundreds of kilometres.
+(define-shader-function slab-break (along across station half pixel)
+  (let* ((k (floor (/ along 4.5)))
+         (step (- (* 4.5 (fract (/ station 4.5))) 2.25))
+         (seed (value-noise (vec2 k 14.0)))
+         (dist (- step (* 2.67 (- seed 0.5)))))
+    (only-where (< (abs dist) (+ 0.69 pixel)) 0.0
+      (let* ((n (value-noise (vec2 k (* across 2.45))))
+             (tip (value-noise (vec2 (* 0.18 across) k)))
+             (jag (value-noise (vec2 k (* across 16.0))))
+             (angle (* (- seed 0.5) 0.8 (clamp (* 0.32 across) -1.0 1.0)))
+             (shift (+ angle (* 0.21 (- n 0.5))
+                       (* 0.041 (- jag 0.5) (resolved 16.0 pixel))))
+             (open (smoothstep 0.31 0.57 (+ tip (* 0.23 (- n 0.5)))))
+             (width (* half (+ 0.65 (* 0.63 jag)))))
+        (* open (road-cover (- dist shift) width (* 0.5 pixel)))))))
+
+;;; Follow RoadGuide's lane and its two wheel paths. Slight wandering
+;;; keeps a long straight from polishing in a perfectly parallel pair.
+;;; A single-track road carries both directions down its middle.
+(define-shader-function paved-passage (along across half-width)
+  (let* ((lane (if (< half-width 2.85) 0.0 (min 2.1 (* 0.55 half-width))))
+         (drift (+ (* 0.083 (sin (* along 0.131)))
+                   (* 0.055 (sin (+ 1.37 (* along 0.236))))))
+         (wheel (abs (- (abs (- (abs across) (+ lane drift))) 0.76))))
+    (- 1.0 (smoothstep 0.062 0.41 wheel))))
+
+;;; The sawcut is gradually lost as chips come off the edge. Restrict
+;;; the horizontal shift to 33 mm so the broken face remains inside
+;;; the 110 mm wide survey bevel, including the last two centimetres
+;;; of taper on either side. Use the same break in shade and relief.
+(define-shader-function wearing-edge (along across)
+  (let* ((a (value-noise (vec2 (* 0.81 along) (* 0.71 across))))
+         (b (value-noise (vec2 (* 4.93 along) (* 0.38 across))))
+         (c (value-noise (vec2 (* 16.8 along) (* 0.52 across)))))
+    (+ (* 0.036 (- a 0.5)) (* 0.020 (- b 0.5)) (* 0.010 (- c 0.5)))))
+
+(define-shader-function asphalt (along across half-width station footprint)
+  (let* ((on (vec2 along across))
+         (d (abs across))
+         ;; Where it is old, and the wheel paths.
+         (old (smoothstep 0.35 0.55 (value-noise (+ (* on 0.08)
+                                                    (vec2 3.7 9.1)))))
+         (wear (paved-passage along across half-width))
+         ;; The edge, crumbling into the sand, and the ravelled strip
+         ;; inside it where the stones have come loose.
+         (crumble (+ half-width
+                     (only-where (< (abs (- d half-width)) 0.68) 0.0
+                       (wearing-edge along across))))
+         (cover (road-cover d crumble (max (* 0.5 footprint) 0.007)))
+         (ravel (* (- 1.0 (smoothstep 0.1 0.6 (- crumble d)))
+                   (+ 0.4 (* 0.6 old))))
+         ;; Patches, cut in and laid newer, standing a little proud.
+         (pn (value-noise-gradient (+ (* on (vec2 0.07 0.3)) (vec2 5.1 2.3))))
+         (pn (vec3 (swizzle pn :x) (* (swizzle pn :yz) (vec2 0.07 0.3))))
+         (patch (smoothstep 0.68 0.74 (swizzle pn :x)))
+         (patch-slope (* 0.006 (step-slope pn 0.68 0.74)))
+         ;; Potholes in the wheel paths and by the edge, where it is old.
+         (where (* (max wear (smoothstep (- half-width 1.0)
+                                         (- half-width 0.3) d))
+                   old (- 1.0 patch)))
+         ;; Both the hole and its slope carry WHERE. A new lane or
+         ;; a mended patch needs none of the three noise octaves.
+         (hn (only-where (> where 0.0) (vec3 0.0 0.0 0.0)
+               (crack-noise on (vec2 0.9 0.9) (vec2 1.3 7.7) footprint)))
+         ;; A hole's edge is broken sharp, as wide as a pixel allows.
+         (hole-edge (max (* 0.5 footprint (sqrt (dot (swizzle hn :yz)
+                                                     (swizzle hn :yz))))
+                         0.006))
+         (hole (* where (smoothstep (- 0.93 hole-edge) (+ 0.93 hole-edge)
+                                    (swizzle hn :x))))
+         (hole-slope (* -0.12 where (step-slope hn 0.91 0.95)
+                        (- 1.0 (smoothstep 0.05 0.2 footprint))))
+         ;; Cracks: blocks where it is old, alligator in the wheel paths,
+         ;; a wandering joint down the middle, and one along each edge.
+         ;; Along some stretches they have been sealed with bitumen.
+         (seal (smoothstep 0.68 0.74 (value-noise (vec2 (* along 0.02) 1.7))))
+         ;; Sealing is poured by hand, wider and narrower as it goes.
+         (half (mix 0.0025 (mix 0.008 0.016 (value-noise (* on 1.3))) seal))
+         (blocks
+           (only-where (> old 0.0) 0.0
+             (* old old (slab-break along across station half footprint)
+                (resolved 0.9 footprint))))
+         (alligator
+           (only-where (and (> old 0.1) (> wear 0.1)) 0.0
+             (* old wear wear (crack-line (crack-noise on (vec2 1.28 2.4)
+                                                       (vec2 2.9 6.1) footprint)
+                                         (* 0.80 half) footprint)
+                (resolved 2.4 footprint))))
+         (split (road-split along across half-width old half footprint))
+         (joint (* (swizzle split :z)
+                   (road-cover (swizzle split :x) (swizzle split :y)
+                               (* 0.5 footprint))))
+         (crack (* (- 1.0 hole) (- 1.0 patch) cover
+                   (max (max blocks alligator) joint)))
+         (rough (mix (mix (mix (mix (mix 0.79 0.537 wear) 0.62 patch)
+                               0.88 ravel)
+                          0.32 (* crack seal))
+                     0.92 hole)))
+    (make-asphalt
+     :slope (* (+ patch-slope hole-slope) cover)
+     :look (vec4 cover (* crack (- 1.0 seal)) (* crack seal) hole)
+     :rough (mix 0.9 rough cover)
+     :grit (* (+ 1.0 (* 1.5 ravel) (* -0.5 wear) (* -0.4 patch)
+                 (* 1.0 hole))
+              cover))))
+
+;;; IF accepts scalar and vector results. Carry the whole finish through
+;;; the conditional so each caller can use its colour, relief and grit.
+(define-shader-abstraction asphalt-where
+    (test along across half-width station footprint)
+  `(counted-fold (once (if ,test (uint 1) (uint 0)) unused
+       (make-asphalt :slope (vec2 0.0 0.0)
+                     :look (vec4 0.0 0.0 0.0 0.0)
+                     :rough 0.9 :grit 0.0))
+     (asphalt ,along ,across ,half-width ,station ,footprint)))
+
+(define-shader-function road-marking
+    (along across half-width run paint-on paint-pixel)
+  (let* ((d (abs across))
+         ;; Stop both stripes short of a junction. The through road
+         ;; keeps its markings. The joining road begins a dash later.
+         (painted (if (> run 0.0)
+                      (smoothstep 7.0 9.0 (min along (- run along))) 1.0))
+         (is-highway (* painted (smoothstep 3.5 3.9 half-width)))
+         ;; A pixel can cover a metre down a lane yet only centimetres
+         ;; across it. Keep those filters separate.
+         (across-px (max 0.0025 (swizzle paint-pixel :y)))
+         (along-px (max 0.004 (swizzle paint-pixel :x)))
+         (dash (abs (- (* 9.0 (fract (/ paint-on 9.0))) 1.75)))
+         (ends (mix (road-cover dash 1.50 along-px) 0.33333
+                    (smoothstep 0.75 2.6 along-px)))
+         ;; A turning head has an outside edge, but the little circle
+         ;; used to form it is not itself a lane.
+         (center-stripe (if (< run 0.0) 0.0
+                          (* ends (road-cover d 0.075 across-px))))
+         (edge-stripe (road-cover (abs (- d (- half-width 0.32)))
+                                  0.060 across-px))
+         ;; Flakes break away where the mineral aggregate shows through.
+         ;; Retain broad weathering after individual chips stop resolving.
+         (stripe (max center-stripe (* 0.98 edge-stripe))))
+    (* is-highway stripe (- 1.0 (smoothstep 0.28 0.85 across-px)))))
+
+;;; Return the unmarked surface and how much the paint crew laid down.
+;;; The cache keeps the mean coverage. A close view resolves the film.
+(define-shader-function pavement-coat (along across half-width look micro meso
+                                       edge-width run paint-on paint-pixel)
+  (let* ((d (abs across))
+         (grain (swizzle micro :x))
+         (fleck (swizzle meso :x))
+         (pebble (swizzle micro :w))
+         (wear (paved-passage along across half-width))
+         ;; A paved lane: old asphalt bleached pale by the sun, its stones
+         ;; showing through, darker where it has been patched or lies damp,
+         ;; worn lighter in the wheel paths, with fallen leaves drifted
+         ;; toward its edges; the edge crumbles into a strip of sand.
+         (on (vec2 along across))
+         (tone (value-noise (* on 0.35)))
+         (mended (* 0.8 (smoothstep 0.68 0.74
+                                    (value-noise (+ (* on (vec2 0.07 0.3))
+                                                    (vec2 5.1 2.3))))))
+         (tar (mix (* (mix (vec3 0.367 0.326 0.272)
+                           (vec3 0.436 0.396 0.334) tone)
+                      (mix 0.97 1.025 grain)
+                      (+ 1.0 (* 0.038 wear)))
+                   (vec3 0.281 0.252 0.215) (* 0.7 mended)))
+         (tar (mix tar (vec3 0.56 0.54 0.51)
+                   (* 0.12 (stone-face pebble)
+                      (smoothstep 0.75 0.90 (stone-tone pebble)))))
+         ;; Leaves a hand or two across, fewer where the wheels sweep the lane,
+         ;; given up where a pixel spans several.
+         (fallen
+           (only-where (< edge-width 0.05) 0.0
+             (* (smoothstep 0.80 0.84 (value-noise (* on 19.0)))
+                (+ 0.1 (* 0.9 (smoothstep 1.0 2.5 d)))
+                (smoothstep 0.3 0.8 (value-noise (* on 0.5)))
+                (- 1.0 (smoothstep 0.015 0.05 edge-width)))))
+         ;; Its cracks: open ones dark, sealed ones a band of black
+         ;; bitumen; a pothole's floor the gravel under it.
+         (tar (* tar (- 1.0 (* 0.22 (swizzle look :y)))))
+         (tar (mix tar (vec3 0.24 0.235 0.225) (* 0.8 (swizzle look :z))))
+         ;; A pothole's floor is the dusty base course, dimmer under its
+         ;; broken rim, which shadows the edge inside it.
+         (tar (mix tar (* (mix (vec3 0.29 0.27 0.23) (vec3 0.35 0.33 0.29)
+                               fleck)
+                          (mix 0.85 1.12 grain)
+                          (- 1.0 (* 0.45 (- 1.0 (smoothstep 0.3 1.0
+                                                            (swizzle look
+                                                                     :w))))))
+                   (swizzle look :w)))
+         (tar (mix tar (mix (vec3 0.34 0.21 0.12) (vec3 0.52 0.36 0.18)
+                            (value-noise (* on 5.3)))
+                   (* 0.38 fallen (- 1.0 (swizzle look :w)))))
+         (stripe (road-marking along across half-width run
+                               paint-on paint-pixel))
+         (scuff (only-where (> stripe 0.0) 0.0
+                  (mix 0.82 0.99 (value-noise (* on (vec2 0.42 2.8))))))
+         (pit (* (smoothstep 0.60 0.87 (+ grain (* 0.16 fleck)))
+                 (- 1.0 (smoothstep 0.02 0.095 edge-width))))
+         (paint-fade (* (- 1.0 (swizzle look :w)) scuff
+                        (- 1.0 (* 0.38 pit))))
+         (paint-mask (* stripe paint-fade)))
+    (vec4 tar paint-mask)))
+
+(define-shader-function marked-pavement (coat)
+  (mix (swizzle coat :xyz) (vec3 0.945 0.898 0.799)
+       (* 0.868 (swizzle coat :w))))
+
+;;; A single pair of periodic samples carries both surfaces. Align
+;;; their axes with the coarse gravel and rotate the grades back into
+;;; the horizontal plane. The film height is unsigned and additive.
+(define-shader-abstraction rolled-at (uv lod)
+  `(let* ((stone (sample-level detail linear-repeat
+                   (ground-tile-uv ,uv (vec2 3.0 0.0)) ,lod)))
+     (grain-sample stone (vec2 0.875 0.5) 0.012)))
+
+(define-shader-abstraction marking-at (uv lod)
+  `(let* ((film (sample-level detail linear-repeat
+                  (ground-tile-uv ,uv (vec2 3.0 1.0)) ,lod))
+          (slope (grain-sample film (vec2 0.875 0.5) 0.002)))
+     (vec4 (swizzle slope :xy) (* 0.002 (swizzle film :x))
+           (swizzle film :w))))
+
+;;; The washed stone exposed by a passing wheel is lighter and less
+;;; rough than the surrounding binder. Both surfaces slope with the
+;;; actual facets. The paint catches on their crowns and pools between
+;;; them. Fade the coupon to its mean before even a chip is subpixel.
+(define-shader-abstraction close-pavement (coat phase foot state wear)
+  `(let* ((uv (turn-uv ,phase 1.75 1.0))
+          (level (* 1.442695 (log (max 0.5 (* 1032.0 ,foot)))))
+          (lod (max 0.0 level))
+          (stone (rolled-at uv lod))
+          (fines (sand-at ,phase (+ level 1.0)))
+          (tone (swizzle stone :w))
+          (rise (swizzle stone :z))
+          (dust (swizzle fines :w))
+          (top (smoothstep -0.00017 0.00084 rise))
+          (look (asphalt-look ,state))
+          (tar (swizzle ,coat :xyz))
+          (coat-w (swizzle ,coat :w))
+          (film (only-where (> coat-w 0.001) (vec4 0.0 0.0 0.0 0.0)
+                  (marking-at uv lod)))
+          (paint (* coat-w (swizzle film :w)))
+          (solid (* (- 1.0 (swizzle look :w))
+                    (- 1.0 (swizzle look :z))))
+          (fresh (* solid top (smoothstep -0.38 0.53 tone)))
+          (crack (* (swizzle look :y) 0.215))
+          (light (clamp (+ 1.016 (* 0.79 tone)
+                           (* 272.0 rise) (* 0.45 dust)
+                           (* 123.0 (swizzle fines :z))) 0.45 1.76))
+          (rock (mix tar (vec3 0.751 0.696 0.617) (* 0.42 fresh)))
+          (black (mix tar (* rock light (- 1.0 crack))
+                      (mix 0.15 0.83 solid)))
+          (white (* (vec3 0.957 0.902 0.792)
+                    (clamp (+ 0.959 (* 0.26 tone) (* 0.21 dust)
+                              (* 61.0 (swizzle film :z))) 0.60 1.10)))
+          (colour (mix black white paint))
+          (grade (+ (swizzle stone :xy) (* coat-w (swizzle film :xy))
+                    (* 0.28 (swizzle fines :xy))))
+          (packed (- 1.0 (* 0.48 ,wear)))
+          (shading (clamp (+ 1.0 (* 0.39 tone) (* 131.0 rise)) 0.57 1.0))
+          (finish (- 1.0 (smoothstep 0.009 0.037 ,foot))))
+     (make-ground-finish
+       :tint (mix (marked-pavement ,coat) colour finish)
+       :slope (* solid packed grade)
+       :sunlight (+ 1.0 (* 0.46 (- shading 1.0)))
+       :rough-change (+ (* -0.14 fresh) (* -0.08 paint))
+       :occlusion shading)))
+
+(define-shader-abstraction read-pavement (base phase foot)
+  `(counted-fold (once (if (> share 0.01) (uint 1) (uint 0)) unused
+       (make-ground-finish :tint ,base :slope (vec2 0.0 0.0)
+                           :rough-change 0.0 :sunlight 1.0 :occlusion 1.0))
+     (let* ((look (asphalt-look tar))
+            (meso (only-where (> (swizzle look :w) 0.0) micro
+                    (read-detail detail linear-repeat field-uv
+                                 *detail-meso* metres ,foot)))
+            (coat (pavement-coat road-on road-side road-half look
+                                 micro meso (max (* 0.75 ,foot) 0.003)
+                                 (swizzle run-info :x)
+                                 (swizzle stripe :x) pixel)))
+       (counted-fold (once (if (< ,foot 0.037) (uint 1) (uint 0)) unused
+            (make-ground-finish :tint (marked-pavement coat)
+                                :slope (vec2 0.0 0.0)
+                                :rough-change 0.0 :sunlight 1.0
+                                :occlusion 1.0))
+         (close-pavement coat ,phase ,foot tar
+           (paved-passage road-on road-side road-half))))))
+
+;;; Reconstruct the parent bevel. At reading distance replace it by
+;;; a shorter broken face, including the coarse bedding below it.
+;;; Neither endpoint of the 110 mm interval moves. Keep the paint
+;;; above the stones in the same places where it catches the light.
+(define-shader-abstraction wearing-relief (rel along side half run r2)
+  `(let* ((d (- (abs ,side) ,half))
+          (shift (only-where (< (abs d) 0.060) 0.0
+                   (wearing-edge ,along ,side)))
+          (cover (- 1.0 (smoothstep -0.022 0.022 (- d shift))))
+          (bevel (clamp (- 0.5 (/ d 0.11)) 0.0 1.0))
+          (lip (only-where (< (abs d) 0.056) 0.0
+                 (- 0.065 (swizzle (shoulder-stone ,along ,side
+                                     (max 0.055 (swizzle ,run :z))) :x))))
+          (lift (* lip (- cover bevel)))
+          (phase (grain-phase ,rel (swizzle camera-position :xyz)))
+          (uv (turn-uv phase 1.75 1.0))
+          (lod (+ 1.7 (* 0.23 ,r2)))
+          (top (only-where (> cover 0.0) 0.0
+                 (let* ((stone (rolled-at uv lod))
+                        (line (road-marking ,along ,side ,half
+                                (swizzle ,run :x) (swizzle ,run :y)
+                                (vec2 0.007 0.007)))
+                        (coat (only-where (> line 0.0) 0.0
+                                (swizzle (marking-at uv lod) :z))))
+                   (+ (swizzle stone :z) (* line coat)))))
+          (bed (only-where (< cover 1.0) 0.0
+                 (let* ((rock (grit-at phase (- lod 0.9)))
+                        (sand (sand-at phase (+ lod 1.1)))
+                        (end (max 0.06 (swizzle ,run :z)))
+                        (keep (- 1.0 (smoothstep (* 0.67 end) end d))))
+                   (* keep (+ (* 0.94 (swizzle rock :z))
+                              (* 0.86 (swizzle sand :z))))))))
+     (+ (* lift (- 1.0 (smoothstep 15.0 64.0 ,r2)))
+        (* (mix bed top cover) (- 1.0 (smoothstep 8.0 36.0 ,r2))))))

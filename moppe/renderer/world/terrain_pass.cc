@@ -1162,7 +1162,7 @@ namespace moppe::nhal::world {
         };
         const auto& level = m_road_segments[stride * s + 1];
         const auto first = m_tread_tiles.size ();
-        if (detail && kind != 3 && level[3] != 2.f &&
+        if (detail && level[3] != 2.f &&
             m_tread_tiles.add ({ unsigned (grid.rows),
                                  unsigned (grid.columns),
                                  plan_position (ax * u::m + ox, az * u::m + oz),

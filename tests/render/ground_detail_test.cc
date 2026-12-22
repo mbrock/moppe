@@ -332,7 +332,7 @@ MOPPE_TEST (ground_atlas_wraps_each_material_at_every_sampled_mip) {
   const auto atlas = render::make_ground_atlas ();
   constexpr auto width = GroundAtlas::width;
   constexpr auto height = GroundAtlas::height;
-  static_assert (width == 1728 && height == 1152);
+  static_assert (width == 2304 && height == 1152);
   MOPPE_CHECK (atlas.pixels.size () == width * height * 4);
   const auto mips =
     render::build_rgba_mips (width, height, atlas.pixels, false);
@@ -346,9 +346,9 @@ MOPPE_TEST (ground_atlas_wraps_each_material_at_every_sampled_mip) {
     const auto pixel = [&] (int x, int y) {
       return pixels.data () + 4 * (y * (width >> level) + x);
     };
-    for (int tile = 0; tile < 6; ++tile) {
-      const int x = (tile % 3) * stride;
-      const int y = (tile / 3) * stride;
+    for (int tile = 0; tile < 8; ++tile) {
+      const int x = (tile % 4) * stride;
+      const int y = (tile / 4) * stride;
       if (tile == 1) {
         // sward-grain fades each turf channel to its mean. A biased
         // reduction would brighten the grass as the camera rises.
@@ -482,4 +482,69 @@ MOPPE_TEST (ground_gravel_conserves_volume_and_encodes_physical_slopes) {
     atlas.chips.mass ().numerical_value_in (u::kg), 3.87f, .05f);
   MOPPE_CHECK_NEAR (
     atlas.fines.mass ().numerical_value_in (u::kg), .050f, .001f);
+}
+
+MOPPE_TEST (wearing_course_keeps_mass_and_seats_the_stripe_on_the_stone) {
+  const auto atlas = render::make_ground_atlas ();
+  const auto& road = atlas.wearing;
+  const auto& bed = road.stone;
+  const auto read = [&] (int row, int x, int y) {
+    const int u = x + GroundAtlas::border + 3 * GroundAtlas::stride;
+    const int v = y + GroundAtlas::border + row * GroundAtlas::stride;
+    return atlas.pixels.data () + 4 * (v * GroundAtlas::width + u);
+  };
+  constexpr auto pitch = render::WearingCourse::period / detail_size;
+  constexpr auto film = render::WearingCourse::film_range / 255.f;
+  const auto stone = bed.height_range / 127.f;
+  unsigned up = 0, down = 0, applied = 0, bare = 0, covered = 0;
+  unsigned peaks = 0, valleys = 0, high_paint = 0, low_paint = 0;
+  int tallest = 0;
+  for (int y = 0; y < detail_size; ++y)
+    for (int x = 0; x < detail_size; ++x) {
+      for (int row : { 0, 1 }) {
+        const auto* p = read (row, x, y);
+        const auto slope_byte = [&] (int dx, int dy) {
+          const int dh =
+            *read (row, x + dx, y + dy) - *read (row, x - dx, y - dy);
+          const auto height = float (dh) * (row ? film : stone);
+          return 128 + std::lround (63.f * scalar_value (height / (2 * pitch)));
+        };
+        MOPPE_CHECK (p[1] == slope_byte (1, 0));
+        MOPPE_CHECK (p[2] == slope_byte (0, 1));
+      }
+      const int rise = *read (0, x, y) - 128;
+      const auto* paint = read (1, x, y);
+      up += std::max (0, rise);
+      down += std::max (0, -rise);
+      tallest = std::max (rise, tallest);
+      applied += paint[0];
+      bare += paint[0] == 0;
+      covered += paint[3] == 255;
+      MOPPE_CHECK ((paint[0] == 0) == (paint[3] == 0));
+      if (rise > 3) {
+        ++peaks;
+        high_paint += paint[0];
+      } else if (rise < 0) {
+        ++valleys;
+        low_paint += paint[0];
+      }
+    }
+  constexpr int pixels = detail_size * detail_size;
+  MOPPE_CHECK (bed.period == .5f * u::m && bed.grains > 10000);
+  MOPPE_CHECK (up == down && up > pixels);
+  MOPPE_CHECK (float (tallest) * stone < .0024f * u::m);
+  MOPPE_CHECK (float (tallest) * stone > .0015f * u::m);
+  MOPPE_CHECK (bed.exposed == float (up) * (pitch * pitch * stone));
+  MOPPE_CHECK (bed.buried > road.rolled_in);
+  MOPPE_CHECK (road.rolled_in > .75f * bed.exposed);
+  MOPPE_CHECK_NEAR (bed.mass ().numerical_value_in (u::kg), .492f, .01f);
+  MOPPE_CHECK_NEAR (road.mass ().numerical_value_in (u::kg), 8.65f, .02f);
+  MOPPE_CHECK (bare > pixels / 20 && covered > 3 * pixels / 4);
+  MOPPE_CHECK (peaks > pixels / 10 && valleys > pixels / 3);
+  MOPPE_CHECK (double (high_paint) / peaks < .8 * low_paint / valleys);
+  const auto remaining = float (applied) * (pitch * pitch * film);
+  MOPPE_CHECK_NEAR (
+    scalar_value (remaining / (road.deposited - road.abraded)), 1.f, .000001f);
+  MOPPE_CHECK (road.paint_left () > .16f * u::kg);
+  MOPPE_CHECK (road.paint_left () < .3f * u::kg);
 }

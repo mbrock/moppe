@@ -181,6 +181,10 @@
           (solid (and (> (swizzle site :w) 0.003)
                       (< (swizzle site :w) 0.5)))
           (loose (or trail field (< (swizzle lane :w) 0.0)))
+          (pavement
+            (only-where (and solid (> (swizzle lane :w) 0.0) (< r2 64.0))
+              0.0 (* (swizzle lane :w)
+                     (wearing-relief relative along side half measure r2))))
           (height
             (only-where (and solid loose (< r2 81.0)) 0.0
               (let* ((trace (tyre-contact relative 0.0 0.0 1.0))
@@ -225,7 +229,8 @@
                     (+ (* (- 1.0 (smoothstep 25.0 81.0 r2)) bed)
                        (* (- 1.0 (smoothstep 8.0 36.0 r2))
                           contact)))))))
-     (make-ribbon-node :location (+ site (vec4 0.0 (* join height) 0.0 0.0))
+     (make-ribbon-node :location
+                       (+ site (vec4 0.0 (* join (+ pavement height)) 0.0 0.0))
                        :lane lane :measure measure :history history)))
 
 (define-shader tread-vertex

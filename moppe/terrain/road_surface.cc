@@ -87,6 +87,36 @@ namespace moppe::terrain {
              hold;
     }
 
+    // The grader brings some of the stone at the toe back against
+    // the pavement. Restore the same amount at every station, even
+    // when the width changes. A cubic fall from A to B has the area
+    // of a square step ending at their midpoint. See paved-section.
+    meters_t paved_section (const RoadSample& lane) {
+      constexpr auto base = RoadSurface::pavement_base;
+      constexpr auto course = RoadSurface::asphalt;
+      constexpr auto lip = .055f * u::m;
+      constexpr auto top = .050f * u::m;
+      const auto edge = abs (lane.across) - lane.half_width;
+      if (edge <= -lip)
+        return base + course;
+      const auto width = std::max (lane.shoulder, lip);
+      if (edge >= width)
+        return {};
+      const auto knee = top + .38f * (width - top);
+      const auto factor =
+        ((knee + top) / (width - knee)).numerical_value_in (one);
+      const auto on = meters_value (lane.along);
+      const auto side = lane.across > meters_t {} ? 1.f : -1.f;
+      const auto stone = (.040f + .012f * cr::sin (.73f * on + 2.31f * side) +
+                          .006f * cr::sin (2.65f * on + 1.07f * side)) *
+                         u::m;
+      const auto fill = std::min (stone, .056f * u::m / factor);
+      const auto borrow = fill * factor;
+      return (base - borrow) * (1.f - road_smoothstep (top, width, edge)) +
+             (fill + borrow) * (1.f - road_smoothstep (top, knee, edge)) +
+             (course - fill) * (1.f - road_smoothstep (-lip, lip, edge));
+    }
+
     // See gravel-profile and wheel-drift in terrain.lisp. The centre
     // of each rut follows the same station along a bend as its shading.
     // Leave the raised outer windrow off grassy forest tracks.
@@ -1541,13 +1571,8 @@ namespace moppe::terrain {
     const meters_t d = abs (sample.across);
     const meters_t half = sample.half_width;
     const SurfaceElevation centre = sample.centre;
-    const meters_t surfacing =
-      sample.paved
-        ? pavement_base * (1.0f - road_smoothstep (
-                                    0.05f * u::m, sample.shoulder, d - half)) +
-            asphalt *
-              (1.0f - road_smoothstep (-0.055f * u::m, 0.055f * u::m, d - half))
-        : gravel_section (sample);
+    const auto surfacing =
+      sample.paved ? paved_section (sample) : gravel_section (sample);
     const SurfaceElevation road =
       centre - m_formation.crown.numerical_value_in (one) * std::min (d, half) +
       surfacing;

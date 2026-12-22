@@ -37,13 +37,13 @@
   (vec2 (- (* a (swizzle uv :x)) (* b (swizzle uv :y)))
         (+ (* b (swizzle uv :x)) (* a (swizzle uv :y)))))
 
-;;; GroundAtlas has six periodic 512-square tiles with 32 texels
+;;; GroundAtlas has eight periodic 512-square tiles with 32 texels
 ;;; of wrapping border. At the last mip the first and last half texel
 ;;; coincide. Beyond it the grain returns to the sheet's mean.
 (define-shader-function ground-tile-uv (uv tile)
-  (+ (* (fract uv) (vec2 0.2962962963 0.4444444444))
-     (vec2 0.0185185185 0.0277777778)
-     (* (vec2 0.3333333333 0.5) tile)))
+  (+ (* (fract uv) (vec2 0.2222222222 0.4444444444))
+     (vec2 0.0138888889 0.0277777778)
+     (* (vec2 0.25 0.5) tile)))
 
 (define-shader-abstraction read-grain (sheet sampler uv lod)
   `(let* ((grain-level ,lod)
