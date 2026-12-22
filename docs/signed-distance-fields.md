@@ -469,6 +469,15 @@ an inspectable, deterministic SDF center-discovery and unfolding engine.
 
 ### Pillar 2 — The shared boundary & proximity field (fixing the seams)
 
+**Field note from [the ground across the road](temple-ground-study.md).**
+At the saved eye in 006 a five-metre block missed the entire 24 m
+contact window. Keep two resolutions of its local shape and let the
+large blocks reach across the road. In 019 the missing information
+was which shrubs survived planting. The GPU can publish each root as
+it makes that choice. In 013 the field was innocent. The meadow and
+the road disagreed about the height of the cut. Check the supporting
+triangle before adjusting the gap.
+
 **Goal:** End the "object poked into a plane" seam between trees, soil,
 boulders, bedrock, rivers, shores, roads, and buildings.
 

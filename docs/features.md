@@ -1010,8 +1010,11 @@ build, test, and change the code; read this when working on a feature.
   `scene_height_px`. Compare these with the viewport's `width_px` and
   `height_px` when reproducing a particular pixel footprint. It records
   `contact_view` and `rock_view` using the spellings accepted by
-  `MOPPE_CONTACT` and `MOPPE_ROCK`. When driving, the report also
-  records the vehicle's position and orientation independently of the camera,
+  `MOPPE_CONTACT` and `MOPPE_ROCK`. The [Temple ground
+  study](temple-ground-study.md) replays twenty such views, including
+  a road cut that looked fine at full scene resolution. When driving,
+  the report also records the vehicle's position and orientation
+  independently of the camera,
   so a glance sideways or a rollover can be reconstructed. Positions are in
   metres in X, Y, Z order with Y up.
   Add the camera's eye residual for the sub-millimetre render offset.

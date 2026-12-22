@@ -1,0 +1,65 @@
+# Temple, 22 December 2026. Compare the same ground in one light.
+# Each cut begins at the saved eye. Comments give the original hour
+# and weather for replaying a single observation. See the field notes
+# in docs/temple-ground-study.md for the recipe and comparisons.
+world seed 123 resolution 4096 profile play km 80
+
+# loose-road  9.48569 h  fair
+shot temple-000 eye 31022.88870 90.66315 28988.94920 heading 62.44081 pitch -12.77905 fov 69.9400 clock 32.9583 hold 2 sway 0 push 1.8
+
+# far-blocks  11.45187 h  fair
+shot temple-006 eye 34551.16410 130.75629 27821.61330 heading 84.86533 pitch -2.56391 fov 66.0000 clock 268.9000 hold 2 sway 0 truck 0.6
+
+# close-stone  11.54520 h  fair
+shot temple-007 eye 34580.79300 132.03937 27824.23630 heading 75.84125 pitch -26.82868 fov 66.0000 clock 280.1000 hold 2 sway 0
+
+# pier  12.35506 h  fair
+shot temple-009 eye 34628.64450 125.86602 27773.35550 heading 159.78696 pitch -1.74751 fov 66.0000 clock 377.2834 hold 2 sway 0 truck 0.48
+
+# abutment  12.42902 h  fair
+shot temple-010 eye 34646.15230 124.56310 27762.80270 heading 132.11307 pitch -9.16732 fov 66.0000 clock 386.1584 hold 2 sway 0
+
+# asphalt  12.78916 h  clear
+shot temple-012 eye 34648.15230 127.65072 27753.78320 heading -60.84113 pitch -18.39196 fov 66.0000 clock 429.3750 hold 2 sway 0 push 1.8
+
+# ghost-verge  12.92208 h  clear
+shot temple-013 eye 34664.29690 128.37862 27739.63280 heading 68.54336 pitch -9.16735 fov 66.0000 clock 445.3250 hold 2 sway 0
+
+# culvert  13.24416 h  clear
+shot temple-015 eye 34707.98440 121.82169 27695.98050 heading 83.38297 pitch 5.47173 fov 66.0000 clock 483.9750 hold 2 sway 0
+
+# marker  13.35520 h  clear
+shot temple-016 eye 34739.01560 127.90401 27687.91800 heading 126.74156 pitch -32.22890 fov 66.0000 clock 497.3000 hold 2 sway 0
+
+# juniper  13.51284 h  clear
+shot temple-017 eye 34756.17580 130.33933 27662.84570 heading 137.16939 pitch -20.79839 fov 66.0000 clock 516.2167 hold 2 sway 0
+
+# roots  13.70694 h  clear
+shot temple-019 eye 34794.32030 133.08150 27684.21290 heading 13.59580 pitch -21.80107 fov 66.0000 clock 539.5084 hold 2 sway 0
+
+# mica  14.49604 h  clear
+shot temple-020 eye 35039.58200 120.64474 27578.17580 heading -158.41977 pitch -25.61122 fov 66.0000 clock 634.2000 hold 2 sway 0
+
+# shore-bed  15.10985 h  clear
+shot temple-022 eye 35058.89450 114.54283 27549.30270 heading 116.15224 pitch -13.57913 fov 66.0000 clock 707.8584 hold 2 sway 0
+
+# tall-grass  15.23756 h  clear
+shot temple-023 eye 35071.13280 117.10031 27542.65230 heading 166.48656 pitch -3.55236 fov 66.0000 clock 723.1834 hold 2 sway 0
+
+# lichen  15.68430 h  clear
+shot temple-024 eye 35229.45310 109.67999 27552.54100 heading 16.64751 pitch -11.17272 fov 66.0000 clock 776.7917 hold 2 sway 0
+
+# reflections  15.85055 h  clear
+shot temple-025 eye 35274.13670 107.79156 27509.68360 heading 66.58153 pitch -12.77701 fov 66.0000 clock 796.7417 hold 3 sway 0
+
+# chanterelles  15.97090 h  clear
+shot temple-026 eye 35293.98050 111.53872 27476.75200 heading 129.54959 pitch -6.96149 fov 66.0000 clock 811.1834 hold 2 sway 0
+
+# ling  16.32819 h  clear
+shot temple-027 eye 35319.92580 109.91362 27418.55270 heading 178.68066 pitch -4.15398 fov 66.0000 clock 854.0584 hold 2 sway 0
+
+# flowers  16.78069 h  clear
+shot temple-028 eye 35251.47660 113.12525 27274.88280 heading -87.86991 pitch -8.76629 fov 66.0000 clock 908.3584 hold 4 sway 0
+
+# shelter  16.89291 h  clear
+shot temple-029 eye 35227.57420 111.85420 27271.55860 heading -167.28186 pitch -16.18609 fov 66.0000 clock 921.8250 hold 4 sway 0

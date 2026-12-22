@@ -8,10 +8,12 @@ Ordinary play, high and cinematic include litter, grass, contact shadows
 and the waterline around piles. Use `MOPPE_CONTACT=soil` to try them on
 a lighter preset, or `MOPPE_CONTACT=off` to remove them.
 Switch to `MOPPE_CONTACT=field` to see the same distance at
-work. Teal follows bark, orange follows built sections and blue follows
-loose stone. The white lines mark 10 cm increments of estimated distance,
-through the shallows as well as on land. Both views work without a shore
-plan. The game resolves this choice before it streams the first tree.
+work. On the ground, teal follows wood and stems, orange follows built
+sections and blue follows loose stone. On the stone itself, orange
+measures back to the bed and teal to the water. The white lines mark
+10 cm increments of estimated distance, through the shallows as well
+as on land. Both views work without a shore plan. The game resolves
+this choice before it streams the first tree.
 
 The smallest circular sections belong to unpicked mushrooms. Their
 negative material tag carries the stem radius in the shader. The
