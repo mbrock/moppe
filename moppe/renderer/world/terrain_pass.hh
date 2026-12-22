@@ -112,7 +112,12 @@ namespace moppe::nhal::world {
                            std::span<const LocalStone> stones,
                            std::span<const RootField> roots);
     void bind_contacts () const;
-    void set_scree (Buffer counts, Buffer chips);
+    Buffer scatter_grid () const {
+      return m_scatter_grid;
+    }
+    void set_scree (Buffer chips) {
+      m_scree_chips = chips;
+    }
     void bind_stone_contacts () const;
     void bind_roads (int first = 3);
     void bind_ground_textures (const TerrainStandInfo& stand);
@@ -244,7 +249,7 @@ namespace moppe::nhal::world {
     render::Renderer::RoadSetup m_road_setup {};
     Transient m_contacts {}, m_empty_scree {};
     std::uint32_t m_tyre_index = 0;
-    Buffer m_scree_counts, m_scree_chips;
+    Buffer m_scatter_grid, m_scree_chips;
     Buffer m_road_rows, m_road_index, m_no_roads;
     // The segments' rows and bucket index on the CPU too, to gather only
     // those near the camera for the instanced road-ribbon draws.

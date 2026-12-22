@@ -10,6 +10,7 @@
 #include <moppe/renderer/core/frustum.hh>
 #include <moppe/renderer/world/contact_grid.hh>
 #include <moppe/renderer/world/field_texture.hh>
+#include <moppe/renderer/world/scatter_grid.hh>
 #include <moppe/renderer/world/terrain_pass.hh>
 #include <moppe/renderer/world/terrain_shadow.hh>
 #include <moppe/terrain/roads.hh>
@@ -588,33 +589,38 @@ namespace moppe::nhal::world {
                                       std::span<const RootField> roots) {
     m_contacts =
       contact_grid (m_frame.device (), params, stones, roots, &m_tyre_index);
-    // The scree pass may not run this frame. Keep an empty header
-    // valid even after turning away from a bank or unloading a tile.
-    m_scree_counts = m_scree_chips = {};
+    // Clear both producers before culling. A treeless bank can have
+    // chips alone, a meadow can have shrubs without any rock tiles.
+    auto& device = m_frame.device ();
+    if (!m_scatter_grid)
+      m_scatter_grid = device.create_buffer (
+        { .size = ScatterGrid::words * sizeof (std::uint32_t),
+          .usage = buffer_storage_write,
+          .label = "ground scatter index" });
+    const bool active = params.contact_view != render::ContactView::off;
+    const bool shrubs = active && params.undergrowth.has_value ();
+    const auto count = ScatterGrid::size (active, shrubs);
+    const auto clear = device.allocate (count * sizeof (std::uint32_t));
+    ScatterGrid::reset (
+      { static_cast<std::uint32_t*> (clear.data), count }, active, shrubs);
+    device.copy_to_buffer (m_scatter_grid, 0, clear);
+    m_scree_chips = {};
     constexpr std::array<std::uint32_t, 4> empty {};
-    m_empty_scree =
-      m_frame.device ().upload (std::span<const std::uint32_t> (empty));
+    m_empty_scree = device.upload (std::span<const std::uint32_t> (empty));
   }
 
   void TerrainPass::bind_contacts () const {
     m_frame.device ().set_buffer (12, m_contacts);
   }
 
-  void TerrainPass::set_scree (Buffer counts, Buffer chips) {
-    m_scree_counts = counts;
-    m_scree_chips = chips;
-  }
-
   void TerrainPass::bind_stone_contacts () const {
     bind_contacts ();
     auto& device = m_frame.device ();
-    if (m_scree_counts) {
-      device.set_buffer (13, m_scree_counts);
+    device.set_buffer (13, m_scatter_grid);
+    if (m_scree_chips)
       device.set_buffer (14, m_scree_chips);
-    } else {
-      device.set_buffer (13, m_empty_scree);
+    else
       device.set_buffer (14, m_empty_scree);
-    }
   }
 
   void TerrainPass::bind_roads (int first) {

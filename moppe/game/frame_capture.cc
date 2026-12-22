@@ -428,6 +428,10 @@ namespace moppe::game {
          << graphics.scene_scale.numerical_value_in (one)
          << ", \"scale_override\": "
          << graphics.render_scale_override.numerical_value_in (one)
+         << ", \"contact_view\": "
+         << std::quoted (contact_names[std::size_t (graphics.contact_view)])
+         << ", \"rock_view\": "
+         << std::quoted (rock_names[std::size_t (graphics.rock_view)])
          << ", \"terrain_distance_m\": "
          << meters_value (frame.terrain_distance)
          << "},\n  \"shot\": " << std::quoted (line) << "\n}\n";

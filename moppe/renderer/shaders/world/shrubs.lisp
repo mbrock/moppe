@@ -110,6 +110,28 @@
                        (smoothstep 36.0 57.0 metres)))))
     (vec2 fine fold)))
 
+;;; Publish only after all masks and the solid contact test. The mesh
+;;; handoff can emit two crowns, but there is only one root. Hazel has
+;;; an 83 mm ring of poles, juniper spreads low, rose has a narrow neck.
+(define-shader-abstraction publish-stool ()
+  `(let* ((width (buffer-element scatter (uint 5)))
+          (d (- root eye)))
+     (when (and (> width (uint 0)) (< (dot d d) 625.0))
+       ;; Decode the pitch exactly as the reader does. Even a one-ulp
+       ;; difference can put a distant eye in the adjacent cell.
+       (let* ((pitch (* 0.001 (float (buffer-element scatter (uint 7)))))
+              (origin (stool-origin (swizzle eye :xz) pitch (float width)))
+              (i (stool-index (- cell origin) width
+                              (buffer-element scatter (uint 6))))
+              (spread (if (= kind (uint 21)) 0.116
+                          (if (= kind (uint 20)) (mix 0.165 0.085 hue)
+                              (if (= kind (uint 22)) 0.052 0.081))))
+              (r (clamp (* spread growth) 0.035 0.17)))
+         (set-buffer-element scatter i
+                             (stool-pack (swizzle d :x) (swizzle d :z)))
+         (set-buffer-element scatter (+ i (uint 1))
+                             (stool-pack (swizzle d :y) r))))))
+
 (define-shader shrub-cull-compute
     (:stage :compute
      :workgroup-size (64 1 1)
@@ -125,6 +147,8 @@
                  (road-segments :storage-buffer :binding 5 :element :vec4)
                  (road-index :storage-buffer :binding 6 :element :uint)
                  (sites :storage-buffer :binding 7 :element :float)
+                 (scatter :storage-buffer :binding 8 :element :uint
+                          :access :read-write)
                  (heights :texture-2d :binding 0)
                  (normals :texture-2d :binding 1)
                  (fine-heights :texture-2d :binding 2)
@@ -194,6 +218,7 @@
                      (fine (swizzle weights :x))
                      (fold (swizzle weights :y)))
                 (when (> (contact-cover (contact-at (- root eye))) 0.5)
+                  (publish-stool)
                   (when cast
                     (write-shoot (+ far (tall-count)) 1.0))
                   (when draw

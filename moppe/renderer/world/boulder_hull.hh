@@ -48,7 +48,12 @@ namespace moppe::nhal::world {
     std::unique_ptr<BoulderHull> hull;
     std::optional<core::RayProxy> rays;
     std::unique_ptr<BoulderField> field;
+    std::unique_ptr<BoulderField> coarse;
     proportion_t coverage {};
+    blend_weight_t transition {};
+    const BoulderField* primary () const {
+      return field ? field.get () : coarse.get ();
+    }
     meters_t range () const {
       return distance - instance.radius;
     }
@@ -61,7 +66,8 @@ namespace moppe::nhal::world {
     void begin ();
     void include (std::span<const BoulderSeed> records,
                   const position_t& eye,
-                  const plan_extent_t& period);
+                  const plan_extent_t& period,
+                  bool outcrops = false);
     void finish (bool trace, bool fields = false);
     std::span<const LocalStone> stones () const {
       return m_stones;
@@ -71,6 +77,12 @@ namespace moppe::nhal::world {
     // Leave room for the scene, rays and draws in the 16 MiB frame arena.
     static constexpr std::size_t field_rows =
       (1u << 20) / sizeof (BoulderField::Lane);
+    // A block across the road still has a visible foot. Reserve its
+    // distance field separately from the centimetre-scale ones by the eye.
+    static constexpr meters_t outcrop_radius = .8f * u::m;
+    static constexpr meters_t outcrop_reach = 60.f * u::m;
+    static constexpr std::size_t outcrop_count = 32;
+    static constexpr int coarse_cells = 12;
     static constexpr meters_t min_radius = .12f * u::m;
 
   private:

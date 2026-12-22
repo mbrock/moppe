@@ -4,9 +4,9 @@ The seat around the [pine at Viken](shore-centers.md) has feet only
 10 cm across. One terrain sample here spans 19.53 m. Even a detailed map
 of forest cover cannot tell a fern which side of a particular leg it is on.
 
-Select `--graphics-quality cinematic` for litter, grass, contact shadows
+Ordinary play, high and cinematic include litter, grass, contact shadows
 and the waterline around piles. Use `MOPPE_CONTACT=soil` to try them on
-a lighter preset, or `MOPPE_CONTACT=off` to remove them on cinematic.
+a lighter preset, or `MOPPE_CONTACT=off` to remove them.
 Switch to `MOPPE_CONTACT=field` to see the same distance at
 work. Teal follows bark, orange follows built sections and blue follows
 loose stone. The white lines mark 10 cm increments of estimated distance,
@@ -40,19 +40,60 @@ done
   pitch). Otherwise the rock, its shadow and its contact would all arrive
   one frame after the river. The collision window stays with the player.
 * The renderer [indexes](../moppe/renderer/world/contact_grid.hh) the
-  sections in 2 m squares within 24 m of the eye. Each square also gets
+  sections in 2 m squares within 24 m of the eye. When stone is present
+  the grid extends to 60 m for its volumes. Each square also gets
   shapes within 60 cm of its edges. A shape crossing cells or the edge of
   the world still has one continuous contour. The empty view binds a
   single zero row.
 * [The shader](../moppe/renderer/shaders/world/contact.lisp) measures the
   signed gap to each candidate in the square, in metres relative to
   the camera. The minimum gives the union and the winning material. Only
-  the inner band is useful. Influence fades from 18 to 24 m from the eye.
+  the inner band is useful. Plan sections fade from 18 to 24 m from
+  the eye. The reach of stone depends on the size of the block.
 * A shoot consults the field at its root. Soil and litter meet along an
   irregular edge. The diffuse light falls away at the foot. At the lake,
   screen derivatives of the same distance and water position give the
   outward direction in the water plane. A few centimetres of curved
   reflection and broken foam follow the corners of the pile.
+
+## Across the road and at your feet
+
+A five-metre block can fill a quarter of the picture from 35 m away.
+Blocks of radius 80 cm or more keep a second scale of the same sculpted
+field. The small cube has 12 cells per edge and uses the same triangle
+planes and advancing fronts as the close one. Approaching over the last
+24 m, the two readings blend in **signed metres**, before a shoot tests
+for space or the soil meets the stone. Both scales share one mirror hull.
+The outer field fades over the last 12 m of its 60 m reach. A crowded
+bank can bring either handoff closer.
+
+The ground uses the gap in three ways. A thin deposit interrupts the
+surface colour, raises its roughness and turns the normal out from the
+foot. A tall face cuts off more of the sky than a loose chip does. For
+height scale `h` and gap `d`, the blocked fraction is proportional to
+`1 - d / sqrt(d² + h²)`. This estimates the effect inside the narrow
+band. Finally the outward gradient screens direct light on the side
+away from the sun, where a shadow-map bias can let it leak underneath.
+The snow bank and loose chips retain their own contributions.
+
+## Shrub roots
+
+Planting decides which shoots survive the water, road, yard and solid
+masks on the GPU. Each surviving shrub [writes its centre and
+radius](../moppe/renderer/shaders/world/shrubs.lisp) once, before the
+crown splits into overlapping detail levels. A hazel stool includes the
+ring of poles, a juniper spreads lower as it widens, and the neck of a
+rose is narrow. Elevation keeps a root below a bridge off the deck.
+
+The [scatter index](../moppe/renderer/world/scatter_grid.hh) shares the
+chip-count binding. It clears both ranges before culling, even where
+there are no rocks. The root window holds 80 × 80 planting cells, two
+words per cell, in millimetres relative to the eye. The closest grid
+vertex gives all four candidate cells. Every other root is at least
+39 cm away because planting leaves a tenth of each 65 cm cell empty
+at either end. The largest stool and fringe together reach 36 cm.
+This is a receiver on the ground only. A bush cannot evict itself or
+displace the water like a solid pile.
 
 ## A shoot between two roots
 
@@ -171,8 +212,9 @@ Each cell holds 16 shapes. When it fills, read the shared overflow
 too. Taking the maximum ignores duplicate entries. Reserve the full
 nine writes for each of 4,096 chips and four for each possible leaf
 in the 64 × 64 bank survey. The shape records take 1,232 KiB between
-the 192 KiB chip draw list and 192 KiB root list. Only the 1,605 words
-of header and counts need clearing between frames.
+the 192 KiB chip draw list and 192 KiB root list. Clear the eight
+header words, the 1,600 counts and, when shrubs are active, their
+12,800 words of root positions. No shape record needs clearing.
 
 ## Water moving around a solid
 
@@ -333,8 +375,9 @@ absent from this reflection.
 ## Limits
 
 The window reuses shapes as the eye moves, including across a world seam.
-Up to 96 nearby stones of at least 12 cm radius share 1 MiB of table data.
-The outer ones fade earlier on a crowded bank. The smaller chips have
+Up to 96 nearby stones of at least 12 cm radius share 1 MiB of fine
+distance samples. Up to 32 blocks use another 507 KiB of coarse samples.
+The mirror hulls and cell references are separate. The smaller chips have
 their own index described above. The field is approximate at sharp
 ridges and inside folds. A ray could step past a surface if it used these
 distances for sphere tracing. Cinematic mesh queries use

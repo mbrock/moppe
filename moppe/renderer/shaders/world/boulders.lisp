@@ -994,11 +994,21 @@
     (albedo radius seed bedded area detail run down sheet patches moss-tuft
      grain speck chips crack)
   (let* ((fold-w (smoothstep 0.21 0.86 (fract (* seed 35.19))))
-         (diagonal (+ (* 0.12 run) (* 0.071 down)))
-         (sliver (abs (- (fract (+ (* 10.4 sheet) diagonal
-                                   (* 0.22 patches) seed)) 0.5)))
-         (ink (* fold-w (- 1.0 (smoothstep 0.035 0.18 sliver))
-                 (smoothstep 0.15 0.64 moss-tuft) detail))
+         ;; Books of mica stretch along the strike and pinch out
+         ;; down dip. Cut through a volume rather than repeating a
+         ;; stripe at every tenth of a metre. Tilt, pigment and polish
+         ;; follow one lens, filtered before it falls below a pixel.
+         (focus (- 1.0 (smoothstep 0.007 0.035 area)))
+         (ink (* fold-w detail
+                 (only-where (and (> focus 0.0) (> fold-w 0.0)) 0.085
+                   (let* ((slice (+ sheet (* 0.026 run) (* 0.014 down)))
+                          (p (vec3 (+ (* 1.91 run) (* 43.0 seed))
+                                   (* slice (mix 16.0 29.0 seed))
+                                   (+ (* 4.7 down) (* 17.0 seed))))
+                          (mica (+ (stone-noise p) (* 0.22 (- grain 0.5))
+                                   (* 0.17 (- moss-tuft 0.5))))
+                          (lens (smoothstep 0.63 0.89 mica)))
+                     (mix 0.085 lens focus)))))
          (quartz-gap (+ sheet (* radius (- (fract (* seed 9.11)) 0.5))
                         (* 0.041 run) (* 0.092 down)
                         (* 0.004 (- speck 0.5))))
@@ -1419,7 +1429,7 @@
                      (lamp-light lamp lamp-color world-position n)))
          (tilt (stone-hit-tilt skin))
          (polish (max (max quartz-lens (stone-hit-polish skin))
-                      (max (* 0.77 feldspar)
+                      (max (max (* 0.77 feldspar) (* 0.86 ink))
                            (smoothstep 0.04 0.34 (dot tilt tilt)))))
          (dry (mix (mix 0.74 0.42 polish) 0.95 (max colony fissure)))
          (dry (if wayside (mix 0.87 0.68 polish) dry))

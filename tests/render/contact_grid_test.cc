@@ -1,4 +1,5 @@
 #include <moppe/renderer/world/contact_grid.hh>
+#include <moppe/renderer/world/scatter_grid.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <tests/test.hh>
@@ -22,6 +23,49 @@ namespace moppe::nhal::world {
         return { rows.data (), 0, n };
       }
     };
+  }
+
+  MOPPE_TEST (ground_scatter_has_independent_chip_and_shrub_ranges) {
+    using Grid = ScatterGrid;
+    const auto reset = [] (bool enabled, bool shrubs) {
+      std::vector<std::uint32_t> data (Grid::size (enabled, shrubs), 42);
+      Grid::reset (data, enabled, shrubs);
+      return data;
+    };
+    const auto empty = reset (false, true);
+    MOPPE_CHECK (empty.size () == Grid::header);
+    MOPPE_CHECK (std::ranges::all_of (empty, [] (auto n) { return !n; }));
+    const auto chips = reset (true, false);
+    MOPPE_CHECK (chips.size () == Grid::roots);
+    MOPPE_CHECK (chips[0] * chips[0] + chips[3] == Grid::roots);
+    MOPPE_CHECK (!chips[4] && !chips[5]);
+
+    const auto both = reset (true, true);
+    MOPPE_CHECK (both[5] && both[6] == Grid::roots);
+    MOPPE_CHECK (both[6] + 2 * both[5] * both[5] == both.size ());
+    MOPPE_CHECK (both[7] == 650);
+    MOPPE_CHECK (std::ranges::all_of (
+      std::span (both).subspan (both[3]), [] (auto n) { return !n; }));
+  }
+
+  MOPPE_TEST (nearest_planting_vertex_covers_every_stool_in_reach) {
+    // At every possible eye phase the scatter and the four reads in
+    // stool-contact must stay inside the same 80 x 80 frame window.
+    constexpr auto pitch = ScatterGrid::pitch;
+    constexpr int half = ScatterGrid::width / 2;
+    for (int step = 0; step <= 100; ++step) {
+      const auto phase = pitch * (step / 100.f);
+      for (int sign : { -1, 1 }) {
+        const auto p = phase + sign * 24.f * u::m;
+        const int lo = half + int (std::floor (
+                                (p / pitch).numerical_value_in (one) - .5f));
+        MOPPE_CHECK (lo >= 0 && lo + 1 < 2 * half);
+        // The closest excluded root sits 10% inside the next cell.
+        const auto left = (float (lo - half) - .1f) * pitch;
+        const auto right = (float (lo - half) + 2.1f) * pitch;
+        MOPPE_CHECK (std::min (p - left, right - p) > .36f * u::m);
+      }
+    }
   }
 
   MOPPE_TEST (off_empty_and_distant_contacts_only_bind_a_zero_header) {
@@ -166,6 +210,79 @@ namespace moppe::nhal::world {
         MOPPE_CHECK ((rows.at (index + 2) == ContactRow { 0, 0, .08f, 2 }));
         MOPPE_CHECK ((rows.at (index + 3) == ContactRow { .6f, .8f, .27f, 0 }));
       }
+  }
+
+  MOPPE_TEST (a_large_stone_keeps_one_contour_across_the_field_handoff) {
+    // At 35 metres the block in Temple 006 was outside the local
+    // lighting window. Check both table addresses during the approach.
+    const std::array<BoulderSeed, 2> seeds { {
+      { { 35, 0, 0, 4.f }, { 0, 1, 0 }, 17u },
+      { { 35, 0, 0, .4f }, { 0, 1, 0 }, 18u },
+    } };
+    BoulderWindow window;
+    render::FrameParams params;
+    params.contact_view = render::ContactView::material;
+    ContactArena arena;
+    const auto refresh = [&] (position_t eye) {
+      params.camera_pos = eye;
+      window.begin ();
+      window.include (seeds, eye, {}, true);
+      window.finish (true, true);
+      contact_grid (arena, params, window.stones ());
+    };
+    refresh ({});
+    MOPPE_CHECK (window.stones ().size () == 1);
+    const auto& far = window.stones ().front ();
+    MOPPE_CHECK (!far.field && !far.rays && far.coarse);
+    const auto* cached = far.coarse.get ();
+    MOPPE_CHECK (cached->side == BoulderWindow::coarse_cells);
+    MOPPE_CHECK (far.coverage == 1.f * proportion[one]);
+    const int side = int (arena.rows[0][1]);
+    const auto bin = 1 + (side + 1) * (side / 2) + 17;
+    MOPPE_CHECK (arena.rows.at (bin)[3] == 1.f);
+
+    refresh (position ({ 9, 0, 0 }));
+    const auto& mid = window.stones ().front ();
+    MOPPE_CHECK (mid.field && mid.coarse.get () == cached);
+    MOPPE_CHECK (mid.transition > blend_weight_t {} &&
+                 mid.transition < 1.f * blend_weight[one]);
+    const auto& span = arena.rows.at (1 + (side + 1) * (side / 2) + 13);
+    const auto index = std::size_t (span[0]);
+    MOPPE_CHECK (arena.rows.at (index)[3] > 4.f);
+    const auto& axes = arena.rows.at (index + 1);
+    const auto next = std::size_t (axes[0]) +
+                      BoulderField::row_count (int (axes[1]));
+    MOPPE_CHECK (arena.rows.at (next) == mid.coarse->rows.front ());
+    MOPPE_CHECK (arena.rows.at (next + mid.coarse->rows.size () - 1) ==
+                 mid.coarse->rows.back ());
+
+    refresh (position ({ 18, 0, 0 }));
+    const auto& near = window.stones ().front ();
+    MOPPE_CHECK (near.field && !near.coarse && near.rays);
+    MOPPE_CHECK (near.transition == blend_weight_t {});
+    refresh (position ({ -24, 0, 0 }));
+    MOPPE_CHECK (window.stones ().front ().coverage < 1.f * proportion[one]);
+    refresh (position ({ -30, 0, 0 }));
+    MOPPE_CHECK (window.stones ().empty ());
+  }
+
+  MOPPE_TEST (outcrop_budget_fades_the_last_admitted_block) {
+    std::array<BoulderSeed, BoulderWindow::outcrop_count + 4> seeds {};
+    for (unsigned i = 0; i < seeds.size (); ++i) {
+      seeds[i] = { { 32.f + .5f * i, 0, 0, 1.f }, { 0, 1, 0 }, i };
+    }
+    BoulderWindow window;
+    window.begin ();
+    window.include (seeds, {}, {}, true);
+    window.finish (false, true);
+    const auto stones = window.stones ();
+    constexpr auto last = BoulderWindow::outcrop_count - 1;
+    MOPPE_CHECK (stones.front ().coverage == 1.f * proportion[one]);
+    MOPPE_CHECK (stones[last].coverage > proportion_t {});
+    MOPPE_CHECK (stones[last].coverage < stones[last - 1].coverage);
+    MOPPE_CHECK (stones[last].coarse && !stones[last].field);
+    MOPPE_CHECK (stones[last + 1].coverage == proportion_t {});
+    MOPPE_CHECK (!stones[last + 1].primary ());
   }
 
   MOPPE_TEST (neighbouring_contact_cells_share_one_sculpted_volume) {

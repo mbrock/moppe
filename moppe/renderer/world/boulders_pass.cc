@@ -5,6 +5,7 @@
 #include <moppe/render/boulder_lod.hh>
 #include <moppe/renderer/core/frustum.hh>
 #include <moppe/renderer/world/boulders_pass.hh>
+#include <moppe/renderer/world/scatter_grid.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -25,19 +26,14 @@ namespace moppe::nhal::world {
 
     // The eye and sun share the first 192 KiB. In the tail each
     // bin holds the short sky and sun occluders that can reach it.
-    constexpr std::uint32_t chip_limit = 4096;
-    constexpr std::uint32_t chip_side = 40;
-    constexpr std::uint32_t chip_slots = 16;
-    constexpr std::uint32_t chip_cells = chip_side * chip_side;
-    constexpr std::uint32_t chip_offset = 3 * chip_limit;
-    constexpr std::uint32_t chip_header = 5;
-    constexpr auto chip_counts = chip_header + chip_cells;
-    constexpr auto chip_tail = chip_offset + chip_cells * chip_slots;
+    constexpr auto chip_limit = ScatterGrid::chip_limit;
+    constexpr auto chip_tail =
+      ScatterGrid::offset + ScatterGrid::cells * ScatterGrid::slots;
     // 15 m across. Only scatter inside 7 m and shade inside 6.5 m.
     // Even the largest chip (247 mm radius) reaches less than a
     // cell. Leaf shadows reach less than half that. Reserve every
     // write to the overflow as if all those bins were already full.
-    constexpr meters_t pitch = 15.f * u::m / float (chip_side);
+    constexpr meters_t pitch = 15.f * u::m / float (ScatterGrid::side);
     static_assert (pitch > .247f * u::m * 1.5f);
     static_assert (pitch > .125f * u::m * 2.8f);
     static_assert (pitch > .223f * .108f * u::m * 2.8f * 2.f);
@@ -69,12 +65,6 @@ namespace moppe::nhal::world {
     }();
 
     static_assert (std::ranges::max (fibres) == 3 * stations * stems - 1);
-
-    // Both passes need the same offsets. The fragment reads the header
-    // alongside the counts. The scatter pass writes the counts atomically.
-    constexpr std::array<std::uint32_t, 4> chip_layout {
-      chip_side, chip_slots, chip_offset, chip_header
-    };
 
     std::vector<std::array<float, 4>>
     boulder_rows (std::span<const render::BoulderInstance> instances) {
@@ -156,7 +146,6 @@ namespace moppe::nhal::world {
     for (Buffer* b : { &m_records,
                        &m_chips,
                        &m_chip_arguments,
-                       &m_chip_counts,
                        &m_candidates,
                        &m_arguments,
                        &m_shadow_candidates,
@@ -341,10 +330,12 @@ namespace moppe::nhal::world {
       m_frame.params ().contact_view != render::ContactView::off;
     if (trace || fields) {
       const auto& eye = m_frame.params ().camera_pos;
-      m_window.include (m_static_seeds, eye, m_period);
+      m_window.include (m_static_seeds, eye, m_period, fields);
+      const auto reach = fields ? BoulderWindow::outcrop_reach + 24.f * u::m
+                                : 49.f * u::m;
       for (const auto& [key, tile] : m_tile_allocations)
-        if (near_tile (key, eye))
-          m_window.include (tile.seeds, eye, m_period);
+        if (near_tile (key, eye, reach))
+          m_window.include (tile.seeds, eye, m_period, fields);
     }
     m_window.finish (trace, fields);
   }
@@ -453,10 +444,6 @@ namespace moppe::nhal::world {
         first + count, 0, 0
       };
       if (!m_chips) {
-        m_chip_counts =
-          device.create_buffer ({ .size = chip_counts * sizeof (std::uint32_t),
-                                  .usage = buffer_storage_write,
-                                  .label = "scree counts" });
         m_chips = device.create_buffer ({ .size = chip_lanes * 16u,
                                           .usage = buffer_storage_write,
                                           .label = "stone chips" });
@@ -464,14 +451,6 @@ namespace moppe::nhal::world {
           { .size = sizeof init,
             .usage = buffer_storage_write | buffer_indirect,
             .label = "stone chip draw" });
-      }
-      if (m_frame.params ().contact_view != render::ContactView::off) {
-        std::array<std::uint32_t, chip_counts> bins {};
-        std::copy (chip_layout.begin (), chip_layout.end (), bins.begin ());
-        device.copy_to_buffer (
-          m_chip_counts,
-          0,
-          device.upload (std::span<const std::uint32_t> (bins)));
       }
       device.copy_to_buffer (
         m_chip_arguments,
@@ -574,15 +553,15 @@ namespace moppe::nhal::world {
     const bool contacts =
       m_frame.params ().contact_view != render::ContactView::off;
     shaders::scree::Fan fan {};
-    std::copy (chip_layout.begin (), chip_layout.end (), fan.fan_grid.begin ());
+    std::ranges::copy (ScatterGrid::layout, fan.fan_grid.begin ());
     fan.fan_options = { contacts ? 1.f : 0.f,
                         water.levels ? 1.f : 0.f,
                         float (job.scree_groups),
                         terrain.near_ways () ? float (fibre_offset) : 0.f };
-    device.set_buffer (9, m_chip_counts);
+    device.set_buffer (9, terrain.scatter_grid ());
     device.set_uniforms (10, fan);
     if (contacts)
-      terrain.set_scree (m_chip_counts, m_chips);
+      terrain.set_scree (m_chips);
     device.set_texture (13, water.levels ? water.levels : m_frame.black ());
     device.set_texture (0, terrain.heights ());
     device.set_texture (2, terrain.fine_heights ());

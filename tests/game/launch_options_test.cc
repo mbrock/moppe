@@ -120,9 +120,14 @@ MOPPE_TEST (cinematic_brings_the_contact_and_relief_fields_together) {
   } contact ("MOPPE_CONTACT"), rock ("MOPPE_ROCK"), gi ("MOPPE_GI");
 
   const auto ordinary = parsed ({}).graphics;
-  MOPPE_CHECK (ordinary.rock_view == Stone::off &&
-               ordinary.contact_view == Feet::off);
-  for (const char* name : { "deck", "low", "balanced", "high" }) {
+  MOPPE_CHECK (ordinary.rock_view == Stone::pbr &&
+               ordinary.contact_view == Feet::material);
+  const auto high = parsed ({ "--graphics-quality", "cinematic",
+                              "--graphics-quality", "high" });
+  MOPPE_CHECK (high.graphics.rock_view == Stone::pbr &&
+               high.graphics.contact_view == Feet::material);
+  MOPPE_CHECK (high.config.indirect == render::IndirectLight::off);
+  for (const char* name : { "deck", "low", "balanced" }) {
     const auto preset =
       parsed ({ "--graphics-quality", "cinematic", "--graphics-quality", name })
         .graphics;

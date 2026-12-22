@@ -20,7 +20,10 @@ namespace moppe::game {
   }
 
   GraphicsSettings high_graphics_settings () {
-    return {};
+    GraphicsSettings settings;
+    settings.contact_view = render::ContactView::material;
+    settings.rock_view = render::RockView::pbr;
+    return settings;
   }
 
   GraphicsSettings balanced_graphics_settings () {
@@ -46,7 +49,7 @@ namespace moppe::game {
   }
 
   GraphicsSettings apple_tv_graphics_settings () {
-    GraphicsSettings settings = high_graphics_settings ();
+    GraphicsSettings settings;
     // A15 has to feed a 4K television as well as reconstruct the scene. Keep
     // the water and moment-to-moment effects, but avoid the passes whose cost
     // scales across the whole image or explodes into dense procedural

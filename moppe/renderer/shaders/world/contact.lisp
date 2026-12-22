@@ -66,37 +66,55 @@
               (face (+ (if x 0.0 (if y 2.0 4.0))
                        (if (< (swizzle p :z) 0.0) 1.0 0.0)))
               (side (swizzle ,axes :y))
-              (uv (* (* 0.5 side)
-                     (+ (vec2 1.0 1.0) (/ (swizzle p :xy) (max 1.0e-6 m)))))
-              (cell (clamp (floor uv) (vec2 0.0 0.0)
-                           (* (- side 1.0) (vec2 1.0 1.0))))
-              (t0 (- uv cell))
-              (pitch (+ side 1.0))
-              (line (+ (* face pitch) (swizzle cell :y)))
-              (i (uint (+ (swizzle ,axes :x) (* pitch line)
-                          (swizzle cell :x))))
-              (j (+ i (uint pitch)))
-              (a (mix (buffer-element contacts i)
-                      (buffer-element contacts (+ i (uint 1)))
-                      (swizzle t0 :x)))
-              (b (mix (buffer-element contacts j)
-                      (buffer-element contacts (+ j (uint 1)))
-                      (swizzle t0 :x)))
-              (sample (mix a b (swizzle t0 :y)))
-              (inv (/ 1.0 (swizzle sample :x)))
-              (skin (* inv (swizzle sample :y)))
-              (outer (/ (vec2 1.0 1.0) (swizzle sample :zw)))
-              (edge (min (+ skin (* 0.06 inv))
-                         (mix skin (swizzle outer :x) 0.6)))
-              (s (vec4 skin edge outer))
-              (start (swizzle s :xyz))
-              (f (/ (- (vec3 m m m) start) (- (swizzle s :yzw) start)))
-              (gap (+ (* 0.06 (min 1.0 (swizzle f :x)))
-                      (* 0.16 (clamp (swizzle f :y) 0.0 1.0))
-                      (* 0.38 (max 0.0 (swizzle f :z))))))
+              (start-row (swizzle ,axes :x))
+              (weight (- (swizzle ,shape :w) 4.0))
+              ;; Across a handoff interpolate the two signed distances,
+              ;; not the coverage of two different edges. The second
+              ;; table has BoulderWindow::coarse_cells intervals.
+              (levels (if (> weight 0.0) (uint 2) (uint 1)))
+              (gap
+                (counted-fold (k levels first 0.0)
+                  (let* ((other (> k (uint 0)))
+                         (base (if other
+                                   (+ start-row (* 6.0 (+ side 1.0)
+                                                       (+ side 1.0)))
+                                   start-row))
+                         (side (if other 12.0 side))
+                         (q (/ (swizzle p :xy) (max 1.0e-6 m)))
+                         (uv (* (* 0.5 side) (+ (vec2 1.0 1.0) q)))
+                         (cell (clamp (floor uv) (vec2 0.0 0.0)
+                                      (* (- side 1.0) (vec2 1.0 1.0))))
+                         (t0 (- uv cell))
+                         (pitch (+ side 1.0))
+                         (line (+ (* face pitch) (swizzle cell :y)))
+                         (i (uint (+ base (* pitch line)
+                                     (swizzle cell :x))))
+                         (j (+ i (uint pitch)))
+                         (a (mix (buffer-element contacts i)
+                                 (buffer-element contacts (+ i (uint 1)))
+                                 (swizzle t0 :x)))
+                         (b (mix (buffer-element contacts j)
+                                 (buffer-element contacts (+ j (uint 1)))
+                                 (swizzle t0 :x)))
+                         (sample (mix a b (swizzle t0 :y)))
+                         (inv (/ 1.0 (swizzle sample :x)))
+                         (skin (* inv (swizzle sample :y)))
+                         (outer (/ (vec2 1.0 1.0) (swizzle sample :zw)))
+                         (edge (min (+ skin (* 0.06 inv))
+                                    (mix skin (swizzle outer :x) 0.6)))
+                         (s (vec4 skin edge outer))
+                         (start (swizzle s :xyz))
+                         (f (/ (- (vec3 m m m) start)
+                               (- (swizzle s :yzw) start)))
+                         (gap (+ (* 0.06 (min 1.0 (swizzle f :x)))
+                                 (* 0.16 (clamp (swizzle f :y) 0.0 1.0))
+                                 (* 0.38 (max 0.0 (swizzle f :z))))))
+                    (if other (mix first gap weight) gap)))))
          (max gap (- (sqrt r2) r))))))
 
 ;;; x signed metres to the closest solid, y material, z view, w fade.
+;;; For sculpted stones carry up to one metre of bound above kind 4.
+;;; A cobble closes less sky than a wall at the same distance.
 ;;; An empty view binds just row zero. Keep it a valid address even on a
 ;;; backend that speculates both branches of a selection.
 ;;; For a query from a stone, omit its own entry. Both centres are
@@ -108,7 +126,7 @@
           (p (swizzle position :xz))
           (radius2 (dot p p))
           (side (swizzle at :y))
-          (on (and (> side 0.0) (< radius2 576.0))))
+          (on (and (> side 0.0) (< radius2 (* side side)))))
      (only-where on (vec4 1.0 0.0 (swizzle at :x) 0.0)
        (let* ((cell (+ (* p (swizzle at :z)) (* side (vec2 0.5 0.5))))
               (last (max 0.0 (- side 1.0)))
@@ -117,9 +135,14 @@
               (i (+ ix (* side iz)))
               (row (if on (uint (+ 1.0 i)) (uint 0)))
               (span (buffer-element contacts row))
-              (near (counted-fold (k (uint (swizzle span :y))
+              ;; Trunks and built sections still end at 24 m. The
+              ;; sculpted volumes occupy the tail of each cell.
+              (n (swizzle span :y))
+              (skip (if (> radius2 576.0) (- n (swizzle span :w)) 0.0))
+              (base (+ (swizzle span :x) (* 2.0 skip)))
+              (near (counted-fold (k (uint (- n skip))
                                      best (vec3 (swizzle at :w) 0.0 1.0))
-                      (let* ((j (+ (uint (swizzle span :x)) (* k (uint 2))))
+                      (let* ((j (+ (uint base) (* k (uint 2))))
                              (shape (buffer-element contacts j))
                              (axes (buffer-element contacts (+ j (uint 1))))
                              (rock (> (swizzle shape :w) 3.5))
@@ -129,17 +152,77 @@
                                     (if (< (swizzle axes :z) 0.0)
                                         (root-contact p shape axes)
                                         (contact-distance p shape axes))))
-                             (fade (if rock (swizzle axes :z) 1.0)))
+                             (fade (if rock (swizzle axes :z) 1.0))
+                             (kind (if rock (+ 4.0 (min 1.0 (swizzle shape :z)))
+                                       (swizzle shape :w))))
                         (if (< d (swizzle best :x))
-                            (vec3 d (swizzle shape :w) fade) best)))))
+                            (vec3 d kind fade) best)))))
          (vec4 (swizzle near :xy) (swizzle at :x)
                (* (swizzle near :z)
-                  (- 1.0 (smoothstep 324.0 576.0 radius2))))))))
+                  (- 1.0 (if (> (swizzle near :y) 3.5)
+                             (smoothstep 2916.0 3600.0 radius2)
+                             (smoothstep 324.0 576.0 radius2)))))))))
 
 (define-shader-abstraction contact-at (relative)
   `(contact-near ,relative nil))
 
-;;; Outward direction across the receiving sheet, on water or snow.
+;;; One living stool per planting cell. ScatterGrid shares the existing
+;;; chip count binding, after the last bin. The 65 cm lattice is fixed in
+;;; the world. Store only eye-relative millimetres, including elevation
+;;; so a root below a bridge never prints through to the deck.
+(define-shader-function stool-index (cell side base)
+  (+ base (* (uint 2) (+ (uint (swizzle cell :x))
+                         (* side (uint (swizzle cell :y)))))))
+
+(define-shader-function stool-origin (eye tile side)
+  (- (floor (/ eye tile)) (* 0.5 (vec2 side side))))
+
+(define-shader-function stool-pack (a b)
+  (+ (uint (floor (+ 32768.5 (* a 1000.0))))
+     (* (uint 65536) (uint (floor (+ 32768.5 (* b 1000.0)))))))
+
+(define-shader-function stool-unpack (word)
+  (* 0.001 (- (vec2 (float (mod word (uint 65536)))
+                    (float (/ word (uint 65536))))
+              (vec2 32768.0 32768.0))))
+
+;;; The nearest grid vertex sees all four possible neighbours. Every
+;;; other shoot is at least (0.5 + 0.1) * 65 cm away (shoot-root).
+;;; The largest stool plus its litter fringe ends at 36 cm.
+(define-shader-abstraction stool-contact (relative eye solid)
+  `(let* ((position ,relative)
+          (p (swizzle position :xz))
+          (radius2 (dot p p))
+          (width (buffer-element scree-counts (uint 5))))
+     (only-where (and (> width (uint 0)) (< radius2 576.0)
+                      (> (swizzle ,solid :x) 0.0)) ,solid
+       (let* ((base (buffer-element scree-counts (uint 6)))
+              (tile (* 0.001 (float (buffer-element scree-counts (uint 7)))))
+              (origin (stool-origin (swizzle ,eye :xz) tile (float width)))
+              (local (+ p (- (swizzle ,eye :xz) (* origin tile))))
+              (lo (floor (- (/ local tile) (vec2 0.5 0.5))))
+              (hit
+                (counted-fold (k (uint 4) best 0.19)
+                  (let* ((offset (vec2 (float (mod k (uint 2)))
+                                       (float (/ k (uint 2)))))
+                         (i (stool-index (+ lo offset) width base))
+                         (xz (buffer-element scree-counts i)))
+                    (only-where (> xz (uint 0)) best
+                      (let* ((yr (stool-unpack
+                                   (buffer-element scree-counts
+                                                   (+ i (uint 1)))))
+                             (delta (- p (stool-unpack xz)))
+                             (dy (max 0.0 (- (abs (- (swizzle position :y)
+                                                    (swizzle yr :x))) 0.13)))
+                             (gap (- (sqrt (+ (dot delta delta) (* dy dy)))
+                                     (swizzle yr :y))))
+                        (min best gap))))))
+              (fade (* (- 1.0 (smoothstep 324.0 576.0 radius2))
+                       (- 1.0 (smoothstep 0.105 0.19 hit)))))
+         (if (< hit (min 0.19 (swizzle ,solid :x)))
+             (vec4 hit 1.0 (swizzle ,solid :z) fade) ,solid)))))
+
+;;; Outward direction across the receiving sheet, on water, soil or snow.
 ;;; Recover the gap gradient from its two screen differences and the
 ;;; corresponding world-space steps. A submerged ledge nearly parallel
 ;;; to the sheet has too little horizontal gradient to deflect it.
@@ -169,29 +252,49 @@
 ;;; A narrow competition between litter and turf. Resolve the edge with
 ;;; the existing grain and the footprint of this pixel. Leave the snow.
 (define-shader-function contact-soil (base hit xz micro pixel snow)
-  (only-where (< (swizzle hit :x) 0.5) base
+  (only-where (< (swizzle hit :x) 0.5) (vec4 base 0.0)
     (let* ((d (swizzle hit :x))
            (bark (< (swizzle hit :y) 1.5))
            (h (value-noise (* xz 9.0)))
-           (grain (swizzle micro :w))
-           (fray (+ (* 0.17 (- h 0.5)) (* 0.21 (- grain 0.5))))
-           (width (if bark 0.157 0.082))
+           ;; Red holds the loose grain. Alpha is the cellular stone
+           ;; mosaic and would leave a bright net between the pebbles.
+           (grain (swizzle micro :x))
+           (fray (+ (* 0.19 (- h 0.5)) (* 0.27 (- grain 0.5))))
+           (block (max 0.0 (- (swizzle hit :y) 4.0)))
+           (width (if bark 0.157 (+ 0.082 (* 0.059 block))))
            (signed (- d (+ width fray)))
            (aa (clamp pixel 0.007 0.065))
            (soil (* (- 1.0 (smoothstep (- 0.0 aa) aa signed))
                     (- 1.0 snow) (swizzle hit :w)))
            (moss (smoothstep (- 0.58 aa) (+ 0.63 aa)
                              (+ (* 0.75 h) (* 0.37 grain) (* 0.39 d))))
-           (tint (if bark (mix (vec3 0.068 0.031 0.012)
-                               (vec3 0.098 0.128 0.034) moss)
+           (loam (if bark (vec3 0.068 0.031 0.012)
                           (vec3 0.056 0.045 0.028)))
+           (tint (mix loam (vec3 0.098 0.128 0.034)
+                      (* moss (if bark 1.0 (* 0.57 block)))))
            (fleck (+ 0.42 (* 0.48 h) (* 0.88 grain))))
-      (mix base (* (+ (* 0.28 base) (* 0.72 tint)) fleck) soil))))
+      (vec4 (mix base (* (+ (* 0.21 base) (* 0.79 tint)) fleck) soil)
+            soil))))
 
-(define-shader-function contact-ao (hit)
-  (let* ((range (if (< (swizzle hit :y) 1.5) 0.142 0.088))
-         (crease (- 1.0 (smoothstep -0.024 range (swizzle hit :x)))))
-    (- 1.0 (* 0.86 crease crease (swizzle hit :w)))))
+;;; Sky loss at the foot of a wall of height h falls as the cosine
+;;; of its horizon angle approaches one. Limit this model to the inner
+;;; band. The narrow crease also catches light below the shadow map's
+;;; bias, but only on the side facing away from the sun.
+(define-shader-function contact-light (hit edge sun)
+  (only-where (< (swizzle hit :x) 0.55) (vec2 1.0 1.0)
+    (let* ((d (max 0.0 (swizzle hit :x)))
+           (kind (swizzle hit :y))
+           (block (max 0.0 (- kind 4.0)))
+           (h (if (> block 0.0) (* 0.32 block)
+                  (if (< kind 1.5) 0.137 0.083)))
+           (wall (- 1.0 (/ d (sqrt (+ (* d d) (* h h))))))
+           (fade (* (swizzle hit :w) (- 1.0 (smoothstep 0.31 0.55 d))))
+           (crease (- 1.0 (smoothstep 0.0 0.087 d)))
+           (sky (* (- 1.0 (* 0.49 wall)) (- 1.0 (* 0.61 crease))))
+           (into (- 0.0 (dot (swizzle edge :xy) (swizzle sun :xz))))
+           (shade (* (smoothstep 0.0 0.38 into) (swizzle edge :z)
+                     (- 1.0 (smoothstep 0.0 0.14 d)))))
+      (vec2 (mix 1.0 sky fade) (- 1.0 (* 0.86 shade))))))
 
 ;;; A diagnostic every ten centimetres. Same contour across wet and dry.
 (define-shader-function contact-view (hit lit footprint)

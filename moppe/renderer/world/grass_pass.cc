@@ -513,6 +513,7 @@ namespace moppe::nhal::world {
     terrain.bind_roads (5);
     terrain.bind_contacts ();
     device.set_buffer (7, m_shrub_sites);
+    device.set_buffer (8, terrain.scatter_grid ());
     device.set_texture (0, terrain.heights ());
     device.set_texture (1, terrain.normals ());
     device.set_texture (2, terrain.fine_heights ());

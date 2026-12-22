@@ -24,11 +24,18 @@ namespace moppe::nhal::world {
                                  std::span<const RootField> roots = {},
                                  std::uint32_t* tyre_index = nullptr) {
     using ContactLane = std::array<float, 4>;
-    constexpr int side = 24;
+    constexpr int local = 24;
+    constexpr int outer = 60;
     constexpr meters_t pitch = 2.f * u::m;
+    static_assert (BoulderWindow::outcrop_reach == (outer / 2) * pitch);
+    const int side = std::ranges::any_of (stones, [] (const LocalStone& s) {
+                       return s.primary () && s.coverage > proportion_t {};
+                     })
+                       ? outer
+                       : local;
     constexpr meters_t band = .6f * u::m;
     const auto visit =
-      [&] (const position_t& centre, meters_t extent, auto emit) {
+      [&] (const position_t& centre, meters_t extent, int width, auto emit) {
         const auto delta =
           quantity_cast<isq::displacement> (centre - frame.camera_pos);
         const auto pad = extent + band;
@@ -36,17 +43,18 @@ namespace moppe::nhal::world {
           return int (std::floor ((d / pitch).numerical_value_in (one))) +
                  side / 2;
         };
-        const int x0 = std::max (0, tile (x_of (delta) - pad));
-        const int x1 = std::min (side - 1, tile (x_of (delta) + pad));
-        const int z0 = std::max (0, tile (z_of (delta) - pad));
-        const int z1 = std::min (side - 1, tile (z_of (delta) + pad));
+        const int lo = (side - width) / 2, hi = lo + width - 1;
+        const int x0 = std::max (lo, tile (x_of (delta) - pad));
+        const int x1 = std::min (hi, tile (x_of (delta) + pad));
+        const int z0 = std::max (lo, tile (z_of (delta) - pad));
+        const int z1 = std::min (hi, tile (z_of (delta) + pad));
         for (int z = z0; z <= z1; ++z)
           for (int x = x0; x <= x1; ++x)
             emit (z * side + x, delta);
       };
 
-    std::array<std::uint32_t, side * side> cursor {};
-    std::array<std::uint32_t, side * side> rock_count {};
+    std::array<std::uint32_t, outer * outer> cursor {};
+    std::array<std::uint32_t, outer * outer> rock_count {};
     std::uint32_t count = 0;
     std::uint32_t fields = 0;
     const auto reserve = [&] (int cell, displacement_t) {
@@ -73,22 +81,24 @@ namespace moppe::nhal::world {
       for (const auto& c : frame.contacts) {
         const auto i = root_of (c);
         const auto before = count;
-        visit (c.at, reach (c, i), reserve);
+        visit (c.at, reach (c, i), local, reserve);
         if (count != before && i < roots.size () && !tables[i]) {
           fields += std::uint32_t (roots[i].rows.size ());
           tables[i] = 1;
         }
       }
       for (const auto& s : stones)
-        if (s.field && s.coverage > proportion_t {}) {
+        if (const auto* f = s.primary (); f && s.coverage > proportion_t {}) {
           visit (s.instance.centre,
-                 s.field->bound,
+                 f->bound,
+                 side,
                  [&] (int cell, displacement_t d) {
                    reserve (cell, d);
                    ++rock_count[cell];
                  });
-          fields +=
-            std::uint32_t (s.field->rows.size () + s.field->mirror.size ());
+          fields += std::uint32_t (f->rows.size () + f->mirror.size ());
+          if (s.field && s.coarse)
+            fields += std::uint32_t (s.coarse->rows.size ());
         }
     }
     // One write-only slice. Shared root and cube tables follow the cell spans.
@@ -136,7 +146,7 @@ namespace moppe::nhal::world {
            float (side),
            1.f / meters_value (pitch),
            meters_value (band) });
-    for (unsigned i = 0; i < cursor.size (); ++i) {
+    for (int i = 0; i < side * side; ++i) {
       const auto n = cursor[i];
       put (
         1 + i,
@@ -160,7 +170,7 @@ namespace moppe::nhal::world {
     }
     for (const auto& c : frame.contacts) {
       const auto i = root_of (c);
-      visit (c.at, reach (c, i), [&] (int cell, displacement_t delta) {
+      visit (c.at, reach (c, i), local, [&] (int cell, displacement_t delta) {
         const auto d = displacement_value (delta);
         const auto a = direction_value (c.along);
         put (cursor[cell]++,
@@ -179,22 +189,26 @@ namespace moppe::nhal::world {
       });
     }
     for (const auto& s : stones) {
-      if (!s.field || s.coverage <= proportion_t {})
+      if (!s.primary () || s.coverage <= proportion_t {})
         continue;
-      const auto& f = *s.field;
+      const auto& f = *s.primary ();
       append (f.mirror);
-      // Kind 4 selects a sculpted volume. Keep its absolute
-      // lane index, resolution, coverage and vertical offset in row two.
-      visit (s.instance.centre, f.bound, [&] (int cell, displacement_t delta) {
+      // A fractional part above kind 4 blends into a second cube
+      // following the first. Both describe the very same mirror hull.
+      const float kind = 4.f + s.transition.numerical_value_in (one);
+      const auto add = [&] (int cell, displacement_t delta) {
         const auto d = displacement_value (delta);
-        put (cursor[cell]++, { d[0], d[2], meters_value (f.bound), 4.f });
+        put (cursor[cell]++, { d[0], d[2], meters_value (f.bound), kind });
         put (cursor[cell]++,
              { float (start),
                float (f.side),
                s.coverage.numerical_value_in (one),
                d[1] });
-      });
+      };
+      visit (s.instance.centre, f.bound, side, add);
       append (f.rows);
+      if (s.field && s.coarse)
+        append (s.coarse->rows);
     }
     return slice;
   }

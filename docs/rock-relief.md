@@ -4,8 +4,9 @@ This is the material experiment from
 [Signed distance fields for a lived-in world](signed-distance-fields.md).
 It runs in the ordinary terrain and boulder passes. Select
 `--graphics-quality cinematic` for relief together with
-[ground contacts](ground-contacts.md) and reflected light. The other
-presets start with ordinary stone. Override the material at launch to
+[ground contacts](ground-contacts.md) and reflected light. Ordinary
+play and high use PBR and ground contacts. Balanced, low and Deck
+start with both off. Override the material at launch to
 compare two treatments at the same lighting and scene resolution.
 
 | `MOPPE_ROCK` | What changes |
@@ -30,6 +31,16 @@ for mode in off pbr flat relief field; do
     --seconds 10 -- --world-size 80 --terrain-resolution 4096
 done
 ```
+
+## Foliation
+
+Mica follows the strike and dip of each boulder. Repeating a dark layer
+every 9.6 cm produced regular stripes across a face even when the rock
+was folded. The new field samples elongated volumes along the strike
+with a much shorter scale across the bedding. Lenses pinch out and
+reappear. Their concentration darkens the mineral, lowers its surface
+and polishes exposed flakes. When the pixel grows beyond a lens, the
+shader uses an average concentration.
 
 ## From joint to pixel
 

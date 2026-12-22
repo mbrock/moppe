@@ -156,10 +156,8 @@ namespace moppe::game {
             options.graphics = high_graphics_settings ();
           else
             return unknown ("graphics quality", values[0], error);
-          if (quality == "cinematic") {
+          if (quality == "cinematic")
             options.graphics.rock_view = render::RockView::relief;
-            options.graphics.contact_view = render::ContactView::material;
-          }
           options.config.frame_limit = quality == "deck"
                                          ? options.graphics.target_frame_rate
                                          : 0.f * u::Hz;
@@ -352,32 +350,17 @@ namespace moppe::game {
         options.world.resolution = *options.terrain_resolution;
       // Resolve both before streaming starts. A detached camera needs
       // the same roots for the very first frame as for every other one.
-      if (const char* value = moppe::environment ("MOPPE_CONTACT")) {
-        using View = render::ContactView;
-        const std::string_view mode (value);
-        auto& contacts = options.graphics.contact_view;
-        if (mode == "off")
-          contacts = View::off;
-        else if (mode == "soil")
-          contacts = View::material;
-        else if (mode == "field")
-          contacts = View::field;
-      }
-      if (const char* value = moppe::environment ("MOPPE_ROCK")) {
-        using View = render::RockView;
-        const std::string_view mode (value);
-        auto& rock = options.graphics.rock_view;
-        if (mode == "off")
-          rock = View::off;
-        else if (mode == "pbr")
-          rock = View::pbr;
-        else if (mode == "relief")
-          rock = View::relief;
-        else if (mode == "field")
-          rock = View::field;
-        else if (mode == "flat")
-          rock = View::flat;
-      }
+      const auto select_view = []<class View> (const char* key,
+                                               const auto& names,
+                                               View& view) {
+        if (const char* value = moppe::environment (key))
+          for (std::size_t i = 0; i < names.size (); ++i)
+            if (names[i] == value)
+              view = static_cast<View> (i);
+      };
+      select_view (
+        "MOPPE_CONTACT", contact_names, options.graphics.contact_view);
+      select_view ("MOPPE_ROCK", rock_names, options.graphics.rock_view);
       // The diagnostic switch can also choose a particular fallback.
       // Mesh tracing reuses the shadow-caster stream. A low preset never
       // creates that stream, so avoid building unused proxies for it.

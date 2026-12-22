@@ -3852,20 +3852,25 @@
               (lay-flags bed normal dir sun ,footprint micro wet flag-w
                          rock-mode)))
           (albedo (mix albedo (stone-hit-mineral flags) flag-w))
-          (foot (contact-at local-position))
+          (solid (contact-at local-position))
+          (foot (stool-contact local-position eye solid))
           (gap (swizzle foot :x))
           (gap-x (derivative-x gap))
           (gap-y (derivative-y gap))
-          (edge (only-where (> snow-share 0.005) (vec3 0.0 0.0 0.0)
-                  (contact-edge foot across along gap-x gap-y ,footprint)))
+          (edge (contact-edge foot across along gap-x gap-y ,footprint))
           (bank (snow-bank xz (swizzle edge :xy) gap 0.0
                            (* (swizzle edge :z) snow-share (- 1.0 packed)
                               (smoothstep 0.57 0.84 (swizzle normal :y)))
                            normal dir ,footprint))
-          (albedo (* (contact-soil albedo foot xz micro ,footprint snow-share)
+          (collar (contact-soil albedo foot xz micro ,footprint snow-share))
+          (collar-w (swizzle collar :w))
+          (access (contact-light (vec4 (bank-hit-gap bank) (swizzle foot :yzw))
+                                 edge sun))
+          (albedo (* (swizzle collar :xyz)
                      (mix (vec3 1.0 1.0 1.0) (bank-tint (bank-hit-gap bank))
                           (* (swizzle edge :z) snow-share))))
           (bare (* (max rock-env slab) natural-ground (- 1.0 flag-w)
+                   (- 1.0 collar-w)
                    (- 1.0 snow-share) (- 1.0 puddle)))
           (skin
             (counted-fold (once (if (> shoal-w 0.002) (uint 1) (uint 0))
@@ -3905,7 +3910,12 @@
                      (vec2 0.0 0.0)
                    (* film (pool-storm phase (swizzle camera-position :w)
                                       ,footprint))))
-          (near-slope (+ (swizzle snow-data :xy) (bank-hit-slope bank) rings))
+          ;; A shallow lip of trapped litter banks against the solid.
+          ;; Its gradient points towards the foot, the normal away.
+          (duff (* -0.15 (swizzle edge :xy) (swizzle edge :z) collar-w
+                   (smoothstep -0.01 0.05 gap) (- 1.0 puddle)))
+          (near-slope (+ (swizzle snow-data :xy) (bank-hit-slope bank)
+                         duff rings))
           (rock-dn (* (rock-detail-dn rock-hit)
                       (* rock-env (- 1.0 (* 0.70 snow-share)))
                       (- 1.0 puddle)))
@@ -3976,7 +3986,8 @@
           (chips (scree-occlusion (+ local-position (stone-hit-shift skin))
                                   nil))
           (scree (swizzle chips :x))
-          (direct (* (swizzle lip :y) (- 1.0 (* 0.86 (swizzle chips :y)))
+          (direct (* (swizzle lip :y) (swizzle access :y)
+                     (- 1.0 (* 0.86 (swizzle chips :y)))
                      (mix 1.0 (expt taps 1.3)
                           (clamp (* 2.5 (- 1.0 fog)) 0.0 1.0))
                      horizon-lit canopy-far sastrugi-lit
@@ -4015,7 +4026,7 @@
                       (* wash-w (ground-finish-rough-change wash))
                       (* gravel-w (ground-finish-rough-change grit)))
                    0.18 0.98))
-          (dry-rough (mix dry-rough-grit 0.28 packed))
+          (dry-rough (mix (mix dry-rough-grit 0.91 collar-w) 0.28 packed))
           (rough (mix (* dry-rough
                          (- 1.0 (* 0.38 wet (smoothstep 0.95 0.62 dry-rough))))
                       (+ 0.03 (* 0.156 film)) puddle))
@@ -4032,8 +4043,6 @@
           (albedo (* albedo (- 1.0 (* 0.21 scree))))
           (surface-ao (* rock-ao micro-ao (swizzle lip :x)
                          (swizzle snow-data :w)
-                         (contact-ao (vec4 (bank-hit-gap bank)
-                                           (swizzle foot :yzw)))
                          (- 1.0 (* 0.79 scree))))
           (indirect (* (world-sky-indirect (swizzle ambient :xyz)
                                            (swizzle sun-diffuse :xyz) sun
@@ -4046,16 +4055,17 @@
                                            (swizzle world-gi :w)
                                            horizon-lit opp-horizon
                                            bounce-albedo direct 0.0)
-                       (mix 0.42 1.0 surface-ao)))
+                       (mix 0.42 1.0 surface-ao) (swizzle access :x)))
           (sky-open (* (world-sky-open gi-sample
                                        (dry-ground-canopy-density ,dry)
                                        (swizzle world-gi :z)
                                        (swizzle world-gi :w) overcast 0.0)
-                       (mix 0.45 1.0 surface-ao)))
+                       (mix 0.45 1.0 surface-ao) (swizzle access :x)))
           (fill (ground-fill indirect (swizzle sun-diffuse :xyz)
                              (swizzle sky-sun :y) direct horizon-lit
                              (dry-ground-base-rough ,dry) (swizzle normal :y)
-                             snow-share surface-ao compaction))
+                             snow-share (* surface-ao (swizzle access :x))
+                             compaction))
           (diffuse-light (+ (* fill (swizzle response :xyz))
                             (* (swizzle sun-diffuse :xyz)
                                (swizzle response :w))

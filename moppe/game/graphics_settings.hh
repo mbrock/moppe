@@ -5,7 +5,19 @@
 #include <moppe/render/ground_contact.hh>
 #include <moppe/render/types.hh>
 
+#include <array>
+#include <string_view>
+
 namespace moppe::game {
+  // Launch switches and saved camera reports use the same spelling.
+  // Indexed by the shader selectors in ground_contact.hh.
+  inline constexpr std::array<std::string_view, 3> contact_names {
+    "off", "soil", "field"
+  };
+  inline constexpr std::array<std::string_view, 5> rock_names {
+    "off", "pbr", "relief", "field", "flat"
+  };
+
   struct GraphicsSettings {
     scale_factor_t scene_scale = 1.0f * scale_factor[one];
     // Zero uses scene_scale relative to the point-resolution baseline.

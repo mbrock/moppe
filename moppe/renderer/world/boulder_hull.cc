@@ -346,7 +346,8 @@ namespace moppe::nhal::world {
 
   void BoulderWindow::include (std::span<const BoulderSeed> records,
                                const position_t& eye,
-                               const plan_extent_t& period) {
+                               const plan_extent_t& period,
+                               bool outcrops) {
     for (const auto& record : records) {
       const auto& p = record.centre_radius;
       const meters_t radius = p[3] * u::m;
@@ -358,7 +359,10 @@ namespace moppe::nhal::world {
       const square_meters_t d2 =
         length2 (displacement_value (delta)) * u::m * u::m;
       const meters_t limit = 25.f * u::m + 2.2f * radius;
-      if (!(d2 < limit * limit))
+      const auto reach = outcrops && radius >= outcrop_radius
+                           ? std::max (limit, outcrop_reach + radius)
+                           : limit;
+      if (!(d2 < reach * reach))
         continue;
       auto& item = m_next.emplace_back ();
       const auto& n = record.normal;
@@ -386,7 +390,10 @@ namespace moppe::nhal::world {
     const bool crowded = m_next.size () > n;
     m_next.resize (n);
     std::size_t remaining = field_rows;
-    meters_t cutoff = crowded ? m_next.back ().range () : 32.f * u::m;
+    auto far = crowded ? std::min (outcrop_reach, m_next.back ().range ())
+                       : outcrop_reach;
+    auto cutoff = std::min (far, 24.f * u::m);
+    std::size_t blocks = 0;
     std::size_t left = ray_budget;
     std::size_t detailed = 0;
     for (auto& stone : m_next) {
@@ -402,6 +409,7 @@ namespace moppe::nhal::world {
         stone.hull = std::move (it->hull);
         stone.rays = std::move (it->rays);
         stone.field = std::move (it->field);
+        stone.coarse = std::move (it->coarse);
       } else {
         stone.hull = std::make_unique<BoulderHull> (rock);
       }
@@ -419,9 +427,12 @@ namespace moppe::nhal::world {
       } else {
         stone.field.reset ();
       }
+      if (fields && rock.radius >= outcrop_radius && ++blocks > outcrop_count)
+        far = std::min (far, stone.range ());
       // Resolve the nearest broad faces exactly. Keep at least twelve
       // smaller bodies in play even when the eye is inside a rockfall.
-      if (trace && rock.radius >= .28f * u::m && left >= 80) {
+      if (trace && rock.radius >= .28f * u::m && left >= 80 &&
+          stone.distance < 25.f * u::m + 2.2f * rock.radius) {
         const bool fine = left >= 320 && detailed < 3 &&
                           rock.radius >= .55f * u::m &&
                           stone.distance < 10.f * rock.radius;
@@ -434,17 +445,33 @@ namespace moppe::nhal::world {
         stone.rays.reset ();
       }
     }
-    // Fade the last metre or two on a crowded bank. A newly admitted
-    // stone then enters at zero weight, even inside the normal 24 m fade.
-    const meters_t margin = std::clamp (.2f * cutoff, .5f * u::m, 3.f * u::m);
-    for (auto& stone : m_next)
-      if (stone.field)
-        stone.coverage =
-          std::clamp (
-            ((cutoff - stone.range ()) / margin).numerical_value_in (one),
-            0.f,
-            1.f) *
-          proportion[one];
+    // Fade the last admitted surfaces on a crowded bank. Blend signed
+    // gaps before testing for soil or cover, so there is just one edge.
+    const auto fade = [] (meters_t range, meters_t limit, meters_t width) {
+      const auto margin = std::clamp (.2f * limit, .5f * u::m, width);
+      return std::clamp (((limit - range) / margin).numerical_value_in (one),
+                         0.f,
+                         1.f) *
+             proportion[one];
+    };
+    for (auto& stone : m_next) {
+      const auto fine = stone.field ? fade (stone.range (), cutoff, 5.f * u::m)
+                                    : proportion_t {};
+      const auto broad = fields && stone.instance.radius >= outcrop_radius
+                           ? fade (stone.range (), far, 12.f * u::m)
+                           : proportion_t {};
+      stone.coverage = std::max (fine, broad);
+      if (broad > fine) {
+        if (!stone.coarse)
+          stone.coarse =
+            std::make_unique<BoulderField> (*stone.hull, coarse_cells);
+        if (stone.field)
+          stone.transition =
+            (1.f - (fine / broad).numerical_value_in (one)) * blend_weight[one];
+      } else {
+        stone.coarse.reset ();
+      }
+    }
     m_stones.swap (m_next);
     m_next.clear ();
   }
