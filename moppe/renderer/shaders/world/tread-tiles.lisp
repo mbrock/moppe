@@ -66,7 +66,7 @@
          (instance-index (* (swizzle invocation :y) (uint 2)))
          (grid (buffer-element ribbon-instances (+ instance-index (uint 1)))))
     (when (< vertex-index (uint (* (swizzle grid :x) (swizzle grid :y))))
-      (save-control (ribbon-control t)))))
+      (save-control (ribbon-control)))))
 
 (define-shader-program tread-survey
   :compute tread-survey-compute)

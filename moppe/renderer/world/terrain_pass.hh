@@ -44,6 +44,7 @@ namespace moppe::nhal::world {
     Texture closure {};
     Texture litter {};
     std::array<float, 2> inverse_period {};
+    Texture live_stand {};
   };
 
   // Water rasters supplied by WaterPass for terrain shoreline shading.
@@ -104,6 +105,7 @@ namespace moppe::nhal::world {
                               const TerrainStandInfo& stand,
                               const TerrainWaterInfo& water);
 
+    static bool use_terrain_cache ();
     bool prepare_ways ();
     void survey_ways (const TerrainStandInfo& stand,
                       const TerrainWaterInfo& water);
@@ -191,7 +193,6 @@ namespace moppe::nhal::world {
     }
 
   private:
-    bool use_terrain_cache () const;
     void mark_fine_tile_dirty (int slot_x, int slot_z);
     void ensure_terrain_cache ();
     void ensure_terrain_gi ();

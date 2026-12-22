@@ -200,7 +200,7 @@ namespace moppe::nhal::world {
     core::upload_rgba (device, m_detail, sheet, detail.pixels);
   }
 
-  bool TerrainPass::use_terrain_cache () const {
+  bool TerrainPass::use_terrain_cache () {
     static const bool disabled = [] {
       const char* v = moppe::environment ("MOPPE_TERRAIN_CACHE");
       return v && std::string_view (v) == "0";
@@ -1015,7 +1015,12 @@ namespace moppe::nhal::world {
     device.set_buffer (0, m_frame.frame_block ());
     device.set_uniforms (1, terrain_block (stand, water));
     bind_ground_textures (stand);
-    m_frame.bind_world_gi (2, -1, -1);
+    // Geometry always uses the same refined surface. The live
+    // material fits all four stand readings in one sample.
+    device.set_texture (2, fine_heights ());
+    device.set_texture (9,
+                        stand.live_stand ? stand.live_stand : m_frame.clear ());
+    m_frame.bind_world_gi (10, -1, -1);
     device.set_texture (
       13, m_snow.empty () ? m_frame.clear () : m_snow[m_snow_slot]);
     device.set_texture (14, water.levels ? water.levels : m_frame.black ());

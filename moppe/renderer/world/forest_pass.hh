@@ -143,7 +143,9 @@ namespace moppe::nhal::world {
                                        proportion_t fallback) const;
     void upload_stand_textures (std::uint32_t size,
                                 std::span<const std::uint8_t> closure_rgba,
-                                std::span<const std::uint8_t> species_rgba);
+                                std::span<const std::uint8_t> species_rgba,
+                                std::span<const std::uint8_t> litter,
+                                std::uint32_t litter_size);
 
     std::vector<proportion_t>
     spread_stand (const render::ForestSetup& setup,
@@ -197,7 +199,7 @@ namespace moppe::nhal::world {
     std::array<Buffer, 2> m_shadow_candidates, m_shadow_visible,
       m_shadow_arguments;
     std::array<Transient, 2> m_shadow_block;
-    Texture m_closure, m_canopy_species, m_litter;
+    Texture m_closure, m_canopy_species, m_litter, m_live_stand;
     Texture m_crown_relief, m_crown_profiles;
     Texture m_foliage_atlas, m_foliage_normal;
     std::vector<std::uint8_t> m_closure_r;

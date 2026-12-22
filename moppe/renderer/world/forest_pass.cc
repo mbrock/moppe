@@ -684,12 +684,14 @@ namespace moppe::nhal::world {
     return a * (1.0f - fz) + b * fz;
   }
 
-  void ForestPass::upload_stand_textures (
-    std::uint32_t size,
-    std::span<const std::uint8_t> closure_rgba,
-    std::span<const std::uint8_t> species_rgba) {
+  void
+  ForestPass::upload_stand_textures (std::uint32_t size,
+                                     std::span<const std::uint8_t> closure_rgba,
+                                     std::span<const std::uint8_t> species_rgba,
+                                     std::span<const std::uint8_t> litter,
+                                     std::uint32_t litter_size) {
     Device& device = m_frame.device ();
-    for (Texture* t : { &m_closure, &m_canopy_species })
+    for (Texture* t : { &m_closure, &m_canopy_species, &m_live_stand })
       if (*t)
         device.destroy (*t), *t = {};
     m_stand_max_grid.fill (0);
@@ -697,6 +699,30 @@ namespace moppe::nhal::world {
     const std::size_t expected = std::size_t (size) * size * 4;
     if (size == 0 || closure_rgba.size () != expected)
       return;
+
+    // With no material cache the terrain shader reads all habitat
+    // layers and the fine height atlas in the same 16 texture slots.
+    // The ground never needs crown height. Use its lane for litter,
+    // leaving the canopy and the ordinary cached path untouched.
+    if (!TerrainPass::use_terrain_cache ()) {
+      std::vector<std::uint8_t> floor (closure_rgba.begin (),
+                                       closure_rgba.end ());
+      const bool valid =
+        litter_size &&
+        litter.size () == std::size_t (litter_size) * litter_size;
+      for (std::size_t i = 0; i < floor.size () / 4; ++i) {
+        const auto x = (2 * (i % size) + 1) * litter_size / (2 * size);
+        const auto z = (2 * (i / size) + 1) * litter_size / (2 * size);
+        floor[4 * i + 1] = valid ? litter[z * litter_size + x] : 0;
+      }
+      m_live_stand = device.create_texture ({ size,
+                                              size,
+                                              Format::rgba8_unorm,
+                                              usage_sampled,
+                                              1,
+                                              "live terrain stand" });
+      device.write_texture (m_live_stand, std::as_bytes (std::span (floor)));
+    }
 
     std::vector<std::uint8_t> species_buf;
     std::span<const std::uint8_t> species = species_rgba;
@@ -835,7 +861,8 @@ namespace moppe::nhal::world {
 
   bool ForestPass::set_stand (const render::ForestStandSetup& setup) {
     Device& device = m_frame.device ();
-    for (Texture* t : { &m_closure, &m_canopy_species, &m_litter })
+    for (Texture* t :
+         { &m_closure, &m_canopy_species, &m_litter, &m_live_stand })
       if (*t)
         device.destroy (*t), *t = {};
     m_closure_r.clear ();
@@ -853,7 +880,11 @@ namespace moppe::nhal::world {
         setup.species_size == setup.closure_size
           ? setup.species_rgba
           : std::span<const std::uint8_t> {};
-      upload_stand_textures (setup.closure_size, setup.closure_rgba, sp);
+      upload_stand_textures (setup.closure_size,
+                             setup.closure_rgba,
+                             sp,
+                             setup.litter,
+                             setup.litter_size);
       const std::size_t count =
         std::size_t (setup.closure_size) * setup.closure_size;
       m_closure_r.resize (count);
@@ -1138,7 +1169,8 @@ namespace moppe::nhal::world {
                             plan_extent_t period,
                             bool& stand_updated) {
     Device& device = m_frame.device ();
-    for (Texture* t : { &m_closure, &m_canopy_species, &m_litter })
+    for (Texture* t :
+         { &m_closure, &m_canopy_species, &m_litter, &m_live_stand })
       if (*t)
         device.destroy (*t), *t = {};
     m_stand_max_grid.fill (0);
@@ -1445,7 +1477,8 @@ namespace moppe::nhal::world {
           species_bytes[i * 4 + 3] = pack (pk);
         }
       });
-    upload_stand_textures (size, bytes, species_bytes);
+    upload_stand_textures (
+      size, bytes, species_bytes, setup.litter, setup.litter_size);
     if (setup.litter_size && !setup.litter.empty ()) {
       m_litter = device.create_texture ({ setup.litter_size,
                                           setup.litter_size,
@@ -1468,7 +1501,7 @@ namespace moppe::nhal::world {
   }
 
   TerrainStandInfo ForestPass::stand_info () const {
-    return { m_closure, m_litter, m_stand_inverse_period };
+    return { m_closure, m_litter, m_stand_inverse_period, m_live_stand };
   }
 
   std::array<float, 4> ForestPass::stand_field () const {

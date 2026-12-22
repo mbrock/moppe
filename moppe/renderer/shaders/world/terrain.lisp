@@ -1233,7 +1233,7 @@
   `(let* ((rise (/ (- own-y (swizzle relief :x)) (max 1.0 (swizzle relief :y))))
           (mantle (only-where (and (< blend 1.0) (> rise 0.50)) 0.0
                     (let* ((normal
-                             ,(if (eq level :near)
+                             ,(if (not (eq level :far))
                                   `(ground-normal-at heights fine-heights
                                                      normals linear-repeat
                                                      grid extent)
@@ -1279,7 +1279,9 @@
                            (:near `(ground-height-between heights fine-heights
                                                          grid extent))
                            (:live `(if (< stride 1.0)
-                                       (height-between heights grid extent)
+                                       (ground-height-between heights
+                                                              fine-heights
+                                                              grid extent)
                                        (height-at heights grid extent)))))
           ;; The parent level's lattice cell and this vertex's place in it.
           (parent (swizzle morph :z))
@@ -1371,6 +1373,7 @@
                  (road-index :storage-buffer :binding 4 :element :uint)
                  (heights :texture-2d :binding 0)
                  (normals :texture-2d :binding 1)
+                 (fine-heights :texture-2d :binding 2)
                  (ground :texture-2d :binding 7)
                  (snow-pack :texture-2d :binding 13)
                  (linear-repeat :sampler :binding 1)))
@@ -2778,20 +2781,14 @@
           ;; Lit and classified from the full-resolution normal, never the
           ;; lattice's, which changes with the level of detail; over a
           ;; road's tread, the road's own.
-          (field-normal ,(if snap-height
-                             `(if (> (swizzle window :z) 0.0)
-                                  (ground-normal-at heights fine-heights normals
-                                                    linear-repeat
-                                                    (* ,field-uv extent) extent)
-                                  (normalize
-                                   (unpack-normal
-                                    (swizzle (sample normals linear-repeat
-                                                     field-at)
-                                             :xy))))
-                             `(normalize
-                               (unpack-normal
-                                (swizzle (sample normals linear-repeat field-at)
-                                         :xy)))))
+          (field-normal
+            (if ,(if snap-height '(> (swizzle window :z) 0.0)
+                     '(> (swizzle fine-window :w) 0.0))
+                (ground-normal-at heights fine-heights normals
+                                  linear-repeat (* ,field-uv extent) extent)
+                (normalize
+                 (unpack-normal
+                  (swizzle (sample normals linear-repeat field-at) :xy)))))
           (bench (* (road-point-bench road)
                     (- 1.0 (smoothstep (swizzle seg-shape :x) road-tread
                                        (abs road-across)))))
@@ -2825,12 +2822,17 @@
                             (swizzle scars-here :zw)))
           (above-sea (- eval-y (swizzle relief :x)))
           (rise (/ above-sea (max (swizzle relief :y) 1.0)))
-          (stand (read-stand closure litter linear-repeat ,world-xz
-                             (swizzle fields :y) (swizzle fields :zw)
-                             (swizzle land :w)))
+          ;; The live shader packs fallen leaves into the unused
+          ;; height lane so slot 2 remains the fine height atlas.
           (canopy-raw (* (sample-level closure linear-repeat
                                        (* ,world-xz (swizzle fields :zw)) 0.0)
                          (swizzle fields :y)))
+          (stand ,(if snap-height
+                      `(read-stand closure litter linear-repeat ,world-xz
+                                   (swizzle fields :y) (swizzle fields :zw)
+                                   (swizzle land :w))
+                      '(mix (vec2 (swizzle land :w) 0.0)
+                            (swizzle canopy-raw :xy) (swizzle fields :y))))
           (metres (* (swizzle scale :x) (swizzle extent :x)))
           (micro (read-detail detail linear-repeat ,field-uv *detail-micro*
                               metres ,footprint))
@@ -4671,7 +4673,8 @@
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (heights :texture-2d :binding 0)
                  (normals :texture-2d :binding 1)
-                 (sky-gi :texture-2d :binding 2)
+                 (fine-heights :texture-2d :binding 2)
+                 (sky-gi :texture-2d :binding 10)
                  (detail :texture-2d :binding 3)
                  (landscape :texture-2d :binding 6)
                  (ground :texture-2d :binding 7)
@@ -4686,7 +4689,6 @@
                  (cloud-shade :storage-buffer :binding 10 :element :float)
                  (light-data :storage-buffer :binding 11 :element :vec4)
                  (closure :texture-2d :binding 9)
-                 (litter :texture-2d :binding 10)
                  (road-segments :storage-buffer :binding 3 :element :vec4)
                  (road-index :storage-buffer :binding 4 :element :uint)
                  (linear-repeat :sampler :binding 1)
@@ -4734,14 +4736,12 @@
 ;;; blades and the middle-distance meadow. Grid coordinates are in
 ;;; terrain texels, including the quarter steps. A distant patch can
 ;;; lose the road query as its parent becomes the uncut height field.
-(define-shader-abstraction survey-height (point refined &optional grading)
+(define-shader-abstraction survey-height (point surface &optional grading)
   `(let* ((g ,point)
           (spacing (vec2 (swizzle scale :x) (swizzle scale :z)))
           (stride 0.25)
           (extent (swizzle size :xy))
-          (field-height ,(if refined
-                             '(ground-height-between heights fine-heights g extent)
-                             '(height-between heights g extent)))
+          (field-height (ground-height-between heights fine-heights g extent))
           (ground-xz (* g spacing))
           (from-camera (- ground-xz (swizzle camera-position :xz)))
           (formed ,(if grading
@@ -4754,7 +4754,7 @@
                                              (swizzle reach :y) d))))
                        '(terrain-road-height)))
           (own-y (* (swizzle formed :x) (swizzle scale :y)))
-          (top ,(if (eq refined :floor)
+          (top ,(if (eq surface :floor)
                     '(let* ((blend 0.0)
                             (grid g)
                             (road-weight (swizzle formed :y))
@@ -4765,7 +4765,7 @@
 
 ;;; Height of the triangle the near terrain actually draws at the batter.
 ;;; A road cutting can be metres below the unformed field on a coarse map.
-(define-shader-abstraction ribbon-bank-height (xz refined)
+(define-shader-abstraction ribbon-bank-height (xz)
   `(let* ((spacing (vec2 (swizzle scale :x) (swizzle scale :z)))
           (stride 0.25)
           (local (/ ,xz (* stride spacing)))
@@ -4781,7 +4781,7 @@
               (weight (if (= k (uint 0)) wx
                           (if (= k (uint 1)) wz (- 1.0 wx wz))))
               (node (* (+ cell corner) stride))
-              (top (survey-height node ,refined)))
+              (top (survey-height node :bank)))
          (+ y (* weight top))))))
 
 ;;; One control vertex. The ordinary ribbon and the local subdivision
@@ -4794,7 +4794,7 @@
   (measure :vec4)
   (history :vec4))
 
-(define-shader-abstraction ribbon-control (refined)
+(define-shader-abstraction ribbon-control ()
   `(let* ((columns (uint (swizzle grid :y)))
          (row (float (/ vertex-index columns)))
          (column (float (mod vertex-index columns)))
@@ -4933,7 +4933,7 @@
                   (- 1.0 (smoothstep 16.0 22.0 (sqrt (dot p p))))))))
          (seated
            (if (and (not on-deck) (or (< hold 0.9999) (> joint 0.0)))
-               (let* ((bank (ribbon-bank-height xz ,refined))
+               (let* ((bank (ribbon-bank-height xz))
                       (path-y (mix (- bank 0.06) tread hold))
                       (delta (- path-y bank)))
                  (- path-y (* joint (- 1.0 (smoothstep 0.12 0.22 delta))
@@ -5054,31 +5054,7 @@
                  (road-segments :storage-buffer :binding 3 :element :vec4)
                  (road-index :storage-buffer :binding 4 :element :uint)
                  (ribbon-instances :storage-buffer :binding 6 :element :vec4)))
-  (project-ribbon (ribbon-control t)))
-
-(define-shader road-ribbon-live-vertex
-    (:stage :vertex
-     :inputs ((vertex-index :uint :built-in :vertex-index)
-              (instance-index :uint :built-in :instance-index))
-     :outputs ((clip-position :vec4 :built-in :position)
-               (world :vec3 :location 0)
-               (local-position :vec3 :location 1)
-               (field-uv :vec2 :location 2)
-               (here :vec4 :location 3)
-               (then :vec4 :location 4)
-               (lift :float :location 5 :clip-min 0.004)
-               (paving :vec4 :location 6)
-               (run-info :vec4 :location 7)
-               (way :vec4 :location 8))
-     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
-                 (terrain :uniform-block :binding 1 :members #.*terrain*)
-                 (weather :uniform-block :binding 7 :members #.*rain*)
-                 (ribbon :uniform-block :binding 2 :members #.*ribbon*)
-                 (heights :texture-2d :binding 0)
-                 (road-segments :storage-buffer :binding 3 :element :vec4)
-                 (road-index :storage-buffer :binding 4 :element :uint)
-                 (ribbon-instances :storage-buffer :binding 6 :element :vec4)))
-  (project-ribbon (ribbon-control nil)))
+  (project-ribbon (ribbon-control)))
 
 (define-surface-fragment road-ribbon-fragment
     (:stage :fragment
@@ -5153,7 +5129,8 @@
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (heights :texture-2d :binding 0)
                  (normals :texture-2d :binding 1)
-                 (sky-gi :texture-2d :binding 2)
+                 (fine-heights :texture-2d :binding 2)
+                 (sky-gi :texture-2d :binding 10)
                  (detail :texture-2d :binding 3)
                  (landscape :texture-2d :binding 6)
                  (ground :texture-2d :binding 7)
@@ -5168,7 +5145,6 @@
                  (cloud-shade :storage-buffer :binding 10 :element :float)
                  (light-data :storage-buffer :binding 11 :element :vec4)
                  (closure :texture-2d :binding 9)
-                 (litter :texture-2d :binding 10)
                  (road-segments :storage-buffer :binding 3 :element :vec4)
                  (road-index :storage-buffer :binding 4 :element :uint)
                  (linear-repeat :sampler :binding 1)
@@ -5176,10 +5152,10 @@
   (shade-ground-live t))
 
 (define-shader-program road-ribbon-live
-  :vertex road-ribbon-live-vertex
+  :vertex road-ribbon-vertex
   :fragment road-ribbon-live-fragment)
 (define-shader-program road-ribbon-live-guided
-  :vertex road-ribbon-live-vertex
+  :vertex road-ribbon-vertex
   :fragment road-ribbon-live-fragment-guided)
 
 (define-shader terrain-shadow-vertex

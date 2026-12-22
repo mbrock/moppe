@@ -218,8 +218,15 @@ the difference between the ground detail visible to the camera and the
 coarser material sample, resolves exposed ash, then applies
 rain, coastal swash, vehicle snow tracks, shadows, lighting and haze. Set
 `MOPPE_TERRAIN_CACHE=0` to run the full live material shader for
-comparisons. The renderer creates only the selected terrain and road
-pipelines at startup. Test both settings after changing either family.
+comparisons. Both paths use the fine height atlas on texture slot 2,
+including on the road ribbon, so changing material evaluation leaves
+the ground under the grass in place. In the live path the forest
+packs closure, litter, density and warmth into one RGBA8 sheet. The
+ground has no use for crown height and this leaves slot 10 for sky
+visibility within the 16 sampled textures. Only the live path needs
+this copy (4 MiB at 1024²). The renderer creates only the selected
+terrain and road pipelines at startup. Test both settings after
+changing either family.
 
 The close surface shares one generated material atlas with the grass
 (`render/ground_detail.hh` and `shaders/world/ground-detail.lisp`). A

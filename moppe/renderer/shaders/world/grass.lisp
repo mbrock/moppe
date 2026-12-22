@@ -442,7 +442,7 @@
                                   (if (= k (uint 1)) (vec2 1.0 0.0)
                                       (vec2 0.0 1.0))))
                       (g (* (+ origin (* corner flip)) stride))
-                      (y (survey-height g t)))
+                      (y (survey-height g :bank)))
                  (+ total (* y (vec3 (if (= k (uint 0)) 1.0 0.0)
                                    (swizzle corner :x) (swizzle corner :y)))))))
           (delta (- (swizzle h :yz)
@@ -1838,7 +1838,7 @@
               (set-buffer-element
                tiles (+ at (uint 2) corner)
                (bit-cast :uint
-                         (survey-height node t (swizzle interaction :zw)))))
+                         (survey-height node :bank (swizzle interaction :zw)))))
             (set-var corner (+ corner (uint 1)))))))))
 
 (define-shader-program sward-patches
