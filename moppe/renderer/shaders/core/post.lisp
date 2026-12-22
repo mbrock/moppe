@@ -758,6 +758,14 @@
          (near-ray (sun-map-direction sun-view ray))
          (far-eye (sun-map-coordinate sun-view-far cam-rel))
          (far-ray (sun-map-direction sun-view-far ray))
+         ;; A stem's shadow has soft sides by the time it has crossed a
+         ;; glade. Spread the steps level across the sunlight, or a camera
+         ;; passing through one sees a hard dark plank flash by.
+         (toward (swizzle sun-direction :xyz))
+         (across (normalize (vec3 (swizzle toward :z) 0.0001
+                                  (* -1.0 (swizzle toward :x)))))
+         (near-across (sun-map-direction sun-view across))
+         (far-across (sun-map-direction sun-view-far across))
          ;; The light gathered, whether the march has ended, how much of
          ;; the light at this step reaches the eye, and the optical depth
          ;; of the mist lying in shadow. HAZED lights the mist by the whole
@@ -786,10 +794,17 @@
                     (step-sigma (* sigma
                                    (assume-quantity mist-density :unit :one)))
                     (fading (representation (exp (* -1.0 step-sigma dt))))
-                    (lit (sun-lit-once-at shadow-map shadow-compare
-                                          (+ near-eye (* near-ray distance))
-                                          (+ far-eye (* far-ray distance))
-                                          sample-pos 1.86)))
+                    (aside (* 1.1 (- (fract (+ (* 7.0 jitter)
+                                               (* 0.618034 (float i))))
+                                     0.5)))
+                    (direct (sun-lit-once-at shadow-map shadow-compare
+                                             (+ near-eye (* near-ray distance)
+                                                (* near-across aside))
+                                             (+ far-eye (* far-ray distance)
+                                                (* far-across aside))
+                                             sample-pos 1.86))
+                    ;; Lit haze all round it lights the shaded haze a little.
+                    (lit (mix 0.07 1.0 direct)))
                (if beyond (vec4 (swizzle state :x) 1.0 (swizzle state :zw))
                    (vec4 (+ (swizzle state :x)
                             (* lit mist-density (swizzle state :z)))
