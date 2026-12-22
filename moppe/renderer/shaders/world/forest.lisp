@@ -559,8 +559,8 @@
                  (green (vec3 (+ 0.40 (* 0.08 hue))
                               (+ 0.58 (* 0.05 moisture))
                               0.21))
-                 (oak-green (vec3 (+ 0.32 (* 0.08 hue))
-                                  (+ 0.47 (* 0.06 moisture)) 0.16))
+                 (oak-green (vec3 (+ 0.385 (* 0.11 hue))
+                                  (+ 0.455 (* 0.05 moisture)) 0.155))
                  (foliage-base (if conifer needle
                                    (if pine pine-needle
                                        (if (= kind (uint 5)) oak-green green))))
@@ -1015,7 +1015,24 @@
          (weathered (mix peeled (srgb (vec3 0.70 0.71 0.52)) (* 0.53 lichen)))
          (rooted (mix weathered moss-col moss-amt))
          (earth (mix rooted (srgb (vec3 0.12 0.10 0.07)) (* 0.42 soil-contact)))
-         (surface (* earth
+         ;; Past the reach of its bark detail a birch was one flat cream
+         ;; post. Keep the mean of the dark bands and scars, in patches
+         ;; big enough to see from there, and different on every stem.
+         (stain (value-noise (vec2 (+ (* 31.0 (swizzle bark :x))
+                                      (* 1.3 (swizzle n-macro :x)))
+                                   (* 1.55 (swizzle bark :y)))))
+         (scars (value-noise (vec2 (+ (* 53.0 (swizzle bark :x))
+                                      (* 1.9 (swizzle n-macro :z)))
+                                   (* 6.3 (swizzle bark :y)))))
+         (weather (* (- 1.0 furrowed) (- 1.0 bark-fade)
+                     (step (swizzle kind :x) 2.5)))
+         (aged (* earth
+                  (mix (vec3 1.0 1.0 1.0)
+                       (* (mix (vec3 0.44 0.42 0.40) (vec3 0.93 0.91 0.88)
+                               (smoothstep 0.16 0.60 stain))
+                          (mix 0.58 1.0 (smoothstep 0.20 0.44 scars)))
+                       weather)))
+         (surface (* aged
                      (mix 1.0 (swizzle relief-grain :w)
                           (* bark-fade (- 1.0 (* 0.67 moss-amt))))
                      (mix 1.0 0.67 (max (* base base 0.75)
