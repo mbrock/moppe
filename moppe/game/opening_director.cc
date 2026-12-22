@@ -7,11 +7,13 @@
 #include <moppe/game/sky_clock.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/game/world_places.hh>
+#include <moppe/mov/box3d_vec.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/profile.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/text.hh>
 #include <moppe/shared/site_frame.hh>
+#include <moppe/terrain/fine_terrain_cache.hh>
 
 #include <cmath>
 #include <fstream>
@@ -161,11 +163,22 @@ namespace moppe::game {
       // Replaying an eye track across a portal starts on the approach
       // cut. The ungraded hillside can be metres above the road here.
       const auto at = moppe::plan (shot.eye);
-      const auto grade =
-        world.road_surface ().ground (at, ground.elevation (at));
-      const meters_t floor (grade.delta_from_zero ());
-      if (y_of (shot.eye) < floor + 0.2f * u::m &&
-          !world.road_surface ().inside_tunnel (shot.eye)) {
+      const auto& roads = world.road_surface ();
+      const auto graded = [&] (terrain::SurfaceElevation h) {
+        return meters_t (roads.ground (at, h).delta_from_zero ());
+      };
+      auto floor = graded (ground.elevation (at));
+      const auto limit = y_of (shot.eye) - 0.2f * u::m;
+      // The spawn window need not contain a distant saved pose.
+      // Before rejecting it, fit the ground the camera will actually
+      // find there. Leave the live window under the player.
+      if (const auto* fine = mov::attached_refinement (ground.surface ());
+          floor > limit && fine) {
+        const auto tile = fine->snapshot_around (at, meters_t {});
+        if (const auto h = tile ? tile->sample_height (at) : std::nullopt)
+          floor = graded (*h);
+      }
+      if (floor > limit && !roads.inside_tunnel (shot.eye)) {
         std::cerr << "moppe: opening: shot " << shot.name
                   << " stands underground in this world (the ground is at "
                   << meters_value (floor) << " m)\n";
