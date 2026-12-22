@@ -66,12 +66,12 @@
       "escapes": 683
     },
     "NHAL renderer": {
-      "share": 72.5,
+      "share": 72.6,
       "files": 62,
-      "typed": 733,
+      "typed": 737,
       "raw_float": 248,
       "raw_vector": 30,
-      "escapes": 379
+      "escapes": 381
     },
     "Other game code": {
       "share": 100.0,
@@ -98,12 +98,12 @@
       "escapes": 13
     },
     "Renderer & render glue": {
-      "share": 93.2,
-      "files": 154,
-      "typed": 5221,
+      "share": 93.3,
+      "files": 155,
+      "typed": 5266,
       "raw_float": 259,
-      "raw_vector": 119,
-      "escapes": 2543
+      "raw_vector": 118,
+      "escapes": 2550
     },
     "Rivers, water & sediment": {
       "share": 99.1,
@@ -122,17 +122,17 @@
       "escapes": 511
     },
     "Terrain & world generation": {
-      "share": 94.2,
+      "share": 94.3,
       "files": 82,
       "typed": 3052,
-      "raw_float": 142,
+      "raw_float": 140,
       "raw_vector": 45,
       "escapes": 880
     },
     "Tests": {
       "share": 71.4,
       "files": 193,
-      "typed": 3025,
+      "typed": 3027,
       "raw_float": 950,
       "raw_vector": 262,
       "escapes": 2724

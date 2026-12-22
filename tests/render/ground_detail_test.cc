@@ -125,6 +125,18 @@ MOPPE_TEST (meadow_patches_follow_the_ground_grid_and_cover_the_view) {
   MOPPE_CHECK (sward_patch_size (80000.f * u::m / 4096.f) == 19.53125f * u::m);
 }
 
+MOPPE_TEST (the_meadow_and_its_blades_share_the_road_cut) {
+  using namespace nhal::world;
+  const auto step = 10000.f * u::m / 4096.f;
+  const auto small = sward_grading (step);
+  MOPPE_CHECK (small.start == step * render::terrain_bands.front ().start);
+  MOPPE_CHECK (small.end == step * render::terrain_bands.front ().end);
+  const auto large = sward_grading (8.f * step);
+  MOPPE_CHECK (large.end == 400.f * u::m);
+  MOPPE_CHECK (large.start < large.end);
+  MOPPE_CHECK (large.start > 110.f * u::m); // full near ribbon
+}
+
 MOPPE_TEST (material_cache_fills_atlas_with_one_slot_per_ring) {
   MaterialCache cache;
   cache.set_period (plan_extent (80000.f * u::m, 80000.f * u::m));

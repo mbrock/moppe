@@ -4684,9 +4684,11 @@
       (vec2 (swizzle (gravel-profile along across half-width shoulder
                                      is-track) :x) 0.0)))
 
-;;; The shared parent of a road bank and a pasture window. Grid
-;;; coordinates are in terrain texels, including the quarter steps.
-(define-shader-abstraction survey-height (point refined)
+;;; The shared parent of a road bank, a pasture window, individual
+;;; blades and the middle-distance meadow. Grid coordinates are in
+;;; terrain texels, including the quarter steps. A distant patch can
+;;; lose the road query as its parent becomes the uncut height field.
+(define-shader-abstraction survey-height (point refined &optional grading)
   `(let* ((g ,point)
           (spacing (vec2 (swizzle scale :x) (swizzle scale :z)))
           (stride 0.25)
@@ -4696,7 +4698,15 @@
                              '(height-between heights g extent)))
           (ground-xz (* g spacing))
           (from-camera (- ground-xz (swizzle camera-position :xz)))
-          (formed (terrain-road-height))
+          (formed ,(if grading
+                       `(let* ((d (sqrt (dot from-camera from-camera)))
+                               (raw (vec2 field-height 0.0))
+                               (reach ,grading))
+                          (only-where (< d (swizzle reach :y)) raw
+                            (mix (terrain-road-height) raw
+                                 (smoothstep (swizzle reach :x)
+                                             (swizzle reach :y) d))))
+                       '(terrain-road-height)))
           (own-y (* (swizzle formed :x) (swizzle scale :y)))
           (top ,(if (eq refined :floor)
                     '(let* ((blend 0.0)

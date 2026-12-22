@@ -440,14 +440,7 @@
                                   (if (= k (uint 1)) (vec2 1.0 0.0)
                                       (vec2 0.0 1.0))))
                       (g (* (+ origin (* corner flip)) stride))
-                      (extent (swizzle size :xy))
-                      (field-height (ground-height-between heights
-                                                            fine-heights g
-                                                            extent))
-                      (ground-xz (* g spacing))
-                      (from-camera (- ground-xz (swizzle camera-position :xz)))
-                      (formed (terrain-road-height))
-                      (y (* (swizzle formed :x) (swizzle scale :y))))
+                      (y (survey-height g t)))
                  (+ total (* y (vec3 (if (= k (uint 0)) 1.0 0.0)
                                    (swizzle corner :x) (swizzle corner :y)))))))
           (delta (- (swizzle h :yz)
@@ -1809,11 +1802,14 @@
     (:stage :compute
      :workgroup-size (64 1 1)
      :inputs ((invocation :uvec3 :built-in :global-invocation-id))
-     :resources ((grass :uniform-block :binding 1 :members #.*grass*)
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (grass :uniform-block :binding 1 :members #.*grass*)
                  (marks :storage-buffer :binding 2 :element :uint)
                  (tiles :storage-buffer :binding 3 :element :uint
                         :access :read-write)
                  (terrain :uniform-block :binding 4 :members #.*terrain*)
+                 (road-segments :storage-buffer :binding 5 :element :vec4)
+                 (road-index :storage-buffer :binding 6 :element :uint)
                  (heights :texture-2d :binding 0)
                  (fine-heights :texture-2d :binding 2)))
   (let* ((index (swizzle invocation :x))
@@ -1832,19 +1828,20 @@
         (set-buffer-element tiles at (bit-cast :uint (swizzle cell :x)))
         (set-buffer-element tiles (+ at (uint 1))
                             (bit-cast :uint (swizzle cell :y)))
-        ;; The ground under each of the patch's 5x5 vertices, refined where
-        ;; the fine tiles are resident, as the terrain itself stands: the
-        ;; draw has no texture slot left to read it there.
+        ;; The translucent meadow has to sit on the same triangles as
+        ;; the blades it replaces. The raw hill can stand a metre above
+        ;; a cutting and project a strip of heather across a solid rock.
         (let-vars ((corner (uint 0)))
           (while (< corner (uint 25))
             (let* ((xz (* (+ cell (/ (vec2 (float (mod corner (uint 5)))
                                            (float (/ corner (uint 5))))
                                      4.0))
-                          (swizzle window :w))))
+                          (swizzle window :w)))
+                   (node (* xz (swizzle lattice :xy))))
               (set-buffer-element
                tiles (+ at (uint 2) corner)
-               (bit-cast :uint (sample-ground-fine heights fine-heights xz
-                                                   lattice))))
+               (bit-cast :uint
+                         (survey-height node t (swizzle interaction :zw)))))
             (set-var corner (+ corner (uint 1)))))))))
 
 (define-shader-program sward-patches

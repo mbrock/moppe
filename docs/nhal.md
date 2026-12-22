@@ -223,16 +223,18 @@ pipelines at startup. Test both settings after changing either family.
 
 The close surface shares one generated material atlas with the grass
 (`render/ground_detail.hh` and `shaders/world/ground-detail.lisp`). A
-1152-square linear RGBA8 texture holds four 512-square tiles, each with
+2304 × 1152 linear RGBA8 texture holds eight 512-square tiles, each with
 32 texels of wrapping border. The last of seven mip levels puts the seam
 exactly on texel centres. One more level would blend adjacent materials.
-The atlas takes 6.75 MiB including mips. Its tiles hold
+The atlas takes 13.5 MiB including mips. Its tiles hold
 
 - grain, its slope and a mosaic of stones, read at four scales from 2.7
   to 700 metres a tile, each turned by a different integer lattice step
 - soil height, the two differences of that height and a mat of short leaves
 - folded mineral bands, their slopes and colonies of lichen
-- separate masks for fallen birch leaves, straw, chips and contact shade.
+- separate masks for fallen birch leaves, straw, chips and contact shade
+- beds of loose chips and fine grains, each with relief and slope
+- a rolled asphalt wearing course and its matching weathered paint film.
 
 The coarse fields decide which material wins. At boot height the remaining
 layers resolve at the pixel footprint. Interpolating eye-relative positions
@@ -444,9 +446,12 @@ on a riverbank in the 10 km world.
   last one fades in coverage at its projected limit or the edge of
   its window. The five tall species use that same crown once each
   in the near sun map, including a margin of offscreen casters.
-* **Sward.** `sward-cells` and `sward-patches` keep the visible 16 m
-  patches in window order so the blending order is repeatable. A lifted
-  4x4 grid over each patch integrates four samples down through the
+* **Sward.** `sward-cells` and `sward-patches` keep visible patches in
+  window order so the blending order is repeatable. Their pitch is a
+  power of two times the terrain spacing, from 15.625 m up to 31.25 m
+  exclusive. Each corner of the 4×4 grid follows the same road grading
+  as the blade roots through the first terrain transition. The lifted
+  surface bounds the integration of four samples down through the
   canopy, taking over as blades and fern fans retire by pixel size
   or at the end of their distance budget. The same tussocks, fern patches
   and heather cushions shape the undergrowth at neighbouring scales.

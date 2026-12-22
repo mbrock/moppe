@@ -1,6 +1,7 @@
 #include <moppe/game/terrain.hh>
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
+#include <moppe/render/terrain_lod.hh>
 #include <moppe/terrain/readings.hh>
 #include <moppe/terrain/sea_waves.hh>
 #include <moppe/terrain/tile_refinement.hh>
@@ -16,13 +17,8 @@ namespace moppe {
       const int PATCH = render::terrain_patch_cells;
       const int LOD_COUNT = (int)render::TerrainLod::Count;
 
-      // Distances are expressed in source terrain cells and scaled to
-      // world units at setup.  Each end is also the point where the finer
-      // level has completely morphed onto its parent surface.
-      const float LOD_MORPH_START[LOD_COUNT - 1] = {
-        48.0f, 224.0f, 480.0f, 1024.0f
-      };
-      const float LOD_END[LOD_COUNT - 1] = { 72.0f, 304.0f, 640.0f, 1408.0f };
+      using render::terrain_bands;
+      static_assert (terrain_bands.size () == LOD_COUNT - 1);
 
       constexpr meters_t MAX_WAVE_HEIGHT = [] {
         meters_t height = 0.0f * u::m;
@@ -378,7 +374,7 @@ namespace moppe {
       // `nearest2`, and the draw that renders it.
       square_meters_t lod_end2[LOD_COUNT - 1];
       for (int level = 0; level < LOD_COUNT - 1; ++level) {
-        const meters_t end = LOD_END[level] * m_lod_scale;
+        const meters_t end = terrain_bands[level].end * m_lod_scale;
         lod_end2[level] = end * end;
       }
       const auto lod_for = [&] (square_meters_t nearest2) {
@@ -398,11 +394,12 @@ namespace moppe {
         draw.z0 = (uint16_t)z0;
         draw.cells = (uint16_t)cells;
         draw.lod = (render::TerrainLod)lod;
-        draw.morph_start = lod < LOD_COUNT - 1
-                             ? meters_value (LOD_MORPH_START[lod] * m_lod_scale)
-                             : 0.0f;
+        draw.morph_start =
+          lod < LOD_COUNT - 1
+            ? meters_value (terrain_bands[lod].start * m_lod_scale)
+            : 0.0f;
         draw.morph_end = lod < LOD_COUNT - 1
-                           ? meters_value (LOD_END[lod] * m_lod_scale)
+                           ? meters_value (terrain_bands[lod].end * m_lod_scale)
                            : 0.0f;
         draw.offset_x = meters_value (offset_x);
         draw.offset_z = meters_value (offset_z);
@@ -410,7 +407,7 @@ namespace moppe {
       };
       // 3D distance from the camera to the nearest point of a chunk/patch
       // bounding box so flying high above terrain uses coarser LODs beneath
-      // the aircraft while keeping shared edges strictly >= LOD_END[lod].
+      // the aircraft while keeping shared edges beyond the transition.
       const terrain::SurfaceElevation eye_y =
         terrain::surface_elevation_point (y_of (cam));
       const auto nearest_sq_to = [&] (meters_t x0,
@@ -495,8 +492,8 @@ namespace moppe {
             // native one, so a chunk that merely touches its ring would
             // spend most of its triangles on ground hundreds of metres
             // away.  Patches choose their own level instead.  Where a
-            // native patch meets a subdivided one, the shared edge lies at
-            // least LOD_END[0] away, so the subdivided side has already
+            // native patch meets a subdivided one, the shared edge lies
+            // past the first transition, so the subdivided side has already
             // morphed fully onto the native surface there.
             for (int pz = 0; pz < PATCHES; ++pz)
               for (int px = 0; px < PATCHES; ++px) {

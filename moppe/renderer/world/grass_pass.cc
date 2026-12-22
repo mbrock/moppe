@@ -294,6 +294,9 @@ namespace moppe::nhal::world {
     sward.window = window (canopy_reach, patch, patches);
     sward.habitat[0] = meters_value (canopy_reach);
     sward.habitat[2] = meters_value (reach);
+    const auto grade = sward_grading (std::max (t.scale[0], t.scale[2]) * u::m);
+    sward.interaction[2] = meters_value (grade.start);
+    sward.interaction[3] = meters_value (grade.end);
     m_sward_block = sward;
 
     std::array<std::uint32_t, grass_total_buckets * 5 + 4> reset {};
@@ -491,6 +494,8 @@ namespace moppe::nhal::world {
     Device& device = m_frame.device ();
     if (job.sward_groups > 0) {
       device.set_pipeline (m_sward_patches_pipeline);
+      device.set_buffer (0, m_frame.frame_block ());
+      terrain.bind_roads (5);
       device.set_uniforms (4,
                            terrain.terrain_block (forest.stand_info (), water));
       device.set_uniforms (1, m_sward_block);

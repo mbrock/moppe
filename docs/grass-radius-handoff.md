@@ -78,7 +78,7 @@ Grass has three evaluations of one semantic medium:
    and optical extent of an unresolved population; and
 3. an integrated optical material when even that extent is subpixel.
 
-The middle evaluation is a field, not another set of individuals. Metal uses
+The middle evaluation is a field. The renderer uses
 a conservative top envelope, sampled as world-anchored patches only to bound
 dispatch. Adjacent patches evaluate identical world-space edge coordinates,
 so their gluing condition is exact. From that entry envelope, the fragment
@@ -94,9 +94,17 @@ weight is the complement of resolved blades and returns to zero when the
 whole sward height is subpixel. It sits above the true terrain and never
 changes physics.
 
-This is now implemented as `sward_canopy_*` in
-`moppe/shaders/metal/undergrowth.metal`. It is a Gate 3 and Gate 4 proof, not a
-claim that the complete grass medium is finished. Rootability remains absent;
+The [sward passes](../moppe/renderer/shaders/world/grass.lisp) share
+`survey-height` with the blades. A patch corner needs the road's cut and
+fill as well as the fine height map. At Temple shot 013 the uncut hillside
+carried a pink strip of heather across a solid boulder. It survived a long
+temporal settle and disabling the terrain cache. Omitting the column removed
+it. Evaluating the graded surface at the 25 patch vertices fixes it while
+keeping the meadow. Grading follows the first terrain transition and ends
+by the limit of road masking in the column. This bounds the segment queries
+without moving the ground.
+
+The current implementation covers Gates 3 and 4. Rootability remains absent;
 the basal layer remains visually shallow; and the bounded optical response
 still needs calibration against the blade ensemble in longer motion.
 
