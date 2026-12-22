@@ -380,6 +380,8 @@ namespace moppe {
       proportion_t moisture {};
       // How far the leaves have turned: 0 summer green, 1 full autumn.
       proportion_t autumn {};
+      // How far the stem drifts towards +x and +z for each metre it rises.
+      std::array<grade_t, 2> lean {};
       std::uint32_t seed = 0;
       // Stable collision-free identity for felling and streaming sync.
       std::uint32_t id = 0;

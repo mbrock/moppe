@@ -107,19 +107,47 @@ namespace moppe::game {
              static_cast<float> (0x01000000u) * proportion[one];
     }
 
+    // Most stems stand nearly plumb and a few do not: wind, snow and an
+    // old neighbour's fall. A spruce rights itself best.
+    std::array<grade_t, 2> chance_lean (const render::ForestInstance& tree) {
+      using enum render::ForestSpecies;
+      const auto turn =
+        6.2831853f * forest_hash (tree.seed, 3u).numerical_value_in (one);
+      const auto draw = forest_hash (tree.seed, 4u).numerical_value_in (one);
+      const grade_t most = (tree.species == Conifer     ? .040f
+                            : tree.species == Pine      ? .110f
+                            : tree.species == FellBirch ? .170f
+                            : tree.species == Snag      ? .130f
+                            : tree.species == Oak       ? .075f
+                                                        : .125f) *
+                           grade[one];
+      const auto drift = most * (.12f + .88f * draw * draw * draw);
+      return { drift * cr::cos (turn), drift * cr::sin (turn) };
+    }
+
+    // A tree beside a road grows towards the strip of open sky.
+    void lean_to_light (render::ForestInstance& tree,
+                        const terrain::RoadSample& road,
+                        meters_t margin) {
+      using enum render::ForestSpecies;
+      const auto keen = tree.species == Broadleaf || tree.species == Oak ? .115f
+                        : tree.species == Pine                           ? .055f
+                                                                         : 0.f;
+      const auto edge = band (1.f * u::m, 9.f * u::m, margin);
+      const auto own = forest_hash (tree.seed, 21u).numerical_value_in (one);
+      const auto way =
+        plan_value (road.direction) * (road.across < meters_t {} ? -1.f : 1.f);
+      const grade_t pull = keen * (.15f + .85f * own) *
+                           (1.f - edge.numerical_value_in (one)) * grade[one];
+      tree.lean[0] += pull * way.z ();
+      tree.lean[1] -= pull * way.x ();
+    }
+
     // The trunk of forest_trunks.metal's trunk_tree: nearly vertical with a
     // small lean, girth proportional to height. The collider runs up into
     // the crown, where a rider or walker can no longer reach anyway.
     mov::Trunk trunk_of (const render::ForestInstance& tree) {
       const Vec3 ground = tree.ground_normal.numerical_value_in (one);
-      const heading_t turn =
-        6.2831853f * forest_hash (tree.seed, 3u).numerical_value_in (one) *
-        heading[si::radian];
-      // Small enough that the offset across the axis is the angle itself.
-      const inclination_t lean =
-        0.035f * forest_hash (tree.seed, 4u).numerical_value_in (one) *
-        inclination[si::radian];
-
       const bool conifer = tree.species == render::ForestSpecies::Conifer;
       const bool pine = tree.species == render::ForestSpecies::Pine;
       const bool fell = tree.species == render::ForestSpecies::FellBirch;
@@ -132,10 +160,9 @@ namespace moppe::game {
         .root = tree.root,
         .axis = unit_direction (normalized (
           Vec3 (0.0f, 1.0f, 0.0f) + Vec3 (ground[0], 0.0f, ground[2]) * 0.08f +
-          Vec3 (cr::cos (radians_value (turn)),
+          Vec3 (tree.lean[0].numerical_value_in (one),
                 0.0f,
-                cr::sin (radians_value (turn))) *
-            lean.numerical_value_in (si::radian))),
+                tree.lean[1].numerical_value_in (one)))),
         // A fell birch's main stem: short and stout for its height. Its
         // other stems spring from the same base and are not obstacles.
         .height = (height * (conifer ? 0.9f
@@ -184,7 +211,7 @@ namespace moppe::game {
       // lifted on clear trunks.
       const meters_t height = tree_height (site);
       // A fell birch spreads as wide as it stands tall.
-      return {
+      render::ForestInstance tree {
         .root = site.position,
         .ground_normal = site.normal,
         .height = height,
@@ -196,6 +223,8 @@ namespace moppe::game {
         .species = site.form,
         .age = site.age,
       };
+      tree.lean = chance_lean (tree);
+      return tree;
     }
   }
 
@@ -1722,6 +1751,7 @@ namespace moppe::game {
           render::ForestInstance inst = present (site);
           if (road.found && !orchard) {
             light_verge (inst, margin);
+            lean_to_light (inst, road, margin);
             if (road.tier == terrain::WayTier::ForestTrack)
               fit_verge (inst, margin);
           }
@@ -1931,6 +1961,7 @@ namespace moppe::game {
                             stencil.sample<map::birch_abundance> (generated),
                             roadside,
                             identity);
+          tree.lean = chance_lean (tree);
           fit_verge (tree, margin);
           append (
             tree,

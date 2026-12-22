@@ -673,12 +673,10 @@ namespace moppe::render {
                          blend_weight[one])
             .numerical_value_in (one);
         branch.parent_radius = trunk_r_here;
-        branch.collar_flare = 0.92f * scale_factor[one];
+        branch.collar_flare = 0.34f * scale_factor[one];
         branch.ring_phase = rng.range (0.0f * u::rad, tau);
         const position_t root_anchor =
-          make_point (position_value (attach)[0] * 0.25f * u::m,
-                      height_of (attach),
-                      position_value (attach)[2] * 0.25f * u::m);
+          offset_point (attach, along (dir, -0.30f * trunk_r_here));
         const position_t mid1 = offset_point (
           interpolate_point (attach, tip, 0.36f * blend_weight[one]),
           along (dir, reach * 0.05f) +
@@ -690,23 +688,19 @@ namespace moppe::render {
         const position_t end = offset_point (
           interpolate_point (attach, tip, 0.96f * blend_weight[one]),
           make_displacement (0.0f * u::m, -rise_m * 0.06f, 0.0f * u::m));
-        const meters_t limb_r0 = r0 * interpolate (0.44f * scale_factor[one],
-                                                   0.26f * scale_factor[one],
-                                                   w_frac)
-                                        .numerical_value_in (one);
+        // A limb never outgrows the stem that carries it.
+        const meters_t limb_r0 = std::min (
+          r0 * interpolate (
+                 0.44f * scale_factor[one], 0.26f * scale_factor[one], w_frac)
+                 .numerical_value_in (one),
+          0.60f * trunk_r_here);
         branch.nodes = {
           { root_anchor, limb_r0, 0.12f * proportion[one] },
-          { mid1,
-            r0 * interpolate (
-                   0.30f * scale_factor[one], 0.18f * scale_factor[one], w_frac)
-                   .numerical_value_in (one),
-            0.20f * proportion[one] },
-          { mid2,
-            r0 * interpolate (
-                   0.18f * scale_factor[one], 0.11f * scale_factor[one], w_frac)
-                   .numerical_value_in (one),
-            0.28f * proportion[one] },
-          { end, r0 * 0.065f, 0.38f * proportion[one] },
+          { mid1, 0.69f * limb_r0, 0.20f * proportion[one] },
+          { mid2, 0.42f * limb_r0, 0.28f * proportion[one] },
+          { end,
+            std::min (r0 * 0.065f, 0.2f * limb_r0),
+            0.38f * proportion[one] },
         };
         bp.stems[0].bulges.push_back ({ attach, dir, limb_r0 });
         bp.stems.push_back (std::move (branch));
@@ -741,9 +735,9 @@ namespace moppe::render {
         twig.collar_flare = 0.72f * scale_factor[one];
         twig.ring_phase = rng.range (0.0f * u::rad, tau);
         twig.nodes = {
-          { mid1, r0 * 0.17f, 0.22f * proportion[one] },
-          { fork_mid, r0 * 0.10f, 0.32f * proportion[one] },
-          { fork_tip, r0 * 0.045f, 0.44f * proportion[one] },
+          { mid1, 0.42f * limb_r0, 0.22f * proportion[one] },
+          { fork_mid, 0.26f * limb_r0, 0.32f * proportion[one] },
+          { fork_tip, 0.13f * limb_r0, 0.44f * proportion[one] },
         };
         bp.stems.push_back (std::move (twig));
 
@@ -1247,19 +1241,18 @@ namespace moppe::render {
                          blend_weight[one])
             .numerical_value_in (one);
         branch.parent_radius = trunk_r_here;
-        branch.collar_flare = 0.98f * scale_factor[one];
+        branch.collar_flare = 0.38f * scale_factor[one];
         branch.ring_phase = rng.range (0.0f * u::rad, tau);
         const position_t root_anchor =
-          make_point (position_value (attach)[0] * 0.20f * u::m,
-                      height_of (attach),
-                      position_value (attach)[2] * 0.20f * u::m);
+          offset_point (attach, along (dir, -0.30f * trunk_r_here));
         const position_t knee2 = offset_point (
           interpolate_point (elbow, tip, 0.55f * blend_weight[one]),
           make_displacement (0.0f * u::m, lift * 0.14f, 0.0f * u::m));
-        const meters_t limb_r0 = r0 * interpolate (0.52f * scale_factor[one],
-                                                   0.34f * scale_factor[one],
-                                                   w_frac)
-                                        .numerical_value_in (one);
+        const meters_t limb_r0 = std::min (
+          r0 * interpolate (
+                 0.52f * scale_factor[one], 0.34f * scale_factor[one], w_frac)
+                 .numerical_value_in (one),
+          0.66f * trunk_r_here);
         branch.nodes = {
           { root_anchor, limb_r0, 0.16f * proportion[one] },
           { elbow,

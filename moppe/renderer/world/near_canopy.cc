@@ -71,7 +71,14 @@ namespace moppe::nhal::world {
     crowns.reserve (trees.size ());
     for (const auto& tree : trees) {
       const Habit h = habit (tree.species);
-      crowns.push_back ({ plan_position (x_of (tree.root), z_of (tree.root)),
+      // A leaning stem carries its crown off to one side of the root.
+      const meters_t rise =
+        0.5f * tree.height * (1.f + h.base.numerical_value_in (one));
+      const auto aside = [&] (int lane) -> meters_t {
+        return rise * tree.lean[lane].numerical_value_in (one);
+      };
+      crowns.push_back ({ plan_position (x_of (tree.root) + aside (0),
+                                         z_of (tree.root) + aside (1)),
                           tree.crown_radius,
                           tree.height * h.base.numerical_value_in (one),
                           tree.height,

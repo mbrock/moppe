@@ -60,9 +60,16 @@ namespace moppe::nhal::world {
         if (season != render::AppleSeason::Autumn)
           dst[2][3] = season == render::AppleSeason::Spring ? -1.0f : 0.0f;
       }
+      // The age below, then each lean in 11 bits. See stem-lean in
+      // forest.lisp. The top bits stay clear, so it is never a NaN.
+      const auto lean = [&] (int axis, int shift) {
+        const auto way = std::clamp (
+          tree.lean[axis].numerical_value_in (one) / .4f, -1.f, 1.f);
+        return std::uint32_t (std::lround (1024.f + 1023.f * way)) << shift;
+      };
       dst[3] = { bits (tree.seed),
                  bits (std::uint32_t (tree.species)),
-                 bits (std::uint32_t (tree.age)),
+                 bits (std::uint32_t (tree.age) | lean (0, 8) | lean (1, 19)),
                  bits (id) };
     }
   }

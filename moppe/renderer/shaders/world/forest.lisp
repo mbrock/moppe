@@ -141,9 +141,19 @@
                       (expt (clamp (dot n half-v) 0.0 1.0) 18.0))))
          (back-dot (clamp (dot (* -1.0 to-eye) light) 0.0 1.0))
          (wrap-back (clamp (/ (+ (dot (* -1.0 n) light) 0.35) 1.35) 0.0 1.0))
+         ;; A leaf turned flat to the sun passes far more light than one
+         ;; seen edge-on to it, so neighbours in a crown differ. What
+         ;; comes through has crossed the pigment twice.
+         (facing (mix 1.0 (+ 0.16 (* 1.62 (abs (dot n light)))) near-fade))
+         (deep (mix (vec3 1.0 1.0 1.0)
+                    (+ (vec3 0.30 0.30 0.30)
+                       (* 1.25 (/ surface
+                                  (max 0.02 (max (swizzle surface :x)
+                                                 (swizzle surface :y))))))
+                    (* 0.62 near-fade)))
          (glow-tint (mix (vec3 1.18 1.08 0.68) (vec3 1.42 0.90 0.42) golden))
-         (glow (* surface glow-tint sun-light
-                  (* foliage visibility ao (- 1.0 (* 0.65 frost))
+         (glow (* surface glow-tint deep sun-light
+                  (* facing foliage visibility ao (- 1.0 (* 0.65 frost))
                      (+ (* (+ 0.58 (* 0.44 golden)) (expt back-dot 2.8))
                         (* (+ 0.14 (* 0.18 golden)) wrap-back)))))
          (sun-rim (* surface (vec3 1.28 0.88 0.44) sun-light
@@ -177,6 +187,12 @@
   (height :float) (crown-radius :float) (trunk-radius :float)
   (closure :float) (seed :uint) (kind :uint))
 
+(define-shader-function stem-lean (packed)
+  (let* ((word (bit-cast :uint packed))
+         (x (float (mod (/ word (uint 256)) (uint 2048))))
+         (z (float (mod (/ word (uint 524288)) (uint 2048)))))
+    (* (- (vec2 x z) (vec2 1024.0 1024.0)) 0.00039101)))
+
 (define-shader-function make-tree-instance (root-height up-radius ecology
                                             identity root crown-scale)
   (let* ((seed (bit-cast :uint (swizzle identity :x)))
@@ -191,14 +207,11 @@
          (given (swizzle up-radius :xyz))
          (span (sqrt (dot given given)))
          (felled (> span 1.5))
-         (lean-turn (* 6.2831853 (tree-hash seed (uint 3))))
-         (lean (* (if pine 0.09 (if fell 0.14 (if snag 0.11 0.055)))
-                  (tree-hash seed (uint 4))))
+         (lean (stem-lean (swizzle identity :z)))
          (up (normalize (+ (vec3 0.0 1.0 0.0)
                            (* 0.08 (vec3 (swizzle up-radius :x) 0.0
                                          (swizzle up-radius :z)))
-                           (* lean (vec3 (cos lean-turn) 0.0
-                                         (sin lean-turn))))))
+                           (vec3 (swizzle lean :x) 0.0 (swizzle lean :y)))))
          (up (if felled (/ given span) up))
          (right0 (normalize (cross3 up (if (> (abs (swizzle up :z)) 0.8)
                                            (vec3 0.0 1.0 0.0)
@@ -269,9 +282,9 @@
         (+ 0.212 (* 0.032 hue))))
 
 (define-shader-function pine-needles (hue moisture)
-  (vec3 (+ 0.234 (* 0.115 hue))
-        (+ 0.353 (* 0.042 moisture) (* 0.070 hue))
-        (+ 0.234 (* 0.032 hue))))
+  (vec3 (+ 0.262 (* 0.105 hue))
+        (+ 0.347 (* 0.042 moisture) (* 0.070 hue))
+        (+ 0.186 (* 0.032 hue))))
 
 ;;; Give saplings a height floor and stagger neighbours by stable ID.
 ;;; Both the classifier and the scatter pass must agree. Reserve space
@@ -827,8 +840,19 @@
       (srgb (if fruit
                 (mix (vec3 0.71 0.79 0.23) (vec3 0.97 0.10 0.055)
                      (smoothstep 0.0 0.39 clump-seed))
-                (tree-archetype-albedo tree-kind clump-seed crown-h rise
-                                       foliage branch i4-alt i5))))
+                ;; A birch's limbs leave the stem as white as it is and
+                ;; darken to violet-brown twigs over a metre or so.
+                (let* ((wood (tree-archetype-albedo tree-kind clump-seed
+                                                    crown-h rise foliage
+                                                    branch i4-alt i5)))
+                  (if (and branch (= tree-kind (uint 0)))
+                      (mix (vec3 0.78 0.75 0.69) (vec3 0.38 0.31 0.28)
+                           (smoothstep 0.22 1.5
+                             (* crown-radius
+                                (sqrt (+ (* (swizzle v0 :x) (swizzle v0 :x))
+                                         (* (swizzle v0 :z)
+                                            (swizzle v0 :z)))))))
+                      wood)))))
     (set-output bark (if is-card
                          (swizzle v2 :xy)
                          (vec2 (swizzle i5 :w) (* y-frac height))))
@@ -910,6 +934,66 @@
                    (* (swizzle line :xyz) (* 0.18 near)))))
     (vec4 slope shade)))
 
+;;; An old birch splits from the ground up. The white sheet breaks into
+;;; corky plates with black clefts between, higher on some trees than on
+;;; others. Above that it peels: strips curl off and show fresh, warm
+;;; bark, with a thin shadow under each lifted edge.
+(define-shader-struct birch-skin
+  (slope :vec3) (shade :float) (cleft :float) (plate :float) (fresh :float))
+
+(define-shader-function birch-skin-at (p up hue foot)
+  (let* ((xz (swizzle p :xz))
+         (y (swizzle p :y))
+         (broad (grain-slice (* xz 4.1) (* y 1.15)))
+         (age (+ 0.62 (* 2.7 hue hue)))
+         (old (- 1.0 (smoothstep (* 0.35 age) (* 1.25 age)
+                                 (+ up (* 1.7 (- (swizzle broad :w) 0.5))))))
+         (near (- 1.0 (smoothstep 0.004 0.017 foot)))
+         ;; The clefts run along the zero of a stretched noise, so they
+         ;; join and part around long plates.
+         (net (only-where (> old 0.004) (vec4 0.0 0.0 0.0 0.5)
+                (grain-slice (+ (* xz 12.5) (* 0.8 (swizzle broad :xz)))
+                             (* y 3.1))))
+         (small (only-where (> (* old near) 0.004) (vec4 0.0 0.0 0.0 0.5)
+                  (grain-slice (* xz 33.0) (* y 11.0))))
+         (offset (+ (- (swizzle net :w) 0.5)
+                    (* 0.30 (- (swizzle small :w) 0.5))))
+         (ridge (abs offset))
+         ;; A cleft narrows, stops and starts again, or the plates
+         ;; would close into rings.
+         (width (* 0.17 old
+                   (smoothstep 0.30 0.62
+                     (+ (* 0.72 (swizzle broad :w))
+                        (* 0.42 (swizzle small :w))
+                        (* 0.55 (abs (swizzle net :y))) -0.04))))
+         (cleft (* (smoothstep 0.02 0.30 old)
+                   (- 1.0 (smoothstep (* 0.35 width) (+ 0.03 width) ridge))))
+         (wall (* cleft (- 1.0 cleft) 4.0 (if (< offset 0.0) -1.0 1.0)))
+         (sheet (only-where (< old 0.98) (vec4 0.0 0.0 0.0 0.5)
+                  (grain-slice (+ (* xz 5.3) (vec2 9.0 3.0)
+                                  (* 0.5 (swizzle broad :xz)))
+                               (+ (* y 19.0)
+                                  (* 1.6 (swizzle broad :w))))))
+         ;; Thin, ragged strips, torn round the stem.
+         (rag (only-where (< old 0.98) 0.5
+                (swizzle (grain-slice (* xz 27.0) (* y 61.0)) :w)))
+         (torn (+ (swizzle sheet :w) (* 0.22 (- (swizzle broad :w) 0.5))
+                  (* 0.13 (- rag 0.5))))
+         (fresh (* (- 1.0 old) (smoothstep 0.690 0.735 torn)))
+         (lip (* (- 1.0 old) near
+                 (smoothstep 0.655 0.690 torn)
+                 (- 1.0 (smoothstep 0.690 0.722 torn))))
+         (under (if (< (swizzle sheet :y) 0.0) 1.0 0.35)))
+    (make-birch-skin
+     :slope (+ (* (swizzle net :xyz) (vec3 1.5 0.5 1.5) wall)
+               (* (swizzle small :xyz) (vec3 0.30 0.16 0.30) old near)
+               (* (swizzle sheet :xyz) (vec3 0.35 1.1 0.35) lip))
+     :shade (* (- 1.0 (* 0.72 lip under))
+               (+ 1.0 (* 0.42 old near (- (swizzle small :w) 0.5))))
+     :cleft cleft
+     :plate (* old (- 1.0 cleft))
+     :fresh fresh)))
+
 ;;; Clear a sightline to the rider. Measure both axes in half-heights:
 ;;; a full-width ellipse dissolved roadside trees at the edge of a wide
 ;;; screen into conspicuous stipple as they swept past. Keep the clear
@@ -984,6 +1068,22 @@
                                    local-pos))
                     (scales (* is-pine (smoothstep 2.8 7.0 (swizzle bark :y)))))
                (bark-relief (+ grain-pos offset) furrowed scales foot base))))
+         (white-bark (* (- 1.0 furrowed) (step (swizzle kind :x) 0.5)))
+         (skin (counted-fold (once (if (> (* white-bark bark-fade) 0.001)
+                                       (uint 1) (uint 0)) unused
+                 (make-birch-skin :slope (vec3 0.0 0.0 0.0) :shade 1.0
+                                  :cleft 0.0 :plate 0.0 :fresh 0.0))
+                 (birch-skin-at (+ local-pos
+                                   (* (vec3 6.4 3.8 8.6) (swizzle bark :x)))
+                                (swizzle bark :y) (swizzle bark :x) foot)))
+         (relief-grain
+           (vec4 (+ (* (swizzle relief-grain :xyz)
+                       (- 1.0 (* 0.6 (birch-skin-plate skin))))
+                    (birch-skin-slope skin))
+                 (* (mix (swizzle relief-grain :w) 0.92
+                         (* 0.7 (max (birch-skin-plate skin)
+                                     (birch-skin-cleft skin))))
+                    (birch-skin-shade skin))))
          (plates (* (- (swizzle relief-grain :w) 0.84) bark-fade))
          (roughness (swizzle relief-grain :xyz))
          (bump (- roughness (* n-macro (dot roughness n-macro))))
@@ -1050,11 +1150,28 @@
                       moss-grain))
          ;; Small patches of pale grey-green lichen break up the
          ;; weather side of rough plates, well above the root moss.
+         (crust (only-where (and (> bark-fade 0.001) (< foot 0.024))
+                  0.5
+                  (swizzle (grain-slice
+                             (+ (* (swizzle local-pos :xz) 23.0)
+                                (* 0.75 (swizzle pore :xz)))
+                             (+ (* (swizzle local-pos :y) 21.0)
+                                (* 0.5 (swizzle pore :x)))) :w)))
          (lichen (* (max birch-base furrowed) bark-fade
                     (- 1.0 (smoothstep 0.009 0.024 foot))
-                    (smoothstep 0.66 0.92 (+ freckle (* 0.31 plates)))))
+                    (smoothstep 0.60 0.84
+                      (+ (* 0.62 crust) (* 0.26 freckle)
+                         (* 0.24 (- moss-patch 0.5)) (* 0.31 plates)
+                         0.03))))
          (peeled (mix albedo (srgb (vec3 0.318 0.277 0.236))
                       (* 0.89 birch-base)))
+         ;; Cork is greyer and duller than the paper. A cleft is black.
+         (peeled (mix peeled (* albedo (vec3 0.60 0.56 0.51))
+                      (* 0.80 bark-fade (birch-skin-plate skin))))
+         (peeled (mix peeled (* albedo (vec3 1.02 0.82 0.64))
+                      (* 0.62 bark-fade (birch-skin-fresh skin))))
+         (peeled (mix peeled (srgb (vec3 0.115 0.10 0.09))
+                      (* 0.95 bark-fade (birch-skin-cleft skin))))
          (weathered (mix peeled (srgb (vec3 0.61 0.62 0.47)) (* 0.42 lichen)))
          (rooted (mix weathered moss-col moss-amt))
          (earth (mix rooted (srgb (vec3 0.12 0.10 0.07)) (* 0.42 soil-contact)))

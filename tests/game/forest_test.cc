@@ -862,6 +862,18 @@ MOPPE_TEST (tile_local_forest_is_deterministic_collision_free_and_fells) {
         MOPPE_CHECK (first[i].seed == second[i].seed);
         MOPPE_CHECK (seen_ids.insert (first[i].id).second);
         MOPPE_CHECK (trunks[i].tree_index == first[i].id);
+        // A trunk stands where the picture shows it, however it leans.
+        const auto& stem = direction_value (trunks[i].axis);
+        for (const int lane : { 0, 1 }) {
+          const grade_t lean = first[i].lean[lane];
+          const grade_t drawn =
+            lean + .08f *
+                     first[i].ground_normal.numerical_value_in (one)[2 * lane] *
+                     grade[one];
+          MOPPE_CHECK (abs (lean) < .4f * grade[one]);
+          MOPPE_CHECK_NEAR (
+            stem[2 * lane] / stem[1], drawn.numerical_value_in (one), 1e-4f);
+        }
       }
       const auto key =
         (static_cast<std::uint64_t> (static_cast<std::uint32_t> (tx)) << 32) |
@@ -876,6 +888,28 @@ MOPPE_TEST (tile_local_forest_is_deterministic_collision_free_and_fells) {
   // The two verges have different widths. The old fixed 4.35 m
   // clearing kept trees too far back along tracks, but left some
   // standing on the highway shoulder.
+  // Beside a road the pines reach for the open strip, whichever
+  // side they stand on.
+  std::array<meters_t, 2> gained {};
+  std::array<int, 2> beside {};
+  for (const auto& tree : all_trees) {
+    const auto spot = plan (tree.root);
+    const auto road = generated.road_surface ().nearest (spot);
+    if (!road.found || tree.species != render::ForestSpecies::Pine ||
+        abs (road.across) - road.half_width - road.shoulder > 4.f * u::m)
+      continue;
+    const auto top = generated.road_surface ().nearest (plan_position (
+      x_of (spot) + 20.f * u::m * tree.lean[0].numerical_value_in (one),
+      z_of (spot) + 20.f * u::m * tree.lean[1].numerical_value_in (one)));
+    const int side = road.across < 0.f * u::m;
+    gained[side] += abs (road.across) - abs (top.across);
+    ++beside[side];
+  }
+  for (const int side : { 0, 1 }) {
+    MOPPE_CHECK (beside[side] > 0);
+    MOPPE_CHECK (gained[side] > .1f * u::m * float (beside[side]));
+  }
+
   bool reclaimed = false;
   for (const auto& tree : all_trees) {
     const auto road = generated.road_surface ().nearest (plan (tree.root));
