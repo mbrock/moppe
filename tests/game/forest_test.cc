@@ -824,7 +824,15 @@ MOPPE_TEST (tile_local_forest_is_deterministic_collision_free_and_fells) {
   };
   const std::unordered_set<std::uint32_t> no_felled;
   std::vector<render::ForestInstance> all_trees;
+  std::vector<render::ForestInstance> undergrowth;
   std::unordered_set<std::uint32_t> seen_ids;
+  const auto canopy_only = [] (std::vector<render::ForestInstance>& trees,
+                               std::vector<mov::Trunk>& trunks) {
+    std::erase_if (trees, [] (const auto& t) { return !t.in_canopy (); });
+    std::erase_if (trunks, [] (const auto& t) {
+      return t.tree_index == mov::Trunk::no_tree;
+    });
+  };
   mov::TrunkField trunk_field;
   trunk_field.set_trunks ({}, plan_extent (period, period));
 
@@ -837,6 +845,15 @@ MOPPE_TEST (tile_local_forest_is_deterministic_collision_free_and_fells) {
         ctx, stand.autumn, 2, 2, tx, tz, no_felled, first, &trunks);
       game::plan_forest_tile (
         ctx, stand.autumn, 2, 2, tx, tz, no_felled, second);
+      MOPPE_CHECK (first.size () == second.size ());
+      for (std::size_t i = 0; i < first.size (); ++i)
+        if (!first[i].in_canopy ()) {
+          MOPPE_CHECK (first[i].id == second[i].id);
+          MOPPE_CHECK (seen_ids.insert (first[i].id).second);
+          undergrowth.push_back (first[i]);
+        }
+      canopy_only (first, trunks);
+      std::erase_if (second, [] (const auto& t) { return !t.in_canopy (); });
       MOPPE_CHECK (first.size () == second.size ());
       MOPPE_CHECK (first.size () == trunks.size ());
       for (std::size_t i = 0; i < first.size (); ++i) {
@@ -871,6 +888,27 @@ MOPPE_TEST (tile_local_forest_is_deterministic_collision_free_and_fells) {
       reclaimed = true;
   }
   MOPPE_CHECK (reclaimed);
+
+  // Young trees and logs keep off the road too, a log at both ends.
+  std::size_t logs = 0;
+  for (const auto& plant : undergrowth) {
+    const Vec3 given = plant.ground_normal.numerical_value_in (one);
+    const bool dead = plant.species == render::ForestSpecies::Snag;
+    MOPPE_CHECK (dead == (length (given) > 1.5f));
+    const bool log = dead && normalized (given)[1] < 0.6f;
+    logs += log;
+    const position_t tip =
+      log ? plant.root + quantity_cast<isq::position_vector> (along (
+                           unit_direction (normalized (given)), plant.height))
+          : plant.root;
+    for (const position_t& end : { plant.root, tip }) {
+      const auto road = generated.road_surface ().nearest (plan (end));
+      if (road.found)
+        MOPPE_CHECK (abs (road.across) > road.half_width + road.shoulder);
+    }
+  }
+  MOPPE_CHECK (logs > 0u);
+  MOPPE_CHECK (undergrowth.size () > logs);
 
   // The aerial mixture should match the visible area of the individual
   // crowns, including the wider pine silhouette and species opacity.
@@ -941,6 +979,7 @@ MOPPE_TEST (tile_local_forest_is_deterministic_collision_free_and_fells) {
     std::vector<mov::Trunk> stems;
     game::plan_forest_tile (
       garden, stand.autumn, 2, 2, tile, 0, chopped, reloaded, &stems);
+    canopy_only (reloaded, stems);
     const auto& kept = planted.plantings[tile + 1];
     const auto it = std::ranges::find_if (
       reloaded, [&] (const auto& t) { return plan (t.root) == kept.at; });

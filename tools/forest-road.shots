@@ -1,0 +1,8 @@
+# A drive down a gravel road through the autumn woods of seed 123.
+#
+#   MOPPE_OPENING="$PWD/tools/forest-road.shots" MOPPE_HUD=none \
+#     MOPPE_WEATHER=clear MOPPE_DAY=0 tools/record forest-road.mp4 opening \
+#     --clock 12 --seconds 24 --size 1600x900 -- --world-size 80 \
+#     --terrain-resolution 4096 --seed 123 --graphics-quality cinematic
+world seed 123 resolution 4096 profile play km 80
+shot drive eye 31022.89 92 28988.95 heading 62.44 pitch -2 fov 66 hold 24 follow 300 above 1.7 sway 0.4 fade 0

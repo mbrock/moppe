@@ -382,6 +382,13 @@ namespace moppe {
       ForestSpecies species = ForestSpecies::Broadleaf;
       ForestAge age = ForestAge::Mature;
 
+      // The upper half of the numbers belongs to what grows and lies under
+      // the canopy. None of it is felled, traded or lived on by anything.
+      static constexpr std::uint32_t undergrowth = 0x80000000u;
+      bool in_canopy () const noexcept {
+        return id < undergrowth;
+      }
+
       // Dead wood keeps its own axis and girth where a living tree has
       // the ground's normal. The shader tells them apart by the length.
       void fell (const direction_t& axis, meters_t girth) {

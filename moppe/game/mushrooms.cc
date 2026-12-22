@@ -971,6 +971,8 @@ namespace moppe::game {
 
     const auto clear_of_trunks = [&] (const plan_position_t& spot) {
       for (const render::ForestInstance& tr : trees) {
+        if (!tr.in_canopy ())
+          continue;
         const plan_position_t at = moppe::plan (tr.root);
         const meters_t dx =
           terrain::minimum_image_delta (x_of (at) - x_of (spot), period_x);
@@ -984,7 +986,7 @@ namespace moppe::game {
 
     std::vector<std::uint32_t> ids;
     for (const render::ForestInstance& tree : trees) {
-      if (tree.age == ForestAge::Sapling)
+      if (tree.age == ForestAge::Sapling || !tree.in_canopy ())
         continue;
       const std::uint32_t identity =
         lattice_hash (tree.seed, 0x6d75u, m_stream_seed);

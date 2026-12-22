@@ -1491,9 +1491,9 @@ namespace moppe::game {
         proportion[one];
     };
 
-    // The upper half of the numbers belongs to the understorey.
-    constexpr std::uint32_t understorey_ids = 0x80000000u;
-    constexpr std::uint32_t deadwood_ids = 0xc0000000u;
+    constexpr std::uint32_t understorey_ids =
+      render::ForestInstance::undergrowth;
+    constexpr std::uint32_t deadwood_ids = understorey_ids | 0x40000000u;
     const auto append = [&] (render::ForestInstance tree, std::uint32_t id) {
       tree.id = id;
       if (tree.species == render::ForestSpecies::Broadleaf ||
@@ -1507,7 +1507,7 @@ namespace moppe::game {
                                         y_of (tree.root),
                                         tree.seed);
       out_instances.push_back (tree);
-      if (out_trunks && id < understorey_ids) {
+      if (out_trunks && tree.in_canopy ()) {
         mov::Trunk trunk = trunk_of (tree);
         trunk.tree_index = id;
         trunk.species = static_cast<std::uint8_t> (tree.species);

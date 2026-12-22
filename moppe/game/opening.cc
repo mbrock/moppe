@@ -162,6 +162,8 @@ namespace moppe::game {
           shot.sun = value * proportion[one];
         else if (key == "above")
           shot.above = value * u::m;
+        else if (key == "follow")
+          shot.follow = value * u::m;
         else {
           error = "unknown shot setting: " + key;
           return false;
@@ -470,7 +472,25 @@ namespace moppe::game {
     }
   }
 
+  namespace {
+    // The driven line, this far from where the shot began.
+    plan_position_t line_place (const OpeningShot& shot, meters_t along) {
+      const std::size_t last = shot.line.size () - 1;
+      const proportion_t at =
+        std::clamp (quantity_cast<proportion> (along / OpeningShot::line_step),
+                    0.0f * proportion[one],
+                    float (last) * proportion[one]);
+      const std::size_t i = std::size_t (at.numerical_value_in (one));
+      const std::size_t j = std::min (i + 1, last);
+      const proportion_t between = at - float (i) * proportion[one];
+      return shot.line[i] +
+             plan_displacement_t (between * (shot.line[j] - shot.line[i]));
+    }
+  }
+
   plan_position_t shot_place (const OpeningShot& shot, proportion_t travel) {
+    if (!shot.line.empty ())
+      return line_place (shot, meters_t (shot.follow * travel));
     const direction_t base = forward_from (shot.heading_deg, shot.pitch_deg);
     return moppe::plan (
       shot.eye + quantity_cast<isq::position_vector> (
@@ -532,12 +552,22 @@ namespace moppe::game {
                    along (up, meters_t (shot.rise * travel) + lift));
     if (shot.above && !shot.track.empty ())
       m_position = terrain::at_elevation (
-        moppe::plan (m_position),
+        shot.line.empty () ? moppe::plan (m_position)
+                           : shot_place (shot, travel),
         terrain::SurfaceElevation {} + ground_along (shot, travel) +
           *shot.above + meters_t (shot.rise * travel) + lift);
-    m_forward = forward_from (
-      shot.heading_deg + degrees_t (shot.pan_deg * travel) + yaw,
-      shot.pitch_deg + degrees_t (shot.tilt_deg * travel) + pitch);
+    degrees_t heading = shot.heading_deg;
+    if (!shot.line.empty ()) {
+      const meters_t driven (shot.follow * travel);
+      const plan_displacement_t ahead =
+        line_place (shot, driven + OpeningShot::look_ahead) -
+        line_place (shot, driven);
+      heading = heading_degrees (
+        direction_of (displacement (x_of (ahead), {}, z_of (ahead))));
+    }
+    m_forward = forward_from (heading + degrees_t (shot.pan_deg * travel) + yaw,
+                              shot.pitch_deg +
+                                degrees_t (shot.tilt_deg * travel) + pitch);
     m_fov = std::clamp (shot.fov_deg - degrees_t (shot.zoom_deg * travel),
                         5.0f * u::deg,
                         170.0f * u::deg);

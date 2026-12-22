@@ -1280,6 +1280,18 @@ build, test, and change the code; read this when working on a feature.
   A compute pass culls individual trees and counts the indirect draws by
   species, variant and [detail tier](nhal.md#forest-detail-and-shadows).
   All share one index buffer.
+- The woods come up to the road. Trees are no longer cleared from a wide
+  strip on either side. Each way keeps its own verge (`verge_of` in
+  `moppe/game/forest.cc`), and young spruce, birch and pine fill the light
+  it lets in (`woodland::Understorey`). Storms lay logs the same way, more
+  or less, with stumps at their feet (`woodland::Deadwood`). Moss grows
+  along a log's back and a walker can climb over it. Bracken holds the
+  glades, part of it turned gold and rust, and leaves drift on gravel
+  outside the wheel lanes. To count trees by distance from the road, run
+  `tools/moppe-studio stand X Z --reach 60` against a live game. To film a
+  road with its bends, give a shot in a `MOPPE_OPENING` list
+  `follow METRES` and `above 1.7`, as in [this
+  drive](../tools/forest-road.shots).
 - Look for apple trees beside kept farmhouses, in short rows behind them
   and occasionally on grazed meadow edges. Their low forks carry ripe
   apples by default. To stage [the same garden](../tools/apple.shots), set

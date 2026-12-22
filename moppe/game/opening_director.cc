@@ -131,13 +131,78 @@ namespace moppe::game {
   }
 
   namespace {
+    // Lays a following shot's line down the middle of the road it stands
+    // on, eased through the survey's corners as a driver would take them.
+    void lay_line (OpeningShot& shot, const GeneratedWorld& world) {
+      if (shot.follow <= meters_t {})
+        return;
+      const auto& roads = world.road_surface ();
+      const auto sample = roads.nearest (plan (shot.eye));
+      const auto link = roads.link (sample);
+      if (!link) {
+        std::cerr << "moppe: opening: shot " << shot.name
+                  << " has no road to follow\n";
+        return;
+      }
+      const auto& points = world.roads ().roads[link->road].points;
+      const direction_t facing = forward_from (shot.heading_deg, {});
+      const plan_displacement_t first =
+        points[link->first + 1] - points[link->first];
+      const bool forward =
+        meters_value (x_of (first)) * direction_value (facing)[0] +
+          meters_value (z_of (first)) * direction_value (facing)[2] >
+        0.0f;
+      // The survey may run on past the seam. Bring it back to the eye.
+      const auto& domain = world.surface ().domain ();
+      const plan_position_t here = plan (shot.eye);
+      const plan_displacement_t home =
+        terrain::nearest_image (
+          points[link->first],
+          here,
+          plan_extent (domain.period_x (), domain.period_z ())) -
+        points[link->first];
+
+      constexpr int ease = 7;
+      const std::size_t wanted = std::size_t (std::ceil (
+        ((shot.follow + OpeningShot::look_ahead) / OpeningShot::line_step)
+          .numerical_value_in (one)));
+      std::vector<plan_position_t> walked { here };
+      std::ptrdiff_t next = std::ptrdiff_t (link->first) + (forward ? 1 : 0);
+      while (walked.size () < wanted + ease && next >= 0 &&
+             next < std::ptrdiff_t (points.size ())) {
+        const plan_displacement_t left =
+          points[std::size_t (next)] + home - walked.back ();
+        const meters_t gap = libm::hypot (x_of (left), z_of (left));
+        if (gap <= OpeningShot::line_step) {
+          next += forward ? 1 : -1;
+          continue;
+        }
+        walked.push_back (
+          walked.back () +
+          (OpeningShot::line_step / gap).numerical_value_in (one) * left);
+      }
+      if (walked.size () < wanted)
+        std::cerr << "moppe: opening: the road under shot " << shot.name
+                  << " ends after " << walked.size () << " m\n";
+      const int last = int (walked.size ()) - 1;
+      for (int i = 0; i <= last; ++i) {
+        const int reach = std::min ({ ease, i, last - i });
+        plan_displacement_t sum = plan_displacement (0.0f * u::m, 0.0f * u::m);
+        for (int j = i - reach; j <= i + reach; ++j)
+          sum += walked[std::size_t (j)] - here;
+        shot.line.push_back (here + (1.0f / float (2 * reach + 1)) * sum);
+      }
+    }
+
     // Surveys the ground under a moving shot. One with a height to keep
     // follows it, smoothed over a few metres like a camera on a car. Any
     // other is flown as written, and says so when it dives into a hill.
     void lay_track (OpeningShot& shot,
                     const GeneratedWorld& world,
                     const WorldGround& ground) {
-      const meters_t run = abs (shot.push) + abs (shot.truck);
+      lay_line (shot, world);
+      const meters_t run =
+        shot.line.empty () ? abs (shot.push) + abs (shot.truck) : shot.follow;
       if (!shot.above && run <= meters_t {})
         return;
       const auto& roads = world.road_surface ();

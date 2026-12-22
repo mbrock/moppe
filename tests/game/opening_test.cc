@@ -176,6 +176,34 @@ MOPPE_TEST (opening_player_guards_zero_hold_negative_dt_and_zoom_fov) {
   MOPPE_CHECK (player.field_of_view () <= 170.0f * u::deg);
 }
 
+MOPPE_TEST (a_following_shot_turns_with_its_road) {
+  std::string error;
+  const std::optional<OpeningReel> reel = parse (
+    "shot bend eye 0 9 0 heading 90 pitch 0 fov 60 hold 4 follow 40 sway 0 "
+    "above 2\n",
+    error);
+  MOPPE_CHECK (reel.has_value ());
+  OpeningShot shot = reel->shots[0];
+  MOPPE_CHECK (shot.follow == 40.0f * u::m);
+  // Twenty metres east, then north.
+  for (int i = 0; i <= 60; ++i)
+    shot.line.push_back (plan_position (float (std::min (i, 20)) * u::m,
+                                        float (std::max (0, i - 20)) * u::m));
+  shot.track = { 5.0f * u::m, 5.0f * u::m };
+  OpeningPlayer player;
+  player.start ({ shot });
+  const auto facing = [&] {
+    return heading_degrees (player.forward ()).numerical_value_in (u::deg);
+  };
+  MOPPE_CHECK_NEAR (facing (), 90.0f, 1e-2f);
+  player.tick (3.0f * u::s);
+  MOPPE_CHECK_NEAR (facing (), 0.0f, 1e-2f);
+  const Vec3 at = position_value (player.position ());
+  MOPPE_CHECK_NEAR (at[0], 20.0f, 1e-2f);
+  MOPPE_CHECK_NEAR (at[1], 7.0f, 1e-2f);
+  MOPPE_CHECK_NEAR (at[2], 10.0f, 1e-2f);
+}
+
 MOPPE_TEST (a_shot_with_a_height_to_keep_follows_the_ground) {
   std::string error;
   const std::optional<OpeningReel> reel =

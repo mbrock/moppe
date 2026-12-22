@@ -22,7 +22,7 @@ namespace moppe::game {
   //   world seed 123 resolution 2048 profile play [km 10]
   //   shot NAME eye X Y Z heading DEG pitch DEG fov DEG [hold S]
   //        [push M] [truck M] [rise M] [pan DEG] [tilt DEG] [zoom DEG]
-  //        [sway K] [clock S] [fade S] [sun H] [above M]
+  //        [sway K] [clock S] [fade S] [sun H] [above M] [follow M]
   //   caption title|credit "TEXT" [at S] [for S] [y FRACTION]
   //   arrival [hold S] [push M] [rise M] [fade S] [sway K]
   //
@@ -37,6 +37,9 @@ namespace moppe::game {
   // the sun height the pose was taken under; the opening does not relight.
   // above keeps the camera that far over the ground or the road as it
   // moves, in place of the eye's own height.
+  // follow drives the camera that many metres along the road under the eye,
+  // the way it faces, looking into each bend; heading then turns the view
+  // from the road's own direction only by what pan adds.
   // A caption belongs to the shot before it.  arrival ends the opening in
   // the view play begins with (from behind the walker, or through their
   // eyes), approached from `push` metres behind and `rise` metres above.
@@ -76,6 +79,12 @@ namespace moppe::game {
     std::optional<seconds_t> clock;
     std::optional<proportion_t> sun;
     std::optional<meters_t> above;
+    meters_t follow = 0.0f * u::m;
+    // The road a following shot drives, evenly spaced, with enough beyond
+    // its end to look ahead from there.
+    std::vector<plan_position_t> line;
+    static constexpr meters_t line_step = 1.0f * u::m;
+    static constexpr meters_t look_ahead = 15.0f * u::m;
     // The ground along the move, evenly spaced from its start to its end.
     std::vector<meters_t> track;
     std::vector<OpeningCaption> captions;
