@@ -795,7 +795,8 @@ namespace moppe::game {
     // The walker crosses over and turns that shower on.
     if (p.hola_reel) {
       const auto& wheel = m_heads_up.wheel;
-      if (p.cue >= 2 || p.age < (p.cue ? 3.f : 1.2f) * u::s)
+      const auto left = (p.cue ? 3.f : 1.2f) * u::s - p.age;
+      if (p.cue >= 2 || left > 1.f * u::s)
         return;
       const auto& plot = m_places.riga.hola->plot;
       auto x = p.x, y = p.y;
@@ -825,10 +826,16 @@ namespace moppe::game {
         std::tie (x, y) =
           layout.project (wheel.angle (slice), .714f * layout.radius);
       }
+      const auto hold = .45f * u::s;
+      const auto fraction = left > hold ? band (hold, 1.f * u::s, left) /
+                                            band (hold, 1.f * u::s, left + dt)
+                                        : 0.f * dimensionless[one];
+      pointer_move (lerp (x, p.x, fraction), lerp (y, p.y, fraction), {}, {});
+      if (left > seconds_t {})
+        return;
       std::cerr << "hola cursor " << seconds_value (p.age) << "s cue " << p.cue
                 << " at " << points_value (x) << " " << points_value (y)
                 << '\n';
-      pointer_move (x, y, {}, {});
       pointer_button (platform::PointerButton::Primary, true, x, y);
       pointer_button (platform::PointerButton::Primary, false, x, y);
       ++p.cue;
