@@ -4866,7 +4866,9 @@
              (rut (if (<= (abs across) (- half-width 0.055))
                       (- level 0.145) 0.0)))
         (vec2 (+ level bump) rut))
-      (vec2 (roadbed-level along across half-width shoulder soil cover) 0.0)))
+      ;; The survey's rows are too far apart to carry a root.
+      (let* ((bed (roadbed-at along across half-width shoulder soil cover)))
+        (vec2 (- (roadbed-height bed) (roadbed-knot bed)) 0.0))))
 
 ;;; The shared parent of a road bank, a pasture window, individual
 ;;; blades and the middle-distance meadow. Grid coordinates are in

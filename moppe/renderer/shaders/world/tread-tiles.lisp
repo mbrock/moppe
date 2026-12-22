@@ -211,7 +211,11 @@
                                (swizzle (buffer-element nodes
                                           (+ third (uint 3))) :z))))))
                 (* (swizzle known :y)
-                   (- (roadbed-height bed) (swizzle known :x))))))
+                   ;; Farther off a root is narrower than a triangle, and
+                   ;; would break into beads. Its shading is enough there.
+                   (- (roadbed-height bed)
+                      (* (roadbed-knot bed) (smoothstep 5.0 14.0 r2))
+                      (swizzle known :x))))))
           (height
             (only-where (and solid loose (< r2 81.0)) 0.0
               (let* ((trace (tyre-contact relative 0.0 0.0 1.0))

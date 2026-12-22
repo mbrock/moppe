@@ -198,7 +198,7 @@ namespace moppe::terrain {
     const auto crust = share (noise ({ 12.f * s, 13.f * a }, 56)) - .5f;
     const auto broad = share (noise ({ .61f * s, .97f * a }, 43)) - .5f;
     const ratio_t rock = ground.rock.numerical_value_in (one) * one *
-                         walk (between (.50f * one, .74f * one), 1.f * one) *
+                         walk (between (.50f * one, .57f * one), 1.f * one) *
                          (1.f - .6f * graded);
     const auto slab = step (
       .48f * one, .62f * one, ratio_t (rock + .70f * broad + .22f * clod));

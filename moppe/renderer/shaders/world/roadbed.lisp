@@ -33,6 +33,7 @@
   (lime :float)      ; limestone,
   (slab :float)      ; bare bedrock,
   (root :float)      ; a tree root,
+  (knot :float)      ; the metres of height that root adds,
   (litter :float)    ; needles and leaf mould under the trees,
   (native :float))   ; and soil never covered with gravel
 
@@ -171,7 +172,7 @@
                    0.5))
          ;; Bedrock breaks through a thin bed. The gravel of a proper
          ;; road buries most of it.
-         (rock (* (swizzle cover :x) (mix (mix 0.50 0.74 is-track) 1.0 on-foot)
+         (rock (* (swizzle cover :x) (mix (mix 0.50 0.57 is-track) 1.0 on-foot)
                   (- 1.0 (* 0.6 graded))))
          (slab (smoothstep 0.48 0.62
                            (+ rock (* 0.70 broad) (* 0.22 clod))))
@@ -283,7 +284,7 @@
      :low (* 10.0 (max 0.0 (- hollows roots stool)))
      :edge (- v (* 1.5 slab)) :damp damp :stone stone :graded graded
      :lime (swizzle land :w)
-     :slab slab :root bark
+     :slab slab :root bark :knot roots
      :litter (* (swizzle cover :y) (- 1.0 slab) (- 1.0 (* 0.75 trough)))
      :native on-foot)))
 
@@ -294,7 +295,7 @@
                    (make-roadbed :height 0.0 :rut 0.0 :sod 0.0 :face 0.0
                                  :loose 0.0 :low 0.0 :edge 0.0
                                  :damp 0.0 :stone 0.0 :graded 0.0
-                                 :lime 0.0 :slab 0.0 :root 0.0
+                                 :lime 0.0 :slab 0.0 :root 0.0 :knot 0.0
                                  :litter 0.0 :native 0.0))
      (roadbed-at ,along ,across ,half ,shoulder ,ground ,cover)))
 
