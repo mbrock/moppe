@@ -1438,6 +1438,8 @@ namespace moppe::game {
         add (f->yard.world (displacement (12.f * m, {}, {})), 56.f * m);
       if (const auto& k = sites.kalna)
         add (k->plot.world (displacement ({}, {}, 15.f * m)), 57.f * m);
+      if (const auto& h = sites.hola)
+        add (h->plot.at, 36.f * m);
     }
     land.ground = [ground, patches = std::move (patches)] (plan_position_t p) {
       const auto distance = [&] (const Patch& patch) {
@@ -1462,6 +1464,11 @@ namespace moppe::game {
         for (auto& p : *trail)
           fit (p);
     };
+    if (auto& h = sites.hola) {
+      fit (h->arrival);
+      for (auto& p : h->approach)
+        fit (p);
+    }
     if (auto& f = sites.fukusima) {
       path (*f);
       for (auto* part : { &f->fire,
