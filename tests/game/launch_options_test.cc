@@ -91,6 +91,16 @@ MOPPE_TEST (cinematic_adds_light_to_the_high_preset) {
   const auto shot = parsed ({ "--graphics-quality", "cinematic" });
   MOPPE_CHECK (shot.graphics.terrain_shadows && shot.graphics.undergrowth);
   MOPPE_CHECK (shot.config.indirect == Light::trace);
+  game::LaunchOptions desktop;
+  const auto scale = desktop.graphics.render_scale_override;
+  desktop.enable_cinematic_lighting ();
+  std::string error;
+  MOPPE_CHECK (parse ({}, desktop, error));
+  MOPPE_CHECK (desktop.config.indirect == shot.config.indirect);
+  MOPPE_CHECK (desktop.graphics.rock_view == shot.graphics.rock_view);
+  MOPPE_CHECK (desktop.graphics.render_scale_override == scale);
+  MOPPE_CHECK (parse ({ "--graphics-quality", "deck" }, desktop, error));
+  MOPPE_CHECK (desktop.config.indirect == Light::off);
   MOPPE_CHECK (
     parsed ({ "--graphics-quality", "cinematic", "--graphics-quality", "high" })
       .config.indirect == Light::off);

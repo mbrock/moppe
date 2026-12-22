@@ -40,6 +40,7 @@ int main (int argc, char** argv) {
   defined(MOPPE_DEFAULT_XBOX_WORLD) || defined(__EMSCRIPTEN__)
   options.world_size.reset ();
 #else
+  options.enable_cinematic_lighting ();
   options.point_controls = true;
   options.config.remember_window = true;
 #endif

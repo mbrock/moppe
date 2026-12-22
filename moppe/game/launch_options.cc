@@ -156,14 +156,13 @@ namespace moppe::game {
             options.graphics = high_graphics_settings ();
           else
             return unknown ("graphics quality", values[0], error);
-          if (quality == "cinematic")
-            options.graphics.rock_view = render::RockView::relief;
           options.config.frame_limit = quality == "deck"
                                          ? options.graphics.target_frame_rate
                                          : 0.f * u::Hz;
-          options.config.indirect = quality == "cinematic"
-                                      ? render::IndirectLight::trace
-                                      : render::IndirectLight::off;
+          if (quality == "cinematic")
+            options.enable_cinematic_lighting ();
+          else
+            options.config.indirect = render::IndirectLight::off;
           return true;
         } },
       { "--render-scale",

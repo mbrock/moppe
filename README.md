@@ -20,10 +20,10 @@ hang glider. The bike comes with you. Press `Esc` for the menu and controls.
   <img width="49%" src="https://raw.githubusercontent.com/mbrock/moppe/showcase/ripa.jpg" alt="The Ripa 440 cutting tracks in the snow">
 </p>
 
-For extra light around the campfire and on night rides, try
-[cinematic lighting in the browser](https://mbrock.github.io/moppe/play/?args=--graphics-quality+cinematic)
-or launch with `--graphics-quality cinematic`. A capable Mac or PC can
-also trace the shadows of nearby trees, buildings and vehicles.
+Desktop play starts with cinematic lighting. A capable Mac or PC also
+traces the shadows of nearby trees, buildings and vehicles. Use
+`--graphics-quality high` for a lighter preset, or try
+[cinematic lighting in the browser](https://mbrock.github.io/moppe/play/?args=--graphics-quality+cinematic).
 
 The key below `Esc` opens the vehicle wheel. On foot, press `Q` to scan
 for mushrooms or a pair of trees just far enough apart for a hammock.

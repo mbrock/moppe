@@ -46,6 +46,11 @@ namespace moppe::game {
     // one; a capture always pins its own so comparisons stay reproducible.
     int seed = -1;
     bool show_help = false;
+
+    void enable_cinematic_lighting () {
+      graphics.rock_view = render::RockView::relief;
+      config.indirect = render::IndirectLight::trace;
+    }
   };
 
   // Parses argv over already-initialized options, so a platform may install
