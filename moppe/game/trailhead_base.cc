@@ -343,7 +343,8 @@ namespace moppe::game {
         const auto f = plan_dir (out);
         const auto l = left_of (f);
         const auto wheel = [&] (plan_position_t p) {
-          return roads.ground (p, pad.ground (p, g.ground (p)));
+          return roads.ground (
+            p, pad.ground (p, g.ground (p)), terrain::RoadSurface::Bed::Formed);
         };
         // One metre steps on the straight, a little under a metre on
         // each 8 m bend. The truck has a 2.08 m track and a 3.7 m wheelbase.

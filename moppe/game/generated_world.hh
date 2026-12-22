@@ -359,6 +359,7 @@ namespace moppe::game {
     terrain::RoadNetwork m_roads;
     terrain::RouteGraph m_route_graph;
     terrain::RoadSurface m_road_surface;
+    void read_road_ground ();
     ForestPlan m_forest;
   };
 }

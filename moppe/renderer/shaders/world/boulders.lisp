@@ -197,6 +197,32 @@
                                    (* lift (swizzle normal :y)) (- lift wet)
                                    (smoothstep 0.0 0.055 wet)))))))
 
+;;; On an unsealed road the wheels throw stones onto the ridges, and
+;;; the grader and the frost leave them along the foot of the turf. The
+;;; big ones stay where no wheel strikes them, half in the ground.
+(define-shader-function carriage-stones (way radius)
+  (let* ((on (road-point-along way))
+         (ac (road-point-across way))
+         (hw (road-point-half-width way))
+         (bed (roadbed-at on ac hw (road-point-shoulder way)
+                          (road-point-ground way)))
+         (stone (roadbed-stone bed))
+         (sod (roadbed-sod bed))
+         (big (smoothstep 0.034 0.060 radius))
+         (foot (bed-heap (/ (+ (roadbed-edge bed) 0.10) 0.40)))
+         (small (* (+ 0.11 (* 0.88 (roadbed-loose bed)) (* 0.70 foot))
+                   (- 1.0 (* 0.86 (roadbed-rut bed)))
+                   (- 1.0 (* 0.75 sod))))
+         (clear (smoothstep 0.36 0.60 (wheel-offset on ac hw)))
+         (heavy (* clear (+ 0.05 (* 2.1 stone stone) (* 0.9 foot stone)
+                           (* 0.25 foot))
+                   (- 1.0 (* 0.8 (roadbed-graded bed) (- 1.0 foot))))))
+    (* (mix (* small (+ 0.35 (* 1.3 stone))) heavy big)
+       ;; Only real till has rocks a wheel must go round.
+       (mix 1.0 (smoothstep 0.45 0.75 stone) (smoothstep 0.13 0.17 radius))
+       (smoothstep radius (* 2.0 radius)
+                   (- (+ hw (road-point-shoulder way)) (abs ac))))))
+
 ;;; Repeated passage moves stones out of the worn strip. The rough lip
 ;;; catches them in pockets. A maintained way has less loose material.
 (define-shader-function wayside-density (way spot radius)
@@ -240,7 +266,9 @@
                (in (+ 0.052 radius (* 21.0 radius radius)))
                (kept (smoothstep in (+ in 0.11) outer)))
           (* 0.82 kept band held loose))
-        (* (max middle (max peeking band)) clear held disturbed loose))))
+        (if path
+            (* (max middle (max peeking band)) clear held disturbed loose)
+            (carriage-stones way radius)))))
 
 ;;; An unformed walk follows the terrain triangles. On a bank or a
 ;;; built shoulder it is the ribbon that carries the stone. Leave the
@@ -360,10 +388,10 @@
 ;;; One jittered pocket per 31 cm square, wrapping at the world seam.
 ;;; Only the small disc near the camera looks into the road buckets.
 ;;; An empty bucket does no searches.
-(define-shader-abstraction wayside-chips (lane)
+(define-shader-abstraction wayside-chips (lane &optional broad)
   `(let* ((period (* (swizzle size :xy)
                      (vec2 (swizzle scale :x) (swizzle scale :z))))
-          (steps (max (floor (+ (* period 3.2) (vec2 0.5 0.5)))
+          (steps (max (floor (+ (* period ,(if broad 0.95 3.2)) (vec2 0.5 0.5)))
                       (vec2 1.0 1.0)))
           (pitch (/ period steps))
           (eye-xz (swizzle camera-position :xz))
@@ -374,15 +402,19 @@
           (id (cell-identity local))
           (seed (tree-mix (logxor (* (swizzle id :x) (uint #x9e3779b9))
                                   (* (swizzle id :y) (uint #x85ebca6b))
-                                  (uint #x2fa73c91))))
+                                  (uint ,(if broad #x51c06b37 #x2fa73c91)))))
           (jitter (vec2 (tree-hash seed (uint 51))
                         (tree-hash seed (uint 52))))
           (spot (* pitch (+ cell jitter)))
           (delta (- spot eye-xz))
           (pick (tree-hash seed (uint 53)))
           (cobble (smoothstep 0.90 1.0 pick))
-          (radius (+ 0.014 (* 0.039 pick pick) (* 0.060 cobble cobble)))
-          (end (min 9.5 (+ 5.2 (* 125.0 radius))))
+          ;; Stones too large to be swept aside carry farther.
+          (radius ,(if broad
+                       '(+ 0.046 (* 0.085 pick pick) (* 0.085 cobble cobble))
+                       '(+ 0.014 (* 0.039 pick pick) (* 0.060 cobble cobble))))
+          (end ,(if broad '(min 32.0 (* 330.0 radius))
+                    '(min 9.5 (+ 5.2 (* 125.0 radius)))))
           (chance (tree-hash seed (uint 54)))
           (patch (value-noise (* local 0.16)))
           (pocket (mix 0.38 1.46 (smoothstep 0.26 0.71 patch))))
@@ -393,6 +425,9 @@
                   (turn (drive-sweep (swizzle hit :yz)))
                   (rolled (* (swizzle turn :x) (swizzle turn :y))))
              (when (and (> (road-point-found way) 0.5)
+                        ,@(when broad
+                            '((< (max (road-point-footpath way)
+                                      (road-point-paved way)) 0.5)))
                         (< (road-point-faint way) 0.5)
                         (< chance (* pocket (- 1.0 (* 0.96 rolled))
                                      (wayside-density way spot radius))))
@@ -447,6 +482,7 @@
          (stone (only-where (not verge) (uint 0) (rock-address parent))))
     (when verge
       (wayside-chips x)
+      (wayside-chips x t)
       (when (> (swizzle fan-options :w) 0.0)
         (gather-roots x)))
     (when (> stone (uint 0))

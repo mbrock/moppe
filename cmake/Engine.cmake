@@ -58,6 +58,7 @@ set(MOPPE_TERRAIN_SOURCES
   moppe/terrain/roads.cc
   moppe/terrain/road_formation.cc
   moppe/terrain/road_surface.cc
+  moppe/terrain/roadbed.cc
   moppe/terrain/road_crossings.cc
   moppe/terrain/site_earthworks.cc
   moppe/terrain/route_graph.cc

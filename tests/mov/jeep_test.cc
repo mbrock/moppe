@@ -671,9 +671,15 @@ MOPPE_TEST (the_wheels_cross_the_drawn_bank_on_both_cut_and_fill) {
                           : tier == CountryRoad ? 20.030f
                                                 : 20.015f) *
                          u::m;
-      MOPPE_CHECK_NEAR (mov::ground_height (surface, 160.f, 160.f),
-                        meters_value (tread),
-                        .001f);
+      const auto level = terrain::surface_elevation_point (field);
+      const auto formed =
+        roads.ground (centre, level, terrain::RoadSurface::Bed::Formed);
+      MOPPE_CHECK_NEAR (
+        terrain::surface_elevation_value (formed), meters_value (tread), .001f);
+      MOPPE_CHECK_NEAR (
+        mov::ground_height (surface, 160.f, 160.f),
+        terrain::surface_elevation_value (roads.ground (centre, level)),
+        .001f);
       MOPPE_CHECK_NEAR (mov::ground_height (surface, 160.f, 188.f),
                         meters_value (field),
                         .001f);

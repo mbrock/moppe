@@ -1045,6 +1045,7 @@ namespace moppe::nhal::world {
       device.set_uniforms (1, terrain_block (stand, water));
       device.set_buffer (5, caster_block);
       bind_contacts ();
+      bind_roads ();
       draw_tread_tiles (false);
       draw_tread_tiles (true);
     }

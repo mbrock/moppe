@@ -330,16 +330,6 @@
 (define-shader-function turf-relief (tufts)
   (* (- (swizzle tufts :x) 0.388) 0.019842))
 
-;;; A shoulder holds most of the coarse fraction. The repeat passage
-;;; down the road takes fines out of the crowns and packs the rest
-;;; down in two parallel channels. Match road-albedo's wheel spacing.
-(define-shader-function road-grit (on side half track)
-  (let* ((d (abs (- side (wheel-drift on))))
-         (rut (abs (- d (mix 1.20 0.78 track))))
-         (edge (- (abs side) half)))
-    (mix (mix 0.28 0.72 (smoothstep 0.08 0.46 rut))
-         0.95 (smoothstep -0.5 0.06 edge))))
-
 ;;; March towards the sun in the plane of the bed. The near shadow
 ;;; cascade cannot resolve the shadow of a 5 mm chip. Compare its
 ;;; two neighbours against the height of the ray above the bed,

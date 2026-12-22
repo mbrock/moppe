@@ -1,5 +1,6 @@
 #include <moppe/terrain/bilinear_ground.hh>
 #include <moppe/terrain/pavement.hh>
+#include <moppe/terrain/roadbed.hh>
 #include <moppe/terrain/roads.hh>
 #include <moppe/terrain/trail.hh>
 
@@ -47,6 +48,14 @@ namespace {
   float ground_at (const RoadSurface& surface, float x, float z, float field) {
     return surface_elevation_value (
       surface.ground (plan_position (x, z), elevation (field)));
+  }
+
+  // The road before any wheel has worn it.
+  float formed_at (const RoadSurface& surface,
+                   plan_position_t at,
+                   SurfaceElevation field) {
+    return surface_elevation_value (
+      surface.ground (at, field, RoadSurface::Bed::Formed));
   }
 
   // Shelving gently, so that only the depth of the water keeps a road out.
@@ -356,13 +365,25 @@ MOPPE_TEST (road_surface_is_the_crowned_tread_and_the_field_beyond) {
   // On the line, past the seam: x = 1010 is x = 10. A gravel road's crown
   // of loose stone lies on the formed tread.
   const float top = 102.5f + meters_value (RoadSurface::gravel);
-  MOPPE_CHECK_NEAR (ground_at (surface, 10.0f, 300.0f, field), top, 1e-3f);
-  MOPPE_CHECK_NEAR (ground_at (surface, 1010.0f, 300.0f, field), top, 1e-3f);
+  MOPPE_CHECK_NEAR (
+    formed_at (surface, plan_position (10.0f, 300.0f), elevation (field)),
+    top,
+    1e-3f);
+  MOPPE_CHECK_NEAR (
+    formed_at (surface, plan_position (1010.0f, 300.0f), elevation (field)),
+    top,
+    1e-3f);
   // Crowned: two metres off the line it lies a crown's slope lower, the
   // same on either side.
   const float off = top - 2.0f * number (formation.crown);
-  MOPPE_CHECK_NEAR (ground_at (surface, 10.0f, 302.0f, field), off, 1e-3f);
-  MOPPE_CHECK_NEAR (ground_at (surface, 10.0f, 298.0f, field), off, 1e-3f);
+  MOPPE_CHECK_NEAR (
+    formed_at (surface, plan_position (10.0f, 302.0f), elevation (field)),
+    off,
+    1e-3f);
+  MOPPE_CHECK_NEAR (
+    formed_at (surface, plan_position (10.0f, 298.0f), elevation (field)),
+    off,
+    1e-3f);
   // Past the shoulder and the blend it is the field again.
   const float beyond = meters_value (formation.half_width + formation.shoulder +
                                      RoadSurface::blend) +
@@ -812,13 +833,15 @@ MOPPE_TEST (road_surface_keeps_its_height_round_a_bend) {
   // Round the bend's corner two metres out, a degree at a time: on the
   // inside across the mitre, on the outside round the corner.
   float steepest = 0.0f;
-  float last = ground_at (surface, 502.0f, 500.0f, 0.0f);
+  float last =
+    formed_at (surface, plan_position (502.0f, 500.0f), elevation (0.0f));
   for (int degree = 1; degree <= 360; ++degree) {
     const float angle = static_cast<float> (degree) * 0.01745329f;
-    const float here = ground_at (surface,
-                                  500.0f + 2.0f * std::cos (angle),
-                                  500.0f + 2.0f * std::sin (angle),
-                                  0.0f);
+    const float here =
+      formed_at (surface,
+                 plan_position (500.0f + 2.0f * std::cos (angle),
+                                500.0f + 2.0f * std::sin (angle)),
+                 elevation (0.0f));
     steepest = std::max (steepest, std::fabs (here - last));
     last = here;
   }
@@ -2051,7 +2074,7 @@ MOPPE_TEST (a_bent_bridge_carries_the_road_arc_across_the_map_seam) {
   }
 }
 
-MOPPE_TEST (gravel_wheels_follow_the_ruts_and_the_raised_shoulder) {
+MOPPE_TEST (an_unsealed_road_is_rutted_and_edged_with_turf) {
   for (const auto tier : { WayTier::CountryRoad, WayTier::ForestTrack }) {
     Road road { .kind = Road::Kind::Road, .tier = tier };
     for (int x = 20; x <= 100; x += 4) {
@@ -2063,38 +2086,66 @@ MOPPE_TEST (gravel_wheels_follow_the_ruts_and_the_raised_shoulder) {
     network.roads.push_back (std::move (road));
     const RoadSurface surface (network, square (160.f));
     const bool track = tier == WayTier::ForestTrack;
-    const auto top = (track ? 0.015f : 0.030f) * u::m;
-    const auto depth = (track ? 0.014f : 0.026f) * u::m;
-    const auto offset = (track ? 0.78f : 1.2f) * u::m;
+    const auto wheel = (track ? 0.78f : 0.95f) * u::m;
     const auto half = tier_spec (tier).half_width;
     const auto shoulder = tier_spec (tier).shoulder;
-    const auto station = 40.f * u::m;
     const auto sample = [&] (meters_t x, meters_t z) {
       return surface.ground (plan_position (x, 50.f * u::m + z),
                              elevation (8.f));
     };
-    const auto layer = [&] (meters_t z) {
+    const auto layer = [&] (meters_t x, meters_t z) {
       const auto crown = number (surface.formation ().crown);
-      return sample (station, z) - elevation (10.f) +
+      return meters_t (sample (x, z) - elevation (10.f)) +
              crown * std::min (half, abs (z));
     };
     constexpr auto mm = 0.001f * u::m;
-    MOPPE_CHECK (abs (layer ({}) - top) < mm);
-    for (const auto side : { -1, 1 }) {
-      // Both wheels follow the drift, cut into the same wearing course
-      // and leave loose material between the tread and the verge.
-      auto bottom = layer ({});
-      for (int i = -20; i <= 20; ++i)
-        bottom = std::min (bottom, layer (side * offset + i * 0.01f * u::m));
-      MOPPE_CHECK (abs (bottom - (top - depth)) < mm);
-      const auto excess = layer (side * half) - top;
-      MOPPE_CHECK (abs (excess - (track ? 0.f : 0.019f) * u::m) < mm);
-      MOPPE_CHECK (abs (layer (side * (half + shoulder))) < mm);
-    }
+    // The mean section over the open stretch. Each part wanders.
+    meters_t rut {}, middle {}, turf {}, deepest {};
+    int count = 0;
+    // It starts beyond the turning circle at the road's end.
+    for (meters_t x = 32.f * u::m; x < 62.f * u::m; x += .25f * u::m)
+      for (const auto side : { -1.f, 1.f }) {
+        meters_t bottom = layer (x, side * wheel);
+        for (int i = -24; i <= 24; ++i)
+          bottom = std::min (bottom, layer (x, side * wheel + i * .01f * u::m));
+        rut += bottom;
+        deepest = std::min (deepest, bottom);
+        middle += layer (x, side * .15f * u::m);
+        turf += layer (x, side * (half + .05f * u::m));
+        ++count;
+        MOPPE_CHECK (abs (layer (x, side * (half + shoulder))) < mm);
+      }
+    const auto drop = (middle - rut) / float (count);
+    MOPPE_CHECK (drop > 50 * mm && drop < 140 * mm);
+    MOPPE_CHECK (deepest > -.24f * u::m);
+    MOPPE_CHECK ((turf - middle) / float (count) > 30 * mm);
+    // The ruts run out level onto the deck.
     for (auto x : { 68.f * u::m, 80.f * u::m })
       MOPPE_CHECK (abs (sample (x - 10 * mm, {}) - sample (x + 10 * mm, {})) <
                    mm);
   }
+}
+
+MOPPE_TEST (a_worn_bed_has_no_cliffs_under_a_wheel) {
+  // The steepest thing in it is the crumbling edge of the turf, about
+  // as steep as earth stands. Step 1.6 cm at a time, at the start of a road and
+  // 90 km along it.
+  for (const auto start : { 0.f * u::m, 90000.f * u::m })
+    for (const bool track : { false, true })
+      for (meters_t across = -2.9f * u::m; across < 2.9f * u::m;
+           across += .173f * u::m) {
+        terrain::BedSite site { .along = start,
+                                .across = across,
+                                .half_width = (track ? 1.8f : 3.f) * u::m,
+                                .shoulder = .75f * u::m };
+        meters_t last = terrain::roadbed_height (site);
+        for (int i = 1; i < 400; ++i) {
+          site.along = start + float (i) * .015625f * u::m;
+          const meters_t next = terrain::roadbed_height (site);
+          MOPPE_CHECK (abs (next - last) < .028f * u::m);
+          last = next;
+        }
+      }
 }
 
 MOPPE_TEST (a_late_footpath_preserves_road_links_ramps_and_junctions) {
@@ -2165,9 +2216,10 @@ MOPPE_TEST (a_rising_side_road_meets_the_whole_paved_width) {
           const auto at =
             plan_position (along * dir.x () - across * dir.z (),
                            128.f * u::m + along * dir.z () + across * dir.x ());
-          const auto height = surface.ground (at, elevation (43));
+          constexpr auto formed = RoadSurface::Bed::Formed;
+          const auto height = surface.ground (at, elevation (43), formed);
           if (along >= 58.f * u::m)
-            MOPPE_CHECK (height == sole.ground (at, elevation (43)));
+            MOPPE_CHECK (height == sole.ground (at, elevation (43), formed));
           return height;
         };
         auto previous = top (meters_t {});

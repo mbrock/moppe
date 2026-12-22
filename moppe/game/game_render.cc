@@ -282,6 +282,8 @@ namespace moppe {
         const auto eye = frame.camera.position;
         params.ground_clearance =
           y_of (eye) - y_of (world_ground ().on_ground (plan (eye)));
+        params.standing_water = generated_world ().road_surface ().boggy_near (
+          plan (eye), 64.f * u::m);
         params.rain_roofs = weather_roofs (
           m_places.layout, eye, &generated_world ().road_surface ());
       }

@@ -3,6 +3,7 @@
 #include <moppe/correct_math.hh>
 #include <moppe/spatial/geometry.hh>
 #include <moppe/terrain/pavement.hh>
+#include <moppe/terrain/roadbed.hh>
 #include <moppe/terrain/torus.hh>
 #include <moppe/terrain/trail.hh>
 
@@ -57,6 +58,26 @@ namespace moppe::terrain {
                         : road.kind == Road::Kind::Footpath
                           ? TreadPrint::Bike
                           : TreadPrint::Pair };
+    }
+
+    std::uint32_t pack_ground (const BedGround& ground) {
+      const auto byte = [] (proportion_t share) {
+        return std::uint32_t (std::lround (
+          255.f * std::clamp (share.numerical_value_in (one), 0.f, 1.f)));
+      };
+      return byte (ground.damp) | (byte (ground.stone) << 8) |
+             (byte (ground.care) << 16) | (byte (ground.lime) << 24);
+    }
+
+    BedGround
+    unpack_ground (std::uint32_t a, std::uint32_t b, blend_weight_t share) {
+      const auto lane = [&] (int shift) {
+        const auto from = float ((a >> shift) & 255u);
+        const auto to = float ((b >> shift) & 255u);
+        return (from + (to - from) * share.numerical_value_in (one)) / 255.f *
+               proportion[one];
+      };
+      return { lane (0), lane (8), lane (16), lane (24) };
     }
 
     std::uint32_t pack_tread_use (TreadUse use) {
@@ -157,28 +178,22 @@ namespace moppe::terrain {
              (course - fill) * (1.f - road_smoothstep (-lip, lip, edge));
     }
 
-    // See gravel-profile and wheel-drift in terrain.lisp. The centre
-    // of each rut follows the same station along a bend as its shading.
-    // Leave the raised outer windrow off grassy forest tracks.
-    meters_t gravel_section (const RoadSample& sample) {
-      const bool track = sample.tier == WayTier::ForestTrack;
-      const meters_t d = abs (sample.across);
-      const meters_t edge = d - sample.half_width;
-      const meters_t layer =
-        track ? 0.5f * RoadSurface::gravel
-              : RoadSurface::gravel +
-                  0.019f * u::m * road_smoothstep (-0.5f * u::m, {}, edge);
-      const auto apron = 1.f - road_smoothstep ({}, sample.shoulder, edge);
-      const meters_t wheel = (track ? 0.78f : 1.2f) * u::m;
-      // Outside the rut plus the maximum drift the profile is constant.
-      if (abs (d - wheel) >= 0.67f * u::m)
-        return layer * apron;
-      const auto station = meters_value (sample.along);
-      const meters_t drift = 0.13f * u::m * cr::sin (station * 0.11f) +
-                             0.058f * u::m * cr::sin (1.7f + station * 0.27f);
-      const auto delta = abs (abs (sample.across - drift) - wheel);
-      const auto rut = 1.f - road_smoothstep ({}, 0.48f * u::m, delta);
-      return layer * apron - (track ? 0.014f : 0.026f) * u::m * rut;
+    meters_t gravel_section (const RoadSample& sample,
+                             const BedGround& ground) {
+      return roadbed_height ({ .along = sample.along,
+                               .across = sample.across,
+                               .half_width = sample.half_width,
+                               .shoulder = sample.shoulder,
+                               .ground = ground });
+    }
+
+    // The even layer spread on the formation, before any traffic.
+    meters_t gravel_layer (const RoadSample& sample) {
+      const auto spread = sample.tier == WayTier::ForestTrack ? .5f : 1.f;
+      return spread * RoadSurface::gravel *
+             (1.f - road_smoothstep ({},
+                                     sample.shoulder,
+                                     abs (sample.across) - sample.half_width));
     }
 
     // How far along a segment a point lies, 0 at its start to 1 at its
@@ -562,6 +577,9 @@ namespace moppe::terrain {
             ? 0u
             : pack_slopes (outslope[edge], outslope[edge + 1]));
         m_index.push_back (passage);
+        const auto ground = pack_ground ({ .care = use.upkeep });
+        m_index.push_back (ground);
+        m_index.push_back (ground);
       }
     };
   }
@@ -959,6 +977,75 @@ namespace moppe::terrain {
              TreadPrint ((word >> 16) & 255u) };
   }
 
+  BedGround RoadSurface::bed_ground (const RoadSample& lane) const noexcept {
+    if (!lane.found || lane.segment >= m_segment_count)
+      return {};
+    const auto offset =
+      2 * m_buckets_x * m_buckets_z + words_per_segment * lane.segment;
+    const auto& ends = m_rows[rows_per_segment * lane.segment];
+    const auto from = m_rows[rows_per_segment * lane.segment + 1][2] * u::m;
+    const meters_t length =
+      std::hypot (ends[2] - ends[0], ends[3] - ends[1]) * u::m;
+    const auto share = ((lane.along - from) / std::max (length, .001f * u::m))
+                         .numerical_value_in (one);
+    return unpack_ground (m_index[offset + 4],
+                          m_index[offset + 5],
+                          std::clamp (share, 0.f, 1.f) * blend_weight[one]);
+  }
+
+  void RoadSurface::read_ground (
+    const std::function<BedGround (plan_position_t)>& survey) {
+    const auto words = 2 * std::size_t (m_buckets_x) * m_buckets_z;
+    for (std::size_t s = 0; s < m_segment_count; ++s) {
+      const auto& ends = m_rows[rows_per_segment * s];
+      const auto& levels = m_rows[rows_per_segment * s + 1];
+      if (levels[3] != road_row && levels[3] != track_row)
+        continue;
+      const auto length = std::hypot (ends[2] - ends[0], ends[3] - ends[1]);
+      const auto grade =
+        std::abs (levels[1] - levels[0]) / std::max (length, .001f);
+      const auto offset = words + words_per_segment * s;
+      const auto care = unpack_ground (m_index[offset + 4], 0, {}).care;
+      const auto read = [&] (plan_position_t at) {
+        auto ground = survey (at);
+        // Rain carries the fines off a hill and leaves the stones.
+        const auto wash = std::min (1.f, grade / .10f) * proportion[one];
+        ground.damp *= 1.f - .45f * wash.numerical_value_in (one);
+        ground.stone += .22f * wash;
+        ground.care = care;
+        return pack_ground (ground);
+      };
+      m_index[offset + 4] = read (plan_position (ends[0], ends[1]));
+      m_index[offset + 5] = read (plan_position (ends[2], ends[3]));
+    }
+  }
+
+  bool RoadSurface::boggy_near (plan_position_t centre, meters_t reach) const {
+    if (empty ())
+      return false;
+    constexpr auto soaked = 102u; // of 255
+    const auto words = 2 * std::size_t (m_buckets_x) * m_buckets_z;
+    const auto steps =
+      int (std::ceil ((reach / bucket).numerical_value_in (one)));
+    for (int z = -steps; z <= steps; ++z)
+      for (int x = -steps; x <= steps; ++x) {
+        const auto at =
+          into_period (plan_position (x_of (centre) + float (x) * bucket_x (),
+                                      z_of (centre) + float (z) * bucket_z ()),
+                       m_period);
+        const auto slot = 2 * bucket_at (at);
+        const auto listed =
+          std::span (m_index).subspan (m_index[slot], m_index[slot + 1]);
+        for (const auto s : listed) {
+          const auto kind = m_rows[rows_per_segment * s + 1][3];
+          if ((kind == road_row || kind == track_row) &&
+              (m_index[words + words_per_segment * s + 4] & 255u) > soaked)
+            return true;
+        }
+      }
+    return false;
+  }
+
   std::optional<RoadSurface::Link>
   RoadSurface::link (const RoadSample& sample) const {
     if (!sample.found)
@@ -1341,7 +1428,8 @@ namespace moppe::terrain {
 
   void RoadSurface::apply_apron (RoadSample& lane,
                                  plan_position_t here,
-                                 std::uint32_t link) const {
+                                 std::uint32_t link,
+                                 Bed bed) const {
     const auto unpack = [] (std::uint32_t pair) {
       return Vec2 ((float (pair & 65535) - 32768.f) / 32767.f,
                    (float (pair >> 16) - 32768.f) / 32767.f);
@@ -1370,7 +1458,7 @@ namespace moppe::terrain {
         (1.f - road_smoothstep (tread, tread + blend, d)) * proportion[one];
       if (flat > proportion_t {} && hold > proportion_t {})
         lane.centre +=
-          (lane.centre + apron_depth (info[3]) - tread_height (lane)) *
+          (lane.centre + apron_depth (info[3]) - tread_height (lane, bed)) *
           (flat * hold).numerical_value_in (one);
       link &= ~(deck_start | deck_end);
       if (!link)
@@ -1408,13 +1496,14 @@ namespace moppe::terrain {
         side * apron_ramp (q, half) - crown * apron_fall (s, half);
       // Correct the formation underneath the finish so both tyre and
       // terrain contact retain the existing crown, verge and ditch logic.
-      const auto top = meters_t (tread_height (lane).delta_from_zero ());
+      const auto top = meters_t (tread_height (lane, bed).delta_from_zero ());
       lane.centre += (height - top) * amount;
     }
   }
 
   RoadSample RoadSurface::nearest (plan_position_t at,
-                                   DeckClearance* deck) const {
+                                   DeckClearance* deck,
+                                   Bed bed) const {
     RoadSample best;
     if (deck)
       *deck = {};
@@ -1611,7 +1700,7 @@ namespace moppe::terrain {
         if (best.bridge)
           best.paved = link == deck_paved;
         else if (!best.tunnel && link)
-          apply_apron (best, here, link);
+          apply_apron (best, here, link, bed);
       } else if (best.benched) {
         best.bench_clearance = std::min (best.to_end, nearest_road - best_rank);
         if (best.half_width <= 2.f * u::m && abs (best.across) < junction &&
@@ -1632,18 +1721,22 @@ namespace moppe::terrain {
   }
 
   SurfaceElevation RoadSurface::ground (plan_position_t at,
-                                        SurfaceElevation field) const {
-    return section (nearest (at), field);
+                                        SurfaceElevation field,
+                                        Bed bed) const {
+    return section (nearest (at, nullptr, bed), field, bed);
   }
 
-  SurfaceElevation RoadSurface::tread_height (const RoadSample& sample) const {
+  SurfaceElevation RoadSurface::tread_height (const RoadSample& sample,
+                                              Bed bed) const {
     if (sample.benched)
       return sample.bench_height;
     const meters_t d = abs (sample.across);
     const meters_t half = sample.half_width;
     const SurfaceElevation centre = sample.centre;
-    const auto surfacing =
-      sample.paved ? paved_section (sample) : gravel_section (sample);
+    const auto surfacing = sample.paved ? paved_section (sample)
+                           : bed == Bed::Worn
+                             ? gravel_section (sample, bed_ground (sample))
+                             : gravel_layer (sample);
     const SurfaceElevation road =
       centre - m_formation.crown.numerical_value_in (one) * std::min (d, half) +
       surfacing;
@@ -1651,7 +1744,8 @@ namespace moppe::terrain {
   }
 
   SurfaceElevation RoadSurface::section (const RoadSample& sample,
-                                         SurfaceElevation field) const {
+                                         SurfaceElevation field,
+                                         Bed bed) const {
     if (!sample.found)
       return field;
     const meters_t d = abs (sample.across);
@@ -1666,7 +1760,7 @@ namespace moppe::terrain {
       return d <= tread ? centre : field;
     if (sample.kind != Road::Kind::Road && !sample.benched)
       return field;
-    const SurfaceElevation road = tread_height (sample);
+    const SurfaceElevation road = tread_height (sample, bed);
     // A diagonal footpath can leave a track's verge well past the end
     // of the survey. Ease the bench out of that very triangle instead of
     // stepping straight from its bank to the full cross-section.

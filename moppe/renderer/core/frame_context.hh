@@ -213,7 +213,8 @@ namespace moppe::nhal::core {
     // of them when one follows.
     bool puddles_mirror () const {
       return m_params.wetness > 0.01f * proportion[one] ||
-             m_params.rain > 0.01f * moppe::scale_factor[one];
+             m_params.rain > 0.01f * moppe::scale_factor[one] ||
+             m_params.standing_water;
     }
     std::uint32_t scene_cap_w () const {
       return m_scene_cap_w;

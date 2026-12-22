@@ -955,7 +955,9 @@ namespace moppe::game {
         // Include the nose beyond the stop, where the road batter
         // can still hide a wet ditch or a raised lip.
         const auto height = [&] (plan_position_t p) {
-          return roads->ground (p, s.works.ground (p, s.land.ground (p)));
+          return roads->ground (p,
+                                s.works.ground (p, s.land.ground (p)),
+                                terrain::RoadSurface::Bed::Formed);
         };
         const auto count = int (std::ceil (2.f * meters_value (run)));
         const auto step = run / count;

@@ -647,6 +647,7 @@
   (faint :float)                   ; 1 a faint desire/garden path, else 0
   (half-width :float)              ; segment carriageway half-width, metres
   (shoulder :float)                ; segment shoulder width, metres
+  (ground :vec4)                   ; terrain::BedGround of an unsealed road
   (across :float)                  ; metres from the line, signed
   (along :float)                   ; metres along the road
   (end-distance :vec2)             ; station from each end of this segment
@@ -654,11 +655,34 @@
   (centre :float)                  ; the line's height, metres
   (slope :vec2))                   ; the tread's rise per metre over xz
 
-;;; Four words after the directory per segment. Length, grades,
-;;; apron link or crossfall, and the history of the way.
+;;; Six words after the directory per segment. Length, grades, apron
+;;; link or crossfall, the history of the way, and the ground at each end.
 (define-shader-abstraction road-data (segment)
   `(+ (* (uint 2) (uint (swizzle roads :y)) (uint (swizzle roads :z)))
-      (* (uint 4) (uint ,segment))))
+      (* (uint 6) (uint ,segment))))
+
+;;; The ground under a road at SHARE of the way along SEGMENT.
+(define-shader-abstraction bed-ground (index segment share)
+  `(let* ((bg-at (road-data ,segment)))
+     (mix (bed-word (buffer-element ,index (+ bg-at (uint 4))))
+          (bed-word (buffer-element ,index (+ bg-at (uint 5)))) ,share)))
+
+;;; What people lay over the planks of a bridge: sorted gravel, and
+;;; no turf. Callers widen the
+;;; carriageway past the parapets, where the turf would begin.
+(define-shader-function deck-land ()
+  (vec4 0.22 0.50 1.0 0.0))
+
+;;; The same from a mesh, which carries the segment and the station.
+(define-shader-abstraction carried-ground (segment along)
+  `(let* ((cg-s (uint (max 0.0 (floor (+ 0.5 ,segment)))))
+          (cg-ends (buffer-element road-segments (* cg-s (uint 3))))
+          (cg-from (swizzle (buffer-element road-segments
+                              (+ (* cg-s (uint 3)) (uint 1))) :z))
+          (cg-dir (- (swizzle cg-ends :zw) (swizzle cg-ends :xy)))
+          (cg-length (sqrt (max (dot cg-dir cg-dir) 1.0e-6))))
+     (bed-ground road-index cg-s
+                 (clamp (/ (- ,along cg-from) cg-length) 0.0 1.0))))
 
 ;;; Circuits and turning places both have continuous treads. Negative
 ;;; length marks the turning place for the paint pass alone.
@@ -772,6 +796,10 @@
       :faint rp-is-faint
       :half-width rp-half
       :shoulder rp-shoulder
+      :ground (only-where (and rp-have (< rp-path 0.5)
+                               (< rp-is-paved 0.5))
+                  (vec4 0.0 0.0 0.0 0.0)
+                (bed-ground ,index rp-s rp-share))
       :across rp-across
       :along (+ (swizzle rp-more :z) (* rp-share rp-length))
       :end-distance (* (vec2 rp-share (- 1.0 rp-share)) rp-length)
@@ -866,51 +894,6 @@
 (define-shader-function paved-section (along across half-width shoulder)
   (swizzle (paved-profile along across half-width shoulder) :x))
 
-;;; Both wheels drift together. Use the same offset for the road mesh,
-;;; its shading normal, wear, and the places where the grass recovers.
-(define-shader-function wheel-drift (along)
-  (+ (* 0.13 (sin (* along 0.11))) (* 0.058 (sin (+ 1.7 (* along 0.27))))))
-
-;;; RoadSurface::section samples the same layer and wheel depressions.
-;;; Y/Z hold the derivatives in road coordinates. Windrows of loose
-;;; aggregate stand a little higher just before the shoulder falls away.
-;;; Where water gathers on a gravel road: along the wheel paths, in
-;;; stretches a few metres long, and here and there between them. The
-;;; deepest places are nearest one, and are the last to dry.
-(define-shader-function gravel-basin (along across rut)
-  (let* ((stretch (mist-noise2 (vec2 (* 0.19 along) (* 0.31 across))))
-         (shape (mist-noise2 (vec2 (* 0.83 along) (+ 17.0 (* 1.45 across)))))
-         (rim (mist-noise2 (vec2 (* 4.7 along) (+ 53.0 (* 5.3 across))))))
-    (clamp (+ (* 0.27 rut) (* 0.50 stretch) (* 0.25 shape) (* 0.07 rim))
-           0.0 1.0)))
-
-(define-shader-function gravel-profile (along across half-width shoulder
-                                         is-track)
-  (let* ((d (abs across))
-         (shifted (- across (wheel-drift along)))
-         (side (- (* 2.0 (step 0.0 shifted)) 1.0))
-         (delta (- (abs shifted) (mix 1.2 0.78 is-track)))
-         (w (clamp (/ (abs delta) 0.48) 0.0 1.0))
-         (rut (- 1.0 (* w w (- 3.0 (* 2.0 w)))))
-         (depth (mix 0.026 0.014 is-track))
-         (rut-slope (* depth 12.5 w (- 1.0 w) side
-                       (- (* 2.0 (step 0.0 delta)) 1.0)))
-         (edge (- d half-width))
-         (ridge (* 0.019 (- 1.0 is-track)))
-         (layer (+ (mix 0.030 0.015 is-track)
-                   (* ridge (smoothstep -0.5 0.0 edge))))
-         (span (max shoulder 0.01))
-         (apron (- 1.0 (smoothstep 0.0 span edge)))
-         (up (clamp (+ 1.0 (* 2.0 edge)) 0.0 1.0))
-         (down (clamp (/ edge span) 0.0 1.0))
-         (outward (- (* 2.0 (step 0.0 across)) 1.0))
-         (fall (* outward (- (* ridge 12.0 up (- 1.0 up))
-                             (/ (* layer 6.0 down (- 1.0 down)) span))))
-         (lane-grade (+ (* 0.0143 (cos (* along 0.11)))
-                        (* 0.01566 (cos (+ 1.7 (* along 0.27)))))))
-    (vec4 (- (* layer apron) (* depth rut)) (* -1.0 rut-slope lane-grade)
-          (+ fall rut-slope) rut)))
-
 ;;; The height on top of the finish, excluding small frost defects.
 (define-shader-function road-section (road shape)
   (let* ((d (road-point-across road))
@@ -919,8 +902,8 @@
     (+ (road-tread-height (road-point-centre road) d shape)
        (if (> (road-point-paved road) 0.5)
            (paved-section (road-point-along road) d half-width shoulder)
-           (swizzle (gravel-profile (road-point-along road) d half-width
-                                     shoulder (road-point-track road)) :x)))))
+           (roadbed-level (road-point-along road) d half-width shoulder
+                          (road-point-ground road))))))
 
 ;;; The two slopes on each side meet with a common tangent at the
 ;;; crown. X is the height, Y its derivative in the same direction.
@@ -2164,20 +2147,6 @@
 
 ;;; -- asphalt ----------------------------------------------------------------
 ;;;
-;;; A broken seam of grass runs between the wheels on the least travelled
-;;; roads. At the sides the taller banks grow back in tongues. Keep this
-;;; field in road space so the grass and its distant proxy agree on bends.
-(define-shader-function track-cover (along across half-width)
-  (let* ((d (abs (- across (wheel-drift along))))
-         (sites (value-noise (vec2 (* 0.29 along) (+ 21.3 (* 1.35 across)))))
-         (tufts (value-noise (vec2 (* 1.7 along) (* 3.65 across))))
-         (edge (+ (* 0.51 (- sites 0.5)) (* 0.21 (- tufts 0.5))))
-         (worn (smoothstep 0.23 0.53 (+ sites (* 0.29 (- tufts 0.5)))))
-         (seam (* worn (- 1.0 (smoothstep 0.18 0.47 (- d edge)))))
-         (bank (smoothstep (- half-width 0.67) (- half-width 0.09)
-                           (+ d (* 1.95 edge)))))
-    (max seam bank)))
-
 ;;; Birch and aspen leaves lying on a road under trees. AT is in road
 ;;; metres. X-Z hold the leaves' colour in display space, W how much of
 ;;; the pixel they cover. Beyond the size of a leaf, use the mean.
@@ -2222,15 +2191,14 @@
         (vec4 (mix (swizzle cover :xyz) (* tint rib) leaf)
               (+ kept (* leaf (- 1.0 kept))))))))
 
-;;; Traffic sweeps the wheel lanes. Leaves gather along the ridge
-;;; between them and drift thickest against the grass at either side.
-(define-shader-function leaf-drift (along across half-width canopy patch)
-  (let* ((wheel (abs (- (abs (- across (wheel-drift along))) 1.2)))
-         (swept (- 1.0 (smoothstep 0.16 0.62 wheel)))
-         (side (smoothstep (- half-width 1.5) (+ half-width 0.1)
-                           (abs across))))
+;;; Traffic sweeps the wheel lanes. Leaves catch in the grass between
+;;; them and drift thickest against the turf at either side.
+(define-shader-function leaf-drift (across half-width canopy patch swept
+                                    caught)
+  (let* ((side (max caught (smoothstep (- half-width 1.1) (+ half-width 0.1)
+                                       (abs across)))))
     (* (smoothstep 0.10 0.55 canopy)
-       (mix (+ 0.09 (* 0.62 side)) 0.022 swept)
+       (mix (+ 0.09 (* 0.62 side)) 0.035 swept)
        (mix 0.45 1.45 patch))))
 
 ;;; Use the mean stone colour in the bed at every footprint. The
@@ -2360,19 +2328,17 @@
 ;;; shoulders going over to grass, and the edge a hand's breadth wide.
 ;;; GROUND is what lies there otherwise, in display space.
 (define-shader-function road-albedo
-    (ground across along half-width shoulder paved is-track look work micro meso
+    (ground across along half-width shoulder paved soil look work micro meso
      edge-width run pixel retained)
   (let* ((d (abs across))
          (grain (swizzle micro :x))
          (fleck (swizzle meso :x))
          (far (smoothstep 0.3 1.5 edge-width))
-         (gravel (gravel-grains micro fleck along across is-track))
-         (gravel (mix gravel (* (vec3 0.56 0.50 0.40) (mix 0.94 1.04 fleck))
-                      far))
-         (sod (only-where (> is-track 0.5) 0.0
-                (track-cover along across half-width)))
-         (grass (mix ground (vec3 0.37 0.375 0.142) 0.37))
-         (gravel (mix gravel grass (* (mix 0.94 0.58 far) sod)))
+         (gravel
+           (only-where (< paved 1.0) ground
+             (roadbed-colour (roadbed-at along across half-width shoulder
+                                         soil)
+                             ground micro fleck far)))
          (tar (only-where (> paved 0.0) gravel
                 (marked-pavement
                   (pavement-coat along across half-width look work micro meso
@@ -2380,9 +2346,8 @@
          (margin (- d half-width))
          (ballast (ballast-color micro fleck margin paved edge-width))
          (lane-top (mix ballast tar (swizzle look :x)))
-         (spoil (* (- 1.0 is-track) (smoothstep -0.42 0.05 margin)))
-         (carriage (mix (mix gravel ballast spoil) lane-top paved))
-         (cover (shoulder-cover margin shoulder grain fleck))
+         (carriage (mix gravel lane-top paved))
+         (cover (mix 1.0 (shoulder-cover margin shoulder grain fleck) paved))
          (verge (mix ground carriage (mix cover 1.0 far)))
          (edge (+ half-width shoulder (* 0.25 (- fleck 0.5)))))
     (mix ground verge (line-cover d edge edge-width))))
@@ -2948,7 +2913,8 @@
                                            bank micro (swizzle meso :x)))
                      (lane (road-albedo
                              base road-across along top-width
-                             (swizzle seg-shape :y) paved track look
+                             (swizzle seg-shape :y) paved
+                             (road-point-ground road) look
                              (asphalt-work asphalt-here) micro meso road-edge
                              run (vec2 road-edge road-edge) retained)))
                 (mix bank lane cover))))
@@ -2995,24 +2961,29 @@
                            level-ground
                            (smoothstep 0.66 0.86 (+ (* 0.65 (swizzle meso :x))
                                                     (* 0.35 (swizzle macro :x))))))
-          (puddle-pot (* level-ground
+          (puddle-pot (* 0.96 level-ground
                          (max (* paved-tread (smoothstep 0.3 0.7 (swizzle look :w)))
                               (* 0.65 trail-hollow))))
           ;; Fine aggregate on the wheel paths follows the rutted road.
           (gravel-share (* tread-share (- 1.0 (road-point-paved road))))
-          (profile (only-where (> gravel-share 0.0) (vec4 0.0 0.0 0.0 0.0)
-                     (gravel-profile (road-point-along road) road-across
-                                     (swizzle seg-shape :x)
-                                     (swizzle seg-shape :y)
-                                     (road-point-track road))))
-          (rut (swizzle profile :w))
+          (bed (roadbed-where (> gravel-share 0.0)
+                 (road-point-along road) road-across (swizzle seg-shape :x)
+                 (swizzle seg-shape :y) (road-point-ground road)))
+          (bed-grade
+            (only-where (> gravel-share 0.0) (vec2 0.0 0.0)
+              (roadbed-grade (road-point-along road) road-across
+                             (swizzle seg-shape :x) (swizzle seg-shape :y)
+                             (road-point-ground road) (* 0.5 ,footprint))))
+          (rut (roadbed-rut bed))
+          (sod (* gravel-share (roadbed-sod bed)))
+          (compaction (* compaction (- 1.0 sod)))
           (puddle-pot
             (only-where (> gravel-share 0.0) puddle-pot
               (max puddle-pot
                    (* gravel-share (smoothstep 0.985 0.997 (swizzle normal :y))
-                      (gravel-basin (road-point-along road) road-across
-                                    rut)))))
-          (loose-stone (* gravel-share (- 1.0 (* 0.85 rut))))
+                      (roadbed-basin (road-point-along road) road-across
+                                     bed)))))
+          (loose-stone (* gravel-share (roadbed-loose bed) (- 1.0 sod)))
           (grain-strength (mix (* 0.55 (ground-surface-relief surface)
                                   (- 1.0 (* 0.6 road-flat)))
                                (* 0.024 (asphalt-grit asphalt-here))
@@ -3058,15 +3029,19 @@
                          (* (ground-surface-extra-slope surface)
                             (- 1.0 road-flat))
                          cobble-slope))
-          (gravel-slope (+ (* (swizzle profile :y) road-dir)
-                           (* (swizzle profile :z) road-left)))
+          (gravel-slope (+ (* (swizzle bed-grade :x) road-dir)
+                           (* (swizzle bed-grade :y) road-left)))
           (dry-slope (mix (+ meso-slope
                              (* gravel-share gravel-slope
                                 (- 1.0 (swizzle junction :w))))
                           asphalt-base-slope paved-tread))
           (buff (* (graded-apron-polish apron) (swizzle look :x)
                    (+ 0.48 (* 0.69 (swizzle micro :x)))))
-          (road-rough (mix (mix 0.94 0.76 rut)
+          ;; The floor of a wet rut is pressed smooth and shines.
+          (road-rough (mix (mix 0.94
+                                (- 0.78 (* 0.34 (smoothstep 0.35 0.90
+                                                  (roadbed-damp bed))))
+                                rut)
                            (- (asphalt-rough asphalt-here) (* 0.17 buff))
                            (road-point-paved road)))
           (base-rough (mix (mix (ground-surface-rough surface) 0.79 bench) road-rough
@@ -3279,10 +3254,16 @@
           (lifted (swizzle chips :z))
           (dust (swizzle fines :w))
           (tone (swizzle chips :w))
-          (track (if (> (swizzle paving :w) 0.0) 0.0
-                     (swizzle run-info :w)))
-          (loose (road-grit (swizzle paving :x) (swizzle paving :y)
-                            (swizzle paving :z) track))
+          (loose (roadbed-grit
+                   (roadbed-at (swizzle paving :x) (swizzle paving :y)
+                               (+ (swizzle paving :z)
+                                  (if (> lift 0.5) 2.0 0.0))
+                               (max 0.01 (swizzle run-info :z))
+                               (if (or (> lift 0.5)
+                                       (> (swizzle paving :w) 0.0))
+                                   (deck-land)
+                                   (carried-ground (swizzle run-info :w)
+                                                   (swizzle paving :x))))))
           (cover (smoothstep 0.012 0.062
                              (- (swizzle ,base :y) (* 0.9 (swizzle ,base :x)))))
           (bare (* loose (- 1.0 (* 0.9 cover))))
@@ -3293,7 +3274,9 @@
           (light (clamp (+ 1.015 (* bare (+ (* 1.08 tone) (* 45.0 lifted)))
                               (* 0.94 dust) (* 212.0 (swizzle fines :z)))
                         0.34 2.04))
-          (mixing (mix ,base (fracture-tint tone ,base) fresh))
+          ;; Dust keeps a chip near the colour of its bed.
+          (mixing (mix ,base (fracture-tint tone ,base)
+                       (* fresh (if (> (swizzle paving :w) 0.0) 1.0 0.62))))
           (slope (+ (* bare (swizzle chips :xy))
                     (* 0.86 (- 1.0 (* 0.7 fresh)) (swizzle fines :xy)))))
      (make-ground-finish
@@ -3311,15 +3294,18 @@
               (side (swizzle paving :y))
               (half-width (swizzle paving :z))
               (paved (step 0.0 (swizzle paving :w)))
-              (track (swizzle run-info :w))
+              (soil (if (> paved 0.5) (vec4 0.0 0.0 0.0 0.0)
+                        (deck-land)))
               (meso (read-detail detail linear-repeat field-uv *detail-meso*
                                  ,metres ,footprint))
               (look (asphalt-look ,tar))
               (edge (max (swizzle ,px :y) 0.04))
               (base (ballast-color ,micro (swizzle meso :x) (- (abs side) half-width)
                                    paved edge))
-              (lane (road-albedo base side along half-width (swizzle run-info :z)
-                                 paved track look (asphalt-work ,tar)
+              (lane (road-albedo base side along
+                                 (+ half-width (* 2.0 (- 1.0 paved)))
+                                 (swizzle run-info :z)
+                                 paved soil look (asphalt-work ,tar)
                                  ,micro meso edge (swizzle run-info :x) ,px
                                  1.0)))
          (make-dry-ground
@@ -3328,7 +3314,7 @@
            :normal (normalize (if (< (swizzle face :y) 0.0) (* -1.0 face) face))
            :compaction (mix 0.63 0.98 paved)
            :limestone 0.0
-           :puddle-pot (* paved (smoothstep 0.3 0.7 (swizzle look :w)))
+           :puddle-pot (* 0.96 paved (smoothstep 0.3 0.7 (swizzle look :w)))
            :grain-strength (* 0.024 (asphalt-grit ,tar) paved)
            :substrate 0.0 :closure 0.0 :canopy-density 0.0 :canopy-warmth 0.0)))))
 
@@ -3577,8 +3563,12 @@
                  ;; inherits the field's cover, lighting and camber.
                  (field (< (swizzle run-info :z) 0.0))
                  (apron (max 0.01 (swizzle run-info :z)))
-                 (track (if (> (swizzle paving :w) 0.0) 0.0
-                            (max 0.0 (swizzle run-info :w))))
+                 (track (bed-narrow road-half))
+                 (soil (only-where (and (< (swizzle paving :w) 0.0)
+                                        (not field)
+                                        (>= (swizzle run-info :w) 0.0))
+                           (vec4 0.0 0.0 0.0 0.0)
+                         (carried-ground (swizzle run-info :w) road-on)))
                  (built (* reach (abs (swizzle paving :w))))
                  (tread (- 1.0 (smoothstep -0.10 -0.02 edge)))
                  (sealed (* reach (max 0.0 (swizzle paving :w))))
@@ -3612,39 +3602,22 @@
           ;; Fade into the terrain before the near geometry runs out.
           (raw-albedo
             ,(if ribbon-p
-                 `(let* ((loose (* reach (max 0.0 (- 0.0 (swizzle paving :w)))
-                                   (- 1.0 (smoothstep 0.12 0.24 ,footprint))
-                                   (- 1.0 (swizzle way :w))
-                                   (mix (- 1.0 (smoothstep -0.42 0.05 edge))
-                                        tread track)))
-                         (paved (step 0.0 (swizzle paving :w)))
-                         (edge-w (* built (- 1.0 track)
-                                    (mix (- 1.0 (swizzle way :w)) 1.0 paved)
-                                    (mix (smoothstep -0.42 0.05 edge)
-                                         (smoothstep -0.10 -0.047 edge) paved)
+                 `(let* ((paved (step 0.0 (swizzle paving :w)))
+                         ;; The cache resolves a loose bed by itself.
+                         (edge-w (* built paved
+                                    (smoothstep -0.10 -0.047 edge)
                                     (- 1.0 (smoothstep (* apron 0.75)
                                                        apron edge))
                                     (- 1.0 (smoothstep 0.095 0.22
                                                        ,footprint))))
                          (granules
                            (only-where (and (>= (swizzle run-info :w) 0.0)
-                                            (> (+ loose edge-w) 0.01))
+                                            (> edge-w 0.01))
                                      field-albedo
                              (let* ((fleck (swizzle
                                              (read-detail detail linear-repeat
                                                field-uv *detail-meso* metres
                                                ,footprint) :x))
-                                    (sod (only-where (> track 0.5) 0.0
-                                           (track-cover road-on road-side
-                                                        road-half)))
-                                    (lane (gravel-grains micro fleck road-on
-                                                         road-side track))
-                                    ;; On a bridge, both ruts and the grass
-                                    ;; between them use the camera pixel.
-                                    ;; Keep that edge on the approach too.
-                                    (grass (mix field-albedo
-                                                (vec3 0.37 0.375 0.142) 0.37))
-                                    (track-lane (mix lane grass (* 0.94 sod)))
                                     (grit (ballast-color micro fleck
                                             edge paved
                                             (max 0.01 (swizzle pixel :y))))
@@ -3657,9 +3630,8 @@
                                     (cover (shoulder-cover edge apron
                                                             (swizzle micro :x)
                                                             fleck)))
-                               (mix (mix field-albedo track-lane
-                                         (* loose corner))
-                                    grit (* edge-w cover corner)))))
+                               (mix field-albedo grit
+                                    (* edge-w cover corner)))))
                          (precise (ground-finish-tint course)))
                     (only-where (and (not field) (< (swizzle run-info :w) 0.0))
                         (mix granules precise share)
@@ -3699,8 +3671,9 @@
           (runoff (* storm shelter (smoothstep -0.06 0.05 eave)
                      (- 1.0 (smoothstep 0.05 0.33 eave))
                      (smoothstep 0.935 0.989 (swizzle normal :y))))
-          ;; A basin fills from its deepest place outwards.
-          (brim (- 1.0 (* 0.50 damp)))
+          ;; A basin fills from its deepest place outwards. In a mire
+          ;; the deepest ruts stand full between the showers too.
+          (brim (- 0.965 (* 0.465 damp)))
           (rain-pool (max (* 0.14 (dry-ground-puddle-pot ,dry))
                           (smoothstep brim (+ brim 0.055)
                                       (dry-ground-puddle-pot ,dry))
@@ -3971,9 +3944,19 @@
           ,@(when ribbon-p
                `((leaf-share
                    (* (- 1.0 snow-share) (- 1.0 puddle) (- 1.0 flag-w)
-                      (leaf-drift road-on road-side road-half
+                      (leaf-drift road-side road-half
                                   (dry-ground-canopy-density ,dry)
-                                  (value-noise (* stripe 0.9)))))
+                                  (value-noise (* stripe 0.9))
+                                  (- 1.0 (smoothstep 0.10 0.40
+                                           (wheel-offset road-on road-side
+                                                         road-half)))
+                                  (only-where (and (< lift 0.5)
+                                                   (< (swizzle paving :w) 0.0))
+                                      0.0
+                                    (let* ((bed (roadbed-at road-on road-side
+                                                  road-half apron soil)))
+                                      (* 0.85 (max (roadbed-sod bed)
+                                                   (roadbed-face bed))))))))
                  (albedo-peb
                    (only-where (> leaf-share 0.004) albedo-peb
                      (let* ((leaves (fallen-leaves stripe leaf-share
@@ -4049,7 +4032,9 @@
                     planar-w (- 1.0 flag-w)
                     (- 1.0 puddle)))
           (film (* puddle rainfall (- 1.0 snow-share)))
-          (standing (* puddle damp (- 1.0 snow-share)))
+          (standing (* puddle (- 1.0 snow-share)
+                       (max damp (smoothstep 0.965 0.985
+                                   (dry-ground-puddle-pot ,dry)))))
           (rings (only-where (and (> film 0.015) (< ,footprint 0.012))
                      (vec2 0.0 0.0)
                    (* film (pool-storm phase (swizzle camera-position :w)
@@ -4246,7 +4231,11 @@
                                         (swizzle sun-direction :w)
                                         (swizzle relief :w)
                                         (* (- 1.0 (swizzle soffit :w))
-                                           (- 1.0 mirrored)
+                                           ;; The mirror pass owns all of the pool,
+                                           ;; to the last wet inch of its bank.
+                                           (- 1.0 (max mirrored
+                                                       (* (representation (swizzle rain :w))
+                                                          (smoothstep 0.0 0.3 puddle))))
                                            (mix 0.4 1.0 direct)
                                            (mix 0.30 1.0 sky-open)
                                            (- 1.0 (* 0.75 (smoothstep
@@ -4452,7 +4441,7 @@
                                            0.0 0.0 0.0)))
                           (road-albedo soil side station half shoulder
                                        (road-point-paved road)
-                                       (road-point-track road) look
+                                       (road-point-ground road) look
                                        (vec4 0.25 0.0 1.0 0.0) micro meso
                                        edge run pixel 1.0))))
                   (lane (turn-in-soil lane (drive-sweep (swizzle found :yz))
@@ -4830,7 +4819,7 @@
 ;;; exactly that part of their parent's plane. A tyre hollow is a bit
 ;;; narrower than one column of the survey.
 (define-shader-function road-relief
-    (along across half-width shoulder paved is-track)
+    (along across half-width shoulder paved soil)
   (if (> paved 0.0)
       (let* ((on (vec2 along across))
              (level (paved-section along across half-width shoulder))
@@ -4841,8 +4830,7 @@
              (rut (if (<= (abs across) (- half-width 0.055))
                       (- level 0.145) 0.0)))
         (vec2 (+ level bump) rut))
-      (vec2 (swizzle (gravel-profile along across half-width shoulder
-                                     is-track) :x) 0.0)))
+      (vec2 (roadbed-level along across half-width shoulder soil) 0.0)))
 
 ;;; The shared parent of a road bank, a pasture window, individual
 ;;; blades and the middle-distance meadow. Grid coordinates are in
@@ -4901,7 +4889,7 @@
 (define-shader-struct ribbon-node
   (location :vec4)
   (lane :vec4)
-  ;; W records a path tag, the track flag on gravel, or the share
+  ;; W records a path tag, the segment on gravel, or the share
   ;; carrying the neighbouring paint on a paved crossing.
   (measure :vec4)
   (history :vec4))
@@ -4990,7 +4978,7 @@
          (built (* (road-point-found road) (- 1.0 (road-point-footpath road))))
          (surface (road-relief (road-point-along road) road-across
                                (swizzle seg-shape :x) (swizzle seg-shape :y)
-                               (road-point-paved road) (road-point-track road)))
+                               (road-point-paved road) (road-point-ground road)))
          (relief (swizzle surface :x))
          (tread-edge (+ (swizzle seg-shape :x) (swizzle seg-shape :y)))
          (section (+ (road-tread-height (road-point-centre road)
@@ -5110,13 +5098,21 @@
                      inst-shoulder (if (> bench 0.5)
                                        (path-tag (tread-print passage)
                                                  (road-point-faint road))
-                                       (if (= road-kind 4.0) 1.0 crossing)))
+                                       (if (= road-kind 3.0) crossing seg)))
       ;; Store the paved displacement in units of 8 mm. Interpolating
       ;; through a path end then mixes bounded quantities in both uses.
       :history (vec4 (road-point-dir road)
                      (if (> bench 0.5)
                          (tread-passage passage)
-                         (vec2 (* 125.0 kept (swizzle surface :y))
+                         (vec2 (if (< layer 0.0)
+                                   ;; A joined mouth, a deck or another
+                                   ;; road's station has no finer shape.
+                                   (pack-bed-relief relief
+                                     (if (or on-deck abutting
+                                             (not (= (swizzle found :w) seg)))
+                                         0.0
+                                         (- 1.0 (swizzle junction :w))))
+                                   (* 125.0 kept (swizzle surface :y)))
                                ;; On loose roads defer to the mixed
                                ;; soils of the turn, on tar preserve
                                ;; the joint pavement at crossings.

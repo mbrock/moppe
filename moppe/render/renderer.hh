@@ -152,6 +152,8 @@ namespace moppe {
       scale_factor_t rain = 0.0f * scale_factor[one];
       // Puddles on the ground, from none to all it can hold.
       proportion_t wetness = 0.0f * proportion[one];
+      // Ruts here stand full whatever the weather.
+      bool standing_water = false;
       RainRoofs rain_roofs {};
       // How much of the sun the camera can actually see; the game
       // raymarches the terrain and folds in cloud cover. Drives the

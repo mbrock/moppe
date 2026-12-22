@@ -516,8 +516,8 @@
                     (road-point-centre road) ac
                     (vec4 hw 0.0 (swizzle road-shape :z)
                           0.0)))
-              (top (swizzle (gravel-profile along ac hw
-                               (road-point-shoulder road) 1.0) :x)))
+              (top (roadbed-level along ac hw (road-point-shoulder road)
+                                  (road-point-ground road))))
          (vec3 (- (+ bed top) 0.013)
                (road-point-slope road))))))
 
@@ -632,7 +632,10 @@
                  (path-edge (and (> margin -0.22) (< margin 0.96)))
                  (verge (if bench (vec2 (step margin -0.22) 0.0)
                             (road-margins road centre)))
-                 (strip (* (road-point-track road) (swizzle verge :x)))
+                 (strip (* (- 1.0 (max (road-point-paved road)
+                                       (road-point-footpath road)))
+                           (- 1.0 (road-point-deck road))
+                           (swizzle verge :x)))
                  (land-sample (sample-level landscape linear-repeat uv 0.0))
                  (soil (sample-level ground linear-repeat uv 0.0))
                  (rim (local-shore (swizzle soil :x)
@@ -684,9 +687,12 @@
                            (- 1.0 (swizzle verge :x)) yard-share tunnel-mouth))
                  (crop
                    (only-where (> strip 0.5) 0.0
-                     (* (track-cover (road-point-along road)
-                                     (road-point-across road)
-                                     (road-point-half-width road))
+                     (* (roadbed-sod
+                          (roadbed-at (road-point-along road)
+                                      (road-point-across road)
+                                      (road-point-half-width road)
+                                      (road-point-shoulder road)
+                                      (road-point-ground road)))
                         (- 1.0 (snow-reach
                                 (/ (- height (swizzle relief :x))
                                    (max (swizzle relief :y) 1.0))

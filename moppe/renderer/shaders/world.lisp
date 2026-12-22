@@ -28,6 +28,7 @@
                   "world/stone.lisp" "world/shingle.lisp"
                   "world/flagstone.lisp" "world/contact.lisp"
                   "world/tread.lisp" "world/pavement.lisp"
+                  "world/roadbed.lisp"
                   "world/terrain.lisp" "world/gi.lisp")
          (modules "terrain" nil "world/tread-tiles.lisp")
          (modules "forest" '("ground") "world/forest.lisp")

@@ -184,6 +184,33 @@
               0.0 (* (swizzle lane :w)
                      (wearing-relief relative along side half measure
                                      r2 (swizzle history :zw)))))
+          ;; Between the survey's columns an unsealed bed has its exact
+          ;; section. At a control vertex the two agree, so the finer
+          ;; tiles close against the plain ribbon by themselves.
+          (carriage (and solid (not field) (< (swizzle lane :w) 0.0)
+                         (>= (swizzle measure :w) 0.0)))
+          (bed
+            (roadbed-where carriage (swizzle lane :x) (swizzle lane :y)
+              (swizzle lane :z) (max 0.01 (swizzle measure :z))
+              (only-where carriage (vec4 0.0 0.0 0.0 0.0)
+                (carried-ground (swizzle measure :w) (swizzle lane :x)))))
+          (shape
+            (only-where carriage 0.0
+              (let* ((known
+                       (+ (* (swizzle weights :x)
+                             (unpack-bed-relief
+                               (swizzle (buffer-element nodes
+                                          (+ first (uint 3))) :z)))
+                          (* (swizzle weights :y)
+                             (unpack-bed-relief
+                               (swizzle (buffer-element nodes
+                                          (+ second (uint 3))) :z)))
+                          (* (swizzle weights :z)
+                             (unpack-bed-relief
+                               (swizzle (buffer-element nodes
+                                          (+ third (uint 3))) :z))))))
+                (* (swizzle known :y)
+                   (- (roadbed-height bed) (swizzle known :x))))))
           (height
             (only-where (and solid loose (< r2 81.0)) 0.0
               (let* ((trace (tyre-contact relative 0.0 0.0 1.0))
@@ -194,7 +221,7 @@
                      (rim (only-where trail (- (abs side) half
                                                 (swizzle measure :z))
                             (path-margin here side along half faint passage)))
-                     (bed (only-where trail 0.0
+                     (bank (only-where trail 0.0
                             (swizzle (bank-section here side half passage rim)
                                      :x)))
                      ;; One metre of shattered gravel over finer sand.
@@ -215,8 +242,7 @@
                                              (abs (wheel-line along side half
                                                     (path-print code)))
                                              rim (swizzle passage :x))
-                                           (road-grit along side half
-                                             (swizzle measure :w))))
+                                           (roadbed-grit bed)))
                                 (cover (- 1.0 (smoothstep 0.018 0.18 rim)))
                                 (sod (if trail (max median (turf-layer rim))
                                          0.0))
@@ -232,13 +258,13 @@
                 (if (or field (and trail (>= (swizzle measure :w) 0.0)))
                     (* (- 1.0 (smoothstep 6.25 20.25 r2))
                        (+ (* (tread-frame-support survey)
-                             (+ bed grains rut))
+                             (+ bank grains rut))
                           (swizzle trace :w)))
-                    (+ (* (- 1.0 (smoothstep 25.0 81.0 r2)) bed)
+                    (+ (* (- 1.0 (smoothstep 25.0 81.0 r2)) bank)
                        (* (- 1.0 (smoothstep 8.0 36.0 r2))
                           contact)))))))
      (make-ribbon-node :location
-                       (+ site (vec4 0.0 (* join (+ pavement height)) 0.0 0.0))
+                       (+ site (vec4 0.0 (* join (+ pavement shape height)) 0.0 0.0))
                        :lane lane :measure measure :history history)))
 
 (define-shader tread-vertex
@@ -258,6 +284,8 @@
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (ribbon :uniform-block :binding 2 :members #.*ribbon*)
+                 (road-segments :storage-buffer :binding 3 :element :vec4)
+                 (road-index :storage-buffer :binding 4 :element :uint)
                  (tiles :storage-buffer :binding 6 :element :vec4)
                  (nodes :storage-buffer :binding 8 :element :vec4)
                  (detail :texture-2d :binding 3)
@@ -284,6 +312,8 @@
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (ribbon :uniform-block :binding 2 :members #.*ribbon*)
                  (caster :uniform-block :binding 5 :members #.*caster*)
+                 (road-segments :storage-buffer :binding 3 :element :vec4)
+                 (road-index :storage-buffer :binding 4 :element :uint)
                  (tiles :storage-buffer :binding 6 :element :vec4)
                  (nodes :storage-buffer :binding 8 :element :vec4)
                  (detail :texture-2d :binding 3)

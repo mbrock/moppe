@@ -161,7 +161,13 @@ MOPPE_TEST (a_walker_can_cross_both_tunnel_mouths_below_a_hiker) {
     MOPPE_CHECK (walker.grounded ());
     MOPPE_CHECK (sign * (z_of (walker.position ()) - 64.f * u::m) >
                  21.f * u::m);
-    MOPPE_CHECK_NEAR (meters_value (y_of (walker.position ())), 10.f, .05f);
+    // Outside, the feet are in the worn road, or a step over its bumps.
+    const auto road_top =
+      roads.ground (plan (walker.position ()),
+                    terrain::surface_elevation_point (32.f * u::m));
+    MOPPE_CHECK_NEAR (meters_value (y_of (walker.position ())),
+                      terrain::surface_elevation_value (road_top),
+                      .06f);
   }
   game::Walker sideways;
   sideways.spawn (position (Vec3 (64, 10, 64)), aim (1, 0, 0));

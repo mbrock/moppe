@@ -95,9 +95,12 @@ namespace moppe::nhal::world {
       const auto at = std::clamp (along, meters_t {}, len);
       const auto y = p.elevation_a + (p.elevation_b - p.elevation_a) *
                                        (at / len).numerical_value_in (one);
-      // A height difference is possible up to nine metres away.
+      // A height difference is possible up to nine metres away, and
+      // the ruts of an unsealed road have a silhouette to eighteen.
       // Allow for the width of a mitre and a bent centreline.
-      const auto reach = 9.5f * u::m + p.half_width;
+      const bool worn = !p.path && !p.paved;
+      const auto extent = (worn ? 18.f : 10.f) * u::m;
+      const auto reach = extent - .5f * u::m + p.half_width;
       if (abs (along - at) > reach ||
           abs (side) > reach + p.shoulder + 1.f * u::m ||
           abs (dy - y) > 12.f * u::m + radius)
@@ -145,8 +148,7 @@ namespace moppe::nhal::world {
           // The dry toe has no millimetre details. Outside the
           // frustum retain the survey and a coarse caster for the
           // near sun. Leave a guard band for the arc and its tilt.
-          if (d2 < 100.f * u::m * u::m &&
-              (track || lateral < span + .53f * u::m)) {
+          if (d2 < extent * extent && (track || lateral < span + .53f * u::m)) {
             const bool edge_band = abs (lateral - p.half_width) < .44f * u::m;
             const bool roll = (track && !p.paved) ||
                               (p.path && lateral < .45f * u::m) ||
@@ -166,6 +168,10 @@ namespace moppe::nhal::world {
                                                           : .012f) *
                                                  u::m +
                                                .0034f * d2 / u::m;
+            // Beyond the reach of single chips the bed's own shape
+            // needs the same width on screen at every distance.
+            const auto rutted = std::max (.012f * u::m, .0062f * sqrt (d2));
+            const auto finest = worn ? std::min (tolerance, rutted) : tolerance;
             const auto gap = std::max (advance, breadth);
             const auto pad = .4f * u::m + gap * .7f + .2f * lateral;
             const auto front =
@@ -175,11 +181,11 @@ namespace moppe::nhal::world {
                                        pad);
             const auto cap = front ? levels - 1 : 1u;
             auto size = gap;
-            while (size > tolerance && lod < cap) {
+            while (size > finest && lod < cap) {
               ++lod;
               size *= .5f;
             }
-            priority = excess (size, tolerance, cap);
+            priority = excess (size, finest, cap);
           }
           m_level.push_back (lod);
           m_excess.push_back (priority);
@@ -278,7 +284,7 @@ namespace moppe::nhal::world {
       // Account for a large junction's parent nodes separately.
       const unsigned parents = 4 * unsigned (m_level.size ());
       const unsigned height = std::clamp (pixels_high, 384u, 2048u);
-      const unsigned refinement = height * height / 32u;
+      const unsigned refinement = height * height / 20u;
       const unsigned budget = std::min (vertices, parents + refinement);
       if (m_cost > budget)
         fit (budget);

@@ -47,7 +47,11 @@
               (faint (road-point-faint way))
               (path (> (road-point-footpath way) 0.5))
               (margin (if path (path-margin place ac on hw faint passage)
-                          (- (abs ac) hw)))
+                          (if (> (road-point-paved way) 0.5) (- (abs ac) hw)
+                              (roadbed-edge
+                                (roadbed-at on ac hw (road-point-shoulder way)
+                                            (road-point-ground way))))))
+              (worn (and (not path) (< (road-point-paved way) 0.5)))
               (strip (cart-sod on ac hw (if path (road-point-print-style way)
                                               0.0)))
               (turf (swizzle strip :x))
@@ -64,8 +68,9 @@
               ;; leave the middle bare. The cut also traps litter.
               (paved (> (road-point-paved way) 0.5))
               (drift (+ (* 0.21 (smoothstep 0.03 0.34 turf))
-                        (* (if path 0.083 0.142)
-                           (smoothstep (if path -0.26 0.075) 0.21 margin)
+                        (* (if path 0.083 (if worn 0.40 0.142))
+                           (smoothstep (if path -0.26 (if worn -0.42 0.075)) (if worn -0.05 0.21)
+                                       margin)
                            (- 1.0 (smoothstep 0.32 0.69 margin)))
                         (if paved
                             (* 0.137 (smoothstep -0.38 -0.19 margin)
@@ -77,7 +82,8 @@
          (when (and (> (road-point-found way) 0.5)
                     (< (swizzle (drive-sweep (swizzle paint :yz)) :x) 0.45)
                     (or middle fallen
-                        (and path (< (tree-hash seed (uint 49)) chance))))
+                        (and (or path worn)
+                             (< (tree-hash seed (uint 49)) chance))))
            (let* ((along (road-point-dir way))
                   (outward (* (if (< ac 0.0) -1.0 1.0)
                           (vec2 (- 0.0 (swizzle along :y)) (swizzle along :x))))

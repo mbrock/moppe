@@ -4,6 +4,7 @@
 #include <moppe/terrain/domain.hh>
 #include <moppe/terrain/drainage.hh>
 #include <moppe/terrain/flood.hh>
+#include <moppe/terrain/roadbed.hh>
 
 #include <array>
 #include <cstddef>
@@ -457,10 +458,25 @@ namespace moppe::terrain {
       meters_t beyond = std::numeric_limits<float>::max () * u::m;
       SurfaceElevation height {};
     };
+    // An unsealed road as its builders left it, or as it lies now, with
+    // ruts, stones and turf. Wheels ride the worn road. A house beside it
+    // is laid out from the formed one.
+    enum class Bed { Formed, Worn };
+
     RoadSample nearest (plan_position_t at,
-                        DeckClearance* deck = nullptr) const;
+                        DeckClearance* deck = nullptr,
+                        Bed bed = Bed::Worn) const;
     // Read back the same quantized values used for turf and wheel contact.
     [[nodiscard]] TreadUse tread_use (const RoadSample& lane) const noexcept;
+
+    // What the bed is made of here, between two readings of the survey.
+    [[nodiscard]] BedGround bed_ground (const RoadSample& lane) const noexcept;
+    // Read the land under every unsealed road. Its upkeep stays with
+    // the traffic. Roads laid without a survey have ordinary till.
+    void read_ground (const std::function<BedGround (plan_position_t)>& survey);
+    // Whether a road within reach is wet enough to keep its puddles.
+    [[nodiscard]] bool boggy_near (plan_position_t centre,
+                                   meters_t reach) const;
 
     // Original polyline and the indices [first, first+1] on it.
     // Turning circles have no through route.
@@ -474,9 +490,12 @@ namespace moppe::terrain {
     bool shared_deck (std::size_t road, std::size_t first) const;
 
     // The ground's height at a point, given the height field's there.
-    SurfaceElevation ground (plan_position_t at, SurfaceElevation field) const;
+    SurfaceElevation ground (plan_position_t at,
+                             SurfaceElevation field,
+                             Bed bed = Bed::Worn) const;
     SurfaceElevation section (const RoadSample& sample,
-                              SurfaceElevation field) const;
+                              SurfaceElevation field,
+                              Bed bed = Bed::Worn) const;
 
     // Guardrails: the beam's line stands `guardrail_offset` from the
     // road's centre and its middle `guardrail_height` over the tread's
@@ -597,7 +616,7 @@ namespace moppe::terrain {
     // 4 forest track, or 5 faint path), and (the tangents of half the bends
     // at a and at b, positive turning left, road or deck half-width, segment
     // shoulder); and per bucket, row by row, the offset into the entries
-    // and their count. Four words per segment follow the directory.
+    // and their count. Six words per segment follow the directory.
     // The first gives length in centimetres, zero for continuous
     // circuits and turning_code for a turning place without lanes.
     // The second packs the lighting grades at its ends (low half first,
@@ -612,8 +631,10 @@ namespace moppe::terrain {
     // Its third byte gives the TreadPrint left by this passage.
     // On the first chord of a drive, the high byte locates the
     // shoulder along that chord in 1/32 m steps. Zero means no turn.
+    // The fifth and sixth hold the BedGround at the segment's two ends,
+    // a byte each for damp, stone, care and lime.
     static constexpr std::size_t rows_per_segment = 3;
-    static constexpr std::size_t words_per_segment = 4;
+    static constexpr std::size_t words_per_segment = 6;
     static constexpr std::uint32_t turning_code = 0x7fffffffu;
 
     std::span<const std::array<float, 4>> segment_rows () const noexcept {
@@ -674,9 +695,9 @@ namespace moppe::terrain {
       std::vector<Parapet> rails;
     };
     std::vector<Junction> m_junctions;
-    SurfaceElevation tread_height (const RoadSample& lane) const;
+    SurfaceElevation tread_height (const RoadSample& lane, Bed bed) const;
     void fit_aprons (const RoadNetwork&);
-    void apply_apron (RoadSample&, plan_position_t, std::uint32_t) const;
+    void apply_apron (RoadSample&, plan_position_t, std::uint32_t, Bed) const;
     void cut_parapets ();
     std::size_t bucket_at (plan_position_t wrapped) const;
     void

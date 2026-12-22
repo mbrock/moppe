@@ -649,6 +649,57 @@ namespace moppe::game {
       });
   }
 
+  // A road is made of what it crosses. The same readings that chose the
+  // trees beside it say how it wears. A cached world leaves its soil
+  // wetness on disk, so ask the plants that grow in it.
+  void GeneratedWorld::read_road_ground () {
+    if (!m_build)
+      return;
+    const auto& readings = m_build->readings;
+    const auto period = plan_extent (m_surface.domain ().period_x (),
+                                     m_surface.domain ().period_z ());
+    m_road_surface.read_ground ([&] (plan_position_t p) {
+      const auto at = at_height (terrain::wrap (p, period), 0.f * u::m);
+      const auto read = [&]<auto field> () {
+        return spatial::sample<field> (readings, at).numerical_value_in (one);
+      };
+      const auto wet = read.template operator()<map::surface_moisture> ();
+      const auto peat = read.template operator()<map::sphagnum_abundance> ();
+      const auto sedge = read.template operator()<map::sedge_abundance> ();
+      const auto rock = read.template operator()<map::bedrock_exposure> ();
+      const auto cut = read.template operator()<map::erosion_exposure> ();
+      const auto laid = read.template operator()<map::deposition_cover> ();
+      const auto lime = read.template operator()<map::limestone_cover> ();
+      const terrain::BedGround ground {
+        .damp = std::min (1.f, 1.25f * wet + .8f * peat + .5f * sedge) *
+                proportion[one],
+        .stone = std::clamp (.30f + .62f * rock + .80f * cut - .80f * laid -
+                               .30f * peat,
+                             0.f,
+                             1.f) *
+                 proportion[one],
+        .lime = lime * proportion[one]
+      };
+      return ground;
+    });
+    // One line a place: where, then damp, stone, care and lime.
+    if (environment ("MOPPE_ROAD_GROUND"))
+      for (const auto& road : m_roads.roads)
+        for (const auto& p : road.points) {
+          const auto lane = m_road_surface.nearest (terrain::wrap (p, period));
+          if (lane.kind != terrain::Road::Kind::Road || lane.paved)
+            continue;
+          const auto ground = m_road_surface.bed_ground (lane);
+          std::cerr << "RG " << meters_value (x_of (p)) << ' '
+                    << meters_value (z_of (p));
+          for (const auto share :
+               { ground.damp, ground.stone, ground.care, ground.lime })
+            std::cerr << ' ' << share.numerical_value_in (one);
+          std::cerr << ' ' << terrain::surface_elevation_value (lane.centre)
+                    << ' ' << meters_value (lane.half_width) << '\n';
+        }
+  }
+
   void GeneratedWorld::trim_for_play () {
     if (!m_build)
       return;
@@ -896,6 +947,7 @@ namespace moppe::game {
       }
       m_world_tag = tag;
     }
+    read_road_ground ();
     m_road_surface.place_guardrails (m_roads, [&] (plan_position_t at) {
       const position_t ground =
         at_height (terrain::wrap (at, period), 0.f * u::m);
