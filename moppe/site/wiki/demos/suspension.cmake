@@ -8,6 +8,7 @@ target_sources(wiki PRIVATE
   ../../map/surface.cc
   ../../terrain/road_crossings.cc
   ../../terrain/road_surface.cc
+  ../../terrain/roadbed.cc
   ../../terrain/site_earthworks.cc
   ../../terrain/fine_terrain_cache.cc
   ../../shared/walker.cc)

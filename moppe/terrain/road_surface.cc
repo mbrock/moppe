@@ -985,7 +985,7 @@ namespace moppe::terrain {
     const auto& ends = m_rows[rows_per_segment * lane.segment];
     const auto from = m_rows[rows_per_segment * lane.segment + 1][2] * u::m;
     const meters_t length =
-      std::hypot (ends[2] - ends[0], ends[3] - ends[1]) * u::m;
+      cr::hypot (ends[2] - ends[0], ends[3] - ends[1]) * u::m;
     const auto share = ((lane.along - from) / std::max (length, .001f * u::m))
                          .numerical_value_in (one);
     return unpack_ground (m_index[offset + 4],
@@ -1001,7 +1001,7 @@ namespace moppe::terrain {
       const auto& levels = m_rows[rows_per_segment * s + 1];
       if (levels[3] != road_row && levels[3] != track_row)
         continue;
-      const auto length = std::hypot (ends[2] - ends[0], ends[3] - ends[1]);
+      const auto length = cr::hypot (ends[2] - ends[0], ends[3] - ends[1]);
       const auto grade =
         std::abs (levels[1] - levels[0]) / std::max (length, .001f);
       const auto offset = words + words_per_segment * s;
