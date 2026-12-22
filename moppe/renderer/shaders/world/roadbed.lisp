@@ -197,18 +197,17 @@
 
 ;;; The grade along the road and across it, over the width of a texel.
 ;;; An odometer of 100 km counts in centimetres, so step the station by
-;;; exact binary fractions.
-(define-shader-function roadbed-grade (along across half-width shoulder
-                                       land width)
+;;; exact binary fractions. HEIGHT is the bed's own at the point.
+(define-shader-function roadbed-grade (height along across half-width
+                                       shoulder land width)
   (let* ((w (max width 0.03))
          (stride (if (< w 0.0625) 0.0625 w)))
-    (counted-fold (tap (uint 4) grade (vec2 0.0 0.0))
-      (let* ((side (if (= (mod tap (uint 2)) (uint 0)) 1.0 -1.0))
-             (axis (if (< tap (uint 2)) (vec2 side 0.0) (vec2 0.0 side)))
+    (counted-fold (tap (uint 2) grade (vec2 0.0 0.0))
+      (let* ((axis (if (< tap (uint 1)) (vec2 1.0 0.0) (vec2 0.0 1.0)))
              (h (roadbed-level (+ along (* stride (swizzle axis :x)))
                                (+ across (* w (swizzle axis :y)))
                                half-width shoulder land)))
-        (+ grade (* axis (/ (vec2 h h) (* 2.0 (vec2 stride w)))))))))
+        (+ grade (* axis (/ (- h height) (if (< tap (uint 1)) stride w))))))))
 
 ;;; Rain runs to the lowest places first: the deep ends of the ruts and
 ;;; the potholes. The nearest to one are the last to dry.
