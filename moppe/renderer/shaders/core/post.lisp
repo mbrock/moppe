@@ -399,7 +399,7 @@
                     (:y :quantity :proportion :unit :one)
                     (:z :quantity :distance :unit :metre)
                     (:w :quantity :distance :unit :metre)))
-      (shafts :vec4                ; reach m, extinction / m, steps, 0
+      (shafts :vec4                ; reach m, extinction / m (mist's for AO), steps, 0
        :components ((:x :quantity :distance :unit :metre)
                     (:y :quantity :extinction :unit ((:metre -1)))))
       (shaft-color :vec4)          ; linear sun colour times strength
@@ -566,7 +566,13 @@
                                                 (* rotation 6.0))))
                                (start (+ 0.15 (* 0.8 shift))))
                           (+ total (ao-slice dir start)))))
-                    (strength (* (representation (swizzle occlusion :y))
+                    ;; The scene is hazed already, and a crease shades no mist
+                    ;; in front of it. Luminous mist outshines a surface in
+                    ;; the woods about four to one.
+                    (clear (exp (* -1.0 (representation (swizzle shafts :y))
+                                   depth)))
+                    (seen (/ clear (+ clear (* 4.0 (- 1.0 clear)))))
+                    (strength (* (representation (swizzle occlusion :y)) seen
                                  (- 1.0 (smoothstep 65.0 145.0 depth)))))
                (* (- 1.0 (* (wall-shade) strength))
                   (- 1.0 (min 0.72 (* strength (/ sum 6.0)))))))))
@@ -826,7 +832,7 @@
                                ;; What light is left came through leaves:
                                ;; take the blue of the open sky first.
                                (* -1.0 veil (swizzle fog-color :xyz)
-                                  (vec3 0.82 0.90 1.0))
+                                  (vec3 0.90 0.885 1.0))
                                (* beams (+ 0.0025 (* 0.024 weather-mist)
                                            (* 0.006 (swizzle light-grid :w)))))
                             depth))))

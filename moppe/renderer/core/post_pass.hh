@@ -18,6 +18,7 @@ namespace moppe::nhal::core {
     void on_drawable_resize ();
     void on_scene_resize ();
     void update_half_dimensions ();
+    quantity<isq::attenuation[one / u::m]> mist_at_eye () const;
 
     // Occlusion over the scene's depth, multiplied into its colour before
     // the resolve, so that the history accumulates it with the rest of the

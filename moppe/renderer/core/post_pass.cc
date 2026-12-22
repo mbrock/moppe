@@ -132,6 +132,18 @@ namespace moppe::nhal::core {
     return post;
   }
 
+  // How fast the weather's mist takes a surface from sight, at the eye's own
+  // height in it. The layers and their scale are VALLEY-MIST's.
+  quantity<isq::attenuation[one / u::m]> PostPass::mist_at_eye () const {
+    const auto& scene = m_frame.frame_values ();
+    const auto& [sea, land_relief, time, mist] = scene.relief;
+    const float layer = std::clamp (land_relief * 0.145f, 38.0f, 95.0f);
+    const float height =
+      std::max (scene.camera_position[1] - sea - 0.03f * land_relief, 0.0f) /
+      layer;
+    return mist * 0.0095f * std::exp (-height) * isq::attenuation[one / u::m];
+  }
+
   void PostPass::apply_gtao (const render::OpaqueLighting& params) {
     if (m_frame.resolved () || m_frame.scene_closed () || !m_ao ||
         !m_frame.scene_width () || !m_frame.scene_height ())
@@ -141,6 +153,7 @@ namespace moppe::nhal::core {
     auto post = post_block ();
     post.set_occlusion (
       params.radius, params.strength, params.near_plane, params.far_plane);
+    post.set_shafts (0.0f * u::m, mist_at_eye (), 0.0f);
     // Width, height and jitter in NDC for exact depth reconstruction.
     post.blur = m_frame.frame_values ().temporal;
     // Eye-relative centre and strength, then the two plan axes' data.
