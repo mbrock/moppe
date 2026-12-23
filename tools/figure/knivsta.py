@@ -29,11 +29,16 @@ def spectacles(s):
         rim = []
         for i in range(48):
             a = tau*i/48
-            u, v = power(sin(a), .96 if s.mbrock else .66), power(cos(a), .72)
-            x = .036+.028*u+.001*v
-            h = 1.680+.019*v+.0015*u*(not s.mbrock)
+            u, v = power(sin(a), .96), power(cos(a), .72)
+            if s.mbrock:
+                x = .036+.028*u+.001*v
+                h = 1.680+.019*v
+            else:
+                x = .033+.027*u*(1+.095*v)+.002*v
+                h = 1.675+.021*power(cos(a), .94)+.001*u
             rim.append(V((side*x, h, .114-.012*u-.007*u*u)))
-        s.wire('Acetate', 'ink', rim, [.00225+.00065*cos(tau*i/48)
+        gauge = .00225 if s.mbrock else .00165
+        s.wire('Acetate', 'ink', rim, [gauge+.00065*cos(tau*i/48)
                                       for i in range(48)], 'head', 8, Z, True)
         hinge = rim[10]
         path = [hinge, (.070*side, 1.689, .091), (.075*side, 1.686, .061),
@@ -54,6 +59,8 @@ def hair(s):
         front = max(0, cos(a))
         low = 1.641+.063*cos(a)+.029*front+.029*gauss(abs(a)-1.58, .36)
         low += .005*gauss(abs(a)-.67, .26)-.003*gauss(a+.15, .28)
+        if not s.mbrock:
+            low += .017*front+.005*gauss(a-.32, .24)
         high = 1.792
         if s.mbrock:
             high = 1.744-.045*front-.031*gauss(abs(a)-1.10, .19)
@@ -65,7 +72,9 @@ def hair(s):
             # than letting the locks converge vertically on the crown.
             h = (low-1.68)/.112
             d = V((sin(a), h/sqrt(1-h*h), cos(a)))
-            d = d.lerp(V((.035, .22, -1)), t).normalized()
+            d = d.lerp(V((.035, .22, -1)), t)
+            d.x -= .18*sin(pi*t)*front
+            d.normalize()
             a = atan2(d.x, d.z)
             y = 1.68+.112*d.y
         row = next(i for i, r in enumerate(PROFILE) if r[0] >= min(y, 1.792))
@@ -82,21 +91,22 @@ def hair(s):
         cap = rings([j/22 for j in range(22)], 86, lambda t, a: root(a, t))
         s.add('Underlayer', cap, 'hair', 'head')
         rng = Random(34)
-        for i in range(55):
+        for i in range(40):
             a = rng.uniform(-1.65, 1.65)
-            path = [root(a+.064*sin(j*.33), j/22) for j in range(12)]
+            path = [root(a+.064*sin(j*.55), j/13) for j in range(7)]
             for j, p in enumerate(path):
-                p.z += .0029*cos(a)*sin(j*.28)
-                p.y += .0032*sin(j*.24)-.002*gauss(j, 2)
+                p.z += .0029*cos(a)*sin(j*.48)
+                p.y += .0032*sin(j*.43)-.002*gauss(j, 2)
             s.wire('Flyaway', rng.choice(('hair_sun', 'hair_shade')), path,
-                   .00046, 'head', 5)
+                   .00046, 'head', 3)
+    steps = 22 if s.mbrock else 14
     for sign, _ in SIDES:
         for i in range(44):
             a = start+(pi-start)*i/43
-            path = [root(sign*a, j/22) for j in range(23)]
+            path = [root(sign*a, j/steps) for j in range(steps+1)]
             key = ('hair', 'hair_sun', 'hair', 'hair', 'hair_shade', 'hair')[i % 6]
-            s.wire('Comb', key, path, [.0006+.0017*sin(pi*j/22)**.45
-                                      for j in range(len(path))], 'head', 6)
+            radii = [.0006+.0017*sin(pi*j/steps)**.45 for j in range(len(path))]
+            s.wire('Comb', key, path, radii, 'head', 6 if s.mbrock else 4)
     s.group = 'hat'
     if not s.mbrock:
         centre = V((.004, 1.703, -.121))
@@ -151,7 +161,7 @@ def crew_cut(s):
 
     def strand(a, t):
         arch = gauss(abs(a)-1.46, .28)
-        low = 1.660+.092*cos(a)+.027*arch+.018*gauss(abs(a)-.81, .31)
+        low = 1.660+.101*cos(a)+.027*arch+.032*gauss(abs(a)-.81, .33)
         low = max(1.585, low)
         y = min(1.792, low+(1.792-low)*t)
         a += .21*t+.13*t*sin(a)
@@ -159,19 +169,19 @@ def crew_cut(s):
         p, q = PROFILE[i-1], PROFILE[i]
         u = (y-p[0])/(q[0]-p[0])
         w, b, f = [r+(v-r)*u for r, v in zip(p[1:], q[1:])]
-        r = .0015+.001*sin(a*27+5*t)+.001*t
+        r = .0007+.00055*sin(a*27+5*t)+.0005*t
         return V(((w+r)*sin(a), y+.002*t, (f+b)/2+((f-b)/2+r)*cos(a)))
 
     s.group = 'hair'
     s.add('Close crop', rings([i/18 for i in range(19)], 84, lambda t, a: strand(a, t),
                               (False, True)), 'hair', 'head')
-    for i in range(150):
-        a = tau*i/150-pi
-        t = rng.uniform(-.064, .055)
-        path = [strand(a+.025*sin(j*1.3+i), t+j*(1-t)/10) for j in range(11)]
-        key = rng.choice(('hair_sun', 'hair', 'hair_shade', 'hair_sun'))
-        s.wire('Crop', key, path, [.0003+.0009*sin(pi*j/10) for j in range(11)],
-               'head', 5)
+    for i in range(122):
+        a = tau*i/122-pi
+        t = rng.uniform(-.19, .055)
+        path = [strand(a+.025*sin(j*1.8+i), t+j*(1-t)/7) for j in range(8)]
+        key = rng.choice(('hair_sun', 'hair', 'hair_shade', 'hair'))
+        s.wire('Crop', key, path, [.00018+.00054*sin(pi*j/7) for j in range(8)],
+               'head', 3)
     s.group = 'hat'
     for side, _ in SIDES:
         for i in range(10):
@@ -191,6 +201,10 @@ def expression(s):
     for side, _ in SIDES:
         crease([(side*x, y) for x, y in [(.017, 1.676), (.031, 1.672),
                                           (.043, 1.674), (.049, 1.679)]], .00065)
+        if not s.mbrock:
+            crease([(side*x, y) for x, y in [(.014, 1.685), (.023, 1.690),
+                                              (.035, 1.691), (.048, 1.685)]],
+                   .00065, 'fold')
         if s.marcel:
             for i in range(3):
                 crease([(side*.044, 1.681), (side*.052, 1.68-.003*i),
@@ -213,19 +227,22 @@ def expression(s):
         head = s.layers['smile'].objects['Portrait'].data
         skin = BVHTree.FromPolygons([v.co for v in head.vertices],
                                    [p.vertices[:] for p in head.polygons])
-        for i in range(520):
+        for i in range(790):
             x = rng.uniform(-.043, .043)
             y = rng.uniform(1.578, 1.60)
             if i < 120:
                 x *= .58
                 y = rng.uniform(1.625, 1.631)
+            elif i >= 520:
+                x = rng.choice((-1, 1))*rng.uniform(.034, .060)
+                y = rng.uniform(1.590, 1.619)
             hit, normal, _, _ = skin.ray_cast((x, -.2, y), (0, 1, 0))
             if hit is None:
                 continue
             p = V((x, y, -hit.y))
             n = V((normal.x, normal.z, -normal.y))
             q = p+n*.00074-Y*.00094
-            whiskers.append(sweep([p-n*.0002, q], [.00032, .00009], 4))
+            whiskers.append(sweep([p-n*.0002, q], [.00034, .00009], 3))
         s.add('Whiskers', merge(*whiskers), 'whisker', 'head', morph=bite)
 
 
@@ -243,6 +260,8 @@ def features(s):
     # Apply the same sculpt to the neutral and open mouth and to details
     # laid on the skin. Keep the neck seam on the shirt's original ring.
     for part in ('smile', 'eyes', 'face', 'hair', 'hat', 'shades'):
+        if part == 'shades' and not (s.marcel or s.mbrock):
+            continue  # Keep Cecilia's frames rigid over the lifted cheeks.
         for obj in list(s.layers[part].objects):
             if (s.mbrock or s.marcel) and obj.name.startswith(
                     ('Stud', 'Drop', 'Silver drop', 'Chain')):
@@ -256,42 +275,75 @@ def features(s):
             sets = [mesh.vertices]
             if mesh.shape_keys:
                 sets.extend(key.data for key in mesh.shape_keys.key_blocks)
+            eye = part == 'eyes' and not obj.name.startswith(('Brow', 'Expression'))
+            if obj.name.startswith('Smile'):
+                rest = [v.co.z for v in mesh.vertices]
             for points in sets:
-                for v in points:
+                for i, v in enumerate(points):
                     x, z, y = v.co
-                    if part == 'eyes' and not obj.name.startswith(('Brow', 'Expression')):
+                    if eye:
                         # Bend both lids and the whites around the eye socket.
                         z += .49*(abs(x)-.031)-.0016
                     jaw = gauss(y-1.593, .035)
                     nose = gauss(y-1.651, .027)*gauss(x, .014)*smooth(-.08, -.11, z)
+                    if not s.mbrock:
+                        # Shorten the midface, keeping the teeth, lips and
+                        # their open-jaw targets in the same moving frame.
+                        front = smooth(-.025, -.070, z)
+                        lift = smooth(1.57, 1.604, y)*smooth(1.678, 1.624, y)*front
+                        lip = gauss(y-1.615, .014)*smooth(.057, .031, abs(x))*front
+                        corner = smooth(.009, .029, abs(x))
+                        # Pull the corners into the fold, leaving a full
+                        # cheek just outside it. One side leads the smile.
+                        fold = abs(x)-.030+.62*(y-1.617)
+                        pad = gauss(y-1.625, .017)*front
+                        z += (.0035 if s.marcel else .002)*gauss(fold, .005)*pad
+                        z -= (.006 if s.marcel else .004)*gauss(fold-.011, .010)*pad
+                        y += (.009 if s.marcel else .008)*lift+.034*x*lip
+                        z += .004*lip-.003*gauss(y-1.602, .014)*front
+                        if obj.name.startswith('Lower lip'):
+                            y -= (.0045 if s.marcel else .002)*lip*(1-corner)
+                        elif obj.name.startswith('Smile'):
+                            # Widen the opening without scaling jaw travel.
+                            y += (.55*(rest[i]-1.615)-.0017)*(1-corner)
+                        elif obj.name.startswith('Incisor'):
+                            y += .32*(v.co.z-1.615)*(1-corner)-.001
+                            z += .00035*corner
+                        # The cheek pushes the lower lid up in a smile.
+                        # Weight the outside corner more than the tear duct.
+                        if eye:
+                            t = (abs(x)-.031)/.014
+                            y = 1.683+(y-1.683)*(.77 if s.marcel else .79)
+                            y += .0014*(1-t*t)-(.0025 if s.marcel else .0008)*t
+                            if obj.name.startswith(('Iris', 'Pupil', 'Catchlight')):
+                                x *= .985
+                                z -= .0006
+                        if obj.name.startswith('Brow'):
+                            y -= .005*smooth(.025, .058, abs(x))
+                            y -= .003*gauss(abs(x)-.023, .012)
+                        y -= .005*gauss(y-1.684, .016)*front
                     if s.marcel:
                         # Broad temples, high cheek pads, a deep bridge and a
                         # square chin. Lift the cheeks into the lower lids.
-                        front = smooth(-.025, -.070, z)
-                        cheek = gauss(abs(x)-.043, .021)*gauss(y-1.651, .023)*front
-                        grin = gauss(y-1.614, .016)*smooth(-.063, -.092, z)
-                        eye = gauss(y-1.682, .012)*front
-                        z -= .009*nose+.008*cheek+.004*jaw
-                        z -= .005*gauss(y-1.701, .010)*front
-                        y += .006*grin*gauss(abs(x)-.029, .014)+.004*cheek
-                        y -= .008*jaw+.32*eye*(y-1.682)
-                        y -= .003*gauss(y-1.702, .011)*front
+                        cheek = gauss(abs(x)-.043, .021)*gauss(y-1.659, .022)*front
+                        z -= .005*nose+.014*cheek+.009*jaw
+                        z -= .010*gauss(y-1.695, .012)*front
+                        y += .0035*lip*corner+.004*cheek
+                        y -= .010*jaw+.005*gauss(y-1.702, .011)*front
                         if obj.name.startswith('Brow'):
-                            y += .35*(y-1.699)+.005*gauss(abs(x)-.014, .014)
-                        if obj.name.startswith(('Upper lip', 'Lower lip')):
-                            y = 1.612+(y-1.612)*.82
-                        x *= 1+.065*smooth(1.49, 1.55, y)+.095*jaw+.10*grin
-                        x *= 1+.15*gauss(y-1.54, .047)+.035*gauss(y-1.736, .038)
+                            y += .58*(y-1.695)+.002*gauss(abs(x)-.014, .014)
+                            z -= .001
+                        x *= 1+.025*smooth(1.49, 1.55, y)-.04*jaw+.20*lip
+                        x *= 1+.18*gauss(y-1.54, .047)+.40*nose
                     elif s.mbrock:
                         x *= 1+.055*smooth(1.49, 1.55, y)+.14*jaw+.13*gauss(y-1.55, .032)
                         z -= .007*nose+.006*jaw
                         y -= .009*jaw+.002*gauss(y-1.615, .012)*gauss(x, .019)
                     else:
-                        grin = gauss(y-1.615, .014)*smooth(-.065, -.093, z)
-                        cheek = gauss(abs(x)-.042, .021)*gauss(y-1.655, .020)*smooth(-.03, -.07, z)
-                        x *= 1+.038*jaw+.14*grin+.04*cheek
-                        y += .007*grin*gauss(abs(x)-.029, .014)+.003*cheek-.004*jaw
-                        z -= .004*nose+.005*cheek+.003*jaw
+                        cheek = gauss(abs(x)-.042, .021)*gauss(y-1.657, .020)*front
+                        x *= 1+.065*jaw+.14*lip+.045*cheek+.10*nose
+                        y += .0005*lip*corner+.005*cheek-.003*jaw
+                        z -= .009*cheek+.007*jaw
                         if y > 1.71:
                             y -= .009*smooth(1.71, 1.79, y)
                     v.co = x, z, y
@@ -473,6 +525,8 @@ def build(name):
     s.marcel = name == 'marcel'
     PALETTE.update(cotton=('c5def2', 'linen'), porcelain=('e7f3ff', 'plain'),
                    whisker=('b49e94', 'hair'), brow=('735342', 'hair'))
+    PALETTE.update(teeth=('f5e4ce' if s.mbrock else 'dfc9b2', 'plain'),
+                   sclera=('ffead4' if s.mbrock else 'd8c4b6', 'plain'))
     PALETTE.update(ink=('17171d', 'plain'), rubber=('29292b', 'plain'),
                    upper=('765336' if s.mbrock else '222328', 'leather'),
                    canvas=('c39156', 'twill'), stubble=('74564b', 'hair'),
