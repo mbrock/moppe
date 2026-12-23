@@ -8,8 +8,8 @@
 namespace moppe::game::mbrock_model {
   inline constexpr auto rest_frames = hiker_model::rest_frames;
 
-  inline constexpr model_mesh::Mesh body { "mbrock", 0u,     57321u,
-                                           0u,       99120u, true };
+  inline constexpr model_mesh::Mesh body { "mbrock", 0u,      61201u,
+                                           0u,       101212u, true };
   inline constexpr model_mesh::Mesh legs {
     "mbrock", 0u, 2112u, 0u, 3848u, true
   };
@@ -27,21 +27,21 @@ namespace moppe::game::mbrock_model {
                                              28952u,   6248u,  true };
   inline constexpr model_mesh::Mesh face { "mbrock", 19717u, 1930u,
                                            35200u,   3708u,  true };
-  inline constexpr model_mesh::Mesh smile { "mbrock", 21647u, 17794u,
-                                            38908u,   31268u, true };
-  inline constexpr model_mesh::Mesh eyes { "mbrock", 39441u, 1088u,
-                                           70176u,   2032u,  true };
-  inline constexpr model_mesh::Mesh hair { "mbrock", 40529u, 15224u,
-                                           72208u,   23936u, true };
-  inline constexpr model_mesh::Mesh hat { "mbrock", 55753u, 336u,
-                                          96144u,   532u,   true };
-  inline constexpr model_mesh::Mesh shades { "mbrock", 56089u, 1232u,
-                                             96676u,   2444u,  true };
+  inline constexpr model_mesh::Mesh smile { "mbrock", 21647u, 19094u,
+                                            38908u,   32388u, true };
+  inline constexpr model_mesh::Mesh eyes { "mbrock", 40741u, 3540u,
+                                           71296u,   5752u,  true };
+  inline constexpr model_mesh::Mesh hair { "mbrock", 44281u, 13424u,
+                                           77048u,   19268u, true };
+  inline constexpr model_mesh::Mesh hat { "mbrock", 57705u, 2096u,
+                                          96316u,   2132u,  true };
+  inline constexpr model_mesh::Mesh shades { "mbrock", 59801u, 1400u,
+                                             98448u,   2764u,  true };
   inline constexpr std::array parts { &legs, &feet,   &arms,  &grip,  &dress,
                                       &belt, &collar, &face,  &smile, &eyes,
                                       &hair, &hat,    &shades };
 
-  inline constexpr std::array<const char*, 43> palette_names {
+  inline constexpr std::array<const char*, 45> palette_names {
     "binding", "skin",        "shorts",      "leather_worn", "ink",
     "rubber",  "upper",       "sun_00",      "sun_01",       "gold",
     "brass",   "wire",        "jersey_edge", "thread",       "jersey",
@@ -49,11 +49,11 @@ namespace moppe::game::mbrock_model {
     "patina",  "saddle_edge", "silver",      "blush",        "skin_shadow",
     "stubble", "freckle",     "teeth",       "rose",         "mouth",
     "pepper",  "warm_00",     "sun_03",      "sun_04",       "lips",
-    "hair",    "eye_light",   "sclera",      "eyelash",      "iris",
-    "pupil",   "hair_sun",    "hair_shade",
+    "brow",    "hair_shade",  "eye_light",   "eyelash",      "fold",
+    "iris",    "pupil",       "sclera",      "hair",         "hair_sun",
   };
 
-  inline constexpr std::array<render::SurfaceDetail, 43> surfaces {
+  inline constexpr std::array<render::SurfaceDetail, 45> surfaces {
     render::SurfaceDetail::Twill,   render::SurfaceDetail::Skin,
     render::SurfaceDetail::Twill,   render::SurfaceDetail::Leather,
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
@@ -72,7 +72,8 @@ namespace moppe::game::mbrock_model {
     render::SurfaceDetail::Hair,    render::SurfaceDetail::Skin,
     render::SurfaceDetail::Skin,    render::SurfaceDetail::Skin,
     render::SurfaceDetail::Skin,    render::SurfaceDetail::Hair,
-    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Hair,    render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Skin,
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Hair,
     render::SurfaceDetail::Hair,

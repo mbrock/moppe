@@ -8,8 +8,8 @@
 namespace moppe::game::cecilia_model {
   inline constexpr auto rest_frames = hiker_model::rest_frames;
 
-  inline constexpr model_mesh::Mesh body { "cecilia", 0u,     52779u,
-                                           0u,        90688u, true };
+  inline constexpr model_mesh::Mesh body { "cecilia", 0u,     58274u,
+                                           0u,        98568u, true };
   inline constexpr model_mesh::Mesh legs {
     "cecilia", 0u, 2624u, 0u, 4744u, true
   };
@@ -31,12 +31,12 @@ namespace moppe::game::cecilia_model {
                                             40780u,    21432u, true };
   inline constexpr model_mesh::Mesh eyes { "cecilia", 34345u, 3640u,
                                            62212u,    5944u,  true };
-  inline constexpr model_mesh::Mesh hair { "cecilia", 37985u, 10578u,
-                                           68156u,    15340u, true };
-  inline constexpr model_mesh::Mesh hat { "cecilia", 48563u, 2984u,
-                                          83496u,    4748u,  true };
-  inline constexpr model_mesh::Mesh shades { "cecilia", 51547u, 1232u,
-                                             88244u,    2444u,  true };
+  inline constexpr model_mesh::Mesh hair { "cecilia", 37985u, 15905u,
+                                           68156u,    22900u, true };
+  inline constexpr model_mesh::Mesh hat { "cecilia", 53890u, 2984u,
+                                          91056u,    4748u,  true };
+  inline constexpr model_mesh::Mesh shades { "cecilia", 56874u, 1400u,
+                                             95804u,    2764u,  true };
   inline constexpr std::array parts { &legs, &feet,   &arms,  &grip,  &dress,
                                       &belt, &collar, &face,  &smile, &eyes,
                                       &hair, &hat,    &shades };

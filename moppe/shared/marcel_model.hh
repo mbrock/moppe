@@ -8,8 +8,8 @@
 namespace moppe::game::marcel_model {
   inline constexpr auto rest_frames = hiker_model::rest_frames;
 
-  inline constexpr model_mesh::Mesh body { "marcel", 0u,     54207u,
-                                           0u,       92310u, true };
+  inline constexpr model_mesh::Mesh body { "marcel", 0u,     59021u,
+                                           0u,       98258u, true };
   inline constexpr model_mesh::Mesh legs {
     "marcel", 0u, 7240u, 0u, 13440u, true
   };
@@ -27,21 +27,21 @@ namespace moppe::game::marcel_model {
                                              35164u,   9608u,  true };
   inline constexpr model_mesh::Mesh face { "marcel", 24606u, 1930u,
                                            44772u,   3708u,  true };
-  inline constexpr model_mesh::Mesh smile { "marcel", 26536u, 16226u,
-                                            48480u,   27272u, true };
-  inline constexpr model_mesh::Mesh eyes { "marcel", 42762u, 3920u,
-                                           75752u,   6472u,  true };
-  inline constexpr model_mesh::Mesh hair { "marcel", 46682u, 6335u,
-                                           82224u,   8474u,  true };
-  inline constexpr model_mesh::Mesh hat { "marcel", 53017u, 940u,
-                                          90698u,   1120u,  true };
-  inline constexpr model_mesh::Mesh shades { "marcel", 53957u, 250u,
-                                             91818u,   492u,   true };
+  inline constexpr model_mesh::Mesh smile { "marcel", 26536u, 16326u,
+                                            48480u,   27464u, true };
+  inline constexpr model_mesh::Mesh eyes { "marcel", 42862u, 4020u,
+                                           75944u,   6664u,  true };
+  inline constexpr model_mesh::Mesh hair { "marcel", 46882u, 10949u,
+                                           82608u,   14038u, true };
+  inline constexpr model_mesh::Mesh hat { "marcel", 57831u, 940u,
+                                          96646u,   1120u,  true };
+  inline constexpr model_mesh::Mesh shades { "marcel", 58771u, 250u,
+                                             97766u,   492u,   true };
   inline constexpr std::array parts { &legs, &feet,   &arms,  &grip,  &dress,
                                       &belt, &collar, &face,  &smile, &eyes,
                                       &hair, &hat,    &shades };
 
-  inline constexpr std::array<const char*, 43> palette_names {
+  inline constexpr std::array<const char*, 44> palette_names {
     "shorts",    "binding",   "leather_worn", "ink",         "rubber",
     "upper",     "skin",      "sun_00",       "sun_01",      "gold",
     "brass",     "wire",      "jersey_edge",  "thread",      "cotton",
@@ -50,10 +50,10 @@ namespace moppe::game::marcel_model {
     "teeth",     "rose",      "mouth",        "warm_00",     "sun_03",
     "sun_04",    "lips",      "whisker",      "brow",        "hair_shade",
     "eye_light", "fold",      "eyelash",      "iris",        "pupil",
-    "sclera",    "hair",      "hair_sun",
+    "sclera",    "salt",      "hair_sun",     "hair",
   };
 
-  inline constexpr std::array<render::SurfaceDetail, 43> surfaces {
+  inline constexpr std::array<render::SurfaceDetail, 44> surfaces {
     render::SurfaceDetail::Twill,   render::SurfaceDetail::Twill,
     render::SurfaceDetail::Leather, render::SurfaceDetail::Plain,
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Leather,
@@ -75,7 +75,7 @@ namespace moppe::game::marcel_model {
     render::SurfaceDetail::Skin,    render::SurfaceDetail::Plain,
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Hair,
-    render::SurfaceDetail::Hair,
+    render::SurfaceDetail::Hair,    render::SurfaceDetail::Hair,
   };
 }
 
