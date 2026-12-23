@@ -79,10 +79,25 @@ namespace moppe::game {
           const auto& tent = hola::tents[n];
           const auto f = site.room (n);
           const int r = tent.radius;
-          if (plan)
-            span (plan->landings[n],
-                  f.world (displacement ({}, 159 * mm, r * mm)),
-                  false);
+          if (plan) {
+            // Carry the boards over the convex shoulder between pads.
+            // The two thresholds stay flush even on a descending run.
+            const auto start = plan->landings[n];
+            const auto door = f.world (displacement ({}, 159 * mm, r * mm));
+            const auto run = moppe::plan (door) - moppe::plan (start);
+            auto last = start;
+            for (int j = 1; j < 4; ++j) {
+              const auto p = moppe::plan (start) + run * j / 4;
+              const auto line =
+                y_of (start) + (y_of (door) - y_of (start)) * j / 4;
+              const auto ground = meters_t (land.ground (p).delta_from_zero ());
+              const auto next =
+                at_height (p, std::max (line, ground + 180 * mm));
+              span (last, next, false);
+              last = next;
+            }
+            span (last, door, false);
+          }
           slab (f, 0, 0, 160, 2 * r, 2 * r);
           for (int i = 1; i < hola::panels - 1; ++i) {
             const auto wall = turned (f, (i + .5f) * hola::turn);

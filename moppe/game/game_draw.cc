@@ -915,8 +915,29 @@ namespace moppe {
                       1.f * u::m);
         }
       }
-      if (const auto& s = m_places.riga.hola)
-        tend (s->plot, 0, 0, 50000, 40000, 2500);
+      if (const auto& s = m_places.riga.hola) {
+        if (const auto& t = s->terraces) {
+          tend (s->plot, 4300, 4500, 35000, 9600, 1500);
+          tend (s->plot, -5000, -5500, 12000, 11600, 1200);
+          tend (t->lodge, -5500, 14600, 15400, 11000, 1200);
+          for (std::size_t i = 0; i < t->rooms.size (); ++i) {
+            const auto& f = t->rooms[i];
+            const auto r = hola::tents[i].radius * hola::mm;
+            floors.add (f.at, f.forward, r, r, 1.5f * u::m);
+          }
+          if (!t->pier.empty ()) {
+            const auto half =
+              length (plan (t->pier.back ()) - plan (t->pier.front ())) / 2;
+            floors.add (t->pier.front (),
+                        s->facing,
+                        1.15f * u::m,
+                        half,
+                        .3f * u::m,
+                        half);
+          }
+        } else
+          tend (s->plot, 0, 0, 50000, 40000, 2500);
+      }
       if (const auto& s = m_places.riga.kalna) {
         tend (s->house, 0, 0, 7240, 11900, 15000);
         tend (yard::room (*s, yard::store), 0, 674, 6210, 4900, 12600);
