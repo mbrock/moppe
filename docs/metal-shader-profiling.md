@@ -109,8 +109,10 @@ the MetalFX service. Set `--resolve shader`, `--resolve metalfx` or
 `--resolve auto` to choose explicitly.
 
 Read `drawable` in `timings.json` for the actual pixels. macOS can make a
-window smaller than requested. `scene_sizes` records the size at the end
-of each 120-frame block. In `instruments_gpu_active`, `over_60hz_frames`
+window smaller than requested. `viewport` excludes the black bars on a
+wide screen. Both sizes come from the latest completed timing block.
+`scene_sizes` records the internal size at the end of each 120-frame
+block. In `instruments_gpu_active`, `over_60hz_frames`
 counts complete frames with more than 16⅔ ms of active GPU work and
 `over_15ms_frames` counts those above the controller's 60 Hz target.
 These numbers exclude CPU stalls, presentation and idle gaps. Do not
@@ -1388,3 +1390,56 @@ The [replayable probe and crop comparison](https://github.com/mbrock/moppe/tree/
 are on the experiment branch. The packing figures are allocated memory
 for these texture formats. The timing and visual results are specific
 to the tested M5 scenes.
+
+
+### Fullscreen play
+
+Use the display and graphics settings that the game sees during play.
+The window stays inactive. Keep the world cache and display the same
+between builds and run only one copy at a time.
+
+```sh
+out=$(tools/media-dir fps-study) || exit 1
+df -h "$HOME" "$out"
+cmake --build build --target moppe
+for scene in trailhead ride rally-start rally shuttle; do
+  tools/record-slot tools/metal-scene "$scene" "$out/$scene" \
+    --fullscreen --adaptive --frame-costs --frames 1800
+done
+```
+
+These routes use the 80 km world at 4,096 samples. `ride` uses the road
+and seed above. The other four use seed 123 at 09:24 in fair weather.
+`rally-start` stays on the grid, `rally` drives the course and `shuttle`
+crosses into the lunar world. Use `--frames 9000` for about 150 seconds
+at 60 Hz. The fullscreen warmup includes at least 120 submitted play
+frames. Check the first resolution changes in `game.log` separately.
+
+For the frame rate the player saw, read `presentation`. Check the
+slowest intervals as well as the mean. `gpu_elapsed` measures work
+that can overlap adjacent intervals. A single GPU frame over 16.67 ms
+may still arrive on time. Compare `scene_frames` and `viewport` to see
+where the controller spent the available time. For a test with the
+backing density pinned on a 2× display, prefix the command with
+`MOPPE_PIXELDENSITY=2`. To test a fixed input instead, omit `--adaptive`
+and supply `--render-scale` and `--realtime`.
+
+### Separating road cost from display cost
+
+On the 16-core M2 Pro with a 7680×2160 desktop at 120 Hz, the original
+full-screen view used the middle 3840×2160 pixels. Reducing the scene
+alone left the full-size passes intact. At the 80 km trailhead the
+original 1320×742 scene averaged 35.4 ms of GPU time. Disabling just
+the tessellated tread with `MOPPE_TREAD_TILES=0` gave 33.8 ms. That
+switch leaves the road search, ribbons and material work in place.
+Keeping the tread and forcing the portable resolve allowed a 720×404
+scene, but even that cost 22.9 ms at the original output size.
+
+The main comparison uses the automatic controller. For a comparison
+at equal input and output sizes, use the same explicit density and
+render scale on both builds. That also disables the automatic detail
+changes. Compare the GPU times alongside the displayed rates.
+For example, on the M5 at 960×540 into 1920×1080, the road index,
+specialized field shader and forest changes took the trailhead from
+19.2 to 17.5 ms and the forest ride from 16.6 to 15.5 ms before the
+additional changes to distant ribbons.

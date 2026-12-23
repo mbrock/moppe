@@ -1291,15 +1291,32 @@ build, test, and change the code; read this when working on a feature.
     On a Mac or PC with hardware ray queries, trees and parked cars
     can cast shadows into the beam. The WebGPU version uses the ground
     and the visible scene.
-  - Dynamic resolution (`moppe/render/dynamic_resolution.hh`): play
-  normally targets 60 frames a second by drawing the scene smaller, down
-  to three eighths of its ordinary width and height, and gives the size
-  back when it can. The portable launcher selects the Deck preset on
-  Steam Deck. It paces play at 30 fps and keeps at least 22/32 of each
-  native dimension at 1280×800 (see [Steam Deck](steam-deck.md)).
-  An explicit render scale, a capture, and a recording keep a fixed size
-  independent of the machine's speed. `MOPPE_NHAL_TIMINGS=1` reports the
-  scene's size with the passes.
+  - Dynamic resolution in `moppe/render/dynamic_resolution.hh` aims
+    for 60 fps. It lowers the 3D resolution in steps of 1/32 and raises
+    it again when the GPU has time. In ordinary play on a Mac with
+    MetalFX, sustained pressure also switches to the portable resolve,
+    hands trees and grass to their simpler shapes sooner and skips
+    motion blur and mild defocus. Near shadows cover half the usual
+    width with the same number of texels. The far map takes over
+    outside this region. The near road surface keeps its relief,
+    tyre contact and loose gravel.
+  - If the smallest scene still misses the budget on a large display,
+    the Mac can reduce output to 1080 pixels high. On an ultrawide
+    screen the 16∶9 play area is then 1920×1080. The HUD uses the
+    output pixels. The scene keeps at least 450 lines where the
+    available input allows. Output stays reduced until a display
+    change or restart to avoid repeatedly reallocating the history.
+    `MOPPE_PIXELDENSITY` pins the density limit instead.
+  - If the GPU still takes more than 1/48 s per frame for eight
+    consecutive measurement windows at the floor, ordinary Mac play
+    paces at 30 fps. Four windows below about 19 ms bring back 60.
+    `MOPPE_FPS_REPORT=1` logs the loop and the slowest step.
+    [Full-screen measurements](metal-shader-profiling.md#fullscreen-play)
+    include actual display times, scene sizes and GPU costs.
+  - The portable launcher selects the Deck preset on Steam Deck.
+    It paces play at 30 fps and keeps at least 22/32 of each native
+    dimension at 1280×800 (see [Steam Deck](steam-deck.md)). An explicit
+    render scale, a capture and a recording keep a fixed size.
 - Two forest-light choices, on by default on the desktop. A sweep of the
   crowns within about 240 m finds the skylight that reaches the ground at
   2 m a cell (`moppe/renderer/world/near_canopy.hh`); the world's own map

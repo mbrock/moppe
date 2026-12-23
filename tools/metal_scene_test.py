@@ -12,6 +12,23 @@ presentations = functions["presentation_report"]
 
 
 class MetalSceneTest(unittest.TestCase):
+    def test_fullscreen_rides_can_adapt_to_the_actual_display(self):
+        setup = functions["scene_options"]
+        env = {}
+        self.assertIn("--windowed", setup("ride", "960x540", env))
+        self.assertEqual(env["MOPPE_PIXELDENSITY"], "2")
+        for scene in ("ride", "trailhead", "rally-start", "rally", "shuttle"):
+            env = {}
+            options = setup(scene, None, env)
+            self.assertIn("--inactive", options)
+            self.assertIn("--fullscreen", options)
+            self.assertNotIn("--window-size", options)
+            self.assertNotIn("MOPPE_PIXELDENSITY", env)
+            self.assertEqual(options[options.index("--world-size") + 1], "80")
+        env = {"MOPPE_PIXELDENSITY": "1"}
+        setup("ride", None, env)
+        self.assertEqual(env["MOPPE_PIXELDENSITY"], "1")
+
     def test_fixed_scene_uses_wall_time_and_excludes_warmup_size(self):
         samples = [(300, "0x0", "hardware")]
         for frame in range(600):

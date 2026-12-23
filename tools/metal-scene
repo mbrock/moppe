@@ -28,13 +28,33 @@ SCENES = {
     # A bike joins the highway on the wooded side of the bus loop.
     "ride": dict(MOPPE_POINT="cruise", MOPPE_CRUISE_MACHINE="bike",
                  MOPPE_DEMO_ROAD="83274", MOPPE_CLOCK="14.5",
-                 MOPPE_ROUTE_GRAPH="1", MOPPE_OROGENY="gpu",
-                 MOPPE_PIXELDENSITY="2"),
+                 MOPPE_ROUTE_GRAPH="1", MOPPE_OROGENY="gpu"),
+    "trailhead": dict(MOPPE_CLOCK="9.4"),
+    "rally-start": dict(MOPPE_DEMO="rally-start", MOPPE_CLOCK="9.4"),
+    "rally": dict(MOPPE_DEMO="rally", MOPPE_CLOCK="9.4"),
+    "shuttle": dict(MOPPE_DEMO="nasa_shuttle", MOPPE_CLOCK="9.4"),
     "walk": dict(MOPPE_DEMO="forest", MOPPE_WALK="walk",
                  MOPPE_WALK_CAMERA="eyes"),
     "flight": dict(MOPPE_OPENING="flight", MOPPE_FLYOVER_SECONDS="120"),
     "boat": dict(MOPPE_DEMO="boat"),
 }
+
+
+def scene_options(scene, size, env):
+    env.update(SCENES[scene])
+    large = scene in ("ride", "trailhead", "rally-start", "rally", "shuttle")
+    options = ["--seed", "129" if scene == "ride" else "123",
+               "--world-size", "80" if large else "10",
+               "--terrain-resolution", "4096"]
+    if size is None:
+        # Allow the game's own display budget. An explicit pixel density
+        # pins the backing scale, including on an ultrawide display.
+        return options + ["--fullscreen", "--inactive"]
+    if scene == "ride":
+        env["MOPPE_PIXELDENSITY"] = "2"
+    if large:
+        options.append("--inactive")
+    return options + ["--windowed", "--window-size", size]
 
 
 def studio(socket_path, **request):
@@ -277,12 +297,7 @@ def measure(scene, out, capture, breakdown, system_trace, scratch, *,
     for selector in ("MOPPE_DEMO", "MOPPE_WALK", "MOPPE_WALK_CAMERA",
                      "MOPPE_POINT", "MOPPE_DEMO_POST"):
         env.pop(selector, None)
-    env.update(SCENES[scene])
-    seed, km = ("129", "80") if scene == "ride" else ("123", "10")
-    options = ["--seed", seed, "--world-size", km, "--terrain-resolution",
-               "4096", "--windowed", "--window-size", size]
-    if scene == "ride":
-        options.append("--inactive")
+    options = scene_options(scene, size, env)
     if realtime:
         for key in ("MOPPE_VIDEO", "MOPPE_VIDEO_START", "MOPPE_CONTROL_FILE"):
             env.pop(key, None)
@@ -312,6 +327,8 @@ def measure(scene, out, capture, breakdown, system_trace, scratch, *,
             blocks = 0
             sums = defaultdict(float)
             drawable = None
+            viewport = None
+            playing = 0
             sizes = []
             samples = []
             serials = []
@@ -333,6 +350,8 @@ def measure(scene, out, capture, breakdown, system_trace, scratch, *,
                     match = re.search(r"(\d+x\d+) pixels at", line)
                     if match:
                         drawable = match[1]
+                if line.startswith("moppe: NHAL viewport "):
+                    viewport, drawable = line.split()[3::2]
                 if line.startswith("moppe: world ready "):
                     if scene == "walk":
                         studio(sock, cmd="teleport", x=9539.3, z=1985.7,
@@ -351,6 +370,8 @@ def measure(scene, out, capture, breakdown, system_trace, scratch, *,
                     if len(fields) != 7:
                         raise ValueError("missing scene extent. Rebuild the game")
                     sample = int(fields[3]), fields[5], fields[6]
+                    if sample[1] != "0x0":
+                        playing += 1
                     if blocks == 0:
                         samples = [sample]
                         serials = [serial]
@@ -359,6 +380,10 @@ def measure(scene, out, capture, breakdown, system_trace, scratch, *,
                         serials.append(serial)
                     serial = None
                 if not line.startswith("moppe: NHAL GPU ms:"):
+                    continue
+                # The first block can include the end of the loading
+                # screen. Let fullscreen play settle for a whole block.
+                if size is None and playing < BLOCK:
                     continue
                 blocks += 1
                 if system_trace and blocks == 1:
@@ -402,7 +427,8 @@ def measure(scene, out, capture, breakdown, system_trace, scratch, *,
                           frames=frames, adaptive=adaptive, resolve=resolve,
                           simulation_clock="display" if realtime else "video",
                           render_scale=None if adaptive else scale,
-                          window=size, drawable=drawable, scene_sizes=sizes,
+                          window=size or "fullscreen", drawable=drawable,
+                          viewport=viewport, scene_sizes=sizes,
                           mean_ms={k: v / measured_blocks
                                    for k, v in sums.items()})
             if capture:
@@ -459,8 +485,11 @@ def main():
     resolution.add_argument("--render-scale", type=float, default=0.5,
                             help="lock the scene to a fraction of drawable "
                                  "dimensions (0.25 to 1, default 0.5)")
-    parser.add_argument("--window-size", default="960x540", metavar="WxH",
+    window = parser.add_mutually_exclusive_group()
+    window.add_argument("--window-size", default="960x540", metavar="WxH",
                         help="window dimensions in points")
+    window.add_argument("--fullscreen", action="store_true",
+                        help="use the current display and its backing scale")
     parser.add_argument("--resolve", choices=("auto", "metalfx", "shader"),
                         help="override temporal reconstruction")
     args = parser.parse_args()
@@ -491,7 +520,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="moppe-", dir="/tmp") as tmp:
         measure(args.scene, out, args.capture, args.breakdown,
                 args.system_trace, Path(tmp), adaptive=args.adaptive,
-                scale=args.render_scale, size=args.window_size, resolve=resolve,
+                scale=args.render_scale, resolve=resolve,
+                size=None if args.fullscreen else args.window_size,
                 frames=args.frames, realtime=args.realtime,
                 costs=args.frame_costs, capture_at=args.capture_at or 3 * BLOCK)
     print(out)
