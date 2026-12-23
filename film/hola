@@ -24,6 +24,21 @@ take() {
 }
 touch "$work/list"
 case $roll in
+  cove)
+    # The common and the baths on the same land as the site survey.
+    unset MOPPE_HOLA
+    export MOPPE_OROGENY=cpu MOPPE_DAY=0
+    MOPPE_OPENING="$PWD/film/hola-cove.shots" take opening 16.85 0 32
+    MOPPE_OPENING_TIME_LAPSE=1 MOPPE_DAY=2.1 \
+      MOPPE_OPENING="$PWD/film/hola-inlet.shots" take opening 5.35 0 12
+    MOPPE_WALK_CAMERA=arrival MOPPE_WEATHER=mist take hola 17.86 0 6
+    MOPPE_HUD=play MOPPE_HOLA_STOP=1 MOPPE_WALK_START_ONLY=1 MOPPE_POINT=reel \
+      take hola-play 16.6 0 8
+    take hola-play 16.75 0 4
+    MOPPE_HOLA_STOP=6 take hola-play 16.9 0 4
+    MOPPE_OPENING_TIME_LAPSE=1 MOPPE_DAY=2.5 \
+      MOPPE_OPENING="$PWD/film/hola-blue.shots" take opening 17.38 0 11
+    ;;
   arrival)
     export MOPPE_WALK_CAMERA=arrival MOPPE_DAY=0
     MOPPE_WEATHER=mist take hola 17.95 0 6

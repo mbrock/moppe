@@ -562,6 +562,9 @@ build, test, and change the code; read this when working on a feature.
     `MOPPE_HOLA_STOP` selects the first stop (0–10). To click a shower
     and choose the icy setting on its dial, run with
     `MOPPE_HOLA_STOP=1 MOPPE_WALK_START_ONLY=1 MOPPE_POINT=reel`.
+  - `tools/record OUT.mp4 hola-cove` films the protected shore, the
+    walk from the Caddy and the baths for [The Common](../film/README.md#hola-sauna).
+    Run `tools/fetch-land` first for the 10 km lake.
 - **Fukušima and Kalna on foot** (`moppe/game/riga_play.cc`). Open the
   travel wheel with `§` or the backtick key, then press `J` for Fukušima
   or `G` for Kalna garden. Both have map pins. Search for `Fukusima`,

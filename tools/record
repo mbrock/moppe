@@ -17,6 +17,7 @@
 # Scenes set the stage; without one the game simply starts in play:
 #   website-*  source reels for the website film (see film/website)
 #   hola-road, hola-day, hola-light, hola-sky  Cinematic rolls (film/hola)
+#   hola-cove   the new common, the baths and the walk from the Caddy
 #   hola-scout, hola-trailer, hola-close  Scouting and earlier rolls
 #   play      on foot at the trailhead, no opening (the default)
 #   rally     drive the gravel circuit with throttle alone
@@ -290,7 +291,7 @@ case $scene in
 esac
 case $scene in
   website-*) exec bash "$root/film/website" "$output" "${scene#website-}" "$size" ;;
-  hola-scout|hola-trailer|hola-close|hola-day|hola-light|hola-sky|hola-road|hola-arrival)
+  hola-scout|hola-trailer|hola-close|hola-day|hola-light|hola-sky|hola-road|hola-arrival|hola-cove)
     exec bash "$root/film/hola" "$output" "${scene#hola-}" "$size" ;;
   play) stage MOPPE_OPENING=none; : "${seconds:=20}" ;;
   rally) stage MOPPE_DEMO=rally; : "${seconds:=18}" ;;

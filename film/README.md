@@ -31,6 +31,19 @@ names above and run the edit locally. See [publishing](../docs/site.md).
 
 ## Hola Sauna
 
+**The Common** follows the headlights to Hola II. The new exterior and
+Adventure shots use the CPU survey of seed 123 on the 10 km map, rendered
+on Chapel at Cinematic quality. The drive and the interior with the stove
+come from the earlier `road` and `day` rolls below. Put those two files and
+`cove.mp4` together in `build/hola`.
+
+```sh
+tools/gpu record hola-cove --seconds 77 --size 1920x1080 --base origin/master
+uv run film/cove.py build/hola
+```
+
+### The Road to Hola
+
 A minute at [Hola Sauna](https://holasauna.com) on Chapel's GPU land,
 seed 123. The Caddy drives the 80 km map at dusk. Cut to the same pickup
 parked at reception on the 10 km lake map. All five [rolls](hola) use

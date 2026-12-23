@@ -1,0 +1,7 @@
+world seed 123 resolution 4096 profile play km 10
+shot shore eye 6998 169.2 5003 heading 155 pitch 1.5 fov 25 hold 5 sway 0 fade 0 truck 6 push 4 pan 4
+shot jetty eye 7025.7 169.8 4979 heading 167.7 pitch 2 fov 40 hold 5 sway 0 fade 0 push 10 rise .5
+shot sun eye 7033 175.4 4914 heading -26 pitch -11 fov 51 hold 5 sway 0 fade 0 truck -3 rise -1.8 push 4 tilt 5
+shot granite eye 7106 174.4 4997 heading -29 pitch -10 fov 52 hold 5 sway 0 fade 0 push 5 rise 2
+shot common eye 6950 234 5073 heading 134 pitch -24 fov 43 hold 7 sway 0 fade 0 push -18 rise 14 tilt -2
+shot reeds eye 6960 175.4 4973 heading 121 pitch -3 fov 28 hold 5 sway 0 fade 0 truck -8 push 5 pan -5
