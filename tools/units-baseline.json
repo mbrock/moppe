@@ -132,8 +132,8 @@
     "Tests": {
       "share": 71.6,
       "files": 195,
-      "typed": 3092,
-      "raw_float": 961,
+      "typed": 3093,
+      "raw_float": 962,
       "raw_vector": 265,
       "escapes": 2764
     },

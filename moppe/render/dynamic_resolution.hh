@@ -165,6 +165,8 @@ namespace moppe::render {
     }
 
   private:
+    static constexpr int max_lod_steps = 3;
+
     void reset_probe () {
       m_steady_windows = 0;
       m_probe_ceiling = steps;
@@ -175,7 +177,11 @@ namespace moppe::render {
                               seconds_t period,
                               bool at_floor,
                               bool adaptive) {
-      if (at_floor && mean > period * 1.06f)
+      // A 17 ms frame on a 60 Hz panel can still cost a refresh.
+      // Give a small miss time to recover on simpler crowns before
+      // asking for a smaller output for the rest of play.
+      const auto threshold = m_lod_steps == max_lod_steps ? 1.f : 1.06f;
+      if (at_floor && mean > period * threshold)
         m_slow_windows = m_severe ? 3 : std::min (3, m_slow_windows + 1);
       else
         m_slow_windows = 0;
@@ -186,7 +192,7 @@ namespace moppe::render {
       if (!adaptive || !at_floor || m_half_rate || mean < period * .88f)
         m_lod_steps = std::max (0, m_lod_steps - 1);
       else if (mean > period)
-        m_lod_steps = std::min (3, m_lod_steps + 1);
+        m_lod_steps = std::min (max_lod_steps, m_lod_steps + 1);
 
       // A sustained drop below 48 fps at minimum detail merits pacing
       // at 30. Give the larger drawable time to yield first. At 30

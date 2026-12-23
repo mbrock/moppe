@@ -376,6 +376,25 @@ MOPPE_TEST (adaptive_play_reduces_crown_detail_only_at_the_floor) {
   MOPPE_CHECK_NEAR (detail (), .60f, 1e-5f);
 }
 
+MOPPE_TEST (adaptive_play_gives_small_misses_time_to_recover) {
+  DynamicResolution dynamic;
+  const auto full = 1.f * proportion[one];
+  const auto feed = [&] (float ms, int frames) {
+    while (frames-- > 0)
+      dynamic.observe (seconds (ms * .001f), sixtieth, full, {}, true);
+  };
+  constexpr auto window = DynamicResolution::window;
+  feed (17, 2 * window + DynamicResolution::in_flight);
+  MOPPE_CHECK (dynamic.under_pressure ());
+  feed (17, 5 * window);
+  MOPPE_CHECK (!dynamic.overloaded ());
+  feed (16, window);
+  MOPPE_CHECK (!dynamic.overloaded ());
+  feed (17, 3 * window);
+  MOPPE_CHECK (dynamic.overloaded ());
+  MOPPE_CHECK (!dynamic.half_rate ());
+}
+
 MOPPE_TEST (adaptive_play_remembers_a_failed_two_step_drop) {
   DynamicResolution dynamic;
   const auto floor = 22.f / 32.f * proportion[one];
