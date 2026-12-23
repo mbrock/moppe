@@ -38,7 +38,7 @@ namespace moppe::garden {
     m_view.hour = o.hour;
     m_view.layer = o.layer;
     m_view.labels = o.labels;
-    m_view.gardener = o.gardener;
+    m_view.avatar = o.avatar;
     m_view.hide_trees = o.hide;
     m_view.hud = o.hud;
     if (!o.reference.empty ()) {

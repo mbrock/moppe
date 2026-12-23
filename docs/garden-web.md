@@ -17,6 +17,9 @@ Right-click or Escape backs out. On a touchscreen, tap, double-tap, hold
 for the action wheel and pinch for zoom. A wide viewport helps with the
 plan controls.
 
+Click the gardener and choose **Change avatar** to walk as Cecilia,
+Marcel, the hiker or the gardener. Press `7` to cycle through them.
+
 Under **Layouts**, download a layout and import it in another browser
 with the same property. Import makes a separate copy. A layout carries
 the property ID and proposals. It depends on the site's terrain,

@@ -74,6 +74,7 @@ if(EMSCRIPTEN)
       ${CMAKE_CURRENT_SOURCE_DIR}/garden/web/library.js
     ASSETS ${garden_groups}
       data/models/gardener data/models/hiker data/models/wayside data/models/riga
+      data/models/cecilia data/models/marcel
       textures/sawn-boards.tga textures/roof-slate.tga textures/roof-shingle.tga
       textures/aggregate.tga textures/folded-sheet.tga textures/grass3.tga
       garden/examples/cottage/site/plot.txt

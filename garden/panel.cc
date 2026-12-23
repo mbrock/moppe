@@ -276,14 +276,17 @@ namespace moppe::garden {
                      std::span<const WheelChoice> choices) {
     paper (1, {}, {});
     const auto layout = w.layout (f.width, f.height);
-    const shared::WheelFace face { w, layout, *m_font, m_shapes, m_text };
+    const bool names = choices.front ().action == Action::avatar;
+    const shared::WheelFace face {
+      w, layout, *m_font, m_shapes, m_text, names
+    };
     const auto radius = layout.radius;
     for (int i = 0; i < w.count (); ++i) {
       const auto& choice = choices[i];
-      face.wedge (i,
-                  m_icons[int (choice.icon)],
-                  choice.label,
-                  radius * (choice.icon == Icon::inspect ? .0112f : .0125f));
+      const auto scale = names                          ? .007f
+                         : choice.icon == Icon::inspect ? .0112f
+                                                        : .0125f;
+      face.wedge (i, m_icons[int (choice.icon)], choice.label, radius * scale);
     }
     if (!layout.paired ())
       face.centre (choices[w.index ()].label,

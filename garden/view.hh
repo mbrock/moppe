@@ -10,10 +10,28 @@
 
 #include <moppe/render/renderer.hh>
 #include <moppe/render/screen.hh>
+#include <moppe/shared/customization.hh>
+
+#include <array>
 
 namespace moppe::garden {
   enum class Mode { plan, orbit, walk, district, scan, garden };
   enum class Layer { terrain, aerial, drone, sun, routes, hose };
+
+  struct WalkerLook {
+    const char* name;
+    game::AvatarCustomization style;
+  };
+  inline constexpr std::array looks {
+    WalkerLook { "Gardener", { .kind = game::AvatarKind::Gardener } },
+    WalkerLook { "Hiker", {} },
+    WalkerLook { "Cecilia",
+                 { .kind = game::AvatarKind::Gardener,
+                   .portrait = game::Portrait::Cecilia } },
+    WalkerLook { "Marcel",
+                 { .kind = game::AvatarKind::Gardener,
+                   .portrait = game::Portrait::Marcel } }
+  };
 
   scale_factor_t panel_scale (points_t width, points_t height);
 
@@ -42,7 +60,7 @@ namespace moppe::garden {
     meters_t orbit_height = .45f * u::m;
     static constexpr meters_t max_height = 18.f * u::m;
     bool labels = true, hide_trees = false, boundary = true;
-    bool gardener = true;
+    std::size_t avatar = 0;
     bool whole_plot = false;
     bool mature_crops = false;
     bool difference = false;

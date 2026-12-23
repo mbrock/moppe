@@ -123,9 +123,7 @@ namespace moppe::garden {
                                         : A::garden);
       break;
     case Key::Seven:
-      m_view.gardener = !m_view.gardener;
-      m_reset = true;
-      say (m_view.gardener ? "Gardener" : "Hiker");
+      act (A::avatar, int ((m_view.avatar + 1) % looks.size ()));
       break;
     case Key::Escape:
       if (m_digger.approaching ())

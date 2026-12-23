@@ -152,8 +152,13 @@ namespace moppe::garden {
       if (m_person.supply ().installed () && !m_person.indoors ())
         add (Icon::drop, "Water supply", A::water);
       change_view ();
+      branch (Icon::approach, "Change avatar", Page::avatars);
       add (Icon::pack, "Layouts", A::layouts);
       add (Icon::controls, "Controls", A::help);
+    } else if (page == Page::avatars) {
+      for (int i = 0; i < int (looks.size ()); ++i)
+        add (Icon::approach, looks[i].name, A::avatar, i);
+      add (Icon::back, "Back", A::close);
     } else if (page == Page::doors) {
       const auto& doors = m_site.interior.doors;
       for (int i = 0; i < int (doors.size ()); ++i)

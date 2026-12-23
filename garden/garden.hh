@@ -110,7 +110,7 @@ namespace moppe::garden {
     void pack ();
     void back ();
     void draw_cursor (render::Renderer&);
-    enum class Page { ground, grow, build, plant, pack, doors };
+    enum class Page { ground, grow, build, plant, pack, doors, avatars };
     void offer (Page page);
     void show ();
     void choose ();

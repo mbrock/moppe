@@ -578,10 +578,7 @@ namespace moppe::garden {
     const auto& tracing = inspect.tracing;
     const bool today = !scan && !photo && !(tracing && tracing->on_image ());
     const bool person = today && view.mode != Mode::district;
-    game::AvatarCustomization style;
-    if (view.gardener)
-      style.kind = game::AvatarKind::Gardener;
-    const game::figure::ScopedAvatar selected (&style);
+    const game::figure::ScopedAvatar selected (&looks[view.avatar].style);
     auto actor = gardener.pose ();
     const Season season (view.day, s.latitude);
     const auto month = season.month ();

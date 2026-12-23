@@ -394,8 +394,9 @@ street main, outdoor kitchen and digger.
   footprint. Set **Roof rise** to zero for a flat roof. Proposed roofs
   are eligible for rain trials alongside the fixed ones.
   The original tap sits at 21% of the barrel height.
-- Gardener is the default. Press `7` to compare with the hiker, or run
-  with `--avatar hiker`. This leaves the game character selection alone.
+- Press `7` to cycle through Gardener (the default), Hiker, Cecilia and
+  Marcel, or start with `--avatar cecilia` or `--avatar marcel`. This
+  leaves the game character selection alone.
 
 ## Try two designs in the same place
 

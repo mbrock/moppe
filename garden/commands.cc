@@ -339,6 +339,11 @@ namespace moppe::garden {
           action == A::site_apply ? Change::apply_site : Change::discard_site;
       }
       return;
+    case A::avatar:
+      m_view.avatar = arg;
+      m_reset = true;
+      say (looks[arg].name);
+      return;
     case A::projects:
     case A::layouts:
     case A::groups:

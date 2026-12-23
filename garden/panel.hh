@@ -20,6 +20,7 @@ namespace moppe::garden {
 
   enum class Action {
     none,
+    avatar,
     projects,
     site_edit,
     site_apply,

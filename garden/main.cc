@@ -8,6 +8,8 @@
 
 #include <moppe/environment.hh>
 
+#include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <iostream>
 #include <map>
@@ -35,7 +37,8 @@ namespace moppe::garden {
              "  [--no-hud] [--no-labels] [--hide-trees] [--bare|--leaf] "
              "[--size 1280x800]\n  [--screenshot FILE|--video FILE] "
              "[--frames N] [--fps N] [--audio FILE.wav]\n"
-             "  [--avatar gardener|hiker] [--end-time HOURS] [--turn DEG]\n"
+             "  [--avatar gardener|hiker|cecilia|marcel] [--end-time HOURS] "
+             "[--turn DEG]\n"
              "  [--audit | --pdf OUTPUT_DIRECTORY]\n";
     }
 
@@ -97,9 +100,13 @@ namespace moppe::garden {
           result.mode = modes.at (text ());
         } else if (arg == "--avatar") {
           auto name = text ();
-          if (name != "gardener" && name != "hiker")
+          if (!name.empty ())
+            name.front () =
+              std::toupper (static_cast<unsigned char> (name.front ()));
+          const auto it = std::ranges::find (looks, name, &WalkerLook::name);
+          if (it == looks.end ())
             throw std::invalid_argument ("Unknown avatar " + name);
-          result.gardener = name == "gardener";
+          result.avatar = it - looks.begin ();
         } else if (arg == "--layer") {
           const std::map<std::string, Layer> layers {
             { "terrain", Layer::terrain }, { "aerial", Layer::aerial },
