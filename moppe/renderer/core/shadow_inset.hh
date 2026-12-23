@@ -111,6 +111,27 @@ namespace moppe::nhal::core {
     return static_cast<int> (std::clamp (std::floor (focal * .72f), 1.f, 6.f));
   }
 
+  // At small scene sizes distant crowns cover a few pixels. Give
+  // those receivers to the existing far cascade. Crop the near map to
+  // half its width, centred halfway between the eye and the usual lead.
+  // Align to whole shadow texels to keep the grid stationary in motion.
+  // The depth projection (and its radius) stay shared with the inset.
+  inline render::ShadowCascade crop_near_shadow (render::ShadowCascade near,
+                                                 position_t camera) {
+    const auto eye = near.focus_light_view_proj.transform_point (
+      displacement_value (camera - near.focus));
+    const auto shift = [] (float v) {
+      constexpr float grid = .5f * shadow_size;
+      return -std::round (v * grid) / grid;
+    };
+    const auto crop =
+      Mat4::translation (Vec3 (shift (eye[0]), shift (eye[1]), 0)) *
+      Mat4::scaling (Vec3 (2, 2, 1));
+    near.focus_light_view_proj = crop * near.focus_light_view_proj;
+    near.light_view_proj = crop * near.light_view_proj;
+    return near;
+  }
+
   // The lens can follow a face past the normal six-metre limit.
   // Keep the posed caster centred on that subject during a dolly,
   // without admitting distant actors elsewhere in the frame.

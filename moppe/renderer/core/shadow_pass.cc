@@ -94,8 +94,12 @@ namespace moppe::nhal::core {
     // The far map contains only terrain and static tree proxies. Small
     // movements keep sampling the map with the matrix that drew it.
     constexpr meters_t focus_limit = 32.0f * u::m;
+    // Update streamed changes within the original four frames.
+    // Stationary views need only occasional refreshes under load.
+    const auto lifetime =
+      !m_stream_changed && m_frame.limit_detail () ? 20u : 4u;
     return !m_cached_far || m_frame.frame_reset () ||
-           m_frame.frame_index () - m_far_frame >= 4 ||
+           m_frame.frame_index () - m_far_frame >= lifetime ||
            m_cached_far->radius != far.radius ||
            dot (far.focus - m_cached_far->focus,
                 far.focus - m_cached_far->focus) > focus_limit * focus_limit ||
@@ -171,6 +175,7 @@ namespace moppe::nhal::core {
       m_cached_far = params.cascades[Shadow::far];
       m_cached_sun = m_frame.params ().sun_dir;
       m_far_frame = m_frame.frame_index ();
+      m_stream_changed = false;
     }
 
     m_frame.set_sun_shadow (params.cascades[Shadow::near],

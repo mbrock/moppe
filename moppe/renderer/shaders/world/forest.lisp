@@ -16,6 +16,10 @@
       (cull :vec4)                 ; side plane lengths xy, |row y|, scene height
       (edge-a :vec4)               ; receiver planes in focus space
       (edge-b :vec4)
+      (face-a :vec4)               ; sun-facing camera planes
+      (face-b :vec4)
+      (face-c :vec4)
+      (face-d :vec4)
       (tree-window :vec4)          ; near UV centre and inset zoom
       (wind-eye :vec4              ; actual eye, even when culling for the sun
        :components ((:xyz :quantity :world-position :unit :metre)))
@@ -295,10 +299,14 @@
          (adjust (clamp (/ 22.5 (max height 1.0)) 1.0 3.5))
          (px (* 0.5 height (/ focal distance) stagger adjust))
          (band (/ distance (stand-start focal)))
-         (w32 (* (smoothstep 82.0 104.0 distance)
+         ;; A fixed 82 m minimum forces whole trees through the most
+         ;; detailed path even on a small scene. Scale the minimum too.
+         ;; Keep the first exchange beyond the close spruce handoff.
+         (span (clamp (/ focal 1750.0) 0.26 1.0))
+         (w32 (* (smoothstep 82.0 104.0 (/ distance span))
                  (max (- 1.0 (smoothstep 108.0 135.0 px))
                       (smoothstep 0.48 0.65 band))))
-         (w21 (* (smoothstep 104.0 148.0 distance)
+         (w21 (* (smoothstep 104.0 148.0 (/ distance span))
                  (max (- 1.0 (smoothstep 39.0 56.0 px))
                       (smoothstep 0.72 1.0 band)))))
     (vec2 w32 w21)))
@@ -306,9 +314,15 @@
 ;;; Swap a spruce's whole-bough cards for separate twigs once a texel of
 ;;; the bough would cover more than a pixel. Always done before the
 ;;; first of TREE-TRANSITIONS begins.
-(define-shader-function close-transition (distance focal id)
+(define-shader-function close-transition (distance offset focal id)
   (let* ((stagger (+ 0.90 (* 0.20 (tree-hash id (uint 64)))))
-         (start (* stagger (clamp (* 0.0125 focal) 13.0 30.0))))
+         ;; At low resolution retain individual shoots under the tree.
+         ;; A tall spruce's centre may be twelve metres overhead while
+         ;; its lowest branch brushes the lens. With a 13 m floor this
+         ;; exchange ends before 19 m, the next starts beyond 21 m.
+         (across (swizzle offset :xz))
+         (span (mix 13.0 8.0 (smoothstep 4.5 9.0 (sqrt (dot across across)))))
+         (start (* stagger (clamp (* 0.0125 focal) span 30.0))))
     (smoothstep start (* 1.32 start) distance)))
 
 ;;; Match ForestGrid::update_coverage. Mask the unwrapped tile coordinates
@@ -409,8 +423,13 @@
                                   ;; Allow for wind, jitter and filter taps.
                                   (let* ((p (vec4 offset 1.0))
                                          (side (min (dot edge-a p)
-                                                    (dot edge-b p))))
-                                    (> (+ side radius 3.0) 0.0))
+                                                    (dot edge-b p)))
+                                         (across (min (dot face-a p)
+                                                      (dot face-b p)))
+                                         (along (min (dot face-c p)
+                                                     (dot face-d p))))
+                                    (> (+ (min side (min across along))
+                                          radius 3.0) 0.0))
                                   (> crown 1.2)))
                          (and (not shadow) (< w-far 0.996)
                               (> crown-pixels 1.35)
@@ -429,7 +448,8 @@
                    (w21 (swizzle weights :y))
                    (is-far (> w-far 0.004))
                    (w43 (if (= species (uint 1))
-                            (close-transition distance focal-scale identity)
+                            (close-transition distance offset focal-scale
+                                              identity)
                             1.0))
                    (xfade-43 (and (not shadow) (> w43 0.004) (< w43 0.996)))
                    (xfade-32 (and (not shadow) (not is-far)
@@ -572,7 +592,8 @@
                                                          height identity))
                               (tier1 (mod class1 (forest-draw-tiers))))
                          (if (= tier1 (uint 4))
-                             (close-transition c-dist focal-scale identity)
+                             (close-transition c-dist c-off focal-scale
+                                               identity)
                              (if (= tier1 (uint 3))
                                  (swizzle weights :x)
                                  (swizzle weights :y))))

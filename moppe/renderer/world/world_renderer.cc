@@ -107,10 +107,12 @@ namespace moppe::nhal::world {
 
   void WorldRenderer::set_forest_tile (
     int tx, int tz, std::span<const render::ForestInstance> instances) {
+    m_shadow.stream_changed ();
     m_forest.set_forest_tile (tx, tz, instances);
   }
 
   void WorldRenderer::evict_forest_tile (int tx, int tz) {
+    m_shadow.stream_changed ();
     m_forest.evict_forest_tile (tx, tz);
   }
 
@@ -120,6 +122,7 @@ namespace moppe::nhal::world {
   }
 
   void WorldRenderer::set_roads (const RoadSetup& setup) {
+    m_shadow.stream_changed ();
     m_terrain.set_roads (setup);
   }
 
@@ -141,6 +144,7 @@ namespace moppe::nhal::world {
     int slot_z,
     int tile_side,
     std::span<const terrain::SurfaceElevation> heights) {
+    m_shadow.stream_changed ();
     m_terrain.upload_fine_terrain_tile (slot_x, slot_z, tile_side, heights);
   }
 
@@ -334,13 +338,20 @@ namespace moppe::nhal::world {
     m_shadow.end_shadow_casters ();
   }
 
-  void
-  WorldRenderer::render_local_shadow (const render::LocalShadowParams& params) {
+  void WorldRenderer::render_local_shadow (
+    const render::LocalShadowParams& supplied) {
     if (m_frame.scene_open () || m_frame.scene_closed ()) {
       m_shadow.clear_casters ();
       return;
     }
     using Shadow = render::LocalShadowParams;
+    auto params = supplied;
+    const auto& frame = m_frame.params ();
+    if (m_frame.limit_detail () && m_terrain.have () &&
+        core::shadow_detail_level (frame) == 1) {
+      auto& near = params.cascades[Shadow::near];
+      near = core::crop_near_shadow (near, frame.camera_pos);
+    }
     const bool trees = m_forest.has_trees ();
     const bool rocks = m_boulders.has_boulders ();
     const bool refresh = m_shadow.needs_far_refresh (params);

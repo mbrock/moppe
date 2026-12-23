@@ -51,6 +51,31 @@ namespace moppe::nhal::detail {
     return planes;
   }
 
+  // Projection along an infinite line also keeps casters downstream
+  // of every visible receiver. A real shadow runs in just one direction.
+  // For each camera plane facing the sun, moving a receiver towards
+  // the light can only take it farther inside the plane.
+  inline std::array<ReceiverPlane, 4> forest_caster_planes (
+    const Mat4& camera, direction_t sun, const Vec3& focus_from_eye) {
+    const auto row = [&] (int i) {
+      return Vec3 (
+        camera.element (i), camera.element (i + 4), camera.element (i + 8));
+    };
+    const auto front = row (3);
+    std::array<ReceiverPlane, 4> planes {};
+    if (length2 (front) < 1e-8f)
+      return planes;
+    for (int i = 0; i < 4; ++i) {
+      const auto axis = row (i / 2);
+      const auto face = i % 2 ? front - axis : front + axis;
+      if (dot (face, direction_value (sun)) <= 1e-5f)
+        continue;
+      const auto n = normalized (face);
+      planes[i] = { n[0], n[1], n[2], dot (n, focus_from_eye) };
+    }
+    return planes;
+  }
+
   // Index into the periodic forest records. Each selected block supplies
   // up to 64 contiguous records to one compute workgroup.
   class ForestGrid {

@@ -558,12 +558,7 @@ MOPPE_TEST (tree_shadow_culling_keeps_every_visible_receiver) {
     proj *
     Mat4::look_at (position_value (eye), Vec3 (0, 0, 1), direction_value (up));
   const auto light = Mat4::ortho (-80, 80, -80, 80, -2000, 2000);
-  const auto tests = [&] (direction_t sun) {
-    const auto map = light * Mat4::look_at (direction_value (sun),
-                                            position_value (eye),
-                                            direction_value (up));
-    const auto planes = nhal::detail::forest_receiver_planes (
-      camera, map, displacement_value (offset));
+  const auto accepts = [offset] (const auto& planes) {
     return [planes, offset] (displacement_t p) {
       for (const auto& edge : planes) {
         const auto n = Vec3 (edge[0], edge[1], edge[2]);
@@ -572,6 +567,17 @@ MOPPE_TEST (tree_shadow_culling_keeps_every_visible_receiver) {
       }
       return true;
     };
+  };
+  const auto tests = [&] (direction_t sun) {
+    const auto map = light * Mat4::look_at (direction_value (sun),
+                                            position_value (eye),
+                                            direction_value (up));
+    return accepts (nhal::detail::forest_receiver_planes (
+      camera, map, displacement_value (offset)));
+  };
+  const auto casts = [&] (direction_t sun) {
+    return accepts (nhal::detail::forest_caster_planes (
+      camera, sun, displacement_value (offset)));
   };
   // A caster anywhere along a light ray through a visible point
   // is a candidate, even behind the viewer or on a frustum edge.
@@ -582,8 +588,13 @@ MOPPE_TEST (tree_shadow_culling_keeps_every_visible_receiver) {
     for (const int x : { -1, 0, 1 })
       for (const int y : { -1, 0, 1 }) {
         const displacement_t receiver = displacement (Vec3 (x, y, 1) * 35);
-        for (const meters_t reach : { -160.f * u::m, 0.f * u::m, 500.f * u::m })
-          MOPPE_CHECK (keeps (receiver + along (sun, reach)));
+        for (const meters_t reach :
+             { -160.f * u::m, 0.f * u::m, 500.f * u::m }) {
+          const auto caster = receiver + along (sun, reach);
+          MOPPE_CHECK (keeps (caster));
+          if (reach >= meters_t {})
+            MOPPE_CHECK (casts (sun) (caster));
+        }
       }
   }
   const auto side = tests (unit_direction (Vec3 (1, 0, 0)));
@@ -591,7 +602,12 @@ MOPPE_TEST (tree_shadow_culling_keeps_every_visible_receiver) {
   MOPPE_CHECK (!side (displacement (Vec3 (0, 25, 20))));
   MOPPE_CHECK (!side (displacement (Vec3 (1, 0, -20))));
   const auto aligned = tests (unit_direction (Vec3 (0, 0, 1)));
-  MOPPE_CHECK (aligned (displacement (Vec3 (0, 0, -20))));
+  const auto behind = displacement (Vec3 (0, 0, -20));
+  MOPPE_CHECK (aligned (behind));
+  // Looking at the sun, a tree behind the camera can never shade a
+  // visible receiver. Looking away, it can.
+  MOPPE_CHECK (!casts (unit_direction (Vec3 (0, 0, 1))) (behind));
+  MOPPE_CHECK (casts (unit_direction (Vec3 (0, 0, -1))) (behind));
 }
 
 MOPPE_TEST (forest_coverage_distinguishes_clearings_from_waiting_tiles) {

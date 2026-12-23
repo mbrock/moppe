@@ -1560,10 +1560,16 @@ namespace moppe::nhal::world {
     // The far cascade is reusable after the camera turns, so only
     // clip the near cascade against the current receiver footprint.
     if (shadow && cascade == render::LocalShadowParams::near) {
-      const auto edges = detail::forest_receiver_planes (
-        m_frame.scene_view_proj_rel (),
-        view,
-        displacement_value (eye - m_frame.params ().camera_pos));
+      const auto& camera = m_frame.scene_view_proj_rel ();
+      const auto offset =
+        displacement_value (eye - m_frame.params ().camera_pos);
+      const auto edges = detail::forest_receiver_planes (camera, view, offset);
+      const auto faces = detail::forest_caster_planes (
+        camera, m_frame.params ().sun_dir, offset);
+      forest.face_a = faces[0];
+      forest.face_b = faces[1];
+      forest.face_c = faces[2];
+      forest.face_d = faces[3];
       forest.edge_a = edges[0];
       forest.edge_b = edges[1];
       forest.tree_window = inset.window;
@@ -1598,7 +1604,13 @@ namespace moppe::nhal::world {
           // outside the inset. The scatter pass adds the two counts.
           static_assert (3 * forest_shadow_classes <= forest_classes);
           reset[2 * c] = { m_class_count[mid], 0, m_class_first[mid], 0, 0 };
-          reset[2 * forest_shadow_classes + c] = reset[2 * c];
+          // The wide map samples at one sixth the density of the
+          // inset. Keep the same stems and projected leaf area, with
+          // the reduced crown fans outside the fine window.
+          const auto wide = m_frame.limit_detail () ? mid - 1 : mid;
+          reset[2 * forest_shadow_classes + c] = {
+            m_class_count[wide], 0, m_class_first[wide], 0, 0
+          };
         }
         continue;
       }

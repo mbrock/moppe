@@ -238,6 +238,41 @@ MOPPE_TEST (the_sun_inset_reuses_near_depth_and_tracks_whole_texels) {
   }
 }
 
+MOPPE_TEST (the_smaller_near_shadow_keeps_casters_on_the_same_rays) {
+  game::Terrain terrain;
+  const auto camera = position (Vec3 (55431, 82, 76901));
+  const auto view = unit_direction (Vec3 (0, 0, 1));
+  const auto pole = unit_direction (Vec3 (0, .866f, -.5f));
+  for (auto sun : { Vec3 (-.8f, .18f, .3f), Vec3 (.1f, 1, -.4f) }) {
+    const auto levels = terrain.local_shadow (
+      camera, view, unit_direction (normalized (sun)), pole);
+    const auto& wide = levels.cascades[render::LocalShadowParams::near];
+    const auto small = nhal::core::crop_near_shadow (wide, camera);
+    const auto inset = nhal::core::shadow_inset (small, camera);
+    MOPPE_CHECK (wide.radius == small.radius);
+    for (const Vec3 offset :
+         { Vec3 (0, 0, 0), Vec3 (-3, 0, 3), Vec3 (0, 0, 80) }) {
+      const auto p = displacement_value (camera - wide.focus) + offset;
+      const auto a = wide.focus_light_view_proj.transform_point (p);
+      const auto b = small.focus_light_view_proj.transform_point (p);
+      const auto c = small.light_view_proj.transform_point (
+        position_value (camera) + offset);
+      const auto fine = inset.clip.transform_point (b);
+      for (int i = 0; i < 2; ++i) {
+        MOPPE_CHECK (std::abs (b[i]) < .86f);
+        MOPPE_CHECK_NEAR (b[i], c[i], 2e-4f);
+        const auto shift =
+          (b[i] - 2.f * a[i]) * (.5f * nhal::core::shadow_size);
+        MOPPE_CHECK_NEAR (shift, std::round (shift), 1e-4f);
+        if (offset[2] < 4)
+          MOPPE_CHECK (std::abs (fine[i]) < .82f);
+      }
+      MOPPE_CHECK_NEAR (b[2], a[2], 1e-7f);
+      MOPPE_CHECK_NEAR (fine[2], a[2], 1e-7f);
+    }
+  }
+}
+
 MOPPE_TEST (the_portrait_crop_tracks_the_subject_at_large_coordinates) {
   game::Terrain terrain;
   render::FrameParams frame {};

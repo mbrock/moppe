@@ -38,6 +38,9 @@ namespace moppe::nhal::core {
                        const render::MeshTransform& model);
     void clear_casters ();
     void invalidate_far_cache ();
+    void stream_changed () {
+      m_stream_changed = true;
+    }
 
     bool needs_far_refresh (const render::LocalShadowParams& params) const;
 
@@ -79,6 +82,7 @@ namespace moppe::nhal::core {
     std::optional<render::ShadowCascade> m_cached_far;
     direction_t m_cached_sun {};
     std::uint32_t m_far_frame = 0;
+    bool m_stream_changed = false;
     Texture m_map, m_empty;
     std::vector<Caster> m_casters;
     std::vector<Skin> m_skins;
