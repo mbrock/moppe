@@ -30,7 +30,7 @@ def yoke_weight(p):
     return mix_bones('chest', sleeve, f)
 
 
-def tee(s):
+def tee(s, *, polo=False, straight=False):
     # Measured longitudinal stations. Width, back, front, depth of scoop.
     stations = [
         (.681, .227, -.153, .146, 0),
@@ -94,16 +94,24 @@ def tee(s):
         depth = (front-back)*.5+r
         # Belt pressure limits the folds through its full width.
         bind = 1.054+.010*x+.006*z
-        tuck = smooth(.038, .018, abs(y-bind))
+        tuck = 0 if straight else smooth(.038, .018, abs(y-bind))
         radius = width+(.159-width)*tuck
         out = z*depth+(front+back)*.5
         out += (.112*z+.004-out)*tuck
         return V((x*radius, y, out))
 
+    if straight:
+        stations = [(y, w+.027*gauss(y-1.09, .20)+.016*gauss(y-1.35, .1),
+                     back-.017*gauss(y-1.26, .19),
+                     front-.036*gauss(y-1.28, .075), scoop)
+                    for y, w, back, front, scoop in stations]
     rows = curve(stations, 4)
     s.neckline = lambda a: drape(rows[-1], a)
     n = 72
     split = 68
+    if polo:
+        rows = rows[24:]
+        split -= 24
     s.group = "dress"
     s.add("Jersey tunic", rings(rows[:split+1], n, drape),
           "jersey", shirt_weight)
@@ -164,7 +172,7 @@ def belt_weight(p):
     return mix_bones("pelvis", "spine", smooth(.956, 1.18, p.y))
 
 
-def belt(s):
+def belt(s, *, tools=True):
     s.group = "belt"
 
     def strap(row, a):
@@ -235,7 +243,8 @@ def belt(s):
     loop = [p+V((.004*cos(tau*i/12), .012*sin(tau*i/12)-.012, .006))
             for i in range(12)]
     s.wire("Zip pull", "silver", loop, .00145, belt_weight, 6, Z, True)
-    sheath(s)
+    if tools:
+        sheath(s)
 
 
 def sheath(s):

@@ -36,6 +36,9 @@ namespace moppe::game::gardener_model {
                                           91264u,     5680u,  true };
   inline constexpr model_mesh::Mesh shades { "gardener", 55467u, 2520u,
                                              96944u,     3756u,  true };
+  inline constexpr std::array parts { &legs, &feet,   &arms,  &grip,  &dress,
+                                      &belt, &collar, &face,  &smile, &eyes,
+                                      &hair, &hat,    &shades };
 
   inline constexpr std::array<const char*, 68> palette_names {
     "skin",          "sun_00",       "sun_01",       "sun_02",

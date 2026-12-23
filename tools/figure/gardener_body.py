@@ -6,7 +6,7 @@ from gardener_form import (SIDES, V, Y, Z, curve, gauss, mix_bones,
                            rings, section, smooth, sweep)
 
 
-def legs(s, side, tag):
+def legs(s, side, tag, *, sportswear=None):
     s.group = "legs"
     thigh, shin, foot = (part+"."+tag for part in ("thigh", "shin", "foot"))
 
@@ -55,6 +55,9 @@ def legs(s, side, tag):
         inner = smooth(.115, .052, abs(p.x))
         return .39*a*front*knee-.2*inner*gauss(p.y-.66, .16)
 
+    if sportswear:
+        sportswear(s, strip, shape, weights, side, tag)
+        return
     calf = section(strip, 20, shape, caps=(False, True))
     s.complexion(s.add("Calf and thigh", calf, "skin", weights), leg_tone)
     shorts = [
