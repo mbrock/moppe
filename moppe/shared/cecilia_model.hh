@@ -8,8 +8,8 @@
 namespace moppe::game::cecilia_model {
   inline constexpr auto rest_frames = hiker_model::rest_frames;
 
-  inline constexpr model_mesh::Mesh body { "cecilia", 0u,     50327u,
-                                           0u,        86968u, true };
+  inline constexpr model_mesh::Mesh body { "cecilia", 0u,     52779u,
+                                           0u,        90688u, true };
   inline constexpr model_mesh::Mesh legs {
     "cecilia", 0u, 2624u, 0u, 4744u, true
   };
@@ -29,28 +29,28 @@ namespace moppe::game::cecilia_model {
                                            36044u,    4736u,  true };
   inline constexpr model_mesh::Mesh smile { "cecilia", 22499u, 11846u,
                                             40780u,    21432u, true };
-  inline constexpr model_mesh::Mesh eyes { "cecilia", 34345u, 1188u,
-                                           62212u,    2224u,  true };
-  inline constexpr model_mesh::Mesh hair { "cecilia", 35533u, 10578u,
-                                           64436u,    15340u, true };
-  inline constexpr model_mesh::Mesh hat { "cecilia", 46111u, 2984u,
-                                          79776u,    4748u,  true };
-  inline constexpr model_mesh::Mesh shades { "cecilia", 49095u, 1232u,
-                                             84524u,    2444u,  true };
+  inline constexpr model_mesh::Mesh eyes { "cecilia", 34345u, 3640u,
+                                           62212u,    5944u,  true };
+  inline constexpr model_mesh::Mesh hair { "cecilia", 37985u, 10578u,
+                                           68156u,    15340u, true };
+  inline constexpr model_mesh::Mesh hat { "cecilia", 48563u, 2984u,
+                                          83496u,    4748u,  true };
+  inline constexpr model_mesh::Mesh shades { "cecilia", 51547u, 1232u,
+                                             88244u,    2444u,  true };
   inline constexpr std::array parts { &legs, &feet,   &arms,  &grip,  &dress,
                                       &belt, &collar, &face,  &smile, &eyes,
                                       &hair, &hat,    &shades };
 
   inline constexpr std::array<const char*, 43> palette_names {
-    "shorts",  "binding",      "skin",        "leather_worn", "ink",
-    "rubber",  "upper",        "sun_00",      "sun_01",       "gold",
-    "brass",   "wire",         "jersey_edge", "thread",       "jersey",
-    "sun_02",  "nail",         "jersey_dark", "silver",       "patina",
-    "leather", "leather_edge", "zip",         "blush",        "skin_shadow",
-    "freckle", "teeth",        "rose",        "mouth",        "warm_00",
-    "sun_03",  "sun_04",       "lips",        "brow",         "eye_light",
-    "fold",    "sclera",       "eyelash",     "iris",         "pupil",
-    "hair",    "hair_sun",     "hair_shade",
+    "shorts",    "binding",      "skin",        "leather_worn", "ink",
+    "rubber",    "upper",        "sun_00",      "sun_01",       "gold",
+    "brass",     "wire",         "jersey_edge", "thread",       "jersey",
+    "sun_02",    "nail",         "jersey_dark", "silver",       "patina",
+    "leather",   "leather_edge", "zip",         "blush",        "skin_shadow",
+    "freckle",   "teeth",        "rose",        "mouth",        "warm_00",
+    "sun_03",    "sun_04",       "lips",        "brow",         "hair_shade",
+    "eye_light", "fold",         "eyelash",     "iris",         "pupil",
+    "sclera",    "hair",         "hair_sun",
   };
 
   inline constexpr std::array<render::SurfaceDetail, 43> surfaces {
@@ -71,10 +71,10 @@ namespace moppe::game::cecilia_model {
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Skin,
     render::SurfaceDetail::Skin,    render::SurfaceDetail::Skin,
     render::SurfaceDetail::Skin,    render::SurfaceDetail::Hair,
-    render::SurfaceDetail::Plain,   render::SurfaceDetail::Skin,
+    render::SurfaceDetail::Hair,    render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Skin,    render::SurfaceDetail::Plain,
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Hair,    render::SurfaceDetail::Hair,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Hair,
     render::SurfaceDetail::Hair,
   };
 }

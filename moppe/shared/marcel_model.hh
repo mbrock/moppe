@@ -8,8 +8,8 @@
 namespace moppe::game::marcel_model {
   inline constexpr auto rest_frames = hiker_model::rest_frames;
 
-  inline constexpr model_mesh::Mesh body { "marcel", 0u,     51755u,
-                                           0u,       88590u, true };
+  inline constexpr model_mesh::Mesh body { "marcel", 0u,     54207u,
+                                           0u,       92310u, true };
   inline constexpr model_mesh::Mesh legs {
     "marcel", 0u, 7240u, 0u, 13440u, true
   };
@@ -29,28 +29,28 @@ namespace moppe::game::marcel_model {
                                            44772u,   3708u,  true };
   inline constexpr model_mesh::Mesh smile { "marcel", 26536u, 16226u,
                                             48480u,   27272u, true };
-  inline constexpr model_mesh::Mesh eyes { "marcel", 42762u, 1468u,
-                                           75752u,   2752u,  true };
-  inline constexpr model_mesh::Mesh hair { "marcel", 44230u, 6335u,
-                                           78504u,   8474u,  true };
-  inline constexpr model_mesh::Mesh hat { "marcel", 50565u, 940u,
-                                          86978u,   1120u,  true };
-  inline constexpr model_mesh::Mesh shades { "marcel", 51505u, 250u,
-                                             88098u,   492u,   true };
+  inline constexpr model_mesh::Mesh eyes { "marcel", 42762u, 3920u,
+                                           75752u,   6472u,  true };
+  inline constexpr model_mesh::Mesh hair { "marcel", 46682u, 6335u,
+                                           82224u,   8474u,  true };
+  inline constexpr model_mesh::Mesh hat { "marcel", 53017u, 940u,
+                                          90698u,   1120u,  true };
+  inline constexpr model_mesh::Mesh shades { "marcel", 53957u, 250u,
+                                             91818u,   492u,   true };
   inline constexpr std::array parts { &legs, &feet,   &arms,  &grip,  &dress,
                                       &belt, &collar, &face,  &smile, &eyes,
                                       &hair, &hat,    &shades };
 
   inline constexpr std::array<const char*, 43> palette_names {
-    "shorts",  "binding",   "leather_worn", "ink",         "rubber",
-    "upper",   "skin",      "sun_00",       "sun_01",      "gold",
-    "brass",   "wire",      "jersey_edge",  "thread",      "cotton",
-    "jersey",  "sun_02",    "nail",         "jersey_dark", "silver",
-    "leather", "porcelain", "blush",        "skin_shadow", "freckle",
-    "teeth",   "rose",      "mouth",        "warm_00",     "sun_03",
-    "sun_04",  "lips",      "whisker",      "brow",        "eye_light",
-    "fold",    "sclera",    "eyelash",      "iris",        "pupil",
-    "hair",    "hair_sun",  "hair_shade",
+    "shorts",    "binding",   "leather_worn", "ink",         "rubber",
+    "upper",     "skin",      "sun_00",       "sun_01",      "gold",
+    "brass",     "wire",      "jersey_edge",  "thread",      "cotton",
+    "jersey",    "sun_02",    "nail",         "jersey_dark", "silver",
+    "leather",   "porcelain", "blush",        "skin_shadow", "freckle",
+    "teeth",     "rose",      "mouth",        "warm_00",     "sun_03",
+    "sun_04",    "lips",      "whisker",      "brow",        "hair_shade",
+    "eye_light", "fold",      "eyelash",      "iris",        "pupil",
+    "sclera",    "hair",      "hair_sun",
   };
 
   inline constexpr std::array<render::SurfaceDetail, 43> surfaces {
@@ -71,10 +71,10 @@ namespace moppe::game::marcel_model {
     render::SurfaceDetail::Skin,    render::SurfaceDetail::Skin,
     render::SurfaceDetail::Skin,    render::SurfaceDetail::Skin,
     render::SurfaceDetail::Hair,    render::SurfaceDetail::Hair,
-    render::SurfaceDetail::Plain,   render::SurfaceDetail::Skin,
+    render::SurfaceDetail::Hair,    render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Skin,    render::SurfaceDetail::Plain,
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Hair,    render::SurfaceDetail::Hair,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Hair,
     render::SurfaceDetail::Hair,
   };
 }

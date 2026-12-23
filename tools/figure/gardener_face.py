@@ -205,7 +205,7 @@ def smile(s):
             x += w
 
 
-def eyes_and_ears(s, side):
+def eye(s, side):
     s.group = "eyes"
     x = .031*side
     p = surface(x, 1.683)
@@ -232,6 +232,8 @@ def eyes_and_ears(s, side):
         s.wire("Eyelid", "eyelash" if sign == 1 else "blush",
                path, .0013, "head", 6, Y)
 
+
+def ear(s, side):
     s.group = "face"
     p = V((.071*side, 1.643, -.0015))
     s.oval("Outer ear", "blush", p, (.009, .029, .016), "head", 18, 12)
@@ -329,5 +331,6 @@ def face(s):
     neck(s)
     portrait(s)
     for side, _ in SIDES:
-        eyes_and_ears(s, side)
+        eye(s, side)
+        ear(s, side)
     glasses(s)
