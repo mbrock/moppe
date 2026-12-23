@@ -190,6 +190,34 @@ MOPPE_TEST (frame_clock_keeps_playing_when_presentations_disappear) {
   MOPPE_CHECK (!presentation.observed (1233));
 }
 
+MOPPE_TEST (frame_clock_tracks_recent_feedback_on_an_external_display) {
+  using namespace moppe;
+  nhal::PresentationClock presentation;
+  platform::FrameClock frame;
+  constexpr double step = 1. / 60.;
+  presentation.set_refresh (step / 2);
+  presentation.presented (1, step);
+  MOPPE_CHECK (!presentation.predict (6, step).predicted);
+  // Four submitted frames await display while the fifth is being built.
+  // The host wakes unevenly, but the display is perfectly regular.
+  for (std::uint64_t i = 2; i < 80; ++i) {
+    const double now = i * step;
+    presentation.presented (i, now);
+    if (i < 5)
+      continue;
+    const auto jitter = i % 2 ? .003 : .007;
+    const auto next = presentation.predict (i + 5, now + jitter);
+    MOPPE_CHECK (next.predicted);
+    const auto dt = frame.select ((step + jitter) * u::s, next);
+    if (i > 5) {
+      MOPPE_CHECK (dt.by_display);
+      MOPPE_CHECK_NEAR (dt.elapsed.numerical_value_in (u::s), step, 1e-10);
+    }
+  }
+  MOPPE_CHECK (!presentation.predict (84, 82 * step).predicted);
+  MOPPE_CHECK (!presentation.predict (85, 80 * step).predicted);
+}
+
 MOPPE_TEST (frame_clock_rejects_stale_reports_and_distant_forecasts) {
   moppe::nhal::PresentationClock presentation;
   presentation.set_refresh (1.0 / 60.0);

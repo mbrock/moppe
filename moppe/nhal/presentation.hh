@@ -78,6 +78,13 @@ namespace moppe::nhal {
       if (serial <= last.serial || expired (last, { serial, now }))
         return { 0, m_refresh, false };
       double period = observed_period ();
+      // On an external display the compositor can present four frames
+      // behind the last submission, even at a steady 60 Hz. The frame
+      // we're about to simulate is then five ahead of the last report.
+      // Only trust this extra interval with recent, measured feedback.
+      if (serial - last.serial == 5 &&
+          (!(period > 0) || now - last.seconds > 2 * period))
+        return { 0, m_refresh, false };
       if (m_refresh > 0)
         period = period > 0
                    ? std::max (1.0, std::round (period / m_refresh)) * m_refresh
@@ -101,11 +108,11 @@ namespace moppe::nhal {
       double seconds = 0;
     };
 
-    // Three frames in flight and one late notification. Bound both
+    // Include the compositor and a late notification. Bound both
     // age and lead in seconds too, even at loading-screen cadences.
     static constexpr double horizon = 0.2;
     static bool expired (Seen before, Seen after) {
-      return after.serial - before.serial > 4 ||
+      return after.serial - before.serial > 5 ||
              after.seconds - before.seconds > horizon;
     }
 
