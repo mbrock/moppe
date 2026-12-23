@@ -39,7 +39,6 @@
 namespace moppe::nhal {
   namespace {
     constexpr std::uint32_t frames_in_flight = 3;
-    constexpr std::uint64_t arena_capacity = 16u << 20;
     constexpr NSUInteger max_buffers = 16;
     // Sampled textures at 0-15, storage textures at 16-31.
     constexpr NSUInteger max_textures = 32;
@@ -264,6 +263,10 @@ namespace moppe::nhal {
           [m_queue addResidencySet:layer.residencySet];
         }
 
+        // As on Vulkan, film shots can bring several full-detail walkers
+        // into one frame. Keep the smaller allocation for ordinary play.
+        const auto arena_capacity = (environment ("MOPPE_VIDEO") ? 96u : 16u)
+                                    << 20;
         for (std::uint32_t i = 0; i < frames_in_flight; ++i) {
           m_allocators[i] = [m_device newCommandAllocator];
           m_arena_buffers[i] =
@@ -680,7 +683,7 @@ namespace moppe::nhal {
         m_slot = slot;
         m_arena = { static_cast<std::byte*> (m_arena_buffers[slot].contents),
                     m_arena_buffers[slot].gpuAddress,
-                    arena_capacity,
+                    m_arena_buffers[slot].length,
                     0 };
         [m_allocators[slot] reset];
         m_commands = [m_device newCommandBuffer];
