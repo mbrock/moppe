@@ -351,6 +351,18 @@ namespace moppe::game {
       .roads = &generated.road_surface (),
       .sea_level = sea,
       .period = period (),
+      .opening =
+        [g = *this] (plan_position_t at) {
+          const auto p = at_height (at, {});
+          const auto age = g.generated.reading<map::stand_recovery> (p);
+          if (age > .9f * map::stand_recovery[one] ||
+              g.generated.reading<map::burn_recency> (p) >
+                map::BurnRecency {} ||
+              g.generated.reading<map::grazing_pressure> (p) >
+                map::GrazingPressure {})
+            return proportion_t {};
+          return (1.f - age.numerical_value_in (one)) * proportion[one];
+        },
     };
   }
 }

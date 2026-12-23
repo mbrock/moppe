@@ -531,10 +531,14 @@ build, test, and change the code; read this when working on a feature.
   follow the driveway sign where a road fits. Press `E` by either stove
   to throw water on the stones. `tools/record OUT.mp4 hola` walks from
   reception past the plunges into Sauna 01. See the [Blender kit](riga.md#edit-hola-sauna).
-  - Hola II fits the yurts to separate contours and runs a timber jetty
-    out from the plunges where the bank allows. `tools/record OUT.mp4
-    hola-bank` shows four views. Set `MOPPE_HOLA=original` for the same
-    views with the original level garden.
+  - Hola keeps the best outlook open as a common. Within a 320 m walk
+    the survey favours former clearings and the edges of stands, weighs
+    the cut and canopy at each footing, and looks for a swimming pier.
+    If none of the sites fit, the common stays unbuilt. `tools/record
+    OUT.mp4 hola-common` shows the common and the garden. For the same
+    opening views, set `MOPPE_HOLA=terraces` to build on the common or
+    `MOPPE_HOLA=original` for the level prototype. `hola-bank` follows
+    the settlement instead.
   - Set `MOPPE_WALK_CAMERA=arrival` for the [film](../film/README.md#hola-sauna)
     entrance, walking from the parked Caddy instead of opening overhead.
   - The garden is a playground (`moppe/game/hola_play.cc`). Click a

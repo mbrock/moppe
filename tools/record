@@ -126,6 +126,7 @@
 #   fukusima-play  fire up the stove, steam, DJ set, fire pit and hammock
 #   hola           through reception to the plunges and the amber sauna
 #   hola-bank      four views from the garden and the shore
+#   hola-common    the protected outlook, then the new garden
 #   hola-play      a stop at each Hola game: plunge, shower, stage, lantern,
 #                  lemonade, dice, lounger, daybed, stopwatch and yurt bench
 #                  MOPPE_HOLA_STOP=0..10 selects the first stop.
@@ -315,9 +316,9 @@ case $scene in
   passenger) stage MOPPE_WALK=passenger MOPPE_BOARD_CAMERA=side; : "${seconds:=5}" ;;
   mountain_bike) stage MOPPE_DEMO=mountain_bike; : "${seconds:=20}" ;;
   long_john) stage MOPPE_DEMO=long_john; : "${seconds:=20}" ;;
-  hola-bank)
+  hola-bank|hola-common)
     stage MOPPE_WALK=hola MOPPE_HUD=none MOPPE_OPENING=none \
-          MOPPE_WALK_CAMERA=bank MOPPE_WEATHER=clear MOPPE_CLOCK=17.1
+          MOPPE_WALK_CAMERA="${scene#hola-}" MOPPE_WEATHER=clear MOPPE_CLOCK=17.1
     set -- --world-size 10 "$@"
     : "${seconds:=20}" ;;
   hola)

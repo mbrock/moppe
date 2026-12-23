@@ -59,6 +59,7 @@ namespace moppe::game {
       std::array<RigaFrame, 3> rooms;
       std::array<position_t, 3> landings;
       std::vector<position_t> pier;
+      std::optional<RigaFrame> common;
     };
     std::optional<Terraces> terraces {};
 

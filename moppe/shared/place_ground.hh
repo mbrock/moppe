@@ -29,5 +29,7 @@ namespace moppe::game {
     // Structure fitting reads a single immutable triangle mesh. Other
     // samplers leave this empty and always resample their sites.
     std::shared_ptr<const terrain::FineTerrainSnapshot> refinement {};
+    // Unrecovered human openings, excluding fire and active pasture.
+    terrain::PlanField<proportion_t> opening {};
   };
 }

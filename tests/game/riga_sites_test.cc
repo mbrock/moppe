@@ -286,6 +286,18 @@ MOPPE_TEST (hola_leaves_the_plain_for_a_lake_and_faces_the_water) {
   MOPPE_CHECK (sites.hola.has_value ());
   const auto& h = *sites.hola;
   MOPPE_CHECK (h.terraces.has_value ());
+  // Neither the winning scheme nor a rejected trial can leave cuts or
+  // clearings on the common, from the old gate down to the shore.
+  MOPPE_CHECK (h.terraces->common.has_value ());
+  const auto& common = *h.terraces->common;
+  for (int x = -27; x <= 27; x += 3)
+    for (int z = -60; z <= 24; z += 3) {
+      const auto p = common.world (displacement (x * u::m, {}, z * u::m));
+      const auto at = plan (p);
+      MOPPE_CHECK (!cleared (valley.places, p));
+      MOPPE_CHECK (valley.works.ground (at, valley.land.ground (at)) ==
+                   valley.land.ground (at));
+    }
   for (std::size_t i = 0; i < h.terraces->rooms.size (); ++i) {
     const auto room = h.room (i);
     const auto landing = room.local (h.terraces->landings[i], period);

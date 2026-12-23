@@ -1226,27 +1226,46 @@ namespace moppe::game {
       return view * m;
     }
 
-    // Keep the gate and the view for comparison. The middle of the view,
-    // between the two baths, belongs to the bank, not to a building.
-    void terraces (const Survey& s, const Basis& b, HolaSite& site) {
+    // Survey and construction must agree on which ground gets disturbed.
+    template <class Visit>
+    bool islands (Basis b, const HolaSite& site, Visit visit) {
+      const auto bed = [&] (int x, int z, int w, int d, const RigaFrame& f) {
+        return visit (Plot { b, x * m, z * m, w * m / 2, d * m / 2 },
+                      terrain::surface_elevation_point (y_of (f.at)));
+      };
+      const auto& lodge = site.terraces->lodge;
+      return bed (-7, 14, 13, 8, lodge) && bed (7, 17, 7, 4, lodge) &&
+             bed (-5, -6, 13, 13, site.plot) && bed (11, 4, 22, 9, site.plot) &&
+             bed (17, -8, 7, 6, site.plot) && bed (17, 14, 11, 5, site.plot) &&
+             bed (-18, 14, 8, 5, site.plot);
+    }
+
+    meters_t loss (const Survey& s, plan_position_t p) {
+      // Avoid mature canopy, but don't mistake a naturally open meadow
+      // for a cut verge. Recovery records fires, grazing and road work.
+      const auto trees =
+        s.land.forest ? s.land.forest (p).numerical_value_in (one) : 0.f;
+      const auto reused = s.land.opening ? s.land.opening (p) : proportion_t {};
+      return (2.f * trees + 1.f - reused.numerical_value_in (one)) * m;
+    }
+
+    meters_t
+    terraces (const Survey& s, const Basis& b, HolaSite& site, bool repair) {
       auto& plan = site.terraces.emplace ();
       const auto floor = s.land.ground (b.point ({}, -2.f * m));
       site.plot = b.frame ({}, floor);
       const auto welcome = s.land.ground (b.point (-5.f * m, 15.f * m));
       plan.lodge = b.frame ({}, welcome);
-      const auto clear = [&] (plan_position_t p, meters_t radius) {
-        s.places.clearings.push_back ({ at_height (p, {}), radius });
-      };
-      // Only the occupied islands need a level surface. The paving and
-      // the string lights follow the ungraded ground between them.
-      const auto bed = [&] (int x, int z, int w, int d, SurfaceElevation h) {
-        const Plot plot { b, x * m, z * m, w * m / 2, d * m / 2 };
-        plot.pad (s.works, h, true);
-        plot.grid (4.f * m, [&] (plan_position_t p) {
-          clear (p, 3.f * m);
-          return true;
-        });
-      };
+      meters_t total {};
+      if (repair &&
+          !islands (b, site, [&] (const Plot& plot, SurfaceElevation h) {
+            return plot.grid (3.f * m, [&] (plan_position_t p) {
+              const auto cut = abs (meters_t (s.land.ground (p) - h));
+              total += cut + loss (s, p);
+              return cut < 2.f * m && s.land.water (p) < h - .35f * m;
+            }) && s.room (plot);
+          }))
+        return infinity;
 
       // From each landing look for a quiet shoulder. Price the whole
       // circumference, not just the centre: a flat spot on a spur can
@@ -1268,17 +1287,24 @@ namespace moppe::game {
             const auto p = b.point (x * m, z * m);
             const auto h = s.land.ground (p);
             const auto run = length (start - p);
+            if (repair && abs (meters_t (h - floor)) > .25f * (run - r))
+              continue;
             auto cost = run * .025f + abs (meters_t (h - floor)) * .4f;
             const Plot foot { b, x * m, z * m, r, r };
-            if (!foot.grid (3.f * m,
-                            [&] (plan_position_t q) {
-                              cost += abs (meters_t (s.land.ground (q) - h));
-                              if (s.land.forest)
-                                cost +=
-                                  s.land.forest (q).numerical_value_in (one) *
-                                  m;
-                              return cost < best;
-                            }) ||
+            if (!foot.grid (
+                  3.f * m,
+                  [&] (plan_position_t q) {
+                    const auto cut = abs (meters_t (s.land.ground (q) - h));
+                    if (repair &&
+                        (cut > 1.f * m || s.land.water (q) >= h - .35f * m))
+                      return false;
+                    cost += cut;
+                    if (repair)
+                      cost += loss (s, q);
+                    else if (s.land.forest)
+                      cost += s.land.forest (q).numerical_value_in (one) * m;
+                    return cost < best;
+                  }) ||
                 !s.room (foot))
               continue;
             best = cost;
@@ -1287,8 +1313,9 @@ namespace moppe::game {
           }
         if (best == infinity) {
           site.terraces.reset ();
-          return;
+          return infinity;
         }
+        total += best;
       }
 
       // Find the first swimmable water. Carry the deck above the bank
@@ -1308,18 +1335,26 @@ namespace moppe::game {
         span.push_back (q);
         if (s.depth (p) > .9f * m) {
           plan.pier = std::move (span);
-          for (const auto at : plan.pier)
-            clear (moppe::plan (at), 1.4f * m);
           break;
         }
       }
-      bed (-7, 14, 13, 8, welcome);
-      bed (7, 17, 7, 4, welcome);
-      bed (-5, -6, 13, 13, floor);
-      bed (11, 4, 22, 9, floor);
-      bed (17, -8, 7, 6, floor);
-      bed (17, 14, 11, 5, floor);
-      bed (-18, 14, 8, 5, floor);
+      return total;
+    }
+
+    void build_terraces (const Survey& s, Basis b, const HolaSite& site) {
+      const auto& plan = *site.terraces;
+      const auto clear = [&] (plan_position_t p, meters_t radius) {
+        s.places.clearings.push_back ({ at_height (p, {}), radius });
+      };
+      for (const auto at : plan.pier)
+        clear (moppe::plan (at), 1.4f * m);
+      islands (b, site, [&] (const Plot& plot, SurfaceElevation h) {
+        plot.pad (s.works, h, true);
+        return plot.grid (4.f * m, [&] (plan_position_t p) {
+          clear (p, 3.f * m);
+          return true;
+        });
+      });
       for (int z = 2; z <= 23; z += 3)
         clear (b.point ({}, z * m), 2.5f * m);
       for (int x = -12; x < 0; x += 3)
@@ -1350,7 +1385,7 @@ namespace moppe::game {
         Basis b;
         meters_t road_z, cost;
       };
-      std::vector<Lot> lots;
+      std::vector<Lot> lots, frontages;
       const auto consider = [&] (Basis b, meters_t road_z) {
         const Plot pad { b, {}, {}, 27.f * m, 22.f * m };
         // Match the gate rather than the centre so the graded pad never
@@ -1378,6 +1413,26 @@ namespace moppe::game {
       const auto by_cost = [] (const Lot& a, const Lot& b) {
         return a.cost < b.cost;
       };
+      const auto approach = [&] (const Lot& l) -> std::optional<HolaSite> {
+        const auto gate = l.b.point ({}, 23.f * m);
+        HolaSite candidate {
+          l.b.frame ({}, height (l)), s.ground (gate), -level (l.b.f), {}, {}
+        };
+        if (l.road_z > meters_t {}) {
+          std::vector<plan_position_t> walk;
+          if (!Garden::parking (s,
+                                l.b,
+                                l.road_z,
+                                l.b.point (4.f * m, 26.f * m),
+                                gate,
+                                candidate.driveway,
+                                walk))
+            return {};
+          for (const auto p : walk)
+            candidate.approach.push_back (s.ground (p));
+        }
+        return candidate;
+      };
       const auto settle = [&] {
         // Every lot had a coarse look. Take a closer one at the best.
         std::ranges::stable_sort (lots, by_cost);
@@ -1388,25 +1443,10 @@ namespace moppe::game {
                     outlook (s, l.b, height (l), 36, 40);
         std::ranges::stable_sort (best, by_cost);
         for (const auto& l : lots) {
-          const auto gate = l.b.point ({}, 23.f * m);
-          HolaSite candidate {
-            l.b.frame ({}, height (l)), s.ground (gate), -level (l.b.f), {}, {}
-          };
-          if (l.road_z > meters_t {}) {
-            std::vector<plan_position_t> walk;
-            if (!Garden::parking (s,
-                                  l.b,
-                                  l.road_z,
-                                  l.b.point (4.f * m, 26.f * m),
-                                  gate,
-                                  candidate.driveway,
-                                  walk))
-              continue;
-            for (const auto p : walk)
-              candidate.approach.push_back (s.ground (p));
-          }
+          site = approach (l);
+          if (!site)
+            continue;
           chosen = Plot { l.b, {}, {}, 27.f * m, 22.f * m };
-          site = std::move (candidate);
           return;
         }
       };
@@ -1427,8 +1467,11 @@ namespace moppe::game {
               continue;
             const auto z = 31.f * m + lane.half_width + lane.shoulder;
             const auto normal = side (lane.direction);
-            for (auto f : { normal, -normal })
-              consider ({ p - along (f, z), f }, z);
+            for (auto f : { normal, -normal }) {
+              const Basis b { p - along (f, z), f };
+              frontages.push_back ({ b, z, {} });
+              consider (b, z);
+            }
           }
           next -= run;
         }
@@ -1471,13 +1514,133 @@ namespace moppe::game {
                   {});
         settle ();
       }
+      const auto* layout = environment ("MOPPE_HOLA");
+      const std::string_view mode = layout ? layout : "";
+      if (site && mode != "original" && mode != "terraces") {
+        // The first survey found the common, not the building site. Leave
+        // its whole garden and the view out to the water in public hands.
+        const auto common = chosen->basis;
+        const auto outside = [&] (plan_position_t p, meters_t radius) {
+          const auto d =
+            terrain::torus_offset (common.origin, p, s.land.period);
+          const auto z = dot (d, common.f);
+          // Stop at the gate. A yard across the lane can share its
+          // stopping place without intruding on the outlook.
+          return z > 24.f * m + radius || z < -120.f * m - radius ||
+                 abs (dot (d, side (common.f))) > 36.f * m + radius;
+        };
+        constexpr auto neighbourhood = 320.f * m;
+        constexpr auto reach = 42.f * m; // farthest footing and its batter
+        // Where there is no road to set the bearings, face the pools
+        // towards the nearest deep water. Search independently of the
+        // old rectangle, including shoulders it could never have fitted.
+        if (site->driveway.empty ()) {
+          frontages.clear ();
+          for (int x = -20; x <= 20; ++x)
+            for (int z = -20; z <= 20; ++z) {
+              const auto p = terrain::wrap (
+                common.point (x * 16.f * m, z * 16.f * m), s.land.period);
+              if (!outside (p, reach) ||
+                  s.distance_between (common.origin, p) > neighbourhood ||
+                  s.depth (p) >= meters_t {})
+                continue;
+              auto f = common.f;
+              auto nearest = 70.f * m;
+              for (int k = 0; k < 16; ++k) {
+                const auto a = k * 6.2831853f * u::rad / 16;
+                const auto dir = plan_unit_direction (Vec2 (cos (a), sin (a)));
+                for (auto d = 24.f * m; d < nearest; d += 8.f * m)
+                  if (s.depth (p - along (dir, d)) > .9f * m) {
+                    f = dir;
+                    nearest = d;
+                    break;
+                  }
+              }
+              frontages.push_back ({ { p, f }, {}, {} });
+            }
+        }
+        // A common across an inlet isn't a short walk. Trace the ground
+        // between the two, without cutting a path through the reserve.
+        const auto connected = [&] (plan_position_t p) {
+          const auto d =
+            terrain::torus_offset (common.origin, p, s.land.period);
+          const auto steps = int (std::ceil (meters_value (length (d)) / 3.f));
+          auto h = s.land.ground (common.origin);
+          for (int j = 1; j <= steps; ++j) {
+            const auto q = common.origin + d * j / steps;
+            const auto next = s.land.ground (q);
+            if (next <= s.land.water (q) || abs (next - h) > 1.5f * m)
+              return false;
+            h = next;
+          }
+          return true;
+        };
+        std::vector<Lot> edges;
+        for (auto l : frontages) {
+          const auto& b = l.b;
+          const auto distance = s.distance_between (common.origin, b.origin);
+          if (distance > neighbourhood || !outside (b.origin, reach) ||
+              s.depth (b.point ({}, 23.f * m)) >= meters_t {} ||
+              !connected (b.origin))
+            continue;
+          // Put the back of the lodge against a stand, leaving the open
+          // centre of the meadow free. Never count trees under the roof.
+          l.cost = distance * .12f;
+          if (s.land.forest)
+            for (int x : { -24, -12, 0, 12, 24 })
+              l.cost -= 10.f * m *
+                        s.land.forest (b.point (x * m, 29.f * m))
+                          .numerical_value_in (one);
+          if (s.depth (b.point (-5.f * m, -63.f * m)) < .9f * m)
+            l.cost += 90.f * m;
+          edges.push_back (l);
+        }
+        std::ranges::stable_sort (edges, by_cost);
+        auto best = infinity;
+        int remaining = 96;
+        for (const auto& l : edges) {
+          if (--remaining < 0)
+            break;
+          for (const int turn : { 0, -1, 1 }) {
+            const auto b = l.b.bend (displacement ({}, {}, 23.f * m),
+                                     turn * .18f * grade[one]);
+            if (!outside (b.origin, reach) ||
+                !s.room ({ b, {}, 4.f * m, 22.f * m, 17.f * m }))
+              continue;
+            auto trial = approach ({ b, l.road_z, {} });
+            if (!trial)
+              continue;
+            auto cost = terraces (s, b, *trial, true);
+            if (cost == infinity)
+              continue;
+            const auto& pier = trial->terraces->pier;
+            if (!std::ranges::all_of (pier, [&] (position_t p) {
+                  return outside (plan (p), 3.f * m);
+                }))
+              continue;
+            cost += l.cost;
+            if (pier.empty ())
+              cost += 90.f * m;
+            if (cost < best) {
+              best = cost;
+              trial->terraces->common =
+                common.frame ({}, s.land.ground (common.origin));
+              site = std::move (trial);
+              chosen->basis = b;
+            }
+          }
+        }
+        if (best == infinity)
+          return {};
+      }
       if (site) {
         const auto& pad = *chosen;
         const auto& b = pad.basis;
-        const auto* layout = environment ("MOPPE_HOLA");
-        if (!layout || std::string_view (layout) != "original")
-          terraces (s, b, *site);
-        if (!site->terraces) {
+        if (!site->terraces && mode != "original")
+          terraces (s, b, *site, false);
+        if (site->terraces)
+          build_terraces (s, b, *site);
+        else {
           site->plot = b.frame ({}, s.land.ground (plan (site->arrival)));
           pad.pad (s.works, s.land.ground (plan (site->arrival)), true);
           pad.clear (s.places);

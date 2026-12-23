@@ -2090,7 +2090,12 @@ namespace moppe::game {
                                  { -10300, -5000 }, { -15000, -8000 } };
       auto& leg = m_state.hola_leg;
       const auto& site = *s.places.riga.hola;
-      const auto& plot = site.plot;
+      const auto* camera = environment ("MOPPE_WALK_CAMERA");
+      const bool reserve = camera && std::string_view (camera) == "common";
+      const auto& plot =
+        reserve && t < 10.f * u::s && site.terraces && site.terraces->common
+          ? *site.terraces->common
+          : site.plot;
       const auto sauna = site.room (0);
       const auto& walker = s.session.walker ();
       const auto shot = [&] (displacement_t eye,
@@ -2103,8 +2108,15 @@ namespace moppe::game {
                             { lens } });
       };
       constexpr auto m = u::m;
-      const auto* camera = environment ("MOPPE_WALK_CAMERA");
-      if (camera && std::string_view (camera) == "bank") {
+      if (reserve && t < 5.f * u::s)
+        shot (displacement (26 * m, 2 * m, -80 * m),
+              displacement ({}, 1 * m, {}),
+              23.f * u::deg);
+      else if (reserve && t < 10.f * u::s)
+        shot (displacement (-14 * m, 6 * m, 7 * m),
+              displacement ({}, {}, -20 * m),
+              52.f * u::deg);
+      else if (reserve || (camera && std::string_view (camera) == "bank")) {
         if (t < 5.f * u::s)
           shot (displacement (-30 * m, 21 * m, 36 * m),
                 displacement (-3 * m, {}, -6 * m),
@@ -2160,7 +2172,7 @@ namespace moppe::game {
               68.f * u::deg);
       if (leg < std::size (route)) {
         constexpr auto mm = .001f * u::m;
-        auto aim = plot.world (
+        auto aim = site.plot.world (
           displacement (route[leg][0] * mm, {}, route[leg][1] * mm));
         if (site.terraces && leg >= 4)
           aim = leg == 4 ? site.terraces->landings[0] : sauna.at;

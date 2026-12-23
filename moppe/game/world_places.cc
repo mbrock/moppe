@@ -821,6 +821,8 @@ namespace moppe::game {
     if (const auto& spa = riga.hola) {
       report ("Hola Sauna", spa->plot);
       if (const auto& t = spa->terraces) {
+        if (t->common)
+          report ("Hola common", *t->common);
         for (const auto& room : t->rooms)
           report ("Hola yurt", room);
         if (!t->pier.empty ())
