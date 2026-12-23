@@ -22,8 +22,10 @@
 #include <moppe/profile.hh>
 
 #include <array>
+#include <chrono>
 #include <cstdio>
 #include <functional>
+#include <future>
 #include <iostream>
 #include <mach/mach.h>
 #include <memory>
@@ -911,23 +913,35 @@ namespace moppe::nhal {
 #if !TARGET_OS_SIMULATOR
         if (@available (macOS 26.0, iOS 26.0, tvOS 27.2, *)) {
           if (!m_supports_temporal_scale || m_temporal_scaler ||
-              m_initial_scaler.valid () || !size.input_width ||
-              !size.input_height || size.output_width < size.input_width ||
+              !size.input_width || !size.input_height ||
+              size.output_width < size.input_width ||
               size.output_height < size.input_height)
             return;
+          const metal::ScalerKey key {
+            size.input_width,      size.input_height,    size.output_width,
+            size.output_height,    pixel_format (color), pixel_format (depth),
+            pixel_format (motion), pixel_format (output)
+          };
+          if (m_initial_scaler.valid ()) {
+            // Fullscreen can settle after the first survey frame. Warm
+            // the new size while loading, without blocking on the old
+            // compile or starting a second one during a resize.
+            if (key == m_initial_key ||
+                m_initial_scaler.wait_for (std::chrono::seconds::zero ()) !=
+                  std::future_status::ready)
+              return;
+            m_initial_scaler = {};
+          }
           // The survey has a drawable but no scene textures. Compile only
           // from a value snapshot and strong Metal references. No use of
           // the command buffer, device tables or renderer from the job.
-          m_initial_key = { size.input_width,      size.input_height,
-                            size.output_width,     size.output_height,
-                            pixel_format (color),  pixel_format (depth),
-                            pixel_format (motion), pixel_format (output) };
+          m_initial_key = key;
           try {
             m_initial_scaler =
               std::async (std::launch::async,
                           [device = m_device,
                            compiler = m_compiler,
-                           key = m_initial_key,
+                           key,
                            minimum = m_fx_min_scale,
                            maximum = m_fx_max_scale] {
                             return metal::make_scaler (
