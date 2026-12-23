@@ -22,6 +22,7 @@ set(MOPPE_HIKER_SOURCES
   moppe/mov/character.cc
   moppe/mov/trunk_field.cc
   moppe/shared/walker.cc
+  moppe/shared/walker_water.cc
   moppe/shared/physiology.cc
   moppe/shared/avatar.cc
   moppe/shared/cloth.cc

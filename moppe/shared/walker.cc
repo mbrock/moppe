@@ -1,7 +1,6 @@
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/runtime/decision.hh>
 #include <moppe/shared/walker.hh>
-#include <moppe/shared/water_column.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -167,37 +166,6 @@ namespace moppe {
         constexpr meters_t walk_sway = 0.007f * u::m;
         constexpr meters_t run_sway = 0.010f * u::m;
       }
-    }
-
-    WaterColumn::WaterColumn (const map::SurfaceGeometry& ground,
-                              terrain::WaterView water,
-                              position_t at)
-        : WaterColumn (ground, water, at, [&] {
-            const auto* cache = mov::attached_refinement (ground);
-            return cache ? cache->sample_height (plan (at)) : std::nullopt;
-          }()) {}
-
-    meters_t still_water_at (const WorldParams& world,
-                             const map::SurfaceGeometry& surface,
-                             terrain::WaterView water,
-                             const position_t& at) {
-      return WaterColumn (surface, water, at).still (world.water_level);
-    }
-
-    terrain::SeaWaves water_waves_at (const map::SurfaceGeometry& surface,
-                                      terrain::WaterView water,
-                                      const position_t& at,
-                                      play_time_t time) {
-      return WaterColumn (surface, water, at).waves (time);
-    }
-
-    meters_t water_surface_at (const WorldParams& world,
-                               const map::SurfaceGeometry& surface,
-                               terrain::WaterView water,
-                               const position_t& at,
-                               play_time_t time) {
-      const WaterColumn column (surface, water, at);
-      return column.still (world.water_level) + column.waves (time).height;
     }
 
     speed_t wading_speed (meters_t depth) {
