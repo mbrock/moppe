@@ -316,6 +316,25 @@ MOPPE_TEST (hola_leaves_the_plain_for_a_lake_and_faces_the_water) {
     MOPPE_CHECK (valley.works.ground (at, valley.land.ground (at)) >
                  valley.land.water (at));
   }
+
+  // Change only the history. A former clearing on the other flank
+  // should move the settlement, while the public view stays put.
+  RigaValley other;
+  other.rivers.reaches.clear ();
+  other.roads.roads.clear ();
+  other.land = valley.land;
+  const auto flank = [&] (position_t p) {
+    return x_of (common.local (p, period)) > meters_t {};
+  };
+  other.land.opening = [&] (plan_position_t p) {
+    return flank (at_height (p, {})) == flank (h.plot.at)
+             ? proportion_t {}
+             : 1.f * proportion[one];
+  };
+  const auto moved = other.build ().hola;
+  MOPPE_CHECK (moved && moved->terraces && moved->terraces->common);
+  MOPPE_CHECK (moved->terraces->common->at == common.at);
+  MOPPE_CHECK (flank (moved->plot.at) != flank (h.plot.at));
 }
 
 MOPPE_TEST (riga_finds_small_ponds_across_the_periodic_seam) {

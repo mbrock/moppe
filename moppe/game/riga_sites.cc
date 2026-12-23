@@ -1375,6 +1375,45 @@ namespace moppe::game {
       }
     }
 
+    plan_direction_t heading (int k, int of) {
+      const radians_t a = 6.2831853f * u::rad * k / of;
+      return plan_unit_direction (Vec2 (cos (a), sin (a)));
+    }
+
+    // Where there is no road to set the bearing, turn the gate away
+    // from the nearest deep water within reach of a jetty.
+    plan_direction_t bath_bearing (const Survey& s,
+                                   plan_position_t p,
+                                   plan_direction_t fallback) {
+      auto nearest = 70.f * m;
+      for (int k = 0; k < 16; ++k) {
+        const auto dir = heading (k, 16);
+        for (auto d = 24.f * m; d < nearest; d += 8.f * m)
+          if (s.depth (p - along (dir, d)) > .9f * m) {
+            fallback = dir;
+            nearest = d;
+            break;
+          }
+      }
+      return fallback;
+    }
+
+    // A common across an inlet isn't a short walk. Trace the ground
+    // between the two, without cutting a path through the reserve.
+    bool dry_walk (const Survey& s, plan_position_t from, plan_position_t to) {
+      const auto d = terrain::torus_offset (from, to, s.land.period);
+      const auto steps = int (std::ceil (meters_value (length (d)) / 3.f));
+      auto h = s.land.ground (from);
+      for (int j = 1; j <= steps; ++j) {
+        const auto q = from + d * j / steps;
+        const auto next = s.land.ground (q);
+        if (next <= s.land.water (q) || abs (next - h) > 1.5f * m)
+          return false;
+        h = next;
+      }
+      return true;
+    }
+
     // The plan on holasauna.com is a 50 by 40 metre prototype, without
     // a geographic address. Turn its south gate towards the local road,
     // and choose the lot with the finest outlook a car can still reach.
@@ -1481,10 +1520,6 @@ namespace moppe::game {
         // Without a road the gate may turn any way. Survey the whole map
         // coarsely, then shift and turn the finest few until the pools
         // face their view squarely.
-        const auto heading = [] (int k, int of) {
-          const radians_t a = 6.2831853f * u::rad * k / of;
-          return plan_unit_direction (Vec2 (cos (a), sin (a)));
-        };
         lots.clear ();
         s.inland (seed, [&] (plan_position_t p) {
           for (int k = 0; k < 8; ++k)
@@ -1531,57 +1566,30 @@ namespace moppe::game {
         };
         constexpr auto neighbourhood = 320.f * m;
         constexpr auto reach = 42.f * m; // farthest footing and its batter
-        // Where there is no road to set the bearings, face the pools
-        // towards the nearest deep water. Search independently of the
-        // old rectangle, including shoulders it could never have fitted.
+        // Search independently of the old rectangle, including shoulders
+        // it could never have fitted.
         if (site->driveway.empty ()) {
           frontages.clear ();
-          for (int x = -20; x <= 20; ++x)
-            for (int z = -20; z <= 20; ++z) {
-              const auto p = terrain::wrap (
-                common.point (x * 16.f * m, z * 16.f * m), s.land.period);
+          constexpr auto pitch = 16.f * m;
+          for (auto x = -neighbourhood; x <= neighbourhood; x += pitch)
+            for (auto z = -neighbourhood; z <= neighbourhood; z += pitch) {
+              const auto p = terrain::wrap (common.point (x, z), s.land.period);
               if (!outside (p, reach) ||
                   s.distance_between (common.origin, p) > neighbourhood ||
                   s.depth (p) >= meters_t {})
                 continue;
-              auto f = common.f;
-              auto nearest = 70.f * m;
-              for (int k = 0; k < 16; ++k) {
-                const auto a = k * 6.2831853f * u::rad / 16;
-                const auto dir = plan_unit_direction (Vec2 (cos (a), sin (a)));
-                for (auto d = 24.f * m; d < nearest; d += 8.f * m)
-                  if (s.depth (p - along (dir, d)) > .9f * m) {
-                    f = dir;
-                    nearest = d;
-                    break;
-                  }
-              }
-              frontages.push_back ({ { p, f }, {}, {} });
+              frontages.push_back (
+                { { p, bath_bearing (s, p, common.f) }, {}, {} });
             }
         }
-        // A common across an inlet isn't a short walk. Trace the ground
-        // between the two, without cutting a path through the reserve.
-        const auto connected = [&] (plan_position_t p) {
-          const auto d =
-            terrain::torus_offset (common.origin, p, s.land.period);
-          const auto steps = int (std::ceil (meters_value (length (d)) / 3.f));
-          auto h = s.land.ground (common.origin);
-          for (int j = 1; j <= steps; ++j) {
-            const auto q = common.origin + d * j / steps;
-            const auto next = s.land.ground (q);
-            if (next <= s.land.water (q) || abs (next - h) > 1.5f * m)
-              return false;
-            h = next;
-          }
-          return true;
-        };
+        constexpr auto missing_pier = 90.f * m;
         std::vector<Lot> edges;
         for (auto l : frontages) {
           const auto& b = l.b;
           const auto distance = s.distance_between (common.origin, b.origin);
           if (distance > neighbourhood || !outside (b.origin, reach) ||
               s.depth (b.point ({}, 23.f * m)) >= meters_t {} ||
-              !connected (b.origin))
+              !dry_walk (s, common.origin, b.origin))
             continue;
           // Put the back of the lodge against a stand, leaving the open
           // centre of the meadow free. Never count trees under the roof.
@@ -1592,19 +1600,21 @@ namespace moppe::game {
                         s.land.forest (b.point (x * m, 29.f * m))
                           .numerical_value_in (one);
           if (s.depth (b.point (-5.f * m, -63.f * m)) < .9f * m)
-            l.cost += 90.f * m;
+            l.cost += missing_pier;
           edges.push_back (l);
         }
         std::ranges::stable_sort (edges, by_cost);
         auto best = infinity;
-        int remaining = 96;
-        for (const auto& l : edges) {
-          if (--remaining < 0)
-            break;
+        const auto shortlist =
+          std::span (edges).first (std::min<std::size_t> (96, edges.size ()));
+        for (const auto& l : shortlist) {
           for (const int turn : { 0, -1, 1 }) {
             const auto b = l.b.bend (displacement ({}, {}, 23.f * m),
                                      turn * .18f * grade[one]);
             if (!outside (b.origin, reach) ||
+                (turn && (s.distance_between (common.origin, b.origin) >
+                            neighbourhood ||
+                          !dry_walk (s, common.origin, b.origin))) ||
                 !s.room ({ b, {}, 4.f * m, 22.f * m, 17.f * m }))
               continue;
             auto trial = approach ({ b, l.road_z, {} });
@@ -1618,9 +1628,12 @@ namespace moppe::game {
                   return outside (plan (p), 3.f * m);
                 }))
               continue;
+            // Replace the coarse shore estimate with the actual walk.
             cost += l.cost;
+            if (s.depth (l.b.point (-5.f * m, -63.f * m)) < .9f * m)
+              cost -= missing_pier;
             if (pier.empty ())
-              cost += 90.f * m;
+              cost += missing_pier;
             if (cost < best) {
               best = cost;
               trial->terraces->common =

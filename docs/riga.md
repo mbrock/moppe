@@ -170,23 +170,33 @@ clang-format -i moppe/shared/riga_model.hh
 
 ## Where Hola Sauna stands
 
-Hola chooses its lot by the view from the plunge pools. From eye height
-on the deck it looks along 36 bearings, out to 4 km or a third of the
+Hola chooses a common first. It stands where the plunge pools would
+have gone and looks along 36 bearings, out to 4 km or a third of the
 map. It counts the open water it can see, how high the hills rise
 beyond 500 m and whether a bank closes in nearby. The gate side counts
 half because the lodge fills it. A quarter of the view in water already
 makes a lake setting. Water with hills scores more than either alone.
 Grading and the distance from the spawn still count against a lot.
 
-Where a road reaches, the gate faces it. The finest lot with room to
-park a car wins. Without a road, the search crosses the map in eight
-headings, then shifts and turns the six best places in finer steps. The
-pad is landscaped, so it keeps the ground cover instead of a compacted
-tread. On seed 123 at 10 km the CPU reference land puts the spa on a
-peninsula in the lake under the Högsäter snowfield, at 7092 5004.
-Chapel's GPU land puts it on a lakeshore facing a snowy massif, at
-9315 4402. The launch log prints `Hola Sauna at` with its frame, like
-the other sites.
+The finest outlook with room to park wins. Without a road, the search
+crosses the map in eight headings and refines the six best places. Hola
+leaves a strip 72 m wide open from the gate to 120 m beyond the centre.
+The survey checks for dry ground between the common and each alternative
+within 320 m. It does not clear a path through the common.
+
+Roadside gardens still need a working driveway. Elsewhere the survey
+looks for deep water to orient the baths. It favours a stand behind the
+lodge, but counts canopy under each foundation against it. As in
+`tools/site-repair`, only a former opening with no recent fire or active
+grazing earns a reuse credit. Each trial turns about the gate, fits the
+three rooms separately and traces a possible pier. Only the winner can
+clear trees or grade ground. If no trial fits, Hola stays off the map.
+
+On seed 123 at 10 km the CPU reference land keeps the peninsula at
+7092 5004 open and puts the baths at 7032 4925. Look for `Hola common`
+and `Hola Sauna` in the launch log. Compare `tools/record OUT.mp4
+hola-common` with `MOPPE_HOLA=terraces` (same kit on the peninsula) or
+`MOPPE_HOLA=original` (one level garden).
 
 ## Edit Hola Sauna
 
