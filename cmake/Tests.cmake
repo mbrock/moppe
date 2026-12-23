@@ -188,6 +188,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/render/boulder_hull_test.cc moppe/renderer/world/boulder_hull.cc
     moppe/renderer/world/boulder_field.cc
     tests/render/motion_history_test.cc
+    tests/render/road_buckets_test.cc
     tests/render/tread_tiles_test.cc
     tests/render/ray_geometry_test.cc moppe/renderer/core/ray_geometry.cc)
   set_source_files_properties(tests/render/boulder_hull_test.cc

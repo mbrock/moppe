@@ -28,10 +28,10 @@
     "Forest & flora": {
       "share": 96.4,
       "files": 14,
-      "typed": 1179,
+      "typed": 1183,
       "raw_float": 33,
       "raw_vector": 11,
-      "escapes": 433
+      "escapes": 436
     },
     "Foundations (math & units)": {
       "share": 68.2,
@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 98.8,
       "files": 333,
-      "typed": 10419,
+      "typed": 10436,
       "raw_float": 50,
       "raw_vector": 78,
-      "escapes": 4380
+      "escapes": 4379
     },
     "Garden planner": {
       "share": 63.9,
@@ -66,12 +66,12 @@
       "escapes": 683
     },
     "NHAL renderer": {
-      "share": 73.0,
-      "files": 64,
-      "typed": 785,
-      "raw_float": 261,
-      "raw_vector": 30,
-      "escapes": 398
+      "share": 73.3,
+      "files": 65,
+      "typed": 809,
+      "raw_float": 263,
+      "raw_vector": 31,
+      "escapes": 407
     },
     "Other game code": {
       "share": 100.0,
@@ -100,10 +100,10 @@
     "Renderer & render glue": {
       "share": 93.5,
       "files": 156,
-      "typed": 5516,
+      "typed": 5525,
       "raw_float": 265,
       "raw_vector": 117,
-      "escapes": 2612
+      "escapes": 2606
     },
     "Rivers, water & sediment": {
       "share": 99.1,
@@ -114,12 +114,12 @@
       "escapes": 344
     },
     "Roads & trails": {
-      "share": 96.0,
+      "share": 96.1,
       "files": 17,
-      "typed": 2491,
-      "raw_float": 87,
+      "typed": 2530,
+      "raw_float": 86,
       "raw_vector": 16,
-      "escapes": 521
+      "escapes": 528
     },
     "Terrain & world generation": {
       "share": 94.3,
@@ -130,12 +130,12 @@
       "escapes": 886
     },
     "Tests": {
-      "share": 71.5,
-      "files": 194,
-      "typed": 3058,
-      "raw_float": 952,
-      "raw_vector": 264,
-      "escapes": 2747
+      "share": 71.6,
+      "files": 195,
+      "typed": 3092,
+      "raw_float": 961,
+      "raw_vector": 265,
+      "escapes": 2764
     },
     "Vehicles & on-foot body": {
       "share": 92.0,

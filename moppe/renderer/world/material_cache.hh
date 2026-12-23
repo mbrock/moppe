@@ -139,6 +139,14 @@ namespace moppe::nhal::world {
       }
       m_dirty.push_back (r);
     }
+    // As in read-ground-cache, the fourth ring first blends into
+    // the fifth at 167 texels. Leave a texel for numerical error.
+    // defer-road-colour paints every finer level up to 35 cm per texel.
+    bool roads_painted (meters_t radius) const {
+      const auto step = m_levels[3].span / float (cache_ring_side);
+      return step <= .35f * u::m && radius < 166.f * step;
+    }
+
     StripRow lookup (std::size_t i) const {
       // Keep fractional texels at the far end of an 80 km world.
       // The shader adds a small camera-relative offset to this phase.

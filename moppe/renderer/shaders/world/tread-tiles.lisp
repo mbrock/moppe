@@ -302,6 +302,14 @@
   :vertex tread-vertex :fragment road-ribbon-fragment)
 (define-shader-program tread-guided
   :vertex tread-vertex :fragment road-ribbon-fragment-guided)
+(define-shader-program tread-loose
+  :vertex tread-vertex :fragment loose-fragment)
+(define-shader-program tread-loose-guided
+  :vertex tread-vertex :fragment loose-fragment-guided)
+(define-shader-program tread-field
+  :vertex tread-vertex :fragment field-fragment)
+(define-shader-program tread-field-guided
+  :vertex tread-vertex :fragment field-fragment-guided)
 (define-shader-program tread-live
   :vertex tread-vertex :fragment road-ribbon-live-fragment)
 (define-shader-program tread-live-guided

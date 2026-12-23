@@ -25,6 +25,19 @@ namespace moppe::nhal::world {
     using TileWords = std::array<float, 4>;
     using Batches = std::array<std::vector<TileWords>, levels>;
 
+    // Only the ordinary, unsubdivided strips can skip interior rows.
+    // Aim for five pixels per station on the nearest possible bank,
+    // with an upper bound on the gap even at a distant bend. The
+    // columns and both end rows remain identical at every level.
+    static unsigned
+    ribbon_lod (meters_t length, meters_t nearest, pixels_t focal) {
+      if (nearest <= meters_t {} || focal <= pixels_t {})
+        return 0;
+      const auto step =
+        std::min (1.2f * u::m, nearest * (5.f / pixels_value (focal)));
+      return length <= 8.f * step ? 2 : length <= 16.f * step ? 1 : 0;
+    }
+
     struct Page {
       unsigned rows, columns;
       plan_position_t from, to;

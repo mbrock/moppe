@@ -216,7 +216,8 @@ namespace moppe::nhal::world {
     Pipeline m_draw, m_draw_far, m_ribbon, m_cache_bake, m_gi_bake,
       m_shadow_pipeline, m_fine_blit;
     Pipeline m_portal, m_portal_far;
-    Pipeline m_tread, m_tread_caster, m_survey, m_field_survey;
+    Pipeline m_tread, m_tread_field, m_tread_loose, m_tread_caster;
+    Pipeline m_survey, m_field_survey;
     PortalPatches m_portal_patches;
     render::TerrainParams m_params {};
     bool m_have = false;
@@ -281,7 +282,11 @@ namespace moppe::nhal::world {
     // A trail tread is much narrower than a carriageway. Keep the six
     // bank intervals on each side, and identical end rows across all
     // trails so a change of longitudinal resolution cannot split a join.
-    RibbonGrid m_roads { 33, 53 }, m_paths { 33, 29 }, m_short_paths { 17, 29 };
+    std::array<RibbonGrid, 6> m_ribbons {
+      { { 33, 53 }, { 17, 53 }, { 9, 53 }, { 33, 29 }, { 17, 29 }, { 9, 29 } }
+    };
+    bool m_loose_tread = false;
+    meters_t m_tread_radius {};
 
     TreadTiles m_tread_tiles;
     std::vector<TreadTiles::TileWords> m_pages;

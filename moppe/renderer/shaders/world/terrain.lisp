@@ -452,15 +452,29 @@
           (road-slot (* (uint 2) (uint (+ (* road-bz (swizzle roads :y))
                                           road-bx))))
           (road-looking (and ,want (> (swizzle roads :w) 0.5)))
-          (road-offset (if road-looking
+          (parent-offset (if road-looking
                            (buffer-element ,index road-slot)
                            (uint 0)))
           ;; On the large map a single bucket can contain a whole
           ;; garden. Dropping later arms leaves a square cut at its
           ;; edge. As on the CPU, visit the full list for this cell.
-          (road-count (if road-looking
+          (parent-count (if road-looking
                           (buffer-element ,index (+ road-slot (uint 1)))
-                          (uint 0))))
+                          (uint 0)))
+          ;; Dense parents point to 4 x 4 shorter lists, in the same
+          ;; order. Only those lists need an extra indirection.
+          (child (only-where (= parent-count (uint #x80000000))
+                   (uvec2 parent-offset parent-count)
+                   (let* ((local (- (/ road-p road-cell) (vec2 road-bx road-bz)))
+                          (cell (clamp (floor (* local 4.0))
+                                       (vec2 0.0 0.0) (vec2 3.0 3.0)))
+                          (at (+ parent-offset
+                                 (* (uint 2) (uint (+ (swizzle cell :x)
+                                                      (* 4.0 (swizzle cell :y))))))))
+                     (uvec2 (buffer-element ,index at)
+                            (buffer-element ,index (+ at (uint 1)))))))
+          (road-offset (swizzle child :x))
+          (road-count (swizzle child :y)))
      (counted-fold (k road-count best ,(if (eq mode :bench)
                                           '(vec2 0.0 0.0)
                                           '(vec4 1.0e6 1.0e6 0.0 -1.0)))
@@ -3591,7 +3605,8 @@
                          (carried-ground (swizzle run-info :w) road-on)))
                  (built (* reach (abs (swizzle paving :w))))
                  (tread (- 1.0 (smoothstep -0.10 -0.02 edge)))
-                 (sealed (* reach (max 0.0 (swizzle paving :w))))
+                 (sealed ,(if (eq ribbon-p :loose) 0.0
+                              '(* reach (max 0.0 (swizzle paving :w)))))
                  (retained (if (> lift 0.5) 1.0 (swizzle way :w)))
                  (tar (asphalt-where (or (> lift 0.5)
                                          (and (> sealed 0.01) (< edge 0.10)))
@@ -3622,7 +3637,8 @@
           ;; Fade into the terrain before the near geometry runs out.
           (raw-albedo
             ,(if ribbon-p
-                 `(let* ((paved (step 0.0 (swizzle paving :w)))
+                 `(let* ((paved ,(if (eq ribbon-p :loose) 0.0
+                                      '(step 0.0 (swizzle paving :w))))
                          ;; The cache resolves a loose bed by itself.
                          (edge-w (* built paved
                                     (smoothstep -0.10 -0.047 edge)
@@ -4508,7 +4524,8 @@
 
 ;;; Shade ground or road ribbon from the four-attachment 1024x3072 world-space
 ;;; material cache.
-(define-shader-abstraction shade-ground-cached (ribbon-p portal-p)
+(define-shader-abstraction shade-ground-cached
+    (ribbon-p portal-p &optional painted)
   `(let* ((across (derivative-x local-position))
           (along (derivative-y local-position))
           (footprint (ground-width across along))
@@ -4558,10 +4575,13 @@
           ;; flecks before thresholding can erase the ash altogether.
           (burn-w (* band-w (max 0.0 (- 0.0 substrate))
                      (- 1.0 (smoothstep 0.0 0.5 (swizzle m2 :z)))))
-          (road-colour (resolve-road (swizzle m0 :xyz)
-                                     (cached-ground-unpainted cached)
-                                     across along xz (swizzle period :x)
-                                     footprint))
+          ;; Every tile near enough to use the field program has
+          ;; received the full road finish during its material bake.
+          (road-colour ,(if painted '(swizzle m0 :xyz)
+                           '(resolve-road (swizzle m0 :xyz)
+                                          (cached-ground-unpainted cached)
+                                          across along xz (swizzle period :x)
+                                          footprint)))
           (tint (* road-colour (+ 1.0 (* 0.58 (swizzle band-delta :x)))))
           (restored
             (only-where (> burn-w 0.01) tint
@@ -5205,7 +5225,8 @@
                  (ribbon-instances :storage-buffer :binding 6 :element :vec4)))
   (project-ribbon (ribbon-control)))
 
-(define-surface-fragment road-ribbon-fragment
+(defmacro define-ribbon-fragment (name &body body)
+  `(define-surface-fragment ,name
     (:stage :fragment
      :inputs ((raster :vec4 :built-in :frag-coord)
               (world :vec3 :location 0)
@@ -5246,7 +5267,26 @@
                  (linear-clamp :sampler :binding 0)
                  (linear-repeat :sampler :binding 1)
                  (shadow-compare :sampler :binding 3)))
+     ,@body))
+
+(define-ribbon-fragment road-ribbon-fragment
   (shade-ground-cached t nil))
+
+;;; RIBBON-CONTROL only emits a positive layer on a paved ribbon.
+;;; Unsealed ribbons have no bridge flag, even at an abutment. Keep
+;;; the real clip distance and the full signed lane for the gravel.
+(define-ribbon-fragment loose-fragment
+  (let* ((lift 0.01))
+    (shade-ground-cached :loose nil t)))
+
+;;; The camera's field survey only carries an ungraded footpath.
+;;; Make FLOOR-CONTROL's constant lanes visible to the compiler so it
+;;; can drop asphalt, bridge decks and the graded road cross-section.
+(define-ribbon-fragment field-fragment
+  (let* ((lift 0.01)
+         (paving (vec4 (swizzle paving :xyz) 0.0))
+         (run-info (vec4 (swizzle run-info :xy) -1.0 (swizzle run-info :w))))
+    (shade-ground-cached t nil t)))
 
 (define-shader-program road-ribbon
   :vertex road-ribbon-vertex

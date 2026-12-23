@@ -111,6 +111,22 @@ namespace moppe::nhal::world::tread_test {
     MOPPE_CHECK (sum == 2 * ticks * ticks);
   }
 
+  MOPPE_TEST (ribbon_lod_keeps_close_and_long_bends_dense) {
+    const auto along = [] (float length, float nearest, float lens = 250.f) {
+      return TreadTiles::ribbon_lod (
+        length * u::m, nearest * u::m, lens * u::px);
+    };
+    // At 25 m a half-metre interval projects to five pixels.
+    MOPPE_CHECK (along (4, 25) == 2);
+    MOPPE_CHECK (along (5, 25) == 1);
+    MOPPE_CHECK (along (9, 25) == 0);
+    MOPPE_CHECK (along (4, 25, 500) == 1);
+    MOPPE_CHECK (along (4, 10) == 0);
+    MOPPE_CHECK (along (1, -3) == 0);
+    MOPPE_CHECK (along (1, 25, 0) == 0);
+    MOPPE_CHECK (along (20, 200) == 0);
+  }
+
   MOPPE_TEST (tread_tiles_match_edges_through_unequal_survey_rows) {
     TreadTiles tiles;
     auto a = path (-2.f * u::m, meters_t {}, 17);

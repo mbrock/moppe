@@ -10,6 +10,7 @@
 #include <moppe/renderer/core/frustum.hh>
 #include <moppe/renderer/world/contact_grid.hh>
 #include <moppe/renderer/world/field_texture.hh>
+#include <moppe/renderer/world/road_buckets.hh>
 #include <moppe/renderer/world/scatter_grid.hh>
 #include <moppe/renderer/world/terrain_pass.hh>
 #include <moppe/renderer/world/terrain_shadow.hh>
@@ -148,6 +149,19 @@ namespace moppe::nhal::world {
     ribbon.fragment = use_terrain_cache () ? s.tread[1] : s.tread_live[1];
     ribbon.label = "subdivided tread";
     m_tread = m_frame.scene_pipeline (ribbon);
+    m_tread_field = m_tread_loose = m_tread;
+    if (use_terrain_cache ()) {
+      ribbon.program = &shaders::tread_field::program;
+      ribbon.vertex = s.tread_field[0];
+      ribbon.fragment = s.tread_field[1];
+      ribbon.label = "subdivided field";
+      m_tread_field = m_frame.scene_pipeline (ribbon);
+      ribbon.program = &shaders::tread_loose::program;
+      ribbon.vertex = s.tread_loose[0];
+      ribbon.fragment = s.tread_loose[1];
+      ribbon.label = "subdivided unsealed road";
+      m_tread_loose = m_frame.scene_pipeline (ribbon);
+    }
     m_survey = device.create_compute_pipeline (
       { &shaders::tread_survey::program, s.tread_survey, "local survey" });
     m_field_survey = device.create_compute_pipeline (
@@ -296,9 +310,9 @@ namespace moppe::nhal::world {
         std::tie (strip.indices, strip.count) =
           strips (grid.row (), grid.row (), "terrain strips");
       }
-      for (auto* grid : { &m_roads, &m_paths, &m_short_paths })
-        std::tie (grid->indices, grid->index_count) =
-          strips (grid->rows, grid->columns, "road ribbon strips");
+      for (auto& grid : m_ribbons)
+        std::tie (grid.indices, grid.index_count) =
+          strips (grid.rows, grid.columns, "road ribbon strips");
       for (unsigned i = 0; i < m_tile_mesh.size (); ++i) {
         const int edge = (1 << i) + 1;
         auto& strip = m_tile_mesh[i];
@@ -576,9 +590,11 @@ namespace moppe::nhal::world {
     m_road_rows = device.create_buffer (
       { .size = setup.segment_rows.size_bytes (), .label = "road segments" },
       std::as_bytes (setup.segment_rows));
+    const auto split = refine_road_buckets (m_params, setup);
+    const auto buckets = split.empty () ? setup.index : std::span (split);
     m_road_index = device.create_buffer (
-      { .size = setup.index.size_bytes (), .label = "road buckets" },
-      std::as_bytes (setup.index));
+      { .size = buckets.size_bytes (), .label = "road buckets" },
+      std::as_bytes (buckets));
   }
 
   void TerrainPass::clear_chunks () {
@@ -1121,6 +1137,8 @@ namespace moppe::nhal::world {
     m_pages.clear ();
     m_widest = 0;
     m_floor_radius = {};
+    m_loose_tread = true;
+    m_tread_radius = {};
     bool worn_field = false;
     bool over_bore = false;
     const auto pitch = .25f * m_params.scale[0] * u::m;
@@ -1128,8 +1146,8 @@ namespace moppe::nhal::world {
     // corners can be two parent cells beyond the displacement fade,
     // and the aperture query reaches 11.5 m past either endpoint.
     const auto aperture = 12.f * u::m + 1.415f * (4.75f * u::m + 2.f * pitch);
-    for (auto* grid : { &m_roads, &m_paths, &m_short_paths })
-      grid->instances.clear ();
+    for (auto& grid : m_ribbons)
+      grid.instances.clear ();
     if (!m_have)
       return false;
     static const bool detail = [] {
@@ -1195,7 +1213,8 @@ namespace moppe::nhal::world {
                           u::m;
       const meters_t half = 0.5f * std::hypot (bx - ax, bz - az) * u::m;
       const meters_t dx = mx + ox - eye_x, dz = mz + oz - eye_z;
-      if (hypot (dx, dz) > range + half)
+      const auto distance = hypot (dx, dz);
+      if (distance > range + half)
         return;
 
       // ribbon-control can extend a mitre by twice the cross
@@ -1215,9 +1234,9 @@ namespace moppe::nhal::world {
                        0.5f * std::abs (bz - az) * u::m + pad)) {
         // Use the surveyed length, never the moving eye. On short
         // hikes a sample every 40 cm already follows the bank closely.
-        auto& grid = kind != 1             ? m_roads
-                     : half <= 3.2f * u::m ? m_short_paths
-                                           : m_paths;
+        const auto first_grid = kind == 1 ? 3u : 0u;
+        const auto lod = kind == 1 && half <= 3.2f * u::m ? 1u : 0u;
+        const auto& grid = m_ribbons[first_grid + lod];
         const TreadTiles::TileWords instance {
           float (s), meters_value (ox), meters_value (oz), float (kind)
         };
@@ -1240,12 +1259,22 @@ namespace moppe::nhal::world {
                                m_frame.params ().camera_pos,
                                m_tyre_index != 0,
                                &view)) {
+          m_loose_tread &= kind != 3;
+          m_tread_radius = std::max (m_tread_radius, distance + half + pad);
           m_pages.push_back (instance);
           m_pages.push_back (
             { float (grid.rows), float (grid.columns), float (first), 0 });
           m_widest = std::max (m_widest, m_tread_tiles.size () - first);
-        } else
-          grid.instances.push_back (instance);
+        } else {
+          const auto level =
+            m_frame.limit_detail ()
+              ? TreadTiles::ribbon_lod (2.f * half,
+                                        distance - half - pad,
+                                        m_frame.scene_lod ().focal ())
+              : 0u;
+          m_ribbons[first_grid + std::max (lod, level)].instances.push_back (
+            instance);
+        }
       }
     };
     for (const auto s : m_deck_segments) {
@@ -1399,37 +1428,45 @@ namespace moppe::nhal::world {
     };
     if (!m_pages.empty ()) {
       m_frame.split_scene_pass ("terrain: tread");
-      device.set_pipeline (m_tread);
+      // Decks use the ordinary ribbon. The bank of an unsealed
+      // survey can meet a paved road, but never carries its paint.
+      const bool loose =
+        m_loose_tread && m_cache.roads_painted (m_tread_radius);
+      device.set_pipeline (loose ? m_tread_loose : m_tread);
       bind ();
       draw_tread_tiles (false);
       if (m_floor_radius > meters_t {}) {
         m_frame.split_scene_pass ("terrain: field");
-        device.set_pipeline (m_tread);
+        // The field's square is centred on the nearest terrain node,
+        // at most half a cell from the eye. Even for a one-cell radius
+        // its farthest corner is only 1.5 * sqrt(2) radii away.
+        const bool painted = m_cache.roads_painted (2.2f * m_floor_radius);
+        device.set_pipeline (painted ? m_tread_field : m_tread);
         bind ();
         draw_tread_tiles (true);
       }
     }
-    if (m_roads.instances.empty () && m_paths.instances.empty () &&
-        m_short_paths.instances.empty ())
+    if (std::ranges::all_of (
+          m_ribbons, [] (const RibbonGrid& g) { return g.instances.empty (); }))
       return;
     m_frame.split_scene_pass ("terrain: ribbons");
     device.set_pipeline (m_ribbon);
     bind ();
     device.set_buffer (8, m_nodes);
-    for (const auto* grid : { &m_roads, &m_paths, &m_short_paths }) {
-      if (grid->instances.empty ())
+    for (const auto& grid : m_ribbons) {
+      if (grid.instances.empty ())
         continue;
       shaders::road_ribbon::Ribbon ribbon {};
-      ribbon.grid = { float (grid->rows),
-                      float (grid->columns),
+      ribbon.grid = { float (grid.rows),
+                      float (grid.columns),
                       m_road_setup.half_width + m_road_setup.shoulder,
                       0 };
       device.set_uniforms (2, ribbon);
-      device.set_buffer (6, device.upload (std::span (grid->instances)));
-      device.draw_indexed (grid->indices,
+      device.set_buffer (6, device.upload (std::span (grid.instances)));
+      device.draw_indexed (grid.indices,
                            IndexType::uint32,
-                           grid->index_count,
-                           std::uint32_t (grid->instances.size ()));
+                           grid.index_count,
+                           std::uint32_t (grid.instances.size ()));
     }
   }
 

@@ -137,6 +137,29 @@ MOPPE_TEST (the_meadow_and_its_blades_share_the_road_cut) {
   MOPPE_CHECK (large.start > 110.f * u::m); // full near ribbon
 }
 
+MOPPE_TEST (the_fast_field_shader_never_samples_unpainted_ground) {
+  MaterialCache cache;
+  for (const int span : { 250, 1000, 10000, 80000 }) {
+    const auto extent = float (span) * u::m;
+    cache.set_period (plan_extent (extent, extent));
+    cache.update (plan_position (extent / 2, extent / 2));
+    // Include both contributors in the transition between rings.
+    for (int r = 1; r <= 110; ++r) {
+      const auto radius = .5f * r * u::m;
+      if (!cache.roads_painted (radius))
+        continue;
+      for (std::size_t i = 0; i < MaterialCache::rings; ++i) {
+        const auto density = cache.lookup (i)[2];
+        MOPPE_CHECK (1.f / density <= .35f);
+        if (meters_value (radius) * density < 167.f)
+          break;
+      }
+    }
+  }
+  MOPPE_CHECK (cache.roads_painted (22.f * u::m));
+  MOPPE_CHECK (!cache.roads_painted (55.f * u::m));
+}
+
 MOPPE_TEST (material_cache_fills_atlas_with_one_slot_per_ring) {
   MaterialCache cache;
   cache.set_period (plan_extent (80000.f * u::m, 80000.f * u::m));
