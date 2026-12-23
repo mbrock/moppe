@@ -1248,7 +1248,7 @@ namespace moppe::game {
     // Where the walker stands, and what they face.
     std::optional<std::pair<position_t, position_t>> stand;
     const bool road = script == "gait:road" || script == "turn:road" ||
-                      script == "recovery:road";
+                      script == "recovery:road" || script == "knivsta";
     const bool gait = script == "gait" || script == "gait:pair" || road;
     if (road) {
       // The grass can hide both feet in the middle of a stride.
@@ -2765,6 +2765,10 @@ namespace moppe::game {
             m_state.forage_refused.push_back (*cap);
         }
       }
+      return input;
+    }
+    if (script == "knivsta") {
+      input.drive = t >= .9f * u::s && t < 4.6f * u::s ? ahead : still;
       return input;
     }
     if (script == "recovery:road") {

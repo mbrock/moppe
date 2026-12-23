@@ -45,6 +45,7 @@
 #   walk      a walk, a run, and two jumps             (MOPPE_WALK=tour)
 #   gait      walk, run, leap, turn and brake on open ground (MOPPE_WALK=gait)
 #   gait-road same on a clear stretch of road, with both feet visible
+#   knivsta   Cecilia and Marcel take a short walk with the hiker
 #   bench     turn and take a seat at a wayside bench
 #   shore     walk to the waterside bench from MOPPE_SHORE_PLAN
 #   shore-launch   walk down its pier and drive the skiff into the cove
@@ -374,6 +375,9 @@ case $scene in
   walk) stage MOPPE_WALK=tour MOPPE_WALK_CAMERA=chase; : "${seconds:=16}" ;;
   gait) stage MOPPE_WALK=gait MOPPE_WALK_CAMERA=side; : "${seconds:=13}" ;;
   gait-road) stage MOPPE_WALK=gait:road MOPPE_WALK_CAMERA=profile; : "${seconds:=13}" ;;
+  knivsta) stage MOPPE_WALK=knivsta MOPPE_WALK_CAMERA=trio MOPPE_HUD=none \
+              MOPPE_OPENING=none MOPPE_CUSTOMIZER=off MOPPE_AVATAR=hiker \
+              MOPPE_WEATHER=clear MOPPE_CLOCK=15; : "${seconds:=7}" ;;
   bench|shelter) stage MOPPE_WALK="$scene" MOPPE_WALK_CAMERA=tripod; : "${seconds:=17}" ;;
   shore|shore-launch|shore-mend)
     if [[ ! -r ${MOPPE_SHORE_PLAN:-} ]]; then

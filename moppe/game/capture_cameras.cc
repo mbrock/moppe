@@ -5,6 +5,7 @@
 #include <moppe/game/camp.hh>
 #include <moppe/game/capture_scripts.hh>
 #include <moppe/game/market.hh>
+#include <moppe/gfx/signal.hh>
 #include <moppe/spatial/geometry.hh>
 
 #include <algorithm>
@@ -222,8 +223,9 @@ namespace moppe::game {
                            view == "pullback";
     const bool close = materials || view == "portrait" || view == "head-on" ||
                        view == "silhouette" || view == "bust";
-    const bool study = close || view == "profile" || view == "quarter" ||
-                       view == "face" || view == "tripod" || view == "stance";
+    const bool study = close || view == "trio" || view == "profile" ||
+                       view == "quarter" || view == "face" ||
+                       view == "tripod" || view == "stance";
     if ((!study && view != "side" && view != "blades" && view != "cast") ||
         session.logic ().m_doing != Doing::on_foot ())
       return;
@@ -240,6 +242,22 @@ namespace moppe::game {
     const auto track = [&] (displacement_t target, displacement_t from) {
       session.camera ().place_about (walker.position (), target + from, target);
     };
+    if (view == "trio") {
+      const auto t =
+        seconds_between (session.logic ().m_total_time, play_time (0));
+      const auto close_in = band (4.f * u::s, 6.7f * u::s, t);
+      const auto angle = lerp (
+        .45f * u::rad, -.10f * u::rad, band (seconds_t {}, 5.f * u::s, t));
+      const auto distance = lerp (5.6f * u::m, 3.35f * u::m, close_in);
+      const auto target =
+        displacement ({}, lerp (.98f * u::m, 1.47f * u::m, close_in), {});
+      track (target,
+             along (heading, distance * libm::cos (angle)) +
+               along (right, distance * libm::sin (angle)) +
+               displacement ({}, .18f * u::m, {}));
+      m_lens = Lens::portrait (25.f * u::deg, distance);
+      return;
+    }
     if (view == "cast") {
       // Look past the casting shoulder, leaving room for the line
       // and the float in the same frame, including on a phone.

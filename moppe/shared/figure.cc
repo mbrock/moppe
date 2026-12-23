@@ -2,6 +2,7 @@
 #include <moppe/gfx/signal.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/shared/cecilia_model.hh>
 #include <moppe/shared/customization.hh>
 #include <moppe/shared/figure.hh>
 #include <moppe/shared/figure_detail.hh>
@@ -10,6 +11,7 @@
 #include <moppe/shared/gardener_model.hh>
 #include <moppe/shared/garments.hh>
 #include <moppe/shared/hiker_model.hh>
+#include <moppe/shared/marcel_model.hh>
 #include <moppe/shared/model_bundle.hh>
 
 #include <algorithm>
@@ -1742,8 +1744,8 @@ namespace moppe::game::figure {
       const render::MeshTransform transform { model (k.pelvis), origin };
       bool proxy = false;
       if (style.gardener) {
-        const auto visible = gardener::pieces (dressed, false);
-        const auto posed = gardener::deform (dressed, visible);
+        const auto visible = gardener::pieces (dressed, false, style);
+        const auto posed = gardener::deform (dressed, visible, style.portrait);
         xyz.resize (posed.size ());
         for (const auto* part : visible)
           if (part)
@@ -1751,7 +1753,11 @@ namespace moppe::game::figure {
                  i < part->first_vertex + part->vertex_count;
                  ++i)
               xyz[i] = arr (displacement_value (posed[i].point));
-        proxy = silhouette (*fine, visible, gardener::mesh (), xyz, transform);
+        proxy = silhouette (*fine,
+                            visible,
+                            gardener::model_for (style.portrait).mesh,
+                            xyz,
+                            transform);
       }
       if (!style.gardener || k.skates || k.skis) {
         const auto& mesh = loaded_hiker ();
@@ -1829,7 +1835,7 @@ namespace moppe::game::figure {
           k.head + quantity_cast<isq::position_vector> (
                      along (k.head_up, .084f * u::m)),
           .132f * u::m);
-    if (style.gardener) {
+    if (style.gardener && style.portrait == Portrait::Ieva) {
       if (!k.full_face_helmet) {
         const auto high = k.head + quantity_cast<isq::position_vector> (
                                      along (k.head_up, .091f * u::m));
@@ -1850,7 +1856,9 @@ namespace moppe::game::figure {
       const auto half =
         quantity_cast<isq::position_vector> (along (p.up, .172f * u::m));
       limb (p.centre - half, p.centre + half, .19f * u::m);
-    } else if (k.wearing_pack) {
+    } else if (style.gardener
+                 ? style.portrait == Portrait::Marcel && !style.day_off
+                 : k.wearing_pack) {
       const auto back = quantity_cast<isq::position_vector> (
         along (k.chest_forward, -.23f * u::m));
       limb (k.waist + back, k.neck + back, .194f * u::m);
@@ -1884,8 +1892,11 @@ namespace moppe::game::figure {
     // vertices to the renderer or expands them into the draw list before
     // the next wearer reuses the space. Nothing here travels with a pose.
     struct FigureBuffers {
-      static constexpr auto count = std::max (
-        hiker_model::body.vertex_count, gardener_model::body.vertex_count);
+      static constexpr auto count =
+        std::max ({ hiker_model::body.vertex_count,
+                    gardener_model::body.vertex_count,
+                    cecilia_model::body.vertex_count,
+                    marcel_model::body.vertex_count });
       std::array<render::Vertex, count> vertices;
       std::array<std::uint8_t, count> shade;
       std::optional<AvatarCustomization> previous;
@@ -2127,32 +2138,28 @@ namespace moppe::game::figure {
     };
 
     if (style.gardener) {
-      namespace model = gardener_model;
-      const auto& mesh = gardener::mesh ();
-      const auto visible = gardener::pieces (k, active_headless);
-      const auto posed = gardener::deform (k, visible);
-      const auto swatches = buffers->weather (mesh,
-                                              mesh.colours,
-                                              model::palette_names,
-                                              model::surfaces,
-                                              k.wetness,
-                                              true);
-      constexpr auto& palette = model::palette_names;
-      constexpr auto skin =
-        std::ranges::find (palette, std::string_view ("skin")) -
-        palette.begin ();
-      static_assert (skin < palette.size ());
+      const auto& model = gardener::model_for (style.portrait);
+      const auto& mesh = model.mesh;
+      const auto visible = gardener::pieces (k, active_headless, style);
+      const auto posed = gardener::deform (k, visible, style.portrait);
+      const auto swatches =
+        buffers->weather (mesh,
+                          style.day_off ? model.casual : mesh.colours,
+                          model.names,
+                          model.surfaces,
+                          k.wetness,
+                          true);
       record (mesh,
               visible,
               swatches,
-              skin,
-              model::surfaces,
+              model.skin,
+              model.surfaces,
               mesh.paint_ids,
               mesh.occlusion,
               mesh.corners,
               {},
               id,
-              1u << 30,
+              (1u << 30) | (static_cast<std::uint32_t> (style.portrait) << 16),
               [&] (auto&& emit) {
                 for (const auto* part : visible)
                   if (part)

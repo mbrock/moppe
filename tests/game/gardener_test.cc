@@ -83,6 +83,30 @@ namespace moppe::test::gardener_checks {
     check (caddy_driver ({}));
   }
 
+  MOPPE_TEST (knivsta_walkers_stand_at_their_own_height_in_both_outfits) {
+    for (const auto person : { Portrait::Cecilia, Portrait::Marcel }) {
+      AvatarCustomization style { .gardener = true, .portrait = person };
+      const figure::ScopedAvatar wardrobe (&style);
+      std::size_t dressed = 0;
+      for (bool casual : { false, true }) {
+        style.day_off = casual;
+        render::DrawList dl;
+        dl.scale (style.scale ());
+        figure::draw (dl, pose_avatar (WalkerPose {}, {}));
+        const auto [sole, crown] =
+          std::ranges::minmax_element (dl.vertices (), {}, &render::Vertex::py);
+        MOPPE_CHECK (sole != dl.vertices ().end ());
+        MOPPE_CHECK_NEAR (sole->py, 0.f, .012f);
+        const auto height = person == Portrait::Cecilia ? 1.82f : 1.92f;
+        MOPPE_CHECK_NEAR (crown->py, height, .015f);
+        if (casual)
+          MOPPE_CHECK (dl.vertices ().size () < dressed);
+        else
+          dressed = dl.vertices ().size ();
+      }
+    }
+  }
+
   MOPPE_TEST (gardener_sleeves_keep_their_shape_at_the_handlebars) {
     const auto& mesh = gardener::mesh ();
     for (const auto& k :

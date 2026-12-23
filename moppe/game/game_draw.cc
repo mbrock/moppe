@@ -2,6 +2,7 @@
 // and stands on it, the actors and their shadows, the water and the wakes,
 // effects, and overlays such as the fingerposts and the scan.
 
+#include <moppe/environment.hh>
 #include <moppe/game/animal_render.hh>
 #include <moppe/game/boarding.hh>
 #include <moppe/game/boatyard.hh>
@@ -33,6 +34,35 @@
 namespace moppe {
   namespace game {
     namespace {
+      // The study walks three parallel tracks. Sample each track separately
+      // so the same foot contacts drive the colour and shadow passes.
+      void knivsta_walk (const FrameActors& actors,
+                         const WorldGround& ground,
+                         const auto& visit) {
+        static const bool selected = [] {
+          const auto* script = environment ("MOPPE_WALK");
+          return script && std::string_view (script) == "knivsta";
+        }();
+        if (!selected || !actors.walker)
+          return;
+        for (const int side : { -1, 1 }) {
+          auto w = *actors.walker;
+          const auto right = unit_direction (
+            cross (Vec3 (0, 1, 0), direction_value (w.heading)));
+          w.position = ground.on_ground (
+            plan (w.position + as_move (along (right, side * .84f * u::m))));
+          w.stride_phase =
+            fmod (w.stride_phase + (side < 0 ? .32f : .69f) * proportion[one],
+                  1.f * proportion[one]);
+          w.adjusting_pack = {};
+          const AvatarCustomization style { .gardener = true,
+                                            .portrait = side < 0
+                                                          ? Portrait::Cecilia
+                                                          : Portrait::Marcel };
+          visit (w, style, side < 0 ? 0x89000000u : 0x89000001u);
+        }
+      }
+
       // Leave outdoor things in the lounge. Work on a copy so walking
       // back through the door restores the player's chosen outfit.
       AvatarCustomization in_bath (AvatarCustomization look, bool inside) {
@@ -352,6 +382,16 @@ namespace moppe {
                                 pour ? &*pour : nullptr);
         }
       }
+      knivsta_walk (actors,
+                    world_ground (),
+                    [&] (const auto& w, const auto& style, auto slot) {
+                      const auto time = frame.environment.time;
+                      const figure::ScopedAvatar guard (&style);
+                      const figure::ScopedGarments clothing (
+                        slot, time, w.position, false, false, false);
+                      cast_player_shadow (
+                        r, time, world_ground (), w, false, {});
+                    });
       m_company.cast_shadows (r, m_caster_dl, cascade, frame, world_ground ());
       r.end_shadow_casters ();
     }
@@ -648,6 +688,19 @@ namespace moppe {
                    surface (),
                    world_ground (),
                    local_player);
+      knivsta_walk (actors,
+                    world_ground (),
+                    [&] (const auto& w, const auto& style, auto slot) {
+                      draw_player (r,
+                                   m_world_dl.next (),
+                                   frame.environment.time,
+                                   m_blob,
+                                   surface (),
+                                   world_ground (),
+                                   { .owner_slot = slot,
+                                     .avatar_style = &style,
+                                     .walker = &w });
+                    });
       if (hands && !local_player.hide_walker && local_player.walker)
         riga::props (m_world_dl.next (), local_player.walker->position, *hands);
 

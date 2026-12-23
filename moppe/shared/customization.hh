@@ -58,6 +58,8 @@ namespace moppe::game {
   };
   enum class Neckerchief : std::uint8_t { Ember, Spruce, Honey, None, Count };
   enum class Eyewear : std::uint8_t { None, Glasses, Shades, Count };
+  // Scene actors on the gardener rig. The player and wire format keep Ieva.
+  enum class Portrait : std::uint8_t { Ieva, Cecilia, Marcel };
 
   enum class AvatarSize : std::uint8_t {
     Tiny,
@@ -90,8 +92,17 @@ namespace moppe::game {
     // wardrobe underneath, so switching back does not discard edits.
     bool gardener = false;
     AvatarSize size = AvatarSize::Normal;
+    Portrait portrait = Portrait::Ieva;
+    bool day_off = false;
 
     scale_factor_t scale () const noexcept {
+      if (gardener && portrait != Portrait::Ieva) {
+        const auto height =
+          portrait == Portrait::Cecilia ? 1.82f * u::m : 1.92f * u::m;
+        const auto crown =
+          portrait == Portrait::Cecilia ? 1.80f * u::m : 1.792f * u::m;
+        return scalar_value (height / crown) * scale_factor[one];
+      }
       switch (size) {
       case AvatarSize::Tiny:
         return .125f * scale_factor[one];

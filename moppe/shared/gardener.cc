@@ -1,8 +1,10 @@
 #include <moppe/shared/gardener.hh>
 
 #include <moppe/gfx/signal.hh>
+#include <moppe/shared/cecilia_model.hh>
 #include <moppe/shared/figure_rig.hh>
 #include <moppe/shared/gardener_model.hh>
+#include <moppe/shared/marcel_model.hh>
 
 #include <algorithm>
 #include <array>
@@ -229,46 +231,78 @@ namespace moppe::game::gardener {
     }
   }
 
-  Pieces pieces (const AvatarSkeleton& k, bool headless) {
-    const bool face = !headless && !k.full_face_helmet;
-    return { &model::legs,
-             k.skates || k.skis ? nullptr : &model::feet,
-             &model::arms,
-             &model::grip,
-             &model::dress,
-             &model::belt,
-             headless ? nullptr : &model::collar,
-             // The neck and chain share the face group. The skull
-             // starts at the animated mouth group, inside the helmet.
-             headless ? nullptr : &model::face,
-             face ? &model::smile : nullptr,
-             face ? &model::eyes : nullptr,
-             face ? &model::hair : nullptr,
-             face ? &model::hat : nullptr,
-             face ? &model::shades : nullptr };
-  }
+  namespace {
+    enum Part { Legs, Feet, Arms, Grip, Shirt, Bag, Collar, Neck, Smile };
 
-  const figure::rig::Body& mesh () {
-    static const auto body = [] {
-      rig::Body result;
-      rig::read (result,
-                 model::body,
-                 model::palette_names,
-                 model::surfaces,
-                 0,
-                 model::body.vertex_count);
+    Model load (const model_mesh::Mesh& whole,
+                Pieces parts,
+                std::span<const char* const> names,
+                std::span<const render::SurfaceDetail> surfaces,
+                DisplayColor jersey) {
+      const auto skin = std::ranges::find (names, std::string_view ("skin"));
+      if (skin == names.end ())
+        throw std::runtime_error ("missing complexion in figure palette");
+      Model result { parts, names, surfaces,
+                     {},    {},    std::size_t (skin - names.begin ()) };
+      rig::read (result.mesh, whole, names, surfaces, 0, whole.vertex_count);
       std::size_t point = 0, tri = 0;
-      for (const auto* part : pieces ({}, false)) {
+      for (const auto* part : parts) {
         if (!part || point != part->first_vertex || tri != part->first_triangle)
           throw std::runtime_error ("gardener mesh parts out of order");
         point += part->vertex_count;
         tri += part->triangle_count;
       }
-      if (point != result.vertices.size () || tri != result.triangles.size ())
+      if (point != result.mesh.vertices.size () ||
+          tri != result.mesh.triangles.size ())
         throw std::runtime_error ("gardener mesh parts disagree with body");
+      result.casual = result.mesh.colours;
+      for (std::size_t i = 0; i < names.size (); ++i) {
+        const std::string_view name = names[i];
+        if (name == "jersey")
+          result.casual[i] = jersey;
+        else if (name == "jersey_edge" || name == "jersey_dark")
+          result.casual[i] =
+            mix_display (jersey, { .15f, .12f, .14f }, .3f * blend_weight[one]);
+      }
       return result;
-    }();
-    return body;
+    }
+  }
+
+  const Model& model_for (Portrait portrait) {
+    if (portrait == Portrait::Cecilia) {
+      using namespace cecilia_model;
+      static const auto cecilia =
+        load (body, parts, palette_names, surfaces, { .88f, .50f, .56f });
+      return cecilia;
+    }
+    if (portrait == Portrait::Marcel) {
+      using namespace marcel_model;
+      static const auto marcel =
+        load (body, parts, palette_names, surfaces, { .64f, .29f, .18f });
+      return marcel;
+    }
+    using namespace gardener_model;
+    static const auto ieva =
+      load (body, parts, palette_names, surfaces, { .24f, .42f, .32f });
+    return ieva;
+  }
+
+  Pieces pieces (const AvatarSkeleton& k,
+                 bool headless,
+                 const AvatarCustomization& style) {
+    auto parts = model_for (style.portrait).parts;
+    if (k.skis || k.skates)
+      parts[Feet] = nullptr;
+    if (style.day_off)
+      parts[Bag] = nullptr;
+    if (headless || k.full_face_helmet)
+      std::fill (
+        parts.begin () + (headless ? Collar : Smile), parts.end (), nullptr);
+    return parts;
+  }
+
+  const figure::rig::Body& mesh () {
+    return model_for (Portrait::Ieva).mesh;
   }
 
   std::span<const figure::Vertex> vertices () {
@@ -278,8 +312,10 @@ namespace moppe::game::gardener {
     return mesh ().triangles;
   }
 
-  std::span<const Posed> deform (const AvatarSkeleton& k, const Pieces& parts) {
-    const auto& body = mesh ();
+  std::span<const Posed>
+  deform (const AvatarSkeleton& k, const Pieces& parts, Portrait portrait) {
+    const auto& cut = model_for (portrait);
+    const auto& body = cut.mesh;
     const Joints joints (k);
     const rig::ChestWall ribs (k.body);
     const Skirt skirt (k);
@@ -298,9 +334,9 @@ namespace moppe::game::gardener {
         const auto bind = vec (v.position);
         auto p = bind;
         auto n = vec (v.normal);
-        if (part == &model::grip || part == &model::smile) {
+        if (part == cut.parts[Grip] || part == cut.parts[Smile]) {
           const auto amount =
-            part == &model::grip
+            part == cut.parts[Grip]
               ? 1.f - k.relax[bind[0] > 0.f].numerical_value_in (one)
               : open.numerical_value_in (one);
           const auto t = std::clamp (amount, 0.f, 1.f);
@@ -309,10 +345,11 @@ namespace moppe::game::gardener {
           n += vec (key.normal) * t;
         }
         const bool sleeve =
-          part == &model::arms && bind[1] > 1.22f &&
-          model::surfaces[body.paint_ids[i]] != render::SurfaceDetail::Skin;
-        if (k.body.active && (part == &model::dress || part == &model::collar ||
-                              part == &model::belt || sleeve)) {
+          part == cut.parts[Arms] && bind[1] > 1.22f &&
+          cut.surfaces[body.paint_ids[i]] != render::SurfaceDetail::Skin;
+        if (k.body.active &&
+            (part == cut.parts[Shirt] || part == cut.parts[Collar] ||
+             part == cut.parts[Bag] || sleeve)) {
           auto at = position (p);
           auto normal = unit_direction (n);
           ribs.expand (at, normal);

@@ -48,6 +48,23 @@ vehicle interaction. For the other studies use `MOPPE_WALK_CAMERA=quarter`
 or `face`. The two bicycle variants have contact probes. They still need a
 filmed pass on each side.
 
+## Cecilia and Marcel
+
+`tools/record build/motion/trio.mp4 knivsta --sheet` follows the three
+walkers on a road and moves closer when they stop. This is a casting
+study on the usual land, not a map of Knivsta.
+
+For a scene actor, set `AvatarCustomization` to `.gardener = true` and
+`.portrait = Portrait::Cecilia` (1.82 m) or `Portrait::Marcel` (1.92 m).
+Pass that style and the actor's own walker and slot to `draw_player`.
+The walking pose and its shadow use the same scale and foot probes.
+Set `.day_off = true` for a rose polo or rust shirt without the bags.
+These choices are local to the scene and don't change multiplayer saves.
+
+`tools/figure/knivsta.py` rebuilds both editable models and their bundles.
+After editing either Blender file directly, run `gardener_export.py` on it
+instead. Format the generated headers with `tools/format`.
+
 ## Gardener
 
 The [gardener](../moppe/shared/gardener.cc) shares the hiker's joint frames.
