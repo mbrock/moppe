@@ -9,6 +9,25 @@ the portable GPU solver (`moppe/terrain/shaders/orogeny.lisp` lowered by
 distributed by the baker, and the fallback on platforms without headless
 compute (such as WebGPU).
 
+## Terrain work in a Linux orb
+
+For a fresh landscape, try `MOPPE_OROGENY=gpu` with `--terrain-resolution
+1024`. Nix's Mesa lavapipe runs the Vulkan kernels on the CPU. For the
+same landscape as other players, use `tools/fetch-land` and reuse the
+finished-world cache instead. The two solvers route water differently.
+
+On a 16-vCPU orb, `build/terrain-orogeny-benchmark 1024 123 40 1 gpu`
+measured 8.4 s of erosion versus 68 s for `cpu` at 10 km. At 2048²,
+`gpu` took 24 s and `gpu-multigrid` took 11 s. These times exclude road
+formation, forests and rendering. At 4096² both Vulkan paths needed a
+256 MiB storage binding. Lavapipe allowed 128 MiB, so the game would
+fall back to CPU erosion.
+
+Keep `make check-world` uncached. It regenerates a 257² world at 5 km
+with one and four threads and compares each of the 40 erosion steps and
+the finished cache files. That took 12 s with the executable built.
+Loading baked land would skip the steps the check is meant to cover.
+
 ## Measurements on the 16 GiB M2 Pro
 
 The following runs used the same 10 km periodic source, seed 123, 4096²

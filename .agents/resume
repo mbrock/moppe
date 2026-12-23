@@ -2,6 +2,7 @@
 # Amp resets shell profiles when activating a shared snapshot.
 set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+(cd "$repo_root" && tools/install-pre-push)
 profile="$HOME/.bash_profile"
 if [[ ! -e $profile ]]; then
   echo '[ -f "$HOME/.profile" ] && . "$HOME/.profile"' > "$profile"

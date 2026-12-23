@@ -22,13 +22,7 @@ jobs:
           primary-key: nix-ci-${{ hashFiles('flake.lock', '**/*.nix') }}
           paths: ~/.cache/nix
       - name: Check generation math
-        run: |
-          if grep -REn --include='*.cc' --include='*.hh' \
-            'std::(sin|cos|tan|atan2?|exp|log2?|pow|hypot)[[:space:]]*\(' \
-            moppe/terrain moppe/map; then
-            echo 'Use correctly rounded generation math' >&2
-            exit 1
-          fi
+        run: make check-generation-math
       - name: Check typed-quantity ratchet
         run: python3 tools/units-report --check
       - name: Check land selection and publication

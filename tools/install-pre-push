@@ -1,0 +1,34 @@
+#!/bin/sh
+set -eu
+
+# Git runs pre-push in the worktree root, including in linked worktrees.
+hook=tools/git-hooks/pre-push
+path=$(git rev-parse --git-path hooks/pre-push)
+launcher='#!/bin/sh
+exec tools/git-hooks/pre-push "$@"'
+if [ "$path" -ef "$hook" ] ||
+    { [ -f "$path" ] && [ "$(cat "$path")" = "$launcher" ]; }; then
+  exit 0
+fi
+
+# Configured hooks coexist with Amp's global hooks and user hooks.
+if git -c hook.moppe.event=pre-push -c hook.moppe.command="$hook" \
+    hook list pre-push >/dev/null 2>&1; then
+  if [ "$(git config --local --get hook.moppe.command || :)" != "$hook" ]; then
+    git config --local hook.moppe.command "$hook"
+  fi
+  if [ "$(git config --local --get hook.moppe.event || :)" != pre-push ]; then
+    git config --local hook.moppe.event pre-push
+  fi
+  exit 0
+fi
+
+# Older Git has a single hook slot. Never write to a global hooks directory.
+if git config --get core.hooksPath >/dev/null || [ -e "$path" ] || [ -L "$path" ]; then
+  echo "Custom Git hooks: chain $hook from $path or upgrade Git." >&2
+  exit 1
+fi
+mkdir -p "$(dirname "$path")"
+set -C
+printf '%s\n' "$launcher" > "$path"
+chmod +x "$path"

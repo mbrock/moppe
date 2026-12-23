@@ -340,6 +340,8 @@
 - Graceful exit on errors with code -1
 
 ## Version Control
+- CMake configure (Mac and Linux) and orb resume install the pre-push hook. For a checkout without a build, run `tools/install-pre-push` before the first push. Git does not install hooks on clone.
+- Push the checked-out branch with no tracked edits. The hook runs `make check-push`: generation math, formatting, `tools/units-report --check` and `make check-world`. Fix failures and rebase onto fresh master before retrying. See the world-generation instructions above for intentional changes.
 - After completing a task or request, generally commit and push proactively as
   a checkpoint unless the user asks not to. This is a single-developer repo;
   commits are cheap save points and do not need to represent a final design.

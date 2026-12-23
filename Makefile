@@ -1,7 +1,7 @@
 
 .PHONY: all lavoir moppe run archive atelier flight etalon etalon-test etalon-watch \
 	callgraph callgraph-analyze callgraph-cache callgraph-diff \
-	check-format check-world \
+	check-format check-generation-math check-push check-world \
 	animals complexity figure figure-model format models hooks plan plan-graph phone profile \
 	test \
 	testflight tracy tv \
@@ -77,6 +77,16 @@ test:
 	cmake --build build --target moppe-tests
 	ctest --test-dir build --output-on-failure
 
+check-generation-math:
+	@if git grep -nE 'std::(sin|cos|tan|atan2?|exp|log2?|pow|hypot)[[:space:]]*\(' -- \
+	    'moppe/terrain/*.cc' 'moppe/terrain/*.hh' 'moppe/map/*.cc' 'moppe/map/*.hh'; then \
+	  echo 'Use correctly rounded generation math' >&2; exit 1; \
+	else test $$? = 1; fi
+
+check-push: check-generation-math check-format
+	tools/units-report --check
+	$(MAKE) check-world
+
 # Check thread determinism before comparing with the pinned world.
 check-world:
 	cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMOPPE_BUILD_DEVELOPER_TOOLS=ON
@@ -149,6 +159,8 @@ check-format:
 # Opt this checkout into the repository's Git hooks.
 hooks:
 	git config core.hooksPath tools/git-hooks
+	@if git config --local --get hook.moppe.event >/dev/null; then \
+	  git config --local --unset hook.moppe.event; fi
 
 # Generate and open the macOS Xcode workspace.
 xcode:

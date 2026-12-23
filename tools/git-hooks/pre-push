@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+
+# The checks build the working tree. Don't certify another branch with it.
+check=no
+while read -r local_ref commit remote_ref old; do
+  case "$remote_ref" in refs/heads/*) ;; *) continue ;; esac
+  [ "$local_ref" != '(delete)' ] || continue
+  if [ "$commit" != "$(git rev-parse HEAD)" ]; then
+    echo "Check out $local_ref before pushing it to $remote_ref." >&2
+    exit 1
+  fi
+  check=yes
+done
+[ "$check" = yes ] || exit 0
+if ! git diff --quiet HEAD --; then
+  echo 'Commit or stash tracked changes so pre-push checks the pushed tree.' >&2
+  exit 1
+fi
+
+if [ "$(uname)" = Linux ] && [ -z "${IN_NIX_SHELL:-}" ] &&
+    command -v nix >/dev/null; then
+  exec nix develop --command make check-push
+fi
+exec make check-push

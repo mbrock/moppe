@@ -32,6 +32,16 @@ endif()
 
 project(moppe LANGUAGES C CXX)
 
+# A clone does not carry Git hooks. Configure them on the developer's host.
+if(PROJECT_IS_TOP_LEVEL AND EXISTS "${PROJECT_SOURCE_DIR}/.git" AND
+   NOT DEFINED ENV{CI} AND CMAKE_HOST_UNIX)
+  execute_process(COMMAND tools/install-pre-push
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" RESULT_VARIABLE hook_status)
+  if(NOT hook_status EQUAL 0)
+    message(WARNING "Could not install Moppe's pre-push check. Run make check-push before pushing.")
+  endif()
+endif()
+
 # Keep editor tooling in sync with Ninja and Makefile builds.
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
