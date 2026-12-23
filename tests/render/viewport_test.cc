@@ -265,3 +265,25 @@ MOPPE_TEST (presentation_observations_distinguish_holes_from_predictions) {
   MOPPE_CHECK (clock.observed (50) == 50.0 / 60);
   MOPPE_CHECK (!clock.observed (51));
 }
+
+MOPPE_TEST (a_reduced_ultrawide_drawable_preserves_the_logical_view) {
+  using namespace moppe;
+  using namespace platform::sdl;
+  const WindowSize screen { 3840, 1080, 7680, 2160, 2.f * render::px_per_pt };
+  const auto native = drawable (screen, {});
+  const auto small = drawable (screen, reduced_density (screen));
+  const auto large_view = fit_viewport (native.width, native.height, wide);
+  const auto small_view = fit_viewport (small.width, small.height, wide);
+  MOPPE_CHECK (large_view.width == 3840 && large_view.height == 2160);
+  MOPPE_CHECK (small_view.width == 1920 && small_view.height == 1080);
+  MOPPE_CHECK (render::point_extent (large_view.width, native.density) ==
+               render::point_extent (small_view.width, small.density));
+  MOPPE_CHECK (render::point_extent (large_view.x, native.density) ==
+               render::point_extent (small_view.x, small.density));
+
+  // Never inflate a small window, or lose the native density after moving.
+  const WindowSize small_window { 800, 500, 1600, 1000, screen.density };
+  const auto back = drawable (small_window, reduced_density (small_window));
+  MOPPE_CHECK (back.width == 1600 && back.height == 1000);
+  MOPPE_CHECK (back.density == screen.density);
+}

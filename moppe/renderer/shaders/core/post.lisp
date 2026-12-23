@@ -152,12 +152,21 @@
          (offset (- point (+ centre half-pixel)))
          (t-axis (abs offset))
          (one (vec2 1.0 1.0))
-         (q (- one (* 3.0 t-axis (- one t-axis))))
-         (phase (* 4.0 (swizzle q :x) (swizzle q :y)))
+         ;; A narrower fourth-power tent at large reconstruction ratios.
+         ;; Its integral is 2/5, hence the factor of 2.5 on each axis.
+         (narrow (smoothstep 1.65 2.3 (/ (swizzle output-size :y)
+                                          (swizzle size :y))))
+         (tent (* t-axis (- one t-axis)))
+         (cube (- one (* 3.0 tent)))
+         (quartic (+ (- one (* 4.0 tent)) (* 2.0 tent tent)))
+         (q (mix (* 2.0 cube) (* 2.5 quartic) narrow))
+         (phase (* (swizzle q :x) (swizzle q :y)))
+         (weight (* offset offset offset
+                    (mix (vec2 2.0 2.0) (* 2.5 t-axis) narrow)))
          ;; At a cut or a newly exposed border, start with the ordinary
          ;; linear sample. Clamp in the active rectangle before converting
          ;; to the larger allocation's UVs.
-         (at (if valid (+ centre half-pixel (/ (* offset offset offset) q))
+         (at (if valid (+ centre half-pixel (/ weight q))
                        point))
          (uv (* at (swizzle scene-extent :zw)))
          (fresh (swizzle (sample-level scene linear-clamp uv 0.0) :rgb))
@@ -206,10 +215,11 @@
                     (:y :quantity :distance :unit :metre)
                     (:z :quantity :distance :unit :metre)
                     (:w :quantity :proportion :unit :one)))
-      (cut-planes :vec4            ; near and far planes, display headroom
+      (cut-planes :vec4            ; near, far, headroom and detail recovery
        :components ((:x :quantity :distance :unit :metre)
                     (:y :quantity :distance :unit :metre)
-                    (:z :quantity :dimensionless :unit :one))))))
+                    (:z :quantity :dimensionless :unit :one)
+                    (:w :quantity :proportion :unit :one))))))
 
 ;;; Auto-exposure, on the GPU alone: 256 wide taps of the resolved image,
 ;;; log-averaged, ease the stored exposure toward mid-grey -- clamped to
@@ -1575,6 +1585,22 @@
                          (- 1.0 (smoothstep 2.0 9.0 d)))))
          (+ uv (vec2 (* 0.0011 wave amount) 0.0))))))
 
+;;; Recover the local contrast lost across a large reconstruction step.
+;;; This belongs in presentation, after temporal accumulation so neither
+;;; the sharpening nor its noise feeds back into the next frame. Bound
+;;; the correction in scene light, especially across a bright skyline.
+(define-shader-abstraction restore-detail (centre uv)
+  `(let* ((pixel (/ (vec2 1.4 1.4) (swizzle temporal-blend :zw)))
+          (x (vec2 (swizzle pixel :x) 0.0))
+          (y (vec2 0.0 (swizzle pixel :y)))
+          (a (swizzle (sample-level image linear-clamp (+ ,uv x) 0.0) :rgb))
+          (b (swizzle (sample-level image linear-clamp (- ,uv x) 0.0) :rgb))
+          (c (swizzle (sample-level image linear-clamp (+ ,uv y) 0.0) :rgb))
+          (d (swizzle (sample-level image linear-clamp (- ,uv y) 0.0) :rgb))
+          (detail (- ,centre (* 0.25 (+ a b c d))))
+          (limit (* 0.30 (max ,centre (vec3 0.0 0.0 0.0)))))
+     (+ ,centre (* 1.20 strength (clamp detail (* -1.0 limit) limit)))))
+
 ;;; Present: snow-aware adapted HDR exposure, soft HDR bloom, AgX filmic
 ;;; tonemapping, crisp Nordic cool-shadow / clean-white-highlight punch,
 ;;; vibrance, subtle animated grain, and light vignette.
@@ -1591,7 +1617,10 @@
                  (linear-clamp :sampler :binding 0)))
   (let* ((adapted (* (buffer-element exposure (uint 0)) (swizzle grade :x)))
          (bent (only-where (> (swizzle (representation heat) :w) 0.0) uv (heat-haze)))
-         (sharp (swizzle (sample image linear-clamp bent) :rgb))
+         (base-colour (swizzle (sample image linear-clamp bent) :rgb))
+         (strength (swizzle (representation cut-planes) :w))
+         (sharp (only-where (> strength 0.0) base-colour
+                  (restore-detail base-colour bent)))
          (amount (swizzle view-up :w))
          (outside (only-where (> amount 0.0) 0.0 (* amount (outside-room))))
          (lit (only-where (> outside 0.0) sharp (soften-exterior)))

@@ -255,3 +255,174 @@ MOPPE_TEST (dynamic_resolution_does_not_take_slow_frames_for_a_slow_display) {
   MOPPE_CHECK_NEAR (
     clock.predict (33, 32.0 / 30.0).refresh_seconds, 1.0 / 30.0, 1e-7);
 }
+
+MOPPE_TEST (adaptive_play_reduces_the_drawable_before_pacing_at_thirty) {
+  DynamicResolution dynamic;
+  constexpr auto full = 1.f * proportion[one];
+  const auto feed = [&] (float ms, int frames) {
+    for (int i = 0; i < frames; ++i)
+      dynamic.observe (seconds (ms * .001f), sixtieth, full, {}, true);
+  };
+  constexpr auto window = DynamicResolution::window;
+  constexpr auto flight = DynamicResolution::in_flight;
+  feed (25, 2 * window);
+  MOPPE_CHECK (dynamic.under_pressure ());
+  MOPPE_CHECK (!dynamic.overloaded ());
+  feed (25, flight + 2 * window);
+  MOPPE_CHECK (!dynamic.overloaded ());
+  feed (25, window);
+  MOPPE_CHECK (dynamic.overloaded ());
+  MOPPE_CHECK (!dynamic.half_rate ());
+
+  // The host shrank the drawable. Ignore the old timings and don't
+  // lock play to 30 for a single expensive frame or a near miss.
+  dynamic.pause ();
+  feed (25, flight);
+  feed (100, 1);
+  feed (15, 20 * window - 1);
+  MOPPE_CHECK (!dynamic.overloaded ());
+  feed (18, 20 * window);
+  MOPPE_CHECK (!dynamic.half_rate ());
+  feed (25, 7 * window);
+  MOPPE_CHECK (!dynamic.half_rate ());
+  feed (25, window);
+  MOPPE_CHECK (dynamic.half_rate ());
+  feed (18, flight + 3 * window);
+  MOPPE_CHECK (dynamic.half_rate ());
+  feed (20, 10 * window);
+  MOPPE_CHECK (dynamic.half_rate ());
+  feed (15, 4 * window);
+  MOPPE_CHECK (!dynamic.half_rate ());
+  MOPPE_CHECK (!dynamic.overloaded ());
+}
+
+MOPPE_TEST (adaptive_play_returns_to_sixty_when_the_scene_gets_cheaper) {
+  DynamicResolution dynamic;
+  const auto floor = .5f * proportion[one];
+  const auto feed = [&] (GpuLoad load, int frames) {
+    while (frames-- > 0)
+      dynamic.observe (load.frame (dynamic), sixtieth, floor, {}, true);
+  };
+  feed ({ 5.f, 68.f }, 300);
+  MOPPE_CHECK (dynamic.half_rate ());
+  MOPPE_CHECK (dynamic.share () == .5625f * proportion[one]);
+  // Costs 15 ms at the floor, just under 19 ms at the raised share.
+  feed ({ 0.f, 60.f }, 200);
+  MOPPE_CHECK (!dynamic.half_rate ());
+  MOPPE_CHECK (dynamic.share () == floor);
+  feed ({ 3.f, 7.f }, 600);
+  MOPPE_CHECK (dynamic.share () == 1.f * proportion[one]);
+  MOPPE_CHECK (!dynamic.under_pressure ());
+
+  // Ordinary resolution control alone never asks a host to pace.
+  DynamicResolution fixed;
+  play (fixed, { 40.f, 10.f }, 400);
+  MOPPE_CHECK (!fixed.half_rate ());
+}
+
+MOPPE_TEST (adaptive_play_recovers_pixels_after_a_heavy_start) {
+  DynamicResolution dynamic;
+  const auto feed = [&] (GpuLoad load, int frames, int minimum) {
+    while (frames-- > 0)
+      dynamic.observe (load.frame (dynamic),
+                       sixtieth,
+                       float (minimum) / DynamicResolution::steps *
+                         proportion[one],
+                       {},
+                       true);
+  };
+  // Two refreshes late even at the scaler's limit. The first step
+  // reaches that limit, but does not change the resolve or cadence.
+  feed ({ 29, 22 }, DynamicResolution::window, 22);
+  MOPPE_CHECK (dynamic.share () == 22.f / 32.f * proportion[one]);
+  MOPPE_CHECK (!dynamic.under_pressure ());
+  feed ({ 29, 22 }, 50, 22);
+  MOPPE_CHECK (dynamic.overloaded () && !dynamic.half_rate ());
+  dynamic.pause ();
+  feed ({ 18, 8 }, 60, 14);
+  MOPPE_CHECK (dynamic.share () == 14.f / 32.f * proportion[one]);
+  // With 8 ms of fixed costs, a 960x540 scene fits in 15 ms. Keep
+  // that step through brief variations that still fit under 16 ms.
+  feed ({ 8, 28 }, 250, 14);
+  MOPPE_CHECK (dynamic.share () == 16.f / 32.f * proportion[one]);
+  feed ({ 8.7f, 28 }, 80, 14);
+  MOPPE_CHECK (dynamic.share () == 16.f / 32.f * proportion[one]);
+  // More expensive pixels need the step back. Don't immediately
+  // probe again just because the lower step costs less.
+  feed ({ 1, 61 }, 180, 14);
+  MOPPE_CHECK (dynamic.share () == 15.f / 32.f * proportion[one]);
+  MOPPE_CHECK (!dynamic.half_rate ());
+}
+
+MOPPE_TEST (adaptive_play_reduces_crown_detail_only_at_the_floor) {
+  DynamicResolution dynamic;
+  const auto floor = 14.f / 32.f * proportion[one];
+  const auto feed = [&] (float ms, int frames) {
+    while (frames-- > 0)
+      dynamic.observe (seconds (ms * .001f), sixtieth, floor, {}, true);
+  };
+  const auto detail = [&] {
+    return dynamic.vegetation_limit ().numerical_value_in (one);
+  };
+  feed (18, 30);
+  MOPPE_CHECK_NEAR (detail (), .60f, 1e-5f);
+  feed (18, 250);
+  MOPPE_CHECK (dynamic.share () == floor);
+  MOPPE_CHECK (!dynamic.half_rate ());
+  MOPPE_CHECK_NEAR (detail (), .45f, 1e-5f);
+  feed (15.5f, 80);
+  MOPPE_CHECK_NEAR (detail (), .45f, 1e-5f);
+  feed (14, 32);
+  MOPPE_CHECK_NEAR (detail (), .60f, 1e-5f);
+}
+
+MOPPE_TEST (adaptive_play_remembers_a_failed_two_step_drop) {
+  DynamicResolution dynamic;
+  const auto floor = 22.f / 32.f * proportion[one];
+  const auto feed = [&] (float ms) {
+    dynamic.observe (seconds (ms * .001f), sixtieth, floor, {}, true);
+  };
+  for (int i = 0; i < 150; ++i)
+    feed (18);
+  MOPPE_CHECK (dynamic.under_pressure ());
+  // Step 27 costs too much. Drop two steps, recover one and hold
+  // there, even though 26 could look cheap enough to try 27 again.
+  int attempts = 0;
+  for (int i = 0; i < 1200; ++i) {
+    const auto step = dynamic.share ().numerical_value_in (one) * 32;
+    if (i > 400)
+      MOPPE_CHECK (step == 26);
+    if (step == 27)
+      ++attempts;
+    feed (step == 27 ? 16.4f : step == 26 ? 15.1f : 14.f);
+  }
+  MOPPE_CHECK (attempts ==
+               DynamicResolution::in_flight + DynamicResolution::window);
+}
+
+MOPPE_TEST (adaptive_play_accelerates_only_consistent_severe_misses) {
+  DynamicResolution dynamic;
+  const auto floor = .6875f * proportion[one];
+  const auto feed = [&] (float ms, int frames) {
+    for (int i = 0; i < frames; ++i)
+      dynamic.observe (seconds (ms * .001f), sixtieth, floor, {}, true);
+  };
+  constexpr auto window = DynamicResolution::window;
+  constexpr auto flight = DynamicResolution::in_flight;
+  feed (38, window / 2);
+  MOPPE_CHECK (dynamic.share () == floor);
+  feed (32, flight + window);
+  MOPPE_CHECK (dynamic.under_pressure ());
+  feed (32, flight);
+  feed (14, 1);
+  feed (32, window - 1);
+  MOPPE_CHECK (!dynamic.overloaded ());
+  feed (32, window);
+  MOPPE_CHECK (dynamic.overloaded ());
+  MOPPE_CHECK (!dynamic.half_rate ());
+  // An isolated cold frame cannot shorten the observation window.
+  dynamic = {};
+  feed (150, 1);
+  feed (14, window / 2 - 1);
+  MOPPE_CHECK (dynamic.share () == 1.f * proportion[one]);
+}

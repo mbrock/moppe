@@ -376,6 +376,10 @@ namespace moppe::nhal::core {
   void PostPass::apply_depth_of_field (
     const render::DepthOfFieldParams& params,
     const std::function<void ()>& reconstruct_scene) {
+    // Subtle gameplay defocus costs a full drawable pass and softens
+    // a reconstructed image twice. Keep deliberate close-up focus.
+    if (m_frame.limit_detail () && params.max_blur <= 3.f * u::pt)
+      return;
     const pixels_t max_blur_px =
       (points_value (params.max_blur) * m_frame.scale_factor ()) * u::px;
     const proportion_t near_s = params.near_strength;
@@ -432,8 +436,8 @@ namespace moppe::nhal::core {
 
   void PostPass::apply_motion_blur (
     float strength, const std::function<void ()>& reconstruct_scene) {
-    if (!std::isfinite (strength) || strength <= 0.0f || !m_frame.width () ||
-        !m_frame.height ())
+    if (m_frame.limit_detail () || !std::isfinite (strength) ||
+        strength <= 0.0f || !m_frame.width () || !m_frame.height ())
       return;
     if (reconstruct_scene)
       reconstruct_scene ();

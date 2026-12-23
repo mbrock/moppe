@@ -37,12 +37,19 @@ namespace moppe::nhal {
   // Their WGSL, embedded in the binary at build time.
   const WorldShaders& world_shaders_webgpu ();
 
+  struct DisplayLoad {
+    bool reduce_display = false;
+    bool half_rate = false;
+  };
+
   // Hosts drive the surface. The game itself only sees render::Renderer.
   class SurfaceRenderer : public render::Renderer {
   public:
     virtual void resize_surface (std::uint32_t width, std::uint32_t height) = 0;
     // The logical size can change while the swapchain stays the same.
-    virtual void set_display_scale (render::DisplayScale density) = 0;
+    virtual void set_display_scale (render::DisplayScale density,
+                                    scale_factor_t native_ratio) = 0;
+    virtual DisplayLoad display_load () const = 0;
     virtual void finish_frames () = 0;
   };
 

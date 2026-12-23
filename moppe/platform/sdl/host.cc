@@ -648,6 +648,21 @@ namespace moppe::platform {
                         rendered.bytes);
 #endif
         sdl::frame_rendered ();
+        const auto load = m_renderer->display_load ();
+#ifdef __APPLE__
+        // Resize at most once per display. This rebuilds full-size
+        // targets and history, so avoid chasing short-term headroom.
+        if (load.reduce_display && !m_reduced && !m_game.loading () &&
+            m_density_limit == render::DisplayScale {} &&
+            m_renderer->viewport_pixels ().height >
+              pixels_value (sdl::reduced_height)) {
+          m_reduced = true;
+          resize_window ();
+          const auto view = m_renderer->viewport_pixels ();
+          std::cerr << "moppe: adapting display to " << view.width << 'x'
+                    << view.height << " pixels" << std::endl;
+        }
+#endif
         // Captures step a fixed simulation clock. Limit submissions in
         // wall time without changing any input time or encoded frame.
         if (m_background_video && !m_game.loading ())
@@ -655,10 +670,21 @@ namespace moppe::platform {
             now + std::chrono::microseconds (1000000 / 24));
         // Pace live play against a steady deadline. A missed frame must
         // not cause a burst of catch-up submissions.
-        if (m_frame_period > Clock::duration::zero () && !m_game.loading ()) {
-          m_deadline += m_frame_period;
+        const bool half_rate = load.half_rate && !m_game.loading () &&
+                               m_frame_period == Clock::duration::zero ();
+        if (m_half_rate != half_rate) {
+          m_half_rate = half_rate;
+          m_deadline = now;
+          std::cerr << "moppe: adapting play to " << (half_rate ? 30 : 60)
+                    << " fps" << std::endl;
+        }
+        constexpr auto second = std::chrono::duration_cast<Clock::duration> (
+          std::chrono::seconds (1));
+        const auto pace = half_rate ? second / 30 : m_frame_period;
+        if (pace > Clock::duration::zero () && !m_game.loading ()) {
+          m_deadline += pace;
           if (m_deadline <= now)
-            m_deadline = now + m_frame_period;
+            m_deadline = now + pace;
           std::this_thread::sleep_until (m_deadline);
         }
         if (m_report_fps)
@@ -746,11 +772,16 @@ namespace moppe::platform {
         const auto window = window_size ();
         if (window.width <= 0 || window.height <= 0)
           return;
-        const auto draw = sdl::drawable (window, m_density_limit, m_oversample);
+        const auto limit =
+          m_reduced ? sdl::reduced_density (window) : m_density_limit;
+        const auto draw = sdl::drawable (window, limit, m_oversample);
         if (draw.width != m_device->surface_width () ||
             draw.height != m_device->surface_height ())
           m_renderer->resize_surface (draw.width, draw.height);
-        m_renderer->set_display_scale (draw.density);
+        auto ratio = 1.f * scale_factor[one];
+        if (m_reduced)
+          ratio *= (window.density / draw.density).numerical_value_in (one);
+        m_renderer->set_display_scale (draw.density, ratio);
         size_view ();
         m_game.resize (m_renderer->width_pts (), m_renderer->height_pts ());
       }
@@ -853,6 +884,7 @@ namespace moppe::platform {
           m_window_state_dirty = true;
           break;
         case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+          m_reduced = false;
           display_changed ();
           [[fallthrough]];
         case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
@@ -1033,6 +1065,8 @@ namespace moppe::platform {
       nhal::SurfaceRenderer* m_renderer = nullptr;
       scale_factor_t m_oversample = 1.f * scale_factor[one];
       render::DisplayScale m_density_limit {};
+      bool m_reduced = false;
+      bool m_half_rate = false;
 #ifdef __EMSCRIPTEN__
       render::DisplayScale m_last_density {};
 #endif

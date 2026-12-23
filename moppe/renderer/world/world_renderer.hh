@@ -32,8 +32,12 @@ namespace moppe::nhal::world {
     void resize_surface (std::uint32_t w, std::uint32_t h) override {
       m_frame.queue ().resize_surface (w, h);
     }
-    void set_display_scale (render::DisplayScale density) override {
-      m_frame.set_display_scale (density);
+    void set_display_scale (render::DisplayScale density,
+                            scale_factor_t native_ratio) override {
+      m_frame.set_display_scale (density, native_ratio);
+    }
+    DisplayLoad display_load () const override {
+      return m_frame.display_load ();
     }
     void finish_frames () override {
       m_frame.queue ().finish ();

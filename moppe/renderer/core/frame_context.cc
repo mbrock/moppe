@@ -302,10 +302,10 @@ namespace moppe::nhal::core {
 
   void
   FrameContext::prepare_temporal_scale (const render::FrameParams& params) {
-    if (m_resolve_mode == ResolveMode::shader || m_path.denoise)
+    if (!device_resolve (m_resolve_mode, m_native_ratio) || m_path.denoise)
       return;
     m_device->prepare_temporal_scale (
-      scene_capacity (params, viewport_pixels (), m_scale),
+      scene_capacity (params, viewport_pixels (), m_scale, m_native_ratio),
       Format::rgba16_float,
       Format::d32_float,
       Format::rg16_float,
@@ -328,7 +328,8 @@ namespace moppe::nhal::core {
                   view,
                   m_scale,
                   m_resolve_mode,
-                  m_path.denoise);
+                  m_path.denoise,
+                  m_native_ratio);
     if (m_width != view.width || m_height != view.height) {
       make_drawable_targets ();
       if (on_drawable_resize)
@@ -402,8 +403,11 @@ namespace moppe::nhal::core {
         quantity_cast<isq::length> (dot (floor, params.cam_forward));
       depth = std::max (depth, reach * room.amount.numerical_value_in (one));
     }
-    const auto detail = params.vegetation_detail.numerical_value_in (one);
-    m_scene_lod.update (float (m_scene_height) * detail * u::px,
+    auto detail = params.vegetation_detail;
+    if (limit_detail ())
+      detail = std::min (detail, m_dynamic.vegetation_limit ());
+    m_scene_lod.update (float (m_scene_height) *
+                          detail.numerical_value_in (one) * u::px,
                         std::abs (proj_y) * moppe::scale_factor[one],
                         value_cast<float> (params.elapsed - m_previous_elapsed),
                         m_frame_reset);
@@ -628,9 +632,9 @@ namespace moppe::nhal::core {
     // Both paths share the full-resolution HDR history. The portable
     // resolve can follow the last scaled frame directly. Returning to
     // the device resets its private history through last_frame_used_fx.
-    const bool hardware = m_resolve_mode == ResolveMode::hardware ||
-                          (m_resolve_mode == ResolveMode::automatic &&
-                           !m_dynamic.under_pressure ());
+    const bool hardware =
+      device_resolve (m_resolve_mode, m_native_ratio) &&
+      (m_resolve_mode == ResolveMode::hardware || !m_dynamic.under_pressure ());
     if (hardware) {
       // world.lisp applies +temporal.z in clip X (+jitter_x in pixels)
       // and +temporal.w in Metal clip Y (-jitter_y in +Y-down pixels),
@@ -767,7 +771,14 @@ namespace moppe::nhal::core {
     }
     const scale_factor_t headroom =
       m_device->surface_headroom () * moppe::scale_factor[one];
-    present.set_cut_planes (m_params.near_plane, m_params.far_plane, headroom);
+    const auto detail =
+      limit_detail () && !m_last_frame_used_fx
+        ? std::clamp (1.f - float (m_scene_height) / m_height, 0.f, 1.f)
+        : 0.f;
+    present.set_cut_planes (m_params.near_plane,
+                            m_params.far_plane,
+                            headroom,
+                            detail * proportion[one]);
     const Texture bloom_tex =
       m_params.bloom && run_bloom ? run_bloom (present) : bloom_fallback;
     open_display (Load::clear);
@@ -851,8 +862,12 @@ namespace moppe::nhal::core {
       m_device->surface_width (), m_device->surface_height (), m_aspect_limit);
   }
 
-  void FrameContext::set_display_scale (DisplayScale density) {
+  void FrameContext::set_display_scale (DisplayScale density,
+                                        scale_factor_t native_ratio) {
+    if (m_native_ratio != native_ratio)
+      m_dynamic.pause ();
     m_scale = render::valid_density (density);
+    m_native_ratio = native_ratio;
   }
 
   int FrameContext::width_pts () const {
@@ -894,6 +909,15 @@ namespace moppe::nhal::core {
       m_timing_sums[pass.label] += pass.milliseconds;
     if (++m_timing_frames < 120)
       return;
+    if (report == Report::frames) {
+      const auto view = viewport_pixels ();
+      std::fprintf (stderr,
+                    "moppe: NHAL viewport %ux%u on %ux%u\n",
+                    view.width,
+                    view.height,
+                    m_device->surface_width (),
+                    m_device->surface_height ());
+    }
     double total = 0;
     std::cerr << "moppe: NHAL GPU ms:";
     for (const auto& [label, sum] : m_timing_sums) {

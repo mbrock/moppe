@@ -9,6 +9,25 @@ namespace moppe::nhal::core {
 
   enum class ResolveMode { automatic, shader, hardware };
 
+  // Ordinary desktop play alone combines an absolute render scale
+  // with a live target. Explicit presets use a point-relative scale.
+  // An explicit render scale or a capture sets the target to zero.
+  inline bool automatic_play (const render::FrameParams& params,
+                              ResolveMode resolve) {
+    return resolve == ResolveMode::automatic &&
+           params.frame_rate_target == 60.f * u::Hz &&
+           params.render_scale_override > scale_factor_t {};
+  }
+
+  // Resizing the drawable retires its device scaler. Building a new
+  // one in the middle of play can block the render thread for 130 ms.
+  // Keep the portable resolve until the native drawable is restored.
+  inline bool device_resolve (ResolveMode mode, scale_factor_t native_ratio) {
+    return mode == ResolveMode::hardware ||
+           (mode == ResolveMode::automatic &&
+            native_ratio <= 1.f * scale_factor[one]);
+  }
+
   // The full scene allocation and the active rectangle inside it. Only the
   // latter follows GPU load, so a change of step never reallocates targets.
   struct SceneSize {
@@ -41,7 +60,8 @@ namespace moppe::nhal::core {
                                Device& device,
                                frequency_t target,
                                proportion_t minimum_share,
-                               ResolveMode resolve) {
+                               ResolveMode resolve,
+                               bool adaptive) {
     if (!isfinite (target) || target <= 0.f * u::Hz) {
       dynamic = {};
       return;
@@ -64,13 +84,19 @@ namespace moppe::nhal::core {
     dynamic.observe (to_seconds (elapsed),
                      isfinite (refresh) ? std::max (period, refresh) : period,
                      minimum_share,
-                     to_seconds (scaler));
+                     to_seconds (scaler),
+                     adaptive && refresh <= period * 1.01f);
   }
 
   inline TemporalSize scene_capacity (const render::FrameParams& params,
                                       render::Viewport view,
-                                      DisplayScale display) {
-    const scale_factor_t scale = scene_scale (params, view, display);
+                                      DisplayScale display,
+                                      scale_factor_t native_ratio) {
+    // Lowering the drawable budget should not lower the ceiling on the
+    // 3D scene a second time. Spend any headroom up to the new output.
+    const auto scale = std::min (1.f * scale_factor[one],
+                                 scene_scale (params, view, display) *
+                                   native_ratio.numerical_value_in (one));
     const auto capacity = [scale] (std::uint32_t output) {
       const pixels_t extent =
         float (output) * u::px * scale.numerical_value_in (one);
@@ -87,8 +113,9 @@ namespace moppe::nhal::core {
                                render::Viewport view,
                                DisplayScale display,
                                ResolveMode resolve,
-                               bool denoise = false) {
-    const auto size = scene_capacity (params, view, display);
+                               bool denoise,
+                               scale_factor_t native_ratio) {
+    const auto size = scene_capacity (params, view, display, native_ratio);
     const auto cap_width = size.input_width;
     const auto cap_height = size.input_height;
     // A denoising scaler needs the full input allocation. Changing
@@ -101,7 +128,16 @@ namespace moppe::nhal::core {
                                  float (render::DynamicResolution::steps) *
                                  proportion[one];
     minimum_share = std::max (minimum_share, params.minimum_scene_share);
-    if (resolve != ResolveMode::shader) {
+    const bool adaptive = automatic_play (params, resolve);
+    if (adaptive) {
+      // Preserve enough input detail for the portable resolve when
+      // the drawable shrinks. One step on a 1080p scene gives 472p.
+      const pixels_t floor = 450.f * u::px;
+      const auto share = pixels_value (floor) / float (cap_height);
+      minimum_share =
+        std::max (minimum_share, std::min (1.f, share) * proportion[one]);
+    }
+    if (device_resolve (resolve, native_ratio)) {
       // Stay within MetalFX's max scale so the resolve never oscillates
       // between hardware and shader as the dynamic share changes.
       const scale_factor_t limit =
@@ -122,8 +158,12 @@ namespace moppe::nhal::core {
         minimum_share = std::max (minimum_share, floor);
       }
     }
-    hold_frame_rate (
-      dynamic, device, params.frame_rate_target, minimum_share, resolve);
+    hold_frame_rate (dynamic,
+                     device,
+                     params.frame_rate_target,
+                     minimum_share,
+                     resolve,
+                     adaptive);
     const auto active = [share = dynamic.share ()] (std::uint32_t cap,
                                                     std::uint32_t minimum) {
       if (cap < 2u)

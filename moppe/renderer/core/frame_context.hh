@@ -159,7 +159,16 @@ namespace moppe::nhal::core {
     void set_aspect_limit (aspect_ratio_t maximum);
 
     render::Viewport viewport_pixels () const;
-    void set_display_scale (DisplayScale density);
+    void set_display_scale (DisplayScale density, scale_factor_t native_ratio);
+    DisplayLoad display_load () const {
+      if (!automatic_play (m_params, m_resolve_mode))
+        return {};
+      return { m_dynamic.overloaded (), m_dynamic.half_rate () };
+    }
+    bool limit_detail () const {
+      return automatic_play (m_params, m_resolve_mode) &&
+             m_dynamic.under_pressure ();
+    }
     int width_pts () const;
     int height_pts () const;
     float scale_factor () const;
@@ -318,6 +327,7 @@ namespace moppe::nhal::core {
     FrameQueue m_queue;
     const WorldShaders& m_shaders;
     DisplayScale m_scale;
+    scale_factor_t m_native_ratio = 1.f * moppe::scale_factor[one];
     const ResolveMode m_resolve_mode;
     aspect_ratio_t m_aspect_limit {};
     bool m_first_vertex_counts;

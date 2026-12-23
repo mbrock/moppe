@@ -15,6 +15,14 @@ namespace moppe::platform::sdl {
     render::DisplayScale density;
   };
 
+  // One play view high, even on a letterboxed ultrawide display.
+  inline constexpr pixels_t reduced_height = 1080.f * u::px;
+
+  inline render::DisplayScale reduced_density (WindowSize window) {
+    return reduced_height /
+           display_points (float (std::max (1, window.height)));
+  }
+
   struct Drawable {
     std::uint32_t width, height;
     render::DisplayScale density;
