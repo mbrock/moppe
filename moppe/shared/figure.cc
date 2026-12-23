@@ -733,7 +733,7 @@ namespace moppe::game::figure {
         skis || all ? &model::skis : nullptr
       };
       // The ski and skate bindings fit the same ankles on both rigs.
-      if (look.gardener)
+      if (look.gardener ())
         for (auto& piece : visible)
           if (piece != &model::skates && piece != &model::skis)
             piece = nullptr;
@@ -1641,7 +1641,7 @@ namespace moppe::game::figure {
   }
 
   bool ScopedAvatar::has_backpack () noexcept {
-    return !active_avatar || !active_avatar->gardener;
+    return !active_avatar || !active_avatar->gardener ();
   }
 
   ScopedAvatar::~ScopedAvatar () noexcept {
@@ -1734,17 +1734,17 @@ namespace moppe::game::figure {
                  .delta_from_zero ();
     auto* fine = r.deformed_caster (centre);
     const AvatarCustomization standard {};
-    const auto& style = active_avatar ? *active_avatar : standard;
+    const auto style = ScopedAvatar::wearer ().dressed ();
     if (fine) {
       static thread_local std::vector<std::array<float, 3>> xyz;
       const auto slot = ScopedGarments::owner ();
       time = body_clock (slot, time);
-      auto dressed = dressed_body (k, style.gardener);
+      auto dressed = dressed_body (k, style.gardener ());
       const auto* cloak = fit_garments (
-        dressed, style.gardener ? standard : style, origin, body_id (slot));
+        dressed, style.gardener () ? standard : style, origin, body_id (slot));
       const render::MeshTransform transform { model (k.pelvis), origin };
       bool proxy = false;
-      if (style.gardener) {
+      if (style.gardener ()) {
         const auto visible = gardener::pieces (dressed, false, style);
         const auto posed = gardener::deform (dressed, visible, style.portrait);
         xyz.resize (posed.size ());
@@ -1760,7 +1760,7 @@ namespace moppe::game::figure {
                             xyz,
                             transform);
       }
-      if (!style.gardener || k.skates || k.skis) {
+      if (!style.gardener () || k.skates || k.skis) {
         const auto& mesh = loaded_hiker ();
         const auto visible = pieces (style,
                                      false,
@@ -1836,7 +1836,7 @@ namespace moppe::game::figure {
           k.head + quantity_cast<isq::position_vector> (
                      along (k.head_up, .084f * u::m)),
           .132f * u::m);
-    if (style.gardener && style.portrait == Portrait::Ieva) {
+    if (style.gardener () && style.portrait == Portrait::Ieva) {
       if (!k.full_face_helmet) {
         const auto high = k.head + quantity_cast<isq::position_vector> (
                                      along (k.head_up, .091f * u::m));
@@ -1857,7 +1857,7 @@ namespace moppe::game::figure {
       const auto half =
         quantity_cast<isq::position_vector> (along (p.up, .172f * u::m));
       limb (p.centre - half, p.centre + half, .19f * u::m);
-    } else if (style.gardener
+    } else if (style.gardener ()
                  ? style.portrait == Portrait::MBrock && !style.day_off
                  : k.wearing_pack) {
       const auto back = quantity_cast<isq::position_vector> (
@@ -2007,11 +2007,11 @@ namespace moppe::game::figure {
         return;
     }
     const AvatarCustomization standard {};
-    const auto& style = active_avatar ? *active_avatar : standard;
-    AvatarSkeleton k = dressed_body (pose, style.gardener);
+    const auto style = ScopedAvatar::wearer ().dressed ();
+    AvatarSkeleton k = dressed_body (pose, style.gardener ());
     const auto* detail = stream ? stream->m_detail : nullptr;
     const auto* cloak = apply_garments (
-      dl, k, style.gardener ? standard : style, id, active_headless, detail);
+      dl, k, style.gardener () ? standard : style, id, active_headless, detail);
     // Keep the working set off the call stack and only allocate
     // it on threads that actually pose a figure.
     static thread_local const auto buffers = std::make_unique<FigureBuffers> ();
@@ -2139,7 +2139,7 @@ namespace moppe::game::figure {
         dl.set_texture (nullptr);
     };
 
-    if (style.gardener) {
+    if (style.gardener ()) {
       const auto& model = gardener::model_for (style.portrait);
       const auto& mesh = model.mesh;
       const auto visible = gardener::pieces (k, active_headless, style);
@@ -2177,8 +2177,8 @@ namespace moppe::game::figure {
     }
 
     const auto& mesh = loaded_hiker ();
-    const auto swatches =
-      buffers->swatches (mesh, outfit, active_avatar, k.wetness);
+    const auto swatches = buffers->swatches (
+      mesh, outfit, active_avatar ? &style : nullptr, k.wetness);
     const auto& ids = k.skates || k.skis ? mesh.skate_paints : mesh.paint_ids;
     const bool compact = stream && active_headless;
     const auto& corners = compact ? mesh.eye_corners : mesh.corners;
@@ -2198,7 +2198,7 @@ namespace moppe::game::figure {
     static_assert (skin < palette.size ());
     // Skates and skis have their own index buffer when borrowed by the
     // gardener.
-    const auto identity = style.gardener ? id ^ (1ull << 60) : id;
+    const auto identity = style.gardener () ? id ^ (1ull << 60) : id;
     record (mesh,
             visible,
             swatches,

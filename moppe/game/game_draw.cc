@@ -55,7 +55,7 @@ namespace moppe {
             fmod (w.stride_phase + (side < 0 ? .32f : .69f) * proportion[one],
                   1.f * proportion[one]);
           w.adjusting_pack = {};
-          const AvatarCustomization style { .gardener = true,
+          const AvatarCustomization style { .kind = AvatarKind::Gardener,
                                             .portrait = side < 0
                                                           ? Portrait::Cecilia
                                                           : Portrait::Marcel };
@@ -67,6 +67,9 @@ namespace moppe {
       // back through the door restores the player's chosen outfit.
       AvatarCustomization in_bath (AvatarCustomization look, bool inside) {
         if (inside) {
+          look = look.dressed ();
+          if (!look.gardener ())
+            look.kind = AvatarKind::Hiker;
           if (look.hairstyle == HairStyle::Cap ||
               look.hairstyle == HairStyle::Yule)
             look.hairstyle = HairStyle::Cropped;

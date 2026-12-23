@@ -86,7 +86,8 @@ namespace moppe::test::gardener_checks {
   MOPPE_TEST (knivsta_walkers_stand_at_their_own_height_in_both_outfits) {
     for (const auto person :
          { Portrait::Cecilia, Portrait::Marcel, Portrait::MBrock }) {
-      AvatarCustomization style { .gardener = true, .portrait = person };
+      AvatarCustomization style { .kind = AvatarKind::Gardener,
+                                  .portrait = person };
       const figure::ScopedAvatar wardrobe (&style);
       std::size_t dressed = 0;
       for (bool casual : { false, true }) {
@@ -232,7 +233,7 @@ namespace moppe::test::gardener_checks {
     record (false);
     const auto hiker = lens.variant;
     const auto id = lens.id;
-    style.gardener = true;
+    style.kind = AvatarKind::Gardener;
     style.cloak = Cloak::Rust;
     k.loose_pack.emplace ();
     MOPPE_CHECK (record (false) == model::body.triangle_count);
@@ -279,7 +280,7 @@ namespace moppe::test::gardener_checks {
       }
     } lens;
     AvatarCustomization style;
-    style.gardener = true;
+    style.kind = AvatarKind::Gardener;
     const figure::ScopedAvatar wardrobe (&style);
     const PlaceRest seat { .kind = PlaceRest::Kind::bench };
     for (const auto& k : { pose_place_rest (seat, {}, {}, {}),
@@ -295,7 +296,7 @@ namespace moppe::test::gardener_checks {
 
   MOPPE_TEST (gardener_rest_and_sauna_leave_the_peg_for_the_hiker) {
     AvatarCustomization style;
-    style.gardener = true;
+    style.kind = AvatarKind::Gardener;
     const figure::ScopedAvatar wardrobe (&style);
     WalkerPose walker;
     walker.position = position (Vec3 (0.f, 0.f, .82f));

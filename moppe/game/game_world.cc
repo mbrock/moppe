@@ -15,6 +15,7 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <ctime>
 #include <iostream>
 #include <stdexcept>
 #include <utility>
@@ -191,6 +192,12 @@ namespace moppe {
         m_session = std::make_unique<GameSession> (world (), surface ());
         if (retired_session)
           logic ().m_customization = retired_session->logic ().m_customization;
+        else {
+          const auto now = std::time (nullptr);
+          if (const auto* date = std::localtime (&now))
+            logic ().m_customization.avatar =
+              AvatarCustomization::for_month (date->tm_mon + 1);
+        }
         retired_session.reset ();
         retired_world.reset ();
       }

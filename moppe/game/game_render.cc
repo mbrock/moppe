@@ -128,7 +128,7 @@ namespace moppe {
           logic ().m_total_time,
           &ground,
           basket.used < basket.picked.size (),
-          !m_company.dressed (logic ().m_customization.avatar).gardener);
+          !m_company.dressed (logic ().m_customization.avatar).gardener ());
         // Aiming, authored shots and first person keep their own lens.
         const bool chase = selected.scene == PlayScene::field &&
                            frame.actors.camera_mode == CAM_CHASE &&
@@ -282,6 +282,14 @@ namespace moppe {
       }
 
       render::FrameParams params = frame_params_for (frame);
+      if (selected.scene == PlayScene::customizer &&
+          m_customizer.snow_scene ()) {
+        params.rain = {};
+        params.mist = 1.f * proportion[one];
+        params.clear_color = { .75f, .86f, .98f };
+        params.fog_scale =
+          .063f / u::m / avatar.scale ().numerical_value_in (one);
+      }
       // Paving and reflected light use the eaves in fair weather too.
       if (!on_moon) {
         const auto eye = frame.camera.position;

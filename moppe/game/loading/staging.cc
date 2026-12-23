@@ -593,9 +593,13 @@ namespace moppe {
       }
       if (const char* who = moppe::environment ("MOPPE_AVATAR")) {
         if (std::string_view (who) == "gardener")
-          customization.avatar.gardener = true;
+          customization.avatar.kind = AvatarKind::Gardener;
+        else if (std::string_view (who) == "santa")
+          customization.avatar.kind = AvatarKind::Santa;
+        else if (std::string_view (who) == "elf")
+          customization.avatar.kind = AvatarKind::Elf;
         else if (std::string_view (who) == "hiker")
-          customization.avatar.gardener = false;
+          customization.avatar.kind = AvatarKind::Hiker;
       }
 
       make_room ({}, true);
@@ -613,7 +617,12 @@ namespace moppe {
           (customizer_env && std::string_view (customizer_env) == "vehicle")
             ? CustomizerScreen::Tab::Vehicle
             : CustomizerScreen::Tab::Avatar;
+        const bool snow = std::string_view (customizer_env) == "santa";
+        if (snow)
+          customization.avatar.kind = AvatarKind::Santa;
         open_customizer (true, initial_tab);
+        if (snow)
+          m_customizer.handle_key (platform::Key::C, true, customization);
       } else if (show_opening &&
                  (posed || (!automated && !m_skip_cinematic_requested))) {
         m_opening.start (session (), surface (), m_sky);

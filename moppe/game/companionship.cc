@@ -200,7 +200,7 @@ namespace moppe::game {
 
   AvatarCustomization
   Companionship::dressed (AvatarCustomization avatar) const {
-    if (!avatar.gardener && preferred != outfit)
+    if (!avatar.tailored () && preferred != outfit)
       avatar.jacket = static_cast<std::size_t> (outfit);
     return avatar;
   }
@@ -243,7 +243,7 @@ namespace moppe::game {
       if (!peer.customization)
         continue;
       peer.dressed = peer.customization->avatar;
-      if (!peer.dressed.gardener &&
+      if (!peer.dressed.tailored () &&
           peer.dressed.nearest_outfit () != peer.outfit)
         peer.dressed.jacket = static_cast<std::size_t> (peer.outfit);
     }
@@ -933,7 +933,7 @@ namespace moppe::game {
       rebase_snapshot (*peer.snapshot, subject, period);
       CompanionSnapshot& theirs = *peer.snapshot;
       // Appearance may arrive during interpolation between two poses.
-      if (theirs.walker && peer.dressed.gardener)
+      if (theirs.walker && peer.dressed.gardener ())
         theirs.walker->adjusting_pack = {};
       if (sauna)
         theirs.place_rest.transfer =

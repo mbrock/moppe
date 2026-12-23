@@ -16,7 +16,10 @@ namespace moppe::render {
 namespace moppe::game {
   struct AvatarSkeleton;
 
-  void draw_yule_hat (render::DrawList& dl, const AvatarSkeleton& k);
+  void draw_yule_hat (render::DrawList& dl,
+                      const AvatarSkeleton& k,
+                      bool elf,
+                      DisplayColor skin);
 
   // Capsule endpoints are in the same frame as the posed figure.
   struct ClothCollider {

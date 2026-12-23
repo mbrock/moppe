@@ -579,7 +579,8 @@ namespace moppe::garden {
     const bool today = !scan && !photo && !(tracing && tracing->on_image ());
     const bool person = today && view.mode != Mode::district;
     game::AvatarCustomization style;
-    style.gardener = view.gardener;
+    if (view.gardener)
+      style.kind = game::AvatarKind::Gardener;
     const game::figure::ScopedAvatar selected (&style);
     auto actor = gardener.pose ();
     const Season season (view.day, s.latitude);

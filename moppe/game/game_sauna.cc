@@ -246,7 +246,7 @@ namespace moppe::game {
             454,
             1280,
             395);
-      if (!logic ().m_customization.avatar.gardener)
+      if (!logic ().m_customization.avatar.gardener ())
         pick (room.pack.hanging () ? SaunaOffer::bag : SaunaOffer::rack,
               SaunaPack::hook (std::max (0, room.pack.peg)),
               4240,
@@ -325,7 +325,7 @@ namespace moppe::game {
     if (!m_places.sauna || room.busy () || choice == none ||
         logic ().m_doing != Doing::on_foot () || logic ().m_on_moon)
       return false;
-    if (logic ().m_customization.avatar.gardener &&
+    if (logic ().m_customization.avatar.gardener () &&
         (choice == hang_pack || choice == fetch_pack))
       return false;
     if ((choice == climb_up || choice == climb_down) &&
@@ -537,7 +537,7 @@ namespace moppe::game {
           tend_sauna (step);
         ++mark;
       }
-      if (intent == enter && !logic ().m_customization.avatar.gardener &&
+      if (intent == enter && !logic ().m_customization.avatar.gardener () &&
           !room.pack.assigned ()) {
         const auto peg = m_company.sauna_cast.free_peg ();
         if (peg >= 0) {
@@ -638,7 +638,7 @@ namespace moppe::game {
     auto& room = logic ().m_sauna;
     auto& walker = session ().walker ();
     // A wardrobe change in the lobby also frees the old hook for peers.
-    if (logic ().m_customization.avatar.gardener) {
+    if (logic ().m_customization.avatar.gardener ()) {
       room.pack = {};
       if (room.intent == SaunaIntent::hang_pack ||
           room.intent == SaunaIntent::fetch_pack)

@@ -319,8 +319,13 @@ namespace moppe::game {
   }
 
   void CustomizerScreen::choose_character (PlayerCustomization& custom,
-                                           Action& action) {
-    custom.avatar.gardener = !custom.avatar.gardener;
+                                           Action& action,
+                                           int delta) {
+    auto& kind = custom.avatar.kind;
+    kind = static_cast<AvatarKind> (
+      wrap_step (static_cast<std::size_t> (kind),
+                 delta,
+                 static_cast<std::size_t> (AvatarKind::Count)));
     m_row = character_row;
     m_look = Look::Outfit;
     action.avatar_changed = true;
@@ -415,6 +420,7 @@ namespace moppe::game {
     m_detail = {};
     m_back_view = {};
     m_preview_time = {};
+    m_snow_time.reset ();
     m_orbit_pitch = 0.14f * u::rad;
     m_dragging = false;
 
@@ -481,6 +487,7 @@ namespace moppe::game {
     if (!m_open)
       return;
     m_open = false;
+    m_snow_time.reset ();
     m_dragging = false;
 
     const Machine chosen = customization.vehicle.starting_vehicle;
@@ -527,6 +534,7 @@ namespace moppe::game {
       return;
     restore_staged (session);
     m_open = false;
+    m_snow_time.reset ();
     m_dragging = false;
   }
 
@@ -534,6 +542,11 @@ namespace moppe::game {
     if (!m_open || !std::isfinite (seconds_value (dt)) || dt <= 0.0f * u::s)
       return;
     m_preview_time += dt;
+    if (m_snow_time) {
+      *m_snow_time += dt;
+      if (*m_snow_time >= 8.f * u::s)
+        m_snow_time.reset ();
+    }
     const proportion_t target =
       (m_tab == Tab::Vehicle ? 1.0f : 0.0f) * proportion[one];
     const proportion_t k =
@@ -582,8 +595,8 @@ namespace moppe::game {
     if (!frame.actors.walker)
       return;
     frame.actors.walker->adjusting_pack =
-      style.gardener ? 0.f * proportion[one]
-                     : pack_adjustment (m_preview_time + 2.6f * u::s);
+      style.gardener () ? 0.f * proportion[one]
+                        : pack_adjustment (m_preview_time + 2.6f * u::s);
     const auto t = m_back_view.numerical_value_in (one);
     // Show one sleeve and the side of the pack in the full-length
     // view. Face the lens for the portrait.
@@ -592,6 +605,21 @@ namespace moppe::game {
                 (.29f * (1.f - m_detail.numerical_value_in (one)) +
                  2.50f * t * t * (3.f - 2.f * t)) *
                   u::rad);
+
+    if (m_snow_time) {
+      auto& santa = *frame.actors.walker;
+      santa.heading = m_showcase_fwd;
+      santa.adjusting_pack = {};
+      const auto t = seconds_value (*m_snow_time);
+      const auto lift = std::clamp (std::min (t - 1.4f, 4.5f - t), 0.f, 1.f);
+      santa.look_pitch = .56f * lift * inclination[u::rad];
+      for (int i = 0; i < 2; ++i) {
+        santa.point_hand[i] = lift * proportion[one];
+        const auto side = rotate_y (m_showcase_fwd, (i ? 1.f : -1.f) * u::rad);
+        santa.point_dir[i] = unit_direction (
+          normalized (direction_value (side) + Vec3 (0, .9f, 0)));
+      }
+    }
 
     // Keep colours readable in shade and after sunset. A small, warm
     // fill follows the orbit, just above the hiker to camera left.
@@ -639,7 +667,7 @@ namespace moppe::game {
     if (m_tab == Tab::Avatar) {
       AvatarCustomization& a = customization.avatar;
       if (m_row == character_row) {
-        choose_character (customization, act);
+        choose_character (customization, act, delta);
         return;
       }
       if (m_row == size_row) {
@@ -651,7 +679,7 @@ namespace moppe::game {
         act.avatar_changed = true;
         return;
       }
-      if (a.gardener) {
+      if (a.tailored ()) {
         m_look = static_cast<Look> (
           wrap_step (static_cast<std::size_t> (m_look), delta, 3));
         return;
@@ -765,6 +793,16 @@ namespace moppe::game {
     if (!down)
       return act;
 
+    if (snow_scene ()) {
+      m_snow_time.reset ();
+      return act;
+    }
+    if (key == Key::C && m_tab == Tab::Avatar &&
+        customization.avatar.kind == AvatarKind::Santa) {
+      m_snow_time = seconds_t {};
+      m_dragging = false;
+      return act;
+    }
     if (key == Key::Tab) {
       m_tab = (m_tab == Tab::Avatar) ? Tab::Vehicle : Tab::Avatar;
       m_row = m_tab == Tab::Avatar ? character_row : 0;
@@ -788,15 +826,15 @@ namespace moppe::game {
       return act;
     }
     if (m_tab == Tab::Avatar && key == Key::G) {
-      choose_character (customization, act);
+      choose_character (customization, act, 1);
       return act;
     }
     const bool up = key == Key::W || key == Key::Up;
     if (up || key == Key::S || key == Key::Down) {
       const int first = m_tab == Tab::Avatar ? character_row : 0;
-      const int count = m_tab == Tab::Vehicle           ? 4
-                        : customization.avatar.gardener ? 3
-                                                        : avatar_rows + 2;
+      const int count = m_tab == Tab::Vehicle              ? 4
+                        : customization.avatar.tailored () ? 3
+                                                           : avatar_rows + 2;
       m_row = first + (m_row - first + (up ? count - 1 : 1)) % count;
       return act;
     }
@@ -809,7 +847,7 @@ namespace moppe::game {
       return act;
     }
     if (key == Key::R) {
-      if (m_tab == Tab::Avatar && customization.avatar.gardener) {
+      if (m_tab == Tab::Avatar && customization.avatar.tailored ()) {
         m_row = 0;
         step_row (1, customization, act);
         return act;
@@ -844,6 +882,11 @@ namespace moppe::game {
     if (!m_open)
       return act;
     act.consumed = true;
+    if (snow_scene ()) {
+      if (down)
+        m_snow_time.reset ();
+      return act;
+    }
     m_hover = std::pair { x, y };
 
     if (button != platform::PointerButton::Primary)
@@ -855,7 +898,7 @@ namespace moppe::game {
     }
 
     const PanelLayout l = compute_layout (
-      hud_width, hud_height, m_tab, customization.avatar.gardener);
+      hud_width, hud_height, m_tab, customization.avatar.tailored ());
     if (!l.panel.contains (x, y)) {
       m_dragging = true;
       return act;
@@ -887,7 +930,7 @@ namespace moppe::game {
 
     if (m_tab == Tab::Avatar) {
       for (int row : { character_row, size_row, 0, 7, 8, 9, 10, 11, 12 }) {
-        if (row > 0 && customization.avatar.gardener)
+        if (row > 0 && customization.avatar.tailored ())
           return act;
         const bool left = stepper_left_rect (l, row).contains (x, y);
         if (left || stepper_right_rect (l, row).contains (x, y)) {
@@ -994,11 +1037,11 @@ namespace moppe::game {
                             const PlayerCustomization& customization,
                             points_t width,
                             points_t height) const {
-    const proportion_t blend = m_tab_blend;
+    const proportion_t blend = snow_scene () ? proportion_t {} : m_tab_blend;
     const proportion_t inv_blend = 1.0f * proportion[one] - blend;
     const position_t hiker_at = session.walker ().position ();
     auto avatar_focus = portrait_target (hiker_at);
-    if (customization.avatar.hairstyle == HairStyle::Yule)
+    if (customization.avatar.dressed ().hairstyle == HairStyle::Yule)
       avatar_focus = at_height (
         plan (hiker_at),
         y_of (avatar_focus) + .13f * u::m * m_detail.numerical_value_in (one));
@@ -1011,11 +1054,11 @@ namespace moppe::game {
       position (position_value (m_vehicle_pos) * 0.78f +
                 position_value (hiker_at) * 0.22f + Vec3 (0.0f, 1.15f, 0.0f));
     const auto vehicle_focus = hiker_at + (normal_focus - hiker_at) * ride;
-    const position_t subject = position (
+    position_t subject = position (
       position_value (avatar_focus) * inv_blend.numerical_value_in (one) +
       position_value (vehicle_focus) * blend.numerical_value_in (one));
 
-    const meters_t avatar_dist =
+    meters_t avatar_dist =
       2.87f * u::m - 1.89f * u::m * m_detail.numerical_value_in (one);
     // Keep the boots and the near bumper inside the uncovered part
     // of the view when the control panel takes up half a phone screen.
@@ -1027,24 +1070,42 @@ namespace moppe::game {
     const meters_t veh_dist =
       vehicle_showcase_distance (customization.vehicle.starting_vehicle) *
       std::clamp (1.43f * fit, 1.14f, 1.55f);
+    auto yaw = m_orbit_yaw;
+    auto pitch = m_orbit_pitch;
+    if (m_snow_time) {
+      // Descend in an arc, then push in as Santa lowers his arms.
+      const auto glide = [] (seconds_t elapsed, seconds_t duration) {
+        const auto x =
+          std::clamp ((elapsed / duration).numerical_value_in (one), 0.f, 1.f);
+        return x * x * (3.f - 2.f * x);
+      };
+      const auto arc = glide (*m_snow_time, 4.f * u::s);
+      const auto close = glide (*m_snow_time - 3.6f * u::s, 3.6f * u::s);
+      yaw = (-.72f + 1.08f * arc - .44f * close) * u::rad;
+      pitch = (.24f - .31f * arc + .12f * close) * u::rad;
+      avatar_dist = (4.1f - .75f * arc - 2.04f * close) * u::m;
+      const auto rise = (1.f + .59f * close) * size * u::m;
+      subject = at_height (plan (hiker_at), y_of (hiker_at) + rise);
+    }
     const meters_t dist =
       avatar_dist * size * inv_blend.numerical_value_in (one) +
       veh_dist * ride * blend.numerical_value_in (one);
 
-    const direction_t orbit_dir = rotate_y (m_showcase_fwd, m_orbit_yaw);
+    const direction_t orbit_dir = rotate_y (m_showcase_fwd, yaw);
     const direction_t away =
-      unit_direction (direction_value (orbit_dir) * libm::cos (m_orbit_pitch) +
-                      Vec3 (0.0f, libm::sin (m_orbit_pitch), 0.0f));
+      unit_direction (direction_value (orbit_dir) * libm::cos (pitch) +
+                      Vec3 (0.0f, libm::sin (pitch), 0.0f));
 
     // For the 46 degree vertical lens, each half frame is tan(23°)
     // times the distance to the subject. Centre on the remaining view.
     const direction_t cam_right =
       unit_direction (cross (Vec3 (0, 1, 0), direction_value (orbit_dir)));
     const meters_t screen_shift =
-      dist * std::clamp (libm::tan (23.f * PI / 180.f * u::rad) *
-                           (edge / h).numerical_value_in (one),
-                         .10f,
-                         .37f);
+      (snow_scene () ? meters_t {} : dist) *
+      std::clamp (libm::tan (23.f * PI / 180.f * u::rad) *
+                    (edge / h).numerical_value_in (one),
+                  .10f,
+                  .37f);
     const position_t target = subject - quantity_cast<isq::position_vector> (
                                           along (cam_right, screen_shift));
     position_t eye =
@@ -1084,7 +1145,8 @@ namespace moppe::game {
         height <= 0.0f * u::pt)
       return;
 
-    const bool tailored = m_tab == Tab::Avatar && customization.avatar.gardener;
+    const bool tailored =
+      m_tab == Tab::Avatar && customization.avatar.tailored ();
     const PanelLayout l = compute_layout (width, height, m_tab, tailored);
     const DisplayColor panel_bg (0.045f, 0.060f, 0.078f);
     const DisplayColor border_col (0.94f, 0.96f, 0.99f);
@@ -1101,6 +1163,93 @@ namespace moppe::game {
     };
 
     const render::ui::Overlay overlay (dl);
+
+    if (m_snow_time) {
+      const auto t = seconds_value (*m_snow_time);
+      const auto storm = std::clamp ((t - 1.6f) * 1.3f, 0.f, 1.f);
+      const auto fade = std::clamp (std::min (t, 8.f - t) * 2.f, 0.f, 1.f);
+      const auto w = points_value (width);
+      const auto h = points_value (height);
+      fill_rect (dl,
+                 { {}, {}, width, height },
+                 { .08f, .22f, .44f },
+                 (.13f + .12f * storm) * opacity[one]);
+      // Repeat the same snow field each frame. Near flakes fall faster
+      // and the gust rolls across the lens as the hands rise.
+      std::uint32_t seed = 1225;
+      const auto rand01 = [&] {
+        return next_share (seed).numerical_value_in (one);
+      };
+      dl.begin (render::Prim::Quads);
+      for (int i = 0; i < 1200; ++i) {
+        const auto z = rand01 ();
+        const auto speed = .06f + .23f * z * z;
+        const auto spin = (t * 1.6f + rand01 () * 6.28f) * u::rad;
+        const auto drift = .19f * libm::sin (spin);
+        const auto x =
+          w *
+          std::fmod (
+            1.f + rand01 () + speed * (t * .36f + drift + .86f * storm), 1.f);
+        const auto y = h * std::fmod (rand01 () + speed * t, 1.f);
+        const auto r = h * (.0011f + .004f * z * z * z);
+        const auto alpha = (i < 140 ? 1.f : storm) * (.38f + .56f * z);
+        // The closest crystals tumble across the lens. Fork each
+        // of the six arms and let a few catch a glint of warm light.
+        if (z > .96f) {
+          const auto radius = r * (2.f + 45.f * (z - .96f));
+          const auto glint = std::pow (std::abs (libm::cos (spin)), 12.f);
+          dl.color (1.f,
+                    .99f - .11f * glint,
+                    1.f - .46f * glint,
+                    alpha * (.55f + .45f * glint));
+          for (int arm = 0; arm < 6; ++arm) {
+            const auto angle = spin + (arm * PI / 3.f) * u::rad;
+            const auto dx = radius * libm::cos (angle);
+            const auto dy = radius * libm::sin (angle);
+            const auto vertex = [&] (proportion_t a, proportion_t b) {
+              const auto u = a.numerical_value_in (one);
+              const auto v = b.numerical_value_in (one);
+              dl.vertex (x + dx * u - dy * v, y + dy * u + dx * v);
+            };
+            constexpr auto part = proportion[one];
+            vertex (0.f * part, -.07f * part);
+            vertex (1.f * part, -.04f * part);
+            vertex (1.f * part, .04f * part);
+            vertex (0.f * part, .07f * part);
+            for (int sign : { -1, 1 }) {
+              vertex (.49f * part, 0.f * part);
+              vertex (.73f * part, sign * .25f * part);
+              vertex (.83f * part, sign * .25f * part);
+              vertex (.63f * part, 0.f * part);
+            }
+          }
+          continue;
+        }
+        dl.color (.92f, .98f, 1.f, alpha);
+        dl.vertex (x - r, y);
+        dl.vertex (x, y - r);
+        dl.vertex (x + r, y);
+        dl.vertex (x, y + r);
+      }
+      dl.end ();
+      const auto bar = .073f * height;
+      for (auto y : { points_t {}, height - bar })
+        fill_rect (dl, { {}, y, width, bar }, panel_bg, 1.f * opacity[one]);
+      if (t > 4.6f)
+        hud.draw_shaded (
+          text,
+          width * .5f,
+          height * .976f,
+          "Merry Christmas!",
+          ui_style (.045f * height,
+                    ivory,
+                    std::min (1.f, (t - 4.6f) * 2.f) * opacity[one],
+                    .065f * scale_factor[one]),
+          render::TextAlign::Center);
+      fill_rect (
+        dl, { {}, {}, width, height }, panel_bg, (1.f - fade) * opacity[one]);
+      return;
+    }
 
     // Subtle soft left gradient behind the panel for legibility over snow.
     const points_t panel_w_scrim =
@@ -1293,8 +1442,11 @@ namespace moppe::game {
 
     if (m_tab == Tab::Avatar) {
       const AvatarCustomization& a = customization.avatar;
+      constexpr const char* names[] = {
+        "Hiker", "Gardener", "Santa Claus", "Elf"
+      };
       draw_stepper (
-        character_row, "CHARACTER", tailored ? "Gardener" : "Hiker", "G");
+        character_row, "CHARACTER", names[static_cast<int> (a.kind)], "G");
       constexpr const char* sizes[] = {
         "Tiny  1/8", "Small  1/2", "Normal",
         "Big  2x",   "Giant  5x",  "Giant  10x"
@@ -1474,8 +1626,10 @@ namespace moppe::game {
         text,
         hint_x,
         hint_y,
-        tailored
-          ? "Drag to rotate   ·   R next view   ·   G hiker   ·   Enter done"
+        tailored && customization.avatar.kind == AvatarKind::Santa
+          ? "C snow scene   ·   R next view   ·   Enter done"
+        : tailored
+          ? "Drag to rotate   ·   R next view   ·   G next   ·   Enter done"
         : width - hint_x > 465.0f * u::pt
           ? "Drag to rotate   ·   Tab switch   ·   R randomize   ·  "
             " Enter start   ·   Y reopen anytime"

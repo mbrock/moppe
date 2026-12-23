@@ -3168,8 +3168,8 @@ namespace moppe::game {
           height);
     } else if (w.rescue_cutscene && w.rescue_cutscene->active ()) {
       w.rescue_cutscene->draw_overlay (hud, dl, text, width, height);
-    } else if (visibility.game_hud && w.customizer && w.customizer->open () &&
-               w.customization) {
+    } else if (w.customizer && w.customizer->open () && w.customization &&
+               (visibility.game_hud || w.customizer->snow_scene ())) {
       w.customizer->draw (hud, dl, text, width, height, *w.customization);
     } else if (visibility.game_hud && w.terminal && w.terminal->open ()) {
       w.terminal->draw (

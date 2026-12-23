@@ -281,14 +281,17 @@ namespace moppe::game {
             std::uint8_t pair = 0;
             if constexpr (io.is_writer) {
               pair = (low % l.size ()) | ((high % h.size ()) << 4);
-              if (character && a.gardener)
-                pair |= 0x80;
+              if (character) {
+                const auto kind = static_cast<unsigned> (a.kind);
+                pair |= ((kind & 1) << 7) | ((kind & 2) << 2);
+              }
             }
             io.field (pair);
             if constexpr (io.is_reader) {
               if (character) {
-                a.gardener = (pair & 0x80) != 0;
-                pair &= 0x7f;
+                a.kind =
+                  static_cast<AvatarKind> ((pair >> 7) | ((pair & 8) >> 2));
+                pair &= 0x77;
               }
               low = pair & 15;
               high = pair >> 4;
@@ -315,8 +318,9 @@ namespace moppe::game {
             io.spoil ();
         }
         swatches (a.cap, a.jacket, colours::caps (), colours::jackets ());
-        // Eight backpack colours use only three bits. Keep old hiker
-        // packets byte-identical and send the rig in the unused bit.
+        // Trousers and pack each leave one bit for the character.
+        // Keep the original gardener flag in bit seven.
+        static_assert (static_cast<unsigned> (AvatarKind::Count) <= 4);
         swatches (
           a.trousers, a.pack, colours::trousers (), colours::packs (), true);
         static_assert (static_cast<unsigned> (Physique::Count) <= 4 &&

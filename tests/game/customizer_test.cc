@@ -332,6 +332,18 @@ MOPPE_TEST (motocross_repaint_keeps_the_race_plates_and_running_gear) {
   }
 }
 
+MOPPE_TEST (seasonal_hikers_keep_holiday_characters_opt_in) {
+  for (int month = 1; month <= 12; ++month) {
+    const auto look = AvatarCustomization::for_month (month);
+    MOPPE_CHECK (look.kind == AvatarKind::Hiker);
+    const auto expected = month < 3 || month == 12 ? Outfit::blue_jacket
+                          : month < 6              ? Outfit::green_jacket
+                          : month < 9              ? Outfit::ochre_jacket
+                                                   : Outfit::rust_jacket;
+    MOPPE_CHECK (look.nearest_outfit () == expected);
+  }
+}
+
 MOPPE_TEST (customization_randomize_produces_valid_indices) {
   PlayerCustomization pc;
   for (std::uint32_t seed = 1; seed <= 12; ++seed) {
@@ -444,7 +456,7 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
                  1.f * scale_factor[one]);
   }
   tap (Key::Up);
-  MOPPE_CHECK (tap (Key::Right).avatar_changed && clothes.avatar.gardener);
+  MOPPE_CHECK (tap (Key::Right).avatar_changed && clothes.avatar.gardener ());
   FrameView try_on {};
   try_on.actors.walker = walker_pose (session.walker ());
   try_on.actors.walker->adjusting_pack = 1.f * proportion[one];
@@ -454,6 +466,24 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
   screen.tick (.8f * u::s);
   MOPPE_CHECK (screen.focus (lens ()).focus_distance <
                .5f * screen.focus (full).focus_distance);
+  MOPPE_CHECK (tap (Key::G).avatar_changed);
+  MOPPE_CHECK (clothes.avatar.kind == AvatarKind::Santa);
+  MOPPE_CHECK (clothes.avatar.dressed ().hairstyle == HairStyle::Yule);
+  tap (Key::C);
+  MOPPE_CHECK (screen.snow_scene ());
+  const auto opening = lens ();
+  screen.tick (3.f * u::s);
+  screen.stage_preview (try_on, clothes.avatar, ground);
+  MOPPE_CHECK (try_on.actors.walker->point_hand[1] == 1.f * proportion[one]);
+  const auto travel = plan (lens ().position - opening.position);
+  MOPPE_CHECK (length (travel) > 1.f * u::m);
+  screen.tick (5.f * u::s);
+  MOPPE_CHECK (!screen.snow_scene ());
+  tap (Key::C);
+  MOPPE_CHECK (!tap (Key::Escape).finished && !screen.snow_scene ());
+  MOPPE_CHECK (tap (Key::G).avatar_changed);
+  MOPPE_CHECK (clothes.avatar.kind == AvatarKind::Elf);
+  MOPPE_CHECK (clothes.avatar.dressed ().facial_hair == FacialHair::Shaven);
   MOPPE_CHECK (tap (Key::G).avatar_changed && clothes.avatar == outfit);
   screen.tick (.8f * u::s);
   for (int i = 0; i < 5; ++i) {

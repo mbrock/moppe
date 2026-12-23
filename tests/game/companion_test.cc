@@ -422,14 +422,14 @@ MOPPE_TEST (
   sent.walker->cloth_pitch = -.311f * u::rad;
   sent.walker->cloth_sway = .512f * u::rad;
   sent.walker->adjusting_pack = .85f * proportion[one];
-  for (int i = 0; i < 16384; ++i) {
+  for (int i = 0; i < 32768; ++i) {
     a.neckerchief = static_cast<Neckerchief> ((i >> 8) & 3);
     a.physique = static_cast<Physique> (i & 3);
     a.hairstyle = static_cast<HairStyle> (((i >> 2) & 3) | ((i >> 8) & 4));
     a.cloak = static_cast<Cloak> ((i >> 11) & 3);
     a.facial_hair = static_cast<FacialHair> ((i >> 4) & 3);
     a.eyewear = static_cast<Eyewear> ((i >> 6) & 3);
-    a.gardener = (i & 8192) != 0;
+    a.kind = static_cast<AvatarKind> (i >> 13);
     if (a.eyewear >= Eyewear::Count || a.hairstyle >= HairStyle::Count)
       continue;
     const auto packet = encode (sent);

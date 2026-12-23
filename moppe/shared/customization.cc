@@ -74,13 +74,12 @@ namespace moppe::game {
       { "Birch Sage", { 0.48f, 0.54f, 0.42f } },
     } };
 
-    // Skin, hair and pack have three bits each. The gardener flag
-    // shares the pack's nibble in visit_customization.
+    // Skin, hair, trousers and pack have three bits each. See
+    // visit_customization for the character bits.
     static_assert (skin_swatches.size () <= 8 && hair_swatches.size () <= 8);
     static_assert (cap_swatches.size () <= 16 &&
                    jacket_swatches.size () <= 16 &&
-                   trouser_swatches.size () <= 16 &&
-                   pack_swatches.size () <= 8);
+                   trouser_swatches.size () <= 8 && pack_swatches.size () <= 8);
 
     constexpr std::array<DisplayColor, 8> bedroll_accents { {
       { 0.72f, 0.34f, 0.15f },
@@ -184,8 +183,52 @@ namespace moppe::game {
     return custom;
   }
 
+  // Local calendar month, using the Nordic meteorological seasons.
+  AvatarCustomization AvatarCustomization::for_month (int month) noexcept {
+    if (month >= 3 && month <= 5) {
+      auto look = from_outfit (Outfit::green_jacket);
+      look.neckerchief = Neckerchief::Honey;
+      return look;
+    }
+    if (month >= 6 && month <= 8) {
+      auto look = from_outfit (Outfit::ochre_jacket);
+      look.eyewear = Eyewear::Shades;
+      return look;
+    }
+    if (month >= 9 && month <= 11) {
+      auto look = from_outfit (Outfit::rust_jacket);
+      look.cloak = Cloak::Pine;
+      return look;
+    }
+    auto look = from_outfit (Outfit::blue_jacket);
+    look.cloak = Cloak::Saffron;
+    look.neckerchief = Neckerchief::Ember;
+    return look;
+  }
+
+  AvatarCustomization AvatarCustomization::dressed () const noexcept {
+    if (kind != AvatarKind::Santa && kind != AvatarKind::Elf)
+      return *this;
+    AvatarCustomization look;
+    look.kind = kind;
+    look.skin = skin;
+    look.size = size;
+    look.hairstyle = HairStyle::Yule;
+    if (kind == AvatarKind::Santa) {
+      look.physique = Physique::Stocky;
+      look.eyewear = Eyewear::Glasses;
+      look.neckerchief = Neckerchief::Ember;
+    } else {
+      look.physique = Physique::Lean;
+      look.facial_hair = FacialHair::Shaven;
+      look.hair = 2;
+      look.neckerchief = Neckerchief::Honey;
+    }
+    return look;
+  }
+
   void AvatarCustomization::apply_preset (Outfit outfit) noexcept {
-    gardener = false;
+    kind = AvatarKind::Hiker;
     const std::size_t idx =
       static_cast<std::size_t> (outfit) % outfit_presets.size ();
     preset = idx;
@@ -198,7 +241,7 @@ namespace moppe::game {
   }
 
   void AvatarCustomization::randomize (std::uint32_t seed) noexcept {
-    gardener = false;
+    kind = AvatarKind::Hiker;
     std::uint32_t s = seed ? seed : 0x9e3779b9u;
     skin = next_hash (s) % skin_swatches.size ();
     hair = next_hash (s) % hair_swatches.size ();
@@ -235,6 +278,33 @@ namespace moppe::game {
     const DisplayColor bedroll_c =
       bedroll_accents[pack % bedroll_accents.size ()];
 
+    if (kind == AvatarKind::Santa || kind == AvatarKind::Elf) {
+      const bool santa = kind == AvatarKind::Santa;
+      const DisplayColor red (.87f, .045f, .084f);
+      const DisplayColor green (.045f, .54f, .28f);
+      const DisplayColor gold (1.f, .69f, .12f);
+      const DisplayColor snow (1.f, .968f, .89f);
+      if (slot == "jacket")
+        return santa ? red : green;
+      if (slot == "jacket_dark")
+        return santa ? snow : red;
+      if (slot == "denim" || slot == "denim_dark")
+        return shade (red, (slot == "denim" ? .88f : .62f) * scale_factor[one]);
+      if (slot == "pack" || slot == "pack_dark")
+        return shade (santa ? green : red,
+                      (slot == "pack" ? .8f : .55f) * scale_factor[one]);
+      if (slot == "buckle" || slot == "button" || slot == "bedroll")
+        return gold;
+      if (slot == "bedroll_dark")
+        return shade (gold, .65f * scale_factor[one]);
+      if (santa) {
+        if (slot == "hair" || slot == "hair_light" ||
+            slot == "beard_highlight" || slot == "kerchief")
+          return snow;
+        if (slot == "hair_dark" || slot == "kerchief_dark")
+          return shade (snow, .81f * scale_factor[one]);
+      }
+    }
     if (slot == "kerchief" || slot == "kerchief_dark") {
       const auto cloth =
         neckerchief == Neckerchief::Honey    ? DisplayColor (.92f, .66f, .17f)
@@ -285,6 +355,10 @@ namespace moppe::game {
   }
 
   Outfit AvatarCustomization::nearest_outfit () const noexcept {
+    if (kind == AvatarKind::Santa)
+      return Outfit::berry_jacket;
+    if (kind == AvatarKind::Elf)
+      return Outfit::green_jacket;
     const DisplayColor j =
       jacket_swatches[jacket % jacket_swatches.size ()].colour;
     std::size_t best = 0;

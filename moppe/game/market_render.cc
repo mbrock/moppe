@@ -829,7 +829,7 @@ namespace moppe::game::market {
       for (int i = 0; i < 2; ++i) {
         const auto coat = i ? Outfit::plum_jacket : Outfit::pine_jacket;
         auto style = AvatarCustomization::from_outfit (coat);
-        style.gardener = !i;
+        style.kind = i ? AvatarKind::Hiker : AvatarKind::Gardener;
         style.physique = i ? Physique::Broad : Physique::Lean;
         style.hairstyle = i ? HairStyle::Cap : HairStyle::Tied;
         style.neckerchief = i ? Neckerchief::Honey : Neckerchief::Ember;
@@ -898,7 +898,7 @@ namespace moppe::game::market {
       const bool fish = e.goods == Goods::herring;
       const auto coat = fish ? Outfit::ochre_jacket : Outfit::green_jacket;
       auto style = AvatarCustomization::from_outfit (coat);
-      style.gardener = !fish;
+      style.kind = fish ? AvatarKind::Hiker : AvatarKind::Gardener;
       style.physique = fish ? Physique::Broad : Physique::Lean;
       style.hairstyle = fish ? HairStyle::Cap : HairStyle::Tied;
       style.neckerchief = fish ? Neckerchief::Spruce : Neckerchief::Ember;

@@ -14,6 +14,32 @@ namespace moppe::game::figure {
     thread_local const ScopedSeat* seat = nullptr;
     thread_local const ScopedGarments* garments = nullptr;
 
+    void draw_santa_beard (render::DrawList& dl, const AvatarSkeleton& k) {
+      dl.push ();
+      dl.translate (k.neck);
+      dl.lit (true);
+      dl.set_texture (nullptr);
+      dl.color (1.f, .968f, .89f);
+      const auto right = unit_direction (normalized (
+        cross (direction_value (k.head_up), direction_value (k.head_forward))));
+      // Overlapping curls taper from both cheeks to below the chin.
+      for (int row = 0; row <= 3; ++row) {
+        const int span = 3 - row;
+        for (int i = -span; i <= span; ++i) {
+          dl.push ();
+          dl.translate (
+            along (right, .023f * i * u::m) +
+            along (k.head_up,
+                   (.047f + .012f * std::abs (i) - .032f * row) * u::m) +
+            along (k.head_forward,
+                   (.109f - .006f * i * i + .01f * row) * u::m));
+          dl.sphere ((.033f + .003f * (row % 2)) * u::m, 12, 8);
+          dl.pop ();
+        }
+      }
+      dl.pop ();
+    }
+
     DisplayColor dye (Cloak cloak) {
       switch (cloak) {
       case Cloak::Rust:
@@ -255,8 +281,11 @@ namespace moppe::game::figure {
     const auto* cloak = fit_garments (k, style, origin, id);
     if (cloak && !headless)
       cloak->draw (dl, dye (style.cloak), atlas, &k);
+    if (!headless && !k.full_face_helmet && style.kind == AvatarKind::Santa)
+      draw_santa_beard (dl, k);
     if (!headless && style.hairstyle == HairStyle::Yule)
-      draw_yule_hat (dl, k);
+      draw_yule_hat (
+        dl, k, style.kind == AvatarKind::Elf, style.paint_for ("skin", {}));
     return cloak;
   }
 }

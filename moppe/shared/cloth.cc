@@ -818,11 +818,16 @@ namespace moppe::game {
                                      : displacement_t {};
   }
 
-  void draw_yule_hat (render::DrawList& dl, const AvatarSkeleton& k) {
+  void draw_yule_hat (render::DrawList& dl,
+                      const AvatarSkeleton& k,
+                      bool elf,
+                      DisplayColor skin) {
     using namespace cloth_sim;
     const Yule hat (k);
     const auto up = k.head_up;
-    const auto tip = hat.drop + k.pompom_sway;
+    const auto tip =
+      elf ? hat.drop * .47f + along (up, .24f * u::m) + k.pompom_sway * .55f
+          : hat.drop + k.pompom_sway;
     const auto across = unit (cross (up, tip), k.right);
     const DisplayColor fleece { 1.f, .968f, .89f };
     dl.push ();
@@ -871,7 +876,9 @@ namespace moppe::game {
       if (!first)
         dl.end ();
     };
-    dl.color (.88f, .045f, .084f);
+    const DisplayColor red (.88f, .045f, .084f);
+    const DisplayColor green (.045f, .54f, .28f);
+    dl.color (elf ? green : red);
     for (int i = 0; i <= 12; ++i) {
       const auto t = i / 12.f;
       const auto axis = unit (peak * (1.f - 2.f * t) + tip * t, up);
@@ -882,7 +889,7 @@ namespace moppe::game {
             .23f * u::rad,
             i == 0);
     }
-    dl.color (fleece);
+    dl.color (elf ? red : fleece);
     for (int i = -4; i <= 4; ++i) {
       const auto a = (i * PI / 6.f) * u::rad;
       ring (along (up, .033f * u::m * libm::sin (a)),
@@ -892,8 +899,27 @@ namespace moppe::game {
             a,
             i == -4);
     }
+    if (elf) {
+      // The pointed ears follow the head and tuck away under a helmet.
+      if (!k.full_face_helmet) {
+        const auto right = unit (cross (up, k.head_forward), k.right);
+        dl.color (skin);
+        for (int side : { -1, 1 }) {
+          const auto ear = right * static_cast<float> (side);
+          for (int i = 0; i <= 6; ++i) {
+            dl.push ();
+            dl.translate (along (ear, (.083f + .011f * i) * u::m) +
+                          along (up, (-.081f + .011f * i) * u::m) -
+                          along (k.head_forward, .025f * u::m));
+            dl.sphere ((.031f - .0044f * i) * u::m, 10, 7);
+            dl.pop ();
+          }
+        }
+      }
+      dl.color (1.f, .69f, .12f);
+    }
     dl.translate (tip);
-    dl.sphere (.055f * u::m, 14, 10);
+    dl.sphere ((elf ? .034f : .055f) * u::m, 14, 10);
     dl.plain ();
     dl.pop ();
   }

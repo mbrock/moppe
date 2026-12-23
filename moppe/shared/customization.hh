@@ -71,6 +71,8 @@ namespace moppe::game {
     Count
   };
 
+  enum class AvatarKind : std::uint8_t { Hiker, Gardener, Santa, Elf, Count };
+
   // Custom look for the player's hiker avatar. Each slot indexes into a
   // curated Nordic swatch list; `apply_preset` loads one of the 8 named
   // Moppe outfits while individual slots can be mixed freely afterwards.
@@ -88,15 +90,23 @@ namespace moppe::game {
     FacialHair facial_hair = FacialHair::Beard;
     Eyewear eyewear = Eyewear::None;
     Cloak cloak = Cloak::None;
-    // The gardener has a tailored outfit. Remember the hiker's entire
+    // Tailored looks are overlays. Remember the hiker's entire
     // wardrobe underneath, so switching back does not discard edits.
-    bool gardener = false;
+    AvatarKind kind = AvatarKind::Hiker;
+
+    bool gardener () const noexcept {
+      return kind == AvatarKind::Gardener;
+    }
+    bool tailored () const noexcept {
+      return kind != AvatarKind::Hiker;
+    }
+    AvatarCustomization dressed () const noexcept;
     AvatarSize size = AvatarSize::Normal;
     Portrait portrait = Portrait::Ieva;
     bool day_off = false;
 
     scale_factor_t scale () const noexcept {
-      if (gardener && portrait != Portrait::Ieva) {
+      if (gardener () && portrait != Portrait::Ieva) {
         const auto height =
           portrait == Portrait::Marcel ? 1.92f * u::m : 1.82f * u::m;
         return scalar_value (height / (1.792f * u::m)) * scale_factor[one];
@@ -122,6 +132,7 @@ namespace moppe::game {
                                             : scale ();
     }
 
+    static AvatarCustomization for_month (int month) noexcept;
     static AvatarCustomization from_outfit (Outfit outfit) noexcept;
 
     void apply_preset (Outfit outfit) noexcept;

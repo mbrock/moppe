@@ -71,6 +71,9 @@ namespace moppe::game {
                         Machine machine);
 
     void tick (seconds_t dt) noexcept;
+    bool snow_scene () const noexcept {
+      return m_snow_time.has_value ();
+    }
     // Only the preview turns its back to show the pack. The simulated
     // walker and peers keep their normal heading.
     void stage_preview (FrameView& frame,
@@ -128,7 +131,7 @@ namespace moppe::game {
                                  const WorldGround& ground,
                                  Machine machine);
     void step_row (int delta, PlayerCustomization& customization, Action& act);
-    void choose_character (PlayerCustomization&, Action&);
+    void choose_character (PlayerCustomization&, Action&, int delta);
 
     bool m_open = false;
     bool m_startup = false;
@@ -142,6 +145,7 @@ namespace moppe::game {
     proportion_t m_detail {};
     proportion_t m_back_view {};
     seconds_t m_preview_time {};
+    std::optional<seconds_t> m_snow_time;
     radians_t m_orbit_yaw = 0.0f * u::rad;
     radians_t m_orbit_pitch = 0.14f * u::rad;
     bool m_dragging = false;

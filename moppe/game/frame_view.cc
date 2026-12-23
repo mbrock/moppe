@@ -374,7 +374,7 @@ namespace moppe::game {
     pose.body = logic.m_body.pose ();
     // Suppress a scheduled tug in both the local and shared walking pose
     // when the outfit has no shoulder straps or the pack is on its peg.
-    if (logic.m_customization.avatar.gardener ||
+    if (logic.m_customization.avatar.gardener () ||
         logic.m_sauna.pack.assigned () || logic.m_sauna.busy ())
       pose.adjusting_pack = {};
     if (logic.m_fire_hose)

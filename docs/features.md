@@ -162,18 +162,28 @@ build, test, and change the code; read this when working on a feature.
   backs out. The D-pad also navigates Terrain Lab. Xbox, PlayStation,
   and compatible MFi controllers use this layout.
 - Press `Y` in play to open **Avatar & Ride**. Select **Character** with
-  the arrow buttons or press `G` to switch between Hiker and Gardener.
+  the arrow buttons or press `G` to cycle through Hiker, Gardener,
+  Santa Claus and Elf. Press Enter to play as the selected character.
+  With Santa selected, press `C` to watch him summon a snowstorm.
+  Any key or click skips the eight-second scene. For captures use
+  `MOPPE_CUSTOMIZER=santa`, or play directly with `MOPPE_AVATAR=santa`
+  or `MOPPE_AVATAR=elf`.
+  New sessions start with a Hiker dressed for the local calendar month.
+  March to May brings moss green with a honey scarf, June to August
+  ochre with sunglasses, September to November rust with a pine cloak,
+  and December to February fjord blue with a saffron cloak and red scarf.
+  Switching characters keeps the hiker's wardrobe and skin tone.
   Just below Character, **Size** steps through Tiny (1/8), Small (1/2),
-  Normal, Big (2x), Giant (5x) and Giant (10x). Both characters can use it. The
+  Normal, Big (2x), Giant (5x) and Giant (10x). All four can use it. The
   camera, figure and personal fleet change together. Shared transport
   and the school bus stay full size. Steps, jumps, stride and collision
   shapes follow the character. Cars and bikes resize their tyres, axles,
   springs and steering. Oversized machines need room outside the garage.
   For captures set `MOPPE_AVATAR_SIZE` to `tiny`, `giant` or `10x`.
   Gardener wears a wide felt hat, round blue shades, a belted black dress
-  and a waist bag. Her **View** row and `R` cycle between a full-length
-  view, portrait and back. Drag the picture to orbit. Press Enter to
-  finish or Tab to change vehicles. A character change keeps your position
+  and a waist bag. For Gardener, Santa and Elf, the **View** row and
+  `R` cycle between full length, portrait and back. Drag to orbit. Press Enter
+  to finish or Tab to change vehicles. A character change keeps your position
   and the hiker's clothing choices. For captures set
   `MOPPE_AVATAR=gardener` or `MOPPE_AVATAR=hiker`.
   The separate [Dārzs garden planner](garden.md) opens with Gardener.
