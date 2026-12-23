@@ -168,7 +168,6 @@ namespace moppe::garden::panel {
                     float,
                     float);
   void route_panel (Paper&, const View&, const Inspect&, const Gardener&);
-  void layout_switch (Paper&, const Layouts&, float x);
   enum class Outline { selected, member, preview, blocked };
   void
   item_outline (Paper&, const Survey&, const Frame&, const Proposal&, Outline);

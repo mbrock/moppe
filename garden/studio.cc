@@ -46,7 +46,7 @@ namespace moppe::garden {
       }
 
       TouchMode touch_mode () const override {
-        return TouchMode::editor;
+        return m_garden ? m_garden->touch_mode () : TouchMode::editor;
       }
 
       std::optional<platform::host_time_t> script_seconds () const override {

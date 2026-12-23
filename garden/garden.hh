@@ -7,6 +7,7 @@
 #include "person.hh"
 #include "print.hh"
 #include "scene.hh"
+#include "wheel.hh"
 
 #include <moppe/platform/local_file.hh>
 #include <moppe/platform/threads.hh>
@@ -47,6 +48,14 @@ namespace moppe::garden {
     }
     void key (Key k, bool down);
     void text_input (const char* utf8);
+    platform::Game::TouchMode touch_mode () const {
+      using Touch = platform::Game::TouchMode;
+      if (m_wheel.open ())
+        return Touch::dialog;
+      if (m_view.on_foot () && m_person.water ().armed () && !m_menu.visible ())
+        return Touch::adventure;
+      return Touch::editor;
+    }
     bool draws_cursor () const {
       return m_view.on_foot () && m_view.hud && !m_menu.visible () &&
              !m_digger.mounted ();
@@ -107,11 +116,14 @@ namespace moppe::garden {
     struct Choice;
     void menu ();
     bool actor_hit () const;
-    void pack ();
+    void pack (bool water = false);
     void back ();
     void draw_cursor (render::Renderer&);
-    enum class Page { ground, grow, build, plant, pack, doors, avatars };
-    void offer (Page page);
+    GardenWheel planting_tools (Collection, Action) const;
+    GardenWheel bed_choices (const Proposal&) const;
+    GardenWheel water_choices () const;
+    GardenWheel pack_choices () const;
+    GardenWheel ground_choices ();
     void show ();
     void choose ();
     void point_wheel (bool tap);
@@ -163,7 +175,8 @@ namespace moppe::garden {
       Action action;
       int arg;
     };
-    std::vector<WheelChoice> m_choices, m_parent;
+    GardenWheel m_menu_tree;
+    std::vector<WheelChoice> m_choices;
     std::optional<Button> m_button;
     // A drag never mutates the committed design. Its origin stays fixed
     // through invalid positions and Escape can discard it at any time.

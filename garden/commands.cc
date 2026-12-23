@@ -62,7 +62,8 @@ namespace moppe::garden {
     m_trigger.reset ();
     m_walk_tap = {};
     m_wheel.close ();
-    m_parent.clear ();
+    m_menu_tree = {};
+    m_choices.clear ();
     m_person.cancel ();
     m_layout_picker = {};
     if (m_inspect.tracing)
@@ -275,6 +276,11 @@ namespace moppe::garden {
         m_pitch = m_view.pitch;
       }
       m_view.go (m_site, mode, m_w, m_h);
+      if (m_view.on_foot ()) {
+        m_view.water = false;
+        if (m_view.routes ())
+          m_view.layer = Layer::terrain;
+      }
       if (barrel) {
         m_inspect.selected = barrel;
         m_inspect.at = m_plan.items[*barrel].at;
@@ -316,7 +322,13 @@ namespace moppe::garden {
       }
       m_reset = true;
     };
+    if (m_view.on_foot () &&
+        (action == A::layouts || action == A::routes || action == A::heat ||
+         action == A::measure || action == A::difference || action == A::grid))
+      go (Mode::plan);
     switch (action) {
+    case A::pack:
+      return pack ();
     case A::none:
       return;
     case A::site_edit:
@@ -430,6 +442,8 @@ namespace moppe::garden {
       return;
     }
     case A::water:
+      if (m_view.on_foot ())
+        return pack (true);
       if (m_person.supply ().installed ()) {
         if (m_view.routes ())
           colour (Layer::terrain);
@@ -453,11 +467,14 @@ namespace moppe::garden {
           say ("Leave room to climb onto the digger");
       }
       return;
-    case A::visit_bed:
+    case A::visit_bed: {
+      auto bed = bed_here ();
       cancel ();
-      if (!m_person.approach (m_plan.items.at (arg)))
-        say ("No clear path to the bed");
+      if (!bed || !m_person.approach (*bed))
+        say (m_person.water ().armed () ? "No reachable side within hose range"
+                                        : "No clear path to the bed");
       return;
+    }
     case A::stairs:
       cancel ();
       if (!m_person.stairs ())
@@ -488,6 +505,7 @@ namespace moppe::garden {
       return;
     case A::plan:
       go (Mode::plan);
+      m_view.hud = true;
       return;
     case A::orbit:
       go (Mode::orbit);
@@ -730,6 +748,9 @@ namespace moppe::garden {
         return;
       const auto p = *target;
       cancel (action == A::walk_section);
+      if (m_view.on_foot () && (action == A::edit || action == A::inspect ||
+                                action == A::start_ruler))
+        go (Mode::plan);
       if (action == A::walk_to || action == A::walk_section) {
         if (!m_view.on_foot ())
           go (Mode::garden);

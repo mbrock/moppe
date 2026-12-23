@@ -284,8 +284,9 @@ street main, outdoor kitchen and digger.
 - Click open ground to walk there. Double-click to run to the same point.
   Drag to look around, scroll to zoom, or take over with WASD and hold
   Shift to run. Press `R` to look ahead.
-- Click the gardener or press `I` on foot for the pack. Choose **Walk to
-  beds** to approach the first visible bed in the current layout. Press
+- Click **Garden actions**, click the gardener or press `I` for the pack.
+  Choose **Beds**, then a bed, then **Walk**, **Sow** or **Mulch**.
+  **More** shows the next page. Back returns to the same bed. Press
   `Shift+I` for help. The wheel uses Moppe's controls. Point at an icon
   and click, or select with arrows, the scroll wheel or `R` and confirm
   with Space or Enter. Right-click or Escape goes back.
@@ -299,20 +300,20 @@ street main, outdoor kitchen and digger.
   hedge, water butt, path or compost bin. A hover outlines the footprint.
   In the garden the character walks to a reachable edge before placing it.
   Escape cancels a walk or pending action.
-- Right-click a raised bed to plant lettuce, carrots, tomatoes,
-  strawberries or Three Sisters (maize, climbing beans and squash). **Bare soil** or **No crop** clears the crop. **Tend bed**
-  reopens the choices. In plan view the change takes effect immediately.
+- Click a raised bed and choose **Sow** to plant lettuce, carrots, tomatoes,
+  strawberries or Three Sisters (maize, climbing beans and squash).
+  **Clear crop** leaves mulch in place. On foot, the gardener does the
+  work on arrival. In Plan, right-click the bed to edit it immediately.
 - Select a new raised bed to see the estimated litres of fill and the
   depth range from the high to the low side. The top stays level. Height
   is measured at the centre. If ground protrudes above the soil plane,
   raise the bed or move it. Fill estimates integrate the gap inside
   the boards over the modelled ground, before settling or excavation.
   The printed schedule totals new beds only.
-- **Add mulch** offers straw and leaves at three depths. It shows the
-  material for this bed and the total for that material across the
-  layout. Click **Spread mulch** to walk over and apply it. Click its
-  entry again to adjust the depth or choose **No mulch**. This keeps
-  the crop. **Clear bed** clears both while keeping the surveyed boards.
+- On foot, choose **Mulch**, then straw or leaves and a depth of 2, 5 or
+  8 cm. **Remove mulch** keeps the crop. In Plan, **Add mulch** shows
+  quantities for this bed and the total for that material across the
+  layout. **Clear bed** clears both while keeping the surveyed boards.
   Quantities use the soil surface inside the modelled boards, before
   settling or allowing for gaps at stems. The [CSU Extension mulch
   guide](https://extension.colostate.edu/resource/mulches-for-the-vegetable-garden/)
@@ -594,7 +595,9 @@ The short tick faces the operator. Leave working space in front.
 A local garden can have up to four posts in total. Each assumes a live
 supply. Water comes from the post, independently of any water butts.
 
-Open **Water** or press `U`. Dashed circles show straight-line reach.
+On foot, choose **Water** in the pack or press `U`, then choose a fitting
+and a task. In Plan, **Water** or `U` opens the water panel.
+Dashed circles show straight-line reach.
 The same taps are available in **Routes** and on the water sheet in
 both PDF sizes. Choose an action to walk to a fitting, click it directly,
 or press `F` for the nearest action. Use `J` to see the same fittings

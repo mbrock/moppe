@@ -23,7 +23,7 @@ namespace moppe::garden {
       using Arrow = shared::ActionWheel::Arrow;
       if (k == Key::Escape)
         back ();
-      else if (k == Key::I)
+      else if (k == Key::I || k == Key::U)
         cancel ();
       else if (k == Key::Space || k == Key::Enter)
         choose ();
@@ -456,7 +456,9 @@ namespace moppe::garden {
     if (!m_inspect.at)
       return {};
     const auto at = *m_inspect.at;
-    if (auto i = m_plan.find (at); i && m_plan.items[*i].kind == Kind::bed)
+    if (auto i = m_plan.find (at);
+        i && m_plan.items[*i].kind == Kind::bed &&
+        (m_view.visibility.proposed || m_plan.items[*i].existing))
       return m_plan.items[*i];
     if (auto b = m_world.bed_at (at))
       return Proposal::measured (m_site, *b);
@@ -546,7 +548,8 @@ namespace moppe::garden {
       m_inspect.at = pick ();
       m_inspect.menu = Vec2 (points_value (m_x), points_value (m_y));
       m_inspect.pinned = true;
-      return offer (Page::ground);
+      m_menu_tree = ground_choices ();
+      return show ();
     }
     if (fixture ()) {
       m_view.water = true;
@@ -625,20 +628,21 @@ namespace moppe::garden {
     m_inspect.pinned = true;
     if (m_view.routes () || m_view.water)
       return;
-    if (m_view.on_foot () && bed_here () && !m_view.editing_site)
-      return menu ();
-    m_inspect.selected =
-      m_view.visibility.proposed ? m_plan.find (here) : std::nullopt;
-    if (m_view.on_foot () && m_inspect.selected &&
-        m_plan.items[*m_inspect.selected].walkable ())
-      m_inspect.selected.reset ();
-    if (m_inspect.selected)
-      m_inspect.at = m_plan.items[*m_inspect.selected].at;
-    else if (m_view.on_foot ()) {
+    if (m_view.on_foot ()) {
+      if (bed_here () && !m_view.editing_site)
+        return menu ();
+      if (auto i = m_plan.find (here);
+          i && m_view.visibility.proposed && !m_plan.items[*i].walkable ())
+        return menu ();
       act (Action::walk_to);
       if (m_person.goal ())
         m_walk_tap = tap;
+      return;
     }
+    m_inspect.selected =
+      m_view.visibility.proposed ? m_plan.find (here) : std::nullopt;
+    if (m_inspect.selected)
+      m_inspect.at = m_plan.items[*m_inspect.selected].at;
   }
 
   void Garden::pointer_button (Mouse b, bool down, points_t x, points_t y) {
@@ -718,15 +722,14 @@ namespace moppe::garden {
         m_anchor = pick ();
         return;
       }
-      if (!m_secondary && m_view.visibility.proposed && !m_view.routes () &&
-          !m_view.water && m_view.mode != Mode::scan && !m_inspect.placing &&
-          !m_inspect.ruling () && !m_inspect.menu && !m_inspect.studying) {
+      if (!m_secondary && !m_view.on_foot () && m_view.visibility.proposed &&
+          !m_view.routes () && !m_view.water && m_view.mode != Mode::scan &&
+          !m_inspect.placing && !m_inspect.ruling () && !m_inspect.menu &&
+          !m_inspect.studying) {
         if (auto q = pointer_ground ()) {
           auto at = pick ();
           auto hit = at ? m_plan.find (*at) : std::nullopt;
-          if (hit && !m_plan.items[*hit].existing &&
-              (!m_view.on_foot () || !m_plan.items[*hit].walkable () ||
-               hit == m_inspect.selected)) {
+          if (hit && !m_plan.items[*hit].existing) {
             m_anchor = *q;
             m_inspect.selected = *hit;
             m_inspect.at = m_plan.items[*hit].at;

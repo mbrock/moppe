@@ -20,6 +20,7 @@ namespace moppe::garden {
   std::string_view name (Crop);
 
   enum class Covering { none, straw, leaves };
+  constexpr int mulch_depths_cm[] = { 2, 5, 8 };
   constexpr Covering coverings[] = { Covering::none,
                                      Covering::straw,
                                      Covering::leaves };

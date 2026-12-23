@@ -12,6 +12,7 @@
 #include "test_project.hh"
 #include "turf.hh"
 #include "view.hh"
+#include "wheel.hh"
 #include "yard.hh"
 
 #include <moppe/environment.hh>
@@ -46,6 +47,29 @@ namespace moppe::garden {
                             std::vector<float> (257 * 257) });
       load_fittings (s);
       return s;
+    }
+
+    MOPPE_TEST (garden_wheel_returns_to_the_chosen_bed_on_a_short_page) {
+      GardenWheel beds;
+      for (int i = 0; i < 8; ++i) {
+        GardenWheel bed;
+        bed.add (Icon::sprout, "Sow", Action::sow, 2).bed =
+          plan_position (i, 3);
+        beds.branch (Icon::sprout, std::to_string (i), std::move (bed));
+      }
+      MOPPE_CHECK (beds.question ().size () == 8);
+      MOPPE_CHECK (beds.question ()[6].label == "More");
+      beds.open (6);
+      beds.open (1);
+      MOPPE_CHECK (beds.question ()[0].bed == plan_position (7, 3));
+      beds.back ();
+      MOPPE_CHECK (beds.focus () == 1);
+      MOPPE_CHECK (beds.question ()[beds.focus ()].label == "7");
+      MOPPE_CHECK (beds.question ()[2].label == "First page");
+      beds.open (2);
+      MOPPE_CHECK (beds.question ()[beds.focus ()].label == "0");
+      beds.back ();
+      MOPPE_CHECK (beds.question ().empty ());
     }
 
     MOPPE_TEST (garden_rejects_an_undefined_location_before_placement) {

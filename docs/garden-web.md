@@ -10,7 +10,11 @@ No land bake is needed. A WebGPU browser needs HTTPS or localhost.
 ## Walk, plan and share
 
 In **Garden**, click to walk, double-click to run and drag to turn. Click
-the gardener or press `I` to open the pack. Right-click a patch of ground
+**Garden actions**, click the gardener or press `I` to open the pack.
+Choose **Beds** to sow or mulch a particular bed, **Plant** to pick a
+tool, or **Water** (`U`) to work with the hose. The gardener walks over
+before changing the layout. Switch to **Plan** to move items or compare
+layouts. Right-click a patch of ground
 to grow, build, measure or check sunlight. Click a bed for sowing and
 mulch, a tap or rack for water, or a working door to pass through.
 Right-click or Escape backs out. On a touchscreen, tap, double-tap, hold

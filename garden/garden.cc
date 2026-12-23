@@ -295,15 +295,26 @@ namespace moppe::garden {
         }
         if (step.placed) {
           m_layouts.history ().remember (m_plan);
-          if (step.sowing) {
-            m_inspect.selected = m_plan.sow (*step.placed);
-          } else {
-            m_plan.items.push_back (*step.placed);
-            m_inspect.selected = int (m_plan.items.size ()) - 1;
-          }
-          m_inspect.at = step.placed->at;
-          m_inspect.pinned = true;
+          const auto& item = *step.placed;
+          if (step.sowing)
+            m_plan.sow (item);
+          else
+            m_plan.items.push_back (item);
+          m_inspect = {};
           save ();
+          if (!m_view.editing_site && !m_layouts.unsaved ()) {
+            if (step.sowing) {
+              auto result = std::string (name (item.crop)) + " · " +
+                            std::string (name (item.mulch.material));
+              if (item.mulch.present ()) {
+                auto cm =
+                  std::lround (meters_value (item.mulch.thickness) * 100);
+                result += " " + std::to_string (cm) + " cm";
+              }
+              say (result);
+            } else
+              say (std::string (name (item.kind)) + " in place");
+          }
         }
         m_view.target = plan (m_person.feet ());
         m_inspect.moving_to = m_person.goal ()

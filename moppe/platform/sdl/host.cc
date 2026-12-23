@@ -969,10 +969,10 @@ namespace moppe::platform {
           break;
         case SDL_EVENT_MOUSE_MOTION:
 #ifdef __EMSCRIPTEN__
-          // The editor's canvas handles complete touch gestures in
-          // touch.js. Ignore SDL's compatibility mouse for the same tap.
+          // touch.js handles gestures outside direct mode. The original
+          // tap may already have switched the editor to a dialog.
           if (event.motion.which == SDL_TOUCH_MOUSEID &&
-              m_game.touch_mode () == Game::TouchMode::editor)
+              m_game.touch_mode () != Game::TouchMode::direct)
             break;
 #endif
           use_mouse (event.motion.which != SDL_TOUCH_MOUSEID);
@@ -988,7 +988,7 @@ namespace moppe::platform {
         case SDL_EVENT_MOUSE_BUTTON_UP: {
           const bool touch = event.button.which == SDL_TOUCH_MOUSEID;
 #ifdef __EMSCRIPTEN__
-          if (touch && m_game.touch_mode () == Game::TouchMode::editor)
+          if (touch && m_game.touch_mode () != Game::TouchMode::direct)
             break;
 #endif
           use_mouse (!touch);

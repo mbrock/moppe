@@ -134,7 +134,7 @@ namespace moppe::garden {
       }
       if (change.present ()) {
         int col = 0;
-        for (int cm : { 2, 5, 8 }) {
+        for (int cm : mulch_depths_cm) {
           p.button (x + 12 + col++ * 82,
                     y + 187,
                     77,
@@ -276,17 +276,14 @@ namespace moppe::garden {
                      std::span<const WheelChoice> choices) {
     paper (1, {}, {});
     const auto layout = w.layout (f.width, f.height);
-    const bool names = choices.front ().action == Action::avatar;
-    const shared::WheelFace face {
-      w, layout, *m_font, m_shapes, m_text, names
-    };
+    const shared::WheelFace face { w, layout, *m_font, m_shapes, m_text, true };
     const auto radius = layout.radius;
     for (int i = 0; i < w.count (); ++i) {
       const auto& choice = choices[i];
-      const auto scale = names                          ? .007f
-                         : choice.icon == Icon::inspect ? .0112f
-                                                        : .0125f;
-      face.wedge (i, m_icons[int (choice.icon)], choice.label, radius * scale);
+      const auto& label = choice.caption.empty () || layout.paired ()
+                            ? choice.label
+                            : choice.caption;
+      face.wedge (i, m_icons[int (choice.icon)], label, radius * .007f);
     }
     if (!layout.paired ())
       face.centre (choices[w.index ()].label,
@@ -356,8 +353,15 @@ namespace moppe::garden {
                     const SunMap* map,
                     const Shade* previous) {
     using namespace render;
+    const bool compact = view.on_foot () && !view.help && !view.editing_site &&
+                         !menu.visible () && !inspect.tracing &&
+                         !digger.mounted () && !inspect.pinned;
     const auto scale =
-      panel_scale (frame.width, frame.height).numerical_value_in (one);
+      compact
+        ? std::min ({ 1.15f,
+                      points_value (frame.width) / 424.f,
+                      points_value (frame.height) / 360.f })
+        : panel_scale (frame.width, frame.height).numerical_value_in (one);
     const auto w = points_value (frame.width) / scale,
                h = points_value (frame.height) / scale;
     auto p = paper (scale, mx, my);
@@ -424,14 +428,11 @@ namespace moppe::garden {
       draw_names (p, m_labels, s, frame, view, plan, inspect, supply, w, h);
 
     if (walking) {
-      const auto extra = plumbed || view.editing_site ? 0.f : 81.f;
-      p.panel (18, 18, 215 + extra, 60);
+      p.panel (18, 18, 215, 60);
       if (view.editing_site)
         site_actions (p, 243, 18, plumbed);
-      else
-        layout_switch (p, layouts, 243 + extra);
       p.compass (49, 48, view.heading + s.convergence, bearing);
-      site_title (p, s.name, 84, 45, 139 + extra, 20);
+      site_title (p, s.name, 84, 45, 139, 20);
       p.label (84,
                64,
                format (view.mature_crops ? "Full crops   /   sun %.0f°"
@@ -439,20 +440,9 @@ namespace moppe::garden {
                        deg (alt)),
                13,
                sage);
-      const auto x = w - 429;
-      if (plumbed) {
-        p.panel (x - 160, 18, 571, 48);
-        p.button (x - 153, 25, 76, "Routes", A::routes, routes, 0, 34);
-        p.button (x - 73, 25, 76, "Water", A::water, water, 0, 34);
-      } else
-        p.panel (x, 18, 411, 48);
-      p.button (
-        x + 7, 25, 82, "Garden", A::garden, view.mode == Mode::garden, 0, 34);
-      p.button (
-        x + 93, 25, 88, "Eye level", A::walk, view.mode == Mode::walk, 0, 34);
-      p.button (x + 185, 25, 70, "Plan", A::plan, false, 0, 34);
-      p.button (x + 259, 25, 104, "Sun hours", A::heat, heat, 0, 34);
-      p.button (x + 367, 25, 37, "?", A::help, view.help, 0, 34);
+      p.panel (w - 168, 18, 150, 54);
+      p.button (w - 161, 25, 90, "Plan", A::plan, false, 0, 40);
+      p.button (w - 65, 25, 40, "?", A::help, view.help, 0, 40);
       if (heat && !water)
         sun_key (p, 18, 90, map, view.difference, reference, false);
     } else {
@@ -657,46 +647,17 @@ namespace moppe::garden {
     const auto date_fraction =
       (view.day - begin).count () / (date.year ().is_leap () ? 365.f : 364.f);
     if (walking) {
-      const float x = w / 2 - 361;
-      p.panel (x, top, 722, 58);
-      p.button (x + 9,
-                top + 10,
-                82,
-                view.playing ? "Pause" : "Play sun",
-                A::run_clock,
-                view.playing,
+      const float x = w / 2 - 104;
+      p.panel (x, top, 208, 58);
+      p.button (x + 7,
+                top + 7,
+                194,
+                platform::touch_controls () ? "Garden actions"
+                                            : "Garden actions    I",
+                A::pack,
+                true,
                 0,
-                38);
-      p.label (x + 107,
-               top + 34,
-               format ("%u %s",
-                       unsigned (date.day ()),
-                       month_labels[unsigned (date.month ()) - 1]),
-               17,
-               cream,
-               true);
-      p.box (x + 175, top + 27, 128, 4, sea);
-      for (int i = 0; i < 12; ++i)
-        p.box (x + 175 + i * 10.67f, top + 24, 1, 10, sea);
-      p.dot (x + 175 + date_fraction * 128, top + 29, 6, mint);
-      p.hit (x + 175, top + 5, 128, 48, A::date);
-      p.label (x + 325, top + 35, clock_text (view.hour), 20, sun, true);
-      const auto start = x + 399;
-      p.box (start, top + 27, 226, 4, sea);
-      for (int i = 0; i < 96; ++i) {
-        auto a = altitude (day.rays[i]);
-        if (deg (a) > 0) {
-          float height = 3 + deg (a) * .195f;
-          p.box (start + 226 * i / 96,
-                 top + 31 - height,
-                 2.5f,
-                 height,
-                 mix_display (sea, sun, .75f * blend_weight[one]));
-        }
-      }
-      p.dot (start + 226.f * hours (view.hour) / 24, top + 29, 6.5f, sun);
-      p.hit (start, top + 4, 226, 49, A::time);
-      p.button (x + 642, top + 10, 70, "Undo", A::back, false, 0, 38);
+                44);
     } else {
       p.panel (18, top, w - 36, 88);
       p.button (30,
@@ -897,6 +858,8 @@ namespace moppe::garden {
     }
 
     auto note = [&] (std::string value) {
+      if (compact)
+        value = fit (p, value, w - 56, 15);
       float size = m_font->measure (value, TextStyle { .size = 15 }) + 34;
       float left = .5f * (w - size);
       p.box (left, top - 47, size, 34, pine, 12, .94f);
@@ -980,7 +943,7 @@ namespace moppe::garden {
     else if (walking && !inspect.pinned && !inspect.moving_to &&
              view.elapsed < 11.f * u::s)
       note (platform::touch_controls ()
-              ? "Tap to walk    /    Double-tap to run    /    Hold for actions"
+              ? "Tap to walk    /    Hold for actions"
               : "Click to walk    /    Double-click to run    /    Right-click "
                 "for actions    /    I for pack");
     else if (photo)

@@ -2,49 +2,49 @@
 #include "person.hh"
 
 namespace moppe::garden::panel {
-  namespace {
+  std::string_view water_verb (const Chore& task, game::WaterService service) {
     using Act = game::irrigation::Action;
+    if (task.door)
+      return task.opening ? "Open doors" : "Close doors";
+    auto c = task.target.control;
+    switch (c.action) {
+    case Act::raise_lid:
+      return "Lift cover";
+    case Act::lower_lid:
+      return "Close lid";
+    case Act::supply_on:
+      return "Turn on";
+    case Act::supply_off:
+      return "Shut off";
+    case Act::take_coil:
+      return "Take hose";
+    case Act::stow:
+      return "Hang hose";
+    case Act::connect:
+      return "Connect";
+    case Act::disconnect:
+      return "Unclip";
+    case Act::tap_on:
+      return c.tap == service.sink ? "Fill" : "Open tap";
+    case Act::tap_off:
+      return c.tap == service.sink ? "Stop" : "Close tap";
+    case Act::put_down:
+      return "Set down";
+    case Act::pick_up:
+      return "Pick up hose";
+    case Act::wash:
+      return "Wash";
+    case Act::drain:
+      return "Drain";
+    case Act::plug:
+      return "Plug";
+    }
+    return {};
+  }
+
+  namespace {
     using game::irrigation::Place;
     using u::m;
-
-    std::string_view verb (const Chore& task, game::WaterService service) {
-      if (task.door)
-        return task.opening ? "Open doors" : "Close doors";
-      auto c = task.target.control;
-      switch (c.action) {
-      case Act::raise_lid:
-        return "Lift cover";
-      case Act::lower_lid:
-        return "Close lid";
-      case Act::supply_on:
-        return "Turn on";
-      case Act::supply_off:
-        return "Shut off";
-      case Act::take_coil:
-        return "Take hose";
-      case Act::stow:
-        return "Hang hose";
-      case Act::connect:
-        return "Connect";
-      case Act::disconnect:
-        return "Unclip";
-      case Act::tap_on:
-        return c.tap == service.sink ? "Fill" : "Open tap";
-      case Act::tap_off:
-        return c.tap == service.sink ? "Stop" : "Close tap";
-      case Act::put_down:
-        return "Set down    X";
-      case Act::pick_up:
-        return "Pick up hose";
-      case Act::wash:
-        return "Wash";
-      case Act::drain:
-        return "Drain";
-      case Act::plug:
-        return "Plug";
-      }
-      return {};
-    }
 
     std::string status (Station station, const Gardener& g) {
       const auto& w = g.water ();
@@ -135,7 +135,10 @@ namespace moppe::garden::panel {
           p.button (x,
                     top + 6,
                     dx - 4,
-                    verb (task, service),
+                    !task.door && task.target.control.action ==
+                                    game::irrigation::Action::put_down
+                      ? "Set down    X"
+                      : water_verb (task, service),
                     A::use_fixture,
                     active,
                     task.id (),

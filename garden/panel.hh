@@ -9,8 +9,10 @@
 #include <moppe/shared/action_wheel.hh>
 
 namespace moppe::garden {
+  struct Chore;
   namespace panel {
     struct Paper;
+    std::string_view water_verb (const Chore&, game::WaterService);
   }
   struct Library;
   class Digger;
@@ -20,6 +22,7 @@ namespace moppe::garden {
 
   enum class Action {
     none,
+    pack,
     avatar,
     projects,
     site_edit,
@@ -179,6 +182,9 @@ namespace moppe::garden {
     int arg;
     Icon icon;
     std::string label;
+    std::string caption;
+    std::optional<plan_position_t> bed;
+    Mulch mulch;
   };
 
   class Panel {
