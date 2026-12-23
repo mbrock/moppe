@@ -245,6 +245,21 @@ namespace moppe::game {
     if (view == "trio") {
       const auto t =
         seconds_between (session.logic ().m_total_time, play_time (0));
+      if (t >= 7.f * u::s) {
+        const bool cecilia = t < 9.f * u::s;
+        const auto side = cecilia ? -1.f : 1.f;
+        const auto centre =
+          along (right, side * .84f * u::m) +
+          displacement ({}, (cecilia ? 1.61f : 1.69f) * u::m, {});
+        const auto orbit =
+          band (seconds_t {}, 2.f * u::s, t - (cecilia ? 7.f : 9.f) * u::s);
+        const auto offset = lerp (.38f * u::m, .08f * u::m, orbit);
+        track (centre,
+               along (heading, 1.39f * u::m) - along (right, side * offset) +
+                 displacement ({}, .09f * u::m, {}));
+        m_lens = Lens::portrait (24.f * u::deg, 1.36f * u::m);
+        return;
+      }
       const auto close_in = band (4.f * u::s, 6.7f * u::s, t);
       const auto angle = lerp (
         .45f * u::rad, -.10f * u::rad, band (seconds_t {}, 5.f * u::s, t));

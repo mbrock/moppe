@@ -5,6 +5,7 @@
 #include <moppe/shared/figure_rig.hh>
 #include <moppe/shared/gardener_model.hh>
 #include <moppe/shared/marcel_model.hh>
+#include <moppe/shared/mbrock_model.hh>
 
 #include <algorithm>
 #include <array>
@@ -232,7 +233,7 @@ namespace moppe::game::gardener {
   }
 
   namespace {
-    enum Part { Legs, Feet, Arms, Grip, Shirt, Bag, Collar, Neck, Smile };
+    enum Part { Legs, Feet, Arms, Grip, Shirt, Accessory, Collar, Neck, Smile };
 
     Model load (const model_mesh::Mesh& whole,
                 Pieces parts,
@@ -281,6 +282,12 @@ namespace moppe::game::gardener {
         load (body, parts, palette_names, surfaces, { .64f, .29f, .18f });
       return marcel;
     }
+    if (portrait == Portrait::MBrock) {
+      using namespace mbrock_model;
+      static const auto mbrock =
+        load (body, parts, palette_names, surfaces, { .24f, .46f, .37f });
+      return mbrock;
+    }
     using namespace gardener_model;
     static const auto ieva =
       load (body, parts, palette_names, surfaces, { .24f, .42f, .32f });
@@ -294,7 +301,7 @@ namespace moppe::game::gardener {
     if (k.skis || k.skates)
       parts[Feet] = nullptr;
     if (style.day_off)
-      parts[Bag] = nullptr;
+      parts[Accessory] = nullptr;
     if (headless || k.full_face_helmet)
       std::fill (
         parts.begin () + (headless ? Collar : Smile), parts.end (), nullptr);
@@ -349,7 +356,7 @@ namespace moppe::game::gardener {
           cut.surfaces[body.paint_ids[i]] != render::SurfaceDetail::Skin;
         if (k.body.active &&
             (part == cut.parts[Shirt] || part == cut.parts[Collar] ||
-             part == cut.parts[Bag] || sleeve)) {
+             part == cut.parts[Accessory] || sleeve)) {
           auto at = position (p);
           auto normal = unit_direction (n);
           ribs.expand (at, normal);

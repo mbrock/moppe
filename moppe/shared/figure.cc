@@ -12,6 +12,7 @@
 #include <moppe/shared/garments.hh>
 #include <moppe/shared/hiker_model.hh>
 #include <moppe/shared/marcel_model.hh>
+#include <moppe/shared/mbrock_model.hh>
 #include <moppe/shared/model_bundle.hh>
 
 #include <algorithm>
@@ -1857,7 +1858,7 @@ namespace moppe::game::figure {
         quantity_cast<isq::position_vector> (along (p.up, .172f * u::m));
       limb (p.centre - half, p.centre + half, .19f * u::m);
     } else if (style.gardener
-                 ? style.portrait == Portrait::Marcel && !style.day_off
+                 ? style.portrait == Portrait::MBrock && !style.day_off
                  : k.wearing_pack) {
       const auto back = quantity_cast<isq::position_vector> (
         along (k.chest_forward, -.23f * u::m));
@@ -1896,7 +1897,8 @@ namespace moppe::game::figure {
         std::max ({ hiker_model::body.vertex_count,
                     gardener_model::body.vertex_count,
                     cecilia_model::body.vertex_count,
-                    marcel_model::body.vertex_count });
+                    marcel_model::body.vertex_count,
+                    mbrock_model::body.vertex_count });
       std::array<render::Vertex, count> vertices;
       std::array<std::uint8_t, count> shade;
       std::optional<AvatarCustomization> previous;

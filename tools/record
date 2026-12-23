@@ -378,7 +378,7 @@ case $scene in
   gait-road) stage MOPPE_WALK=gait:road MOPPE_WALK_CAMERA=profile; : "${seconds:=13}" ;;
   knivsta) stage MOPPE_WALK=knivsta MOPPE_WALK_CAMERA=trio MOPPE_HUD=none \
               MOPPE_OPENING=none MOPPE_CUSTOMIZER=off MOPPE_AVATAR=hiker \
-              MOPPE_WEATHER=clear MOPPE_CLOCK=15; : "${seconds:=7}" ;;
+              MOPPE_WEATHER=clear MOPPE_CLOCK=15; : "${seconds:=11}" ;;
   bench|shelter) stage MOPPE_WALK="$scene" MOPPE_WALK_CAMERA=tripod; : "${seconds:=17}" ;;
   shore|shore-launch|shore-mend)
     if [[ ! -r ${MOPPE_SHORE_PLAN:-} ]]; then

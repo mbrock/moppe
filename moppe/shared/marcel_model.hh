@@ -8,74 +8,73 @@
 namespace moppe::game::marcel_model {
   inline constexpr auto rest_frames = hiker_model::rest_frames;
 
-  inline constexpr model_mesh::Mesh body { "marcel", 0u,     52854u,
-                                           0u,       88500u, true };
+  inline constexpr model_mesh::Mesh body { "marcel", 0u,     57395u,
+                                           0u,       97534u, true };
   inline constexpr model_mesh::Mesh legs {
-    "marcel", 0u, 2112u, 0u, 3848u, true
+    "marcel", 0u, 7240u, 0u, 13440u, true
   };
-  inline constexpr model_mesh::Mesh feet { "marcel", 2112u, 1256u,
-                                           3848u,    1832u, true };
-  inline constexpr model_mesh::Mesh arms { "marcel", 3368u, 4246u,
-                                           5680u,    7688u, true };
-  inline constexpr model_mesh::Mesh grip { "marcel", 7614u, 1732u,
-                                           13368u,   2772u, true };
-  inline constexpr model_mesh::Mesh dress { "marcel", 9346u, 4709u,
-                                            16140u,   8956u, true };
-  inline constexpr model_mesh::Mesh belt { "marcel", 14055u, 2333u,
-                                           25096u,   3856u,  true };
-  inline constexpr model_mesh::Mesh collar { "marcel", 16388u, 3121u,
-                                             28952u,   5848u,  true };
-  inline constexpr model_mesh::Mesh face { "marcel", 19509u, 1930u,
-                                           34800u,   3708u,  true };
-  inline constexpr model_mesh::Mesh smile { "marcel", 21439u, 13635u,
-                                            38508u,   21240u, true };
-  inline constexpr model_mesh::Mesh eyes { "marcel", 35074u, 988u,
-                                           59748u,   1840u,  true };
-  inline constexpr model_mesh::Mesh hair { "marcel", 36062u, 15224u,
-                                           61588u,   23936u, true };
-  inline constexpr model_mesh::Mesh hat { "marcel", 51286u, 336u,
-                                          85524u,   532u,   true };
-  inline constexpr model_mesh::Mesh shades { "marcel", 51622u, 1232u,
-                                             86056u,   2444u,  true };
+  inline constexpr model_mesh::Mesh feet { "marcel", 7240u, 1256u,
+                                           13440u,   1832u, true };
+  inline constexpr model_mesh::Mesh arms { "marcel", 8496u, 4442u,
+                                           15272u,   7872u, true };
+  inline constexpr model_mesh::Mesh grip { "marcel", 12938u, 1732u,
+                                           23144u,   2772u,  true };
+  inline constexpr model_mesh::Mesh dress { "marcel", 14670u, 4709u,
+                                            25916u,   8956u,  true };
+  inline constexpr model_mesh::Mesh belt { "marcel", 19379u, 202u,
+                                           34872u,   292u,   true };
+  inline constexpr model_mesh::Mesh collar { "marcel", 19581u, 4429u,
+                                             35164u,   8124u,  true };
+  inline constexpr model_mesh::Mesh face { "marcel", 24010u, 1930u,
+                                           43288u,   3708u,  true };
+  inline constexpr model_mesh::Mesh smile { "marcel", 25940u, 15798u,
+                                            46996u,   27360u, true };
+  inline constexpr model_mesh::Mesh eyes { "marcel", 41738u, 1368u,
+                                           74356u,   2560u,  true };
+  inline constexpr model_mesh::Mesh hair { "marcel", 43106u, 13099u,
+                                           76916u,   19006u, true };
+  inline constexpr model_mesh::Mesh hat { "marcel", 56205u, 940u,
+                                          95922u,   1120u,  true };
+  inline constexpr model_mesh::Mesh shades { "marcel", 57145u, 250u,
+                                             97042u,   492u,   true };
   inline constexpr std::array parts { &legs, &feet,   &arms,  &grip,  &dress,
                                       &belt, &collar, &face,  &smile, &eyes,
                                       &hair, &hat,    &shades };
 
-  inline constexpr std::array<const char*, 43> palette_names {
-    "binding",   "skin",        "shorts",      "leather_worn", "ink",
-    "rubber",    "upper",       "sun_00",      "sun_01",       "gold",
-    "brass",     "wire",        "jersey_edge", "thread",       "jersey",
-    "sun_02",    "nail",        "jersey_dark", "canvas",       "saddle",
-    "patina",    "saddle_edge", "blush",       "skin_shadow",  "freckle",
-    "teeth",     "rose",        "mouth",       "stubble",      "pepper",
-    "warm_00",   "sun_03",      "sun_04",      "lips",         "hair",
-    "eye_light", "sclera",      "eyelash",     "iris",         "pupil",
-    "hair_sun",  "hair_shade",  "silver",
+  inline constexpr std::array<const char*, 42> palette_names {
+    "shorts",   "binding",    "leather_worn", "ink",         "rubber",
+    "upper",    "skin",       "sun_00",       "sun_01",      "gold",
+    "brass",    "wire",       "jersey_edge",  "thread",      "cotton",
+    "jersey",   "sun_02",     "nail",         "jersey_dark", "silver",
+    "leather",  "porcelain",  "blush",        "skin_shadow", "freckle",
+    "teeth",    "rose",       "mouth",        "warm_00",     "sun_03",
+    "sun_04",   "lips",       "whisker",      "brow",        "eye_light",
+    "sclera",   "eyelash",    "iris",         "pupil",       "hair",
+    "hair_sun", "hair_shade",
   };
 
-  inline constexpr std::array<render::SurfaceDetail, 43> surfaces {
-    render::SurfaceDetail::Twill,   render::SurfaceDetail::Skin,
-    render::SurfaceDetail::Twill,   render::SurfaceDetail::Leather,
-    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Leather, render::SurfaceDetail::Skin,
+  inline constexpr std::array<render::SurfaceDetail, 42> surfaces {
+    render::SurfaceDetail::Twill,   render::SurfaceDetail::Twill,
+    render::SurfaceDetail::Leather, render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Leather,
+    render::SurfaceDetail::Skin,    render::SurfaceDetail::Skin,
     render::SurfaceDetail::Skin,    render::SurfaceDetail::Plain,
     render::SurfaceDetail::Metal,   render::SurfaceDetail::Plain,
     render::SurfaceDetail::Linen,   render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Linen,   render::SurfaceDetail::Skin,
-    render::SurfaceDetail::Plain,   render::SurfaceDetail::Linen,
-    render::SurfaceDetail::Twill,   render::SurfaceDetail::Leather,
-    render::SurfaceDetail::Metal,   render::SurfaceDetail::Leather,
+    render::SurfaceDetail::Linen,   render::SurfaceDetail::Linen,
+    render::SurfaceDetail::Skin,    render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Linen,   render::SurfaceDetail::Metal,
+    render::SurfaceDetail::Leather, render::SurfaceDetail::Plain,
     render::SurfaceDetail::Skin,    render::SurfaceDetail::Skin,
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
     render::SurfaceDetail::Skin,    render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Hair,    render::SurfaceDetail::Hair,
     render::SurfaceDetail::Skin,    render::SurfaceDetail::Skin,
     render::SurfaceDetail::Skin,    render::SurfaceDetail::Skin,
-    render::SurfaceDetail::Hair,    render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
     render::SurfaceDetail::Hair,    render::SurfaceDetail::Hair,
-    render::SurfaceDetail::Metal,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Hair,
+    render::SurfaceDetail::Hair,    render::SurfaceDetail::Hair,
   };
 }
 

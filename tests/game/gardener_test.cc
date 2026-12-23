@@ -84,7 +84,8 @@ namespace moppe::test::gardener_checks {
   }
 
   MOPPE_TEST (knivsta_walkers_stand_at_their_own_height_in_both_outfits) {
-    for (const auto person : { Portrait::Cecilia, Portrait::Marcel }) {
+    for (const auto person :
+         { Portrait::Cecilia, Portrait::Marcel, Portrait::MBrock }) {
       AvatarCustomization style { .gardener = true, .portrait = person };
       const figure::ScopedAvatar wardrobe (&style);
       std::size_t dressed = 0;
@@ -97,7 +98,7 @@ namespace moppe::test::gardener_checks {
           std::ranges::minmax_element (dl.vertices (), {}, &render::Vertex::py);
         MOPPE_CHECK (sole != dl.vertices ().end ());
         MOPPE_CHECK_NEAR (sole->py, 0.f, .012f);
-        const auto height = person == Portrait::Cecilia ? 1.82f : 1.92f;
+        const auto height = person == Portrait::Marcel ? 1.92f : 1.82f;
         MOPPE_CHECK_NEAR (crown->py, height, .015f);
         if (casual)
           MOPPE_CHECK (dl.vertices ().size () < dressed);

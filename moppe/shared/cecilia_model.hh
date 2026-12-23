@@ -8,8 +8,8 @@
 namespace moppe::game::cecilia_model {
   inline constexpr auto rest_frames = hiker_model::rest_frames;
 
-  inline constexpr model_mesh::Mesh body { "cecilia", 0u,     56119u,
-                                           0u,        97560u, true };
+  inline constexpr model_mesh::Mesh body { "cecilia", 0u,      61037u,
+                                           0u,        104724u, true };
   inline constexpr model_mesh::Mesh legs {
     "cecilia", 0u, 2624u, 0u, 4744u, true
   };
@@ -23,37 +23,37 @@ namespace moppe::game::cecilia_model {
                                             13972u,    8956u, true };
   inline constexpr model_mesh::Mesh belt { "cecilia", 12883u, 2933u,
                                            22928u,    5076u,  true };
-  inline constexpr model_mesh::Mesh collar { "cecilia", 15816u, 3765u,
-                                             28004u,    7000u,  true };
-  inline constexpr model_mesh::Mesh face { "cecilia", 19581u, 2450u,
-                                           35004u,    4736u,  true };
-  inline constexpr model_mesh::Mesh smile { "cecilia", 22031u, 11746u,
-                                            39740u,    21240u, true };
-  inline constexpr model_mesh::Mesh eyes { "cecilia", 33777u, 988u,
-                                           60980u,    1840u,  true };
-  inline constexpr model_mesh::Mesh hair { "cecilia", 34765u, 17138u,
-                                           62820u,    27548u, true };
-  inline constexpr model_mesh::Mesh hat { "cecilia", 51903u, 2984u,
-                                          90368u,    4748u,  true };
-  inline constexpr model_mesh::Mesh shades { "cecilia", 54887u, 1232u,
-                                             95116u,    2444u,  true };
+  inline constexpr model_mesh::Mesh collar { "cecilia", 15816u, 3973u,
+                                             28004u,    7400u,  true };
+  inline constexpr model_mesh::Mesh face { "cecilia", 19789u, 2450u,
+                                           35404u,    4736u,  true };
+  inline constexpr model_mesh::Mesh smile { "cecilia", 22239u, 11846u,
+                                            40140u,    21432u, true };
+  inline constexpr model_mesh::Mesh eyes { "cecilia", 34085u, 1088u,
+                                           61572u,    2032u,  true };
+  inline constexpr model_mesh::Mesh hair { "cecilia", 35173u, 21648u,
+                                           63604u,    33928u, true };
+  inline constexpr model_mesh::Mesh hat { "cecilia", 56821u, 2984u,
+                                          97532u,    4748u,  true };
+  inline constexpr model_mesh::Mesh shades { "cecilia", 59805u, 1232u,
+                                             102280u,   2444u,  true };
   inline constexpr std::array parts { &legs, &feet,   &arms,  &grip,  &dress,
                                       &belt, &collar, &face,  &smile, &eyes,
                                       &hair, &hat,    &shades };
 
-  inline constexpr std::array<const char*, 41> palette_names {
-    "shorts",     "binding",      "skin",        "leather_worn", "ink",
-    "rubber",     "upper",        "sun_00",      "sun_01",       "gold",
-    "brass",      "wire",         "jersey_edge", "thread",       "jersey",
-    "sun_02",     "nail",         "jersey_dark", "silver",       "patina",
-    "leather",    "leather_edge", "zip",         "blush",        "skin_shadow",
-    "freckle",    "teeth",        "rose",        "mouth",        "warm_00",
-    "sun_03",     "sun_04",       "lips",        "hair",         "eye_light",
-    "sclera",     "eyelash",      "iris",        "pupil",        "hair_sun",
-    "hair_shade",
+  inline constexpr std::array<const char*, 42> palette_names {
+    "shorts",   "binding",      "skin",        "leather_worn", "ink",
+    "rubber",   "upper",        "sun_00",      "sun_01",       "gold",
+    "brass",    "wire",         "jersey_edge", "thread",       "jersey",
+    "sun_02",   "nail",         "jersey_dark", "silver",       "patina",
+    "leather",  "leather_edge", "zip",         "blush",        "skin_shadow",
+    "freckle",  "teeth",        "rose",        "mouth",        "warm_00",
+    "sun_03",   "sun_04",       "lips",        "brow",         "eye_light",
+    "sclera",   "eyelash",      "iris",        "pupil",        "hair",
+    "hair_sun", "hair_shade",
   };
 
-  inline constexpr std::array<render::SurfaceDetail, 41> surfaces {
+  inline constexpr std::array<render::SurfaceDetail, 42> surfaces {
     render::SurfaceDetail::Twill,   render::SurfaceDetail::Twill,
     render::SurfaceDetail::Skin,    render::SurfaceDetail::Leather,
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
@@ -74,7 +74,7 @@ namespace moppe::game::cecilia_model {
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Hair,
-    render::SurfaceDetail::Hair,
+    render::SurfaceDetail::Hair,    render::SurfaceDetail::Hair,
   };
 }
 
