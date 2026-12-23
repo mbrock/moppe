@@ -27,6 +27,7 @@ namespace moppe::game {
 
   struct RigaWalkways {
     std::vector<PierTread> treads;
+    std::size_t river_treads = 0;
     std::vector<mov::SolidBox> boxes;
     std::optional<YardPlay> published;
 

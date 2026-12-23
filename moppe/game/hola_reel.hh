@@ -32,11 +32,11 @@ namespace moppe::game::riga::reel {
     bool yurt = false;
   };
 
-  inline RigaFrame hola_stop_frame (const RigaFrame& plot,
+  inline RigaFrame hola_stop_frame (const HolaSite& site,
                                     const HolaStop& stop) {
     if (!stop.yurt)
-      return plot;
-    const auto room = hola::tents[2].frame (plot);
+      return site.plot;
+    const auto room = site.room (2);
     const auto angle = 12.5f * hola::turn;
     return { room.at,
              unit_direction (
@@ -219,7 +219,7 @@ namespace moppe::game::riga::reel {
     const auto tap = [&] (seconds_t mark) {
       return before < mark && now >= mark;
     };
-    const auto frame = hola_stop_frame (plot, stop);
+    const auto frame = hola_stop_frame (*s.places.riga.hola, stop);
     const direction_t ways[] {
       -frame.forward, frame.forward, frame.across (), -frame.across ()
     };
@@ -259,9 +259,8 @@ namespace moppe::game::riga::reel {
     const auto first = hola_first_stop ();
     if (first >= count)
       throw std::runtime_error ("MOPPE_HOLA_STOP is past the last stop");
-    const auto& plot = s.places.riga.hola->plot;
     const auto& stop = stops[first];
-    const auto frame = hola_stop_frame (plot, stop);
+    const auto frame = hola_stop_frame (*s.places.riga.hola, stop);
     const direction_t ways[] {
       -frame.forward, frame.forward, frame.across (), -frame.across ()
     };

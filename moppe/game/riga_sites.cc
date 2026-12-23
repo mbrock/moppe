@@ -1,5 +1,6 @@
 #include <moppe/game/riga_sites.hh>
 
+#include <moppe/environment.hh>
 #include <moppe/game/places.hh>
 #include <moppe/game/site_trail.hh>
 #include <moppe/game/trail_drive.hh>
@@ -1127,6 +1128,20 @@ namespace moppe::game {
         tree (bank->treehouse, 4.31f * m, -2.526f * m, 17.4f * m, 3.6f * m);
         tree (bank->treehouse, 1.41f * m, -4.406f * m, 12.2f * m, 2.6f * m);
       }
+      if (const auto& h = sites.hola; h && h->terraces) {
+        // Shade the hammocks and the approach, keeping the long view
+        // between the saunas open from the lodge all the way to water.
+        const auto& p = h->plot;
+        const auto first = places.plantings.size ();
+        tree (p, 12.f * m, -6.f * m, 12.f * m, 3.2f * m, Species::Oak);
+        tree (p, 21.8f * m, -10.3f * m, 9.f * m, 2.1f * m);
+        tree (p, 22.7f * m, -7.8f * m, 6.f * m, 1.6f * m);
+        tree (p, -14.9f * m, 8.8f * m, 11.f * m, 2.8f * m);
+        tree (p, -15.2f * m, -3.6f * m, 8.f * m, 2.1f * m);
+        tree (p, 4.f * m, 11.5f * m, 9.f * m, 2.3f * m);
+        for (const auto& sapling : std::span (places.plantings).subspan (first))
+          places.clearings.push_back ({ at_height (sapling.at, {}), 1.5f * m });
+      }
       if (const auto& garden = sites.kalna) {
         const auto& p = garden->plot;
         // Keep the roadside oak just inside the fence, clear of the
@@ -1209,6 +1224,120 @@ namespace moppe::game {
         10.f * (1.f - (shore / (900.f * m)).numerical_value_in (one)) -
         8.f * closed.numerical_value_in (one);
       return view * m;
+    }
+
+    // Keep the gate and the view for comparison. The middle of the view,
+    // between the two baths, belongs to the bank, not to a building.
+    void terraces (const Survey& s, const Basis& b, HolaSite& site) {
+      auto& plan = site.terraces.emplace ();
+      const auto floor = s.land.ground (b.point ({}, -2.f * m));
+      site.plot = b.frame ({}, floor);
+      const auto welcome = s.land.ground (b.point (-5.f * m, 15.f * m));
+      plan.lodge = b.frame ({}, welcome);
+      const auto clear = [&] (plan_position_t p, meters_t radius) {
+        s.places.clearings.push_back ({ at_height (p, {}), radius });
+      };
+      // Only the occupied islands need a level surface. The paving and
+      // the string lights follow the ungraded ground between them.
+      const auto bed = [&] (int x, int z, int w, int d, SurfaceElevation h) {
+        const Plot plot { b, x * m, z * m, w * m / 2, d * m / 2 };
+        plot.pad (s.works, h, true);
+        plot.grid (4.f * m, [&] (plan_position_t p) {
+          clear (p, 3.f * m);
+          return true;
+        });
+      };
+
+      // From each landing look for a quiet shoulder. Price the whole
+      // circumference, not just the centre: a flat spot on a spur can
+      // mean a deep cut on one side and a high plinth on the other.
+      struct Fan {
+        int x, z, left, right, back, front;
+      };
+      constexpr Fan fans[] { { -10, -5, -25, -18, -18, -11 },
+                             { 0, -5, 7, 10, -20, -14 },
+                             { -11, 3, -26, -20, 2, 5 } };
+      for (std::size_t i = 0; i < std::size (fans); ++i) {
+        const auto fan = fans[i];
+        const auto start = b.point (fan.x * m, fan.z * m);
+        plan.landings[i] = terrain::at_elevation (start, floor + .1f * m);
+        const auto r = hola::tents[i].radius * hola::mm + .6f * m;
+        auto best = infinity;
+        for (int x = fan.left; x <= fan.right; ++x)
+          for (int z = fan.back; z <= fan.front; ++z) {
+            const auto p = b.point (x * m, z * m);
+            const auto h = s.land.ground (p);
+            const auto run = length (start - p);
+            auto cost = run * .025f + abs (meters_t (h - floor)) * .4f;
+            const Plot foot { b, x * m, z * m, r, r };
+            if (!foot.grid (3.f * m,
+                            [&] (plan_position_t q) {
+                              cost += abs (meters_t (s.land.ground (q) - h));
+                              if (s.land.forest)
+                                cost +=
+                                  s.land.forest (q).numerical_value_in (one) *
+                                  m;
+                              return cost < best;
+                            }) ||
+                !s.room (foot))
+              continue;
+            best = cost;
+            plan.rooms[i] = { terrain::at_elevation (p, h),
+                              level (direction_of (start - p)) };
+          }
+        if (best == infinity) {
+          site.terraces.reset ();
+          return;
+        }
+      }
+
+      // Find the first swimmable water. Carry the deck above the bank
+      // on piles, without filling the shallows or cutting a beach.
+      std::vector<position_t> span;
+      span.push_back (
+        terrain::at_elevation (b.point (-5.f * m, -11.f * m), floor + .1f * m));
+      for (int z = -13; z >= -65; z -= 2) {
+        const auto p = b.point (-5.f * m, z * m);
+        const auto h =
+          std::max (s.land.ground (p) + .24f * m, s.land.water (p) + .48f * m);
+        const auto q = terrain::at_elevation (p, h);
+        if (!s.room ({ b, -5.f * m, z * m, 1.f * m, 1.f * m }, false) ||
+            abs (y_of (q) - y_of (span.back ())) > .6f * m ||
+            s.depth (p) > 2.8f * m)
+          break;
+        span.push_back (q);
+        if (s.depth (p) > .9f * m) {
+          plan.pier = std::move (span);
+          for (const auto at : plan.pier)
+            clear (moppe::plan (at), 1.4f * m);
+          break;
+        }
+      }
+      bed (-7, 14, 13, 8, welcome);
+      bed (7, 17, 7, 4, welcome);
+      bed (-5, -6, 13, 13, floor);
+      bed (11, 4, 22, 9, floor);
+      bed (17, -8, 7, 6, floor);
+      bed (17, 14, 11, 5, floor);
+      bed (-18, 14, 8, 5, floor);
+      for (int z = 2; z <= 23; z += 3)
+        clear (b.point ({}, z * m), 2.5f * m);
+      for (int x = -12; x < 0; x += 3)
+        clear (b.point (x * m, 3.f * m), 3.f * m);
+      for (std::size_t i = 0; i < plan.rooms.size (); ++i) {
+        const auto p = moppe::plan (plan.rooms[i].at);
+        const auto start = moppe::plan (plan.landings[i]);
+        const auto r = hola::tents[i].radius * hola::mm + .6f * m;
+        s.works.add ({ .center = p,
+                       .half_x = r,
+                       .elevation = s.land.ground (p),
+                       .min_batter = 1.f * m,
+                       .max_batter = 2.f * m,
+                       .landscaped = true });
+        clear (p, r + .8f * m);
+        for (int j = 0; j < 8; ++j)
+          clear (start + (p - start) * j / 8, 1.7f * m);
+      }
     }
 
     // The plan on holasauna.com is a 50 by 40 metre prototype, without
@@ -1345,8 +1474,14 @@ namespace moppe::game {
       if (site) {
         const auto& pad = *chosen;
         const auto& b = pad.basis;
-        pad.pad (s.works, s.land.ground (plan (site->arrival)), true);
-        pad.clear (s.places);
+        const auto* layout = environment ("MOPPE_HOLA");
+        if (!layout || std::string_view (layout) != "original")
+          terraces (s, b, *site);
+        if (!site->terraces) {
+          site->plot = b.frame ({}, s.land.ground (plan (site->arrival)));
+          pad.pad (s.works, s.land.ground (plan (site->arrival)), true);
+          pad.clear (s.places);
+        }
         for (const auto p : site->driveway)
           s.places.clearings.push_back ({ at_height (p, {}), 3.4f * m });
         if (site->driveway.empty ())

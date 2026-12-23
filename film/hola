@@ -6,7 +6,8 @@ out=$1 roll=$2 size=$3
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-# The shots are framed on the GPU-evolved land Chapel generates.
+# The close-ups use the original doorways on Chapel's GPU-evolved land.
+export MOPPE_HOLA=original
 export MOPPE_HUD=none SDL_AUDIO_DRIVER=dummy MOPPE_OROGENY=gpu
 : "${MOPPE_WEATHER:=clear}"
 export MOPPE_WEATHER

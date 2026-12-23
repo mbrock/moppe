@@ -187,7 +187,7 @@ namespace moppe::game::hola {
       }
       case Kind::bench: {
         const auto& tent = tents[slot / bench_panels];
-        const auto room = tent.frame (plot);
+        const auto room = site.room (slot / bench_panels);
         const auto panel = first_panel + slot % bench_panels;
         const auto g = turned (room, (panel + .5f) * turn);
         const int r = tent.radius;

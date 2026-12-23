@@ -1,5 +1,6 @@
 #pragma once
 
+#include <moppe/shared/hola.hh>
 #include <moppe/shared/site_frame.hh>
 #include <moppe/shared/waterworks.hh>
 
@@ -53,6 +54,17 @@ namespace moppe::game {
     direction_t facing;
     std::vector<plan_position_t> driveway;
     std::vector<position_t> approach;
+    struct Terraces {
+      RigaFrame lodge;
+      std::array<RigaFrame, 3> rooms;
+      std::array<position_t, 3> landings;
+      std::vector<position_t> pier;
+    };
+    std::optional<Terraces> terraces {};
+
+    RigaFrame room (std::size_t i) const {
+      return terraces ? terraces->rooms[i] : hola::tents[i].frame (plot);
+    }
   };
 
   struct RigaSites {

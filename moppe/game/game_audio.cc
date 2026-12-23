@@ -495,7 +495,7 @@ namespace moppe::game {
         const auto& bath = baths[i];
         if (bath.poured < play_time (0.))
           continue;
-        const auto room = hola::tents[i].frame (ranch->plot);
+        const auto room = ranch->room (i);
         const auto stove = source (room.world (hola::stones), 9.f * u::m);
         if (stove.gain > scene.sauna.stove.gain)
           scene.sauna = { .stove = stove,

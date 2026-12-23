@@ -71,10 +71,18 @@ namespace moppe::game {
                true);
       }
 
-      void ranch (const SiteFrame& plot) {
-        for (const auto& tent : hola::tents) {
-          const auto f = tent.frame (plot);
+      void ranch (const HolaSite& site) {
+        const auto& plot = site.plot;
+        const auto& plan = site.terraces;
+        const auto& lodge = plan ? plan->lodge : plot;
+        for (std::size_t n = 0; n < std::size (hola::tents); ++n) {
+          const auto& tent = hola::tents[n];
+          const auto f = site.room (n);
           const int r = tent.radius;
+          if (plan)
+            span (plan->landings[n],
+                  f.world (displacement ({}, 159 * mm, r * mm)),
+                  false);
           slab (f, 0, 0, 160, 2 * r, 2 * r);
           for (int i = 1; i < hola::panels - 1; ++i) {
             const auto wall = turned (f, (i + .5f) * hola::turn);
@@ -87,23 +95,33 @@ namespace moppe::game {
           else
             solid (f, 0, 0, 1250, 1250, 530);
         }
-        for (auto [x, z] : hola::palms)
-          solid (plot, x, z, 400, 400, 4350);
-        solid (plot, 0, -14200, 46000, 1150, 1350);
+        if (plan) {
+          for (std::size_t i = 1; i < plan->pier.size (); ++i) {
+            const bool sundeck = i + 2 >= plan->pier.size ();
+            span (plan->pier[i - 1],
+                  plan->pier[i],
+                  false,
+                  sundeck ? 4140 * mm : 1970 * mm);
+          }
+        } else {
+          for (auto [x, z] : hola::palms)
+            solid (plot, x, z, 400, 400, 4350);
+          solid (plot, 0, -14200, 46000, 1150, 1350);
+        }
         solid (plot, -5000, -3890, 1290, 640, 955);
         slab (plot, -5000, -6175, 95, 11700, 9600);
-        slab (plot, -7150, 13875, 100, 11400, 6250);
+        slab (lodge, -7150, 13875, 100, 11400, 6250);
         const SiteFrame circle {
           plot.world (displacement (8700 * mm, {}, 3800 * mm)), plot.forward
         };
         for (int i = -5; i <= 5; ++i)
           solid (turned (circle, i * hola::turn), 0, -3020, 810, 850, 900);
-        solid (plot, -9200, 15950, 6800, 2100, 2460);
-        solid (plot, -9900, 12000, 5600, 2200, 2460);
-        solid (plot, -3000, 16500, 2500, 750, 1060);
-        solid (plot, -5400, 11900, 3000, 600, 2100);
+        solid (lodge, -9200, 15950, 6800, 2100, 2460);
+        solid (lodge, -9900, 12000, 5600, 2200, 2460);
+        solid (lodge, -3000, 16500, 2500, 750, 1060);
+        solid (lodge, -5400, 11900, 3000, 600, 2100);
         solid (plot, 1900, 4100, 1400, 1400, 1230);
-        solid (plot, 7200, 17000, 4900, 1600, 2060);
+        solid (lodge, 7200, 17000, 4900, 1600, 2060);
         solid (plot, 17100, 4450, 6000, 2350, 820);
         solid (plot, 15000, 1250, 2000, 870, 1000);
         for (int i : { -1, 0, 1 }) {
@@ -216,7 +234,8 @@ namespace moppe::game {
         });
       }
 
-      void span (position_t a, position_t b, bool steps) {
+      void
+      span (position_t a, position_t b, bool steps, meters_t deck = 1970 * mm) {
         const auto run = length (plan (b) - plan (a));
         if (run < 100 * mm)
           return;
@@ -228,7 +247,7 @@ namespace moppe::game {
                                      int (std::ceil (scalar_value (
                                        run / (steps ? 690 * mm : 1050 * mm)))));
         const auto length = run / count;
-        const auto width = steps ? 2430 * mm : 1970 * mm;
+        const auto width = steps ? 2430 * mm : deck;
         const auto planks =
           std::max (1, int (std::round (scalar_value (length / (166 * mm)))));
         ramp (a, b, heading, width);
@@ -506,8 +525,9 @@ namespace moppe::game {
       builder.riverbank (*sites.fukusima);
     if (sites.kalna)
       builder.garden (*sites.kalna, beds, survey);
+    river_treads = treads.size ();
     if (sites.hola)
-      builder.ranch (sites.hola->plot);
+      builder.ranch (*sites.hola);
   }
 
   std::optional<meters_t> RigaWalkways::hit (const RigaSites& sites,
@@ -722,8 +742,9 @@ namespace moppe::game {
   void add_riga_rooms (const RigaSites& sites, std::vector<IndoorRoom>& rooms) {
     using namespace riga_walk;
     if (sites.hola) {
-      for (const auto& tent : hola::tents) {
-        const auto f = tent.frame (sites.hola->plot);
+      for (std::size_t i = 0; i < std::size (hola::tents); ++i) {
+        const auto& tent = hola::tents[i];
+        const auto f = sites.hola->room (i);
         rooms.push_back ({ .centre = f.world (displacement ({}, 160 * mm, {})),
                            .x = f.across (),
                            .half_x = tent.radius * mm,

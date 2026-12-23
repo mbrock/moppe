@@ -2089,7 +2089,9 @@ namespace moppe::game {
                                  { -9600, 1400 },   { -9260, -3350 },
                                  { -10300, -5000 }, { -15000, -8000 } };
       auto& leg = m_state.hola_leg;
-      const auto& plot = s.places.riga.hola->plot;
+      const auto& site = *s.places.riga.hola;
+      const auto& plot = site.plot;
+      const auto sauna = site.room (0);
       const auto& walker = s.session.walker ();
       const auto shot = [&] (displacement_t eye,
                              displacement_t target,
@@ -2101,8 +2103,26 @@ namespace moppe::game {
                             { lens } });
       };
       constexpr auto m = u::m;
-      if (const auto* camera = environment ("MOPPE_WALK_CAMERA");
-          t < 2.5f * u::s && camera && std::string_view (camera) == "arrival")
+      const auto* camera = environment ("MOPPE_WALK_CAMERA");
+      if (camera && std::string_view (camera) == "bank") {
+        if (t < 5.f * u::s)
+          shot (displacement (-30 * m, 21 * m, 36 * m),
+                displacement (-3 * m, {}, -6 * m),
+                48.f * u::deg);
+        else if (t < 10.f * u::s)
+          shot (displacement (-12 * m, 4 * m, -39 * m),
+                displacement (-5 * m, 1 * m, -9 * m),
+                44.f * u::deg);
+        else if (t < 15.f * u::s)
+          shot (displacement (-6 * m, 2 * m, 2 * m),
+                displacement (-16 * m, 1.3f * m, -10 * m),
+                51.f * u::deg);
+        else
+          shot (displacement (1 * m, 5 * m, 11 * m),
+                displacement (-4 * m, 1 * m, -10 * m),
+                52.f * u::deg);
+      } else if (t < 2.5f * u::s && camera &&
+                 std::string_view (camera) == "arrival")
         shot (
           displacement (-1.f * m, 1.6f * m, 28.f * m - t * (1.6f * m / u::s)),
           displacement (.4f * m, 1.45f * m, 18.f * m),
@@ -2128,14 +2148,22 @@ namespace moppe::game {
         shot (displacement (-7.4f * m, 3.25f * m, 1.2f * m),
               displacement (-9.7f * m, 1.f * m, -5.f * m),
               60.f * u::deg);
+      else if (site.terraces)
+        shot (
+          plot.local (sauna.world (displacement (1.f * m, 1.8f * m, 2.f * m)),
+                      {}),
+          plot.local (sauna.world (displacement ({}, 1.2f * m, -1.f * m)), {}),
+          68.f * u::deg);
       else
         shot (displacement (-16.f * m, 1.8f * m, -5.6f * m),
               displacement (-15.f * m, 1.2f * m, -8.f * m),
               68.f * u::deg);
       if (leg < std::size (route)) {
         constexpr auto mm = .001f * u::m;
-        const auto aim = plot.world (
+        auto aim = plot.world (
           displacement (route[leg][0] * mm, {}, route[leg][1] * mm));
+        if (site.terraces && leg >= 4)
+          aim = leg == 4 ? site.terraces->landings[0] : sauna.at;
         const auto target =
           terrain::nearest_image (aim, walker.position (), s.ground.period ());
         const auto read = steer_toward (

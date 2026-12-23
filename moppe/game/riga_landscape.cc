@@ -82,7 +82,7 @@ namespace moppe::game {
     // An open timber structure, with piles driven through the bank
     // and through the water. Only its last step is fixed by the raft.
     render::MeshPtr boardwalk (render::Renderer& r,
-                               const RigaWalkways& walk,
+                               std::span<const PierTread> treads,
                                const RigaFrame& root) {
       render::DrawList dl;
       const auto* atlas = render::surface_detail (r);
@@ -93,7 +93,6 @@ namespace moppe::game {
       constexpr DisplayColor joist { .312f, .253f, .181f };
       constexpr DisplayColor rail { .62f, .52f, .37f };
       constexpr DisplayColor rope { .335f, .239f, .151f };
-      const auto& treads = walk.treads;
       for (std::size_t i = 0; i < treads.size (); ++i) {
         const auto& t = treads[i];
         const auto half = t.width / 2, edge = t.depth / 2;
@@ -401,20 +400,78 @@ namespace moppe::game {
       put (s->swing, MOPPE_KIT (f_swing), small);
       put (s->picnic, MOPPE_KIT (f_picnic), yard);
       festoons (renderer, *s);
-      if (!walk.treads.empty ()) {
+      if (walk.river_treads) {
         Part part { .frame = { s->steps.at }, .reach = large };
-        part.shape[0] = riga_view::boardwalk (renderer, walk, part.frame);
+        part.shape[0] = riga_view::boardwalk (
+          renderer,
+          std::span (walk.treads).first (walk.river_treads),
+          part.frame);
         m_parts.push_back (std::move (part));
       }
     }
     if (const auto& site = sites.hola) {
       using namespace hola_model;
       co_await std::suspend_always {};
-      put (site->plot, { court, court_far }, yard);
-      put (site->plot, { planting, planting_far }, yard);
-      put (site->plot, { palms, palms_far }, yard);
+      const auto& plan = site->terraces;
+      const auto& reception = plan ? plan->lodge : site->plot;
+      if (plan) {
+        put (site->plot, { court, court_far }, yard, Layer::follow_ground);
+        Part part { .frame = { site->plot.at }, .reach = yard };
+        part.shape[0] = riga_view::boardwalk (
+          renderer,
+          std::span (walk.treads).subspan (walk.river_treads),
+          part.frame);
+        m_parts.push_back (std::move (part));
+        // Keep the line of the jetty legible from the water after dusk.
+        // The lamps sit outside the walking surface, like mooring posts.
+        if (!plan->pier.empty ()) {
+          render::DrawList posts;
+          posts.lit (true);
+          posts.fogged (true);
+          for (std::size_t i = plan->pier.size () - 1; i > 0;
+               i -= std::min (i, std::size_t (4))) {
+            const bool tip = i == plan->pier.size () - 1;
+            const SiteFrame station { plan->pier[i], site->facing };
+            for (int side : { -1, 1 }) {
+              if (!tip && side < 0)
+                continue;
+              const auto base = station.world (
+                displacement (side * (tip ? 2150 : 1070) * hola::mm, {}, {}));
+              posts.push ();
+              posts.translate (base - site->plot.at);
+              const auto box =
+                [&] (int r, int bottom, int top, DisplayColor color) {
+                  mesh_primitives::emit_box (posts,
+                                             -r * hola::mm,
+                                             bottom * hola::mm,
+                                             -r * hola::mm,
+                                             r * hola::mm,
+                                             top * hola::mm,
+                                             r * hola::mm,
+                                             color);
+                };
+              box (78, -3560, 540, { .35f, .25f, .16f });
+              box (95, 540, 585, { .16f, .15f, .14f });
+              box (67, 585, 770, { 1.f, .79f, .42f });
+              box (110, 770, 816, { .16f, .15f, .14f });
+              posts.pop ();
+              m_lamps.push_back (
+                { at_height (moppe::plan (base), y_of (base) + 680 * hola::mm),
+                  { 1.f, .56f, .18f },
+                  3600 * hola::mm });
+            }
+          }
+          Part markers { .frame = { site->plot.at }, .reach = yard };
+          markers.shape[0] = renderer.create_mesh (posts);
+          m_parts.push_back (std::move (markers));
+        }
+      } else {
+        put (site->plot, { court, court_far }, yard);
+        put (site->plot, { planting, planting_far }, yard);
+        put (site->plot, { palms, palms_far }, yard);
+      }
       co_await std::suspend_always {};
-      put (site->plot, { lodge, lodge_far }, yard);
+      put (reception, { lodge, lodge_far }, yard);
       put (site->plot, { plunge, plunge_far }, yard);
       put (site->plot, { terrace, terrace_far }, yard);
       const auto lamp = [&] (SiteFrame f, int x, int y, int z) {
@@ -424,7 +481,7 @@ namespace moppe::game {
             4600 * hola::mm });
       };
       lamp (site->plot, 1900, 1280, 4100);
-      lamp (site->plot, -2060, 1240, 16530);
+      lamp (reception, -2060, 1240, 16530);
       lamp (site->plot, -4530, 1190, -3880);
       constexpr Set rooms[] { { yurt0, yurt0_far },
                               { yurt1, yurt1_far },
@@ -434,7 +491,7 @@ namespace moppe::game {
                               { canopy2, canopy2_far } };
       for (std::size_t i = 0; i < std::size (hola::tents); ++i) {
         co_await std::suspend_always {};
-        const auto f = hola::tents[i].frame (site->plot);
+        const auto f = site->room (i);
         lamp (f, 0, 1350, 260 - hola::tents[i].radius);
         put (f, rooms[i], yard);
         put (f, roofs[i], yard, Layer::yurt_roof);

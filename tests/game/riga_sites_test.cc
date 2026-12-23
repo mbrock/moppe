@@ -174,7 +174,7 @@ MOPPE_TEST (riga_retains_garden_shade_without_blocking_the_walk) {
   const auto& k = *sites.kalna;
   const auto period = valley.land.period;
   valley.places.index_footprints ();
-  int river = 0, garden = 0, oaks = 0;
+  int river = 0, garden = 0, oaks = 0, spa = 0;
   for (const auto& tree : valley.places.plantings) {
     const auto at = at_height (tree.at, {});
     MOPPE_CHECK (cleared (valley.places, at));
@@ -184,6 +184,12 @@ MOPPE_TEST (riga_retains_garden_shade_without_blocking_the_walk) {
       for (const auto& foot : *trail)
         MOPPE_CHECK (length (terrain::torus_offset (
                        tree.at, plan (foot), period)) > 1.2f * u::m);
+    if (sites.hola &&
+        length (terrain::torus_offset (
+          tree.at, plan (sites.hola->plot.at), period)) < 26.f * u::m) {
+      ++spa;
+      continue;
+    }
     const auto local = k.plot.local (at, period);
     if (abs (x_of (local)) < 25.f * u::m && abs (z_of (local)) < 35.f * u::m) {
       ++garden;
@@ -202,6 +208,7 @@ MOPPE_TEST (riga_retains_garden_shade_without_blocking_the_walk) {
     }
   }
   MOPPE_CHECK (garden == 11 && river == 7 && oaks == 1);
+  MOPPE_CHECK (spa == 6);
 }
 
 MOPPE_TEST (riga_dry_world_keeps_both_sites_and_skips_the_raft) {
@@ -278,6 +285,15 @@ MOPPE_TEST (hola_leaves_the_plain_for_a_lake_and_faces_the_water) {
   const auto sites = valley.build ();
   MOPPE_CHECK (sites.hola.has_value ());
   const auto& h = *sites.hola;
+  MOPPE_CHECK (h.terraces.has_value ());
+  for (std::size_t i = 0; i < h.terraces->rooms.size (); ++i) {
+    const auto room = h.room (i);
+    const auto landing = room.local (h.terraces->landings[i], period);
+    MOPPE_CHECK (abs (x_of (landing)) < .01f * u::m);
+    MOPPE_CHECK (z_of (landing) > hola::tents[i].radius * hola::mm);
+    MOPPE_CHECK (y_of (room.at) ==
+                 valley.land.ground (plan (room.at)).delta_from_zero ());
+  }
   const auto to_lake = terrain::torus_offset (plan (h.plot.at), lake, period);
   MOPPE_CHECK (length (to_lake) < 220.f * u::m);
   const auto& facing = direction_value (h.facing);

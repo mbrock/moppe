@@ -265,7 +265,7 @@ namespace moppe::game::riga {
     if (sites.hola) {
       bool stove = false;
       for (unsigned i = 0; i < play.baths.size () && !stove; ++i) {
-        const auto f = hola::tents[i].frame (sites.hola->plot);
+        const auto f = sites.hola->room (i);
         if (gap (f.world (hola::stones)) < 2.05f * u::m) {
           const auto& heat = play.baths[i].heater;
           list.offer (
@@ -498,7 +498,7 @@ namespace moppe::game::riga {
     };
     if (sites.hola) {
       for (unsigned i = 0; i < play.baths.size (); ++i) {
-        const auto f = hola::tents[i].frame (sites.hola->plot);
+        const auto f = sites.hola->room (i);
         if (f.local (session.walker ().position (), period).magnitude () <
             3.6f * u::m)
           add (f.world (hola::stones), f.at, .54f * u::m);

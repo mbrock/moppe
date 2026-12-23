@@ -609,7 +609,7 @@ namespace moppe::game::riga {
     if (sites.hola) {
       for (std::size_t i = 0; i < play.baths.size (); ++i) {
         const auto& bath = play.baths[i].heater;
-        const auto room = hola::tents[i].frame (sites.hola->plot);
+        const auto room = sites.hola->room (i);
         lights.add_fire (frame,
                          near (room.world (hola::stones)),
                          std::max (bath.flame, .33f * bath.embers),
@@ -655,7 +655,7 @@ namespace moppe::game::riga {
       for (unsigned i = 0; i < baths.size (); ++i) {
         if (baths[i].heater.steam <= .005f * proportion[one])
           continue;
-        const auto room = hola::tents[i].frame (sites.hola->plot);
+        const auto room = sites.hola->room (i);
         const auto eye = frame.camera.position;
         draw_vapour (
           renderer,
