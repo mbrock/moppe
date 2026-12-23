@@ -675,6 +675,32 @@
   :vertex uber-vertex
   :fragment uber-fragment-overlay)
 
+;;; A plume can stack dozens of transparent discs on one pixel. Their
+;;; colour is already lit. Keep the same vertex tint, mask, haze and
+;;; coverage as the plain unlit case of the mesh shader.
+(define-overlay-fragment sprite-fragment
+    (:stage :fragment
+     :inputs #.*mesh-varyings*
+     :outputs ((color :vec4 :location 0)
+               (motion :vec2 :location 1))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (picture :texture-2d :binding 0)
+                 (linear-repeat :sampler :binding 1)))
+  (let* ((pixel (* tint (sample picture linear-repeat uv)))
+         (rgb (swizzle pixel :xyz))
+         (camera (swizzle camera-position :xyz))
+         (fogged (mix rgb (hazed rgb (+ relative camera) camera fog-color
+                                 (swizzle sky-sun :xyz) relief)
+                      (swizzle shading :y))))
+    (set-output color
+                (vec4 fogged (* (swizzle finish-extra :z) (swizzle pixel :w))))
+    (set-output motion (vec2 0.0 0.0))))
+
+(define-shader-program sprite
+  :vertex uber-vertex :fragment sprite-fragment)
+(define-shader-program sprite-overlay
+  :vertex uber-vertex :fragment sprite-fragment-overlay)
+
 ;;; A categorical chart has no intermediate values. The empty cells must
 ;;; also leave the underlying surface's depth and motion intact. Keep this
 ;;; out of the lit material shader, which has no need of a second sampler.

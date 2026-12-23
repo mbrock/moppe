@@ -92,6 +92,9 @@ namespace moppe {
       // Exact cell values on a map or ground surface. Nearest sampling,
       // no lighting or haze, alpha below one half leaves a hole in depth.
       bool raster = false;
+      // Unlit, blended picture and vertex tint with optional haze.
+      // SpriteBatch supplies no material, cutout or depth writes.
+      bool sprite = false;
       // Opaque lining under a roof. Ambient visibility measures how much
       // of the open sky the portals admit at each vertex.
       bool enclosed = false;

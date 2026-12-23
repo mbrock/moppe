@@ -144,6 +144,7 @@ namespace moppe {
           throw std::invalid_argument ("unknown sprite kind");
         };
         render::DrawState state;
+        state.sprite = true;
         state.blend = true;
         state.additive =
           kind == Kind::glow || kind == Kind::pane || kind == Kind::flame;

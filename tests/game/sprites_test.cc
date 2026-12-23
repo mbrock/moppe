@@ -245,6 +245,7 @@ namespace moppe::game {
     SpriteBatch smoke (display, SpriteBatch::Kind::smoke, eye);
     quad (smoke.list ());
     smoke.draw ();
+    MOPPE_CHECK (display.run.state.sprite);
     MOPPE_CHECK (display.run.texture && !display.run.state.additive);
     MOPPE_CHECK (display.origin == eye);
 
@@ -252,7 +253,8 @@ namespace moppe::game {
     quad (glow.list ());
     glow.draw (0x3130);
     const auto& state = display.run.state;
-    MOPPE_CHECK (state.blend && state.additive && state.depth_test);
+    MOPPE_CHECK (state.sprite && state.blend && state.additive &&
+                 state.depth_test);
     MOPPE_CHECK (!state.depth_write && !state.cull);
     MOPPE_CHECK (display.run.texture && display.motion == 0x3130);
     MOPPE_CHECK (display.origin == position_t {});

@@ -88,6 +88,7 @@ namespace moppe::nhal::core {
     Texture m_cloud_shape, m_cloud_weather;
     // Draw state plus the depth-only mask and the solid mesh variants.
     std::array<Pipeline, 512> m_uber {};
+    std::array<Pipeline, 2> m_sprites {};
 
     std::vector<GlassRun> m_glass, m_covers;
     std::vector<render::GlyphQuad> m_faint_labels;

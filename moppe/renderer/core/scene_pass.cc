@@ -103,6 +103,10 @@ namespace moppe::nhal::core {
       state.depth_write = (key & 8) != 0;
       state.cull = (key & 16) != 0;
       uber (state);
+      if (key == 5 || key == 7) {
+        state.sprite = true;
+        uber (state);
+      }
       if (state.depth_write)
         uber (state, false, true);
     }
@@ -816,12 +820,21 @@ namespace moppe::nhal::core {
                     (state.cull ? 16 : 0) | (mask ? 32 : 0) |
                     (state.raster ? 64 : 0) | (opaque ? 128 : 0) |
                     (enclosed ? 256 : 0);
-    Pipeline& pipeline = m_uber[key];
+    // Only the two prewarmed SpriteBatch states share this cache.
+    // Keep room clipping, depth masks and other states on the general path.
+    const bool sprite = state.sprite && (key == 5 || key == 7) &&
+                        m_frame.params ().cutaway.amount <= proportion_t {};
+    Pipeline& pipeline = sprite ? m_sprites[state.additive] : m_uber[key];
     if (pipeline)
       return pipeline;
     const WorldShaders& s = m_frame.shaders ();
     RenderPipelineDesc desc;
-    if (state.raster) {
+    if (sprite) {
+      desc.program = &shaders::sprite::program;
+      desc.vertex = s.sprite[0];
+      desc.fragment = s.sprite[1];
+      desc.label = "unlit sprites";
+    } else if (state.raster) {
       desc.program = &shaders::raster::program;
       desc.vertex = s.raster[0];
       desc.fragment = s.raster[1];
