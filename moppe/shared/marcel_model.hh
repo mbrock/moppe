@@ -8,8 +8,8 @@
 namespace moppe::game::marcel_model {
   inline constexpr auto rest_frames = hiker_model::rest_frames;
 
-  inline constexpr model_mesh::Mesh body { "marcel", 0u,     57395u,
-                                           0u,       97534u, true };
+  inline constexpr model_mesh::Mesh body { "marcel", 0u,     57991u,
+                                           0u,       99018u, true };
   inline constexpr model_mesh::Mesh legs {
     "marcel", 0u, 7240u, 0u, 13440u, true
   };
@@ -23,20 +23,20 @@ namespace moppe::game::marcel_model {
                                             25916u,   8956u,  true };
   inline constexpr model_mesh::Mesh belt { "marcel", 19379u, 202u,
                                            34872u,   292u,   true };
-  inline constexpr model_mesh::Mesh collar { "marcel", 19581u, 4429u,
-                                             35164u,   8124u,  true };
-  inline constexpr model_mesh::Mesh face { "marcel", 24010u, 1930u,
-                                           43288u,   3708u,  true };
-  inline constexpr model_mesh::Mesh smile { "marcel", 25940u, 15798u,
-                                            46996u,   27360u, true };
-  inline constexpr model_mesh::Mesh eyes { "marcel", 41738u, 1368u,
-                                           74356u,   2560u,  true };
-  inline constexpr model_mesh::Mesh hair { "marcel", 43106u, 13099u,
-                                           76916u,   19006u, true };
-  inline constexpr model_mesh::Mesh hat { "marcel", 56205u, 940u,
-                                          95922u,   1120u,  true };
-  inline constexpr model_mesh::Mesh shades { "marcel", 57145u, 250u,
-                                             97042u,   492u,   true };
+  inline constexpr model_mesh::Mesh collar { "marcel", 19581u, 5025u,
+                                             35164u,   9608u,  true };
+  inline constexpr model_mesh::Mesh face { "marcel", 24606u, 1930u,
+                                           44772u,   3708u,  true };
+  inline constexpr model_mesh::Mesh smile { "marcel", 26536u, 15798u,
+                                            48480u,   27360u, true };
+  inline constexpr model_mesh::Mesh eyes { "marcel", 42334u, 1368u,
+                                           75840u,   2560u,  true };
+  inline constexpr model_mesh::Mesh hair { "marcel", 43702u, 13099u,
+                                           78400u,   19006u, true };
+  inline constexpr model_mesh::Mesh hat { "marcel", 56801u, 940u,
+                                          97406u,   1120u,  true };
+  inline constexpr model_mesh::Mesh shades { "marcel", 57741u, 250u,
+                                             98526u,   492u,   true };
   inline constexpr std::array parts { &legs, &feet,   &arms,  &grip,  &dress,
                                       &belt, &collar, &face,  &smile, &eyes,
                                       &hair, &hat,    &shades };

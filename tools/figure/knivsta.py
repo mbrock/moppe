@@ -382,6 +382,14 @@ def pack(s):
               (.029, .142, .015), 'chest', .005)
 
 
+def collar_panel(s, name, panel, key):
+    # Both faces show when the collar stands away from the neck. The game
+    # culls back faces, unlike the two-sided Blender studio material.
+    cloth = s.add(name, panel, key, 'chest')
+    lining = cloth.modifiers.new('Facing', 'SOLIDIFY')
+    lining.thickness = .0015
+
+
 def oxford(s):
     # The pale shirt shows above the knit and just beyond the ribbed cuffs.
     def stand(t, a):
@@ -389,7 +397,7 @@ def oxford(s):
         lip = V((.072*sin(a), 1.532-.069*front**6, .078*cos(a)+.006))
         return s.neckline(a).lerp(lip, t)
 
-    s.add('Oxford', rings([0, .35, .8, 1], 64, stand), 'cotton', 'chest')
+    collar_panel(s, 'Oxford', rings([0, .35, .8, 1], 64, stand), 'cotton')
     for side, tag in SIDES:
         def point(t, a):
             a = side*(.32+(a+pi)*.5)
@@ -399,9 +407,9 @@ def oxford(s):
 
         leaf = rings([0, .15, .75, 1], 42, point)
         leaf.faces = [f for f in leaf.faces if f[0] % 42 != 41]
-        if side < 0:
+        if side > 0:
             leaf.faces = [f[::-1] for f in leaf.faces]
-        s.add('Folded point', leaf, 'cotton', 'chest')
+        collar_panel(s, 'Folded point', leaf, 'cotton')
         s.wire('Edge stitch', 'porcelain', leaf.verts[-42:], .0011, 'chest')
         s.group = 'arms'
         s.add('French cuff', section([(.911, .286*side, .059, .031, .038),
@@ -425,7 +433,7 @@ def top(s):
             lip = V((.095*sin(a), 1.539-.097*max(0, cos(a))**6, .099*cos(a)))
             return edge.lerp(lip, t)
         collar = rings([0, .28, .75, 1], 64, fold)
-        s.add('Standing collar', collar, 'jersey', 'chest')
+        collar_panel(s, 'Standing collar', collar, 'jersey')
         s.wire('Collar edge', 'jersey_edge', collar.verts[-64:], .0025,
                'chest', 6, Y, True)
     for side, tag in SIDES:

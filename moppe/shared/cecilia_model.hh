@@ -8,8 +8,8 @@
 namespace moppe::game::cecilia_model {
   inline constexpr auto rest_frames = hiker_model::rest_frames;
 
-  inline constexpr model_mesh::Mesh body { "cecilia", 0u,      61037u,
-                                           0u,        104724u, true };
+  inline constexpr model_mesh::Mesh body { "cecilia", 0u,      61297u,
+                                           0u,        105364u, true };
   inline constexpr model_mesh::Mesh legs {
     "cecilia", 0u, 2624u, 0u, 4744u, true
   };
@@ -23,20 +23,20 @@ namespace moppe::game::cecilia_model {
                                             13972u,    8956u, true };
   inline constexpr model_mesh::Mesh belt { "cecilia", 12883u, 2933u,
                                            22928u,    5076u,  true };
-  inline constexpr model_mesh::Mesh collar { "cecilia", 15816u, 3973u,
-                                             28004u,    7400u,  true };
-  inline constexpr model_mesh::Mesh face { "cecilia", 19789u, 2450u,
-                                           35404u,    4736u,  true };
-  inline constexpr model_mesh::Mesh smile { "cecilia", 22239u, 11846u,
-                                            40140u,    21432u, true };
-  inline constexpr model_mesh::Mesh eyes { "cecilia", 34085u, 1088u,
-                                           61572u,    2032u,  true };
-  inline constexpr model_mesh::Mesh hair { "cecilia", 35173u, 21648u,
-                                           63604u,    33928u, true };
-  inline constexpr model_mesh::Mesh hat { "cecilia", 56821u, 2984u,
-                                          97532u,    4748u,  true };
-  inline constexpr model_mesh::Mesh shades { "cecilia", 59805u, 1232u,
-                                             102280u,   2444u,  true };
+  inline constexpr model_mesh::Mesh collar { "cecilia", 15816u, 4233u,
+                                             28004u,    8040u,  true };
+  inline constexpr model_mesh::Mesh face { "cecilia", 20049u, 2450u,
+                                           36044u,    4736u,  true };
+  inline constexpr model_mesh::Mesh smile { "cecilia", 22499u, 11846u,
+                                            40780u,    21432u, true };
+  inline constexpr model_mesh::Mesh eyes { "cecilia", 34345u, 1088u,
+                                           62212u,    2032u,  true };
+  inline constexpr model_mesh::Mesh hair { "cecilia", 35433u, 21648u,
+                                           64244u,    33928u, true };
+  inline constexpr model_mesh::Mesh hat { "cecilia", 57081u, 2984u,
+                                          98172u,    4748u,  true };
+  inline constexpr model_mesh::Mesh shades { "cecilia", 60065u, 1232u,
+                                             102920u,   2444u,  true };
   inline constexpr std::array parts { &legs, &feet,   &arms,  &grip,  &dress,
                                       &belt, &collar, &face,  &smile, &eyes,
                                       &hair, &hat,    &shades };
