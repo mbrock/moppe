@@ -1,3 +1,4 @@
+#include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
 #include <moppe/game/game_session.hh>
@@ -13,6 +14,45 @@
 namespace {
   using namespace moppe;
   using namespace moppe::game;
+
+  MOPPE_TEST (shuttle_prepares_indexed_moon_chunks_one_upload_at_a_time) {
+    struct Survey : test::RecordingRenderer {
+      std::size_t points = 0, corners = 0;
+      render::MeshPtr
+      create_indexed_mesh (const render::IndexedMesh& mesh) override {
+        points += mesh.vertices.size ();
+        corners += mesh.indices.size ();
+        MOPPE_CHECK (mesh.runs.size () == 1);
+        MOPPE_CHECK (mesh.runs[0].count == mesh.indices.size ());
+        for (auto index : mesh.indices)
+          MOPPE_CHECK (index < mesh.vertices.size ());
+        return RecordingRenderer::create_indexed_mesh (mesh);
+      }
+    };
+    Survey renderer;
+    LunarRealm moon;
+    for (int i = 0; i < 100; ++i) {
+      const auto count = renderer.baked_vertex_counts.size ();
+      moon.prepare_meshes (renderer, nullptr);
+      MOPPE_CHECK (renderer.baked_vertex_counts.size () <= count + 1);
+    }
+    const auto cells = LunarRealm::grid_resolution - 1;
+    MOPPE_CHECK (renderer.corners == 6 * cells * cells);
+    MOPPE_CHECK (renderer.points < 2 * cells * cells);
+    const auto baked = renderer.baked_vertex_counts;
+    moon.ensure_meshes (renderer, nullptr);
+    MOPPE_CHECK (renderer.baked_vertex_counts == baked);
+
+    // Cancel partway through and start from the surface. The instant
+    // path must produce the same complete set of draws.
+    moon.clear_gpu ();
+    for (int i = 0; i < 8; ++i)
+      moon.prepare_meshes (renderer, nullptr);
+    moon.clear_gpu ();
+    Survey direct;
+    moon.ensure_meshes (direct, nullptr);
+    MOPPE_CHECK (direct.baked_vertex_counts == baked);
+  }
 
   MOPPE_TEST (lunar_realm_cratered_surface_and_tranquility_base) {
     const LunarRealm moon;

@@ -804,19 +804,27 @@ namespace moppe::game {
     m_trunks.focus (m_landing_pad);
   }
 
-  void LunarRealm::ensure_meshes (render::Renderer& r,
-                                  const render::Font* font) {
+  void LunarRealm::prepare_meshes (render::Renderer& r,
+                                   const render::Font* font) {
     if (m_gpu_ready)
       return;
-    m_regolith_tex = lr::make_regolith_texture (r);
-    bake_terrain_chunks (r);
-    bake_earth_orb (r);
-    bake_tranquility_base (r, font);
-    bake_boulders (r);
-    m_gpu_ready = true;
+    if (!m_bake)
+      m_bake.emplace (bake_meshes (r));
+    if (m_bake->step ()) {
+      m_bake.reset ();
+      bake_tranquility_base (r, font);
+      m_gpu_ready = true;
+    }
+  }
+
+  void LunarRealm::ensure_meshes (render::Renderer& r,
+                                  const render::Font* font) {
+    while (!m_gpu_ready)
+      prepare_meshes (r, font);
   }
 
   void LunarRealm::clear_gpu () {
+    m_bake.reset ();
     m_chunks.clear ();
     m_regolith_tex.reset ();
     m_earth_mesh.reset ();
@@ -826,7 +834,9 @@ namespace moppe::game {
     m_gpu_ready = false;
   }
 
-  void LunarRealm::bake_terrain_chunks (render::Renderer& r) {
+  BuildSteps LunarRealm::bake_meshes (render::Renderer& r) {
+    m_regolith_tex = lr::make_regolith_texture (r);
+    co_await std::suspend_always {};
     m_chunks.clear ();
     const terrain::TerrainDomain& dom = m_surface.domain ();
     const auto& elev_col = spatial::get<terrain::surface_elevation> (m_surface);
@@ -913,13 +923,16 @@ namespace moppe::game {
         render::DrawList dl;
         render::DrawState st;
         st.cull = true;
-        dl.state (st);
         dl.lit (true);
         dl.fogged (false);
-        if (m_regolith_tex)
-          dl.set_texture (m_regolith_tex.get ());
         dl.material (lr::p0, 0.94f * proportion[one], lr::p0, lr::p0);
-        dl.begin (render::Prim::Triangles);
+
+        // Each grid point has the same normal, UV and two noise fields
+        // in every triangle that touches it. Evaluate and upload it once.
+        render::IndexedMesh mesh;
+        const auto stride = std::uint32_t (x1 - x0 + 1);
+        mesh.vertices.reserve (stride * (z1 - z0 + 1));
+        mesh.indices.reserve (6 * (x1 - x0) * (z1 - z0));
 
         meters_t min_y = 1e9f * u::m;
         meters_t max_y = -1e9f * u::m;
@@ -934,21 +947,24 @@ namespace moppe::game {
           dl.color (regolith_color (rx, rz));
           dl.normal (norm_col[idx].numerical_value_in (one));
           dl.uv (meters_value (vx) * 0.085f, meters_value (vz) * 0.085f);
-          dl.vertex (meters_value (vx), meters_value (y), meters_value (vz));
+          mesh.vertices.push_back (dl.pack_vertex (displacement (vx, y, vz)));
         };
 
+        for (std::size_t rz = z0; rz <= z1; ++rz)
+          for (std::size_t rx = x0; rx <= x1; ++rx)
+            emit_v (rx, rz);
         for (std::size_t rz = z0; rz < z1; ++rz) {
           for (std::size_t rx = x0; rx < x1; ++rx) {
-            emit_v (rx, rz);
-            emit_v (rx, rz + 1);
-            emit_v (rx + 1, rz + 1);
-
-            emit_v (rx, rz);
-            emit_v (rx + 1, rz + 1);
-            emit_v (rx + 1, rz);
+            const auto v = std::uint32_t ((rz - z0) * stride + rx - x0);
+            const auto next = v + stride;
+            mesh.indices.insert (mesh.indices.end (),
+                                 { v, next, next + 1, v, next + 1, v + 1 });
           }
         }
-        dl.end ();
+        mesh.runs.push_back ({ st,
+                               m_regolith_tex.get (),
+                               0,
+                               std::uint32_t (mesh.indices.size ()) });
 
         const meters_t mid_x = 0.5f * static_cast<float> (x0 + x1) * dx;
         const meters_t mid_z = 0.5f * static_cast<float> (z0 + z1) * dz;
@@ -960,10 +976,15 @@ namespace moppe::game {
         m_chunks.push_back ({
           .center = at_height (plan_position (mid_x, mid_z), mid_y),
           .radius = ext.magnitude (),
-          .mesh = r.create_mesh (dl),
+          .mesh = r.create_indexed_mesh (mesh),
         });
+        co_await std::suspend_always {};
       }
     }
+    bake_earth_orb (r);
+    co_await std::suspend_always {};
+    bake_boulders (r);
+    co_await std::suspend_always {};
   }
 
   void LunarRealm::bake_earth_orb (render::Renderer& r) {

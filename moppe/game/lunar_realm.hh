@@ -1,6 +1,7 @@
 #ifndef MOPPE_GAME_LUNAR_REALM_HH
 #define MOPPE_GAME_LUNAR_REALM_HH
 
+#include <moppe/game/build_steps.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/mov/trunk_field.hh>
@@ -9,6 +10,7 @@
 #include <moppe/render/text.hh>
 
 #include <cstddef>
+#include <optional>
 #include <vector>
 
 namespace moppe::game {
@@ -91,7 +93,9 @@ namespace moppe::game {
       return m_boulders;
     }
 
-    // Lazily bakes GPU meshes and commemorative WorldText on first Moon frame.
+    // Prepare one upload per frame during ascent. A direct arrival
+    // can finish any remaining work before the first lunar draw.
+    void prepare_meshes (render::Renderer& r, const render::Font* font);
     void ensure_meshes (render::Renderer& r, const render::Font* font);
     void clear_gpu ();
 
@@ -117,7 +121,7 @@ namespace moppe::game {
 
     void generate_surface ();
     void populate_landmarks ();
-    void bake_terrain_chunks (render::Renderer& r);
+    BuildSteps bake_meshes (render::Renderer& r);
     void bake_earth_orb (render::Renderer& r);
     void bake_tranquility_base (render::Renderer& r, const render::Font* font);
     void bake_boulders (render::Renderer& r);
@@ -140,6 +144,7 @@ namespace moppe::game {
     render::MeshPtr m_landmarks_mesh;
     render::MeshPtr m_boulders_mesh;
     render::WorldTextPtr m_plaque_text;
+    std::optional<BuildSteps> m_bake;
   };
 }
 

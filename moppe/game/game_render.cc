@@ -168,6 +168,11 @@ namespace moppe {
       if (on_moon) {
         m_lunar_realm.ensure_meshes (r, m_heads_up.hud.font ());
       } else {
+        if (frame.actors.active_mode ==
+            Doing::driving (Machine::nasa_shuttle)) {
+          MOPPE_PROFILE_ZONE ("stream.lunar");
+          m_lunar_realm.prepare_meshes (r, m_heads_up.hud.font ());
+        }
         m_scene_lights.reset (m_places.bus.buses ());
         const auto& camp = logic ().m_camp;
         m_scene_lights.add_fire (
